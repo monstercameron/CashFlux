@@ -500,7 +500,7 @@ func notifListWidget(props notifProps) ui.Node {
 		Body: uiw.ExpandableList(uiw.ExpandableListProps{
 			Items:         rows,
 			Limit:         notifFeedPreviewLimit,
-			ShowMoreFmt:   uistate.T("notifRedesign.showMore"),
+			ShowMoreLabel: notifShowMore,
 			ShowLessLabel: uistate.T("notifRedesign.showLess"),
 			ListClass:     "notif-list",
 			TestID:        "notif-list-more",

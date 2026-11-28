@@ -174,7 +174,7 @@ func notificationHistoryView(props notifHistoryProps) ui.Node {
 		listBody = uiw.ExpandableList(uiw.ExpandableListProps{
 			Items:         rows,
 			Limit:         notifHistoryPreviewLimit,
-			ShowMoreFmt:   uistate.T("notifRedesign.showMore"),
+			ShowMoreLabel: notifShowMore,
 			ShowLessLabel: uistate.T("notifRedesign.showLess"),
 			ListClass:     "nhx-list",
 			TestID:        "notif-history-more",
@@ -217,3 +217,6 @@ func archiveMessage(rec notifyhistory.Record) string {
 		return rec.Message
 	})
 }
+
+// notifShowMore labels the collapsed toggle on the notification lists.
+func notifShowMore(hidden int) string { return uistate.T("notifRedesign.showMore", hidden) }

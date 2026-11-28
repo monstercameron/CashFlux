@@ -18,8 +18,9 @@ type ExpandableListProps struct {
 	Items []uic.Node
 	// Limit is the maximum number of items rendered while collapsed.
 	Limit int
-	// ShowMoreFmt is a printf format string receiving the hidden count (e.g. "Show %d more").
-	ShowMoreFmt string
+	// ShowMoreLabel names the collapsed toggle for the number of hidden items
+	// (e.g. "Show 3 more"). A nil func falls back to plain English.
+	ShowMoreLabel func(hidden int) string
 	// ShowLessLabel is the button text while expanded (e.g. "Show less").
 	ShowLessLabel string
 	// ListClass sets the CSS class on the items container (defaults to "insight-list").
@@ -53,8 +54,8 @@ func expandableList(props ExpandableListProps) uic.Node {
 			label = "Show less"
 		}
 		if !expanded.Get() {
-			if props.ShowMoreFmt != "" {
-				label = fmt.Sprintf(props.ShowMoreFmt, hidden)
+			if props.ShowMoreLabel != nil {
+				label = props.ShowMoreLabel(hidden)
 			} else {
 				label = fmt.Sprintf("Show %d more", hidden)
 			}

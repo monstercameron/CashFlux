@@ -597,7 +597,7 @@ func assistantInsightsDataPanel() ui.Node {
 			uiw.ExpandableList(uiw.ExpandableListProps{
 				Items:         rows,
 				Limit:         4,
-				ShowMoreFmt:   uistate.T("insights1.showMore"),
+				ShowMoreLabel: insightsShowMore,
 				ShowLessLabel: uistate.T("insights1.showLess"),
 				ListClass:     "insight-list",
 				TestID:        "ast-highlights-more",
@@ -635,7 +635,7 @@ func assistantInsightsDataPanel() ui.Node {
 		merchantsBody = uiw.ExpandableList(uiw.ExpandableListProps{
 			Items:         rows,
 			Limit:         5,
-			ShowMoreFmt:   uistate.T("insights1.showMore"),
+			ShowMoreLabel: insightsShowMore,
 			ShowLessLabel: uistate.T("insights1.showLess"),
 			ListClass:     "insight-list",
 			TestID:        "ast-merchants-more",
@@ -665,7 +665,7 @@ func assistantInsightsDataPanel() ui.Node {
 		pinnedBody = uiw.ExpandableList(uiw.ExpandableListProps{
 			Items:         pinRows,
 			Limit:         3,
-			ShowMoreFmt:   uistate.T("insights1.showMore"),
+			ShowMoreLabel: insightsShowMore,
 			ShowLessLabel: uistate.T("insights1.showLess"),
 			ListClass:     "rows",
 			TestID:        "ast-pinned-more",
@@ -686,7 +686,7 @@ func assistantInsightsDataPanel() ui.Node {
 		habitsBody = uiw.ExpandableList(uiw.ExpandableListProps{
 			Items:         rows,
 			Limit:         4,
-			ShowMoreFmt:   uistate.T("insights1.showMore"),
+			ShowMoreLabel: insightsShowMore,
 			ShowLessLabel: uistate.T("insights1.showLess"),
 			ListClass:     "insight-list",
 			TestID:        "ast-habits-more",
@@ -715,7 +715,7 @@ func assistantInsightsDataPanel() ui.Node {
 			uiw.ExpandableList(uiw.ExpandableListProps{
 				Items:         rows,
 				Limit:         4,
-				ShowMoreFmt:   uistate.T("insights1.showMore"),
+				ShowMoreLabel: insightsShowMore,
 				ShowLessLabel: uistate.T("insights1.showLess"),
 				ListClass:     "insight-list",
 				TestID:        "ast-next-more",
@@ -813,3 +813,6 @@ func assistantSpendTrendData(data assistantview.Trend, err error, base, accent s
 		}),
 	)
 }
+
+// insightsShowMore labels the collapsed toggle on the Assistant insight lists.
+func insightsShowMore(hidden int) string { return uistate.T("insights1.showMore", hidden) }
