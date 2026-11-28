@@ -1,0 +1,1617 @@
+// SPDX-License-Identifier: MIT
+
+package styles
+
+// registerBudgetsPolish delivers the glanceable, readable Budgets redesign:
+//   - Shared two-gap spacing standard (var(--gap-panel) = 16px between top-level
+//     panels, var(--gap-item) = 10px between sibling cards/rows/KPIs);
+//   - Zero double-boxing by stripping redundant outer .bento-budgets > .w chrome;
+//   - Carded Status Hero (.budget-hero) with semantic tone stripe, proportional
+//     3-segment Budget Health Pulse bar, and 4 balanced KPI cards;
+//   - Structured command bar + quick health filter pill rail (.bud-filter-bar);
+//   - Collision-free Compact list rows (.budget-crow) with clear spacing around
+//     "of", calm semantic status pills, and readable secondary notes;
+//   - Calm 2-column responsive Full cards (.budget-grid) with clean top-to-bottom
+//     hierarchy (Title → Figures & 10px track → Status & Notes → Footer actions);
+//   - Cohesive Unbudgeted spending panel and single-bordered collapsible folds
+//     (Recurring bills, Plan the year, Savings & investments).
+//
+// 100% canonical theme tokens — zero hardcoded hex colors.
+func registerBudgetsPolish() {
+	const (
+		serif    = "var(--font-display), Fraunces, Georgia, serif"
+		hair     = "1px solid color-mix(in srgb, var(--border) 68%, transparent)"
+		track    = "color-mix(in srgb, var(--text) 10%, transparent)"
+		gapPanel = "var(--gap-panel)"
+		gapItem  = "var(--gap-item)"
+	)
+
+	// --- Canvas Rhythm & Zero Double-Boxing -------------------------------------
+	rule(".bento-budgets",
+		gap(gapPanel),
+	)
+	rule(".bento-budgets .card",
+		margin("0"),
+	)
+	rule(".bento-budgets > .w",
+		padding("0"),
+		border("none"),
+		background("transparent"),
+		boxShadow("none"),
+	)
+	rule(".bento-budgets > .w > .wbody",
+		padding("0"),
+	)
+
+	// --- Glanceable Budgets Status Hero (.budget-hero) --------------------------
+	rule(".bento-budgets .budget-hero",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+		padding("1.15rem 1.35rem 1.05rem"),
+		borderRadius("var(--radius-xl)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		boxShadow("inset 4px 0 0 var(--accent)"),
+		transition("var(--card-transition)"),
+	)
+	rule(".bento-budgets .budget-hero.budget-hero-positive",
+		boxShadow("inset 4px 0 0 var(--up)"),
+		background("linear-gradient(135deg, color-mix(in srgb, var(--up) 7%, var(--bg-card)), var(--bg-card) 58%)"),
+	)
+	rule(".bento-budgets .budget-hero.budget-hero-attention",
+		boxShadow("inset 4px 0 0 var(--warn)"),
+		background("linear-gradient(135deg, color-mix(in srgb, var(--warn) 7%, var(--bg-card)), var(--bg-card) 58%)"),
+	)
+	rule(".bento-budgets .budget-hero.budget-hero-danger",
+		boxShadow("inset 4px 0 0 var(--danger)"),
+		background("linear-gradient(135deg, color-mix(in srgb, var(--danger) 7%, var(--bg-card)), var(--bg-card) 58%)"),
+	)
+	rule(".bento-budgets .budget-hero.budget-hero-neutral",
+		boxShadow("inset 4px 0 0 var(--border)"),
+	)
+
+	rule(".bud-hero-top",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.5rem 1rem"),
+		flexWrap("wrap"),
+	)
+	rule(".bud-hero-eyebrow",
+		margin("0"),
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		letterSpacing("0.09em"),
+		prop("text-transform", "uppercase"),
+		color("var(--text-dim)"),
+	)
+
+	// Keep PageHeadline inside the hero crisp and airy.
+	rule(".bento-budgets .budget-hero .page-headline",
+		margin("0"),
+		padding("0"),
+		border("none"),
+		background("transparent"),
+	)
+	rule(".bento-budgets .budget-hero .page-headline-figure",
+		fontFamily(serif),
+		fontSize("clamp(1.5rem, 2.4vw, 2rem)"),
+		fontWeight("600"),
+		letterSpacing("-0.02em"),
+		color("var(--text)"),
+	)
+	rule(".bento-budgets .budget-hero .page-headline-attention",
+		display("flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.5rem 0.65rem"),
+		marginTop("0.25rem"),
+	)
+	rule(".bento-budgets .bud3-attention-link",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.35rem"),
+		padding("0.28rem 0.72rem"),
+		borderRadius("var(--radius-lg)"),
+		border("1px solid color-mix(in srgb, var(--warn) 38%, transparent)"),
+		background("color-mix(in srgb, var(--warn) 13%, transparent)"),
+		color("var(--warn)"),
+		fontSize("var(--type-13)"),
+		fontWeight("600"),
+		textDecoration("none"),
+		transition("background 0.14s ease, border-color 0.14s ease"),
+	)
+	rule(".bento-budgets .bud3-attention-link:hover",
+		background("color-mix(in srgb, var(--warn) 20%, transparent)"),
+		borderColor("color-mix(in srgb, var(--warn) 56%, transparent)"),
+	)
+	rule(".bento-budgets .budget-hero.budget-hero-danger .bud3-attention-link",
+		borderColor("color-mix(in srgb, var(--danger) 40%, transparent)"),
+		background("color-mix(in srgb, var(--danger) 13%, transparent)"),
+		color("var(--danger)"),
+	)
+	rule(".bento-budgets .budget-hero.budget-hero-danger .bud3-attention-link:hover",
+		background("color-mix(in srgb, var(--danger) 20%, transparent)"),
+		borderColor("color-mix(in srgb, var(--danger) 58%, transparent)"),
+	)
+	rule(".bento-budgets .bud3-attention-separator",
+		display("none"),
+	)
+
+	// Proportional 3-segment Budget Health Pulse bar + legend.
+	rule(".bud-pulse",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.42rem"),
+		paddingTop("0.2rem"),
+	)
+	rule(".bud-pulse-bar",
+		display("flex"),
+		width("100%"),
+		height("10px"),
+		borderRadius("var(--radius-pill)"),
+		overflow("hidden"),
+		gap("2px"),
+		background(track),
+	)
+	rule(".bud-pulse-seg",
+		height("100%"),
+		minWidth("4px"),
+		transition("width var(--motion-data) var(--ease-standard)"),
+	)
+	rule(".bud-pulse-seg.is-ontrack",
+		background("var(--up)"),
+	)
+	rule(".bud-pulse-seg.is-near",
+		background("var(--warn)"),
+	)
+	rule(".bud-pulse-seg.is-over",
+		background("var(--danger)"),
+	)
+	rule(".bud-pulse-legend",
+		display("flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.35rem 1.05rem"),
+		fontSize("var(--type-12)"),
+		color("var(--text-dim)"),
+	)
+	rule(".bud-pulse-item",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.38rem"),
+		fontVariantNumeric("tabular-nums"),
+		fontWeight("500"),
+	)
+	rule(".bud-pulse-dot",
+		display("inline-block"),
+		width("8px"),
+		height("8px"),
+		borderRadius("var(--radius-pill)"),
+		flexShrink("0"),
+	)
+	rule(".bud-pulse-dot.is-ontrack",
+		background("var(--up)"),
+	)
+	rule(".bud-pulse-dot.is-near",
+		background("var(--warn)"),
+	)
+	rule(".bud-pulse-dot.is-over",
+		background("var(--danger)"),
+	)
+	rule(".bud-pulse-elapsed",
+		marginLeft("auto"),
+		fontVariantNumeric("tabular-nums"),
+		color("var(--text-dim)"),
+		fontWeight("500"),
+	)
+
+	// 4 balanced KPI cards inside the Budgets hero.
+	rule(".bud-hero-kpis",
+		display("grid"),
+		gridTemplateColumns("repeat(4, minmax(0, 1fr))"),
+		gap(gapItem),
+	)
+	rule(".bud-hero-kpi",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.2rem"),
+		minWidth("0"),
+		padding("0.72rem 0.88rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 74%, var(--bg-card))"),
+	)
+	rule(".bud-hero-kpi-k",
+		fontSize("var(--type-11)"),
+		fontWeight("600"),
+		letterSpacing("0.07em"),
+		prop("text-transform", "uppercase"),
+		color("var(--text-dim)"),
+		lineHeight("1.25"),
+	)
+	rule(".bud-hero-kpi-v",
+		fontFamily(serif),
+		fontSize("clamp(1.22rem, 1.85vw, 1.5rem)"),
+		fontWeight("600"),
+		lineHeight("1.15"),
+		color("var(--text)"),
+		fontVariantNumeric("tabular-nums"),
+		whiteSpace("nowrap"),
+		overflow("hidden"),
+		textOverflow("ellipsis"),
+	)
+	rule(".bud-hero-kpi-v.is-up",
+		color("var(--up)"),
+	)
+	rule(".bud-hero-kpi-v.is-warn",
+		color("var(--warn)"),
+	)
+	rule(".bud-hero-kpi-v.is-down",
+		color("var(--danger)"),
+	)
+	rule(".bud-hero-kpi-sub",
+		fontSize("var(--type-12)"),
+		lineHeight("1.35"),
+		color("var(--text-dim)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+
+	// Calm, well-separated "More budget details" disclosure inside hero.
+	rule(".bento-budgets .bud2-status-details",
+		marginTop("0.15rem"),
+		paddingTop("0.6rem"),
+		borderTop(hair),
+	)
+	rule(".bento-budgets .bud2-status-details > summary",
+		fontSize("var(--type-13)"),
+		fontWeight("600"),
+		color("var(--text-dim)"),
+		cursor("pointer"),
+	)
+	rule(".bento-budgets .bud2-status-details > summary:hover",
+		color("var(--text)"),
+	)
+
+	// --- Main Budgets List Card + 2-Row Command Bar -----------------------------
+	rule(".bento-budgets > .w[data-widget=\"budget-list\"] > .wbody > .card",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+		padding("1.1rem 1.2rem 1.2rem"),
+		borderRadius("var(--radius-xl)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+	)
+	rule(".bento-budgets > .w[data-widget=\"budget-list\"] .card-head",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.75rem"),
+		margin("0"),
+		paddingBottom("0.65rem"),
+		borderBottom(hair),
+	)
+	rule(".bud-list-body",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+	)
+	rule(".bento-budgets .budlist-head",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		flexWrap("wrap"),
+		gap(gapItem),
+		margin("0"),
+		padding("0"),
+	)
+	rule(".bento-budgets .budlist-head .budget-search",
+		flex("1 1 240px"),
+		minWidth("180px"),
+		maxWidth("420px"),
+	)
+	rule(".bento-budgets .budlist-head .budget-search-input",
+		height("36px"),
+		borderRadius("var(--radius-lg)"),
+	)
+	rule(".bento-budgets .budlist-head .budgets-tb",
+		margin("0"),
+		marginLeft("auto"),
+	)
+	rule(".bento-budgets .budlist-head .budgets-tb .filter-toolbar-actions",
+		display("inline-flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.45rem"),
+	)
+	rule(".bento-budgets .budlist-head .budgets-tb .btn-tool",
+		height("36px"),
+		borderRadius("var(--radius-lg)"),
+		fontSize("var(--type-13)"),
+		fontWeight("600"),
+	)
+
+	// Quick Health Filter Rail (matches Goals' filter rail) + Adherence View toggle.
+	rule(".bud-filter-bar",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		flexWrap("wrap"),
+		gap("0.55rem"),
+		padding("0.5rem 0.72rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
+	)
+	rule(".bud-filter-left",
+		display("flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.55rem"),
+		minWidth("0"),
+	)
+	rule(".bud-glance-toggle",
+		prop("appearance", "none"),
+		marginLeft("auto"),
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.42rem"),
+		height("30px"),
+		padding("0 0.78rem"),
+		borderRadius("var(--radius-lg)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		color("var(--text-dim)"),
+		font("inherit"),
+		fontSize("var(--type-12)"),
+		fontWeight("600"),
+		whiteSpace("nowrap"),
+		cursor("pointer"),
+		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
+	)
+	rule(".bud-glance-toggle:hover",
+		color("var(--text)"),
+		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
+		background("color-mix(in srgb, var(--accent) 8%, var(--bg-card))"),
+	)
+	rule(".bud-glance-toggle.is-on",
+		borderColor("color-mix(in srgb, var(--accent) 52%, transparent)"),
+		background("color-mix(in srgb, var(--accent) 16%, var(--bg-card))"),
+		color("var(--text)"),
+	)
+	rule(".bud-glance-toggle:focus-visible",
+		outline("2px solid var(--accent)"),
+		outlineOffset("2px"),
+	)
+	rule(".bud-filter-label",
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		letterSpacing("0.08em"),
+		prop("text-transform", "uppercase"),
+		color("var(--text-dim)"),
+	)
+	rule(".bud-filter-group",
+		display("inline-flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.22rem"),
+		padding("3px"),
+		borderRadius("var(--radius-lg)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+	)
+	rule(".bud-filter-pill",
+		prop("appearance", "none"),
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		gap("0.38rem"),
+		height("26px"),
+		padding("0 0.68rem"),
+		borderRadius("calc(var(--radius-lg) - 3px)"),
+		border("1px solid transparent"),
+		background("transparent"),
+		color("var(--text-dim)"),
+		font("inherit"),
+		fontSize("var(--type-12)"),
+		fontWeight("600"),
+		whiteSpace("nowrap"),
+		cursor("pointer"),
+		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
+	)
+	rule(".bud-filter-pill:hover",
+		color("var(--text)"),
+		background("color-mix(in srgb, var(--text) 6%, transparent)"),
+	)
+	rule(".bud-filter-pill.is-on",
+		background("color-mix(in srgb, var(--accent) 16%, var(--bg-card))"),
+		borderColor("color-mix(in srgb, var(--accent) 42%, transparent)"),
+		color("var(--text)"),
+	)
+	rule(".bud-filter-pill:focus-visible",
+		outline("2px solid var(--accent)"),
+		outlineOffset("2px"),
+	)
+	rule(".bud-filter-count",
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		minWidth("18px"),
+		height("17px"),
+		padding("0 0.34rem"),
+		borderRadius("var(--radius-pill)"),
+		background("color-mix(in srgb, var(--text) 10%, transparent)"),
+		color("var(--text-dim)"),
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		fontVariantNumeric("tabular-nums"),
+		lineHeight("1"),
+	)
+	rule(".bud-filter-pill.is-tone-warn .bud-filter-count",
+		background("color-mix(in srgb, var(--warn) 18%, transparent)"),
+		color("var(--warn)"),
+	)
+	rule(".bud-filter-pill.is-tone-danger .bud-filter-count",
+		background("color-mix(in srgb, var(--danger) 18%, transparent)"),
+		color("var(--danger)"),
+	)
+	rule(".bud-filter-pill.is-tone-up .bud-filter-count",
+		background("color-mix(in srgb, var(--up) 18%, transparent)"),
+		color("var(--up)"),
+	)
+	rule(".bud-filter-empty",
+		display("flex"),
+		flexDirection("column"),
+		alignItems("center"),
+		justifyContent("center"),
+		gap(gapItem),
+		padding("1.5rem 1rem"),
+		borderRadius("var(--radius-lg)"),
+		border("1px dashed var(--border)"),
+		prop("text-align", "center"),
+	)
+
+	// --- Collision-Free, Ultra-Readable Compact Rows (.budget-clist / .budget-crow) ---
+	rule(".bento-budgets .budget-clist",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+	)
+	rule(".bento-budgets .budget-crow",
+		display("grid"),
+		gridTemplateColumns("minmax(185px, 1.3fr) minmax(245px, max-content) minmax(135px, 0.9fr) minmax(98px, auto) 78px"),
+		prop("grid-template-areas", `"name figures bar status actions" "sub sub sub sub sub"`),
+		alignItems("center"),
+		gap("0.32rem 0.85rem"),
+		padding("0.78rem 0.95rem"),
+		borderRadius("var(--radius-lg)"),
+		border("1px solid var(--border)"),
+		background("color-mix(in srgb, var(--bg-elev) 72%, var(--bg-card))"),
+		boxShadow("inset 4px 0 0 var(--up)"),
+		transition("var(--card-transition)"),
+	)
+	rule(".bento-budgets .budget-crow:hover",
+		borderColor("color-mix(in srgb, var(--accent) 40%, var(--border))"),
+		background("var(--bg-elev)"),
+	)
+	rule(".bento-budgets .budget-crow.is-near, .bento-budgets .budget-crow.is-risk",
+		boxShadow("inset 4px 0 0 var(--warn)"),
+		background("color-mix(in srgb, var(--warn) 5%, var(--bg-elev))"),
+	)
+	rule(".bento-budgets .budget-crow.is-over",
+		boxShadow("inset 4px 0 0 var(--danger)"),
+		background("color-mix(in srgb, var(--danger) 6%, var(--bg-elev))"),
+	)
+	// Name cell: flex with strict overflow containment so rollover/cover badges
+	// NEVER bleed into the figures column.
+	rule(".bento-budgets .budget-crow-head",
+		prop("grid-area", "name"),
+		display("flex"),
+		alignItems("center"),
+		gap("0.42rem"),
+		minWidth("0"),
+		overflow("hidden"),
+	)
+	rule(".bento-budgets .budget-crow-name",
+		flex("0 1 auto"),
+		minWidth("0"),
+		overflow("hidden"),
+		textOverflow("ellipsis"),
+		whiteSpace("nowrap"),
+		fontWeight("600"),
+		fontSize("var(--type-14)"),
+		color("var(--text)"),
+	)
+	rule(".bento-budgets .budget-crow-head .budget-rollover-badge",
+		flexShrink("0"),
+	)
+	rule(".bento-budgets .budget-crow-head .budget-rollover-pill",
+		fontSize("var(--type-11)"),
+		padding("0.12rem 0.45rem"),
+		borderRadius("var(--radius-pill)"),
+		whiteSpace("nowrap"),
+	)
+	// Keep the compact row note trigger as a crisp icon; hover/click opens the
+	// full note popover/editor instead of squeezing a 2-letter truncated snippet.
+	rule(".bento-budgets .budget-crow-head .budget-crow-notes-text",
+		display("none"),
+	)
+	rule(".bento-budgets .budget-crow-head .budget-crow-notes",
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		padding("0.18rem"),
+		borderRadius("var(--radius-sm)"),
+		color("var(--text-dim)"),
+		flexShrink("0"),
+	)
+	rule(".bento-budgets .budget-crow-head .budget-crow-notes:hover",
+		color("var(--text)"),
+		background("color-mix(in srgb, var(--text) 8%, transparent)"),
+	)
+	// Figures cell: clear spacing around "of" (fixes "$242.50of$205.20") and
+	// strong tabular hierarchy between spent, limit, and remaining/over.
+	rule(".bento-budgets .budget-crow-figures",
+		prop("grid-area", "figures"),
+		display("flex"),
+		alignItems("baseline"),
+		justifyContent("flex-end"),
+		minWidth("0"),
+		whiteSpace("nowrap"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".bento-budgets .budget-crow-amt",
+		display("inline-flex"),
+		alignItems("baseline"),
+		whiteSpace("nowrap"),
+		fontSize("var(--type-13)"),
+		color("var(--text-dim)"),
+	)
+	rule(".bento-budgets .budget-crow-spent",
+		fontSize("var(--type-14)"),
+		fontWeight("700"),
+		color("var(--text)"),
+	)
+	rule(".bento-budgets .budget-crow-limit",
+		margin("0 0.34em"),
+		color("var(--text-dim)"),
+		fontWeight("400"),
+	)
+	rule(".bento-budgets .budget-crow-limit-btn",
+		background("transparent"),
+		color("var(--text)"),
+		fontWeight("600"),
+		padding("0.08rem 0.24rem"),
+		borderRadius("var(--radius-sm)"),
+		textDecoration("underline"),
+		prop("text-decoration-color", "color-mix(in srgb, var(--text-dim) 55%, transparent)"),
+		textUnderlineOffset("3px"),
+	)
+	rule(".bento-budgets .budget-crow-limit-btn:hover",
+		background("color-mix(in srgb, var(--accent) 14%, transparent)"),
+		prop("text-decoration-color", "var(--accent)"),
+	)
+	rule(".bento-budgets .budget-crow-fig-separator",
+		margin("0 0.35em"),
+		color("var(--text-faint)"),
+	)
+	rule(".bento-budgets .budget-crow-left",
+		color("var(--text-dim)"),
+		fontWeight("500"),
+		background("transparent"),
+	)
+	rule(".bento-budgets .budget-crow-left.text-down, .bento-budgets .budget-crow-left.is-over",
+		color("var(--danger)"),
+		fontWeight("600"),
+		background("transparent"),
+	)
+
+	// Crisp 8px bar track in compact rows.
+	rule(".bento-budgets .budget-crow-bar",
+		prop("grid-area", "bar"),
+		position("relative"),
+		display("block"),
+		width("100%"),
+		minWidth("0"),
+		height("8px"),
+		borderRadius("var(--radius-pill)"),
+		background(track),
+		overflow("visible"),
+		alignSelf("center"),
+	)
+	rule(".bento-budgets .budget-crow-bar .bar-fill",
+		height("8px"),
+		borderRadius("var(--radius-pill)"),
+		background("var(--accent)"),
+	)
+	rule(".bento-budgets .budget-crow-bar .bar-fill.near",
+		background("var(--warn)"),
+	)
+	rule(".bento-budgets .budget-crow-bar .bar-fill.over",
+		background("var(--danger)"),
+	)
+
+	// Crisp semantic status pills in compact rows.
+	rule(".bento-budgets .budget-crow-chip",
+		prop("grid-area", "status"),
+		justifySelf("start"),
+		display("inline-flex"),
+		alignItems("center"),
+		padding("0.18rem 0.56rem"),
+		borderRadius("var(--radius-pill)"),
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		letterSpacing("0.02em"),
+		whiteSpace("nowrap"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		color("var(--text-dim)"),
+	)
+	rule(".bento-budgets .budget-crow-chip.is-danger",
+		background("color-mix(in srgb, var(--danger) 16%, transparent)"),
+		borderColor("color-mix(in srgb, var(--danger) 38%, transparent)"),
+		color("var(--danger)"),
+	)
+	rule(".bento-budgets .budget-crow-chip.is-warn",
+		background("color-mix(in srgb, var(--warn) 16%, transparent)"),
+		borderColor("color-mix(in srgb, var(--warn) 38%, transparent)"),
+		color("var(--warn)"),
+	)
+
+	// Quiet, well-spaced secondary info & rollover lines beneath compact row.
+	rule(".bento-budgets .budget-crow-sub",
+		prop("grid-area", "sub"),
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.25rem 0.85rem"),
+		paddingTop("0.42rem"),
+		marginTop("0.18rem"),
+		borderTop(hair),
+		fontSize("var(--type-12)"),
+		lineHeight("1.4"),
+		color("var(--text-dim)"),
+	)
+	rule(".bento-budgets .budget-crow-sub:empty",
+		display("none"),
+	)
+	rule(".bento-budgets .budget-crow-rollover",
+		prop("grid-column", "1 / -1"),
+		fontSize("var(--type-12)"),
+		color("var(--text-dim)"),
+	)
+	rule(".bento-budgets .budget-crow-rollover:empty",
+		display("none"),
+	)
+	rule(".bento-budgets .budget-crow-actions",
+		prop("grid-area", "actions"),
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("flex-end"),
+		gap("0.3rem"),
+		order("0"),
+	)
+
+	// --- Calm 2-Column Full Cards (.budget-grid / .budget) ----------------------
+	rule(".bento-budgets .budget-grid",
+		display("grid"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap(gapItem),
+		alignItems("stretch"),
+	)
+	rule(".bento-budgets .budget",
+		position("relative"),
+		display("flex"),
+		flexDirection("column"),
+		gap("0.42rem"),
+		minHeight("0"),
+		padding("1rem 1.1rem 0.9rem"),
+		margin("0"),
+		border("1px solid var(--border)"),
+		borderRadius("var(--radius-xl)"),
+		background("color-mix(in srgb, var(--bg-elev) 78%, var(--bg-card))"),
+		boxShadow("inset 4px 0 0 var(--up)"),
+		transition("var(--card-transition)"),
+	)
+	rule(".bento-budgets .budget:hover",
+		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
+		background("var(--bg-elev)"),
+		transform("none"),
+		boxShadow("inset 4px 0 0 var(--up)"),
+	)
+	rule(".bento-budgets .budget.is-near, .bento-budgets .budget.is-risk",
+		boxShadow("inset 4px 0 0 var(--warn)"),
+		background("color-mix(in srgb, var(--warn) 5%, var(--bg-elev))"),
+	)
+	rule(".bento-budgets .budget.is-near:hover, .bento-budgets .budget.is-risk:hover",
+		borderColor("color-mix(in srgb, var(--warn) 46%, var(--border))"),
+		boxShadow("inset 4px 0 0 var(--warn)"),
+	)
+	rule(".bento-budgets .budget.is-over",
+		boxShadow("inset 4px 0 0 var(--danger)"),
+		background("color-mix(in srgb, var(--danger) 6%, var(--bg-elev))"),
+	)
+	rule(".bento-budgets .budget.is-over:hover",
+		borderColor("color-mix(in srgb, var(--danger) 46%, var(--border))"),
+		boxShadow("inset 4px 0 0 var(--danger)"),
+	)
+	rule(".bento-budgets .budget-head",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.5rem"),
+		marginBottom("0"),
+	)
+	rule(".bento-budgets .budget-head .row-desc",
+		fontSize("var(--type-16)"),
+		fontWeight("600"),
+		letterSpacing("-0.01em"),
+		color("var(--text)"),
+		lineHeight("1.25"),
+	)
+
+	// Separated Progress Block inside Full cards (clean figures above 10px bar).
+	rule(".bento-budgets .budget-progress-block",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.4rem"),
+		margin("0.15rem 0 0.1rem"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-card-loader-figs",
+		display("flex"),
+		alignItems("baseline"),
+		justifyContent("space-between"),
+		gap("0.5rem"),
+		margin("0"),
+		padding("0"),
+		background("transparent"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-spent",
+		fontSize("var(--type-14)"),
+		fontWeight("700"),
+		color("var(--text)"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-limit-btn",
+		background("transparent"),
+		color("var(--text-dim)"),
+		fontWeight("600"),
+		padding("0.08rem 0.24rem"),
+		textDecoration("underline"),
+		prop("text-decoration-color", "color-mix(in srgb, var(--text-dim) 50%, transparent)"),
+		textUnderlineOffset("3px"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-limit-btn:hover",
+		color("var(--text)"),
+		background("color-mix(in srgb, var(--accent) 14%, transparent)"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-pct",
+		fontFamily(serif),
+		fontSize("var(--type-18)"),
+		fontWeight("600"),
+		lineHeight("1"),
+		color("var(--text)"),
+		padding("0"),
+		border("none"),
+		background("transparent"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-card-loader",
+		position("relative"),
+		height("10px"),
+		minHeight("10px"),
+		margin("0"),
+		border("none"),
+		borderRadius("var(--radius-pill)"),
+		background(track),
+		overflow("hidden"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-card-loader .bar-fill",
+		height("100%"),
+		borderRadius("var(--radius-pill)"),
+		background("var(--accent)"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-card-loader .bar-fill.near",
+		background("var(--warn)"),
+	)
+	rule(".bento-budgets .budget-progress-block .budget-card-loader .bar-fill.over",
+		background("var(--danger)"),
+	)
+	rule(".bento-budgets .budget-pace-legend",
+		margin("0"),
+		fontSize("var(--type-12)"),
+		color("var(--text-dim)"),
+		lineHeight("1.35"),
+	)
+
+	// Stack lower content cleanly inside 2-column Full cards so notes/follow-ups
+	// never create an awkward empty right column.
+	rule(".bento-budgets .budget-lower",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.55rem"),
+		flex("1 1 auto"),
+	)
+	rule(".bento-budgets .budget-lower-main",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.32rem"),
+		flex("1 1 auto"),
+		minWidth("0"),
+	)
+	rule(".bento-budgets .budget-side-col",
+		width("100%"),
+		maxWidth("none"),
+		margin("0"),
+		paddingTop("0.45rem"),
+		borderTop(hair),
+		display("flex"),
+		flexDirection("column"),
+		alignItems("flex-start"),
+		gap("0.4rem"),
+	)
+	rule(".bento-budgets .budget-side-col .budget-todos-head",
+		alignSelf("flex-start"),
+		width("fit-content"),
+	)
+	rule(".bento-budgets .budget-details-toggle",
+		alignSelf("flex-start"),
+		width("auto"),
+		padding("0.22rem 0.62rem"),
+		borderRadius("var(--radius-md)"),
+		border("1px solid var(--border)"),
+		background("transparent"),
+		color("var(--text-dim)"),
+		fontSize("var(--type-12)"),
+		fontWeight("600"),
+	)
+	rule(".bento-budgets .budget-details-toggle:hover",
+		color("var(--text)"),
+		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
+		background("color-mix(in srgb, var(--text) 5%, transparent)"),
+	)
+	rule(".bento-budgets .budget-sub",
+		fontSize("var(--type-13)"),
+		lineHeight("1.42"),
+		color("var(--text-dim)"),
+	)
+	rule(".bento-budgets .budget-actions",
+		display("flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.4rem"),
+		marginTop("auto"),
+		paddingTop("0.65rem"),
+		borderTop(hair),
+	)
+
+	// --- Unbudgeted Spending Strip (.budget-unbudgeted) -------------------------
+	rule(".bento-budgets .budget-unbudgeted",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+		margin("0.25rem 0 0"),
+		padding("0.9rem 1rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 58%, transparent)"),
+	)
+	rule(".bento-budgets .budget-unbudgeted-head",
+		display("flex"),
+		alignItems("baseline"),
+		flexWrap("wrap"),
+		gap("0.35rem 0.75rem"),
+	)
+	rule(".bento-budgets .budget-unbudgeted-title",
+		margin("0"),
+		fontSize("var(--type-14)"),
+		fontWeight("600"),
+		color("var(--text)"),
+	)
+	rule(".bento-budgets .budget-unbudgeted-all",
+		marginLeft("auto"),
+		fontSize("var(--type-12)"),
+		fontWeight("600"),
+		color("var(--accent)"),
+	)
+	rule(".bento-budgets .budget-unbudgeted-chips",
+		display("flex"),
+		flexWrap("wrap"),
+		gap(gapItem),
+		margin("0"),
+		padding("0"),
+	)
+	rule(".bento-budgets .budget-unbudgeted-chip",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.55rem"),
+		padding("0.42rem 0.75rem"),
+		borderRadius("var(--radius-lg)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		color("var(--text)"),
+		fontSize("var(--type-13)"),
+		transition("var(--card-transition)"),
+	)
+	rule(".bento-budgets .budget-unbudgeted-chip:hover",
+		borderColor("color-mix(in srgb, var(--accent) 48%, var(--border))"),
+		background("color-mix(in srgb, var(--accent) 8%, var(--bg-card))"),
+	)
+	rule(".bento-budgets .budget-unbudgeted-cta",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.22rem"),
+		color("var(--accent)"),
+		fontWeight("600"),
+		fontSize("var(--type-12)"),
+	)
+
+	// --- Compressed Adherence Glance Table (.budget-glance) ---------------------
+	rule(".budget-glance-wrap",
+		display("block"),
+		width("100%"),
+	)
+	rule(".budget-glance",
+		display("flex"),
+		flexDirection("column"),
+		borderRadius("var(--radius-lg)"),
+		border("1px solid var(--border)"),
+		background("color-mix(in srgb, var(--bg-elev) 58%, var(--bg-card))"),
+		overflow("hidden"),
+	)
+	rule(".budget-glance-head",
+		display("grid"),
+		gridTemplateColumns("minmax(155px, 1.35fr) minmax(145px, auto) minmax(135px, 1.15fr) minmax(98px, auto) minmax(88px, auto) 60px"),
+		alignItems("center"),
+		gap("0 0.75rem"),
+		padding("0.48rem 0.85rem"),
+		background("var(--bg-elev)"),
+		borderBottom("1px solid var(--border)"),
+	)
+	rule(".budget-glance-th",
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		letterSpacing("0.07em"),
+		prop("text-transform", "uppercase"),
+		color("var(--text-dim)"),
+		whiteSpace("nowrap"),
+	)
+	rule(".budget-glance-th.is-num",
+		textAlign("right"),
+	)
+	rule(".budget-glance-rows",
+		display("flex"),
+		flexDirection("column"),
+	)
+	rule(".budget-glance-row",
+		display("grid"),
+		gridTemplateColumns("minmax(155px, 1.35fr) minmax(145px, auto) minmax(135px, 1.15fr) minmax(98px, auto) minmax(88px, auto) 60px"),
+		alignItems("center"),
+		gap("0 0.75rem"),
+		padding("0.42rem 0.85rem"),
+		borderBottom(hair),
+		boxShadow("inset 3px 0 0 var(--up)"),
+		transition("background 0.12s ease"),
+	)
+	rule(".budget-glance-row:last-child",
+		borderBottom("none"),
+	)
+	rule(".budget-glance-row:hover",
+		background("color-mix(in srgb, var(--text) 4%, transparent)"),
+	)
+	rule(".budget-glance-row.is-near, .budget-glance-row.is-risk",
+		boxShadow("inset 3px 0 0 var(--warn)"),
+		background("color-mix(in srgb, var(--warn) 4%, transparent)"),
+	)
+	rule(".budget-glance-row.is-near:hover, .budget-glance-row.is-risk:hover",
+		background("color-mix(in srgb, var(--warn) 8%, transparent)"),
+	)
+	rule(".budget-glance-row.is-over",
+		boxShadow("inset 3px 0 0 var(--danger)"),
+		background("color-mix(in srgb, var(--danger) 5%, transparent)"),
+	)
+	rule(".budget-glance-row.is-over:hover",
+		background("color-mix(in srgb, var(--danger) 9%, transparent)"),
+	)
+	rule(".budget-glance-name-btn",
+		prop("appearance", "none"),
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.48rem"),
+		minWidth("0"),
+		padding("0.1rem 0"),
+		border("none"),
+		background("transparent"),
+		color("var(--text)"),
+		font("inherit"),
+		textAlign("left"),
+		cursor("pointer"),
+	)
+	rule(".budget-glance-name-btn:hover .budget-glance-name",
+		color("var(--accent)"),
+		textDecoration("underline"),
+		textUnderlineOffset("3px"),
+	)
+	rule(".budget-glance-name-btn:focus-visible",
+		outline("2px solid var(--accent)"),
+		outlineOffset("2px"),
+		borderRadius("var(--radius-sm)"),
+	)
+	rule(".budget-glance-dot",
+		width("7px"),
+		height("7px"),
+		borderRadius("var(--radius-pill)"),
+		flexShrink("0"),
+		background("var(--up)"),
+	)
+	rule(".budget-glance-dot.is-near, .budget-glance-dot.is-risk",
+		background("var(--warn)"),
+	)
+	rule(".budget-glance-dot.is-over",
+		background("var(--danger)"),
+	)
+	rule(".budget-glance-name",
+		minWidth("0"),
+		overflow("hidden"),
+		textOverflow("ellipsis"),
+		whiteSpace("nowrap"),
+		fontSize("var(--type-13)"),
+		fontWeight("600"),
+		color("var(--text)"),
+	)
+	rule(".budget-glance-spend",
+		display("inline-flex"),
+		alignItems("baseline"),
+		justifyContent("flex-end"),
+		gap("0.28rem"),
+		whiteSpace("nowrap"),
+		fontVariantNumeric("tabular-nums"),
+		fontSize("var(--type-13)"),
+	)
+	rule(".budget-glance-spent",
+		fontWeight("700"),
+		color("var(--text)"),
+	)
+	rule(".budget-glance-sep",
+		color("var(--text-faint)"),
+	)
+	rule(".budget-glance-limit",
+		color("var(--text-dim)"),
+		fontWeight("500"),
+	)
+	rule(".budget-glance-bar-cell",
+		display("flex"),
+		alignItems("center"),
+		gap("0.5rem"),
+		minWidth("0"),
+	)
+	rule(".budget-glance-track",
+		position("relative"),
+		flex("1 1 auto"),
+		height("7px"),
+		borderRadius("var(--radius-pill)"),
+		background(track),
+		overflow("visible"),
+	)
+	rule(".budget-glance-fill",
+		display("block"),
+		height("100%"),
+		borderRadius("var(--radius-pill)"),
+		background("var(--up)"),
+		transition("width var(--motion-data) var(--ease-standard)"),
+	)
+	rule(".budget-glance-fill.is-near, .budget-glance-fill.is-risk",
+		background("var(--warn)"),
+	)
+	rule(".budget-glance-fill.is-over",
+		background("var(--danger)"),
+	)
+	rule(".budget-glance-pace",
+		position("absolute"),
+		top("-2px"),
+		bottom("-2px"),
+		width("2px"),
+		borderRadius("1px"),
+		background("var(--text-dim)"),
+		opacity("0.75"),
+		prop("pointer-events", "none"),
+	)
+	rule(".budget-glance-pct",
+		minWidth("3.1ch"),
+		textAlign("right"),
+		fontSize("var(--type-12)"),
+		fontWeight("600"),
+		color("var(--text-dim)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".budget-glance-delta",
+		textAlign("right"),
+		whiteSpace("nowrap"),
+		fontSize("var(--type-12)"),
+		fontWeight("600"),
+		color("var(--text-dim)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".budget-glance-delta.is-over",
+		color("var(--danger)"),
+	)
+	rule(".budget-glance-status",
+		display("inline-flex"),
+		alignItems("center"),
+	)
+	rule(".budget-glance-pill",
+		display("inline-flex"),
+		alignItems("center"),
+		padding("0.14rem 0.5rem"),
+		borderRadius("var(--radius-pill)"),
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		whiteSpace("nowrap"),
+		border("1px solid color-mix(in srgb, var(--up) 35%, transparent)"),
+		background("color-mix(in srgb, var(--up) 13%, transparent)"),
+		color("var(--up)"),
+	)
+	rule(".budget-glance-pill.is-near, .budget-glance-pill.is-risk",
+		borderColor("color-mix(in srgb, var(--warn) 38%, transparent)"),
+		background("color-mix(in srgb, var(--warn) 15%, transparent)"),
+		color("var(--warn)"),
+	)
+	rule(".budget-glance-pill.is-over",
+		borderColor("color-mix(in srgb, var(--danger) 40%, transparent)"),
+		background("color-mix(in srgb, var(--danger) 15%, transparent)"),
+		color("var(--danger)"),
+	)
+	rule(".budget-glance-act",
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("flex-end"),
+		gap("0.18rem"),
+	)
+	rule(".budget-glance-iconbtn",
+		width("26px"),
+		height("26px"),
+		padding("0"),
+		borderRadius("var(--radius-md)"),
+		color("var(--text-dim)"),
+	)
+	rule(".budget-glance-iconbtn:hover",
+		color("var(--text)"),
+		background("color-mix(in srgb, var(--text) 8%, transparent)"),
+	)
+
+	// --- Collapsible Planning Panels (Recurring bills, Plan the year, Savings) --
+	rule(".bento-budgets .budget-fold, .bento-budgets .budget-annualgrid",
+		display("flex"),
+		flexDirection("column"),
+		gap("0"),
+		padding("0"),
+		borderRadius("var(--radius-xl)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		overflow("hidden"),
+		transition("var(--card-transition)"),
+	)
+	rule(".bento-budgets .budget-fold-head, .bento-budgets .budget-annualgrid-head",
+		margin("0"),
+		padding("0"),
+	)
+	rule(".bento-budgets .budget-fold-toggle, .bento-budgets .budget-annualgrid-toggle",
+		width("100%"),
+		padding("0.92rem 1.15rem"),
+		border("none"),
+		borderRadius("0"),
+		background("transparent"),
+		color("var(--text)"),
+		fontSize("var(--type-14)"),
+		transition("background 0.14s ease"),
+	)
+	rule(".bento-budgets .budget-fold-toggle:hover, .bento-budgets .budget-annualgrid-toggle:hover",
+		background("color-mix(in srgb, var(--bg-elev) 60%, transparent)"),
+	)
+	// Savings fold (still uses Fragment children) keeps container padding;
+	// Recurring (.brc-body-wrap) and Plan the year (.bag-body) own their own
+	// inner padding so sticky scroll tables never bleed on the left edge.
+	rule(".bento-budgets .zbb-savings.budget-fold > :not(.budget-fold-head)",
+		padding("0 1.15rem 1.1rem"),
+	)
+
+	// --- Redesigned Recurring Bills (.brc-body-wrap) ----------------------------
+	rule(".bento-budgets .brc-body-wrap",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+		padding("0.95rem 1.15rem 1.15rem"),
+		borderTop(hair),
+	)
+	rule(".brc-summary-hero",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+		padding("0.9rem 1rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 58%, var(--bg-card))"),
+	)
+	rule(".bento-budgets .brc-head",
+		display("flex"),
+		alignItems("baseline"),
+		justifyContent("space-between"),
+		gap("0.5rem 0.75rem"),
+		flexWrap("wrap"),
+		margin("0"),
+	)
+	rule(".bento-budgets .brc-total-val",
+		fontSize("var(--type-16)"),
+		fontWeight("700"),
+		color("var(--text)"),
+	)
+	rule(".bento-budgets .brc-desc",
+		margin("0"),
+		lineHeight("1.4"),
+	)
+	rule(".brc-kpis",
+		display("grid"),
+		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
+		gap(gapItem),
+	)
+	rule(".brc-kpi",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.16rem"),
+		minWidth("0"),
+		padding("0.68rem 0.82rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("var(--bg-card)"),
+	)
+	rule(".brc-kpi.is-covered",
+		boxShadow("inset 3px 0 0 var(--up)"),
+	)
+	rule(".brc-kpi.is-unbudgeted",
+		boxShadow("inset 3px 0 0 var(--warn)"),
+	)
+	rule(".brc-kpi-k",
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		letterSpacing("0.07em"),
+		prop("text-transform", "uppercase"),
+		color("var(--text-dim)"),
+	)
+	rule(".brc-kpi-v",
+		fontFamily(serif),
+		fontSize("clamp(1.18rem, 1.7vw, 1.42rem)"),
+		fontWeight("600"),
+		lineHeight("1.15"),
+		color("var(--text)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".brc-kpi-v.is-up",
+		color("var(--up)"),
+	)
+	rule(".brc-kpi-v.is-warn",
+		color("var(--warn)"),
+	)
+	rule(".brc-kpi-sub",
+		fontSize("var(--type-12)"),
+		color("var(--text-dim)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".brc-cov-bar",
+		display("flex"),
+		width("100%"),
+		height("8px"),
+		borderRadius("var(--radius-pill)"),
+		overflow("hidden"),
+		gap("2px"),
+		background(track),
+	)
+	rule(".brc-cov-seg",
+		height("100%"),
+		minWidth("4px"),
+		transition("width var(--motion-data) var(--ease-standard)"),
+	)
+	rule(".brc-cov-seg.is-covered",
+		background("var(--up)"),
+	)
+	rule(".brc-cov-seg.is-unbudgeted",
+		background("var(--warn)"),
+	)
+
+	rule(".brc-columns",
+		display("grid"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap(gapItem),
+		alignItems("start"),
+	)
+	rule(".bento-budgets .brc-section",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.55rem"),
+		margin("0"),
+		padding("0.88rem 0.95rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 42%, var(--bg-card))"),
+	)
+	rule(".bento-budgets .brc-section.is-covered",
+		borderTop("2px solid color-mix(in srgb, var(--up) 65%, transparent)"),
+	)
+	rule(".bento-budgets .brc-section.is-unbudgeted",
+		borderTop("2px solid color-mix(in srgb, var(--warn) 65%, transparent)"),
+	)
+	rule(".bento-budgets .brc-section-head",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.75rem"),
+		paddingBottom("0.45rem"),
+		borderBottom(hair),
+	)
+	rule(".bento-budgets .brc-section-title",
+		margin("0"),
+		fontSize("var(--type-14)"),
+		fontWeight("600"),
+		color("var(--text)"),
+	)
+	rule(".bento-budgets .brc-section-total",
+		fontSize("var(--type-12)"),
+		fontWeight("700"),
+		color("var(--text-dim)"),
+		padding("0.14rem 0.52rem"),
+		borderRadius("var(--radius-pill)"),
+		background("color-mix(in srgb, var(--text) 7%, transparent)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".bento-budgets .brc-rows",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.45rem"),
+		margin("0"),
+		padding("0"),
+		prop("list-style", "none"),
+	)
+	rule(".bento-budgets .brc-row",
+		padding("0.58rem 0.78rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("var(--bg-card)"),
+		transition("border-color 0.14s ease, background 0.14s ease"),
+	)
+	rule(".bento-budgets .brc-row:hover",
+		borderColor("color-mix(in srgb, var(--accent) 36%, var(--border))"),
+		background("color-mix(in srgb, var(--bg-elev) 75%, var(--bg-card))"),
+	)
+	rule(".bento-budgets .brc-unbudgeted-row .brc-label",
+		flex("1 1 auto"),
+		minWidth("0"),
+	)
+	rule(".bento-budgets .brc-unbudgeted-row .brc-amt",
+		flexShrink("0"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".bento-budgets .brc-foot",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("flex-end"),
+		margin("0"),
+		paddingTop("0.4rem"),
+		borderTop(hair),
+	)
+	rule(".bento-budgets .brc-foot .btn",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.45rem"),
+	)
+
+	// --- Redesigned Plan the Year (.bag-body) -----------------------------------
+	rule(".bento-budgets .bag-body",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+		padding("0.95rem 1.15rem 1.15rem"),
+		borderTop(hair),
+	)
+	rule(".bag-kpis",
+		display("grid"),
+		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
+		gap(gapItem),
+	)
+	rule(".bag-kpi",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.16rem"),
+		minWidth("0"),
+		padding("0.68rem 0.85rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 64%, var(--bg-card))"),
+	)
+	rule(".bag-kpi-k",
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		letterSpacing("0.07em"),
+		prop("text-transform", "uppercase"),
+		color("var(--text-dim)"),
+	)
+	rule(".bag-kpi-v",
+		fontFamily(serif),
+		fontSize("clamp(1.18rem, 1.7vw, 1.42rem)"),
+		fontWeight("600"),
+		lineHeight("1.15"),
+		color("var(--text)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".bag-kpi-v.is-up",
+		color("var(--up)"),
+	)
+	rule(".bag-kpi-v.is-down",
+		color("var(--danger)"),
+	)
+	rule(".bag-kpi-sub",
+		fontSize("var(--type-12)"),
+		color("var(--text-dim)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".bag-toolbar",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		flexWrap("wrap"),
+		gap("0.55rem 0.85rem"),
+		padding("0.52rem 0.72rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 50%, var(--bg-card))"),
+	)
+	rule(".bento-budgets .bag-toolbar .budget-annualgrid-year",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.28rem"),
+		padding("2px"),
+		borderRadius("var(--radius-lg)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+	)
+	rule(".bento-budgets .bag-toolbar .budget-annualgrid-year .btn",
+		width("28px"),
+		height("28px"),
+		padding("0"),
+		border("none"),
+		background("transparent"),
+		borderRadius("calc(var(--radius-lg) - 3px)"),
+	)
+	rule(".bento-budgets .bag-toolbar .budget-annualgrid-year .btn:hover",
+		background("color-mix(in srgb, var(--text) 8%, transparent)"),
+	)
+	rule(".bento-budgets .bag-toolbar .budget-annualgrid-winbar",
+		display("inline-flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.22rem"),
+		margin("0"),
+		padding("2px 4px"),
+		borderRadius("var(--radius-lg)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+	)
+	rule(".bento-budgets .bag-toolbar .budget-annualgrid-winlabel",
+		padding("0 0.4rem"),
+		fontSize("var(--type-11)"),
+		fontWeight("700"),
+		letterSpacing("0.06em"),
+		prop("text-transform", "uppercase"),
+		color("var(--text-dim)"),
+	)
+	rule(".bento-budgets .bag-toolbar .budget-annualgrid-scenario",
+		marginLeft("auto"),
+		padding("0.22rem 0.45rem"),
+		borderRadius("var(--radius-lg)"),
+		background("var(--bg-card)"),
+	)
+	rule(".bag-meta-bar",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		flexWrap("wrap"),
+		gap("0.4rem 1rem"),
+		padding("0 0.1rem"),
+	)
+	rule(".bag-tip",
+		fontSize("var(--type-12)"),
+		color("var(--text-faint)"),
+	)
+
+	// CRITICAL fix: zero horizontal padding on .budget-annualgrid-scroll so
+	// scrolled month columns NEVER peek to the left of sticky column 0, and
+	// explicit table-scoped z-index so .budget-annualgrid-corner beats
+	// `.budget-annualgrid-table thead th` (specificity 0,1,2) and stays above
+	// scrolling month headers.
+	rule(".bento-budgets .budget-annualgrid-scroll",
+		padding("0"),
+		margin("0"),
+		border("1px solid var(--border)"),
+		borderRadius("var(--radius-lg)"),
+		background("var(--bg-card)"),
+	)
+	rule(".bento-budgets .budget-annualgrid-table thead th.budget-annualgrid-corner",
+		position("sticky"),
+		left("0"),
+		top("0"),
+		zIndex("6"),
+		textAlign("left"),
+		background("var(--bg-elev)"),
+		boxShadow("2px 0 6px -2px color-mix(in srgb, var(--bg) 55%, transparent)"),
+	)
+	rule(".bento-budgets .budget-annualgrid-table tfoot th.budget-annualgrid-corner",
+		position("sticky"),
+		left("0"),
+		bottom("0"),
+		zIndex("6"),
+		textAlign("left"),
+		background("var(--bg-elev)"),
+		boxShadow("2px 0 6px -2px color-mix(in srgb, var(--bg) 55%, transparent)"),
+	)
+	rule(".bento-budgets .budget-annualgrid-table tbody th.budget-annualgrid-rowhead",
+		position("sticky"),
+		left("0"),
+		zIndex("4"),
+		background("var(--bg-card)"),
+		boxShadow("2px 0 6px -2px color-mix(in srgb, var(--bg) 55%, transparent)"),
+	)
+	rule(".bento-budgets .budget-annualgrid-td.is-over",
+		background("color-mix(in srgb, var(--danger) 10%, transparent)"),
+	)
+	rule(".bento-budgets .budget-annualgrid-td.is-over .budget-annualgrid-actual",
+		color("var(--danger)"),
+	)
+	rule(".bento-budgets .budget-annualgrid-td.is-underfunded",
+		background("color-mix(in srgb, var(--warn) 16%, transparent)"),
+		boxShadow("inset 2px 0 0 var(--warn)"),
+	)
+	rule(".bento-budgets .budget-annualgrid-td.is-underfunded .budget-annualgrid-projected, .bento-budgets .budget-annualgrid-td.is-underfunded .budget-annualgrid-actual",
+		color("var(--warn)"),
+	)
+
+	// --- Shared Modal Spacing Alignment for Budgets Modals ----------------------
+	rule(".zbb-basis-modal, .zbb-basis-wrap, .autobudget-body",
+		display("flex"),
+		flexDirection("column"),
+		gap(gapItem),
+	)
+
+	// --- Responsive Breakpoints -------------------------------------------------
+	ruleMedia("(max-width: 1080px)", ".bento-budgets .budget-crow",
+		gridTemplateColumns("minmax(150px, 1.15fr) minmax(225px, max-content) minmax(100px, 0.8fr) auto 76px"),
+		gap("0.3rem 0.6rem"),
+	)
+	ruleMedia("(max-width: 980px)", ".bud-hero-kpis",
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+	)
+	ruleMedia("(max-width: 920px)", ".budget-glance-head, .budget-glance-row",
+		gridTemplateColumns("minmax(130px, 1.2fr) minmax(125px, auto) minmax(95px, 1fr) minmax(80px, auto) 56px"),
+	)
+	ruleMedia("(max-width: 920px)", ".budget-glance-head .budget-glance-th:nth-child(4), .budget-glance-row .budget-glance-delta",
+		display("none"),
+	)
+	ruleMedia("(max-width: 860px)", ".bento-budgets .budget-grid, .brc-columns",
+		gridTemplateColumns("1fr"),
+	)
+	ruleMedia("(max-width: 820px)", ".bento-budgets .budget-crow",
+		gridTemplateColumns("minmax(0, 1fr) auto 76px"),
+		prop("grid-template-areas", `"name status actions" "figures figures figures" "bar bar bar" "sub sub sub"`),
+		gap("0.35rem 0.6rem"),
+	)
+	ruleMedia("(max-width: 820px)", ".bento-budgets .budget-crow-figures",
+		justifyContent("flex-start"),
+	)
+	ruleMedia("(max-width: 720px)", ".brc-kpis, .bag-kpis",
+		gridTemplateColumns("1fr"),
+	)
+	ruleMedia("(max-width: 560px)", ".bud-hero-kpis",
+		gridTemplateColumns("1fr"),
+	)
+	ruleMedia("(max-width: 560px)", ".bud-pulse-elapsed",
+		marginLeft("0"),
+		width("100%"),
+	)
+}

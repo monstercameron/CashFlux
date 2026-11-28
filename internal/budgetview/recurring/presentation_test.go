@@ -35,6 +35,25 @@ func TestPresentSummary(t *testing.T) {
 			t.Fatalf("summary=%+v", got)
 		}
 	}
+	if got := PresentSummary(Model{TotalMonthly: money.New(10000, "USD"), CoveredMonthly: money.New(2900, "USD"), UnbudgetedMonthly: money.New(7100, "USD"), Covered: make([]domain.Recurring, 2), Unbudgeted: make([]Category, 3)}, testText()); got.CoveredPct != 29 || got.UnbudgetedPct != 71 || got.CoveredCount != 2 || got.UnbudgetedCount != 3 || !got.HasUnbudgeted || got.TotalPlain != "$100.00" || got.UnbudgetedPlain != "$71.00" {
+		t.Fatalf("coverage summary=%+v", got)
+	}
+	for _, tc := range []struct {
+		covered, total      int64
+		wantCov, wantUnbudg int
+	}{
+		{0, 0, 0, 0},
+		{0, 5000, 0, 100},
+		{5000, 5000, 100, 0},
+		{7000, 5000, 100, 0},
+		{113800, 392699, 29, 71},
+		{1, 2, 50, 50},
+	} {
+		cov, unb := coveragePercentages(tc.covered, tc.total)
+		if cov != tc.wantCov || unb != tc.wantUnbudg {
+			t.Errorf("coveragePercentages(%d,%d) = (%d,%d), want (%d,%d)", tc.covered, tc.total, cov, unb, tc.wantCov, tc.wantUnbudg)
+		}
+	}
 }
 
 func TestPresentDisclosure(t *testing.T) {

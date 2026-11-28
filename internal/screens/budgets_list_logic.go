@@ -6,13 +6,14 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
 // budgetListSearchVisible reports whether a budget list is long enough to show search.
 func budgetListSearchVisible(count int) bool { return count >= 6 }
 
-// filterBudgetStatuses applies the list's name/category/tag search and attention filter.
+// filterBudgetStatuses applies the list's name/category/tag search and health/attention filter.
 func filterBudgetStatuses(statuses []budgeting.Status, categories map[string]string, query, attention string) []budgeting.Status {
 	query = strings.ToLower(strings.TrimSpace(query))
 	filtered := make([]budgeting.Status, 0, len(statuses))
@@ -20,7 +21,7 @@ func filterBudgetStatuses(statuses []budgeting.Status, categories map[string]str
 		if query != "" && !budgetSearchMatches(status.Budget, categories, query) {
 			continue
 		}
-		if attention != "" && (attention != "needs-attention" || !budgeting.NeedsViewAttention(status)) {
+		if attention != "" && !budgetview.MatchesHealthFilter(status, attention) {
 			continue
 		}
 		filtered = append(filtered, status)

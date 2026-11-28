@@ -231,3 +231,43 @@ func TestStepYear(t *testing.T) {
 		}
 	}
 }
+
+func TestSummarizeAnnual(t *testing.T) {
+	t.Run("empty", func(t *testing.T) {
+		got := SummarizeAnnual(budgeting.AnnualGrid{Currency: "USD"}, 10)
+		if got.UsedPct != 0 || got.OverCellCount != 0 || got.OverRowCount != 0 || got.RowCount != 0 || got.OverPlan {
+			t.Fatalf("empty=%+v", got)
+		}
+	})
+	t.Run("counts past and current over cells and ignores future and error rows", func(t *testing.T) {
+		r1 := budgeting.AnnualGridRow{BudgetID: "a"}
+		r1.Cells[0].Over = true  // Jan (past)
+		r1.Cells[9].Over = true  // Oct (current, < fromMonth=10)
+		r1.Cells[10].Over = true // Nov (future, >= fromMonth=10) -> ignored
+		r2 := budgeting.AnnualGridRow{BudgetID: "b"}
+		r2.Cells[5].Over = true // Jun (past)
+		rErr := budgeting.AnnualGridRow{BudgetID: "err", Error: errors.New("fx")}
+		rErr.Cells[0].Over = true // skipped due to Error
+		grid := budgeting.AnnualGrid{
+			Currency:    "USD",
+			GrandPlan:   money.New(100000, "USD"),
+			GrandActual: money.New(75000, "USD"),
+			Rows:        []budgeting.AnnualGridRow{r1, r2, rErr},
+		}
+		got := SummarizeAnnual(grid, 10)
+		if got.UsedPct != 75 || got.RemainingTotal.Amount != 25000 || got.OverPlan || got.RowCount != 2 || got.OverCellCount != 3 || got.OverRowCount != 2 {
+			t.Fatalf("got=%+v", got)
+		}
+	})
+	t.Run("over annual plan", func(t *testing.T) {
+		grid := budgeting.AnnualGrid{
+			Currency:    "USD",
+			GrandPlan:   money.New(50000, "USD"),
+			GrandActual: money.New(60000, "USD"),
+		}
+		got := SummarizeAnnual(grid, 12)
+		if !got.OverPlan || got.UsedPct != 120 || got.RemainingTotal.Amount != -10000 {
+			t.Fatalf("got=%+v", got)
+		}
+	})
+}

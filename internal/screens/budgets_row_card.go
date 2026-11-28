@@ -130,9 +130,10 @@ func budgetRowCard(p budgetRowCardProps) ui.Node {
 	)
 }
 
-// budgetRowFigures renders the bar, figures, and inline base-limit editor.
+// budgetRowFigures renders the bar, figures, and inline base-limit editor inside
+// a dedicated wrapper so GWC preserves exact DOM order beneath .budget-head.
 func budgetRowFigures(p budgetRowCardProps) ui.Node {
-	return Fragment(
+	return Div(css.Class("budget-progress-block"),
 		Div(css.Class("budget-card-loader-figs"),
 			// Spent carries foreground weight; the "/ limit" reads as muted context.
 			// The limit figure is a direct affordance: click it to edit in place (G1).

@@ -21,23 +21,58 @@ type Text struct {
 	FaintClass string
 }
 
-// Summary contains the tile's exact localized count and monthly amount labels.
+// Summary contains the tile's exact localized count and monthly amount labels,
+// plus pure-Go coverage metrics for the coverage bar and KPI strip.
 type Summary struct {
 	Total, Count, FoldHint, Covered, Unbudgeted, ExcludedCount string
+	TotalPlain, UnbudgetedPlain                                string
+	CoveredPct, UnbudgetedPct                                  int
+	CoveredCount, UnbudgetedCount                              int
+	HasUnbudgeted                                              bool
 	ShowExcluded                                               bool
 }
 
 // PresentSummary keeps pluralization and money formatting out of the renderer.
 func PresentSummary(m Model, text Text) Summary {
+	coveredPct, unbudgetedPct := coveragePercentages(m.CoveredMonthly.Amount, m.TotalMonthly.Amount)
 	return Summary{
-		Total:         text.T("budgets.recurring.totalVal", formatMoney(m.TotalMonthly)),
-		Count:         text.TN("budgets.recurring.billOne", "budgets.recurring.billMany", m.Count),
-		FoldHint:      text.TN("budgets.recurring.billFoldOne", "budgets.recurring.billFoldMany", m.Count, formatMoney(m.TotalMonthly)),
-		Covered:       formatMoney(m.CoveredMonthly),
-		Unbudgeted:    text.T("budgets.recurring.unbudgetedMonthly", formatMoney(m.UnbudgetedMonthly)),
-		ExcludedCount: text.TN("budgets.recurring.excludedOne", "budgets.recurring.excludedMany", len(m.Excluded)),
-		ShowExcluded:  len(m.Excluded) > 0,
+		Total:           text.T("budgets.recurring.totalVal", formatMoney(m.TotalMonthly)),
+		TotalPlain:      formatMoney(m.TotalMonthly),
+		Count:           text.TN("budgets.recurring.billOne", "budgets.recurring.billMany", m.Count),
+		FoldHint:        text.TN("budgets.recurring.billFoldOne", "budgets.recurring.billFoldMany", m.Count, formatMoney(m.TotalMonthly)),
+		Covered:         formatMoney(m.CoveredMonthly),
+		Unbudgeted:      text.T("budgets.recurring.unbudgetedMonthly", formatMoney(m.UnbudgetedMonthly)),
+		UnbudgetedPlain: formatMoney(m.UnbudgetedMonthly),
+		CoveredPct:      coveredPct,
+		UnbudgetedPct:   unbudgetedPct,
+		CoveredCount:    len(m.Covered),
+		UnbudgetedCount: len(m.Unbudgeted),
+		HasUnbudgeted:   m.UnbudgetedMonthly.Amount > 0,
+		ExcludedCount:   text.TN("budgets.recurring.excludedOne", "budgets.recurring.excludedMany", len(m.Excluded)),
+		ShowExcluded:    len(m.Excluded) > 0,
 	}
+}
+
+// coveragePercentages returns rounded integer percentages (covered, unbudgeted)
+// summing to 100 when total > 0, and (0, 0) when total <= 0.
+func coveragePercentages(covered, total int64) (int, int) {
+	if total <= 0 {
+		return 0, 0
+	}
+	if covered <= 0 {
+		return 0, 100
+	}
+	if covered >= total {
+		return 100, 0
+	}
+	pct := int((covered*100 + total/2) / total)
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	return pct, 100 - pct
 }
 
 // Disclosure is the current accessible fold presentation and its next state.

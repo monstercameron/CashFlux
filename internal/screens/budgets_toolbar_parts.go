@@ -143,12 +143,14 @@ type budgetToolbarDensityProps struct{ SeedCompact bool }
 
 func budgetToolbarDensity(props budgetToolbarDensityProps) ui.Node {
 	density := uistate.UseBudgetDensitySeeded(props.SeedCompact)
+	glance := uistate.UseBudgetGlance()
 	value := density.Get()
 	toggle := ui.UseEvent(Prevent(func() {
 		next := uistate.BudgetDensityCompact
 		if density.Get() == uistate.BudgetDensityCompact {
 			next = uistate.BudgetDensityComfortable
 		}
+		glance.Set(false)
 		density.Set(next)
 		uistate.PersistBudgetDensity(next)
 	}))

@@ -234,3 +234,55 @@ func PresentAnnualCell(cell budgeting.AnnualGridCell, current, future bool, proj
 
 // StepYear shifts the viewed year with the existing integer navigation semantics.
 func StepYear(year, step int) int { return year + step }
+
+// AnnualSummary carries the top-line KPIs for the Plan the year panel.
+type AnnualSummary struct {
+	PlanTotal      money.Money
+	ActualTotal    money.Money
+	RemainingTotal money.Money
+	UsedPct        int
+	OverCellCount  int
+	OverRowCount   int
+	RowCount       int
+	OverPlan       bool
+}
+
+// SummarizeAnnual derives the annual plan, year-to-date actual, remaining room,
+// and past/current over-budget month count from a built AnnualGrid. Future
+// months (m >= fromMonth) are never counted as overspent actuals.
+func SummarizeAnnual(grid budgeting.AnnualGrid, fromMonth int) AnnualSummary {
+	out := AnnualSummary{
+		PlanTotal:   grid.GrandPlan,
+		ActualTotal: grid.GrandActual,
+	}
+	diff, err := money.Sub(grid.GrandPlan.Amount, grid.GrandActual.Amount)
+	if err == nil {
+		out.RemainingTotal = money.New(diff, grid.Currency)
+	} else {
+		out.RemainingTotal = money.New(0, grid.Currency)
+	}
+	out.OverPlan = grid.GrandActual.Amount > grid.GrandPlan.Amount
+	if grid.GrandPlan.Amount > 0 && grid.GrandActual.Amount > 0 {
+		out.UsedPct = int((grid.GrandActual.Amount*100 + grid.GrandPlan.Amount/2) / grid.GrandPlan.Amount)
+	}
+	for _, r := range grid.Rows {
+		if r.Error != nil {
+			continue
+		}
+		out.RowCount++
+		rowOver := false
+		for m := 0; m < 12; m++ {
+			if m >= fromMonth {
+				continue
+			}
+			if r.Cells[m].Over {
+				out.OverCellCount++
+				rowOver = true
+			}
+		}
+		if rowOver {
+			out.OverRowCount++
+		}
+	}
+	return out
+}

@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -109,27 +110,73 @@ type budgetRecurringBodyProps struct {
 	OnBudget func(recurringview.Category)
 }
 
-// budgetRecurringBody composes the unchanged covered, unbudgeted and excluded
-// sections. Interactive list rows are keyed components with their own hooks.
+// budgetRecurringBody composes the coverage hero, side-by-side covered and
+// unbudgeted columns, and optional excluded section. Preserves all section
+// headings, list tags, and row action contracts.
 func budgetRecurringBody(props budgetRecurringBodyProps) ui.Node {
-	return Fragment(
+	s := props.Summary
+	coveredSub := uistate.T("budgetsGlance.recCoveredSubMany", s.CoveredPct, s.CoveredCount)
+	if s.CoveredCount == 1 {
+		coveredSub = uistate.T("budgetsGlance.recCoveredSubOne", s.CoveredPct)
+	}
+	unbudgetedTone := "is-up"
+	unbudgetedSub := uistate.T("budgetsGlance.recAllCovered")
+	if s.HasUnbudgeted || s.UnbudgetedCount > 0 {
+		unbudgetedTone = "is-warn"
+		if s.UnbudgetedCount == 1 {
+			unbudgetedSub = uistate.T("budgetsGlance.recUnbudgetedSubOne")
+		} else {
+			unbudgetedSub = uistate.T("budgetsGlance.recUnbudgetedSubMany", s.UnbudgetedCount)
+		}
+	}
+	coverageHero := Div(css.Class("brc-summary-hero"),
 		ui.CreateElement(budgetRecurringHeadline, props.Summary),
-		P(css.Class("muted", tw.Text13), uistate.T("budgets.recurring.coverageDesc")),
-		Div(css.Class("brc-section"),
-			Div(css.Class("brc-section-head"),
-				H2(css.Class("brc-section-title"), uistate.T("budgets.recurring.coveredTitle")),
-				Span(css.Class("brc-section-total"), Attr("data-testid", "budgets-recurring-covered-total"), props.Summary.Covered)),
-			Ul(css.Class("brc-rows"), MapKeyed(props.Model.Covered, func(r domain.Recurring) any { return r.ID }, func(r domain.Recurring) ui.Node {
-				return ui.CreateElement(budgetRecurringRow, recurringview.PresentRow(r, props.Model.Categories, props.Input.Now, props.Input.Start, props.Input.End, props.Text))
-			})),
+		P(css.Class("muted brc-desc", tw.Text13), uistate.T("budgets.recurring.coverageDesc")),
+		Div(css.Class("brc-kpis"),
+			Div(css.Class("brc-kpi"),
+				Div(css.Class("brc-kpi-k"), uistate.T("budgetsGlance.recKpiTotal")),
+				Div(css.Class("brc-kpi-v fig"), s.TotalPlain),
+				Div(css.Class("brc-kpi-sub"), s.Count),
+			),
+			Div(css.Class("brc-kpi is-covered"),
+				Div(css.Class("brc-kpi-k"), uistate.T("budgetsGlance.recKpiCovered")),
+				Div(css.Class("brc-kpi-v fig is-up"), s.Covered),
+				Div(css.Class("brc-kpi-sub"), coveredSub),
+			),
+			Div(ClassStr("brc-kpi is-unbudgeted"),
+				Div(css.Class("brc-kpi-k"), uistate.T("budgetsGlance.recKpiUnbudgeted")),
+				Div(ClassStr("brc-kpi-v fig "+unbudgetedTone), s.UnbudgetedPlain),
+				Div(css.Class("brc-kpi-sub"), unbudgetedSub),
+			),
 		),
-		Div(css.Class("brc-section"),
-			Div(css.Class("brc-section-head"),
-				H2(css.Class("brc-section-title"), uistate.T("budgets.recurring.unbudgetedTitle")),
-				Span(css.Class("brc-section-total"), Attr("data-testid", "budgets-recurring-unbudgeted-total"), props.Summary.Unbudgeted)),
-			Ul(css.Class("brc-rows"), MapKeyed(props.Model.Unbudgeted, func(row recurringview.Category) any { return row.CategoryID }, func(row recurringview.Category) ui.Node {
-				return ui.CreateElement(unbudgetedRecurringCategory, unbudgetedRecurringCategoryProps{Row: row, OnBudget: props.OnBudget})
-			})),
+		Div(css.Class("brc-cov-bar"),
+			Attr("role", "img"),
+			Attr("aria-label", uistate.T("budgetsGlance.recCoverageBarAria", s.CoveredPct, s.UnbudgetedPct)),
+			If(s.CoveredPct > 0, Div(css.Class("brc-cov-seg is-covered"),
+				Style(map[string]string{"width": fmt.Sprintf("%d%%", s.CoveredPct)}))),
+			If(s.UnbudgetedPct > 0, Div(css.Class("brc-cov-seg is-unbudgeted"),
+				Style(map[string]string{"width": fmt.Sprintf("%d%%", s.UnbudgetedPct)}))),
+		),
+	)
+	return Div(css.Class("brc-body-wrap"),
+		coverageHero,
+		Div(css.Class("brc-columns"),
+			Div(css.Class("brc-section brc-col is-covered"),
+				Div(css.Class("brc-section-head"),
+					H2(css.Class("brc-section-title"), uistate.T("budgets.recurring.coveredTitle")),
+					Span(css.Class("brc-section-total"), Attr("data-testid", "budgets-recurring-covered-total"), props.Summary.Covered)),
+				Ul(css.Class("brc-rows"), MapKeyed(props.Model.Covered, func(r domain.Recurring) any { return r.ID }, func(r domain.Recurring) ui.Node {
+					return ui.CreateElement(budgetRecurringRow, recurringview.PresentRow(r, props.Model.Categories, props.Input.Now, props.Input.Start, props.Input.End, props.Text))
+				})),
+			),
+			Div(css.Class("brc-section brc-col is-unbudgeted"),
+				Div(css.Class("brc-section-head"),
+					H2(css.Class("brc-section-title"), uistate.T("budgets.recurring.unbudgetedTitle")),
+					Span(css.Class("brc-section-total"), Attr("data-testid", "budgets-recurring-unbudgeted-total"), props.Summary.Unbudgeted)),
+				Ul(css.Class("brc-rows"), MapKeyed(props.Model.Unbudgeted, func(row recurringview.Category) any { return row.CategoryID }, func(row recurringview.Category) ui.Node {
+					return ui.CreateElement(unbudgetedRecurringCategory, unbudgetedRecurringCategoryProps{Row: row, OnBudget: props.OnBudget})
+				})),
+			),
 		),
 		If(props.Summary.ShowExcluded, Div(css.Class("brc-section brc-excluded"),
 			Div(css.Class("brc-section-head"),

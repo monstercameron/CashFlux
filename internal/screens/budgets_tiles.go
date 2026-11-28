@@ -14,6 +14,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/debounce"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -152,7 +153,23 @@ func budgetSummaryWidget(props budgetSummaryProps) ui.Node {
 		hasAlloc: summaryAllocation.hasAlloc, basisBtn: basisBtn, ageChip: ageChip,
 	})
 
-	body := Div(Div(css.Class("budget-hero"), Attr("data-testid", "budgets-status-strip"), statusLine, details), summaryPool.rangeHint)
+	headlineSpent, headlinePlan := budgetHeadlineAmounts(summaryPlan.planView, summaryPlan.normalizedBudgetTotal)
+	heroModel := budgetview.BuildHeroSummary(
+		v.Statuses, headlineSpent, headlinePlan,
+		budgetPeriodElapsedPct(vw, budgetNow()),
+		summaryPlan.hist, futurePeriod,
+	)
+	heroCls := "budget-hero budget-hero-" + string(heroModel.Tone)
+	spendingKnown := !summaryPlan.planView.SummaryReady || summaryPlan.planView.SummaryKnown
+	body := Div(
+		Div(ClassStr(heroCls), Attr("data-testid", "budgets-status-strip"),
+			budgetHeroEyebrow(heroModel),
+			statusLine,
+			budgetHeroGlance(heroModel, v.Base, spendingKnown),
+			details,
+		),
+		summaryPool.rangeHint,
+	)
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "budget-summary", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
 		Body: body,
@@ -1349,6 +1366,7 @@ func budgetListWidget(props budgetListProps) ui.Node {
 	smartSettings := uistate.LoadSmartSettings()
 	search := ui.UseState("")
 	attention := uistate.UseBudgetAttention()
+	glance := uistate.UseBudgetGlance()
 	compact := uistate.UseBudgetDensitySeeded(len(view.Statuses) > 6).Get() == uistate.BudgetDensityCompact
 	viewTransactions := func(scope budgeting.Scope, from, to string) {
 		filter := budgetScopeFilter(scope)
@@ -1376,9 +1394,11 @@ func budgetListWidget(props budgetListProps) ui.Node {
 	default:
 		body = ui.CreateElement(budgetListFilled, budgetListFilledProps{
 			App: app, View: view, Period: vw, ActiveMemberID: activeMemberID, Compact: compact,
+			Glance: glance.Get(), OnToggleGlance: func() { glance.Set(!glance.Get()) },
 			Search: search.Get(), OnSearch: func(value string) { search.Set(value) }, Attention: attention.Get(),
-			OnClearAttention: func() { attention.Set("") },
-			OnDrill:          drillFrom, OnViewTodos: func() { nav.Navigate(uistate.RoutePath("/todo")) },
+			OnSelectAttention: func(value string) { attention.Set(value) },
+			OnClearAttention:  func() { attention.Set("") },
+			OnDrill:           drillFrom, OnViewTodos: func() { nav.Navigate(uistate.RoutePath("/todo")) },
 		})
 	}
 	section := uiw.EntityListSection(uiw.EntityListSectionProps{

@@ -19,6 +19,12 @@ const (
 // dismissible "Showing only…" chip. Ephemeral — a drill-down, not a preference.
 func UseBudgetAttention() state.Atom[string] { return state.UseAtom("budgets:attention", "") }
 
+// UseBudgetGlance toggles the ultra-compressed single-line adherence table on
+// /budgets so users can scan every budget's adherence in one viewport before
+// drilling into Compact rows or Full cards. Defaults to false so existing
+// compact/comfortable density behavior stays unchanged.
+func UseBudgetGlance() state.Atom[bool] { return state.UseAtom("budgets:glance", false) }
+
 // UseMonthCloseOpen returns the shared atom controlling whether the guided
 // "Close out the month" flip modal is open (#64). The budgets Automate menu and
 // the near-month-end offer chip set it; the surface-root modal host renders it.

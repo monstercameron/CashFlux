@@ -122,17 +122,63 @@ func BudgetAnnualGrid(props budgetAnnualGridProps) ui.Node {
 	if scenarioOn.Get() {
 		shortfalls, underCount = budgetview.AnnualScenario(grid, incomeDelta.Get())
 	}
+	annSummary := budgetview.SummarizeAnnual(grid, projection.FromMonth)
 	return Div(css.Class("budget-annualgrid"), header,
-		Div(css.Class("budget-annualgrid-head"),
-			ui.CreateElement(annualGridYearControls, annualGridYearControlsProps{Year: grid.Year, Previous: func() { year.Set(budgetview.StepYear(year.Get(), -1)) }, Next: func() { year.Set(budgetview.StepYear(year.Get(), 1)) }}),
-			ui.CreateElement(annualGridScenarioControls, annualGridScenarioControlsProps{
-				On: scenarioOn.Get(), Delta: incomeDelta.Get(), UnderCount: underCount, Currency: grid.Currency,
-				Toggle: func() { scenarioOn.Set(!scenarioOn.Get()) }, Less: func() { incomeDelta.Set(budgetview.StepScenario(incomeDelta.Get(), -scenarioStepMinor)) },
-				More: func() { incomeDelta.Set(budgetview.StepScenario(incomeDelta.Get(), scenarioStepMinor)) }, Reset: func() { incomeDelta.Set(0) },
-			})),
-		annualGridLegend(projection.FromMonth <= 11, scenarioOn.Get()),
-		ui.CreateElement(annualGridWindowControls, annualGridWindowControlsProps{Window: monthWin.Get(), Select: monthWin.Set}),
-		Div(css.Class("budget-annualgrid-scroll"), annualGridTable(grid, props, projection.FromMonth, projection.PerBudget, projection.Totals, shortfalls, monthWin.Get())),
+		Div(css.Class("bag-body"),
+			annualGridSummaryKPIs(grid.Year, annSummary),
+			Div(css.Class("bag-toolbar"),
+				ui.CreateElement(annualGridYearControls, annualGridYearControlsProps{Year: grid.Year, Previous: func() { year.Set(budgetview.StepYear(year.Get(), -1)) }, Next: func() { year.Set(budgetview.StepYear(year.Get(), 1)) }}),
+				ui.CreateElement(annualGridWindowControls, annualGridWindowControlsProps{Window: monthWin.Get(), Select: monthWin.Set}),
+				ui.CreateElement(annualGridScenarioControls, annualGridScenarioControlsProps{
+					On: scenarioOn.Get(), Delta: incomeDelta.Get(), UnderCount: underCount, Currency: grid.Currency,
+					Toggle: func() { scenarioOn.Set(!scenarioOn.Get()) }, Less: func() { incomeDelta.Set(budgetview.StepScenario(incomeDelta.Get(), -scenarioStepMinor)) },
+					More: func() { incomeDelta.Set(budgetview.StepScenario(incomeDelta.Get(), scenarioStepMinor)) }, Reset: func() { incomeDelta.Set(0) },
+				}),
+			),
+			Div(css.Class("bag-meta-bar"),
+				annualGridLegend(projection.FromMonth <= 11, scenarioOn.Get()),
+				Span(css.Class("bag-tip"), uistate.T("budgetsGlance.annClickTip")),
+			),
+			Div(css.Class("budget-annualgrid-scroll"), annualGridTable(grid, props, projection.FromMonth, projection.PerBudget, projection.Totals, shortfalls, monthWin.Get())),
+		),
+	)
+}
+
+func annualGridSummaryKPIs(year int, s budgetview.AnnualSummary) ui.Node {
+	planSub := uistate.T("budgetsGlance.annKpiPlanMany", s.RowCount)
+	if s.RowCount == 1 {
+		planSub = uistate.T("budgetsGlance.annKpiPlanOne")
+	}
+	spentTone := ""
+	if s.OverPlan {
+		spentTone = "is-down"
+	}
+	overTone := "is-up"
+	overSub := uistate.T("budgetsGlance.annKpiOverNone")
+	if s.OverCellCount > 0 {
+		overTone = "is-down"
+		if s.OverRowCount == 1 {
+			overSub = uistate.T("budgetsGlance.annKpiOverSubOne")
+		} else {
+			overSub = uistate.T("budgetsGlance.annKpiOverSubMany", s.OverRowCount)
+		}
+	}
+	return Div(css.Class("bag-kpis"), Attr("data-testid", "budget-annualgrid-kpis"),
+		Div(css.Class("bag-kpi"),
+			Div(css.Class("bag-kpi-k"), uistate.T("budgetsGlance.annKpiPlan", year)),
+			Div(css.Class("bag-kpi-v fig"), fmtMoney(s.PlanTotal)),
+			Div(css.Class("bag-kpi-sub"), planSub),
+		),
+		Div(css.Class("bag-kpi"),
+			Div(css.Class("bag-kpi-k"), uistate.T("budgetsGlance.annKpiSpent")),
+			Div(ClassStr("bag-kpi-v fig "+spentTone), fmtMoney(s.ActualTotal)),
+			Div(css.Class("bag-kpi-sub"), uistate.T("budgetsGlance.annKpiSpentSub", s.UsedPct)),
+		),
+		Div(css.Class("bag-kpi"),
+			Div(css.Class("bag-kpi-k"), uistate.T("budgetsGlance.annKpiOver")),
+			Div(ClassStr("bag-kpi-v fig "+overTone), strconv.Itoa(s.OverCellCount)),
+			Div(css.Class("bag-kpi-sub"), overSub),
+		),
 	)
 }
 

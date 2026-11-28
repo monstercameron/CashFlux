@@ -691,6 +691,139 @@ func budgetSummaryStatus(p budgetSummaryStatusProps) ui.Node {
 	return Fragment(statusLine, budgetSummaryDiagnosticLines(p.issues))
 }
 
+// budgetHeroEyebrow renders the top eyebrow and verdict pill for the Budgets Status Hero.
+func budgetHeroEyebrow(summary budgetview.HeroSummary) ui.Node {
+	var pillLabel string
+	var pillTone uiw.PillTone
+	switch summary.Tone {
+	case budgetview.HeroTonePositive:
+		pillLabel = uistate.T("budgetsGlance.pillOnTrack")
+		pillTone = uiw.PillPositive
+	case budgetview.HeroToneAttention:
+		pillLabel = uistate.T("budgetsGlance.pillAttention")
+		pillTone = uiw.PillAttention
+	case budgetview.HeroToneDanger:
+		pillLabel = uistate.T("budgetsGlance.pillOver")
+		pillTone = uiw.PillDanger
+	default:
+		pillLabel = uistate.T("budgetsGlance.pillNeutral")
+		pillTone = uiw.PillNeutral
+	}
+	return Div(css.Class("bud-hero-top"),
+		P(css.Class("bud-hero-eyebrow"), uistate.T("budgetsGlance.eyebrow")),
+		uiw.Pill(uiw.PillProps{
+			Label:  pillLabel,
+			Tone:   pillTone,
+			TestID: "budgets-hero-pill",
+		}),
+	)
+}
+
+// budgetHeroGlance renders the proportional 3-segment Budget Health Pulse bar
+// and 4 balanced KPI cards inside the Budgets hero.
+func budgetHeroGlance(summary budgetview.HeroSummary, base string, spendingKnown bool) ui.Node {
+	if summary.Total == 0 {
+		return Fragment()
+	}
+	pulseAria := uistate.T("budgetsGlance.pulseAria", summary.OnTrack, summary.NearLimit, summary.OverBudget)
+	pulse := Div(css.Class("bud-pulse"),
+		Div(css.Class("bud-pulse-bar"), Attr("role", "img"), Attr("aria-label", pulseAria),
+			If(summary.OnTrackPct > 0, Div(css.Class("bud-pulse-seg is-ontrack"), Style(map[string]string{"width": fmt.Sprintf("%d%%", summary.OnTrackPct)}))),
+			If(summary.NearLimitPct > 0, Div(css.Class("bud-pulse-seg is-near"), Style(map[string]string{"width": fmt.Sprintf("%d%%", summary.NearLimitPct)}))),
+			If(summary.OverBudgetPct > 0, Div(css.Class("bud-pulse-seg is-over"), Style(map[string]string{"width": fmt.Sprintf("%d%%", summary.OverBudgetPct)}))),
+		),
+		Div(css.Class("bud-pulse-legend"),
+			Span(css.Class("bud-pulse-item"),
+				Span(css.Class("bud-pulse-dot is-ontrack"), Attr("aria-hidden", "true")),
+				uistate.T("budgetsGlance.legendOnTrack", summary.OnTrack),
+			),
+			If(summary.NearLimit > 0, Span(css.Class("bud-pulse-item"),
+				Span(css.Class("bud-pulse-dot is-near"), Attr("aria-hidden", "true")),
+				uistate.T("budgetsGlance.legendNear", summary.NearLimit),
+			)),
+			If(summary.OverBudget > 0, Span(css.Class("bud-pulse-item"),
+				Span(css.Class("bud-pulse-dot is-over"), Attr("aria-hidden", "true")),
+				uistate.T("budgetsGlance.legendOver", summary.OverBudget),
+			)),
+			If(!summary.Historical && !summary.FuturePeriod, Span(css.Class("bud-pulse-elapsed"),
+				uistate.T("budgetsGlance.elapsed", summary.ElapsedPct),
+			)),
+		),
+	)
+
+	// KPI 1: Left to spend (or Over monthly plan)
+	leftLabel := uistate.T("budgetsGlance.kpiLeft")
+	leftVal := "—"
+	leftSub := uistate.T("budgetsGlance.kpiLeftSub", fmtMoney(money.New(summary.Plan, base)))
+	leftTone := " is-up"
+	if spendingKnown {
+		if summary.Remaining < 0 {
+			leftLabel = uistate.T("budgetsGlance.kpiOverPlan")
+			overAmt := -summary.Remaining
+			leftVal = fmtMoney(money.New(overAmt, base))
+			leftSub = uistate.T("budgetsGlance.kpiOverSub", fmtMoney(money.New(summary.Plan, base)))
+			leftTone = " is-down"
+		} else {
+			leftVal = fmtMoney(money.New(summary.Remaining, base))
+		}
+	}
+
+	// KPI 2: Spent so far
+	spentLabel := uistate.T("budgetsGlance.kpiSpent")
+	if summary.Historical {
+		spentLabel = uistate.T("budgetsGlance.kpiSpentPast")
+	}
+	spentVal := "—"
+	if spendingKnown {
+		spentVal = fmtMoney(money.New(summary.Spent, base))
+	}
+	spentSub := uistate.T("budgetsGlance.kpiUsedSub", summary.UsedPct)
+
+	// KPI 3: Monthly plan
+	planSub := uistate.T("budgetsGlance.kpiPlanSub", summary.Total)
+	if summary.Total == 1 {
+		planSub = uistate.T("budgetsGlance.kpiPlanSubOne")
+	}
+
+	// KPI 4: Needs attention
+	attnVal := strconv.Itoa(summary.NeedsAttention)
+	attnTone := " is-up"
+	attnSub := uistate.T("budgetsGlance.kpiAttentionAllOk")
+	if summary.NeedsAttention > 0 {
+		attnSub = uistate.T("budgetsGlance.kpiAttentionBreak", summary.OverBudget, summary.NearLimit)
+		if summary.OverBudget > 0 {
+			attnTone = " is-down"
+		} else {
+			attnTone = " is-warn"
+		}
+	}
+
+	kpis := Div(css.Class("bud-hero-kpis"), Attr("data-testid", "budgets-hero-kpis"),
+		Div(css.Class("bud-hero-kpi"),
+			Span(css.Class("bud-hero-kpi-k"), leftLabel),
+			Span(ClassStr("bud-hero-kpi-v"+leftTone), leftVal),
+			Span(css.Class("bud-hero-kpi-sub"), leftSub),
+		),
+		Div(css.Class("bud-hero-kpi"),
+			Span(css.Class("bud-hero-kpi-k"), spentLabel),
+			Span(css.Class("bud-hero-kpi-v"), spentVal),
+			Span(css.Class("bud-hero-kpi-sub"), spentSub),
+		),
+		Div(css.Class("bud-hero-kpi"),
+			Span(css.Class("bud-hero-kpi-k"), uistate.T("budgetsGlance.kpiPlan")),
+			Span(css.Class("bud-hero-kpi-v"), fmtMoney(money.New(summary.Plan, base))),
+			Span(css.Class("bud-hero-kpi-sub"), planSub),
+		),
+		Div(css.Class("bud-hero-kpi"),
+			Span(css.Class("bud-hero-kpi-k"), uistate.T("budgetsGlance.kpiAttention")),
+			Span(ClassStr("bud-hero-kpi-v"+attnTone), attnVal),
+			Span(css.Class("bud-hero-kpi-sub"), attnSub),
+		),
+	)
+
+	return Fragment(pulse, kpis)
+}
+
 func budgetSummaryDiagnosticLines(issues []budgeting.ViewIssue) ui.Node {
 	var failures, notes []string
 	for _, issue := range issues {
