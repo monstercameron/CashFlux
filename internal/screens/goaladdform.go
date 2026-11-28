@@ -14,10 +14,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smarttext"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
+	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -269,58 +272,122 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 		}
 	}
 
-	return Form(css.Class("acct-edit-form", "goal-add"), Attr("data-testid", "goal-add-form"), OnSubmit(add),
-		Div(css.Class("modal-scroll"),
-			// Start-from shortcuts: template chips + copy an existing goal.
-			Div(css.Class("goal-add-start"), Attr("data-testid", "goal-add-start"),
+	// Live monthly pace preview when a financial goal has both a valid target and
+	// a future target date (computed by pure domain logic in internal/goals).
+	var pacePreview ui.Node = Fragment()
+	if financial {
+		if tgt, err := money.ParseMinor(strings.TrimSpace(target.Get()), decimals); err == nil && tgt > 0 {
+			if ds := strings.TrimSpace(dateStr.Get()); ds != "" {
+				if td, derr := dateutil.ParseDate(ds); derr == nil && td.After(time.Now()) {
+					curAmt, _ := money.ParseMinor(strings.TrimSpace(current.Get()), decimals)
+					if curAmt < 0 {
+						curAmt = 0
+					}
+					probe := domain.Goal{
+						Kind:          domain.GoalKindFinancial,
+						TargetAmount:  money.New(tgt, base),
+						CurrentAmount: money.New(curAmt, base),
+						TargetDate:    td,
+					}
+					if monthly, ok, merr := goalsvc.MonthlyNeeded(probe, time.Now()); merr == nil && ok && monthly.Amount > 0 {
+						pr := uistate.LoadPrefs()
+						pacePreview = uiw.Callout(uiw.CalloutProps{
+							Tone:   uiw.CalloutOK,
+							TestID: "goal-add-pace-preview",
+							Body: Span(css.Class("gadd-pace-row"),
+								uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+								Span(uistate.T("goalsModal.addPacePreview", fmtMoney(monthly), fmtMoney(probe.TargetAmount), pr.FormatDate(td))),
+							),
+						})
+					}
+				}
+			}
+		}
+	}
+
+	advChev := icon.ChevronDown
+	if advOpen.Get() {
+		advChev = icon.ChevronUp
+	}
+
+	var copyAction ui.Node
+	if len(copyOptions) > 1 {
+		copyAction = Div(css.Class("gadd-copy-wrap"),
+			uiw.SelectInput(uiw.SelectInputProps{
+				Options: copyOptions, Selected: "", TestID: "goal-copy-existing",
+				OnChange: func(v string) { copyFrom(v) }, AriaLabel: uistate.T("goals.copyExisting"),
+			}))
+	}
+
+	return Form(css.Class("acct-edit-form", "goal-add", "gmodal-form"), Attr("data-testid", "goal-add-form"), OnSubmit(add),
+		Div(css.Class("modal-scroll", "gmodal-scroll"),
+			// Quick-start card using shared uiw.SectionHeader + template chips.
+			Div(css.Class("goal-add-start", "gadd-start-card"), Attr("data-testid", "goal-add-start"),
+				uiw.SectionHeader(uiw.SectionHeaderProps{
+					HeadingLevel: 3,
+					Title:        uistate.T("goalsModal.addQuickStart"),
+					Actions:      copyAction,
+					Class:        "gmodal-sec-head",
+				}),
 				Div(css.Class("goal-add-start-chips"),
-					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplEmergency"), Sinking: false, OnPick: applyTemplate}),
-					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplVacation"), Sinking: false, OnPick: applyTemplate}),
-					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplCar"), Sinking: false, OnPick: applyTemplate}),
-					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplRepairs"), Sinking: true, OnPick: applyTemplate}),
+					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplEmergency"), Active: name.Get() == uistate.T("goals.tmplEmergency"), Sinking: false, OnPick: applyTemplate}),
+					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplVacation"), Active: name.Get() == uistate.T("goals.tmplVacation"), Sinking: false, OnPick: applyTemplate}),
+					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplCar"), Active: name.Get() == uistate.T("goals.tmplCar"), Sinking: false, OnPick: applyTemplate}),
+					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplRepairs"), Active: name.Get() == uistate.T("goals.tmplRepairs"), Sinking: true, OnPick: applyTemplate}),
 					// Life-event templates: name + an editable deadline horizon.
-					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplWedding"), MonthsOut: 18, OnPick: applyTemplate}),
-					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplBaby"), MonthsOut: 9, OnPick: applyTemplate}),
-					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplDownPayment"), MonthsOut: 36, OnPick: applyTemplate}),
-					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplMoving"), MonthsOut: 6, OnPick: applyTemplate}),
+					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplWedding"), Active: name.Get() == uistate.T("goals.tmplWedding"), MonthsOut: 18, OnPick: applyTemplate}),
+					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplBaby"), Active: name.Get() == uistate.T("goals.tmplBaby"), MonthsOut: 9, OnPick: applyTemplate}),
+					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplDownPayment"), Active: name.Get() == uistate.T("goals.tmplDownPayment"), MonthsOut: 36, OnPick: applyTemplate}),
+					ui.CreateElement(goalTemplateChip, goalTemplateChipProps{Label: uistate.T("goals.tmplMoving"), Active: name.Get() == uistate.T("goals.tmplMoving"), MonthsOut: 6, OnPick: applyTemplate}),
 				),
-				If(len(copyOptions) > 1, uiw.SelectInput(uiw.SelectInputProps{
-					Options: copyOptions, Selected: "", TestID: "goal-copy-existing",
-					OnChange: func(v string) { copyFrom(v) }, AriaLabel: uistate.T("goals.copyExisting"),
-				})),
 			),
-			Div(css.Class("form-grid"),
-				// The essentials: Name, Type, then the kind's defining figures + deadline.
-				Div(css.Class("fg-span"),
-					labeledField(uistate.T("common.name"),
-						Input(append(append([]any{css.Class("field"), Attr("id", "goal-add"), Type("text"), Attr("aria-required", "true"), Placeholder(uistate.T("common.name")), OnInput(onName)}, errAttrs("goal-err", errMsg.Get())...), uiw.FieldValue(name.Get()))...))),
-				Div(css.Class("fg-span"),
-					labeledField(uistate.T("goals.kindLabel"),
-						Div(
-							uiw.SelectInput(uiw.SelectInputProps{
-								Options: goalKindOptions(), Selected: kindS.Get(), TestID: "goal-add-kind",
-								OnChange: func(v string) { kindS.Set(v) }, AriaLabel: uistate.T("goals.kindLabel"),
-							}),
-							Span(css.Class("budget-sub"), Attr("data-testid", "goal-add-kind-hint"), goalKindHint(kind)),
-						))),
-				If(financial, wishAssist),
-				If(financial, labeledField(uistate.T("goals.targetLabel"),
-					Input(css.Class("field"), Type("number"), Attr("aria-required", "true"), Placeholder(uistate.T("goals.targetPlaceholder", base)), Step("0.01"), OnInput(onTarget), uiw.FieldValue(target.Get())))),
-				// Habit essentials: check-in rhythm + how many check-ins finish it.
-				If(kind == domain.GoalKindHabit, labeledField(uistate.T("goals.habitCadenceLabel"),
-					uiw.SelectInput(uiw.SelectInputProps{
-						Options: habitCadenceOptions(), Selected: cadenceS.Get(), TestID: "goal-add-cadence",
-						OnChange: func(v string) { cadenceS.Set(v) }, AriaLabel: uistate.T("goals.habitCadenceLabel"),
-					}))),
-				If(kind == domain.GoalKindHabit, labeledField(uistate.T("goals.habitTargetLabel"),
-					Input(css.Class("field"), Type("number"), Attr("data-testid", "goal-add-habit-target"), Placeholder(uistate.T("goals.habitTargetPlaceholder")), Step("1"), OnInput(onHabitTarget), uiw.FieldValue(habitTargetS.Get())))),
-				labeledField(uistate.T("goals.dateLabel"),
-					Input(css.Class("field"), Type("date"), Attr("aria-label", uistate.T("goals.dateLabel")), OnInput(onDate), uiw.FieldValue(dateStr.Get()))),
-				// More options: seed money, ownership, links, fund flags, custom fields.
-				Div(css.Class("fg-span"),
-					Button(css.Class("btn cf-adv-toggle"), Type("button"), Attr("data-testid", "goal-add-advanced"),
-						Attr("aria-expanded", ariaBool(advOpen.Get())), OnClick(toggleAdv), Text(advLabel))),
-				If(advOpen.Get(), Fragment(
+			// Essentials card: Name, Target + Target date, live pace preview, Goal type.
+			Div(css.Class("gadd-section"),
+				uiw.SectionHeader(uiw.SectionHeaderProps{
+					HeadingLevel: 3,
+					Title:        uistate.T("goalsModal.addEssentials"),
+					Class:        "gmodal-sec-head",
+				}),
+				Div(css.Class("form-grid", "gadd-grid"),
+					Div(css.Class("fg-span"),
+						labeledField(uistate.T("common.name"),
+							Input(append(append([]any{css.Class("field"), Attr("id", "goal-add"), Type("text"), Attr("aria-required", "true"), Placeholder(uistate.T("goalsModal.addNamePlaceholder")), OnInput(onName)}, errAttrs("goal-err", errMsg.Get())...), uiw.FieldValue(name.Get()))...))),
+					If(financial, wishAssist),
+					If(financial, labeledField(uistate.T("goals.targetLabel"),
+						Input(css.Class("field"), Type("number"), Attr("aria-required", "true"), Placeholder(uistate.T("goals.targetPlaceholder", base)), Step("0.01"), OnInput(onTarget), uiw.FieldValue(target.Get())))),
+					// Habit essentials: check-in rhythm + how many check-ins finish it.
+					If(kind == domain.GoalKindHabit, labeledField(uistate.T("goals.habitCadenceLabel"),
+						uiw.SelectInput(uiw.SelectInputProps{
+							Options: habitCadenceOptions(), Selected: cadenceS.Get(), TestID: "goal-add-cadence",
+							OnChange: func(v string) { cadenceS.Set(v) }, AriaLabel: uistate.T("goals.habitCadenceLabel"),
+						}))),
+					If(kind == domain.GoalKindHabit, labeledField(uistate.T("goals.habitTargetLabel"),
+						Input(css.Class("field"), Type("number"), Attr("data-testid", "goal-add-habit-target"), Placeholder(uistate.T("goals.habitTargetPlaceholder")), Step("1"), OnInput(onHabitTarget), uiw.FieldValue(habitTargetS.Get())))),
+					labeledField(uistate.T("goals.dateLabel"),
+						Input(css.Class("field"), Type("date"), Attr("aria-label", uistate.T("goals.dateLabel")), OnInput(onDate), uiw.FieldValue(dateStr.Get()))),
+					If(financial, Div(css.Class("fg-span"), pacePreview)),
+					Div(css.Class("fg-span"),
+						labeledField(uistate.T("goals.kindLabel"),
+							Div(css.Class("gadd-kind-stack"),
+								uiw.SelectInput(uiw.SelectInputProps{
+									Options: goalKindOptions(), Selected: kindS.Get(), TestID: "goal-add-kind",
+									OnChange: func(v string) { kindS.Set(v) }, AriaLabel: uistate.T("goals.kindLabel"),
+								}),
+								Span(css.Class("gadd-kind-hint"), Attr("data-testid", "goal-add-kind-hint"), goalKindHint(kind)),
+							))),
+				),
+			),
+			// More options disclosure card: seed money, ownership, links, fund flags, custom fields.
+			Div(css.Class("gadd-adv-card"),
+				Button(css.Class("gadd-adv-toggle", "cf-adv-toggle"), Type("button"), Attr("data-testid", "goal-add-advanced"),
+					Attr("aria-expanded", ariaBool(advOpen.Get())), OnClick(toggleAdv),
+					Div(css.Class("gadd-adv-copy"),
+						Span(css.Class("gadd-adv-title"), Text(advLabel)),
+						Span(css.Class("gadd-adv-hint"), uistate.T("goalsModal.addAdvHint")),
+					),
+					uiw.Icon(advChev, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
+				),
+				If(advOpen.Get(), Div(css.Class("form-grid", "gadd-adv-body"),
 					If(financial, labeledField(uistate.T("goals.savedSoFar"),
 						Input(css.Class("field"), Type("number"), Placeholder(uistate.T("goals.savedSoFar")), Step("0.01"), OnInput(onCurrent), uiw.FieldValue(current.Get())))),
 					labeledField(uistate.T("goals.owner"),
@@ -340,31 +407,34 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 							})),
 						// C6: what linking DOES (and does not do), said where it's chosen.
 						Div(css.Class("fg-span"),
-							Span(css.Class("budget-sub"), Attr("data-testid", "goal-add-link-hint"), uistate.T("goals.linkExplain"))))),
+							Span(css.Class("gadd-kind-hint"), Attr("data-testid", "goal-add-link-hint"), uistate.T("goals.linkExplain"))))),
 					// C189: sinking-fund toggle — marks this goal as a regular-save-for-irregular-expense fund.
 					If(financial, Div(css.Class("fg-span"),
-						labeledField(uistate.T("goals.sinkingFund"),
-							Label(css.Class("goal-check-row"),
-								Input(Type("checkbox"), Attr("id", "goal-add-sinking"), OnChange(onSinkingFund), Checked(isSinkingFund.Get())),
-								Span(css.Class("budget-sub"), uistate.T("goals.sinkingFundHint")),
-							)))),
+						Label(css.Class("gadd-sinking-card"),
+							Input(Type("checkbox"), css.Class("cf-check"), Attr("id", "goal-add-sinking"), OnChange(onSinkingFund), Checked(isSinkingFund.Get())),
+							Div(css.Class("gadd-sinking-copy"),
+								Span(css.Class("gadd-sinking-title"), uistate.T("goals.sinkingFund")),
+								Span(css.Class("gadd-kind-hint"), uistate.T("goals.sinkingFundHint")),
+							),
+						))),
 					// C192: optional linked spending category for the fund (meaningful mainly for sinking funds).
-					If(financial, labeledField(uistate.T("goals.linkedCategory"),
-						uiw.SelectInput(uiw.SelectInputProps{
-							Options:   catOptions,
-							Selected:  categoryID.Get(),
-							OnChange:  func(v string) { categoryID.Set(v) },
-							AriaLabel: uistate.T("goals.linkedCategory"),
-						}))),
+					If(financial, Div(css.Class("fg-span"),
+						labeledField(uistate.T("goals.linkedCategory"),
+							uiw.SelectInput(uiw.SelectInputProps{
+								Options:   catOptions,
+								Selected:  categoryID.Get(),
+								OnChange:  func(v string) { categoryID.Set(v) },
+								AriaLabel: uistate.T("goals.linkedCategory"),
+							})))),
 					MapKeyed(goalDefs, func(d customfields.Def) any { return d.ID }, func(d customfields.Def) ui.Node {
 						return ui.CreateElement(CustomFieldInput, customFieldInputProps{Def: d, Value: customVals.Get()[d.Key], OnChange: onCustom})
 					}),
 				)),
-				errText("goal-err", errMsg.Get()),
 			),
+			errText("goal-err", errMsg.Get()),
 		),
-		Div(css.Class("modal-foot"),
-			Button(css.Class("btn"), Type("button"), OnClick(cancelAdd), uistate.T("action.cancel")),
+		Div(css.Class("modal-foot", "gmodal-foot"),
+			Button(css.Class("btn btn-ghost"), Type("button"), OnClick(cancelAdd), uistate.T("action.cancel")),
 			Button(css.Class("btn btn-primary"), Type("submit"), uistate.T("goals.add")),
 		),
 	)
@@ -373,6 +443,7 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 // goalTemplateChipProps drives one quick-start template chip in the add-goal form.
 type goalTemplateChipProps struct {
 	Label   string
+	Active  bool
 	Sinking bool
 	// MonthsOut, when positive, seeds the target date that many months from today
 	// (life-event templates: wedding, baby, down payment, moving).
@@ -385,7 +456,12 @@ type goalTemplateChipProps struct {
 func goalTemplateChip(props goalTemplateChipProps) ui.Node {
 	pick := ui.UseEvent(Prevent(func() { props.OnPick(props.Label, props.Sinking, props.MonthsOut) }))
 	slug := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(props.Label), " ", "-"))
-	return Button(css.Class("goal-tmpl-chip"), Type("button"),
+	cls := "goal-tmpl-chip"
+	if props.Active {
+		cls += " is-active"
+	}
+	return Button(ClassStr(cls), Type("button"),
 		Attr("data-testid", "goal-tmpl-"+slug),
+		Attr("aria-pressed", ariaBool(props.Active)),
 		OnClick(pick), props.Label)
 }

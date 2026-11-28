@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -427,7 +428,6 @@ func GoalEditForm(props GoalEditFormProps) ui.Node {
 	}
 
 	// --- Full edit. ---
-	_ = pr
 	kind := domain.GoalKind(kindS.Get())
 	financial := kind.IsFinancial()
 	hasPhoto := g.GoalImageArtifactID != ""
@@ -437,118 +437,208 @@ func GoalEditForm(props GoalEditFormProps) ui.Node {
 	}
 	var removePhotoBtn ui.Node = Fragment()
 	if hasPhoto {
-		removePhotoBtn = Button(css.Class("btn"), Type("button"), Attr("data-testid", "goal-remove-photo-"+g.ID), OnClick(removePhoto),
+		removePhotoBtn = Button(css.Class("btn btn-ghost"), Type("button"), Attr("data-testid", "goal-remove-photo-"+g.ID), OnClick(removePhoto),
 			uistate.T("goals.removePhoto"))
 	}
-	return Form(css.Class("acct-edit-form"), OnSubmit(saveEdit),
-		Div(css.Class("modal-scroll"),
-			labeledField(uistate.T("common.name"),
-				Input(css.Class("field"), Attr("id", "goal-edit-"+g.ID), Attr("autofocus", ""), Type("text"),
-					Placeholder(uistate.T("common.name")), OnInput(onName), uiw.FieldValue(nameS.Get()))),
-			labeledField(uistate.T("goals.kindLabel"),
-				Div(
-					uiw.SelectInput(uiw.SelectInputProps{
-						Options: goalKindOptions(), Selected: kindS.Get(), TestID: "goal-edit-kind",
-						OnChange: func(v string) { kindS.Set(v) }, AriaLabel: uistate.T("goals.kindLabel"),
-					}),
-					Span(css.Class("budget-sub"), goalKindHint(kind)),
-				)),
-			If(financial, labeledField(uistate.T("goals.targetLabel"),
-				Input(css.Class("field"), Type("number"), Placeholder(uistate.T("goals.targetLabel")), Step("0.01"), OnInput(onTarget), uiw.FieldValue(targetS.Get())))),
-			If(financial, labeledField(uistate.T("goals.monthlyContribLabel"),
-				Input(css.Class("field"), Type("number"), Attr("data-testid", "goal-edit-monthly"), Attr("min", "0"),
-					Placeholder(uistate.T("goals.monthlyContribPlaceholder")), Step("0.01"), OnInput(onMonthly), uiw.FieldValue(monthlyS.Get())))),
-			// Optional expected annual return — when set, the goal projects a growth-
-			// adjusted completion date on its card. The user's own assumption; nothing fetched.
-			If(financial, labeledField(uistate.T("goals.expectedReturnLabel"),
-				Input(css.Class("field"), Type("number"), Attr("data-testid", "goal-edit-return"), Attr("min", "0"), Attr("max", "50"),
-					Placeholder(uistate.T("goals.expectedReturnPlaceholder")), Step("0.1"), OnInput(onReturn), uiw.FieldValue(returnS.Get())))),
-			If(kind == domain.GoalKindHabit, labeledField(uistate.T("goals.habitCadenceLabel"),
-				uiw.SelectInput(uiw.SelectInputProps{
-					Options: habitCadenceOptions(), Selected: cadenceS.Get(), TestID: "goal-edit-cadence",
-					OnChange: func(v string) { cadenceS.Set(v) }, AriaLabel: uistate.T("goals.habitCadenceLabel"),
-				}))),
-			If(kind == domain.GoalKindHabit, labeledField(uistate.T("goals.habitTargetLabel"),
-				Input(css.Class("field"), Type("number"), Attr("data-testid", "goal-edit-habit-target"), Placeholder(uistate.T("goals.habitTargetPlaceholder")), Step("1"), OnInput(onHabitTarget), uiw.FieldValue(habitTargetS.Get())))),
-			labeledField(uistate.T("goals.dateLabel"),
-				Input(css.Class("field"), Type("date"), Attr("aria-label", uistate.T("goals.dateLabel")), OnInput(onDate), uiw.FieldValue(dateS.Get()))),
-			labeledField(uistate.T("goals.owner"),
-				uiw.SelectInput(uiw.SelectInputProps{
-					Options: ownerSelectOptions(app.Members(), ownerS.Get()), Selected: ownerS.Get(),
-					OnChange: func(v string) { ownerS.Set(v) }, AriaLabel: uistate.T("goals.owner"),
-				})),
-			// Priority (planning order): none / high / medium / low. Drives the
-			// toolbar's priority sort and shows as a chip on the card.
-			labeledField(uistate.T("goals.priorityLabel"),
-				uiw.SelectInput(uiw.SelectInputProps{
-					Options: []uiw.SelectOption{
-						{Value: "0", Label: uistate.T("goals.priorityNone")},
-						{Value: "1", Label: uistate.T("goals.priorityHigh")},
-						{Value: "2", Label: uistate.T("goals.priorityMedium")},
-						{Value: "3", Label: uistate.T("goals.priorityLow")},
-					},
-					Selected: priorityS.Get(), TestID: "goal-edit-priority",
-					OnChange: func(v string) { priorityS.Set(v) }, AriaLabel: uistate.T("goals.priorityLabel"),
-				})),
-			// A free-text note (why this goal exists, the plan) — shown on the goal card.
-			labeledField(uistate.T("goals.notesLabel"),
-				uiw.TextAreaInput(uiw.TextFieldProps{Value: notesS.Get(), Placeholder: uistate.T("goals.notesPlaceholder"),
-					AriaLabel: uistate.T("goals.notesLabel"), OnInput: onNotes})),
-			// GL6: vision image. The photo saves to the stored goal immediately (its own
-			// artifact join), so it shows a live preview + change/remove; the button label
-			// reflects whether an image is already attached.
-			labeledField(uistate.T("goals.addPhoto"),
-				Div(
-					Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
-						goalImageBanner(app, g),
-						Button(css.Class("btn"), Type("button"), Attr("data-testid", "goal-add-photo-"+g.ID), OnClick(attachPhoto), photoBtnLabel),
-						removePhotoBtn,
+
+	// Glanceable mini progress strip at the top of the Edit modal + live pace preview
+	// as the user adjusts Target or Target date (pure domain logic in internal/goals).
+	var progressStrip ui.Node = Fragment()
+	var editPacePreview ui.Node = Fragment()
+	if financial {
+		now := time.Now()
+		ev := goalsvc.EvaluateGoal(g, goalsvc.TaskSummary{}, goalRates(app), now)
+		pct := ev.Coverage.CoveragePercent
+		if pct < 0 {
+			pct = 0
+		}
+		if pct > 100 {
+			pct = 100
+		}
+		pctStr := fmt.Sprintf("%d%%", pct)
+		covMoney := ev.Coverage.Covered
+		if ev.Err != nil {
+			pctStr = uistate.T("goals.coverageUnavailableShort")
+			pct = 0
+			covMoney = g.CurrentAmount
+		}
+		progressStrip = Div(css.Class("gedit-summary"),
+			Div(css.Class("gedit-summary-top"),
+				Span(css.Class("gedit-summary-meta"),
+					uistate.T("goalsModal.editProgressOf", fmtMoney(covMoney), fmtMoney(g.TargetAmount))),
+				Span(css.Class("gedit-summary-pct", tw.FontDisplay), pctStr),
+			),
+			uiw.ProgressBar(uiw.ProgressBarProps{Percent: pct, Tone: "bg-up"}),
+		)
+
+		if tgt, err := money.ParseMinor(strings.TrimSpace(targetS.Get()), dec); err == nil && tgt > 0 {
+			if ds := strings.TrimSpace(dateS.Get()); ds != "" {
+				if td, derr := dateutil.ParseDate(ds); derr == nil && td.After(now) {
+					probe := g
+					probe.Kind = domain.GoalKindFinancial
+					probe.TargetAmount = money.New(tgt, cur)
+					probe.TargetDate = td
+					if monthly, ok, merr := goalsvc.MonthlyNeeded(probe, now); merr == nil && ok && monthly.Amount > 0 {
+						editPacePreview = uiw.Callout(uiw.CalloutProps{
+							Tone:   uiw.CalloutOK,
+							TestID: "goal-edit-pace-preview",
+							Body: Span(css.Class("gadd-pace-row"),
+								uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+								Span(uistate.T("goalsModal.addPacePreview", fmtMoney(monthly), fmtMoney(probe.TargetAmount), pr.FormatDate(td))),
+							),
+						})
+					}
+				}
+			}
+		}
+	}
+
+	linkedTotal := len(acctSetS.Get()) + len(budgetSetS.Get())
+	linksBadgeLabel := uistate.T("goalsModal.editLinksNone")
+	linksBadgeTone := uiw.PillNeutral
+	if linkedTotal > 0 {
+		linksBadgeLabel = uistate.T("goalsModal.editLinksCount", linkedTotal)
+		linksBadgeTone = uiw.PillAccent
+	}
+
+	return Form(css.Class("acct-edit-form", "gmodal-form", "gedit-form"), OnSubmit(saveEdit),
+		Div(css.Class("modal-scroll", "gmodal-scroll"),
+			progressStrip,
+			// Card 1: Goal details — Name, Target + Target date, live pace preview, Type + Priority.
+			Div(css.Class("gadd-section"),
+				uiw.SectionHeader(uiw.SectionHeaderProps{
+					HeadingLevel: 3,
+					Title:        uistate.T("goalsModal.addEssentials"),
+					Class:        "gmodal-sec-head",
+				}),
+				Div(css.Class("form-grid", "gadd-grid"),
+					Div(css.Class("fg-span"),
+						uiw.FormField(uistate.T("common.name"),
+							Input(css.Class("field"), Attr("id", "goal-edit-"+g.ID), Attr("autofocus", ""), Type("text"),
+								Placeholder(uistate.T("common.name")), OnInput(onName), uiw.FieldValue(nameS.Get())))),
+					If(financial, uiw.FormField(uistate.T("goals.targetLabel"),
+						Input(css.Class("field"), Type("number"), Placeholder(uistate.T("goals.targetLabel")), Step("0.01"), OnInput(onTarget), uiw.FieldValue(targetS.Get())))),
+					If(kind == domain.GoalKindHabit, uiw.FormField(uistate.T("goals.habitCadenceLabel"),
+						uiw.SelectInput(uiw.SelectInputProps{
+							Options: habitCadenceOptions(), Selected: cadenceS.Get(), TestID: "goal-edit-cadence",
+							OnChange: func(v string) { cadenceS.Set(v) }, AriaLabel: uistate.T("goals.habitCadenceLabel"),
+						}))),
+					If(kind == domain.GoalKindHabit, uiw.FormField(uistate.T("goals.habitTargetLabel"),
+						Input(css.Class("field"), Type("number"), Attr("data-testid", "goal-edit-habit-target"), Placeholder(uistate.T("goals.habitTargetPlaceholder")), Step("1"), OnInput(onHabitTarget), uiw.FieldValue(habitTargetS.Get())))),
+					uiw.FormField(uistate.T("goals.dateLabel"),
+						Input(css.Class("field"), Type("date"), Attr("aria-label", uistate.T("goals.dateLabel")), OnInput(onDate), uiw.FieldValue(dateS.Get()))),
+					If(financial, Div(css.Class("fg-span"), editPacePreview)),
+					uiw.FormField(uistate.T("goals.kindLabel"),
+						Div(css.Class("gadd-kind-stack"),
+							uiw.SelectInput(uiw.SelectInputProps{
+								Options: goalKindOptions(), Selected: kindS.Get(), TestID: "goal-edit-kind",
+								OnChange: func(v string) { kindS.Set(v) }, AriaLabel: uistate.T("goals.kindLabel"),
+							}),
+							Span(css.Class("gadd-kind-hint"), goalKindHint(kind)),
+						)),
+					uiw.FormField(uistate.T("goals.priorityLabel"),
+						uiw.SelectInput(uiw.SelectInputProps{
+							Options: []uiw.SelectOption{
+								{Value: "0", Label: uistate.T("goals.priorityNone")},
+								{Value: "1", Label: uistate.T("goals.priorityHigh")},
+								{Value: "2", Label: uistate.T("goals.priorityMedium")},
+								{Value: "3", Label: uistate.T("goals.priorityLow")},
+							},
+							Selected: priorityS.Get(), TestID: "goal-edit-priority",
+							OnChange: func(v string) { priorityS.Set(v) }, AriaLabel: uistate.T("goals.priorityLabel"),
+						})),
+				),
+			),
+			// Card 2: Funding & schedule — monthly budget, expected return, owner, review cadence.
+			Div(css.Class("gadd-section"),
+				uiw.SectionHeader(uiw.SectionHeaderProps{
+					HeadingLevel: 3,
+					Title:        uistate.T("goalsModal.editFundingPlan"),
+					Class:        "gmodal-sec-head",
+				}),
+				Div(css.Class("form-grid", "gadd-grid"),
+					If(financial, uiw.FormField(uistate.T("goals.monthlyContribLabel"),
+						Input(css.Class("field"), Type("number"), Attr("data-testid", "goal-edit-monthly"), Attr("min", "0"),
+							Placeholder(uistate.T("goals.monthlyContribPlaceholder")), Step("0.01"), OnInput(onMonthly), uiw.FieldValue(monthlyS.Get())))),
+					If(financial, uiw.FormField(uistate.T("goals.expectedReturnLabel"),
+						Input(css.Class("field"), Type("number"), Attr("data-testid", "goal-edit-return"), Attr("min", "0"), Attr("max", "50"),
+							Placeholder(uistate.T("goals.expectedReturnPlaceholder")), Step("0.1"), OnInput(onReturn), uiw.FieldValue(returnS.Get())))),
+					uiw.FormField(uistate.T("goals.owner"),
+						uiw.SelectInput(uiw.SelectInputProps{
+							Options: ownerSelectOptions(app.Members(), ownerS.Get()), Selected: ownerS.Get(),
+							OnChange: func(v string) { ownerS.Set(v) }, AriaLabel: uistate.T("goals.owner"),
+						})),
+					uiw.FormField(uistate.T("goals.reviewCadenceLabel"),
+						Div(css.Class("gadd-kind-stack"),
+							uiw.SelectInput(uiw.SelectInputProps{
+								Options: reviewCadenceOptions(), Selected: reviewCadS.Get(), TestID: "goal-edit-review",
+								OnChange: func(v string) { reviewCadS.Set(v) }, AriaLabel: uistate.T("goals.reviewCadenceLabel"),
+							}),
+							Span(css.Class("gadd-kind-hint"), uistate.T("goals.reviewCadenceHint")),
+						)),
+				),
+			),
+			// Card 3: Notes & vision photo.
+			Div(css.Class("gadd-section"),
+				uiw.SectionHeader(uiw.SectionHeaderProps{
+					HeadingLevel: 3,
+					Title:        uistate.T("goalsModal.editNotesPhoto"),
+					Class:        "gmodal-sec-head",
+				}),
+				uiw.FormField(uistate.T("goals.notesLabel"),
+					uiw.TextAreaInput(uiw.TextFieldProps{Value: notesS.Get(), Placeholder: uistate.T("goals.notesPlaceholder"),
+						AriaLabel: uistate.T("goals.notesLabel"), OnInput: onNotes})),
+				Div(css.Class("gedit-photo-row"),
+					goalImageBanner(app, g),
+					Div(css.Class("gedit-photo-actions"),
+						Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+							Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "goal-add-photo-"+g.ID), OnClick(attachPhoto), photoBtnLabel),
+							removePhotoBtn,
+						),
+						Span(css.Class("gadd-kind-hint"), uistate.T("goals.photoHint")),
 					),
-					Span(css.Class("budget-sub"), uistate.T("goals.photoHint")),
-				)),
-			// Review reminder (any kind) — how often to revisit this goal.
-			labeledField(uistate.T("goals.reviewCadenceLabel"),
-				Div(
-					uiw.SelectInput(uiw.SelectInputProps{
-						Options: reviewCadenceOptions(), Selected: reviewCadS.Get(), TestID: "goal-edit-review",
-						OnChange: func(v string) { reviewCadS.Set(v) }, AriaLabel: uistate.T("goals.reviewCadenceLabel"),
-					}),
-					Span(css.Class("budget-sub"), uistate.T("goals.reviewCadenceHint")),
-				)),
-			// Linked accounts (0..N) — the accounts this financial goal draws on. C7: only
-			// LIQUID cash accounts are offered (same eligibility as the earmark picker —
-			// a goal's money doesn't live in a 401(k) or a mortgage). An ineligible account
-			// that's ALREADY linked stays listed so it can be unchecked, never silently lost.
-			// groupedField (fieldset+legend), NOT labeledField: a <label> wrapping the
-			// checklist handed the first checkbox the entire group text as its
-			// accessible name (QA M6).
-			If(financial, groupedField(uistate.T("goals.linkedAccounts"),
-				Div(css.Class("goal-link-list"), Attr("data-testid", "goal-link-accts"),
-					If(len(app.Accounts()) == 0, P(css.Class("budget-sub"), uistate.T("goals.noAccountsToLink"))),
-					MapKeyed(goalLinkableAccounts(app.Accounts(), acctSetS.Get()), func(a domain.Account) any { return a.ID }, func(a domain.Account) ui.Node {
-						return ui.CreateElement(goalLinkRow, goalLinkRowProps{
-							ID: a.ID, Label: a.Name, Selected: acctSetS.Get()[a.ID],
-							TestPrefix: "goal-link-acct", OnToggle: onToggleAcct,
-						})
-					}),
-					Span(css.Class("budget-sub"), uistate.T("goals.linkedAccountsHint")),
-				))),
-			// Linked budgets (0..N) — the budget lines that feed this goal.
-			If(financial, groupedField(uistate.T("goals.linkedBudgets"),
-				Div(css.Class("goal-link-list"), Attr("data-testid", "goal-link-budgets"),
-					If(len(app.Budgets()) == 0, P(css.Class("budget-sub"), uistate.T("goals.noBudgetsToLink"))),
-					MapKeyed(app.Budgets(), func(b domain.Budget) any { return b.ID }, func(b domain.Budget) ui.Node {
-						return ui.CreateElement(goalLinkRow, goalLinkRowProps{
-							ID: b.ID, Label: b.Name, Selected: budgetSetS.Get()[b.ID],
-							TestPrefix: "goal-link-budget", OnToggle: onToggleBudget,
-						})
-					}),
-					Span(css.Class("budget-sub"), uistate.T("goals.linkedBudgetsHint")),
-				))),
+				),
+			),
+			// Card 4: Linked accounts & budgets inside shared uiw.Disclosure so long
+			// checklists stay tidy until needed.
+			If(financial, uiw.Disclosure(uiw.DisclosureProps{
+				ID:     "goal-edit-links-" + g.ID,
+				TestID: "goal-edit-links-toggle",
+				Class:  "gedit-disclosure",
+				Open:   false,
+				Summary: Div(css.Class("gedit-disclosure-head"),
+					Span(css.Class("gadd-adv-title"), uistate.T("goalsModal.editLinksTitle")),
+					uiw.Pill(uiw.PillProps{Label: linksBadgeLabel, Tone: linksBadgeTone}),
+				),
+				Body: Div(css.Class("gedit-links-grid"),
+					groupedField(uistate.T("goals.linkedAccounts"),
+						Div(css.Class("goal-link-list"), Attr("data-testid", "goal-link-accts"),
+							If(len(app.Accounts()) == 0, P(css.Class("budget-sub"), uistate.T("goals.noAccountsToLink"))),
+							MapKeyed(goalLinkableAccounts(app.Accounts(), acctSetS.Get()), func(a domain.Account) any { return a.ID }, func(a domain.Account) ui.Node {
+								return ui.CreateElement(goalLinkRow, goalLinkRowProps{
+									ID: a.ID, Label: a.Name, Selected: acctSetS.Get()[a.ID],
+									TestPrefix: "goal-link-acct", OnToggle: onToggleAcct,
+								})
+							}),
+							Span(css.Class("gadd-kind-hint"), uistate.T("goals.linkedAccountsHint")),
+						)),
+					groupedField(uistate.T("goals.linkedBudgets"),
+						Div(css.Class("goal-link-list"), Attr("data-testid", "goal-link-budgets"),
+							If(len(app.Budgets()) == 0, P(css.Class("budget-sub"), uistate.T("goals.noBudgetsToLink"))),
+							MapKeyed(app.Budgets(), func(b domain.Budget) any { return b.ID }, func(b domain.Budget) ui.Node {
+								return ui.CreateElement(goalLinkRow, goalLinkRowProps{
+									ID: b.ID, Label: b.Name, Selected: budgetSetS.Get()[b.ID],
+									TestPrefix: "goal-link-budget", OnToggle: onToggleBudget,
+								})
+							}),
+							Span(css.Class("gadd-kind-hint"), uistate.T("goals.linkedBudgetsHint")),
+						)),
+				),
+			})),
 			errLine,
 		),
-		Div(css.Class("modal-foot"),
-			Button(css.Class("btn"), Type("button"), OnClick(cancel), uistate.T("action.cancel")),
+		Div(css.Class("modal-foot", "gmodal-foot"),
+			Button(css.Class("btn btn-ghost"), Type("button"), OnClick(cancel), uistate.T("action.cancel")),
 			Button(css.Class("btn btn-primary"), Type("submit"), uistate.T("action.save")),
 		),
 	)

@@ -6,6 +6,20 @@ package styles
 // trailing value slot of EntityRow. Colour comes from the theme tokens, so light and dark both
 // follow. Registered from Register().
 func registerUIComponents() {
+	// Shared two-gap layout spacing standard across every page and modal:
+	//   --gap-panel (16px) — page canvas inset (#cf-page-view) and gaps between top-level panels/cards
+	//   --gap-item  (10px) — gaps between sibling cards/items inside a panel or modal
+	rule(":root",
+		customProp("--gap-panel", "var(--space-4)"),
+		customProp("--gap-item", "10px"),
+	)
+	rule("#cf-page-view",
+		padding("var(--gap-panel)"),
+	)
+	ruleMedia("(max-width: 640px)", "#cf-page-view",
+		padding("var(--gap-item)"),
+	)
+
 	// Disclosure: a full-width real button that shows and hides a body region.
 	rule(".disclosure-btn",
 		display("flex"),
@@ -136,7 +150,7 @@ func registerUIComponents() {
 	rule(".card-grid-2",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("1rem"),
+		gap("var(--gap-panel)"),
 		alignItems("stretch"),
 	)
 	// Start-aligned 2-column grid for briefing/summary cards whose content heights
@@ -1071,7 +1085,16 @@ func registerUIComponents() {
 	rule(".cf-stack",
 		display("flex"),
 		flexDirection("column"),
-		gap("1rem"),
+		gap("var(--gap-panel)"),
+	)
+	rule(".cf-stack > .card, .cf-stack > div > .card, .cf-tab-view .card, .settings-page .card",
+		marginBottom("0"),
+	)
+	rule(".cf-stack > .mrev",
+		marginBottom("0"),
+	)
+	rule(".set-tab-strip",
+		marginBottom("var(--gap-panel)"),
 	)
 	keyframes("cf-panel-reveal",
 		at("from",

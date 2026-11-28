@@ -6,6 +6,7 @@ package screens
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -15,8 +16,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalcompare"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/goaltrajectory"
+	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
+	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -36,6 +39,7 @@ type GoalCompareProps struct {
 type goalCompareStats struct {
 	target, covered, toGo money.Money
 	monthly               money.Money
+	pct                   int
 	hasMonthly            bool
 	unknown               bool
 	projected             time.Time
@@ -73,18 +77,21 @@ func goalCompareOrderPanel(props goalCompareOrderProps) ui.Node {
 			uistate.T("goalcompare.orderMoot"))
 	}
 	return Div(css.Class("goal-order-panel"), Attr("data-testid", "goal-compare-order"),
-		H4(css.Class("t-caption"), uistate.T("goalcompare.orderTitle")),
-		P(css.Class("muted"), uistate.T("goalcompare.orderLede", fmtMoney(pool.Amount))),
-		Table(css.Class("goal-compare-table"),
-			Style(map[string]string{"width": "100%", "border-collapse": "collapse"}),
-			Thead(Tr(Th(""), Th(props.GoalA.Name), Th(props.GoalB.Name))),
-			Tbody(
-				Tr(Td(css.Class("t-caption"), uistate.T("goalcompare.orderAFirst", props.GoalA.Name)),
-					Td(Attr("data-testid", "goal-order-a-first-a"), landingLabel(swap.AFirst.First)),
-					Td(Attr("data-testid", "goal-order-a-first-b"), landingLabel(swap.AFirst.Second))),
-				Tr(Td(css.Class("t-caption"), uistate.T("goalcompare.orderBFirst", props.GoalB.Name)),
-					Td(Attr("data-testid", "goal-order-b-first-a"), landingLabel(swap.BFirst.Second)),
-					Td(Attr("data-testid", "goal-order-b-first-b"), landingLabel(swap.BFirst.First))),
+		Div(css.Class("gcmp-order-head"),
+			H4(css.Class("gcmp-order-title"), uistate.T("goalcompare.orderTitle")),
+			P(css.Class("gcmp-order-lede"), uistate.T("goalcompare.orderLede", fmtMoney(pool.Amount))),
+		),
+		Div(css.Class("gcmp-table-card"),
+			Table(css.Class("goal-compare-table"),
+				Thead(Tr(Th(uistate.T("goalsModal.compareMetric")), Th(props.GoalA.Name), Th(props.GoalB.Name))),
+				Tbody(
+					Tr(Td(css.Class("gcmp-metric"), uistate.T("goalcompare.orderAFirst", props.GoalA.Name)),
+						Td(css.Class("gcmp-val"), Attr("data-testid", "goal-order-a-first-a"), landingLabel(swap.AFirst.First)),
+						Td(css.Class("gcmp-val"), Attr("data-testid", "goal-order-a-first-b"), landingLabel(swap.AFirst.Second))),
+					Tr(Td(css.Class("gcmp-metric"), uistate.T("goalcompare.orderBFirst", props.GoalB.Name)),
+						Td(css.Class("gcmp-val"), Attr("data-testid", "goal-order-b-first-a"), landingLabel(swap.BFirst.Second)),
+						Td(css.Class("gcmp-val"), Attr("data-testid", "goal-order-b-first-b"), landingLabel(swap.BFirst.First))),
+				),
 			),
 		),
 	)
@@ -97,6 +104,7 @@ func computeGoalCompareStats(g domain.Goal, now time.Time, rates currency.Rates)
 		target:   g.TargetAmount,
 		covered:  e.Coverage.Covered,
 		toGo:     e.Coverage.Remaining,
+		pct:      e.Coverage.CoveragePercent,
 		unknown:  e.Err != nil,
 		deadline: g.TargetDate,
 		priority: g.Priority,
@@ -118,8 +126,6 @@ func computeGoalCompareStats(g domain.Goal, now time.Time, rates currency.Rates)
 func GoalCompareForm(props GoalCompareProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	app := props.App
-	aS := ui.UseState("")
-	bS := ui.UseState("")
 
 	// C398: the picker used to apply this rule inline and say nothing about it, so
 	// a reader who expected four goals and saw two had no way to learn why. The
@@ -130,6 +136,22 @@ func GoalCompareForm(props GoalCompareProps) ui.Node {
 	if app != nil {
 		goals, excluded = goalcompare.Partition(app.Goals())
 	}
+	initA, initB := "", ""
+	if len(goals) >= 2 {
+		initA, initB = goals[0].ID, goals[1].ID
+	}
+	aS := ui.UseState(initA)
+	bS := ui.UseState(initB)
+	swapGoals := ui.UseEvent(Prevent(func() {
+		a, b := aS.Get(), bS.Get()
+		aS.Set(b)
+		bS.Set(a)
+	}))
+	closeDone := ui.UseEvent(Prevent(func() {
+		if props.OnDone != nil {
+			props.OnDone()
+		}
+	}))
 	byID := func(id string) (domain.Goal, bool) {
 		for _, g := range goals {
 			if g.ID == id {
@@ -157,9 +179,12 @@ func GoalCompareForm(props GoalCompareProps) ui.Node {
 		sa, sb = computeGoalCompareStats(ga, now, rates), computeGoalCompareStats(gb, now, rates)
 	}
 
-	var table ui.Node = P(css.Class("muted"), Attr("data-testid", "goal-compare-empty"),
-		uistate.T("goalcompare.empty"))
+	var table ui.Node = Div(css.Class("gcmp-empty-card"),
+		uiw.Icon(icon.Scale, css.Class("gcmp-empty-icon", tw.ShrinkO, tw.W5, tw.H5)),
+		P(css.Class("gcmp-empty-text"), Attr("data-testid", "goal-compare-empty"), uistate.T("goalcompare.empty")),
+	)
 	var verdict ui.Node = Fragment()
+	var glanceCards ui.Node = Fragment()
 	if okA && okB {
 		// One honest verdict sentence above the table, derived only from the figures the
 		// table shows (projected landings + monthly plans). The monthly gap is compared
@@ -172,9 +197,43 @@ func GoalCompareForm(props GoalCompareProps) ui.Node {
 			cin.AMonthlyMinor, cin.BMonthlyMinor, cin.MonthlyKnown = sa.monthly.Amount, sb.monthly.Amount, true
 		}
 		if cmp := goaltrajectory.Compare(cin); cmp.Meaningful() {
-			verdict = P(css.Class("goal-compare-verdict"), Attr("data-testid", "goal-compare-verdict"),
-				goalCompareVerdict(cmp, ga.Name, gb.Name, sa.monthly.Currency))
+			verdict = uiw.Callout(uiw.CalloutProps{
+				Tone:   uiw.CalloutInfo,
+				TestID: "goal-compare-verdict",
+				Body: Span(css.Class("gcmp-verdict-row"),
+					uiw.Icon(icon.Scale, css.Class("gcmp-verdict-svg", tw.ShrinkO, tw.W4, tw.H4)),
+					Span(goalCompareVerdict(cmp, ga.Name, gb.Name, sa.monthly.Currency)),
+				),
+			})
 		}
+		glanceCard := func(g domain.Goal, s goalCompareStats) ui.Node {
+			pct := s.pct
+			if pct < 0 {
+				pct = 0
+			}
+			if pct > 100 {
+				pct = 100
+			}
+			pctText := fmt.Sprintf("%d%%", pct)
+			if s.unknown {
+				pctText = uistate.T("goals.coverageUnavailableShort")
+				pct = 0
+			}
+			return Div(css.Class("gcmp-card"),
+				Div(css.Class("gcmp-card-top"),
+					Span(css.Class("gcmp-card-name"), g.Name),
+					Span(css.Class("gcmp-card-pct", tw.FontDisplay), pctText),
+				),
+				uiw.ProgressBar(uiw.ProgressBarProps{Percent: pct, Tone: "bg-up"}),
+				Span(css.Class("gcmp-card-sub"),
+					uistate.T("goalsModal.compareFundedOf", fmtGoalCompareMoney(s.covered, s.unknown), fmtMoney(s.target))),
+			)
+		}
+		glanceCards = Div(css.Class("gcmp-cards"),
+			glanceCard(ga, sa),
+			glanceCard(gb, sb),
+		)
+
 		dash := uistate.T("goalcompare.none")
 		fmtDate := func(t time.Time, ok bool) string {
 			if !ok || t.IsZero() {
@@ -195,19 +254,20 @@ func GoalCompareForm(props GoalCompareProps) ui.Node {
 			return fmtMoney(s.monthly)
 		}
 		row := func(labelKey, va, vb string) ui.Node {
-			return Tr(Td(css.Class("t-caption"), uistate.T(labelKey)), Td(va), Td(vb))
+			return Tr(Td(css.Class("gcmp-metric"), uistate.T(labelKey)), Td(css.Class("gcmp-val"), va), Td(css.Class("gcmp-val"), vb))
 		}
-		table = Table(css.Class("goal-compare-table"), Attr("data-testid", "goal-compare-table"),
-			Style(map[string]string{"width": "100%", "border-collapse": "collapse"}),
-			Thead(Tr(Th(""), Th(ga.Name), Th(gb.Name))),
-			Tbody(
-				row("goalcompare.target", fmtMoney(sa.target), fmtMoney(sb.target)),
-				row("goalcompare.covered", fmtGoalCompareMoney(sa.covered, sa.unknown), fmtGoalCompareMoney(sb.covered, sb.unknown)),
-				row("goalcompare.toGo", fmtGoalCompareMoney(sa.toGo, sa.unknown), fmtGoalCompareMoney(sb.toGo, sb.unknown)),
-				row("goalcompare.monthly", fmtMonthly(sa), fmtMonthly(sb)),
-				row("goalcompare.projected", fmtDate(sa.projected, sa.reachable), fmtDate(sb.projected, sb.reachable)),
-				row("goalcompare.deadline", fmtDate(sa.deadline, true), fmtDate(sb.deadline, true)),
-				row("goalcompare.priority", fmtPriority(sa.priority), fmtPriority(sb.priority)),
+		table = Div(css.Class("gcmp-table-card"),
+			Table(css.Class("goal-compare-table"), Attr("data-testid", "goal-compare-table"),
+				Thead(Tr(Th(uistate.T("goalsModal.compareMetric")), Th(ga.Name), Th(gb.Name))),
+				Tbody(
+					row("goalcompare.target", fmtMoney(sa.target), fmtMoney(sb.target)),
+					row("goalcompare.covered", fmtGoalCompareMoney(sa.covered, sa.unknown), fmtGoalCompareMoney(sb.covered, sb.unknown)),
+					row("goalcompare.toGo", fmtGoalCompareMoney(sa.toGo, sa.unknown), fmtGoalCompareMoney(sb.toGo, sb.unknown)),
+					row("goalcompare.monthly", fmtMonthly(sa), fmtMonthly(sb)),
+					row("goalcompare.projected", fmtDate(sa.projected, sa.reachable), fmtDate(sb.projected, sb.reachable)),
+					row("goalcompare.deadline", fmtDate(sa.deadline, true), fmtDate(sb.deadline, true)),
+					row("goalcompare.priority", fmtPriority(sa.priority), fmtPriority(sb.priority)),
+				),
 			),
 		)
 	}
@@ -229,31 +289,43 @@ func GoalCompareForm(props GoalCompareProps) ui.Node {
 	// The eligibility note. It states the rule unconditionally — a reader seeing a
 	// short list needs the rule whether or not anything happened to be excluded —
 	// and adds the count of what was left out when there is any.
-	eligNote := P(css.Class("muted"), Attr("data-testid", "goal-compare-eligibility"),
+	eligNote := P(css.Class("gcmp-elig-note"), Attr("data-testid", "goal-compare-eligibility"),
 		uistate.T("goalcompare.eligibleRule"))
 	if len(excluded) > 0 {
-		eligNote = P(css.Class("muted"), Attr("data-testid", "goal-compare-eligibility"),
+		eligNote = P(css.Class("gcmp-elig-note"), Attr("data-testid", "goal-compare-eligibility"),
 			uistate.T("goalcompare.eligibleRule")+" "+goalExcludedNote(excluded))
 	}
 
-	return Div(css.Class("acct-edit-form"), Attr("data-testid", "goal-compare-form"),
-		Div(css.Class("modal-scroll"),
-			Div(Style(map[string]string{"display": "flex", "gap": "0.75rem", "flex-wrap": "wrap"}),
-				Div(Style(map[string]string{"flex": "1 1 12rem"}),
-					labeledField(uistate.T("goalcompare.goalA"),
-						uiw.SelectInput(uiw.SelectInputProps{Options: opts(bS.Get()), Selected: aS.Get(),
-							TestID: "goal-compare-a", OnChange: func(v string) { aS.Set(v) },
-							AriaLabel: uistate.T("goalcompare.goalA")}))),
-				Div(Style(map[string]string{"flex": "1 1 12rem"}),
-					labeledField(uistate.T("goalcompare.goalB"),
-						uiw.SelectInput(uiw.SelectInputProps{Options: opts(aS.Get()), Selected: bS.Get(),
-							TestID: "goal-compare-b", OnChange: func(v string) { bS.Set(v) },
-							AriaLabel: uistate.T("goalcompare.goalB")}))),
+	return Div(css.Class("acct-edit-form", "gmodal-form", "gcmp-form"), Attr("data-testid", "goal-compare-form"),
+		Div(css.Class("modal-scroll", "gmodal-scroll"),
+			Div(css.Class("gcmp-pickers"),
+				uiw.FormField(uistate.T("goalcompare.goalA"),
+					uiw.SelectInput(uiw.SelectInputProps{Options: opts(bS.Get()), Selected: aS.Get(),
+						TestID: "goal-compare-a", OnChange: func(v string) { aS.Set(v) },
+						AriaLabel: uistate.T("goalcompare.goalA")})),
+				Button(css.Class("gcmp-swap-btn"), Type("button"),
+					Attr("data-testid", "goal-compare-swap"),
+					Attr("aria-label", uistate.T("goalsModal.compareSwap")),
+					Title(uistate.T("goalsModal.compareSwap")),
+					OnClick(swapGoals),
+					Span(css.Class("gcmp-swap-vs"), uistate.T("goalsModal.compareVs")),
+					uiw.Icon(icon.Refresh, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+				),
+				uiw.FormField(uistate.T("goalcompare.goalB"),
+					uiw.SelectInput(uiw.SelectInputProps{Options: opts(aS.Get()), Selected: bS.Get(),
+						TestID: "goal-compare-b", OnChange: func(v string) { bS.Set(v) },
+						AriaLabel: uistate.T("goalcompare.goalB")})),
 			),
-			eligNote,
 			verdict,
+			glanceCards,
 			table,
 			orderPanel,
+			eligNote,
+		),
+		Div(css.Class("modal-foot", "gmodal-foot"),
+			Button(css.Class("btn btn-primary"), Type("button"),
+				Attr("data-testid", "goal-compare-done"), OnClick(closeDone),
+				uistate.T("goalsModal.compareClose")),
 		),
 	)
 }

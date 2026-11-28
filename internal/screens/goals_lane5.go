@@ -169,7 +169,7 @@ func goalsFundingOrderCard(_ struct{}) ui.Node {
 		uiw.Icon(icon.List, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
 		Span(uistate.T("goals.fundingOrderToggle")))
 	if !open.Get() {
-		return Div(css.Class(tw.Mt2), head)
+		return Div(css.Class("goals-funding-order-wrap"), head)
 	}
 	rows := make([]ui.Node, 0, len(fundable))
 	for i, g := range fundable {
@@ -177,7 +177,7 @@ func goalsFundingOrderCard(_ struct{}) ui.Node {
 			ID: g.ID, Name: g.Name, Pos: i + 1, First: i == 0, Last: i == len(fundable)-1, OnMove: move,
 		}))
 	}
-	return Div(css.Class(tw.Mt2), head,
+	return Div(css.Class("goals-funding-order-wrap", "is-open"), head,
 		Div(css.Class("catchup-card", tw.Mt2), Attr("data-testid", "goals-funding-order"),
 			Div(css.Class("catchup-card-body", tw.Flex, tw.FlexCol, tw.ItemsStart),
 				P(css.Class("budget-sub"), uistate.T("goals.fundingOrderIntro")),

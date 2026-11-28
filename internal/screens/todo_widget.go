@@ -145,7 +145,7 @@ func todoHub() ui.Node {
 			Label:      uistate.T("todo.viewLabel"),
 			Selected:   selected,
 			TestID:     "todo-tabs",
-			ClassParts: []any{"todo-tab-strip", tw.Mt2, tw.Pb2, tw.BorderB, tw.BorderLine},
+			ClassParts: []any{"todo-tab-strip", tw.Pb2, tw.BorderB, tw.BorderLine},
 			OnSelect: func(value string) {
 				norm := todoview.NormalizeTodoTab(value)
 				if doc := js.Global().Get("document"); doc.Truthy() {

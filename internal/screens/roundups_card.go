@@ -211,11 +211,10 @@ func goalRoundUpJar(app *appstate.App, goalID string) (ui.Node, bool) {
 func roundupConfigToolbarButton() ui.Node {
 	openAtom := uistate.UseRoundUpConfigOpen()
 	onOpen := ui.UseEvent(Prevent(func() { openAtom.Set(true) }))
-	return Button(css.Class("btn btn-tool", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
-		Attr("data-testid", "goals-roundup-config"), Title(uistate.T("roundups.openConfig")),
-		OnClick(onOpen),
-		uiw.Icon(icon.TrendingUp, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
-		Span(uistate.T("roundups.openConfig")))
+	return uiw.ToolButton(uiw.ToolButtonProps{
+		Label: uistate.T("roundups.openConfig"), Icon: icon.TrendingUp,
+		Title: uistate.T("roundups.openConfig"), TestID: "goals-roundup-config",
+	}, OnClick(onOpen))
 }
 
 // goalsRoundUpConfigModal renders the "Round-ups" flip modal when its open atom
@@ -228,8 +227,8 @@ func goalsRoundUpConfigModal() ui.Node {
 	}
 	return uiw.FlipPanel(uiw.FlipPanelProps{
 		Title:  uistate.T("roundups.configTitle"),
-		Width:  uiw.FlipMediumW,
-		Height: uiw.FlipMediumH,
+		Width:  "580px",
+		Height: "660px",
 		// NoFooter + FlushBody: the form splits into a scrolling field region (.modal-scroll)
 		// and a pinned Cancel/Save bar (.modal-foot), so the account checklist scrolls inside
 		// the body instead of being clipped by the panel edge (matches the sweep-config modal).
@@ -264,10 +263,6 @@ func roundupConfigForm(props roundupConfigFormProps) ui.Node {
 	}
 	selected := ui.UseState(seed)
 
-	onToggleEnabled := ui.UseEvent(func() { enabled.Set(!enabled.Get()) })
-	onGoal := ui.UseEvent(func(e ui.Event) { goalID.Set(e.GetValue()) })
-	onCadence := ui.UseEvent(func(e ui.Event) { cadence.Set(e.GetValue()) })
-
 	goals := app.Goals()
 	// QA CF-16: only accounts that PRODUCE everyday card/checking expenses can
 	// meaningfully round up — a mortgage, the condo, or a 401(k) in this list
@@ -300,25 +295,37 @@ func roundupConfigForm(props roundupConfigFormProps) ui.Node {
 		}
 	})
 
-	// Goal picker.
+	// Goal picker (shared uiw.SelectInput).
 	var goalPicker ui.Node
 	if len(goals) == 0 {
 		goalPicker = P(css.Class("t-caption", tw.TextDim), uistate.T("roundups.configNoGoals"))
 	} else {
-		opts := make([]ui.Node, 0, len(goals)+1)
-		opts = append(opts, Option(Value(""), SelectedIf(goalID.Get() == ""), uistate.T("roundups.configGoalNone")))
+		opts := make([]uiw.SelectOption, 0, len(goals)+1)
+		opts = append(opts, uiw.SelectOption{Value: "", Label: uistate.T("roundups.configGoalNone")})
 		for _, g := range goals {
-			opts = append(opts, Option(Value(g.ID), SelectedIf(goalID.Get() == g.ID), g.Name))
+			opts = append(opts, uiw.SelectOption{Value: g.ID, Label: g.Name})
 		}
-		goalPicker = Select(css.Class("field"), Attr("data-testid", "roundups-config-goal"),
-			Attr("aria-label", uistate.T("roundups.configGoal")), OnChange(onGoal), opts)
+		goalPicker = uiw.SelectInput(uiw.SelectInputProps{
+			Options:   opts,
+			Selected:  goalID.Get(),
+			SyncValue: true,
+			TestID:    "roundups-config-goal",
+			AriaLabel: uistate.T("roundups.configGoal"),
+			OnChange:  func(v string) { goalID.Set(v) },
+		})
 	}
 
-	cadencePicker := Select(css.Class("field"), Attr("data-testid", "roundups-config-cadence"),
-		Attr("aria-label", uistate.T("roundups.configCadence")), OnChange(onCadence),
-		Option(Value(uistate.RoundUpCadenceWeekly), SelectedIf(cadence.Get() == uistate.RoundUpCadenceWeekly), uistate.T("roundups.cadenceWeekly")),
-		Option(Value(uistate.RoundUpCadenceMonthly), SelectedIf(cadence.Get() == uistate.RoundUpCadenceMonthly), uistate.T("roundups.cadenceMonthly")),
-	)
+	cadencePicker := uiw.SelectInput(uiw.SelectInputProps{
+		Options: []uiw.SelectOption{
+			{Value: uistate.RoundUpCadenceWeekly, Label: uistate.T("roundups.cadenceWeekly")},
+			{Value: uistate.RoundUpCadenceMonthly, Label: uistate.T("roundups.cadenceMonthly")},
+		},
+		Selected:  cadence.Get(),
+		SyncValue: true,
+		TestID:    "roundups-config-cadence",
+		AriaLabel: uistate.T("roundups.configCadence"),
+		OnChange:  func(v string) { cadence.Set(v) },
+	})
 
 	// Account participation rows — each its own component (no On* in a loop).
 	var accountRows ui.Node
@@ -345,39 +352,80 @@ func roundupConfigForm(props roundupConfigFormProps) ui.Node {
 		accountRows = Div(css.Class("sweep-budgets"), rows)
 	}
 
+	selectedCount := 0
+	for _, a := range accounts {
+		if selected.Get()[a.ID] {
+			selectedCount++
+		}
+	}
+	acctCountLabel := ""
+	if len(accounts) > 0 {
+		if selectedCount == 0 {
+			acctCountLabel = uistate.T("goalsModal.roundupsAllCount", len(accounts))
+		} else {
+			acctCountLabel = uistate.T("goalsModal.roundupsSomeCount", selectedCount, len(accounts))
+		}
+	}
+	enableCardCls := "ru-enable-card"
+	statusTone := uiw.PillNeutral
+	statusLabel := uistate.T("goalsModal.roundupsStatusOff")
+	bodyDimCls := "ru-config-body is-paused"
+	if enabled.Get() {
+		enableCardCls += " is-on"
+		statusTone = uiw.PillPositive
+		statusLabel = uistate.T("goalsModal.roundupsStatusOn")
+		bodyDimCls = "ru-config-body"
+	}
+
+	var acctBadge ui.Node
+	if acctCountLabel != "" {
+		acctBadge = uiw.Pill(uiw.PillProps{Label: acctCountLabel, Tone: uiw.PillNeutral})
+	}
+
 	// FlushBody layout: a scrolling field region (.modal-scroll) + a pinned action bar
 	// (.modal-foot) as SIBLINGS, so the long account checklist scrolls inside the body
 	// and the Cancel/Save footer stays put instead of being clipped by the panel edge.
-	return Div(css.Class("roundup-config-form", tw.Flex, tw.FlexCol),
-		Div(css.Class("modal-scroll", tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class("t-caption", tw.TextDim), uistate.T("roundups.configIntro")),
-			// Enable toggle as a standard bordered .field row (matches the Sweep-leftovers
-			// modal's enable toggle) so both modals present the same "enable" affordance.
-			Label(css.Class("field", tw.Flex, tw.ItemsCenter, tw.Gap2),
-				Attr("style", "flex-wrap:nowrap;cursor:pointer"),
-				Input(append([]any{css.Class("cf-check"), Type("checkbox"),
-					Attr("data-testid", "roundups-config-enable"), OnChange(onToggleEnabled)},
-					checkedAttr(enabled.Get())...)...),
-				Span(css.Class("t-body"), uistate.T("roundups.configEnable")),
+	return Div(css.Class("roundup-config-form", "gmodal-form", tw.Flex, tw.FlexCol),
+		Div(css.Class("modal-scroll", "gmodal-scroll"),
+			// Hero switch card using the shared uiw.Toggle + uiw.Pill primitives.
+			Div(ClassStr(enableCardCls),
+				Span(css.Class("ru-enable-icon"), Attr("aria-hidden", "true"),
+					uiw.Icon(icon.TrendingUp, css.Class(tw.ShrinkO, tw.W4, tw.H4))),
+				Div(css.Class("ru-enable-copy"),
+					Div(css.Class("ru-enable-head"),
+						Span(css.Class("ru-enable-title"), uistate.T("roundups.configEnable")),
+						uiw.Pill(uiw.PillProps{Label: statusLabel, Tone: statusTone}),
+					),
+					P(css.Class("ru-enable-sub"), uistate.T("roundups.configIntro")),
+				),
+				uiw.Toggle(uiw.ToggleProps{
+					On:       enabled.Get(),
+					Label:    uistate.T("roundups.configEnable"),
+					TestID:   "roundups-config-enable",
+					OnChange: func(v bool) { enabled.Set(v) },
+				}),
 			),
-			Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-				Span(css.Class("t-caption", tw.TextDim), uistate.T("roundups.configGoal")),
-				goalPicker,
-			),
-			Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-				Span(css.Class("t-caption", tw.TextDim), uistate.T("roundups.configCadence")),
-				cadencePicker,
-			),
-			Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-				Span(css.Class("t-caption", tw.TextDim), uistate.T("roundups.configAccounts")),
-				P(css.Class("t-caption", tw.TextDim), uistate.T("roundups.configAllAccounts")),
-				accountRows,
+			Div(ClassStr(bodyDimCls),
+				Div(css.Class("ru-grid-2"),
+					uiw.FormField(uistate.T("roundups.configGoal"), goalPicker),
+					uiw.FormField(uistate.T("roundups.configCadence"), cadencePicker),
+				),
+				Div(css.Class("ru-accounts-card"),
+					uiw.SectionHeader(uiw.SectionHeaderProps{
+						HeadingLevel: 3,
+						Title:        uistate.T("roundups.configAccounts"),
+						Subtitle:     uistate.T("roundups.configAllAccounts"),
+						Badge:        acctBadge,
+						Class:        "gmodal-sec-head",
+					}),
+					accountRows,
+				),
 			),
 		),
-		Div(css.Class("modal-foot", tw.Flex, tw.ItemsCenter, tw.Gap2),
-			Button(css.Class("btn btn-ghost btn-sm"), Type("button"),
+		Div(css.Class("modal-foot", "gmodal-foot"),
+			Button(css.Class("btn btn-ghost"), Type("button"),
 				Attr("data-testid", "roundups-config-cancel"), OnClick(onCancel), uistate.T("roundups.cancel")),
-			Button(css.Class("btn btn-primary btn-sm"), Type("button"),
+			Button(css.Class("btn btn-primary"), Type("button"),
 				Attr("data-testid", "roundups-config-save"), OnClick(onSave), uistate.T("roundups.save")),
 		),
 	)

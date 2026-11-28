@@ -267,6 +267,10 @@ func GoalRow(props goalRowProps) ui.Node {
 		cardState, barClass = "", ""
 	case financial:
 		cardState, barClass = goalCardState(pace, props.Health.Health, complete)
+		// Keep card chrome + bar tone aligned with the "Far behind" badge and hero risk count.
+		if props.PlanUrgency == goalsvc.UrgencyFarBehind && cardState != "is-overdue" && cardState != "is-done" {
+			cardState, barClass = "is-atrisk", "atrisk"
+		}
 	case !g.TargetDate.IsZero() && g.TargetDate.Before(now):
 		cardState, barClass = "is-overdue", "overdue"
 	default:
@@ -344,8 +348,9 @@ func GoalRow(props goalRowProps) ui.Node {
 			paceBadgeNode = goalPaceBadge(pace, props.Health.Health)
 		}
 		// The diagnostic "why" behind the badge (required /mo + available-money
-		// constraint), shown only on the live card (not archived/complete).
-		if cardExpanded.Get() && !g.Archived && !complete {
+		// constraint), shown on live cards so behind/on-track status is immediately
+		// understandable at a glance without expanding every card.
+		if !g.Archived && !complete {
 			paceReasonNode = goalPaceReason(props.Health, props.Base, g.ID)
 		}
 		if cardExpanded.Get() && g.IsSinkingFund && props.FundSetAside > 0 {
@@ -389,26 +394,25 @@ func GoalRow(props goalRowProps) ui.Node {
 		planLabel = uistate.T("goals.whatIfMoreHide")
 	}
 
-	// The card's "loader": a progress bar with a kind-appropriate label + percent
-	// inside it. Built once — both the compact and expanded states render it.
-	// Progress semantics live on the childless saved-fill bar (role="img" with
-	// the percent in the label): the loader wrapper contains focusable figure
-	// buttons, and a labeled role wrapping interactive children fails axe
-	// nested-interactive (#67).
-	loaderNode := Div(css.Class("goal-card-loader"),
-		// Two-tone fill: a hatched earmark band runs out to coverage BEHIND the solid
-		// saved segment, so the gap between "saved" and "backed" is legible at a glance.
-		// Rendered first → painted under the saved fill (same stacking context, later
-		// DOM node wins), leaving only the pct..coverage slice showing through.
-		If(financial && coveragePct > pct,
-			Div(ClassStr("bar-fill bar-earmark"), Attr("data-testid", "goal-bar-earmark-"+g.ID), Attr("style", barFillStyle(coveragePct)))),
-		Div(ClassStr("bar-fill "+barClass),
-			Attr("role", "img"),
-			Attr("aria-label", uistate.T("goals.progressLabel")+": "+strconv.Itoa(coveragePct)+"%"),
-			Attr("style", barFillStyle(pct))),
+	// The card's glanceable progress block: clean figures row (backed / target
+	// + serif percent) ABOVE a dedicated 10px two-tone progress track so text
+	// never collides with status-colored fills. Progress semantics stay on the
+	// childless saved-fill bar (role="img" with the percent) so focusable target
+	// buttons never nest inside a labeled role (#67).
+	loaderNode := Div(css.Class("goal-card-loader", "goal-progress-block"),
 		Div(css.Class("goal-card-loader-figs"),
 			mainFig,
 			pctFig,
+		),
+		Div(css.Class("goal-progress-track"),
+			// Two-tone fill: hatched earmark band runs out to coverage BEHIND the
+			// solid saved segment so the gap between "saved" and "backed" reads cleanly.
+			If(financial && coveragePct > pct,
+				Div(ClassStr("bar-fill bar-earmark"), Attr("data-testid", "goal-bar-earmark-"+g.ID), Attr("style", barFillStyle(coveragePct)))),
+			Div(ClassStr("bar-fill "+barClass),
+				Attr("role", "img"),
+				Attr("aria-label", uistate.T("goals.progressLabel")+": "+strconv.Itoa(coveragePct)+"%"),
+				Attr("style", barFillStyle(pct))),
 		),
 	)
 
@@ -450,6 +454,7 @@ func GoalRow(props goalRowProps) ui.Node {
 				paceBadgeNode,
 				pausedChip,
 			),
+			paceReasonNode,
 			loaderNode,
 			// The bar's saved-vs-set-aside key, decodable without expanding the card. The
 			// "saved" swatch samples the bar's status tint (barClass) so an amber Watch bar
@@ -458,19 +463,21 @@ func GoalRow(props goalRowProps) ui.Node {
 			compactSub,
 			Div(css.Class("goal-card-actions"),
 				compactPrimary,
-				// C367: a visible "What if I add more?" jump into the scenario planner —
-				// only when the goal actually has a plan to explore (mirrors showPlanner).
-				If(showPlanner, Button(css.Class("btn btn-tool", tw.InlineFlex, tw.ItemsCenter, tw.Gap1), Type("button"),
-					Attr("data-testid", "goal-whatif-"+g.ID),
-					Attr("aria-label", uistate.T("goals.whatIfMore")+" — "+g.Name), Title(uistate.T("goals.whatIfMore")),
-					OnClick(openWhatIf),
-					uiw.Icon(icon.TrendingUp, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
-					Span(uistate.T("goals.whatIfMore")))),
-				Button(css.Class("btn btn-tool", tw.InlineFlex, tw.ItemsCenter, tw.Gap1), Type("button"),
-					Attr("data-testid", "goal-expand-"+g.ID), Attr("aria-expanded", "false"),
-					Attr("aria-label", uistate.T("goals.expandTitle")+" — "+g.Name), Title(uistate.T("goals.expandTitle")), OnClick(toggleExpand),
-					Span(uistate.T("goals.expand")),
-					uiw.Icon(icon.ChevronDown, css.Class(tw.ShrinkO, tw.W35, tw.H35))),
+				Div(css.Class("goal-card-actions-right"),
+					// C367: a visible "What if I add more?" jump into the scenario planner —
+					// only when the goal actually has a plan to explore (mirrors showPlanner).
+					If(showPlanner, Button(css.Class("btn btn-tool", tw.InlineFlex, tw.ItemsCenter, tw.Gap1), Type("button"),
+						Attr("data-testid", "goal-whatif-"+g.ID),
+						Attr("aria-label", uistate.T("goals.whatIfMore")+" — "+g.Name), Title(uistate.T("goals.whatIfMore")),
+						OnClick(openWhatIf),
+						uiw.Icon(icon.TrendingUp, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+						Span(uistate.T("goals.whatIfMore")))),
+					Button(css.Class("btn btn-tool", tw.InlineFlex, tw.ItemsCenter, tw.Gap1), Type("button"),
+						Attr("data-testid", "goal-expand-"+g.ID), Attr("aria-expanded", "false"),
+						Attr("aria-label", uistate.T("goals.expandTitle")+" — "+g.Name), Title(uistate.T("goals.expandTitle")), OnClick(toggleExpand),
+						Span(uistate.T("goals.expand")),
+						uiw.Icon(icon.ChevronDown, css.Class(tw.ShrinkO, tw.W35, tw.H35))),
+				),
 			),
 		)
 	}

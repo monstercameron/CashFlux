@@ -417,7 +417,7 @@ func registerAssistantSurface() {
 	// conversation card + Disclosure notes rail/drawer. #main stays scrollable so
 	// expanding Chat settings or using shorter viewports never clips the composer.
 	rule(".asst-hub-header",
-		prop("margin-bottom", "0.9rem"),
+		prop("margin-bottom", "var(--gap-panel)"),
 	)
 	rule(".asst-tab-strip",
 		prop("width", "100%"),
@@ -434,7 +434,7 @@ func registerAssistantSurface() {
 	rule(".ask-cap-grid",
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(3, minmax(0, 1fr))"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--gap-item)"),
 		prop("margin", "0.85rem 0"),
 	)
 	ruleMedia("(max-width: 720px)", ".ask-cap-grid",

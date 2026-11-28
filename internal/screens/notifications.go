@@ -273,7 +273,7 @@ func notifSurfaceShell(props notifSurfaceShellProps) ui.Node {
 			Label:      uistate.T("notifications.triageViewLabel"),
 			Selected:   selected,
 			TestID:     "notif-tabs",
-			ClassParts: []any{"notif-tab-strip", tw.Mt2, tw.Pb2, tw.BorderB, tw.BorderLine},
+			ClassParts: []any{"notif-tab-strip", tw.Pb2, tw.BorderB, tw.BorderLine},
 			OnSelect: func(value string) {
 				norm := notificationview.NormalizeNotifyTab(value)
 				if doc := js.Global().Get("document"); doc.Truthy() {

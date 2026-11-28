@@ -11,23 +11,22 @@ package styles
 func registerGoalHealthTones() {
 	// Watch badge — amber, matching .pace-soon so the two "keep an eye on it" states read alike.
 	rule(".pace-watch",
-		background("rgba(245,158,11,0.18)"),
-		color("#d98c00"),
-	)
-	rule("[data-theme=\"light\"] .pace-watch",
-		color("#b45309"),
+		background("color-mix(in srgb, var(--warn) 16%, transparent)"),
+		border("1px solid color-mix(in srgb, var(--warn) 34%, transparent)"),
+		color("var(--warn)"),
 	)
 	// At-risk badge — danger, matching .pace-overdue: the deadline can't be met at the
 	// available pace, the strongest pace warning short of already-overdue.
 	rule(".pace-atrisk",
-		background("rgba(216,113,111,0.18)"),
+		background("color-mix(in srgb, var(--danger) 16%, transparent)"),
+		border("1px solid color-mix(in srgb, var(--danger) 36%, transparent)"),
 		color("var(--danger)"),
 	)
 	// At-risk card tint — a red inset + faint wash, mirroring the overdue card, so the
 	// whole row reads at risk at a glance, not just the badge.
 	rule(".bento-goals .goal-card.is-atrisk",
-		boxShadow("inset 5px 0 0 var(--danger)"),
-		background("color-mix(in srgb, var(--danger) 8%, var(--bg-elev))"),
+		boxShadow("inset 4px 0 0 var(--danger)"),
+		background("color-mix(in srgb, var(--danger) 6%, var(--bg-elev))"),
 	)
 	// The diagnostic reason line under the badge — quiet by default (it's supporting
 	// detail), tinted to match the verdict for the two that warn.
@@ -38,10 +37,7 @@ func registerGoalHealthTones() {
 		margin("0.15rem 0 0.1rem"),
 	)
 	rule(".goal-pace-reason-watch",
-		color("#b45309"),
-	)
-	rule("[data-theme=\"dark\"] .goal-pace-reason-watch",
-		color("#d98c00"),
+		color("var(--warn)"),
 	)
 	rule(".goal-pace-reason-atrisk",
 		color("var(--danger)"),

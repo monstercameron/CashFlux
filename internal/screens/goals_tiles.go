@@ -31,9 +31,12 @@ type goalListProps struct{ App *appstate.App }
 
 // --- goal-summary ----------------------------------------------------------------
 
-// goalSummaryWidget is the headline tile: a "loader" progress bar (saved-of-target)
-// with the Saved / Target / Left figures rendered inside it, mirroring the budgets
-// summary. Renders nothing when there are no goals (the list tile owns the empty CTA).
+// goalSummaryWidget is the glanceable status hero at the top of /goals: an
+// instant verdict headline ("4 of 5 goals need a plan" / "All 5 goals are on
+// track"), a proportional health pulse bar, 4 balanced KPI cards (On track,
+// Needs a plan, Funded so far, Overall progress with a dedicated progress
+// track), and quiet scope/explainer notes underneath. Renders nothing when
+// there are no goals (the list tile owns the empty CTA).
 func goalSummaryWidget(props goalSummaryProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	app := props.App
@@ -43,61 +46,111 @@ func goalSummaryWidget(props goalSummaryProps) ui.Node {
 		return Fragment()
 	}
 	smartSettings := uistate.LoadSmartSettings()
+	hero := goalview.BuildHeroSummary(v)
 
 	saved := v.SavedTotal
 	setAside := v.SetAsideMin
-	// "Funded so far" is the money working toward goals — saved contributions PLUS
-	// reserved set-asides — with the split shown below so it never contradicts the
-	// per-card saved/set-aside legend (#5).
 	funded := v.FundedTotal
 	target := v.TargetTotal
 	fillW := v.OverallPct
-	// Progress semantics live on the childless FILL bar, not the wrapper — the
-	// wrapper contains focusable descendants (the smart tooltip), and a labeled
-	// role wrapping interactive children fails axe nested-interactive (#67).
-	body := Div(ClassStr("budget-loader"),
-		Div(css.Class("budget-loader-fill"),
-			Attr("role", "img"),
-			Attr("aria-label", fmt.Sprintf("%s: %d%%", uistate.T("goals.overallProgress"), fillW)),
-			Attr("style", fmt.Sprintf("width:%d%%", fillW))),
-		Div(css.Class("budget-loader-figs"),
-			Div(css.Class("budget-loader-fig"),
-				Div(css.Class("budget-loader-label"), uistate.T("goals.fundedSoFar")),
-				Div(css.Class("budget-loader-value pos"), Attr("data-testid", "goal-summary-funded"), fmtMoney(funded)),
-				// Split the headline into its parts so it reconciles with each card's
-				// saved-vs-set-aside legend (#5).
-				Div(css.Class("budget-loader-sub", tw.TextFaint, tw.Text12), Attr("data-testid", "goal-summary-split"),
+
+	needsTone := "is-up"
+	needsSub := uistate.T("goalsGlance.kpiNeedsPlanZero")
+	if hero.NeedsPlanCount > 0 {
+		needsSub = uistate.T("goalsGlance.kpiNeedsPlanSub", hero.RiskCount, hero.WatchCount)
+		if hero.RiskCount > 0 {
+			needsTone = "is-down"
+		} else {
+			needsTone = "is-warn"
+		}
+	}
+	onTrackTone := ""
+	if hero.OnTrackCount > 0 {
+		onTrackTone = "is-up"
+	}
+
+	var pulseStrip ui.Node = Fragment()
+	if hero.TotalOpen > 0 {
+		pulseStrip = Div(css.Class("goals-pulse"),
+			Div(css.Class("goals-pulse-bar"),
+				Attr("role", "img"),
+				Attr("aria-label", uistate.T("goalsGlance.pulseAria", hero.OnTrackCount, hero.WatchCount, hero.RiskCount)),
+				If(hero.OnTrackPct > 0, Div(css.Class("goals-pulse-seg", "is-ontrack"), Style(map[string]string{"width": fmt.Sprintf("%d%%", hero.OnTrackPct)}))),
+				If(hero.WatchPct > 0, Div(css.Class("goals-pulse-seg", "is-watch"), Style(map[string]string{"width": fmt.Sprintf("%d%%", hero.WatchPct)}))),
+				If(hero.RiskPct > 0, Div(css.Class("goals-pulse-seg", "is-risk"), Style(map[string]string{"width": fmt.Sprintf("%d%%", hero.RiskPct)}))),
+			),
+			Div(css.Class("goals-pulse-legend"),
+				Span(css.Class("goals-pulse-item"), Span(css.Class("goals-pulse-dot", "is-ontrack"), Attr("aria-hidden", "true")), uistate.T("goalsGlance.pulseOnTrack", hero.OnTrackCount)),
+				Span(css.Class("goals-pulse-item"), Span(css.Class("goals-pulse-dot", "is-watch"), Attr("aria-hidden", "true")), uistate.T("goalsGlance.pulseWatch", hero.WatchCount)),
+				Span(css.Class("goals-pulse-item"), Span(css.Class("goals-pulse-dot", "is-risk"), Attr("aria-hidden", "true")), uistate.T("goalsGlance.pulseRisk", hero.RiskCount)),
+				If(hero.HasMonthlyNeeded, Span(css.Class("goals-pulse-pace"), uistate.T("goalsGlance.kpiMonthlyPace")+": ", Strong(fmtMoney(hero.MonthlyNeededTotal)))),
+			),
+		)
+	}
+
+	pillTone := uiw.PillNeutral
+	switch hero.Tone {
+	case goalview.HeroTonePositive:
+		pillTone = uiw.PillPositive
+	case goalview.HeroToneAttention:
+		pillTone = uiw.PillAttention
+	case goalview.HeroToneDanger:
+		pillTone = uiw.PillDanger
+	}
+
+	body := Div(ClassStr("goals-hero goals-hero-"+string(hero.Tone)), Attr("data-testid", "goals-hero"),
+		Div(css.Class("goals-hero-top"),
+			Div(css.Class("goals-hero-heading"),
+				P(css.Class("goals-hero-eyebrow"), uistate.T("goalsGlance.eyebrow")),
+				H2(css.Class("goals-hero-title", tw.FontDisplay), uistate.T(hero.HeadlineKey, hero.HeadlineArgs...)),
+				P(css.Class("goals-hero-sub"), uistate.T(hero.SubKey, hero.SubArgs...)),
+			),
+			uiw.Pill(uiw.PillProps{
+				Label:  uistate.T(hero.StatusPillKey),
+				Tone:   pillTone,
+				TestID: "goals-hero-pill",
+			}),
+		),
+		pulseStrip,
+		Div(css.Class("goals-hero-kpis"),
+			Div(css.Class("goals-hero-kpi"),
+				Span(css.Class("goals-hero-kpi-k"), uistate.T("goalsGlance.kpiOnTrack")),
+				Span(ClassStr("goals-hero-kpi-v "+tw.Fold(tw.FontDisplay)+" "+onTrackTone), fmt.Sprintf("%d", hero.OnTrackCount)),
+				Span(css.Class("goals-hero-kpi-sub"), uistate.T("goalsGlance.kpiOnTrackSub", hero.TotalOpen)),
+			),
+			Div(css.Class("goals-hero-kpi"),
+				Span(css.Class("goals-hero-kpi-k"), uistate.T("goalsGlance.kpiNeedsPlan")),
+				Span(ClassStr("goals-hero-kpi-v "+tw.Fold(tw.FontDisplay)+" "+needsTone), fmt.Sprintf("%d", hero.NeedsPlanCount)),
+				Span(css.Class("goals-hero-kpi-sub"), needsSub),
+			),
+			Div(css.Class("goals-hero-kpi"),
+				Span(css.Class("goals-hero-kpi-k"), uistate.T("goals.fundedSoFar")),
+				Span(css.Class("goals-hero-kpi-v", "is-up", tw.FontDisplay), Attr("data-testid", "goal-summary-funded"), fmtMoney(funded)),
+				Span(css.Class("goals-hero-kpi-sub"), Attr("data-testid", "goal-summary-split"),
 					uistate.T("goals.fundedSplit", fmtMoney(saved), fmtMoney(setAside))),
 			),
-			Div(css.Class("budget-loader-fig"),
-				Div(css.Class("budget-loader-label"), uistate.T("goals.totalTarget")),
-				Div(css.Class("budget-loader-value"), fmtMoney(target)),
-			),
-			Div(css.Class("budget-loader-fig", "is-right"),
-				Div(css.Class("budget-loader-label "+tw.Fold(tw.InlineFlex, tw.ItemsCenter, tw.Gap1)),
+			Div(css.Class("goals-hero-kpi"),
+				Div(css.Class("goals-hero-kpi-k "+tw.Fold(tw.InlineFlex, tw.ItemsCenter, tw.Gap1)),
 					uistate.T("goals.overallProgress"),
 					smartTooltipFor(smartSettings, "goal-progress", uistate.T("goals.overallProgress"), uistate.T("smart.tipGoalProgress")),
 				),
-				Div(css.Class("budget-loader-value is-hero"), fmt.Sprintf("%d%%", v.OverallPct)),
+				Span(css.Class("goals-hero-kpi-v", tw.FontDisplay), fmt.Sprintf("%d%%", v.OverallPct)),
+				Span(css.Class("goals-hero-kpi-sub"), uistate.T("goalsGlance.kpiOfTarget", fmtMoney(target))),
+				Div(css.Class("goals-hero-progress-track"),
+					Div(css.Class("goals-hero-progress-fill"),
+						Attr("role", "img"),
+						Attr("aria-label", fmt.Sprintf("%s: %d%%", uistate.T("goals.overallProgress"), fillW)),
+						Attr("style", fmt.Sprintf("width:%d%%", fillW)))),
 			),
 		),
-		// The headline counts active + missed goals only; when sinking funds
-		// exist, say so — their card targets otherwise look like a $-mismatch
-		// against "Total target" (2026-07-18 assessment: users had to
-		// reverse-engineer which cards contribute).
-		fundScopeNote(v),
-		If(len(v.ExcludedCurrencies) > 0,
-			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "goal-summary-excluded-currencies"),
-				uistate.T("goals.summaryExcludedCurrencies", strings.Join(v.ExcludedCurrencies, ", ")))),
-		// C400: the saved-vs-set-aside distinction, stated once at page level.
-		//
-		// Each card carries a legend, but a reader meeting the surface for the
-		// first time has to infer the difference from two abbreviated chips — and
-		// the difference is the whole reason both figures exist: one is money that
-		// moved, the other is money that has not. Saying it plainly, once, above
-		// the cards costs a line and removes the inference.
-		P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "goals-saved-explainer"),
-			uistate.T("goals.savedVsSetAside")),
+		Div(css.Class("goals-hero-foot"),
+			fundScopeNote(v),
+			If(len(v.ExcludedCurrencies) > 0,
+				P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "goal-summary-excluded-currencies"),
+					uistate.T("goals.summaryExcludedCurrencies", strings.Join(v.ExcludedCurrencies, ", ")))),
+			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "goals-saved-explainer"),
+				uistate.T("goals.savedVsSetAside")),
+		),
 	)
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "goal-summary", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
@@ -107,23 +160,42 @@ func goalSummaryWidget(props goalSummaryProps) ui.Node {
 
 // --- goal-toolbar ----------------------------------------------------------------
 
-// goalToolbarWidget is the actions row: a "Sort by" picker (how to order the active
-// goals) on the left and the primary "Add goal" button on the right.
+// goalToolbarWidget is the structured command bar:
+//   - Row 1 (.goals-bar-head): Goals/Earmarks view switcher on the left, primary &
+//     secondary actions (Compare, Round-ups, Add goal) pinned cleanly to the right.
+//   - Row 2 (.goals-bar-sub, Goals view only): status filter segmented rail on the
+//     left and "Sort by" picker pinned to the right — unified control geometry with
+//     no awkward mid-row wrapping.
 func goalToolbarWidget(props goalToolbarProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	sortAtom := uistate.UseGoalSort()
 	viewAtom := uistate.UseGoalsView()
+	filterAtom := uistate.UseGoalHealthFilter()
+	activeMemberID := uistate.UseActiveMember().Get()
 	addGoal := ui.UseEvent(Prevent(func() { uistate.SetAddTarget("goal") }))
 	onSort := ui.UseEvent(func(e ui.Event) { sortAtom.Set(e.GetValue()) })
 	compareAtom := uistate.UseGoalCompareOpen()
 	openCompare := ui.UseEvent(Prevent(func() { compareAtom.Set(true) }))
 	sortVal := sortAtom.Get()
 	view := viewAtom.Get()
-	// A tab strip (Goals · Earmarks) + a "Sort by" picker (goals view only) on the left, the
-	// primary "Add goal" pushed to the right.
-	toolbar := uiw.ControlStrip(uiw.ControlStripProps{
-		Label: uistate.T("goals.toolbarLabel"),
-		Controls: []ui.Node{
+	activeFilter := goalview.NormalizeHealthFilter(filterAtom.Get())
+
+	var totalOpen, needsCount, onTrackCount int
+	var hasCounts bool
+	if props.App != nil {
+		v := computeGoalView(props.App, activeMemberID)
+		if len(v.All) > 0 {
+			hero := goalview.BuildHeroSummary(v)
+			totalOpen = hero.TotalOpen
+			needsCount = hero.NeedsPlanCount
+			onTrackCount = hero.OnTrackCount
+			hasCounts = hero.TotalOpen > 0
+		}
+	}
+
+	toolbar := Div(css.Class("goals-toolbar-card"),
+		Attr("role", "region"), Attr("aria-label", uistate.T("goals.toolbarLabel")),
+		Div(css.Class("goals-bar-head"),
 			uiw.SegmentedControl(uiw.SegmentedControlProps{
 				Tabs: true, Label: uistate.T("goals.toolbarLabel"), Class: "goals-tabs",
 				ButtonClass: "goals-tab", ActiveClass: "is-active", Selected: view,
@@ -133,7 +205,38 @@ func goalToolbarWidget(props goalToolbarProps) ui.Node {
 				},
 				OnSelect: viewAtom.Set,
 			}),
-			If(view == uistate.GoalsViewGoals, Label(css.Class("fctrl"),
+			Div(css.Class("goals-bar-actions"),
+				// Goal-vs-goal comparison (flip modal): pick two goals, read the figures
+				// side by side.
+				uiw.ToolButton(uiw.ToolButtonProps{
+					Label: uistate.T("goalcompare.button"), Icon: icon.Scale,
+					Title: uistate.T("goalcompare.title"), TestID: "goals-compare-btn",
+				}, Attr("aria-haspopup", "dialog"), OnClick(openCompare)),
+				// TX11: round-up config lives in the goals toolbar (flip modal, staged Save/Cancel).
+				roundupConfigToolbarButton(),
+				uiw.ToolButton(uiw.ToolButtonProps{
+					Label: uistate.T("goals.addGoal"), Icon: icon.Plus, Variant: "primary",
+					Title: uistate.T("goals.add"), TestID: "goals-add",
+				}, OnClick(addGoal)),
+			),
+		),
+		If(view == uistate.GoalsViewGoals, Div(css.Class("goals-bar-sub"),
+			Div(css.Class("goals-filter-row"),
+				Span(css.Class("goals-filter-label"), uistate.T("goalsGlance.filterShow")),
+				uiw.SegmentedControl(uiw.SegmentedControlProps{
+					Tabs: false, Label: uistate.T("goalsGlance.filterAria"),
+					Class: "goals-filter-group", ButtonClass: "goals-filter-pill",
+					ActiveClass: "is-on", CountClass: "goals-filter-count",
+					Selected: string(activeFilter),
+					Options: []uiw.SegmentOption{
+						{Key: string(goalview.FilterAll), Label: uistate.T("goalsGlance.filterAll"), TestID: "goals-filter-all", Count: totalOpen, ShowCount: hasCounts},
+						{Key: string(goalview.FilterNeedsPlan), Label: uistate.T("goalsGlance.filterNeedsPlan"), TestID: "goals-filter-needs-plan", Class: "is-tone-warn", Count: needsCount, ShowCount: hasCounts},
+						{Key: string(goalview.FilterOnTrack), Label: uistate.T("goalsGlance.filterOnTrack"), TestID: "goals-filter-on-track", Class: "is-tone-up", Count: onTrackCount, ShowCount: hasCounts},
+					},
+					OnSelect: filterAtom.Set,
+				}),
+			),
+			Label(css.Class("fctrl", "goals-sort-ctrl"),
 				uiw.Icon(icon.List, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
 				Span(css.Class("fctrl-label"), uistate.T("goals.sortLabel")),
 				Select(css.Class("fctrl-select"), Attr("data-testid", "goals-sort"),
@@ -146,23 +249,9 @@ func goalToolbarWidget(props goalToolbarProps) ui.Node {
 					Option(Value(uistate.GoalSortName), SelectedIf(sortVal == uistate.GoalSortName), uistate.T("goals.sortName")),
 					Option(Value(uistate.GoalSortPriority), SelectedIf(sortVal == uistate.GoalSortPriority), uistate.T("goals.sortPriority")),
 				),
-			)),
-		},
-		ActionsClass: tw.Fold(tw.InlineFlex, tw.ItemsCenter, tw.Gap2),
-		Actions: []ui.Node{
-			// Goal-vs-goal comparison (flip modal): pick two goals, read the figures
-			// side by side.
-			Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "goals-compare-btn"),
-				Title(uistate.T("goalcompare.title")), Attr("aria-haspopup", "dialog"), OnClick(openCompare),
-				uistate.T("goalcompare.button")),
-			// TX11: round-up config lives in the goals toolbar (flip modal, staged Save/Cancel).
-			roundupConfigToolbarButton(),
-			Button(css.Class("btn btn-primary btn-tool", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
-				Attr("data-testid", "goals-add"), Title(uistate.T("goals.add")), OnClick(addGoal),
-				uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
-				Span(uistate.T("goals.addGoal"))),
-		},
-	})
+			),
+		)),
+	)
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "goal-toolbar", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
 		Body: toolbar,
@@ -185,6 +274,9 @@ func goalListWidget(props goalListProps) ui.Node {
 	toggleAchieved := ui.UseEvent(Prevent(func() { achievedOpen.Set(!achievedOpen.Get()) }))
 	goalSort := uistate.UseGoalSort().Get()
 	goalsView := uistate.UseGoalsView().Get()
+	filterAtom := uistate.UseGoalHealthFilter()
+	healthFilter := goalview.NormalizeHealthFilter(filterAtom.Get())
+	clearFilter := ui.UseEvent(Prevent(func() { filterAtom.Set(string(goalview.FilterAll)) }))
 	pr := uistate.UsePrefs().Get()
 
 	if goalsView == uistate.GoalsViewEarmarks {
@@ -398,7 +490,23 @@ func goalListWidget(props goalListProps) ui.Node {
 	}
 	if goalSort != uistate.GoalSortActionable {
 		healthyActive = goalview.OrderedOpen(v, goalSort, now)
+		if healthFilter != goalview.FilterAll {
+			filtered := healthyActive[:0]
+			for _, g := range healthyActive {
+				if goalview.MatchesHealthFilter(healthFilter, missedByID[g.ID], v.Health[g.ID].Health) {
+					filtered = append(filtered, g)
+				}
+			}
+			healthyActive = filtered
+		}
 		healthyFund = nil
+	} else {
+		if healthFilter == goalview.FilterNeedsPlan {
+			healthyActive = nil
+			healthyFund = nil
+		} else if healthFilter == goalview.FilterOnTrack {
+			planEntries = nil
+		}
 	}
 
 	rowForPlan := func(e planEntry) ui.Node {
@@ -424,13 +532,14 @@ func goalListWidget(props goalListProps) ui.Node {
 			return rowForPlan(e)
 		})
 		needsPlanSection = uiw.Card(uiw.CardProps{
-			Attrs: []any{Attr("aria-label", uistate.T("goals.needsPlanSection")), Attr("data-testid", "goals-needsplan-section")},
+			ClassParts: []any{"goals-sec-card", "goals-sec-needsplan"},
+			Attrs:      []any{Attr("aria-label", uistate.T("goals.needsPlanSection")), Attr("data-testid", "goals-needsplan-section")},
 			Header: H2(css.Class("card-title", "goals-needsplan-title"),
 				uistate.T("goals.needsPlanSection"),
 				Span(css.Class("goal-count-inline"), Attr("data-testid", "goals-needsplan-count"), fmt.Sprintf(" · %d", len(planEntries))),
 			),
 			Body: Fragment(
-				P(css.Class("budget-sub"), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("goals.needsPlanHint")),
+				P(css.Class("goals-sec-hint"), uistate.T("goals.needsPlanHint")),
 				Div(css.Class("goal-list"), planRows),
 			),
 		})
@@ -443,15 +552,16 @@ func goalListWidget(props goalListProps) ui.Node {
 			return rowFor(g, goalsvc.FundSetAsideMinor(g, now), categoryNameByID(v.Categories, g.CategoryID))
 		})
 		fundsSection = uiw.Card(uiw.CardProps{
-			Attrs: []any{Attr("aria-label", uistate.T("goals.fundsSection"))},
-			// The count span is .goal-count-inline, NOT .budget-sub — budget-sub is
-			// display:block, which wrapped the " · 2" onto its own line under the
-			// heading (UX-06 formatting bug).
+			ClassParts: []any{"goals-sec-card", "goals-sec-funds"},
+			Attrs:      []any{Attr("aria-label", uistate.T("goals.fundsSection"))},
 			Header: H2(css.Class("card-title"),
 				uistate.T("goals.fundsSection"),
 				Span(css.Class("goal-count-inline"), Attr("data-testid", "goals-funds-count"), fmt.Sprintf(" · %d", len(healthyFund))),
 			),
-			Body: Div(css.Class("goal-list"), fundRows),
+			Body: Fragment(
+				P(css.Class("goals-sec-hint"), uistate.T("goalsGlance.fundsSectionSub")),
+				Div(css.Class("goal-list"), fundRows),
+			),
 		})
 	}
 
@@ -459,7 +569,8 @@ func goalListWidget(props goalListProps) ui.Node {
 	// active goal has been pulled up into "Needs a plan", the main list section is
 	// omitted rather than showing an empty "Goals" heading.
 	var listSection ui.Node = Fragment()
-	if len(v.Active) == 0 && len(v.Fund) == 0 && len(v.Missed) == 0 {
+	hasAnyOpen := len(v.Active) > 0 || len(v.Fund) > 0 || len(v.Missed) > 0
+	if !hasAnyOpen {
 		in := buildSmartInput(app, pr.WeekStartWeekday())
 		listSection = uiw.EntityListSection(uiw.EntityListSectionProps{
 			Title: uistate.T("nav.goals"),
@@ -469,17 +580,36 @@ func goalListWidget(props goalListProps) ui.Node {
 			),
 		})
 	} else if len(healthyActive) > 0 {
-		// Each active goal card now renders its savings-pace rail INSIDE its own metadata
-		// block (see goals_row.go), so the list is just the cards — no trajectory wrapper.
 		rows := MapKeyed(healthyActive, func(g domain.Goal) any { return g.ID }, func(g domain.Goal) ui.Node {
 			if goalSort != uistate.GoalSortActionable {
 				return rowForPlan(planEntry{g: g, missed: missedByID[g.ID]})
 			}
 			return rowFor(g, 0, "")
 		})
-		listSection = uiw.EntityListSection(uiw.EntityListSectionProps{
-			Title: uistate.T("nav.goals"),
-			Body:  Div(css.Class("goal-list"), rows),
+		var secHint ui.Node = Fragment()
+		if goalSort == uistate.GoalSortActionable {
+			secHint = P(css.Class("goals-sec-hint"), uistate.T("goalsGlance.healthySectionSub"))
+		}
+		listSection = uiw.Card(uiw.CardProps{
+			ClassParts: []any{"goals-sec-card", "goals-sec-healthy"},
+			Attrs:      []any{Attr("aria-label", uistate.T("nav.goals"))},
+			Header: H2(css.Class("card-title"),
+				uistate.T("nav.goals"),
+				Span(css.Class("goal-count-inline"), fmt.Sprintf(" · %d", len(healthyActive))),
+			),
+			Body: Fragment(
+				secHint,
+				Div(css.Class("goal-list"), rows),
+			),
+		})
+	} else if len(planEntries) == 0 && len(healthyFund) == 0 && healthFilter != goalview.FilterAll {
+		listSection = uiw.Card(uiw.CardProps{
+			ClassParts: []any{"goals-sec-card"},
+			Body: Div(css.Class("goals-filter-empty"),
+				P(css.Class("t-body", tw.TextDim), uistate.T("goalsGlance.filterEmpty")),
+				Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "goals-filter-reset"),
+					OnClick(clearFilter), uistate.T("goalsGlance.filterShowAll")),
+			),
 		})
 	}
 
@@ -487,7 +617,8 @@ func goalListWidget(props goalListProps) ui.Node {
 	var achievedSection ui.Node = Fragment()
 	if len(v.Achieved) > 0 {
 		achievedSection = uiw.Card(uiw.CardProps{
-			Attrs: []any{Attr("aria-label", uistate.T("goals.achieved"))},
+			ClassParts: []any{"goals-sec-card"},
+			Attrs:      []any{Attr("aria-label", uistate.T("goals.achieved"))},
 			Header: H2(css.Class("card-title"),
 				Button(css.Class("btn"), Type("button"),
 					Attr("aria-expanded", fmt.Sprintf("%t", achievedOpen.Get())),
@@ -500,18 +631,20 @@ func goalListWidget(props goalListProps) ui.Node {
 				achievedRows := MapKeyed(v.Achieved, func(g domain.Goal) any { return g.ID }, func(g domain.Goal) ui.Node {
 					return rowFor(g, 0, "")
 				})
-				return Div(Attr("id", "goals-achieved-list"), achievedRows)
+				return Div(css.Class("goal-list"), Attr("id", "goals-achieved-list"), achievedRows)
 			}),
 		})
 	}
 
-	var body ui.Node = Div(
-		ui.CreateElement(goalsWaterfallCard),
-		// #65: shared-claim conflicts, the next-paycheck preview, and the payday
-		// funding-order control (each self-gates to nothing when not applicable).
-		ui.CreateElement(goalConflictStrip, struct{}{}),
-		ui.CreateElement(goalsPaycheckPreviewCard, struct{}{}),
-		ui.CreateElement(goalsFundingOrderCard, struct{}{}),
+	var body ui.Node = Div(css.Class("goals-stack"),
+		Div(css.Class("goals-ops-strip"),
+			ui.CreateElement(goalsWaterfallCard),
+			// #65: shared-claim conflicts, the next-paycheck preview, and the payday
+			// funding-order control (each self-gates to nothing when not applicable).
+			ui.CreateElement(goalConflictStrip, struct{}{}),
+			ui.CreateElement(goalsPaycheckPreviewCard, struct{}{}),
+			ui.CreateElement(goalsFundingOrderCard, struct{}{}),
+		),
 		// "Needs a plan" leads — missed deadlines plus the Watch / At-risk goals pulled
 		// up from the active and fund lists, most-severe first — so the goals needing a
 		// decision (re-date, re-fund, or archive) never hide below the healthy list.

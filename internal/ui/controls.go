@@ -360,6 +360,7 @@ type ToggleProps struct {
 	On       bool
 	OnChange func(on bool)
 	Label    string // accessible name (the switch has no visible text); optional
+	TestID   string // optional data-testid attribute for e2e/WASM selectors
 }
 
 // Toggle renders the candidate-C pill switch (`.switch`). Generic on/off control
@@ -397,6 +398,9 @@ func toggle(props ToggleProps) uic.Node {
 	}
 	if props.Label != "" {
 		args = append(args, Attr("aria-label", props.Label))
+	}
+	if props.TestID != "" {
+		args = append(args, Attr("data-testid", props.TestID))
 	}
 	return Div(args...)
 }

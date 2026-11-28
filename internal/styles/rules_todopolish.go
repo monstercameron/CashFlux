@@ -70,13 +70,13 @@ func registerTodoPolish() {
 		width("100%"),
 		display("flex"),
 		flexDirection("column"),
-		gap("0.75rem"),
+		gap("var(--gap-item)"),
 	)
 	rule(".todo-cmdbar-card .todo-filter-fields",
 		width("100%"),
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(11.5rem, 1fr))"),
-		gap("0.75rem"),
+		gap("var(--gap-item)"),
 	)
 	rule(".todo-filter-field",
 		display("flex"),
@@ -220,7 +220,7 @@ func registerTodoPolish() {
 	rule(".todo-suggest-body",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.45rem"),
+		gap("var(--gap-item)"),
 		padding("0.75rem 1rem 0.9rem"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 75%, transparent)"),
 	)
@@ -284,13 +284,13 @@ func registerTodoPolish() {
 		minHeight("0"),
 	)
 	rule(".tc-rail",
-		gap("0.9rem"),
+		gap("var(--gap-panel)"),
 		padding("1.2rem 1.25rem"),
 	)
 	rule(".tc-rail-pair",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("0.65rem"),
+		gap("var(--gap-item)"),
 	)
 	rule(".tc-rail-pair .field",
 		paddingLeft("0.65rem"),

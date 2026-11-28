@@ -48,8 +48,8 @@ func AddHost() uic.Node {
 		// NoFooter + FlushBody: the form owns a pinned Cancel + Add goal bar.
 		return uiw.FlipPanel(uiw.FlipPanelProps{
 			Title:     uistate.T("goals.add"),
-			Width:     uiw.FlipMediumW,
-			Height:    uiw.FlipMediumH,
+			Width:     "600px",
+			Height:    "700px",
 			NoFooter:  true,
 			FlushBody: true,
 			OnClose:   close,

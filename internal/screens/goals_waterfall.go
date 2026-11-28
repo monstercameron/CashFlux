@@ -119,9 +119,13 @@ func goalsWaterfallCard() ui.Node {
 		Attr("data-testid", "goals-waterfall-toggle"),
 		Attr("aria-expanded", ariaBool(open.Get())),
 		Title(uistate.T("bgpolish.wfBannerExpand")), OnClick(toggle),
-		Span(css.Class("wf-review-icon"), "💧"),
+		Span(css.Class("wf-review-icon"), Attr("aria-hidden", "true"),
+			uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W35, tw.H35))),
 		Span(css.Class("wf-review-title"), uistate.T("bgpolish.wfBannerTitle")),
-		Span(css.Class("wf-review-ready"), uistate.T("bgpolish.wfBannerReady", fundedStr)),
+		uiw.Pill(uiw.PillProps{
+			Label: uistate.T("bgpolish.wfBannerReady", fundedStr),
+			Tone:  uiw.PillPositive,
+		}),
 		uiw.Icon(chev, css.Class("wf-review-chev", tw.ShrinkO, tw.W35, tw.H35)),
 	)
 
@@ -150,7 +154,8 @@ func goalsWaterfallCard() ui.Node {
 			// otherwise center the plan lines + action buttons against the left-aligned intro.
 			Div(css.Class("catchup-card-body", tw.Flex, tw.FlexCol, tw.ItemsStart),
 				Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
-					Span(css.Class("catchup-card-icon"), "💧"),
+					Span(css.Class("wf-review-icon"), Attr("aria-hidden", "true"),
+						uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W35, tw.H35))),
 					Div(css.Class("catchup-card-text"),
 						Strong(uistate.T("goals.waterfallTitle")),
 						P(uistate.T("goals.waterfallBody", incomeStr)),

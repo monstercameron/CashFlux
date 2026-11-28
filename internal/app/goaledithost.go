@@ -25,13 +25,14 @@ func GoalEditHost() uic.Node {
 	}
 	closeModal := func() { uistate.CloseGoalEdit() }
 
-	// Standard sizes: full edit + allocate use Medium, the short contribute form uses Small.
-	title, width, height := uistate.T("goals.editTitle"), uiw.FlipMediumW, uiw.FlipMediumH
+	// Standard sizes: full edit gets 640px for clean 2-column paired cards;
+	// allocate uses Medium; short contribute & pause forms use Small.
+	title, width, height := uistate.T("goals.editTitle"), "640px", "720px"
 	switch e.Mode {
 	case uistate.GoalEditModeContribute:
 		title, width, height = uistate.T("goals.contributeTitle"), uiw.FlipSmallW, uiw.FlipSmallH
 	case uistate.GoalEditModeAllocate:
-		title = uistate.T("goals.allocateTitle")
+		title, width, height = uistate.T("goals.allocateTitle"), uiw.FlipMediumW, uiw.FlipMediumH
 	case uistate.GoalEditModePause:
 		title, width, height = uistate.T("goals.pauseTitle"), uiw.FlipSmallW, uiw.FlipSmallH
 	}

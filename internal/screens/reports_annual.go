@@ -1258,7 +1258,7 @@ func reportController(p reportControllerProps) ui.Node {
 			Label:      uistate.T("reportsRedesign.tabListAria"),
 			Selected:   activeTab,
 			TestID:     "rpta-modes",
-			ClassParts: []any{"rpta-tab-strip", tw.Mt2, tw.Pb2, tw.BorderB, tw.BorderLine},
+			ClassParts: []any{"rpta-tab-strip", tw.Pb2, tw.BorderB, tw.BorderLine},
 			OnSelect:   selectTab,
 			Options:    tabOpts,
 		}),

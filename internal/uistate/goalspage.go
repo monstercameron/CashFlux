@@ -87,3 +87,9 @@ const (
 // UseGoalsView returns the shared atom selecting the goals-page tab (cards vs earmarks
 // manager). Ephemeral (resets on reload) — a transient view choice.
 func UseGoalsView() state.Atom[string] { return state.UseAtom("goals:view", GoalsViewGoals) }
+
+// UseGoalHealthFilter returns the ephemeral quick status filter ("all",
+// "needs-plan", "on-track") for the glanceable Goals list.
+func UseGoalHealthFilter() state.Atom[string] {
+	return state.UseAtom("goals:health-filter", "all")
+}

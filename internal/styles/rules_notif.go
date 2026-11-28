@@ -11,7 +11,15 @@ func registerNotifySurface() {
 		display("flex"),
 		flexDirection("column"),
 		gap("0.55rem"),
-		marginBottom("1rem"),
+		marginBottom("var(--gap-panel)"),
+	)
+	rule(".nhx-surface > .cf-tab-panel",
+		display("flex"),
+		flexDirection("column"),
+		gap("var(--gap-panel)"),
+	)
+	rule(".nhx-surface .card",
+		marginBottom("0"),
 	)
 	rule(".notif-tab-job",
 		margin("0"),
@@ -75,7 +83,7 @@ func registerNotifySurface() {
 	rule(".notif-list",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.45rem"),
+		gap("var(--gap-item)"),
 	)
 	rule(".notif-actions",
 		flexShrink("0"),

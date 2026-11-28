@@ -1003,7 +1003,7 @@ func globalSettingsForm() uic.Node {
 		ui.TabStrip(ui.TabStripProps{
 			Label:      uistate.T("settings.tabsAria"),
 			Selected:   tab,
-			ClassParts: []any{"set-tab-strip", tw.Mb3, tw.Pb2, tw.BorderB, tw.BorderLine},
+			ClassParts: []any{"set-tab-strip", tw.Pb2, tw.BorderB, tw.BorderLine},
 			OnSelect: func(v string) {
 				if doc := js.Global().Get("document"); doc.Truthy() {
 					if main := doc.Call("getElementById", "main"); main.Truthy() && main.Get("scrollTop").Float() > 0 {

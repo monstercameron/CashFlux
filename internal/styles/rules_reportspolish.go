@@ -12,8 +12,11 @@ package styles
 func registerReportsPolish() {
 	// --- Outer page rhythm ---------------------------------------------------
 	rule(".rpta",
-		gap("1.35rem"),
+		gap("var(--gap-panel)"),
 		paddingBottom("3.5rem"),
+	)
+	rule(".rpta .card",
+		marginBottom("0"),
 	)
 
 	// --- Hub header: sliding TabStrip + concise one-line job caption ----------
@@ -131,7 +134,7 @@ func registerReportsPolish() {
 	rule(".rpta-figs",
 		display("grid"),
 		gridTemplateColumns("repeat(4, minmax(0, 1fr))"),
-		gap("0.75rem"),
+		gap("var(--gap-item)"),
 		marginTop("0.2rem"),
 		paddingTop("1rem"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 75%, transparent)"),
@@ -216,7 +219,7 @@ func registerReportsPolish() {
 		gridColumn("1 / -1"),
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(11rem, 1fr))"),
-		gap("0.75rem"),
+		gap("var(--gap-item)"),
 		alignItems("end"),
 		paddingTop("0.6rem"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 65%, transparent)"),
@@ -235,15 +238,15 @@ func registerReportsPolish() {
 
 	// --- Executive Summary: balanced 2-column insights + full-width trends ----
 	rule(".rpta-summary",
-		gap("1.15rem"),
+		gap("var(--gap-panel)"),
 	)
 	rule(".rpta-sum-grid",
 		gridTemplateColumns("minmax(0, 1.15fr) minmax(0, 1fr)"),
-		gap("1rem"),
+		gap("var(--gap-panel)"),
 		alignItems("stretch"),
 	)
 	rule(".rpta-sum-main",
-		gap("1rem"),
+		gap("var(--gap-panel)"),
 	)
 	rule(".rpta-sum-col",
 		padding("1.15rem 1.25rem"),
@@ -282,7 +285,7 @@ func registerReportsPolish() {
 	rule(".rpta-sum-trends",
 		display("grid"),
 		gridTemplateColumns("repeat(5, minmax(0, 1fr))"),
-		gap("0.75rem"),
+		gap("var(--gap-item)"),
 	)
 	rule(".rpta-sum-trend",
 		padding("0.8rem 0.9rem"),
@@ -336,7 +339,7 @@ func registerReportsPolish() {
 	rule(".rpta-full-stack",
 		display("flex"),
 		flexDirection("column"),
-		gap("1.35rem"),
+		gap("var(--gap-panel)"),
 		width("100%"),
 	)
 	rule(".rpta-toolbar",
@@ -405,7 +408,7 @@ func registerReportsPolish() {
 	rule(".rpta-motion-rhythm",
 		display("grid"),
 		gridTemplateColumns("minmax(0, 1fr) minmax(0, 1.35fr)"),
-		gap("1rem"),
+		gap("var(--gap-panel)"),
 		alignItems("stretch"),
 		marginTop("0.4rem"),
 	)
@@ -507,7 +510,7 @@ func registerReportsPolish() {
 	rule(".rpta-charts3",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("1rem"),
+		gap("var(--gap-panel)"),
 		marginTop("0.25rem"),
 	)
 	ruleMedia("(max-width: 780px)", ".rpta-charts3",
@@ -1091,7 +1094,7 @@ func registerReportsPolish() {
 	rule(".tax-block.rpta-inset-card .stat-grid",
 		display("grid"),
 		gridTemplateColumns("repeat(4, minmax(0, 1fr))"),
-		gap("0.75rem"),
+		gap("var(--gap-item)"),
 		margin("0.15rem 0"),
 	)
 	ruleMedia("(max-width: 780px)", ".tax-block.rpta-inset-card .stat-grid",

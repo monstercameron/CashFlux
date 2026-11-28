@@ -57,6 +57,7 @@ func registerSystemSurface() {
 	rule(".settings-page .set-tab-strip",
 		prop("top", "3.5rem"),
 		prop("background", "var(--bg)"),
+		prop("padding-top", "0"),
 	)
 
 	// ── Sidebar footer (shell.go HouseholdCard) ──────────────────────────────────

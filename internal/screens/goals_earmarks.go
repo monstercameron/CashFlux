@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/goalview"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -24,12 +25,10 @@ import (
 
 type goalEarmarksProps struct{ App *appstate.App }
 
-// GoalEarmarksManager is the "Earmarks" tab of the goals page: a full-CRUD view of every
-// virtual allocation across all goals. It shows per-account exposure (how much of each
-// account is reserved vs still free, flagged when over-earmarked), then each goal's
-// earmarks grouped together with per-row Remove and a Manage button that opens the goal's
-// allocate modal (where amounts are added/edited via the smart-split control). Read here,
-// create/update via Manage, delete per row.
+// GoalEarmarksManager is the "Earmarks" tab of the goals page: a plain-English,
+// glanceable view of virtual cash reservations across accounts and goals.
+// Built on shared internal/ui primitives (Card, SectionHeader, Pill, ProgressBar,
+// ToolButton) and pure goalview helpers (BuildLiquidBreakdown, AccountClaimsByID).
 func GoalEarmarksManager(props goalEarmarksProps) ui.Node {
 	return ui.CreateElement(goalEarmarksManager, props)
 }
@@ -44,6 +43,9 @@ func goalEarmarksManager(props goalEarmarksProps) ui.Node {
 	v := funding.Earmarks
 	accounts := app.Accounts()
 	base := v.TotalBalance.Currency
+	if base == "" {
+		base = "USD"
+	}
 
 	// Delete one earmark (goal + account) by persisting the goal's remaining allocations.
 	onDelete := func(goalID, acctID string) {
@@ -66,36 +68,79 @@ func goalEarmarksManager(props goalEarmarksProps) ui.Node {
 	}
 
 	goalsWithEarmarks := v.Goals
-	grandTotal, totalBal, totalFree, heldAssets := v.TotalReserved.Amount, v.TotalBalance.Amount, v.Free.Amount, v.Held.Amount
-	freeMod := ""
-	if totalFree < 0 {
-		freeMod = " " + tw.Fold(tw.TextWarn)
+	liq := goalview.BuildLiquidBreakdown(v)
+	claimsByAcct := goalview.AccountClaimsByID(goalsWithEarmarks)
+
+	freeTone := ""
+	if liq.Free.Amount < 0 {
+		freeTone = "is-down"
 	}
-	earmarkedShare := v.Percent
+
+	// Card 1: Plain-English Explainer + Liquid Cash Split Hero.
+	// Leads with spendable liquid cash so the 3 numbers add up cleanly
+	// (LiquidTotal = Reserved + Free) and the bar matches the real ratio.
 	moneyMap := uiw.Card(uiw.CardProps{
-		Attrs:  []any{Attr("data-testid", "earmarks-moneymap")},
-		Header: H2(css.Class("card-title"), uistate.T("goals.mapTitle")),
+		ClassParts: []any{"goals-sec-card", "ea-hero-card"},
+		Attrs:      []any{Attr("data-testid", "earmarks-moneymap")},
+		Header: Div(css.Class("ea-hero-head"),
+			Div(css.Class("ea-hero-heading"),
+				P(css.Class("goals-hero-eyebrow"), uistate.T("goalsEarmarks.heroEyebrow")),
+				H2(css.Class("goals-hero-title", tw.FontDisplay), uistate.T("goalsEarmarks.heroTitle")),
+				P(css.Class("ea-hero-explain"), uistate.T("goalsEarmarks.heroExplain")),
+			),
+			uiw.Pill(uiw.PillProps{
+				Label: uistate.T("goalsEarmarks.heroBadge"),
+				Icon:  icon.Lock,
+				Tone:  uiw.PillAccent,
+			}),
+		),
 		Body: Div(css.Class("ea-map"),
+			// 3-step visual mental model so a first-time reader immediately gets it.
+			Div(css.Class("ea-how-strip"),
+				Span(css.Class("ea-how-step"), Span(css.Class("ea-how-num"), "1"), uistate.T("goalsEarmarks.step1")),
+				Span(css.Class("ea-how-step"), Span(css.Class("ea-how-num"), "2"), uistate.T("goalsEarmarks.step2")),
+				Span(css.Class("ea-how-step"), Span(css.Class("ea-how-num"), "3"), uistate.T("goalsEarmarks.step3")),
+			),
+			// Clean math KPI cards: Liquid cash = Reserved + Still free.
 			Div(css.Class("ea-map-figs"),
-				goalFig(uistate.T("goals.mapTotal"), fmtMoney(money.New(totalBal, base))),
-				goalFig(uistate.T("goals.mapEarmarked"), fmtMoney(money.New(grandTotal, base))),
-				Div(css.Class("goal-fig"),
-					Span(css.Class("goal-fig-k"), uistate.T("goals.mapFree")),
-					Span(ClassStr("goal-fig-v"+freeMod), fmtMoney(money.New(totalFree, base))),
+				Div(css.Class("goals-hero-kpi"),
+					Span(css.Class("goals-hero-kpi-k"), uistate.T("goalsEarmarks.kpiLiquid")),
+					Span(css.Class("goals-hero-kpi-v", tw.FontDisplay), fmtMoney(liq.LiquidTotal)),
+					Span(css.Class("goals-hero-kpi-sub"), uistate.T("goalsEarmarks.kpiLiquidSub")),
+				),
+				Div(css.Class("goals-hero-kpi"),
+					Span(css.Class("goals-hero-kpi-k"), uistate.T("goalsEarmarks.kpiReserved")),
+					Span(css.Class("goals-hero-kpi-v", "is-up", tw.FontDisplay), fmtMoney(liq.Reserved)),
+					Span(css.Class("goals-hero-kpi-sub"),
+						uistate.T("goalsEarmarks.kpiReservedSub", liq.ReservedLiquidPct, plural(len(goalsWithEarmarks), "goal"))),
+				),
+				Div(css.Class("goals-hero-kpi"),
+					Span(css.Class("goals-hero-kpi-k"), uistate.T("goalsEarmarks.kpiFree")),
+					Span(ClassStr("goals-hero-kpi-v "+tw.Fold(tw.FontDisplay)+" "+freeTone), fmtMoney(liq.Free)),
+					Span(css.Class("goals-hero-kpi-sub"), uistate.T("goalsEarmarks.kpiFreeSub")),
 				),
 			),
-			// A single stacked bar: the earmarked share solid, the free remainder quiet.
-			Div(css.Class("ea-map-bar"), Attr("role", "img"),
-				Attr("aria-label", uistate.T("goals.mapBarLabel", fmtMoney(money.New(grandTotal, base)), fmtMoney(money.New(totalBal, base)))),
-				Div(css.Class("ea-map-bar-fill"), Attr("style", fmt.Sprintf("width:%d%%", earmarkedShare))),
+			// Proportional liquid-cash bar + 2-item swatch legend.
+			Div(css.Class("ea-bar-wrap"),
+				Div(css.Class("ea-map-bar"), Attr("role", "img"),
+					Attr("aria-label", uistate.T("goals.mapBarLabel", fmtMoney(liq.Reserved), fmtMoney(liq.LiquidTotal))),
+					Div(css.Class("ea-map-bar-fill"), Attr("style", fmt.Sprintf("width:%d%%", liq.ReservedLiquidPct))),
+				),
+				Div(css.Class("ea-bar-legend"),
+					Span(css.Class("goals-pulse-item"),
+						Span(css.Class("goals-pulse-dot", "is-ontrack"), Attr("aria-hidden", "true")),
+						uistate.T("goalsEarmarks.legendReserved", fmtMoney(liq.Reserved))),
+					Span(css.Class("goals-pulse-item"),
+						Span(css.Class("ea-dot-free"), Attr("aria-hidden", "true")),
+						uistate.T("goalsEarmarks.legendFree", fmtMoney(liq.Free))),
+				),
 			),
-			If(heldAssets > 0, P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "earmarks-held-note"),
-				uistate.T("goals.mapHeldNote", fmtMoney(money.New(heldAssets, base))))),
+			If(liq.Held.Amount > 0, P(css.Class("ea-held-note"), Attr("data-testid", "earmarks-held-note"),
+				uistate.T("goalsEarmarks.heldNote", fmtMoney(liq.Held)))),
 		),
 	})
 
-	// G3: the manager can START an earmark, not just trim one — a chip per financial,
-	// non-archived goal that has none yet, each opening its Set-aside modal directly.
+	// G3: starter chips to reserve cash for goals that have nothing set aside yet.
 	unearmarked := v.Unearmarked
 	var startStrip ui.Node = Fragment()
 	if len(unearmarked) > 0 {
@@ -103,56 +148,72 @@ func goalEarmarksManager(props goalEarmarksProps) ui.Node {
 			return ui.CreateElement(earmarkStartChip, earmarkStartChipProps{GoalID: g.ID, GoalName: g.Name})
 		})
 		startStrip = Div(css.Class("ea-start"), Attr("data-testid", "earmarks-start-strip"),
-			Span(css.Class("budget-sub"), uistate.T("goals.earmarksStartHint")),
+			Span(css.Class("gmodal-label"), uistate.T("goalsEarmarks.startTitle")),
 			Div(css.Class("ea-start-chips"), chips),
 		)
 	}
 
 	if len(goalsWithEarmarks) == 0 {
-		return uiw.Card(uiw.CardProps{
-			Attrs: []any{Attr("data-testid", "earmarks-empty")},
-			Body: Div(css.Class("ea-empty"),
-				uiw.Icon(icon.Goals, css.Class(tw.W5, tw.H5, tw.TextDim)),
-				P(css.Class("ea-empty-title"), uistate.T("goals.earmarksEmpty")),
-				P(css.Class("budget-sub"), uistate.T("goals.earmarksEmptyHint")),
-				startStrip,
-			),
-		})
+		return Div(css.Class("earmarks-mgr"),
+			moneyMap,
+			uiw.Card(uiw.CardProps{
+				ClassParts: []any{"goals-sec-card"},
+				Attrs:      []any{Attr("data-testid", "earmarks-empty")},
+				Body: Div(css.Class("ea-empty"),
+					uiw.Icon(icon.Lock, css.Class(tw.W5, tw.H5, tw.TextDim)),
+					P(css.Class("ea-empty-title"), uistate.T("goals.earmarksEmpty")),
+					P(css.Class("budget-sub"), uistate.T("goals.earmarksEmptyHint")),
+					startStrip,
+				),
+			}),
+		)
 	}
 
-	// Account exposure cards (only accounts that carry an earmark): a name + earmarked/free
-	// figures over a coverage BAR that fills to the earmarked share of the balance — so the
-	// reserved-vs-free split reads at a glance. When the live balance no longer backs the
-	// reservations (over-earmarked), the bar fills fully in the danger tone and the free
-	// figure is flagged.
+	// Card 2: Where reserved cash lives (per-account breakdown + which goals claimed it).
 	var exposureRows []ui.Node
 	for _, exposure := range v.Accounts {
 		a := exposure.Account
 		em, balBase, free := exposure.Reserved.Amount, exposure.Balance.Amount, exposure.Free.Amount
 		over, coverPct := exposure.Overbooked, exposure.Percent
-		freeCls, barCls := "ea-exp-free", "ea-bar-fill"
+		freeCls, barTone := "ea-exp-free", "bg-up"
 		if over {
 			freeCls += " " + tw.Fold(tw.TextWarn)
-			barCls += " is-over"
+			barTone = "bg-down"
+		}
+		var claimNodes []ui.Node
+		for _, cl := range claimsByAcct[a.ID] {
+			claimNodes = append(claimNodes, Span(css.Class("ea-claim-chip"),
+				Span(css.Class("ea-claim-name"), cl.GoalName),
+				Span(css.Class("ea-claim-amt"), fmtMoney(cl.Amount)),
+			))
 		}
 		exposureRows = append(exposureRows, Div(css.Class("ea-acct"), Attr("data-testid", "ea-exp-"+a.ID),
 			Div(css.Class("ea-acct-top"),
 				Span(css.Class("ea-acct-name"), a.Name),
 				Span(css.Class("ea-acct-figs"),
-					Span(css.Class("ea-acct-earmarked"), fmtMoney(money.New(em, base))),
+					Span(css.Class("ea-acct-earmarked"), uistate.T("goalsEarmarks.acctReservedFmt", fmtMoney(money.New(em, base)))),
 					Span(css.Class(freeCls), uistate.T("goals.earmarksFreeOf", fmtMoney(money.New(free, base)), fmtMoney(money.New(balBase, base)))),
 				),
 			),
-			Div(css.Class("ea-acct-bar"), Attr("role", "img"),
+			Div(Attr("role", "img"),
 				Attr("aria-label", uistate.T("goalsredesign.earmarkBarLabel", a.Name, fmtMoney(money.New(em, base)), fmtMoney(money.New(balBase, base)))),
-				Div(ClassStr(barCls), Attr("style", fmt.Sprintf("width:%d%%", coverPct))),
+				uiw.ProgressBar(uiw.ProgressBarProps{Percent: coverPct, Tone: barTone}),
 			),
+			If(len(claimNodes) > 0, Div(css.Class("ea-claim-row"), claimNodes)),
 		))
 	}
 
 	exposureCard := uiw.Card(uiw.CardProps{
-		Header: H2(css.Class("card-title"), uistate.T("goals.earmarksExposure"),
-			Span(css.Class("budget-sub"), uistate.T("goals.earmarksTotal", fmtMoney(money.New(grandTotal, base)), plural(len(goalsWithEarmarks), "goal")))),
+		ClassParts: []any{"goals-sec-card"},
+		Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+			HeadingLevel: 2,
+			Title:        uistate.T("goalsEarmarks.accountsTitle"),
+			Subtitle:     uistate.T("goalsEarmarks.accountsSub"),
+			Badge: uiw.Pill(uiw.PillProps{
+				Label: uistate.T("goalsEarmarks.accountsBadge", fmtMoney(liq.Reserved), plural(len(goalsWithEarmarks), "goal")),
+				Tone:  uiw.PillPositive,
+			}),
+		}),
 		Body: Div(css.Class("ea-exp-list"), exposureRows),
 	})
 
@@ -166,16 +227,24 @@ func goalEarmarksManager(props goalEarmarksProps) ui.Node {
 		})
 	})
 
+	// Card 3: Goals with cash set aside + quick-start chips for the rest.
+	goalsCard := uiw.Card(uiw.CardProps{
+		ClassParts: []any{"goals-sec-card"},
+		Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+			HeadingLevel: 2,
+			Title:        uistate.T("goalsEarmarks.goalsTitle"),
+			Subtitle:     uistate.T("goalsEarmarks.goalsSub"),
+		}),
+		Body: Fragment(Div(css.Class("ea-goals"), groups), startStrip),
+	})
+
 	return Div(css.Class("earmarks-mgr"),
 		If(v.Incomplete, P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "earmarks-excluded"),
 			uistate.T("goals.earmarksIncomplete"),
 			If(len(v.ExcludedCurrencies) > 0, Span(uistate.T("goals.earmarksExcludedCurrencies", strings.Join(v.ExcludedCurrencies, ", ")))))),
 		moneyMap,
 		exposureCard,
-		uiw.Card(uiw.CardProps{
-			Header: H2(css.Class("card-title"), uistate.T("goals.earmarksByGoal")),
-			Body:   Fragment(Div(css.Class("ea-goals"), groups), startStrip),
-		}),
+		goalsCard,
 	)
 }
 
@@ -184,9 +253,7 @@ type earmarkStartChipProps struct {
 	GoalID, GoalName string
 }
 
-// earmarkStartChip opens a goal's Set-aside modal straight from the Earmarks tab, so
-// the manager can start a reservation, not only trim existing ones. Its own component
-// so the click hook sits at a stable call-site (no On* in the map loop).
+// earmarkStartChip opens a goal's Set-aside modal straight from the Earmarks tab.
 func earmarkStartChip(props earmarkStartChipProps) ui.Node {
 	open := ui.UseEvent(Prevent(func() {
 		uistate.SetGoalEdit(uistate.GoalEdit{ID: props.GoalID, Mode: uistate.GoalEditModeAllocate})
@@ -208,9 +275,8 @@ type goalEarmarkGroupProps struct {
 	OnDelete   func(goalID, acctID string)
 }
 
-// goalEarmarkGroup renders one goal's earmarks: a header (name + coverage + a Manage button
-// that opens its allocate modal) and a row per earmarked account. Its own component so the
-// Manage hook sits at a stable position (never inside the goals loop).
+// goalEarmarkGroup renders one goal's reservations: header (goal name + coverage
+// bar + coverage pill + Manage button) and nested per-account rows.
 func goalEarmarkGroup(props goalEarmarkGroupProps) ui.Node {
 	g := props.Goal
 	manage := ui.UseEvent(Prevent(func() {
@@ -218,7 +284,11 @@ func goalEarmarkGroup(props goalEarmarkGroupProps) ui.Node {
 	}))
 	var warn ui.Node = Fragment()
 	if props.Overbooked {
-		warn = Span(ClassStr("pace-badge earmark-partial"), Attr("data-testid", "ea-over-"+g.ID), uistate.T("goals.earmarksOverbooked"))
+		warn = uiw.Pill(uiw.PillProps{
+			Label:  uistate.T("goals.earmarksOverbooked"),
+			Tone:   uiw.PillDanger,
+			TestID: "ea-over-" + g.ID,
+		})
 	}
 	rows := MapKeyed(g.Allocations, func(al domain.GoalAllocation) any { return al.AccountID }, func(al domain.GoalAllocation) ui.Node {
 		name := accountName(props.Accounts, al.AccountID)
@@ -235,22 +305,24 @@ func goalEarmarkGroup(props goalEarmarkGroupProps) ui.Node {
 	if covFill > 100 {
 		covFill = 100
 	}
-	var coverage ui.Node = Fragment(
-		Div(css.Class("ea-cover"), Attr("role", "img"), Attr("aria-label", uistate.T("goalsredesign.coverageBarLabel", cov)),
-			Div(css.Class("ea-cover-fill"), Attr("style", fmt.Sprintf("width:%d%%", covFill)))),
-		Span(css.Class("goal-alloc-cover"), uistate.T("goals.coverageChip", cov)))
+	var coverage ui.Node = Div(css.Class("ea-cover-wrap"),
+		Div(css.Class("ea-cover-bar"), Attr("role", "img"), Attr("aria-label", uistate.T("goalsredesign.coverageBarLabel", cov)),
+			uiw.ProgressBar(uiw.ProgressBarProps{Percent: covFill, Tone: "bg-up"})),
+		uiw.Pill(uiw.PillProps{Label: uistate.T("goals.coverageChip", cov), Tone: uiw.PillPositive}),
+	)
 	if props.Evaluation.Err != nil {
-		coverage = Span(css.Class("goal-alloc-cover"), uistate.T("goals.coverageUnavailableShort"))
+		coverage = uiw.Pill(uiw.PillProps{Label: uistate.T("goals.coverageUnavailableShort"), Tone: uiw.PillNeutral})
 	}
 	return Div(css.Class("ea-goal"), Attr("data-testid", "ea-goal-"+g.ID),
 		Div(css.Class("ea-goal-head"),
 			Span(css.Class("ea-goal-name"), g.Name),
-			// Coverage as a mini bar beside the % chip, so how-close-to-covered reads at a glance.
 			coverage,
 			warn,
-			Button(css.Class("btn btn-sm", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
-				Attr("data-testid", "ea-manage-"+g.ID), OnClick(manage),
-				uiw.Icon(icon.Pencil, css.Class(tw.ShrinkO, tw.W35, tw.H35)), Span(uistate.T("goals.earmarksManage"))),
+			uiw.ToolButton(uiw.ToolButtonProps{
+				Label:  uistate.T("goals.earmarksManage"),
+				Icon:   icon.Pencil,
+				TestID: "ea-manage-" + g.ID,
+			}, OnClick(manage)),
 		),
 		Div(css.Class("ea-goal-rows"), rows),
 	)
@@ -262,8 +334,7 @@ type goalEarmarkRowProps struct {
 	OnDelete                                  func(goalID, acctID string)
 }
 
-// goalEarmarkRow is one account · amount · Remove row. Its own component so the delete hook
-// stays at a stable call-site (never inside the allocations loop).
+// goalEarmarkRow is one account · amount · Remove row.
 func goalEarmarkRow(props goalEarmarkRowProps) ui.Node {
 	del := ui.UseEvent(Prevent(func() { props.OnDelete(props.GoalID, props.AccountID) }))
 	return Div(css.Class("ea-row"),

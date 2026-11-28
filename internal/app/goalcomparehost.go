@@ -26,8 +26,8 @@ func GoalCompareHost() uic.Node {
 	closeModal := func() { open.Set(false) }
 	return uiw.FlipPanel(uiw.FlipPanelProps{
 		Title:     uistate.T("goalcompare.title"),
-		Width:     uiw.FlipMediumW,
-		Height:    uiw.FlipMediumH,
+		Width:     "660px",
+		Height:    "720px",
 		NoFooter:  true,
 		FlushBody: true,
 		OnClose:   closeModal,
