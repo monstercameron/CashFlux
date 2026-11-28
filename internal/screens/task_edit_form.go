@@ -321,7 +321,7 @@ func TaskEditForm(props TaskEditFormProps) ui.Node {
 				H3(css.Class("tc-rail-head"), uistate.T("todo.detailsHead")),
 				Div(css.Class("tc-rail-row"),
 					Span(css.Class("tc-rail-label"), uistate.T("todo.priorityLabel")),
-					Div(css.Class("task-seg", "is-rail"), Attr("role", "radiogroup"), Attr("aria-label", "Priority"),
+					Div(css.Class("task-seg", "is-rail"), Attr("role", "radiogroup"), Attr("aria-label", uistate.T("todo.priorityLabel")),
 						seg(string(domain.PriorityLow), uistate.T("priority.low"), setLow),
 						seg(string(domain.PriorityMedium), uistate.T("priority.medium"), setMed),
 						seg(string(domain.PriorityHigh), uistate.T("priority.high"), setHigh),
