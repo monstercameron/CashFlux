@@ -6,6 +6,7 @@ package screens
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -542,28 +543,36 @@ func acctSummaryWidget(props acctSummaryProps) ui.Node {
 		Pending: nw.Complete() && !settled, PendingLabel: uistate.T("accounts.trendLoading"),
 	})
 
+	staleCount := len(freshness.StaleAccounts(accounts, app.FreshnessWindows(), now))
+	liqView := acctLiquidityView(app, props.Base, props.Rates, now)
+	heroModel := accountview.BuildHeroSummary(accounts, staleCount, net, assets, liabilities, nw.Known, liqView)
+	heroCls := "acct-hero acct-hero-" + string(heroModel.Tone)
+
+	addMenu := Div(css.Class("acct-add-menu"),
+		uiw.OverflowMenu(uiw.OverflowMenuProps{
+			TriggerText:    uistate.T("accounts.addMenu"),
+			TriggerLabel:   uistate.T("accounts.addMenuTitle"),
+			TriggerTestID:  "accounts-add",
+			TriggerVariant: "primary",
+			TriggerIcon:    icon.Plus,
+			Items: []uiw.OverflowMenuItem{
+				{Label: uistate.T("accounts.addAccountItem"), Icon: icon.Accounts, TestID: "accounts-add-account", OnSelect: func() { uistate.SetAddTarget("account") }},
+				{Label: uistate.T("accounts.addServiceItem"), Icon: icon.Repeat, TestID: "accounts-add-service", OnSelect: func() { uistate.SetAddTarget("service") }},
+			},
+		}))
+
 	body := Div(css.Class("acct-summary-body"),
-		Div(css.Class("acct-summary-frame"),
-			// One Add control for both things the page can add. Each item names what it creates. It sits
-			// pinned to the summary's top-right corner (see rules_pageheadline.go) as the green main action.
-			Div(css.Class("acct-add-menu"),
-				uiw.OverflowMenu(uiw.OverflowMenuProps{
-					TriggerText:    uistate.T("accounts.addMenu"),
-					TriggerLabel:   uistate.T("accounts.addMenuTitle"),
-					TriggerTestID:  "accounts-add",
-					TriggerVariant: "primary",
-					TriggerIcon:    icon.Plus,
-					Items: []uiw.OverflowMenuItem{
-						{Label: uistate.T("accounts.addAccountItem"), Icon: icon.Accounts, TestID: "accounts-add-account", OnSelect: func() { uistate.SetAddTarget("account") }},
-						{Label: uistate.T("accounts.addServiceItem"), Icon: icon.Repeat, TestID: "accounts-add-service", OnSelect: func() { uistate.SetAddTarget("service") }},
-					},
-				})),
-			acctHeadline(acctHeadlineProps{
-				NetText: netText, AssetsText: assetsText, LiabilitiesText: liabilitiesText, NetTone: tone,
-				Delta: nwDelta, HaveDelta: haveDelta,
-				NetTip: smartTooltipFor(smartSettings, "accounts-net", uistate.T("dashboard.netWorth"), uistate.T("smart.tipAccountsNet")),
-				Visual: trendVisual, Footer: acctLiquidityLine(app, props.Base, props.Rates),
-			}),
+		Div(ClassStr(heroCls), Attr("data-testid", "accounts-summary"),
+			acctHeroHeader(heroModel, addMenu),
+			Div(css.Class("acct-summary-frame"),
+				acctHeadline(acctHeadlineProps{
+					NetText: netText, AssetsText: assetsText, LiabilitiesText: liabilitiesText, NetTone: tone,
+					Delta: nwDelta, HaveDelta: haveDelta,
+					NetTip: smartTooltipFor(smartSettings, "accounts-net", uistate.T("dashboard.netWorth"), uistate.T("smart.tipAccountsNet")),
+					Visual: trendVisual, Footer: acctLiquidityFooter(liqView, heroModel, props.Base),
+				}),
+			),
+			acctHeroKPIs(heroModel, assetsText, liabilitiesText, props.Base, nw.Known),
 		),
 		If(!nw.Complete(), uiw.Callout(uiw.CalloutProps{
 			Tone: uiw.CalloutWarn, Live: uiw.CalloutLiveStatus, TestID: "acct-networth-note",
@@ -588,6 +597,93 @@ func acctSummaryWidget(props acctSummaryProps) ui.Node {
 		ID: "acct-summary", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
 		Body: body,
 	})
+}
+
+func acctHeroHeader(m accountview.HeroSummary, addMenu ui.Node) ui.Node {
+	pillTone := uiw.PillPositive
+	pillText := uistate.T("accountsGlance.pillCurrent")
+	switch m.Tone {
+	case accountview.HeroToneNegative:
+		pillTone = uiw.PillDanger
+		pillText = uistate.T("accountsGlance.pillNegative")
+	case accountview.HeroToneAttention:
+		pillTone = uiw.PillAttention
+		if m.StaleCount == 1 {
+			pillText = uistate.T("accountsGlance.pillStaleOne")
+		} else if m.StaleCount > 1 {
+			pillText = uistate.T("accountsGlance.pillStaleMany", m.StaleCount)
+		} else {
+			pillText = uistate.T("accountsGlance.pillCurrent")
+		}
+	case accountview.HeroToneNeutral:
+		pillTone = uiw.PillNeutral
+		pillText = uistate.T("accountsGlance.pillNeutral")
+	}
+	return Div(css.Class("acct-hero-top"),
+		Div(css.Class("acct-hero-top-left"),
+			P(css.Class("acct-hero-eyebrow"), uistate.T("accountsGlance.eyebrow")),
+			uiw.Pill(uiw.PillProps{Label: pillText, Tone: pillTone}),
+		),
+		addMenu,
+	)
+}
+
+func acctHeroKPIs(m accountview.HeroSummary, assetsText, liabilitiesText, base string, netKnown bool) ui.Node {
+	if m.TotalAccounts == 0 {
+		return Fragment()
+	}
+	availText := "—"
+	if netKnown {
+		availText = fmtMoney(money.New(m.AvailableCash, base))
+	}
+	assetsSub := uistate.T("accountsGlance.kpiAssetsSubMany", m.AssetCount)
+	if m.AssetCount == 1 {
+		assetsSub = uistate.T("accountsGlance.kpiAssetsSubOne")
+	}
+	debtSub := uistate.T("accountsGlance.kpiDebtSubNone")
+	debtTone := ""
+	if m.LiabilityCount > 0 {
+		debtTone = "is-down"
+		if m.LiabilityCount == 1 {
+			debtSub = uistate.T("accountsGlance.kpiDebtSubOne", m.DebtToAssetPct)
+		} else {
+			debtSub = uistate.T("accountsGlance.kpiDebtSubRatio", m.DebtToAssetPct, m.LiabilityCount)
+		}
+	}
+	freshVal := uistate.T("accountsGlance.kpiFreshAll")
+	freshSub := uistate.T("accountsGlance.kpiFreshSubAll", m.TotalAccounts)
+	freshTone := "is-up"
+	if m.StaleCount > 0 {
+		freshVal = uistate.T("accountsGlance.kpiFreshRatio", m.UpToDateCount, m.TotalAccounts)
+		freshTone = "is-warn"
+		if m.StaleCount == 1 {
+			freshSub = uistate.T("accountsGlance.kpiFreshSubOne")
+		} else {
+			freshSub = uistate.T("accountsGlance.kpiFreshSubMany", m.StaleCount)
+		}
+	}
+	return Div(css.Class("acct-hero-kpis"), Attr("data-testid", "acct-hero-kpis"),
+		Div(css.Class("acct-hero-kpi"),
+			Div(css.Class("acct-hero-kpi-k"), uistate.T("accountsGlance.kpiAvailable")),
+			Div(css.Class("acct-hero-kpi-v fig is-up"), availText),
+			Div(css.Class("acct-hero-kpi-sub"), uistate.T("accountsGlance.kpiAvailableSub")),
+		),
+		Div(css.Class("acct-hero-kpi"),
+			Div(css.Class("acct-hero-kpi-k"), uistate.T("accountsGlance.kpiAssets")),
+			Div(css.Class("acct-hero-kpi-v fig"), assetsText),
+			Div(css.Class("acct-hero-kpi-sub"), assetsSub),
+		),
+		Div(css.Class("acct-hero-kpi"),
+			Div(css.Class("acct-hero-kpi-k"), uistate.T("accountsGlance.kpiDebt")),
+			Div(ClassStr("acct-hero-kpi-v fig "+debtTone), liabilitiesText),
+			Div(css.Class("acct-hero-kpi-sub"), debtSub),
+		),
+		Div(css.Class("acct-hero-kpi"),
+			Div(css.Class("acct-hero-kpi-k"), uistate.T("accountsGlance.kpiFreshness")),
+			Div(ClassStr("acct-hero-kpi-v fig "+freshTone), freshVal),
+			Div(css.Class("acct-hero-kpi-sub"), freshSub),
+		),
+	)
 }
 
 type acctMTDMemo struct {
@@ -663,29 +759,59 @@ var liquidityBucketCopy = map[liquidity.Class]struct{ key, testID string }{
 	liquidity.Held:        {"accounts.liqHeld", "acct-liq-held"},
 }
 
-// acctLiquidityLine renders the asset side grouped by how usable the money is right
-// now (internal/liquidity), each bucket base-converted. accountview decides which
-// buckets show and in what order. Rate-less accounts are skipped, consistent with the
-// net-worth exclusion disclosure above.
-func acctLiquidityLine(app *appstate.App, base string, rates currency.Rates) ui.Node {
-	now := time.Now()
-	v := memoByRev(acctLiquidityCache, revKey(app)+"|"+base+"|"+now.Format(dateutil.Layout), func() accountview.LiquidityView {
+// acctLiquidityView resolves and memoizes the liquidity breakdown once per render.
+func acctLiquidityView(app *appstate.App, base string, rates currency.Rates, now time.Time) accountview.LiquidityView {
+	return memoByRev(acctLiquidityCache, revKey(app)+"|"+base+"|"+now.Format(dateutil.Layout), func() accountview.LiquidityView {
 		return accountview.Liquidity(app.Accounts(), accountSnapshot(app).Balances, rates, base, now)
 	})
+}
+
+func liquiditySegmentClass(c liquidity.Class) string {
+	switch c {
+	case liquidity.Available:
+		return "is-available"
+	case liquidity.Restricted:
+		return "is-restricted"
+	case liquidity.Investments:
+		return "is-investments"
+	default:
+		return "is-held"
+	}
+}
+
+// acctLiquidityFooter renders the proportional asset-mix bar above the existing
+// liquidity bucket legend (preserving acct-liquidity-line and acct-liq-* ids).
+func acctLiquidityFooter(v accountview.LiquidityView, m accountview.HeroSummary, base string) ui.Node {
 	if !v.Visible() {
 		return Fragment()
+	}
+	var bar ui.Node = Fragment()
+	if len(m.Segments) > 0 {
+		segs := make([]ui.Node, 0, len(m.Segments))
+		for _, seg := range m.Segments {
+			segs = append(segs, Div(ClassStr("acct-mix-seg "+liquiditySegmentClass(seg.Class)),
+				Style(map[string]string{"width": fmt.Sprintf("%d%%", seg.Percent)})))
+		}
+		bar = Div(css.Class("acct-mix-bar"), Attr("role", "img"), Attr("aria-label", uistate.T("accountsGlance.mixAria")), segs)
 	}
 	kids := []any{css.Class("t-caption", tw.TextDim, "acct-liquidity"), Attr("data-testid", "acct-liquidity-line"),
 		Title(uistate.T("accounts.liqTitle"))}
 	for _, b := range v.Buckets() {
 		copyOf := liquidityBucketCopy[b.Class]
-		kids = append(kids, Span(Attr("data-testid", copyOf.testID),
+		kids = append(kids, Span(css.Class("acct-liq-item"), Attr("data-testid", copyOf.testID),
+			Span(ClassStr("acct-liq-dot "+liquiditySegmentClass(b.Class)), Attr("aria-hidden", "true")),
 			uistate.T(copyOf.key, fmtMoney(money.New(b.Amount, base)))))
 	}
 	if v.Incomplete {
 		kids = append(kids, Span(Attr("data-testid", "acct-liquidity-incomplete"), uistate.T("accounts.liquidityIncomplete")))
 	}
-	return P(kids...)
+	return Div(css.Class("acct-mix-wrap"), bar, P(kids...))
+}
+
+// acctLiquidityLine preserves the legacy helper signature if called by tests.
+func acctLiquidityLine(app *appstate.App, base string, rates currency.Rates) ui.Node {
+	v := acctLiquidityView(app, base, rates, time.Now())
+	return acctLiquidityFooter(v, accountview.HeroSummary{}, base)
 }
 
 // --- acct-toolbar ---------------------------------------------------------------
@@ -731,20 +857,62 @@ func markAllStalePrompt(app *appstate.App) {
 		})
 }
 
+// acctSortControlProps drives the toolbar's Sort dropdown. Wrapped as its own
+// component so its OnChange hook stays at a stable position even when the
+// toolbar conditionally hides it on an empty household.
+type acctSortControlProps struct {
+	Value    string
+	OnChange func(string)
+}
+
+func acctSortControl(props acctSortControlProps) ui.Node {
+	onChange := ui.UseEvent(func(e ui.Event) {
+		if props.OnChange != nil {
+			props.OnChange(e.GetValue())
+		}
+	})
+	cur := string(accountview.NormalizeSortMode(props.Value))
+	return Label(css.Class("fctrl", "acct-sort-ctrl"),
+		uiw.Icon(icon.List, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+		Span(css.Class("fctrl-label"), uistate.T("accountsGlance.sortLabel")),
+		Select(css.Class("fctrl-select"),
+			Attr("data-testid", "acct-sort"),
+			Attr("aria-label", uistate.T("accountsGlance.sortAria")),
+			Title(uistate.T("accountsGlance.sortAria")),
+			OnChange(onChange),
+			Option(Value(string(accountview.SortAttention)), SelectedIf(cur == string(accountview.SortAttention)), uistate.T("accountsGlance.sortAttention")),
+			Option(Value(string(accountview.SortType)), SelectedIf(cur == string(accountview.SortType)), uistate.T("accountsGlance.sortType")),
+			Option(Value(string(accountview.SortBalanceDesc)), SelectedIf(cur == string(accountview.SortBalanceDesc)), uistate.T("accountsGlance.sortBalanceDesc")),
+			Option(Value(string(accountview.SortBalanceAsc)), SelectedIf(cur == string(accountview.SortBalanceAsc)), uistate.T("accountsGlance.sortBalanceAsc")),
+			Option(Value(string(accountview.SortName)), SelectedIf(cur == string(accountview.SortName)), uistate.T("accountsGlance.sortName")),
+			Option(Value(string(accountview.SortDueDate)), SelectedIf(cur == string(accountview.SortDueDate)), uistate.T("accountsGlance.sortDue")),
+			Option(Value(string(accountview.SortAPRDesc)), SelectedIf(cur == string(accountview.SortAPRDesc)), uistate.T("accountsGlance.sortAPRDesc")),
+			Option(Value(string(accountview.SortStaleOldest)), SelectedIf(cur == string(accountview.SortStaleOldest)), uistate.T("accountsGlance.sortStaleOldest")),
+		),
+	)
+}
+
 // acctToolbarWidget is the filter toolbar tile, modelled on the /transactions
-// toolbar: a search box, a Filters popover (account type + show-archived), active
-// chips, and the page actions (Transfer money, Mark all updated, Manage exchange
-// rates). It writes the shared accounts filter + transfer-open atoms so the list and
-// transfer tiles react in step.
+// toolbar: a search box, a Sort selector, a Filters popover (account type + show-archived),
+// active chips, and the page actions (Mark all updated, More menu). It writes the
+// shared accounts filter, sort, and transfer-open atoms so the list and transfer tiles
+// react in step.
 func acctToolbarWidget(props acctToolbarProps) ui.Node {
 	// Subscribe to the data revision so the stale-count badge + FX affordance refresh
 	// after a mark-all / balance update (the tile's props are revision-independent).
 	_ = uistate.UseDataRevision().Get()
 	app := props.App
 	filterAtom := uistate.UseAccountsFilter()
+	sortAtom := uistate.UseAccountsSort()
 	transferAtom := uistate.UseAcctTransferOpen()
 	activeMemberID := acctActiveMemberID()
 	f := filterAtom.Get()
+	sortVal := sortAtom.Get()
+	onSortChange := func(v string) {
+		next := string(accountview.NormalizeSortMode(v))
+		sortAtom.Set(next)
+		uistate.PersistAcctSort(next)
+	}
 
 	setFilter := func(mut func(*uistate.AccountsFilter)) {
 		nf := filterAtom.Get()
@@ -838,21 +1006,43 @@ func acctToolbarWidget(props acctToolbarProps) ui.Node {
 
 	showFX := choices.HasForeign || len(app.Settings().FXRates) > 0
 
-	// Mark all updated appears only while some balances are stale. An empty actions row
-	// would still reserve a gap under the search, so the list is built only when it has an entry.
-	// OnClick registers a hook, so it runs on every render whether or not the button shows.
+	// Keep Mark all updated inline on the primary search bar beside Filters and More
+	// so the toolbar stays a single sleek command row instead of growing an orphan line.
 	markAllClick := OnClick(markAll)
-	var staleActions []ui.Node
+	primaryActions := []ui.Node{}
 	if choices.StaleCount > 0 {
-		staleActions = append(staleActions, uiw.ToolButton(uiw.ToolButtonProps{
+		primaryActions = append(primaryActions, uiw.ToolButton(uiw.ToolButtonProps{
 			Label: uistate.T("accounts.markAll"), Icon: icon.Refresh, Title: uistate.T("acctxn.markAllMeaning"),
 			Variant: "stale", TestID: "acct-markall-btn",
 		}, markAllClick))
 	}
+	primaryActions = append(primaryActions,
+		If(len(accounts) > 0, uiw.OverflowMenu(uiw.OverflowMenuProps{
+			TriggerText:   uistate.T("acctxn.acctSettingsMenu"),
+			TriggerLabel:  uistate.T("acctxn.acctSettingsMenuTitle"),
+			TriggerTestID: "acct-manage-btn",
+			Items: []uiw.OverflowMenuItem{
+				{Label: uistate.T("accounts.transferMoney"), Icon: icon.Repeat, TestID: "page-transfer-btn", OnSelect: openTransfer, Hidden: !canTransfer},
+				{Label: func() string {
+					if len(app.AccountGroups()) == 0 {
+						return uistate.T("accounts.newGroupAction")
+					}
+					return uistate.T("accounts.manageGroupsAction")
+				}(), Icon: icon.Tag, TestID: "acct-groups-btn", OnSelect: openGroups},
+				{Label: uistate.T("accounts.institutionsAction"), Icon: icon.Landmark, TestID: "acct-institutions-btn", OnSelect: openInstitutions},
+				{Label: uistate.T("acctSweepCfg.title"), Icon: icon.TrendingUp, TestID: "acct-sweep-btn", OnSelect: openSweep, Hidden: !canTransfer},
+				{Label: uistate.T("accounts.manageFXRates"), Icon: icon.Scale, TestID: "acct-fx-btn", OnSelect: openFX, Hidden: !showFX},
+			},
+		})),
+	)
 	toolbar := uiw.FilterToolbar(uiw.FilterToolbarProps{
-		Search:       f.Search,
-		SearchLabel:  uistate.T("accounts.searchPlaceholder"),
-		OnSearch:     onSearch,
+		Search:      f.Search,
+		SearchLabel: uistate.T("accounts.searchPlaceholder"),
+		OnSearch:    onSearch,
+		SearchAddon: If(len(accounts) > 0, ui.CreateElement(acctSortControl, acctSortControlProps{
+			Value:    sortVal,
+			OnChange: onSortChange,
+		})),
 		FiltersLabel: uistate.T("accounts.filters"),
 		FiltersTitle: uistate.T("accounts.filtersTitle"),
 		ActiveAriaLabel: func(n int) string {
@@ -861,37 +1051,13 @@ func acctToolbarWidget(props acctToolbarProps) ui.Node {
 			}
 			return uistate.TN("accounts.filtersActiveAriaOne", "accounts.filtersActiveAriaMany", n)
 		},
-		FilterFields:  filtersBody,
-		Chips:         chips,
-		OnRemoveChip:  removeChip,
-		OnClearAll:    clearAll,
-		ClearAllLabel: uistate.T("accounts.clearFilters"),
-		RemoveLabel:   uistate.T("accounts.removeFilter"),
-		// The More menu sits on the search row, beside Filters, so the setup actions are
-		// one click away from where the list is filtered.
-		PrimaryActions: []ui.Node{
-			If(len(accounts) > 0, uiw.OverflowMenu(uiw.OverflowMenuProps{
-				TriggerText:   uistate.T("acctxn.acctSettingsMenu"),
-				TriggerLabel:  uistate.T("acctxn.acctSettingsMenuTitle"),
-				TriggerTestID: "acct-manage-btn",
-				Items: []uiw.OverflowMenuItem{
-					{Label: uistate.T("accounts.transferMoney"), Icon: icon.Repeat, TestID: "page-transfer-btn", OnSelect: openTransfer, Hidden: !canTransfer},
-					// The item's label matches what clicking does. With no
-					// groups yet it opens the creation form, so it says "New group…";
-					// with groups it opens the manager.
-					{Label: func() string {
-						if len(app.AccountGroups()) == 0 {
-							return uistate.T("accounts.newGroupAction")
-						}
-						return uistate.T("accounts.manageGroupsAction")
-					}(), Icon: icon.Tag, TestID: "acct-groups-btn", OnSelect: openGroups},
-					{Label: uistate.T("accounts.institutionsAction"), Icon: icon.Landmark, TestID: "acct-institutions-btn", OnSelect: openInstitutions},
-					{Label: uistate.T("acctSweepCfg.title"), Icon: icon.TrendingUp, TestID: "acct-sweep-btn", OnSelect: openSweep, Hidden: !canTransfer},
-					{Label: uistate.T("accounts.manageFXRates"), Icon: icon.Scale, TestID: "acct-fx-btn", OnSelect: openFX, Hidden: !showFX},
-				},
-			})),
-		},
-		Actions: staleActions,
+		FilterFields:   filtersBody,
+		Chips:          chips,
+		OnRemoveChip:   removeChip,
+		OnClearAll:     clearAll,
+		ClearAllLabel:  uistate.T("accounts.clearFilters"),
+		RemoveLabel:    uistate.T("accounts.removeFilter"),
+		PrimaryActions: primaryActions,
 	})
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "acct-toolbar", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
@@ -1119,6 +1285,7 @@ func acctListWidget(props acctListProps) ui.Node {
 	nav := router.UseNavigate()
 	txFilter := uistate.UseTxFilter()
 	filterAtom := uistate.UseAccountsFilter()
+	sortMode := accountview.NormalizeSortMode(uistate.UseAccountsSort().Get())
 	activeMemberID := acctActiveMemberID()
 	f := filterAtom.Get()
 
@@ -1149,13 +1316,11 @@ func acctListWidget(props acctListProps) ui.Node {
 	classView := list.Class
 	shown := list.Shown
 
-	// Risk-first ordering: accounts that need attention (stale, or past their freshness
-	// window) lead the list, so the rows worth acting on sit at the top instead of being
-	// buried under large healthy balances. accountview.SortRiskFirst ranks each account
-	// by freshness, then from the biggest signed balance down so the heaviest debts trail.
+	// Order rows by the user's selected sort mode (defaulting to risk-first:
+	// stale balances lead, then signed net-worth contribution descending).
 	windows := app.FreshnessWindows()
 	now := time.Now()
-	accountview.SortRiskFirst(shown, snapshot.Balances, windows, props.Rates, props.Base, now)
+	accountview.Sort(shown, sortMode, snapshot.Balances, windows, props.Rates, props.Base, now)
 
 	// Once more than half the visible accounts are stale, a STALE badge on nearly every
 	// row ranks nothing. The rows then collapse their badges to subdued dots and the
@@ -1247,10 +1412,11 @@ func acctListWidget(props acctListProps) ui.Node {
 			return Div(css.Class("rows"), MapKeyed(shown, accountRowKey, renderRow))
 		})
 
-	// Collapsed-stale state: one summary line leads the list, its Mark-all reusing the
-	// toolbar action. Prepended so it sits above the (grouped or flat) rows.
+	// Collapsed-stale state: one summary line leads the list, wrapped in a
+	// container div (never a bare Fragment) so EntityListSection's header stays
+	// anchored above the body across GWC updates.
 	if stale.Collapsed {
-		bodyContent = Fragment(
+		bodyContent = Div(css.Class("acct-list-body"),
 			uiw.Callout(uiw.CalloutProps{
 				Tone: uiw.CalloutInfo, Live: uiw.CalloutLiveStatus, TestID: "acct-stale-summary",
 				Body: Span(uistate.T("accounts.staleSummary")),
@@ -1373,6 +1539,7 @@ func acctArchivedWidget(props acctArchivedProps) ui.Node {
 	nav := router.UseNavigate()
 	txFilter := uistate.UseTxFilter()
 	filterAtom := uistate.UseAccountsFilter()
+	sortMode := accountview.NormalizeSortMode(uistate.UseAccountsSort().Get())
 	activeMemberID := acctActiveMemberID()
 	f := filterAtom.Get()
 
@@ -1383,7 +1550,12 @@ func acctArchivedWidget(props acctArchivedProps) ui.Node {
 		}
 	}
 
-	feed := newAcctRowFeed(app, accountSnapshot(app), acctViewTransactions(nav, txFilter), acctViewBillPayments(nav, txFilter), time.Now())
+	now := time.Now()
+	snap := accountSnapshot(app)
+	if sortMode != accountview.SortAttention {
+		accountview.Sort(shown, sortMode, snap.Balances, app.FreshnessWindows(), props.Rates, props.Base, now)
+	}
+	feed := newAcctRowFeed(app, snap, acctViewTransactions(nav, txFilter), acctViewBillPayments(nav, txFilter), now)
 	renderRow := func(ac domain.Account) ui.Node {
 		row := feed.props(ac)
 		if ac.Type.IsValuation() {

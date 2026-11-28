@@ -193,6 +193,7 @@ func Register() {
 	registerAccountsS4()
 	registerGoalsPolish()
 	registerBudgetsPolish()
+	registerAccountsPolish()
 	inject(Build())
 }
 

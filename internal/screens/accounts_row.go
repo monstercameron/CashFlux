@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountdetail"
 	"github.com/monstercameron/CashFlux/internal/accountfield"
 	"github.com/monstercameron/CashFlux/internal/accountflow"
+	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -252,9 +254,11 @@ func AccountRow(props accountRowProps) ui.Node {
 		nav.Navigate(uistate.RoutePath("/investments"))
 	}))
 	view := ui.UseEvent(Prevent(func() { props.OnView(a.ID) }))
-	// The detail chart's range picker keeps its selection in the row's state, so
-	// collapsing and reopening the panel keeps it. The choice is view-only, so it is
-	// not persisted.
+	// The detail drawer opens full-width beneath the resting row (never inside
+	// EntityRow.Badges), so expanding an account never crushes the meta line or
+	// overlaps the balance and action buttons. Facts stay 100% lazy until open.
+	detailsOpen := ui.UseState(false)
+	toggleDetails := ui.UseEvent(Prevent(func() { detailsOpen.Set(!detailsOpen.Get()) }))
 	chartRange := ui.UseState(accountdetail.Range90d)
 	onChartRange := func(v string) { chartRange.Set(v) }
 	// The editors (edit / update-balance / reconcile / transfer) open in a flip modal
@@ -270,7 +274,15 @@ func AccountRow(props accountRowProps) ui.Node {
 	// A liability is shown as what it does to net worth, and the cleared figure is
 	// offered only where it helps; the rules live in reconcile.DisplayBalance.
 	display := reconcile.DisplayBalance(a, props.Balance, props.Cleared)
-	meta := accountMeta(a, props.Balance)
+	profile := accountview.BuildAccountProfile(a, display.Balance)
+	// When the specs strip already displays the visual credit utilization bar and
+	// "X% of limit", omit the redundant "X% of limit used" phrase from the subtitle.
+	var meta string
+	if profile.HasUtilization {
+		meta = uistate.T("accounts.metaLine", humanizeType(string(a.Type)), a.Currency)
+	} else {
+		meta = accountMeta(a, props.Balance)
+	}
 	if display.ShowCleared {
 		meta += uistate.T("accounts.clearedSuffix", fmtMoney(display.Cleared))
 	}
@@ -301,41 +313,36 @@ func AccountRow(props accountRowProps) ui.Node {
 			AriaLabel(uistate.T("accounts.balanceAria", fmtMoney(display.Balance))),
 			fmtMoney(display.Balance)))
 
-	return Div(css.Class("acct-row acct-entity", condName(hasInst, "acct-row-inst")), AttrIf(hasInst, "style", "--acct-inst-color: "+instColor), Attr("data-testid", "acct-row-"+a.ID),
-		// PRIMARY line: type glyph, name over its quiet meta, the balance figure and the
-		// actions. Quieter rows carry exactly ONE inline everyday action ("Transactions"),
-		// plus the ⋯ overflow. The balance figure itself is already click-to-edit for updates,
-		// and the explicit "Update value/balance" action lives in the menu.
+	rowCls := ClassNames("acct-row acct-entity", profile.RowClass, When(hasInst, "acct-row-inst"), When(detailsOpen.Get(), "is-open"))
+	detailsToggleCls := ClassNames("btn btn-tool acct-details-btn", When(detailsOpen.Get(), "is-open"))
+	detailsIcon := icon.ChevronDown
+	detailsBtnText := uistate.T("accountsGlance.detailsLabel")
+	if detailsOpen.Get() {
+		detailsIcon = icon.ChevronUp
+		detailsBtnText = uistate.T("accountsGlance.detailsHideLabel")
+	}
+
+	return Div(ClassStr(rowCls), AttrIf(hasInst, "style", "--acct-inst-color: "+instColor), Attr("data-testid", "acct-row-"+a.ID),
+		// PRIMARY line: type glyph, name over its quiet meta + chips, balance figure,
+		// Transactions, labelled Details toggle, and ⋯ overflow menu.
 		uiw.EntityRow(uiw.EntityRowProps{
-			// Account-type glyph: a quick visual tag so checking, investment and credit card
-			// accounts are distinguishable without reading the meta line.
-			Leading: Span(css.Class("acct-type-icon", tw.TextDim), AriaHidden(true),
+			Leading: Span(ClassStr("acct-type-icon "+profile.RowClass), AriaHidden(true),
 				uiw.Icon(accountTypeIcon(a.Type), css.Class(tw.ShrinkO, tw.W4, tw.H4))),
 			Title: a.Name,
 			Meta:  []string{meta},
 			Value: balance,
 			Badges: Div(css.Class("acct-row-badges"),
+				If(profile.BadgeKey != "", Span(ClassStr("acct-type-pill is-"+profile.BadgeTone), uistate.T(profile.BadgeKey))),
 				If(props.DefaultHousehold || len(props.DefaultMembers) > 0, uiw.Pill(uiw.PillProps{Label: uistate.T("defaultAccount.pill"), Tone: uiw.PillDim, Title: defaultAccountPillTitle(props)})),
-				// Shared, group-owned and fractionally shared accounts wear a quiet badge, so
-				// shared and individual ownership is visible in the list. Scope is checked too,
-				// because seeded or imported data can mark an account shared while a person
-				// administers it (OwnerID set).
 				If(a.IsShared(),
 					Span(css.Class("badge badge-muted"), Attr("data-testid", "acct-shared-badge-"+a.ID),
 						Title(uistate.T("accounts.sharedBadgeTitle")), AriaLabel(uistate.T("accounts.sharedBadge")),
 						uiw.Icon(icon.Users, css.Class(tw.ShrinkO, tw.W4, tw.H4)))),
-				// Individually owned rows name their owner (a member) in a quiet chip, the same
-				// weight as the shared chip.
 				acctOwnerChip(props),
-				// Freshness marker: full badge normally; a subdued dot when the list has
-				// collapsed the stale badges (StaleCollapsed) into one summary line.
 				staleBadgeNode(props),
 				smartBadgeFor(props.SmartSettings, props.SmartByEntity, a.ID),
 				smartOverlayFor(props.SmartSettings, props.SmartByEntity, a.ID),
 				If(hasInst, institutionChip(props.InstByID, a.InstitutionID)),
-				// Investment accounts link to their holdings and growth on /investments. This is
-				// a quiet link, not an everyday-action button, so the row still leads with one
-				// inline action.
 				If(isInvest,
 					Button(css.Class("btn-link acct-holdings-link", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
 						Attr("data-testid", "acct-holdings-link-"+a.ID),
@@ -344,36 +351,96 @@ func AccountRow(props accountRowProps) ui.Node {
 						OnClick(openHoldings),
 						uiw.Icon(icon.ChevronRight, css.Class(tw.ShrinkO, tw.W3, tw.H3)),
 						Span(uistate.T("accountsInvest.viewHoldings")))),
-				// The detail block (balance chart, this-period flow, projection, filed documents,
-				// notes, custom fields) sits behind a quiet per-row disclosure, so the resting list
-				// reads as name then balance. The body mounts only while open or fading out, so the
-				// panel's facts are prepared only for a row the reader opened.
-				uiw.Disclosure(uiw.DisclosureProps{
-					ID: "acct-details-" + a.ID, TestID: "acct-details-toggle-" + a.ID, Class: "acct-details",
-					Summary: Span(css.Class("sr-only"), uistate.T("accountsRedesign.detailsAria", a.Name)),
-					Body: ui.CreateElement(accountDetailsPanel, accountDetailsPanelProps{
-						Row: props, Range: chartRange.Get(), OnRange: onChartRange,
-					}),
-				}),
-				ui.CreateElement(accountRecurringPanel, accountRecurProps{Account: a}),
 			),
 			Actions: []ui.Node{
-				// Each row's Transactions button names its account, so the buttons stay
-				// distinguishable in a long list.
 				uiw.ToolButton(uiw.ToolButtonProps{
 					Label: uistate.T("nav.transactions"), Icon: icon.Receipt, Title: uistate.T("accounts.viewTxnsTitle"),
 					AriaLabel: uistate.T("accounts.viewTxnsAria", a.Name), TestID: "acct-view-txns-" + a.ID,
 				},
 					OnClick(view),
 				),
+				Button(ClassStr(detailsToggleCls), Type("button"),
+					Attr("data-testid", "acct-details-toggle-"+a.ID),
+					Attr("aria-expanded", ariaBool(detailsOpen.Get())),
+					Attr("aria-controls", "acct-details-"+a.ID),
+					AriaLabel(uistate.T("accountsRedesign.detailsAria", a.Name)),
+					Title(uistate.T("accountsRedesign.detailsAria", a.Name)),
+					OnClick(toggleDetails),
+					Span(detailsBtnText),
+					uiw.Icon(detailsIcon, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+				),
 				ui.CreateElement(accountOverflowMenu, props),
 			},
 		}),
-		// The account's own findings, stated inline. The dot above says something is true
-		// about this row; these lines say what, and let it be acted on. They show at
-		// Standard density and up. At Minimal, the row keeps only the dot.
+		// Type-specific at-a-glance specs strip (credit utilization bar, loan payment/APR/term,
+		// monthly bill due day, or savings APY). Renders nothing when no specs apply.
+		acctRowSpecs(profile),
+		// Full-width lazy details drawer (mounts only when expanded).
+		If(detailsOpen.Get(), Div(css.Class("acct-details-drawer"), Attr("id", "acct-details-"+a.ID),
+			ui.CreateElement(accountDetailsPanel, accountDetailsPanelProps{
+				Row: props, Range: chartRange.Get(), OnRange: onChartRange,
+			}),
+		)),
+		// Full-width quiet recurring-charges disclosure bar (collapses cleanly when empty).
+		ui.CreateElement(accountRecurringPanel, accountRecurProps{Account: a}),
+		// The account's own findings, stated inline.
 		smartRowInsightsFor(props.SmartSettings, props.SmartByEntity, a.ID, accountRowSmartCodes),
 	)
+}
+
+// acctRowSpecs renders the quiet type-specific fact strip beneath an account's
+// primary line (e.g. utilization meter + due date for monthly-statement cards,
+// monthly payment + APR + term for loans/mortgages, due day for monthly bills,
+// or APY for savings). Pure node builder (no hooks).
+func acctRowSpecs(p accountview.AccountProfile) ui.Node {
+	var items []ui.Node
+	if p.HasUtilization {
+		items = append(items, Div(css.Class("acct-util-wrap"),
+			Div(css.Class("acct-util-track"),
+				Span(ClassStr("acct-util-fill is-"+string(p.UtilTone)),
+					Style(map[string]string{"width": fmt.Sprintf("%d%%", p.UtilBarWidth)})),
+			),
+			Span(ClassStr("acct-spec-chip fig is-util-"+string(p.UtilTone)),
+				uistate.T("accountsGlance.specCreditUsed", p.UtilPct, accountview.FormatLimitShort(p.CreditLimit))),
+		))
+	}
+	if p.HasMinPayment {
+		key := "accountsGlance.specPayment"
+		if p.Archetype == accountview.ArchetypeRevolving {
+			key = "accountsGlance.specMinPayment"
+		}
+		items = append(items, Span(css.Class("acct-spec-chip fig is-strong"),
+			uistate.T(key, fmtMoney(p.MinPayment))))
+	}
+	if p.HasAPR {
+		items = append(items, Span(css.Class("acct-spec-chip fig"),
+			uistate.T("accountsGlance.specAPR", p.APRText)))
+	}
+	if p.DueOrdinal != "" {
+		items = append(items, Span(css.Class("acct-spec-chip"),
+			uistate.T("accountsGlance.specDue", p.DueOrdinal)))
+	}
+	if p.TermMonths > 0 {
+		var termLabel string
+		if p.TermMonths%12 == 0 {
+			termLabel = uistate.T("accountsGlance.specTermYears", p.TermMonths/12)
+		} else {
+			termLabel = uistate.T("accountsGlance.specTermMonths", p.TermMonths)
+		}
+		items = append(items, Span(css.Class("acct-spec-chip fig"), termLabel))
+	}
+	if p.HasAPY {
+		items = append(items, Span(css.Class("acct-spec-chip fig is-up"),
+			uistate.T("accountsGlance.specAPY", p.APYText)))
+	}
+	if p.HasMonthlySav {
+		items = append(items, Span(css.Class("acct-spec-chip fig is-up"),
+			uistate.T("accountsGlance.specMonthlySave", fmtMoney(p.MonthlySav))))
+	}
+	if len(items) == 0 {
+		return Fragment()
+	}
+	return Div(ClassStr("acct-specs-bar is-"+p.BadgeTone), items)
 }
 
 // accountOverflowMenu is the row's "⋯" menu holding the secondary actions, so each

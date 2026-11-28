@@ -102,3 +102,58 @@ func TestOverpaidCardReadsAsACreditNotMoreDebt(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountRowRespectsAccountTypeArchetypes(t *testing.T) {
+	f := render.New(t)
+	aprCard := 24.99
+	aprLoan := 6.5
+
+	// Monthly bill (utility) shows "Monthly bill", monthly amount, and due day — distinct from loans/cards.
+	bill := domain.Account{
+		ID: "u-bill", Name: "City Power", OwnerID: "m1", Scope: domain.ScopeShared,
+		Class: domain.ClassLiability, Type: domain.TypeUtilities, Currency: "USD",
+		MinPayment: money.New(14500, "USD"), DueDayOfMonth: 15,
+	}
+	f.Render(ui.CreateElement(AccountRow, accountRowProps{Account: bill, Balance: money.New(0, "USD")}))
+	got := f.Text()
+	for _, want := range []string{"Monthly bill", "$145.00/mo", "Due 15th"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("utility bill row missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Installment loan") || strings.Contains(got, "Monthly statement") {
+		t.Errorf("utility bill row mislabeled as loan/statement:\n%s", got)
+	}
+
+	// Credit card shows "Monthly statement", utilization meter chip, min payment, APR, and due day without redundant subtitle text.
+	card := domain.Account{
+		ID: "cc-1", Name: "Rewards Card", OwnerID: "m1", Scope: domain.ScopeShared,
+		Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+		CreditLimit: money.New(1000000, "USD"), MinPayment: money.New(20000, "USD"),
+		InterestRateAPR: &aprCard, DueDayOfMonth: 22,
+	}
+	f.Render(ui.CreateElement(AccountRow, accountRowProps{Account: card, Balance: money.New(-800000, "USD")}))
+	got = f.Text()
+	for _, want := range []string{"Monthly statement", "80% of $10,000.00", "Min $200.00/mo", "24.99% APR", "Due 22nd"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("credit card row missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "of limit used") {
+		t.Errorf("credit card subtitle repeats utilization already shown in specs strip:\n%s", got)
+	}
+
+	// Installment loan shows "Installment loan", monthly payment, APR, due day, and term.
+	loan := domain.Account{
+		ID: "ln-1", Name: "Auto Loan", OwnerID: "m1", Scope: domain.ScopeIndividual,
+		Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+		MinPayment: money.New(45000, "USD"), InterestRateAPR: &aprLoan, DueDayOfMonth: 5, TermMonths: 60,
+	}
+	f.Render(ui.CreateElement(AccountRow, accountRowProps{Account: loan, Balance: money.New(-1800000, "USD")}))
+	got = f.Text()
+	for _, want := range []string{"Installment loan", "$450.00/mo", "6.5% APR", "Due 5th", "5 yr term"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("installment loan row missing %q:\n%s", want, got)
+		}
+	}
+}

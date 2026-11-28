@@ -17,16 +17,19 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/GoWebComponents/v8/state"
 )
 
 const (
 	acctFilterAtomID   = "accounts:filter"
+	acctSortAtomID     = "accounts:sort"
 	acctTransferAtomID = "accounts:transferOpen"
 	acctFormulasAtomID = "accounts:showFormulas"
 	acctEditAtomID     = "accounts:edit"
 	acctCredsAtomID    = "accounts:credentials"
 	acctClassStore     = "cashflux:accounts-class"
+	acctSortStore      = "cashflux:accounts-sort"
 )
 
 // AccountEdit selects the account + editor a modal should show. A zero value (empty
@@ -124,6 +127,20 @@ func PersistAcctClass(class string) { chromePreferenceSet(acctClassStore, class)
 // loadAcctClass reads the saved accounts class view, defaulting to "" (All) when
 // absent.
 func loadAcctClass() string { return chromePreferenceGet(acctClassStore) }
+
+// UseAccountsSort returns the shared atom holding the active accounts-list sort
+// key (an accountview.SortMode string). Seeded from the saved browser preference
+// so the user's preferred ordering survives reloads, defaulting to SortAttention.
+func UseAccountsSort() state.Atom[string] {
+	return state.UseAtom(acctSortAtomID, string(accountview.NormalizeSortMode(loadAcctSort())))
+}
+
+// PersistAcctSort saves the accounts-list sort mode alongside setting UseAccountsSort.
+func PersistAcctSort(mode string) {
+	chromePreferenceSet(acctSortStore, string(accountview.NormalizeSortMode(mode)))
+}
+
+func loadAcctSort() string { return chromePreferenceGet(acctSortStore) }
 
 // UseAcctTransferOpen returns the shared atom selecting whether the page-level
 // transfer form sub-view is open. The toolbar's "Transfer money" action sets it; the
