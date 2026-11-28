@@ -1961,10 +1961,6 @@ func Insights() ui.Node {
 	// reply and the input), a centered warm hero on an empty thread, and a docked
 	// composer the content scrolls beneath. The rail keeps the agent's periphery.
 	// All chat state/handlers are untouched.
-	statusCls, statusKey := "chat-status-dot is-live", "assistant.statusLive"
-	if noAI {
-		statusCls, statusKey = "chat-status-dot is-local", "assistant.statusLocal"
-	}
 	// The empty-thread hero: greeting + capabilities + starter tiles (+ the keyless
 	// demo transcript), grouped as one unit. The console is content-height, so a
 	// short thread never strands a void — no bottom/top anchoring needed.
@@ -2051,9 +2047,8 @@ func Insights() ui.Node {
 	askHead := ui.CreateElement(assistantAskHeader, assistantAskHeaderProps{
 		IsLive: !noAI, ModelLabel: model, PrivacyLabel: tierLabel,
 		ShowKeyCallout: noAI && !empty,
-		StatusClass:    statusCls, StatusKey: statusKey,
-		NotesCount:   len(convs),
-		ControlsOpen: ctrlOpen.Get(), AsideOpen: asideOpen.Get(),
+		NotesCount:     len(convs),
+		ControlsOpen:   ctrlOpen.Get(), AsideOpen: asideOpen.Get(),
 		OnNewChat:        newChat,
 		OnToggleControls: func() { ctrlOpen.Set(!ctrlOpen.Get()) },
 		OnToggleAside:    func() { asideOpen.Set(!asideOpen.Get()) },

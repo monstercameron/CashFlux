@@ -42,6 +42,7 @@ and every commit updates this file under `Unreleased`.
 - The device-erasure audit now identifies retained workspace, queue, file, credential, and key records that the current “Erase everything” action does not remove, with acceptance criteria for a truthful full erase.
 
 ### Fixed
+- The Chat settings and Notes buttons on the Assistant announce whether their panel is open again.
 - The priority picker in the task editor has a translated screen-reader label.
 - The Show more buttons on the Assistant and Notifications lists format their count through the translation catalog.
 - The Budgets adherence row, the health filter bar and the To-do hub register their event handlers at the same render position whichever branch they draw.

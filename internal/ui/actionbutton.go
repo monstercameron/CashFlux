@@ -5,6 +5,8 @@
 package ui
 
 import (
+	"strconv"
+
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
@@ -31,7 +33,12 @@ type ActionButtonProps struct {
 	Kind      ActionKind
 	Disabled  bool
 	Class     string
-	OnClick   func()
+	// Expanded marks the button as a disclosure toggle: when set it is rendered
+	// as aria-expanded so assistive technology announces open and closed.
+	Expanded *bool
+	// Controls is the id of the region the button shows or hides (aria-controls).
+	Controls string
+	OnClick  func()
 }
 
 // ActionButton renders an accessible button that owns its own click hook, so it
@@ -64,6 +71,12 @@ func actionButton(props ActionButtonProps) uic.Node {
 	}
 	if props.AriaLabel != "" {
 		args = append(args, Attr("aria-label", props.AriaLabel))
+	}
+	if props.Expanded != nil {
+		args = append(args, Attr("aria-expanded", strconv.FormatBool(*props.Expanded)))
+	}
+	if props.Controls != "" {
+		args = append(args, Attr("aria-controls", props.Controls))
 	}
 	onClick := props.OnClick
 	disabled := props.Disabled

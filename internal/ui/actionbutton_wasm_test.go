@@ -54,3 +54,16 @@ func TestActionButtonEmitsClickAndRespectsDisabled(t *testing.T) {
 		}
 	})
 }
+
+func TestActionButtonDisclosureAttributes(t *testing.T) {
+	f := render.New(t)
+	defer f.Cleanup()
+	open := true
+	f.Render(ActionButton(ActionButtonProps{
+		Label: "Settings", TestID: "act-toggle", Expanded: &open, Controls: "drawer",
+	}))
+	btn := buttonByTestID(f, "act-toggle")
+	if btn == nil || btn.Attr("aria-expanded") != "true" || btn.Attr("aria-controls") != "drawer" {
+		t.Fatalf("disclosure button lost its expanded state or target: %#v", btn)
+	}
+}

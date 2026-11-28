@@ -19,7 +19,6 @@ func TestAssistantAskHeaderPreservesActionsAndExpandedState(t *testing.T) {
 	defer f.Cleanup()
 	var newChats, controlToggles, asideToggles int
 	props := assistantAskHeaderProps{
-		StatusClass: "chat-status-dot is-local", StatusKey: "assistant.statusLocal",
 		ControlsOpen: true, AsideOpen: false,
 		OnNewChat:        func() { newChats++ },
 		OnToggleControls: func() { controlToggles++ },
@@ -34,14 +33,8 @@ func TestAssistantAskHeaderPreservesActionsAndExpandedState(t *testing.T) {
 	if got := byTestID(f, "button", "assistant-aside-toggle"); got == nil || got.Attr("aria-expanded") != "false" {
 		t.Fatalf("aside control expanded state = %v, want false", got)
 	}
-	statusFound := false
-	for _, node := range f.AllByTag("span") {
-		if node.Attr("class") == props.StatusClass {
-			statusFound = true
-		}
-	}
-	if !statusFound || !strings.Contains(f.Text(), uistate.T(props.StatusKey)) {
-		t.Fatal("header status indicator or translated subtitle was not rendered")
+	if !strings.Contains(f.Text(), uistate.T("ask1.modePillLocal")) || !strings.Contains(f.Text(), uistate.T("ask1.heroSubLocal")) {
+		t.Fatal("on-device header did not render its mode pill and explanation")
 	}
 	if byTestID(f, "button", "assistant-new-chat") == nil {
 		t.Fatal("New chat action missing")
@@ -52,6 +45,18 @@ func TestAssistantAskHeaderPreservesActionsAndExpandedState(t *testing.T) {
 	f.Stabilize()
 	if newChats != 1 || controlToggles != 1 || asideToggles != 1 {
 		t.Fatalf("callbacks fired new=%d controls=%d aside=%d, want one each", newChats, controlToggles, asideToggles)
+	}
+
+	props.IsLive, props.ModelLabel = true, "test-model"
+	props.ControlsOpen, props.AsideOpen = false, true
+	f.Render(ui.CreateElement(assistantAskHeader, props))
+	f.Stabilize()
+	if !strings.Contains(f.Text(), uistate.T("ask1.modePillLive")) || !strings.Contains(f.Text(), uistate.T("ask1.heroSubLive", "test-model")) {
+		t.Fatal("live header did not name its mode and model")
+	}
+	if byTestID(f, "button", "assistant-settings-toggle").Attr("aria-expanded") != "false" ||
+		byTestID(f, "button", "assistant-aside-toggle").Attr("aria-expanded") != "true" {
+		t.Fatal("toggle buttons did not follow the new open state")
 	}
 }
 

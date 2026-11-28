@@ -3,6 +3,7 @@
 - **Hook order:** the 11-28 redesigns built event props after early returns in `budgetGlanceRow` and `budgetHealthFilterBar`, and `todoHub` returned before its first hook. Event props are now built above the branches, the To-do readiness check moved into `Todo()`, and three stale baseline entries are gone.
 - **Show more labels:** `ExpandableList` took a raw format string, so callers read a translation without its argument. It now takes a `ShowMoreLabel` func that translates with the hidden count.
 - **Hardcoded copy:** the task editor's priority radiogroup used a literal aria-label; it now reads `todo.priorityLabel`.
+- **Assistant disclosure state:** moving the Ask header to `ActionButton` dropped `aria-expanded`/`aria-controls`. `ActionButton` now supports both, and the header test checks the on-device and live modes; the unused status-dot props and strings are removed.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 

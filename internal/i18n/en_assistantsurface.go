@@ -99,11 +99,9 @@ var assistantSurfaceKeys = Catalog{
 	// Composer, agent-voiced (overrides the en.go placeholder) — echoes all
 	// three verbs the intro just taught.
 	"insights.askPlaceholder": "Ask, tell me what to do, or have me estimate something…",
-	"assistant.statusLive":    "Live — full agent",
 	// The "add a key" call-to-action lives ONCE in the footer notice (insights.keyHint);
 	// the subtitle and the composer placeholder no longer repeat it (they said the same
 	// thing a third and second time on the same screen).
-	"assistant.statusLocal":          "On-device answers",
 	"assistant.composerHint":         "Enter to send · ↑ cycles your past questions",
 	"assistant.voiceStart":           "Ask by voice",
 	"assistant.voiceListening":       "Listening… speak your question",

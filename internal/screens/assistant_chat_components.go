@@ -25,8 +25,6 @@ type assistantAskHeaderProps struct {
 	ModelLabel       string
 	PrivacyLabel     string
 	ShowKeyCallout   bool
-	StatusClass      string
-	StatusKey        string
 	NotesCount       int
 	ControlsOpen     bool
 	AsideOpen        bool
@@ -90,18 +88,21 @@ func assistantAskHeader(p assistantAskHeaderProps) ui.Node {
 			OnClick: p.OnNewChat,
 		}),
 		uiw.ActionButton(uiw.ActionButtonProps{
-			Label:   uistate.T("assistant.chatSettings"),
-			TestID:  "assistant-settings-toggle",
-			Kind:    uiw.ActionQuiet,
-			Class:   settingsCls,
-			OnClick: p.OnToggleControls,
+			Label:    uistate.T("assistant.chatSettings"),
+			TestID:   "assistant-settings-toggle",
+			Kind:     uiw.ActionQuiet,
+			Class:    settingsCls,
+			Expanded: &p.ControlsOpen,
+			Controls: "ask-settings-drawer",
+			OnClick:  p.OnToggleControls,
 		}),
 		uiw.ActionButton(uiw.ActionButtonProps{
-			Label:   notesLabel,
-			TestID:  "assistant-aside-toggle",
-			Kind:    uiw.ActionQuiet,
-			Class:   asideCls,
-			OnClick: p.OnToggleAside,
+			Label:    notesLabel,
+			TestID:   "assistant-aside-toggle",
+			Kind:     uiw.ActionQuiet,
+			Class:    asideCls,
+			Expanded: &p.AsideOpen,
+			OnClick:  p.OnToggleAside,
 		}),
 	)
 
