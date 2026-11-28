@@ -19,15 +19,17 @@ on:
 
 jobs:
   e2e-full:
-    name: E2E full (Playwright) ${{ matrix.shard }}/4
+    name: E2E full (Playwright) ${{ matrix.shard }}/8
     runs-on: windows-latest
-    # Sharded four ways for the same reason CI is sharded two: the config pins CI
+    # Sharded eight ways for the same reason CI is sharded two: the config pins CI
     # to one worker per runner because a clean Windows runner cannot boot two
-    # ~80 MB wasm app instances without both starving the readiness gate.
+    # ~80 MB wasm app instances without both starving the readiness gate. Four
+    # shards no longer fit the job ceiling: past 500 tests every run was
+    # cancelled at 60 minutes with about half of them never started.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -53,9 +55,9 @@ jobs:
         working-directory: e2e
         run: npx playwright install chromium
 
-      - name: Run full suite (shard ${{ matrix.shard }} of 4)
+      - name: Run full suite (shard ${{ matrix.shard }} of 8)
         working-directory: e2e
-        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/4
+        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/8
 
       - name: Upload Playwright report on failure
         if: failure()
