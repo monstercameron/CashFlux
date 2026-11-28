@@ -4,7 +4,10 @@
 
 package ai
 
-import "syscall/js"
+import (
+	"strings"
+	"syscall/js"
+)
 
 // DefaultBaseURL is the OpenAI API base; configurable for proxies/compat servers.
 const DefaultBaseURL = "https://api.openai.com/v1"
@@ -18,13 +21,18 @@ func noopCancel() {}
 // message through onError. Single-shot (no retry). Returns a cancel function that
 // aborts the in-flight request and suppresses the callbacks.
 func FetchModels(apiKey, baseURL string, onResult func([]string), onError func(string)) func() {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
 	}
 	controller := js.Global().Get("AbortController").New()
+	headers := map[string]any{}
+	if key := strings.TrimSpace(apiKey); key != "" {
+		headers["Authorization"] = "Bearer " + key
+	}
 	opts := map[string]any{
 		"method":  "GET",
-		"headers": map[string]any{"Authorization": "Bearer " + apiKey},
+		"headers": headers,
 		"signal":  controller.Get("signal"),
 	}
 	cancelled := false

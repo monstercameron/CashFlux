@@ -29,7 +29,7 @@ func focusRadioAt(groupID string, index int) {
 	if el.IsNull() || el.IsUndefined() {
 		return
 	}
-	radios := el.Call("querySelectorAll", "[role=radio]")
+	radios := el.Call("querySelectorAll", "[role=radio],[role=tab]")
 	if radios.IsNull() || radios.IsUndefined() {
 		return
 	}
@@ -46,6 +46,11 @@ type SegOption struct {
 	Label string
 	// TestID is an optional data-testid on the option's button, for e2e selectors.
 	TestID string
+	// Disabled marks an option non-interactive while keeping it visible so users
+	// can see all states and understand why one is unavailable (via Title).
+	Disabled bool
+	// Title is an optional native tooltip on the option's button.
+	Title string
 }
 
 // SegmentedProps configures a Segmented control.
@@ -53,7 +58,10 @@ type SegmentedProps struct {
 	Options  []SegOption
 	Selected string
 	OnSelect func(value string)
-	Label    string // accessible group name (role="radiogroup"); optional
+	Label    string // accessible group name (role="radiogroup" or role="tablist"); optional
+	// RoleTabs switches the ARIA semantics from radiogroup/radio/aria-checked to
+	// WAI-ARIA tablist/tab/aria-selected (used by TabStrip).
+	RoleTabs bool
 }
 
 // Segmented renders the candidate-C segmented toggle (`.seg`): a row of mutually
@@ -81,8 +89,9 @@ func segmented(props SegmentedProps) uic.Node {
 			break
 		}
 	}
-	// move advances selection by delta and synchronously focuses the new radio so
-	// keyboard users get immediate visual feedback even before the re-render.
+	// move advances selection by delta (skipping disabled options) and
+	// synchronously focuses the new radio so keyboard users get immediate visual
+	// feedback even before the re-render.
 	move := func(delta int) {
 		if onSelect == nil || len(options) == 0 {
 			return
@@ -94,9 +103,15 @@ func segmented(props SegmentedProps) uic.Node {
 				break
 			}
 		}
-		next := (i + delta + len(options)) % len(options)
-		onSelect(options[next].Value)
-		focusRadioAt(groupID, next)
+		for step := 1; step <= len(options); step++ {
+			next := (i + delta*step + len(options)*step) % len(options)
+			if options[next].Disabled {
+				continue
+			}
+			onSelect(options[next].Value)
+			focusRadioAt(groupID, next)
+			return
+		}
 	}
 	// Sliding pill (§6.16): a single absolutely-positioned indicator slides under
 	// the active segment, so switching animates instead of snapping a per-button
@@ -107,39 +122,105 @@ func segmented(props SegmentedProps) uic.Node {
 	// `.seg-btn.active` background transparent so the pill shows through; this is a
 	// wasm app, so the effect always runs and the indicator is never missing.
 	uic.UseEffect(func() func() {
-		doc := js.Global().Get("document")
-		if !doc.Truthy() || doc.Get("getElementById").Type() != js.TypeFunction {
+		positionPill := func() {
+			doc := js.Global().Get("document")
+			if !doc.Truthy() || doc.Get("getElementById").Type() != js.TypeFunction {
+				return
+			}
+			grp := doc.Call("getElementById", groupID)
+			if !grp.Truthy() || grp.Get("querySelector").Type() != js.TypeFunction {
+				return
+			}
+			pill := grp.Call("querySelector", ".seg-pill")
+			if !pill.Truthy() {
+				return
+			}
+			// Match the selected option by data-seg-value directly so the pill
+			// always targets the newly selected button even if a sibling child
+			// fiber hasn't cleared its prior .active class yet; fall back to
+			// .seg-btn.active for tests or custom hosts without data-seg-value.
+			var active js.Value
+			if selected != "" && grp.Get("querySelectorAll").Type() == js.TypeFunction {
+				nodes := grp.Call("querySelectorAll", ".seg-btn")
+				for i := 0; i < nodes.Length(); i++ {
+					node := nodes.Index(i)
+					if node.Get("getAttribute").Type() == js.TypeFunction && node.Call("getAttribute", "data-seg-value").String() == selected {
+						active = node
+						break
+					}
+				}
+			}
+			if !active.Truthy() {
+				active = grp.Call("querySelector", ".seg-btn.active")
+			}
+			st := pill.Get("style")
+			if !st.Truthy() || st.Get("setProperty").Type() != js.TypeFunction {
+				return
+			}
+			if !active.Truthy() {
+				st.Call("setProperty", "opacity", "0")
+				return
+			}
+			left := active.Get("offsetLeft").Float()
+			width := active.Get("offsetWidth").Float()
+			if width <= 0 {
+				return
+			}
+			tx := fmt.Sprintf("translateX(%gpx)", left)
+			w := fmt.Sprintf("%gpx", width)
+			hasGetProp := st.Get("getPropertyValue").Type() == js.TypeFunction
+			if !hasGetProp || st.Call("getPropertyValue", "opacity").String() != "1" {
+				st.Call("setProperty", "opacity", "1")
+			}
+			if !hasGetProp || st.Call("getPropertyValue", "transform").String() != tx {
+				st.Call("setProperty", "transform", tx)
+			}
+			if !hasGetProp || st.Call("getPropertyValue", "width").String() != w {
+				st.Call("setProperty", "width", w)
+			}
+		}
+		positionPill()
+		win := js.Global().Get("window")
+		if !win.Truthy() {
 			return nil
 		}
-		grp := doc.Call("getElementById", groupID)
-		if !grp.Truthy() {
-			return nil
+		var rafID js.Value
+		var onFrame js.Func
+		if win.Get("requestAnimationFrame").Type() == js.TypeFunction {
+			onFrame = js.FuncOf(func(js.Value, []js.Value) any {
+				positionPill()
+				return nil
+			})
+			rafID = win.Call("requestAnimationFrame", onFrame)
 		}
-		if grp.Get("querySelector").Type() != js.TypeFunction {
-			return nil
+		var onResize js.Func
+		hasResize := win.Get("addEventListener").Type() == js.TypeFunction
+		if hasResize {
+			onResize = js.FuncOf(func(js.Value, []js.Value) any {
+				positionPill()
+				return nil
+			})
+			win.Call("addEventListener", "resize", onResize)
 		}
-		pill := grp.Call("querySelector", ".seg-pill")
-		if !pill.Truthy() {
-			return nil
+		return func() {
+			if rafID.Truthy() && win.Get("cancelAnimationFrame").Type() == js.TypeFunction {
+				win.Call("cancelAnimationFrame", rafID)
+			}
+			if onFrame.Truthy() {
+				onFrame.Release()
+			}
+			if hasResize {
+				win.Call("removeEventListener", "resize", onResize)
+				onResize.Release()
+			}
 		}
-		active := grp.Call("querySelector", ".seg-btn.active")
-		st := pill.Get("style")
-		if !st.Truthy() || st.Get("setProperty").Type() != js.TypeFunction {
-			return nil
-		}
-		if !active.Truthy() {
-			st.Call("setProperty", "opacity", "0")
-			return nil
-		}
-		left := active.Get("offsetLeft").Float()
-		width := active.Get("offsetWidth").Float()
-		st.Call("setProperty", "opacity", "1")
-		st.Call("setProperty", "transform", fmt.Sprintf("translateX(%gpx)", left))
-		st.Call("setProperty", "width", fmt.Sprintf("%gpx", width))
-		return nil
-	}, selected, len(options))
+	})
 
-	args := []any{ID(groupID), css.Class("seg"), Attr("role", "radiogroup"),
+	groupRole := "radiogroup"
+	if props.RoleTabs {
+		groupRole = "tablist"
+	}
+	args := []any{ID(groupID), css.Class("seg"), Attr("role", groupRole),
 		Div(css.Class("seg-pill"), Attr("aria-hidden", "true")),
 		OnKeyDown(func(e uic.KeyboardEvent) {
 			switch e.GetKey() {
@@ -162,8 +243,11 @@ func segmented(props SegmentedProps) uic.Node {
 					Value:    o.Value,
 					Label:    o.Label,
 					TestID:   o.TestID,
+					Title:    o.Title,
+					Disabled: o.Disabled,
 					Active:   o.Value == selected,
-					TabStop:  o.Value == selected || (!anySelected && o.Value == firstVal),
+					TabStop:  !o.Disabled && (o.Value == selected || (!anySelected && o.Value == firstVal)),
+					RoleTab:  props.RoleTabs,
 					OnSelect: onSelect,
 				})
 			},
@@ -176,8 +260,11 @@ type segButtonProps struct {
 	Value    string
 	Label    string
 	TestID   string
+	Title    string
+	Disabled bool
 	Active   bool
-	TabStop  bool // the single roving Tab stop in the radiogroup
+	TabStop  bool // the single roving Tab stop in the radiogroup/tablist
+	RoleTab  bool
 	OnSelect func(value string)
 }
 
@@ -188,7 +275,7 @@ func segButton(props segButtonProps) uic.Node {
 	if props.Active {
 		cls = "seg-btn active"
 	}
-	value, onSelect := props.Value, props.OnSelect
+	value, disabled, onSelect := props.Value, props.Disabled, props.OnSelect
 	checked := "false"
 	if props.Active {
 		checked = "true"
@@ -197,18 +284,29 @@ func segButton(props segButtonProps) uic.Node {
 	if props.TabStop {
 		tabidx = "0"
 	}
+	itemRole, stateAttr := "radio", "aria-checked"
+	if props.RoleTab {
+		itemRole, stateAttr = "tab", "aria-selected"
+	}
 	args := []any{
 		ClassStr(cls),
 		Type("button"),
-		Attr("role", "radio"),
-		Attr("aria-checked", checked),
+		Attr("role", itemRole),
+		Attr("data-seg-value", value),
+		Attr(stateAttr, checked),
 		Attr("data-pressed", checked),
 		Attr("tabindex", tabidx),
 		OnClick(func() {
-			if onSelect != nil {
+			if !disabled && onSelect != nil {
 				onSelect(value)
 			}
 		}),
+	}
+	if disabled {
+		args = append(args, Disabled(), Attr("aria-disabled", "true"))
+	}
+	if props.Title != "" {
+		args = append(args, Title(props.Title))
 	}
 	if props.TestID != "" {
 		args = append(args, Attr("data-testid", props.TestID))

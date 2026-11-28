@@ -119,7 +119,7 @@ func Insights() ui.Node {
 	// AI route and falls back to built-in defaults while loading or offline.
 	initModel := settings.OpenAIModel
 	if initModel == "" {
-		initModel = "gpt-5.4-mini"
+		initModel = ai.DefaultModelID
 	}
 	modelSel := ui.UseState(initModel)
 	effortSel := ui.UseState(settings.OpenAIReasoningEffort)
@@ -210,21 +210,10 @@ func Insights() ui.Node {
 		return insights.SuggestedQuestions(ctx)
 	}, app, app.Rev(), dataRevision, scopeKey, now.Format("2006-01-02"), pr.WeekStart, pr.PayCycleAnchor, pr.BudgetRolloverLeftover)
 
-	// The no-key hint is a clear call to action that hops to Settings (where the AI
-	// key lives), not a dead-end sentence (C59; same fix as C54). Built fresh per
-	// use so the two placements get independent button nodes.
-	// C247: enrich the no-key gate with cost/where-to-get/privacy context so users
-	// understand BYOK before navigating away to Settings.
-	// Mid-conversation, the keyless fact is a slim one-line strip — not a 4-line
-	// essay stacked under the composer competing with it. The full pitch (cost,
-	// privacy, where-to-get) lives once in the empty-thread intro callout.
-	keyHintNode := func() ui.Node {
-		return Div(css.Class("asst-keystrip"), Attr("data-testid", "assistant-keynote"),
-			Span(css.Class("asst-keystrip-dot"), Attr("aria-hidden", "true")),
-			Span(css.Class(tw.Text12, tw.TextDim), uistate.T("insights.keyHint")),
-			Button(css.Class("btn-link", tw.Text12), Type("button"), OnClick(func() { uistate.OpenGlobalSettingsAt("ai") }), uistate.T("nav.settings")),
-		)
-	}
+	// Mid-conversation, the keyless notice is rendered via assistantKeyStrip (an
+	// isolated component using uiw.ActionButton so its click hook is never called
+	// conditionally inside Insights). The full pitch lives once in the empty-thread
+	// intro callout.
 
 	// The Insights screen is a chat with the CashFlux assistant (C82 wiring): a
 	// conversation thread the user types into, answered from their own figures.
@@ -1461,6 +1450,7 @@ func Insights() ui.Node {
 	prefsAtom := uistate.UsePrefs()
 	toggleAIProxy := ui.UseEvent(Prevent(func() {
 		p := prefsAtom.Get()
+		p.AIDisabled = false
 		p.AIProxyDisabled = !p.AIProxyDisabled
 		prefsAtom.Set(p)
 		uistate.PersistPrefs(p)
@@ -1537,8 +1527,10 @@ func Insights() ui.Node {
 	if len(railPins) > 3 {
 		railPins = railPins[:3]
 	}
-	hubTab := uistate.UseAssistantTab()
-	openInsightsTab := ui.UseEvent(Prevent(func() { hubTab.Set(uistate.AssistantTabInsights) }))
+	openInsightsTab := ui.UseEvent(Prevent(func() {
+		uistate.NavigateTo(assistantview.AssistantTabPath(uistate.AssistantTabInsights))
+		SyncAssistantTab(uistate.AssistantTabInsights)
+	}))
 	// Bespoke aside group (NOT a card): a small serif label with an accent tick, a
 	// "see all" link, and the clamped pin previews — margin notes, not tiles.
 	pinnedCard := Fragment()
@@ -1644,11 +1636,6 @@ func Insights() ui.Node {
 		})
 	}
 	composer := Fragment(inputRow, composerMeta)
-	if noAI {
-		// The full key explainer shows under the composer only mid-conversation;
-		// on an empty thread the agent intro's callout is the single CTA.
-		composer = Fragment(inputRow, If(len(turns.Get()) > 0, keyHintNode()))
-	}
 
 	// Attached flag-context bubbles ride ABOVE the composer: each shows it's context
 	// (styled distinctly from an editable field) with a remove control, and folds into
@@ -1790,32 +1777,62 @@ func Insights() ui.Node {
 	}
 	shareEstTokens := shareChars / 4
 	chatControls := ui.If(ctrlOpen.Get(), func() ui.Node {
-		return Div(Attr("id", "ask-settings-drawer"), css.Class("ask-settings-drawer"),
-			Div(css.Class("ask-controls"), Attr("data-testid", "assistant-controls"),
-				Attr("role", "group"), Attr("aria-label", uistate.T("assistant.controlsLabel")),
-				modelPicker(modelPickerProps{Models: modelList.Get(), Current: model, OnPick: pickModel}),
-				If(thinkingApplies, thinkPicker(thinkPickerProps{Effort: effortSel.Get(), OnPick: pickEffort})),
-				budgetPicker(budgetPickerProps{
+		settingRows := []ui.Node{
+			uiw.SettingRow(uiw.SettingRowProps{
+				Title:       uistate.T("ask1.rowModelTitle"),
+				Description: uistate.T("ask1.rowModelDesc"),
+				Action:      modelPicker(modelPickerProps{Models: modelList.Get(), Current: model, OnPick: pickModel}),
+			}),
+		}
+		if thinkingApplies {
+			settingRows = append(settingRows, uiw.SettingRow(uiw.SettingRowProps{
+				Title:       uistate.T("ask1.rowThinkTitle"),
+				Description: uistate.T("ask1.rowThinkDesc"),
+				Action:      thinkPicker(thinkPickerProps{Effort: effortSel.Get(), OnPick: pickEffort}),
+			}))
+		}
+		settingRows = append(settingRows,
+			uiw.SettingRow(uiw.SettingRowProps{
+				Title:       uistate.T("ask1.rowCapTitle"),
+				Description: uistate.T("ask1.rowCapDesc"),
+				Action: budgetPicker(budgetPickerProps{
 					Budget: budgetCap, Used: budgetUsed, Remaining: budgetLeft, Capped: budgetCapped, OnPick: pickBudget,
 				}),
-				privacyChip(privacyChipProps{Tier: tier, OnToggle: togglePrivacy}),
-				// Pre-send data-sharing preview: what the NEXT message will carry, with a
-				// rough token estimate, mirroring buildMessages' actual inputs.
-				sharePreview(sharePreviewProps{
-					Tier: tier, CtxLine: aiCtx.Line(),
-					Categories: shareMeta.catCount, CustomFields: shareMeta.cfCount,
-					MemoryOn: shareMem != "", Turns: len(turns.Get()),
-					EstTokens: shareEstTokens,
-				}),
-				Div(css.Class("ask-ctrl-actions"),
-					// C251: editing the system prompt is meaningless without a model to send
-					// it to. Showing the control to a keyless user offers a setting that
-					// cannot have an effect, which reads as the feature being broken.
-					If(!noAI, Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "assistant-edit-prompt"),
-						Title(uistate.T("insights.editPrompt")), OnClick(openPrompt),
-						uiw.Icon(icon.Settings, css.Class(tw.ShrinkO, tw.W35, tw.H35)), Span(uistate.T("insights.editPrompt")))),
+			}),
+			uiw.SettingRow(uiw.SettingRowProps{
+				Title:       uistate.T("ask1.rowPrivacyTitle"),
+				Description: uistate.T("ask1.rowPrivacyDesc"),
+				Action: Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.FlexWrap)),
+					privacyChip(privacyChipProps{Tier: tier, OnToggle: togglePrivacy}),
+					sharePreview(sharePreviewProps{
+						Tier: tier, CtxLine: aiCtx.Line(),
+						Categories: shareMeta.catCount, CustomFields: shareMeta.cfCount,
+						MemoryOn: shareMem != "", Turns: len(turns.Get()),
+						EstTokens: shareEstTokens,
+					}),
 				),
-			),
+			}),
+		)
+		if !noAI {
+			settingRows = append(settingRows, uiw.SettingRow(uiw.SettingRowProps{
+				Title:       uistate.T("ask1.rowPromptTitle"),
+				Description: uistate.T("ask1.rowPromptDesc"),
+				Action: Button(css.Class("btn btn-sm btn-tool"), Type("button"), Attr("data-testid", "assistant-edit-prompt"),
+					Title(uistate.T("insights.editPrompt")), OnClick(openPrompt),
+					uiw.Icon(icon.Settings, css.Class(tw.ShrinkO, tw.W35, tw.H35)), Span(uistate.T("insights.editPrompt"))),
+			}))
+		}
+		return Div(Attr("id", "ask-settings-drawer"), css.Class("ask-settings-drawer cf-reveal"),
+			Attr("data-testid", "assistant-controls"),
+			Attr("role", "region"), Attr("aria-label", uistate.T("assistant.controlsLabel")),
+			uiw.Card(uiw.CardProps{
+				Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+					Title:        uistate.T("ask1.settingsTitle"),
+					Subtitle:     uistate.T("ask1.settingsSub"),
+					HeadingLevel: 3,
+				}),
+				Body: uiw.SettingList(settingRows...),
+			}),
 		)
 	})
 	// Bespoke aside group: the saved conversations as a quiet vertical index.
@@ -1897,17 +1914,25 @@ func Insights() ui.Node {
 
 	noData := len(accounts) == 0 && len(txns) == 0
 
-	// Agent intro (empty thread): an agent-voiced welcome that leads with what it
-	// can DO — read the real figures, make approval-gated changes, estimate with
-	// math + web — so a first-time user meets an agent, not a search box.
+	// Agent intro (empty thread): three scannable capability tiles matching the
+	// redesigned card/pill design language so a first-time user meets a clear
+	// workspace rather than a wall of text.
+	capCard := func(tagKey, bodyKey string, tone uiw.PillTone) ui.Node {
+		return Div(css.Class("ask-cap-card"),
+			uiw.Pill(uiw.PillProps{Label: uistate.T(tagKey), Tone: tone}),
+			P(css.Class("ask-cap-body"), uistate.T(bodyKey)),
+		)
+	}
 	agentIntro := Div(css.Class("asst-intro"), Attr("data-testid", "assistant-intro"),
 		Div(ClassStr("asst-intro-title "+tw.Fold(tw.FontDisplay)), uistate.T("assistant.introTitle")),
 		P(css.Class("muted"), uistate.T("assistant.introBody")),
-		Div(css.Class("asst-intro-cap"), Span(css.Class("rec-tag"), uistate.T("assistant.capAskTag")), Span(uistate.T("assistant.capAsk"))),
-		Div(css.Class("asst-intro-cap"), Span(css.Class("rec-tag"), uistate.T("assistant.capDoTag")), Span(uistate.T("assistant.capDo"))),
-		Div(css.Class("asst-intro-cap"), Span(css.Class("rec-tag"), uistate.T("assistant.capEstimateTag")), Span(uistate.T("assistant.capEstimate"))),
-		// Keyless: the crucial fact (fixed question set now, full agent with a key)
-		// lives HERE, where attention lands — not in footer microcopy.
+		Div(css.Class("ask-cap-grid"),
+			capCard("assistant.capAskTag", "assistant.capAsk", uiw.PillAccent),
+			capCard("assistant.capDoTag", "assistant.capDo", uiw.PillPositive),
+			capCard("assistant.capEstimateTag", "assistant.capEstimate", uiw.PillNeutral),
+		),
+		// Keyless: the full cost/privacy/where-to-get explainer lives once on an
+		// empty thread; mid-conversation it moves to the hero's slim Callout.
 		If(noAI, ui.CreateElement(KeyExplainer, keyExplainerProps{BaseURL: settings.OpenAIBaseURL})),
 	)
 
@@ -2024,21 +2049,23 @@ func Insights() ui.Node {
 	// and a quiet "margin notes" aside — chrome-less typographic groups, not tiles —
 	// for the agent's periphery and saved chats.
 	askHead := ui.CreateElement(assistantAskHeader, assistantAskHeaderProps{
-		StatusClass: statusCls, StatusKey: statusKey,
+		IsLive: !noAI, ModelLabel: model, PrivacyLabel: tierLabel,
+		ShowKeyCallout: noAI && !empty,
+		StatusClass:    statusCls, StatusKey: statusKey,
+		NotesCount:   len(convs),
 		ControlsOpen: ctrlOpen.Get(), AsideOpen: asideOpen.Get(),
 		OnNewChat:        newChat,
 		OnToggleControls: func() { ctrlOpen.Set(!ctrlOpen.Get()) },
 		OnToggleAside:    func() { asideOpen.Set(!asideOpen.Get()) },
+		OnTogglePrivacy:  togglePrivacy,
 	})
-	askMain := Div(css.Class("ask-main"),
-		askHead,
-		// The controls drawer: the full settings cell, revealed by the header's
-		// Chat settings button (default closed — the conversation leads).
+	askMain := Div(css.Class("ask-main cf-stack"),
+		// The settings card slides in smoothly right above the chat console when open.
 		chatControls,
 		chatConsole,
 	)
 
-	return Div(
+	return Div(css.Class("cf-stack"),
 		// When there is no financial data yet, show a guided empty state so a first-time
 		// user knows to add an account before asking questions. The chat section is still
 		// rendered below it so all hooks stay stable.
@@ -2057,11 +2084,12 @@ func Insights() ui.Node {
 		// links directly to the ScopeSelector on /reports.
 		scopeNotice,
 		If(!totals.Known, P(css.Class("t-caption", tw.TextDim), Attr("role", "status"), Attr("data-testid", "assistant-totals-unavailable"), uistate.T("period.totalsUnavailable"))),
+		askHead,
 		Div(css.Class("ask-deck"), Attr("data-testid", "assistant-layout"), Attr("id", "ask"),
 			askMain,
-			// The agent's periphery as quiet margin notes: anomaly findings,
+			// The agent's periphery as structured Disclosure cards: anomaly findings,
 			// spending highlights, pins, saved conversations. On narrow widths it
-			// becomes a slide-in drawer opened from the header (UX-09).
+			// becomes a slide-in drawer opened from the header.
 			If(asideOpen.Get(), Div(css.Class("ask-aside-backdrop"), Attr("data-testid", "assistant-aside-backdrop"), OnClick(closeAside))),
 			Div(ClassStr("ask-aside"+func() string {
 				if asideOpen.Get() {
@@ -2069,9 +2097,13 @@ func Insights() ui.Node {
 				}
 				return ""
 			}()), Attr("data-testid", "assistant-rail"),
-				Button(css.Class("ask-aside-close"), Type("button"), Attr("data-testid", "assistant-aside-close"),
-					Attr("aria-label", uistate.T("action.close")), OnClick(closeAside),
-					uiw.Icon(icon.Close, css.Class(tw.W4, tw.H4))),
+				Attr("role", "complementary"), Attr("aria-label", uistate.T("ask1.drawerAria")),
+				Div(css.Class("ask-aside-head"),
+					Span(css.Class("ask-aside-title"), uistate.T("ask1.drawerTitle")),
+					Button(css.Class("ask-aside-close"), Type("button"), Attr("data-testid", "assistant-aside-close"),
+						Attr("aria-label", uistate.T("action.close")), OnClick(closeAside),
+						uiw.Icon(icon.Close, css.Class(tw.W4, tw.H4))),
+				),
 				flagged, highlights, pinnedCard, railConvs),
 		),
 		// The editable system-prompt overlay (persona only; live data + tools are always
@@ -2943,7 +2975,7 @@ func markdownStamp(mdText string) string {
 // or gpt-5.x), which reject a custom temperature on /chat/completions.
 func reasoningModel(model string) bool {
 	m := strings.ToLower(strings.TrimSpace(model))
-	return strings.HasPrefix(m, "o1") || strings.HasPrefix(m, "o3") || strings.HasPrefix(m, "o4") || strings.HasPrefix(m, "gpt-5")
+	return strings.HasPrefix(m, "o1") || strings.HasPrefix(m, "o3") || strings.HasPrefix(m, "o4") || strings.HasPrefix(m, "gpt-5") || strings.HasPrefix(m, "gpt-6")
 }
 
 // assistantLegacyModelBits marks catalog ids that are NOT sensible chat picks:
@@ -2975,18 +3007,20 @@ func assistantRecommendedModel(m string) bool {
 func assistantModelFamilyRank(m string) int {
 	lm := strings.ToLower(m)
 	switch {
-	case strings.HasPrefix(lm, "gpt-5"):
+	case strings.HasPrefix(lm, "gpt-6"):
 		return 0
-	case strings.HasPrefix(lm, "o4"):
+	case strings.HasPrefix(lm, "gpt-5"):
 		return 1
-	case strings.HasPrefix(lm, "o3"):
+	case strings.HasPrefix(lm, "o4"):
 		return 2
-	case strings.HasPrefix(lm, "gpt-4.1"):
+	case strings.HasPrefix(lm, "o3"):
 		return 3
-	case strings.HasPrefix(lm, "gpt-4o"):
+	case strings.HasPrefix(lm, "gpt-4.1"):
 		return 4
-	default:
+	case strings.HasPrefix(lm, "gpt-4o"):
 		return 5
+	default:
+		return 6
 	}
 }
 
@@ -3003,7 +3037,7 @@ const assistantRecommendedCap = 6
 func assistantModelSplit(models []string, cur string) (rec, rest []string) {
 	ids := models
 	if len(ids) == 0 {
-		ids = []string{"gpt-5.4-mini", "gpt-5.5", "o4-mini"}
+		ids = append([]string(nil), ai.DefaultModelIDs...)
 	}
 	cur = strings.TrimSpace(cur)
 	seenCur := false
@@ -3711,33 +3745,26 @@ func collapsibleNote(props collapsibleNoteProps) ui.Node {
 }
 
 func collapsibleNoteComp(p collapsibleNoteProps) ui.Node {
-	open := ui.UseState(false) // start collapsed
-	toggle := ui.UseEvent(func() { open.Set(!open.Get()) })
-	chev := icon.ChevronRight
-	if open.Get() {
-		chev = icon.ChevronDown
-	}
-	btn := []any{
-		css.Class("ask-note-toggle"), Type("button"),
-		Attr("aria-expanded", fmt.Sprintf("%v", open.Get())), OnClick(toggle),
-		uiw.Icon(chev, css.Class("ask-note-chev", tw.W3, tw.H3)),
-		Span(css.Class("ask-note-label"), p.Label),
-	}
+	var countBadge ui.Node
 	if p.Count > 0 {
-		btn = append(btn, Span(css.Class("ask-note-count"), fmt.Sprintf("%d", p.Count)))
+		countBadge = uiw.Pill(uiw.PillProps{
+			Label: fmt.Sprintf("%d", p.Count),
+			Tone:  uiw.PillNeutral,
+		})
 	}
-	if p.TestID != "" {
-		btn = append(btn, Attr("data-testid", p.TestID))
-	}
-	head := []any{css.Class("ask-note-head"), Button(btn...)}
-	if p.Link != nil && open.Get() {
-		head = append(head, p.Link)
-	}
-	var body ui.Node = Fragment()
-	if open.Get() {
-		body = Div(css.Class("ask-note-body"), p.Body)
-	}
-	return Div(css.Class("ask-note"), Div(head...), body)
+	body := Div(css.Class("ask-note-body"),
+		If(p.Link != nil, Div(css.Class("ask-note-link-row"), p.Link)),
+		p.Body,
+	)
+	return uiw.Disclosure(uiw.DisclosureProps{
+		TestID: p.TestID,
+		Class:  "cf-disclosure-card",
+		Summary: Div(css.Class("cf-disclosure-row-head"),
+			Span(css.Class("cf-disclosure-row-title"), p.Label),
+			countBadge,
+		),
+		Body: body,
+	})
 }
 
 // smartAnomalyHighlights runs the four anomaly-type SMART detectors (SMART-A1
@@ -3838,10 +3865,10 @@ func insightsHighlightRow(props insightsHighlightRowProps) ui.Node {
 		Span(css.Class(tw.Flex1, tw.TextLeft),
 			Span(css.Class(tw.Block), highlightText(a, props.Base)),
 			If(props.Attribution != "",
-				Span(css.Class("muted"), css.Class(tw.Block), css.Class(tw.TextXs),
+				Span(ClassStr("muted "+tw.Fold(tw.Block, tw.TextXs)),
 					Attr("data-testid", "insight-attribution"), props.Attribution)),
 			If(verdictFollowUp(props.Verdict) != "",
-				Span(css.Class(tw.Block), css.Class(tw.TextXs),
+				Span(ClassStr(tw.Fold(tw.Block, tw.TextXs)),
 					Attr("data-testid", "insight-verdict-follow"), verdictFollowUp(props.Verdict))),
 		),
 		insightSourceCue(),

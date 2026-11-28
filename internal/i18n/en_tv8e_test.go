@@ -25,6 +25,9 @@ func TestTV8ETransactionCopy(t *testing.T) {
 		{"undo failure", "bv6d1.undoSaveFailed", nil, "Couldn't undo. Your change is still in place. Retry"},
 		{"activity undo failure", "bv6d1.undoTheSaveFailed", nil, "Couldn't undo. Your change is still in place. Retry"},
 		{"unusual charge title", "smart.u1.title", []any{"Unusually large", "$120.00"}, "Unusually large charge: $120.00"},
+		{"unusual charge detail", "smart.u1.detail", []any{"Coffee shop", "Nov 28, 2026", "3x your usual"}, "Coffee shop on Nov 28, 2026 — 3x your usual"},
+		{"monthly review dismiss", "review.monthlyDismiss", nil, "Not this month"},
+		{"review inbox dismiss preserved", "review.dismiss", nil, "Not a problem"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

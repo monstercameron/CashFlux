@@ -243,26 +243,22 @@ type cloudWhereProps struct {
 
 func cloudWhereView(p cloudWhereProps) uic.Node {
 	c := p.Connection
-	destination := uistate.T("cloud1.sameServer")
-	switch c.Segment {
-	case "commercial":
-		destination = uistate.T("sync.segmentCommercial")
-	case "remote":
-		destination = uistate.T("cloud1.ownServer")
-	}
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3), Attr("data-testid", "cloud-setup-where"),
 		H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.step.where")),
 		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.whereHint")),
-		P(css.Class(tw.Text14), uistate.T("cloud1.selectedDestination", destination)),
-		uic.CreateElement(cloudDisclosure, cloudDisclosureProps{Title: uistate.T("cloud1.otherDestinations"), TestID: "cloud-server-options", Body: Fragment(
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
+			Div(css.Class(tw.Text12, tw.FontSemibold, tw.TextDim), Attr("data-testid", "cloud-server-options"), uistate.T("cloud1.destination")),
 			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("cloud1.destination"), Selected: c.Segment, OnSelect: c.OnSegment,
 				Options: []uiw.SegOption{{Value: "commercial", Label: uistate.T("sync.segmentCommercial")}, {Value: "local", Label: uistate.T("cloud1.sameServer")}, {Value: "remote", Label: uistate.T("cloud1.ownServer")}}}),
+			If(c.Segment == "local", P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.sameServerHint"))),
 			If(c.Segment != "local", uic.CreateElement(cloudAddressField, c)),
-			A(css.Class("btn-link"), Attr("href", "https://github.com/monstercameron/CashFlux/blob/main/docs/SELF_HOSTING.md"), Attr("target", "_blank"), Attr("rel", "noreferrer"), uistate.T("settings.deploySelfHost")),
-		)}),
-		uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.test"), TestID: "sync-test", OnClick: c.Test, Disabled: p.Busy || c.Phase == discoveryChecking}),
+			If(c.Segment == "remote", A(css.Class("btn-link", tw.Text12), Attr("href", "https://github.com/monstercameron/CashFlux/blob/main/docs/SELF_HOSTING.md"), Attr("target", "_blank"), Attr("rel", "noreferrer"), uistate.T("settings.deploySelfHost"))),
+		),
 		uic.CreateElement(cloudConnectionFeedback, cloudFeedbackProps{Phase: c.Phase, Error: c.Error}),
-		uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.continue"), TestID: "cloud-where-continue", Kind: cloudActionPrimary, OnClick: p.OnContinue, Disabled: p.Busy || c.Phase != discoveryOK}),
+		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
+			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.test"), TestID: "sync-test", OnClick: c.Test, Disabled: p.Busy || c.Phase == discoveryChecking}),
+			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.continue"), TestID: "cloud-where-continue", Kind: cloudActionPrimary, OnClick: p.OnContinue, Disabled: p.Busy || c.Phase != discoveryOK}),
+		),
 	)
 }
 
@@ -279,36 +275,48 @@ type cloudFeedbackProps struct {
 }
 
 func cloudConnectionFeedback(c cloudFeedbackProps) uic.Node {
-	key, id := "cloud1.testHint", "cloud-connection-idle"
+	key, id, tone := "cloud1.testHint", "cloud-connection-idle", uiw.CalloutInfo
 	switch c.Phase {
 	case discoveryChecking:
-		key, id = "cloud1.testing", "sync-discovery-checking"
+		key, id, tone = "cloud1.testing", "sync-discovery-checking", uiw.CalloutInfo
 	case discoveryOK:
-		key, id = "cloud1.testOK", "sync-discovery-ok"
+		key, id, tone = "cloud1.testOK", "sync-discovery-ok", uiw.CalloutOK
 	case discoveryError:
-		key, id = "cloud1.testFailed", "sync-discovery-error"
+		key, id, tone = "cloud1.testFailed", "sync-discovery-error", uiw.CalloutDanger
 	}
 	message := uistate.T(key)
 	if c.Phase == discoveryError && c.Error != "" {
 		message = c.Error
 	}
-	return P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), Attr("aria-live", "polite"), Attr("data-testid", id), message)
+	return uiw.Callout(uiw.CalloutProps{
+		Tone:   tone,
+		Live:   uiw.CalloutLiveStatus,
+		Body:   Span(message),
+		TestID: id,
+	})
 }
 
 type cloudFirstProps struct {
-	Facts   cloudFacts
-	Busy    bool
-	OnStart func()
-	OnRetry func()
+	Facts             cloudFacts
+	Household, Server string
+	Busy              bool
+	OnStart           func()
+	OnRetry           func()
 }
 
 func cloudFirstView(p cloudFirstProps) uic.Node {
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3), Attr("data-testid", "cloud-setup-first"),
 		H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.step.first")),
 		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.firstHint")),
-		If(!p.Facts.Disabled, P(Attr("role", "status"), Attr("aria-live", "polite"), uistate.T("cloud1.syncingHint"))),
-		If(!p.Facts.Disabled && p.Facts.State != "syncing", uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.retry"), TestID: "cloud-first-retry", OnClick: p.OnRetry, Disabled: p.Busy || !cloudCanSync(p.Facts)})),
-		uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.enable"), TestID: "cloud-start-encrypted-sync", Kind: cloudActionPrimary, OnClick: p.OnStart,
-			Disabled: p.Busy || !p.Facts.Disabled || !p.Facts.Protected || !p.Facts.SignedIn}),
+		If(p.Household != "" && p.Server != "", uiw.Callout(uiw.CalloutProps{
+			Tone: uiw.CalloutInfo,
+			Body: Span(uistate.T("cloud1.firstSummary", p.Household, p.Server)),
+		})),
+		If(!p.Facts.Disabled, P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), Attr("aria-live", "polite"), uistate.T("cloud1.syncingHint"))),
+		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
+			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.enable"), TestID: "cloud-start-encrypted-sync", Kind: cloudActionPrimary, OnClick: p.OnStart,
+				Disabled: p.Busy || !p.Facts.Disabled || !p.Facts.Protected || !p.Facts.SignedIn}),
+			If(!p.Facts.Disabled && p.Facts.State != "syncing", uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.retry"), TestID: "cloud-first-retry", OnClick: p.OnRetry, Disabled: p.Busy || !cloudCanSync(p.Facts)})),
+		),
 	)
 }

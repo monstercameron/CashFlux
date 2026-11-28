@@ -24,12 +24,16 @@ const themeStoreID = "cashflux:theme"
 // color into SVG stroke/fill attributes (where CSS var() can't resolve), so they need this
 // resolved value. Falls back to the default seagreen when unset or the DOM is unavailable.
 func CurrentAccent() string {
-	root := js.Global().Get("document").Get("documentElement")
-	if root.IsNull() || root.IsUndefined() {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		return "#2e8b57"
+	}
+	root := doc.Get("documentElement")
+	if !root.Truthy() {
 		return "#2e8b57"
 	}
 	style := root.Get("style")
-	if style.IsNull() || style.IsUndefined() {
+	if !style.Truthy() || style.Get("getPropertyValue").Type() != js.TypeFunction {
 		return "#2e8b57"
 	}
 	if v := strings.TrimSpace(style.Call("getPropertyValue", "--accent").String()); v != "" {

@@ -88,3 +88,67 @@ func TestCloudSetupFinishesOnlyAfterCommittedSuccessfulFirstSync(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudStepIndexAndHeroPresentation(t *testing.T) {
+	stepCases := []struct {
+		step cloudStep
+		want int
+	}{
+		{cloudOff, -1},
+		{cloudWhere, 0},
+		{cloudSignIn, 1},
+		{cloudProtect, 2},
+		{cloudFirst, 3},
+		{cloudDone, 4},
+	}
+	for _, tc := range stepCases {
+		if got := cloudStepIndex(tc.step); got != tc.want {
+			t.Errorf("cloudStepIndex(%q) = %d, want %d", tc.step, got, tc.want)
+		}
+	}
+
+	toneCases := []struct {
+		name  string
+		facts cloudFacts
+		step  cloudStep
+		want  string
+	}{
+		{"off", cloudFacts{Disabled: true}, cloudOff, "neutral"},
+		{"setup", cloudFacts{Disabled: true, Setup: "where"}, cloudWhere, "accent"},
+		{"synced", cloudFacts{SignedIn: true, Protected: true, State: "synced"}, cloudDone, "positive"},
+		{"syncing", cloudFacts{SignedIn: true, Protected: true, State: "syncing"}, cloudDone, "accent"},
+		{"pending", cloudFacts{SignedIn: true, Protected: true, State: "synced", Pending: 2}, cloudDone, "accent"},
+		{"offline", cloudFacts{SignedIn: true, Protected: true, State: "offline"}, cloudDone, "warn"},
+		{"locked", cloudFacts{SignedIn: true, Protected: true, State: "locked"}, cloudDone, "warn"},
+		{"unprotected signed-in", cloudFacts{SignedIn: true, Protected: false, State: "synced"}, cloudProtect, "warn"},
+		{"error", cloudFacts{SignedIn: true, Protected: true, State: "error"}, cloudDone, "danger"},
+		{"conflict", cloudFacts{SignedIn: true, Protected: true, State: "conflict"}, cloudDone, "danger"},
+		{"rebind", cloudFacts{SignedIn: true, Protected: true, State: "rebind"}, cloudDone, "danger"},
+	}
+	for _, tc := range toneCases {
+		if got := cloudHeroTone(tc.facts, tc.step); got != tc.want {
+			t.Errorf("cloudHeroTone(%s) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	detailCases := []struct {
+		name  string
+		facts cloudFacts
+		step  cloudStep
+		msg   string
+		want  bool
+	}{
+		{"empty message", cloudFacts{SignedIn: true, Protected: true, State: "error"}, cloudDone, "", false},
+		{"off hides detail", cloudFacts{Disabled: true, State: "error"}, cloudOff, "timeout", false},
+		{"synced hides detail", cloudFacts{SignedIn: true, Protected: true, State: "synced"}, cloudDone, "ok", false},
+		{"error surfaces detail", cloudFacts{SignedIn: true, Protected: true, State: "error"}, cloudDone, "network timeout", true},
+		{"offline surfaces detail", cloudFacts{SignedIn: true, Protected: true, State: "offline"}, cloudDone, "offline", true},
+		{"rebind defers to RebindCard", cloudFacts{SignedIn: true, Protected: true, State: "rebind"}, cloudDone, "workspace not found", false},
+		{"needs-rebind defers to RebindCard", cloudFacts{SignedIn: true, Protected: true, State: "needs-rebind"}, cloudDone, "workspace not found", false},
+	}
+	for _, tc := range detailCases {
+		if got := cloudShowDetailCallout(tc.facts, tc.step, tc.msg); got != tc.want {
+			t.Errorf("cloudShowDetailCallout(%s) = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}

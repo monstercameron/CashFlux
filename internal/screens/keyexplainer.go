@@ -38,8 +38,6 @@ type keyExplainerProps struct {
 // known the line is omitted rather than guessed; an invented number here would be
 // the one thing worse than silence.
 func KeyExplainer(p keyExplainerProps) ui.Node {
-	open := ui.UseEvent(Prevent(func() { uistate.OpenGlobalSettingsAt("ai") }))
-
 	// An unrecognised endpoint (a local model, a proxy, something hand-entered)
 	// gets the explanation without the figures: quoting OpenAI's prices for a
 	// service that isn't OpenAI would be worse than quoting none.
@@ -69,8 +67,13 @@ func KeyExplainer(p keyExplainerProps) ui.Node {
 			keyExplainerPoint(icon.Lock, uistate.T("assistant.keyPrivacy")),
 		),
 		capabilitySheet(),
-		Button(css.Class("btn btn-sm btn-primary"), Type("button"),
-			Attr("data-testid", "assistant-key-settings"), OnClick(open), uistate.T("assistant.keyAdd")),
+		uiw.ActionButton(uiw.ActionButtonProps{
+			Label:   uistate.T("assistant.keyAdd"),
+			TestID:  "assistant-key-settings",
+			Kind:    uiw.ActionPrimary,
+			Class:   "btn-sm",
+			OnClick: func() { uistate.OpenGlobalSettingsAt("ai") },
+		}),
 	)
 }
 

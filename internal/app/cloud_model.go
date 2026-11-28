@@ -2,6 +2,8 @@
 
 package app
 
+import "strings"
+
 // cloudStep describes the next setup task, never a successful upload.
 type cloudStep string
 
@@ -111,4 +113,69 @@ func cloudAuthDisablesSync(alreadyDisabled, setupPending, encryptionReady bool) 
 
 func cloudSetupFinished(saved string, disabled, busy bool, state string, pending int) bool {
 	return saved == string(cloudFirst) && !disabled && !busy && state == "synced" && pending == 0
+}
+
+// cloudStepIndex maps a setup step to its 0-based position in the 4-step
+// progression (where, signin, protect, first), with cloudDone=4 and cloudOff=-1.
+func cloudStepIndex(step cloudStep) int {
+	switch step {
+	case cloudWhere:
+		return 0
+	case cloudSignIn:
+		return 1
+	case cloudProtect:
+		return 2
+	case cloudFirst:
+		return 3
+	case cloudDone:
+		return 4
+	default:
+		return -1
+	}
+}
+
+// cloudHeroTone returns the semantic visual tone for the Cloud status hero
+// ("positive", "warn", "danger", "accent", or "neutral").
+func cloudHeroTone(f cloudFacts, step cloudStep) string {
+	if step == cloudOff {
+		return "neutral"
+	}
+	switch f.State {
+	case "error", "conflict", "locked-different-passcode", "needs-rebind", "rebind", "identity-unknown":
+		return "danger"
+	case "locked", "needs-data-protection", "offline":
+		return "warn"
+	}
+	if !f.Protected && f.SignedIn {
+		return "warn"
+	}
+	if step != cloudDone {
+		return "accent"
+	}
+	switch f.State {
+	case "synced":
+		if f.Pending == 0 {
+			return "positive"
+		}
+		return "accent"
+	case "syncing":
+		return "accent"
+	default:
+		return "warn"
+	}
+}
+
+// cloudShowDetailCallout reports whether a transport status message should be
+// surfaced inline inside the status hero instead of only inside Advanced.
+// Rebind states already render RebindCard with full context and must not echo
+// raw "workspace not found" text inside sync-status-card.
+func cloudShowDetailCallout(f cloudFacts, step cloudStep, message string) bool {
+	if strings.TrimSpace(message) == "" || step == cloudOff {
+		return false
+	}
+	if f.State == "needs-rebind" || f.State == "rebind" {
+		return false
+	}
+	tone := cloudHeroTone(f, step)
+	return tone == "danger" || tone == "warn"
 }

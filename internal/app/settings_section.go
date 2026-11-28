@@ -25,48 +25,248 @@ import (
 // settingsLeftProps carries all data and callbacks needed to render the left
 // column of globalSettingsForm. No hooks are declared inside settingsLeftColumn.
 type settingsLeftProps struct {
-	MemberChips   []uic.Node
-	OnBase        uic.Handler // UseEvent(func(e uic.Event){…})
-	Base          string
-	OnMethod      uic.Handler // UseEvent(func(e uic.Event){…})
-	CurMethod     budgeting.Methodology
-	FXRows        []uic.Node
-	FXAIFetch     uic.Node // AI live-rate fetch panel (nil when no key configured)
-	ScreenToggles []uic.Node
-	FreshnessRows []uic.Node
+	MemberChips         []uic.Node
+	MemberCount         int
+	DefaultAccountName  string
+	OnManageMembers     func()
+	OnBase              uic.Handler // UseEvent(func(e uic.Event){…})
+	Base                string
+	OnMethod            uic.Handler // UseEvent(func(e uic.Event){…})
+	OnMethodSelect      func(string)
+	CurMethod           budgeting.Methodology
+	FXRows              []uic.Node
+	FXConfiguredCount   int
+	FXStaleCount        int
+	FXAIFetch           uic.Node // AI live-rate fetch panel (nil when no key configured)
+	ScreenToggles       []uic.Node
+	VisibleScreensCount int
+	TotalScreensCount   int
+	FreshnessRows       []uic.Node
 }
 
 // settingsHouseholdPane renders the Household tab of the global settings panel
-// (members, screen toggles, base currency, budget method, FX rates). Pure
-// rendering helper — no hooks.
+// using shared StatusHero, Pipeline, Card, .card-grid-2, SettingList,
+// SettingRow, Segmented, Pill, and ActionButton primitives. Pure rendering
+// helper — no hooks.
 func settingsHouseholdPane(p settingsLeftProps) uic.Node {
-	return Div(
-		// Household members first — Renée reviews who is in the household before
-		// adjusting anything else. Screens immediately after so she can hide modules
-		// she doesn't use before diving into currency/budget config.
-		H4(css.Class("set-label"), uistate.T("settings.householdMembers")),
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.Py1), p.MemberChips),
-		uic.CreateElement(settingsDefaultAccountControl, struct{}{}),
-		H4(css.Class("set-label"), uistate.T("settings.screens")),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.screensHint")),
-		Div(css.Class("set-toggle-list"), p.ScreenToggles),
-		ui.Divider(),
-		H4(css.Class("set-label"), uistate.T("settings.baseCurrency")),
-		Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.baseCurrency")), Title(uistate.T("settings.baseCurrency")), OnChange(p.OnBase), baseCurrencyOptions(p.Base)),
-		H4(css.Class("set-label"), uistate.T("settings.budgetMethod")),
-		Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.budgetMethod")), Title(uistate.T("settings.budgetMethod")), OnChange(p.OnMethod),
-			Option(Value(string(budgeting.MethodSimple)), SelectedIf(p.CurMethod == budgeting.MethodSimple), uistate.T("settings.budgetMethodSimple")),
-			Option(Value(string(budgeting.MethodZeroBased)), SelectedIf(p.CurMethod == budgeting.MethodZeroBased), uistate.T("settings.budgetMethodZero")),
-			Option(Value(string(budgeting.MethodEnvelope)), SelectedIf(p.CurMethod == budgeting.MethodEnvelope), uistate.T("settings.budgetMethodEnvelope")),
+	totalScreens := p.TotalScreensCount
+	if totalScreens == 0 {
+		totalScreens = len(p.ScreenToggles)
+	}
+	visibleScreens := p.VisibleScreensCount
+	if visibleScreens == 0 && p.TotalScreensCount == 0 && len(p.ScreenToggles) > 0 {
+		visibleScreens = len(p.ScreenToggles)
+	}
+	summary := buildHouseholdTabSummary(
+		p.MemberCount,
+		visibleScreens,
+		totalScreens,
+		p.FXConfiguredCount,
+		len(p.FXRows),
+		p.FXStaleCount,
+		p.Base,
+		p.CurMethod,
+	)
+
+	memberWord := uistate.T("household1.memberPlural")
+	if summary.MemberCount == 1 {
+		memberWord = uistate.T("household1.memberSingular")
+	}
+	methodLabel := uistate.T(summary.MethodKey)
+
+	heroTone := ui.StatusHeroNeutral
+	switch summary.HeroTone {
+	case "warn":
+		heroTone = ui.StatusHeroWarn
+	case "accent":
+		heroTone = ui.StatusHeroAccent
+	}
+	heroSub := uistate.T("household1.heroSubtitle")
+	if summary.HasStaleFX {
+		rateWord := uistate.T("household1.ratePlural")
+		if summary.FXStale == 1 {
+			rateWord = uistate.T("household1.rateSingular")
+		}
+		heroSub = uistate.T("household1.heroSubtitleStale", summary.FXStale, rateWord)
+	}
+
+	defaultSub := uistate.T("household1.pipelineDefaultNone")
+	if name := strings.TrimSpace(p.DefaultAccountName); name != "" {
+		defaultSub = uistate.T("household1.pipelineDefaultAcct", name)
+	}
+	peopleTone := ui.PipelineNeutral
+	if summary.MemberCount > 0 {
+		peopleTone = ui.PipelineAccent
+	}
+
+	fxSub := uistate.T("household1.pipelineFXNone")
+	screensTone := ui.PipelineAccent
+	switch {
+	case summary.HasStaleFX:
+		fxSub = uistate.T("household1.pipelineFXStale", summary.FXStale)
+		screensTone = ui.PipelineWarn
+	case summary.FXConfigured > 0:
+		fxSub = uistate.T("household1.pipelineFXSub", summary.FXConfigured)
+	}
+
+	pipeline := ui.Pipeline(ui.PipelineProps{
+		AriaLabel: uistate.T("household1.title"),
+		TestID:    "household-summary-pipeline",
+		Nodes: []ui.PipelineNode{
+			{
+				Label:  uistate.T("household1.pipelineMembers"),
+				Value:  uistate.T("household1.pipelineMembersVal", summary.MemberCount, memberWord),
+				Detail: defaultSub,
+				Tone:   peopleTone,
+			},
+			{
+				Label:  uistate.T("household1.pipelineBudget"),
+				Value:  uistate.T("household1.pipelineBudgetVal", summary.BaseCode, methodLabel),
+				Detail: summary.BaseName,
+				Tone:   ui.PipelineAccent,
+			},
+			{
+				Label:  uistate.T("household1.pipelineScreens"),
+				Value:  uistate.T("household1.pipelineScreensVal", summary.VisibleScreens, summary.TotalScreens),
+				Detail: fxSub,
+				Tone:   screensTone,
+			},
+		},
+	})
+
+	var heroAction uic.Node
+	if p.OnManageMembers != nil {
+		heroAction = ui.ActionButton(ui.ActionButtonProps{
+			Label:   uistate.T("household1.manageMembers"),
+			Kind:    ui.ActionQuiet,
+			Class:   "btn-sm",
+			TestID:  "household-manage-members",
+			OnClick: p.OnManageMembers,
+		})
+	}
+
+	peopleCard := ui.Card(ui.CardProps{
+		TestID: "household-people-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("household1.peopleCardTitle")),
+			ui.Pill(ui.PillProps{
+				Label: uistate.T("household1.pipelineMembersVal", summary.MemberCount, memberWord),
+				Tone:  ui.PillNeutral,
+			}),
 		),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.budgetMethodNote")),
-		H4(css.Class("set-label"), uistate.T("settings.exchangeRates")),
-		// C81: spell out the rate convention so users enter the right number — a rate is
-		// "base currency per 1 unit of the listed currency" (e.g. 1.08 ⇒ 1 unit = 1.08 base).
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.fxConventionHint")),
-		If(len(p.FXRows) == 0, P(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.noRates"))),
-		Div(p.FXRows),
-		p.FXAIFetch,
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text13, tw.TextDim), uistate.T("household1.peopleCardDesc")),
+			Div(css.Class("household-members-row"), p.MemberChips),
+			ui.SettingList(
+				uic.CreateElement(settingsDefaultAccountControl, struct{}{}),
+			),
+		),
+	})
+
+	currencyCard := ui.Card(ui.CardProps{
+		TestID: "household-currency-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("household1.currencyCardTitle")),
+			ui.Pill(ui.PillProps{
+				Label: summary.BaseCode,
+				Tone:  ui.PillAccent,
+			}),
+		),
+		Body: ui.SettingList(
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.baseCurrency"),
+				Description: uistate.T("household1.baseCurrencyDesc"),
+				Action: Select(
+					css.Class("set-input"),
+					Attr("aria-label", uistate.T("settings.baseCurrency")),
+					Title(uistate.T("settings.baseCurrency")),
+					OnChange(p.OnBase),
+					baseCurrencyOptions(summary.BaseCode),
+				),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.budgetMethod"),
+				Description: uistate.T(summary.MethodDescKey),
+				Action: ui.Segmented(ui.SegmentedProps{
+					Label:    uistate.T("settings.budgetMethod"),
+					Selected: string(p.CurMethod),
+					Options: []ui.SegOption{
+						{Value: string(budgeting.MethodSimple), Label: uistate.T("household1.methodSimpleShort"), Title: uistate.T("settings.budgetMethodSimple")},
+						{Value: string(budgeting.MethodZeroBased), Label: uistate.T("household1.methodZeroShort"), Title: uistate.T("settings.budgetMethodZero")},
+						{Value: string(budgeting.MethodEnvelope), Label: uistate.T("household1.methodEnvelopeShort"), Title: uistate.T("settings.budgetMethodEnvelope")},
+					},
+					OnSelect: p.OnMethodSelect,
+				}),
+			}),
+		),
+	})
+
+	screensCard := ui.Card(ui.CardProps{
+		TestID: "household-screens-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("household1.screensCardTitle")),
+			ui.Pill(ui.PillProps{
+				Label: uistate.T("household1.screensShownPill", summary.VisibleScreens, summary.TotalScreens),
+				Tone:  ui.PillAccent,
+			}),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text13, tw.TextDim), uistate.T("settings.screensHint")),
+			Div(css.Class("screens-grid", "set-toggle-list"), p.ScreenToggles),
+		),
+	})
+
+	fxPill := ui.Pill(ui.PillProps{
+		Label: uistate.T("household1.fxConfiguredPill", summary.FXConfigured),
+		Tone:  ui.PillNeutral,
+	})
+	if summary.HasStaleFX {
+		fxPill = ui.Pill(ui.PillProps{
+			Label: uistate.T("household1.fxStalePill", summary.FXStale),
+			Tone:  ui.PillAttention,
+		})
+	} else if summary.FXConfigured > 0 {
+		fxPill = ui.Pill(ui.PillProps{
+			Label: uistate.T("household1.fxConfiguredPill", summary.FXConfigured),
+			Tone:  ui.PillAccent,
+		})
+	}
+
+	fxCard := ui.Card(ui.CardProps{
+		TestID: "household-fx-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("household1.fxCardTitle")),
+			fxPill,
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			// C81: spell out the rate convention so users enter the right number — a rate is
+			// "base currency per 1 unit of the listed currency" (e.g. 1.08 ⇒ 1 unit = 1.08 base).
+			P(css.Class(tw.Text13, tw.TextDim), uistate.T("settings.fxConventionHint")),
+			If(len(p.FXRows) == 0, P(css.Class(tw.Text13, tw.TextDim), uistate.T("settings.noRates"))),
+			If(len(p.FXRows) > 0, Div(css.Class("fx-grid"), p.FXRows)),
+			p.FXAIFetch,
+		),
+	})
+
+	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap4),
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("household1.title")),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("household1.subtitle")),
+		),
+		ui.StatusHero(ui.StatusHeroProps{
+			Tone:     heroTone,
+			Title:    uistate.T("household1.heroTitle", summary.MemberCount, memberWord, summary.BaseCode),
+			Subtitle: heroSub,
+			Action:   heroAction,
+			Footer:   pipeline,
+			TestID:   "household-status-card",
+		}),
+		Div(css.Class("card-grid-2"),
+			peopleCard,
+			currencyCard,
+		),
+		screensCard,
+		fxCard,
 	)
 }
 
@@ -106,26 +306,25 @@ func settingsDefaultAccountControl(_ struct{}) uic.Node {
 			uistate.PostNotice(uistate.T("defaultAccount.householdSet"), false)
 		}
 	})
-	return Div(css.Class("set-default-account"),
-		H4(css.Class("set-label"), uistate.T("defaultAccount.householdLabel")),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("defaultAccount.householdHint")),
-		Select(css.Class("set-input"), Attr("data-testid", "settings-default-account"), Attr("aria-label", uistate.T("defaultAccount.householdLabel")), OnChange(onChange), options),
-	)
+	return ui.SettingRow(ui.SettingRowProps{
+		Title:       uistate.T("defaultAccount.householdLabel"),
+		Description: uistate.T("defaultAccount.householdHint"),
+		Action: Select(
+			css.Class("set-input"),
+			Attr("data-testid", "settings-default-account"),
+			Attr("aria-label", uistate.T("defaultAccount.householdLabel")),
+			OnChange(onChange),
+			options,
+		),
+	})
 }
 
-// settingsAlertsPane renders the Alerts tab: freshness windows plus the
-// notifications and per-alert controls. The auto-category suggestion threshold
-// moved to Preferences (it's a transactions-behavior control) and background
-// music moved to Appearance (an experience setting) so Alerts stops being a
-// catch-all bucket (#3). Pure rendering helper — no hooks of its own (the
-// embedded components own theirs).
+// settingsAlertsPane renders the Alerts tab using shared StatusHero, Pipeline,
+// Card, SettingList, Segmented, ToggleRow, and ActionButton primitives.
 func settingsAlertsPane(p settingsLeftProps) uic.Node {
-	return Div(
-		H4(css.Class("set-label"), uistate.T("settings.freshnessTitle")),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.freshnessHint")),
-		Div(p.FreshnessRows),
-		uic.CreateElement(notifySettings),
-	)
+	return uic.CreateElement(notifySettings, notifySettingsProps{
+		FreshnessRows: p.FreshnessRows,
+	})
 }
 
 // settingsRightProps carries all data and callbacks needed to render the right
@@ -145,13 +344,13 @@ type settingsRightProps struct {
 	// OnIdleCashBenchmarkAPR: AC15's idle-cash benchmark rate (percent, e.g. "4.5").
 	OnIdleCashBenchmarkAPR uic.Handler // UseEvent
 	// AI
-	AiOn             bool
-	OnAiToggle       func(bool)
 	AiKey            string
 	OnKey            func(string) // the field owns the hook (see uiw.fieldCore)
 	OnRememberKey    func(bool)
-	OnServerAIRoute  func(bool)
+	OnAIMode         func(string)
 	OnModel          uic.Handler // UseEvent
+	OnModelSelect    func(string)
+	OnRefreshModels  func()
 	CurModel         string
 	Models           []string // model ids from the selected AI route (empty = built-in defaults)
 	ModelsLoaded     bool
@@ -195,8 +394,16 @@ type settingsRightProps struct {
 // model ID. Falls back to the raw ID for any future models not yet listed.
 func aiModelDisplayName(model string) string {
 	switch model {
-	case "", "gpt-5.4-mini":
+	case "", "gpt-6.2-sol":
 		// Covers "" (unset) and the default selection.
+		return "GPT-6.2 Sol"
+	case "gpt-6.2-astra":
+		return "GPT-6.2 Astra"
+	case "gpt-6.1-terra":
+		return "GPT-6.1 Terra"
+	case "gpt-6-luna":
+		return "GPT-6 Luna"
+	case "gpt-5.4-mini":
 		return "GPT-5.4 mini"
 	case "gpt-5.5":
 		return "GPT-5.5"
@@ -216,7 +423,7 @@ func aiModelDisplayName(model string) string {
 func modelIDList(models []string, cur string) []string {
 	ids := models
 	if len(ids) == 0 {
-		ids = []string{"gpt-5.4-mini", "gpt-5.5", "o4-mini"}
+		ids = append([]string(nil), ai.DefaultModelIDs...)
 	}
 	cur = strings.TrimSpace(cur)
 	if cur != "" {
@@ -255,80 +462,171 @@ func modelGroupLabel(model string) string {
 	}
 }
 
-// settingsPreferencesPane renders the Preferences tab: the appearance link,
-// week start, date format, pay-cycle anchor, and monthly income. Pure
-// rendering helper — no hooks.
+// settingsPreferencesPane renders the Preferences tab using shared StatusHero,
+// Pipeline, Card, .card-grid-2, SettingList, SettingRow, Segmented, and
+// ActionButton primitives. Pure rendering helper — no hooks.
 func settingsPreferencesPane(p settingsRightProps) uic.Node {
-	return Div(
-		// Appearance — hands off to the Appearance tab; all theming controls
-		// live there so Preferences stays focused.
-		H4(css.Class("set-label"), uistate.T("settings.appearance")),
-		P(css.Class("muted", tw.TextXs), uistate.T("settings.appearanceHint")),
-		If(p.OnAppearanceLink != nil, Button(css.Class("btn", tw.Mt2), Type("button"),
-			OnClick(func() {
-				if p.OnAppearanceLink != nil {
-					p.OnAppearanceLink()
-				}
-			}),
-			uistate.T("settings.appearanceLink"),
-		)),
+	weekLabel := uistate.T(prefsWeekStartKey(p.Pr.WeekStart))
+	dateExample := prefsDateStyleExample(p.Pr.DateStyle)
 
-		// 2 · Preferences — date/week-start sit naturally after appearance.
-		ui.Divider(),
-		H4(css.Class("set-label"), uistate.T("settings.preferences")),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("settings.weekStart")),
-			ui.Segmented(ui.SegmentedProps{
-				Label: uistate.T("settings.weekStart"), // C318: name the radiogroup
-				Options: []ui.SegOption{
-					{Value: string(prefs.WeekSunday), Label: uistate.T("settings.sunday")},
-					{Value: string(prefs.WeekMonday), Label: uistate.T("settings.monday")},
-					{Value: string(prefs.WeekSaturday), Label: uistate.T("settings.saturday")},
-				},
-				Selected: string(p.Pr.WeekStart),
-				OnSelect: p.OnWeekStart,
+	incomeVal := uistate.T("prefs1.pipelineIncomeAuto")
+	incomeTone := ui.PipelineNeutral
+	if amt := prefsIncomeMajorSummary(p.Pr.MonthlyIncomeMinor); amt != "" {
+		incomeVal = uistate.T("prefs1.pipelineIncomeFixed", amt)
+		incomeTone = ui.PipelineAccent
+	}
+	anchorSub := uistate.T("prefs1.pipelineAnchorDefault")
+	if a := strings.TrimSpace(p.Pr.PayCycleAnchor); a != "" {
+		anchorSub = uistate.T("prefs1.pipelineAnchorSet", a)
+		incomeTone = ui.PipelineAccent
+	}
+
+	benchVal := uistate.T("prefs1.pipelineBenchOff")
+	benchTone := ui.PipelineNeutral
+	if b := prefsBenchmarkSummary(p.Pr.IdleCashBenchmarkAPR); b != "" {
+		benchVal = b
+		benchTone = ui.PipelineAccent
+	}
+	learnThresh := uistate.LoadLearnThreshold()
+
+	pipeline := ui.Pipeline(ui.PipelineProps{
+		AriaLabel: uistate.T("prefs1.title"),
+		TestID:    "prefs-summary-pipeline",
+		Nodes: []ui.PipelineNode{
+			{
+				Label:  uistate.T("prefs1.pipelineCalendar"),
+				Value:  uistate.T("prefs1.pipelineWeekVal", weekLabel),
+				Detail: uistate.T("prefs1.pipelineDateSub", dateExample),
+				Tone:   ui.PipelineAccent,
+			},
+			{
+				Label:  uistate.T("prefs1.pipelinePay"),
+				Value:  incomeVal,
+				Detail: anchorSub,
+				Tone:   incomeTone,
+			},
+			{
+				Label:  uistate.T("prefs1.pipelineAssumptions"),
+				Value:  benchVal,
+				Detail: uistate.T("prefs1.pipelineLearnSub", learnThresh),
+				Tone:   benchTone,
+			},
+		},
+	})
+
+	var heroAction uic.Node
+	if p.OnAppearanceLink != nil {
+		heroAction = ui.ActionButton(ui.ActionButtonProps{
+			Label:   uistate.T("settings.appearanceLink"),
+			Kind:    ui.ActionQuiet,
+			Class:   "btn-sm",
+			TestID:  "prefs-appearance-link",
+			OnClick: p.OnAppearanceLink,
+		})
+	}
+
+	calendarCard := ui.Card(ui.CardProps{
+		TestID: "prefs-calendar-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("prefs1.calendarCardTitle")),
+		),
+		Body: ui.SettingList(
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.weekStart"),
+				Description: uistate.T("prefs1.weekStartDesc"),
+				Action: ui.Segmented(ui.SegmentedProps{
+					Label: uistate.T("settings.weekStart"),
+					Options: []ui.SegOption{
+						{Value: string(prefs.WeekSunday), Label: uistate.T("settings.sunday")},
+						{Value: string(prefs.WeekMonday), Label: uistate.T("settings.monday")},
+						{Value: string(prefs.WeekSaturday), Label: uistate.T("settings.saturday")},
+					},
+					Selected: string(p.Pr.WeekStart),
+					OnSelect: p.OnWeekStart,
+				}),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.dateFormat"),
+				Description: uistate.T("prefs1.dateFormatDesc"),
+				Action: Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.dateFormat")), Title(uistate.T("settings.dateFormat")), OnChange(p.OnDateStyle),
+					Option(Value(string(prefs.DateISO)), SelectedIf(p.Pr.DateStyle == prefs.DateISO), uistate.T("settings.dateOptISO")),
+					Option(Value(string(prefs.DateUS)), SelectedIf(p.Pr.DateStyle == prefs.DateUS), uistate.T("settings.dateOptUS")),
+					Option(Value(string(prefs.DateEU)), SelectedIf(p.Pr.DateStyle == prefs.DateEU), uistate.T("settings.dateOptEU")),
+					Option(Value(string(prefs.DateLong)), SelectedIf(p.Pr.DateStyle == prefs.DateLong), uistate.T("settings.dateOptLong")),
+				),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.payCycleAnchor"),
+				Description: uistate.T("settings.payCycleAnchorHint"),
+				Action: Input(css.Class("set-input prefs-date-input"), Type("date"), Attr("aria-label", uistate.T("settings.payCycleAnchor")),
+					Value(p.Pr.PayCycleAnchor),
+					OnChange(func(e uic.Event) {
+						if p.OnPayCycleAnchor != nil {
+							p.OnPayCycleAnchor(e.GetValue())
+						}
+					}),
+				),
 			}),
 		),
-		Select(css.Class("set-input", tw.Mt045), Attr("aria-label", uistate.T("settings.dateFormat")), Title(uistate.T("settings.dateFormat")), OnChange(p.OnDateStyle),
-			Option(Value(string(prefs.DateISO)), SelectedIf(p.Pr.DateStyle == prefs.DateISO), uistate.T("settings.dateOptISO")),
-			Option(Value(string(prefs.DateUS)), SelectedIf(p.Pr.DateStyle == prefs.DateUS), uistate.T("settings.dateOptUS")),
-			Option(Value(string(prefs.DateEU)), SelectedIf(p.Pr.DateStyle == prefs.DateEU), uistate.T("settings.dateOptEU")),
-			Option(Value(string(prefs.DateLong)), SelectedIf(p.Pr.DateStyle == prefs.DateLong), uistate.T("settings.dateOptLong")),
+	})
+
+	planningCard := ui.Card(ui.CardProps{
+		TestID: "prefs-planning-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("prefs1.planningCardTitle")),
 		),
-		// C128: pay-cycle anchor — a known payday date used to align every-2-weeks
-		// budget periods to the user's actual pay cycle instead of the fixed epoch.
-		H4(css.Class("set-label"), uistate.T("settings.payCycleAnchor")),
-		Input(css.Class("set-input", tw.Mt045), Type("date"), Attr("aria-label", uistate.T("settings.payCycleAnchor")),
-			Value(p.Pr.PayCycleAnchor),
-			OnChange(func(e uic.Event) {
-				if p.OnPayCycleAnchor != nil {
-					p.OnPayCycleAnchor(e.GetValue())
-				}
+		Body: ui.SettingList(
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.monthlyIncome"),
+				Description: uistate.T("settings.monthlyIncomeHint"),
+				Action: Div(css.Class("prefs-compact-input"),
+					uic.CreateElement(monthlyIncomeInput, monthlyIncomeInputProps{
+						ValueMinor: p.Pr.MonthlyIncomeMinor,
+						OnChange:   p.OnMonthlyIncome,
+					}),
+				),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.idleCashBenchmarkLabel"),
+				Description: uistate.T("settings.idleCashBenchmarkHint"),
+				Action: Div(css.Class("prefs-compact-input"),
+					Input(css.Class("set-input"), Type("number"), Attr("min", "0"), Attr("step", "0.1"),
+						Attr("data-testid", "idle-cash-benchmark"), Attr("aria-label", uistate.T("settings.idleCashBenchmarkLabel")),
+						OnInput(p.OnIdleCashBenchmarkAPR), ui.FieldValue(idleCashBenchmarkDisplay(p.Pr.IdleCashBenchmarkAPR))),
+					Span(css.Class(tw.Text12, tw.TextDim), uistate.T("prefs1.percentUnit")),
+				),
 			}),
 		),
-		P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.payCycleAnchorHint")),
-		// C22: monthly income — the household's configured take-home pay. When
-		// set (> 0), budgeting helpers (50/30/20 template, income banners,
-		// safe-to-spend) prefer this figure over transaction-derived income,
-		// giving stable budgets even in months with unusual deposits.
-		H4(css.Class("set-label"), uistate.T("settings.monthlyIncome")),
-		uic.CreateElement(monthlyIncomeInput, monthlyIncomeInputProps{
-			ValueMinor: p.Pr.MonthlyIncomeMinor,
-			OnChange:   p.OnMonthlyIncome,
+	})
+
+	transactionsCard := ui.Card(ui.CardProps{
+		TestID: "prefs-transactions-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("prefs1.transactionsCardTitle")),
+		),
+		Body: ui.SettingList(
+			uic.CreateElement(learnThresholdRow),
+		),
+	})
+
+	return Div(css.Class("prefs-tab", tw.Flex, tw.FlexCol, tw.Gap4),
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("prefs1.title")),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("prefs1.subtitle")),
+		),
+		ui.StatusHero(ui.StatusHeroProps{
+			Tone:     ui.StatusHeroAccent,
+			Title:    uistate.T("prefs1.heroTitle", weekLabel, dateExample),
+			Subtitle: uistate.T("prefs1.heroSubtitle"),
+			Action:   heroAction,
+			Footer:   pipeline,
+			TestID:   "prefs-status-card",
 		}),
-		P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.monthlyIncomeHint")),
-		// AC15: the idle-cash benchmark rate — a stated assumption (never a live feed)
-		// that the /accounts idle-cash line and the idle_cash_forgone_annual formula
-		// variable compare against. Blank/zero hides the figure entirely.
-		H4(css.Class("set-label"), uistate.T("settings.idleCashBenchmarkLabel")),
-		Input(css.Class("set-input", tw.Mt045), Type("number"), Attr("min", "0"), Attr("step", "0.1"),
-			Attr("data-testid", "idle-cash-benchmark"), Attr("aria-label", uistate.T("settings.idleCashBenchmarkLabel")), OnInput(p.OnIdleCashBenchmarkAPR), ui.FieldValue(idleCashBenchmarkDisplay(p.Pr.IdleCashBenchmarkAPR))),
-		P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.idleCashBenchmarkHint")),
-		// Transactions behavior: how many payee→category corrections must accumulate
-		// before Quick-Add offers a suggestion. Moved here from Alerts (#3) — it's a
-		// transactions preference, not an alert.
-		ui.Divider(),
-		uic.CreateElement(learnThresholdRow),
+		Div(css.Class("card-grid-2"),
+			calendarCard,
+			planningCard,
+		),
+		transactionsCard,
 	)
 }
 
@@ -341,86 +639,317 @@ func idleCashBenchmarkDisplay(apr float64) string {
 	return strconv.FormatFloat(apr, 'f', -1, 64)
 }
 
-// settingsAIPane renders the AI tab: the BYOK key, model choice, and the web
-// search key. Pure rendering helper — no hooks.
+// settingsAIPane renders the AI tab using the shared StatusHero, Pipeline, Card,
+// .card-grid-2, Callout, ToggleRow, Pill, and TextInput primitives — matching
+// the Cloud, Data, and Advanced tabs. Pure rendering helper — no hooks.
 func settingsAIPane(p settingsRightProps) uic.Node {
-	serverAI := uistate.BackendAIActive(p.Pr)
 	serverAvailable := uistate.BackendConnectionActive(p.Pr)
+	mode := deriveAIMode(p.Pr.AIDisabled, p.Pr.AIProxyDisabled, serverAvailable)
+	aiOff := mode == aiModeOff
+	serverAI := mode == aiModeServer
+	hasKey := strings.TrimSpace(p.AiKey) != ""
+	localEP := mode == aiModeOn && aiprovider.IsLocalEndpoint(p.BaseURL)
 	routeText := func(serverKey, directKey string, args ...any) string {
 		if serverAI {
 			return uistate.T(serverKey, args...)
 		}
 		return uistate.T(directKey, args...)
 	}
-	return Div(
-		If(serverAvailable, Fragment(
-			ui.ToggleRow(ui.ToggleRowProps{Label: uistate.T("settings.aiUseServer"), On: serverAI, OnChange: p.OnServerAIRoute}),
-			P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiRouteHint")),
-		)),
-		H4(css.Class("set-label"), routeText("settings.aiServerTitle", "settings.aiTitle")),
-		IfElse(serverAI,
-			Fragment(
-				P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiServerExplainer")),
-				P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiServerDestination", backendHost(p.Pr.ServerURL))),
-				uic.CreateElement(serverAIKeySettings),
-			),
-			Fragment(
-				ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.AiKey, OnInput: p.OnKey,
-					AriaLabel: uistate.T("settings.aiKeyPlaceholder"), Placeholder: uistate.T("settings.aiKeyPlaceholder"),
-					Rules: []any{tw.Mt045}, Extra: []any{Type("password"), Attr("data-testid", "settings-ai-device-key")}}),
-				P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiKeyTrust")),
-				P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiKeyExplainer")),
-				If(strings.TrimSpace(p.AiKey) == "", P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiNoKey"))),
-				ui.ToggleRow(ui.ToggleRowProps{Label: uistate.T("settings.rememberKey"), On: p.Pr.RememberAIKey, OnChange: p.OnRememberKey}),
-				P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.rememberKeyNote")),
-			),
+
+	heroTone, heroTitleKey, heroSubKey, routePillKey := aiHeroState(mode, hasKey, localEP)
+	routePillTone := ui.PillNeutral
+	if heroTone == ui.StatusHeroPositive {
+		routePillTone = ui.PillPositive
+	}
+
+	// Build the 3-node live request pipeline (Route ⇄ Credentials ⇄ Destination).
+	routeNodeVal := uistate.T("ai1.pipelineBrowser")
+	routeNodeSub := uistate.T("ai1.pipelineDirectSub")
+	routeNodeTone := ui.PipelineNeutral
+	switch {
+	case aiOff:
+		routeNodeVal = uistate.T("ai1.pipelinePaused")
+		routeNodeSub = uistate.T("ai1.pipelineDisabledSub")
+	case serverAI:
+		routeNodeVal = uistate.T("ai1.pipelineServerRoute")
+		routeNodeSub = uistate.T("ai1.pipelineServerSub")
+		routeNodeTone = ui.PipelinePositive
+	case hasKey || localEP:
+		routeNodeTone = ui.PipelinePositive
+	}
+
+	authVal := uistate.T("ai1.pipelineKeyMissing")
+	authSub := uistate.T("ai1.pipelineKeyMissingSub")
+	authTone := ui.PipelineNeutral
+	switch {
+	case aiOff:
+		authVal = uistate.T("ai1.pipelinePaused")
+		authSub = uistate.T("ai1.pipelineDisabledSub")
+	case serverAI:
+		authVal = uistate.T("ai1.pipelineKeyServer")
+		authSub = uistate.T("ai1.pipelineServerKeySub")
+		authTone = ui.PipelinePositive
+	case localEP:
+		authVal = uistate.T("ai1.pipelineKeyLocal")
+		authSub = uistate.T("ai1.pipelineLocalSub")
+		authTone = ui.PipelinePositive
+	case hasKey:
+		authVal = uistate.T("ai1.pipelineKeySet")
+		if p.Pr.RememberAIKey {
+			authSub = uistate.T("ai1.pipelineKeySavedSub")
+		} else {
+			authSub = uistate.T("ai1.pipelineKeySessionSub")
+		}
+		authTone = ui.PipelinePositive
+	}
+
+	destVal := uistate.T("ai1.pipelineOpenAI")
+	destSub := uistate.T("ai1.pipelineOpenAISub")
+	destTone := ui.PipelineNeutral
+	switch {
+	case aiOff:
+		destVal = uistate.T("ai1.pipelineNoRequests")
+		destSub = uistate.T("ai1.pipelineDisabledSub")
+	case serverAI:
+		destVal = backendHost(p.Pr.ServerURL)
+		destSub = uistate.T("ai1.pipelineServerSub")
+		destTone = ui.PipelinePositive
+	case strings.TrimSpace(p.BaseURL) != "":
+		destVal = backendHost(p.BaseURL)
+		if localEP {
+			destSub = uistate.T("ai1.pipelineLocalSub")
+		} else {
+			destSub = uistate.T("ai1.pipelineCustomSub")
+		}
+		destTone = ui.PipelinePositive
+	case hasKey:
+		destTone = ui.PipelinePositive
+	}
+
+	pipeline := ui.Pipeline(ui.PipelineProps{
+		AriaLabel: uistate.T("ai1.title"),
+		TestID:    "ai-request-pipeline",
+		Nodes: []ui.PipelineNode{
+			{Label: uistate.T("ai1.pipelineRoute"), Value: routeNodeVal, Detail: routeNodeSub, Tone: routeNodeTone},
+			{Label: uistate.T("ai1.pipelineAuth"), Value: authVal, Detail: authSub, Tone: authTone},
+			{Label: uistate.T("ai1.pipelineDestination"), Value: destVal, Detail: destSub, Tone: destTone},
+		},
+	})
+
+	connectionCard := ui.Card(ui.CardProps{
+		TestID: "ai-connection-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), routeText("settings.aiServerTitle", "settings.aiTitle")),
 		),
-		// The list comes from the selected route. Search only filters what is
-		// shown, and a typed id can still be selected as a custom model.
-		ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.ModelQuery, OnInput: p.OnModelQuery,
-			AriaLabel: uistate.T("settings.aiModelSearch"), Placeholder: uistate.T("settings.aiModelSearch"),
-			Extra: []any{Attr("data-testid", "settings-ai-model-search"), Attr("spellcheck", "false")}}),
-		Div(css.Class("set-model-row", tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt045),
-			Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.aiModel")), Attr("data-testid", "settings-ai-model"), Title(uistate.T("settings.aiModel")), OnChange(p.OnModel),
-				MapKeyed(filterModelIDs(modelIDList(p.Models, p.CurModel), p.ModelQuery),
-					func(m string) any { return m },
-					func(m string) uic.Node {
-						label := modelGroupLabel(m) + " · " + aiModelDisplayName(m)
-						if p.ModelsLoaded && !containsModelID(p.Models, m) {
-							label += " (" + uistate.T("settings.aiModelNotLatest") + ")"
-						}
-						return Option(Value(m), SelectedIf(p.CurModel == m || (p.CurModel == "" && m == "gpt-5.4-mini")), label)
-					},
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			IfElse(serverAI,
+				Fragment(
+					P(css.Class(tw.Text14, tw.TextDim), uistate.T("settings.aiServerExplainer")),
+					ui.Callout(ui.CalloutProps{
+						Tone: ui.CalloutInfo,
+						Body: Span(uistate.T("settings.aiServerDestination", backendHost(p.Pr.ServerURL))),
+					}),
+					uic.CreateElement(serverAIKeySettings, serverAIKeyProps{OnKeyChanged: p.OnRefreshModels}),
+				),
+				Fragment(
+					ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.AiKey, OnInput: p.OnKey,
+						AriaLabel: uistate.T("settings.aiKeyPlaceholder"), Placeholder: uistate.T("settings.aiKeyPlaceholder"),
+						Extra: []any{Type("password"), Attr("data-testid", "settings-ai-device-key")}}),
+					If(!hasKey, ui.Callout(ui.CalloutProps{Tone: ui.CalloutInfo, Body: Span(uistate.T("settings.aiNoKey"))})),
+					Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+						ui.ToggleRow(ui.ToggleRowProps{Label: uistate.T("settings.rememberKey"), On: p.Pr.RememberAIKey, OnChange: p.OnRememberKey}),
+						P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.rememberKeyNote")),
+					),
+					// AG18: point the app at any OpenAI-compatible endpoint (a local model or a
+					// proxy) — the honest "no key leaves the house" path. Blank = OpenAI direct.
+					Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
+						Div(css.Class(tw.Text14, tw.FontSemibold), uistate.T("settings.aiBaseUrlTitle")),
+						ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.BaseURL, OnInput: p.OnBaseURL,
+							AriaLabel: uistate.T("settings.aiBaseUrlTitle"), Placeholder: uistate.T("settings.aiBaseUrlPlaceholder"),
+							Extra: []any{Attr("spellcheck", "false"), Attr("data-testid", "settings-ai-base-url")}}),
+						P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.aiBaseUrlHint")),
+						If(localEP, ui.Callout(ui.CalloutProps{Tone: ui.CalloutOK, Body: Span(uistate.T("settings.aiBaseUrlLocal"))})),
+					),
+					ui.Callout(ui.CalloutProps{
+						Tone: ui.CalloutInfo,
+						Body: Fragment(
+							P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.aiKeyTrust")),
+							P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.aiKeyExplainer")),
+						),
+					}),
 				),
 			),
-			Button(css.Class("btn btn-tool btn-sm"), Type("button"), Attr("data-testid", "settings-ai-model-reload"), Attr("aria-label", uistate.T("settings.aiModelReload")), Title(uistate.T("settings.aiModelReload")), OnClick(p.OnReloadModels),
-				If(p.ModelsLoading, Span(uistate.T("settings.aiModelLoading"))),
-				If(!p.ModelsLoading, Span(uistate.T("settings.aiModelReload"))),
+		),
+	})
+
+	allModels := modelIDList(p.Models, p.CurModel)
+	activeModelID := strings.TrimSpace(p.CurModel)
+	if activeModelID == "" {
+		activeModelID = ai.DefaultModelID
+	}
+	pickerOpts := make([]ui.PickerOption, 0, len(allModels))
+	for _, m := range allModels {
+		display := aiModelDisplayName(m)
+		secondary := modelGroupLabel(m)
+		if display != m {
+			secondary = m + " · " + secondary
+		}
+		if p.ModelsLoaded && !containsModelID(p.Models, m) {
+			secondary += " (" + uistate.T("settings.aiModelNotLatest") + ")"
+		}
+		pickerOpts = append(pickerOpts, ui.PickerOption{
+			Value:     m,
+			Label:     display,
+			Secondary: secondary,
+		})
+	}
+	selectedModelLabel := modelGroupLabel(activeModelID) + " · " + aiModelDisplayName(activeModelID)
+	if p.ModelsLoaded && !containsModelID(p.Models, activeModelID) {
+		selectedModelLabel += " (" + uistate.T("settings.aiModelNotLatest") + ")"
+	}
+	commitModel := p.OnModelSelect
+	var modelCountPill uic.Node
+	if len(p.Models) > 0 {
+		modelCountPill = ui.Pill(ui.PillProps{Label: uistate.T("ai1.modelsCountPill", len(p.Models)), Tone: ui.PillNeutral})
+	}
+	modelCalloutTone := ui.CalloutInfo
+	if strings.TrimSpace(p.ModelsErr) != "" {
+		modelCalloutTone = ui.CalloutWarn
+	}
+	reloadLabel := uistate.T("settings.aiModelReload")
+	if p.ModelsLoading {
+		reloadLabel = uistate.T("settings.aiModelLoading")
+	}
+	modelCard := ui.Card(ui.CardProps{
+		TestID: "ai-model-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("ai1.modelCardTitle")),
+			modelCountPill,
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			// Themed searchable Picker backed by live OpenAI /v1/models (or server proxy).
+			// Typing an unlisted model ID offers a one-click custom selection via OnCreate.
+			Div(css.Class("set-model-row", tw.Flex, tw.ItemsCenter, tw.Gap2),
+				ui.Picker(ui.PickerProps{
+					ID:            "settings-ai-model-picker",
+					TestID:        "settings-ai-model",
+					Label:         uistate.T("settings.aiModel"),
+					Placeholder:   uistate.T("settings.aiModelSearch"),
+					SelectedLabel: selectedModelLabel,
+					Options:       pickerOpts,
+					Searchable:    true,
+					OnCommit:      commitModel,
+					OnCreate:      commitModel,
+				}),
+				ui.ActionButton(ui.ActionButtonProps{
+					Label:     reloadLabel,
+					Kind:      ui.ActionQuiet,
+					Class:     "btn-sm",
+					TestID:    "settings-ai-model-reload",
+					AriaLabel: uistate.T("settings.aiModelReload"),
+					Title:     uistate.T("settings.aiModelReload"),
+					Disabled:  p.ModelsLoading,
+					OnClick:   p.OnRefreshModels,
+				}),
+			),
+			P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.aiModelKindsHint")),
+			ui.Callout(ui.CalloutProps{
+				Tone: modelCalloutTone,
+				Body: Fragment(
+					P(css.Class(tw.Text12, tw.TextDim), routeText("settings.aiServerModelNote", "settings.aiModelNote", aiModelDisplayName(p.CurModel))),
+					If(len(p.Models) > 0, P(css.Class(tw.Text12, tw.TextDim), routeText("settings.aiServerModelLive", "settings.aiModelLive", len(p.Models)))),
+					If(strings.TrimSpace(p.ModelsErr) != "", P(css.Class(tw.Text12, tw.TextDim), routeText("settings.aiServerModelLoadFailed", "settings.aiModelLoadFailed"))),
+				),
+			}),
+		),
+	})
+
+	wsPill := ui.Pill(ui.PillProps{Label: uistate.T("ai1.webSearchOptional"), Tone: ui.PillNeutral})
+	if strings.TrimSpace(p.WsKey) != "" {
+		wsPill = ui.Pill(ui.PillProps{Label: uistate.T("ai1.webSearchActive"), Tone: ui.PillPositive})
+	}
+	webSearchCard := ui.Card(ui.CardProps{
+		TestID: "ai-websearch-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("settings.webSearchTitle")),
+			wsPill,
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("ai1.webSearchSub")),
+			ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.WsKey, OnInput: p.OnWsKey,
+				AriaLabel: uistate.T("settings.webSearchKeyPlaceholder"), Placeholder: uistate.T("settings.webSearchKeyPlaceholder"),
+				Extra: []any{Type("password")}}),
+			P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.webSearchHint")),
+		),
+	})
+
+	modeHint := uistate.T("ai1.modeOnHint")
+	switch mode {
+	case aiModeOff:
+		modeHint = uistate.T("ai1.modeOffHint")
+	case aiModeServer:
+		modeHint = uistate.T("ai1.modeServerHint")
+	}
+	serverTitle := ""
+	if !serverAvailable {
+		serverTitle = uistate.T("ai1.modeServerNeedsCloud")
+	}
+	modeCard := ui.Card(ui.CardProps{
+		TestID: "ai-mode-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("ai1.modeCardTitle")),
+		),
+		Body: ui.SettingList(
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("ai1.modeRowTitle"),
+				Description: modeHint,
+				Meta:        If(!serverAvailable, Span(uistate.T("ai1.modeServerNeedsCloud"))),
+				Action: ui.Segmented(ui.SegmentedProps{
+					Label:    uistate.T("ai1.modeAria"),
+					Selected: mode,
+					OnSelect: p.OnAIMode,
+					Options: []ui.SegOption{
+						{Value: aiModeOff, Label: uistate.T("ai1.modeOff"), TestID: "settings-ai-mode-off"},
+						{Value: aiModeOn, Label: uistate.T("ai1.modeOn"), TestID: "settings-ai-mode-on"},
+						{Value: aiModeServer, Label: uistate.T("ai1.modeServer"), TestID: "settings-ai-mode-server", Disabled: !serverAvailable, Title: serverTitle},
+					},
+				}),
+			}),
+		),
+	})
+
+	return Div(css.Class("ai-tab", tw.Flex, tw.FlexCol, tw.Gap4),
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("ai1.title")),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("ai1.subtitle")),
+		),
+		ui.StatusHero(ui.StatusHeroProps{
+			Tone:     heroTone,
+			Title:    uistate.T(heroTitleKey),
+			Subtitle: uistate.T(heroSubKey),
+			Pills:    []uic.Node{ui.Pill(ui.PillProps{Label: uistate.T(routePillKey), Tone: routePillTone})},
+			Footer:   pipeline,
+			TestID:   "ai-status-card",
+		}),
+		modeCard,
+		IfElse(aiOff,
+			ui.Callout(ui.CalloutProps{
+				Tone:   ui.CalloutInfo,
+				TestID: "ai-disabled-callout",
+				Body:   Span(uistate.T("ai1.disabledCallout")),
+			}),
+			Fragment(
+				Div(css.Class("card-grid-2"),
+					connectionCard,
+					modelCard,
+				),
+				Div(css.Class("card-grid-2"),
+					// AG19: the assistant's transparent, editable memory.
+					uic.CreateElement(agentMemoryForm),
+					webSearchCard,
+				),
 			),
 		),
-		If(strings.TrimSpace(p.ModelQuery) != "", Button(css.Class("btn btn-tool btn-sm", tw.Mt1), Type("button"), Attr("data-testid", "settings-ai-model-use-custom"), OnClick(p.OnUseCustomModel), uistate.T("settings.aiModelUseCustom", strings.TrimSpace(p.ModelQuery)))),
-		P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiModelKindsHint")),
-		// Describe the active model and which route will handle its requests.
-		P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), routeText("settings.aiServerModelNote", "settings.aiModelNote", aiModelDisplayName(p.CurModel))),
-		If(strings.TrimSpace(p.ModelsErr) != "", P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), routeText("settings.aiServerModelLoadFailed", "settings.aiModelLoadFailed"))),
-		If(len(p.Models) > 0, P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), routeText("settings.aiServerModelLive", "settings.aiModelLive", len(p.Models)))),
-		// AG18: point the app at any OpenAI-compatible endpoint (a local model or a
-		// proxy) — the honest "no key leaves the house" path. Blank = OpenAI direct.
-		If(!serverAI, Fragment(
-			H4(css.Class("set-label"), uistate.T("settings.aiBaseUrlTitle")),
-			ui.TextInput(ui.TextFieldProps{Class: "set-input", Rules: []any{tw.Mt045}, Value: p.BaseURL, OnInput: p.OnBaseURL,
-				AriaLabel: uistate.T("settings.aiBaseUrlTitle"), Placeholder: uistate.T("settings.aiBaseUrlPlaceholder"),
-				Extra: []any{Attr("spellcheck", "false"), Attr("data-testid", "settings-ai-base-url")}}),
-			P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiBaseUrlHint")),
-			If(aiprovider.IsLocalEndpoint(p.BaseURL), P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.aiBaseUrlLocal"))),
-		)),
-		// AG19: the assistant's transparent, editable memory.
-		uic.CreateElement(agentMemoryForm),
-		H4(css.Class("set-label"), uistate.T("settings.webSearchTitle")),
-		ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.WsKey, OnInput: p.OnWsKey,
-			AriaLabel: uistate.T("settings.webSearchKeyPlaceholder"), Placeholder: uistate.T("settings.webSearchKeyPlaceholder"),
-			Rules: []any{tw.Mt045}, Extra: []any{Type("password")}}),
-		P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.webSearchHint")),
 	)
 }
 
@@ -443,80 +972,211 @@ func settingsCloudPane() uic.Node {
 	return uic.CreateElement(CloudConnectionPane)
 }
 
-// settingsDataPane renders the Data tab: export/import/backup actions, the
-// backup cadence, and workspaces. Pure rendering helper — no hooks.
+// settingsDataPane renders the Data tab using the shared StatusHero, StatGrid,
+// Card, SettingRow/SettingList, Callout, Pill, and ActionButton primitives —
+// matching the structure and clarity of Settings → Cloud. Pure rendering helper.
 func settingsDataPane(p settingsRightProps) uic.Node {
-	return Div(
-		H4(css.Class("set-label"), uistate.T("settings.data")),
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.Py1),
-			dataBtn(uistate.T("settings.exportJSON"), false, p.OnExportJSON),
-			dataBtn(uistate.T("settings.exportCSV"), false, p.OnExportCSV),
-			dataBtn(uistate.T("settings.backupAll"), false, p.OnBackupAll),
-			dataBtn(uistate.T("settings.importDataset"), false, p.OnImportJSON),
-			dataBtn(uistate.T("settings.exportSQLite"), false, p.OnExportSQLite),
-			dataBtn(uistate.T("settings.importSQLite"), false, p.OnImportSQLite),
-			dataBtn(uistate.T("settings.loadSample"), false, p.OnLoadSample),
-			dataBtn(uistate.T("settings.resetSample"), false, p.OnResetSample),
-			dataBtn(uistate.T("settings.wipe"), true, p.OnWipe),
+	hasBackup := !loadLastBackup().IsZero()
+	findingsCount := len(localIntegrityFindings())
+	heroTone, heroTitleKey := dataHeroState(hasBackup, findingsCount)
+
+	backupPillTone := ui.PillAttention
+	if hasBackup {
+		backupPillTone = ui.PillPositive
+	}
+	healthPill := ui.Pill(ui.PillProps{Label: uistate.T("data1.healthAllClearPill"), Tone: ui.PillPositive})
+	if findingsCount > 0 {
+		healthPill = ui.Pill(ui.PillProps{Label: uistate.T("data1.healthFindingsPill", findingsCount), Tone: ui.PillAttention})
+	}
+
+	var stats uic.Node
+	if a := appstate.Default; a != nil {
+		stats = ui.StatGrid([]ui.Stat{
+			{Label: uistate.T("cloud1.statAccounts"), Value: strconv.Itoa(len(a.Accounts()))},
+			{Label: uistate.T("cloud1.statTransactions"), Value: strconv.Itoa(len(a.Transactions()))},
+			{Label: uistate.T("cloud1.statBudgets"), Value: strconv.Itoa(len(a.Budgets()))},
+			{Label: uistate.T("cloud1.statFiles"), Value: strconv.Itoa(len(a.Artifacts()))},
+		})
+	}
+
+	exportImportCard := ui.Card(ui.CardProps{
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("data1.exportImportTitle")),
 		),
-		P(css.Class("muted", tw.TextXs), uistate.T("settings.dataExportHint")),
-		// C299: surface how recently the user backed up, so a stale backup is visible.
-		P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), Attr("data-testid", "last-backup"), lastBackupSummary()),
-		H4(css.Class("set-label"), uistate.T("settings.backupCadence")),
-		P(css.Class("muted", tw.TextXs), uistate.T("settings.backupCadenceHint")),
-		Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.backupCadence")), Title(uistate.T("settings.backupCadence")), OnChange(p.OnBackupCadence),
-			Option(Value("monthly"), SelectedIf(loadBackupCadence() == backup.Monthly), uistate.T("settings.cadenceMonthly")),
-			Option(Value("weekly"), SelectedIf(loadBackupCadence() == backup.Weekly), uistate.T("settings.cadenceWeekly")),
-			Option(Value("off"), SelectedIf(loadBackupCadence() == backup.Off), uistate.T("settings.cadenceOff")),
+		Body: ui.SettingList(
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("data1.jsonTitle"),
+				Description: uistate.T("data1.jsonDesc"),
+				Action: Fragment(
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportJSON"), OnClick: p.OnExportJSON}),
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.importDataset"), OnClick: p.OnImportJSON}),
+				),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("data1.sqliteTitle"),
+				Description: uistate.T("data1.sqliteDesc"),
+				Action: Fragment(
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportSQLite"), OnClick: p.OnExportSQLite}),
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.importSQLite"), OnClick: p.OnImportSQLite}),
+				),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("data1.csvTitle"),
+				Description: uistate.T("data1.csvDesc"),
+				Action:      ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportCSV"), OnClick: p.OnExportCSV}),
+			}),
 		),
+	})
 
-		ui.Divider(),
-		// #55: the pre-operation safety-checkpoint ring — snapshots taken
-		// automatically before imports and bulk actions, restorable in one click.
-		checkpointsSection(),
+	remindersAndEmergencyCard := ui.Card(ui.CardProps{
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("data1.backupsAndEstateTitle")),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			ui.SettingList(
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("settings.backupCadence"),
+					Description: uistate.T("settings.backupCadenceHint"),
+					Action: Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.backupCadence")), Title(uistate.T("settings.backupCadence")), OnChange(p.OnBackupCadence),
+						Option(Value("monthly"), SelectedIf(loadBackupCadence() == backup.Monthly), uistate.T("settings.cadenceMonthly")),
+						Option(Value("weekly"), SelectedIf(loadBackupCadence() == backup.Weekly), uistate.T("settings.cadenceWeekly")),
+						Option(Value("off"), SelectedIf(loadBackupCadence() == backup.Off), uistate.T("settings.cadenceOff")),
+					),
+				}),
+			),
+			// AC16: the estate emergency pack — a plain-language document, generated on
+			// this device, for a spouse or executor who needs to step in. Framed with care
+			// and an explicit no-passwords guarantee before the action, and confirmed
+			// (p.OnExportPack) before anything is generated.
+			ui.Callout(ui.CalloutProps{
+				Tone:  ui.CalloutInfo,
+				Title: uistate.T("settings.emergencyPackTitle"),
+				Body:  Span(uistate.T("settings.emergencyPackHint")),
+				Action: ui.ActionButton(ui.ActionButtonProps{
+					Label:   uistate.T("settings.emergencyPackBtn"),
+					Kind:    ui.ActionQuiet,
+					Class:   "btn-sm",
+					TestID:  "export-emergency-pack",
+					OnClick: p.OnExportPack,
+				}),
+			}),
+		),
+	})
 
-		ui.Divider(),
-		// #53: the local integrity check — cross-checks the dataset against
-		// itself and lists any inconsistencies with drill-throughs.
-		dataHealthSection(),
+	dangerCard := ui.Card(ui.CardProps{
+		ClassParts: []any{"card-danger"},
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold, tw.TextDanger), uistate.T("data1.dangerTitle")),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("data1.dangerHint")),
+			ui.SettingList(
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("settings.loadSample"),
+					Description: uistate.T("data1.loadSampleDesc"),
+					Action:      ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.loadSample"), OnClick: p.OnLoadSample}),
+				}),
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("settings.resetSample"),
+					Description: uistate.T("data1.resetSampleDesc"),
+					Action:      ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.resetSample"), OnClick: p.OnResetSample}),
+				}),
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("settings.wipe"),
+					Description: uistate.T("data1.wipeDesc"),
+					Danger:      true,
+					Action:      ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.wipe"), Kind: ui.ActionDanger, OnClick: p.OnWipe}),
+				}),
+			),
+		),
+	})
 
-		ui.Divider(),
-		// AC16: the estate emergency pack — a plain-language document, generated on
-		// this device, for a spouse or executor who needs to step in. Framed with care
-		// and an explicit no-passwords guarantee before the action, and confirmed
-		// (p.OnExportPack) before anything is generated.
-		H4(css.Class("set-label"), uistate.T("settings.emergencyPackTitle")),
-		P(css.Class("muted", tw.TextXs), uistate.T("settings.emergencyPackHint")),
-		Button(css.Class("btn", tw.Mt045), Type("button"), Attr("data-testid", "export-emergency-pack"),
-			OnClick(p.OnExportPack), uistate.T("settings.emergencyPackBtn")),
-
-		ui.Divider(),
-		H4(css.Class("set-label"), uistate.T("ws.section")),
-		P(css.Class("muted", tw.TextXs), uistate.T("ws.sectionHint")),
+	return Div(css.Class("data-tab", tw.Flex, tw.FlexCol, tw.Gap4),
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("data1.title")),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("data1.subtitle")),
+		),
+		ui.StatusHero(ui.StatusHeroProps{
+			Tone:     heroTone,
+			Title:    uistate.T(heroTitleKey),
+			Subtitle: uistate.T("settings.dataExportHint"),
+			Pills: []uic.Node{
+				ui.Pill(ui.PillProps{Label: lastBackupSummary(), Tone: backupPillTone, TestID: "last-backup"}),
+				healthPill,
+			},
+			Action: ui.ActionButton(ui.ActionButtonProps{
+				Label:   uistate.T("settings.backupAll"),
+				Kind:    ui.ActionPrimary,
+				OnClick: p.OnBackupAll,
+			}),
+			Footer: stats,
+			TestID: "data-status-card",
+		}),
+		Div(css.Class("card-grid-2"),
+			exportImportCard,
+			remindersAndEmergencyCard,
+		),
+		Div(css.Class("card-grid-2"),
+			dataHealthSection(),
+			checkpointsSection(),
+		),
 		workspacesSection(p.Bump),
+		dangerCard,
 	)
 }
 
-// settingsAdvancedPane renders the Advanced tab: app lock and languages. Pure
-// rendering helper — no hooks (the debug log + about line are appended by the
-// caller, which owns their state).
-func settingsAdvancedPane(p settingsRightProps) uic.Node {
-	return Div(
-		H4(css.Class("set-label"), uistate.T("applock.section")),
-		P(css.Class("muted", tw.TextXs), uistate.T("applock.sectionHint")),
-		appLockSection(p.Bump),
-		H4(css.Class("set-label"), uistate.T("settings.languages")),
-		// The display-language picker only earns its place once a second language
-		// is installed — with just English it's a one-option no-op. Import a
-		// translation file (below) to unlock it.
-		If(p.LangCount > 1,
-			Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.language")), Title(uistate.T("settings.language")), OnChange(p.OnLang), p.LangOptions),
+// settingsAdvancedPane renders the Advanced tab using the shared StatusHero,
+// Card, .card-grid-2, SettingList/SettingRow, Pill, and ActionButton primitives,
+// matching the Cloud and Data tabs. Pure rendering helper — no hooks.
+func settingsAdvancedPane(p settingsRightProps, debugLog, about uic.Node) uic.Node {
+	langCountLabel := uistate.T("adv1.languageOne")
+	if p.LangCount > 1 {
+		langCountLabel = uistate.T("adv1.languagesCount", p.LangCount)
+	}
+	var langControl uic.Node
+	langDesc := ""
+	if p.LangCount > 1 {
+		langControl = Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.language")), Title(uistate.T("settings.language")), OnChange(p.OnLang), p.LangOptions)
+	} else {
+		langDesc = uistate.T("settings.languageSingleHint")
+		langControl = ui.Pill(ui.PillProps{Label: uistate.T("adv1.languageEnglish"), Tone: ui.PillNeutral})
+	}
+	languagesCard := ui.Card(ui.CardProps{
+		TestID: "advanced-languages-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("settings.languages")),
+			ui.Pill(ui.PillProps{Label: langCountLabel, Tone: ui.PillNeutral}),
 		),
-		If(p.LangCount <= 1, P(css.Class("muted", tw.TextXs), uistate.T("settings.languageSingleHint"))),
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.Py1),
-			dataBtn(uistate.T("settings.exportLangs"), false, p.OnExportLangs),
-			dataBtn(uistate.T("settings.importLangs"), false, p.OnImportLangs),
+		Body: ui.SettingList(
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.language"),
+				Description: langDesc,
+				Action:      langControl,
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("adv1.langBundleTitle"),
+				Description: uistate.T("adv1.langBundleDesc"),
+				Action: Fragment(
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportLangs"), OnClick: p.OnExportLangs}),
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.importLangs"), OnClick: p.OnImportLangs}),
+				),
+			}),
 		),
+	})
+
+	return Div(css.Class("advanced-tab", tw.Flex, tw.FlexCol, tw.Gap4),
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("adv1.title")),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("adv1.subtitle")),
+		),
+		appLockHero(p.Bump, p.LangCount),
+		Div(css.Class("card-grid-2"),
+			appLockSection(p.Bump),
+			languagesCard,
+		),
+		debugLog,
+		about,
+		appLockDangerCard(p.Bump),
 	)
 }
 
@@ -548,7 +1208,7 @@ func monthlyIncomeInput(props monthlyIncomeInputProps) uic.Node {
 		}
 	})
 	return Input(
-		css.Class("set-input", tw.Mt045),
+		css.Class("set-input"),
 		Type("text"),
 		Attr("inputmode", "decimal"),
 		Attr("aria-label", uistate.T("settings.monthlyIncome")),

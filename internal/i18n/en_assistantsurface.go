@@ -93,7 +93,8 @@ var assistantSurfaceKeys = Catalog{
 
 	// The keyless callout inside the intro — the one place the key pitch lives
 	// on an empty thread.
-	"assistant.keyCallout": "Right now I answer a fixed set of questions straight from your data. Add your OpenAI key in Settings to unlock the full agent — every tool, approved actions, web search.",
+	"assistant.keyCallout": "Right now I answer a fixed set of questions straight from your data. Set up AI in Settings (your own API key or Server AI) to unlock the full agent — every tool, approved actions, web search.",
+	"insights.keyHint":     "Set up AI in Settings (your own API key or Server AI) to unlock full agent answers.",
 
 	// Composer, agent-voiced (overrides the en.go placeholder) — echoes all
 	// three verbs the intro just taught.
@@ -109,6 +110,9 @@ var assistantSurfaceKeys = Catalog{
 	"assistant.speaker":              "✦ Agent",
 	"insights.askPlaceholderKeyless": "Ask about your money…",
 	"insights.advancedTitle":         "Model backend and the agent's editable system prompt",
+	"assistant.briefAbovePace":       "Spending is running ahead of the prior period.",
+	"assistant.briefBelowPace":       "Spending is tracking below the prior period.",
+	"assistant.briefOnPace":          "Spending is right in line with the prior period.",
 }
 
 func init() {

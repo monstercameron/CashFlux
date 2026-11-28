@@ -131,4 +131,1192 @@ func registerUIComponents() {
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
 	)
+
+	// Shared responsive 2-column card grid (collapses to 1 column on narrow panes).
+	rule(".card-grid-2",
+		display("grid"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap("1rem"),
+		alignItems("stretch"),
+	)
+	// Start-aligned 2-column grid for briefing/summary cards whose content heights
+	// naturally differ so short cards never stretch into empty tall boxes.
+	rule(".card-grid-2.is-start",
+		alignItems("start"),
+	)
+	rule(".card-grid-2.is-start > div > .card",
+		flex("0 0 auto"),
+	)
+	rule(".cf-expand-foot",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("flex-start"),
+		marginTop("0.65rem"),
+		paddingTop("0.55rem"),
+		borderTop("1px solid var(--border)"),
+	)
+	// Keep pinned answers scannable inside Insights cards rather than multi-page essays.
+	rule("[data-testid=\"assistant-insights-surface\"] .insights-answer",
+		display("-webkit-box"),
+		prop("-webkit-box-orient", "vertical"),
+		prop("-webkit-line-clamp", "3"),
+		prop("line-clamp", "3"),
+		overflow("hidden"),
+	)
+	rule("[data-testid=\"assistant-insights-surface\"] .insights-answer p",
+		margin("0"),
+	)
+	rule(".card-grid-2 > .card",
+		display("flex"),
+		flexDirection("column"),
+		minWidth("0"),
+		marginBottom("0"),
+	)
+	rule(".card-grid-2 > div",
+		display("flex"),
+		flexDirection("column"),
+		minWidth("0"),
+	)
+	rule(".card-grid-2 > div > .card",
+		flex("1 1 auto"),
+		display("flex"),
+		flexDirection("column"),
+		minWidth("0"),
+		marginBottom("0"),
+	)
+	ruleContentMax(contentGrid1, ".card-grid-2",
+		gridTemplateColumns("minmax(0, 1fr)"),
+	)
+
+	// StatusHero: prominent tone-accented status card with live region, CTA, notice, and footer.
+	rule(".status-hero",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.85rem"),
+		borderLeft("4px solid var(--border)"),
+		background("var(--bg-card)"),
+	)
+	rule(".status-hero-neutral",
+		borderLeftColor("var(--text-faint)"),
+	)
+	rule(".status-hero-accent",
+		borderLeftColor("var(--accent)"),
+	)
+	rule(".status-hero-positive",
+		borderLeftColor("var(--up, var(--accent))"),
+	)
+	rule(".status-hero-warn",
+		borderLeftColor("var(--warn, #d97706)"),
+	)
+	rule(".status-hero-danger",
+		borderLeftColor("var(--danger)"),
+	)
+	rule(".status-hero-top",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("flex-start"),
+		justifyContent("space-between"),
+		gap("0.85rem"),
+	)
+	rule(".status-hero-main",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.35rem"),
+		minWidth("0"),
+		flex("1 1 16rem"),
+	)
+	rule(".status-hero-heading",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.55rem"),
+	)
+	rule(".status-hero-dot",
+		width("0.625rem"),
+		height("0.625rem"),
+		borderRadius("999px"),
+		flexShrink("0"),
+		background("var(--text-faint)"),
+	)
+	rule(".status-hero-accent .status-hero-dot",
+		background("var(--accent)"),
+	)
+	rule(".status-hero-positive .status-hero-dot",
+		background("var(--up, var(--accent))"),
+		boxShadow("0 0 0 3px color-mix(in srgb, var(--up, var(--accent)) 22%, transparent)"),
+	)
+	rule(".status-hero-warn .status-hero-dot",
+		background("var(--warn, #d97706)"),
+		boxShadow("0 0 0 3px color-mix(in srgb, var(--warn, #d97706) 22%, transparent)"),
+	)
+	rule(".status-hero-danger .status-hero-dot",
+		background("var(--danger)"),
+		boxShadow("0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent)"),
+	)
+	rule(".status-hero-title",
+		margin("0"),
+		fontSize("var(--type-18, 1.125rem)"),
+		fontWeight("600"),
+		lineHeight("1.25"),
+		color("var(--text)"),
+	)
+	rule(".status-hero-pills",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.4rem"),
+	)
+	rule(".status-hero-subtitle",
+		margin("0"),
+		fontSize("var(--type-14, 0.875rem)"),
+		color("var(--text-dim)"),
+		lineHeight("1.45"),
+	)
+	rule(".status-hero-action",
+		flexShrink("0"),
+		display("flex"),
+		alignItems("center"),
+		gap("0.5rem"),
+	)
+	rule(".status-hero-notice",
+		minWidth("0"),
+	)
+	rule(".status-hero-footer",
+		paddingTop("0.75rem"),
+		borderTop("1px solid var(--border)"),
+		display("flex"),
+		flexDirection("column"),
+		gap("0.5rem"),
+	)
+
+	// Pipeline: compact connected status strip (e.g. Device ⇄ Protection ⇄ Server).
+	rule(".pipeline",
+		display("flex"),
+		alignItems("stretch"),
+		gap("0.5rem"),
+	)
+	rule(".pipeline-node",
+		flex("1 1 0"),
+		minWidth("0"),
+		padding("0.6rem 0.75rem"),
+		borderRadius("var(--radius-sm)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		display("flex"),
+		flexDirection("column"),
+		gap("0.2rem"),
+	)
+	rule(".pipeline-kicker",
+		display("flex"),
+		alignItems("center"),
+		gap("0.4rem"),
+		fontSize("0.7rem"),
+		fontWeight("600"),
+		prop("text-transform", "uppercase"),
+		letterSpacing("0.04em"),
+		color("var(--text-dim)"),
+	)
+	rule(".pipeline-dot",
+		width("0.45rem"),
+		height("0.45rem"),
+		borderRadius("999px"),
+		flexShrink("0"),
+		background("var(--text-faint)"),
+	)
+	rule(".pipeline-node-ok .pipeline-dot",
+		background("var(--up, var(--accent))"),
+	)
+	rule(".pipeline-node-accent .pipeline-dot",
+		background("var(--accent)"),
+	)
+	rule(".pipeline-node-warn .pipeline-dot",
+		background("var(--warn, #d97706)"),
+	)
+	rule(".pipeline-node-danger .pipeline-dot",
+		background("var(--danger)"),
+	)
+	rule(".pipeline-value",
+		fontSize("var(--type-14, 0.875rem)"),
+		fontWeight("600"),
+		color("var(--text)"),
+		overflowWrap("anywhere"),
+	)
+	rule(".pipeline-detail",
+		fontSize("var(--type-12, 0.75rem)"),
+		color("var(--text-dim)"),
+		overflowWrap("anywhere"),
+	)
+	rule(".pipeline-arrow",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		flexShrink("0"),
+		color("var(--text-faint)"),
+		fontSize("0.85rem"),
+		prop("user-select", "none"),
+	)
+	ruleContentMax(contentGrid1, ".pipeline",
+		flexDirection("column"),
+		gap("0.35rem"),
+	)
+	ruleContentMax(contentGrid1, ".pipeline-arrow",
+		display("none"),
+	)
+
+	// Stepper: horizontal numbered progress bar with checkmark / active / upcoming states.
+	rule(".stepper",
+		display("grid"),
+		gridTemplateColumns("repeat(auto-fit, minmax(8.5rem, 1fr))"),
+		gap("0.5rem"),
+		listStyle("none"),
+		margin("0"),
+		padding("0"),
+	)
+	rule(".stepper-item",
+		display("flex"),
+		alignItems("center"),
+		gap("0.55rem"),
+		padding("0.5rem 0.65rem"),
+		borderRadius("var(--radius-sm)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		color("var(--text-dim)"),
+		minWidth("0"),
+	)
+	rule(".stepper-item.is-current",
+		borderColor("var(--accent)"),
+		background("color-mix(in srgb, var(--accent) 10%, var(--bg-elev))"),
+		color("var(--text)"),
+	)
+	rule(".stepper-item.is-done",
+		borderColor("color-mix(in srgb, var(--up, var(--accent)) 45%, var(--border))"),
+		color("var(--text)"),
+	)
+	rule(".stepper-badge",
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		width("1.4rem"),
+		height("1.4rem"),
+		borderRadius("999px"),
+		fontSize("0.75rem"),
+		fontWeight("600"),
+		flexShrink("0"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		color("var(--text-dim)"),
+	)
+	rule(".stepper-item.is-current .stepper-badge",
+		borderColor("var(--accent)"),
+		background("var(--accent)"),
+		color("var(--primary-button-ink, #ffffff)"),
+	)
+	rule(".stepper-item.is-done .stepper-badge",
+		borderColor("var(--up, var(--accent))"),
+		background("color-mix(in srgb, var(--up, var(--accent)) 18%, var(--bg-card))"),
+		color("var(--up, var(--accent))"),
+	)
+	rule(".stepper-text",
+		display("flex"),
+		flexDirection("column"),
+		minWidth("0"),
+	)
+	rule(".stepper-label",
+		fontSize("0.8125rem"),
+		fontWeight("600"),
+		lineHeight("1.25"),
+	)
+	rule(".stepper-detail",
+		fontSize("0.72rem"),
+		color("var(--text-dim)"),
+	)
+
+	// SettingRow / SettingList: structured settings action rows with right-aligned controls.
+	rule(".setting-rows",
+		display("flex"),
+		flexDirection("column"),
+		listStyle("none"),
+		margin("0"),
+		padding("0"),
+	)
+	rule(".card-danger",
+		borderColor("color-mix(in srgb, var(--danger) 35%, var(--border))"),
+	)
+	rule(".setting-row",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.75rem"),
+		padding("0.7rem 0"),
+		borderTop("1px solid var(--border)"),
+	)
+	rule(".setting-rows > .setting-row:first-child",
+		borderTop("0"),
+		paddingTop("0.2rem"),
+	)
+	rule(".setting-rows > .setting-row:last-child",
+		paddingBottom("0.2rem"),
+	)
+	rule(".setting-row-main",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.15rem"),
+		minWidth("0"),
+		flex("1 1 8rem"),
+	)
+	rule(".setting-row-title",
+		fontSize("var(--type-14, 0.875rem)"),
+		fontWeight("600"),
+		color("var(--text)"),
+	)
+	rule(".setting-row-title.is-danger",
+		color("var(--danger)"),
+	)
+	rule(".setting-row-desc",
+		fontSize("var(--type-12, 0.78rem)"),
+		color("var(--text-dim)"),
+		lineHeight("1.4"),
+	)
+	rule(".setting-row-meta",
+		fontSize("var(--type-12, 0.75rem)"),
+		color("var(--text-dim)"),
+	)
+	rule(".setting-row-action",
+		flex("0 1 auto"),
+		minWidth("0"),
+		maxWidth("100%"),
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		justifyContent("flex-start"),
+		gap("0.5rem"),
+	)
+	rule(".setting-row-action .set-input",
+		width("auto"),
+		minWidth("9.5rem"),
+	)
+	rule(".card-grid-2 .callout",
+		flexDirection("column"),
+		alignItems("stretch"),
+	)
+	rule(".data-hygiene",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.45rem 0.75rem"),
+	)
+
+	// Shared Picker styling: theme-native popover, search input, option hover/selected, and settings row fill.
+	rule(".set-model-row .cf-picker",
+		flex("1 1 0"),
+		minWidth("0"),
+	)
+	rule(".set-model-row .cf-picker-trigger",
+		width("100%"),
+		minHeight("40px"),
+		padding("0.5rem 0.75rem"),
+		borderRadius("var(--radius-md)"),
+		background("var(--bg-elev)"),
+		color("var(--text)"),
+		fontSize("var(--type-14, 0.875rem)"),
+		cursor("pointer"),
+	)
+	rule(".set-model-row .cf-picker-trigger::after",
+		content("\"▾\""),
+		marginLeft("auto"),
+		color("var(--text-dim)"),
+		fontSize("0.85rem"),
+		lineHeight("1"),
+	)
+	rule(".cf-picker-popover",
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		color("var(--text)"),
+		boxShadow("var(--shadow-1, 0 12px 32px rgba(0,0,0,0.35))"),
+		minWidth("280px"),
+	)
+	rule(".cf-picker-search",
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		color("var(--text)"),
+		fontSize("var(--type-14, 0.875rem)"),
+		marginBottom("0.45rem"),
+		outline("none"),
+	)
+	rule(".cf-picker-search:focus, .cf-picker-search:focus-visible",
+		borderColor("var(--accent)"),
+		outline("none"),
+		boxShadow("0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent)"),
+	)
+	rule(".cf-picker-option",
+		background("transparent"),
+		border("0"),
+		color("var(--text)"),
+		fontSize("var(--type-14, 0.875rem)"),
+		justifyContent("space-between"),
+		cursor("pointer"),
+		padding("0.45rem 0.6rem"),
+	)
+	rule(".cf-picker-option:hover, .cf-picker-option[aria-selected=\"true\"]",
+		background("color-mix(in srgb, var(--accent) 16%, var(--bg-elev))"),
+		color("var(--text)"),
+	)
+	rule(".cf-picker-create",
+		background("color-mix(in srgb, var(--accent) 12%, var(--bg-elev))"),
+		border("1px dashed var(--accent)"),
+		color("var(--text)"),
+		fontSize("var(--type-13, 0.8125rem)"),
+		cursor("pointer"),
+		marginTop("0.35rem"),
+	)
+	rule(".seg-btn",
+		whiteSpace("nowrap"),
+	)
+	rule(".seg[role=\"radiogroup\"] .seg-btn",
+		display("inline-flex"),
+		flexDirection("row"),
+		alignItems("center"),
+		justifyContent("center"),
+		textAlign("center"),
+	)
+	rule(".seg-btn:disabled",
+		opacity("0.42"),
+		cursor("not-allowed"),
+	)
+	rule(".set-input:focus-visible, .rate-in:focus-visible, .seg-btn:focus-visible",
+		borderColor("var(--accent)"),
+		outline("none"),
+		boxShadow("0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent)"),
+	)
+	// Ensure primary ActionButtons keep their themed accent surface on hover
+	// instead of falling back to .btn:hover's neutral surface with dark ink.
+	rule(".btn.btn-primary:hover",
+		background("color-mix(in srgb, var(--accent) 88%, var(--text))"),
+		borderColor("var(--accent)"),
+		color("var(--primary-button-ink, #ffffff)"),
+	)
+	// Native radios, checkboxes, and range sliders inherit the active theme accent.
+	rule("input[type=\"radio\"], input[type=\"checkbox\"], input[type=\"range\"]",
+		accentColor("var(--accent)"),
+	)
+	rule(".member-dot",
+		width("9px"),
+		height("9px"),
+		borderRadius("50%"),
+		flexShrink("0"),
+	)
+	rule(".theme-contrast-list",
+		margin("0.25rem 0 0"),
+		paddingLeft("1.1rem"),
+		listStyle("disc"),
+	)
+
+	// Reusable tab strip & panel design tokens — any tabbed page (Settings, Reports,
+	// Studio, etc.) uses .cf-tab-strip + .cf-tab-panel + .cf-tab-view to share the
+	// exact sliding highlighter and directional panel transitions.
+	rule(":root",
+		customProp("--tab-track-bg", "var(--bg-elev)"),
+		customProp("--tab-track-border", "var(--border)"),
+		customProp("--tab-track-radius", "var(--radius-md)"),
+		customProp("--tab-track-pad", "4px"),
+		customProp("--tab-track-gap", "4px"),
+		customProp("--tab-pill-bg", "color-mix(in srgb, var(--accent) 18%, var(--bg-card))"),
+		customProp("--tab-pill-border", "var(--accent)"),
+		customProp("--tab-pill-radius", "var(--radius-sm)"),
+		customProp("--tab-pill-shadow", "0 2px 8px color-mix(in srgb, var(--accent) 16%, transparent)"),
+		customProp("--tab-pill-duration", "var(--motion-layout, 240ms)"),
+		customProp("--tab-pill-ease", "var(--ease-enter, cubic-bezier(0.16, 1, 0.3, 1))"),
+		customProp("--tab-panel-duration", "var(--motion-layout, 240ms)"),
+		customProp("--tab-panel-fade-duration", "var(--motion-standard, 180ms)"),
+		customProp("--tab-panel-ease", "var(--ease-enter, cubic-bezier(0.16, 1, 0.3, 1))"),
+		customProp("--tab-panel-offset", "12px"),
+		customProp("--reveal-duration", "var(--motion-standard, 200ms)"),
+		customProp("--reveal-ease", "var(--ease-enter, cubic-bezier(0.16, 1, 0.3, 1))"),
+		customProp("--reveal-offset", "6px"),
+		customProp("--card-transition", "border-color var(--motion-fast, 140ms) ease, background-color var(--motion-fast, 140ms) ease, box-shadow var(--motion-fast, 140ms) ease"),
+	)
+	rule("[data-theme=\"light\"]",
+		customProp("--tab-pill-bg", "color-mix(in srgb, var(--accent) 16%, var(--bg-card))"),
+		customProp("--tab-pill-shadow", "0 2px 8px color-mix(in srgb, var(--accent) 14%, transparent)"),
+	)
+	// Keep vertical scrollbar gutter stable and clip horizontal tab glides so
+	// switching between tall and short tabs never shifts layout on any page.
+	rule("main.cf-scroll",
+		prop("scrollbar-gutter", "stable"),
+	)
+	rule(".cf-tab-view, .settings-page",
+		prop("overflow-x", "clip"),
+	)
+	rule(".cf-tab-strip .seg, .set-tab-strip .seg",
+		display("flex"),
+		alignItems("stretch"),
+		flexWrap("nowrap"),
+		overflowX("auto"),
+		gap("var(--tab-track-gap)"),
+		padding("var(--tab-track-pad)"),
+		width("100%"),
+		background("var(--tab-track-bg)"),
+		border("1px solid var(--tab-track-border)"),
+		borderRadius("var(--tab-track-radius)"),
+		position("relative"),
+	)
+	rule(".cf-tab-strip .seg-pill, .set-tab-strip .seg-pill",
+		position("absolute"),
+		top("var(--tab-track-pad)"),
+		bottom("var(--tab-track-pad)"),
+		left("0"),
+		borderRadius("var(--tab-pill-radius)"),
+		background("var(--tab-pill-bg)"),
+		border("1px solid var(--tab-pill-border)"),
+		boxShadow("var(--tab-pill-shadow)"),
+		transition("transform var(--tab-pill-duration) var(--tab-pill-ease), width var(--tab-pill-duration) var(--tab-pill-ease), opacity var(--motion-fast, 120ms) var(--ease-standard, cubic-bezier(0.2, 0, 0, 1))"),
+		prop("will-change", "transform, width"),
+	)
+	rule(".cf-tab-strip .seg-btn, .set-tab-strip .seg-btn",
+		display("inline-flex"),
+		flexDirection("row"),
+		flex("1 1 0"),
+		alignItems("center"),
+		justifyContent("center"),
+		textAlign("center"),
+		padding("0.5rem 0.85rem"),
+		border("1px solid transparent"),
+		borderRadius("var(--tab-pill-radius)"),
+		background("transparent"),
+		color("var(--text-dim)"),
+		fontSize("var(--type-14, 0.875rem)"),
+		fontWeight("500"),
+		transition("color var(--motion-standard, 180ms) var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)), background-color var(--motion-standard, 180ms) var(--ease-standard, cubic-bezier(0.2, 0, 0, 1))"),
+	)
+	rule(".cf-tab-strip .seg-btn:hover:not(.active), .set-tab-strip .seg-btn:hover:not(.active)",
+		background("color-mix(in srgb, var(--text) 6%, transparent)"),
+		borderColor("transparent"),
+		color("var(--text)"),
+		transform("none"),
+	)
+	rule(".cf-tab-strip .seg-btn.active, [data-theme=\"light\"] .cf-tab-strip .seg-btn.active, .set-tab-strip .seg-btn.active, [data-theme=\"light\"] .set-tab-strip .seg-btn.active",
+		background("transparent"),
+		borderColor("transparent"),
+		color("var(--text)"),
+		fontWeight("600"),
+	)
+	keyframes("cf-tab-enter-next",
+		at("from",
+			opacity("0"),
+			transform("translateX(calc(var(--tab-panel-offset) * var(--wonder-on, 1)))"),
+		),
+		at("to",
+			opacity("1"),
+			transform("none"),
+		),
+	)
+	keyframes("cf-tab-enter-prev",
+		at("from",
+			opacity("0"),
+			transform("translateX(calc(-1 * var(--tab-panel-offset) * var(--wonder-on, 1)))"),
+		),
+		at("to",
+			opacity("1"),
+			transform("none"),
+		),
+	)
+	keyframes("cf-tab-enter-fade",
+		at("from",
+			opacity("0"),
+		),
+		at("to",
+			opacity("1"),
+		),
+	)
+	rule(".cf-tab-panel.is-enter-next, .settings-tab-panel.is-enter-next",
+		animation("cf-tab-enter-next var(--tab-panel-duration) var(--tab-panel-ease) backwards"),
+	)
+	rule(".cf-tab-panel.is-enter-prev, .settings-tab-panel.is-enter-prev",
+		animation("cf-tab-enter-prev var(--tab-panel-duration) var(--tab-panel-ease) backwards"),
+	)
+	rule(".cf-tab-panel.is-enter-fade, .settings-tab-panel.is-enter-fade",
+		animation("cf-tab-enter-fade var(--tab-panel-fade-duration) var(--tab-panel-ease) backwards"),
+	)
+	rule("[data-wonder=\"off\"] .cf-tab-panel, [data-wonder=\"off\"] .settings-tab-panel",
+		animation("none"),
+	)
+	rule("[data-wonder=\"off\"] .cf-tab-strip .seg-btn, [data-wonder=\"off\"] .cf-tab-strip .seg-pill, [data-wonder=\"off\"] .set-tab-strip .seg-btn, [data-wonder=\"off\"] .set-tab-strip .seg-pill",
+		transition("none"),
+	)
+	ruleMedia("(prefers-reduced-motion: reduce)", ".cf-tab-panel, .settings-tab-panel",
+		animation("none"),
+	)
+	ruleMedia("(prefers-reduced-motion: reduce)", ".cf-tab-strip .seg-btn, .cf-tab-strip .seg-pill, .set-tab-strip .seg-btn, .set-tab-strip .seg-pill",
+		transition("none"),
+	)
+
+	// Alerts tab grids & compact rule cards.
+	rule(".freshness-grid",
+		display("grid"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap("0.55rem 0.9rem"),
+	)
+	rule(".freshness-item",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.5rem"),
+		padding("0.45rem 0.65rem"),
+		borderRadius("var(--radius-sm)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		minWidth("0"),
+	)
+	rule(".freshness-item-label",
+		fontSize("var(--type-13, 0.8125rem)"),
+		color("var(--text)"),
+		minWidth("0"),
+	)
+	rule(".freshness-item-input",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.35rem"),
+		flexShrink("0"),
+	)
+	rule(".freshness-item-input .rate-in",
+		width("4.4rem"),
+		textAlign("right"),
+		background("var(--bg-card)"),
+		border("1px solid var(--border)"),
+		borderRadius("var(--radius-sm)"),
+		padding("0.28rem 0.5rem"),
+		color("var(--text)"),
+	)
+	rule(".quiet-range-inputs",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.6rem"),
+	)
+	rule("[data-testid=\"settings-quiet-hours\"]",
+		flexDirection("column"),
+		alignItems("stretch"),
+	)
+	rule("[data-testid=\"settings-quiet-hours\"] .setting-row-main",
+		flex("0 0 auto"),
+	)
+	rule(".quiet-range-field",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.4rem"),
+		fontSize("var(--type-12, 0.78rem)"),
+		color("var(--text-dim)"),
+	)
+	rule(".quiet-range-field .set-input",
+		width("auto"),
+		minWidth("7.5rem"),
+	)
+	rule(".alert-rules-grid",
+		display("grid"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap("0.75rem"),
+	)
+	rule(".alert-rule-item",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.55rem"),
+		padding("0.8rem 0.9rem"),
+		borderRadius("var(--radius-md)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		minWidth("0"),
+	)
+	rule(".alert-rule-item.is-off",
+		opacity("0.72"),
+	)
+	rule(".alert-rule-head",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.5rem"),
+	)
+	rule(".alert-rule-head .toggle-row",
+		width("100%"),
+		padding("0"),
+		border("0"),
+		margin("0"),
+	)
+	rule(".alert-rule-controls",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.55rem 0.75rem"),
+	)
+	rule(".alert-rule-field",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.35rem"),
+		fontSize("var(--type-12, 0.78rem)"),
+		color("var(--text-dim)"),
+	)
+	rule(".alert-rule-field .rate-in",
+		width("5.25rem"),
+		background("var(--bg-card)"),
+		border("1px solid var(--border)"),
+		borderRadius("var(--radius-sm)"),
+		padding("0.28rem 0.5rem"),
+		color("var(--text)"),
+	)
+	rule(".alert-rule-select",
+		width("auto"),
+		minWidth("8.75rem"),
+		maxWidth("12rem"),
+		padding("0.3rem 0.55rem"),
+		fontSize("var(--type-13, 0.8125rem)"),
+	)
+	ruleMedia("(max-width: 820px)", ".alert-rules-grid, .freshness-grid",
+		gridTemplateColumns("1fr"),
+	)
+
+	// Appearance & ThemeEditor layout helpers.
+	rule(".theme-color-grid",
+		display("grid"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap("0.55rem"),
+	)
+	rule(".theme-color-item",
+		display("flex"),
+		alignItems("center"),
+		gap("0.55rem"),
+		padding("0.4rem 0.6rem"),
+		borderRadius("var(--radius-sm)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		cursor("pointer"),
+		minWidth("0"),
+	)
+	rule(".theme-color-swatch",
+		width("1.75rem"),
+		height("1.5rem"),
+		padding("0"),
+		border("0"),
+		background("transparent"),
+		cursor("pointer"),
+		flexShrink("0"),
+	)
+	rule(".theme-color-meta",
+		display("flex"),
+		flexDirection("column"),
+		minWidth("0"),
+	)
+	rule(".theme-color-name",
+		fontSize("var(--type-12, 0.78rem)"),
+		fontWeight("500"),
+		color("var(--text)"),
+		lineHeight("1.2"),
+	)
+	rule(".theme-color-hex",
+		fontSize("0.7rem"),
+		fontFamily("var(--font-mono, monospace)"),
+		color("var(--text-dim)"),
+	)
+	rule(".appearance-music-slider",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.6rem"),
+	)
+	rule(".appearance-music-slider .set-range",
+		width("10rem"),
+	)
+	rule(".prefs-compact-input",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.4rem"),
+	)
+	rule(".prefs-compact-input .set-input",
+		width("9.5rem"),
+		minWidth("8.5rem"),
+		textAlign("right"),
+	)
+	rule(".prefs-compact-input .rate-in",
+		width("5.25rem"),
+		textAlign("right"),
+		background("var(--bg-card)"),
+		border("1px solid var(--border)"),
+		borderRadius("var(--radius-sm)"),
+		padding("0.32rem 0.55rem"),
+		color("var(--text)"),
+	)
+	rule(".prefs-date-input",
+		width("11rem"),
+		minWidth("10rem"),
+	)
+
+	// Household tab grids: member chips, visible screen toggle tiles, and FX rate cards.
+	rule(".household-members-row",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.5rem"),
+		padding("0.15rem 0 0.35rem"),
+	)
+	rule(".screens-grid",
+		display("grid"),
+		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
+		gap("0.55rem"),
+	)
+	rule(".screens-grid .toggle-row",
+		margin("0"),
+		padding("0.5rem 0.7rem"),
+		borderRadius("var(--radius-sm)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		minHeight("42px"),
+		gap("0.5rem"),
+	)
+	rule(".fx-grid",
+		display("grid"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap("0.6rem"),
+	)
+	rule(".fx-grid .fx-card",
+		display("flex"),
+		flexDirection("column"),
+		alignItems("stretch"),
+		justifyContent("center"),
+		gap("0.35rem"),
+		margin("0"),
+		padding("0.65rem 0.85rem"),
+		borderRadius("var(--radius-sm)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		minWidth("0"),
+	)
+	rule(".fx-card-main",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.5rem"),
+		width("100%"),
+	)
+	rule(".fx-card-input",
+		marginLeft("auto"),
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.4rem"),
+	)
+	rule(".fx-code",
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		minWidth("2.75rem"),
+		padding("0.18rem 0.45rem"),
+		borderRadius("var(--radius-sm)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		fontSize("var(--type-12, 0.78rem)"),
+		fontWeight("600"),
+		fontFamily("var(--font-mono, monospace)"),
+		color("var(--text)"),
+	)
+	rule(".fx-card .rate-in",
+		width("6.5rem"),
+		textAlign("right"),
+		background("var(--bg-card)"),
+		border("1px solid var(--border)"),
+		borderRadius("var(--radius-sm)"),
+		padding("0.3rem 0.5rem"),
+		color("var(--text)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".fx-card-meta",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.35rem 0.65rem"),
+		fontSize("var(--type-12, 0.75rem)"),
+		color("var(--text-dim)"),
+	)
+	rule(".fx-stale-badge",
+		padding("0.1rem 0.45rem"),
+		borderRadius("999px"),
+		fontSize("0.72rem"),
+		fontWeight("600"),
+		color("var(--warn)"),
+		background("color-mix(in srgb, var(--warn) 14%, var(--bg-card))"),
+		border("1px solid color-mix(in srgb, var(--warn) 40%, var(--border))"),
+	)
+	ruleMedia("(max-width: 960px)", ".screens-grid",
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+	)
+	ruleMedia("(max-width: 720px)", ".fx-grid",
+		gridTemplateColumns("1fr"),
+	)
+	ruleMedia("(max-width: 640px)", ".theme-color-grid, .screens-grid",
+		gridTemplateColumns("1fr"),
+	)
+
+	// ── Shared vertical stack, reveal animation, SectionHeader, FindingRow & DisclosureCard ──
+	rule(".cf-stack",
+		display("flex"),
+		flexDirection("column"),
+		gap("1rem"),
+	)
+	keyframes("cf-panel-reveal",
+		at("from",
+			opacity("0"),
+			transform("translateY(calc(-1 * var(--reveal-offset) * var(--wonder-on, 1)))"),
+		),
+		at("to",
+			opacity("1"),
+			transform("none"),
+		),
+	)
+	rule(".cf-reveal",
+		animation("cf-panel-reveal var(--reveal-duration) var(--reveal-ease) backwards"),
+	)
+	rule("[data-wonder=\"off\"] .cf-reveal",
+		animation("none"),
+	)
+	ruleMedia("(prefers-reduced-motion: reduce)", ".cf-reveal",
+		animation("none"),
+	)
+
+	// SectionHeader: standardized card/section header with optional badge pill and action slot.
+	rule(".cf-section-head",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("flex-start"),
+		justifyContent("space-between"),
+		gap("0.65rem 1rem"),
+		marginBottom("0.85rem"),
+	)
+	rule(".cf-section-head-main",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.2rem"),
+		minWidth("0"),
+		flex("1 1 14rem"),
+	)
+	rule(".cf-section-head-title-row",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.5rem"),
+	)
+	rule(".cf-section-head-title",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.45rem"),
+		margin("0"),
+		fontSize("var(--type-16, 1rem)"),
+		fontWeight("600"),
+		lineHeight("1.25"),
+		color("var(--text)"),
+	)
+	rule(".cf-section-head-icon",
+		color("var(--accent)"),
+		flexShrink("0"),
+	)
+	rule(".cf-section-head-sub",
+		margin("0"),
+		fontSize("var(--type-13, 0.8125rem)"),
+		lineHeight("1.45"),
+		color("var(--text-dim)"),
+	)
+	rule(".cf-section-head-actions",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.45rem"),
+		flexShrink("0"),
+	)
+
+	// FindingRow: reusable severity-coded finding/alert row across Automations, Insights, and Ask.
+	rule(".cf-finding-list",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.55rem"),
+	)
+	rule(".cf-finding",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.35rem"),
+		padding("0.75rem 0.9rem"),
+		borderRadius("var(--radius-sm)"),
+		border("1px solid var(--border)"),
+		borderLeft("3px solid var(--text-faint)"),
+		background("var(--bg-elev)"),
+		transition("var(--card-transition)"),
+	)
+	rule(".cf-finding:hover",
+		borderColor("color-mix(in srgb, var(--accent) 32%, var(--border))"),
+	)
+	rule(".cf-finding.is-alert",
+		borderLeftColor("var(--danger)"),
+	)
+	rule(".cf-finding.is-warn",
+		borderLeftColor("var(--warn)"),
+	)
+	rule(".cf-finding.is-nudge",
+		borderLeftColor("var(--accent)"),
+	)
+	rule(".cf-finding.is-info",
+		borderLeftColor("var(--text-faint)"),
+	)
+	rule(".cf-finding.is-compact",
+		padding("0.55rem 0.7rem"),
+		gap("0.25rem"),
+	)
+	rule(".cf-finding-head",
+		display("flex"),
+		alignItems("baseline"),
+		justifyContent("space-between"),
+		gap("0.75rem"),
+	)
+	rule(".cf-finding-lead",
+		display("flex"),
+		alignItems("baseline"),
+		gap("0.45rem"),
+		minWidth("0"),
+		flex("1 1 auto"),
+	)
+	rule(".cf-finding-dot",
+		width("0.45rem"),
+		height("0.45rem"),
+		borderRadius("999px"),
+		flexShrink("0"),
+		background("var(--text-faint)"),
+		transform("translateY(-0.08em)"),
+	)
+	rule(".cf-finding.is-alert .cf-finding-dot",
+		background("var(--danger)"),
+	)
+	rule(".cf-finding.is-warn .cf-finding-dot",
+		background("var(--warn)"),
+	)
+	rule(".cf-finding.is-nudge .cf-finding-dot",
+		background("var(--accent)"),
+	)
+	rule(".cf-finding-title",
+		fontSize("var(--type-14, 0.875rem)"),
+		fontWeight("600"),
+		color("var(--text)"),
+		lineHeight("1.35"),
+		overflowWrap("anywhere"),
+	)
+	rule(".cf-finding-amount",
+		flexShrink("0"),
+		fontSize("var(--type-14, 0.875rem)"),
+		fontWeight("600"),
+		fontVariantNumeric("tabular-nums"),
+		color("var(--text)"),
+		whiteSpace("nowrap"),
+	)
+	rule(".cf-finding-amount.is-alert",
+		color("var(--danger)"),
+	)
+	rule(".cf-finding-amount.is-warn",
+		color("var(--warn)"),
+	)
+	rule(".cf-finding-amount.is-nudge",
+		color("var(--up, var(--accent))"),
+	)
+	rule(".cf-finding-detail",
+		margin("0"),
+		fontSize("var(--type-13, 0.8125rem)"),
+		lineHeight("1.45"),
+		color("var(--text-dim)"),
+		overflowWrap("anywhere"),
+	)
+	rule(".cf-finding-meta",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("0.35rem"),
+		marginTop("0.1rem"),
+	)
+	rule(".cf-finding-actions",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.5rem"),
+		marginTop("0.25rem"),
+	)
+
+	// Disclosure card variant: bordered, hover-responsive accordion row used for
+	// Automations page groups and Ask drawer sections.
+	rule(".cf-disclosure-card",
+		border("1px solid var(--border)"),
+		borderRadius("var(--radius-sm)"),
+		background("var(--bg-elev)"),
+		transition("var(--card-transition)"),
+	)
+	rule(".cf-disclosure-card:hover",
+		borderColor("color-mix(in srgb, var(--accent) 32%, var(--border))"),
+	)
+	rule(".cf-disclosure-card > .disclosure-btn",
+		padding("0.6rem 0.85rem"),
+	)
+	rule(".cf-disclosure-card > .disclosure-body",
+		padding("0 0.85rem 0.75rem"),
+		borderTop("1px solid var(--border)"),
+	)
+	rule(".cf-disclosure-row-head",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.6rem"),
+		width("100%"),
+		paddingRight("0.5rem"),
+	)
+	rule(".cf-disclosure-row-title",
+		fontSize("var(--type-14, 0.875rem)"),
+		fontWeight("600"),
+		color("var(--text)"),
+	)
+
+	// Hero/Section pill polish: prevent multi-word labels (e.g. "Full detail")
+	// from wrapping and keep inline pill icons compact across every surface.
+	rule(".cf-pill",
+		whiteSpace("nowrap"),
+		prop("line-height", "1.2"),
+	)
+	rule("button.cf-pill",
+		border("1px solid var(--border)"),
+		background("var(--bg-elev)"),
+		cursor("pointer"),
+		transition("var(--card-transition)"),
+	)
+	rule("button.cf-pill:hover",
+		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
+		color("var(--text)"),
+	)
+	rule(".cf-pill svg",
+		width("0.8rem"),
+		height("0.8rem"),
+		flexShrink("0"),
+	)
+
+	// Large display figure inside a StatusHero Meta/Footer slot (e.g. Insights spend).
+	rule(".cf-hero-figure",
+		fontFamily("var(--font-display, 'Fraunces', serif)"),
+		fontSize("clamp(2rem, 4vw, 2.75rem)"),
+		fontWeight("600"),
+		lineHeight("1.08"),
+		letterSpacing("-0.02em"),
+		fontVariantNumeric("tabular-nums"),
+		color("var(--text)"),
+		margin("0.15rem 0"),
+	)
+	rule(".cf-hero-range",
+		margin("0"),
+		fontSize("var(--type-12, 0.75rem)"),
+		color("var(--text-dim)"),
+	)
+	rule(".cf-period-seg .seg",
+		padding("3px"),
+	)
+	rule(".cf-period-seg .seg-btn",
+		padding("0.28rem 0.65rem"),
+		fontSize("var(--type-12, 0.75rem)"),
+	)
 }

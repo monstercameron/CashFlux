@@ -37,17 +37,32 @@ func cloudDangerView(p cloudDangerProps) uic.Node {
 		request.Set(cloudDangerRequest{Mode: mode, Household: p.Household, Server: p.Server, Run: run})
 	}
 	r := request.Get()
-	return Section(css.Class(cloudSectionRules()), Attr("data-testid", "cloud-danger"),
-		H3(css.Class(tw.Text15, tw.FontSemibold, tw.TextDanger), uistate.T("cloud1.danger")),
-		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.dangerHint")),
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2),
-			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.pause"), TestID: "cloud-pause", Kind: cloudActionDanger, OnClick: func() { open("pause", p.OnPause) }}),
-			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.delete"), TestID: "cloud-delete-server", Kind: cloudActionDanger, OnClick: func() { open("delete", p.OnDelete) }, Disabled: p.OnDelete == nil}),
+	return uiw.Card(uiw.CardProps{
+		TestID:     "cloud-danger",
+		ClassParts: []any{"card-danger", "cloud-danger-card"},
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold, tw.TextDanger), uistate.T("cloud1.danger")),
 		),
-		P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.eraseHint")),
-		If(r.Mode != "", uic.CreateElement(cloudDangerConfirm, cloudDangerConfirmProps{Mode: r.Mode, Household: r.Household, Server: r.Server,
-			OnClose: func() { request.Set(cloudDangerRequest{}) }, OnPause: r.Run, OnDelete: r.Run})),
-	)
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.dangerHint")),
+			uiw.SettingList(
+				uiw.SettingRow(uiw.SettingRowProps{
+					Title:       uistate.T("cloud1.pause"),
+					Description: uistate.T("cloud1.pauseDesc"),
+					Action:      uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.pause"), TestID: "cloud-pause", Kind: cloudActionDanger, OnClick: func() { open("pause", p.OnPause) }}),
+				}),
+				uiw.SettingRow(uiw.SettingRowProps{
+					Title:       uistate.T("cloud1.delete"),
+					Description: uistate.T("cloud1.deleteDesc"),
+					Danger:      true,
+					Action:      uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.delete"), TestID: "cloud-delete-server", Kind: cloudActionDanger, OnClick: func() { open("delete", p.OnDelete) }, Disabled: p.OnDelete == nil}),
+				}),
+			),
+			P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.eraseHint")),
+			If(r.Mode != "", uic.CreateElement(cloudDangerConfirm, cloudDangerConfirmProps{Mode: r.Mode, Household: r.Household, Server: r.Server,
+				OnClose: func() { request.Set(cloudDangerRequest{}) }, OnPause: r.Run, OnDelete: r.Run})),
+		),
+	})
 }
 
 type cloudDangerConfirmProps struct {

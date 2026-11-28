@@ -13,6 +13,7 @@ func TestAIProxyPreferenceRoundTrip(t *testing.T) {
 	pr := Default()
 	pr.BackendDisabled = false
 	pr.AIProxyDisabled = true
+	pr.AIDisabled = true
 	b, err := json.Marshal(pr)
 	if err != nil {
 		t.Fatal(err)
@@ -21,8 +22,8 @@ func TestAIProxyPreferenceRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.BackendDisabled || !got.AIProxyDisabled {
-		t.Fatalf("AI route changed cloud connection on round trip: %+v", got)
+	if got.BackendDisabled || !got.AIProxyDisabled || !got.AIDisabled {
+		t.Fatalf("AI mode changed cloud connection on round trip: %+v", got)
 	}
 }
 

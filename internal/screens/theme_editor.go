@@ -10,7 +10,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/browser"
-	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/theme"
 	"github.com/monstercameron/CashFlux/internal/ui"
@@ -22,14 +21,9 @@ import (
 )
 
 // ThemeEditor is the appearance theme editor component: pick a built-in preset,
-// tweak every design token (surface/text/accent colors, corner radius, font-size
-// scale, UI/display fonts, density), see live validation warnings, and reset to
-// the default. Every change applies and persists immediately (live theming), so
-// the surrounding app is itself the preview. Mount with uic.CreateElement(ThemeEditor).
-// All copy flows through the shared i18n bundle under the themeEd.* namespace
-// (2026-07-19 sweep — the earlier inline-English decoupling is retired). Preset
-// names, font family names, and the stored "Custom" theme name are identifiers,
-// not copy, and stay literal.
+// tweak design tokens (surface/text/accent colors, corner radius, text scale,
+// fonts, icon weight, dashboard banner), see live contrast validation, and
+// export/import/reset. Every change applies and persists immediately.
 func ThemeEditor() uic.Node {
 	cur := uic.UseState(uistate.LoadTheme())
 	importMsg := uic.UseState("")
@@ -38,21 +32,15 @@ func ThemeEditor() uic.Node {
 	prefsAtom := uistate.UsePrefs()
 	t := cur.Get()
 
-	apply := func(next theme.Theme) {
-		next.Name = "Custom"
+	applyNamed := func(next theme.Theme, keepName bool) {
+		if !keepName || strings.TrimSpace(next.Name) == "" {
+			next.Name = "Custom"
+		}
 		uistate.ApplyTheme(next)
 		uistate.PersistTheme(next)
-		// The theme owns density + display scale now; mirror them back into the
-		// legacy prefs so a fresh migration and any prefs reader stay consistent
-		// (one appearance system, two stores kept in lockstep).
 		p := prefsAtom.Get()
 		p.Compact = next.Density == theme.Compact
 		p.Scale = int(next.Scale*100 + 0.5)
-		// The theme also owns the shell skin — ApplyTheme derives data-theme from
-		// the theme's luminance — so mirror that into prefs.Theme too. Without
-		// this, applying a dark preset (Midnight) while prefs said "light" flips
-		// the whole app dark while the Appearance hero and Mode control keep
-		// reading "Light".
 		if next.IsLight() {
 			p.Theme = prefs.ThemeLight
 		} else {
@@ -61,11 +49,11 @@ func ThemeEditor() uic.Node {
 		prefsAtom.Set(p)
 		uistate.PersistPrefs(p)
 		cur.Set(next)
-		// A preset can change tokens (accent, fonts) without touching prefs at
-		// all — bump the shared revision so readers of the applied look (the
-		// Appearance hero's accent chip, charts) re-render.
 		uistate.BumpDataRevision()
 	}
+	apply := func(next theme.Theme) { applyNamed(next, false) }
+	applyPreset := func(next theme.Theme) { applyNamed(next, true) }
+
 	uploadFont := func() {
 		browser.PickFileNamed(".woff2,.woff,.ttf,.otf", func(name, mime string, data []byte) {
 			if mime == "" {
@@ -78,7 +66,6 @@ func ThemeEditor() uic.Node {
 			family := themeFontFamilyFromName(name)
 			fonts.Set(uistate.AddFont(theme.FontAsset{Family: family, MIME: mime, DataURL: artifacts.DataURL(mime, data)}))
 			fontMsg.Set("")
-			// Start using the uploaded font for the interface right away.
 			next := t
 			next.FontUI = family
 			apply(next)
@@ -86,8 +73,6 @@ func ThemeEditor() uic.Node {
 	}
 	removeFont := func(family string) {
 		fonts.Set(uistate.RemoveFont(family))
-		// If the active theme referenced the removed font, fall back to a curated
-		// one so nothing points at a now-missing @font-face.
 		next := t
 		changed := false
 		if next.FontUI == family {
@@ -127,14 +112,29 @@ func ThemeEditor() uic.Node {
 			setBanner(theme.ImageBanner(artifacts.DataURL(mime, data), name))
 		})
 	}
-	var bannerBtns []uic.Node
-	for _, p := range theme.BannerPresets() {
-		p := p
-		bannerBtns = append(bannerBtns, themeDataBtn(p.Name, false, func() {
-			bannerMsg.Set("")
-			setBanner(p)
-		}))
+	bannerPresets := theme.BannerPresets()
+	bannerOpts := make([]ui.SegOption, 0, len(bannerPresets))
+	bannerByName := make(map[string]theme.Banner, len(bannerPresets))
+	for _, p := range bannerPresets {
+		bannerByName[p.Name] = p
+		bannerOpts = append(bannerOpts, ui.SegOption{Value: p.Name, Label: p.Name})
 	}
+	activeBannerName := ""
+	if !banner.Get().None() {
+		activeBannerName = banner.Get().Name
+	}
+	bannerSegmented := ui.Segmented(ui.SegmentedProps{
+		Label:    uistate.T("app1.bannerCardTitle"),
+		Selected: activeBannerName,
+		Options:  bannerOpts,
+		OnSelect: func(name string) {
+			if p, ok := bannerByName[name]; ok {
+				bannerMsg.Set("")
+				setBanner(p)
+			}
+		},
+	})
+
 	setColor := func(field, hex string) {
 		n := t
 		switch field {
@@ -183,11 +183,32 @@ func ThemeEditor() uic.Node {
 		apply(nt)
 	})
 
-	// Built-in presets, each its own button component.
-	var presetBtns []uic.Node
-	for _, p := range theme.Presets() {
-		presetBtns = append(presetBtns, uic.CreateElement(themePresetBtn, themePresetBtnProps{Theme: p, OnPick: apply}))
+	// Built-in presets via shared Segmented control so selection respects the active theme cleanly.
+	presets := theme.Presets()
+	presetOpts := make([]ui.SegOption, 0, len(presets))
+	presetByName := make(map[string]theme.Theme, len(presets))
+	activePreset := ""
+	for _, p := range presets {
+		presetByName[p.Name] = p
+		presetOpts = append(presetOpts, ui.SegOption{
+			Value: p.Name,
+			Label: p.Name,
+			Title: uistate.T("themeEd.usePreset", p.Name),
+		})
+		if strings.EqualFold(t.Name, p.Name) {
+			activePreset = p.Name
+		}
 	}
+	presetSegmented := ui.Segmented(ui.SegmentedProps{
+		Label:    uistate.T("themeEd.title"),
+		Selected: activePreset,
+		Options:  presetOpts,
+		OnSelect: func(name string) {
+			if p, ok := presetByName[name]; ok {
+				applyPreset(p)
+			}
+		},
+	})
 
 	// Color tokens, each its own field component (keeps the change hook stable).
 	colorTokens := []struct{ label, field, val string }{
@@ -207,132 +228,214 @@ func ThemeEditor() uic.Node {
 		}))
 	}
 
-	// Live validation: surface any token that would make the theme unreadable.
+	// Live contrast validation in a shared Callout.
 	var warnings []uic.Node
 	for _, is := range t.Validate() {
 		warnings = append(warnings, Li(is.Field+": "+is.Message))
 	}
-	var validationNode uic.Node
+	var validationCallout uic.Node
 	if len(warnings) > 0 {
-		validationNode = Div(css.Class(tw.Mt2),
-			P(css.Class(tw.TextXs), Style(map[string]string{"color": "#d8716f"}), uistate.T("themeEd.warnHead")),
-			Ul(css.Class("muted", tw.TextXs), Style(map[string]string{"margin": "0.25rem 0 0", "padding-left": "1.1rem"}), warnings),
-		)
+		validationCallout = ui.Callout(ui.CalloutProps{
+			Tone: ui.CalloutWarn,
+			Body: Div(
+				P(css.Class(tw.Text12, tw.FontSemibold), uistate.T("themeEd.warnHead")),
+				Ul(css.Class(tw.Text12, "theme-contrast-list"), warnings),
+			),
+		})
 	} else {
-		validationNode = P(css.Class("muted", tw.TextXs, tw.Mt2), uistate.T("themeEd.allGood"))
+		validationCallout = ui.Callout(ui.CalloutProps{
+			Tone: ui.CalloutOK,
+			Body: Span(uistate.T("themeEd.allGood")),
+		})
 	}
 
 	scalePct := strconv.Itoa(int(t.Scale*100 + 0.5))
 
-	return Div(css.Class("theme-editor"),
-		H4(css.Class("set-label"), uistate.T("themeEd.title")),
-		P(css.Class("muted", tw.TextXs), uistate.T("themeEd.lede")),
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.Py1), presetBtns),
+	presetsColorsCard := ui.Card(ui.CardProps{
+		TestID: "appearance-colors-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.presetsCardTitle")),
+			ui.Pill(ui.PillProps{Label: appearanceThemeLabel(t.Name), Tone: ui.PillNeutral}),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text12, tw.TextDim), uistate.T("themeEd.lede")),
+			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2), presetSegmented),
+			Div(css.Class("theme-color-grid"), colorFields),
+			validationCallout,
+		),
+	})
 
-		Div(css.Class("set-label", tw.Mt2), uistate.T("themeEd.colors")),
-		Div(css.Class(tw.Grid, tw.GridCols2, tw.Gap2), colorFields),
+	typographyCard := ui.Card(ui.CardProps{
+		TestID: "appearance-typography-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.typographyCardTitle")),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
+			ui.SettingList(
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("themeEd.radius"),
+					Description: uistate.T("app1.radiusDesc"),
+					Action: Input(css.Class("set-input"), Style(map[string]string{"width": "5.5rem", "min-width": "5.5rem"}), Type("number"),
+						Attr("min", "0"), Attr("max", "48"), Attr("step", "1"),
+						Attr("aria-label", uistate.T("themeEd.radiusAria")), Value(strconv.Itoa(t.Radius)), OnChange(onRadius)),
+				}),
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("themeEd.textSize"),
+					Description: uistate.T("app1.textSizeDesc"),
+					Action: Input(css.Class("set-input"), Style(map[string]string{"width": "5.5rem", "min-width": "5.5rem"}), Type("number"),
+						Attr("min", "70"), Attr("max", "200"), Attr("step", "5"),
+						Attr("aria-label", uistate.T("themeEd.textSizeAria")), Value(scalePct), OnChange(onScale)),
+				}),
+				ui.SettingRow(ui.SettingRowProps{
+					Title: uistate.T("themeEd.fontUI"),
+					Action: Select(css.Class("set-input"), Attr("aria-label", uistate.T("themeEd.fontUI")),
+						OnChange(onFontUI), themeFontOptions(t.FontUI, fonts.Get())),
+				}),
+				ui.SettingRow(ui.SettingRowProps{
+					Title: uistate.T("themeEd.fontDisplay"),
+					Action: Select(css.Class("set-input"), Attr("aria-label", uistate.T("themeEd.fontDisplay")),
+						OnChange(onFontDisplay), themeFontOptions(t.FontDisplay, fonts.Get())),
+				}),
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("app1.fontsRowTitle"),
+					Description: uistate.T("themeEd.fontFormats"),
+					Action: ui.ActionButton(ui.ActionButtonProps{
+						Label:   uistate.T("themeEd.uploadFont"),
+						Kind:    ui.ActionQuiet,
+						Class:   "btn-sm",
+						OnClick: uploadFont,
+					}),
+				}),
+				ui.SettingRow(ui.SettingRowProps{
+					Title: uistate.T("themeEd.iconWeight"),
+					Action: ui.Segmented(ui.SegmentedProps{
+						Label: uistate.T("themeEd.iconWeight"),
+						Options: []ui.SegOption{
+							{Value: "1.2", Label: uistate.T("themeEd.iconThin")},
+							{Value: "1.6", Label: uistate.T("themeEd.iconRegular")},
+							{Value: "2.2", Label: uistate.T("themeEd.iconBold")},
+						},
+						Selected: strconv.FormatFloat(t.IconStroke, 'g', -1, 64),
+						OnSelect: func(v string) {
+							if f, err := strconv.ParseFloat(v, 64); err == nil {
+								nt := t
+								nt.IconStroke = f
+								apply(nt)
+							}
+						},
+					}),
+				}),
+			),
+			If(fontMsg.Get() != "", ui.Callout(ui.CalloutProps{Tone: ui.CalloutWarn, Body: Span(fontMsg.Get())})),
+			If(len(fontRows) > 0, Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1, tw.Py1), fontRows)),
+		),
+	})
 
-		Div(css.Class("set-label", tw.Mt2), uistate.T("themeEd.shapeType")),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("themeEd.radius")),
-			Input(css.Class("set-input"), Style(map[string]string{"width": "5.5rem"}), Type("number"), Attr("min", "0"), Attr("max", "48"), Attr("step", "1"), Attr("aria-label", uistate.T("themeEd.radiusAria")), Value(strconv.Itoa(t.Radius)), OnChange(onRadius)),
+	bannerPill := ui.Pill(ui.PillProps{Label: uistate.T("app1.bannerNonePill"), Tone: ui.PillNeutral})
+	if !banner.Get().None() {
+		bannerPill = ui.Pill(ui.PillProps{Label: uistate.T("app1.bannerActivePill", banner.Get().Name), Tone: ui.PillPositive})
+	}
+	bannerCard := ui.Card(ui.CardProps{
+		TestID: "appearance-banner-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.bannerCardTitle")),
+			bannerPill,
 		),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("themeEd.textSize")),
-			Input(css.Class("set-input"), Style(map[string]string{"width": "5.5rem"}), Type("number"), Attr("min", "70"), Attr("max", "200"), Attr("step", "5"), Attr("aria-label", uistate.T("themeEd.textSizeAria")), Value(scalePct), OnChange(onScale)),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text12, tw.TextDim), uistate.T("themeEd.bannerLede")),
+			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2), bannerSegmented),
+			Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
+				ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("themeEd.uploadImage"), Kind: ui.ActionQuiet, Class: "btn-sm", OnClick: uploadBanner}),
+				ui.ActionButton(ui.ActionButtonProps{
+					Label:    uistate.T("themeEd.removeBanner"),
+					Kind:     ui.ActionQuiet,
+					Class:    "btn-sm",
+					Disabled: banner.Get().None(),
+					OnClick: func() {
+						bannerMsg.Set("")
+						setBanner(theme.Banner{})
+					},
+				}),
+			),
+			P(css.Class(tw.Text12, tw.TextDim), uistate.T("themeEd.imageFormats")),
+			If(bannerMsg.Get() != "", ui.Callout(ui.CalloutProps{Tone: ui.CalloutWarn, Body: Span(bannerMsg.Get())})),
 		),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("themeEd.fontUI")),
-			Select(css.Class("set-input"), Attr("aria-label", uistate.T("themeEd.fontUI")), OnChange(onFontUI), themeFontOptions(t.FontUI, fonts.Get())),
-		),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("themeEd.fontDisplay")),
-			Select(css.Class("set-input"), Attr("aria-label", uistate.T("themeEd.fontDisplay")), OnChange(onFontDisplay), themeFontOptions(t.FontDisplay, fonts.Get())),
-		),
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2, tw.Py1),
-			themeDataBtn(uistate.T("themeEd.uploadFont"), false, uploadFont),
-			Span(css.Class("muted", tw.TextXs), uistate.T("themeEd.fontFormats")),
-		),
-		If(fontMsg.Get() != "", P(css.Class(tw.TextXs), Style(map[string]string{"color": "#d8716f"}), fontMsg.Get())),
-		If(len(fontRows) > 0, Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1, tw.Py1), fontRows)),
-		ui.Segmented(ui.SegmentedProps{
-			Label:    uistate.T("themeEd.density"), // C318: name the radiogroup
-			Options:  []ui.SegOption{{Value: string(theme.Comfortable), Label: uistate.T("themeEd.densityComfortable")}, {Value: string(theme.Compact), Label: uistate.T("themeEd.densityCompact")}},
-			Selected: string(t.Density),
-			OnSelect: func(v string) {
-				nt := t
-				nt.Density = theme.Density(v)
-				apply(nt)
-			},
-		}),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("themeEd.iconWeight")),
-			ui.Segmented(ui.SegmentedProps{
-				Label:    uistate.T("themeEd.iconWeight"), // C318: name the radiogroup
-				Options:  []ui.SegOption{{Value: "1.2", Label: uistate.T("themeEd.iconThin")}, {Value: "1.6", Label: uistate.T("themeEd.iconRegular")}, {Value: "2.2", Label: uistate.T("themeEd.iconBold")}},
-				Selected: strconv.FormatFloat(t.IconStroke, 'g', -1, 64),
-				OnSelect: func(v string) {
-					if f, err := strconv.ParseFloat(v, 64); err == nil {
-						nt := t
-						nt.IconStroke = f
-						apply(nt)
-					}
-				},
-			}),
-		),
+	})
 
-		Div(css.Class("set-label", tw.Mt2), uistate.T("themeEd.banner")),
-		P(css.Class("muted", tw.TextXs), uistate.T("themeEd.bannerLede")),
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.Py1), bannerBtns),
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2, tw.Py1),
-			themeDataBtn(uistate.T("themeEd.uploadImage"), false, uploadBanner),
-			themeDataBtn(uistate.T("themeEd.removeBanner"), false, func() {
-				bannerMsg.Set("")
-				setBanner(theme.Banner{})
-			}),
-			Span(css.Class("muted", tw.TextXs), uistate.T("themeEd.imageFormats")),
+	backupCard := ui.Card(ui.CardProps{
+		TestID: "appearance-backup-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.backupCardTitle")),
 		),
-		If(!banner.Get().None(), P(css.Class("muted", tw.TextXs), uistate.T("themeEd.showing", banner.Get().Name))),
-		If(bannerMsg.Get() != "", P(css.Class(tw.TextXs), Style(map[string]string{"color": "#d8716f"}), bannerMsg.Get())),
-
-		validationNode,
-
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.Py1, tw.Mt2),
-			themeDataBtn(uistate.T("themeEd.export"), false, func() {
-				if b, err := t.ToJSON(); err == nil {
-					browser.DownloadBytes("cashflux-theme.json", "application/json", b)
-				}
-			}),
-			themeDataBtn(uistate.T("themeEd.import"), false, func() {
-				browser.PickFile(".json", func(data []byte) {
-					next, err := theme.FromJSON(data)
-					if err != nil {
-						importMsg.Set(uistate.T("themeEd.badImport"))
-						return
-					}
-					importMsg.Set("")
-					apply(next)
-				})
-			}),
-			themeDataBtn(uistate.T("themeEd.reset"), false, func() {
-				importMsg.Set("")
-				// Clear the pinned theme rather than apply()-persisting a snapshot
-				// of the default: a snapshot stays pinned to THIS moment's mode
-				// forever, leaving the Mode control writing prefs nothing reads.
-				uistate.ClearTheme()
-				def := uistate.DefaultTheme()
-				uistate.ApplyTheme(def)
-				cur.Set(def)
-				uistate.BumpDataRevision()
-			}),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
+			ui.SettingList(
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("app1.exportTitle"),
+					Description: uistate.T("app1.exportDesc"),
+					Action: Fragment(
+						ui.ActionButton(ui.ActionButtonProps{
+							Label: uistate.T("themeEd.export"),
+							Kind:  ui.ActionQuiet,
+							Class: "btn-sm",
+							OnClick: func() {
+								if b, err := t.ToJSON(); err == nil {
+									browser.DownloadBytes("cashflux-theme.json", "application/json", b)
+								}
+							},
+						}),
+						ui.ActionButton(ui.ActionButtonProps{
+							Label: uistate.T("themeEd.import"),
+							Kind:  ui.ActionQuiet,
+							Class: "btn-sm",
+							OnClick: func() {
+								browser.PickFile(".json", func(data []byte) {
+									next, err := theme.FromJSON(data)
+									if err != nil {
+										importMsg.Set(uistate.T("themeEd.badImport"))
+										return
+									}
+									importMsg.Set("")
+									apply(next)
+								})
+							},
+						}),
+					),
+				}),
+				ui.SettingRow(ui.SettingRowProps{
+					Title:       uistate.T("app1.resetTitle"),
+					Description: uistate.T("app1.resetDesc"),
+					Action: ui.ActionButton(ui.ActionButtonProps{
+						Label: uistate.T("themeEd.reset"),
+						Kind:  ui.ActionQuiet,
+						Class: "btn-sm",
+						OnClick: func() {
+							importMsg.Set("")
+							uistate.ClearTheme()
+							def := uistate.DefaultTheme()
+							uistate.ApplyTheme(def)
+							cur.Set(def)
+							uistate.BumpDataRevision()
+						},
+					}),
+				}),
+			),
+			If(importMsg.Get() != "", ui.Callout(ui.CalloutProps{Tone: ui.CalloutWarn, Body: Span(importMsg.Get())})),
 		),
-		If(importMsg.Get() != "", P(css.Class(tw.TextXs, tw.Mt1), Style(map[string]string{"color": "#d8716f"}), importMsg.Get())),
+	})
+
+	return Div(css.Class("theme-editor", tw.Flex, tw.FlexCol, tw.Gap4),
+		Div(css.Class("card-grid-2"),
+			presetsColorsCard,
+			typographyCard,
+		),
+		Div(css.Class("card-grid-2"),
+			bannerCard,
+			backupCard,
+		),
 	)
 }
 
 // curatedFonts are the font families offered for the UI and display fonts.
-// Proper family names (Inter, Fraunces) are identifiers; the generic labels
-// carry i18n keys resolved at render time.
 var curatedFonts = []struct{ value, labelKey string }{
 	{"Inter", ""},
 	{"Fraunces", ""},
@@ -381,26 +484,6 @@ func themeFontFamilyFromName(name string) string {
 	return base
 }
 
-// themePresetBtnProps configures a preset-apply button.
-type themePresetBtnProps struct {
-	Theme  theme.Theme
-	OnPick func(theme.Theme)
-}
-
-// themePresetBtn applies a built-in preset when clicked. Own component so its
-// click hook is stable even though presets render in a loop.
-func themePresetBtn(props themePresetBtnProps) uic.Node {
-	return Button(css.Class("btn"), Type("button"),
-		Title(uistate.T("themeEd.usePreset", props.Theme.Name)),
-		OnClick(func() {
-			if props.OnPick != nil {
-				props.OnPick(props.Theme)
-			}
-		}),
-		props.Theme.Name,
-	)
-}
-
 // themeFontRowProps configures one uploaded-font row with a remove control.
 type themeFontRowProps struct {
 	Family   string
@@ -412,17 +495,18 @@ type themeFontRowProps struct {
 func themeFontRow(props themeFontRowProps) uic.Node {
 	return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.TextXs),
 		Span(css.Class("muted", tw.Truncate), props.Family),
-		Button(css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap1), Type("button"),
-			Attr("aria-label", uistate.T("themeEd.removeFamily", props.Family)),
-			Title(uistate.T("themeEd.removeFamily", props.Family)),
-			OnClick(func() {
+		ui.ActionButton(ui.ActionButtonProps{
+			Label:     uistate.T("themeEd.remove"),
+			Kind:      ui.ActionQuiet,
+			Class:     "btn-sm",
+			AriaLabel: uistate.T("themeEd.removeFamily", props.Family),
+			Title:     uistate.T("themeEd.removeFamily", props.Family),
+			OnClick: func() {
 				if props.OnRemove != nil {
 					props.OnRemove(props.Family)
 				}
-			}),
-			ui.Icon(icon.Close, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
-			Span(uistate.T("themeEd.remove")),
-		),
+			},
+		}),
 	)
 }
 
@@ -434,8 +518,9 @@ type themeColorFieldProps struct {
 	OnSet func(field, hex string)
 }
 
-// themeColorField renders a labeled native color picker for one design token.
-// Own component so each input's change hook is stable across the field list.
+// themeColorField renders a labeled native color picker inside a structured
+// dark swatch pill showing label + hex value. Own component so each input's
+// change hook stays stable across the field list.
 func themeColorField(props themeColorFieldProps) uic.Node {
 	on := uic.UseEvent(func(e uic.Event) {
 		if props.OnSet != nil {
@@ -446,37 +531,11 @@ func themeColorField(props themeColorFieldProps) uic.Node {
 	if val == "" {
 		val = "#000000"
 	}
-	return Label(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.TextXs),
-		Input(Type("color"), Style(map[string]string{"width": "2rem", "height": "1.6rem", "padding": "0", "border": "none", "background": "none"}), Attr("aria-label", props.Label), Value(val), OnChange(on)),
-		Span(css.Class("muted"), props.Label),
-	)
-}
-
-// themeDataBtnProps configures a data-action button used by the theme editor.
-type themeDataBtnProps struct {
-	Label   string
-	Danger  bool
-	OnClick func()
-}
-
-// themeDataBtn renders a data-action button. Own component so each click hook
-// stays stable across the button list.
-func themeDataBtn(label string, danger bool, onClick func()) uic.Node {
-	return uic.CreateElement(themeDataButton, themeDataBtnProps{Label: label, Danger: danger, OnClick: onClick})
-}
-
-func themeDataButton(props themeDataBtnProps) uic.Node {
-	cls := "data-btn"
-	if props.Danger {
-		cls += " data-btn-danger"
-	}
-	onClick := props.OnClick
-	return Button(css.Class(cls), Type("button"),
-		OnClick(func() {
-			if onClick != nil {
-				onClick()
-			}
-		}),
-		props.Label,
+	return Label(css.Class("theme-color-item"),
+		Input(css.Class("theme-color-swatch"), Type("color"), Attr("aria-label", props.Label), Value(val), OnChange(on)),
+		Span(css.Class("theme-color-meta"),
+			Span(css.Class("theme-color-name"), props.Label),
+			Span(css.Class("theme-color-hex"), val),
+		),
 	)
 }

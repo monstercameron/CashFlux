@@ -98,17 +98,30 @@ func useCloudDevices(pr prefs.Prefs, signedIn bool) cloudDevicesProps {
 }
 
 func cloudDevicesView(p cloudDevicesProps) uic.Node {
-	return Section(css.Class(cloudSectionRules()), Attr("data-testid", "cloud-devices"),
-		H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("devices.title")),
-		If(p.Phase == cloudDevicesLoading, P(Attr("role", "status"), uistate.T("devices.loading"))),
-		If(p.Phase == cloudDevicesFailed, Fragment(
-			P(Attr("role", "alert"), uistate.T("cloud1.devicesFailed")),
-			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.retry"), TestID: "cloud-devices-retry", OnClick: p.OnRetry}))),
-		If(p.Phase == cloudDevicesReady && len(p.Devices) == 0, P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.noDevices"))),
-		Ul(css.Class(tw.Flex, tw.FlexCol, tw.Gap3), MapKeyed(p.Devices, func(d backendrpc.DeviceSession) any { return d.FamilyID }, func(d backendrpc.DeviceSession) uic.Node {
-			return uic.CreateElement(cloudDeviceView, cloudDeviceProps{Device: d, OnRevoke: p.OnRevoke})
-		})),
-	)
+	var countBadge uic.Node
+	if p.Phase == cloudDevicesReady && len(p.Devices) > 0 {
+		countBadge = uiw.Pill(uiw.PillProps{Label: uistate.T("cloud1.devicesCount", len(p.Devices)), Tone: uiw.PillNeutral})
+	}
+	return uiw.Card(uiw.CardProps{
+		TestID: "cloud-devices",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("devices.title")),
+			countBadge,
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			If(p.Phase == cloudDevicesLoading, P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), uistate.T("devices.loading"))),
+			If(p.Phase == cloudDevicesFailed, uiw.Callout(uiw.CalloutProps{
+				Tone:   uiw.CalloutDanger,
+				Live:   uiw.CalloutLiveAlert,
+				Body:   Span(uistate.T("cloud1.devicesFailed")),
+				Action: uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.retry"), TestID: "cloud-devices-retry", OnClick: p.OnRetry}),
+			})),
+			If(p.Phase == cloudDevicesReady && len(p.Devices) == 0, P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.noDevices"))),
+			If(len(p.Devices) > 0, Ul(css.Class("setting-rows"), MapKeyed(p.Devices, func(d backendrpc.DeviceSession) any { return d.FamilyID }, func(d backendrpc.DeviceSession) uic.Node {
+				return uic.CreateElement(cloudDeviceView, cloudDeviceProps{Device: d, OnRevoke: p.OnRevoke})
+			}))),
+		),
+	})
 }
 
 type cloudDeviceProps struct {
@@ -122,9 +135,14 @@ func cloudDeviceView(p cloudDeviceProps) uic.Node {
 	if name == "" {
 		name = uistate.T("cloud1.unnamedDevice")
 	}
-	return Li(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.ItemsCenter),
-		Span(css.Class(tw.Text14), name),
-		If(d.Current, uiw.Pill(uiw.PillProps{Label: uistate.T("devices.current"), Tone: uiw.PillAccent})),
-		If(!d.Current, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.revokeDevice", name), TestID: "cloud-revoke-" + d.FamilyID, OnClick: func() { p.OnRevoke(d) }})),
+	var action uic.Node
+	if d.Current {
+		action = uiw.Pill(uiw.PillProps{Label: uistate.T("devices.current"), Tone: uiw.PillAccent})
+	} else {
+		action = uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.revokeDevice", name), TestID: "cloud-revoke-" + d.FamilyID, OnClick: func() { p.OnRevoke(d) }})
+	}
+	return Li(css.Class("setting-row"),
+		Div(css.Class("setting-row-main"), Div(css.Class("setting-row-title"), name)),
+		Div(css.Class("setting-row-action"), action),
 	)
 }

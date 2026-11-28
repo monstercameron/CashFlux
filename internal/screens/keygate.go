@@ -47,5 +47,9 @@ func AIKeyConfigured() bool {
 	if app == nil {
 		return false
 	}
-	return app.Settings().OpenAIKey != "" || uistate.BackendAIActive(uistate.LoadPrefs().Normalize())
+	pr := uistate.LoadPrefs().Normalize()
+	if pr.AIDisabled {
+		return false
+	}
+	return app.Settings().OpenAIKey != "" || uistate.BackendAIActive(pr)
 }

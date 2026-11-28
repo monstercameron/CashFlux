@@ -205,10 +205,28 @@ func Run() {
 	for _, route := range screens.All() {
 		route := route // capture per iteration
 		r.Register(uistate.RoutePath(route.Path), func(router.Attrs) *router.Element {
+			activePath := route.Path
+			contentKey := ""
+			if route.Path == "/assistant" || route.Path == "/insights" || route.Path == "/smart" {
+				activePath = "/assistant"
+				contentKey = "/assistant"
+				if route.Path == "/insights" {
+					screens.SyncAssistantTab(uistate.AssistantTabInsights)
+				} else if route.Path == "/smart" {
+					screens.SyncAssistantTab(uistate.AssistantTabAutomations)
+				} else {
+					screens.SyncAssistantTab(uistate.AssistantTabAsk)
+				}
+			} else if route.Path == "/notifications" {
+				activePath = "/notifications"
+				contentKey = "/notifications"
+				screens.SyncNotifyView("live")
+			}
 			content := ui.CreateElement(Shell, ShellProps{
 				Title:      uistate.T(route.Title),
 				Subtitle:   uistate.T(route.Subtitle),
-				ActivePath: route.Path,
+				ActivePath: activePath,
+				ContentKey: contentKey,
 				View:       route.View,
 			})
 			return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
@@ -234,27 +252,53 @@ func Run() {
 		})
 		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
 	})
-	// Settings tabs are real, bookmarkable URLs ("/settings/cloud", etc.) rather
-	// than a one-shot in-memory deep-link var: one pattern route, same reasoning
-	// as "/p/:slug" above — SettingsScreen reads the live tab itself
-	// (liveSettingsTab) rather than a captured param, for the identical reason.
-	// ActivePath stays the bare "/settings" (not "/settings/"+tab): Shell's
-	// WithKey call (shell.go) uses ActivePath as the View subtree's remount
-	// key, and Sidebar/TopBar use it for highlighting/breadcrumb — a constant
-	// value there keeps the rail correctly showing "Settings" active on every
-	// tab and avoids remounting the WHOLE chrome (not just the content) on
-	// every tab switch. ContentKey carries the PER-TAB key instead, so only
-	// the settings body itself remounts (confirmed live: without a
-	// tab-varying key somewhere, the URL updated on every click but the
-	// rendered content silently froze after the first tab switch — the
-	// reconciler needs a changed key to know the content actually changed).
+	// Notifications tabs are real, bookmarkable URLs ("/notifications/needs",
+	// "/notifications/watching", "/notifications/history"). ActivePath and
+	// ContentKey both stay "/notifications" so Shell keeps notifSurfaceShell and
+	// its sliding ui.TabStrip mounted across tab switches while SyncNotifyView
+	// drives the reactive tab state and keyed panel transition below the strip.
+	r.Register(uistate.RoutePath("/notifications/:tab"), func(attrs router.Attrs) *router.Element {
+		tab, _ := attrs["tab"].(string)
+		screens.SyncNotifyView(tab)
+		content := ui.CreateElement(Shell, ShellProps{
+			Title:      uistate.T("nav.notifications"),
+			Subtitle:   uistate.T("screen.notificationsSub"),
+			ActivePath: "/notifications",
+			ContentKey: "/notifications",
+			View:       screens.NotificationCenter,
+		})
+		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
+	})
+	// Assistant tabs are real, bookmarkable URLs ("/assistant/ask",
+	// "/assistant/insights", "/assistant/automations"). ActivePath and ContentKey
+	// stay "/assistant" so Shell keeps AssistantHub and its sliding ui.TabStrip
+	// mounted across tab switches while SyncAssistantTab drives the reactive tab
+	// state and keyed panel transition below the strip.
+	r.Register(uistate.RoutePath("/assistant/:tab"), func(attrs router.Attrs) *router.Element {
+		tab, _ := attrs["tab"].(string)
+		screens.SyncAssistantTab(tab)
+		content := ui.CreateElement(Shell, ShellProps{
+			Title:      uistate.T("nav.assistant"),
+			Subtitle:   uistate.T("screen.assistantSub"),
+			ActivePath: "/assistant",
+			ContentKey: "/assistant",
+			View:       screens.Assistant,
+		})
+		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
+	})
+	// Settings tabs are real, bookmarkable URLs ("/settings/cloud", etc.).
+	// ActivePath and ContentKey both stay "/settings" so Shell keeps
+	// globalSettingsForm (and its sticky tab strip + sliding .seg-pill
+	// highlighter) mounted across tab switches while syncSettingsTab drives the
+	// reactive tab change and keyed pane transition below the strip.
 	r.Register(uistate.RoutePath("/settings/:tab"), func(attrs router.Attrs) *router.Element {
 		tab, _ := attrs["tab"].(string)
+		syncSettingsTab(tab)
 		content := ui.CreateElement(Shell, ShellProps{
 			Title:      uistate.T("nav.settings"),
 			Subtitle:   uistate.T("screen.settingsSub"),
 			ActivePath: "/settings",
-			ContentKey: "/settings/" + tab,
+			ContentKey: "/settings",
 			View:       func() ui.Node { return screens.SettingsScreen() },
 		})
 		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})

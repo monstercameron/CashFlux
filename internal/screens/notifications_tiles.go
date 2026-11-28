@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/notificationview"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
-	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -21,25 +20,77 @@ import (
 
 type notifProps struct{ App *appstate.App }
 
+const notifFeedPreviewLimit = 12
+
+// notifHeroTitle resolves the pure-Go HeroModel headline key into plain English.
+func notifHeroTitle(m notificationview.HeroModel) string {
+	switch m.TitleKey {
+	case "notifRedesign.heroCriticalTitle",
+		"notifRedesign.heroWarningTitle",
+		"notifRedesign.heroActiveTitle",
+		"notifRedesign.heroWatchingTitle":
+		return uistate.T(m.TitleKey, m.TitleCount)
+	default:
+		return uistate.T(m.TitleKey)
+	}
+}
+
+func notifStatusHeroTone(tone string) string {
+	switch tone {
+	case notificationview.HeroDanger:
+		return uiw.StatusHeroDanger
+	case notificationview.HeroWarn:
+		return uiw.StatusHeroWarn
+	case notificationview.HeroPositive:
+		return uiw.StatusHeroPositive
+	case notificationview.HeroAccent:
+		return uiw.StatusHeroAccent
+	default:
+		return uiw.StatusHeroNeutral
+	}
+}
+
+func notifPipelineTone(tone string) string {
+	switch tone {
+	case notificationview.NodeDanger:
+		return uiw.PipelineDanger
+	case notificationview.NodeWarn:
+		return uiw.PipelineWarn
+	case notificationview.NodePositive:
+		return uiw.PipelinePositive
+	case notificationview.NodeAccent:
+		return uiw.PipelineAccent
+	default:
+		return uiw.PipelineNeutral
+	}
+}
+
 // --- notif-summary ---------------------------------------------------------------
 
-// notifSummaryWidget is the headline tile: a hero alert count + a severity breakdown +
-// the "N new since your last visit" catch-up. It stamps last-seen for the next
-// visit without changing individual read states. Renders
-// nothing when the feed is empty (the list tile owns the empty state).
+// notifSummaryWidget renders the redesigned StatusHero + 3-node Pipeline +
+// separated bulk-action row and filter ControlStrip for the active triage
+// bucket (Needs you or Watching). It stamps last-seen once on mount without
+// altering individual read states.
 func notifSummaryWidget(props notifProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	feedAtom := uistate.UseNotifyFeed()
 	feed := feedAtom.Get()
 	now := time.Now().Unix()
-	// The summary reflects the active triage bucket (Needs you / Watching), after
-	// dedupe — so its hero count is "what needs you", not every alert ever fired.
-	view := UseNotifyView().Get()
+
+	view := liveNotifyTab(UseNotifyView().Get())
 	filter := uistate.UseNotifyFilter()
 	memberFilter := uistate.UseNotifyMemberFilter()
-	bucket := notificationview.Select(feed, now, notificationview.Filter{View: view})
+
+	needsBucket := notificationview.Select(feed, now, notificationview.Filter{View: notificationview.ViewNeeds})
+	watchingBucket := notificationview.Select(feed, now, notificationview.Filter{View: notificationview.ViewWatching})
+	bucket := needsBucket
+	if view == notificationview.ViewWatching {
+		bucket = watchingBucket
+	}
+
 	visible := bucket
-	if memberID := memberFilter.Get(); memberID != "" {
+	memberID := memberFilter.Get()
+	if memberID != "" {
 		visible = make([]uistate.FeedItem, 0, len(bucket))
 		for _, item := range bucket {
 			if item.MatchesMemberFilter(memberID) {
@@ -48,32 +99,19 @@ func notifSummaryWidget(props notifProps) ui.Node {
 		}
 	}
 
-	// Session-stable baseline: captured once on first mount so the catch-up count doesn't
-	// vanish when the open-effect stamps last-seen = now.
+	// Session-stable baseline: captured once on first mount so the catch-up
+	// badge doesn't vanish when the open-effect stamps last-seen = now.
 	initialSeen := ui.UseMemo(loadLastSeen, "notif-summary-seen-init")
 	seen := ui.UseState(initialSeen)
 	counts := notificationview.Count(visible, seen.Get())
 	newCount, unread := counts.New, counts.Unread
 	crit, warn, info := counts.Critical, counts.Warning, counts.Info
 
-	// Record last-seen for the next visit (feeds the bell badge and the catch-up
-	// line). Opening the center no longer bulk-marks the inbox read — QA CF-04:
-	// following ONE notification flipped all 16 to read and destroyed the unread
-	// triage state. Read state now changes per item (open/mark-read) only; the
-	// bell badge calms via this stamp instead.
 	ui.UseEffect(func() func() {
 		saveLastSeen(now)
 		return nil
 	}, "notif-open-once")
 
-	subLabel := uistate.T("notifications.allRead")
-	if unread > 0 {
-		subLabel = uistate.T("notifications.unreadCount", unread)
-	}
-
-	// The severity chips ARE the filter: clicking one narrows the feed to that tier,
-	// clicking "All" (or the active chip again) resets. This unifies the severity
-	// breakdown with the control that used to live in a separate, near-empty strip.
 	f := filter.Get()
 	pick := func(sev string) func() { return func() { filter.Set(sev) } }
 	toggle := func(sev string) func() {
@@ -86,35 +124,7 @@ func notifSummaryWidget(props notifProps) ui.Node {
 		}
 	}
 
-	chips := []ui.Node{
-		ui.CreateElement(notifSevChip, notifSevChipProps{
-			Kind: "all", Label: uistate.T("notifications.filterAll"), Count: -1,
-			Active: f == "", OnPick: pick(""),
-		}),
-	}
-	if crit > 0 {
-		chips = append(chips, ui.CreateElement(notifSevChip, notifSevChipProps{
-			Kind: "sev-critical", Label: notifySeverityLabel("critical"), Count: crit,
-			Active: f == "critical", OnPick: toggle("critical"),
-		}))
-	}
-	if warn > 0 {
-		chips = append(chips, ui.CreateElement(notifSevChip, notifSevChipProps{
-			Kind: "sev-warning", Label: notifySeverityLabel("warning"), Count: warn,
-			Active: f == "warning", OnPick: toggle("warning"),
-		}))
-	}
-	if info > 0 {
-		chips = append(chips, ui.CreateElement(notifSevChip, notifSevChipProps{
-			Kind: "sev-info", Label: notifySeverityLabel("info"), Count: info,
-			Active: f == "info", OnPick: toggle("info"),
-		}))
-	}
-
-	// Mark all read is the safe bulk action (Clear all deletes — materially
-	// different, so both exist; 2026-07-18 assessment): flips every visible
-	// item to read without touching the log.
-	markAllRead := ui.UseEvent(Prevent(func() {
+	doMarkAllRead := func() {
 		items := feedAtom.Get()
 		next := make([]uistate.FeedItem, len(items))
 		copy(next, items)
@@ -123,13 +133,9 @@ func notifSummaryWidget(props notifProps) ui.Node {
 		}
 		feedAtom.Set(next)
 		uistate.PersistNotifyFeed(next)
-	}))
-	// A visible path to the alert rules — the mobile row menu had one, the
-	// desktop page didn't.
-	openAlertSettings := ui.UseEvent(Prevent(func() { uistate.OpenGlobalSettingsAt("alerts") }))
-	// Clear all is destructive and sits beside the (non-destructive) filter chips,
-	// so it confirms first (#75) — one accidental tap shouldn't wipe the triage log.
-	clearAll := ui.UseEvent(Prevent(func() {
+	}
+	doOpenAlertSettings := func() { uistate.OpenGlobalSettingsAt("alerts") }
+	doClearAll := func() {
 		n := len(feedAtom.Get())
 		uistate.ConfirmModalLabeled(uistate.T("notifications.clearAllConfirm", n),
 			uistate.T("notifications.clearAll"), true, func(ok bool) {
@@ -140,84 +146,199 @@ func notifSummaryWidget(props notifProps) ui.Node {
 				uistate.PersistNotifyFeed(nil)
 				uistate.PostNotice(uistate.T("notifications.clearedNotice"), false)
 			})
-	}))
-
-	// Keep subscriptions and action hooks stable when the last alert disappears.
-	if len(bucket) == 0 {
-		return Fragment()
 	}
 
-	var catchUp ui.Node = Fragment()
+	heroModel := notificationview.BuildHeroModel(notificationview.HeroInput{
+		View:          view,
+		Total:         len(visible),
+		Counts:        counts,
+		NeedsCount:    len(needsBucket),
+		WatchingCount: len(watchingBucket),
+	})
+
+	var heroPills []ui.Node
+	if len(visible) > 0 {
+		if unread > 0 {
+			heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+				Label: uistate.T("notifications.unreadCount", unread),
+				Tone:  uiw.PillAccent,
+			}))
+		} else {
+			heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+				Label: uistate.T("notifications.allRead"),
+				Tone:  uiw.PillPositive,
+			}))
+		}
+	}
 	if newCount > 0 && seen.Get() > 0 {
 		label := uistate.T("notifications.sinceLastVisitOne")
 		if newCount > 1 {
 			label = uistate.T("notifications.sinceLastVisit", newCount)
 		}
-		catchUp = Div(css.Class("notif-catchup"), Attr("role", "status"), Attr("aria-live", "polite"),
-			Span(css.Class("notif-catchup-dot")),
-			Span(css.Class("notif-catchup-text"), label))
+		heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+			Label:  label,
+			Tone:   uiw.PillAttention,
+			TestID: "notif-catchup-pill",
+		}))
 	}
 
-	filtersArgs := []any{css.Class("notif-summary-filters"), Attr("role", "group"),
-		Attr("aria-label", uistate.T("notifications.showLabel"))}
-	for _, c := range chips {
-		filtersArgs = append(filtersArgs, c)
+	// Primary hero action: when critical items exist, "Review critical (N)" is
+	// the single primary CTA; otherwise promote "Mark all read" when unread > 0;
+	// when caught up, surface "Alert settings" quietly.
+	markAllInHero := false
+	settingsInHero := false
+	var heroAction ui.Node
+	switch {
+	case crit > 0:
+		heroAction = ui.CreateElement(notifReviewCriticalBtn, notifSevChipProps{
+			Count: crit, Active: f == "critical", OnPick: pick("critical"),
+		})
+	case unread > 0:
+		markAllInHero = true
+		heroAction = uiw.ActionButton(uiw.ActionButtonProps{
+			Label:     uistate.T("notifications.markAllRead"),
+			AriaLabel: uistate.T("notifications.markAllReadAria"),
+			TestID:    "notif-mark-all-read",
+			Kind:      uiw.ActionPrimary,
+			Class:     "btn-sm",
+			OnClick:   doMarkAllRead,
+		})
+	default:
+		settingsInHero = true
+		heroAction = uiw.ActionButton(uiw.ActionButtonProps{
+			Label:     uistate.T("notifications.alertSettings"),
+			AriaLabel: uistate.T("notifications.alertSettings"),
+			TestID:    "notif-alert-settings",
+			Kind:      uiw.ActionQuiet,
+			Class:     "btn-sm",
+			OnClick:   doOpenAlertSettings,
+		})
 	}
 
-	members := props.App.Members()
-	body := Div(css.Class("notif-summary"),
-		Div(css.Class("notif-summary-lead"),
-			Span(css.Class("notif-summary-count"), fmt.Sprintf("%d", len(visible))),
-			Span(css.Class("notif-summary-label"),
-				Span(css.Class("notif-summary-word"), uistate.T("notifications.alertsWord")),
-				Span(css.Class("notif-summary-sub"), subLabel)),
-		),
-		Div(css.Class("notif-summary-actions"),
-			// 2026-07-17 audit: when critical alerts exist, "Review critical" is the
-			// page's ONE primary action — everything else (filters, clear) is secondary.
-			If(crit > 0, ui.CreateElement(notifReviewCriticalBtn, notifSevChipProps{
-				Count: crit, Active: f == "critical", OnPick: pick("critical"),
-			})),
-			Div(filtersArgs...),
-			// C407: the member lens, beside the severity chips. Only shown in a
-			// household with more than one member — a select with a single option
-			// is a control that cannot change anything.
-			ui.If(len(members) >= 2, func() ui.Node {
-				return ui.CreateElement(notifMemberLens, notifMemberLensProps{
-					Members:  members,
-					Selected: memberFilter.Get(),
-					OnPick:   func(id string) { memberFilter.Set(id) },
-				})
-			}),
-			// Safe, non-destructive bulk actions grouped together (Mark all read +
-			// Alert settings). The destructive Clear all is deliberately split out of
-			// this group — see below — so a wipe isn't one slip away from "Mark all read".
-			Div(css.Class("notif-summary-safe"),
-				If(unread > 0, Button(css.Class("notif-clear"), Type("button"), Attr("data-testid", "notif-mark-all-read"),
-					Attr("aria-label", uistate.T("notifications.markAllReadAria")), OnClick(markAllRead),
-					Text(uistate.T("notifications.markAllRead")))),
-				Button(css.Class("notif-clear"), Type("button"), Attr("data-testid", "notif-alert-settings"),
-					Attr("aria-label", uistate.T("notifications.alertSettings")), OnClick(openAlertSettings),
-					Text(uistate.T("notifications.alertSettings"))),
-			),
-			// Destructive: pushed to the trailing edge, set off by a hairline, and
-			// styled as a danger action so it never reads as just another chip.
-			Span(css.Class("notif-summary-divider"), Attr("aria-hidden", "true")),
-			Button(css.Class("notif-clear notif-clear-danger"), Type("button"), Attr("data-testid", "notif-clear-all"),
-				Attr("aria-label", uistate.T("notifications.clearAllAria")), OnClick(clearAll),
-				Text(uistate.T("notifications.clearAll"))),
-		),
-		catchUp,
-	)
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "notif-summary", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
+	pipelineNodes := make([]uiw.PipelineNode, 0, len(heroModel.Nodes))
+	for _, slot := range heroModel.Nodes {
+		pipelineNodes = append(pipelineNodes, uiw.PipelineNode{
+			Label:  uistate.T(slot.LabelKey),
+			Value:  fmt.Sprintf("%d", slot.Count),
+			Detail: uistate.T(slot.DetailKey),
+			Tone:   notifPipelineTone(slot.Tone),
+		})
+	}
+	pipeline := uiw.Pipeline(uiw.PipelineProps{
+		AriaLabel: uistate.T("notifRedesign.pipelineAria"),
+		TestID:    "notif-hero-pipeline",
+		Nodes:     pipelineNodes,
 	})
+
+	// Secondary bulk actions sit in a calm, separated bar under the pipeline
+	// whenever there are alerts in the bucket, keeping destructive Clear all
+	// isolated on the trailing edge.
+	var bulkBar ui.Node = Fragment()
+	if len(bucket) > 0 {
+		safeBtns := []ui.Node{}
+		if unread > 0 && !markAllInHero {
+			safeBtns = append(safeBtns, uiw.ActionButton(uiw.ActionButtonProps{
+				Label:     uistate.T("notifications.markAllRead"),
+				AriaLabel: uistate.T("notifications.markAllReadAria"),
+				TestID:    "notif-mark-all-read",
+				Kind:      uiw.ActionQuiet,
+				Class:     "btn-sm",
+				OnClick:   doMarkAllRead,
+			}))
+		}
+		if !settingsInHero {
+			safeBtns = append(safeBtns, uiw.ActionButton(uiw.ActionButtonProps{
+				Label:     uistate.T("notifications.alertSettings"),
+				AriaLabel: uistate.T("notifications.alertSettings"),
+				TestID:    "notif-alert-settings",
+				Kind:      uiw.ActionQuiet,
+				Class:     "btn-sm",
+				OnClick:   doOpenAlertSettings,
+			}))
+		}
+		bulkBar = Div(css.Class("notif-hero-bar"),
+			Div(css.Class("notif-hero-safe"), safeBtns),
+			uiw.ActionButton(uiw.ActionButtonProps{
+				Label:     uistate.T("notifications.clearAll"),
+				AriaLabel: uistate.T("notifications.clearAllAria"),
+				TestID:    "notif-clear-all",
+				Kind:      uiw.ActionDanger,
+				Class:     "btn-sm",
+				OnClick:   doClearAll,
+			}),
+		)
+	}
+
+	hero := uiw.StatusHero(uiw.StatusHeroProps{
+		Tone:     notifStatusHeroTone(heroModel.Tone),
+		Title:    notifHeroTitle(heroModel),
+		Subtitle: uistate.T(heroModel.SubtitleKey),
+		Pills:    heroPills,
+		Action:   heroAction,
+		Footer:   Fragment(pipeline, bulkBar),
+		TestID:   "notif-hero",
+	})
+
+	// Keep the filter strip cleanly separated from the StatusHero. Render it
+	// whenever the bucket has items OR a member lens is active (so the user can
+	// always reset an empty member lens).
+	var filterBar ui.Node = Fragment()
+	members := props.App.Members()
+	if len(bucket) > 0 || memberID != "" {
+		chips := []ui.Node{
+			ui.CreateElement(notifSevChip, notifSevChipProps{
+				Kind: "all", Label: uistate.T("notifications.filterAll"), Count: -1,
+				Active: f == "", OnPick: pick(""),
+			}),
+		}
+		if crit > 0 {
+			chips = append(chips, ui.CreateElement(notifSevChip, notifSevChipProps{
+				Kind: "sev-critical", Label: notifySeverityLabel("critical"), Count: crit,
+				Active: f == "critical", OnPick: toggle("critical"),
+			}))
+		}
+		if warn > 0 {
+			chips = append(chips, ui.CreateElement(notifSevChip, notifSevChipProps{
+				Kind: "sev-warning", Label: notifySeverityLabel("warning"), Count: warn,
+				Active: f == "warning", OnPick: toggle("warning"),
+			}))
+		}
+		if info > 0 {
+			chips = append(chips, ui.CreateElement(notifSevChip, notifSevChipProps{
+				Kind: "sev-info", Label: notifySeverityLabel("info"), Count: info,
+				Active: f == "info", OnPick: toggle("info"),
+			}))
+		}
+		filtersArgs := []any{css.Class("notif-summary-filters"), Attr("role", "group"),
+			Attr("aria-label", uistate.T("notifications.showLabel"))}
+		for _, c := range chips {
+			filtersArgs = append(filtersArgs, c)
+		}
+
+		var actions []ui.Node
+		if len(members) >= 2 {
+			actions = append(actions, ui.CreateElement(notifMemberLens, notifMemberLensProps{
+				Members:  members,
+				Selected: memberID,
+				OnPick:   func(id string) { memberFilter.Set(id) },
+			}))
+		}
+		filterBar = Div(css.Class("notif-toolbar"),
+			uiw.ControlStrip(uiw.ControlStripProps{
+				Controls: []ui.Node{Div(filtersArgs...)},
+				Actions:  actions,
+			}),
+		)
+	}
+
+	return Div(css.Class("cf-stack notif-summary-wrap"), Attr("data-testid", "notif-summary"),
+		hero,
+		filterBar,
+	)
 }
 
-// notifSevChipProps drives one interactive severity filter chip in the summary header.
-// The parent passes a plain OnPick closure; the chip owns its own event hook (never
-// registered inside the parent's chip loop — CLAUDE.md "CRITICAL gotchas").
+// notifSevChipProps drives one interactive severity filter chip in the toolbar.
+// The parent passes a plain OnPick closure; the chip owns its own event hook.
 type notifSevChipProps struct {
 	Kind   string // "all" | "sev-critical" | "sev-warning" | "sev-info"
 	Label  string
@@ -227,9 +348,7 @@ type notifSevChipProps struct {
 }
 
 // notifReviewCriticalBtn is the page's primary action while critical alerts
-// exist (2026-07-17 audit: "Review critical" outranks filters/history/clear).
-// Clicking narrows the feed to the critical tier. Own component so its click
-// hook sits at a stable position even though it renders conditionally.
+// exist. Clicking narrows the feed to the critical tier.
 func notifReviewCriticalBtn(props notifSevChipProps) ui.Node {
 	on := ui.UseEvent(Prevent(func() {
 		if props.OnPick != nil {
@@ -242,9 +361,8 @@ func notifReviewCriticalBtn(props notifSevChipProps) ui.Node {
 		uistate.T("notifications.reviewCritical", props.Count))
 }
 
-// notifSevChip renders one filter chip: a severity dot + count + label as a pressable
-// toggle. The active chip reads as selected (aria-pressed + tinted) so the header
-// doubles as the current-filter indicator.
+// notifSevChip renders one filter chip: a severity dot + count + label as a
+// pressable toggle.
 func notifSevChip(props notifSevChipProps) ui.Node {
 	on := ui.UseEvent(Prevent(func() {
 		if props.OnPick != nil {
@@ -260,7 +378,7 @@ func notifSevChip(props notifSevChipProps) ui.Node {
 		Attr("data-testid", "notif-filter-"+props.Kind),
 		OnClick(on)}
 	if props.Kind != "all" {
-		args = append(args, Span(css.Class("notif-sev-dot")))
+		args = append(args, Span(css.Class("notif-sev-dot"), Attr("aria-hidden", "true")))
 	}
 	if props.Count >= 0 {
 		args = append(args, Span(css.Class("notif-sev-n"), fmt.Sprintf("%d", props.Count)))
@@ -271,9 +389,9 @@ func notifSevChip(props notifSevChipProps) ui.Node {
 
 // --- notif-list ------------------------------------------------------------------
 
-// notifListWidget is the feed tile: the visible items, filtered by the severity strip,
-// severity-sorted (critical first, recency within a tier), each rendered as a notifyRow
-// card with a ⋯ menu. Owns the per-item mutation callbacks + the empty state.
+// notifListWidget renders the redesigned alert feed inside a shared ui.Card +
+// ui.SectionHeader, capped with ui.ExpandableList so long queues stay compact
+// and scannable while keeping all critical alerts immediately visible.
 func notifListWidget(props notifProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	feedAtom := uistate.UseNotifyFeed()
@@ -282,29 +400,32 @@ func notifListWidget(props notifProps) ui.Node {
 	pr := uistate.UsePrefs().Get()
 	feed := feedAtom.Get()
 	now := time.Now().Unix()
-	view := UseNotifyView().Get()
+	view := liveNotifyTab(UseNotifyView().Get())
+
+	bucketAll := notificationview.Select(feed, now, notificationview.Filter{View: view})
 	visible := notificationview.Select(feed, now, notificationview.Filter{
 		View: view, MemberID: memberFilter.Get(), Severity: filter.Get(),
 	})
 	uistate.SortForAttention(visible, now)
 
-	if len(feed) == 0 {
-		return notifListTile(Fragment(ui.CreateElement(notifUndoBar, struct{}{}),
-			P(css.Class("empty"), uistate.T("notifications.empty"))))
-	}
+	undoNode := ui.CreateElement(notifUndoBar, struct{}{})
+
 	if len(visible) == 0 {
-		// A severity filter that matches nothing keeps its own "none match" copy;
-		// an empty bucket with no filter gets a calm, bucket-specific line (an
-		// empty "Needs you" is a win, not a dead end).
-		msg := uistate.T("notifications.noneMatch")
-		if filter.Get() == "" {
-			if view == "watching" {
-				msg = uistate.T("notifications.watchingEmpty")
-			} else {
-				msg = uistate.T("notifications.needsClear")
-			}
+		// When a filter (severity or member) narrowed a populated bucket to 0,
+		// show a quiet callout explaining why the list is empty. When the whole
+		// bucket is empty, the positive/neutral StatusHero above already carries
+		// the calm all-clear message, so avoid duplicating a second empty card.
+		if filter.Get() != "" || memberFilter.Get() != "" {
+			return Div(css.Class("cf-stack"),
+				undoNode,
+				uiw.Callout(uiw.CalloutProps{
+					Tone:   uiw.CalloutInfo,
+					Body:   Text(uistate.T("notifications.noneMatch")),
+					TestID: "notif-empty-filtered",
+				}),
+			)
 		}
-		return notifListTile(Fragment(ui.CreateElement(notifUndoBar, struct{}{}), P(css.Class("empty"), msg)))
+		return undoNode
 	}
 
 	groups := notificationview.GroupItems(visible, notifGroupMin)
@@ -314,9 +435,6 @@ func notifListWidget(props notifProps) ui.Node {
 	buildRow := func(it uistate.FeedItem) ui.Node {
 		id := it.ID
 		isRead := it.Read
-		// A due-dated alert is stamped with its DEADLINE, not with when the
-		// generator happened to run (C345): the feed is rebuilt on boot, so every
-		// row read "just now" and the timestamps carried no information at all.
 		timeStr := relativeTime(it.At, now)
 		if timeStr == "" {
 			timeStr = pr.FormatDate(time.Unix(it.At, 0))
@@ -340,14 +458,15 @@ func notifListWidget(props notifProps) ui.Node {
 		})
 	}
 
-	rows := MapKeyed(groups,
-		func(group notificationview.Group) any { return group.Key() },
-		func(group notificationview.Group) ui.Node {
-			if group.Kind == "" {
-				return buildRow(group.Items[0])
-			}
+	rows := make([]ui.Node, 0, len(groups))
+	for _, group := range groups {
+		group := group
+		var node ui.Node
+		if group.Kind == "" {
+			node = buildRow(group.Items[0])
+		} else {
 			kind := group.Kind
-			return ui.CreateElement(notifGroupRow, notifGroupRowProps{
+			node = ui.CreateElement(notifGroupRow, notifGroupRowProps{
 				Kind: kind, Severity: group.Items[0].Severity,
 				Summary: notifyGroupSummary(kind, len(group.Items)), Count: len(group.Items),
 				Items: group.Items, RenderItem: buildRow,
@@ -355,58 +474,75 @@ func notifListWidget(props notifProps) ui.Node {
 					uistate.RemoveFeedItems(func(fi uistate.FeedItem) bool { return notificationview.Kind(fi.ID) == kind })
 				},
 			})
-		},
-	)
+		}
+		rows = append(rows, WithKey(node, group.Key()))
+	}
 
-	return notifListTile(Fragment(
-		ui.CreateElement(notifUndoBar, struct{}{}),
-		Div(css.Class("notif-list"), Attr("role", "list"), rows),
-	))
+	feedTitle := uistate.T("notifRedesign.feedTitleNeeds")
+	feedSub := uistate.T("notifRedesign.feedSubNeeds")
+	if view == notificationview.ViewWatching {
+		feedTitle = uistate.T("notifRedesign.feedTitleWatching")
+		feedSub = uistate.T("notifRedesign.feedSubWatching")
+	}
+
+	badgeLabel := fmt.Sprintf("%d", len(visible))
+	if len(visible) != len(bucketAll) && len(bucketAll) > 0 {
+		badgeLabel = uistate.T("notifRedesign.showingCount", len(visible), len(bucketAll))
+	}
+
+	feedCard := uiw.Card(uiw.CardProps{
+		Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+			Title:        feedTitle,
+			Subtitle:     feedSub,
+			HeadingLevel: 3,
+			Badge:        uiw.Pill(uiw.PillProps{Label: badgeLabel, Tone: uiw.PillNeutral}),
+		}),
+		Body: uiw.ExpandableList(uiw.ExpandableListProps{
+			Items:         rows,
+			Limit:         notifFeedPreviewLimit,
+			ShowMoreFmt:   uistate.T("notifRedesign.showMore"),
+			ShowLessLabel: uistate.T("notifRedesign.showLess"),
+			ListClass:     "notif-list",
+			TestID:        "notif-list-more",
+		}),
+	})
+
+	return Div(css.Class("cf-stack"),
+		undoNode,
+		feedCard,
+	)
 }
 
-// notifUndoBar offers the one-level undo for the most recently dismissed
-// notification — dismissal was the only feed action with no way back. Renders
-// nothing when there's nothing to restore. Own component so its click hook
-// sits at a stable position (registered before the conditional render).
+// notifUndoBar offers one-level undo for the most recently dismissed
+// notification inside a shared ui.Callout banner.
 func notifUndoBar(props struct{}) ui.Node {
-	// Subscribe to the FEED atom: dismiss/undo mutate the feed (not the data
-	// revision), and this component must re-render the moment either happens.
 	_ = uistate.UseNotifyFeed().Get()
-	undo := ui.UseEvent(Prevent(func() {
+	doUndo := func() {
 		if uistate.UndoLastFeedDismiss() {
 			uistate.PostNotice(uistate.T("notifications.undoRestored"), false)
 		}
-	}))
+	}
 	if !uistate.HasUndoableFeedDismiss() {
 		return Fragment()
 	}
-	return Div(css.Class("t-caption"), Attr("data-testid", "notif-undo-bar"),
-		Style(map[string]string{"display": "flex", "gap": "0.6rem", "align-items": "center", "margin-bottom": "0.5rem"}),
-		Span(css.Class(tw.TextDim), uistate.T("notifications.undoPrompt")),
-		Button(css.Class("btn-link"), Type("button"), Attr("data-testid", "notif-undo-dismiss"),
-			OnClick(undo), uistate.T("notifications.undoAction")),
+	return Div(css.Class("cf-reveal"), Attr("data-testid", "notif-undo-bar"),
+		uiw.Callout(uiw.CalloutProps{
+			Tone: uiw.CalloutInfo,
+			Live: uiw.CalloutLiveStatus,
+			Body: Text(uistate.T("notifications.undoPrompt")),
+			Action: uiw.ActionButton(uiw.ActionButtonProps{
+				Label:   uistate.T("notifications.undoAction"),
+				TestID:  "notif-undo-dismiss",
+				Kind:    uiw.ActionQuiet,
+				Class:   "btn-sm",
+				OnClick: doUndo,
+			}),
+		}),
 	)
-}
-
-// notifListTile wraps the list body in the standard surface-host widget shell. The
-// tile carries no heading of its own — the page title already says "Notifications",
-// and the summary header above it owns the count + filter — so the feed reads as one
-// continuous triage log rather than a card-titled-inside-a-titled-page.
-func notifListTile(body ui.Node) ui.Node {
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "notif-list", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
 }
 
 // resolveNotification performs an alert's direct resolution and dismisses it
 // (C409).
-//
-// Dismissing on success is the point: the alert existed because something needed
-// doing, and leaving it in the feed after it has been done turns the center into
-// a list of things that are already handled — which is how a feed stops being
-// read. A failure leaves the row alone and says why, because a silently
-// disappearing alert with nothing changed is the worst of both.
 func resolveNotification(feedID string, r uistate.Resolution) {
 	app := appstate.Default
 	if app == nil || !r.Resolvable() {

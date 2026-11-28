@@ -15,13 +15,9 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// NotificationCenter is the widgetized notifications surface — a thin SURFACE HOST like
-// /todo and /goals. It renders a fixed set of native tiles through the shared
-// spec/render pipeline:
-//
-//   - notif-summary (Native): alert count + interactive severity filter chips + Clear all
-//     (preserves per-item read states); hides itself when the feed is empty
-//   - notif-list    (Native): the severity-sorted feed of notifyRow cards (⋯ per item)
+// NotificationCenter is the notifications hub surface. It renders the
+// URL-driven sliding tab strip (Needs you / Watching / History) around the
+// redesigned StatusHero + Filter strip + Feed Card + Recent Wins stack.
 func NotificationCenter() ui.Node {
 	app := appstate.Default
 	if app == nil {
@@ -29,24 +25,17 @@ func NotificationCenter() ui.Node {
 	}
 	_ = uistate.UseDataRevision().Get()
 
-	rctx := widgetrender.RenderCtx{
-		App: app,
-	}
-
-	// 2026-07-17 audit: alerts outrank celebration — the prioritized feed (critical
-	// first) renders directly under the summary, and "Recent wins" moves BELOW it.
-	specs := []domain.WidgetSpec{
-		notifNativeSpec("notif-summary"),
-		notifNativeSpec("notif-list"),
-		notifNativeSpec("notif-wins"),
-	}
-
-	// Wrap the live feed in the Live/History view shell (notifications.go), which
-	// adds the two-way toggle and the persisted archive view.
+	// Wrap the live feed in the URL-driven Needs you / Watching / History tab
+	// shell (notifications.go). Alerts outrank celebration: the prioritized feed
+	// sits directly under the StatusHero, with Recent wins below it.
 	return ui.CreateElement(notifSurfaceShell, notifSurfaceShellProps{
 		App: app,
 		RenderLive: func() ui.Node {
-			return surfaceTiles(surfaceTilesProps{Class: "bento-notif", Specs: specs, Context: rctx})
+			return Div(css.Class("cf-stack"), Attr("data-testid", "notif-live-stack"),
+				ui.CreateElement(notifSummaryWidget, notifProps{App: app}),
+				ui.CreateElement(notifListWidget, notifProps{App: app}),
+				ui.CreateElement(notifWinsWidget, notifProps{App: app}),
+			)
 		},
 	})
 }

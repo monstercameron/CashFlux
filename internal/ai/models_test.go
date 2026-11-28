@@ -43,8 +43,8 @@ func TestSortAndGroupModelIDsPreservesEveryID(t *testing.T) {
 	if !reflect.DeepEqual(ids, []string{"whisper-1", "gpt-4o", "o4-mini", "gpt-5.5", "text-embedding-3-small", "custom-chat"}) {
 		t.Fatal("SortModelIDs mutated its input")
 	}
-	groups := []ModelGroup{GroupModelID("gpt-4o"), GroupModelID("o4-mini"), GroupModelID("text-embedding-3-small"), GroupModelID("custom-chat")}
-	wantGroups := []ModelGroup{ModelGroupChat, ModelGroupReasoning, ModelGroupOther, ModelGroupOther}
+	groups := []ModelGroup{GroupModelID("gpt-6.2-sol"), GroupModelID("gpt-4o"), GroupModelID("o4-mini"), GroupModelID("text-embedding-3-small"), GroupModelID("custom-chat")}
+	wantGroups := []ModelGroup{ModelGroupReasoning, ModelGroupChat, ModelGroupReasoning, ModelGroupOther, ModelGroupOther}
 	if !reflect.DeepEqual(groups, wantGroups) {
 		t.Fatalf("groups = %v, want %v", groups, wantGroups)
 	}

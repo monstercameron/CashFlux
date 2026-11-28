@@ -74,9 +74,14 @@ func BackendConnectionActive(pr prefs.Prefs) bool {
 }
 
 // BackendAIActive reports whether AI should use the authenticated server.
-// Switching AI providers never changes the separate cloud sync connection.
+// Switching AI modes never changes the separate cloud sync connection.
 func BackendAIActive(pr prefs.Prefs) bool {
-	return !pr.AIProxyDisabled && BackendConnectionActive(pr)
+	return !pr.AIDisabled && !pr.AIProxyDisabled && BackendConnectionActive(pr)
+}
+
+// AIDisabled reports whether the user explicitly turned AI off on this device.
+func AIDisabled(pr prefs.Prefs) bool {
+	return pr.AIDisabled
 }
 
 // CurrentPrefsAtom returns the preferences atom captured by a rendered

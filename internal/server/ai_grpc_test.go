@@ -23,11 +23,16 @@ import (
 
 func TestAIServiceGRPCBridgeSetKeyAndChat(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/responses" {
-			t.Fatalf("upstream path = %s", r.URL.Path)
-		}
 		if got := r.Header.Get("Authorization"); got != "Bearer sk-grpc-secret" {
 			t.Fatalf("authorization = %q", got)
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5.4-mini"},{"id":"gpt-5.5"},{"id":"gpt-4o"}]}`))
+			return
+		}
+		if r.URL.Path != "/responses" {
+			t.Fatalf("upstream path = %s", r.URL.Path)
 		}
 		raw, err := io.ReadAll(r.Body)
 		if err != nil {

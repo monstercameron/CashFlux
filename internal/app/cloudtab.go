@@ -5,13 +5,14 @@
 package app
 
 import (
+	"strconv"
 	"syscall/js"
-
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/screens"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -84,6 +85,8 @@ func CloudConnectionPane() uic.Node {
 	signedIn := uistate.Session(pr.ServerToken).Present() && !status.AuthFailed
 	protected := datasetEncryptionActive()
 	workspaceID := activeWorkspaceID()
+	serverHost := backendHost(pr.ServerURL)
+	householdName := cloudHouseholdName()
 	bump := func() { rev.Update(func(n int) int { return n + 1 }) }
 	setup := useCloudSetup(prefsAtom, status, signedIn, protected, bump)
 	connection := useCloudServer(prefsAtom, setup.Step, !hosted)
@@ -100,9 +103,9 @@ func CloudConnectionPane() uic.Node {
 		action = cloudActionProps{Label: uistate.T("cloud1.review"), TestID: "cloud-review-conflicts", OnClick: openSyncConflict}
 	case status.State == syncStateIdentityUnknown:
 		action = cloudActionProps{Label: uistate.T("cloud1.signInAgain"), TestID: "cloud-signin-again", OnClick: auth.SignOut}
-	case step == cloudProtect || status.State == "locked" || status.State == syncStateLockedDifferentPasscode:
+	case status.State == "locked" || status.State == syncStateLockedDifferentPasscode:
 		action = cloudActionProps{Label: uistate.T("cloud1.protectAction"), TestID: "sync-locked-enable-passcode", OnClick: setup.Protect}
-	case step == cloudWhere || step == cloudSignIn || step == cloudFirst:
+	case step == cloudWhere || step == cloudSignIn || step == cloudProtect || step == cloudFirst:
 		action = cloudActionProps{}
 	}
 	var statusAction uic.Node
@@ -113,30 +116,56 @@ func CloudConnectionPane() uic.Node {
 	if devices.Phase == cloudDevicesReady && len(devices.Devices) > 0 {
 		peers = uistate.T("cloud1.otherDevices", devices.OtherCount)
 	}
+	detailInHero := cloudShowDetailCallout(facts, step, status.Message)
 	protection := uic.CreateElement(cloudProtectionView, cloudProtectionProps{Protected: protected, OnProtect: setup.Protect, OnPasskey: showPasskeyManager, OnBackup: backupEverythingEncrypted})
 	where := uic.CreateElement(cloudWhereView, cloudWhereProps{Connection: connection, OnContinue: setup.Continue, Busy: setup.Busy})
 	signin := uic.CreateElement(cloudSignInView, cloudSignInProps{Connection: connection, Auth: auth, Protected: protected, OnProtect: setup.Protect})
-	first := uic.CreateElement(cloudFirstView, cloudFirstProps{Facts: facts, Busy: setup.Busy, OnStart: setup.Enable, OnRetry: setup.SyncNow})
+	first := uic.CreateElement(cloudFirstView, cloudFirstProps{Facts: facts, Household: householdName, Server: serverHost, Busy: setup.Busy, OnStart: setup.Enable, OnRetry: setup.SyncNow})
 	return Div(css.Class("cloud-tab", tw.Flex, tw.FlexCol, tw.Gap4),
-		H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("cloud1.title")),
-		uic.CreateElement(cloudStatusView, cloudStatusProps{Facts: facts, Step: step, LastSync: syncLastSyncedLabel(status.LastSyncedAt, time.Now()), Device: customSyncDeviceLabel(), Peers: peers, Action: statusAction}),
-		If(setup.Error != "", P(css.Class(tw.Text14, tw.TextDanger), Attr("role", "alert"), setup.Error)),
-		If(!hosted && status.AuthFailed && uistate.Session(pr.ServerToken).Present(), uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.clearInvalidToken"), TestID: "settings-clear-invalid-token", OnClick: auth.SignOut})),
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("cloud1.title")),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.subtitle")),
+		),
+		uic.CreateElement(cloudStatusView, cloudStatusProps{
+			Facts:    facts,
+			Step:     step,
+			LastSync: syncLastSyncedLabel(status.LastSyncedAt, time.Now()),
+			Device:   customSyncDeviceLabel(),
+			Peers:    peers,
+			Server:   serverHost,
+			Detail:   status.Message,
+			Action:   statusAction,
+		}),
+		If(setup.Error != "", uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(setup.Error)})),
+		If(!hosted && status.AuthFailed && uistate.Session(pr.ServerToken).Present(), uiw.Callout(uiw.CalloutProps{
+			Tone:   uiw.CalloutWarn,
+			Body:   Span(uistate.T("cloud1.identityHint")),
+			Action: uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.clearInvalidToken"), TestID: "settings-clear-invalid-token", OnClick: auth.SignOut}),
+		})),
 		uic.CreateElement(RebindCard, rebindProps{ServerURL: pr.ServerURL, Status: status, OnSignOut: auth.SignOut, OnDisconnect: setup.Pause, OnRetry: setup.SyncNow}),
-		If(status.State == syncStateLockedDifferentPasscode, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("sync.replaceServerCopyAction"), TestID: "sync-replace-server-copy", Kind: cloudActionDanger, OnClick: ReplaceServerCopyWithThisDevice, Disabled: !protected})),
+		If(status.State == syncStateLockedDifferentPasscode, uiw.Callout(uiw.CalloutProps{
+			Tone:   uiw.CalloutDanger,
+			Body:   Span(uistate.T("cloud1.differentPasscode")),
+			Action: uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("sync.replaceServerCopyAction"), TestID: "sync-replace-server-copy", Kind: cloudActionDanger, OnClick: ReplaceServerCopyWithThisDevice, Disabled: !protected}),
+		})),
+		If(status.State == "conflict" || hasConflictBackup(workspaceID), uic.CreateElement(cloudConflictEntry, cloudConflictEntryProps{OnReview: openSyncConflict})),
 		If(!hosted && step != cloudOff && step != cloudDone, uic.CreateElement(cloudSetupView, cloudSetupProps{Step: step, Where: where, SignIn: signin, Protect: protection, First: first})),
 		If(hosted, uic.CreateElement(cloudHostedSetupView, cloudHostedSetupProps{Step: step, Protect: protection, First: first})),
-		If(step == cloudDone, cloudHouseholdSummary()),
-		If(step == cloudDone || (!hosted && step == cloudOff), protection),
-		If(status.State == "conflict" || hasConflictBackup(workspaceID), uic.CreateElement(cloudConflictEntry, cloudConflictEntryProps{OnReview: openSyncConflict})),
-		If(signedIn, uic.CreateElement(cloudDevicesView, devices)),
-		If(signedIn, uic.CreateElement(cloudAccountView, cloudAccountProps{Account: signedInUserID(), Server: backendHost(pr.ServerURL), OnSignOut: auth.SignOut})),
+		If(step == cloudDone, Div(css.Class("card-grid-2"),
+			cloudHouseholdSummary(householdName),
+			protection,
+		)),
+		If(!hosted && step == cloudOff, protection),
+		If(signedIn, Div(css.Class("card-grid-2"),
+			uic.CreateElement(cloudDevicesView, devices),
+			uic.CreateElement(cloudAccountView, cloudAccountProps{Account: signedInUserID(), Server: serverHost, OnSignOut: auth.SignOut}),
+		)),
 		uic.CreateElement(cloudDisclosure, cloudDisclosureProps{Title: uistate.T("cloud1.advanced"), TestID: "cloud-advanced", Body: Fragment(
 			If(!hosted, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.changeConnection"), TestID: "cloud-change-connection", OnClick: setup.Start, Disabled: setup.Busy})),
-			If(status.Message != "", P(css.Class(tw.Text12, tw.TextDim), Attr("data-testid", "sync-status-detail"), status.Message)),
+			If(status.Message != "" && !detailInHero, P(css.Class(tw.Text12, tw.TextDim), Attr("data-testid", "sync-status-detail"), status.Message)),
 			If(segmentFor(pr) == "commercial", uic.CreateElement(cloudBillingView, cloudBillingProps{SignedIn: signedIn})),
 		)}),
-		If(signedIn || !pr.BackendDisabled, uic.CreateElement(cloudDangerView, cloudDangerProps{Household: cloudHouseholdName(), Server: backendHost(pr.ServerURL), OnPause: setup.PauseThen, OnDelete: func(done func(error)) { cloudDeleteCopy(pr, workspaceID, setup.PauseThen, done) }})),
+		If(signedIn || !pr.BackendDisabled, uic.CreateElement(cloudDangerView, cloudDangerProps{Household: householdName, Server: serverHost, OnPause: setup.PauseThen, OnDelete: func(done func(error)) { cloudDeleteCopy(pr, workspaceID, setup.PauseThen, done) }})),
 	)
 }
 
@@ -147,15 +176,25 @@ func cloudHouseholdName() string {
 	return uistate.T("cloud1.household")
 }
 
-func cloudHouseholdSummary() uic.Node {
-	counts := ""
+func cloudHouseholdSummary(name string) uic.Node {
+	var stats uic.Node
 	if a := appstate.Default; a != nil {
-		counts = uistate.T("cloud1.contents", len(a.Accounts()), len(a.Transactions()), len(a.Budgets()), len(a.Artifacts()))
+		stats = uiw.StatGrid([]uiw.Stat{
+			{Label: uistate.T("cloud1.statAccounts"), Value: strconv.Itoa(len(a.Accounts()))},
+			{Label: uistate.T("cloud1.statTransactions"), Value: strconv.Itoa(len(a.Transactions()))},
+			{Label: uistate.T("cloud1.statBudgets"), Value: strconv.Itoa(len(a.Budgets()))},
+			{Label: uistate.T("cloud1.statFiles"), Value: strconv.Itoa(len(a.Artifacts()))},
+		})
 	}
-	return Section(css.Class(cloudSectionRules()),
-		H3(css.Class(tw.Text15, tw.FontSemibold), cloudHouseholdName()),
-		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.whatSyncs")),
-		P(css.Class(tw.Text12, tw.TextDim), counts),
-		P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.sizeHint")),
-	)
+	return uiw.Card(uiw.CardProps{
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), name),
+			uiw.Pill(uiw.PillProps{Label: uistate.T("cloud1.active"), Tone: uiw.PillPositive}),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.whatSyncs")),
+			stats,
+			P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.sizeHint")),
+		),
+	})
 }

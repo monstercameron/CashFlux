@@ -101,8 +101,8 @@ func registerAssistantSurface() {
 		prop("height", "2rem"),
 		prop("flex", "0 0 auto"),
 		prop("border-radius", "50%"),
-		prop("border", "1px solid var(--up, #54b884)"),
-		prop("color", "var(--up, #54b884)"),
+		prop("border", "1px solid var(--up)"),
+		prop("color", "var(--up)"),
 		prop("font-size", "0.95rem"),
 	)
 
@@ -231,22 +231,36 @@ func registerAssistantSurface() {
 	rule(".asst-remedy-icon",
 		prop("color", "var(--accent)"),
 	)
-	// The keyless truth, mid-conversation: a slim one-line strip (the full pitch
+	// The keyless truth, mid-conversation: a slim one-line notice bar (the full pitch
 	// lives once in the empty-thread intro callout).
+	rule(".asst-keystrip-wrap",
+		prop("margin-top", "0.6rem"),
+	)
+	rule(".asst-keystrip-wrap .callout",
+		prop("align-items", "center"),
+		prop("padding", "0.45rem 0.75rem"),
+		prop("font-size", "var(--type-12)"),
+	)
 	rule(".asst-keystrip",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem"),
+		prop("gap", "0.55rem"),
 		prop("flex-wrap", "wrap"),
 		prop("margin-top", "0.6rem"),
-		prop("padding", "0.35rem 0.2rem 0"),
+		prop("padding", "0.45rem 0.7rem"),
+		prop("border", "1px solid var(--border)"),
+		prop("border-radius", "var(--radius-md)"),
+		prop("background", "var(--bg-elev)"),
+	)
+	rule(".asst-keystrip .btn",
+		prop("margin-left", "auto"),
 	)
 	rule(".asst-keystrip-dot",
 		prop("width", "7px"),
 		prop("height", "7px"),
 		prop("border-radius", "50%"),
 		prop("flex", "0 0 auto"),
-		prop("background", "var(--warn, #d9a23f)"),
+		prop("background", "var(--warn)"),
 	)
 
 	// ── The agent console ───────────────────────────────────────────────────────
@@ -334,7 +348,7 @@ func registerAssistantSurface() {
 	// The dock: content scrolls beneath; a soft fade sells the depth.
 	rule(".chat-dock",
 		prop("flex", "0 0 auto"),
-		prop("padding", "0.7rem 1.1rem 0.9rem"),
+		prop("padding", "0.75rem 1.1rem 1rem"),
 		prop("border-top", "1px solid var(--border)"),
 		prop("background", "linear-gradient(to top, var(--bg-card) 75%, color-mix(in srgb, var(--bg-card) 40%, transparent))"),
 	)
@@ -353,7 +367,7 @@ func registerAssistantSurface() {
 		prop("border-radius", "50%"),
 		prop("border", "none"),
 		prop("background", "var(--accent)"),
-		prop("color", "var(--accent-fg, #08120c)"),
+		prop("color", "var(--primary-button-ink)"),
 		prop("cursor", "pointer"),
 		prop("transition", "transform 120ms ease, filter 120ms ease"),
 	)
@@ -379,7 +393,7 @@ func registerAssistantSurface() {
 		prop("box-shadow", "0 0 6px color-mix(in srgb, var(--accent) 70%, transparent)"),
 	)
 	rule(".chat-status-dot.is-local",
-		prop("background", "var(--warn, #d9a23f)"),
+		prop("background", "var(--warn)"),
 	)
 	// Starter prompts as inviting tiles (they render inside the hero).
 	rule(".chip-suggest",
@@ -399,47 +413,89 @@ func registerAssistantSurface() {
 		prop("font-size", "1.9rem"),
 	)
 
-	// ── The Ask DECK — a bespoke, from-scratch layout (NO bento host, NO Widget
-	// tile, NO card rail): a dominant conversation column with its own header bar
-	// over the content-height canvas, and a quiet "margin notes" aside for the
-	// agent's periphery. ────────────────────────────────────────────────────────
-	// The assistant page never scrolls: the deck fills the viewport and the chat + aside
-	// scroll INTERNALLY, so clip #main's residual scroll area on this route (a phantom
-	// the grid + view-transition leave in scrollHeight below the actual content, which
-	// otherwise lets the page scroll ~66px past the fixed layout). data-route is on #main.
-	rule("#main[data-route=\"/assistant\"]",
-		prop("overflow", "hidden"),
+	// ── Ask workspace layout: Settings-aligned StatusHero above a spacious
+	// conversation card + Disclosure notes rail/drawer. #main stays scrollable so
+	// expanding Chat settings or using shorter viewports never clips the composer.
+	rule(".asst-hub-header",
+		prop("margin-bottom", "0.9rem"),
+	)
+	rule(".asst-tab-strip",
+		prop("width", "100%"),
+	)
+	rule(".asst-tab-strip .seg",
+		prop("width", "100%"),
+	)
+	rule(".ask-hero-actions",
+		prop("display", "flex"),
+		prop("flex-wrap", "wrap"),
+		prop("align-items", "center"),
+		prop("gap", "0.45rem"),
+	)
+	rule(".ask-cap-grid",
+		prop("display", "grid"),
+		prop("grid-template-columns", "repeat(3, minmax(0, 1fr))"),
+		prop("gap", "0.75rem"),
+		prop("margin", "0.85rem 0"),
+	)
+	ruleMedia("(max-width: 720px)", ".ask-cap-grid",
+		prop("grid-template-columns", "1fr"),
+	)
+	rule(".ask-cap-card",
+		prop("display", "flex"),
+		prop("flex-direction", "column"),
+		prop("align-items", "flex-start"),
+		prop("gap", "0.45rem"),
+		prop("padding", "0.8rem 0.9rem"),
+		prop("border", "1px solid var(--border)"),
+		prop("border-radius", "var(--radius-md)"),
+		prop("background", "var(--bg-elev)"),
+		prop("transition", "var(--card-transition)"),
+	)
+	rule(".ask-cap-card:hover",
+		prop("border-color", "color-mix(in srgb, var(--accent) 32%, var(--border))"),
+	)
+	rule(".ask-cap-body",
+		prop("margin", "0"),
+		prop("font-size", "var(--type-13)"),
+		prop("line-height", "1.45"),
+		prop("color", "var(--text-dim)"),
+	)
+	rule(".ask-aside-head",
+		prop("display", "none"),
+		prop("align-items", "center"),
+		prop("justify-content", "space-between"),
+		prop("gap", "0.5rem"),
+		prop("padding-bottom", "0.6rem"),
+		prop("margin-bottom", "0.25rem"),
+		prop("border-bottom", "1px solid var(--border)"),
+	)
+	ruleContentMax(contentTwoCol, ".ask-aside-head",
+		prop("display", "flex"),
+	)
+	rule(".ask-aside-title",
+		prop("font-size", "var(--type-15)"),
+		prop("font-weight", "600"),
+		prop("color", "var(--text)"),
+	)
+	rule(".ask-note-link-row",
+		prop("display", "flex"),
+		prop("justify-content", "flex-end"),
+		prop("padding", "0.4rem 0 0.2rem"),
 	)
 	rule(".ask-deck",
 		prop("display", "grid"),
-		prop("grid-template-columns", "minmax(0, 1fr) 19rem"),
-		// A single row BOUNDED to the deck height (minmax(0,1fr), not content) so the
-		// columns are constrained and their overflow scrolls INSIDE them — otherwise the
-		// row grows to the aside's tall content and leaks into the page scroll.
-		prop("grid-template-rows", "minmax(0, 1fr)"),
-		prop("gap", "1.75rem"),
-		prop("align-items", "stretch"),
-		// Fixed to the available viewport height so the assistant page NEVER scrolls: the
-		// chat column and the aside each fill this height and scroll INTERNALLY instead of
-		// pushing the page. The offset reserves the topbar, sample banner, and tab bar above.
-		prop("height", "calc(100vh - 12.5rem)"),
-		prop("min-height", "30rem"),
-		prop("overflow", "hidden"),
+		prop("grid-template-columns", "minmax(0, 1fr) 20rem"),
+		prop("gap", "1rem"),
+		prop("align-items", "start"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-deck",
 		prop("grid-template-columns", "minmax(0, 1fr)"),
-		prop("height", "auto"), // stacked: let the page flow
 	)
-	// Stacked below the chat on narrow screens: the aside flows with the page (no cap,
-	// no inner scroll — that only makes sense beside the chat), and the chat takes a
-	// fixed viewport height instead of filling the (now-auto) deck.
 	ruleContentMax(contentTwoCol, ".ask-aside",
-		prop("overflow-y", "visible"),
-		prop("padding-right", "0"),
+		prop("overflow-y", "auto"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-main .chat-console",
-		prop("flex", "none"),
-		prop("height", "calc(100vh - 15rem)"),
+		prop("height", "clamp(28rem, calc(100dvh - 20rem), 44rem)"),
 	)
 	rule(".ask-main",
 		prop("min-width", "0"),
@@ -462,7 +518,8 @@ func registerAssistantSurface() {
 	)
 	rule(".ask-head-id",
 		prop("display", "flex"),
-		prop("align-items", "baseline"),
+		prop("align-items", "center"),
+		prop("flex-wrap", "wrap"),
 		prop("gap", "0.6rem"),
 		prop("min-width", "0"),
 	)
@@ -596,11 +653,10 @@ func registerAssistantSurface() {
 	// ask-head above it.
 	rule(".ask-main .chat-console",
 		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "16px"),
-		prop("background", "color-mix(in srgb, var(--text) 2.5%, transparent)"),
-		// Fill the deck row below the ask-head; the thread scrolls inside, the dock pins.
-		prop("flex", "1 1 auto"),
-		prop("min-height", "0"),
+		prop("border-radius", "var(--radius-lg)"),
+		prop("background", "var(--bg-card)"),
+		prop("height", "clamp(28rem, calc(100dvh - 20rem), 44rem)"),
+		prop("min-height", "26rem"),
 	)
 	rule(".ask-main .chat-dock",
 		prop("background", "none"),
@@ -613,15 +669,10 @@ func registerAssistantSurface() {
 		prop("min-width", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "1.6rem"),
-		prop("padding-top", "0.15rem"),
-		// Fills the deck's fixed height (grid stretch) and scrolls INTERNALLY, so a long
-		// list of flagged items / pins / saved chats scrolls in place instead of pushing
-		// the page. min-height:0 lets it shrink below its content so overflow engages; the
-		// right padding keeps rows clear of the scrollbar.
+		prop("gap", "0.65rem"),
 		prop("min-height", "0"),
+		prop("max-height", "clamp(28rem, calc(100dvh - 20rem), 44rem)"),
 		prop("overflow-y", "auto"),
-		prop("padding-right", "0.5rem"),
 		prop("scrollbar-width", "thin"),
 		prop("scrollbar-color", "color-mix(in srgb, var(--text) 22%, transparent) transparent"),
 	)
@@ -911,7 +962,7 @@ func registerSpotlight() {
 		prop("border", "1px solid var(--accent)"),
 		prop("color", "var(--text)"),
 		prop("font-size", "var(--type-13)"),
-		prop("box-shadow", "0 6px 24px rgba(0,0,0,0.18)"),
+		prop("box-shadow", "0 6px 24px color-mix(in srgb, var(--bg) 60%, transparent)"),
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
 		prop("gap", "0.3rem"),
@@ -934,7 +985,8 @@ func registerMonthlyReview() {
 		prop("background", "var(--bg-elev)"),
 		prop("padding", "1rem 1.1rem"),
 		prop("margin", "0 0 1rem"),
-		prop("max-width", "44rem"),
+		prop("width", "100%"),
+		prop("max-width", "none"),
 	)
 	rule(".mrev-head",
 		prop("display", "flex"),
@@ -1036,10 +1088,10 @@ func registerSpendMeter() {
 		prop("margin", "0.5rem 0 0"),
 	)
 	rule(".ai-meter-pace.is-warn",
-		prop("color", "var(--warn, #d9a23f)"),
+		prop("color", "var(--warn)"),
 	)
 	rule(".ai-meter-pace.is-over",
-		prop("color", "var(--down, #d1685f)"),
+		prop("color", "var(--down)"),
 		prop("font-weight", "600"),
 	)
 	rule(".ai-meter-list",
@@ -1097,7 +1149,8 @@ func registerKeyGate() {
 		prop("border", "1px solid var(--border)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-elev)"),
-		prop("max-width", "44rem"),
+		prop("width", "100%"),
+		prop("max-width", "none"),
 	)
 	rule(".asst-key-lead",
 		prop("font-size", "var(--type-14)"),
@@ -1297,8 +1350,8 @@ func registerConfidenceChip() {
 		prop("white-space", "nowrap"),
 	)
 	rule(".insight-conf.is-possible",
-		prop("border-color", "color-mix(in srgb, var(--warn, #d9a23f) 45%, var(--border))"),
-		prop("color", "var(--warn, #d9a23f)"),
+		prop("border-color", "color-mix(in srgb, var(--warn) 45%, var(--border))"),
+		prop("color", "var(--warn)"),
 	)
 }
 
@@ -1314,7 +1367,7 @@ func registerBudgetReadout() {
 		prop("white-space", "nowrap"),
 	)
 	rule(".asst-budget-readout.is-spent",
-		prop("color", "var(--warn, #d9a23f)"),
+		prop("color", "var(--warn)"),
 		prop("font-weight", "600"),
 	)
 }
@@ -1507,7 +1560,7 @@ func registerApprovalCard() {
 		prop("margin", "0.55rem 0 0"),
 	)
 	rule(".asst-approve-undo.is-permanent",
-		prop("color", "var(--warn, #d9a23f)"),
+		prop("color", "var(--warn)"),
 	)
 	rule(".asst-approve-actions",
 		prop("display", "flex"),

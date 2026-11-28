@@ -176,11 +176,22 @@ func cloudAccountView(p cloudAccountProps) uic.Node {
 	if account == "" {
 		account = uistate.T("cloud1.accountUnknown")
 	}
-	return Section(css.Class(cloudSectionRules()), H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.account")),
-		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.signedInAs", account, p.Server)),
-		uic.CreateElement(SetPasswordCard),
-		uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.signOut"), TestID: "cloud-sign-out", OnClick: p.OnSignOut}),
-	)
+	return uiw.Card(uiw.CardProps{
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.account")),
+			If(p.Server != "", Span(css.Class(tw.Text12, tw.TextDim), p.Server)),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			uiw.SettingList(
+				uiw.SettingRow(uiw.SettingRowProps{
+					Title:       account,
+					Description: uistate.T("cloud1.accountRowDesc", p.Server),
+					Action:      uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.signOut"), TestID: "cloud-sign-out", OnClick: p.OnSignOut}),
+				}),
+			),
+			uic.CreateElement(SetPasswordCard),
+		),
+	})
 }
 
 // startScopedOAuthLogin retains its PKCE verifier only in this popup attempt's

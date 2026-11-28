@@ -6,6 +6,7 @@ package app
 
 import (
 	"github.com/monstercameron/CashFlux/internal/checkpoint"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -56,13 +57,24 @@ func checkpointsCard() uic.Node {
 		return uic.CreateElement(checkpointRow, checkpointRowProps{CP: c, OnRestore: onRestore, OnDelete: onDelete})
 	}
 
-	return Div(Attr("data-testid", "checkpoints-section"),
-		H4(css.Class("set-label"), uistate.T("ckpt.section")),
-		P(css.Class("muted", tw.TextXs), uistate.T("ckpt.sectionHint")),
-		If(len(rows) == 0, P(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "checkpoints-empty"),
-			uistate.T("ckpt.empty"))),
-		If(len(rows) > 0, Div(css.Class("rows", tw.Mt045), MapKeyed(rows, keyOf, render))),
-	)
+	var countPill uic.Node
+	if len(rows) > 0 {
+		countPill = uiw.Pill(uiw.PillProps{Label: uistate.T("data1.checkpointsSaved", len(rows)), Tone: uiw.PillNeutral})
+	}
+
+	return uiw.Card(uiw.CardProps{
+		TestID: "checkpoints-section",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("ckpt.section")),
+			countPill,
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("ckpt.sectionHint")),
+			If(len(rows) == 0, P(css.Class(tw.Text12, tw.TextDim), Attr("data-testid", "checkpoints-empty"),
+				uistate.T("ckpt.empty"))),
+			If(len(rows) > 0, Div(css.Class("setting-rows"), MapKeyed(rows, keyOf, render))),
+		),
+	})
 }
 
 // checkpointRowProps feeds one checkpoint row.
@@ -75,23 +87,31 @@ type checkpointRowProps struct {
 // checkpointRow is its own component so its click hooks live at stable
 // positions per row (framework rule: no On* inside variable-length loops).
 func checkpointRow(p checkpointRowProps) uic.Node {
-	restore := uic.UseEvent(Prevent(func() { p.OnRestore(p.CP.ID, p.CP.Label) }))
-	del := uic.UseEvent(Prevent(func() { p.OnDelete(p.CP.ID) }))
 	kb := p.CP.Size / 1024
 	if kb < 1 {
 		kb = 1
 	}
-	return Div(css.Class("row"), Attr("data-testid", "checkpoint-row"),
-		Style(map[string]string{"display": "flex", "justify-content": "space-between", "align-items": "center", "gap": "1rem"}),
-		Div(
-			Div(p.CP.Label),
-			Div(css.Class(tw.TextFaint, tw.Text12), p.CP.At.Format("Jan 2, 2006 3:04 PM")+" · "+uistate.T("ckpt.sizeKB", kb)),
+	return uiw.SettingRow(uiw.SettingRowProps{
+		Title:       p.CP.Label,
+		Description: p.CP.At.Format("Jan 2, 2006 3:04 PM") + " · " + uistate.T("ckpt.sizeKB", kb),
+		TestID:      "checkpoint-row",
+		Action: Fragment(
+			uiw.ActionButton(uiw.ActionButtonProps{
+				Label:   uistate.T("ckpt.restoreBtn"),
+				Kind:    uiw.ActionQuiet,
+				Class:   "btn-sm",
+				TestID:  "checkpoint-restore",
+				Title:   uistate.T("ckpt.restoreTitle"),
+				OnClick: func() { p.OnRestore(p.CP.ID, p.CP.Label) },
+			}),
+			uiw.ActionButton(uiw.ActionButtonProps{
+				Label:     "✕",
+				Kind:      uiw.ActionQuiet,
+				Class:     "btn-sm",
+				TestID:    "checkpoint-delete",
+				AriaLabel: uistate.T("ckpt.deleteAria", p.CP.Label),
+				OnClick:   func() { p.OnDelete(p.CP.ID) },
+			}),
 		),
-		Div(css.Class(tw.Flex, tw.Gap2, tw.ShrinkO),
-			Button(css.Class("btn"), Type("button"), Attr("data-testid", "checkpoint-restore"),
-				Title(uistate.T("ckpt.restoreTitle")), OnClick(restore), uistate.T("ckpt.restoreBtn")),
-			Button(css.Class("btn"), Type("button"), Attr("data-testid", "checkpoint-delete"),
-				Attr("aria-label", uistate.T("ckpt.deleteAria", p.CP.Label)), OnClick(del), "✕"),
-		),
-	)
+	})
 }

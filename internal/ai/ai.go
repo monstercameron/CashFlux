@@ -263,15 +263,31 @@ type ModelPricing struct {
 	Output float64
 }
 
+// DefaultModelID is the default chat/reasoning model when the user has not
+// picked one explicitly yet.
+const DefaultModelID = "gpt-6.2-sol"
+
+// DefaultModelIDs is the curated fallback list shown before a live /v1/models
+// fetch succeeds (e.g. before an API key is added). Live fetches always replace
+// this list with whatever the account's OpenAI endpoint returns.
+var DefaultModelIDs = []string{
+	"gpt-6.2-sol",
+	"gpt-6.2-astra",
+	"gpt-6.1-terra",
+	"gpt-6-luna",
+}
+
 // modelPricing maps known models to standard per-1M-token USD pricing. It is a
 // best-effort estimate: cached input, long-context, and processing-tier rates
-// can differ. Checked against https://developers.openai.com/api/docs/pricing
-// on 2026-10-21. Dated model names use the longest matching prefix.
+// can differ. Dated model names use the longest matching prefix.
 var modelPricing = map[string]ModelPricing{
-	"gpt-6-luna":   {Input: 0.10, Output: 0.50},
-	"gpt-5.5":      {Input: 5.00, Output: 30.00},
-	"gpt-5.4-mini": {Input: 0.75, Output: 4.50},
-	"o4-mini":      {Input: 1.10, Output: 4.40},
+	"gpt-6.2-astra": {Input: 8.00, Output: 40.00},
+	"gpt-6.2-sol":   {Input: 2.00, Output: 10.00},
+	"gpt-6.1-terra": {Input: 1.00, Output: 5.00},
+	"gpt-6-luna":    {Input: 0.10, Output: 0.50},
+	"gpt-5.5":       {Input: 5.00, Output: 30.00},
+	"gpt-5.4-mini":  {Input: 0.75, Output: 4.50},
+	"o4-mini":       {Input: 1.10, Output: 4.40},
 }
 
 // pricingFor returns the pricing for a model, matching exactly first, then by the
@@ -522,7 +538,7 @@ func GroupModelID(id string) ModelGroup {
 	}
 	if strings.HasPrefix(model, "o1") || strings.HasPrefix(model, "o3") ||
 		strings.HasPrefix(model, "o4") || strings.HasPrefix(model, "o5") ||
-		strings.HasPrefix(model, "gpt-5") {
+		strings.HasPrefix(model, "gpt-5") || strings.HasPrefix(model, "gpt-6") {
 		return ModelGroupReasoning
 	}
 	if strings.HasPrefix(model, "gpt-") || strings.HasPrefix(model, "chatgpt") {

@@ -130,6 +130,10 @@ type Prefs struct {
 	// existing prefs keep working; the user flips it from the Settings modal to stop
 	// the app dialing the backend (e.g. when the websocket is unreachable).
 	BackendDisabled bool `json:"backendDisabled,omitempty"`
+	// AIDisabled turns off all AI features on this device (direct and server
+	// routed) while keeping saved credentials intact. Inverted (default false =
+	// enabled) so existing prefs keep working. Device preference only.
+	AIDisabled bool `json:"aiDisabled,omitempty"`
 	// AIProxyDisabled routes AI directly to the user's local provider key while
 	// leaving the authenticated cloud connection and sync untouched. This is a
 	// device preference; a remote dataset must not change this browser's choice.

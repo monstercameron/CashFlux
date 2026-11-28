@@ -28,7 +28,7 @@ import (
 
 const defaultOpenAIBaseURL = "https://api.openai.com/v1"
 
-var defaultAIModels = []string{"gpt-5.4-mini", "gpt-5.5", "o4-mini"}
+var defaultAIModels = append([]string(nil), ai.DefaultModelIDs...)
 
 const (
 	maxAIModelLength          = 128
@@ -312,7 +312,42 @@ func (s *AIService) Vision(ctx context.Context, req AIVisionRequest) (AICompleti
 	return s.complete(ctx, aiUpstream{model: req.Model, path: "/chat/completions", body: body, parse: parseChatUpstream})
 }
 
-func (s *AIService) ListModels(context.Context) []string {
+func (s *AIService) ListModels(ctx context.Context) []string {
+	fallback := s.fallbackModels()
+	if s == nil || s.store == nil || s.client == nil {
+		return fallback
+	}
+	user, err := syncUser(ctx)
+	if err != nil {
+		return fallback
+	}
+	if s.aiBlocked(user.ID) || s.checkAIUpstreamCircuit(s.now()) != nil {
+		return fallback
+	}
+	key, ok, err := s.store.GetAIKey(user.ID, "openai", s.masterKey)
+	if err != nil || !ok || strings.TrimSpace(key) == "" {
+		return fallback
+	}
+	live, err := s.fetchUpstreamModels(ctx, key)
+	if err != nil || len(live) == 0 {
+		return fallback
+	}
+	if len(s.allowedModels) == 0 {
+		return live
+	}
+	filtered := make([]string, 0, len(live))
+	for _, id := range live {
+		if _, allowed := s.allowedModels[id]; allowed {
+			filtered = append(filtered, id)
+		}
+	}
+	if len(filtered) == 0 {
+		return fallback
+	}
+	return filtered
+}
+
+func (s *AIService) fallbackModels() []string {
 	if s == nil || len(s.allowedModels) == 0 {
 		return append([]string(nil), defaultAIModels...)
 	}
@@ -322,6 +357,33 @@ func (s *AIService) ListModels(context.Context) []string {
 	}
 	sort.Strings(models)
 	return models
+}
+
+func (s *AIService) fetchUpstreamModels(ctx context.Context, key string) ([]string, error) {
+	upstreamCtx := ctx
+	cancel := func() {}
+	if s.upstreamTimeout > 0 {
+		upstreamCtx, cancel = context.WithTimeout(ctx, s.upstreamTimeout)
+	}
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(upstreamCtx, http.MethodGet, s.baseURL+"/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+key)
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("upstream /models HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, err
+	}
+	return ai.ChatModelIDs(data)
 }
 
 func (s *AIService) ensureEnabled() error {

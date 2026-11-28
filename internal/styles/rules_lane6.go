@@ -48,9 +48,9 @@ func registerLane6Fixes() {
 	rule(".chat-dock-meta",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("0.5rem 0.65rem"),
 		flexWrap("wrap"),
-		marginTop("0.45rem"),
+		marginTop("0.55rem"),
 	)
 	rule(".chat-dock-meta .chat-dock-hint",
 		margin("0"),
@@ -95,29 +95,37 @@ func registerLane6Fixes() {
 	)
 	// Narrow widths: the aside becomes a right-hand slide-in drawer (it used to
 	// stack below the chat, burying saved conversations under the whole thread).
+	// Hidden with clip-path + visibility rather than translateX(105%) so the closed
+	// drawer never protrudes past the viewport (no horizontal scrollbar) and never
+	// leaks off-screen buttons into keyboard Tab order or the accessibility tree.
 	ruleContentMax(contentTwoCol, ".ask-aside",
 		position("fixed"),
 		top("0"),
 		right("0"),
 		bottom("0"),
-		width("min(20rem, 86vw)"),
+		width("min(21rem, 88vw)"),
+		maxHeight("none"),
 		background("var(--bg-card)"),
 		borderLeft("1px solid var(--border)"),
-		padding("2.6rem 1rem 1rem"),
+		padding("1rem"),
 		prop("overflow-y", "auto"),
 		zIndex("95"),
-		transform("translateX(105%)"),
-		transition("transform .25s ease"),
-		boxShadow("-18px 0 40px -18px rgba(0,0,0,.6)"),
+		prop("clip-path", "inset(0 0 0 100%)"),
+		opacity("0"),
+		prop("visibility", "hidden"),
+		prop("pointer-events", "none"),
+		transition("clip-path .24s ease, opacity .2s ease, visibility 0s linear .24s"),
+		boxShadow("-18px 0 40px -18px color-mix(in srgb, var(--bg) 75%, transparent)"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-aside.is-open",
-		transform("translateX(0)"),
+		prop("clip-path", "inset(0 0 0 0)"),
+		opacity("1"),
+		prop("visibility", "visible"),
+		prop("pointer-events", "auto"),
+		transition("clip-path .24s ease, opacity .2s ease, visibility 0s linear 0s"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-aside-close",
 		display("inline-flex"),
-		position("absolute"),
-		top("0.6rem"),
-		right("0.6rem"),
 		appearance("none"),
 		border("none"),
 		background("transparent"),

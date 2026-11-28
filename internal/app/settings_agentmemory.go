@@ -45,16 +45,10 @@ func agentMemoryForm() uic.Node {
 		refresh()
 	}
 	onAdd := uic.UseEvent(func(v string) { addDraft.Set(v) })
-	commitAdd := uic.UseEvent(func() {
-		if uistate.RememberFact(addDraft.Get()) {
-			addDraft.Set("")
-		}
-		refresh()
-	})
 
 	var body uic.Node
 	if mem.Len() == 0 {
-		body = P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.memoryEmpty"))
+		body = P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.memoryEmpty"))
 	} else {
 		rows := make([]uic.Node, 0, mem.Len())
 		for i, f := range mem.Facts {
@@ -62,21 +56,42 @@ func agentMemoryForm() uic.Node {
 				Index: i, Fact: f, OnSave: save, OnDelete: del,
 			}))
 		}
-		body = Div(Attr("data-testid", "settings-agent-memory-list"), rows)
+		body = Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "settings-agent-memory-list"), rows)
 	}
 
-	return Div(Attr("data-testid", "settings-agent-memory"),
-		H4(css.Class("set-label"), uistate.T("settings.memoryTitle")),
-		P(css.Class(tw.TextFaint, tw.Text12, tw.Mt1), uistate.T("settings.memoryHint")),
-		body,
-		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt2),
-			Input(css.Class("set-input"), Type("text"), Attr("spellcheck", "false"),
-				Attr("aria-label", uistate.T("settings.memoryAddPlaceholder")), Attr("data-testid", "settings-agent-memory-add"),
-				Placeholder(uistate.T("settings.memoryAddPlaceholder")), OnInput(onAdd), uiw.FieldValue(addDraft.Get())),
-			Button(css.Class("btn btn-sm btn-primary"), Type("button"), Attr("data-testid", "settings-agent-memory-add-btn"),
-				OnClick(commitAdd), uistate.T("settings.memoryAdd")),
+	var countPill uic.Node
+	if mem.Len() > 0 {
+		countPill = uiw.Pill(uiw.PillProps{Label: uistate.T("ai1.memoryCountPill", mem.Len()), Tone: uiw.PillNeutral})
+	}
+
+	return uiw.Card(uiw.CardProps{
+		TestID: "settings-agent-memory",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("settings.memoryTitle")),
+			countPill,
 		),
-	)
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("settings.memoryHint")),
+			body,
+			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+				Input(css.Class("set-input"), Type("text"), Attr("spellcheck", "false"),
+					Attr("aria-label", uistate.T("settings.memoryAddPlaceholder")), Attr("data-testid", "settings-agent-memory-add"),
+					Placeholder(uistate.T("settings.memoryAddPlaceholder")), OnInput(onAdd), uiw.FieldValue(addDraft.Get())),
+				uiw.ActionButton(uiw.ActionButtonProps{
+					Label:  uistate.T("settings.memoryAdd"),
+					Kind:   uiw.ActionPrimary,
+					Class:  "btn-sm",
+					TestID: "settings-agent-memory-add-btn",
+					OnClick: func() {
+						if uistate.RememberFact(addDraft.Get()) {
+							addDraft.Set("")
+						}
+						refresh()
+					},
+				}),
+			),
+		),
+	})
 }
 
 type agentMemoryRowProps struct {
@@ -97,17 +112,21 @@ func agentMemoryRow(props agentMemoryRowProps) uic.Node {
 			props.OnSave(props.Index, v)
 		}
 	})
-	onDelete := uic.UseEvent(func() {
-		if props.OnDelete != nil {
-			props.OnDelete(props.Index)
-		}
-	})
 	return Div(css.Class("toggle-row", tw.Gap2), Attr("data-testid", "settings-agent-memory-row-"+strconv.Itoa(props.Index)),
 		Input(css.Class("set-input", tw.WFull), Type("text"), Attr("spellcheck", "false"),
 			Attr("aria-label", uistate.T("settings.memoryEditAria")),
 			Value(draft.Get()), OnChange(onEdit)),
-		Button(css.Class("btn btn-sm"), Type("button"),
-			Attr("aria-label", uistate.T("settings.memoryDeleteAria")), Title(uistate.T("settings.memoryDeleteAria")),
-			OnClick(onDelete), uistate.T("settings.memoryDelete")),
+		uiw.ActionButton(uiw.ActionButtonProps{
+			Label:     uistate.T("settings.memoryDelete"),
+			AriaLabel: uistate.T("settings.memoryDeleteAria"),
+			Title:     uistate.T("settings.memoryDeleteAria"),
+			Kind:      uiw.ActionQuiet,
+			Class:     "btn-sm",
+			OnClick: func() {
+				if props.OnDelete != nil {
+					props.OnDelete(props.Index)
+				}
+			},
+		}),
 	)
 }

@@ -5,12 +5,15 @@
 package screens
 
 import (
+	"fmt"
 	"strings"
+	"syscall/js"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/notificationview"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -83,6 +86,16 @@ func notifGroupRow(props notifGroupRowProps) ui.Node {
 		discLabel = uistate.T("notifications.groupHide")
 	}
 
+	countTone := uiw.PillNeutral
+	switch props.Severity {
+	case "critical":
+		countTone = uiw.PillDanger
+	case "warning":
+		countTone = uiw.PillAttention
+	case "info":
+		countTone = uiw.PillAccent
+	}
+
 	head := Div(css.Class("notif-group-head"),
 		Button(css.Class("notif-group-toggle"), Type("button"),
 			Attr("data-testid", "notif-group-toggle-"+props.Kind),
@@ -92,7 +105,10 @@ func notifGroupRow(props notifGroupRowProps) ui.Node {
 			Div(css.Class("notif-badge"), Attr("aria-hidden", "true"),
 				uiw.Icon(notifySeverityIcon(props.Severity), css.Class(tw.W4, tw.H4))),
 			Div(css.Class("notif-group-body-text"),
-				Span(css.Class("notif-group-summary"), props.Summary),
+				Div(css.Class("notif-group-title-row"),
+					Span(css.Class("notif-group-summary"), props.Summary),
+					uiw.Pill(uiw.PillProps{Label: fmt.Sprintf("%d", props.Count), Tone: countTone}),
+				),
 				Span(css.Class("notif-group-hint"), uistate.T("notifications.groupHint")),
 			),
 			Span(css.Class("notif-group-disc"), discLabel,
@@ -107,7 +123,7 @@ func notifGroupRow(props notifGroupRowProps) ui.Node {
 
 	var body ui.Node = Fragment()
 	if open && props.RenderItem != nil {
-		body = Div(css.Class("notif-group-list"), Attr("role", "list"),
+		body = Div(css.Class("notif-group-list cf-reveal"), Attr("role", "list"),
 			MapKeyed(props.Items, func(item uistate.FeedItem) any { return item.ID }, props.RenderItem))
 	}
 
@@ -132,62 +148,168 @@ func notifGroupRow(props notifGroupRowProps) ui.Node {
 // Read by notifSurfaceShell and by the summary/list widgets (to partition the
 // feed). The "live" value is kept (rather than renamed to "needs") so the
 // long-standing notif-view-live testid keeps addressing the default tab.
-func UseNotifyView() state.Atom[string] { return state.UseAtom("notify:view", "live") }
+func UseNotifyView() state.Atom[string] { return state.UseAtom("notify:view", notificationview.ViewNeeds) }
 
-// notifSurfaceShellProps carries the app handle plus the already-built live
-// surface node so the shell can swap it for the archive view without rebuilding.
+var (
+	capturedNotifyView state.Atom[string]
+	notifyViewCaptured bool
+)
+
+// SyncNotifyView updates the live Notifications tab atom from a router callback
+// or tab click so notifSurfaceShell re-renders cleanly while staying mounted
+// under ContentKey "/notifications".
+func SyncNotifyView(tab string) {
+	norm := notificationview.NormalizeNotifyTab(tab)
+	if notifyViewCaptured && capturedNotifyView.Get() != norm {
+		capturedNotifyView.Set(norm)
+	}
+}
+
+func currentNotifyLogicalPath() string {
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	return uistate.LogicalPath(loc.Get("pathname").String())
+}
+
+func liveNotifyTab(atomVal string) string {
+	if tab, explicit := notificationview.ParseNotifyTabPath(currentNotifyLogicalPath()); explicit {
+		return tab
+	}
+	return notificationview.NormalizeNotifyTab(atomVal)
+}
+
+func notifTabJob(tab string) string {
+	switch notificationview.NormalizeNotifyTab(tab) {
+	case notificationview.ViewWatching:
+		return uistate.T("notifRedesign.jobWatching")
+	case notificationview.ViewHistory:
+		return uistate.T("notifRedesign.jobHistory")
+	default:
+		return uistate.T("notifRedesign.jobNeeds")
+	}
+}
+
+// notifSurfaceShellProps carries the app handle plus the live surface renderer
+// so the shell swaps between Needs you, Watching, and History with smooth
+// keyed tab panel transitions.
 type notifSurfaceShellProps struct {
 	App        *appstate.App
 	Live       ui.Node
 	RenderLive func() ui.Node
 }
 
-// notifSurfaceShell wraps the Notifications surface with a Live/History view
-// toggle: "Live" shows the existing feed (props.Live); "History" shows the
-// persisted archive (notificationHistoryView). On mount it folds the current
-// live feed into the archive so past alerts accumulate — idempotent, since the
-// seam dedupes by feed ID.
+type notifTabBodyProps struct {
+	App        *appstate.App
+	Tab        string
+	PanelClass string
+	Live       ui.Node
+	RenderLive func() ui.Node
+}
+
+// notifTabBody renders the active Notifications tab inside the shared
+// directional TabPanel container under a per-tab key so each tab replays its
+// entrance animation cleanly while keeping the TabStrip mounted above.
+func notifTabBody(props notifTabBodyProps) ui.Node {
+	var body ui.Node
+	if props.Tab == notificationview.ViewHistory {
+		body = ui.CreateElement(notificationHistoryView, notifHistoryProps{App: props.App})
+	} else if props.RenderLive != nil {
+		body = props.RenderLive()
+	} else {
+		body = props.Live
+	}
+	return uiw.TabPanel(uiw.TabPanelProps{
+		Class:  props.PanelClass,
+		TestID: "notif-tab-panel",
+		Tab:    props.Tab,
+		Body:   body,
+	})
+}
+
+// notifSurfaceShell wraps the Notifications surface with a URL-driven sliding
+// ui.TabStrip (Needs you / Watching / History) and directional TabPanel
+// transitions. On mount it folds the current live feed into the archive so past
+// alerts accumulate — idempotent, since the seam dedupes by feed ID.
 func notifSurfaceShell(props notifSurfaceShellProps) ui.Node {
 	view := UseNotifyView()
-	cur := view.Get()
+	capturedNotifyView = view
+	notifyViewCaptured = true
+	atomVal := view.Get()
 
-	// Fill the archive from the live feed whenever the surface mounts. This is the
-	// least-invasive RecordNotification hook: it runs once per mount, off the live
-	// persisted feed, and dedupe-by-ID makes re-mounting safe (no double records).
+	// Fill the archive from the live feed whenever the surface mounts.
 	ui.UseEffect(func() func() {
 		uistate.SyncFeedToArchive()
 		return nil
 	}, "notif-archive-sync")
 
-	// Three triage tabs: Needs you (default) / Watching / History. The default
-	// tab keeps the notif-view-live testid so existing coverage still resolves it.
-	selected := cur
-	if selected != "watching" && selected != "history" {
-		selected = "live"
-	}
-	toggle := uiw.SegmentedControl(uiw.SegmentedControlProps{
-		Class: "nhx-toggle", ButtonClass: "nhx-toggle-btn", Tabs: true,
-		Label: uistate.T("notifications.triageViewLabel"), Selected: selected,
-		Options: []uiw.SegmentOption{
-			{Key: "live", Label: uistate.T("notifications.triageNeedsYou"), TestID: "notif-view-live"},
-			{Key: "watching", Label: uistate.T("notifications.triageWatching"), TestID: "notif-view-watching"},
-			{Key: "history", Label: uistate.T("notifHistory.history"), TestID: "notif-view-history"},
-		},
-		OnSelect: func(value string) { view.Set(value) },
-	})
+	// Canonicalize bare /notifications or legacy /notifications/live to
+	// /notifications/needs without clobbering a newer navigation.
+	ui.UseEffect(notificationview.DefaultNotifyTabRedirect(currentNotifyLogicalPath, uistate.NavigateTo),
+		"notif-default-tab-redirect")
 
-	content := ui.If(cur == "history", func() ui.Node {
-		return ui.CreateElement(notificationHistoryView, notifHistoryProps{App: props.App})
-	}, func() ui.Node {
-		if props.RenderLive != nil {
-			return props.RenderLive()
+	selected := liveNotifyTab(atomVal)
+
+	// Keep the shared notify:view atom synchronized with direct URL loads
+	// (e.g. cold navigation to /notifications/watching) so summary and list
+	// widgets always filter for the active tab.
+	ui.UseEffect(func() func() {
+		if view.Get() != selected {
+			view.Set(selected)
 		}
-		return props.Live
-	})
+		return nil
+	}, selected)
 
-	return Div(css.Class("nhx-surface"),
-		Div(css.Class("nhx-head"), toggle),
-		content,
+	prevTabRef := ui.UseRef("")
+	panelClassRef := ui.UseRef("cf-tab-panel is-enter-fade")
+	if prevTabRef.Get() != selected {
+		panelClassRef.Set(uiw.TabPanelClass(notificationview.TabOrder, prevTabRef.Get(), selected))
+		prevTabRef.Set(selected)
+	}
+
+	tabBar := Div(css.Class("notif-hub-header"),
+		uiw.TabStrip(uiw.TabStripProps{
+			Label:      uistate.T("notifications.triageViewLabel"),
+			Selected:   selected,
+			TestID:     "notif-tabs",
+			ClassParts: []any{"notif-tab-strip", tw.Mt2, tw.Pb2, tw.BorderB, tw.BorderLine},
+			OnSelect: func(value string) {
+				norm := notificationview.NormalizeNotifyTab(value)
+				if doc := js.Global().Get("document"); doc.Truthy() {
+					if main := doc.Call("getElementById", "main"); main.Truthy() && main.Get("scrollTop").Float() > 0 {
+						main.Set("scrollTop", 0)
+					}
+				}
+				if view.Get() != norm {
+					view.Set(norm)
+				}
+				if notificationview.IsNotificationsPath(currentNotifyLogicalPath()) {
+					uistate.NavigateTo(notificationview.NotifyTabPath(norm))
+				}
+			},
+			Options: []uiw.SegOption{
+				{Value: notificationview.ViewNeeds, Label: uistate.T("notifications.triageNeedsYou"), TestID: "notif-view-live"},
+				{Value: notificationview.ViewWatching, Label: uistate.T("notifications.triageWatching"), TestID: "notif-view-watching"},
+				{Value: notificationview.ViewHistory, Label: uistate.T("notifHistory.history"), TestID: "notif-view-history"},
+			},
+		}),
+		P(css.Class("notif-tab-job"), Attr("data-testid", "notif-tab-job"),
+			notifTabJob(selected)),
+	)
+
+	return Div(css.Class("cf-tab-view nhx-surface"), Attr("data-testid", "notif-hub"),
+		tabBar,
+		WithKey(
+			ui.CreateElement(notifTabBody, notifTabBodyProps{
+				App:        props.App,
+				Tab:        selected,
+				PanelClass: panelClassRef.Get(),
+				Live:       props.Live,
+				RenderLive: props.RenderLive,
+			}),
+			"notif-body-"+selected,
+		),
 	)
 }
 
@@ -333,12 +455,16 @@ func notifyRow(props notifyRowProps) ui.Node {
 	// C362: read the notification's copy through the catalog. An alert fired
 	// under one language setting was previously frozen in it forever, because
 	// only the finished sentence was stored; it now carries its key and args.
-	title := it.ResolvedTitle()
-	withTitle := func(action string) string { return action + " — " + title }
+	title := strings.TrimSpace(it.ResolvedTitle())
 	// A due-date alert's body is written once, but the obligation keeps aging:
 	// re-render a past-due "due in N days" line as overdue wording instead of
 	// letting yesterday's bill claim it's still "due in 0 days".
-	body := it.ResolvedBody()
+	body := strings.TrimSpace(it.ResolvedBody())
+	if title == "" && body != "" {
+		title = body
+		body = ""
+	}
+	withTitle := func(action string) string { return action + " — " + title }
 	nowUnix := props.NowUnix
 	if nowUnix == 0 {
 		nowUnix = time.Now().Unix()
@@ -541,10 +667,13 @@ func notifyRow(props notifyRowProps) ui.Node {
 	)
 
 	return Div(ClassStr(cardCls), Attr("role", "listitem"), Attr("data-testid", "notif-"+it.ID),
-		Div(mainArgs...),
-		// C408: the evidence, under the claim that rests on it. Closed by default
-		// and absent entirely on alerts that carry none.
-		notifyWhyDrawer(it.ID, it.Reason),
+		Div(css.Class("notif-content-col"),
+			Div(mainArgs...),
+			// C408: the evidence, under the claim that rests on it. Closed by default
+			// and absent entirely on alerts that carry none. Kept outside .notif-main
+			// so opening the drawer never triggers row navigation.
+			notifyWhyDrawer(it.ID, it.Reason),
+		),
 		// ONE primary action, then icon affordances, then a single ••• overflow.
 		//
 		// C409/C411: when an alert can be RESOLVED, that is the primary — it is

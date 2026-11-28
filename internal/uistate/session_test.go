@@ -86,6 +86,13 @@ func TestAIProviderSwitchDoesNotDisableCloudSync(t *testing.T) {
 	if !BackendAIActive(pr) {
 		t.Fatal("switching back should restore server AI")
 	}
+	pr.AIDisabled = true
+	if !BackendConnectionActive(pr) {
+		t.Fatal("turning AI off must leave cloud sync connected")
+	}
+	if BackendAIActive(pr) || !AIDisabled(pr) {
+		t.Fatal("turning AI off must disable server AI")
+	}
 }
 
 func TestSessionFallsBackToTheStaticToken(t *testing.T) {

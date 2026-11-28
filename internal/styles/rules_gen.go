@@ -47,21 +47,21 @@ func registerGenerated() {
 		// tokens for any layer that sits above the page content, so the order is the same across
 		// the app. A value local to one component (a fill behind its figures, a tick inside a bar)
 		// may stay a literal, since it only orders siblings inside that component.
-		customProp("--z-base", "0"),       // in-flow content
-		customProp("--z-raised", "5"),     // lifted-in-card fills / figs
-		customProp("--z-sticky", "20"),    // sticky headers / action bars
-		customProp("--z-lift", "30"),      // a card, filter panel or toolbar lifted above its siblings
-		customProp("--z-cell", "40"),      // a table row or cell lifted above its neighbours
-		customProp("--z-row-menu", "51"),  // a row or cell whose menu or editor is open
-		customProp("--z-dropdown", "50"),  // row ⋯ menus, selects
-		customProp("--z-overlay", "60"),   // in-page overlays
+		customProp("--z-base", "0"),        // in-flow content
+		customProp("--z-raised", "5"),      // lifted-in-card fills / figs
+		customProp("--z-sticky", "20"),     // sticky headers / action bars
+		customProp("--z-lift", "30"),       // a card, filter panel or toolbar lifted above its siblings
+		customProp("--z-cell", "40"),       // a table row or cell lifted above its neighbours
+		customProp("--z-row-menu", "51"),   // a row or cell whose menu or editor is open
+		customProp("--z-dropdown", "50"),   // row ⋯ menus, selects
+		customProp("--z-overlay", "60"),    // in-page overlays
 		customProp("--z-row-active", "61"), // the active action row, above an open overlay in the same table
-		customProp("--z-popover", "2000"), // floating explainers / tooltips (over content)
-		customProp("--z-modal", "3000"),   // flip-panel modals + their backdrop
-		customProp("--z-dialog", "3500"),  // confirm/prompt dialogs — above modals so they're answerable from within one
-		customProp("--z-toast", "4000"),   // toasts / notices (above everything)
-		customProp("--z-banner", "9000"),  // full-width app banners: save failure, update available
-		customProp("--z-lock", "9500"),    // app lock gate (above banners and everything)
+		customProp("--z-popover", "2000"),  // floating explainers / tooltips (over content)
+		customProp("--z-modal", "3000"),    // flip-panel modals + their backdrop
+		customProp("--z-dialog", "3500"),   // confirm/prompt dialogs — above modals so they're answerable from within one
+		customProp("--z-toast", "4000"),    // toasts / notices (above everything)
+		customProp("--z-banner", "9000"),   // full-width app banners: save failure, update available
+		customProp("--z-lock", "9500"),     // app lock gate (above banners and everything)
 		colorScheme("dark"),
 		customProp("--font-ui", "Inter"),
 		customProp("--font-display", "'Fraunces'"),
@@ -1332,74 +1332,84 @@ func registerGenerated() {
 		color("#1c1c1e"),
 	)
 	rule("[data-theme=\"light\"] .seg, [data-theme=\"light\"] .rpill",
-		background("#efede8"),
-		borderColor("#e4e2dd"),
+		background("var(--bg-elev)"),
+		borderColor("var(--border)"),
 	)
 	rule("[data-theme=\"light\"] .seg-btn, [data-theme=\"light\"] .rstep",
-		color("#56565c"),
+		color("var(--text-dim)"),
+	)
+	rule("[data-theme=\"light\"] .seg-btn:hover, [data-theme=\"light\"] .rstep:hover",
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .seg-btn.active",
-		background("transparent"),
-		color("#1c1c1e"),
+		background("color-mix(in srgb, var(--accent) 18%, var(--bg-card))"),
+		borderColor("var(--accent)"),
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .seg-pill",
-		background("#ffffff"),
+		background("var(--bg-card)"),
 		boxShadow("0 1px 2px rgba(0,0,0,0.08)"),
 	)
 	rule("[data-theme=\"light\"] .gear-inline, [data-theme=\"light\"] .gear-abs, [data-theme=\"light\"] .menu-btn, [data-theme=\"light\"] .set-close",
-		color("#6a6a72"),
+		color("var(--text-dim)"),
 	)
 	rule("[data-theme=\"light\"] .flip-face, [data-theme=\"light\"] .set-face",
-		background("#ffffff"),
-		borderColor("#e4e2dd"),
+		background("var(--bg-card)"),
+		borderColor("var(--border)"),
 	)
 	rule("[data-theme=\"light\"] .flip-backdrop",
-		background("rgba(239,237,232,0.75)"),
+		background("color-mix(in srgb, var(--bg) 75%, transparent)"),
 	)
 	rule("[data-theme=\"light\"] .toggle-row span",
-		color("#1c1c1e"),
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .set-input, [data-theme=\"light\"] .member-chip, [data-theme=\"light\"] .rate-row .rate-in, [data-theme=\"light\"] .data-btn",
-		background("#ffffff"),
-		borderColor("#e4e2dd"),
-		color("#1c1c1e"),
+		background("var(--bg-card)"),
+		borderColor("var(--border)"),
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .badge-soon",
-		background("#e8f2ff"),
-		color("#1d4ed8"),
-		borderColor("#bfdbfe"),
+		background("color-mix(in srgb, var(--accent) 12%, var(--bg-card))"),
+		color("var(--accent)"),
+		borderColor("color-mix(in srgb, var(--accent) 35%, var(--border))"),
 	)
 	rule("[data-theme=\"light\"] .switch",
-		background("#d4d2cc"),
+		background("color-mix(in srgb, var(--text-dim) 28%, var(--bg-elev))"),
 	)
 	rule("[data-theme=\"light\"] .switch::after",
-		background("#ffffff"),
+		background("var(--bg-card)"),
+	)
+	rule("[data-theme=\"light\"] .switch.on",
+		background("var(--accent)"),
+	)
+	rule("[data-theme=\"light\"] .switch.on::after",
+		background("var(--primary-button-ink, #ffffff)"),
 	)
 	rule("[data-theme=\"light\"] .set-h h3",
-		color("#1c1c1e"),
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .set-btn.save",
-		background("var(--accent,#2e8b57)"),
+		background("var(--accent)"),
 		borderColor("transparent"),
-		color("#ffffff"),
+		color("var(--primary-button-ink, #ffffff)"),
 	)
 	rule("[data-theme=\"light\"] .set-btn.save:hover",
 		filter("brightness(0.95)"),
 	)
 	rule("[data-theme=\"light\"] .set-btn.cancel",
-		background("#ffffff"),
-		borderColor("#e4e2dd"),
-		color("#1c1c1e"),
+		background("var(--bg-card)"),
+		borderColor("var(--border)"),
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .set-btn.cancel:hover",
-		borderColor("#cfcdc7"),
-		color("#000"),
+		borderColor("var(--text-dim)"),
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .set-h",
-		borderBottomColor("#e4e2dd"),
+		borderBottomColor("var(--border)"),
 	)
 	rule("[data-theme=\"light\"] .set-foot",
-		borderTopColor("#e4e2dd"),
+		borderTopColor("var(--border)"),
 	)
 	rule("[data-theme=\"light\"] .add-btn",
 		border("1px solid var(--border)"),
@@ -1407,29 +1417,29 @@ func registerGenerated() {
 	)
 	rule(".set-btn.close",
 		background("transparent"),
-		border("1px solid #34343a"),
-		color("#a6a6ac"),
+		border("1px solid var(--border)"),
+		color("var(--text-dim)"),
 		fontWeight("500"),
 	)
 	rule(".set-btn.close:hover",
-		color("#f4f4f5"),
-		borderColor("#44444c"),
+		color("var(--text)"),
+		borderColor("var(--text-dim)"),
 	)
 	rule("[data-theme=\"light\"] .set-btn.close",
-		background("#ffffff"),
-		borderColor("#e4e2dd"),
-		color("#1c1c1e"),
+		background("var(--bg-card)"),
+		borderColor("var(--border)"),
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .set-btn.close:hover",
-		borderColor("#cfcdc7"),
-		color("#000"),
+		borderColor("var(--text-dim)"),
+		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .set-body",
-		scrollbarColor("#c5c3be transparent"),
+		scrollbarColor("var(--border) transparent"),
 	)
 	rule("[data-theme=\"light\"] .set-body::-webkit-scrollbar-thumb",
-		background("#c5c3be"),
-		borderColor("#ffffff"),
+		background("var(--border)"),
+		borderColor("var(--bg-card)"),
 	)
 	rule("[data-theme=\"light\"] #cf-cmd-palette",
 		background("rgba(239,237,232,0.72) !important"),
@@ -4448,14 +4458,10 @@ func registerGenerated() {
 	rule("[data-testid=\"settings-notifications\"]",
 		display("flex"),
 		flexDirection("column"),
-		gap("0"),
+		gap("1rem"),
 	)
 	rule("[data-testid=\"settings-notifications\"] h4.set-label",
 		marginTop("0.9rem"),
-	)
-	rule("[data-testid=\"settings-manage-alerts\"]",
-		display("flex"),
-		flexDirection("column"),
 	)
 	rule("[data-testid=\"settings-manage-alerts\"] .toggle-row + .toggle-row",
 		borderTop("none"),
@@ -8057,9 +8063,11 @@ func registerGenerated() {
 	)
 	rule(".todo-ctrl select.todo-select, .fctrl select.fctrl-select",
 		width("auto"),
+		height("auto"),
 		minWidth("0"),
 		minHeight("0"),
-		padding("0.1rem 0.3rem 0.1rem 0.1rem"),
+		lineHeight("1.35"),
+		padding("0.2rem 0.35rem 0.2rem 0.15rem"),
 		background("transparent"),
 		border("0"),
 		color("var(--text)"),
@@ -9572,8 +9580,8 @@ func registerGenerated() {
 	)
 	rule(".seg",
 		display("inline-flex"),
-		background("#1a1a1d"),
-		border("1px solid #34343a"),
+		background("var(--bg-elev)"),
+		border("1px solid var(--border)"),
 		borderRadius("var(--radius-sm)"),
 		padding("2px"),
 		position("relative"),
@@ -9584,19 +9592,19 @@ func registerGenerated() {
 		bottom("2px"),
 		left("0"),
 		width("0"),
-		background("#2a2a30"),
+		background("color-mix(in srgb, var(--accent) 18%, var(--bg-card))"),
 		borderRadius("3px"),
 		opacity("0"),
 		pointerEvents("none"),
 		zIndex("0"),
 		transition("transform .18s ease, width .18s ease, opacity .12s ease"),
-		boxShadow("0 1px 2px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.05)"),
+		boxShadow("0 1px 2px rgba(0,0,0,0.18)"),
 	)
 	rule(".seg-btn",
 		padding(".32rem .72rem"),
 		borderRadius("3px"),
 		fontSize(".85rem"),
-		color("#a6a6ac"),
+		color("var(--text-dim)"),
 		background("transparent"),
 		border("0"),
 		cursor("pointer"),
@@ -9604,11 +9612,11 @@ func registerGenerated() {
 		zIndex("1"),
 	)
 	rule(".seg-btn:hover",
-		color("#f4f4f5"),
+		color("var(--text)"),
 	)
 	rule(".seg-btn.active",
 		background("transparent"),
-		color("#f4f4f5"),
+		color("var(--text)"),
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".seg-pill",
 		transition("none"),
@@ -9617,27 +9625,27 @@ func registerGenerated() {
 		fontSize(".66rem"),
 		textTransform("uppercase"),
 		letterSpacing(".12em"),
-		color("#6c6c72"),
+		color("var(--text-faint)"),
 	)
 	rule(".rpill",
 		display("inline-flex"),
 		alignItems("center"),
-		background("#1a1a1d"),
-		border("1px solid #34343a"),
+		background("var(--bg-elev)"),
+		border("1px solid var(--border)"),
 		borderRadius("var(--radius-sm)"),
 		padding(".2rem .25rem"),
 	)
 	rule(".rstep",
 		background("transparent"),
 		border("0"),
-		color("#a6a6ac"),
+		color("var(--text-dim)"),
 		cursor("pointer"),
 		padding("0 .3rem"),
 		fontSize("1rem"),
 		lineHeight("1"),
 	)
 	rule(".rstep:hover",
-		color("#f4f4f5"),
+		color("var(--text)"),
 	)
 	rule(".rlabel",
 		minWidth("128px"),
@@ -9850,7 +9858,7 @@ func registerGenerated() {
 		alignItems("center"),
 		gap(".5rem"),
 		padding(".85rem 1rem"),
-		borderBottom("1px solid #2a2a2c"),
+		borderBottom("1px solid var(--border)"),
 	)
 	rule(".set-h h3",
 		fontFamily("var(--font-display),'Fraunces',serif"),
@@ -9862,29 +9870,29 @@ func registerGenerated() {
 	rule(".set-close",
 		background("transparent"),
 		border("0"),
-		color("#8a8a92"),
+		color("var(--text-dim)"),
 		cursor("pointer"),
 		fontSize(".95rem"),
 		width("1.5rem"),
 		lineHeight("1"),
 	)
 	rule(".set-close:hover",
-		color("#f4f4f5"),
+		color("var(--text)"),
 	)
 	rule(".set-body",
 		flex("1"),
 		overflowY("auto"),
 		padding("1rem 1rem 1.5rem"),
 		scrollbarWidth("thin"),
-		scrollbarColor("#34343a transparent"),
+		scrollbarColor("var(--border) transparent"),
 	)
 	rule(".set-body::-webkit-scrollbar",
 		width("9px"),
 	)
 	rule(".set-body::-webkit-scrollbar-thumb",
-		background("#2d2d33"),
+		background("var(--border)"),
 		borderRadius("var(--radius-pill)"),
-		border("2px solid #121214"),
+		border("2px solid var(--bg-card)"),
 	)
 	// Flush body: the scroll padding is dropped and the single form/body child fills the
 	// full height as a flex column, so it can split into a scrolling field region
@@ -9952,7 +9960,7 @@ func registerGenerated() {
 		fontSize(".7rem"),
 		textTransform("uppercase"),
 		letterSpacing(".12em"),
-		color("#6c6c72"),
+		color("var(--text-faint)"),
 		margin(".7rem 0 .3rem"),
 	)
 	rule(".toggle-row",
@@ -9975,7 +9983,7 @@ func registerGenerated() {
 		width("40px"),
 		height("24px"),
 		borderRadius("var(--radius-pill)"),
-		background("#34343a"),
+		background("color-mix(in srgb, var(--text-dim) 28%, var(--bg-elev))"),
 		outline("1px solid var(--control-border)"),
 		position("relative"),
 		cursor("pointer"),
@@ -9990,18 +9998,19 @@ func registerGenerated() {
 		width("18px"),
 		height("18px"),
 		borderRadius("50%"),
-		background("#9a9aa4"),
+		background("color-mix(in srgb, var(--text) 78%, var(--bg-card))"),
 		transition(".2s"),
 	)
 	rule(".switch::after",
 		transition("left var(--motion-standard) var(--ease-standard), background var(--motion-standard) var(--ease-standard)"),
 	)
 	rule(".switch.on",
-		background("#3e7f5e"),
+		background("var(--accent)"),
+		outline("1px solid color-mix(in srgb, var(--accent) 60%, transparent)"),
 	)
 	rule(".switch.on::after",
 		left("19px"),
-		background("#e6f3ec"),
+		background("var(--primary-button-ink, #ffffff)"),
 	)
 	rule(".swatch",
 		width("24px"),
@@ -10015,20 +10024,20 @@ func registerGenerated() {
 		borderColor("var(--text-faint)"),
 	)
 	rule(".swatch.sel",
-		borderColor("#f4f4f5"),
+		borderColor("var(--text)"),
 	)
 	rule(".set-input",
 		width("100%"),
 		padding(".5rem .6rem"),
-		background("#1a1a1d"),
-		border("1px solid #34343a"),
+		background("var(--bg-elev)"),
+		border("1px solid var(--border)"),
 		borderRadius("var(--radius-sm)"),
-		color("#f4f4f5"),
+		color("var(--text)"),
 		font("inherit"),
 	)
 	rule(".set-foot",
 		padding(".75rem 1rem"),
-		borderTop("1px solid #2a2a2c"),
+		borderTop("1px solid var(--border)"),
 		display("flex"),
 		flexShrink("0"),
 		gap(".5rem"),
@@ -10046,23 +10055,23 @@ func registerGenerated() {
 		justifyContent("center"),
 	)
 	rule(".set-btn.save",
-		background("#1f2c24"),
-		border("1px solid #356b50"),
-		color("#7fd0a3"),
+		background("color-mix(in srgb, var(--accent) 18%, var(--bg-elev))"),
+		border("1px solid color-mix(in srgb, var(--accent) 55%, var(--border))"),
+		color("var(--accent)"),
 		fontWeight("600"),
 	)
 	rule(".set-btn.save:hover",
-		background("#26382d"),
+		background("color-mix(in srgb, var(--accent) 26%, var(--bg-elev))"),
 	)
 	rule(".set-btn.cancel",
 		background("transparent"),
-		border("1px solid #34343a"),
-		color("#a6a6ac"),
+		border("1px solid var(--border)"),
+		color("var(--text-dim)"),
 		fontWeight("500"),
 	)
 	rule(".set-btn.cancel:hover",
-		color("#f4f4f5"),
-		borderColor("#44444c"),
+		color("var(--text)"),
+		borderColor("var(--text-dim)"),
 	)
 	// Account editor modal (flip modal Back body): a clean single-column form with a
 	// pinned, full-width action row. Overrides the multi-column .form-grid so fields
@@ -11027,29 +11036,31 @@ func registerGenerated() {
 		overflow("visible"),
 	)
 	rule(".menu-btn:hover",
-		color("#f4f4f5"),
+		color("var(--text)"),
 	)
 	rule(".member-chip",
 		display("inline-flex"),
 		alignItems("center"),
 		gap(".4rem"),
 		padding(".25rem .6rem"),
-		background("#1a1a1d"),
-		border("1px solid #34343a"),
+		background("var(--bg-elev)"),
+		border("1px solid var(--border)"),
 		borderRadius("var(--radius-sm)"),
+		color("var(--text)"),
 		fontSize(".8rem"),
 	)
 	rule(".member-add",
 		padding(".25rem .6rem"),
-		border("1px dashed #3a3a40"),
+		border("1px dashed var(--border)"),
 		borderRadius("var(--radius-sm)"),
-		color("#a6a6ac"),
+		color("var(--text-dim)"),
 		fontSize(".8rem"),
 		cursor("pointer"),
 		background("transparent"),
 	)
 	rule(".member-add:hover",
-		color("#f4f4f5"),
+		color("var(--text)"),
+		borderColor("var(--accent)"),
 	)
 	rule(".rate-row",
 		display("flex"),
@@ -11064,25 +11075,25 @@ func registerGenerated() {
 	rule(".rate-row .rate-in, .toggle-row .rate-in",
 		width("90px"),
 		padding(".35rem .5rem"),
-		background("#1a1a1d"),
-		border("1px solid #34343a"),
+		background("var(--bg-card)"),
+		border("1px solid var(--border)"),
 		borderRadius("var(--radius-sm)"),
-		color("#f4f4f5"),
+		color("var(--text)"),
 		font("inherit"),
 		textAlign("right"),
 	)
 	rule(".data-btn",
 		padding(".45rem .7rem"),
-		border("1px solid #34343a"),
+		border("1px solid var(--border)"),
 		borderRadius("var(--radius-sm)"),
-		color("#d6d6da"),
-		background("#1a1a1d"),
+		color("var(--text)"),
+		background("var(--bg-elev)"),
 		cursor("pointer"),
 		fontSize(".82rem"),
 	)
 	rule(".data-btn:hover",
-		borderColor("#44444c"),
-		color("#f4f4f5"),
+		borderColor("var(--text-dim)"),
+		color("var(--text)"),
 	)
 	rule(".data-btn-danger",
 		color("var(--danger, #d8716f)"),
@@ -11897,6 +11908,8 @@ func registerGenerated() {
 	rule(".notify-wrap",
 		position("relative"),
 		display("inline-flex"),
+		overflow("visible"),
+		zIndex("2"),
 	)
 	rule(".notify-panel",
 		position("absolute"),
@@ -11930,25 +11943,36 @@ func registerGenerated() {
 		fontWeight("600"),
 	)
 	// The shared tool button anchors the unread-count badge to its corner.
-	rule(".btn-tool.notify-bell",
+	// Override .btn's overflow:hidden so the corner badge renders above the
+	// button border and neighboring topbar actions without clipping.
+	rule(".btn-tool.notify-bell, .notify-btn",
 		position("relative"),
+		overflow("visible"),
+		zIndex("2"),
+	)
+	rule(".btn-tool.notify-bell::after",
+		display("none"),
 	)
 	rule(".notify-badge",
 		position("absolute"),
-		top("-3px"),
-		right("-3px"),
-		minWidth("15px"),
-		height("15px"),
-		padding("0 3px"),
+		top("-5px"),
+		right("-5px"),
+		zIndex("3"),
+		minWidth("18px"),
+		height("18px"),
+		padding("0 5px"),
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		fontSize("9px"),
+		fontSize("10px"),
 		fontWeight("700"),
 		lineHeight("1"),
+		fontVariantNumeric("tabular-nums"),
 		color("#fff"),
-		background("var(--action-danger,#c0392b)"),
+		background("var(--action-danger, var(--danger))"),
+		border("2px solid var(--bg)"),
 		borderRadius("var(--radius-pill)"),
+		pointerEvents("none"),
 	)
 	rule(".set-range",
 		width("11rem"),

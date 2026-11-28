@@ -77,11 +77,17 @@ func AISpendMeter() ui.Node {
 	summary := app.AISpendThisMonth()
 	capUSD := app.AISpendCap()
 
+	header := uiw.SectionHeader(uiw.SectionHeaderProps{
+		Title:        uistate.T("auto.aiSpendTitle"),
+		Subtitle:     uistate.T("auto.aiSpendSub"),
+		HeadingLevel: 3,
+	})
 	if !summary.Recorded {
-		return Div(css.Class("ai-meter"), Attr("data-testid", "ai-spend-meter"),
-			P(css.Class("ai-meter-title"), uistate.T("aispend.title")),
-			P(css.Class("ai-meter-empty"), Attr("data-testid", "ai-spend-empty"), uistate.T("aispend.none")),
-		)
+		return uiw.Card(uiw.CardProps{
+			Header: header,
+			TestID: "ai-spend-meter",
+			Body:   P(css.Class("ai-meter-empty"), Attr("data-testid", "ai-spend-empty"), uistate.T("aispend.none")),
+		})
 	}
 
 	rows := make([]any, 0, len(summary.ByFeature))
@@ -94,21 +100,24 @@ func AISpendMeter() ui.Node {
 	}
 	list := append([]any{css.Class("ai-meter-list"), Attr("data-testid", "ai-spend-by-feature")}, rows...)
 
-	return Div(css.Class("ai-meter"), Attr("data-testid", "ai-spend-meter"),
-		P(css.Class("ai-meter-title"), uistate.T("aispend.title")),
-		Div(css.Class("ai-meter-total"),
-			Span(css.Class("ai-meter-figure"), Attr("data-testid", "ai-spend-total"),
-				aiSpendCostText(summary.CostUSD, summary.UnpricedCalls)),
-			Span(css.Class("ai-meter-sub"), uistate.T("aispend.thisMonth",
-				ai.FormatTokens(summary.Tokens), summary.Calls)),
+	return uiw.Card(uiw.CardProps{
+		Header: header,
+		TestID: "ai-spend-meter",
+		Body: Fragment(
+			Div(css.Class("ai-meter-total"),
+				Span(css.Class("ai-meter-figure"), Attr("data-testid", "ai-spend-total"),
+					aiSpendCostText(summary.CostUSD, summary.UnpricedCalls)),
+				Span(css.Class("ai-meter-sub"), uistate.T("aispend.thisMonth",
+					ai.FormatTokens(summary.Tokens), summary.Calls)),
+			),
+			aiSpendPaceNote(summary, capUSD),
+			Ul(list...),
+			aiSpendCapControl(aiSpendCapProps{
+				CapUSD: capUSD, Editing: editing.Get(), Draft: draft.Get(),
+				OnStart: startEdit, OnDraft: onDraft, OnSave: saveCap, OnClear: clearCap,
+			}),
 		),
-		aiSpendPaceNote(summary, capUSD),
-		Ul(list...),
-		aiSpendCapControl(aiSpendCapProps{
-			CapUSD: capUSD, Editing: editing.Get(), Draft: draft.Get(),
-			OnStart: startEdit, OnDraft: onDraft, OnSave: saveCap, OnClear: clearCap,
-		}),
-	)
+	})
 }
 
 // aiSpendCostText renders a cost, marking it as a floor when some of the calls it

@@ -11,10 +11,31 @@ package styles
 // segment spacing and a calm treatment for an empty "Needs you" bucket, all on
 // theme tokens so light and dark both read correctly.
 func registerNotifTriage() {
-	// The Smart feed's Needs-you / Watching segment leads the finer filter row;
-	// give it breathing room so the two control rows don't crowd.
+	// Smart findings triage bar: combine the Needs-you / Watching switch with
+	// search and filter selects in one compact, responsive horizontal toolbar so
+	// the first finding sits high above the fold.
+	rule(".smart-triage-bar",
+		prop("display", "flex"),
+		prop("flex-wrap", "wrap"),
+		prop("align-items", "center"),
+		prop("gap", "0.5rem 0.6rem"),
+		prop("margin-bottom", "0.85rem"),
+	)
+	rule(".smart-triage-bar .filter-strip-controls",
+		prop("flex", "1 1 26rem"),
+		prop("min-width", "0"),
+	)
+	rule(".smart-triage-bar .filter-strip-controls .field",
+		prop("flex", "1 1 9rem"),
+		prop("min-width", "7.5rem"),
+		prop("width", "auto"),
+	)
+	rule(".smart-triage-bar .fctrl-select",
+		prop("flex", "0 0 auto"),
+	)
+	// Fallback margin when [data-testid="smart-triage-view"] is rendered standalone.
 	rule("[data-testid=\"smart-triage-view\"]",
-		prop("margin-bottom", "0.75rem"),
+		prop("flex", "0 0 auto"),
 	)
 
 	// A calm, centered empty state — an empty "Needs you" queue is a win, so it

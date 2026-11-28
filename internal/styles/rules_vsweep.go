@@ -143,7 +143,7 @@ func registerVSweep() {
 		border("1px solid var(--border)"),
 		background("var(--surface-2, var(--surface))"),
 	)
-	rule(".todo-select",
+	rule("input[type=\"checkbox\"].todo-select",
 		flex("0 0 auto"),
 		width("1rem"),
 		height("1rem"),
@@ -432,13 +432,30 @@ func registerVSweep() {
 
 	// ─── C408: the evidence drawer on a notification row ─────────────────────
 	rule(".notif-why",
-		marginTop("0.4rem"),
-		fontSize("0.75rem"),
+		marginTop("0.25rem"),
+		paddingLeft("calc(30px + 0.7rem)"),
+		fontSize("var(--type-12)"),
 	)
 	rule(".notif-why-sum",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.3rem"),
 		cursor("pointer"),
 		color("var(--text-faint)"),
 		listStyle("none"),
+		transition("color var(--reveal-duration) var(--reveal-ease)"),
+	)
+	rule(".notif-why-sum::-webkit-details-marker",
+		display("none"),
+	)
+	rule(".notif-why-sum::before",
+		content("\"▸\""),
+		display("inline-block"),
+		fontSize("0.7rem"),
+		transition("transform var(--reveal-duration) var(--reveal-ease)"),
+	)
+	rule(".notif-why[open] .notif-why-sum::before",
+		transform("rotate(90deg)"),
 	)
 	rule(".notif-why-sum:hover",
 		color("var(--text-dim)"),
@@ -446,9 +463,9 @@ func registerVSweep() {
 	rule(".notif-why-body",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
+		gap("0.22rem"),
 		marginTop("0.35rem"),
-		paddingLeft("0.6rem"),
+		paddingLeft("0.65rem"),
 		borderLeft("2px solid var(--border)"),
 	)
 	rule(".notif-why-row",

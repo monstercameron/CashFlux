@@ -20,6 +20,7 @@ package screens
 import (
 	"fmt"
 	"sort"
+	"syscall/js"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -38,6 +39,7 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/router"
+	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
@@ -64,18 +66,108 @@ func Assistant() ui.Node {
 //	Automations — what is running by itself
 //
 // Tab defaults to Ask on first mount so returning users land in the chat.
-func AssistantHub() ui.Node {
-	// The active tab is a shared atom so surfaces inside a tab can move the
-	// user to a sibling (the Ask rail's "See all in Insights" cross-link), and
-	// so the /insights and /smart routes can open this hub on the right tab
-	// rather than rendering a second copy of the same surface (C359).
-	activeTab := uistate.UseAssistantTab()
+var (
+	capturedAssistantTab state.Atom[string]
+	assistantTabCaptured bool
+)
 
-	tabBar := Div(css.Class(tw.Mt2, tw.Mb3),
-		uiw.Segmented(uiw.SegmentedProps{
-			Label:    uistate.T("assistant.tabGroupLabel"),
-			Selected: activeTab.Get(),
-			OnSelect: func(v string) { activeTab.Set(v) },
+// SyncAssistantTab updates the live Assistant hub tab atom from a router
+// callback or tab click so AssistantHub re-renders cleanly while staying
+// mounted under ContentKey "/assistant".
+func SyncAssistantTab(tab string) {
+	norm := assistantview.NormalizeAssistantTab(tab)
+	if assistantTabCaptured && capturedAssistantTab.Get() != norm {
+		capturedAssistantTab.Set(norm)
+	}
+}
+
+func currentAssistantLogicalPath() string {
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	return uistate.LogicalPath(loc.Get("pathname").String())
+}
+
+func liveAssistantTab() string {
+	tab, _ := assistantview.ParseAssistantTabPath(currentAssistantLogicalPath())
+	return tab
+}
+
+var assistantTabOrder = []string{
+	uistate.AssistantTabAsk,
+	uistate.AssistantTabInsights,
+	uistate.AssistantTabAutomations,
+}
+
+func normalizeAssistantTab(tab string) string {
+	return assistantview.NormalizeAssistantTab(tab)
+}
+
+type assistantTabBodyProps struct {
+	Tab        string
+	PanelClass string
+}
+
+// assistantTabBody mounts the active Assistant tab inside the shared
+// directional TabPanel container under a per-tab key so each panel owns its
+// own hook lifecycle and cleanly replays its entrance transition.
+func assistantTabBody(p assistantTabBodyProps) ui.Node {
+	var body ui.Node
+	switch p.Tab {
+	case uistate.AssistantTabInsights:
+		body = ui.CreateElement(assistantInsightsDataPanel)
+	case uistate.AssistantTabAutomations:
+		body = ui.CreateElement(SmartHub)
+	default:
+		body = ui.CreateElement(Insights)
+	}
+	return uiw.TabPanel(uiw.TabPanelProps{
+		Class:  p.PanelClass,
+		TestID: "assistant-tab-panel",
+		Tab:    p.Tab,
+		Body:   body,
+	})
+}
+
+func AssistantHub() ui.Node {
+	// Subscribe to the shared Assistant tab atom so SyncAssistantTab (called by
+	// /assistant/:tab routes and browser back/forward) triggers a reactive update
+	// while AssistantHub and its TabStrip remain mounted.
+	activeTab := uistate.UseAssistantTab()
+	capturedAssistantTab = activeTab
+	assistantTabCaptured = true
+	_ = activeTab.Get()
+
+	// Canonicalize bare /assistant, /insights, or /smart URLs to /assistant/<tab>
+	// without interfering with a newer navigation.
+	ui.UseEffect(assistantview.DefaultAssistantTabRedirect(currentAssistantLogicalPath, uistate.NavigateTo),
+		"assistant-default-tab-redirect")
+
+	tab := liveAssistantTab()
+
+	prevTabRef := ui.UseRef("")
+	panelClassRef := ui.UseRef("cf-tab-panel is-enter-fade")
+	if prevTabRef.Get() != tab {
+		panelClassRef.Set(uiw.TabPanelClass(assistantTabOrder, prevTabRef.Get(), tab))
+		prevTabRef.Set(tab)
+	}
+
+	tabBar := Div(css.Class("asst-hub-header"),
+		uiw.TabStrip(uiw.TabStripProps{
+			Label:      uistate.T("assistant.tabGroupLabel"),
+			Selected:   tab,
+			TestID:     "assistant-tabs",
+			ClassParts: []any{"asst-tab-strip", tw.Mt2, tw.Pb2, tw.BorderB, tw.BorderLine},
+			OnSelect: func(v string) {
+				if doc := js.Global().Get("document"); doc.Truthy() {
+					if main := doc.Call("getElementById", "main"); main.Truthy() && main.Get("scrollTop").Float() > 0 {
+						main.Set("scrollTop", 0)
+					}
+				}
+				uistate.NavigateTo(assistantview.AssistantTabPath(v))
+				SyncAssistantTab(v)
+			},
 			Options: []uiw.SegOption{
 				{Value: uistate.AssistantTabAsk, Label: uistate.T("assistant.tabAsk")},
 				{Value: uistate.AssistantTabInsights, Label: uistate.T("assistant.tabInsights")},
@@ -83,26 +175,20 @@ func AssistantHub() ui.Node {
 			},
 		}),
 		P(css.Class("asst-tab-job"), Attr("data-testid", "assistant-tab-job"),
-			assistantTabJob(activeTab.Get())),
+			assistantTabJob(tab)),
 	)
 
-	// Each branch is a ui.CreateElement call so the framework allocates a
-	// fresh, isolated hook tree for whichever panel is active. Switching tabs
-	// unmounts the old panel and mounts the new one — hooks never bleed across.
-	var body ui.Node
-	switch activeTab.Get() {
-	case uistate.AssistantTabInsights:
-		body = ui.CreateElement(assistantInsightsDataPanel)
-	case uistate.AssistantTabAutomations:
-		body = ui.CreateElement(SmartHub)
-	default: // Ask
-		body = ui.CreateElement(Insights)
-	}
-
 	return Div(
+		css.Class("cf-tab-view"),
 		Attr("data-testid", "assistant-hub"),
 		tabBar,
-		body,
+		WithKey(
+			ui.CreateElement(assistantTabBody, assistantTabBodyProps{
+				Tab:        tab,
+				PanelClass: panelClassRef.Get(),
+			}),
+			"assistant-body-"+tab,
+		),
 	)
 }
 
@@ -155,69 +241,72 @@ type insightsPeriodPickerProps struct {
 	OnPick   func(string)
 }
 
-// insightsPeriodPicker chooses the briefing's time range (G2-C8). Its own
-// component so the select's change hook sits at a stable position.
+// insightsPeriodPicker chooses the briefing's time range (G2-C8) via a sliding
+// Segmented control so switching ranges is a single click with visual continuity.
 func insightsPeriodPicker(p insightsPeriodPickerProps) ui.Node {
-	onChange := ui.UseEvent(func(e ui.Event) { p.OnPick(e.GetValue()) })
-	return Label(css.Class("todo-ctrl"), Title(uistate.T("assistant.periodPick")),
-		Span(css.Class("todo-ctrl-label"), uistate.T("assistant.periodLabel")),
-		Select(css.Class("todo-select"), Attr("aria-label", uistate.T("assistant.periodPick")),
-			Attr("data-testid", "assistant-period"), OnChange(onChange),
-			MapKeyed(insightsperiod.All(),
-				func(x insightsperiod.Period) any { return string(x) },
-				func(x insightsperiod.Period) ui.Node {
-					return Option(Value(string(x)), SelectedIf(string(x) == p.Selected),
-						uistate.T(insightsperiod.LabelKey(x)))
-				},
-			),
-		),
+	shortLabel := func(x insightsperiod.Period) string {
+		switch x {
+		case insightsperiod.LastMonth:
+			return uistate.T("insights1.periodShortLast")
+		case insightsperiod.Last3Months:
+			return uistate.T("insights1.periodShort3M")
+		case insightsperiod.Last12Months:
+			return uistate.T("insights1.periodShort12M")
+		default:
+			return uistate.T("insights1.periodShortMonth")
+		}
+	}
+	opts := make([]uiw.SegOption, 0, len(insightsperiod.All()))
+	for _, x := range insightsperiod.All() {
+		opts = append(opts, uiw.SegOption{Value: string(x), Label: shortLabel(x)})
+	}
+	return Div(css.Class("cf-period-seg"), Attr("data-testid", "assistant-period"),
+		uiw.Segmented(uiw.SegmentedProps{
+			Label:    uistate.T("assistant.periodPick"),
+			Selected: p.Selected,
+			Options:  opts,
+			OnSelect: p.OnPick,
+		}),
 	)
 }
 
-// astTile wraps a tile body in the shared Widget chrome at an explicit bento
-// column placement ("1 / span 4" full-width, "span 2" for a half-width pair).
-func astTile(tid, col string, body ui.Node) ui.Node {
-	return uiw.Widget(uiw.WidgetProps{
-		ID: tid, Title: "", GridColumn: col, Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+// insightsCard wraps a section body in the shared ui.Card + ui.SectionHeader
+// pattern matching Settings and Automations.
+func insightsCard(sid, title, subtitle string, badge ui.Node, body ui.Node) ui.Node {
+	return Div(Attr("id", sid),
+		uiw.Card(uiw.CardProps{
+			Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+				Title:        title,
+				Subtitle:     subtitle,
+				HeadingLevel: 3,
+				Badge:        badge,
+			}),
+			Body: body,
+		}),
+	)
 }
 
-// astSection wraps a tile body with a serif section title + optional header
-// action, reusing the debt-section chrome so the briefing matches the other
-// redesigned surfaces (/networth, /health).
-func astSection(sid, title string, action, body ui.Node) ui.Node {
-	args := []any{css.Class("debt-section")}
-	if sid != "" {
-		args = append(args, Attr("id", sid))
-	}
-	if title != "" {
-		args = append(args, Div(css.Class("debt-section-head"),
-			H2(css.Class("debt-section-title"), title),
-			If(action != nil, action),
-		))
-	}
-	args = append(args, body)
-	return Div(args...)
-}
-
-// assistantBriefLine composes the hero's agent-voiced briefing sentence: what
-// was spent so far and — when spending is ahead of pace and a rising category
-// exists — what is doing the pushing. The ahead/behind judgment itself lives
-// only in the pace pill, so the two never repeat the same figure.
+// assistantBriefLine composes the hero's agent-voiced briefing sentence without
+// repeating the headline spend total already displayed above it. When spending
+// is ahead of pace and a rising category exists, it names what is pushing it;
+// otherwise it summarizes the overall pace cleanly.
 func assistantBriefLine(mtd, pace int64, base string, anomalies []insights.Anomaly) string {
+	_ = base
 	if mtd == 0 {
 		return uistate.T("assistant.briefQuiet")
 	}
-	line := uistate.T("assistant.briefSpent", fmtMoney(money.New(mtd, base)))
 	if mtd > pace {
 		for _, a := range anomalies {
 			if a.Direction == insights.Up {
-				return line + " " + uistate.T("assistant.briefPush", a.Category)
+				return uistate.T("assistant.briefPush", a.Category)
 			}
 		}
+		return uistate.T("assistant.briefAbovePace")
 	}
-	return line
+	if mtd < pace {
+		return uistate.T("assistant.briefBelowPace")
+	}
+	return uistate.T("assistant.briefOnPace")
 }
 
 // assistantInsightsDataPanel is the Insights tab body for AssistantHub — the
@@ -311,66 +400,93 @@ func assistantInsightsDataPanel() ui.Node {
 	anomalies, merchants := data.Anomalies, data.Merchants
 	flaggedIns := runAnomalyDetectors(app, pr.WeekStartWeekday())
 
-	// ── Hero tile: the month's spending story ─────────────────────────────────
+	// ── Hero card: StatusHero + 3-node Pipeline + sliding period selector ─────
 
-	var pacePill ui.Node = Fragment()
+	heroTone := uiw.StatusHeroAccent
+	heroPills := []ui.Node{}
 	if delta := mtd - pace; delta != 0 {
-		// More spend than last month's pace reads in the money-down tone.
-		arrow, tone, key := "▲", "neg", "assistant.paceAhead"
+		arrow, pillTone, key := "▲", uiw.PillDanger, "assistant.paceAhead"
 		mag := delta
+		heroTone = uiw.StatusHeroWarn
 		if delta < 0 {
-			arrow, tone, key, mag = "▼", "pos", "assistant.paceBehind", -delta
+			arrow, pillTone, key, mag = "▼", uiw.PillPositive, "assistant.paceBehind", -delta
+			heroTone = uiw.StatusHeroPositive
 		}
-		pacePill = Span(ClassStr("rpt-delta "+tone), Attr("data-testid", "ast-pace-delta"),
-			// The tooltip names WHAT the figure is compared against, which now
-			// varies by period. Leaving it fixed at "the same day last month"
-			// would misdescribe every window except the default.
-			Attr("title", uistate.T(insightsperiod.ComparisonKey(window.Period))),
-			arrow+" "+uistate.T(key, fmtMoney(money.New(mag, base))))
+		heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+			Label:  arrow + " " + uistate.T(key, fmtMoney(money.New(mag, base))),
+			Title:  uistate.T(insightsperiod.ComparisonKey(window.Period)),
+			Tone:   pillTone,
+			TestID: "ast-pace-delta",
+		}))
 	}
 
-	chips := []ui.Node{
-		rptChip(uistate.T(insightsperiod.ComparisonKey(window.Period)), fmtMoney(money.New(prev, base)), ""),
-	}
-	// The hero is a month-to-date story, so its top-merchant chip must be
-	// month-scoped — the trailing-90-day `merchants` ranking feeds the Top
-	// merchants tile below, not this chip (2026-07-18 assessment, High: the
-	// "This month" summary presented a 90-day aggregate as current-month spend).
+	merchantVal := uistate.T("insights1.pipelineMerchant0")
+	merchantSub := uistate.T("insights1.pipelineMerchant")
+	merchantTone := uiw.PipelineNeutral
 	if len(data.MonthMerchants) > 0 {
-		chips = append(chips, rptChip(uistate.T("assistant.chipTopMerchant", data.MonthMerchants[0].Name),
-			fmtMoney(money.New(data.MonthMerchants[0].Amount, base)), ""))
+		merchantVal = fmtMoney(money.New(data.MonthMerchants[0].Amount, base))
+		merchantSub = data.MonthMerchants[0].Name
+		merchantTone = uiw.PipelineAccent
 	}
-	flaggedTone := ""
+	flaggedVal := uistate.T("insights1.pipelineFlagged0")
+	flaggedNodeTone := uiw.PipelinePositive
 	if len(flaggedIns) > 0 {
-		flaggedTone = rptToneCls("neg")
+		flaggedVal = uistate.T("insights1.pipelineFlaggedN", len(flaggedIns))
+		flaggedNodeTone = uiw.PipelineWarn
 	}
-	chips = append(chips, rptChip(uistate.T("assistant.chipFlagged"), fmt.Sprintf("%d", len(flaggedIns)), flaggedTone))
 
-	// The selector sits in the hero's own header, beside the figure it governs —
-	// a range control anywhere else leaves the reader guessing which numbers moved
-	// when it changes.
+	heroPipeline := uiw.Pipeline(uiw.PipelineProps{
+		AriaLabel: uistate.T("insights1.pipelineAria"),
+		TestID:    "ast-hero-pipeline",
+		Nodes: []uiw.PipelineNode{
+			{
+				Label:  uistate.T("insights1.pipelinePrior"),
+				Value:  fmtMoney(money.New(prev, base)),
+				Detail: uistate.T(insightsperiod.ComparisonKey(window.Period)),
+				Tone:   uiw.PipelineNeutral,
+			},
+			{
+				Label:  uistate.T("insights1.pipelineMerchant"),
+				Value:  merchantVal,
+				Detail: merchantSub,
+				Tone:   merchantTone,
+			},
+			{
+				Label:  uistate.T("insights1.pipelineFlagged"),
+				Value:  flaggedVal,
+				Detail: uistate.T("insights1.flaggedSub"),
+				Tone:   flaggedNodeTone,
+			},
+		},
+	})
+
 	periodControl := ui.CreateElement(insightsPeriodPicker, insightsPeriodPickerProps{
 		Selected: string(window.Period),
 		OnPick:   func(v string) { periodAtom.Set(v) },
 	})
-	heroTile := astTile("ast-hero", "1 / span 4", astSection("sec-ast-hero", uistate.T(insightsperiod.LabelKey(window.Period)), periodControl,
-		Div(css.Class("rpt-hero"),
-			P(css.Class("rpt-hero-eyebrow", tw.TextDim), Attr("data-testid", "ast-hero-range"),
-				uistate.T("assistant.heroRange",
-					pr.FormatDate(window.Start),
-					pr.FormatDate(window.End.AddDate(0, 0, -1)))),
-			Div(css.Class("rpt-hero-main"),
-				Div(
-					Div(ClassStr("rpt-hero-value "+tw.Fold(tw.FontDisplay)), Attr("data-countup", ""), Attr("data-testid", "ast-hero-value"), fmtMoney(money.New(mtd, base))),
-					pacePill,
-				),
-			),
-			P(ClassStr("rpt-takeaway "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "ast-brief"),
-				assistantBriefLine(mtd, pace, base, anomalies)),
-			Div(css.Class("debt-chips"), chips),
-		)))
+	heroTile := Div(Attr("id", "sec-ast-hero"),
+		uiw.StatusHero(uiw.StatusHeroProps{
+			Tone:     heroTone,
+			Title:    uistate.T(insightsperiod.LabelKey(window.Period)),
+			Subtitle: assistantBriefLine(mtd, pace, base, anomalies),
+			Pills:    heroPills,
+			Action:   periodControl,
+			Meta: []ui.Node{
+				P(css.Class("cf-hero-range"), Attr("data-testid", "ast-hero-range"),
+					uistate.T("assistant.heroRange",
+						pr.FormatDate(window.Start),
+						pr.FormatDate(window.End.AddDate(0, 0, -1)))),
+				Div(css.Class("cf-hero-figure"), Attr("data-countup", ""), Attr("data-testid", "ast-hero-value"),
+					fmtMoney(money.New(mtd, base))),
+				Span(Attr("data-testid", "ast-brief"), css.Class("sr-only"),
+					assistantBriefLine(mtd, pace, base, anomalies)),
+			},
+			Footer: heroPipeline,
+			TestID: "ast-hero",
+		}),
+	)
 
-	// ── Toolbar tile ───────────────────────────────────────────────────────────
+	// ── Toolbar strip ──────────────────────────────────────────────────────────
 
 	metricsCls := "strip-toggle"
 	metricsLabel := uistate.T("assistant.metricsShow")
@@ -378,17 +494,17 @@ func assistantInsightsDataPanel() ui.Node {
 		metricsCls += " is-on"
 		metricsLabel = uistate.T("assistant.metricsHide")
 	}
-	toolbar := astTile("ast-toolbar", "1 / span 4", uiw.ControlStrip(uiw.ControlStripProps{
+	toolbar := uiw.ControlStrip(uiw.ControlStripProps{
 		Controls: []ui.Node{
 			Button(ClassStr(metricsCls), Type("button"), Attr("aria-pressed", ariaBool(showFormulas.Get())),
 				Attr("data-testid", "ast-toggle-formulas"), Title(uistate.T("assistant.metricsTitle")),
 				OnClick(toggleFormulas), Text(metricsLabel)),
 		},
 		Actions: []ui.Node{
-			A(css.Class("btn", "btn-ghost"), Href(uistate.RoutePath("/reports")), Attr("data-testid", "ast-reports-link"), uistate.T("assistant.viewReports")),
-			A(css.Class("btn", "btn-ghost"), Href(uistate.RoutePath("/transactions")), Attr("data-testid", "ast-transactions-link"), uistate.T("assistant.viewTransactions")),
+			A(css.Class("btn btn-sm btn-ghost"), Href(uistate.RoutePath("/reports")), Attr("data-testid", "ast-reports-link"), uistate.T("assistant.viewReports")),
+			A(css.Class("btn btn-sm btn-ghost"), Href(uistate.RoutePath("/transactions")), Attr("data-testid", "ast-transactions-link"), uistate.T("assistant.viewTransactions")),
 		},
-	}))
+	})
 
 	// ── Attention pair: flagged activity + category shifts ────────────────────
 
@@ -398,11 +514,6 @@ func assistantInsightsDataPanel() ui.Node {
 			Span(css.Class("ast-clear-mark"), "✓"),
 			P(css.Class("muted"), uistate.T("assistant.flaggedClear")))
 	} else {
-		// Fold consecutive runs of the same finding kind into one collapsible
-		// summary row when a run is long enough to clutter (detail5). This is a
-		// presentation-layer fold — the detectors are untouched; short runs still
-		// list individually. A folded "expected payments" group also offers a
-		// Review bills action to the recurring surface.
 		gotoSource := func(route string) { nav.Navigate(uistate.RoutePath(route)) }
 		reviewBills := func() { nav.Navigate(uistate.RoutePath("/recurring")) }
 		rows := make([]ui.Node, 0, len(flaggedIns))
@@ -434,18 +545,15 @@ func assistantInsightsDataPanel() ui.Node {
 			}
 			rows = append(rows, ui.CreateElement(SmartAnomalyGroupRow, props))
 		}
-		flaggedBody = Fragment(
-			P(css.Class("muted"), uistate.T("insights.flaggedHint")),
-			Div(css.Class("insight-list"), rows),
-		)
+		flaggedBody = Div(css.Class("insight-list"), rows)
 	}
-	flaggedTile := astTile("ast-flagged", "span 2", astSection("sec-ast-flagged", uistate.T("insights.flaggedTitle"), nil, flaggedBody))
+	flaggedBadgeTone := uiw.PillPositive
+	if len(flaggedIns) > 0 {
+		flaggedBadgeTone = uiw.PillAttention
+	}
+	flaggedTile := insightsCard("sec-ast-flagged", uistate.T("insights.flaggedTitle"), uistate.T("insights1.flaggedSub"),
+		uiw.Pill(uiw.PillProps{Label: fmt.Sprintf("%d", len(flaggedIns)), Tone: flaggedBadgeTone}), flaggedBody)
 
-	// WF-SM1 second clause: a flag the household has judged one-time, expected or
-	// a new normal stops being news. "Wrong category" and "Investigate" are NOT
-	// suppressed — the first means the money still needs refiling and the second
-	// means somebody is still looking, and hiding either would answer a question
-	// the reader had not finished asking.
 	verdicts := uistate.LoadFlagVerdicts()
 	shown := make([]insights.Anomaly, 0, len(anomalies))
 	judged := make([]insights.Anomaly, 0, len(anomalies))
@@ -486,20 +594,27 @@ func assistantInsightsDataPanel() ui.Node {
 	default:
 		rows := MapKeyed(shown, func(a insights.Anomaly) any { return a.Category }, highlightRow)
 		highlightsBody = Fragment(
-			P(css.Class("muted"), uistate.T("insights.highlightsHint")),
-			Div(css.Class("insight-list"), rows),
+			uiw.ExpandableList(uiw.ExpandableListProps{
+				Items:         rows,
+				Limit:         4,
+				ShowMoreFmt:   uistate.T("insights1.showMore"),
+				ShowLessLabel: uistate.T("insights1.showLess"),
+				ListClass:     "insight-list",
+				TestID:        "ast-highlights-more",
+			}),
 			If(len(judged) > 0, ui.CreateElement(judgedFlagsNote, judgedFlagsNoteProps{
 				Count: len(judged), Shown: showJudged.Get(),
 				OnToggle: func() { showJudged.Set(!showJudged.Get()) },
 			})),
 		)
 	}
-	highlightsTile := astTile("ast-highlights", "span 2", astSection("sec-ast-highlights", uistate.T("insights.highlightsTitle"), nil, highlightsBody))
+	highlightsTile := insightsCard("sec-ast-highlights", uistate.T("insights.highlightsTitle"), uistate.T("insights1.highlightsSub"),
+		uiw.Pill(uiw.PillProps{Label: fmt.Sprintf("%d", len(shown)), Tone: uiw.PillNeutral}), highlightsBody)
 
-	// ── Trend tile: the last six complete months, theme-accent, with takeaway ──
+	// ── Trend card: the last six complete months ──────────────────────────────
 
-	trendTile := astTile("ast-trend", "1 / span 4", astSection("sec-ast-trend", uistate.T("insights.spendTrendTitle"), nil,
-		assistantSpendTrendData(data.Trend, data.TrendError, base, accent)))
+	trendTile := insightsCard("sec-ast-trend", uistate.T("insights.spendTrendTitle"), uistate.T("insights1.trendSub"), nil,
+		assistantSpendTrendData(data.Trend, data.TrendError, base, accent))
 
 	// ── Merchants + pinned pair ────────────────────────────────────────────────
 
@@ -517,12 +632,16 @@ func assistantInsightsDataPanel() ui.Node {
 				Merchant: merchant, Base: base, Rank: i + 1, OnDrill: viewMerchantTransactions,
 			}), merchant.Name))
 		}
-		merchantsBody = Fragment(
-			P(css.Class("muted"), uistate.T("insights.topMerchantsHint")),
-			Div(css.Class("insight-list"), rows),
-		)
+		merchantsBody = uiw.ExpandableList(uiw.ExpandableListProps{
+			Items:         rows,
+			Limit:         5,
+			ShowMoreFmt:   uistate.T("insights1.showMore"),
+			ShowLessLabel: uistate.T("insights1.showLess"),
+			ListClass:     "insight-list",
+			TestID:        "ast-merchants-more",
+		})
 	}
-	merchantsTile := astTile("ast-merchants", "span 2", astSection("sec-ast-merchants", uistate.T("insights.topMerchantsTitle"), nil, merchantsBody))
+	merchantsTile := insightsCard("sec-ast-merchants", uistate.T("insights.topMerchantsTitle"), uistate.T("insights1.merchantsSub"), nil, merchantsBody)
 
 	pins := app.SavedInsights()
 	sort.Slice(pins, func(i, j int) bool { return pins[i].CreatedAt.After(pins[j].CreatedAt) })
@@ -534,7 +653,7 @@ func assistantInsightsDataPanel() ui.Node {
 	if len(pins) == 0 {
 		pinnedBody = P(css.Class("empty"), uistate.T("assistant.pinnedEmpty"))
 	} else {
-		pinnedBody = Div(css.Class("rows"), MapKeyed(pins,
+		pinRows := MapKeyed(pins,
 			func(p domain.SavedInsight) any { return p.ID },
 			func(p domain.SavedInsight) ui.Node {
 				return ui.CreateElement(PinnedInsightRow, pinnedInsightRowProps{
@@ -542,9 +661,18 @@ func assistantInsightsDataPanel() ui.Node {
 					OnDelete: deletePinned,
 				})
 			},
-		))
+		)
+		pinnedBody = uiw.ExpandableList(uiw.ExpandableListProps{
+			Items:         pinRows,
+			Limit:         3,
+			ShowMoreFmt:   uistate.T("insights1.showMore"),
+			ShowLessLabel: uistate.T("insights1.showLess"),
+			ListClass:     "rows",
+			TestID:        "ast-pinned-more",
+		})
 	}
-	pinnedTile := astTile("ast-pinned", "span 2", astSection("sec-ast-pinned", uistate.T("insights.pinnedTitle"), nil, pinnedBody))
+	pinnedTile := insightsCard("sec-ast-pinned", uistate.T("insights.pinnedTitle"), uistate.T("insights1.pinnedSub"),
+		uiw.Pill(uiw.PillProps{Label: fmt.Sprintf("%d", len(pins)), Tone: uiw.PillNeutral}), pinnedBody)
 
 	// ── Habits: what repeats, as opposed to what happened once (WF-SM2) ───────
 	var habitsBody ui.Node
@@ -555,9 +683,16 @@ func assistantInsightsDataPanel() ui.Node {
 		for _, line := range habits {
 			rows = append(rows, P(css.Class("insight-row"), Attr("data-testid", "ast-habit"), line))
 		}
-		habitsBody = Div(css.Class("insight-list"), rows)
+		habitsBody = uiw.ExpandableList(uiw.ExpandableListProps{
+			Items:         rows,
+			Limit:         4,
+			ShowMoreFmt:   uistate.T("insights1.showMore"),
+			ShowLessLabel: uistate.T("insights1.showLess"),
+			ListClass:     "insight-list",
+			TestID:        "ast-habits-more",
+		})
 	}
-	habitsTile := astTile("ast-habits", "span 2", astSection("sec-ast-habits", uistate.T("habits.title"), nil, habitsBody))
+	habitsTile := insightsCard("sec-ast-habits", uistate.T("habits.title"), uistate.T("insights1.habitsSub"), nil, habitsBody)
 
 	// ── What to do next, and why it is in that order (WF-SM3) ─────────────────
 	nextRows, nextSkipped := rankNextActions(runActionableFindings(app, pr.WeekStartWeekday()))
@@ -565,44 +700,60 @@ func assistantInsightsDataPanel() ui.Node {
 	if len(nextRows) == 0 {
 		nextBody = P(css.Class("empty"), Attr("data-testid", "ast-next-empty"), uistate.T("nextact.empty"))
 	} else {
-		rows := make([]ui.Node, 0, len(nextRows)+1)
+		rows := make([]ui.Node, 0, len(nextRows))
 		for _, r := range nextRows {
 			rows = append(rows, Div(css.Class("insight-row"), Attr("data-testid", "ast-next-row"),
 				Span(css.Class(tw.Flex1),
-					Span(css.Class(tw.Block), r.Title),
-					Span(css.Class("muted"), css.Class(tw.Block), css.Class(tw.TextXs),
+					Span(ClassStr(tw.Fold(tw.Block, tw.FontMedium)), r.Title),
+					Span(ClassStr("muted "+tw.Fold(tw.Block, tw.TextXs)),
 						Attr("data-testid", "ast-next-impact"), r.Impact),
-					If(r.Why != "", Span(css.Class("muted"), css.Class(tw.Block), css.Class(tw.TextXs),
+					If(r.Why != "", Span(ClassStr("muted "+tw.Fold(tw.Block, tw.TextXs)),
 						Attr("data-testid", "ast-next-why"), r.Why)),
 				)))
 		}
-		if nextSkipped > 0 {
-			// Named rather than dropped: a list that silently omits findings reads
-			// as a complete ranking of everything the app knows.
-			rows = append(rows, P(css.Class("muted"), css.Class(tw.TextXs),
+		nextBody = Fragment(
+			uiw.ExpandableList(uiw.ExpandableListProps{
+				Items:         rows,
+				Limit:         4,
+				ShowMoreFmt:   uistate.T("insights1.showMore"),
+				ShowLessLabel: uistate.T("insights1.showLess"),
+				ListClass:     "insight-list",
+				TestID:        "ast-next-more",
+			}),
+			If(nextSkipped > 0, P(ClassStr("muted "+tw.Fold(tw.TextXs, tw.Mt2)),
 				Attr("data-testid", "ast-next-skipped"),
-				uistate.TN("nextact.skippedOne", "nextact.skippedMany", nextSkipped)))
-		}
-		nextBody = Div(css.Class("insight-list"), rows)
+				uistate.TN("nextact.skippedOne", "nextact.skippedMany", nextSkipped))),
+		)
 	}
-	nextTile := astTile("ast-next", "span 2", astSection("sec-ast-next", uistate.T("nextact.title"), nil, nextBody))
+	nextTile := insightsCard("sec-ast-next", uistate.T("nextact.title"), uistate.T("insights1.nextSub"),
+		uiw.Pill(uiw.PillProps{Label: fmt.Sprintf("%d", len(nextRows)), Tone: uiw.PillAccent}), nextBody)
 
-	// ── Assemble the surface ───────────────────────────────────────────────────
-
-	tiles := []ui.Node{heroTile, toolbar, flaggedTile, highlightsTile, nextTile, habitsTile, trendTile, merchantsTile, pinnedTile}
+	// ── Assemble the compact, scannable briefing stack ────────────────────────
+	// Lead with the visual 6-month trend right below the hero, then pair compact
+	// start-aligned cards (no stretched empty voids, capped previews + Show more).
+	sections := []ui.Node{
+		heroTile,
+		toolbar,
+		trendTile,
+		Div(css.Class("card-grid-2 is-start"), flaggedTile, nextTile),
+		Div(css.Class("card-grid-2 is-start"), highlightsTile, merchantsTile),
+		Div(css.Class("card-grid-2 is-start"), pinnedTile, habitsTile),
+	}
 	if showFormulas.Get() {
-		tiles = append(tiles, astTile("ast-formula", "1 / span 4", Fragment(
-			P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("assistant.formulaHint")),
-			ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("assistant.metricsShow"), ShowSaved: true}),
-		)))
+		sections = append(sections, Div(css.Class("cf-reveal"),
+			uiw.Card(uiw.CardProps{
+				Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+					Title:        uistate.T("assistant.metricsShow"),
+					Subtitle:     uistate.T("assistant.formulaHint"),
+					HeadingLevel: 3,
+				}),
+				Body: ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("assistant.metricsShow"), ShowSaved: true}),
+			}),
+		))
 	}
-	return Fragment(
-		// AG10: the guided month-end review sits ABOVE the briefing, because it is
-		// a thing to do and the briefing is a thing to read. It renders nothing at
-		// all when there is nothing to review, when it has been done this month, or
-		// when it was dismissed — the never-naggy rule lives in one place.
+	return Div(css.Class("cf-stack"), Attr("data-testid", "assistant-insights-surface"),
 		ui.CreateElement(MonthlyReviewCard),
-		Div(css.Class("bento bento-assistant"), Attr("data-testid", "assistant-insights-surface"), tiles),
+		sections,
 	)
 }
 

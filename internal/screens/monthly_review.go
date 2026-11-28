@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/assistantview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -44,21 +45,21 @@ func MonthlyReviewCard() ui.Node {
 	_ = uistate.UseReviewRevision().Get()
 	nav := router.UseNavigate()
 
-	next := ui.UseEvent(Prevent(func() {
+	onNext := func() {
 		p, a := uistate.LoadReviewProgress(), reviewAvailability(appstate.Default)
 		uistate.SaveReviewProgress(monthlyreview.Advance(p, a, time.Now(), false))
-	}))
-	skip := ui.UseEvent(Prevent(func() {
+	}
+	onSkip := func() {
 		p, a := uistate.LoadReviewProgress(), reviewAvailability(appstate.Default)
 		uistate.SaveReviewProgress(monthlyreview.Advance(p, a, time.Now(), true))
-	}))
+	}
 	dismiss := ui.UseEvent(Prevent(func() {
 		uistate.SaveReviewProgress(monthlyreview.Dismiss(uistate.LoadReviewProgress(), time.Now()))
 	}))
-	openStep := ui.UseEvent(Prevent(func() {
+	onOpenStep := func() {
 		st := monthlyreview.Resolve(uistate.LoadReviewProgress(), reviewAvailability(appstate.Default), time.Now())
 		nav.Navigate(uistate.RoutePath(reviewStepRoute(st.Current)))
-	}))
+	}
 
 	if app == nil {
 		return Fragment()
@@ -76,31 +77,68 @@ func MonthlyReviewCard() ui.Node {
 		nextLabel = uistate.T("review.finish")
 	}
 
-	return Div(css.Class("mrev"), Attr("data-testid", "monthly-review"),
+	rawSteps := assistantview.BuildMonthlyReviewSteps(state)
+	stepItems := make([]uiw.StepperItem, 0, len(rawSteps))
+	for _, s := range rawSteps {
+		st := uiw.StepUpcoming
+		switch s.State {
+		case "done":
+			st = uiw.StepDone
+		case "current":
+			st = uiw.StepCurrent
+		}
+		stepItems = append(stepItems, uiw.StepperItem{
+			Key:   s.Key,
+			Label: uistate.T(s.LabelKey),
+			State: st,
+		})
+	}
+
+	return Div(css.Class("mrev cf-reveal"), Attr("data-testid", "monthly-review"),
 		Attr("role", "region"), Attr("aria-label", uistate.T("review.title")),
-		Div(css.Class("mrev-head"),
-			Div(
-				P(css.Class("mrev-eyebrow"), uistate.T("review.eyebrow",
-					reviewStepNumber(state), len(state.Steps))),
-				H2(css.Class("mrev-title"), uistate.T(reviewStepTitleKey(state.Current))),
-			),
-			Button(css.Class("mrev-close"), Type("button"), Attr("data-testid", "monthly-review-dismiss"),
-				Attr("aria-label", uistate.T("review.dismiss")), Title(uistate.T("review.dismiss")),
+		uiw.SectionHeader(uiw.SectionHeaderProps{
+			Title: uistate.T(reviewStepTitleKey(state.Current)),
+			Badge: uiw.Pill(uiw.PillProps{
+				Label: uistate.T("review.eyebrow", reviewStepNumber(state), len(state.Steps)),
+				Tone:  uiw.PillAccent,
+			}),
+			Actions: Button(css.Class("mrev-close"), Type("button"), Attr("data-testid", "monthly-review-dismiss"),
+				Attr("aria-label", uistate.T("review.monthlyDismiss")), Title(uistate.T("review.monthlyDismiss")),
 				OnClick(dismiss), uiw.Icon(icon.Close, css.Class(tw.W4, tw.H4))),
-		),
+		}),
+		uiw.Stepper(uiw.StepperProps{
+			Steps:     stepItems,
+			AriaLabel: uistate.T("insights1.stepperAria"),
+			TestID:    "monthly-review-stepper",
+		}),
 		Div(css.Class("mrev-body"), Attr("data-testid", "monthly-review-body"), body),
 		Div(css.Class("mrev-actions"),
 			// The action comes first and the skip second, but the skip is a plain
 			// button rather than a hidden link: a ritual that makes leaving feel
 			// furtive is one people leave for good.
 			If(state.Current != monthlyreview.StepClose && state.Current != monthlyreview.StepRecap,
-				Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "monthly-review-open"),
-					OnClick(openStep), uistate.T(reviewStepActionKey(state.Current)))),
-			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "monthly-review-next"),
-				OnClick(next), nextLabel),
+				uiw.ActionButton(uiw.ActionButtonProps{
+					Label:   uistate.T(reviewStepActionKey(state.Current)),
+					TestID:  "monthly-review-open",
+					Kind:    uiw.ActionPrimary,
+					Class:   "btn-sm",
+					OnClick: onOpenStep,
+				})),
+			uiw.ActionButton(uiw.ActionButtonProps{
+				Label:   nextLabel,
+				TestID:  "monthly-review-next",
+				Kind:    uiw.ActionQuiet,
+				Class:   "btn-sm",
+				OnClick: onNext,
+			}),
 			If(state.Current != monthlyreview.StepClose && state.Current != monthlyreview.StepRecap,
-				Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "monthly-review-skip"),
-					OnClick(skip), uistate.T("review.skip"))),
+				uiw.ActionButton(uiw.ActionButtonProps{
+					Label:   uistate.T("review.skip"),
+					TestID:  "monthly-review-skip",
+					Kind:    uiw.ActionQuiet,
+					Class:   "btn-ghost btn-sm",
+					OnClick: onSkip,
+				})),
 		),
 	)
 }

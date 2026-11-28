@@ -5,7 +5,8 @@ package i18n
 // TV8E transaction copy corrections that need a catalog override.
 var tv8eKeys = Catalog{
 	// The unusual-charge insight passes both a signal name and an amount.
-	"smart.u1.title": "%s charge: %s",
+	"smart.u1.title":  "%s charge: %s",
+	"smart.u1.detail": "%s on %s — %s",
 
 	// These variants let the transaction screen use grammatical singular and
 	// plural copy without embedding English plural logic in its view.

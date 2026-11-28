@@ -15,7 +15,11 @@ import (
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-func serverAIKeySettings() uic.Node {
+type serverAIKeyProps struct {
+	OnKeyChanged func()
+}
+
+func serverAIKeySettings(props serverAIKeyProps) uic.Node {
 	atom := uistate.UsePrefs()
 	notice := uistate.UseNotice()
 	keyDraft := uic.UseState("")
@@ -32,6 +36,9 @@ func serverAIKeySettings() uic.Node {
 			keyDraft.Set("")
 			result.Set(uistate.T("settings.serverKeyStored"))
 			busy.Set(false)
+			if props.OnKeyChanged != nil {
+				props.OnKeyChanged()
+			}
 		}, onError)
 	}
 	remove := func() {
@@ -44,15 +51,20 @@ func serverAIKeySettings() uic.Node {
 			keyDraft.Set("")
 			result.Set(uistate.T("settings.serverKeyRemoved"))
 			busy.Set(false)
+			if props.OnKeyChanged != nil {
+				props.OnKeyChanged()
+			}
 		}, onError)
 	}
-	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
-		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.aiHint")),
+	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+		uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutInfo, Body: Span(uistate.T("cloud1.aiHint"))}),
 		uiw.TextInput(uiw.TextFieldProps{Class: "set-input", Value: keyDraft.Get(), OnInput: func(v string) { keyDraft.Set(v); result.Set("") },
 			AriaLabel: uistate.T("settings.aiServerKeyPlaceholder"), Placeholder: uistate.T("settings.aiServerKeyPlaceholder"),
 			Extra: []any{Type("password"), Attr("autocomplete", "off"), Attr("data-testid", "settings-ai-server-key")}}),
-		uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.uploadKey"), TestID: "settings-ai-server-save", OnClick: upload, Disabled: busy.Get() || strings.TrimSpace(keyDraft.Get()) == "", Kind: cloudActionPrimary}),
-		uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.removeKey"), TestID: "settings-ai-server-remove", OnClick: remove, Disabled: busy.Get()}),
+		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
+			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.uploadKey"), TestID: "settings-ai-server-save", OnClick: upload, Disabled: busy.Get() || strings.TrimSpace(keyDraft.Get()) == "", Kind: cloudActionPrimary}),
+			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.removeKey"), TestID: "settings-ai-server-remove", OnClick: remove, Disabled: busy.Get()}),
+		),
 		If(result.Get() != "", P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), result.Get())),
 	)
 }
@@ -91,9 +103,11 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 type cloudConflictEntryProps struct{ OnReview func() }
 
 func cloudConflictEntry(p cloudConflictEntryProps) uic.Node {
-	return Section(css.Class(cloudSectionRules()), Attr("data-testid", "sync-conflict-restore"),
-		H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.copiesTitle")),
-		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.conflictHint")),
-		uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.review"), TestID: "cloud-conflicts-entry", OnClick: p.OnReview}),
-	)
+	return uiw.Callout(uiw.CalloutProps{
+		Tone:   uiw.CalloutDanger,
+		Title:  uistate.T("cloud1.copiesTitle"),
+		Body:   Span(uistate.T("cloud1.conflictHint")),
+		Action: uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.review"), TestID: "cloud-conflicts-entry", OnClick: p.OnReview}),
+		TestID: "sync-conflict-restore",
+	})
 }

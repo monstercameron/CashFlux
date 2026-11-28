@@ -6,15 +6,17 @@ package screens
 
 import (
 	"fmt"
+	"syscall/js"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/assistantview"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartai"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
-	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -100,37 +102,106 @@ func SmartSurface() ui.Node {
 		return smartSurfaceMemo{insights: ins, capped: capped, findings: findings}
 	})
 	insights, findings := computed.insights, computed.findings
+	watchingFindings := len(computed.capped) - findings
+	if watchingFindings < 0 {
+		watchingFindings = 0
+	}
 	counts := liveSmartCounts()
 	density := settings.DensityOrDefault()
+	spendSummary := app.AISpendThisMonth()
+	heroModel := assistantview.BuildAutomationsHeroModel(counts.FreeOn, counts.AIOn, findings, watchingFindings, spendSummary.Recorded)
 
-	// ── Compact masthead:
-	// the big FINDINGS count with its kicker/label and the agent's voice line, so the
-	// findings feed sits high on the page. The posture metrics (watching/AI/density)
-	// and the on-device promise are configuration/telemetry, not findings — they moved
-	// down into the manage block (smartCatalogDeferred) so nothing config-shaped sits
-	// above the feed. Keeps #sec-smart-hero and the smt-hero-* testids. ────────────
-	heroTone := ""
-	if findings > 0 {
-		heroTone = " " + tw.ColorClass("text-warn")
+	heroTitle := uistate.T(heroModel.TitleKey)
+	if heroModel.HasTitleArg {
+		heroTitle = uistate.T(heroModel.TitleKey, heroModel.TitleArg)
 	}
-	masthead := Div(css.Class("smt-masthead smt-masthead-compact"), Attr("id", "sec-smart-hero"),
-		Div(css.Class("smt-headline"),
-			Div(ClassStr("smt-count "+tw.Fold(tw.FontDisplay)+heroTone), Attr("data-testid", "smt-hero-count"),
-				fmt.Sprintf("%d", findings)),
-			Div(css.Class("smt-headline-text"),
-				Span(css.Class("smt-kicker"), uistate.T("smart.heroTitle")),
-				Div(css.Class("smt-count-label", tw.TextDim), uistate.T("smart.heroLabel")),
-			),
-		),
-		P(ClassStr("smt-voice "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "smt-hero-voice"),
-			smartHeroVoice(counts, findings)),
-	)
-	_ = density // posture metrics (incl. density) now render in the deferred manage block
+	heroVoice := uistate.T(heroModel.VoiceKey)
+	if heroModel.HasVoiceArg {
+		heroVoice = uistate.T(heroModel.VoiceKey, heroModel.VoiceArg)
+	}
 
-	// ── The proven sections, stacked as bespoke blocks on one editorial surface.
-	// They still return their EntityListSection/Card internals (toggles, pager,
-	// cadence, density dial intact); the .smt-deck scoped CSS dissolves the card
-	// chrome so they read as bespoke sections, not stacked tiles. ────────────────
+	heroPills := []ui.Node{}
+	if heroModel.HasAnyEnabled {
+		heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+			Label:  uistate.T("auto.heroPillActive", heroModel.TotalEnabled),
+			Tone:   uiw.PillPositive,
+			TestID: "smt-hero-count",
+		}))
+	} else {
+		heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+			Label:  uistate.T("auto.heroPillOff"),
+			Tone:   uiw.PillNeutral,
+			TestID: "smt-hero-count",
+		}))
+	}
+	if counts.AIOn > 0 {
+		heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+			Label: uistate.T("auto.heroPillAIBilled", counts.AIOn),
+			Tone:  uiw.PillAccent,
+		}))
+	} else {
+		heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+			Label: uistate.T("auto.heroPillFreeOnly"),
+			Tone:  uiw.PillNeutral,
+		}))
+	}
+
+	spendVal := uistate.T("auto.pipelineSpendNone")
+	if spendSummary.Recorded {
+		spendVal = ai.FormatCostUSD(spendSummary.CostUSD)
+	}
+	pipeline := uiw.Pipeline(uiw.PipelineProps{
+		AriaLabel: uistate.T("auto.pipelineAria"),
+		TestID:    "smart-posture",
+		Nodes: []uiw.PipelineNode{
+			{
+				Label:  uistate.T("auto.pipelineWatching"),
+				Value:  uistate.T("auto.pipelineWatchingV", heroModel.TotalEnabled),
+				Detail: uistate.T("auto.pipelineWatchingD", uistate.T("smart.density."+string(density))),
+				Tone:   heroModel.WatchingTone,
+			},
+			{
+				Label:  uistate.T("auto.pipelineFindings"),
+				Value:  uistate.T("auto.pipelineFindingsV", findings),
+				Detail: uistate.T("auto.pipelineFindingsD", watchingFindings),
+				Tone:   heroModel.FindingsTone,
+			},
+			{
+				Label:  uistate.T("auto.pipelineSpend"),
+				Value:  spendVal,
+				Detail: uistate.T("auto.pipelineSpendSub"),
+				Tone:   heroModel.SpendTone,
+			},
+		},
+	})
+
+	scrollToManage := func() {
+		if doc := js.Global().Get("document"); doc.Truthy() {
+			if el := doc.Call("querySelector", `[data-testid="smart-manage"]`); el.Truthy() {
+				el.Call("scrollIntoView", map[string]any{"behavior": "smooth", "block": "start"})
+			}
+		}
+	}
+
+	hero := Div(Attr("id", "sec-smart-hero"),
+		uiw.StatusHero(uiw.StatusHeroProps{
+			Tone:     heroModel.HeroTone,
+			Title:    heroTitle,
+			Subtitle: heroVoice,
+			Pills:    heroPills,
+			Action: uiw.ActionButton(uiw.ActionButtonProps{
+				Label:   uistate.T("auto.heroActionManage"),
+				Kind:    uiw.ActionQuiet,
+				Class:   "btn-sm",
+				TestID:  "smart-jump-manage",
+				OnClick: scrollToManage,
+			}),
+			Meta:   []ui.Node{Span(Attr("data-testid", "smt-hero-voice"), css.Class("smt-fine"), uistate.T("smart.heroEyebrow"))},
+			Footer: pipeline,
+			TestID: "smart-hero",
+		}),
+	)
+
 	var freeEnabled int
 	for _, code := range settings.EnabledCodes() {
 		if smartengine.HasEngine(code) {
@@ -138,30 +209,28 @@ func SmartSurface() ui.Node {
 		}
 	}
 	// Cap the feed above the fold on mount; the rest of the findings render after
-	// first paint (catalogReady). The masthead count still reflects the full set.
+	// first paint (catalogReady). The hero count still reflects the full set.
 	feedInsights := insights
 	if !catalogReady && len(feedInsights) > 5 {
 		feedInsights = feedInsights[:5]
 	}
 	blocks := []ui.Node{
-		masthead,
+		hero,
 		smartInsightsSection(feedInsights, freeEnabled, counts.FreeOn+counts.AIOn > 0),
 	}
-	// AI feature outputs are content — they follow the feed; the digest is config,
-	// so it rides with the catalog at the bottom.
+	// AI feature outputs follow the findings feed when AI rules are turned on.
 	if counts.AIOn > 0 {
 		blocks = append(blocks, smartAISection(settings, conn, hasProvider))
 	}
-	// The opt-in catalog + digest config are the page's heaviest DOM (every feature
-	// row) and sit at the bottom — deferred to a child that mounts after first paint,
-	// so they never block the feed's initial render.
+	// Opt-in catalog + digest + AI spend meter mount right after first paint so
+	// they never block the findings feed's initial render.
 	if catalogReady {
 		blocks = append(blocks, ui.CreateElement(smartCatalogDeferred, smartCatalogDeferredProps{
 			Settings: settings, HasProvider: hasProvider,
 		}))
 	}
 
-	return Div(css.Class("smt-deck"), Attr("data-testid", "smart-hub"), blocks)
+	return Div(css.Class("smt-deck cf-stack"), Attr("data-testid", "smart-hub"), blocks)
 }
 
 // smartCatalogDeferredProps carries what the deferred catalog needs.
@@ -170,41 +239,15 @@ type smartCatalogDeferredProps struct {
 	HasProvider bool
 }
 
-// smartPostureStrip renders the quiet posture telemetry (how many features are
-// watching, how many are AI, the density dial) as overline-label/serif-value
-// metrics. It moved off the masthead so nothing configuration/telemetry-shaped
-// sits above the findings feed; here it introduces the manage block it describes.
-func smartPostureStrip() ui.Node {
-	counts := liveSmartCounts()
-	density := uistate.LoadSmartSettings().DensityOrDefault()
-	metric := func(label, value string) ui.Node {
-		return Div(css.Class("smt-metric"),
-			Span(css.Class("smt-metric-label"), label),
-			Span(css.Class("smt-metric-value", tw.FontDisplay), value),
-		)
-	}
-	return Div(css.Class("smt-posture"), Attr("data-testid", "smart-posture"),
-		Div(css.Class("smt-metrics"),
-			metric(uistate.T("smart.chipWatching"), fmt.Sprintf("%d", counts.FreeOn+counts.AIOn)),
-			metric(uistate.T("smart.chipAI"), fmt.Sprintf("%d", counts.AIOn)),
-			metric(uistate.T("smart.chipDensity"), uistate.T("smart.density."+string(density))),
-		),
-		P(css.Class("smt-fine", tw.TextDim), uistate.T("smart.heroEyebrow")),
-	)
-}
-
-// smartCatalogDeferred renders the posture telemetry + opt-in catalog + digest
-// config as an isolated child component, so mounting it a beat after the page's
-// first paint keeps its heavy DOM off the mount critical path without touching
-// the parent's hook order.
+// smartCatalogDeferred renders the opt-in automations catalog plus the
+// two-column Digest & AI Usage pair in an isolated child component so its DOM
+// stays off the mount critical path without shifting parent hooks.
 func smartCatalogDeferred(props smartCatalogDeferredProps) ui.Node {
-	return Fragment(
-		smartPostureStrip(),
-		// EC-15: what these features have actually cost sits beside the switches
-		// that turn them on. Putting the meter anywhere else asks somebody to
-		// remember a number from one screen while deciding on another.
-		ui.CreateElement(AISpendMeter),
+	return Div(css.Class("cf-stack cf-reveal"),
 		smartManageSection(props.Settings, props.HasProvider),
-		SmartDigestSection(props.Settings),
+		Div(css.Class("card-grid-2"),
+			SmartDigestSection(props.Settings),
+			ui.CreateElement(AISpendMeter),
+		),
 	)
 }

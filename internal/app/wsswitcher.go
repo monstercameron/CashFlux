@@ -290,19 +290,21 @@ func wsManageRow(props wsManageRowProps) uic.Node {
 	if props.CanDelete {
 		actions = append(actions, dataBtn(uistate.T("ws.delete"), true, del))
 	}
-	return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.Py1),
-		Span(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.MinW0),
-			wsColorDot(props.Color),
-			Span(css.Class(tw.Truncate), props.Name),
-			If(props.Active, Span(css.Class(tw.TextXs, tw.TextUp), uistate.T("ws.active"))),
+	return Div(css.Class("setting-row"),
+		Div(css.Class("setting-row-main"),
+			Span(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.MinW0),
+				wsColorDot(props.Color),
+				Span(css.Class("setting-row-title", tw.Truncate), props.Name),
+				If(props.Active, ui.Pill(ui.PillProps{Label: uistate.T("ws.active"), Tone: ui.PillPositive})),
+			),
 		),
-		Span(actions...),
+		Div(css.Class("setting-row-action"), Span(actions...)),
 	)
 }
 
-// workspacesSection renders the Settings → Workspaces management list: a startup
-// preference selector followed by one row per workspace. onChange re-renders the
-// panel after a rename/delete/startup change that doesn't reload.
+// workspacesSection renders the Settings → Workspaces management card: a
+// startup preference row followed by one row per workspace. onChange re-renders
+// the panel after a rename/delete/startup change that doesn't reload.
 func workspacesSection(onChange func()) uic.Node {
 	r := loadRegistry()
 	active, _ := r.Active()
@@ -322,15 +324,28 @@ func workspacesSection(onChange func()) uic.Node {
 			}
 		})
 	}
-	return Div(css.Class(tw.Flex, tw.FlexCol),
-		uic.CreateElement(wsStartupSelect, wsStartupSelectProps{
-			Workspaces: r.Workspaces, StartupID: r.StartupID, OnChange: onChange,
-		}),
-		rows,
-		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.Py1),
-			dataBtn(uistate.T("ws.import"), false, importWS),
+	countLabel := uistate.T("data1.workspacesCount", total)
+	if total == 1 {
+		countLabel = uistate.T("data1.workspaceOne")
+	}
+	return ui.Card(ui.CardProps{
+		Header: Div(css.Class("card-head"),
+			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+				H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("ws.section")),
+				ui.Pill(ui.PillProps{Label: countLabel, Tone: ui.PillNeutral}),
+			),
+			ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("ws.import"), OnClick: importWS}),
 		),
-	)
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("ws.sectionHint")),
+			Div(css.Class("setting-rows"),
+				uic.CreateElement(wsStartupSelect, wsStartupSelectProps{
+					Workspaces: r.Workspaces, StartupID: r.StartupID, OnChange: onChange,
+				}),
+				rows,
+			),
+		),
+	})
 }
 
 type wsStartupSelectProps struct {
@@ -354,8 +369,8 @@ func wsStartupSelect(props wsStartupSelectProps) uic.Node {
 	for _, w := range props.Workspaces {
 		opts = append(opts, Option(Value(w.ID), SelectedIf(props.StartupID == w.ID), w.Name))
 	}
-	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1, tw.Py1),
-		Span(css.Class(tw.TextXs, tw.TextFaint), uistate.T("ws.startupLabel")),
-		Select(css.Class("set-input"), Attr("aria-label", uistate.T("ws.startupLabel")), Title(uistate.T("ws.startupLabel")), OnChange(onSel), opts),
-	)
+	return ui.SettingRow(ui.SettingRowProps{
+		Title:  uistate.T("ws.startupLabel"),
+		Action: Select(css.Class("set-input"), Attr("aria-label", uistate.T("ws.startupLabel")), Title(uistate.T("ws.startupLabel")), OnChange(onSel), opts),
+	})
 }

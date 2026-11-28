@@ -67,6 +67,39 @@ func TestCloudStatusStatesAndLiveRegion(t *testing.T) {
 	}
 }
 
+func TestCloudStatusShowsPipelineAndSurfacesErrorDetailExceptRebind(t *testing.T) {
+	t.Run("error surfaces detail inline", func(t *testing.T) {
+		f := cloudTestFixture(t, uic.CreateElement(cloudStatusView, cloudStatusProps{
+			Facts:    cloudFacts{SignedIn: true, Protected: true, State: "error"},
+			Step:     cloudDone,
+			Device:   "Laptop",
+			Server:   "budget.test",
+			LastSync: "2m ago",
+			Detail:   "connection timed out",
+		}))
+		if cloudTestID(f, "div", "cloud-sync-pipeline") == nil {
+			t.Fatal("expected connected sync pipeline strip")
+		}
+		detail := cloudTestID(f, "div", "sync-status-detail")
+		if detail == nil || detail.Text() != "connection timed out" {
+			t.Fatalf("error detail callout missing or wrong: %v", detail)
+		}
+	})
+
+	t.Run("rebind omits raw workspace not found from status card", func(t *testing.T) {
+		f := cloudTestFixture(t, uic.CreateElement(cloudStatusView, cloudStatusProps{
+			Facts:  cloudFacts{SignedIn: true, Protected: true, State: syncStateRebind},
+			Step:   cloudDone,
+			Device: "Laptop",
+			Server: "budget.test",
+			Detail: "workspace not found",
+		}))
+		if cloudTestID(f, "div", "sync-status-detail") != nil {
+			t.Fatal("rebind state must not render raw status detail inside sync-status-card")
+		}
+	})
+}
+
 func TestCloudSetupShowsOnlyTheCurrentTask(t *testing.T) {
 	for _, step := range []cloudStep{cloudWhere, cloudSignIn, cloudProtect, cloudFirst} {
 		t.Run(string(step), func(t *testing.T) {

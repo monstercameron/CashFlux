@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/money"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -30,6 +31,21 @@ func dataHealthSection() uic.Node {
 // in the healthy line so "all clear" names what was actually checked.
 const dataHealthChecksCount = 9
 
+// localIntegrityFindings evaluates the pure integrity checks against the live
+// appstate dataset. Shared by the Data tab hero and the Data health card.
+func localIntegrityFindings() []integrity.Finding {
+	app := appstate.Default
+	if app == nil {
+		return nil
+	}
+	return integrity.Run(integrity.Input{
+		Accounts:     app.Accounts(),
+		Transactions: app.Transactions(),
+		Budgets:      app.Budgets(),
+		Goals:        app.Goals(),
+	})
+}
+
 func dataHealthCard() uic.Node {
 	_ = uistate.UseDataRevision().Get()
 	nav := router.UseNavigate()
@@ -37,12 +53,7 @@ func dataHealthCard() uic.Node {
 	if app == nil {
 		return Fragment()
 	}
-	findings := integrity.Run(integrity.Input{
-		Accounts:     app.Accounts(),
-		Transactions: app.Transactions(),
-		Budgets:      app.Budgets(),
-		Goals:        app.Goals(),
-	})
+	findings := localIntegrityFindings()
 
 	// Drill-throughs: a transaction lands on the ledger searched to its
 	// description; entities land on their page.
@@ -65,10 +76,6 @@ func dataHealthCard() uic.Node {
 	// above. An uncategorized transaction is not an ERROR — it is a chore — and
 	// mixing the two would either bury real errors under a pile of housekeeping or
 	// dress housekeeping up as corruption. Separate line, separate framing.
-	//
-	// The staleness window comes from the app's own freshness config rather than a
-	// default, so this count and the accounts page cannot disagree about the same
-	// account.
 	hygiene := integrity.Hygiene(integrity.HygieneInput{
 		Accounts:     app.Accounts(),
 		Transactions: app.Transactions(),
@@ -84,8 +91,6 @@ func dataHealthCard() uic.Node {
 	hygieneChips := make([]any, 0, len(hygiene))
 	for _, h := range hygiene {
 		if h.N == 0 {
-			// "0 uncategorized" is noise; a panel listing what you have already
-			// finished is a panel about itself.
 			continue
 		}
 		hygieneChips = append(hygieneChips, Button(css.Class("btn-link", tw.Text12),
@@ -95,27 +100,44 @@ func dataHealthCard() uic.Node {
 	}
 	var hygieneLine uic.Node = Fragment()
 	if len(hygieneChips) > 0 {
-		hygieneLine = Div(css.Class("data-hygiene"), Attr("data-testid", "data-hygiene"),
-			Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("health.hygieneLead")),
-			Fragment(hygieneChips...))
+		hygieneLine = uiw.Callout(uiw.CalloutProps{
+			Tone: uiw.CalloutInfo,
+			Body: Div(css.Class("data-hygiene"), Attr("data-testid", "data-hygiene"),
+				Span(css.Class(tw.TextDim, tw.Text12), uistate.T("health.hygieneLead")),
+				Fragment(hygieneChips...)),
+		})
+	}
+
+	statusPill := uiw.Pill(uiw.PillProps{Label: uistate.T("data1.healthAllClearPill"), Tone: uiw.PillPositive})
+	if len(findings) > 0 {
+		statusPill = uiw.Pill(uiw.PillProps{Label: uistate.T("data1.healthFindingsPill", len(findings)), Tone: uiw.PillAttention})
 	}
 
 	keyOf := func(f integrity.Finding) any { return f.ID }
 	render := func(f integrity.Finding) uic.Node {
 		return uic.CreateElement(dataHealthRow, dataHealthRowProps{F: f, OnDrill: drill})
 	}
-	return Div(Attr("data-testid", "data-health-section"),
-		H4(css.Class("set-label"), uistate.T("health.sectionTitle")),
-		P(css.Class("muted", tw.TextXs), uistate.T("health.sectionHint")),
-		hygieneLine,
-		If(len(findings) == 0, P(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "data-health-clean"),
-			uistate.T("health.allClear", dataHealthChecksCount))),
-		If(len(findings) > 0, Fragment(
-			P(css.Class(tw.Text13), Attr("data-testid", "data-health-count"),
-				uistate.T("health.findingCount", len(findings))),
-			Div(css.Class("rows", tw.Mt045), MapKeyed(findings, keyOf, render)),
-		)),
-	)
+	return uiw.Card(uiw.CardProps{
+		TestID: "data-health-section",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("health.sectionTitle")),
+			statusPill,
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("health.sectionHint")),
+			hygieneLine,
+			If(len(findings) == 0, uiw.Callout(uiw.CalloutProps{
+				Tone:   uiw.CalloutOK,
+				Body:   Span(uistate.T("health.allClear", dataHealthChecksCount)),
+				TestID: "data-health-clean",
+			})),
+			If(len(findings) > 0, Fragment(
+				P(css.Class(tw.Text13, tw.TextDim), Attr("data-testid", "data-health-count"),
+					uistate.T("health.findingCount", len(findings))),
+				Div(css.Class("setting-rows"), MapKeyed(findings, keyOf, render)),
+			)),
+		),
+	})
 }
 
 // dataHealthRowProps feeds one finding row.
@@ -127,7 +149,6 @@ type dataHealthRowProps struct {
 // dataHealthRow is its own component so the drill click hook sits at a stable
 // position per row.
 func dataHealthRow(p dataHealthRowProps) uic.Node {
-	open := uic.UseEvent(Prevent(func() { p.OnDrill(p.F) }))
 	f := p.F
 	dec := currency.Decimals(f.Currency)
 	amt := func(m int64) string { return money.FormatMinor(m, dec) }
@@ -157,17 +178,22 @@ func dataHealthRow(p dataHealthRowProps) uic.Node {
 		line = f.Name
 	}
 	sev := uistate.T("health.sevInfo")
-	sevCls := "badge text-dim"
+	sevTone := uiw.PillNeutral
 	if f.Severity == integrity.SevWarning {
 		sev = uistate.T("health.sevWarning")
-		sevCls = "badge"
+		sevTone = uiw.PillAttention
 	}
-	return Div(css.Class("row"), Attr("data-testid", "data-health-row"),
-		Style(map[string]string{"display": "flex", "justify-content": "space-between", "align-items": "center", "gap": "1rem"}),
-		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
-			Span(ClassStr(sevCls), sev),
-			Span(line)),
-		Button(css.Class("btn", tw.ShrinkO), Type("button"), Attr("data-testid", "data-health-drill"),
-			Title(uistate.T("health.drillTitle")), OnClick(open), uistate.T("health.drillBtn")),
-	)
+	return uiw.SettingRow(uiw.SettingRowProps{
+		Title:  line,
+		Meta:   uiw.Pill(uiw.PillProps{Label: sev, Tone: sevTone}),
+		TestID: "data-health-row",
+		Action: uiw.ActionButton(uiw.ActionButtonProps{
+			Label:   uistate.T("health.drillBtn"),
+			Kind:    uiw.ActionQuiet,
+			Class:   "btn-sm shrink-0",
+			TestID:  "data-health-drill",
+			Title:   uistate.T("health.drillTitle"),
+			OnClick: func() { p.OnDrill(p.F) },
+		}),
+	})
 }

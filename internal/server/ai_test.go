@@ -405,6 +405,74 @@ func TestAIServiceAuditsUsageAlertsWhenThresholdsCross(t *testing.T) {
 	}
 }
 
+func TestAIServiceListModelsFetchesLiveOpenAIModels(t *testing.T) {
+	store := openTestStore(t)
+	master := []byte("0123456789abcdef0123456789abcdef")
+	now := time.Date(2026, time.June, 18, 12, 0, 0, 0, time.UTC)
+	if err := store.UpsertUser(User{ID: "u-models", Provider: "token", Subject: "u-models", CreatedAt: now}); err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+	if err := store.PutAIKey("u-models", "openai", "sk-live-models-key", master); err != nil {
+		t.Fatalf("PutAIKey: %v", err)
+	}
+	var gotPath, gotAuth string
+	svc := NewAIService(store, AIServiceConfig{
+		MasterKey: master,
+		BaseURL:   "https://openai.test/v1",
+		Now:       func() time.Time { return now },
+		Client: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			gotPath = req.Method + " " + req.URL.String()
+			gotAuth = req.Header.Get("Authorization")
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(strings.NewReader(
+					`{"data":[{"id":"gpt-5.6"},{"id":"gpt-4o"},{"id":"o4-mini"},{"id":"whisper-1"}]}`,
+				)),
+			}, nil
+		}),
+	})
+	ctx := ContextWithAuthUser(context.Background(), AuthUser{ID: "u-models"})
+	got := svc.ListModels(ctx)
+	if gotPath != "GET https://openai.test/v1/models" || gotAuth != "Bearer sk-live-models-key" {
+		t.Fatalf("upstream request = (%q, %q), want GET /v1/models with bearer key", gotPath, gotAuth)
+	}
+	if len(got) != 4 || !slicesContain(got, "gpt-5.6") || !slicesContain(got, "gpt-4o") || !slicesContain(got, "whisper-1") {
+		t.Fatalf("ListModels = %v, want live OpenAI model ids", got)
+	}
+
+	// Explicit allowlist filters live models.
+	svcAllowed := NewAIService(store, AIServiceConfig{
+		MasterKey:     master,
+		BaseURL:       "https://openai.test/v1",
+		AllowedModels: []string{"gpt-5.6", "o4-mini"},
+		Client: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"data":[{"id":"gpt-5.6"},{"id":"gpt-4o"},{"id":"o4-mini"}]}`)),
+			}, nil
+		}),
+	})
+	allowed := svcAllowed.ListModels(ctx)
+	if len(allowed) != 2 || !slicesContain(allowed, "gpt-5.6") || !slicesContain(allowed, "o4-mini") {
+		t.Fatalf("allowed ListModels = %v, want [gpt-5.6 o4-mini]", allowed)
+	}
+
+	// Without a stored user key, ListModels falls back to defaults cleanly.
+	fallback := svc.ListModels(ContextWithAuthUser(context.Background(), AuthUser{ID: "u-no-key"}))
+	if len(fallback) != len(defaultAIModels) {
+		t.Fatalf("fallback ListModels = %v, want defaults %v", fallback, defaultAIModels)
+	}
+}
+
+func slicesContain(list []string, target string) bool {
+	for _, s := range list {
+		if s == target {
+			return true
+		}
+	}
+	return false
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) Do(req *http.Request) (*http.Response, error) { return f(req) }

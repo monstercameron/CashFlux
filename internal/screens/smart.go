@@ -56,18 +56,24 @@ func smartInsightsTriage(props insightsPagerProps) ui.Node {
 	minSev := ui.UseState("")   // "" = all, else "nudge" | "warn" | "alert"
 	pageF := ui.UseState("")    // "" = all pages
 	sortMode := ui.UseState("") // "" = severity default
-	onNeeds := ui.UseEvent(Prevent(func() { triage.Set("needs") }))
-	onWatching := ui.UseEvent(Prevent(func() { triage.Set("watching") }))
 	onQuery := ui.UseEvent(func(v string) { query.Set(v) })
 	onSev := ui.UseEvent(func(e ui.Event) { minSev.Set(e.GetValue()) })
 	onPage := ui.UseEvent(func(e ui.Event) { pageF.Set(e.GetValue()) })
 	onSort := ui.UseEvent(func(e ui.Event) { sortMode.Set(e.GetValue()) })
 
-	// Partition to the active bucket first, then apply the finer filters within it.
+	// Partition to the active bucket first, while counting both buckets so the
+	// Needs-you / Watching switch shows live totals up front.
 	wantNeeds := triage.Get() != "watching"
+	needsCount, watchingCount := 0, 0
 	bucket := make([]smart.Insight, 0, len(props.Insights))
 	for _, ins := range props.Insights {
-		if smart.NeedsAttention(ins) == wantNeeds {
+		isNeeds := smart.NeedsAttention(ins)
+		if isNeeds {
+			needsCount++
+		} else {
+			watchingCount++
+		}
+		if isNeeds == wantNeeds {
 			bucket = append(bucket, ins)
 		}
 	}
@@ -77,14 +83,28 @@ func smartInsightsTriage(props insightsPagerProps) ui.Node {
 	smart.SortInsightsBy(filtered, smart.SortMode(sortMode.Get()))
 	capped := smart.CapPerRule(filtered, 3)
 
-	triageSeg := Div(css.Class("nhx-toggle"), Attr("role", "tablist"),
-		Attr("aria-label", uistate.T("smart.triageViewLabel")), Attr("data-testid", "smart-triage-view"),
-		Button(css.Class("nhx-toggle-btn"), Type("button"), Attr("role", "tab"),
-			Attr("data-testid", "smart-triage-needs"), Attr("aria-selected", ariaBool(wantNeeds)),
-			OnClick(onNeeds), Text(uistate.T("smart.triageNeedsYou"))),
-		Button(css.Class("nhx-toggle-btn"), Type("button"), Attr("role", "tab"),
-			Attr("data-testid", "smart-triage-watching"), Attr("aria-selected", ariaBool(!wantNeeds)),
-			OnClick(onWatching), Text(uistate.T("smart.triageWatching"))),
+	needsLabel := uistate.T("smart.triageNeedsYou")
+	if needsCount > 0 {
+		needsLabel = fmt.Sprintf("%s (%d)", needsLabel, needsCount)
+	}
+	watchingLabel := uistate.T("smart.triageWatching")
+	if watchingCount > 0 {
+		watchingLabel = fmt.Sprintf("%s (%d)", watchingLabel, watchingCount)
+	}
+	triageVal := "needs"
+	if !wantNeeds {
+		triageVal = "watching"
+	}
+	triageSeg := Div(Attr("data-testid", "smart-triage-view"),
+		uiw.Segmented(uiw.SegmentedProps{
+			Label:    uistate.T("smart.triageViewLabel"),
+			Selected: triageVal,
+			OnSelect: func(v string) { triage.Set(v) },
+			Options: []uiw.SegOption{
+				{Value: "needs", Label: needsLabel},
+				{Value: "watching", Label: watchingLabel},
+			},
+		}),
 	)
 
 	pageOpts := []ui.Node{Option(Value(""), SelectedIf(pageF.Get() == ""), uistate.T("smart.triageAllPages"))}
@@ -131,7 +151,7 @@ func smartInsightsTriage(props insightsPagerProps) ui.Node {
 	} else {
 		list = ui.CreateElement(smartInsightsPager, insightsPagerProps{Insights: capped})
 	}
-	return Fragment(triageSeg, controls, list)
+	return Fragment(Div(css.Class("smart-triage-bar"), triageSeg, controls), list)
 }
 
 // nodesToAny widens a node slice for variadic element constructors.
@@ -244,11 +264,19 @@ func smartInsightsSection(insights []smart.Insight, freeEnabled int, anyEnabled 
 		// card's bottom.
 		body = Div(ui.CreateElement(smartInsightsTriage, insightsPagerProps{Insights: insights}))
 	}
+	badgeTone := uiw.PillNeutral
+	if len(insights) > 0 {
+		badgeTone = uiw.PillAttention
+	}
 	return uiw.Card(uiw.CardProps{
-		// "Findings" — deliberately NOT "insights" (review: the AI-narrative
-		// pinned insights on the other tabs are a different concept; one word
-		// per concept).
-		Header: smartBrandHeader(uistate.T("smart.findingsTitle"), false, nil),
+		Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+			Title:    uistate.T("smart.findingsTitle"),
+			Subtitle: uistate.T("auto.findingsSub"),
+			Badge: uiw.Pill(uiw.PillProps{
+				Label: fmt.Sprintf("%d", len(insights)),
+				Tone:  badgeTone,
+			}),
+		}),
 		TestID: "smart-insights",
 		Body:   body,
 	})
@@ -282,15 +310,20 @@ func pagesWithImplemented() []smart.Page {
 // header carries the global controls: the density dial + bulk enable/disable.
 func smartManageSection(settings smart.Settings, hasProvider bool) ui.Node {
 	return uiw.Card(uiw.CardProps{
-		Header: smartBrandHeader(uistate.T("smart.manageTitle"), false, ui.CreateElement(smartManageControls, struct{}{})),
+		Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+			Title:    uistate.T("auto.manageTitle"),
+			Subtitle: uistate.T("smart.manageHint"),
+			Badge: uiw.Pill(uiw.PillProps{
+				Label: fmt.Sprintf("%d", settings.EnabledCount()),
+				Tone:  uiw.PillPositive,
+			}),
+		}),
 		TestID: "smart-manage",
-		Body: Div(ClassStr(tw.Fold(tw.FlexCol, tw.Gap2)),
-			P(ClassStr(tw.Fold(tw.Text13, tw.TextDim)), uistate.T("smart.manageHint")),
-			Div(ClassStr(tw.Fold(tw.FlexCol, tw.Gap1)),
-				// Each page's features fold behind an accordion header carrying its
-				// enabled/total count — sixty-plus toggles as one flat wall
-				// overwhelmed the page (review P1). Controlled per-group components
-				// (not <details>) so a toggle's re-render can't snap groups shut.
+		Body: Div(ClassStr(tw.Fold(tw.FlexCol, tw.Gap3)),
+			ui.CreateElement(smartManageControls, struct{}{}),
+			Div(ClassStr(tw.Fold(tw.FlexCol, tw.Gap2)),
+				// Each page's features fold behind a shared Disclosure accordion
+				// carrying its enabled/total pill.
 				MapKeyed(pagesWithImplemented(),
 					func(p smart.Page) any { return string(p) },
 					func(p smart.Page) ui.Node {
@@ -326,113 +359,114 @@ type smartCatalogGroupProps struct {
 // every group shut mid-interaction).
 var smartCatalogOpen = map[string]bool{}
 
-// smartCatalogGroup renders one page's feature group behind a collapsible
-// header (page name + enabled/total). Its own component so the toggle hook
-// sits at a stable position; the open state lives in smartCatalogOpen.
+// smartCatalogGroup renders one page's feature group behind a shared accessible
+// ui.Disclosure accordion carrying the page label and enabled/total pill.
 func smartCatalogGroup(p smartCatalogGroupProps) ui.Node {
-	rev := ui.UseState(0)
-	open := smartCatalogOpen[string(p.Page)]
-	tog := ui.UseEvent(Prevent(func() {
-		smartCatalogOpen[string(p.Page)] = !smartCatalogOpen[string(p.Page)]
-		rev.Set(rev.Get() + 1)
-	}))
-	caret := "▸"
-	if open {
-		caret = "▾"
+	tone := uiw.PillNeutral
+	if p.Enabled > 0 {
+		tone = uiw.PillPositive
 	}
-	return Div(
-		Button(css.Class("fb-pal-head"), Type("button"),
-			Attr("aria-expanded", ariaBool(open)),
-			Attr("data-testid", "smart-group-"+string(p.Page)),
-			OnClick(tog),
-			Span(css.Class("fb-pal-caret"), caret),
-			Span(css.Class("fb-pal-title"), p.Page.Label()),
-			Span(css.Class("fb-pal-count"), fmt.Sprintf("%d / %d", p.Enabled, p.Total)),
+	return uiw.Disclosure(uiw.DisclosureProps{
+		ID:     "smart-group-panel-" + string(p.Page),
+		TestID: "smart-group-" + string(p.Page),
+		Class:  "cf-disclosure-card",
+		Open:   smartCatalogOpen[string(p.Page)],
+		OnToggle: func(open bool) {
+			smartCatalogOpen[string(p.Page)] = open
+		},
+		Summary: Div(css.Class("cf-disclosure-row-head"),
+			Span(css.Class("cf-disclosure-row-title"), p.Page.Label()),
+			uiw.Pill(uiw.PillProps{
+				Label: fmt.Sprintf("%d / %d", p.Enabled, p.Total),
+				Tone:  tone,
+			}),
 		),
-		If(open, smartPageGroup(p.Page, p.Settings, p.HasProvider)),
-	)
+		Body: smartPageGroup(p.Page, p.Settings, p.HasProvider),
+	})
 }
 
-// smartManageControls renders the global SMART controls in the manage header: the
-// density dial (how much smart weaves into the app) plus Enable all / Disable all.
-// Its own component so the On* hooks sit at stable positions.
+// smartManageControls renders the global automation controls as a structured
+// SettingList: a sliding Segmented density dial plus ActionButton quick-setup
+// toggles.
 func smartManageControls(_ struct{}) ui.Node {
 	rev := uistate.UseDataRevision()
 	settings := uistate.LoadSmartSettings()
 	density := settings.DensityOrDefault()
 	enabledCount := settings.EnabledCount()
 
-	onDensity := ui.UseEvent(func(v string) {
-		uistate.SetSmartDensity(smart.Density(v))
-		rev.Set(rev.Get() + 1)
-	})
-	onEnableAll := ui.UseEvent(func() {
-		uistate.EnableAllSmart()
-		rev.Set(rev.Get() + 1)
-	})
-	onEnableFree := ui.UseEvent(func() {
-		uistate.EnableFreeSmart()
-		rev.Set(rev.Get() + 1)
-	})
-	onDisableAll := ui.UseEvent(func() {
-		uistate.DisableAllSmart()
-		rev.Set(rev.Get() + 1)
-	})
-
-	disableAllBtn := Button(css.Class("btn btn-sm btn-ghost"), Type("button"),
-		Attr("data-testid", "smart-disable-all"),
-		Attr("aria-label", uistate.T("smart.disableAll")),
-		OnClick(onDisableAll),
-		uistate.T("smart.disableAll"),
-	)
-	if enabledCount == 0 {
-		disableAllBtn = Button(css.Class("btn btn-sm btn-ghost"), Type("button"),
-			Attr("data-testid", "smart-disable-all"), Attr("disabled", "true"),
-			uistate.T("smart.disableAll"),
-		)
+	densOpts := make([]uiw.SegOption, 0, len(smart.AllDensities()))
+	for _, d := range smart.AllDensities() {
+		densOpts = append(densOpts, uiw.SegOption{Value: string(d), Label: d.Label()})
 	}
 
-	return Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap2)),
-		Span(ClassStr(tw.Fold(tw.Text12, tw.TextFaint)), uistate.T("smart.densityLabel")),
-		Select(ClassStr("field "+tw.Fold(tw.Text12)),
-			Attr("data-testid", "smart-density"),
-			Attr("aria-label", uistate.T("smart.densityLabel")),
-			OnChange(onDensity),
-			MapKeyed(smart.AllDensities(),
-				func(d smart.Density) any { return string(d) },
-				func(d smart.Density) ui.Node {
-					return Option(Value(string(d)), SelectedIf(d == density), d.Label())
-				},
+	return uiw.SettingList(
+		uiw.SettingRow(uiw.SettingRowProps{
+			Title:       uistate.T("auto.densityRowTitle"),
+			Description: uistate.T("auto.densityRowDesc"),
+			Action: Div(Attr("data-testid", "smart-density"),
+				uiw.Segmented(uiw.SegmentedProps{
+					Label:    uistate.T("smart.densityLabel"),
+					Selected: string(density),
+					Options:  densOpts,
+					OnSelect: func(v string) {
+						uistate.SetSmartDensity(smart.Density(v))
+						rev.Set(rev.Get() + 1)
+					},
+				}),
 			),
-		),
-		Button(css.Class("btn btn-sm btn-ghost"), Type("button"),
-			Attr("data-testid", "smart-enable-free"),
-			Attr("aria-label", uistate.T("smart.enableFreeOnly")),
-			OnClick(onEnableFree),
-			uistate.T("smart.enableFreeOnly"),
-		),
-		Button(css.Class("btn btn-sm btn-ghost"), Type("button"),
-			Attr("data-testid", "smart-enable-all"),
-			Attr("aria-label", uistate.T("smart.enableAll")),
-			OnClick(onEnableAll),
-			uistate.T("smart.enableAll"),
-		),
-		disableAllBtn,
+		}),
+		uiw.SettingRow(uiw.SettingRowProps{
+			Title:       uistate.T("auto.bulkRowTitle"),
+			Description: uistate.T("auto.bulkRowDesc"),
+			Action: Div(css.Class("smt-bulk-actions"),
+				uiw.ActionButton(uiw.ActionButtonProps{
+					Label:     uistate.T("smart.enableFreeOnly"),
+					TestID:    "smart-enable-free",
+					AriaLabel: uistate.T("smart.enableFreeOnly"),
+					Kind:      uiw.ActionQuiet,
+					Class:     "btn-sm",
+					OnClick: func() {
+						uistate.EnableFreeSmart()
+						rev.Set(rev.Get() + 1)
+					},
+				}),
+				uiw.ActionButton(uiw.ActionButtonProps{
+					Label:     uistate.T("smart.enableAll"),
+					TestID:    "smart-enable-all",
+					AriaLabel: uistate.T("smart.enableAll"),
+					Kind:      uiw.ActionQuiet,
+					Class:     "btn-sm",
+					OnClick: func() {
+						uistate.EnableAllSmart()
+						rev.Set(rev.Get() + 1)
+					},
+				}),
+				uiw.ActionButton(uiw.ActionButtonProps{
+					Label:     uistate.T("smart.disableAll"),
+					TestID:    "smart-disable-all",
+					AriaLabel: uistate.T("smart.disableAll"),
+					Kind:      uiw.ActionQuiet,
+					Class:     "btn-sm btn-ghost",
+					Disabled:  enabledCount == 0,
+					OnClick: func() {
+						uistate.DisableAllSmart()
+						rev.Set(rev.Get() + 1)
+					},
+				}),
+			),
+		}),
 	)
 }
 
-// smartPageGroup renders one page's heading and its feature toggle rows.
+// smartPageGroup renders one page's feature toggle rows inside its Disclosure.
 func smartPageGroup(page smart.Page, settings smart.Settings, hasProvider bool) ui.Node {
 	feats := implementedFeaturesForPage(page)
-	return Div(ClassStr(tw.Fold(tw.FlexCol, tw.Gap1)),
-		H3(ClassStr(tw.Fold(tw.Text12, tw.FontSemibold, tw.TextFaint, tw.Mt2)), page.Label()),
-		Div(ClassStr(tw.Fold(tw.FlexCol)),
-			MapKeyed(feats,
-				func(f smart.Feature) any { return f.Code },
-				func(f smart.Feature) ui.Node {
-					return ui.CreateElement(smartFeatureRow, smartRowProps{F: f, On: settings.IsEnabled(f.Code), HasProvider: hasProvider})
-				},
-			),
+	return Div(ClassStr(tw.Fold(tw.FlexCol)),
+		MapKeyed(feats,
+			func(f smart.Feature) any { return f.Code },
+			func(f smart.Feature) ui.Node {
+				return ui.CreateElement(smartFeatureRow, smartRowProps{F: f, On: settings.IsEnabled(f.Code), HasProvider: hasProvider})
+			},
 		),
 	)
 }
@@ -444,22 +478,23 @@ type smartRowProps struct {
 	HasProvider bool
 }
 
-// tierBadge renders the Free/AI cost pill for a feature — the heart of the
-// cost-transparency promise.
+// tierBadge renders the Free/AI cost pill for a feature using shared ui.Pill.
 func tierBadge(f smart.Feature, hasProvider bool) ui.Node {
 	if f.Tier == smart.TierFree {
-		return Span(ClassStr(tw.Fold(tw.Text11, tw.FontMedium, tw.TextUp, tw.BgUp15, tw.Px1, tw.Py05, tw.Rounded)),
-			uistate.T("smart.tierFree"),
-		)
+		return uiw.Pill(uiw.PillProps{
+			Label: uistate.T("smart.tierFree"),
+			Tone:  uiw.PillPositive,
+		})
 	}
 	cost := f.EstimateCost(false)
 	label := uistate.T("smart.tierAI") + " · " + smart.FormatCents(cost.Cents) + uistate.T("smart.perUse")
 	if !hasProvider {
 		label += " · " + uistate.T("smart.needsProvider")
 	}
-	return Span(ClassStr(tw.Fold(tw.Text11, tw.FontMedium, tw.BgSky15, tw.Px1, tw.Py05, tw.Rounded)),
-		label,
-	)
+	return uiw.Pill(uiw.PillProps{
+		Label: label,
+		Tone:  uiw.PillAccent,
+	})
 }
 
 // smartFeatureRow is one feature's management row: the name + cost badge, and —

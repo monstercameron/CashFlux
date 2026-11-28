@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -232,20 +233,40 @@ func smartInsightCard(props smartCardProps) ui.Node {
 		)
 	}
 
-	// Three layouts share one component:
-	//   • default — a bordered, rounded card (the /smart hub aesthetic).
-	//   • Compact — a flat list row with a hairline divider (the Smart strip).
-	//   • Glance  — the tightest variant for the height-constrained dashboard digest
-	//     tile: a single title line + a one-line truncated detail and NO action
-	//     footer, so each insight is a glanceable line-pair that fits the tile.
+	// Default (Automations hub) renders through the shared ui.FindingRow
+	// component so severity accents, tabular amounts, and button hierarchy match
+	// Insights, Ask, and Notifications cleanly.
 	flat := props.Compact || props.Glance
-	boxCls := "smart-card " + tw.Fold(tw.Flex, tw.FlexCol, tw.Gap1, tw.Border, tw.BorderLine, tw.RoundedXl, tw.Px3, tw.Py2)
-	if flat {
-		// Omit the "smart-card" class: its CSS forces a bordered, rounded, shadowed box
-		// (with !important) and a severity left-rail. A flat row with a hairline divider
-		// matches the surrounding surface; the severity dot still carries the signal.
-		boxCls = "smart-row " + tw.Fold(tw.Flex, tw.FlexCol, tw.Gap1, tw.Py15, tw.BorderB, tw.BorderLine)
+	if !flat {
+		amountText := ""
+		if ins.HasAmount {
+			amountText = fmtMoney(ins.Amount)
+		}
+		actions := Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.WFull)),
+			actionNode,
+			Button(ClassStr("btn btn-sm btn-ghost "+tw.Fold(tw.MlAuto)), Type("button"),
+				Attr("data-testid", "smart-dismiss"),
+				Attr("aria-label", uistate.T("smart.dismiss")),
+				Attr("title", uistate.T("smart.dismiss")),
+				OnClick(onDismiss),
+				uistate.T("smart.dismiss"),
+			),
+		)
+		return uiw.FindingRow(uiw.FindingRowProps{
+			Severity: uiw.NormalizeFindingSeverity(ins.Severity.String()),
+			Title:    ins.Title,
+			Amount:   amountText,
+			Detail:   ins.Detail,
+			Actions:  actions,
+			TestID:   "smart-card",
+			Class:    "smart-card",
+			Attrs:    []any{Attr("data-feature", ins.Feature)},
+		})
 	}
+
+	// Compact (Smart strip) and Glance (dashboard digest tile) keep the ultra-tight
+	// flat-row presentation so they never nest cards inside a card.
+	boxCls := "smart-row " + tw.Fold(tw.Flex, tw.FlexCol, tw.Gap1, tw.Py15, tw.BorderB, tw.BorderLine)
 
 	detailCls := tw.Fold(tw.Text13, tw.TextDim)
 	titleCls := tw.Fold(tw.FontSemibold, tw.Text14)

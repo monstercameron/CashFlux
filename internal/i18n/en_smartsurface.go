@@ -6,7 +6,7 @@ package i18n
 // (the /assistant Smart tab and /smart): the agent-voiced hero and its posture
 // chips. Merged via init so this file does not touch en.go.
 var smartSurfaceKeys = Catalog{
-	"smart.heroTitle":     "Smart features",
+	"smart.heroTitle":     "Automations",
 	"smart.heroEyebrow":   "Opt-in intelligence — everything runs on this device unless it's marked AI",
 	"smart.heroLabel":     "findings worth a look",
 	"smart.findingsTitle": "Findings",

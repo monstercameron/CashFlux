@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
@@ -42,6 +43,7 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/router"
+	"github.com/monstercameron/GoWebComponents/v8/state"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
@@ -64,7 +66,7 @@ func backendHost(raw string) string {
 // the same component the flip-modal host mounts, laid out for the content
 // column.
 func settingsPage() uic.Node {
-	return Div(css.Class("settings-page"), uic.CreateElement(globalSettingsForm))
+	return Div(css.Class("settings-page", "cf-tab-view"), uic.CreateElement(globalSettingsForm))
 }
 
 // The screens registry can't import this package (app imports screens), so the
@@ -120,23 +122,140 @@ type widgetSettingsFormProps struct {
 // widget's registered widgetcfg.Schema generically (toggle/number/select),
 // bound to the persisted WidgetConfigs atom so changes survive reloads. Widgets
 // with no schema yet show a friendly placeholder.
-// notifySettings is the Settings-modal section for notifications (C75, C263):
-//   - A browser-notification opt-in toggle.
-//   - A "Manage alerts" group with one on/off row per alert type (C263), so the
-//     user can silence specific event types without affecting others.
-func notifySettings() uic.Node {
+type notifySettingsProps struct {
+	FreshnessRows []uic.Node
+}
+
+// notifySettings renders the redesigned Settings → Alerts tab:
+//   - StatusHero + 3-node Pipeline (Rules ⇄ Delivery ⇄ Schedule)
+//   - 2-column grid: Delivery & schedule (browser notifications, digest cadence
+//     Segmented control, quiet hours) + Balance freshness windows (8 account types)
+//   - Full-width Alert rules card with a 2-column grid of per-rule cards (toggle,
+//     threshold, household member routing, and live "Test this rule" preview).
+func notifySettings(props notifySettingsProps) uic.Node {
 	on := uic.UseState(uistate.BrowserNotifyEnabled())
-	// Load the persisted rule config once at render time; each alertRow
-	// re-reads it on toggle so concurrent changes compose correctly.
+	rev := uic.UseState(0)
+	_ = rev.Get()
+	bumpLocal := func() { rev.Update(func(n int) int { return n + 1 }) }
+
+	// Load the persisted rule config on each render; child rows re-read on write
+	// and call bumpLocal so the hero and active-count pill stay live.
 	cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
 	rules := notify.DefaultRules()
+	enabledCount, totalCount := countEnabledAlerts(cfg, rules)
+
+	heroTone, heroTitleKey, heroSubKey, deliveryPillKey := alertsHeroState(enabledCount, on.Get())
+	heroSub := uistate.T(heroSubKey)
+	if enabledCount > 0 {
+		heroSub = uistate.T(heroSubKey, enabledCount, totalCount)
+	}
+	deliveryPillTone := ui.PillNeutral
+	if heroTone == ui.StatusHeroPositive {
+		deliveryPillTone = ui.PillPositive
+	}
+	rulesPillTone := ui.PillPositive
+	if enabledCount == 0 {
+		rulesPillTone = ui.PillNeutral
+	}
+
+	rulesNodeTone := ui.PipelinePositive
+	rulesNodeSub := uistate.T("alerts1.pipelineRulesSub")
+	if enabledCount == 0 {
+		rulesNodeTone = ui.PipelineNeutral
+		rulesNodeSub = uistate.T("alerts1.pipelineRulesMutedSub")
+	}
+	deliveryVal := uistate.T("alerts1.pipelineInAppVal")
+	deliverySub := uistate.T("alerts1.pipelineInAppSub")
+	deliveryTone := ui.PipelineNeutral
+	if on.Get() {
+		deliveryVal = uistate.T("alerts1.pipelineBrowserVal")
+		deliverySub = uistate.T("alerts1.pipelineBrowserSub")
+		deliveryTone = ui.PipelinePositive
+	}
+	quietSummary := formatQuietWindow(cfg.QuietStartMin, cfg.QuietEndMin)
+	quietTone := ui.PipelineNeutral
+	if quietSummary == "" {
+		quietSummary = uistate.T("alerts1.pipelineQuietOff")
+	} else {
+		quietTone = ui.PipelinePositive
+	}
+	digestLabel := uistate.T("settings.digestWeekly")
+	if cfg.EffectiveDigestCadence() == notify.DigestMonthly {
+		digestLabel = uistate.T("settings.digestMonthly")
+	}
+
+	pipeline := ui.Pipeline(ui.PipelineProps{
+		AriaLabel: uistate.T("alerts1.title"),
+		TestID:    "alerts-summary-pipeline",
+		Nodes: []ui.PipelineNode{
+			{
+				Label:  uistate.T("alerts1.pipelineRules"),
+				Value:  uistate.T("alerts1.pipelineRulesVal", enabledCount, totalCount),
+				Detail: rulesNodeSub,
+				Tone:   rulesNodeTone,
+			},
+			{
+				Label:  uistate.T("alerts1.pipelineDelivery"),
+				Value:  deliveryVal,
+				Detail: deliverySub,
+				Tone:   deliveryTone,
+			},
+			{
+				Label:  uistate.T("alerts1.pipelineSchedule"),
+				Value:  quietSummary,
+				Detail: uistate.T("alerts1.pipelineQuietSub", digestLabel),
+				Tone:   quietTone,
+			},
+		},
+	})
+
+	deliveryCard := ui.Card(ui.CardProps{
+		TestID: "alerts-delivery-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("alerts1.deliveryCardTitle")),
+		),
+		Body: ui.SettingList(
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.notifyBrowser"),
+				Description: uistate.T("alerts1.browserDesc"),
+				Action: ui.Toggle(ui.ToggleProps{
+					Label: uistate.T("settings.notifyBrowser"),
+					On:    on.Get(),
+					OnChange: func(v bool) {
+						on.Set(v)
+						uistate.SetBrowserNotifyEnabled(v)
+						if v {
+							if N := js.Global().Get("Notification"); N.Truthy() && N.Get("permission").String() == "default" {
+								N.Call("requestPermission")
+							}
+						}
+					},
+				}),
+			}),
+			uic.CreateElement(digestCadenceRow, notifySubRowProps{OnChanged: bumpLocal}),
+			uic.CreateElement(quietHoursRow, notifySubRowProps{OnChanged: bumpLocal}),
+		),
+	})
+
+	freshnessCard := ui.Card(ui.CardProps{
+		TestID: "alerts-freshness-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("alerts1.freshnessCardTitle")),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.freshnessHint")+" "+uistate.T("alerts1.freshnessZeroNote")),
+			Div(css.Class("freshness-grid"), props.FreshnessRows),
+		),
+	})
+
 	rows := make([]any, 0, len(rules))
 	for _, r := range rules {
-		props := alertRowProps{
-			RuleID:   r.ID,
-			Label:    alertLabel(r.ID),
-			Enabled:  cfg.IsEnabled(r.ID),
-			MemberID: cfg.MemberFor(r.ID),
+		rp := alertRowProps{
+			RuleID:    r.ID,
+			Label:     alertLabel(r.ID),
+			Enabled:   cfg.IsEnabled(r.ID),
+			MemberID:  cfg.MemberFor(r.ID),
+			OnChanged: bumpLocal,
 		}
 		// Attach threshold controls for rules that expose a user-tunable threshold.
 		switch r.ID {
@@ -148,9 +267,9 @@ func notifySettings() uic.Node {
 			if overrideMinor > 0 {
 				displayVal = int(overrideMinor / 100)
 			}
-			props.ThresholdLabel = "$"
-			props.ThresholdValue = displayVal
-			props.ThresholdIsMoney = true
+			rp.ThresholdLabel = "$"
+			rp.ThresholdValue = displayVal
+			rp.ThresholdIsMoney = true
 		case "default-bill-due":
 			// Days rule: display and store directly as integer days.
 			defaultDays := int(r.Threshold)
@@ -159,37 +278,49 @@ func notifySettings() uic.Node {
 			if overrideDays > 0 {
 				displayVal = int(overrideDays)
 			}
-			props.ThresholdLabel = "days"
-			props.ThresholdValue = displayVal
-			props.ThresholdIsMoney = false
+			rp.ThresholdLabel = "days"
+			rp.ThresholdValue = displayVal
+			rp.ThresholdIsMoney = false
 		}
-		rows = append(rows, uic.CreateElement(alertRow, props))
+		rows = append(rows, uic.CreateElement(alertRow, rp))
 	}
-	alertChildren := make([]any, 0, len(rules)+1)
-	alertChildren = append(alertChildren, Attr("data-testid", "settings-manage-alerts"))
+	alertChildren := make([]any, 0, len(rules)+2)
+	alertChildren = append(alertChildren, css.Class("alert-rules-grid"), Attr("data-testid", "settings-manage-alerts"))
 	alertChildren = append(alertChildren, rows...)
-	return Div(Attr("data-testid", "settings-notifications"),
-		H4(css.Class("set-label"), uistate.T("settings.notifyTitle")),
-		ui.ToggleRow(ui.ToggleRowProps{
-			Label: uistate.T("settings.notifyBrowser"),
-			On:    on.Get(),
-			OnChange: func(v bool) {
-				on.Set(v)
-				uistate.SetBrowserNotifyEnabled(v)
-				if v {
-					if N := js.Global().Get("Notification"); N.Truthy() && N.Get("permission").String() == "default" {
-						N.Call("requestPermission")
-					}
-				}
+
+	rulesCard := ui.Card(ui.CardProps{
+		TestID: "alerts-rules-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("alerts1.rulesCardTitle")),
+			ui.Pill(ui.PillProps{Label: uistate.T("alerts1.activeRulesPill", enabledCount, totalCount), Tone: rulesPillTone}),
+		),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("alerts1.rulesCardSubtitle")),
+			Div(alertChildren...),
+		),
+	})
+
+	return Div(css.Class("alerts-tab", tw.Flex, tw.FlexCol, tw.Gap4), Attr("data-testid", "settings-notifications"),
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("alerts1.title")),
+			P(css.Class(tw.Text14, tw.TextDim), uistate.T("alerts1.subtitle")),
+		),
+		ui.StatusHero(ui.StatusHeroProps{
+			Tone:     heroTone,
+			Title:    uistate.T(heroTitleKey),
+			Subtitle: heroSub,
+			Pills: []uic.Node{
+				ui.Pill(ui.PillProps{Label: uistate.T(deliveryPillKey), Tone: deliveryPillTone}),
+				ui.Pill(ui.PillProps{Label: uistate.T("alerts1.activeRulesPill", enabledCount, totalCount), Tone: rulesPillTone}),
 			},
+			Footer: pipeline,
+			TestID: "alerts-status-card",
 		}),
-		H4(css.Class("set-label"), uistate.T("settings.manageAlerts")),
-		Div(alertChildren...),
-		// C416: quiet hours (suppress browser pop-ups during a DND window) and the
-		// spending-digest cadence — both persisted in RuleConfig and consumed by
-		// runNotifyCatchUp, so they change real behavior (no dead toggles).
-		uic.CreateElement(quietHoursRow),
-		uic.CreateElement(digestCadenceRow),
+		Div(css.Class("card-grid-2"),
+			deliveryCard,
+			freshnessCard,
+		),
+		rulesCard,
 	)
 }
 
@@ -267,13 +398,13 @@ type alertRowProps struct {
 	// ThresholdIsMoney indicates the input is in dollars and should be stored
 	// as minor units (cents = dollars × 100).
 	ThresholdIsMoney bool
+	// OnChanged notifies the parent Alerts pane so summary counts update live.
+	OnChanged func()
 }
 
-// alertRow is a single per-alert-type toggle row, optionally followed by a
-// threshold input for rules that expose one. It is its own component so the
-// OnChange and OnInput hooks are registered at stable positions — not inside a
-// loop (the GoWebComponents On*-in-loop rule). Local state atoms drive the
-// toggle and threshold input so changes reflect immediately.
+// alertRow is a single per-alert-type rule card with toggle, optional threshold,
+// optional member routing, and live "Test this rule" action. It is its own
+// component so hooks stay at stable positions outside the loop.
 func alertRow(props alertRowProps) uic.Node {
 	enabled := uic.UseState(props.Enabled)
 	thresh := uic.UseState(props.ThresholdValue)
@@ -292,6 +423,9 @@ func alertRow(props alertRowProps) uic.Node {
 		// an immediate persist a toggle followed by a quick reload silently
 		// reverts (the C2 landmine; caught by the parity-scan e2e).
 		uistate.RequestPersist()
+		if props.OnChanged != nil {
+			props.OnChanged()
+		}
 	}
 	onThresh := uic.UseEvent(func(v string) {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
@@ -314,16 +448,10 @@ func alertRow(props alertRowProps) uic.Node {
 		uistate.RequestPersist() // same landmine as the toggle above
 	})
 
-	// C408: "Test this rule" answers the question a threshold input cannot —
-	// whether the number you just typed actually catches anything. Without it,
-	// configuring an alert is guesswork followed by waiting a week to find out.
-	//
-	// The preview runs the SAME generator set the live catch-up runs
-	// (buildNotifyCandidates) against today's data, with the delivered log
-	// untouched: it must not consume an occurrence, or testing a rule would
-	// silence the real alert it was about to send.
+	// C408: "Test this rule" runs buildNotifyCandidates against today's data
+	// without consuming occurrences.
 	preview := uic.UseState("")
-	onTest := uic.UseEvent(Prevent(func() {
+	runTest := func() {
 		app := appstate.Default
 		if app == nil {
 			return
@@ -348,13 +476,24 @@ func alertRow(props alertRowProps) uic.Node {
 		default:
 			preview.Set(uistate.T("settings.alert.testMany", n, first))
 		}
-	}))
-	// C407: who this alert belongs to. Household-wide is the default and stays
-	// the default on upgrade — silently assigning every existing alert to whoever
-	// happens to be selected would hide them from the rest of the household.
-	var memberRow uic.Node = Fragment()
+	}
+
+	var threshControl uic.Node = Fragment()
+	if props.ThresholdLabel != "" {
+		ariaLabel := props.Label + " threshold (" + props.ThresholdLabel + ")"
+		threshControl = Label(css.Class("alert-rule-field"),
+			Span(uistate.T("settings.alert.threshold", props.ThresholdLabel)),
+			Input(css.Class("rate-in"), Type("number"), Attr("min", "0"), Attr("step", "1"),
+				Attr("aria-label", ariaLabel),
+				Value(strconv.Itoa(thresh.Get())),
+				OnChange(onThresh)),
+		)
+	}
+
+	// C407: who this alert belongs to (household-wide by default).
+	var memberControl uic.Node = Fragment()
 	if app := appstate.Default; app != nil && len(app.Members()) >= 2 {
-		memberRow = uic.CreateElement(alertMemberRow, alertMemberRowProps{
+		memberControl = uic.CreateElement(alertMemberRow, alertMemberRowProps{
 			RuleID:  props.RuleID,
 			Label:   props.Label,
 			Members: app.Members(),
@@ -362,36 +501,35 @@ func alertRow(props alertRowProps) uic.Node {
 		})
 	}
 
-	testRow := Div(css.Class("toggle-row alert-thresh-row"),
-		Button(css.Class("btn btn-sm"), Type("button"),
-			Attr("data-testid", "alert-test-"+props.RuleID),
-			Attr("aria-label", uistate.T("settings.alert.testAria", props.Label)),
-			OnClick(onTest), uistate.T("settings.alert.test")),
-		If(preview.Get() != "", Span(css.Class(tw.TextFaint, tw.Text12),
+	itemClass := "alert-rule-item"
+	if !enabled.Get() {
+		itemClass = "alert-rule-item is-off"
+	}
+
+	return Div(ClassStr(itemClass), Attr("data-testid", "alert-rule-"+props.RuleID),
+		Div(css.Class("alert-rule-head"),
+			ui.ToggleRow(ui.ToggleRowProps{
+				Label:    props.Label,
+				On:       enabled.Get(),
+				OnChange: onToggle,
+			}),
+		),
+		Div(css.Class("alert-rule-controls"),
+			threshControl,
+			memberControl,
+			ui.ActionButton(ui.ActionButtonProps{
+				Label:     uistate.T("settings.alert.test"),
+				AriaLabel: uistate.T("settings.alert.testAria", props.Label),
+				TestID:    "alert-test-" + props.RuleID,
+				Kind:      ui.ActionQuiet,
+				Class:     "btn-sm",
+				OnClick:   runTest,
+			}),
+		),
+		If(preview.Get() != "", P(css.Class(tw.TextFaint, tw.Text12),
 			Attr("data-testid", "alert-test-result-"+props.RuleID),
 			Attr("role", "status"), Attr("aria-live", "polite"), preview.Get())),
 	)
-
-	toggle := ui.ToggleRow(ui.ToggleRowProps{
-		Label:    props.Label,
-		On:       enabled.Get(),
-		OnChange: onToggle,
-	})
-	if props.ThresholdLabel == "" {
-		return Fragment(toggle, memberRow, testRow)
-	}
-	ariaLabel := props.Label + " threshold (" + props.ThresholdLabel + ")"
-	// alert-thresh-row: compact, left-aligned, indented under its toggle so the
-	// input sits right next to its label instead of a screen-width away at the far
-	// right of a full-width toggle-row (review #29). Styled in registerUxbatch4.
-	threshInput := Div(css.Class("toggle-row alert-thresh-row"),
-		Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.alert.threshold", props.ThresholdLabel)),
-		Input(css.Class("rate-in"), Type("number"), Attr("min", "0"), Attr("step", "1"),
-			Attr("aria-label", ariaLabel),
-			Value(strconv.Itoa(thresh.Get())),
-			OnChange(onThresh)),
-	)
-	return Fragment(toggle, threshInput, memberRow, testRow)
 }
 
 // learnThresholdRow renders a small number-input control (C35) that lets the
@@ -411,17 +549,17 @@ func learnThresholdRow() uic.Node {
 		uistate.SaveLearnThreshold(n)
 	})
 	ariaLabel := uistate.T("settings.learnThresholdLabel")
-	return Div(
-		H4(css.Class("set-label"), uistate.T("settings.learnThresholdLabel")),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.learnThresholdHint")),
-		Div(css.Class("toggle-row"),
-			Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.learnThresholdLabel")),
+	return ui.SettingRow(ui.SettingRowProps{
+		Title:       uistate.T("settings.learnThresholdLabel"),
+		Description: uistate.T("settings.learnThresholdHint"),
+		Action: Div(css.Class("prefs-compact-input"),
 			Input(css.Class("rate-in"), Type("number"), Attr("min", "1"), Attr("step", "1"),
 				Attr("aria-label", ariaLabel), Attr("data-testid", "settings-learn-threshold"),
 				Value(strconv.Itoa(thresh.Get())),
 				OnChange(onThresh)),
+			Span(css.Class(tw.Text12, tw.TextDim), uistate.T("prefs1.learnUnit")),
 		),
-	)
+	})
 }
 
 // musicSettings is the Settings-modal control group for the background music: an
@@ -445,19 +583,37 @@ func musicSettings() uic.Node {
 	// dragging the slider doesn't re-serialize the whole dataset on every step.
 	onVol := uic.UseEvent(apply)
 	onVolCommit := uic.UseEvent(func(e uic.Event) { apply(e); checkpointMusic() })
-	return Div(
-		H4(css.Class("set-label"), uistate.T("settings.music")),
-		ui.ToggleRow(ui.ToggleRowProps{
-			Label:    uistate.T("settings.musicOn"),
-			On:       enabled.Get(),
-			OnChange: func(on bool) { enabled.Set(on); uistate.PersistMuzakEnabled(on); checkpointMusic() },
-		}),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("settings.musicVolume")),
-			Input(Type("range"), css.Class("set-range"), Attr("min", "0"), Attr("max", "100"), Attr("step", "1"),
-				Attr("aria-label", uistate.T("settings.musicVolume")), OnInput(onVol), OnChange(onVolCommit), ui.FieldValue(strconv.Itoa(pct))),
+	statusPill := ui.Pill(ui.PillProps{Label: uistate.T("app1.musicMutedPill"), Tone: ui.PillNeutral})
+	if enabled.Get() {
+		statusPill = ui.Pill(ui.PillProps{Label: uistate.T("app1.musicPlayingPill", pct), Tone: ui.PillPositive})
+	}
+	return ui.Card(ui.CardProps{
+		TestID: "appearance-music-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.musicCardTitle")),
+			statusPill,
 		),
-	)
+		Body: ui.SettingList(
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.musicOn"),
+				Description: uistate.T("app1.musicOnDesc"),
+				Action: ui.Toggle(ui.ToggleProps{
+					Label:    uistate.T("settings.musicOn"),
+					On:       enabled.Get(),
+					OnChange: func(on bool) { enabled.Set(on); uistate.PersistMuzakEnabled(on); checkpointMusic() },
+				}),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("settings.musicVolume"),
+				Description: uistate.T("app1.musicVolumeDesc"),
+				Action: Div(css.Class("appearance-music-slider"),
+					Input(Type("range"), css.Class("set-range"), Attr("min", "0"), Attr("max", "100"), Attr("step", "1"),
+						Attr("aria-label", uistate.T("settings.musicVolume")), OnInput(onVol), OnChange(onVolCommit), ui.FieldValue(strconv.Itoa(pct))),
+					Span(css.Class(tw.Text12, tw.TextDim), strconv.Itoa(pct)+"%"),
+				),
+			}),
+		),
+	})
 }
 
 // minutesToClock formats minutes-since-midnight as a "HH:MM" value for a
@@ -491,13 +647,13 @@ func clockToMinutes(s string) int {
 	return h*60 + m
 }
 
-// quietHoursRow renders the account-wide do-not-disturb window (C416): a start
-// and end time. During the window the in-app feed still records every alert, but
-// browser pop-ups are suppressed (enforced in runNotifyCatchUp). Equal start/end
-// turns quiet hours off. Its own component so the two time inputs' hooks stay at
-// stable positions; it round-trips the shared RuleConfig so it composes with the
-// per-alert toggles that write the same key.
-func quietHoursRow() uic.Node {
+type notifySubRowProps struct {
+	OnChanged func()
+}
+
+// quietHoursRow renders the account-wide do-not-disturb window (C416) as a
+// structured SettingRow with side-by-side From/Until time inputs.
+func quietHoursRow(props notifySubRowProps) uic.Node {
 	cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
 	start := uic.UseState(cfg.QuietStartMin)
 	end := uic.UseState(cfg.QuietEndMin)
@@ -507,6 +663,9 @@ func quietHoursRow() uic.Node {
 		c.QuietEndMin = e
 		uistate.SettingKVSet(notify.RuleConfigKey(), notify.MarshalRuleConfig(c))
 		uistate.RequestPersist() // Settings KV only reaches IndexedDB on persist (the C2 landmine).
+		if props.OnChanged != nil {
+			props.OnChanged()
+		}
 	}
 	onStart := uic.UseEvent(func(v string) {
 		m := clockToMinutes(v)
@@ -524,48 +683,56 @@ func quietHoursRow() uic.Node {
 		end.Set(m)
 		persist(start.Get(), m)
 	})
-	return Div(Attr("data-testid", "settings-quiet-hours"),
-		H4(css.Class("set-label"), uistate.T("settings.quietHoursTitle")),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.quietHoursHint")),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("settings.quietStart")),
-			Input(css.Class("set-input"), Type("time"), Attr("data-testid", "settings-quiet-start"),
-				Attr("aria-label", uistate.T("settings.quietStart")),
-				Value(minutesToClock(start.Get())), OnChange(onStart)),
+	return ui.SettingRow(ui.SettingRowProps{
+		Title:       uistate.T("settings.quietHoursTitle"),
+		Description: uistate.T("settings.quietHoursHint"),
+		TestID:      "settings-quiet-hours",
+		Action: Div(css.Class("quiet-range-inputs"),
+			Label(css.Class("quiet-range-field"),
+				Span(uistate.T("settings.quietStart")),
+				Input(css.Class("set-input"), Type("time"), Attr("data-testid", "settings-quiet-start"),
+					Attr("aria-label", uistate.T("settings.quietStart")),
+					Value(minutesToClock(start.Get())), OnChange(onStart)),
+			),
+			Label(css.Class("quiet-range-field"),
+				Span(uistate.T("settings.quietEnd")),
+				Input(css.Class("set-input"), Type("time"), Attr("data-testid", "settings-quiet-end"),
+					Attr("aria-label", uistate.T("settings.quietEnd")),
+					Value(minutesToClock(end.Get())), OnChange(onEnd)),
+			),
 		),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("settings.quietEnd")),
-			Input(css.Class("set-input"), Type("time"), Attr("data-testid", "settings-quiet-end"),
-				Attr("aria-label", uistate.T("settings.quietEnd")),
-				Value(minutesToClock(end.Get())), OnChange(onEnd)),
-		),
-	)
+	})
 }
 
-// digestCadenceRow renders the spending-digest cadence control (C416): weekly or
-// monthly. It drives which period runNotifyCatchUp recaps. Its own component so
-// the select's hook stays at a stable position; it round-trips the shared
-// RuleConfig like the per-alert toggles.
-func digestCadenceRow() uic.Node {
+// digestCadenceRow renders the spending-digest cadence control (C416) using the
+// shared Segmented control (Weekly | Monthly).
+func digestCadenceRow(props notifySubRowProps) uic.Node {
 	cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
 	cur := uic.UseState(string(cfg.EffectiveDigestCadence()))
-	onSel := uic.UseEvent(func(e uic.Event) {
-		v := e.GetValue()
+	onSelect := func(v string) {
 		cur.Set(v)
 		c := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
 		c.DigestCadence = notify.DigestCadence(v)
 		uistate.SettingKVSet(notify.RuleConfigKey(), notify.MarshalRuleConfig(c))
 		uistate.RequestPersist()
+		if props.OnChanged != nil {
+			props.OnChanged()
+		}
+	}
+	return ui.SettingRow(ui.SettingRowProps{
+		Title:       uistate.T("settings.digestCadence"),
+		Description: uistate.T("alerts1.digestDesc"),
+		TestID:      "settings-digest-cadence",
+		Action: ui.Segmented(ui.SegmentedProps{
+			Label:    uistate.T("settings.digestCadence"),
+			Selected: cur.Get(),
+			OnSelect: onSelect,
+			Options: []ui.SegOption{
+				{Value: string(notify.DigestWeekly), Label: uistate.T("settings.digestWeekly"), TestID: "settings-digest-weekly"},
+				{Value: string(notify.DigestMonthly), Label: uistate.T("settings.digestMonthly"), TestID: "settings-digest-monthly"},
+			},
+		}),
 	})
-	return Div(Attr("data-testid", "settings-digest-cadence"),
-		Div(css.Class("toggle-row"),
-			Span(uistate.T("settings.digestCadence")),
-			Select(css.Class("set-input"), Attr("aria-label", uistate.T("settings.digestCadence")), OnChange(onSel),
-				Option(Value(string(notify.DigestWeekly)), SelectedIf(cur.Get() == string(notify.DigestWeekly)), uistate.T("settings.digestWeekly")),
-				Option(Value(string(notify.DigestMonthly)), SelectedIf(cur.Get() == string(notify.DigestMonthly)), uistate.T("settings.digestMonthly")),
-			),
-		),
-	)
 }
 
 func widgetSettingsForm(props widgetSettingsFormProps) uic.Node {
@@ -754,11 +921,14 @@ func freshnessRow(props freshnessRowProps) uic.Node {
 		n, _ := strconv.Atoi(strings.TrimSpace(v))
 		props.OnSet(props.TypeKey, n)
 	})
-	return Div(css.Class("rate-row"),
-		Span(Style(map[string]string{"width": "110px"}), props.Label),
-		// aria-label mirrors the row's type label so the staleness-window field has an accessible name.
-		Input(css.Class("rate-in"), Type("number"), Attr("aria-label", uistate.T("settings.freshnessAria", props.Label)), OnInput(on), ui.FieldValue(strconv.Itoa(props.Days))),
-		Span(css.Class(tw.TextFaint), uistate.T("settings.freshNever")),
+	return Div(css.Class("freshness-item"),
+		Span(css.Class("freshness-item-label"), props.Label),
+		Div(css.Class("freshness-item-input"),
+			Input(css.Class("rate-in"), Type("number"), Attr("min", "0"),
+				Attr("aria-label", uistate.T("settings.freshnessAria", props.Label)),
+				OnInput(on), ui.FieldValue(strconv.Itoa(props.Days))),
+			Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("alerts1.freshnessDaysUnit")),
+		),
 	)
 }
 
@@ -785,34 +955,95 @@ var hideableScreens = []struct{ LabelKey, Path string }{
 	{"nav.rules", "/rules"},
 }
 
-// globalSettingsForm is the two-column household/global settings back face:
-// members, base currency and FX rows (left) and AI, appearance, and data
-// actions (right). Members, base currency, and rates are read live from app
-// state; appearance controls hold local state for now (persisting preferences
-// and wiring data actions land in their own features).
+var (
+	capturedSettingsTab state.Atom[string]
+	settingsTabCaptured bool
+)
+
+// syncSettingsTab pushes a routed Settings tab slug into the reactive atom so
+// globalSettingsForm re-renders in place (keeping the sticky tab strip and its
+// sliding .seg-pill highlighter mounted across tab switches).
+func syncSettingsTab(tab string) {
+	norm := normalizeSettingsTab(tab)
+	if settingsTabCaptured && capturedSettingsTab.Get() != norm {
+		capturedSettingsTab.Set(norm)
+	}
+}
+
+// globalSettingsForm renders the persistent Settings tab strip (so its sliding
+// .seg-pill highlighter glides smoothly across tab switches) above a per-tab
+// keyed settingsTabBody fiber (so each tab owns its own clean hook lifecycle
+// and plays its directional entrance transition on mount).
 func globalSettingsForm() uic.Node {
-	aiOn := uic.UseState(false)
-	// The active settings tab is a real URL segment ("/settings/cloud"), read
-	// live from location.pathname each render (liveSettingsTab) rather than
-	// captured once in UseState — this route pattern is shared by every tab,
-	// so the reconciler treats every tab as the same component instance; a
-	// captured value would go stale switching tabs the same way
-	// liveCustomPageSlug's doc comment describes for "/p/:slug". Bare
-	// "/settings" (no tab segment) redirects to "/settings/household" once,
-	// on mount.
-	tab := liveSettingsTab()
+	rawTab := liveSettingsTab()
+	tabAtom := state.UseAtom("cf.settings.tab", normalizeSettingsTab(rawTab))
+	capturedSettingsTab = tabAtom
+	settingsTabCaptured = true
+	_ = tabAtom.Get()
+
 	// The callback rechecks the browser path when it runs. A passive effect
 	// from this render must not redirect after the user has already left.
-	uic.UseEffect(defaultSettingsTabRedirect(tab, func() string {
+	uic.UseEffect(defaultSettingsTabRedirect(rawTab, func() string {
 		loc := js.Global().Get("location")
 		if !loc.Truthy() {
 			return ""
 		}
 		return uistate.LogicalPath(loc.Get("pathname").String())
 	}, uistate.NavigateTo), "settings-default-tab-redirect")
-	if tab == "" {
-		tab = "household"
+
+	tab := normalizeSettingsTab(rawTab)
+	prevTabRef := uic.UseRef("")
+	panelClassRef := uic.UseRef("settings-tab-panel is-enter-fade")
+	if prevTabRef.Get() != tab {
+		panelClassRef.Set(settingsTabTransitionClass(prevTabRef.Get(), tab))
+		prevTabRef.Set(tab)
 	}
+
+	return Div(
+		ui.TabStrip(ui.TabStripProps{
+			Label:      uistate.T("settings.tabsAria"),
+			Selected:   tab,
+			ClassParts: []any{"set-tab-strip", tw.Mb3, tw.Pb2, tw.BorderB, tw.BorderLine},
+			OnSelect: func(v string) {
+				if doc := js.Global().Get("document"); doc.Truthy() {
+					if main := doc.Call("getElementById", "main"); main.Truthy() && main.Get("scrollTop").Float() > 0 {
+						main.Set("scrollTop", 0)
+					}
+				}
+				uistate.NavigateTo("/settings/" + v)
+				syncSettingsTab(v)
+			},
+			Options: []ui.SegOption{
+				{Value: "household", Label: uistate.T("settings.tabHousehold")},
+				{Value: "prefs", Label: uistate.T("settings.tabPrefs")},
+				{Value: "appearance", Label: uistate.T("settings.tabAppearance")},
+				{Value: "alerts", Label: uistate.T("settings.tabAlerts")},
+				{Value: "ai", Label: uistate.T("settings.tabAI")},
+				{Value: "cloud", Label: uistate.T("settings.tabCloud")},
+				{Value: "data", Label: uistate.T("settings.tabData")},
+				{Value: "advanced", Label: uistate.T("settings.tabAdvanced")},
+			},
+		}),
+		WithKey(
+			uic.CreateElement(settingsTabBody, settingsTabBodyProps{
+				Tab:        tab,
+				PanelClass: panelClassRef.Get(),
+			}),
+			"settings-body-"+tab,
+		),
+	)
+}
+
+type settingsTabBodyProps struct {
+	Tab        string
+	PanelClass string
+}
+
+// settingsTabBody renders the active Settings tab pane. Mounted under a
+// per-tab key so switching tabs cleanly mounts/unmounts each tab's hooks and
+// triggers its CSS entrance transition without affecting the tab strip above.
+func settingsTabBody(props settingsTabBodyProps) uic.Node {
+	tab := props.Tab
 	prefsAtom := uistate.UsePrefs()
 	periodAtom := uistate.UsePeriod()
 	noticeAtom := uistate.UseNotice()
@@ -877,12 +1108,20 @@ func globalSettingsForm() uic.Node {
 		// generate + cache it right away so the user doesn't have to wait for a reload.
 		refreshDailyLockQuote()
 	}
-	onModel := uic.UseEvent(func(e uic.Event) {
+	selectModel := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return
+		}
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
-			s.OpenAIModel = e.GetValue()
+			s.OpenAIModel = v
 			_ = a.PutSettings(s)
 		}
+		bump()
+	}
+	onModel := uic.UseEvent(func(e uic.Event) {
+		selectModel(e.GetValue())
 	})
 	// AG18: the OpenAI-compatible base-URL override. Persisted in Settings (rides the
 	// dataset autosave); blank falls back to OpenAI. Trimmed on write so a stray space
@@ -910,7 +1149,7 @@ func globalSettingsForm() uic.Node {
 	modelQuery := uic.UseState("")
 	activeModelLookup := uic.UseRef((func())(nil))
 	fetchModels := func() func() {
-		if tab != "ai" {
+		if tab != "ai" || aiPrefs.AIDisabled {
 			return nil
 		}
 		a := appstate.Default
@@ -927,11 +1166,11 @@ func globalSettingsForm() uic.Node {
 			return ai.FetchProxyModels(aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerToken), done, fail)
 		}
 		k := strings.TrimSpace(a.Settings().OpenAIKey)
-		if k == "" {
+		baseURL := strings.TrimSpace(a.Settings().OpenAIBaseURL)
+		if k == "" && !aiprovider.IsLocalEndpoint(baseURL) {
 			modelsLoading.Set(false)
 			return nil
 		}
-		baseURL := strings.TrimSpace(a.Settings().OpenAIBaseURL)
 		if baseURL == "" {
 			baseURL = ai.DefaultBaseURL
 		}
@@ -945,18 +1184,11 @@ func globalSettingsForm() uic.Node {
 	}
 	onReloadModels := uic.UseEvent(func() { startModels() })
 	onUseCustomModel := uic.UseEvent(func() {
-		model := strings.TrimSpace(modelQuery.Get())
-		if model == "" {
-			return
-		}
-		if a := appstate.Default; a != nil {
-			s := a.Settings()
-			s.OpenAIModel = model
-			_ = a.PutSettings(s)
-		}
-		bump()
+		selectModel(modelQuery.Get())
 	})
-	// Route changes and unmounts cancel even a manual reload in progress.
+	directKeyReady := len(strings.TrimSpace(aiKey.Get())) >= 20
+	localEndpointReady := aiprovider.IsLocalEndpoint(baseURLState.Get())
+	// Route changes, newly configured credentials, and unmounts cancel even a manual reload in progress.
 	uic.UseEffect(func() func() {
 		startModels()
 		return func() {
@@ -965,7 +1197,7 @@ func globalSettingsForm() uic.Node {
 				activeModelLookup.Set(nil)
 			}
 		}
-	}, tab, aiPrefs.ServerURL, aiPrefs.ServerToken, aiPrefs.BackendDisabled, aiPrefs.AIProxyDisabled)
+	}, tab, aiPrefs.ServerURL, aiPrefs.ServerToken, aiPrefs.BackendDisabled, aiPrefs.AIDisabled, aiPrefs.AIProxyDisabled, directKeyReady, localEndpointReady)
 	// Optional web-search API key for the chat's web_search tool (paid/higher-limit
 	// access); kept on-device in its own localStorage entry.
 	wsKey := uic.UseState(uistate.LoadWebSearchKey())
@@ -977,16 +1209,19 @@ func globalSettingsForm() uic.Node {
 	if a := appstate.Default; a != nil {
 		curMethod = budgeting.ParseMethodology(a.Settings().BudgetMethodology)
 	}
-	onMethod := uic.UseEvent(func(e uic.Event) {
+	setMethod := func(val string) {
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
-			s.BudgetMethodology = e.GetValue()
+			s.BudgetMethodology = val
 			_ = a.PutSettings(s)
 			bump() // re-render the budgets view with the new methodology
 			// QA L2: auto-saving controls announce the save instead of persisting
 			// silently (the QA had to navigate away and back to confirm).
 			uistate.PostNotice(uistate.T("settings.methodSaved"), false)
 		}
+	}
+	onMethod := uic.UseEvent(func(e uic.Event) {
+		setMethod(e.GetValue())
 	})
 	onBase := uic.UseEvent(func(e uic.Event) {
 		if a := appstate.Default; a != nil {
@@ -1023,12 +1258,23 @@ func globalSettingsForm() uic.Node {
 	}
 
 	var members []domain.Member
+	defaultAcctName := ""
 	base := "USD"
 	var fxRows []uic.Node
 	var fxNonBaseCodes []string
 	var fxCurrentRates map[string]float64
+	fxConfiguredCount := 0
+	fxStaleCount := 0
 	if app := appstate.Default; app != nil {
 		members = app.Members()
+		if defID := strings.TrimSpace(app.DefaultAccountID()); defID != "" {
+			for _, acct := range app.Accounts() {
+				if acct.ID == defID {
+					defaultAcctName = acct.Name
+					break
+				}
+			}
+		}
 		s := app.Settings()
 		if s.BaseCurrency != "" {
 			base = s.BaseCurrency
@@ -1039,6 +1285,10 @@ func globalSettingsForm() uic.Node {
 				continue
 			}
 			fxNonBaseCodes = append(fxNonBaseCodes, code)
+			rate := s.FXRates[code]
+			if rate > 0 {
+				fxConfiguredCount++
+			}
 			stale := false
 			asOf := ""
 			if s.FXUpdatedAt != nil {
@@ -1047,8 +1297,11 @@ func globalSettingsForm() uic.Node {
 					asOf = uistate.LoadPrefs().FormatDate(t) // C80: respect the user's date format
 				}
 			}
+			if stale {
+				fxStaleCount++
+			}
 			fxRows = append(fxRows, uic.CreateElement(fxRateRow, fxRateRowProps{
-				Code: code, Base: base, Rate: s.FXRates[code], OnSet: setRate, Stale: stale, AsOf: asOf,
+				Code: code, Base: base, Rate: rate, OnSet: setRate, Stale: stale, AsOf: asOf,
 			}))
 		}
 	}
@@ -1057,7 +1310,12 @@ func globalSettingsForm() uic.Node {
 	for _, m := range members {
 		memberChips = append(memberChips, memberChip(m))
 	}
-	memberChips = append(memberChips, Button(css.Class("member-add"), Type("button"), OnClick(goManageMembers), uistate.T("settings.addMember")))
+	memberChips = append(memberChips, ui.ActionButton(ui.ActionButtonProps{
+		Label:   uistate.T("settings.addMember"),
+		Kind:    ui.ActionQuiet,
+		Class:   "btn-sm member-add",
+		OnClick: goManageMembers,
+	}))
 
 	pr := prefsAtom.Get().Normalize()
 
@@ -1087,11 +1345,16 @@ func globalSettingsForm() uic.Node {
 
 	hidden := hiddenAtom.Get()
 	screenToggles := make([]uic.Node, 0, len(hideableScreens))
+	visibleScreensCount := 0
 	for _, sc := range hideableScreens {
 		path := sc.Path
+		shown := !hidden.IsHidden(path)
+		if shown {
+			visibleScreensCount++
+		}
 		screenToggles = append(screenToggles, ui.ToggleRow(ui.ToggleRowProps{
 			Label:    uistate.T("settings.showScreen", uistate.T(sc.LabelKey)),
-			On:       !hidden.IsHidden(path),
+			On:       shown,
 			OnChange: func(bool) { toggleModule(path) },
 		}))
 	}
@@ -1114,15 +1377,23 @@ func globalSettingsForm() uic.Node {
 	})
 
 	leftProps := settingsLeftProps{
-		MemberChips:   memberChips,
-		OnBase:        onBase,
-		Base:          base,
-		OnMethod:      onMethod,
-		CurMethod:     curMethod,
-		FXRows:        fxRows,
-		FXAIFetch:     fxAIFetchNode,
-		ScreenToggles: screenToggles,
-		FreshnessRows: freshnessRows,
+		MemberChips:         memberChips,
+		MemberCount:         len(members),
+		DefaultAccountName:  defaultAcctName,
+		OnManageMembers:     goManageMembers,
+		OnBase:              onBase,
+		Base:                base,
+		OnMethod:            onMethod,
+		OnMethodSelect:      setMethod,
+		CurMethod:           curMethod,
+		FXRows:              fxRows,
+		FXConfiguredCount:   fxConfiguredCount,
+		FXStaleCount:        fxStaleCount,
+		FXAIFetch:           fxAIFetchNode,
+		ScreenToggles:       screenToggles,
+		VisibleScreensCount: visibleScreensCount,
+		TotalScreensCount:   len(hideableScreens),
+		FreshnessRows:       freshnessRows,
 	}
 
 	activeLang := uistate.ActiveLanguage()
@@ -1159,13 +1430,11 @@ func globalSettingsForm() uic.Node {
 			savePrefs(p)
 		}),
 
-		AiOn:       aiOn.Get(),
-		OnAiToggle: func(v bool) { aiOn.Set(v) },
-		AiKey:      aiKey.Get(),
-		OnKey:      onKey,
-		OnServerAIRoute: func(on bool) {
+		AiKey: aiKey.Get(),
+		OnKey: onKey,
+		OnAIMode: func(mode string) {
 			p := prefsAtom.Get()
-			p.AIProxyDisabled = !on
+			p.AIDisabled, p.AIProxyDisabled = applyAIMode(mode, p.AIDisabled, p.AIProxyDisabled)
 			savePrefs(p)
 		},
 		OnRememberKey: func(v bool) {
@@ -1185,6 +1454,8 @@ func globalSettingsForm() uic.Node {
 			})
 		},
 		OnModel:          onModel,
+		OnModelSelect:    selectModel,
+		OnRefreshModels:  startModels,
 		CurModel:         curModel,
 		Models:           modelList.Get(),
 		ModelsLoaded:     modelsLoaded.Get(),
@@ -1270,20 +1541,45 @@ func globalSettingsForm() uic.Node {
 		}
 		notify(uistate.T("settings.bugReportCopied"), false)
 	}
-	debugLog := Details(css.Class(tw.Mt5),
-		Summary(css.Class("set-label"), Style(map[string]string{"cursor": "pointer"}), uistate.T("settings.debugLog")),
-		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt2), Style(map[string]string{"justify-content": "flex-end"}),
-			dataBtn(uistate.T("settings.copyReport"), false, copyBugReport),
-			dataBtn(uistate.T("settings.refresh"), false, refreshLog),
-		),
-		logBody,
-	)
+	logCount := 0
+	if a := appstate.Default; a != nil {
+		logCount = len(a.LogRing().Entries())
+	}
+	logCountLabel := uistate.T("adv1.logEmpty")
+	if logCount > 0 {
+		logCountLabel = uistate.T("adv1.logEntries", logCount)
+	}
+	debugLog := ui.Card(ui.CardProps{
+		TestID: "advanced-diagnostics-card",
+		Body: ui.Disclosure(ui.DisclosureProps{
+			TestID: "advanced-debug-log",
+			Summary: Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+				Span(css.Class(tw.Text14, tw.FontSemibold), uistate.T("settings.debugLog")),
+				ui.Pill(ui.PillProps{Label: logCountLabel, Tone: ui.PillNeutral}),
+			),
+			Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3, tw.Mt3),
+				Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.copyReport"), OnClick: copyBugReport}),
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.refresh"), OnClick: refreshLog}),
+				),
+				logBody,
+			),
+		}),
+	})
 
-	about := Div(css.Class("set-about", tw.Mt5, tw.Pt3, tw.BorderT, tw.BorderLine, tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.TextFaint, tw.Text12),
-		Span("CashFlux "+version.Label()),
-		A(Attr("href", "https://github.com/monstercameron/CashFlux/blob/main/CHANGELOG.md"), Attr("target", "_blank"),
-			Attr("rel", "noopener noreferrer"), css.Class(tw.HoverTextFg, tw.Underline), uistate.T("settings.changelog")),
-	)
+	about := ui.Card(ui.CardProps{
+		TestID: "advanced-about-card",
+		Header: Div(css.Class("card-head"),
+			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("adv1.aboutTitle")),
+		),
+		Body: ui.KeyValue(ui.KeyValueProps{
+			Facts: []ui.KeyValueFact{
+				{Label: uistate.T("adv1.versionLabel"), Value: Span("CashFlux " + version.Label())},
+				{Label: uistate.T("adv1.changelogLabel"), Value: A(Attr("href", "https://github.com/monstercameron/CashFlux/blob/main/CHANGELOG.md"), Attr("target", "_blank"),
+					Attr("rel", "noopener noreferrer"), css.Class("btn-link"), uistate.T("settings.changelog"))},
+			},
+		}),
+	})
 
 	// One pane at a time behind the tab strip. Panes are pure renderers (their
 	// embedded components own their hooks and mount/unmount cleanly per tab).
@@ -1292,11 +1588,10 @@ func globalSettingsForm() uic.Node {
 	case "prefs":
 		pane = settingsPreferencesPane(rightProps)
 	case "appearance":
-		// The full appearance surface (mode/motion/accent + theme editor) mounts
-		// as a child component — its hooks are its own, same as the other
-		// pane-embedded components. Background music sits here too (#3): it's an
-		// experience setting, not an alert, so it moved out of the Alerts bucket.
-		pane = Div(uic.CreateElement(screens.Appearance), uic.CreateElement(musicSettings))
+		pane = Div(css.Class("appearance-tab", tw.Flex, tw.FlexCol, tw.Gap4),
+			uic.CreateElement(screens.Appearance),
+			uic.CreateElement(musicSettings),
+		)
 	case "alerts":
 		pane = settingsAlertsPane(leftProps)
 	case "ai":
@@ -1306,30 +1601,17 @@ func globalSettingsForm() uic.Node {
 	case "data":
 		pane = settingsDataPane(rightProps)
 	case "advanced":
-		pane = Div(settingsAdvancedPane(rightProps), debugLog, about)
+		pane = settingsAdvancedPane(rightProps, debugLog, about)
 	default: // "household"
 		pane = settingsHouseholdPane(leftProps)
 	}
-	return Div(
-		Div(css.Class("set-tab-strip", tw.Mb3, tw.Pb2, tw.BorderB, tw.BorderLine),
-			ui.Segmented(ui.SegmentedProps{
-				Label:    uistate.T("settings.tabsAria"),
-				Selected: tab,
-				OnSelect: func(v string) { uistate.NavigateTo("/settings/" + v) },
-				Options: []ui.SegOption{
-					{Value: "household", Label: uistate.T("settings.tabHousehold")},
-					{Value: "prefs", Label: uistate.T("settings.tabPrefs")},
-					{Value: "appearance", Label: uistate.T("settings.tabAppearance")},
-					{Value: "alerts", Label: uistate.T("settings.tabAlerts")},
-					{Value: "ai", Label: uistate.T("settings.tabAI")},
-					{Value: "cloud", Label: uistate.T("settings.tabCloud")},
-					{Value: "data", Label: uistate.T("settings.tabData")},
-					{Value: "advanced", Label: uistate.T("settings.tabAdvanced")},
-				},
-			}),
-		),
-		pane,
-	)
+	return ui.TabPanel(ui.TabPanelProps{
+		Class:  props.PanelClass,
+		TestID: "settings-tab-panel",
+		Tab:    tab,
+		Attrs:  []any{Attr("data-settings-tab", tab)},
+		Body:   pane,
+	})
 }
 
 // langDisplay gives a human label for a language code: English by name, any
@@ -1345,10 +1627,10 @@ func langDisplay(l i18n.Lang) string {
 func memberChip(m domain.Member) uic.Node {
 	color := m.Color
 	if color == "" {
-		color = "#7c83ff"
+		color = "var(--accent)"
 	}
 	return Span(css.Class("member-chip"),
-		Span(Style(map[string]string{"width": "9px", "height": "9px", "border-radius": "50%", "background": color})),
+		Span(css.Class("member-dot"), Style(map[string]string{"background": color})),
 		m.Name,
 	)
 }
@@ -1404,19 +1686,25 @@ func fxRateRow(props fxRateRowProps) uic.Node {
 	var inverseHint uic.Node = Fragment()
 	if props.Rate > 0 {
 		inv := strconv.FormatFloat(1/props.Rate, 'f', 4, 64)
-		inverseHint = Span(css.Class(tw.TextXs, tw.TextFaint), Attr("data-testid", "fx-inverse"),
-			Style(map[string]string{"margin-left": "0.5rem"}),
+		inverseHint = Span(Attr("data-testid", "fx-inverse"),
 			uistate.T("settings.fxInverse", props.Base, inv, props.Code))
 	}
-	return Div(css.Class("rate-row"),
-		Span(Style(map[string]string{"width": "40px"}), props.Code),
-		Span(css.Class(tw.TextFaint), uistate.T("settings.fxRateLabel", props.Code)),
-		Input(css.Class("rate-in"), Type("number"), Attr("step", "any"), Attr("min", "0"), Attr("placeholder", "—"), Attr("aria-label", uistate.T("settings.fxRateAria", props.Code, props.Base)), Value(val), OnChange(on)),
-		Span(css.Class(tw.TextFaint), props.Base),
-		inverseHint,
-		// C80: show when this rate was last set so the user can judge its freshness.
-		If(props.AsOf != "", Span(css.Class(tw.TextXs, tw.TextFaint), Attr("data-testid", "fx-asof"), Style(map[string]string{"margin-left": "0.5rem"}), uistate.T("settings.fxAsOf", props.AsOf))),
-		If(props.Stale, Span(css.Class(tw.TextXs), Attr("data-testid", "fx-stale"), Attr("title", uistate.T("settings.fxStaleTitle")), Style(map[string]string{"color": "var(--warn)", "margin-left": "0.5rem"}), uistate.T("settings.fxStale"))),
+	hasMeta := props.Rate > 0 || props.AsOf != ""
+	return Div(css.Class("fx-card", "rate-row"),
+		Div(css.Class("fx-card-main"),
+			Span(css.Class("fx-code"), props.Code),
+			Span(css.Class(tw.TextDim, tw.Text12), uistate.T("settings.fxRateLabel", props.Code)),
+			If(props.Stale, Span(css.Class("fx-stale-badge"), Attr("data-testid", "fx-stale"), Attr("title", uistate.T("settings.fxStaleTitle")), uistate.T("settings.fxStale"))),
+			Div(css.Class("fx-card-input"),
+				Input(css.Class("rate-in"), Type("number"), Attr("step", "any"), Attr("min", "0"), Attr("placeholder", "—"), Attr("aria-label", uistate.T("settings.fxRateAria", props.Code, props.Base)), Value(val), OnChange(on)),
+				Span(css.Class(tw.TextDim, tw.Text12), props.Base),
+			),
+		),
+		If(hasMeta, Div(css.Class("fx-card-meta"),
+			inverseHint,
+			// C80: show when this rate was last set so the user can judge its freshness.
+			If(props.AsOf != "", Span(Attr("data-testid", "fx-asof"), uistate.T("settings.fxAsOf", props.AsOf))),
+		)),
 	)
 }
 
@@ -1458,7 +1746,7 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 	// cancelRef holds the in-flight abort func; replaced on each new request.
 	cancelRef := uic.UseState[func()](nil)
 
-	onFetch := uic.UseEvent(func() {
+	doFetch := func() {
 		// Abort any previous in-flight request.
 		if c := cancelRef.Get(); c != nil {
 			c()
@@ -1501,46 +1789,60 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 			},
 		)
 		cancelRef.Set(cancel)
-	})
-
-	// Key is not configured — show a friendly hint, no button.
-	if props.APIKey == "" {
-		return P(css.Class(tw.TextFaint, tw.Text12, tw.Mt2), uistate.T("settings.fxAINoKey"))
 	}
 
-	rows := proposed.Get()
-	onApplyAll := uic.UseEvent(func() {
+	doApplyAll := func() {
 		for _, r := range proposed.Get() {
 			props.OnSet(r.Code, r.Proposed)
 		}
 		proposed.Set(nil)
-	})
+	}
 
-	return Div(css.Class(tw.Mt2),
+	// Key is not configured — show a friendly hint callout, no button.
+	if props.APIKey == "" {
+		return ui.Callout(ui.CalloutProps{
+			Tone: ui.CalloutInfo,
+			Body: Text(uistate.T("settings.fxAINoKey")),
+		})
+	}
+
+	rows := proposed.Get()
+	fetchLabel := uistate.T("settings.fxAIFetch")
+	if loading.Get() {
+		fetchLabel = uistate.T("settings.fxAIFetching")
+	}
+
+	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
 		// Fetch button
-		Button(
-			css.Class("data-btn"),
-			Type("button"),
-			Attr("data-testid", "fx-ai-fetch"),
-			Attr("aria-label", uistate.T("settings.fxAIFetch")),
-			OnClick(onFetch),
-			IfElse(loading.Get(), Text(uistate.T("settings.fxAIFetching")), Text(uistate.T("settings.fxAIFetch"))),
+		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+			ui.ActionButton(ui.ActionButtonProps{
+				Label:     fetchLabel,
+				Kind:      ui.ActionQuiet,
+				Class:     "btn-sm",
+				TestID:    "fx-ai-fetch",
+				AriaLabel: uistate.T("settings.fxAIFetch"),
+				Disabled:  loading.Get(),
+				OnClick:   doFetch,
+			}),
 		),
 
 		// Error display
 		If(errMsg.Get() != "",
-			P(css.Class(tw.TextXs), Style(map[string]string{"color": "var(--danger)", "margin-top": "0.4rem"}), errMsg.Get()),
+			ui.Callout(ui.CalloutProps{
+				Tone: ui.CalloutDanger,
+				Body: Text(errMsg.Get()),
+			}),
 		),
 
 		// Review panel — only shown when we have proposed rates
 		If(len(rows) > 0,
 			Div(
 				Attr("data-testid", "fx-ai-review"),
-				css.Class(tw.Mt3),
-				P(css.Class(tw.Text12, tw.TextFaint), uistate.T("settings.fxAIReviewTitle")),
-				If(asOf.Get() != "", P(css.Class(tw.Text12, tw.TextFaint), uistate.T("settings.fxAIAsOf", asOf.Get()))),
-				If(costStr.Get() != "", P(css.Class(tw.Text12, tw.TextFaint), costStr.Get())),
-				Div(css.Class(tw.Mt2),
+				css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
+				P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.fxAIReviewTitle")),
+				If(asOf.Get() != "", P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.fxAIAsOf", asOf.Get()))),
+				If(costStr.Get() != "", P(css.Class(tw.Text12, tw.TextDim), costStr.Get())),
+				Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
 					Map(rows, func(r proposedRate) uic.Node {
 						return uic.CreateElement(fxAIProposedRow, fxAIProposedRowProps{
 							Code:     r.Code,
@@ -1561,12 +1863,14 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 						})
 					}),
 				),
-				Button(
-					css.Class("data-btn"),
-					Type("button"),
-					Attr("data-testid", "fx-ai-apply-all"),
-					OnClick(onApplyAll),
-					uistate.T("settings.fxAIApplyAll"),
+				Div(
+					ui.ActionButton(ui.ActionButtonProps{
+						Label:   uistate.T("settings.fxAIApplyAll"),
+						Kind:    ui.ActionPrimary,
+						Class:   "btn-sm",
+						TestID:  "fx-ai-apply-all",
+						OnClick: doApplyAll,
+					}),
 				),
 			),
 		),
@@ -1583,24 +1887,23 @@ type fxAIProposedRowProps struct {
 }
 
 // fxAIProposedRow renders one proposed FX rate with the current rate for
-// comparison and an individual Apply button. Its own component so the click
-// hook sits at a stable position outside the Map loop.
+// comparison and an individual Apply button.
 func fxAIProposedRow(props fxAIProposedRowProps) uic.Node {
-	onApply := uic.UseEvent(func() {
-		if props.OnApply != nil {
-			props.OnApply()
-		}
-	})
 	curStr := "—"
 	if props.Current > 0 {
 		curStr = strconv.FormatFloat(props.Current, 'f', -1, 64)
 	}
 	propStr := strconv.FormatFloat(props.Proposed, 'f', -1, 64)
 	return Div(css.Class("rate-row", tw.Mt1),
-		Span(Style(map[string]string{"width": "40px"}), props.Code),
-		Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.fxAICurrent")+": "+curStr),
+		Span(css.Class("fx-code"), props.Code),
+		Span(css.Class(tw.TextDim, tw.Text12), uistate.T("settings.fxAICurrent")+": "+curStr),
 		Span(css.Class(tw.Text12), " → "+propStr+" "+props.Base),
-		Button(css.Class("data-btn"), Type("button"), OnClick(onApply), uistate.T("settings.fxAIApply")),
+		ui.ActionButton(ui.ActionButtonProps{
+			Label:   uistate.T("settings.fxAIApply"),
+			Kind:    ui.ActionQuiet,
+			Class:   "btn-sm",
+			OnClick: props.OnApply,
+		}),
 	)
 }
 
@@ -1987,32 +2290,18 @@ func endPageSessionForWipeThen(pr prefs.Prefs, done func(revokeErr, localErr err
 	}()
 }
 
-// dataBtnProps configures a data-action button.
-type dataBtnProps struct {
-	Label   string
-	Danger  bool
-	OnClick func()
-}
-
-// dataBtn renders a data-action button (danger variant for destructive actions).
-// It is its own component so each click hook stays stable across the row.
+// dataBtn renders a data-action button (danger variant for destructive actions)
+// via the shared ui.ActionButton so each click hook stays stable across loops.
 func dataBtn(label string, danger bool, onClick func()) uic.Node {
-	return uic.CreateElement(dataButton, dataBtnProps{Label: label, Danger: danger, OnClick: onClick})
-}
-
-func dataButton(props dataBtnProps) uic.Node {
-	cls := "data-btn"
-	if props.Danger {
-		cls += " data-btn-danger"
+	kind := ui.ActionQuiet
+	if danger {
+		kind = ui.ActionDanger
 	}
-	args := []any{css.Class(cls), Type("button")}
-	onClick := props.OnClick
-	args = append(args, OnClick(func() {
-		if onClick != nil {
-			onClick()
-		}
-	}), props.Label)
-	return Button(args...)
+	return ui.ActionButton(ui.ActionButtonProps{
+		Label:   label,
+		Kind:    kind,
+		OnClick: onClick,
+	})
 }
 
 // alertMemberRowProps drives the per-rule member picker (C407).
@@ -2057,9 +2346,9 @@ func alertMemberRow(props alertMemberRowProps) uic.Node {
 	for _, m := range props.Members {
 		opts = append(opts, Option(Value(m.ID), SelectedIf(sel.Get() == m.ID), m.Name))
 	}
-	return Div(css.Class("toggle-row alert-thresh-row"),
-		Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("settings.alert.memberLabel")),
-		Select(css.Class("rate-in"), Attr("data-testid", "alert-member-"+props.RuleID),
+	return Label(css.Class("alert-rule-field"),
+		Span(uistate.T("settings.alert.memberLabel")),
+		Select(css.Class("set-input alert-rule-select"), Attr("data-testid", "alert-member-"+props.RuleID),
 			Attr("aria-label", uistate.T("settings.alert.memberAria", props.Label)),
 			OnChange(onChange), opts),
 	)

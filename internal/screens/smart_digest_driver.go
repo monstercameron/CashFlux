@@ -162,34 +162,26 @@ func smartDigestRow(props digestRowProps) ui.Node {
 		)
 	}
 
-	return Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap3, tw.Py2, tw.BorderB, tw.BorderLine)),
-		Attr("data-testid", "smart-feature-"+digestCode),
-		Div(ClassStr(tw.Fold(tw.FlexCol, tw.Gap1, tw.MinW0)),
-			Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap2)),
-				Span(ClassStr(tw.Fold(tw.Text14, tw.FontMedium)), uistate.T("smart.digestRowTitle")),
-				Span(ClassStr(tw.Fold(tw.Text11, tw.FontMedium, tw.TextUp, tw.BgUp, tw.Px1, tw.Py05, tw.Rounded)),
-					uistate.T("smart.tierFree"),
+	return Div(Attr("data-testid", "smart-feature-"+digestCode),
+		uiw.SettingList(
+			uiw.SettingRow(uiw.SettingRowProps{
+				Title:       uistate.T("smart.digestRowTitle"),
+				Description: uistate.T("smart.digestRowDesc"),
+				Action: Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap2)),
+					cadencePicker,
+					uiw.Toggle(uiw.ToggleProps{
+						On:       props.On,
+						OnChange: onChange,
+						Label:    uistate.T("smart.digestRowTitle"),
+					}),
 				),
-			),
-			Span(ClassStr(tw.Fold(tw.Text12, tw.TextDim)),
-				uistate.T("smart.digestRowDesc"),
-			),
-		),
-		Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap3)),
-			cadencePicker,
-			uiw.Toggle(uiw.ToggleProps{
-				On:       props.On,
-				OnChange: onChange,
-				Label:    uistate.T("smart.digestRowTitle"),
 			}),
 		),
 	)
 }
 
 // SmartDigestSection renders the opt-in card for the proactive digest on the
-// /smart hub, placed near the manage controls. It uses the same visual style as
-// the manage section but is separate since SMART-DIGEST is a cross-app
-// meta-feature (PageHub) not tied to any single data page.
+// /assistant Automations tab.
 func SmartDigestSection(settings smart.Settings) ui.Node {
 	on := settings.IsEnabled(digestCode)
 	cad := settings.CadenceFor(digestCode)
@@ -201,13 +193,16 @@ func SmartDigestSection(settings smart.Settings) ui.Node {
 	}
 
 	return uiw.Card(uiw.CardProps{
-		Header: smartBrandHeader(uistate.T("smart.digestHeading"), false, nil),
+		Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+			Title:        uistate.T("smart.digestHeading"),
+			Subtitle:     uistate.T("auto.digestSub"),
+			HeadingLevel: 3,
+			Badge: uiw.Pill(uiw.PillProps{
+				Label: uistate.T("smart.tierFree"),
+				Tone:  uiw.PillPositive,
+			}),
+		}),
 		TestID: "smart-digest-section",
-		Body: Div(ClassStr(tw.Fold(tw.FlexCol, tw.Gap2)),
-			P(ClassStr(tw.Fold(tw.Text13, tw.TextDim)),
-				uistate.T("smart.digestSectionDesc"),
-			),
-			ui.CreateElement(smartDigestRow, digestRowProps{On: on, Cad: cad}),
-		),
+		Body:   ui.CreateElement(smartDigestRow, digestRowProps{On: on, Cad: cad}),
 	})
 }

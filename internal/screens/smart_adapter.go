@@ -154,6 +154,9 @@ func runActionableFindings(app *appstate.App, weekStart time.Weekday) []smart.In
 // (a stored OpenAI key, or the hosted backend AI). It drives the "needs a
 // provider" hint on AI features so the cost story stays honest.
 func aiProviderConfigured(app *appstate.App, backendAI bool) bool {
+	if uistate.LoadPrefs().Normalize().AIDisabled {
+		return false
+	}
 	if backendAI {
 		return true
 	}

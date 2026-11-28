@@ -11,8 +11,8 @@ var monthlyReviewKeys = Catalog{
 	"review.eyebrow": "Step %d of %d",
 	"review.next":    "Next",
 	"review.finish":  "Done",
-	"review.skip":    "Skip this",
-	"review.dismiss": "Not this month",
+	"review.skip":           "Skip this",
+	"review.monthlyDismiss": "Not this month",
 
 	"review.recapTitle":  "How the month went",
 	"review.recapBody":   "Here's what you spent, against what's usual for you. Nothing to do yet — just get your bearings.",

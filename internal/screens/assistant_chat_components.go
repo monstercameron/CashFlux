@@ -21,53 +21,114 @@ import (
 // the Ask header. The component owns only its event hooks; state stays with the
 // Insights controller.
 type assistantAskHeaderProps struct {
+	IsLive           bool
+	ModelLabel       string
+	PrivacyLabel     string
+	ShowKeyCallout   bool
 	StatusClass      string
 	StatusKey        string
+	NotesCount       int
 	ControlsOpen     bool
 	AsideOpen        bool
 	OnNewChat        func()
 	OnToggleControls func()
 	OnToggleAside    func()
+	OnTogglePrivacy  func()
 }
 
-// assistantAskHeader renders the title, status and three Ask-surface actions.
+// assistantAskHeader renders the Ask workspace StatusHero: tone-accented live
+// or on-device status, mode & privacy pills, ActionButton toolbar, and an
+// inline Callout notice when AI is not yet configured.
 func assistantAskHeader(p assistantAskHeaderProps) ui.Node {
-	newChat := ui.UseEvent(Prevent(func() {
-		if p.OnNewChat != nil {
-			p.OnNewChat()
-		}
-	}))
-	toggleControls := ui.UseEvent(Prevent(func() {
-		if p.OnToggleControls != nil {
-			p.OnToggleControls()
-		}
-	}))
-	toggleAside := ui.UseEvent(Prevent(func() {
-		if p.OnToggleAside != nil {
-			p.OnToggleAside()
-		}
-	}))
+	heroTone := uiw.StatusHeroWarn
+	modePillTone := uiw.PillAttention
+	modePillLabel := uistate.T("ask1.modePillLocal")
+	subtitle := uistate.T("ask1.heroSubLocal")
+	if p.IsLive {
+		heroTone = uiw.StatusHeroPositive
+		modePillTone = uiw.PillPositive
+		modePillLabel = uistate.T("ask1.modePillLive")
+		subtitle = uistate.T("ask1.heroSubLive", p.ModelLabel)
+	}
+	notesLabel := uistate.T("assistant.notesDrawer")
+	if p.NotesCount > 0 {
+		notesLabel = uistate.T("ask1.notesCount", p.NotesCount)
+	}
 
-	return Div(css.Class("ask-head"),
-		Div(css.Class("ask-head-row"),
-			Div(css.Class("ask-head-id"),
-				Span(ClassStr(p.StatusClass), Attr("aria-hidden", "true")),
-				H2(css.Class("ask-title"), uistate.T("assistant.agentTitle")),
-			),
-			Div(css.Class("ask-head-actions"),
-				Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "assistant-new-chat"), OnClick(newChat),
-					uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W35, tw.H35)), Span(uistate.T("insights.newChat"))),
-				Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "assistant-settings-toggle"),
-					Attr("aria-expanded", ariaBool(p.ControlsOpen)), Attr("aria-controls", "ask-settings-drawer"),
-					OnClick(toggleControls),
-					uiw.Icon(icon.Settings, css.Class(tw.ShrinkO, tw.W35, tw.H35)), Span(uistate.T("assistant.chatSettings"))),
-				Button(css.Class("btn btn-tool ask-aside-toggle"), Type("button"), Attr("data-testid", "assistant-aside-toggle"),
-					Attr("aria-expanded", ariaBool(p.AsideOpen)), OnClick(toggleAside),
-					uiw.Icon(icon.MessageCircle, css.Class(tw.ShrinkO, tw.W35, tw.H35)), Span(uistate.T("assistant.notesDrawer"))),
-			),
-		),
-		Span(css.Class("ask-status"), uistate.T(p.StatusKey)),
+	pills := []ui.Node{
+		uiw.Pill(uiw.PillProps{
+			Label:  modePillLabel,
+			Tone:   modePillTone,
+			TestID: "assistant-mode-pill",
+		}),
+	}
+	if p.PrivacyLabel != "" {
+		pills = append(pills, uiw.Pill(uiw.PillProps{
+			Label:   p.PrivacyLabel,
+			Tone:    uiw.PillNeutral,
+			Icon:    icon.Lock,
+			Title:   uistate.T("insights.privacyLabel"),
+			OnClick: p.OnTogglePrivacy,
+		}))
+	}
+
+	settingsCls := "btn-sm"
+	if p.ControlsOpen {
+		settingsCls += " is-active"
+	}
+	asideCls := "btn-sm ask-aside-toggle"
+	if p.AsideOpen {
+		asideCls += " is-active"
+	}
+
+	actions := Div(css.Class("ask-hero-actions"),
+		uiw.ActionButton(uiw.ActionButtonProps{
+			Label:   uistate.T("insights.newChat"),
+			TestID:  "assistant-new-chat",
+			Kind:    uiw.ActionPrimary,
+			Class:   "btn-sm",
+			OnClick: p.OnNewChat,
+		}),
+		uiw.ActionButton(uiw.ActionButtonProps{
+			Label:   uistate.T("assistant.chatSettings"),
+			TestID:  "assistant-settings-toggle",
+			Kind:    uiw.ActionQuiet,
+			Class:   settingsCls,
+			OnClick: p.OnToggleControls,
+		}),
+		uiw.ActionButton(uiw.ActionButtonProps{
+			Label:   notesLabel,
+			TestID:  "assistant-aside-toggle",
+			Kind:    uiw.ActionQuiet,
+			Class:   asideCls,
+			OnClick: p.OnToggleAside,
+		}),
 	)
+
+	var notice ui.Node
+	if p.ShowKeyCallout {
+		notice = uiw.Callout(uiw.CalloutProps{
+			Tone:   uiw.CalloutWarn,
+			TestID: "assistant-keynote",
+			Body:   Span(uistate.T("insights.keyHint")),
+			Action: uiw.ActionButton(uiw.ActionButtonProps{
+				Label:   uistate.T("nav.settings"),
+				Kind:    uiw.ActionQuiet,
+				Class:   "btn-sm",
+				OnClick: func() { uistate.OpenGlobalSettingsAt("ai") },
+			}),
+		})
+	}
+
+	return uiw.StatusHero(uiw.StatusHeroProps{
+		Tone:     heroTone,
+		Title:    uistate.T("assistant.agentTitle"),
+		Subtitle: subtitle,
+		Pills:    pills,
+		Action:   actions,
+		Notice:   notice,
+		TestID:   "assistant-ask-hero",
+	})
 }
 
 // assistantChatThreadProps contains prepared turns and the controller's actions.
@@ -100,6 +161,7 @@ func assistantChatThread(p assistantChatThreadProps) ui.Node {
 	}
 
 	return Div(Attr("id", "cf-chat-thread"), css.Class("chat-thread", tw.Flex, tw.FlexCol, tw.Gap4),
+		Attr("role", "log"), Attr("aria-live", "polite"), Attr("aria-busy", ariaBool(p.Loading)),
 		MapKeyed(p.Turns,
 			func(t chatTurn) any { return t.ID },
 			func(t chatTurn) ui.Node {
