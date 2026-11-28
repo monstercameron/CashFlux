@@ -140,8 +140,8 @@ async function main() {
         });
         await run("todo-view-and-search", "/todo", async p => {
           const board = p.getByTestId("todo-view-board");
-          if (await board.getAttribute("aria-pressed") === "true") { await p.getByTestId("todo-view-list").click(); await p.waitForFunction(() => document.querySelector('[data-testid="todo-view-list"]')?.getAttribute("aria-pressed") === "true"); }
-          await board.click(); await p.waitForFunction(() => document.querySelector('[data-testid="todo-view-board"]')?.getAttribute("aria-pressed") === "true");
+          if (await board.getAttribute("aria-selected") === "true") { await p.getByTestId("todo-view-list").click(); await p.waitForFunction(() => document.querySelector('[data-testid="todo-view-list"]')?.getAttribute("aria-selected") === "true"); }
+          await board.click(); await p.waitForFunction(() => document.querySelector('[data-testid="todo-view-board"]')?.getAttribute("aria-selected") === "true");
           const cardsBefore = await p.locator('[data-testid="task-card"]').count();
           if (!(cardsBefore > 0)) throw new Error("sample To-do board must be populated before search");
           const search = p.getByTestId("filter-toolbar-search"); await search.waitFor(); await armSearchDiagnostics(p, "todo-search-apply"); await search.fill("baby");
@@ -155,7 +155,7 @@ async function main() {
             const input = document.querySelector('[data-testid="filter-toolbar-search"]');
             return input?.value === "" && input.getAttribute("aria-busy") !== "true" && document.querySelectorAll('[data-testid="task-card"]').length === before;
           }, cardsBefore, { timeout: 15000 });
-          await p.getByTestId("todo-view-list").click(); await p.waitForFunction(() => document.querySelector('[data-testid="todo-view-list"]')?.getAttribute("aria-pressed") === "true"); return { textChars: chars, cardsBefore, cardsFiltered, appliedSearchAndRestoreVerified: true, viewChanged: true };
+          await p.getByTestId("todo-view-list").click(); await p.waitForFunction(() => document.querySelector('[data-testid="todo-view-list"]')?.getAttribute("aria-selected") === "true"); return { textChars: chars, cardsBefore, cardsFiltered, appliedSearchAndRestoreVerified: true, viewChanged: true };
         });
         try {
         await navigate(page, opts.baseUrl, "/notifications");
@@ -211,8 +211,8 @@ async function main() {
           return { valueChars, cleared, turnsUnchanged: true, noPromptSubmitted: true, insightsPeriod: { from: originalPeriod, to: alternatePeriod, rangeChanged: true, restored: true }, askReturned: true };
         });
         await run("reports-summary-full-export-scope", "/reports", async p => {
-          await p.getByTestId("rpta-mode-summary").click(); await p.waitForFunction(() => document.querySelector('[data-testid="rpta-mode-summary"]')?.getAttribute("aria-pressed") === "true");
-          await p.getByTestId("rpta-mode-full").click(); await p.waitForFunction(() => document.querySelector('[data-testid="rpta-mode-full"]')?.getAttribute("aria-pressed") === "true");
+          await p.getByTestId("rpta-mode-summary").click(); await p.waitForFunction(() => document.querySelector('[data-testid="rpta-mode-summary"]')?.getAttribute("aria-selected") === "true");
+          await p.getByTestId("rpta-mode-full").click(); await p.waitForFunction(() => document.querySelector('[data-testid="rpta-mode-full"]')?.getAttribute("aria-selected") === "true");
           await p.getByTestId("reports-export-toggle").click(); const menu = p.getByRole("menu"); await menu.waitFor(); const options = await menu.getByRole("menuitem").count(); await p.keyboard.press("Escape"); await menu.waitFor({ state: "hidden" });
           await p.getByTestId("reports-scope-toggle").click(); const selector = p.locator('[data-testid="scope-selector"]'); await selector.waitFor({ state: "visible" });
           const chip = selector.locator(".scope-chip:not(.scope-chip-clear)").first(); await chip.waitFor({ state: "visible" });

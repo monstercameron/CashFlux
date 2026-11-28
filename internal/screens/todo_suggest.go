@@ -6,6 +6,7 @@ package screens
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -132,13 +133,17 @@ func todoSuggestStripAt(app *appstate.App, now time.Time) ui.Node {
 		Attr("aria-expanded", ariaBool(sectionOpen.Get())),
 		Attr("aria-controls", "todo-suggest-body"),
 		toggleClick,
-		uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
-		Span(uistate.T("todo.suggestForYou", len(kept))),
+		uiw.Icon(icon.Sparkles, css.Class("todo-suggest-icon", tw.ShrinkO, tw.W4, tw.H4)),
+		Span(css.Class("todo-suggest-title-wrap"),
+			Span(css.Class("todo-suggest-heading"), uistate.T("todo.suggestForYou", len(kept))),
+			Span(css.Class("todo-suggest-sub"), uistate.T("todoRedesign.suggestSub")),
+		),
+		uiw.Pill(uiw.PillProps{Label: fmt.Sprintf("%d", len(kept)), Tone: uiw.PillAccent}),
 		uiw.Icon(icon.ChevronRight, css.Class("todo-suggest-caret", tw.W4, tw.H4)),
 	)
 	var body ui.Node = Fragment()
 	if sectionOpen.Get() {
-		body = Div(css.Class("todo-suggest-body"), Attr("id", "todo-suggest-body"),
+		body = Div(css.Class("todo-suggest-body cf-reveal"), Attr("id", "todo-suggest-body"),
 			MapKeyed(kept, func(sg tasksuggest.Suggestion) any { return sg.Key }, func(sg tasksuggest.Suggestion) ui.Node {
 				return ui.CreateElement(todoSuggestRow, todoSuggestRowProps{S: sg, App: app})
 			}))
@@ -181,13 +186,14 @@ func todoSuggestRow(props todoSuggestRowProps) ui.Node {
 		uistate.BumpDataRevision()
 		uistate.PostNotice(uistate.T("todo.suggestDismissed"), false)
 	}))
-	return Div(Attr("data-testid", "todo-suggest-"+sg.Key),
-		Style(map[string]string{"display": "flex", "gap": "0.6rem", "align-items": "center", "flex-wrap": "wrap"}),
-		uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
-		Span(Style(map[string]string{"flex": "1 1 auto"}), title),
-		Button(css.Class("btn", "btn-sm", "btn-primary"), Type("button"),
-			Attr("data-testid", "todo-suggest-add-"+sg.Key), OnClick(add), uistate.T("todo.suggestAdd")),
-		Button(css.Class("btn", "btn-sm"), Type("button"),
-			Attr("data-testid", "todo-suggest-dismiss-"+sg.Key), OnClick(dismiss), uistate.T("todo.suggestDismiss")),
+	return Div(css.Class("todo-suggest-row"), Attr("data-testid", "todo-suggest-"+sg.Key),
+		uiw.Icon(icon.Sparkles, css.Class("todo-suggest-icon", tw.ShrinkO, tw.W4, tw.H4)),
+		Span(css.Class("todo-suggest-row-title"), title),
+		Div(css.Class("todo-suggest-row-actions"),
+			Button(css.Class("btn", "btn-sm", "btn-primary"), Type("button"),
+				Attr("data-testid", "todo-suggest-add-"+sg.Key), OnClick(add), uistate.T("todo.suggestAdd")),
+			Button(css.Class("btn", "btn-sm"), Type("button"),
+				Attr("data-testid", "todo-suggest-dismiss-"+sg.Key), OnClick(dismiss), uistate.T("todo.suggestDismiss")),
+		),
 	)
 }

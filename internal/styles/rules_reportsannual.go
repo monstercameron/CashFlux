@@ -11,22 +11,22 @@ package styles
 // tabular numerals for the dense data. Theme tokens throughout.
 func registerReportsAnnual() {
 	// Zone tones, resolved once as CSS vars per section.
-	rawBlock(`.rpta-z-up{--rpta-zone:var(--up,#4ea777)}
+	rawBlock(`.rpta-z-up{--rpta-zone:var(--up)}
 .rpta-z-neutral{--rpta-zone:var(--border)}
-.rpta-z-warn{--rpta-zone:var(--warn,#d8a24a)}
-.rpta-z-down{--rpta-zone:var(--down,#d8716f)}
+.rpta-z-warn{--rpta-zone:var(--warn)}
+.rpta-z-down{--rpta-zone:var(--down)}
 .rpta-z-plan{--rpta-zone:var(--accent)}
 .rpta-z-dim{--rpta-zone:var(--border-subtle,var(--border))}
-.rpta-tone-up{color:var(--up,#4ea777)}
-.rpta-tone-warn{color:var(--warn,#d8a24a)}
-.rpta-tone-down{color:var(--down,#d8716f)}
-.rpta-fill-up{background:var(--up,#4ea777)}
-.rpta-fill-warn{background:var(--warn,#d8a24a)}
-.rpta-fill-down{background:var(--down,#d8716f)}
-.rpta-dot-up{background:var(--up,#4ea777)}
+.rpta-tone-up{color:var(--up)}
+.rpta-tone-warn{color:var(--warn)}
+.rpta-tone-down{color:var(--down)}
+.rpta-fill-up{background:var(--up)}
+.rpta-fill-warn{background:var(--warn)}
+.rpta-fill-down{background:var(--down)}
+.rpta-dot-up{background:var(--up)}
 .rpta-dot-neutral{background:var(--text-faint)}
-.rpta-dot-warn{background:var(--warn,#d8a24a)}
-.rpta-dot-down{background:var(--down,#d8716f)}
+.rpta-dot-warn{background:var(--warn)}
+.rpta-dot-down{background:var(--down)}
 .rpta-dot-plan{background:var(--accent)}`)
 
 	// The document column: fills the content area, generous vertical rhythm.
@@ -331,8 +331,8 @@ func registerReportsAnnual() {
 		alignItems("center"),
 		padding("0.3rem 0.7rem"),
 		borderRadius("var(--radius-pill)"),
-		border("1px solid color-mix(in srgb, var(--up, #4ea777) 40%, var(--border))"),
-		background("color-mix(in srgb, var(--up, #4ea777) 8%, transparent)"),
+		border("1px solid color-mix(in srgb, var(--up) 40%, var(--border))"),
+		background("color-mix(in srgb, var(--up) 8%, transparent)"),
 		fontSize("var(--type-13)"),
 		color("var(--text)"),
 	)
@@ -498,7 +498,7 @@ func registerReportsAnnual() {
 	)
 	// Win chips lead with a check glyph.
 	rule(".rpta-win-check",
-		color("var(--up, #4ea777)"),
+		color("var(--up)"),
 		fontWeight("700"),
 		marginRight("0.35rem"),
 	)
@@ -521,10 +521,10 @@ func registerReportsAnnual() {
 	rule(".rpta-kept-fill",
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
-		background("var(--up, #4ea777)"),
+		background("var(--up)"),
 	)
 	rule(".rpta-kept-red",
-		background("var(--down, #d8716f)"),
+		background("var(--down)"),
 	)
 	// Spending-by-weekday mini bars.
 	rule(".rpta-weekday",
@@ -686,16 +686,16 @@ func registerReportsAnnual() {
 		border("1px solid var(--border)"),
 	)
 	rule(".rpta-chip-up",
-		color("var(--up, #4ea777)"),
-		borderColor("color-mix(in srgb, var(--up, #4ea777) 50%, var(--border))"),
+		color("var(--up)"),
+		borderColor("color-mix(in srgb, var(--up) 50%, var(--border))"),
 	)
 	rule(".rpta-chip-down",
-		color("var(--down, #d8716f)"),
-		borderColor("color-mix(in srgb, var(--down, #d8716f) 50%, var(--border))"),
+		color("var(--down)"),
+		borderColor("color-mix(in srgb, var(--down) 50%, var(--border))"),
 	)
 	rule(".rpta-chip-warn",
-		color("var(--warn, #d8a24a)"),
-		borderColor("color-mix(in srgb, var(--warn, #d8a24a) 50%, var(--border))"),
+		color("var(--warn)"),
+		borderColor("color-mix(in srgb, var(--warn) 50%, var(--border))"),
 	)
 	rule(".rpta-chip-dim",
 		color("var(--text-dim)"),
@@ -747,13 +747,13 @@ func registerReportsAnnual() {
 		background("color-mix(in srgb, var(--border) 45%, transparent)"),
 	)
 	rule(".rpta-bud-under",
-		background("color-mix(in srgb, var(--up, #4ea777) 65%, transparent)"),
+		background("color-mix(in srgb, var(--up) 65%, transparent)"),
 	)
 	rule(".rpta-bud-near",
-		background("color-mix(in srgb, var(--warn, #d8a24a) 75%, transparent)"),
+		background("color-mix(in srgb, var(--warn) 75%, transparent)"),
 	)
 	rule(".rpta-bud-over",
-		background("var(--down, #d8716f)"),
+		background("var(--down)"),
 	)
 	rule(".rpta-bud-verdict",
 		fontSize("0.75rem"),
@@ -767,8 +767,8 @@ func registerReportsAnnual() {
 		letterSpacing("0.07em"),
 		padding("0.1rem 0.4rem"),
 		borderRadius("var(--radius-sm)"),
-		background("color-mix(in srgb, var(--down, #d8716f) 14%, transparent)"),
-		color("var(--down, #d8716f)"),
+		background("color-mix(in srgb, var(--down) 14%, transparent)"),
+		color("var(--down)"),
 		marginRight("0.5rem"),
 		flexShrink("0"),
 	)
@@ -783,7 +783,7 @@ func registerReportsAnnual() {
 	rule(".rpta-bar-red-fill",
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
-		background("var(--down, #d8716f)"),
+		background("var(--down)"),
 	)
 	rule(".rpta-flow-side",
 		display("flex"),
@@ -832,12 +832,12 @@ func registerReportsAnnual() {
 		color("var(--text)"),
 	)
 	rule(".rpta-tr-red td",
-		background("color-mix(in srgb, var(--down, #d8716f) 6%, transparent)"),
+		background("color-mix(in srgb, var(--down) 6%, transparent)"),
 	)
 	rule(".rpta-tr-kept td",
 		borderTop("1px solid var(--border)"),
 		fontWeight("700"),
-		color("var(--up, #4ea777)"),
+		color("var(--up)"),
 	)
 
 	// ── Year-in-motion charts ────────────────────────────────────────────────

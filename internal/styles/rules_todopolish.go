@@ -2,37 +2,127 @@
 
 package styles
 
-// registerTodoPolish styles the 2026-07-19 To-do workspace polish pass: a single,
-// zoned command bar (replacing the old two-row toolbar), the quick-view segmented
-// control's count badges, and the relocated, collapsible "Suggested for you"
-// section that now sits below the user's committed tasks. Registered after
-// registerGenerated() so it wins the cascade; all tones come from theme tokens so
-// light and dark both read correctly.
+// registerTodoPolish styles the redesigned To-do hub: URL-driven sliding tab
+// header, StatusHero completion bar, single-row command strip, quick-view count
+// badges, and the collapsible "Suggested for you" card. Uses canonical theme
+// and motion tokens only (zero hardcoded hex colors).
 func registerTodoPolish() {
-	// One command bar of two deterministic rows (never a single wrapping line whose
-	// overflow scatters the controls): the TOP row is identity + primary action —
-	// search grows to fill the slack, the Add-task/More cluster is pinned right; the
-	// BOTTOM row is view + filters — the display switch and quick-view lens sit left,
-	// the sort/filter pills group right. Only the filter cluster wraps at narrow widths.
+	// --- Hub header: sliding TabStrip + concise one-line job caption ----------
+	rule(".todo-hub-header",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.55rem"),
+	)
+	rule(".todo-tab-job",
+		margin("0"),
+		fontSize("var(--type-13)"),
+		color("var(--text-dim)"),
+		lineHeight("1.45"),
+	)
+
+	// --- StatusHero completion progress bar ----------------------------------
+	rule(".todo-progress-track",
+		position("relative"),
+		width("100%"),
+		maxWidth("26rem"),
+		height("6px"),
+		marginTop("0.45rem"),
+		borderRadius("var(--radius-pill)"),
+		background("color-mix(in srgb, var(--text) 10%, transparent)"),
+		overflow("hidden"),
+	)
+	rule(".todo-progress-fill",
+		height("100%"),
+		borderRadius("var(--radius-pill)"),
+		background("var(--accent)"),
+		transition("width var(--reveal-duration) var(--reveal-ease)"),
+	)
+
+	// --- Command strip card (quick lens + search + filters + views/tools) ----
+	rule(".todo-cmdbar-card",
+		padding("0.65rem 0.85rem"),
+		border("1px solid var(--border)"),
+		borderRadius("var(--radius-lg)"),
+		background("var(--bg-card)"),
+	)
+	rule(".todo-cmdbar-card .filter-toolbar",
+		margin("0"),
+	)
+	rule(".todo-cmdbar-card .filter-toolbar-primary",
+		display("flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.55rem"),
+	)
+	rule(".todo-cmdbar-card .filter-toolbar-primary .fctrl-search",
+		flex("1 1 14rem"),
+		minWidth("10rem"),
+	)
+	rule(".todo-cmdbar-card .filter-chips",
+		marginTop("0.6rem"),
+		marginBottom("0"),
+	)
+	rule(".todo-cmdbar-card .filter-inline-panel",
+		marginTop("0.65rem"),
+		marginBottom("0"),
+	)
+	rule(".todo-cmdbar-card .todo-filter-panel",
+		width("100%"),
+		display("flex"),
+		flexDirection("column"),
+		gap("0.75rem"),
+	)
+	rule(".todo-cmdbar-card .todo-filter-fields",
+		width("100%"),
+		display("grid"),
+		gridTemplateColumns("repeat(auto-fit, minmax(11.5rem, 1fr))"),
+		gap("0.75rem"),
+	)
+	rule(".todo-filter-field",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.35rem"),
+		minWidth("0"),
+	)
+	rule(".todo-filter-label",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.35rem"),
+		fontSize("var(--type-11)"),
+		fontWeight("600"),
+		textTransform("uppercase"),
+		letterSpacing("0.05em"),
+		color("var(--text-dim)"),
+	)
+	rule(".todo-filter-field .field",
+		width("100%"),
+		minWidth("0"),
+	)
+	rule(".todo-cmdbar-card .todo-filter-row",
+		display("flex"),
+		alignItems("center"),
+		gap("0.5rem"),
+		paddingTop("0.55rem"),
+		borderTop("1px solid color-mix(in srgb, var(--border) 65%, transparent)"),
+	)
 	rule(".todo-cmdbar",
 		display("flex"),
 		flexDirection("column"),
 		gap("0.6rem"),
-		marginBottom("0.6rem"),
+		marginBottom("0"),
 	)
 	rule(".todo-cmdbar .cmdbar-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("0.55rem"),
 		minWidth("0"),
+		flexWrap("wrap"),
 	)
-	// Search owns the top row's slack; its pill lifts the base max-width cap.
 	rule(".todo-cmdbar .cmdbar-top .todo-ctrl-search",
 		flex("1 1 auto"),
 		maxWidth("none"),
 		minWidth("8rem"),
 	)
-	// The primary action cluster holds its natural size at the far edge.
 	rule(".todo-cmdbar .cmdbar-actions",
 		display("flex"),
 		alignItems("center"),
@@ -40,8 +130,6 @@ func registerTodoPolish() {
 		marginLeft("auto"),
 		flex("none"),
 	)
-	// The views row may wrap as a whole at narrow widths; the filter pills right-align
-	// and wrap as one cluster first, keeping the two switches anchored on the left.
 	rule(".todo-cmdbar .cmdbar-views",
 		flexWrap("wrap"),
 	)
@@ -54,65 +142,206 @@ func registerTodoPolish() {
 		marginLeft("auto"),
 	)
 
-	// Quick-view + display-view segmented controls share the .todo-viewswitch chrome; a
-	// count badge rides each quick-view chip (e.g. "Overdue 3").
+	// Quick-view segmented count badges (e.g. "Overdue 9").
 	rule(".tvw-btn .tvw-count",
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		minWidth("1.1rem"),
+		minWidth("1.15rem"),
 		marginLeft("0.3rem"),
-		padding("0 0.3rem"),
+		padding("0 0.35rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("0.65rem"),
+		fontSize("0.68rem"),
 		fontWeight("700"),
 		lineHeight("1.4"),
 		background("color-mix(in srgb, var(--text) 12%, transparent)"),
 		color("var(--text)"),
+		fontVariantNumeric("tabular-nums"),
 	)
-	// The overdue badge picks up the app's negative tone so a backlog reads at a glance
-	// (colour PLUS the word "Overdue", never colour alone).
 	rule(".tvw-btn.is-overdue .tvw-count",
-		background("color-mix(in srgb, var(--money-negative) 20%, transparent)"),
-		color("var(--money-negative)"),
+		background("color-mix(in srgb, var(--danger) 20%, transparent)"),
+		color("var(--danger)"),
 	)
 
-	// "Suggested for you" — relocated BELOW the committed list, in a bordered,
-	// collapsible section so the user's own tasks always lead.
+	// --- "Suggested for you" collapsible card (aligned with .cf-disclosure-card) ---
 	rule(".todo-suggest",
-		marginTop("0.75rem"),
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-lg)"),
+		background("var(--bg-card)"),
 		overflow("hidden"),
+		transition("var(--card-transition)"),
+	)
+	rule(".todo-suggest:hover",
+		borderColor("color-mix(in srgb, var(--accent) 30%, var(--border))"),
 	)
 	rule(".todo-suggest-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("0.65rem"),
 		width("100%"),
-		padding("0.55rem 0.75rem"),
+		padding("0.8rem 1rem"),
 		background("transparent"),
 		border("0"),
 		color("var(--text)"),
-		fontWeight("600"),
-		fontSize("var(--type-13)"),
 		cursor("pointer"),
 		textAlign("left"),
+		transition("var(--card-transition)"),
 	)
 	rule(".todo-suggest-head:hover",
-		background("color-mix(in srgb, var(--text) 5%, transparent)"),
+		background("color-mix(in srgb, var(--bg-elev) 45%, transparent)"),
+	)
+	rule(".todo-suggest-icon",
+		color("var(--accent)"),
+	)
+	rule(".todo-suggest-title-wrap",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.1rem"),
+		flex("1 1 auto"),
+		minWidth("0"),
+	)
+	rule(".todo-suggest-heading",
+		fontWeight("600"),
+		fontSize("var(--type-14)"),
+		color("var(--text)"),
+	)
+	rule(".todo-suggest-sub",
+		fontSize("var(--type-12)"),
+		color("var(--text-dim)"),
 	)
 	rule(".todo-suggest-caret",
-		marginLeft("auto"),
 		color("var(--text-dim)"),
-		transition("transform 0.15s ease"),
+		flexShrink("0"),
+		transition("transform var(--reveal-duration) var(--reveal-ease)"),
 	)
 	rule(".todo-suggest-head[aria-expanded=\"true\"] .todo-suggest-caret",
 		transform("rotate(90deg)"),
 	)
 	rule(".todo-suggest-body",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.45rem"),
+		padding("0.75rem 1rem 0.9rem"),
+		borderTop("1px solid color-mix(in srgb, var(--border) 75%, transparent)"),
+	)
+	rule(".todo-suggest-row",
+		display("flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.6rem"),
+		padding("0.55rem 0.7rem"),
+		borderRadius("var(--radius)"),
+		border("1px solid var(--border)"),
+		background("color-mix(in srgb, var(--bg-elev) 36%, var(--bg-card))"),
+	)
+	rule(".todo-suggest-row-title",
+		flex("1 1 14rem"),
+		minWidth("0"),
+		fontSize("var(--type-13)"),
+		color("var(--text)"),
+	)
+	rule(".todo-suggest-row-actions",
+		display("flex"),
+		alignItems("center"),
+		gap("0.4rem"),
+		flexShrink("0"),
+	)
+
+	// --- Task compose / edit flip modal (.tc inside FlushBody FlipPanel) -----
+	// FlushBody removes default body padding so .tc fills the panel edge-to-edge
+	// with zero negative-margin hacks and a pinned footer.
+	rule(".set-body-flush .tc",
+		margin("0"),
+		height("100%"),
+	)
+	rule(".tc-main",
+		gridTemplateColumns("1.15fr 1fr"),
+	)
+	rule(".tc-write, .tc-rail",
+		prop("overscroll-behavior", "contain"),
+	)
+	rule(".tc-write.p-high",
+		boxShadow("inset 4px 0 0 var(--danger)"),
+	)
+	rule(".tc-edit-bar",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.6rem"),
+		flexWrap("wrap"),
+	)
+	rule(".tc-edit-bar .cf-pill",
+		padding("0.22rem 0.65rem"),
+		fontWeight("600"),
+		border("1px solid color-mix(in srgb, currentColor 28%, transparent)"),
+		background("color-mix(in srgb, currentColor 12%, transparent)"),
+	)
+	rule(".tc-notes-wrap",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.4rem"),
+		flex("1 1 auto"),
+		minHeight("0"),
+	)
+	rule(".tc-rail",
+		gap("0.9rem"),
+		padding("1.2rem 1.25rem"),
+	)
+	rule(".tc-rail-pair",
 		display("grid"),
-		gap("0.35rem"),
-		padding("0 0.75rem 0.6rem"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap("0.65rem"),
+	)
+	rule(".tc-rail-pair .field",
+		paddingLeft("0.65rem"),
+		paddingRight("1.65rem"),
+		fontSize("var(--type-13)"),
+	)
+	rule(".tc-rail-label",
+		fontSize("var(--type-11)"),
+		fontWeight("600"),
+		textTransform("uppercase"),
+		letterSpacing("0.05em"),
+		color("var(--text-dim)"),
+	)
+	rule(".task-seg-btn.p-high .task-seg-dot",
+		background("var(--danger)"),
+	)
+	rule(".task-seg-btn.is-active",
+		background("var(--bg-card)"),
+		border("1px solid color-mix(in srgb, var(--accent) 42%, var(--border))"),
+		color("var(--text)"),
+		fontWeight("600"),
+	)
+	rule(".task-seg-btn.p-high.is-active",
+		borderColor("color-mix(in srgb, var(--danger) 50%, var(--border))"),
+	)
+	rule(".tc-foot",
+		padding("0.8rem 1.25rem"),
+	)
+	rule(".tc-foot-left",
+		display("flex"),
+		alignItems("center"),
+		gap("0.75rem"),
+		flex("1 1 auto"),
+		minWidth("0"),
+	)
+	rule(".tc-del-btn",
+		background("transparent"),
+		color("var(--danger)"),
+		borderColor("color-mix(in srgb, var(--danger) 36%, transparent)"),
+	)
+	rule(".tc-del-btn:hover",
+		background("color-mix(in srgb, var(--danger) 14%, transparent)"),
+		borderColor("color-mix(in srgb, var(--danger) 58%, transparent)"),
+		color("var(--danger)"),
+	)
+	ruleMedia("(max-width: 680px)", ".tc-main",
+		gridTemplateColumns("1fr"),
+		overflowY("auto"),
+	)
+	ruleMedia("(max-width: 680px)", ".tc-rail",
+		borderLeft("0"),
+		borderTop("1px solid var(--border)"),
 	)
 }

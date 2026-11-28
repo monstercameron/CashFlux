@@ -91,7 +91,7 @@ func AreaChart(props AreaChartProps) uic.Node {
 			),
 		),
 		Path(Attr("d", area), Attr("fill", "url(#"+gid+")"), css.Class("wonder-chart-area")),
-		Path(Attr("d", line), Attr("fill", "none"), Attr("stroke", stroke), Attr("stroke-width", "2"), Attr("pathLength", "1"), css.Class("wonder-chart-line")),
+		Path(Attr("d", line), Attr("fill", "none"), Attr("stroke", stroke), Attr("stroke-width", "2"), Attr("vector-effect", "non-scaling-stroke"), Attr("pathLength", "1"), css.Class("wonder-chart-line")),
 	}
 	if props.ZeroLine {
 		if y, ok := chart.ValueY(props.Values, 0, h, 6); ok {

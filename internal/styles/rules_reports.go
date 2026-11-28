@@ -65,8 +65,8 @@ func registerReportsSurface() {
 		prop("border", "1px solid var(--border)"),
 		prop("background", "var(--bg-elev)"),
 	)
-	rule(".rpt-delta.pos", prop("color", "var(--up, #54b884)"))
-	rule(".rpt-delta.neg", prop("color", "var(--down, #d8716f)"))
+	rule(".rpt-delta.pos", prop("color", "var(--up)"))
+	rule(".rpt-delta.neg", prop("color", "var(--down)"))
 	rule(".rpt-chip-sub",
 		prop("font-size", "var(--type-12)"),
 		prop("margin-top", "0.15rem"),
@@ -141,7 +141,7 @@ func registerReportsSurface() {
 
 	// ── Heads-up anomaly tile: a quiet danger left-accent. ──────────────────────
 	rule(".rpt-headsup",
-		prop("border-left", "3px solid var(--down, #d8716f)"),
+		prop("border-left", "3px solid var(--down)"),
 		prop("padding-left", "0.85rem"),
 	)
 

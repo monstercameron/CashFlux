@@ -34,6 +34,7 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/router"
+	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
@@ -61,6 +62,59 @@ func reportModelBuilt(model string) {
 	if reportModelBuildObserver != nil {
 		reportModelBuildObserver(model)
 	}
+}
+
+var (
+	capturedReportTab state.Atom[string]
+	reportTabCaptured bool
+)
+
+// SyncReportTab updates the live Reports hub tab atom from a router callback
+// ("/reports", "/reports/summary", "/reports/full") so Reports stays mounted
+// under ContentKey "/reports" while its sliding TabStrip and keyed TabPanel
+// transition smoothly. Router callbacks run right before HistoryRouter calls
+// runtime.Render on #app (which can supersede an already-queued atom update),
+// so in a browser we defer the atom write to a microtask right after the route
+// pass completes; synchronous calls in Node tests apply immediately.
+func SyncReportTab(tab string) {
+	if strings.TrimSpace(tab) == "" {
+		if pathTab, explicit := reportview.ParseReportTabPath(currentReportLogicalPath()); explicit {
+			tab = pathTab
+		}
+	}
+	norm := reportview.NormalizeReportTab(tab)
+	apply := func() {
+		if reportTabCaptured && capturedReportTab.Get() != norm {
+			capturedReportTab.Set(norm)
+		}
+	}
+	st := js.Global().Get("setTimeout")
+	if js.Global().Get("window").Truthy() && st.Type() == js.TypeFunction {
+		var fn js.Func
+		fn = js.FuncOf(func(js.Value, []js.Value) any {
+			apply()
+			fn.Release()
+			return nil
+		})
+		st.Invoke(fn, 0)
+		return
+	}
+	apply()
+}
+
+func currentReportLogicalPath() string {
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	return uistate.LogicalPath(loc.Get("pathname").String())
+}
+
+func liveReportTab(atomVal string) string {
+	if tab, explicit := reportview.ParseReportTabPath(currentReportLogicalPath()); explicit {
+		return tab
+	}
+	return reportview.NormalizeReportTab(atomVal)
 }
 
 func Reports() ui.Node {
@@ -163,13 +217,48 @@ func reportController(p reportControllerProps) ui.Node {
 		uistate.SetReportScope(scope.ReportScope{})
 		scopeOpen.Set(false)
 	}))
-	// Summary vs. Full mode (progressive disclosure). Summary is the default
-	// executive review; Full reveals the long-form document. Local UI state — the
-	// report opens on the short summary each visit; the reader steps into the full
-	// evidence only when they want it.
-	summaryMode := ui.UseState(true)
-	onModeSummary := ui.UseEvent(Prevent(func() { summaryMode.Set(true) }))
-	onModeFull := ui.UseEvent(Prevent(func() { summaryMode.Set(false) }))
+	// Summary vs. Full tab (URL-routed via /reports/summary and /reports/full).
+	// Summary is the default executive review; Full reveals the long-form
+	// evidence document lazily without building heavy section models on Summary.
+	tabAtom := uistate.UseReportTab()
+	capturedReportTab = tabAtom
+	reportTabCaptured = true
+	activeTab := liveReportTab(tabAtom.Get())
+	ui.UseEffect(func() func() {
+		if tabAtom.Get() != activeTab {
+			tabAtom.Set(activeTab)
+		}
+		return nil
+	}, activeTab)
+	summaryMode := activeTab == reportview.TabSummary
+	selectTab := func(next string) {
+		norm := reportview.NormalizeReportTab(next)
+		if doc := js.Global().Get("document"); doc.Truthy() {
+			if main := doc.Call("getElementById", "main"); main.Truthy() && main.Get("scrollTop").Float() > 0 {
+				main.Set("scrollTop", 0)
+			}
+		}
+		if js.Global().Get("window").Truthy() && reportview.IsReportPath(currentReportLogicalPath()) {
+			target := reportview.ReportTabPath(norm)
+			if currentReportLogicalPath() != target {
+				// Let the router's SyncReportTab apply the atom update in the
+				// macrotask immediately following HistoryRouter's popstate pass
+				// so the router render never supersedes the tab state update.
+				uistate.NavigateTo(target)
+				return
+			}
+		}
+		if tabAtom.Get() != norm {
+			tabAtom.Set(norm)
+		}
+	}
+	prevTabRef := ui.UseRef("")
+	panelClassRef := ui.UseRef("cf-tab-panel is-enter-fade")
+	if prevTabRef.Get() != activeTab {
+		panelClassRef.Set(uiw.TabPanelClass(reportview.TabOrder, prevTabRef.Get(), activeTab))
+		prevTabRef.Set(activeTab)
+	}
+	onModeFull := ui.UseEvent(Prevent(func() { selectTab(reportview.TabFull) }))
 	showFormulas := ui.UseState(false)
 	toggleFormulas := ui.UseEvent(Prevent(func() { showFormulas.Set(!showFormulas.Get()) }))
 	exportOpen := ui.UseState(false)
@@ -360,8 +449,8 @@ func reportController(p reportControllerProps) ui.Node {
 		if id == "" || !strings.HasPrefix(id, "rpta-") {
 			return nil
 		}
-		if summaryMode.Get() {
-			summaryMode.Set(false)
+		if summaryMode {
+			tabAtom.Set(reportview.TabFull)
 			return nil
 		}
 		var tick js.Func
@@ -391,10 +480,10 @@ func reportController(p reportControllerProps) ui.Node {
 		})
 		handle = js.Global().Call("setInterval", tick, rptaHashPollMS)
 		return stop
-	}, "rpta-hash|"+boolStr(summaryMode.Get()))
+	}, "rpta-hash|"+boolStr(summaryMode))
 
 	ui.UseEffect(func() func() {
-		if summaryMode.Get() {
+		if summaryMode {
 			return nil
 		}
 		doc := js.Global().Get("document")
@@ -442,7 +531,7 @@ func reportController(p reportControllerProps) ui.Node {
 			io.Call("disconnect")
 			cb.Release()
 		}
-	}, "rpta-scrollspy|"+boolStr(summaryMode.Get()))
+	}, "rpta-scrollspy|"+boolStr(summaryMode))
 
 	// Empty year (and no scope filter to blame): a single CTA, not a page of zeros.
 
@@ -557,16 +646,24 @@ func reportController(p reportControllerProps) ui.Node {
 		PrimaryLabel: spanLabel(primarySpan),
 		CompareLabel: cmpLabel,
 	})
-	masthead := Div(css.Class("rpta-masthead"), Attr("data-testid", "rpt-hero"), Attr("id", "rpta-top"),
-		P(css.Class("rpta-eyebrow"), uistate.T("rpta.eyebrow")),
-		H1(css.Class("rpta-title", tw.FontDisplay), windowLine),
-		rangePicker,
-		partialChip,
-		scopeLine,
-		Div(ClassStr("rpta-verdict rpta-tone-"+verdictTone), Attr("data-testid", "rpta-verdict"),
-			Span(css.Class("rpta-verdict-score", tw.FontDisplay), rptaScoreText(health)),
-			Span(css.Class("rpta-verdict-line"), verdict),
-			rptaSrcLink("nav.health", "/health"),
+	heroSummary := reportview.BuildHeroSummary(health, flow.SavingsRate())
+	masthead := Div(ClassStr("rpta-masthead rpta-hero-"+string(heroSummary.Tone)), Attr("data-testid", "rpt-hero"), Attr("id", "rpta-top"),
+		Div(css.Class("rpta-hero-top"),
+			Div(css.Class("rpta-hero-heading"),
+				P(css.Class("rpta-eyebrow"), uistate.T("rpta.eyebrow")),
+				H1(css.Class("rpta-title", tw.FontDisplay), windowLine),
+				P(css.Class("rpta-verdict-line"), verdict),
+			),
+			Div(css.Class("rpta-hero-badges"),
+				Span(ClassStr("rpta-hero-score-pill rpta-tone-"+verdictTone), Attr("data-testid", "rpta-verdict"),
+					rptaScoreText(health)),
+				rptaSrcLink("nav.health", "/health"),
+			),
+		),
+		Div(css.Class("rpta-hero-meta-row"),
+			partialChip,
+			scopeLine,
+			Span(css.Class("rpta-prov-tip"), uistate.T("reportsRedesign.provTip")),
 		),
 		Div(css.Class("rpta-figs"), Attr("data-countup", ""), mastFigs),
 	)
@@ -623,12 +720,22 @@ func reportController(p reportControllerProps) ui.Node {
 		}
 	}
 	strengths := rptaSection("rpta-01", "01", uistate.T("rpta.secStrong"), "up", uistate.T("rpta.secStrongSub"), askStrong, Fragment(
-		If(len(strongFacts) == 0, P(css.Class("rpta-muted"), uistate.T("rpta.noStrong"))),
-		Div(css.Class("rpta-facts"), strongFacts),
-		If(len(strongFacts) > 0, P(css.Class("rpta-muted"),
-			uistate.T("rpta.factorBasisNote")+If2(scopeActive, " "+uistate.T("rpta.factorScopeNote"), ""))),
-		If(len(wins) > 0, Div(css.Class("rpta-wins"), Attr("data-testid", "rpta-wins"), wins)),
-		Div(css.Class("rpta-srcrow"), rptaSrcLink("nav.health", "/health")),
+		IfElse(len(strongFacts) == 0,
+			Div(css.Class("rpta-inset-card"),
+				rptaSub(uistate.T("reportsRedesign.strengthsHead"), rptaSrcLink("nav.health", "/health")),
+				P(css.Class("rpta-muted", "rpta-card-note"), uistate.T("rpta.noStrong")),
+			),
+			Div(css.Class("rpta-inset-card"),
+				rptaSub(uistate.T("reportsRedesign.strengthsHead"), rptaSrcLink("nav.health", "/health")),
+				Div(css.Class("rpta-facts"), strongFacts),
+				P(css.Class("rpta-muted", "rpta-card-note"),
+					uistate.T("rpta.factorBasisNote")+If2(scopeActive, " "+uistate.T("rpta.factorScopeNote"), "")),
+			),
+		),
+		If(len(wins) > 0, Div(css.Class("rpta-inset-card", "rpta-wins-card"),
+			Span(css.Class("rpta-subhead"), uistate.T("reportsRedesign.winsHead")),
+			Div(css.Class("rpta-wins"), Attr("data-testid", "rpta-wins"), wins),
+		)),
 	))
 
 	flowSec := ui.CreateElement(reportMoneyFlowSection, reportMoneyFlowProps{Context: sectionContext, Flow: flow, Income: incomeRows, Spending: rows, Names: catName})
@@ -695,9 +802,11 @@ func reportController(p reportControllerProps) ui.Node {
 	goalsSec := Fragment()
 	if len(goalRows) > 0 || gc.Completed+gc.Missed > 0 {
 		goalsSec = rptaSectionWithAction("rpta-06", "06", uistate.T("rpta.secGoals"), "neutral", uistate.T("rpta.secGoalsSub"), askGoals, hhChip("rpta.hhChipTitle"), Fragment(
-			P(css.Class("rpta-muted"), Attr("data-testid", "rpta-goals-summary"), askGoals+If2(archivedReached > 0, " "+uistate.T("rpta.goalsArchived", archivedReached), "")),
+			Div(css.Class("rpta-sec-summary-bar"),
+				P(css.Class("rpta-muted"), Attr("data-testid", "rpta-goals-summary"), askGoals+If2(archivedReached > 0, " "+uistate.T("rpta.goalsArchived", archivedReached), "")),
+				A(css.Class("rpta-drill"), Href(uistate.RoutePath("/goals")), Attr("data-testid", "rpta-goals-drill"), uistate.T("rpta.openGoals")),
+			),
 			Div(css.Class("rpta-goal-rows"), goalRows),
-			A(css.Class("rpta-drill"), Href(uistate.RoutePath("/goals")), Attr("data-testid", "rpta-goals-drill"), uistate.T("rpta.openGoals")),
 		))
 	}
 
@@ -758,14 +867,18 @@ func reportController(p reportControllerProps) ui.Node {
 	budgetsSec := Fragment()
 	if len(budgetRows) > 0 {
 		budgetsSec = rptaSectionWithAction("rpta-07", "07", uistate.T("rpta.secBudgets"), "neutral", uistate.T("rpta.secBudgetsSub"), askBudgets, hhChip("rpta.hhChipBudgetsTitle"), Fragment(
-			P(css.Class("rpta-muted"), Attr("data-testid", "rpta-budgets-summary"), askBudgets),
-			Div(css.Class("rpta-bud-rows"), budHeader, budgetRows),
-			Div(css.Class("rpta-flow-key"),
-				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaToneUp})), uistate.T("rpta.budKeyUnder")),
-				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaToneWarn})), uistate.T("rpta.budKeyNear")),
-				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaToneDown})), uistate.T("rpta.budKeyOver")),
+			Div(css.Class("rpta-sec-summary-bar"),
+				P(css.Class("rpta-muted"), Attr("data-testid", "rpta-budgets-summary"), askBudgets),
+				A(css.Class("rpta-drill"), Href(uistate.RoutePath("/budgets")), Attr("data-testid", "rpta-budgets-drill"), uistate.T("rpta.openBudgets")),
 			),
-			A(css.Class("rpta-drill"), Href(uistate.RoutePath("/budgets")), Attr("data-testid", "rpta-budgets-drill"), uistate.T("rpta.openBudgets")),
+			Div(css.Class("rpta-inset-card", "rpta-bud-card"),
+				Div(css.Class("rpta-bud-rows"), budHeader, budgetRows),
+				Div(css.Class("rpta-flow-key"),
+					Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaToneUp})), uistate.T("rpta.budKeyUnder")),
+					Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaToneWarn})), uistate.T("rpta.budKeyNear")),
+					Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaToneDown})), uistate.T("rpta.budKeyOver")),
+				),
+			),
 		))
 	}
 
@@ -793,7 +906,7 @@ func reportController(p reportControllerProps) ui.Node {
 		}
 		subNodes = append(subNodes, Div(css.Class("rpta-watch-row"),
 			Span(css.Class("rpta-watch-name"), s.Name),
-			Span(css.Class("rpta-muted"), string(s.Cadence)),
+			Span(css.Class("rpta-watch-cadence"), string(s.Cadence)),
 			Span(css.Class("rpta-watch-amt"), uistate.T("rpta.perYear", fmtMinor(s.AnnualAmount()))),
 		))
 	}
@@ -812,11 +925,18 @@ func reportController(p reportControllerProps) ui.Node {
 		len(liveSubs), fmtMinor(subsAnnual), len(risingNodes), len(rises))
 	watch := rptaSection("rpta-08", "08", uistate.T("rpta.secWatch"), "warn", uistate.T("rpta.secWatchSub"), askWatch, Fragment(
 		If(len(risingNodes) == 0 && len(subNodes) == 0 && len(riseNodes) == 0, P(css.Class("rpta-muted"), uistate.T("rpta.watchClear"))),
-		If(len(risingNodes) > 0, Fragment(rptaSubG("⚠", "warn", uistate.T("rpta.watchRising"), nil), Div(Attr("data-testid", "rpta-rising"), risingNodes))),
-		If(len(subNodes) > 0, Fragment(
-			rptaSubG("⚠", "warn", uistate.T("rpta.watchSubs", len(liveSubs), fmtMinor(subsAnnual)), rptaSrcLink("nav.subscriptions", "/subscriptions")),
-			Div(Attr("data-testid", "rpta-subs"), subNodes))),
-		If(len(riseNodes) > 0, Fragment(rptaSubG("⚠", "warn", uistate.T("rpta.watchRises"), rptaSrcLink("nav.subscriptions", "/subscriptions")), Div(riseNodes))),
+		If(len(risingNodes) > 0 || len(subNodes) > 0 || len(riseNodes) > 0,
+			Div(css.Class("rpta-watch-grid"),
+				If(len(risingNodes) > 0, Div(css.Class("rpta-inset-card", "rpta-watch-card"),
+					rptaSubG("⚠", "warn", uistate.T("rpta.watchRising"), nil),
+					Div(css.Class("rpta-watch-list"), Attr("data-testid", "rpta-rising"), risingNodes))),
+				If(len(subNodes) > 0, Div(css.Class("rpta-inset-card", "rpta-watch-card"),
+					rptaSubG("⚠", "warn", uistate.T("rpta.watchSubs", len(liveSubs), fmtMinor(subsAnnual)), rptaSrcLink("nav.subscriptions", "/subscriptions")),
+					Div(css.Class("rpta-watch-list"), Attr("data-testid", "rpta-subs"), subNodes))),
+				If(len(riseNodes) > 0, Div(css.Class("rpta-inset-card", "rpta-watch-card"),
+					rptaSubG("⚠", "warn", uistate.T("rpta.watchRises"), rptaSrcLink("nav.subscriptions", "/subscriptions")),
+					Div(css.Class("rpta-watch-list"), riseNodes))),
+			)),
 	))
 
 	// ── 07 · Problem spots. ───────────────────────────────────────────────────
@@ -850,8 +970,10 @@ func reportController(p reportControllerProps) ui.Node {
 		problemBits = append(problemBits, P(css.Class("rpta-prob-line", "rpta-muted"), Attr("data-testid", "rpta-debt-unavailable"), uistate.T("rpta.positionUnavailable")))
 	}
 	if len(weakFacts) > 0 {
-		problemBits = append(problemBits, rptaSub(uistate.T("rpta.probFactors"),
-			Fragment(hhChip("rpta.hhChipTitle"), rptaSrcLink("nav.health", "/health"))), Div(css.Class("rpta-facts"), weakFacts))
+		problemBits = append(problemBits, Div(css.Class("rpta-inset-card"),
+			rptaSub(uistate.T("rpta.probFactors"),
+				Fragment(hhChip("rpta.hhChipTitle"), rptaSrcLink("nav.health", "/health"))),
+			Div(css.Class("rpta-facts"), weakFacts)))
 	}
 	if monthsRed > 0 {
 		problemBits = append(problemBits, P(css.Class("rpta-prob-line"), Attr("data-testid", "rpta-monthsred"),
@@ -901,21 +1023,23 @@ func reportController(p reportControllerProps) ui.Node {
 			}
 			costRows = append(costRows, Div(css.Class("row"), Attr("data-testid", "rpta-cost-row"),
 				Div(css.Class("row-main"),
-					Span(css.Class("rpta-cost-kind"), kind),
-					Span(css.Class("row-desc"), it.Desc),
+					Div(css.Class("rpta-cost-title"),
+						Span(css.Class("rpta-cost-kind"), kind),
+						Span(css.Class("row-desc"), it.Desc)),
 					Span(css.Class("row-meta"), pr.FormatDate(it.Date))),
 				Span(css.Class("budget-amount", "rpta-tone-down"), fmtMinor(it.Amount))))
 		}
-		problemBits = append(problemBits,
+		problemBits = append(problemBits, Div(css.Class("rpta-inset-card", "rpta-list-card"),
 			rptaSub(head, ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "costs-drill", From: as, To: ae, ExpenseOnly: true})),
-			Div(css.Class("rows"), Attr("data-testid", "rpta-costs"), costRows))
+			Div(css.Class("rows"), Attr("data-testid", "rpta-costs"), costRows)))
 	}
 	if len(debtRowNodes) > 0 {
-		problemBits = append(problemBits,
+		problemBits = append(problemBits, Div(css.Class("rpta-inset-card"),
 			rptaSub(uistate.T("rpta.probDebt", fmtMinor(debtInterestTotal)), rptaSrcLink("nav.debt", "/debt")),
-			Table(css.Class("rpta-table"), Attr("data-testid", "rpta-debt"),
-				Thead(Tr(Th(uistate.T("rpta.colDebt")), Th(uistate.T("rpta.colBalance")), Th(uistate.T("rpta.colAPR")), Th(uistate.T("rpta.colYearInterest")), Th(uistate.T("rpta.colMinimum")))),
-				Tbody(debtRowNodes)))
+			Div(css.Class("rpta-table-wrap"),
+				Table(css.Class("rpta-table"), Attr("data-testid", "rpta-debt"),
+					Thead(Tr(Th(uistate.T("rpta.colDebt")), Th(uistate.T("rpta.colBalance")), Th(uistate.T("rpta.colAPR")), Th(uistate.T("rpta.colYearInterest")), Th(uistate.T("rpta.colMinimum")))),
+					Tbody(debtRowNodes)))))
 	}
 	if uncatPct >= 5 {
 		problemBits = append(problemBits, P(css.Class("rpta-prob-line"), Attr("data-testid", "rpta-uncat"),
@@ -1098,57 +1222,59 @@ func reportController(p reportControllerProps) ui.Node {
 	}
 	summaryView := Div(css.Class("rpta-summary"), Attr("data-testid", "rpta-summary"),
 		Div(css.Class("rpta-sum-grid"),
-			// Left column: Strengths + Risks stacked, with the core-trends strip
-			// filling the space beneath them so it rises into the first viewport.
+			// Left column: Strengths + Risks stacked cleanly.
 			Div(css.Class("rpta-sum-main"),
 				sumCol(uistate.T("rpta.sumStrengths"), "up", sumWins, "rpta.sumNoWins"),
 				sumCol(uistate.T("rpta.sumRisks"), "down", sumRisks, "rpta.sumNoRisks"),
-				Div(css.Class("rpta-sum-trends-wrap"),
-					H3(ClassStr("rpta-sum-trends-title "+tw.Fold(tw.FontDisplay)), uistate.T("rpta.sumTrends")),
-					sumTrends,
-				),
 			),
-			// Right column: the taller Recommended-actions list.
+			// Right column: Recommended actions.
 			sumCol(uistate.T("rpta.sumActions"), "plan", sumActions, "rpta.sumNoActions"),
 		),
-		Button(css.Class("rpta-drill", "rpta-sum-fulllink"), Type("button"), Attr("data-testid", "rpta-sum-fulllink"),
-			OnClick(onModeFull), uistate.T("rpta.sumFullLink")),
+		// Full-width Core trends strip below so every sparkline breathes cleanly.
+		Div(css.Class("rpta-sum-trends-card"),
+			Div(css.Class("rpta-sum-trends-head"),
+				H3(ClassStr("rpta-sum-trends-title "+tw.Fold(tw.FontDisplay)), uistate.T("rpta.sumTrends")),
+				P(css.Class("rpta-sum-trends-sub"), uistate.T("reportsRedesign.trendsSub")),
+			),
+			sumTrends,
+		),
+		Button(css.Class("rpta-sum-fulllink"), Type("button"), Attr("data-testid", "rpta-sum-fulllink"),
+			OnClick(onModeFull),
+			Span(strings.TrimSuffix(uistate.T("rpta.sumFullLink"), " →")),
+			Span(css.Class("rpta-sum-fulllink-arrow"), Attr("aria-hidden", "true"), "→")),
 	)
 
-	// ── The mode toggle (progressive disclosure): Summary is the default; Full
-	// reveals the long-form document as the supporting evidence.
-	modeToggle := Div(css.Class("rpta-modes"), Attr("data-testid", "rpta-modes"),
-		Attr("role", "group"), Attr("aria-label", uistate.T("rpta.eyebrow")),
-		Button(ClassStr("rpta-mode"+If2(summaryMode.Get(), " is-on", "")), Type("button"),
-			Attr("data-testid", "rpta-mode-summary"), Attr("aria-pressed", boolStr(summaryMode.Get())),
-			Title(uistate.T("rpta.modeSummaryTitle")), OnClick(onModeSummary),
-			uistate.T("rpta.modeSummary")),
-		Button(ClassStr("rpta-mode"+If2(!summaryMode.Get(), " is-on", "")), Type("button"),
-			Attr("data-testid", "rpta-mode-full"), Attr("aria-pressed", boolStr(!summaryMode.Get())),
-			Title(uistate.T("rpta.modeFullTitle")), OnClick(onModeFull),
-			uistate.T("rpta.modeFull")),
+	// ── Hub header: URL-driven sliding TabStrip + concise one-line job caption.
+	tabOpts := make([]uiw.SegOption, 0, len(reportview.Tabs()))
+	for _, ts := range reportview.Tabs() {
+		tabOpts = append(tabOpts, uiw.SegOption{
+			Value:  ts.Key,
+			Label:  uistate.T(ts.LabelKey),
+			TestID: ts.TestID,
+		})
+	}
+	hubHeader := Div(css.Class("rpta-hub-header"),
+		uiw.TabStrip(uiw.TabStripProps{
+			Label:      uistate.T("reportsRedesign.tabListAria"),
+			Selected:   activeTab,
+			TestID:     "rpta-modes",
+			ClassParts: []any{"rpta-tab-strip", tw.Mt2, tw.Pb2, tw.BorderB, tw.BorderLine},
+			OnSelect:   selectTab,
+			Options:    tabOpts,
+		}),
+		P(css.Class("rpta-tab-job"), Attr("data-testid", "rpta-tab-job"),
+			uistate.T(reportview.TabCaptionKey(activeTab))),
 	)
 
 	if flow.Income == 0 && flow.Expense == 0 && sc.IsAll() {
 		return ui.CreateElement(EmptyStateCTA, emptyCTAProps{Message: uistate.T("reports.empty"), CTALabel: uistate.T("reports.addFirst"), Href: "/transactions"})
 	}
 
-	return Div(css.Class("rpta"),
-		masthead,
-		// C672: stated above the report, not inside one section, because the leak
-		// distorts every figure below it — spending, income, the flow diagram and
-		// the category totals alike.
-		// C693: say whether these figures are final before the reader compares
-		// them against a finished month.
-		provisionalNotice(app, as, ae),
-		leakNotice,
-		If(activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil,
-			P(css.Class("rpta-muted"), Attr("data-testid", "rpta-activity-incomplete"), uistate.T("rpta.activityIncomplete"))),
-		If(position.Error != nil, P(css.Class("rpta-muted"), Attr("data-testid", "rpta-position-incomplete"), uistate.T("rpta.positionUnavailable"))),
-		If(goalFacts.Unavailable > 0, P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-goals-unavailable"), uistate.T("dashboard.goalStatesUnavailable", goalFacts.Unavailable))),
-		modeToggle,
-		If(summaryMode.Get(), summaryView),
-		If(!summaryMode.Get(), Fragment(
+	var activeBody ui.Node
+	if summaryMode {
+		activeBody = summaryView
+	} else {
+		activeBody = Div(css.Class("rpta-full-stack"),
 			toolbar,
 			index,
 			standSec,
@@ -1169,7 +1295,33 @@ func reportController(p reportControllerProps) ui.Node {
 			ui.CreateElement(spendMixSection, spendMixProps{From: as, To: ae}),
 			ui.CreateElement(taxDepthSection, taxSectionProps{From: as, To: ae, Year: as.Year()}),
 			appendix,
-		)),
+		)
+	}
+
+	return Div(css.Class("rpta cf-tab-view"),
+		hubHeader,
+		masthead,
+		rangePicker,
+		// C672: stated above the report, not inside one section, because the leak
+		// distorts every figure below it — spending, income, the flow diagram and
+		// the category totals alike.
+		// C693: say whether these figures are final before the reader compares
+		// them against a finished month.
+		provisionalNotice(app, as, ae),
+		leakNotice,
+		If(activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil,
+			P(css.Class("rpta-muted"), Attr("data-testid", "rpta-activity-incomplete"), uistate.T("rpta.activityIncomplete"))),
+		If(position.Error != nil, P(css.Class("rpta-muted"), Attr("data-testid", "rpta-position-incomplete"), uistate.T("rpta.positionUnavailable"))),
+		If(goalFacts.Unavailable > 0, P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-goals-unavailable"), uistate.T("dashboard.goalStatesUnavailable", goalFacts.Unavailable))),
+		WithKey(
+			uiw.TabPanel(uiw.TabPanelProps{
+				Class:  panelClassRef.Get(),
+				TestID: "rpta-tab-panel",
+				Tab:    activeTab,
+				Body:   activeBody,
+			}),
+			"rpta-body-"+activeTab,
+		),
 		If(showFormulas.Get(), metricsModal),
 	)
 }
@@ -1299,22 +1451,35 @@ func rptaSrcLink(labelKey, route string) ui.Node {
 		uistate.T(labelKey), " →")
 }
 
-// rptaTrendChart wraps one §03 trend chart with its full context: subhead
-// (plus a quiet source-page link), a y-axis column (series max / mid / min,
-// aligned to the 120px plot), the chart itself with its month x-labels, and
-// the color-keyed legend beneath. No chart floats context-free.
-func rptaTrendChart(head, stroke, legend string, src ui.Node, maxL, midL, minL string, chart ui.Node) ui.Node {
+// rptaTrendChart wraps one §03 trend chart in a uniform inset card: single-line
+// header (title + quiet source-page link), a headline figure + concise note row
+// so all chart plots align horizontally, a y-axis column aligned to the plot,
+// the area chart with month x-labels, and a pinned legend beneath.
+func rptaTrendChart(head, headline, tone, note, stroke, legend string, src ui.Node, maxL, midL, minL string, chart ui.Node, extraAttrs ...any) ui.Node {
 	if src == nil {
 		src = Fragment()
 	}
-	return Div(css.Class("rpta-chart"),
-		Div(css.Class("rpta-subrow"), Span(css.Class("rpta-subhead"), head), src),
+	valCls := "rpta-chart-val " + tw.Fold(tw.FontDisplay)
+	if tone != "" {
+		valCls += " rpta-tone-" + tone
+	}
+	args := []any{css.Class("rpta-chart")}
+	args = append(args, extraAttrs...)
+	args = append(args,
+		Div(css.Class("rpta-chart-head"),
+			Div(css.Class("rpta-subrow"), Span(css.Class("rpta-subhead"), head), src),
+			Div(css.Class("rpta-chart-meta"),
+				If(headline != "", Span(ClassStr(valCls), headline)),
+				If(note != "", Span(css.Class("rpta-chart-note"), note)),
+			),
+		),
 		Div(css.Class("rpta-chart-body"),
 			Div(css.Class("rpta-yaxis"), Attr("aria-hidden", "true"), Span(maxL), Span(midL), Span(minL)),
 			Div(css.Class("rpta-chart-plot"), chart),
 		),
 		rptaChartLegend(stroke, legend),
 	)
+	return Div(args...)
 }
 
 // rptaFactorRow renders one health factor: label, live value, a 0-100 score bar.

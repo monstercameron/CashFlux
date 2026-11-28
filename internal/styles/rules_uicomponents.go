@@ -645,6 +645,20 @@ func registerUIComponents() {
 	rule("main.cf-scroll",
 		prop("scrollbar-gutter", "stable"),
 	)
+	// Lock page and main content scrolling whenever a modal dialog or flip panel
+	// is open. CashFlux scrolls inside main.cf-scroll (not body), so locking both
+	// html/body and main.cf-scroll stops wheel/touch scroll-through while keeping
+	// scrollTop intact and zero layout shift via scrollbar-gutter: stable.
+	rule("html:has(.flip-backdrop.show, [role=\"dialog\"][aria-modal=\"true\"], [role=\"alertdialog\"][aria-modal=\"true\"]), body:has(.flip-backdrop.show, [role=\"dialog\"][aria-modal=\"true\"], [role=\"alertdialog\"][aria-modal=\"true\"])",
+		overflow("hidden"),
+	)
+	rule("body:has(.flip-backdrop.show, [role=\"dialog\"][aria-modal=\"true\"], [role=\"alertdialog\"][aria-modal=\"true\"]) main.cf-scroll",
+		prop("overflow-y", "hidden !important"),
+		prop("overscroll-behavior", "none"),
+	)
+	rule(".flip-backdrop, .set-body",
+		prop("overscroll-behavior", "contain"),
+	)
 	rule(".cf-tab-view, .settings-page",
 		prop("overflow-x", "clip"),
 	)

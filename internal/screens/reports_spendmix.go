@@ -104,7 +104,7 @@ var reportSpendMixCache = newViewCache[spendMixMemo](8)
 // spendMixBlock renders the committed-versus-chosen split.
 func spendMixBlock(m spendmix.Mix, fmtM func(int64) string) ui.Node {
 	if m.TotalMinor <= 0 {
-		return Div(css.Class("tax-block"),
+		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("◑", "neutral", uistate.T("mix.splitTitle"), nil),
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "mix-empty"),
 				uistate.T("mix.empty")))
@@ -125,7 +125,7 @@ func spendMixBlock(m spendmix.Mix, fmtM func(int64) string) ui.Node {
 		unknown = P(ClassStr("t-caption "+tw.ColorClass("text-down")), Attr("data-testid", "mix-unknown"),
 			uistate.T("mix.unknown", fmtM(m.UncategorizedMinor)))
 	}
-	return Div(css.Class("tax-block"),
+	return Div(css.Class("rpta-inset-card", "tax-block"),
 		rptaSubG("◑", "neutral", uistate.T("mix.splitTitle"), nil),
 		headline,
 		Div(css.Class("stat-grid"),
@@ -150,7 +150,7 @@ func spendMixBlock(m spendmix.Mix, fmtM func(int64) string) ui.Node {
 // budgetVarianceBlock renders how far each budget landed from plan.
 func budgetVarianceBlock(r spendmix.Report, fmtM func(int64) string) ui.Node {
 	if len(r.Rows) == 0 {
-		return Div(css.Class("tax-block"),
+		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("⇅", "neutral", uistate.T("mix.varTitle"), nil),
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "var-empty"),
 				uistate.T("mix.varEmpty")))
@@ -158,32 +158,34 @@ func budgetVarianceBlock(r spendmix.Report, fmtM func(int64) string) ui.Node {
 	// Over and under are stated separately and never netted. Being $300 over on
 	// groceries and $300 under on travel is not a month that went to plan, and a
 	// net of zero would say it was.
-	return Div(css.Class("tax-block"),
+	return Div(css.Class("rpta-inset-card", "tax-block"),
 		rptaSubG("⇅", "neutral", uistate.T("mix.varTitle"), nil),
 		P(css.Class("t-body"), Attr("data-testid", "var-headline"),
 			uistate.T("mix.varHeadline", fmtM(r.OverMinor), fmtM(r.UnderMinor))),
-		Table(css.Class("tax-table"), Attr("data-testid", "var-table"),
-			Thead(Tr(Th(uistate.T("mix.colBudget")), Th(uistate.T("mix.colPlanned")),
-				Th(uistate.T("mix.colActual")), Th(uistate.T("mix.colDiff")))),
-			Tbody(MapKeyed(r.Rows,
-				func(v spendmix.Variance) any { return v.BudgetID },
-				func(v spendmix.Variance) ui.Node {
-					// A near miss reads as on plan rather than as a failure. Flagging a
-					// $2 overspend on a $400 budget trains people to ignore the flag.
-					word := uistate.T("mix.under", fmtM(-v.DeltaMinor))
-					tone := "text-up"
-					switch {
-					case v.OnPlan():
-						word, tone = uistate.T("mix.onPlan"), "text-dim"
-					case v.Over():
-						word, tone = uistate.T("mix.over", fmtM(v.DeltaMinor)), "text-down"
-					}
-					return Tr(Attr("data-testid", "var-row-"+v.BudgetID),
-						Td(v.Label),
-						Td(fmtM(v.LimitMinor)),
-						Td(fmtM(v.SpentMinor)),
-						Td(ClassStr(tw.ColorClass(tone)), word))
-				})),
+		Div(css.Class("rpta-table-wrap"),
+			Table(css.Class("tax-table", "tax-table-var"), Attr("data-testid", "var-table"),
+				Thead(Tr(Th(uistate.T("mix.colBudget")), Th(uistate.T("mix.colPlanned")),
+					Th(uistate.T("mix.colActual")), Th(uistate.T("mix.colDiff")))),
+				Tbody(MapKeyed(r.Rows,
+					func(v spendmix.Variance) any { return v.BudgetID },
+					func(v spendmix.Variance) ui.Node {
+						// A near miss reads as on plan rather than as a failure. Flagging a
+						// $2 overspend on a $400 budget trains people to ignore the flag.
+						word := uistate.T("mix.under", fmtM(-v.DeltaMinor))
+						tone := "text-up"
+						switch {
+						case v.OnPlan():
+							word, tone = uistate.T("mix.onPlan"), "text-dim"
+						case v.Over():
+							word, tone = uistate.T("mix.over", fmtM(v.DeltaMinor)), "text-down"
+						}
+						return Tr(Attr("data-testid", "var-row-"+v.BudgetID),
+							Td(v.Label),
+							Td(fmtM(v.LimitMinor)),
+							Td(fmtM(v.SpentMinor)),
+							Td(ClassStr(tw.ColorClass(tone)), word))
+					})),
+			),
 		),
 	)
 }

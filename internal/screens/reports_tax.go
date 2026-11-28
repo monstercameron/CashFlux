@@ -140,7 +140,7 @@ func taxScheduleTable(s schedulec.Summary, nameOf func(string) string,
 	fmtM func(int64) string, onExport ui.Handler) ui.Node {
 
 	if len(s.Rows) == 0 && s.UnassignedMinor == 0 {
-		return Div(css.Class("tax-block"),
+		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("▤", "neutral", uistate.T("tax.schedTitle"), nil),
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-sched-empty"),
 				uistate.T("tax.schedEmpty")))
@@ -159,36 +159,38 @@ func taxScheduleTable(s schedulec.Summary, nameOf func(string) string,
 			uistate.T("tax.schedUnassigned", fmtM(s.UnassignedMinor), strings.Join(names, ", ")))
 	}
 
-	return Div(css.Class("tax-block"),
+	return Div(css.Class("rpta-inset-card", "tax-block"),
 		rptaSubG("▤", "neutral", uistate.T("tax.schedTitle"), nil),
 		P(css.Class("t-caption", tw.TextDim), uistate.T("tax.schedNote")),
-		Table(css.Class("tax-table"), Attr("data-testid", "tax-sched-table"),
-			Thead(Tr(
-				Th(uistate.T("tax.colLine")),
-				Th(uistate.T("tax.colDesc")),
-				Th(uistate.T("tax.colAmount")),
-				Th(uistate.T("tax.colFrom")),
-			)),
-			Tbody(MapKeyed(s.Rows,
-				func(r schedulec.Row) any { return r.Line.Code },
-				func(r schedulec.Row) ui.Node {
-					names := make([]string, 0, len(r.CategoryIDs))
-					for _, id := range r.CategoryIDs {
-						names = append(names, nameOf(id))
-					}
-					return Tr(Attr("data-testid", "tax-sched-row-"+r.Line.Code),
-						Td(r.Line.Code),
-						Td(r.Line.Label,
-							// The gloss sits with the line it corrects, not in a footnote:
-							// the wording people get wrong is wrong at the moment they read
-							// the label.
-							If(r.Line.Note != "",
-								Div(css.Class("t-caption", tw.TextDim), r.Line.Note))),
-						Td(fmtM(r.AmountMinor)),
-						Td(css.Class("t-caption", tw.TextDim), strings.Join(names, ", ")))
-				})),
-			Tfoot(Tr(Td(""), Td(uistate.T("tax.total")),
-				Td(Attr("data-testid", "tax-sched-total"), fmtM(s.Total)), Td(""))),
+		Div(css.Class("rpta-table-wrap"),
+			Table(css.Class("tax-table"), Attr("data-testid", "tax-sched-table"),
+				Thead(Tr(
+					Th(uistate.T("tax.colLine")),
+					Th(uistate.T("tax.colDesc")),
+					Th(uistate.T("tax.colAmount")),
+					Th(uistate.T("tax.colFrom")),
+				)),
+				Tbody(MapKeyed(s.Rows,
+					func(r schedulec.Row) any { return r.Line.Code },
+					func(r schedulec.Row) ui.Node {
+						names := make([]string, 0, len(r.CategoryIDs))
+						for _, id := range r.CategoryIDs {
+							names = append(names, nameOf(id))
+						}
+						return Tr(Attr("data-testid", "tax-sched-row-"+r.Line.Code),
+							Td(r.Line.Code),
+							Td(r.Line.Label,
+								// The gloss sits with the line it corrects, not in a footnote:
+								// the wording people get wrong is wrong at the moment they read
+								// the label.
+								If(r.Line.Note != "",
+									Div(css.Class("t-caption", tw.TextDim), r.Line.Note))),
+							Td(fmtM(r.AmountMinor)),
+							Td(css.Class("t-caption", tw.TextDim), strings.Join(names, ", ")))
+					})),
+				Tfoot(Tr(Td(""), Td(uistate.T("tax.total")),
+					Td(Attr("data-testid", "tax-sched-total"), fmtM(s.Total)), Td(""))),
+			),
 		),
 		unassigned,
 		Button(css.Class("btn", "btn-quiet"), Type("button"),
@@ -199,7 +201,7 @@ func taxScheduleTable(s schedulec.Summary, nameOf func(string) string,
 // taxGainsBlock renders the year's realized capital gains.
 func taxGainsBlock(g capgains.Summary, fmtM func(int64) string) ui.Node {
 	if len(g.Sales) == 0 {
-		return Div(css.Class("tax-block"),
+		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("↕", "neutral", uistate.T("tax.gainsTitle"), nil),
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-gains-empty"),
 				uistate.T("tax.gainsEmpty")))
@@ -222,7 +224,7 @@ func taxGainsBlock(g capgains.Summary, fmtM func(int64) string) ui.Node {
 		mixedNode = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-gains-mixed"),
 			uistate.T("tax.gainsMixed", strings.Join(g.Methods, ", ")))
 	}
-	return Div(css.Class("tax-block"),
+	return Div(css.Class("rpta-inset-card", "tax-block"),
 		rptaSubG("↕", "neutral", uistate.T("tax.gainsTitle"), nil),
 		Div(css.Class("stat-grid"),
 			Div(css.Class("stat"),
@@ -244,20 +246,22 @@ func taxGainsBlock(g capgains.Summary, fmtM func(int64) string) ui.Node {
 		mixedNode,
 		// The individual sales stay visible: a total nobody can decompose is a
 		// total nobody can check.
-		Table(css.Class("tax-table"), Attr("data-testid", "tax-gains-table"),
-			Thead(Tr(Th(uistate.T("tax.colSold")), Th(uistate.T("tax.colWhat")),
-				Th(uistate.T("tax.colProceeds")), Th(uistate.T("tax.colBasis")),
-				Th(uistate.T("tax.colGain")))),
-			Tbody(MapKeyed(g.Sales,
-				func(r domain.RealizedSale) any { return r.ID },
-				func(r domain.RealizedSale) ui.Node {
-					return Tr(Attr("data-testid", "tax-gains-row-"+r.ID),
-						Td(r.Date.Format("2 Jan 2006")),
-						Td(r.Name),
-						Td(fmtM(r.ProceedsMinor)),
-						Td(fmtM(r.BasisMinor)),
-						Td(ClassStr(tw.ColorClass(gainToneClass(r.GainMinor))), fmtM(r.GainMinor)))
-				})),
+		Div(css.Class("rpta-table-wrap"),
+			Table(css.Class("tax-table", "tax-table-gains"), Attr("data-testid", "tax-gains-table"),
+				Thead(Tr(Th(uistate.T("tax.colSold")), Th(uistate.T("tax.colWhat")),
+					Th(uistate.T("tax.colProceeds")), Th(uistate.T("tax.colBasis")),
+					Th(uistate.T("tax.colGain")))),
+				Tbody(MapKeyed(g.Sales,
+					func(r domain.RealizedSale) any { return r.ID },
+					func(r domain.RealizedSale) ui.Node {
+						return Tr(Attr("data-testid", "tax-gains-row-"+r.ID),
+							Td(r.Date.Format("2 Jan 2006")),
+							Td(r.Name),
+							Td(fmtM(r.ProceedsMinor)),
+							Td(fmtM(r.BasisMinor)),
+							Td(ClassStr(tw.ColorClass(gainToneClass(r.GainMinor))), fmtM(r.GainMinor)))
+					})),
+			),
 		),
 	)
 }
@@ -344,7 +348,7 @@ func taxEstimateBlock(cfg uistate.TaxPlan, prepared taxIncomePreparation,
 		)
 	}
 
-	return Div(css.Class("tax-block"),
+	return Div(css.Class("rpta-inset-card", "tax-block"),
 		rptaSubG("◷", "neutral", uistate.T("tax.estTitle"), nil),
 		P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-est-household"), uistate.T("tax.netIncomeHousehold")),
 		fields,

@@ -102,22 +102,22 @@ test.describe("todo: shared display modes", () => {
     const calendar = app.getByTestId("todo-view-calendar");
     const taskCards = app.locator('[data-testid="task-card"]');
 
-    await expect(list).toHaveAttribute("aria-pressed", "true");
+    await expect(list).toHaveAttribute("aria-selected", "true");
     const listCount = await taskCards.count();
     expect(listCount).toBeGreaterThan(0);
 
     await board.click();
-    await expect(board).toHaveAttribute("aria-pressed", "true");
+    await expect(board).toHaveAttribute("aria-selected", "true");
     await expect(app.getByTestId("todo-board")).toBeVisible();
     await expect(app.locator('[data-testid^="todo-board-card-"]').first()).toBeVisible();
 
     await calendar.click();
-    await expect(calendar).toHaveAttribute("aria-pressed", "true");
+    await expect(calendar).toHaveAttribute("aria-selected", "true");
     await expect(app.locator(".uical")).toBeVisible();
     await expect(app.getByTestId("todo-cal-title")).toBeVisible();
 
     await list.click();
-    await expect(list).toHaveAttribute("aria-pressed", "true");
+    await expect(list).toHaveAttribute("aria-selected", "true");
     await expect.poll(() => taskCards.count()).toBe(listCount);
   });
 });

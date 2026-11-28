@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/taskbulk"
 	"github.com/monstercameron/CashFlux/internal/todoview"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -99,10 +100,15 @@ func todoBulkBar(props todoBulkBarProps) ui.Node {
 
 	var undoBanner ui.Node = Fragment()
 	if props.UndoCount > 0 {
-		undoBanner = Div(css.Class("todo-bulkbar"), Attr("data-testid", "todo-bulk-undo-bar"),
-			Span(css.Class("muted"), props.UndoLabel),
-			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "todo-bulk-undo"),
-				OnClick(undo), uistate.T("action.undo")))
+		undoBanner = Div(css.Class("cf-reveal"), Attr("data-testid", "todo-bulk-undo-bar"),
+			uiw.Callout(uiw.CalloutProps{
+				Tone: uiw.CalloutInfo,
+				Live: uiw.CalloutLiveStatus,
+				Body: Text(props.UndoLabel),
+				Action: Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "todo-bulk-undo"),
+					OnClick(undo), uistate.T("action.undo")),
+			}),
+		)
 	}
 
 	if !props.Active {
@@ -150,7 +156,7 @@ func todoBulkBar(props todoBulkBarProps) ui.Node {
 	}
 
 	return Fragment(
-		Div(css.Class("todo-bulkbar"), Attr("data-testid", "todo-bulkbar"),
+		Div(css.Class("todo-bulkbar cf-reveal"), Attr("data-testid", "todo-bulkbar"),
 			Attr("role", "group"), Attr("aria-label", uistate.T("todo.bulkBarLabel")),
 			// A live region: the count changes by keyboard and by shift-click range,
 			// and a screen-reader user needs to hear how many rows the next button

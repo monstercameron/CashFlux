@@ -102,14 +102,14 @@ func reportRangePicker(props reportRangePickerProps) ui.Node {
 	// fields that do nothing under five of the six presets would read as broken.
 	var customFields ui.Node = Fragment()
 	if cfg.Preset == reportrange.PresetCustom {
-		customFields = Div(css.Class("rpta-range-custom"),
+		customFields = Div(css.Class("rpta-range-custom cf-reveal"),
 			Label(css.Class("rpta-range-ctrl"),
-				Span(css.Class("t-caption"), uistate.T("rptrange.from")),
+				Span(css.Class("rpta-range-label"), uistate.T("rptrange.from")),
 				Input(css.Class("field"), Type("month"), Attr("data-testid", "rpt-range-from"),
 					Attr("aria-label", uistate.T("rptrange.from")),
 					Value(cfg.CustomStart), OnChange(onCustomStart))),
 			Label(css.Class("rpta-range-ctrl"),
-				Span(css.Class("t-caption"), uistate.T("rptrange.to")),
+				Span(css.Class("rpta-range-label"), uistate.T("rptrange.to")),
 				Input(css.Class("field"), Type("month"), Attr("data-testid", "rpt-range-to"),
 					Attr("aria-label", uistate.T("rptrange.to")),
 					Value(cfg.CustomEnd), OnChange(onCustomEnd))),
@@ -127,21 +127,23 @@ func reportRangePicker(props reportRangePickerProps) ui.Node {
 		resolved = uistate.T("rptrange.showingVs", props.PrimaryLabel, props.CompareLabel)
 	}
 
-	return Div(css.Class("rpta-range"), Attr("data-testid", "rpt-range"),
-		Attr("role", "group"), Attr("aria-label", uistate.T("rptrange.label")),
-		Div(css.Class("rpta-range-row"),
-			Label(css.Class("rpta-range-ctrl"),
-				Span(css.Class("t-caption"), uistate.T("rptrange.window")),
-				Select(css.Class("field"), Attr("data-testid", "rpt-range-preset"),
-					Attr("aria-label", uistate.T("rptrange.window")), OnChange(onPreset), presetOpts)),
-			Label(css.Class("rpta-range-ctrl"),
-				Span(css.Class("t-caption"), uistate.T("rptrange.compare")),
-				Select(css.Class("field"), Attr("data-testid", "rpt-range-compare"),
-					Attr("aria-label", uistate.T("rptrange.compare")), OnChange(onCompare), compareOpts)),
-			customFields,
+	return Div(css.Class("rpta-controls-card"),
+		Div(css.Class("rpta-range"), Attr("data-testid", "rpt-range"),
+			Attr("role", "group"), Attr("aria-label", uistate.T("rptrange.label")),
+			Div(css.Class("rpta-range-row"),
+				Label(css.Class("rpta-range-ctrl"),
+					Span(css.Class("rpta-range-label"), uistate.T("rptrange.window")),
+					Select(css.Class("field"), Attr("data-testid", "rpt-range-preset"),
+						Attr("aria-label", uistate.T("rptrange.window")), OnChange(onPreset), presetOpts)),
+				Label(css.Class("rpta-range-ctrl"),
+					Span(css.Class("rpta-range-label"), uistate.T("rptrange.compare")),
+					Select(css.Class("field"), Attr("data-testid", "rpt-range-compare"),
+						Attr("aria-label", uistate.T("rptrange.compare")), OnChange(onCompare), compareOpts)),
+				customFields,
+			),
+			P(css.Class("rpta-range-resolved"), Attr("data-testid", "rpt-range-resolved"),
+				Attr("role", "status"), Attr("aria-live", "polite"), resolved),
 		),
-		P(css.Class("rpta-range-resolved"), Attr("data-testid", "rpt-range-resolved"),
-			Attr("role", "status"), Attr("aria-live", "polite"), resolved),
 	)
 }
 

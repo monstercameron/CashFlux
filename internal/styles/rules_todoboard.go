@@ -148,7 +148,7 @@ func registerTodoBoardSurface() {
 		background("color-mix(in srgb, var(--text) 28%, transparent)"),
 	)
 	rule(".tdb-prio-dot[data-prio=\"high\"]",
-		background("var(--danger, #d8716f)"),
+		background("var(--danger)"),
 	)
 	rule(".tdb-prio-dot[data-prio=\"med\"]",
 		background("var(--accent)"),
@@ -180,8 +180,8 @@ func registerTodoBoardSurface() {
 	// An overdue due chip reads as urgent via the shared danger token — never the
 	// accent (which is the app's "selected/branded" colour, not a warning).
 	rule(".tdb-due.is-overdue",
-		background("color-mix(in srgb, var(--danger, #d8716f) 16%, transparent)"),
-		color("var(--danger, #d8716f)"),
+		background("color-mix(in srgb, var(--danger) 16%, transparent)"),
+		color("var(--danger)"),
 		fontWeight("600"),
 	)
 

@@ -52,6 +52,29 @@ func liveCustomPageSlug() string {
 	return s
 }
 
+// routeTabParam extracts the `:tab` segment from router attrs when present, and
+// falls back to reading location.pathname directly after prefix (e.g. "/reports/").
+// GWC's history router does not populate route params in attrs for pattern
+// callbacks, so reading location.pathname ensures Sync*Tab receives the real
+// tab slug instead of "" (which would otherwise reset to the default tab).
+func routeTabParam(attrs router.Attrs, prefix string) string {
+	if tab, ok := attrs["tab"].(string); ok && strings.TrimSpace(tab) != "" {
+		return tab
+	}
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	logical := uistate.LogicalPath(loc.Get("pathname").String())
+	if rest, ok := strings.CutPrefix(logical, prefix); ok {
+		if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+			rest = rest[:slash]
+		}
+		return rest
+	}
+	return ""
+}
+
 // liveSettingsTab reads the current settings tab from location.pathname at
 // render time, the same live-read pattern liveCustomPageSlug uses and for the
 // same reason: "/settings/:tab" is one registered route pattern shared by
@@ -221,6 +244,14 @@ func Run() {
 				activePath = "/notifications"
 				contentKey = "/notifications"
 				screens.SyncNotifyView("live")
+			} else if route.Path == "/todo" {
+				activePath = "/todo"
+				contentKey = "/todo"
+				screens.SyncTodoView("list")
+			} else if route.Path == "/reports" {
+				activePath = "/reports"
+				contentKey = "/reports"
+				screens.SyncReportTab("summary")
 			}
 			content := ui.CreateElement(Shell, ShellProps{
 				Title:      uistate.T(route.Title),
@@ -252,14 +283,43 @@ func Run() {
 		})
 		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
 	})
+	// Reports tabs are real, bookmarkable URLs ("/reports/summary",
+	// "/reports/full"). ActivePath and ContentKey stay "/reports" so Shell keeps
+	// the Reports hub, sliding ui.TabStrip, masthead hero, and range controls
+	// mounted across view switches while SyncReportTab drives the keyed TabPanel.
+	r.Register(uistate.RoutePath("/reports/:tab"), func(attrs router.Attrs) *router.Element {
+		screens.SyncReportTab(routeTabParam(attrs, "/reports/"))
+		content := ui.CreateElement(Shell, ShellProps{
+			Title:      uistate.T("nav.reports"),
+			Subtitle:   uistate.T("screen.reportsSub"),
+			ActivePath: "/reports",
+			ContentKey: "/reports",
+			View:       screens.Reports,
+		})
+		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
+	})
+	// To-do tabs are real, bookmarkable URLs ("/todo/list", "/todo/board",
+	// "/todo/calendar"). ActivePath and ContentKey both stay "/todo" so Shell
+	// keeps the To-do hub, its sliding ui.TabStrip, StatusHero, and toolbar
+	// mounted across view switches while SyncTodoView drives the keyed TabPanel.
+	r.Register(uistate.RoutePath("/todo/:tab"), func(attrs router.Attrs) *router.Element {
+		screens.SyncTodoView(routeTabParam(attrs, "/todo/"))
+		content := ui.CreateElement(Shell, ShellProps{
+			Title:      uistate.T("nav.todo"),
+			Subtitle:   uistate.T("screen.todoSub"),
+			ActivePath: "/todo",
+			ContentKey: "/todo",
+			View:       screens.Todo,
+		})
+		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
+	})
 	// Notifications tabs are real, bookmarkable URLs ("/notifications/needs",
 	// "/notifications/watching", "/notifications/history"). ActivePath and
 	// ContentKey both stay "/notifications" so Shell keeps notifSurfaceShell and
 	// its sliding ui.TabStrip mounted across tab switches while SyncNotifyView
 	// drives the reactive tab state and keyed panel transition below the strip.
 	r.Register(uistate.RoutePath("/notifications/:tab"), func(attrs router.Attrs) *router.Element {
-		tab, _ := attrs["tab"].(string)
-		screens.SyncNotifyView(tab)
+		screens.SyncNotifyView(routeTabParam(attrs, "/notifications/"))
 		content := ui.CreateElement(Shell, ShellProps{
 			Title:      uistate.T("nav.notifications"),
 			Subtitle:   uistate.T("screen.notificationsSub"),
@@ -275,8 +335,7 @@ func Run() {
 	// mounted across tab switches while SyncAssistantTab drives the reactive tab
 	// state and keyed panel transition below the strip.
 	r.Register(uistate.RoutePath("/assistant/:tab"), func(attrs router.Attrs) *router.Element {
-		tab, _ := attrs["tab"].(string)
-		screens.SyncAssistantTab(tab)
+		screens.SyncAssistantTab(routeTabParam(attrs, "/assistant/"))
 		content := ui.CreateElement(Shell, ShellProps{
 			Title:      uistate.T("nav.assistant"),
 			Subtitle:   uistate.T("screen.assistantSub"),
@@ -292,8 +351,7 @@ func Run() {
 	// highlighter) mounted across tab switches while syncSettingsTab drives the
 	// reactive tab change and keyed pane transition below the strip.
 	r.Register(uistate.RoutePath("/settings/:tab"), func(attrs router.Attrs) *router.Element {
-		tab, _ := attrs["tab"].(string)
-		syncSettingsTab(tab)
+		syncSettingsTab(routeTabParam(attrs, "/settings/"))
 		content := ui.CreateElement(Shell, ShellProps{
 			Title:      uistate.T("nav.settings"),
 			Subtitle:   uistate.T("screen.settingsSub"),

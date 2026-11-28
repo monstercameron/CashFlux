@@ -17,7 +17,7 @@ func registerReportsSummary() {
 	rawBlock(`.rpta-modes{display:inline-flex;gap:0.25rem;align-self:flex-start;padding:0.25rem;border:1px solid var(--border);border-radius:0.6rem;background:var(--bg-elev)}
 .rpta-mode{appearance:none;border:0;background:transparent;color:var(--text-dim);font:inherit;font-weight:600;font-size:0.85rem;padding:0.4rem 0.9rem;border-radius:0.45rem;cursor:pointer;transition:background .15s,color .15s}
 .rpta-mode:hover{color:var(--text)}
-.rpta-mode.is-on{background:var(--accent);color:var(--accent-contrast,#fff)}
+.rpta-mode.is-on{background:var(--accent);color:var(--primary-button-ink)}
 .rpta-mode:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`)
 
 	// ── The summary body: a two-column decision dashboard. The left column

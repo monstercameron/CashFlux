@@ -87,7 +87,7 @@ func registerTodoCalSurface() {
 		borderRadius("50%"),
 		background("color-mix(in srgb, var(--text) 32%, transparent)"),
 	)
-	rule(".tcal-chip.p-high .tcal-chip-dot", background("var(--danger, #d8716f)"))
+	rule(".tcal-chip.p-high .tcal-chip-dot", background("var(--danger)"))
 	rule(".tcal-chip.p-med .tcal-chip-dot", background("var(--accent)"))
 	rule(".tcal-chip.p-low .tcal-chip-dot", background("color-mix(in srgb, var(--text) 28%, transparent)"))
 	rule(".tcal-chip-title",

@@ -203,26 +203,69 @@ type rptaFlowProps struct {
 	Alt string
 }
 
-// rptaFlowView owns a container div the effect fills with the sankey SVG —
-// the same ref/portal pattern as ui.Mermaid, so the vdom never diffs the SVG
-// internals and the browser parses the markup with correct namespaces.
-func rptaFlowView(props rptaFlowProps) ui.Node {
-	id := ui.UseId()
-	ui.UseEffect(func() func() {
-		doc := js.Global().Get("document")
-		if !doc.Truthy() {
-			return nil
-		}
-		el := doc.Call("getElementById", id)
-		if !el.Truthy() {
-			return nil
-		}
-		el.Set("innerHTML", props.SVG)
-		return func() {
-			if el.Truthy() {
-				el.Set("innerHTML", "")
+// rptaFlowFillAttempt injects the SVG into the managed host div, retrying over
+// a few animation frames if the effect fires before the keyed TabPanel DOM
+// commit lands (same late-mount self-healing as renderMarkdownAttempt).
+func rptaFlowFillAttempt(elemID, svg string, retriesLeft int) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		return
+	}
+	el := doc.Call("getElementById", elemID)
+	if !el.Truthy() {
+		if retriesLeft > 0 {
+			raf := js.Global().Get("requestAnimationFrame")
+			if raf.Type() == js.TypeFunction {
+				var cb js.Func
+				cb = js.FuncOf(func(js.Value, []js.Value) any {
+					cb.Release()
+					rptaFlowFillAttempt(elemID, svg, retriesLeft-1)
+					return nil
+				})
+				raf.Invoke(cb)
 			}
 		}
-	}, props.SVG)
+		return
+	}
+	sig := strconv.Itoa(len(svg))
+	ds := el.Get("dataset")
+	hasChild := el.Get("childElementCount").Type() == js.TypeNumber && el.Get("childElementCount").Int() > 0
+	if !hasChild || !ds.Truthy() || ds.Get("cfFlowSig").String() != sig || el.Get("innerHTML").String() != svg {
+		el.Set("innerHTML", svg)
+		if ds.Truthy() {
+			ds.Set("cfFlowSig", sig)
+		}
+	}
+}
+
+// rptaFlowView owns a container div filled with the sankey SVG — the same
+// managed-container pattern as PinnedInsightRow / ui.Mermaid, so the browser
+// parses the markup with SVG namespaces. Scheduling a one-shot animation-frame
+// fill whenever props.SVG changes (in addition to UseLayoutEffect) guarantees
+// the diagram paints even if a cold-boot hydration pass interrupts GWC's first
+// effect drain.
+func rptaFlowView(props rptaFlowProps) ui.Node {
+	id := ui.UseId()
+	scheduledRef := ui.UseRef("")
+	if scheduledRef.Get() != props.SVG {
+		scheduledRef.Set(props.SVG)
+		if raf := js.Global().Get("requestAnimationFrame"); raf.Type() == js.TypeFunction {
+			svg := props.SVG
+			var cb js.Func
+			cb = js.FuncOf(func(js.Value, []js.Value) any {
+				cb.Release()
+				// Full report has ~2,900 DOM nodes; cold time-sliced initial
+				// render can span 30+ frames before commitRoot appends the
+				// host div. Retrying stops on the first frame the node exists.
+				rptaFlowFillAttempt(id, svg, 180)
+				return nil
+			})
+			raf.Invoke(cb)
+		}
+	}
+	ui.UseLayoutEffect(func() func() {
+		rptaFlowFillAttempt(id, props.SVG, 6)
+		return nil
+	})
 	return Div(Attr("id", id), css.Class("rpta-flow-host"), Attr("role", "img"), Attr("aria-label", props.Alt))
 }

@@ -71,9 +71,10 @@ func renderLazyReport(t *testing.T, controls ...*reportRenderControls) (*render.
 	f := render.New(t, options...)
 	var lens, local state.Atom[scope.ReportScope]
 	var window state.Atom[period.Window]
+	var reportTab state.Atom[string]
 	var mount func(bool)
 	f.Render(ui.CreateElement(func() ui.Node {
-		lens, local, window = uistate.UseActiveScope(), uistate.UseReportScope(), uistate.UsePeriod()
+		lens, local, window, reportTab = uistate.UseActiveScope(), uistate.UseReportScope(), uistate.UsePeriod(), uistate.UseReportTab()
 		if len(controls) > 0 {
 			controls[0].Window = window
 		}
@@ -84,19 +85,21 @@ func renderLazyReport(t *testing.T, controls ...*reportRenderControls) (*render.
 		}
 		return nil
 	}))
-	oldLens, oldLocal, oldWindow := lens.Get(), local.Get(), window.Get()
+	oldLens, oldLocal, oldWindow, oldTab := lens.Get(), local.Get(), window.Get(), reportTab.Get()
 	oldRange, oldConfig := uistate.LoadReportRange(), uistate.ReportsConfigGet()
 	t.Cleanup(func() {
 		mount(false)
 		lens.Set(oldLens)
 		local.Set(oldLocal)
 		window.Set(oldWindow)
+		reportTab.Set(oldTab)
 		uistate.SaveReportRange(oldRange)
 		uistate.SetReportsConfig(oldConfig)
 	})
 	lens.Set(scope.ReportScope{})
 	local.Set(scope.ReportScope{})
 	window.Set(period.NewWindow(period.Month, agrDay, time.Monday))
+	reportTab.Set(uistate.ReportTabSummary)
 	uistate.SaveReportRange(reportrange.Defaults())
 	uistate.SetReportsConfig(uistate.ReportsConfig{})
 	mount(true)
@@ -177,7 +180,7 @@ func TestReportsSummarySkipsFullSectionBuildersAndRemountsFreshData(t *testing.T
 	if !strings.Contains(f.Text(), "Fresh expense") || !strings.Contains(f.Text(), "123.45") {
 		t.Fatalf("remounted Full retained old activity: %s", f.Text())
 	}
-	if byTestID(f, "button", "rpta-mode-full").Attr("aria-pressed") != "true" {
+	if byTestID(f, "button", "rpta-mode-full").Attr("aria-selected") != "true" {
 		t.Fatal("Full toggle lost its state")
 	}
 	// Empty and populated snapshots must retain the controller's hook positions.
@@ -199,7 +202,7 @@ func TestReportsSummarySkipsFullSectionBuildersAndRemountsFreshData(t *testing.T
 	}
 	uistate.BumpDataRevision()
 	f.Stabilize()
-	if full = byTestID(f, "button", "rpta-mode-full"); full == nil || full.Attr("aria-pressed") != "true" {
+	if full = byTestID(f, "button", "rpta-mode-full"); full == nil || full.Attr("aria-selected") != "true" {
 		t.Fatal("populated report lost Full mode after empty snapshot")
 	}
 }
@@ -255,7 +258,7 @@ func TestReportsHashMountsFullBeforeScrollingAndCleansUpOnce(t *testing.T) {
 	global.Set("clearInterval", clear)
 	global.Set("IntersectionObserver", js.Undefined())
 	f, _ := renderLazyReport(t)
-	if f.ByID("rpta-04") == nil || byTestID(f, "button", "rpta-mode-full").Attr("aria-pressed") != "true" {
+	if f.ByID("rpta-04") == nil || byTestID(f, "button", "rpta-mode-full").Attr("aria-selected") != "true" {
 		t.Fatal("section hash did not mount Full")
 	}
 	if poll.Type() != js.TypeFunction {

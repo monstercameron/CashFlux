@@ -186,6 +186,7 @@ func Register() {
 	registerTxnControls()
 	registerDashboardReadability()
 	registerUIComponents()
+	registerReportsPolish()
 	registerAccountsS1()
 	registerAccountsS2()
 	registerAccountsS3()

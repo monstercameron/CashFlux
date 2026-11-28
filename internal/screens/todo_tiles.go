@@ -32,7 +32,12 @@ import (
 )
 
 type todoSummaryProps struct{ App *appstate.App }
-type todoToolbarProps struct{ App *appstate.App }
+type todoToolbarProps struct {
+	App *appstate.App
+	// HideViewSwitch is set by todoHub when the top-level URL-driven TabStrip
+	// owns List / Board / Calendar switching and the StatusHero owns Add task.
+	HideViewSwitch bool
+}
 type todoListProps struct{ App *appstate.App }
 
 type todoTreePage struct {
@@ -44,48 +49,132 @@ type todoTreePage struct {
 // It is nil in production and does not retain any page data.
 var todoPageBuildObserver func()
 
+func todoHeroTitle(m todoview.HeroModel) string {
+	switch m.TitleKey {
+	case "todoRedesign.heroOverdueTitle",
+		"todoRedesign.heroTodayTitle",
+		"todoRedesign.heroOpenTitle":
+		return uistate.T(m.TitleKey, m.TitleCount)
+	default:
+		return uistate.T(m.TitleKey)
+	}
+}
+
+func todoStatusHeroTone(tone string) string {
+	switch tone {
+	case todoview.HeroDanger:
+		return uiw.StatusHeroDanger
+	case todoview.HeroWarn:
+		return uiw.StatusHeroWarn
+	case todoview.HeroPositive:
+		return uiw.StatusHeroPositive
+	case todoview.HeroAccent:
+		return uiw.StatusHeroAccent
+	default:
+		return uiw.StatusHeroNeutral
+	}
+}
+
+func todoPipelineTone(tone string) string {
+	switch tone {
+	case todoview.NodeDanger:
+		return uiw.PipelineDanger
+	case todoview.NodeWarn:
+		return uiw.PipelineWarn
+	case todoview.NodePositive:
+		return uiw.PipelinePositive
+	case todoview.NodeAccent:
+		return uiw.PipelineAccent
+	default:
+		return uiw.PipelineNeutral
+	}
+}
+
 // --- todo-summary ----------------------------------------------------------------
 
-// todoSummaryWidget is the headline tile: a completion "loader" bar (done-of-total) with
-// the Open / Overdue / Done figures rendered inside it, mirroring the goals summary.
-// Renders nothing when there are no tasks (the list tile owns the empty CTA).
+// todoSummaryWidget renders the redesigned To-do StatusHero: tone-coded status
+// headline, completion progress bar (role="progressbar"), 3-node Pipeline
+// (Open ⇄ Overdue ⇄ Done), and the page's primary "Add task" action.
 func todoSummaryWidget(props todoSummaryProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
+	addTask := ui.UseEvent(Prevent(func() { uistate.SetAddTarget("task") }))
 	today := dateutil.FormatDate(time.Now())
 	c := taskSnapshot(props.App, today).Counts
-	if c.Total == 0 {
-		return Fragment()
+
+	model := todoview.BuildHeroModel(todoview.HeroInput{
+		Total:   c.Total,
+		Open:    c.Open,
+		Overdue: c.Overdue,
+		Today:   c.Today,
+		Done:    c.Done,
+		DonePct: c.DonePct,
+	})
+
+	var pills []ui.Node
+	if c.Total > 0 {
+		pctTone := uiw.PillNeutral
+		if c.DonePct == 100 {
+			pctTone = uiw.PillPositive
+		} else if c.DonePct > 0 {
+			pctTone = uiw.PillAccent
+		}
+		pills = append(pills, uiw.Pill(uiw.PillProps{
+			Label: uistate.T("todoRedesign.progressPill", c.DonePct),
+			Tone:  pctTone,
+		}))
 	}
 
-	overdueTone := "budget-loader-value"
-	if c.Overdue > 0 {
-		overdueTone = "budget-loader-value neg"
-	}
-	body := Div(ClassStr("budget-loader"),
-		Attr("role", "progressbar"), Attr("aria-valuenow", fmt.Sprintf("%d", c.DonePct)),
-		Attr("aria-valuemin", "0"), Attr("aria-valuemax", "100"), Attr("aria-label", uistate.T("todo.completionLabel")),
-		Div(css.Class("budget-loader-fill"), Attr("style", fmt.Sprintf("width:%d%%", c.DonePct))),
-		Div(css.Class("budget-loader-figs"),
-			Div(css.Class("budget-loader-fig"),
-				Div(css.Class("budget-loader-label"), uistate.T("todo.openLabel")),
-				Div(css.Class("budget-loader-value"), fmt.Sprintf("%d", c.Open)),
-			),
-			Div(css.Class("budget-loader-fig"),
-				Div(css.Class("budget-loader-label"), uistate.T("todo.overdueLabel")),
-				Div(css.Class(overdueTone), fmt.Sprintf("%d", c.Overdue)),
-			),
-			Div(css.Class("budget-loader-fig", "is-right"),
-				Div(css.Class("budget-loader-label"), uistate.T("todo.doneLabel")),
-				Div(css.Class("budget-loader-value is-hero"), fmt.Sprintf("%d%%", c.DonePct)),
-				// The raw numerator/denominator beneath the percent so "72%" reads
-				// concretely as "33 of 46 done" at a glance.
-				Div(css.Class("todo-done-count"), uistate.T("todo.doneCount", c.Done, c.Total)),
-			),
-		),
+	// The Add button carries exactly one SVG glyph and no literal "+" text
+	// (enforced by e2e/regression/todo.spec.mjs).
+	addBtn := Button(css.Class("btn btn-primary btn-sm", tw.InlineFlex, tw.ItemsCenter, tw.Gap15),
+		Type("button"), Attr("data-testid", "todo-add"), Title(uistate.T("todo.addFirst")), OnClick(addTask),
+		uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
+		Span(uistate.T("todo.addTask")),
 	)
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "todo-summary", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
+
+	var meta []ui.Node
+	var footer ui.Node
+	if c.Total > 0 {
+		meta = append(meta, Div(css.Class("todo-progress-track"),
+			Attr("role", "progressbar"),
+			Attr("aria-valuenow", fmt.Sprintf("%d", c.DonePct)),
+			Attr("aria-valuemin", "0"),
+			Attr("aria-valuemax", "100"),
+			Attr("aria-label", uistate.T("todo.completionLabel")),
+			Div(css.Class("todo-progress-fill"), Attr("style", fmt.Sprintf("width:%d%%", c.DonePct))),
+		))
+
+		nodes := make([]uiw.PipelineNode, 0, len(model.Nodes))
+		for _, slot := range model.Nodes {
+			val := fmt.Sprintf("%d", slot.Count)
+			detail := uistate.T(slot.DetailKey)
+			if slot.IsPercent {
+				val = fmt.Sprintf("%d%%", slot.Count)
+				detail = uistate.T("todo.doneCount", c.Done, c.Total)
+			}
+			nodes = append(nodes, uiw.PipelineNode{
+				Label:  uistate.T(slot.LabelKey),
+				Value:  val,
+				Detail: detail,
+				Tone:   todoPipelineTone(slot.Tone),
+			})
+		}
+		footer = uiw.Pipeline(uiw.PipelineProps{
+			AriaLabel: uistate.T("todoRedesign.pipelineAria"),
+			TestID:    "todo-hero-pipeline",
+			Nodes:     nodes,
+		})
+	}
+
+	return uiw.StatusHero(uiw.StatusHeroProps{
+		Tone:     todoStatusHeroTone(model.Tone),
+		Title:    todoHeroTitle(model),
+		Subtitle: uistate.T(model.SubtitleKey),
+		Pills:    pills,
+		Meta:     meta,
+		Action:   addBtn,
+		Footer:   footer,
+		TestID:   "todo-summary",
 	})
 }
 
@@ -221,14 +310,16 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 		},
 		OnSelect: func(value string) { view.Set(value) },
 	})
-	// The board group-by pill appears only in board view (irrelevant elsewhere).
+	// The board group-by control appears only in board view (irrelevant elsewhere).
 	var boardGroupCtrl ui.Node = Fragment()
 	if curView == uistate.TodoViewBoard {
 		bg := boardGroup.Get()
-		boardGroupCtrl = Label(css.Class("todo-ctrl"),
-			uiw.Icon(icon.List, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
-			Span(css.Class("todo-ctrl-label"), uistate.T("todo.boardGroupLabel")),
-			Select(css.Class("todo-select"), Attr("data-testid", "todo-board-group"), Attr("aria-label", uistate.T("todo.boardGroupLabel")), OnChange(onBoardGroup),
+		boardGroupCtrl = Label(css.Class("todo-filter-field"),
+			Span(css.Class("todo-filter-label"),
+				uiw.Icon(icon.List, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+				Span(uistate.T("todo.boardGroupLabel")),
+			),
+			Select(css.Class("field"), Attr("data-testid", "todo-board-group"), Attr("aria-label", uistate.T("todo.boardGroupLabel")), OnChange(onBoardGroup),
 				Option(Value("status"), SelectedIf(bg == "status"), uistate.T("todo.boardGroupStatus")),
 				Option(Value("priority"), SelectedIf(bg == "priority"), uistate.T("todo.boardGroupPriority")),
 			),
@@ -263,10 +354,12 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 	if hideDone.Get() {
 		hideToggleCls += " is-on"
 	}
-	sortCtrl := Label(css.Class("todo-ctrl"),
-		uiw.Icon(icon.List, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
-		Span(css.Class("todo-ctrl-label"), uistate.T("todo.sortShort")),
-		Select(css.Class("todo-select"), Attr("data-testid", "todo-sort"), Attr("aria-label", uistate.T("todo.sortLabel")), OnChange(onSort),
+	sortCtrl := Label(css.Class("todo-filter-field"),
+		Span(css.Class("todo-filter-label"),
+			uiw.Icon(icon.List, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+			Span(uistate.T("todo.sortShort")),
+		),
+		Select(css.Class("field"), Attr("data-testid", "todo-sort"), Attr("aria-label", uistate.T("todo.sortLabel")), OnChange(onSort),
 			Option(Value("smart"), SelectedIf(sm == "smart"), uistate.T("todo.sortSmart")),
 			Option(Value("priority"), SelectedIf(sm == "priority"), uistate.T("todo.sortPriority")),
 			Option(Value("due"), SelectedIf(sm == "due"), uistate.T("todo.sortDue")),
@@ -274,19 +367,24 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 			Option(Value("manual"), SelectedIf(sm == "manual"), uistate.T("todo.sortManual")),
 		),
 	)
-	prioCtrl := Label(css.Class("todo-ctrl"),
-		Span(css.Class("todo-ctrl-label"), uistate.T("todo.showShort")),
-		Select(css.Class("todo-select"), Attr("data-testid", "todo-filter-prio"), Attr("aria-label", uistate.T("todo.filterPrioLabel")), OnChange(onFilterPrio),
+	prioCtrl := Label(css.Class("todo-filter-field"),
+		Span(css.Class("todo-filter-label"),
+			uiw.Icon(icon.AlertCircle, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+			Span(uistate.T("todo.showShort")),
+		),
+		Select(css.Class("field"), Attr("data-testid", "todo-filter-prio"), Attr("aria-label", uistate.T("todo.filterPrioLabel")), OnChange(onFilterPrio),
 			Option(Value(""), SelectedIf(filterPrio.Get() == ""), uistate.T("todo.filterPrioAll")),
 			Option(Value(string(domain.PriorityHigh)), SelectedIf(filterPrio.Get() == string(domain.PriorityHigh)), uistate.T("priority.high")),
 			Option(Value(string(domain.PriorityMedium)), SelectedIf(filterPrio.Get() == string(domain.PriorityMedium)), uistate.T("priority.medium")),
 			Option(Value(string(domain.PriorityLow)), SelectedIf(filterPrio.Get() == string(domain.PriorityLow)), uistate.T("priority.low")),
 		),
 	)
-	linkCtrl := Label(css.Class("todo-ctrl"),
-		uiw.Icon(icon.Paperclip, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
-		Span(css.Class("todo-ctrl-label"), uistate.T("todo.linkFilterShort")),
-		Select(css.Class("todo-select"), Attr("data-testid", "todo-filter-link"), Attr("aria-label", uistate.T("todo.linkFilterLabel")), OnChange(onLink),
+	linkCtrl := Label(css.Class("todo-filter-field"),
+		Span(css.Class("todo-filter-label"),
+			uiw.Icon(icon.Paperclip, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+			Span(uistate.T("todo.linkFilterShort")),
+		),
+		Select(css.Class("field"), Attr("data-testid", "todo-filter-link"), Attr("aria-label", uistate.T("todo.linkFilterLabel")), OnChange(onLink),
 			Option(Value(uistate.TodoLinkAll), SelectedIf(lf == uistate.TodoLinkAll), uistate.T("todo.linkFilterAll")),
 			Option(Value(uistate.TodoLinkGoal), SelectedIf(lf == uistate.TodoLinkGoal), uistate.T("todo.linkGoalPl")),
 			Option(Value(uistate.TodoLinkBudget), SelectedIf(lf == uistate.TodoLinkBudget), uistate.T("todo.linkBudgetPl")),
@@ -311,7 +409,11 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 	}
 	activeView := savedViews.ActiveName(currentView)
 	applyView := func(v todoview.View) {
-		view.Set(v.Display)
+		normDisplay := todoview.NormalizeTodoTab(v.Display)
+		view.Set(normDisplay)
+		if todoview.IsTodoPath(currentTodoLogicalPath()) {
+			uistate.NavigateTo(todoview.TodoTabPath(normDisplay))
+		}
 		quickView.Set(v.Quick)
 		sortMode.Set(v.Sort)
 		filterPrio.Set(v.Priority)
@@ -417,8 +519,12 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 	// (search, and which view you are in). They move into the shared FilterToolbar
 	// popover, which brings chips summarizing what is narrowed and a badge counting
 	// it, so nothing becomes invisible by becoming collapsed.
-	filterFields := Div(css.Class("todo-filter-fields"),
-		sortCtrl, prioCtrl, linkCtrl, boardGroupCtrl,
+	filterItems := []any{sortCtrl, prioCtrl, linkCtrl}
+	if curView == uistate.TodoViewBoard {
+		filterItems = append(filterItems, boardGroupCtrl)
+	}
+	filterFields := Div(css.Class("todo-filter-panel"),
+		Div(append([]any{css.Class("todo-filter-fields")}, filterItems...)...),
 		Div(css.Class("todo-filter-row"), hideToggle),
 	)
 	// Chips name only what is actually narrowing the list. Sort is deliberately
@@ -453,6 +559,32 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 		linkID.Set("")
 		hideDone.Set(false)
 		page.Set(1)
+	}
+
+	if props.HideViewSwitch {
+		return Div(css.Class("todo-cmdbar-card"), Attr("data-testid", "todo-toolbar"),
+			uiw.FilterToolbar(uiw.FilterToolbarProps{
+				Leading:        quickSwitch,
+				Search:         search.Get(),
+				SearchLabel:    uistate.T("todo.searchLabel"),
+				OnSearch:       func(v string) { search.Set(v); page.Set(1) },
+				FiltersLabel:   uistate.T("todo.filters"),
+				FiltersTitle:   uistate.T("todo.filtersTitle"),
+				FilterFields:   filterFields,
+				PrimaryActions: []ui.Node{viewsMenu, moreMenu},
+				ActiveAriaLabel: func(n int) string {
+					if n == 0 {
+						return uistate.T("todo.filters")
+					}
+					return uistate.T("todo.filtersActiveAria", n)
+				},
+				Chips:         chips,
+				OnRemoveChip:  removeChip,
+				OnClearAll:    clearAllFilters,
+				ClearAllLabel: uistate.T("todo.clearFilters"),
+				RemoveLabel:   uistate.T("todo.removeFilter"),
+			}),
+		)
 	}
 
 	toolbar := Div(css.Class("todo-cmdbar"),
@@ -629,10 +761,20 @@ func todoListWidget(props todoListProps) ui.Node {
 	// these early returns are hook-safe.
 	openTask := func(taskID string) { uistate.SetTaskEdit(uistate.TaskEdit{ID: taskID}) }
 	errNode := If(errMsg.Get() != "", P(css.Class("err"), Attr("role", "alert"), errMsg.Get()))
-	wrapTodoList := func(body ui.Node) ui.Node {
-		return uiw.Widget(uiw.WidgetProps{
-			ID: "todo-list", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-			Body: uiw.EntityListSection(uiw.EntityListSectionProps{Title: uistate.T("todo.listTitle"), Body: body}),
+	countBadge := fmt.Sprintf("%d", len(filtered))
+	if len(filtered) != len(tasks) && len(tasks) > 0 {
+		countBadge = uistate.T("todoRedesign.showingCount", len(filtered), len(tasks))
+	}
+	wrapTodoCard := func(title, subtitle string, body ui.Node) ui.Node {
+		return uiw.Card(uiw.CardProps{
+			TestID: "todo-list",
+			Header: uiw.SectionHeader(uiw.SectionHeaderProps{
+				Title:        title,
+				Subtitle:     subtitle,
+				HeadingLevel: 3,
+				Badge:        uiw.Pill(uiw.PillProps{Label: countBadge, Tone: uiw.PillNeutral}),
+			}),
+			Body: body,
 		})
 	}
 	switch viewAtom.Get() {
@@ -673,7 +815,7 @@ func todoListWidget(props todoListProps) ui.Node {
 			uistate.BumpDataRevision()
 		}
 		board := ui.CreateElement(TaskBoardView, TaskBoardProps{Tasks: filtered, By: by, OnOpen: openTask, OnMove: moveTask, Rev: dataRev})
-		return wrapTodoList(Fragment(errNode, board))
+		return wrapTodoCard(uistate.T("todoRedesign.boardTitle"), uistate.T("todoRedesign.boardSub"), Fragment(errNode, board))
 	case uistate.TodoViewCalendar:
 		off := calOffsetAtom.Get()
 		month := dateutil.AddMonths(dateutil.MonthStart(time.Now()), off)
@@ -688,7 +830,7 @@ func todoListWidget(props todoListProps) ui.Node {
 			OnOpenTask: openTask,
 			OnAddOnDay: func(day time.Time) { uistate.SetTaskAddDue(dateutil.FormatDate(day)); uistate.SetAddTarget("task") },
 		})
-		return wrapTodoList(Fragment(errNode, cal))
+		return wrapTodoCard(uistate.T("todoRedesign.calTitle"), uistate.T("todoRedesign.calSub"), Fragment(errNode, cal))
 	}
 
 	// Native pagination keeps every descendant on its root's page, in native order.
@@ -882,16 +1024,26 @@ func todoListWidget(props todoListProps) ui.Node {
 	case len(nodes) == 0:
 		if q := strings.TrimSpace(searchAtom.Get()); q != "" {
 			// Search yielded nothing → offer to add the typed text as a task.
-			listBody = Div(css.Class("empty todo-nomatch"), Attr("data-testid", "todo-nomatch"),
-				P(css.Class("empty"), uistate.T("todo.noMatches")),
-				Button(css.Class("btn btn-primary btn-sm", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
-					Attr("data-testid", "todo-add-from-search"), OnClick(addFromSearch),
-					uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
-					Span(uistate.T("todo.addFromSearch", q))))
-		} else if linkAtom.Get() != uistate.TodoLinkAll || filterPrio.Get() != "" {
-			listBody = P(css.Class("empty"), uistate.T("todo.noMatches"))
+			listBody = Div(css.Class("todo-nomatch cf-reveal"), Attr("data-testid", "todo-nomatch"),
+				uiw.Callout(uiw.CalloutProps{
+					Tone: uiw.CalloutInfo,
+					Body: Text(uistate.T("todo.noMatches")),
+					Action: Button(css.Class("btn btn-primary btn-sm", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
+						Attr("data-testid", "todo-add-from-search"), OnClick(addFromSearch),
+						uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
+						Span(uistate.T("todo.addFromSearch", q))),
+				}),
+			)
+		} else if linkAtom.Get() != uistate.TodoLinkAll || filterPrio.Get() != "" || quickViewAtom.Get() != string(tasksort.QuickAll) {
+			listBody = uiw.Callout(uiw.CalloutProps{
+				Tone: uiw.CalloutInfo,
+				Body: Text(uistate.T("todo.noMatches")),
+			})
 		} else {
-			listBody = P(css.Class("empty"), uistate.T("todo.allDone"))
+			listBody = uiw.Callout(uiw.CalloutProps{
+				Tone: uiw.CalloutOK,
+				Body: Text(uistate.T("todo.allDone")),
+			})
 		}
 	default:
 		toggleCollapse := func(id string) { uistate.ToggleTodoCollapsed(id) }
@@ -968,25 +1120,16 @@ func todoListWidget(props todoListProps) ui.Node {
 		OnUndo:     undoBulk,
 	})
 
-	body := uiw.EntityListSection(uiw.EntityListSectionProps{
-		Title: uistate.T("todo.listTitle"),
-		Body: Fragment(
-			If(errMsg.Get() != "", P(css.Class("err"), Attr("role", "alert"), errMsg.Get())),
-			// C402: selection is opt-in — the bar is a small "Select several" button
-			// until you ask for it.
-			bulkBar,
-			// Committed/manual tasks lead. The pager belongs to this list.
-			listBody,
-			hiddenDoneNote,
-			bottomPager,
-			// Condition-triggered proposals (stale balances, review backlog, overspent
-			// budgets) now sit BELOW the user's own tasks, in a clearly-labeled section
-			// that starts collapsed — one-click Add/Dismiss, never silent creation.
-			ui.CreateElement(todoSuggestStrip, app),
+	return Div(css.Class("cf-stack"),
+		wrapTodoCard(uistate.T("todo.listTitle"), uistate.T("todoRedesign.listSub"),
+			Div(css.Class("cf-stack"),
+				errNode,
+				bulkBar,
+				listBody,
+				hiddenDoneNote,
+				bottomPager,
+			),
 		),
-	})
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "todo-list", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+		ui.CreateElement(todoSuggestStrip, app),
+	)
 }

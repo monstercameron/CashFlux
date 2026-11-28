@@ -110,11 +110,12 @@ func AddHost() uic.Node {
 			taskTitle = uistate.T("todo.subtaskTitle")
 		}
 		return uiw.FlipPanel(uiw.FlipPanelProps{
-			Title:    taskTitle,
-			Width:    uiw.FlipMediumW, // standard entity-add form
-			Height:   uiw.FlipMediumH,
-			NoFooter: true,
-			OnClose:  close,
+			Title:     taskTitle,
+			Width:     uiw.FlipLargeW,
+			Height:    uiw.FlipLargeH,
+			NoFooter:  true,
+			FlushBody: true,
+			OnClose:   close,
 			Back: uic.CreateElement(screens.TaskAddForm, screens.TaskAddFormProps{
 				OnDone: close, ParentID: taskParent.Get(), PresetDue: taskDue.Get(),
 				PresetTitle: taskSeed.Get().Title, PresetNotes: taskSeed.Get().Notes, PresetLinkType: taskSeed.Get().LinkType, PresetLinkID: taskSeed.Get().LinkID,

@@ -10,51 +10,179 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/todoview"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
+	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/widgetrender"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
+	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// Todo is the widgetized to-do surface — a thin SURFACE HOST like /budgets, /goals and
-// /accounts. It renders a fixed set of native widget specs through the shared
-// spec/render pipeline:
-//
-//   - todo-summary (Native): a done-of-total completion "loader" bar with Open / Overdue
-//     / Done figures inside it (hides itself when there are no tasks)
-//   - todo-toolbar (Native): the priority filter, the hide/show-done toggle, and Add task
-//   - todo-list    (Native): the parent/child task tree (or the first-run empty CTA)
+var (
+	capturedTodoView state.Atom[string]
+	todoViewCaptured bool
+)
+
+// SyncTodoView updates the live To-do display-mode atom from a router callback
+// or tab click so TodoHub re-renders cleanly while staying mounted under
+// ContentKey "/todo".
+func SyncTodoView(tab string) {
+	norm := todoview.NormalizeTodoTab(tab)
+	if todoViewCaptured && capturedTodoView.Get() != norm {
+		capturedTodoView.Set(norm)
+	}
+}
+
+func currentTodoLogicalPath() string {
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	return uistate.LogicalPath(loc.Get("pathname").String())
+}
+
+func liveTodoTab(atomVal string) string {
+	if tab, explicit := todoview.ParseTodoTabPath(currentTodoLogicalPath()); explicit {
+		return tab
+	}
+	return todoview.NormalizeTodoTab(atomVal)
+}
+
+func todoTabJob(tab string) string {
+	switch todoview.NormalizeTodoTab(tab) {
+	case todoview.TabBoard:
+		return uistate.T("todoRedesign.jobBoard")
+	case todoview.TabCalendar:
+		return uistate.T("todoRedesign.jobCalendar")
+	default:
+		return uistate.T("todoRedesign.jobList")
+	}
+}
+
+// Todo returns the top-level node for the /todo hub.
 func Todo() ui.Node {
+	return ui.CreateElement(todoHub)
+}
+
+type todoTabBodyProps struct {
+	App        *appstate.App
+	Tab        string
+	PanelClass string
+}
+
+// todoTabBody mounts the active List / Board / Calendar workspace inside the
+// shared directional TabPanel container under a per-tab key so switching views
+// replays the tokenized slide/fade transition cleanly while keeping the tab
+// strip, StatusHero, and command bar mounted above.
+func todoTabBody(props todoTabBodyProps) ui.Node {
+	return uiw.TabPanel(uiw.TabPanelProps{
+		Class:  props.PanelClass,
+		TestID: "todo-tab-panel",
+		Tab:    props.Tab,
+		Body:   ui.CreateElement(todoListWidget, todoListProps{App: props.App}),
+	})
+}
+
+// todoHub is the redesigned To-do surface: URL-driven sliding ui.TabStrip
+// (List / Board / Calendar), StatusHero + 3-node Pipeline, single-row command
+// strip, and a keyed directional TabPanel holding the active view.
+func todoHub() ui.Node {
 	app := appstate.Default
 	if app == nil {
 		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), uistate.T("common.notReady"))})
 	}
 	_ = uistate.UseDataRevision().Get()
+	viewAtom := uistate.UseTodoView()
+	capturedTodoView = viewAtom
+	todoViewCaptured = true
+	atomVal := viewAtom.Get()
 
-	// QA CF-28: an assistant "[Open it](/todo#taskID)" link (or any hash deep
-	// link) lands with the fragment in the URL — consume it once on mount into
-	// the deep-link flash so the target task is scrolled to and pulsed, instead
-	// of appearing unfocused somewhere in the sorted list.
+	// QA CF-28: consume any #taskID deep-link fragment once on mount so the
+	// target task scrolls into view and pulses.
 	ui.UseEffect(func() func() {
-		if hash := js.Global().Get("location").Get("hash").String(); len(hash) > 1 {
-			uistate.SetDeepLinkFocus(`[id="` + strings.TrimPrefix(hash, "#") + `"]`)
+		if loc := js.Global().Get("location"); loc.Truthy() {
+			if hash := loc.Get("hash").String(); len(hash) > 1 {
+				uistate.SetDeepLinkFocus(`[id="` + strings.TrimPrefix(hash, "#") + `"]`)
+			}
 		}
 		return nil
 	}, "todo-hash-focus")
 
-	rctx := widgetrender.RenderCtx{
-		App: app,
+	// Canonicalize bare /todo or unknown /todo/<slug> to /todo/list while
+	// preserving any #taskID hash fragment.
+	ui.UseEffect(todoview.DefaultTodoTabRedirect(currentTodoLogicalPath, func(path string) {
+		if loc := js.Global().Get("location"); loc.Truthy() {
+			if hash := loc.Get("hash").String(); len(hash) > 1 {
+				path += hash
+			}
+		}
+		uistate.NavigateTo(path)
+	}), "todo-default-tab-redirect")
+
+	selected := liveTodoTab(atomVal)
+
+	// Keep the shared todo:view atom aligned with direct URL loads (e.g. cold
+	// open of /todo/board or /todo/calendar) so toolbar and list widgets agree.
+	ui.UseEffect(func() func() {
+		if viewAtom.Get() != selected {
+			viewAtom.Set(selected)
+		}
+		return nil
+	}, selected)
+
+	prevTabRef := ui.UseRef("")
+	panelClassRef := ui.UseRef("cf-tab-panel is-enter-fade")
+	if prevTabRef.Get() != selected {
+		panelClassRef.Set(uiw.TabPanelClass(todoview.TabOrder, prevTabRef.Get(), selected))
+		prevTabRef.Set(selected)
 	}
 
-	specs := []domain.WidgetSpec{
-		todoNativeSpec("todo-summary"),
-		todoNativeSpec("todo-toolbar"),
-		todoNativeSpec("todo-list"),
-	}
+	tabBar := Div(css.Class("todo-hub-header"),
+		uiw.TabStrip(uiw.TabStripProps{
+			Label:      uistate.T("todo.viewLabel"),
+			Selected:   selected,
+			TestID:     "todo-tabs",
+			ClassParts: []any{"todo-tab-strip", tw.Mt2, tw.Pb2, tw.BorderB, tw.BorderLine},
+			OnSelect: func(value string) {
+				norm := todoview.NormalizeTodoTab(value)
+				if doc := js.Global().Get("document"); doc.Truthy() {
+					if main := doc.Call("getElementById", "main"); main.Truthy() && main.Get("scrollTop").Float() > 0 {
+						main.Set("scrollTop", 0)
+					}
+				}
+				if viewAtom.Get() != norm {
+					viewAtom.Set(norm)
+				}
+				if todoview.IsTodoPath(currentTodoLogicalPath()) {
+					uistate.NavigateTo(todoview.TodoTabPath(norm))
+				}
+			},
+			Options: []uiw.SegOption{
+				{Value: uistate.TodoViewList, Label: uistate.T("todo.viewList"), TestID: "todo-view-list"},
+				{Value: uistate.TodoViewBoard, Label: uistate.T("todo.viewBoard"), TestID: "todo-view-board"},
+				{Value: uistate.TodoViewCalendar, Label: uistate.T("todo.viewCalendar"), TestID: "todo-view-calendar"},
+			},
+		}),
+		P(css.Class("todo-tab-job"), Attr("data-testid", "todo-tab-job"),
+			todoTabJob(selected)),
+	)
 
-	return surfaceTiles(surfaceTilesProps{Class: "bento-todo", Specs: specs, Context: rctx})
+	return Div(css.Class("cf-tab-view cf-stack"), Attr("data-testid", "todo-hub"),
+		tabBar,
+		ui.CreateElement(todoSummaryWidget, todoSummaryProps{App: app}),
+		ui.CreateElement(todoToolbarWidget, todoToolbarProps{App: app, HideViewSwitch: true}),
+		WithKey(
+			ui.CreateElement(todoTabBody, todoTabBodyProps{
+				App:        app,
+				Tab:        selected,
+				PanelClass: panelClassRef.Get(),
+			}),
+			"todo-body-"+selected,
+		),
+	)
 }
 
 // init registers the to-do-surface widget bodies with the engine render registry.

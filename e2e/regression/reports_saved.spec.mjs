@@ -67,10 +67,10 @@ test.describe("reports: saved views", () => {
     // Saved views belong to the long-form report toolbar; Summary hides it.
     const summaryMode = app.getByTestId("rpta-mode-summary");
     const fullMode = app.getByTestId("rpta-mode-full");
-    await expect(summaryMode).toHaveAttribute("aria-pressed", "true");
-    await expect(fullMode).toHaveAttribute("aria-pressed", "false");
+    await expect(summaryMode).toHaveAttribute("aria-selected", "true");
+    await expect(fullMode).toHaveAttribute("aria-selected", "false");
     await fullMode.click();
-    await expect(fullMode).toHaveAttribute("aria-pressed", "true");
+    await expect(fullMode).toHaveAttribute("aria-selected", "true");
     const saved = app.getByTestId("reports-saved");
     await expect(saved).toBeVisible();
     // No saved views yet: only the Save affordance shows.

@@ -79,6 +79,10 @@ type FilterToolbarProps struct {
 	ClearAllLabel string
 	RemoveLabel   string // aria-label prefix for a chip's ✕
 
+	// Leading is an optional control placed before Search on the primary row
+	// (e.g. a quick-view lens switcher). Other callers retain the existing layout
+	// when it is nil.
+	Leading uic.Node
 	// SearchAddon is an optional control placed between Search and Filters on the
 	// primary row. Other callers retain the existing layout when it is nil.
 	SearchAddon uic.Node
@@ -324,6 +328,7 @@ func filterToolbar(props FilterToolbarProps) uic.Node {
 		// Row 2 holds the remaining actions, so the buttons never wrap into a ragged line.
 		Div(css.Class("filter-toolbar"),
 			Div(css.Class("filter-toolbar-primary"),
+				If(props.Leading != nil, props.Leading),
 				// The search box uses the shared .fctrl control style: a magnifier, a borderless input,
 				// and a clear button that shows only while a query is set.
 				Label(css.Class(searchCls),

@@ -177,7 +177,7 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 		askFlow += fmt.Sprintf("; biggest category %s at %s", nameOf(rows[0].CategoryID), fmtMinor(absMinor(rows[0].Amount)))
 	}
 	return rptaSection("rpta-02", "02", uistate.T("reports.moneyFlow"), "up", uistate.T("rpta.secFlowSub"), askFlow, Fragment(
-		If(len(moneyFlows) > 1, Div(css.Class("rpta-sankey"),
+		If(len(moneyFlows) > 1, Div(css.Class("rpta-inset-card", "rpta-sankey"),
 			rptaMoneyFlowSVG(moneyFlows, flowColors, flow.Income, fmtMinor, sankeyFactor, currency.Symbol(base)),
 			Div(css.Class("rpta-flow-key"),
 				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaSrcPalette[0]})), uistate.T("rpta.keySources")),
@@ -186,10 +186,10 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": "#4ea777"})), uistate.T("rpta.nodeSavings")),
 				Span(css.Class("rpta-flow-key-note"), uistate.T("rpta.keyWidth")),
 			))),
-		Div(css.Class("rpta-flow-side"),
-			Div(css.Class("rpta-subhead"), uistate.T("rpta.per100Head")),
-			per100Table,
-			ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "moneyflow-drill", From: as, To: ae}),
+		Div(css.Class("rpta-inset-card", "rpta-flow-side"),
+			rptaSub(uistate.T("rpta.per100Head"),
+				ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "moneyflow-drill", From: as, To: ae})),
+			Div(css.Class("rpta-table-wrap"), per100Table),
 		),
 	))
 
@@ -344,7 +344,8 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 		}
 		statsLine += uistate.T("reports.peakWeekday", d.String(), fmtMinor(weekday[d]))
 	}
-	// Spending-by-weekday mini bars: seven columns, the peak day toned warm.
+	// Spending-by-weekday bars: seven full-width columns, the peak day toned
+	// honest amber matching the legend copy.
 	var weekdayChart ui.Node = Fragment()
 	if peakDay, ok := reports.PeakWeekday(weekday); ok {
 		var maxWD int64
@@ -360,25 +361,87 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 			if maxWD > 0 {
 				pct = v * 100 / maxWD
 			}
-			if pct < 3 {
-				pct = 3
+			if pct < 4 {
+				pct = 4
 			}
 			wdCols = append(wdCols, Div(css.Class("rpta-wd-col"), Title(d.String()+": "+fmtMinor(v)),
 				Div(css.Class("rpta-wd-track"),
 					Div(ClassStr("rpta-wd-fill"+If2(d == peakDay, " rpta-wd-peak", "")), Style(map[string]string{"height": fmt.Sprintf("%d%%", pct)}))),
-				Span(css.Class("rpta-wd-day"), d.String()[:1]),
+				Span(ClassStr("rpta-wd-day"+If2(d == peakDay, " is-peak", "")), d.String()[:3]),
 			))
 		}
 		weekdayChart = Div(css.Class("rpta-weekday"), Attr("data-testid", "rpta-weekday"),
-			Div(css.Class("rpta-subhead"), uistate.T("rpta.weekdayHead")),
+			Div(css.Class("rpta-subrow"),
+				Span(css.Class("rpta-subhead"), uistate.T("rpta.weekdayHead")),
+				Span(css.Class("rpta-wd-peak-tag"), peakDay.String()[:3]+" · "+fmtMinor(weekday[peakDay])),
+			),
 			Div(css.Class("rpta-chart-body"),
 				Div(css.Class("rpta-yaxis", "rpta-yaxis-wd"), Attr("aria-hidden", "true"),
-					Span(rptaShortMoney(maxWD, sankeyFactor, currency.Symbol(base))), Span(currency.Symbol(base)+"0")),
+					Span(rptaShortMoney(maxWD, sankeyFactor, currency.Symbol(base))),
+					Span(rptaShortMoney(maxWD/2, sankeyFactor, currency.Symbol(base))),
+					Span(currency.Symbol(base)+"0")),
 				Div(css.Class("rpta-wd-bars"), Attr("role", "img"), Attr("aria-label", uistate.T("rpta.weekdayHead")), wdCols),
 			),
-			rptaChartLegend(accent, uistate.T("rpta.legendWeekday")),
+			rptaChartLegend(rptaToneWarn, uistate.T("rpta.legendWeekday")),
 		)
 	}
+	var rhythmBand ui.Node = Fragment()
+	if seasonLine != "" || statsLine != "" || weekdayChart != nil {
+		var insightItems []ui.Node
+		if seasonLine != "" {
+			insightItems = append(insightItems, Div(css.Class("rpta-rhythm-item"),
+				Span(css.Class("rpta-rhythm-label"), uistate.T("reportsRedesign.rhythmSeason")),
+				P(css.Class("rpta-rhythm-text"), Attr("data-testid", "rpta-seasonal"), seasonLine),
+			))
+		}
+		if statsLine != "" {
+			insightItems = append(insightItems, Div(css.Class("rpta-rhythm-item"),
+				Span(css.Class("rpta-rhythm-label"), uistate.T("reportsRedesign.rhythmCadence")),
+				P(css.Class("rpta-rhythm-text"), statsLine),
+			))
+		}
+		var insightCard ui.Node = Fragment()
+		if len(insightItems) > 0 {
+			insightCard = Div(css.Class("rpta-rhythm-card"),
+				Span(css.Class("rpta-subhead"), uistate.T("reportsRedesign.rhythmHead")),
+				Div(css.Class("rpta-rhythm-list"), insightItems),
+			)
+		}
+		rhythmBand = Div(css.Class("rpta-motion-rhythm"), insightCard, weekdayChart)
+	}
+
+	cashHeadline := fmtMinor(flow.Net())
+	cashTone := rptaToneFor(flow.Net())
+	srHeadline := fmt.Sprintf("%d%%", flow.SavingsRate())
+	srTone := "down"
+	if sr := flow.SavingsRate(); sr >= 15 {
+		srTone = "up"
+	} else if sr >= 5 {
+		srTone = "warn"
+	}
+	nwHeadline := ""
+	nwTone := ""
+	if len(nwSeries) > 0 {
+		nwHeadline = fmtMoney(nwSeries[len(nwSeries)-1])
+		if nwChange > 0 {
+			nwTone = "up"
+		} else if nwChange < 0 {
+			nwTone = "down"
+		}
+	}
+	creditHeadline := ""
+	creditTone := "down"
+	if n := len(creditSeries); n > 0 {
+		last := creditSeries[n-1]
+		creditHeadline = fmt.Sprintf("%d / 100", last)
+		if last >= 70 {
+			creditTone = "up"
+		} else if last >= 40 {
+			creditTone = "warn"
+		}
+	}
+	_ = accent
+
 	askMotion := seasonLine + " " + statsLine
 	if len(creditSeries) > 0 {
 		askMotion += fmt.Sprintf(" Credit proxy score ended at %d/100.", creditSeries[len(creditSeries)-1])
@@ -387,30 +450,39 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 		askMotion += fmt.Sprintf(" %d months were in the red.", monthsRed)
 	}
 	return rptaSection("rpta-03", "03", uistate.T("rpta.secMotion"), "neutral", uistate.T("rpta.secMotionSub"), askMotion, Fragment(
-		Table(css.Class("rpta-table", "rpta-months"), Attr("data-testid", "rpta-months"),
-			Thead(Tr(Th(uistate.T("rpta.colMonth")), Th(uistate.T("dashboard.income")), Th(uistate.T("dashboard.spending")), Th(uistate.T("reports.net")), Th(uistate.T("rpta.colKeptPct")))),
-			Tbody(monthRows),
+		Div(css.Class("rpta-table-wrap"),
+			Table(css.Class("rpta-table", "rpta-months"), Attr("data-testid", "rpta-months"),
+				Thead(Tr(Th(uistate.T("rpta.colMonth")), Th(uistate.T("dashboard.income")), Th(uistate.T("dashboard.spending")), Th(uistate.T("reports.net")), Th(uistate.T("rpta.colKeptPct")))),
+				Tbody(monthRows),
+			),
 		),
-		If(seasonLine != "", P(css.Class("rpta-muted"), Attr("data-testid", "rpta-seasonal"), seasonLine)),
-		If(statsLine != "", P(css.Class("rpta-muted"), statsLine)),
-		weekdayChart,
+		rhythmBand,
 		Div(css.Class("rpta-charts3"),
-			If(len(netSeries) >= 2, rptaTrendChart(uistate.T("dashboard.cashFlow"), cashStroke, uistate.T("rpta.legendCash"),
+			If(len(netSeries) >= 2, rptaTrendChart(
+				uistate.T("dashboard.cashFlow"), cashHeadline, cashTone, uistate.T("reportsRedesign.cashChartNote"),
+				cashStroke, uistate.T("rpta.legendCash"),
 				rptaSrcLink("nav.transactions", "/transactions"),
 				axisMoney(seriesMax(netSeries)), axisMoney(seriesMid(netSeries)), axisMoney(seriesMin(netSeries)),
-				uiw.AreaChart(uiw.AreaChartProps{Values: netSeries, Stroke: cashStroke, GradientID: "rpta-net", Label: uistate.T("dashboard.cashFlow"), Labels: monthLabels, ValueLabels: moneyVL(netSeries)}))),
-			If(len(srSeries) >= 2, rptaTrendChart(uistate.T("reports.savingsTrend"), srStroke, uistate.T("rpta.legendSR"),
+				uiw.AreaChart(uiw.AreaChartProps{Values: netSeries, Width: 460, Height: 148, ZeroLine: true, Stroke: cashStroke, GradientID: "rpta-net", Label: uistate.T("dashboard.cashFlow"), Labels: monthLabels, ValueLabels: moneyVL(netSeries)}))),
+			If(len(srSeries) >= 2, rptaTrendChart(
+				uistate.T("reports.savingsTrend"), srHeadline, srTone, uistate.T("reportsRedesign.srChartNote"),
+				srStroke, uistate.T("rpta.legendSR"),
 				rptaSrcLink("nav.health", "/health"),
 				axisPct(seriesMax(srSeries)), axisPct(seriesMid(srSeries)), axisPct(seriesMin(srSeries)),
-				uiw.AreaChart(uiw.AreaChartProps{Values: srSeries, Stroke: srStroke, GradientID: "rpta-sr", Label: uistate.T("reports.savingsTrend"), Labels: monthLabels, ValueLabels: pctVL(srSeries)}))),
-			If(len(nwFloat) >= 2, rptaTrendChart(uistate.T("dashboard.netWorth"), nwStroke, uistate.T("rpta.legendNW"),
+				uiw.AreaChart(uiw.AreaChartProps{Values: srSeries, Width: 460, Height: 148, ZeroLine: true, Stroke: srStroke, GradientID: "rpta-sr", Label: uistate.T("reports.savingsTrend"), Labels: monthLabels, ValueLabels: pctVL(srSeries)}))),
+			If(len(nwFloat) >= 2, rptaTrendChart(
+				uistate.T("dashboard.netWorth"), nwHeadline, nwTone, uistate.T("reportsRedesign.nwChartNote"),
+				nwStroke, uistate.T("rpta.legendNW"),
 				rptaSrcLink("nav.netWorth", "/networth"),
 				axisMoney(seriesMax(nwFloat)), axisMoney(seriesMid(nwFloat)), axisMoney(seriesMin(nwFloat)),
-				uiw.AreaChart(uiw.AreaChartProps{Values: nwFloat, Stroke: nwStroke, GradientID: "rpta-nw", Label: uistate.T("dashboard.netWorth"), Labels: monthLabels, ValueLabels: moneyVL(nwFloat)}))),
-			If(len(creditSeries) >= 2, Div(Attr("data-testid", "rpta-credit-chart"), rptaTrendChart(uistate.T("detail6.creditScoreLabel"), creditStroke, uistate.T("rpta.legendCredit"),
+				uiw.AreaChart(uiw.AreaChartProps{Values: nwFloat, Width: 460, Height: 148, Stroke: nwStroke, GradientID: "rpta-nw", Label: uistate.T("dashboard.netWorth"), Labels: monthLabels, ValueLabels: moneyVL(nwFloat)}))),
+			If(len(creditSeries) >= 2, rptaTrendChart(
+				uistate.T("reportsRedesign.creditChartTitle"), creditHeadline, creditTone, uistate.T("reportsRedesign.creditChartNote"),
+				creditStroke, uistate.T("rpta.legendCredit"),
 				rptaSrcLink("nav.credit", "/credit"),
 				fmt.Sprintf("%d", int(seriesMax(creditFloat))), fmt.Sprintf("%d", int(seriesMid(creditFloat))), fmt.Sprintf("%d", int(seriesMin(creditFloat))),
-				uiw.AreaChart(uiw.AreaChartProps{Values: creditFloat, Stroke: creditStroke, GradientID: "rpta-credit", Label: uistate.T("detail6.creditScoreLabel"), Labels: monthLabels, ValueLabels: pctlessVL(creditFloat)})))),
+				uiw.AreaChart(uiw.AreaChartProps{Values: creditFloat, Width: 460, Height: 148, Stroke: creditStroke, GradientID: "rpta-credit", Label: uistate.T("detail6.creditScoreLabel"), Labels: monthLabels, ValueLabels: pctlessVL(creditFloat)}),
+				Attr("data-testid", "rpta-credit-chart"))),
 		),
 	))
 
@@ -515,24 +587,31 @@ func reportCategoriesSection(p reportCategoriesProps) ui.Node {
 	)
 	return rptaSectionWithAction("rpta-04", "04", uistate.T("rpta.secCats"), "neutral", uistate.T("rpta.secCatsSub"), narrative, catActions, Fragment(
 		P(css.Class("rpta-narrative", tw.FontDisplay), narrative),
-		Div(css.Class("rpta-hist-scale"), uistate.T("rpta.histScale", fmtMinor(maxCat))),
-		Div(css.Class("rpta-hist"), Attr("data-testid", "rpta-cat-hist"), catHist),
-		If(len(tagNodes) > 0, Fragment(
+		Div(css.Class("rpta-inset-card", "rpta-hist-card"),
+			Div(css.Class("rpta-subrow"),
+				Span(css.Class("rpta-subhead"), uistate.T("reportsRedesign.catsHead")),
+				Span(css.Class("rpta-hist-scale"), uistate.T("rpta.histScale", fmtMinor(maxCat))),
+			),
+			Div(css.Class("rpta-hist"), Attr("data-testid", "rpta-cat-hist"), catHist),
+		),
+		If(len(tagNodes) > 0, Div(css.Class("rpta-inset-card", "rpta-hist-card"),
 			rptaSubG("↘", "down", uistate.T("rpta.byTag"), ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "tags-drill", From: as, To: ae})),
 			Div(css.Class("rpta-hist-scale"), uistate.T("rpta.histScaleSame")),
 			Div(css.Class("rpta-hist"), tagNodes),
 			P(css.Class("rpta-muted", "rpta-tag-note"), uistate.T("rpta.tagOverlapNote")))),
-		Details(css.Class("rpta-zeroed"), Attr("data-testid", "rpta-cat-table"),
+		Details(css.Class("rpta-zeroed", "rpta-fold-card"), Attr("data-testid", "rpta-cat-table"),
 			Summary(uistate.T("rpta.histTableFold")),
-			Div(css.Class("rpta-cat-head"),
-				Span(css.Class("rpta-cat-h-name"), uistate.T("reports.viewCategories")),
-				Span(css.Class("rpta-cat-h"), uistate.T("rpta.colYear")),
-				Span(css.Class("rpta-cat-h"), uistate.T("rpta.colPerMonth")),
-				Span(css.Class("rpta-cat-h", "rpta-cat-h-spark"), uistate.T("rpta.colTrend")),
-				Span(css.Class("rpta-cat-h"), uistate.T("rpta.colVsPrior")),
-				Span(css.Class("rpta-cat-h"), uistate.T("rpta.colShare")),
+			Div(css.Class("rpta-table-wrap"),
+				Div(css.Class("rpta-cat-head"),
+					Span(css.Class("rpta-cat-h-name"), uistate.T("reports.viewCategories")),
+					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colYear")),
+					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colPerMonth")),
+					Span(css.Class("rpta-cat-h", "rpta-cat-h-spark"), uistate.T("rpta.colTrend")),
+					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colVsPrior")),
+					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colShare")),
+				),
+				Div(css.Class("rpta-cat-rows"), catRows),
 			),
-			Div(css.Class("rpta-cat-rows"), catRows),
 			If(len(zeroCatRows) > 0, Details(css.Class("rpta-zeroed"), Attr("data-testid", "reports-zeroed"),
 				Summary(uistate.T("reports.zeroedSummary", len(zeroCatRows))),
 				Div(css.Class("rpta-cat-rows"), zeroCatRows))),
@@ -650,19 +729,27 @@ func reportWhereSection(p reportWhereProps) ui.Node {
 	}
 	return rptaSection("rpta-05", "05", uistate.T("rpta.secWhere"), "neutral", uistate.T("rpta.secWhereSub"), askWhere, Fragment(Div(css.Class("rpta-cols2"),
 		Div(css.Class("rpta-col"),
-			rptaSubG("↘", "down", uistate.T("reports.topPayees"), ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "payees-drill", From: as, To: ae, ExpenseOnly: true})),
-			listRows(payeeNodes),
-			rptaSubG("↗", "up", uistate.T("reports.biggestDeposits"), nil),
-			listRows(depositNodes),
-			If(len(p.Members) >= 2 && len(memberNodes) > 0, Fragment(
+			Div(css.Class("rpta-inset-card", "rpta-list-card"),
+				rptaSubG("↘", "down", uistate.T("reports.topPayees"), ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "payees-drill", From: as, To: ae, ExpenseOnly: true})),
+				listRows(payeeNodes),
+			),
+			Div(css.Class("rpta-inset-card", "rpta-list-card"),
+				rptaSubG("↗", "up", uistate.T("reports.biggestDeposits"), nil),
+				listRows(depositNodes),
+			),
+			If(len(p.Members) >= 2 && len(memberNodes) > 0, Div(css.Class("rpta-inset-card", "rpta-list-card"),
 				rptaSubG("↘", "down", uistate.T("reports.byMember"), nil),
 				listRows(memberNodes))),
 		),
 		Div(css.Class("rpta-col"),
-			rptaSubG("↘", "down", uistate.T("reports.biggestExpenses"), ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "expenses-drill", From: as, To: ae, ExpenseOnly: true})),
-			listRows(largestNodes),
-			rptaSubG("↗", "up", uistate.T("reports.incomeBySource"), ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "income-drill", From: as, To: ae, IncomeOnly: true})),
-			listRows(srcNodes),
+			Div(css.Class("rpta-inset-card", "rpta-list-card"),
+				rptaSubG("↘", "down", uistate.T("reports.biggestExpenses"), ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "expenses-drill", From: as, To: ae, ExpenseOnly: true})),
+				listRows(largestNodes),
+			),
+			Div(css.Class("rpta-inset-card", "rpta-list-card"),
+				rptaSubG("↗", "up", uistate.T("reports.incomeBySource"), ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "income-drill", From: as, To: ae, IncomeOnly: true})),
+				listRows(srcNodes),
+			),
 		),
 	)))
 
