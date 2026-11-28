@@ -121,10 +121,23 @@ export async function nav(page, route) {
     history.pushState({}, "", r);
     dispatchEvent(new PopStateEvent("popstate"));
   }, route);
-  const sel = `#main[data-route="${route}"]`;
+  const alias = ROUTE_ALIASES[route];
+  // An alias mounts the same hub as its owner, so data-route alone cannot show
+  // the switch happened. The app rewrites the URL to the canonical tab path once
+  // the alias has mounted; wait for that first.
+  if (alias) await page.waitForFunction((p) => location.pathname === p, alias.canonical);
+  const mounted = alias ? alias.dataRoute : route;
+  const sel = `#main[data-route="${mounted}"]`;
   await expect(page.locator(sel).first()).toBeVisible();
-  await navSettled(page, route);
+  await navSettled(page, mounted);
 }
+
+// ROUTE_ALIASES are legacy URLs that open a tab of a hub: the hub owns
+// data-route and the address bar moves to the tab's canonical path.
+const ROUTE_ALIASES = {
+  "/insights": { dataRoute: "/assistant", canonical: "/assistant/insights" },
+  "/smart": { dataRoute: "/assistant", canonical: "/assistant/automations" },
+};
 
 // navSettled waits for a screen that defers below-the-fold sections past its first
 // paint (useAfterSettle) to have finished filling them in. Such a screen advertises
