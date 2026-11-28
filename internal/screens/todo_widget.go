@@ -62,10 +62,18 @@ func todoTabJob(tab string) string {
 	}
 }
 
-// Todo returns the top-level node for the /todo hub.
+// Todo returns the top-level node for the /todo hub. The readiness check lives
+// here, outside the hub component, so todoHub registers the same hooks on every
+// render.
 func Todo() ui.Node {
-	return ui.CreateElement(todoHub)
+	app := appstate.Default
+	if app == nil {
+		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), uistate.T("common.notReady"))})
+	}
+	return ui.CreateElement(todoHub, todoHubProps{App: app})
 }
+
+type todoHubProps struct{ App *appstate.App }
 
 type todoTabBodyProps struct {
 	App        *appstate.App
@@ -89,11 +97,8 @@ func todoTabBody(props todoTabBodyProps) ui.Node {
 // todoHub is the redesigned To-do surface: URL-driven sliding ui.TabStrip
 // (List / Board / Calendar), StatusHero + 3-node Pipeline, single-row command
 // strip, and a keyed directional TabPanel holding the active view.
-func todoHub() ui.Node {
-	app := appstate.Default
-	if app == nil {
-		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), uistate.T("common.notReady"))})
-	}
+func todoHub(props todoHubProps) ui.Node {
+	app := props.App
 	_ = uistate.UseDataRevision().Get()
 	viewAtom := uistate.UseTodoView()
 	capturedTodoView = viewAtom

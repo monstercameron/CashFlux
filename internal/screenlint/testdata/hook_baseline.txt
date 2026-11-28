@@ -94,8 +94,6 @@ screens/networth_drill.go:nwsDrillRow
 screens/networth_page.go:NetWorth
 screens/notifications.go:notifyRow
 screens/notifications_history.go:notifHistoryRow
-screens/notifications_tiles.go:notifSummaryWidget
-screens/notifications_tiles.go:notifUndoBar
 screens/notifications_widget.go:NotificationCenter
 screens/payday_preflight.go:paydayPreflightCard
 screens/payeealias_section.go:payeeAliasSection
@@ -158,7 +156,6 @@ screens/todo_board.go:BoardCard
 screens/todo_bulk.go:todoBulkBar
 screens/todo_tiles.go:todoListWidget
 screens/todo_tiles.go:todoToolbarWidget
-screens/todo_widget.go:Todo
 screens/transfer_leak.go:transferLeakNotice
 screens/transfer_review.go:TransferReviewBody
 screens/widget_builder.go:vbInspector

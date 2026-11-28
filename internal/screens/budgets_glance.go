@@ -83,12 +83,15 @@ func budgetGlanceRow(props budgetGlanceRowProps) ui.Node {
 		}
 		props.OnDrill(props.Status, drillScope, props.PeriodFrom, props.PeriodTo)
 	}))
+	// Event props are built here, above the error-row return, so their position
+	// in the render never depends on which row shape is drawn.
+	onEdit, onDrill := OnClick(openEdit), OnClick(drill)
 
 	rowCls := "budget-glance-row is-" + string(row.Tone)
 	if row.HasError {
 		return Div(ClassStr(rowCls), Attr("role", "row"), Attr("data-testid", "budget-glance-row-"+row.ID),
 			Button(css.Class("budget-glance-name-btn"), Type("button"), Attr("role", "cell"),
-				Title(uistate.T("budgetsGlance.actionEditTitle", row.Title)), OnClick(openEdit),
+				Title(uistate.T("budgetsGlance.actionEditTitle", row.Title)), onEdit,
 				Span(ClassStr("budget-glance-dot is-"+string(row.Tone)), Attr("aria-hidden", "true")),
 				Span(css.Class("budget-glance-name"), row.Title),
 			),
@@ -100,7 +103,7 @@ func budgetGlanceRow(props budgetGlanceRowProps) ui.Node {
 			Div(css.Class("budget-glance-act"), Attr("role", "cell"),
 				Button(css.Class("icon-btn budget-glance-iconbtn"), Type("button"),
 					Attr("aria-label", uistate.T("budgetsGlance.actionEditTitle", row.Title)),
-					Title(uistate.T("budgetsGlance.actionEditTitle", row.Title)), OnClick(openEdit),
+					Title(uistate.T("budgetsGlance.actionEditTitle", row.Title)), onEdit,
 					uiw.Icon(icon.Pencil, css.Class(tw.ShrinkO, tw.W35, tw.H35))),
 			),
 		)
@@ -122,7 +125,7 @@ func budgetGlanceRow(props budgetGlanceRowProps) ui.Node {
 
 	return Div(ClassStr(rowCls), Attr("role", "row"), Attr("data-testid", "budget-glance-row-"+row.ID),
 		Button(css.Class("budget-glance-name-btn"), Type("button"), Attr("role", "cell"),
-			Title(uistate.T("budgetsGlance.actionEditTitle", row.Title)), OnClick(openEdit),
+			Title(uistate.T("budgetsGlance.actionEditTitle", row.Title)), onEdit,
 			Span(ClassStr("budget-glance-dot is-"+string(row.Tone)), Attr("aria-hidden", "true")),
 			Span(css.Class("budget-glance-name"), row.Title),
 		),
@@ -146,12 +149,12 @@ func budgetGlanceRow(props budgetGlanceRowProps) ui.Node {
 			If(canDrill, Button(css.Class("icon-btn budget-glance-iconbtn"), Type("button"),
 				Attr("data-testid", "budget-glance-txns-"+row.ID),
 				Attr("aria-label", uistate.T("budgetsGlance.actionTxnsTitle", row.Title)),
-				Title(uistate.T("budgetsGlance.actionTxnsTitle", row.Title)), OnClick(drill),
+				Title(uistate.T("budgetsGlance.actionTxnsTitle", row.Title)), onDrill,
 				uiw.Icon(icon.Receipt, css.Class(tw.ShrinkO, tw.W35, tw.H35)))),
 			Button(css.Class("icon-btn budget-glance-iconbtn"), Type("button"),
 				Attr("data-testid", "budget-glance-edit-"+row.ID),
 				Attr("aria-label", uistate.T("budgetsGlance.actionEditTitle", row.Title)),
-				Title(uistate.T("budgetsGlance.actionEditTitle", row.Title)), OnClick(openEdit),
+				Title(uistate.T("budgetsGlance.actionEditTitle", row.Title)), onEdit,
 				uiw.Icon(icon.Pencil, css.Class(tw.ShrinkO, tw.W35, tw.H35))),
 		),
 	)

@@ -1,3 +1,7 @@
+## 2026-11-28 — Return CI to green (v1.19.151)
+
+- **Hook order:** the 11-28 redesigns built event props after early returns in `budgetGlanceRow` and `budgetHealthFilterBar`, and `todoHub` returned before its first hook. Event props are now built above the branches, the To-do readiness check moved into `Todo()`, and three stale baseline entries are gone.
+
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 
 Completed the full `/accounts` redesign bottom-up (pure-Go models + unit tests → persisted state → thin UI → zero-hex token stylesheet) aligned to the shared `--gap-panel: 16px` / `--gap-item: 10px` spacing standard:

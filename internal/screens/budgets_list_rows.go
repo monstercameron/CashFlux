@@ -198,12 +198,16 @@ func budgetHealthFilterBar(props budgetHealthFilterBarProps) ui.Node {
 		}
 	}))
 
+	onAll, onAttention := OnClick(selectAll), OnClick(selectAttn)
+	onOver, onOnTrack := OnClick(selectOver), OnClick(selectOK)
+	onGlance := OnClick(toggleGlance)
+
 	summary := budgetview.BuildHeroSummary(props.Statuses, 0, 0, 0, false, false)
 	if summary.Total == 0 {
 		return Fragment()
 	}
 	active := budgetview.NormalizeHealthFilter(props.Active)
-	pill := func(id, label, tone string, count int, isOn bool, handler ui.Handler) ui.Node {
+	pill := func(id, label, tone string, count int, isOn bool, onClick PropOption) ui.Node {
 		cls := "bud-filter-pill"
 		if isOn {
 			cls += " is-on"
@@ -214,7 +218,7 @@ func budgetHealthFilterBar(props budgetHealthFilterBarProps) ui.Node {
 		return Button(ClassStr(cls), Type("button"),
 			Attr("data-testid", id),
 			Attr("aria-pressed", ariaBool(isOn)),
-			OnClick(handler),
+			onClick,
 			Span(label),
 			Span(css.Class("bud-filter-count"), strconv.Itoa(count)),
 		)
@@ -224,10 +228,10 @@ func budgetHealthFilterBar(props budgetHealthFilterBarProps) ui.Node {
 		filterCluster = Div(css.Class("bud-filter-left"),
 			Span(css.Class("bud-filter-label"), uistate.T("budgetsGlance.filterLabel")),
 			Div(css.Class("bud-filter-group"), Attr("role", "group"), Attr("aria-label", uistate.T("budgetsGlance.filterAria")),
-				pill("budgets-filter-all", uistate.T("budgetsGlance.filterAll"), "", summary.Total, active == budgetview.FilterAll, selectAll),
-				If(summary.NeedsAttention > 0, pill("budgets-filter-attention", uistate.T("budgetsGlance.filterAttention"), "warn", summary.NeedsAttention, active == budgetview.FilterNeedsAttention, selectAttn)),
-				If(summary.OverBudget > 0, pill("budgets-filter-over", uistate.T("budgetsGlance.filterOver"), "danger", summary.OverBudget, active == budgetview.FilterOver, selectOver)),
-				pill("budgets-filter-ontrack", uistate.T("budgetsGlance.filterOnTrack"), "up", summary.OnTrack, active == budgetview.FilterOnTrack, selectOK),
+				pill("budgets-filter-all", uistate.T("budgetsGlance.filterAll"), "", summary.Total, active == budgetview.FilterAll, onAll),
+				If(summary.NeedsAttention > 0, pill("budgets-filter-attention", uistate.T("budgetsGlance.filterAttention"), "warn", summary.NeedsAttention, active == budgetview.FilterNeedsAttention, onAttention)),
+				If(summary.OverBudget > 0, pill("budgets-filter-over", uistate.T("budgetsGlance.filterOver"), "danger", summary.OverBudget, active == budgetview.FilterOver, onOver)),
+				pill("budgets-filter-ontrack", uistate.T("budgetsGlance.filterOnTrack"), "up", summary.OnTrack, active == budgetview.FilterOnTrack, onOnTrack),
 			),
 		)
 	}
@@ -239,7 +243,7 @@ func budgetHealthFilterBar(props budgetHealthFilterBarProps) ui.Node {
 		Attr("data-testid", "budgets-glance-toggle"),
 		Attr("aria-pressed", ariaBool(props.Glance)),
 		Title(uistate.T("budgetsGlance.glanceToggleTitle")),
-		OnClick(toggleGlance),
+		onGlance,
 		uiw.Icon(icon.Reports, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
 		Span(uistate.T("budgetsGlance.glanceToggle")),
 	)
