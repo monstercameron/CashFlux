@@ -22,3 +22,17 @@ func TestR10WCategoryAndSubmenuStyles(t *testing.T) {
 		}
 	}
 }
+
+// A capped overflow menu scrolls, so a submenu left floating beside it is clipped
+// and cannot be clicked. The inline rule has to follow the side-placement rule,
+// which has the same specificity.
+func TestCappedMenusOpenSubmenusInline(t *testing.T) {
+	resetSheet()
+	registerR10W()
+	css := Build()
+	side := strings.Index(css, ".add-menu.open-left .add-submenu{")
+	inline := strings.Index(css, ".add-menu.is-capped .add-submenu{position:static;")
+	if side < 0 || inline < 0 || inline < side {
+		t.Fatalf("inline submenu rule at %d, side rule at %d; want both, inline last", inline, side)
+	}
+}

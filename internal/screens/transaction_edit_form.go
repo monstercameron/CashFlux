@@ -472,6 +472,7 @@ func (s txnEditState) toolActions() (func(), func(), func(), func(), func()) {
 	createRuleAction := func() {
 		phrase := txnform.Phrase(s.txn)
 		uistate.SetRuleDraft(phrase, s.txn.CategoryID)
+		txnLeaveEditorForRules(s.txn.ID)
 		if s.props.OnDone != nil {
 			s.props.OnDone()
 		}
@@ -499,6 +500,7 @@ func (s txnEditState) alwaysRule() {
 	// This action historically falls back after trimming the payee.
 	uistate.SetRuleDraft(txnform.RulePhrase(target), target.CategoryID)
 	s.simState.Set(nil)
+	txnLeaveEditorForRules(s.txn.ID)
 	s.done()
 	router.Navigate(uistate.RoutePath("/rules"))
 }

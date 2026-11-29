@@ -322,8 +322,10 @@ func dtHeader(props dtHeaderProps) ui.Node {
 	if props.Sorting {
 		caretIcon = Span(css.Class("dt-spin dt-spin-sm"), Attr("aria-hidden", "true"))
 	}
+	// The label has its own element. A button that holds it as bare text loses the text in the
+	// browser when the caret or spinner joins it, leaving the sorted column unnamed.
 	args = append(args, Attr("aria-sort", ariaSort),
-		Button(css.Class("th-sort"), Type("button"), onClick, c.Label, caretIcon))
+		Button(css.Class("th-sort"), Type("button"), onClick, Span(css.Class("th-label"), c.Label), caretIcon))
 	return Th(args...)
 }
 

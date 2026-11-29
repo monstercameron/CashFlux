@@ -42,6 +42,7 @@ and every commit updates this file under `Unreleased`.
 - The device-erasure audit now identifies retained workspace, queue, file, credential, and key records that the current “Erase everything” action does not remove, with acceptance criteria for a truthful full erase.
 
 ### Fixed
+- Transactions keep the chosen period across a quick reload, sort transfers by their shown amount, undo a bulk confirm in one step, keep the pager steady, offer a way back from rule creation, show column titles and the link submenu, and fit tablet widths.
 - Attaching a document to an account no longer freezes the page, and stored documents can be opened.
 - The admin console keeps the recovery code and open panels on screen, and a rename is no longer overwritten by data that loads late.
 - Sync no longer sticks on "Syncing" with sample data, keeps the account-mismatch choice visible, re-pulls changes that arrive mid-pull, stops in a replaced tab, starts after an access-code sign-in, and shows the unreadable-data notice.

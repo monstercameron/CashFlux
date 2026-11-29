@@ -48,6 +48,16 @@ func registerR10W() {
 		left("auto"),
 		right("calc(100% - 2px)"),
 	)
+	// A height-capped menu scrolls, and that clips a panel drawn beside it, so there the
+	// submenu opens inline under its entry.
+	rule(".add-menu.is-capped .add-submenu",
+		position("static"),
+		minWidth("0"),
+		maxWidth("none"),
+		maxHeight("none"),
+		overflowY("visible"),
+		boxShadow("none"),
+	)
 	rule(".add-submenu .add-item",
 		width("100%"),
 		whiteSpace("normal"),

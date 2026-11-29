@@ -6,6 +6,7 @@ package screens
 
 import (
 	"strings"
+	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -29,6 +30,16 @@ func txnLeaveForRow(to, txnID string) {
 		Label: txnWorkingSetLabel(uistate.CurrentTxFilter()),
 		TxnID: txnID,
 	})
+}
+
+// txnLeaveEditorForRules records the way back to the ledger when the editor on
+// its way to Rules was opened over the ledger. The editor also opens from other
+// pages, where a crumb naming Transactions would point somewhere the user never was.
+func txnLeaveEditorForRules(txnID string) {
+	location := js.Global().Get("location")
+	if location.Truthy() && location.Get("pathname").String() == uistate.RoutePath("/transactions") {
+		txnLeaveForRow("/rules", txnID)
+	}
 }
 
 // txnWorkingSetLabel describes the ledger's current working set in a few words.

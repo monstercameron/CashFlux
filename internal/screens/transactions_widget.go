@@ -226,6 +226,11 @@ func setTxFilterOn(atom state.Atom[uistate.TxFilter], mut func(*uistate.TxFilter
 	nf = nf.ResetPageIfScopeChanged(prev).Normalize()
 	atom.Set(nf)
 	uistate.PersistTxFilter(nf)
+	// The autosave ticker is seconds away, and a reload before it would bring back
+	// the previous period.
+	if txnfilter.PeriodChanged(prev, nf) {
+		uistate.RequestPersist()
+	}
 }
 
 // txnReceiptPreviewOverlay renders the receipt preview modal (L29) while the shared

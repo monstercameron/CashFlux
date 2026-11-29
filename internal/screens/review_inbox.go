@@ -84,12 +84,21 @@ func commitReviewAssignments(app *appstate.App, assignments map[string]string, d
 		return 0
 	}
 	label := uistate.T("review.bulkApplied", len(updates))
-	err := CommitUndoable(app, label, ids, func() error { return app.PutTransactionsAtomic(updates) }, func(err error) {
+	// The learned choices are recorded inside the write, so they share the batch's
+	// undo point. Recorded after the save, they became a second point on top of it,
+	// and the first Undo took back only the memory while the charges stayed filed.
+	write := func() error {
+		if err := app.PutTransactionsAtomic(updates); err != nil {
+			return err
+		}
+		for _, txn := range updates {
+			rememberReviewChoice(txn, txn.CategoryID)
+		}
+		return nil
+	}
+	err := CommitUndoable(app, label, ids, write, func(err error) {
 		if appstate.Default == app {
 			if err == nil {
-				for _, txn := range updates {
-					rememberReviewChoice(txn, txn.CategoryID)
-				}
 				if len(updates) < len(assignments) {
 					uistate.PostNotice(uistate.T("review.wroteFewer", len(updates), len(assignments)), false)
 				}

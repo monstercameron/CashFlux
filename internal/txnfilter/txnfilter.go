@@ -328,6 +328,13 @@ func ScopeChanged(prev, next Criteria) bool {
 	return a != b
 }
 
+// PeriodChanged reports whether two criteria name a different period: other date
+// bounds, or the same bounds under another preset. The UI saves such a change at
+// once, because a period the user picked has to be there after a reload.
+func PeriodChanged(prev, next Criteria) bool {
+	return prev.From != next.From || prev.To != next.To || prev.PeriodPreset != next.PeriodPreset
+}
+
 // ResetPageIfScopeChanged returns c with Page reset to 1 when its filter/sort
 // scope differs from prev, so a new result set/order starts at the first page.
 func (c Criteria) ResetPageIfScopeChanged(prev Criteria) Criteria {
@@ -1006,6 +1013,21 @@ func emptySortValue(t domain.Transaction, key string) bool {
 	}
 }
 
+// displayedAmount is the figure the ledger prints for a transaction, in minor
+// units. A transfer is printed as a neutral, unsigned amount whichever leg the
+// row carries, so it orders as one; ordering it by the leg's sign would drop it
+// among the expenses it does not look like.
+func displayedAmount(t domain.Transaction) int64 {
+	if !t.IsTransfer() {
+		return t.Amount.Amount
+	}
+	magnitude, err := money.Abs(t.Amount.Amount)
+	if err != nil {
+		return math.MaxInt64
+	}
+	return magnitude
+}
+
 // compare orders two transactions by the given key in ascending sense, returning
 // -1, 0, or 1. Direction is applied by the caller.
 func compare(a, b domain.Transaction, key string, l Labels) int {
@@ -1029,7 +1051,7 @@ func compare(a, b domain.Transaction, key string, l Labels) int {
 		// multi-currency ledger orders by number-of-minor-units rather than by
 		// converted value. Fixing that needs the FX table and the base currency,
 		// which compare has no access to.
-		switch x, y := a.Amount.Amount, b.Amount.Amount; {
+		switch x, y := displayedAmount(a), displayedAmount(b); {
 		case x < y:
 			return -1
 		case x > y:

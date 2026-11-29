@@ -11,6 +11,7 @@
 - **Sync status:** fixed the sample-data, rebind, superseded-tab, repeat-pull, access-code and connection-test cases, each with a test.
 - **Admin console:** background reloads no longer replace form state or one-time codes.
 - **Account documents:** the attach path no longer blocks the page, and blob-backed documents get an Open action.
+- **Ledger:** seven fixes found by the browser suite, with native or wasm tests.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 

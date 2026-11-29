@@ -251,12 +251,15 @@ func placeOverflowMenu(wrapID string, setPlacement func(string)) {
 	if openUp {
 		available = wrapRect.Get("top").Float() - boundaryTop - menuGap
 	}
+	placement := menuPlacementClass(openLeft, openUp)
 	// When the menu does not fit, cap it to the room available and let it scroll inside the cap.
+	// A scrolling menu clips anything drawn outside it, so the class has its submenus open inline.
 	if fullHeight > available && available > minCappedMenuHeight {
 		domSet(style, "maxHeight", fmt.Sprintf("%.0fpx", available))
 		domSet(style, "overflowY", "auto")
+		placement += " is-capped"
 	}
-	setPlacement(menuPlacementClass(openLeft, openUp))
+	setPlacement(placement)
 }
 
 // overflowMenuItemProps carries an entry's data and its close callbacks into overflowMenuItemBtn.
@@ -383,6 +386,21 @@ func focusOverflowSubmenu(itemID string) {
 	menu := domValue(wrap, "querySelector", ".add-submenu")
 	if menu.Truthy() {
 		focusMenuItem(domValue(menu, "querySelector", `[role="menuitem"]`))
+		revealInCappedMenu(menu)
+	}
+}
+
+// revealInCappedMenu scrolls a height-capped menu until a submenu opened inline at the bottom of
+// it is in view. It moves only the menu's own scroll position, never the page or the table.
+func revealInCappedMenu(submenu interop.Value) {
+	menu := domValue(submenu, "closest", ".add-menu.is-capped")
+	if !menu.Truthy() {
+		return
+	}
+	below := domValue(submenu, "getBoundingClientRect").Get("bottom").Float() -
+		domValue(menu, "getBoundingClientRect").Get("bottom").Float()
+	if below > 0 {
+		domSet(menu, "scrollTop", menu.Get("scrollTop").Float()+below)
 	}
 }
 

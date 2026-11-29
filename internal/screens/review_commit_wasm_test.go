@@ -6,6 +6,7 @@ package screens
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,6 +222,23 @@ func TestAConfirmationNeverResurrectsAResolvedCharge(t *testing.T) {
 	}
 	if got := storedTxn(t, app, "bb-2"); got.CategoryID != "cat-food" {
 		t.Errorf("bb-2 CategoryID = %q, want cat-food (its settled value)", got.CategoryID)
+	}
+}
+
+// TestAReviewConfirmationLearnsInsideItsOwnCommit guards Undo. The learned
+// choice has to be part of the write: recorded after the save it was a second
+// undo point, so the first Undo took back only the memory and left the charges
+// filed.
+func TestAReviewConfirmationLearnsInsideItsOwnCommit(t *testing.T) {
+	app, txn := reviewTestApp(t)
+
+	if ok := applyReviewChoice(app, []string{txn.ID}, "cat-food"); !ok {
+		t.Fatal("write did not land")
+	}
+	// Read as the write returns, with no save completion awaited.
+	got, _ := app.GetSettingKV("cashflux:learn-tally")
+	if !strings.Contains(got, "cat-food") {
+		t.Errorf("learned choice = %q, want it recorded before the commit returns", got)
 	}
 }
 

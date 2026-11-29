@@ -94,12 +94,14 @@ func pager(props PagerProps) uic.Node {
 		if n > totalPages {
 			n = totalPages
 		}
-		jump.Set("") // fall back to showing props.Page, which is now the real page
-		if n == props.Page {
-			return
+		if n != props.Page {
+			// The owner's page moves before this component's own state is touched.
+			// With the order reversed, a jump on the Bills review strip left the page
+			// unrendered and the strip stopped responding to its pager.
+			props.OnPage(n)
+			scrollAnchorIntoView(props.AnchorID)
 		}
-		props.OnPage(n)
-		scrollAnchorIntoView(props.AnchorID)
+		jump.Set("") // fall back to showing props.Page, which is now the real page
 	}
 	onJumpCommit := uic.UseEvent(func(uic.Event) { commitJump() })
 	onJumpKey := uic.UseEvent(func(e uic.KeyboardEvent) {
