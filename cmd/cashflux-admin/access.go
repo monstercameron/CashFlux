@@ -208,7 +208,7 @@ func accessPanel(p accessProps) ui.Node {
 				Attr("data-testid", "admin-access-retry"), OnClick(retry), Text("Try again")),
 		)
 	case v == nil:
-		return Div(css.Class("panel-card"), Attr("data-testid", "admin-access-loading"), Text("Loading…"))
+		return Div(css.Class("panel-card"), Attr("data-testid", "admin-access-loading"), Span(Text("Loading…")))
 	}
 
 	var wsRows []ui.Node
@@ -273,8 +273,7 @@ func accessPanel(p accessProps) ui.Node {
 		Div(css.Class("section-title"), Text("Workspaces")),
 		Div(css.Class("panel-card"), wsRows),
 		Div(css.Class("section-title"), Text("Devices")),
-		If(status.Get() != "", Div(css.Class("status-banner"), Attr("role", "status"),
-			Attr("data-testid", "admin-access-status"), Text(status.Get()))),
+		statusBanner(status.Get(), Attr("data-testid", "admin-access-status")),
 		Div(css.Class("approval-list"), devRows),
 		If(removable, Div(css.Class("action-card action-danger"), Attr("data-testid", "admin-provisional-remove-card"),
 			Div(css.Class("action-desc"),

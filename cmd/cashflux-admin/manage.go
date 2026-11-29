@@ -565,7 +565,7 @@ func pendingApprovals(p pendingApprovalsProps) ui.Node {
 		}()
 	}
 
-	list := Div(css.Class("usage-empty"), Attr("data-testid", "admin-pending-empty"), Text("No pending access requests."))
+	list := Div(css.Class("usage-empty"), Attr("data-testid", "admin-pending-empty"), Span(Text("No pending access requests.")))
 	if len(devices.Get()) > 0 {
 		list = Div(css.Class("approval-list"),
 			Map(devices.Get(), func(device adminPendingDevice) ui.Node {
@@ -592,7 +592,7 @@ func pendingApprovals(p pendingApprovalsProps) ui.Node {
 			Button(Type("button"), css.Class("btn btn-secondary"), Attr("data-testid", "admin-pending-refresh"),
 				OnClick(refresh), Text("Refresh requests")),
 		),
-		If(status.Get() != "", Div(css.Class("status-banner"), Attr("role", "status"), Attr("data-testid", "admin-pending-status"), Text(status.Get()))),
+		statusBanner(status.Get(), Attr("data-testid", "admin-pending-status")),
 		list,
 	)
 }
@@ -721,6 +721,27 @@ type createUserProps struct {
 	onClose func()
 }
 
+type createdAccountProps struct {
+	account adminCreateUserResp
+	onClose func()
+}
+
+// createdAccountCard shows a new account's one-time recovery code until the
+// operator confirms it was saved.
+func createdAccountCard(p createdAccountProps) ui.Node {
+	closeHandler := ui.UseEvent(p.onClose)
+	return Div(css.Class("manage-col"),
+		Div(css.Class("action-card"),
+			H2(css.Class("section-title"), Text("Account created")),
+			Div(css.Class("action-desc"), Text("Give this recovery code to the user now. It is shown only once.")),
+			Div(css.Class("recovery-code"), Attr("aria-label", "One-time recovery code"), Text(p.account.RecoveryCode)),
+			detailRow("Username", p.account.Username),
+			detailRow("Role", p.account.Role),
+			Button(Type("button"), css.Class("btn btn-primary"), Attr("aria-label", "I saved the recovery code"), OnClick(closeHandler), Text("I saved the code")),
+		),
+	)
+}
+
 // createUserView creates a normal username/password account and holds the
 // one-time recovery code on screen until the operator explicitly confirms it
 // was saved.
@@ -760,16 +781,10 @@ func createUserView(p createUserProps) ui.Node {
 
 	var content ui.Node
 	if out := created.Get(); out != nil {
-		content = Div(css.Class("manage-col"),
-			Div(css.Class("action-card"),
-				H2(css.Class("section-title"), Text("Account created")),
-				Div(css.Class("action-desc"), Text("Give this recovery code to the user now. It is shown only once.")),
-				Div(css.Class("recovery-code"), Attr("aria-label", "One-time recovery code"), Text(out.RecoveryCode)),
-				detailRow("Username", out.Username),
-				detailRow("Role", out.Role),
-				Button(Type("button"), css.Class("btn btn-primary"), Attr("aria-label", "I saved the recovery code"), OnClick(closeHandler), Text("I saved the code")),
-			),
-		)
+		// The result is its own component so it replaces the form outright. As a
+		// plain Div it was patched onto the form while the status line above it
+		// went away, and the recovery code never reached the page.
+		content = ui.CreateElement(createdAccountCard, createdAccountProps{account: *out, onClose: p.onClose})
 	} else {
 		content = Div(css.Class("manage-col"),
 			Div(css.Class("action-card"),
@@ -803,7 +818,7 @@ func createUserView(p createUserProps) ui.Node {
 				Button(Type("button"), css.Class("btn btn-secondary"), Attr("aria-label", "Back to console"), OnClick(closeHandler), Text("← Back")),
 			)),
 		),
-		If(status.Get() != "", Div(css.Class("status-banner"), Attr("role", "status"), Text(status.Get()))),
+		statusBanner(status.Get()),
 		content,
 	)
 }
@@ -816,6 +831,22 @@ type manageProps struct {
 	token   string
 	userID  string
 	onClose func() // plain callback so it can be invoked after a delete and wrapped for buttons
+}
+
+// statusBanner renders a status line inside a slot that is always on the page.
+//
+// GoWebComponents v8.0.0 clears an element's content when it patches a text-only
+// element into one holding elements. A bare banner that came and went beside a
+// panel could be patched into that panel and blank it, so the slot stays put and
+// the message is nested. The same applies to "Loading…" and empty states, which
+// wrap their text for that reason.
+func statusBanner(message string, attrs ...any) ui.Node {
+	var banner ui.Node
+	if message != "" {
+		args := append([]any{css.Class("status-banner"), Attr("role", "status")}, attrs...)
+		banner = Div(append(args, Span(Text(message)))...)
+	}
+	return Div(css.Class("status-slot"), banner)
 }
 
 // detailRow renders one label/value line in the detail card.
@@ -968,6 +999,9 @@ func manageView(p manageProps) ui.Node {
 	})
 
 	d := detail.Get()
+	// The edit forms stay disabled until the record arrives: loading it fills the
+	// fields, which would silently replace anything typed before then.
+	notLoaded := d == nil
 	var summary ui.Node
 	switch {
 	case d == nil && loadErr.Get() != "":
@@ -978,7 +1012,7 @@ func manageView(p manageProps) ui.Node {
 				OnClick(retryLoad), Text("Try again")),
 		)
 	case d == nil:
-		summary = Div(css.Class("detail-card"), Attr("data-testid", "admin-user-detail-loading"), Text("Loading…"))
+		summary = Div(css.Class("detail-card"), Attr("data-testid", "admin-user-detail-loading"), Span(Text("Loading…")))
 	default:
 		summary = Div(css.Class("detail-card"),
 			detailRow("User ID", d.ID),
@@ -1016,7 +1050,7 @@ func manageView(p manageProps) ui.Node {
 		}),
 	)
 	if len(usageRows) == 0 {
-		usageList = Div(css.Class("usage-empty"), Text("No usage recorded in the last 14 days."))
+		usageList = Div(css.Class("usage-empty"), Span(Text("No usage recorded in the last 14 days.")))
 	}
 
 	// A user with no subscription row shows the create/comp affordance; the same
@@ -1061,7 +1095,7 @@ func manageView(p manageProps) ui.Node {
 				Button(Type("button"), css.Class("btn btn-secondary"), Attr("aria-label", "Back to console"), OnClick(closeHandler), Text("← Back")),
 			),
 		),
-		If(status.Get() != "", Div(css.Class("status-banner"), Text(status.Get()))),
+		statusBanner(status.Get()),
 		Div(css.Class("manage-grid"),
 			Div(css.Class("manage-col"),
 				H2(css.Class("section-title"), Text("Account")),
@@ -1080,33 +1114,33 @@ func manageView(p manageProps) ui.Node {
 					Div(css.Class("action-desc"), Text("Change the user's sign-in name or access role.")),
 					Div(css.Class("field-row"),
 						Label(Attr("for", "username-input"), Text("Username")),
-						Input(Attr("id", "username-input"), Type("text"), Value(usernameInput.Get()), OnInput(onUsernameInput)),
+						Input(Attr("id", "username-input"), Type("text"), Value(usernameInput.Get()), Disabled(notLoaded), OnInput(onUsernameInput)),
 					),
 					Div(css.Class("field-row"),
 						Label(Attr("for", "role-input"), Text("Role")),
-						Select(Attr("id", "role-input"), OnChange(onRoleInput),
+						Select(Attr("id", "role-input"), Disabled(notLoaded), OnChange(onRoleInput),
 							Option(Value("owner"), Selected(roleInput.Get() == "owner"), Text("Owner")),
 							Option(Value("member"), Selected(roleInput.Get() == "member"), Text("Member")),
 							Option(Value("viewer"), Selected(roleInput.Get() == "viewer"), Text("Viewer")),
 						),
 					),
-					Button(Type("button"), css.Class("btn btn-primary"), OnClick(saveIdentity), Text("Save account")),
+					Button(Type("button"), css.Class("btn btn-primary"), Disabled(notLoaded), OnClick(saveIdentity), Text("Save account")),
 				),
 				Div(css.Class("action-card"),
 					Div(css.Class("action-desc"), Text(planCardDesc)),
 					Div(css.Class("field-row"),
 						Label(Attr("for", "plan-input"), Text("Plan")),
-						Input(Attr("id", "plan-input"), Type("text"), Value(planInput.Get()), Attr("placeholder", "monthly / annual / comp"), OnInput(onPlanInput)),
+						Input(Attr("id", "plan-input"), Type("text"), Value(planInput.Get()), Disabled(notLoaded), Attr("placeholder", "monthly / annual / comp"), OnInput(onPlanInput)),
 					),
 					Div(css.Class("field-row"),
 						Label(Attr("for", "status-input"), Text("Status")),
-						Select(Attr("id", "status-input"), OnChange(onStatusInput),
+						Select(Attr("id", "status-input"), Disabled(notLoaded), OnChange(onStatusInput),
 							Map(statusOptions, func(s string) ui.Node {
 								return Option(Value(s), Selected(statusInput.Get() == s), Text(s))
 							}),
 						),
 					),
-					Button(Type("button"), css.Class("btn btn-primary"), OnClick(savePlan), Text(planBtnLabel)),
+					Button(Type("button"), css.Class("btn btn-primary"), Disabled(notLoaded), OnClick(savePlan), Text(planBtnLabel)),
 				),
 				Div(css.Class("action-card"),
 					Div(css.Class("action-desc"), Text("Force the user to sign in again on every device.")),

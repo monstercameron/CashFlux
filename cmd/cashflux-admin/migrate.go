@@ -312,8 +312,7 @@ func migrateWizard(p migrateProps) ui.Node {
 				Attr("data-testid", "admin-migrate-preview"), Disabled(busy.Get()),
 				OnClick(runPreview), Text("Preview")),
 		),
-		If(status.Get() != "", Div(css.Class("status-banner"), Attr("role", "status"),
-			Attr("data-testid", "admin-migrate-status"), Text(status.Get()))),
+		statusBanner(status.Get(), Attr("data-testid", "admin-migrate-status")),
 
 		migratePreviewPanel(preview.Get(), stale),
 		If(preview.Get() != nil && !preview.Get().Blocked, Fragment(

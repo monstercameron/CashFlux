@@ -9,6 +9,7 @@
 - **Ready signal:** `data-app-ready` was set while `#app` could still be empty; `internal/bootready` now waits for the shell.
 - **Assistant:** the legacy-route wrapper dropped the first render's effects; routes now replace the path directly, and speech support is checked during render.
 - **Sync status:** fixed the sample-data, rebind, superseded-tab, repeat-pull, access-code and connection-test cases, each with a test.
+- **Admin console:** background reloads no longer replace form state or one-time codes.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 
