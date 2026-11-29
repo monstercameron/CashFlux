@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
@@ -52,6 +53,26 @@ func TestAccountDocsDrawerOpensToTheDocumentRowsAndAttachForm(t *testing.T) {
 	}
 	if byTestID(f, "input", "acct-doc-label-checking") == nil || byTestID(f, "button", "acct-doc-attach-btn-checking") == nil {
 		t.Fatal("open drawer lacks the attach form")
+	}
+}
+
+// TestAccountDocsDrawerOffersOpenForAFileKeptInTheBlobStore checks a document whose record holds only
+// the file's size, as every attach leaves it once a blob store is wired in.
+func TestAccountDocsDrawerOffersOpenForAFileKeptInTheBlobStore(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	if err := app.PutArtifact(domain.Artifact{ID: "art-blob", Name: "statement.pdf", Kind: artifacts.KindDocument, MIME: "application/pdf", Size: 42}); err != nil {
+		t.Fatal(err)
+	}
+	acct := checkingFixture("checking", "Checking", 10000)
+	acct.DocRefs = []domain.AccountDocRef{{ArtifactID: "art-blob", AttachedAt: time.Now()}}
+	f := render.New(t, render.WithQueuedScheduler())
+	defer f.Cleanup()
+	f.Render(ui.CreateElement(accountDocsDrawer, accountDocsDrawerProps{Account: acct}))
+	f.Stabilize()
+	byTestID(f, "button", "acct-docs-toggle-checking").Click()
+	f.Stabilize()
+	if byTestID(f, "button", "acct-doc-open-art-blob") == nil {
+		t.Fatalf("stored document offers no Open action: %s", f.Text())
 	}
 }
 

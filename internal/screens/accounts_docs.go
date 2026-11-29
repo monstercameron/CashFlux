@@ -79,16 +79,20 @@ func attachAccountDoc(accountID, label, expiryISO string, onDone func()) {
 	lastAttachPick = now
 	pickFile("application/pdf,image/*", func(name, mime string, data []byte) {
 		in := appstate.AccountDocumentInput{Name: name, MIME: mime, Data: data, Label: label, ExpiryISO: expiryISO}
-		if err := app.AttachAccountDocument(accountID, in); err != nil {
-			uistate.PostNotice(docErrorMessage(err), true)
-			return
-		}
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		uistate.PostNotice(uistate.T("accounts.documentAttached"), false)
-		if onDone != nil {
-			onDone()
-		}
+		// The file store is IndexedDB, which only answers once this FileReader
+		// callback has returned; waiting for it here would freeze the page.
+		go func() {
+			if err := app.AttachAccountDocument(accountID, in); err != nil {
+				uistate.PostNotice(docErrorMessage(err), true)
+				return
+			}
+			uistate.BumpDataRevision()
+			uistate.RequestPersist()
+			uistate.PostNotice(uistate.T("accounts.documentAttached"), false)
+			if onDone != nil {
+				onDone()
+			}
+		}()
 	})
 }
 
@@ -98,13 +102,16 @@ func removeAccountDoc(accountID, artifactID string) {
 	if app == nil {
 		return
 	}
-	if err := app.RemoveAccountDocument(accountID, artifactID); err != nil {
-		uistate.PostNotice(docErrorMessage(err), true)
-		return
-	}
-	uistate.BumpDataRevision()
-	uistate.RequestPersist()
-	uistate.PostNotice(uistate.T("accounts.documentRemoved"), false)
+	// Removing the file waits on IndexedDB, so it runs outside the click callback.
+	go func() {
+		if err := app.RemoveAccountDocument(accountID, artifactID); err != nil {
+			uistate.PostNotice(docErrorMessage(err), true)
+			return
+		}
+		uistate.BumpDataRevision()
+		uistate.RequestPersist()
+		uistate.PostNotice(uistate.T("accounts.documentRemoved"), false)
+	}()
 }
 
 // docBlobRevokeDelay is how long an opened document's object URL stays valid; the
@@ -135,36 +142,55 @@ func openAccountDocument(artifactID string) {
 		if art.ID != artifactID {
 			continue
 		}
-		if len(art.Bytes) == 0 {
-			break
-		}
-		mime := strings.ToLower(strings.TrimSpace(art.MIME))
-		inline := inlineMIME[mime]
-		if !inline {
-			mime = "application/octet-stream"
-		}
-		buf := js.Global().Get("Uint8Array").New(len(art.Bytes))
-		js.CopyBytesToJS(buf, art.Bytes)
-		parts := js.Global().Get("Array").New()
-		parts.Call("push", buf)
-		blob := js.Global().Get("Blob").New(parts, map[string]any{"type": mime})
-		urlAPI := js.Global().Get("URL")
-		url := urlAPI.Call("createObjectURL", blob)
-		time.AfterFunc(docBlobRevokeDelay, func() { urlAPI.Call("revokeObjectURL", url) })
-		if !inline {
-			downloadBlobURL(url, art.Name)
+		if len(art.Bytes) > 0 {
+			showDocumentBytes(art, art.Bytes)
 			return
 		}
-		win := js.Global().Call("open", url, "_blank")
-		if win.IsNull() || win.IsUndefined() {
-			urlAPI.Call("revokeObjectURL", url)
-			uistate.PostNotice(uistate.T("accounts.documentPopupBlocked"), true)
-			return
-		}
-		win.Set("opener", nil)
+		// The bytes live in IndexedDB, which cannot answer inside a click callback.
+		// The browser still counts the click when the tab opens a moment later.
+		go func() {
+			data, err := app.GetBlobForArtifact(art.ID)
+			if err != nil {
+				slog.Error("read account document", "id", art.ID, "error", err)
+			}
+			if err != nil || len(data) == 0 {
+				uistate.PostNotice(uistate.T("accounts.documentFileMissing"), true)
+				return
+			}
+			showDocumentBytes(art, data)
+		}()
 		return
 	}
 	uistate.PostNotice(uistate.T("accounts.documentFileMissing"), true)
+}
+
+// showDocumentBytes hands a stored document to the browser: a new tab for an
+// allowlisted type, otherwise a download under the original name.
+func showDocumentBytes(art domain.Artifact, data []byte) {
+	mime := strings.ToLower(strings.TrimSpace(art.MIME))
+	inline := inlineMIME[mime]
+	if !inline {
+		mime = "application/octet-stream"
+	}
+	buf := js.Global().Get("Uint8Array").New(len(data))
+	js.CopyBytesToJS(buf, data)
+	parts := js.Global().Get("Array").New()
+	parts.Call("push", buf)
+	blob := js.Global().Get("Blob").New(parts, map[string]any{"type": mime})
+	urlAPI := js.Global().Get("URL")
+	url := urlAPI.Call("createObjectURL", blob)
+	time.AfterFunc(docBlobRevokeDelay, func() { urlAPI.Call("revokeObjectURL", url) })
+	if !inline {
+		downloadBlobURL(url, art.Name)
+		return
+	}
+	win := js.Global().Call("open", url, "_blank")
+	if win.IsNull() || win.IsUndefined() {
+		urlAPI.Call("revokeObjectURL", url)
+		uistate.PostNotice(uistate.T("accounts.documentPopupBlocked"), true)
+		return
+	}
+	win.Set("opener", nil)
 }
 
 // downloadBlobURL saves a blob URL under name through a transient anchor, so the browser downloads it
@@ -257,7 +283,9 @@ func accountDocsBody(props accountDocsBodyProps) ui.Node {
 			meta = uistate.T("accounts.documentMeta", meta, uistate.T("accounts.documentExpiresOn", fmtShortDate(d.ExpiresAt)))
 		}
 		rows = append(rows, WithKey(ui.CreateElement(accountDocRow, accountDocRowProps{
-			AccountID: a.ID, ArtifactID: d.ArtifactID, Label: label, Meta: meta, CanOpen: len(art.Bytes) > 0,
+			AccountID: a.ID, ArtifactID: d.ArtifactID, Label: label, Meta: meta,
+			// A stored file keeps only its size on the record; its bytes are in IndexedDB.
+			CanOpen: len(art.Bytes) > 0 || art.Size > 0 || art.BlobRef != nil,
 		}), d.ArtifactID))
 	}
 
