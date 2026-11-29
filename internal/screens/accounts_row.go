@@ -335,7 +335,8 @@ func AccountRow(props accountRowProps) ui.Node {
 				If(profile.BadgeKey != "", Span(ClassStr("acct-type-pill is-"+profile.BadgeTone), uistate.T(profile.BadgeKey))),
 				If(props.DefaultHousehold || len(props.DefaultMembers) > 0, uiw.Pill(uiw.PillProps{Label: uistate.T("defaultAccount.pill"), Tone: uiw.PillDim, Title: defaultAccountPillTitle(props)})),
 				If(a.IsShared(),
-					Span(css.Class("badge badge-muted"), Attr("data-testid", "acct-shared-badge-"+a.ID),
+					// An icon-only badge: the img role is what lets it carry a name.
+					Span(css.Class("badge badge-muted"), Attr("data-testid", "acct-shared-badge-"+a.ID), Attr("role", "img"),
 						Title(uistate.T("accounts.sharedBadgeTitle")), AriaLabel(uistate.T("accounts.sharedBadge")),
 						uiw.Icon(icon.Users, css.Class(tw.ShrinkO, tw.W4, tw.H4)))),
 				acctOwnerChip(props),

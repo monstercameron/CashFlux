@@ -23,8 +23,7 @@ func registerBV6H() {
 	rule(".bento-budgets .brc-rows", listStyle("none"), margin("0"), padding("0"))
 	rule(".bento-budgets .budget-unbudgeted-title", margin("0"), fontSize("var(--fs-section)"), fontWeight("600"))
 	rule(".bento-budgets .brc-section-title", margin("0"), fontSize("var(--fs-section)"), fontWeight("600"))
-	rule(".bento-budgets .budget-rollover-badge", position("relative"))
-	rule(".bento-budgets .budget-rollover-popover", position("absolute"), top("calc(100% + 0.35rem)"), left("0"), zIndex("20"), width("min(20rem, 80vw)"), padding("0.75rem"), border("1px solid var(--border)"), borderRadius("var(--radius-md)"), background("var(--bg-card)"), color("var(--text)"), boxShadow("var(--shadow-1)"))
-	rule(".bento-budgets .budget-rollover-popover-title", display("block"), marginBottom("0.25rem"), fontWeight("600"))
-	rule(".bento-budgets .budget-rollover-popover-text", margin("0"), fontSize("var(--fs-meta)"), lineHeight("1.45"), fontWeight("400"))
+	// A full card has room for the rollover words, so its glyph shape stays hidden
+	// rather than sitting beside the pill as a second control.
+	rule(".budget-grid .budget-rollover-badge .budget-goalglyph", display("none"))
 }

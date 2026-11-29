@@ -47,4 +47,8 @@ func registerHeaderBalance() {
 		overflowY("hidden"),
 		scrollbarWidth("none"),
 	)
+	// The period menu hangs below the strip, and that scroll box (here and in the
+	// phone shell) would clip all of it away, so the box is lifted while the menu
+	// is open.
+	rule(".topbar .tb-context:has(.period-pop:not(.hidden-menu))", overflow("visible"))
 }

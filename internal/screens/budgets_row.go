@@ -497,14 +497,14 @@ type budgetRolloverBadgeProps struct {
 	CapMath      string // the effective cap's arithmetic ("$200 limit + $50 carried over")
 }
 
-// budgetRolloverBadge renders the small rollover-policy pill on a budget row and,
-// on click, a deterministic carryover-math explainer popover — the project's
-// "no black boxes" rule applied to rollover. The pill states policy at a glance
-// (No rollover / Rolls over / Rolls over · cap N); the popover reconstructs THIS
-// period's carryover from the exact figures the engine produced (last period's
+// budgetRolloverBadge renders the small rollover-policy marker on a budget row,
+// with a deterministic carryover-math explainer — the project's "no black boxes"
+// rule applied to rollover. The pill states policy at a glance (No rollover /
+// Rolls over / Rolls over · cap N); the popover reconstructs THIS period's
+// carryover from the exact figures the engine produced (last period's
 // surplus/shortfall, the cap rule, and the resulting effective cap with its
-// arithmetic). Its own component so the popover's open-state + dismiss hooks sit
-// at a stable position — never inside the row's caption list.
+// arithmetic). Its own component so its hooks sit at a stable position — never
+// inside the row's caption list.
 func budgetRolloverBadge(props budgetRolloverBadgeProps) ui.Node {
 	// The glance-level label + tone.
 	var label, toneCls string
@@ -545,41 +545,15 @@ func budgetRolloverBadge(props budgetRolloverBadgeProps) ui.Node {
 	// the budget's own name in a cell that has already given up its "left" column
 	// (Cam, 2026-08-31). The glyph carries the SAME explainer this badge already
 	// builds, so the two paths cannot drift apart.
-	// ONE marker, both shapes, one hover system. This used to run its own popover
-	// AND nest a glyph that ran a second — two systems for one piece of information,
-	// able to open together and anchored to different elements (Cam, 2026-08-31).
-	return ui.CreateElement(budgetRolloverDisclosure, budgetRolloverDisclosureProps{
-		BudgetID: props.BudgetID, Label: label, ToneClass: toneCls, Text: strings.Join(parts, " "),
-	})
-}
-
-type budgetRolloverDisclosureProps struct {
-	BudgetID, Label, ToneClass, Text string
-}
-
-func budgetRolloverDisclosure(props budgetRolloverDisclosureProps) ui.Node {
-	open := ui.UseState(false)
-	toggle := ui.UseEvent(Prevent(func() { open.Set(!open.Get()) }))
-	close := ui.UseEvent(Prevent(func() { open.Set(false) }))
-	id := "budget-rollover-" + props.BudgetID
-	buttonArgs := []any{
-		Attr("data-testid", "budget-glyph-rollover-"+props.BudgetID),
-		Attr("aria-expanded", ariaBool(open.Get())), Attr("aria-controls", id+"-tip"),
-		OnClick(toggle), OnBlur(close),
-	}
-	if open.Get() {
-		buttonArgs = append(buttonArgs, Attr("aria-describedby", id+"-tip"))
-	}
-	buttonArgs = append(buttonArgs,
-		Span(props.Label),
-		uiw.Icon(icon.Repeat, css.Class("budget-goalglyph-icon", tw.ShrinkO, tw.W4, tw.H4)),
-	)
-	return Span(ClassStr("budget-rollover-badge"+props.ToneClass), Attr("id", id),
-		Button(append([]any{ClassStr("budget-marker-pill budget-rollover-pill"), Type("button")}, buttonArgs...)...),
-		If(open.Get(), Div(css.Class("budget-rollover-popover"), Attr("id", id+"-tip"), Attr("role", "tooltip"),
-			Span(css.Class("budget-rollover-popover-title"), uistate.T("budgetsRollover.popTitle")),
-			P(css.Class("budget-rollover-popover-text"), props.Text),
-		)),
+	// ONE marker, both shapes, one hover system: hover or focus previews, click
+	// toggles, and the explainer is portalled to <body>. A popover rendered inside
+	// the row's name cell is clipped by that cell's overflow and never shows.
+	return Span(ClassStr("budget-rollover-badge"+toneCls),
+		ui.CreateElement(budgetGoalGlyph, budgetGoalGlyphProps{
+			BudgetID: props.BudgetID, Kind: "rollover", Icon: icon.Repeat,
+			Title: uistate.T("budgetsRollover.popTitle"), Text: strings.Join(parts, " "),
+			PillText: label, PillClass: "budget-rollover-pill",
+		}),
 	)
 }
 

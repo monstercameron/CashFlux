@@ -1580,9 +1580,23 @@ func registerBudgetsPolish() {
 	)
 
 	// --- Responsive Breakpoints -------------------------------------------------
-	ruleMedia("(max-width: 1080px)", ".bento-budgets .budget-crow",
+	// The compact row follows the width of the content pane, not the viewport, so
+	// an expanded rail cannot push its columns past the row's edge. The five
+	// default columns need about 910px of pane, the tightened five about 810px,
+	// and below that the row stacks.
+	ruleContentMax(920, ".bento-budgets .budget-crow",
 		gridTemplateColumns("minmax(150px, 1.15fr) minmax(225px, max-content) minmax(100px, 0.8fr) auto 76px"),
 		gap("0.3rem 0.6rem"),
+	)
+	ruleContentMax(820, ".bento-budgets .budget-crow",
+		gridTemplateColumns("minmax(0, 1fr) auto 76px"),
+		prop("grid-template-areas", `"name status actions" "figures figures figures" "bar bar bar" "sub sub sub"`),
+		gap("0.35rem 0.6rem"),
+	)
+	ruleContentMax(820, ".bento-budgets .budget-crow-figures",
+		justifyContent("flex-start"),
+		minWidth("0"),
+		flexWrap("wrap"),
 	)
 	ruleMedia("(max-width: 980px)", ".bud-hero-kpis",
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
@@ -1595,14 +1609,6 @@ func registerBudgetsPolish() {
 	)
 	ruleMedia("(max-width: 860px)", ".bento-budgets .budget-grid, .brc-columns",
 		gridTemplateColumns("1fr"),
-	)
-	ruleMedia("(max-width: 820px)", ".bento-budgets .budget-crow",
-		gridTemplateColumns("minmax(0, 1fr) auto 76px"),
-		prop("grid-template-areas", `"name status actions" "figures figures figures" "bar bar bar" "sub sub sub"`),
-		gap("0.35rem 0.6rem"),
-	)
-	ruleMedia("(max-width: 820px)", ".bento-budgets .budget-crow-figures",
-		justifyContent("flex-start"),
 	)
 	ruleMedia("(max-width: 720px)", ".brc-kpis, .bag-kpis",
 		gridTemplateColumns("1fr"),

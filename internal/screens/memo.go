@@ -50,18 +50,22 @@ func useAfterSettle(key string) bool {
 // useAfterDelay is useAfterSettle with a chosen delay. A caller that wants a loading
 // state held long enough to read uses a longer one.
 func useAfterDelay(key string, delay time.Duration) bool {
-	_ = key // descriptive only; the effect re-arms via the ready state below
+	_ = key // descriptive only
 	ready := ui.UseState(false)
-	// Depend on ready itself so the effect fires on mount (ready=false → schedule the
-	// flip) AND re-arms on every re-mount (navigating away and back gives a fresh
-	// ready=false), then no-ops once flipped. A constant dep could fire only once and
-	// leave deferred content missing on a return visit.
+	cancel := ui.UseRef[func()](nil)
+	// Armed during render, once per mount. A mount effect used to arm it, and the
+	// framework drops such an effect when a second render lands before it runs: on
+	// a slow device the deferred content then never appeared.
+	if !ready.Get() && cancel.Get() == nil {
+		cancel.Set(afterSettleTimer(delay, func() { ready.Set(true) }))
+	}
 	ui.UseEffect(func() func() {
-		if !ready.Get() {
-			return afterSettleTimer(delay, func() { ready.Set(true) })
+		return func() {
+			if stop := cancel.Get(); stop != nil {
+				stop()
+			}
 		}
-		return nil
-	}, ready.Get())
+	}, "settle-cleanup")
 	return ready.Get()
 }
 

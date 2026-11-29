@@ -20,6 +20,9 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+// snapshotNoticeDelay is long enough for the snapshot panel's first render.
+const snapshotNoticeDelay = 150 * time.Millisecond
+
 // reportSnapshotsKV is the KV slot holding report snapshots (JSON list).
 const reportSnapshotsKV = "cashflux:report-snapshots"
 
@@ -83,16 +86,22 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 		storeReportSnaps(reportsnap.Add(loadReportSnaps(), s))
 		selS.Set(s.ID)
 		rev.Set(rev.Get() + 1)
-		uistate.PostNotice(uistate.T("reports.snapTaken", s.PeriodLabel), false)
+		// Posted once the panel has opened: this click also opens it, and a notice
+		// set in that same render pass was never put on screen.
+		saved := uistate.T("reports.snapTaken", s.PeriodLabel)
+		time.AfterFunc(snapshotNoticeDelay, func() { uistate.PostNotice(saved, false) })
 	}))
 	deleteSel := ui.UseEvent(Prevent(func() {
 		if idv := selS.Get(); idv != "" {
 			storeReportSnaps(reportsnap.Remove(loadReportSnaps(), idv))
 			selS.Set("")
 			rev.Set(rev.Get() + 1)
-			uistate.PostNotice(uistate.T("reports.snapDeleted"), false)
+			deleted := uistate.T("reports.snapDeleted")
+			time.AfterFunc(snapshotNoticeDelay, func() { uistate.PostNotice(deleted, false) })
 		}
 	}))
+	// Built here, above the branch that draws it, so the hook keeps its position.
+	onDelete := OnClick(deleteSel)
 
 	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("reports.snapPlaceholder")}}
 	for i := len(list) - 1; i >= 0; i-- { // newest first in the picker
@@ -121,6 +130,11 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 			body = append(body, Div(Style(map[string]string{"display": "flex", "gap": "1rem"}),
 				Span(Style(map[string]string{"flex": "1 1 auto"}), c.Label), Span(m(c.Amount))))
 		}
+		// Delete lives in the panel: the panel covers the toolbar while a
+		// snapshot is chosen, and closing it clears the choice.
+		body = append(body, Div(Button(css.Class("btn", "btn-sm", "btn-danger"), Type("button"),
+			Attr("data-testid", "reports-snap-delete"), Title(uistate.T("reports.snapDeleteTitle")),
+			onDelete, uistate.T("reports.snapDelete"))))
 	}
 	panel := uiw.FlipPanel(uiw.FlipPanelProps{
 		Title:     title,
@@ -141,9 +155,6 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 			Options: opts, Selected: selS.Get(), TestID: "reports-snap-select",
 			OnChange: func(v string) { selS.Set(v) }, AriaLabel: uistate.T("reports.snapLabel"),
 		})),
-		If(selS.Get() != "", Button(css.Class("btn", "btn-sm"), Type("button"),
-			Attr("data-testid", "reports-snap-delete"), Title(uistate.T("reports.snapDeleteTitle")),
-			OnClick(deleteSel), "✕")),
 		If(snapOpen, panel),
 	)
 }

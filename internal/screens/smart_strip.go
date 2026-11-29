@@ -283,17 +283,23 @@ func SmartStripForPath(path string) ui.Node {
 // row above every page's content). Renders nothing when the route has no SMART
 // page, the strip is snoozed, or nothing is enabled/active — strictly additive,
 // exactly like the strip itself. Clicking toggles the shared open atom that the
-// in-page strip card reads.
-func SmartPeekForPath(path string) ui.Node {
+// in-page strip card reads. onPress, when given, runs after a press, so a menu
+// holding the trigger can close and uncover the card.
+func SmartPeekForPath(path string, onPress ...func()) ui.Node {
 	// Always mount the component — even on routes with no SMART page — so the
 	// trigger occupies a stable child position in the top bar's actions row (the
 	// zero↔one node flip would shift its siblings in the positional child list).
-	return ui.CreateElement(smartPeekTrigger, smartPeekProps{Path: path})
+	props := smartPeekProps{Path: path}
+	if len(onPress) > 0 {
+		props.OnPress = onPress[0]
+	}
+	return ui.CreateElement(smartPeekTrigger, props)
 }
 
 // smartPeekProps carries the active route into the top-bar Smart trigger.
 type smartPeekProps struct {
-	Path string
+	Path    string
+	OnPress func()
 }
 
 // smartPeekTrigger is the top-bar Smart trigger component. It runs the same
@@ -308,7 +314,12 @@ func smartPeekTrigger(props smartPeekProps) ui.Node {
 	_ = uistate.UseDataRevision().Get() // re-render on data/settings/dismiss/snooze change
 	pr := uistate.UsePrefs().Get()
 	open := uistate.UseSmartStripOpen()
-	toggle := ui.UseEvent(func() { open.Set(!open.Get()) })
+	toggle := ui.UseEvent(func() {
+		open.Set(!open.Get())
+		if props.OnPress != nil {
+			props.OnPress()
+		}
+	})
 
 	page, ok := stripPageForPath(props.Path)
 	if !ok {

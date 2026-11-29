@@ -92,23 +92,35 @@ func TestBV6HAttentionCopyUsesSingularGrammar(t *testing.T) {
 	}
 }
 
-func TestBV6HRolloverDisclosureClosesOnBlur(t *testing.T) {
+// The rollover marker shares the row's one disclosure: both of its shapes report
+// the same open state, click toggles it, and the explainer is not rendered inside
+// the row, where the name cell's overflow would clip it. Closing on blur is the
+// shared marker transition, covered by budgetview's MarkerState tests.
+func TestBV6HRolloverMarkerUsesSharedDisclosure(t *testing.T) {
 	f := render.New(t)
-	f.Render(ui.CreateElement(budgetRolloverDisclosure, budgetRolloverDisclosureProps{
-		BudgetID: "groceries", Label: "Rolls over", Text: "Unused money moves forward.",
-	}))
-	button := byTestID(f, "button", "budget-glyph-rollover-groceries")
-	if button == nil {
-		t.Fatal("rollover disclosure button did not render")
+	f.Render(ui.CreateElement(budgetRolloverBadge, budgetRolloverBadgeProps{BudgetID: "groceries", Rollover: true}))
+	shapes := []string{"budget-marker-pill-rollover-groceries", "budget-glyph-rollover-groceries"}
+	expanded := func(want string) {
+		t.Helper()
+		for _, id := range shapes {
+			button := byTestID(f, "button", id)
+			if button == nil {
+				t.Fatalf("rollover marker shape %q did not render", id)
+			}
+			if got := button.Attr("aria-expanded"); got != want {
+				t.Fatalf("%s aria-expanded = %q, want %q", id, got, want)
+			}
+			if button.Attr("aria-describedby") != "marker-rollover-groceries-desc" {
+				t.Fatalf("%s is not described by the marker explanation", id)
+			}
+			if button.Attr("title") != "" {
+				t.Fatalf("%s has a native tooltip beside the shared popover", id)
+			}
+		}
 	}
-	button.Click()
-	button = byTestID(f, "button", "budget-glyph-rollover-groceries")
-	if button.Attr("aria-expanded") != "true" {
-		t.Fatal("click did not open rollover explanation")
-	}
-	button.Dispatch("onblur", render.Event{})
-	button = byTestID(f, "button", "budget-glyph-rollover-groceries")
-	if button.Attr("aria-expanded") != "false" {
-		t.Fatal("leaving rollover button did not close explanation")
-	}
+	expanded("false")
+	byTestID(f, "button", shapes[0]).Click()
+	expanded("true")
+	byTestID(f, "button", shapes[1]).Click()
+	expanded("false")
 }

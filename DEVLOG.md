@@ -12,6 +12,7 @@
 - **Admin console:** background reloads no longer replace form state or one-time codes.
 - **Account documents:** the attach path no longer blocks the page, and blob-backed documents get an Open action.
 - **Ledger:** seven fixes found by the browser suite, with native or wasm tests.
+- **Pages:** popover anchoring, a render-armed settle timer, the net worth scroll listener, and snapshot notices posted after the panel renders.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 

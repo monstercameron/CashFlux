@@ -104,7 +104,8 @@ func MoreMenu(props moreMenuProps) uic.Node {
 					uistate.T("topbar.quickClusterLabel")),
 				Div(css.Class("tb-more-quick", tw.Flex, tw.ItemsCenter, tw.FlexWrap, tw.Gap25),
 					uic.CreateElement(UpdatedStamp, updatedStampProps{OnOpen: closeMenu}),
-					screens.SmartPeekForPath(props.ActivePath),
+					// The menu would otherwise sit over the card the trigger opens.
+					screens.SmartPeekForPath(props.ActivePath, closeMenu),
 				),
 			),
 			// Settings leads the menu — the global panel's single entry point now

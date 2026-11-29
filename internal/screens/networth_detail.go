@@ -255,9 +255,19 @@ func nwsScrollSpy(active bool) {
 		for _, el := range secs {
 			io.Call("observe", el)
 		}
+		// The observer only reports a section entering or leaving its band, which
+		// can last happen part-way through a jump and leave the previous section
+		// marked. Following the scroll itself settles on where the reader ends up.
+		scroller := doc.Call("getElementById", "main")
+		if scroller.Truthy() {
+			scroller.Call("addEventListener", "scroll", cb, map[string]any{"passive": true})
+		}
 		apply()
 		return func() {
 			io.Call("disconnect")
+			if scroller.Truthy() {
+				scroller.Call("removeEventListener", "scroll", cb)
+			}
 			cb.Release()
 		}
 	}, "nws-spy|"+boolStr(active))

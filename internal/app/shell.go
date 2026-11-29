@@ -1838,6 +1838,9 @@ func ResolutionControl(props resolutionControlProps) uic.Node {
 	closeMenu := func() { open.Set(false) }
 	// Escape / outside-click dismissal, matching the +Add and More menus.
 	ui.DismissPopover(open.Get(), menuID, closeMenu)
+	// The control sits left of the bar on wide windows and starts its own row on
+	// narrow ones, so the menu's side is measured rather than fixed.
+	ui.AnchorPopover(open.Get(), menuID)
 
 	// preset builds one quick-jump button in the popover. Called at fixed positions
 	// (not a loop) so its OnClick hook stays at a stable position.
@@ -1975,7 +1978,7 @@ func ResolutionControl(props resolutionControlProps) uic.Node {
 		Button(css.Class("period-step"), Type("button"), Attr("aria-label", uistate.T("resolution.nextPeriod")), Attr("title", uistate.T("resolution.nextPeriod")),
 			OnClick(func() { uistate.SetPeriod(atom, atom.Get().Shift(1)) }), ui.Icon(icon.ChevronRight, css.Class(tw.W4, tw.H4))),
 		Div(ClassStr("add-backdrop"+hidden), OnClick(closeMenu)),
-		Div(ClassStr("period-pop add-menu open-left"+hidden), Attr("role", "menu"),
+		Div(ClassStr("period-pop add-menu"+hidden), Attr("role", "menu"),
 			ui.Segmented(ui.SegmentedProps{
 				Label: uistate.T("resolution.granularity"), // C318: name the radiogroup
 				Options: []ui.SegOption{

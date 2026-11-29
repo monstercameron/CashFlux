@@ -1030,6 +1030,7 @@ var english = Catalog{
 	"reports.snapOption":      "%s (taken %s)",
 	"reports.snapTaken":       "Snapshot of %s saved.",
 	"reports.snapDeleted":     "Snapshot deleted.",
+	"reports.snapDelete":      "Delete snapshot",
 	"reports.snapDeleteTitle": "Delete the selected snapshot",
 	"reports.snapFrozen":      "Frozen view of %s, taken %s — read-only; the live report may differ.",
 	"reports.snapTotals":      "Income %s · Spending %s · Net %s",
