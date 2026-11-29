@@ -15,6 +15,7 @@
 - **Pages:** popover anchoring, a render-armed settle timer, the net worth scroll listener, and snapshot notices posted after the panel renders.
 - **Test speed:** shared build artifact, parallel wasm lanes, Edge on Windows ARM64 locally, and more local workers. No tests removed.
 - **Browser suite:** specs updated for the redesigns. The full suite is not green: the standalone sign-in spec still times out partway.
+- **Release:** v1.19.151. Native, node and wasm unit tests passed, except one budget undo test that fails in a sharded `app` run and passes alone.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 
