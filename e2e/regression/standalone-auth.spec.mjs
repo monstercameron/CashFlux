@@ -1,4 +1,4 @@
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, startEmpty } from "./fixtures.mjs";
 
 const RPC_PORT = process.env.E2E_RPC_PORT || "8198";
 const BACKEND = `http://127.0.0.1:${RPC_PORT}`;
@@ -26,7 +26,11 @@ async function openCloud(page) {
   await expect(page.getByTestId("cloud-setup-where")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("cloud-server-options").click();
   await page.getByRole("radio", { name: "Your own server", exact: true }).click();
-  await page.getByTestId("sync-server-url").fill(`${BACKEND}/`);
+  // The saved address lands in the field just after it appears; typing before
+  // then merges the two.
+  const serverURL = page.getByTestId("sync-server-url");
+  await expect(serverURL).not.toHaveValue("");
+  await fillStable(serverURL, `${BACKEND}/`);
   await page.getByTestId("sync-test").click();
   await expect(page.getByTestId("sync-discovery-ok")).toBeVisible({ timeout: 20_000 });
   await page.getByTestId("cloud-where-continue").click();
@@ -127,15 +131,32 @@ async function passwordLogin(page, username, password) {
   await choosePasswordMode(page, "Log in");
   await fillStable(page.getByTestId("password-auth-username"), username);
   await fillStable(page.getByTestId("password-auth-password"), password);
+  await page.evaluate(() => { window.__cfBeforeSignIn = true; });
   await submitPassword(page);
   const protect = page.getByTestId("sync-enable-passcode");
+  const start = page.getByTestId("cloud-start-encrypted-sync");
+  const pulse = page.getByTestId("sync-pulse");
+  const refused = page.locator(".toast-err").filter({ hasNotText: "saved yet" });
+  // An accepted sign-in ends in a page reload, and a setup action clicked
+  // before it is lost. Wait for the new page, then for the step it lands on.
+  await expect.poll(async () => (await refused.isVisible().catch(() => false)) || page.evaluate(
+    () => !window.__cfBeforeSignIn && document.documentElement.getAttribute("data-app-ready") === "true",
+  ).catch(() => false), { timeout: 60_000, intervals: [250, 500, 1000] }).toBe(true);
+  await expect.poll(async () => {
+    await unlockIfNeeded(page);
+    for (const next of [refused, protect, start]) {
+      if (await next.isVisible().catch(() => false)) return true;
+    }
+    return (await pulse.and(page.locator('[data-sync-state="synced"]')).count()) > 0;
+  }, { timeout: 45_000, intervals: [250, 500, 1000] }).toBe(true);
+  if (await refused.isVisible().catch(() => false)) return;
   if (await protect.isVisible().catch(() => false)) {
     await protect.click();
     await page.locator("#cf-al-pass").fill(SYNC_PASSCODE);
     await page.locator("#cf-al-confirm").fill(SYNC_PASSCODE);
     await page.locator("#cf-al-ok").click();
+    await expect(start.or(pulse).first()).toBeVisible({ timeout: 30_000 });
   }
-  const start = page.getByTestId("cloud-start-encrypted-sync");
   if (await start.isVisible().catch(() => false)) {
     await start.click();
     await expect(page.getByTestId("sync-pulse")).toHaveAttribute("data-sync-state", "synced", { timeout: 30_000 });
@@ -146,7 +167,15 @@ async function passwordSignOut(page) {
   const button = page.getByRole("button", { name: "Sign out", exact: true });
   await button.click();
   await expect(page.locator("#cf-dialog-confirm")).toBeVisible();
+  await page.evaluate(() => { window.__cfBeforeSignOut = true; });
   await page.locator("#cf-dialog-confirm").click();
+  // Signing out reloads the app, and a protected device comes back locked.
+  // Anything clicked on the old page, or before the gate shows, is lost.
+  await expect.poll(() => page.evaluate(() => !window.__cfBeforeSignOut
+    && (!!document.getElementById("cf-applock-gate") || document.documentElement.getAttribute("data-app-ready") === "true"),
+  ).catch(() => false), { timeout: 60_000, intervals: [250, 500, 1000] }).toBe(true);
+  await unlockIfNeeded(page);
+  await page.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
   await expect(button).toHaveCount(0);
 }
 
@@ -250,20 +279,7 @@ test.describe("standalone basic-auth lifecycle", () => {
 
       // Remove the protected demo first so the new account has a real local
       // dataset to seed. The account is intentionally empty on the backend.
-      const startFresh = app.getByTestId("sample-start-fresh");
-      await expect(startFresh).toBeVisible();
-      if (await startFresh.count()) {
-        await Promise.all([
-          app.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 45_000 }),
-          startFresh.click(),
-        ]);
-        await app.waitForFunction(
-          () => document.documentElement.getAttribute("data-app-ready") === "true",
-          null,
-          { timeout: 45_000 },
-        );
-        await expect(app.getByTestId("sample-data-banner")).toHaveCount(0);
-      }
+      await startEmpty(app);
       await openCloud(app);
       await openPasswordForm(app);
       await passwordLogin(app, RENAMED_USERNAME, OLD_PASSWORD);

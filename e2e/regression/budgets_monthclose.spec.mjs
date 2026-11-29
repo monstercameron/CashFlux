@@ -36,6 +36,17 @@ async function openBudgets(page) {
   });
   await page.waitForSelector("#main[data-route='/budgets']", { timeout: 45_000 });
   await expect(page.getByTestId("budgets-status-strip")).toBeVisible({ timeout: 45_000 });
+  await openStatusDetails(page);
+}
+
+// The allocation bar, funding read, plan rail and review offer sit under the
+// status strip's "More budget details" disclosure.
+async function openStatusDetails(page) {
+  const details = page.getByTestId("budgets-status-details");
+  await expect(async () => {
+    if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
+    await expect(details).toHaveAttribute("open", "", { timeout: 2_000 });
+  }).toPass({ timeout: 25_000 });
 }
 
 // reviewText returns the review dialog's text, or "" when it is not open. The
@@ -75,6 +86,7 @@ test.describe("budgets · month-end review", () => {
     }
 
     // #5: it is a review, not a closure. Nothing here locks a period.
+    await expect(offer).toBeVisible();
     await expect(offer).toHaveText(/review the month/i);
     await expect(offer).not.toHaveText(/close out/i);
 
@@ -133,13 +145,18 @@ test.describe("budgets · month-end review", () => {
     // review first, so the "guided pass" ended at the first thing you touched.
     await bootAt(page, NEAR_END);
     await openBudgets(page);
-    test.skip((await page.locator(OFFER).count()) === 0, "nothing to review in the seeded period");
+    // The income step only offers an action on an over-assigned plan, and the
+    // seeded one fits its income, so raise one limit well past it.
+    await page.getByTestId("budget-limit-btn-bud-groceries").click();
+    await page.getByTestId("budget-limit-input-bud-groceries").fill("20000");
+    await page.getByTestId("budget-limit-save-bud-groceries").click();
+    await expect(page.getByTestId("budget-limit-input-bud-groceries")).toHaveCount(0);
 
     await page.locator(OFFER).click();
     await expect.poll(() => reviewText(page), { timeout: 20_000 }).toMatch(/Review /);
 
     const income = page.getByTestId("monthclose-resolve-income");
-    test.skip((await income.count()) === 0, "seeded period is not over-assigned");
+    await expect(income).toBeVisible();
 
     await income.click();
     // Two dialogs: the basis modal on top, the review still mounted beneath.

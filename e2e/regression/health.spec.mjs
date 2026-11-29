@@ -59,9 +59,22 @@ test.describe("health: score contribution breakdown", () => {
   test("the hero shows a per-factor contribution bar summing under the score", async ({ app }) => {
     await nav(app, "/health");
     await expect(app.locator(".hlt-contrib")).toBeVisible();
-    // Six factors are applicable on the seed, so six segments and six legend keys.
-    expect(await app.locator(".hlt-contrib-seg").count()).toBe(6);
+    // Six factors are applicable on the seed, so six legend keys: a factor that
+    // contributes nothing is still named, as the reason the score is what it is.
+    const keys = app.locator(".hlt-contrib-key");
+    await expect(keys).toHaveCount(6);
     await expect(app.locator(".hlt-contrib-legend")).toContainText(/savings rate/i);
+    const points = (await app.locator(".hlt-contrib-pts").allInnerTexts()).map((t) => Number(t.replace("+", "")));
+    // Every factor that contributes points draws a segment as wide as its points;
+    // one that contributes none has no width to draw.
+    const segments = app.locator(".hlt-contrib-seg");
+    await expect(segments).toHaveCount(points.filter((p) => p > 0).length);
+    expect(await segments.evaluateAll((els) => els.map((el) => el.style.width)))
+      .toEqual(points.filter((p) => p > 0).map((p) => `${p}%`));
+    // The parts sum to the score, give or take each factor's rounding.
+    const name = await app.locator(".hlt-contrib-bar").getAttribute("aria-label");
+    const score = Number(name.match(/score of (\d+)/i)?.[1]);
+    expect(Math.abs(points.reduce((a, b) => a + b, 0) - score)).toBeLessThanOrEqual(3);
   });
 });
 
@@ -74,8 +87,8 @@ test.describe("health: metrics workspace", () => {
     });
     const before = await scroller();
     await app.getByTestId("health-toggle-formulas").click();
-    await app.waitForTimeout(700);
-    expect(await scroller()).toBeGreaterThan(before + 100);
+    // The workspace mounts and then scrolls; wait for the scroll, not a fixed delay.
+    await expect.poll(scroller).toBeGreaterThan(before + 100);
     await expect(app.locator("#sec-health-formulas")).toBeVisible();
   });
 });

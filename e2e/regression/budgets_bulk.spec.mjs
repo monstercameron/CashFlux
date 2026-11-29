@@ -4,20 +4,30 @@
 // visible and correct first, and nothing has moved until the explicit apply.
 import { test, expect, nav, openVia } from "./fixtures.mjs";
 
-// openAdjustAll opens the Budget settings popover and the Adjust-all form. The
-// popover swallows a click while the tile is still re-rendering, so the trigger
-// is retried until its menu item is actually visible (the openVia pattern).
+// openAdjustAll opens the Tools menu and the Adjust-all form. The popover
+// swallows a click while the tile is still re-rendering, so the trigger is
+// retried until its menu item is actually visible (the openVia pattern).
 // The check has to be VISIBILITY, not presence: the popover's contents stay in
 // the DOM and are hidden by a class, so a count-based check passes against a
 // closed menu.
-const SETTINGS_MENU = ".bud-set-menu:not(.hidden-menu)";
+const TOOLS_MENU = ".bud2-tools-menu:not(.hidden-menu)";
 // Same trap on the period pill: its popover is hidden by a class, not unmounted.
 const PERIOD_POP = ".period-pop:not(.hidden-menu)";
 
 async function openAdjustAll(app) {
-  await app.getByTestId("budgets-settings").scrollIntoViewIfNeeded();
-  await openVia(app, app.getByTestId("budgets-settings"), app.locator(SETTINGS_MENU));
+  await app.getByTestId("budgets-tools").scrollIntoViewIfNeeded();
+  await openVia(app, app.getByTestId("budgets-tools"), app.locator(TOOLS_MENU));
   await openVia(app, app.getByTestId("budgets-adjust-all"), app.getByTestId("adjustall-form"));
+}
+
+// The allocation bar, funding read, plan rail and review offer sit under the
+// status strip's "More budget details" disclosure.
+async function openStatusDetails(page) {
+  const details = page.getByTestId("budgets-status-details");
+  await expect(async () => {
+    if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
+    await expect(details).toHaveAttribute("open", "", { timeout: 2_000 });
+  }).toPass({ timeout: 25_000 });
 }
 
 // budgetTotals reads every budget row's "spent / limit" pair, so a test can prove
@@ -45,7 +55,8 @@ test.describe("budgets: adjust all", () => {
     await expect(apply).toBeDisabled();
 
     await pct.fill("900");
-    await expect(app.getByTestId("adjustall-err")).toContainText(/between -90% and 500%/i);
+    // The bounds are written with a typographic minus sign.
+    await expect(app.getByTestId("adjustall-err")).toContainText(/between −90% and 500%/i);
     await expect(apply).toBeDisabled();
   });
 
@@ -152,6 +163,14 @@ test.describe("budgets: assigned versus funded", () => {
   // month-close flow. "Fully assigned" and "fully funded" looked identical.
   test("names the unfunded gap and offers a previewed, undoable way to close it", async ({ app }) => {
     await nav(app, "/budgets");
+    // The seeded plan fits the money that has already arrived, which shows no
+    // callout. Raise one limit past that money, short of the expected income, so
+    // the plan is assigned in full view and only partly funded.
+    await app.getByTestId("budget-limit-btn-bud-groceries").click();
+    await app.getByTestId("budget-limit-input-bud-groceries").fill("3200");
+    await app.getByTestId("budget-limit-save-bud-groceries").click();
+    await expect(app.getByTestId("budget-limit-input-bud-groceries")).toHaveCount(0);
+    await openStatusDetails(app);
     const callout = app.getByTestId("budgets-funded-callout");
     await callout.scrollIntoViewIfNeeded();
     await expect(callout).toBeVisible();

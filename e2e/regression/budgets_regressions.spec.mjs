@@ -35,6 +35,42 @@ async function setMethod(page, value) {
   await expect(page.locator(SETTINGS_MENU)).toHaveCount(0);
 }
 
+// The allocation bar, funding read, plan rail and review offer sit under the
+// status strip's "More budget details" disclosure.
+async function openStatusDetails(page) {
+  const details = page.getByTestId("budgets-status-details");
+  await expect(async () => {
+    if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
+    await expect(details).toHaveAttribute("open", "", { timeout: 2_000 });
+  }).toPass({ timeout: 25_000 });
+}
+
+// savedGenerationRecord reads the encrypted record every successful autosave
+// rewrites in IndexedDB, so a reload can wait for the write instead of racing it.
+async function savedGenerationRecord(page) {
+  return page.evaluate(async () => {
+    const names = (await indexedDB.databases())
+      .map(({ name }) => name)
+      .filter((name) => name?.startsWith("cashflux-kv"))
+      .sort((a, b) => Number(b.includes("-v2:")) - Number(a.includes("-v2:")));
+    for (const name of names) {
+      const value = await new Promise((resolve) => {
+        const open = indexedDB.open(name);
+        open.onerror = () => resolve(null);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("kv")) { db.close(); resolve(null); return; }
+          const get = db.transaction("kv", "readonly").objectStore("kv").get("cashflux:dataset:gen");
+          get.onsuccess = () => { db.close(); resolve(get.result ?? null); };
+          get.onerror = () => { db.close(); resolve(null); };
+        };
+      });
+      if (value != null) return JSON.stringify(value);
+    }
+    return null;
+  });
+}
+
 test.describe("budgets · regressions (2026-08-31)", () => {
   // ── DISAGREEMENT ──────────────────────────────────────────────────────────
   test("the rail's resolve figure equals the allocation bar's, in every method", async ({ page }) => {
@@ -72,6 +108,7 @@ test.describe("budgets · regressions (2026-08-31)", () => {
     await boot(page);
     await openBudgets(page);
     await setMethod(page, "zero-based");
+    await openStatusDetails(page);
 
     const legend = page.locator(".zbb-legend");
     await expect(legend).toBeVisible();
@@ -139,8 +176,25 @@ test.describe("budgets · regressions (2026-08-31)", () => {
     });
     test.skip(!value, "no budget has slack to cover from");
     await source.selectOption(value);
+    const savedBefore = await savedGenerationRecord(page);
     await page.getByTestId("cover-all-apply").click();
     await expect(markers.first()).toBeVisible({ timeout: 20_000 });
+    // The autosave is a debounced background write; reloading before it lands
+    // would test the debounce rather than the flag.
+    // An earlier edit's write can still be landing, so the record has to move and
+    // then hold still.
+    let last = savedBefore;
+    await expect
+      .poll(
+        async () => {
+          const now = await savedGenerationRecord(page);
+          const settled = now !== savedBefore && now === last;
+          last = now;
+          return settled;
+        },
+        { timeout: 25_000, intervals: [1_500] },
+      )
+      .toBe(true);
 
     // And it SURVIVES a reload — the flag is persisted state, not a render-time
     // artifact of the click that produced it.
@@ -190,6 +244,7 @@ test.describe("budgets · regressions (2026-08-31)", () => {
 
     const offer = page.getByTestId("budgets-monthclose-offer");
     test.skip((await offer.count()) === 0, "the review is not offered in this period");
+    await openStatusDetails(page);
     await offer.click();
 
     const dialog = page.locator("[role=dialog]").filter({ hasText: /Review / });

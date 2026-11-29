@@ -64,11 +64,37 @@ function harvestScript() {
   return { testids: [...testids].sort(), untestided };
 }
 
+// quiet waits until the page body has stopped changing. Suggestions, saved chats
+// and deferred sections arrive after the route mounts, and harvesting before them
+// gives a different inventory on a slow machine than on a fast one.
+async function quiet(app) {
+  await app.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const target = document.querySelector("#cf-page-view") || document.body;
+        let idle = setTimeout(done, 1500);
+        const cap = setTimeout(done, 15000);
+        const observer = new MutationObserver(() => {
+          clearTimeout(idle);
+          idle = setTimeout(done, 1500);
+        });
+        observer.observe(target, { childList: true, subtree: true });
+        function done() {
+          observer.disconnect();
+          clearTimeout(idle);
+          clearTimeout(cap);
+          resolve();
+        }
+      }),
+  );
+}
+
 test("interactive-element coverage matches the committed manifest", async ({ app }) => {
   test.setTimeout(300_000);
   const live = {};
   for (const [route] of ROUTES) {
     await nav(app, route);
+    await quiet(app);
     live[route] = await app.evaluate(harvestScript);
   }
 

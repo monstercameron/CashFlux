@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { test, expect, nav, boot } from "./fixtures.mjs";
+import { test, expect, nav, boot, startEmpty } from "./fixtures.mjs";
 import { startServer, createPasswordAccount, configureRemote, login, waitForSync, accessToken, accountSnapshots, unlockIfNeeded } from "./sv0_helpers.mjs";
 
 const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
@@ -15,9 +15,7 @@ test(`workspace recovery ${action}s an encrypted server copy with a local file`,
   const account = { username: `sv0-rebind-${suffix}`, password: `CashFlux-R-${suffix}-Pass!` };
   await createPasswordAccount(request, server.origin, account.username, account.password);
   await app.clock.setFixedTime(new Date());
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible({ timeout: 30_000 });
-  await Promise.all([app.waitForEvent("load"), app.getByTestId("sample-start-fresh").click()]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true");
+  await startEmpty(app);
 
   await nav(app, "/artifacts");
   const [chooser] = await Promise.all([

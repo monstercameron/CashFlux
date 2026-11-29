@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures.mjs";
+import { test, expect, startEmpty } from "./fixtures.mjs";
 import { startServer, createPasswordAccount, configureRemote, login, waitForSync, reloadReady } from "./sv0_helpers.mjs";
 
 let server;
@@ -11,9 +11,7 @@ test("an encrypted synced workspace reopens after App Lock unlock", async ({ app
   const username = `sv0-reload-${suffix}`;
   const password = `CashFlux-Reload-${suffix}-Pass!`;
   await createPasswordAccount(request, server.origin, username, password);
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible();
-  await Promise.all([app.waitForEvent("load"), app.getByTestId("sample-start-fresh").click()]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
+  await startEmpty(app);
   await configureRemote(app, server.origin);
   await login(app, username, password);
   await waitForSync(app);

@@ -1,14 +1,18 @@
-import { test, expect } from "./fixtures.mjs";
+import { test, expect, nav, startEmpty } from "./fixtures.mjs";
 
-test("starting fresh waits for the sample save and stays empty after reload", async ({ app }) => {
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible();
-  await Promise.all([
-    app.waitForEvent("load", { timeout: 30_000 }),
-    app.getByTestId("sample-start-fresh").click(),
-  ]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
-  await expect(app.getByTestId("sample-data-banner")).toHaveCount(0);
+test("an erased device reopens empty and stays empty after reload", async ({ app }) => {
+  test.setTimeout(120_000);
+  const rows = app.locator('[data-testid^="acct-row-"]');
+  await nav(app, "/accounts");
+  await expect(rows.first()).toBeVisible();
+
+  await startEmpty(app);
+  await nav(app, "/accounts");
+  await expect(rows).toHaveCount(0);
+
+  // The sample must not come back on the next boot.
   await app.reload();
   await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
-  await expect(app.getByTestId("sample-data-banner")).toHaveCount(0);
+  await nav(app, "/accounts");
+  await expect(rows).toHaveCount(0);
 });

@@ -166,10 +166,14 @@ test.describe("interactive state behaviors", () => {
         const bar = document.getElementById("cf-rail-ind");
         const item = document.querySelector("aside.rail nav .nv.active");
         if (!bar || !item) return null;
+        // Compare painted boxes: a pinned row sits in its own positioned list,
+        // so its offsetTop is not measured from the indicator's container.
+        const b = bar.getBoundingClientRect();
+        const i = item.getBoundingClientRect();
         return {
           opacity: Number(getComputedStyle(bar).opacity),
-          topDiff: Math.abs(parseFloat(bar.style.top || "NaN") - item.offsetTop),
-          heightDiff: Math.abs(parseFloat(bar.style.height || "NaN") - item.offsetHeight),
+          topDiff: Math.abs(b.top - i.top),
+          heightDiff: Math.abs(b.height - i.height),
         };
       });
     for (const route of ["/budgets", "/goals"]) {

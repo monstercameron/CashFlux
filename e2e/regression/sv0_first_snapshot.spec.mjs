@@ -1,4 +1,4 @@
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, startEmpty, openAddAccount } from "./fixtures.mjs";
 import { startServer, createPasswordAccount, configureRemote, login, waitForSync, accountSnapshots, accessToken } from "./sv0_helpers.mjs";
 
 let server;
@@ -13,11 +13,9 @@ test("first encrypted snapshot reaches a newly created server workspace", async 
   const username = `sv0-first-${suffix}`;
   const password = `CashFlux-First-${suffix}-Pass!`;
   await createPasswordAccount(request, server.origin, username, password);
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible();
-  await Promise.all([app.waitForEvent("load", { timeout: 20_000 }), app.getByTestId("sample-start-fresh").click()]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
+  await startEmpty(app);
   await nav(app, "/accounts");
-  await app.getByTestId("accounts-add").click();
+  await openAddAccount(app);
   const form = app.getByTestId("account-add-form");
   await expect(form).toBeVisible();
   await form.locator('input[type="text"]').first().fill(name);
@@ -28,8 +26,13 @@ test("first encrypted snapshot reaches a newly created server workspace", async 
   await expect(app.getByTestId("sync-discovery-ok")).toBeVisible({ timeout: 20_000 });
   await login(app, username, password);
   await waitForSync(app);
-  const snapshots = await accountSnapshots(request, server.origin, await accessToken(app));
-  expect(snapshots).toHaveLength(1);
+  // The status can read "synced" while the upload that seeds the new workspace
+  // is still on its way, so wait for the server to hold the copy.
+  let snapshots = [];
+  await expect.poll(async () => {
+    snapshots = await accountSnapshots(request, server.origin, await accessToken(app));
+    return snapshots.length;
+  }, { timeout: 30_000, intervals: [500, 1000, 2000] }).toBe(1);
   expect(snapshots[0].envelope.startsWith("\u0000cf1\u0000")).toBe(true);
   expect(snapshots[0].envelope).not.toContain(name);
 });

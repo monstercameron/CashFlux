@@ -82,9 +82,12 @@ test.describe("C519 · the budget picker explains what it withholds", () => {
     // "New budget" item that opens a different host and would silently test
     // something else.
     await app.getByTestId("budgets-add").click();
-    // The multi-category picker lives behind Advanced on the add form.
+    // The multi-category picker lives behind Advanced on the add form. Wait for
+    // the control: a one-off count() ran before the form had rendered, skipped
+    // the click, and looked for the note in a section that was still closed.
     const adv = app.getByTestId("budget-add-advanced");
-    if (await adv.count()) await adv.click();
+    await adv.click();
+    await expect(adv).toHaveAttribute("aria-expanded", "true");
 
     const note = app.getByTestId("budgetcats-kind-note");
     await expect(note).toBeVisible();
@@ -96,67 +99,91 @@ test.describe("C519 · the budget picker explains what it withholds", () => {
 
 test.describe("C520 · a mistaken income can be corrected to a spend", () => {
   // The edit form opens by clicking a row's description.
+  const firstRow = (app) => app.locator('tr[data-testid^="txn-row-"]').first();
   async function openFirstTxnEdit(app) {
     await nav(app, "/transactions");
     await openVia(
       app,
-      app.locator('tr[data-testid^="txn-row-"] .row-desc-text').first(),
+      firstRow(app).locator(".row-desc-text"),
       app.getByTestId("txn-edit-amount"),
     );
+  }
+  // Direction is a pair of pressed buttons: money out and money in.
+  const dirButton = (app, dir) => app.getByTestId(`txn-edit-direction-${dir}`);
+  async function pressedDirection(app) {
+    await expect(dirButton(app, "expense")).toBeVisible();
+    await expect(dirButton(app, "income")).toBeVisible();
+    return (await dirButton(app, "expense").getAttribute("aria-pressed")) === "true" ? "expense" : "income";
+  }
+  // The ledger tones spending down and income up.
+  const rowTone = { expense: /\btext-down\b/, income: /\btext-up\b/ };
+  async function saveEdit(app) {
+    await app.getByRole("button", { name: /^save$/i }).last().click();
+    await expect(app.getByTestId("txn-edit-form")).toHaveCount(0);
   }
 
   test("direction is a control, not a constant", async ({ app }) => {
     await openFirstTxnEdit(app);
-    const dir = app.getByTestId("txn-edit-direction");
-    await expect(dir).toBeVisible();
     // Seeded from the transaction's current sign rather than defaulting blindly.
-    await expect(dir).toHaveValue(/^(in|out)$/);
+    const seeded = await pressedDirection(app);
+    await expect(dirButton(app, seeded)).toHaveAttribute("aria-pressed", "true");
+    await expect(dirButton(app, seeded === "expense" ? "income" : "expense")).toHaveAttribute("aria-pressed", "false");
+    await expect(firstRow(app).locator("td.td-amount")).toHaveClass(rowTone[seeded]);
   });
 
   test("flipping the direction actually changes the stored sign", async ({ app }) => {
     await openFirstTxnEdit(app);
-    const dir = app.getByTestId("txn-edit-direction");
-    const before = await dir.inputValue();
-    const flipped = before === "in" ? "out" : "in";
-    await dir.selectOption(flipped);
-    await app.getByRole("button", { name: /^save$/i }).last().click();
+    const before = await pressedDirection(app);
+    const flipped = before === "expense" ? "income" : "expense";
+    await dirButton(app, flipped).click();
+    await expect(dirButton(app, flipped)).toHaveAttribute("aria-pressed", "true");
+    await saveEdit(app);
+    await expect(firstRow(app).locator("td.td-amount")).toHaveClass(rowTone[flipped]);
 
     // Reopen and confirm it stuck. Before this fix the form re-applied the
     // ORIGINAL sign after validating, so direction could never move and a charge
     // filed as income had to be deleted and re-entered to be corrected.
     await openFirstTxnEdit(app);
-    await expect(app.getByTestId("txn-edit-direction")).toHaveValue(flipped);
+    await expect(dirButton(app, flipped)).toHaveAttribute("aria-pressed", "true");
 
     // Put it back so the run leaves no residue for other specs.
-    await app.getByTestId("txn-edit-direction").selectOption(before);
-    await app.getByRole("button", { name: /^save$/i }).last().click();
+    await dirButton(app, before).click();
+    await saveEdit(app);
   });
 
   test("a rejected save shows its reason without scrolling", async ({ app }) => {
     await openFirstTxnEdit(app);
-    await app.getByTestId("txn-edit-amount").fill("0");
+    const amount = app.getByTestId("txn-edit-amount");
+    await amount.fill("0");
+    // Press Save from the far end of the scrolling form, where the amount field
+    // is out of sight.
+    await app.getByTestId("txn-edit-form").evaluate((form) => {
+      for (let el = form; el; el = el.parentElement) el.scrollTop = el.scrollHeight;
+    });
     await app.getByRole("button", { name: /^save$/i }).last().click();
 
-    // The message used to render at the bottom of a scrolling body, out of sight
-    // of the button that produced it, so Save looked inert.
-    const err = app.locator(".form-err-sticky");
+    // The message used to render out of sight of the button that produced it, so
+    // Save looked inert. It now sits on the refused field, which takes focus.
+    const err = app.locator("#txn-edit-amount-error");
     await expect(err).toBeInViewport({ timeout: 10000 });
+    await expect(amount).toBeFocused();
     // ...and it must say how to fix it, not merely that it is wrong.
-    await expect(err).toContainText(/direction/i);
+    await expect(err).toContainText(/money in or money out/i);
   });
 });
 
 test.describe("C522 · the re-categorizer's dead end", () => {
-  test("the no-provider notice offers the action it names", async ({ app }) => {
+  // The entry point lives in the toolbar's More menu, whose items only exist
+  // while it is open.
+  async function openRecategorizer(app) {
     await nav(app, "/transactions");
-    // The entry point lives in the toolbar's ⋯ menu; its handler is live even
-    // though that menu's open state is a separate defect (C541).
-    await openVia(
-      app,
-      app.locator('[data-testid="txn-smartcat-btn"]'),
-      app.getByTestId("smartcat-no-provider"),
-    );
-    const notice = app.getByTestId("smartcat-no-provider");
+    const entry = app.getByTestId("txn-smartcat-btn");
+    await openVia(app, app.getByTestId("txn-more-btn"), entry);
+    await openVia(app, entry, app.getByTestId("smartcat-no-provider"));
+  }
+
+  test("the no-provider notice offers the action it names", async ({ app }) => {
+    await openRecategorizer(app);
     // Telling someone to add a key in Settings without a way to get to Settings
     // is indistinguishable from the feature being broken.
     const connect = app.getByTestId("smartcat-connect");
@@ -168,8 +195,7 @@ test.describe("C522 · the re-categorizer's dead end", () => {
   });
 
   test("the selected mode is visibly selected", async ({ app }) => {
-    await nav(app, "/transactions");
-    await app.evaluate(() => document.querySelector('[data-testid="txn-smartcat-btn"]').click());
+    await openRecategorizer(app);
     const active = app.locator(".seg-btn.active");
     await expect(active).toHaveCount(1);
     // An outline alone reads as a focus ring on a dark surface; the active tab

@@ -45,6 +45,16 @@ async function stepPeriodBack(app, times = 1) {
   return (await pill.innerText()).trim();
 }
 
+// The allocation bar, funding read, plan rail and review offer sit under the
+// status strip's "More budget details" disclosure.
+async function openStatusDetails(page) {
+  const details = page.getByTestId("budgets-status-details");
+  await expect(async () => {
+    if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
+    await expect(details).toHaveAttribute("open", "", { timeout: 2_000 });
+  }).toPass({ timeout: 25_000 });
+}
+
 async function openSettings(app) {
   await app.getByTestId("budgets-settings").scrollIntoViewIfNeeded();
   await openVia(app, app.getByTestId("budgets-settings"), app.locator(SETTINGS_MENU));
@@ -96,6 +106,7 @@ test.describe("budgets: which method control governs what", () => {
 test.describe("budgets: the plan rail names its contents", () => {
   test("the header says what is in it, and each row names the page it opens", async ({ app }) => {
     await nav(app, "/budgets");
+    await openStatusDetails(app);
     const rail = app.getByTestId("budgets-issues-rail");
     await rail.scrollIntoViewIfNeeded();
     // Not "N items to review" — the actual contents.
@@ -115,13 +126,16 @@ test.describe("budgets: the plan rail names its contents", () => {
     // Step back one period so the test is not merely observing the default.
     const period = await stepPeriodBack(app);
 
+    await openStatusDetails(app);
     const rail = app.getByTestId("budgets-issues-rail");
     await rail.scrollIntoViewIfNeeded();
     await openVia(app, rail, app.getByTestId("budgets-issues-detail"));
-    const go = app.getByTestId("budgets-resolve-alloc");
+    // The seeded plan fits its income, so the destination the rail offers for
+    // this period is the follow-ups on To-do.
+    const go = app.getByTestId("budgets-followups-view");
     await expect(go).toBeVisible();
     await go.click();
-    await expect(app.locator('#main[data-route="/allocate"]')).toBeVisible();
+    await expect(app.locator('#main[data-route="/todo"]')).toBeVisible();
 
     // Back to Budgets the way a user can: the rail link. Deliberately NOT a
     // synthetic popstate — after an in-app navigation the router ignores one

@@ -4,19 +4,31 @@
 // Remove recurring, Delete — at its bottom); the enhanced top-up (this-month vs permanent
 // + fund-from-budgets); the notes modal; the copyable formulas modal; the sort picker; and
 // the 50/30/20 template living inside the Add-budget modal.
-import { test, expect, nav, openVia } from "./fixtures.mjs";
+import { test, expect, nav, openVia, reloadApp } from "./fixtures.mjs";
 
 test.describe("budgets: release unused funds", () => {
   test("the kebab's Release lowers this period's cap to what's spent", async ({ app }) => {
     await nav(app, "/budgets");
-    // Find a budget whose kebab offers Release (remaining > 0).
-    const bid = (await app.locator('[data-testid^="budget-release-btn-"]').first().getAttribute("data-testid"))
-      .replace("budget-release-btn-", "");
+    // Release is offered on rollover budgets with money left. Elsewhere unused
+    // money simply lapses with the period, so there is nothing to hand back.
+    await expect(app.getByTestId("budget-card-bud-splurges")).toContainText(/left/);
+    await expect(app.getByTestId("budget-release-btn-bud-splurges")).toHaveCount(0);
+    // The seeded rollover budget starts the month over its cap, so give it
+    // headroom through the row's own limit editor.
+    const bid = "bud-groceries";
+    const card = app.getByTestId(`budget-card-${bid}`);
+    await expect(app.getByTestId(`budget-release-btn-${bid}`)).toHaveCount(0);
+    await app.getByTestId(`budget-limit-btn-${bid}`).click();
+    await app.getByTestId(`budget-limit-input-${bid}`).fill("1000");
+    await app.getByTestId(`budget-limit-save-${bid}`).click();
+    await expect(card).toContainText(/\$242\.50\s*of\s*\$755\.20/);
     await openBudgetMenu(app, bid);
     await menuItem(app, bid, "budget-release-btn").click();
     // Confirm the release; the undoable toast names the amount and budget.
     await app.locator("#cf-dialog-confirm").click();
-    await expect(app.locator("body")).toContainText(/Released .* from /);
+    await expect(app.locator("body")).toContainText("Released $512.70 from Groceries");
+    // The period's cap is now exactly what has been spent.
+    await expect(card).toContainText(/\$242\.50\s*of\s*\$242\.50/);
     // The row's Release action is gone — nothing left to release this period.
     await openBudgetMenu(app, bid);
     await expect(app.getByTestId(`budget-release-btn-${bid}`)).toHaveCount(0);
@@ -155,13 +167,57 @@ test.describe("budgets: enhanced top-up", () => {
     const dialog = app.locator('[role="dialog"]');
     await expect(dialog.getByTestId("topup-dur-month")).toBeVisible();
     await expect(dialog.getByTestId("topup-dur-perm")).toBeVisible();
-    // Default is "this month" — the hint says so.
-    await expect(dialog.getByTestId("topup-dur-hint")).toContainText(/this period only/i);
+    // Default is "this month" — it is the checked choice, and the impact line says so.
+    await expect(dialog.getByTestId("topup-dur-month")).toHaveAttribute("aria-checked", "true");
+    await expect(dialog.getByTestId("topup-changes")).toContainText(/this period only/i);
     // Expand the funding checklist — it lists budgets with room to give.
     await dialog.getByTestId("topup-cover-toggle").click();
     await expect(dialog.locator('[data-testid^="topup-src-"]').first()).toBeVisible();
   });
 });
+
+// savedGenerationRecord reads the encrypted record every successful autosave
+// rewrites in IndexedDB, so a reload can wait for the write instead of racing it.
+async function savedGenerationRecord(page) {
+  return page.evaluate(async () => {
+    const names = (await indexedDB.databases())
+      .map(({ name }) => name)
+      .filter((name) => name?.startsWith("cashflux-kv"))
+      .sort((a, b) => Number(b.includes("-v2:")) - Number(a.includes("-v2:")));
+    for (const name of names) {
+      const value = await new Promise((resolve) => {
+        const open = indexedDB.open(name);
+        open.onerror = () => resolve(null);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("kv")) { db.close(); resolve(null); return; }
+          const get = db.transaction("kv", "readonly").objectStore("kv").get("cashflux:dataset:gen");
+          get.onsuccess = () => { db.close(); resolve(get.result ?? null); };
+          get.onerror = () => { db.close(); resolve(null); };
+        };
+      });
+      if (value != null) return JSON.stringify(value);
+    }
+    return null;
+  });
+}
+
+// savedSince waits for a dataset write newer than the record read before the
+// edit, and for the writes to stop: an earlier one can still be landing.
+async function savedSince(page, before) {
+  let last = before;
+  await expect
+    .poll(
+      async () => {
+        const now = await savedGenerationRecord(page);
+        const settled = now !== before && now === last;
+        last = now;
+        return settled;
+      },
+      { timeout: 25_000, intervals: [1_500] },
+    )
+    .toBe(true);
+}
 
 test.describe("budgets: notes modal", () => {
   test("adding a note via the kebab modal shows a readable notes line on the card", async ({ app }) => {
@@ -208,10 +264,12 @@ test.describe("budgets: notes modal", () => {
     await app.waitForTimeout(650);
     const note = "Renews in March — cancel before it auto-bills.";
     await app.locator('[role="dialog"] textarea').first().fill(note);
+    const savedBefore = await savedGenerationRecord(app);
     await app.getByTestId("budget-notes-save").click();
     await expect(app.locator('[role="dialog"]')).toHaveCount(0, { timeout: 15000 });
 
-    await app.reload({ waitUntil: "networkidle" });
+    await savedSince(app, savedBefore);
+    await reloadApp(app);
     await nav(app, "/budgets");
     const marker = app.locator(`[data-testid="budget-notes-${bid}"]`);
     await expect(marker).toBeVisible({ timeout: 20000 });
@@ -271,11 +329,13 @@ test.describe("budgets: notes modal", () => {
     await app.waitForTimeout(500);
     // It asks before discarding text it cannot give back.
     const confirm = app.getByRole("button", { name: /^(remove|confirm|yes|ok)$/i }).last();
+    const savedBefore = await savedGenerationRecord(app);
     await confirm.click();
     await app.waitForTimeout(1200);
 
     await expect(app.locator(`[data-testid="budget-notes-${bid}"]`)).toHaveCount(0);
-    await app.reload({ waitUntil: "networkidle" });
+    await savedSince(app, savedBefore);
+    await reloadApp(app);
     await nav(app, "/budgets");
     await expect(app.locator(`[data-testid="budget-notes-${bid}"]`)).toHaveCount(0);
   });

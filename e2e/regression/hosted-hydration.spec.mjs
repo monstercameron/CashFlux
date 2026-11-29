@@ -1,10 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { openAddAccount } from "./fixtures.mjs";
 
 const RPC_PORT = process.env.E2E_RPC_PORT || "8198";
 const HOSTED = `http://127.0.0.1:${RPC_PORT}`;
 const ADMIN_HEADERS = { Authorization: "Bearer e2e-worker-token" };
 const PIN = "CashFlux-Lock-7284";
 const WRONG_PIN = "CashFlux-Wrong-5193";
+const accountRows = '[data-testid^="acct-row-"]';
 
 async function waitForApp(page) {
   await page.waitForFunction(
@@ -83,7 +85,6 @@ test.describe("hosted first-boot hydration", () => {
       await waitForApp(first);
       await expect(first.getByTestId("hosted-auth-gate")).toBeVisible();
       await expect(first.locator(".cf-shell")).toHaveCount(0);
-      await expect(first.getByTestId("sample-data-banner")).toHaveCount(0);
       expect(await first.evaluate(() => window.cashfluxStoreGet?.("cashflux:dataset") || "")).toBe("");
 
       await login(first, username, password);
@@ -91,7 +92,6 @@ test.describe("hosted first-boot hydration", () => {
       await first.getByTestId("hosted-start-budget").click();
       await expect(first.getByTestId("hosted-hydration-gate")).toHaveCount(0, { timeout: 30_000 });
       await expect(first.locator(".cf-shell")).toBeVisible();
-      await expect(first.getByTestId("sample-data-banner")).toHaveCount(0);
 
       await route(first, "/settings/cloud");
       await expect(first.getByTestId("cloud-protection")).toBeVisible();
@@ -99,8 +99,9 @@ test.describe("hosted first-boot hydration", () => {
       await expect(first.getByTestId("cloud-setup-signin")).toHaveCount(0);
       await expect(first.getByTestId("cloud-change-connection")).toHaveCount(0);
       await route(first, "/accounts");
+      await expect(first.locator(accountRows), "a hosted start must not seed sample accounts").toHaveCount(0);
 
-      await first.getByTestId("accounts-add").click();
+      await openAddAccount(first);
       const form = first.getByTestId("account-add-form");
       await form.locator('input[type="text"]').first().fill(accountName);
       await form.locator('input[type="number"]').first().fill("2468.13");
@@ -124,14 +125,12 @@ test.describe("hosted first-boot hydration", () => {
 
       await second.goto(`${HOSTED}/accounts`);
       await waitForApp(second);
-      await expect(second.getByTestId("sample-data-banner")).toHaveCount(0);
       expect(await second.evaluate(() => window.cashfluxStoreGet?.("cashflux:dataset") || "")).toBe("");
       await login(second, username, password);
 
       const lockGate = second.getByTestId("hosted-hydration-lock");
       await expect(lockGate).toBeVisible({ timeout: 45_000 });
       await expect(second.locator(".cf-shell")).toHaveCount(0);
-      await expect(second.getByTestId("sample-data-banner")).toHaveCount(0);
 
       await second.getByTestId("hosted-hydration-passcode").fill(WRONG_PIN);
       await second.getByTestId("hosted-hydration-confirm").fill(WRONG_PIN);
@@ -145,7 +144,7 @@ test.describe("hosted first-boot hydration", () => {
       await expect(second.getByTestId("hosted-hydration-gate")).toHaveCount(0, { timeout: 60_000 });
       await expect(second.locator(".cf-shell")).toBeVisible();
       await expect(second.locator("#main")).toContainText(accountName);
-      await expect(second.getByTestId("sample-data-banner")).toHaveCount(0);
+      await expect(second.locator(accountRows), "only the synced account may appear, never a sample").toHaveCount(1);
 
       await route(second, "/settings/cloud");
       await expect(second.getByTestId("cloud-setup-where")).toHaveCount(0);

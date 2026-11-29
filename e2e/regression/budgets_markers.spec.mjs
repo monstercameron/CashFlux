@@ -89,11 +89,11 @@ test.describe("budgets · compact row markers", () => {
             out.push({ row: r.textContent.slice(0, 14), why: "head no longer clips" });
           }
           // A hidden bar reports an all-zero rect, and EVERY head then "overlaps"
-          // it at x=0. Below ~660px of content the row drops to four columns and
-          // the bar is display:none, so comparing against it there produced ten
-          // failures describing a collision that cannot exist (2026-08-31). Only
-          // compare against a bar that is actually laid out.
-          if (bb.width > 0 && hb.right > bb.left + 0.5) {
+          // it at x=0, which once produced ten failures describing a collision
+          // that cannot exist (2026-08-31). Only compare against a bar that is
+          // actually laid out. A narrow row stacks the bar under the name, so an
+          // overlap needs both axes to intersect.
+          if (bb.width > 0 && hb.right > bb.left + 0.5 && hb.bottom > bb.top + 0.5 && bb.bottom > hb.top + 0.5) {
             out.push({ row: r.textContent.slice(0, 14), why: "name cell overlaps the bar" });
           }
         });
@@ -169,10 +169,16 @@ test.describe("budgets · compact row markers", () => {
     const cover = page.locator("[data-testid^=budget-glyph-cover-],[data-testid^=budget-marker-pill-cover-]");
     await expect(cover.first()).toBeVisible({ timeout: 20_000 });
 
-    // And it explains itself rather than just marking the row.
-    await cover.first().hover();
+    // And it explains itself rather than just marking the row. The row updates
+    // behind the dialog while the cover is still being saved, and a hover aimed
+    // through a closing dialog lands nowhere, so wait for it to go and re-aim.
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0, { timeout: 20_000 });
     const pop = page.getByTestId("smart-tip-pop");
-    await expect(pop).toHaveCount(1, { timeout: 5_000 });
+    await expect(async () => {
+      await page.mouse.move(0, 0);
+      await cover.first().hover();
+      await expect(pop).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     await expect(pop).toContainText(/covered/i);
   });
 });

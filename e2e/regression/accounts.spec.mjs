@@ -16,10 +16,23 @@ async function openFirstEditModal(app) {
   return acctId;
 }
 
+// openTransfer opens the page-level transfer flip panel, which lives in the
+// toolbar's "More" (account settings) menu.
+async function openTransfer(app) {
+  const item = app.getByTestId("page-transfer-btn");
+  await openVia(app, app.getByTestId("acct-manage-btn"), item);
+  await item.click();
+}
+
+// rowKebab is the ⋯ trigger on one account row. Row menus mount their items only
+// while open, so a menu is found by its row rather than by what it contains.
+const rowKebab = (app, accountID) =>
+  app.locator(`[data-testid="acct-row-${accountID}"] .add-wrap > button`).first();
+
 test.describe("accounts: transfer flip modal", () => {
   test("Transfer money opens a centered flip modal (not an inline tile)", async ({ app }) => {
     await nav(app, "/accounts");
-    await app.getByTestId("page-transfer-btn").click();
+    await openTransfer(app);
     await app.waitForTimeout(650); // past the FlipPanel flip
     // The transfer form renders inside a dialog overlay, with both account pickers.
     await expect(app.locator('[role="dialog"]')).toBeVisible();
@@ -35,15 +48,8 @@ test.describe("accounts: transfer flip modal", () => {
 });
 
 test.describe("accounts: labeled toolbar buttons", () => {
-  test("toolbar actions carry a visible text label; Add account anchors the group", async ({ app }) => {
+  test("toolbar actions carry a visible text label; the More menu holds Transfer", async ({ app }) => {
     await nav(app, "/accounts");
-    // Transfer is a standard labeled button (.btn-tool) that opens a flip modal: it
-    // shows its text label inline (no hover needed) and aria-haspopup="dialog".
-    const transfer = app.getByTestId("page-transfer-btn");
-    await expect(transfer).toHaveClass(/btn-tool/);
-    await expect(transfer).not.toHaveClass(/tbar-btn/);
-    await expect(transfer).toContainText("Transfer money"); // label is visible, not hover-only
-    await expect(transfer).toHaveAttribute("aria-haspopup", "dialog");
     // Page-local creation: "+ Add account" is the primary at the group's right end.
     const add = app.getByTestId("accounts-add");
     await expect(add).toBeVisible();
@@ -55,11 +61,14 @@ test.describe("accounts: labeled toolbar buttons", () => {
     const manage = app.getByTestId("acct-manage-btn");
     await expect(manage).toBeVisible();
     await expect(manage).toHaveClass(/btn-tool/);
-    await expect(manage).toContainText("Account settings");
+    await expect(manage).toContainText("More");
+    await expect(manage).toHaveAttribute("aria-label", /^Account settings/);
     // The shared app can still be settling after the page mounts. Keep opening
     // the menu until its first action is present, rather than losing a click to
     // a render that replaces the trigger tree.
     await openVia(app, manage, app.getByTestId("acct-groups-btn"));
+    // Transfer money is the menu's first action and keeps its text label.
+    await expect(app.getByTestId("page-transfer-btn")).toContainText("Transfer money");
     await expect(app.getByTestId("acct-institutions-btn")).toBeVisible();
     // Exchange rates (when present) navigates to Settings from inside the menu.
     const fx = app.getByTestId("acct-fx-btn");
@@ -123,7 +132,7 @@ test.describe("accounts: row actions + type-aware kebab", () => {
 
   test("the page transfer form filters sources to liquid cash and previews FX", async ({ app }) => {
     await nav(app, "/accounts");
-    await app.getByTestId("page-transfer-btn").click();
+    await openTransfer(app);
     await app.waitForTimeout(650);
     const dialog = app.locator('[role="dialog"]');
     const fromOpts = await dialog.getByTestId("page-xfer-from-select").locator("option").allInnerTexts();
@@ -142,7 +151,7 @@ test.describe("accounts: row actions + type-aware kebab", () => {
 
   test("the transfer form previews both accounts' before/after balances", async ({ app }) => {
     await nav(app, "/accounts");
-    await app.getByTestId("page-transfer-btn").click();
+    await openTransfer(app);
     await app.waitForTimeout(650);
     const dialog = app.locator('[role="dialog"]');
     // No preview until both accounts and a valid amount exist.
@@ -171,7 +180,7 @@ test.describe("accounts: row actions + type-aware kebab", () => {
   test("stale-balance controls: snooze-until persists and the exemption hides it", async ({ app }) => {
     await nav(app, "/accounts");
     // Edit lives in the row's ⋯ menu (the .add-wrap holds trigger + menu).
-    const kebab = app.locator('.add-wrap:has([data-testid="edit-account-btn-acct-checking"]) > button');
+    const kebab = rowKebab(app, "acct-checking");
     const editBtn = app.locator('[data-testid="edit-account-btn-acct-checking"]');
     await kebab.scrollIntoViewIfNeeded();
     await kebab.click();
@@ -202,7 +211,7 @@ test.describe("accounts: row actions + type-aware kebab", () => {
 
   test("reconciliation records history and a reconciled-through status", async ({ app }) => {
     await nav(app, "/accounts");
-    const kebab = app.locator('.add-wrap:has([data-testid="reconcile-start-btn-acct-checking"]) > button');
+    const kebab = rowKebab(app, "acct-checking");
     await kebab.scrollIntoViewIfNeeded();
     await kebab.click();
     await app.locator('[data-testid="reconcile-start-btn-acct-checking"]').click();
@@ -212,7 +221,7 @@ test.describe("accounts: row actions + type-aware kebab", () => {
     // First visit: never reconciled — no through-status yet.
     await expect(dialog.getByTestId("reconcile-through")).toHaveCount(0);
     // Type the exact cleared balance (read from the modal) so the diff is zero.
-    const clearedText = await dialog.locator(".modal-scroll > div > span").first().innerText();
+    const clearedText = await dialog.locator(".reconcile-summary > span").first().innerText();
     const amount = clearedText.match(/-?[\d,]+\.\d{2}/)[0].replace(/,/g, "");
     await dialog.getByTestId("reconcile-statement-input").fill(amount);
     await dialog.getByTestId("reconcile-statement-date").fill("2026-06-30");
@@ -233,7 +242,7 @@ test.describe("accounts: row actions + type-aware kebab", () => {
 
   test("the merged editor shows the 4-way balance strip with provenance", async ({ app }) => {
     await nav(app, "/accounts");
-    const kebab = app.locator('.add-wrap:has([data-testid="edit-account-btn-acct-checking"]) > button');
+    const kebab = rowKebab(app, "acct-checking");
     await kebab.scrollIntoViewIfNeeded();
     await kebab.click();
     await app.locator('[data-testid="edit-account-btn-acct-checking"]').click();

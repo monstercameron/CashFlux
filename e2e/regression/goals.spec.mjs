@@ -2,7 +2,7 @@
 // picker, no smart/metrics, single-glyph Add), Edit moved into the ⋯ menu, the top-3
 // steps cap + equal card heights, the review-reminder cadence, multi-link accounts/
 // budgets, and virtual allocation (earmarking account balances with no transaction).
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, FIXED_NOW } from "./fixtures.mjs";
 
 // firstGoalId returns the id of the first rendered goal card (any kind).
 async function firstGoalId(app) {
@@ -81,7 +81,8 @@ test.describe("goals: life-event templates", () => {
     await expect(form.locator("#goal-add")).toHaveValue("Wedding");
     const dateVal = await form.locator('input[type="date"]').first().inputValue();
     expect(dateVal).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    const months = (new Date(dateVal) - new Date()) / (1000 * 60 * 60 * 24 * 30.44);
+    // Measured from the app's pinned clock, not the machine running the test.
+    const months = (new Date(dateVal) - new Date(FIXED_NOW)) / (1000 * 60 * 60 * 24 * 30.44);
     expect(months).toBeGreaterThan(16);
     expect(months).toBeLessThan(20);
   });
@@ -199,6 +200,8 @@ test.describe("goals: edit form — review cadence + multi-link", () => {
     await app.waitForTimeout(650); // flip
     const dialog = app.locator('[role="dialog"]');
     await expect(dialog.getByTestId("goal-edit-review")).toBeVisible();
+    // The checklists sit behind a disclosure so long lists stay tidy.
+    await dialog.getByTestId("goal-edit-links-toggle").click();
     await expect(dialog.getByTestId("goal-link-accts")).toBeVisible();
     await expect(dialog.getByTestId("goal-link-budgets")).toBeVisible();
     // At least one account checkbox exists to link.
@@ -385,8 +388,8 @@ test.describe("goals: earmark-first reframe", () => {
     await expect(map).toBeVisible();
     // All three reconciliation figures are present and labelled.
     await expect(map).toContainText(/in accounts/i);
-    await expect(map).toContainText(/earmarked/i);
-    await expect(map).toContainText(/free to assign/i);
+    await expect(map).toContainText(/reserved for goals/i);
+    await expect(map).toContainText(/still free/i);
     // The earmarked-share bar rendered.
     await expect(map.locator(".ea-map-bar-fill")).toBeVisible();
   });

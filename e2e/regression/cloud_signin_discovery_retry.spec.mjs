@@ -1,5 +1,5 @@
-import { test, expect } from "./fixtures.mjs";
-import { startServer, createPasswordAccount, configureRemote, login } from "./sv0_helpers.mjs";
+import { test, expect, nav } from "./fixtures.mjs";
+import { startServer, createPasswordAccount, configureRemote, login, accountSnapshots, accessToken } from "./sv0_helpers.mjs";
 
 let server;
 test.beforeAll(async () => { server = await startServer(); });
@@ -38,6 +38,17 @@ test("Cloud sign-in recovers discovery and logs into a closed-registration serve
   for (const key of ["accounts", "transactions", "budgets", "goals", "artifacts", "documents"]) {
     expect(after[key], `${key} changed during a public connection retry`).toEqual(before[key]);
   }
-  await login(app, username, password);
+  // This device still holds the seeded sample, so signing in must settle on
+  // that explanation (never a spinner or a "synced" claim), keep the local
+  // records, and send nothing to the server.
+  await login(app, username, password, false, "sample-data");
   await expect(app.getByTestId("settings-clear-invalid-token")).toHaveCount(0);
+  await expect(app.getByTestId("sync-status-card")).toContainText(/sample household is never uploaded/i);
+  expect(await accountSnapshots(request, server.origin, await accessToken(app)), "sample data must never reach the server").toHaveLength(0);
+  // The saved copy is encrypted once App Lock is on, so read the records back
+  // through the screen that shows them.
+  await nav(app, "/accounts");
+  const kept = before.accounts.filter((account) => !account.archived).slice(0, 3);
+  expect(kept.length).toBeGreaterThan(0);
+  for (const account of kept) await expect(app.locator("#main")).toContainText(account.name);
 });

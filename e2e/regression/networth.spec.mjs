@@ -7,7 +7,7 @@
 // here guards the honesty rules the redesign was built around: no silent caps,
 // no bare ratios, a persisted view choice, and no horizontal overflow at any
 // pane width.
-import { test, expect, nav, mainText, settle, setTheme } from "./fixtures.mjs";
+import { test, expect, nav, mainText, settle, setTheme, afterSaved } from "./fixtures.mjs";
 
 // money parses a formatted figure ("$304,000.00", "−$1,234.56", "+$12.00") into
 // signed cents, so a test can do arithmetic on what the page actually rendered
@@ -43,7 +43,7 @@ test("both views render and the toggle persists across a reload", async ({ app }
   await expect(app.locator('[data-testid="nws-view-glance"]')).toHaveAttribute("aria-pressed", "true");
   await expect(app.locator('[data-testid="nws-bridge-labels"]')).toBeVisible();
 
-  await detail(app);
+  await afterSaved(app, () => detail(app));
   await expect(app.locator('[data-testid="nws-index"]')).toBeVisible();
   await expect(app.locator("#nws-00")).toBeVisible();
 

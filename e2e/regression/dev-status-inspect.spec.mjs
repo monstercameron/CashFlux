@@ -2,7 +2,6 @@ import { test, expect, boot, nav } from "./fixtures.mjs";
 
 test("inspect live sync status surfaces", async ({ page }) => {
   await boot(page);
-  await expect(page.locator('[data-testid="sample-start-fresh"]')).toBeVisible();
   await nav(page, "/settings");
   await page.locator(".settings-page .set-tab-strip button", { hasText: "Cloud" }).first().click();
 

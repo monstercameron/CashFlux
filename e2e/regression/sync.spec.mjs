@@ -22,7 +22,7 @@ test.describe("sync error visibility", () => {
     });
     await expect(app.locator('#main[data-route="/settings"]').first()).toBeVisible();
     await expect.poll(() => app.evaluate(() => location.pathname)).toBe("/settings/cloud");
-    await expect(app.locator(".settings-page .set-tab-strip button", { hasText: "Cloud" })).toHaveAttribute("aria-checked", "true");
+    await expect(app.locator(".settings-page .set-tab-strip button", { hasText: "Cloud" })).toHaveAttribute("aria-selected", "true");
   });
 
   test("the guided setup blocks first sync when the connection test fails", async ({ app }) => {

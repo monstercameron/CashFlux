@@ -1,4 +1,4 @@
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, startEmpty } from "./fixtures.mjs";
 
 async function artifactRecord(page, id) {
   return page.evaluate(async (key) => {
@@ -46,9 +46,7 @@ async function protectedStoredValue(page, key) {
 
 test("protected boot migrates inactive and orphaned legacy files", async ({ app }) => {
   test.setTimeout(120_000);
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible();
-  await Promise.all([app.waitForEvent("load"), app.getByTestId("sample-start-fresh").click()]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true");
+  await startEmpty(app);
   const originalWorkspaceID = await app.evaluate(() => JSON.parse(window.cashfluxStoreGet("cashflux:workspaces")).activeId);
   const pixels = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
   const orphanID = `orphan-${crypto.randomUUID()}`;

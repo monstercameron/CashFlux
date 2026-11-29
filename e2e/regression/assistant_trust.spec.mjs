@@ -132,7 +132,10 @@ test.describe("assistant: the Insights briefing covers a chosen period", () => {
     await expect(range).toBeVisible();
     const monthToDate = await range.innerText();
 
-    await app.getByTestId("assistant-period").selectOption("last-12-months");
+    // The period is a segmented control: one radio per range.
+    const year = app.getByTestId("assistant-period").getByRole("radio", { name: "12M", exact: true });
+    await year.click();
+    await expect(year).toBeChecked();
     await expect(range).not.toHaveText(monthToDate);
     // A year-long window must actually start a year back, not merely relabel.
     await expect(range).toContainText(/2025/);
@@ -143,7 +146,9 @@ test.describe("assistant: an answer shows what it was computed from", () => {
   test("a numeric answer carries its sources, with the tool's own result inside", async ({ app }) => {
     await configureKey(app);
     await mockResponses(app, [
-      { tool: "spending_by_category", args: { month: "2026-07" } },
+      // spending_by_category answers for one named category; spending_breakdown is
+      // the all-categories tool.
+      { tool: "spending_by_category", args: { category: "Groceries", from: "2026-07-01", to: "2026-07-31" } },
       { text: "You spent $312.40 on groceries in July." },
     ]);
     await nav(app, "/assistant");
@@ -157,6 +162,8 @@ test.describe("assistant: an answer shows what it was computed from", () => {
     await cites.locator("summary").click();
     await expect(cites).toContainText(/Spending by category/);
     await expect(cites).toContainText(/2026-07/);
+    // The evidence is the figure the tool computed, not an error it returned.
+    await expect(cites).toContainText(/Spent \S+ on Groceries/);
   });
 
   test("an answer with no figures in it carries no citation panel", async ({ app }) => {
@@ -278,8 +285,11 @@ test.describe("assistant: the per-chat spending cap", () => {
 
 test.describe("assistant: the key gate answers what it costs", () => {
   test("without a key, the gate states cost, source and privacy", async ({ app }) => {
-    // No key configured in this test's fresh context.
+    // No key configured in this test's fresh context. The full explainer belongs
+    // to an empty thread; the saved sample chat shows a one-line notice instead.
     await nav(app, "/assistant");
+    await expect(app.getByTestId("assistant-keynote")).toBeVisible();
+    await app.getByTestId("assistant-new-chat").click();
     const gate = app.getByTestId("assistant-key-callout");
     await expect(gate).toBeVisible();
     await expect(gate).toContainText(/a question/i);
@@ -387,7 +397,9 @@ test.describe("assistant: the composer keeps what you type", () => {
     await app.keyboard.type("seed");
     const mutations = await app.evaluate(async () => {
       const el = document.getElementById("cf-chat-input");
-      const root = document.getElementById("app") || document.body;
+      // The screen only: start-up notices reach the top bar and the toast area on
+      // their own schedule, whatever is being typed.
+      const root = document.getElementById("cf-page-view");
       el.focus();
       let count = 0;
       const obs = new MutationObserver((rs) => {

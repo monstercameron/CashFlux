@@ -47,6 +47,16 @@ async function setMethod(page, value) {
   await expect(page.locator(SETTINGS_MENU)).toHaveCount(0);
 }
 
+// The allocation bar, funding read, plan rail and review offer sit under the
+// status strip's "More budget details" disclosure.
+async function openStatusDetails(page) {
+  const details = page.getByTestId("budgets-status-details");
+  await expect(async () => {
+    if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
+    await expect(details).toHaveAttribute("open", "", { timeout: 2_000 });
+  }).toPass({ timeout: 25_000 });
+}
+
 // rowInvariants are the things that must be true of the compact list in EVERY
 // method that has one. They are checked per width because every layout bug found
 // in this surface appeared at one width and not another.
@@ -68,8 +78,10 @@ async function rowInvariants(page, label) {
         if (head && bar) {
           const hb = head.getBoundingClientRect();
           const bb = bar.getBoundingClientRect();
-          // A hidden bar reports an all-zero rect; only compare against a laid-out one.
-          if (bb.width > 0 && hb.right > bb.left + 0.5) {
+          // A hidden bar reports an all-zero rect; only compare against a laid-out
+          // one. A narrow row stacks the bar under the name, so an overlap needs
+          // both axes to intersect.
+          if (bb.width > 0 && hb.right > bb.left + 0.5 && hb.bottom > bb.top + 0.5 && bb.bottom > hb.top + 0.5) {
             out.push({ row: r.textContent.slice(0, 14), why: "name cell overlaps the bar" });
           }
         }
@@ -93,6 +105,7 @@ test.describe("budgets · every method renders its own surface", () => {
     await setMethod(page, "simple");
 
     await expect(page.locator(".budget-loader-fig")).toHaveCount(0);
+    await openStatusDetails(page);
     await expect(page.getByTestId("budgets-status-strip")).toContainText(/of your .* income/i);
     // The spent figure survives on the allocation bar's own rail — it is the only
     // place it lives now that the band is gone.
@@ -111,6 +124,7 @@ test.describe("budgets · every method renders its own surface", () => {
     // same fact ("155% of your income · $X more than you earn") in the form every
     // other method and every period now uses.
     await expect(page.getByTestId("budgets-hero-left")).toHaveCount(0);
+    await openStatusDetails(page);
     await expect(page.getByTestId("budgets-status-strip")).toContainText(/of your .* income/i);
     await expect(page.getByTestId("budgets-spend-rail")).toBeVisible();
     await expect(page.locator('[data-widget="budget-savings"]')).toHaveCount(1);
@@ -123,6 +137,7 @@ test.describe("budgets · every method renders its own surface", () => {
     await setMethod(page, "envelope");
 
     await expect(page.locator(".budget-loader-fig")).toHaveCount(0);
+    await openStatusDetails(page);
     await expect(page.getByTestId("budgets-status-strip")).toContainText(/of your .* income/i);
     await expect(page.locator(".budget-crow").first()).toBeVisible();
     // The spend rail is on in every method now — it carries the figures the band

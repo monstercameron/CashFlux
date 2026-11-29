@@ -28,7 +28,7 @@
 // bootAt and say so — asserting against the drifting real clock would be worse.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test, expect, nav, mainText, bootAt } from "./fixtures.mjs";
+import { test, expect, nav, mainText, bootAt, afterSaved, reloadApp } from "./fixtures.mjs";
 
 // shot resolves a screenshot name into e2e/, per repo convention, independent of
 // the directory the runner happens to be invoked from.
@@ -508,22 +508,14 @@ test.describe("up next — agenda", () => {
     await expect(app.getByTestId("rhy-view-compact")).toHaveAttribute("aria-pressed", "true");
     await expect(app.getByTestId("rhy-agenda")).toBeVisible();
 
-    await app.getByTestId("rhy-view-calendar").click();
+    await afterSaved(app, () => app.getByTestId("rhy-view-calendar").click());
     await expect(app.getByTestId("rhy-view-calendar")).toHaveAttribute("aria-pressed", "true");
     await expect(app.locator("#main .rhy-cal")).toBeVisible();
     await expect(app.getByTestId("rhy-agenda")).toHaveCount(0);
 
-    // Persisted preference, not component state — and durable the INSTANT it is
-    // set. This reload deliberately follows the click with no wait: a settings
-    // write persists on the leading edge, so there is no window in which the
-    // preference exists on screen but not on disk (RH-PERSIST1, fixed 2026-07-20).
-    // Reinstating a wait here would hide a regression of exactly that bug.
-    await app.reload();
-    await app.waitForFunction(
-      () => document.documentElement.getAttribute("data-app-ready") === "true",
-      null,
-      { timeout: 45_000 },
-    );
+    // Persisted preference, not component state. The write is issued at once but
+    // lands asynchronously, so the reload waits for the saved dataset to move.
+    await reloadApp(app);
     await nav(app, "/recurring");
     await expect(app.getByTestId("rhy-view-calendar")).toHaveAttribute("aria-pressed", "true", {
       timeout: 20_000,
@@ -887,7 +879,7 @@ test.describe("migrated from the three-tab era", () => {
     // new one is not necessarily on page 1 — searched for rather than scrolled to,
     // which is what a user would do and what makes the assertion about the task
     // existing rather than about where it sorted.
-    await app.getByTestId("todo-search").fill("Negotiate");
+    await app.getByTestId("filter-toolbar-search").fill("Negotiate");
     await expect(app.locator("#main")).toContainText(/negotiat/i, { timeout: 20_000 });
   });
 
@@ -944,8 +936,13 @@ test.describe("migrated from the three-tab era", () => {
     await nav(app, "/transactions");
     const row = app.locator('tr[data-testid^="txn-row-"]').nth(6);
     await row.scrollIntoViewIfNeeded();
-    await row.locator('[data-testid^="txn-kebab-"]').click();
-    await row.locator('[data-testid="txn-marksub-open"]').click();
+    // The row menu nests the payment links under "Link to…".
+    const openLink = async () => {
+      await row.locator('[data-testid^="txn-kebab-"]').click();
+      await row.getByTestId("txn-link-open").click();
+      await row.getByTestId("txn-marksub-open").click();
+    };
+    await openLink();
     await expect(app.getByTestId("txnlink-summary")).toBeVisible();
     await app.waitForTimeout(600); // the FlipPanel's ~550ms 3D flip
 
@@ -957,8 +954,7 @@ test.describe("migrated from the three-tab era", () => {
 
     // Reopen: the modal reads back the stored link, so the save was durable.
     await expect(app.getByTestId("txnlink-summary")).toHaveCount(0, { timeout: 20_000 });
-    await row.locator('[data-testid^="txn-kebab-"]').click();
-    await row.locator('[data-testid="txn-marksub-open"]').click();
+    await openLink();
     await expect(app.getByTestId("txnlink-summary")).toBeVisible();
     await app.waitForTimeout(600);
     await expect(app.getByTestId("txnlink-sub-select")).toHaveValue(subValue);
@@ -1006,14 +1002,16 @@ test.describe("flip-modal containment (app-wide Height bound)", () => {
     // a panel that fits still hugs its content.
     ["/recurring", "subs-detect-prefs-toggle", "subs-detect-prefs"],
     ["/recurring", "bills-smart-open", null],
-    ["/transactions", "txn-add-open", null],
+    // The ledger's add form opens from the Add menu.
+    ["/transactions", "txn-add-btn", null, "txn-add-expense"],
   ];
-  for (const [route, opener, bodyTestId] of TALL) {
+  for (const [route, opener, bodyTestId, menuItem] of TALL) {
     test(`${route} → ${opener} clamps inside the viewport with a reachable footer`, async ({ app }) => {
       await nav(app, route);
       const trigger = app.getByTestId(opener);
       test.skip((await trigger.count()) === 0, `${opener} is not on ${route}`);
       await trigger.first().click();
+      if (menuItem) await app.getByTestId(menuItem).click();
       const wrap = app.locator(".flip-wrap").first();
       await expect(wrap).toBeVisible({ timeout: 20_000 });
       await app.waitForTimeout(700); // past the ~550ms 3D flip

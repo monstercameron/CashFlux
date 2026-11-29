@@ -14,6 +14,7 @@
 - **Ledger:** seven fixes found by the browser suite, with native or wasm tests.
 - **Pages:** popover anchoring, a render-armed settle timer, the net worth scroll listener, and snapshot notices posted after the panel renders.
 - **Test speed:** shared build artifact, parallel wasm lanes, Edge on Windows ARM64 locally, and more local workers. No tests removed.
+- **Browser suite:** specs updated for the redesigns. The full suite is not green: the standalone sign-in spec still times out partway.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 

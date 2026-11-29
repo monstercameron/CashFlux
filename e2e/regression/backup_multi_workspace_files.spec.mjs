@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs/promises";
-import { nav } from "./fixtures.mjs";
+import { nav, startEmpty } from "./fixtures.mjs";
 
 const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 
@@ -40,9 +40,7 @@ test("full backup restores files from two workspaces in another browser", async 
   try {
     await source.goto("/");
     await ready(source);
-    await expect(source.getByTestId("sample-start-fresh")).toBeVisible({ timeout: 60_000 });
-    await Promise.all([source.waitForEvent("load"), source.getByTestId("sample-start-fresh").click()]);
-    await ready(source);
+    await startEmpty(source);
     const firstID = await source.evaluate(() => JSON.parse(window.cashfluxStoreGet("cashflux:workspaces")).activeId);
     await upload(source, "backup-first.png");
 
@@ -80,9 +78,7 @@ test("full backup restores files from two workspaces in another browser", async 
 
     await restored.goto("/");
     await ready(restored);
-    await expect(restored.getByTestId("sample-start-fresh")).toBeVisible({ timeout: 60_000 });
-    await Promise.all([restored.waitForEvent("load"), restored.getByTestId("sample-start-fresh").click()]);
-    await ready(restored);
+    await startEmpty(restored);
     await nav(restored, "/settings");
     await restored.locator(".settings-page .set-tab-strip button", { hasText: "Data" }).first().click();
     await restored.keyboard.press("Control+k");
@@ -102,7 +98,8 @@ test("full backup restores files from two workspaces in another browser", async 
     await downloadArtifact(restored, "backup-second.png");
 
     await restored.getByTestId("ws-switch-trigger").click();
-    await restored.getByTestId("ws-menu").getByRole("button", { name: "Default" }).click();
+    // Switching reloads; waiting only for readiness would pass on the old page.
+    await Promise.all([restored.waitForEvent("load"), restored.getByTestId("ws-menu").getByRole("button", { name: "Default" }).click()]);
     await ready(restored);
     await downloadArtifact(restored, "backup-first.png");
   } finally {

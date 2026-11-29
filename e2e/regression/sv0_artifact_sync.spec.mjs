@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { test, expect, boot, nav } from "./fixtures.mjs";
+import { test, expect, boot, nav, startEmpty, openAddAccount, openVia } from "./fixtures.mjs";
 import { startServer, createPasswordAccount, configureRemote, login, waitForSync, accountSnapshots, accessToken, addUniqueTransaction, unlockIfNeeded } from "./sv0_helpers.mjs";
 
 let server;
@@ -33,6 +33,38 @@ async function artifactIDForName(page, name) {
   const row = page.locator(".row").filter({ has: item });
   const menuID = await row.locator('[data-testid^="artifact-menu-btn-"]').getAttribute("data-testid");
   return menuID.slice("artifact-menu-btn-".length);
+}
+
+// An account document opens from a button that builds a short-lived object URL
+// for a new tab. Return the bytes behind the URL that tab was given.
+async function openedDocumentBytes(page, openButton) {
+  await page.evaluate(() => {
+    const make = URL.createObjectURL;
+    const open = window.open;
+    const blobs = new Map();
+    window.__openedDocument = null;
+    URL.createObjectURL = (blob) => {
+      const url = make.call(URL, blob);
+      blobs.set(url, blob);
+      return url;
+    };
+    window.open = (url) => {
+      URL.createObjectURL = make;
+      window.open = open;
+      blobs.get(url)?.arrayBuffer().then((bytes) => { window.__openedDocument = Array.from(new Uint8Array(bytes)); });
+      return {};
+    };
+  });
+  await openButton.click();
+  await expect.poll(() => page.evaluate(() => !!window.__openedDocument), { timeout: 30_000 }).toBe(true);
+  return Buffer.from(await page.evaluate(() => window.__openedDocument));
+}
+
+// Editing a ledger row starts from its overflow menu.
+async function openRowEditor(page, row) {
+  const edit = row.getByTestId("txn-rowedit");
+  await openVia(page, row.locator('[data-testid^="txn-kebab-"]'), edit);
+  await edit.click();
 }
 
 async function closeTransactionEditor(page) {
@@ -90,11 +122,9 @@ test("encrypted file and later edits sync across both devices", async ({ app, br
   const pixels = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
   const user = { username: `sv0-file-${suffix}`, password: `CashFlux-F-${suffix}-Pass!` };
   await createPasswordAccount(request, server.origin, user.username, user.password);
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible({ timeout: 30_000 });
-  await Promise.all([app.waitForEvent("load", { timeout: 20_000 }), app.getByTestId("sample-start-fresh").click()]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
+  await startEmpty(app);
   await nav(app, "/accounts");
-  await app.getByTestId("accounts-add").click();
+  await openAddAccount(app);
   const accountForm = app.getByTestId("account-add-form");
   await expect(accountForm).toBeVisible();
   await accountForm.locator('input[type="text"]').first().fill(`File sync ${suffix}`);
@@ -166,7 +196,7 @@ test("encrypted file and later edits sync across both devices", async ({ app, br
   await expect.poll(() => artifactRecordMIME(app, docID), { timeout: 30_000 }).toBe("application/x-cashflux-encrypted-artifact");
   const localDocLink = app.getByTestId(`acct-doc-open-${docID}`);
   await expect(localDocLink).toBeVisible({ timeout: 30_000 });
-  expect(Buffer.from((await localDocLink.getAttribute("href")).split(",")[1], "base64")).toEqual(pdfBytes);
+  expect(await openedDocumentBytes(app, localDocLink)).toEqual(pdfBytes);
   await expect.poll(async () => {
     const snapshots = await accountSnapshots(request, server.origin, await accessToken(app));
     return snapshots.some((snapshot) => !serverCopies.some((old) => old.workspaceID === snapshot.workspaceID && old.envelope === snapshot.envelope));
@@ -178,7 +208,7 @@ test("encrypted file and later edits sync across both devices", async ({ app, br
   const receiptTxn = `receipt-owner-${suffix}`;
   await addUniqueTransaction(app, receiptTxn);
   const receiptRow = app.locator('tr[data-testid^="txn-row-"]').filter({ hasText: receiptTxn }).first();
-  await receiptRow.getByTestId("txn-rowedit").click();
+  await openRowEditor(app, receiptRow);
   await expect(app.getByTestId("txn-edit-amount")).toBeVisible({ timeout: 20_000 });
   await app.getByTestId("txn-edit-more-actions").click();
   const [receiptChooser] = await Promise.all([
@@ -245,7 +275,7 @@ test("encrypted file and later edits sync across both devices", async ({ app, br
     await second.getByTestId(`acct-docs-toggle-${accountID}`).click();
     const remoteDocLink = second.getByTestId(`acct-doc-open-${docID}`);
     await waitForVisibleUnlocked(second, remoteDocLink);
-    expect(Buffer.from((await remoteDocLink.getAttribute("href")).split(",")[1], "base64")).toEqual(pdfBytes);
+    expect(await openedDocumentBytes(second, remoteDocLink)).toEqual(pdfBytes);
     await expect.poll(() => artifactRecordMIME(second, docID), { timeout: 30_000 }).toBe("application/x-cashflux-encrypted-artifact");
     await nav(second, "/goals");
     await waitForVisibleUnlocked(second, second.getByTestId(`goal-row-${goalID}`));
@@ -258,7 +288,7 @@ test("encrypted file and later edits sync across both devices", async ({ app, br
     await nav(second, "/transactions");
     const remoteReceiptRow = second.locator('tr[data-testid^="txn-row-"]').filter({ hasText: receiptTxn }).first();
     await waitForVisibleUnlocked(second, remoteReceiptRow);
-    await remoteReceiptRow.getByTestId("txn-rowedit").click();
+    await openRowEditor(second, remoteReceiptRow);
     const remoteReceipt = second.getByTestId("txn-receipt-thumb").first().locator("img");
     await expect(remoteReceipt).toHaveAttribute("src", /^data:image\/png;base64,/, { timeout: 30_000 });
     expect(Buffer.from((await remoteReceipt.getAttribute("src")).split(",")[1], "base64")).toEqual(pixels);

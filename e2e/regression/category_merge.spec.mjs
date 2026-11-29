@@ -13,7 +13,7 @@
 // believed, so a spec that fails intermittently belongs in the nightly full suite
 // until the underlying re-render is fixed, not in the thing that decides whether
 // production updates. They still run every night and on every local run.
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, afterSaved } from "./fixtures.mjs";
 
 // Category names contain characters that are regex-significant ("Baby & Childcare",
 // "Dining / takeout"), so any name used in a pattern has to be escaped.
@@ -32,7 +32,7 @@ async function pickTarget(app) {
     .poll(
       async () => {
         const values = (await target.locator("option").evaluateAll((os) => os.map((o) => o.value))).filter(
-          (v) => v && v !== "__pick__",
+          (v) => v && v !== "__pick__" && v !== "__new__",
         );
         if (!values.length) return "";
         try {
@@ -152,8 +152,10 @@ test.describe("merging categories", () => {
     // readiness signal for the confirm. Clicking straight after selectOption
     // races the selection across the wasm boundary and confirms an empty target.
     await expect(app.getByTestId("cats-merge-preview")).toBeVisible();
-    await app.getByTestId("cats-move-confirm").click();
-    await expect(app.getByTestId("cats-move-panel")).toHaveCount(0);
+    await afterSaved(app, async () => {
+      await app.getByTestId("cats-move-confirm").click();
+      await expect(app.getByTestId("cats-move-panel")).toHaveCount(0);
+    });
 
     // Reload from the root: a merge that only repainted the list would come back
     // on the next boot, and a dangling reference does not fail loudly — it

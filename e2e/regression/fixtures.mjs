@@ -125,7 +125,7 @@ export async function nav(page, route) {
   // An alias mounts the same hub as its owner, so data-route alone cannot show
   // the switch happened. The app rewrites the URL to the canonical tab path once
   // the alias has mounted; wait for that first.
-  if (alias) await page.waitForFunction((p) => location.pathname === p, alias.canonical);
+  if (alias) await page.waitForFunction((p) => location.pathname === p, alias.canonical, { timeout: 15_000 });
   const mounted = alias ? alias.dataRoute : route;
   const sel = `#main[data-route="${mounted}"]`;
   await expect(page.locator(sel).first()).toBeVisible();
@@ -161,6 +161,23 @@ async function navSettled(page, route) {
     },
     route,
     { timeout: 30_000 },
+  );
+}
+
+// startEmpty swaps the seeded sample for an empty workspace the way a user does:
+// Settings → Data → Wipe data, then reopen the app from the eraser page. The
+// wall clock pinned at boot stays pinned across the reload.
+export async function startEmpty(page) {
+  await nav(page, "/settings");
+  await page.locator(".settings-page .set-tab-strip button", { hasText: "Data" }).first().click();
+  await page.getByRole("button", { name: "Wipe data" }).click();
+  await page.getByRole("button", { name: "Erase everything" }).click();
+  await expect(page.getByRole("heading", { name: "This device has been erased" })).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("link", { name: "Open CashFlux" }).click();
+  await page.waitForFunction(
+    () => document.documentElement.getAttribute("data-app-ready") === "true",
+    null,
+    { timeout: 45_000 },
   );
 }
 
@@ -227,6 +244,56 @@ export async function openVia(page, control, check, { timeout = 25_000, settleMs
     )
     .toBe(true);
   await expect(check.first()).toBeVisible();
+}
+
+// openFullReport opens /reports on its long-form tab, which holds the report
+// toolbar (actions, snapshots, saved views), life events and the appendices.
+export async function openFullReport(page) {
+  await nav(page, "/reports");
+  const full = page.getByTestId("rpta-mode-full");
+  await full.click();
+  await expect(full).toHaveAttribute("aria-selected", "true");
+}
+
+// afterSaved runs action and returns once the change it made is durable: the
+// saved dataset's generation has moved on and then held still. Storage writes are
+// asynchronous, so a reload issued straight after a click can leave before them.
+export async function afterSaved(page, action) {
+  const generation = () => page.evaluate(() => window.cashfluxStoreGet?.("cashflux:dataset:gen") || "");
+  const before = await generation();
+  await action();
+  let last = before;
+  let steady = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await generation();
+        steady = now !== before && now === last ? steady + 1 : 0;
+        last = now;
+        return steady >= 4;
+      },
+      { timeout: 45_000, intervals: [500] },
+    )
+    .toBe(true);
+}
+
+// reloadApp reloads and waits for the app's readiness signal. A plain reload
+// returns before the wasm app has mounted, so navigating straight after it races.
+export async function reloadApp(page) {
+  await page.reload();
+  await page.waitForFunction(
+    () => document.documentElement.getAttribute("data-app-ready") === "true",
+    null,
+    { timeout: 45_000 },
+  );
+}
+
+// openAddAccount opens the new-account form. "Add" on Accounts is a menu that
+// offers an account or a service.
+export async function openAddAccount(page) {
+  const item = page.getByTestId("accounts-add-account");
+  await openVia(page, page.getByTestId("accounts-add"), item);
+  await item.click();
 }
 
 // setTheme flips light/dark via the real /settings → Appearance control (the

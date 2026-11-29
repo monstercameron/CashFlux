@@ -10,7 +10,7 @@ test.describe("notifications: triage tabs", () => {
     const history = app.getByTestId("notif-view-history");
     await expect(live).toHaveAttribute("role", "tab");
     await expect(live).toHaveAttribute("aria-selected", "true");
-    await expect(app.locator(".nhx-toggle")).toHaveAttribute("role", "tablist");
+    await expect(app.getByRole("tablist").filter({ has: live })).toBeVisible();
 
     await live.focus();
     await app.keyboard.press("ArrowRight");

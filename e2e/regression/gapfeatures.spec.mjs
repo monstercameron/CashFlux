@@ -4,7 +4,7 @@
 // forecast + safe-to-spend, tax/investment reports, and assistant voice input.
 // Each test drives the seeded dataset (clock pinned to FIXED_NOW by boot) and
 // asserts the real result.
-import { test, expect, nav, mainText, boot } from "./fixtures.mjs";
+import { test, expect, nav, mainText, boot, openFullReport } from "./fixtures.mjs";
 
 test.describe("gap features", () => {
   test("unusual-charge alert: a merchant billing far above its own normal surfaces", async ({ app }) => {
@@ -68,6 +68,8 @@ test.describe("gap features", () => {
     // The seeded "Trade up to a bigger family home" goal carries a 5% expected
     // annual return, so its card projects a completion date from compounding.
     await nav(app, "/goals");
+    // Cards default to compact; the projection is part of the expanded card.
+    await app.getByTestId("goal-expand-goal-house").click();
     const figs = app.getByTestId("goal-figs-goal-house");
     await expect(figs).toBeVisible();
     await expect(figs).toContainText(/projected/i);
@@ -93,7 +95,9 @@ test.describe("gap features", () => {
   });
 
   test("investment performance: the reports appendix shows per-account return", async ({ app }) => {
-    await nav(app, "/reports");
+    await openFullReport(app);
+    // The appendix is reference material and starts folded.
+    await app.getByTestId("rpta-appendix-fold").locator("summary").first().click();
     const sec = app.getByTestId("investperf-section");
     await sec.scrollIntoViewIfNeeded();
     await expect(sec).toBeVisible();
@@ -169,6 +173,10 @@ test.describe("gap features", () => {
     // The seeded Groceries budget is over; its card offers a "What's driving this"
     // disclosure that expands to the largest charges behind the overspend.
     await nav(app, "/budgets");
+    // The drivers live in the full card, behind its details disclosure.
+    const density = app.getByTestId("budgets-density");
+    if ((await density.getAttribute("data-density")) === "compact") await density.click();
+    await app.getByTestId("budget-details-bud-groceries").click();
     const toggle = app.locator('[data-testid^="budget-drivers-toggle-"]').first();
     await expect(toggle).toBeVisible();
     await toggle.scrollIntoViewIfNeeded();

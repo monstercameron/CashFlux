@@ -1,4 +1,4 @@
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, startEmpty } from "./fixtures.mjs";
 import { startServer, createPasswordAccount, configureRemote, login, waitForSync, unlockIfNeeded } from "./sv0_helpers.mjs";
 
 let serverA;
@@ -11,9 +11,7 @@ test("changing the server URL clears A's token before contacting B", async ({ ap
   const suffix = crypto.randomUUID().slice(0, 8);
   const user = { username: `sv0-url-${suffix}`, password: `CashFlux-U-${suffix}-Pass!` };
   await createPasswordAccount(request, serverA.origin, user.username, user.password);
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible();
-  await Promise.all([app.waitForEvent("load", { timeout: 20_000 }), app.getByTestId("sample-start-fresh").click()]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
+  await startEmpty(app);
   await configureRemote(app, serverA.origin);
   await login(app, user.username, user.password);
   await waitForSync(app);

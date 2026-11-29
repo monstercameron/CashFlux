@@ -5,8 +5,10 @@
 // assertions all hold with NO API key — nothing here touches SMART+.
 import { test, expect, nav } from "./fixtures.mjs";
 
+// Bulk mode prints the queue size in its intro line; single mode carries it on a
+// hidden node. Only one of the two is mounted at a time.
 const readCharges = async (app) =>
-  parseInt((await app.getByTestId("review-total").first().textContent()).trim(), 10);
+  parseInt((await app.getByTestId("review-total-line").or(app.getByTestId("review-total")).first().textContent()).trim(), 10);
 
 /** Dismiss the surface — its backdrop intercepts clicks on the page behind. */
 async function closeReview(app) {
@@ -24,7 +26,7 @@ async function closeReview(app) {
  */
 async function pickFirstMerchant(app) {
   await app.locator('[data-testid^="review-pick-"]').first().click();
-  await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants? · \d+ charges?/);
+  await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants?, \d+ charges?/);
 }
 
 async function openReview(app) {
@@ -70,9 +72,9 @@ test.describe("review surface: bulk mode", () => {
 
     // The footer names merchants AND charges, correctly singularized.
     const sel = app.getByTestId("review-selection");
-    await expect(sel).toContainText(/\d+ merchants? · \d+ charges?/);
+    await expect(sel).toContainText(/\d+ merchants?, \d+ charges?/);
     await expect(sel).not.toContainText(/\b1 merchants\b/);
-    await expect(app.getByTestId("review-apply")).toContainText(/Confirm \d+/);
+    await expect(app.getByTestId("review-apply")).toContainText(/Accept \d+ suggestions?/);
 
     await app.getByTestId("review-clear").click();
     await expect(sel).toContainText(/Nothing selected/i);
@@ -245,7 +247,7 @@ test.describe("review surface: keyboard (C507)", () => {
 
     // Space picks the focused merchant.
     await app.keyboard.press(" ");
-    await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants? · \d+ charges?/);
+    await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants?, \d+ charges?/);
   });
 
   test("1 and b switch modes from the keyboard", async ({ app }) => {
@@ -325,7 +327,7 @@ test.describe("review surface: accessibility (C512)", () => {
   });
 });
 
-test.describe("review surface: undo (C508, partial)", () => {
+test.describe("review surface: undo (C508)", () => {
   test("a bulk confirm is reversible", async ({ app }) => {
     await openReview(app);
     const start = await readCharges(app);
@@ -335,46 +337,25 @@ test.describe("review surface: undo (C508, partial)", () => {
     await expect.poll(() => readCharges(app)).toBeLessThan(start);
     const afterConfirm = await readCharges(app);
 
-    // Ctrl+Z reverses the batch.
+    // One Ctrl+Z reverses the whole batch.
     await app.keyboard.press("Control+z");
     await expect
       .poll(() => readCharges(app), { message: "a bulk confirm must be reversible" })
-      .toBeGreaterThan(afterConfirm);
-
-    // MEASURED LIMITATION, not a passing grade: undoing a 122-charge batch
-    // restored it only PARTIALLY (127 -> 173 of an expected 249), and two
-    // confirms close together collapse toward one reachable entry. Undo points
-    // are captured on the autosave tick (internal/app/undo.go captureUndoPoint)
-    // and the stack is bounded at 4 MB, so a large changeset does not survive
-    // whole. Fixing it means changing the shared stack every screen depends on
-    // — tracked on C508 rather than asserted here as though it worked.
+      .toBe(start);
   });
 });
 
-test.describe("review surface: Smart+ strip (C504/C509)", () => {
-  test("is visible and explains itself with no key configured", async ({ app }) => {
-    // A feature the user cannot see is a feature they do not have. The strip
-    // previously rendered ONLY when a provider was configured, so the paid tier
-    // was invisible to everyone who had not already bought in.
+test.describe("review surface: Smart+ without a key (C504/C509)", () => {
+  test("offers a one-line way to connect AI and nothing that could spend", async ({ app }) => {
+    // A feature the user cannot see is a feature they do not have, so the paid
+    // tier is named even with no provider: one footer link, never a Scan button
+    // that would fail.
     await openReview(app);
-    const strip = app.getByTestId("review-scan-strip");
-    await expect(strip).toBeVisible();
-    await expect(app.getByTestId("review-scan-title")).toContainText(/Smart\+/i);
-
-    // No key: it says what it would do and offers a way to enable it, rather
-    // than showing a Scan button that would fail.
-    await expect(strip).toContainText(/needs an OpenAI key/i);
-    await expect(strip).toContainText(/only ever runs when you ask/i);
-    await expect(app.getByTestId("review-scan-setup")).toBeVisible();
-    // And it must NOT offer to spend money that cannot be spent.
+    const setup = app.getByTestId("review-ai-setup");
+    await expect(setup).toBeVisible();
+    await expect(setup).toContainText(/Smart\+/);
+    await expect(app.getByTestId("review-scan-strip")).toHaveCount(0);
     await expect(app.getByTestId("review-scan")).toHaveCount(0);
-  });
-
-  test("the strip states scope and cost before any spend", async ({ app }) => {
-    await openReview(app);
-    const strip = app.getByTestId("review-scan-strip");
-    // Whatever state it is in, the strip never claims to have already run.
-    expect(await strip.getAttribute("data-state")).toBe("idle");
   });
 });
 
@@ -391,7 +372,7 @@ test.describe("review surface: edge cases", () => {
 
     const before = await readCharges(app);
     await pick.click();
-    await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants? · \d+ charges?/);
+    await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants?, \d+ charges?/);
     await app.getByTestId("review-apply").click();
 
     // Nothing was written, so the queue must not move — a blank category would
@@ -432,7 +413,7 @@ test.describe("review surface: edge cases", () => {
     await app.locator('[data-testid^="review-pick-"]').first().click();
     // Wait for the selection to actually arm before capturing it — reading
     // straight after the click races the async wasm re-render.
-    await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants? · \d+ charges?/);
+    await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants?, \d+ charges?/);
     const armed = await app.getByTestId("review-selection").textContent();
 
     await app.getByTestId("review-mode-single").click();

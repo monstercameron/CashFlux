@@ -1,4 +1,4 @@
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, startEmpty, openAddAccount } from "./fixtures.mjs";
 import { startServer, createPasswordAccount, configureRemote, login, signOut, waitForSync, addUniqueTransaction, accountSnapshots, accessToken, E2E_PASSCODE, unlockIfNeeded } from "./sv0_helpers.mjs";
 
 let server;
@@ -22,11 +22,9 @@ test("signing out of A and into B cannot route A's queued data to B", async ({ a
   await createPasswordAccount(request, server.origin, a.username, a.password);
   await createPasswordAccount(request, server.origin, b.username, b.password);
   await app.clock.setFixedTime(new Date());
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible({ timeout: 30_000 });
-  await Promise.all([app.waitForEvent("load", { timeout: 20_000 }), app.getByTestId("sample-start-fresh").click()]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
+  await startEmpty(app);
   await nav(app, "/accounts");
-  await app.getByTestId("accounts-add").click();
+  await openAddAccount(app);
   const accountForm = app.getByTestId("account-add-form");
   await expect(accountForm).toBeVisible();
   await accountForm.locator('input[type="text"]').first().fill(`Account switch ${suffix}`);

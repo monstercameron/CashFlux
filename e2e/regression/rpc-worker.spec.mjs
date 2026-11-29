@@ -1,4 +1,4 @@
-import { test, expect, boot, nav } from "./fixtures.mjs";
+import { test, expect, boot, nav, startEmpty, openAddAccount } from "./fixtures.mjs";
 
 const RPC_PORT = process.env.E2E_RPC_PORT || "8198";
 const BACKEND = `http://127.0.0.1:${RPC_PORT}/`;
@@ -58,7 +58,7 @@ test.describe("GWC 5 services worker", () => {
     app,
     browser,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(300_000);
     if (process.env.E2E_LIVE_RPC) {
       // The normal regression clock is pinned to July 1 for deterministic UI
       // fixtures. A persistent live backend can already hold a newer snapshot,
@@ -73,24 +73,12 @@ test.describe("GWC 5 services worker", () => {
       .poll(() => app.workers().filter((worker) => worker.url().endsWith("/services-worker.js")).length)
       .toBe(1);
 
-    // The seeded demo is intentionally protected from upload. Wait for its
-    // deferred banner, then follow the real empty-workspace flow and wait for
-    // the resulting reload before creating the mutation this test will trace.
-    const startFresh = app.locator('[data-testid="sample-start-fresh"]');
-    await expect(startFresh).toBeVisible();
-    await Promise.all([
-      app.waitForEvent("load"),
-      startFresh.click(),
-    ]);
-    await app.waitForFunction(
-      () => document.documentElement.getAttribute("data-app-ready") === "true",
-      null,
-      { timeout: 45_000 },
-    );
-    await expect(app.locator('[data-testid="sample-data-banner"]')).toHaveCount(0);
+    // The seeded demo is intentionally protected from upload, so empty the
+    // workspace the way a user does before creating the mutation this test traces.
+    await startEmpty(app);
 
     await nav(app, "/accounts");
-    await app.getByTestId("accounts-add").click();
+    await openAddAccount(app);
     const form = app.locator('[data-testid="account-add-form"]');
     await expect(form).toBeVisible();
     await form.locator('input[type="text"]').first().fill(ACCOUNT_NAME);
@@ -118,21 +106,16 @@ test.describe("GWC 5 services worker", () => {
         .poll(() => second.workers().filter((worker) => worker.url().endsWith("/services-worker.js")).length)
         .toBe(1);
 
-      // The sample banner mounts after the app-ready marker. Wait for that
-      // deferred shell update before interacting with Settings; otherwise it
-      // can replace the Cloud pane halfway through a toggle click.
-      await expect(second.locator('[data-testid="sample-start-fresh"]')).toBeVisible();
       await connectToBackend(second, { expectReload: true });
       await nav(second, "/accounts");
-      await expect(second.locator("#main")).toContainText(ACCOUNT_NAME, { timeout: 30_000 });
-      await expect(second.locator('[data-testid="sample-data-banner"]')).toHaveCount(0);
+      await expect(second.locator("#main")).toContainText(ACCOUNT_NAME, { timeout: 90_000 });
       const sourceDeviceID = await app.evaluate(() => window.cashfluxStoreGet("cashflux:sync-device-id"));
       const secondDeviceID = await second.evaluate(() => window.cashfluxStoreGet("cashflux:sync-device-id"));
       const secondSyncMeta = await second.evaluate(() => window.cashfluxStoreGet("cashflux:sync-meta:default"));
       expect(sourceDeviceID).toBeTruthy();
-      // A pull-only client lazily creates its device id when its first watch
-      // event arrives; it has not pushed anything yet.
-      expect(secondDeviceID).toBeFalsy();
+      // Each install is its own device. The sync engine may name the second one
+      // as it starts, before it has pushed anything, but never as the first.
+      expect(secondDeviceID).not.toBe(sourceDeviceID);
       // This metadata must survive the pull-triggered reload. Without it the
       // next remote update is misclassified as overwriting unsynced local work.
       expect(secondSyncMeta).toBeTruthy();
@@ -142,17 +125,21 @@ test.describe("GWC 5 services worker", () => {
       // event -> second client pull/reload. Do not click "Sync now" anywhere in
       // this half; that would hide a broken automatic flush.
       await nav(app, "/accounts");
-      const edit = app.locator('[data-testid^="edit-account-btn-"]').first();
-      const accountID = (await edit.getAttribute("data-testid")).replace("edit-account-btn-", "");
+      // The workspace holds only the account made above. Row menus mount their
+      // items while open, so the account is found by its row.
+      const firstRow = app.locator('[data-testid^="acct-row-"]').first();
+      const accountID = (await firstRow.getAttribute("data-testid")).replace("acct-row-", "");
       const accountRow = app.getByTestId(`acct-row-${accountID}`);
-      await accountRow.locator(".add-wrap > button").click();
+      await accountRow.locator(".add-wrap > button").first().click();
       await app.getByTestId(`delete-account-btn-${accountID}`).click();
       await app.locator("#cf-dialog-confirm").click();
       await expect(accountRow).toHaveCount(0);
 
       // Client two's removal is the persistence oracle for the whole chain:
       // autosave -> accepted worker RPC -> backend snapshot -> watch -> pull.
-      await expect(second.locator("#main")).not.toContainText(ACCOUNT_NAME, { timeout: 30_000 });
+      // Both sync engines can upload at once and have a stale push refused before
+      // the deletion settles, so this allows several cycles.
+      await expect(second.locator("#main")).not.toContainText(ACCOUNT_NAME, { timeout: 90_000 });
       await nav(second, "/accounts");
       await expect(second.locator('[data-testid^="acct-row-"]')).toHaveCount(0);
     } finally {

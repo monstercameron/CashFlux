@@ -16,7 +16,7 @@ async function openBudgets(page) {
     .toBeVisible({ timeout: 45_000 });
 }
 
-const MARKER_BTN = ".budget-marker-wrap button:visible, .budget-crow-notes-wrap button:visible";
+const MARKER_BTN = ".budget-marker-wrap button:visible";
 
 // The markers live on the COMPACT row, not the card, so every test here has to
 // switch density first. Without this the locators matched nothing and all three
@@ -30,14 +30,31 @@ async function compactMode(page) {
   await expect(page.locator(".budget-crow").first()).toBeVisible({ timeout: 20_000 });
 }
 
+// coverOverage covers the seeded over-budget row through the real control, which
+// adds the coverage marker beside the rollover one on the receiving row, so the
+// naming contract is checked on both kinds.
+async function coverOverage(page) {
+  await page.getByTestId("budgets-cover-all").click();
+  const source = page.locator("[data-testid^=cover-all-src-]").first();
+  await expect(source).toBeVisible({ timeout: 20_000 });
+  const value = await source.evaluate((s) => {
+    const opt = [...s.options].find((o) => o.value && !o.value.startsWith("__"));
+    return opt ? opt.value : "";
+  });
+  expect(value, "no budget has slack to cover from").toBeTruthy();
+  await source.selectOption(value);
+  await page.getByTestId("cover-all-apply").click();
+  await expect(page.locator("[data-testid^=budget-marker-pill-cover-]").first()).toBeAttached({ timeout: 20_000 });
+}
+
 test.describe("budgets · accessibility", () => {
   test("keyboard focus previews a marker the same way hover does, and leaving closes it", async ({ page }) => {
     await boot(page);
     await openBudgets(page);
 
     await compactMode(page);
-    // Asserted, not skipped: the seeded household has rolling-over, goal-funded and
-    // note-bearing rows, so zero markers means they stopped rendering.
+    // Asserted, not skipped: the seeded household has a rolling-over row, so zero
+    // markers means they stopped rendering.
     const marker = page.locator(MARKER_BTN).first();
     await expect(marker, "the compact rows carry no markers at all").toBeVisible({ timeout: 20_000 });
     await marker.scrollIntoViewIfNeeded();
@@ -133,6 +150,7 @@ test.describe("budgets · accessibility", () => {
     await openBudgets(page);
 
     await compactMode(page);
+    await coverOverage(page);
     const markers = page.locator(".budget-marker-wrap button");
     await expect(markers.first()).toBeAttached({ timeout: 20_000 });
     const n = await markers.count();

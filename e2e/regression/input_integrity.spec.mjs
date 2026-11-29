@@ -12,11 +12,15 @@
 // These cases type one character at a time, like a person, and then ask the box
 // what it holds. A test that calls fill() cannot see this bug at all: fill sets
 // the value once and never races a render.
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, openAddAccount } from "./fixtures.mjs";
 
 // Long enough that a render lands mid-word, with repeated words so a dropped
 // character shows up as a mangled string rather than a plausible one.
 const SENTENCE = "The quick brown fox jumps over the lazy dog and keeps going";
+
+// The ledger's search box. It is a text input with the searchbox role, so the
+// browser does not add a second clear control beside the toolbar's own.
+const SEARCH = "filter-toolbar-search";
 
 /** Type into a field one key at a time and return what survived. */
 async function typeInto(app, locator) {
@@ -68,7 +72,7 @@ test.describe("forms: fields across the app keep what is typed", () => {
   // a date field — where reading the caret would throw and take the page down.
   test("the account form's name field survives being typed", async ({ app }) => {
     await nav(app, "/accounts");
-    await app.getByTestId("accounts-add").click();
+    await openAddAccount(app);
     const name = app.locator("form input[type='text']").first();
     await expect(name).toBeVisible();
     expect(await typeInto(app, name)).toBe(SENTENCE);
@@ -77,7 +81,7 @@ test.describe("forms: fields across the app keep what is typed", () => {
   test("a number field takes a full amount without dropping digits", async ({ app }) => {
     // 1250.75 silently becoming 120.75 is a wrong number that still looks like one.
     await nav(app, "/accounts");
-    await app.getByTestId("accounts-add").click();
+    await openAddAccount(app);
     const amount = app.locator("form input[type='number']").first();
     await expect(amount).toBeVisible();
     await amount.click();
@@ -92,13 +96,14 @@ test.describe("forms: fields across the app keep what is typed", () => {
     // mistyped value. This asserts the app is still alive and rendering after a
     // date field has been focused and written to.
     await nav(app, "/accounts");
-    await app.getByTestId("accounts-add").click();
+    await openAddAccount(app);
+    // The default account type shows its lock-until date only under Advanced.
+    await app.getByTestId("account-add-advanced").click();
     const date = app.locator("form input[type='date']").first();
-    if ((await date.count()) > 0) {
-      await date.click();
-      await date.fill("2026-08-16");
-    }
-    await expect(app.getByTestId("accounts-add").or(app.locator("form"))).toBeVisible();
+    await date.click();
+    await date.fill("2026-08-16");
+    await expect(date).toHaveValue("2026-08-16");
+    await expect(app.getByTestId("account-add-form")).toBeVisible();
     expect(await app.evaluate(() => document.documentElement.getAttribute("data-app-ready"))).toBe("true");
   });
 });
@@ -113,7 +118,7 @@ test.describe("forms: what is typed also REACHES the app", () => {
 
   test("typing in the ledger search actually filters the rows", async ({ app }) => {
     await nav(app, "/transactions");
-    const search = app.locator("input[type='search']").first();
+    const search = app.getByTestId(SEARCH);
     await expect(search).toBeVisible();
     const rows = app.locator(".data-table tbody tr");
     expect(await rows.count()).toBeGreaterThan(0);
@@ -126,7 +131,7 @@ test.describe("forms: what is typed also REACHES the app", () => {
 
   test("a name typed into the account form is the name that gets saved", async ({ app }) => {
     await nav(app, "/accounts");
-    await app.getByTestId("accounts-add").click();
+    await openAddAccount(app);
     const name = app.locator("form input[type='text']").first();
     await name.click();
     await name.fill("");
@@ -136,8 +141,9 @@ test.describe("forms: what is typed also REACHES the app", () => {
     await amount.fill("");
     for (const ch of "1250.75") await app.keyboard.type(ch);
     // The Save control is pinned in the modal footer, OUTSIDE the form element.
-    await app.locator("button").filter({ hasText: /^Add account$|^Save/i }).last().click();
-    await expect(app.locator("body")).toContainText("ProbeAcct", { timeout: 10_000 });
+    await app.locator('button[form="account-add-form"]').click();
+    await expect(app.getByTestId("account-add-form")).toHaveCount(0);
+    await expect(app.locator("#main")).toContainText("ProbeAcct", { timeout: 10_000 });
   });
 });
 
@@ -154,11 +160,11 @@ test.describe("search: the pending state is immediate, not eventually", () => {
   // longer than the window being measured.
   test("typing marks the search busy and the stale rows inert in the same tick", async ({ app }) => {
     await nav(app, "/transactions");
-    await expect(app.locator("input[type='search']").first()).toBeVisible();
+    await expect(app.getByTestId(SEARCH)).toBeVisible();
     await expect(app.locator(".data-table tbody tr").first()).toBeVisible();
 
-    const first = await app.evaluate(async () => {
-      const el = document.querySelector("input[type='search']");
+    const first = await app.evaluate(async (testid) => {
+      const el = document.querySelector(`[data-testid="${testid}"]`);
       el.focus();
       el.value = "co";
       el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -167,10 +173,10 @@ test.describe("search: the pending state is immediate, not eventually", () => {
       const body = document.querySelector(".data-table tbody");
       return {
         noteVisible: note ? getComputedStyle(note).display !== "none" : false,
-        ariaBusy: document.querySelector("input[type='search']")?.getAttribute("aria-busy"),
+        ariaBusy: document.querySelector(`[data-testid="${testid}"]`)?.getAttribute("aria-busy"),
         rowsInert: body ? getComputedStyle(body).pointerEvents === "none" : null,
       };
-    });
+    }, SEARCH);
     expect(first.noteVisible).toBe(true);
     expect(first.ariaBusy).toBe("true");
     expect(first.rowsInert).toBe(true);
@@ -181,7 +187,7 @@ test.describe("search: the pending state is immediate, not eventually", () => {
     // ever take it off. A results table left permanently inert would be a far worse
     // bug than the one being fixed.
     await nav(app, "/transactions");
-    const search = app.locator("input[type='search']").first();
+    const search = app.getByTestId(SEARCH);
     await expect(app.locator(".data-table tbody tr").first()).toBeVisible();
     await search.click();
     await app.keyboard.type("co");

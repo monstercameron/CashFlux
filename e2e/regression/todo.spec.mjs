@@ -1,7 +1,15 @@
 // todo.spec.mjs — regressions for the to-do page refresh: the search box, the "linked
 // to" feature filter, the single-glyph Add button, the full compose modal for sub-tasks,
 // and drag-to-reorder in Custom order.
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, openVia } from "./fixtures.mjs";
+
+// openFilters opens the to-do toolbar's Filters panel, which holds sort,
+// priority and linked-feature.
+async function openFilters(app) {
+  const panel = app.locator("#filter-inline-panel");
+  await openVia(app, app.locator(".filter-toolbar").getByRole("button", { name: /^Filters/ }), panel);
+  return panel;
+}
 
 test.describe("todo: condition-triggered suggestions", () => {
   test("the Suggested strip proposes tasks; Add creates one and the row leaves", async ({ app }) => {
@@ -37,10 +45,10 @@ test.describe("todo: checklist templates", () => {
     // The undoable toast names the checklist and its step count.
     await expect(app.locator("body")).toContainText(/Month-end close .* added with 5 steps/i);
     // The parent appears in the list; search narrows to it and its steps.
-    await app.getByTestId("todo-search").fill("Month-end close");
+    await app.getByTestId("filter-toolbar-search").fill("Month-end close");
     await expect(app.locator("#main")).toContainText(/Month-end close — [A-Z][a-z]{2} \d{4}/);
     // A couple of the steps exist (nested under the parent).
-    await app.getByTestId("todo-search").fill("Reconcile each cash account");
+    await app.getByTestId("filter-toolbar-search").fill("Reconcile each cash account");
     await expect(app.locator("#main")).toContainText(/Reconcile each cash account to its statement/);
   });
 });
@@ -51,13 +59,10 @@ test.describe("todo: toolbar", () => {
     const search = app.getByTestId("filter-toolbar-search");
     await expect(search).toBeVisible();
     await expect(search).toHaveAttribute("role", "searchbox");
-    const filters = app.locator(".filter-toolbar .filters-trigger");
-    await filters.click();
-    const panel = app.locator("#filter-inline-panel");
-    await expect(panel).toBeVisible();
+    const panel = await openFilters(app);
     await expect(panel.getByRole("combobox", { name: "Filter by linked feature" })).toBeVisible();
     // Custom order is a real sort option inside Filters.
-    await expect(app.locator('[data-testid="todo-sort"] option[value="manual"]')).toHaveCount(1);
+    await expect(panel.locator('[data-testid="todo-sort"] option[value="manual"]')).toHaveCount(1);
     // The Add button carries exactly one glyph and no literal "+" in its text.
     const add = app.getByTestId("todo-add");
     expect(await add.locator("svg").count()).toBe(1);
@@ -79,9 +84,7 @@ test.describe("todo: toolbar", () => {
 
   test("the linked-feature filter shows only tasks tied to that feature", async ({ app }) => {
     await nav(app, "/todo");
-    await app.locator(".filter-toolbar .filters-trigger").click();
-    const panel = app.locator("#filter-inline-panel");
-    await expect(panel).toBeVisible();
+    const panel = await openFilters(app);
     await panel.getByRole("combobox", { name: "Filter by linked feature" }).selectOption("goal");
     await app.waitForTimeout(300);
     const cards = app.locator('[data-testid="task-card"]');
@@ -125,10 +128,17 @@ test.describe("todo: shared display modes", () => {
 test.describe("todo: sub-task modal", () => {
   test("Add sub-task opens the full compose form (not a bare prompt)", async ({ app }) => {
     await nav(app, "/todo");
+    // The bare route moves to its List tab after mounting, and a route change
+    // closes any open menu, so wait for the move before opening one.
+    await app.waitForURL(/\/todo\/list$/);
     const tid = await app.locator('[data-testid="task-card"]').first().getAttribute("id");
-    await app.getByTestId(`task-menu-btn-${tid}`).click();
-    await app.getByTestId(`task-addsub-${tid}`).click();
-    await app.waitForTimeout(750);
+    const addSub = app.getByTestId(`task-addsub-${tid}`);
+    // The entry stays in the DOM while the menu is closed, so wait on visibility.
+    await expect(async () => {
+      if (!(await addSub.isVisible())) await app.getByTestId(`task-menu-btn-${tid}`).click();
+      await expect(addSub).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await addSub.click();
     const dialog = app.locator('[role="dialog"]');
     await expect(dialog).toContainText(/new sub-task/i);
     // The full composer: title field + priority segments + due + the submit.
@@ -178,6 +188,7 @@ test.describe("todo: drag-to-reorder", () => {
   // internal/tasksort (Reorder) and mirrors the shipped custom-page widget reorder.
   test("Custom order arms draggable grips on every row; other sorts don't", async ({ app }) => {
     await nav(app, "/todo");
+    await openFilters(app);
     // Smart order: no grips.
     await app.getByTestId("todo-sort").selectOption("smart");
     await app.waitForTimeout(300);

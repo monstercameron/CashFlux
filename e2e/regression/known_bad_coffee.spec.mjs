@@ -19,49 +19,58 @@
 // from; "fixing" it in sample.go would delete the case rather than prove the
 // workflow. The test corrects it at runtime and asserts the correction holds.
 import { test, expect } from "@playwright/test";
-import { boot, nav, settle } from "./fixtures.mjs";
+import { boot, nav, settle, openVia, afterSaved } from "./fixtures.mjs";
 
 const ROW = "tx-coffee-anomaly-2026-06";
 const NEW_CATEGORY = "Groceries";
 
-// Reads the seeded control charge straight out of the dataset, so the assertions
-// are about STORED state rather than about what the table happened to paint.
+// Reads the control charge as STORED: the saved checkpoint with the journal of
+// later changes applied, so the assertions are about what a reload would load
+// rather than about what the table happened to paint.
 async function storedRow(page, id) {
-  return page.evaluate(async (rowID) => {
-    const db = await new Promise((res, rej) => {
-      const r = indexedDB.open("cashflux-kv");
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-    });
-    const store = db.transaction(db.objectStoreNames[0]).objectStore(db.objectStoreNames[0]);
-    const all = await new Promise((res, rej) => {
-      const r = store.getAll();
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-    });
-    for (const v of all) {
-      const s = typeof v === "string" ? v : JSON.stringify(v);
-      if (!s.includes(rowID)) continue;
-      const data = typeof v === "string" ? JSON.parse(v) : v;
-      const txns = data.transactions || data.Transactions || (data.value && data.value.transactions);
-      if (!Array.isArray(txns)) continue;
-      const hit = txns.find((t) => (t.id || t.ID) === rowID);
-      if (hit) return hit;
+  return page.evaluate((rowID) => {
+    const read = (key) => JSON.parse(window.cashfluxStoreGet(key) || "null");
+    const checkpoint = read("cashflux:dataset");
+    const dataset = checkpoint?.dataset ?? checkpoint;
+    let row = dataset?.transactions?.find((t) => t.id === rowID) ?? null;
+    const batches = [];
+    for (let key = read("cashflux:dataset:head")?.tail; key; ) {
+      const batch = read(key);
+      if (!batch) throw new Error(`saved journal batch ${key} is missing`);
+      batches.unshift(batch);
+      key = batch.parent;
     }
-    return null;
+    for (const key of batches.flatMap((batch) => batch.keys)) {
+      const change = read(key);
+      if (!change) throw new Error(`saved journal record ${key} is missing`);
+      if (change.table === "transactions" && change.id === rowID) row = change.after ?? null;
+    }
+    return row;
   }, id);
+}
+
+// findCharge searches the ledger for the control charge. The ledger opens on This
+// month and the charge is June's, so the search is widened to all dates through
+// the offer under the count line, unless that period is already showing.
+async function findCharge(page) {
+  await nav(page, "/transactions");
+  const search = page.getByTestId("filter-toolbar-search");
+  await search.fill("Coffee — $68", { timeout: 25_000 });
+  const row = page.locator(`[data-testid="txn-row-${ROW}"]`);
+  const widen = page.getByTestId("txn-search-all-dates");
+  await expect(row.or(widen).first()).toBeVisible({ timeout: 25_000 });
+  if (!(await row.count())) await widen.click();
+  await expect(row).toBeVisible({ timeout: 25_000 });
+  return row;
 }
 
 test.describe("C601 — the known-bad coffee control", () => {
   test("correcting it through the edit path sticks, and clears the review flag", async ({ page }) => {
     await boot(page);
-    await nav(page, "/transactions");
-    await page.waitForSelector(".txn-table", { timeout: 25_000 });
 
     // Find it the way a person would: search, don't deep-link.
-    await page.locator(".fctrl-input").fill("Coffee — $68");
-    const row = page.locator(`[data-testid="txn-row-${ROW}"]`);
-    await expect(row).toBeVisible({ timeout: 25_000 });
+    const row = await findCharge(page);
+    await expect(row.getByTestId("txn-review-pill"), "seeded as waiting for review").toHaveCount(1);
 
     const before = await storedRow(page, ROW);
     expect(before, "the seeded control charge must exist in the dataset").not.toBeNull();
@@ -70,18 +79,20 @@ test.describe("C601 — the known-bad coffee control", () => {
     expect(beforeTags, "seeded flagged for review").toContain("needs-review");
 
     // Correct it through the intended path: open the row, change the category, save.
-    await row.locator("[data-testid=txn-rowedit]").click();
+    const edit = row.getByTestId("txn-rowedit");
+    await openVia(page, row.locator('[data-testid^="txn-kebab-"]'), edit);
+    await edit.click();
     await expect(page.locator("[data-testid=txn-edit-form]")).toBeVisible({ timeout: 15_000 });
     // Pick by the category's own name. The picker labels options with their full
     // path ("Housing > Mortgage"), so match the leaf rather than the whole string.
-    const catSelect = page.locator(".txn-cat-row .field").first();
+    const catSelect = page.getByTestId("txn-edit-category");
     const targetValue = await catSelect.evaluate((el, name) => {
       const opt = [...el.options].find((o) => o.text.trim().split(">").pop().trim() === name);
       return opt ? opt.value : "";
     }, NEW_CATEGORY);
     expect(targetValue, `a "${NEW_CATEGORY}" category exists to correct it into`).not.toBe("");
     await catSelect.selectOption(targetValue);
-    await page.locator("[data-testid=txn-edit-save]").click();
+    await afterSaved(page, () => page.locator("[data-testid=txn-edit-save]").click());
 
     // Saving a category change can raise the apply-to-similar offer, which keeps the
     // dialog open on purpose. This correction is about ONE charge, so decline it.
@@ -114,15 +125,12 @@ test.describe("C601 — the known-bad coffee control", () => {
     const afterTags = after.tags || after.Tags || [];
     expect(afterTags, "the needs-review flag is cleared by the decision").not.toContain("needs-review");
     expect(after.reviewed ?? after.Reviewed, "the decision is recorded as a person's").toBe(true);
-    await expect(page.locator(`[data-testid="txn-row-${ROW}"] .td-status`)).not.toHaveText(/Needs review/);
-    await expect(page.locator(`[data-testid="txn-row-${ROW}"] [data-testid=txn-auto-mark]`)).toHaveCount(0);
+    await expect(row.getByTestId("txn-review-pill")).toHaveCount(0);
+    await expect(row.locator('[data-testid=txn-row-info][title*="added automatically"]')).toHaveCount(0);
 
     // --- and it survives a reload, found again by search ---------------------
     await boot(page);
-    await nav(page, "/transactions");
-    await page.waitForSelector(".txn-table", { timeout: 25_000 });
-    await page.locator(".fctrl-input").fill("Coffee — $68");
-    await expect(page.locator(`[data-testid="txn-row-${ROW}"]`)).toBeVisible({ timeout: 25_000 });
+    await expect((await findCharge(page)).getByTestId("txn-review-pill")).toHaveCount(0);
 
     const reloaded = await storedRow(page, ROW);
     expect(reloaded.categoryId || reloaded.CategoryID,

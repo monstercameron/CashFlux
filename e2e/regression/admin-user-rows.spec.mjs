@@ -55,6 +55,22 @@ async function ensureUser(page) {
 }
 
 test.describe("operator console user rows", () => {
+  // Both tests use one backend and its single owner account, so they take turns:
+  // two workers running first-time owner setup at once leaves the loser stuck.
+  test.describe.configure({ mode: "default" });
+
+  // Other specs count the accounts on this shared backend, so take ours back out.
+  test.afterAll(async ({ request }) => {
+    const headers = { Authorization: "Bearer e2e-worker-token" };
+    const found = await request.get(`${BACKEND}/v1/admin/users?q=${ROW_USERNAME}`, { headers });
+    expect(found.status()).toBe(200);
+    for (const user of (await found.json()).users || []) {
+      if (user.username !== ROW_USERNAME) continue;
+      const deleted = await request.delete(`${BACKEND}/v1/admin/users/${encodeURIComponent(user.id)}`, { headers });
+      expect(deleted.status()).toBe(200);
+    }
+  });
+
   test("a user row opens by mouse and by keyboard, and shows a visible action", async ({ page }) => {
     await signInToConsole(page);
     await ensureUser(page);

@@ -21,6 +21,7 @@ import { test, expect } from "@playwright/test";
 import { boot, nav, settle, openVia } from "./fixtures.mjs";
 
 const SETTINGS_MENU = ".bud-set-menu:not(.hidden-menu)";
+const TOOLS_MENU = ".bud2-tools-menu:not(.hidden-menu)";
 const NEW_BUDGET = "Pet care";
 
 // reloadOnBudgets is the step this journey repeats after every mutation: leave,
@@ -46,9 +47,30 @@ async function reloadOnBudgets(page) {
 // autosave stamps a fresh generation into `cashflux:dataset:gen` (it exists as the
 // cross-tab entitlement marker, but it moves on exactly the event this journey
 // needs to observe), so it is the honest signal that a mutation has reached the
-// store rather than merely reached the screen.
+// store rather than merely reached the screen. The stamp is an encrypted record
+// in IndexedDB; only the fact that it changed is read.
 async function dataGen(page) {
-  return page.evaluate(() => localStorage.getItem("cashflux:dataset:gen"));
+  return page.evaluate(async () => {
+    const names = (await indexedDB.databases())
+      .map(({ name }) => name)
+      .filter((name) => name?.startsWith("cashflux-kv"))
+      .sort((a, b) => Number(b.includes("-v2:")) - Number(a.includes("-v2:")));
+    for (const name of names) {
+      const value = await new Promise((resolve) => {
+        const open = indexedDB.open(name);
+        open.onerror = () => resolve(null);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("kv")) { db.close(); resolve(null); return; }
+          const get = db.transaction("kv", "readonly").objectStore("kv").get("cashflux:dataset:gen");
+          get.onsuccess = () => { db.close(); resolve(get.result ?? null); };
+          get.onerror = () => { db.close(); resolve(null); };
+        };
+      });
+      if (value != null) return JSON.stringify(value);
+    }
+    return null;
+  });
 }
 
 // savedSince blocks until the dataset has been written since `before`.
@@ -59,13 +81,21 @@ async function dataGen(page) {
 // the app's own signal, rather than sleeping a guessed number of milliseconds,
 // keeps the refresh honest: it proves the write landed instead of hiding a race
 // behind a timeout that happens to be long enough today.
+// An earlier edit's write can still be landing, so one change is not enough: the
+// stamp has to move and then hold still.
 async function savedSince(page, before) {
+  let last = before;
   await expect
-    .poll(() => dataGen(page), {
-      timeout: 15_000,
-      message: "the app never reported the dataset written",
-    })
-    .not.toBe(before);
+    .poll(
+      async () => {
+        const now = await dataGen(page);
+        const settled = now !== before && now === last;
+        last = now;
+        return settled;
+      },
+      { timeout: 25_000, intervals: [1_500], message: "the app never reported the dataset written" },
+    )
+    .toBe(true);
 }
 
 // go navigates the way a user does — by clicking the rail — and only falls back
@@ -101,6 +131,16 @@ async function closeSettings(page) {
   await expect(page.locator(SETTINGS_MENU)).toHaveCount(0);
 }
 
+// The allocation bar, funding read, plan rail and review offer sit under the
+// status strip's "More budget details" disclosure.
+async function openStatusDetails(page) {
+  const details = page.getByTestId("budgets-status-details");
+  await expect(async () => {
+    if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
+    await expect(details).toHaveAttribute("open", "", { timeout: 2_000 });
+  }).toPass({ timeout: 25_000 });
+}
+
 test.describe("C598 — the zero-based month, end to end", () => {
   // Not tagged @prod: the deploy gate has to finish fast and be believed, and
   // this is a long multi-mutation scenario. It runs in the full lane.
@@ -134,6 +174,8 @@ test.describe("C598 — the zero-based month, end to end", () => {
     // ---- 2. READ THE INCOME: EXPECTED VERSUS RECEIVED ----------------------
     // The plan's denominator and the money in hand are different numbers, and the
     // page has to keep them apart (C587).
+    await openStatusDetails(page);
+    await expect(page.getByTestId("budgets-income-actual")).toBeVisible();
     await expect(page.getByTestId("budgets-income-actual")).toContainText(/of the .* your plan expects/i);
     const funded = page.getByTestId("budgets-funded-callout");
     if (await funded.count()) {
@@ -214,7 +256,7 @@ test.describe("C598 — the zero-based month, end to end", () => {
     // The bulk tool has to show the consequence before it commits (C592), and the
     // write has to match what it showed.
     const genBeforeAdjust = await dataGen(page);
-    await openSettings(page);
+    await openVia(page, page.getByTestId("budgets-tools"), page.locator(TOOLS_MENU));
     await openVia(page, page.getByTestId("budgets-adjust-all"), page.getByTestId("adjustall-form"));
     await page.getByTestId("adjustall-pct").fill("5");
     await expect(page.getByTestId("adjustall-count")).toContainText(/will change by 5%/i);

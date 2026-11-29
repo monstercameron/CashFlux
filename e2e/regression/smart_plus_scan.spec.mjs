@@ -81,7 +81,7 @@ test.describe("SMART+ scan", () => {
     const strip = app.getByTestId("review-scan-strip");
     await expect(strip).toBeVisible();
     // With a key present it must offer to SCAN, not to connect a key.
-    await expect(app.getByTestId("review-scan-setup")).toHaveCount(0);
+    await expect(app.getByTestId("review-ai-setup")).toHaveCount(0);
     await expect(app.getByTestId("review-scan")).toBeVisible();
     await expect(app.getByTestId("review-scan")).toContainText(/Scan \d+ charges?/);
     // And it states the cost before it can be clicked.
@@ -117,7 +117,7 @@ test.describe("SMART+ scan", () => {
 
     // And accepting it arms the footer, leaving Confirm as the next click.
     await app.getByTestId("review-scan-use").click();
-    await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants? · \d+ charges?/);
+    await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants?, \d+ charges?/);
   });
 
   test("only the unresolved merchants are sent — a scan never re-derives a rule", async ({ app }) => {
@@ -174,10 +174,9 @@ test.describe("SMART+ scan", () => {
 
 test.describe("SMART+ with no key", () => {
   test("'Connect a key' lands on the AI settings tab, not the default one", async ({ app }) => {
-    // No key configured: the strip must still explain itself and offer a way to
-    // enable the feature.
+    // No key configured: the footer must still offer a way to enable the feature.
     await openReview(app);
-    const setup = app.getByTestId("review-scan-setup");
+    const setup = app.getByTestId("review-ai-setup");
     await expect(setup).toBeVisible();
     await expect(app.getByTestId("review-scan")).toHaveCount(0);
 

@@ -26,7 +26,7 @@ async function closeReview(app) {
  */
 async function pickFirstMerchant(app) {
   await app.locator('[data-testid^="review-pick-"]').first().click();
-  await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants? · \d+ charges?/);
+  await expect(app.getByTestId("review-selection")).toContainText(/\d+ merchants?, \d+ charges?/);
 }
 
 async function openReview(app) {
@@ -38,7 +38,7 @@ async function openReview(app) {
 }
 
 const readTotal = async (app) =>
-  parseInt((await app.getByTestId("review-total").first().textContent()).trim(), 10);
+  parseInt((await app.getByTestId("review-total-line").or(app.getByTestId("review-total")).first().textContent()).trim(), 10);
 
 test.describe("SMART categorization (local, no LLM)", () => {
   test("fills categories with no API key configured", async ({ app }) => {

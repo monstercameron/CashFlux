@@ -17,12 +17,47 @@
 // times state had to be rebuilt — because the ticket asks for those to be
 // measured, and a number that drifts upward is the regression.
 import { test, expect } from "@playwright/test";
-import { boot, nav, settle } from "./fixtures.mjs";
+import { boot, nav, settle, openVia } from "./fixtures.mjs";
 
 // The merchant the journey works on. It has many charges in the sample ledger, so
 // a search for it is a realistic "find the thing I care about" step rather than a
 // contrived single-row lookup.
 const MERCHANT = "coffee";
+
+// A row whose category automation filed says so in its row note.
+const AUTO_NOTE = '[data-testid=txn-row-info][title*="added automatically"]';
+
+// openLedger shows every date. The ledger opens on This month, and the pinned
+// clock is the first of a month, which holds too few charges to work through.
+async function openLedger(page) {
+  await nav(page, "/transactions");
+  await page.waitForSelector("[data-testid=txn-period-select]", { timeout: 25_000 });
+  await page.getByTestId("txn-period-select").selectOption("all-dates");
+  await expect.poll(() => listed(page), { timeout: 25_000 }).toBeGreaterThan(100);
+}
+
+// listed reads how many transactions the count line says are in view.
+async function listed(page) {
+  const line = page.locator("[data-testid=txn-count-line][role=status]");
+  const text = (await line.count()) ? await line.textContent() : "";
+  const found = text.match(/([\d,]+) transactions?\b/);
+  return found ? Number(found[1].replace(/,/g, "")) : 0;
+}
+
+// openEditor opens a row's editor through its menu, where Edit is the first entry.
+async function openEditor(page, row) {
+  const edit = row.getByTestId("txn-rowedit");
+  await openVia(page, row.locator('[data-testid^="txn-kebab-"]'), edit);
+  await edit.click();
+  await expect(page.locator("[data-testid=txn-edit-form]")).toBeVisible({ timeout: 15_000 });
+}
+
+// chooseEditorTool picks an entry from the open editor's Tools menu.
+async function chooseEditorTool(page, testid) {
+  const item = page.locator(`[data-testid=${testid}]:visible`);
+  await openVia(page, page.getByTestId("txn-edit-more-actions"), item);
+  await item.click();
+}
 
 test.describe("C583 — the human correction loop", () => {
   // Not tagged @prod: the deploy gate has to finish fast and be believed, and this
@@ -32,21 +67,18 @@ test.describe("C583 — the human correction loop", () => {
     let lostState = 0;
 
     await boot(page);
-    await nav(page, "/transactions");
-    await page.waitForSelector(".txn-table", { timeout: 25_000 });
+    await openLedger(page);
     routeChanges.push("/transactions");
 
     // ---- 1. LOCATE ---------------------------------------------------------
     // The user types the merchant they are looking for. The page must then say
     // what it is showing — with a denominator, or the count means nothing.
-    await page.locator(".fctrl-input").fill(MERCHANT);
-    const countLine = page.locator("[data-testid=txn-count-line]");
-    await expect(countLine).toContainText(/Showing \d+ of \d+ transactions/, { timeout: 20_000 });
-    const narrowedText = (await countLine.innerText()).replace(/\s+/g, " ").trim();
-    const shown = Number(narrowedText.match(/Showing (\d+) of/)[1]);
-    const total = Number(narrowedText.match(/of ([\d]+) transactions/)[1]);
+    const total = await listed(page);
+    await page.getByTestId("filter-toolbar-search").fill(MERCHANT);
+    // The search actually narrowed something.
+    await expect.poll(() => listed(page), { timeout: 20_000 }).toBeLessThan(total);
+    const shown = await listed(page);
     expect(shown).toBeGreaterThan(0);
-    expect(shown).toBeLessThan(total); // the search actually narrowed something
 
     // The search is visible as a removable chip, so the user can see WHY the list
     // is short — a filtered list that does not say it is filtered is the bug this
@@ -54,46 +86,37 @@ test.describe("C583 — the human correction loop", () => {
     await expect(page.locator("[data-testid=filter-summary]")).toContainText(MERCHANT);
 
     // ---- 2. UNDERSTAND ITS PROVENANCE --------------------------------------
-    // Find a row whose category nobody has confirmed, and read the explanation.
-    const autoRow = page.locator(".txn-table tbody tr.row").filter({
-      has: page.locator("[data-testid=txn-auto-mark]"),
-    }).first();
+    // Find a row whose category nobody has confirmed, and read what it says.
+    const autoRow = page.locator(".txn-table tbody tr.row").filter({ has: page.locator(AUTO_NOTE) }).first();
     await expect(autoRow).toBeVisible({ timeout: 20_000 });
-
-    const why = await autoRow.locator("[data-testid=txn-auto-mark]").getAttribute("title");
-    // The explanation must be a sentence about WHO filed it, not a label. Either it
-    // names the rule accounting for the category, or it says plainly that no rule
-    // does — never a bare "auto" with nothing behind it.
-    expect(why).toMatch(/Filed automatically/i);
-    expect(why).toMatch(/rule|came in from/i);
-    expect(why).toMatch(/no one has confirmed it|No rule of yours/i);
+    // A sentence about who filed it, never a bare "auto".
+    await expect(autoRow.getByTestId("txn-row-info")).toHaveAttribute("title", /Category added automatically/);
 
     const rowID = (await autoRow.getAttribute("data-testid")).replace("txn-row-", "");
-
-    // The Status column states the row's state in words — no glyph to decode.
-    await expect(autoRow.locator(".td-status")).toHaveText(/Needs review|Cleared|Reconciled|—/);
+    // Held by id from here: once corrected, the row no longer matches the filter above.
+    const correctedRow = page.locator(`[data-testid="txn-row-${rowID}"]`);
 
     // ---- 3. CORRECT IT, INVENTING THE CATEGORY ON THE WAY ------------------
     // Opening the row is a visible affordance, not a guess.
-    await autoRow.locator("[data-testid=txn-rowedit]").click();
-    await expect(page.locator("[data-testid=txn-edit-form]")).toBeVisible({ timeout: 15_000 });
+    await openEditor(page, correctedRow);
 
     // The dialog is a real dialog: named, modal, escapable.
-    const dialog = page.locator(".flip-wrap[role=dialog]");
+    const dialog = page.getByRole("dialog").filter({ has: page.getByTestId("txn-edit-form") });
     await expect(dialog).toHaveAttribute("aria-modal", "true");
     await expect(dialog).toHaveAttribute("aria-labelledby", /.+/);
 
-    // The category control is not clipped by the button beside it.
-    const catSelect = page.locator(".txn-cat-row .field").first();
+    // The category control is not clipped by anything beside it.
+    const catSelect = page.getByTestId("txn-edit-category");
     const clipped = await catSelect.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     expect(clipped).toBe(false);
 
     // Create the missing category without leaving the dialog — no route change.
     const newCat = "Journey coffee " + shown;
-    await page.locator("[data-testid=txn-edit-newcat-toggle]").click();
-    await page.locator("[data-testid=txn-edit-newcat-name]").fill(newCat);
-    await page.locator("[data-testid=txn-edit-newcat-add]").click();
-    await expect(catSelect).toHaveValue(/.+/, { timeout: 10_000 });
+    await catSelect.selectOption("__txn_edit_new_category__");
+    await page.getByTestId("catpick-search").fill(newCat);
+    await page.getByTestId("catpick-create").click();
+    await expect(page.getByTestId("catpick")).toHaveCount(0, { timeout: 10_000 });
+    await expect(catSelect.locator("option:checked")).toContainText(newCat, { timeout: 10_000 });
     await page.locator("[data-testid=txn-edit-save]").click();
 
     // Saving a category change can raise the "N more look like this — recategorize
@@ -130,18 +153,18 @@ test.describe("C583 — the human correction loop", () => {
     await settle(page);
 
     // The working set survived the edit: same search, same narrowed count.
-    if (!(await page.locator(".fctrl-input").inputValue()).includes(MERCHANT)) lostState++;
-    await expect(page.locator("[data-testid=txn-count-line]")).toContainText(`of ${total} transactions`);
+    if (!(await page.getByTestId("filter-toolbar-search").inputValue()).includes(MERCHANT)) lostState++;
+    await expect(page.getByTestId("txn-period-select")).toHaveValue("all-dates");
+    await expect.poll(() => listed(page)).toBe(shown);
 
     // The correction is visible on the row, and the row no longer claims a machine
     // filed it — a person just did.
-    const correctedRow = page.locator(`[data-testid="txn-row-${rowID}"]`);
-    await expect(correctedRow.locator(".td-cat-name")).toHaveText(newCat, { timeout: 15_000 });
-    await expect(correctedRow.locator("[data-testid=txn-auto-mark]")).toHaveCount(0);
+    await expect(correctedRow.getByTestId("txn-category-choose")).toHaveText(newCat, { timeout: 15_000 });
+    await expect(correctedRow.locator(AUTO_NOTE)).toHaveCount(0);
 
     // ---- 4. TEACH THE APP (the deepest side trip) --------------------------
-    await correctedRow.locator(`[data-testid="txn-kebab-${rowID}"]`).click();
-    await page.locator("[data-testid=txn-create-rule]:visible").click();
+    await openEditor(page, correctedRow);
+    await chooseEditorTool(page, "txn-create-rule");
     await page.waitForFunction(() => document.querySelector("#main")?.getAttribute("data-route") === "/rules", null, { timeout: 20_000 });
     routeChanges.push("/rules");
 
@@ -161,18 +184,20 @@ test.describe("C583 — the human correction loop", () => {
     routeChanges.push("/transactions");
     await page.waitForSelector(".txn-table", { timeout: 25_000 });
 
-    if (!(await page.locator(".fctrl-input").inputValue()).includes(MERCHANT)) lostState++;
-    await expect(page.locator("[data-testid=txn-count-line]")).toContainText(`of ${total} transactions`);
-    await expect(page.locator(`[data-testid="txn-row-${rowID}"]`)).toBeVisible();
+    if (!(await page.getByTestId("filter-toolbar-search").inputValue()).includes(MERCHANT)) lostState++;
+    await expect(page.getByTestId("txn-period-select")).toHaveValue("all-dates");
+    await expect.poll(() => listed(page)).toBe(shown);
+    await expect(correctedRow).toBeVisible();
 
     // ---- 6. VERIFY THE RECORD ----------------------------------------------
-    await page.locator(`[data-testid="txn-kebab-${rowID}"]`).click();
-    await page.locator("[data-testid=txn-history-open]:visible").click();
-    await expect(page.locator(".flip-wrap[role=dialog]")).toBeVisible({ timeout: 15_000 });
+    await openEditor(page, correctedRow);
+    await chooseEditorTool(page, "txn-history-open");
+    const history = page.getByRole("dialog").filter({ has: page.getByTestId("txn-history-panel") });
+    await expect(history).toBeVisible({ timeout: 15_000 });
     // A read-only record offers no Save to press (C567) — closing is the only verb.
-    await expect(page.locator(".flip-wrap [data-testid=flip-save]")).toHaveCount(0);
+    await expect(history.getByTestId("flip-save")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".flip-wrap[role=dialog]")).toBeHidden({ timeout: 10_000 });
+    await expect(history).toHaveCount(0, { timeout: 10_000 });
 
     // ---- the shape of the journey ------------------------------------------
     // Two route changes: out to Rules and back. Anything more means the loop has
@@ -183,11 +208,11 @@ test.describe("C583 — the human correction loop", () => {
 
   test("the loop is keyboard-usable and every mistake is recoverable", async ({ page }) => {
     await boot(page);
-    await nav(page, "/transactions");
-    await page.waitForSelector(".txn-table", { timeout: 25_000 });
+    await openLedger(page);
+    const total = await listed(page);
 
     // Reaching the search box and typing in it needs no mouse.
-    await page.locator(".fctrl-input").focus();
+    await page.getByTestId("filter-toolbar-search").focus();
     await page.keyboard.type(MERCHANT);
     await expect(page.locator("[data-testid=filter-summary]")).toContainText(MERCHANT, { timeout: 20_000 });
 
@@ -195,17 +220,16 @@ test.describe("C583 — the human correction loop", () => {
     // it really does return the full ledger — the "get me back to everything"
     // action is one control with one meaning (C574).
     const clearAll = page.locator("[data-testid=filter-clear-all]");
-    await expect(clearAll).toHaveText(/Clear all 1 filter/);
+    await expect(clearAll).toHaveText("Clear 1 filter");
     await clearAll.click();
-    await expect(page.locator("[data-testid=txn-count-line]")).toContainText(/Showing all/, { timeout: 20_000 });
+    await expect.poll(() => listed(page), { timeout: 20_000 }).toBe(total);
     await expect(page.locator("[data-testid=filter-summary]")).toHaveCount(0);
 
     // Escape closes the edit dialog without committing anything, and focus is not
     // stranded — the recovery path from "I opened the wrong row".
     const firstRow = page.locator(".txn-table tbody tr.row").first();
     const before = (await firstRow.innerText()).replace(/\s+/g, " ").trim();
-    await firstRow.locator("[data-testid=txn-rowedit]").click();
-    await expect(page.locator("[data-testid=txn-edit-form]")).toBeVisible({ timeout: 15_000 });
+    await openEditor(page, firstRow);
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-testid=txn-edit-form]")).toBeHidden({ timeout: 10_000 });
     // Nothing was committed: the row reads exactly as it did before it was opened.
@@ -214,13 +238,11 @@ test.describe("C583 — the human correction loop", () => {
 
     // Confirming an automatic category is one click and is announced, so accepting
     // the machine's guess does not require a trip to the Rules page (C579).
-    const autoRow = page.locator(".txn-table tbody tr.row").filter({
-      has: page.locator("[data-testid=txn-auto-mark]"),
-    }).first();
+    const autoRow = page.locator(".txn-table tbody tr.row").filter({ has: page.locator(AUTO_NOTE) }).first();
     await expect(autoRow).toBeVisible({ timeout: 20_000 });
     const id = (await autoRow.getAttribute("data-testid")).replace("txn-row-", "");
     await autoRow.locator(`[data-testid="txn-kebab-${id}"]`).click();
     await page.locator("[data-testid=txn-confirm-category]:visible").click();
-    await expect(page.locator(`[data-testid="txn-row-${id}"] [data-testid=txn-auto-mark]`)).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator(`[data-testid="txn-row-${id}"] ${AUTO_NOTE}`)).toHaveCount(0, { timeout: 15_000 });
   });
 });

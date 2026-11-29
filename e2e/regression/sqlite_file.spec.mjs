@@ -11,6 +11,8 @@ import fs from "node:fs/promises";
 
 const SQLITE_MAGIC = "SQLite format 3\0";
 
+const EXPORT_SQLITE = "Export current workspace database (.sqlite)";
+
 /** Open Settings → Data, where the export/import buttons live. */
 async function openDataTab(app) {
   await nav(app, "/settings");
@@ -18,9 +20,7 @@ async function openDataTab(app) {
     .locator(".settings-page .set-tab-strip button", { hasText: "Data" })
     .first()
     .click();
-  await expect(
-    app.getByRole("button", { name: "Export database (.sqlite)" }),
-  ).toBeVisible();
+  await expect(app.getByRole("button", { name: EXPORT_SQLITE })).toBeVisible();
 }
 
 /** Click a data-tab button and return the bytes it downloads. */
@@ -82,10 +82,7 @@ test.describe("SQLite database file export and import", () => {
 
     // ── Export ────────────────────────────────────────────────────────────
     await openDataTab(app);
-    const { name, bytes } = await downloadBytes(
-      app,
-      "Export database (.sqlite)",
-    );
+    const { name, bytes } = await downloadBytes(app, EXPORT_SQLITE);
 
     expect(name).toBe("cashflux.sqlite");
     // The bytes must be a genuine database, not a JSON blob with a new

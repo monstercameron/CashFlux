@@ -42,6 +42,7 @@ and every commit updates this file under `Unreleased`.
 - The device-erasure audit now identifies retained workspace, queue, file, credential, and key records that the current “Erase everything” action does not remove, with acceptance criteria for a truthful full erase.
 
 ### Fixed
+- Browser tests follow the redesigned pages, and the control inventory is taken after each page settles.
 - The release gate builds the browser app once and runs unit, component and browser checks side by side; the full suite runs in twelve shards.
 - The period menu, "Rolls over" note and Smart card are no longer hidden, compact budget rows fit, deferred sections and the Net worth section navigator update reliably, report snapshots can be deleted, and the shared-account badge is named.
 - Transactions keep the chosen period across a quick reload, sort transfers by their shown amount, undo a bulk confirm in one step, keep the pager steady, offer a way back from rule creation, show column titles and the link submenu, and fit tablet widths.

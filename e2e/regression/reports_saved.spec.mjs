@@ -1,22 +1,27 @@
 // reports_saved.spec.mjs — saved report views: name the current period+scope,
 // reopen it from the picker, delete it.
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, openFullReport } from "./fixtures.mjs";
+
+// The start-up reminders notice shares the one toast and arrives late. Letting it
+// land first keeps it from replacing the notice a test is about to read.
+const startupNotice = (app) => expect(app.getByTestId("app-notice")).toContainText(/reminders waiting/);
 
 test.describe("reports: turn into action", () => {
   test("the actions menu creates a follow-up task and routes to the review inbox", async ({ app }) => {
-    await nav(app, "/reports");
+    await openFullReport(app);
+    await startupNotice(app);
     await app.getByTestId("reports-actions-btn").click();
     await app.getByTestId("reports-action-task").click();
     await expect(app.locator("body")).toContainText(/Task added: Follow up on the .* report/);
     // The task exists on /todo.
     await nav(app, "/todo");
-    await app.getByTestId("todo-search").fill("Follow up on the");
+    await app.getByTestId("filter-toolbar-search").fill("Follow up on the");
     await expect(app.locator("#main")).toContainText(/Follow up on the .* report/);
     // Review inbox action opens the inbox overlay.
-    await nav(app, "/reports");
+    await openFullReport(app);
     await app.getByTestId("reports-actions-btn").click();
     await app.getByTestId("reports-action-review").click();
-    await expect(app.locator('[role="dialog"]')).toBeVisible();
+    await expect(app.getByTestId("review-inbox")).toBeVisible();
     await app.keyboard.press("Escape");
   });
 });
@@ -31,7 +36,7 @@ test.describe("reports: life-event annotations", () => {
     await app.getByTestId("event-end").fill("2026-07-10");
     await app.getByTestId("event-save").click();
     // The report annotates the window with it.
-    await nav(app, "/reports");
+    await openFullReport(app);
     const chips = app.getByTestId("report-event-chips");
     await chips.scrollIntoViewIfNeeded();
     await expect(chips).toBeVisible();
@@ -46,7 +51,8 @@ test.describe("reports: life-event annotations", () => {
 
 test.describe("reports: snapshots", () => {
   test("Snapshot freezes the aggregates; the picker reopens them read-only", async ({ app }) => {
-    await nav(app, "/reports");
+    await openFullReport(app);
+    await startupNotice(app);
     await app.getByTestId("reports-snap-take").click();
     await expect(app.locator("body")).toContainText(/Snapshot of .* saved/);
     // The snapshot auto-selects and renders the frozen panel.
@@ -54,8 +60,8 @@ test.describe("reports: snapshots", () => {
     await expect(panel).toBeVisible();
     await expect(panel).toContainText(/Frozen view of .* read-only/);
     await expect(panel).toContainText(/Income .*Spending .*Net /);
-    // The picker lists it; deleting empties the panel.
-    await expect(app.getByTestId("reports-snap-select")).toBeVisible();
+    // The picker lists it; deleting from the panel empties it.
+    await expect(app.getByTestId("reports-snap-select")).toBeAttached();
     await app.getByTestId("reports-snap-delete").click();
     await expect(app.getByTestId("report-snap-panel")).toHaveCount(0);
   });

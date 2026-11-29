@@ -197,7 +197,9 @@ test.describe("debt: missing-minimum data quality", () => {
     const noMin = app.getByTestId("debt-alert-min-missing");
     await expect(noMin).toBeVisible();
     await expect(noMin).toContainText(/no minimum payment/i);
-    // And it must NOT be the "balance is growing" (underwater) framing for that card.
-    await expect(app.getByTestId("debt-alert-min-underwater")).toHaveCount(0);
+    // And it must NOT be the "balance is growing" (underwater) framing for that
+    // card. Another card may be underwater for real, and may say so.
+    await expect(noMin).toContainText(/Travel Card/);
+    await expect(app.getByTestId("debt-alert-min-underwater").filter({ hasText: /Travel Card/ })).toHaveCount(0);
   });
 });

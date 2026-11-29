@@ -39,7 +39,15 @@ test.describe("transactions: percent split mode", () => {
     // Amounts is the default mode.
     await expect(app.getByTestId("split-mode-amount")).toHaveAttribute("aria-pressed", "true");
     await expect(app.getByTestId("split-mode-percent")).toHaveAttribute("aria-pressed", "false");
-    // Switching converts the seeded whole-amount line into its percentage: 100.00.
+    // A new draft opens with its amounts blank and says what is unassigned. Give
+    // the first line the whole charge: switching then converts it to 100.00.
+    const remainder = app.getByTestId("split-remainder");
+    await expect(remainder).toHaveText(/^Left to assign: /);
+    const whole = (await remainder.textContent()).replace(/[^0-9.]/g, "");
+    await app.getByTestId("split-amt-0").fill(whole);
+    if (!(await app.getByTestId("split-cat-0").inputValue())) {
+      await app.getByTestId("split-cat-0").selectOption({ index: 2 });
+    }
     await app.getByTestId("split-mode-percent").click();
     await expect(app.getByTestId("split-mode-percent")).toHaveAttribute("aria-pressed", "true");
     await expect(app.getByTestId("split-amt-0")).toHaveValue("100.00");
@@ -49,10 +57,11 @@ test.describe("transactions: percent split mode", () => {
     await app.getByTestId("split-cat-1").selectOption({ index: 1 });
     // 60 + 30 = 90% → the remainder line demands the missing 10%.
     await expect(app.getByTestId("split-remainder")).toContainText(/10\.00% left/i);
-    // Saving while unbalanced is not possible. C566 moved this from "click Save,
-    // read the rejection" to "Save is not offered, and the remainder says why" —
-    // the state is communicated before the click rather than after it.
-    await expect(app.getByTestId("split-save")).toBeDisabled();
+    // Saving while unbalanced is not possible: Save refuses the draft, says why,
+    // and the editor stays open.
+    await app.getByTestId("split-save").click();
+    await expect(app.getByTestId("split-editor").getByRole("alert")).toContainText(/must add up to 100%/i);
+    await expect(app.getByTestId("split-editor")).toBeVisible();
     // Balance it and save.
     await app.getByTestId("split-amt-1").fill("40");
     await expect(app.getByTestId("split-remainder")).toContainText(/balanced/i);

@@ -1,4 +1,4 @@
-import { test, expect, nav } from "./fixtures.mjs";
+import { test, expect, nav, startEmpty, openAddAccount } from "./fixtures.mjs";
 import { startServer, createPasswordAccount, configureRemote, login, waitForSync, accountSnapshots, accessToken } from "./sv0_helpers.mjs";
 
 let server;
@@ -14,11 +14,9 @@ test("encrypted image reaches the server without making the source device stale"
   const username = `sv0-upload-${suffix}`;
   const password = `CashFlux-Upload-${suffix}-Pass!`;
   await createPasswordAccount(request, server.origin, username, password);
-  await expect(app.getByTestId("sample-start-fresh")).toBeVisible();
-  await Promise.all([app.waitForEvent("load"), app.getByTestId("sample-start-fresh").click()]);
-  await app.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
+  await startEmpty(app);
   await nav(app, "/accounts");
-  await app.getByTestId("accounts-add").click();
+  await openAddAccount(app);
   const form = app.getByTestId("account-add-form");
   await expect(form).toBeVisible();
   await form.locator('input[type="text"]').first().fill(`File sync ${suffix}`);

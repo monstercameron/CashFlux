@@ -7,7 +7,8 @@ import net from "node:net";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
-import { nav } from "./fixtures.mjs";
+import { nav, startEmpty, openAddAccount } from "./fixtures.mjs";
+import { serverCommand } from "../server-command.mjs";
 
 export const APP_ORIGIN = process.env.E2E_BASE_URL || `http://127.0.0.1:${process.env.E2E_PORT || "8099"}`;
 export const ADMIN_TOKEN = "sv0-e2e-admin-token";
@@ -25,8 +26,8 @@ export async function startServer() {
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const dataDir = mkdtempSync(path.join(import.meta.dirname, ".sv0-server-"));
-  const command = process.platform === "win32" ? "go.exe" : "go";
-  const child = spawn(command, ["run", "./cmd/cashflux-server"], {
+  const [command, args] = serverCommand();
+  const child = spawn(command, args, {
     cwd: path.resolve(import.meta.dirname, "../.."),
     env: {
       ...process.env,
@@ -46,8 +47,8 @@ export async function startServer() {
   child.once("exit", (code, signal) => { exited = { code, signal }; });
   const stop = async () => {
     if (process.platform === "win32") {
-      // `go run` can launch a toolchain wrapper and exit before the compiled
-      // server. Kill the process still listening on this test's unique port.
+      // The `go run` fallback can launch a toolchain wrapper that exits before
+      // the compiled server. Kill whatever still listens on this test's port.
       const listeners = execFileSync("netstat.exe", ["-ano", "-p", "TCP"], { encoding: "utf8" });
       const line = listeners.split(/\r?\n/).find((entry) => new RegExp(`^\\s*TCP\\s+127\\.0\\.0\\.1:${port}\\s+.*\\s+LISTENING\\s+\\d+\\s*$`, "i").test(entry));
       const listenerPID = line?.trim().split(/\s+/).at(-1);
@@ -94,6 +95,25 @@ export async function createPasswordAccount(request, origin, username, password)
   return response.json();
 }
 
+// startWithAccount gives a spec its own records to sync. The seeded sample is
+// never uploaded, so a spec that waits for "synced" has to leave it first.
+export async function startWithAccount(page, name) {
+  await startEmpty(page);
+  await nav(page, "/accounts");
+  await openAddAccount(page);
+  const form = page.getByTestId("account-add-form");
+  await expect(form).toBeVisible();
+  await form.locator('input[type="text"]').first().fill(name);
+  await form.locator('input[type="number"]').first().fill("10");
+  await page.locator('button[form="account-add-form"]').click();
+  await expect(form).toBeHidden({ timeout: 20_000 });
+}
+
+export async function openCloudSettings(page) {
+  await nav(page, "/settings");
+  await page.locator(".settings-page .set-tab-strip button", { hasText: "Cloud" }).first().click();
+}
+
 export async function configureRemote(page, origin) {
   await nav(page, "/settings");
   await page.locator(".settings-page .set-tab-strip button", { hasText: "Cloud" }).first().click();
@@ -136,14 +156,18 @@ export async function openPasswordForm(page) {
   }, { timeout: 30_000, intervals: [500, 1000, 2000] }).toBe(true);
 }
 
-export async function login(page, username, password, expectForeignGate = false) {
+// settled is the sync state the first encrypted sync must end on. A device
+// still holding the seeded sample ends on "sample-data": nothing is uploaded.
+export async function login(page, username, password, expectForeignGate = false, settled = "synced") {
   await unlockIfNeeded(page);
   await openPasswordForm(page);
   const mode = page.getByRole("radio", { name: "Log in", exact: true });
   if ((await mode.getAttribute("aria-checked")) !== "true") await mode.click({ force: true });
   await page.getByTestId("password-auth-username").fill(username);
   await page.getByTestId("password-auth-password").fill(password);
-  await page.getByTestId("password-auth-submit").click({ force: true });
+  // Not forced: a forced click lands on whatever is on top, so a toast over the
+  // button would silently swallow the sign-in.
+  await page.getByTestId("password-auth-submit").click();
   const signedIn = page.getByRole("button", { name: "Sign out", exact: true });
   const error = page.locator(".toast-err").filter({ hasText: /sign.?in|log.?in|password|credentials|account/i });
   await expect.poll(async () => {
@@ -165,10 +189,10 @@ export async function login(page, username, password, expectForeignGate = false)
     previousGeneration = generation;
     return stable >= 4;
   }, { timeout: 30_000, intervals: [500] }).toBe(true);
-  await protectAndStartEncryptedSync(page);
+  await protectAndStartEncryptedSync(page, settled);
 }
 
-export async function protectAndStartEncryptedSync(page) {
+export async function protectAndStartEncryptedSync(page, settled = "synced") {
   const protect = page.getByTestId("sync-enable-passcode");
   const startSync = page.getByTestId("cloud-start-encrypted-sync");
   const pulse = page.getByTestId("sync-pulse");
@@ -181,13 +205,13 @@ export async function protectAndStartEncryptedSync(page) {
   }
   await expect.poll(async () => (await startSync.isVisible()) || (await pulse.isVisible()), { timeout: 15_000 }).toBe(true);
   if (!(await startSync.isVisible())) {
-    await waitForSync(page);
+    await waitForSync(page, settled);
     await expect(page.getByTestId("sync-status-card")).toContainText(/encrypted/i);
     return;
   }
   await expect(page.getByTestId("cloud-setup-first")).toBeVisible({ timeout: 15_000 });
   await startSync.click();
-  await waitForSync(page);
+  await waitForSync(page, settled);
 }
 
 export async function unlockIfNeeded(page) {
@@ -207,8 +231,8 @@ export async function signOut(page) {
   await expect(button).toHaveCount(0, { timeout: 20_000 });
 }
 
-export async function waitForSync(page) {
-  await expect(page.getByTestId("sync-pulse")).toHaveAttribute("data-sync-state", "synced", { timeout: 45_000 });
+export async function waitForSync(page, state = "synced") {
+  await expect(page.getByTestId("sync-pulse")).toHaveAttribute("data-sync-state", state, { timeout: 45_000 });
 }
 
 export async function addUniqueTransaction(page, name) {
@@ -226,11 +250,12 @@ export async function addUniqueTransaction(page, name) {
   await expect(page.getByText(name, { exact: true })).toBeVisible({ timeout: 25_000 });
 }
 
-export async function datasetHas(page, text) {
-  return page.evaluate((needle) => {
-    const raw = window.cashfluxStoreGet?.("cashflux:dataset") || "";
-    return raw.includes(needle);
-  }, text);
+// The ledger is the readable record of what this device holds. The saved bytes
+// cannot answer that: they are encrypted once App Lock is on, and recent edits
+// sit in the record journal rather than the checkpoint.
+export async function ledgerEntry(page, text) {
+  await nav(page, "/transactions");
+  return page.getByText(text, { exact: true });
 }
 
 export async function accountSnapshots(request, origin, accessToken) {
@@ -255,6 +280,12 @@ export async function accessToken(page) {
 
 export async function reloadReady(page) {
   await page.reload();
+  await unlockAndWaitReady(page);
+}
+
+// A page opened under App Lock shows the unlock gate before the app can report
+// ready, so unlock first and only then wait for the readiness signal.
+export async function unlockAndWaitReady(page) {
   await expect.poll(async () => (await page.locator("#cf-applock-gate").isVisible()) || await page.evaluate(() => document.documentElement.getAttribute("data-app-ready") === "true"), { timeout: 20_000 }).toBe(true);
   await unlockIfNeeded(page);
   await page.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 45_000 });
