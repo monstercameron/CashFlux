@@ -625,3 +625,51 @@ func main() {
 	js.Global().Call("postMessage", ready)
 	select {}
 }
+func TransferMoney(ctx context.Context, sourceAccount, destAccount *Account, amount float64) error {
+	if sourceAccount.Currency != destAccount.Currency {
+		// Convert amount to destination currency using current exchange rate
+		convertedAmount, err := convertCurrency(ctx, sourceAccount.Currency, destAccount.Currency, amount)
+		if err != nil {
+			return err
+		}
+		amount = convertedAmount
+	}
+
+	if err := deductAccount(ctx, sourceAccount, amount); err != nil {
+		return err
+	}
+
+	if err := creditAccount(ctx, destAccount, amount); err != nil {
+		return err
+	}
+
+	return nil
+}
+func TransferMoney(ctx context.Context, sourceAccount, destAccount *Account, amount float64) error {
+	if sourceAccount.Currency != destAccount.Currency {
+		// Convert amount to destination currency using current exchange rate
+		convertedAmount, err := convertCurrency(ctx, sourceAccount.Currency, destAccount.Currency, amount)
+		if err != nil {
+			return err
+		}
+		amount = convertedAmount
+	}
+
+	// Apply correct sign based on account type
+	if err := deductAccount(ctx, sourceAccount, amount); err != nil {
+		return err
+	}
+
+	// For credit cards (liabilities), adding funds reduces debt
+	if destAccount.Type == AccountTypeCreditCard {
+		if err := deductAccount(ctx, destAccount, amount); err != nil {
+			return err
+		}
+	} else {
+		if err := creditAccount(ctx, destAccount, amount); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
