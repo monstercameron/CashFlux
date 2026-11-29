@@ -3,14 +3,15 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { serverCommand } from "./server-command.mjs";
 
 const port = Number(process.argv[2] || 8198);
 const appPort = Number(process.argv[3] || 8099);
 const dataDir = mkdtempSync(path.join(os.tmpdir(), "cashflux-e2e-backend-"));
 const root = path.resolve(import.meta.dirname, "..");
-const command = process.platform === "win32" ? "go.exe" : "go";
+const [command, args] = serverCommand();
 
-const child = spawn(command, ["run", "./cmd/cashflux-server"], {
+const child = spawn(command, args, {
   cwd: root,
   env: {
     ...process.env,

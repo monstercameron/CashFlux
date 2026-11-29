@@ -15,10 +15,32 @@ npx playwright test smoke.spec.mjs   # one file
 npm run report                # open the last HTML report
 ```
 
-The runner is hermetic: a `globalSetup` builds the wasm app + copies `wasm_exec.js`,
-and Playwright starts the static server (`serve.mjs`) itself on port 8099 — you do
-**not** need a `gwc dev` running. Every wait keys off a real signal
-(`data-app-ready`, `data-route`), never a sleep.
+The runner is hermetic: a `globalSetup` builds the wasm apps and the sync server,
+copies `wasm_exec.js`, and Playwright starts the static server (`serve.mjs`) itself
+on port 8099 — you do **not** need a `gwc dev` running. Every wait keys off a real
+signal (`data-app-ready`, `data-route`), never a sleep. Specs that reload after a
+change wrap it in `afterSaved`, because storage writes are asynchronous.
+
+## Speed
+
+Each test boots the whole app, so the cost of a test is mostly CPU.
+
+| Setting | Effect |
+|---------|--------|
+| `E2E_CHANNEL` | Browser build to drive. On Windows ARM64 it defaults to the installed Edge: the bundled x64 Chromium runs emulated there and boots the app about three times slower. `chromium` forces the bundled build (needed for the local visual baselines). |
+| `E2E_WORKERS` | Parallel app instances. Defaults to a quarter of the cores (2–6) locally and 1 in CI; the Linux shards set 2. |
+| `E2E_SKIP_BUILD=1` | Reuse the last build. CI compiles once and every shard downloads it. |
+| `E2E_RETRIES`, `E2E_MAX_FAILURES` | Retries per failure, and how many failures stop a run early. |
+
+```bash
+npx playwright test --only-changed=origin/main   # just the specs you edited
+node build.mjs && E2E_SKIP_BUILD=1 npm test      # build once, run many times
+```
+
+In CI the deploy gate (`ci.yml`) runs unit tests, three wasm component lanes and
+the `@prod` browser subset side by side. The full suite (`e2e-full.yml`) runs on
+every push to `main` and nightly, in twelve shards; it reports and does not block
+a release.
 
 ## The layers
 

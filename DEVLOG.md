@@ -13,6 +13,7 @@
 - **Account documents:** the attach path no longer blocks the page, and blob-backed documents get an Open action.
 - **Ledger:** seven fixes found by the browser suite, with native or wasm tests.
 - **Pages:** popover anchoring, a render-armed settle timer, the net worth scroll listener, and snapshot notices posted after the panel renders.
+- **Test speed:** shared build artifact, parallel wasm lanes, Edge on Windows ARM64 locally, and more local workers. No tests removed.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 

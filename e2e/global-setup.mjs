@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, copyFileSync, mkdirSync, renameSync, rmSync, chmodSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SERVER_BINARY } from "./server-command.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -65,7 +66,11 @@ export default function globalSetup() {
   });
   renameSync(adminTmp, path.join(adminDir, "admin.wasm"));
 
-  // 3. Drop any stale gzip-compressed binary. index.html PREFERS ./bin/main.wasm.gz
+  // 3. Build the sync server the hosted specs start (see server-command.mjs).
+  mkdirSync(path.dirname(SERVER_BINARY), { recursive: true });
+  execFileSync("go", ["build", "-o", SERVER_BINARY, "./cmd/cashflux-server"], { cwd: root, stdio: "inherit" });
+
+  // 4. Drop any stale gzip-compressed binary. index.html PREFERS ./bin/main.wasm.gz
   //    and only falls back to the raw main.wasm — so a leftover main.wasm.gz (from a
   //    deploy or `gwc dev`) would make the whole suite silently run OLD code against
   //    the freshly-built main.wasm we just wrote. Removing it forces the raw binary.

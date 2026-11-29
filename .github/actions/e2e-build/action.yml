@@ -1,0 +1,34 @@
+name: Build the browser suite
+description: Compile the wasm apps and sync server once, for every shard to share.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: go.mod
+        cache: true
+
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Build
+      shell: bash
+      run: node e2e/build.mjs
+
+    - name: Share the build
+      uses: actions/upload-artifact@v4
+      with:
+        name: e2e-build
+        path: |
+          web/bin/main.wasm
+          web/bin/services.wasm
+          web/wasm_exec.js
+          web/admin/admin.wasm
+          web/admin/wasm_exec.js
+          e2e/bin/
+        if-no-files-found: error
+        retention-days: 1

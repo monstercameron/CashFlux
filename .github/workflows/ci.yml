@@ -67,38 +67,19 @@ jobs:
           go build -o /dev/null ./cmd/cashflux-admin
           go build -o /dev/null ./cmd/cashflux-portal
 
-  e2e:
-    name: E2E deploy gate (@prod) ${{ matrix.shard }}/2
-    # Runs on Windows so the committed coverage/a11y/-win32 visual baselines match
-    # the runner's rendering. globalSetup builds the wasm; Playwright serves it and
-    # drives Chromium. Visual pixel-diffs are a local gate (skipped in CI).
-    runs-on: windows-latest
-    # This is the DEPLOY GATE, and it runs the @prod subset — not the whole suite.
-    #
-    # The droplet's deploy hook fires when this workflow SUCCEEDS on main
-    # (deploy/production/README.md). A gate that cannot finish therefore does not
-    # fail loudly, it silently stops shipping: the full 312-test suite outgrew a
-    # 30-minute ceiling, then outgrew the 60-minute one it was raised to, and each
-    # run concluded "cancelled". Every push still looked like it went out while
-    # budget.earlcameron.com sat on an old build for days.
-    #
-    # Splitting the job in two fixes the incentive rather than buying time again.
-    # The gate answers one question — is it safe to ship? — with the smallest set
-    # that can answer it: the app boots and every route renders, the cross-cutting
-    # invariants hold, and the behaviour changed most recently still works. The
-    # exhaustive suite moves to e2e-full.yml, which runs nightly and on demand and
-    # is free to be slow, and free to stay red on a known issue without holding
-    # releases hostage.
-    #
-    # Sharded two ways because playwright.config.mjs pins CI to ONE worker for a
-    # real reason (a clean Windows runner cannot boot two ~80 MB wasm instances
-    # without both starving the readiness gate), so parallelism has to come from
-    # separate runners.
+  # The deploy gate runs as three independent lanes so the slowest one, not their
+  # sum, sets how long a release waits.
+  wasm-tests:
+    # Middle layer of the pyramid: wasm component/registry tests via
+    # GoWebComponents testkit (mock DOM, no browser). `go test ./...` skips them
+    # (js&&wasm build tag), so they get a dedicated lane.
+    name: WASM component tests (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
-    timeout-minutes: 30
+        package: [screens, ui, browserstore]
     steps:
       - uses: actions/checkout@v4
 
@@ -112,40 +93,49 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: e2e/package-lock.json
 
-      - name: Install e2e dependencies
-        working-directory: e2e
-        run: npm ci
+      - name: Run
+        run: bash tools/wasm-test.sh ./internal/${{ matrix.package }}/
 
-      - name: Install Playwright Chromium
-        working-directory: e2e
-        run: npx playwright install chromium
-
-      # Middle layer of the pyramid: fast wasm component/registry tests via
-      # GoWebComponents testkit (mock DOM, no browser). These never run under
-      # `go test ./...` (js&&wasm build tag), so they get a dedicated lane here.
-      # One shard runs this: it is the same work every time, so running it four
-      # times would just spend three runners re-proving the same thing.
-      - name: WASM component tests (testkit)
-        if: matrix.shard == 1
-        run: pwsh tools/wasm-test.ps1
+  e2e-build:
+    name: Build the browser suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/e2e-build
 
       - name: Browser storage privacy tests
-        if: matrix.shard == 1
         run: node --test e2e/unit/sw-cache.test.mjs e2e/unit/device-erase.test.mjs
 
-      - name: Run deploy gate (shard ${{ matrix.shard }} of 2)
-        working-directory: e2e
-        run: npx playwright test --project=prod --shard=${{ matrix.shard }}/2
-
-      - name: Upload Playwright report on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
+  e2e:
+    name: E2E deploy gate (@prod) ${{ matrix.shard }}/2
+    needs: e2e-build
+    # Linux: the app boots far faster than on a Windows runner, and nothing the
+    # gate asserts depends on the platform (visual pixel-diffs are a local gate).
+    runs-on: ubuntu-latest
+    # This is the DEPLOY GATE, and it runs the @prod subset — not the whole suite.
+    #
+    # The droplet's deploy hook fires when this workflow SUCCEEDS on main
+    # (deploy/production/README.md). A gate that cannot finish therefore does not
+    # fail loudly, it silently stops shipping: the full suite once outgrew its job
+    # ceiling, each run concluded "cancelled", and budget.earlcameron.com sat on
+    # an old build for days while every push looked like it went out.
+    #
+    # So the gate answers one question — is it safe to ship? — with the smallest
+    # set that can answer it: the app boots and every route renders, the
+    # cross-cutting invariants hold, and the behaviour changed most recently still
+    # works. The exhaustive suite lives in e2e-full.yml, which reports on every
+    # push but does not hold releases hostage.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/e2e-shard
         with:
-          # Unique per shard: artifact names collide otherwise and the upload fails,
-          # which would turn a real test failure into a confusing upload error.
-          name: playwright-report-shard-${{ matrix.shard }}
-          path: e2e/playwright-report
-          retention-days: 7
+          project: prod
+          shard: ${{ matrix.shard }}
+          shards: 2

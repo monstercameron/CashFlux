@@ -1,3 +1,7 @@
+//go:build !js
+
+// This test reads the package's source files, so it runs natively only.
+
 package styles
 
 import (

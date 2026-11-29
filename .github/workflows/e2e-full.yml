@@ -7,62 +7,50 @@
 # past its job ceiling, every run concluded "cancelled", and production quietly
 # stopped updating while each push still looked like it shipped.
 #
-# So this lane is free to be slow and free to be red. It reports; it does not gate.
+# So this lane reports and does not gate. It runs on every push to main, because a
+# nightly-only run let specs fall weeks behind the app before anyone looked.
 name: E2E full suite
 
 on:
+  push:
+    branches: [main]
   schedule:
     # 07:00 UTC — after the working day in America/New_York, so a red result is
     # waiting in the morning rather than interrupting the evening.
     - cron: "0 7 * * *"
   workflow_dispatch:
 
+# A newer push makes an in-flight run's answer stale.
+concurrency:
+  group: e2e-full-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  e2e-build:
+    name: Build the browser suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/e2e-build
+
   e2e-full:
-    name: E2E full (Playwright) ${{ matrix.shard }}/8
-    runs-on: windows-latest
-    # Sharded eight ways for the same reason CI is sharded two: the config pins CI
-    # to one worker per runner because a clean Windows runner cannot boot two
-    # ~80 MB wasm app instances without both starving the readiness gate. Four
-    # shards no longer fit the job ceiling: past 500 tests every run was
-    # cancelled at 60 minutes with about half of them never started.
+    name: E2E full (Playwright) ${{ matrix.shard }}/12
+    needs: e2e-build
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    timeout-minutes: 60
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: ./.github/actions/e2e-shard
         with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: e2e/package-lock.json
-
-      - name: Install e2e dependencies
-        working-directory: e2e
-        run: npm ci
-
-      - name: Install Playwright Chromium
-        working-directory: e2e
-        run: npx playwright install chromium
-
-      - name: Run full suite (shard ${{ matrix.shard }} of 8)
-        working-directory: e2e
-        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/8
-
-      - name: Upload Playwright report on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-full-shard-${{ matrix.shard }}
-          path: e2e/playwright-report
-          retention-days: 7
+          project: chromium
+          shard: ${{ matrix.shard }}
+          shards: 12
+          # One retry separates a flake from a failure without paying for a broken
+          # test three times; a badly broken build stops early and still reports.
+          retries: "1"
+          max-failures: "25"

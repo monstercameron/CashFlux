@@ -10,6 +10,7 @@
 //
 // The trusted, CI-gated tests live in ./regression/*.spec.mjs. Everything under
 // e2e/_archive/ is legacy scratch and is NOT run here.
+import os from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = process.env.E2E_PORT || "8099";
@@ -22,6 +23,23 @@ const RPC_PORT = process.env.E2E_RPC_PORT || "8198";
 const EXTERNAL = process.env.E2E_BASE_URL;
 const BASE = EXTERNAL || `http://127.0.0.1:${PORT}`;
 
+// Playwright ships an x64 Chromium for Windows, which an ARM64 machine runs under
+// emulation: one app boot took 12.5s there against 4s in the native Edge, and a
+// page change 9s against 2s. That is slow enough to trip 10s expectations that
+// pass everywhere else, so local ARM64 runs drive the installed Edge (the same
+// engine). E2E_CHANNEL overrides; "chromium" forces the bundled build, which the
+// local visual baselines need.
+const CHANNEL =
+  process.env.E2E_CHANNEL ||
+  (!process.env.CI && process.platform === "win32" && process.arch === "arm64" ? "msedge" : "");
+const CHANNEL_USE = CHANNEL && CHANNEL !== "chromium" ? { channel: CHANNEL } : {};
+
+// A boot is CPU-bound, so workers follow cores. CI sets E2E_WORKERS to suit its
+// runner; locally leave headroom for the build and the browser's own threads.
+const WORKERS =
+  Number(process.env.E2E_WORKERS) ||
+  (process.env.CI ? 1 : Math.min(6, Math.max(2, Math.floor(os.availableParallelism() / 4))));
+
 export default defineConfig({
   testDir: "./regression",
   testMatch: "**/*.spec.mjs",
@@ -29,18 +47,16 @@ export default defineConfig({
   forbidOnly: !!process.env.CI, // a stray test.only fails the CI build
   // One local retry (two in CI): interaction tests drive a CPU-heavy wasm app and
   // can flake transiently under worker contention; a test that fails twice is a
-  // real failure, not noise.
-  retries: process.env.CI ? 2 : 1,
-  // A clean GitHub Windows runner cannot reliably boot two ~80 MB Go/WASM app
-  // instances at once: both starve and fail the shared 45-second readiness gate
-  // before their test assertions run. Serialize CI for deterministic boots;
-  // local machines retain two workers for faster feedback.
-  // A clean GitHub Windows runner cannot reliably boot two ~80 MB Go/WASM app
-  // instances at once: both starve and fail the shared 45-second readiness gate
-  // before their assertions run. That constraint is why the full suite could not
-  // simply be parallelised out of its timeout, and why the CI lanes shard across
-  // separate runners instead.
-  workers: process.env.CI ? 1 : 2,
+  // real failure, not noise. The full suite sets E2E_RETRIES=1 so a broken build
+  // is not paid for three times over.
+  retries: Number(process.env.E2E_RETRIES ?? (process.env.CI ? 2 : 1)),
+  // Stop a badly broken run early instead of letting it hit the job time limit and
+  // report nothing. 0 (the default) never stops early.
+  maxFailures: Number(process.env.E2E_MAX_FAILURES || 0),
+  // CI lanes shard across runners and keep a small worker count per runner: two
+  // app instances need two free cores each to clear the readiness gate. (A clean
+  // GitHub Windows runner could not boot two at once, hence the default of one.)
+  workers: WORKERS,
   reporter: process.env.CI
     ? [["list"], ["html", { open: "never" }], ["github"]]
     : [["list"], ["html", { open: "never" }]],
@@ -48,8 +64,11 @@ export default defineConfig({
   // suffix keeps Linux (CI + container) baselines separate from any generated
   // elsewhere — visual snapshots are only trustworthy when made in the same env.
   snapshotPathTemplate: "{testDir}/__screenshots__/{testFilePath}/{arg}-{platform}{ext}",
-  timeout: 60_000,
-  expect: { timeout: 10_000 },
+  // A test that reloads pays for two or three boots, and a shared CI runner boots
+  // several times slower than a developer machine: a boot-heavy test ran past 60s
+  // there while passing in seconds locally. CI gets room; the assertions are the same.
+  timeout: process.env.CI ? 120_000 : 60_000,
+  expect: { timeout: process.env.CI ? 15_000 : 10_000 },
   globalSetup: EXTERNAL ? undefined : "./global-setup.mjs",
   use: {
     baseURL: BASE,
@@ -60,6 +79,7 @@ export default defineConfig({
     serviceWorkers: "block",
     reducedMotion: "reduce",
     launchOptions: { args: ["--disable-gpu"] },
+    ...CHANNEL_USE,
   },
   // Two lanes, because one lane was doing two incompatible jobs.
   //

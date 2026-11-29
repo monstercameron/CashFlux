@@ -30,6 +30,10 @@
 /e2e/.artifacts/
 /e2e/serve-bin
 /e2e/serve-bin.exe
+# The sync server globalSetup builds for the hosted specs.
+/e2e/bin/
+# Throwaway data directories of the private servers the sync specs start.
+/e2e/regression/.sv0-server-*/
 # Scratch e2e probes: an underscore prefix marks throwaway one-off debug scripts
 # (kept tests use descriptive names like loopstory_*.mjs / *_verify.mjs / *_check.mjs).
 /e2e/_*.mjs

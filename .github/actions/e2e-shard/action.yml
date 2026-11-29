@@ -1,0 +1,76 @@
+name: Run a browser suite shard
+description: Fetch the shared build and run one shard of a Playwright project.
+
+inputs:
+  project:
+    description: Playwright project (prod or chromium).
+    required: true
+  shard:
+    description: This shard's number, starting at 1.
+    required: true
+  shards:
+    description: Total number of shards.
+    required: true
+  retries:
+    description: Retries per failing test.
+    default: "2"
+  max-failures:
+    description: Stop the shard after this many failures (0 never stops early).
+    default: "0"
+
+runs:
+  using: composite
+  steps:
+    # Some specs start tools through the Go toolchain.
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: go.mod
+        cache: true
+
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: e2e/package-lock.json
+
+    - name: Install e2e dependencies
+      shell: bash
+      working-directory: e2e
+      run: npm ci
+
+    - name: Install Playwright Chromium
+      shell: bash
+      working-directory: e2e
+      run: npx playwright install --with-deps --only-shell chromium
+
+    - name: Fetch the shared build
+      uses: actions/download-artifact@v4
+      with:
+        name: e2e-build
+
+    # Artifacts do not keep the executable bit.
+    - name: Make the server runnable
+      shell: bash
+      run: chmod +x e2e/bin/*
+
+    - name: Run shard ${{ inputs.shard }} of ${{ inputs.shards }}
+      shell: bash
+      working-directory: e2e
+      env:
+        E2E_SKIP_BUILD: "1"
+        # A hosted Linux runner has four cores: room for two app instances.
+        E2E_WORKERS: "2"
+        E2E_RETRIES: ${{ inputs.retries }}
+        E2E_MAX_FAILURES: ${{ inputs.max-failures }}
+      run: npx playwright test --project=${{ inputs.project }} --shard=${{ inputs.shard }}/${{ inputs.shards }}
+
+    - name: Upload Playwright report on failure
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        # Unique per shard: artifact names collide otherwise and the upload fails.
+        name: playwright-report-${{ inputs.project }}-${{ inputs.shard }}
+        path: e2e/playwright-report
+        retention-days: 7
