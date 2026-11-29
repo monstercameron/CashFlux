@@ -7,6 +7,7 @@
 - **Deploy gate:** `/insights` and `/smart` now mount the Assistant hub (`data-route="/assistant"`) and rewrite the URL to the tab path. The shared `nav` helper waits for that canonical path, then the hub.
 - **Nightly suite:** every recent run was cancelled at the 60-minute ceiling with about half of ~500 tests never started. It now splits across eight runners.
 - **Ready signal:** `data-app-ready` was set while `#app` could still be empty; `internal/bootready` now waits for the shell.
+- **Assistant:** the legacy-route wrapper dropped the first render's effects; routes now replace the path directly, and speech support is checked during render.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 

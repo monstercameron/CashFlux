@@ -140,9 +140,13 @@ func AssistantHub() ui.Node {
 	_ = activeTab.Get()
 
 	// Canonicalize bare /assistant, /insights, or /smart URLs to /assistant/<tab>
-	// without interfering with a newer navigation.
-	ui.UseEffect(assistantview.DefaultAssistantTabRedirect(currentAssistantLogicalPath, uistate.NavigateTo),
-		"assistant-default-tab-redirect")
+	// without interfering with a newer navigation. The entry is replaced, not
+	// pushed: navigating here re-rendered the hub while the open tab's mount
+	// effects were still waiting, so Enter did not send and the saved chat did
+	// not load. It is keyed by the path because the hub stays mounted when one
+	// legacy URL follows another.
+	ui.UseEffect(assistantview.DefaultAssistantTabRedirect(currentAssistantLogicalPath, uistate.ReplacePath),
+		"assistant-default-tab-redirect|"+currentAssistantLogicalPath())
 
 	tab := liveAssistantTab()
 
@@ -204,36 +208,6 @@ func assistantTabJob(tab string) string {
 	default:
 		return uistate.T("assistant.jobAsk")
 	}
-}
-
-// AssistantInsightsRoute opens the hub on its Insights tab. The /insights route
-// used to render the CHAT — the same component /assistant renders — so the two
-// URLs were the same page under different names, and the one called "insights"
-// showed the least analysis of the two. It now lands where its name promises.
-func AssistantInsightsRoute() ui.Node {
-	return ui.CreateElement(assistantRouteTo, assistantRouteProps{Tab: uistate.AssistantTabInsights})
-}
-
-// AssistantAutomationsRoute opens the hub on its Automations tab, so /smart and
-// the hub's third tab are one surface rather than two copies of the catalog.
-func AssistantAutomationsRoute() ui.Node {
-	return ui.CreateElement(assistantRouteTo, assistantRouteProps{Tab: uistate.AssistantTabAutomations})
-}
-
-type assistantRouteProps struct{ Tab string }
-
-// assistantRouteTo renders the hub with the tab preselected. The selection happens
-// in an effect rather than during render: setting an atom mid-render would fight
-// the render that is already in flight, and the hub reads the atom itself.
-func assistantRouteTo(p assistantRouteProps) ui.Node {
-	tab := uistate.UseAssistantTab()
-	ui.UseEffect(func() func() {
-		if tab.Get() != p.Tab {
-			tab.Set(p.Tab)
-		}
-		return nil
-	}, p.Tab)
-	return ui.CreateElement(AssistantHub)
 }
 
 type insightsPeriodPickerProps struct {

@@ -19,3 +19,14 @@ func NavigateTo(path string) {
 	js.Global().Get("history").Call("pushState", js.Null(), "", RoutePath(path))
 	js.Global().Call("dispatchEvent", js.Global().Get("PopStateEvent").New("popstate"))
 }
+
+// ReplacePath rewrites the current history entry to path without asking the
+// router to render again. It is for a redirect between two URLs of the page
+// already on screen, such as a bare hub path becoming its default tab's path.
+// A navigation fired from a mount effect re-renders synchronously where the
+// browser has no view transitions, and the mount effects still waiting to run
+// are then lost. Replacing the entry also keeps Back from landing on the URL
+// that only redirects forward again.
+func ReplacePath(path string) {
+	js.Global().Get("history").Call("replaceState", js.Null(), "", RoutePath(path))
+}

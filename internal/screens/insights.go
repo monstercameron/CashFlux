@@ -2333,15 +2333,7 @@ type asstVoiceButtonProps struct {
 // it's a progressive enhancement that never shows a dead control. Its own component so
 // the recognition hooks sit at stable positions.
 func asstVoiceButton(props asstVoiceButtonProps) ui.Node {
-	supported := ui.UseState(false)
 	listening := ui.UseState(false)
-	ui.UseEffect(func() func() {
-		g := js.Global()
-		if g.Get("SpeechRecognition").Truthy() || g.Get("webkitSpeechRecognition").Truthy() {
-			supported.Set(true)
-		}
-		return nil
-	}, "asst-voice-support")
 
 	start := ui.UseEvent(Prevent(func() {
 		if listening.Get() {
@@ -2355,11 +2347,7 @@ func asstVoiceButton(props asstVoiceButtonProps) ui.Node {
 				listening.Set(false)
 			}
 		}()
-		g := js.Global()
-		ctor := g.Get("SpeechRecognition")
-		if !ctor.Truthy() {
-			ctor = g.Get("webkitSpeechRecognition")
-		}
+		ctor := speechRecognitionCtor()
 		if !ctor.Truthy() {
 			return
 		}
@@ -2392,7 +2380,12 @@ func asstVoiceButton(props asstVoiceButtonProps) ui.Node {
 		listening.Set(true)
 	}))
 
-	if !supported.Get() {
+	// Built above the return so the click handler keeps its render position.
+	onClick := OnClick(start)
+
+	// Asked during render: the answer is a synchronous property read, and the
+	// one-time effect that used to ask never ran here, so no browser got a mic.
+	if !speechRecognitionCtor().Truthy() {
 		return Fragment()
 	}
 	cls := "icon-btn asst-mic"
@@ -2403,8 +2396,18 @@ func asstVoiceButton(props asstVoiceButtonProps) ui.Node {
 	}
 	return Button(ClassStr(cls), Type("button"), Attr("data-testid", "asst-voice-btn"),
 		Attr("aria-label", label), Attr("aria-pressed", ariaBool(listening.Get())),
-		Title(label), OnClick(start),
+		Title(label), onClick,
 		uiw.Icon(icon.Mic, css.Class(tw.W5, tw.H5)))
+}
+
+// speechRecognitionCtor returns the browser's speech recognition constructor, or
+// a falsy value where the Web Speech API is unavailable.
+func speechRecognitionCtor() js.Value {
+	g := js.Global()
+	if ctor := g.Get("SpeechRecognition"); ctor.Truthy() {
+		return ctor
+	}
+	return g.Get("webkitSpeechRecognition")
 }
 
 // flagContext is a flagged-activity item attached to the composer as a context

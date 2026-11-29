@@ -71,7 +71,6 @@ screens/health.go:healthStepRow
 screens/health.go:healthWidgetNode
 screens/help.go:HelpScreen
 screens/household.go:HouseholdHub
-screens/insights.go:asstVoiceButton
 screens/insights.go:ConversationPill
 screens/insights.go:Insights
 screens/insights.go:SmartAnomalyGroupRow
