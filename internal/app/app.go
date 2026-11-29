@@ -12,6 +12,7 @@ import (
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/bootready"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/memberrole"
@@ -522,22 +523,52 @@ func Run() {
 	whatsNewToastOnBoot()
 	bootTiming.EndPhase("postMountTailWiringMs")
 
-	// Readiness signal: boot (hydrate + seed + mount + all wiring) is complete and
-	// the dataset is live in memory. Tests and any external harness can wait on
+	// Readiness signal: boot (hydrate + seed + mount + all wiring) is complete, the
+	// dataset is live in memory and the first screen is on the page. Tests and any
+	// external harness can wait on
 	// `document.documentElement[data-app-ready="true"]` (or `window.__cashfluxReady`)
 	// instead of sleeping on a guessed timeout — the single deterministic gate that
 	// the whole regression suite keys off. Harmless in production.
 	bootTiming.BeginPhase("readySignalMs")
+	bootready.When(shellMounted, afterFrame, func() {
+		announceReady()
+		bootTiming.EndPhase("readySignalMs")
+		bootTiming.Finish()
+	})
+
+	utils.WaitForever()
+}
+
+// shellMounted reports whether the router has put its first screen on the page.
+func shellMounted() bool {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		return true
+	}
+	root := doc.Call("getElementById", "app")
+	return root.Truthy() && root.Get("firstElementChild").Truthy()
+}
+
+// afterFrame runs fn once, after roughly one frame. It uses a timer rather than
+// requestAnimationFrame, which a hidden tab pauses.
+func afterFrame(fn func()) {
+	var cb js.Func
+	cb = js.FuncOf(func(js.Value, []js.Value) any {
+		cb.Release()
+		fn()
+		return nil
+	})
+	js.Global().Call("setTimeout", cb, 16)
+}
+
+// announceReady publishes the boot-complete signal.
+func announceReady() {
 	if doc := js.Global().Get("document"); doc.Truthy() {
 		if de := doc.Get("documentElement"); de.Truthy() {
 			de.Call("setAttribute", "data-app-ready", "true")
 		}
 	}
 	js.Global().Set("__cashfluxReady", true)
-	bootTiming.EndPhase("readySignalMs")
-	bootTiming.Finish()
-
-	utils.WaitForever()
 }
 
 // configureLegacyProfileStorage is the sole future ConfigureScope integration
