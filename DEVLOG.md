@@ -17,6 +17,11 @@
 - **Browser suite:** specs updated for the redesigns. The full suite is not green: the standalone sign-in spec still times out partway.
 - **Release:** v1.19.151. Native, node and wasm unit tests passed, except one budget undo test that fails in a sharded `app` run and passes alone.
 
+## 2026-11-28 — Pages stopped scrolling (v1.19.152)
+
+- **Cause:** the modal scroll lock added with the To-do redesign (first shipped in v1.19.151) matches any `aria-modal="true"` dialog. The command palette and passkey manager are hidden with `display:none` and stay in the document, so closing either left every page locked.
+- **Fix:** `setOverlayShown` drops the modal claim while hidden; the Smart popover no longer claims to be modal. A browser test in the release gate scrolls after closing the palette.
+
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 
 Completed the full `/accounts` redesign bottom-up (pure-Go models + unit tests → persisted state → thin UI → zero-hex token stylesheet) aligned to the shared `--gap-panel: 16px` / `--gap-item: 10px` spacing standard:

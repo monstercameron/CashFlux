@@ -207,7 +207,7 @@ func showPasskeyManager() {
 		}
 		// Re-use existing modal if already built.
 		if m := doc.Call("getElementById", webauthnModalID); !m.IsNull() && !m.IsUndefined() {
-			m.Get("style").Set("display", "grid")
+			setOverlayShown(m, m, true)
 			refreshPasskeyMgrState(doc, available)
 			return
 		}
@@ -240,7 +240,7 @@ func buildPasskeyManager(doc js.Value, available bool) {
 	doc.Get("body").Call("appendChild", ov)
 
 	closeCb := js.FuncOf(func(js.Value, []js.Value) any {
-		ov.Get("style").Set("display", "none")
+		setOverlayShown(ov, ov, false)
 		return nil
 	})
 	doc.Call("getElementById", "cf-wa-close").Call("addEventListener", "click", closeCb)

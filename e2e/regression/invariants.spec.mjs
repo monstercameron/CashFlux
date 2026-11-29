@@ -40,3 +40,24 @@ test("no route scrolls the page body horizontally", { tag: "@prod" }, async ({ a
   }
   expect(overflow, `horizontal overflow:\n${overflow.join("\n")}`).toEqual([]);
 });
+
+test("closing the command palette leaves the page scrollable", { tag: "@prod" }, async ({ app }) => {
+  await nav(app, "/accounts");
+  const palette = app.locator("#cf-cmd-palette");
+  const scroll = async () => {
+    await app.locator("main.cf-scroll").evaluate((el) => { el.scrollTop = 0; });
+    const size = app.viewportSize();
+    await app.mouse.move(size.width / 2, size.height / 2);
+    await app.mouse.wheel(0, 600);
+    await expect.poll(() => app.locator("main.cf-scroll").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  };
+  await scroll();
+  // Twice: the second opening reuses the hidden palette.
+  for (let round = 0; round < 2; round++) {
+    await app.keyboard.press("Control+k");
+    await expect(palette).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+    await scroll();
+  }
+});

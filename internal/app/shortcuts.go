@@ -568,7 +568,7 @@ func toggleCommandPalette() {
 	if ov.Get("style").Get("display").String() == "none" {
 		openCommandPalette(doc, ov)
 	} else {
-		ov.Get("style").Set("display", "none")
+		closeCommandPalette()
 	}
 }
 
@@ -576,7 +576,7 @@ func toggleCommandPalette() {
 func closeCommandPalette() {
 	doc := js.Global().Get("document")
 	if ov := doc.Call("getElementById", cmdPaletteID); !ov.IsNull() && !ov.IsUndefined() {
-		ov.Get("style").Set("display", "none")
+		setOverlayShown(ov, ov.Get("firstElementChild"), false)
 	}
 }
 
@@ -585,7 +585,7 @@ func closeCommandPalette() {
 func openCommandPalette(doc, ov js.Value) {
 	cmdPaletteBase = buildPaletteCommands() // rebuild so the workspace list stays current
 	cmdPaletteCmds = cmdPaletteBase
-	ov.Get("style").Set("display", "grid")
+	setOverlayShown(ov, ov.Get("firstElementChild"), true)
 	if inp := doc.Call("getElementById", cmdInputID); !inp.IsNull() && !inp.IsUndefined() {
 		inp.Set("value", "")
 		inp.Call("focus")
@@ -669,7 +669,7 @@ func buildCommandPalette(doc js.Value) {
 		}
 		t := a[0].Get("target")
 		if t.Equal(ov) {
-			ov.Get("style").Set("display", "none")
+			closeCommandPalette()
 			return nil
 		}
 		row := t.Call("closest", "[data-cmd-row]")

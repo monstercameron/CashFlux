@@ -291,7 +291,8 @@ func smartOverlay(props smartOverlayProps) ui.Node {
 	if open.Get() {
 		pop = Div(ClassStr("smart-overlay-pop "+tw.Fold(tw.Border, tw.BorderLine, tw.RoundedXl, tw.Px3, tw.Py2)),
 			Attr("role", "dialog"),
-			Attr("aria-modal", "true"),
+			// A popover beside the page, not a modal: the page keeps scrolling.
+			Attr("aria-modal", "false"),
 			Attr("data-testid", "smart-overlay-"+props.ID),
 			Div(ClassStr(tw.Fold(tw.FontSemibold, tw.Text13, tw.Mb2)),
 				smartGlyph(false, tw.Fold(tw.W3, tw.H3, tw.ShrinkO)),

@@ -42,6 +42,7 @@ and every commit updates this file under `Unreleased`.
 - The device-erasure audit now identifies retained workspace, queue, file, credential, and key records that the current “Erase everything” action does not remove, with acceptance criteria for a truthful full erase.
 
 ### Fixed
+- Pages scroll again after the command palette (Ctrl+K) or the passkey window has been closed. Before, every page stayed stuck until a reload.
 - Released version 1.19.151.
 - Browser tests follow the redesigned pages, and the control inventory is taken after each page settles.
 - The release gate builds the browser app once and runs unit, component and browser checks side by side; the full suite runs in twelve shards.
