@@ -187,7 +187,22 @@ type v2LocalDatasetAdapter struct {
 	scope conflictcheckpoint.Scope
 }
 
+// errTabSuperseded stops a sync cycle in a tab whose in-memory copy is older
+// than the data another tab has since saved on this device.
+var errTabSuperseded = errors.New("sync stopped: another tab has saved newer data")
+
+// tabSuperseded reports whether another tab has saved newer data than this tab
+// holds. Such a tab must not sync: it would upload an outdated dataset as a
+// snapshot that claims to cover newer changes, or apply server changes onto it
+// and be left read-only.
+func tabSuperseded() bool {
+	return staleDatasetBlocked || readDatasetGen() != datasetMyGen
+}
+
 func (v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
+	if tabSuperseded() {
+		return nil, errTabSuperseded
+	}
 	a := appstate.Default
 	if a == nil {
 		return nil, errors.New("app state unavailable")
@@ -198,6 +213,9 @@ func (v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
 func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) error {
 	if len(changes) == 0 {
 		return nil
+	}
+	if tabSuperseded() {
+		return errTabSuperseded
 	}
 	app := appstate.Default
 	if app == nil {
@@ -218,6 +236,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 }
 
 func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
+	if tabSuperseded() {
+		return errTabSuperseded
+	}
 	app := appstate.Default
 	if app == nil {
 		return errors.New("app state unavailable")
@@ -461,6 +482,12 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 	if snap.Phase == syncstate.PhaseSynced {
 		noteSyncActivity()
 	}
+	// A queued upload that only the user can place (C696) outlives any cycle of
+	// this engine, which never reads that queue. Reporting the cycle's result
+	// over it would say "Synced" while that work is still stranded.
+	if uploadDecision() == syncstate.UploadRebind {
+		next.State, next.Message, next.Pending = syncStateRebind, uistate.T("sync.rebindReason"), pendingSyncCount()
+	}
 	setSyncStatus(next)
 	if snap.Phase == syncstate.PhaseError && !snap.NextRetryAt.IsZero() {
 		scheduleV2Retry(time.Until(snap.NextRetryAt))
@@ -523,7 +550,7 @@ func enqueueLocalCommitForV2Sync(workspace string, full bool, changes []store.Re
 }
 
 func requestV2Sync() {
-	if browserstore.Locked() || syncApplyPaused {
+	if browserstore.Locked() || syncApplyPaused || tabSuperseded() {
 		return
 	}
 	eng, ok := ensureV2Engine()
@@ -531,6 +558,7 @@ func requestV2Sync() {
 		return
 	}
 	if pushBlockedReason() != "" {
+		settleSampleSyncStatus()
 		return
 	}
 	go func() {

@@ -42,6 +42,7 @@ and every commit updates this file under `Unreleased`.
 - The device-erasure audit now identifies retained workspace, queue, file, credential, and key records that the current “Erase everything” action does not remove, with acceptance criteria for a truthful full erase.
 
 ### Fixed
+- Sync no longer sticks on "Syncing" with sample data, keeps the account-mismatch choice visible, re-pulls changes that arrive mid-pull, stops in a replaced tab, starts after an access-code sign-in, and shows the unreadable-data notice.
 - Old `/insights` and `/smart` links open the Assistant on the first visit, Enter sends, saved chats load, and the microphone button appears when the browser supports it.
 - The app now reports that it is ready only after the first screen is on the page.
 - The nightly full browser suite runs in eight shards so it finishes inside the job time limit.

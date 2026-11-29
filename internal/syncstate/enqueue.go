@@ -157,3 +157,12 @@ func CheckPullScope(pulledWorkspaceID, activeWorkspaceID, requestedByUserID, sig
 	}
 	return true, ""
 }
+
+// PullWorthRepeating reports whether a pull that CheckPullScope refused should be
+// sent again: only when the account was still unknown as the request left and is
+// known now. Its answer cannot be trusted, but a fresh one can, and nothing else
+// would ask: a pull already in flight absorbs every later request. A switch from
+// one account to another ends in its own reload.
+func PullWorthRepeating(requestedByUserID, signedInUserID string) bool {
+	return strings.TrimSpace(requestedByUserID) == "" && strings.TrimSpace(signedInUserID) != ""
+}

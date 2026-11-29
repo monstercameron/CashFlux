@@ -6,13 +6,18 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
+	"github.com/monstercameron/CashFlux/internal/syncstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -141,5 +146,117 @@ func TestIdleAutosaveDuringHostedHydrationDoesNotRaiseUnsavedBanner(t *testing.T
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("explicit durable request timed out")
+	}
+}
+
+// The seeded sample is never uploaded. A refused sync must settle on that
+// explanation: it used to leave "syncing" on screen forever after the first-sync
+// button, because neither engine ran to replace it.
+func TestSampleDatasetRefusedSyncSettlesInsteadOfSpinning(t *testing.T) {
+	fixpullFixture(t)
+	if err := appstate.Init(nil, false); err != nil {
+		t.Fatalf("appstate.Init: %v", err)
+	}
+	app := appstate.Default
+	t.Cleanup(func() { _ = app.Store().Close() })
+	setHostedHydration(hostedHydrationStatus{})
+	uistate.SetSampleActive(true)
+	t.Cleanup(func() { uistate.SetSampleActive(false) })
+
+	setSyncStatus(syncStatus{State: "syncing"})
+	pushActiveWorkspaceToBackend([]byte(`{"schemaVersion":1}`), time.Now())
+	state := loadSyncStatus().State
+	if state != "sample-data" {
+		t.Fatalf("status after a refused sample push = %q, want sample-data", state)
+	}
+	if key, cls, ok := syncChipFace(state); !ok || key != "sync.sampleData" || cls != "sync-chip sync-warn" {
+		t.Fatalf("syncChipFace(%q) = (%q, %q, %v), want sample warn chip", state, key, cls, ok)
+	}
+	if tone, ok := syncPulseTone(state); !ok || tone != "sync-warn" {
+		t.Fatalf("syncPulseTone(%q) = (%q, %v), want sync-warn", state, tone, ok)
+	}
+	if pendingSyncCount() != 0 {
+		t.Fatalf("sample data was queued for upload: %d", pendingSyncCount())
+	}
+
+	// A more specific problem stays on screen.
+	setSyncStatus(syncStatus{State: "needs-data-protection"})
+	pushActiveWorkspaceToBackend([]byte(`{"schemaVersion":1}`), time.Now())
+	if got := loadSyncStatus().State; got != "needs-data-protection" {
+		t.Fatalf("refused sample push replaced needs-data-protection with %q", got)
+	}
+}
+
+// A tab left behind by another tab's save holds an outdated dataset. It must
+// neither upload that copy nor apply server changes onto it.
+func TestSupersededTabRefusesV2Sync(t *testing.T) {
+	fixpullFixture(t)
+	if err := appstate.Init(nil, false); err != nil {
+		t.Fatalf("appstate.Init: %v", err)
+	}
+	app := appstate.Default
+	t.Cleanup(func() { _ = app.Store().Close() })
+	adapter := v2LocalDatasetAdapter{}
+
+	datasetMyGen = readDatasetGen()
+	if tabSuperseded() {
+		t.Fatal("the tab that owns the saved generation reads as superseded")
+	}
+	if _, err := adapter.ExportRedactedJSON(); err != nil {
+		t.Fatalf("current tab export: %v", err)
+	}
+
+	bumpDatasetGen() // another tab saved
+	t.Cleanup(func() { browserstore.Set(datasetGenKey, "") })
+	if !tabSuperseded() {
+		t.Fatal("a newer saved generation did not supersede this tab")
+	}
+	if _, err := adapter.ExportRedactedJSON(); !errors.Is(err, errTabSuperseded) {
+		t.Fatalf("superseded export error = %v", err)
+	}
+	if err := adapter.ApplyRemoteChanges([]store.RecordChange{{}}); !errors.Is(err, errTabSuperseded) {
+		t.Fatalf("superseded apply changes error = %v", err)
+	}
+	if err := adapter.ApplyRemoteSnapshot([]byte(`{"schemaVersion":1}`)); !errors.Is(err, errTabSuperseded) {
+		t.Fatalf("superseded apply snapshot error = %v", err)
+	}
+}
+
+// An upload queued under another account is only ever resolved by the user. A
+// finished v2 cycle must not report "synced" over it: that hid the card which
+// is the one way to place the stranded work.
+func TestFinishedV2CycleKeepsTheRebindDecisionVisible(t *testing.T) {
+	fixpullFixture(t)
+	if err := appstate.Init(nil, false); err != nil {
+		t.Fatalf("appstate.Init: %v", err)
+	}
+	app := appstate.Default
+	t.Cleanup(func() { _ = app.Store().Close() })
+	setHostedHydration(hostedHydrationStatus{})
+	uistate.PersistPrefs(func() prefs.Prefs {
+		pr := prefs.Default()
+		pr.ServerURL, pr.ServerToken, pr.BackendDisabled = "https://fixpull.test", "fixpull-token", false
+		return pr
+	}())
+	saveSyncQueue(nil)
+	t.Cleanup(func() { saveSyncQueue(nil) })
+	synced := syncengine.StatusSnapshot{Phase: syncstate.PhaseSynced, LastSyncedAt: time.Now()}
+
+	publishV2SyncStatus(synced)
+	if got := loadSyncStatus().State; got != string(syncstate.PhaseSynced) {
+		t.Fatalf("status with an empty queue = %q, want synced", got)
+	}
+
+	saveSyncQueue([]queuedSyncMutation{{UserID: "older-account", WorkspaceID: "fixpull-workspace", Dataset: `{}`}})
+	publishV2SyncStatus(synced)
+	if got := loadSyncStatus(); got.State != syncStateRebind || got.Pending != 1 {
+		t.Fatalf("status with stranded work = %q (%d pending), want rebind with 1", got.State, got.Pending)
+	}
+
+	// The signed-in account's own queued work is not a decision for the user.
+	saveSyncQueue([]queuedSyncMutation{{UserID: "fixpull-account", WorkspaceID: "fixpull-workspace", Dataset: `{}`}})
+	publishV2SyncStatus(synced)
+	if got := loadSyncStatus().State; got != string(syncstate.PhaseSynced) {
+		t.Fatalf("status with this account's queued work = %q, want synced", got)
 	}
 }

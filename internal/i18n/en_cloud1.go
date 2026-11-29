@@ -27,6 +27,8 @@ func init() {
 		"cloud1.syncedHint":              "This device has synced its changes.",
 		"cloud1.syncing":                 "Syncing",
 		"cloud1.syncingHint":             "Keep CashFlux open while your encrypted changes sync.",
+		"cloud1.sampleHint":              "The sample household is never uploaded. To sync your own records, wipe the sample data or import your own file in Settings, under Data.",
+		"sync.sampleData":                "Sample data is not synced",
 		"cloud1.pendingHint":             "Changes from this device are waiting to sync.",
 		"cloud1.paused":                  "Sync is paused",
 		"cloud1.pausedHint":              "You can keep working here. Try syncing again when your connection is available.",

@@ -2,7 +2,11 @@
 
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/prefs"
+)
 
 func TestCloudProgressRequiresIdentityAndEncryption(t *testing.T) {
 	for _, tc := range []struct {
@@ -47,7 +51,7 @@ func TestCloudStatusNeverInventsSuccess(t *testing.T) {
 		{"synced", 0, "cloud1.synced"}, {"synced", 2, "cloud1.syncing"},
 		{"syncing", 0, "cloud1.syncing"}, {"offline", 1, "cloud1.paused"},
 		{"error", 0, "cloud1.attention"}, {"conflict", 0, "cloud1.attention"},
-		{"rebind", 0, "cloud1.attention"}, {"future-state", 0, "cloud1.attention"},
+		{"rebind", 0, "cloud1.attention"}, {"future-state", 0, "cloud1.attention"}, {"sample-data", 0, "cloud1.attention"},
 	} {
 		f := cloudFacts{SignedIn: true, Protected: true, State: tc.state, Pending: tc.pending}
 		if title, _ := cloudFace(f, cloudDone); title != tc.want {
@@ -149,6 +153,27 @@ func TestCloudStepIndexAndHeroPresentation(t *testing.T) {
 	for _, tc := range detailCases {
 		if got := cloudShowDetailCallout(tc.facts, tc.step, tc.msg); got != tc.want {
 			t.Errorf("cloudShowDetailCallout(%s) = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCloudConnectionChangedOnlyForADifferentSavedConnection(t *testing.T) {
+	saved := prefs.Default()
+	saved.ServerURL, saved.ServerMode = "http://127.0.0.1:9000/", prefs.ServerSelfHosted
+	if cloudConnectionChanged(saved, saved) {
+		t.Fatal("testing the saved connection again reads as a change")
+	}
+	for name, edit := range map[string]func(*prefs.Prefs){
+		"address": func(p *prefs.Prefs) { p.ServerURL = "http://127.0.0.1:9001/" },
+		"mode":    func(p *prefs.Prefs) { p.ServerMode = prefs.ServerCloud },
+		"segment": func(p *prefs.Prefs) { p.ConnectionSegment += "-other" },
+		"token":   func(p *prefs.Prefs) { p.ServerToken = "token" },
+		"csrf":    func(p *prefs.Prefs) { p.ServerCSRF = "csrf" },
+	} {
+		next := saved
+		edit(&next)
+		if !cloudConnectionChanged(saved, next) {
+			t.Errorf("%s: change not detected", name)
 		}
 	}
 }

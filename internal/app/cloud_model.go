@@ -2,7 +2,11 @@
 
 package app
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/prefs"
+)
 
 // cloudStep describes the next setup task, never a successful upload.
 type cloudStep string
@@ -83,6 +87,8 @@ func cloudFace(f cloudFacts, step cloudStep) (title, hint string) {
 		return "cloud1.attention", "cloud1.rebindHint"
 	case "identity-unknown":
 		return "cloud1.attention", "cloud1.identityHint"
+	case "sample-data":
+		return "cloud1.attention", "cloud1.sampleHint"
 	case "error":
 		return "cloud1.attention", "cloud1.attentionHint"
 	}
@@ -143,7 +149,7 @@ func cloudHeroTone(f cloudFacts, step cloudStep) string {
 	switch f.State {
 	case "error", "conflict", "locked-different-passcode", "needs-rebind", "rebind", "identity-unknown":
 		return "danger"
-	case "locked", "needs-data-protection", "offline":
+	case "locked", "needs-data-protection", "offline", "sample-data":
 		return "warn"
 	}
 	if !f.Protected && f.SignedIn {
@@ -178,4 +184,12 @@ func cloudShowDetailCallout(f cloudFacts, step cloudStep, message string) bool {
 	}
 	tone := cloudHeroTone(f, step)
 	return tone == "danger" || tone == "warn"
+}
+
+// cloudConnectionChanged reports whether testing a server address would store a
+// different connection from the one already saved.
+func cloudConnectionChanged(saved, next prefs.Prefs) bool {
+	return saved.ServerURL != next.ServerURL || saved.ServerMode != next.ServerMode ||
+		saved.ConnectionSegment != next.ConnectionSegment || saved.ServerToken != next.ServerToken ||
+		saved.ServerCSRF != next.ServerCSRF
 }

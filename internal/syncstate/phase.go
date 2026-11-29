@@ -17,6 +17,7 @@ const (
 	PhaseLockedDifferentPasscode SyncPhase = "locked-different-passcode"
 	PhaseNeedsDataProtection     SyncPhase = "needs-data-protection"
 	PhaseIdentityUnknown         SyncPhase = "identity-unknown"
+	PhaseSampleData              SyncPhase = "sample-data"
 	PhaseError                   SyncPhase = "error"
 )
 
@@ -25,7 +26,7 @@ const (
 // an empty queue flush or an offline browser event).
 func (p SyncPhase) IsAttention() bool {
 	switch p {
-	case PhaseConflict, PhaseRebind, PhaseLocked, PhaseLockedDifferentPasscode, PhaseNeedsDataProtection, PhaseIdentityUnknown:
+	case PhaseConflict, PhaseRebind, PhaseLocked, PhaseLockedDifferentPasscode, PhaseNeedsDataProtection, PhaseIdentityUnknown, PhaseSampleData:
 		return true
 	default:
 		return false
@@ -55,12 +56,25 @@ func NormalizePhase(raw string) SyncPhase {
 	switch SyncPhase(raw) {
 	case PhaseLocal, PhaseSyncing, PhaseSynced, PhaseOffline, PhaseConflict,
 		PhaseRebind, PhaseLocked, PhaseLockedDifferentPasscode,
-		PhaseNeedsDataProtection, PhaseIdentityUnknown, PhaseError:
+		PhaseNeedsDataProtection, PhaseIdentityUnknown, PhaseSampleData, PhaseError:
 		return SyncPhase(raw)
 	case "needs-rebind":
 		return PhaseRebind
 	default:
 		return PhaseLocal
+	}
+}
+
+// SettleSampleSync returns the phase to show after sync was refused because
+// this device still holds the seeded sample, which is never uploaded. A phase
+// that claims work is running or finished is replaced; one that already names a
+// more specific problem is kept. The second result reports whether it changed.
+func SettleSampleSync(current SyncPhase) (SyncPhase, bool) {
+	switch current {
+	case PhaseLocal, PhaseSyncing, PhaseSynced:
+		return PhaseSampleData, true
+	default:
+		return current, false
 	}
 }
 

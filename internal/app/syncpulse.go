@@ -70,7 +70,7 @@ func syncPulseTone(state string) (cls string, ok bool) {
 		return "sync-ok", true
 	case "offline":
 		return "sync-off", true
-	case "conflict", "locked", syncStateRebind:
+	case "conflict", "locked", syncStateRebind, "sample-data":
 		// rebind used to fall to the default and render a display:none slot, so
 		// the liveness indicator went silent exactly when sync had permanently
 		// stalled. Warn, like the other states that need a person.

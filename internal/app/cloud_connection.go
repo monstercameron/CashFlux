@@ -95,6 +95,13 @@ func useCloudServer(atom state.Atom[prefs.Prefs], step cloudStep, discover bool)
 				next.ServerToken = ""
 				next.ServerCSRF = ""
 			}
+			if !cloudConnectionChanged(atom.Get(), next) {
+				// Testing the saved connection again has nothing to commit. Going
+				// through the dataset write left the pane on "Checking the
+				// connection" even though both the test and the write succeeded.
+				complete()
+				return
+			}
 			outgoing := outgoingRefreshScope()
 			commit := func() {
 				cloudCommitPreferences(atom, next, func(err error) {
@@ -312,7 +319,7 @@ func cloudFirstView(p cloudFirstProps) uic.Node {
 			Tone: uiw.CalloutInfo,
 			Body: Span(uistate.T("cloud1.firstSummary", p.Household, p.Server)),
 		})),
-		If(!p.Facts.Disabled, P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), Attr("aria-live", "polite"), uistate.T("cloud1.syncingHint"))),
+		If(!p.Facts.Disabled && p.Facts.State != "sample-data", P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), Attr("aria-live", "polite"), uistate.T("cloud1.syncingHint"))),
 		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
 			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.enable"), TestID: "cloud-start-encrypted-sync", Kind: cloudActionPrimary, OnClick: p.OnStart,
 				Disabled: p.Busy || !p.Facts.Disabled || !p.Facts.Protected || !p.Facts.SignedIn}),

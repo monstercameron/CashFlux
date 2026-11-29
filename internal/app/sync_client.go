@@ -695,6 +695,19 @@ func pushBlockedReasonAllowing(allowLockedDifferent bool) string {
 	return ""
 }
 
+// settleSampleSyncStatus replaces a "syncing" or "synced" readout with the
+// truth while this device holds the seeded sample: pushBlockedReason refuses to
+// upload it, so a requested sync would otherwise appear to run forever.
+func settleSampleSyncStatus() {
+	if !uistate.SampleActive() {
+		return
+	}
+	next, changed := syncstate.SettleSampleSync(syncstate.NormalizePhase(loadSyncStatus().State))
+	if changed {
+		setSyncStatus(syncStatus{State: string(next), Pending: pendingSyncCount()})
+	}
+}
+
 // requireDatasetEncryption is the final policy check shared by every dataset
 // sync path. The server must never receive plaintext, even for legacy queues.
 func requireDatasetEncryption() bool {
@@ -836,6 +849,7 @@ func pushActiveWorkspaceToBackend(dataset []byte, updatedAt time.Time) {
 		if app := appstate.Default; app != nil {
 			app.Log().Info("backend sync push skipped to protect the server copy", "reason", reason)
 		}
+		settleSampleSyncStatus()
 		return
 	}
 	r := loadRegistry()
@@ -1028,6 +1042,7 @@ func requestBackendSyncNow() {
 		return
 	}
 	if eng, ok := ensureV2Engine(); ok {
+		refreshRebindStatus()
 		eng.NotifyOnline()
 		wakeV2Watch()
 		requestV2Sync()
@@ -1131,6 +1146,7 @@ func flushBackendSyncQueue() {
 		}
 		if len(queue) == 0 {
 			setSyncStatus(syncStatus{State: "synced", LastSyncedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+			settleSampleSyncStatus()
 			return
 		}
 		// C696: refuse to start a push that cannot succeed. `workspace not
@@ -1388,6 +1404,27 @@ func restartBackendSync() {
 		return
 	}
 	wireSyncLifecycleListeners()
+	if signedInUserID() != "" {
+		resumeBackendSync()
+		return
+	}
+	// A sign-in made while sync was off (an access code) reloads into a boot that
+	// skips sync, so nobody has asked who this session is. Switching sync on has
+	// to ask first, or every queued upload stays parked until the next reload.
+	go func() {
+		pr := uistate.LoadPrefs().Normalize()
+		if !adoptIdentityForSync(pr.ServerURL, effectiveServerToken(pr)) {
+			return
+		}
+		resumeBackendSync()
+		requestBackendSyncNow()
+		flushBackendSyncQueue()
+	}()
+}
+
+// resumeBackendSync starts the live watches and pulls the account's workspaces.
+// The caller has already established which account the session belongs to.
+func resumeBackendSync() {
 	startV2Watch()
 	startBackendWatch()
 	mergeRemoteWorkspaces(func() { pullActiveWorkspaceFromBackend(true) })
@@ -1709,10 +1746,14 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 	markHostedHydrationLoading()
 
 	go func() {
+		repeat := false
 		defer func() {
 			pullMu.Lock()
 			pullInFlight = false
 			pullMu.Unlock()
+			if repeat {
+				pullActiveWorkspaceFromBackend(reloadOnApply)
+			}
 		}()
 		yieldToBrowser() // rendering first: never dial from inside a frame
 		defer timePhase("pull.total")()
@@ -1743,6 +1784,7 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 					"requestedOwner", requestedOwner, "signedInOwner", signedInUserID())
 			}
 			markHostedHydrationReady()
+			repeat = syncstate.PullWorthRepeating(requestedOwner, signedInUserID())
 			return
 		}
 		if !resp.Found || len(resp.Dataset) == 0 {
@@ -2557,6 +2599,8 @@ func syncStatusLabel() string {
 		return uistate.T("sync.lockedDifferentPasscode")
 	case syncStateIdentityUnknown:
 		return uistate.T("sync.identityUnknownLabel")
+	case string(syncstate.PhaseSampleData):
+		return uistate.T("sync.sampleData")
 	case "conflict":
 		return "Newer server copy available"
 	case "local", "":

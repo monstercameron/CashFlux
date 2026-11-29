@@ -280,7 +280,12 @@ func clearEmptyQuarantineState() {
 			return
 		}
 	}
+	// Having nothing to recover is not the user hiding the notice: boot runs
+	// this check before it judges the saved dataset, so a copy quarantined
+	// moments later must still be announced.
+	hidden := quarantineBannerHidden
 	clearQuarantineState()
+	quarantineBannerHidden = hidden
 }
 
 func startFreshAfterQuarantine() {

@@ -50,6 +50,37 @@ func TestNormalizePhase(t *testing.T) {
 	}
 }
 
+func TestSettleSampleSync(t *testing.T) {
+	cases := []struct {
+		name    string
+		current SyncPhase
+		want    SyncPhase
+		changed bool
+	}{
+		{"spinner is replaced", PhaseSyncing, PhaseSampleData, true},
+		{"empty success claim is replaced", PhaseSynced, PhaseSampleData, true},
+		{"local is replaced", PhaseLocal, PhaseSampleData, true},
+		{"already settled", PhaseSampleData, PhaseSampleData, false},
+		{"missing protection is kept", PhaseNeedsDataProtection, PhaseNeedsDataProtection, false},
+		{"locked is kept", PhaseLocked, PhaseLocked, false},
+		{"conflict is kept", PhaseConflict, PhaseConflict, false},
+		{"unknown account is kept", PhaseIdentityUnknown, PhaseIdentityUnknown, false},
+		{"offline is kept", PhaseOffline, PhaseOffline, false},
+		{"error is kept", PhaseError, PhaseError, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, changed := SettleSampleSync(tc.current)
+			if got != tc.want || changed != tc.changed {
+				t.Fatalf("SettleSampleSync(%q) = %q, %v; want %q, %v", tc.current, got, changed, tc.want, tc.changed)
+			}
+		})
+	}
+	if got := NormalizePhase("sample-data"); got != PhaseSampleData {
+		t.Fatalf("NormalizePhase(sample-data) = %q, want %q", got, PhaseSampleData)
+	}
+}
+
 func TestDecidePullVersion(t *testing.T) {
 	cases := []struct {
 		name       string

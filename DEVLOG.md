@@ -8,6 +8,7 @@
 - **Nightly suite:** every recent run was cancelled at the 60-minute ceiling with about half of ~500 tests never started. It now splits across eight runners.
 - **Ready signal:** `data-app-ready` was set while `#app` could still be empty; `internal/bootready` now waits for the shell.
 - **Assistant:** the legacy-route wrapper dropped the first render's effects; routes now replace the path directly, and speech support is checked during render.
+- **Sync status:** fixed the sample-data, rebind, superseded-tab, repeat-pull, access-code and connection-test cases, each with a test.
 
 ## 2026-11-28 — Glanceable Accounts redesign, account-type archetypes, and toolbar sorting
 

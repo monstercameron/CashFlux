@@ -76,6 +76,34 @@ func TestQBANBannerFlowsBeforeAppAndHideKeepsQuarantineCopy(t *testing.T) {
 	}
 }
 
+// Every ordinary boot finds no recovery copy and clears the quarantine state
+// before it reads the dataset. That used to mark the banner hidden, so a dataset
+// quarantined later in the same boot left an empty app with no explanation.
+func TestQBANEmptyQuarantineCheckStillAnnouncesALaterQuarantine(t *testing.T) {
+	global := js.Global()
+	oldDocument := global.Get("document")
+	global.Set("document", newQuarantineTestDocument())
+	t.Cleanup(func() { global.Set("document", oldDocument) })
+	oldQuarantined, oldPending, oldRaw, oldAvailable := datasetQuarantined, quarantinePending, quarantineRaw, quarantineAvailable
+	oldHidden := quarantineBannerHidden
+	t.Cleanup(func() {
+		datasetQuarantined, quarantinePending, quarantineRaw, quarantineAvailable = oldQuarantined, oldPending, oldRaw, oldAvailable
+		quarantineBannerHidden = oldHidden
+	})
+	for _, key := range browserstore.Keys() {
+		if strings.HasPrefix(key, quarantinePrefix) || strings.HasPrefix(key, journalRecoveryPrefix) {
+			browserstore.Remove(key)
+		}
+	}
+	quarantinePending, quarantineRaw, quarantineBannerHidden = false, "", false
+
+	clearEmptyQuarantineState()
+	showQuarantineBanner()
+	if !global.Get("document").Call("getElementById", "cashflux-quarantine-banner").Truthy() {
+		t.Fatal("the unreadable-data banner was suppressed after an empty quarantine check")
+	}
+}
+
 func newQuarantineTestDocument() js.Value {
 	return js.Global().Get("Function").New(`
 		function element(tag) {
