@@ -1,3 +1,8 @@
+## 2026-11-30 — Transaction month-switch summary cache
+
+- A sample-only browser profile of the transaction month control showed that toolbar remounts repeated household-wide review, duplicate, and transfer-suspect scans. A one-entry cache now retains those counts across filter changes; the app instance and content revision invalidate it for workspace and transaction changes. A WebAssembly test exercises reuse and invalidation.
+- With one warmup and three sample-only Edge measurements, the transaction-month-switch median was 351 ms before and 330 ms after, with matching captured content. This small difference is inconclusive; encrypted local saving was also visible in the profile and remains unchanged.
+
 ## 2026-11-30 — Anomaly-only insight performance
 
 - Profiled the Assistant page on the isolated sample dataset: its anomaly list was computing all free insight engines, then discarding unrelated results. The anomaly pass now runs only the applicable free features and retains its own revision, language, and minute-scoped cache; dismissals are still applied after computation. A native parity test compares the results against the original filtered full pass, including duplicate, missing-payment, and account-anomaly fixtures.

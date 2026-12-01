@@ -18,6 +18,7 @@ and every commit updates this file under `Unreleased`.
 - SQLite export can recover a missing attachment from its verified server reference; a separate recovery export preserves the other records and marks unavailable files in the database and import warning.
 
 ### Performance
+- Reuse household-wide transaction toolbar counts across month-switch remounts, while refreshing them on content or dataset changes.
 - Compute only anomaly features for anomaly-only surfaces instead of running and discarding every other free insight.
 - Reuse identical transaction quick-filter scopes when calculating preset counts.
 - Keep transaction ledger indexes and review/duplicate summaries cached when only the saved transaction filter changes; the filter still advances the save and sync revision.
