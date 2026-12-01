@@ -380,15 +380,19 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		return e.recordStateReadFailure(err)
 	}
 	if existingConflict != nil && existingConflict.Checkpoint.State == conflictcheckpoint.StateKept {
-		if e.cfg.PreserveConflict != nil && !e.resolvingClient && !isOffline && e.cipher.Ready() == nil {
+		if e.cfg.PreserveConflict != nil && !e.resolvingClient && !existingConflict.RequiresReview && !isOffline && e.cipher.Ready() == nil {
 			return e.resolveClientConflictLocked(ctx, *existingConflict)
+		}
+		message := "Your changes conflict with another device. Review copies to choose what to keep."
+		if existingConflict.RequiresReview {
+			message = "Another device keeps changing the server copy. Review the preserved copies and choose which device should win."
 		}
 		e.setStatus(StatusSnapshot{
 			Phase:      syncstate.PhaseConflict,
 			Pending:    pending,
 			AppliedSeq: cursor.AppliedSeq,
 			ConflictID: existingConflict.Checkpoint.ID,
-			Message:    "Your changes conflict with another device. Review copies to choose what to keep.",
+			Message:    message,
 		}, true)
 		return nil
 	}
@@ -428,7 +432,7 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 	if conflict, loadErr := e.state.LoadConflict(e.cfg.Scope); loadErr != nil {
 		return e.recordStateReadFailure(loadErr)
 	} else if conflict != nil && conflict.Checkpoint.State == conflictcheckpoint.StateKept {
-		if e.cfg.PreserveConflict != nil && !e.resolvingClient {
+		if e.cfg.PreserveConflict != nil && !e.resolvingClient && !conflict.RequiresReview {
 			return e.resolveClientConflictLocked(ctx, *conflict)
 		}
 		return nil
@@ -498,9 +502,26 @@ func (e *Engine) resolveClientConflictLocked(ctx context.Context, conflict Store
 		e.setStatus(status, true)
 		return err
 	}
+	cursor, err := e.state.LoadCursor(e.cfg.Scope)
+	if err != nil {
+		return e.recordStateReadFailure(err)
+	}
+	age := e.cfg.Now().Sub(cursor.LastAuthorityAt)
+	if cursor.LastAuthorityHash == HashBytes(localJSON) && !cursor.LastAuthorityAt.IsZero() && age >= 0 && age < 2*time.Minute {
+		conflict.LocalJSON = append(json.RawMessage(nil), localJSON...)
+		conflict.RequiresReview = true
+		if err := e.state.SaveConflict(conflict); err != nil {
+			return e.recordStateReadFailure(err)
+		}
+		status := e.Status()
+		status.Phase, status.ConflictID = syncstate.PhaseConflict, conflict.Checkpoint.ID
+		status.Message = "Another device keeps changing the server copy. Review the preserved copies and choose which device should win."
+		e.setStatus(status, true)
+		return nil
+	}
 	e.resolvingClient = true
 	defer func() { e.resolvingClient = false }()
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq)
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, true)
 }
 
 // Preserve the last known pending count when protected sync state cannot be
@@ -1092,7 +1113,7 @@ func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("export current local dataset: %w", err)
 	}
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq)
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, false)
 }
 
 // ResolveUseServer resolves an active conflict by live-applying the server copy
@@ -1168,13 +1189,13 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if err := e.local.ApplyRemoteSnapshot(mergedJSON); err != nil {
 		return summary, fmt.Errorf("apply merged dataset: %w", err)
 	}
-	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, conflict.ServerHeadSeq); err != nil {
+	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, conflict.ServerHeadSeq, false); err != nil {
 		return summary, err
 	}
 	return summary, nil
 }
 
-func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64) error {
+func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64, automatic bool) error {
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
 		return err
@@ -1184,6 +1205,11 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 	cursor.WorkspaceID = e.cfg.Scope.WorkspaceID
 	if serverHead > cursor.AppliedSeq {
 		cursor.AppliedSeq = serverHead
+	}
+	if automatic {
+		cursor.LastAuthorityHash, cursor.LastAuthorityAt = HashBytes(resolvedJSON), e.cfg.Now()
+	} else {
+		cursor.LastAuthorityHash, cursor.LastAuthorityAt = "", time.Time{}
 	}
 	outbox, err := e.state.LoadOutbox()
 	if err != nil {

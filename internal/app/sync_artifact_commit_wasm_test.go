@@ -6,7 +6,10 @@ package app
 
 import (
 	"errors"
+	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifacts"
@@ -25,6 +28,59 @@ func TestArtifactChangesRequireCommittedSnapshotForSync(t *testing.T) {
 		if !syncNeedsArtifactSnapshot([]store.RecordChange{{Table: "transactions"}, change}) {
 			t.Fatalf("artifact change %s needs a snapshot containing its files", change.ID)
 		}
+	}
+}
+
+func TestLegacyCompetingAuthorityRequiresReview(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	meta := syncMeta{AuthorityHash: "same", AuthorityAt: now.Add(-time.Minute)}
+	if !competingLegacyAuthority(meta, "same", now) {
+		t.Fatal("a repeated competing copy must pause")
+	}
+	if competingLegacyAuthority(meta, "new", now) {
+		t.Fatal("a new client edit is not the same repeated assertion")
+	}
+	if competingLegacyAuthority(meta, "same", now.Add(3*time.Minute)) {
+		t.Fatal("an old assertion must not pause an unrelated later change")
+	}
+	meta.AuthorityReview = true
+	if !competingLegacyAuthority(meta, "same", now.Add(3*time.Hour)) {
+		t.Fatal("a review decision must remain pending")
+	}
+}
+
+func TestLegacyAcknowledgmentPreservesOnlyMatchingAuthority(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	previous := syncMeta{Owner: "user", Server: "server", AuthorityHash: "hash", AuthorityAt: now, AuthorityReview: true}
+	ack := syncMeta{Owner: "user", Server: "server", Hash: "hash", Version: 10}
+	if got := syncMetaAfterAck(previous, ack); !got.AuthorityReview || got.AuthorityHash != "hash" || !got.AuthorityAt.Equal(now) {
+		t.Fatal("same acknowledged snapshot lost competing-device protection")
+	}
+	ack.Hash = "new"
+	if got := syncMetaAfterAck(previous, ack); got.AuthorityHash != "" || got.AuthorityReview {
+		t.Fatal("new client data inherited an unrelated authority marker")
+	}
+	ack.Hash, ack.Owner = "hash", "other"
+	if got := syncMetaAfterAck(previous, ack); got.AuthorityHash != "" || got.AuthorityReview {
+		t.Fatal("authority marker crossed account scope")
+	}
+}
+
+func TestLegacyKeepLocalUsesCurrentClientData(t *testing.T) {
+	app, err := appstate.New(io.Discard, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Store().Close()
+	if err := app.Store().PutTransaction(domain.Transaction{ID: "latest", Desc: "current client edit"}); err != nil {
+		t.Fatal(err)
+	}
+	item, err := refreshConflictBackupFromLive(app, queuedSyncMutation{Dataset: "older conflict copy", Hash: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(item.Dataset, "current client edit") || strings.Contains(item.Dataset, "older conflict copy") || item.Hash != datasetHash([]byte(item.Dataset)) {
+		t.Fatal("keep-local used a stale saved copy")
 	}
 }
 

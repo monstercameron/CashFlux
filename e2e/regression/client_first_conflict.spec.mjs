@@ -185,3 +185,50 @@ test("established client keeps its copy when only the server changes", async ({ 
   ]);
   expect((await readFile(await download.path())).toString("utf8")).toContain(`Server ${suffix}`);
 });
+
+test("competing clients stop republishing and retain both edits", async ({ app, browser, request }) => {
+  test.setTimeout(600000);
+  await app.clock.setFixedTime(new Date());
+  const suffix = crypto.randomUUID().slice(0, 8), username = `compete-${suffix}`, password = `CashFlux-${suffix}-Pass!`;
+  await createPasswordAccount(request, server.origin, username, password);
+  await startWithAccount(app, `Account ${suffix}`);
+  await configureRemote(app, server.origin);
+  await login(app, username, password);
+  await addUniqueTransaction(app, `Original ${suffix}`);
+  await waitForSync(app);
+  const row = app.locator('tr[data-testid^="txn-row-"]').filter({ hasText: `Original ${suffix}` }).first();
+  const transactionID = (await row.getAttribute("data-testid")).slice("txn-row-".length);
+  const token = await accessToken(app);
+  const otherContext = await browser.newContext({ baseURL: new URL(app.url()).origin, reducedMotion: "reduce" });
+  const other = await otherContext.newPage();
+  try {
+    await boot(other);
+    await other.clock.setFixedTime(new Date());
+    await configureRemote(other, server.origin);
+    await login(other, username, password);
+    await nav(other, "/transactions");
+    await expect(other.getByTestId(`txn-row-${transactionID}`)).toBeVisible({ timeout: 60000 });
+    await app.context().setOffline(true);
+    await otherContext.setOffline(true);
+    await editPayee(app, transactionID, `First ${suffix}`);
+    await editPayee(other, transactionID, `Second ${suffix}`);
+    await app.context().setOffline(false);
+    await otherContext.setOffline(false);
+    console.log("client-master: competing clients reconnected");
+    const getState = page => page.evaluate(() => JSON.parse(window.cashfluxStoreGet?.("cashflux:sync-status") || "{}"));
+    await expect.poll(async () => {
+      const states = await Promise.all([getState(app), getState(other)]);
+      return states.some(state => state.state === "conflict" && /another device keeps changing/i.test(state.message || ""));
+    }, { timeout: 90000, intervals: [500, 1000, 2000] }).toBe(true);
+    let previous = "", stable = 0;
+    await expect.poll(async () => {
+      const copies = await accountSnapshots(request, server.origin, token);
+      const current = JSON.stringify(copies);
+      stable = current === previous ? stable + 1 : 0;
+      previous = current;
+      return stable >= 5;
+    }, { timeout: 45000, intervals: [2000] }).toBe(true);
+    await expect(app.getByTestId(`txn-row-${transactionID}`)).toContainText(`First ${suffix}`);
+    await expect(other.getByTestId(`txn-row-${transactionID}`)).toContainText(`Second ${suffix}`);
+  } finally { await otherContext.close(); }
+});

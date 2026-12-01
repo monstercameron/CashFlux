@@ -94,11 +94,14 @@ const syncConflictPrefix = "cashflux:sync-conflict:"
 
 type syncMeta struct {
 	// LegacyPlaintext records that this scoped server copy still needs migration.
-	LegacyPlaintext bool   `json:"legacyPlaintext,omitempty"`
-	Server          string `json:"server,omitempty"`
-	UpdatedAt       string `json:"updatedAt,omitempty"`
-	Hash            string `json:"hash,omitempty"`
-	Version         int64  `json:"version,omitempty"`
+	LegacyPlaintext bool      `json:"legacyPlaintext,omitempty"`
+	Server          string    `json:"server,omitempty"`
+	UpdatedAt       string    `json:"updatedAt,omitempty"`
+	Hash            string    `json:"hash,omitempty"`
+	Version         int64     `json:"version,omitempty"`
+	AuthorityHash   string    `json:"authorityHash,omitempty"`
+	AuthorityAt     time.Time `json:"authorityAt,omitempty"`
+	AuthorityReview bool      `json:"authorityReview,omitempty"`
 	// Owner is the account this bookmark describes a conversation with.
 	//
 	// The key is the WORKSPACE, and workspace ids collide across accounts —
@@ -1329,7 +1332,9 @@ func flushBackendSyncQueue() {
 			if backup, ok := loadConflictBackup(item.WorkspaceID); ok && backup.Hash == item.Hash {
 				clearConflictBackup(item.WorkspaceID)
 			}
-			saveSyncMeta(item.WorkspaceID, syncMeta{UpdatedAt: resp.UpdatedAt, Version: resp.Version, Hash: item.Hash, Owner: item.UserID})
+			previous := loadSyncMeta(item.WorkspaceID)
+			next := syncMetaAfterAck(previous, syncMeta{UpdatedAt: resp.UpdatedAt, Version: resp.Version, Hash: item.Hash, Owner: item.UserID, Server: currentDatasetServerID()})
+			saveSyncMeta(item.WorkspaceID, next)
 			// The server took this dataset as this account's, which settles who
 			// owns the copy on this device.
 			if err := claimDatasetForCurrentUser(); err != nil {
@@ -1924,7 +1929,7 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 					app := appstate.Default
 					owner := datasetOwner()
 					if !valid || app == nil || scope.WorkspaceID != w.ID || owner.ServerID != scope.ServerID || owner.UserID != scope.AccountID || tabSuperseded() {
-						setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: "Client ownership must be verified before resolving this conflict."})
+						setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: uistate.T("sync.clientOwnerUnverified")})
 						return
 					}
 					revision := app.Rev()
@@ -2103,6 +2108,13 @@ func saveSyncMeta(workspaceID string, meta syncMeta) {
 	if data, err := json.Marshal(meta); err == nil {
 		lsSet(syncMetaKey(workspaceID), string(data))
 	}
+}
+
+func syncMetaAfterAck(previous, next syncMeta) syncMeta {
+	if previous.Server == next.Server && previous.Owner == next.Owner && previous.AuthorityHash != "" && previous.AuthorityHash == next.Hash {
+		next.AuthorityHash, next.AuthorityAt, next.AuthorityReview = previous.AuthorityHash, previous.AuthorityAt, previous.AuthorityReview
+	}
+	return next
 }
 
 // saveSyncedDatasetThen persists a pulled dataset and the metadata that proves
@@ -2376,13 +2388,37 @@ func queueConflictBackupAtCurrentVersion(pr prefs.Prefs, workspaceID string, ite
 			setSyncStatus(syncStatus{State: "conflict", Message: uistate.T("sync.savedChangeInactive")})
 			return
 		}
+		if tabSuperseded() {
+			setSyncStatus(syncStatus{State: "conflict", Message: uistate.T("sync.clientTabOutdated")})
+			return
+		}
+		item, err := refreshConflictBackupFromLive(appstate.Default, item)
+		if err != nil {
+			setSyncStatus(syncStatus{State: "conflict", Message: err.Error()})
+			return
+		}
 		item.BaseVersion = current.Workspace.Version
+		meta := loadSyncMeta(workspaceID)
+		meta.AuthorityHash, meta.AuthorityAt, meta.AuthorityReview = "", time.Time{}, false
+		saveSyncMeta(workspaceID, meta)
 		item.Force = false
 		item.ClientUpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		item.LastAttemptError = ""
 		enqueueSyncMutation(item)
 		flushBackendSyncQueue()
 	}()
+}
+
+func refreshConflictBackupFromLive(app *appstate.App, item queuedSyncMutation) (queuedSyncMutation, error) {
+	if app == nil {
+		return item, errors.New("current client data is unavailable")
+	}
+	local, err := app.ExportJSONRedacted()
+	if err != nil {
+		return item, fmt.Errorf("read current client copy: %w", err)
+	}
+	item.Dataset, item.Hash = string(local), datasetHash(local)
+	return item, nil
 }
 
 // resolveConflictUseServer pulls the current server snapshot, applies it

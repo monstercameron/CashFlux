@@ -452,6 +452,87 @@ func TestClientComparisonDoesNotAcknowledgeAfterCancellation(t *testing.T) {
 	}
 }
 
+func TestClientAuthorityDoesNotOscillateBetweenDifferentClients(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	server, seed, one, two := newMemBlobSyncServer(), newSQLiteLocalAdapter(t), newSQLiteLocalAdapter(t), newSQLiteLocalAdapter(t)
+	seedHousehold(t, seed.db)
+	seedHousehold(t, one.db)
+	seedHousehold(t, two.db)
+	seedEngine, err := New(Config{Scope: scope, DeviceID: "seed"}, server, &fakeCipher{}, seed, newMemStateStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seedEngine.SyncOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	base := server.head[scope.WorkspaceID]
+	makeClient := func(device string, local *sqliteLocalAdapter) *Engine {
+		state := newMemStateStore()
+		if err := state.SaveCursor(WorkspaceCursor{ServerID: scope.ServerID, AccountID: scope.AccountID, WorkspaceID: scope.WorkspaceID, AppliedSeq: base, SnapshotSeq: base}); err != nil {
+			t.Fatal(err)
+		}
+		engine, err := New(Config{Scope: scope, DeviceID: device, HasLocalDataset: func() bool { return true }, PreserveConflict: func(context.Context, StoredConflict, []byte) error { return nil }}, server, &fakeCipher{}, local, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return engine
+	}
+	a, b := makeClient("a", one), makeClient("b", two)
+	for _, pair := range []struct {
+		label  string
+		db     *store.SQLiteStore
+		engine *Engine
+	}{{"one", one.db, a}, {"two", two.db, b}} {
+		changes := captureDelta(t, pair.db, func() {
+			row, _, err := pair.db.GetTransaction("tx-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			row.Desc = pair.label
+			if err := pair.db.PutTransaction(row); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if err := pair.engine.EnqueueRecords(pair.label, changes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		_ = a.SyncOnce(context.Background())
+		_ = b.SyncOnce(context.Background())
+	}
+	head := server.head[scope.WorkspaceID]
+	for i := 0; i < 4; i++ {
+		_ = a.SyncOnce(context.Background())
+		_ = b.SyncOnce(context.Background())
+	}
+	if after := server.head[scope.WorkspaceID]; after != head {
+		t.Fatalf("different clients repeatedly republished: head advanced from %d to %d", head, after)
+	}
+	var paused *Engine
+	for _, engine := range []*Engine{a, b} {
+		conflict, err := engine.state.LoadConflict(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if conflict != nil && conflict.RequiresReview {
+			paused = engine
+		}
+	}
+	if paused == nil {
+		t.Fatal("competing clients did not retain a conflict for review")
+	}
+	if paused.Status().Phase != syncstate.PhaseConflict {
+		t.Fatal("competing client was not visibly paused")
+	}
+	if err := paused.ResolveKeepLocal(context.Background()); err != nil {
+		t.Fatalf("explicit keep-local failed: %v", err)
+	}
+	if conflict, _ := paused.state.LoadConflict(scope); conflict != nil {
+		t.Fatal("explicit choice did not clear the conflict")
+	}
+}
+
 func TestClientAuthorityStopsWhenServerChangesDuringPreservation(t *testing.T) {
 	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
 	server, state, local := newMemBlobSyncServer(), newMemStateStore(), newSQLiteLocalAdapter(t)

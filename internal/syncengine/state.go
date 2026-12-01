@@ -26,14 +26,16 @@ const maxAckedChangeIDs = 256
 // browser storage. Every field is scoped to an exact (ServerID, AccountID,
 // WorkspaceID) triple so account or server switches can never cross-contaminate.
 type WorkspaceCursor struct {
-	ServerID             string   `json:"serverId"`
-	AccountID            string   `json:"accountId"`
-	WorkspaceID          string   `json:"workspaceId"`
-	AppliedSeq           int64    `json:"appliedSeq"`
-	SnapshotSeq          int64    `json:"snapshotSeq"`
-	ChangesSinceSnapshot int      `json:"changesSinceSnapshot"`
-	LastSyncedHash       string   `json:"lastSyncedHash,omitempty"`
-	AckedChangeIDs       []string `json:"ackedChangeIds,omitempty"`
+	ServerID             string    `json:"serverId"`
+	AccountID            string    `json:"accountId"`
+	WorkspaceID          string    `json:"workspaceId"`
+	AppliedSeq           int64     `json:"appliedSeq"`
+	SnapshotSeq          int64     `json:"snapshotSeq"`
+	ChangesSinceSnapshot int       `json:"changesSinceSnapshot"`
+	LastSyncedHash       string    `json:"lastSyncedHash,omitempty"`
+	LastAuthorityHash    string    `json:"lastAuthorityHash,omitempty"`
+	LastAuthorityAt      time.Time `json:"lastAuthorityAt,omitempty"`
+	AckedChangeIDs       []string  `json:"ackedChangeIds,omitempty"`
 }
 
 // Scope returns the conflictcheckpoint.Scope corresponding to this cursor.
@@ -236,6 +238,7 @@ type StoredConflict struct {
 	LocalJSON      json.RawMessage               `json:"localJson"`
 	ServerJSON     json.RawMessage               `json:"serverJson"`
 	ServerHeadSeq  int64                         `json:"serverHeadSeq"`
+	RequiresReview bool                          `json:"requiresReview,omitempty"`
 	CollidingKeys  []RecordKey                   `json:"collidingKeys,omitempty"`
 	PendingChanges []store.RecordChange          `json:"pendingChanges,omitempty"`
 }

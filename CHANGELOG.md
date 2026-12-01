@@ -11,6 +11,7 @@ and every commit updates this file under `Unreleased`.
 - Client-first sync preserves an encrypted local copy and server conflict preview before a version-checked replacement; established local households are not replaced merely because the server is newer. Missing files, unverified ownership, failed preservation, and unexpectedly large deletions pause resolution.
 - Established clients remain authoritative for server-only v2 changes as well, including when the server log has been compacted; a new client can still bootstrap from the server.
 - Equivalent snapshots are acknowledged without another upload, with file contents checked independently of their storage references.
+- When competing devices repeatedly publish different copies, sync retains the conflict for review instead of continually replacing the server. Choosing to keep this device uses its current data.
 - V2 full-snapshot changes now prepare attachments and remove device secrets before upload, and hydrate referenced attachments on receipt. Missing local files can be recovered through their verified server reference; unavailable files stop snapshot publication.
 - Attachment record changes sync through the committed full snapshot, so the encrypted sync payload includes their files. A failed durable queue write surfaces an error and retries with a full snapshot.
 - Going offline cancels an in-flight sync request, so local saves do not wait for a network timeout; a reconnect during cancellation schedules another sync.
