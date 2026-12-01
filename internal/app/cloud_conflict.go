@@ -26,8 +26,8 @@ type cloudConflictReviewProps struct {
 func cloudConflictReview(p cloudConflictReviewProps) uic.Node {
 	var diffNode uic.Node
 	if p.HasDiff && p.Comparison.Available {
-		localTx := p.Comparison.Counts[conflictcheckpoint.SideLocal]["transactions"]
-		serverTx := p.Comparison.Counts[conflictcheckpoint.SideServer]["transactions"]
+		localTx := p.Comparison.Counts[conflictcheckpoint.SideLocal]["transaction"]
+		serverTx := p.Comparison.Counts[conflictcheckpoint.SideServer]["transaction"]
 		summary := uistate.T("cloud1.diffSummary", localTx, serverTx, len(p.Comparison.Changes))
 		items := make([]uic.Node, 0, min(len(p.Comparison.Changes), 6))
 		for i, ch := range p.Comparison.Changes {

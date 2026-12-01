@@ -28,6 +28,7 @@ var (
 	ErrWorkspaceDeleted       = errors.New("syncengine: remote workspace has been deleted")
 	ErrOffline                = errors.New("syncengine: device is offline")
 	ErrNoActiveConflict       = errors.New("syncengine: no active conflict to resolve")
+	ErrConflictCopyOutdated   = errors.New("client data changed since the conflict was saved; merge is paused to protect your changes")
 )
 
 // StatusSnapshot is the observable sync status published to the UI after every
@@ -1182,9 +1183,23 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if err := e.cipher.Ready(); err != nil {
 		return MergeSummary{}, err
 	}
+	var revision uint64
+	if e.cfg.LocalRevision != nil {
+		revision = e.cfg.LocalRevision()
+	}
+	current, err := e.local.ExportRedactedJSON()
+	if err != nil {
+		return MergeSummary{}, fmt.Errorf("inspect current client before merge: %w", err)
+	}
+	if HashBytes(current) != HashBytes(conflict.LocalJSON) {
+		return MergeSummary{}, ErrConflictCopyOutdated
+	}
 	mergedJSON, summary, err := MergeDatasets(conflict.LocalJSON, conflict.ServerJSON, conflict.PendingChanges, conflict.CollidingKeys, prefer)
 	if err != nil {
 		return MergeSummary{}, err
+	}
+	if e.cfg.LocalRevision != nil && e.cfg.LocalRevision() != revision {
+		return MergeSummary{}, ErrConflictCopyOutdated
 	}
 	if err := e.local.ApplyRemoteSnapshot(mergedJSON); err != nil {
 		return summary, fmt.Errorf("apply merged dataset: %w", err)

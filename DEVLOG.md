@@ -1,6 +1,11 @@
-## 2026-12-01 — Show protected-data unlock progress
+## 2026-12-01 — Protect newer edits and show unlock progress
 
+- Conflict merge now stops before applying a saved local copy if the current dataset has changed; tests cover a later edit and deletion, preserving the live data, outbox, and conflict. This is a guard, not an automatic rebase of newer changes.
 - The protected-data gate displays indeterminate progress and disables repeated actions while opening. An IndexedDB read-batching optimization was withheld because cross-tab invalidations need further work.
+
+## 2026-12-01 — Correct sync conflict transaction counts
+
+- The conflict comparison counted records by singular entity name while its UI read a plural key, so it showed zero transactions on both sides. The UI now uses the comparison's actual key, and its WebAssembly test builds a real comparison before checking the rendered counts.
 
 ## 2026-12-01 — Prepare v1.19.153
 
