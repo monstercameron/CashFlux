@@ -1,3 +1,8 @@
+## 2026-11-30 — Anomaly-only insight performance
+
+- Profiled the Assistant page on the isolated sample dataset: its anomaly list was computing all free insight engines, then discarding unrelated results. The anomaly pass now runs only the applicable free features and retains its own revision, language, and minute-scoped cache; dismissals are still applied after computation. A native parity test compares the results against the original filtered full pass, including duplicate, missing-payment, and account-anomaly fixtures.
+- In two sample-only Edge measurements after one warmup, the Assistant settled median was 676 ms before and 403 ms after; its visible content hash matched. Other routes varied, so these small samples do not establish a general page-speed improvement. The full native suite and browser-side Smart cache tests passed.
+
 ## 2026-11-30 — Sync safety, SQLite recovery, and transaction filters (in progress)
 
 - Keep-local conflict resolution now captures the live dataset rather than reapplying the older conflict snapshot; malformed v2 cursor, queue, and conflict data fail closed.

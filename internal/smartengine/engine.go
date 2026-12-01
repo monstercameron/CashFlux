@@ -203,6 +203,23 @@ func Run(in Input, s smart.Settings) []smart.Insight {
 	return localize(out)
 }
 
+// RunAnomalies computes the free findings shown in anomaly-only surfaces.
+// Keep this list aligned with the anomaly classifications used by those surfaces.
+// Other free engines can be expensive and their findings would be discarded there.
+func RunAnomalies(in Input) []smart.Insight {
+	s := (smart.Settings{}).DisableAll()
+	for _, f := range smart.Catalog() {
+		if f.Tier != smart.TierFree {
+			continue
+		}
+		switch f.Code {
+		case "SMART-A1", "SMART-T2", "SMART-T6", "SMART-T7":
+			s = s.SetEnabled(f.Code, true)
+		}
+	}
+	return Run(in, s)
+}
+
 // RunPage is Run scoped to a single page — used by per-page Smart panels so a
 // page only computes its own engines.
 func RunPage(in Input, s smart.Settings, page smart.Page) []smart.Insight {

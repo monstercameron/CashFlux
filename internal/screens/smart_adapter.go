@@ -26,9 +26,12 @@ import (
 // time-relative figures. wasm is single-threaded, so no lock is needed.
 var smartInputCache = newViewCache[smartengine.Input](1)
 
-// Free findings are consumed by both the anomaly and next-action sections. Share
-// their engine pass; each caller still applies the current dismissals immediately.
+// Next-action sections share their full free-findings pass.
 var freeFindingsCache = newViewCache[[]smart.Insight](1)
+
+// Anomaly-only surfaces avoid computing unrelated findings and apply current
+// dismissals after the cached pass.
+var anomalyFindingsCache = newViewCache[[]smart.Insight](1)
 
 // accountsPageInsightsCache memoizes the Accounts page insight pass. The pass is the costly part
 // of an Accounts list render, and its answer depends only on the same context as the input plus
@@ -105,12 +108,16 @@ func runSmart(app *appstate.App, weekStart time.Weekday, s smart.Settings) []sma
 }
 
 // runAnomalyDetectors runs the four SMART anomaly detectors (A1/T2/T6/T7) with
-// all Free features force-enabled, so they always fire regardless of the user's
+// their Free features force-enabled, so they always fire regardless of the user's
 // per-feature opt-in state. It is the shared compute kernel used by both the
 // Insights screen (smartAnomalyHighlights) and the Anomaly Hub dashboard widget
 // (anomalyHubWidget) — only the row renderer differs between the two call sites.
 func runAnomalyDetectors(app *appstate.App, weekStart time.Weekday) []smart.Insight {
-	all := freeSmartFindings(app, weekStart, time.Now())
+	now := time.Now()
+	key := smartContextKey(app, weekStart, now) + "|" + string(uistate.ActiveLanguage())
+	all := memoByRev(anomalyFindingsCache, key, func() []smart.Insight {
+		return smartengine.RunAnomalies(buildSmartInputAt(app, weekStart, now))
+	})
 	anomalyCodes := map[string]bool{
 		"SMART-A1": true,
 		"SMART-T2": true,
