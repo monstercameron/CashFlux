@@ -184,7 +184,21 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 		}
 		doc.Call("getElementById", "cf-applock-input").Set("value", "wrong-passcode")
 		doc.Call("getElementById", "cf-protected-unlock").Call("click")
+		progress := doc.Call("getElementById", "cf-protected-progress")
+		if progress.Get("style").Get("display").String() != "block" || gate.Get("attrs").Get("aria-busy").String() != "true" {
+			t.Fatal("unlock did not expose its busy state")
+		}
+		if !doc.Call("getElementById", "cf-protected-unlock").Get("disabled").Bool() || !doc.Call("getElementById", "cf-protected-recovery").Get("disabled").Bool() {
+			t.Fatal("unlock controls stayed active during the operation")
+		}
 		browserstore.Barrier()
+		deadline := time.Now().Add(20 * time.Second)
+		for gate.Get("attrs").Get("aria-busy").String() != "false" && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if progress.Get("style").Get("display").String() != "none" || doc.Call("getElementById", "cf-protected-unlock").Get("disabled").Bool() {
+			t.Fatal("failed unlock did not restore the controls")
+		}
 		if continued || len(appstate.Default.Accounts()) != 0 {
 			t.Fatal("wrong unlock bypassed boot gate")
 		}
@@ -193,7 +207,7 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 		}
 		doc.Call("getElementById", "cf-applock-input").Set("value", oldPass)
 		doc.Call("getElementById", "cf-protected-unlock").Call("click")
-		deadline := time.Now().Add(20 * time.Second)
+		deadline = time.Now().Add(20 * time.Second)
 		for (!continued || !hydrationSucceeded || len(appstate.Default.Accounts()) != 1 || appLockActive()) && time.Now().Before(deadline) {
 			time.Sleep(5 * time.Millisecond)
 		}

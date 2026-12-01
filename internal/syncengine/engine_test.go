@@ -949,7 +949,7 @@ func TestV2TwoDeviceAutoMergeLiveApplyWithoutConflict(t *testing.T) {
 }
 
 func TestV2TrueConflictCheckpointAndResolutions(t *testing.T) {
-	modes := []string{"keep-local", "use-server", "merge-prefer-local", "merge-prefer-server"}
+	modes := []string{"keep-local", "use-server", "merge-prefer-local", "merge-prefer-server", "merge-after-edit", "merge-after-delete"}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			srv := newMemBlobSyncServer()
@@ -1034,6 +1034,34 @@ func TestV2TrueConflictCheckpointAndResolutions(t *testing.T) {
 			}
 
 			switch mode {
+			case "merge-after-edit", "merge-after-delete":
+				later := captureDelta(t, localB.db, func() {
+					if mode == "merge-after-delete" {
+						if _, err := localB.db.DeleteTransaction("tx-b-only"); err != nil {
+							t.Fatal(err)
+						}
+					} else if err := localB.db.PutTransaction(domain.Transaction{
+						ID: "tx-1", AccountID: "acc-1", CategoryID: "cat-1", Date: now,
+						Amount: money.New(-6600, "USD"), Payee: "Later local edit", Desc: "Later local edit",
+					}); err != nil {
+						t.Fatal(err)
+					}
+				})
+				if err := engB.EnqueueRecords("chg-after-conflict", later); err != nil {
+					t.Fatal(err)
+				}
+				before, _ := localB.ExportRedactedJSON()
+				outboxBefore, _ := stateB.LoadOutbox()
+				if _, err := engB.ResolveMerge(context.Background(), PreferLocal); !errors.Is(err, ErrConflictCopyOutdated) {
+					t.Fatalf("merge error = %v, want outdated conflict", err)
+				}
+				after, _ := localB.ExportRedactedJSON()
+				outboxAfter, _ := stateB.LoadOutbox()
+				remaining, _ := stateB.LoadConflict(scope)
+				if !bytes.Equal(before, after) || len(outboxAfter) != len(outboxBefore) || remaining == nil {
+					t.Fatal("refused merge changed local data, outbox, or conflict")
+				}
+				return
 			case "keep-local":
 				// Edits made after the checkpoint must not be rolled back when
 				// the user chooses to keep this device's data.

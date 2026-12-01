@@ -6,6 +6,8 @@ func init() {
 	for key, text := range (Catalog{
 		"enc31.retry":         "Finish App Lock change",
 		"enc31.title":         "CashFlux couldn't open your protected data",
+		"enc31.unlockTitle":   "Unlock CashFlux",
+		"enc31.openingTitle":  "Opening CashFlux",
 		"enc31.preserved":     "Your saved data is being kept. Unlock it to continue.",
 		"enc31.passcode":      "Passcode",
 		"enc31.unlock":        "Unlock",
