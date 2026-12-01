@@ -31,6 +31,352 @@ type memBlobSyncServer struct {
 	dropReply   bool // commits on server then returns transport error
 }
 
+type unreadableOutboxState struct{ StateStore }
+
+func (unreadableOutboxState) LoadOutbox() ([]OutboxEntry, error) {
+	return nil, errors.New("queue cannot be read")
+}
+
+func TestUnreadableQueueStopsSyncAndPreservesPendingStatus(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	server := newMemBlobSyncServer()
+	engine, err := New(Config{Scope: scope, DeviceID: "device"}, server, &fakeCipher{}, newSQLiteLocalAdapter(t), unreadableOutboxState{newMemStateStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine.setStatus(StatusSnapshot{Phase: syncstate.PhaseConflict, Pending: 453}, true)
+	if err := engine.SyncOnce(context.Background()); err == nil {
+		t.Fatal("unreadable queue was accepted")
+	}
+	status := engine.Status()
+	if status.Phase != syncstate.PhaseError || status.Pending != 453 || status.Message != "queue cannot be read" {
+		t.Fatalf("status = %+v", status)
+	}
+	if server.head[scope.WorkspaceID] != 0 {
+		t.Fatal("sync published changes despite unreadable state")
+	}
+}
+
+type offlineBlockingTransport struct {
+	Transport
+	started chan struct{}
+}
+
+func (t *offlineBlockingTransport) ListChanges(ctx context.Context, _ backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+	close(t.started)
+	<-ctx.Done()
+	return backendrpc.ListChangesResponse{}, ctx.Err()
+}
+
+type reconnectRaceTransport struct {
+	Transport
+	started, release, retried chan struct{}
+	mu                        sync.Mutex
+	calls                     int
+}
+
+func (t *reconnectRaceTransport) ListChanges(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+	t.mu.Lock()
+	t.calls++
+	n := t.calls
+	t.mu.Unlock()
+	if n == 1 {
+		close(t.started)
+		<-ctx.Done()
+		<-t.release
+		return backendrpc.ListChangesResponse{}, ctx.Err()
+	}
+	if n == 2 {
+		close(t.retried)
+	}
+	return t.Transport.ListChanges(ctx, req)
+}
+
+func TestReconnectDuringCancellationRunsPendingSync(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	transport := &reconnectRaceTransport{Transport: newMemBlobSyncServer(), started: make(chan struct{}), release: make(chan struct{}), retried: make(chan struct{})}
+	engine, err := New(Config{Scope: scope, DeviceID: "device"}, transport, &fakeCipher{}, newSQLiteLocalAdapter(t), newMemStateStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- engine.RequestSync(context.Background()) }()
+	select {
+	case <-transport.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sync did not start")
+	}
+	engine.NotifyOffline()
+	engine.NotifyOnline()
+	if err := engine.RequestSync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	close(transport.release)
+	select {
+	case <-transport.retried:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reconnect request was lost")
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOfflineCancelsInFlightSyncSoEditsCanQueue(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	state, local := newMemStateStore(), newSQLiteLocalAdapter(t)
+	transport := &offlineBlockingTransport{Transport: newMemBlobSyncServer(), started: make(chan struct{})}
+	engine, err := New(Config{Scope: scope, DeviceID: "device"}, transport, &fakeCipher{}, local, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- engine.RequestSync(context.Background()) }()
+	select {
+	case <-transport.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sync did not start")
+	}
+	engine.NotifyOffline()
+	queued := make(chan error, 1)
+	go func() {
+		queued <- engine.EnqueueRecords("offline-edit", []store.RecordChange{{Table: "transactions", ID: "new", After: []byte(`{"id":"new"}`)}})
+	}()
+	select {
+	case err := <-queued:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("offline edit blocked behind network sync")
+	}
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatalf("sync error = %v", err)
+	}
+	outbox, err := state.LoadOutbox()
+	if err != nil || len(outbox) != 1 || outbox[0].ChangeID != "offline-edit" {
+		t.Fatalf("offline edit was not retained: %+v %v", outbox, err)
+	}
+	if engine.Status().Phase != syncstate.PhaseOffline {
+		t.Fatalf("status = %s", engine.Status().Phase)
+	}
+}
+
+func TestClientAuthorityPreservesCopiesBeforePublishing(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("preservation_failure=%v", fail), func(t *testing.T) {
+			scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+			server, state, local := newMemBlobSyncServer(), newMemStateStore(), newSQLiteLocalAdapter(t)
+			seedHousehold(t, local.db)
+			old, err := local.ExportRedactedJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			conflict := StoredConflict{Checkpoint: conflictcheckpoint.Checkpoint{ID: "conflict", Scope: scope, State: conflictcheckpoint.StateKept}, LocalJSON: old, ServerJSON: old}
+			if err := state.SaveConflict(conflict); err != nil {
+				t.Fatal(err)
+			}
+			if err := local.db.PutTransaction(domain.Transaction{ID: "late", AccountID: "acc-1", Desc: "After conflict"}); err != nil {
+				t.Fatal(err)
+			}
+			called := false
+			engine, err := New(Config{Scope: scope, DeviceID: "device", PreserveConflict: func(_ context.Context, got StoredConflict, current []byte) error {
+				called = true
+				if got.Checkpoint.ID != "conflict" || !bytes.Contains(current, []byte("After conflict")) {
+					t.Fatal("did not receive both conflict and current client copy")
+				}
+				if fail {
+					return errors.New("archive failed")
+				}
+				return nil
+			}}, server, &fakeCipher{}, local, state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := engine.EnqueueRecords("pending", []store.RecordChange{{Table: "transactions", ID: "late", After: []byte(`{"id":"late"}`)}}); err != nil {
+				t.Fatal(err)
+			}
+			err = engine.SyncOnce(context.Background())
+			if !called {
+				t.Fatal("preservation was not attempted")
+			}
+			if fail {
+				if err == nil || engine.Status().Phase != syncstate.PhaseConflict {
+					t.Fatalf("expected paused conflict, got %v %+v", err, engine.Status())
+				}
+				out, _ := state.LoadOutbox()
+				retained, _ := state.LoadConflict(scope)
+				if len(out) != 1 || retained == nil || server.head[scope.WorkspaceID] != 0 {
+					t.Fatal("failed archive changed pending or server data")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if local.snapshotCount != 0 {
+				t.Fatal("client copy was replaced")
+			}
+			if saved, _ := state.LoadConflict(scope); saved != nil {
+				t.Fatal("successful conflict was not resolved")
+			}
+			if server.head[scope.WorkspaceID] == 0 {
+				t.Fatal("client snapshot was not published")
+			}
+		})
+	}
+}
+
+func TestClientAuthorityKeepsConflictWhenClientChangesDuringPreservation(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	server, state, local := newMemBlobSyncServer(), newMemStateStore(), newSQLiteLocalAdapter(t)
+	seedHousehold(t, local.db)
+	snapshot, err := local.ExportRedactedJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SaveConflict(StoredConflict{Checkpoint: conflictcheckpoint.Checkpoint{ID: "conflict", Scope: scope, State: conflictcheckpoint.StateKept}, LocalJSON: snapshot, ServerJSON: snapshot}); err != nil {
+		t.Fatal(err)
+	}
+	engine, err := New(Config{Scope: scope, DeviceID: "device", LocalRevision: local.db.Rev, PreserveConflict: func(context.Context, StoredConflict, []byte) error {
+		return local.db.PutTransaction(domain.Transaction{ID: "during-archive", AccountID: "acc-1", Desc: "New edit"})
+	}}, server, &fakeCipher{}, local, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.EnqueueRecords("pending", []store.RecordChange{{Table: "transactions", ID: "pending", After: []byte(`{"id":"pending"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SyncOnce(context.Background()); err == nil {
+		t.Fatal("expected retry after an edit during preservation")
+	}
+	out, _ := state.LoadOutbox()
+	conflict, _ := state.LoadConflict(scope)
+	if len(out) != 1 || conflict == nil || server.head[scope.WorkspaceID] != 0 {
+		t.Fatal("edit during preservation changed pending or server data")
+	}
+}
+
+func TestClientAuthorityProtectsExistingClientOnFirstPull(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	server := newMemBlobSyncServer()
+	remote := newSQLiteLocalAdapter(t)
+	seedHousehold(t, remote.db)
+	remoteEngine, err := New(Config{Scope: scope, DeviceID: "remote"}, server, &fakeCipher{}, remote, newMemStateStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remoteEngine.SyncOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	local := newSQLiteLocalAdapter(t)
+	seedHousehold(t, local.db)
+	if err := local.db.PutTransaction(domain.Transaction{ID: "client-only", AccountID: "acc-1", Desc: "Client only"}); err != nil {
+		t.Fatal(err)
+	}
+	state := newMemStateStore()
+	engine, err := New(Config{Scope: scope, DeviceID: "local", HasLocalDataset: func() bool { return true }, PreserveConflict: func(context.Context, StoredConflict, []byte) error { return errors.New("cannot preserve") }}, server, &fakeCipher{}, local, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SyncOnce(context.Background()); err == nil {
+		t.Fatal("expected failed protection")
+	}
+	if local.snapshotCount != 0 {
+		t.Fatal("server snapshot replaced an established client")
+	}
+	if _, ok, _ := local.db.GetTransaction("client-only"); !ok {
+		t.Fatal("existing client transaction was lost")
+	}
+	if conflict, _ := state.LoadConflict(scope); conflict == nil {
+		t.Fatal("unresolved conflict was lost")
+	}
+}
+
+func TestClientAuthorityStopsWhenServerChangesDuringPreservation(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	server, state, local := newMemBlobSyncServer(), newMemStateStore(), newSQLiteLocalAdapter(t)
+	seedHousehold(t, local.db)
+	current, err := local.ExportRedactedJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflict := StoredConflict{Checkpoint: conflictcheckpoint.Checkpoint{ID: "conflict", Scope: scope, State: conflictcheckpoint.StateKept}, LocalJSON: current, ServerJSON: current}
+	if err := state.SaveConflict(conflict); err != nil {
+		t.Fatal(err)
+	}
+	cipher := &fakeCipher{}
+	calls := 0
+	engine, err := New(Config{Scope: scope, DeviceID: "local", PreserveConflict: func(ctx context.Context, _ StoredConflict, _ []byte) error {
+		calls++
+		batch := ChangeBatch{Version: BatchFormatVersion, ChangeID: "remote-change", WorkspaceID: scope.WorkspaceID, DeviceID: "remote", Kind: BatchKindRecords, Changes: []store.RecordChange{{Table: "transactions", ID: "remote-only", After: []byte(`{"id":"remote-only"}`)}}}
+		raw, err := batch.Encode()
+		if err != nil {
+			return err
+		}
+		enc, err := cipher.Encrypt(ctx, raw)
+		if err != nil {
+			return err
+		}
+		_, err = server.AppendChanges(ctx, backendrpc.AppendChangesRequest{Workspace: scope.WorkspaceID, Changes: []backendrpc.BlobChange{{ChangeID: batch.ChangeID, DeviceID: batch.DeviceID, Blob: enc}}})
+		return err
+	}}, server, cipher, local, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SyncOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("preservation called %d times in one sync", calls)
+	}
+	if c, _ := state.LoadConflict(scope); c == nil {
+		t.Fatal("newer remote conflict was silently overwritten")
+	}
+	if local.snapshotCount != 0 {
+		t.Fatal("local data was replaced")
+	}
+}
+
+func TestClientAuthorityPausesOnUnexpectedLargeDeletion(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	server, state, local := newMemBlobSyncServer(), newMemStateStore(), newSQLiteLocalAdapter(t)
+	seedHousehold(t, local.db)
+	localJSON, err := local.ExportRedactedJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataset, err := store.Import(localJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 40; i++ {
+		dataset.Transactions = append(dataset.Transactions, domain.Transaction{ID: fmt.Sprintf("server-%d", i), AccountID: "acc-1"})
+	}
+	serverJSON, err := store.Export(dataset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflict := StoredConflict{Checkpoint: conflictcheckpoint.Checkpoint{ID: "conflict", Scope: scope, State: conflictcheckpoint.StateKept}, LocalJSON: localJSON, ServerJSON: serverJSON}
+	if err := state.SaveConflict(conflict); err != nil {
+		t.Fatal(err)
+	}
+	archived := false
+	engine, err := New(Config{Scope: scope, DeviceID: "local", PreserveConflict: func(context.Context, StoredConflict, []byte) error { archived = true; return nil }}, server, &fakeCipher{}, local, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SyncOnce(context.Background()); err == nil {
+		t.Fatal("large deletion was accepted")
+	}
+	if archived || server.head[scope.WorkspaceID] != 0 {
+		t.Fatal("destructive replacement proceeded")
+	}
+	if c, _ := state.LoadConflict(scope); c == nil {
+		t.Fatal("conflict was discarded")
+	}
+}
+
 func newMemBlobSyncServer() *memBlobSyncServer {
 	return &memBlobSyncServer{
 		changes:    map[string][]backendrpc.BlobChange{},
@@ -449,11 +795,24 @@ func TestV2TrueConflictCheckpointAndResolutions(t *testing.T) {
 
 			switch mode {
 			case "keep-local":
+				// Edits made after the checkpoint must not be rolled back when
+				// the user chooses to keep this device's data.
+				later := captureDelta(t, localB.db, func() {
+					if err := localB.db.PutTransaction(domain.Transaction{
+						ID: "tx-1", AccountID: "acc-1", CategoryID: "cat-1",
+						Date: now, Amount: money.New(-6600, "USD"), Payee: "Later local edit", Desc: "Later local edit",
+					}); err != nil {
+						t.Fatal(err)
+					}
+				})
+				if err := engB.EnqueueRecords("chg-after-conflict", later); err != nil {
+					t.Fatal(err)
+				}
 				if err := engB.ResolveKeepLocal(context.Background()); err != nil {
 					t.Fatal(err)
 				}
 				tx1, ok, _ := localB.db.GetTransaction("tx-1")
-				if !ok || tx1.Payee != "Local Merchant B" {
+				if !ok || tx1.Payee != "Later local edit" {
 					t.Fatalf("keep-local tx-1 = %+v", tx1)
 				}
 			case "use-server":

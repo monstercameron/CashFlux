@@ -33,6 +33,17 @@ func shouldCheckpointJournal(initialized, forced bool, journalRecords int) bool 
 	return !initialized || forced || journalRecords >= journalCheckpointRecordLimit
 }
 
+// Artifact record changes contain metadata while the file itself is stored in
+// the blob store. A committed snapshot lets the v2 cipher prepare both.
+func syncNeedsArtifactSnapshot(changes []store.RecordChange) bool {
+	for _, change := range changes {
+		if change.Table == "artifacts" {
+			return true
+		}
+	}
+	return false
+}
+
 func datasetSaveGenerationError(workspaceMatches, generationMatches bool) error {
 	if workspaceMatches && !generationMatches {
 		return appstate.ErrStaleDataset
@@ -520,19 +531,39 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				hydratedRecordApp = app
 				hydratedRecordCursor, hydratedRecordRevision = targetCursor, targetRevision
 				publishDurableUndo(targetCursor)
-				inFlight = false
-				if pruneThrough := min(undoCaptureCursor, targetCursor); pruneThrough > 0 {
-					if err := app.Store().PruneChanges(pruneThrough); err != nil {
-						app.Log().Warn("release captured changes", "err", err)
-					}
-				}
 				// Enqueue committed v2 record changes synchronously at the
 				// durable commit boundary before resolving RequestDurable
 				// waiters so neither a subsequent LockSecureThen nor a fast
 				// reload can race with or drop outbox recording.
 				if onLocalDatasetCommitted != nil {
-					onLocalDatasetCommitted(workspace, full, captured, fullDataset)
+					syncFull, syncChanges, syncDataset := full, captured, fullDataset
+					if !syncFull && syncNeedsArtifactSnapshot(captured) {
+						if mirrorErr != nil {
+							forceVersion++
+							fail(fmt.Errorf("prepare committed attachment snapshot: %w", mirrorErr))
+							return
+						}
+						var syncErr error
+						syncDataset, syncErr = undosnap.ToJSON(mirror)
+						if syncErr != nil {
+							forceVersion++
+							fail(fmt.Errorf("prepare committed attachment snapshot: %w", syncErr))
+							return
+						}
+						syncFull, syncChanges = true, nil
+					}
+					if err := onLocalDatasetCommitted(workspace, syncFull, syncChanges, syncDataset); err != nil {
+						forceVersion++ // retry from a complete committed snapshot
+						fail(fmt.Errorf("queue committed changes for sync: %w", err))
+						return
+					}
 				}
+				if pruneThrough := min(undoCaptureCursor, targetCursor); pruneThrough > 0 {
+					if err := app.Store().PruneChanges(pruneThrough); err != nil {
+						app.Log().Warn("release captured changes", "err", err)
+					}
+				}
+				inFlight = false
 				completeWaiters(targetRevision, targetCursor, nil)
 				// The legacy sync protocol still needs a portable full JSON snapshot.
 				// Assemble from committed records, never from newer live SQL rows.
@@ -563,7 +594,7 @@ var committedPushJob uint64
 // onLocalDatasetCommitted is wired by the v2 sync adapter so committed record
 // transitions enter the durable v2 outbox synchronously at the IndexedDB commit
 // boundary with zero 10ms window where a fast reload could lose dirty state.
-var onLocalDatasetCommitted func(workspace string, full bool, changes []store.RecordChange, fullDataset []byte)
+var onLocalDatasetCommitted func(workspace string, full bool, changes []store.RecordChange, fullDataset []byte) error
 
 func scheduleCommittedDatasetPush(snapshot history.Snapshot, generation string, push func([]byte, time.Time)) {
 	committedPushJob++

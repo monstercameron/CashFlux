@@ -373,6 +373,7 @@ type settingsRightProps struct {
 	// OnExportSQLite/OnImportSQLite move the whole household as a real SQLite
 	// database file — the export for when the destination is not this app.
 	OnExportSQLite  func()
+	OnRecoverSQLite func()
 	OnImportSQLite  func()
 	OnBackupAll     func() // C297: full multi-workspace backup, also in the palette
 	OnImportJSON    func()
@@ -1017,6 +1018,7 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 				Description: uistate.T("data1.sqliteDesc"),
 				Action: Fragment(
 					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportSQLite"), OnClick: p.OnExportSQLite}),
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.recoverSQLite"), OnClick: p.OnRecoverSQLite}),
 					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.importSQLite"), OnClick: p.OnImportSQLite}),
 				),
 			}),
@@ -1120,6 +1122,7 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 			dataHealthSection(),
 			checkpointsSection(),
 		),
+		syncConflictArchivesSection(),
 		workspacesSection(p.Bump),
 		dangerCard,
 	)

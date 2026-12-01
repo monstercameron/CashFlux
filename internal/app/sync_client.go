@@ -24,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backoff"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/rpcworker"
@@ -168,10 +169,11 @@ const syncStateLockedDifferentPasscode = "locked-different-passcode"
 const lockedDifferentPasscodeMessage = "The server copy is locked with a different passcode"
 
 type syncStatus struct {
-	State        string `json:"state"`
-	Pending      int    `json:"pending,omitempty"`
-	LastSyncedAt string `json:"lastSyncedAt,omitempty"`
-	Message      string `json:"message,omitempty"`
+	State          string `json:"state"`
+	LegacyConflict bool   `json:"legacyConflict,omitempty"`
+	Pending        int    `json:"pending,omitempty"`
+	LastSyncedAt   string `json:"lastSyncedAt,omitempty"`
+	Message        string `json:"message,omitempty"`
 	// AuthFailed is true when the server explicitly rejected the current
 	// credentials (gRPC Unauthenticated), as opposed to a network/availability
 	// failure. Settings' Cloud pane uses this to stop showing "Sign out" (which
@@ -1178,7 +1180,7 @@ func flushBackendSyncQueue() {
 			return
 		}
 		setSyncStatus(syncStatus{State: "syncing", Pending: len(queue)})
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		for _, item := range queue {
 			if syncApplyPaused {
@@ -1247,7 +1249,11 @@ func flushBackendSyncQueue() {
 				setSyncStatus(syncStatus{State: "error", Pending: pendingSyncCount(), Message: uistate.T("cloud1.localDataUnavailable")})
 				return
 			}
-			complete, err := app.CompleteArtifactSnapshot([]byte(item.Dataset))
+			var resolveArtifact func(domain.Artifact) ([]byte, error)
+			if scope, ok := currentV2Scope(); ok && scope.WorkspaceID == item.WorkspaceID && syncstate.PushableEntry(scopedEntry(item), scope.AccountID) {
+				resolveArtifact = syncArtifactResolver(ctx, app, scope)
+			}
+			complete, err := app.CompleteArtifactSnapshotWithResolver([]byte(item.Dataset), resolveArtifact)
 			if err != nil {
 				item.LastAttemptError = err.Error()
 				upsertQueuedSyncMutation(item)
@@ -1301,27 +1307,14 @@ func flushBackendSyncQueue() {
 				logSyncError("backend sync push failed", err)
 				return
 			}
-			// A rejection is a conflict, full stop (SV0.1). This used to retry
-			// with Force:true when the winning server row was last written by
-			// this device ID — but a device ID is per BROWSER, shared by every
-			// tab and every account that signs in here, so "our device wrote
-			// it" never proved "our account's current edit may overwrite it".
-			// The retry bypassed every server check on exactly the evidence
-			// the 2026-08-19 incident showed cannot be trusted. The only Force
-			// path left is the explicit, user-confirmed unreadable-copy replacement
-			// (ReplaceServerCopyWithThisDevice);
-			// everything else goes through the conflict path below, where the
-			// local edit is backed up and the user decides.
+			// Preserve both copies and retry the current client with a checked
+			// server version. Never remove the queued edit or pull over the live
+			// client merely because the server rejected an older version.
 			if !resp.Accepted {
-				saveConflictBackup(item)
-				removeQueuedSyncMutationFor(item.UserID, item.WorkspaceID, item.Hash)
-				setSyncStatus(syncStatus{State: "conflict", Pending: pendingSyncCount(), Message: "newer server snapshot available"})
-				uistate.PostNotice(uistate.T("sync.conflictBackedUp"), false)
-				if app := appstate.Default; app != nil {
-					app.Log().Warn("backend sync push rejected; local edit backed up, newer server snapshot pulled",
-						"workspace", item.WorkspaceID, "reason", resp.Reason)
+				if err := reconcileLegacyClientConflict(ctx, pr, item); err != nil {
+					setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: err.Error()})
+					logSyncError("client-first sync paused", err)
 				}
-				pullActiveWorkspaceFromBackend(true)
 				return
 			}
 			// Accepted: only now is it safe to drop the local mutation from the queue.
@@ -1891,6 +1884,54 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 				return
 			}
 			localIsUsers = false
+		}
+		// An established household on this device is authoritative. A newer
+		// legacy server timestamp must not replace it; resolve any divergence
+		// through the same preserved, version-checked client-first path.
+		if localIsUsers {
+			if !cryptobox.IsEnvelope(resp.Dataset) && !datasetEncryptionActive() {
+				meta.LegacyPlaintext, meta.Server = true, currentDatasetServerID()
+				saveSyncMeta(w.ID, meta)
+				if hostedHydrationRequired() || hostedDocument() {
+					markHostedLegacyProtection()
+				} else {
+					requireDatasetEncryption()
+				}
+				return
+			}
+			markHostedHydrationReady()
+			if pendingSyncCount() > 0 {
+				flushBackendSyncQueue()
+			} else if meta.Version != resp.Workspace.Version {
+				item := queuedSyncMutation{UserID: requestedOwner, WorkspaceID: w.ID, Name: w.Name, Color: w.Color, Sort: workspaceSort(r, w.ID), DeviceID: syncDeviceID()}
+				observedVersion := resp.Workspace.Version
+				go func() {
+					syncPushMu.Lock()
+					defer syncPushMu.Unlock()
+					if pendingSyncCount() > 0 {
+						flushBackendSyncQueue()
+						return
+					}
+					if observedVersion > 0 && loadSyncMeta(w.ID).Version >= observedVersion {
+						return
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+					defer cancel()
+					if err := reconcileLegacyClientConflict(ctx, pr, item); err != nil {
+						setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: err.Error()})
+						logSyncError("client-first sync paused", err)
+					}
+				}()
+			} else if app := appstate.Default; app != nil {
+				// A missing queue must not strand edits when the server still has
+				// the version this client last saw. Normal enqueue retains scope
+				// and makes the server's compare-and-swap the final guard.
+				if local, err := app.ExportJSONRedacted(); err == nil && datasetHash(local) != meta.Hash {
+					pushActiveWorkspaceToBackend(local, time.Now().UTC())
+				}
+			}
+			requestV2Sync()
+			return
 		}
 		if !syncstate.ShouldApplyRemote(localUpdatedAt, hasLocalMeta, localIsUsers, remoteUpdatedAt, true) {
 			if !cryptobox.IsEnvelope(resp.Dataset) && !datasetEncryptionActive() {

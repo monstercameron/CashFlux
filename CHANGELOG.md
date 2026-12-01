@@ -6,9 +6,18 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Fixed
+- Keeping this device's copy after a sync conflict now uses its current data, including edits made since the conflict appeared. Unreadable v2 sync state stops sync instead of being treated as an empty queue or checkpoint.
+- Client-first sync preserves an encrypted local copy and server conflict preview before a version-checked replacement; established local households are not replaced merely because the server is newer. Missing files, unverified ownership, failed preservation, and unexpectedly large deletions pause resolution.
+- V2 full-snapshot changes now prepare attachments and remove device secrets before upload, and hydrate referenced attachments on receipt. Missing local files can be recovered through their verified server reference; unavailable files stop snapshot publication.
+- Attachment record changes sync through the committed full snapshot, so the encrypted sync payload includes their files. A failed durable queue write surfaces an error and retries with a full snapshot.
+- Going offline cancels an in-flight sync request, so local saves do not wait for a network timeout; a reconnect during cancellation schedules another sync.
+- SQLite export can recover a missing attachment from its verified server reference; a separate recovery export preserves the other records and marks unavailable files in the database and import warning.
+
 ### Performance
-- Reuse identical transaction quick-filter scopes and retain ledger summaries when only the saved filter changes.
-- Track revisions per database so sync comparison stores do not invalidate the live page cache.
+- Reuse identical transaction quick-filter scopes when calculating preset counts.
+- Keep transaction ledger indexes and review/duplicate summaries cached when only the saved transaction filter changes; the filter still advances the save and sync revision.
+- Track revisions per database so temporary sync comparison databases do not invalidate live page caches or trigger unrelated saves.
 
 ### Added
 - Redesigned the **Accounts** page (`/accounts`) with account-type archetypes, reload-persistent sorting, and shared two-gap spacing (`--gap-panel: 16px` / `--gap-item: 10px`) with zero hardcoded hex colors (`internal/accountview/hero_model.go`, `archetype.go`, `sort.go`, `internal/i18n/en_accounts_glance.go`, `internal/uistate/accountspage.go`, `internal/screens/accounts_tiles.go`, `accounts_row.go`, `internal/styles/rules_accountspolish.go`):

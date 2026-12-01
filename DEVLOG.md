@@ -1,7 +1,15 @@
-## 2026-11-30 — Transaction filters and store revisions
+## 2026-11-30 — Sync safety, SQLite recovery, and transaction filters (in progress)
 
-- Reused identical quick-filter evaluations and cached ledger summaries across filter-only changes. Store revisions are scoped to each database.
-- The 3,300-row native preset benchmark median fell from about 914 µs to 322 µs. Sample-only browser timings were inconclusive.
+- Keep-local conflict resolution now captures the live dataset rather than reapplying the older conflict snapshot; malformed v2 cursor, queue, and conflict data fail closed.
+- V2 compacted and queued full snapshots prepare/hydrate the nested dataset; missing local attachment bytes may be recovered through a verified server reference, otherwise snapshot publication stops. Artifact record changes now queue the committed full snapshot so file bytes follow the snapshot attachment path; a two-browser encrypted-file regression passed on the latest build.
+- Client-first conflict handling saves encrypted, workspace-scoped copies before retrying against the server's exact version. The legacy pull and rejected-push routes retain the local household, and unreadable state or failed preservation leaves the queue intact. A two-browser conflict test passed with the client edit visible and the competing server edit in the downloaded preview. A confirmation dialog in the test initially blocked navigation; the test now closes it explicitly.
+- SQLite exports attempt verified server-file recovery. The explicit recovery export retains records and a missing-file manifest without claiming a complete backup; imports warn about that manifest.
+- Identical preset filter scopes reuse their evaluation when no conversion-error observer is present. On the 3,300-row native benchmark, median time fell from about 914 µs to 322 µs; this is not a browser page timing.
+- Added a conservative content revision that advances for every mutation except the transaction-filter KV, which still advances the ordinary persistence revision. Transaction ledger indexes and duplicate/review summaries now use that content revision. A sample-only Edge run (one warmup, three samples) measured the combined search/date-filter sequence at 1,533 ms before and 1,463 ms after; the small difference and concurrent work make a speedup inconclusive. The dashboard period-step medians were 268 ms and 329 ms, respectively. Both runs used a modified benchmark that verifies the seeded sample by a known sample item because the banner did not appear; neither used household data.
+- Revisions are now per store: mutations to a temporary sync comparison database no longer advance the live household's revision. A test also verifies that a failed sync-queue write remains unacknowledged and retries using a full committed snapshot.
+- Going offline now cancels an in-flight network cycle so its sync lock is released for local changes. Tests cover queuing the offline edit and reconnecting while cancellation is still in progress.
+- A fresh test account intermittently displayed the existing recovery banner after the fixture erased sample data. The original build reproduced the same unchained-journal recovery on a clean test account; the saved recovery record was retained. This separate startup issue remains open.
+- These changes are under test in an isolated source copy. Deployment and recovery of the current household remain outstanding.
 
 ## 2026-11-28 — Pages stopped scrolling (v1.19.152)
 

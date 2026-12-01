@@ -12,11 +12,12 @@ import (
 )
 
 func TestDataTabUsesSharedHeroCardsAndPreservesContracts(t *testing.T) {
-	backupCalls, wipeCalls, sqliteExportCalls := 0, 0, 0
+	backupCalls, wipeCalls, sqliteExportCalls, recoveryCalls := 0, 0, 0, 0
 	props := settingsRightProps{
-		OnBackupAll:    func() { backupCalls++ },
-		OnWipe:         func() { wipeCalls++ },
-		OnExportSQLite: func() { sqliteExportCalls++ },
+		OnBackupAll:     func() { backupCalls++ },
+		OnWipe:          func() { wipeCalls++ },
+		OnExportSQLite:  func() { sqliteExportCalls++ },
+		OnRecoverSQLite: func() { recoveryCalls++ },
 	}
 	f := cloudTestFixture(t, uic.CreateElement(settingsDataPane, props))
 
@@ -46,8 +47,9 @@ func TestDataTabUsesSharedHeroCardsAndPreservesContracts(t *testing.T) {
 	}
 	clickByLabel(uistate.T("settings.backupAll"))
 	clickByLabel(uistate.T("settings.exportSQLite"))
+	clickByLabel(uistate.T("settings.recoverSQLite"))
 	clickByLabel(uistate.T("settings.wipe"))
-	if backupCalls != 1 || sqliteExportCalls != 1 || wipeCalls != 1 {
-		t.Fatalf("callbacks = (backup:%d, sqlite:%d, wipe:%d), want (1, 1, 1)", backupCalls, sqliteExportCalls, wipeCalls)
+	if backupCalls != 1 || sqliteExportCalls != 1 || recoveryCalls != 1 || wipeCalls != 1 {
+		t.Fatalf("callbacks = (backup:%d, sqlite:%d, recovery:%d, wipe:%d), want (1, 1, 1, 1)", backupCalls, sqliteExportCalls, recoveryCalls, wipeCalls)
 	}
 }

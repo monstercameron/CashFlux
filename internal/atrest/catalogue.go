@@ -55,6 +55,8 @@ var catalogue = []Entry{
 	{"checkpoint-data:", MustEncrypt, "Contains a complete household snapshot."},
 	{"sync-queue", MustEncrypt, "Queued changes contain household data and account linkage."},
 	{"sync-conflict:", MustEncrypt, "Conflicts retain the rejected household dataset."},
+	{"v2:archive-index:", MustEncrypt, "Conflict archive metadata identifies a household and its sync history."},
+	{"v2:archive-data:", MustEncrypt, "Conflict archives contain financial datasets and attachments."},
 	{"quarantine:", MustEncrypt, "Unreadable source bytes may contain plaintext financial data."},
 	{"workspaces", MustEncrypt, "Workspace names and membership reveal household identity."},
 	{"ws-data:", MustEncrypt, "Workspace bundles can contain the complete dataset and filters."},

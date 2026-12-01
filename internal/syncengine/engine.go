@@ -90,6 +90,15 @@ type Config struct {
 	NewID            func() string
 	Logger           *slog.Logger
 	OnStatus         func(StatusSnapshot)
+	// PreserveConflict enables client-authoritative resolution only when the
+	// caller has durably preserved both copies and validated the current client
+	// snapshot. An error leaves the conflict and outbox untouched.
+	PreserveConflict func(context.Context, StoredConflict, []byte) error
+	// LocalRevision detects edits made while conflict copies are being saved.
+	LocalRevision func() uint64
+	// HasLocalDataset distinguishes an established local household from an
+	// empty first-run client when bootstrapping a server snapshot.
+	HasLocalDataset func() bool
 }
 
 // Engine is the single serialized v2 BlobSync coordinator for one workspace
@@ -108,9 +117,11 @@ type Engine struct {
 	running             bool
 	pendingRun          bool
 	offline             bool
+	runningCancel       context.CancelFunc
 	consecutiveFailures int
 	status              StatusSnapshot
 	deviceCounter       uint64
+	resolvingClient     bool // protected by opMu
 }
 
 // New constructs a validated v2 sync Engine.
@@ -186,11 +197,11 @@ func (e *Engine) EnqueueRecords(changeID string, changes []store.RecordChange) e
 
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
-		return err
+		return e.recordStateReadFailure(err)
 	}
 	outbox, err := e.state.LoadOutbox()
 	if err != nil {
-		return err
+		return e.recordStateReadFailure(err)
 	}
 	entry := OutboxEntry{
 		ChangeID:    changeID,
@@ -225,11 +236,11 @@ func (e *Engine) EnqueueSnapshot(changeID string, snapshotJSON []byte) error {
 
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
-		return err
+		return e.recordStateReadFailure(err)
 	}
 	outbox, err := e.state.LoadOutbox()
 	if err != nil {
-		return err
+		return e.recordStateReadFailure(err)
 	}
 	entry := OutboxEntry{
 		ChangeID:     changeID,
@@ -259,7 +270,11 @@ func (e *Engine) NotifyOffline() {
 	e.runMu.Lock()
 	e.offline = true
 	cur := e.status
+	cancel := e.runningCancel
 	e.runMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	cur.Phase = syncstate.PhaseOffline
 	e.setStatus(cur, false)
 }
@@ -297,20 +312,29 @@ func (e *Engine) RequestSync(ctx context.Context) error {
 	}
 	e.running = true
 	e.pendingRun = false
+	runCtx, cancel := context.WithCancel(ctx)
+	e.runningCancel = cancel
 	e.runMu.Unlock()
 
 	defer func() {
+		cancel()
 		e.runMu.Lock()
 		e.running = false
+		e.runningCancel = nil
 		e.runMu.Unlock()
 	}()
 
 	var lastErr error
 	for {
-		lastErr = e.SyncOnce(ctx)
+		lastErr = e.SyncOnce(runCtx)
 		e.runMu.Lock()
-		again := e.pendingRun && ctx.Err() == nil && lastErr == nil
+		again := e.pendingRun && ctx.Err() == nil && (lastErr == nil || (errors.Is(lastErr, context.Canceled) && !e.offline))
 		e.pendingRun = false
+		if again && runCtx.Err() != nil {
+			cancel()
+			runCtx, cancel = context.WithCancel(ctx)
+			e.runningCancel = cancel
+		}
 		e.runMu.Unlock()
 		if !again {
 			return lastErr
@@ -333,13 +357,13 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 
 	outbox, err := e.state.LoadOutbox()
 	if err != nil {
-		return err
+		return e.recordStateReadFailure(err)
 	}
 	pending := len(OutboxForScope(outbox, e.cfg.Scope))
 
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
-		return err
+		return e.recordStateReadFailure(err)
 	}
 	if cursor.ServerID == "" {
 		cursor.ServerID = e.cfg.Scope.ServerID
@@ -350,9 +374,12 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 	// Never clobber an unresolved conflict with background sync.
 	existingConflict, err := e.state.LoadConflict(e.cfg.Scope)
 	if err != nil {
-		return err
+		return e.recordStateReadFailure(err)
 	}
 	if existingConflict != nil && existingConflict.Checkpoint.State == conflictcheckpoint.StateKept {
+		if e.cfg.PreserveConflict != nil && !e.resolvingClient && !isOffline && e.cipher.Ready() == nil {
+			return e.resolveClientConflictLocked(ctx, *existingConflict)
+		}
 		e.setStatus(StatusSnapshot{
 			Phase:      syncstate.PhaseConflict,
 			Pending:    pending,
@@ -395,7 +422,12 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 	}
 
 	// If pull created a conflict checkpoint, stop before pushing.
-	if conflict, loadErr := e.state.LoadConflict(e.cfg.Scope); loadErr == nil && conflict != nil && conflict.Checkpoint.State == conflictcheckpoint.StateKept {
+	if conflict, loadErr := e.state.LoadConflict(e.cfg.Scope); loadErr != nil {
+		return e.recordStateReadFailure(loadErr)
+	} else if conflict != nil && conflict.Checkpoint.State == conflictcheckpoint.StateKept {
+		if e.cfg.PreserveConflict != nil && !e.resolvingClient {
+			return e.resolveClientConflictLocked(ctx, *conflict)
+		}
 		return nil
 	}
 
@@ -431,10 +463,63 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 	return nil
 }
 
+// resolveClientConflictLocked only publishes the live client after an explicit
+// preservation callback succeeds. A recursive sync may discover a newer remote
+// conflict; resolvingClient leaves that conflict intact for the next cycle.
+func (e *Engine) resolveClientConflictLocked(ctx context.Context, conflict StoredConflict) error {
+	var localRevision uint64
+	if e.cfg.LocalRevision != nil {
+		localRevision = e.cfg.LocalRevision()
+	}
+	localJSON, err := e.local.ExportRedactedJSON()
+	if err == nil {
+		_, err = store.Import(localJSON)
+	}
+	if err == nil {
+		_, err = store.Import(conflict.ServerJSON)
+	}
+	if err == nil {
+		err = CheckDestructiveGuard(conflict.ServerJSON, localJSON, false)
+	}
+	if err == nil {
+		err = e.cfg.PreserveConflict(ctx, conflict, localJSON)
+	}
+	if err == nil && e.cfg.LocalRevision != nil && e.cfg.LocalRevision() != localRevision {
+		err = errors.New("client data changed while protecting copies; retry with the latest data")
+	}
+	if err != nil {
+		status := e.Status()
+		status.Phase = syncstate.PhaseConflict
+		status.ConflictID = conflict.Checkpoint.ID
+		status.Message = "Client sync is paused while its conflict copies are protected: " + err.Error()
+		e.setStatus(status, true)
+		return err
+	}
+	e.resolvingClient = true
+	defer func() { e.resolvingClient = false }()
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq)
+}
+
+// Preserve the last known pending count when protected sync state cannot be
+// read. Reporting zero or synced would hide work that has not been recovered.
+func (e *Engine) recordStateReadFailure(err error) error {
+	status := e.Status()
+	status.Phase = syncstate.PhaseError
+	status.Message = err.Error()
+	e.setStatus(status, true)
+	return err
+}
+
 func (e *Engine) recordFailureLocked(cursor WorkspaceCursor, err error) error {
 	outbox, _ := e.state.LoadOutbox()
 	pending := len(OutboxForScope(outbox, e.cfg.Scope))
 	phase := classifySyncError(err)
+	e.runMu.Lock()
+	isOffline := e.offline
+	e.runMu.Unlock()
+	if isOffline && errors.Is(err, context.Canceled) {
+		phase = syncstate.PhaseOffline
+	}
 
 	var nextRetry time.Time
 	if phase == syncstate.PhaseError || phase == syncstate.PhaseOffline {
@@ -525,6 +610,13 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			if err != nil {
 				return err
 			}
+			if !localDirty && cursor.AppliedSeq == 0 && e.cfg.PreserveConflict != nil && e.cfg.HasLocalDataset != nil && e.cfg.HasLocalDataset() {
+				localJSON, exportErr := e.local.ExportRedactedJSON()
+				if exportErr != nil {
+					return fmt.Errorf("inspect existing local dataset: %w", exportErr)
+				}
+				localDirty = HashBytes(localJSON) != HashBytes(serverJSON)
+			}
 			if localDirty {
 				return e.enterConflictLocked(*cursor, serverJSON, head, nil, localPending)
 			}
@@ -561,6 +653,15 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		// All new log entries were our own already-applied changes.
 		cursor.AppliedSeq = head
 		return e.state.SaveCursor(*cursor)
+	}
+	// A populated local client with no cursor must not silently apply an
+	// unbased remote log merely because its outbox happens to be empty.
+	if cursor.AppliedSeq == 0 && !localDirty && e.cfg.PreserveConflict != nil && e.cfg.HasLocalDataset != nil && e.cfg.HasLocalDataset() {
+		serverJSON, err := e.buildServerPreviewLocked(ctx, cursor, remoteBatches)
+		if err != nil {
+			return err
+		}
+		return e.enterConflictLocked(*cursor, serverJSON, head, nil, localPending)
 	}
 
 	rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
@@ -911,9 +1012,8 @@ func (e *Engine) maybeUploadSnapshotLocked(ctx context.Context, cursor *Workspac
 	return nil
 }
 
-// ResolveKeepLocal resolves an active conflict by keeping this device's copy,
-// ensuring it is live-applied locally, appending a superseding v2 snapshot
-// batch, and syncing cleanly.
+// ResolveKeepLocal resolves an active conflict using the current live copy, not
+// the potentially older copy captured when the conflict was first detected.
 func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	e.opMu.Lock()
 	defer e.opMu.Unlock()
@@ -928,10 +1028,11 @@ func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	if err := e.cipher.Ready(); err != nil {
 		return err
 	}
-	if err := e.local.ApplyRemoteSnapshot(conflict.LocalJSON); err != nil {
-		return fmt.Errorf("apply local conflict copy: %w", err)
+	localJSON, err := e.local.ExportRedactedJSON()
+	if err != nil {
+		return fmt.Errorf("export current local dataset: %w", err)
 	}
-	return e.commitResolvedDatasetLocked(ctx, conflict.LocalJSON, conflict.ServerHeadSeq)
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq)
 }
 
 // ResolveUseServer resolves an active conflict by live-applying the server copy

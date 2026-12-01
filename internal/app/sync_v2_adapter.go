@@ -136,11 +136,23 @@ func (c v2WebCryptoCipher) Encrypt(ctx context.Context, plain []byte) ([]byte, e
 	if err := c.Ready(); err != nil {
 		return nil, err
 	}
-	// If plain is a full dataset JSON (not a ChangeBatch), offload binary
-	// attachments incrementally via BlobService and strip device secrets.
+	// Full snapshots need the committed artifact bytes before offloading them.
+	// Otherwise a record whose bytes only exist in IndexedDB can be published as
+	// a fileless snapshot even though its local metadata looks complete.
 	if looksLikeFullDatasetJSON(plain) {
-		pr := uistate.LoadPrefs().Normalize()
-		return prepareBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, plain)
+		return c.prepareSnapshot(ctx, plain)
+	}
+	plain, err := mapV2SnapshotBatch(plain, func(snapshot []byte) ([]byte, error) {
+		// Snapshot batches use the same attachment and device-secret policy as
+		// compacted snapshots. The outer batch is encrypted separately below.
+		prepared, err := c.prepareSnapshot(ctx, snapshot)
+		if err != nil {
+			return nil, err
+		}
+		return decryptEnvelopeSync(prepared, activePasscode)
+	})
+	if err != nil {
+		return nil, err
 	}
 	env, err := encryptDatasetSync(plain, activePasscode)
 	if err != nil {
@@ -150,6 +162,25 @@ func (c v2WebCryptoCipher) Encrypt(ctx context.Context, plain []byte) ([]byte, e
 		return nil, errSyncEncryptEmpty
 	}
 	return env, nil
+}
+
+func (c v2WebCryptoCipher) prepareSnapshot(ctx context.Context, data []byte) ([]byte, error) {
+	scope, ok := currentV2Scope()
+	app := appstate.Default
+	if !ok || scope.WorkspaceID != c.workspaceID || app == nil || tabSuperseded() {
+		return nil, errors.New("sync snapshot: active workspace changed")
+	}
+	complete, err := app.CompleteArtifactSnapshotWithResolver(data, syncArtifactResolver(ctx, app, scope))
+	if err != nil {
+		return nil, fmt.Errorf("sync snapshot: %w", err)
+	}
+	pr := uistate.LoadPrefs().Normalize()
+	prepared, err := prepareBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, complete)
+	current, valid := currentV2Scope()
+	if !valid || !current.Same(scope) || appstate.Default != app || tabSuperseded() {
+		return nil, errors.New("sync snapshot: active workspace changed")
+	}
+	return prepared, err
 }
 
 func (c v2WebCryptoCipher) Decrypt(ctx context.Context, ciphertext []byte) ([]byte, error) {
@@ -167,7 +198,27 @@ func (c v2WebCryptoCipher) Decrypt(ctx context.Context, ciphertext []byte) ([]by
 		pr := uistate.LoadPrefs().Normalize()
 		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, plain)
 	}
-	return plain, nil
+	return mapV2SnapshotBatch(plain, func(snapshot []byte) ([]byte, error) {
+		pr := uistate.LoadPrefs().Normalize()
+		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, snapshot)
+	})
+}
+
+// mapV2SnapshotBatch transforms only the nested snapshot; ordinary record
+// batches retain their original bytes and an error never yields a partial batch.
+func mapV2SnapshotBatch(plain []byte, transform func([]byte) ([]byte, error)) ([]byte, error) {
+	batch, err := syncengine.DecodeChangeBatch(plain)
+	if err != nil {
+		return nil, err
+	}
+	if batch.Kind != syncengine.BatchKindSnapshot {
+		return plain, nil
+	}
+	batch.SnapshotJSON, err = transform(batch.SnapshotJSON)
+	if err != nil {
+		return nil, err
+	}
+	return batch.Encode()
 }
 
 func looksLikeFullDatasetJSON(raw []byte) bool {
@@ -315,6 +366,24 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 // checkpoints in CashFlux's encrypted browserstore.
 type v2BrowserStateStore struct{}
 
+// V2 state transitions must not acknowledge a write while it is merely queued
+// in the browser cache. These functions run on sync goroutines; IndexedDB's
+// completion callback runs outside its serial writer.
+var v2SecureWrite = browserstore.SetSecure
+var v2SecureRemove = browserstore.RemoveSecure
+
+func awaitV2Write(key, value string) error {
+	done := make(chan error, 1)
+	v2SecureWrite(key, value, func(err error) { done <- err })
+	return <-done
+}
+
+func awaitV2Remove(key string) error {
+	done := make(chan error, 1)
+	v2SecureRemove(key, func(err error) { done <- err })
+	return <-done
+}
+
 func (v2BrowserStateStore) LoadCursor(scope conflictcheckpoint.Scope) (syncengine.WorkspaceCursor, error) {
 	if browserstore.Locked() {
 		return syncengine.WorkspaceCursor{}, atrest.ErrLocked
@@ -329,11 +398,10 @@ func (v2BrowserStateStore) LoadCursor(scope conflictcheckpoint.Scope) (syncengin
 	}
 	var c syncengine.WorkspaceCursor
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
-		return syncengine.WorkspaceCursor{
-			ServerID:    scope.ServerID,
-			AccountID:   scope.AccountID,
-			WorkspaceID: scope.WorkspaceID,
-		}, nil
+		return syncengine.WorkspaceCursor{}, fmt.Errorf("sync cursor is unreadable: %w", err)
+	}
+	if !c.Scope().Same(scope) || c.AppliedSeq < 0 || c.SnapshotSeq < 0 {
+		return syncengine.WorkspaceCursor{}, errors.New("sync cursor has an invalid scope or sequence")
 	}
 	return c, nil
 }
@@ -346,8 +414,7 @@ func (v2BrowserStateStore) SaveCursor(c syncengine.WorkspaceCursor) error {
 	if err != nil {
 		return err
 	}
-	lsSet(v2ScopeKey(v2CursorKeyPrefix, c.Scope()), string(raw))
-	return nil
+	return awaitV2Write(v2ScopeKey(v2CursorKeyPrefix, c.Scope()), string(raw))
 }
 
 func (v2BrowserStateStore) LoadOutbox() ([]syncengine.OutboxEntry, error) {
@@ -360,7 +427,20 @@ func (v2BrowserStateStore) LoadOutbox() ([]syncengine.OutboxEntry, error) {
 	}
 	var out []syncengine.OutboxEntry
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, nil
+		return nil, fmt.Errorf("sync queue is unreadable: %w", err)
+	}
+	if out == nil {
+		return nil, errors.New("sync queue is invalid")
+	}
+	seen := make(map[string]bool, len(out))
+	for _, entry := range out {
+		if entry.ServerID == "" || entry.AccountID == "" || entry.WorkspaceID == "" || seen[entry.ChangeID] {
+			return nil, errors.New("sync queue contains an invalid scope or duplicate change")
+		}
+		if err := entry.ToBatch().Validate(); err != nil {
+			return nil, fmt.Errorf("sync queue contains an invalid change: %w", err)
+		}
+		seen[entry.ChangeID] = true
 	}
 	return out, nil
 }
@@ -370,15 +450,13 @@ func (v2BrowserStateStore) SaveOutbox(entries []syncengine.OutboxEntry) error {
 		return atrest.ErrLocked
 	}
 	if len(entries) == 0 {
-		lsRemove(v2OutboxStoreKey)
-		return nil
+		return awaitV2Remove(v2OutboxStoreKey)
 	}
 	raw, err := json.Marshal(entries)
 	if err != nil {
 		return err
 	}
-	lsSet(v2OutboxStoreKey, string(raw))
-	return nil
+	return awaitV2Write(v2OutboxStoreKey, string(raw))
 }
 
 func (v2BrowserStateStore) LoadConflict(scope conflictcheckpoint.Scope) (*syncengine.StoredConflict, error) {
@@ -391,7 +469,10 @@ func (v2BrowserStateStore) LoadConflict(scope conflictcheckpoint.Scope) (*syncen
 	}
 	var c syncengine.StoredConflict
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
-		return nil, nil
+		return nil, fmt.Errorf("sync conflict is unreadable: %w", err)
+	}
+	if !c.Checkpoint.Scope.Same(scope) || c.Checkpoint.ID == "" || c.Checkpoint.State != conflictcheckpoint.StateKept || c.ServerHeadSeq < 0 || !json.Valid(c.LocalJSON) || !json.Valid(c.ServerJSON) {
+		return nil, errors.New("sync conflict has invalid scope or contents")
 	}
 	return &c, nil
 }
@@ -404,16 +485,14 @@ func (v2BrowserStateStore) SaveConflict(c syncengine.StoredConflict) error {
 	if err != nil {
 		return err
 	}
-	lsSet(v2ScopeKey(v2ConflictKeyPrefix, c.Checkpoint.Scope), string(raw))
-	return nil
+	return awaitV2Write(v2ScopeKey(v2ConflictKeyPrefix, c.Checkpoint.Scope), string(raw))
 }
 
 func (v2BrowserStateStore) ClearConflict(scope conflictcheckpoint.Scope) error {
 	if browserstore.Locked() {
 		return atrest.ErrLocked
 	}
-	lsRemove(v2ScopeKey(v2ConflictKeyPrefix, scope))
-	return nil
+	return awaitV2Remove(v2ScopeKey(v2ConflictKeyPrefix, scope))
 }
 
 func activeV2Conflict() *syncengine.StoredConflict {
@@ -453,11 +532,19 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 		return v2SyncCoord.engine, true
 	}
 	eng, err := syncengine.New(syncengine.Config{
-		Scope:       scope,
-		DeviceID:    syncDeviceID(),
-		DeviceLabel: "This browser",
-		NewID:       id.New,
-		OnStatus:    publishV2SyncStatus,
+		Scope:            scope,
+		DeviceID:         syncDeviceID(),
+		DeviceLabel:      "This browser",
+		NewID:            id.New,
+		OnStatus:         publishV2SyncStatus,
+		PreserveConflict: preserveV2Conflict,
+		HasLocalDataset:  func() bool { return hadLocalDataset && !uistate.SampleActive() },
+		LocalRevision: func() uint64 {
+			if app := appstate.Default; app != nil {
+				return app.Rev()
+			}
+			return ^uint64(0)
+		},
 	}, v2WorkerTransport{}, v2WebCryptoCipher{workspaceID: scope.WorkspaceID}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
 	if err != nil {
 		return nil, false
@@ -479,14 +566,20 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 	} else {
 		next.LastSyncedAt = cur.LastSyncedAt
 	}
-	if snap.Phase == syncstate.PhaseSynced {
-		noteSyncActivity()
-	}
 	// A queued upload that only the user can place (C696) outlives any cycle of
 	// this engine, which never reads that queue. Reporting the cycle's result
 	// over it would say "Synced" while that work is still stranded.
 	if uploadDecision() == syncstate.UploadRebind {
 		next.State, next.Message, next.Pending = syncStateRebind, uistate.T("sync.rebindReason"), pendingSyncCount()
+	}
+	if next.State == string(syncstate.PhaseSynced) && pendingSyncCount() > 0 {
+		next.State, next.Pending = "syncing", pendingSyncCount()
+	}
+	if cur.LegacyConflict && cur.State == "conflict" && snap.Phase == syncstate.PhaseSynced && next.State != syncStateRebind {
+		next.State, next.Message, next.Pending, next.LegacyConflict = cur.State, cur.Message, pendingSyncCount(), true
+	}
+	if next.State == string(syncstate.PhaseSynced) {
+		noteSyncActivity()
 	}
 	setSyncStatus(next)
 	if snap.Phase == syncstate.PhaseError && !snap.NextRetryAt.IsZero() {
@@ -519,34 +612,35 @@ func cancelV2Retry() {
 	v2SyncCoord.mu.Unlock()
 }
 
-func enqueueLocalCommitForV2Sync(workspace string, full bool, changes []store.RecordChange, fullDataset []byte) {
+func enqueueLocalCommitForV2Sync(workspace string, full bool, changes []store.RecordChange, fullDataset []byte) error {
 	if browserstore.Locked() || syncApplyPaused {
-		return
+		return nil
 	}
 	eng, ok := ensureV2Engine()
 	if !ok {
-		return
+		return nil
 	}
 	if pushBlockedReason() != "" {
-		return
+		return nil
 	}
 	if workspace != activeWorkspaceID() {
-		return
+		return nil
 	}
 	if len(changes) > 0 {
 		if err := eng.EnqueueRecords(id.New(), changes); err != nil {
 			logSyncError("enqueue v2 record batch failed", err)
-			return
+			return err
 		}
 	} else if full && len(fullDataset) > 0 {
 		if err := eng.EnqueueSnapshot(id.New(), fullDataset); err != nil {
 			logSyncError("enqueue v2 snapshot batch failed", err)
-			return
+			return err
 		}
 	} else {
-		return
+		return nil
 	}
 	requestV2Sync()
+	return nil
 }
 
 func requestV2Sync() {

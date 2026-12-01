@@ -24,6 +24,8 @@ func TestCatalogueClassifiesInventoryAndFailsClosed(t *testing.T) {
 		{"cashflux:checkpoint-data:cp-1", MustEncrypt},
 		{"cashflux:sync-queue", MustEncrypt},
 		{"cashflux:sync-conflict:ws-1", MustEncrypt},
+		{"cashflux:v2:archive-index:server:account:workspace", MustEncrypt},
+		{"cashflux:v2:archive-data:server:account:workspace:id", MustEncrypt},
 		{"cashflux:quarantine:123:reason", MustEncrypt},
 		{"cashflux:workspaces", MustEncrypt},
 		{"cashflux:ws-data:ws-1", MustEncrypt},

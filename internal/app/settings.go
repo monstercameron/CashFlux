@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -35,6 +36,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/screens"
 	"github.com/monstercameron/CashFlux/internal/settingsinput"
+	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -1470,10 +1472,11 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		BaseURL:          baseURLState.Get(),
 		OnBaseURL:        onBaseURL,
 
-		OnExportJSON:   func() { exportJSON(notify) },
-		OnExportCSV:    func() { exportCSV(notify) },
-		OnExportSQLite: func() { exportSQLiteFile(notify) },
-		OnImportSQLite: func() { importSQLiteFile(bump, notify) },
+		OnExportJSON:    func() { exportJSON(notify) },
+		OnExportCSV:     func() { exportCSV(notify) },
+		OnExportSQLite:  func() { exportSQLiteFile(notify) },
+		OnRecoverSQLite: func() { exportSQLiteRecovery(notify) },
+		OnImportSQLite:  func() { importSQLiteFile(bump, notify) },
 		// AC16: confirm before generating — the pack lists account names and balances,
 		// so it deserves a deliberate "yes, make this" moment, not a silent click.
 		OnExportPack: func() {
@@ -1944,7 +1947,13 @@ func exportSQLiteFile(notify func(string, bool)) {
 	// and that thread is also the one painting. Done inline, the page is frozen
 	// for the duration and the click that started it never finishes dispatching.
 	go func() {
-		data, err := app.ExportSQLite()
+		var resolve func(domain.Artifact) ([]byte, error)
+		if scope, ok := currentV2Scope(); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			resolve = syncArtifactResolver(ctx, app, scope)
+		}
+		data, err := app.ExportSQLiteWithResolver(resolve)
 		if err != nil {
 			notify(uistate.T("settings.exportSQLiteErr", err.Error()), true)
 			return
@@ -1954,6 +1963,39 @@ func exportSQLiteFile(notify func(string, bool)) {
 		// export makes, so it resets the backup reminder on the same terms.
 		recordBackupNow()
 		notify(uistate.T("settings.exportedSQLite", "cashflux.sqlite"), false)
+	}()
+}
+
+func exportSQLiteRecovery(notify func(string, bool)) {
+	app := appstate.Default
+	if app == nil {
+		return
+	}
+	go func() {
+		data, missing, err := app.ExportSQLiteRecovery()
+		if err != nil {
+			notify(uistate.T("settings.exportSQLiteErr", err.Error()), true)
+			return
+		}
+		names := make([]string, 0, len(missing))
+		for _, file := range missing {
+			name := file.Name
+			if name == "" {
+				name = file.ID
+			}
+			names = append(names, name)
+		}
+		message := uistate.T("settings.recoverSQLiteComplete")
+		if len(missing) > 0 {
+			message = uistate.T("settings.recoverSQLiteIncomplete", len(missing), strings.Join(names, ", "))
+		}
+		uistate.ConfirmModalLabeled(message, uistate.T("settings.recoverSQLiteConfirm"), false, func(ok bool) {
+			if !ok {
+				return
+			}
+			downloadBytes("cashflux-recovery.sqlite", "application/vnd.sqlite3", data)
+			notify(uistate.T("settings.recoverSQLiteSaved"), len(missing) > 0)
+		})
 	}()
 }
 
@@ -1972,29 +2014,54 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 		if app == nil {
 			return
 		}
-		uistate.ConfirmModalLabeled(
-			uistate.T("settings.importSQLiteConfirm"),
-			uistate.T("settings.importConfirmBtn"),
-			true,
-			func(ok bool) {
-				if !ok {
-					return
+		workspace := activeWorkspaceID()
+		go func() {
+			dataset, err := store.ImportSQLiteFile(data)
+			if err != nil {
+				notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+				return
+			}
+			if appstate.Default != app || activeWorkspaceID() != workspace || tabSuperseded() {
+				notify(uistate.T("settings.importSQLiteWorkspaceChanged"), true)
+				return
+			}
+			message := uistate.T("settings.importSQLiteConfirm")
+			if manifest := dataset.KV[appstate.RecoveryMissingFilesKey]; manifest != "" {
+				var missing []appstate.RecoveryMissingFile
+				if err := json.Unmarshal([]byte(manifest), &missing); err != nil {
+					message += "\n\n" + uistate.T("settings.importRecoveryUnknown")
+				} else {
+					message += "\n\n" + uistate.T("settings.importRecoveryMissing", len(missing))
 				}
-				// Off the click handler, for the same reason as the export:
-				// reading the file opens a second database, snapshots it, and
-				// reloads the live one. Inline, that freezes the page mid-click.
-				go func() {
-					if err := app.ImportSQLite(data); err != nil {
-						notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+			}
+			uistate.ConfirmModalLabeled(
+				message,
+				uistate.T("settings.importConfirmBtn"),
+				true,
+				func(ok bool) {
+					if !ok {
 						return
 					}
-					// A real import means the user is no longer on sample data (L6).
-					uistate.SetSampleActive(false)
-					onChange()
-					notify(uistate.T("settings.importedSQLite"), false)
-				}()
-			},
-		)
+					// Off the click handler, for the same reason as the export:
+					// reading the file opens a second database, snapshots it, and
+					// reloads the live one. Inline, that freezes the page mid-click.
+					go func() {
+						if appstate.Default != app || activeWorkspaceID() != workspace || tabSuperseded() {
+							notify(uistate.T("settings.importSQLiteWorkspaceChanged"), true)
+							return
+						}
+						if err := app.ImportSQLite(data); err != nil {
+							notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+							return
+						}
+						// A real import means the user is no longer on sample data (L6).
+						uistate.SetSampleActive(false)
+						onChange()
+						notify(uistate.T("settings.importedSQLite"), false)
+					}()
+				},
+			)
+		}()
 	})
 }
 
