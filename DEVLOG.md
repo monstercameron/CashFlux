@@ -1,3 +1,7 @@
+## 2026-12-01 — Show protected-data unlock progress
+
+- The protected-data gate displays indeterminate progress and disables repeated actions while opening. An IndexedDB read-batching optimization was withheld because cross-tab invalidations need further work.
+
 ## 2026-12-01 — Prepare v1.19.153
 
 - Prepared the approved client-first sync, SQLite recovery, and performance fixes for the tagged container release. The JSON import change remains deferred pending workspace-safety work.

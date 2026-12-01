@@ -114,10 +114,17 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		card.Call("appendChild", e)
 		return e
 	}
-	add("h1", "cf-protected-title", protectedGateText("enc31.title"))
+	titleText := protectedGateText("enc31.title")
+	if errors.Is(cause, atrest.ErrLocked) {
+		titleText = protectedGateText("enc31.unlockTitle")
+	}
+	title := add("h1", "cf-protected-title", titleText)
 	message := add("p", "cf-applock-msg", protectedGateText("enc31.preserved"))
 	message.Call("setAttribute", "role", "status")
 	message.Call("setAttribute", "aria-live", "polite")
+	progress := add("progress", "cf-protected-progress", "")
+	progress.Call("setAttribute", "aria-label", protectedGateText("enc31.opening"))
+	progress.Get("style").Set("cssText", "display:none;width:100%;height:0.5rem;accent-color:var(--accent,#2e8b57);")
 	input := add("input", "cf-applock-input", "")
 	input.Set("type", "password")
 	input.Call("setAttribute", "aria-label", protectedGateText("enc31.passcode"))
@@ -151,6 +158,28 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		input.Set("disabled", true)
 	}
 	useRecovery, busy, explicitlyUnlocked, finished := false, false, false, false
+	controls := []js.Value{input, unlock, recovery, passkey, repair, help}
+	var disabledBefore []bool
+	setBusy := func(on bool) {
+		busy = on
+		gate.Call("setAttribute", "aria-busy", strconv.FormatBool(on))
+		if on {
+			disabledBefore = make([]bool, len(controls))
+			for i, control := range controls {
+				disabledBefore[i] = control.Get("disabled").Truthy()
+				control.Set("disabled", true)
+			}
+			title.Set("textContent", protectedGateText("enc31.openingTitle"))
+			message.Set("textContent", protectedGateText("enc31.opening"))
+			progress.Get("style").Set("display", "block")
+		} else {
+			for i, control := range controls {
+				control.Set("disabled", disabledBefore[i])
+			}
+			title.Set("textContent", titleText)
+			progress.Get("style").Set("display", "none")
+		}
+	}
 	needsRepair := errors.Is(cause, atrest.ErrMissingDeviceKey)
 	finish := func() {
 		if finished {
@@ -164,7 +193,7 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		}
 	}
 	completed := func(err error) {
-		busy = false
+		setBusy(false)
 		if err != nil {
 			message.Set("textContent", protectedGateText("enc31.failed"))
 			input.Set("value", "")
@@ -194,9 +223,8 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		if unlock.Get("disabled").Bool() {
 			return
 		}
-		busy = true
 		secret := input.Get("value").String()
-		message.Set("textContent", protectedGateText("enc31.opening"))
+		setBusy(true)
 		if pendingChange {
 			go func() { _, _, err := recoverSecureLockTransition(); completed(err) }()
 		} else if legacy {
@@ -215,7 +243,7 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		if busy || explicitlyUnlocked {
 			return
 		}
-		busy = true
+		setBusy(true)
 		unlockWithPasskey(doc, gate, completed)
 	})
 	listen(recovery, "click", func() {
