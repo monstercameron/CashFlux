@@ -293,6 +293,165 @@ func TestClientAuthorityProtectsExistingClientOnFirstPull(t *testing.T) {
 	}
 }
 
+func TestClientAuthorityProtectsEstablishedClientFromServerOnlyChanges(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		for _, archiveFails := range []bool{false, true} {
+			t.Run(fmt.Sprintf("truncated=%t/archive_fails=%t", truncated, archiveFails), func(t *testing.T) {
+				scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+				server, remote, local, state := newMemBlobSyncServer(), newSQLiteLocalAdapter(t), newSQLiteLocalAdapter(t), newMemStateStore()
+				seedHousehold(t, remote.db)
+				seedHousehold(t, local.db)
+				remoteEngine, err := New(Config{Scope: scope, DeviceID: "remote", SnapshotInterval: 1}, server, &fakeCipher{}, remote, newMemStateStore())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := remoteEngine.SyncOnce(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				base := server.head[scope.WorkspaceID]
+				if err := state.SaveCursor(WorkspaceCursor{ServerID: scope.ServerID, AccountID: scope.AccountID, WorkspaceID: scope.WorkspaceID, AppliedSeq: base, SnapshotSeq: base}); err != nil {
+					t.Fatal(err)
+				}
+				changes := captureDelta(t, remote.db, func() {
+					row, ok, err := remote.db.GetTransaction("tx-1")
+					if err != nil || !ok {
+						t.Fatalf("load remote row: %v", err)
+					}
+					row.Desc = "server-only edit"
+					if err := remote.db.PutTransaction(row); err != nil {
+						t.Fatal(err)
+					}
+				})
+				if err := remoteEngine.EnqueueRecords("server-only", changes); err != nil {
+					t.Fatal(err)
+				}
+				if err := remoteEngine.SyncOnce(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				before := server.head[scope.WorkspaceID]
+				if truncated {
+					server.pruneBefore(scope.WorkspaceID, before)
+				}
+				archived := false
+				engine, err := New(Config{Scope: scope, DeviceID: "client", HasLocalDataset: func() bool { return true }, PreserveConflict: func(_ context.Context, conflict StoredConflict, current []byte) error {
+					archived = true
+					if !bytes.Contains(conflict.ServerJSON, []byte("server-only edit")) || bytes.Contains(current, []byte("server-only edit")) {
+						return errors.New("conflict copies are not distinct")
+					}
+					if archiveFails {
+						return errors.New("archive unavailable")
+					}
+					return nil
+				}}, server, &fakeCipher{}, local, state)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = engine.SyncOnce(context.Background())
+				if !archived {
+					t.Fatal("server-only change was not preserved")
+				}
+				if archiveFails != (err != nil) {
+					t.Fatalf("unexpected sync result: %v", err)
+				}
+				row, ok, err := local.db.GetTransaction("tx-1")
+				if err != nil || !ok || row.Desc != "Market" || local.liveApplyCount != 0 || local.snapshotCount != 0 {
+					t.Fatalf("server change replaced client data: %+v %v", row, err)
+				}
+				if archiveFails {
+					if conflict, _ := state.LoadConflict(scope); conflict == nil || server.head[scope.WorkspaceID] != before {
+						t.Fatal("failed preservation changed server or discarded conflict")
+					}
+				} else if server.head[scope.WorkspaceID] <= before {
+					t.Fatal("client snapshot was not published")
+				}
+			})
+		}
+	}
+}
+
+func TestClientAuthorityAcknowledgesIdenticalServerCopiesWithoutRepublishing(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		t.Run(fmt.Sprintf("truncated=%t", truncated), func(t *testing.T) {
+			scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+			server, remote, local, state := newMemBlobSyncServer(), newSQLiteLocalAdapter(t), newSQLiteLocalAdapter(t), newMemStateStore()
+			seedHousehold(t, remote.db)
+			seedHousehold(t, local.db)
+			remoteEngine, err := New(Config{Scope: scope, DeviceID: "remote", SnapshotInterval: 1}, server, &fakeCipher{}, remote, newMemStateStore())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := remoteEngine.SyncOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			base := server.head[scope.WorkspaceID]
+			if err := state.SaveCursor(WorkspaceCursor{ServerID: scope.ServerID, AccountID: scope.AccountID, WorkspaceID: scope.WorkspaceID, AppliedSeq: base, SnapshotSeq: base}); err != nil {
+				t.Fatal(err)
+			}
+			identical, err := remote.ExportRedactedJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := remoteEngine.EnqueueSnapshot("identical", identical); err != nil {
+				t.Fatal(err)
+			}
+			if err := remoteEngine.SyncOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			head := server.head[scope.WorkspaceID]
+			if truncated {
+				server.pruneBefore(scope.WorkspaceID, head)
+			}
+			archived := false
+			engine, err := New(Config{Scope: scope, DeviceID: "client", HasLocalDataset: func() bool { return true }, PreserveConflict: func(context.Context, StoredConflict, []byte) error { archived = true; return nil }}, server, &fakeCipher{}, local, state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := engine.SyncOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			cursor, _ := state.LoadCursor(scope)
+			if archived || server.head[scope.WorkspaceID] != head || cursor.AppliedSeq != head || local.liveApplyCount != 0 || local.snapshotCount != 0 {
+				t.Fatal("identical server copy caused a replacement or republish")
+			}
+		})
+	}
+}
+
+func TestClientComparisonRetriesIfLocalDataChanges(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	local := newSQLiteLocalAdapter(t)
+	seedHousehold(t, local.db)
+	engine, err := New(Config{Scope: scope, DeviceID: "client", LocalRevision: local.db.Rev, SnapshotsEquivalent: func(context.Context, []byte, []byte) (bool, error) {
+		if err := local.db.PutTransaction(domain.Transaction{ID: "late", AccountID: "acc-1", Desc: "new edit"}); err != nil {
+			return false, err
+		}
+		return true, nil
+	}}, newMemBlobSyncServer(), &fakeCipher{}, local, newMemStateStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := engine.compareCurrentClient(context.Background(), []byte(`{"schemaVersion":1}`)); err == nil {
+		t.Fatal("a concurrent edit must prevent acknowledgment")
+	}
+}
+
+func TestClientComparisonDoesNotAcknowledgeAfterCancellation(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
+	local := newSQLiteLocalAdapter(t)
+	seedHousehold(t, local.db)
+	ctx, cancel := context.WithCancel(context.Background())
+	engine, err := New(Config{Scope: scope, DeviceID: "client", SnapshotsEquivalent: func(context.Context, []byte, []byte) (bool, error) {
+		cancel()
+		return true, nil
+	}}, newMemBlobSyncServer(), &fakeCipher{}, local, newMemStateStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := engine.compareCurrentClient(ctx, []byte(`{"schemaVersion":1}`)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("comparison returned %v, want cancellation", err)
+	}
+}
+
 func TestClientAuthorityStopsWhenServerChangesDuringPreservation(t *testing.T) {
 	scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
 	server, state, local := newMemBlobSyncServer(), newMemStateStore(), newSQLiteLocalAdapter(t)

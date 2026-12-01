@@ -96,6 +96,9 @@ type Config struct {
 	PreserveConflict func(context.Context, StoredConflict, []byte) error
 	// LocalRevision detects edits made while conflict copies are being saved.
 	LocalRevision func() uint64
+	// SnapshotsEquivalent compares portable copies whose attachment storage
+	// representation differs, without treating distinct file contents as equal.
+	SnapshotsEquivalent func(context.Context, []byte, []byte) (bool, error)
 	// HasLocalDataset distinguishes an established local household from an
 	// empty first-run client when bootstrapping a server snapshot.
 	HasLocalDataset func() bool
@@ -610,12 +613,23 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			if err != nil {
 				return err
 			}
-			if !localDirty && cursor.AppliedSeq == 0 && e.cfg.PreserveConflict != nil && e.cfg.HasLocalDataset != nil && e.cfg.HasLocalDataset() {
-				localJSON, exportErr := e.local.ExportRedactedJSON()
-				if exportErr != nil {
-					return fmt.Errorf("inspect existing local dataset: %w", exportErr)
+			if !localDirty && e.cfg.PreserveConflict != nil && e.cfg.HasLocalDataset != nil && e.cfg.HasLocalDataset() {
+				localJSON, matches, compareErr := e.compareCurrentClient(ctx, serverJSON)
+				if compareErr != nil {
+					return compareErr
 				}
-				localDirty = HashBytes(localJSON) != HashBytes(serverJSON)
+				localDirty = !matches
+				if !localDirty {
+					// Identical server data needs only an acknowledgment; the
+					// established client remains the authoritative copy.
+					cursor.AppliedSeq = head
+					if snap.CoversSeq > cursor.SnapshotSeq {
+						cursor.SnapshotSeq = snap.CoversSeq
+						cursor.ChangesSinceSnapshot = 0
+					}
+					cursor.LastSyncedHash = HashBytes(localJSON)
+					return e.state.SaveCursor(*cursor)
+				}
 			}
 			if localDirty {
 				return e.enterConflictLocked(*cursor, serverJSON, head, nil, localPending)
@@ -648,18 +662,32 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			return err
 		}
 		localPending, localHasSnapshot = FlattenedPendingChanges(outbox, e.cfg.Scope)
+		localDirty = len(localPending) > 0 || localHasSnapshot
 	}
 	if len(remoteBatches) == 0 {
 		// All new log entries were our own already-applied changes.
 		cursor.AppliedSeq = head
 		return e.state.SaveCursor(*cursor)
 	}
-	// A populated local client with no cursor must not silently apply an
-	// unbased remote log merely because its outbox happens to be empty.
-	if cursor.AppliedSeq == 0 && !localDirty && e.cfg.PreserveConflict != nil && e.cfg.HasLocalDataset != nil && e.cfg.HasLocalDataset() {
+	// An established client is authoritative even when it has no pending
+	// edits. A server-only batch must be preserved before publishing that
+	// client, rather than silently changing the client's records.
+	if e.cfg.PreserveConflict != nil && e.cfg.HasLocalDataset != nil && e.cfg.HasLocalDataset() {
 		serverJSON, err := e.buildServerPreviewLocked(ctx, cursor, remoteBatches)
 		if err != nil {
 			return err
+		}
+		if !localDirty {
+			localJSON, matches, err := e.compareCurrentClient(ctx, serverJSON)
+			if err != nil {
+				return err
+			}
+			if matches {
+				cursor.AppliedSeq = head
+				cursor.ChangesSinceSnapshot += len(remoteBatches)
+				cursor.LastSyncedHash = HashBytes(localJSON)
+				return e.state.SaveCursor(*cursor)
+			}
 		}
 		return e.enterConflictLocked(*cursor, serverJSON, head, nil, localPending)
 	}
@@ -705,6 +733,38 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		}
 	}
 	return e.state.SaveCursor(*cursor)
+}
+
+func (e *Engine) snapshotsEquivalent(ctx context.Context, local, remote []byte) (bool, error) {
+	if e.cfg.SnapshotsEquivalent != nil {
+		return e.cfg.SnapshotsEquivalent(ctx, local, remote)
+	}
+	return HashBytes(local) == HashBytes(remote), nil
+}
+
+func (e *Engine) compareCurrentClient(ctx context.Context, server []byte) ([]byte, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	var revision uint64
+	if e.cfg.LocalRevision != nil {
+		revision = e.cfg.LocalRevision()
+	}
+	local, err := e.local.ExportRedactedJSON()
+	if err != nil {
+		return nil, false, fmt.Errorf("inspect existing local dataset: %w", err)
+	}
+	matches, err := e.snapshotsEquivalent(ctx, local, server)
+	if err != nil {
+		return nil, false, fmt.Errorf("compare client and server copies: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	if e.cfg.LocalRevision != nil && e.cfg.LocalRevision() != revision {
+		return nil, false, errors.New("client data changed while comparing copies; retry with the latest data")
+	}
+	return local, matches, nil
 }
 
 func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON []byte, head, snapshotSeq int64) error {

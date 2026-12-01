@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/artifacts"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -23,6 +25,37 @@ func TestArtifactChangesRequireCommittedSnapshotForSync(t *testing.T) {
 		if !syncNeedsArtifactSnapshot([]store.RecordChange{{Table: "transactions"}, change}) {
 			t.Fatalf("artifact change %s needs a snapshot containing its files", change.ID)
 		}
+	}
+}
+
+func TestSyncSnapshotComparisonChecksAttachmentBytes(t *testing.T) {
+	client := store.EmptyDataset()
+	client.Artifacts = []domain.Artifact{{ID: "file", Kind: artifacts.KindPDF, Bytes: []byte("data"), Size: 4}}
+	local, err := store.Export(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := store.Import(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Artifacts[0].BlobRef = &domain.BlobRef{Hash: "server-storage-hash", Size: 4}
+	remote, err := store.Export(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, err := compareCompletedSyncSnapshots(local, remote); err != nil || !same {
+		t.Fatalf("same file with different storage representation: same=%t err=%v", same, err)
+	}
+	server.Artifacts[0].Bytes = []byte("else")
+	remote, _ = store.Export(server)
+	if same, err := compareCompletedSyncSnapshots(local, remote); err != nil || same {
+		t.Fatalf("different file bytes: same=%t err=%v", same, err)
+	}
+	server.Artifacts[0].Bytes = nil
+	remote, _ = store.Export(server)
+	if _, err := compareCompletedSyncSnapshots(local, remote); err == nil {
+		t.Fatal("missing server file must not compare equal")
 	}
 }
 

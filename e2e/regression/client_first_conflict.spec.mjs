@@ -45,7 +45,9 @@ test("client-first conflict keeps the current local edit and saves both copies",
   const username = `local-first-${suffix}`, password = `CashFlux-${suffix}-Pass!`;
   await createPasswordAccount(request, server.origin, username, password);
   await startWithAccount(app, `Account ${suffix}`);
+  console.log("client-first: local account created");
   await configureRemote(app, server.origin);
+  console.log("client-first: server configured");
   await login(app, username, password);
   console.log("client-first: first browser connected");
   await addUniqueTransaction(app, `Original ${suffix}`);
@@ -122,4 +124,64 @@ test("client-first conflict keeps the current local edit and saves both copies",
   expect((await readFile(await download.path())).toString("utf8")).toContain(`Remote ${suffix}`);
   await nav(app, "/transactions");
   await expect(app.getByTestId(`txn-row-${transactionID}`)).toContainText(`Local ${suffix}`, { timeout: 60000 });
+});
+
+test("established client keeps its copy when only the server changes", async ({ app, browser, request }) => {
+  test.setTimeout(600000);
+  await app.clock.setFixedTime(new Date());
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const username = `client-master-${suffix}`, password = `CashFlux-${suffix}-Pass!`;
+  await createPasswordAccount(request, server.origin, username, password);
+  await startWithAccount(app, `Account ${suffix}`);
+  console.log("client-master: local account created");
+  await configureRemote(app, server.origin);
+  console.log("client-master: server configured");
+  await login(app, username, password);
+  console.log("client-master: first client connected");
+  await addUniqueTransaction(app, `Original ${suffix}`);
+  await waitForSync(app);
+  const row = app.locator('tr[data-testid^="txn-row-"]').filter({ hasText: `Original ${suffix}` }).first();
+  const transactionID = (await row.getAttribute("data-testid")).slice("txn-row-".length);
+  const token = await accessToken(app);
+  const otherContext = await browser.newContext({ baseURL: new URL(app.url()).origin, reducedMotion: "reduce" });
+  const other = await otherContext.newPage();
+  let remoteSnapshots;
+  try {
+    await boot(other);
+    await other.clock.setFixedTime(new Date());
+    await configureRemote(other, server.origin);
+    await login(other, username, password);
+    console.log("client-master: second client connected");
+    await nav(other, "/transactions");
+    await expect(other.getByTestId(`txn-row-${transactionID}`)).toBeVisible({ timeout: 60000 });
+    const before = await accountSnapshots(request, server.origin, await accessToken(other));
+    await app.context().setOffline(true);
+    await editPayee(other, transactionID, `Server ${suffix}`);
+    console.log("client-master: server-only edit saved");
+    await expect.poll(async () => {
+      const after = await accountSnapshots(request, server.origin, await accessToken(other));
+      return after.some(snapshot => !before.some(old => old.workspaceID === snapshot.workspaceID && old.envelope === snapshot.envelope));
+    }, { timeout: 90000 }).toBe(true);
+    remoteSnapshots = await accountSnapshots(request, server.origin, await accessToken(other));
+  } finally { await otherContext.close(); }
+  await app.context().setOffline(false);
+  console.log("client-master: first client reconnected");
+  await expect.poll(async () => {
+    const after = await accountSnapshots(request, server.origin, token);
+    return after.some(snapshot => !remoteSnapshots.some(old => old.workspaceID === snapshot.workspaceID && old.envelope === snapshot.envelope));
+  }, { timeout: 90000 }).toBe(true);
+  await expect(app.getByTestId(`txn-row-${transactionID}`)).toContainText(`Original ${suffix}`, { timeout: 30000 });
+  await nav(app, "/settings");
+  await app.locator(".settings-page .set-tab-strip button", { hasText: "Data" }).first().click();
+  const archives = app.getByTestId("sync-conflict-archives");
+  await expect(archives).toBeVisible({ timeout: 60000 });
+  await waitForSync(app);
+  const copies = (await accountSnapshots(request, server.origin, token)).map(openSnapshot);
+  expect(copies.some(copy => copy.includes(`Original ${suffix}`))).toBe(true);
+  expect(copies.some(copy => copy.includes(`Server ${suffix}`))).toBe(false);
+  const [download] = await Promise.all([
+    app.waitForEvent("download"),
+    archives.getByRole("button", { name: "Download server preview" }).first().click(),
+  ]);
+  expect((await readFile(await download.path())).toString("utf8")).toContain(`Server ${suffix}`);
 });

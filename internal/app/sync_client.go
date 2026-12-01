@@ -1917,6 +1917,43 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 					defer cancel()
+					// Another device can publish an identical snapshot at a newer
+					// version. Acknowledge it without republishing, otherwise two
+					// authoritative clients can endlessly trigger each other.
+					scope, valid := currentV2Scope()
+					app := appstate.Default
+					owner := datasetOwner()
+					if !valid || app == nil || scope.WorkspaceID != w.ID || owner.ServerID != scope.ServerID || owner.UserID != scope.AccountID || tabSuperseded() {
+						setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: "Client ownership must be verified before resolving this conflict."})
+						return
+					}
+					revision := app.Rev()
+					local, compareErr := app.ExportJSONRedacted()
+					var matches bool
+					if compareErr == nil {
+						matches, compareErr = syncSnapshotsEquivalent(ctx, app, scope, local, dataset)
+					}
+					current, stillValid := currentV2Scope()
+					if compareErr == nil && (!stillValid || !current.Same(scope) || appstate.Default != app || app.Rev() != revision || tabSuperseded()) {
+						compareErr = errors.New("client data changed while comparing copies; retry with the latest data")
+					}
+					if compareErr != nil {
+						setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: compareErr.Error()})
+						logSyncError("client-first comparison paused", compareErr)
+						return
+					}
+					if pendingSyncCount() > 0 {
+						flushBackendSyncQueue()
+						return
+					}
+					if matches {
+						currentMeta := loadSyncMeta(w.ID)
+						currentMeta.Version, currentMeta.UpdatedAt, currentMeta.Hash = observedVersion, resp.Workspace.UpdatedAt, datasetHash(local)
+						currentMeta.Owner, currentMeta.Server = scope.AccountID, scope.ServerID
+						saveSyncMeta(w.ID, currentMeta)
+						noteSyncActivity()
+						return
+					}
 					if err := reconcileLegacyClientConflict(ctx, pr, item); err != nil {
 						setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: err.Error()})
 						logSyncError("client-first sync paused", err)

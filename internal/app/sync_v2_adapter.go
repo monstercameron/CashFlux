@@ -539,6 +539,13 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 		OnStatus:         publishV2SyncStatus,
 		PreserveConflict: preserveV2Conflict,
 		HasLocalDataset:  func() bool { return hadLocalDataset && !uistate.SampleActive() },
+		SnapshotsEquivalent: func(ctx context.Context, local, remote []byte) (bool, error) {
+			app := appstate.Default
+			if app == nil {
+				return false, errors.New("app state unavailable")
+			}
+			return syncSnapshotsEquivalent(ctx, app, scope, local, remote)
+		},
 		LocalRevision: func() uint64 {
 			if app := appstate.Default; app != nil {
 				return app.Rev()
