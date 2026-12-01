@@ -85,6 +85,43 @@ func TestINT7HostDerivesOncePerRender(t *testing.T) {
 	}
 }
 
+func TestTransactionFilterDoesNotRebuildLedgerSummary(t *testing.T) {
+	app, _ := tv7ScopeApp(t)
+	int7ResetView(t)
+	f := render.New(t, render.WithQueuedScheduler())
+	defer f.Cleanup()
+	previousObserve := txnPerfObserve
+	defer func() { txnPerfObserve = previousObserve }()
+	counts := map[string]int{}
+	txnPerfObserve = func(stage string, _ time.Duration) { counts[stage]++ }
+	f.Render(ui.CreateElement(Transactions))
+	f.Stabilize()
+	if counts["ledger-summary"] == 0 {
+		t.Fatal("initial ledger summary was not built")
+	}
+	clear(counts)
+	filter := uistate.CurrentTxFilter()
+	filter.Text = "Coffee"
+	uistate.PersistTxFilter(filter)
+	state.NewGlobalAtom("transactions:filter", filter).Set(filter)
+	f.Stabilize()
+	if counts["ledger-summary"] != 0 {
+		t.Fatalf("filter change rebuilt ledger summary: %v", counts)
+	}
+	if counts["scope-derive"] == 0 {
+		t.Fatalf("filter change did not update visible scope: %v", counts)
+	}
+	clear(counts)
+	if err := app.Store().PutTransaction(domain.Transaction{ID: "new", AccountID: "a", Desc: "Coffee"}); err != nil {
+		t.Fatal(err)
+	}
+	uistate.BumpDataRevision()
+	f.Stabilize()
+	if counts["ledger-summary"] == 0 {
+		t.Fatal("financial data change did not rebuild ledger summary")
+	}
+}
+
 func TestINT7FactsBandMovesWithViewAndKeepsScopeDetails(t *testing.T) {
 	app, rows := tv7ScopeApp(t)
 	int7ResetView(t)

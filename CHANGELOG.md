@@ -6,6 +6,10 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Performance
+- Reuse identical transaction quick-filter scopes and retain ledger summaries when only the saved filter changes.
+- Track revisions per database so sync comparison stores do not invalidate the live page cache.
+
 ### Added
 - Redesigned the **Accounts** page (`/accounts`) with account-type archetypes, reload-persistent sorting, and shared two-gap spacing (`--gap-panel: 16px` / `--gap-item: 10px`) with zero hardcoded hex colors (`internal/accountview/hero_model.go`, `archetype.go`, `sort.go`, `internal/i18n/en_accounts_glance.go`, `internal/uistate/accountspage.go`, `internal/screens/accounts_tiles.go`, `accounts_row.go`, `internal/styles/rules_accountspolish.go`):
   - **Status Hero & Asset Composition**: carded tone-accented `Accounts at a glance` hero with status pill, top-right `+ Add` primary action, 4-segment proportional Asset Composition bar + matching legend (`Available cash`, `Restricted`, `Investments`, `Held assets`), 4 balanced KPI cards (`Available cash`, `Total assets`, `Total liabilities`, `Balance freshness`), and refined Contradiction strip.

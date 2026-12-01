@@ -574,11 +574,12 @@ func txnToolbarWidget(props txnToolbarProps) ui.Node {
 	filter, lensOn := own.WithOwnerLens(memberLens)
 	indexes := ui.UseMemo(func() txnToolbarIndexes {
 		return buildTxnToolbarIndexes(app.Accounts(), app.Categories(), app.Members(), app.Transactions())
-	}, app, app.Rev())
+	}, app, app.ContentRev())
 	ledger := ui.UseMemo(func() txnToolbarSummary {
+		defer txnPerfStart("ledger-summary")()
 		rows := app.Transactions()
 		return txnToolbarSummary{review: reviewqueue.Count(rows), duplicates: dedupe.Count(dedupe.FindDuplicates(rows)), suspects: len(txnclassify.Suspects(rows, func(id string) string { return indexes.categoryNames[id] }))}
-	}, app, app.Rev())
+	}, app, app.ContentRev())
 	scope := txntoolbar.SummaryScope(filter)
 	month := dateutil.MonthStart(time.Now())
 	derived := ui.UseMemo(func() txntoolbar.Derived {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -21,6 +22,8 @@ import (
 // (Snapshot) clean and round-trippable while still giving us SQL on top.
 type SQLiteStore struct {
 	db               *sql.DB
+	revision         atomic.Uint64
+	contentRevision  atomic.Uint64
 	captureReady     bool
 	debtCaptureReady bool
 }
@@ -339,7 +342,7 @@ func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
 	// through here, and revision-keyed memoization (read-accessor caches, derived
 	// views such as the dashboard selectors) must invalidate when the whole dataset
 	// is swapped underneath them, otherwise they serve stale rows.
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }
 

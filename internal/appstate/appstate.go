@@ -620,6 +620,10 @@ func (a *App) Rules() []rules.Rule {
 // since it changes exactly when the underlying data does (§1.6).
 func (a *App) Rev() uint64 { return a.store.Rev() }
 
+// ContentRev ignores only transaction-filter persistence, while Rev still
+// records it for autosave and sync.
+func (a *App) ContentRev() uint64 { return a.store.ContentRev() }
+
 // Documents returns every imported-document record.
 func (a *App) Documents() []domain.Document {
 	return a.reads.documents.get(a.store.Rev(), func() []domain.Document {

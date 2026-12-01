@@ -1,3 +1,8 @@
+## 2026-11-30 — Transaction filters and store revisions
+
+- Reused identical quick-filter evaluations and cached ledger summaries across filter-only changes. Store revisions are scoped to each database.
+- The 3,300-row native preset benchmark median fell from about 914 µs to 322 µs. Sample-only browser timings were inconclusive.
+
 ## 2026-11-28 — Pages stopped scrolling (v1.19.152)
 
 - **Cause:** the modal scroll lock added with the To-do redesign (first shipped in v1.19.151) matches any `aria-modal="true"` dialog. The command palette and passkey manager are hidden with `display:none` and stay in the document, so closing either left every page locked.

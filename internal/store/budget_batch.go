@@ -62,7 +62,7 @@ func (s *SQLiteStore) PutBudgetsAtomic(budgets []domain.Budget) error {
 		return fmt.Errorf("store: commit budget batch: %w", err)
 	}
 	for range prepared {
-		mutationRev.Add(1)
+		s.markMutation()
 	}
 	return nil
 }

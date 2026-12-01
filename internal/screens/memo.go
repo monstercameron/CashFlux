@@ -16,7 +16,7 @@ import (
 )
 
 // revKey identifies the app, stored-data revision, and browser-preference revision.
-// The store counter is global, so two App instances can have the same revision.
+// Store revisions are per database, so two App instances can share a revision.
 // Preferences also affect computed views without necessarily changing the store.
 // Append all remaining inputs (scope, date window, clock day) before caching.
 func revKey(app *appstate.App) string {

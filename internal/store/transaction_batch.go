@@ -79,7 +79,7 @@ func (s *SQLiteStore) PutRecurringOccurrenceAtomic(operationID string, before, a
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("store: commit recurring occurrence: %w", err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return posted, nil
 }
 
@@ -110,7 +110,7 @@ func (s *SQLiteStore) PutTransactionsAtomic(txns []domain.Transaction) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit transaction batch: %w", err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }
 
@@ -185,7 +185,7 @@ func (s *SQLiteStore) PutTransferBatchAtomic(operationID string, txns []domain.T
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("store: commit transfer batch %s: %w", operationID, err)
 	}
-	mutationRev.Add(1) // the new operation receipt is data even when its rows already existed
+	s.markMutation() // the new operation receipt is data even when its rows already existed
 	if existingCount == 0 {
 		return true, nil
 	}
@@ -243,7 +243,7 @@ func (s *SQLiteStore) PutImportBatchWithChanges(txns []domain.Transaction, doc d
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit import batch: %w", err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }
 
@@ -281,7 +281,7 @@ func (s *SQLiteStore) DeleteTransactionsAtomic(ids []string) ([]string, error) {
 		return nil, fmt.Errorf("store: commit transaction delete: %w", err)
 	}
 	if len(deleted) > 0 {
-		mutationRev.Add(1)
+		s.markMutation()
 	}
 	return deleted, nil
 }

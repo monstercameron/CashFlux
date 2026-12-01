@@ -21,22 +21,31 @@ import (
 
 // --- generic helpers ---
 
-// mutationRev is a process-wide monotonic counter bumped on every successful
-// write (putJSON) or delete (deleteRow). Because all entity mutations funnel
-// through these two helpers, it is an O(1), always-correct cache key for
-// render-time memoization (§1.6): any change to any entity advances it, so a
-// memoized derived value (net worth, totals, budget health) recomputes exactly
-// when — and only when — the underlying data actually changed. Atomic because
-// native tests may touch a store from multiple goroutines.
+// mutationRev is a process-wide statistic; cache keys use the store revisions.
 var mutationRev atomic.Uint64
+
+func (s *SQLiteStore) markMutation() {
+	s.contentRevision.Add(1)
+	s.revision.Add(1)
+	mutationRev.Add(1)
+}
+
+func (s *SQLiteStore) markFilterMutation() {
+	s.revision.Add(1)
+	mutationRev.Add(1)
+}
 
 // MutationRev returns the current global mutation revision (see mutationRev).
 func MutationRev() uint64 { return mutationRev.Load() }
 
 // Rev returns the current mutation revision, for callers holding a *SQLiteStore.
-func (s *SQLiteStore) Rev() uint64 { return mutationRev.Load() }
+func (s *SQLiteStore) Rev() uint64 { return s.revision.Load() }
 
-func putJSON[T any](db *sql.DB, table, id string, item T) error {
+// ContentRev is a conservative cache key that ignores transaction-filter-only
+// writes. All other mutations, including bulk loads and replay, advance it.
+func (s *SQLiteStore) ContentRev() uint64 { return s.contentRevision.Load() }
+
+func putJSON[T any](s *SQLiteStore, table, id string, item T) error {
 	if id == "" {
 		return fmt.Errorf("store: %s: id is required", table)
 	}
@@ -44,14 +53,14 @@ func putJSON[T any](db *sql.DB, table, id string, item T) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(
+	_, err = s.db.Exec(
 		"INSERT INTO "+table+"(id, data) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
 		id, string(data),
 	)
 	if err != nil {
 		return fmt.Errorf("store: put %s: %w", table, err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }
 
@@ -72,14 +81,14 @@ func getJSON[T any](db *sql.DB, table, id string) (T, bool, error) {
 	return item, true, nil
 }
 
-func deleteRow(db *sql.DB, table, id string) (bool, error) {
-	res, err := db.Exec("DELETE FROM "+table+" WHERE id = ?", id)
+func deleteRow(s *SQLiteStore, table, id string) (bool, error) {
+	res, err := s.db.Exec("DELETE FROM "+table+" WHERE id = ?", id)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	if n > 0 {
-		mutationRev.Add(1)
+		s.markMutation()
 	}
 	return n > 0, err
 }
@@ -107,11 +116,11 @@ func queryRows[T any](db *sql.DB, query string, args ...any) ([]T, error) {
 
 // --- Members ---
 
-func (s *SQLiteStore) PutMember(m domain.Member) error { return putJSON(s.db, "members", m.ID, m) }
+func (s *SQLiteStore) PutMember(m domain.Member) error { return putJSON(s, "members", m.ID, m) }
 func (s *SQLiteStore) GetMember(id string) (domain.Member, bool, error) {
 	return getJSON[domain.Member](s.db, "members", id)
 }
-func (s *SQLiteStore) DeleteMember(id string) (bool, error) { return deleteRow(s.db, "members", id) }
+func (s *SQLiteStore) DeleteMember(id string) (bool, error) { return deleteRow(s, "members", id) }
 func (s *SQLiteStore) ListMembers() ([]domain.Member, error) {
 	return loadRows[domain.Member](s.db, "members")
 }
@@ -134,12 +143,12 @@ func (s *SQLiteStore) PutAccount(a domain.Account) error {
 	if err := validateLiabilitySign(a); err != nil {
 		return err
 	}
-	return putJSON(s.db, "accounts", a.ID, a)
+	return putJSON(s, "accounts", a.ID, a)
 }
 func (s *SQLiteStore) GetAccount(id string) (domain.Account, bool, error) {
 	return getJSON[domain.Account](s.db, "accounts", id)
 }
-func (s *SQLiteStore) DeleteAccount(id string) (bool, error) { return deleteRow(s.db, "accounts", id) }
+func (s *SQLiteStore) DeleteAccount(id string) (bool, error) { return deleteRow(s, "accounts", id) }
 func (s *SQLiteStore) ListAccounts() ([]domain.Account, error) {
 	return loadRows[domain.Account](s.db, "accounts")
 }
@@ -147,13 +156,13 @@ func (s *SQLiteStore) ListAccounts() ([]domain.Account, error) {
 // --- Categories ---
 
 func (s *SQLiteStore) PutCategory(c domain.Category) error {
-	return putJSON(s.db, "categories", c.ID, c)
+	return putJSON(s, "categories", c.ID, c)
 }
 func (s *SQLiteStore) GetCategory(id string) (domain.Category, bool, error) {
 	return getJSON[domain.Category](s.db, "categories", id)
 }
 func (s *SQLiteStore) DeleteCategory(id string) (bool, error) {
-	return deleteRow(s.db, "categories", id)
+	return deleteRow(s, "categories", id)
 }
 func (s *SQLiteStore) ListCategories() ([]domain.Category, error) {
 	return loadRows[domain.Category](s.db, "categories")
@@ -163,13 +172,13 @@ func (s *SQLiteStore) ListCategories() ([]domain.Category, error) {
 
 func (s *SQLiteStore) PutTransaction(t domain.Transaction) error {
 	t.NormalizeOwners()
-	return putJSON(s.db, "transactions", t.ID, t)
+	return putJSON(s, "transactions", t.ID, t)
 }
 func (s *SQLiteStore) GetTransaction(id string) (domain.Transaction, bool, error) {
 	return getJSON[domain.Transaction](s.db, "transactions", id)
 }
 func (s *SQLiteStore) DeleteTransaction(id string) (bool, error) {
-	return deleteRow(s.db, "transactions", id)
+	return deleteRow(s, "transactions", id)
 }
 func (s *SQLiteStore) ListTransactions() ([]domain.Transaction, error) {
 	return loadRows[domain.Transaction](s.db, "transactions")
@@ -227,23 +236,23 @@ func (s *SQLiteStore) PutBudget(b domain.Budget) error {
 		}
 		b = b.WithBaseCurrency(settings.BaseCurrency)
 	}
-	return putJSON(s.db, "budgets", b.ID, b)
+	return putJSON(s, "budgets", b.ID, b)
 }
 func (s *SQLiteStore) GetBudget(id string) (domain.Budget, bool, error) {
 	return getJSON[domain.Budget](s.db, "budgets", id)
 }
-func (s *SQLiteStore) DeleteBudget(id string) (bool, error) { return deleteRow(s.db, "budgets", id) }
+func (s *SQLiteStore) DeleteBudget(id string) (bool, error) { return deleteRow(s, "budgets", id) }
 func (s *SQLiteStore) ListBudgets() ([]domain.Budget, error) {
 	return loadRows[domain.Budget](s.db, "budgets")
 }
 
 // --- Goals ---
 
-func (s *SQLiteStore) PutGoal(g domain.Goal) error { return putJSON(s.db, "goals", g.ID, g) }
+func (s *SQLiteStore) PutGoal(g domain.Goal) error { return putJSON(s, "goals", g.ID, g) }
 func (s *SQLiteStore) GetGoal(id string) (domain.Goal, bool, error) {
 	return getJSON[domain.Goal](s.db, "goals", id)
 }
-func (s *SQLiteStore) DeleteGoal(id string) (bool, error) { return deleteRow(s.db, "goals", id) }
+func (s *SQLiteStore) DeleteGoal(id string) (bool, error) { return deleteRow(s, "goals", id) }
 func (s *SQLiteStore) ListGoals() ([]domain.Goal, error) {
 	return loadRows[domain.Goal](s.db, "goals")
 }
@@ -252,7 +261,7 @@ func (s *SQLiteStore) ListGoals() ([]domain.Goal, error) {
 
 // PutBalanceSnapshot persists a single balance snapshot, inserting or replacing by ID.
 func (s *SQLiteStore) PutBalanceSnapshot(snap domain.BalanceSnapshot) error {
-	return putJSON(s.db, "balance_snapshots", snap.ID, snap)
+	return putJSON(s, "balance_snapshots", snap.ID, snap)
 }
 
 // ListBalanceSnapshots returns every balance snapshot for the given account, in
@@ -267,7 +276,7 @@ func (s *SQLiteStore) ListBalanceSnapshots(accountID string) ([]domain.BalanceSn
 
 // PutHolding persists a single investment holding, inserting or replacing by ID.
 func (s *SQLiteStore) PutHolding(h domain.Holding) error {
-	return putJSON(s.db, "holdings", h.ID, h)
+	return putJSON(s, "holdings", h.ID, h)
 }
 
 // GetHolding retrieves one holding by ID. Returns (zero, false, nil) when not found.
@@ -277,7 +286,7 @@ func (s *SQLiteStore) GetHolding(id string) (domain.Holding, bool, error) {
 
 // DeleteHolding removes a holding by ID. Returns true if a row was deleted.
 func (s *SQLiteStore) DeleteHolding(id string) (bool, error) {
-	return deleteRow(s.db, "holdings", id)
+	return deleteRow(s, "holdings", id)
 }
 
 // ListHoldings returns every persisted holding in insertion order.
@@ -289,13 +298,13 @@ func (s *SQLiteStore) ListHoldings() ([]domain.Holding, error) {
 
 // PutRealizedSale persists one recorded disposal, inserting or replacing by ID.
 func (s *SQLiteStore) PutRealizedSale(r domain.RealizedSale) error {
-	return putJSON(s.db, "realizedsales", r.ID, r)
+	return putJSON(s, "realizedsales", r.ID, r)
 }
 
 // DeleteRealizedSale removes a recorded disposal by ID. Returns true if a row
 // was deleted.
 func (s *SQLiteStore) DeleteRealizedSale(id string) (bool, error) {
-	return deleteRow(s.db, "realizedsales", id)
+	return deleteRow(s, "realizedsales", id)
 }
 
 // ListRealizedSales returns every recorded disposal in insertion order.
@@ -305,11 +314,11 @@ func (s *SQLiteStore) ListRealizedSales() ([]domain.RealizedSale, error) {
 
 // --- Tasks ---
 
-func (s *SQLiteStore) PutTask(t domain.Task) error { return putJSON(s.db, "tasks", t.ID, t) }
+func (s *SQLiteStore) PutTask(t domain.Task) error { return putJSON(s, "tasks", t.ID, t) }
 func (s *SQLiteStore) GetTask(id string) (domain.Task, bool, error) {
 	return getJSON[domain.Task](s.db, "tasks", id)
 }
-func (s *SQLiteStore) DeleteTask(id string) (bool, error) { return deleteRow(s.db, "tasks", id) }
+func (s *SQLiteStore) DeleteTask(id string) (bool, error) { return deleteRow(s, "tasks", id) }
 func (s *SQLiteStore) ListTasks() ([]domain.Task, error) {
 	return loadRows[domain.Task](s.db, "tasks")
 }
@@ -323,13 +332,13 @@ func (s *SQLiteStore) TasksByStatus(status domain.TaskStatus) ([]domain.Task, er
 // --- Custom field definitions ---
 
 func (s *SQLiteStore) PutCustomFieldDef(d customfields.Def) error {
-	return putJSON(s.db, "customfielddefs", d.ID, d)
+	return putJSON(s, "customfielddefs", d.ID, d)
 }
 func (s *SQLiteStore) GetCustomFieldDef(id string) (customfields.Def, bool, error) {
 	return getJSON[customfields.Def](s.db, "customfielddefs", id)
 }
 func (s *SQLiteStore) DeleteCustomFieldDef(id string) (bool, error) {
-	return deleteRow(s.db, "customfielddefs", id)
+	return deleteRow(s, "customfielddefs", id)
 }
 func (s *SQLiteStore) ListCustomFieldDefs() ([]customfields.Def, error) {
 	return loadRows[customfields.Def](s.db, "customfielddefs")
@@ -344,13 +353,13 @@ func (s *SQLiteStore) CustomFieldDefsByEntity(entityType string) ([]customfields
 // --- Auto-categorization rules ---
 
 func (s *SQLiteStore) PutRule(r rules.Rule) error {
-	return putJSON(s.db, "rules", r.ID, r)
+	return putJSON(s, "rules", r.ID, r)
 }
 func (s *SQLiteStore) GetRule(id string) (rules.Rule, bool, error) {
 	return getJSON[rules.Rule](s.db, "rules", id)
 }
 func (s *SQLiteStore) DeleteRule(id string) (bool, error) {
-	return deleteRow(s.db, "rules", id)
+	return deleteRow(s, "rules", id)
 }
 func (s *SQLiteStore) ListRules() ([]rules.Rule, error) {
 	rs, err := loadRows[rules.Rule](s.db, "rules")
@@ -371,13 +380,13 @@ func (s *SQLiteStore) ListRules() ([]rules.Rule, error) {
 // --- Documents (imported statements/receipts) ---
 
 func (s *SQLiteStore) PutDocument(d domain.Document) error {
-	return putJSON(s.db, "documents", d.ID, d)
+	return putJSON(s, "documents", d.ID, d)
 }
 func (s *SQLiteStore) GetDocument(id string) (domain.Document, bool, error) {
 	return getJSON[domain.Document](s.db, "documents", id)
 }
 func (s *SQLiteStore) DeleteDocument(id string) (bool, error) {
-	return deleteRow(s.db, "documents", id)
+	return deleteRow(s, "documents", id)
 }
 func (s *SQLiteStore) ListDocuments() ([]domain.Document, error) {
 	return loadRows[domain.Document](s.db, "documents")
@@ -386,13 +395,13 @@ func (s *SQLiteStore) ListDocuments() ([]domain.Document, error) {
 // --- Saved insights (pinned AI insights) ---
 
 func (s *SQLiteStore) PutSavedInsight(si domain.SavedInsight) error {
-	return putJSON(s.db, "savedinsights", si.ID, si)
+	return putJSON(s, "savedinsights", si.ID, si)
 }
 func (s *SQLiteStore) GetSavedInsight(id string) (domain.SavedInsight, bool, error) {
 	return getJSON[domain.SavedInsight](s.db, "savedinsights", id)
 }
 func (s *SQLiteStore) DeleteSavedInsight(id string) (bool, error) {
-	return deleteRow(s.db, "savedinsights", id)
+	return deleteRow(s, "savedinsights", id)
 }
 func (s *SQLiteStore) ListSavedInsights() ([]domain.SavedInsight, error) {
 	return loadRows[domain.SavedInsight](s.db, "savedinsights")
@@ -401,13 +410,13 @@ func (s *SQLiteStore) ListSavedInsights() ([]domain.SavedInsight, error) {
 // --- Conversations (saved Insights chats) ---
 
 func (s *SQLiteStore) PutConversation(c domain.Conversation) error {
-	return putJSON(s.db, "conversations", c.ID, c)
+	return putJSON(s, "conversations", c.ID, c)
 }
 func (s *SQLiteStore) GetConversation(id string) (domain.Conversation, bool, error) {
 	return getJSON[domain.Conversation](s.db, "conversations", id)
 }
 func (s *SQLiteStore) DeleteConversation(id string) (bool, error) {
-	return deleteRow(s.db, "conversations", id)
+	return deleteRow(s, "conversations", id)
 }
 func (s *SQLiteStore) ListConversations() ([]domain.Conversation, error) {
 	return loadRows[domain.Conversation](s.db, "conversations")
@@ -416,13 +425,13 @@ func (s *SQLiteStore) ListConversations() ([]domain.Conversation, error) {
 // --- Recurring cash flows (scheduled bills / income) ---
 
 func (s *SQLiteStore) PutRecurring(r domain.Recurring) error {
-	return putJSON(s.db, "recurring", r.ID, r)
+	return putJSON(s, "recurring", r.ID, r)
 }
 func (s *SQLiteStore) GetRecurring(id string) (domain.Recurring, bool, error) {
 	return getJSON[domain.Recurring](s.db, "recurring", id)
 }
 func (s *SQLiteStore) DeleteRecurring(id string) (bool, error) {
-	return deleteRow(s.db, "recurring", id)
+	return deleteRow(s, "recurring", id)
 }
 func (s *SQLiteStore) ListRecurring() ([]domain.Recurring, error) {
 	return loadRows[domain.Recurring](s.db, "recurring")
@@ -431,13 +440,13 @@ func (s *SQLiteStore) ListRecurring() ([]domain.Recurring, error) {
 // --- Allocation profiles (saved capital-allocation weight mixes) ---
 
 func (s *SQLiteStore) PutAllocProfile(p domain.AllocationProfile) error {
-	return putJSON(s.db, "allocprofiles", p.ID, p)
+	return putJSON(s, "allocprofiles", p.ID, p)
 }
 func (s *SQLiteStore) GetAllocProfile(id string) (domain.AllocationProfile, bool, error) {
 	return getJSON[domain.AllocationProfile](s.db, "allocprofiles", id)
 }
 func (s *SQLiteStore) DeleteAllocProfile(id string) (bool, error) {
-	return deleteRow(s.db, "allocprofiles", id)
+	return deleteRow(s, "allocprofiles", id)
 }
 func (s *SQLiteStore) ListAllocProfiles() ([]domain.AllocationProfile, error) {
 	return loadRows[domain.AllocationProfile](s.db, "allocprofiles")
@@ -446,13 +455,13 @@ func (s *SQLiteStore) ListAllocProfiles() ([]domain.AllocationProfile, error) {
 // --- Saved formulas (custom calculations) ---
 
 func (s *SQLiteStore) PutFormula(f domain.Formula) error {
-	return putJSON(s.db, "formulas", f.ID, f)
+	return putJSON(s, "formulas", f.ID, f)
 }
 func (s *SQLiteStore) GetFormula(id string) (domain.Formula, bool, error) {
 	return getJSON[domain.Formula](s.db, "formulas", id)
 }
 func (s *SQLiteStore) DeleteFormula(id string) (bool, error) {
-	return deleteRow(s.db, "formulas", id)
+	return deleteRow(s, "formulas", id)
 }
 func (s *SQLiteStore) ListFormulas() ([]domain.Formula, error) {
 	return loadRows[domain.Formula](s.db, "formulas")
@@ -461,13 +470,13 @@ func (s *SQLiteStore) ListFormulas() ([]domain.Formula, error) {
 // --- Plans (saved what-if scenarios) ---
 
 func (s *SQLiteStore) PutPlan(p domain.Plan) error {
-	return putJSON(s.db, "plans", p.ID, p)
+	return putJSON(s, "plans", p.ID, p)
 }
 func (s *SQLiteStore) GetPlan(id string) (domain.Plan, bool, error) {
 	return getJSON[domain.Plan](s.db, "plans", id)
 }
 func (s *SQLiteStore) DeletePlan(id string) (bool, error) {
-	return deleteRow(s.db, "plans", id)
+	return deleteRow(s, "plans", id)
 }
 func (s *SQLiteStore) ListPlans() ([]domain.Plan, error) {
 	return loadRows[domain.Plan](s.db, "plans")
@@ -476,13 +485,13 @@ func (s *SQLiteStore) ListPlans() ([]domain.Plan, error) {
 // --- Custom pages (user-authored pages of custom widgets) ---
 
 func (s *SQLiteStore) PutCustomPage(p domain.CustomPage) error {
-	return putJSON(s.db, "custompages", p.ID, p)
+	return putJSON(s, "custompages", p.ID, p)
 }
 func (s *SQLiteStore) GetCustomPage(id string) (domain.CustomPage, bool, error) {
 	return getJSON[domain.CustomPage](s.db, "custompages", id)
 }
 func (s *SQLiteStore) DeleteCustomPage(id string) (bool, error) {
-	return deleteRow(s.db, "custompages", id)
+	return deleteRow(s, "custompages", id)
 }
 func (s *SQLiteStore) ListCustomPages() ([]domain.CustomPage, error) {
 	return loadRows[domain.CustomPage](s.db, "custompages")
@@ -496,12 +505,12 @@ func placementKey(p domain.Placement) string { return p.Surface + "/" + p.ID }
 
 // PutPlacement upserts one placement.
 func (s *SQLiteStore) PutPlacement(p domain.Placement) error {
-	return putJSON(s.db, "placements", placementKey(p), p)
+	return putJSON(s, "placements", placementKey(p), p)
 }
 
 // DeletePlacement removes one placement.
 func (s *SQLiteStore) DeletePlacement(p domain.Placement) (bool, error) {
-	return deleteRow(s.db, "placements", placementKey(p))
+	return deleteRow(s, "placements", placementKey(p))
 }
 
 // ListPlacements returns every persisted placement across all surfaces.
@@ -528,12 +537,12 @@ func (s *SQLiteStore) PlacementsForSurface(surface string) ([]domain.Placement, 
 
 // PutMolecule upserts a compound-variable definition (keyed by Name).
 func (s *SQLiteStore) PutMolecule(m domain.Molecule) error {
-	return putJSON(s.db, "molecules", m.Name, m)
+	return putJSON(s, "molecules", m.Name, m)
 }
 
 // DeleteMolecule removes a molecule definition.
 func (s *SQLiteStore) DeleteMolecule(name string) (bool, error) {
-	return deleteRow(s.db, "molecules", name)
+	return deleteRow(s, "molecules", name)
 }
 
 // ListMolecules returns every persisted molecule definition.
@@ -544,13 +553,13 @@ func (s *SQLiteStore) ListMolecules() ([]domain.Molecule, error) {
 // --- Artifacts (user-stored images and datasets) ---
 
 func (s *SQLiteStore) PutArtifact(a domain.Artifact) error {
-	return putJSON(s.db, "artifacts", a.ID, a)
+	return putJSON(s, "artifacts", a.ID, a)
 }
 func (s *SQLiteStore) GetArtifact(id string) (domain.Artifact, bool, error) {
 	return getJSON[domain.Artifact](s.db, "artifacts", id)
 }
 func (s *SQLiteStore) DeleteArtifact(id string) (bool, error) {
-	return deleteRow(s.db, "artifacts", id)
+	return deleteRow(s, "artifacts", id)
 }
 func (s *SQLiteStore) ListArtifacts() ([]domain.Artifact, error) {
 	return loadRows[domain.Artifact](s.db, "artifacts")
@@ -559,23 +568,23 @@ func (s *SQLiteStore) ListArtifacts() ([]domain.Artifact, error) {
 // --- Workflows + run history ---
 
 func (s *SQLiteStore) PutWorkflow(w workflow.Workflow) error {
-	return putJSON(s.db, "workflows", w.ID, w)
+	return putJSON(s, "workflows", w.ID, w)
 }
 func (s *SQLiteStore) GetWorkflow(id string) (workflow.Workflow, bool, error) {
 	return getJSON[workflow.Workflow](s.db, "workflows", id)
 }
 func (s *SQLiteStore) DeleteWorkflow(id string) (bool, error) {
-	return deleteRow(s.db, "workflows", id)
+	return deleteRow(s, "workflows", id)
 }
 func (s *SQLiteStore) ListWorkflows() ([]workflow.Workflow, error) {
 	return loadRows[workflow.Workflow](s.db, "workflows")
 }
 
 func (s *SQLiteStore) PutWorkflowRun(r workflow.Run) error {
-	return putJSON(s.db, "workflowruns", r.ID, r)
+	return putJSON(s, "workflowruns", r.ID, r)
 }
 func (s *SQLiteStore) DeleteWorkflowRun(id string) (bool, error) {
-	return deleteRow(s.db, "workflowruns", id)
+	return deleteRow(s, "workflowruns", id)
 }
 func (s *SQLiteStore) ListWorkflowRuns() ([]workflow.Run, error) {
 	return loadRows[workflow.Run](s.db, "workflowruns")
@@ -584,13 +593,13 @@ func (s *SQLiteStore) ListWorkflowRuns() ([]workflow.Run, error) {
 // --- Earmarks (allocation commitments without cash movement) ---
 
 func (s *SQLiteStore) PutEarmark(e domain.Earmark) error {
-	return putJSON(s.db, "earmarks", e.ID, e)
+	return putJSON(s, "earmarks", e.ID, e)
 }
 func (s *SQLiteStore) GetEarmark(id string) (domain.Earmark, bool, error) {
 	return getJSON[domain.Earmark](s.db, "earmarks", id)
 }
 func (s *SQLiteStore) DeleteEarmark(id string) (bool, error) {
-	return deleteRow(s.db, "earmarks", id)
+	return deleteRow(s, "earmarks", id)
 }
 func (s *SQLiteStore) ListEarmarks() ([]domain.Earmark, error) {
 	return loadRows[domain.Earmark](s.db, "earmarks")
@@ -600,7 +609,7 @@ func (s *SQLiteStore) ListEarmarks() ([]domain.Earmark, error) {
 
 // PutTxnLink inserts or updates a transaction-link row by id.
 func (s *SQLiteStore) PutTxnLink(l domain.TxnLink) error {
-	return putJSON(s.db, "txnlinks", l.ID, l)
+	return putJSON(s, "txnlinks", l.ID, l)
 }
 
 // GetTxnLink returns the transaction link with the given id.
@@ -611,7 +620,7 @@ func (s *SQLiteStore) GetTxnLink(id string) (domain.TxnLink, bool, error) {
 // DeleteTxnLink removes a transaction-link row by id (releasing its members;
 // the transactions themselves are never touched).
 func (s *SQLiteStore) DeleteTxnLink(id string) (bool, error) {
-	return deleteRow(s.db, "txnlinks", id)
+	return deleteRow(s, "txnlinks", id)
 }
 
 // ListTxnLinks returns all transaction-link rows.
@@ -623,7 +632,7 @@ func (s *SQLiteStore) ListTxnLinks() ([]domain.TxnLink, error) {
 
 // PutPayeeAlias inserts or updates a payee-alias row by id.
 func (s *SQLiteStore) PutPayeeAlias(p domain.PayeeAlias) error {
-	return putJSON(s.db, "payeealiases", p.ID, p)
+	return putJSON(s, "payeealiases", p.ID, p)
 }
 
 // GetPayeeAlias returns the payee alias with the given id.
@@ -633,7 +642,7 @@ func (s *SQLiteStore) GetPayeeAlias(id string) (domain.PayeeAlias, bool, error) 
 
 // DeletePayeeAlias removes a payee-alias row by id.
 func (s *SQLiteStore) DeletePayeeAlias(id string) (bool, error) {
-	return deleteRow(s.db, "payeealiases", id)
+	return deleteRow(s, "payeealiases", id)
 }
 
 // ListPayeeAliases returns all payee-alias rows.
@@ -644,13 +653,13 @@ func (s *SQLiteStore) ListPayeeAliases() ([]domain.PayeeAlias, error) {
 // --- Subscription cancellations ---
 
 func (s *SQLiteStore) PutSubscriptionCancellation(c domain.SubscriptionCancellation) error {
-	return putJSON(s.db, "subcancellations", c.ID, c)
+	return putJSON(s, "subcancellations", c.ID, c)
 }
 func (s *SQLiteStore) GetSubscriptionCancellation(id string) (domain.SubscriptionCancellation, bool, error) {
 	return getJSON[domain.SubscriptionCancellation](s.db, "subcancellations", id)
 }
 func (s *SQLiteStore) DeleteSubscriptionCancellation(id string) (bool, error) {
-	return deleteRow(s.db, "subcancellations", id)
+	return deleteRow(s, "subcancellations", id)
 }
 func (s *SQLiteStore) ListSubscriptionCancellations() ([]domain.SubscriptionCancellation, error) {
 	return loadRows[domain.SubscriptionCancellation](s.db, "subcancellations")
@@ -660,7 +669,7 @@ func (s *SQLiteStore) ListSubscriptionCancellations() ([]domain.SubscriptionCanc
 
 // PutSubscriptionIgnore upserts a subscription-ignore record by its ID.
 func (s *SQLiteStore) PutSubscriptionIgnore(ig domain.SubscriptionIgnore) error {
-	return putJSON(s.db, "subignores", ig.ID, ig)
+	return putJSON(s, "subignores", ig.ID, ig)
 }
 
 // GetSubscriptionIgnore retrieves a subscription-ignore record by its ID.
@@ -670,7 +679,7 @@ func (s *SQLiteStore) GetSubscriptionIgnore(id string) (domain.SubscriptionIgnor
 
 // DeleteSubscriptionIgnore removes a subscription-ignore record by its ID.
 func (s *SQLiteStore) DeleteSubscriptionIgnore(id string) (bool, error) {
-	return deleteRow(s.db, "subignores", id)
+	return deleteRow(s, "subignores", id)
 }
 
 // ListSubscriptionIgnores returns every persisted subscription-ignore record.
@@ -682,7 +691,7 @@ func (s *SQLiteStore) ListSubscriptionIgnores() ([]domain.SubscriptionIgnore, er
 
 // PutInstitution upserts an institution directory entry by its ID.
 func (s *SQLiteStore) PutInstitution(in domain.Institution) error {
-	return putJSON(s.db, "institutions", in.ID, in)
+	return putJSON(s, "institutions", in.ID, in)
 }
 
 // GetInstitution retrieves an institution by its ID.
@@ -694,7 +703,7 @@ func (s *SQLiteStore) GetInstitution(id string) (domain.Institution, bool, error
 // reassign-on-delete (clearing InstitutionID on referring accounts) via
 // domain.ReassignAccountsOnInstitutionDelete before/after this call.
 func (s *SQLiteStore) DeleteInstitution(id string) (bool, error) {
-	return deleteRow(s.db, "institutions", id)
+	return deleteRow(s, "institutions", id)
 }
 
 // ListInstitutions returns every persisted institution directory entry.
@@ -705,26 +714,26 @@ func (s *SQLiteStore) ListInstitutions() ([]domain.Institution, error) {
 // --- Shared expenses + settlements (the roommate "settle up" ledger) ---
 
 func (s *SQLiteStore) PutSharedExpense(e domain.SharedExpense) error {
-	return putJSON(s.db, "sharedexpenses", e.ID, e)
+	return putJSON(s, "sharedexpenses", e.ID, e)
 }
 func (s *SQLiteStore) GetSharedExpense(id string) (domain.SharedExpense, bool, error) {
 	return getJSON[domain.SharedExpense](s.db, "sharedexpenses", id)
 }
 func (s *SQLiteStore) DeleteSharedExpense(id string) (bool, error) {
-	return deleteRow(s.db, "sharedexpenses", id)
+	return deleteRow(s, "sharedexpenses", id)
 }
 func (s *SQLiteStore) ListSharedExpenses() ([]domain.SharedExpense, error) {
 	return loadRows[domain.SharedExpense](s.db, "sharedexpenses")
 }
 
 func (s *SQLiteStore) PutSettlement(st domain.Settlement) error {
-	return putJSON(s.db, "settlements", st.ID, st)
+	return putJSON(s, "settlements", st.ID, st)
 }
 func (s *SQLiteStore) GetSettlement(id string) (domain.Settlement, bool, error) {
 	return getJSON[domain.Settlement](s.db, "settlements", id)
 }
 func (s *SQLiteStore) DeleteSettlement(id string) (bool, error) {
-	return deleteRow(s.db, "settlements", id)
+	return deleteRow(s, "settlements", id)
 }
 func (s *SQLiteStore) ListSettlements() ([]domain.Settlement, error) {
 	return loadRows[domain.Settlement](s.db, "settlements")
@@ -736,7 +745,7 @@ func (s *SQLiteStore) ListSettlements() ([]domain.Settlement, error) {
 // non-empty ID. Callers are responsible for ensuring the summary has been passed
 // through auditlog.Redact before storage.
 func (s *SQLiteStore) PutAuditEntry(e auditlog.Entry) error {
-	return putJSON(s.db, "audit_log", e.ID, e)
+	return putJSON(s, "audit_log", e.ID, e)
 }
 
 // ListAuditEntries returns at most limit entries in reverse-chronological order

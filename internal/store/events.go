@@ -8,7 +8,7 @@ import "github.com/monstercameron/CashFlux/internal/domain"
 
 // PutEvent inserts or updates an event row by id.
 func (s *SQLiteStore) PutEvent(e domain.Event) error {
-	return putJSON(s.db, "events", e.ID, e)
+	return putJSON(s, "events", e.ID, e)
 }
 
 // GetEvent returns the event with the given id.
@@ -20,7 +20,7 @@ func (s *SQLiteStore) GetEvent(id string) (domain.Event, bool, error) {
 // (delete its event-member links) separately — the transactions are never
 // touched.
 func (s *SQLiteStore) DeleteEvent(id string) (bool, error) {
-	return deleteRow(s.db, "events", id)
+	return deleteRow(s, "events", id)
 }
 
 // ListEvents returns all event rows.

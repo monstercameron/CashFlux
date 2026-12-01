@@ -83,7 +83,11 @@ func (s *SQLiteStore) SetKV(key, val string) error {
 	if err != nil {
 		return err
 	}
-	mutationRev.Add(1)
+	if key == "cashflux:tx-filter" {
+		s.markFilterMutation()
+	} else {
+		s.markMutation()
+	}
 	return nil
 }
 
@@ -92,7 +96,11 @@ func (s *SQLiteStore) DeleteKV(key string) error {
 	if _, err := s.db.Exec("DELETE FROM appkv WHERE k = ?", key); err != nil {
 		return err
 	}
-	mutationRev.Add(1)
+	if key == "cashflux:tx-filter" {
+		s.markFilterMutation()
+	} else {
+		s.markMutation()
+	}
 	return nil
 }
 
@@ -119,7 +127,7 @@ func (s *SQLiteStore) SetSettingKV(key, val string) error {
 	if err != nil {
 		return err
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }
 
@@ -127,6 +135,6 @@ func (s *SQLiteStore) DeleteSettingKV(key string) error {
 	if _, err := s.db.Exec("DELETE FROM settingskv WHERE k = ?", key); err != nil {
 		return err
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }

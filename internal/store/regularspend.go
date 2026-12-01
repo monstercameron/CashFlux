@@ -43,7 +43,7 @@ func (s *SQLiteStore) PutRegularSpendOverrides(overrides domain.RegularSpendOver
 	if _, err := s.db.Exec("INSERT INTO appkv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", regularSpendOverridesKey, string(data)); err != nil {
 		return fmt.Errorf("store: save regular-spend overrides: %w", err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }
 
@@ -105,7 +105,7 @@ func (s *SQLiteStore) deleteWithRegularSpendCleanup(table, id string, clean func
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("store: commit %s deletion and override cleanup: %w", table, err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return deleted > 0, nil
 }
 

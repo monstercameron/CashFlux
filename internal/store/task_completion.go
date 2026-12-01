@@ -45,6 +45,6 @@ func (s *SQLiteStore) PutTasksAtomic(tasks ...domain.Task) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit task completion: %w", err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }

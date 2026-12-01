@@ -8,7 +8,7 @@ import "github.com/monstercameron/CashFlux/internal/domain"
 
 // PutAccountGroup inserts or updates an account group by id.
 func (s *SQLiteStore) PutAccountGroup(g domain.AccountGroup) error {
-	return putJSON(s.db, "accountgroups", g.ID, g)
+	return putJSON(s, "accountgroups", g.ID, g)
 }
 
 // GetAccountGroup returns the account group with the given id.
@@ -19,7 +19,7 @@ func (s *SQLiteStore) GetAccountGroup(id string) (domain.AccountGroup, bool, err
 // DeleteAccountGroup removes an account group by id. Deleting a group only
 // ungroups its accounts (reassign-on-delete); the accounts are never touched.
 func (s *SQLiteStore) DeleteAccountGroup(id string) (bool, error) {
-	return deleteRow(s.db, "accountgroups", id)
+	return deleteRow(s, "accountgroups", id)
 }
 
 // ListAccountGroups returns all account-group rows.
