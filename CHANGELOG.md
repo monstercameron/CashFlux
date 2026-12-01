@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
+- Release v1.19.154 packages the unlock progress and sync-conflict safeguards.
 - Show an accessible progress indicator while protected data opens and prevent repeated unlock attempts.
 - Stop a conflict merge if the current device has changed since its saved conflict copy, preserving newer edits for review.
 - Show the actual transaction counts in sync-conflict comparisons.

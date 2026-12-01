@@ -1,3 +1,7 @@
+## 2026-12-01 — Prepare v1.19.154
+
+- Prepared the unlock progress and conflict-review safeguards for the versioned production image. A merge with later concurrent edits still needs broader concurrency protection.
+
 ## 2026-12-01 — Protect newer edits and show unlock progress
 
 - Conflict merge now stops before applying a saved local copy if the current dataset has changed; tests cover a later edit and deletion, preserving the live data, outbox, and conflict. This is a guard, not an automatic rebase of newer changes.
