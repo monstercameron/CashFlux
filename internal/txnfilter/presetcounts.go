@@ -58,15 +58,26 @@ func CountPresets(txns []domain.Transaction, c Criteria, s PresetScope) PresetCo
 // result sets.
 func CountPresetsWithLabels(txns []domain.Transaction, c Criteria, s PresetScope, labels Labels) PresetCounts {
 	var out PresetCounts
-	uncategorized := compileCriteria(c.Without(FieldUncategorized), labels)
-	review := compileCriteria(c.Without(FieldTag), labels)
-	large := compileCriteria(c.Without(FieldAmountMin), labels)
-	month := compileCriteria(c.Without(FieldFrom).Without(FieldTo), labels)
+	uncatCriteria := c.Without(FieldUncategorized)
+	reviewCriteria := c.Without(FieldTag)
+	largeCriteria := c.Without(FieldAmountMin)
+	monthCriteria := c.Without(FieldFrom).Without(FieldTo)
+	uncategorized := compileCriteria(uncatCriteria, labels)
+	review := compileCriteria(reviewCriteria, labels)
+	large := compileCriteria(largeCriteria, labels)
+	month := compileCriteria(monthCriteria, labels)
+	// With no error observer, identical scopes have identical results. Reuse the
+	// first evaluation rather than repeatedly resolving payees and converting
+	// amounts for the common case where the quick filters are not active.
+	reuseReview := labels.OnConversionError == nil && reviewCriteria == uncatCriteria
+	reuseLarge := labels.OnConversionError == nil && largeCriteria == uncatCriteria
+	reuseMonth := labels.OnConversionError == nil && monthCriteria == uncatCriteria
 	for _, t := range txns {
-		if uncategorized.matches(t) && !t.IsTransfer() && hasUncategorizedCategory(t) {
+		matches := uncategorized.matches(t)
+		if matches && !t.IsTransfer() && hasUncategorizedCategory(t) {
 			out.Uncategorized++
 		}
-		if s.ReviewTag != "" && review.matches(t) {
+		if s.ReviewTag != "" && (reuseReview && matches || !reuseReview && review.matches(t)) {
 			for _, tag := range t.Tags {
 				if tagEqual(tag, s.ReviewTag) {
 					out.NeedsReview++
@@ -74,7 +85,7 @@ func CountPresetsWithLabels(txns []domain.Transaction, c Criteria, s PresetScope
 				}
 			}
 		}
-		if (s.LargeMinor > 0 || s.LargeFor != nil) && large.matches(t) {
+		if (s.LargeMinor > 0 || s.LargeFor != nil) && (reuseLarge && matches || !reuseLarge && large.matches(t)) {
 			amount, err := amountInBase(t, labels)
 			if err != nil {
 				if labels.OnConversionError != nil {
@@ -84,7 +95,7 @@ func CountPresetsWithLabels(txns []domain.Transaction, c Criteria, s PresetScope
 				out.Large++
 			}
 		}
-		if !s.MonthStart.IsZero() && !s.MonthEnd.IsZero() && month.matches(t) {
+		if !s.MonthStart.IsZero() && !s.MonthEnd.IsZero() && (reuseMonth && matches || !reuseMonth && month.matches(t)) {
 			if !t.Date.Before(s.MonthStart) && t.Date.Before(s.MonthEnd) {
 				out.ThisMonth++
 			}

@@ -48,7 +48,7 @@ func (s *SQLiteStore) PutSettings(st Settings) error {
 	// Settings carry the base currency + FX table, which derived values (net worth,
 	// totals) depend on, so a settings write must advance the mutation revision too
 	// — otherwise a memo keyed on it would show a stale figure after an FX edit (§1.6).
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }
 
@@ -93,6 +93,6 @@ func (s *SQLiteStore) Wipe() error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	mutationRev.Add(1) // a wipe changes everything; advance the memo key (§1.6)
+	s.markMutation() // a wipe changes everything; advance the memo key (§1.6)
 	return nil
 }

@@ -124,7 +124,7 @@ func wipeFinancialLocalState(then func(), modes ...wipeMode) {
 				break
 			}
 		}
-		if mode == wipeKeepRecoveryCopies && (strings.HasPrefix(key, quarantinePrefix) || strings.HasPrefix(key, journalRecoveryPrefix)) {
+		if mode == wipeKeepRecoveryCopies && (strings.HasPrefix(key, quarantinePrefix) || strings.HasPrefix(key, journalRecoveryPrefix) || strings.HasPrefix(key, v2ArchiveIndexPrefix) || strings.HasPrefix(key, v2ArchiveDataPrefix)) {
 			kept = true
 		}
 		if !kept {

@@ -1,3 +1,34 @@
+## 2026-11-30 — Defer JSON import change pending workspace safety
+
+- Withdrew the JSON backup import change after review identified that asynchronous attachment writes can overlap a workspace switch. The existing import limitation remains; a fix needs to prevent attachment overwrites and committing into the wrong workspace, not just avoid blocking the browser.
+- Independently verified the SQLite export in a disposable sample workspace: a complete export passed SQLite integrity checks, and a fixture with one unavailable attachment caused the complete export to fail and the recovery export to warn, download, and include its missing-file manifest. The live household was not used.
+
+## 2026-11-30 — Transaction month-switch summary cache
+
+- A sample-only browser profile of the transaction month control showed that toolbar remounts repeated household-wide review, duplicate, and transfer-suspect scans. A one-entry cache now retains those counts across filter changes; the app instance and content revision invalidate it for workspace and transaction changes. A WebAssembly test exercises reuse and invalidation.
+- With one warmup and three sample-only Edge measurements, the transaction-month-switch median was 351 ms before and 330 ms after, with matching captured content. This small difference is inconclusive; encrypted local saving was also visible in the profile and remains unchanged.
+
+## 2026-11-30 — Anomaly-only insight performance
+
+- Profiled the Assistant page on the isolated sample dataset: its anomaly list was computing all free insight engines, then discarding unrelated results. The anomaly pass now runs only the applicable free features and retains its own revision, language, and minute-scoped cache; dismissals are still applied after computation. A native parity test compares the results against the original filtered full pass, including duplicate, missing-payment, and account-anomaly fixtures.
+- In two sample-only Edge measurements after one warmup, the Assistant settled median was 676 ms before and 403 ms after; its visible content hash matched. Other routes varied, so these small samples do not establish a general page-speed improvement. The full native suite and browser-side Smart cache tests passed.
+
+## 2026-11-30 — Sync safety, SQLite recovery, and transaction filters (in progress)
+
+- Keep-local conflict resolution now captures the live dataset rather than reapplying the older conflict snapshot; malformed v2 cursor, queue, and conflict data fail closed.
+- V2 compacted and queued full snapshots prepare/hydrate the nested dataset; missing local attachment bytes may be recovered through a verified server reference, otherwise snapshot publication stops. Artifact record changes now queue the committed full snapshot so file bytes follow the snapshot attachment path; a two-browser encrypted-file regression passed on the latest build.
+- Client-first conflict handling saves encrypted, workspace-scoped copies before retrying against the server's exact version. The legacy pull and rejected-push routes retain the local household, and unreadable state or failed preservation leaves the queue intact. A two-browser conflict test passed with the client edit visible and the competing server edit in the downloaded preview. A confirmation dialog in the test initially blocked navigation; the test now closes it explicitly.
+- SQLite exports attempt verified server-file recovery. The explicit recovery export retains records and a missing-file manifest without claiming a complete backup; imports warn about that manifest.
+- Identical preset filter scopes reuse their evaluation when no conversion-error observer is present. On the 3,300-row native benchmark, median time fell from about 914 µs to 322 µs; this is not a browser page timing.
+- Added a conservative content revision that advances for every mutation except the transaction-filter KV, which still advances the ordinary persistence revision. Transaction ledger indexes and duplicate/review summaries now use that content revision. A sample-only Edge run (one warmup, three samples) measured the combined search/date-filter sequence at 1,533 ms before and 1,463 ms after; the small difference and concurrent work make a speedup inconclusive. The dashboard period-step medians were 268 ms and 329 ms, respectively. Both runs used a modified benchmark that verifies the seeded sample by a known sample item because the banner did not appear; neither used household data.
+- Revisions are now per store: mutations to a temporary sync comparison database no longer advance the live household's revision. A test also verifies that a failed sync-queue write remains unacknowledged and retries using a full committed snapshot.
+- Going offline now cancels an in-flight network cycle so its sync lock is released for local changes. Tests cover queuing the offline edit and reconnecting while cancellation is still in progress.
+- A follow-up audit found that v2 could still apply server-only changes to an established, clean client. Both incremental changes and compacted snapshots now preserve a server preview and resolve from the client; matching snapshots are acknowledged without replacing the local store. Native tests cover successful preservation and archive failures for each path.
+- Legacy and v2 comparisons check actual attachment bytes while ignoring storage-only blob references, and do not publish identical data repeatedly. A missing file, a changed client revision, or cancellation stops comparison rather than acknowledging an uncertain copy. A two-browser server-only-change test and the encrypted-file/fresh-device test passed on the follow-up build.
+- A two-client stress test exposed repeated competing publications. Legacy and v2 sync now pause for explicit review when the same client copy is challenged again shortly after its authoritative publication; conflict data is retained and Keep my copy captures the current client. Native and WebAssembly tests pass, and the two-browser competing-client scenario retained both edits without continued publication.
+- A fresh test account intermittently displayed the existing recovery banner after the fixture erased sample data. The original build reproduced the same unchained-journal recovery on a clean test account; the saved recovery record was retained. This separate startup issue remains open.
+- These changes are under test in an isolated source copy. Deployment and recovery of the current household remain outstanding.
+
 ## 2026-11-28 — Pages stopped scrolling (v1.19.152)
 
 - **Cause:** the modal scroll lock added with the To-do redesign (first shipped in v1.19.151) matches any `aria-modal="true"` dialog. The command palette and passkey manager are hidden with `display:none` and stay in the document, so closing either left every page locked.

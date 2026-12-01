@@ -385,7 +385,7 @@ func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error
 		return fmt.Errorf("store: commit replay: %w", err)
 	}
 	if len(changes) > 0 {
-		mutationRev.Add(1)
+		s.markMutation()
 	}
 	return nil
 }

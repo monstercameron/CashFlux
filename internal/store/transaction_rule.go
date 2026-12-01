@@ -43,6 +43,6 @@ func (s *SQLiteStore) PutTransactionWithRule(t domain.Transaction, r rules.Rule)
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit transaction with rule: %w", err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }

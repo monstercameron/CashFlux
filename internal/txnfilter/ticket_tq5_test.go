@@ -119,6 +119,23 @@ func TestCountPresetsUsesPayeeLabels(t *testing.T) {
 	}
 }
 
+func TestCountPresetsMatchesReferenceWithSharedScopes(t *testing.T) {
+	rows := benchmarkPresetLedger()
+	labels := Labels{BaseCurrency: "USD", Payee: func(s string) string { return s }}
+	scope := PresetScope{ReviewTag: "needs-review", LargeMinor: 10000,
+		MonthStart: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), MonthEnd: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)}
+	criteria := []Criteria{
+		{}, {Text: "merchant"}, {From: "2026-08-08", To: "2026-08-15"},
+		{Uncategorized: true}, {Tag: "needs-review"}, {AmountMin: "100"},
+		{Text: "merchant", From: "2026-08-08", To: "2026-08-15", Tag: "needs-review", AmountMin: "100"},
+	}
+	for _, c := range criteria {
+		if got, want := CountPresetsWithLabels(rows, c, scope, labels), legacyPresetCounts(rows, c, scope, labels); got != want {
+			t.Errorf("criteria %+v: got %+v, want %+v", c, got, want)
+		}
+	}
+}
+
 func benchmarkPresetLedger() []domain.Transaction {
 	rows := make([]domain.Transaction, 3300)
 	for i := range rows {

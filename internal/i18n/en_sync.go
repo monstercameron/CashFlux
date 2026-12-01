@@ -8,18 +8,20 @@ package i18n
 // Test/Sync buttons, server mode) reuse the existing settings.* keys so the two
 // surfaces read identically.
 var syncPageKeys = Catalog{
-	"screen.syncSub":     "Connect a backend to sync your data across devices",
-	"sync.pageTitle":     "Sync & backup",
-	"sync.intro":         "Connect CashFlux to a backend server to keep your data in sync across your devices. This is optional and local-first — turn it off and the app runs entirely on this device, with nothing uploaded.",
-	"sync.connectToggle": "Sync with a backend server",
-	"sync.offHint":       "Off — CashFlux is running entirely on this device. Nothing is uploaded.",
-	"sync.whatSyncs":     "What syncs: your full database (accounts, transactions, budgets, goals — everything) and your attached files.",
-	"sync.encOn":         "🔒 End-to-end encrypted. Your data is encrypted on this device with your passcode before it's uploaded — the server only ever stores ciphertext it can't read.",
-	"sync.encOff":        "⚠ Not end-to-end encrypted. Without a passcode lock, your data is uploaded and stored on the server as readable JSON. Turn on a passcode to encrypt everything before it leaves this device.",
-	"sync.encEnable":     "Turn on passcode lock",
-	"sync.encTitle":      "Privacy",
-	"sync.pendingCount":  "%d change(s) waiting to upload",
-	"sync.statusDetail":  "Reason: %s",
+	"screen.syncSub":             "Connect a backend to sync your data across devices",
+	"sync.pageTitle":             "Sync & backup",
+	"sync.intro":                 "Connect CashFlux to a backend server to keep your data in sync across your devices. This is optional and local-first — turn it off and the app runs entirely on this device, with nothing uploaded.",
+	"sync.connectToggle":         "Sync with a backend server",
+	"sync.offHint":               "Off — CashFlux is running entirely on this device. Nothing is uploaded.",
+	"sync.whatSyncs":             "What syncs: your full database (accounts, transactions, budgets, goals — everything) and your attached files.",
+	"sync.encOn":                 "🔒 End-to-end encrypted. Your data is encrypted on this device with your passcode before it's uploaded — the server only ever stores ciphertext it can't read.",
+	"sync.encOff":                "⚠ Not end-to-end encrypted. Without a passcode lock, your data is uploaded and stored on the server as readable JSON. Turn on a passcode to encrypt everything before it leaves this device.",
+	"sync.encEnable":             "Turn on passcode lock",
+	"sync.encTitle":              "Privacy",
+	"sync.pendingCount":          "%d change(s) waiting to upload",
+	"sync.statusDetail":          "Reason: %s",
+	"sync.clientOwnerUnverified": "Client ownership must be verified before resolving this conflict.",
+	"sync.clientTabOutdated":     "This tab has an older copy. Open the latest tab before choosing a version.",
 
 	// Account/workspace mismatch (C696, C697). "workspace not found" is the
 	// server correctly refusing a workspace the signed-in account does not own.

@@ -360,6 +360,7 @@ func PasswordAuthCard(props PasswordAuthCardProps) uic.Node {
 				persistAuthSessionThen(prefsAtom, pr.ServerURL, out, true, func(err error) {
 					submitting.Set(false)
 					if err != nil {
+						logSyncError("complete password sign-in failed", err)
 						notify(uistate.T("bv6d1.signInSaveFailedRetry"), true)
 						return
 					}

@@ -253,10 +253,15 @@ func TestFinishedV2CycleKeepsTheRebindDecisionVisible(t *testing.T) {
 		t.Fatalf("status with stranded work = %q (%d pending), want rebind with 1", got.State, got.Pending)
 	}
 
-	// The signed-in account's own queued work is not a decision for the user.
+	// This account's queued work is still pending even after v2 finishes.
 	saveSyncQueue([]queuedSyncMutation{{UserID: "fixpull-account", WorkspaceID: "fixpull-workspace", Dataset: `{}`}})
 	publishV2SyncStatus(synced)
-	if got := loadSyncStatus().State; got != string(syncstate.PhaseSynced) {
-		t.Fatalf("status with this account's queued work = %q, want synced", got)
+	if got := loadSyncStatus(); got.State != "syncing" || got.Pending != 1 {
+		t.Fatalf("status with this account's queued work = %+v, want syncing with one pending", got)
+	}
+	setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: 1, Message: "client copy retained"})
+	publishV2SyncStatus(synced)
+	if got := loadSyncStatus(); got.State != "conflict" || !got.LegacyConflict || got.Pending != 1 {
+		t.Fatalf("v2 success hid the legacy conflict: %+v", got)
 	}
 }

@@ -127,17 +127,18 @@ func useTxnSelectionScope(f txnfilter.Criteria, selAtom state.Atom[map[string]bo
 func txnSurfaceSpecs(ids []string) []domain.WidgetSpec { return txntable.SurfaceSpecs(ids) }
 
 func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.RenderCtx {
-	accounts := ui.UseMemo(func() []domain.Account { return app.Accounts() }, revKey(app))
-	categories := ui.UseMemo(func() []domain.Category { return app.Categories() }, revKey(app))
-	transactions := ui.UseMemo(func() []domain.Transaction { return app.Transactions() }, revKey(app))
+	contentKey := app.ContentRev()
+	accounts := ui.UseMemo(func() []domain.Account { return app.Accounts() }, app, contentKey)
+	categories := ui.UseMemo(func() []domain.Category { return app.Categories() }, app, contentKey)
+	transactions := ui.UseMemo(func() []domain.Transaction { return app.Transactions() }, app, contentKey)
 	rates := ui.UseMemo(func() currency.Rates {
 		settings := app.Settings()
 		return currency.Rates{Base: txntable.BaseCurrency(settings.BaseCurrency), Rates: settings.FXRates}
-	}, revKey(app))
+	}, app, contentKey)
 	base := rates.Base
 	index := ui.UseMemo(func() txntable.Index {
 		return txntable.BuildIndex(nil, accounts, categories, nil, nil, nil)
-	}, revKey(app))
+	}, app, contentKey)
 	accName, catName := index.AccountNames, index.CategoryNames
 	resolver := app.PayeeResolver()
 	derivedFilter := f

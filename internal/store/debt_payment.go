@@ -73,7 +73,7 @@ ON CONFLICT(id) DO UPDATE SET data = excluded.data`, link.ID, string(data)); err
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit debt-payment link %q: %w", link.ID, err)
 	}
-	mutationRev.Add(1)
+	s.markMutation()
 	return nil
 }
 
@@ -90,7 +90,7 @@ func (s *SQLiteStore) DeleteDebtPaymentLink(id string) (bool, error) {
 	if err := s.ensureDebtPaymentSchema(); err != nil {
 		return false, err
 	}
-	return deleteRow(s.db, "debt_payment_links", id)
+	return deleteRow(s, "debt_payment_links", id)
 }
 
 // PutDebtPayeeRule atomically persists a scoped payee-to-debt rule.
@@ -101,7 +101,7 @@ func (s *SQLiteStore) PutDebtPayeeRule(rule domain.DebtPayeeRule) error {
 	if rule.ID == "" {
 		return fmt.Errorf("store: debt payee rule id is required")
 	}
-	return putJSON(s.db, "debt_payee_rules", rule.ID, rule)
+	return putJSON(s, "debt_payee_rules", rule.ID, rule)
 }
 
 // ListDebtPayeeRules returns persisted rules ordered by id.
@@ -117,7 +117,7 @@ func (s *SQLiteStore) DeleteDebtPayeeRule(id string) (bool, error) {
 	if err := s.ensureDebtPaymentSchema(); err != nil {
 		return false, err
 	}
-	return deleteRow(s.db, "debt_payee_rules", id)
+	return deleteRow(s, "debt_payee_rules", id)
 }
 
 // DeleteTransactionWithDebtPayments removes a transaction and every debt-payment
@@ -148,7 +148,7 @@ SELECT link_id FROM debt_payment_link_txns WHERE txn_id = ?
 		return false, fmt.Errorf("store: commit transaction deletion %q: %w", id, err)
 	}
 	if count > 0 {
-		mutationRev.Add(1)
+		s.markMutation()
 	}
 	return count > 0, nil
 }
@@ -201,7 +201,7 @@ SELECT link_id FROM debt_payment_link_txns WHERE txn_id = ?
 		return nil, fmt.Errorf("store: commit debt-payment transaction deletion: %w", err)
 	}
 	if len(deleted) > 0 {
-		mutationRev.Add(1)
+		s.markMutation()
 	}
 	return deleted, nil
 }
@@ -235,7 +235,7 @@ func (s *SQLiteStore) DeleteAccountWithDebtPayments(id string) (bool, error) {
 		return false, fmt.Errorf("store: commit account deletion %q: %w", id, err)
 	}
 	if count > 0 {
-		mutationRev.Add(1)
+		s.markMutation()
 	}
 	return count > 0, nil
 }

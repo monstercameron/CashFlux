@@ -61,6 +61,19 @@ type txnToolbarSummary struct {
 	conversionIssues                     []txnfilter.ConversionIssue
 }
 
+// A scope change can remount the toolbar. Keep its household-wide counts warm
+// across those remounts, but never across datasets or actual content edits.
+var txnToolbarLedgerCache = newViewCache[txnToolbarSummary](1)
+
+func txnToolbarLedgerSummary(app *appstate.App, indexes txnToolbarIndexes) txnToolbarSummary {
+	key := strconv.FormatUint(app.InstanceID(), 10) + ":" + strconv.FormatUint(app.ContentRev(), 10)
+	return txnToolbarLedgerCache.GetOrCompute(key, func() txnToolbarSummary {
+		defer txnPerfStart("ledger-summary")()
+		rows := app.Transactions()
+		return txnToolbarSummary{review: reviewqueue.Count(rows), duplicates: dedupe.Count(dedupe.FindDuplicates(rows)), suspects: len(txnclassify.Suspects(rows, func(id string) string { return indexes.categoryNames[id] }))}
+	})
+}
+
 // txnSummaryScope strips the fields that reorder or paginate the SAME set.
 // Nothing in txnToolbarSummary depends on them — sums and counts over a set
 // do not change when it is re-sorted or re-paged — so keying the summary
@@ -574,11 +587,8 @@ func txnToolbarWidget(props txnToolbarProps) ui.Node {
 	filter, lensOn := own.WithOwnerLens(memberLens)
 	indexes := ui.UseMemo(func() txnToolbarIndexes {
 		return buildTxnToolbarIndexes(app.Accounts(), app.Categories(), app.Members(), app.Transactions())
-	}, app, app.Rev())
-	ledger := ui.UseMemo(func() txnToolbarSummary {
-		rows := app.Transactions()
-		return txnToolbarSummary{review: reviewqueue.Count(rows), duplicates: dedupe.Count(dedupe.FindDuplicates(rows)), suspects: len(txnclassify.Suspects(rows, func(id string) string { return indexes.categoryNames[id] }))}
-	}, app, app.Rev())
+	}, app, app.ContentRev())
+	ledger := txnToolbarLedgerSummary(app, indexes)
 	scope := txntoolbar.SummaryScope(filter)
 	month := dateutil.MonthStart(time.Now())
 	derived := ui.UseMemo(func() txntoolbar.Derived {

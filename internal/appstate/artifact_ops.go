@@ -84,6 +84,9 @@ func (a *App) GetBlobForArtifact(id string) ([]byte, error) {
 func (a *App) rehydrateArtifactBytes(arts []domain.Artifact) error {
 	for i := range arts {
 		if len(arts[i].Bytes) > 0 {
+			if artifacts.IsBinaryKind(arts[i].Kind) && arts[i].Size > 0 && len(arts[i].Bytes) != arts[i].Size {
+				return fmt.Errorf("appstate: artifact %s has %d inline bytes, expected %d", arts[i].ID, len(arts[i].Bytes), arts[i].Size)
+			}
 			continue // already present (legacy record or CSV artifact)
 		}
 		if !artifacts.IsBinaryKind(arts[i].Kind) {
@@ -106,6 +109,25 @@ func (a *App) rehydrateArtifactBytes(arts []domain.Artifact) error {
 			arts[i].Bytes = data
 		} else if arts[i].Size > 0 || arts[i].BlobRef != nil {
 			return fmt.Errorf("appstate: artifact %s is missing local bytes", arts[i].ID)
+		}
+	}
+	return nil
+}
+
+func (a *App) rehydrateArtifactBytesWithResolver(arts []domain.Artifact, resolve func(domain.Artifact) ([]byte, error)) error {
+	for i := range arts {
+		if localErr := a.rehydrateArtifactBytes(arts[i : i+1]); localErr != nil {
+			if resolve == nil {
+				return localErr
+			}
+			data, err := resolve(arts[i])
+			if err != nil {
+				return fmt.Errorf("%w; could not recover the file: %v", localErr, err)
+			}
+			if len(data) == 0 || (arts[i].Size > 0 && len(data) != arts[i].Size) {
+				return fmt.Errorf("%w; recovered file has an unexpected size", localErr)
+			}
+			arts[i].Bytes = append([]byte(nil), data...)
 		}
 	}
 	return nil
@@ -174,6 +196,12 @@ func (a *App) ExportJSONRedactedWithBlobs() ([]byte, error) {
 // server copy. Legacy device credentials are removed before a queued snapshot
 // can become a sync payload or an inactive-workspace backup dataset.
 func (a *App) CompleteArtifactSnapshot(data []byte) ([]byte, error) {
+	return a.CompleteArtifactSnapshotWithResolver(data, nil)
+}
+
+// CompleteArtifactSnapshotWithResolver can fill an unavailable local file from
+// a verified external copy without changing the live artifact store.
+func (a *App) CompleteArtifactSnapshotWithResolver(data []byte, resolve func(domain.Artifact) ([]byte, error)) ([]byte, error) {
 	var probe struct {
 		Artifacts []domain.Artifact `json:"artifacts"`
 		Settings  struct {
@@ -185,7 +213,7 @@ func (a *App) CompleteArtifactSnapshot(data []byte) ([]byte, error) {
 	}
 	needBlobs := false
 	for _, art := range probe.Artifacts {
-		if artifacts.IsBinaryKind(art.Kind) && len(art.Bytes) == 0 && (art.Size > 0 || art.BlobRef != nil) {
+		if artifacts.IsBinaryKind(art.Kind) && ((len(art.Bytes) == 0 && (art.Size > 0 || art.BlobRef != nil)) || (art.Size > 0 && len(art.Bytes) > 0 && len(art.Bytes) != art.Size)) {
 			needBlobs = true
 			break
 		}
@@ -198,7 +226,7 @@ func (a *App) CompleteArtifactSnapshot(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("appstate: import committed artifact snapshot: %w", err)
 	}
 	ds.Settings.OpenAIKey = ""
-	if err := a.rehydrateArtifactBytes(ds.Artifacts); err != nil {
+	if err := a.rehydrateArtifactBytesWithResolver(ds.Artifacts, resolve); err != nil {
 		return nil, err
 	}
 	return store.Export(ds)
@@ -268,15 +296,68 @@ func (a *App) DatasetBytesWithBlobs() int {
 // Device credentials are omitted, as in the JSON export. A SQLite file can be
 // opened by other tools and may be copied or shared outside CashFlux.
 func (a *App) ExportSQLite() ([]byte, error) {
+	return a.ExportSQLiteWithResolver(nil)
+}
+
+// ExportSQLiteWithResolver makes a complete export, asking resolve for an
+// unavailable attachment when a verified external copy may exist. The resolver
+// must return the bytes for the same artifact; no live records are changed.
+func (a *App) ExportSQLiteWithResolver(resolve func(domain.Artifact) ([]byte, error)) ([]byte, error) {
 	ds, err := a.store.Snapshot()
 	if err != nil {
 		return nil, err
 	}
 	ds.Settings.OpenAIKey = ""
-	if err := a.rehydrateArtifactBytes(ds.Artifacts); err != nil {
+	if err := a.rehydrateArtifactBytesWithResolver(ds.Artifacts, resolve); err != nil {
 		return nil, err
 	}
+	delete(ds.KV, RecoveryMissingFilesKey)
+	return serializeSQLiteDataset(ds)
+}
 
+// RecoveryMissingFilesKey identifies an incomplete recovery export on import.
+const RecoveryMissingFilesKey = "cashflux:recovery:missing-files"
+
+// RecoveryMissingFile records a file whose contents could not be included.
+type RecoveryMissingFile struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// ExportSQLiteRecovery saves the current workspace even if attachments are
+// unavailable. Missing-file metadata remains in the database and a manifest is
+// embedded in app state; callers must make the incomplete status clear.
+func (a *App) ExportSQLiteRecovery() ([]byte, []RecoveryMissingFile, error) {
+	ds, err := a.store.Snapshot()
+	if err != nil {
+		return nil, nil, err
+	}
+	ds.Settings.OpenAIKey = ""
+	var missing []RecoveryMissingFile
+	for i := range ds.Artifacts {
+		if err := a.rehydrateArtifactBytes(ds.Artifacts[i : i+1]); err != nil {
+			missing = append(missing, RecoveryMissingFile{ID: ds.Artifacts[i].ID, Name: ds.Artifacts[i].Name, Reason: err.Error()})
+			ds.Artifacts[i].Bytes = nil
+		}
+	}
+	if len(missing) > 0 {
+		manifest, err := json.Marshal(missing)
+		if err != nil {
+			return nil, nil, fmt.Errorf("encode recovery manifest: %w", err)
+		}
+		if ds.KV == nil {
+			ds.KV = make(map[string]string)
+		}
+		ds.KV[RecoveryMissingFilesKey] = string(manifest)
+	} else {
+		delete(ds.KV, RecoveryMissingFilesKey)
+	}
+	data, err := serializeSQLiteDataset(ds)
+	return data, missing, err
+}
+
+func serializeSQLiteDataset(ds store.Dataset) ([]byte, error) {
 	scratch, err := store.NewMemory()
 	if err != nil {
 		return nil, fmt.Errorf("appstate: open export database: %w", err)
