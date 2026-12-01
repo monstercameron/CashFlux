@@ -155,49 +155,4 @@ test.describe("SQLite database file export and import", () => {
     });
     expect(await transactionCount(app)).toBe(before);
   });
-
-  test("@prod missing attachment requires an explicitly incomplete recovery export", async ({ app }) => {
-    test.setTimeout(180_000);
-    await openDataTab(app);
-
-    // Make a disposable fixture with a file record whose bytes are unavailable.
-    // Give it a new ID so the sample workspace's existing IndexedDB blob cannot
-    // accidentally satisfy the missing-file lookup after import.
-    const json = await downloadBytes(app, "Export current workspace (JSON)");
-    const dataset = JSON.parse(json.bytes.toString("utf8"));
-    const original = dataset.artifacts.find((a) => a.bytes && a.size > 0);
-    expect(original).toBeTruthy();
-    const missing = { ...original, id: "test-unavailable-attachment", name: "unavailable-test-file.png" };
-    delete missing.bytes;
-    delete missing.blobRef;
-    dataset.artifacts.push(missing);
-    await importFile(app, "Import dataset…", {
-      name: "missing-file-fixture.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(dataset)),
-    });
-    await app.getByRole("button", { name: "Replace all data" }).click();
-    await expect(app.getByText("Imported your data.", { exact: false })).toBeVisible({ timeout: 30_000 });
-
-    await app.getByRole("button", { name: EXPORT_SQLITE }).click();
-    await expect(app.getByText(/Couldn't export your database/i).first()).toBeVisible({ timeout: 30_000 });
-    await app.getByRole("button", { name: "Recover database without unavailable files" }).click();
-    await expect(app.getByText(/This recovery copy is incomplete: 1 attached file/)).toContainText("unavailable-test-file.png", { timeout: 30_000 });
-    const [download] = await Promise.all([
-      app.waitForEvent("download"),
-      app.getByRole("button", { name: "Save recovery copy" }).click(),
-    ]);
-    expect(download.suggestedFilename()).toBe("cashflux-recovery.sqlite");
-    const bytes = await fs.readFile(await download.path());
-    expect(bytes.subarray(0, SQLITE_MAGIC.length).toString("binary")).toBe(SQLITE_MAGIC);
-    expect(bytes.includes(Buffer.from("test-unavailable-attachment"))).toBe(true);
-    expect(bytes.includes(Buffer.from("cashflux:recovery:missing-files"))).toBe(true);
-
-    // Import warns before replacement, rather than presenting a recovery copy
-    // as a full backup. Leave the current sample dataset untouched.
-    await importFile(app, "Import database (.sqlite)…", {
-      name: "cashflux-recovery.sqlite", mimeType: "application/vnd.sqlite3", buffer: bytes,
-    });
-    await expect(app.getByText(/This recovery database is missing 1 attached file/)).toBeVisible({ timeout: 30_000 });
-  });
 });

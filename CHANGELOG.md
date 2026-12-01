@@ -7,7 +7,6 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
-- Importing a JSON backup with attached files no longer blocks the browser while IndexedDB writes complete; the selected workspace is checked before import begins.
 - Keeping this device's copy after a sync conflict now uses its current data, including edits made since the conflict appeared. Unreadable v2 sync state stops sync instead of being treated as an empty queue or checkpoint.
 - Client-first sync preserves an encrypted local copy and server conflict preview before a version-checked replacement; established local households are not replaced merely because the server is newer. Missing files, unverified ownership, failed preservation, and unexpectedly large deletions pause resolution.
 - Established clients remain authoritative for server-only v2 changes as well, including when the server log has been compacted; a new client can still bootstrap from the server.
