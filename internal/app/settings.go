@@ -2146,6 +2146,7 @@ func importJSON(onChange func(), notify func(string, bool)) {
 		if app == nil {
 			return
 		}
+		workspace := activeWorkspaceID()
 		// C295: confirm before overwriting all current data.
 		uistate.ConfirmModalLabeled(
 			uistate.T("settings.importConfirm"),
@@ -2155,17 +2156,22 @@ func importJSON(onChange func(), notify func(string, bool)) {
 				if !ok {
 					return
 				}
-				// ImportJSONWithBlobs moves embedded artifact image bytes
-				// into IndexedDB so the autosave doesn't write them back to
-				// localStorage (C294 — blob-complete round-trip on import).
-				if err := app.ImportJSONWithBlobs(data); err != nil {
-					notify(uistate.T("settings.importErr", err.Error()), true)
-					return
-				}
-				// A real import means the user is no longer on sample data (L6).
-				uistate.SetSampleActive(false)
-				onChange()
-				notify(uistate.T("settings.importedData"), false)
+				// IndexedDB callbacks cannot run until the click handler returns.
+				// Match SQLite import and move the blob-backed work off that handler.
+				go func() {
+					if appstate.Default != app || activeWorkspaceID() != workspace || tabSuperseded() {
+						notify(uistate.T("settings.importSQLiteWorkspaceChanged"), true)
+						return
+					}
+					if err := app.ImportJSONWithBlobs(data); err != nil {
+						notify(uistate.T("settings.importErr", err.Error()), true)
+						return
+					}
+					// A real import means the user is no longer on sample data (L6).
+					uistate.SetSampleActive(false)
+					onChange()
+					notify(uistate.T("settings.importedData"), false)
+				}()
 			},
 		)
 	})

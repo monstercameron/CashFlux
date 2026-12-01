@@ -1,3 +1,8 @@
+## 2026-11-30 — Backup import and recovery browser coverage
+
+- A sample-only recovery browser test exposed a JSON import freeze: its confirmation handler waited for IndexedDB attachment writes before returning to the browser. The import now runs after that handler returns, with the selected workspace checked before it begins.
+- Added an end-to-end test that imports a sample backup containing an unavailable attachment, checks that complete SQLite export refuses it, verifies the incomplete recovery warning and download, and confirms a warning appears before importing that recovery file. The new test passed in local Edge; an independent sample download also passed SQLite's integrity check and retained the sample financial records.
+
 ## 2026-11-30 — Transaction month-switch summary cache
 
 - A sample-only browser profile of the transaction month control showed that toolbar remounts repeated household-wide review, duplicate, and transfer-suspect scans. A one-entry cache now retains those counts across filter changes; the app instance and content revision invalidate it for workspace and transaction changes. A WebAssembly test exercises reuse and invalidation.
