@@ -1,3 +1,9 @@
+## 2026-12-02 — Shared PopoverTray component and Notification tray redesign
+
+- Created a reusable, hook-free `ui.PopoverTray` component (`internal/ui/popovertray.go` + `popovertray_wasm_test.go`) with dedicated `--tray-width`, `--tray-max-h`, `--tray-radius`, and `--tray-pad` CSS tokens in `internal/styles/rules_uicomponents.go` (tested by `internal/styles/tray_tokens_test.go`).
+- Refactored `NotifyBell` in `internal/app/shell.go` to compose `ui.PopoverTray`, `ui.SectionHeader` (with count pill and one-click `Mark seen` `ui.ActionButton`), compact `ui.FindingRow` items mapped from `FeedItem.Severity`, a calm empty state, and an overflow indicator while preserving all existing `data-testid` attributes (`notify-bell`, `notify-preview`, `notify-preview-row`, `notify-open-page`).
+- Verified native `styles`/`i18n` tests, `TestPopoverTrayRendersHeaderBodyFooter` WASM test, `main.wasm` build, and live visual rendering in the preview browser.
+
 ## 2026-12-02 — Global top bar visual refinement
 
 - Added `internal/styles/rules_topbarpolish.go` (registered last in `internal/styles/install.go`) and `internal/styles/topbar_tokens_test.go` to refine `.topbar` and its popovers with 100% canonical theme tokens (zero hardcoded hex colors).

@@ -55,6 +55,13 @@ var notifRedesignKeys = Catalog{
 	"notifRedesign.historyArchiveTitle": "Saved alerts",
 	"notifRedesign.historyArchiveSub":   "Filter by keyword or severity to find an earlier notice.",
 	"notifRedesign.historyBadgeEmpty":   "Empty",
+
+	// Top-bar Notification tray copy.
+	"notifRedesign.trayMarkSeen":      "Mark seen",
+	"notifRedesign.trayMoreCount":     "+%d more in Notifications",
+	"notifRedesign.traySubtitleOne":   "1 item needs your attention",
+	"notifRedesign.traySubtitleMany":  "%d items need your attention",
+	"notifRedesign.traySubtitleClear": "You're all caught up",
 }
 
 func init() {

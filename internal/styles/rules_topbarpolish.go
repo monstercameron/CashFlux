@@ -156,8 +156,9 @@ func registerTopbarPolish() {
 		pointerEvents("none"),
 	)
 
-	// --- Tokenized Topbar Popovers (+ Add, Notifications, ⋯ More) ---------------
-	rule(".topbar .add-menu, .topbar .notify-panel",
+	// --- Tokenized Topbar Popovers (+ Add, ⋯ More) ------------------------------
+	// Notification tray uses the shared .cf-tray component styles from rules_uicomponents.go.
+	rule(".topbar .add-menu",
 		borderRadius("var(--radius-xl)"),
 		border("1px solid var(--border)"),
 		background("var(--bg-card)"),
@@ -198,14 +199,6 @@ func registerTopbarPolish() {
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-faint)"),
-	)
-	rule(".topbar .notify-preview-row",
-		padding("0.55rem 0.65rem"),
-		borderRadius("var(--radius-md)"),
-		borderBottom(hair),
-	)
-	rule(".topbar .notify-preview-row:last-child",
-		borderBottom("none"),
 	)
 
 	// --- Responsive & Reduced Motion --------------------------------------------

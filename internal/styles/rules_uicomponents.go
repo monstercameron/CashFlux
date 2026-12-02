@@ -9,9 +9,14 @@ func registerUIComponents() {
 	// Shared two-gap layout spacing standard across every page and modal:
 	//   --gap-panel (16px) — page canvas inset (#cf-page-view) and gaps between top-level panels/cards
 	//   --gap-item  (10px) — gaps between sibling cards/items inside a panel or modal
+	// Plus shared PopoverTray tokens (--tray-*) for top-bar drawers.
 	rule(":root",
 		customProp("--gap-panel", "var(--space-4)"),
 		customProp("--gap-item", "10px"),
+		customProp("--tray-width", "23rem"),
+		customProp("--tray-max-h", "29rem"),
+		customProp("--tray-radius", "var(--radius-xl)"),
+		customProp("--tray-pad", "0.85rem"),
 	)
 	rule("#cf-page-view",
 		padding("var(--gap-panel)"),
@@ -1355,5 +1360,90 @@ func registerUIComponents() {
 	rule(".cf-period-seg .seg-btn",
 		padding("0.28rem 0.65rem"),
 		fontSize("var(--type-12, 0.75rem)"),
+	)
+
+	// PopoverTray (.cf-tray): reusable floating top-bar drawer shell with header,
+	// scrollable body, and calm footer bar. 100% canonical theme tokens.
+	rule(".cf-tray",
+		position("absolute"),
+		top("calc(100% + 8px)"),
+		right("0"),
+		zIndex("var(--z-dropdown)"),
+		width("min(var(--tray-width), calc(100vw - 1.5rem))"),
+		maxHeight("var(--tray-max-h)"),
+		display("flex"),
+		flexDirection("column"),
+		borderRadius("var(--tray-radius)"),
+		border("1px solid var(--border)"),
+		background("var(--bg-card)"),
+		boxShadow("0 14px 36px color-mix(in srgb, var(--bg) 58%, transparent)"),
+		overflow("hidden"),
+		padding("0"),
+		gap("0"),
+	)
+	rule(".cf-tray-head",
+		padding("var(--tray-pad) var(--tray-pad) 0.65rem"),
+		borderBottom("1px solid color-mix(in srgb, var(--border) 68%, transparent)"),
+		background("color-mix(in srgb, var(--bg-elev) 45%, var(--bg-card))"),
+	)
+	rule(".cf-tray-head .cf-section-head",
+		margin("0"),
+	)
+	rule(".cf-tray-body",
+		flex("1 1 auto"),
+		overflowY("auto"),
+		padding("0.7rem var(--tray-pad)"),
+		display("flex"),
+		flexDirection("column"),
+		gap("var(--gap-item)"),
+	)
+	rule(".cf-tray-body .notify-preview-list",
+		display("flex"),
+		flexDirection("column"),
+		gap("var(--gap-item)"),
+		minWidth("0"),
+		maxWidth("none"),
+	)
+	rule(".cf-tray-empty",
+		display("flex"),
+		flexDirection("column"),
+		alignItems("center"),
+		textAlign("center"),
+		gap("0.35rem"),
+		padding("1.5rem 0.75rem"),
+		color("var(--text-dim)"),
+	)
+	rule(".cf-tray-empty-icon",
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		width("36px"),
+		height("36px"),
+		borderRadius("var(--radius-pill)"),
+		background("color-mix(in srgb, var(--up) 12%, var(--bg-elev))"),
+		color("var(--up)"),
+	)
+	rule(".cf-tray-more",
+		margin("0"),
+		paddingTop("0.2rem"),
+		fontSize("var(--type-12, 0.75rem)"),
+		color("var(--text-dim)"),
+		textAlign("center"),
+	)
+	rule(".cf-tray-foot",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.5rem"),
+		padding("0.65rem var(--tray-pad)"),
+		borderTop("1px solid color-mix(in srgb, var(--border) 68%, transparent)"),
+		background("color-mix(in srgb, var(--bg-elev) 40%, var(--bg-card))"),
+	)
+	rule(".cf-tray-foot .notify-panel-foot",
+		width("100%"),
+		display("flex"),
+		alignItems("center"),
+		justifyContent("flex-end"),
+		gap("0.5rem"),
 	)
 }
