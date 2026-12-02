@@ -92,7 +92,6 @@ var importDropZone = css.New(
 	css.Raw("background", "var(--bg)"), css.Raw("min-width", "0"),
 )
 var importMuted = css.New(css.Raw("font-size", "13px"), css.Raw("line-height", "1.5"), css.Raw("color", "var(--text-dim)"), css.Raw("max-width", "72ch"), css.Raw("margin", "0"))
-var importBackLink = css.New(css.Raw("padding", "0"), css.Raw("justify-self", "start"), css.Raw("align-self", "flex-start"), css.Raw("font-size", "13px"))
 var importFocus = css.New(css.FocusVisible(css.Raw("outline", "2px solid var(--accent)"), css.Raw("outline-offset", "3px"))...)
 var importStatementHeader = css.New(
 	css.Raw("display", "grid"), css.Raw("grid-template-columns", "minmax(0, 1.4fr) minmax(0, 1fr)"),

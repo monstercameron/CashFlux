@@ -180,7 +180,7 @@ func (c *documentsController) requestExtraction(source string) {
 	catNames := c.categoryNames()
 	c.startAI(func(result func(string, ai.Usage), fail func(string)) func() {
 		opts := importai.RequestOptions(c.aiModel)
-		schema := importai.ExtractionSchema()
+		schema := importai.ExtractionSchemaForCategories(catNames)
 		system := statementSystemPrompt(catNames)
 		if source == "receipt" {
 			system = visionSystemPrompt + " Use existing categories: " + strings.Join(catNames, ", ")
@@ -193,7 +193,7 @@ func (c *documentsController) requestExtraction(source string) {
 			return ai.SendStructuredVisionChatWithOptions(c.settings.OpenAIKey, ai.DefaultBaseURL, c.aiModel, system, "Extract the receipt lines.", data, opts, "transactions", schema, result, fail)
 		case "pdf":
 			opts = importai.PDFRequestOptions(c.aiModel)
-			return ai.SendStructuredFileChatWithOptions(c.settings.OpenAIKey, ai.DefaultBaseURL, c.aiModel, system, "Extract the statement transactions.", firstNonEmpty(c.pdfName.Get(), "statement.pdf"), data, opts, "transactions", schema, result, fail)
+			return ai.SendStructuredFileChatWithOptions(c.settings.OpenAIKey, ai.DefaultBaseURL, c.aiModel, system, "Extract every transaction from all pages of this PDF statement.", firstNonEmpty(c.pdfName.Get(), "statement.pdf"), data, opts, "transactions", schema, result, fail)
 		default:
 			messages, err := importai.ExtractionMessages(data)
 			if err != nil {
@@ -223,6 +223,7 @@ func (c *documentsController) acceptExtraction(content string) {
 	for i := range rows {
 		rows[i].AccountID = ""
 	}
+	importai.NormalizeCategories(rows, c.categoryNames())
 	validated := importdraft.ValidateExtraction(rows, c.accounts, reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get()), time.Now())
 	for i := range validated {
 		rows[i] = validated[i].Row

@@ -34,6 +34,71 @@ const extractionSchema = `{"type":"object","additionalProperties":false,"propert
 // ExtractionSchema is the strict JSON Schema for transaction extraction.
 func ExtractionSchema() []byte { return []byte(extractionSchema) }
 
+// ExtractionSchemaForCategories returns the strict extraction JSON Schema with
+// category constrained to "" or one of the supplied household categories (when
+// 1..200 categories are provided). Falls back to ExtractionSchema otherwise.
+func ExtractionSchemaForCategories(categories []string) []byte {
+	allowed := uniqueTrimmed(categories)
+	if len(allowed) == 0 || len(allowed) > 200 {
+		return ExtractionSchema()
+	}
+	enum := make([]json.RawMessage, 0, len(allowed)+1)
+	enum = append(enum, json.RawMessage(`""`))
+	for _, category := range allowed {
+		b, _ := json.Marshal(category)
+		enum = append(enum, b)
+	}
+	b, err := json.Marshal(struct {
+		Type       string         `json:"type"`
+		Additional bool           `json:"additionalProperties"`
+		Properties map[string]any `json:"properties"`
+		Required   []string       `json:"required"`
+	}{
+		Type:       "object",
+		Additional: false,
+		Properties: map[string]any{
+			"transactions": map[string]any{
+				"type": "array",
+				"items": map[string]any{
+					"type":                 "object",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"date":        map[string]any{"type": "string"},
+						"description": map[string]any{"type": "string"},
+						"amount":      map[string]any{"type": "string"},
+						"category":    map[string]any{"type": "string", "enum": enum},
+						"account_id":  map[string]any{"type": "string"},
+						"currency":    map[string]any{"type": "string"},
+					},
+					"required": []string{"date", "description", "amount", "category", "account_id", "currency"},
+				},
+			},
+		},
+		Required: []string{"transactions"},
+	})
+	if err != nil {
+		return ExtractionSchema()
+	}
+	return b
+}
+
+// NormalizeCategories snaps each extracted row's category case-insensitively
+// to an exact household category name, or clears it to "" if unrecognized.
+func NormalizeCategories(rows []extract.Row, categories []string) {
+	allowed := make(map[string]string, len(categories))
+	for _, c := range uniqueTrimmed(categories) {
+		allowed[strings.ToLower(c)] = c
+	}
+	for i := range rows {
+		key := strings.ToLower(strings.TrimSpace(rows[i].Category))
+		if canonical, ok := allowed[key]; ok {
+			rows[i].Category = canonical
+		} else {
+			rows[i].Category = ""
+		}
+	}
+}
+
 // CategorySuggestionsSchema returns a strict schema whose category values are
 // limited to the categories supplied for this request.
 func CategorySuggestionsSchema(categories []string) ([]byte, error) {

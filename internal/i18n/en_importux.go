@@ -13,6 +13,7 @@ func init() {
 		"importux.unknownAccount":       "Choose an available account for this transaction.",
 		"importux.categoryTools":        "Suggest categories",
 		"importux.allTypes":             "← All import types",
+		"importux.back":                 "Back",
 		"importux.chooseFile":           "Choose file",
 		"importux.readWithSmartPlus":    "Read with Smart+",
 		"importux.readReceipt":          "Read receipt",

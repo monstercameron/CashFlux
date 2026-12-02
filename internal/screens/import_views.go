@@ -49,7 +49,7 @@ func importInputStage(c *documentsController) ui.Node {
 
 func importSourceForm(c *documentsController) ui.Node {
 	return Div(css.Class(importStack), Attr("data-testid", "import-source-form"),
-		Button(css.Class("btn-link", importBackLink), Type("button"), Attr("data-testid", "import-back-types"), OnClick(c.backToTypes), Disabled(c.busy()), uistate.T("importux.allTypes")),
+		Button(css.Class("btn btn-ghost btn-sm import-back-btn"), Type("button"), Attr("data-testid", "import-back-types"), OnClick(c.backToTypes), Disabled(c.busy()), uistate.T("importux.allTypes")),
 		Div(css.Class(importSourceCard, importStack), Attr("data-testid", "import-source-card"),
 			If(len(c.rows) > 0, P(css.Class(importMuted), Attr("data-testid", "import-draft-note"), uistate.T("imb.ready"))),
 			If(c.source.Get() == "csv", ui.CreateElement(importCSVSource, c)),
@@ -210,7 +210,7 @@ func importReviewStage(c *documentsController) ui.Node {
 	return Fragment(
 		ui.CreateElement(importAccountPlacement, importPlacementProps{Accounts: c.accounts, AccountID: c.importAcct.Get(), OnChange: c.onAcct, Disabled: c.busy() || c.aiLoading.Get(), Rows: c.rows, Summary: c.summary, Currency: c.reviewCur}),
 		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.JustifyBetween, tw.Mb2),
-			Button(css.Class("btn-link", importBackLink), Type("button"), Attr("data-testid", "import-back-btn"), Disabled(c.busy()),
+			Button(css.Class("btn btn-ghost btn-sm import-back-btn"), Type("button"), Attr("data-testid", "import-back-btn"), Disabled(c.busy()),
 				OnClick(c.goInput), uistate.T("importux.addSource")),
 			A(css.Class("btn", "btn-ghost"), Href(uistate.RoutePath("/artifacts")),
 				Attr("data-testid", "import-artifacts-link"), OnClick(c.goArtifacts),

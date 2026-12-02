@@ -268,14 +268,50 @@ func registerImportPolish() {
 		color("var(--warn)"),
 	)
 
+	// --- Back Navigation Button -------------------------------------------------
+	rule(".import-back-btn",
+		prop("align-self", "flex-start"),
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.35rem"),
+		border(hair),
+		borderRadius("var(--radius-lg)"),
+		background("color-mix(in srgb, var(--bg-elev) 70%, transparent)"),
+		color("var(--text)"),
+		fontSize("var(--type-13)"),
+		fontWeight("500"),
+		padding("0.4rem 0.75rem"),
+		transition("border-color 0.14s ease, background-color 0.14s ease"),
+	)
+	rule(".import-back-btn:hover",
+		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
+		background("var(--bg-elev)"),
+	)
+
 	// --- Primary Read Statement CTA & Accessible Spinner ------------------------
 	rule(".pdf-action-bar",
 		display("flex"),
 		alignItems("center"),
-		justifyContent("flex-end"),
+		justifyContent("space-between"),
 		flexWrap("wrap"),
 		gap("0.6rem"),
 		paddingTop("0.15rem"),
+	)
+	rule(".pdf-action-bar-right",
+		display("flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.6rem"),
+		marginLeft("auto"),
+	)
+	rule(".pdf-back-btn",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("0.35rem"),
+		color("var(--text-dim)"),
+	)
+	rule(".pdf-back-btn:hover",
+		color("var(--text)"),
 	)
 	rule(".pdf-run-btn",
 		display("inline-flex"),

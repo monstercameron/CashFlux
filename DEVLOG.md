@@ -1,3 +1,12 @@
+## 2026-12-02 — Smart+ PDF extraction prompt, schema enum, reasoning policy, and Back buttons
+
+- Ran live end-to-end Smart+ PDF extractions against OpenAI (`gpt-5.4-mini`) on a synthetic 2-page credit-card statement with Dec→Jan year rollover, positive-printed purchases, negative/`CR` payments and refunds, fees, summary/subtotal lines, and a prompt-injection merchant description.
+- Live baseline surfaced 4 concrete bugs: credit-card payment (`-1,240.50`) was returned with inverted sign and categorized as `Income`, `account_id` wasted tokens on `"4821"`, merchant descriptions retained store numbers/URLs/city-state, and `reasoning_effort: "none"` on `gpt-5.4-mini` dropped a digit (`1240.50` → `1200.50`) and copied prompt example numbers.
+- Refactored `importdraft.StatementSystemPrompt` into structured bulleted rules (explicit credit-card vs. bank sign convention, Dec→Jan year rollover, Title Case merchant tidying, prompt-injection defense, `account_id: ""`, no bill-payments-as-Income, no concrete numeric examples to copy).
+- Added `importai.ExtractionSchemaForCategories` (strict `enum` on `category` for 1–200 household categories) and `importai.NormalizeCategories` (case-insensitive canonicalization/allowlist), wired both into `internal/screens/import_jobs.go`, and kept `reasoning_effort: "low"` in `importai.PDFRequestOptions` — live re-run achieved 11/11 exact digits, signs, dates, categories, and clean descriptions in `2.28s`.
+- Upgraded `import-back-types` and `import-back-btn` to crisp bordered ghost buttons (`.import-back-btn`), removed unused `importBackLink`, and added a `‹ Back` button (`statementimport-back`, `importux.back`) on the left of `.pdf-action-bar`.
+- Verified with `go test -vet=all ./internal/importai/... ./internal/importdraft/... ./internal/styles/... ./internal/i18n/...`, `GOOS=js GOARCH=wasm go vet ./internal/screens/...`, all 29 WASM `TestImport*` tests, and `web/bin/main.wasm` rebuild.
+
 ## 2026-12-02 — Smart+ Statement PDF import polish
 
 - Added `internal/styles/rules_importpolish.go` (registered in `internal/styles/install.go`, guarded by `internal/styles/import_tokens_test.go` with zero hardcoded hex colors) and refined the Smart+ PDF import flow across `internal/screens/import_controller.go`, `import_layout.go`, `documents_start.go`, `import_views.go`, and `import_status.go`.

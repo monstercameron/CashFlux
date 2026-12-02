@@ -42,13 +42,9 @@ func RequestOptions(model string) ai.ChatOptions {
 	return opts
 }
 
-// PDFRequestOptions lets the model output a full statement without an app cap.
-// Mini uses none to preserve answer tokens; Luna keeps low effort for page coverage.
+// PDFRequestOptions lets the model output a full statement without an app cap
+// while keeping low reasoning effort for accurate digit fidelity, sign
+// normalization, and multi-page coverage.
 func PDFRequestOptions(model string) ai.ChatOptions {
-	opts := RequestOptions(model)
-	m := strings.ToLower(strings.TrimSpace(model))
-	if strings.HasPrefix(m, "gpt-5.4-mini") {
-		opts.ReasoningEffort = "none"
-	}
-	return opts
+	return RequestOptions(model)
 }
