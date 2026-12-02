@@ -35,3 +35,29 @@ func TestHiddenOverlayStopsClaimingToBeModal(t *testing.T) {
 		}
 	}
 }
+
+func TestUnlockGateClearsAriaModalAndRestoresRoot(t *testing.T) {
+	makeEl := js.Global().Get("Function").New(`const attrs = {}; return {
+		style: {},
+		inert: true,
+		setAttribute: (name, value) => { attrs[name] = value; },
+		getAttribute: (name) => attrs[name] ?? null,
+	};`)
+	gate, root := makeEl.Invoke(), makeEl.Invoke()
+	gate.Call("setAttribute", "role", "dialog")
+	gate.Call("setAttribute", "aria-modal", "true")
+	gate.Get("style").Set("display", "grid")
+	doc := js.Global().Get("Function").New("root", `return { getElementById: (id) => id === "app" ? root : null };`).Invoke(root)
+
+	unlockGate(doc, gate)
+
+	if got := gate.Get("style").Get("display").String(); got != "none" {
+		t.Fatalf("gate display = %q, want none", got)
+	}
+	if got := gate.Call("getAttribute", "aria-modal").String(); got != "false" {
+		t.Fatalf("gate aria-modal = %q, want false (stale aria-modal=true locks page scroll)", got)
+	}
+	if root.Get("inert").Bool() {
+		t.Fatal("app root remained inert after unlockGate")
+	}
+}
