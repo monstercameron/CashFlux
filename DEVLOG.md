@@ -1,3 +1,8 @@
+## 2026-12-02 — Budget spending bar accessibility
+
+- The bar uses the larger of the income pool or the amount assigned. Its accessible name now identifies that scale and describes the rendered fill. The existing visible spent-versus-assigned caption and bar geometry are unchanged.
+- Added native allocation coverage and WebAssembly component cases for both scale choices (#71).
+
 ## 2026-12-02 — Prepare v1.19.155
 
 - Prepared v1.19.155 for the versioned production image release, packaging the full UI redesign (Dashboard command hero, Custom Pages live component data APIs, Sidebar, Top bar, PopoverTray Notifications, Smart+ PDF extraction, Transactions/Accounts/Budgets/Goals/To-do/Reports/Assistant/Settings) and large-dataset Transactions & Budgets performance fixes.
