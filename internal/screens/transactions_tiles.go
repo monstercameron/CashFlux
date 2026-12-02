@@ -650,12 +650,14 @@ func txnToolbarControls(props txnToolbarRenderProps) ui.Node {
 	filterAtom := uistate.UseTxFilter()
 	searchPending := uistate.UseTxnSearchPending()
 	setFilter := props.SetFilter
-	// The toolbar already debounces typed search, so the query applies as it arrives here.
+	// FilterToolbar already debounces typed search and updates the DOM pending
+	// indicator without triggering a Go re-render, so apply the query directly
+	// in one pass instead of flipping searchPending twice.
 	onFilterText := func(v string) {
-		if !searchPending.Get() {
-			searchPending.Set(true)
+		setFilter(func(x *uistate.TxFilter) { x.Text = v })
+		if searchPending.Get() {
+			searchPending.Set(false)
 		}
-		setFilter(func(x *uistate.TxFilter) { x.Text = v; searchPending.Set(false) })
 	}
 	clearSearchNow := func() {
 		debounce.Flush("txn-filter:text")

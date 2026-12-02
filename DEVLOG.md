@@ -1,3 +1,15 @@
+## 2026-12-02 — Live large-dataset profiling and Transactions / Budgets render optimizations
+
+- Profiled the live browser session (without reloading) against a 3,289-transaction / 15-account dataset to locate real interaction bottlenecks:
+  - Transactions `All dates` debounced search (`"Gr"` = 1,858.8 ms, `"G"` = 1,156.0 ms, clear = 876.0 ms), Budgets period stepping (`859.4 ms`), Reports `Ledger` tab (`803.3 ms`), cold `/transactions` navigation (`655.2 ms`), and main-thread dataset autosave overlap (`notify-open` spiked from `9.2 ms` isolated to `1,032.9 ms` immediately after a period change).
+  - Native Go benchmarks (`BenchmarkCountPresets3300After` = 321 µs, `BenchmarkSortWithLabels10k` = 17.3 ms) confirmed pure filtering/sorting is already fast; the live pauses came from broken UI memoization, redundant double-renders, and `app.Rev()` cache invalidation.
+- Applied targeted local fixes:
+  - `internal/screens/transactions_widget.go`: memoized `&txntoolbar.Snapshot` inside `useTxnSurfaceContext` (keyed on `app, rev, contentKey, derivedKey`) so `txnPlacement`'s `c.TxnDerived` pointer dep no longer misses on every render, and replaced non-comparable slice/struct deps on `shown`'s `ui.UseMemo` with comparable scalars (`app, contentKey, derivedKey, sortFilter.Sort, sortFilter.Dir, base`).
+  - `internal/screens/transactions_tiles.go`: removed redundant `searchPending.Set(true)` inside `onFilterText` right before `setFilter`, eliminating the back-to-back double render on every debounced search (`FilterToolbar` already toggles the DOM pending class directly).
+  - `internal/screens/budgets.go`: switched `budgetLedgerForApp` and `budgetViewCache` from `app.Rev()` to `app.ContentRev()` and expanded `budgetViewCache` from 8 to 24 entries so UI-only KV writes (`PersistPeriod`, filter/view saves) never rebuild `NettedLedger` or evict cached months when stepping `<` / `>`.
+  - `internal/screens/transactions_int7_wasm_test.go`: updated `TestINT7HostDerivesOncePerRender` to assert `0` derivations on the cached `"clear search"` return and `1` on uncached scopes.
+- Verified with `GOOS=js GOARCH=wasm go vet ./internal/screens/...`, WASM `TestSOLP1|TestTCS2|TestINT7|TestBudget` (all green, `scope-derive: 1`, warm mount `42 ms`), and rebuilt `web/bin/main.wasm` without reloading the live preview tab.
+
 ## 2026-12-02 — Align and refine collapsed sidebar icon rail
 
 - Centered every collapsed-rail element (`aside.rail.collapsed .railhead`, `.ws-switch`, `.ws-switch-trigger`, `.sync-chip`, `.sync-dot`, `.rail-foot`, `.rail-collapse-row`) in `internal/styles/rules_sidebarpolish.go` onto one exact vertical axis (`cx = 28.7px`), replacing the off-center green-outlined `D` square and oversized sync dot with harmonious `34px` controls and a compact `7px` status dot. Verified via live preview measurement and screenshot.

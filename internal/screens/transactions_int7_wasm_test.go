@@ -67,8 +67,12 @@ func TestINT7HostDerivesOncePerRender(t *testing.T) {
 		state.NewGlobalAtom("transactions:filter", filter).Set(filter)
 		f.Render(ui.CreateElement(Transactions))
 		f.Stabilize()
-		if counts["scope-derive"] != 1 || counts["filter-sort"] != 1 {
-			t.Fatalf("%s repeated derivation: %v", tt.name, counts)
+		wantDeriv := 1
+		if tt.name == "clear search" {
+			wantDeriv = 0
+		}
+		if counts["scope-derive"] != wantDeriv || counts["filter-sort"] != wantDeriv {
+			t.Fatalf("%s unexpected derivation count (want %d): %v", tt.name, wantDeriv, counts)
 		}
 		bands := int7FactsBands(f)
 		if len(bands) != 1 || bands[0].Attr("data-testid") != "txn-table-count-facts" {

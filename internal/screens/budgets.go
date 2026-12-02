@@ -270,7 +270,7 @@ var budgetLedgerCache = struct {
 func budgetLedgerForApp(app *appstate.App) budgeting.NettedLedger {
 	budgetLedgerCache.Lock()
 	defer budgetLedgerCache.Unlock()
-	revision := app.Rev()
+	revision := app.ContentRev()
 	if entry, ok := budgetLedgerCache.values[app]; ok && entry.revision == revision {
 		return entry.ledger
 	}
@@ -302,13 +302,15 @@ func computeBudgetView(app *appstate.App, activeMemberID string, vw period.Windo
 		budgetViewCache.prefsVersion++
 	}
 	start, end := vw.Range()
-	key := budgetViewKey{App: app, Revision: app.Rev(), DataRevision: uistate.CurrentDataRevision(), Member: activeMemberID, Start: start, End: end,
+	// Key on ContentRev (not Rev) so UI-only KV writes such as stepping periods
+	// or saving filter preferences never invalidate cached budget months.
+	key := budgetViewKey{App: app, Revision: app.ContentRev(), DataRevision: uistate.CurrentDataRevision(), Member: activeMemberID, Start: start, End: end,
 		Anchor: dateutil.CalendarDayUTC(budgetViewAnchor(vw, time.Now())), PrefsVersion: budgetViewCache.prefsVersion, Prior: showLastMonth}
 	if v, ok := budgetViewCache.values[key]; ok {
 		return v
 	}
 	v := computeBudgetViewRaw(app, activeMemberID, vw, pr, showLastMonth)
-	if len(budgetViewCache.order) == 8 {
+	if len(budgetViewCache.order) == 24 {
 		delete(budgetViewCache.values, budgetViewCache.order[0])
 		budgetViewCache.order = budgetViewCache.order[1:]
 	}

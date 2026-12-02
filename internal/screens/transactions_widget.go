@@ -179,12 +179,14 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 	// scope cache so sort clicks, paging, and stepping back/forth across months
 	// avoid re-scanning the full ledger.
 	derivedKey := txnScopeDerivedCacheKey(app, summaryFilter, base, month)
-	derivedCore := ui.UseMemo(func() txntoolbar.Derived {
-		return txnScopeDerivedCache.GetOrCompute(derivedKey, func() txntoolbar.Derived {
+	rev := app.Rev()
+	derived := ui.UseMemo(func() *txntoolbar.Snapshot {
+		core := txnScopeDerivedCache.GetOrCompute(derivedKey, func() txntoolbar.Derived {
 			return deriveTxnScope(app, transactions, summaryFilter, labels, rates, base)
 		})
-	}, app, contentKey, derivedKey)
-	derived := &txntoolbar.Snapshot{Revision: app.Rev(), Scope: txnDerivedScope(app, summaryFilter), Value: derivedCore}
+		return &txntoolbar.Snapshot{Revision: rev, Scope: txnDerivedScope(app, summaryFilter), Value: core}
+	}, app, rev, contentKey, derivedKey)
+	derivedCore := derived.Value
 	shown := ui.UseMemo(func() []domain.Transaction {
 		rows := derivedCore.Rows
 		normSummary := summaryFilter.Normalize()
@@ -194,7 +196,7 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 		}
 		rows = txntable.OrderDescriptions(rows, normSort, resolver.HasLearned, resolver.Resolve)
 		return txntable.VisibleTransfersWithAccounts(rows, accounts, normSort, rates)
-	}, derivedCore, sortFilter.Sort, sortFilter.Dir, accounts, rates)
+	}, app, contentKey, derivedKey, sortFilter.Sort, sortFilter.Dir, base)
 
 	return widgetrender.RenderCtx{App: app, Accounts: accounts, Txns: transactions, ScopedAccounts: accounts, ScopedTxns: shown,
 		TxnDerived: derived, Rates: rates, Base: base, Start: time.Time{}, End: dateutil.CalendarDayUTC(time.Now())}
