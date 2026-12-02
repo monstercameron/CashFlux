@@ -1,3 +1,10 @@
+## 2026-12-02 — Configurable live Dashboard components on Custom Pages
+
+- Built pure-Go per-widget data scoping and routing APIs in `internal/widgetdata/scope.go` (`ResolveAccountScope`, `ResolvePeriod`, `SourceRoute`, `AccountScopeKey`, `PeriodOverrideKey`) with table-driven unit tests (`scope_test.go`), and registered `widgetspec.TypeComponent` in `internal/widgetspec/widgetspec.go` so live components persist cleanly in `CustomPage.Widgets`.
+- Added `internal/screens/page_widget_ctx.go` (`liveComponentCatalog`, `componentRoute`, hook-free `buildCustomPageRenderCtx`, `renderLiveComponent`) so any of the 27 registered Dashboard components can be placed on any Custom Page and hydrate from the exact same live page data APIs (`ledger`, `periodview`, `engineenv`, `budgeting`, `goals`, `bills`, `attention`, `freshness`).
+- Upgraded `internal/screens/custompage.go` (`addWidgetBar`, `editWidgetForm`, `customTile`, `listBody`, `cpSchemaFieldRow`) with a `Live CashFlux widget` picker, per-widget Account scope + Period override selectors, schema-driven `widgetcfg.SchemaFor` settings editing, clickable tile header drill-down links (`.cp-title-link`), and scope pills (`.cp-scope-pill`), with borderless flush embedding in `internal/styles/rules_dashpolish.go`.
+- Verified with `go test -vet=all ./internal/widgetspec/... ./internal/widgetdata/... ./internal/styles/...`, `GOOS=js GOARCH=wasm go vet ./internal/screens/...`, WASM CustomPage/Dashboard tests, `web/bin/main.wasm` rebuild, and live end-to-end creation of a scoped `Cash flow` component on `/p/side-hustle`.
+
 ## 2026-12-02 — Dashboard command hero, full tile linking, custom-widget access, and bento polish
 
 - Added `internal/styles/rules_dashpolish.go` (registered last in `internal/styles/install.go`, verified for zero hardcoded hex colors by `internal/styles/dash_tokens_test.go`).

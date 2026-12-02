@@ -351,4 +351,42 @@ func registerDashPolish() {
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
 	)
+
+	// --- Custom Page Live Components (Unified with Dashboard) -------------------
+	rule(".cp-component-body",
+		height("100%"),
+		minWidth("0"),
+	)
+	rule(".cp-component-body > .w",
+		border("none"),
+		background("transparent"),
+		boxShadow("none"),
+		padding("0"),
+		height("100%"),
+	)
+	rule(".cp-component-body > .w > .w-head",
+		display("none"),
+	)
+	rule(".cp-component-body > .w > .w-body",
+		padding("0"),
+	)
+	rule(".cp-title-link",
+		color("inherit"),
+		textDecoration("none"),
+		transition("color 0.14s ease"),
+	)
+	rule(".cp-title-link:hover",
+		color("var(--accent)"),
+	)
+	rule(".cp-scope-pill",
+		marginLeft("0.45rem"),
+		padding("0.1rem 0.45rem"),
+		borderRadius("var(--radius-pill)"),
+		border(hairSoft),
+		background("color-mix(in srgb, var(--bg) 55%, var(--bg-elev))"),
+		fontSize("var(--type-11)"),
+		fontWeight("500"),
+		color("var(--text-dim)"),
+		whiteSpace("nowrap"),
+	)
 }

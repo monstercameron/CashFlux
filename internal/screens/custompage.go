@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -24,8 +25,10 @@ import (
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 	"github.com/monstercameron/CashFlux/internal/widgetdata"
 	"github.com/monstercameron/CashFlux/internal/widgetengine"
+	"github.com/monstercameron/CashFlux/internal/widgetregistry"
 	"github.com/monstercameron/CashFlux/internal/widgetspec"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	_ "github.com/monstercameron/GoWebComponents/v8/html/markdown"
@@ -37,10 +40,13 @@ import (
 // variable surface plus the raw entity slices and currency context. Built once
 // per render and passed to each tile, so widgets stay cheap and consistent.
 type pageCtx struct {
-	Vars  map[string]float64
-	App   *appstate.App
-	Rates currency.Rates
-	Base  string
+	Vars        map[string]float64
+	App         *appstate.App
+	Rates       currency.Rates
+	Base        string
+	Start, End  time.Time
+	PeriodLabel string
+	Dismissals  freshness.Dismissals
 }
 
 // CustomPage renders a user-authored page resolved by its slug: a toolbar to add
@@ -122,9 +128,18 @@ func CustomPage(slug string) ui.Node {
 	// miss the cf_*/pool_*/recurring_* var families, so a KPI tile could disagree
 	// with a chart of the same figure on the same page — while also recomputing
 	// the whole surface on every re-render.
+	periodW := uistate.UsePeriod().Get()
+	pStart, pEnd := periodW.Range()
+	dismissals := uistate.UseFreshnessDismissals().Get()
 	ctx := pageCtx{
-		Vars: liveEngineVars(app),
-		App:  app, Rates: rates, Base: base,
+		Vars:        liveEngineVars(app),
+		App:         app,
+		Rates:       rates,
+		Base:        base,
+		Start:       pStart,
+		End:         pEnd,
+		PeriodLabel: periodW.Label(),
+		Dismissals:  dismissals,
 	}
 
 	toolbar := ui.CreateElement(addWidgetBar, addWidgetBarProps{PageID: page.ID, Refresh: refresh})
@@ -151,12 +166,14 @@ func CustomPage(slug string) ui.Node {
 		w := w
 		p, has := layout.Get(w.ID)
 		col, row := "auto", "auto"
+		colSpan, rowSpan := 1, 1
 		if has {
 			col, row = p.GridColumn(), p.GridRow()
+			colSpan, rowSpan = p.ColSpan, p.RowSpan
 		}
 		id := w.ID
 		tiles = append(tiles, ui.CreateElement(customTile, customTileProps{
-			PageID: page.ID, Widget: w, Ctx: ctx, GridColumn: col, GridRow: row, Refresh: refresh,
+			PageID: page.ID, Widget: w, Ctx: ctx, GridColumn: col, GridRow: row, ColSpan: colSpan, RowSpan: rowSpan, Refresh: refresh,
 			OnDragStart: func() { dragSrc.Set(id) },
 			OnDrop:      func() { reorderWidget(id) },
 			OnResizeW:   func() { resizeWidget(id, true) },
@@ -180,6 +197,8 @@ type customTileProps struct {
 	Ctx         pageCtx
 	GridColumn  string
 	GridRow     string
+	ColSpan     int
+	RowSpan     int
 	Refresh     func()
 	OnDragStart func()
 	OnDrop      func()
@@ -216,7 +235,38 @@ func customTile(props customTileProps) ui.Node {
 
 	title := w.Title
 	if title == "" {
-		title = widgetTypeLabel(w.Type)
+		if w.Type == widgetTypeComponent {
+			if d, ok := widgetregistry.Get(w.Binding.Source); ok {
+				title = uistate.T(d.NameKey)
+			}
+		}
+		if title == "" {
+			title = widgetTypeLabel(w.Type)
+		}
+	}
+
+	// Drill-down route to the backing page that owns this tile's data.
+	var route string
+	switch w.Type {
+	case widgetTypeComponent:
+		route = componentRoute(w.Binding.Source)
+	case widgetspec.TypeList:
+		route = widgetdata.SourceRoute(w.Binding.Source)
+	case widgetspec.TypeChart:
+		route = "/accounts"
+	}
+	var titleNode ui.Node = Text(title)
+	if route != "" {
+		titleNode = A(css.Class("cp-title-link"), Attr("href", uistate.RoutePath(route)), title)
+	}
+	var scopePill ui.Node = Fragment()
+	if aid := w.Config[widgetdata.AccountScopeKey]; aid != "" && props.Ctx.App != nil {
+		for _, a := range props.Ctx.App.Accounts() {
+			if a.ID == aid {
+				scopePill = Span(css.Class("cp-scope-pill"), a.Name)
+				break
+			}
+		}
 	}
 
 	// The header doubles as the drag handle for reordering. The tile actions
@@ -236,7 +286,7 @@ func customTile(props customTileProps) ui.Node {
 			}
 		})),
 		Span(css.Class("grip", tw.CursorGrab), Attr("aria-label", uistate.T("custompage.dragReorder")), Attr("role", "button"), uiw.Icon(icon.MoreH, css.Class(tw.W4, tw.H4))),
-		H2(title),
+		H2(titleNode, scopePill),
 		uiw.KebabMenu(uiw.KebabMenuProps{
 			ID:           "cpw-menu-" + w.ID,
 			ToggleTestID: "cpw-menu-btn-" + w.ID,
@@ -275,6 +325,8 @@ func customTile(props customTileProps) ui.Node {
 				}
 			},
 		})
+	} else if w.Type == widgetTypeComponent {
+		body = renderLiveComponent(w, props.Ctx, props.ColSpan, props.RowSpan)
 	} else {
 		body = widgetBody(w, props.Ctx)
 	}
@@ -334,6 +386,9 @@ func editWidgetForm(props editWidgetFormProps) ui.Node {
 	source := ui.UseState(w.Binding.Source)
 	text := ui.UseState(w.Config["text"])
 	artifact := ui.UseState(w.Binding.ArtifactID)
+	acctScope := ui.UseState(w.Config[widgetdata.AccountScopeKey])
+	periodOvr := ui.UseState(w.Config[widgetdata.PeriodOverrideKey])
+	schemaCfg := ui.UseState(cloneWidgetCfg(w.Config))
 
 	onTitle := ui.UseEvent(func(v string) { title.Set(v) })
 	onExpr := ui.UseEvent(func(v string) { expr.Set(v) })
@@ -341,6 +396,13 @@ func editWidgetForm(props editWidgetFormProps) ui.Node {
 	onFormat := ui.UseEvent(func(e ui.Event) { format.Set(e.GetValue()) })
 	onSource := ui.UseEvent(func(e ui.Event) { source.Set(e.GetValue()) })
 	onArtifact := ui.UseEvent(func(e ui.Event) { artifact.Set(e.GetValue()) })
+	onAcctScope := ui.UseEvent(func(e ui.Event) { acctScope.Set(e.GetValue()) })
+	onPeriodOvr := ui.UseEvent(func(e ui.Event) { periodOvr.Set(e.GetValue()) })
+	setSchemaKey := func(k, v string) {
+		next := cloneWidgetCfg(schemaCfg.Get())
+		next[k] = v
+		schemaCfg.Set(next)
+	}
 
 	// The form mounts only while editing, so focus the title field on mount so the
 	// cursor lands there without a click (§6.7). The stable dep runs it just once.
@@ -368,11 +430,16 @@ func editWidgetForm(props editWidgetFormProps) ui.Node {
 				nw.Config = map[string]string{}
 			}
 			switch nw.Type {
+			case widgetTypeComponent:
+				nw.Config = cloneWidgetCfg(schemaCfg.Get())
+				nw.Config[widgetdata.AccountScopeKey] = acctScope.Get()
+				nw.Config[widgetdata.PeriodOverrideKey] = periodOvr.Get()
 			case widgetspec.TypeKPI:
 				nw.Binding.Expr = expr.Get()
 				nw.Config["format"] = format.Get()
 			case widgetspec.TypeList:
 				nw.Binding.Source = source.Get()
+				nw.Config[widgetdata.AccountScopeKey] = acctScope.Get()
 			case widgetspec.TypeText:
 				nw.Config["text"] = text.Get()
 			case widgetspec.TypeImage, widgetspec.TypeTable:
@@ -390,6 +457,23 @@ func editWidgetForm(props editWidgetFormProps) ui.Node {
 	// The binding control depends on the widget type.
 	var bindCtl ui.Node
 	switch w.Type {
+	case widgetTypeComponent:
+		fields := []ui.Node{
+			cpAccountScopeSelect(props.Ctx.App, acctScope.Get(), onAcctScope),
+			cpPeriodOverrideSelect(periodOvr.Get(), onPeriodOvr),
+		}
+		if sch, ok := widgetcfg.SchemaFor(w.Binding.Source); ok {
+			cur := schemaCfg.Get()
+			for _, f := range sch.Fields {
+				f := f
+				fields = append(fields, ui.CreateElement(cpSchemaFieldRow, cpSchemaFieldProps{
+					Field:    f,
+					Value:    f.Str(cur),
+					OnChange: func(v string) { setSchemaKey(f.Key, v) },
+				}))
+			}
+		}
+		bindCtl = Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap15), fields)
 	case widgetspec.TypeKPI:
 		bindCtl = Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
 			Input(css.Class("field"), Attr("placeholder", uistate.T("pages.kpiFormula")), OnInput(onExpr), uiw.FieldValue(expr.Get())),
@@ -404,7 +488,10 @@ func editWidgetForm(props editWidgetFormProps) ui.Node {
 		for _, d := range widgetspec.ListSources() {
 			opts = append(opts, Option(Value(d.Type), SelectedIf(source.Get() == d.Type), d.Label))
 		}
-		bindCtl = Select(css.Class("field"), OnChange(onSource), opts)
+		bindCtl = Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap15),
+			Select(css.Class("field"), OnChange(onSource), opts),
+			cpAccountScopeSelect(props.Ctx.App, acctScope.Get(), onAcctScope),
+		)
 	case widgetspec.TypeText:
 		bindCtl = Input(css.Class("field"), Attr("placeholder", uistate.T("pages.textContent")), OnInput(onText), uiw.FieldValue(text.Get()))
 	case widgetspec.TypeImage, widgetspec.TypeTable:
@@ -613,8 +700,9 @@ func cpKPIBody(w domain.PageWidget, ctx pageCtx) ui.Node {
 // (source selection, newest-first ordering, formatting, cap) is computed by the
 // pure internal/widgetdata package; this just renders the rows.
 func listBody(w domain.PageWidget, ctx pageCtx) ui.Node {
+	accts, txns := widgetdata.ResolveAccountScope(ctx.App.Accounts(), ctx.App.Transactions(), w.Config[widgetdata.AccountScopeKey])
 	data := widgetdata.Data{
-		Transactions: ctx.App.Transactions(), Accounts: ctx.App.Accounts(),
+		Transactions: txns, Accounts: accts,
 		Budgets: ctx.App.Budgets(), Goals: ctx.App.Goals(), Tasks: ctx.App.Tasks(),
 		Recurring: ctx.App.Recurring(), Rates: ctx.Rates, Now: time.Now(),
 	}
@@ -765,11 +853,15 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 	open := ui.UseState(false)
 	wtype := ui.UseState(widgetspec.TypeKPI)
 	title := ui.UseState("")
-	bind := ui.UseState("") // formula (KPI), source (List), or text (Text)
+	bind := ui.UseState("") // formula (KPI), source (List), component ID, or text (Text)
+	acctScope := ui.UseState("")
+	periodOvr := ui.UseState("")
 
 	onType := ui.UseEvent(func(v string) { wtype.Set(v) })
 	onTitle := ui.UseEvent(func(v string) { title.Set(v) })
 	onBind := ui.UseEvent(func(v string) { bind.Set(v) })
+	onAcctScope := ui.UseEvent(func(e ui.Event) { acctScope.Set(e.GetValue()) })
+	onPeriodOvr := ui.UseEvent(func(e ui.Event) { periodOvr.Set(e.GetValue()) })
 	onOpen := ui.UseEvent(func() { open.Set(true) })
 
 	addWidget := func() {
@@ -782,28 +874,52 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 			return
 		}
 		w := domain.PageWidget{ID: id.New(), Type: wtype.Get(), Title: title.Get(), Config: map[string]string{}}
+		span, rowSpan := 1, 1
 		switch wtype.Get() {
+		case widgetTypeComponent:
+			catalog := liveComponentCatalog()
+			chosenID := bind.Get()
+			if chosenID == "" && len(catalog) > 0 {
+				chosenID = catalog[0].ID
+			}
+			w.Binding.Source = chosenID
+			if acctScope.Get() != "" {
+				w.Config[widgetdata.AccountScopeKey] = acctScope.Get()
+			}
+			if periodOvr.Get() != "" {
+				w.Config[widgetdata.PeriodOverrideKey] = periodOvr.Get()
+			}
+			for _, opt := range catalog {
+				if opt.ID == chosenID {
+					span, rowSpan = opt.ColSpan, opt.RowSpan
+					break
+				}
+			}
 		case widgetspec.TypeKPI:
 			w.Binding.Expr = bind.Get()
 			w.Config["format"] = "number"
 		case widgetspec.TypeList:
 			w.Binding.Source = firstNonEmpty(bind.Get(), widgetspec.SourceTransactions)
+			if acctScope.Get() != "" {
+				w.Config[widgetdata.AccountScopeKey] = acctScope.Get()
+			}
+			span = 2
 		case widgetspec.TypeText:
 			w.Config["text"] = bind.Get()
 		case widgetspec.TypeImage, widgetspec.TypeTable:
 			w.Binding.ArtifactID = bind.Get()
-		}
-		span := 1
-		if wtype.Get() == widgetspec.TypeChart || wtype.Get() == widgetspec.TypeList {
+		case widgetspec.TypeChart:
 			span = 2
 		}
 		page.Widgets = append(page.Widgets, w)
-		page.Layout = append(page.Layout, dashlayout.Item{ID: w.ID, ColSpan: span, RowSpan: 1})
+		page.Layout = append(page.Layout, dashlayout.Item{ID: w.ID, ColSpan: span, RowSpan: rowSpan})
 		if err := app.PutCustomPage(page); err != nil {
 			return
 		}
 		title.Set("")
 		bind.Set("")
+		acctScope.Set("")
+		periodOvr.Set("")
 		open.Set(false)
 		if props.Refresh != nil {
 			props.Refresh()
@@ -812,13 +928,15 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 
 	if !open.Get() {
 		return Div(css.Class(tw.Mb3),
-			Button(css.Class("btn btn-primary"), Type("button"), OnClick(onOpen),
+			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "cp-add-widget-btn"), OnClick(onOpen),
 				uistate.T("pages.addWidget")),
 		)
 	}
 
-	// Type selector.
-	typeOpts := make([]ui.Node, 0)
+	// Type selector — includes Live CashFlux components plus custom widget types.
+	typeOpts := []ui.Node{
+		Option(Value(widgetTypeComponent), SelectedIf(wtype.Get() == widgetTypeComponent), "Live CashFlux widget"),
+	}
 	for _, d := range widgetspec.Catalog() {
 		typeOpts = append(typeOpts, Option(Value(d.Type), SelectedIf(wtype.Get() == d.Type), d.Label))
 	}
@@ -826,6 +944,21 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 	// The binding control depends on the chosen type.
 	var bindControl ui.Node
 	switch wtype.Get() {
+	case widgetTypeComponent:
+		catalog := liveComponentCatalog()
+		compOpts := make([]ui.Node, 0, len(catalog))
+		selectedComp := bind.Get()
+		if selectedComp == "" && len(catalog) > 0 {
+			selectedComp = catalog[0].ID
+		}
+		for _, opt := range catalog {
+			compOpts = append(compOpts, Option(Value(opt.ID), SelectedIf(selectedComp == opt.ID), opt.Label))
+		}
+		bindControl = Fragment(
+			Select(css.Class("field"), Attr("data-testid", "cp-add-component"), Attr("aria-label", "Widget"), OnChange(onBind), compOpts),
+			cpAccountScopeSelect(appstate.Default, acctScope.Get(), onAcctScope),
+			cpPeriodOverrideSelect(periodOvr.Get(), onPeriodOvr),
+		)
 	case widgetspec.TypeKPI:
 		bindControl = Input(css.Class("field"), Attr("aria-label", uistate.T("pages.kpiFormula")),
 			Attr("placeholder", uistate.T("pages.kpiFormula")), OnInput(onBind), uiw.FieldValue(bind.Get()))
@@ -834,8 +967,11 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 		for _, d := range widgetspec.ListSources() {
 			srcOpts = append(srcOpts, Option(Value(d.Type), SelectedIf(bind.Get() == d.Type), d.Label))
 		}
-		bindControl = Select(css.Class("field"), Attr("aria-label", uistate.T("pages.pickSource")),
-			OnChange(onBind), srcOpts)
+		bindControl = Fragment(
+			Select(css.Class("field"), Attr("aria-label", uistate.T("pages.pickSource")),
+				OnChange(onBind), srcOpts),
+			cpAccountScopeSelect(appstate.Default, acctScope.Get(), onAcctScope),
+		)
 	case widgetspec.TypeText:
 		bindControl = Input(css.Class("field"), Attr("aria-label", uistate.T("pages.textContent")),
 			Attr("placeholder", uistate.T("pages.textContent")), OnInput(onBind), uiw.FieldValue(bind.Get()))
@@ -862,14 +998,102 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 		ClassParts: []any{tw.Mb3},
 		Body: Fragment(
 			Div(css.Class("form-grid"),
-				Select(css.Class("field"), Attr("aria-label", uistate.T("pages.labelType")), OnChange(onType), typeOpts),
+				Select(css.Class("field"), Attr("data-testid", "cp-add-type"), Attr("aria-label", uistate.T("pages.labelType")), OnChange(onType), typeOpts),
 				Input(css.Class("field"), Attr("aria-label", uistate.T("pages.widgetTitle")), Attr("placeholder", uistate.T("pages.widgetTitle")), OnInput(onTitle), uiw.FieldValue(title.Get())),
 				bindControl,
 			),
 			Div(css.Class(tw.Flex, tw.Gap2, tw.Mt2),
-				Button(css.Class("btn btn-primary"), Type("button"), OnClick(addWidget), uistate.T("action.add")),
+				Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "cp-add-submit"), OnClick(addWidget), uistate.T("action.add")),
 				Button(css.Class("btn"), Type("button"), OnClick(func() { open.Set(false) }), uistate.T("action.cancel")),
 			),
 		),
 	})
+}
+
+func cloneWidgetCfg(src widgetcfg.Config) widgetcfg.Config {
+	out := make(widgetcfg.Config, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func cpAccountScopeSelect(app *appstate.App, selected string, onChange ui.Handler) ui.Node {
+	opts := []ui.Node{Option(Value(""), SelectedIf(selected == ""), "All accounts")}
+	if app != nil {
+		for _, a := range app.Accounts() {
+			if a.Archived {
+				continue
+			}
+			opts = append(opts, Option(Value(a.ID), SelectedIf(selected == a.ID), a.Name))
+		}
+	}
+	return Select(css.Class("field"), Attr("data-testid", "cp-scope-account"), Attr("aria-label", "Account scope"), OnChange(onChange), opts)
+}
+
+func cpPeriodOverrideSelect(selected string, onChange ui.Handler) ui.Node {
+	return Select(css.Class("field"), Attr("data-testid", "cp-scope-period"), Attr("aria-label", "Period"), OnChange(onChange),
+		Option(Value(widgetdata.PeriodFollow), SelectedIf(selected == widgetdata.PeriodFollow), "Follow global period"),
+		Option(Value(widgetdata.PeriodThisMonth), SelectedIf(selected == widgetdata.PeriodThisMonth), "This month"),
+		Option(Value(widgetdata.PeriodLastMonth), SelectedIf(selected == widgetdata.PeriodLastMonth), "Last month"),
+		Option(Value(widgetdata.PeriodThisYear), SelectedIf(selected == widgetdata.PeriodThisYear), "This year"),
+	)
+}
+
+type cpSchemaFieldProps struct {
+	Field    widgetcfg.Field
+	Value    string
+	OnChange func(string)
+}
+
+// cpSchemaFieldRow renders one widgetcfg.Field inside a Custom Page widget's
+// edit form as its own component so event hooks stay at stable positions.
+func cpSchemaFieldRow(p cpSchemaFieldProps) ui.Node {
+	f := p.Field
+	onInput := ui.UseEvent(func(v string) {
+		if p.OnChange != nil {
+			p.OnChange(v)
+		}
+	})
+	onSelect := ui.UseEvent(func(e ui.Event) {
+		if p.OnChange != nil {
+			p.OnChange(e.GetValue())
+		}
+	})
+	onToggle := ui.UseEvent(func() {
+		if p.OnChange != nil {
+			if p.Value == "true" {
+				p.OnChange("false")
+			} else {
+				p.OnChange("true")
+			}
+		}
+	})
+
+	switch f.Type {
+	case widgetcfg.Select:
+		opts := make([]ui.Node, 0, len(f.Options))
+		for _, o := range f.Options {
+			opts = append(opts, Option(Value(o.Value), SelectedIf(p.Value == o.Value), o.Label))
+		}
+		return Label(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			Span(css.Class("t-caption", tw.TextDim), f.Label),
+			Select(css.Class("field"), Attr("aria-label", f.Label), OnChange(onSelect), opts),
+		)
+	case widgetcfg.Toggle:
+		return Label(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+			Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("aria-label", f.Label), OnChange(onToggle)}, checkedAttr(p.Value == "true")...)...),
+			Span(css.Class("t-caption"), f.Label),
+		)
+	case widgetcfg.Number:
+		return Label(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			Span(css.Class("t-caption", tw.TextDim), f.Label),
+			Input(css.Class("field"), Type("number"), Attr("aria-label", f.Label), OnInput(onInput), uiw.FieldValue(p.Value)),
+		)
+	default:
+		return Label(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+			Span(css.Class("t-caption", tw.TextDim), f.Label),
+			Input(css.Class("field"), Attr("aria-label", f.Label), OnInput(onInput), uiw.FieldValue(p.Value)),
+		)
+	}
 }
