@@ -7,7 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
-- Stabilized the Transactions period selector (`.txn-period-select`) to a fixed `11.75rem` width with `tabular-nums` so stepping `<` / `>` across short and long month names never shifts the chevron buttons (`internal/styles/rules_txnpolish.go`).
+- Stabilized the Transactions period selector (`.bento-ledger .txn-scopebar select.txn-period-select.field`) to a fixed `11.75rem` width (`flex: 0 0 11.75rem`, `box-sizing: border-box`, `tabular-nums`) with specificity beating `.txn-scopebar select.txn-period-select.field` and `.field { width: 100% }`, so stepping `<` / `>` across short and long month names never shifts the chevron buttons (`internal/styles/rules_txnpolish.go`).
 - Keeping this device's copy after a sync conflict now uses its current data, including edits made since the conflict appeared. Unreadable v2 sync state stops sync instead of being treated as an empty queue or checkpoint.
 - Client-first sync preserves an encrypted local copy and server conflict preview before a version-checked replacement; established local households are not replaced merely because the server is newer. Missing files, unverified ownership, failed preservation, and unexpectedly large deletions pause resolution.
 - Established clients remain authoritative for server-only v2 changes as well, including when the server log has been compacted; a new client can still bootstrap from the server.

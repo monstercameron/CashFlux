@@ -271,11 +271,16 @@ func registerTxnPolish() {
 	)
 	// Stabilize the month/period selector width so stepping < / > across short
 	// ("May 2025") and long ("September 2026") labels never shifts the buttons
-	// out from under the pointer.
-	rule(".bento-ledger .txn-period-select",
+	// out from under the pointer. Scoped to beat .txn-scopebar select.txn-period-select.field.
+	rule(".bento-ledger .txn-period-control",
+		flex("0 0 auto"),
+	)
+	rule(".bento-ledger .txn-scopebar select.txn-period-select.field",
 		width("11.75rem"),
 		minWidth("11.75rem"),
 		maxWidth("11.75rem"),
+		flex("0 0 11.75rem"),
+		boxSizing("border-box"),
 		fontVariantNumeric("tabular-nums"),
 		textOverflow("ellipsis"),
 	)
