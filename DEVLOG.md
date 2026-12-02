@@ -3,6 +3,7 @@
 - Diagnosed hitching when stepping back and forth through months on `/transactions`: every `<` / `>` click invoked `uistate.RequestPersist()` immediately (triggering a full encrypted SQLite export to IndexedDB on every click) and missed `ui.UseMemo`'s single-entry cache on revisited months.
 - Added `setTxFilterStep` in `internal/screens/transactions_widget.go` (wired to `<` / `>` in `internal/screens/transactions_scopebar.go`) to debounce `RequestPersist()` by `450ms` during rapid stepping (with unmount flush and immediate persist preserved for explicit dropdown/custom picks), plus 24-entry `(InstanceID, ContentRev, scope)` caches (`txnScopeDerivedCache` and `txnTableIndexCache`).
 - Verified with `TestChoosingAPeriodRequestsAnImmediateSave` and `TestSteppingMonthsDebouncesPersistAndCoalescesBurst` in WASM; live browser timings over the 3,289-transaction sample dataset dropped to 20.6–62.9 ms cold and 8.2–21.0 ms warm (including two animation frames).
+- Stabilized `.bento-ledger .txn-period-select` to a fixed `11.75rem` width (`tabular-nums`, `text-overflow: ellipsis`) in `internal/styles/rules_txnpolish.go` so the `<` and `>` buttons stay pinned at the exact same horizontal position across every month name.
 
 ## 2026-12-02 — Shared PopoverTray component and Notification tray redesign
 
