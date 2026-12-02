@@ -23,13 +23,14 @@ func TestAllocationSpendingUsesSharedAxis(t *testing.T) {
 	for _, tc := range []struct {
 		input    AllocationInput
 		spentPct int
+		axisMax  int64
 	}{
-		{AllocationInput{Income: 10000, Budgeted: 5000, Spent: 2500}, 25},
-		{AllocationInput{Income: 10000, Budgeted: 20000, Spent: 5000}, 25},
-		{AllocationInput{Income: 10000, Budgeted: 5000, Spent: 20000}, 100},
+		{AllocationInput{Income: 10000, Budgeted: 5000, Spent: 2500}, 25, 10000},
+		{AllocationInput{Income: 10000, Budgeted: 15000, Savings: 5000, Spent: 5000}, 25, 20000},
+		{AllocationInput{Income: 10000, Budgeted: 5000, Spent: 20000}, 100, 10000},
 	} {
 		got, err := ResolveAllocation(tc.input)
-		if err != nil || got.Spent != tc.input.Spent || got.SpentPct != tc.spentPct {
+		if err != nil || got.Spent != tc.input.Spent || got.SpentPct != tc.spentPct || got.AxisMax != tc.axisMax {
 			t.Errorf("spending geometry for %+v = %+v, error %v", tc.input, got, err)
 		}
 	}

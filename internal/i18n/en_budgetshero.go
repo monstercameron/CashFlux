@@ -35,7 +35,7 @@ var budgetsHeroKeys = Catalog{
 	// behave in opposite directions, so a single "assigned" figure hides which part
 	// of it you are meant to stay UNDER and which part you are meant to reach.
 	"budgets.spendOfAssignedSplit": "%s spent of %s assigned · %s of that to savings",
-	"budgets.spendRailAria":        "Spent: %d%% of the money assigned",
+	"budgets.spendRailAria":        "Spending fills %d%% of the %s scale",
 	// Savings & investments fold. The hint states what is inside so the closed row
 	// is still informative — %s is the monthly total already assigned.
 	// Plural pairs. TN prepends the count, so the reading order is preserved with
