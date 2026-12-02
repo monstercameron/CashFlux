@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/debounce"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	"github.com/monstercameron/CashFlux/internal/txnscope"
@@ -57,8 +58,18 @@ func txnDateScope(_ struct{}) ui.Node {
 	}
 	setScopeStep := func(direction int) {
 		from, to, preset := txnScopeStepRange(scope, direction)
-		setRange(from, to, preset)
+		setTxFilterStep(filterAtom, func(x *uistate.TxFilter) {
+			x.From, x.To, x.PeriodPreset = from, to, preset
+		})
 	}
+	// Flush any pending debounced period save if the user navigates away quickly.
+	ui.UseEffect(func() func() {
+		return func() {
+			if debounce.Flush("txn-period:persist") {
+				uistate.RequestPersist()
+			}
+		}
+	})
 	// Closing the picked day (clearing the range) returns the page to the calendar it came from.
 	ui.UseEffect(func() func() {
 		if drillAtom.Get() && f.From == "" && f.To == "" {

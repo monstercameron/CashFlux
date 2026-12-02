@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/debounce"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -44,7 +45,24 @@ const (
 	txnRowHeight = 52
 )
 
-var txnDerivedViewCache txnview.Cache
+var (
+	txnDerivedViewCache txnview.Cache
+	// Cache the last 24 derived month/filter scopes per (app instance, contentRev)
+	// so stepping back and forth across months is an instant O(1) hit instead of
+	// re-filtering, re-summarizing, and recounting presets on every click.
+	txnScopeDerivedCache = newViewCache[txntoolbar.Derived](24)
+	// Cache table row indexes for the last 24 scopes so revisited months also skip
+	// rebuilding txntable.BuildIndex.
+	txnTableIndexCache = newViewCache[txntable.Index](24)
+)
+
+func txnScopeDerivedCacheKey(app *appstate.App, f txnfilter.Criteria, base string, month time.Time) string {
+	var inst, rev uint64
+	if app != nil {
+		inst, rev = app.InstanceID(), app.ContentRev()
+	}
+	return fmt.Sprintf("%d|%d|%s|%s|%s", inst, rev, txnDerivedScope(app, f), base, month.Format("2006-01"))
+}
 
 func txnDerivedScope(app *appstate.App, criteria txnfilter.Criteria) string {
 	return fmt.Sprintf("%p|%q|%s", app, activeImportProfileWorkspaceID(), txnview.Scope(criteria))
@@ -157,11 +175,15 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 		}
 	}, app, contentKey, base)
 	// Derive scope filtering, category breakdown, presets, and totals keyed only
-	// on summaryFilter (excluding Sort/Dir/Page/PageSize) so column sort clicks
-	// and pagination never re-scan the full ledger.
+	// on summaryFilter (excluding Sort/Dir/Page/PageSize) and backed by a 24-entry
+	// scope cache so sort clicks, paging, and stepping back/forth across months
+	// avoid re-scanning the full ledger.
+	derivedKey := txnScopeDerivedCacheKey(app, summaryFilter, base, month)
 	derivedCore := ui.UseMemo(func() txntoolbar.Derived {
-		return deriveTxnScope(app, transactions, summaryFilter, labels, rates, base)
-	}, app, contentKey, summaryFilter, activeImportProfileWorkspaceID(), month)
+		return txnScopeDerivedCache.GetOrCompute(derivedKey, func() txntoolbar.Derived {
+			return deriveTxnScope(app, transactions, summaryFilter, labels, rates, base)
+		})
+	}, app, contentKey, derivedKey)
 	derived := &txntoolbar.Snapshot{Revision: app.Rev(), Scope: txnDerivedScope(app, summaryFilter), Value: derivedCore}
 	shown := ui.UseMemo(func() []domain.Transaction {
 		rows := derivedCore.Rows
@@ -238,6 +260,17 @@ func init() {
 // the page if the scope changed and persisting the result. Shared by the tiles that
 // write the filter (the toolbar's field handlers, the table's sort/pagination).
 func setTxFilterOn(atom state.Atom[uistate.TxFilter], mut func(*uistate.TxFilter)) {
+	setTxFilterWithPersist(atom, mut, false)
+}
+
+// setTxFilterStep applies a rapid period step (< / >) without blocking the UI
+// thread on a full encrypted dataset export on every click; the persist request
+// is debounced so a burst of clicks flushes once right after stepping pauses.
+func setTxFilterStep(atom state.Atom[uistate.TxFilter], mut func(*uistate.TxFilter)) {
+	setTxFilterWithPersist(atom, mut, true)
+}
+
+func setTxFilterWithPersist(atom state.Atom[uistate.TxFilter], mut func(*uistate.TxFilter), debouncePersist bool) {
 	prev := atom.Get()
 	nf := prev
 	mut(&nf)
@@ -245,9 +278,15 @@ func setTxFilterOn(atom state.Atom[uistate.TxFilter], mut func(*uistate.TxFilter
 	atom.Set(nf)
 	uistate.PersistTxFilter(nf)
 	// The autosave ticker is seconds away, and a reload before it would bring back
-	// the previous period.
+	// the previous period. Debounce rapid < / > stepping so it never exports the
+	// entire encrypted dataset between consecutive clicks.
 	if txnfilter.PeriodChanged(prev, nf) {
-		uistate.RequestPersist()
+		if debouncePersist {
+			debounce.Call("txn-period:persist", 450*time.Millisecond, uistate.RequestPersist)
+		} else {
+			debounce.Flush("txn-period:persist")
+			uistate.RequestPersist()
+		}
 	}
 }
 
@@ -384,9 +423,12 @@ func useTxnTableData(c *txnTableController) {
 	props := c.props
 	contentRev := props.App.ContentRev()
 	indexScope := txntoolbar.SummaryScope(c.filter)
+	indexKey := fmt.Sprintf("%d|%d|%s|%d", props.App.InstanceID(), contentRev, txnDerivedScope(props.App, indexScope), len(props.Shown))
 	c.index = ui.UseMemo(func() txntable.Index {
-		return txntable.BuildIndex(props.Shown, props.App.Accounts(), props.App.Categories(), props.App.Members(), props.App.TxnLinks(), props.App.Events())
-	}, props.App, contentRev, indexScope, props.Shown, len(props.Shown))
+		return txnTableIndexCache.GetOrCompute(indexKey, func() txntable.Index {
+			return txntable.BuildIndex(props.Shown, props.App.Accounts(), props.App.Categories(), props.App.Members(), props.App.TxnLinks(), props.App.Events())
+		})
+	}, props.App, contentRev, indexKey)
 	balances := ui.UseMemo(func() map[string]money.Money {
 		return txntable.RegisterBalances(c.register, c.registerID, props.App.Accounts(), props.App.Transactions())
 	}, props.App, contentRev, c.registerID, c.register)

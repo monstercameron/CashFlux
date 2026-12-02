@@ -18,6 +18,7 @@ and every commit updates this file under `Unreleased`.
 - SQLite export can recover a missing attachment from its verified server reference; a separate recovery export preserves the other records and marks unavailable files in the database and import warning.
 
 ### Performance
+- Eliminated hitching when stepping back and forth through months on `/transactions`: debounced `uistate.RequestPersist()` on `<` / `>` stepper bursts (`450ms` trailing flush + unmount flush) so consecutive clicks never trigger full encrypted IndexedDB dataset exports mid-click, and added 24-entry `ContentRev()`-keyed scope caches (`txnScopeDerivedCache`, `txnTableIndexCache`) so revisited months render in ~8–21ms (`internal/screens/transactions_widget.go`, `transactions_scopebar.go`, `transactions_periodsave_wasm_test.go`).
 - Reuse household-wide transaction toolbar counts across month-switch remounts, while refreshing them on content or dataset changes.
 - Compute only anomaly features for anomaly-only surfaces instead of running and discarding every other free insight.
 - Reuse identical transaction quick-filter scopes when calculating preset counts.
