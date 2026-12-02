@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: MIT
+
+package styles
+
+// registerDashPolish emits the token-only visual redesign for the Dashboard
+// command hero, bento tiles (built-in and custom widgets), and layout-bug fixes
+// (Needs attention grouping, Monthly recap double-border, Freshness overflow,
+// Goals at a glance proportions). Zero hardcoded hex colors.
+func registerDashPolish() {
+	const (
+		gapPanel = "var(--gap-panel, 16px)"
+		gapItem  = "var(--gap-item, 10px)"
+		hair     = "1px solid var(--border)"
+		hairSoft = "1px solid color-mix(in srgb, var(--border) 72%, transparent)"
+	)
+
+	// --- Command Hero (.home-hero.home-hero--summary) ---------------------------
+	rule(".home-hero.home-hero--summary",
+		display("flex"),
+		flexDirection("column"),
+		gap("1rem"),
+		padding("1.35rem 1.5rem"),
+		borderRadius("var(--radius-xl)"),
+		border(hair),
+		background("linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, var(--bg-card)) 0%, var(--bg-card) 100%)"),
+	)
+	rule(".home-hero.home-hero--summary.home-hero--focused",
+		padding("1.1rem 1.35rem"),
+		gap("0.8rem"),
+	)
+
+	// Top header row: greeting + date on left, aligned controls on right.
+	rule(".dash-hero-bar",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		flexWrap("wrap"),
+		gap("0.75rem"),
+		paddingBottom("0.85rem"),
+		borderBottom(hairSoft),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-top",
+		display("flex"),
+		alignItems("baseline"),
+		flexWrap("wrap"),
+		gap("0.65rem"),
+		margin("0"),
+		gridColumn("auto"),
+		gridRow("auto"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-greeting",
+		margin("0"),
+		fontSize("1.35rem"),
+		fontWeight("650"),
+		letterSpacing("-0.015em"),
+		color("var(--text)"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-date",
+		margin("0"),
+		fontSize("var(--type-13)"),
+		color("var(--text-dim)"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-actions",
+		display("flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("0.5rem"),
+		margin("0"),
+		gridColumn("auto"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-actions .btn",
+		minHeight("2.25rem"),
+		padding("0.42rem 0.85rem"),
+		fontSize("var(--type-13)"),
+		borderRadius("var(--radius-lg)"),
+	)
+	rule(".home-hero.home-hero--summary .dash-preset-picker",
+		display("flex"),
+		alignItems("center"),
+		gap("0"),
+	)
+	rule(".home-hero.home-hero--summary .dash-preset-picker .fctrl",
+		minHeight("2.25rem"),
+		margin("0"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg) 55%, var(--bg-elev))"),
+	)
+	// Hide hanging Focus subtitle under the dropdown so toolbar buttons stay on
+	// a single crisp horizontal baseline (full description stays in aria/title).
+	rule(".home-hero.home-hero--summary .dash-preset-desc",
+		display("none"),
+	)
+
+	// Main hero body: Net worth headline on left, glanceable KPI strip on right.
+	rule(".dash-hero-grid",
+		display("grid"),
+		gridTemplateColumns("minmax(260px, 1.05fr) minmax(320px, 1.45fr)"),
+		gap("1.25rem"),
+		alignItems("stretch"),
+		width("100%"),
+	)
+	ruleMedia("(max-width: 900px)", ".dash-hero-grid",
+		gridTemplateColumns("1fr"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-main",
+		display("flex"),
+		flexDirection("column"),
+		justifyContent("space-between"),
+		gap("0.55rem"),
+		margin("0"),
+		padding("0.9rem 1.05rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hairSoft),
+		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
+		gridColumn("auto"),
+		gridRow("auto"),
+		transition("border-color 0.14s ease, background-color 0.14s ease"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-main.is-clickable",
+		cursor("pointer"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-main.is-clickable:hover",
+		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
+		background("color-mix(in srgb, var(--accent) 4%, var(--bg-elev))"),
+	)
+	rule(".dash-hero-nw-head",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		gap("0.5rem"),
+	)
+	rule(".dash-hero-drill",
+		fontSize("var(--type-12)"),
+		fontWeight("500"),
+		color("var(--accent)"),
+		opacity("0.85"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-nw-fig",
+		fontSize("clamp(1.75rem, 2.8vw, 2.35rem)"),
+		lineHeight("1.1"),
+		fontVariantNumeric("tabular-nums"),
+		margin("0.15rem 0 0"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-delta",
+		display("inline-flex"),
+		alignItems("center"),
+		marginTop("0.25rem"),
+		fontSize("var(--type-12)"),
+		fontWeight("500"),
+		fontVariantNumeric("tabular-nums"),
+	)
+
+	// Right column: 2x2 clickable period KPI cards.
+	rule(".dash-hero-kpis-wrap",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.45rem"),
+		minWidth("0"),
+	)
+	rule(".dash-hero-kpis",
+		display("grid"),
+		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+		gap("0.65rem"),
+		flex("1 1 auto"),
+	)
+	rule(".dash-hero-kpi",
+		display("flex"),
+		flexDirection("column"),
+		justifyContent("space-between"),
+		gap("0.25rem"),
+		textAlign("left"),
+		padding("0.75rem 0.9rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hairSoft),
+		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
+		cursor("pointer"),
+		minWidth("0"),
+		transition("border-color 0.14s ease, background-color 0.14s ease, transform 0.14s ease"),
+	)
+	rule(".dash-hero-kpi:hover",
+		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
+		background("color-mix(in srgb, var(--accent) 4%, var(--bg-elev))"),
+		transform("translateY(-1px)"),
+	)
+	rule(".dash-hero-kpi-label",
+		fontSize("var(--type-12)"),
+		fontWeight("500"),
+		color("var(--text-dim)"),
+	)
+	rule(".dash-hero-kpi-value",
+		fontSize("1.2rem"),
+		fontWeight("650"),
+		fontVariantNumeric("tabular-nums"),
+		lineHeight("1.2"),
+	)
+
+	// Integrated budget pace strip (when monthly budgets exist).
+	rule(".home-hero.home-hero--summary .home-hero-stats-block.home-hero-budget",
+		display("grid"),
+		gridTemplateColumns("minmax(13rem, 0.7fr) minmax(0, 1.6fr)"),
+		gap("1.25rem"),
+		alignItems("center"),
+		alignSelf("stretch"),
+		width("100%"),
+		maxWidth("none"),
+		padding("0.85rem 1.05rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hairSoft),
+		background("color-mix(in srgb, var(--bg) 45%, var(--bg-elev))"),
+		margin("0"),
+		gridColumn("auto"),
+		gridRow("auto"),
+	)
+	ruleMedia("(max-width: 760px)", ".home-hero.home-hero--summary .home-hero-stats-block.home-hero-budget",
+		gridTemplateColumns("1fr"),
+	)
+	rule(".home-hero.home-hero--summary .home-hero-quote",
+		margin("0"),
+		padding("0"),
+		borderTop("none"),
+		gridColumn("auto"),
+	)
+
+	// --- Banners (While you were away / Continue where you left off) ------------
+	rule(".catchup-card, .resume-card",
+		borderRadius("var(--radius-xl)"),
+		border(hair),
+		background("var(--bg-card)"),
+		padding("0.95rem 1.2rem"),
+	)
+
+	// --- Bento Grid & Tiles (Built-in + Custom Widgets) -------------------------
+	rule(".bento",
+		gap(gapPanel),
+	)
+	rule(".bento > .w",
+		borderRadius("var(--radius-xl)"),
+		border(hair),
+		background("var(--bg-card)"),
+		transition("border-color 0.16s ease, box-shadow 0.16s ease"),
+	)
+	rule(".bento > .w:hover",
+		borderColor("color-mix(in srgb, var(--accent) 30%, var(--border))"),
+	)
+	rule(".bento > .w .w-head",
+		padding("0.75rem 1rem 0.5rem"),
+	)
+	rule(".bento > .w .w-title-link",
+		transition("color 0.14s ease"),
+	)
+	rule(".bento > .w .w-title-link:hover",
+		color("var(--accent)"),
+	)
+	rule(".bento > .w .w-body",
+		padding("0.25rem 1rem 0.9rem"),
+	)
+
+	// --- Fix: Needs attention clean stacked groups (no stray HOUSEHOLD label) ---
+	rule(".attention-groups",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.55rem"),
+	)
+	rule(".attn-group",
+		display("grid"),
+		gridTemplateColumns("5.5rem minmax(0, 1fr)"),
+		alignItems("start"),
+		gap("0.6rem"),
+	)
+	ruleMedia("(max-width: 640px)", ".attn-group",
+		gridTemplateColumns("1fr"),
+		gap("0.3rem"),
+	)
+	rule(".attn-group .attn-group-label",
+		paddingTop("0.35rem"),
+		fontSize("var(--type-11)"),
+		fontWeight("600"),
+		letterSpacing("0.06em"),
+		textTransform("uppercase"),
+		color("var(--text-dim)"),
+	)
+	rule(".attn-group .attention-chips",
+		display("flex"),
+		flexWrap("wrap"),
+		gap("0.45rem"),
+	)
+
+	// --- Fix: Monthly recap double-box & 3-card rhythm --------------------------
+	rule(".bento > .w[data-widget=\"monthly-recap\"] .recap-card",
+		border("none"),
+		background("transparent"),
+		padding("0"),
+		boxShadow("none"),
+	)
+	rule(".bento > .w[data-widget=\"monthly-recap\"] .recap-grid",
+		gap(gapItem),
+	)
+	rule(".bento > .w[data-widget=\"monthly-recap\"] .recap-stat",
+		padding("0.65rem 0.85rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hairSoft),
+		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
+	)
+
+	// --- Fix: Goals at a glance crisp proportions -------------------------------
+	rule(".dash-goalstates",
+		display("grid"),
+		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
+		gap(gapItem),
+		height("100%"),
+		alignItems("stretch"),
+	)
+	rule(".dash-goalstates .dgs-cell",
+		padding("0.65rem 0.85rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hairSoft),
+		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
+		transition("border-color 0.14s ease, background-color 0.14s ease"),
+	)
+	rule(".dash-goalstates .dgs-cell:hover",
+		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
+		background("color-mix(in srgb, var(--accent) 5%, var(--bg-elev))"),
+	)
+	rule(".dash-goalstates .dgs-n",
+		fontSize("1.65rem"),
+		lineHeight("1.15"),
+		fontVariantNumeric("tabular-nums"),
+	)
+
+	// --- Fix: Freshness tile overflow (prevent clipped chips) -------------------
+	rule(".bento > .w[data-widget=\"freshness\"] .w-body",
+		overflowY("auto"),
+	)
+
+	// --- Cash forecast clean 3-column stat cards --------------------------------
+	rule("[data-testid=\"dash-forecast\"] .dash-forecast-row",
+		display("grid"),
+		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
+		gap(gapItem),
+	)
+	ruleMedia("(max-width: 640px)", "[data-testid=\"dash-forecast\"] .dash-forecast-row",
+		gridTemplateColumns("1fr"),
+	)
+	rule("[data-testid=\"dash-forecast\"] .dash-forecast-stat",
+		display("flex"),
+		flexDirection("column"),
+		gap("0.2rem"),
+		padding("0.6rem 0.8rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hairSoft),
+		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
+	)
+}

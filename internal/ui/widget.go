@@ -25,16 +25,22 @@ import (
 // destination and its title stays plain text.
 func widgetRoute(id string) string {
 	switch id {
-	case "kpi-networth", "kpi-liabilities", "accounts", "trend", "bills", "freshness":
+	case "kpi-networth", "kpi-assets", "kpi-liabilities", "kpi-safetospend", "accounts", "trend", "bills", "freshness":
 		return "/accounts"
 	case "kpi-income", "kpi-spending", "recent", "cashflow", "savings", "breakdown":
 		return "/transactions"
 	case "budgets":
 		return "/budgets"
-	case "goals":
+	case "goals", "goal-states":
 		return "/goals"
 	case "todo":
 		return "/todo"
+	case "attention":
+		return "/notifications"
+	case "monthly-recap":
+		return "/reports"
+	case "forecast":
+		return "/recurring"
 	case "highlight":
 		return "/insights"
 	case "health":
@@ -47,13 +53,13 @@ func widgetRoute(id string) string {
 // scannable by shape as well as by text. An empty name means the tile has no icon.
 func widgetIcon(id string) icon.Name {
 	switch id {
-	case "kpi-networth":
+	case "kpi-networth", "kpi-safetospend":
 		return icon.Accounts
+	case "kpi-assets", "accounts":
+		return icon.Landmark
 	case "kpi-liabilities":
 		return icon.CreditCard
-	case "accounts":
-		return icon.Landmark
-	case "trend", "cashflow":
+	case "trend", "cashflow", "forecast":
 		return icon.TrendingUp
 	case "bills":
 		return icon.Bills
@@ -65,16 +71,18 @@ func widgetIcon(id string) icon.Name {
 		return icon.ArrowUpCircle
 	case "recent":
 		return icon.Receipt
-	case "savings":
+	case "savings", "monthly-recap":
 		return icon.Reports
 	case "health":
 		return icon.Insights
 	case "breakdown", "budgets":
 		return icon.Budgets
-	case "goals":
+	case "goals", "goal-states":
 		return icon.Goals
 	case "todo":
 		return icon.Todo
+	case "attention":
+		return icon.Bell
 	case "highlight":
 		return icon.Insights
 	}

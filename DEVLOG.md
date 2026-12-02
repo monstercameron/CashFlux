@@ -1,3 +1,11 @@
+## 2026-12-02 — Dashboard command hero, full tile linking, custom-widget access, and bento polish
+
+- Added `internal/styles/rules_dashpolish.go` (registered last in `internal/styles/install.go`, verified for zero hardcoded hex colors by `internal/styles/dash_tokens_test.go`).
+- Redesigned `heroSummary` in `internal/screens/dashboard_hero.go` into a unified command hero: top bar with greeting, Focus picker, direct `Widget manager` button (`dash-open-widgets` → `/widget-manager` for custom widgets), `Edit layout`, and `+ Add transaction`; full-width 2-column body pairing a clickable Net worth card (→ `/accounts`) with 4 clickable period KPI cards (`Income`, `Spending`, `Net`, `Savings rate` → `/transactions`), plus a full-width integrated monthly budget pace strip (→ `/budgets`). Removed unused `heroStat`.
+- Wired all 6 previously unlinked Dashboard tiles in `internal/ui/widget.go` (`attention` → `/notifications`, `monthly-recap` → `/reports`, `kpi-assets` & `kpi-safetospend` → `/accounts`, `goal-states` → `/goals`, `forecast` → `/recurring`) with matching leading header icons.
+- Fixed `Needs attention` `MONEY`/`HOUSEHOLD` flex-wrap bug in `internal/screens/dashboard.go` (always using stacked `.attention-groups`), capped `Freshness` visible chips to 4 with scrollable body to prevent bottom-edge clipping, removed `Monthly recap`'s double border, and styled `Cash forecast` (`internal/screens/dashboard_forecast.go`) and `Goals at a glance` with balanced 3-column stat cards.
+- Verified with `go test -vet=all ./internal/styles/...`, `GOOS=js GOARCH=wasm go vet ./internal/ui/... ./internal/screens/...`, WASM Dashboard & Hero tests, `web/bin/main.wasm` rebuild, and live preview screenshot inspection.
+
 ## 2026-12-02 — Primary navigation sidebar redesign
 
 - Added `internal/styles/rules_sidebarpolish.go` (registered last in `internal/styles/install.go`, verified for zero hardcoded hex colors by `internal/styles/sidebar_tokens_test.go`) and three semantic classes (`cp-nav-group`, `cp-row-more`, `cp-new-page`) in `internal/app/custompagesnav.go`.

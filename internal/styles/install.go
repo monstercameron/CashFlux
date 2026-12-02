@@ -198,6 +198,7 @@ func Register() {
 	registerTopbarPolish()
 	registerImportPolish()
 	registerSidebarPolish()
+	registerDashPolish()
 	inject(Build())
 }
 
