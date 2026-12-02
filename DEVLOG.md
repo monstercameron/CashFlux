@@ -1,3 +1,8 @@
+## 2026-12-02 — Global top bar visual refinement
+
+- Added `internal/styles/rules_topbarpolish.go` (registered last in `internal/styles/install.go`) and `internal/styles/topbar_tokens_test.go` to refine `.topbar` and its popovers with 100% canonical theme tokens (zero hardcoded hex colors).
+- Replaced the five equally-weighted outlined icon boxes on the right side of the top bar with quiet ghost-style utility buttons (`MuzakToggle`, `SyncPulse`, `NotifyBell`, `ProfileSwitchButton`, `MoreMenu`), a frosted sticky surface (`backdrop-filter: blur(12px)`), a dominant accented `+ Add` CTA, and elevated tokenized popovers (`.add-menu`, `.notify-panel`). Removed a duplicate vertical divider spotted during live preview inspection.
+
 ## 2026-12-01 — Transactions page redesign, modal polish, and large-dataset performance
 
 - Redesigned `/transactions` to match the shared design system established across Accounts, Budgets, Goals, To-do, Reports, Assistant, Notifications, and Settings (`--gap-panel: 16px` / `--gap-item: 10px`, zero hardcoded hex colors, enforced by `internal/styles/txn_tokens_test.go`).

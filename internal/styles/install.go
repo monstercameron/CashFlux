@@ -195,6 +195,7 @@ func Register() {
 	registerBudgetsPolish()
 	registerAccountsPolish()
 	registerTxnPolish()
+	registerTopbarPolish()
 	inject(Build())
 }
 
