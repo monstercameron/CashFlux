@@ -10,6 +10,11 @@ and every commit updates this file under `Unreleased`.
 - Centered and refined the collapsed sidebar icon rail (`.railhead`, `.ws-switch-trigger`, `.sync-chip`, `.rail-foot`) onto one exact vertical axis (`cx = 28.7px`) with harmonious sizing and a crisp compact sync dot (`internal/styles/rules_sidebarpolish.go`).
 - Fixed sidebar navigation categories that could not be collapsed when they matched the active route (including pinned routes like `/reports` falsely forcing `Insights` open): `revealSection` now checks only rows actually filed inside each section (`lifted(rawItems)`), and explicit clicks on a section header always override auto-reveal via `forceClosed` (`internal/app/shell.go`).
 - Stabilized the Transactions period selector (`.bento-ledger .txn-scopebar select.txn-period-select.field`) to a fixed `11.75rem` width (`flex: 0 0 11.75rem`, `box-sizing: border-box`, `tabular-nums`) with specificity beating `.txn-scopebar select.txn-period-select.field` and `.field { width: 100% }`, so stepping `<` / `>` across short and long month names never shifts the chevron buttons (`internal/styles/rules_txnpolish.go`).
+- Release v1.19.154 packages the unlock progress and sync-conflict safeguards.
+- Show an accessible progress indicator while protected data opens and prevent repeated unlock attempts.
+- Stop a conflict merge if the current device has changed since its saved conflict copy, preserving newer edits for review.
+- Show the actual transaction counts in sync-conflict comparisons.
+- Release v1.19.153 packages the client-first sync, SQLite recovery, and performance fixes.
 - Keeping this device's copy after a sync conflict now uses its current data, including edits made since the conflict appeared. Unreadable v2 sync state stops sync instead of being treated as an empty queue or checkpoint.
 - Client-first sync preserves an encrypted local copy and server conflict preview before a version-checked replacement; established local households are not replaced merely because the server is newer. Missing files, unverified ownership, failed preservation, and unexpectedly large deletions pause resolution.
 - Established clients remain authoritative for server-only v2 changes as well, including when the server log has been compacted; a new client can still bootstrap from the server.

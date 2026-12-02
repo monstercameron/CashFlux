@@ -84,6 +84,23 @@
 - Verified native tests (`txnview`, `txnfilter`, `txntoolbar`, `txntable`, `styles`, `i18n`), WASM `go vet` and `main.wasm` build, and live visual layout + Edit modal interaction in the local dev preview browser.
 - Follow-up verification pass: hardened `txnview.BuildHeroSummary` with `math/big` overflow-safe percentage rounding (plus extreme `int64` unit test), memoized `loadTxnLinkModel` on `ContentRev()` inside `TxnLinkBody` so Link modal tab/picker changes skip full-ledger subscription scans, ran 15 native packages + 10k-row benchmarks + 160 Transactions WASM tests (159 passed; only failure was a pre-existing wall-clock `"October 2026"` assertion in `TestR1ACountLineGroupsTransactionCounts`), and visually refined the Edit/Add/Link/SmartCat modal cards and 3-column direction toggle.
 
+## 2026-12-01 — Prepare v1.19.154
+
+- Prepared the unlock progress and conflict-review safeguards for the versioned production image. A merge with later concurrent edits still needs broader concurrency protection.
+
+## 2026-12-01 — Protect newer edits and show unlock progress
+
+- Conflict merge now stops before applying a saved local copy if the current dataset has changed; tests cover a later edit and deletion, preserving the live data, outbox, and conflict. This is a guard, not an automatic rebase of newer changes.
+- The protected-data gate displays indeterminate progress and disables repeated actions while opening. An IndexedDB read-batching optimization was withheld because cross-tab invalidations need further work.
+
+## 2026-12-01 — Correct sync conflict transaction counts
+
+- The conflict comparison counted records by singular entity name while its UI read a plural key, so it showed zero transactions on both sides. The UI now uses the comparison's actual key, and its WebAssembly test builds a real comparison before checking the rendered counts.
+
+## 2026-12-01 — Prepare v1.19.153
+
+- Prepared the approved client-first sync, SQLite recovery, and performance fixes for the tagged container release. The JSON import change remains deferred pending workspace-safety work.
+
 ## 2026-11-30 — Defer JSON import change pending workspace safety
 
 - Withdrew the JSON backup import change after review identified that asynchronous attachment writes can overlap a workspace switch. The existing import limitation remains; a fix needs to prevent attachment overwrites and committing into the wrong workspace, not just avoid blocking the browser.

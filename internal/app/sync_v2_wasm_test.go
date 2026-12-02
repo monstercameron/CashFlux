@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,15 +38,17 @@ func TestSyncV2StatusLabelsAndFacesHandleLockedAndProtection(t *testing.T) {
 
 func TestCloudConflictReviewRendersV2DiffAndMergeAction(t *testing.T) {
 	merged := 0
-	cmp := conflictcheckpoint.Comparison{
-		Available: true,
-		Counts: map[conflictcheckpoint.Side]map[string]int{
-			conflictcheckpoint.SideLocal:  {"transactions": 12},
-			conflictcheckpoint.SideServer: {"transactions": 11},
-		},
-		Changes: []conflictcheckpoint.RecordChange{
-			{Kind: conflictcheckpoint.ChangeChanged, Entity: "transaction", ID: "tx-1", BeforeLabel: "Coffee", AfterLabel: "Cafe"},
-		},
+	cmp, err := conflictcheckpoint.Compare(
+		conflictcheckpoint.Snapshot{Available: true, Records: []conflictcheckpoint.Record{
+			{Entity: "transaction", ID: "tx-1", Label: "Coffee", Values: map[string]string{"payee": "Coffee"}},
+			{Entity: "transaction", ID: "tx-2", Label: "Lunch"},
+		}},
+		conflictcheckpoint.Snapshot{Available: true, Records: []conflictcheckpoint.Record{
+			{Entity: "transaction", ID: "tx-1", Label: "Cafe", Values: map[string]string{"payee": "Cafe"}},
+		}},
+	)
+	if err != nil {
+		t.Fatal(err)
 	}
 	f := cloudTestFixture(t, uic.CreateElement(cloudConflictReview, cloudConflictReviewProps{
 		Open:        true,
@@ -56,8 +59,12 @@ func TestCloudConflictReviewRendersV2DiffAndMergeAction(t *testing.T) {
 		OnKeepLocal: func() {},
 		OnUseServer: func() {},
 	}))
-	if cloudTestID(f, "div", "sync-conflict-diff") == nil {
+	diff := cloudTestID(f, "div", "sync-conflict-diff")
+	if diff == nil {
 		t.Fatal("expected sync-conflict-diff summary card")
+	}
+	if want := uistate.T("cloud1.diffSummary", 2, 1, len(cmp.Changes)); !strings.Contains(diff.Text(), want) {
+		t.Fatalf("conflict summary = %q, want %q", diff.Text(), want)
 	}
 	btn := cloudTestID(f, "button", "sync-conflict-merge")
 	if btn == nil {
