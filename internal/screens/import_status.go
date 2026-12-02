@@ -31,7 +31,7 @@ func importStatus(c *documentsController) ui.Node {
 	if text == uistate.T("imb.ready") {
 		text = ""
 	}
-	return Div(Attr("data-testid", "import-status"), Attr("role", "status"), Attr("aria-live", "polite"),
+	return Div(css.Class("import-status-bar"), Attr("data-testid", "import-status"), Attr("role", "status"), Attr("aria-live", "polite"),
 		If(text != "", P(css.Class("muted"), text)),
 		If(c.needsKey.Get(), Div(css.Class("notice notice-warn"), Span(uistate.T("documents.needKey")), Button(css.Class("btn btn-sm"), Type("button"), OnClick(settings), uistate.T("documents.goToSettings")))),
 		If(c.aiLoading.Get(), Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-cancel-ai"), OnClick(cancel), uistate.T("imb.cancelAI"))),

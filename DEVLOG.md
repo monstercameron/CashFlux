@@ -1,3 +1,10 @@
+## 2026-12-02 — Smart+ Statement PDF import polish
+
+- Added `internal/styles/rules_importpolish.go` (registered in `internal/styles/install.go`, guarded by `internal/styles/import_tokens_test.go` with zero hardcoded hex colors) and refined the Smart+ PDF import flow across `internal/screens/import_controller.go`, `import_layout.go`, `documents_start.go`, `import_views.go`, and `import_status.go`.
+- Eliminated dead vertical gap above `← All import types` by collapsing `.import-panel-hidden-form` and `.import-status-bar:empty`, upgraded `importProgress` to a numbered `Source → Read → Review` stepper, switched `importFormHeader` / `docTypeTile` onto the shared `.tier-icon` / `.tier-chip` tier system, and removed unused `importTier`.
+- Polished `statementimport-dropzone` with an icon medallion, tight filename/size stack, drag-over highlight, solid violet-tinted attached-file state, proper icon-to-label gap on `Choose file`, pre-run `Keep a copy in this browser` option card above the CTA, inline missing-key readiness banner with `Go to Settings →`, Smart+ `.btn-plus` primary button with tokenized `.pdf-run-spinner` and crisp key-gate pill, inline `Cancel` while reading, and hairline-separated privacy disclosure footer.
+- Verified with `go test -vet=all ./internal/styles/... ./internal/importdraft/...`, `GOOS=js GOARCH=wasm go vet ./internal/screens/...`, all 29 WASM `TestImport*` tests (`5.7s`), `web/bin/main.wasm` build, and live preview inspection of both empty and file-attached PDF states.
+
 ## 2026-12-02 — Smooth Transactions month stepping (debounced persist + multi-month cache)
 
 - Diagnosed hitching when stepping back and forth through months on `/transactions`: every `<` / `>` click invoked `uistate.RequestPersist()` immediately (triggering a full encrypted SQLite export to IndexedDB on every click) and missed `ui.UseMemo`'s single-entry cache on revisited months.

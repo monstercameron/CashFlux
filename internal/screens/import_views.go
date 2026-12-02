@@ -32,7 +32,7 @@ func (c *documentsController) progressStep() string {
 func (c *documentsController) renderPanel() ui.Node {
 	return Div(css.Class(importStack, importPanelStyle), Attr("data-testid", "import-panel"),
 		If(!c.pinnedFooter, importProgress(c.progressStep())),
-		Form(Attr("id", ImportModalFormID), OnSubmit(c.saveModalImport)),
+		Form(css.Class("import-panel-hidden-form"), Attr("id", ImportModalFormID), OnSubmit(c.saveModalImport)),
 		ui.CreateElement(importStatus, c),
 		If(!c.inReview, ui.CreateElement(importInputStage, c)),
 		If(c.inReview, ui.CreateElement(importReviewStage, c)),

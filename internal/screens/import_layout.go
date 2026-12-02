@@ -54,16 +54,27 @@ func importStatementFigure(label, amount, tone string) ui.Node {
 }
 
 func importProgress(current string) ui.Node {
-	step := func(key, name string) ui.Node {
-		color := "var(--text-dim)"
+	order := map[string]int{"source": 1, "read": 2, "review": 3}
+	curIdx := order[current]
+	step := func(num, key, name string) ui.Node {
+		cls := "import-step"
 		value := "false"
 		if current == name {
-			color, value = "var(--text)", "step"
+			cls += " is-active"
+			value = "step"
+		} else if idx := order[name]; curIdx > idx {
+			cls += " is-done"
 		}
-		return Span(Attr("aria-current", value), Style(map[string]string{"color": color}), uistate.T(key))
+		return Span(ClassStr(cls), Attr("aria-current", value),
+			Span(css.Class("import-step-dot"), Attr("aria-hidden", "true"), num),
+			Span(uistate.T(key)))
 	}
-	return Nav(css.Class(importMuted), Style(map[string]string{"display": "flex", "gap": "8px"}), Attr("aria-label", uistate.T("importux.steps")), Attr("data-testid", "import-progress"),
-		step("importux.source", "source"), Span(Attr("aria-hidden", "true"), "—"), step("importux.read", "read"), Span(Attr("aria-hidden", "true"), "—"), step("importux.review", "review"))
+	return Nav(css.Class("import-stepper"), Attr("aria-label", uistate.T("importux.steps")), Attr("data-testid", "import-progress"),
+		step("1", "importux.source", "source"),
+		Span(css.Class("import-step-sep"), Attr("aria-hidden", "true")),
+		step("2", "importux.read", "read"),
+		Span(css.Class("import-step-sep"), Attr("aria-hidden", "true")),
+		step("3", "importux.review", "review"))
 }
 
 // Scoped sheets avoid the legacy import card typography and decorative motion.
@@ -98,7 +109,6 @@ var importSourceTile = css.New(css.Rules(
 	css.Raw("border", "1px solid var(--border)"), css.Raw("border-radius", "var(--radius-lg)"), css.Raw("cursor", "pointer"),
 	css.Hover(css.Raw("border-color", "var(--accent)")), css.FocusVisible(css.Raw("outline", "2px solid var(--accent)"), css.Raw("outline-offset", "3px")),
 )...)
-var importTier = css.New(css.Raw("font-size", "12px"), css.Raw("font-weight", "500"), css.Raw("color", "var(--text-dim)"), css.Raw("white-space", "nowrap"))
 var importStatementColumns = css.New(css.Raw("display", "grid"), css.Raw("grid-template-columns", "100px minmax(120px,1fr) minmax(100px,.7fr) minmax(80px,auto) 64px"), css.Raw("gap", "16px"), css.Raw("align-items", "center"), css.Raw("min-width", "560px"))
 
 var importPanelStyle = css.New(css.Rules(
@@ -112,12 +122,12 @@ func importDisclosure(full string) ui.Node {
 }
 
 func importDisclosureFor(short, full string) ui.Node {
-	return Div(css.Class(importMuted), Attr("data-testid", "import-ai-disclosure"),
-		P(Style(map[string]string{"margin": "0 0 8px"}), uistate.T(short)),
-		Details(Attr("data-testid", "import-ai-details"),
-			Summary(css.Class(importFocus), Style(map[string]string{"cursor": "pointer", "color": "var(--text)"}), uistate.T("importux.whatSent")),
-			P(Style(map[string]string{"margin": "8px 0 0"}), full),
-			P(Style(map[string]string{"margin": "8px 0 0"}), uistate.T("importux.costNote")),
+	return Div(css.Class("import-disclosure-box"), Attr("data-testid", "import-ai-disclosure"),
+		P(css.Class("import-disclosure-lead"), uistate.T(short)),
+		Details(css.Class("import-disclosure-details"), Attr("data-testid", "import-ai-details"),
+			Summary(css.Class(importFocus), uistate.T("importux.whatSent")),
+			P(full),
+			P(uistate.T("importux.costNote")),
 		),
 	)
 }

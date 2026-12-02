@@ -196,6 +196,7 @@ func Register() {
 	registerAccountsPolish()
 	registerTxnPolish()
 	registerTopbarPolish()
+	registerImportPolish()
 	inject(Build())
 }
 

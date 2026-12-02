@@ -49,27 +49,30 @@ func importTypePicker(props importTypePickerProps) ui.Node {
 
 // docTypeTile renders a source tile without registering per-item hooks in the picker.
 func docTypeTile(testid string, onClick ui.Handler, ic ui.Node, title, desc string, smartPlus bool) ui.Node {
-	tier := "documents.smartBranch"
+	tier, chipCls, iconCls := "documents.smartBranch", "tier-chip smart", "tier-icon smart"
 	if smartPlus {
-		tier = "documents.smartPlusBranch"
+		tier, chipCls, iconCls = "documents.smartPlusBranch", "tier-chip plus", "tier-icon plus"
 	}
 	return Button(css.Class(importSourceTile), Type("button"), Attr("data-testid", testid), OnClick(onClick),
-		ic,
-		Div(css.Class(importStack), Style(map[string]string{"gap": "8px"}),
-			Div(Style(map[string]string{"display": "flex", "align-items": "baseline", "gap": "8px", "flex-wrap": "wrap"}),
-				Span(Style(map[string]string{"font-weight": "600"}), title), Span(css.Class(importTier), uistate.T(tier))),
+		Span(ClassStr(iconCls), Attr("aria-hidden", "true"), ic),
+		Div(css.Class(importStack), Style(map[string]string{"gap": "6px"}),
+			Div(Style(map[string]string{"display": "flex", "align-items": "center", "gap": "8px", "flex-wrap": "wrap"}),
+				Span(Style(map[string]string{"font-weight": "600"}), title), Span(ClassStr(chipCls), uistate.T(tier))),
 			Span(css.Class(importMuted), desc)),
 	)
 }
 
 // importFormHeader labels a source form with its Smart or Smart+ identity.
 func importFormHeader(plus bool, ic ui.Node, title, desc string) ui.Node {
-	tierLabel := uistate.T("documents.smartBranch")
+	tierLabel, chipCls, iconCls := uistate.T("documents.smartBranch"), "tier-chip smart", "tier-icon smart"
 	if plus {
-		tierLabel = uistate.T("documents.smartPlusBranch")
+		tierLabel, chipCls, iconCls = uistate.T("documents.smartPlusBranch"), "tier-chip plus", "tier-icon plus"
 	}
-	return Div(css.Class(importStack), Style(map[string]string{"gap": "8px"}),
-		Div(Style(map[string]string{"display": "flex", "align-items": "center", "gap": "8px"}), ic,
-			H3(Style(map[string]string{"margin": "0", "font-size": "18px", "font-weight": "600"}), title), Span(css.Class(importTier), tierLabel)),
-		P(css.Class(importMuted), desc))
+	return Div(css.Class("import-form-header"),
+		Span(ClassStr(iconCls), Attr("aria-hidden", "true"), ic),
+		Div(css.Class("import-form-header-text"),
+			Div(css.Class("import-form-header-row"),
+				H3(css.Class("import-form-heading"), title),
+				Span(ClassStr(chipCls), tierLabel)),
+			P(css.Class(importMuted), desc)))
 }
