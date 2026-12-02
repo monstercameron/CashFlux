@@ -429,10 +429,42 @@ func registerTxnPolish() {
 	)
 
 	// --- Refined Transaction Modals (Add, Edit, Split, Columns, History, Link) --
-	rule(".txn-edit-panel, .txn-split-panel, .txn-cols-panel, .txn-history-panel, .txn-link-panel",
+	rule(".txn-edit-panel, .txn-split-panel, .txn-cols-panel, .txn-history-panel, .txn-link-panel, .txn-smartcat-panel",
 		display("flex"),
 		flexDirection("column"),
 		gap(gapItem),
+	)
+	// Give the Add/Edit form summary banner, direction toggle, and category picker
+	// crisp edge-to-edge alignment with zero awkward single-button wrapping.
+	rule(".txn-form-record",
+		width("100%"),
+		padding("0.75rem 0.9rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 70%, var(--bg-card))"),
+	)
+	rule(".txn-form .txn-dir-toggle",
+		display("grid"),
+		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
+		gap("0.35rem"),
+		width("100%"),
+	)
+	rule(".txn-form .txn-dir-option",
+		width("100%"),
+		justifyContent("center"),
+		whiteSpace("nowrap"),
+	)
+	rule(".txn-form .txn-cat-row",
+		width("100%"),
+	)
+	rule(".txn-form .cf-field select, .txn-form .cf-field input, .txn-form .cf-field textarea",
+		width("100%"),
+	)
+	rule(".txn-form .txn-form-details",
+		padding("0.75rem 0.9rem"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 45%, var(--bg-card))"),
 	)
 	rule(".txn-modal-sec-head",
 		display("flex"),

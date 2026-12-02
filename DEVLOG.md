@@ -5,6 +5,7 @@
 - Fixed single-line description/tag truncation by stacking Description above a non-wrapping Account + Tags meta line while pinning status glyphs (`✓`, `i`, receipt, badges) to a right-aligned vertical rail, and refined the Columns, History, Split, Edit, and Receipt Preview modals.
 - Decoupled filter-scope derivation from column sorting and pagination via `txnfilter.SortWithLabels` (17.0 ms/op, 4 allocs/op on 10k rows), summary-scoped `txn-toolbar` placement memos, `ContentRev()`-keyed table indexes/balances/groups/follow-ups, and O(1) `TransactionByID` lookup in `txnHistoryPanel`.
 - Verified native tests (`txnview`, `txnfilter`, `txntoolbar`, `txntable`, `styles`, `i18n`), WASM `go vet` and `main.wasm` build, and live visual layout + Edit modal interaction in the local dev preview browser.
+- Follow-up verification pass: hardened `txnview.BuildHeroSummary` with `math/big` overflow-safe percentage rounding (plus extreme `int64` unit test), memoized `loadTxnLinkModel` on `ContentRev()` inside `TxnLinkBody` so Link modal tab/picker changes skip full-ledger subscription scans, ran 15 native packages + 10k-row benchmarks + 160 Transactions WASM tests (159 passed; only failure was a pre-existing wall-clock `"October 2026"` assertion in `TestR1ACountLineGroupsTransactionCounts`), and visually refined the Edit/Add/Link/SmartCat modal cards and 3-column direction toggle.
 
 ## 2026-11-30 — Defer JSON import change pending workspace safety
 

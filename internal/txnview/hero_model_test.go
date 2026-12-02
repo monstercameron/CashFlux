@@ -94,6 +94,23 @@ func TestBuildHeroSummary(t *testing.T) {
 			wantSavings:    100,
 			wantHasSavings: true,
 		},
+		{
+			name: "extreme int64 values compute exact percentage without overflow",
+			view: View{
+				Count:  2,
+				Spent:  1_000_000_000_000_000_000,
+				Income: 2_000_000_000_000_000_000,
+				Net:    1_000_000_000_000_000_000,
+				Categories: []CategoryTotal{
+					{ID: "a", Minor: 3_000_000_000_000_000_000},
+					{ID: "b", Minor: 1_000_000_000_000_000_000},
+				},
+			},
+			wantTone:       HeroTonePositive,
+			wantSavings:    50,
+			wantHasSavings: true,
+			wantSegCount:   2,
+		},
 	}
 
 	for _, tc := range tests {

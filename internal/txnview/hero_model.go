@@ -2,6 +2,12 @@
 
 package txnview
 
+import (
+	"math/big"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
 // HeroTone drives the semantic left-accent stripe and status pill on the
 // Transactions Status Hero.
 type HeroTone string
@@ -62,13 +68,9 @@ func BuildHeroSummary(v View, reviewCount int) HeroSummary {
 	}
 
 	if v.Income > 0 {
-		out.HasSavingsRate = true
-		// Round to nearest integer percentage without floating-point arithmetic.
-		diff := v.Income - v.Spent
-		if diff >= 0 {
-			out.SavingsRatePct = int((diff*100 + v.Income/2) / v.Income)
-		} else {
-			out.SavingsRatePct = -int(((-diff)*100 + v.Income/2) / v.Income)
+		if diff, err := money.Sub(v.Income, v.Spent); err == nil {
+			out.HasSavingsRate = true
+			out.SavingsRatePct = roundedPercent(diff, v.Income)
 		}
 	}
 
@@ -89,26 +91,55 @@ func BuildHeroSummary(v View, reviewCount int) HeroSummary {
 	return out
 }
 
+// roundedPercent computes round(num * 100 / denom) using exact integer math
+// without int64 multiplication overflow (denom must be > 0).
+func roundedPercent(num, denom int64) int {
+	neg := num < 0
+	n := new(big.Int).SetInt64(num)
+	if neg {
+		n.Neg(n)
+	}
+	d := new(big.Int).SetInt64(denom)
+	hundred := big.NewInt(100)
+	half := new(big.Int).Rsh(d, 1)
+	scaled := new(big.Int).Mul(n, hundred)
+	scaled.Add(scaled, half)
+	q := new(big.Int).Quo(scaled, d)
+	if !q.IsInt64() {
+		if neg {
+			return -999
+		}
+		return 999
+	}
+	v := int(q.Int64())
+	if neg {
+		return -v
+	}
+	return v
+}
+
 // buildCategorySegments converts positive category totals into integer
 // percentages summing to 100%, assigning any rounding remainder to the largest
 // category so the spending-mix bar fills edge-to-edge cleanly.
 func buildCategorySegments(cats []CategoryTotal) ([]CategorySegment, int) {
 	var positive []CategoryTotal
-	var total int64
+	total := new(big.Int)
 	for _, c := range cats {
 		if c.Minor > 0 {
 			positive = append(positive, c)
-			total += c.Minor
+			total.Add(total, big.NewInt(c.Minor))
 		}
 	}
-	if len(positive) == 0 || total <= 0 {
+	if len(positive) == 0 || total.Sign() <= 0 {
 		return nil, 0
 	}
+	hundred := big.NewInt(100)
 	segs := make([]CategorySegment, len(positive))
 	sumPct := 0
 	largestIdx := 0
 	for i, c := range positive {
-		pct := int((c.Minor * 100) / total)
+		scaled := new(big.Int).Mul(big.NewInt(c.Minor), hundred)
+		pct := int(new(big.Int).Quo(scaled, total).Int64())
 		if pct == 0 {
 			pct = 1
 		}
