@@ -1,3 +1,7 @@
+## 2026-12-02 — Align and refine collapsed sidebar icon rail
+
+- Centered every collapsed-rail element (`aside.rail.collapsed .railhead`, `.ws-switch`, `.ws-switch-trigger`, `.sync-chip`, `.sync-dot`, `.rail-foot`, `.rail-collapse-row`) in `internal/styles/rules_sidebarpolish.go` onto one exact vertical axis (`cx = 28.7px`), replacing the off-center green-outlined `D` square and oversized sync dot with harmonious `34px` controls and a compact `7px` status dot. Verified via live preview measurement and screenshot.
+
 ## 2026-12-02 — Fix uncollapsible sidebar menu categories on active routes
 
 - Diagnosed why sidebar categories refused to collapse when holding the active route (e.g. `Insights` stuck open on `/reports`): `revealSection` in `internal/app/shell.go` scanned raw `sectionItems` (including routes already lifted into `PINNED`) and unconditionally OR'd `!revealSection[sg]` into `isCollapsed`, overriding clicks on the section header.

@@ -260,18 +260,46 @@ func registerSidebarPolish() {
 	)
 
 	// --- Collapsed Icon-Rail Parity ---------------------------------------------
+	// Center every collapsed-rail element (brand mark, workspace initial, sync
+	// pill, nav icons, collapse button) on one exact vertical axis.
+	rule("aside.rail.collapsed .railhead",
+		padding("0"),
+		justifyContent("center"),
+		gap("0"),
+	)
 	rule("aside.rail.collapsed .ws-switch",
-		padding("0.55rem 0.35rem 0.25rem"),
+		padding("0.5rem 0 0.25rem"),
+		display("flex"),
+		justifyContent("center"),
 	)
 	rule("aside.rail.collapsed .ws-switch-trigger",
-		padding("0.35rem"),
+		width("2.125rem"),
+		height("2.125rem"),
+		margin("0"),
+		padding("0"),
 		justifyContent("center"),
-		borderColor("transparent"),
-		background("transparent"),
+		alignItems("center"),
+		borderRadius("var(--radius-lg)"),
+		border(hair),
+		background("color-mix(in srgb, var(--bg-elev) 75%, transparent)"),
+	)
+	rule("aside.rail.collapsed .ws-switch-trigger:hover",
+		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
+		background("var(--bg-elev)"),
 	)
 	rule("aside.rail.collapsed .sync-chip",
-		margin("0.15rem auto 0.3rem"),
-		padding("0.22rem 0.4rem"),
+		width("2.125rem"),
+		height("1.35rem"),
+		margin("0.1rem auto 0.35rem"),
+		padding("0"),
+		justifyContent("center"),
+		alignItems("center"),
+		borderRadius("var(--radius-pill)"),
+	)
+	rule("aside.rail.collapsed .sync-chip .sync-dot",
+		width("0.45rem"),
+		height("0.45rem"),
+		margin("0"),
 	)
 	rule("aside.rail.collapsed .rail-nav",
 		padding("0.35rem 0.45rem 0.75rem"),
@@ -288,6 +316,11 @@ func registerSidebarPolish() {
 		display("none"),
 	)
 	rule("aside.rail.collapsed .rail-foot",
-		padding("0.45rem 0.35rem"),
+		padding("0.45rem 0"),
+		display("flex"),
+		justifyContent("center"),
+	)
+	rule("aside.rail.collapsed .rail-collapse-row",
+		justifyContent("center"),
 	)
 }
