@@ -190,7 +190,7 @@ func CustomPagesNav(props CustomPagesNavProps) uic.Node {
 	// "New page" is a non-navigating action, so it's a plain styled row (navItem
 	// only navigates) matching the muted nav styling.
 	newPage := A(
-		css.Class("nav nv", tw.Flex, tw.ItemsCenter, tw.Gap25, tw.Px3, tw.Py2, tw.Rounded4, tw.CursorPointer, tw.TextFaint),
+		css.Class("nav nv cp-new-page", tw.Flex, tw.ItemsCenter, tw.Gap25, tw.Px3, tw.Py2, tw.Rounded4, tw.CursorPointer, tw.TextFaint),
 		Title(uistate.T("rail.newPage")),
 		OnClick(create),
 		ui.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
@@ -219,7 +219,7 @@ func CustomPagesNav(props CustomPagesNavProps) uic.Node {
 	// A single root Div (not a bare Fragment) so the section renders inline at its
 	// position among the other rail groups; a Fragment of mixed children doesn't
 	// preserve sibling order next to the MapKeyed groups.
-	body := []any{css.Class(tw.Flex, tw.FlexCol, tw.Gap05),
+	body := []any{css.Class("cp-nav-group", tw.Flex, tw.FlexCol, tw.Gap05),
 		uic.CreateElement(toolGroupHeader, toolGroupHeaderProps{
 			Label: uistate.T("rail.myPages"), Collapsed: myPagesCollapsed, OnToggle: toggleMyPages,
 		}),
@@ -350,7 +350,7 @@ func customPageRow(props customPageRowProps) uic.Node {
 	return Div(css.Class("nav-row "+tw.Fold(tw.Relative, tw.Flex, tw.ItemsCenter)), Attr("id", menuID),
 		link,
 		pin,
-		Button(css.Class("rail-section", tw.ShrinkO, tw.Px15, tw.Py1, tw.TextFaint, tw.HoverTextFg), Type("button"),
+		Button(css.Class("rail-section cp-row-more", tw.ShrinkO, tw.Px15, tw.Py1, tw.TextFaint, tw.HoverTextFg), Type("button"),
 			// Named after the page it belongs to. Every one of these used to be
 			// "Page options" and nothing else, so a screen reader reached three
 			// identical controls with no way to tell which page each governed —

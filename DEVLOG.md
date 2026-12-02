@@ -1,3 +1,10 @@
+## 2026-12-02 — Primary navigation sidebar redesign
+
+- Added `internal/styles/rules_sidebarpolish.go` (registered last in `internal/styles/install.go`, verified for zero hardcoded hex colors by `internal/styles/sidebar_tokens_test.go`) and three semantic classes (`cp-nav-group`, `cp-row-more`, `cp-new-page`) in `internal/app/custompagesnav.go`.
+- Unified the top stack (`ws-switch-trigger`, `sync-chip`, `railsearch-input`) to matching horizontal edges with a framed workspace switcher card, calmer amber sync pill, and recessed `Jump to…` input.
+- Moved hover and active pill styling onto `.nav-row` (`.nav-row:has(> a.active)`) so trailing pin stars stay inside the row surface instead of floating outside, collapsed Pinned star width at rest, softened `1..9` shortcut keycaps until hover/active, separated Pinned / Browse / `My pages` with hairline dividers, revealed custom-page `⋯` menus on hover/focus so full titles (e.g. `Marcus's Hobbies`) fit cleanly, and grounded `.rail-foot` with a top hairline while keeping collapsed icon-rail parity.
+- Verified with `go test -vet=all ./internal/styles/...`, `GOOS=js GOARCH=wasm go vet ./internal/app/...`, `web/bin/main.wasm` rebuild, and live preview screenshot inspection.
+
 ## 2026-12-02 — Smart+ PDF extraction prompt, schema enum, reasoning policy, and Back buttons
 
 - Ran live end-to-end Smart+ PDF extractions against OpenAI (`gpt-5.4-mini`) on a synthetic 2-page credit-card statement with Dec→Jan year rollover, positive-printed purchases, negative/`CR` payments and refunds, fees, summary/subtotal lines, and a prompt-injection merchant description.
