@@ -1,6 +1,7 @@
 ## 2026-12-02 — Prepare v1.19.155
 
 - Prepared v1.19.155 for the versioned production image release, packaging the full UI redesign (Dashboard command hero, Custom Pages live component data APIs, Sidebar, Top bar, PopoverTray Notifications, Smart+ PDF extraction, Transactions/Accounts/Budgets/Goals/To-do/Reports/Assistant/Settings) and large-dataset Transactions & Budgets performance fixes.
+- Resolved PR #81 CI findings: localized Custom Page component picker strings (`internal/i18n/en.go`), registered `cpSchemaFieldRow` `OnChange`/`OnInput` hooks unconditionally before its `switch` (`internal/screens/custompage.go`), added O(1) first/last row IDs to `txnTableIndexCache` keys (`internal/screens/transactions_widget.go`), and switched `txnHeroNetSubtitle` fallback copy to `txnRedesign.kpiNetNeutral` so transaction counts stay exclusively in `txn-count-visible-facts`.
 
 ## 2026-12-02 — Live large-dataset profiling and Transactions / Budgets render optimizations
 

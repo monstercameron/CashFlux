@@ -223,10 +223,7 @@ func txnHeroNetSubtitle(hero txnview.HeroSummary) string {
 		}
 		return uistate.T("txnRedesign.kpiOverIncome")
 	}
-	if hero.Count == 1 {
-		return uistate.T("txnRedesign.kpiCountSubOne")
-	}
-	return uistate.T("txnRedesign.kpiCountSubMany", hero.Count)
+	return uistate.T("txnRedesign.kpiNetNeutral")
 }
 
 func txnCountFigure(kind, label, amount, sub string, negative, pressed, interactive bool, onClick ui.Handler) ui.Node {

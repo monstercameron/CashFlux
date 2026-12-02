@@ -935,7 +935,7 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 
 	// Type selector — includes Live CashFlux components plus custom widget types.
 	typeOpts := []ui.Node{
-		Option(Value(widgetTypeComponent), SelectedIf(wtype.Get() == widgetTypeComponent), "Live CashFlux widget"),
+		Option(Value(widgetTypeComponent), SelectedIf(wtype.Get() == widgetTypeComponent), uistate.T("pages.liveWidget")),
 	}
 	for _, d := range widgetspec.Catalog() {
 		typeOpts = append(typeOpts, Option(Value(d.Type), SelectedIf(wtype.Get() == d.Type), d.Label))
@@ -955,7 +955,7 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 			compOpts = append(compOpts, Option(Value(opt.ID), SelectedIf(selectedComp == opt.ID), opt.Label))
 		}
 		bindControl = Fragment(
-			Select(css.Class("field"), Attr("data-testid", "cp-add-component"), Attr("aria-label", "Widget"), OnChange(onBind), compOpts),
+			Select(css.Class("field"), Attr("data-testid", "cp-add-component"), Attr("aria-label", uistate.T("pages.widget")), OnChange(onBind), compOpts),
 			cpAccountScopeSelect(appstate.Default, acctScope.Get(), onAcctScope),
 			cpPeriodOverrideSelect(periodOvr.Get(), onPeriodOvr),
 		)
@@ -1019,7 +1019,7 @@ func cloneWidgetCfg(src widgetcfg.Config) widgetcfg.Config {
 }
 
 func cpAccountScopeSelect(app *appstate.App, selected string, onChange ui.Handler) ui.Node {
-	opts := []ui.Node{Option(Value(""), SelectedIf(selected == ""), "All accounts")}
+	opts := []ui.Node{Option(Value(""), SelectedIf(selected == ""), uistate.T("pages.allAccounts"))}
 	if app != nil {
 		for _, a := range app.Accounts() {
 			if a.Archived {
@@ -1028,15 +1028,15 @@ func cpAccountScopeSelect(app *appstate.App, selected string, onChange ui.Handle
 			opts = append(opts, Option(Value(a.ID), SelectedIf(selected == a.ID), a.Name))
 		}
 	}
-	return Select(css.Class("field"), Attr("data-testid", "cp-scope-account"), Attr("aria-label", "Account scope"), OnChange(onChange), opts)
+	return Select(css.Class("field"), Attr("data-testid", "cp-scope-account"), Attr("aria-label", uistate.T("pages.accountScope")), OnChange(onChange), opts)
 }
 
 func cpPeriodOverrideSelect(selected string, onChange ui.Handler) ui.Node {
-	return Select(css.Class("field"), Attr("data-testid", "cp-scope-period"), Attr("aria-label", "Period"), OnChange(onChange),
-		Option(Value(widgetdata.PeriodFollow), SelectedIf(selected == widgetdata.PeriodFollow), "Follow global period"),
-		Option(Value(widgetdata.PeriodThisMonth), SelectedIf(selected == widgetdata.PeriodThisMonth), "This month"),
-		Option(Value(widgetdata.PeriodLastMonth), SelectedIf(selected == widgetdata.PeriodLastMonth), "Last month"),
-		Option(Value(widgetdata.PeriodThisYear), SelectedIf(selected == widgetdata.PeriodThisYear), "This year"),
+	return Select(css.Class("field"), Attr("data-testid", "cp-scope-period"), Attr("aria-label", uistate.T("pages.period")), OnChange(onChange),
+		Option(Value(widgetdata.PeriodFollow), SelectedIf(selected == widgetdata.PeriodFollow), uistate.T("pages.periodFollow")),
+		Option(Value(widgetdata.PeriodThisMonth), SelectedIf(selected == widgetdata.PeriodThisMonth), uistate.T("pages.periodThisMonth")),
+		Option(Value(widgetdata.PeriodLastMonth), SelectedIf(selected == widgetdata.PeriodLastMonth), uistate.T("pages.periodLastMonth")),
+		Option(Value(widgetdata.PeriodThisYear), SelectedIf(selected == widgetdata.PeriodThisYear), uistate.T("pages.periodThisYear")),
 	)
 }
 
@@ -1069,6 +1069,10 @@ func cpSchemaFieldRow(p cpSchemaFieldProps) ui.Node {
 			}
 		}
 	})
+	// Register On* prop hooks unconditionally before branching on field kind.
+	selectChange := OnChange(onSelect)
+	toggleChange := OnChange(onToggle)
+	textInput := OnInput(onInput)
 
 	switch f.Type {
 	case widgetcfg.Select:
@@ -1078,22 +1082,22 @@ func cpSchemaFieldRow(p cpSchemaFieldProps) ui.Node {
 		}
 		return Label(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
 			Span(css.Class("t-caption", tw.TextDim), f.Label),
-			Select(css.Class("field"), Attr("aria-label", f.Label), OnChange(onSelect), opts),
+			Select(css.Class("field"), Attr("aria-label", f.Label), selectChange, opts),
 		)
 	case widgetcfg.Toggle:
 		return Label(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
-			Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("aria-label", f.Label), OnChange(onToggle)}, checkedAttr(p.Value == "true")...)...),
+			Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("aria-label", f.Label), toggleChange}, checkedAttr(p.Value == "true")...)...),
 			Span(css.Class("t-caption"), f.Label),
 		)
 	case widgetcfg.Number:
 		return Label(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
 			Span(css.Class("t-caption", tw.TextDim), f.Label),
-			Input(css.Class("field"), Type("number"), Attr("aria-label", f.Label), OnInput(onInput), uiw.FieldValue(p.Value)),
+			Input(css.Class("field"), Type("number"), Attr("aria-label", f.Label), textInput, uiw.FieldValue(p.Value)),
 		)
 	default:
 		return Label(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
 			Span(css.Class("t-caption", tw.TextDim), f.Label),
-			Input(css.Class("field"), Attr("aria-label", f.Label), OnInput(onInput), uiw.FieldValue(p.Value)),
+			Input(css.Class("field"), Attr("aria-label", f.Label), textInput, uiw.FieldValue(p.Value)),
 		)
 	}
 }

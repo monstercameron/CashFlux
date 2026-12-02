@@ -425,7 +425,11 @@ func useTxnTableData(c *txnTableController) {
 	props := c.props
 	contentRev := props.App.ContentRev()
 	indexScope := txntoolbar.SummaryScope(c.filter)
-	indexKey := fmt.Sprintf("%d|%d|%s|%d", props.App.InstanceID(), contentRev, txnDerivedScope(props.App, indexScope), len(props.Shown))
+	firstID, lastID := "", ""
+	if n := len(props.Shown); n > 0 {
+		firstID, lastID = props.Shown[0].ID, props.Shown[n-1].ID
+	}
+	indexKey := fmt.Sprintf("%d|%d|%s|%d|%s|%s", props.App.InstanceID(), contentRev, txnDerivedScope(props.App, indexScope), len(props.Shown), firstID, lastID)
 	c.index = ui.UseMemo(func() txntable.Index {
 		return txnTableIndexCache.GetOrCompute(indexKey, func() txntable.Index {
 			return txntable.BuildIndex(props.Shown, props.App.Accounts(), props.App.Categories(), props.App.Members(), props.App.TxnLinks(), props.App.Events())

@@ -18,6 +18,7 @@ var txnRedesignKeys = Catalog{
 	"txnRedesign.kpiNet":             "Net cash flow",
 	"txnRedesign.kpiSavingsRate":     "%d%% of income kept",
 	"txnRedesign.kpiOverIncome":      "Outflows exceeded income",
+	"txnRedesign.kpiNetNeutral":      "Income minus spending",
 	"txnRedesign.kpiMoved":           "Moved",
 	"txnRedesign.kpiMovedSubOne":     "1 transfer between accounts",
 	"txnRedesign.kpiMovedSubMany":    "%d transfers between accounts",
