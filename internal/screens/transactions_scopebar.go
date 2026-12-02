@@ -297,19 +297,20 @@ func txnScopePreset(f uistate.TxFilter, now time.Time) string {
 	return "custom"
 }
 
-// txnViewToggle renders the Ledger/Calendar switch on the secondary toolbar row. It is the
-// shared RadioGroup the Accounts page uses for its single-choice views.
+// txnViewToggle renders the Ledger/Calendar switch on the secondary toolbar row
+// using the shared sliding TabStrip primitive.
 func txnViewToggle(_ struct{}) ui.Node {
 	viewAtom := uistate.UseTxnViewMode()
 	drillAtom := uistate.UseTxnCalendarDrill()
-	return uiw.RadioGroup(uiw.RadioGroupProps{
-		Label: uistate.T("txnperiod.viewLabel"),
-		Value: viewAtom.Get(),
-		Options: []uiw.RadioOption{
+	return uiw.TabStrip(uiw.TabStripProps{
+		Label:    uistate.T("txnperiod.viewLabel"),
+		Selected: viewAtom.Get(),
+		Class:    "txn-view-strip",
+		Options: []uiw.SegOption{
 			{Value: uistate.TxnViewTable, Label: uistate.T("txnperiod.viewLedger"), TestID: "txn-view-ledger"},
 			{Value: uistate.TxnViewCalendar, Label: uistate.T("txnperiod.viewCal"), TestID: "txn-view-calendar"},
 		},
-		OnChange: func(v string) {
+		OnSelect: func(v string) {
 			// Choosing Ledger keeps a picked day open, so clearing its filter still returns to
 			// the calendar. Only choosing the calendar itself ends the day drill.
 			if v == uistate.TxnViewCalendar {

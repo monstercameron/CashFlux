@@ -121,15 +121,36 @@ func txnCountLineComponent(props txnCountLineProps) ui.Node {
 	if categories == nil {
 		categories = txnCountCategories(filter, memberLens)
 	}
+	hero := txnview.BuildHeroSummary(txnview.View{
+		Count:        props.Shown,
+		Spent:        spent.Amount,
+		Income:       income.Amount,
+		Net:          net.Amount,
+		Transferred:  props.Moved.Amount,
+		MovedRows:    props.MovedRows,
+		UnpairedRows: props.UnpairedRows,
+		Excluded:     props.Excluded,
+		Unconverted:  props.Unconverted,
+	}, 0)
 	categoryFiltered := txntoolbar.CategoryFiltered(filter)
-	figures := []ui.Node{txnCountFigure("spent", uistate.T("tc3w13.spent"), fmtMoney(spent), true, filter.Flow == "out", true, onSpent)}
+	spentSub := uistate.T("txnRedesign.kpiSpentHint")
+	figures := []ui.Node{txnCountFigure("spent", uistate.T("tc3w13.spent"), fmtMoney(spent), spentSub, true, filter.Flow == "out", true, onSpent)}
 	if !categoryFiltered && !filter.Uncategorized {
+		netSub := txnHeroNetSubtitle(hero)
 		figures = append(figures,
-			txnCountFigure("income", uistate.T("tc3w13.income"), fmtMoney(income), false, filter.Flow == "in", true, onIncome),
-			txnCountFigure("net", uistate.T("tc3w13.net"), signedTxnMoney(net), net.Amount < 0, false, false, ui.Handler{}),
+			txnCountFigure("income", uistate.T("tc3w13.income"), fmtMoney(income), uistate.T("txnRedesign.kpiIncomeHint"), false, filter.Flow == "in", true, onIncome),
+			txnCountFigure("net", uistate.T("tc3w13.net"), signedTxnMoney(net), netSub, net.Amount < 0, false, false, ui.Handler{}),
 		)
+		if props.MovedRows > 0 && props.Moved.Amount > 0 {
+			moved := txnCountWithCurrency(props.Moved, base)
+			movedSub := uistate.T("txnRedesign.kpiMovedSubMany", props.MovedRows)
+			if props.MovedRows == 1 {
+				movedSub = uistate.T("txnRedesign.kpiMovedSubOne")
+			}
+			figures = append(figures, txnCountFigure("moved", uistate.T("txnRedesign.kpiMoved"), fmtMoney(moved), movedSub, false, false, false, ui.Handler{}))
+		}
 	}
-	band := []ui.Node{Div(css.Class("txn-count-figures"), figures)}
+	band := []ui.Node{Div(css.Class("txn-count-figures", "txn-hero-kpis"), figures)}
 	if len(categories) > 0 {
 		selectedCategory := filter.Category
 		if filter.Uncategorized {
@@ -195,34 +216,56 @@ func txnCountRoot(announce bool, sentence string, content ui.Node) ui.Node {
 		content)
 }
 
-func txnCountFigure(kind, label, amount string, negative, pressed, interactive bool, onClick ui.Handler) ui.Node {
+func txnHeroNetSubtitle(hero txnview.HeroSummary) string {
+	if hero.HasSavingsRate {
+		if hero.SavingsRatePct >= 0 {
+			return uistate.T("txnRedesign.kpiSavingsRate", hero.SavingsRatePct)
+		}
+		return uistate.T("txnRedesign.kpiOverIncome")
+	}
+	if hero.Count == 1 {
+		return uistate.T("txnRedesign.kpiCountSubOne")
+	}
+	return uistate.T("txnRedesign.kpiCountSubMany", hero.Count)
+}
+
+func txnCountFigure(kind, label, amount, sub string, negative, pressed, interactive bool, onClick ui.Handler) ui.Node {
 	click := OnClick(onClick)
-	valueClass := "txn-count-value"
-	if negative || kind == "spent" {
-		valueClass += " txn-count-negative"
+	valueClass := "txn-count-value txn-kpi-val"
+	if kind == "spent" {
+		valueClass += " txn-count-negative is-spent"
+	} else if kind == "income" {
+		valueClass += " is-income"
+	} else if negative {
+		valueClass += " txn-count-negative is-negative"
 	}
 	value := Span(css.Class(valueClass), Attr("data-testid", "txn-count-"+kind+"-value"), amount)
 	if kind == "net" {
 		tone := "txn-count-net-neutral"
 		if negative {
-			tone = "txn-count-negative"
+			tone = "txn-count-negative is-negative"
 		} else if strings.HasPrefix(amount, "+") {
-			tone = "txn-count-positive"
+			tone = "txn-count-positive is-positive"
 		}
-		value = Span(css.Class("txn-count-value", tone), Attr("data-testid", "txn-count-net-value"), amount)
+		value = Span(css.Class("txn-count-value txn-kpi-val", tone), Attr("data-testid", "txn-count-net-value"), amount)
 	}
-	var figure ui.Node
+	labelNode := Span(css.Class("txn-count-label txn-kpi-label"), label)
+	var subNode ui.Node
+	if sub != "" {
+		subNode = Span(css.Class("txn-kpi-sub"), sub)
+	}
 	if interactive {
-		buttonClass := "txn-count-figure txn-count-figure-button"
+		buttonClass := "txn-count-figure txn-count-figure-button txn-kpi-card"
 		if kind == "spent" {
 			buttonClass += " text-down"
 		}
-		figure = Button(css.Class(buttonClass), Type("button"), Attr("data-testid", "txn-count-"+kind), Attr("aria-label", label+" "+amount), Attr("aria-pressed", ariaBool(pressed)), click,
-			value, Span(css.Class("txn-count-label"), label))
-	} else {
-		figure = Div(css.Class("txn-count-figure"), Attr("data-testid", "txn-count-"+kind), value, Span(css.Class("txn-count-label"), label))
+		if pressed {
+			buttonClass += " is-active"
+		}
+		return Button(css.Class(buttonClass), Type("button"), Attr("data-testid", "txn-count-"+kind), Attr("aria-label", label+" "+amount), Attr("aria-pressed", ariaBool(pressed)), click,
+			labelNode, value, subNode)
 	}
-	return figure
+	return Div(css.Class("txn-count-figure txn-kpi-card"), Attr("data-testid", "txn-count-"+kind), labelNode, value, subNode)
 }
 
 type txnCategoryTotal = txntoolbar.CategoryTotal

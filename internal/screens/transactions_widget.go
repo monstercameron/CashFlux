@@ -40,8 +40,8 @@ import (
 
 const (
 	// txnRowHeight is the fixed ledger row height in px the virtual window measures
-	// against (the table rows are uniform: nowrap + table-layout:fixed).
-	txnRowHeight = 44
+	// against (two-line description + meta stack).
+	txnRowHeight = 52
 )
 
 var txnDerivedViewCache txnview.Cache
@@ -98,11 +98,16 @@ func transactionsSurface(app *appstate.App) ui.Node {
 	rctx := useTxnSurfaceContext(app, f)
 	selected := len(selAtom.Get()) > 0
 	specs := txnSurfaceSpecs(txntable.SurfaceIDs(selected, uistate.UseTxnViewMode().Get() == uistate.TxnViewCalendar))
+	summaryScope := txntoolbar.SummaryScope(f)
 	bento := Div(css.Class(txntable.SurfaceClass(selected)),
 		MapKeyed(specs, func(sp domain.WidgetSpec) any { return sp.ID }, func(sp domain.WidgetSpec) ui.Node {
 			c := rctx
 			c.Spec = sp
-			return ui.CreateElement(txnPlacement, txnPlacementProps{Context: c, Revision: app.Rev(), Scope: fmt.Sprintf("%p|%s|%#v", app, activeImportProfileWorkspaceID(), f)})
+			scopeCriteria := f
+			if sp.ID == "txn-toolbar" {
+				scopeCriteria = summaryScope
+			}
+			return ui.CreateElement(txnPlacement, txnPlacementProps{Context: c, Revision: app.ContentRev(), Scope: fmt.Sprintf("%p|%s|%#v", app, activeImportProfileWorkspaceID(), scopeCriteria)})
 		}),
 	)
 	return Div(txnReceiptPreviewOverlay(app, previewAtom),
@@ -141,21 +146,33 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 	}, app, contentKey)
 	accName, catName := index.AccountNames, index.CategoryNames
 	resolver := app.PayeeResolver()
-	derivedFilter := f
-	derivedFilter.Page, derivedFilter.PageSize = 0, 0
+	summaryFilter := txntoolbar.SummaryScope(f)
+	sortFilter := f
+	sortFilter.Page, sortFilter.PageSize = 0, 0
 	month := dateutil.MonthStart(time.Now())
-	derived := ui.UseMemo(func() *txntoolbar.Snapshot {
-		labels := txnfilter.Labels{
+	labels := ui.UseMemo(func() txnfilter.Labels {
+		return txnfilter.Labels{
 			Account: accName, Category: catName, Payee: memoTxnLabel(resolver.Resolve),
 			BaseCurrency: base, ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, base) },
 		}
-		return &txntoolbar.Snapshot{Revision: app.Rev(), Scope: txnDerivedScope(app, derivedFilter),
-			Value: deriveTxnScope(app, transactions, derivedFilter, labels, rates, base)}
-	}, revKey(app), derivedFilter, activeImportProfileWorkspaceID(), month)
+	}, app, contentKey, base)
+	// Derive scope filtering, category breakdown, presets, and totals keyed only
+	// on summaryFilter (excluding Sort/Dir/Page/PageSize) so column sort clicks
+	// and pagination never re-scan the full ledger.
+	derivedCore := ui.UseMemo(func() txntoolbar.Derived {
+		return deriveTxnScope(app, transactions, summaryFilter, labels, rates, base)
+	}, app, contentKey, summaryFilter, activeImportProfileWorkspaceID(), month)
+	derived := &txntoolbar.Snapshot{Revision: app.Rev(), Scope: txnDerivedScope(app, summaryFilter), Value: derivedCore}
 	shown := ui.UseMemo(func() []domain.Transaction {
-		rows := txntable.OrderDescriptions(derived.Value.Rows, derivedFilter, resolver.HasLearned, resolver.Resolve)
-		return txntable.VisibleTransfersWithAccounts(rows, accounts, derivedFilter, rates)
-	}, derived)
+		rows := derivedCore.Rows
+		normSummary := summaryFilter.Normalize()
+		normSort := sortFilter.Normalize()
+		if normSort.Sort != normSummary.Sort || normSort.Dir != normSummary.Dir {
+			rows = txnfilter.SortWithLabels(rows, normSort, labels)
+		}
+		rows = txntable.OrderDescriptions(rows, normSort, resolver.HasLearned, resolver.Resolve)
+		return txntable.VisibleTransfersWithAccounts(rows, accounts, normSort, rates)
+	}, derivedCore, sortFilter.Sort, sortFilter.Dir, accounts, rates)
 
 	return widgetrender.RenderCtx{App: app, Accounts: accounts, Txns: transactions, ScopedAccounts: accounts, ScopedTxns: shown,
 		TxnDerived: derived, Rates: rates, Base: base, Start: time.Time{}, End: dateutil.CalendarDayUTC(time.Now())}
@@ -264,7 +281,7 @@ func txnReceiptPreviewOverlay(app *appstate.App, previewAtom state.Atom[domain.A
 	}
 	return uiw.PortalFlipPanel(uiw.FlipPanelProps{Title: uistate.T("transactions.previewReceipt"), Width: uiw.FlipLargeW, Height: uiw.FlipLargeH,
 		NoFooter: true, FlushBody: true, OnClose: dismiss,
-		Back: Div(css.Class("modal-scroll"), Attr("data-testid", "receipt-preview"), body)}, "receipt-preview-surface", ui.PortalTarget{})
+		Back: Div(css.Class("modal-scroll"), Attr("data-testid", "receipt-preview"), Div(css.Class("txn-receipt-stage"), body))}, "receipt-preview-surface", ui.PortalTarget{})
 }
 
 // txnTableProps carries the engine-hydrated ledger frame and the data the table tile
@@ -344,7 +361,10 @@ func useTxnTableController(props txnTableProps) *txnTableController {
 	memberLens := uistate.UseMemberLens()
 	var lensOn bool
 	c.filter, lensOn = c.filterAtom.Get().WithOwnerLens(memberLens)
-	memberNames := txntoolbar.BuildIndexes(nil, nil, props.App.Members(), nil).Members
+	contentRev := props.App.ContentRev()
+	memberNames := ui.UseMemo(func() map[string]string {
+		return txntoolbar.BuildIndexes(nil, nil, props.App.Members(), nil).Members
+	}, props.App, contentRev)
 	c.lensName = txntoolbar.LensName(memberLens, lensOn, memberNames, func(n int) string { return plural(n, "member") })
 	c.searchPending = uistate.UseTxnSearchPending().Get()
 	c.selection = uistate.UseTxnSelection()
@@ -362,34 +382,36 @@ func useTxnTableController(props txnTableProps) *txnTableController {
 
 func useTxnTableData(c *txnTableController) {
 	props := c.props
+	contentRev := props.App.ContentRev()
+	indexScope := txntoolbar.SummaryScope(c.filter)
 	c.index = ui.UseMemo(func() txntable.Index {
 		return txntable.BuildIndex(props.Shown, props.App.Accounts(), props.App.Categories(), props.App.Members(), props.App.TxnLinks(), props.App.Events())
-	}, props.App, props.App.Rev(), c.filter, props.Shown, len(props.Shown))
+	}, props.App, contentRev, indexScope, props.Shown, len(props.Shown))
 	balances := ui.UseMemo(func() map[string]money.Money {
 		return txntable.RegisterBalances(c.register, c.registerID, props.App.Accounts(), props.App.Transactions())
-	}, props.App, props.App.Rev(), c.registerID, c.register)
+	}, props.App, contentRev, c.registerID, c.register)
 	groups := ui.UseMemo(func() map[string]domain.TxnLink {
 		return txnlinks.GroupsByTxn(props.App.TxnLinks())
-	}, props.App, props.App.Rev())
+	}, props.App, contentRev)
 	resolver := props.App.PayeeResolver()
 	c.rowContext = txntable.RowContext{Index: c.index, Filter: c.filter, Now: time.Now(),
 		Labels: txntable.Labels{T: uistate.T, Ledger: fmtLedgerAmount, Money: fmtMoney}, Learned: resolver.HasLearned, Resolve: resolver.Resolve,
-		Balances: balances, Groups: groups, GroupTransactions: txnGroupMembersMemo(props.App, int(props.App.Rev()), groups),
+		Balances: balances, Groups: groups, GroupTransactions: txnGroupMembersMemo(props.App, int(contentRev), groups),
 		Rates: currency.Rates{Base: props.Base, Rates: props.App.Settings().FXRates},
 	}
 	settings := uistate.LoadSmartSettings()
 	pr := uistate.UsePrefs().Get()
 	finish := txnPerfStart("flags")
-	c.smart = useTxnRowFlags(props.App, int(props.App.Rev()), settings, pr.WeekStartWeekday())
+	c.smart = useTxnRowFlags(props.App, int(contentRev), settings, pr.WeekStartWeekday())
 	finish()
 	c.suggestionsReady = useAfterSettle("txn-suggestions")
 	c.suggestionsEnabled = settings.IsEnabled(catSuggestFreeCode)
 	useTxnFocusRow(txnFocusRowHint{Virtual: c.page.Virtual, RowHeight: txnRowHeight, Scroller: "main.cf-scroll", IndexOf: c.frame.IndexOf})
 	c.followUps = ui.UseMemo(func() map[string]txntable.FollowUpInfo {
 		return txntable.FollowUps(props.App.Tasks(), pr.FormatDate)
-	}, props.App, props.App.Rev(), pr.DateStyle)
+	}, props.App, contentRev, pr.DateStyle)
 	c.visible = ui.UseMemo(func() []string { return txntable.IDs(c.frame.ID, c.page.SelectionStart, c.page.SelectionEnd) },
-		props.App, props.App.Rev(), c.filter, c.frame.ID, len(c.frame.ID.Values), c.page.SelectionStart, c.page.SelectionEnd)
+		props.App, contentRev, c.frame.ID, len(c.frame.ID.Values), c.page.SelectionStart, c.page.SelectionEnd)
 }
 
 func useTxnTableActions(c *txnTableController) {
@@ -816,7 +838,7 @@ func txnTableRegion(props txnTableRegionProps) ui.Node {
 		}
 	})
 	return uiw.Widget(uiw.WidgetProps{ID: "txn-table", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: Div(Attr("role", "region"), Attr("aria-label", uistate.T("txw1.tableRegion")), OnKeyDown(keyDown),
+		Body: Div(css.Class("txn-table-card"), Attr("role", "region"), Attr("aria-label", uistate.T("txw1.tableRegion")), OnKeyDown(keyDown),
 			Div(css.Class("txn-table-head"),
 				H2(css.Class("card-title"), uistate.T("nav.transactions")),
 				txnTableScopedCountFacts(props.App, props.Filter, props.Shown, props.Base, props.App.Settings().FXRates, txnTableFactsContext{Snapshot: props.Derived, Lens: props.Lens})),
@@ -1222,13 +1244,19 @@ func txnRowDescriptionCell(props txnFrameRowCellsProps) ui.Node {
 	edit := ui.UseEvent(func(e ui.Event) { e.StopPropagation(); r.OnOpen(r.ID) })
 	filterAtom := uistate.UseTxFilter()
 	setFilter := func(mut func(*uistate.TxFilter)) { setTxFilterOn(filterAtom, mut) }
-	return Td(ClassStr("row-desc-cell txn-col-description"),
+	return Td(ClassStr("row-desc-cell txn-col-description txn-desc-cell"),
 		Div(css.Class("row-desc-inner"),
 			Div(css.Class("txn-desc-mainline"),
-				Button(css.Class("row-desc-text txn-description-edit"), Type("button"), Attr("data-testid", "txn-description-edit"), Title(r.Desc),
-					Attr("aria-label", txnRowActionName(uistate.T("transactions.rowEdit"), r.Desc, r.Date, r.Amount)), OnClick(edit), r.Desc),
-				Span(ClassStr("txn-desc-account"), r.Account),
-				ui.CreateElement(txnRowTags, r),
+				Div(css.Class("txn-desc-stack"),
+					Div(css.Class("txn-desc-primary"),
+						Button(css.Class("row-desc-text txn-description-edit"), Type("button"), Attr("data-testid", "txn-description-edit"), Title(r.Desc),
+							Attr("aria-label", txnRowActionName(uistate.T("transactions.rowEdit"), r.Desc, r.Date, r.Amount)), OnClick(edit), r.Desc),
+					),
+					Div(css.Class("txn-desc-meta"),
+						Span(ClassStr("txn-desc-account"), r.Account),
+						ui.CreateElement(txnRowTags, r),
+					),
+				),
 				// The status glyphs share one fixed column at the right of the cell, so the same
 				// marks line up down the ledger whatever the length of the description.
 				Span(css.Class("txn-desc-status"),

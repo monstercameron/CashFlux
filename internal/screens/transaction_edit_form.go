@@ -159,7 +159,7 @@ func useTxnEditState(props TransactionEditFormProps) txnEditState {
 	app := props.App
 	txn, found := app.TransactionByID(props.TxnID)
 	s := txnEditState{app: app, props: props, txn: txn, found: found, categories: app.Categories(), members: app.Members()}
-	s.merchantPanel = ui.UseMemo(func() ui.Node { return merchantContextPanel(app, txn) }, app, app.Rev(), txn.ID)
+	s.merchantPanel = ui.UseMemo(func() ui.Node { return merchantContextPanel(app, txn) }, app, app.ContentRev(), txn.ID)
 	s.form = ui.UseForm(txnform.Seed(txn, found))
 	s.focus = ui.UseFocusManager()
 	s.errMsg = ui.UseState("")

@@ -1,3 +1,11 @@
+## 2026-12-01 — Transactions page redesign, modal polish, and large-dataset performance
+
+- Redesigned `/transactions` to match the shared design system established across Accounts, Budgets, Goals, To-do, Reports, Assistant, Notifications, and Settings (`--gap-panel: 16px` / `--gap-item: 10px`, zero hardcoded hex colors, enforced by `internal/styles/txn_tokens_test.go`).
+- Built pure-Go `txnview.BuildHeroSummary` (with unit tests) to compute hero tone, savings rate, and normalized category mix percentages, powering the new `Cash flow at a glance` Status Hero, interactive KPI cards, and `uiw.TabStrip` (`Ledger` | `Calendar`) view switch.
+- Fixed single-line description/tag truncation by stacking Description above a non-wrapping Account + Tags meta line while pinning status glyphs (`✓`, `i`, receipt, badges) to a right-aligned vertical rail, and refined the Columns, History, Split, Edit, and Receipt Preview modals.
+- Decoupled filter-scope derivation from column sorting and pagination via `txnfilter.SortWithLabels` (17.0 ms/op, 4 allocs/op on 10k rows), summary-scoped `txn-toolbar` placement memos, `ContentRev()`-keyed table indexes/balances/groups/follow-ups, and O(1) `TransactionByID` lookup in `txnHistoryPanel`.
+- Verified native tests (`txnview`, `txnfilter`, `txntoolbar`, `txntable`, `styles`, `i18n`), WASM `go vet` and `main.wasm` build, and live visual layout + Edit modal interaction in the local dev preview browser.
+
 ## 2026-11-30 — Defer JSON import change pending workspace safety
 
 - Withdrew the JSON backup import change after review identified that asynchronous attachment writes can overlap a workspace switch. The existing import limitation remains; a fix needs to prevent attachment overwrites and committing into the wrong workspace, not just avoid blocking the browser.

@@ -59,11 +59,8 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 	onFollowUp := ui.UseEvent(func() {
 		merchant := ""
 		if app != nil {
-			for _, t := range app.Transactions() {
-				if t.ID == props.TxnID {
-					merchant = firstNonEmpty(t.Payee, t.Desc)
-					break
-				}
+			if t, ok := app.TransactionByID(props.TxnID); ok {
+				merchant = firstNonEmpty(t.Payee, t.Desc)
 			}
 		}
 		uistate.SetTaskAddSeed(uistate.TaskAddSeed{
@@ -146,11 +143,11 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 			Div(details),
 		))
 	}
-	return Div(css.Class("modal-scroll"), Attr("data-testid", "txn-history-panel"),
+	return Div(css.Class("modal-scroll", "txn-history-panel"), Attr("data-testid", "txn-history-panel"),
 		followUpBtn,
 		tfControl,
 		P(css.Class("muted", tw.Text12), uistate.T("txnhistory.scopeNote")),
-		Div(css.Class("rows"), rows),
+		Div(css.Class("rows", "txn-history-timeline"), rows),
 	)
 }
 

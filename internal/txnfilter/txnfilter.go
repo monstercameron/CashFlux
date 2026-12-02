@@ -750,6 +750,20 @@ func ApplyWithLabels(txns []domain.Transaction, c Criteria, labels Labels) []dom
 		out = append(out, t)
 	}
 
+	return sortSliceWithLabels(out, c, labels)
+}
+
+// SortWithLabels returns a freshly sorted copy of txns ordered by c.Sort/c.Dir
+// without re-running filter predicates. Callers that already hold a filtered
+// slice can reorder it in O(M log M) instead of re-scanning the full ledger.
+func SortWithLabels(txns []domain.Transaction, c Criteria, labels Labels) []domain.Transaction {
+	c = c.Normalize()
+	out := make([]domain.Transaction, len(txns))
+	copy(out, txns)
+	return sortSliceWithLabels(out, c, labels)
+}
+
+func sortSliceWithLabels(out []domain.Transaction, c Criteria, labels Labels) []domain.Transaction {
 	asc := c.Dir == Asc
 	sort.SliceStable(out, func(i, j int) bool {
 		if emptySortValue(out[i], c.Sort) != emptySortValue(out[j], c.Sort) {
