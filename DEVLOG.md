@@ -1,3 +1,8 @@
+## 2026-12-02 — Fix uncollapsible sidebar menu categories on active routes
+
+- Diagnosed why sidebar categories refused to collapse when holding the active route (e.g. `Insights` stuck open on `/reports`): `revealSection` in `internal/app/shell.go` scanned raw `sectionItems` (including routes already lifted into `PINNED`) and unconditionally OR'd `!revealSection[sg]` into `isCollapsed`, overriding clicks on the section header.
+- Fixed `revealSection` to inspect only `lifted(rawItems)` and added `forceClosed` state (cleared on route change) so clicking any category toggle always collapses or expands it, even for unpinned active routes like `/recurring`. Verified live on both `/reports` and `/recurring` across all 6 categories.
+
 ## 2026-12-02 — Configurable live Dashboard components on Custom Pages
 
 - Built pure-Go per-widget data scoping and routing APIs in `internal/widgetdata/scope.go` (`ResolveAccountScope`, `ResolvePeriod`, `SourceRoute`, `AccountScopeKey`, `PeriodOverrideKey`) with table-driven unit tests (`scope_test.go`), and registered `widgetspec.TypeComponent` in `internal/widgetspec/widgetspec.go` so live components persist cleanly in `CustomPage.Widgets`.

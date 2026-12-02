@@ -871,12 +871,20 @@ func Sidebar(props sidebarProps) uic.Node {
 	// section decides where it appears, and adding one needs no code here.
 	sectionItems := railSections(hidden)
 	// "You are here", and "there it went": a section reveals itself when it holds
-	// the current route or the row just unpinned, without touching the stored
-	// preference — otherwise deep-linking to a filed screen leaves no active cue
-	// anywhere in the rail, and unpinning drops a row into a folder that is shut.
+	// the current route or the row just unpinned (only for rows actually filed in
+	// that section, not ones lifted into Pinned), without touching the stored
+	// preference. Explicit user clicks on the section header always win via
+	// forceClosed so every category remains collapsible at any time.
+	forceClosed := uic.UseState(map[string]bool{})
+	uic.UseEffect(func() func() {
+		if len(forceClosed.Get()) > 0 {
+			forceClosed.Set(map[string]bool{})
+		}
+		return nil
+	}, current)
 	revealSection := map[string]bool{}
-	for sg, items := range sectionItems {
-		for _, it := range items {
+	for sg, rawItems := range sectionItems {
+		for _, it := range lifted(rawItems) {
 			if it.Path == current || it.Path == justUnpinned.Get() {
 				revealSection[sg] = true
 				break
@@ -908,11 +916,35 @@ func Sidebar(props sidebarProps) uic.Node {
 				ordered = append(ordered, it)
 			}
 		}
-		isCollapsed := groupCollapsed(sg) && !revealSection[sg]
+		revealed := revealSection[sg] && !forceClosed.Get()[sg]
+		isCollapsed := groupCollapsed(sg) && !revealed
 		sectionNodes = append(sectionNodes, uic.CreateElement(toolGroupHeader, toolGroupHeaderProps{
 			Label:     toolSubGroupLabel(sg),
 			Collapsed: isCollapsed,
-			OnToggle:  func() { setCollapsed(sg, !isCollapsed) },
+			OnToggle: func() {
+				nextCollapsed := !isCollapsed
+				setCollapsed(sg, nextCollapsed)
+				curFC := forceClosed.Get()
+				if nextCollapsed && revealSection[sg] {
+					nextFC := make(map[string]bool, len(curFC)+1)
+					for k, v := range curFC {
+						nextFC[k] = v
+					}
+					nextFC[sg] = true
+					forceClosed.Set(nextFC)
+					if justUnpinned.Get() != "" {
+						justUnpinned.Set("")
+					}
+				} else if !nextCollapsed && curFC[sg] {
+					nextFC := make(map[string]bool, len(curFC))
+					for k, v := range curFC {
+						if k != sg {
+							nextFC[k] = v
+						}
+					}
+					forceClosed.Set(nextFC)
+				}
+			},
 		}))
 		if isCollapsed {
 			continue
