@@ -871,12 +871,20 @@ func Sidebar(props sidebarProps) uic.Node {
 	// section decides where it appears, and adding one needs no code here.
 	sectionItems := railSections(hidden)
 	// "You are here", and "there it went": a section reveals itself when it holds
-	// the current route or the row just unpinned, without touching the stored
-	// preference — otherwise deep-linking to a filed screen leaves no active cue
-	// anywhere in the rail, and unpinning drops a row into a folder that is shut.
+	// the current route or the row just unpinned (only for rows actually filed in
+	// that section, not ones lifted into Pinned), without touching the stored
+	// preference. Explicit user clicks on the section header always win via
+	// forceClosed so every category remains collapsible at any time.
+	forceClosed := uic.UseState(map[string]bool{})
+	uic.UseEffect(func() func() {
+		if len(forceClosed.Get()) > 0 {
+			forceClosed.Set(map[string]bool{})
+		}
+		return nil
+	}, current)
 	revealSection := map[string]bool{}
-	for sg, items := range sectionItems {
-		for _, it := range items {
+	for sg, rawItems := range sectionItems {
+		for _, it := range lifted(rawItems) {
 			if it.Path == current || it.Path == justUnpinned.Get() {
 				revealSection[sg] = true
 				break
@@ -908,11 +916,35 @@ func Sidebar(props sidebarProps) uic.Node {
 				ordered = append(ordered, it)
 			}
 		}
-		isCollapsed := groupCollapsed(sg) && !revealSection[sg]
+		revealed := revealSection[sg] && !forceClosed.Get()[sg]
+		isCollapsed := groupCollapsed(sg) && !revealed
 		sectionNodes = append(sectionNodes, uic.CreateElement(toolGroupHeader, toolGroupHeaderProps{
 			Label:     toolSubGroupLabel(sg),
 			Collapsed: isCollapsed,
-			OnToggle:  func() { setCollapsed(sg, !isCollapsed) },
+			OnToggle: func() {
+				nextCollapsed := !isCollapsed
+				setCollapsed(sg, nextCollapsed)
+				curFC := forceClosed.Get()
+				if nextCollapsed && revealSection[sg] {
+					nextFC := make(map[string]bool, len(curFC)+1)
+					for k, v := range curFC {
+						nextFC[k] = v
+					}
+					nextFC[sg] = true
+					forceClosed.Set(nextFC)
+					if justUnpinned.Get() != "" {
+						justUnpinned.Set("")
+					}
+				} else if !nextCollapsed && curFC[sg] {
+					nextFC := make(map[string]bool, len(curFC))
+					for k, v := range curFC {
+						if k != sg {
+							nextFC[k] = v
+						}
+					}
+					forceClosed.Set(nextFC)
+				}
+			},
 		}))
 		if isCollapsed {
 			continue
@@ -1698,14 +1730,69 @@ func NotifyBell() uic.Node {
 		if i == previewRows {
 			break
 		}
-		rows = append(rows, Div(css.Class("notify-preview-row"), Attr("data-testid", "notify-preview-row"),
-			Span(css.Class("notify-preview-title"), item.Title),
-			IfElse(item.Body != "", Span(css.Class("notify-preview-body t-caption"), item.Body), Fragment()),
-		))
+		rows = append(rows, ui.FindingRow(ui.FindingRowProps{
+			Severity: notifyTraySeverity(item.Severity),
+			Title:    item.Title,
+			Detail:   item.Body,
+			Compact:  true,
+			TestID:   "notify-preview-row",
+			Class:    "notify-preview-row",
+		}))
 	}
+	remaining := len(needsYou) - len(rows)
 	nav := router.UseNavigate()
-	footer := ui.ToolButton(ui.ToolButtonProps{Label: uistate.T("notifications.openPage"), Variant: "primary", TestID: "notify-open-page"},
-		OnClick(func() { closePanel(); nav.Navigate(uistate.RoutePath("/notifications")) }),
+	openNotifications := func() { closePanel(); nav.Navigate(uistate.RoutePath("/notifications")) }
+	markSeen := func() { uistate.SetNotifyLastSeen(time.Now().Unix()) }
+
+	traySub := uistate.T("notifRedesign.traySubtitleClear")
+	if len(needsYou) == 1 {
+		traySub = uistate.T("notifRedesign.traySubtitleOne")
+	} else if len(needsYou) > 1 {
+		traySub = uistate.T("notifRedesign.traySubtitleMany", len(needsYou))
+	}
+	var trayBadge uic.Node
+	if len(needsYou) > 0 {
+		trayBadge = Span(css.Class("cf-pill"), fmt.Sprintf("%d", len(needsYou)))
+	}
+	var markSeenBtn uic.Node
+	if fresh > 0 {
+		markSeenBtn = ui.ActionButton(ui.ActionButtonProps{
+			Label:   uistate.T("notifRedesign.trayMarkSeen"),
+			Kind:    ui.ActionQuiet,
+			Class:   "btn-sm",
+			TestID:  "notify-tray-mark-seen",
+			OnClick: markSeen,
+		})
+	}
+	trayHeader := ui.SectionHeader(ui.SectionHeaderProps{
+		Title:        uistate.T("nav.notifications"),
+		Subtitle:     traySub,
+		HeadingLevel: 3,
+		Icon:         icon.Bell,
+		Badge:        trayBadge,
+		Actions:      markSeenBtn,
+		TestID:       "notify-tray-header",
+	})
+	var trayBody uic.Node
+	if len(rows) == 0 {
+		trayBody = Div(css.Class("cf-tray-empty"), Attr("data-testid", "notify-tray-empty"),
+			Span(css.Class("cf-tray-empty-icon"), Attr("aria-hidden", "true"), ui.Icon(icon.CheckCircle, css.Class(tw.W5, tw.H5))),
+			P(css.Class("t-caption"), uistate.T("notifications.empty")),
+		)
+	} else {
+		bodyParts := []any{css.Class("notify-preview-list")}
+		for _, r := range rows {
+			bodyParts = append(bodyParts, r)
+		}
+		if remaining > 0 {
+			bodyParts = append(bodyParts, P(css.Class("cf-tray-more"), uistate.T("notifRedesign.trayMoreCount", remaining)))
+		}
+		trayBody = Div(bodyParts...)
+	}
+	footer := Div(css.Class("notify-panel-foot"),
+		ui.ToolButton(ui.ToolButtonProps{Label: uistate.T("notifications.openPage"), Variant: "primary", TestID: "notify-open-page"},
+			OnClick(openNotifications),
+		),
 	)
 
 	return Div(css.Class("notify-wrap"), Attr("id", wrapID),
@@ -1715,13 +1802,26 @@ func NotifyBell() uic.Node {
 			Attr("aria-expanded", strconv.FormatBool(open.Get())),
 			OnClick(toggle),
 		),
-		If(open.Get(), Div(css.Class("notify-panel"), Attr("role", "dialog"), Attr("aria-label", uistate.T("nav.notifications")), Attr("data-testid", "notify-preview"),
-			Div(css.Class("notify-preview-list"), rows,
-				If(len(rows) == 0, P(css.Class("t-caption"), uistate.T("notifications.empty"))),
-			),
-			Div(css.Class("notify-panel-foot"), footer),
-		)),
+		If(open.Get(), ui.PopoverTray(ui.PopoverTrayProps{
+			Header:    trayHeader,
+			Body:      trayBody,
+			Footer:    footer,
+			AriaLabel: uistate.T("nav.notifications"),
+			TestID:    "notify-preview",
+			Class:     "notify-panel",
+		})),
 	)
+}
+
+func notifyTraySeverity(sev string) ui.FindingSeverity {
+	switch sev {
+	case "critical":
+		return ui.FindingAlert
+	case "warning":
+		return ui.FindingWarn
+	default:
+		return ui.FindingInfo
+	}
 }
 
 // MuzakToggle is the top-bar ♪ button that turns the calming background music on

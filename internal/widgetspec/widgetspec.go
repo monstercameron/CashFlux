@@ -18,12 +18,13 @@ import (
 // Widget type identifiers, stored in domain.PageWidget.Type. KPI/List/Chart/Text
 // are the config-driven Phase-B templates; Table/Image bind to artifacts (Phase C).
 const (
-	TypeKPI   = "kpi"
-	TypeList  = "list"
-	TypeChart = "chart"
-	TypeText  = "text"
-	TypeTable = "table"
-	TypeImage = "image"
+	TypeKPI       = "kpi"
+	TypeList      = "list"
+	TypeChart     = "chart"
+	TypeText      = "text"
+	TypeTable     = "table"
+	TypeImage     = "image"
+	TypeComponent = "component"
 )
 
 // Def describes a selectable option (a widget type or a list source) for the
@@ -77,7 +78,7 @@ func ListSources() []Def { out := make([]Def, len(listSources)); copy(out, listS
 // Known reports whether t is a recognized widget type.
 func Known(t string) bool {
 	switch t {
-	case TypeKPI, TypeList, TypeChart, TypeText, TypeTable, TypeImage:
+	case TypeKPI, TypeList, TypeChart, TypeText, TypeTable, TypeImage, TypeComponent:
 		return true
 	}
 	return false

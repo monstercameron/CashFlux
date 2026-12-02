@@ -132,7 +132,7 @@ func TestRequestPolicyGatesTemperatureOnReasoningModel(t *testing.T) {
 }
 
 func TestPDFRequestOptionsGiveMiniRoomToAnswer(t *testing.T) {
-	for _, tt := range []struct{ model, effort string }{{"gpt-5.4-mini", "none"}, {"gpt-6-luna", "low"}} {
+	for _, tt := range []struct{ model, effort string }{{"gpt-5.4-mini", "low"}, {"gpt-6-luna", "low"}} {
 		model := tt.model
 		opts := PDFRequestOptions(model)
 		if opts.ReasoningEffort != tt.effort || opts.MaxCompletionTokens != 0 {
@@ -148,6 +148,34 @@ func TestPDFRequestOptionsGiveMiniRoomToAnswer(t *testing.T) {
 		}
 		if _, capped := req["max_completion_tokens"]; capped || req["reasoning_effort"] != tt.effort {
 			t.Fatalf("%s request options=%v", model, req)
+		}
+	}
+}
+
+func TestExtractionSchemaForCategoriesAndNormalize(t *testing.T) {
+	// Empty categories falls back to base schema without enum.
+	if string(ExtractionSchemaForCategories(nil)) != string(ExtractionSchema()) {
+		t.Fatal("nil categories should fall back to base schema")
+	}
+
+	// Supplied categories produce an enum including "" and deduplicated names.
+	raw := ExtractionSchemaForCategories([]string{"Groceries", " Dining ", "Groceries", ""})
+	if !strings.Contains(string(raw), `"enum":["","Groceries","Dining"]`) {
+		t.Fatalf("unexpected category enum schema: %s", string(raw))
+	}
+
+	// NormalizeCategories snaps case-insensitively and drops invented categories.
+	rows := []extract.Row{
+		{Category: "groceries"},
+		{Category: " Dining "},
+		{Category: "InventedCategory"},
+		{Category: ""},
+	}
+	NormalizeCategories(rows, []string{"Groceries", "Dining"})
+	want := []string{"Groceries", "Dining", "", ""}
+	for i, w := range want {
+		if rows[i].Category != w {
+			t.Errorf("row[%d].Category = %q, want %q", i, rows[i].Category, w)
 		}
 	}
 }

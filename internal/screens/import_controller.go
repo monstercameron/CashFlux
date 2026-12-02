@@ -793,35 +793,84 @@ func (c *documentsController) useSeenSigs() {
 
 func (c *documentsController) usePdfCard() {
 	remove := ui.UseEvent(func() { c.removeSourceFile("pdf") })
+	dragOver := ui.UseState(false)
+	onDragOver := ui.UseEvent(func(e ui.Event) {
+		e.PreventDefault()
+		if !dragOver.Get() {
+			dragOver.Set(true)
+		}
+	})
+	onDragEnd := ui.UseEvent(func() {
+		if dragOver.Get() {
+			dragOver.Set(false)
+		}
+	})
+	onDrop := ui.UseEvent(func(e ui.Event) {
+		if dragOver.Get() {
+			dragOver.Set(false)
+		}
+		c.dropImportFile("pdf", e)
+	})
+	openAISettings := ui.UseEvent(func() { uistate.OpenGlobalSettingsAt("ai") })
+	cancelAI := ui.UseEvent(func() { c.cancelAI(); c.msg.Set(uistate.T("imb.cancelled")) })
+
+	hasFile := c.pdfData.Get() != ""
+	canSend := c.canSend("pdf")
 	processing := c.aiLoading.Get()
-	buttonStyle := map[string]string{}
-	if processing {
-		buttonStyle["opacity"] = "1"
-		buttonStyle["cursor"] = "progress"
+	busyOrLoading := c.busy() || processing
+
+	dropCls := "pdf-dropzone"
+	if hasFile {
+		dropCls += " has-file"
 	}
+	if dragOver.Get() {
+		dropCls += " is-dragover"
+	}
+	runCls := "btn btn-plus pdf-run-btn"
+	if processing {
+		runCls += " is-processing"
+	}
+
 	c.pdfFileLabel = firstNonEmpty(c.pdfName.Get(), uistate.T("importux.pdfHint"))
 	c.pdfCard = Fragment(
 		importFormHeader(true, uiw.Icon(icon.FileText, css.Class(tw.W5, tw.H5)),
 			uistate.T("documents.typePdfTitle"), uistate.T("documents.pdfFormDesc")),
 		Div(css.Class("doc-form-body"),
-			Div(css.Class(importDropZone), Attr("data-testid", "statementimport-dropzone"), OnDragOver(c.onFileDragOver), OnDrop(c.onDropPDF),
-				Div(css.Class(importStack),
-					Span(css.Class("statement-file"), Style(map[string]string{"overflow-wrap": "anywhere"}), Attr("data-testid", "statementimport-filename"), c.pdfFileLabel),
-					Span(css.Class(importMuted), IfElse(c.pdfData.Get() == "", Text(uistate.T("importux.pdfLimit")), Text(importdraft.FileSizeLabel(len(c.pdfBytes.Get())))))),
-				Button(css.Class("btn"), Type("button"), Attr("data-testid", "statementimport-choose"), Disabled(c.busy() || c.aiLoading.Get()), OnClick(c.choosePDF),
-					uiw.Icon(icon.FileText, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("importux.chooseFile"))),
-				If(c.pdfData.Get() != "", Button(css.Class("btn btn-ghost"), Type("button"), Attr("data-testid", "statementimport-remove"), Disabled(c.busy() || c.aiLoading.Get()), OnClick(remove), uistate.T("importux.removeFile")))),
-			Div(css.Class(importActionRow), buttonWithDisabled(c.pdfData.Get() == "" || processing || c.busy(),
-				[]any{css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Style(buttonStyle), Type("button"), Attr("aria-busy", strconv.FormatBool(processing)), Attr("data-testid", "statementimport-run"), OnClick(c.runPDFAI)},
-				IfElse(processing,
-					Span(css.Class("dt-spin dt-spin-sm"), Style(map[string]string{"border-color": "rgba(255,255,255,0.4)", "border-top-color": "#fff"}), Attr("aria-hidden", "true"), Attr("data-testid", "statementimport-spinner")),
-					uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W4, tw.H4))),
-				IfElse(processing, Text(uistate.T("statementimport.reading")), Text(uistate.T("importux.readStatement"))), KeyGateMark(c.canSend("pdf")))),
-			If(c.pdfData.Get() != "", Label(css.Class("statement-savedoc", tw.Flex, tw.ItemsCenter, tw.Gap2), Style(map[string]string{"cursor": "pointer"}),
+			Div(ClassStr(dropCls), Attr("data-testid", "statementimport-dropzone"),
+				OnDragOver(onDragOver), OnDragEnd(onDragEnd), OnMouseLeave(onDragEnd), OnDrop(onDrop),
+				Div(css.Class("pdf-dropzone-lead"),
+					Span(css.Class("pdf-file-badge"), Attr("aria-hidden", "true"),
+						uiw.Icon(icon.FileText, css.Class(tw.W5, tw.H5))),
+					Div(css.Class("pdf-file-meta"),
+						Span(css.Class("statement-file pdf-file-name"), Attr("data-testid", "statementimport-filename"), c.pdfFileLabel),
+						Span(css.Class("pdf-file-sub"), IfElse(!hasFile, Text(uistate.T("importux.pdfLimit")), Text(importdraft.FileSizeLabel(len(c.pdfBytes.Get()))))))),
+				Div(css.Class("pdf-dropzone-actions"),
+					Button(css.Class("btn pdf-choose-btn"), Type("button"), Attr("data-testid", "statementimport-choose"), Disabled(busyOrLoading), OnClick(c.choosePDF),
+						uiw.Icon(icon.Upload, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("importux.chooseFile"))),
+					If(hasFile, Button(css.Class("btn btn-ghost"), Type("button"), Attr("data-testid", "statementimport-remove"), Disabled(busyOrLoading), OnClick(remove), uistate.T("importux.removeFile"))))),
+			If(hasFile, Label(css.Class("statement-savedoc pdf-savedoc-card"),
 				Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "statementimport-savedoc"), OnChange(c.onTogglePdfSave)}, checkedAttr(c.pdfSaveCopy.Get())...)...),
-				Div(css.Class("row-main"),
-					Span(uistate.T("statementimport.saveDoc")),
-					Span(css.Class("row-meta", tw.TextDim), uistate.T("statementimport.saveDocHint"))))),
+				Div(css.Class("pdf-savedoc-copy"),
+					Span(css.Class("pdf-savedoc-title"), uistate.T("statementimport.saveDoc")),
+					Span(css.Class("pdf-savedoc-hint"), uistate.T("statementimport.saveDocHint"))))),
+			If(!canSend, Div(css.Class("pdf-key-banner"), Attr("data-testid", "statementimport-key-banner"),
+				Div(css.Class("pdf-key-banner-copy"),
+					Span(css.Class("pdf-key-banner-icon"), Attr("aria-hidden", "true"),
+						uiw.Icon(icon.Lock, css.Class(tw.W4, tw.H4))),
+					Span(uistate.T("statementimport.needsKey"))),
+				Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "statementimport-open-ai-settings"), OnClick(openAISettings), uistate.T("documents.goToSettings")))),
+			Div(css.Class("pdf-action-bar"),
+				Button(css.Class("btn btn-ghost pdf-back-btn"), Type("button"), Attr("data-testid", "statementimport-back"), Disabled(busyOrLoading), OnClick(c.backToTypes),
+					uiw.Icon(icon.ChevronLeft, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("importux.back"))),
+				Div(css.Class("pdf-action-bar-right"),
+					If(processing, Button(css.Class("btn btn-ghost"), Type("button"), OnClick(cancelAI), uistate.T("imb.cancelAI"))),
+					buttonWithDisabled(!hasFile || busyOrLoading,
+						[]any{ClassStr(runCls), Type("button"), Attr("aria-busy", strconv.FormatBool(processing)), Attr("data-testid", "statementimport-run"), OnClick(c.runPDFAI)},
+						IfElse(processing,
+							Span(css.Class("dt-spin dt-spin-sm pdf-run-spinner"), Attr("aria-hidden", "true"), Attr("data-testid", "statementimport-spinner")),
+							uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W4, tw.H4))),
+						IfElse(processing, Text(uistate.T("statementimport.reading")), Text(uistate.T("importux.readStatement"))),
+						KeyGateMark(canSend)))),
 		),
 	)
 }

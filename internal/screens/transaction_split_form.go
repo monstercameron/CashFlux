@@ -133,7 +133,7 @@ func transactionSplitForm(props TransactionSplitFormProps) ui.Node {
 		})
 	}
 
-	return Fragment(
+	return Div(css.Class("txn-split-panel"),
 		// Keep suggestion handlers in their own component.
 		suggestionNode,
 		If(proposedNote.Get() != "",

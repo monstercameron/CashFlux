@@ -266,6 +266,9 @@ func heroSummary(props heroSummaryProps) ui.Node {
 	openAddAccount := ui.UseEvent(func() { uistate.SetAddTarget("account") })
 	nav := router.UseNavigate()
 	openBudgets := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/budgets")) })
+	openAccounts := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/accounts")) })
+	openTransactions := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/transactions")) })
+	openWidgets := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/widget-manager")) })
 
 	savingsStr := fmt.Sprintf("%d%%", props.SavingsPct)
 	savingsTone := "text-up"
@@ -307,99 +310,101 @@ func heroSummary(props heroSummaryProps) ui.Node {
 		heroCls += " home-hero--focused"
 	}
 	return Div(ClassStr(heroCls),
-		// Greeting + a quiet date line for context — H2 because the topbar shell
-		// provides the implicit page landmark (WCAG 2.4.6, no level-skip).
-		Div(css.Class("home-hero-top"),
-			H2(ClassStr("home-hero-greeting "+tw.Fold(tw.FontDisplay, tw.Text28, tw.LeadingTight, tw.TrackingTight)),
-				greeting,
+		// Top command row: greeting + date on left, Focus / Widgets / Edit layout / Add on right.
+		Div(css.Class("dash-hero-bar"),
+			Div(css.Class("home-hero-top"),
+				H2(ClassStr("home-hero-greeting "+tw.Fold(tw.FontDisplay, tw.Text28, tw.LeadingTight, tw.TrackingTight)),
+					greeting,
+				),
+				P(css.Class("home-hero-date"), time.Now().Format("Monday, January 2")),
 			),
-			P(css.Class("home-hero-date"), time.Now().Format("Monday, January 2")),
+			Div(css.Class("home-hero-actions"),
+				ui.CreateElement(dashPresetPicker, struct{}{}),
+				Button(css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
+					Attr("data-testid", "dash-open-widgets"),
+					Attr("title", uistate.T("dashboard.customize")),
+					OnClick(openWidgets),
+					uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
+					Span(uistate.T("nav.widgetManager")),
+				),
+				ui.CreateElement(layoutEditToggle, struct{}{}),
+				If(!props.HasAccounts,
+					Button(css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
+						Attr("aria-label", uistate.T("home.quickAddAccountAria")),
+						Attr("title", uistate.T("home.quickAddAccountAria")),
+						Attr("data-testid", "hero-add-account"),
+						OnClick(openAddAccount),
+						uiw.Icon(icon.CreditCard, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
+						Span(uistate.T("home.quickAddAccount")),
+					),
+				),
+				Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
+					Attr("aria-label", uistate.T("home.quickAddTxnAria")),
+					Attr("title", uistate.T("home.quickAddTxnAria")),
+					Attr("data-testid", "hero-add-txn"),
+					OnClick(openQuickAdd),
+					uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
+					Span(uistate.T("home.quickAddTxn")),
+				),
+			),
 		),
 
-		// Headline row: the net-worth figure + change chip on the left, a living
-		// 6-month sparkline filling the right.
-		Div(css.Class("home-hero-main"),
-			Div(css.Class("home-hero-nw-block"),
-				Span(css.Class("home-hero-nw-label"),
-					uistate.T("home.netWorth"),
-					// Optional smart explainer (gated by the global density dial).
-					smartTooltipFor(uistate.LoadSmartSettings(), "networth", uistate.T("home.netWorth"), uistate.T("smart.tipNetWorth")),
+		// Main glanceable grid: clickable Net worth headline + sparkline on left,
+		// 2x2 clickable period KPI strip (Income / Spending / Net / Savings rate) on right.
+		Div(css.Class("dash-hero-grid"),
+			Div(css.Class("home-hero-main is-clickable"), Attr("role", "button"), Attr("tabindex", "0"),
+				Attr("aria-label", uistate.T("home.netWorth")+" — "+props.NetWorth),
+				OnClick(openAccounts),
+				Div(css.Class("home-hero-nw-block"),
+					Div(css.Class("dash-hero-nw-head"),
+						Span(css.Class("home-hero-nw-label"),
+							uistate.T("home.netWorth"),
+							smartTooltipFor(uistate.LoadSmartSettings(), "networth", uistate.T("home.netWorth"), uistate.T("smart.tipNetWorth")),
+						),
+						Span(css.Class("dash-hero-drill"), Attr("aria-hidden", "true"), uistate.T("nav.accounts")+" →"),
+					),
+					Div(ClassStr("home-hero-nw-fig fig "+
+						tw.Fold(tw.FontDisplay)+" "+
+						tw.ColorClass(props.NetWorthTone)),
+						Attr("data-countup", ""),
+						Attr("data-testid", "hero-networth-value"),
+						props.NetWorth,
+					),
+					delta,
+					If(props.NetWorthNote != "", P(css.Class("t-caption", tw.TextDim), Attr("role", "status"), Attr("data-testid", "hero-networth-note"), props.NetWorthNote)),
 				),
-				Div(ClassStr("home-hero-nw-fig fig "+
-					tw.Fold(tw.FontDisplay)+" "+
-					tw.ColorClass(props.NetWorthTone)),
-					Attr("data-countup", ""),
-					Attr("data-testid", "hero-networth-value"),
-					props.NetWorth,
-				),
-				delta,
-				If(props.NetWorthNote != "", P(css.Class("t-caption", tw.TextDim), Attr("role", "status"), Attr("data-testid", "hero-networth-note"), props.NetWorthNote)),
+				spark,
 			),
-			spark,
+			Div(css.Class("dash-hero-kpis-wrap"),
+				P(css.Class("home-hero-stats-window t-caption", tw.TextFaint),
+					Attr("data-testid", "hero-stats-window"),
+					uistate.T("home.statsWindow", props.PeriodLabel)),
+				Div(css.Class("dash-hero-kpis"),
+					heroClickableStat(uistate.T("home.income"), props.Income, incomeTone, openTransactions),
+					heroClickableStat(uistate.T("home.spending"), props.Spending, spendingTone, openTransactions),
+					heroClickableStat(uistate.T("home.net"), props.Net, props.NetTone, openTransactions),
+					heroClickableStat(uistate.T("home.savingsRate"), savingsStr, savingsTone, openTransactions),
+				),
+			),
 		),
 
-		// Compact stat row (income / spending / net / savings rate) for the SELECTED
-		// period — named, because these four are the app's most-copied figures and
-		// the ones most often compared against a differently-windowed number
-		// elsewhere (C342/C343).
+		// Integrated monthly budget pace strip when monthly budgets are configured.
 		If(props.Budget.HasBudgets,
 			heroBudgetPanel(props.Budget, openBudgets),
 		),
-		If(!props.Budget.HasBudgets, Div(css.Class("home-hero-stats-block"),
-			P(css.Class("home-hero-stats-window t-caption", tw.TextFaint),
-				Attr("data-testid", "hero-stats-window"),
-				uistate.T("home.statsWindow", props.PeriodLabel)),
-			Div(css.Class("home-hero-stats"),
-				heroStat(uistate.T("home.income"), props.Income, incomeTone),
-				heroStat(uistate.T("home.spending"), props.Spending, spendingTone),
-				heroStat(uistate.T("home.net"), props.Net, props.NetTone),
-				heroStat(uistate.T("home.savingsRate"), savingsStr, savingsTone),
-			),
-		)),
 
 		If(!props.TotalsKnown, P(css.Class("t-caption", tw.TextDim), Attr("role", "status"), Attr("data-testid", "hero-totals-unavailable"), uistate.T("period.totalsUnavailable"))),
 		If(props.TotalsKnown && !props.SavingsKnown, P(css.Class("t-caption", tw.TextDim), Attr("role", "status"), uistate.T("period.savingsUnavailable"))),
 
-		// Quick actions — the two most common entry points, surfaced without hunting.
-		// Standard glyph buttons (leading icon + label, like the page toolbars).
-		Div(css.Class("home-hero-actions"),
-			Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
-				Attr("aria-label", uistate.T("home.quickAddTxnAria")),
-				Attr("title", uistate.T("home.quickAddTxnAria")),
-				Attr("data-testid", "hero-add-txn"),
-				OnClick(openQuickAdd),
-				uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
-				Span(uistate.T("home.quickAddTxn")),
-			),
-			// #76: Add account is a setup/admin action — once accounts exist it
-			// leaves the daily surface (still one click away on /accounts and in
-			// the global + menu). Add transaction stays primary.
-			If(!props.HasAccounts,
-				Button(css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
-					Attr("aria-label", uistate.T("home.quickAddAccountAria")),
-					Attr("title", uistate.T("home.quickAddAccountAria")),
-					Attr("data-testid", "hero-add-account"),
-					OnClick(openAddAccount),
-					uiw.Icon(icon.CreditCard, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
-					Span(uistate.T("home.quickAddAccount")),
-				),
-			),
-			// Presentation modes: one click swaps the widget set for a moment
-			// (daily check-in, payday, month end, debt, goals). The user can
-			// still drag/resize afterwards; Settings → Reset restores default.
-			ui.CreateElement(dashPresetPicker, struct{}{}),
-			// #76: rearranging chrome (grips + resize handles + pointer drag)
-			// only appears in explicit edit-layout mode.
-			ui.CreateElement(layoutEditToggle, struct{}{}),
-		),
-
-		// The one-time "settle into a calmer view" recommendation was removed: the
-		// July 2026 review flagged it as noise on the most-viewed page (it surfaced
-		// precisely for already-engaged households, past their first week). The Focus
-		// view picker above remains the discoverable, non-nagging entry point.
-
 		// Quote of the day (opt-in AI Smart+ feature) — a calm footer ribbon.
 		ui.CreateElement(heroQuote, struct{}{}),
+	)
+}
+
+func heroClickableStat(label, value, tone string, onOpen ui.Handler) ui.Node {
+	return Button(css.Class("dash-hero-kpi"), Type("button"), OnClick(onOpen),
+		Span(css.Class("dash-hero-kpi-label"), label),
+		Span(ClassStr("dash-hero-kpi-value fig "+tw.ColorClass(tone)), value),
 	)
 }
 
@@ -522,17 +527,6 @@ func heroWelcome(_ struct{}) ui.Node {
 // ---------------------------------------------------------------------------
 // Shared helper
 // ---------------------------------------------------------------------------
-
-// heroStat renders one labelled figure in the this-month stats row.
-// tone is a color-token string accepted by tw.ColorClass (e.g. "text-up",
-// "text-down", "text-warn", "text-dim", or "" for the default foreground).
-func heroStat(label, value, tone string) ui.Node {
-	valueCls := "home-hero-stat-value fig " + tw.Fold(tw.FontDisplay) + " " + tw.ColorClass(tone)
-	return Div(css.Class("home-hero-stat"),
-		Span(css.Class("home-hero-stat-label t-caption", tw.TextFaint), label),
-		Span(ClassStr(valueCls), Attr("data-countup", ""), value),
-	)
-}
 
 // ---------------------------------------------------------------------------
 // Quote of the day (SMART-QUOTE) — an opt-in AI Smart+ feature

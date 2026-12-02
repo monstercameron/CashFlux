@@ -24,7 +24,13 @@ func TxnLinkBody(_ struct{}) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	linkAtom := uistate.UseTxnLinkTarget()
 	target := linkAtom.Get()
-	model := loadTxnLinkModel(app, target.TxnID)
+	var contentRev uint64
+	if app != nil {
+		contentRev = app.ContentRev()
+	}
+	model := ui.UseMemo(func() txnlink.Model {
+		return loadTxnLinkModel(app, target.TxnID)
+	}, app, contentRev, target.TxnID)
 	// Keep all state hooks unconditional when the payment disappears mid-edit.
 	mode := ui.UseState(target.Mode)
 	draft := ui.UseState(model.Initial)
@@ -56,7 +62,7 @@ func TxnLinkBody(_ struct{}) ui.Node {
 			},
 		})
 	}
-	return Div(css.Class(tw.FlexCol, tw.Gap3),
+	return Div(css.Class(tw.FlexCol, tw.Gap3, "txn-link-panel"),
 		ui.CreateElement(txnLinkSummary, summary),
 		ui.CreateElement(txnLinkMode, txnLinkModeProps{Selected: mode.Get(), Change: func(v string) { mode.Set(v) }}),
 		picker,
@@ -110,14 +116,14 @@ type txnLinkMissingProps struct{ Close func() }
 
 func txnLinkMissing(p txnLinkMissingProps) ui.Node {
 	closeClick := OnClick(ui.UseEvent(Prevent(p.Close)))
-	return Div(css.Class(tw.FlexCol, tw.Gap3),
+	return Div(css.Class(tw.FlexCol, tw.Gap3, "txn-link-panel"),
 		P(css.Class("muted"), Attr("data-testid", "txnlink-missing"), uistate.T("txnlink.missing")),
 		Div(css.Class("modal-sticky-foot"),
 			Button(css.Class("btn"), Type("button"), closeClick, uistate.T("action.close"))))
 }
 
 func txnLinkSummary(p txnlink.Summary) ui.Node {
-	return Div(css.Class("txnlink-summary"), Attr("data-testid", "txnlink-summary"),
+	return Div(css.Class("txnlink-summary", "txn-modal-card"), Attr("data-testid", "txnlink-summary"),
 		Div(css.Class("txnlink-summary-main"),
 			Span(css.Class("txnlink-summary-desc"), p.Description),
 			Span(css.Class("txnlink-summary-meta", tw.TextDim), p.AccountLine)),

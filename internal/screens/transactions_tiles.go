@@ -603,7 +603,7 @@ func txnToolbarWidget(props txnToolbarProps) ui.Node {
 	renderProps := txnToolbarRenderProps{txnToolbarProps: props, Own: own, Filter: filter, MemberLens: memberLens, LensOn: lensOn, Indexes: indexes, Summary: summary, Derived: derived, SetFilter: func(mut func(*txnfilter.Criteria)) { setTxFilterOn(filterAtom, mut) }}
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "txn-toolbar", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: txnResponsiveToolbar(Div(css.Class("txn-bubble"), txnSummaryHead(renderProps)), Div(css.Class("txn-bubble"), ui.CreateElement(txnToolbarControls, renderProps), ui.CreateElement(txnUpcomingStrip, struct{}{}), ui.CreateElement(txnToolbarInterpret, renderProps))),
+		Body: txnResponsiveToolbar(txnSummaryHead(renderProps), Div(css.Class("txn-bubble", "txn-toolbar-card"), ui.CreateElement(txnToolbarControls, renderProps), ui.CreateElement(txnUpcomingStrip, struct{}{}), ui.CreateElement(txnToolbarInterpret, renderProps))),
 	})
 }
 
@@ -650,12 +650,14 @@ func txnToolbarControls(props txnToolbarRenderProps) ui.Node {
 	filterAtom := uistate.UseTxFilter()
 	searchPending := uistate.UseTxnSearchPending()
 	setFilter := props.SetFilter
-	// The toolbar already debounces typed search, so the query applies as it arrives here.
+	// FilterToolbar already debounces typed search and updates the DOM pending
+	// indicator without triggering a Go re-render, so apply the query directly
+	// in one pass instead of flipping searchPending twice.
 	onFilterText := func(v string) {
-		if !searchPending.Get() {
-			searchPending.Set(true)
+		setFilter(func(x *uistate.TxFilter) { x.Text = v })
+		if searchPending.Get() {
+			searchPending.Set(false)
 		}
-		setFilter(func(x *uistate.TxFilter) { x.Text = v; searchPending.Set(false) })
 	}
 	clearSearchNow := func() {
 		debounce.Flush("txn-filter:text")
@@ -1031,19 +1033,21 @@ func TxnColumnsBody(_ struct{}) ui.Node {
 	user := ui.UseEvent(func() { c := colsAtom.Get(); c.User = !c.User; apply(c) })
 
 	row := func(label, hint, testID string, on bool, onClick ui.Handler) ui.Node {
-		return Label(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, "txn-col-toggle-row"),
+		return Label(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, "txn-col-toggle-row", "txn-cols-item"),
 			Input(Type("checkbox"), Attr("data-testid", testID), CheckedIf(on), OnClick(onClick)),
 			Span(label),
 			If(hint != "", Span(css.Class("muted", tw.Text12), Attr("title", hint), hint)),
 		)
 	}
-	return Div(css.Class(tw.FlexCol),
+	return Div(css.Class(tw.FlexCol, "txn-cols-panel"),
 		P(css.Class("muted", tw.Text13, "txn-cols-hint"), uistate.T("transactions.columnsHint")),
-		row(uistate.T("transactions.colAmount"), "", "col-toggle-amount", cols.Amount, amount),
-		row(uistate.T("transactions.colAccount"), "", "col-toggle-account", cols.Account, account),
-		row(uistate.T("transactions.colCategory"), "", "col-toggle-category", cols.Category, category),
-		row(uistate.T("transactions.colSource"), "", "col-toggle-source", cols.Source, source),
-		row(uistate.T("transactions.colUser"), "", "col-toggle-user", cols.User, user),
+		Div(css.Class("txn-cols-list"),
+			row(uistate.T("transactions.colAmount"), "", "col-toggle-amount", cols.Amount, amount),
+			row(uistate.T("transactions.colAccount"), "", "col-toggle-account", cols.Account, account),
+			row(uistate.T("transactions.colCategory"), "", "col-toggle-category", cols.Category, category),
+			row(uistate.T("transactions.colSource"), "", "col-toggle-source", cols.Source, source),
+			row(uistate.T("transactions.colUser"), "", "col-toggle-user", cols.User, user),
+		),
 	)
 }
 

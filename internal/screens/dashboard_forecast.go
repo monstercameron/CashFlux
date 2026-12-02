@@ -50,7 +50,7 @@ func forecastCard(c widgetrender.RenderCtx) ui.Node {
 			if model.Totals[i] < model.Today {
 				tone = "text-down"
 			}
-			return Div(Style(map[string]string{"display": "grid", "gap": "0.1rem"}),
+			return Div(css.Class("dash-forecast-stat"),
 				Span(css.Class("t-caption", tw.TextDim), uistate.T(labelKey)),
 				Span(ClassStr("fig "+tw.Fold(tw.FontDisplay, tw.LeadingTight)+" "+tw.ColorClass(tone)),
 					Attr("data-testid", "forecast-"+[3]string{"30", "60", "90"}[i]),
@@ -58,7 +58,7 @@ func forecastCard(c widgetrender.RenderCtx) ui.Node {
 			)
 		}
 		body = Div(
-			Div(Style(map[string]string{"display": "flex", "gap": "1.5rem", "flex-wrap": "wrap"}),
+			Div(css.Class("dash-forecast-row"),
 				stat(0, "dashboard.forecast30"),
 				stat(1, "dashboard.forecast60"),
 				stat(2, "dashboard.forecast90"),

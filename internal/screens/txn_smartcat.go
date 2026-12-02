@@ -114,7 +114,7 @@ type txnSmartCatContentProps struct {
 
 func txnSmartCatContent(p txnSmartCatContentProps) ui.Node {
 	view := smartcatview.PresentReview(p.State, p.Provider)
-	return Div(css.Class(tw.FlexCol, tw.Gap3),
+	return Div(css.Class(tw.FlexCol, tw.Gap3, "txn-smartcat-panel"),
 		uiw.Segmented(uiw.SegmentedProps{
 			Label: uistate.T("smartcat.modeLabel"), Selected: p.State.Mode,
 			Options: []uiw.SegOption{

@@ -1146,7 +1146,7 @@ func freshnessWidget(accounts []domain.Account, windows freshness.Windows, dismi
 	} else {
 		// Cap the visible chips so a long stale list never overflows the tile; the
 		// remainder collapses into a "+N more" chip (the full count is in the heading).
-		const maxChips = 8
+		const maxChips = 4
 		shown, extra := stale, 0
 		if len(shown) > maxChips {
 			extra = len(shown) - maxChips
@@ -2274,16 +2274,6 @@ func attentionWidget(app *appstate.App, txns []domain.Transaction, rates currenc
 			cls = "attention-chips"
 		}
 		switch {
-		case len(fin) > 0 && len(chores) > 0 && spanRow < 2:
-			// The 4×1 chips tile has no height for stacked sections (they'd clip
-			// at the tile edge) — the labels join the single wrapping flow instead:
-			// MONEY chip chip … HOUSEHOLD chip chip.
-			flow := make([]ui.Node, 0, len(items)+2)
-			flow = append(flow, Span(css.Class("attn-group-label attn-group-label--inline"), Attr("data-testid", "attn-money"), uistate.T("dashboard.attnMoney")))
-			flow = append(flow, rowsOf(fin)...)
-			flow = append(flow, Span(css.Class("attn-group-label attn-group-label--inline"), Attr("data-testid", "attn-household"), uistate.T("dashboard.attnHousehold")))
-			flow = append(flow, rowsOf(chores)...)
-			body = Div(ClassStr(cls), flow)
 		case len(fin) > 0 && len(chores) > 0:
 			body = Div(css.Class("attention-groups"),
 				Div(css.Class("attn-group"),

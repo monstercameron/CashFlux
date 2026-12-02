@@ -194,6 +194,11 @@ func Register() {
 	registerGoalsPolish()
 	registerBudgetsPolish()
 	registerAccountsPolish()
+	registerTxnPolish()
+	registerTopbarPolish()
+	registerImportPolish()
+	registerSidebarPolish()
+	registerDashPolish()
 	inject(Build())
 }
 

@@ -1,3 +1,94 @@
+## 2026-12-02 — Prepare v1.19.155
+
+- Prepared v1.19.155 for the versioned production image release, packaging the full UI redesign (Dashboard command hero, Custom Pages live component data APIs, Sidebar, Top bar, PopoverTray Notifications, Smart+ PDF extraction, Transactions/Accounts/Budgets/Goals/To-do/Reports/Assistant/Settings) and large-dataset Transactions & Budgets performance fixes.
+- Resolved PR #81 CI findings: localized Custom Page component picker strings (`internal/i18n/en.go`), registered `cpSchemaFieldRow` `OnChange`/`OnInput` hooks unconditionally before its `switch` (`internal/screens/custompage.go`), added O(1) first/last row IDs to `txnTableIndexCache` keys (`internal/screens/transactions_widget.go`), and switched `txnHeroNetSubtitle` fallback copy to `txnRedesign.kpiNetNeutral` so transaction counts stay exclusively in `txn-count-visible-facts`.
+
+## 2026-12-02 — Live large-dataset profiling and Transactions / Budgets render optimizations
+
+- Profiled the live browser session (without reloading) against a 3,289-transaction / 15-account dataset to locate real interaction bottlenecks:
+  - Transactions `All dates` debounced search (`"Gr"` = 1,858.8 ms, `"G"` = 1,156.0 ms, clear = 876.0 ms), Budgets period stepping (`859.4 ms`), Reports `Ledger` tab (`803.3 ms`), cold `/transactions` navigation (`655.2 ms`), and main-thread dataset autosave overlap (`notify-open` spiked from `9.2 ms` isolated to `1,032.9 ms` immediately after a period change).
+  - Native Go benchmarks (`BenchmarkCountPresets3300After` = 321 µs, `BenchmarkSortWithLabels10k` = 17.3 ms) confirmed pure filtering/sorting is already fast; the live pauses came from broken UI memoization, redundant double-renders, and `app.Rev()` cache invalidation.
+- Applied targeted local fixes:
+  - `internal/screens/transactions_widget.go`: memoized `&txntoolbar.Snapshot` inside `useTxnSurfaceContext` (keyed on `app, rev, contentKey, derivedKey`) so `txnPlacement`'s `c.TxnDerived` pointer dep no longer misses on every render, and replaced non-comparable slice/struct deps on `shown`'s `ui.UseMemo` with comparable scalars (`app, contentKey, derivedKey, sortFilter.Sort, sortFilter.Dir, base`).
+  - `internal/screens/transactions_tiles.go`: removed redundant `searchPending.Set(true)` inside `onFilterText` right before `setFilter`, eliminating the back-to-back double render on every debounced search (`FilterToolbar` already toggles the DOM pending class directly).
+  - `internal/screens/budgets.go`: switched `budgetLedgerForApp` and `budgetViewCache` from `app.Rev()` to `app.ContentRev()` and expanded `budgetViewCache` from 8 to 24 entries so UI-only KV writes (`PersistPeriod`, filter/view saves) never rebuild `NettedLedger` or evict cached months when stepping `<` / `>`.
+  - `internal/screens/transactions_int7_wasm_test.go`: updated `TestINT7HostDerivesOncePerRender` to assert `0` derivations on the cached `"clear search"` return and `1` on uncached scopes.
+- Verified with `GOOS=js GOARCH=wasm go vet ./internal/screens/...`, WASM `TestSOLP1|TestTCS2|TestINT7|TestBudget` (all green, `scope-derive: 1`, warm mount `42 ms`), and rebuilt `web/bin/main.wasm` without reloading the live preview tab.
+
+## 2026-12-02 — Align and refine collapsed sidebar icon rail
+
+- Centered every collapsed-rail element (`aside.rail.collapsed .railhead`, `.ws-switch`, `.ws-switch-trigger`, `.sync-chip`, `.sync-dot`, `.rail-foot`, `.rail-collapse-row`) in `internal/styles/rules_sidebarpolish.go` onto one exact vertical axis (`cx = 28.7px`), replacing the off-center green-outlined `D` square and oversized sync dot with harmonious `34px` controls and a compact `7px` status dot. Verified via live preview measurement and screenshot.
+
+## 2026-12-02 — Fix uncollapsible sidebar menu categories on active routes
+
+- Diagnosed why sidebar categories refused to collapse when holding the active route (e.g. `Insights` stuck open on `/reports`): `revealSection` in `internal/app/shell.go` scanned raw `sectionItems` (including routes already lifted into `PINNED`) and unconditionally OR'd `!revealSection[sg]` into `isCollapsed`, overriding clicks on the section header.
+- Fixed `revealSection` to inspect only `lifted(rawItems)` and added `forceClosed` state (cleared on route change) so clicking any category toggle always collapses or expands it, even for unpinned active routes like `/recurring`. Verified live on both `/reports` and `/recurring` across all 6 categories.
+
+## 2026-12-02 — Configurable live Dashboard components on Custom Pages
+
+- Built pure-Go per-widget data scoping and routing APIs in `internal/widgetdata/scope.go` (`ResolveAccountScope`, `ResolvePeriod`, `SourceRoute`, `AccountScopeKey`, `PeriodOverrideKey`) with table-driven unit tests (`scope_test.go`), and registered `widgetspec.TypeComponent` in `internal/widgetspec/widgetspec.go` so live components persist cleanly in `CustomPage.Widgets`.
+- Added `internal/screens/page_widget_ctx.go` (`liveComponentCatalog`, `componentRoute`, hook-free `buildCustomPageRenderCtx`, `renderLiveComponent`) so any of the 27 registered Dashboard components can be placed on any Custom Page and hydrate from the exact same live page data APIs (`ledger`, `periodview`, `engineenv`, `budgeting`, `goals`, `bills`, `attention`, `freshness`).
+- Upgraded `internal/screens/custompage.go` (`addWidgetBar`, `editWidgetForm`, `customTile`, `listBody`, `cpSchemaFieldRow`) with a `Live CashFlux widget` picker, per-widget Account scope + Period override selectors, schema-driven `widgetcfg.SchemaFor` settings editing, clickable tile header drill-down links (`.cp-title-link`), and scope pills (`.cp-scope-pill`), with borderless flush embedding in `internal/styles/rules_dashpolish.go`.
+- Verified with `go test -vet=all ./internal/widgetspec/... ./internal/widgetdata/... ./internal/styles/...`, `GOOS=js GOARCH=wasm go vet ./internal/screens/...`, WASM CustomPage/Dashboard tests, `web/bin/main.wasm` rebuild, and live end-to-end creation of a scoped `Cash flow` component on `/p/side-hustle`.
+
+## 2026-12-02 — Dashboard command hero, full tile linking, custom-widget access, and bento polish
+
+- Added `internal/styles/rules_dashpolish.go` (registered last in `internal/styles/install.go`, verified for zero hardcoded hex colors by `internal/styles/dash_tokens_test.go`).
+- Redesigned `heroSummary` in `internal/screens/dashboard_hero.go` into a unified command hero: top bar with greeting, Focus picker, direct `Widget manager` button (`dash-open-widgets` → `/widget-manager` for custom widgets), `Edit layout`, and `+ Add transaction`; full-width 2-column body pairing a clickable Net worth card (→ `/accounts`) with 4 clickable period KPI cards (`Income`, `Spending`, `Net`, `Savings rate` → `/transactions`), plus a full-width integrated monthly budget pace strip (→ `/budgets`). Removed unused `heroStat`.
+- Wired all 6 previously unlinked Dashboard tiles in `internal/ui/widget.go` (`attention` → `/notifications`, `monthly-recap` → `/reports`, `kpi-assets` & `kpi-safetospend` → `/accounts`, `goal-states` → `/goals`, `forecast` → `/recurring`) with matching leading header icons.
+- Fixed `Needs attention` `MONEY`/`HOUSEHOLD` flex-wrap bug in `internal/screens/dashboard.go` (always using stacked `.attention-groups`), capped `Freshness` visible chips to 4 with scrollable body to prevent bottom-edge clipping, removed `Monthly recap`'s double border, and styled `Cash forecast` (`internal/screens/dashboard_forecast.go`) and `Goals at a glance` with balanced 3-column stat cards.
+- Verified with `go test -vet=all ./internal/styles/...`, `GOOS=js GOARCH=wasm go vet ./internal/ui/... ./internal/screens/...`, WASM Dashboard & Hero tests, `web/bin/main.wasm` rebuild, and live preview screenshot inspection.
+
+## 2026-12-02 — Primary navigation sidebar redesign
+
+- Added `internal/styles/rules_sidebarpolish.go` (registered last in `internal/styles/install.go`, verified for zero hardcoded hex colors by `internal/styles/sidebar_tokens_test.go`) and three semantic classes (`cp-nav-group`, `cp-row-more`, `cp-new-page`) in `internal/app/custompagesnav.go`.
+- Unified the top stack (`ws-switch-trigger`, `sync-chip`, `railsearch-input`) to matching horizontal edges with a framed workspace switcher card, calmer amber sync pill, and recessed `Jump to…` input.
+- Moved hover and active pill styling onto `.nav-row` (`.nav-row:has(> a.active)`) so trailing pin stars stay inside the row surface instead of floating outside, collapsed Pinned star width at rest, softened `1..9` shortcut keycaps until hover/active, separated Pinned / Browse / `My pages` with hairline dividers, revealed custom-page `⋯` menus on hover/focus so full titles (e.g. `Marcus's Hobbies`) fit cleanly, and grounded `.rail-foot` with a top hairline while keeping collapsed icon-rail parity.
+- Verified with `go test -vet=all ./internal/styles/...`, `GOOS=js GOARCH=wasm go vet ./internal/app/...`, `web/bin/main.wasm` rebuild, and live preview screenshot inspection.
+
+## 2026-12-02 — Smart+ PDF extraction prompt, schema enum, reasoning policy, and Back buttons
+
+- Ran live end-to-end Smart+ PDF extractions against OpenAI (`gpt-5.4-mini`) on a synthetic 2-page credit-card statement with Dec→Jan year rollover, positive-printed purchases, negative/`CR` payments and refunds, fees, summary/subtotal lines, and a prompt-injection merchant description.
+- Live baseline surfaced 4 concrete bugs: credit-card payment (`-1,240.50`) was returned with inverted sign and categorized as `Income`, `account_id` wasted tokens on `"4821"`, merchant descriptions retained store numbers/URLs/city-state, and `reasoning_effort: "none"` on `gpt-5.4-mini` dropped a digit (`1240.50` → `1200.50`) and copied prompt example numbers.
+- Refactored `importdraft.StatementSystemPrompt` into structured bulleted rules (explicit credit-card vs. bank sign convention, Dec→Jan year rollover, Title Case merchant tidying, prompt-injection defense, `account_id: ""`, no bill-payments-as-Income, no concrete numeric examples to copy).
+- Added `importai.ExtractionSchemaForCategories` (strict `enum` on `category` for 1–200 household categories) and `importai.NormalizeCategories` (case-insensitive canonicalization/allowlist), wired both into `internal/screens/import_jobs.go`, and kept `reasoning_effort: "low"` in `importai.PDFRequestOptions` — live re-run achieved 11/11 exact digits, signs, dates, categories, and clean descriptions in `2.28s`.
+- Upgraded `import-back-types` and `import-back-btn` to crisp bordered ghost buttons (`.import-back-btn`), removed unused `importBackLink`, and added a `‹ Back` button (`statementimport-back`, `importux.back`) on the left of `.pdf-action-bar`.
+- Verified with `go test -vet=all ./internal/importai/... ./internal/importdraft/... ./internal/styles/... ./internal/i18n/...`, `GOOS=js GOARCH=wasm go vet ./internal/screens/...`, all 29 WASM `TestImport*` tests, and `web/bin/main.wasm` rebuild.
+
+## 2026-12-02 — Smart+ Statement PDF import polish
+
+- Added `internal/styles/rules_importpolish.go` (registered in `internal/styles/install.go`, guarded by `internal/styles/import_tokens_test.go` with zero hardcoded hex colors) and refined the Smart+ PDF import flow across `internal/screens/import_controller.go`, `import_layout.go`, `documents_start.go`, `import_views.go`, and `import_status.go`.
+- Eliminated dead vertical gap above `← All import types` by collapsing `.import-panel-hidden-form` and `.import-status-bar:empty`, upgraded `importProgress` to a numbered `Source → Read → Review` stepper, switched `importFormHeader` / `docTypeTile` onto the shared `.tier-icon` / `.tier-chip` tier system, and removed unused `importTier`.
+- Polished `statementimport-dropzone` with an icon medallion, tight filename/size stack, drag-over highlight, solid violet-tinted attached-file state, proper icon-to-label gap on `Choose file`, pre-run `Keep a copy in this browser` option card above the CTA, inline missing-key readiness banner with `Go to Settings →`, Smart+ `.btn-plus` primary button with tokenized `.pdf-run-spinner` and crisp key-gate pill, inline `Cancel` while reading, and hairline-separated privacy disclosure footer.
+- Verified with `go test -vet=all ./internal/styles/... ./internal/importdraft/...`, `GOOS=js GOARCH=wasm go vet ./internal/screens/...`, all 29 WASM `TestImport*` tests (`5.7s`), `web/bin/main.wasm` build, and live preview inspection of both empty and file-attached PDF states.
+
+## 2026-12-02 — Smooth Transactions month stepping (debounced persist + multi-month cache)
+
+- Diagnosed hitching when stepping back and forth through months on `/transactions`: every `<` / `>` click invoked `uistate.RequestPersist()` immediately (triggering a full encrypted SQLite export to IndexedDB on every click) and missed `ui.UseMemo`'s single-entry cache on revisited months.
+- Added `setTxFilterStep` in `internal/screens/transactions_widget.go` (wired to `<` / `>` in `internal/screens/transactions_scopebar.go`) to debounce `RequestPersist()` by `450ms` during rapid stepping (with unmount flush and immediate persist preserved for explicit dropdown/custom picks), plus 24-entry `(InstanceID, ContentRev, scope)` caches (`txnScopeDerivedCache` and `txnTableIndexCache`).
+- Verified with `TestChoosingAPeriodRequestsAnImmediateSave` and `TestSteppingMonthsDebouncesPersistAndCoalescesBurst` in WASM; live browser timings over the 3,289-transaction sample dataset dropped to 20.6–62.9 ms cold and 8.2–21.0 ms warm (including two animation frames).
+- Stabilized `.bento-ledger .txn-scopebar select.txn-period-select.field` (and `.bento-ledger .txn-period-control`) to a fixed `11.75rem` (`188px`) width (`flex: 0 0 11.75rem`, `box-sizing: border-box`, `tabular-nums`, `text-overflow: ellipsis`) in `internal/styles/rules_txnpolish.go` so it beats `.txn-scopebar select.txn-period-select.field` and `.field { width: 100% }`; verified live in the preview browser across 7 consecutive months (`October 2024`–`April 2025`) with `0.00px` drift (`selectWidth: 188`, `nextLeft: 330.25`).
+
+## 2026-12-02 — Shared PopoverTray component and Notification tray redesign
+
+- Created a reusable, hook-free `ui.PopoverTray` component (`internal/ui/popovertray.go` + `popovertray_wasm_test.go`) with dedicated `--tray-width`, `--tray-max-h`, `--tray-radius`, and `--tray-pad` CSS tokens in `internal/styles/rules_uicomponents.go` (tested by `internal/styles/tray_tokens_test.go`).
+- Refactored `NotifyBell` in `internal/app/shell.go` to compose `ui.PopoverTray`, `ui.SectionHeader` (with count pill and one-click `Mark seen` `ui.ActionButton`), compact `ui.FindingRow` items mapped from `FeedItem.Severity`, a calm empty state, and an overflow indicator while preserving all existing `data-testid` attributes (`notify-bell`, `notify-preview`, `notify-preview-row`, `notify-open-page`).
+- Verified native `styles`/`i18n` tests, `TestPopoverTrayRendersHeaderBodyFooter` WASM test, `main.wasm` build, and live visual rendering in the preview browser.
+
+## 2026-12-02 — Global top bar visual refinement
+
+- Added `internal/styles/rules_topbarpolish.go` (registered last in `internal/styles/install.go`) and `internal/styles/topbar_tokens_test.go` to refine `.topbar` and its popovers with 100% canonical theme tokens (zero hardcoded hex colors).
+- Replaced the five equally-weighted outlined icon boxes on the right side of the top bar with quiet ghost-style utility buttons (`MuzakToggle`, `SyncPulse`, `NotifyBell`, `ProfileSwitchButton`, `MoreMenu`), a frosted sticky surface (`backdrop-filter: blur(12px)`), a dominant accented `+ Add` CTA, and elevated tokenized popovers (`.add-menu`, `.notify-panel`). Removed a duplicate vertical divider spotted during live preview inspection.
+
+## 2026-12-01 — Transactions page redesign, modal polish, and large-dataset performance
+
+- Redesigned `/transactions` to match the shared design system established across Accounts, Budgets, Goals, To-do, Reports, Assistant, Notifications, and Settings (`--gap-panel: 16px` / `--gap-item: 10px`, zero hardcoded hex colors, enforced by `internal/styles/txn_tokens_test.go`).
+- Built pure-Go `txnview.BuildHeroSummary` (with unit tests) to compute hero tone, savings rate, and normalized category mix percentages, powering the new `Cash flow at a glance` Status Hero, interactive KPI cards, and `uiw.TabStrip` (`Ledger` | `Calendar`) view switch.
+- Fixed single-line description/tag truncation by stacking Description above a non-wrapping Account + Tags meta line while pinning status glyphs (`✓`, `i`, receipt, badges) to a right-aligned vertical rail, and refined the Columns, History, Split, Edit, and Receipt Preview modals.
+- Decoupled filter-scope derivation from column sorting and pagination via `txnfilter.SortWithLabels` (17.0 ms/op, 4 allocs/op on 10k rows), summary-scoped `txn-toolbar` placement memos, `ContentRev()`-keyed table indexes/balances/groups/follow-ups, and O(1) `TransactionByID` lookup in `txnHistoryPanel`.
+- Verified native tests (`txnview`, `txnfilter`, `txntoolbar`, `txntable`, `styles`, `i18n`), WASM `go vet` and `main.wasm` build, and live visual layout + Edit modal interaction in the local dev preview browser.
+- Follow-up verification pass: hardened `txnview.BuildHeroSummary` with `math/big` overflow-safe percentage rounding (plus extreme `int64` unit test), memoized `loadTxnLinkModel` on `ContentRev()` inside `TxnLinkBody` so Link modal tab/picker changes skip full-ledger subscription scans, ran 15 native packages + 10k-row benchmarks + 160 Transactions WASM tests (159 passed; only failure was a pre-existing wall-clock `"October 2026"` assertion in `TestR1ACountLineGroupsTransactionCounts`), and visually refined the Edit/Add/Link/SmartCat modal cards and 3-column direction toggle.
+
 ## 2026-12-01 — Prepare v1.19.154
 
 - Prepared the unlock progress and conflict-review safeguards for the versioned production image. A merge with later concurrent edits still needs broader concurrency protection.
