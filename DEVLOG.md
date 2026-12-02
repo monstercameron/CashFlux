@@ -1,3 +1,7 @@
+## 2026-12-02 — Prepare v1.19.155
+
+- Prepared v1.19.155 for the versioned production image release, packaging the full UI redesign (Dashboard command hero, Custom Pages live component data APIs, Sidebar, Top bar, PopoverTray Notifications, Smart+ PDF extraction, Transactions/Accounts/Budgets/Goals/To-do/Reports/Assistant/Settings) and large-dataset Transactions & Budgets performance fixes.
+
 ## 2026-12-02 — Live large-dataset profiling and Transactions / Budgets render optimizations
 
 - Profiled the live browser session (without reloading) against a 3,289-transaction / 15-account dataset to locate real interaction bottlenecks:
