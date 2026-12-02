@@ -49,7 +49,7 @@ func setMuzakLocked(on bool) {
 }
 
 func unlockGate(doc, gate js.Value) {
-	gate.Get("style").Set("display", "none")
+	setOverlayShown(gate, gate, false)
 	if root := doc.Call("getElementById", "app"); root.Truthy() {
 		root.Set("inert", false)
 	}

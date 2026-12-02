@@ -1,3 +1,8 @@
+## 2026-12-02 — Fix scroll lock after unlocking protected storage (v1.19.156)
+
+- Diagnosed why page scrolling locked up after logging in / unlocking protected storage on `v1.19.155`: `unlockGate` in `internal/app/applockgate.go` hid `#cf-applock-gate` via `style.display = "none"` while leaving `aria-modal="true"` on the `role="dialog"` element, keeping `body:has([role="dialog"][aria-modal="true"]) main.cf-scroll { overflow-y: hidden !important; }` active permanently.
+- Switched `unlockGate` to call `setOverlayShown(gate, gate, false)` (clearing `aria-modal="false"` alongside `display: none`), added `TestUnlockGateClearsAriaModalAndRestoresRoot` in `internal/app/overlayshown_wasm_test.go`, and bumped `internal/version/version.go` to `1.19.156`.
+
 ## 2026-12-02 — Prepare v1.19.155
 
 - Prepared v1.19.155 for the versioned production image release, packaging the full UI redesign (Dashboard command hero, Custom Pages live component data APIs, Sidebar, Top bar, PopoverTray Notifications, Smart+ PDF extraction, Transactions/Accounts/Budgets/Goals/To-do/Reports/Assistant/Settings) and large-dataset Transactions & Budgets performance fixes.
