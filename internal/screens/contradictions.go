@@ -11,7 +11,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/contradict"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -56,49 +58,85 @@ type contradictionStripProps struct {
 func contradictionStrip(props contradictionStripProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	nav := router.UseNavigate()
+	txFilter := uistate.UseTxFilter()
+	viewMode := uistate.UseTxnViewMode()
+	focusRow := uistate.UseTxnFocusRow()
 	expanded := ui.UseState(false)
 	toggle := ui.UseEvent(Prevent(func() { expanded.Set(!expanded.Get()) }))
-	goTo := ui.UseEvent(func(e ui.Event) {
-		route := e.JSValue().Get("currentTarget").Call("getAttribute", "data-route").String()
-		if route != "" && route != "<null>" {
-			nav.Navigate(uistate.RoutePath(route))
+	goToFinding := func(f contradict.Finding) {
+		route, focus := contradictionTarget(f)
+		if route == "" {
+			return
 		}
-	})
-	dismiss := ui.UseEvent(func(e ui.Event) {
-		key := e.JSValue().Get("currentTarget").Call("getAttribute", "data-key").String()
+		if f.EntityKind == "transaction" && f.EntityID != "" {
+			if app := appstate.Default; app != nil {
+				if txn, ok := app.TransactionByID(f.EntityID); ok {
+					day := dateutil.FormatDate(txn.Date)
+					next := uistate.TxFilter{
+						Account:      txn.AccountID,
+						From:         day,
+						To:           day,
+						PeriodPreset: txnfilter.PeriodCustom,
+					}.Normalize()
+					txFilter.Set(next)
+					uistate.PersistTxFilter(next)
+					viewMode.Set(uistate.TxnViewTable)
+					focusRow.Set(txn.ID)
+				}
+			}
+		} else if focus != "" {
+			uistate.SetDeepLinkFocus(focus)
+		}
+		nav.Navigate(uistate.RoutePath(route))
+	}
+	dismissKey := func(key string) {
 		app := appstate.Default
-		if app == nil || key == "" || key == "<null>" {
+		if app == nil || key == "" {
 			return
 		}
 		next := dismissedContradictions(app)
 		next[key] = true
 		setDismissedContradictions(app, next, uistate.T("contra.dismissedNotice"))
-	})
+	}
+
+	app := appstate.Default
+	var scoped []contradict.Finding
+	if app != nil {
+		all := contradict.Check(contradict.Data{
+			Accounts:     app.Accounts(),
+			Transactions: app.Transactions(),
+			Holdings:     app.Holdings(),
+			Budgets:      app.Budgets(),
+			Tasks:        app.Tasks(),
+			Goals:        app.Goals(),
+			Categories:   app.Categories(),
+			Now:          time.Now(),
+		})
+		scoped = filterContradictions(all, props.Kinds)
+	}
 	restore := ui.UseEvent(func(_ ui.Event) {
 		app := appstate.Default
 		if app == nil {
 			return
 		}
-		n := len(dismissedContradictions(app))
-		setDismissedContradictions(app, map[string]bool{}, uistate.T("contra.restoredNotice", n))
+		next := dismissedContradictions(app)
+		restored := 0
+		for _, f := range scoped {
+			if next[f.Key] {
+				delete(next, f.Key)
+				restored++
+			}
+		}
+		if restored == 0 {
+			restored = len(next)
+			next = map[string]bool{}
+		}
+		setDismissedContradictions(app, next, uistate.T("contra.restoredNotice", restored))
 	})
+	restoreClick := OnClick(restore)
+	toggleClick := OnClick(toggle)
 
-	app := appstate.Default
-	if app == nil {
-		return Fragment()
-	}
-	all := contradict.Check(contradict.Data{
-		Accounts:     app.Accounts(),
-		Transactions: app.Transactions(),
-		Holdings:     app.Holdings(),
-		Budgets:      app.Budgets(),
-		Tasks:        app.Tasks(),
-		Goals:        app.Goals(),
-		Categories:   app.Categories(),
-		Now:          time.Now(),
-	})
-	scoped := filterContradictions(all, props.Kinds)
-	if len(scoped) == 0 {
+	if app == nil || len(scoped) == 0 {
 		// Nothing at all when the data agrees. A detector that always shows
 		// something is one people learn to scroll past.
 		return Fragment()
@@ -106,18 +144,22 @@ func contradictionStrip(props contradictionStripProps) ui.Node {
 	found := contradict.Visible(scoped, dismissedContradictions(app))
 	hidden := len(scoped) - len(found)
 	if len(found) == 0 {
-		// Everything was dismissed on purpose, so there is nothing left to show. Undo on the
-		// dismissal toast brings the last one back.
-		return Fragment()
+		// All scoped findings were dismissed: keep a compact restore bar so
+		// users can bring back earlier dismissals after the toast expires.
+		return Div(css.Class("contra-strip"), Attr("data-testid", "contra-strip"),
+			Attr("role", "region"), Attr("aria-label", uistate.T("contra.title")),
+			Div(css.Class("contra-head"),
+				Span(css.Class("muted"), Attr("data-testid", "contra-all-dismissed"),
+					uistate.T("contra.allDismissed", hidden)),
+				Button(css.Class("btn-link"), Type("button"), Attr("data-testid", "contra-restore"),
+					restoreClick, uistate.T("contra.restore", hidden)),
+			),
+		)
 	}
 
 	shown := found
 	if !expanded.Get() && len(shown) > contradictionsMax {
 		shown = shown[:contradictionsMax]
-	}
-	rows := make([]any, 0, len(shown))
-	for _, f := range shown {
-		rows = append(rows, contradictionRow(f, goTo, dismiss))
 	}
 
 	s := contradict.Summarize(found)
@@ -128,17 +170,46 @@ func contradictionStrip(props contradictionStripProps) ui.Node {
 			Span(css.Class("muted"), Attr("data-testid", "contra-count"),
 				uistate.T("contra.count", s.Total())),
 			If(hidden > 0, Button(css.Class("btn-link"), Type("button"), Attr("data-testid", "contra-restore"),
-				OnClick(restore), uistate.T("contra.restore", hidden)))),
-		Div(css.Class("contra-rows"), rows),
+				restoreClick, uistate.T("contra.restore", hidden)))),
+		Div(css.Class("contra-rows"), MapKeyed(shown,
+			func(f contradict.Finding) any { return f.Key },
+			func(f contradict.Finding) ui.Node {
+				return ui.CreateElement(contradictionRowItem, contradictionRowProps{
+					Finding:   f,
+					OnGo:      goToFinding,
+					OnDismiss: dismissKey,
+				})
+			},
+		)),
 		If(len(found) > contradictionsMax, Button(css.Class("btn-link"), Type("button"),
 			Attr("data-testid", "contra-more"), Attr("aria-expanded", ariaBool(expanded.Get())),
-			OnClick(toggle), contradictionsMoreLabel(expanded.Get(), len(found)-contradictionsMax))),
+			toggleClick, contradictionsMoreLabel(expanded.Get(), len(found)-contradictionsMax))),
 	)
 }
 
-// contradictionRow renders one finding: both sides, the size of the
-// disagreement where it is a number, a way to go look, and a way to dismiss it.
-func contradictionRow(f contradict.Finding, goTo, dismiss ui.Handler) ui.Node {
+type contradictionRowProps struct {
+	Finding   contradict.Finding
+	OnGo      func(contradict.Finding)
+	OnDismiss func(string)
+}
+
+// contradictionRowItem renders one finding in its own component so its OnClick
+// hooks live at stable positions outside the strip's variable-length loop.
+func contradictionRowItem(props contradictionRowProps) ui.Node {
+	f := props.Finding
+	onGo := ui.UseEvent(Prevent(func() {
+		if props.OnGo != nil {
+			props.OnGo(f)
+		}
+	}))
+	onDismiss := ui.UseEvent(Prevent(func() {
+		if props.OnDismiss != nil {
+			props.OnDismiss(f.Key)
+		}
+	}))
+	goClick := OnClick(onGo)
+	dismissClick := OnClick(onDismiss)
+
 	tone := "contra-notice"
 	switch f.Severity {
 	case contradict.SeverityCritical:
@@ -146,23 +217,25 @@ func contradictionRow(f contradict.Finding, goTo, dismiss ui.Handler) ui.Node {
 	case contradict.SeverityWarning:
 		tone = "contra-warning"
 	}
-	// The delta is the reader's first question — "how wrong is it?" — so it sits
-	// beside the sentence rather than behind a click.
 	var delta ui.Node = Fragment()
 	if f.HasDelta {
+		cur := f.Currency
+		if cur == "" {
+			cur = baseCurrencyOrUSD()
+		}
 		delta = Span(css.Class("contra-delta"),
-			fmtMoney(money.New(absMinor(f.DeltaMinor), baseCurrencyOrUSD())))
+			fmtMoney(money.New(absMinor(f.DeltaMinor), cur)))
 	}
-	route := contradictionRoute(f.EntityKind)
+	route, _ := contradictionTarget(f)
 	return Div(ClassStr("contra-row "+tone), Attr("data-testid", "contra-"+f.Key),
 		Span(css.Class("contra-text"), contradict.Describe(f)),
 		delta,
 		If(route != "", Button(css.Class("btn-link"), Type("button"),
 			Attr("data-route", route), Attr("data-testid", "contra-go-"+f.Key),
-			OnClick(goTo), uistate.T("contra.look"))),
+			goClick, uistate.T("contra.look"))),
 		Button(css.Class("btn-link"), Type("button"),
 			Attr("data-key", f.Key), Attr("data-testid", "contra-dismiss-"+f.Key),
-			OnClick(dismiss), uistate.T("contra.dismiss")),
+			dismissClick, uistate.T("contra.dismiss")),
 	)
 }
 
@@ -225,21 +298,31 @@ func filterContradictions(fs []contradict.Finding, kinds []string) []contradict.
 	return out
 }
 
-// contradictionRoute maps an entity kind to where the reader can go look at it.
-func contradictionRoute(kind string) string {
-	switch kind {
-	case "transaction":
-		return "/transactions"
-	case "account":
-		return "/accounts"
-	case "budget":
-		return "/budgets"
-	case "task":
-		return "/todo"
-	case "goal":
-		return "/goals"
+// contradictionTarget maps a finding to its destination route and optional
+// DOM selector for deep-link focus.
+func contradictionTarget(f contradict.Finding) (route, focusSelector string) {
+	if f.Kind == contradict.KindHoldingsVsBalance && f.EntityID != "" {
+		return "/investments", `[data-testid="invest-acct-` + f.EntityID + `"]`
 	}
-	return ""
+	switch f.EntityKind {
+	case "transaction":
+		return "/transactions", ""
+	case "account":
+		if f.EntityID != "" {
+			return "/accounts", `[data-testid="acct-row-` + f.EntityID + `"]`
+		}
+		return "/accounts", ""
+	case "budget":
+		if f.EntityID != "" {
+			return "/budgets", `[data-testid="budget-card-` + f.EntityID + `"]`
+		}
+		return "/budgets", ""
+	case "task":
+		return "/todo", ""
+	case "goal":
+		return "/goals", ""
+	}
+	return "", ""
 }
 
 func contradictionsMoreLabel(expanded bool, hidden int) string {

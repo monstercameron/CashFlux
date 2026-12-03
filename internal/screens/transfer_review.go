@@ -8,8 +8,10 @@ import (
 	"strconv"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -176,10 +178,21 @@ func TransferReviewBody(_ struct{}) ui.Node {
 	}))
 
 	// --- nothing to do ---------------------------------------------------------
+	unpaired := transferpair.Unpaired(txns, accounts)
+	acctName := make(map[string]string, len(accounts))
+	for _, a := range accounts {
+		acctName[a.ID] = a.Name
+	}
+	openUnpaired := func(id string) {
+		close()
+		uistate.SetTxnEdit(id)
+	}
 	if len(batches) == 0 {
 		return Div(css.Class("acct-edit-form"),
 			Div(css.Class("modal-scroll"),
-				P(css.Class("empty"), Attr("data-testid", "txnreview-empty"), uistate.T("txnreview.empty"))),
+				P(css.Class("empty"), Attr("data-testid", "txnreview-empty"), uistate.T("txnreview.empty")),
+				If(len(unpaired) > 0, transferReviewUnpairedSection(unpaired, acctName, openUnpaired)),
+			),
 			Div(css.Class("modal-foot"),
 				Button(css.Class("btn"), Type("button"), Attr("data-testid", "txnreview-close"),
 					OnClick(onClose), uistate.T("action.done"))),
@@ -463,4 +476,57 @@ func transferReviewBtnLabel(count int) string {
 		return uistate.T("txnreview.reviewBadge", strconv.Itoa(count))
 	}
 	return uistate.T("txnreview.reviewBtn")
+}
+
+type transferReviewUnpairedRowProps struct {
+	Txn        domain.Transaction
+	FromName   string
+	ToName     string
+	OnOpen     func(id string)
+}
+
+func transferReviewUnpairedRow(props transferReviewUnpairedRowProps) ui.Node {
+	open := ui.UseEvent(Prevent(func() {
+		if props.OnOpen != nil {
+			props.OnOpen(props.Txn.ID)
+		}
+	}))
+	desc := props.Txn.Desc
+	if desc == "" {
+		desc = props.Txn.Payee
+	}
+	meta := dateutil.FormatDate(props.Txn.Date)
+	if props.FromName != "" && props.ToName != "" {
+		meta += " · " + props.FromName + " ↔ " + props.ToName
+	}
+	return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2), Attr("data-testid", "txnreview-unpaired-"+props.Txn.ID),
+		Div(css.Class(tw.Flex, tw.FlexCol),
+			Span(desc),
+			Span(css.Class("muted"), meta+" · "+fmtMoney(props.Txn.Amount)),
+		),
+		Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "txnreview-open-"+props.Txn.ID),
+			OnClick(open), uistate.T("txnreview.inspectBtn")),
+	)
+}
+
+func transferReviewUnpairedSection(unpaired []domain.Transaction, acctName map[string]string, onOpen func(id string)) ui.Node {
+	heading := uistate.T("txnreview.unpairedHeadingMany", len(unpaired))
+	if len(unpaired) == 1 {
+		heading = uistate.T("txnreview.unpairedHeadingOne")
+	}
+	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2, tw.Mt3), Attr("data-testid", "txnreview-unpaired"),
+		Strong(heading),
+		P(css.Class("muted"), uistate.T("txnreview.unpairedHint")),
+		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2), MapKeyed(unpaired,
+			func(t domain.Transaction) any { return t.ID },
+			func(t domain.Transaction) ui.Node {
+				return ui.CreateElement(transferReviewUnpairedRow, transferReviewUnpairedRowProps{
+					Txn:      t,
+					FromName: acctName[t.AccountID],
+					ToName:   acctName[t.TransferAccountID],
+					OnOpen:   onOpen,
+				})
+			},
+		)),
+	)
 }

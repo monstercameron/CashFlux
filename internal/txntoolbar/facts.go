@@ -31,7 +31,9 @@ func (p Presentation) SummaryFacts(f Facts) []string {
 	result := []string{p.TransactionCount(f.Shown)}
 	if f.MovedRows > 0 {
 		result = append(result, p.Text("transactions.scopeMoved", p.Money(f.Moved)))
-		if f.UnpairedRows > 0 {
+		if f.UnpairedRows == 1 {
+			result = append(result, p.Text("transactions.scopeUnpairedOne"))
+		} else if f.UnpairedRows > 1 {
 			result = append(result, p.Text("transactions.scopeUnpaired", f.UnpairedRows))
 		}
 	}

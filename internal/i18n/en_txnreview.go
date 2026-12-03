@@ -18,7 +18,11 @@ var txnReviewKeys = Catalog{
 
 	// The panel.
 	"txnreview.intro":     "These transactions look like money moved between your accounts. Choose the other account so they stop counting as income or spending.",
-	"txnreview.empty":     "No unlinked transfers found. Transactions that move money between your accounts are already left out of income and spending.",
+	"txnreview.empty":              "No unclassified transfers found. Transactions already marked as transfers are left out of income and spending.",
+	"txnreview.unpairedHeadingOne":  "1 transfer is missing its matching entry",
+	"txnreview.unpairedHeadingMany": "%d transfers are missing their matching entry",
+	"txnreview.unpairedHint":        "These entries are already marked as transfers, so they stay out of income and spending, but no matching leg was found in the other account.",
+	"txnreview.inspectBtn":          "Open transaction",
 	"txnreview.unrouted":  "Choose the other account",
 	"txnreview.batchMeta": "%s · %s counting right now",
 

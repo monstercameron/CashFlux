@@ -228,7 +228,7 @@ func (s txnEditState) render() ui.Node {
 	dismissSimilar := ui.UseEvent(s.dismissSimilar)
 	d := s.form.Get()
 	amountField := ui.CreateElement(txnEditAmount, txnEditInputProps{Value: d.Amount, Error: s.form.Error(txnFieldAmount), OnInput: s.setText(func(d *txnform.Draft) *string { return &d.Amount })})
-	directionField := ui.CreateElement(txnEditDirection, txnEditDirectionProps{Value: d.Direction, OnSelect: s.setText(func(d *txnform.Draft) *string { return &d.Direction })})
+	directionField := ui.CreateElement(txnEditDirection, txnEditDirectionProps{Value: d.Direction, TransferLocked: txnform.DirectionLocked(s.txn, d.TransferAccountID), OnSelect: s.setText(func(d *txnform.Draft) *string { return &d.Direction })})
 	payeeField := ui.CreateElement(txnEditPayee, txnEditInputProps{Value: d.Payee, OnInput: s.setText(func(d *txnform.Draft) *string { return &d.Payee })})
 	dateField := ui.CreateElement(txnEditDate, txnEditInputProps{Value: d.Date, Error: s.form.Error(txnFieldDate), OnInput: s.setText(func(d *txnform.Draft) *string { return &d.Date })})
 	categoryPicker := s.categoryNode()
@@ -536,8 +536,9 @@ type txnEditInputProps struct {
 	OnInput      func(string)
 }
 type txnEditDirectionProps struct {
-	Value    string
-	OnSelect func(string)
+	Value          string
+	TransferLocked bool
+	OnSelect       func(string)
 }
 
 func txnEditAmount(props txnEditInputProps) ui.Node {
@@ -574,16 +575,29 @@ func txnEditDate(props txnEditInputProps) ui.Node {
 }
 
 func txnEditDirection(props txnEditDirectionProps) ui.Node {
+	outTitle, inTitle := "", ""
+	if props.TransferLocked {
+		lockedMsg := uistate.T("transactions.transferDirectionLocked")
+		if props.Value == txnDirOut {
+			inTitle = lockedMsg
+		} else {
+			outTitle = lockedMsg
+		}
+	}
 	return TxnDirectionToggle(TxnDirectionToggleProps{
 		Label: uistate.T("quickAdd.kind"), Value: props.Value,
 		Options: []TxnDirectionOption{
-			{Value: txnDirOut, Label: uistate.T("quickAdd.expense"), TestID: "txn-edit-direction-expense"},
-			{Value: txnDirIn, Label: uistate.T("quickAdd.income"), TestID: "txn-edit-direction-income"},
+			{Value: txnDirOut, Label: uistate.T("quickAdd.expense"), TestID: "txn-edit-direction-expense", Title: outTitle},
+			{Value: txnDirIn, Label: uistate.T("quickAdd.income"), TestID: "txn-edit-direction-income", Title: inTitle},
 			{Value: "Transfer", Label: uistate.T("quickAdd.transfer"), TestID: "txn-edit-direction-transfer", Title: uistate.T("r9f.transferEditUnavailable")},
 		},
 		OnSelect: func(value string) {
 			if value == "Transfer" {
 				uistate.PostNotice(uistate.T("r9f.transferEditUnavailable"), false)
+				return
+			}
+			if props.TransferLocked && value != props.Value {
+				uistate.PostNotice(uistate.T("transactions.transferDirectionLocked"), false)
 				return
 			}
 			props.OnSelect(value)

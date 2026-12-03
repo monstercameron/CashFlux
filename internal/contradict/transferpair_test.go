@@ -43,8 +43,10 @@ func TestAFarApartLegIsStillAnOrphan(t *testing.T) {
 		},
 		Now: july,
 	}
-	if n := kindsOf(Check(d))[KindOneSidedTransfer]; n != 1 {
-		t.Errorf("%d one-sided findings two months apart, want 1", n)
+	// Both the July outgoing leg and the September incoming leg are unmatched
+	// orphans (two months apart, outside the pairing window — #54).
+	if n := kindsOf(Check(d))[KindOneSidedTransfer]; n != 2 {
+		t.Errorf("%d one-sided findings two months apart, want 2", n)
 	}
 }
 

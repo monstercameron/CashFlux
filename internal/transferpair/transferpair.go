@@ -428,3 +428,39 @@ func statedAmount(t domain.Transaction, accounts []domain.Account) int64 {
 	// figure is the best available reading of it.
 	return t.Amount.Amount
 }
+
+// DirectionsOpposite reports whether two transfer legs move in opposite
+// economic directions under their accounts' stated conventions. Useful for
+// cross-currency pairs where magnitudes cannot be summed without FX.
+func DirectionsOpposite(a, b domain.Transaction, accounts []domain.Account) (opposite, known bool) {
+	if !conventionKnown(a, accounts) || !conventionKnown(b, accounts) {
+		return false, false
+	}
+	sa := statedAmount(a, accounts)
+	sb := statedAmount(b, accounts)
+	if sa == 0 || sb == 0 {
+		return false, false
+	}
+	return (sa < 0) != (sb < 0), true
+}
+
+// Unpaired returns all already-classified transfer legs that have no matched
+// counterpart, ordered newest first then by ID.
+func Unpaired(txns []domain.Transaction, accounts []domain.Account) []domain.Transaction {
+	var out []domain.Transaction
+	for _, t := range txns {
+		if !t.IsTransfer() {
+			continue
+		}
+		if For(t, txns, accounts).Confidence == Unmatched {
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Date.Equal(out[j].Date) {
+			return out[i].Date.After(out[j].Date)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}

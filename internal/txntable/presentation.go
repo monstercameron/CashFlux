@@ -110,7 +110,9 @@ func CountFacts(rows []domain.Transaction, base string, rates map[string]float64
 	if view.Transferred > 0 {
 		facts = append(facts, Fact{Class: "txn-count-fact", TestID: "txn-count-moved", Text: labels.T("transactions.scopeMoved", labels.Money(money.New(view.Transferred, base)))})
 	}
-	if view.UnpairedRows > 0 {
+	if view.UnpairedRows == 1 {
+		facts = append(facts, Fact{Class: "txn-count-fact txn-count-unpaired", Text: labels.T("transactions.scopeUnpairedOne")})
+	} else if view.UnpairedRows > 1 {
 		facts = append(facts, Fact{Class: "txn-count-fact txn-count-unpaired", Text: labels.T("transactions.scopeUnpaired", view.UnpairedRows)})
 	}
 	if view.Unconverted > 0 {

@@ -169,6 +169,12 @@ func Build(original domain.Transaction, d Draft, accounts []domain.Account, txns
 	return Plan{Transaction: t, SyncDirectionOut: !original.IsTransfer() && resolved != want, UnclassifiesTransfer: original.IsTransfer() && !t.IsTransfer()}
 }
 
+// DirectionLocked reports whether the edited transaction's money-in/money-out
+// direction is fixed because it remains linked as a transfer leg.
+func DirectionLocked(original domain.Transaction, transferAccountID string) bool {
+	return original.IsTransfer() && strings.TrimSpace(transferAccountID) != ""
+}
+
 // MoveErrorKey selects the existing translation for an account move refusal.
 func MoveErrorKey(reason txnmove.Reason) string {
 	switch reason {

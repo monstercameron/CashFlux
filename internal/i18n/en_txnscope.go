@@ -29,7 +29,9 @@ var txnScopeKeys = Catalog{
 	"transactions.scopeMoved": "%s transferred between your accounts",
 	// The counterpart is not in THIS VIEW. It may exist outside the filter, so the
 	// wording describes the view rather than accusing the data of being broken.
-	"transactions.scopeUnpaired": "%d transfers are missing their other account",
+	"transactions.scopeUnpaired":          "%d transfers are missing their other account",
+	"transactions.scopeUnpairedOne":       "1 transfer is missing its other account",
+	"transactions.transferDirectionLocked": "Transfer direction stays fixed to keep both accounts balanced. To reverse it, remove the transfer link or record a new transfer.",
 
 	// The member lens, shown as its own chip rather than folded in with the page's
 	// filters — it comes from the top bar and its ✕ clears the top bar, not a filter.

@@ -454,6 +454,7 @@ var vSweepKeys = Catalog{
 	"contra.less":            "Show fewer",
 	"contra.dismiss":         "Dismiss",
 	"contra.restore":         "Bring back %d dismissed",
+	"contra.allDismissed":    "%d figure disagreements dismissed",
 	"contra.dismissedNotice": "Dismissed.",
 	"contra.restoredNotice":  "Brought back %d.",
 

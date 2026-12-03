@@ -24,9 +24,13 @@
 package contradict
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
@@ -85,6 +89,7 @@ type Finding struct {
 	// EntityKind / EntityID name what the contradiction is about, for a link.
 	EntityKind string
 	EntityID   string
+	EntityName string
 	// Left and Right are the two disagreeing claims, each a short phrase.
 	Left, Right string
 	// DeltaMinor is the size of the disagreement where it is a number, and
@@ -92,6 +97,8 @@ type Finding struct {
 	// measure" would read as "they agree", which is the opposite of the finding.
 	DeltaMinor int64
 	HasDelta   bool
+	// Currency names the currency of DeltaMinor when known; empty falls back to base.
+	Currency string
 }
 
 // Data is everything the checks read. It is one struct rather than six
@@ -141,53 +148,94 @@ func Check(d Data) []Finding {
 // nothing entered or left it. Both corrupt every total that spans the two
 // accounts, and neither is visible from either account on its own.
 func checkTransfers(d Data) []Finding {
-	// C686: this used to pair legs on the same CALENDAR DAY, with no amount check
-	// at all, taking the first row it found. internal/integrity paired the same
-	// rows on an exactly opposite AMOUNT with no date check. Two screens
-	// contradicting each other about the same two rows is worse than either rule
-	// alone: a transfer that left on Friday and landed on Monday was an error
-	// here and fine there, and a household ended up with dozens of "unmatched
-	// transfer" warnings it could not act on.
-	//
-	// Both now ask internal/transferpair, so there is one answer to the question.
+	acctByID := make(map[string]domain.Account, len(d.Accounts))
+	for _, a := range d.Accounts {
+		acctByID[a.ID] = a
+	}
+	acctLabel := func(id string) string {
+		if a, ok := acctByID[id]; ok && strings.TrimSpace(a.Name) != "" {
+			return a.Name
+		}
+		return "this account"
+	}
+	otherLabel := func(id string) string {
+		if a, ok := acctByID[id]; ok && strings.TrimSpace(a.Name) != "" {
+			return a.Name
+		}
+		return "the other one"
+	}
+	isOutgoing := func(t domain.Transaction) bool {
+		if a, ok := acctByID[t.AccountID]; ok {
+			conv, _ := reconcile.ConventionOf(a, a.OpeningBalance.Amount)
+			return reconcile.Stated(t.Amount.Amount, conv) < 0
+		}
+		return t.Amount.Amount < 0
+	}
+	dateSuffix := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return " on " + t.Format("2006-01-02")
+	}
+
 	var out []Finding
 	for _, t := range d.Transactions {
-		if !t.IsTransfer() || t.Amount.Amount >= 0 {
-			// Judge from the OUTGOING side only, so a matched pair is not reported
-			// twice under two keys.
+		if !t.IsTransfer() {
 			continue
 		}
-		// A DECLARED counterpart — a row on the named account pointing back at this
-		// one — settles the question before any matching runs, and it settles it
-		// regardless of amount. Two declared legs carrying different amounts is one
-		// leg having been edited and the other not, which is a real fault and a
-		// different one from a leg with nothing on the other side. Running the
-		// amount-matching first would report "nothing arrived in the other account"
-		// when something did arrive, for the wrong amount.
 		if partner, ok := transferpair.Declared(t, d.Transactions); ok {
-			if net := t.Amount.Amount + partner.Amount.Amount; net != 0 {
+			// Deduplicate declared pairs by canonical ID order so a pair emits
+			// at most one finding regardless of leg signs or currencies.
+			if t.ID > partner.ID {
+				continue
+			}
+			if t.Amount.Currency == partner.Amount.Currency {
+				net, balanced, known := transferpair.NetStated(t, partner, d.Accounts)
+				if !known && len(d.Accounts) == 0 {
+					if sum, err := money.Add(t.Amount.Amount, partner.Amount.Amount); err == nil {
+						net, balanced, known = sum, sum == 0, true
+					}
+				}
+				if known && !balanced {
+					out = append(out, Finding{
+						Kind: KindTransferLegsDisagree, Severity: SeverityCritical,
+						Key:        string(KindTransferLegsDisagree) + ":" + t.ID,
+						EntityKind: "transaction", EntityID: t.ID, EntityName: acctLabel(t.AccountID),
+						Left:       fmt.Sprintf("transfer in %s%s moved one amount", acctLabel(t.AccountID), dateSuffix(t.Date)),
+						Right:      fmt.Sprintf("the matching leg in %s moved another", otherLabel(t.TransferAccountID)),
+						DeltaMinor: net, HasDelta: true, Currency: t.Amount.Currency,
+					})
+				}
+			} else if opposite, known := transferpair.DirectionsOpposite(t, partner, d.Accounts); known && !opposite {
+				// Cross-currency legs cannot be added directly without an FX rate,
+				// so report only a same-direction sign error without a bogus delta.
 				out = append(out, Finding{
 					Kind: KindTransferLegsDisagree, Severity: SeverityCritical,
 					Key:        string(KindTransferLegsDisagree) + ":" + t.ID,
-					EntityKind: "transaction", EntityID: t.ID,
-					Left:       "this leg moved one amount",
-					Right:      "the matching leg moved another",
-					DeltaMinor: net, HasDelta: true,
+					EntityKind: "transaction", EntityID: t.ID, EntityName: acctLabel(t.AccountID),
+					Left:       fmt.Sprintf("transfer in %s%s moved in the same direction", acctLabel(t.AccountID), dateSuffix(t.Date)),
+					Right:      fmt.Sprintf("the matching leg in %s did not offset it", otherLabel(t.TransferAccountID)),
 				})
 			}
 			continue
 		}
-		// No declared counterpart, so fall back to matching. A match here is exactly
-		// opposite by construction, so it cannot produce a legs-disagree finding —
-		// only the absence of one matters.
+		// No declared counterpart: fall back to matching for both outgoing and incoming legs.
 		if transferpair.For(t, d.Transactions, d.Accounts).Confidence == transferpair.Unmatched {
+			mag, err := money.Abs(t.Amount.Amount)
+			hasDelta := err == nil
+			left := fmt.Sprintf("money left %s%s", acctLabel(t.AccountID), dateSuffix(t.Date))
+			right := fmt.Sprintf("nothing arrived in %s", otherLabel(t.TransferAccountID))
+			if !isOutgoing(t) {
+				left = fmt.Sprintf("money arrived in %s%s", acctLabel(t.AccountID), dateSuffix(t.Date))
+				right = fmt.Sprintf("nothing left %s", otherLabel(t.TransferAccountID))
+			}
 			out = append(out, Finding{
 				Kind: KindOneSidedTransfer, Severity: SeverityCritical,
 				Key:        string(KindOneSidedTransfer) + ":" + t.ID,
-				EntityKind: "transaction", EntityID: t.ID,
-				Left:       "money left this account",
-				Right:      "nothing arrived in the other one",
-				DeltaMinor: -t.Amount.Amount, HasDelta: true,
+				EntityKind: "transaction", EntityID: t.ID, EntityName: acctLabel(t.AccountID),
+				Left:       left,
+				Right:      right,
+				DeltaMinor: mag, HasDelta: hasDelta, Currency: t.Amount.Currency,
 			})
 		}
 	}
@@ -224,13 +272,17 @@ func checkHoldings(d Data) []Finding {
 		if abs64(delta) <= HoldingsTolerance {
 			continue
 		}
+		left := "the positions in this account total one amount"
+		if strings.TrimSpace(a.Name) != "" {
+			left = fmt.Sprintf("the positions in %s total one amount", a.Name)
+		}
 		out = append(out, Finding{
 			Kind: KindHoldingsVsBalance, Severity: SeverityCritical,
 			Key:        string(KindHoldingsVsBalance) + ":" + a.ID,
-			EntityKind: "account", EntityID: a.ID,
-			Left:       "the positions in this account total one amount",
+			EntityKind: "account", EntityID: a.ID, EntityName: a.Name,
+			Left:       left,
 			Right:      "its balance says another",
-			DeltaMinor: delta, HasDelta: true,
+			DeltaMinor: delta, HasDelta: true, Currency: a.Currency,
 		})
 	}
 	return out

@@ -1,3 +1,12 @@
+## 2026-12-02 — Transfers, cross-currency, and discrepancy UX (#38, #40, #41, #42, #45, #46, #54, #55, #59)
+
+- #41: Set `LiabilitySign: domain.LiabilityNegativeOwed` on `Travel Card (EUR)` in `internal/store/sample.go` so cross-currency payments reduce debt (`InflowSign() == +1`) instead of increasing it. (PR #78 was invalid/non-compiling and replaced cleanly.)
+- #42: Added `txnform.DirectionLocked` and intercepted opposite-direction clicks on linked transfers in `txnEditDirection` with `transactions.transferDirectionLocked`.
+- #45 & #54: Refactored `contradict.checkTransfers` to deduplicate declared pairs via `t.ID > partner.ID`, use `transferpair.NetStated` / `DirectionsOpposite` (never adding amounts across currencies), detect both outgoing and incoming unmatched legs, and attach `Currency` + account/date context to findings. (PR #77 was invalid/non-compiling and replaced cleanly.)
+- #38, #40, #46: Included account names in `checkHoldings`, converted `contradictionRow` to a hook-safe `MapKeyed` component (`contradictionRowItem`), wired "Go look" to deep-link `/investments` (`invest-acct-<id>`), `/accounts` (`acct-row-<id>`), and `/transactions` (filtering to account/date, table mode, and focusing the row), and kept a compact restore bar when all scoped discrepancies are dismissed.
+- #55: Added singular `transactions.scopeUnpairedOne` in `en_txnscope.go`, `txntable.CountFacts`, and `txntoolbar.SummaryFacts`.
+- #59: Added `transferpair.Unpaired` and surfaced missing-counterpart transfer legs in `TransferReviewBody` with an "Open transaction" action.
+
 ## 2026-12-02 — Split transaction reconciliation, attribution, and UX (#65, #67, #68, #69, #70)
 
 - #65: Added `txnform.SplitTarget` and staged `Draft.Splits`/`SplitsEdited` so the split editor validates against the live edited amount and saves both amount and splits atomically.
