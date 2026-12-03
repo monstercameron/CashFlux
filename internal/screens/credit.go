@@ -63,9 +63,9 @@ func creditHistoryNode(trend credithealth.UtilizationHistory) ui.Node {
 		return Fragment()
 	}
 	if trend.Err == nil && !trend.Ready {
-		return P(css.Class("t-caption", tw.TextFaint), Style(map[string]string{"margin-top": "0.5rem"}), uistate.T("credit.trendNoHistory"))
+		return P(css.Class("t-caption", tw.TextFaint), Style(map[string]string{"margin-top": "var(--space-2)"}), uistate.T("credit.trendNoHistory"))
 	}
-	rows := []any{css.Class(tw.Flex, tw.FlexCol, tw.Gap1), Style(map[string]string{"margin-top": "0.5rem"}), Attr("data-testid", "credit-history"),
+	rows := []any{css.Class(tw.Flex, tw.FlexCol, tw.Gap1), Style(map[string]string{"margin-top": "var(--space-2)"}), Attr("data-testid", "credit-history"),
 		P(css.Class("t-caption", tw.TextDim), uistate.T("credit.trendTitle")),
 		P(css.Class("t-caption", tw.TextFaint), Attr("data-testid", "credit-history-basis"), uistate.T("credit.historyBasis"))}
 	if trend.Err != nil {
@@ -83,8 +83,8 @@ func creditHistoryNode(trend credithealth.UtilizationHistory) ui.Node {
 			return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2), Attr("data-testid", "credit-history-point-"+point.ID), date, Span(css.Class("t-caption", tw.TextDim), Attr("data-testid", "credit-history-gap-"+point.ID), uistate.T("credit.historyPointUnavailable")))
 		}
 		return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2), Attr("data-testid", "credit-history-point-"+point.ID), date,
-			Div(css.Class("util-trend-track"), Style(map[string]string{"flex": "1", "background": "var(--border)", "border-radius": "2px", "height": "6px", "overflow": "hidden"}),
-				Div(css.Class(creditUtilBarTone(point.Band), "util-trend-bar"), Attr("data-testid", "credit-history-bar-"+point.ID), Style(map[string]string{"width": fmt.Sprintf("%d%%", point.FillPercent), "height": "100%", "border-radius": "2px"}))),
+			Div(css.Class("util-trend-track"), Style(map[string]string{"flex": "1", "background": "var(--border)", "border-radius": "var(--radius-sm)", "height": "6px", "overflow": "hidden"}),
+				Div(css.Class(creditUtilBarTone(point.Band), "util-trend-bar"), Attr("data-testid", "credit-history-bar-"+point.ID), Style(map[string]string{"width": fmt.Sprintf("%d%%", point.FillPercent), "height": "100%", "border-radius": "var(--radius-sm)"}))),
 			Span(css.Class("t-caption", tw.TextFaint), Style(map[string]string{"min-width": "2.5rem", "text-align": "right"}), fmt.Sprintf("%d%%", point.UtilPct)))
 	}))
 	return Div(rows...)

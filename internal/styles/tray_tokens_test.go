@@ -9,13 +9,14 @@ import (
 
 func TestPopoverTrayTokensRegistered(t *testing.T) {
 	resetSheet()
+	registerLayoutTokens()
 	registerUIComponents()
 	cssOut := Build()
 	for _, want := range []string{
 		"--tray-width:23rem;",
 		"--tray-max-h:29rem;",
-		"--tray-radius:var(--radius-xl);",
-		"--tray-pad:0.85rem;",
+		"--tray-radius:var(--radius-lg);",
+		"--tray-pad:var(--space-3);",
 		".cf-tray{",
 		".cf-tray-head{",
 		".cf-tray-body{",

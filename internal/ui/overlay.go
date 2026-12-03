@@ -184,7 +184,7 @@ var overlaySurfaceRules = []css.Rule{
 	css.Raw("box-sizing", "border-box"),
 	css.Raw("color", "var(--text)"),
 	css.Raw("background", "var(--bg-elev)"),
-	css.Raw("border", "1px solid var(--border)"),
+	css.Raw("border", "var(--border-hairline)"),
 	css.Raw("border-radius", "var(--radius-lg)"),
 	css.Raw("box-shadow", "var(--wonder-shadow)"),
 	css.Raw("display", "flex"),
@@ -242,7 +242,7 @@ var overlayTitleRules = []css.Rule{
 	css.Raw("flex", "none"),
 	css.Raw("margin", "0"),
 	css.Raw("padding", "var(--space-4) var(--space-5)"),
-	css.Raw("border-bottom", "1px solid var(--border)"),
+	css.Raw("border-bottom", "var(--border-hairline)"),
 	css.Raw("font", "inherit"),
 	css.Raw("font-size", "var(--font-size-xl)"),
 	css.Raw("font-weight", "var(--font-weight-semibold)"),
@@ -262,7 +262,7 @@ var overlayFooterRules = []css.Rule{
 	css.Raw("justify-content", "flex-end"),
 	css.Raw("gap", "var(--space-2)"),
 	css.Raw("padding", "var(--space-4) var(--space-5)"),
-	css.Raw("border-top", "1px solid var(--border)"),
+	css.Raw("border-top", "var(--border-hairline)"),
 }
 
 var overlayVisuallyHiddenRules = []css.Rule{
@@ -270,7 +270,7 @@ var overlayVisuallyHiddenRules = []css.Rule{
 	css.Raw("width", "1px"),
 	css.Raw("height", "1px"),
 	css.Raw("padding", "0"),
-	css.Raw("margin", "-1px"),
+	css.Raw("margin", "calc(var(--space-1) * -1)"),
 	css.Raw("overflow", "hidden"),
 	css.Raw("clip", "rect(0, 0, 0, 0)"),
 	css.Raw("white-space", "nowrap"),

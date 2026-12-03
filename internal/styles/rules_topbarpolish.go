@@ -25,9 +25,9 @@ func registerTopbarPolish() {
 		prop("backdrop-filter", "blur(12px)"),
 		prop("-webkit-backdrop-filter", "blur(12px)"),
 		borderBottom(hair),
-		padding("0.55rem var(--gap-panel)"),
+		padding("var(--space-2) var(--gap-panel)"),
 		minHeight("58px"),
-		gap("0.65rem"),
+		gap("var(--space-3)"),
 	)
 
 	// --- Left Zone: Ghost Menu Toggle + Crisp Title -----------------------------
@@ -60,7 +60,7 @@ func registerTopbarPolish() {
 
 	// --- Context Zone: Period Stepper & Status Chips ----------------------------
 	rule(".topbar .tb-context",
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".topbar .tb-context .period-pill, .topbar .tb-context .reso-control",
 		borderRadius("var(--radius-pill)"),
@@ -72,9 +72,9 @@ func registerTopbarPolish() {
 	rule(".topbar .tb-actions",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		marginLeft("auto"),
-		paddingLeft("0.55rem"),
+		paddingLeft("var(--space-2)"),
 		borderLeft("none"),
 	)
 	// Calm ghost treatment for secondary icon tools so they never compete with + Add.
@@ -144,7 +144,7 @@ func registerTopbarPolish() {
 		right("2px"),
 		minWidth("16px"),
 		height("16px"),
-		padding("0 4px"),
+		padding("0 var(--space-1)"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--danger)"),
 		color("var(--bg-base)"),
@@ -159,15 +159,15 @@ func registerTopbarPolish() {
 	// --- Tokenized Topbar Popovers (+ Add, ⋯ More) ------------------------------
 	// Notification tray uses the shared .cf-tray component styles from rules_uicomponents.go.
 	rule(".topbar .add-menu",
-		borderRadius("var(--radius-xl)"),
-		border("1px solid var(--border)"),
+		borderRadius("var(--radius-lg)"),
+		border("var(--border-hairline)"),
 		background("var(--bg-card)"),
 		boxShadow("0 12px 32px color-mix(in srgb, var(--bg) 55%, transparent)"),
-		padding("0.45rem"),
+		padding("var(--space-2)"),
 	)
 	rule(".topbar .add-menu .add-item",
 		width("100%"),
-		padding("0.5rem 0.65rem"),
+		padding("var(--space-2) var(--space-3)"),
 		borderRadius("var(--radius-md)"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
@@ -177,8 +177,8 @@ func registerTopbarPolish() {
 		background("color-mix(in srgb, var(--accent) 10%, var(--bg-elev))"),
 	)
 	rule(".topbar .add-menu .add-menu-section",
-		padding("0.45rem 0.65rem 0.2rem"),
-		marginTop("0.25rem"),
+		padding("var(--space-2) var(--space-3) var(--space-1)"),
+		marginTop("var(--space-1)"),
 		borderTop(hair),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -187,13 +187,13 @@ func registerTopbarPolish() {
 		color("var(--text-faint)"),
 	)
 	rule(".topbar .tb-more-quick-wrap",
-		padding("0.25rem 0.35rem 0.4rem"),
-		marginBottom("0.25rem"),
+		padding("var(--space-1) var(--space-2) var(--space-2)"),
+		marginBottom("var(--space-1)"),
 		borderBottom(hair),
 	)
 	rule(".topbar .tb-more-quick-label",
 		display("block"),
-		padding("0 0.3rem 0.25rem"),
+		padding("0 var(--space-1) var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
@@ -203,13 +203,13 @@ func registerTopbarPolish() {
 
 	// --- Responsive & Reduced Motion --------------------------------------------
 	ruleMedia("(max-width: 640px)", ".topbar",
-		padding("0.45rem var(--gap-item)"),
+		padding("var(--space-2) var(--gap-item)"),
 		minHeight("52px"),
 	)
 	ruleMedia("(max-width: 640px)", ".topbar .tb-actions",
 		borderLeft("none"),
 		paddingLeft("0"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".topbar .tb-menu, .topbar .tb-actions .btn-tool, .topbar .add-menu .add-item",
 		transition("none"),

@@ -704,7 +704,7 @@ func rhyReviewCand(props rhyReviewCandProps) ui.Node {
 	sig := rhySlug(recurdiscover.Signature(c.Payee))
 	var plusNote ui.Node = Fragment()
 	if props.IsPlus {
-		plusNote = Span(css.Class("rhy-cand-reason"), Style(map[string]string{"margin-left": "0.4rem"}), props.Note)
+		plusNote = Span(css.Class("rhy-cand-reason"), Style(map[string]string{"margin-left": "var(--space-2)"}), props.Note)
 	}
 	evLabel := uistate.T("rhythm.seeEvidence")
 	if show.Get() {

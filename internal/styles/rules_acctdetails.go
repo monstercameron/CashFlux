@@ -23,11 +23,11 @@ func registerAcctDetails() {
 	rule(".acct-row-details",
 		display("grid"),
 		gridTemplateColumns("minmax(0, 1.6fr) minmax(0, 1fr)"),
-		gap("1.25rem 2.5rem"),
+		gap("var(--space-5) var(--space-6)"),
 		alignItems("start"),
-		marginTop("0.75rem"),
-		paddingTop("1rem"),
-		borderTop("1px solid var(--border-subtle)"),
+		marginTop("var(--space-3)"),
+		paddingTop("var(--space-4)"),
+		borderTop("var(--border-subtle-line)"),
 		minWidth("0"),
 	)
 	ruleMedia("(max-width: 760px)", ".acct-row-details",
@@ -43,17 +43,17 @@ func registerAcctDetails() {
 		gridColumn("1 / -1"),
 		display("grid"),
 		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
-		gap("0.75rem 2rem"),
+		gap("var(--space-3) var(--space-6)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	ruleMedia("(max-width: 760px)", ".acct-flow",
 		gridTemplateColumns("repeat(auto-fit, minmax(9rem, 1fr))"),
-		gap("0.75rem 1rem"),
+		gap("var(--space-3) var(--space-4)"),
 	)
 	rule(".acct-fig",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 	)
 	rule(".acct-fig-label",
@@ -70,7 +70,7 @@ func registerAcctDetails() {
 	rule(".acct-panel-chart, .acct-panel-side",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.9rem"),
+		gap("var(--space-4)"),
 		minWidth("0"),
 	)
 	// The projection sits under the history chart as a continuation, so it drops its own divider.
@@ -87,7 +87,7 @@ func registerAcctDetails() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.75rem 1.5rem"),
+		gap("var(--space-3) var(--space-5)"),
 		minWidth("0"),
 	)
 	rule(".acct-panel-footer .acct-set-institution",
@@ -103,7 +103,7 @@ func registerAcctDetails() {
 	rule(".acct-spark-fig",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".acct-spark-fig .acct-spark",
 		flexShrink("0"),
@@ -120,7 +120,7 @@ func registerAcctDetails() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.35rem 0.75rem"),
+		gap("var(--space-2) var(--space-3)"),
 		minWidth("0"),
 	)
 	rule(".acct-proj > .acct-proj-drivers",
@@ -139,7 +139,7 @@ func registerAcctDetails() {
 	)
 	// The editor's collapsed "Details" disclosure keeps a gap above and below.
 	rule(".acct-edit-fold",
-		margin("0.6rem 0"),
+		margin("var(--space-3) 0"),
 	)
 
 	// The services list (subscriptions on the Accounts page): the monthly total above the rows,
@@ -147,7 +147,7 @@ func registerAcctDetails() {
 	rule(".acct-services",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 	rule(".acct-services-total",
@@ -161,7 +161,7 @@ func registerAcctDetails() {
 		display("inline-block"),
 		width("8px"),
 		height("8px"),
-		borderRadius("50%"),
+		borderRadius("var(--radius-pill)"),
 		background("var(--inst-color)"),
 		flexShrink("0"),
 	)
@@ -177,46 +177,46 @@ func registerAcctDetails() {
 
 	// Hint and caption lines in the account forms keep a fixed gap to what they sit against.
 	rule(".t-caption.acct-gap-below, .budget-sub.acct-gap-below",
-		margin("0 0 0.5rem"),
+		margin("0 0 var(--space-2)"),
 	)
 	rule(".t-caption.acct-hint-roomy",
-		margin("0 0 0.75rem"),
+		margin("0 0 var(--space-3)"),
 	)
 	rule(".t-caption.acct-hint-tuck",
-		margin("-0.35rem 0 0"),
+		margin("calc(var(--space-2) * -1) 0 0"),
 	)
 	rule(".t-caption.acct-hint-label",
-		margin("0.5rem 0 0"),
+		margin("var(--space-2) 0 0"),
 	)
 	rule(".t-caption.acct-docs-empty",
-		margin("0.35rem 0"),
+		margin("var(--space-2) 0"),
 	)
 	rule(".t-caption.acct-docs-hint",
-		margin("0.25rem 0 0"),
+		margin("var(--space-1) 0 0"),
 	)
 	// A block that follows another in the reconcile panel drops a little below it.
 	rule(".acct-block-above",
-		margin("0.75rem 0 0 0"),
+		margin("var(--space-3) 0 0 0"),
 	)
 
 	// The liquidity line: buckets in a wrapping row.
 	rule(".t-caption.acct-liquidity",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.25rem 1rem"),
+		gap("var(--space-1) var(--space-4)"),
 	)
 
 	// The ownership split editor: a member name beside a percentage field and its suffix.
 	rule(".form-grid.acct-share-row",
 		gridTemplateColumns("1fr auto"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".labeled-field.acct-share-field",
 		display("flex"),
 		flexDirection("row"),
 		alignItems("center"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".labeled-field .field.acct-share-input",
 		width("5rem"),
@@ -227,15 +227,15 @@ func registerAcctDetails() {
 	rule(".acct-bal-strip",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.4rem 1.25rem"),
-		padding("0.5rem 0.65rem"),
-		border("1px solid var(--border)"),
-		borderRadius("8px"),
-		margin("0 0 0.6rem"),
+		gap("var(--space-2) var(--space-5)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-md)"),
+		margin("0 0 var(--space-3)"),
 	)
 	rule(".acct-bal-stat",
 		display("grid"),
-		gap("0.1rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".acct-bal-prov",
 		flex("1 1 100%"),
@@ -245,27 +245,27 @@ func registerAcctDetails() {
 	rule(".acct-recon-actions",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".acct-recon-hist-head",
 		display("flex"),
 		justifyContent("space-between"),
 		alignItems("baseline"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".row.acct-recon-hist-row",
 		display("flex"),
 		justifyContent("space-between"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 	)
 
 	// The stacked label-over-control field used by the account forms: a tighter gap than the
 	// base .labeled-field. The group variant is a fieldset with no frame, padding or margin.
 	rule(".labeled-field.labeled-field-tight",
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".labeled-field.labeled-group",
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		borderStyle("none"),
 		margin("0"),
 		padding("0"),

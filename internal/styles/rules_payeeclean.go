@@ -9,15 +9,15 @@ func registerPayeeCleanSurface() {
 	rule(".pclean",
 		display("flex"),
 		flexDirection("column"),
-		gap("1rem"),
-		padding("1.25rem"),
+		gap("var(--space-4)"),
+		padding("var(--space-5)"),
 	)
 	// The raw descriptor, shown as a quiet monospace-ish chip so it's clearly "the
 	// literal string on the transaction," distinct from the editable clean name.
 	rule(".pclean-raw-val",
-		marginTop("0.25rem"),
-		padding("0.5rem 0.7rem"),
-		border("1px solid var(--border)"),
+		marginTop("var(--space-1)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 45%, transparent)"),
 		color("var(--text)"),
@@ -36,8 +36,8 @@ func registerPayeeCleanSurface() {
 	)
 	// Footer sits below a hairline, actions right-aligned.
 	rule(".pclean-foot",
-		marginTop("0.25rem"),
-		paddingTop("0.85rem"),
+		marginTop("var(--space-1)"),
+		paddingTop("var(--space-4)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
 	)
 
@@ -48,12 +48,12 @@ func registerPayeeCleanSurface() {
 	rule(".pclean-history",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".pclean-history-list",
 		display("flex"),
 		flexDirection("column"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		overflow("hidden"),
 	)
@@ -61,8 +61,8 @@ func registerPayeeCleanSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.6rem"),
-		padding("0.4rem 0.6rem"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) var(--space-3)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
 		fontSize("var(--font-size-md)"),
 	)

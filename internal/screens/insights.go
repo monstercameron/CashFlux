@@ -3696,7 +3696,7 @@ func SmartAnomalyGroupRow(p smartAnomalyGroupRowProps) ui.Node {
 				OnClick: func() { p.OnNavigate(capturedRoute) },
 			}))
 		}
-		body = Div(css.Class("insight-list"), Style(map[string]string{"margin-left": "1.5rem"}), rows)
+		body = Div(css.Class("insight-list"), Style(map[string]string{"margin-left": "var(--space-5)"}), rows)
 	}
 
 	return Div(css.Class(tw.FlexCol), Attr("data-testid", "flag-group"), Attr("data-feature", p.Run.Feature),

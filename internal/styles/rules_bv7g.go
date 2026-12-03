@@ -20,12 +20,12 @@ func registerBV7G() {
 	)
 	rule(".mc-leftovers",
 		display("grid"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".mc-leftover-head, .mc-leftover-row",
 		display("grid"),
 		gridTemplateColumns("minmax(8rem, 1.4fr) minmax(5rem, 0.7fr) minmax(8rem, 1fr) minmax(9rem, 1.2fr)"),
-		prop("column-gap", "0.8rem"),
+		prop("column-gap", "var(--space-3)"),
 		alignItems("center"),
 	)
 	rule(".mc-leftover-head",
@@ -33,7 +33,7 @@ func registerBV7G() {
 		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".mc-leftover-row",
-		padding("0.45rem 0"),
+		padding("var(--space-2) 0"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 	)
 	rule(".mc-leftover-amount, .mc-leftover-monthly",
@@ -42,8 +42,8 @@ func registerBV7G() {
 	)
 	rule(".budget-edit .budget-edit-row",
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		prop("column-gap", "1rem"),
-		rowGap("0.8rem"),
+		prop("column-gap", "var(--space-4)"),
+		rowGap("var(--space-3)"),
 		alignItems("start"),
 	)
 	rule(".budget-edit [data-testid='budget-edit-method-hint']",

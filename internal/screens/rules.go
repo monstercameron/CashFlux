@@ -810,10 +810,10 @@ func RuleRow(props ruleRowProps) ui.Node {
 		const sample = 8
 		lines, total := props.PreviewMatches(sample)
 		kids := []any{css.Class("rule-matches"), Attr("data-testid", "rule-matches-list-"+r.ID),
-			Style(map[string]string{"margin": "0 0 0.5rem 2.25rem", "display": "grid", "gap": "0.2rem"})}
+			Style(map[string]string{"margin": "0 0 var(--space-2) var(--space-6)", "display": "grid", "gap": "var(--space-1)"})}
 		for _, l := range lines {
 			kids = append(kids, Div(css.Class("t-caption"),
-				Style(map[string]string{"display": "flex", "gap": "1rem"}),
+				Style(map[string]string{"display": "flex", "gap": "var(--space-4)"}),
 				Span(css.Class(tw.TextDim), l.Date),
 				Span(Style(map[string]string{"flex": "1 1 auto", "min-width": "0", "overflow": "hidden", "text-overflow": "ellipsis", "white-space": "nowrap"}), l.Desc),
 				Span(l.Amount)))

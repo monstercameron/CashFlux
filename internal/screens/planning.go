@@ -588,7 +588,7 @@ func Planning() ui.Node {
 		ui.CreateElement(retirementTile, base)}
 	if showFormulas.Get() {
 		tiles = append(tiles, planTile("plan-formula", Fragment(
-			P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("planning.formulaHint")),
+			P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("planning.formulaHint")),
 			ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("planning.metricsTitle"), ShowSaved: true}),
 		)))
 	}

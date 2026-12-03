@@ -13,10 +13,10 @@ func registerUxbatch4() {
 	rule(".tb-more-quick-wrap",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.25rem"),
-		prop("padding", "0.15rem 0.6rem 0.45rem"),
-		prop("border-bottom", "1px solid var(--border-subtle)"),
-		prop("margin-bottom", "0.25rem"),
+		prop("gap", "var(--space-1)"),
+		prop("padding", "var(--space-1) var(--space-3) var(--space-2)"),
+		prop("border-bottom", "var(--border-subtle-line)"),
+		prop("margin-bottom", "var(--space-1)"),
 	)
 	rule(".tb-more-quick-label",
 		prop("letter-spacing", "0.05em"),
@@ -59,7 +59,7 @@ func registerUxbatch4() {
 	// extra bottom clearance so end content always clears the bubble. Gated on the
 	// bubble's presence via :has(), so production (no bubble) keeps its lean padding.
 	rule("body:has(#gwc-status-icon) main.cf-scroll",
-		prop("padding-bottom", "9.5rem"),
+		prop("padding-bottom", "var(--space-8)"),
 	)
 
 	// Settings → Alerts → Quiet hours (task #7): the "From"/"Until" rows reused the
@@ -69,7 +69,7 @@ func registerUxbatch4() {
 	// size to its content — matching the calm rhythm of the other settings rows.
 	rule("[data-testid=\"settings-quiet-hours\"] .toggle-row",
 		prop("justify-content", "flex-start"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule("[data-testid=\"settings-quiet-hours\"] .toggle-row > span",
 		prop("flex", "none"),
@@ -93,7 +93,7 @@ func registerUxbatch4() {
 		prop("scrollbar-gutter", "stable"),
 	)
 	rule(".rail-nav + *",
-		prop("border-top", "1px solid var(--border-subtle)"),
+		prop("border-top", "var(--border-subtle-line)"),
 	)
 
 	// The Budget-settings popover's method select truncated its own value
@@ -113,8 +113,8 @@ func registerUxbatch4() {
 	// rule still applies because the row keeps its `toggle-row` class.
 	rule(".toggle-row.alert-thresh-row",
 		prop("justify-content", "flex-start"),
-		prop("gap", "0.6rem"),
-		prop("padding", "0.1rem 0 0.55rem 1.5rem"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-1) 0 var(--space-2) var(--space-5)"),
 		prop("border-bottom", "none"),
 		prop("font-size", "var(--font-size-md)"),
 	)

@@ -79,77 +79,77 @@ var (
 	Z30      = raw("z-index", "30")
 )
 
-// --- flex/grid gap (n×0.25rem) ------------------------------------------------
+// --- flex/grid gap (canonical --space-* scale) --------------------------------
 var (
-	Gap05 = css.Gap(css.Rem(0.125))
-	Gap1  = css.Gap(css.Rem(0.25))
-	Gap15 = css.Gap(css.Rem(0.375))
-	Gap2  = css.Gap(css.Rem(0.5))
-	Gap25 = css.Gap(css.Rem(0.625))
-	Gap3  = css.Gap(css.Rem(0.75))
-	Gap4  = css.Gap(css.Rem(1))
-	Gap5  = css.Gap(css.Rem(1.25))
+	Gap05 = raw("gap", "var(--space-1)")
+	Gap1  = raw("gap", "var(--space-1)")
+	Gap15 = raw("gap", "var(--space-2)")
+	Gap2  = raw("gap", "var(--space-2)")
+	Gap25 = raw("gap", "var(--space-3)")
+	Gap3  = raw("gap", "var(--space-3)")
+	Gap4  = raw("gap", "var(--space-4)")
+	Gap5  = raw("gap", "var(--space-5)")
 
-	GapX4 = raw("column-gap", "1rem")
-	GapX7 = raw("column-gap", "1.75rem")
-	GapY1 = raw("row-gap", "0.25rem")
+	GapX4 = raw("column-gap", "var(--space-4)")
+	GapX7 = raw("column-gap", "var(--space-6)")
+	GapY1 = raw("row-gap", "var(--space-1)")
 )
 
 // --- space-y (margin-top on every non-first child) ----------------------------
 var (
-	SpaceY15 = css.Child(css.Sel("* + *"), raw("margin-top", "0.375rem"))
-	SpaceY25 = css.Child(css.Sel("* + *"), raw("margin-top", "0.625rem"))
-	SpaceY4  = css.Child(css.Sel("* + *"), raw("margin-top", "1rem"))
+	SpaceY15 = css.Child(css.Sel("* + *"), raw("margin-top", "var(--space-2)"))
+	SpaceY25 = css.Child(css.Sel("* + *"), raw("margin-top", "var(--space-3)"))
+	SpaceY4  = css.Child(css.Sel("* + *"), raw("margin-top", "var(--space-4)"))
 )
 
-// --- margin -------------------------------------------------------------------
+// --- margin (canonical --space-* scale) ---------------------------------------
 var (
-	MlN1   = raw("margin-left", "-0.25rem")
-	M3     = css.Margin(css.Rem(0.75))
+	MlN1   = raw("margin-left", "calc(var(--space-1) * -1)")
+	M3     = raw("margin", "var(--space-3)")
 	MAuto  = css.Margin(css.Auto)
-	Mb1    = raw("margin-bottom", "0.25rem")
-	Mb2    = raw("margin-bottom", "0.5rem")
-	Mb3    = raw("margin-bottom", "0.75rem")
+	Mb1    = raw("margin-bottom", "var(--space-1)")
+	Mb2    = raw("margin-bottom", "var(--space-2)")
+	Mb3    = raw("margin-bottom", "var(--space-3)")
 	MlAuto = raw("margin-left", "auto")
-	Mr2    = raw("margin-right", "0.5rem")
-	Mt05   = raw("margin-top", "0.125rem")
-	Mt1    = raw("margin-top", "0.25rem")
-	Mt15   = raw("margin-top", "0.375rem")
-	Mt2    = raw("margin-top", "0.5rem")
-	Mt3    = raw("margin-top", "0.75rem")
-	Mt5    = raw("margin-top", "1.25rem")
-	Mt045  = raw("margin-top", "0.45rem")
+	Mr2    = raw("margin-right", "var(--space-2)")
+	Mt05   = raw("margin-top", "var(--space-1)")
+	Mt1    = raw("margin-top", "var(--space-1)")
+	Mt15   = raw("margin-top", "var(--space-2)")
+	Mt2    = raw("margin-top", "var(--space-2)")
+	Mt3    = raw("margin-top", "var(--space-3)")
+	Mt5    = raw("margin-top", "var(--space-5)")
+	Mt045  = raw("margin-top", "var(--space-2)")
 	MtAuto = raw("margin-top", "auto")
-	Mx3    = css.MarginX(css.Rem(0.75))
+	Mx3    = css.MarginX(css.Length("var(--space-3)"))
 	MxAuto = css.MarginX(css.Auto)
-	My2    = css.MarginY(css.Rem(0.5))
+	My2    = css.MarginY(css.Length("var(--space-2)"))
 )
 
-// --- padding ------------------------------------------------------------------
+// --- padding (canonical --space-* scale) --------------------------------------
 var (
-	P1    = css.Padding(css.Rem(0.25))
-	P3    = css.Padding(css.Rem(0.75))
-	P10px = css.Padding(css.Px(10))
-	Pb1   = raw("padding-bottom", "0.25rem")
-	Pb2   = raw("padding-bottom", "0.5rem")
-	Pr1   = raw("padding-right", "0.25rem")
-	Pr3   = raw("padding-right", "0.75rem")
-	Pt15  = raw("padding-top", "0.375rem")
-	Pt2   = raw("padding-top", "0.5rem")
-	Pt3   = raw("padding-top", "0.75rem")
-	Pt4   = raw("padding-top", "1rem")
-	Px1   = css.PaddingX(css.Rem(0.25))
-	Px15  = css.PaddingX(css.Rem(0.375))
-	Px2   = css.PaddingX(css.Rem(0.5))
-	Px3   = css.PaddingX(css.Rem(0.75))
-	Px35  = css.PaddingX(css.Rem(0.875))
-	Px5   = css.PaddingX(css.Rem(1.25))
-	Px6   = css.PaddingX(css.Rem(1.5))
-	Py05  = css.PaddingY(css.Rem(0.125))
-	Py1   = css.PaddingY(css.Rem(0.25))
-	Py15  = css.PaddingY(css.Rem(0.375))
-	Py2   = css.PaddingY(css.Rem(0.5))
-	Py25  = css.PaddingY(css.Rem(0.625))
+	P1    = raw("padding", "var(--space-1)")
+	P3    = raw("padding", "var(--space-3)")
+	P10px = raw("padding", "var(--space-3)")
+	Pb1   = raw("padding-bottom", "var(--space-1)")
+	Pb2   = raw("padding-bottom", "var(--space-2)")
+	Pr1   = raw("padding-right", "var(--space-1)")
+	Pr3   = raw("padding-right", "var(--space-3)")
+	Pt15  = raw("padding-top", "var(--space-2)")
+	Pt2   = raw("padding-top", "var(--space-2)")
+	Pt3   = raw("padding-top", "var(--space-3)")
+	Pt4   = raw("padding-top", "var(--space-4)")
+	Px1   = css.PaddingX(css.Length("var(--space-1)"))
+	Px15  = css.PaddingX(css.Length("var(--space-2)"))
+	Px2   = css.PaddingX(css.Length("var(--space-2)"))
+	Px3   = css.PaddingX(css.Length("var(--space-3)"))
+	Px35  = css.PaddingX(css.Length("var(--space-4)"))
+	Px5   = css.PaddingX(css.Length("var(--space-5)"))
+	Px6   = css.PaddingX(css.Length("var(--space-5)"))
+	Py05  = css.PaddingY(css.Length("var(--space-1)"))
+	Py1   = css.PaddingY(css.Length("var(--space-1)"))
+	Py15  = css.PaddingY(css.Length("var(--space-2)"))
+	Py2   = css.PaddingY(css.Length("var(--space-2)"))
+	Py25  = css.PaddingY(css.Length("var(--space-3)"))
 )
 
 // --- sizing (w/h n×0.25rem; named fractions/keywords as Tailwind) -------------
@@ -279,20 +279,29 @@ var (
 	HoverTextFg  = css.Hover(css.TextColor(css.Color("var(--text, " + cFg + ")")))
 )
 
-// --- border & radius (border re-includes border-style:solid — no CDN preflight)
+// --- border & radius (canonical --border-* and --radius-* tokens) -------------
 var (
-	Border  = []css.Rule{raw("border-width", "1px"), raw("border-style", "solid")}
-	BorderB = []css.Rule{raw("border-bottom-width", "1px"), raw("border-bottom-style", "solid")}
-	BorderT = []css.Rule{raw("border-top-width", "1px"), raw("border-top-style", "solid")}
+	Border         = []css.Rule{raw("border-width", "1px"), raw("border-style", "solid")}
+	BorderB        = []css.Rule{raw("border-bottom-width", "1px"), raw("border-bottom-style", "solid")}
+	BorderT        = []css.Rule{raw("border-top-width", "1px"), raw("border-top-style", "solid")}
+	BorderHairline = raw("border", "var(--border-hairline)")
+	BorderSubtle   = raw("border", "var(--border-subtle-line)")
+	BorderStrong   = raw("border", "var(--border-strong-line)")
+	BorderDashed   = raw("border", "var(--border-dashed)")
 
 	BorderLine   = raw("border-color", cLine)
 	BorderLine70 = raw("border-color", "rgb(35 35 37 / 0.7)")
 
-	Rounded     = css.Rounded(css.Rem(0.25))
-	RoundedXl   = css.Rounded(css.Rem(0.75))
-	Rounded2xl  = css.Rounded(css.Rem(1))
-	RoundedFull = css.Rounded(css.Px(9999))
-	Rounded4    = css.Rounded(css.Px(4))
+	Radius0     = raw("border-radius", "var(--radius-0)")
+	RadiusSM    = raw("border-radius", "var(--radius-sm)")
+	RadiusMD    = raw("border-radius", "var(--radius-md)")
+	RadiusLG    = raw("border-radius", "var(--radius-lg)")
+	RadiusPill  = raw("border-radius", "var(--radius-pill)")
+	Rounded     = RadiusSM
+	Rounded4    = RadiusSM
+	RoundedXl   = RadiusLG
+	Rounded2xl  = RadiusLG
+	RoundedFull = RadiusPill
 )
 
 // --- effects ------------------------------------------------------------------

@@ -10,7 +10,7 @@ func registerSOL1() {
 	rule(".txn-ledger-row > td", background("var(--txn-row-surface, var(--bg-card))"))
 	rule(".txn-ledger-row.selected", customProp("--txn-row-surface", "var(--accent-dim)"))
 	rule(".txn-table .txn-description-edit",
-		background("transparent"), border("0"), borderRadius("var(--radius-xs)"),
+		background("transparent"), border("0"), borderRadius("var(--radius-sm)"),
 		padding("0"), margin("0"), color("inherit"), prop("font", "inherit"),
 		textAlign("start"), cursor("pointer"), prop("text-decoration", "none"),
 		prop("text-underline-offset", ".2em"),

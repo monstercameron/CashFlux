@@ -35,8 +35,8 @@ func reportEventChips(props struct{}) ui.Node {
 		return Fragment()
 	}
 	kids := []any{css.Class("t-caption"), Attr("data-testid", "report-event-chips"),
-		Style(map[string]string{"display": "flex", "flex-wrap": "wrap", "gap": "0.35rem 0.75rem",
-			"align-items": "center", "margin-top": "0.4rem"}),
+		Style(map[string]string{"display": "flex", "flex-wrap": "wrap", "gap": "var(--space-2) var(--space-3)",
+			"align-items": "center", "margin-top": "var(--space-2)"}),
 		Span(css.Class("text-dim"), uistate.T("reports.eventsHeading"))}
 	for _, e := range evs {
 		rng := uistate.T("reports.eventOpenRange", e.Start.Format("Jan 2"))

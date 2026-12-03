@@ -19,7 +19,7 @@ func registerLane3Dashboard() {
 	rule(".dash-preset-picker",
 		display("inline-flex"),
 		flexDirection("column"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".dash-preset-desc",
 		fontSize("var(--font-size-xs)"),
@@ -58,10 +58,10 @@ func registerLane3Dashboard() {
 		overflowWrap("anywhere"),
 	)
 	ruleContentMax(contentGrid4, ".cf-recap-stats",
-		gap("0.85rem"),
+		gap("var(--space-4)"),
 	)
 	ruleContentMax(contentGrid4, ".cf-recap-stat + .cf-recap-stat",
-		paddingLeft("0.85rem"),
+		paddingLeft("var(--space-4)"),
 	)
 
 	// --- C414(b): distinct Needs-attention severity tiers. ---------------------

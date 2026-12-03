@@ -14,7 +14,7 @@ func registerDetail1Accounts() {
 		prop("display", "inline-block"),
 		prop("width", "0.5rem"),
 		prop("height", "0.5rem"),
-		prop("border-radius", "50%"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--text-dim)"),
 		prop("opacity", "0.6"),
 		prop("flex-shrink", "0"),

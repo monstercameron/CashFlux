@@ -13,8 +13,8 @@ func registerAcctxn() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.15rem 0.85rem"),
-		padding("0.35rem 0.1rem 0.1rem"),
+		gap("var(--space-1) var(--space-4)"),
+		padding("var(--space-2) var(--space-1) var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
@@ -27,7 +27,7 @@ func registerAcctxn() {
 	rule(".txn-legend-item",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		cursor("help"),
 	)
 	rule(".txn-legend-glyph",
@@ -42,9 +42,9 @@ func registerAcctxn() {
 	// Trim the vertical padding so the pending-charges preview reads as a thin band
 	// above the ledger instead of a tall block pushing the first real row down.
 	rule(".txn-upcoming",
-		padding("0.4rem 0.6rem"),
+		padding("var(--space-2) var(--space-3)"),
 	)
 	rule(".txn-upcoming-row",
-		padding("0.12rem 0"),
+		padding("var(--space-1) 0"),
 	)
 }

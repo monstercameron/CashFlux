@@ -6,20 +6,20 @@ package styles
 func registerUXT5() {
 	rule(".txn-row-info",
 		width("24px"), height("24px"), flex("0 0 24px"),
-		padding("0"), border("0"), borderRadius("50%"),
+		padding("0"), border("0"), borderRadius("var(--radius-pill)"),
 		background("transparent"), color("var(--text-dim)"),
 		fontSize("var(--font-size-lg)"), lineHeight("1"), cursor("pointer"),
 	)
 	rule(".txn-row-info-wrap", position("relative"), flex("0 0 24px"), width("24px"), height("24px"))
 	rule(".txn-row-info-text",
-		display("block"), flex("1 0 100%"), maxWidth("100%"), marginTop(".15rem"),
+		display("block"), flex("1 0 100%"), maxWidth("100%"), marginTop("var(--space-1)"),
 		fontSize("var(--font-size-xs)"), lineHeight("1.3"), fontWeight("var(--font-weight-regular)"), color("var(--text-dim)"),
 	)
 	rule(".txn-table td.row-desc-cell .row-desc-inner",
 		flexDirection("column"), alignItems("stretch"), gap("0"),
 	)
 	rule(".txn-table td.row-desc-cell .txn-desc-mainline",
-		display("flex"), flexWrap("nowrap"), alignItems("center"), gap("0.4rem"), minWidth("0"), width("100%"),
+		display("flex"), flexWrap("nowrap"), alignItems("center"), gap("var(--space-2)"), minWidth("0"), width("100%"),
 	)
 	rule(".txn-table td.row-desc-cell .txn-desc-tags",
 		alignSelf("center"), minWidth("0"), maxWidth("100%"), flex("0 1 auto"),
@@ -29,8 +29,8 @@ func registerUXT5() {
 	)
 	// The popover's card is the shared overlay surface, so this only lays out its contents in flow.
 	rule(".txn-row-info-popover",
-		display("flex"), flexDirection("column"), gap(".35rem"),
-		width("max-content"), maxWidth("22rem"), padding(".5rem"),
+		display("flex"), flexDirection("column"), gap("var(--space-2)"),
+		width("max-content"), maxWidth("22rem"), padding("var(--space-2)"),
 	)
 	rule(".txn-transfer-category",
 		display("block"), maxWidth("100%"), overflow("hidden"),
@@ -40,7 +40,7 @@ func registerUXT5() {
 	rule(".txn-upcoming-popover",
 		position("absolute"), top("calc(100% + 6px)"), left("0"), zIndex("var(--z-lift)"),
 		width("max-content"), maxWidth("min(30rem, calc(100vw - 2rem))"),
-		padding(".65rem"), border("1px solid var(--border)"),
+		padding("var(--space-3)"), border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"), background("var(--bg-elev)"),
 		boxShadow("0 8px 24px rgba(0,0,0,.22)"),
 	)

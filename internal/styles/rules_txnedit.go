@@ -11,13 +11,13 @@ func registerTxnEditSurface() {
 	rule(".txn-cat-picker",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	// Row 1: the category select grows, the "New category" button trails it.
 	rule(".txn-cat-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".txn-cat-row .field",
 		flex("1 1 auto"),
@@ -35,7 +35,7 @@ func registerTxnEditSurface() {
 	rule(".txn-cat-add",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".txn-cat-add .field",
 		flex("1 1 auto"),
@@ -47,7 +47,7 @@ func registerTxnEditSurface() {
 
 	// The receipt note above the split editor.
 	rule(".txn-split-note",
-		marginBottom("0.5rem"),
+		marginBottom("var(--space-2)"),
 	)
 	// A hint paragraph that sits flush against the control it explains.
 	rule(".muted.txn-hint-flush",
@@ -60,6 +60,6 @@ func registerTxnEditSurface() {
 	// The receipt thumbnail in the edit form fills its square and rounds its corners.
 	rule("img.txn-receipt-thumb-img",
 		prop("object-fit", "cover"),
-		borderRadius("4px"),
+		borderRadius("var(--radius-sm)"),
 	)
 }

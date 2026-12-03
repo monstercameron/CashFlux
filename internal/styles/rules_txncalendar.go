@@ -42,7 +42,7 @@ func registerTxnCalendar() {
 	// The day preview lists its rows in the popover. The loader sits beside its words.
 	rule(".txn-cal-preview-list",
 		display("grid"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		minWidth("14rem"),
 		maxWidth("22rem"),
 	)
@@ -50,7 +50,7 @@ func registerTxnCalendar() {
 		display("flex"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-cal-preview-label",
@@ -67,21 +67,21 @@ func registerTxnCalendar() {
 	rule(".txn-cal-preview-loading",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".txn-cal",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 		prop("container-type", "inline-size"),
 	)
 	rule(".txn-cal-nav",
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".txn-cal-scroll-hint",
 		prop("display", "none"),
@@ -107,13 +107,13 @@ func registerTxnCalendar() {
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(8,minmax(7rem,1fr))"),
 		prop("min-width", "56rem"),
-		prop("gap", "4px"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".txn-cal-week-head, .txn-cal-week-row",
 		prop("display", "contents"),
 	)
 	rule(".txn-cal-week-head",
-		prop("margin-top", ".5rem"),
+		prop("margin-top", "var(--space-2)"),
 	)
 	rule(".txn-cal-week-head .cal-head",
 		prop("font-size", "var(--font-size-xs)"),
@@ -125,13 +125,13 @@ func registerTxnCalendar() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("justify-content", "center"),
-		prop("gap", "4px"),
+		prop("gap", "var(--space-1)"),
 		prop("box-sizing", "border-box"),
 		prop("min-width", "0"),
 		prop("height", "8rem"),
 		prop("overflow", "hidden"),
-		prop("padding", "6px 8px"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-2) var(--space-2)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-card)"),
 	)
@@ -160,13 +160,13 @@ func registerTxnCalendar() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "stretch"),
-		prop("gap", "2px"),
+		prop("gap", "var(--space-1)"),
 		prop("box-sizing", "border-box"),
 		prop("min-width", "0"),
 		prop("height", "8rem"),
 		prop("overflow", "hidden"),
-		prop("padding", "6px 8px"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-2) var(--space-2)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-card)"),
 		prop("text-align", "left"),
@@ -196,7 +196,7 @@ func registerTxnCalendar() {
 	rule(".txn-cal-legend",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", ".4rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".txn-cal-legend-dots",
 		prop("display", "inline-flex"),
@@ -206,7 +206,7 @@ func registerTxnCalendar() {
 		prop("position", "static"),
 		prop("width", "7px"),
 		prop("height", "7px"),
-		prop("border-radius", "50%"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--accent)"),
 	)
 	rule(".txn-cal-net",
@@ -234,13 +234,13 @@ func registerTxnCalendar() {
 	rule(".txn-cal-dots",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "3px"),
+		prop("gap", "var(--space-1)"),
 		prop("margin-top", "auto"),
 	)
 	rule(".txn-cal-dots .cal-dot",
 		prop("width", "5px"),
 		prop("height", "5px"),
-		prop("border-radius", "50%"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "color-mix(in srgb, var(--accent) 70%, var(--border))"),
 	)
 	// Ghost: a dimmed recurring label projected onto its due date; no interaction.
@@ -253,7 +253,7 @@ func registerTxnCalendar() {
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
 		prop("border-left", "2px dashed color-mix(in srgb, var(--accent) 55%, var(--border))"),
-		prop("padding-left", "4px"),
+		prop("padding-left", "var(--space-1)"),
 	)
 	rule(".txn-cal-ghost-status, .txn-cal-ghost-label",
 		prop("display", "block"),
@@ -276,8 +276,8 @@ func registerTxnCalendar() {
 		prop("white-space", "nowrap"),
 	)
 	rule(".txn-cal-overflow",
-		prop("border-top", "1px solid var(--border)"),
-		prop("padding-top", "0.5rem"),
+		prop("border-top", "var(--border-hairline)"),
+		prop("padding-top", "var(--space-2)"),
 		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".txn-cal-overflow summary",
@@ -292,12 +292,12 @@ func registerTxnCalendar() {
 	)
 	rule(".txn-cal-overflow-list",
 		prop("display", "grid"),
-		prop("gap", "0.5rem"),
-		prop("padding", "0.65rem 0 0.25rem"),
+		prop("gap", "var(--space-2)"),
+		prop("padding", "var(--space-3) 0 var(--space-1)"),
 	)
 	rule(".txn-cal-overflow-day",
 		prop("display", "flex"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".txn-cal-overflow-date",
 		prop("min-width", "3.5rem"),
@@ -305,12 +305,12 @@ func registerTxnCalendar() {
 	)
 	rule(".txn-cal-overflow-items",
 		prop("display", "grid"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".txn-cal-overflow-item",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.25rem 0.5rem"),
+		prop("gap", "var(--space-1) var(--space-2)"),
 	)
 	rule(".txn-cal-ghost-missed",
 		prop("color", "var(--warn, #d97706)"),

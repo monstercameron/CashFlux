@@ -15,13 +15,13 @@ func TestBV7HDesktopBudgetStylesUseThemeTokensAndOneScale(t *testing.T) {
 	css := Build()
 	for _, want := range []string{
 		".bento-budgets .bud3-attention-link, .bento-budgets .budget-meta-link, .bento-budgets .budget-unbudgeted-all, .bento-budgets .budget-unbudgeted-cta{color:var(--text-dim) !important;}",
-		".bento-budgets .budget-crow-figures{column-gap:12px;min-width:260px;flex-wrap:nowrap;white-space:nowrap;font-size:var(--font-size-md);}",
+		".bento-budgets .budget-crow-figures{column-gap:var(--space-3);min-width:260px;flex-wrap:nowrap;white-space:nowrap;font-size:var(--font-size-md);}",
 		"grid-template-columns:minmax(220px, 1fr) minmax(260px, max-content) minmax(180px, 1.4fr) 110px 72px;",
 		".bento-budgets .budget-crow-chip{max-width:100%;min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
-		".bento-budgets .budget-rollover-detail th, .bento-budgets .budget-rollover-detail td{padding:0.45rem 0.65rem;}",
-		".bento-budgets .budget-limit-editform{display:grid;grid-template-columns:minmax(180px, 1fr) auto minmax(180px, 240px) auto auto;align-items:center;gap:0.5rem 0.75rem;padding:0;border:0;border-radius:0;background:transparent;}",
+		".bento-budgets .budget-rollover-detail th, .bento-budgets .budget-rollover-detail td{padding:var(--space-2) var(--space-3);}",
+		".bento-budgets .budget-limit-editform{display:grid;grid-template-columns:minmax(180px, 1fr) auto minmax(180px, 240px) auto auto;align-items:center;gap:var(--space-2) var(--space-3);padding:0;border:0;border-radius:0;background:transparent;}",
 		".bento-budgets .budget-agemoney-head .smart-tip-wrap button, .bento-budgets .budget-agemoney-why{min-width:24px;min-height:24px;}",
-		".bento-budgets .budget-issues-toggle{min-height:24px;padding:0.45rem 0.7rem;}",
+		".bento-budgets .budget-issues-toggle{min-height:24px;padding:var(--space-2) var(--space-3);}",
 		"text-transform:none;",
 		"@media (min-width: 901px) and (max-width: 1100px)",
 		".bento-budgets .budget-crow-amt{white-space:nowrap;}",

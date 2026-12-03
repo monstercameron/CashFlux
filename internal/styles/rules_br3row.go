@@ -21,10 +21,10 @@ func registerBR3Row() {
 	rule(".budget-crow-amt", whiteSpace("nowrap"), fontVariantNumeric("tabular-nums"))
 	rule(".budget-crow-bar",
 		prop("grid-area", "bar"), position("relative"), display("block"),
-		width("100%"), minWidth("180px"), height("6px"), borderRadius("3px"),
+		width("100%"), minWidth("180px"), height("6px"), borderRadius("var(--radius-sm)"),
 		background("var(--bg-elev)"), overflow("visible"), alignSelf("center"),
 	)
-	rule(".budget-crow-bar .bar-fill", height("6px"), borderRadius("3px"), maxWidth("100%"))
+	rule(".budget-crow-bar .bar-fill", height("6px"), borderRadius("var(--radius-sm)"), maxWidth("100%"))
 	rule(".budget-crow-bar .bar-pace-tick", zIndex("1"), height("12px"), top("-3px"), width("2px"), background("var(--text-1, var(--text))"))
 	rule(".budget-crow-sub", prop("grid-area", "sub"), minWidth("0"), fontSize("var(--font-size-xs)"), lineHeight("1.35"), color("var(--text-dim)"))
 	rule(".budget-crow-sub:empty", display("none"))
@@ -37,8 +37,8 @@ func registerBR3Row() {
 	rule(".budget-limit-editor-cap", fontVariantNumeric("tabular-nums"))
 	rule(".budget-crow-chip", minHeight("24px"))
 	rule(".budget-crow-actions button, .budget-crow-actions a", minWidth("24px"), minHeight("24px"))
-	rule(".budget-owner-initial", display("inline-flex"), alignItems("center"), justifyContent("center"), flex("0 0 24px"), width("24px"), height("24px"), borderRadius("50%"), background("var(--bg-elev)"), color("var(--text-dim)"), fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-semibold)"))
-	rule(".budget-cadence", color("var(--text-faint)"), fontSize("var(--font-size-xs)"), marginLeft("0.2rem"), whiteSpace("nowrap"))
+	rule(".budget-owner-initial", display("inline-flex"), alignItems("center"), justifyContent("center"), flex("0 0 24px"), width("24px"), height("24px"), borderRadius("var(--radius-pill)"), background("var(--bg-elev)"), color("var(--text-dim)"), fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-semibold)"))
+	rule(".budget-cadence", color("var(--text-faint)"), fontSize("var(--font-size-xs)"), marginLeft("var(--space-1)"), whiteSpace("nowrap"))
 	rule(".budget-crow:has(.budget-rollover-detail[open]) .budget-rollover-carry", display("none"))
 
 	ruleMedia("(min-width: 601px) and (max-width: 1100px)", ".budget-crow",
@@ -49,7 +49,7 @@ func registerBR3Row() {
 	ruleMedia("(max-width: 600px)", ".budget-crow",
 		gridTemplateColumns("minmax(0, 1fr) auto 72px"),
 		prop("grid-template-areas", `"name name status" "figures figures actions" "bar bar bar" "sub sub sub"`),
-		gap("0.25rem 0.5rem"), minWidth("0"),
+		gap("var(--space-1) var(--space-2)"), minWidth("0"),
 	)
 	ruleMedia("(max-width: 600px)", ".budget-crow-head", minWidth("0"), overflow("hidden"))
 	ruleMedia("(max-width: 600px)", ".budget-crow-name", minWidth("0"), maxWidth("100%"), overflow("hidden"), textOverflow("ellipsis"), whiteSpace("nowrap"))

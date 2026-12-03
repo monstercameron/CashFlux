@@ -34,7 +34,7 @@ func registerGoalHealthTones() {
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
 		color("var(--text-dim)"),
-		margin("0.15rem 0 0.1rem"),
+		margin("var(--space-1) 0 var(--space-1)"),
 	)
 	rule(".goal-pace-reason-watch",
 		color("var(--warn)"),

@@ -13,7 +13,7 @@ func TestBR3RowGridAndBarRulesAtDesktopLaptopAndPhoneWidths(t *testing.T) {
 	css := Build()
 	for _, want := range []string{
 		`grid-template-areas:"name figures bar status actions" "sub sub sub sub sub";`,
-		"min-width:180px;height:6px;border-radius:3px;",
+		"min-width:180px;height:6px;border-radius:var(--radius-sm);",
 		"@media (min-width: 601px) and (max-width: 1100px)",
 		"@media (max-width: 600px)",
 		`grid-template-areas:"name name status" "figures figures actions" "bar bar bar" "sub sub sub";`,

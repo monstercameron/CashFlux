@@ -76,7 +76,7 @@ func TestBV6AInlineLimitEditorUsesOneAlignedBaseline(t *testing.T) {
 	css := Build()
 	for _, want := range []string{
 		".budget-limit-editor{display:grid;grid-template-columns:minmax(0, 1fr) auto minmax(180px, 240px) auto auto;align-items:center;",
-		".budget-limit-editor-base{display:flex;align-items:center;gap:0.5rem;min-width:0;}",
+		".budget-limit-editor-base{display:flex;align-items:center;gap:var(--space-2);min-width:0;}",
 		".budget-limit-editor button{min-width:32px;min-height:32px;}",
 		"@media (max-width: 600px){.budget-limit-editor{grid-template-columns:minmax(0, 1fr) auto;",
 	} {

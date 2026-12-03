@@ -405,7 +405,7 @@ func artifactRow(props artifactRowProps) ui.Node {
 			}
 			bodyRows = append(bodyRows, Tr(cells...))
 		}
-		csvPreview = Div(Style(map[string]string{"overflow-x": "auto", "margin-top": "0.25rem", "font-size": "var(--font-size-xs)"}),
+		csvPreview = Div(Style(map[string]string{"overflow-x": "auto", "margin-top": "var(--space-1)", "font-size": "var(--font-size-xs)"}),
 			Table(css.Class("csv-preview"),
 				Thead(Tr(headerCells...)),
 				Tbody(bodyRows...),

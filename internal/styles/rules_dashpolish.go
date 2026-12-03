@@ -18,15 +18,15 @@ func registerDashPolish() {
 	rule(".home-hero.home-hero--summary",
 		display("flex"),
 		flexDirection("column"),
-		gap("1rem"),
-		padding("1.35rem 1.5rem"),
-		borderRadius("var(--radius-xl)"),
+		gap("var(--space-4)"),
+		padding("var(--space-5) var(--space-5)"),
+		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, var(--bg-card)) 0%, var(--bg-card) 100%)"),
 	)
 	rule(".home-hero.home-hero--summary.home-hero--focused",
-		padding("1.1rem 1.35rem"),
-		gap("0.8rem"),
+		padding("var(--space-4) var(--space-5)"),
+		gap("var(--space-3)"),
 	)
 
 	// Top header row: greeting + date on left, aligned controls on right.
@@ -35,15 +35,15 @@ func registerDashPolish() {
 		alignItems("center"),
 		justifyContent("space-between"),
 		flexWrap("wrap"),
-		gap("0.75rem"),
-		paddingBottom("0.85rem"),
+		gap("var(--space-3)"),
+		paddingBottom("var(--space-4)"),
 		borderBottom(hairSoft),
 	)
 	rule(".home-hero.home-hero--summary .home-hero-top",
 		display("flex"),
 		alignItems("baseline"),
 		flexWrap("wrap"),
-		gap("0.65rem"),
+		gap("var(--space-3)"),
 		margin("0"),
 		gridColumn("auto"),
 		gridRow("auto"),
@@ -64,13 +64,13 @@ func registerDashPolish() {
 		display("flex"),
 		alignItems("center"),
 		flexWrap("wrap"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		margin("0"),
 		gridColumn("auto"),
 	)
 	rule(".home-hero.home-hero--summary .home-hero-actions .btn",
 		minHeight("2.25rem"),
-		padding("0.42rem 0.85rem"),
+		padding("var(--space-2) var(--space-4)"),
 		fontSize("var(--font-size-sm)"),
 		borderRadius("var(--radius-lg)"),
 	)
@@ -96,7 +96,7 @@ func registerDashPolish() {
 	rule(".dash-hero-grid",
 		display("grid"),
 		gridTemplateColumns("minmax(260px, 1.05fr) minmax(320px, 1.45fr)"),
-		gap("1.25rem"),
+		gap("var(--space-5)"),
 		alignItems("stretch"),
 		width("100%"),
 	)
@@ -107,9 +107,9 @@ func registerDashPolish() {
 		display("flex"),
 		flexDirection("column"),
 		justifyContent("space-between"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 		margin("0"),
-		padding("0.9rem 1.05rem"),
+		padding("var(--space-4) var(--space-4)"),
 		borderRadius("var(--radius-lg)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
@@ -128,7 +128,7 @@ func registerDashPolish() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".dash-hero-drill",
 		fontSize("var(--font-size-xs)"),
@@ -140,12 +140,12 @@ func registerDashPolish() {
 		fontSize("var(--font-size-hero)"),
 		lineHeight("1.1"),
 		fontVariantNumeric("tabular-nums"),
-		margin("0.15rem 0 0"),
+		margin("var(--space-1) 0 0"),
 	)
 	rule(".home-hero.home-hero--summary .home-hero-delta",
 		display("inline-flex"),
 		alignItems("center"),
-		marginTop("0.25rem"),
+		marginTop("var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-medium)"),
 		fontVariantNumeric("tabular-nums"),
@@ -155,22 +155,22 @@ func registerDashPolish() {
 	rule(".dash-hero-kpis-wrap",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 	rule(".dash-hero-kpis",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("0.65rem"),
+		gap("var(--space-3)"),
 		flex("1 1 auto"),
 	)
 	rule(".dash-hero-kpi",
 		display("flex"),
 		flexDirection("column"),
 		justifyContent("space-between"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		textAlign("left"),
-		padding("0.75rem 0.9rem"),
+		padding("var(--space-3) var(--space-4)"),
 		borderRadius("var(--radius-lg)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
@@ -199,12 +199,12 @@ func registerDashPolish() {
 	rule(".home-hero.home-hero--summary .home-hero-stats-block.home-hero-budget",
 		display("grid"),
 		gridTemplateColumns("minmax(13rem, 0.7fr) minmax(0, 1.6fr)"),
-		gap("1.25rem"),
+		gap("var(--space-5)"),
 		alignItems("center"),
 		alignSelf("stretch"),
 		width("100%"),
 		maxWidth("none"),
-		padding("0.85rem 1.05rem"),
+		padding("var(--space-4) var(--space-4)"),
 		borderRadius("var(--radius-lg)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 45%, var(--bg-elev))"),
@@ -224,10 +224,10 @@ func registerDashPolish() {
 
 	// --- Banners (While you were away / Continue where you left off) ------------
 	rule(".catchup-card, .resume-card",
-		borderRadius("var(--radius-xl)"),
+		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("var(--bg-card)"),
-		padding("0.95rem 1.2rem"),
+		padding("var(--space-4) var(--space-4)"),
 	)
 
 	// --- Bento Grid & Tiles (Built-in + Custom Widgets) -------------------------
@@ -235,7 +235,7 @@ func registerDashPolish() {
 		gap(gapPanel),
 	)
 	rule(".bento > .w",
-		borderRadius("var(--radius-xl)"),
+		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("var(--bg-card)"),
 		transition("border-color 0.16s ease, box-shadow 0.16s ease"),
@@ -244,7 +244,7 @@ func registerDashPolish() {
 		borderColor("color-mix(in srgb, var(--accent) 30%, var(--border))"),
 	)
 	rule(".bento > .w .w-head",
-		padding("0.75rem 1rem 0.5rem"),
+		padding("var(--space-3) var(--space-4) var(--space-2)"),
 	)
 	rule(".bento > .w .w-title-link",
 		transition("color 0.14s ease"),
@@ -253,27 +253,27 @@ func registerDashPolish() {
 		color("var(--accent)"),
 	)
 	rule(".bento > .w .w-body",
-		padding("0.25rem 1rem 0.9rem"),
+		padding("var(--space-1) var(--space-4) var(--space-4)"),
 	)
 
 	// --- Fix: Needs attention clean stacked groups (no stray HOUSEHOLD label) ---
 	rule(".attention-groups",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".attn-group",
 		display("grid"),
 		gridTemplateColumns("5.5rem minmax(0, 1fr)"),
 		alignItems("start"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	ruleMedia("(max-width: 640px)", ".attn-group",
 		gridTemplateColumns("1fr"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".attn-group .attn-group-label",
-		paddingTop("0.35rem"),
+		paddingTop("var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
@@ -283,7 +283,7 @@ func registerDashPolish() {
 	rule(".attn-group .attention-chips",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 	)
 
 	// --- Fix: Monthly recap double-box & 3-card rhythm --------------------------
@@ -297,7 +297,7 @@ func registerDashPolish() {
 		gap(gapItem),
 	)
 	rule(".bento > .w[data-widget=\"monthly-recap\"] .recap-stat",
-		padding("0.65rem 0.85rem"),
+		padding("var(--space-3) var(--space-4)"),
 		borderRadius("var(--radius-lg)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
@@ -312,7 +312,7 @@ func registerDashPolish() {
 		alignItems("stretch"),
 	)
 	rule(".dash-goalstates .dgs-cell",
-		padding("0.65rem 0.85rem"),
+		padding("var(--space-3) var(--space-4)"),
 		borderRadius("var(--radius-lg)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
@@ -345,8 +345,8 @@ func registerDashPolish() {
 	rule("[data-testid=\"dash-forecast\"] .dash-forecast-stat",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
-		padding("0.6rem 0.8rem"),
+		gap("var(--space-1)"),
+		padding("var(--space-3) var(--space-3)"),
 		borderRadius("var(--radius-lg)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
@@ -379,8 +379,8 @@ func registerDashPolish() {
 		color("var(--accent)"),
 	)
 	rule(".cp-scope-pill",
-		marginLeft("0.45rem"),
-		padding("0.1rem 0.45rem"),
+		marginLeft("var(--space-2)"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 55%, var(--bg-elev))"),

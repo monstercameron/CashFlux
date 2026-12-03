@@ -25,13 +25,13 @@ func registerTV8F() {
 		display("none"),
 	)
 	rule(".cf-overlay__body",
-		padding("24px"),
+		padding("var(--space-5)"),
 	)
 	rule(".flip-back .set-body:not(.set-body-flush)",
-		padding("24px"),
+		padding("var(--space-5)"),
 	)
 	rule(".cf-overlay__footer",
-		padding("16px 24px"),
+		padding("var(--space-4) var(--space-5)"),
 	)
 	rule(".cf-overlay__footer .btn-del, .flip-back .set-foot .btn-del",
 		marginRight("auto"),
@@ -43,7 +43,7 @@ func registerTV8F() {
 		textAlign("left"),
 	)
 	rule(".filter-inline-panel.filter-sheet .filter-inline-body",
-		padding("24px"),
+		padding("var(--space-5)"),
 	)
 	rule(".filter-inline-panel.filter-sheet .filter-sheet-clear",
 		marginRight("auto"),

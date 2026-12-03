@@ -442,17 +442,17 @@ func setupStepDots(p setup.Progress, activeStep int) ui.Node {
 		if done[i] {
 			tick = "✓"
 			spanNode = Span(css.Class("t-caption", "text-up"),
-				Span(Style(map[string]string{"margin-right": "4px"}), tick),
+				Span(Style(map[string]string{"margin-right": "var(--space-1)"}), tick),
 				label,
 			)
 		} else if i == activeStep {
 			spanNode = Span(css.Class("t-caption", tw.FontMedium),
-				Span(Style(map[string]string{"margin-right": "4px"}), tick),
+				Span(Style(map[string]string{"margin-right": "var(--space-1)"}), tick),
 				label,
 			)
 		} else {
 			spanNode = Span(css.Class("t-caption", tw.TextFaint),
-				Span(Style(map[string]string{"margin-right": "4px"}), tick),
+				Span(Style(map[string]string{"margin-right": "var(--space-1)"}), tick),
 				label,
 			)
 		}

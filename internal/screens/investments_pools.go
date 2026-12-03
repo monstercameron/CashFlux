@@ -395,7 +395,7 @@ func investPoolsWidget(props investPanelProps) ui.Node {
 	}
 
 	body := investSection("sec-pools", uistate.T("investments.poolsTitle"), ui.CreateElement(newChartButton), Fragment(
-		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("investments.poolsHint")),
+		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("investments.poolsHint")),
 		Div(gridArgs...),
 	))
 	return uiw.Widget(uiw.WidgetProps{

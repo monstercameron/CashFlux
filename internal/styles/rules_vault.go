@@ -22,7 +22,7 @@ func registerVaultSurface() {
 	// The hero's storage meter: wider than the row bars, capped for readability.
 	rule(".vault-meter",
 		prop("max-width", "30rem"),
-		prop("margin-top", "0.5rem"),
+		prop("margin-top", "var(--space-2)"),
 	)
 	// File rows read left-to-right: thumbnail beside the name/meta stack (the
 	// base .row-main is a centered column, which stacked and centered them).
@@ -30,7 +30,7 @@ func registerVaultSurface() {
 		prop("flex-direction", "row"),
 		prop("align-items", "center"),
 		prop("justify-content", "flex-start"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 		prop("text-align", "left"),
 		prop("flex", "1"),
 		prop("min-width", "0"),

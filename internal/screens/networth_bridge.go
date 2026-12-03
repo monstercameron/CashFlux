@@ -281,7 +281,7 @@ func nwsBridge(v nwsView) ui.Node {
 		Div(stackKids...),
 		// The truncated axis is disclosed, not hidden: the bars are drawn against
 		// this floor, not against zero.
-		P(css.Class("nws-sec-note"), Style(map[string]string{"margin": "0.4rem 0 0"}),
+		P(css.Class("nws-sec-note"), Style(map[string]string{"margin": "var(--space-2) 0 0"}),
 			Attr("data-testid", "nws-bridge-floor"),
 			uistate.T("nws.bridgeFloor", fmtMoney(money.New(int64(scale.lo), v.Base)))),
 	)

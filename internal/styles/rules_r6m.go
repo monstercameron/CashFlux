@@ -13,9 +13,9 @@ func registerR6M() {
 	)
 	rule(".txn-row-menu .add-menu-section:has(+ .add-item.danger)",
 		display("block"),
-		marginTop(".3rem"),
-		paddingTop(".35rem"),
-		borderTop("1px solid var(--border)"),
+		marginTop("var(--space-1)"),
+		paddingTop("var(--space-2)"),
+		borderTop("var(--border-hairline)"),
 		height("0"),
 		overflow("hidden"),
 		lineHeight("0"),
@@ -23,7 +23,7 @@ func registerR6M() {
 	rule(".txn-link-chooser",
 		display("flex"),
 		flexDirection("column"),
-		gap(".5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".txn-link-chooser .btn",
 		justifyContent("flex-start"),

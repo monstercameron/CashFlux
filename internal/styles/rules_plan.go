@@ -18,7 +18,7 @@ func registerPlanSurface() {
 	// Beginner intro line under the hero eyebrow.
 	rule(".plan-intro",
 		prop("max-width", "52ch"),
-		prop("margin", "0.35rem 0 0.9rem"),
+		prop("margin", "var(--space-2) 0 var(--space-4)"),
 		prop("line-height", "1.5"),
 	)
 
@@ -28,15 +28,15 @@ func registerPlanSurface() {
 		prop("color", "var(--text)"),
 		prop("font-weight", "var(--font-weight-medium)"),
 		prop("line-height", "1.45"),
-		prop("margin-bottom", "0.2rem"),
+		prop("margin-bottom", "var(--space-1)"),
 	)
 
 	// ── Playbook segmented control. ─────────────────────────────────────────────
 	rule(".plan-seg",
 		prop("display", "inline-flex"),
-		prop("padding", "3px"),
-		prop("gap", "3px"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-1)"),
+		prop("gap", "var(--space-1)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius)"),
 		prop("background", "var(--bg)"),
 	)
@@ -44,8 +44,8 @@ func registerPlanSurface() {
 		prop("appearance", "none"),
 		prop("border", "0"),
 		prop("cursor", "pointer"),
-		prop("padding", "0.4rem 0.9rem"),
-		prop("border-radius", "calc(var(--radius) - 3px)"),
+		prop("padding", "var(--space-2) var(--space-4)"),
+		prop("border-radius", "var(--radius-sm)"),
 		prop("font", "inherit"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
@@ -59,27 +59,27 @@ func registerPlanSurface() {
 
 	// ── Onboarding questions. ───────────────────────────────────────────────────
 	rule(".plan-q",
-		prop("padding", "0.75rem 0"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("padding", "var(--space-3) 0"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".plan-q:first-of-type", prop("border-top", "0"))
 	rule(".plan-q-label",
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
-		prop("margin-bottom", "0.15rem"),
+		prop("margin-bottom", "var(--space-1)"),
 	)
 	rule(".plan-choices",
 		prop("display", "flex"),
-		prop("gap", "0.4rem"),
-		prop("margin-top", "0.5rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".plan-choice-btn",
 		prop("appearance", "none"),
 		prop("cursor", "pointer"),
-		prop("padding", "0.35rem 0.85rem"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "999px"),
+		prop("padding", "var(--space-2) var(--space-4)"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("font", "inherit"),
 		prop("color", "var(--text-dim)"),
 		prop("background", "var(--bg-card)"),
@@ -95,14 +95,14 @@ func registerPlanSurface() {
 	rule(".plan-ladder",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".plan-step",
 		prop("display", "flex"),
-		prop("gap", "0.85rem"),
+		prop("gap", "var(--space-4)"),
 		prop("align-items", "flex-start"),
-		prop("padding", "0.85rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-4)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius)"),
 		prop("background", "var(--bg-card)"),
 	)
@@ -117,9 +117,9 @@ func registerPlanSurface() {
 		prop("height", "1.9rem"),
 		prop("display", "grid"),
 		prop("place-items", "center"),
-		prop("border-radius", "999px"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--bg)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("color", "var(--text-dim)"),
@@ -134,8 +134,8 @@ func registerPlanSurface() {
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.75rem"),
-		prop("margin-bottom", "0.2rem"),
+		prop("gap", "var(--space-3)"),
+		prop("margin-bottom", "var(--space-1)"),
 	)
 	rule(".plan-step-title",
 		prop("font-size", "var(--font-size-lg)"),
@@ -150,8 +150,8 @@ func registerPlanSurface() {
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.02em"),
 		prop("text-transform", "uppercase"),
-		prop("padding", "0.15rem 0.55rem"),
-		prop("border-radius", "999px"),
+		prop("padding", "var(--space-1) var(--space-2)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".plan-pill.is-done",
@@ -165,7 +165,7 @@ func registerPlanSurface() {
 	rule(".plan-pill.is-todo",
 		prop("background", "var(--bg)"),
 		prop("color", "var(--text-dim)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 	)
 	rule(".plan-pill.is-ask",
 		prop("background", "color-mix(in srgb, var(--warn) 16%, transparent)"),
@@ -176,12 +176,12 @@ func registerPlanSurface() {
 	rule(".plan-credit-grid",
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(auto-fit, minmax(220px, 1fr))"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".plan-credit-card",
 		prop("display", "block"),
-		prop("padding", "0.85rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-4)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius)"),
 		prop("background", "var(--bg-card)"),
 		prop("text-decoration", "none"),
@@ -194,6 +194,6 @@ func registerPlanSurface() {
 	rule(".plan-credit-name",
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
-		prop("margin-bottom", "0.2rem"),
+		prop("margin-bottom", "var(--space-1)"),
 	)
 }

@@ -17,10 +17,10 @@ func registerIncomeAllocation() {
 	// where the figures above it do — a full-bleed bar under a padded band reads
 	// as a different container's content.
 	rule(".budget-alloc",
-		marginTop("-0.35rem"),
-		marginBottom("1rem"),
-		padding("0.85rem 1.5rem 0"),
-		borderTop("1px solid var(--border)"),
+		marginTop("calc(var(--space-2) * -1)"),
+		marginBottom("var(--space-4)"),
+		padding("var(--space-4) var(--space-5) 0"),
+		borderTop("var(--border-hairline)"),
 	)
 	// Money past the income tick is money that does not exist. It wears the same
 	// stripe the spend band uses for an overage, so one visual language means
@@ -42,7 +42,7 @@ func registerIncomeAllocation() {
 	rule(".budget-zbb-rail",
 		position("relative"),
 		height("4px"),
-		marginTop("0.4rem"),
+		marginTop("var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		overflow("hidden"),
 		background("color-mix(in srgb, var(--text-faint) 26%, transparent)"),
@@ -57,7 +57,7 @@ func registerIncomeAllocation() {
 		transition("width var(--wonder-dur) var(--wonder-ease-out)"),
 	)
 	rule(".budget-zbb-note",
-		marginTop("0.4rem"),
+		marginTop("var(--space-2)"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
@@ -68,13 +68,13 @@ func registerIncomeAllocation() {
 	rule(".budget-zbb-hero",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
-		padding("0.1rem 1.5rem 0.9rem"),
+		gap("var(--space-1)"),
+		padding("var(--space-1) var(--space-5) var(--space-4)"),
 	)
 	rule(".budget-zbb-hero-label",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
@@ -99,7 +99,7 @@ func registerIncomeAllocation() {
 		display("flex"),
 		alignItems("baseline"),
 		flexWrap("wrap"),
-		gap("0.2rem 0.5rem"),
+		gap("var(--space-1) var(--space-2)"),
 	)
 	// The reading line. Percentage, its denominator and the relationship sit
 	// ADJACENT, in that order, so the number is never separated from what it is a
@@ -108,8 +108,8 @@ func registerIncomeAllocation() {
 		display("flex"),
 		alignItems("baseline"),
 		flexWrap("wrap"),
-		gap("0.15rem 0.45rem"),
-		marginTop("0.15rem"),
+		gap("var(--space-1) var(--space-2)"),
+		marginTop("var(--space-1)"),
 	)
 	rule(".budget-alloc-denom",
 		fontSize("var(--font-size-sm)"),
@@ -156,7 +156,7 @@ func registerIncomeAllocation() {
 	)
 	// The caveat that travels with the hero figure when the plan runs past income.
 	rule(".budget-loader-caveat",
-		marginTop("0.15rem"),
+		marginTop("var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--money-negative)"),
@@ -189,7 +189,7 @@ func registerIncomeAllocation() {
 func registerBudgetCatOptIn() {
 	rule(".budget-cat-row",
 		display("grid"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	// The opt-in reads as a quiet alternative under the picker, not as a second
 	// field of equal weight.
@@ -219,8 +219,8 @@ func registerStickyFormError() {
 		position("sticky"),
 		bottom("0"),
 		zIndex("2"),
-		marginTop("0.5rem"),
-		padding("0.5rem 0.65rem"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
 		borderRadius("var(--radius)"),
 		border("1px solid color-mix(in srgb, var(--danger) 45%, var(--border))"),
 		background("color-mix(in srgb, var(--danger) 14%, var(--bg-card))"),
@@ -254,9 +254,9 @@ func registerSmartCatPolish() {
 		alignItems("center"),
 		justifyContent("space-between"),
 		flexWrap("wrap"),
-		gap("0.6rem"),
-		marginTop("0.6rem"),
-		padding("0.7rem 0.8rem"),
+		gap("var(--space-3)"),
+		marginTop("var(--space-3)"),
+		padding("var(--space-3) var(--space-3)"),
 		borderRadius("var(--radius)"),
 		border("1px solid color-mix(in srgb, var(--accent) 34%, var(--border))"),
 		background("color-mix(in srgb, var(--accent) 8%, var(--bg-elev))"),
@@ -298,15 +298,15 @@ func registerTrackUntracked() {
 		flexDirection("column"),
 		minHeight("0"),
 		height("100%"),
-		padding("0.9rem 1.15rem 0"),
-		gap("0.6rem"),
+		padding("var(--space-4) var(--space-4) 0"),
+		gap("var(--space-3)"),
 	)
 	// The rows scroll; the footer does not. The footer carries the consequence of
 	// the whole selection, so it must stay visible while the selection is edited.
 	rule(".track-rows",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		overflowY("auto"),
 		minHeight("0"),
 		flex("1 1 auto"),
@@ -314,10 +314,10 @@ func registerTrackUntracked() {
 	rule(".track-row",
 		display("grid"),
 		gridTemplateColumns("minmax(0, 1fr) auto"),
-		gap("0.15rem 0.75rem"),
+		gap("var(--space-1) var(--space-3)"),
 		alignItems("center"),
-		padding("0.55rem 0.7rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 	)
@@ -327,7 +327,7 @@ func registerTrackUntracked() {
 	rule(".track-row-pick",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 		cursor("pointer"),
 		minWidth("0"),
 	)
@@ -349,7 +349,7 @@ func registerTrackUntracked() {
 		display("flex"),
 		alignItems("center"),
 		flexWrap("wrap"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		justifyContent("flex-end"),
 	)
 	rule(".track-row-amt",
@@ -361,7 +361,7 @@ func registerTrackUntracked() {
 	rule(".track-raise",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
@@ -372,12 +372,12 @@ func registerTrackUntracked() {
 		alignItems("flex-end"),
 		justifyContent("space-between"),
 		flexWrap("wrap"),
-		gap("0.5rem 1rem"),
+		gap("var(--space-2) var(--space-4)"),
 	)
 	rule(".track-foot-read",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 	)
 	rule(".track-foot-line",
@@ -397,7 +397,7 @@ func registerTrackUntracked() {
 	rule(".track-foot-actions",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		marginLeft("auto"),
 	)
 	// Below the two-column threshold each row stacks its controls under its name
@@ -440,8 +440,8 @@ func registerGoalGlyph() {
 	// row drifted apart from each other (Cam, 2026-08-31). Tighten the gap so the
 	// glyphs group, and give the name a little air on its right instead — the
 	// separation the reader needs is name-from-markers, not marker-from-marker.
-	ruleContentMax(900, ".budget-crow-head", gap("0.15rem"))
-	ruleContentMax(900, ".budget-crow-head .budget-crow-name", prop("margin-right", "0.3rem"))
+	ruleContentMax(900, ".budget-crow-head", gap("var(--space-1)"))
+	ruleContentMax(900, ".budget-crow-head .budget-crow-name", prop("margin-right", "var(--space-1)"))
 	// The badge wrapper adds its own box around the pill; with the pill gone it
 	// would still reserve space, leaving a gap where a marker used to be.
 	ruleContentMax(900, ".budget-crow-head .budget-rollover-badge",

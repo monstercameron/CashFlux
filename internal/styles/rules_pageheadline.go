@@ -7,26 +7,26 @@ package styles
 // row of supporting figures, and an optional attention line.
 func registerPageHeadline() {
 	rule(".page-headline",
-		display("flex"), flexDirection("column"), gap("0.7rem"), minWidth("0"),
+		display("flex"), flexDirection("column"), gap("var(--space-3)"), minWidth("0"),
 	)
 	rule(".page-headline-copy",
-		display("flex"), alignItems("baseline"), flexWrap("wrap"), gap("0.35rem 0.75rem"), minWidth("0"),
+		display("flex"), alignItems("baseline"), flexWrap("wrap"), gap("var(--space-2) var(--space-3)"), minWidth("0"),
 	)
 	rule(".page-headline-figure",
 		fontSize("var(--font-size-2xl)"), fontWeight("var(--font-weight-semibold)"), fontVariantNumeric("tabular-nums"), lineHeight("1.2"), color("var(--text)"),
 	)
 	rule(".page-headline-secondary",
-		display("inline-flex"), flexWrap("wrap"), alignItems("baseline"), gap("0.15rem 0.45rem"),
+		display("inline-flex"), flexWrap("wrap"), alignItems("baseline"), gap("var(--space-1) var(--space-2)"),
 		fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-regular)"), lineHeight("1.55"), color("var(--text)"),
 	)
 	rule(".page-headline-secondary .stat-sub",
-		display("inline-flex"), flexDirection("row"), alignItems("center"), gap("0.3rem"),
+		display("inline-flex"), flexDirection("row"), alignItems("center"), gap("var(--space-1)"),
 	)
 	rule(".page-headline + .t-caption",
-		marginTop("0.6rem"),
+		marginTop("var(--space-3)"),
 	)
 	rule(".page-headline-aside",
-		fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), lineHeight("1.35"), color("var(--text-dim)"), marginLeft("0.35rem"),
+		fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), lineHeight("1.35"), color("var(--text-dim)"), marginLeft("var(--space-2)"),
 	)
 	rule(".page-headline .cf-bar",
 		position("relative"),
@@ -36,12 +36,12 @@ func registerPageHeadline() {
 		background("var(--text)"), opacity("0.65"), pointerEvents("none"),
 	)
 	rule(".page-headline-facts",
-		display("flex"), alignItems("baseline"), flexWrap("wrap"), gap("0.3rem 1.5rem"),
+		display("flex"), alignItems("baseline"), flexWrap("wrap"), gap("var(--space-1) var(--space-5)"),
 		fontSize("var(--font-size-md)"), color("var(--text)"),
 		lineHeight("1.55"),
 	)
 	rule(".page-headline-fact",
-		display("inline-flex"), alignItems("baseline"), gap("0.35rem"), color("inherit"),
+		display("inline-flex"), alignItems("baseline"), gap("var(--space-2)"), color("inherit"),
 	)
 	rule(".page-headline-fact-link",
 		textDecoration("none"),
@@ -53,14 +53,14 @@ func registerPageHeadline() {
 		fontWeight("var(--font-weight-semibold)"), fontVariantNumeric("tabular-nums"),
 	)
 	rule(".page-headline-attention",
-		display("flex"), alignItems("center"), flexWrap("wrap"), gap("0.35rem"),
+		display("flex"), alignItems("center"), flexWrap("wrap"), gap("var(--space-2)"),
 		fontSize("var(--font-size-xs)"), color("var(--text-dim)"),
 	)
 	rule(".page-headline-attention:empty",
 		display("none"),
 	)
 	rule(".page-headline-top",
-		display("flex"), flexWrap("wrap"), alignItems("stretch"), justifyContent("space-between"), gap("0.5rem 1.5rem"), minWidth("0"),
+		display("flex"), flexWrap("wrap"), alignItems("stretch"), justifyContent("space-between"), gap("var(--space-2) var(--space-5)"), minWidth("0"),
 	)
 	rule(".page-headline-top > .page-headline-copy",
 		flex("1 1 220px"), minWidth("0"),
@@ -71,7 +71,7 @@ func registerPageHeadline() {
 		prop("-webkit-mask-image", "linear-gradient(to right, transparent 0, #000 16%, #000 84%, transparent 100%)"),
 	)
 	rule(".page-headline-stack",
-		display("flex"), flexDirection("column"), gap("0.6rem"), flex("1 1 220px"), minWidth("0"),
+		display("flex"), flexDirection("column"), gap("var(--space-3)"), flex("1 1 220px"), minWidth("0"),
 	)
 	rule(".page-headline-footer",
 		fontSize("var(--font-size-xs)"), color("var(--text-dim)"),
@@ -91,11 +91,11 @@ func registerPageHeadline() {
 		flex("1 1 100%"), minWidth("0"), maxWidth("none"),
 	)
 	rule(".txn-top-actions",
-		display("flex"), alignItems("center"), justifyContent("flex-end"), flexWrap("wrap"), gap("0.5rem"),
+		display("flex"), alignItems("center"), justifyContent("flex-end"), flexWrap("wrap"), gap("var(--space-2)"),
 	)
 	rule(".txn-bubble",
-		display("flex"), flexDirection("column"), gap("0.7rem"), minWidth("0"),
-		background("var(--bg-card)"), border("1px solid var(--border)"), borderRadius("var(--radius-xl)"), padding("0.7rem"),
+		display("flex"), flexDirection("column"), gap("var(--space-3)"), minWidth("0"),
+		background("var(--bg-card)"), border("var(--border-hairline)"), borderRadius("var(--radius-lg)"), padding("var(--space-3)"),
 	)
 	rule(".txn-summary-frame",
 		position("relative"),
@@ -106,7 +106,7 @@ func registerPageHeadline() {
 	// The top-right actions float over the copy column only. The padding sits on that
 	// column, not on the headline, so the category bar in the footer still spans the card.
 	rule(".txn-summary-frame > .page-headline > .page-headline-top > .page-headline-stack",
-		paddingRight("16rem"),
+		paddingRight("var(--space-8)"),
 	)
 	ruleMedia("(max-width: 720px)", ".txn-summary-frame > .txn-top-actions",
 		position("static"),
@@ -136,8 +136,8 @@ func registerPageHeadline() {
 		prop("animation", "pageHeadlineDraw 1100ms cubic-bezier(0.2, 0.7, 0.2, 1) both"),
 	)
 	rule(".page-headline-spinner",
-		display("block"), width("18px"), height("18px"), marginTop("0.4rem"),
-		borderRadius("50%"), border("2px solid var(--border)"), borderTopColor("var(--accent)"),
+		display("block"), width("18px"), height("18px"), marginTop("var(--space-2)"),
+		borderRadius("var(--radius-pill)"), border("2px solid var(--border)"), borderTopColor("var(--accent)"),
 		prop("animation", "pageHeadlineFade 400ms ease-out both, pageHeadlineSpin 900ms linear infinite"),
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".page-headline-trend-enter",

@@ -12,7 +12,7 @@ func registerMerchantTrendSurface() {
 	// at rest, accent on hover/focus, so it reads as "there's history here" without
 	// shouting on every row.
 	rule(".mtrend-wrap",
-		marginLeft("0.35rem"),
+		marginLeft("var(--space-2)"),
 	)
 	rule(".mtrend-chip",
 		display("inline-flex"),
@@ -22,7 +22,7 @@ func registerMerchantTrendSurface() {
 		height("24px"),
 		padding("0"),
 		border("1px solid transparent"),
-		borderRadius("6px"),
+		borderRadius("var(--radius-md)"),
 		background("transparent"),
 		color("color-mix(in srgb, var(--text) 55%, transparent)"),
 		cursor("pointer"),
@@ -44,12 +44,12 @@ func registerMerchantTrendSurface() {
 		// spinner swaps to content — the edge-flip is measured once on open, so a stable
 		// size keeps a bottom/right-edge popover from overflowing after it loads.
 		minHeight("148px"),
-		padding("0.75rem 0.85rem"),
+		padding("var(--space-3) var(--space-4)"),
 	)
 	rule(".mtrend-card",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	// The this-vs-typical delta: a real figure, colour-coded — over-usual draws the eye
 	// (danger), under/at-usual stays quiet. Never the uppercase `.badge` pill.
@@ -81,7 +81,7 @@ func registerMerchantTrendSurface() {
 	rule(".mtrend-spinner",
 		width("20px"),
 		height("20px"),
-		borderRadius("50%"),
+		borderRadius("var(--radius-pill)"),
 		border("2px solid color-mix(in srgb, var(--text) 15%, transparent)"),
 		borderTopColor("var(--accent)"),
 		animation("boot-spin 0.7s linear infinite"),
@@ -96,12 +96,12 @@ func registerMerchantTrendSurface() {
 	rule(".mtrend-spark",
 		display("flex"),
 		flexDirection("column"),
-		gap("2px"),
+		gap("var(--space-1)"),
 	)
 	rule(".mtrend-spark-row",
 		display("flex"),
 		alignItems("stretch"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	// The line stretches to fill; override the generic `.mtrend-card svg` 100% width so
 	// the y-axis legend keeps its column.
@@ -133,6 +133,6 @@ func registerMerchantTrendSurface() {
 	rule(".mtrend-spark-meta",
 		fontSize("var(--font-size-xs)"),
 		color("color-mix(in srgb, var(--text) 62%, transparent)"),
-		marginTop("1px"),
+		marginTop("var(--space-1)"),
 	)
 }

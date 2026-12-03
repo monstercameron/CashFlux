@@ -36,8 +36,8 @@ func registerTxnScope() {
 	// schedule — are named controls inside it. Collapsed it is a single line.
 	rule(".txn-upcoming",
 		cursor("default"),
-		padding("0.4rem 0.85rem"),
-		marginBottom("0.5rem"),
+		padding("var(--space-2) var(--space-4)"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".txn-upcoming:hover, .txn-upcoming:focus-visible",
 		borderColor("var(--border)"),
@@ -53,7 +53,7 @@ func registerTxnScope() {
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-upcoming-link",
-		marginTop("0.35rem"),
+		marginTop("var(--space-2)"),
 		fontSize("var(--font-size-md)"),
 		alignSelf("flex-start"),
 	)
@@ -67,8 +67,8 @@ func registerTxnScope() {
 		flexWrap("wrap"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.25rem 1rem"),
-		padding("0.35rem 0.1rem 0.1rem"),
+		gap("var(--space-1) var(--space-4)"),
+		padding("var(--space-2) var(--space-1) var(--space-1)"),
 	)
 	// The count is the sentence that gives every other number on the page its
 	// denominator, so it is normal reading weight, not the dim caption the hidden
@@ -77,7 +77,7 @@ func registerTxnScope() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("baseline"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
@@ -101,9 +101,9 @@ func registerTxnScope() {
 	// one worth doing properly rather than approximating with an overlay.
 	rule(".txn-edit-danger",
 		display("flex"),
-		marginTop("1rem"),
-		paddingTop("0.75rem"),
-		borderTop("1px solid var(--border)"),
+		marginTop("var(--space-4)"),
+		paddingTop("var(--space-3)"),
+		borderTop("var(--border-hairline)"),
 	)
 
 	// --- "Recategorize the similar ones too?" reads as a question (C580) ----------
@@ -113,7 +113,7 @@ func registerTxnScope() {
 	rule(".txn-recat-offer",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".txn-recat-actions",
 		flexWrap("wrap"),
@@ -160,7 +160,7 @@ func registerTxnScope() {
 	// assigned, and that nothing has been), so the third has to read as a footnote
 	// to the second rather than a fourth competing label.
 	rule(".rvs-pending",
-		margin("0.25rem 0 0"),
+		margin("var(--space-1) 0 0"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
@@ -172,10 +172,10 @@ func registerTxnScope() {
 	rule(".return-crumb",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		padding("0.4rem 1.25rem"),
-		borderBottom("1px solid var(--border)"),
+		padding("var(--space-2) var(--space-5)"),
+		borderBottom("var(--border-hairline)"),
 		background("var(--bg-elev)"),
 		fontSize("var(--font-size-md)"),
 	)
@@ -190,7 +190,7 @@ func registerTxnScope() {
 	rule(".td-cat-inner",
 		display("flex"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		width("100%"),
 		minWidth("0"),
 		minHeight("1.5rem"),
@@ -234,7 +234,7 @@ func registerTxnScope() {
 	rule(".txn-skip-link:focus",
 		left("0.75rem"),
 		top("0.75rem"),
-		padding("0.5rem 0.75rem"),
+		padding("var(--space-2) var(--space-3)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		border("2px solid var(--accent)"),

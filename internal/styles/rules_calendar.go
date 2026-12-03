@@ -24,7 +24,7 @@ func registerCalendarSurface() {
 		prop("--uical-cell-h", "78px"),
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		width("100%"),
 		color("var(--text)"),
 	)
@@ -37,7 +37,7 @@ func registerCalendarSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".uical-nav-btn",
 		display("inline-flex"),
@@ -46,7 +46,7 @@ func registerCalendarSurface() {
 		width("2rem"),
 		height("2rem"),
 		padding("0"),
-		borderRadius("9px"),
+		borderRadius("var(--radius-md)"),
 		border(hair),
 		background("var(--bg-card)"),
 		color("var(--text)"),
@@ -80,7 +80,7 @@ func registerCalendarSurface() {
 	rule(".uical-weekdays",
 		display("grid"),
 		gridTemplateColumns("repeat(7, 1fr)"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".uical-weekday",
 		prop("text-transform", "uppercase"),
@@ -89,17 +89,17 @@ func registerCalendarSurface() {
 		letterSpacing("0.08em"),
 		fontWeight("var(--font-weight-semibold)"),
 		color(faint),
-		padding("0.15rem 0"),
+		padding("var(--space-1) 0"),
 	)
 	rule(".uical-grid",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".uical-week",
 		display("grid"),
 		gridTemplateColumns("repeat(7, 1fr)"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 	)
 
 	// Day cell: a bordered card whose day number sits top-left and optional content
@@ -108,9 +108,9 @@ func registerCalendarSurface() {
 		display("flex"),
 		flexDirection("column"),
 		alignItems("stretch"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 		minHeight("var(--uical-cell-h)"),
-		padding("0.35rem 0.4rem"),
+		padding("var(--space-2) var(--space-2)"),
 		border(hair),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
@@ -174,7 +174,7 @@ func registerCalendarSurface() {
 	rule(".uical-daycontent",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 		marginTop("auto"),
 		fontSize("var(--font-size-xs)"),
@@ -186,7 +186,7 @@ func registerCalendarSurface() {
 
 	// Compact variant tightens padding + type so a date-picker footprint stays snug.
 	rule(".uical.is-compact .uical-cell",
-		padding("0.2rem 0.25rem"),
+		padding("var(--space-1) var(--space-1)"),
 		borderRadius("var(--radius-lg)"),
 	)
 	rule(".uical.is-compact .uical-daynum",

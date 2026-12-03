@@ -19,17 +19,17 @@ func registerReconcileFlow() {
 		prop("top", "0"),
 		prop("z-index", "2"),
 		prop("background", "var(--bg-card)"),
-		prop("padding-bottom", "0.6rem"),
-		prop("margin-bottom", "0.5rem"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("padding-bottom", "var(--space-3)"),
+		prop("margin-bottom", "var(--space-2)"),
+		prop("border-bottom", "var(--border-hairline)"),
 	)
 	// The cleared-balance + remaining-difference summary line under the inputs.
 	rule(".reconcile-summary",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.35rem 1.25rem"),
-		prop("margin-top", "0.55rem"),
+		prop("gap", "var(--space-2) var(--space-5)"),
+		prop("margin-top", "var(--space-2)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	// The remaining-difference figure is the anchor number — bolder than the
@@ -45,7 +45,7 @@ func registerReconcileFlow() {
 	// Standing explanation of what finishing requires — a calm caption, never
 	// shouting.
 	rule(".reconcile-explain",
-		prop("margin", "0.55rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 	)
 	// The "Mark all cleared" bulk row: the button and its outcome preview sit on
 	// one line, wrapping gracefully on a narrow modal.
@@ -53,8 +53,8 @@ func registerReconcileFlow() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem"),
-		prop("margin", "0.65rem 0 0.25rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin", "var(--space-3) 0 var(--space-1)"),
 	)
 	rule(".reconcile-markall-preview",
 		prop("font-size", "var(--font-size-sm)"),

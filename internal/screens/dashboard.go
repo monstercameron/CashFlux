@@ -414,7 +414,7 @@ func renderCustomContent(spec domain.WidgetSpec, ctx widgetrender.RenderCtx) ui.
 		Body: Div(Style(map[string]string{
 			"display":               "grid",
 			"grid-template-columns": "repeat(4, minmax(0, 1fr))",
-			"gap":                   "4px 10px",
+			"gap":                   "var(--space-1) var(--space-3)",
 			"align-items":           "baseline",
 		}), blocks),
 	})
@@ -475,7 +475,7 @@ func renderBlock(spec domain.WidgetSpec, b domain.Block, ctx widgetrender.Render
 	case domain.BlockDivider:
 		// var(--border), not var(--line) — --line is an undefined token (the C2
 		// landmine): it resolved to nothing and the divider rendered invisible.
-		return Div(Style(map[string]string{"grid-column": "1 / -1", "height": "1px", "margin": "6px 0", "background": "var(--border)"}))
+		return Div(Style(map[string]string{"grid-column": "1 / -1", "height": "1px", "margin": "var(--space-2) 0", "background": "var(--border)"}))
 	case domain.BlockSpacer:
 		return Div(Style(map[string]string{"grid-column": fmt.Sprintf("span %d", max(b.ColSpan, 1))}))
 	case domain.BlockDataView:

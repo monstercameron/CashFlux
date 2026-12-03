@@ -211,7 +211,7 @@ func paginatedDraftReview(props draftReviewProps) ui.Node {
 			P(css.Class("muted"), uistate.T("documents.reviewDesc")), controls(),
 			Div(Style(map[string]string{"overflow-x": "auto"}),
 				Div(Attr("role", "table"), Attr("aria-label", uistate.T("documents.reviewTitle", importCount(len(props.Rows), "transaction", "transactions"))), Attr("data-testid", "draft-review-page"),
-					Div(css.Class(importStatementColumns, importMuted), Attr("role", "row"), Style(map[string]string{"padding": "8px 0", "border-bottom": "1px solid var(--border)", "max-width": "none"}),
+					Div(css.Class(importStatementColumns, importMuted), Attr("role", "row"), Style(map[string]string{"padding": "var(--space-2) 0", "border-bottom": "var(--border-hairline)", "max-width": "none"}),
 						Span(Attr("role", "columnheader"), uistate.T("importux.date")), Span(Attr("role", "columnheader"), uistate.T("importux.description")),
 						Span(Attr("role", "columnheader"), uistate.T("importux.category")), Span(Attr("role", "columnheader"), Style(map[string]string{"text-align": "right"}), uistate.T("importux.amount")), Span(Attr("role", "columnheader"), Attr("aria-label", uistate.T("documents.editRow")))), items)), controls(),
 			If(props.ReceiptMode, ui.CreateElement(importReceiptReview, props)),
@@ -397,12 +397,12 @@ func draftRowDisplay(v draftRowView) ui.Node {
 	props := v.Props
 	row := props.Row
 	text, class, kind := draftAmountPresentation(row.Amount, props.Currency, props.ColorBySign)
-	return Div(css.Class(importStack), Attr("data-testid", "draft-review-row"), Style(map[string]string{"gap": "8px", "padding": "16px 0", "border-bottom": "1px solid var(--border)"}),
+	return Div(css.Class(importStack), Attr("data-testid", "draft-review-row"), Style(map[string]string{"gap": "var(--space-2)", "padding": "var(--space-4) 0", "border-bottom": "var(--border-hairline)"}),
 		Div(css.Class(importStatementColumns), Attr("role", "row"),
 			Span(Attr("role", "cell"), css.Class(importMuted), row.Date),
 			Div(Attr("role", "cell"), Style(map[string]string{"min-width": "0", "overflow-wrap": "anywhere"}),
 				Span(textutil.FirstNonEmpty(row.Description, uistate.T("documents.noDescription"))),
-				If(props.Error != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "draft-row-error"), Style(map[string]string{"margin": "8px 0 0"}), props.Error)),
+				If(props.Error != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "draft-row-error"), Style(map[string]string{"margin": "var(--space-2) 0 0"}), props.Error)),
 				If(props.PossibleDuplicate, P(css.Class(importMuted), uistate.T("imb.possibleDuplicate"))),
 				If(props.IsDuplicate, P(css.Class(importMuted), uistate.T("documents.alreadyImported")))),
 			Div(Attr("role", "cell"),

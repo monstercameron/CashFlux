@@ -18,7 +18,7 @@ func registerNotesMarkerWrap() {
 	rule(".budget-crow-notes",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		flex("1 1 0"),
 		overflow("hidden"),
 		minWidth("0"),
@@ -56,7 +56,7 @@ func registerBV6A() {
 		maxWidth("100%"),
 		justifyContent("flex-end"),
 		flexWrap("wrap"),
-		prop("column-gap", "0.2rem"),
+		prop("column-gap", "var(--space-1)"),
 		whiteSpace("normal"),
 		fontSize("var(--font-size-md)"),
 	)
@@ -86,11 +86,11 @@ func registerBV6A() {
 		display("grid"),
 		gridTemplateColumns("minmax(0, 1fr) auto minmax(180px, 240px) auto auto"),
 		alignItems("center"),
-		gap("0.5rem 0.75rem"),
+		gap("var(--space-2) var(--space-3)"),
 	)
 	rule(".budget-limit-editor-title", minWidth("0"), fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-semibold)"))
 	rule(".budget-limit-editor-cap", fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), fontVariantNumeric("tabular-nums"))
-	rule(".budget-limit-editor-base", display("flex"), alignItems("center"), gap("0.5rem"), minWidth("0"))
+	rule(".budget-limit-editor-base", display("flex"), alignItems("center"), gap("var(--space-2)"), minWidth("0"))
 	rule(".budget-limit-editor-base label", fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), whiteSpace("nowrap"))
 	rule(".budget-limit-editor button", minWidth("32px"), minHeight("32px"))
 	rule(".budget-limit-editor > [role=alert]", gridColumn("1 / -1"))
@@ -98,7 +98,7 @@ func registerBV6A() {
 	ruleMedia("(min-width: 601px) and (max-width: 1200px)", ".budget-crow",
 		gridTemplateColumns("minmax(0, 1fr) minmax(0, max-content) 72px"),
 		prop("grid-template-areas", `"name figures actions" "bar bar status" "sub sub sub"`),
-		gap("0.35rem 0.7rem"),
+		gap("var(--space-2) var(--space-3)"),
 	)
 	ruleMedia("(min-width: 601px) and (max-width: 1200px)", ".budget-crow-figures",
 		justifyContent("flex-start"),
@@ -123,7 +123,7 @@ func registerBV6A() {
 	ruleMedia("(max-width: 600px)", ".budget-crow",
 		gridTemplateColumns("minmax(0, 1fr) max-content 72px"),
 		prop("grid-template-areas", `"name status actions" "figures figures figures" "bar bar bar" "sub sub sub"`),
-		gap("0.25rem 0.5rem"),
+		gap("var(--space-1) var(--space-2)"),
 		minWidth("0"),
 	)
 	ruleMedia("(max-width: 600px)", ".budget-crow-head", minWidth("0"), overflow("hidden"))

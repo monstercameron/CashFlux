@@ -17,7 +17,7 @@ func registerNotifAsst() {
 	// Slightly wider gap now that the cluster is a labeled pill + one icon button
 	// rather than a trio of same-weight icons.
 	rule(".notif-actions",
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	// The ONE primary action: a quiet labeled pill (mark read/unread), always
 	// legible — it no longer competes with three siblings for attention.
@@ -27,10 +27,10 @@ func registerNotifAsst() {
 		prop("cursor", "pointer"),
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.3rem"),
-		prop("padding", "0.3rem 0.6rem"),
+		prop("gap", "var(--space-1)"),
+		prop("padding", "var(--space-1) var(--space-3)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("background", "transparent"),
 		prop("color", "var(--text)"),
 		prop("font-size", "var(--font-size-xs)"),
@@ -63,7 +63,7 @@ func registerNotifAsst() {
 	rule(".notif-summary-safe",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 		prop("flex-wrap", "wrap"),
 	)
 	// A hairline that sets the destructive Clear all apart from the safe group, so
@@ -73,7 +73,7 @@ func registerNotifAsst() {
 		prop("align-self", "stretch"),
 		prop("min-height", "1.1rem"),
 		prop("background", "var(--border)"),
-		prop("margin", "0 0.1rem"),
+		prop("margin", "0 var(--space-1)"),
 	)
 	// Clear all wears a danger tone at rest (not just on hover) so it never reads as
 	// just another neutral chip.
@@ -91,12 +91,12 @@ func registerNotifAsst() {
 	// The big count sits inline with its kicker/label; posture telemetry and the
 	// on-device promise moved into the manage block below the feed.
 	rule(".smt-masthead-compact",
-		prop("padding-bottom", "1rem"),
-		prop("gap", "0.4rem"),
+		prop("padding-bottom", "var(--space-4)"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".smt-masthead-compact .smt-headline",
 		prop("align-items", "center"),
-		prop("gap", "0.85rem"),
+		prop("gap", "var(--space-4)"),
 		prop("margin-top", "0"),
 	)
 	rule(".smt-masthead-compact .smt-count",
@@ -105,23 +105,23 @@ func registerNotifAsst() {
 	rule(".smt-headline-text",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".smt-masthead-compact .smt-voice",
 		prop("font-size", "var(--font-size-lg)"),
-		prop("margin-top", "0.2rem"),
+		prop("margin-top", "var(--space-1)"),
 	)
 
 	// ── Smart: relocated posture telemetry (top of the manage block) ───────────
 	rule(".smt-posture",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".smt-posture .smt-metrics",
 		prop("margin-top", "0"),
 	)
 	rule(".smt-posture .smt-fine",
-		prop("margin-top", "0.4rem"),
+		prop("margin-top", "var(--space-2)"),
 	)
 }

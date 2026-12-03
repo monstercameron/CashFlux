@@ -9,9 +9,9 @@ package styles
 func registerMultiPicker() {
 	rule(".cf-multi-trigger",
 		position("relative"), display("flex"), alignItems("center"), justifyContent("space-between"),
-		gap("0.4rem"), width("100%"), minWidth("0"), minHeight("calc(var(--control-h) + 8px)"), boxSizing("border-box"),
-		padding("0.4rem 2rem 0.4rem 0.6rem"),
-		background("var(--bg-elev)"), border("1px solid var(--border)"),
+		gap("var(--space-2)"), width("100%"), minWidth("0"), minHeight("calc(var(--control-h) + 8px)"), boxSizing("border-box"),
+		padding("var(--space-2) var(--space-6) var(--space-2) var(--space-3)"),
+		background("var(--bg-elev)"), border("var(--border-hairline)"),
 		borderRadius("var(--radius-md)"), color("var(--text)"), font("inherit"),
 		fontSize("var(--font-size-md)"), textAlign("left"), whiteSpace("nowrap"), overflow("hidden"),
 		textOverflow("ellipsis"), cursor("pointer"),
@@ -35,21 +35,21 @@ func registerMultiPicker() {
 	)
 
 	rule(".cf-multi-surface",
-		boxSizing("border-box"), padding("0.35rem"),
-		background("var(--bg-elev)"), border("1px solid var(--border)"),
+		boxSizing("border-box"), padding("var(--space-2)"),
+		background("var(--bg-elev)"), border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"), prop("box-shadow", "var(--shadow-2)"),
 		overflowY("auto"), prop("scrollbar-width", "thin"),
 	)
 	rule(".cf-multi-title",
-		padding("0.4rem 0.6rem 0.45rem"), fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-semibold)"), color("var(--text-dim)"),
+		padding("var(--space-2) var(--space-3) var(--space-2)"), fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-semibold)"), color("var(--text-dim)"),
 	)
 	rule(".cf-multi-list",
-		display("flex"), flexDirection("column"), gap("2px"),
+		display("flex"), flexDirection("column"), gap("var(--space-1)"),
 	)
 	rule(".cf-multi-option",
 		position("relative"), display("flex"), alignItems("center"), justifyContent("space-between"),
-		gap("0.5rem"), width("100%"), boxSizing("border-box"), minHeight("var(--control-h)"),
-		padding("0.45rem 1.9rem 0.45rem 0.6rem"),
+		gap("var(--space-2)"), width("100%"), boxSizing("border-box"), minHeight("var(--control-h)"),
+		padding("var(--space-2) var(--space-6) var(--space-2) var(--space-3)"),
 		background("transparent"), border("1px solid transparent"), borderRadius("var(--radius-md)"),
 		color("var(--text)"), font("inherit"), fontSize("var(--font-size-md)"), textAlign("left"), cursor("pointer"),
 		prop("transition", "background-color .12s ease, border-color .12s ease"),

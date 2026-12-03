@@ -255,7 +255,7 @@ const txnFormCSS = `
 .txn-form .cf-field-label { font-size: var(--font-size-xs); color: var(--text-dim); }
 .txn-form .cf-field-error { color: var(--danger); font-size: var(--font-size-xs); }
 .txn-form-root { display: flex; flex-direction: column; gap: var(--space-4); }
-.txn-form-record { display: flex; align-items: start; justify-content: space-between; gap: var(--space-4); padding-block-end: var(--space-4); border-bottom: 1px solid var(--border); }
+.txn-form-record { display: flex; align-items: start; justify-content: space-between; gap: var(--space-4); padding-block-end: var(--space-4); border-bottom: var(--border-hairline); }
 .txn-form-record-name { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .txn-form-record-meta { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .txn-form-record-amount { font-size: var(--font-size-2xl); font-weight: var(--font-weight-semibold); white-space: nowrap; }

@@ -8,7 +8,7 @@ func registerBR2Card() {
 		position("static"),
 		height("auto"),
 		minHeight("0"),
-		margin("0.35rem 0 0"),
+		margin("var(--space-2) 0 0"),
 		padding("0"),
 		background("transparent"),
 		prop("text-shadow", "none"),
@@ -17,7 +17,7 @@ func registerBR2Card() {
 		position("relative"),
 		height("5px"),
 		minHeight("5px"),
-		margin("0.35rem 0 0"),
+		margin("var(--space-2) 0 0"),
 		overflow("hidden"),
 	)
 	rule(".bento-budgets .budget-card-loader .bar-fill",
@@ -26,7 +26,7 @@ func registerBR2Card() {
 	rule(".bento-budgets .budget-pace-legend",
 		display("block"),
 		position("relative"),
-		margin("0.35rem 0 0"),
+		margin("var(--space-2) 0 0"),
 	)
 	rule(".bento-budgets .budget-todos-head",
 		width("fit-content"),

@@ -22,8 +22,8 @@ func registerRecordSurface() {
 	rule(".act-day",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.55rem"),
-		prop("margin", "1.1rem 0 0.2rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin", "var(--space-4) 0 var(--space-1)"),
 		prop("font-size", "var(--font-size-md)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 	)
@@ -33,13 +33,13 @@ func registerRecordSurface() {
 		prop("width", "3px"),
 		prop("height", "0.9rem"),
 		prop("background", "var(--accent)"),
-		prop("border-radius", "var(--radius-xs)"),
+		prop("border-radius", "var(--radius-sm)"),
 	)
-	rule(".act-day:first-child", prop("margin-top", "0.25rem"))
+	rule(".act-day:first-child", prop("margin-top", "var(--space-1)"))
 	// Entry rows carry a quiet action tick on the left edge.
 	rule(".row.act-entry",
 		prop("border-left", "3px solid var(--border)"),
-		prop("padding-left", "0.75rem"),
+		prop("padding-left", "var(--space-3)"),
 	)
 	rule(".row.act-entry.act-add",
 		prop("border-left-color", "color-mix(in srgb, var(--accent) 65%, transparent)"),
@@ -55,15 +55,15 @@ func registerRecordSurface() {
 	// name in a fixed quiet column, the old value struck through, the new value
 	// carrying the weight.
 	rule(".act-diff",
-		prop("margin-top", "0.35rem"),
+		prop("margin-top", "var(--space-2)"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.15rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".act-diff-line",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-variant-numeric", "tabular-nums"),
@@ -87,8 +87,8 @@ func registerRecordSurface() {
 	// in the aside so automated changes are visually distinct from edits.
 	rule(".act-cause",
 		prop("display", "inline-block"),
-		prop("padding", "0.1rem 0.5rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-1) var(--space-2)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
@@ -98,7 +98,7 @@ func registerRecordSurface() {
 	// #54: the downstream-figures line under a change's diff — which balances,
 	// budgets, and report figures the app recomputed because of it.
 	rule(".act-recalc",
-		prop("margin-top", "0.3rem"),
+		prop("margin-top", "var(--space-1)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 	)
@@ -107,7 +107,7 @@ func registerRecordSurface() {
 	rule(".bento-record .row-aside",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 		prop("flex-shrink", "0"),
 	)
 }

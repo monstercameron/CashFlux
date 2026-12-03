@@ -18,7 +18,7 @@ func registerBudgetRefine() {
 	rule(".bud-set-sec",
 		display("flex"),
 		flexDirection("column"),
-		gap("2px"),
+		gap("var(--space-1)"),
 	)
 	// A quiet uppercase section header ("View" / "Bulk tools").
 	rule(".bud-set-head",
@@ -27,14 +27,14 @@ func registerBudgetRefine() {
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
-		padding("0.3rem 0.5rem 0.1rem"),
+		padding("var(--space-1) var(--space-2) var(--space-1)"),
 	)
 	// A labelled picker row: the label stacked over a full-width select.
 	rule(".bud-set-field",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
-		padding("0.3rem 0.5rem"),
+		gap("var(--space-1)"),
+		padding("var(--space-1) var(--space-2)"),
 	)
 	rule(".bud-set-lbl",
 		fontSize("var(--font-size-xs)"),
@@ -46,7 +46,7 @@ func registerBudgetRefine() {
 	rule(".bud-set-sep",
 		height("1px"),
 		background("var(--border)"),
-		margin("0.3rem 0.25rem"),
+		margin("var(--space-1) var(--space-1)"),
 	)
 
 	// --- Review-queue head: the cover-all action sits at the right edge ---
@@ -64,18 +64,18 @@ func registerBudgetRefine() {
 	// accent edge — `padding: .45rem 0` made the text/loader collide with that edge
 	// and clip at the rounded corners (2026-07-19 card-view regression).
 	rule(".bento-budgets .budget",
-		padding("0.45rem 1rem 0.5rem 1.15rem"),
+		padding("var(--space-2) var(--space-4) var(--space-2) var(--space-4)"),
 		minHeight("0"),
 	)
 	rule(".bento-budgets .budget-card-loader",
 		height("34px"),
-		margin("0.3rem 0 0.4rem"),
+		margin("var(--space-1) 0 var(--space-2)"),
 	)
 	rule(".bento-budgets .budget-lower",
-		gap("1rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".bento-budgets .budget-sub",
-		marginTop("0.1rem"),
+		marginTop("var(--space-1)"),
 	)
 
 	// --- B1 hero (2026-07-19): the budgets top opens on the SHARED summary band ---
@@ -85,12 +85,12 @@ func registerBudgetRefine() {
 	rule(".budget-hero",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".budget-hero-side",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem 1.1rem"),
+		gap("var(--space-2) var(--space-4)"),
 		flexWrap("wrap"),
 		marginLeft("auto"),
 	)
@@ -105,15 +105,15 @@ func registerBudgetRefine() {
 		flexWrap("wrap"),
 	)
 	rule(".budget-hero-acts",
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 	)
 	// The passive group is pushed to the far edge, set quieter, and given a hairline
 	// so the boundary is visible without a second border or a heavier divider.
 	rule(".budget-hero-meta",
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		marginLeft("auto"),
-		paddingLeft("1.1rem"),
-		borderLeft("1px solid var(--border)"),
+		paddingLeft("var(--space-4)"),
+		borderLeft("var(--border-hairline)"),
 		color("var(--text-faint)"),
 	)
 	// Below the two-column threshold the groups stack, and a left border on a
@@ -132,9 +132,9 @@ func registerBudgetRefine() {
 	rule(".budget-hero-attn",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		minHeight("38px"),
-		padding("0.35rem 0.75rem"),
+		padding("var(--space-2) var(--space-3)"),
 		border("1px solid color-mix(in srgb, var(--warn, #d97706) 45%, var(--border))"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--warn, #d97706) 8%, transparent)"),
@@ -174,7 +174,7 @@ func registerBudgetRefine() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.5rem 1rem"),
+		gap("var(--space-2) var(--space-4)"),
 		flexWrap("wrap"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
@@ -183,7 +183,7 @@ func registerBudgetRefine() {
 	rule(".budget-hero-age",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		color("var(--text-faint)"),
 		whiteSpace("nowrap"),
 	)
@@ -192,9 +192,9 @@ func registerBudgetRefine() {
 	rule(".budlist-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		marginBottom("0.6rem"),
+		marginBottom("var(--space-3)"),
 	)
 	rule(".budlist-head .budget-search",
 		flex("1 1 14rem"),
@@ -213,7 +213,7 @@ func registerBudgetRefine() {
 	rule(".budlist-head .budgets-tb .filter-toolbar-actions",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		margin("0"),
 		padding("0"),
 	)

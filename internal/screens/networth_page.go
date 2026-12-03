@@ -457,8 +457,8 @@ func NetWorth() ui.Node {
 			uistate.T("nws.bridgeNote", nwsWindowAgo(v.Months)), nwsBridgeExplain(), nwsBridge(v), false),
 		nwsSlot(If(settled, nwsSectionCls("sec-nw-read", "nws-read", uistate.T("nws.readTitle"), "", nil, Fragment(
 			P(ClassStr("nws-takeaway "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "nw-takeaway"), nwsTakeaway(v)),
-			Div(Style(map[string]string{"margin-top": "0.9rem"}), nwsRatioCards(v)),
-			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2), Style(map[string]string{"margin-top": "0.9rem"}),
+			Div(Style(map[string]string{"margin-top": "var(--space-4)"}), nwsRatioCards(v)),
+			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2), Style(map[string]string{"margin-top": "var(--space-4)"}),
 				A(css.Class("btn", "btn-ghost"), Href(uistate.RoutePath("/accounts")),
 					Attr("data-testid", "nw-accounts-link"), uistate.T("reports.viewAccounts")),
 				A(css.Class("btn", "btn-ghost"), Href(uistate.RoutePath("/debt")),

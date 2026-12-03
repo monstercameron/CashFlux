@@ -33,9 +33,9 @@ func registerReportsAnnual() {
 	rule(".rpta",
 		display("flex"),
 		flexDirection("column"),
-		gap("2.5rem"),
+		gap("var(--space-6)"),
 		width("100%"),
-		paddingBottom("4rem"),
+		paddingBottom("var(--space-8)"),
 	)
 	rule(".rpta-muted",
 		color("var(--text-dim)"),
@@ -45,9 +45,9 @@ func registerReportsAnnual() {
 	rule(".rpta-masthead",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.9rem"),
-		padding("1.5rem 0 1.75rem"),
-		borderBottom("1px solid var(--border)"),
+		gap("var(--space-4)"),
+		padding("var(--space-5) 0 var(--space-5)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rpta-eyebrow",
 		margin("0"),
@@ -67,7 +67,7 @@ func registerReportsAnnual() {
 	rule(".rpta-verdict",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.9rem"),
+		gap("var(--space-4)"),
 		flexWrap("wrap"),
 	)
 	rule(".rpta-verdict-score",
@@ -83,14 +83,14 @@ func registerReportsAnnual() {
 	rule(".rpta-figs",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(170px, 1fr))"),
-		gap("1.25rem"),
-		marginTop("0.5rem"),
+		gap("var(--space-5)"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".rpta-fig",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
-		paddingLeft("0.85rem"),
+		gap("var(--space-1)"),
+		paddingLeft("var(--space-4)"),
 		borderLeft("2px solid var(--border)"),
 	)
 	rule(".rpta-fig-k",
@@ -115,12 +115,12 @@ func registerReportsAnnual() {
 	rule(".rpta-toolbar",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".rpta-toolbar-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 	)
 
@@ -131,10 +131,10 @@ func registerReportsAnnual() {
 		zIndex("5"),
 		display("flex"),
 		alignItems("center"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		flexWrap("wrap"),
-		padding("0.5rem 0.6rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		// Opaque shelf (UI/UX task #9): at 92% + blur, section content scrolling
 		// beneath (Sankey ribbon labels) read straight through the bar as a
@@ -146,8 +146,8 @@ func registerReportsAnnual() {
 	rule(".rpta-idx-item",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.35rem"),
-		padding("0.25rem 0.55rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) var(--space-2)"),
 		border("none"),
 		background("transparent"),
 		fontFamily("inherit"),
@@ -193,20 +193,20 @@ func registerReportsAnnual() {
 	// ── Sections: the verdict spine ──────────────────────────────────────────
 	rule(".rpta-sec",
 		borderLeft("3px solid var(--rpta-zone)"),
-		paddingLeft("1.4rem"),
+		paddingLeft("var(--space-5)"),
 		prop("scroll-margin-top", "8.5rem"),
 	)
 	rule(".rpta-sec-head",
 		display("flex"),
 		alignItems("flex-start"),
 		justifyContent("space-between"),
-		gap("1rem"),
-		marginBottom("1.1rem"),
+		gap("var(--space-4)"),
+		marginBottom("var(--space-4)"),
 	)
 	rule(".rpta-sec-title-wrap",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.85rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".rpta-sec-num",
 		fontSize("var(--font-size-hero)"),
@@ -226,7 +226,7 @@ func registerReportsAnnual() {
 		color("var(--text)"),
 	)
 	rule(".rpta-sec-sub",
-		margin("0.2rem 0 0"),
+		margin("var(--space-1) 0 0"),
 		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		maxWidth("46rem"),
@@ -234,14 +234,14 @@ func registerReportsAnnual() {
 	rule(".rpta-sec-body",
 		display("flex"),
 		flexDirection("column"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".rpta-subrow",
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
-		marginTop("0.4rem"),
+		gap("var(--space-3)"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".rpta-subhead",
 		fontSize("var(--font-size-xs)"),
@@ -269,8 +269,8 @@ func registerReportsAnnual() {
 		display("grid"),
 		gridTemplateColumns("minmax(140px, 1.2fr) minmax(70px, auto) 2fr 2.5rem"),
 		alignItems("center"),
-		gap("0.9rem"),
-		padding("0.5rem 0"),
+		gap("var(--space-4)"),
+		padding("var(--space-2) 0"),
 		borderBottom("1px solid var(--border-subtle, var(--border))"),
 	)
 	rule(".rpta-fact:last-child", borderBottom("0"))
@@ -283,9 +283,9 @@ func registerReportsAnnual() {
 	rule(".rpta-hh-chip",
 		display("inline-flex"),
 		alignItems("center"),
-		padding("0.1rem 0.55rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
-		border("1px dashed var(--border)"),
+		border("var(--border-dashed)"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -324,12 +324,12 @@ func registerReportsAnnual() {
 	rule(".rpta-wins",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".rpta-win",
 		display("inline-flex"),
 		alignItems("center"),
-		padding("0.3rem 0.7rem"),
+		padding("var(--space-1) var(--space-3)"),
 		borderRadius("var(--radius-pill)"),
 		border("1px solid color-mix(in srgb, var(--up) 40%, var(--border))"),
 		background("color-mix(in srgb, var(--up) 8%, transparent)"),
@@ -381,15 +381,15 @@ func registerReportsAnnual() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("1rem"),
-		marginTop("0.5rem"),
+		gap("var(--space-4)"),
+		marginTop("var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".rpta-flow-key-item",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".rpta-flow-dot",
 		display("inline-block"),
@@ -405,8 +405,8 @@ func registerReportsAnnual() {
 	rule(".rpta-chart-legend",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
-		marginTop("0.35rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
@@ -415,7 +415,7 @@ func registerReportsAnnual() {
 	// x-label row sits below the plot, outside the axis).
 	rule(".rpta-chart-body",
 		display("flex"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		alignItems("flex-start"),
 	)
 	rule(".rpta-yaxis",
@@ -481,9 +481,9 @@ func registerReportsAnnual() {
 	// the app; the delta column tones like the category table (spend up = red).
 	rule(".rpta-tag-chip",
 		display("inline-block"),
-		padding("0.05rem 0.5rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		background("var(--bg-card)"),
 		fontSize("var(--font-size-sm)"),
 	)
@@ -500,11 +500,11 @@ func registerReportsAnnual() {
 	rule(".rpta-win-check",
 		color("var(--up)"),
 		fontWeight("var(--font-weight-semibold)"),
-		marginRight("0.35rem"),
+		marginRight("var(--space-2)"),
 	)
 	// Masthead net-worth sparkline sits quietly under the figure.
 	rule(".rpta-fig-spark",
-		marginTop("0.35rem"),
+		marginTop("var(--space-2)"),
 		opacity("0.8"),
 	)
 	// Kept-% inline meter in the monthly review table.
@@ -513,7 +513,7 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-kept-meter",
 		height("3px"),
-		marginTop("0.25rem"),
+		marginTop("var(--space-1)"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--border) 60%, transparent)"),
 		overflow("hidden"),
@@ -528,12 +528,12 @@ func registerReportsAnnual() {
 	)
 	// Spending-by-weekday mini bars.
 	rule(".rpta-weekday",
-		marginTop("0.9rem"),
+		marginTop("var(--space-4)"),
 	)
 	rule(".rpta-wd-bars",
 		display("flex"),
 		alignItems("flex-end"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		maxWidth("22rem"),
 	)
 	rule(".rpta-wd-col",
@@ -541,7 +541,7 @@ func registerReportsAnnual() {
 		display("flex"),
 		flexDirection("column"),
 		alignItems("center"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".rpta-wd-track",
 		width("100%"),
@@ -551,7 +551,7 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-wd-fill",
 		width("100%"),
-		borderRadius("3px 3px 0 0"),
+		borderRadius("var(--radius-sm) var(--radius-sm) 0 0"),
 		background("color-mix(in srgb, var(--accent) 45%, transparent)"),
 	)
 	rule(".rpta-wd-peak",
@@ -566,7 +566,7 @@ func registerReportsAnnual() {
 	rule(".rpta-cat-dot",
 		width("8px"),
 		height("8px"),
-		marginRight("0.45rem"),
+		marginRight("var(--space-2)"),
 	)
 	rule(".rpta-cat-title",
 		display("inline-flex"),
@@ -576,13 +576,13 @@ func registerReportsAnnual() {
 	rule(".rpta-sec-actions",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flexShrink("0"),
 	)
 	rule(".rpta-ask",
 		display("inline-flex"),
 		alignItems("center"),
-		padding("0.3rem 0.7rem"),
+		padding("var(--space-1) var(--space-3)"),
 		border("1px solid color-mix(in srgb, var(--accent) 45%, var(--border))"),
 		background("color-mix(in srgb, var(--accent) 8%, transparent)"),
 		borderRadius("var(--radius-pill)"),
@@ -600,15 +600,15 @@ func registerReportsAnnual() {
 	rule(".rpta-hist",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
-		marginTop("0.6rem"),
+		gap("var(--space-1)"),
+		marginTop("var(--space-3)"),
 	)
 	rule(".rpta-hist-row",
 		display("grid"),
 		prop("grid-template-columns", "minmax(9rem, 13rem) 1fr 7rem 4.5rem 5.5rem"),
 		alignItems("center"),
-		gap("0.75rem"),
-		padding("0.22rem 0.3rem"),
+		gap("var(--space-3)"),
+		padding("var(--space-1) var(--space-1)"),
 		border("none"),
 		background("transparent"),
 		fontFamily("inherit"),
@@ -660,13 +660,13 @@ func registerReportsAnnual() {
 	rule(".rpta-goal-rows",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.7rem"),
-		marginTop("0.6rem"),
+		gap("var(--space-3)"),
+		marginTop("var(--space-3)"),
 	)
 	rule(".rpta-goal-top",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	rule(".rpta-goal-name",
@@ -681,9 +681,9 @@ func registerReportsAnnual() {
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
-		padding("0.1rem 0.45rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 	)
 	rule(".rpta-chip-up",
 		color("var(--up)"),
@@ -703,7 +703,7 @@ func registerReportsAnnual() {
 	rule(".rpta-goal-track",
 		position("relative"),
 		height("8px"),
-		marginTop("0.35rem"),
+		marginTop("var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--border) 45%, transparent)"),
 		overflow("hidden"),
@@ -723,25 +723,25 @@ func registerReportsAnnual() {
 	rule(".rpta-bud-rows",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.45rem"),
-		marginTop("0.6rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-3)"),
 	)
 	rule(".rpta-bud-row",
 		display("grid"),
 		prop("grid-template-columns", "minmax(9rem, 16rem) 1fr minmax(9rem, auto)"),
 		alignItems("center"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".rpta-bud-cells",
 		display("flex"),
-		gap("3px"),
+		gap("var(--space-1)"),
 	)
 	rule(".rpta-bud-cell",
 		flex("1"),
 		maxWidth("2.2rem"),
 		height("14px"),
-		borderRadius("3px"),
+		borderRadius("var(--radius-sm)"),
 	)
 	rule(".rpta-bud-quiet",
 		background("color-mix(in srgb, var(--border) 45%, transparent)"),
@@ -765,17 +765,17 @@ func registerReportsAnnual() {
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
-		padding("0.1rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-sm)"),
 		background("color-mix(in srgb, var(--down) 14%, transparent)"),
 		color("var(--down)"),
-		marginRight("0.5rem"),
+		marginRight("var(--space-2)"),
 		flexShrink("0"),
 	)
 	// Interest-drag bar under the debt table's yearly-interest figures.
 	rule(".rpta-bar-red",
 		height("3px"),
-		marginTop("0.25rem"),
+		marginTop("var(--space-1)"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--border) 60%, transparent)"),
 		overflow("hidden"),
@@ -788,7 +788,7 @@ func registerReportsAnnual() {
 	rule(".rpta-flow-side",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		maxWidth("34rem"),
 	)
 
@@ -801,20 +801,20 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-table th",
 		textAlign("right"),
-		padding("0.35rem 0.6rem"),
+		padding("var(--space-2) var(--space-3)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
-		borderBottom("1px solid var(--border)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rpta-table th:first-child",
 		textAlign("left"),
 		paddingLeft("0"),
 	)
 	rule(".rpta-table td",
-		padding("0.4rem 0.6rem"),
+		padding("var(--space-2) var(--space-3)"),
 		borderBottom("1px solid var(--border-subtle, var(--border))"),
 	)
 	rule(".rpta-td-name",
@@ -835,7 +835,7 @@ func registerReportsAnnual() {
 		background("color-mix(in srgb, var(--down) 6%, transparent)"),
 	)
 	rule(".rpta-tr-kept td",
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--up)"),
 	)
@@ -844,13 +844,13 @@ func registerReportsAnnual() {
 	rule(".rpta-charts3",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(260px, 1fr))"),
-		gap("1.25rem"),
-		marginTop("0.5rem"),
+		gap("var(--space-5)"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".rpta-chart",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 
@@ -864,8 +864,8 @@ func registerReportsAnnual() {
 	)
 	rawBlock(`.rpta-cat-head,.rpta-cat-row{display:grid;grid-template-columns:minmax(160px,2.2fr) minmax(90px,auto) minmax(80px,auto) minmax(130px,1fr) minmax(84px,auto) 3.4rem;gap:0.9rem;align-items:center}`)
 	rule(".rpta-cat-head",
-		padding("0.3rem 0"),
-		borderBottom("1px solid var(--border)"),
+		padding("var(--space-1) 0"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rpta-cat-h, .rpta-cat-h-name",
 		fontSize("var(--font-size-xs)"),
@@ -882,7 +882,7 @@ func registerReportsAnnual() {
 		flexDirection("column"),
 	)
 	rule(".rpta-cat-row",
-		padding("0.45rem 0"),
+		padding("var(--space-2) 0"),
 		borderBottom("1px solid var(--border-subtle, var(--border))"),
 	)
 	rule(".rpta-cat-row:hover",
@@ -893,7 +893,7 @@ func registerReportsAnnual() {
 		display("flex"),
 		flexDirection("column"),
 		alignItems("stretch"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		background("transparent"),
 		border("0"),
 		padding("0"),
@@ -950,19 +950,19 @@ func registerReportsAnnual() {
 		cursor("pointer"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-md)"),
-		padding("0.5rem 0"),
+		padding("var(--space-2) 0"),
 	)
 
 	// ── Where-it-goes two-column layout ─────────────────────────────────────
 	rule(".rpta-cols2",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(320px, 1fr))"),
-		gap("1.5rem"),
+		gap("var(--space-5)"),
 	)
 	rule(".rpta-col",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		minWidth("0"),
 	)
 
@@ -970,8 +970,8 @@ func registerReportsAnnual() {
 	rule(".rpta-watch-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.9rem"),
-		padding("0.4rem 0"),
+		gap("var(--space-4)"),
+		padding("var(--space-2) 0"),
 		borderBottom("1px solid var(--border-subtle, var(--border))"),
 	)
 	rule(".rpta-watch-name",
@@ -1005,15 +1005,15 @@ func registerReportsAnnual() {
 	rule(".rpta-plan",
 		display("flex"),
 		flexDirection("column"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".rpta-plan-item",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("1rem"),
-		padding("0.9rem 1rem"),
+		gap("var(--space-4)"),
+		padding("var(--space-4) var(--space-4)"),
 		border("1px solid color-mix(in srgb, var(--accent) 25%, var(--border))"),
-		borderRadius("var(--radius-xl)"),
+		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--accent) 4%, transparent)"),
 	)
 	rule(".rpta-plan-n",
@@ -1027,7 +1027,7 @@ func registerReportsAnnual() {
 	rule(".rpta-plan-body",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 	)
 	rule(".rpta-plan-action",
@@ -1068,8 +1068,8 @@ func registerReportsAnnual() {
 	rule(".rpta-prov-pop",
 		prop("min-width", "17rem"),
 		prop("max-width", "23rem"),
-		prop("padding", "0.65rem 0.8rem"),
-		prop("gap", "0.35rem"),
+		prop("padding", "var(--space-3) var(--space-3)"),
+		prop("gap", "var(--space-2)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("white-space", "normal"),
 		prop("font-family", "inherit"),

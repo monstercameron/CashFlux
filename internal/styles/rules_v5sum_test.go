@@ -15,7 +15,7 @@ func TestV5SUMBandIsCompactAndUsesProportionalSixPixelBar(t *testing.T) {
 	registerUXT1()
 	css := Build()
 	for _, want := range []string{
-		".txn-count-band{display:flex;align-items:center;gap:1rem;width:100%;min-width:0;min-height:44px;max-height:64px;",
+		".txn-count-band{display:flex;align-items:center;gap:var(--space-4);width:100%;min-width:0;min-height:44px;max-height:64px;",
 		".txn-count-value{font-size:var(--font-size-md);",
 		".txn-count-label{font-size:var(--font-size-md);",
 		".txn-category-bar{display:flex;width:100%;height:6px;min-height:6px;",

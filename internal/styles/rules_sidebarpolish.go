@@ -15,10 +15,10 @@ func registerSidebarPolish() {
 	// --- Sidebar Shell & Brand Header -------------------------------------------
 	rule("aside.rail",
 		background("color-mix(in srgb, var(--bg-card) 84%, var(--bg))"),
-		borderRight("1px solid var(--border)"),
+		borderRight("var(--border-hairline)"),
 	)
 	rule("aside.rail .railhead",
-		padding("0 1rem"),
+		padding("0 var(--space-4)"),
 		borderBottom(hair),
 	)
 	rule("aside.rail .railhead > span:first-child",
@@ -27,13 +27,13 @@ func registerSidebarPolish() {
 
 	// --- Workspace Switcher Card ------------------------------------------------
 	rule("aside.rail .ws-switch",
-		padding("0.65rem 0.7rem 0.3rem"),
+		padding("var(--space-3) var(--space-3) var(--space-1)"),
 		borderBottom("none"),
 	)
 	rule("aside.rail .ws-switch-trigger",
 		margin("0"),
 		width("100%"),
-		padding("0.48rem 0.65rem"),
+		padding("var(--space-2) var(--space-3)"),
 		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("color-mix(in srgb, var(--bg-elev) 65%, transparent)"),
@@ -62,8 +62,8 @@ func registerSidebarPolish() {
 
 	// --- Compact Sync Status Pill -----------------------------------------------
 	rule("aside.rail .sync-chip",
-		margin("0.15rem 0.7rem 0.35rem"),
-		padding("0.34rem 0.65rem"),
+		margin("var(--space-1) var(--space-3) var(--space-2)"),
+		padding("var(--space-1) var(--space-3)"),
 		borderRadius("var(--radius-md)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-medium)"),
@@ -81,7 +81,7 @@ func registerSidebarPolish() {
 
 	// --- Recessed Jump-to Search Field ------------------------------------------
 	rule("aside.rail .railsearch",
-		padding("0.2rem 0.7rem 0.55rem"),
+		padding("var(--space-1) var(--space-3) var(--space-2)"),
 	)
 	rule("aside.rail .railsearch-icon",
 		left("1.3rem"),
@@ -89,8 +89,8 @@ func registerSidebarPolish() {
 	)
 	rule("aside.rail .railsearch-input",
 		height("2.1rem"),
-		paddingLeft("2rem"),
-		paddingRight("1.85rem"),
+		paddingLeft("var(--space-6)"),
+		paddingRight("var(--space-6)"),
 		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("color-mix(in srgb, var(--bg) 68%, var(--bg-elev))"),
@@ -109,27 +109,27 @@ func registerSidebarPolish() {
 
 	// --- Unified Nav Rows, Active State, Pin Star & Quiet Keycaps ---------------
 	rule("aside.rail .rail-nav",
-		padding("0.35rem 0.65rem 0.75rem"),
-		gap("0.15rem"),
+		padding("var(--space-2) var(--space-3) var(--space-3)"),
+		gap("var(--space-1)"),
 	)
 	rule("aside.rail .rail-sec-head",
-		padding("0.25rem 0.55rem 0.3rem"),
+		padding("var(--space-1) var(--space-2) var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		color("var(--text-faint)"),
 	)
 	rule("aside.rail .rail-pinned",
-		gap("0.125rem"),
-		paddingBottom("0.55rem"),
-		marginBottom("0.35rem"),
+		gap("var(--space-1)"),
+		paddingBottom("var(--space-2)"),
+		marginBottom("var(--space-2)"),
 		borderBottom(hairSoft),
 	)
 	// Full-width row highlight so the trailing pin star or overflow menu sits
 	// inside the pill instead of floating outside in the right gutter.
 	rule("aside.rail .nav-row",
 		borderRadius("var(--radius-lg)"),
-		paddingRight("0.25rem"),
+		paddingRight("var(--space-1)"),
 		transition("background-color 0.14s ease, box-shadow 0.14s ease"),
 	)
 	rule("aside.rail .nav-row:hover",
@@ -141,8 +141,8 @@ func registerSidebarPolish() {
 	)
 	rule("aside.rail .nav-row > a.nv",
 		minHeight("2.2rem"),
-		padding("0.36rem 0.55rem"),
-		gap("0.6rem"),
+		padding("var(--space-2) var(--space-2)"),
+		gap("var(--space-3)"),
 		borderRadius("var(--radius-lg)"),
 		background("transparent"),
 		fontSize("var(--font-size-sm)"),
@@ -193,7 +193,7 @@ func registerSidebarPolish() {
 
 	// --- Collapsible Browse Sections & My Pages ---------------------------------
 	rule("aside.rail button.rail-subhead.rail-section",
-		padding("0.4rem 0.55rem"),
+		padding("var(--space-2) var(--space-2)"),
 		borderRadius("var(--radius-md)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -205,8 +205,8 @@ func registerSidebarPolish() {
 		color("var(--text)"),
 	)
 	rule("aside.rail .cp-nav-group",
-		marginTop("0.4rem"),
-		paddingTop("0.45rem"),
+		marginTop("var(--space-2)"),
+		paddingTop("var(--space-2)"),
 		borderTop(hairSoft),
 	)
 	// Reveal custom-page overflow menu on hover/focus/open so long page names
@@ -221,13 +221,13 @@ func registerSidebarPolish() {
 	)
 	rule("aside.rail .nav-row:hover .cp-row-more, aside.rail .nav-row:focus-within .cp-row-more, aside.rail .cp-row-more[aria-expanded=\"true\"]",
 		width("1.65rem"),
-		padding("0.25rem"),
+		padding("var(--space-1)"),
 		opacity("1"),
 	)
 	rule("aside.rail .cp-new-page",
-		marginTop("0.2rem"),
+		marginTop("var(--space-1)"),
 		minHeight("2.1rem"),
-		padding("0.35rem 0.55rem"),
+		padding("var(--space-2) var(--space-2)"),
 		borderRadius("var(--radius-lg)"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
@@ -240,7 +240,7 @@ func registerSidebarPolish() {
 
 	// --- Grounded Sticky Footer -------------------------------------------------
 	rule("aside.rail .rail-foot",
-		padding("0.45rem 0.65rem"),
+		padding("var(--space-2) var(--space-3)"),
 		borderTop(hair),
 		background("color-mix(in srgb, var(--bg-card) 92%, var(--bg))"),
 		flexShrink("0"),
@@ -268,7 +268,7 @@ func registerSidebarPolish() {
 		gap("0"),
 	)
 	rule("aside.rail.collapsed .ws-switch",
-		padding("0.5rem 0 0.25rem"),
+		padding("var(--space-2) 0 var(--space-1)"),
 		display("flex"),
 		justifyContent("center"),
 	)
@@ -290,7 +290,7 @@ func registerSidebarPolish() {
 	rule("aside.rail.collapsed .sync-chip",
 		width("2.125rem"),
 		height("1.35rem"),
-		margin("0.1rem auto 0.35rem"),
+		margin("var(--space-1) auto var(--space-2)"),
 		padding("0"),
 		justifyContent("center"),
 		alignItems("center"),
@@ -302,7 +302,7 @@ func registerSidebarPolish() {
 		margin("0"),
 	)
 	rule("aside.rail.collapsed .rail-nav",
-		padding("0.35rem 0.45rem 0.75rem"),
+		padding("var(--space-2) var(--space-2) var(--space-3)"),
 	)
 	rule("aside.rail.collapsed .nav-row",
 		paddingRight("0"),
@@ -310,13 +310,13 @@ func registerSidebarPolish() {
 	)
 	rule("aside.rail.collapsed .nav-row > a.nv",
 		justifyContent("center"),
-		padding("0.45rem"),
+		padding("var(--space-2)"),
 	)
 	rule("aside.rail.collapsed .cp-row-more",
 		display("none"),
 	)
 	rule("aside.rail.collapsed .rail-foot",
-		padding("0.45rem 0"),
+		padding("var(--space-2) 0"),
 		display("flex"),
 		justifyContent("center"),
 	)

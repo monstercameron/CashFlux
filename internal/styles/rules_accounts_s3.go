@@ -10,7 +10,7 @@ func registerAccountsS3() {
 	rule(".acct-sweep-card",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".acct-sweep-card .callout-body p",
 		margin("0"),
@@ -19,13 +19,13 @@ func registerAccountsS3() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 
 	// A row that sits inside a wrapper element for its test id. The wrapper makes every row a
 	// first child, so the divider that .row:first-child removes comes back for the second row on.
 	rule(".acct-s3-item + .acct-s3-item > .row",
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 	)
 
 	// Field labels in the sweep-rules form and the reconcile header read as quiet captions, the
@@ -36,7 +36,7 @@ func registerAccountsS3() {
 		color("var(--text-dim)"),
 	)
 	rule(".reconcile-header .cf-field",
-		marginTop("0.4rem"),
+		marginTop("var(--space-2)"),
 	)
 
 	// The reconcile worksheet: the closing line of the sum carries the weight.
@@ -46,6 +46,6 @@ func registerAccountsS3() {
 
 	// A history row's forced-reconciliation tag sits left of the statement balance.
 	rule(".acct-recon-forced",
-		marginRight("0.75rem"),
+		marginRight("var(--space-3)"),
 	)
 }

@@ -18,11 +18,11 @@ func TestSettingsControlsUseThemeTokens(t *testing.T) {
 	css := Build()
 
 	wants := []string{
-		`.set-input{width:100%;padding:.5rem .6rem;background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text)`,
-		`.seg{display:inline-flex;background:var(--bg-elev);border:1px solid var(--border)`,
+		`.set-input{width:100%;padding:var(--space-2) var(--space-3);background:var(--bg-elev);border:var(--border-hairline);border-radius:var(--radius-sm);color:var(--text)`,
+		`.seg{display:inline-flex;background:var(--bg-elev);border:var(--border-hairline)`,
 		`.switch.on{background:var(--accent)`,
-		`.member-chip{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .6rem;background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text)`,
-		`.member-add{padding:.25rem .6rem;border:1px dashed var(--border);border-radius:var(--radius-sm);color:var(--text-dim)`,
+		`.member-chip{display:inline-flex;align-items:center;gap:var(--space-2);padding:var(--space-1) var(--space-3);background:var(--bg-elev);border:var(--border-hairline);border-radius:var(--radius-sm);color:var(--text)`,
+		`.member-add{padding:var(--space-1) var(--space-3);border:var(--border-dashed);border-radius:var(--radius-sm);color:var(--text-dim)`,
 		`[data-theme="light"] .seg-btn.active{background:color-mix(in srgb, var(--accent) 18%, var(--bg-card));border-color:var(--accent);color:var(--text)`,
 		`[data-theme="light"] .set-input, [data-theme="light"] .member-chip, [data-theme="light"] .rate-row .rate-in, [data-theme="light"] .data-btn{background:var(--bg-card);border-color:var(--border);color:var(--text)`,
 		`.set-input:focus-visible, .rate-in:focus-visible, .seg-btn:focus-visible{border-color:var(--accent)`,
@@ -51,7 +51,7 @@ func TestSettingsControlsUseThemeTokens(t *testing.T) {
 		`.cf-finding.is-alert{border-left-color:var(--danger);}`,
 		`.cf-finding.is-warn{border-left-color:var(--warn);}`,
 		`.cf-finding.is-nudge{border-left-color:var(--accent);}`,
-		`.cf-disclosure-card{border:1px solid var(--border);`,
+		`.cf-disclosure-card{border:var(--border-hairline);`,
 	}
 	for _, want := range wants {
 		if !strings.Contains(css, want) {

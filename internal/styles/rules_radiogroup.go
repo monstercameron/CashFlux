@@ -8,14 +8,14 @@ package styles
 // under reduced motion.
 func registerRadioGroup() {
 	rule(".radio-group",
-		position("relative"), display("inline-grid"), alignItems("stretch"), gap("2px"), padding("3px"),
+		position("relative"), display("inline-grid"), alignItems("stretch"), gap("var(--space-1)"), padding("var(--space-1)"),
 		prop("grid-template-columns", "repeat(var(--radio-count, 1), minmax(0, 1fr))"),
-		border("1px solid var(--border)"), borderRadius("var(--radius-lg)"), background("var(--bg-card)"),
+		border("var(--border-hairline)"), borderRadius("var(--radius-lg)"), background("var(--bg-card)"),
 	)
 	rule(".radio-indicator",
 		position("absolute"), top("3px"), bottom("3px"), left("3px"),
 		width("calc((100% - 6px) / var(--radio-count, 1))"),
-		borderRadius("calc(var(--radius-lg) - 3px)"),
+		borderRadius("var(--radius-md)"),
 		background("color-mix(in srgb, var(--accent) 12%, var(--bg-elev))"),
 		border("1px solid color-mix(in srgb, var(--accent) 55%, var(--border))"),
 		zIndex("0"), pointerEvents("none"),
@@ -28,8 +28,8 @@ func registerRadioGroup() {
 	rule(".radio-option",
 		position("relative"), zIndex("1"),
 		display("inline-flex"), alignItems("center"), justifyContent("center"),
-		minHeight("2.25rem"), padding("0 0.9rem"),
-		border("1px solid transparent"), borderRadius("calc(var(--radius-lg) - 3px)"),
+		minHeight("2.25rem"), padding("0 var(--space-4)"),
+		border("1px solid transparent"), borderRadius("var(--radius-md)"),
 		background("transparent"), color("var(--text-dim)"),
 		fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-medium)"), lineHeight("1"), cursor("pointer"), whiteSpace("nowrap"),
 		prop("transition", "color 220ms ease, background-color 180ms ease, border-color 180ms ease, transform 120ms ease"),

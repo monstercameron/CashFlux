@@ -27,10 +27,10 @@ func registerTxnAudit() {
 	// The popover: the detail in the body text, the note as it was written, and one action.
 	rule(".txn-mark-pop",
 		display("grid"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		minWidth("14rem"),
 		maxWidth("22rem"),
-		padding("0.25rem 0.1rem"),
+		padding("var(--space-1) var(--space-1)"),
 	)
 	rule(".txn-mark-detail",
 		margin("0"),
@@ -39,8 +39,8 @@ func registerTxnAudit() {
 		color("var(--text)"),
 	)
 	rule(".txn-mark-note",
-		padding("0.4rem 0.6rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
@@ -79,7 +79,7 @@ func registerTxnAudit() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("flex-end"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 		flex("0 0 auto"),
 		minWidth("0"),
 		whiteSpace("nowrap"),
@@ -140,14 +140,14 @@ func registerTxnAudit() {
 		maxWidth("22rem"),
 	)
 	rule(".txn-row-note-pop",
-		padding("0.4rem 0.6rem"),
+		padding("var(--space-2) var(--space-3)"),
 	)
 	// The row's Edit and ⋯ buttons sit in one group with the Accounts row gap between them.
 	rule(".txn-row-actions",
 		display("flex"),
 		alignItems("center"),
 		justifyContent("flex-end"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	// Each action keeps its own size: the group spaces them and never shrinks one.
 	rule(".txn-row-actions > *",
@@ -158,8 +158,8 @@ func registerTxnAudit() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("baseline"),
-		gap("0.25rem 1rem"),
-		marginBottom("0.5rem"),
+		gap("var(--space-1) var(--space-4)"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".txn-table-head .card-title",
 		margin("0"),
@@ -174,9 +174,9 @@ func registerTxnAudit() {
 	// The revealed note sits on its own line under the description, in the quiet meta size.
 	rule(".txn-row-note",
 		flex("0 0 100%"),
-		marginTop("0.35rem"),
-		padding("0.4rem 0.6rem"),
-		border("1px solid var(--border)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
@@ -188,13 +188,13 @@ func registerTxnAudit() {
 	rule(".txn-scopebar",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".txn-period-control",
 		display("flex"),
 		alignItems("center"),
 		position("relative"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	// The period select takes the toolbar button's tokens, so it sits at the same height and
 	// weight as the buttons beside it. Scoped to beat the generic select rule.
@@ -202,7 +202,7 @@ func registerTxnAudit() {
 		minHeight("var(--tool-h)"),
 		padding("var(--btn-py) var(--btn-px)"),
 		borderRadius("var(--radius-lg)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		fontSize("var(--font-size-md)"),
@@ -222,12 +222,12 @@ func registerTxnAudit() {
 	// between tiers, so the menu needs one device rather than two. The first heading
 	// in a menu drops its rule (nothing above it to separate from).
 	rule(".add-menu-section",
-		marginTop(".3rem"),
-		paddingTop(".35rem"),
-		paddingRight(".7rem"),
-		paddingBottom(".15rem"),
-		paddingLeft(".7rem"),
-		borderTop("1px solid var(--border)"),
+		marginTop("var(--space-1)"),
+		paddingTop("var(--space-2)"),
+		paddingRight("var(--space-3)"),
+		paddingBottom("var(--space-1)"),
+		paddingLeft("var(--space-3)"),
+		borderTop("var(--border-hairline)"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -274,7 +274,7 @@ func registerTxnAudit() {
 	// present at rest for everyone.
 	rule(".txn-presets-note",
 		flexBasis("100%"),
-		marginTop(".15rem"),
+		marginTop("var(--space-1)"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 	)
@@ -334,6 +334,6 @@ func registerTxnAudit() {
 	// One entry in the transaction history panel.
 	rule(".rows > .row.txn-history-entry",
 		display("block"),
-		padding("0.5rem 0"),
+		padding("var(--space-2) 0"),
 	)
 }

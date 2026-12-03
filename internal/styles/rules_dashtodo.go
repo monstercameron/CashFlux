@@ -31,8 +31,8 @@ func registerDashTodo() {
 func registerDashHeroShrink() {
 	// Less bordered padding all round, and a tighter gap to the bento below.
 	rule(".home-hero",
-		padding("0.85rem 1.7rem 0.8rem"),
-		marginBottom("0.7rem"),
+		padding("var(--space-4) var(--space-5) var(--space-3)"),
+		marginBottom("var(--space-3)"),
 	)
 	// The greeting is warmth, not the headline — a compound selector so this beats the
 	// utility font-size folded onto the H2 (single-class utilities otherwise win).
@@ -40,7 +40,7 @@ func registerDashHeroShrink() {
 		fontSize("var(--font-size-xl)"),
 	)
 	rule(".home-hero-top",
-		marginBottom("0.3rem"),
+		marginBottom("var(--space-1)"),
 	)
 	// The net-worth figure stays the anchor but steps down again (2.5rem → ~2.05rem):
 	// the KPI row directly below already carries the number too.
@@ -53,14 +53,14 @@ func registerDashHeroShrink() {
 	)
 	// Pull the two stacked sections below the headline up.
 	rule(".home-hero-main",
-		gap("1.9rem"),
+		gap("var(--space-6)"),
 	)
 	rule(".home-hero-stats",
-		marginTop("0.5rem"),
-		paddingTop("0.45rem"),
+		marginTop("var(--space-2)"),
+		paddingTop("var(--space-2)"),
 	)
 	rule(".home-hero-actions",
-		marginTop("0.5rem"),
+		marginTop("var(--space-2)"),
 	)
 }
 
@@ -130,6 +130,6 @@ func registerTodoNoteExpand() {
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
-		prop("margin-top", "0.1rem"),
+		prop("margin-top", "var(--space-1)"),
 	)
 }

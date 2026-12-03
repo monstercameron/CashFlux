@@ -11,7 +11,7 @@ func registerTC4W3() {
 		zIndex("var(--z-modal, 3000)"),
 		display("grid"),
 		placeItems("center"),
-		padding("1rem"),
+		padding("var(--space-4)"),
 		background("color-mix(in srgb, var(--bg) 48%, transparent)"),
 	)
 }

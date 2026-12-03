@@ -17,7 +17,7 @@ func TestUXT2RulesUsePageTypeScaleAndSurfaces(t *testing.T) {
 	css := Build()
 	for _, want := range []string{
 		`.bento > .w[data-widget="txn-toolbar"]{background:transparent;border:0;border-radius:0;box-shadow:none;}`,
-		`.bento > .w[data-widget="txn-table"]{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;box-shadow:none;}`,
+		`.bento > .w[data-widget="txn-table"]{background:var(--bg-card);border:var(--border-hairline);border-radius:var(--radius-lg);box-shadow:none;}`,
 		`body:has(.bento-ledger) h1{font-family:var(--font-serif);font-size:var(--font-size-2xl);font-weight:var(--font-weight-semibold);}`,
 		`font-size:var(--font-size-2xl);font-weight:var(--font-weight-semibold);`,
 		`font-size:var(--font-size-lg);font-weight:var(--font-weight-semibold);`,
@@ -27,8 +27,8 @@ func TestUXT2RulesUsePageTypeScaleAndSurfaces(t *testing.T) {
 		`color-mix(in srgb, var(--accent) 8%, var(--bg-card))`,
 		`inset 0 0 0 2px var(--text)`,
 		`color:var(--up-ink);`,
-		`border-radius:999px;`,
-		`border-radius:6px;`,
+		`border-radius:var(--radius-pill);`,
+		`border-radius:var(--radius-md);`,
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("UXT2 stylesheet missing %q", want)

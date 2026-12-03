@@ -26,7 +26,7 @@ func registerIMV7() {
 		display("grid"),
 		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
 		alignItems("stretch"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".doc-type-tile",
 		boxSizing("border-box"),
@@ -81,7 +81,7 @@ func registerIMV7() {
 		content("\"Smart+\""),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
-		marginRight("0.25rem"),
+		marginRight("var(--space-1)"),
 	)
 	rule(".doc-form .btn-plus .key-gate-mark, [data-testid='suggest-categories-ai'] .key-gate-mark",
 		fontSize("var(--font-size-xs)"),
@@ -108,7 +108,7 @@ func registerIMV7() {
 	// The draft toolbar's two controls have a consistent 8 px separation, and
 	// each transaction keeps a predictable 40 px scan line.
 	rule(".card-step-active :has(> [data-testid='draft-clear-all'])",
-		gap("8px"),
+		gap("var(--space-2)"),
 	)
 	rule(".draft-ledger .row",
 		minHeight("40px"),

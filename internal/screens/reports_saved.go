@@ -121,7 +121,7 @@ func savedReportsControl(props struct{}) ui.Node {
 	})
 
 	return Div(Attr("data-testid", "reports-saved"),
-		Style(map[string]string{"display": "inline-flex", "gap": "0.4rem", "align-items": "center", "flex-wrap": "wrap"}),
+		Style(map[string]string{"display": "inline-flex", "gap": "var(--space-2)", "align-items": "center", "flex-wrap": "wrap"}),
 		If(len(list) > 0, uiw.SelectInput(uiw.SelectInputProps{
 			Options: opts, Selected: selS.Get(), TestID: "reports-saved-select",
 			OnChange: apply, AriaLabel: uistate.T("reports.savedLabel"),

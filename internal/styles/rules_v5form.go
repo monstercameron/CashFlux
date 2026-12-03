@@ -19,7 +19,7 @@ func registerV5Form() {
 	rule(".split-amount-control",
 		display("flex"),
 		alignItems("center"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 	rule(".split-amount-control .field",

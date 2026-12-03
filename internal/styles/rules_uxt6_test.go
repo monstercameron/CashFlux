@@ -13,7 +13,7 @@ func TestUXT6ReviewAndFilterSheetRules(t *testing.T) {
 	registerUXT6()
 	css := Build()
 	for _, want := range []string{
-		".rvs-intro-title{margin:0 0 .25rem;font-family:var(--font-sans);font-size:var(--font-size-xl)",
+		".rvs-intro-title{margin:0 0 var(--space-1);font-family:var(--font-sans);font-size:var(--font-size-xl)",
 		".rvs-intro-count{margin:0;color:var(--text-dim);font-size:var(--font-size-md)",
 		".rvs-dot.is-look, .rvs-tier.is-look .rvs-tier-mark{background:var(--text-faint);}",
 		".rvs-grp.is-focus .rvs-grp-row{outline:2px solid var(--accent);outline-offset:-2px;}",

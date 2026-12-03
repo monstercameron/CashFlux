@@ -11,7 +11,7 @@ func registerBR2MOB() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("flex-end"),
-		gap("0.15rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 	)
 	rule(".budget-crow-figures .budget-crow-amt", justifySelf("auto"), textAlign("right"))
@@ -25,15 +25,15 @@ func registerBR2MOB() {
 	ruleMedia("(max-width: 1100px)", ".budget-crow",
 		gridTemplateColumns("minmax(0, 1fr) auto auto"),
 		prop("grid-template-areas", `"name chip actions" "figures figures figures"`),
-		gap("0.3rem 0.55rem"),
-		padding("0.5rem 0.6rem"),
+		gap("var(--space-1) var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
 	)
 	ruleMedia("(max-width: 1100px)", ".budget-crow-head", minWidth("0"), overflow("hidden"))
 	ruleMedia("(max-width: 1100px)", ".budget-crow-figures",
 		position("relative"),
 		display("flex"),
 		justifyContent("flex-start"),
-		paddingBottom("7px"),
+		paddingBottom("var(--space-2)"),
 		minHeight("22px"),
 	)
 	ruleMedia("(max-width: 1100px)", ".budget-crow-figures .budget-crow-amt",

@@ -11,7 +11,7 @@ func registerTodoPolish() {
 	rule(".todo-hub-header",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".todo-tab-job",
 		margin("0"),
@@ -26,7 +26,7 @@ func registerTodoPolish() {
 		width("100%"),
 		maxWidth("26rem"),
 		height("6px"),
-		marginTop("0.45rem"),
+		marginTop("var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--text) 10%, transparent)"),
 		overflow("hidden"),
@@ -40,8 +40,8 @@ func registerTodoPolish() {
 
 	// --- Command strip card (quick lens + search + filters + views/tools) ----
 	rule(".todo-cmdbar-card",
-		padding("0.65rem 0.85rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 	)
@@ -52,18 +52,18 @@ func registerTodoPolish() {
 		display("flex"),
 		alignItems("center"),
 		flexWrap("wrap"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".todo-cmdbar-card .filter-toolbar-primary .fctrl-search",
 		flex("1 1 14rem"),
 		minWidth("10rem"),
 	)
 	rule(".todo-cmdbar-card .filter-chips",
-		marginTop("0.6rem"),
+		marginTop("var(--space-3)"),
 		marginBottom("0"),
 	)
 	rule(".todo-cmdbar-card .filter-inline-panel",
-		marginTop("0.65rem"),
+		marginTop("var(--space-3)"),
 		marginBottom("0"),
 	)
 	rule(".todo-cmdbar-card .todo-filter-panel",
@@ -81,13 +81,13 @@ func registerTodoPolish() {
 	rule(".todo-filter-field",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 	rule(".todo-filter-label",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
@@ -101,20 +101,20 @@ func registerTodoPolish() {
 	rule(".todo-cmdbar-card .todo-filter-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
-		paddingTop("0.55rem"),
+		gap("var(--space-2)"),
+		paddingTop("var(--space-2)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 65%, transparent)"),
 	)
 	rule(".todo-cmdbar",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		marginBottom("0"),
 	)
 	rule(".todo-cmdbar .cmdbar-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 		flexWrap("wrap"),
 	)
@@ -126,7 +126,7 @@ func registerTodoPolish() {
 	rule(".todo-cmdbar .cmdbar-actions",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		marginLeft("auto"),
 		flex("none"),
 	)
@@ -138,7 +138,7 @@ func registerTodoPolish() {
 		flexWrap("wrap"),
 		alignItems("center"),
 		justifyContent("flex-end"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		marginLeft("auto"),
 	)
 
@@ -148,8 +148,8 @@ func registerTodoPolish() {
 		alignItems("center"),
 		justifyContent("center"),
 		minWidth("1.15rem"),
-		marginLeft("0.3rem"),
-		padding("0 0.35rem"),
+		marginLeft("var(--space-1)"),
+		padding("0 var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -165,7 +165,7 @@ func registerTodoPolish() {
 
 	// --- "Suggested for you" collapsible card (aligned with .cf-disclosure-card) ---
 	rule(".todo-suggest",
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 		overflow("hidden"),
@@ -177,9 +177,9 @@ func registerTodoPolish() {
 	rule(".todo-suggest-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.65rem"),
+		gap("var(--space-3)"),
 		width("100%"),
-		padding("0.8rem 1rem"),
+		padding("var(--space-3) var(--space-4)"),
 		background("transparent"),
 		border("0"),
 		color("var(--text)"),
@@ -196,7 +196,7 @@ func registerTodoPolish() {
 	rule(".todo-suggest-title-wrap",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.1rem"),
+		gap("var(--space-1)"),
 		flex("1 1 auto"),
 		minWidth("0"),
 	)
@@ -221,17 +221,17 @@ func registerTodoPolish() {
 		display("flex"),
 		flexDirection("column"),
 		gap("var(--gap-item)"),
-		padding("0.75rem 1rem 0.9rem"),
+		padding("var(--space-3) var(--space-4) var(--space-4)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 75%, transparent)"),
 	)
 	rule(".todo-suggest-row",
 		display("flex"),
 		alignItems("center"),
 		flexWrap("wrap"),
-		gap("0.6rem"),
-		padding("0.55rem 0.7rem"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) var(--space-3)"),
 		borderRadius("var(--radius)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		background("color-mix(in srgb, var(--bg-elev) 36%, var(--bg-card))"),
 	)
 	rule(".todo-suggest-row-title",
@@ -243,7 +243,7 @@ func registerTodoPolish() {
 	rule(".todo-suggest-row-actions",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		flexShrink("0"),
 	)
 
@@ -267,11 +267,11 @@ func registerTodoPolish() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	rule(".tc-edit-bar .cf-pill",
-		padding("0.22rem 0.65rem"),
+		padding("var(--space-1) var(--space-3)"),
 		fontWeight("var(--font-weight-semibold)"),
 		border("1px solid color-mix(in srgb, currentColor 28%, transparent)"),
 		background("color-mix(in srgb, currentColor 12%, transparent)"),
@@ -279,13 +279,13 @@ func registerTodoPolish() {
 	rule(".tc-notes-wrap",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		flex("1 1 auto"),
 		minHeight("0"),
 	)
 	rule(".tc-rail",
 		gap("var(--gap-panel)"),
-		padding("1.2rem 1.25rem"),
+		padding("var(--space-4) var(--space-5)"),
 	)
 	rule(".tc-rail-pair",
 		display("grid"),
@@ -293,8 +293,8 @@ func registerTodoPolish() {
 		gap("var(--gap-item)"),
 	)
 	rule(".tc-rail-pair .field",
-		paddingLeft("0.65rem"),
-		paddingRight("1.65rem"),
+		paddingLeft("var(--space-3)"),
+		paddingRight("var(--space-5)"),
 		fontSize("var(--font-size-sm)"),
 	)
 	rule(".tc-rail-label",
@@ -317,12 +317,12 @@ func registerTodoPolish() {
 		borderColor("color-mix(in srgb, var(--danger) 50%, var(--border))"),
 	)
 	rule(".tc-foot",
-		padding("0.8rem 1.25rem"),
+		padding("var(--space-3) var(--space-5)"),
 	)
 	rule(".tc-foot-left",
 		display("flex"),
 		alignItems("center"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flex("1 1 auto"),
 		minWidth("0"),
 	)
@@ -342,6 +342,6 @@ func registerTodoPolish() {
 	)
 	ruleMedia("(max-width: 680px)", ".tc-rail",
 		borderLeft("0"),
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 	)
 }

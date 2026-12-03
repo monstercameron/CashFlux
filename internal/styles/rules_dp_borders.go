@@ -33,7 +33,7 @@ func registerDpBorders() {
 	rule(".card .stat, .w .stat",
 		border("none"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
-		padding("0.8rem 1rem"),
+		padding("var(--space-3) var(--space-4)"),
 	)
 
 	// --- Doubled box #2: a `.card` dropped inside an elevated `.w` widget. Two full

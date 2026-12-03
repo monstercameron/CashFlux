@@ -12,8 +12,8 @@ func registerDashboardReadability() {
 	rule(".home-hero--summary",
 		display("grid"),
 		gridTemplateColumns("minmax(0, 1fr) minmax(0, 1fr)"),
-		prop("column-gap", "2rem"),
-		prop("row-gap", "0.4rem"),
+		prop("column-gap", "var(--space-6)"),
+		prop("row-gap", "var(--space-2)"),
 		alignItems("start"),
 	)
 	rule(".home-hero--summary .home-hero-top",
@@ -21,7 +21,7 @@ func registerDashboardReadability() {
 	)
 	rule(".home-hero--summary .home-hero-main",
 		gridColumn("1"), gridRow("2"),
-		flexDirection("column"), alignItems("stretch"), gap("0.45rem"),
+		flexDirection("column"), alignItems("stretch"), gap("var(--space-2)"),
 		minWidth("0"), marginBottom("0"),
 	)
 	rule(".home-hero--summary .home-hero-spark",
@@ -35,26 +35,26 @@ func registerDashboardReadability() {
 	rule(".home-hero--summary .home-hero-stats",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		marginTop("0.35rem"), paddingTop("0"), borderTop("0"),
+		marginTop("var(--space-2)"), paddingTop("0"), borderTop("0"),
 	)
 	rule(".home-hero--summary .home-hero-stat",
-		marginRight("0"), padding("0.55rem 0.75rem"),
+		marginRight("0"), padding("var(--space-2) var(--space-3)"),
 		borderRight("0"), minWidth("0"),
 	)
 	rule(".home-hero--summary .home-hero-stat:nth-child(2n)",
-		borderLeft("1px solid var(--border)"),
+		borderLeft("var(--border-hairline)"),
 	)
 	rule(".home-hero--summary .home-hero-stat:nth-child(n+3)",
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".home-hero--summary .home-hero-stat:last-child",
-		padding("0.55rem 0.75rem"),
+		padding("var(--space-2) var(--space-3)"),
 	)
 	rule(".home-hero--summary .home-hero-actions, .home-hero--summary .home-hero-quote",
 		gridColumn("1 / -1"),
 	)
 	rule(".home-hero--summary .home-hero-actions",
-		marginTop("0.55rem"),
+		marginTop("var(--space-2)"),
 	)
 	// When budgets exist, put the user's daily decision first. The greeting spans
 	// both columns; budget pace leads on the left and net worth becomes context.
@@ -92,11 +92,11 @@ func registerDashboardReadability() {
 	rule(".home-hero--summary .home-hero-budget",
 		display("grid"),
 		gridTemplateColumns("minmax(8.5rem, 0.75fr) minmax(0, 1.4fr)"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".home-hero-budget-pace",
-		display("flex"), flexDirection("column"), gap("0.3rem"),
-		paddingTop("0.2rem"),
+		display("flex"), flexDirection("column"), gap("var(--space-1)"),
+		paddingTop("var(--space-1)"),
 	)
 	rule(".home-hero-budget-label",
 		fontSize("var(--font-size-sm)"), fontWeight("var(--font-weight-semibold)"),
@@ -113,9 +113,9 @@ func registerDashboardReadability() {
 	)
 	rule(".home-hero-budget-limits-head, .home-hero-limit-line",
 		display("flex"), alignItems("baseline"),
-		justifyContent("space-between"), gap("0.5rem"),
+		justifyContent("space-between"), gap("var(--space-2)"),
 	)
-	rule(".home-hero-budget-limits-head", marginBottom("0.55rem"))
+	rule(".home-hero-budget-limits-head", marginBottom("var(--space-2)"))
 	rule(".home-hero-budget-link",
 		border("0"), padding("0"), background("transparent"),
 		fontSize("var(--font-size-sm)"), color("var(--accent)"),
@@ -128,7 +128,7 @@ func registerDashboardReadability() {
 		outline("2px solid var(--accent)"), outlineOffset("3px"),
 	)
 	rule(".home-hero-budget-rows",
-		display("flex"), flexDirection("column"), gap("0.5rem"),
+		display("flex"), flexDirection("column"), gap("var(--space-2)"),
 	)
 	rule(".home-hero-limit-row", minWidth("0"))
 	rule(".home-hero-limit-name",
@@ -142,7 +142,7 @@ func registerDashboardReadability() {
 		color("var(--text-dim)"),
 	)
 	rule(".home-hero-limit-track",
-		height("4px"), marginTop("0.25rem"),
+		height("4px"), marginTop("var(--space-1)"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--text) 12%, transparent)"),
 		overflow("hidden"),
@@ -176,7 +176,7 @@ func registerDashboardReadability() {
 		fontSize("var(--font-size-sm)"),
 	)
 	rule(".bento.no-touch-chrome .cf-recap",
-		gap("0.4rem"), padding("0.4rem 0.85rem"),
+		gap("var(--space-2)"), padding("var(--space-2) var(--space-4)"),
 	)
 	rule(".bento.no-touch-chrome .cf-recap-val",
 		fontSize("var(--font-size-xl)"),
@@ -191,11 +191,11 @@ func registerDashboardReadability() {
 		display("block"),
 	)
 	ruleMedia("(max-width: 900px)", ".home-hero--summary .home-hero-stats-block",
-		marginTop("0.9rem"), paddingTop("0.65rem"),
-		borderTop("1px solid var(--border)"),
+		marginTop("var(--space-4)"), paddingTop("var(--space-3)"),
+		borderTop("var(--border-hairline)"),
 	)
 	ruleMedia("(max-width: 1100px)", ".home-hero--summary .home-hero-budget",
-		gridTemplateColumns("1fr"), gap("0.8rem"),
+		gridTemplateColumns("1fr"), gap("var(--space-3)"),
 	)
 	ruleMedia("(max-width: 900px)", ".home-hero--budgeted",
 		display("flex"), flexDirection("column"), alignItems("stretch"),
@@ -204,7 +204,7 @@ func registerDashboardReadability() {
 		order("1"), alignSelf("stretch"),
 	)
 	ruleMedia("(max-width: 900px)", ".home-hero--budgeted .home-hero-main",
-		order("2"), marginTop("0.6rem"),
+		order("2"), marginTop("var(--space-3)"),
 	)
 	ruleMedia("(max-width: 900px)", ".home-hero--budgeted .home-hero-actions",
 		order("3"),

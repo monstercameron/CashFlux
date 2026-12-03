@@ -56,7 +56,7 @@ func goalImageBannerView(props goalImageBannerProps) ui.Node {
 	}
 	return Div(css.Class("goal-card-photo"), Attr("data-testid", "goal-photo-"+g.ID),
 		Img(Attr("src", dataURL), Attr("alt", alt), Attr("loading", "lazy"),
-			Attr("style", "width:100%;height:88px;object-fit:cover;border-radius:8px;display:block;")))
+			Attr("style", "width:100%;height:88px;object-fit:cover;border-radius:var(--radius-md);display:block;")))
 }
 
 // attachGoalImage opens the shared image picker, stores the chosen file as an

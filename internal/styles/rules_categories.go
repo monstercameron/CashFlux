@@ -27,7 +27,7 @@ func registerCategoriesSurface() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "flex-end"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 		prop("min-width", "7.5rem"),
 		prop("flex-shrink", "0"),
 	)
@@ -47,9 +47,9 @@ func registerCategoriesSurface() {
 	)
 	// Deductible tag: neutral metadata chrome (mirrors .rpt-new-tag).
 	rule(".cat-tag",
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("padding", "0 0.45rem"),
+		prop("padding", "0 var(--space-2)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
@@ -58,6 +58,6 @@ func registerCategoriesSurface() {
 	)
 	// The map keeps its chip grammar but breathes a little more under the serif head.
 	rule(".bento-cats .cat-map",
-		prop("margin-top", "0.35rem"),
+		prop("margin-top", "var(--space-2)"),
 	)
 }

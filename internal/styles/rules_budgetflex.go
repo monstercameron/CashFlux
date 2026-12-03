@@ -29,10 +29,10 @@ func registerBudgetFlexSurface() {
 	rule(".budgets-flex",
 		display("flex"),
 		flexDirection("column"),
-		gap("1.1rem"),
-		padding("1.4rem 1.5rem 1.5rem"),
+		gap("var(--space-4)"),
+		padding("var(--space-5) var(--space-5) var(--space-5)"),
 		background("var(--bg-card)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 	)
 
@@ -40,19 +40,19 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-hero",
 		display("flex"),
 		flexDirection("column"),
-		gap("1.15rem"),
+		gap("var(--space-4)"),
 	)
 	// Eyebrow: the kicker on the left, the classify action pinned right.
 	rule(".bflex-eyebrow",
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".bflex-kicker",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 	rule(".bflex-kicker-label",
@@ -80,12 +80,12 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-reading",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.85rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".bflex-figure",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 	)
 	// The signature numeral: Fraunces, sized as the one thing the eye lands on.
@@ -111,7 +111,7 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-meter",
 		position("relative"),
 		height("14px"),
-		margin("0.1rem 0"),
+		margin("var(--space-1) 0"),
 	)
 	rule(".bflex-meter-track",
 		position("absolute"),
@@ -142,8 +142,8 @@ func registerBudgetFlexSurface() {
 		top("-3px"),
 		bottom("-3px"),
 		width("2px"),
-		marginLeft("-1px"),
-		borderRadius("1px"),
+		marginLeft("calc(var(--space-1) * -1)"),
+		borderRadius("var(--radius-sm)"),
 		background("var(--text)"),
 		prop("box-shadow", "0 0 0 2px var(--bg-card)"),
 	)
@@ -154,7 +154,7 @@ func registerBudgetFlexSurface() {
 		alignItems("center"),
 		justifyContent("space-between"),
 		flexWrap("wrap"),
-		gap("0.5rem 0.9rem"),
+		gap("var(--space-2) var(--space-4)"),
 	)
 	rule(".bflex-spent",
 		fontSize("var(--font-size-md)"),
@@ -165,15 +165,15 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-context-right",
 		display("flex"),
 		alignItems("center"),
-		gap("0.7rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	// The pace verdict pill: the one-word read, tinted by state.
 	rule(".bflex-pace",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.4rem"),
-		padding("0.2rem 0.55rem 0.2rem 0.45rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) var(--space-2) var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-sm)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -211,14 +211,14 @@ func registerBudgetFlexSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("1.5rem"),
+		gap("var(--space-5)"),
 		flexWrap("wrap"),
-		padding("0.5rem 0 0.4rem"),
+		padding("var(--space-2) 0 var(--space-2)"),
 	)
 	rule(".bflex-empty-copy",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		maxWidth("34rem"),
 	)
 	rule(".bflex-empty-title",
@@ -242,8 +242,8 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-editor",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
-		padding("0.2rem 0"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) 0"),
 	)
 	rule(".bflex-editor-label",
 		fontSize("var(--font-size-xs)"),
@@ -255,7 +255,7 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-editor-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	rule(".bflex-editor-input",
@@ -268,24 +268,24 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-ledgers",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("0.9rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".bflex-ledger",
 		display("flex"),
 		flexDirection("column"),
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
-		padding("0.9rem 1rem 1rem"),
+		padding("var(--space-4) var(--space-4) var(--space-4)"),
 	)
 	rule(".bflex-ledger-head",
 		display("flex"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.6rem"),
-		paddingBottom("0.55rem"),
-		marginBottom("0.3rem"),
-		borderBottom("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		paddingBottom("var(--space-2)"),
+		marginBottom("var(--space-1)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".bflex-ledger-title",
 		fontSize("var(--font-size-xs)"),
@@ -310,7 +310,7 @@ func registerBudgetFlexSurface() {
 		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
-		margin("0.35rem 0 0.15rem"),
+		margin("var(--space-2) 0 var(--space-1)"),
 	)
 
 	// One ledger row.
@@ -318,15 +318,15 @@ func registerBudgetFlexSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
-		padding("0.5rem 0"),
-		borderTop("1px solid var(--border-subtle)"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) 0"),
+		borderTop("var(--border-subtle-line)"),
 	)
 	rule(".bflex-list .bflex-row:first-child", borderTop("0"))
 	rule(".bflex-row-main",
 		display("flex"),
 		alignItems("center"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 	rule(".bflex-tick", color("var(--text-faint)"))
@@ -342,13 +342,13 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-row-side",
 		display("flex"),
 		alignItems("center"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 		flexShrink("0"),
 	)
 	rule(".bflex-row-side.is-stacked",
 		flexDirection("column"),
 		alignItems("flex-end"),
-		gap("0.1rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".bflex-row-fig",
 		fontSize("var(--font-size-md)"),
@@ -368,7 +368,7 @@ func registerBudgetFlexSurface() {
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
-		padding("0.1rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-sm)"),
 		background("color-mix(in srgb, var(--text-faint) 12%, transparent)"),
 		whiteSpace("nowrap"),

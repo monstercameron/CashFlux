@@ -8,11 +8,11 @@ package styles
 func registerAccountsS4() {
 	// The summary tile stacks its notices under the headline with a small gap.
 	rule(".acct-summary-body > .callout",
-		margin("0.6rem 0 0"),
+		margin("var(--space-3) 0 0"),
 	)
 	// The collapsed-stale notice that leads the account list sits above the rows.
 	rule(".callout[data-testid=\"acct-stale-summary\"]",
-		margin("0 0 0.6rem"),
+		margin("0 0 var(--space-3)"),
 	)
 
 	// Transfer form: the shared Field label, hint and error read like the form's other captions.
@@ -32,6 +32,6 @@ func registerAccountsS4() {
 	// The before/after balance lines stack inside their notice.
 	rule(".acct-xfer-preview",
 		display("grid"),
-		gap("0.15rem"),
+		gap("var(--space-1)"),
 	)
 }

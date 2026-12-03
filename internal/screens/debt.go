@@ -138,13 +138,13 @@ func DebtStrategyPanel(props DebtStrategyPanelProps) ui.Node {
 		if w > 100 {
 			w = 100
 		}
-		progressNode = Div(Style(map[string]string{"margin-top": "0.6rem"}),
+		progressNode = Div(Style(map[string]string{"margin-top": "var(--space-3)"}),
 			P(css.Class("budget-sub", tw.FontDisplay), uistate.T("debt.paidOffSince", fmtMoney(money.New(prog.PaidOff, base)), fmtMoney(money.New(prog.Baseline, base)), prog.Percent, since.Format("Jan 2, 2006"))),
 			Div(css.Class("bar"), Div(css.Class("bar-fill"), Attr("style", fmt.Sprintf("width:%d%%", w)))),
-			Button(css.Class("btn"), Type("button"), Style(map[string]string{"margin-top": "0.4rem"}), OnClick(onResetTracking), uistate.T("debt.resetProgress")),
+			Button(css.Class("btn"), Type("button"), Style(map[string]string{"margin-top": "var(--space-2)"}), OnClick(onResetTracking), uistate.T("debt.resetProgress")),
 		)
 	} else if prepared.PlanKnown && len(debts) > 0 {
-		progressNode = Div(Style(map[string]string{"margin-top": "0.6rem"}),
+		progressNode = Div(Style(map[string]string{"margin-top": "var(--space-3)"}),
 			Button(css.Class("btn"), Type("button"), Title(uistate.T("planning.snapshotTitle")),
 				OnClick(onStartTracking), uistate.T("debt.startTracking")),
 		)
@@ -154,7 +154,7 @@ func DebtStrategyPanel(props DebtStrategyPanelProps) ui.Node {
 	// the affected currencies from the checked preparation result.
 	var rateWarn ui.Node = Fragment()
 	if len(prepared.PlanMissingRates) > 0 {
-		rateWarn = P(css.Class("budget-sub"), Style(map[string]string{"margin-top": "0.6rem"}),
+		rateWarn = P(css.Class("budget-sub"), Style(map[string]string{"margin-top": "var(--space-3)"}),
 			uistate.T("planning.debtMissingRate", strings.Join(prepared.PlanMissingRates, ", ")))
 	}
 
@@ -226,7 +226,7 @@ func DebtStrategyPanel(props DebtStrategyPanelProps) ui.Node {
 			if currency.Symbol(base) == "$" {
 				yFmt = "$.3~s"
 			}
-			burnChart = Div(Style(map[string]string{"margin-top": "0.6rem"}),
+			burnChart = Div(Style(map[string]string{"margin-top": "var(--space-3)"}),
 				P(css.Class("budget-sub"), uistate.T("debt.burnDownHeading")),
 				uiw.Chart(uiw.ChartProps{
 					Spec: chartspec.Spec{Kind: chartspec.Line, Series: []chartspec.Series{

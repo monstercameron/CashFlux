@@ -16,29 +16,29 @@ func registerWorkflowsSurface() {
 	rule(".wf-deck",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "1.75rem"),
-		prop("margin-top", "1rem"),
+		prop("gap", "var(--space-5)"),
+		prop("margin-top", "var(--space-4)"),
 	)
 
 	// ── Section language: serif accent-tick titles, quiet ledes. ────────────────
 	rule(".wf-sec-head",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.6rem"),
-		prop("margin-bottom", "0.35rem"),
+		prop("gap", "var(--space-3)"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	rule(".wf-sec-title",
 		prop("font-family", "var(--font-serif)"),
 		prop("font-size", "var(--font-size-xl)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("border-left", "3px solid var(--accent)"),
-		prop("padding-left", "0.6rem"),
+		prop("padding-left", "var(--space-3)"),
 		prop("margin", "0"),
 	)
 	rule(".wf-sec-lede",
 		prop("font-size", "var(--font-size-md)"),
 		prop("opacity", "0.65"),
-		prop("margin", "0.35rem 0 1rem"),
+		prop("margin", "var(--space-2) 0 var(--space-4)"),
 		prop("max-width", "46rem"),
 	)
 	rule(".wf-count",
@@ -47,7 +47,7 @@ func registerWorkflowsSurface() {
 		prop("color", "var(--accent)"),
 		prop("border", "1px solid color-mix(in srgb, var(--accent) 35%, transparent)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("padding", "0 0.45rem"),
+		prop("padding", "0 var(--space-2)"),
 		prop("line-height", "1.35"),
 	)
 
@@ -55,7 +55,7 @@ func registerWorkflowsSurface() {
 	rule(".wf-quick-grid",
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(3, minmax(0, 1fr))"),
-		prop("gap", "1.5rem"),
+		prop("gap", "var(--space-5)"),
 		prop("align-items", "start"),
 	)
 	ruleContentMax(contentTwoCol, ".wf-quick-grid",
@@ -64,25 +64,25 @@ func registerWorkflowsSurface() {
 	rule(".wf-quick-panel",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "14px"),
-		prop("padding", "1.1rem 1.2rem"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-lg)"),
+		prop("padding", "var(--space-4) var(--space-4)"),
 		prop("background", "color-mix(in srgb, var(--text) 2.5%, transparent)"),
 	)
 	rule(".wf-panel-title",
 		prop("font-family", "var(--font-serif)"),
 		prop("font-size", "var(--font-size-lg)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("margin", "0 0 0.25rem"),
+		prop("margin", "0 0 var(--space-1)"),
 	)
 	rule(".wf-panel-desc",
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.5"),
 		prop("opacity", "0.65"),
-		prop("margin", "0 0 0.9rem"),
+		prop("margin", "0 0 var(--space-4)"),
 	)
 	rule(".wf-panel-enable",
-		prop("margin", "0 0 0.85rem"),
+		prop("margin", "0 0 var(--space-4)"),
 		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".wf-quick-panel .field",
@@ -90,21 +90,21 @@ func registerWorkflowsSurface() {
 	)
 	rule(".wf-panel-save",
 		prop("align-self", "flex-start"),
-		prop("margin-top", "0.35rem"),
+		prop("margin-top", "var(--space-2)"),
 	)
 	// The "Already running" summary inside a quick-start panel.
 	rule(".wf-active",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 		prop("border-left", "3px solid color-mix(in srgb, var(--accent) 55%, transparent)"),
-		prop("padding", "0.2rem 0 0.2rem 0.8rem"),
-		prop("margin-bottom", "0.9rem"),
+		prop("padding", "var(--space-1) 0 var(--space-1) var(--space-3)"),
+		prop("margin-bottom", "var(--space-4)"),
 	)
 	rule(".wf-active-line",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".wf-active-line.is-off",
@@ -120,23 +120,23 @@ func registerWorkflowsSurface() {
 		prop("font-family", mono),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.55"),
-		prop("margin-top", "0.1rem"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	rule(".wf-quick-panel .ok",
 		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--accent)"),
-		prop("margin", "0 0 0.5rem"),
+		prop("margin", "0 0 var(--space-2)"),
 	)
 	rule(".wf-quick-panel .err",
 		prop("font-size", "var(--font-size-sm)"),
-		prop("margin", "0 0 0.5rem"),
+		prop("margin", "0 0 var(--space-2)"),
 	)
 
 	// ── The desk: registry + history beside the composer rail. ──────────────────
 	rule(".wf-grid",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(0, 1fr) 25rem"),
-		prop("gap", "2.5rem"),
+		prop("gap", "var(--space-6)"),
 		prop("align-items", "start"),
 	)
 	ruleContentMax(contentTwoCol, ".wf-grid",
@@ -146,24 +146,24 @@ func registerWorkflowsSurface() {
 	rule(".wf-main",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("min-width", "0"),
 	)
 	rule(".wf-empty",
 		prop("font-size", "var(--font-size-md)"),
 		prop("opacity", "0.6"),
-		prop("margin", "0.5rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 	)
 
 	// Registry rows.
 	rule(".wf-row",
-		prop("padding", "0.85rem 0.2rem"),
+		prop("padding", "var(--space-4) var(--space-1)"),
 		prop("border-bottom", "1px solid color-mix(in srgb, var(--text) 8%, transparent)"),
 	)
 	rule(".wf-row-head",
 		prop("display", "grid"),
 		prop("grid-template-columns", "auto minmax(0, 1fr) auto"),
-		prop("gap", "0.8rem"),
+		prop("gap", "var(--space-3)"),
 		prop("align-items", "center"),
 	)
 	rule(".wf-dot",
@@ -184,7 +184,7 @@ func registerWorkflowsSurface() {
 	rule(".wf-row-top",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".wf-name",
 		prop("font-family", "var(--font-serif)"),
@@ -194,7 +194,7 @@ func registerWorkflowsSurface() {
 	rule(".wf-meta",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.62"),
-		prop("margin-top", "0.1rem"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	rule(".wf-cond",
 		prop("font-family", mono),
@@ -204,7 +204,7 @@ func registerWorkflowsSurface() {
 	rule(".wf-row-actions",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".wf-dry",
@@ -214,12 +214,12 @@ func registerWorkflowsSurface() {
 
 	// Run results: an accent-ticked read-out under the row.
 	rule(".wf-result",
-		prop("margin", "0.6rem 0 0 1.55rem"),
+		prop("margin", "var(--space-3) 0 0 var(--space-5)"),
 		prop("border-left", "3px solid color-mix(in srgb, var(--accent) 55%, transparent)"),
-		prop("padding", "0.15rem 0 0.15rem 0.8rem"),
+		prop("padding", "var(--space-1) 0 var(--space-1) var(--space-3)"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.2rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".wf-result-head",
 		prop("font-size", "var(--font-size-xs)"),
@@ -233,31 +233,31 @@ func registerWorkflowsSurface() {
 		prop("opacity", "0.8"),
 	)
 	rule(".wf-result-err",
-		prop("margin", "0.5rem 0 0 1.55rem"),
+		prop("margin", "var(--space-2) 0 0 var(--space-5)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--danger)"),
 	)
 	rule(".wf-cond-warn",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--danger)"),
-		prop("margin", "-0.5rem 0 0.75rem"),
+		prop("margin", "calc(var(--space-2) * -1) 0 var(--space-3)"),
 	)
 	rule(".wf-result-quiet",
-		prop("margin", "0.5rem 0 0 1.55rem"),
+		prop("margin", "var(--space-2) 0 0 var(--space-5)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("opacity", "0.55"),
 	)
 
 	// Run history: quiet mono-stamped hairline rows.
 	rule(".wf-history",
-		prop("margin-top", "1.75rem"),
+		prop("margin-top", "var(--space-5)"),
 	)
 	rule(".wf-hist-row",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
 		prop("justify-content", "space-between"),
-		prop("gap", "1rem"),
-		prop("padding", "0.45rem 0.2rem"),
+		prop("gap", "var(--space-4)"),
+		prop("padding", "var(--space-2) var(--space-1)"),
 		prop("border-bottom", "1px solid color-mix(in srgb, var(--text) 6%, transparent)"),
 	)
 	rule(".wf-hist-name",
@@ -273,8 +273,8 @@ func registerWorkflowsSurface() {
 
 	// ── Composer rail: the fld-composer margin-note language. ───────────────────
 	rule(".wf-composer",
-		prop("border-left", "1px solid var(--border)"),
-		prop("padding-left", "1.75rem"),
+		prop("border-left", "var(--border-hairline)"),
+		prop("padding-left", "var(--space-5)"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 	)
@@ -288,14 +288,14 @@ func registerWorkflowsSurface() {
 		prop("font-size", "var(--font-size-xl)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("border-left", "3px solid var(--accent)"),
-		prop("padding-left", "0.6rem"),
+		prop("padding-left", "var(--space-3)"),
 		prop("margin", "0"),
 	)
 	rule(".wf-comp-lede",
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.5"),
 		prop("opacity", "0.65"),
-		prop("margin", "0.4rem 0 1rem"),
+		prop("margin", "var(--space-2) 0 var(--space-4)"),
 	)
 	rule(".wf-composer .field",
 		prop("width", "100%"),
@@ -303,8 +303,8 @@ func registerWorkflowsSurface() {
 	rule(".wf-cond-help",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.4rem"),
-		prop("margin", "-0.35rem 0 0.9rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin", "calc(var(--space-2) * -1) 0 var(--space-4)"),
 	)
 	rule(".wf-hint",
 		prop("font-size", "var(--font-size-xs)"),
@@ -317,31 +317,31 @@ func registerWorkflowsSurface() {
 		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".wf-actions-head",
-		prop("border-top", "1px solid var(--border)"),
-		prop("padding-top", "0.85rem"),
-		prop("margin-bottom", "0.6rem"),
+		prop("border-top", "var(--border-hairline)"),
+		prop("padding-top", "var(--space-4)"),
+		prop("margin-bottom", "var(--space-3)"),
 	)
 	rule(".wf-param",
-		prop("margin-bottom", "0.6rem"),
+		prop("margin-bottom", "var(--space-3)"),
 	)
 	rule(".wf-param .field",
 		prop("width", "100%"),
 	)
 	rule(".wf-addaction",
 		prop("align-self", "flex-start"),
-		prop("margin-bottom", "0.85rem"),
+		prop("margin-bottom", "var(--space-4)"),
 	)
 	rule(".wf-staged",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("margin-bottom", "0.85rem"),
+		prop("margin-bottom", "var(--space-4)"),
 	)
 	rule(".wf-staged .row",
-		prop("padding", "0.35rem 0"),
+		prop("padding", "var(--space-2) 0"),
 		prop("border-bottom", "1px solid color-mix(in srgb, var(--text) 8%, transparent)"),
 	)
 	rule(".wf-save",
 		prop("align-self", "stretch"),
-		prop("margin-top", "0.85rem"),
+		prop("margin-top", "var(--space-4)"),
 	)
 }

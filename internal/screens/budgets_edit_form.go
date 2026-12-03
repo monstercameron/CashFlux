@@ -244,7 +244,7 @@ func budgetFormulasView(b domain.Budget, st budgeting.Status, haveStatus bool, c
 	listArgs = append(listArgs, rows...)
 	return Div(css.Class("acct-edit-form"),
 		Div(css.Class("modal-scroll"),
-			P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.25rem"}), uistate.T("budgets.formulasHint")),
+			P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-1)"}), uistate.T("budgets.formulasHint")),
 			If(!haveStatus, P(css.Class("empty"), uistate.T("common.notReady"))),
 			Div(listArgs...),
 		),

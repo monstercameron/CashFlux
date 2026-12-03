@@ -12,12 +12,12 @@ func registerVSweep() {
 	// one most often read against /health's three-month average. The caption
 	// carries the spacing the row used to own so the two read as one block.
 	rule(".home-hero-stats-block",
-		marginTop("1rem"),
-		paddingTop("0.85rem"),
+		marginTop("var(--space-4)"),
+		paddingTop("var(--space-4)"),
 	)
 	rule(".home-hero-stats-block .home-hero-stats",
 		marginTop("0"),
-		paddingTop("0.35rem"),
+		paddingTop("var(--space-2)"),
 	)
 	// The always-on period chip reads quieter than the "Today" exception chip it
 	// shares a slot with: one is context, the other is a warning that a figure
@@ -30,7 +30,7 @@ func registerVSweep() {
 
 	// ── C353: the real rate sits beside the abstract score ──────────────────
 	rule(".alloc-dest-chip-real",
-		marginLeft("0.3rem"),
+		marginLeft("var(--space-1)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 
@@ -57,7 +57,7 @@ func registerVSweep() {
 
 	// Cross-links between the page's three views of the same subscriptions.
 	rule(".subs-xlink",
-		marginTop("0.35rem"),
+		marginTop("var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 	)
 
@@ -77,7 +77,7 @@ func registerVSweep() {
 	rule(".plan-scenario-arc",
 		display("block"),
 		fontSize("var(--font-size-xs)"),
-		marginTop("0.1rem"),
+		marginTop("var(--space-1)"),
 	)
 
 	// ── C360: the category map is navigation, so its chips look reachable ───
@@ -127,27 +127,27 @@ func registerVSweep() {
 	rule(".todo-bulk-entry",
 		display("flex"),
 		justifyContent("flex-end"),
-		marginBottom("0.5rem"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".todo-bulkbar",
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		position("sticky"),
 		top("0"),
 		zIndex("3"),
-		padding("0.5rem 0.65rem"),
-		marginBottom("0.6rem"),
-		borderRadius("var(--radius, 10px)"),
-		border("1px solid var(--border)"),
+		padding("var(--space-2) var(--space-3)"),
+		marginBottom("var(--space-3)"),
+		borderRadius("var(--radius)"),
+		border("var(--border-hairline)"),
 		background("var(--surface-2, var(--surface))"),
 	)
 	rule("input[type=\"checkbox\"].todo-select",
 		flex("0 0 auto"),
 		width("1rem"),
 		height("1rem"),
-		marginRight("0.15rem"),
+		marginRight("var(--space-1)"),
 		accentColor("var(--accent)"),
 		cursor("pointer"),
 	)
@@ -156,16 +156,16 @@ func registerVSweep() {
 	rule(".wf-preset-grid",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fill, minmax(15rem, 1fr))"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".wf-preset-card",
 		display("flex"),
 		flexDirection("column"),
 		alignItems("flex-start"),
-		gap("0.4rem"),
-		padding("0.85rem"),
-		borderRadius("var(--radius, 10px)"),
-		border("1px solid var(--border)"),
+		gap("var(--space-2)"),
+		padding("var(--space-4)"),
+		borderRadius("var(--radius)"),
+		border("var(--border-hairline)"),
 		background("var(--surface)"),
 	)
 	rule(".wf-preset-name",
@@ -183,7 +183,7 @@ func registerVSweep() {
 	rule(".wf-preset-meta",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 	)
 
 	// ─── C404: one adaptive to-do toolbar ────────────────────────────────────
@@ -193,7 +193,7 @@ func registerVSweep() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".cmdbar-grow",
 		flex("1 1 22rem"),
@@ -204,7 +204,7 @@ func registerVSweep() {
 	rule(".todo-filter-fields",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".todo-filter-fields .todo-ctrl",
 		width("100%"),
@@ -212,33 +212,33 @@ func registerVSweep() {
 	)
 	rule(".todo-filter-row",
 		display("flex"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 
 	// ─── C399: the goal contribution-history rail ────────────────────────────
 	rule(".goal-hist",
-		marginTop("0.6rem"),
-		paddingTop("0.6rem"),
-		borderTop("1px solid var(--border)"),
+		marginTop("var(--space-3)"),
+		paddingTop("var(--space-3)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".goal-hist-head",
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.4rem"),
-		marginBottom("0.4rem"),
+		gap("var(--space-2)"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".goal-hist-bars",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".goal-hist-row",
 		display("grid"),
 		gridTemplateColumns("4.5rem 1fr auto"),
 		alignItems("center"),
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".goal-hist-month, .goal-hist-amt",
@@ -252,14 +252,14 @@ func registerVSweep() {
 	rule(".goal-hist-track",
 		position("relative"),
 		height("0.6rem"),
-		borderRadius("999px"),
+		borderRadius("var(--radius-pill)"),
 		background("var(--surface-2, var(--border))"),
 		overflow("visible"),
 	)
 	rule(".goal-hist-fill",
 		display("block"),
 		height("100%"),
-		borderRadius("999px"),
+		borderRadius("var(--radius-pill)"),
 		background("var(--accent)"),
 	)
 	// A month that missed its plan is toned down rather than alarmed: this is a
@@ -278,7 +278,7 @@ func registerVSweep() {
 		opacity("0.5"),
 	)
 	rule(".goal-hist-legend",
-		margin("0.35rem 0 0"),
+		margin("var(--space-2) 0 0"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
@@ -287,25 +287,25 @@ func registerVSweep() {
 	rule(".rpta-range",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
-		margin("0.5rem 0 0.75rem"),
+		gap("var(--space-2)"),
+		margin("var(--space-2) 0 var(--space-3)"),
 	)
 	rule(".rpta-range-row",
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("flex-end"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".rpta-range-ctrl",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".rpta-range-custom",
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("flex-end"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".rpta-range-hint, .rpta-range-resolved",
 		margin("0"),
@@ -322,9 +322,9 @@ func registerVSweep() {
 	// Quiet by default and quiet when open: reference material sits under the
 	// section it explains without competing with it.
 	rule(".rpta-method",
-		marginTop("0.75rem"),
-		paddingTop("0.6rem"),
-		borderTop("1px dashed var(--border)"),
+		marginTop("var(--space-3)"),
+		paddingTop("var(--space-3)"),
+		borderTop("var(--border-dashed)"),
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rpta-method-sum",
@@ -338,15 +338,15 @@ func registerVSweep() {
 	rule(".rpta-method-body",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(16rem, 1fr))"),
-		gap("0.9rem"),
-		marginTop("0.6rem"),
+		gap("var(--space-4)"),
+		marginTop("var(--space-3)"),
 	)
 	rule(".rpta-method-list",
-		margin("0.3rem 0 0"),
-		paddingLeft("1.1rem"),
+		margin("var(--space-1) 0 0"),
+		paddingLeft("var(--space-4)"),
 		display("flex"),
 		flexDirection("column"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		color("var(--text-dim)"),
 		lineHeight("1.5"),
 	)
@@ -432,14 +432,14 @@ func registerVSweep() {
 
 	// ─── C408: the evidence drawer on a notification row ─────────────────────
 	rule(".notif-why",
-		marginTop("0.25rem"),
-		paddingLeft("calc(30px + 0.7rem)"),
+		marginTop("var(--space-1)"),
+		paddingLeft("calc(var(--space-6) + var(--space-3))"),
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".notif-why-sum",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		cursor("pointer"),
 		color("var(--text-faint)"),
 		listStyle("none"),
@@ -463,15 +463,15 @@ func registerVSweep() {
 	rule(".notif-why-body",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.22rem"),
-		marginTop("0.35rem"),
-		paddingLeft("0.65rem"),
+		gap("var(--space-1)"),
+		marginTop("var(--space-2)"),
+		paddingLeft("var(--space-3)"),
 		borderLeft("2px solid var(--border)"),
 	)
 	rule(".notif-why-row",
 		display("grid"),
 		gridTemplateColumns("6.5rem 1fr"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".notif-why-label",
 		color("var(--text-faint)"),
@@ -480,7 +480,7 @@ func registerVSweep() {
 		color("var(--text-dim)"),
 	)
 	rule(".notif-why-link",
-		marginTop("0.25rem"),
+		marginTop("var(--space-1)"),
 		color("var(--accent)"),
 	)
 
@@ -488,10 +488,10 @@ func registerVSweep() {
 	// A quiet chip, not a badge: it identifies, it does not rank. The severity
 	// tag beside it is the thing that should carry colour.
 	rule(".notif-member-chip",
-		marginLeft("0.35rem"),
-		padding("0.05rem 0.4rem"),
-		borderRadius("999px"),
-		border("1px solid var(--border)"),
+		marginLeft("var(--space-2)"),
+		padding("var(--space-1) var(--space-2)"),
+		borderRadius("var(--radius-pill)"),
+		border("var(--border-hairline)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
@@ -504,15 +504,15 @@ func registerVSweep() {
 	// A projection sits beside a record of what actually happened, so it must not look as
 	// certain. It is drawn as a faint dashed rule with a muted label.
 	rule(".acct-fwd",
-		marginTop("0.4rem"),
-		paddingTop("0.4rem"),
-		borderTop("1px dashed var(--border)"),
+		marginTop("var(--space-2)"),
+		paddingTop("var(--space-2)"),
+		borderTop("var(--border-dashed)"),
 	)
 	rule(".acct-fwd-head",
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("baseline"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".acct-fwd-label",
 		color("var(--text-dim)"),
@@ -526,7 +526,7 @@ func registerVSweep() {
 	)
 	rule(".acct-fwd-note",
 		display("block"),
-		marginTop("0.15rem"),
+		marginTop("var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
@@ -535,23 +535,23 @@ func registerVSweep() {
 	rule(".hld-import",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.6rem"),
-		padding("0.85rem"),
-		marginTop("0.6rem"),
-		borderRadius("var(--radius, 10px)"),
-		border("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-4)"),
+		marginTop("var(--space-3)"),
+		borderRadius("var(--radius)"),
+		border("var(--border-hairline)"),
 		background("var(--surface)"),
 	)
 	rule(".hld-import-head",
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".hld-import-ctrl",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 		maxWidth("18rem"),
 	)
 	rule(".hld-import-text",
@@ -566,18 +566,18 @@ func registerVSweep() {
 	)
 	rule(".hld-import-table th, .hld-import-table td",
 		textAlign("left"),
-		padding("0.25rem 0.4rem"),
-		borderBottom("1px solid var(--border)"),
+		padding("var(--space-1) var(--space-2)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	// The action tag is the column a reader scans, so it is the only coloured
 	// thing in the table — an add and an update must be distinguishable at a
 	// glance, and a skip must not shout.
 	rule(".hld-import-tag",
-		padding("0.05rem 0.4rem"),
-		borderRadius("999px"),
+		padding("var(--space-1) var(--space-2)"),
+		borderRadius("var(--radius-pill)"),
 		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 	)
 	rule(".hld-import-add",
 		color("var(--accent)"),
@@ -595,17 +595,17 @@ func registerVSweep() {
 		color("var(--text-faint)"),
 	)
 	rule(".hld-import-entry",
-		marginTop("0.4rem"),
+		marginTop("var(--space-2)"),
 	)
 
 	// ─── C380: the imported benchmark comparison ─────────────────────────────
 	rule(".invest-bench",
-		marginTop("0.6rem"),
-		paddingTop("0.6rem"),
-		borderTop("1px dashed var(--border)"),
+		marginTop("var(--space-3)"),
+		paddingTop("var(--space-3)"),
+		borderTop("var(--border-dashed)"),
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	// The verdict is the point of the panel, so it is the only line with weight.
 	rule(".invest-bench-read",
@@ -621,21 +621,21 @@ func registerVSweep() {
 	rule(".invest-bench-actions",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".invest-bench-form",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.45rem"),
-		padding("0.7rem"),
-		borderRadius("var(--radius, 10px)"),
-		border("1px solid var(--border)"),
+		gap("var(--space-2)"),
+		padding("var(--space-3)"),
+		borderRadius("var(--radius)"),
+		border("var(--border-hairline)"),
 		background("var(--surface)"),
 	)
 	rule(".invest-bench-ctrl",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
+		gap("var(--space-1)"),
 		maxWidth("18rem"),
 	)
 	rule(".invest-bench-text",
@@ -649,18 +649,18 @@ func registerVSweep() {
 	// visible — but it is a report, not an alarm: the severity dot carries the
 	// tone and the text stays readable.
 	rule(".contra-strip",
-		marginTop("0.6rem"),
-		padding("0.7rem 0.85rem"),
-		borderRadius("var(--radius, 10px)"),
-		border("1px solid var(--border)"),
+		marginTop("var(--space-3)"),
+		padding("var(--space-3) var(--space-4)"),
+		borderRadius("var(--radius)"),
+		border("var(--border-hairline)"),
 		background("var(--surface)"),
 	)
 	rule(".contra-head",
 		display("flex"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.5rem"),
-		marginBottom("0.4rem"),
+		gap("var(--space-2)"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".contra-title",
 		fontSize("var(--font-size-xs)"),
@@ -671,14 +671,14 @@ func registerVSweep() {
 	rule(".contra-rows",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".contra-row",
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("baseline"),
-		gap("0.4rem"),
-		paddingLeft("0.6rem"),
+		gap("var(--space-2)"),
+		paddingLeft("var(--space-3)"),
 		borderLeft("3px solid var(--border)"),
 		fontSize("var(--font-size-sm)"),
 	)
@@ -707,16 +707,16 @@ func registerVSweep() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("baseline"),
-		gap("0.5rem"),
-		margin("0.35rem 0 0.5rem"),
+		gap("var(--space-2)"),
+		margin("var(--space-2) 0 var(--space-2)"),
 	)
 
 	// ─── LF-7: bills + recurring as a month grid ─────────────────────────────
 	rule(".rhy-cal-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
-		marginBottom("0.5rem"),
+		gap("var(--space-2)"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".rhy-cal-entry",
 		display("flex"),
@@ -726,7 +726,7 @@ func registerVSweep() {
 	// click to interpret.
 	rule(".rhy-cal-dot",
 		display("block"),
-		marginTop("0.1rem"),
+		marginTop("var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.2"),
 		color("var(--text-dim)"),
@@ -756,12 +756,12 @@ func registerVSweep() {
 		display("flex"),
 		flexDirection("column"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 	)
 	// The seeded day is a statement of context, not a field label, so it reads
 	// above the form rather than inside it.
 	rule(".tc-seeded-day",
-		margin("0 0 0.5rem"),
+		margin("0 0 var(--space-2)"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
@@ -771,20 +771,20 @@ func registerVSweep() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 
 	// ─── FP-T1a/T1b: the retirement card ─────────────────────────────────────
 	rule(".retire-inputs",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(9rem, 1fr))"),
-		gap("0.6rem"),
-		margin("0.6rem 0 0.8rem"),
+		gap("var(--space-3)"),
+		margin("var(--space-3) 0 var(--space-3)"),
 	)
 	rule(".retire-field",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
+		gap("var(--space-1)"),
 	)
 	// The real-dollar figure is the headline; everything else supports it.
 	rule(".retire-headline",
@@ -792,7 +792,7 @@ func registerVSweep() {
 		fontSize("var(--font-size-xl)"),
 	)
 	rule(".retire-read",
-		margin("0.4rem 0 0"),
+		margin("var(--space-2) 0 0"),
 		fontSize("var(--font-size-md)"),
 	)
 	// Running out is the one reading here that should raise its voice; lasting is
@@ -806,12 +806,12 @@ func registerVSweep() {
 
 	// ─── FP-T1c: the return reading under the growth chart ───────────────────
 	rule(".inv-returns",
-		margin("0.75rem 0 0"),
-		paddingTop("0.6rem"),
-		borderTop("1px solid var(--border)"),
+		margin("var(--space-3) 0 0"),
+		paddingTop("var(--space-3)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".inv-return-line",
-		margin("0.2rem 0"),
+		margin("var(--space-1) 0"),
 		fontSize("var(--font-size-lg)"),
 	)
 
@@ -820,13 +820,13 @@ func registerVSweep() {
 	// pushes everything below it off the page is not a disclosure, it is a
 	// takeover.
 	rule(".loan-sched-wrap",
-		marginTop("0.6rem"),
+		marginTop("var(--space-3)"),
 		maxHeight("22rem"),
 		overflowY("auto"),
 		overflowX("auto"),
-		border("1px solid var(--border)"),
-		borderRadius("var(--radius-md, 8px)"),
-		padding("0.5rem 0.6rem"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-md)"),
+		padding("var(--space-2) var(--space-3)"),
 	)
 	rule(".loan-sched",
 		width("100%"),
@@ -839,13 +839,13 @@ func registerVSweep() {
 		position("sticky"),
 		top("0"),
 		background("var(--surface, var(--bg))"),
-		padding("0.25rem 0.5rem"),
+		padding("var(--space-1) var(--space-2)"),
 		color("var(--text-dim)"),
 		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".loan-sched td",
 		textAlign("right"),
-		padding("0.2rem 0.5rem"),
+		padding("var(--space-1) var(--space-2)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".loan-sched th:first-child, .loan-sched td:first-child",
@@ -854,20 +854,20 @@ func registerVSweep() {
 
 	// ─── FP-T1d: purchase history + the sale form ────────────────────────────
 	rule(".lot-wrap",
-		marginTop("0.5rem"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".lot-panel",
-		marginTop("0.4rem"),
-		padding("0.5rem 0.6rem"),
-		border("1px solid var(--border)"),
-		borderRadius("var(--radius-md, 8px)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-md)"),
 	)
 	rule(".lot-row",
 		display("grid"),
 		gridTemplateColumns("7rem 5rem 7rem 1fr auto"),
 		alignItems("center"),
-		gap("0.4rem"),
-		padding("0.15rem 0"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) 0"),
 		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -875,17 +875,17 @@ func registerVSweep() {
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(8rem, 1fr))"),
 		alignItems("end"),
-		gap("0.5rem"),
-		marginTop("0.5rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".sell-form",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(9rem, 1fr))"),
-		gap("0.5rem"),
-		marginTop("0.6rem"),
-		padding("0.6rem"),
-		border("1px solid var(--border)"),
-		borderRadius("var(--radius-md, 8px)"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-3)"),
+		padding("var(--space-3)"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-md)"),
 	)
 	// The preview and the actions span the whole form: the consequence of the
 	// choice above should not sit in a column beside it.
@@ -894,7 +894,7 @@ func registerVSweep() {
 	)
 	rule(".sell-actions",
 		display("flex"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".sell-gain",
 		margin("0"),
@@ -903,39 +903,39 @@ func registerVSweep() {
 
 	// ─── FP-T1f: the income recorder ─────────────────────────────────────────
 	rule(".income-wrap",
-		marginTop("0.4rem"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".income-form",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(8rem, 1fr))"),
 		alignItems("end"),
-		gap("0.5rem"),
-		marginTop("0.4rem"),
-		padding("0.5rem"),
-		border("1px solid var(--border)"),
-		borderRadius("var(--radius-md, 8px)"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2)"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-md)"),
 	)
 
 	// ─── FP-T1e: the business-and-tax section ────────────────────────────────
 	rule(".tax-block",
-		marginTop("1rem"),
+		marginTop("var(--space-4)"),
 	)
 	rule(".tax-table",
 		width("100%"),
 		borderCollapse("collapse"),
 		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
-		marginTop("0.5rem"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".tax-table th",
 		textAlign("left"),
-		padding("0.3rem 0.5rem"),
+		padding("var(--space-1) var(--space-2)"),
 		color("var(--text-dim)"),
 		fontWeight("var(--font-weight-medium)"),
-		borderBottom("1px solid var(--border)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".tax-table td",
-		padding("0.3rem 0.5rem"),
+		padding("var(--space-1) var(--space-2)"),
 		verticalAlign("top"),
 	)
 	// Amounts right-align so a column of figures can be read down; the line code
@@ -945,21 +945,21 @@ func registerVSweep() {
 		whiteSpace("nowrap"),
 	)
 	rule(".tax-table tfoot td",
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".tax-inputs",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(10rem, 1fr))"),
-		gap("0.6rem"),
-		margin("0.5rem 0 0.75rem"),
+		gap("var(--space-3)"),
+		margin("var(--space-2) 0 var(--space-3)"),
 	)
 
 	// ─── FP-T3c: the debt-acceleration comparisons ───────────────────────────
 	rule(".accel-block",
-		marginTop("1rem"),
-		paddingTop("0.75rem"),
-		borderTop("1px solid var(--border)"),
+		marginTop("var(--space-4)"),
+		paddingTop("var(--space-3)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".accel-block:first-of-type",
 		borderTop("none"),
@@ -968,11 +968,11 @@ func registerVSweep() {
 	rule(".accel-inputs",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(9rem, 1fr))"),
-		gap("0.6rem"),
-		margin("0.5rem 0 0.75rem"),
+		gap("var(--space-3)"),
+		margin("var(--space-2) 0 var(--space-3)"),
 	)
 	rule(".accel-head",
-		marginBottom("0.25rem"),
+		marginBottom("var(--space-1)"),
 	)
 
 	// ─── FP-T3d: printing from the dark theme ────────────────────────────────
@@ -1021,9 +1021,9 @@ func registerVSweep() {
 		display("grid"),
 		gridTemplateColumns("1fr auto auto"),
 		alignItems("baseline"),
-		gap("0.6rem"),
-		padding("0.25rem 0"),
-		borderBottom("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-1) 0"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".alloc-marginal-row:last-child",
 		borderBottom("none"),
@@ -1034,7 +1034,7 @@ func registerVSweep() {
 		whiteSpace("nowrap"),
 	)
 	rule(".alloc-marginal-list",
-		marginTop("0.5rem"),
+		marginTop("var(--space-2)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 

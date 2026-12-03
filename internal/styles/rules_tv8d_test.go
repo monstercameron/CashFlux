@@ -12,7 +12,7 @@ func TestTV8DSplitRowsUseGridAndModalContentsDoNotShrink(t *testing.T) {
 	registerTV8D()
 	css := Build()
 	for _, want := range []string{
-		".split-row{display:grid;gap:0.5rem;align-items:center;}",
+		".split-row{display:grid;gap:var(--space-2);align-items:center;}",
 		".split-editor-modal .modal-scroll > *{flex-shrink:0;}",
 	} {
 		if !strings.Contains(css, want) {

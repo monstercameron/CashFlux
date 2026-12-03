@@ -82,18 +82,18 @@ func credWarningBanner() uic.Node {
 	return Div(
 		Style(map[string]string{
 			"background": "#2b2410", "border": "1px solid #6b5a1e", "color": "#e6c964",
-			"borderRadius": "6px", "padding": "0.55rem 0.7rem", "fontSize": "var(--font-size-xs)", "lineHeight": "1.35",
+			"borderRadius": "var(--radius-md)", "padding": "var(--space-2) var(--space-3)", "fontSize": "var(--font-size-xs)", "lineHeight": "1.35",
 		}),
 		Attr("data-testid", "cred-security-warning"), Attr("role", "note"),
 		Span(css.Class(tw.InlineFlex, tw.ItemsCenter, tw.Gap15), uiw.Icon(icon.AlertTriangle, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Strong(uistate.T("creds.warnTitle"))),
-		P(Style(map[string]string{"margin": "0.3rem 0 0"}), uistate.T("creds.warnBody")),
+		P(Style(map[string]string{"margin": "var(--space-1) 0 0"}), uistate.T("creds.warnBody")),
 	)
 }
 
 // credField puts a label over a control, in the shared .labeled-field shell.
 func credField(label string, control uic.Node) uic.Node {
 	return Label(css.Class("labeled-field"),
-		Style(map[string]string{"display": "flex", "flex-direction": "column", "gap": "0.25rem"}),
+		Style(map[string]string{"display": "flex", "flex-direction": "column", "gap": "var(--space-1)"}),
 		Span(css.Class("t-caption", tw.TextDim), label),
 		control,
 	)
@@ -249,7 +249,7 @@ func credentialForm(props credentialFormProps) uic.Node {
 				Input(css.Class("field"), Attr("data-testid", "cred-url"), Type("url"),
 					Placeholder(uistate.T("creds.loginUrlPh")), OnInput(onURL), uiw.FieldValue(urlS.Get()))),
 			// Quick link to the login page, shown only when the URL is safe to link to.
-			If(loginURL != "", P(Style(map[string]string{"margin": "-0.35rem 0 0"}),
+			If(loginURL != "", P(Style(map[string]string{"margin": "calc(var(--space-2) * -1) 0 0"}),
 				A(css.Class("btn-link"), Attr("data-testid", "cred-open-login"),
 					Href(loginURL), Attr("target", "_blank"), Attr("rel", "noopener noreferrer"),
 					Text(uistate.T("creds.openLogin")+" ↗")))),

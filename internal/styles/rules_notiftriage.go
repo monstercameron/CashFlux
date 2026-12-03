@@ -18,8 +18,8 @@ func registerNotifTriage() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem 0.6rem"),
-		prop("margin-bottom", "0.85rem"),
+		prop("gap", "var(--space-2) var(--space-3)"),
+		prop("margin-bottom", "var(--space-4)"),
 	)
 	rule(".smart-triage-bar .filter-strip-controls",
 		prop("flex", "1 1 26rem"),
@@ -41,12 +41,12 @@ func registerNotifTriage() {
 	// A calm, centered empty state — an empty "Needs you" queue is a win, so it
 	// reads as a quiet all-clear rather than a terse error line.
 	rule("[data-testid=\"smart-triage-empty\"]",
-		prop("padding", "1.25rem 0.5rem"),
+		prop("padding", "var(--space-5) var(--space-2)"),
 		prop("text-align", "center"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".notif-list .empty",
-		prop("padding", "1.25rem 0.5rem"),
+		prop("padding", "var(--space-5) var(--space-2)"),
 		prop("text-align", "center"),
 		prop("color", "var(--text-dim)"),
 	)

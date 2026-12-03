@@ -55,8 +55,8 @@ func docTypeTile(testid string, onClick ui.Handler, ic ui.Node, title, desc stri
 	}
 	return Button(css.Class(importSourceTile), Type("button"), Attr("data-testid", testid), OnClick(onClick),
 		Span(ClassStr(iconCls), Attr("aria-hidden", "true"), ic),
-		Div(css.Class(importStack), Style(map[string]string{"gap": "6px"}),
-			Div(Style(map[string]string{"display": "flex", "align-items": "center", "gap": "8px", "flex-wrap": "wrap"}),
+		Div(css.Class(importStack), Style(map[string]string{"gap": "var(--space-2)"}),
+			Div(Style(map[string]string{"display": "flex", "align-items": "center", "gap": "var(--space-2)", "flex-wrap": "wrap"}),
 				Span(Style(map[string]string{"font-weight": "var(--font-weight-semibold)"}), title), Span(ClassStr(chipCls), uistate.T(tier))),
 			Span(css.Class(importMuted), desc)),
 	)

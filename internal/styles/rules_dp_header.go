@@ -22,10 +22,10 @@ func registerDpHeader() {
 		display("flex"),
 		alignItems("center"),
 		flexWrap("wrap"),
-		gap("0.15rem"),
-		paddingBottom("0.35rem"),
-		marginBottom("0.25rem"),
-		borderBottom("1px solid var(--border)"),
+		gap("var(--space-1)"),
+		paddingBottom("var(--space-2)"),
+		marginBottom("var(--space-1)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	// The music toggle is force-hidden in the bar below 1280px by rules_headerbalance;
 	// inside the More popover it must always be visible when the menu is open, so the
@@ -36,7 +36,7 @@ func registerDpHeader() {
 	// The relocated controls carry top-bar sizing/hover intended for the actions row.
 	// Give them a consistent menu-row footprint so the cluster reads as one strip.
 	rule(".add-menu .tb-more-quick .muzak-btn, .add-menu .tb-more-quick .smart-peek-tb, .add-menu .tb-more-quick .tb-updated",
-		padding("0.3rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 	)
 	// The activity/history "Updated …" stamp collapses to icon-only in the crowded
 	// top bar (rules_dp_header's max-width:1720px rule hides .tb-updated-label). But

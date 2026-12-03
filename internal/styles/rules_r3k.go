@@ -27,14 +27,14 @@ func registerR3K() {
 		prop("box-sizing", "border-box"),
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("min-height", "48px"),
-		prop("padding", "0 1rem"),
+		prop("padding", "0 var(--space-4)"),
 		prop("overflow", "visible"),
 		prop("flex-wrap", "nowrap"),
 		prop("white-space", "nowrap"),
 		prop("background", "var(--bg-elev)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("box-shadow", "0 -4px 18px rgba(0,0,0,.18)"),
 	)
@@ -42,7 +42,7 @@ func registerR3K() {
 	ruleMedia("(max-width: 1279px)", `.txn-bulkbar-overlay .txn-bulk-inline-reviewed, .txn-bulkbar-overlay .txn-bulk-inline-delete`, display("none"))
 	ruleMedia("(max-width: 1279px)", `.txn-bulkbar-overlay .add-item[data-testid="bulk-mark-reviewed-menu"], .txn-bulkbar-overlay .add-item[data-testid="bulk-delete-menu"]`, display("flex"))
 	rule(".txn-bulkbar-overlay .bulk-owner-actions",
-		display("flex"), alignItems("center"), gap("0.5rem"), flex("0 1 auto"), whiteSpace("nowrap"),
+		display("flex"), alignItems("center"), gap("var(--space-2)"), flex("0 1 auto"), whiteSpace("nowrap"),
 	)
 	// The shell mirrors the live rail state onto html.cf-rail-c. Deriving the
 	// overlay's left edge and available width from that state keeps its center
@@ -56,9 +56,9 @@ func registerR3K() {
 		prop("right", "10rem"),
 		prop("bottom", "calc(100% + 8px)"),
 		prop("z-index", "72"),
-		prop("padding", "0.5rem"),
+		prop("padding", "var(--space-2)"),
 		prop("background", "var(--bg-card)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("box-shadow", "0 8px 24px rgba(0,0,0,.24)"),
 	)
@@ -66,21 +66,21 @@ func registerR3K() {
 	rule(".bulk-picker-popover",
 		prop("position", "absolute"), prop("left", "0"), prop("bottom", "calc(100% + 8px)"),
 		prop("z-index", "72"), prop("width", "min(20rem, calc(100vw - 2rem))"),
-		prop("padding", "0.5rem"), prop("background", "var(--bg-card)"),
-		prop("border", "1px solid var(--border)"), prop("border-radius", "var(--radius-lg)"),
+		prop("padding", "var(--space-2)"), prop("background", "var(--bg-card)"),
+		prop("border", "var(--border-hairline)"), prop("border-radius", "var(--radius-lg)"),
 		prop("box-shadow", "0 8px 24px rgba(0,0,0,.24)"),
 	)
-	rule(".bulk-picker-search", prop("width", "100%"), prop("margin-bottom", "0.4rem"))
+	rule(".bulk-picker-search", prop("width", "100%"), prop("margin-bottom", "var(--space-2)"))
 	rule(".bulk-picker-options",
 		prop("display", "flex"), prop("flex-direction", "column"),
 		prop("max-height", "16rem"), prop("overflow-y", "auto"),
 	)
 	rule(".bulk-picker-option",
-		prop("width", "100%"), prop("text-align", "left"), prop("padding", "0.45rem 0.6rem"),
+		prop("width", "100%"), prop("text-align", "left"), prop("padding", "var(--space-2) var(--space-3)"),
 		prop("border", "0"), prop("border-radius", "var(--radius-sm)"),
 		prop("background", "transparent"), prop("color", "var(--text)"), prop("cursor", "pointer"),
 	)
 	rule(".bulk-picker-option[aria-selected=true], .bulk-picker-option:hover", prop("background", "var(--bg-elev)"))
-	rule(".bulk-picker-empty", prop("padding", "0.45rem 0.6rem"), prop("color", "var(--muted)"))
-	rule("main.cf-scroll:has(.txn-has-selection)", prop("padding-bottom", "80px"))
+	rule(".bulk-picker-empty", prop("padding", "var(--space-2) var(--space-3)"), prop("color", "var(--muted)"))
+	rule("main.cf-scroll:has(.txn-has-selection)", prop("padding-bottom", "var(--space-8)"))
 }

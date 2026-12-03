@@ -19,6 +19,7 @@ import "syscall/js"
 func Register() {
 	resetSheet()
 	registerFontTokens()
+	registerLayoutTokens()
 	registerGenerated()
 	registerRecurringSurface()
 	registerRecurTasksSurface()

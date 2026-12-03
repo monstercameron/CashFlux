@@ -11,7 +11,7 @@ func registerRailPin() {
 	rule(".nav-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.15rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".nav-row > a", flex("1 1 auto"), minWidth("0"))
 
@@ -52,7 +52,7 @@ func registerRailPin() {
 
 	// The pinned block sits above the folders and never collapses.
 	rule(".rail-sec-head",
-		padding("0.35rem 0.75rem 0.25rem"),
+		padding("var(--space-2) var(--space-3) var(--space-1)"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -62,11 +62,11 @@ func registerRailPin() {
 	rule(".rail-pinned",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.125rem"),
-		marginBottom("0.35rem"),
+		gap("var(--space-1)"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".rail-pinned-empty",
-		padding("0.25rem 0.75rem 0.6rem"),
+		padding("var(--space-1) var(--space-3) var(--space-3)"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.45"),
@@ -84,8 +84,8 @@ func registerRailPin() {
 	// the answers read in that order rather than the reader hunting for what
 	// changed.
 	rule(".rail-swap",
-		margin("0 0.5rem 0.4rem"),
-		padding("0.5rem 0.6rem"),
+		margin("0 var(--space-2) var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
 		borderRadius("var(--radius-sm)"),
 		background("var(--bg-elev)"),
 		border("1px solid var(--accent)"),
@@ -97,13 +97,13 @@ func registerRailPin() {
 		lineHeight("1.35"),
 	)
 	rule(".rail-swap-hint",
-		marginTop("0.15rem"),
+		marginTop("var(--space-1)"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 	)
 	rule(".rail-swap-cancel",
-		marginTop("0.4rem"),
+		marginTop("var(--space-2)"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
 		textDecoration("underline"),
@@ -136,7 +136,7 @@ func registerWsIdentity() {
 	// labelling a control whose value already named itself.
 	rule(".ws-switch-sub",
 		display("block"),
-		marginTop("0.15rem"),
+		marginTop("var(--space-1)"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.3"),
@@ -147,8 +147,8 @@ func registerWsIdentity() {
 	rule(".ws-menu-privacy",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("0.35rem"),
-		padding("0.25rem 0.5rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) var(--space-2)"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
@@ -157,8 +157,8 @@ func registerWsIdentity() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.5rem"),
-		padding("0.35rem 0.5rem 0.15rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-2) var(--space-2) var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)

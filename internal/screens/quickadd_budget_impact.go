@@ -113,7 +113,7 @@ func QuickAddBudgetImpact(app *appstate.App, categoryID string, amountMinor int6
 	return P(append(classes,
 		Attr("role", "status"),
 		Attr("data-testid", "qa-budget-impact"),
-		Style(map[string]string{"margin-top": "0.25rem"}),
+		Style(map[string]string{"margin-top": "var(--space-1)"}),
 		line)...)
 }
 

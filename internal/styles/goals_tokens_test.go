@@ -63,11 +63,12 @@ func TestGoalsStylesUseDesignTokensOnly(t *testing.T) {
 	// Verify the shared global two-gap layout spacing tokens are registered once
 	// on :root and applied to #cf-page-view and .cf-stack for every page.
 	resetSheet()
+	registerLayoutTokens()
 	registerUIComponents()
 	sharedCSS := Build()
 	for _, want := range []string{
 		"--gap-panel:var(--space-4);",
-		"--gap-item:10px;",
+		"--gap-item:var(--space-3);",
 		"#cf-page-view{padding:var(--gap-panel);}",
 		".cf-stack{display:flex;flex-direction:column;gap:var(--gap-panel);}",
 		".cf-stack > .card, .cf-stack > div > .card, .cf-tab-view .card, .settings-page .card{margin-bottom:0;}",

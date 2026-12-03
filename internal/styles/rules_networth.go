@@ -11,7 +11,7 @@ package styles
 // worth line through the middle).
 //
 // Garnishes are the app's shared ones, matched deliberately to /budgets and
-// /reports: the 12px `--radius-xl` page-section step (never `--radius`, which is
+// /reports: the 12px `--radius-lg` page-section step (never `--radius`, which is
 // the theme-editor knob and ships at 0px), the same two-layer per-theme
 // elevation `.rhy-section` and the bento `.w` widget carry, the `.card-title`
 // section-title treatment, and the `--radius-lg` step for nested boxes.
@@ -41,7 +41,7 @@ func registerNwsShell() {
 	rule(".nws",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.7rem"),
+		prop("gap", "var(--space-3)"),
 		prop("width", "100%"),
 	)
 	// A deferred section's position holder: display:contents costs no box and no
@@ -51,13 +51,13 @@ func registerNwsShell() {
 		prop("display", "contents"),
 	)
 	// The page's largest wrapper wears the app's shared page-section garnish:
-	// the fixed 12px --radius-xl step plus the same two-layer elevation the bento
+	// the fixed 12px --radius-lg step plus the same two-layer elevation the bento
 	// `.w` widget and `.rhy-section` carry, per theme.
 	rule(".nws-section",
 		prop("background", "var(--bg-card)"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "var(--radius-xl)"),
-		prop("padding", "0.75rem 1.1rem"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-lg)"),
+		prop("padding", "var(--space-3) var(--space-4)"),
 		prop("box-shadow", "0 1px 1px rgba(0,0,0,0.20), 0 10px 26px -18px rgba(0,0,0,0.55),"+
 			" inset 0 1px 0 rgba(255,255,255,0.035)"),
 	)
@@ -79,9 +79,9 @@ func registerNwsShell() {
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 		prop("flex-wrap", "wrap"),
-		prop("margin-bottom", "0.35rem"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	// Verbatim the app's shared section-title garnish (the `.card-title` /
 	// `.rhy-sec-title` treatment): sans, 16px, 600, -0.01em, 1.35 leading.
@@ -95,7 +95,7 @@ func registerNwsShell() {
 	rule(".nws-sec-note",
 		prop("color", "var(--text-dim)"),
 		prop("font-size", "var(--font-size-sm)"),
-		prop("margin", "0 0 0.5rem"),
+		prop("margin", "0 0 var(--space-2)"),
 	)
 
 	// ── The Glance grid: the interpretation sits BESIDE the evidence, so a
@@ -104,7 +104,7 @@ func registerNwsShell() {
 	rule(".nws-glance",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(0, 1.62fr) minmax(19rem, 1fr)"),
-		prop("gap", "0.85rem"),
+		prop("gap", "var(--space-4)"),
 		// Stretch, NOT start. With start-aligned items the shorter column ended
 		// where its content ended and left a ~215px hole above the next
 		// full-width row — the page read as though a block had failed to load.
@@ -135,10 +135,10 @@ func registerNwsShell() {
 	)
 	rule(".nws-read .nws-ratios",
 		prop("grid-template-columns", "1fr"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".nws-read .nws-ratio",
-		prop("padding", "0.6rem 0.75rem"),
+		prop("padding", "var(--space-3) var(--space-3)"),
 	)
 	rule(".nws-read .nws-ratio-value",
 		prop("font-size", "var(--font-size-xl)"),
@@ -149,16 +149,16 @@ func registerNwsShell() {
 	rule(".nws-views",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".nws-viewset",
 		prop("display", "inline-flex"),
-		prop("gap", "0.25rem"),
-		prop("padding", "0.2rem"),
+		prop("gap", "var(--space-1)"),
+		prop("padding", "var(--space-1)"),
 		prop("background", "var(--bg)"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "999px"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-pill)"),
 	)
 	rule(".nws-view",
 		prop("appearance", "none"),
@@ -167,8 +167,8 @@ func registerNwsShell() {
 		prop("color", "var(--text-dim)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("padding", "0.35rem 0.9rem"),
-		prop("border-radius", "999px"),
+		prop("padding", "var(--space-2) var(--space-4)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("cursor", "pointer"),
 		prop("transition", "background var(--motion-fast, 120ms) var(--ease-standard, ease),"+
 			" color var(--motion-fast, 120ms) var(--ease-standard, ease)"),
@@ -192,13 +192,13 @@ func registerNwsHero() {
 	rule(".nws-hero",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(0, 1fr) auto"),
-		prop("gap", "1.25rem"),
+		prop("gap", "var(--space-5)"),
 		prop("align-items", "end"),
 	)
 	rule(".nws-hero-eyebrow",
 		prop("color", "var(--text-dim)"),
 		prop("font-size", "var(--font-size-sm)"),
-		prop("margin", "0 0 0.25rem"),
+		prop("margin", "0 0 var(--space-1)"),
 	)
 	// The data-quality trigger reads as part of the as-of line, not as a badge
 	// competing with it — quiet by default, and only tinted when something
@@ -240,21 +240,21 @@ func registerNwsHero() {
 	rule(".nws-hero-delta",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.35rem"),
-		prop("margin-top", "0.3rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-1)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".nws-hero-sides",
 		prop("display", "flex"),
-		prop("gap", "1.5rem"),
+		prop("gap", "var(--space-5)"),
 		prop("align-items", "flex-end"),
 	)
 	rule(".nws-side",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.15rem"),
+		prop("gap", "var(--space-1)"),
 		prop("min-width", "0"),
 	)
 	rule(".nws-side-label",
@@ -280,7 +280,7 @@ func registerNwsHero() {
 	// idiom (serif, generous leading, accent left edge).
 	rule(".nws-takeaway",
 		prop("margin", "0"),
-		prop("padding", "0.7rem 0.9rem"),
+		prop("padding", "var(--space-3) var(--space-4)"),
 		prop("border-left", "3px solid var(--accent)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg)"),
@@ -292,16 +292,16 @@ func registerNwsHero() {
 	rule(".nws-ratios",
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(auto-fit, minmax(15rem, 1fr))"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".nws-ratio",
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg)"),
-		prop("padding", "0.75rem 0.85rem"),
+		prop("padding", "var(--space-3) var(--space-4)"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.2rem"),
+		prop("gap", "var(--space-1)"),
 		prop("min-width", "0"),
 	)
 	rule(".nws-ratio-label",
@@ -341,7 +341,7 @@ func registerNwsBridge() {
 	rule(".nws-bridge",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("min-width", "0"),
 	)
 	// The bars carry no text, so the viewBox may be stretched freely: the X axis
@@ -397,9 +397,9 @@ func registerNwsBridge() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "center"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 		prop("text-align", "center"),
-		prop("padding", "0 0.15rem"),
+		prop("padding", "0 var(--space-1)"),
 		prop("min-width", "0"),
 	)
 	rule(".nws-bridge-name",
@@ -431,15 +431,15 @@ func registerNwsBridge() {
 	rule(".nws-bridge-stack",
 		prop("display", "none"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".nws-bridge-srow",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(0, 1fr) auto"),
 		prop("align-items", "center"),
-		prop("gap", "0.6rem"),
-		prop("padding", "0.45rem 0.6rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-2) var(--space-3)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg)"),
 	)
@@ -449,8 +449,8 @@ func registerNwsBridge() {
 	)
 	rule(".nws-bridge-sbar",
 		prop("height", "0.35rem"),
-		prop("border-radius", "999px"),
-		prop("margin-top", "0.3rem"),
+		prop("border-radius", "var(--radius-pill)"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	rule(".nws-bridge-sbar.is-up",
 		prop("background", "var(--accent)"),
@@ -481,7 +481,7 @@ func registerNwsSides() {
 	rule(".nws-sides",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "1.1rem"),
+		prop("gap", "var(--space-4)"),
 		prop("min-width", "0"),
 	)
 	// The plot is a positioned frame: the SVG draws the shapes, and every WORD on
@@ -491,7 +491,7 @@ func registerNwsSides() {
 	// the same reasoning THE BRIDGE's label grid follows.
 	rule(".nws-plot",
 		prop("position", "relative"),
-		prop("padding-left", "3.4rem"),
+		prop("padding-left", "var(--space-7)"),
 	)
 	rule(".nws-yaxis",
 		prop("position", "absolute"),
@@ -533,8 +533,8 @@ func registerNwsSides() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "flex-end"),
-		prop("gap", "0.02rem"),
-		prop("padding", "0.15rem 0.4rem"),
+		prop("gap", "var(--space-1)"),
+		prop("padding", "var(--space-1) var(--space-2)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "color-mix(in srgb, var(--bg-card) 86%, transparent)"),
 		prop("line-height", "1.2"),
@@ -553,7 +553,7 @@ func registerNwsSides() {
 		prop("color", "var(--accent)"),
 	)
 	rule(".nws-anno.is-gap",
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 	)
 	// Ticks are PLACED at their point's position in the plot rather than laid
 	// out as equal boxes. Equal boxes were what turned an all-time axis into a
@@ -565,7 +565,7 @@ func registerNwsSides() {
 	rule(".nws-xaxis",
 		prop("position", "relative"),
 		prop("height", "1.15rem"),
-		prop("margin-left", "3.4rem"),
+		prop("margin-left", "var(--space-7)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
@@ -593,7 +593,7 @@ func registerNwsSides() {
 	// climb speeds up. Everything here stays quiet so that geometry is the one
 	// thing the eye reads.
 	rule(".nws-pace",
-		prop("margin", "0.55rem 0 0.5rem 3.4rem"),
+		prop("margin", "var(--space-2) 0 var(--space-2) var(--space-7)"),
 	)
 	// A rung that lands close to its neighbour steps down to a second row
 	// instead of dropping its date. The row is only paid for when one is
@@ -615,14 +615,14 @@ func registerNwsSides() {
 		prop("height", "2px"),
 		prop("background", "var(--accent)"),
 		prop("opacity", "0.35"),
-		prop("border-radius", "999px"),
+		prop("border-radius", "var(--radius-pill)"),
 	)
 	rule(".nws-pace-legtime",
 		prop("position", "absolute"),
 		prop("left", "50%"),
 		prop("top", "-0.62rem"),
 		prop("transform", "translateX(-50%)"),
-		prop("padding", "0 0.3rem"),
+		prop("padding", "0 var(--space-1)"),
 		prop("background", "var(--bg-card)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-variant-numeric", "tabular-nums"),
@@ -636,7 +636,7 @@ func registerNwsSides() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "center"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".nws-pace-rung:first-of-type",
@@ -650,7 +650,7 @@ func registerNwsSides() {
 	rule(".nws-pace-dot",
 		prop("width", "7px"),
 		prop("height", "7px"),
-		prop("border-radius", "999px"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--accent)"),
 	)
 	rule(".nws-pace-value",
@@ -668,8 +668,8 @@ func registerNwsSides() {
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "baseline"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.4rem"),
-		prop("margin-top", "0.15rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	rule(".nws-pace-read",
 		prop("margin", "0"),
@@ -685,36 +685,36 @@ func registerNwsSides() {
 	rule(".nws-dq-scroll",
 		prop("max-height", "11rem"),
 		prop("overflow-y", "auto"),
-		prop("margin", "0.15rem 0 0.35rem"),
+		prop("margin", "var(--space-1) 0 var(--space-2)"),
 	)
 	rule(".nws-dq-table",
 		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".nws-dq-table th, .nws-dq-table td",
-		prop("padding", "0.22rem 0.5rem 0.22rem 0"),
+		prop("padding", "var(--space-1) var(--space-2) var(--space-1) 0"),
 	)
 	rule(".nws-dq-actions",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.4rem"),
-		prop("margin-top", "0.2rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	rule(".nws-pace-ahead",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.3rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".nws-pace-next",
-		prop("padding", "0.12rem 0.55rem"),
+		prop("padding", "var(--space-1) var(--space-2)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
-		prop("border", "1px dashed var(--border)"),
-		prop("border-radius", "999px"),
+		prop("border", "var(--border-dashed)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("white-space", "nowrap"),
 	)
 	ruleContentMax(contentGrid1, ".nws-pace",
-		prop("margin-left", "2.8rem"),
+		prop("margin-left", "var(--space-7)"),
 	)
 
 	// ── The crossings, marked on the plot where they happened.
@@ -749,8 +749,8 @@ func registerNwsSides() {
 		prop("width", "1.3rem"),
 		prop("height", "1.3rem"),
 		prop("padding", "0"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "999px"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--bg)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-size", "var(--font-size-xs)"),
@@ -764,15 +764,15 @@ func registerNwsSides() {
 	)
 	rule(".nws-explain-pop",
 		prop("width", "min(23rem, 78vw)"),
-		prop("padding", "0.75rem 0.85rem"),
+		prop("padding", "var(--space-3) var(--space-4)"),
 		prop("white-space", "normal"),
 	)
 	rule(".nws-explain-title",
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("margin-bottom", "0.35rem"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	rule(".nws-explain-line",
-		prop("margin", "0 0 0.45rem"),
+		prop("margin", "0 0 var(--space-2)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.5"),
 		prop("color", "var(--text-dim)"),
@@ -783,7 +783,7 @@ func registerNwsSides() {
 	rule(".nws-sides-plot",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("min-width", "0"),
 	)
 	rule(".nws-sides-svg",
@@ -821,8 +821,8 @@ func registerNwsSides() {
 	rule(".nws-sides-ends",
 		prop("display", "flex"),
 		prop("justify-content", "space-between"),
-		prop("gap", "1rem"),
-		prop("padding-left", "3.4rem"),
+		prop("gap", "var(--space-4)"),
+		prop("padding-left", "var(--space-7)"),
 	)
 	rule(".nws-gap-value",
 		prop("font-size", "var(--font-size-sm)"),
@@ -834,26 +834,26 @@ func registerNwsSides() {
 	rule(".nws-strips",
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(2, minmax(0, 1fr))"),
-		prop("gap", "0.85rem 1.5rem"),
+		prop("gap", "var(--space-4) var(--space-5)"),
 		prop("align-items", "start"),
 		prop("min-width", "0"),
 	)
 	rule(".nws-strip",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 		prop("min-width", "0"),
 	)
 	rule(".nws-strip-head",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".nws-strip-swatch",
 		prop("width", "0.55rem"),
 		prop("height", "0.55rem"),
-		prop("border-radius", "var(--radius-xs)"),
+		prop("border-radius", "var(--radius-sm)"),
 		prop("flex", "0 0 auto"),
 	)
 	rule(".nws-strip-title",
@@ -868,7 +868,7 @@ func registerNwsSides() {
 	rule(".nws-strip-bar",
 		prop("display", "flex"),
 		prop("height", "0.6rem"),
-		prop("border-radius", "999px"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("overflow", "hidden"),
 		prop("background", "var(--border)"),
 	)
@@ -879,19 +879,19 @@ func registerNwsSides() {
 	rule(".nws-strip-key",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.15rem 0.7rem"),
+		prop("gap", "var(--space-1) var(--space-3)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".nws-legend-item",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".nws-legend-dot",
 		prop("width", "0.55rem"),
 		prop("height", "0.55rem"),
-		prop("border-radius", "var(--radius-xs)"),
+		prop("border-radius", "var(--radius-sm)"),
 		prop("flex", "0 0 auto"),
 	)
 	// One hue per side, stepped by alpha, so a side reads as ONE thing made of
@@ -942,27 +942,27 @@ func registerNwsDetail() {
 	rule(".nws-index",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 		prop("position", "sticky"),
 		prop("top", "calc(var(--nws-header, 101px) + 0.35rem)"),
 		// Above the document it indexes, below the header it hangs from.
 		prop("z-index", "10"),
-		prop("padding", "0.35rem"),
+		prop("padding", "var(--space-2)"),
 		prop("background", "var(--bg-card)"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "999px"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-pill)"),
 	)
 	rule(".nws-idx",
 		prop("appearance", "none"),
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("background", "transparent"),
 		prop("border", "0"),
 		prop("color", "var(--text-dim)"),
 		prop("font-size", "var(--font-size-sm)"),
-		prop("padding", "0.3rem 0.75rem"),
-		prop("border-radius", "999px"),
+		prop("padding", "var(--space-1) var(--space-3)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("cursor", "pointer"),
 	)
 	rule(".nws-idx:hover",
@@ -977,7 +977,7 @@ func registerNwsDetail() {
 	rule(".nws-idx-sep",
 		prop("width", "1px"),
 		prop("align-self", "stretch"),
-		prop("margin", "0.15rem 0.25rem"),
+		prop("margin", "var(--space-1) var(--space-1)"),
 		prop("background", "var(--border)"),
 	)
 	rule(".nws-idx-back",
@@ -993,8 +993,8 @@ func registerNwsDetail() {
 	rule(".nws-dsec-head",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.6rem"),
-		prop("margin-bottom", "0.15rem"),
+		prop("gap", "var(--space-3)"),
+		prop("margin-bottom", "var(--space-1)"),
 	)
 	rule(".nws-dsec-num",
 		prop("font-size", "var(--font-size-xl)"),
@@ -1014,13 +1014,13 @@ func registerNwsDetail() {
 		prop("text-align", "left"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
-		prop("padding", "0.4rem 0.5rem"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("padding", "var(--space-2) var(--space-2)"),
+		prop("border-bottom", "var(--border-hairline)"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".nws-table td",
-		prop("padding", "0.45rem 0.5rem"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("padding", "var(--space-2) var(--space-2)"),
+		prop("border-bottom", "var(--border-hairline)"),
 		prop("vertical-align", "middle"),
 	)
 	rule(".nws-table tr:last-child td",
@@ -1033,7 +1033,7 @@ func registerNwsDetail() {
 	)
 	rule(".nws-total td",
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	// ── Rows that open in place. The toggle is the row's own first cell, so the
 	// whole name is the target rather than a separate icon the reader must aim at.
@@ -1045,7 +1045,7 @@ func registerNwsDetail() {
 		prop("margin", "0"),
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("color", "inherit"),
 		prop("font", "inherit"),
 		prop("text-align", "left"),
@@ -1067,10 +1067,10 @@ func registerNwsDetail() {
 		prop("padding", "0"),
 	)
 	rule(".nws-drill-panel",
-		prop("padding", "0.7rem 0.85rem"),
+		prop("padding", "var(--space-3) var(--space-4)"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".nws-drill-note",
 		prop("margin", "0"),
@@ -1080,14 +1080,14 @@ func registerNwsDetail() {
 	rule(".nws-facts",
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(auto-fit, minmax(13rem, 1fr))"),
-		prop("gap", "0.3rem 1.2rem"),
+		prop("gap", "var(--space-1) var(--space-4)"),
 	)
 	rule(".nws-fact",
 		prop("display", "flex"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.75rem"),
-		prop("padding", "0.2rem 0"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-1) 0"),
+		prop("border-bottom", "var(--border-hairline)"),
 		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".nws-fact-k",
@@ -1100,7 +1100,7 @@ func registerNwsDetail() {
 	rule(".nws-drill-actions",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 
 	rule(".nws-milestone-list",
@@ -1109,11 +1109,11 @@ func registerNwsDetail() {
 		prop("padding", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.3rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".nws-milestone",
 		prop("font-size", "var(--font-size-sm)"),
-		prop("padding-left", "0.75rem"),
+		prop("padding-left", "var(--space-3)"),
 		prop("border-left", "2px solid var(--accent)"),
 	)
 	// A milestone lost is stated in the same voice, only untinted — the record
@@ -1125,14 +1125,14 @@ func registerNwsDetail() {
 	// The expander states the honest total on its face, so the collapsed list is
 	// a disclosure rather than a cap.
 	rule(".nws-milestones-more",
-		prop("margin-top", "0.5rem"),
-		prop("padding", "0.25rem 0.7rem"),
+		prop("margin-top", "var(--space-2)"),
+		prop("padding", "var(--space-1) var(--space-3)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("background", "var(--bg-card)"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "999px"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("cursor", "pointer"),
 		prop("transition", "color var(--motion-fast, 120ms) var(--ease-standard, ease),"+
 			" border-color var(--motion-fast, 120ms) var(--ease-standard, ease)"),
@@ -1151,14 +1151,14 @@ func registerNwsDetail() {
 	// $304k condo cannot flatten every other bar to a stub.
 	rule(".nws-share",
 		prop("height", "0.4rem"),
-		prop("border-radius", "999px"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--border)"),
 		prop("overflow", "hidden"),
 		prop("min-width", "3rem"),
 	)
 	rule(".nws-share-fill",
 		prop("height", "100%"),
-		prop("border-radius", "999px"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--accent)"),
 	)
 	rule(".nws-share-fill.is-liability",
@@ -1182,8 +1182,8 @@ func registerNwsBreakpoints() {
 		prop("align-items", "start"),
 	)
 	ruleContentMax(contentGrid4, ".nws-hero-sides",
-		prop("padding-top", "0.9rem"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("padding-top", "var(--space-4)"),
+		prop("border-top", "var(--border-hairline)"),
 		prop("width", "100%"),
 	)
 	// The waterfall needs roughly 90px per column to label itself honestly. Below
@@ -1214,16 +1214,16 @@ func registerNwsBreakpoints() {
 		prop("height", "150px"),
 	)
 	ruleContentMax(contentGrid1, ".nws-plot",
-		prop("padding-left", "2.8rem"),
+		prop("padding-left", "var(--space-7)"),
 	)
 	ruleContentMax(contentGrid1, ".nws-annos",
 		prop("inset", "0 0 0 2.8rem"),
 	)
 	ruleContentMax(contentGrid1, ".nws-sides-ends",
-		prop("padding-left", "2.8rem"),
+		prop("padding-left", "var(--space-7)"),
 	)
 	ruleContentMax(contentGrid1, ".nws-xaxis",
-		prop("margin-left", "2.8rem"),
+		prop("margin-left", "var(--space-7)"),
 	)
 	ruleContentMax(contentGrid1, ".nws-window",
 		prop("margin-left", "0"),

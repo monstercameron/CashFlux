@@ -30,7 +30,7 @@ func registerReportsSurface() {
 	rule(".rpt-hero",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.85rem"),
+		prop("gap", "var(--space-4)"),
 	)
 	rule(".rpt-hero-eyebrow",
 		prop("margin", "0"),
@@ -41,7 +41,7 @@ func registerReportsSurface() {
 		prop("align-items", "flex-end"),
 		prop("justify-content", "space-between"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "1.25rem"),
+		prop("gap", "var(--space-5)"),
 	)
 	rule(".rpt-hero-label",
 		prop("font-size", "var(--font-size-xs)"),
@@ -57,36 +57,36 @@ func registerReportsSurface() {
 	rule(".rpt-delta",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.3rem"),
-		prop("margin-top", "0.35rem"),
-		prop("padding", "0.1rem 0.55rem"),
+		prop("gap", "var(--space-1)"),
+		prop("margin-top", "var(--space-2)"),
+		prop("padding", "var(--space-1) var(--space-2)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("font-size", "var(--font-size-xs)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("background", "var(--bg-elev)"),
 	)
 	rule(".rpt-delta.pos", prop("color", "var(--up)"))
 	rule(".rpt-delta.neg", prop("color", "var(--down)"))
 	rule(".rpt-chip-sub",
 		prop("font-size", "var(--font-size-xs)"),
-		prop("margin-top", "0.15rem"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	rule(".rpt-hero-trend", prop("margin", "0"))
 
 	// ── Takeaway pull-quote: the one-sentence insight leading a section. ────────
 	rule(".rpt-takeaway",
-		prop("margin", "0 0 0.6rem"),
+		prop("margin", "0 0 var(--space-3)"),
 		prop("font-size", "var(--font-size-lg)"),
 		prop("font-style", "italic"),
 		prop("border-left", "2px solid var(--accent)"),
-		prop("padding-left", "0.7rem"),
+		prop("padding-left", "var(--space-3)"),
 	)
 
 	// ── Ranked-row share bars (class-based; previously inline styles). ──────────
 	rule(".share-bar",
 		prop("height", "8px"),
 		prop("max-width", "100%"),
-		prop("margin-top", "0.3rem"),
+		prop("margin-top", "var(--space-1)"),
 		prop("background", "var(--border)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("overflow", "hidden"),
@@ -111,9 +111,9 @@ func registerReportsSurface() {
 	// "New this period" category tag: neutral metadata chrome (red stays
 	// reserved for negative money).
 	rule(".rpt-new-tag",
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("padding", "0 0.45rem"),
+		prop("padding", "0 var(--space-2)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
@@ -123,7 +123,7 @@ func registerReportsSurface() {
 	rule(".rpt-zeroed > summary",
 		prop("cursor", "pointer"),
 		prop("font-size", "var(--font-size-sm)"),
-		prop("margin", "0.6rem 0 0.3rem"),
+		prop("margin", "var(--space-3) 0 var(--space-1)"),
 		prop("opacity", "0.75"),
 	)
 
@@ -131,9 +131,9 @@ func registerReportsSurface() {
 	rule(".rpt-chart-pair",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(0,1fr) minmax(0,1fr)"),
-		prop("gap", "1rem"),
+		prop("gap", "var(--space-4)"),
 		prop("align-items", "start"),
-		prop("margin-bottom", "0.75rem"),
+		prop("margin-bottom", "var(--space-3)"),
 	)
 	ruleContentMax(contentTwoCol, ".rpt-chart-pair",
 		prop("grid-template-columns", "1fr"),
@@ -142,23 +142,23 @@ func registerReportsSurface() {
 	// ── Heads-up anomaly tile: a quiet danger left-accent. ──────────────────────
 	rule(".rpt-headsup",
 		prop("border-left", "3px solid var(--down)"),
-		prop("padding-left", "0.85rem"),
+		prop("padding-left", "var(--space-4)"),
 	)
 
 	// ── Scope filter (the #444 chips): previously had no CSS at all. ────────────
 	rule(".scope-selector",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.55rem"),
-		prop("margin-top", "0.85rem"),
-		prop("padding-top", "0.85rem"),
-		prop("border-top", "1px dashed var(--border)"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-4)"),
+		prop("padding-top", "var(--space-4)"),
+		prop("border-top", "var(--border-dashed)"),
 	)
 	rule(".scope-row",
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".scope-label",
 		prop("flex", "0 0 7.5rem"),
@@ -171,15 +171,15 @@ func registerReportsSurface() {
 	rule(".scope-chips",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".scope-chip",
 		prop("appearance", "none"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("background", "transparent"),
 		prop("color", "inherit"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("padding", "0.2rem 0.7rem"),
+		prop("padding", "var(--space-1) var(--space-3)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.4"),
 		prop("cursor", "pointer"),
@@ -202,14 +202,14 @@ func registerReportsSurface() {
 		prop("overflow-y", "auto"),
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.35rem 1rem"),
-		prop("padding", "0.35rem 0 0.1rem"),
+		prop("gap", "var(--space-2) var(--space-4)"),
+		prop("padding", "var(--space-2) 0 var(--space-1)"),
 		prop("flex-basis", "100%"),
 	)
 	rule(".scope-acct-row",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("cursor", "pointer"),
 	)
@@ -219,6 +219,6 @@ func registerReportsSurface() {
 	rule(".scope-save-form",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 	)
 }

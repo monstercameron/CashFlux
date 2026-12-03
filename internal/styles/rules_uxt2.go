@@ -19,8 +19,8 @@ func registerUXT2() {
 	)
 	rule(`.bento > .w[data-widget="txn-table"]`,
 		background("var(--bg-card)"),
-		border("1px solid var(--border)"),
-		borderRadius("12px"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-lg)"),
 		boxShadow("none"),
 	)
 
@@ -67,7 +67,7 @@ func registerUXT2() {
 	rule(`.bento > .w[data-widget="txn-table"] .txn-review-pill, .bento > .w[data-widget="txn-table"] .txn-scheduled-pill, .bento > .w[data-widget="txn-table"] .txn-upcoming-badge, .bento > .w[data-widget="txn-table"] .txn-desc-tag`,
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
-		borderRadius("999px"),
+		borderRadius("var(--radius-pill)"),
 	)
 
 	// Sentence-case labels inherit their actual copy; remove legacy uppercase
@@ -83,7 +83,7 @@ func registerUXT2() {
 		border("0"),
 		borderRadius("0"),
 		boxShadow("none"),
-		padding("0.25rem 0"),
+		padding("var(--space-1) 0"),
 	)
 	rule(`.bento > .w[data-widget="txn-toolbar"] .txn-upcoming-badge`,
 		border("0"),
@@ -122,6 +122,6 @@ func registerUXT2() {
 	// Ledger controls use a compact corner. The toolbar above the money summary
 	// has its own control geometry in registerTxnControls.
 	rule(`.bento > .w[data-widget="txn-table"] button`,
-		borderRadius("6px"),
+		borderRadius("var(--radius-md)"),
 	)
 }

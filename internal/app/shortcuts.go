@@ -221,10 +221,10 @@ const helpOverlayID = "cf-help-overlay"
 // routed through the i18n catalog (the key chords themselves stay literal).
 func helpHTML() string {
 	row := func(key, chord string) string {
-		return `<tr><td style="padding:0.28rem 0;opacity:0.85;">` + htmlEscaper.Replace(uistate.T(key)) +
+		return `<tr><td style="padding:var(--space-1) 0;opacity:0.85;">` + htmlEscaper.Replace(uistate.T(key)) +
 			`</td><td style="text-align:right;white-space:nowrap;">` + chord + `</td></tr>`
 	}
-	return `<div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:0.8rem;">` +
+	return `<div style="display:flex;justify-content:space-between;align-items:center;gap:var(--space-4);margin-bottom:var(--space-3);">` +
 		`<strong style="font-size:var(--font-size-lg);">` + htmlEscaper.Replace(uistate.T("shortcuts.title")) + `</strong>` +
 		`<button id="cf-help-close" type="button" aria-label="Close" style="background:transparent;border:0;color:inherit;cursor:pointer;font-size:var(--font-size-xl);line-height:1;min-width:24px;min-height:24px;">&times;</button>` +
 		`</div>` +
@@ -278,7 +278,7 @@ func buildHelpOverlay(doc js.Value) {
 	ov.Get("style").Set("cssText", "position:fixed;inset:0;z-index:var(--z-modal);display:grid;place-items:center;background:rgba(0,0,0,0.55);")
 
 	card := doc.Call("createElement", "div")
-	card.Get("style").Set("cssText", "background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:10px;padding:1.1rem 1.35rem;max-width:min(92vw,440px);box-shadow:0 12px 40px rgba(0,0,0,0.5);font-size:var(--font-size-md);line-height:1.5;")
+	card.Get("style").Set("cssText", "background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-5);max-width:min(92vw,440px);box-shadow:0 12px 40px rgba(0,0,0,0.5);font-size:var(--font-size-md);line-height:1.5;")
 	card.Set("innerHTML", helpHTML())
 	ov.Call("appendChild", card)
 
@@ -601,7 +601,7 @@ func buildCommandPalette(doc js.Value) {
 	ov.Call("setAttribute", "aria-label", uistate.T("cmd.search"))
 
 	card := doc.Call("createElement", "div")
-	card.Get("style").Set("cssText", "width:min(92vw,520px);background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,0.5);overflow:hidden;")
+	card.Get("style").Set("cssText", "width:min(92vw,520px);background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:var(--radius-lg);box-shadow:0 12px 40px rgba(0,0,0,0.5);overflow:hidden;")
 	// GM4-1: identify the card as a dialog so screen readers can announce it correctly.
 	card.Call("setAttribute", "role", "dialog")
 	card.Call("setAttribute", "aria-modal", "true")
@@ -612,19 +612,19 @@ func buildCommandPalette(doc js.Value) {
 	inp.Set("type", "text")
 	inp.Call("setAttribute", "placeholder", uistate.T("cmd.search"))
 	inp.Call("setAttribute", "aria-label", uistate.T("cmd.search"))
-	inp.Get("style").Set("cssText", "width:100%;box-sizing:border-box;padding:0.8rem 1rem;background:transparent;border:0;border-bottom:1px solid var(--border,#2a2a2c);color:inherit;font:inherit;font-size:var(--font-size-lg);")
+	inp.Get("style").Set("cssText", "width:100%;box-sizing:border-box;padding:var(--space-3) var(--space-4);background:transparent;border:0;border-bottom:1px solid var(--border,#2a2a2c);color:inherit;font:inherit;font-size:var(--font-size-lg);")
 	card.Call("appendChild", inp)
 
 	list := doc.Call("createElement", "div")
 	list.Set("id", cmdListID)
 	// GM4-2: listbox role so screen readers expose the result list as a navigable widget.
 	list.Call("setAttribute", "role", "listbox")
-	list.Get("style").Set("cssText", "max-height:50vh;overflow-y:auto;padding:0.35rem;")
+	list.Get("style").Set("cssText", "max-height:50vh;overflow-y:auto;padding:var(--space-2);")
 	card.Call("appendChild", list)
 
 	// GM4-11: keyboard hint footer so first-time palette users know arrow nav / Enter / Esc work.
 	hints := doc.Call("createElement", "div")
-	hints.Get("style").Set("cssText", "padding:0.4rem 0.8rem;border-top:1px solid var(--border,#2a2a2c);font-size:var(--font-size-xs);opacity:0.45;user-select:none;display:flex;gap:1rem;")
+	hints.Get("style").Set("cssText", "padding:var(--space-2) var(--space-3);border-top:1px solid var(--border,#2a2a2c);font-size:var(--font-size-xs);opacity:0.45;user-select:none;display:flex;gap:var(--space-4);")
 	hints.Set("innerHTML", "&#x2191;&#x2193;&nbsp;navigate &middot; &#x23CE;&nbsp;select &middot; Esc&nbsp;close")
 	card.Call("appendChild", hints)
 
@@ -742,7 +742,7 @@ func renderPalette(doc js.Value, query string) {
 
 	// groupHeader renders a small section label (Navigate / Actions / Workspaces).
 	groupHeader := func(label string) string {
-		return `<div role="presentation" style="padding:0.55rem 0.7rem 0.2rem;font-size:var(--font-size-xs);text-transform:uppercase;letter-spacing:0.06em;opacity:0.5;user-select:none;">` +
+		return `<div role="presentation" style="padding:var(--space-2) var(--space-3) var(--space-1);font-size:var(--font-size-xs);text-transform:uppercase;letter-spacing:0.06em;opacity:0.5;user-select:none;">` +
 			htmlEscaper.Replace(label) + `</div>`
 	}
 
@@ -775,7 +775,7 @@ func renderPalette(doc js.Value, query string) {
 		b.WriteString(strconv.Itoa(ci))
 		b.WriteString(`" role="option" aria-selected="`)
 		b.WriteString(ariaSelected)
-		b.WriteString(`" style="padding:0.5rem 0.7rem;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;background:`)
+		b.WriteString(`" style="padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);cursor:pointer;display:flex;justify-content:space-between;align-items:center;background:`)
 		b.WriteString(bg)
 		b.WriteString(`;">`)
 		b.WriteString(`<span>`)
@@ -788,7 +788,7 @@ func renderPalette(doc js.Value, query string) {
 		b.WriteString(`</div>`)
 	}
 	if len(cmdPaletteShown) == 0 {
-		b.WriteString(`<div style="padding:0.6rem 0.7rem;opacity:0.6;">`)
+		b.WriteString(`<div style="padding:var(--space-3) var(--space-3);opacity:0.6;">`)
 		b.WriteString(htmlEscaper.Replace(uistate.T("cmd.noMatch")))
 		b.WriteString(`</div>`)
 	}

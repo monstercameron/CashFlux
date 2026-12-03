@@ -25,14 +25,14 @@ func registerLane6Fixes() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		width("100%"),
 		flexWrap("wrap"),
 	)
 	rule(".ask-head-actions",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 		// Override the legacy flex:0 0 auto — the cluster must shrink inside the
 		// header row so its buttons wrap instead of clipping at phone widths.
@@ -42,15 +42,15 @@ func registerLane6Fixes() {
 	)
 	// The settings drawer is the old control cell, revealed below the header.
 	rule(".ask-settings-drawer",
-		marginBottom("0.6rem"),
+		marginBottom("var(--space-3)"),
 	)
 	// Composer-adjacent metadata: privacy badge + scope line left, keyboard hint right.
 	rule(".chat-dock-meta",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem 0.65rem"),
+		gap("var(--space-2) var(--space-3)"),
 		flexWrap("wrap"),
-		marginTop("0.55rem"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".chat-dock-meta .chat-dock-hint",
 		margin("0"),
@@ -62,10 +62,10 @@ func registerLane6Fixes() {
 		cursor("pointer"),
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.25rem"),
-		padding("0.15rem 0.55rem"),
+		gap("var(--space-1)"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		background("transparent"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
@@ -106,8 +106,8 @@ func registerLane6Fixes() {
 		width("min(21rem, 88vw)"),
 		maxHeight("none"),
 		background("var(--bg-card)"),
-		borderLeft("1px solid var(--border)"),
-		padding("1rem"),
+		borderLeft("var(--border-hairline)"),
+		padding("var(--space-4)"),
 		prop("overflow-y", "auto"),
 		zIndex("95"),
 		prop("clip-path", "inset(0 0 0 100%)"),
@@ -131,7 +131,7 @@ func registerLane6Fixes() {
 		background("transparent"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
-		padding("0.3rem"),
+		padding("var(--space-1)"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-aside-backdrop",
 		display("block"),
@@ -151,9 +151,9 @@ func registerLane6Fixes() {
 	rule(".conf-chip",
 		display("inline-flex"),
 		alignItems("center"),
-		padding("0.05rem 0.45rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
@@ -179,9 +179,9 @@ func registerLane6Fixes() {
 	rule(".state-chip",
 		display("inline-flex"),
 		alignItems("center"),
-		padding("0.05rem 0.45rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
@@ -281,7 +281,7 @@ func registerLane6Fixes() {
 	rule(".goal-card-loader .budget-limit-btn",
 		background("color-mix(in srgb, var(--bg-card) 88%, transparent)"),
 		borderRadius("var(--radius-md)"),
-		padding("0 0.3rem"),
+		padding("0 var(--space-1)"),
 	)
 	// Annual-report sparkline captions render over the chart's gradient wash;
 	// lift them to the dim tone so they clear AA over the lightest band.

@@ -35,12 +35,12 @@ func TestExactTailwindValues(t *testing.T) {
 		token any
 		want  []string // substrings that must all appear in the emitted CSS
 	}{
-		{"Gap2", Gap2, []string{"gap:0.5rem"}},
-		{"Gap15", Gap15, []string{"gap:0.375rem"}},
-		{"Mt1", Mt1, []string{"margin-top:0.25rem"}},
-		{"Mt045", Mt045, []string{"margin-top:0.45rem"}},
-		{"Px3", Px3, []string{"padding-left:0.75rem", "padding-right:0.75rem"}},
-		{"Py25", Py25, []string{"padding-top:0.625rem", "padding-bottom:0.625rem"}},
+		{"Gap2", Gap2, []string{"gap:var(--space-2)"}},
+		{"Gap15", Gap15, []string{"gap:var(--space-2)"}},
+		{"Mt1", Mt1, []string{"margin-top:var(--space-1)"}},
+		{"Mt045", Mt045, []string{"margin-top:var(--space-2)"}},
+		{"Px3", Px3, []string{"padding-left:var(--space-3)", "padding-right:var(--space-3)"}},
+		{"Py25", Py25, []string{"padding-top:var(--space-3)", "padding-bottom:var(--space-3)"}},
 		{"W4", W4, []string{"width:1rem"}},
 		{"H4", H4, []string{"height:1rem"}},
 		{"W18px", W18px, []string{"width:18px"}},
@@ -50,9 +50,9 @@ func TestExactTailwindValues(t *testing.T) {
 		{"TextDown", TextDown, []string{"color:var(--down,#d8716f)"}},
 		{"TextDanger", TextDanger, []string{"color:var(--danger,#d8716f)"}},
 		{"BgBase", BgBase, []string{"background-color:#0e0e0f"}},
-		{"Rounded4", Rounded4, []string{"border-radius:4px"}},
-		{"RoundedFull", RoundedFull, []string{"border-radius:9999px"}},
-		{"Rounded", Rounded, []string{"border-radius:0.25rem"}},
+		{"Rounded4", Rounded4, []string{"border-radius:var(--radius-sm)"}},
+		{"RoundedFull", RoundedFull, []string{"border-radius:var(--radius-pill)"}},
+		{"Rounded", Rounded, []string{"border-radius:var(--radius-sm)"}},
 		{"FontXS", FontXS, []string{"font-size:var(--font-size-xs)"}},
 		{"TextXs", TextXs, []string{"font-size:var(--font-size-xs)", "line-height:1rem"}},
 		{"Border", Border, []string{"border-width:1px", "border-style:solid"}},
@@ -83,8 +83,8 @@ func TestVariantsAndSelectors(t *testing.T) {
 		t.Errorf("HoverBgHover emitted %q, want :hover + background-color:#161617", got)
 	}
 	// space-y-4 → a child-combinator rule applying margin-top to non-first children.
-	if got := normalize(emit(t, SpaceY4)); !strings.Contains(got, ">*+*") || !strings.Contains(got, "margin-top:1rem") {
-		t.Errorf("SpaceY4 emitted %q, want '>*+*' + margin-top:1rem", got)
+	if got := normalize(emit(t, SpaceY4)); !strings.Contains(got, ">*+*") || !strings.Contains(got, "margin-top:var(--space-4)") {
+		t.Errorf("SpaceY4 emitted %q, want '>*+*' + margin-top:var(--space-4)", got)
 	}
 	// group-hover:opacity-100 → a .group:hover descendant rule.
 	if got := normalize(emit(t, GroupHoverOpacity100)); !strings.Contains(got, ".group:hover") || !strings.Contains(got, "opacity:1") {

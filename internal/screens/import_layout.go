@@ -36,7 +36,7 @@ func importAccountPlacement(p importPlacementProps) ui.Node {
 				draftAccountOptions(p.Accounts, p.AccountID)),
 			Div(css.Class(importMuted), Attr("data-testid", "import-statement-dates"),
 				Span(uistate.T("importux.transactions", len(p.Rows))),
-				If(!first.IsZero(), P(Style(map[string]string{"margin": "8px 0 0"}), uistate.T("importux.dateRange", first.Format("Jan 2, 2006"), last.Format("Jan 2, 2006"))))),
+				If(!first.IsZero(), P(Style(map[string]string{"margin": "var(--space-2) 0 0"}), uistate.T("importux.dateRange", first.Format("Jan 2, 2006"), last.Format("Jan 2, 2006"))))),
 		),
 		Div(css.Class(importFacts), Attr("data-testid", "import-statement-totals"),
 			IfElse(p.Summary.Overflow, P(css.Class(importMuted), uistate.T("importux.totalUnavailable")),
@@ -48,7 +48,7 @@ func importAccountPlacement(p importPlacementProps) ui.Node {
 }
 
 func importStatementFigure(label, amount, tone string) ui.Node {
-	return Div(css.Class(importStack), Style(map[string]string{"gap": "8px", "text-align": "right"}),
+	return Div(css.Class(importStack), Style(map[string]string{"gap": "var(--space-2)", "text-align": "right"}),
 		Span(css.Class(importMuted), label),
 		Span(css.Class(tone), Style(map[string]string{"font-variant-numeric": "tabular-nums", "font-size": "var(--font-size-xl)", "font-weight": "var(--font-weight-medium)"}), amount))
 }
@@ -80,35 +80,35 @@ func importProgress(current string) ui.Node {
 // Scoped sheets avoid the legacy import card typography and decorative motion.
 // Only the statement's account placement uses the existing display font.
 var importSourceCard = css.New(
-	css.Raw("border", "1px solid var(--border)"), css.Raw("border-radius", "var(--radius-lg)"),
-	css.Raw("background", "var(--bg-elev)"), css.Raw("padding", "24px"), css.Raw("min-width", "0"),
+	css.Raw("border", "var(--border-hairline)"), css.Raw("border-radius", "var(--radius-lg)"),
+	css.Raw("background", "var(--bg-elev)"), css.Raw("padding", "var(--space-5)"), css.Raw("min-width", "0"),
 )
-var importStack = css.New(css.Raw("display", "flex"), css.Raw("flex-direction", "column"), css.Raw("gap", "16px"), css.Raw("min-width", "0"))
-var importActionRow = css.New(css.Raw("display", "flex"), css.Raw("justify-content", "flex-end"), css.Raw("align-items", "center"), css.Raw("flex-wrap", "wrap"), css.Raw("gap", "8px"))
+var importStack = css.New(css.Raw("display", "flex"), css.Raw("flex-direction", "column"), css.Raw("gap", "var(--space-4)"), css.Raw("min-width", "0"))
+var importActionRow = css.New(css.Raw("display", "flex"), css.Raw("justify-content", "flex-end"), css.Raw("align-items", "center"), css.Raw("flex-wrap", "wrap"), css.Raw("gap", "var(--space-2)"))
 var importDropZone = css.New(
 	css.Raw("display", "flex"), css.Raw("align-items", "center"), css.Raw("justify-content", "space-between"),
-	css.Raw("flex-wrap", "wrap"), css.Raw("gap", "16px"), css.Raw("padding", "24px"),
-	css.Raw("border", "1px dashed var(--border)"), css.Raw("border-radius", "var(--radius-lg)"),
+	css.Raw("flex-wrap", "wrap"), css.Raw("gap", "var(--space-4)"), css.Raw("padding", "var(--space-5)"),
+	css.Raw("border", "var(--border-dashed)"), css.Raw("border-radius", "var(--radius-lg)"),
 	css.Raw("background", "var(--bg)"), css.Raw("min-width", "0"),
 )
 var importMuted = css.New(css.Raw("font-size", "var(--font-size-sm)"), css.Raw("line-height", "1.5"), css.Raw("color", "var(--text-dim)"), css.Raw("max-width", "72ch"), css.Raw("margin", "0"))
 var importFocus = css.New(css.FocusVisible(css.Raw("outline", "2px solid var(--accent)"), css.Raw("outline-offset", "3px"))...)
 var importStatementHeader = css.New(
 	css.Raw("display", "grid"), css.Raw("grid-template-columns", "minmax(0, 1.4fr) minmax(0, 1fr)"),
-	css.Raw("align-items", "end"), css.Raw("gap", "24px"), css.Raw("padding", "0 0 24px"), css.Raw("border-bottom", "1px solid var(--border)"),
+	css.Raw("align-items", "end"), css.Raw("gap", "var(--space-5)"), css.Raw("padding", "0 0 var(--space-5)"), css.Raw("border-bottom", "var(--border-hairline)"),
 )
 var importAccountSelect = css.New(css.Raw("width", "100%"), css.Raw("min-width", "0"), css.Raw("font-family", "var(--font-serif)"),
 	css.Raw("font-size", "var(--font-size-hero)"), css.Raw("line-height", "1.25"), css.Raw("color", "var(--text)"),
-	css.Raw("background", "var(--bg-elev)"), css.Raw("border", "1px solid var(--border)"), css.Raw("border-radius", "var(--radius-lg)"), css.Raw("padding", "8px"))
-var importFacts = css.New(css.Raw("display", "flex"), css.Raw("justify-content", "flex-end"), css.Raw("flex-wrap", "wrap"), css.Raw("gap", "24px"), css.Raw("align-items", "end"))
-var importSourceGrid = css.New(css.Raw("display", "grid"), css.Raw("grid-template-columns", "repeat(2,minmax(0,1fr))"), css.Raw("gap", "16px"))
+	css.Raw("background", "var(--bg-elev)"), css.Raw("border", "var(--border-hairline)"), css.Raw("border-radius", "var(--radius-lg)"), css.Raw("padding", "var(--space-2)"))
+var importFacts = css.New(css.Raw("display", "flex"), css.Raw("justify-content", "flex-end"), css.Raw("flex-wrap", "wrap"), css.Raw("gap", "var(--space-5)"), css.Raw("align-items", "end"))
+var importSourceGrid = css.New(css.Raw("display", "grid"), css.Raw("grid-template-columns", "repeat(2,minmax(0,1fr))"), css.Raw("gap", "var(--space-4)"))
 var importSourceTile = css.New(css.Rules(
-	css.Raw("display", "flex"), css.Raw("align-items", "flex-start"), css.Raw("gap", "16px"), css.Raw("padding", "16px"),
+	css.Raw("display", "flex"), css.Raw("align-items", "flex-start"), css.Raw("gap", "var(--space-4)"), css.Raw("padding", "var(--space-4)"),
 	css.Raw("min-width", "0"), css.Raw("text-align", "left"), css.Raw("color", "var(--text)"), css.Raw("background", "var(--bg-elev)"),
-	css.Raw("border", "1px solid var(--border)"), css.Raw("border-radius", "var(--radius-lg)"), css.Raw("cursor", "pointer"),
+	css.Raw("border", "var(--border-hairline)"), css.Raw("border-radius", "var(--radius-lg)"), css.Raw("cursor", "pointer"),
 	css.Hover(css.Raw("border-color", "var(--accent)")), css.FocusVisible(css.Raw("outline", "2px solid var(--accent)"), css.Raw("outline-offset", "3px")),
 )...)
-var importStatementColumns = css.New(css.Raw("display", "grid"), css.Raw("grid-template-columns", "100px minmax(120px,1fr) minmax(100px,.7fr) minmax(80px,auto) 64px"), css.Raw("gap", "16px"), css.Raw("align-items", "center"), css.Raw("min-width", "560px"))
+var importStatementColumns = css.New(css.Raw("display", "grid"), css.Raw("grid-template-columns", "100px minmax(120px,1fr) minmax(100px,.7fr) minmax(80px,auto) 64px"), css.Raw("gap", "var(--space-4)"), css.Raw("align-items", "center"), css.Raw("min-width", "560px"))
 
 var importPanelStyle = css.New(css.Rules(
 	css.Raw("font-family", "var(--font-sans)"), css.Raw("color", "var(--text)"),

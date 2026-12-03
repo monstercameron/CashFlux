@@ -117,7 +117,7 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 	snapOpen := false
 	title := ""
 	body := []any{css.Class("t-caption"), Attr("data-testid", "report-snap-panel"),
-		Style(map[string]string{"display": "grid", "gap": "0.35rem"})}
+		Style(map[string]string{"display": "grid", "gap": "var(--space-2)"})}
 	if s, ok := reportsnap.ByID(list, selS.Get()); ok {
 		snapOpen = true
 		title = uistate.T("reports.snapModalTitle", s.PeriodLabel)
@@ -127,7 +127,7 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 			Div(uistate.T("reports.snapTotals", m(s.Income), m(s.Expense), m(s.Net()))),
 		)
 		for _, c := range s.Categories {
-			body = append(body, Div(Style(map[string]string{"display": "flex", "gap": "1rem"}),
+			body = append(body, Div(Style(map[string]string{"display": "flex", "gap": "var(--space-4)"}),
 				Span(Style(map[string]string{"flex": "1 1 auto"}), c.Label), Span(m(c.Amount))))
 		}
 		// Delete lives in the panel: the panel covers the toolbar while a
@@ -148,7 +148,7 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 	// The cluster itself is INLINE — it renders inside the toolbar row beside
 	// the saved-views / actions / export controls (#46), not on its own line.
 	return Div(Attr("data-testid", "reports-snapshots"),
-		Style(map[string]string{"display": "inline-flex", "gap": "0.4rem", "align-items": "center", "flex-wrap": "wrap"}),
+		Style(map[string]string{"display": "inline-flex", "gap": "var(--space-2)", "align-items": "center", "flex-wrap": "wrap"}),
 		Button(css.Class("strip-toggle"), Type("button"), Attr("data-testid", "reports-snap-take"),
 			Title(uistate.T("reports.snapTakeTitle")), OnClick(takeSnap), uistate.T("reports.snapTake")),
 		If(len(list) > 0, uiw.SelectInput(uiw.SelectInputProps{

@@ -93,7 +93,7 @@ func receiptThumb(props receiptThumbProps) ui.Node {
 	inner := Span(css.Class("muted", tw.P1), "📎")
 	if url != "" {
 		inner = Img(Attr("src", url), Attr("alt", label),
-			css.Class(tw.W10, tw.H10), Attr("style", "object-fit:cover;border-radius:4px;"))
+			css.Class(tw.W10, tw.H10), Attr("style", "object-fit:cover;border-radius:var(--radius-sm);"))
 	}
 	return Button(css.Class("btn btn-icon"), Type("button"), Attr("data-testid", "txn-receipt-thumb"),
 		Attr("aria-label", label), Title(label), OnClick(open), inner)

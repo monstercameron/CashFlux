@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	pickerTriggerStyles = css.New(tw.InlineFlex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.Px3, tw.Py2, tw.Rounded, tw.BgBase, tw.TextFg, css.Raw("box-sizing", "border-box"), css.Raw("border", "1px solid var(--border)"))
+	pickerTriggerStyles = css.New(tw.InlineFlex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.Px3, tw.Py2, tw.Rounded, tw.BgBase, tw.TextFg, css.Raw("box-sizing", "border-box"), css.Raw("border", "var(--border-hairline)"))
 	pickerSearchStyles  = css.New(tw.WFull, tw.Px3, tw.Py2, tw.Rounded)
 	pickerListStyles    = css.New(tw.MaxH55vh, tw.OverflowYAuto, tw.Py1)
 	pickerOptionStyles  = css.New(tw.Flex, tw.WFull, tw.ItemsCenter, tw.Gap2, tw.Rounded, tw.Px2, tw.Py1, tw.TextLeft)
@@ -294,7 +294,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	}
 	triggerArgs := []any{
 		css.Class("cf-picker-trigger", pickerTriggerStyles),
-		Attr("id", props.ID), Attr("type", "button"), Attr("aria-label", props.Label), Attr("style", "border: 1px solid var(--border); box-sizing: border-box"),
+		Attr("id", props.ID), Attr("type", "button"), Attr("aria-label", props.Label), Attr("style", "border: var(--border-hairline); box-sizing: border-box"),
 		Attr("aria-haspopup", "listbox"), Attr("aria-expanded", boolAttr(open.Get())),
 		Attr("aria-controls", listID), onOpenOption, onTriggerKeyOption,
 	}

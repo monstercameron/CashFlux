@@ -4,9 +4,9 @@ package styles
 
 // registerUXT6 quiets the Review intro and keeps the filter sheet to one scroll area.
 func registerUXT6() {
-	rule(".rvs-intro", marginBottom("1.1rem"))
+	rule(".rvs-intro", marginBottom("var(--space-4)"))
 	rule(".rvs-intro-title",
-		margin("0 0 .25rem"),
+		margin("0 0 var(--space-1)"),
 		fontFamily("var(--font-sans)"),
 		fontSize("var(--font-size-xl)"),
 		fontWeight("var(--font-weight-semibold)"),

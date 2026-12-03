@@ -25,7 +25,7 @@ func registerAccountsSurface() {
 	rule(".cf-dialog-choices",
 		display("flex"),
 		flexWrap("wrap"),
-		gap(".4rem"),
+		gap("var(--space-2)"),
 	)
 	// The liability toggle is a label that opens a sub-form, so it reads as clickable.
 	rule(".acct-liab-toggle",
@@ -37,10 +37,10 @@ func registerAccountsSurface() {
 	rule(".acct-value-section",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
-		padding("0.8rem 0.9rem"),
-		marginBottom("0.9rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-2)"),
+		padding("var(--space-3) var(--space-4)"),
+		marginBottom("var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--hover)"),
 	)
@@ -49,7 +49,7 @@ func registerAccountsSurface() {
 		fontSize("var(--font-size-sm)"),
 	)
 	rule(".acct-value-delta",
-		margin("0.05rem 0 0"),
+		margin("var(--space-1) 0 0"),
 	)
 
 	// --- account row: readable, expandable notes line ---
@@ -58,14 +58,14 @@ func registerAccountsSurface() {
 	rule(".acct-notes",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		boxSizing("border-box"),
 		width("calc(100% - var(--acct-indent, 0rem))"),
 		maxWidth("42rem"),
 		textAlign("left"),
-		marginTop("0.4rem"),
-		padding("0.4rem 0.55rem"),
-		border("1px solid var(--border)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2) var(--space-2)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("transparent"),
 		color("var(--text-dim)"),
@@ -84,7 +84,7 @@ func registerAccountsSurface() {
 		outlineOffset("2px"),
 	)
 	rule(".acct-notes-icon",
-		marginTop("0.12rem"),
+		marginTop("var(--space-1)"),
 		opacity("0.75"),
 	)
 	// Collapsed: clamp to two lines with an ellipsis. Preserves the note's own line
@@ -105,14 +105,14 @@ func registerAccountsSurface() {
 
 	// --- account groups: sections with a subtotal header ---
 	rule(".acct-group",
-		marginBottom("0.6rem"),
+		marginBottom("var(--space-3)"),
 	)
 	// A quiet section header above each group's rows: name on the left, net subtotal on
 	// the right, with a subtle rule underneath so the grouping reads without shouting.
 	rule(".acct-group-header",
-		padding("0.35rem 0.15rem 0.3rem"),
-		marginTop("0.2rem"),
-		borderBottom("1px solid var(--border)"),
+		padding("var(--space-2) var(--space-1) var(--space-1)"),
+		marginTop("var(--space-1)"),
+		borderBottom("var(--border-hairline)"),
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".acct-group-name",
@@ -142,7 +142,7 @@ func registerAccountsSurface() {
 	rule(".acct-group-toggle:focus-visible",
 		outline("2px solid var(--accent)"),
 		outlineOffset("2px"),
-		borderRadius("var(--radius-sm, 4px)"),
+		borderRadius("var(--radius-sm)"),
 	)
 	rule(".acct-group-chevron",
 		flexShrink("0"),
@@ -160,7 +160,7 @@ func registerAccountsSurface() {
 		display("block"),
 		width("120px"),
 		height("24px"),
-		marginTop("0.3rem"),
+		marginTop("var(--space-1)"),
 		opacity("0.85"),
 		overflow("visible"),
 	)
@@ -170,7 +170,7 @@ func registerAccountsSurface() {
 		display("flex"),
 		flexDirection("column"),
 		alignItems("flex-start"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 		maxWidth("100%"),
 	)
@@ -220,9 +220,9 @@ func registerAccountsSurface() {
 	rule(".sweep-add",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.75rem"),
-		padding("0.9rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-elev)"),
 	)

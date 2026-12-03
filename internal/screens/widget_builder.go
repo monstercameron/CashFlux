@@ -63,7 +63,7 @@ const vbDragShimJS = `
     if (!status) {
       status = document.createElement("div"); status.id = statusId; status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
-      status.style.cssText = "position:fixed;bottom:1rem;left:1rem;z-index:var(--z-toast);padding:.55rem .8rem;border-radius:8px;background:var(--bg-elev,#1a1a1d);color:var(--text,#eee);border:1px solid var(--border,#555);font:13px sans-serif";
+      status.style.cssText = "position:fixed;bottom:1rem;left:1rem;z-index:var(--z-toast);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--bg-elev,#1a1a1d);color:var(--text,#eee);border:1px solid var(--border,#555);font:13px sans-serif";
       status.textContent = "Canvas changes are waiting to save."; document.body.appendChild(status);
     }
   }
@@ -204,30 +204,30 @@ const vbDragShimJS = `
 // even if index.html is reverted by a parallel effort. (Node boxes + wires also carry
 // inline styles; this covers the surrounding panes.)
 const vbStyleCSS = `
-.vb{display:flex;flex-direction:column;gap:.8rem;height:calc(100vh - 165px);min-height:620px;margin-top:1rem}
-.vb-head{display:flex;flex-direction:column;gap:.15rem}
+.vb{display:flex;flex-direction:column;gap:var(--space-3);height:calc(100vh - 165px);min-height:620px;margin-top:var(--space-4)}
+.vb-head{display:flex;flex-direction:column;gap:var(--space-1)}
 .vb-title{font-family:var(--font-serif);font-size:var(--font-size-2xl);font-weight:var(--font-weight-semibold);letter-spacing:-.01em;margin:0}
 .vb-sub{font-size:var(--font-size-md);opacity:.65}
-.vb-toolbar{display:flex;align-items:center;gap:1.5rem;row-gap:.6rem;flex-wrap:wrap;padding-bottom:.85rem;border-bottom:1px solid var(--border,#2a2a2d)}
-.vb-group{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
-.vb-group-label{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);letter-spacing:.12em;text-transform:uppercase;opacity:.5;margin-right:.2rem;white-space:nowrap}
+.vb-toolbar{display:flex;align-items:center;gap:var(--space-5);row-gap:var(--space-3);flex-wrap:wrap;padding-bottom:var(--space-4);border-bottom:1px solid var(--border,#2a2a2d)}
+.vb-group{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.vb-group-label{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);letter-spacing:.12em;text-transform:uppercase;opacity:.5;margin-right:var(--space-1);white-space:nowrap}
 .vb-toolbar .set-input{width:auto;min-width:9.5rem;max-width:12rem}
 .vb-sep{flex:1}
-.vb-publish{padding:.4rem .9rem;font-size:var(--font-size-sm)}
+.vb-publish{padding:var(--space-2) var(--space-4);font-size:var(--font-size-sm)}
 .vb-danger{color:var(--danger,#dc2626);border-color:color-mix(in srgb, var(--danger,#dc2626) 45%, var(--border,#2a2a2d))}
 .vb-danger:hover{background:color-mix(in srgb, var(--danger,#dc2626) 10%, transparent)}
-.vb-status{font-size:var(--font-size-sm);color:var(--accent,#3b82f6);display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
-.vb-main{display:flex;gap:.8rem;flex:1;min-height:0}
-.vb-palette{width:180px;flex:0 0 180px;overflow:auto;display:flex;flex-direction:column;gap:.3rem;padding:.7rem;border:1px solid var(--border,#2a2a2d);border-radius:14px;background:color-mix(in srgb, var(--text,#e5e7eb) 2.5%, transparent)}
-.vb-pane-title{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);text-transform:uppercase;letter-spacing:.14em;color:var(--accent,#3b82f6);margin-bottom:.25rem}
-.vb-pal-group{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);text-transform:uppercase;letter-spacing:.1em;opacity:.5;margin-top:.6rem}
-.vb-pal-btn{text-align:left;padding:.32rem .55rem;border-radius:7px;border:1px solid var(--border,#2a2a2d);background:none;color:inherit;cursor:pointer;font-size:var(--font-size-xs)}
+.vb-status{font-size:var(--font-size-sm);color:var(--accent,#3b82f6);display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.vb-main{display:flex;gap:var(--space-3);flex:1;min-height:0}
+.vb-palette{width:180px;flex:0 0 180px;overflow:auto;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3);border:1px solid var(--border,#2a2a2d);border-radius:var(--radius-lg);background:color-mix(in srgb, var(--text,#e5e7eb) 2.5%, transparent)}
+.vb-pane-title{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);text-transform:uppercase;letter-spacing:.14em;color:var(--accent,#3b82f6);margin-bottom:var(--space-1)}
+.vb-pal-group{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);text-transform:uppercase;letter-spacing:.1em;opacity:.5;margin-top:var(--space-3)}
+.vb-pal-btn{text-align:left;padding:var(--space-1) var(--space-2);border-radius:var(--radius-md);border:1px solid var(--border,#2a2a2d);background:none;color:inherit;cursor:pointer;font-size:var(--font-size-xs)}
 .vb-pal-btn:hover{border-color:var(--accent,#3b82f6);color:var(--accent,#3b82f6)}
-.vb-canvas-scroll{flex:1;min-width:0;position:relative;overflow:hidden;border-radius:14px;border:1px solid var(--border,#2a2a2d);background:var(--bg,#0e0e10);cursor:grab}
+.vb-canvas-scroll{flex:1;min-width:0;position:relative;overflow:hidden;border-radius:var(--radius-lg);border:1px solid var(--border,#2a2a2d);background:var(--bg,#0e0e10);cursor:grab}
 .vb-canvas-scroll:active{cursor:grabbing}
 .vb-canvas-scroll .wb-canvas{background-image:radial-gradient(circle, color-mix(in srgb, var(--text-dim,#6b7280) 22%, transparent) 1px, transparent 1px);background-size:16px 16px;will-change:transform}
-.wb-zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:5px;z-index:5}
-.wb-zoom-btn{width:30px;height:30px;border-radius:8px;border:1px solid var(--border,#2a2a2d);background:var(--bg-elev,#1a1a1d);color:inherit;cursor:pointer;font-size:var(--font-size-lg);line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.wb-zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:var(--space-1);z-index:5}
+.wb-zoom-btn{width:30px;height:30px;border-radius:var(--radius-md);border:1px solid var(--border,#2a2a2d);background:var(--bg-elev,#1a1a1d);color:inherit;cursor:pointer;font-size:var(--font-size-lg);line-height:1;display:inline-flex;align-items:center;justify-content:center}
 .wb-zoom-btn:hover{border-color:var(--accent,#3b82f6)}
 .wb-port{transition:transform .1s ease, border-color .1s ease, box-shadow .1s ease; z-index:2}
 .wb-port-out{cursor:crosshair}
@@ -236,19 +236,19 @@ const vbStyleCSS = `
 .wb-wire{transition:stroke .1s ease}
 .wb-wire:hover{stroke:var(--accent,#3b82f6)!important; stroke-width:3.5!important}
 .wb-port-row:hover{color:var(--text,#e5e7eb)!important}
-.vb-dock{width:352px;flex:0 0 352px;display:flex;flex-direction:column;gap:.8rem;min-height:0}
-.vb-inspector{flex:1 1 auto;min-height:130px;overflow:auto;display:flex;flex-direction:column;gap:.5rem;padding:.7rem;border:1px solid var(--border,#2a2a2d);border-radius:14px;background:color-mix(in srgb, var(--text,#e5e7eb) 2.5%, transparent)}
-.vb-insp-section{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);text-transform:uppercase;letter-spacing:.1em;opacity:.55;margin-top:.5rem}
-.vb-insp-actions{display:flex;gap:.4rem;margin-top:.5rem}
-.vb-previewpane{display:flex;flex-direction:column;gap:.45rem;flex:0 0 auto}
-.vb-preview-head{display:flex;align-items:baseline;gap:.7rem}
-.vb-preview-title{font-family:var(--font-serif);font-size:var(--font-size-lg);font-weight:var(--font-weight-semibold);border-left:3px solid var(--accent,#3b82f6);padding-left:.55rem}
+.vb-dock{width:352px;flex:0 0 352px;display:flex;flex-direction:column;gap:var(--space-3);min-height:0}
+.vb-inspector{flex:1 1 auto;min-height:130px;overflow:auto;display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3);border:1px solid var(--border,#2a2a2d);border-radius:var(--radius-lg);background:color-mix(in srgb, var(--text,#e5e7eb) 2.5%, transparent)}
+.vb-insp-section{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);text-transform:uppercase;letter-spacing:.1em;opacity:.55;margin-top:var(--space-2)}
+.vb-insp-actions{display:flex;gap:var(--space-2);margin-top:var(--space-2)}
+.vb-previewpane{display:flex;flex-direction:column;gap:var(--space-2);flex:0 0 auto}
+.vb-preview-head{display:flex;align-items:baseline;gap:var(--space-3)}
+.vb-preview-title{font-family:var(--font-serif);font-size:var(--font-size-lg);font-weight:var(--font-weight-semibold);border-left:3px solid var(--accent,#3b82f6);padding-left:var(--space-2)}
 .vb-preview-hint{font-size:var(--font-size-xs);opacity:.5}
 .vb-metric-doc{font-size:var(--font-size-xs);opacity:.65;line-height:1.4}
-.vb-metric-formula{font-family:var(--font-mono);font-size:var(--font-size-xs);color:var(--accent,#3b82f6);background:color-mix(in srgb, var(--accent,#3b82f6) 8%, transparent);border-radius:6px;padding:.3rem .45rem;line-height:1.4;word-break:break-word}
-.vb .wb-field{display:flex;flex-direction:column;gap:.2rem}
+.vb-metric-formula{font-family:var(--font-mono);font-size:var(--font-size-xs);color:var(--accent,#3b82f6);background:color-mix(in srgb, var(--accent,#3b82f6) 8%, transparent);border-radius:var(--radius-md);padding:var(--space-1) var(--space-2);line-height:1.4;word-break:break-word}
+.vb .wb-field{display:flex;flex-direction:column;gap:var(--space-1)}
 .vb .wb-field-label{font-size:var(--font-size-xs);color:var(--text-dim,#9ca3af)}
-.vb .wb-stage{display:flex;align-items:flex-start;justify-content:flex-start;padding:.55rem;border-radius:14px;background:color-mix(in srgb, var(--text,#e5e7eb) 2.5%, transparent);max-height:330px;overflow:auto}
+.vb .wb-stage{display:flex;align-items:flex-start;justify-content:flex-start;padding:var(--space-2);border-radius:var(--radius-lg);background:color-mix(in srgb, var(--text,#e5e7eb) 2.5%, transparent);max-height:330px;overflow:auto}
 .vb .wtitle{font-family:var(--font-serif);font-weight:var(--font-weight-semibold)}
 .vb .wb-tile .wbody{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 /* D3 reads the container's measured height; guarantee one so charts never collapse to
@@ -1625,7 +1625,7 @@ func vbNodeBox(p vbNodeBoxProps) ui.Node {
 	style := map[string]string{
 		"left": strconv.FormatFloat(p.X, 'f', 0, 64) + "px", "top": strconv.FormatFloat(p.Y, 'f', 0, 64) + "px",
 		"position": "absolute", "width": "176px", "box-sizing": "border-box",
-		"border-radius": "10px", "cursor": "grab", "background": "var(--bg-elev,#1a1a1d)",
+		"border-radius": "var(--radius-lg)", "cursor": "grab", "background": "var(--bg-elev,#1a1a1d)",
 		"border": "1.5px solid var(--border,#3a3a3d)",
 	}
 	if p.Selected {
@@ -1642,7 +1642,7 @@ func vbNodeBox(p vbNodeBoxProps) ui.Node {
 	}
 
 	// Header: kind label + variable name.
-	header := Div(css.Class("wb-node-head"), Style(map[string]string{"padding": "0.4rem 0.6rem", "border-bottom": "1px solid var(--border,#2a2a2d)"}),
+	header := Div(css.Class("wb-node-head"), Style(map[string]string{"padding": "var(--space-2) var(--space-3)", "border-bottom": "1px solid var(--border,#2a2a2d)"}),
 		Span(css.Class("wb-node-kind"), Style(map[string]string{"font-size": "var(--font-size-xs)", "text-transform": "uppercase", "letter-spacing": "0.05em", "color": "var(--text-faint,#9ca3af)", "display": "block"}), head),
 		Span(css.Class("wb-node-val"), Style(map[string]string{"font-size": "var(--font-size-sm)", "font-weight": "var(--font-weight-semibold)", "white-space": "nowrap", "overflow": "hidden", "text-overflow": "ellipsis", "display": "block"}), sub),
 	)
@@ -1653,8 +1653,8 @@ func vbNodeBox(p vbNodeBoxProps) ui.Node {
 	for _, pn := range p.InPorts {
 		dot := Span(css.Class("wb-port wb-port-in"), Attr("data-node", string(p.ID)), Attr("data-port", pn), Attr("data-dir", "in"), Attr("aria-hidden", "true"),
 			Style(map[string]string{"position": "absolute", "left": "-7px", "top": "50%", "transform": "translateY(-50%)",
-				"width": "13px", "height": "13px", "border-radius": "999px", "background": "var(--bg,#0e0e10)", "border": "2px solid var(--text-dim,#6b7280)"}))
-		rows = append(rows, Div(css.Class("wb-port-row"), Style(map[string]string{"position": "relative", "padding": "0.25rem 0.6rem", "font-size": "var(--font-size-xs)", "color": "var(--text-dim,#9ca3af)"}),
+				"width": "13px", "height": "13px", "border-radius": "var(--radius-pill)", "background": "var(--bg,#0e0e10)", "border": "2px solid var(--text-dim,#6b7280)"}))
+		rows = append(rows, Div(css.Class("wb-port-row"), Style(map[string]string{"position": "relative", "padding": "var(--space-1) var(--space-3)", "font-size": "var(--font-size-xs)", "color": "var(--text-dim,#9ca3af)"}),
 			dot, Span(pn)))
 	}
 	// Output port: a dot on the right edge, vertically centered. It is the wire SOURCE
@@ -1666,7 +1666,7 @@ func vbNodeBox(p vbNodeBoxProps) ui.Node {
 	if p.HasOut {
 		args = append(args, Span(css.Class("wb-port wb-port-out"), Attr("data-node", string(p.ID)), Attr("data-port", "out"), Attr("data-dir", "out"), Attr("aria-hidden", "true"),
 			Style(map[string]string{"position": "absolute", "right": "-7px", "top": "50%", "transform": "translateY(-50%)",
-				"width": "13px", "height": "13px", "border-radius": "999px", "background": "var(--accent,#3b82f6)", "border": "2px solid var(--accent,#3b82f6)", "cursor": "crosshair"})))
+				"width": "13px", "height": "13px", "border-radius": "var(--radius-pill)", "background": "var(--accent,#3b82f6)", "border": "2px solid var(--accent,#3b82f6)", "cursor": "crosshair"})))
 	}
 	return Div(args...)
 }
@@ -2075,7 +2075,7 @@ func vbRenderViz(v *cardgraph.VizBlock, format string, rows int) ui.Node {
 		return P(css.Class("t-body"), v.Text)
 	case "badge":
 		accent := vbAccentOr(v.Accent, "var(--accent,#3b82f6)")
-		st := map[string]string{"display": "inline-block", "padding": "0.25rem 0.7rem", "border-radius": "999px", "font-weight": "var(--font-weight-semibold)",
+		st := map[string]string{"display": "inline-block", "padding": "var(--space-1) var(--space-3)", "border-radius": "var(--radius-pill)", "font-weight": "var(--font-weight-semibold)",
 			"background": "color-mix(in srgb, " + accent + " 18%, transparent)", "color": accent}
 		if v.Tone == "up" {
 			st["background"], st["color"] = "color-mix(in srgb, var(--up,#16a34a) 18%, transparent)", "var(--up,#16a34a)"
@@ -2085,7 +2085,7 @@ func vbRenderViz(v *cardgraph.VizBlock, format string, rows int) ui.Node {
 		return Span(Style(st), v.Text)
 	case "progress":
 		fillW := strconv.FormatFloat(v.Pct*100, 'f', 1, 64) + "%"
-		track := map[string]string{"width": "100%", "height": "10px", "border-radius": "999px", "background": "color-mix(in srgb, var(--text-dim,#6b7280) 25%, transparent)", "overflow": "hidden", "margin-top": "0.4rem"}
+		track := map[string]string{"width": "100%", "height": "10px", "border-radius": "var(--radius-pill)", "background": "color-mix(in srgb, var(--text-dim,#6b7280) 25%, transparent)", "overflow": "hidden", "margin-top": "var(--space-2)"}
 		fill := map[string]string{"width": fillW, "height": "100%", "background": vbAccentOr(v.Accent, "var(--accent,#3b82f6)")}
 		if v.Tone == "up" {
 			fill["background"] = "var(--up,#16a34a)"
@@ -2117,7 +2117,7 @@ func vbRenderViz(v *cardgraph.VizBlock, format string, rows int) ui.Node {
 		rowDir := v.Dir == "row"
 		for i := range v.Blocks {
 			b := v.Blocks[i]
-			margin := map[string]string{"margin-bottom": "0.6rem"}
+			margin := map[string]string{"margin-bottom": "var(--space-3)"}
 			if rowDir {
 				margin = map[string]string{"flex": "1", "min-width": "0"}
 			}
@@ -2125,7 +2125,7 @@ func vbRenderViz(v *cardgraph.VizBlock, format string, rows int) ui.Node {
 		}
 		stackStyle := map[string]string{}
 		if rowDir {
-			stackStyle = map[string]string{"display": "flex", "gap": "0.6rem", "align-items": "flex-start"}
+			stackStyle = map[string]string{"display": "flex", "gap": "var(--space-3)", "align-items": "flex-start"}
 		}
 		return Div(css.Class("vb-stack"), Style(stackStyle), blocks)
 	case "button":
@@ -2220,13 +2220,13 @@ func vbSegBar(v *cardgraph.VizBlock) ui.Node {
 		c := tones[i%len(tones)]
 		w := strconv.FormatFloat(p.Value/total*100, 'f', 2, 64) + "%"
 		segs = append(segs, Div(Style(map[string]string{"width": w, "background": c, "height": "100%"})))
-		legend = append(legend, Div(Style(map[string]string{"display": "flex", "align-items": "center", "gap": "0.35rem", "font-size": "var(--font-size-xs)"}),
-			Span(Style(map[string]string{"width": "10px", "height": "10px", "border-radius": "3px", "background": c})),
+		legend = append(legend, Div(Style(map[string]string{"display": "flex", "align-items": "center", "gap": "var(--space-2)", "font-size": "var(--font-size-xs)"}),
+			Span(Style(map[string]string{"width": "10px", "height": "10px", "border-radius": "var(--radius-sm)", "background": c})),
 			Span(css.Class("t-caption", tw.TextDim), p.Label)))
 	}
 	return Div(css.Class("vb-chart vb-segbar"),
-		Div(Style(map[string]string{"display": "flex", "width": "100%", "height": "14px", "border-radius": "999px", "overflow": "hidden", "margin-bottom": "0.6rem"}), segs),
-		Div(Style(map[string]string{"display": "flex", "flex-direction": "column", "gap": "0.25rem"}), legend),
+		Div(Style(map[string]string{"display": "flex", "width": "100%", "height": "14px", "border-radius": "var(--radius-pill)", "overflow": "hidden", "margin-bottom": "var(--space-3)"}), segs),
+		Div(Style(map[string]string{"display": "flex", "flex-direction": "column", "gap": "var(--space-1)"}), legend),
 	)
 }
 

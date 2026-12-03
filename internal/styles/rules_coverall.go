@@ -17,8 +17,8 @@ func registerCoverAllSurface() {
 	rule(".cover-all-list",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
-		marginTop("0.6rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-3)"),
 	)
 	// One over-budget row: name + overage on the left, the source picker on the right;
 	// wraps to two lines on a narrow panel.
@@ -26,17 +26,17 @@ func registerCoverAllSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		padding("0.6rem 0.75rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-elev)"),
 	)
 	rule(".cover-all-row-main",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.1rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 	)
 	rule(".cover-all-row-name",
@@ -53,7 +53,7 @@ func registerCoverAllSurface() {
 	rule(".cover-all-row-src",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 		flex("1 1 13rem"),
 		minWidth("11rem"),
 	)
@@ -66,11 +66,11 @@ func registerCoverAllSurface() {
 	)
 	// The "borrows from next month" explainer under the list.
 	rule(".cover-all-hint",
-		marginTop("0.5rem"),
+		marginTop("var(--space-2)"),
 		lineHeight("1.45"),
 	)
 	rule(".cover-all-empty",
-		padding("1.25rem 0"),
+		padding("var(--space-5) 0"),
 		textAlign("center"),
 	)
 }

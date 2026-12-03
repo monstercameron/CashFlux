@@ -196,7 +196,7 @@ func receiptMatchRow(p receiptMatchRowProps) ui.Node {
 	t := p.Cand.Txn
 	why := importdraft.MatchReason(p.Cand, uistate.T)
 	return Div(css.Class("row"), Attr("data-testid", "receipt-match-row"),
-		Style(map[string]string{"display": "flex", "justify-content": "space-between", "align-items": "center", "gap": "1rem"}),
+		Style(map[string]string{"display": "flex", "justify-content": "space-between", "align-items": "center", "gap": "var(--space-4)"}),
 		Div(
 			Div(t.Date.Format("Jan 2, 2006")+" · "+t.Desc+" · "+fmtMoney(t.Amount)),
 			Div(css.Class(tw.TextFaint, tw.FontXS), why),
@@ -254,8 +254,8 @@ func importRunRow(p importRunRowProps) ui.Node {
 	}
 	when := d.UploadedAt.Format("Jan 2, 2006")
 	return Div(css.Class("row"), Attr("data-testid", "import-history-row"),
-		Style(map[string]string{"display": "flex", "justify-content": "space-between", "align-items": "center", "gap": "1rem"}),
-		Div(Style(map[string]string{"display": "flex", "gap": "8px", "align-items": "baseline", "flex-wrap": "wrap", "min-width": "0", "overflow-wrap": "anywhere"}),
+		Style(map[string]string{"display": "flex", "justify-content": "space-between", "align-items": "center", "gap": "var(--space-4)"}),
+		Div(Style(map[string]string{"display": "flex", "gap": "var(--space-2)", "align-items": "baseline", "flex-wrap": "wrap", "min-width": "0", "overflow-wrap": "anywhere"}),
 			Span(when), Span(label), Span(uistate.T("importux.added", importdraft.AddedCount(d))),
 			Details(Summary(css.Class(importFocus), uistate.T("importux.review")), P(result))),
 		If(uistate.HasCheckpoint(d.CheckpointID),

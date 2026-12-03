@@ -31,7 +31,7 @@ func registerLane3Mobile() {
 	ruleMedia("(max-width: 640px)", ".nw-summary",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	ruleMedia("(max-width: 640px)", ".nw-summary .stat",
 		minWidth("0"),
@@ -46,7 +46,7 @@ func registerLane3Mobile() {
 		display("flex"),
 		flexDirection("column"),
 		alignItems("stretch"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	ruleMedia("(max-width: 640px)", ".budgets-status-strip > *",
 		minWidth("0"),
@@ -56,7 +56,7 @@ func registerLane3Mobile() {
 	// ── Goals / To-do: headline loader figures wrap instead of overlapping ───
 	ruleMedia("(max-width: 640px)", ".budget-loader-figs",
 		flexWrap("wrap"),
-		rowGap("0.35rem"),
+		rowGap("var(--space-2)"),
 		minWidth("0"),
 	)
 	ruleMedia("(max-width: 640px)", ".budget-loader-figs > *",
@@ -66,7 +66,7 @@ func registerLane3Mobile() {
 	// ── Transactions: the filter toolbar wraps, search takes its own row ─────
 	ruleMedia("(max-width: 640px)", ".filter-toolbar, .filter-toolbar-primary",
 		flexWrap("wrap"),
-		rowGap("0.5rem"),
+		rowGap("var(--space-2)"),
 		minWidth("0"),
 	)
 	ruleMedia("(max-width: 640px)", ".fctrl-search",
@@ -82,12 +82,12 @@ func registerLane3Mobile() {
 	// ── Accounts rows go two-line: identity + figure, actions underneath ─────
 	ruleMedia("(max-width: 640px)", ".acct-row-head",
 		flexWrap("wrap"),
-		rowGap("0.45rem"),
+		rowGap("var(--space-2)"),
 	)
 	ruleMedia("(max-width: 640px)", ".acct-row-actions",
 		flexBasis("100%"),
 		flexWrap("wrap"),
-		rowGap("0.4rem"),
+		rowGap("var(--space-2)"),
 		justifyContent("flex-start"),
 		minWidth("0"),
 	)
@@ -97,7 +97,7 @@ func registerLane3Mobile() {
 	// remaining cells (left, chips, kebab) auto-flowing two-up.
 	ruleMedia("(max-width: 640px)", ".budget-crow",
 		gridTemplateColumns("minmax(0, 1fr) max-content"),
-		rowGap("0.35rem"),
+		rowGap("var(--space-2)"),
 	)
 	ruleMedia("(max-width: 640px)", ".budget-crow-bar",
 		gridColumn("1 / -1"),
@@ -124,7 +124,7 @@ func registerLane3Mobile() {
 	)
 	ruleMedia("(max-width: 640px)", ".goal-card-loader-figs, .bento-goals .goal-card-loader-figs, .goal-figs",
 		flexWrap("wrap"),
-		rowGap("0.3rem"),
+		rowGap("var(--space-1)"),
 		minWidth("0"),
 	)
 	// The goals list track (1fr) still floors at min-content; clamp it and let
@@ -145,11 +145,11 @@ func registerLane3Mobile() {
 		display("none !important"),
 	)
 	ruleMedia("(max-width: 360px)", ".topbar .tb-actions",
-		gap("0.05rem"),
+		gap("var(--space-1)"),
 	)
 	ruleMedia("(max-width: 640px)", ".period-control .btn, .period-control .period-step",
-		paddingLeft("0.45rem"),
-		paddingRight("0.45rem"),
+		paddingLeft("var(--space-2)"),
+		paddingRight("var(--space-2)"),
 	)
 	// Ledger tag chips shrink with the row instead of shoving it sideways.
 	ruleMedia("(max-width: 640px)", ".txn-desc-tag",
@@ -164,9 +164,9 @@ func registerLane3Mobile() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		prop("column-gap", "0.55rem"),
-		rowGap("0.1rem"),
-		padding("0.5rem 3.2rem 0.5rem 0.55rem"),
+		prop("column-gap", "var(--space-2)"),
+		rowGap("var(--space-1)"),
+		padding("var(--space-2) var(--space-7) var(--space-2) var(--space-2)"),
 		position("relative"),
 	)
 	ruleMedia("(max-width: 640px)", ".txn-table tbody tr.row > td",
@@ -238,11 +238,11 @@ func registerLane3Mobile() {
 		top("auto !important"),
 		width("auto !important"),
 		maxWidth("none !important"),
-		borderRadius("16px 16px 0 0"),
+		borderRadius("var(--radius-lg) var(--radius-lg) 0 0"),
 		maxHeight("60vh"),
 		overflowY("auto"),
 		zIndex("var(--z-overlay)"),
-		padding("0.5rem 0 calc(env(safe-area-inset-bottom, 0px) + 0.5rem)"),
+		padding("var(--space-2) 0 calc(env(safe-area-inset-bottom, 0px) + 0.5rem)"),
 		boxShadow("0 -8px 24px rgba(0, 0, 0, 0.4)"),
 		// AnchorPopover positions via inline transform/margins — neutralize so
 		// the sheet actually pins to the bottom edge at full width.
@@ -252,7 +252,7 @@ func registerLane3Mobile() {
 	)
 	ruleMedia("(max-width: 640px)", ".txn-table .add-menu:not(.hidden-menu) .add-item",
 		minHeight("48px"),
-		padding("0.6rem 1.1rem"),
+		padding("var(--space-3) var(--space-4)"),
 	)
 	ruleMedia("(max-width: 640px)", ".txn-table .add-backdrop:not(.hidden-menu)",
 		position("fixed"),

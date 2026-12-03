@@ -386,7 +386,7 @@ func allocApplyTile(props allocApplyProps) ui.Node {
 // allocFormulaTile is the opt-in FormulaBuilder over the alloc_* plan variables.
 func allocFormulaTile() ui.Node {
 	body := Fragment(
-		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("allocate.formulaHint")),
+		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("allocate.formulaHint")),
 		ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("allocate.metricsTitle"), ShowSaved: true}),
 	)
 	return allocTile("alloc-formula", body)

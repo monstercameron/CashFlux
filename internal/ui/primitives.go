@@ -98,7 +98,7 @@ func FormField(label string, control uic.Node) uic.Node {
 // correct form is the only form callers can reach.
 func Divider() uic.Node {
 	return Hr(css.Class(tw.BorderT, tw.BorderLine),
-		Style(map[string]string{"border-bottom": "none", "margin": "1rem 0 0"}))
+		Style(map[string]string{"border-bottom": "none", "margin": "var(--space-4) 0 0"}))
 }
 
 // ---------------------------------------------------------------------------

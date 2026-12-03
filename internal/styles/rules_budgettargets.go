@@ -12,29 +12,29 @@ func registerBudgetTargets() {
 	rule(".budget-target-section",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
-		marginTop("0.35rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
 	)
 
 	// Quick-fill: a labelled row above the chip strip.
 	rule(".budget-fill-row",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
-		marginTop("0.2rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-1)"),
 	)
 	rule(".budget-fill-chips",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	// Each chip: a bordered pill, accent-tinted on hover, showing "Label · $value".
 	rule(".budget-fill-chip",
 		display("inline-flex"),
 		alignItems("baseline"),
-		gap("0.15rem"),
-		padding("0.3rem 0.6rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-1)"),
+		padding("var(--space-1) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--bg-card)"),
 		color("var(--text)"),

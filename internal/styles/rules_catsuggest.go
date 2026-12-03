@@ -13,11 +13,11 @@ func registerCatSuggestSurface() {
 	rule(".txn-catsuggest",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 		maxWidth("100%"),
-		padding("0.1rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 		border("1px dashed color-mix(in srgb, var(--accent) 55%, transparent)"),
-		borderRadius("var(--radius-sm, 6px)"),
+		borderRadius("var(--radius-sm)"),
 		background("color-mix(in srgb, var(--accent) 8%, transparent)"),
 		color("var(--accent)"),
 		fontSize("var(--font-size-xs)"),
@@ -41,8 +41,8 @@ func registerCatSuggestSurface() {
 	rule(".csug",
 		display("flex"),
 		flexDirection("column"),
-		gap("1rem"),
-		padding("1.25rem"),
+		gap("var(--space-4)"),
+		padding("var(--space-5)"),
 	)
 	// The charge being filed, as a quiet read-only inset — the same chip family as
 	// the payee-cleanup modal's raw descriptor, so the two read as one system.
@@ -50,10 +50,10 @@ func registerCatSuggestSurface() {
 		display("flex"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
-		marginTop("0.25rem"),
-		padding("0.5rem 0.7rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		marginTop("var(--space-1)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 45%, transparent)"),
 	)
@@ -75,8 +75,8 @@ func registerCatSuggestSurface() {
 	rule(".csug-suggest",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.3rem"),
-		padding("0.6rem 0.7rem"),
+		gap("var(--space-1)"),
+		padding("var(--space-3) var(--space-3)"),
 		border("1px solid color-mix(in srgb, var(--accent) 35%, var(--border))"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--accent) 6%, transparent)"),
@@ -91,8 +91,8 @@ func registerCatSuggestSurface() {
 	)
 	rule(".csug-none",
 		margin("0"),
-		padding("0.6rem 0.7rem"),
-		border("1px dashed var(--border)"),
+		padding("var(--space-3) var(--space-3)"),
+		border("var(--border-dashed)"),
 		borderRadius("var(--radius-lg)"),
 	)
 	// The picker fills the row; the Smart+ ask trails it, mirroring the payee
@@ -107,7 +107,7 @@ func registerCatSuggestSurface() {
 	rule(".csug-batch",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
-		paddingTop("0.15rem"),
+		gap("var(--space-2)"),
+		paddingTop("var(--space-1)"),
 	)
 }

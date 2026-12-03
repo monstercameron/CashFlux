@@ -154,7 +154,7 @@ func splitEditorContent(props splitEditorContentProps) ui.Node {
 		}
 	})
 	layout := splitEditorLayoutProps{
-		Editor: p, Hint: P(css.Class("muted"), Style(map[string]string{"margin-bottom": "0.5rem"}), uistate.T("splitEditor.hint", view.Hint)),
+		Editor: p, Hint: P(css.Class("muted"), Style(map[string]string{"margin-bottom": "var(--space-2)"}), uistate.T("splitEditor.hint", view.Hint)),
 		ReceiptAction: ui.CreateElement(splitReceiptAction, splitReceiptActionProps{Show: p.OnReceiptSplit != nil, OnClick: receipt}),
 		ModeToggle:    ui.CreateElement(splitModeToggle, splitModeToggleProps{Percent: draft.Percent, Change: props.Change}),
 		Rows:          Div(css.Class("split-rows"), rows),
@@ -190,7 +190,7 @@ type splitModeToggleProps struct {
 func splitModeToggle(props splitModeToggleProps) ui.Node {
 	amounts := ui.UseEvent(func() { props.Change(splitdraft.Action{Kind: splitdraft.ToAmounts}) })
 	percents := ui.UseEvent(func() { props.Change(splitdraft.Action{Kind: splitdraft.ToPercents}) })
-	return Div(Style(map[string]string{"display": "flex", "gap": "0.35rem", "margin-bottom": "0.5rem"}),
+	return Div(Style(map[string]string{"display": "flex", "gap": "var(--space-2)", "margin-bottom": "var(--space-2)"}),
 		Button(ClassStr(splitdraft.ModeClass(!props.Percent)), Type("button"), Attr("data-testid", "split-mode-amount"),
 			Attr("aria-pressed", ariaBool(!props.Percent)), OnClick(amounts), uistate.T("splitEditor.modeAmounts")),
 		Button(ClassStr(splitdraft.ModeClass(props.Percent)), Type("button"), Attr("data-testid", "split-mode-percent"),
@@ -211,7 +211,7 @@ func splitDraftStatus(props splitDraftStatusProps) ui.Node {
 	} else {
 		text = uistate.T(props.View.Key)
 	}
-	return Div(Style(map[string]string{"margin-top": "0.5rem", "display": "flex", "gap": "0.5rem", "align-items": "center", "flex-wrap": "wrap"}),
+	return Div(Style(map[string]string{"margin-top": "var(--space-2)", "display": "flex", "gap": "var(--space-2)", "align-items": "center", "flex-wrap": "wrap"}),
 		Button(css.Class("btn", "btn-sm"), Type("button"), Attr("data-testid", "split-add"), OnClick(add), uistate.T("splitEditor.add")),
 		Span(ClassStr("hero-stat-sub "+props.View.Tone), Attr("data-testid", "split-remainder"), Attr("role", "status"), text),
 	)
@@ -248,7 +248,7 @@ func splitEditorModal(props splitEditorLayoutProps) ui.Node {
 		Div(css.Class("modal-scroll"), props.Hint, props.ReceiptAction, props.ModeToggle,
 			splitColumnLabels(props.ShowOwner), props.Rows, props.AddRow, props.Error,
 			If(p.Txn.HasSplits(), Div(css.Class("split-editor-clear"),
-				Style(map[string]string{"margin-top": "0.75rem", "padding-top": "0.6rem", "border-top": "1px solid var(--border)"}), clear))),
+				Style(map[string]string{"margin-top": "var(--space-3)", "padding-top": "var(--space-3)", "border-top": "var(--border-hairline)"}), clear))),
 		Div(css.Class("modal-sticky-foot"),
 			Button(css.Class("btn"), Type("button"), Attr("data-testid", "split-cancel"), OnClick(cancel), uistate.T("action.cancel")),
 			Button(css.Class("btn btn-primary"), Type("submit"), Attr("data-testid", "split-save"), Disabled(p.Pending), uistate.T("splitEditor.save"))),
@@ -267,10 +267,10 @@ func splitEditorInline(props splitEditorLayoutProps) ui.Node {
 	clear := ui.CreateElement(splitClearButton, splitClearButtonProps{Show: p.Txn.HasSplits(), Pending: p.Pending, OnClick: clearAction})
 	return Fragment(Div(css.Class("split-editor"), inert, Attr("data-testid", "split-editor"), Attr("aria-busy", strconv.FormatBool(p.Pending)),
 		If(p.Pending, P(Attr("role", "status"), uistate.T("common.saving"))),
-		Style(map[string]string{"margin-top": "0.75rem", "padding": "0.75rem", "border": "1px solid var(--border)", "border-radius": "8px"}),
-		P(css.Class("hero-flanker-label"), Attr("data-testid", "split-inline-title"), Style(map[string]string{"margin-bottom": "0.4rem", "text-align": "left"}), uistate.T("splitEditor.title")),
+		Style(map[string]string{"margin-top": "var(--space-3)", "padding": "var(--space-3)", "border": "var(--border-hairline)", "border-radius": "var(--radius-md)"}),
+		P(css.Class("hero-flanker-label"), Attr("data-testid", "split-inline-title"), Style(map[string]string{"margin-bottom": "var(--space-2)", "text-align": "left"}), uistate.T("splitEditor.title")),
 		props.Hint, props.ReceiptAction, props.ModeToggle, splitColumnLabels(props.ShowOwner), props.Rows, props.AddRow, props.Error,
-		Div(Style(map[string]string{"margin-top": "0.5rem", "display": "flex", "gap": "0.5rem"}), save, clear),
+		Div(Style(map[string]string{"margin-top": "var(--space-2)", "display": "flex", "gap": "var(--space-2)"}), save, clear),
 	), props.Picker)
 }
 
@@ -282,7 +282,7 @@ func splitColumnLabels(showOwner bool) ui.Node {
 		owner = P(Attr("data-testid", "split-label-who"), uistate.T("splitEditor.ownerColumn"))
 	}
 	return Div(css.Class(className), Attr("data-testid", "split-labels"),
-		Style(map[string]string{"display": "grid", "gap": "0.5rem", "margin-bottom": "0.35rem", "font-size": "var(--font-size-sm)", "font-weight": "var(--font-weight-semibold)", "color": "var(--muted)"}),
+		Style(map[string]string{"display": "grid", "gap": "var(--space-2)", "margin-bottom": "var(--space-2)", "font-size": "var(--font-size-sm)", "font-weight": "var(--font-weight-semibold)", "color": "var(--muted)"}),
 		P(Attr("data-testid", "split-label-category"), uistate.T("splitEditor.category")),
 		owner,
 		P(Attr("data-testid", "split-label-amount"), uistate.T("splitEditor.amount")),

@@ -1,3 +1,11 @@
+## 2026-12-02 — Unify layout spacing, gaps, margins, paddings, radii, and borders
+
+- Created `internal/styles/tokens_layout.go` (registered right after `registerFontTokens()` in `install.go`) as the single source of truth for the 4px spacing grid (`--space-0`..`--space-8`), semantic aliases (`--gap-inline`/`stack`/`section`/`panel`/`item`, `--pad-control`/`card`/`modal`), 5 border-radius steps (`--radius-0`/`sm`/`md`/`lg`/`pill` + custom-theme `--radius`), and 4 canonical borders (`--border-hairline`, `--border-subtle-line`, `--border-strong-line`, `--border-dashed`).
+- Updated `internal/ui/tw/tw.go` so every `Gap*`, `SpaceY*`, `M*`, `P*`, `Border*`, and `Rounded*` utility emits canonical tokens.
+- Migrated 148 `internal/styles/*.go` files and 53 `internal/screens/`, `internal/app/`, and `internal/ui/` files onto the canonical tokens, removing legacy `--radius-xs`/`--radius-xl` and duplicate `:root` spacing declarations.
+- Added zero-exception lint guards (`internal/styles/layout_tokens_test.go`, `internal/screenlint/layout_tokens_test.go`).
+- Manually verified in the live browser across Dashboard, Transactions, Accounts, Budgets, and Goals: all computed gaps snap strictly to `4/8/12/16/24px` and all radii snap strictly to `4/8/12/999px`.
+
 ## 2026-12-02 — Tighten README.md
 
 - Streamlined `README.md` from 413 to 136 lines by merging four overlapping Go/WASM/GoWebComponents sections into one concise Architecture overview, condensing the feature list into a 6-row table, trimming badge clutter, and updating local build/run commands to match `Go 1.27+`, `services.wasm`, and `cashflux-server`.

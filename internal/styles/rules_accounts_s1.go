@@ -29,8 +29,8 @@ func registerAccountsS1() {
 	// The wrapper carries what the single .row used to: the divider above, the vertical
 	// padding and the hover wash.
 	rule(".acct-entity",
-		padding("0.6rem 0"),
-		borderTop("1px solid var(--border)"),
+		padding("var(--space-3) 0"),
+		borderTop("var(--border-hairline)"),
 		transition("background 0.12s ease"),
 	)
 	rule(".acct-entity:first-child",
@@ -69,7 +69,7 @@ func registerAccountsS1() {
 	// Phones: the actions drop under the name and balance and line up from the left.
 	ruleMedia("(max-width: 640px)", ".acct-entity.acct-row > .row",
 		flexWrap("wrap"),
-		rowGap("0.45rem"),
+		rowGap("var(--space-2)"),
 	)
 	ruleMedia("(max-width: 640px)", ".acct-entity > .row .row-main",
 		flex("1 1 9rem"),
@@ -81,7 +81,7 @@ func registerAccountsS1() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.4rem 0.5rem"),
+		gap("var(--space-2) var(--space-2)"),
 		minWidth("0"),
 	)
 	// The meta text and the badges share one horizontal line. Long meta text truncates rather
@@ -90,7 +90,7 @@ func registerAccountsS1() {
 		display("flex"),
 		flexWrap("nowrap"),
 		alignItems("center"),
-		gap("0.4rem 0.6rem"),
+		gap("var(--space-2) var(--space-3)"),
 		minWidth("0"),
 	)
 	rule(".row-meta-line > .row-meta",
@@ -122,7 +122,7 @@ func registerAccountsS1() {
 	// The details toggle is the chevron alone, at its natural width, not a full-width bar.
 	rule(".acct-details .disclosure-btn",
 		width("auto"),
-		padding("0.1rem 0"),
+		padding("var(--space-1) 0"),
 		fontSize("var(--font-size-md)"),
 	)
 
@@ -134,16 +134,16 @@ func registerAccountsS1() {
 	rule(".acct-flow-facts .kv",
 		display("grid"),
 		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
-		gap("0.75rem 2rem"),
+		gap("var(--space-3) var(--space-6)"),
 	)
 	ruleMedia("(max-width: 760px)", ".acct-flow-facts .kv",
 		gridTemplateColumns("repeat(auto-fit, minmax(9rem, 1fr))"),
-		gap("0.75rem 1rem"),
+		gap("var(--space-3) var(--space-4)"),
 	)
 	rule(".acct-flow-facts .kv-row",
 		flexDirection("column"),
 		alignItems("flex-start"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 		padding("0"),
 		borderTop("0"),
 	)

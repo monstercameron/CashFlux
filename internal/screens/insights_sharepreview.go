@@ -50,8 +50,8 @@ func sharePreviewComp(props sharePreviewProps) ui.Node {
 	if open.Get() {
 		line := func(text string) ui.Node { return Div(css.Class("t-caption"), text) }
 		panel = Div(css.Class("ask-share-panel"), Attr("data-testid", "assistant-share-panel"),
-			Style(map[string]string{"flex": "1 1 100%", "padding": "0.5rem 0.65rem", "margin-top": "0.35rem",
-				"border": "1px dashed var(--border)", "border-radius": "8px", "display": "grid", "gap": "0.2rem"}),
+			Style(map[string]string{"flex": "1 1 100%", "padding": "var(--space-2) var(--space-3)", "margin-top": "var(--space-2)",
+				"border": "var(--border-dashed)", "border-radius": "var(--radius-md)", "display": "grid", "gap": "var(--space-1)"}),
 			Div(css.Class("t-caption", tw.TextDim), uistate.T("insights.shareHeading")),
 			line(tierLine),
 			line(uistate.T("insights.shareAggregates", props.CtxLine)),

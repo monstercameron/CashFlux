@@ -15,7 +15,7 @@ func registerRhythmSurface() {
 	rule(".rhy",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "1.15rem"),
+		prop("gap", "var(--space-4)"),
 		prop("width", "100%"),
 	)
 	// A deferred section's position holder. display:contents keeps it out of the
@@ -26,16 +26,16 @@ func registerRhythmSurface() {
 		prop("display", "contents"),
 	)
 	// A section is this surface's LARGEST wrapper, so it wears the app's shared
-	// page-section garnish: the fixed 12px --radius-xl step (NOT --radius, which is
+	// page-section garnish: the fixed 12px --radius-lg step (NOT --radius, which is
 	// the theme-editor knob and ships at 0px — see rules_gen.go's token comment and
 	// rules_dp_radius.go's scale), plus the same two-layer elevation the bento `.w`
 	// widget and `.catchup-card` carry, per theme. Without those a section rendered
 	// square and flat beside every other page's rounded, lifted panels.
 	rule(".rhy-section",
 		prop("background", "var(--bg-card)"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "var(--radius-xl)"),
-		prop("padding", "1.1rem 1.15rem"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-lg)"),
+		prop("padding", "var(--space-4) var(--space-4)"),
 		prop("box-shadow", "0 1px 1px rgba(0,0,0,0.20), 0 10px 26px -18px rgba(0,0,0,0.55),"+
 			" inset 0 1px 0 rgba(255,255,255,0.035)"),
 	)
@@ -58,9 +58,9 @@ func registerRhythmSurface() {
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 		prop("flex-wrap", "wrap"),
-		prop("margin-bottom", "0.6rem"),
+		prop("margin-bottom", "var(--space-3)"),
 	)
 	// The section title matches the app's shared section-title garnish verbatim —
 	// the `.card-title` treatment the established pages render (sans, 1rem, 600,
@@ -76,7 +76,7 @@ func registerRhythmSurface() {
 	rule(".rhy-sec-note",
 		prop("color", "var(--text-dim)"),
 		prop("font-size", "var(--font-size-sm)"),
-		prop("margin", "0 0 0.6rem"),
+		prop("margin", "0 0 var(--space-3)"),
 	)
 
 	registerRhythmTideline()
@@ -92,7 +92,7 @@ func registerRhythmTideline() {
 	rule(".rhy-hero",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(0, 1fr) auto"),
-		prop("gap", "1.25rem"),
+		prop("gap", "var(--space-5)"),
 		prop("align-items", "stretch"),
 	)
 	rule(".rhy-tide",
@@ -169,10 +169,10 @@ func registerRhythmTideline() {
 	rule(".rhy-pinch-note",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
-		prop("margin-top", "0.5rem"),
-		prop("padding", "0.28rem 0.6rem"),
-		prop("border-radius", "999px"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-2)"),
+		prop("padding", "var(--space-1) var(--space-3)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("background", "color-mix(in srgb, var(--warn) 14%, transparent)"),
 		prop("color", "var(--text)"),
@@ -192,7 +192,7 @@ func registerRhythmTideline() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("justify-content", "center"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("min-height", "6rem"),
 		prop("color", "var(--text-dim)"),
 	)
@@ -201,15 +201,15 @@ func registerRhythmTideline() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("justify-content", "center"),
-		prop("gap", "0.85rem"),
+		prop("gap", "var(--space-4)"),
 		prop("min-width", "9rem"),
-		prop("padding-left", "1.1rem"),
-		prop("border-left", "1px solid var(--border)"),
+		prop("padding-left", "var(--space-4)"),
+		prop("border-left", "var(--border-hairline)"),
 	)
 	rule(".rhy-stat",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	// Stat labels use the app's shared `.stat-label` garnish: the 12-13px metadata
 	// band (a bare 11px sits below it and reads as texture rather than text — the
@@ -240,12 +240,12 @@ func registerRhythmStrips() {
 	rule(".rhy-badge",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.25rem"),
+		prop("gap", "var(--space-1)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("padding", "0.08rem 0.4rem"),
-		prop("border-radius", "999px"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-1) var(--space-2)"),
+		prop("border-radius", "var(--radius-pill)"),
+		prop("border", "var(--border-hairline)"),
 		prop("color", "var(--text-dim)"),
 		prop("white-space", "nowrap"),
 	)
@@ -265,17 +265,17 @@ func registerRhythmStrips() {
 	rule(".rhy-overdue-head",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--danger)"),
-		prop("margin-bottom", "0.6rem"),
+		prop("margin-bottom", "var(--space-3)"),
 	)
 	rule(".rhy-row",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.75rem"),
-		prop("padding", "0.5rem 0"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-2) 0"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".rhy-row:first-of-type",
 		prop("border-top", "0"),
@@ -283,7 +283,7 @@ func registerRhythmStrips() {
 	rule(".rhy-row-main",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 		prop("min-width", "0"),
 		prop("flex", "1 1 auto"),
 	)
@@ -305,32 +305,32 @@ func registerRhythmStrips() {
 	rule(".rhy-row-actions",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 		prop("flex-shrink", "0"),
 	)
 
 	// Review strip — the provenance trust ladder.
 	rule(".rhy-review-group + .rhy-review-group",
-		prop("margin-top", "0.9rem"),
-		prop("padding-top", "0.9rem"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("margin-top", "var(--space-4)"),
+		prop("padding-top", "var(--space-4)"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".rhy-group-head",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.45rem"),
+		prop("gap", "var(--space-2)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("margin-bottom", "0.5rem"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	rule(".rhy-smark",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.25rem"),
+		prop("gap", "var(--space-1)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("padding", "0.05rem 0.4rem"),
-		prop("border-radius", "999px"),
+		prop("padding", "var(--space-1) var(--space-2)"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("color", "var(--accent)"),
 		prop("background", "color-mix(in srgb, var(--accent) 12%, transparent)"),
 	)
@@ -340,8 +340,8 @@ func registerRhythmStrips() {
 		prop("border", "1px solid color-mix(in srgb, var(--accent) 45%, var(--border))"),
 	)
 	rule(".rhy-cand",
-		prop("padding", "0.55rem 0"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("padding", "var(--space-2) 0"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".rhy-cand:first-of-type",
 		prop("border-top", "0"),
@@ -349,7 +349,7 @@ func registerRhythmStrips() {
 	rule(".rhy-cand-top",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".rhy-cand-name",
 		prop("font-weight", "var(--font-weight-semibold)"),
@@ -359,13 +359,13 @@ func registerRhythmStrips() {
 	rule(".rhy-cand-ev",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0.2rem 0 0"),
+		prop("margin", "var(--space-1) 0 0"),
 	)
 	rule(".rhy-cand-reason",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-style", "italic"),
-		prop("margin", "0.2rem 0 0"),
+		prop("margin", "var(--space-1) 0 0"),
 	)
 	// A block nested INSIDE a section takes the scale's one-step-down 8px
 	// (--radius-lg) so the nesting reads, and follows the app's reduce-border rule:
@@ -373,8 +373,8 @@ func registerRhythmStrips() {
 	// and separates with the shared subtle-lift background instead (--bg-elev sits
 	// above --bg-card in both themes).
 	rule(".rhy-ev-list",
-		prop("margin", "0.35rem 0 0"),
-		prop("padding", "0.4rem 0.6rem"),
+		prop("margin", "var(--space-2) 0 0"),
+		prop("padding", "var(--space-2) var(--space-3)"),
 		prop("list-style", "none"),
 		prop("background", "color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
 		prop("border", "0"),
@@ -385,8 +385,8 @@ func registerRhythmStrips() {
 	rule(".rhy-ev-list li",
 		prop("display", "flex"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.75rem"),
-		prop("padding", "0.12rem 0"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-1) 0"),
 		prop("color", "var(--text-dim)"),
 	)
 	// The paged candidate region is bounded so the review strip can never
@@ -404,8 +404,8 @@ func registerRhythmStrips() {
 	// history there are dozens, and they must not push the preferences form's own
 	// controls off the modal.
 	rule(".rhy-weak-list",
-		prop("margin", "0.4rem 0 0"),
-		prop("padding", "0.4rem 0.6rem"),
+		prop("margin", "var(--space-2) 0 0"),
+		prop("padding", "var(--space-2) var(--space-3)"),
 		prop("list-style", "none"),
 		prop("max-height", "18rem"),
 		prop("overflow-y", "auto"),
@@ -416,9 +416,9 @@ func registerRhythmStrips() {
 	rule(".rhy-weak-list li",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.05rem"),
-		prop("padding", "0.3rem 0"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("gap", "var(--space-1)"),
+		prop("padding", "var(--space-1) 0"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".rhy-weak-list li:first-child",
 		prop("border-top", "0"),
@@ -438,7 +438,7 @@ func registerRhythmStrips() {
 		prop("flex-direction", "row"),
 		prop("align-items", "center"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	// The disabled opt-in reads as one unavailable control, not an enabled button
 	// contradicted by the sentence beside it.
@@ -447,12 +447,12 @@ func registerRhythmStrips() {
 		prop("cursor", "not-allowed"),
 	)
 	rule(".rhy-review-foot",
-		prop("margin-top", "0.85rem"),
-		prop("padding-top", "0.75rem"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("margin-top", "var(--space-4)"),
+		prop("padding-top", "var(--space-3)"),
+		prop("border-top", "var(--border-hairline)"),
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 		prop("flex-wrap", "wrap"),
 	)
 
@@ -460,9 +460,9 @@ func registerRhythmStrips() {
 	rule(".rhy-finding",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.6rem"),
-		prop("padding", "0.5rem 0"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-2) 0"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".rhy-finding:first-of-type",
 		prop("border-top", "0"),
@@ -484,7 +484,7 @@ func registerRhythmStrips() {
 	rule(".rhy-tools",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".rhy-tools-spacer",
@@ -509,9 +509,9 @@ func registerRhythmAgenda() {
 		prop("display", "grid"),
 		prop("grid-template-columns", "auto minmax(0, 1fr) auto auto"),
 		prop("align-items", "center"),
-		prop("gap", "0.7rem"),
-		prop("padding", "0.4rem 0"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-2) 0"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".rhy-ag-row:first-of-type",
 		prop("border-top", "0"),
@@ -524,8 +524,8 @@ func registerRhythmAgenda() {
 		prop("letter-spacing", "0.04em"),
 		prop("text-transform", "uppercase"),
 		prop("color", "var(--text-dim)"),
-		prop("padding", "0.75rem 0 0.3rem"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("padding", "var(--space-3) 0 var(--space-1)"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".rhy-ag-month:first-of-type",
 		prop("border-top", "0"),
@@ -548,7 +548,7 @@ func registerRhythmAgenda() {
 	rule(".rhy-ag-body",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.45rem"),
+		prop("gap", "var(--space-2)"),
 		prop("min-width", "0"),
 	)
 	rule(".rhy-ag-name",
@@ -570,7 +570,7 @@ func registerRhythmAgenda() {
 	)
 	// Density: when the app is in compact density, tighten the row rhythm.
 	rule("[data-density=\"compact\"] .rhy-ag-row",
-		prop("padding", "0.25rem 0"),
+		prop("padding", "var(--space-1) 0"),
 	)
 	// CALENDAR view: the same agenda data as a month grid, carrying REAL amounts
 	// on the days (never bare dots) with income distinguished by the accent.
@@ -578,9 +578,9 @@ func registerRhythmAgenda() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "flex-start"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 		prop("min-height", "4.4rem"),
-		prop("padding", "0.25rem 0.3rem"),
+		prop("padding", "var(--space-1) var(--space-1)"),
 		prop("overflow", "hidden"),
 	)
 	rule(".rhy-cal-day",
@@ -598,7 +598,7 @@ func registerRhythmAgenda() {
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.3rem"),
+		prop("gap", "var(--space-1)"),
 		prop("width", "100%"),
 		prop("min-width", "0"),
 		prop("font-size", "var(--font-size-xs)"),
@@ -662,13 +662,13 @@ func registerRhythmRoster() {
 	rule(".rhy-lenses",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.3rem"),
+		prop("gap", "var(--space-1)"),
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".rhy-lens",
-		prop("padding", "0.22rem 0.65rem"),
-		prop("border-radius", "999px"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-1) var(--space-3)"),
+		prop("border-radius", "var(--radius-pill)"),
+		prop("border", "var(--border-hairline)"),
 		prop("background", "transparent"),
 		prop("color", "var(--text-dim)"),
 		prop("font-size", "var(--font-size-xs)"),
@@ -700,9 +700,9 @@ func registerRhythmRoster() {
 		prop("display", "grid"),
 		prop("grid-template-columns", "8rem minmax(0, 1fr) auto auto"),
 		prop("align-items", "center"),
-		prop("gap", "0.75rem"),
-		prop("padding", "0.55rem 0"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-2) 0"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".rhy-claim:first-of-type",
 		prop("border-top", "0"),
@@ -711,7 +711,7 @@ func registerRhythmRoster() {
 	rule(".rhy-spine",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.2rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".rhy-spine-pct",
 		prop("font-size", "var(--font-size-xs)"),
@@ -720,26 +720,26 @@ func registerRhythmRoster() {
 	)
 	rule(".rhy-spine-track",
 		prop("height", "0.35rem"),
-		prop("border-radius", "999px"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--bg)"),
 		prop("overflow", "hidden"),
 	)
 	rule(".rhy-spine-fill",
 		prop("height", "100%"),
-		prop("border-radius", "999px"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--text-dim)"),
 		prop("opacity", "0.55"),
 	)
 	rule(".rhy-claim-main",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.15rem"),
+		prop("gap", "var(--space-1)"),
 		prop("min-width", "0"),
 	)
 	rule(".rhy-claim-head",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".rhy-claim-name",
@@ -752,11 +752,11 @@ func registerRhythmRoster() {
 	rule(".rhy-chip",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.2rem"),
+		prop("gap", "var(--space-1)"),
 		prop("font-size", "var(--font-size-xs)"),
-		prop("padding", "0.05rem 0.4rem"),
-		prop("border-radius", "999px"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-1) var(--space-2)"),
+		prop("border-radius", "var(--radius-pill)"),
+		prop("border", "var(--border-hairline)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".rhy-chip.is-anchor",
@@ -781,13 +781,13 @@ func registerRhythmRoster() {
 		prop("white-space", "nowrap"),
 	)
 	rule(".rhy-watch-group",
-		prop("margin-top", "0.75rem"),
+		prop("margin-top", "var(--space-3)"),
 	)
 	rule(".rhy-watch-summary",
 		prop("cursor", "pointer"),
 		prop("color", "var(--text-dim)"),
 		prop("font-size", "var(--font-size-sm)"),
-		prop("padding", "0.35rem 0"),
+		prop("padding", "var(--space-2) 0"),
 	)
 }
 
@@ -801,15 +801,15 @@ func registerRhythmBreakpoints() {
 	ruleContentMax(contentGrid4, ".rhy-stats",
 		prop("flex-direction", "row"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "1.25rem"),
+		prop("gap", "var(--space-5)"),
 		prop("padding-left", "0"),
-		prop("padding-top", "0.9rem"),
+		prop("padding-top", "var(--space-4)"),
 		prop("border-left", "0"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	ruleContentMax(contentGrid1, ".rhy-claim",
 		prop("grid-template-columns", "5rem minmax(0, 1fr) auto"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	// Below the single-column threshold the spine's bar is noise — keep the
 	// percent, drop the track to reclaim width.
@@ -818,7 +818,7 @@ func registerRhythmBreakpoints() {
 	)
 	ruleContentMax(contentGrid1, ".rhy-ag-row",
 		prop("grid-template-columns", "auto minmax(0, 1fr) auto"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	// The trailing verb wraps under on the tightest widths rather than crushing
 	// the name column.

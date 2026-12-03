@@ -26,14 +26,14 @@ func registerBV7H() {
 		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(".bento-budgets .budget-crow-figures",
-		prop("column-gap", "12px"),
+		prop("column-gap", "var(--space-3)"),
 		minWidth("260px"),
 		flexWrap("nowrap"),
 		whiteSpace("nowrap"),
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".bento-budgets .budget-crow-fig-separator", display("inline"), marginInline("0"))
-	rule(".bento-budgets .budget-cadence", marginLeft("4px"), fontSize("var(--font-size-xs)"))
+	rule(".bento-budgets .budget-cadence", marginLeft("var(--space-1)"), fontSize("var(--font-size-xs)"))
 	rule(".bento-budgets .budget-crow",
 		gridTemplateColumns("minmax(220px, 1fr) minmax(260px, max-content) minmax(180px, 1.4fr) 110px 72px"),
 	)
@@ -41,13 +41,13 @@ func registerBV7H() {
 	rule(".bento-budgets .budget-crow-name", minWidth("220px"), overflow("visible"), textOverflow("clip"), whiteSpace("normal"))
 	rule(".bento-budgets .budget-crow-chip", maxWidth("100%"), minWidth("0"), flexShrink("1"), overflow("hidden"), textOverflow("ellipsis"), whiteSpace("nowrap"))
 	rule(".bento-budgets .budget-rollover-detail th, .bento-budgets .budget-rollover-detail td",
-		padding("0.45rem 0.65rem"),
+		padding("var(--space-2) var(--space-3)"),
 	)
 	rule(".bento-budgets .budget-limit-editform",
 		display("grid"),
 		gridTemplateColumns("minmax(180px, 1fr) auto minmax(180px, 240px) auto auto"),
 		alignItems("center"),
-		gap("0.5rem 0.75rem"),
+		gap("var(--space-2) var(--space-3)"),
 		padding("0"),
 		border("0"),
 		borderRadius("0"),
@@ -59,7 +59,7 @@ func registerBV7H() {
 		minWidth("24px"), minHeight("24px"),
 	)
 	rule(".bento-budgets .budget-agemoney-head .smart-tip-wrap button::after", fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-medium)"))
-	rule(".bento-budgets .budget-issues-toggle", minHeight("24px"), padding("0.45rem 0.7rem"))
+	rule(".bento-budgets .budget-issues-toggle", minHeight("24px"), padding("var(--space-2) var(--space-3)"))
 	rule(".bento-budgets .budget-strip-label, .bento-budgets .budget-agemoney-label, .bento-budgets .zbb-sources-title, .bento-budgets .zbb-sources-total-cap, .bento-budgets .zbb-source-aside, .bento-budgets .zbb-alloc-cap-label, .bento-budgets .ba-group-head, .bento-budgets .budget-add-or, .bento-budgets .budget-annualgrid-winlabel, .bento-budgets .autobudget-impact-lbl, .bento-budgets .adjustall-total-lbl, .bento-budgets .budget-limit-basetag",
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-medium)"),
@@ -72,7 +72,7 @@ func registerBV7H() {
 		flexShrink("1"),
 	)
 	ruleMedia("(min-width: 901px) and (max-width: 1100px)", ".bento-budgets .budget-crow-figures",
-		prop("column-gap", "8px"),
+		prop("column-gap", "var(--space-2)"),
 		flexWrap("nowrap"),
 		minWidth("0"),
 	)

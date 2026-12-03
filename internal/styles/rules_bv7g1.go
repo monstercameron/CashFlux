@@ -7,6 +7,6 @@ func registerBV7G1() {
 	rule(".budget-edit-effective-cap",
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
-		margin("0.25rem 0 0"),
+		margin("var(--space-1) 0 0"),
 	)
 }

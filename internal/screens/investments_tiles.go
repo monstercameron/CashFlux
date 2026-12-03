@@ -119,7 +119,7 @@ func investSummaryWidget(props investPanelProps) ui.Node {
 				Fragment(
 					P(css.Class("inv-hero-sub", tw.TextDim), Attr("data-testid", "invest-reconcile"),
 						Title(investReconcileTitle(v)), investReconcileLine(v)),
-					P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0.05rem 0 0"}),
+					P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "var(--space-1) 0 0"}),
 						uistate.T("investments.reconcileNetWorthNote")),
 				)),
 			If(v.TotalKnown && len(v.Securities) > 0 && !v.ReconcileKnown,
@@ -268,7 +268,7 @@ func investGrowthWidget(props investPanelProps) ui.Node {
 	body := investSection("sec-growth", uistate.T("investments.growthTitle"), Fragment(),
 		Div(css.Class("inv-growth"), head,
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "invest-growth-caption"),
-				Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("investments.growthCaption")),
+				Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("investments.growthCaption")),
 			If(seriesErr != nil, P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "invest-growth-unavailable"), uistate.T("investments.growthUnavailable"))),
 			chart,
 			// FP-T1c: the chart is a balance line. Say what it actually RETURNED,
@@ -717,7 +717,7 @@ func investRebalanceWidget(props investPanelProps) ui.Node {
 
 func investFormulaWidget(props investPanelProps) ui.Node {
 	body := Div(
-		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("investments.formulaBuilderHint")),
+		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("investments.formulaBuilderHint")),
 		ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("investments.formulaBuilderShow"), ShowSaved: true}),
 	)
 	return uiw.Widget(uiw.WidgetProps{

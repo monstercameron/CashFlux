@@ -17,7 +17,7 @@ func TestR2FFilterSheetKeepsPanelSingleColumnAndRangesReadable(t *testing.T) {
 		"width:100%",
 		".filter-inline-panel.filter-sheet .filter-inline-body{flex:1 1 0;min-height:0;overflow-y:auto",
 		".filter-sheet-footer{display:flex",
-		"border-top:1px solid var(--border)",
+		"border-top:var(--border-hairline)",
 		".filter-inline-panel.filter-sheet .filter-panel{border:0",
 		".filter-inline-panel.filter-sheet .filter-groups{display:flex;flex-direction:column",
 		".filter-inline-panel.filter-sheet .filter-group-label{",

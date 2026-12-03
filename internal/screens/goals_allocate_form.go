@@ -265,8 +265,8 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 	}
 	return Form(css.Class("acct-edit-form", "goal-allocate"), Attr("data-testid", "goal-allocate-form"), OnSubmit(save),
 		Div(css.Class("modal-scroll"),
-			P(css.Class("t-caption", "muted"), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("goals.allocateIntro")),
-			P(css.Class("budget-sub"), Attr("data-testid", "goal-alloc-free-total"), Style(map[string]string{"margin": "0 0 0.35rem"}), freeText),
+			P(css.Class("t-caption", "muted"), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("goals.allocateIntro")),
+			P(css.Class("budget-sub"), Attr("data-testid", "goal-alloc-free-total"), Style(map[string]string{"margin": "0 0 var(--space-2)"}), freeText),
 			If(draft.Incomplete, P(css.Class("budget-sub", tw.TextWarn), Attr("data-testid", "goal-alloc-unavailable"), uistate.T("goals.allocUnavailableExplanation"))),
 			Div(css.Class("goal-alloc-split"), Attr("data-testid", "goal-alloc-split"),
 				Div(css.Class("goal-alloc-split-row"),

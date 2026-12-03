@@ -12,7 +12,7 @@ func registerAnnualGridSurface() {
 	rule(".budget-annualgrid",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	// Header: the section toggle on the left, the year stepper on the right.
 	//
@@ -25,7 +25,7 @@ func registerAnnualGridSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	// The toggle reads as a full-width collapsible-section header, not a stray button:
@@ -37,9 +37,9 @@ func registerAnnualGridSurface() {
 		flex("1 1 auto"),
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.55rem"),
-		padding("0.5rem 0.8rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 40%, transparent)"),
 		color("var(--text)"),
@@ -76,7 +76,7 @@ func registerAnnualGridSurface() {
 	rule(".budget-annualgrid-year",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".budget-annualgrid-yearlabel",
 		minWidth("3rem"),
@@ -91,7 +91,7 @@ func registerAnnualGridSurface() {
 	rule(".budget-annualgrid-scroll",
 		overflowX("auto"),
 		maxWidth("100%"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		scrollbarWidth("thin"),
 	)
@@ -111,7 +111,7 @@ func registerAnnualGridSurface() {
 		top("0"),
 		zIndex("3"),
 		background("var(--bg-elev)"),
-		padding("0.5rem 0.7rem"),
+		padding("var(--space-2) var(--space-3)"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
 		fontSize("var(--font-size-xs)"),
@@ -119,7 +119,7 @@ func registerAnnualGridSurface() {
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
-		borderBottom("1px solid var(--border)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	// The top-left corner: sticky on BOTH axes, above everything, left-aligned.
 	rule(".budget-annualgrid-corner",
@@ -128,7 +128,7 @@ func registerAnnualGridSurface() {
 		zIndex("5"),
 		background("var(--bg-elev)"),
 		textAlign("left"),
-		borderRight("1px solid var(--border)"),
+		borderRight("var(--border-hairline)"),
 	)
 
 	// --- body rows ----------------------------------------------------------------
@@ -139,19 +139,19 @@ func registerAnnualGridSurface() {
 		left("0"),
 		zIndex("2"),
 		background("var(--bg-card)"),
-		padding("0.4rem 0.75rem"),
+		padding("var(--space-2) var(--space-3)"),
 		textAlign("left"),
 		whiteSpace("nowrap"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
-		borderRight("1px solid var(--border)"),
-		borderBottom("1px solid var(--border-subtle)"),
+		borderRight("var(--border-hairline)"),
+		borderBottom("var(--border-subtle-line)"),
 	)
 	rule(".budget-annualgrid-td",
-		padding("0.3rem 0.7rem"),
+		padding("var(--space-1) var(--space-3)"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
-		borderBottom("1px solid var(--border-subtle)"),
+		borderBottom("var(--border-subtle-line)"),
 	)
 	// Row hover aids horizontal scanning across a wide year.
 	rule(".budget-annualgrid-tr:hover .budget-annualgrid-td",
@@ -183,7 +183,7 @@ func registerAnnualGridSurface() {
 
 	// --- the Total column + row (divider + emphasis) ------------------------------
 	rule(".budget-annualgrid-th.is-total, .budget-annualgrid-td.is-total",
-		borderLeft("1px solid var(--border)"),
+		borderLeft("var(--border-hairline)"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
@@ -193,12 +193,12 @@ func registerAnnualGridSurface() {
 		bottom("0"),
 		zIndex("3"),
 		background("var(--bg-elev)"),
-		padding("0.5rem 0.7rem"),
+		padding("var(--space-2) var(--space-3)"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".budget-annualgrid-corner.is-foot",
 		zIndex("5"),
@@ -212,7 +212,7 @@ func registerAnnualGridSurface() {
 		alignItems("flex-end"),
 		gap("0"),
 		width("100%"),
-		padding("0.1rem 0.15rem"),
+		padding("var(--space-1) var(--space-1)"),
 		border("0"),
 		background("transparent"),
 		color("inherit"),

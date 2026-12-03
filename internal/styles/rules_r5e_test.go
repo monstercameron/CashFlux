@@ -30,7 +30,7 @@ func TestR7FSharedTransactionRowsAndDestructiveDeleteStyles(t *testing.T) {
 	css := Build()
 	for _, want := range []string{
 		".txn-shared-row{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));",
-		".txn-edit-delete{min-height:2.25rem;padding:0.3rem 0.55rem;color:var(--money-negative);",
+		".txn-edit-delete{min-height:2.25rem;padding:var(--space-1) var(--space-2);color:var(--money-negative);",
 		".txn-edit-delete:hover{color:var(--money-negative);background:color-mix(in srgb, var(--money-negative) 12%, transparent);",
 		".txn-edit-delete:focus-visible{outline:2px solid var(--money-negative);outline-offset:2px;}",
 		".set-foot > .txn-edit-delete{margin-right:auto;}",

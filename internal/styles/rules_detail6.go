@@ -50,6 +50,6 @@ func registerDetail6() {
 	// top of a tall multi-line card.
 	rule(".notif-actions",
 		alignSelf("flex-start"),
-		marginTop("0.2rem"),
+		marginTop("var(--space-1)"),
 	)
 }

@@ -226,14 +226,14 @@ func buildPasskeyManager(doc js.Value, available bool) {
 	ov.Call("setAttribute", "aria-label", uistate.T("webauthn.setupTitle"))
 
 	card := doc.Call("createElement", "div")
-	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:0.7rem;width:min(90vw,340px);padding:1.2rem;background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,0.5);")
+	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:var(--space-3);width:min(90vw,340px);padding:var(--space-4);background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:var(--radius-lg);box-shadow:0 12px 40px rgba(0,0,0,0.5);")
 	card.Set("innerHTML",
 		`<div style="font-size:var(--font-size-lg);font-weight:var(--font-weight-semibold);">`+escT("webauthn.setupTitle")+`</div>`+
 			`<div style="font-size:var(--font-size-md);opacity:0.75;">`+escT("webauthn.setupDesc")+`</div>`+
 			`<div id="cf-wa-status" aria-live="polite" role="status" style="font-size:var(--font-size-sm);min-height:1.2em;"></div>`+
-			`<div id="cf-wa-actions" style="display:flex;gap:0.5rem;flex-direction:column;"></div>`+
-			`<div style="display:flex;justify-content:flex-end;margin-top:0.3rem;">`+
-			`<button id="cf-wa-close" type="button" style="padding:0.5rem 0.9rem;border-radius:8px;border:1px solid var(--border,#2a2a2c);background:transparent;color:inherit;cursor:pointer;">`+
+			`<div id="cf-wa-actions" style="display:flex;gap:var(--space-2);flex-direction:column;"></div>`+
+			`<div style="display:flex;justify-content:flex-end;margin-top:var(--space-1);">`+
+			`<button id="cf-wa-close" type="button" style="padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);border:1px solid var(--border,#2a2a2c);background:transparent;color:inherit;cursor:pointer;">`+
 			escT("action.cancel")+`</button></div>`)
 
 	ov.Call("appendChild", card)
@@ -299,7 +299,7 @@ func wirePasskeyMgrButtons(doc js.Value, registered, available bool) {
 		removeBtn := doc.Call("createElement", "button")
 		removeBtn.Set("type", "button")
 		removeBtn.Set("textContent", uistate.T("webauthn.removeBtn"))
-		removeBtn.Get("style").Set("cssText", "padding:0.6rem 0.8rem;min-height:44px;border-radius:8px;border:1px solid var(--danger,#d8716f);background:transparent;color:var(--danger,#d8716f);cursor:pointer;font-size:var(--font-size-md);font-weight:var(--font-weight-semibold);")
+		removeBtn.Get("style").Set("cssText", "padding:var(--space-3) var(--space-3);min-height:44px;border-radius:var(--radius-md);border:1px solid var(--danger,#d8716f);background:transparent;color:var(--danger,#d8716f);cursor:pointer;font-size:var(--font-size-md);font-weight:var(--font-weight-semibold);")
 		actionsEl.Call("appendChild", removeBtn)
 		removeCb := js.FuncOf(func(js.Value, []js.Value) any {
 			if !js.Global().Call("confirm", uistate.T("webauthn.removeConfirm")).Bool() {
@@ -323,7 +323,7 @@ func wirePasskeyMgrButtons(doc js.Value, registered, available bool) {
 	registerBtn := doc.Call("createElement", "button")
 	registerBtn.Set("type", "button")
 	registerBtn.Set("textContent", uistate.T("webauthn.registerBtn"))
-	registerBtn.Get("style").Set("cssText", "padding:0.6rem 0.8rem;min-height:44px;border-radius:8px;border:0;background:var(--accent,#2e8b57);color:#052e13;font-weight:var(--font-weight-semibold);cursor:pointer;font-size:var(--font-size-md);")
+	registerBtn.Get("style").Set("cssText", "padding:var(--space-3) var(--space-3);min-height:44px;border-radius:var(--radius-md);border:0;background:var(--accent,#2e8b57);color:#052e13;font-weight:var(--font-weight-semibold);cursor:pointer;font-size:var(--font-size-md);")
 	actionsEl.Call("appendChild", registerBtn)
 
 	registerCb := js.FuncOf(func(js.Value, []js.Value) any {

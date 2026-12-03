@@ -401,10 +401,10 @@ func showSWUpdateBanner(kind buildinfo.Banner) {
 	banner.Call("setAttribute", "role", "alert")
 	if stale {
 		banner.Call("setAttribute", "aria-live", "assertive")
-		banner.Set("style", "position:fixed;z-index:var(--z-banner, 9000);top:0;left:0;right:0;padding:12px 20px;background:#fff4d6;color:#302400;border-bottom:1px solid #d9a400;box-shadow:0 2px 12px #0002;font:500 15px/1.5 system-ui,sans-serif;display:flex;gap:14px;align-items:center;flex-wrap:wrap")
+		banner.Set("style", "position:fixed;z-index:var(--z-banner, 9000);top:0;left:0;right:0;padding:var(--space-3) var(--space-5);background:#fff4d6;color:#302400;border-bottom:1px solid #d9a400;box-shadow:0 2px 12px #0002;font:500 15px/1.5 system-ui,sans-serif;display:flex;gap:var(--space-4);align-items:center;flex-wrap:wrap")
 	} else {
 		banner.Call("setAttribute", "aria-live", "polite")
-		banner.Set("style", "position:fixed;z-index:var(--z-banner, 9000);top:0;left:0;right:0;padding:12px 20px;background:#1f2c24;color:#dff2e4;border-bottom:1px solid #356b50;box-shadow:0 2px 12px #0006;font:500 15px/1.5 system-ui,sans-serif;display:flex;gap:14px;align-items:center;flex-wrap:wrap")
+		banner.Set("style", "position:fixed;z-index:var(--z-banner, 9000);top:0;left:0;right:0;padding:var(--space-3) var(--space-5);background:#1f2c24;color:#dff2e4;border-bottom:1px solid #356b50;box-shadow:0 2px 12px #0006;font:500 15px/1.5 system-ui,sans-serif;display:flex;gap:var(--space-4);align-items:center;flex-wrap:wrap")
 	}
 
 	text := doc.Call("createElement", "p")
@@ -437,11 +437,11 @@ func swBannerButton(doc js.Value, label, aria string, stale, primary bool, actio
 	button.Call("setAttribute", "aria-label", aria)
 	switch {
 	case primary && stale:
-		button.Set("style", "padding:7px 14px;border:1px solid #725600;border-radius:6px;background:#302400;color:#fff4d6;font:inherit;font-weight:var(--font-weight-semibold);cursor:pointer")
+		button.Set("style", "padding:var(--space-2) var(--space-4);border:1px solid #725600;border-radius:var(--radius-md);background:#302400;color:#fff4d6;font:inherit;font-weight:var(--font-weight-semibold);cursor:pointer")
 	case primary:
-		button.Set("style", "padding:7px 14px;border:1px solid #7fd0a3;border-radius:6px;background:#2e8b57;color:#fff;font:inherit;font-weight:var(--font-weight-semibold);cursor:pointer")
+		button.Set("style", "padding:var(--space-2) var(--space-4);border:1px solid #7fd0a3;border-radius:var(--radius-md);background:#2e8b57;color:#fff;font:inherit;font-weight:var(--font-weight-semibold);cursor:pointer")
 	default:
-		button.Set("style", "padding:7px 14px;border:1px solid #356b50;border-radius:6px;background:transparent;color:#7fd0a3;font:inherit;cursor:pointer")
+		button.Set("style", "padding:var(--space-2) var(--space-4);border:1px solid #356b50;border-radius:var(--radius-md);background:transparent;color:#7fd0a3;font:inherit;cursor:pointer")
 	}
 	cb := js.FuncOf(func(js.Value, []js.Value) any { action(); return nil })
 	swUpdateState.listeners = append(swUpdateState.listeners, cb)

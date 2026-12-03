@@ -16,7 +16,7 @@ func registerTodoPrioSurface() {
 	rule(".todo-headline-lead",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 	// Fixed-width priority slot: reserves room for the High/Low tag so titles align in a
@@ -35,9 +35,9 @@ func registerTodoPrioSurface() {
 		flex("none"),
 		display("inline-flex"),
 		alignItems("center"),
-		padding("0.05rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-sm)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		background("transparent"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),

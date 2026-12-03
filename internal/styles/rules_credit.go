@@ -20,9 +20,9 @@ func registerCreditSurface() {
 	rule(".crd-disclaimer",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.45rem"),
-		prop("padding", "0.3rem 0.7rem"),
-		prop("border", "1px dashed var(--border)"),
+		prop("gap", "var(--space-2)"),
+		prop("padding", "var(--space-1) var(--space-3)"),
+		prop("border", "var(--border-dashed)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
@@ -42,7 +42,7 @@ func registerCreditSurface() {
 		prop("width", "2px"),
 		prop("background", "var(--text)"),
 		prop("opacity", "0.55"),
-		prop("border-radius", "1px"),
+		prop("border-radius", "var(--radius-sm)"),
 		prop("pointer-events", "none"),
 	)
 }

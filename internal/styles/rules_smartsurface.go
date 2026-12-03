@@ -16,12 +16,12 @@ func registerSmartSurface() {
 	rule(".smt-deck",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "1rem"),
+		prop("gap", "var(--space-4)"),
 	)
 	rule(".smt-fine",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0.2rem 0 0"),
+		prop("margin", "var(--space-1) 0 0"),
 	)
 	rule(".smt-deck .smart-card[data-severity=\"alert\"]",
 		prop("border-left-color", "var(--danger) !important"),
@@ -36,6 +36,6 @@ func registerSmartSurface() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "center"),
-		prop("gap", "0.45rem"),
+		prop("gap", "var(--space-2)"),
 	)
 }

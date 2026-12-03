@@ -8,17 +8,17 @@ package styles
 // whole card scans in a few seconds.
 func registerWhatChanged() {
 	rule(".wc-card",
-		border("1px solid var(--border)"),
-		borderRadius("var(--radius-xl)"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
-		padding("0.7rem 0.9rem"),
-		margin("0.6rem 0"),
+		padding("var(--space-3) var(--space-4)"),
+		margin("var(--space-3) 0"),
 	)
 	rule(".wc-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
-		marginBottom("0.45rem"),
+		gap("var(--space-2)"),
+		marginBottom("var(--space-2)"),
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".wc-since",
@@ -29,12 +29,12 @@ func registerWhatChanged() {
 	rule(".wc-rows",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".wc-row",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".wc-icon",
 		fontSize("var(--font-size-lg)"),
@@ -49,18 +49,18 @@ func registerWhatChanged() {
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".wc-amt",
-		marginLeft("0.4rem"),
+		marginLeft("var(--space-2)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".wc-why",
 		color("var(--muted)"),
 		fontSize("var(--font-size-sm)"),
-		marginTop("0.1rem"),
+		marginTop("var(--space-1)"),
 	)
 	rule(".wc-ev",
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
-		marginTop("0.1rem"),
+		marginTop("var(--space-1)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".wc-row .btn",

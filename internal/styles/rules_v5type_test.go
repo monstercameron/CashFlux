@@ -92,10 +92,10 @@ func TestTV8FDialogCollectorCoversReviewFlipAndQuickAdd(t *testing.T) {
 	css := Build()
 	for _, expected := range []string{
 		".cf-overlay__title, .flip-back .set-h h3, .rvs .rvs-intro-title, .cf-dialog-title{font-family:var(--font-sans);font-size:var(--font-size-2xl);font-weight:var(--font-weight-semibold);text-align:left;}",
-		".flip-back .set-body:not(.set-body-flush){padding:24px;}",
+		".flip-back .set-body:not(.set-body-flush){padding:var(--space-5);}",
 		".cf-overlay__footer .btn-del, .flip-back .set-foot .btn-del{margin-right:auto;}",
 		".filter-inline-title{font-family:var(--font-sans);font-size:var(--font-size-2xl);font-weight:var(--font-weight-semibold);text-align:left;}",
-		".filter-inline-panel.filter-sheet .filter-inline-body{padding:24px;}",
+		".filter-inline-panel.filter-sheet .filter-inline-body{padding:var(--space-5);}",
 		".txn-form-add .txt-picker:has(.txt-empty){display:none;}",
 		".rvs [class*='rvs-'], .rvs [class*='rvw-']{font-size:var(--font-size-md);font-weight:var(--font-weight-regular);font-style:normal;text-transform:none;}",
 		".rvs .rvs-tier-count, .rvs .rvs-foot-sub, .rvs .rvs-note, .rvs .rvs-kbd, .rvs .rvw-rawpayee{font-size:var(--font-size-xs);font-weight:var(--font-weight-regular);font-style:normal;font-variant-numeric:tabular-nums;}",

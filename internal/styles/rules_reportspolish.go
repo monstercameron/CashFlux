@@ -13,7 +13,7 @@ func registerReportsPolish() {
 	// --- Outer page rhythm ---------------------------------------------------
 	rule(".rpta",
 		gap("var(--gap-panel)"),
-		paddingBottom("3.5rem"),
+		paddingBottom("var(--space-7)"),
 	)
 	rule(".rpta .card",
 		marginBottom("0"),
@@ -23,7 +23,7 @@ func registerReportsPolish() {
 	rule(".rpta-hub-header",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".rpta-tab-job",
 		margin("0"),
@@ -35,9 +35,9 @@ func registerReportsPolish() {
 	// --- Carded editorial masthead hero (aligned with ui.StatusHero grammar) --
 	rule(".rpta-masthead",
 		position("relative"),
-		gap("1rem"),
-		padding("1.35rem 1.5rem 1.45rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-4)"),
+		padding("var(--space-5) var(--space-5) var(--space-5)"),
+		border("var(--border-hairline)"),
 		borderLeft("3px solid var(--rpta-hero-accent, var(--accent))"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
@@ -59,27 +59,27 @@ func registerReportsPolish() {
 		display("flex"),
 		alignItems("flex-start"),
 		justifyContent("space-between"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 		flexWrap("wrap"),
 	)
 	rule(".rpta-hero-heading",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 		flex("1 1 20rem"),
 	)
 	rule(".rpta-hero-badges",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 	)
 	rule(".rpta-hero-score-pill",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.35rem"),
-		padding("0.22rem 0.65rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) var(--space-3)"),
 		borderRadius("var(--radius-pill)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -97,7 +97,7 @@ func registerReportsPolish() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	rule(".rpta-verdict-line",
@@ -109,14 +109,14 @@ func registerReportsPolish() {
 	rule(".rpta-hero-meta-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 	)
 	rule(".rpta-partial-chip",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.35rem"),
-		padding("0.22rem 0.65rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) var(--space-3)"),
 		borderRadius("var(--radius-pill)"),
 		border("1px solid color-mix(in srgb, var(--warn) 35%, var(--border))"),
 		background("color-mix(in srgb, var(--warn) 10%, transparent)"),
@@ -135,8 +135,8 @@ func registerReportsPolish() {
 		display("grid"),
 		gridTemplateColumns("repeat(4, minmax(0, 1fr))"),
 		gap("var(--gap-item)"),
-		marginTop("0.2rem"),
-		paddingTop("1rem"),
+		marginTop("var(--space-1)"),
+		paddingTop("var(--space-4)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 75%, transparent)"),
 	)
 	rule(".rpta-fig",
@@ -144,10 +144,10 @@ func registerReportsPolish() {
 		flexDirection("column"),
 		alignItems("flex-start"),
 		textAlign("left"),
-		gap("0.25rem"),
-		padding("0.8rem 0.95rem"),
-		border("1px solid var(--border)"),
-		borderLeft("1px solid var(--border)"),
+		gap("var(--space-1)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-hairline)"),
+		borderLeft("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
 		transition("var(--card-transition)"),
@@ -161,7 +161,7 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-fig-spark",
 		width("100%"),
-		marginTop("0.25rem"),
+		marginTop("var(--space-1)"),
 		opacity("0.9"),
 	)
 	rule(".rpta-fig-spark svg",
@@ -178,21 +178,21 @@ func registerReportsPolish() {
 
 	// --- Compact Window & Comparison command bar card -------------------------
 	rule(".rpta-controls-card",
-		padding("0.9rem 1.15rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-4) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 	)
 	rule(".rpta-controls-card .rpta-range",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		margin("0"),
 	)
 	rule(".rpta-controls-card .rpta-range-row",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		alignItems("end"),
 	)
 	ruleMedia("(max-width: 600px)", ".rpta-controls-card .rpta-range-row",
@@ -201,7 +201,7 @@ func registerReportsPolish() {
 	rule(".rpta-controls-card .rpta-range-ctrl",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.32rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 	)
 	rule(".rpta-range-label",
@@ -221,7 +221,7 @@ func registerReportsPolish() {
 		gridTemplateColumns("repeat(auto-fit, minmax(11rem, 1fr))"),
 		gap("var(--gap-item)"),
 		alignItems("end"),
-		paddingTop("0.6rem"),
+		paddingTop("var(--space-3)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 65%, transparent)"),
 	)
 	rule(".rpta-controls-card .rpta-range-hint",
@@ -249,7 +249,7 @@ func registerReportsPolish() {
 		gap("var(--gap-panel)"),
 	)
 	rule(".rpta-sum-col",
-		padding("1.15rem 1.25rem"),
+		padding("var(--space-4) var(--space-5)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 		transition("var(--card-transition)"),
@@ -264,9 +264,9 @@ func registerReportsPolish() {
 	rule(".rpta-sum-trends-card",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.85rem"),
-		padding("1.15rem 1.25rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-4)"),
+		padding("var(--space-4) var(--space-5)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 	)
@@ -274,7 +274,7 @@ func registerReportsPolish() {
 		display("flex"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	rule(".rpta-sum-trends-sub",
@@ -288,7 +288,7 @@ func registerReportsPolish() {
 		gap("var(--gap-item)"),
 	)
 	rule(".rpta-sum-trend",
-		padding("0.8rem 0.9rem"),
+		padding("var(--space-3) var(--space-4)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
 		transition("var(--card-transition)"),
@@ -303,9 +303,9 @@ func registerReportsPolish() {
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		width("100%"),
-		padding("0.9rem 1.15rem"),
+		padding("var(--space-4) var(--space-4)"),
 		border("1px solid color-mix(in srgb, var(--accent) 34%, var(--border))"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--accent) 7%, var(--bg-card))"),
@@ -343,21 +343,21 @@ func registerReportsPolish() {
 		width("100%"),
 	)
 	rule(".rpta-toolbar",
-		padding("0.75rem 1rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
-		gap("0.65rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".rpta-index",
-		padding("0.45rem 0.6rem"),
-		gap("0.18rem"),
+		padding("var(--space-2) var(--space-3)"),
+		gap("var(--space-1)"),
 		flexWrap("wrap"),
 		overflowX("visible"),
 		borderRadius("var(--radius-lg)"),
 	)
 	rule(".rpta-idx-item",
-		padding("0.24rem 0.5rem"),
+		padding("var(--space-1) var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 	)
 	ruleMedia("(max-width: 720px)", ".rpta-index",
@@ -381,8 +381,8 @@ func registerReportsPolish() {
 		outlineOffset("2px"),
 	)
 	rule(".rpta-sec",
-		padding("1.35rem 1.5rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-5) var(--space-5)"),
+		border("var(--border-hairline)"),
 		borderLeft("3px solid var(--rpta-zone)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
@@ -410,7 +410,7 @@ func registerReportsPolish() {
 		gridTemplateColumns("minmax(0, 1fr) minmax(0, 1.35fr)"),
 		gap("var(--gap-panel)"),
 		alignItems("stretch"),
-		marginTop("0.4rem"),
+		marginTop("var(--space-2)"),
 	)
 	ruleMedia("(max-width: 780px)", ".rpta-motion-rhythm",
 		gridTemplateColumns("1fr"),
@@ -418,10 +418,10 @@ func registerReportsPolish() {
 	rule(".rpta-rhythm-card, .rpta-weekday",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		margin("0"),
-		padding("1rem 1.15rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-4) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
 		minWidth("0"),
@@ -433,15 +433,15 @@ func registerReportsPolish() {
 	rule(".rpta-rhythm-list",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flex("1 1 auto"),
 		justifyContent("center"),
 	)
 	rule(".rpta-rhythm-item",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
-		paddingLeft("0.75rem"),
+		gap("var(--space-1)"),
+		paddingLeft("var(--space-3)"),
 		borderLeft("2px solid color-mix(in srgb, var(--accent) 45%, var(--border))"),
 	)
 	rule(".rpta-rhythm-label",
@@ -467,7 +467,7 @@ func registerReportsPolish() {
 	rule(".rpta-weekday .rpta-chart-body",
 		flex("1 1 auto"),
 		alignItems("stretch"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".rpta-weekday .rpta-yaxis-wd",
 		height("96px"),
@@ -476,20 +476,20 @@ func registerReportsPolish() {
 	rule(".rpta-weekday .rpta-wd-bars",
 		flex("1 1 auto"),
 		maxWidth("none"),
-		gap("0.65rem"),
+		gap("var(--space-3)"),
 		width("100%"),
 	)
 	rule(".rpta-weekday .rpta-wd-col",
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 	)
 	rule(".rpta-weekday .rpta-wd-track",
 		height("96px"),
-		padding("0 4px"),
+		padding("0 var(--space-1)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 75%, transparent)"),
 	)
 	rule(".rpta-weekday .rpta-wd-fill",
-		borderRadius("4px 4px 0 0"),
+		borderRadius("var(--radius-sm) var(--radius-sm) 0 0"),
 		background("color-mix(in srgb, var(--accent) 52%, transparent)"),
 		transition("height var(--reveal-duration) var(--reveal-ease), background-color var(--motion-fast, 140ms) ease"),
 	)
@@ -511,7 +511,7 @@ func registerReportsPolish() {
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
 		gap("var(--gap-panel)"),
-		marginTop("0.25rem"),
+		marginTop("var(--space-1)"),
 	)
 	ruleMedia("(max-width: 780px)", ".rpta-charts3",
 		gridTemplateColumns("1fr"),
@@ -519,9 +519,9 @@ func registerReportsPolish() {
 	rule(".rpta-chart",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.75rem"),
-		padding("1rem 1.15rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-4) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
 		minWidth("0"),
@@ -533,7 +533,7 @@ func registerReportsPolish() {
 	rule(".rpta-chart-head",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".rpta-chart-head .rpta-subrow",
 		marginTop("0"),
@@ -542,7 +542,7 @@ func registerReportsPolish() {
 		display("flex"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.65rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 		minHeight("1.75rem"),
 	)
@@ -568,7 +568,7 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-chart .rpta-chart-legend",
 		marginTop("auto"),
-		paddingTop("0.45rem"),
+		paddingTop("var(--space-2)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
 	)
 
@@ -576,9 +576,9 @@ func registerReportsPolish() {
 	rule(".rpta-inset-card",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.75rem"),
-		padding("1.05rem 1.2rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-4) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
 		minWidth("0"),
@@ -589,7 +589,7 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-inset-card .rpta-subrow",
 		marginTop("0"),
-		paddingBottom("0.55rem"),
+		paddingBottom("var(--space-2)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 68%, transparent)"),
 		flexWrap("wrap"),
 	)
@@ -602,9 +602,9 @@ func registerReportsPolish() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		padding("0.65rem 1rem"),
+		padding("var(--space-3) var(--space-4)"),
 		border("1px solid color-mix(in srgb, var(--border) 80%, transparent)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 36%, var(--bg-card))"),
@@ -620,20 +620,20 @@ func registerReportsPolish() {
 
 	// Unified table legibility across every report chapter.
 	rule(".rpta-table th",
-		padding("0.5rem 0.7rem"),
+		padding("var(--space-2) var(--space-3)"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
-		borderBottom("1px solid var(--border)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rpta-table td",
-		padding("0.6rem 0.7rem"),
+		padding("var(--space-3) var(--space-3)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
 	)
 	rule(".rpta-table th:first-child, .rpta-table td:first-child",
-		paddingLeft("0.25rem"),
+		paddingLeft("var(--space-1)"),
 	)
 	rule(".rpta-table th:last-child, .rpta-table td:last-child",
-		paddingRight("0.25rem"),
+		paddingRight("var(--space-1)"),
 	)
 	rule(".rpta-table tbody tr:last-child td",
 		borderBottom("0"),
@@ -646,7 +646,7 @@ func registerReportsPolish() {
 	rule(".rpta-vitals",
 		display("grid"),
 		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 		alignItems("stretch"),
 	)
 	ruleMedia("(max-width: 860px)", ".rpta-vitals",
@@ -656,8 +656,8 @@ func registerReportsPolish() {
 		display("flex"),
 		flexDirection("column"),
 		gap("0"),
-		padding("1.05rem 1.2rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-4) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
 		minWidth("0"),
@@ -671,18 +671,18 @@ func registerReportsPolish() {
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.1em"),
 		color("var(--text-dim)"),
-		paddingBottom("0.6rem"),
-		marginBottom("0.3rem"),
-		borderBottom("1px solid var(--border)"),
+		paddingBottom("var(--space-3)"),
+		marginBottom("var(--space-1)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rpta-vital",
-		padding("0.65rem 0"),
-		gap("0.26rem"),
+		padding("var(--space-3) 0"),
+		gap("var(--space-1)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 	)
 	rule(".rpta-vital:last-child",
 		borderBottom("0"),
-		paddingBottom("0.1rem"),
+		paddingBottom("var(--space-1)"),
 	)
 	rule(".rpta-vital-k",
 		fontSize("var(--font-size-xs)"),
@@ -701,7 +701,7 @@ func registerReportsPolish() {
 	rule(".rpta-vital-meter",
 		height("6px"),
 		maxWidth("100%"),
-		margin("0.35rem 0 0.15rem"),
+		margin("var(--space-2) 0 var(--space-1)"),
 		background("color-mix(in srgb, var(--text) 10%, transparent)"),
 	)
 	rule(".rpta-vital-tick",
@@ -712,14 +712,14 @@ func registerReportsPolish() {
 		opacity("0.75"),
 	)
 	rule(".rpta-vitals-basis",
-		margin("0.2rem 0 0"),
+		margin("var(--space-1) 0 0"),
 		fontSize("var(--font-size-xs)"),
 	)
 
 	// --- 01 · What's strong & factor meters ----------------------------------
 	rule(".rpta-fact",
-		padding("0.68rem 0"),
-		gap("1rem"),
+		padding("var(--space-3) 0"),
+		gap("var(--space-4)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
 	)
 	rule(".rpta-fact-bar",
@@ -734,22 +734,22 @@ func registerReportsPolish() {
 		background("color-mix(in srgb, var(--up) 5%, var(--bg-card))"),
 	)
 	rule(".rpta-wins",
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".rpta-win",
-		padding("0.4rem 0.8rem"),
+		padding("var(--space-2) var(--space-3)"),
 		fontSize("var(--font-size-sm)"),
 		background("color-mix(in srgb, var(--up) 10%, var(--bg-card))"),
 	)
 
 	// --- 02 · Money flow: framed Sankey + full-width per-$100 card -----------
 	rule(".rpta-sankey",
-		gap("0.85rem"),
+		gap("var(--space-4)"),
 		overflowX("auto"),
 	)
 	rule(".rpta-sankey .rpta-flow-key",
 		marginTop("0"),
-		paddingTop("0.7rem"),
+		paddingTop("var(--space-3)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 65%, transparent)"),
 	)
 	rule(".rpta-flow-svg text",
@@ -758,13 +758,13 @@ func registerReportsPolish() {
 	rule(".rpta-flow-side",
 		maxWidth("none"),
 		width("100%"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 
 	// --- 04 · Categories reviewed: callout, framed histograms, fold card -----
 	rule(".rpta-narrative",
 		maxWidth("none"),
-		padding("0.85rem 1.1rem"),
+		padding("var(--space-4) var(--space-4)"),
 		border("1px solid color-mix(in srgb, var(--accent) 26%, var(--border))"),
 		borderLeft("3px solid var(--accent)"),
 		borderRadius("var(--radius)"),
@@ -774,7 +774,7 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-hist-card .rpta-hist",
 		marginTop("0"),
-		gap("0.22rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".rpta-hist-card .rpta-hist-scale",
 		fontStyle("normal"),
@@ -783,7 +783,7 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-hist-row",
 		prop("grid-template-columns", "minmax(11rem, 16rem) 1fr 6.75rem 4.75rem 5.5rem"),
-		padding("0.42rem 0.5rem"),
+		padding("var(--space-2) var(--space-2)"),
 		borderRadius("var(--radius-sm)"),
 	)
 	ruleMedia("(max-width: 720px)", ".rpta-hist-row",
@@ -812,24 +812,24 @@ func registerReportsPolish() {
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rpta-tag-note",
-		margin("0.15rem 0 0"),
+		margin("var(--space-1) 0 0"),
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.45"),
 	)
 	rule(".rpta-fold-card",
-		padding("0.75rem 1.1rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 36%, var(--bg-card))"),
 	)
 	rule(".rpta-fold-card > summary",
-		padding("0.15rem 0"),
+		padding("var(--space-1) 0"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".rpta-fold-card[open] > summary",
-		marginBottom("0.75rem"),
-		paddingBottom("0.55rem"),
+		marginBottom("var(--space-3)"),
+		paddingBottom("var(--space-2)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 68%, transparent)"),
 	)
 
@@ -837,14 +837,14 @@ func registerReportsPolish() {
 	rule(".rpta-cols2",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 		alignItems("start"),
 	)
 	ruleMedia("(max-width: 820px)", ".rpta-cols2",
 		gridTemplateColumns("1fr"),
 	)
 	rule(".rpta-col",
-		gap("1rem"),
+		gap("var(--space-4)"),
 	)
 	rule(".rpta-list-card .rows",
 		display("flex"),
@@ -852,7 +852,7 @@ func registerReportsPolish() {
 		gap("0"),
 	)
 	rule(".rpta-list-card .row",
-		padding("0.58rem 0.35rem"),
+		padding("var(--space-2) var(--space-2)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 		borderRadius("var(--radius-sm)"),
 		transition("background-color var(--motion-fast, 120ms) ease"),
@@ -867,14 +867,14 @@ func registerReportsPolish() {
 	// --- 06 · Goal progress: framed goal cards with bold tracks --------------
 	rule(".rpta-goal-rows",
 		marginTop("0"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".rpta-goal-row",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.55rem"),
-		padding("0.95rem 1.15rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-2)"),
+		padding("var(--space-4) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
 		transition("var(--card-transition)"),
@@ -904,21 +904,21 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-bud-row",
 		prop("grid-template-columns", "minmax(11rem, 16rem) minmax(0, 1fr) minmax(8.5rem, 9.5rem)"),
-		gap("1rem"),
-		padding("0.55rem 0.3rem"),
+		gap("var(--space-4)"),
+		padding("var(--space-2) var(--space-1)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 	)
 	ruleMedia("(max-width: 760px)", ".rpta-bud-row",
 		prop("grid-template-columns", "minmax(8rem, 11rem) minmax(0, 1fr) minmax(6.5rem, auto)"),
-		gap("0.65rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".rpta-bud-row:last-child",
 		borderBottom("0"),
 	)
 	rule(".rpta-bud-row.rpta-bud-header",
 		paddingTop("0"),
-		paddingBottom("0.45rem"),
-		borderBottom("1px solid var(--border)"),
+		paddingBottom("var(--space-2)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rpta-bud-name",
 		fontWeight("var(--font-weight-medium)"),
@@ -928,14 +928,14 @@ func registerReportsPolish() {
 	rule(".rpta-bud-cells",
 		display("grid"),
 		gridTemplateColumns("repeat(12, minmax(0, 1fr))"),
-		gap("5px"),
+		gap("var(--space-1)"),
 		width("100%"),
 	)
 	rule(".rpta-bud-cell",
 		maxWidth("none"),
 		width("100%"),
 		height("18px"),
-		borderRadius("4px"),
+		borderRadius("var(--radius-sm)"),
 	)
 	rule(".rpta-bud-mon",
 		height("auto"),
@@ -948,7 +948,7 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-bud-card .rpta-flow-key",
 		marginTop("0"),
-		paddingTop("0.7rem"),
+		paddingTop("var(--space-3)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 65%, transparent)"),
 	)
 
@@ -956,7 +956,7 @@ func registerReportsPolish() {
 	rule(".rpta-watch-grid",
 		display("grid"),
 		gridTemplateColumns("repeat(auto-fit, minmax(22rem, 1fr))"),
-		gap("1rem"),
+		gap("var(--space-4)"),
 		alignItems("stretch"),
 	)
 	rule(".rpta-watch-list",
@@ -965,8 +965,8 @@ func registerReportsPolish() {
 		gap("0"),
 	)
 	rule(".rpta-watch-row",
-		padding("0.58rem 0.25rem"),
-		gap("0.75rem"),
+		padding("var(--space-2) var(--space-1)"),
+		gap("var(--space-3)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 	)
 	rule(".rpta-watch-row:last-child",
@@ -974,7 +974,7 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-watch-delta",
 		fontSize("var(--font-size-xs)"),
-		padding("0.14rem 0.5rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--warn) 14%, transparent)"),
 		border("1px solid color-mix(in srgb, var(--warn) 34%, transparent)"),
@@ -985,9 +985,9 @@ func registerReportsPolish() {
 		textTransform("uppercase"),
 		letterSpacing("0.04em"),
 		color("var(--text-dim)"),
-		padding("0.14rem 0.5rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		background("color-mix(in srgb, var(--bg-elev) 60%, transparent)"),
 		whiteSpace("nowrap"),
 	)
@@ -997,7 +997,7 @@ func registerReportsPolish() {
 
 	// --- 09 · Problem spots: callout banners, compact fee badges, debt drag --
 	rule(".rpta-prob-line",
-		padding("0.75rem 1rem"),
+		padding("var(--space-3) var(--space-4)"),
 		border("1px solid color-mix(in srgb, var(--down) 32%, var(--border))"),
 		borderLeft("3px solid var(--down)"),
 		borderRadius("var(--radius)"),
@@ -1009,7 +1009,7 @@ func registerReportsPolish() {
 	rule(".rpta-cost-title",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 	)
 	rule(".rpta-cost-kind",
@@ -1019,14 +1019,14 @@ func registerReportsPolish() {
 		alignSelf("flex-start"),
 		marginRight("0"),
 		fontSize("var(--font-size-xs)"),
-		padding("0.12rem 0.48rem"),
+		padding("var(--space-1) var(--space-2)"),
 		border("1px solid color-mix(in srgb, var(--down) 34%, transparent)"),
 		borderRadius("var(--radius-pill)"),
 		textTransform("uppercase"),
 	)
 	rule(".rpta-bar-red",
 		height("5px"),
-		marginTop("0.3rem"),
+		marginTop("var(--space-1)"),
 		background("color-mix(in srgb, var(--text) 10%, transparent)"),
 	)
 
@@ -1034,15 +1034,15 @@ func registerReportsPolish() {
 	rule(".rpta-plan",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("0.9rem"),
+		gap("var(--space-4)"),
 		alignItems("stretch"),
 	)
 	ruleMedia("(max-width: 820px)", ".rpta-plan",
 		gridTemplateColumns("1fr"),
 	)
 	rule(".rpta-plan-item",
-		padding("1.05rem 1.15rem"),
-		gap("0.9rem"),
+		padding("var(--space-4) var(--space-4)"),
+		gap("var(--space-4)"),
 		border("1px solid color-mix(in srgb, var(--accent) 28%, var(--border))"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, var(--bg-card))"),
@@ -1060,7 +1060,7 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-plan-body",
 		flex("1 1 auto"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".rpta-plan-action",
 		fontSize("var(--font-size-lg)"),
@@ -1072,14 +1072,14 @@ func registerReportsPolish() {
 	)
 	rule(".rpta-plan-link",
 		marginTop("auto"),
-		paddingTop("0.25rem"),
+		paddingTop("var(--space-1)"),
 		alignSelf("flex-start"),
 	)
 
 	// --- 11–13 · Commitments, Business & tax, Appendix, Methodology ----------
 	rule(".tax-block.rpta-inset-card",
 		marginTop("0"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".tax-block.rpta-inset-card .t-figure",
 		margin("0"),
@@ -1095,7 +1095,7 @@ func registerReportsPolish() {
 		display("grid"),
 		gridTemplateColumns("repeat(4, minmax(0, 1fr))"),
 		gap("var(--gap-item)"),
-		margin("0.15rem 0"),
+		margin("var(--space-1) 0"),
 	)
 	ruleMedia("(max-width: 780px)", ".tax-block.rpta-inset-card .stat-grid",
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
@@ -1104,8 +1104,8 @@ func registerReportsPolish() {
 		gridTemplateColumns("1fr"),
 	)
 	rule(".tax-block.rpta-inset-card .stat",
-		padding("0.8rem 0.95rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("var(--bg-card)"),
 	)
@@ -1114,26 +1114,26 @@ func registerReportsPolish() {
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".tax-table th",
-		padding("0.5rem 0.7rem"),
+		padding("var(--space-2) var(--space-3)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
-		borderBottom("1px solid var(--border)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".tax-table td",
-		padding("0.6rem 0.7rem"),
+		padding("var(--space-3) var(--space-3)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
 		verticalAlign("middle"),
 	)
 	rule(".tax-table th:first-child, .tax-table td:first-child",
-		paddingLeft("0.25rem"),
+		paddingLeft("var(--space-1)"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".tax-table th:last-child, .tax-table td:last-child",
-		paddingRight("0.25rem"),
+		paddingRight("var(--space-1)"),
 	)
 	rule(".tax-table tbody tr:last-child td",
 		borderBottom("0"),
@@ -1150,22 +1150,22 @@ func registerReportsPolish() {
 		whiteSpace("nowrap"),
 	)
 	rule(".tax-inputs",
-		margin("0.15rem 0"),
-		gap("0.85rem"),
+		margin("var(--space-1) 0"),
+		gap("var(--space-4)"),
 	)
 	rule(".rpta-appendix-fold",
-		padding("0.75rem 1.1rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 		background("color-mix(in srgb, var(--bg-elev) 36%, var(--bg-card))"),
 	)
 	rule(".rpta-appendix-fold > summary",
-		padding("0.1rem 0"),
+		padding("var(--space-1) 0"),
 		color("var(--text)"),
 	)
 	rule(".rpta-method",
-		marginTop("1rem"),
-		paddingTop("0.75rem"),
+		marginTop("var(--space-4)"),
+		paddingTop("var(--space-3)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 65%, transparent)"),
 	)
 	rule(".rpta-method-sum",

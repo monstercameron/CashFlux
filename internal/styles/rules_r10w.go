@@ -8,7 +8,7 @@ func registerR10W() {
 		color("var(--text-dim)"),
 	)
 	rule(".txn-cat-choose",
-		padding("0 .25rem"),
+		padding("0 var(--space-1)"),
 		border("0"),
 		background("transparent"),
 		color("var(--text-dim)"),
@@ -23,7 +23,7 @@ func registerR10W() {
 		textDecoration("underline"),
 	)
 	rule(".txn-catsuggest + .txn-cat-choose",
-		marginLeft("-.2rem"),
+		marginLeft("calc(var(--space-1) * -1)"),
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".add-submenu-wrap",
@@ -38,9 +38,9 @@ func registerR10W() {
 		maxWidth("min(320px, calc(100vw - 16px))"),
 		maxHeight("calc(100vh - 16px)"),
 		overflowY("auto"),
-		padding(".35rem"),
-		border("1px solid var(--border)"),
-		borderRadius(".65rem"),
+		padding("var(--space-2)"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 		boxShadow("0 8px 24px rgba(0,0,0,.18)"),
 	)

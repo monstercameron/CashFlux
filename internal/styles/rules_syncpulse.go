@@ -22,13 +22,13 @@ func registerSyncPulse() {
 	rule(".sync-pulse",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.25rem"),
-		padding("0.25rem"),
+		gap("var(--space-1)"),
+		padding("var(--space-1)"),
 		border("0"),
 		background("transparent"),
 		color("var(--text-faint)"),
 		cursor("pointer"),
-		borderRadius("var(--radius-sm, 6px)"),
+		borderRadius("var(--radius-sm)"),
 		// Colour only — never size or position. A status indicator that reflows the
 		// top bar makes every sync a small distraction.
 		transition("color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard)"),

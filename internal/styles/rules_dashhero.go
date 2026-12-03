@@ -17,7 +17,7 @@ func registerDashHeroSurface() {
 		fontSize("var(--font-size-xl)"),
 	)
 	rule(".home-hero-top",
-		marginBottom("0.5rem"),
+		marginBottom("var(--space-2)"),
 	)
 
 	// Let the sparkline READ as a living headline that fills the row beside the number
@@ -25,7 +25,7 @@ func registerDashHeroSurface() {
 	// flex:1 auto makes the chart grow from the figure to the card edge — no void.
 	rule(".home-hero-main",
 		justifyContent("flex-start"),
-		gap("2.25rem"),
+		gap("var(--space-6)"),
 	)
 	rule(".home-hero-spark",
 		flex("1 1 auto"),
@@ -36,17 +36,17 @@ func registerDashHeroSurface() {
 	// Tighten the vertical stack so the hero stops pushing "Needs attention" (the
 	// actionable content) down the page.
 	rule(".home-hero-stats",
-		marginTop("1rem"),
-		paddingTop("0.85rem"),
+		marginTop("var(--space-4)"),
+		paddingTop("var(--space-4)"),
 	)
 	rule(".home-hero-actions",
-		marginTop("0.9rem"),
+		marginTop("var(--space-4)"),
 	)
 
 	// Demote the disabled daily-quote opt-in: drop the divider band and the top padding
 	// so it reads as a quiet appendix under the actions, not a full section of its own.
 	rule(".home-hero-quote--off",
-		marginTop("0.65rem"),
+		marginTop("var(--space-3)"),
 		paddingTop("0"),
 		borderTop("0"),
 	)
@@ -75,7 +75,7 @@ func registerDashHeroSurface() {
 		gridColumn("1 / -1"),
 		display("grid"),
 		gridTemplateColumns("repeat(4, 1fr)"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".dash-skel-tile",
 		minHeight("128px"),

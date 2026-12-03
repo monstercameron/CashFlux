@@ -15,7 +15,7 @@ func registerRailSearch() {
 		position("relative"),
 		display("flex"),
 		alignItems("center"),
-		padding("0.35rem 0.5rem 0.5rem"),
+		padding("var(--space-2) var(--space-2) var(--space-2)"),
 	)
 	rule(".railsearch-icon",
 		position("absolute"),
@@ -35,10 +35,10 @@ func registerRailSearch() {
 	rule(".railsearch-input",
 		width("100%"),
 		height("2rem"),
-		paddingLeft("1.75rem"),
-		paddingRight("1.75rem"),
+		paddingLeft("var(--space-5)"),
+		paddingRight("var(--space-5)"),
 		border("1px solid transparent"),
-		borderRadius("8px"),
+		borderRadius("var(--radius-md)"),
 		background("transparent"),
 		color("var(--text)"),
 		fontSize("var(--font-size-sm)"),
@@ -67,13 +67,13 @@ func registerRailSearch() {
 	)
 	rule(".railsearch-clear:hover", color("var(--text)"))
 	rule(".railsearch-empty",
-		padding("0.5rem 0.25rem 0.75rem"),
+		padding("var(--space-2) var(--space-1) var(--space-3)"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 	)
 	rule(".railsearch-empty-hint",
-		marginTop("0.15rem"),
+		marginTop("var(--space-1)"),
 		color("var(--text-faint)"),
 	)
 	// The rail collapses to an icon strip; the filter is not rendered there at all,

@@ -33,16 +33,16 @@ func registerAnnualGridFit() {
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".budget-annualgrid-table thead th",
-		padding("0.4rem 0.4rem"),
+		padding("var(--space-2) var(--space-2)"),
 	)
 	rule(".budget-annualgrid-td",
-		padding("0.25rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 	)
 	rule(".budget-annualgrid-rowhead",
-		padding("0.35rem 0.5rem"),
+		padding("var(--space-2) var(--space-2)"),
 	)
 	rule(".budget-annualgrid-table tfoot td, .budget-annualgrid-table tfoot th",
-		padding("0.4rem 0.4rem"),
+		padding("var(--space-2) var(--space-2)"),
 	)
 
 	// --- 2. top scroll cue --------------------------------------------------------
@@ -54,8 +54,8 @@ func registerAnnualGridFit() {
 		display("flex"),
 		justifyContent("flex-end"),
 		alignItems("center"),
-		gap("0.3rem"),
-		marginTop("-0.15rem"),
+		gap("var(--space-1)"),
+		marginTop("calc(var(--space-1) * -1)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		fontWeight("var(--font-weight-semibold)"),

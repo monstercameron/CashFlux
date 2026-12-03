@@ -13,7 +13,7 @@ func registerR5E() {
 	rule(".txn-shared-row",
 		display("grid"),
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
-		gap("0.7rem 0.9rem"),
+		gap("var(--space-3) var(--space-4)"),
 		alignItems("start"),
 		gridColumn("1 / -1"),
 	)
@@ -39,8 +39,8 @@ func registerR5E() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
-		marginBottom("0.35rem"),
+		gap("var(--space-3)"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".txn-edit-category-label .t-caption",
 		margin("0"),
@@ -50,9 +50,9 @@ func registerR5E() {
 		alignItems("center"),
 		justifyContent("center"),
 		minHeight("2rem"),
-		padding("0.3rem 0.65rem"),
+		padding("var(--space-1) var(--space-3)"),
 		border("1px solid color-mix(in srgb, var(--accent) 55%, var(--border))"),
-		borderRadius("var(--radius-sm, 6px)"),
+		borderRadius("var(--radius-sm)"),
 		background("color-mix(in srgb, var(--accent) 9%, transparent)"),
 		color("var(--accent)"),
 		fontSize("var(--font-size-xs)"),
@@ -86,9 +86,9 @@ func registerR5E() {
 	)
 	rule(".txn-edit-delete",
 		minHeight("2.25rem"),
-		padding("0.3rem 0.55rem"),
+		padding("var(--space-1) var(--space-2)"),
 		color("var(--money-negative)"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		transition("background-color 120ms ease, color 120ms ease, border-color 120ms ease"),
 	)
 	rule(".txn-edit-delete:hover",

@@ -103,9 +103,9 @@ func showProtectedStorageGate(cause error, onReady func()) {
 	gate.Call("setAttribute", "role", "dialog")
 	gate.Call("setAttribute", "aria-modal", "true")
 	gate.Call("setAttribute", "aria-labelledby", "cf-protected-title")
-	gate.Get("style").Set("cssText", "position:fixed;inset:0;z-index:var(--z-lock, 9500);display:grid;place-items:center;background:var(--bg,#111);color:var(--text,#f4f4f5);padding:1rem;")
+	gate.Get("style").Set("cssText", "position:fixed;inset:0;z-index:var(--z-lock, 9500);display:grid;place-items:center;background:var(--bg,#111);color:var(--text,#f4f4f5);padding:var(--space-4);")
 	card := doc.Call("createElement", "div")
-	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:1rem;width:min(90vw,380px);padding:1.5rem;background:var(--bg-elev,#1a1a1d);border:1px solid var(--border,#444);border-radius:12px;")
+	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:var(--space-4);width:min(90vw,380px);padding:var(--space-5);background:var(--bg-elev,#1a1a1d);border:1px solid var(--border,#444);border-radius:var(--radius-lg);")
 	gate.Call("appendChild", card)
 	add := func(tag, id, text string) js.Value {
 		e := doc.Call("createElement", tag)
@@ -362,20 +362,20 @@ func buildAppLockSetup(doc js.Value) {
 	ov.Set("id", appLockSetupID)
 	ov.Get("style").Set("cssText", "position:fixed;inset:0;z-index:var(--z-modal);display:grid;place-items:center;background:rgba(0,0,0,0.6);")
 
-	const inputStyle = "width:100%;box-sizing:border-box;padding:0.55rem 0.7rem;background:var(--bg-elev,#1a1a1d);border:1px solid var(--border,#2a2a2c);border-radius:8px;color:inherit;font:inherit;"
+	const inputStyle = "width:100%;box-sizing:border-box;padding:var(--space-2) var(--space-3);background:var(--bg-elev,#1a1a1d);border:1px solid var(--border,#2a2a2c);border-radius:var(--radius-md);color:inherit;font:inherit;"
 	card := doc.Call("createElement", "div")
-	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:0.7rem;width:min(90vw,340px);padding:1.2rem;background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,0.5);")
+	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:var(--space-3);width:min(90vw,340px);padding:var(--space-4);background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:var(--radius-lg);box-shadow:0 12px 40px rgba(0,0,0,0.5);")
 	card.Set("innerHTML",
 		`<div style="font-size:var(--font-size-lg);font-weight:var(--font-weight-semibold);">`+escT("applock.setTitle")+`</div>`+
 			`<input id="cf-al-pass" type="password" inputmode="numeric" aria-label="`+escT("applock.passcode")+`" placeholder="`+escT("applock.passcode")+`" style="`+inputStyle+`">`+
 			`<input id="cf-al-confirm" type="password" inputmode="numeric" aria-label="`+escT("applock.confirm")+`" placeholder="`+escT("applock.confirm")+`" style="`+inputStyle+`">`+
-			`<label style="font-size:var(--font-size-sm);opacity:0.85;display:flex;flex-direction:column;gap:0.3rem;">`+escT("applock.autoLabel")+
+			`<label style="font-size:var(--font-size-sm);opacity:0.85;display:flex;flex-direction:column;gap:var(--space-1);">`+escT("applock.autoLabel")+
 			`<input id="cf-al-mins" type="number" min="0" value="0" style="`+inputStyle+`"></label>`+
 			`<input id="cf-al-hint" type="text" aria-label="`+escT("applock.hintLabel")+`" placeholder="`+escT("applock.hintPlaceholder")+`" style="`+inputStyle+`">`+
 			`<div id="cf-al-err" style="color:var(--danger,#d8716f);font-size:var(--font-size-sm);min-height:1em;"></div>`+
-			`<div style="display:flex;gap:0.5rem;justify-content:flex-end;">`+
-			`<button id="cf-al-cancel" type="button" style="padding:0.5rem 0.9rem;border-radius:8px;border:1px solid var(--border,#2a2a2c);background:transparent;color:inherit;cursor:pointer;">`+escT("action.cancel")+`</button>`+
-			`<button id="cf-al-ok" type="button" style="padding:0.5rem 0.9rem;border-radius:8px;border:0;background:var(--accent,#2e8b57);color:#052e13;font-weight:var(--font-weight-semibold);cursor:pointer;">`+escT("applock.enable")+`</button>`+
+			`<div style="display:flex;gap:var(--space-2);justify-content:flex-end;">`+
+			`<button id="cf-al-cancel" type="button" style="padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);border:1px solid var(--border,#2a2a2c);background:transparent;color:inherit;cursor:pointer;">`+escT("action.cancel")+`</button>`+
+			`<button id="cf-al-ok" type="button" style="padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);border:0;background:var(--accent,#2e8b57);color:#052e13;font-weight:var(--font-weight-semibold);cursor:pointer;">`+escT("applock.enable")+`</button>`+
 			`</div>`)
 	ov.Call("appendChild", card)
 	doc.Get("body").Call("appendChild", ov)

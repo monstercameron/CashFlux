@@ -11,7 +11,7 @@ func registerBud3() {
 		minHeight("5px"),
 		position("relative"),
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-pill)"),
 		overflow("visible"),
 	)
@@ -23,8 +23,8 @@ func registerBud3() {
 		position("relative"),
 		display("flex"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
-		marginTop("0.45rem"),
+		gap("var(--space-3)"),
+		marginTop("var(--space-2)"),
 		padding("0"),
 		height("auto"),
 		background("var(--bg-card)"),
@@ -38,7 +38,7 @@ func registerBud3() {
 	rule(".budget-limit-btn",
 		minWidth("24px"),
 		minHeight("24px"),
-		padding("0.1rem 0.25rem"),
+		padding("var(--space-1) var(--space-1)"),
 		borderRadius("var(--radius-sm)"),
 		background("var(--bg-card)"),
 		color("var(--text)"),
@@ -49,10 +49,10 @@ func registerBud3() {
 		display("flex"),
 		alignItems("end"),
 		flexWrap("wrap"),
-		gap("0.5rem 0.75rem"),
-		marginTop("0.55rem"),
-		padding("0.55rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-2) var(--space-3)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-card)"),
 		color("var(--text)"),
@@ -60,14 +60,14 @@ func registerBud3() {
 	rule(".budget-limit-editor-cap, .budget-limit-editor-base",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text)"),
 	)
 	rule(".budget-limit-editor-base > span",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".budget-limit-editor .budget-limit-input", width("7rem"))
 	rule(".budget-limit-editor button", minHeight("24px"), minWidth("24px"))
@@ -84,7 +84,7 @@ func registerBud3() {
 	)
 	rule(".budget-limit-edit-values",
 		display("flex"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".budget-strip-label",
 		fontSize("var(--font-size-md)"),
@@ -111,7 +111,7 @@ func registerBud3() {
 	)
 	rule(".budget-crow-chip",
 		minHeight("24px"),
-		padding("0.2rem 0.45rem"),
+		padding("var(--space-1) var(--space-2)"),
 		color("var(--text)"),
 		background("var(--bg-elev)"),
 	)
@@ -122,7 +122,7 @@ func registerBud3() {
 		alignItems("center"),
 		justifyContent("center"),
 		borderRadius("var(--radius-pill)"),
-		padding("0 0.4rem"),
+		padding("0 var(--space-2)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		fontSize("var(--font-size-xs)"),
@@ -131,14 +131,14 @@ func registerBud3() {
 	rule(".budget-pace-legend",
 		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
-		marginTop("0.35rem"),
+		marginTop("var(--space-2)"),
 	)
 	// The compact layout retains the amount, remaining/over text, and status at all
 	// widths; the secondary meter drops out when it cannot carry useful information.
 	ruleContentMax(860-railCollapsedPx, ".budget-crow",
 		gridTemplateColumns("minmax(0, 1fr) minmax(6.5rem, auto) auto"),
 		prop("grid-template-areas", `"name amount actions" "left status status"`),
-		rowGap("0.15rem"),
+		rowGap("var(--space-1)"),
 	)
 	ruleContentMax(860-railCollapsedPx, ".budget-crow-head", gridArea("name"))
 	ruleContentMax(860-railCollapsedPx, ".budget-crow-bar", gridColumn("1 / -1"), display("block"), width("100%"), minWidth("0"))

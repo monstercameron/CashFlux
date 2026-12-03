@@ -25,8 +25,8 @@ func ImportPanelFrame(_ struct{}) ui.Node {
 func (c *documentsController) renderFrame() ui.Node {
 	c.pinnedFooter = true
 	return Div(Style(map[string]string{"display": "flex", "flex-direction": "column", "height": "100%", "min-height": "0"}), Attr("data-testid", "import-frame"),
-		Div(Style(map[string]string{"padding": "16px 24px", "border-bottom": "1px solid var(--border)"}), importProgress(c.progressStep())),
-		Div(Style(map[string]string{"flex": "1 1 auto", "min-height": "0", "overflow-y": "auto", "padding": "24px"}), c.renderPanel()),
+		Div(Style(map[string]string{"padding": "var(--space-4) var(--space-5)", "border-bottom": "var(--border-hairline)"}), importProgress(c.progressStep())),
+		Div(Style(map[string]string{"flex": "1 1 auto", "min-height": "0", "overflow-y": "auto", "padding": "var(--space-5)"}), c.renderPanel()),
 		ui.CreateElement(importModalFooter, c),
 	)
 }

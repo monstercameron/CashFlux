@@ -20,9 +20,9 @@ func registerUxbatch3() {
 	// --- Task #16: compact legend on the collapsed goal card -----------------------
 	// Tighter than the expanded legend (no reassurance note), sitting right under the bar.
 	rule(".bento-goals .goal-legend-compact",
-		margin("0.35rem 0 0.15rem"),
+		margin("var(--space-2) 0 var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
-		gap("0.15rem 0.8rem"),
+		gap("var(--space-1) var(--space-3)"),
 	)
 
 	// The legend "saved" swatch samples the bar's ACTUAL saved-segment color: a
@@ -55,7 +55,7 @@ func registerUxbatch3() {
 		borderRadius("var(--radius-pill)"),
 		overflow("visible"),
 		background(track),
-		margin("0.5rem 0 0.35rem"),
+		margin("var(--space-2) 0 var(--space-2)"),
 	)
 	rule(".hlt-meter-fill",
 		position("absolute"),
@@ -81,8 +81,8 @@ func registerUxbatch3() {
 		top("-2px"),
 		width("2px"),
 		height("12px"),
-		marginLeft("-1px"),
-		borderRadius("1px"),
+		marginLeft("calc(var(--space-1) * -1)"),
+		borderRadius("var(--radius-sm)"),
 		background("var(--text)"),
 		opacity("0.55"),
 	)

@@ -36,7 +36,7 @@ func registerUxbatch5() {
 	ruleContentMax(1280-railCollapsedPx, ".rpta-index",
 		prop("-webkit-mask-image", "linear-gradient(to right, #000 calc(100% - 2rem), transparent)"),
 		prop("mask-image", "linear-gradient(to right, #000 calc(100% - 2rem), transparent)"),
-		prop("padding-right", "2rem"),
+		prop("padding-right", "var(--space-6)"),
 	)
 
 	// ── #5 Spending-digest select — width consistency with quiet hours ────────
@@ -47,7 +47,7 @@ func registerUxbatch5() {
 	// treatment so the three controls line up as one.
 	rule("[data-testid=\"settings-digest-cadence\"] .toggle-row",
 		prop("justify-content", "flex-start"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule("[data-testid=\"settings-digest-cadence\"] .toggle-row > span",
 		prop("flex", "none"),

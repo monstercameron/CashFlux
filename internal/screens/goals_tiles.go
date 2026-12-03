@@ -667,7 +667,7 @@ func fundScopeNote(v goalView) ui.Node {
 		return Fragment()
 	}
 	return P(css.Class("budget-sub"), Attr("data-testid", "goal-headline-scope"),
-		Style(map[string]string{"margin": "0.35rem 0 0"}),
+		Style(map[string]string{"margin": "var(--space-2) 0 0"}),
 		uistate.T("goals.headlineScope", fmtMoney(v.FundTargetTotal)),
 		If(len(v.FundExcludedCurrencies) > 0, Span(Attr("data-testid", "goal-funds-excluded"),
 			uistate.T("goals.fundExcludedCurrencies", strings.Join(v.FundExcludedCurrencies, ", ")))))

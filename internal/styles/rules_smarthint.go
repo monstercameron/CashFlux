@@ -14,11 +14,11 @@ func registerSmartRowHint() {
 	rule(".smart-rowhint",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("0.5rem"),
-		marginTop("0.4rem"),
-		padding("0.4rem 0.55rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2) var(--space-2)"),
 		borderLeft("2px solid color-mix(in srgb, var(--accent) 55%, transparent)"),
-		borderRadius("0 var(--radius-sm, 6px) var(--radius-sm, 6px) 0"),
+		borderRadius("0 var(--radius-sm) var(--radius-sm) 0"),
 		background("color-mix(in srgb, var(--accent) 7%, transparent)"),
 		fontSize("var(--font-size-sm)"),
 		lineHeight("1.4"),
@@ -38,7 +38,7 @@ func registerSmartRowHint() {
 		overflowWrap("anywhere"),
 	)
 	rule(".smart-rowhint-detail",
-		marginTop("0.1rem"),
+		marginTop("var(--space-1)"),
 		overflowWrap("anywhere"),
 	)
 	// The action sits at the end of the line and stays on one line: these labels
@@ -74,11 +74,11 @@ func registerSmartRowHint() {
 	rule(".txn-flag",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		flexShrink("0"),
-		padding("0.05rem 0.35rem"),
+		padding("var(--space-1) var(--space-2)"),
 		border("1px solid color-mix(in srgb, var(--warn, var(--danger)) 45%, transparent)"),
-		borderRadius("var(--radius-sm, 6px)"),
+		borderRadius("var(--radius-sm)"),
 		background("color-mix(in srgb, var(--warn, var(--danger)) 10%, transparent)"),
 		color("var(--warn, var(--danger))"),
 		fontSize("var(--font-size-xs)"),
@@ -103,7 +103,7 @@ func registerSmartRowHint() {
 	)
 	rule(".txn-spike-evidence",
 		display("grid"),
-		gap(".75rem"),
+		gap("var(--space-3)"),
 		maxWidth("22rem"),
 		fontSize("var(--font-size-md)"),
 		lineHeight("1.5"),
@@ -114,12 +114,12 @@ func registerSmartRowHint() {
 	)
 	rule(".txn-spike-evidence-facts",
 		margin("0"),
-		paddingLeft("1.25rem"),
+		paddingLeft("var(--space-5)"),
 		listStyle("disc"),
 		color("var(--text-dim)"),
 	)
 	rule(".txn-spike-evidence-facts li + li",
-		marginTop(".4rem"),
+		marginTop("var(--space-2)"),
 	)
 
 	// --- SM-5 / SM-11 / SM-16: an entity's findings, stated inline on its row ---
@@ -128,8 +128,8 @@ func registerSmartRowHint() {
 	rule(".smart-rowinsights",
 		display("flex"),
 		flexDirection("column"),
-		marginTop("0.35rem"),
-		paddingTop("0.35rem"),
+		marginTop("var(--space-2)"),
+		paddingTop("var(--space-2)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 	)
 	// The shared explain affordance sits under whatever it explains, indented so it
@@ -137,9 +137,9 @@ func registerSmartRowHint() {
 	rule(".smart-explain",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		alignItems("flex-start"),
-		paddingLeft("0.5rem"),
+		paddingLeft("var(--space-2)"),
 	)
 	rule(".smart-explain-answer",
 		margin("0"),
@@ -152,13 +152,13 @@ func registerSmartRowHint() {
 	// detail affordances look the same. Each charge is listed as a name and meta pair, with
 	// its track action pinned to the right.
 	rule(".acct-recur",
-		marginTop("0.35rem"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".acct-recur-list",
 		display("flex"),
 		flexDirection("column"),
-		marginTop("0.35rem"),
-		border("1px solid var(--border)"),
+		marginTop("var(--space-2)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		overflow("hidden"),
 	)
@@ -174,13 +174,13 @@ func registerSmartRowHint() {
 	rule(".budget-whyover",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
-		marginBottom("0.5rem"),
+		gap("var(--space-2)"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".budget-whyover-row",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".budget-whyover-text",
 		color("var(--text)"),
@@ -192,7 +192,7 @@ func registerSmartRowHint() {
 	// above it: same size, quieter colour, indented to the sentence's text column.
 	rule(".budget-whyover-ai",
 		margin("0"),
-		paddingLeft("1.15rem"),
+		paddingLeft("var(--space-4)"),
 		color("var(--text-dim)"),
 		overflowWrap("anywhere"),
 	)

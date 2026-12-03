@@ -21,14 +21,14 @@ func registerSystemSurface() {
 		prop("max-width", "62ch"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	// The setup checklist's step rows: tick column + label.
 	rule(".sys-step",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.6rem"),
-		prop("padding", "0.3rem 0"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-1) 0"),
 	)
 	rule(".sys-step-mark",
 		prop("width", "1.25rem"),
@@ -41,7 +41,7 @@ func registerSystemSurface() {
 		prop("top", "0"),
 		prop("z-index", "5"),
 		prop("background", "var(--bg-card)"),
-		prop("padding-top", "0.25rem"),
+		prop("padding-top", "var(--space-1)"),
 	)
 	// The routed /settings page hosts the same form in the content column: a
 	// readable form measure, and the strip re-sticks BELOW the page's sticky
@@ -52,7 +52,7 @@ func registerSystemSurface() {
 	rule(".settings-page",
 		prop("max-width", "72rem"),
 		prop("margin", "0 auto"),
-		prop("padding-bottom", "1.5rem"),
+		prop("padding-bottom", "var(--space-5)"),
 	)
 	rule(".settings-page .set-tab-strip",
 		prop("top", "3.5rem"),
@@ -67,11 +67,11 @@ func registerSystemSurface() {
 	rule(".rail-foot-info",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.6rem"),
-		prop("margin-top", "0.85rem"),
-		prop("padding-top", "0.8rem"),
-		prop("padding-bottom", "0.5rem"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("gap", "var(--space-3)"),
+		prop("margin-top", "var(--space-4)"),
+		prop("padding-top", "var(--space-3)"),
+		prop("padding-bottom", "var(--space-2)"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	// Collapsed rail: hide the whole footer block as a unit (the old per-element
 	// hide rules targeted direct span/a children this wrapper now nests).
@@ -81,7 +81,7 @@ func registerSystemSurface() {
 	rule(".rail-foot-hh",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".rail-foot-hh-name",
 		prop("font-family", "var(--font-serif)"),
@@ -100,21 +100,21 @@ func registerSystemSurface() {
 	rule(".rail-foot-privacy",
 		prop("display", "flex"),
 		prop("align-items", "flex-start"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.4"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".rail-foot-privacy svg",
 		prop("color", "var(--text-faint)"),
-		prop("margin-top", "0.12rem"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	// Meta row: About & privacy pinned left, version pinned right, on one baseline.
 	rule(".rail-foot-meta",
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".rail-foot-about",
 		prop("font-size", "var(--font-size-xs)"),
@@ -144,12 +144,12 @@ func registerSystemSurface() {
 		prop("width", "100%"),
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem"),
-		prop("padding", "0.45rem 0.6rem"),
-		prop("margin", "0.35rem 0.5rem 0"),
+		prop("gap", "var(--space-2)"),
+		prop("padding", "var(--space-2) var(--space-3)"),
+		prop("margin", "var(--space-2) var(--space-2) 0"),
 		prop("width", "calc(100% - 1rem)"),
 		prop("border", "0"),
-		prop("border-radius", "8px"),
+		prop("border-radius", "var(--radius-md)"),
 		prop("background", "transparent"),
 		prop("cursor", "pointer"),
 		prop("text-align", "left"),

@@ -9,7 +9,7 @@ func registerR4Surface() {
 	// removing ~20px of dead space at the top of every surface-page tile. The body picks
 	// up a small top padding so its content isn't flush against the tile's top border.
 	rule(".wbody.wbody-nohead",
-		paddingTop("0.7rem"),
+		paddingTop("var(--space-3)"),
 	)
 
 	// Over-income warning chip on the Budgets summary — the one budget-basis state worth
@@ -18,8 +18,8 @@ func registerR4Surface() {
 	rule(".budget-overincome-chip",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
-		padding("0.15rem 0.55rem"),
+		gap("var(--space-1)"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		border("1px solid color-mix(in srgb, #ef4444 45%, var(--border))"),
 		background("color-mix(in srgb, #ef4444 14%, transparent)"),
@@ -34,8 +34,8 @@ func registerR4Surface() {
 	rule(".budget-drivers",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.2rem"),
-		marginTop("0.1rem"),
+		gap("var(--space-1)"),
+		marginTop("var(--space-1)"),
 	)
 	// The toggle sits in a stack of static captions, so it needs to read as a CONTROL,
 	// not another sentence: accent text with a persistent underline (offset), turning
@@ -46,7 +46,7 @@ func registerR4Surface() {
 		cursor("pointer"),
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.2rem"),
+		gap("var(--space-1)"),
 		alignSelf("flex-start"),
 		padding("0"),
 		border("none"),
@@ -72,8 +72,8 @@ func registerR4Surface() {
 	rule(".budget-drivers-list",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.1rem"),
-		marginTop("0.1rem"),
+		gap("var(--space-1)"),
+		marginTop("var(--space-1)"),
 	)
 	rule(".budget-driver-row",
 		appearance("none"),
@@ -82,9 +82,9 @@ func registerR4Surface() {
 		textAlign("left"),
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		width("100%"),
-		padding("0.22rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 		border("none"),
 		borderRadius("var(--radius-md)"),
 		background("transparent"),
@@ -108,9 +108,9 @@ func registerR4Surface() {
 		textTransform("uppercase"),
 		letterSpacing("0.05em"),
 		color("var(--text-dim)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-pill)"),
-		padding("0.02rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 	)
 	rule(".budget-driver-amt",
 		flex("none"),
@@ -121,7 +121,7 @@ func registerR4Surface() {
 	rule(".budget-drivers-empty",
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-sm)"),
-		margin("0.15rem 0 0"),
+		margin("var(--space-1) 0 0"),
 	)
 
 	// Deep-link flash: when a notification jumps to the exact account/budget it's
@@ -132,7 +132,7 @@ func registerR4Surface() {
 	rule(".deeplink-flash",
 		position("relative"),
 		zIndex("2"),
-		borderRadius("var(--radius-xl)"),
+		borderRadius("var(--radius-lg)"),
 		prop("scroll-margin-top", "96px"),
 		animation("deeplink-pulse 0.9s var(--ease-exit)"),
 	)
@@ -167,12 +167,12 @@ func registerR4Surface() {
 		cursor("pointer"),
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.25rem"),
-		padding("0.05rem 0.5rem"),
+		gap("var(--space-1)"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		background("transparent"),
 		transition("border-color .12s ease, background .12s ease"),
 	)
@@ -205,10 +205,10 @@ func registerR4Surface() {
 		overflow("hidden"),
 		display("flex"),
 		flexDirection("column"),
-		gap("0.75rem"),
-		padding("1.05rem 1.15rem"),
-		marginBottom("0.9rem"),
-		borderRadius("16px"),
+		gap("var(--space-3)"),
+		padding("var(--space-4) var(--space-4)"),
+		marginBottom("var(--space-4)"),
+		borderRadius("var(--radius-lg)"),
 		border("1px solid color-mix(in srgb, var(--accent) 40%, var(--border))"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--bg-card)) 0%, var(--bg-card) 60%)"),
 	)
@@ -224,7 +224,7 @@ func registerR4Surface() {
 	rule(".wins-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".wins-head-icon",
 		width("1.35rem"),
@@ -244,12 +244,12 @@ func registerR4Surface() {
 	rule(".wins-list",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.55rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".wins-row",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".wins-row-icon",
 		display("inline-flex"),
@@ -269,7 +269,7 @@ func registerR4Surface() {
 	rule(".wins-row-title",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		fontWeight("var(--font-weight-semibold)"),
 		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
@@ -277,7 +277,7 @@ func registerR4Surface() {
 	rule(".wins-row-msg",
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
-		marginTop("0.05rem"),
+		marginTop("var(--space-1)"),
 	)
 	rule(".wins-new",
 		fontSize("var(--font-size-xs)"),
@@ -287,7 +287,7 @@ func registerR4Surface() {
 		color("var(--accent)"),
 		border("1px solid color-mix(in srgb, var(--accent) 50%, var(--border))"),
 		borderRadius("var(--radius-pill)"),
-		padding("0.02rem 0.35rem"),
+		padding("var(--space-1) var(--space-2)"),
 	)
 
 	// (Confetti removed — v1.2.3 motion spec §1: no confetti or playful physics
@@ -332,15 +332,15 @@ func registerR4Surface() {
 	rule(".budget-metrics",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("1.75rem"),
-		marginTop("0.6rem"),
-		paddingTop("0.6rem"),
+		gap("var(--space-5)"),
+		marginTop("var(--space-3)"),
+		paddingTop("var(--space-3)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
 	)
 	rule(".budget-metric",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.1rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 	)
 	rule(".budget-metric-label",
@@ -368,7 +368,7 @@ func registerR4Surface() {
 		position("relative"),
 		display("flex"),
 		alignItems("center"),
-		marginBottom("0.75rem"),
+		marginBottom("var(--space-3)"),
 	)
 	rule(".budget-search-icon",
 		position("absolute"),
@@ -378,10 +378,10 @@ func registerR4Surface() {
 	)
 	rule(".budget-search-input",
 		width("100%"),
-		paddingLeft("2rem"),
+		paddingLeft("var(--space-6)"),
 	)
 	rule(".budget-search-empty",
-		padding("0.75rem 0.25rem"),
+		padding("var(--space-3) var(--space-1)"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-md)"),
 	)
@@ -412,7 +412,7 @@ func registerR4Surface() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".budget-tag-line-label",
 		color("var(--text-faint)"),
@@ -420,7 +420,7 @@ func registerR4Surface() {
 	rule(".budget-tag-chip",
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1"),
-		padding("0.15rem 0.45rem"),
+		padding("var(--space-1) var(--space-2)"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--accent) 14%, transparent)"),
 		color("var(--text-dim)"),
@@ -436,13 +436,13 @@ func registerR4Surface() {
 	)
 	// A checked/also tag can push the meta; keep the also-note after it.
 	rule(".budgetcat-row .budgetcat-meta + .budgetcat-also",
-		marginLeft("0.5rem"),
+		marginLeft("var(--space-2)"),
 	)
 	// The tracked-categories/tags editor: two labelled sections (Categories, Tags).
 	rule(".budgettrack-section",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".budgettrack-head",
 		fontSize("var(--font-size-xs)"),
@@ -462,9 +462,9 @@ func registerR4Surface() {
 	rule(".budgettag-add",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		width("100%"),
-		padding("0.45rem 0.5rem"),
+		padding("var(--space-2) var(--space-2)"),
 		borderRadius("var(--radius-lg)"),
 		border("1px dashed var(--border-strong)"),
 		background("transparent"),
@@ -481,15 +481,15 @@ func registerR4Surface() {
 	rule(".budget-pie",
 		display("flex"),
 		alignItems("center"),
-		gap("1.1rem"),
-		margin("0.5rem 0 0.15rem"),
+		gap("var(--space-4)"),
+		margin("var(--space-2) 0 var(--space-1)"),
 	)
 	// Below the bar, a flex row: the status/metrics/actions stack on the left, and — when the
 	// budget has a note — the note in a right-hand column (filling the otherwise-empty space).
 	rule(".budget-lower",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("1.5rem"),
+		gap("var(--space-5)"),
 	)
 	rule(".budget-lower-main",
 		flex("1 1 auto"),
@@ -501,7 +501,7 @@ func registerR4Surface() {
 		flex("0 0 clamp(220px, 32%, 360px)"),
 		display("flex"),
 		flexDirection("column"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".budget-side-col .budget-notes",
 		width("100%"),
@@ -519,9 +519,9 @@ func registerR4Surface() {
 	rule(".budget-todos",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
-		padding("0.5rem 0.55rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-1)"),
+		padding("var(--space-2) var(--space-2)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--text) 3%, transparent)"),
 	)
@@ -531,7 +531,7 @@ func registerR4Surface() {
 		textTransform("uppercase"),
 		letterSpacing("0.04em"),
 		color("var(--text-faint)"),
-		marginBottom("0.15rem"),
+		marginBottom("var(--space-1)"),
 	)
 	// Left-align the ⋯ overflow: keep it inline with the other action buttons rather than
 	// shoved to the far right (overrides the generated margin-left:auto).
@@ -545,7 +545,7 @@ func registerR4Surface() {
 		position("relative"),
 		width("96px"),
 		height("96px"),
-		borderRadius("50%"),
+		borderRadius("var(--radius-pill)"),
 		flexShrink("0"),
 	)
 	rule(".budget-pie-hole",
@@ -554,25 +554,25 @@ func registerR4Surface() {
 		left("27%"),
 		right("27%"),
 		bottom("27%"),
-		borderRadius("50%"),
+		borderRadius("var(--radius-pill)"),
 		background("var(--bg-card)"),
 	)
 	rule(".budget-pie-legend",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.28rem"),
+		gap("var(--space-1)"),
 		minWidth("0"),
 	)
 	rule(".budget-pie-legrow",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".budget-pie-dot",
 		width("9px"),
 		height("9px"),
-		borderRadius("var(--radius-xs)"),
+		borderRadius("var(--radius-sm)"),
 		flexShrink("0"),
 	)
 	rule(".budget-pie-leglabel",
@@ -584,7 +584,7 @@ func registerR4Surface() {
 	)
 	rule(".budget-pie-legval",
 		marginLeft("auto"),
-		paddingLeft("0.6rem"),
+		paddingLeft("var(--space-3)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)

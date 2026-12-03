@@ -17,10 +17,10 @@ func registerBudgetsSurface() {
 	// The ledger is a quiet inset panel: it groups the sources visually and gives the
 	// toggles a surface to sit on, distinct from the demoted spend bar below.
 	rule(".zbb-sources",
-		marginTop("0.2rem"),
-		padding("0.55rem 0.7rem 0.35rem"),
+		marginTop("var(--space-1)"),
+		padding("var(--space-2) var(--space-3) var(--space-2)"),
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 	)
 	// Header row: title on the left, bulk include / hold-aside actions on the right.
@@ -28,8 +28,8 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.6rem"),
-		paddingBottom("0.3rem"),
+		gap("var(--space-3)"),
+		paddingBottom("var(--space-1)"),
 	)
 	rule(".zbb-sources-title",
 		fontSize("var(--font-size-xs)"),
@@ -41,7 +41,7 @@ func registerBudgetsSurface() {
 	rule(".zbb-sources-actions",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		prop("flex-shrink", "0"),
 	)
 	rule(".zbb-sources-act",
@@ -64,9 +64,9 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("baseline"),
 		flexWrap("wrap"),
-		gap("0.15rem 0.4rem"),
-		paddingBottom("0.35rem"),
-		borderBottom("1px solid var(--border)"),
+		gap("var(--space-1) var(--space-2)"),
+		paddingBottom("var(--space-2)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".zbb-sources-total-cap",
 		fontSize("var(--font-size-xs)"),
@@ -94,10 +94,10 @@ func registerBudgetsSurface() {
 	rule(".zbb-source",
 		display("flex"),
 		alignItems("center"),
-		gap("0.55rem"),
-		padding("0.4rem 0.15rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-2) var(--space-1)"),
 		cursor("pointer"),
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 		color("var(--text-faint)"),
 	)
 	rule(".zbb-sources-rows .zbb-source:first-child",
@@ -151,7 +151,7 @@ func registerBudgetsSurface() {
 	)
 	rule(".zbb-sources-empty",
 		margin("0"),
-		padding("0.4rem 0.1rem"),
+		padding("var(--space-2) var(--space-1)"),
 		fontSize("var(--font-size-sm)"),
 	)
 
@@ -162,15 +162,15 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	// A quiet caption above the bar naming the income pool it splits.
 	rule(".zbb-alloc-cap",
 		display("flex"),
 		alignItems("baseline"),
 		flexWrap("wrap"),
-		gap("0.15rem 0.5rem"),
-		marginTop("0.7rem"),
+		gap("var(--space-1) var(--space-2)"),
+		marginTop("var(--space-3)"),
 	)
 	rule(".zbb-alloc-cap-label",
 		fontSize("var(--font-size-xs)"),
@@ -192,7 +192,7 @@ func registerBudgetsSurface() {
 	// the bar (which clips its own segments).
 	rule(".zbb-alloc-wrap",
 		position("relative"),
-		marginTop("0.35rem"),
+		marginTop("var(--space-2)"),
 	)
 	// The allocation bar: income split into expenses, savings, and the unassigned gap.
 	// The track color is the "empty" tone, so any rounding remainder reads as gap.
@@ -224,7 +224,7 @@ func registerBudgetsSurface() {
 		top("-2px"),
 		bottom("-2px"),
 		width("2px"),
-		marginLeft("-1px"),
+		marginLeft("calc(var(--space-1) * -1)"),
 		background("var(--text)"),
 		prop("box-shadow", "0 0 0 1px var(--bg-card)"),
 	)
@@ -232,13 +232,13 @@ func registerBudgetsSurface() {
 	rule(".zbb-legend",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.3rem 1.2rem"),
-		marginTop("0.55rem"),
+		gap("var(--space-1) var(--space-4)"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".zbb-legend-item",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".zbb-legend-dot",
 		width("0.6rem"),
@@ -281,14 +281,14 @@ func registerBudgetsSurface() {
 		alignItems("center"),
 		justifyContent("space-between"),
 		flexWrap("wrap"),
-		gap("0.5rem 0.9rem"),
-		marginTop("0.5rem"),
+		gap("var(--space-2) var(--space-4)"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".zbb-basis-modal",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
-		padding("0.2rem 0.1rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) var(--space-1)"),
 	)
 	rule(".zbb-basis-modal-help",
 		margin("0"),
@@ -319,15 +319,15 @@ func registerBudgetsSurface() {
 	rule(".budget-formulas",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.4rem"),
-		marginTop("0.4rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".budget-formula-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
-		padding("0.45rem 0.6rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 	)
@@ -357,32 +357,32 @@ func registerBudgetsSurface() {
 	)
 	rule(".budget-formula-copy",
 		flexShrink("0"),
-		padding("0.2rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 	)
 
 	// Top-up: "fund from other budgets" checklist.
 	rule(".budget-topup-cover",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
-		marginTop("0.5rem"),
-		padding("0.65rem 0.7rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-3) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--hover)"),
 	)
 	rule(".budget-topup-src",
 		display("flex"),
 		alignItems("center"),
-		gap("0.55rem"),
-		padding("0.3rem 0.15rem"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) var(--space-1)"),
 		cursor("pointer"),
 	)
 	rule(".budget-topup-src .row-main",
 		flexDirection("row"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flex("1"),
 		minWidth("0"),
 	)
@@ -392,9 +392,9 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.9rem"),
-		padding("0.75rem 0.9rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-4)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--hover)"),
 	)
@@ -410,7 +410,7 @@ func registerBudgetsSurface() {
 		display("flex"),
 		flexDirection("column"),
 		alignItems("stretch"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		flexShrink("0"),
 	)
 	// Category-fate + owner-scope hints: quiet one-liners directly under their fields.
@@ -418,22 +418,22 @@ func registerBudgetsSurface() {
 		display("block"),
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
-		marginTop("-0.35rem"),
+		marginTop("calc(var(--space-2) * -1)"),
 	)
 	// 50/30/20 review list: one checkbox row per proposal, amount right-aligned.
 	rule(".budget-tmpl-rows",
 		display("flex"),
 		flexDirection("column"),
-		margin("0.35rem 0"),
-		border("1px solid var(--border)"),
+		margin("var(--space-2) 0"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		overflow("hidden"),
 	)
 	rule(".budget-tmpl-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
-		padding("0.55rem 0.8rem"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) var(--space-3)"),
 		cursor("pointer"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 	)
@@ -452,7 +452,7 @@ func registerBudgetsSurface() {
 		whiteSpace("nowrap"),
 	)
 	rule(".budget-tmpl-total",
-		margin("0.25rem 0 0"),
+		margin("var(--space-1) 0 0"),
 		textAlign("right"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
@@ -460,8 +460,8 @@ func registerBudgetsSurface() {
 	rule(".budget-add-or",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
-		margin("0.15rem 0"),
+		gap("var(--space-3)"),
+		margin("var(--space-1) 0"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
@@ -503,18 +503,18 @@ func registerBudgetsSurface() {
 	rule(".budget-limit-editform",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".budget-limit-editform .budget-limit-input",
 		width("110px"),
 		minHeight("28px"),
-		padding("0.15rem 0.45rem"),
+		padding("var(--space-1) var(--space-2)"),
 		fontSize("var(--font-size-md)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".budget-limit-editform .btn",
 		minHeight("28px"),
-		padding("0.15rem 0.4rem"),
+		padding("var(--space-1) var(--space-2)"),
 	)
 	// The "base limit" tag: shown while editing when carry/boost make the cap differ
 	// from the base, so the button→input number swap reads as intentional.
@@ -532,9 +532,9 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.6rem"),
-		padding("0.5rem 0.7rem"),
-		border("1px dashed var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-dashed)"),
 		borderRadius("var(--radius-lg)"),
 	)
 
@@ -544,16 +544,16 @@ func registerBudgetsSurface() {
 	rule(".budget-unbudgeted",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
-		margin("0.85rem 0 0.35rem"),
-		padding("0.7rem 0.85rem"),
-		border("1px dashed var(--border)"),
+		gap("var(--space-2)"),
+		margin("var(--space-4) 0 var(--space-2)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-dashed)"),
 		borderRadius("var(--radius-lg)"),
 	)
 	rule(".budget-unbudgeted-head",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	rule(".budget-unbudgeted-title",
@@ -563,15 +563,15 @@ func registerBudgetsSurface() {
 	rule(".budget-unbudgeted-chips",
 		display("flex"),
 		flexWrap("wrap"),
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".budget-unbudgeted-chip",
 		prop("appearance", "none"),
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.55rem"),
-		padding("0.4rem 0.7rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
@@ -591,7 +591,7 @@ func registerBudgetsSurface() {
 	rule(".budget-unbudgeted-cta",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		whiteSpace("nowrap"),
@@ -599,7 +599,7 @@ func registerBudgetsSurface() {
 
 	// Budget-card notes line reuses the /accounts .acct-notes treatment; a touch of
 	// separation from the metadata above.
-	rule(".budget-notes", marginTop("0.5rem"))
+	rule(".budget-notes", marginTop("var(--space-2)"))
 
 	// Notes modal: the textarea grows to fill the modal so there's room to write. The
 	// scroll region is a flex column; the labeled field and its textarea both flex-grow.
@@ -637,17 +637,17 @@ func registerBudgetsSurface() {
 		flexDirection("column"),
 		maxHeight("15rem"),
 		overflowY("auto"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-elev)"),
-		padding("0.2rem 0.35rem"),
+		padding("var(--space-1) var(--space-2)"),
 	)
 	rule(".sweep-check-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
-		padding("0.4rem 0.35rem"),
-		borderRadius("7px"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) var(--space-2)"),
+		borderRadius("var(--radius-md)"),
 		cursor("pointer"),
 		color("var(--text)"),
 		transition("background .12s ease"),
@@ -671,10 +671,10 @@ func registerBudgetsSurface() {
 	rule(".budget-agemoney",
 		// A subordinate INSIGHT strip, not a fourth hero stat — sits under the
 		// SPENT/BUDGETED/LEFT hero with a quiet accent stripe and a compact figure.
-		marginTop("0.55rem"),
-		padding("0.5rem 0.75rem"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		prop("border-left", "2px solid var(--accent)"),
 		borderRadius("var(--radius)"),
 	)
@@ -682,7 +682,7 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("baseline"),
 		justifyContent("space-between"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 	)
 	rule(".budget-agemoney-label",
 		fontSize("var(--font-size-xs)"),
@@ -696,8 +696,8 @@ func registerBudgetsSurface() {
 	rule(".budget-agemoney-fig",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.3rem"),
-		marginTop("0.35rem"),
+		gap("var(--space-1)"),
+		marginTop("var(--space-2)"),
 	)
 	rule(".budget-agemoney-num",
 		// Serif (consistent with the budget hero figures) but sized as an insight, not a
@@ -720,7 +720,7 @@ func registerBudgetsSurface() {
 		color("var(--text-dim)"),
 	)
 	rule(".budget-agemoney-explain",
-		marginTop("0.3rem"),
+		marginTop("var(--space-1)"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		prop("line-height", "1.4"),
@@ -732,9 +732,9 @@ func registerBudgetsSurface() {
 	rule(".budget-fundshort",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
-		padding("0.6rem 0.85rem"),
-		margin("0.6rem 0"),
+		gap("var(--space-3)"),
+		padding("var(--space-3) var(--space-4)"),
+		margin("var(--space-3) 0"),
 		borderRadius("var(--radius-lg)"),
 		borderLeft("4px solid var(--warn)"),
 		background("color-mix(in srgb, var(--warn) 10%, var(--bg-elev))"),
@@ -743,7 +743,7 @@ func registerBudgetsSurface() {
 	rule(".budget-fundshort-main",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.1rem"),
+		gap("var(--space-1)"),
 		prop("flex", "1 1 auto"),
 		minWidth("0"),
 	)
@@ -812,7 +812,7 @@ func registerBudgetsSurface() {
 	rule(".budget-clist",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 	)
 	// FIXED data columns (2026-07-19): only name + bar flex; amount, left-phrase,
 	// chip, and kebab hold constant widths. Each row is its own grid, so the old
@@ -835,9 +835,9 @@ func registerBudgetsSurface() {
 	rule(".budget-crow",
 		display("grid"),
 		alignItems("center"),
-		gap("0.8rem"),
-		padding("0.4rem 0.6rem 0.4rem 0.75rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) var(--space-3) var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderLeft("3px solid var(--border)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
@@ -854,7 +854,7 @@ func registerBudgetsSurface() {
 	rule(".budget-crow-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 		minWidth("0"),
 		overflow("hidden"),
 	)
@@ -902,7 +902,7 @@ func registerBudgetsSurface() {
 		height("8px"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		overflow("hidden"),
 	)
 	rule(".budget-crow-bar .bar-fill",
@@ -946,12 +946,12 @@ func registerBudgetsSurface() {
 	rule(".ba-group",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.1rem"),
-		marginTop("0.7rem"),
-		paddingTop("0.5rem"),
-		borderTop("1px solid var(--border)"),
+		gap("var(--space-1)"),
+		marginTop("var(--space-3)"),
+		paddingTop("var(--space-2)"),
+		borderTop("var(--border-hairline)"),
 	)
-	rule(".ba-group:first-child", marginTop("0.2rem"))
+	rule(".ba-group:first-child", marginTop("var(--space-1)"))
 	rule(".ba-group-head",
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
@@ -973,8 +973,8 @@ func registerBudgetsSurface() {
 		// claim its own line explicitly — inline it sat beside the rollover badge
 		// and read as part of that chip row.
 		display("block"),
-		marginTop("0.25rem"),
-		padding("0.1rem 0"),
+		marginTop("var(--space-1)"),
+		padding("var(--space-1) 0"),
 		border("0"),
 		background("transparent"),
 		color("var(--text-dim)"),
@@ -986,9 +986,9 @@ func registerBudgetsSurface() {
 	rule(".budget-details",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.15rem"),
-		marginTop("0.15rem"),
-		paddingLeft("0.55rem"),
+		gap("var(--space-1)"),
+		marginTop("var(--space-1)"),
+		paddingLeft("var(--space-2)"),
 		borderLeft("2px solid var(--border)"),
 	)
 
@@ -1000,23 +1000,23 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("center"),
 		flexWrap("wrap"),
-		gap("0.3rem"),
-		margin("0.35rem 0 0.5rem"),
+		gap("var(--space-1)"),
+		margin("var(--space-2) 0 var(--space-2)"),
 	)
 	rule(".budget-annualgrid-winlabel",
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
-		marginRight("0.15rem"),
+		marginRight("var(--space-1)"),
 	)
 	rule(".budget-annualgrid-win",
-		padding("0.2rem 0.55rem"),
+		padding("var(--space-1) var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-pill)"),
 		cursor("pointer"),
 	)
@@ -1038,9 +1038,9 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("center"),
 		flexWrap("wrap"),
-		gap("0.4rem 0.75rem"),
-		marginTop("0.5rem"),
-		padding("0.5rem 0.7rem"),
+		gap("var(--space-2) var(--space-3)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
 		background("color-mix(in srgb, var(--warn) 12%, transparent)"),
 		border("1px solid color-mix(in srgb, var(--warn) 40%, var(--border))"),
 		borderRadius("var(--radius)"),
@@ -1048,7 +1048,7 @@ func registerBudgetsSurface() {
 	rule(".budget-funded-main",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.1rem"),
+		gap("var(--space-1)"),
 		flex("1"),
 		minWidth("14rem"),
 	)
@@ -1094,10 +1094,10 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("baseline"),
 		flexWrap("wrap"),
-		gap("0.15rem 0.5rem"),
-		padding("0.5rem 0.65rem"),
+		gap("var(--space-1) var(--space-2)"),
+		padding("var(--space-2) var(--space-3)"),
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 	)
 	rule(".autobudget-impact-lbl",
@@ -1125,18 +1125,18 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("center"),
 		flexWrap("wrap"),
-		gap("0.4rem"),
-		marginTop("0.15rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-1)"),
 	)
 	rule(".autobudget-group",
-		marginTop("0.7rem"),
-		paddingBottom("0.25rem"),
+		marginTop("var(--space-3)"),
+		paddingBottom("var(--space-1)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
-		borderBottom("1px solid var(--border)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".autobudget-rows > .autobudget-group:first-child",
 		marginTop("0"),
@@ -1146,7 +1146,7 @@ func registerBudgetsSurface() {
 	// full line — it is the only thing on the page that distinguishes this control
 	// from the identically-named one on each budget.
 	rule(".bud-set-hint",
-		margin("0.15rem 0 0.5rem"),
+		margin("var(--space-1) 0 var(--space-2)"),
 		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 		color("var(--text-faint)"),
@@ -1159,7 +1159,7 @@ func registerBudgetsSurface() {
 	rule(".adjustall-field",
 		display("flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".adjustall-field .field",
 		maxWidth("9rem"),
@@ -1171,7 +1171,7 @@ func registerBudgetsSurface() {
 	// against the input, and the focused input's ring clipped its first line.
 	rule(".adjustall-field + .budget-owner-hint",
 		display("block"),
-		marginTop("0.4rem"),
+		marginTop("var(--space-2)"),
 		lineHeight("1.4"),
 	)
 	// The preview: the sentence, then the household total's before → after, then
@@ -1180,11 +1180,11 @@ func registerBudgetsSurface() {
 	rule(".adjustall-preview",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
-		marginTop("0.6rem"),
-		padding("0.6rem 0.7rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-3)"),
+		padding("var(--space-3) var(--space-3)"),
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius)"),
 	)
 	rule(".adjustall-count",
@@ -1196,9 +1196,9 @@ func registerBudgetsSurface() {
 		display("flex"),
 		alignItems("baseline"),
 		flexWrap("wrap"),
-		gap("0.15rem 0.5rem"),
-		paddingBottom("0.45rem"),
-		borderBottom("1px solid var(--border)"),
+		gap("var(--space-1) var(--space-2)"),
+		paddingBottom("var(--space-2)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".adjustall-total-lbl",
 		fontSize("var(--font-size-xs)"),
@@ -1230,13 +1230,13 @@ func registerBudgetsSurface() {
 		display("grid"),
 		gridTemplateColumns("1fr auto auto auto"),
 		alignItems("baseline"),
-		gap("0.5rem"),
-		padding("0.28rem 0"),
+		gap("var(--space-2)"),
+		padding("var(--space-1) 0"),
 		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".adjustall-row + .adjustall-row",
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".adjustall-name",
 		overflow("hidden"),
@@ -1253,8 +1253,8 @@ func registerBudgetsSurface() {
 	rule(".adjustall-ack",
 		display("flex"),
 		alignItems("flex-start"),
-		gap("0.5rem"),
-		marginTop("0.7rem"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-3)"),
 		fontSize("var(--font-size-sm)"),
 		lineHeight("1.4"),
 		cursor("pointer"),
@@ -1268,10 +1268,10 @@ func registerBudgetsSurface() {
 	rule(".period-rangeedit",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
-		marginTop("0.4rem"),
-		paddingTop("0.5rem"),
-		borderTop("1px solid var(--border)"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
+		paddingTop("var(--space-2)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".period-rangepreview",
 		margin("0"),
@@ -1286,7 +1286,7 @@ func registerBudgetsSurface() {
 		maxWidth("22rem"),
 	)
 	rule(".period-rangeacts",
-		marginTop("0.15rem"),
+		marginTop("var(--space-1)"),
 	)
 
 	// C591: the compact row's action cell — one labelled Transactions button and
@@ -1295,11 +1295,11 @@ func registerBudgetsSurface() {
 	rule(".budget-crow-actions",
 		display("flex"),
 		alignItems("center"),
-		gap("0.25rem"),
+		gap("var(--space-1)"),
 		justifySelf("end"),
 	)
 	rule(".budget-crow-drill",
-		padding("0.25rem"),
+		padding("var(--space-1)"),
 		lineHeight("1"),
 	)
 	// C545: the compact row's note marker, inline after the budget name. It is a
@@ -1338,7 +1338,7 @@ func registerBudgetsSurface() {
 	rule(".budget-status-strip",
 		display("grid"),
 		gridTemplateColumns("minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 0.8fr)"),
-		gap("0.75rem 1.4rem"),
+		gap("var(--space-3) var(--space-5)"),
 		alignItems("stretch"),
 	)
 	rule(".budget-strip-cell",
@@ -1348,8 +1348,8 @@ func registerBudgetsSurface() {
 		justifyContent("flex-start"),
 	)
 	rule(".budget-strip-cell.is-spend, .budget-strip-cell.is-age",
-		borderLeft("1px solid var(--border)"),
-		paddingLeft("1.4rem"),
+		borderLeft("var(--border-hairline)"),
+		paddingLeft("var(--space-5)"),
 	)
 	rule(".budget-strip-label",
 		fontSize("var(--font-size-xs)"),
@@ -1361,15 +1361,15 @@ func registerBudgetsSurface() {
 	// Inside the strip the zero-based hero is one column, not the page centrepiece:
 	// tighter padding and a page-KPI-sized figure (audit type scale), not a hero.
 	rule(".budget-status-strip .zbb-hero",
-		padding("0.1rem 0 0.2rem"),
-		gap("0.25rem"),
+		padding("var(--space-1) 0 var(--space-1)"),
+		gap("var(--space-1)"),
 	)
 	rule(".budget-status-strip .zbb-figure",
 		fontSize("var(--font-size-hero)"),
 	)
 	rule(".budget-status-strip .budget-loader",
 		minHeight("84px"),
-		marginBottom("0.4rem"),
+		marginBottom("var(--space-2)"),
 	)
 	// The loader now lives in a ~1/3-width column: the full-size serif figures
 	// (1.45/2rem, 1.5rem side padding) collided into each other there. Scale the
@@ -1377,8 +1377,8 @@ func registerBudgetsSurface() {
 	// cell truncate before anything overlaps.
 	rule(".budget-status-strip .budget-loader-figs",
 		minHeight("84px"),
-		padding("0 0.8rem"),
-		gap("0.5rem"),
+		padding("0 var(--space-3)"),
+		gap("var(--space-2)"),
 	)
 	rule(".budget-status-strip .budget-loader-value",
 		fontSize("var(--font-size-lg)"),
@@ -1412,10 +1412,10 @@ func registerBudgetsSurface() {
 
 	// --- the collapsed "N issues need attention" rail (replaces stacked banners) ---
 	rule(".budget-issues-wrap",
-		marginTop("0.6rem"),
+		marginTop("var(--space-3)"),
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	// The rail is now a CONTAINER, not one giant button: the disclosure toggle and
 	// the Resolve action are separate controls inside it, because they go to
@@ -1423,9 +1423,9 @@ func registerBudgetsSurface() {
 	rule(".budget-issues-rail",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		width("100%"),
-		padding("0.45rem 0.7rem"),
+		padding("var(--space-2) var(--space-3)"),
 		background("color-mix(in srgb, #f59e0b 8%, transparent)"),
 		border("1px solid color-mix(in srgb, #f59e0b 45%, var(--border))"),
 		borderRadius("var(--radius-lg)"),
@@ -1438,7 +1438,7 @@ func registerBudgetsSurface() {
 	rule(".budget-issues-toggle",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flex("1"),
 		minWidth("0"),
 		padding("0"),
@@ -1471,7 +1471,7 @@ func registerBudgetsSurface() {
 	// and a focus ring. It keeps the filled danger pill; that treatment is earned
 	// here precisely because it IS the page's primary fix.
 	rule(".budget-rail-resolve",
-		padding("0.2rem 0.6rem"),
+		padding("var(--space-1) var(--space-3)"),
 		border("0"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--danger)"),
@@ -1493,14 +1493,14 @@ func registerBudgetsSurface() {
 	rule(".budget-issues-detail",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".budget-issue-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
-		padding("0.5rem 0.7rem"),
-		border("1px solid var(--border)"),
+		gap("var(--space-3)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-elev)"),
 	)
@@ -1509,7 +1509,7 @@ func registerBudgetsSurface() {
 		minWidth("0"),
 		display("flex"),
 		flexDirection("column"),
-		gap("0.1rem"),
+		gap("var(--space-1)"),
 	)
 	rule(".budget-issue-title",
 		fontWeight("var(--font-weight-semibold)"),

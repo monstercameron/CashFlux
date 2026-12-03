@@ -16,38 +16,38 @@ func registerAssistantSurface() {
 	rule(".asst-hero",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.4rem"),
-		prop("padding", "0.5rem 0"),
+		prop("gap", "var(--space-2)"),
+		prop("padding", "var(--space-2) 0"),
 	)
 	rule(".asst-intro",
-		prop("padding", "0.25rem 0.25rem 0.5rem"),
+		prop("padding", "var(--space-1) var(--space-1) var(--space-2)"),
 	)
 	rule(".asst-intro-title",
 		prop("font-size", "var(--font-size-xl)"),
 		prop("line-height", "1.25"),
-		prop("margin-bottom", "0.4rem"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	rule(".asst-intro-cap",
 		prop("display", "flex"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 		prop("align-items", "flex-start"),
-		prop("margin", "0.45rem 0"),
+		prop("margin", "var(--space-2) 0"),
 		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".asst-intro-cap .rec-tag",
 		prop("flex", "0 0 auto"),
-		prop("margin-top", "0.1rem"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	// Keyless callout inside the intro: the single place the full key pitch lives
 	// on an empty thread (cost, privacy, where-to-get).
 	rule(".asst-key-callout",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.75rem"),
-		prop("margin-top", "0.75rem"),
-		prop("padding", "0.6rem 0.8rem"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "0.75rem"),
+		prop("gap", "var(--space-3)"),
+		prop("margin-top", "var(--space-3)"),
+		prop("padding", "var(--space-3) var(--space-3)"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-lg)"),
 		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".asst-key-callout .btn",
@@ -56,9 +56,9 @@ func registerAssistantSurface() {
 	// The demo transcript reads as a demo, not the user's live thread: dashed
 	// frame + dimmed bubbles.
 	rule(".asst-examples",
-		prop("border", "1px dashed var(--border)"),
-		prop("border-radius", "0.75rem"),
-		prop("padding", "0.75rem 0.9rem 0.25rem"),
+		prop("border", "var(--border-dashed)"),
+		prop("border-radius", "var(--radius-lg)"),
+		prop("padding", "var(--space-3) var(--space-4) var(--space-1)"),
 		prop("opacity", "0.75"),
 	)
 
@@ -66,7 +66,7 @@ func registerAssistantSurface() {
 	rule(".asst-convs",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("align-items", "flex-start"),
 	)
 	rule(".asst-convs .conv-pill",
@@ -90,8 +90,8 @@ func registerAssistantSurface() {
 	rule(".ast-clear",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.75rem"),
-		prop("padding", "1rem 0.25rem"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-4) var(--space-1)"),
 	)
 	rule(".ast-clear-mark",
 		prop("display", "inline-flex"),
@@ -100,7 +100,7 @@ func registerAssistantSurface() {
 		prop("width", "2rem"),
 		prop("height", "2rem"),
 		prop("flex", "0 0 auto"),
-		prop("border-radius", "50%"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("border", "1px solid var(--up)"),
 		prop("color", "var(--up)"),
 		prop("font-size", "var(--font-size-lg)"),
@@ -112,8 +112,8 @@ func registerAssistantSurface() {
 	rule(".asst-msg-user",
 		prop("background", "color-mix(in srgb, var(--accent) 12%, transparent)"),
 		prop("border", "1px solid color-mix(in srgb, var(--accent) 30%, var(--border))"),
-		prop("border-radius", "14px 14px 4px 14px"),
-		prop("padding", "0.55rem 0.9rem"),
+		prop("border-radius", "var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg)"),
+		prop("padding", "var(--space-2) var(--space-4)"),
 		// 2026-07-17 audit: long unbroken strings (URLs, pasted ids) overflowed the
 		// pill and read as clipped — break anywhere inside the bubble instead.
 		prop("overflow-wrap", "anywhere"),
@@ -122,9 +122,9 @@ func registerAssistantSurface() {
 	// The composer: the elevated centerpiece.
 	rule(".asst-composer",
 		prop("background", "var(--bg-elev)"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "14px"),
-		prop("padding", "0.45rem 0.45rem 0.45rem 0.9rem"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-lg)"),
+		prop("padding", "var(--space-2) var(--space-2) var(--space-2) var(--space-4)"),
 		prop("transition", "border-color 140ms ease, box-shadow 140ms ease"),
 	)
 	rule(".asst-composer:focus-within",
@@ -145,22 +145,22 @@ func registerAssistantSurface() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
-		prop("margin-bottom", "0.5rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	rule(".asst-ctx-lead",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
-		prop("margin-right", "0.1rem"),
+		prop("margin-right", "var(--space-1)"),
 	)
 	rule(".asst-ctx",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 		prop("max-width", "100%"),
-		prop("padding", "0.28rem 0.35rem 0.28rem 0.6rem"),
+		prop("padding", "var(--space-1) var(--space-2) var(--space-1) var(--space-3)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.2"),
@@ -202,20 +202,20 @@ func registerAssistantSurface() {
 	rule(".asst-remedy-row",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.4rem"),
-		prop("margin-bottom", "0.55rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	rule(".asst-remedy",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.32rem"),
-		prop("padding", "0.32rem 0.72rem"),
+		prop("gap", "var(--space-1)"),
+		prop("padding", "var(--space-1) var(--space-3)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-medium)"),
 		prop("color", "var(--text)"),
 		prop("background", "var(--bg-elev)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("cursor", "pointer"),
 		prop("transition", "border-color 120ms ease, background 120ms ease, box-shadow 120ms ease"),
 	)
@@ -234,21 +234,21 @@ func registerAssistantSurface() {
 	// The keyless truth, mid-conversation: a slim one-line notice bar (the full pitch
 	// lives once in the empty-thread intro callout).
 	rule(".asst-keystrip-wrap",
-		prop("margin-top", "0.6rem"),
+		prop("margin-top", "var(--space-3)"),
 	)
 	rule(".asst-keystrip-wrap .callout",
 		prop("align-items", "center"),
-		prop("padding", "0.45rem 0.75rem"),
+		prop("padding", "var(--space-2) var(--space-3)"),
 		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".asst-keystrip",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.55rem"),
+		prop("gap", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
-		prop("margin-top", "0.6rem"),
-		prop("padding", "0.45rem 0.7rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("margin-top", "var(--space-3)"),
+		prop("padding", "var(--space-2) var(--space-3)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-md)"),
 		prop("background", "var(--bg-elev)"),
 	)
@@ -258,7 +258,7 @@ func registerAssistantSurface() {
 	rule(".asst-keystrip-dot",
 		prop("width", "7px"),
 		prop("height", "7px"),
-		prop("border-radius", "50%"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("flex", "0 0 auto"),
 		prop("background", "var(--warn)"),
 	)
@@ -275,7 +275,7 @@ func registerAssistantSurface() {
 		// while letting the console actually fit the viewport.
 		prop("min-height", "20rem"),
 		prop("background", "var(--bg-card)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius)"),
 		prop("overflow", "hidden"),
 	)
@@ -289,7 +289,7 @@ func registerAssistantSurface() {
 		prop("overflow-y", "auto"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("padding", "1.4rem 1.1rem 0.8rem"),
+		prop("padding", "var(--space-5) var(--space-4) var(--space-3)"),
 	)
 	// The reading measure, horizontally centered within the canvas.
 	rule(".chat-measure",
@@ -303,7 +303,7 @@ func registerAssistantSurface() {
 	// — the whole point of the page — reads as designed, not raw text in a void.
 	rule(".chat-row-agent",
 		prop("display", "flex"),
-		prop("gap", "0.8rem"),
+		prop("gap", "var(--space-3)"),
 		prop("align-items", "flex-start"),
 	)
 	rule(".chat-avatar",
@@ -316,10 +316,10 @@ func registerAssistantSurface() {
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
 		prop("justify-content", "center"),
-		prop("border-radius", "7px"),
+		prop("border-radius", "var(--radius-md)"),
 		prop("color", "var(--accent)"),
 		prop("font-size", "var(--font-size-md)"),
-		prop("margin-top", "0.1rem"),
+		prop("margin-top", "var(--space-1)"),
 		prop("background", "color-mix(in srgb, var(--accent) 15%, transparent)"),
 	)
 	rule(".chat-agent-body",
@@ -328,8 +328,8 @@ func registerAssistantSurface() {
 		prop("flex", "1"),
 		prop("background", "color-mix(in srgb, var(--text) 4%, transparent)"),
 		prop("border", "1px solid color-mix(in srgb, var(--text) 7%, transparent)"),
-		prop("border-radius", "4px 14px 14px 14px"),
-		prop("padding", "0.7rem 0.95rem"),
+		prop("border-radius", "var(--radius-sm) var(--radius-lg) var(--radius-lg) var(--radius-lg)"),
+		prop("padding", "var(--space-3) var(--space-4)"),
 	)
 	rule(".chat-thinking",
 		prop("font-style", "italic"),
@@ -348,12 +348,12 @@ func registerAssistantSurface() {
 	// The dock: content scrolls beneath; a soft fade sells the depth.
 	rule(".chat-dock",
 		prop("flex", "0 0 auto"),
-		prop("padding", "0.75rem 1.1rem 1rem"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("padding", "var(--space-3) var(--space-4) var(--space-4)"),
+		prop("border-top", "var(--border-hairline)"),
 		prop("background", "linear-gradient(to top, var(--bg-card) 75%, color-mix(in srgb, var(--bg-card) 40%, transparent))"),
 	)
 	rule(".chat-dock-hint",
-		prop("margin", "0.4rem 0.2rem 0"),
+		prop("margin", "var(--space-2) var(--space-1) 0"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("letter-spacing", "0.02em"),
 	)
@@ -364,7 +364,7 @@ func registerAssistantSurface() {
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
 		prop("justify-content", "center"),
-		prop("border-radius", "50%"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("border", "none"),
 		prop("background", "var(--accent)"),
 		prop("color", "var(--primary-button-ink)"),
@@ -378,13 +378,13 @@ func registerAssistantSurface() {
 	rule(".chat-status-line",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.45rem"),
-		prop("margin", "0 0 0.35rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin", "0 0 var(--space-2)"),
 	)
 	rule(".chat-status-dot",
 		prop("width", "8px"),
 		prop("height", "8px"),
-		prop("border-radius", "50%"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("align-self", "center"),
 		prop("flex", "0 0 auto"),
 	)
@@ -397,9 +397,9 @@ func registerAssistantSurface() {
 	)
 	// Starter prompts as inviting tiles (they render inside the hero).
 	rule(".chip-suggest",
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "var(--radius-xl)"),
-		prop("padding", "0.6rem 0.9rem"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-lg)"),
+		prop("padding", "var(--space-3) var(--space-4)"),
 		prop("background", "var(--bg-elev)"),
 		prop("text-align", "left"),
 		prop("transition", "border-color 130ms ease, transform 130ms ease"),
@@ -429,13 +429,13 @@ func registerAssistantSurface() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "center"),
-		prop("gap", "0.45rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".ask-cap-grid",
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(3, minmax(0, 1fr))"),
 		prop("gap", "var(--gap-item)"),
-		prop("margin", "0.85rem 0"),
+		prop("margin", "var(--space-4) 0"),
 	)
 	ruleMedia("(max-width: 720px)", ".ask-cap-grid",
 		prop("grid-template-columns", "1fr"),
@@ -444,9 +444,9 @@ func registerAssistantSurface() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "flex-start"),
-		prop("gap", "0.45rem"),
-		prop("padding", "0.8rem 0.9rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("gap", "var(--space-2)"),
+		prop("padding", "var(--space-3) var(--space-4)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-md)"),
 		prop("background", "var(--bg-elev)"),
 		prop("transition", "var(--card-transition)"),
@@ -464,10 +464,10 @@ func registerAssistantSurface() {
 		prop("display", "none"),
 		prop("align-items", "center"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.5rem"),
-		prop("padding-bottom", "0.6rem"),
-		prop("margin-bottom", "0.25rem"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("gap", "var(--space-2)"),
+		prop("padding-bottom", "var(--space-3)"),
+		prop("margin-bottom", "var(--space-1)"),
+		prop("border-bottom", "var(--border-hairline)"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-aside-head",
 		prop("display", "flex"),
@@ -480,12 +480,12 @@ func registerAssistantSurface() {
 	rule(".ask-note-link-row",
 		prop("display", "flex"),
 		prop("justify-content", "flex-end"),
-		prop("padding", "0.4rem 0 0.2rem"),
+		prop("padding", "var(--space-2) 0 var(--space-1)"),
 	)
 	rule(".ask-deck",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(0, 1fr) 20rem"),
-		prop("gap", "1rem"),
+		prop("gap", "var(--space-4)"),
 		prop("align-items", "start"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-deck",
@@ -511,16 +511,16 @@ func registerAssistantSurface() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "flex-start"),
-		prop("gap", "0.15rem"),
-		prop("padding-bottom", "0.85rem"),
-		prop("margin-bottom", "0.9rem"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("gap", "var(--space-1)"),
+		prop("padding-bottom", "var(--space-4)"),
+		prop("margin-bottom", "var(--space-4)"),
+		prop("border-bottom", "var(--border-hairline)"),
 	)
 	rule(".ask-head-id",
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 		prop("min-width", "0"),
 	)
 	rule(".ask-title",
@@ -546,27 +546,27 @@ func registerAssistantSurface() {
 	// divider so the two don't read as stacked rules.
 	rule(".ask-head",
 		prop("border-bottom", "none"),
-		prop("padding-bottom", "0.2rem"),
-		prop("margin-bottom", "0.55rem"),
+		prop("padding-bottom", "var(--space-1)"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	rule(".ask-controls",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		// The controls are now .todo-ctrl pills (single-height), so center them.
 		prop("align-items", "center"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 		prop("width", "100%"),
-		prop("padding", "0.7rem 0.85rem"),
-		prop("margin-bottom", "0.9rem"),
-		prop("border", "1px solid var(--border)"),
-		prop("border-radius", "var(--radius-xl)"),
+		prop("padding", "var(--space-3) var(--space-4)"),
+		prop("margin-bottom", "var(--space-4)"),
+		prop("border", "var(--border-hairline)"),
+		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "color-mix(in srgb, var(--text) 2.5%, transparent)"),
 	)
 	// Each captioned field stacks an uppercase label over its control.
 	rule(".ask-ctrl-field",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.3rem"),
+		prop("gap", "var(--space-1)"),
 		prop("min-width", "0"),
 	)
 	// 2026-07-17 audit: the control cell must never push the page sideways — every
@@ -596,7 +596,7 @@ func registerAssistantSurface() {
 		prop("max-width", "13rem"),
 		prop("height", "38px"),
 		prop("min-height", "38px"),
-		prop("padding", "0 1.9rem 0 0.7rem"),
+		prop("padding", "0 var(--space-6) 0 var(--space-3)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("cursor", "pointer"),
@@ -622,7 +622,7 @@ func registerAssistantSurface() {
 	rule(".asst-privacy-btn",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 		prop("padding", "0"),
 		prop("border", "0"),
 		prop("background", "transparent"),
@@ -643,7 +643,7 @@ func registerAssistantSurface() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "center"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("margin-left", "auto"),
 	)
 	// The canvas FILLS the viewport: a fixed full height (rather than content-height)
@@ -652,7 +652,7 @@ func registerAssistantSurface() {
 	// short thread. The offset reserves room for the topbar, the tab bar, and the
 	// ask-head above it.
 	rule(".ask-main .chat-console",
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-card)"),
 		prop("height", "clamp(28rem, calc(100dvh - 20rem), 44rem)"),
@@ -669,7 +669,7 @@ func registerAssistantSurface() {
 		prop("min-width", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.65rem"),
+		prop("gap", "var(--space-3)"),
 		prop("min-height", "0"),
 		prop("max-height", "clamp(28rem, calc(100dvh - 20rem), 44rem)"),
 		prop("overflow-y", "auto"),
@@ -686,7 +686,7 @@ func registerAssistantSurface() {
 	)
 	rule(".ask-aside::-webkit-scrollbar-thumb",
 		prop("background", "color-mix(in srgb, var(--text) 16%, transparent)"),
-		prop("border-radius", "9px"),
+		prop("border-radius", "var(--radius-md)"),
 		prop("border", "2px solid transparent"),
 		prop("background-clip", "padding-box"),
 	)
@@ -697,20 +697,20 @@ func registerAssistantSurface() {
 	rule(".ask-note",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".ask-note-head",
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("justify-content", "space-between"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	// The collapsible section header: a borderless full-label toggle (chevron + serif
 	// label + a small count), with the section's link (if any) to its right.
 	rule(".ask-note-toggle",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 		prop("background", "none"),
 		prop("border", "0"),
 		prop("padding", "0"),
@@ -733,23 +733,23 @@ func registerAssistantSurface() {
 	rule(".insight-row-flagged",
 		prop("display", "flex"),
 		prop("align-items", "flex-start"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".insight-row-actions",
 		prop("display", "flex"),
-		prop("gap", "0.4rem"),
-		prop("margin-top", "0.45rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".insight-row-btn",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.25rem"),
-		prop("padding", "0.2rem 0.5rem"),
+		prop("gap", "var(--space-1)"),
+		prop("padding", "var(--space-1) var(--space-2)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("border-radius", "7px"),
-		prop("border", "1px solid var(--border)"),
+		prop("border-radius", "var(--radius-md)"),
+		prop("border", "var(--border-hairline)"),
 		prop("background", "var(--bg-elev)"),
 		prop("color", "var(--text-dim)"),
 		prop("cursor", "pointer"),
@@ -769,7 +769,7 @@ func registerAssistantSurface() {
 		prop("font-size", "var(--font-size-lg)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("border-left", "3px solid var(--accent)"),
-		prop("padding-left", "0.55rem"),
+		prop("padding-left", "var(--space-2)"),
 		prop("color", "var(--text)"),
 	)
 	rule(".ask-note-link",
@@ -792,7 +792,7 @@ func registerAssistantSurface() {
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text)"),
 		prop("opacity", "0.5"),
-		prop("margin", "0.45rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 	)
 	// Dissolve any legacy card chrome inside the aside.
 	rule(".ask-aside .card",
@@ -804,20 +804,20 @@ func registerAssistantSurface() {
 	)
 	rule(".ask-aside .card-head",
 		prop("padding", "0"),
-		prop("margin-bottom", "0.5rem"),
+		prop("margin-bottom", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
-		prop("row-gap", "0.2rem"),
+		prop("row-gap", "var(--space-1)"),
 	)
 	// Calm, index-like rows: hairline separators, quieter type, tight rhythm.
 	rule(".ask-aside .row",
-		prop("padding", "0.55rem 0"),
+		prop("padding", "var(--space-2) 0"),
 		prop("border", "none"),
 	)
 	rule(".ask-aside .ask-note-body > .row + .row",
-		prop("border-top", "1px solid var(--border)"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".ask-aside .insight-row",
-		prop("padding-block", "0.4rem"),
+		prop("padding-block", "var(--space-2)"),
 	)
 	rule(".ask-aside .insights-answer",
 		prop("font-size", "var(--font-size-sm)"),
@@ -864,8 +864,8 @@ func registerKeyGateMark() {
 	rule(".key-gate-mark",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.2rem"),
-		prop("margin-left", "0.4rem"),
+		prop("gap", "var(--space-1)"),
+		prop("margin-left", "var(--space-2)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 		prop("font-weight", "var(--font-weight-regular)"),
@@ -887,7 +887,7 @@ func registerCapabilitySheet() {
 		prop("color", "var(--text-dim)"),
 		prop("cursor", "pointer"),
 		prop("border-bottom", "1px dotted var(--border)"),
-		prop("padding", "0.15rem 0"),
+		prop("padding", "var(--space-1) 0"),
 	)
 	rule(".asst-cap-summary:hover",
 		prop("color", "var(--text)"),
@@ -895,7 +895,7 @@ func registerCapabilitySheet() {
 	rule(".asst-cap-lead",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0.5rem 0 0.35rem"),
+		prop("margin", "var(--space-2) 0 var(--space-2)"),
 	)
 	rule(".asst-cap-list",
 		prop("list-style", "none"),
@@ -903,12 +903,12 @@ func registerCapabilitySheet() {
 		prop("padding", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.15rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".asst-cap-row",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
-		prop("padding-left", "0.7rem"),
+		prop("padding-left", "var(--space-3)"),
 		prop("border-left", "2px solid var(--border)"),
 	)
 }
@@ -947,7 +947,7 @@ func registerSpotlight() {
 		prop("cursor", "pointer"),
 		prop("font-size", "var(--font-size-lg)"),
 		prop("line-height", "1"),
-		prop("padding", "0 0 0 0.4rem"),
+		prop("padding", "0 0 0 var(--space-2)"),
 		prop("pointer-events", "auto"),
 	)
 	rule(".spot-note",
@@ -956,7 +956,7 @@ func registerSpotlight() {
 		prop("left", "50%"),
 		prop("transform", "translateX(-50%)"),
 		prop("z-index", "var(--z-overlay)"),
-		prop("padding", "0.5rem 0.9rem"),
+		prop("padding", "var(--space-2) var(--space-4)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--bg-elev)"),
 		prop("border", "1px solid var(--accent)"),
@@ -965,7 +965,7 @@ func registerSpotlight() {
 		prop("box-shadow", "0 6px 24px color-mix(in srgb, var(--bg) 60%, transparent)"),
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.3rem"),
+		prop("gap", "var(--space-1)"),
 		// The pill itself is inert so it never blocks the control it points at; the
 		// dismiss button re-enables pointer events for itself alone.
 		prop("pointer-events", "none"),
@@ -979,12 +979,12 @@ func registerSpotlight() {
 // something, without shouting over the briefing below it.
 func registerMonthlyReview() {
 	rule(".mrev",
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-left", "3px solid var(--accent)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-elev)"),
-		prop("padding", "1rem 1.1rem"),
-		prop("margin", "0 0 1rem"),
+		prop("padding", "var(--space-4) var(--space-4)"),
+		prop("margin", "0 0 var(--space-4)"),
 		prop("width", "100%"),
 		prop("max-width", "none"),
 	)
@@ -992,14 +992,14 @@ func registerMonthlyReview() {
 		prop("display", "flex"),
 		prop("align-items", "flex-start"),
 		prop("justify-content", "space-between"),
-		prop("gap", "1rem"),
+		prop("gap", "var(--space-4)"),
 	)
 	rule(".mrev-eyebrow",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		prop("color", "var(--text-faint)"),
-		prop("margin", "0 0 0.2rem"),
+		prop("margin", "0 0 var(--space-1)"),
 	)
 	rule(".mrev-title",
 		prop("font-family", "var(--font-serif)"),
@@ -1013,7 +1013,7 @@ func registerMonthlyReview() {
 		prop("background", "transparent"),
 		prop("color", "var(--text-faint)"),
 		prop("cursor", "pointer"),
-		prop("padding", "0.2rem"),
+		prop("padding", "var(--space-1)"),
 	)
 	rule(".mrev-close:hover",
 		prop("color", "var(--text)"),
@@ -1022,10 +1022,10 @@ func registerMonthlyReview() {
 		prop("font-size", "var(--font-size-md)"),
 		prop("line-height", "1.5"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0.6rem 0 0"),
+		prop("margin", "var(--space-3) 0 0"),
 	)
 	rule(".mrev-body p",
-		prop("margin", "0 0 0.4rem"),
+		prop("margin", "0 0 var(--space-2)"),
 	)
 	rule(".mrev-fine",
 		prop("font-size", "var(--font-size-xs)"),
@@ -1034,8 +1034,8 @@ func registerMonthlyReview() {
 	rule(".mrev-actions",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.5rem"),
-		prop("margin-top", "0.85rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-4)"),
 	)
 }
 
@@ -1045,11 +1045,11 @@ func registerMonthlyReview() {
 // warn about — a meter that is always coloured is a meter nobody looks at twice.
 func registerSpendMeter() {
 	rule(".ai-meter",
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-card)"),
-		prop("padding", "0.9rem 1rem"),
-		prop("margin", "0.75rem 0"),
+		prop("padding", "var(--space-4) var(--space-4)"),
+		prop("margin", "var(--space-3) 0"),
 		prop("max-width", "40rem"),
 	)
 	rule(".ai-meter-title",
@@ -1058,7 +1058,7 @@ func registerSpendMeter() {
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.03em"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0 0 0.5rem"),
+		prop("margin", "0 0 var(--space-2)"),
 	)
 	rule(".ai-meter-empty",
 		prop("font-size", "var(--font-size-sm)"),
@@ -1069,7 +1069,7 @@ func registerSpendMeter() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".ai-meter-figure",
 		prop("font-family", "var(--font-serif)"),
@@ -1085,7 +1085,7 @@ func registerSpendMeter() {
 	rule(".ai-meter-pace",
 		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0.5rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 	)
 	rule(".ai-meter-pace.is-warn",
 		prop("color", "var(--warn)"),
@@ -1096,7 +1096,7 @@ func registerSpendMeter() {
 	)
 	rule(".ai-meter-list",
 		prop("list-style", "none"),
-		prop("margin", "0.7rem 0 0"),
+		prop("margin", "var(--space-3) 0 0"),
 		prop("padding", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
@@ -1104,10 +1104,10 @@ func registerSpendMeter() {
 	rule(".ai-meter-row",
 		prop("display", "grid"),
 		prop("grid-template-columns", "1fr auto auto"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 		prop("align-items", "baseline"),
-		prop("padding", "0.3rem 0"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("padding", "var(--space-1) 0"),
+		prop("border-bottom", "var(--border-hairline)"),
 		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".ai-meter-row:last-child",
@@ -1125,9 +1125,9 @@ func registerSpendMeter() {
 	rule(".ai-meter-cap",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("align-items", "center"),
-		prop("margin-top", "0.7rem"),
+		prop("margin-top", "var(--space-3)"),
 	)
 	rule(".ai-meter-cap .field",
 		prop("max-width", "8rem"),
@@ -1143,10 +1143,10 @@ func registerKeyGate() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "flex-start"),
-		prop("gap", "0.6rem"),
-		prop("margin-top", "0.75rem"),
-		prop("padding", "0.85rem 1rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("gap", "var(--space-3)"),
+		prop("margin-top", "var(--space-3)"),
+		prop("padding", "var(--space-4) var(--space-4)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-elev)"),
 		prop("width", "100%"),
@@ -1163,11 +1163,11 @@ func registerKeyGate() {
 		prop("padding", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.4rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".asst-key-point",
 		prop("display", "flex"),
-		prop("gap", "0.55rem"),
+		prop("gap", "var(--space-2)"),
 		prop("align-items", "flex-start"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.45"),
@@ -1175,7 +1175,7 @@ func registerKeyGate() {
 	)
 	rule(".asst-key-icon",
 		prop("color", "var(--accent)"),
-		prop("margin-top", "0.15rem"),
+		prop("margin-top", "var(--space-1)"),
 		prop("opacity", "0.85"),
 	)
 	rule(".asst-key-point a",
@@ -1184,9 +1184,9 @@ func registerKeyGate() {
 	rule(".asst-status",
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.55rem"),
+		prop("gap", "var(--space-2)"),
 		prop("align-items", "baseline"),
-		prop("margin", "0.35rem 0.15rem 0"),
+		prop("margin", "var(--space-2) var(--space-1) 0"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 	)
@@ -1204,7 +1204,7 @@ func registerKeyGate() {
 		prop("display", "inline-block"),
 		prop("width", "1px"),
 		prop("height", "0.8em"),
-		prop("margin-right", "0.55rem"),
+		prop("margin-right", "var(--space-2)"),
 		prop("vertical-align", "-0.05em"),
 		prop("background", "var(--border)"),
 	)
@@ -1225,7 +1225,7 @@ func registerStreaming() {
 		prop("display", "inline-block"),
 		prop("width", "0.45rem"),
 		prop("height", "1em"),
-		prop("margin-left", "0.15rem"),
+		prop("margin-left", "var(--space-1)"),
 		prop("vertical-align", "text-bottom"),
 		prop("background", "var(--accent)"),
 		prop("opacity", "0.7"),
@@ -1245,12 +1245,12 @@ func registerChatPolish() {
 		prop("position", "relative"),
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("margin-bottom", "0.5rem"),
+		prop("margin-bottom", "var(--space-2)"),
 	)
 	rule(".conv-search .field",
 		prop("width", "100%"),
 		prop("font-size", "var(--font-size-xs)"),
-		prop("padding-right", "1.8rem"),
+		prop("padding-right", "var(--space-6)"),
 	)
 	rule(".conv-search-clear",
 		prop("position", "absolute"),
@@ -1268,7 +1268,7 @@ func registerChatPolish() {
 	rule(".conv-hit",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.15rem"),
+		prop("gap", "var(--space-1)"),
 		prop("align-items", "flex-start"),
 	)
 	// The matched line is why the result is a result, so it sits directly under
@@ -1276,7 +1276,7 @@ func registerChatPolish() {
 	rule(".conv-hit-excerpt",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
-		prop("margin", "0 0 0 0.6rem"),
+		prop("margin", "0 0 0 var(--space-3)"),
 		prop("max-width", "100%"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
@@ -1291,9 +1291,9 @@ func registerChatPolish() {
 	rule(".asst-msg-edit",
 		prop("width", "min(85%, 36rem)"),
 		prop("border", "1px solid color-mix(in srgb, var(--accent) 35%, var(--border))"),
-		prop("border-radius", "14px 14px 4px 14px"),
+		prop("border-radius", "var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg)"),
 		prop("background", "var(--bg-elev)"),
-		prop("padding", "0.6rem 0.7rem"),
+		prop("padding", "var(--space-3) var(--space-3)"),
 	)
 	rule(".asst-msg-edit .field",
 		prop("width", "100%"),
@@ -1302,15 +1302,15 @@ func registerChatPolish() {
 	)
 	rule(".asst-msg-edit-actions",
 		prop("display", "flex"),
-		prop("gap", "0.5rem"),
-		prop("margin-top", "0.5rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-2)"),
 	)
 	// The consequence of asking again is stated inside the box, at the moment of
 	// deciding — not in a toast after the answers have already gone.
 	rule(".asst-msg-edit-note",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0.45rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 	)
 	rule(".asst-rated",
 		prop("color", "var(--accent)"),
@@ -1326,7 +1326,7 @@ func registerTabJob() {
 	rule(".asst-tab-job",
 		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0.45rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 		prop("max-width", "44rem"),
 	)
 }
@@ -1339,10 +1339,10 @@ func registerTabJob() {
 func registerConfidenceChip() {
 	rule(".insight-conf",
 		prop("align-self", "flex-start"),
-		prop("margin-top", "0.25rem"),
+		prop("margin-top", "var(--space-1)"),
 		prop("display", "inline-block"),
-		prop("padding", "0.05rem 0.4rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("padding", "var(--space-1) var(--space-2)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.5"),
@@ -1363,7 +1363,7 @@ func registerBudgetReadout() {
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 		prop("font-variant-numeric", "tabular-nums"),
-		prop("margin-left", "0.35rem"),
+		prop("margin-left", "var(--space-2)"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".asst-budget-readout.is-spent",
@@ -1380,7 +1380,7 @@ func registerActionHistory() {
 	rule(".asst-receipt",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.25rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".asst-act",
 		prop("max-width", "44rem"),
@@ -1390,7 +1390,7 @@ func registerActionHistory() {
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("cursor", "pointer"),
-		prop("padding", "0.15rem 0"),
+		prop("padding", "var(--space-1) 0"),
 		prop("border-bottom", "1px dotted var(--border)"),
 	)
 	rule(".asst-act-summary:hover",
@@ -1398,20 +1398,20 @@ func registerActionHistory() {
 	)
 	rule(".asst-act-list",
 		prop("list-style", "none"),
-		prop("margin", "0.4rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 		prop("padding", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.15rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".asst-act-item",
 		prop("display", "flex"),
 		prop("justify-content", "space-between"),
-		prop("gap", "1rem"),
+		prop("gap", "var(--space-4)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text)"),
-		prop("padding", "0.2rem 0"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("padding", "var(--space-1) 0"),
+		prop("border-bottom", "var(--border-hairline)"),
 	)
 	rule(".asst-act-item:last-child",
 		prop("border-bottom", "none"),
@@ -1425,8 +1425,8 @@ func registerActionHistory() {
 	)
 	rule(".asst-act-actions",
 		prop("display", "flex"),
-		prop("gap", "0.5rem"),
-		prop("margin-top", "0.5rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
 	)
 }
@@ -1438,7 +1438,7 @@ func registerActionHistory() {
 // harder to scan than the tool's own plain text already is.
 func registerCitations() {
 	rule(".asst-cite",
-		prop("margin", "0.4rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 		prop("max-width", "44rem"),
 	)
 	rule(".asst-cite-summary",
@@ -1446,7 +1446,7 @@ func registerCitations() {
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("cursor", "pointer"),
-		prop("padding", "0.15rem 0"),
+		prop("padding", "var(--space-1) 0"),
 		prop("border-bottom", "1px dotted var(--border)"),
 	)
 	rule(".asst-cite-summary:hover",
@@ -1454,21 +1454,21 @@ func registerCitations() {
 	)
 	rule(".asst-cite-list",
 		prop("list-style", "none"),
-		prop("margin", "0.5rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 		prop("padding", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".asst-cite-item",
 		prop("border-left", "2px solid var(--border)"),
-		prop("padding-left", "0.7rem"),
+		prop("padding-left", "var(--space-3)"),
 	)
 	rule(".asst-cite-title",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
-		prop("margin", "0 0 0.25rem"),
+		prop("margin", "0 0 var(--space-1)"),
 	)
 	// The evidence can be long, so it scrolls inside its own box rather than
 	// stretching the thread — and it wraps, because a tool result is prose with
@@ -1480,7 +1480,7 @@ func registerCitations() {
 		prop("color", "var(--text-dim)"),
 		prop("background", "var(--bg-card)"),
 		prop("border-radius", "var(--radius)"),
-		prop("padding", "0.5rem 0.6rem"),
+		prop("padding", "var(--space-2) var(--space-3)"),
 		prop("margin", "0"),
 		prop("max-height", "16rem"),
 		prop("overflow", "auto"),
@@ -1497,12 +1497,12 @@ func registerCitations() {
 // what is at stake before what is merely being looked at.
 func registerApprovalCard() {
 	rule(".asst-approve",
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-left", "3px solid var(--accent)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-elev)"),
-		prop("padding", "0.75rem 0.9rem"),
-		prop("margin", "0.5rem 0"),
+		prop("padding", "var(--space-3) var(--space-4)"),
+		prop("margin", "var(--space-2) 0"),
 		prop("max-width", "44rem"),
 	)
 	rule(".asst-approve-title",
@@ -1511,7 +1511,7 @@ func registerApprovalCard() {
 		prop("letter-spacing", "0.02em"),
 		prop("text-transform", "uppercase"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0 0 0.35rem"),
+		prop("margin", "0 0 var(--space-2)"),
 	)
 	rule(".asst-approve-preview",
 		prop("font-size", "var(--font-size-md)"),
@@ -1522,15 +1522,15 @@ func registerApprovalCard() {
 	)
 	rule(".asst-approve-effects",
 		prop("list-style", "none"),
-		prop("margin", "0.6rem 0 0"),
+		prop("margin", "var(--space-3) 0 0"),
 		prop("padding", "0"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.3rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".asst-approve-effect",
 		prop("display", "flex"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 		prop("align-items", "baseline"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.4"),
@@ -1557,15 +1557,15 @@ func registerApprovalCard() {
 	rule(".asst-approve-undo",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
-		prop("margin", "0.55rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 	)
 	rule(".asst-approve-undo.is-permanent",
 		prop("color", "var(--warn)"),
 	)
 	rule(".asst-approve-actions",
 		prop("display", "flex"),
-		prop("gap", "0.5rem"),
-		prop("margin-top", "0.75rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin-top", "var(--space-3)"),
 		prop("flex-wrap", "wrap"),
 	)
 }

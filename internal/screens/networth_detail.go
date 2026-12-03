@@ -409,7 +409,7 @@ func nwsChangedSection(v nwsView) ui.Node {
 	body := Fragment(
 		nwsBridge(v),
 		legTable,
-		H3(css.Class("nws-sec-title"), Style(map[string]string{"margin": "1rem 0 0.4rem"}), uistate.T("nws.moversTitle")),
+		H3(css.Class("nws-sec-title"), Style(map[string]string{"margin": "var(--space-4) 0 var(--space-2)"}), uistate.T("nws.moversTitle")),
 		P(css.Class("nws-sec-note"), uistate.T("nws.moversNote", len(movers))),
 		moverBody,
 	)
@@ -515,7 +515,7 @@ func nwsSideSection(v nwsView, asset bool) ui.Node {
 				),
 			),
 			// Every account on this side, listed. No "+2 more".
-			P(css.Class("nws-sec-note"), Style(map[string]string{"margin": "1rem 0 0.4rem"}),
+			P(css.Class("nws-sec-note"), Style(map[string]string{"margin": "var(--space-4) 0 var(--space-2)"}),
 				uistate.T("nws.sideAccounts", len(rows))),
 			Div(css.Class("nws-scroll"),
 				Table(css.Class("nws-table"),
@@ -597,13 +597,13 @@ func nwsHistoryTable(p nwsHistoryTableProps) ui.Node {
 			))
 		}
 	}
-	return Div(css.Class("nws-history"), Style(map[string]string{"margin-top": "0.9rem"}),
+	return Div(css.Class("nws-history"), Style(map[string]string{"margin-top": "var(--space-4)"}),
 		Button(css.Class("nws-milestones-more"), Type("button"),
 			Attr("data-testid", "nws-history-toggle"),
 			Attr("aria-expanded", boolStr(open.Get())),
 			Attr("aria-controls", "nws-history-table"),
 			OnClick(toggle), label),
-		If(open.Get(), Div(css.Class("nws-scroll"), Style(map[string]string{"margin-top": "0.55rem"}),
+		If(open.Get(), Div(css.Class("nws-scroll"), Style(map[string]string{"margin-top": "var(--space-2)"}),
 			Table(css.Class("nws-table"), Attr("id", "nws-history-table"),
 				Attr("data-testid", "nws-history-table"),
 				Caption(css.Class("sr-only"), uistate.T("nws.historyCaption")),
@@ -723,6 +723,6 @@ func nwsMilestoneList(p nwsMilestoneListProps) ui.Node {
 				Attr("aria-expanded", boolStr(open.Get())),
 				OnClick(toggle), label)),
 		If(len(items) > 0, Ul(css.Class("nws-milestone-list"),
-			Style(map[string]string{"margin-top": "0.5rem"}), items)),
+			Style(map[string]string{"margin-top": "var(--space-2)"}), items)),
 	)
 }

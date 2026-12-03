@@ -5,7 +5,7 @@ package styles
 func registerTV8D() {
 	rule(".split-row",
 		display("grid"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		alignItems("center"),
 	)
 	rule(".split-editor-modal .modal-scroll > *",

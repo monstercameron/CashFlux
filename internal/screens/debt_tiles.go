@@ -538,7 +538,7 @@ func debtPayoffWidget(props debtPanelProps) ui.Node {
 // (cf_acct_<key>) can all be computed over.
 func debtFormulaWidget(props debtPanelProps) ui.Node {
 	body := Div(
-		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("debt.formulaHint")),
+		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("debt.formulaHint")),
 		ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("debt.metricsTitle"), ShowSaved: true}),
 	)
 	return uiw.Widget(uiw.WidgetProps{

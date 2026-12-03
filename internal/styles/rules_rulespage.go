@@ -25,7 +25,7 @@ func registerRulesSurface() {
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "flex-end"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 		prop("min-width", "8rem"),
 		prop("flex-shrink", "0"),
 	)
@@ -54,11 +54,11 @@ func registerRulesSurface() {
 		prop("position", "sticky"),
 		prop("bottom", "0"),
 		prop("display", "flex"),
-		prop("gap", "0.5rem"),
-		prop("padding", "0.6rem 0 0.1rem"),
-		prop("margin-top", "0.25rem"),
+		prop("gap", "var(--space-2)"),
+		prop("padding", "var(--space-3) 0 var(--space-1)"),
+		prop("margin-top", "var(--space-1)"),
 		prop("background", "var(--bg-card)"),
-		prop("border-top", "1px solid var(--border)"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 
 	// Condition-slot headers: breathe between the checkbox and its label
@@ -66,7 +66,7 @@ func registerRulesSurface() {
 	rule(".cond-slot-header",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.45rem"),
+		prop("gap", "var(--space-2)"),
 	)
 
 	// Block-level form rows span the whole grid. .form-grid is an auto-fit
@@ -83,7 +83,7 @@ func registerRulesSurface() {
 	rule(".cond-slots",
 		prop("border", "0"),
 		prop("padding", "0"),
-		prop("margin", "0.2rem 0 0"),
+		prop("margin", "var(--space-1) 0 0"),
 		prop("min-width", "0"),
 	)
 	rule(".cond-slots > legend",
@@ -91,10 +91,10 @@ func registerRulesSurface() {
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
-		prop("margin-bottom", "0.15rem"),
+		prop("margin-bottom", "var(--space-1)"),
 	)
 	rule(".cond-slots > .muted",
-		prop("margin", "0 0 0.4rem"),
+		prop("margin", "0 0 var(--space-2)"),
 	)
 	// Any SVG <text> inherits the app face (UI/UX task #33): third-party or
 	// future chart code that emits SVG text would otherwise fall back to the
@@ -109,23 +109,23 @@ func registerRulesSurface() {
 	rule(".cond-slot-body",
 		prop("display", "grid"),
 		prop("grid-template-columns", "repeat(auto-fit, minmax(160px, 1fr))"),
-		prop("gap", "0.4rem"),
-		prop("margin", "0.3rem 0 0.5rem 1.55rem"),
+		prop("gap", "var(--space-2)"),
+		prop("margin", "var(--space-1) 0 var(--space-2) var(--space-5)"),
 	)
 
 	// ── Precedence chain: first-match-wins as a numbered spine. ─────────────
 	rule(".rule-chain",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("margin-top", "0.6rem"),
+		prop("margin-top", "var(--space-3)"),
 		prop("border-left", "2px solid var(--border)"),
-		prop("margin-left", "0.85rem"),
+		prop("margin-left", "var(--space-4)"),
 	)
 	rule(".rule-chain-item",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.85rem"),
-		prop("padding", "0.45rem 0 0.45rem 1rem"),
+		prop("gap", "var(--space-4)"),
+		prop("padding", "var(--space-2) 0 var(--space-2) var(--space-4)"),
 		prop("position", "relative"),
 	)
 	// The precedence number sits ON the spine as an accent-ringed disc.
@@ -139,7 +139,7 @@ func registerRulesSurface() {
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
 		prop("justify-content", "center"),
-		prop("border-radius", "50%"),
+		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--bg-card)"),
 		prop("border", "1px solid var(--accent)"),
 		prop("color", "var(--accent)"),
@@ -150,8 +150,8 @@ func registerRulesSurface() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.25rem 0.6rem"),
-		prop("padding-left", "1rem"),
+		prop("gap", "var(--space-1) var(--space-3)"),
+		prop("padding-left", "var(--space-4)"),
 	)
 	rule(".rule-chain-match",
 		prop("font-weight", "var(--font-weight-semibold)"),

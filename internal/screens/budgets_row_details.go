@@ -693,7 +693,7 @@ func budgetRowFollowUps(p budgetRowFollowUpsProps) (ui.Node, bool) {
 				Attr("aria-expanded", ariaBool(p.todosOpen.Get())), Title(toggleHint), OnClick(p.toggleTodos),
 				Style(map[string]string{"background": "transparent", "border": "0", "padding": "0", "margin": "0",
 					"font": "inherit", "color": "inherit", "cursor": "pointer",
-					"display": "inline-flex", "align-items": "center", "gap": "0.25rem", "width": "fit-content", "min-width": "0"}),
+					"display": "inline-flex", "align-items": "center", "gap": "var(--space-1)", "width": "fit-content", "min-width": "0"}),
 				Span(css.Class("budget-followup-count"), strconv.Itoa(open)),
 				uiw.Icon(chev, css.Class(tw.ShrinkO, tw.W35, tw.H35)))}
 		if p.todosOpen.Get() {

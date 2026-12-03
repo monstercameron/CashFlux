@@ -20,11 +20,11 @@ func registerDtxPolish() {
 	// whole fold. Trim its padding, the headline figure, the sparkline, and the inter-
 	// section gaps so the bento's first row (Needs attention) clears the fold.
 	rule(".home-hero",
-		padding("1.15rem 1.8rem 1.05rem"),
-		marginBottom("0.9rem"),
+		padding("var(--space-4) var(--space-6) var(--space-4)"),
+		marginBottom("var(--space-4)"),
 	)
 	rule(".home-hero-top",
-		marginBottom("0.5rem"),
+		marginBottom("var(--space-2)"),
 	)
 	// The net-worth figure stays the visual anchor but a touch smaller — 3.1rem was
 	// billboard-sized for a number the KPI row also carries.
@@ -37,11 +37,11 @@ func registerDtxPolish() {
 	)
 	// Tighten the two stacked sections below the headline.
 	rule(".home-hero-stats",
-		marginTop("0.7rem"),
-		paddingTop("0.6rem"),
+		marginTop("var(--space-3)"),
+		paddingTop("var(--space-3)"),
 	)
 	rule(".home-hero-actions",
-		marginTop("0.7rem"),
+		marginTop("var(--space-3)"),
 	)
 
 	// --- Transactions: widen the description column ----------------------------------

@@ -15,7 +15,7 @@ func registerRulesBV6B() {
 		display("grid"),
 		gridTemplateColumns("repeat(3, minmax(0, 1fr))"),
 		alignItems("stretch"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		width("100%"),
 		minWidth("0"),
 		height("auto"),

@@ -49,8 +49,8 @@ func registerTxnCondensedLedger() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		prop("column-gap", "0.75rem"),
-		rowGap("0.1rem"),
+		prop("column-gap", "var(--space-3)"),
+		rowGap("var(--space-1)"),
 		position("relative"),
 		padding(rowPad),
 	)

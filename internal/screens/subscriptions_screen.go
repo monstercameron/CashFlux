@@ -1139,9 +1139,9 @@ func SubscriptionRow(props subscriptionRowProps) ui.Node {
 			css.Class(tw.Fold(tw.TextXs, tw.FontMedium)+" cadence-badge"),
 			Style(map[string]string{
 				"display":        "inline-block",
-				"padding":        "0.1em 0.4em",
-				"border-radius":  "4px",
-				"border":         "1px solid var(--border)",
+				"padding":        "var(--space-1) var(--space-2)",
+				"border-radius":  "var(--radius-sm)",
+				"border":         "var(--border-hairline)",
 				"color":          "var(--text-dim)",
 				"text-transform": "uppercase",
 				"letter-spacing": "0.04em",
@@ -1205,16 +1205,16 @@ func subShareBar(percent int64) ui.Node {
 		Style(map[string]string{
 			"height":        "4px",
 			"max-width":     "180px",
-			"margin-top":    "0.3rem",
+			"margin-top":    "var(--space-1)",
 			"background":    "var(--border)",
-			"border-radius": "999px",
+			"border-radius": "var(--radius-pill)",
 			"overflow":      "hidden",
 		}),
 		Div(Style(map[string]string{
 			"height":        "100%",
 			"width":         fmt.Sprintf("%d%%", pct),
 			"background":    "var(--accent)",
-			"border-radius": "999px",
+			"border-radius": "var(--radius-pill)",
 		})),
 	)
 }
@@ -1318,9 +1318,9 @@ func SubsDetectCatRow(props subsDetectCatRowProps) ui.Node {
 	return Label(
 		css.Class(tw.Fold(tw.InlineFlex, tw.ItemsCenter, tw.Gap1)+" detect-pref-label"),
 		Style(map[string]string{
-			"padding":       "0.25rem 0.5rem",
-			"border-radius": "4px",
-			"border":        "1px solid var(--border)",
+			"padding":       "var(--space-1) var(--space-2)",
+			"border-radius": "var(--radius-sm)",
+			"border":        "var(--border-hairline)",
 			"font-size":     "var(--font-size-sm)",
 			"cursor":        "pointer",
 			"user-select":   "none",
@@ -1356,9 +1356,9 @@ func SubsDetectAcctTypeRow(props subsDetectAcctTypeRowProps) ui.Node {
 	return Label(
 		css.Class(tw.Fold(tw.InlineFlex, tw.ItemsCenter, tw.Gap1)+" detect-pref-label"),
 		Style(map[string]string{
-			"padding":       "0.25rem 0.5rem",
-			"border-radius": "4px",
-			"border":        "1px solid var(--border)",
+			"padding":       "var(--space-1) var(--space-2)",
+			"border-radius": "var(--radius-sm)",
+			"border":        "var(--border-hairline)",
 			"font-size":     "var(--font-size-sm)",
 			"cursor":        "pointer",
 			"user-select":   "none",

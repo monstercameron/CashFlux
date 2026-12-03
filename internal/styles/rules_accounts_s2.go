@@ -15,7 +15,7 @@ func registerAccountsS2() {
 		display("contents"),
 	)
 	rule(".rows > .acct-entity > .row",
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".rows > .acct-entity:first-child > .row",
 		borderTop("0"),
@@ -23,7 +23,7 @@ func registerAccountsS2() {
 
 	// A callout that leads a form or a list keeps a gap before the content below it.
 	rule(".acct-callout-gap",
-		margin("0 0 0.75rem"),
+		margin("0 0 var(--space-3)"),
 	)
 
 	// The documents drawer is a disclosure in the account panel's footer. Open, it takes the whole
@@ -35,7 +35,7 @@ func registerAccountsS2() {
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".acct-docs .disclosure-body > div > .callout",
-		margin("0.35rem 0"),
+		margin("var(--space-2) 0"),
 	)
 
 	// The recurring candidates are a bordered list under the disclosure. The rows are EntityRow, so
@@ -44,10 +44,10 @@ func registerAccountsS2() {
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".acct-recur .acct-recur-list .row",
-		padding("0.7rem 0.9rem"),
-		gap("0.9rem"),
+		padding("var(--space-3) var(--space-4)"),
+		gap("var(--space-4)"),
 	)
 	rule(".acct-recur .disclosure-body > .callout",
-		marginTop("0.35rem"),
+		marginTop("var(--space-2)"),
 	)
 }

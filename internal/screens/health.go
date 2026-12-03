@@ -215,7 +215,7 @@ func healthRing(r healthscore.Result, size int) ui.Node {
 	}
 	centerLabel := Div(ClassStr("fig "+tw.Fold(tw.FontDisplay, tw.LeadingNone)+" "+tw.ColorClass(healthTextTone(r.Band))),
 		Style(map[string]string{"font-size": fmt.Sprintf("%dpx", size/3)}), figure)
-	subLabel := Div(css.Class("t-caption", tw.TextFaint), Style(map[string]string{"margin-top": "2px"}), uistate.T("health.outOf100"))
+	subLabel := Div(css.Class("t-caption", tw.TextFaint), Style(map[string]string{"margin-top": "var(--space-1)"}), uistate.T("health.outOf100"))
 	return scoreRingNode(pct, color, size, ringLabel, centerLabel, subLabel)
 }
 
@@ -574,10 +574,10 @@ func HealthScreen() ui.Node {
 					// income — the forward-looking answer to "am I okay if something goes wrong?"
 					If(resFacts.CashFlowKnown && resFacts.LiquidityKnown && resIn.MonthlySpend > 0,
 						Div(ClassStr("t-caption "+tw.Fold(tw.FontDisplay)+" "+tw.ColorClass("text-dim")),
-							Attr("data-testid", "health-runway-hero"), Style(map[string]string{"margin-top": "6px"}),
+							Attr("data-testid", "health-runway-hero"), Style(map[string]string{"margin-top": "var(--space-2)"}),
 							uistate.T("healthx.runwayHero", fmtMonthsHuman(int(resilience.RunwayMonths(resIn)+0.0001))))),
 					If(r.NegativeCashFlow,
-						Div(ClassStr("t-caption "+tw.ColorClass("text-down")), Style(map[string]string{"margin-top": "6px"}),
+						Div(ClassStr("t-caption "+tw.ColorClass("text-down")), Style(map[string]string{"margin-top": "var(--space-2)"}),
 							uistate.T("health.deficitWarning"))),
 				),
 			),
@@ -688,7 +688,7 @@ func HealthScreen() ui.Node {
 	// ── Opt-in metrics tile: the score's variables in the FormulaBuilder. ────────
 	if showFormulas.Get() {
 		tiles = append(tiles, hltTile("hlt-formula-builder", "1 / span 4", Div(Attr("id", "sec-health-formulas"),
-			P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("health.formulaHint")),
+			P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("health.formulaHint")),
 			ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("health.metricsShow"), Initial: "health_score", ShowSaved: true}),
 		)))
 	}

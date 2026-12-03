@@ -17,7 +17,7 @@ func registerFieldsSurface() {
 	rule(".fld-deck",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(0, 1fr) 23rem"),
-		prop("gap", "2.5rem"),
+		prop("gap", "var(--space-6)"),
 		prop("align-items", "start"),
 	)
 	ruleContentMax(contentTwoCol, ".fld-deck",
@@ -37,7 +37,7 @@ func registerFieldsSurface() {
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
 		prop("justify-content", "space-between"),
-		prop("gap", "1rem"),
+		prop("gap", "var(--space-4)"),
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".fld-kicker",
@@ -57,24 +57,24 @@ func registerFieldsSurface() {
 		prop("line-height", "1.5"),
 		prop("opacity", "0.7"),
 		prop("max-width", "42rem"),
-		prop("margin", "0.5rem 0 0"),
+		prop("margin", "var(--space-2) 0 0"),
 	)
 
 	// ── Ledger groups ──────────────────────────────────────────────────────────
 	rule(".fld-groups",
-		prop("margin-top", "1.25rem"),
+		prop("margin-top", "var(--space-5)"),
 	)
 	rule(".fld-group",
-		prop("padding", "1.05rem 0 1.15rem"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("padding", "var(--space-4) 0 var(--space-4)"),
+		prop("border-bottom", "var(--border-hairline)"),
 	)
 	rule(".fld-group:first-child",
-		prop("border-top", "1px solid var(--border)"),
+		prop("border-top", "var(--border-hairline)"),
 	)
 	rule(".fld-group-head",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.6rem"),
+		prop("gap", "var(--space-3)"),
 	)
 	rule(".fld-group-title",
 		prop("font-family", "var(--font-serif)"),
@@ -88,7 +88,7 @@ func registerFieldsSurface() {
 		prop("color", "var(--accent)"),
 		prop("border", "1px solid color-mix(in srgb, var(--accent) 35%, transparent)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("padding", "0 0.45rem"),
+		prop("padding", "0 var(--space-2)"),
 		prop("line-height", "1.35"),
 	)
 	rule(".fld-define",
@@ -112,8 +112,8 @@ func registerFieldsSurface() {
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.5rem"),
-		prop("padding", "1.05rem 0"),
+		prop("gap", "var(--space-2)"),
+		prop("padding", "var(--space-4) 0"),
 	)
 	rule(".fld-undef-label",
 		prop("font-size", "var(--font-size-sm)"),
@@ -124,9 +124,9 @@ func registerFieldsSurface() {
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "inherit"),
 		prop("background", "none"),
-		prop("border", "1px dashed var(--border)"),
+		prop("border", "var(--border-dashed)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("padding", "0.2rem 0.7rem"),
+		prop("padding", "var(--space-1) var(--space-3)"),
 		prop("cursor", "pointer"),
 		prop("opacity", "0.8"),
 	)
@@ -138,7 +138,7 @@ func registerFieldsSurface() {
 
 	// ── Spec-line rows ─────────────────────────────────────────────────────────
 	rule(".fld-rows",
-		prop("margin-top", "0.35rem"),
+		prop("margin-top", "var(--space-2)"),
 	)
 	// The delete control is the only trailing track — the formula chip lives in
 	// the sub-line — so every row's × stays ruled-column aligned regardless of
@@ -146,17 +146,17 @@ func registerFieldsSurface() {
 	rule(".fld-row",
 		prop("display", "grid"),
 		prop("grid-template-columns", "minmax(4.8rem, max-content) minmax(0, 1fr) auto"),
-		prop("gap", "0.9rem"),
+		prop("gap", "var(--space-4)"),
 		prop("align-items", "center"),
-		prop("padding", "0.6rem 0"),
+		prop("padding", "var(--space-3) 0"),
 	)
 	rule(".fld-confirm",
 		prop("grid-column", "1 / -1"),
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("flex-wrap", "wrap"),
-		prop("gap", "0.6rem"),
-		prop("padding", "0.15rem 0 0.25rem"),
+		prop("gap", "var(--space-3)"),
+		prop("padding", "var(--space-1) 0 var(--space-1)"),
 	)
 	// The warning reads in normal fg for contrast safety on both themes; the
 	// danger tone lives on the destructive button itself.
@@ -171,7 +171,7 @@ func registerFieldsSurface() {
 		prop("background", "none"),
 		prop("border", "1px solid var(--danger)"),
 		prop("border-radius", "var(--radius-md)"),
-		prop("padding", "0.2rem 0.6rem"),
+		prop("padding", "var(--space-1) var(--space-3)"),
 		prop("cursor", "pointer"),
 	)
 	rule(".fld-confirm-del:hover",
@@ -182,9 +182,9 @@ func registerFieldsSurface() {
 		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "inherit"),
 		prop("background", "none"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-md)"),
-		prop("padding", "0.2rem 0.6rem"),
+		prop("padding", "var(--space-1) var(--space-3)"),
 		prop("cursor", "pointer"),
 		prop("opacity", "0.85"),
 	)
@@ -198,16 +198,16 @@ func registerFieldsSurface() {
 		prop("letter-spacing", "0.08em"),
 		prop("text-transform", "uppercase"),
 		prop("text-align", "center"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-sm)"),
-		prop("padding", "0.22rem 0.2rem"),
+		prop("padding", "var(--space-1) var(--space-1)"),
 		prop("opacity", "0.8"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".fld-row-top",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.5rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	rule(".fld-label",
 		prop("font-weight", "var(--font-weight-semibold)"),
@@ -223,8 +223,8 @@ func registerFieldsSurface() {
 	rule(".fld-row-sub",
 		prop("display", "flex"),
 		prop("align-items", "baseline"),
-		prop("gap", "0.7rem"),
-		prop("margin-top", "0.1rem"),
+		prop("gap", "var(--space-3)"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	rule(".fld-key",
 		prop("font-family", mono),
@@ -241,7 +241,7 @@ func registerFieldsSurface() {
 		prop("color", "var(--accent)"),
 		prop("background", "color-mix(in srgb, var(--accent) 10%, transparent)"),
 		prop("border-radius", "var(--radius-sm)"),
-		prop("padding", "0.18rem 0.4rem"),
+		prop("padding", "var(--space-1) var(--space-2)"),
 		prop("white-space", "nowrap"),
 	)
 
@@ -249,8 +249,8 @@ func registerFieldsSurface() {
 	rule(".fld-composer",
 		prop("position", "sticky"),
 		prop("top", "1rem"),
-		prop("border-left", "1px solid var(--border)"),
-		prop("padding-left", "1.75rem"),
+		prop("border-left", "var(--border-hairline)"),
+		prop("padding-left", "var(--space-5)"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 	)
@@ -264,7 +264,7 @@ func registerFieldsSurface() {
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.5"),
 		prop("opacity", "0.65"),
-		prop("margin", "0.4rem 0 1rem"),
+		prop("margin", "var(--space-2) 0 var(--space-4)"),
 	)
 	rule(".fld-form",
 		prop("display", "flex"),
@@ -273,8 +273,8 @@ func registerFieldsSurface() {
 	rule(".fld-field",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.3rem"),
-		prop("margin-bottom", "0.85rem"),
+		prop("gap", "var(--space-1)"),
+		prop("margin-bottom", "var(--space-4)"),
 	)
 	rule(".fld-lbl",
 		prop("font-size", "var(--font-size-xs)"),
@@ -294,11 +294,11 @@ func registerFieldsSurface() {
 	// The live footprint: what the field being composed will actually do.
 	rule(".fld-foot",
 		prop("border-left", "3px solid color-mix(in srgb, var(--accent) 55%, transparent)"),
-		prop("padding", "0.15rem 0 0.15rem 0.8rem"),
-		prop("margin", "0.25rem 0 1.1rem"),
+		prop("padding", "var(--space-1) 0 var(--space-1) var(--space-3)"),
+		prop("margin", "var(--space-1) 0 var(--space-4)"),
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
-		prop("gap", "0.3rem"),
+		prop("gap", "var(--space-1)"),
 	)
 	rule(".fld-foot-title",
 		prop("font-size", "var(--font-size-xs)"),

@@ -32,24 +32,24 @@ package styles
 func registerDpRadius() {
 	// --- Page sections: the largest wrappers. Bring the near-square bento widget
 	// and the over-rounded hero / studio stage onto the shared 12px section radius.
-	rule(".w", borderRadius("var(--radius-xl)"))
-	rule(".home-hero", borderRadius("var(--radius-xl)"))
-	rule(".studio-stage-wrap", borderRadius("var(--radius-xl)"))
+	rule(".w", borderRadius("var(--radius-lg)"))
+	rule(".home-hero", borderRadius("var(--radius-lg)"))
+	rule(".studio-stage-wrap", borderRadius("var(--radius-lg)"))
 
 	// --- Summary cards & stat tiles: all read as the same "panel" role, so all 12px.
 	// .card is already 12px (asserted for durability); .stat was 10px; the surface
 	// card families (investments, debt, strategy, studio types, report summaries)
 	// ranged 10–14px. .rpta-sum-col / .rpta-sum-trend carry the left accent-edge.
-	rule(".card", borderRadius("var(--radius-xl)"))
-	rule(".stat", borderRadius("var(--radius-xl)"))
-	rule(".inv-card", borderRadius("var(--radius-xl)"))
-	rule(".inv-pool-card", borderRadius("var(--radius-xl)"))
-	rule(".debt-card", borderRadius("var(--radius-xl)"))
-	rule(".debt-stat", borderRadius("var(--radius-xl)"))
-	rule(".strat-card", borderRadius("var(--radius-xl)"))
-	rule(".studio-type-card", borderRadius("var(--radius-xl)"))
-	rule(".rpta-sum-col", borderRadius("var(--radius-xl)"))
-	rule(".rpta-sum-trend", borderRadius("var(--radius-xl)"))
+	rule(".card", borderRadius("var(--radius-lg)"))
+	rule(".stat", borderRadius("var(--radius-lg)"))
+	rule(".inv-card", borderRadius("var(--radius-lg)"))
+	rule(".inv-pool-card", borderRadius("var(--radius-lg)"))
+	rule(".debt-card", borderRadius("var(--radius-lg)"))
+	rule(".debt-stat", borderRadius("var(--radius-lg)"))
+	rule(".strat-card", borderRadius("var(--radius-lg)"))
+	rule(".studio-type-card", borderRadius("var(--radius-lg)"))
+	rule(".rpta-sum-col", borderRadius("var(--radius-lg)"))
+	rule(".rpta-sum-trend", borderRadius("var(--radius-lg)"))
 
 	// --- Row cards: repeated list items that live INSIDE a section. One step down
 	// from the 12px section to 8px so the nesting reads. Budget & goal category

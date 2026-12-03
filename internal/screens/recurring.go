@@ -447,7 +447,7 @@ func RhythmSurface(props rhythmSurfaceProps) ui.Node {
 		rhyToolbar(rv, postMsg.Get(), showMetrics.Get(), postDue, toggleMetrics, csv),
 		ui.If(showMetrics.Get(), func() ui.Node {
 			return Div(css.Class("rhy-section"),
-				P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 0.5rem"}), uistate.T("recurring.formulaHint")),
+				P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("recurring.formulaHint")),
 				ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("recurring.metricsTitle"), ShowSaved: true}),
 			)
 		}),

@@ -33,7 +33,7 @@ func registerBR3Head() {
 	)
 	rule(".bento-budgets .budget-add-or", minHeight("24px"))
 	rule(".bento-budgets .budget-cat-row .cf-picker-trigger",
-		width("100%"), minHeight("40px"), padding("0.5rem 0.75rem"), border("1px solid var(--border)"),
+		width("100%"), minHeight("40px"), padding("var(--space-2) var(--space-3)"), border("var(--border-hairline)"),
 		borderRadius("var(--radius-md)"), background("var(--bg-card)"), color("var(--text)"),
 	)
 	rule(".bento-budgets .budget-cat-row .cf-picker-trigger::after",

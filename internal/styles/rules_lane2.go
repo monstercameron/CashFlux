@@ -16,11 +16,11 @@ func registerLane2Dashboard() {
 		display("none"),
 	)
 	rule(".home-hero--focused",
-		paddingTop("0.9rem"),
-		paddingBottom("0.9rem"),
+		paddingTop("var(--space-4)"),
+		paddingBottom("var(--space-4)"),
 	)
 	rule(".home-hero--focused .home-hero-top",
-		marginBottom("0.25rem"),
+		marginBottom("var(--space-1)"),
 	)
 	rule(".home-hero--focused .home-hero-greeting",
 		fontSize("var(--font-size-xl)"),
@@ -29,11 +29,11 @@ func registerLane2Dashboard() {
 		fontSize("var(--font-size-hero)"),
 	)
 	rule(".home-hero--focused .home-hero-main",
-		marginBottom("0.35rem"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".home-hero--focused .home-hero-stats",
-		marginTop("0.35rem"),
-		marginBottom("0.35rem"),
+		marginTop("var(--space-2)"),
+		marginBottom("var(--space-2)"),
 	)
 
 	// --- Calm-by-default bento (#76): outside explicit edit-layout mode the
@@ -55,11 +55,11 @@ func registerLane2Dashboard() {
 	rule(".dash-daily-nudge",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		marginTop("0.6rem"),
-		padding("0.5rem 0.75rem"),
-		border("1px dashed var(--border)"),
+		marginTop("var(--space-3)"),
+		padding("var(--space-2) var(--space-3)"),
+		border("var(--border-dashed)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-elev)"),
 	)
@@ -72,9 +72,9 @@ func registerLane2Dashboard() {
 	rule(".dash-view-all",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.3rem"),
-		marginTop("0.35rem"),
-		padding("0.15rem 0"),
+		gap("var(--space-1)"),
+		marginTop("var(--space-2)"),
+		padding("var(--space-1) 0"),
 		border("none"),
 		background("transparent"),
 		color("var(--accent)"),
@@ -88,17 +88,17 @@ func registerLane2Dashboard() {
 	// --- #62: the "Continue where you left off" resume card — a quiet band
 	// between the hero and the bento, in the catch-up card's vocabulary.
 	rule(".resume-card",
-		border("1px solid var(--border)"),
-		borderRadius("var(--radius-xl)"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
-		padding("0.7rem 0.9rem"),
-		margin("0.6rem 0"),
+		padding("var(--space-3) var(--space-4)"),
+		margin("var(--space-3) 0"),
 	)
 	rule(".resume-card-head",
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		marginBottom("0.4rem"),
+		marginBottom("var(--space-2)"),
 		fontSize("var(--font-size-md)"),
 	)
 	rule(".resume-dismiss",
@@ -107,7 +107,7 @@ func registerLane2Dashboard() {
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xl)"),
 		cursor("pointer"),
-		padding("0 0.25rem"),
+		padding("0 var(--space-1)"),
 	)
 	rule(".resume-dismiss:hover",
 		color("var(--text)"),
@@ -115,13 +115,13 @@ func registerLane2Dashboard() {
 	rule(".resume-rows",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.35rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".resume-row",
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 	)
 	rule(".resume-row-text",
@@ -133,7 +133,7 @@ func registerLane2Dashboard() {
 	rule(".attention-groups",
 		display("flex"),
 		flexDirection("column"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".attn-group-label",
 		display("block"),
@@ -142,7 +142,7 @@ func registerLane2Dashboard() {
 		letterSpacing("0.1em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
-		marginBottom("0.25rem"),
+		marginBottom("var(--space-1)"),
 	)
 	// In the 4×1 chips tile the labels flow INLINE with the chips (a stacked
 	// section pair clips at the 152px tile edge).
@@ -151,6 +151,6 @@ func registerLane2Dashboard() {
 		alignItems("center"),
 		alignSelf("center"),
 		marginBottom("0"),
-		marginRight("0.15rem"),
+		marginRight("var(--space-1)"),
 	)
 }

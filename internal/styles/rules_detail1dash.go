@@ -26,13 +26,13 @@ func registerDetail1Dash() {
 	// competing with the grid — a subtle framed caption, not a banner.
 	rule(".dash-edit-hint",
 		prop("display", "block"),
-		prop("margin", "0 0 0.6rem"),
-		prop("padding", "0.4rem 0.7rem"),
+		prop("margin", "0 0 var(--space-3)"),
+		prop("padding", "var(--space-2) var(--space-3)"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.4"),
 		prop("color", "var(--text-dim)"),
 		prop("background", "var(--bg-card)"),
-		prop("border", "1px solid var(--border)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 	)
 }

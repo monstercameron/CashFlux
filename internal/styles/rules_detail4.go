@@ -20,9 +20,9 @@ func registerDetail4() {
 	// Compare verdict — one plain-English sentence above the comparison table. A calm,
 	// slightly emphasised lead-in that frames the numbers below it.
 	rule(".goal-compare-verdict",
-		prop("margin", "0.25rem 0 0.75rem"),
-		prop("padding", "0.55rem 0.7rem"),
-		prop("border", "1px solid var(--border)"),
+		prop("margin", "var(--space-1) 0 var(--space-3)"),
+		prop("padding", "var(--space-2) var(--space-3)"),
+		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-elev)"),
 		prop("color", "var(--text)"),
@@ -34,7 +34,7 @@ func registerDetail4() {
 	// two lines instead of a single-line ellipsis. A long one is a button that expands on
 	// click; a short one renders plain (no affordance).
 	rule(".todo-note-row",
-		prop("margin-top", "0.2rem"),
+		prop("margin-top", "var(--space-1)"),
 		prop("max-width", "100%"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.4"),
@@ -53,7 +53,7 @@ func registerDetail4() {
 		prop("background", "transparent"),
 		prop("border", "0"),
 		prop("padding", "0"),
-		prop("margin-top", "0.2rem"),
+		prop("margin-top", "var(--space-1)"),
 		prop("font", "inherit"),
 		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.4"),

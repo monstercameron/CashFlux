@@ -34,11 +34,11 @@ func registerReviewSurface() {
 	rule(".rvs-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.9rem"),
+		gap("var(--space-4)"),
 		flexWrap("wrap"),
 		flex("none"),
-		padding("0 var(--rvs-gutter) 0.85rem"),
-		borderBottom("1px solid var(--border)"),
+		padding("0 var(--rvs-gutter) var(--space-4)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rvs-kbd",
 		marginLeft("auto"),
@@ -54,11 +54,11 @@ func registerReviewSurface() {
 	rule(".rvs-scope",
 		display("flex"),
 		alignItems("center"),
-		gap("0.75rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 		flex("none"),
-		padding("0.75rem var(--rvs-gutter) 0.7rem"),
-		borderBottom("1px solid var(--border)"),
+		padding("var(--space-3) var(--rvs-gutter) var(--space-3)"),
+		borderBottom("var(--border-hairline)"),
 		background("var(--bg-elev)"),
 	)
 	rule(".rvs-scope-note",
@@ -69,16 +69,16 @@ func registerReviewSurface() {
 	ruleMedia("(max-width: 560px)", ".rvs-scope",
 		alignItems("stretch"),
 		flexDirection("column"),
-		gap("0.45rem"),
+		gap("var(--space-2)"),
 	)
 
 	// ---- commit scope + its confirmation (C653) ------------------------------
 	rule(".rvs-cscope",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		marginTop("0.85rem"),
+		marginTop("var(--space-4)"),
 	)
 	rule(".rvs-cscope .seg button",
 		whiteSpace("nowrap"),
@@ -97,10 +97,10 @@ func registerReviewSurface() {
 	rule(".rvs-confirm-all",
 		display("flex"),
 		alignItems("center"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
 		marginLeft("auto"),
-		padding("0.5rem 0.7rem"),
+		padding("var(--space-2) var(--space-3)"),
 		border("1px solid var(--severity-warn)"),
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-elev)"),
@@ -118,11 +118,11 @@ func registerReviewSurface() {
 	rule(".rvs-links",
 		display("flex"),
 		alignItems("center"),
-		gap("0.7rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		marginTop("0.75rem"),
-		paddingTop("0.7rem"),
-		borderTop("1px dashed var(--border)"),
+		marginTop("var(--space-3)"),
+		paddingTop("var(--space-3)"),
+		borderTop("var(--border-dashed)"),
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rvs-links-lead",
@@ -131,29 +131,29 @@ func registerReviewSurface() {
 	// The "this leaves" mark. Quiet, but present on the links that navigate and
 	// absent from the New category button beside them, which does not.
 	rule(".rvs-links-out",
-		marginLeft("0.2rem"),
+		marginLeft("var(--space-1)"),
 		color("var(--text-faint)"),
 	)
 	rule(".rvs-body",
 		flex("1"),
 		minHeight("0"),
 		overflowY("auto"),
-		padding("1.1rem var(--rvs-gutter) 0"),
+		padding("var(--space-4) var(--rvs-gutter) 0"),
 	)
 	rule(".rvs-foot",
 		flex("none"),
 		display("flex"),
 		alignItems("center"),
-		gap("0.9rem"),
+		gap("var(--space-4)"),
 		flexWrap("wrap"),
-		padding("0.8rem var(--rvs-gutter)"),
-		marginTop("0.4rem"),
-		borderTop("1px solid var(--border)"),
+		padding("var(--space-3) var(--rvs-gutter)"),
+		marginTop("var(--space-2)"),
+		borderTop("var(--border-hairline)"),
 	)
 	rule(".rvs-foot-acts",
 		marginLeft("auto"),
 		display("flex"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 	)
 	rule(".rvs-foot-n", fontWeight("var(--font-weight-semibold)"))
@@ -165,16 +165,16 @@ func registerReviewSurface() {
 		alignItems("center"),
 		justifyContent("center"),
 		textAlign("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 
 	// ---- the signature line: charges collapse into decisions -----------------
 	rule(".rvs-collapse",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		marginBottom("0.35rem"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".rvs-big",
 		fontFamily("var(--font-serif)"),
@@ -191,36 +191,36 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-arrow",
 		color("var(--text-faint)"),
-		padding("0 0.3rem"),
+		padding("0 var(--space-1)"),
 	)
 	rule(".rvs-note",
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		maxWidth("66ch"),
-		margin("0 0 1.1rem"),
+		margin("0 0 var(--space-4)"),
 	)
 	rule(".rvs-notice",
 		color("var(--accent)"),
 		fontSize("var(--font-size-sm)"),
-		margin("0 0 0.8rem"),
+		margin("0 0 var(--space-3)"),
 	)
 	rule(".rvs-warn",
 		color("var(--danger)"),
 		fontSize("var(--font-size-xs)"),
-		margin("0.6rem 0 0"),
+		margin("var(--space-3) 0 0"),
 	)
 
 	// ---- SMART+ scan strip ---------------------------------------------------
 	rule(".rvs-smart",
 		display("flex"),
 		alignItems("center"),
-		gap("0.9rem"),
+		gap("var(--space-4)"),
 		flexWrap("wrap"),
-		padding("0.8rem 0.9rem"),
-		border("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-4)"),
+		border("var(--border-hairline)"),
 		background("var(--bg-elev)"),
 		borderRadius("var(--radius-sm)"),
-		marginBottom("1rem"),
+		marginBottom("var(--space-4)"),
 	)
 	rule(".rvs-smart-mark",
 		width("26px"),
@@ -232,29 +232,29 @@ func registerReviewSurface() {
 		color("var(--accent)"),
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
-		borderRadius("var(--radius-xs)"),
+		borderRadius("var(--radius-sm)"),
 	)
 	rule(".rvs-smart-main", flex("1"), minWidth("240px"))
 	rule(".rvs-smart-t", fontSize("var(--font-size-sm)"), fontWeight("var(--font-weight-semibold)"))
 	rule(".rvs-smart-sub",
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
-		marginTop("0.15rem"),
+		marginTop("var(--space-1)"),
 	)
 
 	// ---- confidence legend ---------------------------------------------------
 	rule(".rvs-legend",
 		display("flex"),
-		gap("1.1rem"),
+		gap("var(--space-4)"),
 		flexWrap("wrap"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
-		marginBottom("1.1rem"),
+		marginBottom("var(--space-4)"),
 	)
 	rule(".rvs-legend > span",
 		display("inline-flex"),
 		alignItems("center"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".rvs-dot",
 		width("8px"),
@@ -269,14 +269,14 @@ func registerReviewSurface() {
 	rule(".rvs-dot.is-none", background("var(--border)"))
 
 	// ---- tiers ---------------------------------------------------------------
-	rule(".rvs-tier", marginBottom("1.4rem"))
+	rule(".rvs-tier", marginBottom("var(--space-5)"))
 	rule(".rvs-tier-head",
 		display("flex"),
 		alignItems("center"),
-		gap("0.7rem"),
+		gap("var(--space-3)"),
 		flexWrap("wrap"),
-		paddingBottom("0.5rem"),
-		borderBottom("1px solid var(--border)"),
+		paddingBottom("var(--space-2)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rvs-tier-mark",
 		width("3px"),
@@ -294,13 +294,13 @@ func registerReviewSurface() {
 	rule(".rvs-tier-act", marginLeft("auto"))
 
 	// ---- merchant group row --------------------------------------------------
-	rule(".rvs-grp", borderBottom("1px solid var(--border)"))
+	rule(".rvs-grp", borderBottom("var(--border-hairline)"))
 	rule(".rvs-grp-row",
 		display("grid"),
 		gridTemplateColumns("26px 1fr auto"),
-		gap("0.8rem"),
+		gap("var(--space-3)"),
 		alignItems("center"),
-		padding("0.65rem 0.4rem"),
+		padding("var(--space-3) var(--space-2)"),
 		transition("background .12s ease"),
 	)
 	rule(".rvs-grp-row:hover", background("var(--bg-elev)"))
@@ -318,7 +318,7 @@ func registerReviewSurface() {
 	rule(".rvs-grp-name",
 		display("flex"),
 		alignItems("baseline"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 	)
 	rule(".rvs-grp-n",
@@ -326,7 +326,7 @@ func registerReviewSurface() {
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rvs-grp-raw",
-		marginTop("0.1rem"),
+		marginTop("var(--space-1)"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		fontFamily("var(--font-mono)"),
@@ -337,7 +337,7 @@ func registerReviewSurface() {
 	rule(".rvs-grp-right",
 		display("flex"),
 		alignItems("center"),
-		gap("0.7rem"),
+		gap("var(--space-3)"),
 		justifyContent("flex-end"),
 	)
 	rule(".rvs-grp-total",
@@ -350,12 +350,12 @@ func registerReviewSurface() {
 	// cost a trip through a modal (Cam, 2026-08-15).
 	rule(".rvs-cat",
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-sm)"),
 		color("var(--text)"),
 		font("inherit"),
 		fontSize("var(--font-size-xs)"),
-		padding("0.3rem 0.45rem"),
+		padding("var(--space-1) var(--space-2)"),
 		maxWidth("230px"),
 	)
 	rule(".rvs-cat:hover", background("var(--hover)"))
@@ -366,7 +366,7 @@ func registerReviewSurface() {
 	// and left displayed as though it were a real category.
 	rule(".rvs-newcat",
 		background("var(--bg-elev)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderRadius("var(--radius-sm)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
@@ -385,14 +385,14 @@ func registerReviewSurface() {
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 	)
 	rule(".rvs-assign-row select", flex("1 1 12rem"), minWidth("0"))
 	rule(".rvs-assign-row .rvs-newcat",
 		width("auto"),
 		height("auto"),
 		minHeight("2rem"),
-		padding("0.35rem 0.7rem"),
+		padding("var(--space-2) var(--space-3)"),
 		whiteSpace("nowrap"),
 		flex("0 0 auto"),
 	)
@@ -403,7 +403,7 @@ func registerReviewSurface() {
 		flex("none"),
 		textAlign("center"),
 		color("var(--text-faint)"),
-		padding("0.2rem 0.35rem"),
+		padding("var(--space-1) var(--space-2)"),
 		lineHeight("1"),
 		cursor("pointer"),
 		transition("transform .12s ease"),
@@ -412,7 +412,7 @@ func registerReviewSurface() {
 	rule(".rvs-grp.is-open .rvs-caret", transform("rotate(90deg)"))
 
 	rule(".rvs-members",
-		padding("0.1rem 0.4rem 0.7rem"),
+		padding("var(--space-1) var(--space-2) var(--space-3)"),
 		paddingLeft("var(--rvs-indent)"),
 		// + 0.4rem for the group row's own right padding, or the money column
 		// still lands 6px out.
@@ -422,10 +422,10 @@ func registerReviewSurface() {
 	rule(".rvs-mem",
 		display("grid"),
 		gridTemplateColumns("92px 1fr auto"),
-		gap("0.8rem"),
+		gap("var(--space-3)"),
 		alignItems("center"),
-		padding("0.35rem 0"),
-		borderTop("1px solid var(--border)"),
+		padding("var(--space-2) 0"),
+		borderTop("var(--border-hairline)"),
 		fontSize("var(--font-size-sm)"),
 	)
 	rule(".rvs-mem:first-child", borderTop("0"))
@@ -448,61 +448,61 @@ func registerReviewSurface() {
 	rule(".rvs-more",
 		color("var(--brand)"),
 		fontSize("var(--font-size-xs)"),
-		margin("0.4rem 0 0"),
+		margin("var(--space-2) 0 0"),
 	)
 
 	// ---- single mode: two columns so 90vw is earned, not wasted --------------
 	rule(".rvs-single",
 		display("grid"),
 		gridTemplateColumns("minmax(0, 1fr) minmax(0, 400px)"),
-		gap("1.4rem"),
+		gap("var(--space-5)"),
 		alignItems("start"),
 		maxWidth("1180px"),
 		margin("0 auto"),
 	)
 	rule(".rvs-assign",
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		borderTop("0"),
 		background("var(--bg-elev)"),
-		padding("1rem 1.1rem"),
+		padding("var(--space-4) var(--space-4)"),
 	)
 	rule(".rvs-why",
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
-		marginTop("0.5rem"),
+		marginTop("var(--space-2)"),
 	)
 
 	// ---- context band --------------------------------------------------------
 	rule(".rvs-band",
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		background("var(--bg)"),
 	)
 	rule(".rvs-band-head",
-		padding("0.6rem 0.9rem"),
-		borderBottom("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-4)"),
+		borderBottom("var(--border-hairline)"),
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 	)
 	rule(".rvs-ctx",
-		padding("0.8rem 0.9rem"),
-		borderBottom("1px solid var(--border)"),
+		padding("var(--space-3) var(--space-4)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".rvs-ctx:last-child", borderBottom("0"))
 	rule(".rvs-ctx.is-warn", background("color-mix(in srgb, var(--danger) 8%, transparent)"))
-	rule(".rvs-ctx-t", marginBottom("0.45rem"))
+	rule(".rvs-ctx-t", marginBottom("var(--space-2)"))
 	rule(".rvs-ctx-why",
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
-		marginLeft("0.4rem"),
+		marginLeft("var(--space-2)"),
 	)
 	rule(".rvs-link-row",
 		display("grid"),
 		gridTemplateColumns("92px 88px 1fr"),
-		gap("0.6rem"),
+		gap("var(--space-3)"),
 		alignItems("baseline"),
-		padding("0.2rem 0"),
+		padding("var(--space-1) 0"),
 		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
@@ -533,16 +533,16 @@ func registerReviewSurface() {
 		display("flex"),
 		flexDirection("column"),
 		background("var(--bg-card)"),
-		border("1px solid var(--border)"),
+		border("var(--border-hairline)"),
 		boxShadow("0 18px 48px rgba(0,0,0,.45)"),
 	)
 	rule(".catpick-search",
-		padding("0.7rem"),
-		borderBottom("1px solid var(--border)"),
+		padding("var(--space-3)"),
+		borderBottom("var(--border-hairline)"),
 	)
 	rule(".catpick-list",
 		overflowY("auto"),
-		padding("0.25rem 0"),
+		padding("var(--space-1) 0"),
 	)
 	rule(".catpick-opt",
 		display("block"),
@@ -550,16 +550,16 @@ func registerReviewSurface() {
 		background("none"),
 		border("0"),
 		textAlign("left"),
-		padding("0.45rem 0.8rem"),
+		padding("var(--space-2) var(--space-3)"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 		cursor("pointer"),
 	)
 	rule(".catpick-opt:hover", background("var(--hover)"))
-	rule(".catpick-opt.is-child", paddingLeft("1.8rem"))
+	rule(".catpick-opt.is-child", paddingLeft("var(--space-6)"))
 	rule(".catpick-opt.is-sel", color("var(--accent)"), fontWeight("var(--font-weight-semibold)"))
 	rule(".catpick-empty",
-		padding("0.9rem 0.8rem"),
+		padding("var(--space-4) var(--space-3)"),
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		margin("0"),
@@ -567,25 +567,25 @@ func registerReviewSurface() {
 	// The name is already typed by this point, so the only decision left is
 	// WHERE the category goes.
 	rule(".catpick-make",
-		borderTop("1px solid var(--border)"),
+		borderTop("var(--border-hairline)"),
 		background("var(--bg-elev)"),
-		padding("0.7rem 0.8rem"),
+		padding("var(--space-3) var(--space-3)"),
 	)
 	rule(".catpick-make-t",
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
-		marginBottom("0.5rem"),
+		marginBottom("var(--space-2)"),
 	)
 	rule(".catpick-make-row",
 		display("flex"),
 		alignItems("center"),
-		gap("0.5rem"),
+		gap("var(--space-2)"),
 		flexWrap("wrap"),
 	)
 	rule(".catpick-make-row select", flex("1"), minWidth("140px"))
 	rule(".catpick-foot",
-		borderTop("1px solid var(--border)"),
-		padding("0.5rem 0.8rem"),
+		borderTop("var(--border-hairline)"),
+		padding("var(--space-2) var(--space-3)"),
 		display("flex"),
 		justifyContent("flex-end"),
 	)
@@ -608,7 +608,7 @@ func registerReviewSurface() {
 	ruleMedia("(max-width: 700px)", ".rvs", customProp("--rvs-gutter", "0.85rem"))
 	ruleMedia("(max-width: 900px)", ".rvs-grp-row",
 		gridTemplateColumns("26px 1fr"),
-		rowGap("0.55rem"),
+		rowGap("var(--space-2)"),
 	)
 	ruleMedia("(max-width: 900px)", ".rvs-grp-right",
 		gridColumn("2"),
@@ -619,7 +619,7 @@ func registerReviewSurface() {
 		minWidth("0"),
 		textAlign("left"),
 	)
-	ruleMedia("(max-width: 900px)", ".rvs-members", paddingLeft("1rem"), paddingRight("0.4rem"))
+	ruleMedia("(max-width: 900px)", ".rvs-members", paddingLeft("var(--space-4)"), paddingRight("var(--space-2)"))
 	ruleMedia("(max-width: 560px)", ".rvs-big", fontSize("var(--font-size-2xl)"))
 	ruleMedia("(max-width: 1024px)", ".rvs-kbd", display("none"))
 	ruleMedia("(max-width: 560px)", ".rvs-foot-acts",
@@ -632,8 +632,8 @@ func registerReviewSurface() {
 	ruleMedia("(max-width: 560px)", ".rvs-mem",
 		gridTemplateColumns("1fr auto"),
 		gridTemplateRows("auto auto"),
-		rowGap("0.05rem"),
-		prop("column-gap", "0.6rem"),
+		rowGap("var(--space-1)"),
+		prop("column-gap", "var(--space-3)"),
 	)
 	ruleMedia("(max-width: 560px)", ".rvs-mem-desc",
 		gridColumn("1"),
@@ -656,10 +656,10 @@ func registerReviewSurface() {
 		flexDirection("column"),
 		alignItems("stretch"),
 		textAlign("left"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 	ruleMedia("(max-width: 560px)", ".rvs-link-row",
 		gridTemplateColumns("70px 80px 1fr"),
-		gap("0.4rem"),
+		gap("var(--space-2)"),
 	)
 }

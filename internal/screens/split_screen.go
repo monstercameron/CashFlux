@@ -239,7 +239,7 @@ func Split() ui.Node {
 	// Select-all / clear for households with several members.
 	var memberControls ui.Node = Fragment()
 	if len(members) > 1 {
-		memberControls = Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.ItemsCenter), Style(map[string]string{"margin-bottom": "0.6rem"}),
+		memberControls = Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.ItemsCenter), Style(map[string]string{"margin-bottom": "var(--space-3)"}),
 			Button(css.Class("btn"), Type("button"), Attr("data-testid", "split-select-all"), OnClick(selectAll), uistate.T("split.selectAll")),
 			// "Clear" is the destructive (deselect-all) counterpart to the additive
 			// "Select all" — a ghost-danger style distinguishes the two (G12 §2).

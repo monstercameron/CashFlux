@@ -267,7 +267,7 @@ func memberAvatar(name, color string) ui.Node {
 	return Span(css.Class("member-avatar"), Attr("aria-hidden", "true"),
 		Style(map[string]string{
 			"display": "inline-flex", "align-items": "center", "justify-content": "center",
-			"width": "1.5rem", "height": "1.5rem", "border-radius": "50%",
+			"width": "1.5rem", "height": "1.5rem", "border-radius": "var(--radius-pill)",
 			"background": bg, "color": text, "font-weight": "var(--font-weight-semibold)",
 			"vertical-align": "middle", "flex-shrink": "0",
 		}),

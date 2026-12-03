@@ -29,15 +29,15 @@ func registerHouseholdSurface() {
 		prop("flex-direction", "column"),
 		prop("align-items", "stretch"),
 		prop("justify-content", "flex-start"),
-		prop("gap", "0.45rem"),
-		prop("padding", "0.85rem 0"),
-		prop("border-bottom", "1px solid var(--border)"),
+		prop("gap", "var(--space-2)"),
+		prop("padding", "var(--space-4) 0"),
+		prop("border-bottom", "var(--border-hairline)"),
 	)
 	rule(".hh-person:last-child", prop("border-bottom", "none"))
 	rule(".hh-person-main",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.85rem"),
+		prop("gap", "var(--space-4)"),
 		prop("flex-wrap", "wrap"),
 		prop("width", "100%"),
 	)
@@ -45,7 +45,7 @@ func registerHouseholdSurface() {
 	rule(".hh-person-id",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.75rem"),
+		prop("gap", "var(--space-3)"),
 		prop("min-width", "0"),
 		prop("flex", "1 1 14rem"),
 	)
@@ -68,16 +68,16 @@ func registerHouseholdSurface() {
 	rule(".hh-person-chips",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 		prop("flex-wrap", "wrap"),
-		prop("margin-top", "0.2rem"),
+		prop("margin-top", "var(--space-1)"),
 	)
 	// Figure column: net worth over a quiet spent-this-period sub-line, right-aligned.
 	rule(".hh-person-figures",
 		prop("display", "flex"),
 		prop("flex-direction", "column"),
 		prop("align-items", "flex-end"),
-		prop("gap", "0.1rem"),
+		prop("gap", "var(--space-1)"),
 		prop("margin-left", "auto"),
 		prop("flex-shrink", "0"),
 	)
@@ -97,15 +97,15 @@ func registerHouseholdSurface() {
 	rule(".hh-person-actions",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.35rem"),
+		prop("gap", "var(--space-2)"),
 	)
 	// The person's slice of household net worth. Indented past the avatar so the
 	// bars align into a scannable column across rows.
 	rule(".hh-person-share",
 		prop("display", "flex"),
 		prop("align-items", "center"),
-		prop("gap", "0.6rem"),
-		prop("padding-left", "3.15rem"),
+		prop("gap", "var(--space-3)"),
+		prop("padding-left", "var(--space-7)"),
 	)
 	rule(".hh-person-share .share-bar",
 		prop("flex", "1"),
@@ -122,17 +122,17 @@ func registerHouseholdSurface() {
 	rule(".hh-person-custom",
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
-		prop("padding-left", "3.15rem"),
+		prop("padding-left", "var(--space-7)"),
 	)
 	// Inline edit / PIN forms open indented under the row main line. Selects
 	// get room to show "Inherit household default" without clipping into the
 	// caret glyph.
 	rule(".hh-person-form",
-		prop("padding", "0.35rem 0 0.25rem 3.15rem"),
+		prop("padding", "var(--space-2) 0 var(--space-1) var(--space-7)"),
 	)
 	rule(".hh-person-form select.field",
 		prop("min-width", "15rem"),
-		prop("padding-right", "1.75rem"),
+		prop("padding-right", "var(--space-5)"),
 		prop("text-overflow", "ellipsis"),
 	)
 	// On narrow screens the indent collapses so forms and bars use full width.
@@ -147,7 +147,7 @@ func registerHouseholdSurface() {
 		prop("font-size", "var(--font-size-lg)"),
 		prop("font-style", "italic"),
 		prop("border-left", "2px solid var(--accent)"),
-		prop("padding-left", "0.85rem"),
-		prop("margin", "0.85rem 0 0.25rem"),
+		prop("padding-left", "var(--space-4)"),
+		prop("margin", "var(--space-4) 0 var(--space-1)"),
 	)
 }
