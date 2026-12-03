@@ -47,6 +47,7 @@ type ActionButtonProps struct {
 	Open      bool
 	Disabled  bool
 	Submit    bool
+	Form      string
 	Href      string
 	Class     string
 	// Expanded marks the button as a disclosure toggle: when set it is rendered
@@ -98,6 +99,9 @@ func actionButton(props ActionButtonProps) uic.Node {
 			btnType = "submit"
 		}
 		args = append(args, Type(btnType), DisabledIf(props.Disabled))
+		if props.Form != "" {
+			args = append(args, Attr("form", props.Form))
+		}
 	}
 	if props.TestID != "" {
 		args = append(args, Attr("data-testid", props.TestID))

@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/version"
@@ -26,12 +27,12 @@ type setupStep struct {
 }
 
 func setupSteps(app *appstate.App, openSettings func()) []setupStep {
-	currencyLink := Button(
-		Type("button"),
-		css.Class("btn-link", tw.Underline, tw.HoverTextFg),
-		OnClick(Prevent(func() { openSettings() })),
-		uistate.T("help.currencyStepLabel"),
-	)
+	currencyLink := uiw.ActionButton(uiw.ActionButtonProps{
+		Label:   uistate.T("help.currencyStepLabel"),
+		Kind:    uiw.ActionGhost,
+		Class:   "btn-link " + tw.Fold(tw.Underline, tw.HoverTextFg),
+		OnClick: openSettings,
+	})
 	membersLink := A(
 		Attr("href", uistate.RoutePath("/members")),
 		css.Class(tw.Underline, tw.HoverTextFg),

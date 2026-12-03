@@ -95,18 +95,23 @@ func investSummaryWidget(props investPanelProps) ui.Node {
 	// the row goes away rather than reporting zeroes about nothing.
 	var chips ui.Node = Fragment()
 	if len(v.Securities) > 0 {
+		invStat := func(label, value, toneCls string) ui.Node {
+			valCls := "debt-stat-value " + tw.Fold(tw.FontDisplay)
+			if toneCls != "" {
+				valCls += " " + toneCls
+			}
+			return uiw.StatTile(uiw.StatTileProps{
+				Label:      label,
+				Value:      value,
+				Class:      "debt-stat",
+				LabelClass: "debt-stat-label " + tw.Fold(tw.TextDim),
+				ValueClass: valCls,
+			})
+		}
 		chips = Div(css.Class("debt-chips"),
-			Div(css.Class("debt-stat"),
-				Div(css.Class("debt-stat-label", tw.TextDim), uistate.T("investments.totalGain")),
-				Div(ClassStr("debt-stat-value "+tw.Fold(tw.FontDisplay)+" "+tw.ColorClass(gainTone)),
-					fmtSignedMoney(v.SecSummary.TotalGainMinor, v.Sym, v.Dec))),
-			Div(css.Class("debt-stat"),
-				Div(css.Class("debt-stat-label", tw.TextDim), uistate.T("investments.returnPct")),
-				Div(ClassStr("debt-stat-value "+tw.Fold(tw.FontDisplay)+" "+tw.ColorClass(gainTone)),
-					fmt.Sprintf("%.2f%%", v.SecSummary.ReturnPct))),
-			Div(css.Class("debt-stat"),
-				Div(css.Class("debt-stat-label", tw.TextDim), uistate.T("investments.totalCost")),
-				Div(css.Class("debt-stat-value", tw.FontDisplay), fmtSignedMoney(v.SecSummary.TotalCostMinor, v.Sym, v.Dec))),
+			invStat(uistate.T("investments.totalGain"), fmtSignedMoney(v.SecSummary.TotalGainMinor, v.Sym, v.Dec), tw.ColorClass(gainTone)),
+			invStat(uistate.T("investments.returnPct"), fmt.Sprintf("%.2f%%", v.SecSummary.ReturnPct), tw.ColorClass(gainTone)),
+			invStat(uistate.T("investments.totalCost"), fmtSignedMoney(v.SecSummary.TotalCostMinor, v.Sym, v.Dec), ""),
 		)
 	}
 

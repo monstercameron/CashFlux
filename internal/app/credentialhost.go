@@ -90,13 +90,9 @@ func credWarningBanner() uic.Node {
 	)
 }
 
-// credField puts a label over a control, in the shared .labeled-field shell.
+// credField delegates to the shared uiw.FormField component.
 func credField(label string, control uic.Node) uic.Node {
-	return Label(css.Class("labeled-field"),
-		Style(map[string]string{"display": "flex", "flex-direction": "column", "gap": "var(--space-1)"}),
-		Span(css.Class("t-caption", tw.TextDim), label),
-		control,
-	)
+	return uiw.FormField(label, control)
 }
 
 type credentialFormProps struct {

@@ -286,12 +286,17 @@ func budgetRowCompact(props budgetRowCompactProps) ui.Node {
 				Span(css.Class("budget-crow-fig-separator"), " — "), crowLeft,
 			),
 		),
-		Div(css.Class("budget-crow-bar"), Attr("role", "progressbar"), Attr("aria-valuenow", strconv.Itoa(width)), Attr("aria-valuemin", "0"), Attr("aria-valuemax", "100"), Attr("aria-label", uistate.T("budgets.progressLabel")+" — "+title),
-			Div(ClassStr(fillClass), Attr("style", fmt.Sprintf("width:%d%%", width))),
-			If(!lastMonthMode && s.PeriodStatus != budgeting.PeriodEnded && props.PaceMarkerPct > 0,
-				Div(css.Class("bar-pace-tick"), Attr("data-testid", "budget-pace-tick-"+s.Budget.ID), Attr("aria-hidden", "true"),
-					Attr("style", fmt.Sprintf("position:absolute;top:-3px;height:12px;left:%d%%;width:2px;background:var(--text-1,var(--text));pointer-events:none", props.PaceMarkerPct)))),
-		),
+		uiw.ProgressBar(uiw.ProgressBarProps{
+			Percent:   width,
+			Class:     "budget-crow-bar",
+			FillClass: fillClass,
+			Label:     uistate.T("budgets.progressLabel") + " — " + title,
+			Extra: []ui.Node{
+				If(!lastMonthMode && s.PeriodStatus != budgeting.PeriodEnded && props.PaceMarkerPct > 0,
+					Div(css.Class("bar-pace-tick"), Attr("data-testid", "budget-pace-tick-"+s.Budget.ID), Attr("aria-hidden", "true"),
+						Attr("style", fmt.Sprintf("position:absolute;top:-3px;height:12px;left:%d%%;width:2px;background:var(--text-1,var(--text));pointer-events:none", props.PaceMarkerPct)))),
+			},
+		}),
 		// Keep the keyboard sequence aligned with the row's reading order: figures,
 		// then the actions visually placed at the end of the row.
 		Div(css.Class("budget-crow-actions"),

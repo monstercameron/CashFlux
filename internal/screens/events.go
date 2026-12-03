@@ -197,15 +197,19 @@ func Events() ui.Node {
 
 	var list ui.Node
 	if len(evs) == 0 {
-		// A dignified zero-state (centered icon + message + CTA), matching the empty
-		// states elsewhere — not a lone italic line on an otherwise blank page.
-		list = Div(css.Class("empty-cta"), Attr("data-testid", "events-empty"),
-			uiw.Icon(icon.Calendar, css.Class(tw.W8, tw.H8, "empty-icon")),
-			P(css.Class("empty"), uistate.T("events.empty")),
-			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "events-empty-add"),
-				OnClick(openAdd),
-				uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("events.add"))),
-		)
+		list = uiw.EmptyState(uiw.EmptyStateProps{
+			Icon:   icon.Calendar,
+			Body:   uistate.T("events.empty"),
+			Class:  "empty-cta",
+			TestID: "events-empty",
+			Action: uiw.ActionButton(uiw.ActionButtonProps{
+				Label:   uistate.T("events.add"),
+				Icon:    icon.Plus,
+				Kind:    uiw.ActionPrimary,
+				TestID:  "events-empty-add",
+				OnClick: func() { adding.Set(true) },
+			}),
+		})
 	} else {
 		list = Div(css.Class(tw.Grid, tw.Gap2), Attr("data-testid", "events-list"),
 			MapKeyed(evs,

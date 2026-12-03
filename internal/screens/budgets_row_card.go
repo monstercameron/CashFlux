@@ -161,21 +161,21 @@ func budgetRowFigures(p budgetRowCardProps) ui.Node {
 			// Percent-used, capped for display (e.g. "112%" when over).
 			Span(css.Class("budget-pct"), strconv.Itoa(p.barPct)+"%"),
 		),
-		Div(css.Class("budget-card-loader"), Attr("role", "progressbar"), Attr("aria-valuenow", strconv.Itoa(p.width)), Attr("aria-valuemin", "0"), Attr("aria-valuemax", "100"), Attr("aria-label", uistate.T("budgets.progressLabel")+" — "+p.title),
-			Div(ClassStr(p.fillClass), Attr("style", fmt.Sprintf("width:%d%%", p.width))),
-			// XC4: the committed band sits just past the spent fill (hidden in last-month
-			// mode, where the bar shows a different period's spend).
-			If(!p.lastMonthMode && p.props.HasCommitted && p.props.Committed.CommittedPct > 0,
-				Div(css.Class("bar-committed"), Attr("data-testid", "budget-committed-seg-"+p.s.Budget.ID),
-					Attr("style", fmt.Sprintf("left:%d%%;width:%d%%", p.props.Committed.SpentPct, p.props.Committed.CommittedPct)))),
-			// BG3: the even-pace tick — a thin vertical marker at where discretionary
-			// spending SHOULD be right now (committed money excluded). Hidden in
-			// last-month mode (the bar then shows a different period).
-			If(!p.lastMonthMode && p.props.PaceMarkerPct > 0,
-				Div(css.Class("bar-pace-tick"), Attr("data-testid", "budget-pace-tick-"+p.s.Budget.ID),
-					Attr("aria-hidden", "true"),
-					Attr("style", fmt.Sprintf("position:absolute;top:0;bottom:0;left:%d%%;width:2px;background:var(--text);opacity:0.55;pointer-events:none", p.props.PaceMarkerPct)))),
-		),
+		uiw.ProgressBar(uiw.ProgressBarProps{
+			Percent:   p.width,
+			Class:     "budget-card-loader",
+			FillClass: p.fillClass,
+			Label:     uistate.T("budgets.progressLabel") + " — " + p.title,
+			Extra: []ui.Node{
+				If(!p.lastMonthMode && p.props.HasCommitted && p.props.Committed.CommittedPct > 0,
+					Div(css.Class("bar-committed"), Attr("data-testid", "budget-committed-seg-"+p.s.Budget.ID),
+						Attr("style", fmt.Sprintf("left:%d%%;width:%d%%", p.props.Committed.SpentPct, p.props.Committed.CommittedPct)))),
+				If(!p.lastMonthMode && p.props.PaceMarkerPct > 0,
+					Div(css.Class("bar-pace-tick"), Attr("data-testid", "budget-pace-tick-"+p.s.Budget.ID),
+						Attr("aria-hidden", "true"),
+						Attr("style", fmt.Sprintf("position:absolute;top:0;bottom:0;left:%d%%;width:2px;background:var(--text);opacity:0.55;pointer-events:none", p.props.PaceMarkerPct)))),
+			},
+		}),
 	)
 }
 

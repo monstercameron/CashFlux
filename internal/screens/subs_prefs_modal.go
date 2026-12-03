@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -26,9 +27,13 @@ type subsPrefsButtonProps struct {
 // preferences modal (only it + the host re-render on open/close).
 func subsPrefsButton(props subsPrefsButtonProps) ui.Node {
 	open := uistate.UseSubsPrefsOpen()
-	click := ui.UseEvent(Prevent(func() { open.Set(true) }))
-	return Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "subs-detect-prefs-toggle"),
-		Title(uistate.T("subs.detectPrefsTitle")), OnClick(click), props.Label)
+	return uiw.ActionButton(uiw.ActionButtonProps{
+		Label:   props.Label,
+		Class:   "btn-sm",
+		TestID:  "subs-detect-prefs-toggle",
+		Title:   uistate.T("subs.detectPrefsTitle"),
+		OnClick: func() { open.Set(true) },
+	})
 }
 
 // SubsDetectPrefsFormProps configures the detection-preferences flip-modal body.
@@ -56,11 +61,6 @@ func SubsDetectPrefsForm(props SubsDetectPrefsFormProps) ui.Node {
 		uistate.SaveSubsDetectPrefs(uistate.LoadSubsDetectPrefs().WithMinOccurrences(n))
 		uistate.BumpDataRevision()
 	})
-	done := ui.UseEvent(Prevent(func() {
-		if props.OnDone != nil {
-			props.OnDone()
-		}
-	}))
 
 	if app == nil {
 		return Fragment()
@@ -118,12 +118,17 @@ func SubsDetectPrefsForm(props SubsDetectPrefsFormProps) ui.Node {
 		P(css.Class("row-meta"), uistate.T("subs.detectPrefsDesc")),
 		Div(css.Class(tw.Fold(tw.Mt2, tw.Mb1)),
 			Span(css.Class("row-meta "+tw.Fold(tw.FontMedium, tw.Block, tw.Mb1)), uistate.T("subs.detectSensitivityLabel")),
-			Select(css.Class("field"), Attr("data-testid", "subs-detect-min-occur"),
-				Attr("aria-label", uistate.T("subs.detectSensitivityLabel")), OnChange(onMinOccur),
-				Option(Value("2"), SelectedIf(detectPrefs.MinOccurrencesOrDefault() == 2), uistate.T("subs.detectSens2")),
-				Option(Value("3"), SelectedIf(detectPrefs.MinOccurrencesOrDefault() == 3), uistate.T("subs.detectSens3")),
-				Option(Value("4"), SelectedIf(detectPrefs.MinOccurrencesOrDefault() == 4), uistate.T("subs.detectSens4")),
-			),
+			uiw.SelectInput(uiw.SelectInputProps{
+				TestID:    "subs-detect-min-occur",
+				AriaLabel: uistate.T("subs.detectSensitivityLabel"),
+				Selected:  strconv.Itoa(detectPrefs.MinOccurrencesOrDefault()),
+				Options: []uiw.SelectOption{
+					{Value: "2", Label: uistate.T("subs.detectSens2")},
+					{Value: "3", Label: uistate.T("subs.detectSens3")},
+					{Value: "4", Label: uistate.T("subs.detectSens4")},
+				},
+				OnChangeHandler: onMinOccur,
+			}),
 		),
 		If(len(orderedAcctTypes) > 0, Div(css.Class(tw.Fold(tw.Mt2, tw.Mb1)),
 			Span(css.Class("row-meta "+tw.Fold(tw.FontMedium, tw.Block, tw.Mb1)), uistate.T("subs.detectAccountTypesLabel")),
@@ -144,7 +149,12 @@ func SubsDetectPrefsForm(props SubsDetectPrefsFormProps) ui.Node {
 		rhyWeakSignalsSection(app),
 		rhyHiddenSection(),
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt3),
-			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "subs-prefs-done"), OnClick(done), uistate.T("recurring.done")),
+			uiw.ActionButton(uiw.ActionButtonProps{
+				Label:   uistate.T("recurring.done"),
+				Kind:    uiw.ActionPrimary,
+				TestID:  "subs-prefs-done",
+				OnClick: props.OnDone,
+			}),
 		),
 	)
 }

@@ -135,12 +135,10 @@ screens/smart_surface.go:SmartSurface
 screens/smartai.go:smartAIControl
 screens/split_screen.go:Split
 screens/split_screen.go:SplitMemberRow
-screens/spotlight_host.go:SpotlightHost
 screens/studio.go:studioPagesPanel
 screens/studio_designer.go:studioDesignerPanel
 screens/studio_formulas.go:StudioFormulas
 screens/studio_formulas.go:studioMoleculeRow
-screens/subs_prefs_modal.go:SubsDetectPrefsForm
 screens/subscriptions_screen.go:SubscriptionRow
 screens/subscriptions_screen.go:SubscriptionsPanel
 screens/task_edit_form.go:TaskEditForm

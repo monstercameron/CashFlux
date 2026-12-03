@@ -1,3 +1,10 @@
+## 2026-12-03 — Waves 4–5 shared components: full page-by-page review and zero-sprawl `screenlint` guard
+
+- Audited all 139 routed screen/modal entry points referenced from `internal/app` and migrated the last 4 zero-`uiw` UI files (`help.go`, `import_frame.go`, `spotlight_host.go`, `subs_prefs_modal.go`) onto `uiw.ActionButton` and `uiw.SelectInput`, pruning 2 more resolved entries from `internal/screenlint/testdata/hook_baseline.txt` (4 total hook-order defects eliminated across this effort).
+- Added `internal/screenlint/shared_components_test.go` (`TestScreensUseSharedComponents`) banning raw `Textarea(...)`, raw `role="progressbar"`, raw `.empty-cta` divs, raw `.labeled-field` wrappers, and raw `.debt-stat` tiles across `internal/screens` and `internal/app`.
+- Extended `uiw.ActionButton` with `Form` and `uiw.ProgressBar` with `FillClass`/`Extra` (pace ticks & committed segments), and eliminated all 12 violations caught by the new guard (`accounts_row.go`, `credentialhost.go`, `bills_smart.go`, `debt_tiles.go`, `investments_tiles.go`, `events.go`, `budgets_row.go`, `budgets_row_card.go`).
+- Verified full `go test ./...`, `GOOS=js GOARCH=wasm go vet`, `web/bin/main.wasm` build, and live browser rendering on Budgets and Goals.
+
 ## 2026-12-03 — Wave 3 shared components: pills, badges, and tables
 
 - Extended `uiw.DataTable` (`internal/ui/datatable.go`) with `AriaLabel`, `TestID`, and `Foot` (`<tfoot>`) so read-only data tables share the same semantic table chrome without needing pagination.

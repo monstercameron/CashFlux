@@ -9,6 +9,7 @@ package screens
 import (
 	"syscall/js"
 
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -31,7 +32,6 @@ func SpotlightHost() ui.Node {
 	// screen it belongs to. Reading it during render (rather than subscribing)
 	// is enough: any navigation re-renders the shell this host is mounted in.
 	route := router.GetCurrentPath()
-	dismiss := ui.UseEvent(Prevent(func() { uistate.ClearSpotlight() }))
 
 	ui.UseEffect(func() func() {
 		clearSpotlightMarks()
@@ -65,8 +65,14 @@ func SpotlightHost() ui.Node {
 	return Div(css.Class("spot-note"), Attr("data-testid", "spotlight-note"),
 		Attr("role", "status"), Attr("aria-live", "polite"),
 		Span(uistate.T("spotlight.pointing", spot.What)),
-		Button(css.Class("spot-note-x"), Type("button"), Attr("data-testid", "spotlight-dismiss"),
-			Attr("aria-label", uistate.T("action.close")), OnClick(dismiss), "×"))
+		uiw.ActionButton(uiw.ActionButtonProps{
+			Label:     "×",
+			Kind:      uiw.ActionGhost,
+			Class:     "spot-note-x",
+			TestID:    "spotlight-dismiss",
+			AriaLabel: uistate.T("action.close"),
+			OnClick:   func() { uistate.ClearSpotlight() },
+		}))
 }
 
 // spotlightClass is the class added to the highlighted element. It is added to the

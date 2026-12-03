@@ -62,9 +62,11 @@ type barSpec struct {
 	Label           string
 	Tone            string
 	Class           string
+	FillClass       string
 	PaceMarker      float64
 	HasPaceMarker   bool
 	TestID          string
+	Extra           []uic.Node
 }
 
 func renderBar(spec barSpec) uic.Node {
@@ -107,16 +109,25 @@ func renderBar(spec barSpec) uic.Node {
 	if spec.Label != "" {
 		children = append(children, Attr("aria-label", spec.Label))
 	}
-	children = append(children,
-		Div(css.Class(css.New(tw.HFull, meterToneRule(spec.Tone))),
-			Style(map[string]string{"width": fmt.Sprintf("%g%%", pct)})),
-	)
+	if spec.FillClass != "" {
+		children = append(children, Div(ClassStr(spec.FillClass), Style(map[string]string{"width": fmt.Sprintf("%g%%", pct)})))
+	} else {
+		children = append(children,
+			Div(css.Class(css.New(tw.HFull, meterToneRule(spec.Tone))),
+				Style(map[string]string{"width": fmt.Sprintf("%g%%", pct)})),
+		)
+	}
 	if spec.TestID != "" {
 		children = append(children, Attr("data-testid", spec.TestID))
 	}
 	if spec.HasPaceMarker {
 		children = append(children, Div(css.Class("cf-bar-pace"), Attr("aria-hidden", "true"),
 			Style(map[string]string{"left": fmt.Sprintf("%g%%", meterPercent(spec.PaceMarker, min, max))})))
+	}
+	for _, e := range spec.Extra {
+		if e != nil {
+			children = append(children, e)
+		}
 	}
 	return Div(children...)
 }

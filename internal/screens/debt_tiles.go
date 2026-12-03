@@ -293,20 +293,25 @@ func debtSummaryWidget(props debtSummaryProps) ui.Node {
 	// debt_to_asset_pct are formula molecules; min_payments_total & debt_count are atoms).
 	util := v.Vars["credit_utilization"]
 	utilBand := v.Cfg.UtilizationBand(util)
+	debtHeroStat := func(label, value, extraCls string) ui.Node {
+		cls := "debt-stat"
+		if extraCls != "" {
+			cls += " " + extraCls
+		}
+		return uiw.StatTile(uiw.StatTileProps{
+			Label:      label,
+			Value:      value,
+			Class:      cls,
+			LabelClass: "debt-stat-label " + tw.Fold(tw.TextDim),
+			ValueClass: "debt-stat-value " + tw.Fold(tw.FontDisplay),
+		})
+	}
 	chips := Div(css.Class("debt-chips"),
 		If(v.Vars["credit_limit_total"] > 0,
-			Div(ClassStr("debt-stat debt-band-"+utilBand),
-				Div(css.Class("debt-stat-label", tw.TextDim), uistate.T("debt.creditUtilization")),
-				Div(css.Class("debt-stat-value", tw.FontDisplay), fmt.Sprintf("%.0f%%", util)))),
-		Div(css.Class("debt-stat"),
-			Div(css.Class("debt-stat-label", tw.TextDim), uistate.T("debt.minPaymentsMonthly")),
-			Div(css.Class("debt-stat-value", tw.FontDisplay), fmtMoney(majorMoney(v.Vars["min_payments_total"], v.Base)))),
-		Div(css.Class("debt-stat"),
-			Div(css.Class("debt-stat-label", tw.TextDim), uistate.T("debt.debtToAsset")),
-			Div(css.Class("debt-stat-value", tw.FontDisplay), fmt.Sprintf("%.0f%%", v.Vars["debt_to_asset_pct"]))),
-		Div(css.Class("debt-stat"),
-			Div(css.Class("debt-stat-label", tw.TextDim), uistate.T("debt.debtsCount")),
-			Div(css.Class("debt-stat-value", tw.FontDisplay), fmt.Sprintf("%.0f", v.Vars["debt_count"]))),
+			debtHeroStat(uistate.T("debt.creditUtilization"), fmt.Sprintf("%.0f%%", util), "debt-band-"+utilBand)),
+		debtHeroStat(uistate.T("debt.minPaymentsMonthly"), fmtMoney(majorMoney(v.Vars["min_payments_total"], v.Base)), ""),
+		debtHeroStat(uistate.T("debt.debtToAsset"), fmt.Sprintf("%.0f%%", v.Vars["debt_to_asset_pct"]), ""),
+		debtHeroStat(uistate.T("debt.debtsCount"), fmt.Sprintf("%.0f", v.Vars["debt_count"]), ""),
 	)
 
 	body := Div(css.Class("debt-hero"), Attr("id", "sec-overview"),

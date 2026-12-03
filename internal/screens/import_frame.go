@@ -7,6 +7,7 @@ package screens
 import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -32,12 +33,6 @@ func (c *documentsController) renderFrame() ui.Node {
 }
 
 func importModalFooter(c *documentsController) ui.Node {
-	cancel := ui.UseEvent(func() {
-		if !c.busy() {
-			CancelImportPanel()
-			c.importModalOpen.Set(false)
-		}
-	})
 	count := c.summary.Importable
 	disabled := importdraft.StatementDisabled(c.summary, len(c.model.Errors), c.busy() || c.aiLoading.Get())
 	if c.receiptMode.Get() {
@@ -53,7 +48,25 @@ func importModalFooter(c *documentsController) ui.Node {
 		label = uistate.T("enc34.saving")
 	}
 	return Div(css.Class("set-foot"), Attr("data-testid", "import-footer"), Style(map[string]string{"justify-content": "space-between"}),
-		Button(css.Class("btn btn-ghost"), Type("button"), Attr("data-testid", "import-cancel"), Disabled(c.busy()), OnClick(cancel), uistate.T("action.cancel")),
-		If(c.inReview, Button(css.Class("btn btn-primary"), Type("submit"), Attr("form", ImportModalFormID), Attr("data-testid", "flip-save"), Disabled(disabled), label)),
+		uiw.ActionButton(uiw.ActionButtonProps{
+			Label:    uistate.T("action.cancel"),
+			Kind:     uiw.ActionGhost,
+			TestID:   "import-cancel",
+			Disabled: c.busy(),
+			OnClick: func() {
+				if !c.busy() {
+					CancelImportPanel()
+					c.importModalOpen.Set(false)
+				}
+			},
+		}),
+		If(c.inReview, uiw.ActionButton(uiw.ActionButtonProps{
+			Label:    label,
+			Kind:     uiw.ActionPrimary,
+			Submit:   true,
+			Form:     ImportModalFormID,
+			TestID:   "flip-save",
+			Disabled: disabled,
+		})),
 	)
 }

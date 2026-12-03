@@ -326,12 +326,17 @@ func BillsSmartForm(props BillsSmartFormProps) ui.Node {
 		}
 		// The plan chip carries its own improvement delta so the win is readable
 		// without subtracting the two figures (the value span stays a bare amount).
-		planChip := Div(css.Class("debt-stat"),
-			Div(css.Class("debt-stat-label", tw.TextDim), uistate.T("bills.smartChipLoadSmart")),
-			Div(ClassStr("debt-stat-value "+tw.Fold(tw.FontDisplay)+gainTone), fmtMoney(money.New(maxPeriodLoad(res.Smart.Loads), base))),
-			If(res.EvenGainMinor > 0, Div(ClassStr("bills-smart-delta "+tw.ColorClass("text-up")),
-				uistate.T("bills.smartChipDelta", fmtMoney(money.New(res.EvenGainMinor, base))))),
-		)
+		planChip := uiw.StatTile(uiw.StatTileProps{
+			Label:      uistate.T("bills.smartChipLoadSmart"),
+			Value:      fmtMoney(money.New(maxPeriodLoad(res.Smart.Loads), base)),
+			Class:      "debt-stat",
+			LabelClass: "debt-stat-label " + tw.Fold(tw.TextDim),
+			ValueClass: "debt-stat-value " + tw.Fold(tw.FontDisplay) + gainTone,
+			Extra: []ui.Node{
+				If(res.EvenGainMinor > 0, Div(ClassStr("bills-smart-delta "+tw.ColorClass("text-up")),
+					uistate.T("bills.smartChipDelta", fmtMoney(money.New(res.EvenGainMinor, base))))),
+			},
+		})
 		chips := Div(css.Class("debt-chips"),
 			recurStatChip(uistate.T("bills.smartChipLoadRaw"), fmtMoney(money.New(maxPeriodLoad(res.Raw.Loads), base)), ""),
 			planChip,

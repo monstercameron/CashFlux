@@ -811,10 +811,16 @@ func OwnerShareRow(props ownerShareRowProps) ui.Node {
 	}
 	return Div(css.Class("form-grid", "acct-share-row"),
 		Span(css.Class(tw.TextDim), props.Member.Name),
-		Label(css.Class("labeled-field", "acct-share-field"),
-			Input(css.Class("field", "acct-share-input"),
-				Type("number"), Attr("min", "0"), Attr("max", "100"), Step("1"),
-				AriaLabel(props.Member.Name+" "+uistate.T("account.sharePercent")), OnInput(onChange), uiw.FieldValue(shareStr)),
+		Label(css.Class("acct-share-field"),
+			uiw.NumberInput(uiw.TextFieldProps{
+				Class:     "acct-share-input",
+				Min:       "0",
+				Max:       "100",
+				Step:      "1",
+				AriaLabel: props.Member.Name + " " + uistate.T("account.sharePercent"),
+				OnInput:   onChange,
+				Value:     shareStr,
+			}),
 			Span(css.Class(tw.TextDim), uistate.T("account.percentSuffix")),
 		),
 	)
