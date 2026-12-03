@@ -9,6 +9,29 @@
 (function () {
   var seq = 0;
   var lastTheme = null;
+  var mermaidLoadPromise = null;
+
+  // Lazy-load the 3.2 MB vendored mermaid.min.js bundle on first diagram render
+  // so startup/login never pays to parse or evaluate it when no diagram is shown.
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    if (mermaidLoadPromise) return mermaidLoadPromise;
+    mermaidLoadPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "./mermaid.min.js";
+      s.async = true;
+      s.onload = function () {
+        if (window.mermaid) resolve(window.mermaid);
+        else { mermaidLoadPromise = null; reject(new Error("mermaid missing")); }
+      };
+      s.onerror = function (err) {
+        mermaidLoadPromise = null;
+        reject(err);
+      };
+      document.head.appendChild(s);
+    });
+    return mermaidLoadPromise;
+  }
 
   // Match the diagram to the app theme (C69/C70). Mermaid's stock "dark" theme
   // DARKENS the whole palette, so the money-flow Sankey's flow bands rendered
@@ -75,26 +98,44 @@
     }
   }
 
-  window.cashfluxRenderMermaid = function (el, source, valuePrefix) {
-    if (!el || !source || !ensureInit(valuePrefix)) return;
+  function renderInto(el, source, valuePrefix) {
+    if (!el || !el.isConnected || el.__cfMermaidSource !== source || !ensureInit(valuePrefix)) return;
     var id = "cf-mmd-" + seq++;
     try {
       // Mermaid 11 render is async and returns { svg }.
       window.mermaid
         .render(id, source)
         .then(function (res) {
+          if (!el.isConnected || el.__cfMermaidSource !== source) return;
           el.innerHTML = res && res.svg ? res.svg : "";
           formatSankeyValues(el, valuePrefix);
         })
         .catch(function () {
-          el.textContent = ""; // never inject error HTML (strict)
+          if (el.isConnected && el.__cfMermaidSource === source) el.textContent = ""; // never inject error HTML (strict)
         });
     } catch (e) {
       el.textContent = "";
     }
+  }
+
+  window.cashfluxRenderMermaid = function (el, source, valuePrefix) {
+    if (!el || !source) return;
+    el.__cfMermaidSource = source;
+    if (window.mermaid) {
+      renderInto(el, source, valuePrefix);
+      return;
+    }
+    loadMermaid()
+      .then(function () { renderInto(el, source, valuePrefix); })
+      .catch(function () {
+        if (el.isConnected && el.__cfMermaidSource === source) el.textContent = "";
+      });
   };
 
   window.cashfluxDisposeMermaid = function (el) {
-    if (el) el.innerHTML = "";
+    if (el) {
+      el.__cfMermaidSource = "";
+      el.innerHTML = "";
+    }
   };
 })();

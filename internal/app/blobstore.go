@@ -30,10 +30,9 @@ func initBlobStore() {
 	localEncryptedArtifactStore = artifactstore.EncryptedStore{Raw: idb, Cipher: browserstore.LocalArtifactCipher{}}
 	app.SetBlobStore(localEncryptedArtifactStore)
 	app.Log().Info("encrypted IndexedDB artifact store ready")
-	// Prime the usage cache so the first render of the Artifacts screen shows a
-	// non-zero figure. This runs in the boot goroutine (not the render path) so
-	// the IDB async call can complete normally.
-	app.RefreshBlobUsage()
+	// Prime the usage cache asynchronously so startup/first paint never blocks on
+	// scanning every IndexedDB artifact record before the UI mounts.
+	go app.RefreshBlobUsage()
 }
 
 // Migrate files referenced by every saved workspace after protected hydration.

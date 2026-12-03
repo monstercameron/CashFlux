@@ -632,20 +632,43 @@ func bootstrapSelectedSession(ctx context.Context) error {
 	pageRefreshState.Lock()
 	pageRefreshState.ready, pageRefreshState.blocked = true, false
 	pageRefreshState.Unlock()
+	// Session identity (/v1/version), refresh, and /v1/me all succeeded on this
+	// boot, so HostedAuthGate can admit immediately without a redundant fourth
+	// ListDevices round-trip.
+	if key := hostedSessionKey(); key != "" {
+		hostedValidatedRefreshToken = key
+	}
 	return nil
 }
 
 // resolveAuthScope verifies the freshly issued access token before constructing
 // the target. No unverified JWT claim or OAuth message chooses an account.
+// The /v1/me and /v1/version checks are independent and run concurrently so
+// sign-in pays one network round-trip instead of two.
 func resolveAuthScope(ctx context.Context, endpoint, access string) (refreshScope, error) {
 	endpoint = normalizedBackendEndpoint(endpoint)
-	account, ok := refreshSignedInUserID(endpoint, access)
+	var (
+		account  string
+		ok       bool
+		serverID string
+		srvErr   error
+		wg       sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		account, ok = refreshSignedInUserID(endpoint, access)
+	}()
+	go func() {
+		defer wg.Done()
+		serverID, srvErr = stableSessionServerID(ctx, endpoint)
+	}()
+	wg.Wait()
 	if !ok {
 		return refreshScope{}, errors.New("Sign-in could not confirm your account. Please try again.")
 	}
-	serverID, err := stableSessionServerID(ctx, endpoint)
-	if err != nil {
-		return refreshScope{}, err
+	if srvErr != nil {
+		return refreshScope{}, srvErr
 	}
 	return newRefreshScope(serverID, account, endpoint, currentPageOrigin())
 }

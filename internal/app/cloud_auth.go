@@ -385,10 +385,16 @@ func installSessionCookie(ctx context.Context, scope refreshScope, pair backendr
 	if scope.Mode != authRefreshModeCookie {
 		return pair, nil
 	}
-	if err := sessionHTTP(ctx, scope.Endpoint, "/v1/auth/session/csrf", pair.AccessToken, "", true, nil, nil); err != nil {
-		return backendrpc.TokenPairResponse{}, err
+	pref := prefs.Prefs{ServerURL: scope.Endpoint}
+	csrf := cookieSessionCSRF(pref)
+	fetchedCSRF := false
+	if csrf == "" {
+		if err := sessionHTTP(ctx, scope.Endpoint, "/v1/auth/session/csrf", pair.AccessToken, "", true, nil, nil); err != nil {
+			return backendrpc.TokenPairResponse{}, err
+		}
+		fetchedCSRF = true
+		csrf = cookieSessionCSRF(pref)
 	}
-	csrf := cookieSessionCSRF(prefs.Prefs{ServerURL: scope.Endpoint})
 	if csrf == "" {
 		return backendrpc.TokenPairResponse{}, errors.New("Sign-in could not read the security cookie. Please try again.")
 	}
@@ -398,6 +404,14 @@ func installSessionCookie(ctx context.Context, scope refreshScope, pair backendr
 		ExpiresIn   int64  `json:"expiresIn"`
 	}
 	err := sessionHTTP(ctx, scope.Endpoint, "/v1/auth/session/cookie", pair.AccessToken, csrf, true, map[string]string{"refreshToken": pair.RefreshToken}, &out)
+	if err != nil && !fetchedCSRF {
+		// Reused CSRF cookie may be stale; fetch a fresh one once and retry.
+		if csrfErr := sessionHTTP(ctx, scope.Endpoint, "/v1/auth/session/csrf", pair.AccessToken, "", true, nil, nil); csrfErr == nil {
+			if fresh := cookieSessionCSRF(pref); fresh != "" {
+				err = sessionHTTP(ctx, scope.Endpoint, "/v1/auth/session/cookie", pair.AccessToken, fresh, true, map[string]string{"refreshToken": pair.RefreshToken}, &out)
+			}
+		}
+	}
 	if err != nil {
 		return backendrpc.TokenPairResponse{}, err
 	}

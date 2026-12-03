@@ -40,6 +40,11 @@
             if (event.key === marker && event.newValue) leave();
           });
         } catch (e) { /* the erasure page reports unavailable storage */ }
+        // Start fetching the main WASM binary at t=0ms in <head>, in parallel with
+        // CSS, fonts, and deferred scripts, instead of waiting for body parsing.
+        if (!window.__cashfluxErasePending && typeof fetch === "function") {
+          try { window.__cfWasmFetch = fetch("./bin/main.wasm"); } catch (e) {}
+        }
       })();
     </script>
 
@@ -305,28 +310,27 @@
       })();
     </script>
 
-    <!-- D3 (pinned) + the chart shim the Go ui.Chart component drives. Loaded
-         before the wasm boot so window.cashfluxRenderChart exists by first paint;
-         both are service-worker cached for offline use. -->
+    <!-- D3 (pinned) + the chart shim the Go ui.Chart component drives. Deferred so
+         HTML parsing and WASM streaming start immediately; both are service-worker
+         cached for offline use. -->
     <!-- D3 vendored locally (C44): no third-party CDN, no SRI gap, works offline. -->
-    <script src="./d3.min.js"></script>
-    <script src="./chart.js"></script>
+    <script defer src="./d3.min.js"></script>
+    <script defer src="./chart.js"></script>
     <!-- W-15 WONDER: count-up animation for KPI hero figures on dashboard mount. -->
-    <script src="./countup.js"></script>
+    <script defer src="./countup.js"></script>
     <!-- Calming background music ("muzak"): low-volume looping ambient player. -->
-    <script src="./muzak.js"></script>
-    <!-- W-21 WONDER: scroll-reveal IntersectionObserver hook. Must load before
-         the wasm boots so cashfluxWonder is available on first render. -->
-    <script src="./wonder.js"></script>
-    <!-- Mermaid diagrams (C70): vendored locally (no CDN, C44) + its shim. -->
-    <script src="./mermaid.min.js"></script>
-    <script src="./mermaid.js"></script>
+    <script defer src="./muzak.js"></script>
+    <!-- W-21 WONDER: scroll-reveal IntersectionObserver hook. -->
+    <script defer src="./wonder.js"></script>
+    <!-- Mermaid diagrams (C70): shim loads the 3.2 MB vendored mermaid.min.js on demand
+         the first time a diagram renders, keeping cold startup and login fast. -->
+    <script defer src="./mermaid.js"></script>
 
     <!-- Markdown rendering for Insights chat (vendored locally, no CDN, C44):
          marked parses Markdown, DOMPurify sanitizes the result before it's set
          as innerHTML, so model-authored text can't inject active markup. -->
-    <script src="./marked.min.js"></script>
-    <script src="./purify.min.js"></script>
+    <script defer src="./marked.min.js"></script>
+    <script defer src="./purify.min.js"></script>
 
     <script src="./wasm_exec.js"></script>
     <script>
@@ -481,7 +485,9 @@
         // Negotiating also means the deploy can change its mind later — add zstd,
         // drop gzip — without another change here.
         function loadNegotiated() {
-          return WebAssembly.instantiateStreaming(fetch("./bin/main.wasm"), go.importObject);
+          var req = window.__cfWasmFetch || fetch("./bin/main.wasm");
+          window.__cfWasmFetch = null;
+          return WebAssembly.instantiateStreaming(req, go.importObject);
         }
         // Kept for a server that has the .gz but does not negotiate (an older deploy,
         // or a static host serving files verbatim). Without this, such a server would

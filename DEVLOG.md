@@ -1,3 +1,9 @@
+## 2026-12-03 — Optimize startup and login critical paths
+
+- Startup waterfall (`web/index.html`, `web/mermaid.js`): removed the 3.24 MB synchronous `mermaid.min.js` script from `<body`> and made `web/mermaid.js` lazy-load it on first diagram render (still SW-precached for offline); started `fetch("./bin/main.wasm")` early in `<head>` (`window.__cfWasmFetch`); deferred `d3.min.js`, `chart.js`, `countup.js`, `muzak.js`, `wonder.js`, `mermaid.js`, `marked.min.js`, and `purify.min.js`.
+- Boot critical path (`internal/app/blobstore.go`, `internal/app/sync_identity.go`): moved `app.RefreshBlobUsage()` to a background goroutine so startup no longer blocks on an IndexedDB artifact scan; stamped `hostedValidatedRefreshToken` at the end of `bootstrapSelectedSession` once `/v1/version` + refresh + `/v1/me` all succeed, eliminating `HostedAuthGate`'s redundant 4th `MethodAuthListDevices` RPC on hosted boot and post-login reload.
+- Login waterfall (`internal/app/sync_identity.go`, `internal/app/cloud_auth.go`): ran `/v1/me` and `/v1/version` concurrently in `resolveAuthScope` (1 RTT instead of 2) and reused an existing CSRF cookie in `installSessionCookie` (with automatic refresh+retry if stale, saving 1 RTT).
+
 ## 2026-12-03 — Prepare v1.19.158 release
 
 - Bumped `internal/version/version.go` to `1.19.158` for the GitHub Pages update and production release (`v1.19.158` tag → `release.yml` GHCR image + droplet deploy hook).
