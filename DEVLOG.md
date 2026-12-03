@@ -1,3 +1,9 @@
+## 2026-12-03 — Wave 2 shared components: eliminate all raw `Textarea` and unify form controls
+
+- Extended `internal/ui/inputs.go` (`TextInput`, `NumberInput`, `TextAreaInput`) to accept `func(string)`, `func(ui.Event)`, or `ui.Handler` via hook-safe leaf components, added `uiw.Checkbox`, and extended `internal/ui/select.go` (`SelectInput`) with `OnChangeHandler`, `Disabled`, `Title`, and `Extra`.
+- Migrated all 12 raw `Textarea(...)` calls across 11 screen files (`documents_csv_import.go`, `documents_order_import.go`, `import_views.go`, `insights.go`, `investments_benchmark.go`, `investments_import.go`, `studio_formulas.go`, `task_edit_form.go`, `taskaddform.go`, `transaction_edit_form.go`, `workflows.go`) onto `uiw.TextAreaInput` (0 raw `Textarea` calls remain).
+- Migrated `vbSelectField` / `vbSelectRaw` (`widget_builder.go`), `cpAccountScopeSelect` / `cpPeriodOverrideSelect` (`custompage.go`), and `amountField` (`transactions_tiles.go`) onto `uiw.SelectInput` and `uiw.NumberInput`.
+
 ## 2026-12-03 — Wave 1 shared components: empty states, stats, labeled fields, and progress/meter bars
 
 - Added `uiw.FormFieldTight`, `uiw.FormGroup`, and `uiw.StatTile` in `internal/ui/primitives.go` and made `actionButton`'s `OnClick` registration unconditional for hook-order stability.

@@ -312,8 +312,13 @@ func TaskEditForm(props TaskEditFormProps) ui.Node {
 				errNode,
 				Label(css.Class("tc-notes-wrap"),
 					Span(css.Class("tc-rail-label"), uistate.T("todoRedesign.notesLabel")),
-					Textarea(css.Class("tc-notes"), Attr("aria-label", uistate.T("todo.notesEdit")),
-						Placeholder(uistate.T("todo.notesCompose")), OnInput(onNotes), notesS.Get()),
+					uiw.TextAreaInput(uiw.TextFieldProps{
+						Class:       "tc-notes",
+						AriaLabel:   uistate.T("todo.notesEdit"),
+						Placeholder: uistate.T("todo.notesCompose"),
+						OnInput:     onNotes,
+						Value:       notesS.Get(),
+					}),
 				),
 			),
 			// RIGHT — details inspector rail.

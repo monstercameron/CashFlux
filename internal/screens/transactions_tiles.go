@@ -146,8 +146,14 @@ func dateField(label, value string, style prefs.DateStyle, onPick func(string)) 
 func amountField(label, placeholder, value string, onInput ui.Handler) ui.Node {
 	return withFieldLabel(label, Span(css.Class("filter-amount-control"),
 		Span(css.Class("filter-amount-prefix"), Attr("aria-hidden", "true"), "$"),
-		Input(css.Class("field"), Type("number"), Step("0.01"), Attr("min", "0"),
-			Attr("aria-label", label), Placeholder(placeholder), OnInput(onInput), uiw.FieldValue(value))))
+		uiw.NumberInput(uiw.TextFieldProps{
+			Step:        "0.01",
+			Min:         "0",
+			AriaLabel:   label,
+			Placeholder: placeholder,
+			OnInput:     onInput,
+			Value:       value,
+		})))
 }
 
 func filterDatePlaceholder(style prefs.DateStyle) string {

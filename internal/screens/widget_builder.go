@@ -1974,28 +1974,35 @@ type vbSelectFieldProps struct {
 }
 
 func vbSelectField(p vbSelectFieldProps) ui.Node {
-	on := ui.UseEvent(func(e ui.Event) {
-		if p.OnSet != nil {
-			p.OnSet(e.GetValue())
-		}
-	})
-	nodes := make([]ui.Node, 0, len(p.Opts))
+	opts := make([]uiw.SelectOption, 0, len(p.Opts))
 	for _, o := range p.Opts {
-		nodes = append(nodes, Option(Value(o[0]), SelectedIf(o[0] == p.Value), o[1]))
+		opts = append(opts, uiw.SelectOption{Value: o[0], Label: o[1]})
 	}
 	return Div(css.Class("wb-field"),
 		Span(css.Class("wb-field-label"), p.Label),
-		Select(css.Class("set-input"), Attr("aria-label", p.Label), OnChange(on), nodes),
+		uiw.SelectInput(uiw.SelectInputProps{
+			Class:     "set-input",
+			AriaLabel: p.Label,
+			Selected:  p.Value,
+			Options:   opts,
+			OnChange:  p.OnSet,
+		}),
 	)
 }
 
 // vbSelectRaw is a label-less select for the toolbar (preset picker).
 func vbSelectRaw(aria, value string, opts [][2]string, on ui.Handler) ui.Node {
-	nodes := make([]ui.Node, 0, len(opts))
+	selOpts := make([]uiw.SelectOption, 0, len(opts))
 	for _, o := range opts {
-		nodes = append(nodes, Option(Value(o[0]), SelectedIf(o[0] == value), o[1]))
+		selOpts = append(selOpts, uiw.SelectOption{Value: o[0], Label: o[1]})
 	}
-	return Select(css.Class("set-input"), Attr("aria-label", aria), OnChange(on), nodes)
+	return uiw.SelectInput(uiw.SelectInputProps{
+		Class:           "set-input",
+		AriaLabel:       aria,
+		Selected:        value,
+		Options:         selOpts,
+		OnChangeHandler: on,
+	})
 }
 
 // ---- preview rendering ---------------------------------------------------------

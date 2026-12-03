@@ -253,9 +253,12 @@ func studioMoleculeRow(p studioMoleculeRowProps) ui.Node {
 		}
 		body = Div(css.Class("stu-mol-edit"),
 			warning,
-			Textarea(css.Class("field"), Attr("data-testid", "mol-draft-"+p.M.Name),
-				Attr("aria-label", uistate.T("studio.molFormulaLabel", p.M.Name)),
-				OnInput(onDraft), draft.Get()),
+			uiw.TextAreaInput(uiw.TextFieldProps{
+				TestID:    "mol-draft-" + p.M.Name,
+				AriaLabel: uistate.T("studio.molFormulaLabel", p.M.Name),
+				OnInput:   onDraft,
+				Value:     draft.Get(),
+			}),
 			preview,
 			Div(css.Class(tw.Flex, tw.Gap2, tw.FlexWrap),
 				Button(css.Class("btn", "btn-primary", "btn-sm"), Type("button"), Attr("data-testid", "mol-save-"+p.M.Name),

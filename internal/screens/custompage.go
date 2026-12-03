@@ -1019,25 +1019,37 @@ func cloneWidgetCfg(src widgetcfg.Config) widgetcfg.Config {
 }
 
 func cpAccountScopeSelect(app *appstate.App, selected string, onChange ui.Handler) ui.Node {
-	opts := []ui.Node{Option(Value(""), SelectedIf(selected == ""), uistate.T("pages.allAccounts"))}
+	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("pages.allAccounts")}}
 	if app != nil {
 		for _, a := range app.Accounts() {
 			if a.Archived {
 				continue
 			}
-			opts = append(opts, Option(Value(a.ID), SelectedIf(selected == a.ID), a.Name))
+			opts = append(opts, uiw.SelectOption{Value: a.ID, Label: a.Name})
 		}
 	}
-	return Select(css.Class("field"), Attr("data-testid", "cp-scope-account"), Attr("aria-label", uistate.T("pages.accountScope")), OnChange(onChange), opts)
+	return uiw.SelectInput(uiw.SelectInputProps{
+		TestID:          "cp-scope-account",
+		AriaLabel:       uistate.T("pages.accountScope"),
+		Selected:        selected,
+		Options:         opts,
+		OnChangeHandler: onChange,
+	})
 }
 
 func cpPeriodOverrideSelect(selected string, onChange ui.Handler) ui.Node {
-	return Select(css.Class("field"), Attr("data-testid", "cp-scope-period"), Attr("aria-label", uistate.T("pages.period")), OnChange(onChange),
-		Option(Value(widgetdata.PeriodFollow), SelectedIf(selected == widgetdata.PeriodFollow), uistate.T("pages.periodFollow")),
-		Option(Value(widgetdata.PeriodThisMonth), SelectedIf(selected == widgetdata.PeriodThisMonth), uistate.T("pages.periodThisMonth")),
-		Option(Value(widgetdata.PeriodLastMonth), SelectedIf(selected == widgetdata.PeriodLastMonth), uistate.T("pages.periodLastMonth")),
-		Option(Value(widgetdata.PeriodThisYear), SelectedIf(selected == widgetdata.PeriodThisYear), uistate.T("pages.periodThisYear")),
-	)
+	return uiw.SelectInput(uiw.SelectInputProps{
+		TestID:    "cp-scope-period",
+		AriaLabel: uistate.T("pages.period"),
+		Selected:  selected,
+		Options: []uiw.SelectOption{
+			{Value: widgetdata.PeriodFollow, Label: uistate.T("pages.periodFollow")},
+			{Value: widgetdata.PeriodThisMonth, Label: uistate.T("pages.periodThisMonth")},
+			{Value: widgetdata.PeriodLastMonth, Label: uistate.T("pages.periodLastMonth")},
+			{Value: widgetdata.PeriodThisYear, Label: uistate.T("pages.periodThisYear")},
+		},
+		OnChangeHandler: onChange,
+	})
 }
 
 type cpSchemaFieldProps struct {

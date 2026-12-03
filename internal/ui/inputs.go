@@ -17,9 +17,9 @@ import (
 type TextFieldProps struct {
 	Value        string
 	Placeholder  string
-	AriaLabel    string       // accessible name when there's no visible <label>
-	OnInput      func(string) // the caller's handler; the field owns the hook
-	InputType    string       // optional HTML input type override ("text","search","date","email","password","url","month","tel","number")
+	AriaLabel    string // accessible name when there's no visible <label>
+	OnInput      any    // func(string), func(ui.Event), or ui.Handler
+	InputType    string // optional HTML input type override ("text","search","date","email","password","url","month","tel","number")
 	ID           string
 	Name         string
 	Title        string
@@ -95,14 +95,39 @@ func fieldArgs(p TextFieldProps) []any {
 // TextInput renders a single-line input using the shared .field styling.
 // InputType defaults to "text" and can be set to "search", "date", "email",
 // "password", "url", "month", "tel", or "number".
+// OnInput accepts func(string), func(uic.Event), or uic.Handler.
 //
 // It keeps what the user types. See fieldCore for why that needs saying.
 func TextInput(p TextFieldProps) uic.Node {
-	inputType := p.InputType
-	if inputType == "" {
-		inputType = "text"
+	if _, ok := p.OnInput.(uic.Handler); ok {
+		return uic.CreateElement(textInputHandler, p)
 	}
-	return Input(append([]any{Type(inputType)}, append(fieldArgs(p), FieldValue(p.Value), OnInput(p.OnInput))...)...)
+	if _, ok := p.OnInput.(func(uic.Event)); ok {
+		return uic.CreateElement(textInputEvent, p)
+	}
+	return uic.CreateElement(textInputString, p)
+}
+
+func textInputType(p TextFieldProps) string {
+	if p.InputType != "" {
+		return p.InputType
+	}
+	return "text"
+}
+
+func textInputString(p TextFieldProps) uic.Node {
+	fn, _ := p.OnInput.(func(string))
+	return Input(append([]any{Type(textInputType(p))}, append(fieldArgs(p), FieldValue(p.Value), OnInput(fn))...)...)
+}
+
+func textInputEvent(p TextFieldProps) uic.Node {
+	fn, _ := p.OnInput.(func(uic.Event))
+	return Input(append([]any{Type(textInputType(p))}, append(fieldArgs(p), FieldValue(p.Value), OnInput(fn))...)...)
+}
+
+func textInputHandler(p TextFieldProps) uic.Node {
+	h, _ := p.OnInput.(uic.Handler)
+	return Input(append([]any{Type(textInputType(p))}, append(fieldArgs(p), FieldValue(p.Value), OnInput(h))...)...)
 }
 
 // NumberInput renders a numeric input (Step defaults to "1" via the browser).
@@ -112,14 +137,87 @@ func NumberInput(p TextFieldProps) uic.Node {
 }
 
 // TextAreaInput renders a multi-line text input using the .field styling.
-//
-// Multi-line fields hit the value-clobbering bug first and hardest — a budget note
-// typed as "PROBE NOTE alpha" arriving as "PROBE NOTE alpa", and saving empty
-// while the box plainly showed the text — because the content of a textarea is
-// rewritten wholesale under the cursor. It is fixed at the root now: fieldCore
-// keeps the value out of the reconciler's hands entirely, for every field shape.
+// OnInput accepts func(string), func(uic.Event), or uic.Handler.
 func TextAreaInput(p TextFieldProps) uic.Node {
-	return Textarea(append(fieldArgs(p), FieldValue(p.Value), OnInput(p.OnInput))...)
+	if _, ok := p.OnInput.(uic.Handler); ok {
+		return uic.CreateElement(textAreaHandler, p)
+	}
+	if _, ok := p.OnInput.(func(uic.Event)); ok {
+		return uic.CreateElement(textAreaEvent, p)
+	}
+	return uic.CreateElement(textAreaString, p)
+}
+
+func textAreaString(p TextFieldProps) uic.Node {
+	fn, _ := p.OnInput.(func(string))
+	return Textarea(append(fieldArgs(p), FieldValue(p.Value), OnInput(fn))...)
+}
+
+func textAreaEvent(p TextFieldProps) uic.Node {
+	fn, _ := p.OnInput.(func(uic.Event))
+	return Textarea(append(fieldArgs(p), FieldValue(p.Value), OnInput(fn))...)
+}
+
+func textAreaHandler(p TextFieldProps) uic.Node {
+	h, _ := p.OnInput.(uic.Handler)
+	return Textarea(append(fieldArgs(p), FieldValue(p.Value), OnInput(h))...)
+}
+
+// CheckboxProps configures a shared, hook-safe Checkbox control.
+type CheckboxProps struct {
+	Checked   bool
+	Label     string
+	AriaLabel string
+	Title     string
+	ID        string
+	TestID    string
+	Class     string
+	Disabled  bool
+	OnChange  func(bool)
+	Extra     []any
+}
+
+// Checkbox renders a styled checkbox (with optional inline label) that owns its
+// own change hook so it is safe inside loops and conditionals.
+func Checkbox(p CheckboxProps) uic.Node {
+	return uic.CreateElement(checkboxInput, p)
+}
+
+func checkboxInput(p CheckboxProps) uic.Node {
+	onChange := p.OnChange
+	disabled := p.Disabled
+	args := []any{
+		Type("checkbox"),
+		CheckedIf(p.Checked),
+		DisabledIf(p.Disabled),
+		OnChange(func(e uic.Event) {
+			if !disabled && onChange != nil {
+				onChange(e.IsChecked())
+			}
+		}),
+	}
+	if p.ID != "" {
+		args = append(args, ID(p.ID))
+	}
+	if p.TestID != "" {
+		args = append(args, Attr("data-testid", p.TestID))
+	}
+	if p.AriaLabel != "" {
+		args = append(args, Attr("aria-label", p.AriaLabel))
+	}
+	if p.Title != "" {
+		args = append(args, Title(p.Title))
+	}
+	args = append(args, p.Extra...)
+	in := Input(args...)
+	if p.Label == "" {
+		return in
+	}
+	cls := "check-row"
+	if p.Class != "" {
+		cls = p.Class
+	}
+	return Label(ClassStr(cls), in, Span(p.Label))
 }
 
 // MoneyInputProps configures a currency-aware MoneyInput.

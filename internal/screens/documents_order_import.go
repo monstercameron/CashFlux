@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/orderimport"
 	"github.com/monstercameron/CashFlux/internal/ordermatch"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -240,12 +241,16 @@ func orderImportInput(props orderImportInputProps) ui.Node {
 		Span(css.Class("muted", tw.FontSM), uistate.T("orderimport.fileOrPaste")),
 	),
 		Form(css.Class(importStack), Attr("data-testid", "order-paste-form"), OnSubmit(Prevent(props.onFindPaste)),
-			Textarea(css.Class("field field-wide"), Attr("rows", "5"),
-				Attr("id", "order-paste"),
-				Attr("data-testid", "order-paste"),
-				Placeholder(uistate.T("orderimport.pastePlaceholder")),
-				OnInput(props.onPasteInput), Attr("aria-label", uistate.T("orderimport.cardTitle")),
-			),
+			uiw.TextAreaInput(uiw.TextFieldProps{
+				Class:       "field-wide",
+				Rows:        "5",
+				ID:          "order-paste",
+				TestID:      "order-paste",
+				Placeholder: uistate.T("orderimport.pastePlaceholder"),
+				Value:       props.pasteText,
+				OnInput:     props.onPasteInput,
+				AriaLabel:   uistate.T("orderimport.cardTitle"),
+			}),
 			Div(css.Class(importActionRow), Button(css.Class("btn btn-primary"), Type("submit"), Disabled(strings.TrimSpace(props.pasteText) == ""), uistate.T("orderimport.findOrders"))),
 		))
 }

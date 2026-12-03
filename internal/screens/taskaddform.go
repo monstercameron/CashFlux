@@ -349,7 +349,13 @@ func taskAddForm(props TaskAddFormProps) ui.Node {
 						func(v string) { addRecur.Set(v) },
 					),
 				}),
-				Textarea(css.Class("tc-notes"), Attr("aria-label", uistate.T("todo.notesEdit")), Placeholder(uistate.T("todo.notesCompose")), OnInput(onNotes), notes.Get()),
+				uiw.TextAreaInput(uiw.TextFieldProps{
+					Class:       "tc-notes",
+					AriaLabel:   uistate.T("todo.notesEdit"),
+					Placeholder: uistate.T("todo.notesCompose"),
+					OnInput:     onNotes,
+					Value:       notes.Get(),
+				}),
 			),
 			// RIGHT — the details rail (an inspector, not a labelled-field stack).
 			Div(css.Class("tc-rail"),

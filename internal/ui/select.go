@@ -29,6 +29,9 @@ type SelectInputProps struct {
 	// OnChange is called with the new value when the user picks an option.
 	// May be nil (the select renders but does nothing on change).
 	OnChange func(value string)
+	// OnChangeHandler is an optional pre-created uic.Handler for callers that
+	// already own a stable UseEvent handler. Takes precedence over OnChange.
+	OnChangeHandler uic.Handler
 	// AriaLabel is the accessible name. Required when the select has no associated
 	// <label> element (passed as aria-label). WCAG 1.3.1 / 4.1.2.
 	AriaLabel string
@@ -43,6 +46,12 @@ type SelectInputProps struct {
 	// follow Selected after the reader has picked an option, because the per-option selected
 	// attribute alone does not change what a picked select shows.
 	SyncValue bool
+	// Disabled disables the select control.
+	Disabled bool
+	// Title sets an optional tooltip attribute.
+	Title string
+	// Extra carries any additional element options.
+	Extra []any
 }
 
 // SelectInput renders a native <select> element from a typed option list. It
@@ -54,19 +63,23 @@ type SelectInputProps struct {
 // OnChange hook stays at a stable render position — safe to call inside rows
 // that are themselves inside variable-length lists.
 func SelectInput(props SelectInputProps) uic.Node {
+	if props.OnChange == nil && props.OnChangeHandler != (uic.Handler{}) {
+		return uic.CreateElement(selectInputHandlerWidget, props)
+	}
 	return uic.CreateElement(selectInputWidget, props)
 }
 
-func selectInputWidget(props SelectInputProps) uic.Node {
+func selectInputCommonArgs(props SelectInputProps) []any {
 	cls := "field"
 	if props.Class != "" {
 		cls += " " + props.Class
 	}
-	onChange := props.OnChange
-
 	args := []any{sh.ClassStr(cls)}
 	if props.AriaLabel != "" {
 		args = append(args, sh.Attr("aria-label", props.AriaLabel))
+	}
+	if props.Title != "" {
+		args = append(args, sh.Title(props.Title))
 	}
 	if props.ID != "" {
 		args = append(args, sh.Attr("id", props.ID))
@@ -74,17 +87,36 @@ func selectInputWidget(props SelectInputProps) uic.Node {
 	if props.TestID != "" {
 		args = append(args, sh.Attr("data-testid", props.TestID))
 	}
+	if props.Disabled {
+		args = append(args, sh.DisabledIf(true))
+	}
+	return args
+}
+
+func selectInputFinish(props SelectInputProps, args []any) uic.Node {
+	if props.SyncValue {
+		args = append(args, sh.Value(props.Selected))
+	}
+	args = append(args, props.Extra...)
+	for _, o := range props.Options {
+		args = append(args, sh.Option(sh.Value(o.Value), sh.SelectedIf(props.Selected == o.Value), o.Label))
+	}
+	return sh.Select(args...)
+}
+
+func selectInputWidget(props SelectInputProps) uic.Node {
+	onChange := props.OnChange
+	args := selectInputCommonArgs(props)
 	args = append(args, sh.OnChange(func(e uic.Event) {
 		if onChange != nil {
 			onChange(e.GetValue())
 		}
 	}))
-	if props.SyncValue {
-		args = append(args, sh.Value(props.Selected))
-	}
+	return selectInputFinish(props, args)
+}
 
-	for _, o := range props.Options {
-		args = append(args, sh.Option(sh.Value(o.Value), sh.SelectedIf(props.Selected == o.Value), o.Label))
-	}
-	return sh.Select(args...)
+func selectInputHandlerWidget(props SelectInputProps) uic.Node {
+	args := selectInputCommonArgs(props)
+	args = append(args, sh.OnChange(props.OnChangeHandler))
+	return selectInputFinish(props, args)
 }

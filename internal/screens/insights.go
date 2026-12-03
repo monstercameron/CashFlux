@@ -2112,7 +2112,13 @@ func Insights() ui.Node {
 				OnClose: closePrompt,
 				Back: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
 					P(css.Class("muted", tw.FontSM), uistate.T("insights.promptHint")),
-					Textarea(css.Class("field field-wide"), Attr("rows", "12"), Attr("aria-label", uistate.T("insights.promptTitle")), OnInput(onPromptInput), promptDraft.Get()),
+					uiw.TextAreaInput(uiw.TextFieldProps{
+						Class:     "field-wide",
+						Rows:      "12",
+						AriaLabel: uistate.T("insights.promptTitle"),
+						OnInput:   onPromptInput,
+						Value:     promptDraft.Get(),
+					}),
 					Button(css.Class("btn", tw.SelfStart), Type("button"), OnClick(resetPrompt), uistate.T("insights.promptReset")),
 				),
 			})
@@ -2617,8 +2623,14 @@ func UserBubble(p userBubbleProps) ui.Node {
 	if editing.Get() {
 		return Div(css.Class(tw.Flex, tw.FlexCol, tw.ItemsEnd),
 			Div(css.Class("asst-msg-edit"), Attr("data-testid", "assistant-edit-box"),
-				Textarea(css.Class("field"), Attr("data-testid", "assistant-edit-input"),
-					Attr("aria-label", uistate.T("insights.editAria")), Attr("rows", "3"), OnInput(onDraft), OnKeyDown(onKey), uiw.FieldValue(draft.Get())),
+				uiw.TextAreaInput(uiw.TextFieldProps{
+					TestID:    "assistant-edit-input",
+					AriaLabel: uistate.T("insights.editAria"),
+					Rows:      "3",
+					OnInput:   onDraft,
+					Value:     draft.Get(),
+					Extra:     []any{OnKeyDown(onKey)},
+				}),
 				Div(css.Class("asst-msg-edit-actions"),
 					Button(css.Class("btn btn-primary btn-sm"), Type("button"),
 						Attr("data-testid", "assistant-edit-send"), OnClick(submitEdit), uistate.T("insights.editSend")),

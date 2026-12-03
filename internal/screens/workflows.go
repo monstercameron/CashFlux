@@ -821,9 +821,13 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 		paramControl = Fragment(
 			Label(css.Class("fld-field"),
 				Span(css.Class("fld-lbl"), uistate.T("workflows.agentPromptLabel")),
-				Textarea(css.Class("field"), Attr("rows", "3"),
-					Attr("placeholder", uistate.T("workflows.agentPromptPlaceholder")),
-					Attr("aria-label", uistate.T("workflows.agentPromptLabel")), OnInput(onDraftText), uiw.FieldValue(draftText.Get()))),
+				uiw.TextAreaInput(uiw.TextFieldProps{
+					Rows:        "3",
+					Placeholder: uistate.T("workflows.agentPromptPlaceholder"),
+					AriaLabel:   uistate.T("workflows.agentPromptLabel"),
+					OnInput:     onDraftText,
+					Value:       draftText.Get(),
+				})),
 			P(css.Class("wf-hint"), uistate.T("workflows.agentRunHint")),
 		)
 	default: // createTask / notify / addTag
