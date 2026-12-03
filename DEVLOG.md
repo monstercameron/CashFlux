@@ -1,3 +1,7 @@
+## 2026-12-02 — Prune resolved screenlint hook-order baseline entries
+
+- Removed `screens/contradictions.go:contradictionStrip` and `screens/duplicates.go:dupeRow` from `internal/screenlint/testdata/hook_baseline.txt` after converting both to hook-safe `MapKeyed` row components. Full `go test ./...` passes cleanly.
+
 ## 2026-12-02 — Review, duplicates, bulk delete, layout, and dialog safety (#52, #56, #57, #58, #64, #72, #74)
 
 - #52: Added `txntoolbar.BulkDeletePrompt` so bulk-delete confirmation explains selected entries, linked transfer legs, and total entries removed.
