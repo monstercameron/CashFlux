@@ -1,3 +1,7 @@
+## 2026-12-02 — Tighten README.md
+
+- Streamlined `README.md` from 413 to 136 lines by merging four overlapping Go/WASM/GoWebComponents sections into one concise Architecture overview, condensing the feature list into a 6-row table, trimming badge clutter, and updating local build/run commands to match `Go 1.27+`, `services.wasm`, and `cashflux-server`.
+
 ## 2026-12-02 — Standardize canonical font tokens and enforce zero-sprawl lint guards
 
 - Created `internal/styles/tokens_font.go` as the single source of truth for typography (3 families: `--font-sans`, `--font-serif`, `--font-mono` preserving `--font-ui`/`--font-display` custom-theme overrides; 7 scale-aware sizes: `--font-size-xs`..`--font-size-hero`; 3 weights: `--font-weight-regular`/`medium`/`semibold`) and registered `registerFontTokens()` first in `install.go`.
