@@ -37,12 +37,12 @@ func registerBR2MOB() {
 		minHeight("22px"),
 	)
 	ruleMedia("(max-width: 1100px)", ".budget-crow-figures .budget-crow-amt",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		whiteSpace("normal"),
 		textAlign("left"),
 	)
 	ruleMedia("(max-width: 1100px)", ".budget-crow-figures .budget-crow-left",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		whiteSpace("nowrap"),
 	)
 	ruleMedia("(max-width: 1100px)", ".budget-crow-bar",
@@ -54,9 +54,9 @@ func registerBR2MOB() {
 		height("3px"),
 	)
 	ruleMedia("(max-width: 1100px)", ".budget-crow-head .budget-crow-name", flex("1 1 0"), minWidth("0"))
-	ruleMedia("(max-width: 420px)", ".budget-crow-figures", gap("0"), fontSize("var(--type-12)"))
+	ruleMedia("(max-width: 420px)", ".budget-crow-figures", gap("0"), fontSize("var(--font-size-xs)"))
 	ruleMedia("(max-width: 420px)", ".budget-crow-figures .budget-crow-amt, .budget-crow-figures .budget-crow-left",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// Budget action text is normal-sized green text, so use the theme-derived

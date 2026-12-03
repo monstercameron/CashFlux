@@ -15,13 +15,13 @@ func registerBudgetsRecurringSurface() {
 		prop("margin-bottom", "0.15rem"),
 	)
 	rule(".brc-total-label",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.03em"),
 		prop("margin-right", "0.4rem"),
 	)
-	rule(".brc-total-val", prop("font-size", "1.35rem"), prop("font-weight", "700"))
-	rule(".brc-count", prop("font-size", "var(--type-12)"))
+	rule(".brc-total-val", prop("font-size", "var(--font-size-xl)"), prop("font-weight", "var(--font-weight-semibold)"))
+	rule(".brc-count", prop("font-size", "var(--font-size-xs)"))
 
 	rule(".brc-rows",
 		prop("display", "flex"),
@@ -41,8 +41,8 @@ func registerBudgetsRecurringSurface() {
 	// Frequency pill — the point of the feature: how often, at a glance.
 	rule(".brc-cadence",
 		prop("flex", "0 0 auto"),
-		prop("font-size", "0.72rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.02em"),
 		prop("padding", "0.15rem 0.55rem"),
 		prop("border-radius", "999px"),
@@ -55,7 +55,7 @@ func registerBudgetsRecurringSurface() {
 	rule(".brc-body", prop("flex", "1 1 auto"), prop("min-width", "0"))
 	rule(".brc-label",
 		prop("display", "block"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
 		prop("white-space", "nowrap"),
 		prop("overflow", "hidden"),
@@ -69,8 +69,8 @@ func registerBudgetsRecurringSurface() {
 		prop("align-items", "flex-end"),
 		prop("text-align", "right"),
 	)
-	rule(".brc-amt", prop("font-weight", "700"), prop("color", "var(--text)"))
-	rule(".brc-permo", prop("font-size", "var(--type-12)"))
+	rule(".brc-amt", prop("font-weight", "var(--font-weight-semibold)"), prop("color", "var(--text)"))
+	rule(".brc-permo", prop("font-size", "var(--font-size-xs)"))
 	rule(".brc-foot", prop("margin-top", "0.75rem"))
 	rule(".brc-more", prop("padding", "0.4rem 0.6rem"))
 
@@ -84,9 +84,9 @@ func registerBudgetsRecurringSurface() {
 	)
 	rule(".bfut-stat", prop("display", "flex"), prop("flex-direction", "column"))
 	rule(".bfut-stat-label",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.03em"),
 	)
-	rule(".bfut-stat-val", prop("font-size", "1.35rem"), prop("font-weight", "700"))
+	rule(".bfut-stat-val", prop("font-size", "var(--font-size-xl)"), prop("font-weight", "var(--font-weight-semibold)"))
 }

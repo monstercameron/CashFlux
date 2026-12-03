@@ -26,7 +26,7 @@ func Plans() ui.Node {
 		Attr("aria-label", uistate.T("plans.pageTitle")),
 
 		// Current-plan chip (R31-chip): surfaces free/local status prominently.
-		Div(css.Class("plan-chip", tw.InlineFlex, tw.ItemsCenter, tw.Gap1, tw.Px3, tw.Py1, tw.RoundedFull, tw.Text13, tw.FontMedium),
+		Div(css.Class("plan-chip", tw.InlineFlex, tw.ItemsCenter, tw.Gap1, tw.Px3, tw.Py1, tw.RoundedFull, tw.FontSM, tw.FontMedium),
 			Span(css.Class("plan-chip-dot")),
 			uistate.T("plans.currentPlan"),
 		),
@@ -72,19 +72,19 @@ func Plans() ui.Node {
 						OnClick(Prevent(func() { uistate.OpenGlobalSettingsAt("cloud") })),
 						uistate.T("plans.startTrial"),
 					),
-					P(css.Class(tw.Text12, tw.TextDim, tw.TextCenter), uistate.T("plans.cloudTrial")),
+					P(css.Class(tw.FontXS, tw.TextDim, tw.TextCenter), uistate.T("plans.cloudTrial")),
 				),
 				true,
 			),
 		),
 
 		// Trust / cancellation note — shown below both cards, not gated.
-		P(css.Class("plans-trust", tw.Text12, tw.TextFaint, tw.TextCenter, tw.Mx3),
+		P(css.Class("plans-trust", tw.FontXS, tw.TextFaint, tw.TextCenter, tw.Mx3),
 			uistate.T("plans.cloudTrust"),
 		),
 
 		// Self-host note.
-		P(css.Class("plans-selfhost", tw.Text12, tw.TextFaint, tw.TextCenter, tw.Mx3),
+		P(css.Class("plans-selfhost", tw.FontXS, tw.TextFaint, tw.TextCenter, tw.Mx3),
 			uistate.T("plans.orSelfHost"),
 		),
 	)
@@ -101,19 +101,19 @@ func planCard(title, tagline, primaryPrice, secondaryPrice string, features []st
 		featureNodes = append(featureNodes,
 			Div(css.Class("plan-feature-row", tw.Flex, tw.ItemsCenter, tw.Gap2),
 				Span(css.Class("plan-check"), "✓"),
-				Span(css.Class(tw.Text13), f),
+				Span(css.Class(tw.FontSM), f),
 			),
 		)
 	}
-	priceEl := []any{css.Class("plan-price", tw.FontSemibold, tw.Text18), primaryPrice}
+	priceEl := []any{css.Class("plan-price", tw.FontSemibold, tw.FontXL), primaryPrice}
 	if secondaryPrice != "" {
-		priceEl = append(priceEl, Span(css.Class(tw.Text12, tw.TextDim, tw.Block), secondaryPrice))
+		priceEl = append(priceEl, Span(css.Class(tw.FontXS, tw.TextDim, tw.Block), secondaryPrice))
 	}
 	return Div(css.Class(cardClass),
 		Attr("role", "region"),
 		Attr("aria-label", title),
 		P(css.Class("plan-title", tw.FontSemibold, tw.TextLg), title),
-		P(css.Class("plan-tagline", tw.Text13, tw.TextDim, tw.Mt1), tagline),
+		P(css.Class("plan-tagline", tw.FontSM, tw.TextDim, tw.Mt1), tagline),
 		Div(append([]any{}, priceEl...)...),
 		Div(featureNodes...),
 		cta,

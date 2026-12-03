@@ -147,7 +147,7 @@ func smartInsightsTriage(props insightsPagerProps) ui.Node {
 				msg = uistate.T("smart.watchingEmpty")
 			}
 		}
-		list = P(ClassStr(tw.Fold(tw.Text14, tw.TextDim)), Attr("data-testid", "smart-triage-empty"), msg)
+		list = P(ClassStr(tw.Fold(tw.FontMD, tw.TextDim)), Attr("data-testid", "smart-triage-empty"), msg)
 	} else {
 		list = ui.CreateElement(smartInsightsPager, insightsPagerProps{Insights: capped})
 	}
@@ -230,7 +230,7 @@ func smartInsightsPager(props insightsPagerProps) ui.Node {
 		pager = Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.Mt2)),
 			Attr("data-testid", "smart-insights-pager"),
 			prevBtn,
-			Span(ClassStr(tw.Fold(tw.Text12, tw.TextDim)),
+			Span(ClassStr(tw.Fold(tw.FontXS, tw.TextDim)),
 				uistate.T("smart.pageOf", cur+1, totalPages),
 			),
 			nextBtn,
@@ -252,11 +252,11 @@ func smartInsightsSection(insights []smart.Insight, freeEnabled int, anyEnabled 
 	var body ui.Node
 	switch {
 	case !anyEnabled:
-		body = P(ClassStr(tw.Fold(tw.Text14, tw.TextDim)), uistate.T("smart.onboard"))
+		body = P(ClassStr(tw.Fold(tw.FontMD, tw.TextDim)), uistate.T("smart.onboard"))
 	case freeEnabled == 0:
 		return Fragment() // only AI features on — nothing to show here
 	case len(insights) == 0:
-		body = P(ClassStr(tw.Fold(tw.Text14, tw.TextDim)), uistate.T("smart.allClear"))
+		body = P(ClassStr(tw.Fold(tw.FontMD, tw.TextDim)), uistate.T("smart.allClear"))
 	default:
 		// Wrapped in a plain Div: a bare component as the card's direct child
 		// mounts AFTER its header sibling in the DOM (GWC component-sibling
@@ -528,7 +528,7 @@ func smartFeatureRow(props smartRowProps) ui.Node {
 		// they always run live — scheduling them would be a no-op control).
 		var cadencePicker ui.Node = Fragment()
 		if f.Tier == smart.TierAI {
-			cadencePicker = Select(ClassStr("field "+tw.Fold(tw.Text12)),
+			cadencePicker = Select(ClassStr("field "+tw.Fold(tw.FontXS)),
 				Attr("data-testid", "smart-cadence-"+f.Code),
 				Attr("aria-label", uistate.T("smart.schedule")),
 				OnChange(onCadence),
@@ -563,10 +563,10 @@ func smartFeatureRow(props smartRowProps) ui.Node {
 		Attr("data-testid", "smart-feature-"+f.Code),
 		Div(ClassStr(leftCls),
 			Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap2)),
-				Span(ClassStr(tw.Fold(tw.Text14, tw.FontMedium)), f.Title),
+				Span(ClassStr(tw.Fold(tw.FontMD, tw.FontMedium)), f.Title),
 				tierBadge(f, props.HasProvider),
 			),
-			Span(ClassStr(tw.Fold(tw.Text12, tw.TextDim)), f.Summary),
+			Span(ClassStr(tw.Fold(tw.FontXS, tw.TextDim)), f.Summary),
 		),
 		Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap3)),
 			controls,

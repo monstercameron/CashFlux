@@ -411,7 +411,7 @@ type txnInterpretRowProps struct {
 }
 
 func txnInterpretRow(props txnInterpretRowProps) ui.Node {
-	return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Text13, "txn-interpret-row"),
+	return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.FontSM, "txn-interpret-row"),
 		Attr("role", "status"),
 		Span(css.Class(tw.TextDim, tw.ShrinkO), uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W4, tw.H4))),
 		Button(css.Class("btn", "btn-tool"), Type("button"), Attr("data-testid", "nl-interpret"),
@@ -1039,11 +1039,11 @@ func TxnColumnsBody(_ struct{}) ui.Node {
 		return Label(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, "txn-col-toggle-row", "txn-cols-item"),
 			Input(Type("checkbox"), Attr("data-testid", testID), CheckedIf(on), OnClick(onClick)),
 			Span(label),
-			If(hint != "", Span(css.Class("muted", tw.Text12), Attr("title", hint), hint)),
+			If(hint != "", Span(css.Class("muted", tw.FontXS), Attr("title", hint), hint)),
 		)
 	}
 	return Div(css.Class(tw.FlexCol, "txn-cols-panel"),
-		P(css.Class("muted", tw.Text13, "txn-cols-hint"), uistate.T("transactions.columnsHint")),
+		P(css.Class("muted", tw.FontSM, "txn-cols-hint"), uistate.T("transactions.columnsHint")),
 		Div(css.Class("txn-cols-list"),
 			row(uistate.T("transactions.colAmount"), "", "col-toggle-amount", cols.Amount, amount),
 			row(uistate.T("transactions.colAccount"), "", "col-toggle-account", cols.Account, account),

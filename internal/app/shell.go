@@ -392,7 +392,7 @@ func foreignDatasetGate() uic.Node {
 	return Main(css.Class(tw.HScreen, tw.BgBase, tw.TextFg, tw.FontSans, tw.Flex, tw.ItemsCenter, tw.JustifyCenter),
 		Attr("data-testid", "foreign-dataset-gate"),
 		Div(css.Class("card", tw.P3, tw.MaxWFull), Attr("role", "alert"),
-			H1(css.Class(tw.Text18, tw.FontSemibold), uistate.T("cloud1.foreignDatasetTitle")),
+			H1(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("cloud1.foreignDatasetTitle")),
 			P(uistate.T("cloud1.foreignDatasetBody")),
 			P(uistate.T("cloud1.foreignDatasetAction")),
 			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "foreign-dataset-signout"), OnClick(auth.SignOut), uistate.T("settings.signOut")),
@@ -573,7 +573,7 @@ func toolGroupHeader(props toolGroupHeaderProps) uic.Node {
 	if props.Collapsed {
 		chev = icon.ChevronRight
 	}
-	return Button(css.Class("rail-subhead rail-section", tw.Flex, tw.ItemsCenter, tw.Gap15, tw.WFull, tw.Px3, tw.Pt3, tw.Pb1, tw.Text12, tw.TextFaint, tw.HoverTextFg),
+	return Button(css.Class("rail-subhead rail-section", tw.Flex, tw.ItemsCenter, tw.Gap15, tw.WFull, tw.Px3, tw.Pt3, tw.Pb1, tw.FontXS, tw.TextFaint, tw.HoverTextFg),
 		Type("button"), Attr("aria-expanded", fmt.Sprintf("%v", !props.Collapsed)),
 		OnClick(func() {
 			if props.OnToggle != nil {
@@ -589,7 +589,7 @@ func toolGroupHeader(props toolGroupHeaderProps) uic.Node {
 // rail-section class lets the collapsed/mobile rules hide just these labels
 // (not the nav items, which the framework also wraps in a <div>) — see C15.
 func railHeader(label string) uic.Node {
-	return Div(css.Class("rail-section", tw.Px3, tw.Pt4, tw.Pb1, tw.Text12, tw.TextFaint), railLabel(label))
+	return Div(css.Class("rail-section", tw.Px3, tw.Pt4, tw.Pb1, tw.FontXS, tw.TextFaint), railLabel(label))
 }
 
 // railLabel makes section names readable sentence case even when older
@@ -1149,7 +1149,7 @@ func Sidebar(props sidebarProps) uic.Node {
 			// Brand mark: accent-green square with a "C". (Was tw.BgFg + tw.TextBase — but TextBase
 			// is a font-SIZE token, not a color, so the "C" inherited white --text on the white BgFg
 			// square = 1.00:1, invisible. Accent fill + TextFg fixes it.)
-			Span(css.Class(tw.ShrinkO, tw.Grid, tw.PlaceItemsCenter, tw.W7, tw.H7, tw.Rounded, tw.BgAccent, tw.TextFg, tw.FontDisplay, tw.FontSemibold, tw.Text13), "C"),
+			Span(css.Class(tw.ShrinkO, tw.Grid, tw.PlaceItemsCenter, tw.W7, tw.H7, tw.Rounded, tw.BgAccent, tw.TextFg, tw.FontDisplay, tw.FontSemibold, tw.FontSM), "C"),
 			Span(css.Class("brand-name", tw.FontDisplay, tw.TextLg, tw.FontSemibold, tw.TrackingTight), uistate.T("app.name")),
 		),
 		uic.CreateElement(WorkspaceSwitcher),
@@ -1162,7 +1162,7 @@ func Sidebar(props sidebarProps) uic.Node {
 			Query: railQuery.Get(), Matches: len(matches),
 			OnInput: onRailSearch, OnKey: onRailSearchKey, OnClear: clearRailSearch,
 		})),
-		Nav(css.Class("rail-nav", tw.Flex1, tw.MinH0, tw.OverflowYAuto, tw.P3, tw.Flex, tw.FlexCol, tw.Gap05, tw.TextDim, tw.Text135), Attr("aria-label", uistate.T("nav.primaryLabel")),
+		Nav(css.Class("rail-nav", tw.Flex1, tw.MinH0, tw.OverflowYAuto, tw.P3, tw.Flex, tw.FlexCol, tw.Gap05, tw.TextDim, tw.FontSM), Attr("aria-label", uistate.T("nav.primaryLabel")),
 			P(css.Class("sr-only"), Attr("id", "cf-rail-reorder-hint"), uistate.T("rail.reorderDescription")),
 			// The single shared active-page indicator (motion spec §4). Positioned
 			// absolutely by positionRailIndicator(); CSS slides top/height between
@@ -1482,7 +1482,7 @@ func HouseholdCard() uic.Node {
 			OnClick(func() { uistate.OpenGlobalSettings() }),
 			ui.Icon(icon.Settings, css.Class(tw.ShrinkO, tw.W4, tw.H4, tw.TextDim)),
 			Span(css.Class("hh-text", tw.LeadingTight),
-				Span(css.Class(tw.FontDisplay, tw.Text14, tw.FontMedium, tw.Block), name),
+				Span(css.Class(tw.FontDisplay, tw.FontMD, tw.FontMedium, tw.Block), name),
 				Span(css.Class(tw.TextXs, tw.TextFaint, tw.Block), summary),
 			),
 		)),
@@ -1555,7 +1555,7 @@ func TopBar(props topBarProps) uic.Node {
 		// permanent-controls-first — scope, then period — with the transient status
 		// chips (offline, sample data) LAST, so a chip appearing or disappearing never
 		// shifts the controls the user aims for.
-		Div(css.Class("tb-context", tw.Flex, tw.ItemsCenter, tw.Gap25, tw.MinW0, tw.TextDim, tw.Text13),
+		Div(css.Class("tb-context", tw.Flex, tw.ItemsCenter, tw.Gap25, tw.MinW0, tw.TextDim, tw.FontSM),
 			// QA CF-24: on /reports the compact month pill silently controls a rolling
 			// ANNUAL window — the prop makes the pill say so ("Year ending Jul 2026").
 			uic.CreateElement(shellResolutionSlot, shellResolutionSlotProps{
@@ -1570,7 +1570,7 @@ func TopBar(props topBarProps) uic.Node {
 			// runs) and clickable, only demoted; see MoreMenu.
 		),
 		// Actions zone: stays on the title row at every size.
-		Div(css.Class("tb-actions", tw.Flex, tw.ItemsCenter, tw.Gap25, tw.TextDim, tw.Text13),
+		Div(css.Class("tb-actions", tw.Flex, tw.ItemsCenter, tw.Gap25, tw.TextDim, tw.FontSM),
 			// Secondary, low-frequency app toggles. Permanently folded into the "More"
 			// menu at every width (.topbar-secondary is display:none — the DP-header
 			// refinement demoted them; the ⋯ menu is their only surface). They stay

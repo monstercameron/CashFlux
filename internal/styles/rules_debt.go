@@ -49,19 +49,19 @@ func registerDebtCoachSurface() {
 		gap("0.05rem"),
 	)
 	rule(".debt-planbar-label",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		letterSpacing("0.06em"),
 	)
 	rule(".debt-planbar-value",
-		fontSize("1.05rem"),
-		fontWeight("650"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 
 	// The plan-scope note under the hero debt-free line (e.g. "excludes $153,720").
 	rule(".debt-hero-note",
-		fontSize("0.82rem"),
+		fontSize("var(--font-size-sm)"),
 		prop("margin", "0.1rem 0 0"),
 	)
 
@@ -130,12 +130,12 @@ func registerDebtCoachSurface() {
 		minWidth("0"),
 	)
 	rule(".debt-alert-title",
-		fontWeight("650"),
-		fontSize("0.98rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 	rule(".debt-alert-text",
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.5"),
 		margin("0"),
 	)
@@ -155,11 +155,11 @@ func registerDebtCoachSurface() {
 		prop("flex", "0 0 auto"),
 	)
 	rule(".debt-allclear-title",
-		fontWeight("650"),
-		fontSize("1.05rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".debt-allclear-text",
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.5"),
 		margin("0.1rem 0 0"),
 	)
@@ -178,7 +178,7 @@ func registerDebtCoachSurface() {
 		minWidth("0"),
 	)
 	rule(".debt-tuner-label",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		letterSpacing("0.06em"),
 	)
@@ -210,12 +210,12 @@ func registerDebtCoachSurface() {
 		background("color-mix(in srgb, var(--accent) 14%, var(--bg-elev))"),
 	)
 	rule(".seg-btn-title",
-		fontWeight("650"),
-		fontSize("0.98rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 	rule(".seg-btn-sub",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		lineHeight("1.3"),
 	)
@@ -232,8 +232,8 @@ func registerDebtCoachSurface() {
 		justifyContent("center"),
 		width("2.5rem"),
 		height("2.5rem"),
-		fontSize("1.35rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-medium)"),
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 55%, transparent)"),
@@ -249,8 +249,8 @@ func registerDebtCoachSurface() {
 		width("7.5rem"),
 		prop("text-align", "center"),
 		fontVariantNumeric("tabular-nums"),
-		fontSize("1.1rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".debt-tuner-chips",
 		display("flex"),
@@ -263,8 +263,8 @@ func registerDebtCoachSurface() {
 		display("inline-flex"),
 		alignItems("center"),
 		padding("0.3rem 0.7rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("550"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		border("1px solid var(--border)"),
 		borderRadius("999px"),
@@ -291,7 +291,7 @@ func registerDebtCoachSurface() {
 		border("1px solid color-mix(in srgb, var(--accent) 30%, var(--border))"),
 		borderLeft("3px solid var(--accent)"),
 		background("color-mix(in srgb, var(--accent) 7%, var(--bg-elev))"),
-		fontSize("0.92rem"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.5"),
 	)
 	rule(".debt-tuner-impact.muted",
@@ -320,8 +320,8 @@ func registerDebtCoachSurface() {
 		gap("0.75rem"),
 		padding("0.8rem 1rem"),
 		cursor("pointer"),
-		fontWeight("600"),
-		fontSize("0.98rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 		prop("list-style", "none"),
 	)
@@ -348,7 +348,7 @@ func registerDebtCoachSurface() {
 	rule(".debt-learn-a",
 		prop("margin", "0"),
 		padding("0 1rem 0.9rem"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.65"),
 	)
 

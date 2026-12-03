@@ -58,7 +58,7 @@ func smartBadge(props smartBadgeProps) ui.Node {
 		Attr("aria-label", props.Ins.Title),
 		Attr("title", props.Ins.Title),
 		OnClick(open),
-		Span(ClassStr(tw.Fold(tw.Text12)+" "+tw.ColorClass(tone)), "✦"),
+		Span(ClassStr(tw.Fold(tw.FontXS)+" "+tw.ColorClass(tone)), "✦"),
 	)
 }
 
@@ -184,7 +184,7 @@ func smartFieldAssistInner(props SmartFieldAssistProps) ui.Node {
 	return Span(ClassStr("smart-assist-wrap "+tw.Fold(tw.InlineFlex, tw.ItemsCenter, tw.Gap1, tw.Mt1)),
 		Attr("data-testid", "smart-assist-"+props.ID),
 		smartGlyph(false, tw.Fold(tw.W3, tw.H3, tw.ShrinkO)),
-		Button(ClassStr("btn-link "+tw.Fold(tw.Text12, tw.TextDim)),
+		Button(ClassStr("btn-link "+tw.Fold(tw.FontXS, tw.TextDim)),
 			Type("button"),
 			Attr("data-testid", "smart-assist-"+props.ID+"-apply"),
 			Attr("aria-label", uistate.T("smart.useSuggestionAria", props.Suggestion)),
@@ -241,7 +241,7 @@ func smartEmptyStateInner(props smartEmptyStateProps) ui.Node {
 	}
 	return Div(ClassStr("smart-emptystate "+tw.Fold(tw.FlexCol, tw.Gap2, tw.Mt2)),
 		Attr("data-testid", "smart-emptystate-"+string(props.Page)),
-		Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Text13, tw.TextDim)),
+		Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.FontSM, tw.TextDim)),
 			smartGlyph(false, tw.Fold(tw.W3, tw.H3, tw.ShrinkO)),
 			Span(uistate.T("smart.emptyHint")),
 		),
@@ -294,7 +294,7 @@ func smartOverlay(props smartOverlayProps) ui.Node {
 			// A popover beside the page, not a modal: the page keeps scrolling.
 			Attr("aria-modal", "false"),
 			Attr("data-testid", "smart-overlay-"+props.ID),
-			Div(ClassStr(tw.Fold(tw.FontSemibold, tw.Text13, tw.Mb2)),
+			Div(ClassStr(tw.Fold(tw.FontSemibold, tw.FontSM, tw.Mb2)),
 				smartGlyph(false, tw.Fold(tw.W3, tw.H3, tw.ShrinkO)),
 				Span(ClassStr(tw.Fold(tw.Ml1)), uistate.T("smart.overlayTitle")),
 			),

@@ -19,11 +19,11 @@ func registerWhatChanged() {
 		alignItems("center"),
 		gap("0.5rem"),
 		marginBottom("0.45rem"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".wc-since",
 		color("var(--muted)"),
-		fontSize("0.8rem"),
+		fontSize("var(--font-size-sm)"),
 		flex("1 1 auto"),
 	)
 	rule(".wc-rows",
@@ -37,7 +37,7 @@ func registerWhatChanged() {
 		gap("0.6rem"),
 	)
 	rule(".wc-icon",
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1.5"),
 		flex("0 0 auto"),
 	)
@@ -46,7 +46,7 @@ func registerWhatChanged() {
 		minWidth("0"),
 	)
 	rule(".wc-lead",
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".wc-amt",
 		marginLeft("0.4rem"),
@@ -54,12 +54,12 @@ func registerWhatChanged() {
 	)
 	rule(".wc-why",
 		color("var(--muted)"),
-		fontSize("0.8rem"),
+		fontSize("var(--font-size-sm)"),
 		marginTop("0.1rem"),
 	)
 	rule(".wc-ev",
 		color("var(--text-faint)"),
-		fontSize("0.78rem"),
+		fontSize("var(--font-size-xs)"),
 		marginTop("0.1rem"),
 		fontVariantNumeric("tabular-nums"),
 	)

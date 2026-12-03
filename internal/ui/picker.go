@@ -23,7 +23,7 @@ var (
 	pickerSearchStyles  = css.New(tw.WFull, tw.Px3, tw.Py2, tw.Rounded)
 	pickerListStyles    = css.New(tw.MaxH55vh, tw.OverflowYAuto, tw.Py1)
 	pickerOptionStyles  = css.New(tw.Flex, tw.WFull, tw.ItemsCenter, tw.Gap2, tw.Rounded, tw.Px2, tw.Py1, tw.TextLeft)
-	secondaryTextStyles = css.New(tw.TextDim, css.FontSize(css.Rem(0.75)))
+	secondaryTextStyles = css.New(tw.TextDim, css.FontSize(css.Length("var(--font-size-xs)")))
 )
 
 // maxPopoverHeight is the tallest a picker panel may grow, in pixels. Longer content scrolls

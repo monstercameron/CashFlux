@@ -149,7 +149,7 @@ func smartDigestRow(props digestRowProps) ui.Node {
 
 	var cadencePicker ui.Node = Fragment()
 	if props.On {
-		cadencePicker = Select(ClassStr("field "+tw.Fold(tw.Text12)),
+		cadencePicker = Select(ClassStr("field "+tw.Fold(tw.FontXS)),
 			Attr("data-testid", "smart-digest-cadence"),
 			Attr("aria-label", uistate.T("smart.digestCadenceAria")),
 			OnChange(onCadence),

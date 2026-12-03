@@ -89,7 +89,7 @@ func Appearance() uic.Node {
 		ui.Card(ui.CardProps{
 			TestID: "appearance-mode-card",
 			Header: Div(css.Class("card-head"),
-				H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.modeCardTitle")),
+				H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("app1.modeCardTitle")),
 			),
 			Body: ui.SettingList(
 				ui.SettingRow(ui.SettingRowProps{
@@ -173,8 +173,8 @@ func Appearance() uic.Node {
 
 	return Div(css.Class("appearance-screen", tw.Flex, tw.FlexCol, tw.Gap4),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("app1.title")),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("app1.subtitle")),
+			H2(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("app1.title")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("app1.subtitle")),
 		),
 		ui.StatusHero(ui.StatusHeroProps{
 			Tone:     ui.StatusHeroAccent,

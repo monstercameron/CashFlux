@@ -34,7 +34,7 @@ func registerTxnAudit() {
 	)
 	rule(".txn-mark-detail",
 		margin("0"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.45"),
 		color("var(--text)"),
 	)
@@ -44,7 +44,7 @@ func registerTxnAudit() {
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("pre-wrap"),
 	)
 	rule(".txn-mark-actions",
@@ -133,7 +133,7 @@ func registerTxnAudit() {
 		overflow("hidden"),
 	)
 	rule(".txn-row-info-line, .txn-row-note-pop",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		lineHeight("1.45"),
 		whiteSpace("pre-wrap"),
@@ -180,7 +180,7 @@ func registerTxnAudit() {
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("pre-wrap"),
 	)
 	// The period control is the shared toolbar buttons around one select. Its custom-range
@@ -205,8 +205,8 @@ func registerTxnAudit() {
 		border("1px solid var(--border)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
-		fontSize("var(--fs-body)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	// C1-15: keep the transaction row that owns an open action menu visually
 	// connected to the popover, including when the menu flips above its trigger.
@@ -229,8 +229,8 @@ func registerTxnAudit() {
 		paddingLeft(".7rem"),
 		borderTop("1px solid var(--border)"),
 		color("var(--text-faint)"),
-		fontSize("var(--fs-meta)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing(".05em"),
 		textTransform("uppercase"),
 		whiteSpace("nowrap"),
@@ -276,7 +276,7 @@ func registerTxnAudit() {
 		flexBasis("100%"),
 		marginTop(".15rem"),
 		color("var(--text-faint)"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// --- C560: the ledger's own period + view bar ------------------------------
@@ -287,8 +287,8 @@ func registerTxnAudit() {
 	rule(".txn-scope-label",
 		minWidth("9.5rem"),
 		textAlign("center"),
-		fontWeight("600"),
-		fontSize("var(--fs-body)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 		whiteSpace("nowrap"),
@@ -328,7 +328,7 @@ func registerTxnAudit() {
 	)
 	// The "Scheduled" pill on a ghost row reads as plain 12px text.
 	rule(".txn-scheduled-pill.txn-scheduled-pill-plain",
-		fontSize("12px"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("none"),
 	)
 	// One entry in the transaction history panel.

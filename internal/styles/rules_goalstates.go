@@ -45,15 +45,15 @@ func registerGoalStatesWidget() {
 	)
 	// The number leads: big, serif, tabular so the three align.
 	rule(".dash-goalstates .dgs-n",
-		fontSize("1.7rem"),
+		fontSize("var(--font-size-2xl)"),
 		lineHeight("1.05"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 	)
 	rule(".dash-goalstates .dgs-k",
-		fontSize("0.62rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),

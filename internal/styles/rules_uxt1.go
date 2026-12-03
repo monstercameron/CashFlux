@@ -16,7 +16,7 @@ func registerUXT1() {
 		width("100%"),
 		minWidth("0"),
 		color("var(--text)"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-count-band",
 		display("flex"),
@@ -32,15 +32,15 @@ func registerUXT1() {
 		alignItems("baseline"),
 		flexWrap("wrap"),
 		gap("0.35rem 1rem"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".txn-count-future-period",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".txn-count-future-fact",
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".txn-count-figures",
 		display("flex"),
@@ -69,8 +69,8 @@ func registerUXT1() {
 		outlineOffset("3px"),
 	)
 	rule(".txn-count-value",
-		fontSize("var(--fs-body)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.25"),
 		fontVariantNumeric("tabular-nums"),
 		fontFeatureSettings("tnum"),
@@ -78,8 +78,8 @@ func registerUXT1() {
 	)
 	// Labels take the Accounts fact-label tokens: body size, regular weight, dimmed.
 	rule(".txn-count-label",
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		lineHeight("1.3"),
 		color("var(--text-dim)"),
 	)
@@ -163,8 +163,8 @@ func registerUXT1() {
 		border("0"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		textAlign("left"),
 		cursor("pointer"),
 		maxWidth("22%"),
@@ -194,14 +194,14 @@ func registerUXT1() {
 	)
 	// The caption names the bar below it, in the footer's quiet meta size.
 	rule(".txn-category-caption",
-		fontSize("var(--fs-meta)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-regular)"),
 		color("var(--text-dim)"),
 	)
 	rule(".txn-category-more",
 		flex("0 0 auto"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-category-item.is-selected, .txn-category-item:hover",
 		color("var(--accent)"),
@@ -215,7 +215,7 @@ func registerUXT1() {
 	// The amount reads as a value, as the Accounts fact values do: semibold, full text colour.
 	rule(".txn-category-amount",
 		flexShrink("0"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -226,8 +226,8 @@ func registerUXT1() {
 		gap("0.35rem 1rem"),
 		minWidth("0"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		lineHeight("1.4"),
 	)
 	rule(".txn-count-fact",
@@ -239,7 +239,7 @@ func registerUXT1() {
 		padding("0"),
 		font("inherit"),
 		fontSize("inherit"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".txn-count-upcoming-fact .txn-count-upcoming",
 		display("inline-flex"),
@@ -251,7 +251,7 @@ func registerUXT1() {
 	rule(".txn-count-upcoming-fact",
 		flex("0 0 auto"),
 		marginLeft("auto"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".txn-count-secondary",
 		paddingLeft("0"),

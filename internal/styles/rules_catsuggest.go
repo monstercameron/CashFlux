@@ -20,8 +20,8 @@ func registerCatSuggestSurface() {
 		borderRadius("var(--radius-sm, 6px)"),
 		background("color-mix(in srgb, var(--accent) 8%, transparent)"),
 		color("var(--accent)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.35"),
 		cursor("pointer"),
 		overflow("hidden"),
@@ -63,7 +63,7 @@ func registerCatSuggestSurface() {
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".csug-txn-amt",
 		flexShrink("0"),
@@ -83,8 +83,8 @@ func registerCatSuggestSurface() {
 	)
 	rule(".csug-suggest-name",
 		color("var(--accent)"),
-		fontWeight("700"),
-		fontSize("var(--type-15)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".csug-why",
 		margin("0"),

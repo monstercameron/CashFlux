@@ -111,7 +111,7 @@ type budgetTrackingContentProps struct {
 func budgetTrackingContent(props budgetTrackingContentProps) ui.Node {
 	return Div(css.Class(tw.FlexCol),
 		Div(css.Class("modal-scroll", tw.FlexCol, tw.Gap3),
-			Span(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "budgetcats-metahint"), uistate.T("budgets.trackMetaHintPeriod", props.Label)),
+			Span(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "budgetcats-metahint"), uistate.T("budgets.trackMetaHintPeriod", props.Label)),
 			// Categories section.
 			Div(css.Class("budgettrack-section"),
 				Span(css.Class("budgettrack-head"), uistate.T("budgets.catsSection")),
@@ -200,12 +200,12 @@ func budgetCategoryPicker(props budgetCategoryPickerProps) ui.Node {
 	})
 
 	// Say what was withheld and why, whether or not anything matched.
-	kindNote := If(hiddenKinds > 0, P(css.Class("muted", tw.Text13), Attr("data-testid", "budgetcats-kind-note"),
+	kindNote := If(hiddenKinds > 0, P(css.Class("muted", tw.FontSM), Attr("data-testid", "budgetcats-kind-note"),
 		uistate.T("budgets.catsIncomeHidden", hiddenKinds)))
 
 	var list ui.Node
 	if len(shown) == 0 {
-		list = P(css.Class("muted", tw.Text13), Attr("data-testid", "budgetcats-none"), uistate.T("budgets.catsNoMatch"))
+		list = P(css.Class("muted", tw.FontSM), Attr("data-testid", "budgetcats-none"), uistate.T("budgets.catsNoMatch"))
 	} else {
 		list = Div(css.Class("budgetcats-list"), Attr("data-testid", "budgetcats-rows"), rows)
 	}
@@ -281,7 +281,7 @@ func budgetTagPicker(props budgetTagPickerProps) ui.Node {
 	}
 	var body ui.Node = Div(css.Class("budgetcats-list"), Attr("data-testid", "budgettags-rows"), rows)
 	if len(shown) == 0 && q == "" {
-		body = P(css.Class("muted", tw.Text13), Attr("data-testid", "budgettags-none"), uistate.T("budgets.tagsNoneYet"))
+		body = P(css.Class("muted", tw.FontSM), Attr("data-testid", "budgettags-none"), uistate.T("budgets.tagsNoneYet"))
 	}
 	return Div(css.Class(tw.FlexCol, tw.Gap15),
 		Input(css.Class("field"), Type("search"), Attr("data-testid", "budgettags-search"),

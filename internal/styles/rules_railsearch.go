@@ -41,7 +41,7 @@ func registerRailSearch() {
 		borderRadius("8px"),
 		background("transparent"),
 		color("var(--text)"),
-		fontSize("0.8125rem"),
+		fontSize("var(--font-size-sm)"),
 		transition("background var(--motion-micro) var(--ease-exit), border-color var(--motion-micro) var(--ease-exit)"),
 	)
 	rule(".railsearch-input::placeholder", color("var(--text-faint)"))
@@ -69,7 +69,7 @@ func registerRailSearch() {
 	rule(".railsearch-empty",
 		padding("0.5rem 0.25rem 0.75rem"),
 		color("var(--text-dim)"),
-		fontSize("0.8125rem"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 	)
 	rule(".railsearch-empty-hint",

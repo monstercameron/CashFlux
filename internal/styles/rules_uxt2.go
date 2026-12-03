@@ -27,46 +27,46 @@ func registerUXT2() {
 	// Four deliberate sizes and two weights. Fraunces remains the display face
 	// for the page heading; the ledger itself uses the UI face for quick scanning.
 	rule(`body:has(.bento-ledger) h1`,
-		fontFamily("var(--font-display)"),
-		fontSize("24px"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(`.bento > .w[data-widget="txn-toolbar"] .txn-countline`,
-		fontSize("14px"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(`.bento > .w[data-widget="txn-toolbar"] .txn-countline strong`,
-		fontSize("17px"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(`.bento > .w[data-widget="txn-toolbar"] .txn-toolbar-foot, .bento > .w[data-widget="txn-toolbar"] .txn-upcoming-badge`,
-		fontSize("12px"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(`.bento > .w[data-widget="txn-toolbar"] .filter-chips-lead, .bento > .w[data-widget="txn-table"] .std-pager-size-label`,
-		fontSize("12px"),
-		fontWeight("400"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-regular)"),
 		color("var(--text-dim)"),
 	)
 	rule(`.bento > .w[data-widget="txn-table"] .txn-table`,
-		fontSize("14px"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(`.bento > .w[data-widget="txn-table"] .txn-table thead th`,
-		fontSize("12px"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(`.bento > .w[data-widget="txn-table"] .row-desc-text, .bento > .w[data-widget="txn-table"] .txn-description-edit`,
-		fontSize("14px"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(`.bento > .w[data-widget="txn-table"] .td-amount`,
-		fontSize("14px"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(`.bento > .w[data-widget="txn-table"] .txn-review-pill, .bento > .w[data-widget="txn-table"] .txn-scheduled-pill, .bento > .w[data-widget="txn-table"] .txn-upcoming-badge, .bento > .w[data-widget="txn-table"] .txn-desc-tag`,
-		fontSize("12px"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		borderRadius("999px"),
 	)
 
@@ -112,8 +112,8 @@ func registerUXT2() {
 		color("var(--up-ink)"),
 	)
 	rule(`.bento-ledger .txn-cal-week-head, .bento-ledger .txn-cal-week-head .cal-head, .bento-ledger .txn-cal-week-total, .bento-ledger .txn-cal-week-count, .bento-ledger .txn-cal-legend, .bento-ledger .txn-presets-label`,
-		fontSize("12px"),
-		fontWeight("400"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-regular)"),
 		color("var(--text-dim)"),
 		textTransform("none"),
 		letterSpacing("normal"),

@@ -24,7 +24,7 @@ func registerR5E() {
 		background("color-mix(in srgb, var(--accent) 16%, var(--bg-elev))"),
 		borderColor("var(--accent)"),
 		color("var(--text)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		boxShadow("inset 0 0 0 1px var(--accent)"),
 	)
 	rule(".txn-dir-toggle > .txn-dir-option.is-pressed:hover, .qa-grid .btn-group > [aria-pressed=\"true\"]:hover",
@@ -55,8 +55,8 @@ func registerR5E() {
 		borderRadius("var(--radius-sm, 6px)"),
 		background("color-mix(in srgb, var(--accent) 9%, transparent)"),
 		color("var(--accent)"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
 	)

@@ -366,16 +366,16 @@ func buildAppLockSetup(doc js.Value) {
 	card := doc.Call("createElement", "div")
 	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:0.7rem;width:min(90vw,340px);padding:1.2rem;background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,0.5);")
 	card.Set("innerHTML",
-		`<div style="font-size:1.05rem;font-weight:600;">`+escT("applock.setTitle")+`</div>`+
+		`<div style="font-size:var(--font-size-lg);font-weight:var(--font-weight-semibold);">`+escT("applock.setTitle")+`</div>`+
 			`<input id="cf-al-pass" type="password" inputmode="numeric" aria-label="`+escT("applock.passcode")+`" placeholder="`+escT("applock.passcode")+`" style="`+inputStyle+`">`+
 			`<input id="cf-al-confirm" type="password" inputmode="numeric" aria-label="`+escT("applock.confirm")+`" placeholder="`+escT("applock.confirm")+`" style="`+inputStyle+`">`+
-			`<label style="font-size:0.82rem;opacity:0.85;display:flex;flex-direction:column;gap:0.3rem;">`+escT("applock.autoLabel")+
+			`<label style="font-size:var(--font-size-sm);opacity:0.85;display:flex;flex-direction:column;gap:0.3rem;">`+escT("applock.autoLabel")+
 			`<input id="cf-al-mins" type="number" min="0" value="0" style="`+inputStyle+`"></label>`+
 			`<input id="cf-al-hint" type="text" aria-label="`+escT("applock.hintLabel")+`" placeholder="`+escT("applock.hintPlaceholder")+`" style="`+inputStyle+`">`+
-			`<div id="cf-al-err" style="color:var(--danger,#d8716f);font-size:0.82rem;min-height:1em;"></div>`+
+			`<div id="cf-al-err" style="color:var(--danger,#d8716f);font-size:var(--font-size-sm);min-height:1em;"></div>`+
 			`<div style="display:flex;gap:0.5rem;justify-content:flex-end;">`+
 			`<button id="cf-al-cancel" type="button" style="padding:0.5rem 0.9rem;border-radius:8px;border:1px solid var(--border,#2a2a2c);background:transparent;color:inherit;cursor:pointer;">`+escT("action.cancel")+`</button>`+
-			`<button id="cf-al-ok" type="button" style="padding:0.5rem 0.9rem;border-radius:8px;border:0;background:var(--accent,#2e8b57);color:#052e13;font-weight:600;cursor:pointer;">`+escT("applock.enable")+`</button>`+
+			`<button id="cf-al-ok" type="button" style="padding:0.5rem 0.9rem;border-radius:8px;border:0;background:var(--accent,#2e8b57);color:#052e13;font-weight:var(--font-weight-semibold);cursor:pointer;">`+escT("applock.enable")+`</button>`+
 			`</div>`)
 	ov.Call("appendChild", card)
 	doc.Get("body").Call("appendChild", ov)

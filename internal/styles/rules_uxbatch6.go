@@ -19,7 +19,7 @@ func registerUxbatch6() {
 	rule(".bento-ledger .txn-table th.row-desc-col, .bento-ledger .txn-table td.row-desc-cell", width("auto"))
 	rule(".bento-ledger .txn-table td.td-acct", overflow("hidden"), textOverflow("ellipsis"), whiteSpace("nowrap"))
 	rule(".txn-transfer-category", color("var(--text-dim)"), whiteSpace("nowrap"))
-	rule(".txn-review-pill", background("transparent"), color("var(--warn)"), border("1px solid var(--warn)"), borderRadius("999px"), padding("0.05rem 0.35rem"), fontSize("11px"), fontWeight("600"), whiteSpace("nowrap"))
-	rule(".txn-member-avatar", display("inline-flex"), alignItems("center"), justifyContent("center"), width("var(--txn-avatar-size)"), height("var(--txn-avatar-size)"), borderRadius("50%"), background("var(--txn-member-color, var(--accent-dim))"), color("var(--text)"), fontSize("10px"), fontWeight("700"), lineHeight("1"))
-	rule(".txn-table .td-user .cf-member-avatar, .cf-member-avatar-stack .cf-member-avatar", width("var(--txn-avatar-size)"), height("var(--txn-avatar-size)"), fontSize("10px"), lineHeight("1"))
+	rule(".txn-review-pill", background("transparent"), color("var(--warn)"), border("1px solid var(--warn)"), borderRadius("999px"), padding("0.05rem 0.35rem"), fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-semibold)"), whiteSpace("nowrap"))
+	rule(".txn-member-avatar", display("inline-flex"), alignItems("center"), justifyContent("center"), width("var(--txn-avatar-size)"), height("var(--txn-avatar-size)"), borderRadius("50%"), background("var(--txn-member-color, var(--accent-dim))"), color("var(--text)"), fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-semibold)"), lineHeight("1"))
+	rule(".txn-table .td-user .cf-member-avatar, .cf-member-avatar-stack .cf-member-avatar", width("var(--txn-avatar-size)"), height("var(--txn-avatar-size)"), fontSize("var(--font-size-xs)"), lineHeight("1"))
 }

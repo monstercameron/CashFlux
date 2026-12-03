@@ -108,9 +108,9 @@ func merchantStoryNodes(stats merchantstats.Stats, merchant, base string, thisMa
 		if stats.VisitsThisMonth > 0 {
 			freq += " · " + uistate.T("merchantPanel.visitsThisMonth", stats.VisitsThisMonth)
 		}
-		visitLine = Div(css.Class("muted", tw.Text12), freq)
+		visitLine = Div(css.Class("muted", tw.FontXS), freq)
 	} else if stats.VisitsThisMonth > 0 {
-		visitLine = Div(css.Class("muted", tw.Text12), uistate.T("merchantPanel.visitsThisMonth", stats.VisitsThisMonth))
+		visitLine = Div(css.Class("muted", tw.FontXS), uistate.T("merchantPanel.visitsThisMonth", stats.VisitsThisMonth))
 	}
 
 	var monthLine string
@@ -133,7 +133,7 @@ func merchantStoryNodes(stats merchantstats.Stats, merchant, base string, thisMa
 			deltaLine,
 		),
 		visitLine,
-		Div(css.Class("muted", tw.Text12), monthLine),
+		Div(css.Class("muted", tw.FontXS), monthLine),
 		merchantSparkline(stats.Last12, stats.Last12Dates, base),
 	}
 }

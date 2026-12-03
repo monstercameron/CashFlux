@@ -14,9 +14,8 @@ func TestBV7HDesktopBudgetStylesUseThemeTokensAndOneScale(t *testing.T) {
 	registerBV7H()
 	css := Build()
 	for _, want := range []string{
-		"--fs-meta:12.5px;--fs-body:14px;--fs-section:15px;--fs-title:18px;--fs-figure:28px;",
 		".bento-budgets .bud3-attention-link, .bento-budgets .budget-meta-link, .bento-budgets .budget-unbudgeted-all, .bento-budgets .budget-unbudgeted-cta{color:var(--text-dim) !important;}",
-		".bento-budgets .budget-crow-figures{column-gap:12px;min-width:260px;flex-wrap:nowrap;white-space:nowrap;font-size:var(--fs-body);}",
+		".bento-budgets .budget-crow-figures{column-gap:12px;min-width:260px;flex-wrap:nowrap;white-space:nowrap;font-size:var(--font-size-md);}",
 		"grid-template-columns:minmax(220px, 1fr) minmax(260px, max-content) minmax(180px, 1.4fr) 110px 72px;",
 		".bento-budgets .budget-crow-chip{max-width:100%;min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
 		".bento-budgets .budget-rollover-detail th, .bento-budgets .budget-rollover-detail td{padding:0.45rem 0.65rem;}",
@@ -31,7 +30,7 @@ func TestBV7HDesktopBudgetStylesUseThemeTokensAndOneScale(t *testing.T) {
 			t.Errorf("BV7H stylesheet is missing %q", want)
 		}
 	}
-	for _, stale := range []string{"#28613f", "rgb(86,86,92)", "font-size:12.5px"} {
+	for _, stale := range []string{"#28613f", "rgb(86,86,92)", "font-size:12px", "font-size:var(--fs-meta)"} {
 		if strings.Contains(css, stale) {
 			t.Errorf("BV7H stylesheet retains hard-coded theme or type value %q", stale)
 		}

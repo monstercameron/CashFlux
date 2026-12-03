@@ -23,10 +23,10 @@ func registerLane2Dashboard() {
 		marginBottom("0.25rem"),
 	)
 	rule(".home-hero--focused .home-hero-greeting",
-		fontSize("var(--type-18)"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".home-hero--focused .home-hero-nw-fig",
-		fontSize("1.9rem"),
+		fontSize("var(--font-size-hero)"),
 	)
 	rule(".home-hero--focused .home-hero-main",
 		marginBottom("0.35rem"),
@@ -64,7 +64,7 @@ func registerLane2Dashboard() {
 		background("var(--bg-elev)"),
 	)
 	rule(".dash-daily-nudge-text",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 
@@ -78,7 +78,7 @@ func registerLane2Dashboard() {
 		border("none"),
 		background("transparent"),
 		color("var(--accent)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		cursor("pointer"),
 	)
 	rule(".dash-view-all:hover",
@@ -99,13 +99,13 @@ func registerLane2Dashboard() {
 		alignItems("center"),
 		justifyContent("space-between"),
 		marginBottom("0.4rem"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".resume-dismiss",
 		border("none"),
 		background("transparent"),
 		color("var(--text-faint)"),
-		fontSize("1.1rem"),
+		fontSize("var(--font-size-xl)"),
 		cursor("pointer"),
 		padding("0 0.25rem"),
 	)
@@ -125,7 +125,7 @@ func registerLane2Dashboard() {
 		flexWrap("wrap"),
 	)
 	rule(".resume-row-text",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 
@@ -137,8 +137,8 @@ func registerLane2Dashboard() {
 	)
 	rule(".attn-group-label",
 		display("block"),
-		fontSize("0.62rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.1em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),

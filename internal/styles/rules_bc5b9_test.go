@@ -19,7 +19,7 @@ func TestBC5B9BudgetStyleCascadeCleanup(t *testing.T) {
 	for _, forbidden := range []string{
 		"display:block !important",
 		"padding-bottom:calc(148px + env(safe-area-inset-bottom, 0px)) !important",
-		"font-size:12.5px",
+		"font-size:var(--type-12)",
 	} {
 		if strings.Contains(css, forbidden) {
 			t.Errorf("budget style still contains obsolete declaration %q", forbidden)

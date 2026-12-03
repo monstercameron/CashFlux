@@ -16,7 +16,8 @@ func registerR6M() {
 		marginTop(".3rem"),
 		paddingTop(".35rem"),
 		borderTop("1px solid var(--border)"),
-		fontSize("0"),
+		height("0"),
+		overflow("hidden"),
 		lineHeight("0"),
 	)
 	rule(".txn-link-chooser",

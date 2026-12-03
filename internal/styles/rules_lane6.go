@@ -68,7 +68,7 @@ func registerLane6Fixes() {
 		border("1px solid var(--border)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".chat-privacy-badge:hover",
@@ -76,7 +76,7 @@ func registerLane6Fixes() {
 		color("var(--text)"),
 	)
 	rule(".chat-dock-scope",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	// The aside close button and the header's Notes trigger exist for the narrow
@@ -154,8 +154,8 @@ func registerLane6Fixes() {
 		padding("0.05rem 0.45rem"),
 		borderRadius("var(--radius-pill)"),
 		border("1px solid var(--border)"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
@@ -182,8 +182,8 @@ func registerLane6Fixes() {
 		padding("0.05rem 0.45rem"),
 		borderRadius("var(--radius-pill)"),
 		border("1px solid var(--border)"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),

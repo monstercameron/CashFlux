@@ -35,7 +35,7 @@ func registerReconcileFlow() {
 	// The remaining-difference figure is the anchor number — bolder than the
 	// quiet cleared-balance figure beside it.
 	rule(".reconcile-remaining",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	// When the difference reaches zero the readout goes accent-toned to signal
 	// "ready to finish".
@@ -57,7 +57,7 @@ func registerReconcileFlow() {
 		prop("margin", "0.65rem 0 0.25rem"),
 	)
 	rule(".reconcile-markall-preview",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--text-dim)"),
 	)
 }

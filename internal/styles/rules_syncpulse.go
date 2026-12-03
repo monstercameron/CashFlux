@@ -74,7 +74,7 @@ func registerSyncPulse() {
 		animation("cf-pulse 1s ease-in-out infinite"),
 	)
 	rule(".sync-pulse .sync-pulse-count",
-		fontSize("var(--type-11, 11px)"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 		opacity("0.8"),
 	)

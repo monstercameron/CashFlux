@@ -214,7 +214,7 @@ func notifySettings(props notifySettingsProps) uic.Node {
 	deliveryCard := ui.Card(ui.CardProps{
 		TestID: "alerts-delivery-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("alerts1.deliveryCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("alerts1.deliveryCardTitle")),
 		),
 		Body: ui.SettingList(
 			ui.SettingRow(ui.SettingRowProps{
@@ -242,10 +242,10 @@ func notifySettings(props notifySettingsProps) uic.Node {
 	freshnessCard := ui.Card(ui.CardProps{
 		TestID: "alerts-freshness-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("alerts1.freshnessCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("alerts1.freshnessCardTitle")),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.freshnessHint")+" "+uistate.T("alerts1.freshnessZeroNote")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.freshnessHint")+" "+uistate.T("alerts1.freshnessZeroNote")),
 			Div(css.Class("freshness-grid"), props.FreshnessRows),
 		),
 	})
@@ -293,19 +293,19 @@ func notifySettings(props notifySettingsProps) uic.Node {
 	rulesCard := ui.Card(ui.CardProps{
 		TestID: "alerts-rules-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("alerts1.rulesCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("alerts1.rulesCardTitle")),
 			ui.Pill(ui.PillProps{Label: uistate.T("alerts1.activeRulesPill", enabledCount, totalCount), Tone: rulesPillTone}),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("alerts1.rulesCardSubtitle")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("alerts1.rulesCardSubtitle")),
 			Div(alertChildren...),
 		),
 	})
 
 	return Div(css.Class("alerts-tab", tw.Flex, tw.FlexCol, tw.Gap4), Attr("data-testid", "settings-notifications"),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("alerts1.title")),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("alerts1.subtitle")),
+			H2(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("alerts1.title")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("alerts1.subtitle")),
 		),
 		ui.StatusHero(ui.StatusHeroProps{
 			Tone:     heroTone,
@@ -528,7 +528,7 @@ func alertRow(props alertRowProps) uic.Node {
 				OnClick:   runTest,
 			}),
 		),
-		If(preview.Get() != "", P(css.Class(tw.TextFaint, tw.Text12),
+		If(preview.Get() != "", P(css.Class(tw.TextFaint, tw.FontXS),
 			Attr("data-testid", "alert-test-result-"+props.RuleID),
 			Attr("role", "status"), Attr("aria-live", "polite"), preview.Get())),
 	)
@@ -559,7 +559,7 @@ func learnThresholdRow() uic.Node {
 				Attr("aria-label", ariaLabel), Attr("data-testid", "settings-learn-threshold"),
 				Value(strconv.Itoa(thresh.Get())),
 				OnChange(onThresh)),
-			Span(css.Class(tw.Text12, tw.TextDim), uistate.T("prefs1.learnUnit")),
+			Span(css.Class(tw.FontXS, tw.TextDim), uistate.T("prefs1.learnUnit")),
 		),
 	})
 }
@@ -592,7 +592,7 @@ func musicSettings() uic.Node {
 	return ui.Card(ui.CardProps{
 		TestID: "appearance-music-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.musicCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("app1.musicCardTitle")),
 			statusPill,
 		),
 		Body: ui.SettingList(
@@ -611,7 +611,7 @@ func musicSettings() uic.Node {
 				Action: Div(css.Class("appearance-music-slider"),
 					Input(Type("range"), css.Class("set-range"), Attr("min", "0"), Attr("max", "100"), Attr("step", "1"),
 						Attr("aria-label", uistate.T("settings.musicVolume")), OnInput(onVol), OnChange(onVolCommit), ui.FieldValue(strconv.Itoa(pct))),
-					Span(css.Class(tw.Text12, tw.TextDim), strconv.Itoa(pct)+"%"),
+					Span(css.Class(tw.FontXS, tw.TextDim), strconv.Itoa(pct)+"%"),
 				),
 			}),
 		),
@@ -929,7 +929,7 @@ func freshnessRow(props freshnessRowProps) uic.Node {
 			Input(css.Class("rate-in"), Type("number"), Attr("min", "0"),
 				Attr("aria-label", uistate.T("settings.freshnessAria", props.Label)),
 				OnInput(on), ui.FieldValue(strconv.Itoa(props.Days))),
-			Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("alerts1.freshnessDaysUnit")),
+			Span(css.Class(tw.TextFaint, tw.FontXS), uistate.T("alerts1.freshnessDaysUnit")),
 		),
 	)
 }
@@ -1557,7 +1557,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		Body: ui.Disclosure(ui.DisclosureProps{
 			TestID: "advanced-debug-log",
 			Summary: Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
-				Span(css.Class(tw.Text14, tw.FontSemibold), uistate.T("settings.debugLog")),
+				Span(css.Class(tw.FontMD, tw.FontSemibold), uistate.T("settings.debugLog")),
 				ui.Pill(ui.PillProps{Label: logCountLabel, Tone: ui.PillNeutral}),
 			),
 			Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3, tw.Mt3),
@@ -1573,7 +1573,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	about := ui.Card(ui.CardProps{
 		TestID: "advanced-about-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("adv1.aboutTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("adv1.aboutTitle")),
 		),
 		Body: ui.KeyValue(ui.KeyValueProps{
 			Facts: []ui.KeyValueFact{
@@ -1696,11 +1696,11 @@ func fxRateRow(props fxRateRowProps) uic.Node {
 	return Div(css.Class("fx-card", "rate-row"),
 		Div(css.Class("fx-card-main"),
 			Span(css.Class("fx-code"), props.Code),
-			Span(css.Class(tw.TextDim, tw.Text12), uistate.T("settings.fxRateLabel", props.Code)),
+			Span(css.Class(tw.TextDim, tw.FontXS), uistate.T("settings.fxRateLabel", props.Code)),
 			If(props.Stale, Span(css.Class("fx-stale-badge"), Attr("data-testid", "fx-stale"), Attr("title", uistate.T("settings.fxStaleTitle")), uistate.T("settings.fxStale"))),
 			Div(css.Class("fx-card-input"),
 				Input(css.Class("rate-in"), Type("number"), Attr("step", "any"), Attr("min", "0"), Attr("placeholder", "—"), Attr("aria-label", uistate.T("settings.fxRateAria", props.Code, props.Base)), Value(val), OnChange(on)),
-				Span(css.Class(tw.TextDim, tw.Text12), props.Base),
+				Span(css.Class(tw.TextDim, tw.FontXS), props.Base),
 			),
 		),
 		If(hasMeta, Div(css.Class("fx-card-meta"),
@@ -1842,9 +1842,9 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 			Div(
 				Attr("data-testid", "fx-ai-review"),
 				css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
-				P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.fxAIReviewTitle")),
-				If(asOf.Get() != "", P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.fxAIAsOf", asOf.Get()))),
-				If(costStr.Get() != "", P(css.Class(tw.Text12, tw.TextDim), costStr.Get())),
+				P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.fxAIReviewTitle")),
+				If(asOf.Get() != "", P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.fxAIAsOf", asOf.Get()))),
+				If(costStr.Get() != "", P(css.Class(tw.FontXS, tw.TextDim), costStr.Get())),
 				Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
 					Map(rows, func(r proposedRate) uic.Node {
 						return uic.CreateElement(fxAIProposedRow, fxAIProposedRowProps{
@@ -1899,8 +1899,8 @@ func fxAIProposedRow(props fxAIProposedRowProps) uic.Node {
 	propStr := strconv.FormatFloat(props.Proposed, 'f', -1, 64)
 	return Div(css.Class("rate-row", tw.Mt1),
 		Span(css.Class("fx-code"), props.Code),
-		Span(css.Class(tw.TextDim, tw.Text12), uistate.T("settings.fxAICurrent")+": "+curStr),
-		Span(css.Class(tw.Text12), " → "+propStr+" "+props.Base),
+		Span(css.Class(tw.TextDim, tw.FontXS), uistate.T("settings.fxAICurrent")+": "+curStr),
+		Span(css.Class(tw.FontXS), " → "+propStr+" "+props.Base),
 		ui.ActionButton(ui.ActionButtonProps{
 			Label:   uistate.T("settings.fxAIApply"),
 			Kind:    ui.ActionQuiet,

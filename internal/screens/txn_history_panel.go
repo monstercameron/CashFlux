@@ -128,7 +128,7 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 	for _, e := range mine {
 		var details []ui.Node
 		for _, d := range e.Details {
-			details = append(details, P(css.Class("muted", tw.Text12), Attr("data-testid", "txn-history-diff"),
+			details = append(details, P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-history-diff"),
 				d.Field+": "+d.Before+" → "+d.After))
 		}
 		who := e.Actor
@@ -138,15 +138,15 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 		rows = append(rows, Div(css.Class("row", "txn-history-entry"), Attr("data-testid", "txn-history-entry"),
 			Div(css.Class(tw.Flex, tw.JustifyBetween, tw.Gap2),
 				Span(e.Summary),
-				Span(css.Class(tw.TextFaint, tw.Text12, tw.ShrinkO), uistate.LoadPrefs().FormatDate(e.At.Local())+" "+e.At.Local().Format("3:04 PM"))),
-			P(css.Class(tw.TextFaint, tw.Text12), who),
+				Span(css.Class(tw.TextFaint, tw.FontXS, tw.ShrinkO), uistate.LoadPrefs().FormatDate(e.At.Local())+" "+e.At.Local().Format("3:04 PM"))),
+			P(css.Class(tw.TextFaint, tw.FontXS), who),
 			Div(details),
 		))
 	}
 	return Div(css.Class("modal-scroll", "txn-history-panel"), Attr("data-testid", "txn-history-panel"),
 		followUpBtn,
 		tfControl,
-		P(css.Class("muted", tw.Text12), uistate.T("txnhistory.scopeNote")),
+		P(css.Class("muted", tw.FontXS), uistate.T("txnhistory.scopeNote")),
 		Div(css.Class("rows", "txn-history-timeline"), rows),
 	)
 }

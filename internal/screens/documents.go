@@ -612,7 +612,7 @@ func wizardCard(
 func statementFormatControls(dateOrder, numberFormat string, ambiguousDates, ambiguousNumbers, invalidRows int, onDateOrder, onNumberFormat, onApply ui.Handler) ui.Node {
 	return Div(css.Class("card", tw.Mt2), Attr("data-testid", "statement-format-preview"),
 		H3(css.Class("card-title"), uistate.T("impc.formatTitle")),
-		P(css.Class("muted", tw.Text12), statementImportCounts(ambiguousDates, ambiguousNumbers, invalidRows)),
+		P(css.Class("muted", tw.FontXS), statementImportCounts(ambiguousDates, ambiguousNumbers, invalidRows)),
 		Div(css.Class("form-grid"),
 			Div(Label(For("statement-date-order"), uistate.T("impc.dateOrder")),
 				Select(css.Class("field"), Attr("id", "statement-date-order"), Attr("data-testid", "statement-date-order"),

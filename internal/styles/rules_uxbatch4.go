@@ -21,7 +21,7 @@ func registerUxbatch4() {
 	rule(".tb-more-quick-label",
 		prop("letter-spacing", "0.05em"),
 		prop("text-transform", "uppercase"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 
 	// The gwc DEV RUNNER's floating status bubble (never present in production
@@ -116,6 +116,6 @@ func registerUxbatch4() {
 		prop("gap", "0.6rem"),
 		prop("padding", "0.1rem 0 0.55rem 1.5rem"),
 		prop("border-bottom", "none"),
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 	)
 }

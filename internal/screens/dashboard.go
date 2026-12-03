@@ -2754,8 +2754,8 @@ func anomalyHubRow(p anomalyHubRowProps) ui.Node {
 		// WFull + default stretch (no ItemsStart) so the Truncate/LineClamp
 		// children fill the row and don't overflow the card.
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.MinW0, tw.WFull),
-			Span(css.Class(tw.Text14, tw.FontMedium, tw.Truncate), p.Insight.Title),
-			Span(css.Class("muted", tw.Text13, tw.LineClamp2), p.Insight.Detail),
+			Span(css.Class(tw.FontMD, tw.FontMedium, tw.Truncate), p.Insight.Title),
+			Span(css.Class("muted", tw.FontSM, tw.LineClamp2), p.Insight.Detail),
 		),
 	)
 }

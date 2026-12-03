@@ -123,8 +123,8 @@ func smartExplainBlock(props smartExplainProps) ui.Node {
 			Attr("aria-disabled", ariaBool(loading.Get())),
 			OnClick(ask),
 			smartGlyph(true, tw.Fold(tw.W3, tw.H3)), Span(label)),
-		If(answer.Get() != "", P(css.Class("smart-explain-answer", tw.Text13),
+		If(answer.Get() != "", P(css.Class("smart-explain-answer", tw.FontSM),
 			Attr("data-testid", "smart-explain-answer-"+props.ID), answer.Get())),
-		If(errText.Get() != "", P(css.Class("err", tw.Text12), Attr("role", "alert"), errText.Get())),
+		If(errText.Get() != "", P(css.Class("err", tw.FontXS), Attr("role", "alert"), errText.Get())),
 	)
 }

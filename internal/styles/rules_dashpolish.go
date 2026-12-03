@@ -50,14 +50,14 @@ func registerDashPolish() {
 	)
 	rule(".home-hero.home-hero--summary .home-hero-greeting",
 		margin("0"),
-		fontSize("1.35rem"),
-		fontWeight("650"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.015em"),
 		color("var(--text)"),
 	)
 	rule(".home-hero.home-hero--summary .home-hero-date",
 		margin("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".home-hero.home-hero--summary .home-hero-actions",
@@ -71,7 +71,7 @@ func registerDashPolish() {
 	rule(".home-hero.home-hero--summary .home-hero-actions .btn",
 		minHeight("2.25rem"),
 		padding("0.42rem 0.85rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		borderRadius("var(--radius-lg)"),
 	)
 	rule(".home-hero.home-hero--summary .dash-preset-picker",
@@ -131,13 +131,13 @@ func registerDashPolish() {
 		gap("0.5rem"),
 	)
 	rule(".dash-hero-drill",
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--accent)"),
 		opacity("0.85"),
 	)
 	rule(".home-hero.home-hero--summary .home-hero-nw-fig",
-		fontSize("clamp(1.75rem, 2.8vw, 2.35rem)"),
+		fontSize("var(--font-size-hero)"),
 		lineHeight("1.1"),
 		fontVariantNumeric("tabular-nums"),
 		margin("0.15rem 0 0"),
@@ -146,8 +146,8 @@ func registerDashPolish() {
 		display("inline-flex"),
 		alignItems("center"),
 		marginTop("0.25rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 
@@ -184,13 +184,13 @@ func registerDashPolish() {
 		transform("translateY(-1px)"),
 	)
 	rule(".dash-hero-kpi-label",
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 	)
 	rule(".dash-hero-kpi-value",
-		fontSize("1.2rem"),
-		fontWeight("650"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		lineHeight("1.2"),
 	)
@@ -274,8 +274,8 @@ func registerDashPolish() {
 	)
 	rule(".attn-group .attn-group-label",
 		paddingTop("0.35rem"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
@@ -323,7 +323,7 @@ func registerDashPolish() {
 		background("color-mix(in srgb, var(--accent) 5%, var(--bg-elev))"),
 	)
 	rule(".dash-goalstates .dgs-n",
-		fontSize("1.65rem"),
+		fontSize("var(--font-size-2xl)"),
 		lineHeight("1.15"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -384,8 +384,8 @@ func registerDashPolish() {
 		borderRadius("var(--radius-pill)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 55%, var(--bg-elev))"),
-		fontSize("var(--type-11)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 	)

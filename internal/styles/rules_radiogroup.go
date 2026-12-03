@@ -31,7 +31,7 @@ func registerRadioGroup() {
 		minHeight("2.25rem"), padding("0 0.9rem"),
 		border("1px solid transparent"), borderRadius("calc(var(--radius-lg) - 3px)"),
 		background("transparent"), color("var(--text-dim)"),
-		fontSize("var(--fs-body)"), fontWeight("500"), lineHeight("1"), cursor("pointer"), whiteSpace("nowrap"),
+		fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-medium)"), lineHeight("1"), cursor("pointer"), whiteSpace("nowrap"),
 		prop("transition", "color 220ms ease, background-color 180ms ease, border-color 180ms ease, transform 120ms ease"),
 	)
 	rule(".radio-option:hover:not(.is-checked):not(.is-disabled)",

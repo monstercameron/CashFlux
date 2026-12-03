@@ -26,8 +26,8 @@ func registerImportWizard() {
 		flexWrap("wrap"),
 	)
 	rule(".doc-branch-title",
-		fontSize("0.95rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.02em"),
 	)
 	// Each branch title carries its tier hue so Smart and Smart+ read as distinct
@@ -39,7 +39,7 @@ func registerImportWizard() {
 		color("var(--tier-smartplus)"),
 	)
 	rule(".doc-branch-sub",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 
@@ -90,12 +90,12 @@ func registerImportWizard() {
 		minWidth("0"),
 	)
 	rule(".doc-type-tile .dt-title",
-		fontWeight("600"),
-		fontSize("0.95rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 	rule(".doc-type-tile .dt-desc",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		lineHeight("1.35"),
 	)
@@ -129,13 +129,13 @@ func registerImportWizard() {
 		gap("0.5rem"),
 		flexWrap("wrap"),
 		margin("0"),
-		fontSize("1.05rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".doc-form-desc",
 		margin("0"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		lineHeight("1.45"),
 		maxWidth("62ch"),

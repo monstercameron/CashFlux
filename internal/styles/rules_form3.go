@@ -7,11 +7,11 @@ func registerForm3() {
 	// Add and Edit share this form, including the quick-add sentence prompt. Keep
 	// labels on the same body step instead of letting the prompt copy grow larger.
 	rule(".txn-form-add, .txn-form-edit",
-		fontFamily("Inter, sans-serif"),
+		fontFamily("var(--font-sans)"),
 	)
 	rule(".txn-form-add .qa-sentence > label",
-		fontSize("var(--fs-body)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		fontStyle("normal"),
 		textTransform("none"),
 	)

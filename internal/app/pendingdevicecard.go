@@ -52,16 +52,16 @@ func PendingDeviceCard(props PendingDeviceCardProps) uic.Node {
 			Attr("data-testid", "pending-device-request-card"),
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
 				ui.Icon(icon.Clock, css.Class(tw.W5, tw.H5, tw.ShrinkO, tw.TextDim)),
-				Span(css.Class(tw.Text15, tw.FontSemibold), uistate.T("authCards.pendingTitle")),
+				Span(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("authCards.pendingTitle")),
 			),
-			P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.pendingIntro")),
+			P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.pendingIntro")),
 			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "pending-device-request"),
 				OnClick(onToggleExpand), uistate.T("authCards.pendingRequest")),
 		)
 	}
 	if !expanded.Get() {
 		return Div(Attr("data-testid", "pending-device-collapsed"),
-			Button(css.Class("btn-link", tw.Text12, tw.TextDim), Type("button"), Attr("data-testid", "pending-device-expand"),
+			Button(css.Class("btn-link", tw.FontXS, tw.TextDim), Type("button"), Attr("data-testid", "pending-device-expand"),
 				OnClick(onToggleExpand), uistate.T("authCards.pendingRequest")),
 		)
 	}
@@ -270,21 +270,21 @@ func pendingDeviceWatcher() uic.Node {
 	return Div(css.Class("card", "pending-device-card", tw.Mt1, tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "pending-device-card"),
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
 			ui.Icon(icon.Clock, css.Class(tw.W5, tw.H5, tw.ShrinkO, tw.TextDim)),
-			Span(css.Class(tw.Text15, tw.FontSemibold), uistate.T("authCards.pendingTitle")),
+			Span(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("authCards.pendingTitle")),
 		),
 
-		If(p == pendingPhaseConnecting, P(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "pending-device-connecting"), uistate.T("authCards.pendingConnecting"))),
+		If(p == pendingPhaseConnecting, P(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "pending-device-connecting"), uistate.T("authCards.pendingConnecting"))),
 
 		If(p == pendingPhaseWaiting, Fragment(
-			P(css.Class(tw.Text12), Attr("data-testid", "pending-device-waiting"), uistate.T("authCards.pendingWaiting")),
-			P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.pendingWaitingHint")),
+			P(css.Class(tw.FontXS), Attr("data-testid", "pending-device-waiting"), uistate.T("authCards.pendingWaiting")),
+			P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.pendingWaitingHint")),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "pending-device-cancel"), OnClick(onCancel), uistate.T("authCards.pendingCancel")),
 		)),
 
 		If(p == pendingPhaseApproved, Fragment(
-			P(css.Class(tw.Text12), Attr("data-testid", "pending-device-approved"), uistate.T("authCards.pendingApprovedTitle")),
-			P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.pendingApprovedHint")),
-			Div(css.Class("set-input", tw.Text15), Attr("data-testid", "pending-device-code"), Text(pairingCode.Get())),
+			P(css.Class(tw.FontXS), Attr("data-testid", "pending-device-approved"), uistate.T("authCards.pendingApprovedTitle")),
+			P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.pendingApprovedHint")),
+			Div(css.Class("set-input", tw.FontLG), Attr("data-testid", "pending-device-code"), Text(pairingCode.Get())),
 			Div(css.Class(tw.Flex, tw.Gap2, tw.Mt1),
 				Button(css.Class("btn btn-sm btn-primary"), Type("button"), Attr("data-testid", "pending-device-accept"), OnClick(onAccept), uistate.T("authCards.pendingAccept")),
 				Button(css.Class("btn btn-sm btn-del"), Type("button"), Attr("data-testid", "pending-device-reject"), OnClick(onReject), uistate.T("authCards.pendingReject")),
@@ -292,9 +292,9 @@ func pendingDeviceWatcher() uic.Node {
 		)),
 
 		If(p == pendingPhaseSettingPass, Fragment(
-			P(css.Class(tw.Text12), Attr("data-testid", "pending-device-setpassword"), uistate.T("authCards.pendingSetPasswordTitle")),
-			P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.pendingSetPasswordHint")),
-			If(setPwErr.Get() != "", P(css.Class(tw.Text12, tw.TextDanger), setPwErr.Get())),
+			P(css.Class(tw.FontXS), Attr("data-testid", "pending-device-setpassword"), uistate.T("authCards.pendingSetPasswordTitle")),
+			P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.pendingSetPasswordHint")),
+			If(setPwErr.Get() != "", P(css.Class(tw.FontXS, tw.TextDanger), setPwErr.Get())),
 			Input(css.Class("set-input"), Type("text"), Attr("autocomplete", "username"),
 				Attr("aria-label", uistate.T("authCards.usernameLabel")), Attr("data-testid", "pending-device-username"),
 				Placeholder(uistate.T("authCards.usernamePlaceholder")), OnInput(onSetPwUsername), ui.FieldValue(setPwUsername.Get())),
@@ -309,17 +309,17 @@ func pendingDeviceWatcher() uic.Node {
 		)),
 
 		If(p == pendingPhaseRecovery, Fragment(
-			Span(css.Class(tw.Text13, tw.FontSemibold), uistate.T("authCards.recoveryTitle")),
-			P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.recoveryIntro")),
-			Div(css.Class("set-input", tw.Text15), Attr("data-testid", "pending-device-recovery-code"), Text(setPwRecovery.Get())),
+			Span(css.Class(tw.FontSM, tw.FontSemibold), uistate.T("authCards.recoveryTitle")),
+			P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.recoveryIntro")),
+			Div(css.Class("set-input", tw.FontLG), Attr("data-testid", "pending-device-recovery-code"), Text(setPwRecovery.Get())),
 			Button(css.Class("btn btn-sm btn-primary"), Type("button"), Attr("data-testid", "pending-device-recovery-dismiss"),
 				OnClick(onDismissRecovery), uistate.T("authCards.recoveryDismiss")),
 		)),
 
-		If(p == pendingPhaseDone, P(css.Class(tw.Text12), Attr("data-testid", "pending-device-done"), uistate.T("authCards.pendingDone"))),
-		If(p == pendingPhaseRejected, P(css.Class(tw.Text12, tw.TextDanger), Attr("data-testid", "pending-device-rejected"), uistate.T("authCards.pendingRejectedByAdmin"))),
-		If(p == pendingPhaseCanceled, P(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "pending-device-canceled"), uistate.T("authCards.pendingCanceled"))),
-		If(p == pendingPhaseExpired, P(css.Class(tw.Text12, tw.TextDanger), Attr("data-testid", "pending-device-expired"), uistate.T("authCards.pendingExpired"))),
-		If(p == pendingPhaseError, P(css.Class(tw.Text12, tw.TextDanger), Attr("data-testid", "pending-device-error"), errMsg.Get())),
+		If(p == pendingPhaseDone, P(css.Class(tw.FontXS), Attr("data-testid", "pending-device-done"), uistate.T("authCards.pendingDone"))),
+		If(p == pendingPhaseRejected, P(css.Class(tw.FontXS, tw.TextDanger), Attr("data-testid", "pending-device-rejected"), uistate.T("authCards.pendingRejectedByAdmin"))),
+		If(p == pendingPhaseCanceled, P(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "pending-device-canceled"), uistate.T("authCards.pendingCanceled"))),
+		If(p == pendingPhaseExpired, P(css.Class(tw.FontXS, tw.TextDanger), Attr("data-testid", "pending-device-expired"), uistate.T("authCards.pendingExpired"))),
+		If(p == pendingPhaseError, P(css.Class(tw.FontXS, tw.TextDanger), Attr("data-testid", "pending-device-error"), errMsg.Get())),
 	)
 }

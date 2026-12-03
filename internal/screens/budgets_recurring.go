@@ -131,7 +131,7 @@ func budgetRecurringBody(props budgetRecurringBodyProps) ui.Node {
 	}
 	coverageHero := Div(css.Class("brc-summary-hero"),
 		ui.CreateElement(budgetRecurringHeadline, props.Summary),
-		P(css.Class("muted brc-desc", tw.Text13), uistate.T("budgets.recurring.coverageDesc")),
+		P(css.Class("muted brc-desc", tw.FontSM), uistate.T("budgets.recurring.coverageDesc")),
 		Div(css.Class("brc-kpis"),
 			Div(css.Class("brc-kpi"),
 				Div(css.Class("brc-kpi-k"), uistate.T("budgetsGlance.recKpiTotal")),
@@ -249,7 +249,7 @@ func budgetRecurringRow(row recurringview.Row) ui.Node {
 		Span(css.Class("brc-cadence"), row.Cadence),
 		Div(css.Class("brc-body"),
 			Span(css.Class("brc-label", tw.Fold(tw.FontDisplay)), row.Label),
-			Div(css.Class("brc-meta", tw.Text12, tw.TextDim), meta),
+			Div(css.Class("brc-meta", tw.FontXS, tw.TextDim), meta),
 		),
 		Div(css.Class("brc-amtcol"), amountNodes),
 	)

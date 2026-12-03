@@ -27,7 +27,7 @@ func registerAnnualGridPlanSurface() {
 	// distinct from a real Actual (solid) and from the quiet Plan line: a muted,
 	// dotted-underlined number that reads as "expected, not yet spent".
 	rule(".budget-annualgrid-projected",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		lineHeight("1.15"),
 		prop("font-variant-numeric", "tabular-nums"),
@@ -44,20 +44,20 @@ func registerAnnualGridPlanSurface() {
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 40%, transparent)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".budget-annualgrid-scenario.is-on",
 		borderColor("color-mix(in srgb, var(--accent) 55%, var(--border))"),
 		background("color-mix(in srgb, var(--accent) 8%, transparent)"),
 	)
 	rule(".budget-annualgrid-scenario-label",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".budget-annualgrid-scenario-delta",
 		minWidth("4.5rem"),
 		textAlign("center"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		color("var(--accent)"),
 	)
@@ -71,7 +71,7 @@ func registerAnnualGridPlanSurface() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.35rem"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".budget-annualgrid-scenario-status.is-under",
 		color("var(--warn, #e6a23c)"),
@@ -98,7 +98,7 @@ func registerAnnualGridPlanSurface() {
 		alignItems("center"),
 		gap("0.9rem"),
 		flexWrap("wrap"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".budget-annualgrid-legend-item",

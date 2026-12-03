@@ -27,8 +27,8 @@ func registerTodoCalSurface() {
 		borderRadius("var(--radius-lg)"),
 		background("transparent"),
 		color("color-mix(in srgb, var(--text) 72%, transparent)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		transition("background 0.15s ease, color 0.15s ease, border-color 0.15s ease"),
 	)
@@ -69,7 +69,7 @@ func registerTodoCalSurface() {
 		borderRadius("5px"),
 		background("color-mix(in srgb, var(--bg-elev) 70%, transparent)"),
 		color("var(--text)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
 		textAlign("left"),
 		cursor("pointer"),
@@ -104,8 +104,8 @@ func registerTodoCalSurface() {
 	rule(".tcal-more",
 		display("block"),
 		padding("0 5px"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("color-mix(in srgb, var(--text) 60%, transparent)"),
 	)
 	// Day cell content column (chips stacked over the add affordance).

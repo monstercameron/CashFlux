@@ -4,7 +4,7 @@ package styles
 
 func registerBC6N8() {
 	rule(".autobudget-error",
-		fontSize("var(--fs-body)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 }

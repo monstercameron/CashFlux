@@ -229,9 +229,9 @@ func budgetWhyOverHint(props budgetWhyOverProps) ui.Node {
 			smartGlyph(false, tw.Fold(tw.W35, tw.H35, tw.ShrinkO)),
 			Span(css.Class("budget-whyover-text"), sentence),
 		),
-		If(aiText.Get() != "", P(css.Class("budget-whyover-ai", tw.Text13),
+		If(aiText.Get() != "", P(css.Class("budget-whyover-ai", tw.FontSM),
 			Attr("data-testid", "sm4-ai-answer-"+props.Budget.ID), aiText.Get())),
-		If(errText.Get() != "", P(css.Class("err", tw.Text12), Attr("role", "alert"), errText.Get())),
+		If(errText.Get() != "", P(css.Class("err", tw.FontXS), Attr("role", "alert"), errText.Get())),
 		aiNode,
 	)
 }

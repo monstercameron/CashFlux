@@ -92,7 +92,7 @@ func budgetEditFields(p budgetEditFieldsProps) ui.Node {
 				Div(css.Class("budget-cats-back"),
 					Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "budget-cats-back"),
 						OnClick(p.closeCats), uistate.T("budgets.editCatsBack")),
-					Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("budgets.editCatsBackHint")),
+					Span(css.Class(tw.TextFaint, tw.FontXS), uistate.T("budgets.editCatsBackHint")),
 				),
 				ui.CreateElement(BudgetCategoriesBody, struct{}{}),
 			),
@@ -164,7 +164,7 @@ func budgetEditBasics(p budgetEditBasicsProps) ui.Node {
 					Options: periodOptions(p.periodS.Get()), Selected: p.periodS.Get(),
 					OnChange: func(v string) { p.periodS.Set(v) }, AriaLabel: uistate.T("budgets.period"),
 				}))),
-		If(periodChanged, P(css.Class(tw.TextWarn, tw.Text12), Attr("data-testid", "budget-period-hint"),
+		If(periodChanged, P(css.Class(tw.TextWarn, tw.FontXS), Attr("data-testid", "budget-period-hint"),
 			Style(map[string]string{"margin": "0"}), uistate.T("budgets.periodChangeFreshStart"))),
 	)
 }
@@ -234,17 +234,17 @@ func budgetEditTracking(p budgetEditFieldsProps) ui.Node {
 						Options: budgetMethodOptions(p.methodologyS.Get()), Selected: p.methodologyS.Get(),
 						OnChange: func(v string) { p.methodologyS.Set(v) }, AriaLabel: uistate.T("budgets.methodLabel"),
 					}),
-					Span(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "budget-edit-method-hint"),
+					Span(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "budget-edit-method-hint"),
 						budgetOwnMethodHint(p.app.Settings().BudgetMethodology, p.methodologyS.Get()))))),
 		// C5: owner silently set the budget's shared/individual scope — say what it means.
-		If(len(p.app.Members()) > 0, P(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "budget-edit-owner-hint"),
+		If(len(p.app.Members()) > 0, P(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "budget-edit-owner-hint"),
 			Style(map[string]string{"margin": "0"}), budgetOwnerScopeHint(p.app.Members(), p.ownerS.Get()))),
-		If(methodChanged, P(css.Class(tw.TextWarn, tw.Text12), Attr("data-testid", "budget-method-hint"),
+		If(methodChanged, P(css.Class(tw.TextWarn, tw.FontXS), Attr("data-testid", "budget-method-hint"),
 			Style(map[string]string{"margin": "0"}), uistate.T("budgets.methodChangeHint"))),
 		// C1: tracked categories are managed in their own searchable editor — one
 		// concept, one place. This closes the edit form and opens it.
 		Div(css.Class("budget-edit-cats-link"),
-			Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("budgets.editCatsElsewhere")),
+			Span(css.Class(tw.TextFaint, tw.FontXS), uistate.T("budgets.editCatsElsewhere")),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "budget-edit-open-cats"),
 				OnClick(p.openCats), uistate.T("budgets.editCatsOpen"))),
 	)
@@ -258,7 +258,7 @@ func budgetEditRollover(p budgetEditFieldsProps) ui.Node {
 			Input(append([]any{Type("checkbox"), Attr("style", "flex-shrink:0"), OnChange(p.onRollover)}, checkedAttr(p.rolloverS.Get())...)...),
 			Span(uistate.T("budgets.rollover")),
 		),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("budgets.rolloverHint")),
+		P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("budgets.rolloverHint")),
 		// BG5: cap how much unused budget can roll over, so a neglected budget can't
 		// build an unbounded fictional cushion. Only shown while rollover is on.
 		If(p.rolloverS.Get(),

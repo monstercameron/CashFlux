@@ -202,7 +202,7 @@ func aiSpendCapControl(p aiSpendCapProps) ui.Node {
 		label = uistate.T("aispend.capSet", ai.FormatCostUSD(p.CapUSD))
 	}
 	return Div(css.Class("ai-meter-cap"),
-		Button(css.Class("btn-link", tw.Text12), Type("button"),
+		Button(css.Class("btn-link", tw.FontXS), Type("button"),
 			Attr("data-testid", "ai-spend-cap"), OnClick(p.OnStart), label),
 	)
 }

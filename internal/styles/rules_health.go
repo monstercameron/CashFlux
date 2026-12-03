@@ -31,8 +31,8 @@ func registerHealthSurface() {
 		prop("margin-bottom", "0.4rem"),
 	)
 	rule(".hlt-factor-value",
-		prop("font-size", "1.6rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-2xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.05"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -45,11 +45,11 @@ func registerHealthSurface() {
 		prop("padding", "0.15rem 0.55rem"),
 		prop("border", "1px solid var(--border)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("background", "color-mix(in srgb, var(--accent) 7%, transparent)"),
 	)
 	rule(".hlt-varchip code",
-		prop("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace"),
+		prop("font-family", "var(--font-mono)"),
 		prop("color", "var(--accent)"),
 	)
 	// Factor footer: the variable chip left, the act CTA right.
@@ -66,7 +66,7 @@ func registerHealthSurface() {
 	// The per-factor scoring-curve disclosure.
 	rule(".hlt-curve > summary",
 		prop("cursor", "pointer"),
-		prop("font-size", "0.75rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.7"),
 		prop("margin-top", "0.35rem"),
 	)
@@ -77,8 +77,8 @@ func registerHealthSurface() {
 	)
 	rule(".hlt-detail-label",
 		prop("display", "block"),
-		prop("font-size", "0.64rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.05em"),
 		prop("text-transform", "uppercase"),
 		prop("color", "var(--text-faint)"),
@@ -87,8 +87,8 @@ func registerHealthSurface() {
 	// The factor's composition equation (variable = molecule / atoms).
 	rule(".hlt-eq",
 		prop("display", "block"),
-		prop("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-family", "var(--font-mono)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.5"),
 		prop("color", "var(--text)"),
 		prop("background", "color-mix(in srgb, var(--accent) 6%, var(--bg-elev))"),
@@ -102,7 +102,7 @@ func registerHealthSurface() {
 	)
 	rule(".hlt-eq-note",
 		prop("display", "block"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("margin-top", "0.2rem"),
 	)
 	rule(".hlt-formula > summary",
@@ -119,8 +119,8 @@ func registerHealthSurface() {
 	)
 	rule(".hlt-formula-code",
 		prop("display", "block"),
-		prop("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-family", "var(--font-mono)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.55"),
 		prop("color", "var(--accent)"),
 		prop("background", "var(--bg-elev)"),

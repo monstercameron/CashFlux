@@ -32,7 +32,7 @@ func registerAccountsS2() {
 		flexBasis("100%"),
 	)
 	rule(".acct-docs .disclosure-btn",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".acct-docs .disclosure-body > div > .callout",
 		margin("0.35rem 0"),
@@ -41,7 +41,7 @@ func registerAccountsS2() {
 	// The recurring candidates are a bordered list under the disclosure. The rows are EntityRow, so
 	// the list pads them inside the border.
 	rule(".acct-recur .disclosure-btn",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".acct-recur .acct-recur-list .row",
 		padding("0.7rem 0.9rem"),

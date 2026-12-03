@@ -23,7 +23,7 @@ func registerNotifySurface() {
 	)
 	rule(".notif-tab-job",
 		margin("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		lineHeight("1.45"),
 	)
@@ -127,8 +127,8 @@ func registerNotifySurface() {
 		background("var(--bg-card)"),
 		border("1px solid var(--border)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".notif-sev-chip:hover",
@@ -163,7 +163,7 @@ func registerNotifySurface() {
 	)
 	rule(".notif-sev-chip.all .notif-sev-name",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// --- Collapsed alert groups (aligned with .cf-disclosure-card) -----------
@@ -221,12 +221,12 @@ func registerNotifySurface() {
 		flexWrap("wrap"),
 	)
 	rule(".notif-group-summary",
-		fontWeight("600"),
-		fontSize("0.9rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
 	rule(".notif-group-hint",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	rule(".notif-group-disc",
@@ -234,8 +234,8 @@ func registerNotifySurface() {
 		alignItems("center"),
 		gap("0.25rem"),
 		marginLeft("auto"),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 	)
@@ -271,7 +271,7 @@ func registerNotifySurface() {
 		border("1px solid var(--border)"),
 		background("transparent"),
 		color("var(--text)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
 	)
 	ruleMedia("(max-width: 640px)", ".notif .notif-actions",

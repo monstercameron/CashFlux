@@ -11,7 +11,7 @@ package styles
 // render dark). Registered by the styles coordinator in install.go.
 func registerGoalTrajectorySurface() {
 	const (
-		serif = "var(--font-display), Fraunces, Georgia, serif"
+		serif = fontSerif
 		hair  = "1px solid color-mix(in srgb, var(--border) 60%, transparent)"
 		warn  = "#d98c00" // the app's attention amber, for a behind-pace pace rail
 	)
@@ -30,10 +30,10 @@ func registerGoalTrajectorySurface() {
 	// Heading: a small uppercase label, matching the goal figures' key style so the
 	// section reads as part of the same card language.
 	rule(".gtj-head",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.09em"),
 		prop("text-transform", "uppercase"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 	)
 
@@ -52,8 +52,8 @@ func registerGoalTrajectorySurface() {
 		padding("0.08rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
 		border("1px solid var(--border)"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
@@ -130,7 +130,7 @@ func registerGoalTrajectorySurface() {
 		justifyContent("space-between"),
 		gap("0.75rem"),
 		marginTop("0.5rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text-dim)"),
 	)
@@ -138,13 +138,13 @@ func registerGoalTrajectorySurface() {
 	// ETA readout: a plain, readable one-liner. The target month reads in the accent
 	// so the "when" pops without shouting.
 	rule(".gtj-eta",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.4"),
 		color("var(--text)"),
 	)
 	rule(".gtj-eta .gtj-eta-when",
 		fontFamily(serif),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 	)
 

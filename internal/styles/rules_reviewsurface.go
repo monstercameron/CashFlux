@@ -43,7 +43,7 @@ func registerReviewSurface() {
 	rule(".rvs-kbd",
 		marginLeft("auto"),
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// ---- scope strip (C554) --------------------------------------------------
@@ -63,7 +63,7 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-scope-note",
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		minWidth("0"),
 	)
 	ruleMedia("(max-width: 560px)", ".rvs-scope",
@@ -86,11 +86,11 @@ func registerReviewSurface() {
 	// The one-charge card's static answer, sized to sit where the control would.
 	rule(".rvs-cscope-label",
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rvs-cscope-fixed",
 		color("var(--text)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	// The second step of a merchant-wide write takes the whole action bar, so the
 	// question cannot be missed beside the buttons it replaced.
@@ -107,11 +107,11 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-confirm-q",
 		color("var(--text)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".rvs-confirm-facts",
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// ---- cross-page corrections (C559) ---------------------------------------
@@ -123,7 +123,7 @@ func registerReviewSurface() {
 		marginTop("0.75rem"),
 		paddingTop("0.7rem"),
 		borderTop("1px dashed var(--border)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rvs-links-lead",
 		color("var(--text-faint)"),
@@ -156,10 +156,10 @@ func registerReviewSurface() {
 		gap("0.5rem"),
 		flexWrap("wrap"),
 	)
-	rule(".rvs-foot-n", fontWeight("600"))
+	rule(".rvs-foot-n", fontWeight("var(--font-weight-semibold)"))
 	rule(".rvs-foot-sub",
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rvs-done",
 		alignItems("center"),
@@ -177,9 +177,9 @@ func registerReviewSurface() {
 		marginBottom("0.35rem"),
 	)
 	rule(".rvs-big",
-		fontFamily("var(--font-display), Georgia, serif"),
-		fontSize("2rem"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		letterSpacing("-0.02em"),
 		fontVariantNumeric("tabular-nums"),
@@ -187,7 +187,7 @@ func registerReviewSurface() {
 	rule(".rvs-big.is-accent", color("var(--accent)"))
 	rule(".rvs-unit",
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".rvs-arrow",
 		color("var(--text-faint)"),
@@ -195,18 +195,18 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-note",
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		maxWidth("66ch"),
 		margin("0 0 1.1rem"),
 	)
 	rule(".rvs-notice",
 		color("var(--accent)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		margin("0 0 0.8rem"),
 	)
 	rule(".rvs-warn",
 		color("var(--danger)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		margin("0.6rem 0 0"),
 	)
 
@@ -230,15 +230,15 @@ func registerReviewSurface() {
 		prop("place-content", "center"),
 		border("1px solid var(--accent)"),
 		color("var(--accent)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		borderRadius("var(--radius-xs)"),
 	)
 	rule(".rvs-smart-main", flex("1"), minWidth("240px"))
-	rule(".rvs-smart-t", fontSize("var(--type-13)"), fontWeight("600"))
+	rule(".rvs-smart-t", fontSize("var(--font-size-sm)"), fontWeight("var(--font-weight-semibold)"))
 	rule(".rvs-smart-sub",
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		marginTop("0.15rem"),
 	)
 
@@ -248,7 +248,7 @@ func registerReviewSurface() {
 		gap("1.1rem"),
 		flexWrap("wrap"),
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		marginBottom("1.1rem"),
 	)
 	rule(".rvs-legend > span",
@@ -286,10 +286,10 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-tier.is-ready .rvs-tier-mark", background("var(--accent)"))
 	rule(".rvs-tier.is-look .rvs-tier-mark", background("var(--brand)"))
-	rule(".rvs-tier-name", fontWeight("600"), fontSize("var(--type-14)"))
+	rule(".rvs-tier-name", fontWeight("var(--font-weight-semibold)"), fontSize("var(--font-size-md)"))
 	rule(".rvs-tier-count",
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rvs-tier-act", marginLeft("auto"))
 
@@ -323,13 +323,13 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-grp-n",
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rvs-grp-raw",
 		marginTop("0.1rem"),
 		color("var(--text-faint)"),
-		fontSize("var(--type-11)"),
-		fontFamily("ui-monospace, SFMono-Regular, Menlo, monospace"),
+		fontSize("var(--font-size-xs)"),
+		fontFamily("var(--font-mono)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
@@ -341,7 +341,7 @@ func registerReviewSurface() {
 		justifyContent("flex-end"),
 	)
 	rule(".rvs-grp-total",
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		minWidth("92px"),
 		textAlign("right"),
 		fontVariantNumeric("tabular-nums"),
@@ -354,7 +354,7 @@ func registerReviewSurface() {
 		borderRadius("var(--radius-sm)"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		padding("0.3rem 0.45rem"),
 		maxWidth("230px"),
 	)
@@ -374,7 +374,7 @@ func registerReviewSurface() {
 		height("1.7rem"),
 		flex("none"),
 		lineHeight("1"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".rvs-newcat:hover",
 		background("var(--hover)"),
@@ -426,12 +426,12 @@ func registerReviewSurface() {
 		alignItems("center"),
 		padding("0.35rem 0"),
 		borderTop("1px solid var(--border)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".rvs-mem:first-child", borderTop("0"))
 	rule(".rvs-mem-date",
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rvs-mem-desc",
 		color("var(--text-dim)"),
@@ -440,14 +440,14 @@ func registerReviewSurface() {
 		whiteSpace("nowrap"),
 	)
 	rule(".rvs-mem-amt",
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		textAlign("right"),
 		minWidth("92px"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".rvs-more",
 		color("var(--brand)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		margin("0.4rem 0 0"),
 	)
 
@@ -468,7 +468,7 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-why",
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		marginTop("0.5rem"),
 	)
 
@@ -481,7 +481,7 @@ func registerReviewSurface() {
 		padding("0.6rem 0.9rem"),
 		borderBottom("1px solid var(--border)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 	)
@@ -494,7 +494,7 @@ func registerReviewSurface() {
 	rule(".rvs-ctx-t", marginBottom("0.45rem"))
 	rule(".rvs-ctx-why",
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		marginLeft("0.4rem"),
 	)
 	rule(".rvs-link-row",
@@ -503,7 +503,7 @@ func registerReviewSurface() {
 		gap("0.6rem"),
 		alignItems("baseline"),
 		padding("0.2rem 0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".rvs-link-amt",
@@ -551,17 +551,17 @@ func registerReviewSurface() {
 		border("0"),
 		textAlign("left"),
 		padding("0.45rem 0.8rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 		cursor("pointer"),
 	)
 	rule(".catpick-opt:hover", background("var(--hover)"))
 	rule(".catpick-opt.is-child", paddingLeft("1.8rem"))
-	rule(".catpick-opt.is-sel", color("var(--accent)"), fontWeight("600"))
+	rule(".catpick-opt.is-sel", color("var(--accent)"), fontWeight("var(--font-weight-semibold)"))
 	rule(".catpick-empty",
 		padding("0.9rem 0.8rem"),
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		margin("0"),
 	)
 	// The name is already typed by this point, so the only decision left is
@@ -572,8 +572,8 @@ func registerReviewSurface() {
 		padding("0.7rem 0.8rem"),
 	)
 	rule(".catpick-make-t",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		marginBottom("0.5rem"),
 	)
 	rule(".catpick-make-row",
@@ -620,7 +620,7 @@ func registerReviewSurface() {
 		textAlign("left"),
 	)
 	ruleMedia("(max-width: 900px)", ".rvs-members", paddingLeft("1rem"), paddingRight("0.4rem"))
-	ruleMedia("(max-width: 560px)", ".rvs-big", fontSize("1.6rem"))
+	ruleMedia("(max-width: 560px)", ".rvs-big", fontSize("var(--font-size-2xl)"))
 	ruleMedia("(max-width: 1024px)", ".rvs-kbd", display("none"))
 	ruleMedia("(max-width: 560px)", ".rvs-foot-acts",
 		marginLeft("0"),

@@ -238,8 +238,8 @@ func ThemeEditor() uic.Node {
 		validationCallout = ui.Callout(ui.CalloutProps{
 			Tone: ui.CalloutWarn,
 			Body: Div(
-				P(css.Class(tw.Text12, tw.FontSemibold), uistate.T("themeEd.warnHead")),
-				Ul(css.Class(tw.Text12, "theme-contrast-list"), warnings),
+				P(css.Class(tw.FontXS, tw.FontSemibold), uistate.T("themeEd.warnHead")),
+				Ul(css.Class(tw.FontXS, "theme-contrast-list"), warnings),
 			),
 		})
 	} else {
@@ -254,11 +254,11 @@ func ThemeEditor() uic.Node {
 	presetsColorsCard := ui.Card(ui.CardProps{
 		TestID: "appearance-colors-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.presetsCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("app1.presetsCardTitle")),
 			ui.Pill(ui.PillProps{Label: appearanceThemeLabel(t.Name), Tone: ui.PillNeutral}),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("themeEd.lede")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("themeEd.lede")),
 			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2), presetSegmented),
 			Div(css.Class("theme-color-grid"), colorFields),
 			validationCallout,
@@ -268,7 +268,7 @@ func ThemeEditor() uic.Node {
 	typographyCard := ui.Card(ui.CardProps{
 		TestID: "appearance-typography-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.typographyCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("app1.typographyCardTitle")),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
 			ui.SettingList(
@@ -338,11 +338,11 @@ func ThemeEditor() uic.Node {
 	bannerCard := ui.Card(ui.CardProps{
 		TestID: "appearance-banner-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.bannerCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("app1.bannerCardTitle")),
 			bannerPill,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("themeEd.bannerLede")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("themeEd.bannerLede")),
 			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2), bannerSegmented),
 			Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
 				ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("themeEd.uploadImage"), Kind: ui.ActionQuiet, Class: "btn-sm", OnClick: uploadBanner}),
@@ -357,7 +357,7 @@ func ThemeEditor() uic.Node {
 					},
 				}),
 			),
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("themeEd.imageFormats")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("themeEd.imageFormats")),
 			If(bannerMsg.Get() != "", ui.Callout(ui.CalloutProps{Tone: ui.CalloutWarn, Body: Span(bannerMsg.Get())})),
 		),
 	})
@@ -365,7 +365,7 @@ func ThemeEditor() uic.Node {
 	backupCard := ui.Card(ui.CardProps{
 		TestID: "appearance-backup-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("app1.backupCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("app1.backupCardTitle")),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
 			ui.SettingList(

@@ -417,7 +417,7 @@ func accountAddForm(props AccountAddFormProps) ui.Node {
 		// First-run framing: when this is the household's very first account, explain in one
 		// friendly line what an account is and that nothing leaves the device. It disappears once any
 		// account exists, so it never nags returning users.
-		firstRun = P(css.Class("notice", tw.Text12), Attr("data-testid", "account-firstrun-hint"),
+		firstRun = P(css.Class("notice", tw.FontXS), Attr("data-testid", "account-firstrun-hint"),
 			uistate.T("accounts.firstRunHint"))
 	}
 	if len(accounts) > 0 {
@@ -502,7 +502,7 @@ func accountAddForm(props AccountAddFormProps) ui.Node {
 				OnInput(amountField.Set), uiw.FieldValue(amountField.Get())}, fieldInvalidAttrs(problem, openingID, errID)...)...)),
 		// Explains what the opening balance is, and that for a card or loan the person enters the
 		// amount currently owed (it is tracked as a liability).
-		P(css.Class(tw.TextFaint, tw.Text12), func() string {
+		P(css.Class(tw.TextFaint, tw.FontXS), func() string {
 			if isLiab {
 				return uistate.T("accounts.openingBalanceHintLiab")
 			}

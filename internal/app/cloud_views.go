@@ -84,11 +84,11 @@ func cloudStatusView(p cloudStatusProps) uic.Node {
 
 	var footer uic.Node
 	if p.Step == cloudOff {
-		footer = P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.thisDevice", p.Device))
+		footer = P(css.Class(tw.FontXS, tw.TextDim), uistate.T("cloud1.thisDevice", p.Device))
 	} else {
 		footer = Fragment(
 			cloudStatusPipeline(p, tone),
-			If(p.Peers != "", P(css.Class(tw.Text12, tw.TextDim), p.Peers)),
+			If(p.Peers != "", P(css.Class(tw.FontXS, tw.TextDim), p.Peers)),
 		)
 	}
 
@@ -264,7 +264,7 @@ func cloudProtectionView(p cloudProtectionProps) uic.Node {
 		TestID:     "cloud-protection",
 		ClassParts: []any{"cloud-protection"},
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.step.protect")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("cloud1.step.protect")),
 			badge,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
@@ -274,14 +274,14 @@ func cloudProtectionView(p cloudProtectionProps) uic.Node {
 				Body:   Span(uistate.T("cloud1.encryptExplanation")),
 				Action: uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.protectAction"), TestID: "sync-enable-passcode", Kind: cloudActionPrimary, OnClick: p.OnProtect}),
 			})),
-			If(p.Protected, P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.encryptExplanation"))),
+			If(p.Protected, P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.encryptExplanation"))),
 			uiw.SettingList(rows...),
 			uiw.Callout(uiw.CalloutProps{
 				Tone:  uiw.CalloutInfo,
 				Title: uistate.T("cloud1.recoveryTitle"),
 				Body: Fragment(
-					P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.recoveryHint")),
-					P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.recoveryLimit")),
+					P(css.Class(tw.FontXS, tw.TextDim), uistate.T("cloud1.recoveryHint")),
+					P(css.Class(tw.FontXS, tw.TextDim), uistate.T("cloud1.recoveryLimit")),
 				),
 			}),
 		),
@@ -298,7 +298,7 @@ func cloudDisclosure(p cloudDisclosureProps) uic.Node {
 		ClassParts: []any{"cloud-disclosure"},
 		Body: uiw.Disclosure(uiw.DisclosureProps{
 			TestID:  p.TestID,
-			Summary: Span(css.Class(tw.Text14, tw.FontSemibold), p.Title),
+			Summary: Span(css.Class(tw.FontMD, tw.FontSemibold), p.Title),
 			Body:    Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3, tw.Mt3), p.Body),
 		}),
 	})

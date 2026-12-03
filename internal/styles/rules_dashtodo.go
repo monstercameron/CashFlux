@@ -37,7 +37,7 @@ func registerDashHeroShrink() {
 	// The greeting is warmth, not the headline — a compound selector so this beats the
 	// utility font-size folded onto the H2 (single-class utilities otherwise win).
 	rule(".home-hero .home-hero-greeting",
-		fontSize("var(--type-20)"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".home-hero-top",
 		marginBottom("0.3rem"),
@@ -45,7 +45,7 @@ func registerDashHeroShrink() {
 	// The net-worth figure stays the anchor but steps down again (2.5rem → ~2.05rem):
 	// the KPI row directly below already carries the number too.
 	rule(".home-hero-nw-fig",
-		fontSize("2.05rem"),
+		fontSize("var(--font-size-hero)"),
 	)
 	// A living sparkline, not a hero-height chart — trim it from 54px to 40px.
 	rule(".home-hero-spark svg",
@@ -98,7 +98,7 @@ func registerDashWidgetTone() {
 		".w[data-widget=\"highlight\"] .wh h2"
 	rule(secondaryHead,
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 }
 
@@ -127,7 +127,7 @@ func registerTodoNoteExpand() {
 	// The "N of M done" count under the To-do completion percentage: small, dim, and
 	// tabular so the digits line up beneath the big percent.
 	rule(".todo-done-count",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("margin-top", "0.1rem"),

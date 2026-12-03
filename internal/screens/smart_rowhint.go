@@ -94,7 +94,7 @@ func smartRowHintInner(props smartRowHintProps) ui.Node {
 		smartGlyph(false, tw.Fold(tw.W35, tw.H35, tw.ShrinkO)),
 		Div(css.Class("smart-rowhint-body"),
 			Div(css.Class("smart-rowhint-text"), props.Text),
-			If(props.Detail != "", Div(css.Class("smart-rowhint-detail", tw.Text12, tw.TextDim), props.Detail)),
+			If(props.Detail != "", Div(css.Class("smart-rowhint-detail", tw.FontXS, tw.TextDim), props.Detail)),
 		),
 		action,
 		not,

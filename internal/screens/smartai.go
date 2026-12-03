@@ -409,9 +409,9 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 
 	var result ui.Node = Fragment()
 	if errMsg.Get() != "" {
-		result = P(ClassStr(tw.Fold(tw.Text13, tw.TextDown, tw.Mt2)), errMsg.Get())
+		result = P(ClassStr(tw.Fold(tw.FontSM, tw.TextDown, tw.Mt2)), errMsg.Get())
 	} else if answer.Get() != "" {
-		result = P(ClassStr(tw.Fold(tw.Text14, tw.Mt2)), Attr("data-testid", "smart-ai-answer-"+props.Code), answer.Get())
+		result = P(ClassStr(tw.Fold(tw.FontMD, tw.Mt2)), Attr("data-testid", "smart-ai-answer-"+props.Code), answer.Get())
 	}
 
 	btnLabel := props.Spec.btnLabel
@@ -441,8 +441,8 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 	return Div(ClassStr("smart-card "+tw.Fold(tw.Flex, tw.FlexCol, tw.Gap2, tw.Border, tw.BorderLine, tw.RoundedXl, tw.Px3, tw.Py2)),
 		Attr("data-testid", "smart-ai-feature-"+props.Code),
 		Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2)),
-			Span(ClassStr(tw.Fold(tw.FontSemibold, tw.Text14)), props.Spec.title),
-			Span(ClassStr(tw.Fold(tw.Text11, tw.TextFaint)), props.Cost),
+			Span(ClassStr(tw.Fold(tw.FontSemibold, tw.FontMD)), props.Spec.title),
+			Span(ClassStr(tw.Fold(tw.FontXS, tw.TextFaint)), props.Cost),
 		),
 		control,
 		result,
@@ -496,9 +496,9 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 
 	var result ui.Node = Fragment()
 	if errMsg.Get() != "" {
-		result = P(ClassStr(tw.Fold(tw.Text13, tw.TextDown, tw.Mt2)), errMsg.Get())
+		result = P(ClassStr(tw.Fold(tw.FontSM, tw.TextDown, tw.Mt2)), errMsg.Get())
 	} else if answer.Get() != "" {
-		result = P(ClassStr(tw.Fold(tw.Text14, tw.Mt2)), Attr("data-testid", "smart-receipt-answer"), answer.Get())
+		result = P(ClassStr(tw.Fold(tw.FontMD, tw.Mt2)), Attr("data-testid", "smart-receipt-answer"), answer.Get())
 	}
 	btnLabel := uistate.T("smart.receiptBtn")
 	if loading.Get() {
@@ -508,8 +508,8 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 	return Div(ClassStr("smart-card "+tw.Fold(tw.Flex, tw.FlexCol, tw.Gap2, tw.Border, tw.BorderLine, tw.RoundedXl, tw.Px3, tw.Py2)),
 		Attr("data-testid", "smart-ai-feature-SMART-T8"),
 		Div(ClassStr(tw.Fold(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2)),
-			Span(ClassStr(tw.Fold(tw.FontSemibold, tw.Text14)), uistate.T("smart.receiptTitle")),
-			Span(ClassStr(tw.Fold(tw.Text11, tw.TextFaint)), props.Cost),
+			Span(ClassStr(tw.Fold(tw.FontSemibold, tw.FontMD)), uistate.T("smart.receiptTitle")),
+			Span(ClassStr(tw.Fold(tw.FontXS, tw.TextFaint)), props.Cost),
 		),
 		Button(ClassStr("btn btn-primary "+tw.Fold(tw.SelfStart)), Type("button"),
 			Attr("data-testid", "smart-receipt-btn"), OnClick(pick), btnLabel,
@@ -561,7 +561,7 @@ func smartAISection(settings smart.Settings, conn smartAIConn, hasProvider bool)
 	}
 	if !hasProvider {
 		return uiw.Card(uiw.CardProps{Header: smartBrandHeader(uistate.T("smart.aiTitle"), true, nil), TestID: "smart-ai",
-			Body: P(ClassStr(tw.Fold(tw.Text13, tw.TextDim)), uistate.T("smart.aiNeedsProvider"))})
+			Body: P(ClassStr(tw.Fold(tw.FontSM, tw.TextDim)), uistate.T("smart.aiNeedsProvider"))})
 	}
 	return uiw.Card(uiw.CardProps{Header: smartBrandHeader(uistate.T("smart.aiTitle"), true, nil), TestID: "smart-ai",
 		Body: Div(ClassStr(tw.Fold(tw.Flex, tw.FlexCol, tw.Gap3)),

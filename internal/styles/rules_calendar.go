@@ -68,8 +68,8 @@ func registerCalendarSurface() {
 	rule(".uical-title",
 		flex("1 1 auto"),
 		textAlign("center"),
-		fontWeight("600"),
-		fontSize("var(--type-16)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		letterSpacing("-0.01em"),
 		color("var(--text)"),
 		whiteSpace("nowrap"),
@@ -85,9 +85,9 @@ func registerCalendarSurface() {
 	rule(".uical-weekday",
 		prop("text-transform", "uppercase"),
 		textAlign("center"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.08em"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color(faint),
 		padding("0.15rem 0"),
 	)
@@ -141,7 +141,7 @@ func registerCalendarSurface() {
 	)
 	rule(".uical-cell.is-out .uical-daynum",
 		color(faint),
-		fontWeight("400"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 
 	// Today: an accent ring (inset box-shadow so it doesn't shift layout).
@@ -165,8 +165,8 @@ func registerCalendarSurface() {
 
 	// The day number chip and the optional content well beneath it.
 	rule(".uical-daynum",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.1"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
@@ -177,7 +177,7 @@ func registerCalendarSurface() {
 		gap("0.15rem"),
 		minWidth("0"),
 		marginTop("auto"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		color(faint),
 	)
 	rule(".uical-daycontent:empty",
@@ -190,9 +190,9 @@ func registerCalendarSurface() {
 		borderRadius("var(--radius-lg)"),
 	)
 	rule(".uical.is-compact .uical-daynum",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".uical.is-compact .uical-daycontent",
-		fontSize("0.62rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 }

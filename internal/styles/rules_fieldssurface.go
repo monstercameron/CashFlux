@@ -11,7 +11,7 @@ package styles
 // its "what this field will do" footprint. Registered after the generated
 // rules so these win equal-specificity ties.
 func registerFieldsSurface() {
-	const mono = "ui-monospace, SFMono-Regular, Menlo, monospace"
+	const mono = fontMono
 
 	// ── The deck: registry column + composer rail, filling the content width. ──
 	rule(".fld-deck",
@@ -41,19 +41,19 @@ func registerFieldsSurface() {
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".fld-kicker",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.14em"),
 		prop("text-transform", "uppercase"),
 		prop("color", "var(--accent)"),
 	)
 	rule(".fld-reg-count",
 		prop("font-family", mono),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.6"),
 	)
 	rule(".fld-reg-lede",
-		prop("font-size", "0.88rem"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("line-height", "1.5"),
 		prop("opacity", "0.7"),
 		prop("max-width", "42rem"),
@@ -77,14 +77,14 @@ func registerFieldsSurface() {
 		prop("gap", "0.6rem"),
 	)
 	rule(".fld-group-title",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "var(--type-18)"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("margin", "0"),
 	)
 	rule(".fld-group-count",
 		prop("font-family", mono),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--accent)"),
 		prop("border", "1px solid color-mix(in srgb, var(--accent) 35%, transparent)"),
 		prop("border-radius", "var(--radius-pill)"),
@@ -96,8 +96,8 @@ func registerFieldsSurface() {
 		prop("background", "none"),
 		prop("border", "none"),
 		prop("padding", "0"),
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--accent)"),
 		prop("cursor", "pointer"),
 		prop("opacity", "0.85"),
@@ -116,12 +116,12 @@ func registerFieldsSurface() {
 		prop("padding", "1.05rem 0"),
 	)
 	rule(".fld-undef-label",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("opacity", "0.6"),
 	)
 	rule(".fld-undef-chip",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "inherit"),
 		prop("background", "none"),
 		prop("border", "1px dashed var(--border)"),
@@ -161,12 +161,12 @@ func registerFieldsSurface() {
 	// The warning reads in normal fg for contrast safety on both themes; the
 	// danger tone lives on the destructive button itself.
 	rule(".fld-confirm-msg",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("opacity", "0.85"),
 	)
 	rule(".fld-confirm-del",
-		prop("font-size", "0.76rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--danger)"),
 		prop("background", "none"),
 		prop("border", "1px solid var(--danger)"),
@@ -178,8 +178,8 @@ func registerFieldsSurface() {
 		prop("background", "color-mix(in srgb, var(--danger) 12%, transparent)"),
 	)
 	rule(".fld-confirm-keep",
-		prop("font-size", "0.76rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "inherit"),
 		prop("background", "none"),
 		prop("border", "1px solid var(--border)"),
@@ -193,8 +193,8 @@ func registerFieldsSurface() {
 	)
 	rule(".fld-type",
 		prop("font-family", mono),
-		prop("font-size", "0.6rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.08em"),
 		prop("text-transform", "uppercase"),
 		prop("text-align", "center"),
@@ -210,12 +210,12 @@ func registerFieldsSurface() {
 		prop("gap", "0.5rem"),
 	)
 	rule(".fld-label",
-		prop("font-weight", "600"),
-		prop("font-size", "0.92rem"),
+		prop("font-weight", "var(--font-weight-semibold)"),
+		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".fld-req",
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.06em"),
 		prop("text-transform", "uppercase"),
 		prop("color", "var(--accent)"),
@@ -228,16 +228,16 @@ func registerFieldsSurface() {
 	)
 	rule(".fld-key",
 		prop("font-family", mono),
-		prop("font-size", "0.76rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.65"),
 	)
 	rule(".fld-opts",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.55"),
 	)
 	rule(".fld-var",
 		prop("font-family", mono),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--accent)"),
 		prop("background", "color-mix(in srgb, var(--accent) 10%, transparent)"),
 		prop("border-radius", "var(--radius-sm)"),
@@ -255,13 +255,13 @@ func registerFieldsSurface() {
 		prop("flex-direction", "column"),
 	)
 	rule(".fld-comp-title",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "var(--type-18)"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("margin", "0"),
 	)
 	rule(".fld-comp-lede",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.5"),
 		prop("opacity", "0.65"),
 		prop("margin", "0.4rem 0 1rem"),
@@ -277,8 +277,8 @@ func registerFieldsSurface() {
 		prop("margin-bottom", "0.85rem"),
 	)
 	rule(".fld-lbl",
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.1em"),
 		prop("text-transform", "uppercase"),
 		prop("opacity", "0.55"),
@@ -287,7 +287,7 @@ func registerFieldsSurface() {
 		prop("width", "100%"),
 	)
 	rule(".fld-hint",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.55"),
 	)
 
@@ -301,14 +301,14 @@ func registerFieldsSurface() {
 		prop("gap", "0.3rem"),
 	)
 	rule(".fld-foot-title",
-		prop("font-size", "0.62rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.12em"),
 		prop("text-transform", "uppercase"),
 		prop("opacity", "0.5"),
 	)
 	rule(".fld-foot-line",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.45"),
 		prop("opacity", "0.78"),
 		prop("margin", "0"),

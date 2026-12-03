@@ -58,7 +58,7 @@ func registerVSweep() {
 	// Cross-links between the page's three views of the same subscriptions.
 	rule(".subs-xlink",
 		marginTop("0.35rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// ── C357: the rules list IS the ordering surface ────────────────────────
@@ -69,14 +69,14 @@ func registerVSweep() {
 		flex("none"),
 		minWidth("1.25rem"),
 		fontVariantNumeric("tabular-nums"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		textAlign("right"),
 	)
 
 	// ── C358: the plan's arc, quiet under its ending figure ─────────────────
 	rule(".plan-scenario-arc",
 		display("block"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		marginTop("0.1rem"),
 	)
 
@@ -118,7 +118,7 @@ func registerVSweep() {
 		margin("0"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
-		fontSize("0.66rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	// ─── C402: to-do bulk selection ──────────────────────────────────────────
 	// The bar sits above the list and stays put while you scroll a long page —
@@ -170,13 +170,13 @@ func registerVSweep() {
 	)
 	rule(".wf-preset-name",
 		margin("0"),
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1.3"),
 	)
 	rule(".wf-preset-desc",
 		margin("0"),
 		flex("1 1 auto"),
-		fontSize("0.82rem"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 	)
@@ -239,7 +239,7 @@ func registerVSweep() {
 		gridTemplateColumns("4.5rem 1fr auto"),
 		alignItems("center"),
 		gap("0.45rem"),
-		fontSize("0.72rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".goal-hist-month, .goal-hist-amt",
 		color("var(--text-dim)"),
@@ -279,7 +279,7 @@ func registerVSweep() {
 	)
 	rule(".goal-hist-legend",
 		margin("0.35rem 0 0"),
-		fontSize("0.7rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 
@@ -309,7 +309,7 @@ func registerVSweep() {
 	)
 	rule(".rpta-range-hint, .rpta-range-resolved",
 		margin("0"),
-		fontSize("0.72rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	// The resolved-window line is the answer to "what am I looking at", so it
@@ -325,7 +325,7 @@ func registerVSweep() {
 		marginTop("0.75rem"),
 		paddingTop("0.6rem"),
 		borderTop("1px dashed var(--border)"),
-		fontSize("0.78rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".rpta-method-sum",
 		cursor("pointer"),
@@ -361,7 +361,7 @@ func registerVSweep() {
 	// footnote — an unsourced-looking benchmark is what this drawer exists to fix.
 	rule(".rpta-method-src",
 		color("var(--text-faint)"),
-		fontSize("0.72rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// ─── C384: printing the report ───────────────────────────────────────────
@@ -434,7 +434,7 @@ func registerVSweep() {
 	rule(".notif-why",
 		marginTop("0.25rem"),
 		paddingLeft("calc(30px + 0.7rem)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".notif-why-sum",
 		display("inline-flex"),
@@ -451,7 +451,7 @@ func registerVSweep() {
 	rule(".notif-why-sum::before",
 		content("\"▸\""),
 		display("inline-block"),
-		fontSize("0.7rem"),
+		fontSize("var(--font-size-xs)"),
 		transition("transform var(--reveal-duration) var(--reveal-ease)"),
 	)
 	rule(".notif-why[open] .notif-why-sum::before",
@@ -492,7 +492,7 @@ func registerVSweep() {
 		padding("0.05rem 0.4rem"),
 		borderRadius("999px"),
 		border("1px solid var(--border)"),
-		fontSize("0.68rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 	)
@@ -518,7 +518,7 @@ func registerVSweep() {
 		color("var(--text-dim)"),
 		textTransform("uppercase"),
 		letterSpacing("0.04em"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	// A projected negative balance is the one reading here that uses the warning color.
 	rule(".acct-fwd-warn",
@@ -527,7 +527,7 @@ func registerVSweep() {
 	rule(".acct-fwd-note",
 		display("block"),
 		marginTop("0.15rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 
@@ -556,13 +556,13 @@ func registerVSweep() {
 	)
 	rule(".hld-import-text",
 		width("100%"),
-		fontFamily("var(--font-mono, ui-monospace, monospace)"),
-		fontSize("0.78rem"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".hld-import-table",
 		width("100%"),
 		borderCollapse("collapse"),
-		fontSize("0.78rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".hld-import-table th, .hld-import-table td",
 		textAlign("left"),
@@ -575,7 +575,7 @@ func registerVSweep() {
 	rule(".hld-import-tag",
 		padding("0.05rem 0.4rem"),
 		borderRadius("999px"),
-		fontSize("0.68rem"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
 		border("1px solid var(--border)"),
 	)
@@ -591,7 +591,7 @@ func registerVSweep() {
 	)
 	rule(".hld-import-map",
 		margin("0"),
-		fontSize("0.7rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	rule(".hld-import-entry",
@@ -610,7 +610,7 @@ func registerVSweep() {
 	// The verdict is the point of the panel, so it is the only line with weight.
 	rule(".invest-bench-read",
 		margin("0"),
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".invest-bench-ahead",
 		color("var(--accent)"),
@@ -640,8 +640,8 @@ func registerVSweep() {
 	)
 	rule(".invest-bench-text",
 		width("100%"),
-		fontFamily("var(--font-mono, ui-monospace, monospace)"),
-		fontSize("0.78rem"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// ─── E3: the contradiction strip ─────────────────────────────────────────
@@ -663,7 +663,7 @@ func registerVSweep() {
 		marginBottom("0.4rem"),
 	)
 	rule(".contra-title",
-		fontSize("0.72rem"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing("0.04em"),
 		color("var(--text-dim)"),
@@ -680,7 +680,7 @@ func registerVSweep() {
 		gap("0.4rem"),
 		paddingLeft("0.6rem"),
 		borderLeft("3px solid var(--border)"),
-		fontSize("0.8rem"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".contra-critical",
 		borderLeftColor("var(--danger, var(--warn, var(--text)))"),
@@ -727,7 +727,7 @@ func registerVSweep() {
 	rule(".rhy-cal-dot",
 		display("block"),
 		marginTop("0.1rem"),
-		fontSize("0.6rem"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.2"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
@@ -740,7 +740,7 @@ func registerVSweep() {
 	)
 	rule(".rhy-cal-dot.is-overdue",
 		color("var(--warn, var(--text))"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// ─── DP1: the overdue break in the agenda ────────────────────────────────
@@ -762,7 +762,7 @@ func registerVSweep() {
 	// above the form rather than inside it.
 	rule(".tc-seeded-day",
 		margin("0 0 0.5rem"),
-		fontSize("0.8rem"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 
@@ -789,11 +789,11 @@ func registerVSweep() {
 	// The real-dollar figure is the headline; everything else supports it.
 	rule(".retire-headline",
 		margin("0"),
-		fontSize("1.1rem"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".retire-read",
 		margin("0.4rem 0 0"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	// Running out is the one reading here that should raise its voice; lasting is
 	// stated calmly, because a good answer does not need emphasis to be believed.
@@ -812,7 +812,7 @@ func registerVSweep() {
 	)
 	rule(".inv-return-line",
 		margin("0.2rem 0"),
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 
 	// ─── FP-T2a: the amortization schedule table ─────────────────────────────
@@ -831,7 +831,7 @@ func registerVSweep() {
 	rule(".loan-sched",
 		width("100%"),
 		borderCollapse("collapse"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".loan-sched th",
@@ -841,7 +841,7 @@ func registerVSweep() {
 		background("var(--surface, var(--bg))"),
 		padding("0.25rem 0.5rem"),
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".loan-sched td",
 		textAlign("right"),
@@ -868,7 +868,7 @@ func registerVSweep() {
 		alignItems("center"),
 		gap("0.4rem"),
 		padding("0.15rem 0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".lot-add",
@@ -898,7 +898,7 @@ func registerVSweep() {
 	)
 	rule(".sell-gain",
 		margin("0"),
-		fontSize("1rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 
 	// ─── FP-T1f: the income recorder ─────────────────────────────────────────
@@ -923,7 +923,7 @@ func registerVSweep() {
 	rule(".tax-table",
 		width("100%"),
 		borderCollapse("collapse"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 		marginTop("0.5rem"),
 	)
@@ -931,7 +931,7 @@ func registerVSweep() {
 		textAlign("left"),
 		padding("0.3rem 0.5rem"),
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		borderBottom("1px solid var(--border)"),
 	)
 	rule(".tax-table td",
@@ -946,7 +946,7 @@ func registerVSweep() {
 	)
 	rule(".tax-table tfoot td",
 		borderTop("1px solid var(--border)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".tax-inputs",
 		display("grid"),
@@ -999,7 +999,7 @@ func registerVSweep() {
 	rule(".cal-bal",
 		display("block"),
 		marginTop("auto"),
-		fontSize("var(--type-11, 0.7rem)"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text-faint)"),
 		whiteSpace("nowrap"),
@@ -1010,7 +1010,7 @@ func registerVSweep() {
 	// act on, so it is the only thing that raises its voice.
 	rule(".cal-bal.is-short",
 		color("var(--text-down, #dc2626)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".cal-cell.short",
 		background("color-mix(in srgb, var(--text-down, #dc2626) 8%, transparent)"),

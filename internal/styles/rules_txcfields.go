@@ -50,8 +50,8 @@ func registerTxcFieldsSurface() {
 		border("1px solid var(--border)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		cursor("pointer"),
 		verticalAlign("middle"),
@@ -92,8 +92,8 @@ func registerTxcFieldsSurface() {
 		gap("0.15rem"),
 	)
 	rule(".txnfu-pop-head",
-		fontSize("0.64rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
@@ -105,7 +105,7 @@ func registerTxcFieldsSurface() {
 		gap("0.5rem"),
 		padding("0.3rem 0.35rem"),
 		borderRadius("7px"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
 	rule(".txnfu-item:hover",
@@ -143,7 +143,7 @@ func registerTxcFieldsSurface() {
 	// "+N more open" — a quiet closing line under the capped list.
 	rule(".txnfu-more",
 		padding("0.25rem 0.35rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".txnfu-item-title",
@@ -171,7 +171,7 @@ func registerTxcFieldsSurface() {
 	)
 	rule(".txnfu-item-due",
 		flex("none"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -186,8 +186,8 @@ func registerTxcFieldsSurface() {
 		paddingTop("0.4rem"),
 		paddingBottom("0.15rem"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		textAlign("center"),
 		transition("background .12s ease"),
@@ -204,8 +204,8 @@ func registerTxcFieldsSurface() {
 		gap("0.4rem"),
 	)
 	rule(".txn-presets-label",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
@@ -220,8 +220,8 @@ func registerTxcFieldsSurface() {
 		border("1px solid var(--border)"),
 		background("var(--bg-card)"),
 		color("var(--text)"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
 		transition("background .12s ease, border-color .12s ease, color .12s ease"),
@@ -235,7 +235,7 @@ func registerTxcFieldsSurface() {
 		color("#fff"),
 	)
 	rule(".txn-preset-count",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		opacity("0.75"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -257,7 +257,7 @@ func registerTxcFieldsSurface() {
 	)
 	rule(".txn-table td.row-desc-cell .row-desc-text",
 		color("var(--text)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		flex("1 1 auto"),
 	)
 	rule(".txn-table td.row-desc-cell .txn-desc-tags",
@@ -267,7 +267,7 @@ func registerTxcFieldsSurface() {
 	)
 	rule(".txn-table .td-acct, .txn-table .td-cat, .txn-table .td-user",
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		whiteSpace("nowrap"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
@@ -275,7 +275,7 @@ func registerTxcFieldsSurface() {
 	)
 	rule(".txn-table .td-user",
 		textAlign("center"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".txn-table td.row-desc-cell .row-desc-inner > :not(.row-desc-text):not(.txn-desc-tags)",
 		flex("none"),
@@ -299,7 +299,7 @@ func registerTxcFieldsSurface() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		fontFamily("inherit"),
 		lineHeight("1"),
 		padding("0.15rem 0.4rem"),

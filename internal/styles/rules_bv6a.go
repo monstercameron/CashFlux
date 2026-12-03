@@ -34,7 +34,7 @@ func registerNotesMarkerWrap() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".budget-crow-notes:hover, .budget-crow-notes:focus-visible", color("var(--text)"))
 	ruleContentMax(860-railCollapsedPx, ".budget-crow-notes-text", display("none"))
@@ -50,7 +50,7 @@ func registerBV6A() {
 		minWidth("0"),
 	)
 	rule(".budget-crow-head", minWidth("0"), overflow("hidden"))
-	rule(".budget-crow-name", fontSize("var(--fs-body)"), fontWeight("600"))
+	rule(".budget-crow-name", fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-semibold)"))
 	rule(".budget-crow-figures",
 		minWidth("0"),
 		maxWidth("100%"),
@@ -58,19 +58,19 @@ func registerBV6A() {
 		flexWrap("wrap"),
 		prop("column-gap", "0.2rem"),
 		whiteSpace("normal"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 	)
-	rule(".budget-crow-amt", fontSize("var(--fs-body)"), fontWeight("500"), fontVariantNumeric("tabular-nums"))
-	rule(".budget-crow-left", fontSize("var(--fs-body)"), fontWeight("400"), fontVariantNumeric("tabular-nums"))
+	rule(".budget-crow-amt", fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-medium)"), fontVariantNumeric("tabular-nums"))
+	rule(".budget-crow-left", fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-regular)"), fontVariantNumeric("tabular-nums"))
 	rule(".budget-crow-fig-separator", display("none"))
-	rule(".budget-crow-status-text", fontSize("var(--fs-meta)"), fontWeight("400"), minWidth("0"), overflow("hidden"), textOverflow("ellipsis"))
+	rule(".budget-crow-status-text", fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), minWidth("0"), overflow("hidden"), textOverflow("ellipsis"))
 	rule(".budget-crow-actions button, .budget-crow-actions a", minWidth("32px"), minHeight("32px"))
 	rule(".budget-crow button, .budget-crow a", minHeight("32px"))
 	rule(".budget-crow-notes", minWidth("32px"), minHeight("32px"))
 	rule(".budget-crow-bar", minWidth("0"), height("6px"), background("color-mix(in srgb, var(--text) 22%, var(--bg-card))"))
 	rule(".budget-crow-bar .bar-pace-tick", height("12px"), top("-3px"), width("2px"))
-	rule(".budget-crow-sub", fontSize("var(--fs-meta)"), fontWeight("400"))
-	rule(".budget-cadence", fontSize("var(--fs-meta)"), fontWeight("400"))
+	rule(".budget-crow-sub", fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"))
+	rule(".budget-cadence", fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"))
 
 	// Keep the rollover math near its row instead of spreading columns across the card.
 	rule(".budget-rollover-detail", maxWidth("560px"), minWidth("0"))
@@ -78,7 +78,7 @@ func registerBV6A() {
 		width("auto"),
 		maxWidth("100%"),
 		marginLeft("0"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// A single aligned line keeps the title, effective cap, input label, and controls together.
@@ -88,10 +88,10 @@ func registerBV6A() {
 		alignItems("center"),
 		gap("0.5rem 0.75rem"),
 	)
-	rule(".budget-limit-editor-title", minWidth("0"), fontSize("var(--fs-body)"), fontWeight("600"))
-	rule(".budget-limit-editor-cap", fontSize("var(--fs-meta)"), fontWeight("400"), fontVariantNumeric("tabular-nums"))
+	rule(".budget-limit-editor-title", minWidth("0"), fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-semibold)"))
+	rule(".budget-limit-editor-cap", fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), fontVariantNumeric("tabular-nums"))
 	rule(".budget-limit-editor-base", display("flex"), alignItems("center"), gap("0.5rem"), minWidth("0"))
-	rule(".budget-limit-editor-base label", fontSize("var(--fs-meta)"), fontWeight("400"), whiteSpace("nowrap"))
+	rule(".budget-limit-editor-base label", fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), whiteSpace("nowrap"))
 	rule(".budget-limit-editor button", minWidth("32px"), minHeight("32px"))
 	rule(".budget-limit-editor > [role=alert]", gridColumn("1 / -1"))
 

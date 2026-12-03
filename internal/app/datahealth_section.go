@@ -93,7 +93,7 @@ func dataHealthCard() uic.Node {
 		if h.N == 0 {
 			continue
 		}
-		hygieneChips = append(hygieneChips, Button(css.Class("btn-link", tw.Text12),
+		hygieneChips = append(hygieneChips, Button(css.Class("btn-link", tw.FontXS),
 			Type("button"), Attr("data-testid", "data-hygiene-"+h.Kind),
 			Attr("data-route", h.Route), OnClick(goHygiene),
 			uistate.T("health.hygiene."+h.Kind, h.N)))
@@ -103,7 +103,7 @@ func dataHealthCard() uic.Node {
 		hygieneLine = uiw.Callout(uiw.CalloutProps{
 			Tone: uiw.CalloutInfo,
 			Body: Div(css.Class("data-hygiene"), Attr("data-testid", "data-hygiene"),
-				Span(css.Class(tw.TextDim, tw.Text12), uistate.T("health.hygieneLead")),
+				Span(css.Class(tw.TextDim, tw.FontXS), uistate.T("health.hygieneLead")),
 				Fragment(hygieneChips...)),
 		})
 	}
@@ -120,11 +120,11 @@ func dataHealthCard() uic.Node {
 	return uiw.Card(uiw.CardProps{
 		TestID: "data-health-section",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("health.sectionTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("health.sectionTitle")),
 			statusPill,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("health.sectionHint")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("health.sectionHint")),
 			hygieneLine,
 			If(len(findings) == 0, uiw.Callout(uiw.CalloutProps{
 				Tone:   uiw.CalloutOK,
@@ -132,7 +132,7 @@ func dataHealthCard() uic.Node {
 				TestID: "data-health-clean",
 			})),
 			If(len(findings) > 0, Fragment(
-				P(css.Class(tw.Text13, tw.TextDim), Attr("data-testid", "data-health-count"),
+				P(css.Class(tw.FontSM, tw.TextDim), Attr("data-testid", "data-health-count"),
 					uistate.T("health.findingCount", len(findings))),
 				Div(css.Class("setting-rows"), MapKeyed(findings, keyOf, render)),
 			)),

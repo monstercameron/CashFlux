@@ -150,7 +150,7 @@ func appLockSection(onChange func()) uic.Node {
 	if !c.Enabled {
 		return ui.Card(ui.CardProps{
 			Header: Div(css.Class("card-head"),
-				H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("applock.section")),
+				H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("applock.section")),
 				ui.Pill(ui.PillProps{Label: uistate.T("adv1.lockOffPill"), Tone: ui.PillNeutral}),
 			),
 			Body: ui.SettingList(
@@ -172,7 +172,7 @@ func appLockSection(onChange func()) uic.Node {
 	}
 	return ui.Card(ui.CardProps{
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("applock.section")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("applock.section")),
 			statusPill,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
@@ -232,7 +232,7 @@ func appLockDangerCard(onChange func()) uic.Node {
 		ClassParts: []any{"card-danger"},
 		TestID:     "advanced-security-danger",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold, tw.TextDanger), uistate.T("cloud1.danger")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold, tw.TextDanger), uistate.T("cloud1.danger")),
 		),
 		Body: ui.SettingList(
 			ui.SettingRow(ui.SettingRowProps{

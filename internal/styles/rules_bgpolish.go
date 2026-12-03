@@ -20,11 +20,11 @@ func registerBgPolish() {
 		marginBottom("0.15rem"),
 	)
 	rule(".bgattn-title",
-		fontWeight("650"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".bgattn-sub",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 	// One problem row: name + figures on the left, a status pill and one action right.
@@ -56,25 +56,25 @@ func registerBgPolish() {
 		minWidth("0"),
 	)
 	rule(".bgattn-cat",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		overflow("hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".bgattn-nums",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 	rule(".bgattn-over",
 		color("var(--danger)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// Status pill — small, uppercase, tone-keyed.
 	rule(".bgattn-pill",
 		flexShrink("0"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		prop("text-transform", "uppercase"),
 		padding("0.15rem 0.45rem"),
@@ -115,16 +115,16 @@ func registerBgPolish() {
 		prop("text-align", "left"),
 	)
 	rule(".wf-review-banner .wf-review-icon",
-		fontSize("1.05rem"),
+		fontSize("var(--font-size-lg)"),
 		flexShrink("0"),
 	)
 	rule(".wf-review-title",
-		fontWeight("650"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".wf-review-ready",
 		marginLeft("0.15rem"),
 		color("var(--text-dim)"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".wf-review-chev",
 		marginLeft("auto"),

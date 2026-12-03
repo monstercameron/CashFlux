@@ -402,7 +402,7 @@ func PasswordAuthCard(props PasswordAuthCardProps) uic.Node {
 
 	if !expanded.Get() {
 		return Div(Attr("data-testid", "password-auth-collapsed"),
-			Button(css.Class("btn-link", tw.Text12, tw.TextDim), Type("button"), Attr("data-testid", "password-auth-expand"),
+			Button(css.Class("btn-link", tw.FontXS, tw.TextDim), Type("button"), Attr("data-testid", "password-auth-expand"),
 				OnClick(onToggleExpand), uistate.T("authCards.usePasswordInstead")),
 		)
 	}
@@ -418,12 +418,12 @@ func PasswordAuthCard(props PasswordAuthCardProps) uic.Node {
 	return Div(css.Class("card", "password-auth-card", tw.Mt1, tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "password-auth-card"),
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
 			ui.Icon(icon.Lock, css.Class(tw.W5, tw.H5, tw.ShrinkO, tw.TextDim)),
-			Span(css.Class(tw.Text15, tw.FontSemibold), uistate.T("authCards.passwordTitle")),
+			Span(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("authCards.passwordTitle")),
 		),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.passwordIntro")),
+		P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.passwordIntro")),
 
 		If(signedIn.Get() && code == "", Fragment(
-			P(css.Class(tw.Text12), Attr("data-testid", "password-auth-signedin"),
+			P(css.Class(tw.FontXS), Attr("data-testid", "password-auth-signedin"),
 				IfElse(registering, Text(uistate.T("authCards.registerSuccess")), Text(uistate.T("authCards.loggedInAs", username.Get())))),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "password-auth-different"),
 				OnClick(onStartOver), uistate.T("authCards.useDifferentAccount")),
@@ -432,9 +432,9 @@ func PasswordAuthCard(props PasswordAuthCardProps) uic.Node {
 		// The one-time recovery code: shown exactly once, right after a
 		// successful Register, then gone for good (TODOS.md C422).
 		If(code != "", Div(css.Class("card", tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "password-auth-recovery"),
-			Span(css.Class(tw.Text13, tw.FontSemibold), uistate.T("authCards.recoveryTitle")),
-			P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.recoveryIntro")),
-			Div(css.Class("set-input", tw.Text15), Attr("data-testid", "password-auth-recovery-code"), Text(code)),
+			Span(css.Class(tw.FontSM, tw.FontSemibold), uistate.T("authCards.recoveryTitle")),
+			P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.recoveryIntro")),
+			Div(css.Class("set-input", tw.FontLG), Attr("data-testid", "password-auth-recovery-code"), Text(code)),
 			Button(css.Class("btn btn-sm btn-primary"), Type("button"), Attr("data-testid", "password-auth-recovery-dismiss"),
 				OnClick(onDismissRecovery), uistate.T("authCards.recoveryDismiss")),
 		)),
@@ -601,7 +601,7 @@ func DeviceLinkCard(props DeviceLinkCardProps) uic.Node {
 
 	if !props.Primary && !expanded.Get() {
 		return Div(Attr("data-testid", "device-link-collapsed"),
-			Button(css.Class("btn-link", tw.Text12, tw.TextDim), Type("button"), Attr("data-testid", "device-link-expand"),
+			Button(css.Class("btn-link", tw.FontXS, tw.TextDim), Type("button"), Attr("data-testid", "device-link-expand"),
 				OnClick(onToggleExpand), uistate.T("authCards.haveAnAccount")),
 		)
 	}
@@ -620,12 +620,12 @@ func DeviceLinkCard(props DeviceLinkCardProps) uic.Node {
 	return Div(css.Class("card", "device-link-card", tw.Mt1, tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "device-link-card"),
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
 			ui.Icon(icon.Repeat, css.Class(tw.W5, tw.H5, tw.ShrinkO, tw.TextDim)),
-			Span(css.Class(tw.Text15, tw.FontSemibold), title),
+			Span(css.Class(tw.FontLG, tw.FontSemibold), title),
 		),
-		P(css.Class(tw.TextFaint, tw.Text12), intro),
+		P(css.Class(tw.TextFaint, tw.FontXS), intro),
 
 		If(linked.Get(), Fragment(
-			P(css.Class(tw.Text12), Attr("data-testid", "device-link-linked"), doneLabel),
+			P(css.Class(tw.FontXS), Attr("data-testid", "device-link-linked"), doneLabel),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "device-link-different"),
 				OnClick(onStartOver), uistate.T("authCards.linkAnotherDevice")),
 		)),
@@ -720,11 +720,11 @@ func SetPasswordCard() uic.Node {
 
 	if done.Get() {
 		return Div(css.Class("card", tw.Mt1, tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "set-password-done"),
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("authCards.pendingSetPasswordSuccess")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("authCards.pendingSetPasswordSuccess")),
 			If(recoveryCode.Get() != "", Fragment(
-				Span(css.Class(tw.Text13, tw.FontSemibold), uistate.T("authCards.recoveryTitle")),
-				P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.recoveryIntro")),
-				Div(css.Class("set-input", tw.Text15), Attr("data-testid", "set-password-recovery-code"), Text(recoveryCode.Get())),
+				Span(css.Class(tw.FontSM, tw.FontSemibold), uistate.T("authCards.recoveryTitle")),
+				P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.recoveryIntro")),
+				Div(css.Class("set-input", tw.FontLG), Attr("data-testid", "set-password-recovery-code"), Text(recoveryCode.Get())),
 				Button(css.Class("btn btn-sm btn-primary"), Type("button"), Attr("data-testid", "set-password-recovery-dismiss"),
 					OnClick(onDismissRecovery), uistate.T("authCards.recoveryDismiss")),
 			)),
@@ -732,14 +732,14 @@ func SetPasswordCard() uic.Node {
 	}
 	if !expanded.Get() {
 		return Div(Attr("data-testid", "set-password-collapsed"),
-			Button(css.Class("btn-link", tw.Text12, tw.TextDim), Type("button"), Attr("data-testid", "set-password-expand"),
+			Button(css.Class("btn-link", tw.FontXS, tw.TextDim), Type("button"), Attr("data-testid", "set-password-expand"),
 				OnClick(onToggle), uistate.T("authCards.setPasswordToggle")),
 		)
 	}
 	return Div(css.Class("card", tw.Mt1, tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "set-password-card"),
-		Span(css.Class(tw.Text15, tw.FontSemibold), uistate.T("authCards.pendingSetPasswordTitle")),
-		P(css.Class(tw.TextFaint, tw.Text12), uistate.T("authCards.setPasswordHint")),
-		If(errMsg.Get() != "", P(css.Class(tw.Text12, tw.TextDanger), errMsg.Get())),
+		Span(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("authCards.pendingSetPasswordTitle")),
+		P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("authCards.setPasswordHint")),
+		If(errMsg.Get() != "", P(css.Class(tw.FontXS, tw.TextDanger), errMsg.Get())),
 		Input(css.Class("set-input"), Type("text"), Attr("autocomplete", "username"),
 			Attr("aria-label", uistate.T("authCards.usernameLabel")), Attr("data-testid", "set-password-username"),
 			Placeholder(uistate.T("authCards.usernamePlaceholder")), OnInput(onUser), ui.FieldValue(username.Get())),

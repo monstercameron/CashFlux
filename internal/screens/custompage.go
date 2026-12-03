@@ -667,7 +667,7 @@ func cpTableBody(w domain.PageWidget, ctx pageCtx) ui.Node {
 		}
 		bodyRows = append(bodyRows, Tr(cells))
 	}
-	return Table(css.Class("fig", tw.WFull, tw.Text12),
+	return Table(css.Class("fig", tw.WFull, tw.FontXS),
 		Thead(Tr(head)),
 		Tbody(bodyRows),
 	)
@@ -692,7 +692,7 @@ func cpKPIBody(w domain.PageWidget, ctx pageCtx) ui.Node {
 		return P(css.Class("empty"), uistate.T("pages.kpiNoFormula"))
 	}
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.JustifyCenter, tw.HFull),
-		Div(css.Class("fig", tw.FontDisplay, tw.Text28), widgetdata.KPIText(val, w.Config["format"], ctx.Base)),
+		Div(css.Class("fig", tw.FontDisplay, tw.Font2XL), widgetdata.KPIText(val, w.Config["format"], ctx.Base)),
 	)
 }
 

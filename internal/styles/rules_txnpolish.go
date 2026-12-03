@@ -21,7 +21,7 @@ package styles
 // 100% canonical theme tokens — zero hardcoded hex colors.
 func registerTxnPolish() {
 	const (
-		serif    = "var(--font-display), Fraunces, Georgia, serif"
+		serif    = fontSerif
 		hair     = "1px solid color-mix(in srgb, var(--border) 68%, transparent)"
 		track    = "color-mix(in srgb, var(--text) 10%, transparent)"
 		gapPanel = "var(--gap-panel)"
@@ -95,8 +95,8 @@ func registerTxnPolish() {
 	)
 	rule(".txn-hero-eyebrow",
 		margin("0"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.09em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -107,8 +107,8 @@ func registerTxnPolish() {
 		gap("0.35rem"),
 		padding("0.18rem 0.6rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		border(hair),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
@@ -144,8 +144,8 @@ func registerTxnPolish() {
 	)
 	rule(".txn-hero-figure",
 		fontFamily(serif),
-		fontSize("clamp(1.65rem, 2.8vw, 2.25rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.1"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
@@ -157,7 +157,7 @@ func registerTxnPolish() {
 		color("var(--danger)"),
 	)
 	rule(".txn-hero-period",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 
@@ -197,15 +197,15 @@ func registerTxnPolish() {
 		boxShadow("inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)"),
 	)
 	rule(".txn-kpi-label",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".txn-kpi-val",
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		lineHeight("1.2"),
 		color("var(--text)"),
@@ -223,7 +223,7 @@ func registerTxnPolish() {
 		color("var(--danger)"),
 	)
 	rule(".txn-kpi-sub",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		lineHeight("1.3"),
 	)
@@ -334,8 +334,8 @@ func registerTxnPolish() {
 		borderCollapse("collapse"),
 	)
 	rule(".bento-ledger .txn-table thead th",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -379,7 +379,7 @@ func registerTxnPolish() {
 		alignItems("center"),
 		gap("0.35rem"),
 		minWidth("0"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text)"),
 	)
 	rule(".bento-ledger .txn-desc-meta",
@@ -387,7 +387,7 @@ func registerTxnPolish() {
 		alignItems("center"),
 		flexWrap("nowrap"),
 		gap("0.35rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		minWidth("0"),
 		overflow("hidden"),
@@ -418,8 +418,8 @@ func registerTxnPolish() {
 		alignItems("center"),
 		padding("0.06rem 0.42rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-11)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		border(hair),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
@@ -431,7 +431,7 @@ func registerTxnPolish() {
 	)
 	rule(".bento-ledger .txn-amount-cell",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 	)
 
@@ -489,8 +489,8 @@ func registerTxnPolish() {
 		paddingBottom("0.35rem"),
 		marginBottom("0.35rem"),
 		borderBottom(hair),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -513,7 +513,7 @@ func registerTxnPolish() {
 		borderRadius("var(--radius-md)"),
 		border(hair),
 		background("var(--bg-elev)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".txn-split-meter.is-balanced",

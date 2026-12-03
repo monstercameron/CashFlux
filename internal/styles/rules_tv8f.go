@@ -6,16 +6,16 @@ package styles
 // gives Quick-Add the same desktop field width as the edit panel.
 func registerTV8F() {
 	rule(".cf-overlay__surface--modal, .cf-overlay__surface--sheet, .flip-back, .rvs",
-		fontFamily("Inter, sans-serif"),
+		fontFamily("var(--font-sans)"),
 	)
 	rule(".cf-overlay__surface--modal, .cf-overlay__surface--sheet, .flip-back",
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(".cf-overlay__title, .flip-back .set-h h3, .rvs .rvs-intro-title, .cf-dialog-title",
-		fontFamily("Inter, sans-serif"),
-		fontSize("var(--fs-figure)"),
-		fontWeight("600"),
+		fontFamily("var(--font-sans)"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textAlign("left"),
 	)
 	rule(".flip-back .set-h",
@@ -37,9 +37,9 @@ func registerTV8F() {
 		marginRight("auto"),
 	)
 	rule(".filter-inline-title",
-		fontFamily("Inter, sans-serif"),
-		fontSize("var(--fs-figure)"),
-		fontWeight("600"),
+		fontFamily("var(--font-sans)"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textAlign("left"),
 	)
 	rule(".filter-inline-panel.filter-sheet .filter-inline-body",
@@ -49,23 +49,23 @@ func registerTV8F() {
 		marginRight("auto"),
 	)
 	rule(".cf-overlay__footer button, .flip-back .set-btn",
-		fontSize("var(--fs-body)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".rvs [class*='rvs-'], .rvs [class*='rvw-']",
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		fontStyle("normal"),
 		textTransform("none"),
 	)
 	rule(".rvs .rvs-big",
-		fontSize("var(--fs-title)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".rvs .rvs-tier-count, .rvs .rvs-foot-sub, .rvs .rvs-note, .rvs .rvs-kbd, .rvs .rvw-rawpayee",
-		fontSize("var(--fs-meta)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-regular)"),
 		fontStyle("normal"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -73,9 +73,9 @@ func registerTV8F() {
 		textTransform("none"),
 	)
 	rule(".rvs .rvs-intro-title",
-		fontFamily("Inter, sans-serif"),
-		fontSize("var(--fs-figure)"),
-		fontWeight("600"),
+		fontFamily("var(--font-sans)"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".txn-form-add .txt-picker:has(.txt-empty)",
 		display("none"),

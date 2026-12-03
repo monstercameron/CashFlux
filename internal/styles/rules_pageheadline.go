@@ -6,11 +6,6 @@ package styles
 // and Accounts: a large figure with its sentence beside it, an optional gauge, a quiet
 // row of supporting figures, and an optional attention line.
 func registerPageHeadline() {
-	// One type scale for the page summaries. The tokens are defined on the headline and
-	// the transactions count line, so Accounts, Budgets and Transactions read the same sizes.
-	rule(".page-headline, .txn-countline",
-		prop("--fs-meta", "12.5px"), prop("--fs-body", "14px"), prop("--fs-figure", "28px"),
-	)
 	rule(".page-headline",
 		display("flex"), flexDirection("column"), gap("0.7rem"), minWidth("0"),
 	)
@@ -18,11 +13,11 @@ func registerPageHeadline() {
 		display("flex"), alignItems("baseline"), flexWrap("wrap"), gap("0.35rem 0.75rem"), minWidth("0"),
 	)
 	rule(".page-headline-figure",
-		fontSize("var(--fs-figure)"), fontWeight("600"), fontVariantNumeric("tabular-nums"), lineHeight("1.2"), color("var(--text)"),
+		fontSize("var(--font-size-2xl)"), fontWeight("var(--font-weight-semibold)"), fontVariantNumeric("tabular-nums"), lineHeight("1.2"), color("var(--text)"),
 	)
 	rule(".page-headline-secondary",
 		display("inline-flex"), flexWrap("wrap"), alignItems("baseline"), gap("0.15rem 0.45rem"),
-		fontSize("var(--fs-body)"), fontWeight("400"), lineHeight("1.55"), color("var(--text)"),
+		fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-regular)"), lineHeight("1.55"), color("var(--text)"),
 	)
 	rule(".page-headline-secondary .stat-sub",
 		display("inline-flex"), flexDirection("row"), alignItems("center"), gap("0.3rem"),
@@ -31,7 +26,7 @@ func registerPageHeadline() {
 		marginTop("0.6rem"),
 	)
 	rule(".page-headline-aside",
-		fontSize("var(--fs-meta)"), fontWeight("400"), lineHeight("1.35"), color("var(--text-dim)"), marginLeft("0.35rem"),
+		fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), lineHeight("1.35"), color("var(--text-dim)"), marginLeft("0.35rem"),
 	)
 	rule(".page-headline .cf-bar",
 		position("relative"),
@@ -42,7 +37,7 @@ func registerPageHeadline() {
 	)
 	rule(".page-headline-facts",
 		display("flex"), alignItems("baseline"), flexWrap("wrap"), gap("0.3rem 1.5rem"),
-		fontSize("var(--fs-body)"), color("var(--text)"),
+		fontSize("var(--font-size-md)"), color("var(--text)"),
 		lineHeight("1.55"),
 	)
 	rule(".page-headline-fact",
@@ -55,11 +50,11 @@ func registerPageHeadline() {
 		color("var(--text-dim)"),
 	)
 	rule(".page-headline-fact-value",
-		fontWeight("600"), fontVariantNumeric("tabular-nums"),
+		fontWeight("var(--font-weight-semibold)"), fontVariantNumeric("tabular-nums"),
 	)
 	rule(".page-headline-attention",
 		display("flex"), alignItems("center"), flexWrap("wrap"), gap("0.35rem"),
-		fontSize("var(--fs-meta)"), color("var(--text-dim)"),
+		fontSize("var(--font-size-xs)"), color("var(--text-dim)"),
 	)
 	rule(".page-headline-attention:empty",
 		display("none"),
@@ -79,7 +74,7 @@ func registerPageHeadline() {
 		display("flex"), flexDirection("column"), gap("0.6rem"), flex("1 1 220px"), minWidth("0"),
 	)
 	rule(".page-headline-footer",
-		fontSize("var(--fs-meta)"), color("var(--text-dim)"),
+		fontSize("var(--font-size-xs)"), color("var(--text-dim)"),
 	)
 	// The footer line brings its own caption margin; the headline spaces its rows itself.
 	rule("main .page-headline-footer > p.t-caption",

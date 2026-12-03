@@ -24,7 +24,7 @@ func registerR10W() {
 	)
 	rule(".txn-catsuggest + .txn-cat-choose",
 		marginLeft("-.2rem"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".add-submenu-wrap",
 		position("relative"),

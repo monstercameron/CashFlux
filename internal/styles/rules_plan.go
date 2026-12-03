@@ -26,7 +26,7 @@ func registerPlanSurface() {
 	// sits under it, quieter.
 	rule(".plan-step-plain",
 		prop("color", "var(--text)"),
-		prop("font-weight", "500"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("line-height", "1.45"),
 		prop("margin-bottom", "0.2rem"),
 	)
@@ -47,7 +47,7 @@ func registerPlanSurface() {
 		prop("padding", "0.4rem 0.9rem"),
 		prop("border-radius", "calc(var(--radius) - 3px)"),
 		prop("font", "inherit"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("background", "transparent"),
 	)
@@ -64,7 +64,7 @@ func registerPlanSurface() {
 	)
 	rule(".plan-q:first-of-type", prop("border-top", "0"))
 	rule(".plan-q-label",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
 		prop("margin-bottom", "0.15rem"),
 	)
@@ -88,7 +88,7 @@ func registerPlanSurface() {
 		prop("background", "var(--accent)"),
 		prop("border-color", "var(--accent)"),
 		prop("color", "#fff"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 
 	// ── The step ladder. ────────────────────────────────────────────────────────
@@ -120,7 +120,7 @@ func registerPlanSurface() {
 		prop("border-radius", "999px"),
 		prop("background", "var(--bg)"),
 		prop("border", "1px solid var(--border)"),
-		prop("font-weight", "700"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("color", "var(--text-dim)"),
 	)
@@ -138,16 +138,16 @@ func registerPlanSurface() {
 		prop("margin-bottom", "0.2rem"),
 	)
 	rule(".plan-step-title",
-		prop("font-size", "1.05rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-lg)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
 	)
 
 	// ── Status pills. ───────────────────────────────────────────────────────────
 	rule(".plan-pill",
 		prop("flex", "0 0 auto"),
-		prop("font-size", "0.72rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.02em"),
 		prop("text-transform", "uppercase"),
 		prop("padding", "0.15rem 0.55rem"),
@@ -192,7 +192,7 @@ func registerPlanSurface() {
 		prop("transform", "translateY(-1px)"),
 	)
 	rule(".plan-credit-name",
-		prop("font-weight", "700"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
 		prop("margin-bottom", "0.2rem"),
 	)

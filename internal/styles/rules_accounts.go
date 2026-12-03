@@ -46,7 +46,7 @@ func registerAccountsSurface() {
 	)
 	// The "Currently $X" context sits just under the input; the delta preview under that.
 	rule(".acct-value-now",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".acct-value-delta",
 		margin("0.05rem 0 0"),
@@ -69,7 +69,7 @@ func registerAccountsSurface() {
 		borderRadius("var(--radius-lg)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.4"),
 		cursor("pointer"),
 		transition("background .15s ease, border-color .15s ease, color .15s ease"),
@@ -113,7 +113,7 @@ func registerAccountsSurface() {
 		padding("0.35rem 0.15rem 0.3rem"),
 		marginTop("0.2rem"),
 		borderBottom("1px solid var(--border)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".acct-group-name",
 		color("var(--text)"),
@@ -148,7 +148,7 @@ func registerAccountsSurface() {
 		flexShrink("0"),
 	)
 	rule(".acct-group-count",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
 	)
@@ -192,26 +192,26 @@ func registerAccountsSurface() {
 	)
 	// Every row reserves the recurring-charges line, so rows with and without charges match in height.
 	rule(".acct-recur",
-		minHeight("calc(var(--type-14) * 1.6)"),
+		minHeight("calc(var(--font-size-md) * 1.6)"),
 	)
 	// Comfortable reading size for the account row's secondary text, all from the type scale:
 	// the meta line and toggles at the body step, the badges one step up from the caption, and
 	// the name at the card-title step so it leads the row.
 	rule(".acct-row .row-desc",
-		fontSize("var(--type-16)"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".acct-row .row-meta, .acct-row .budget-drivers-toggle",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".acct-row .badge",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	// The balance figure: tabular, right-aligned, the row's second anchor after the name.
 	rule(".acct-row-figure",
 		textAlign("right"),
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
-		fontSize("var(--type-16)"),
+		fontSize("var(--font-size-lg)"),
 	)
 
 	// --- sweep-rules add form: one field per line ---

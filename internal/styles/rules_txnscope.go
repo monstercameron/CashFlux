@@ -14,8 +14,8 @@ func registerTxnScope() {
 	// so the lead-in is quiet, uppercase and non-shrinking: a label, not a chip.
 	rule(".filter-chips-lead",
 		flexShrink("0"),
-		fontSize("var(--fs-meta)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
@@ -50,11 +50,11 @@ func registerTxnScope() {
 	rule(".txn-upcoming-disc",
 		marginLeft("auto"),
 		flexShrink("0"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-upcoming-link",
 		marginTop("0.35rem"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 		alignSelf("flex-start"),
 	)
 
@@ -78,7 +78,7 @@ func registerTxnScope() {
 		flexWrap("wrap"),
 		alignItems("baseline"),
 		gap("0.35rem"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
 	rule(".txn-countline .txn-count-sep, .txn-countline .txn-count-net, .txn-countline .txn-count-lens",
@@ -137,7 +137,7 @@ func registerTxnScope() {
 	// not hidden in the arrow's tooltip. Quiet and small so it joins the two figures
 	// rather than competing with them.
 	rule(".rvs-joiner",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 	)
@@ -149,9 +149,9 @@ func registerTxnScope() {
 	// set as one: sentence case, normal tracking, still tinted.
 	rule(".rvw-reason",
 		prop("text-transform", "none"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// --- The review card's pending-decision note (C600) ---------------------------
@@ -161,7 +161,7 @@ func registerTxnScope() {
 	// to the second rather than a fourth competing label.
 	rule(".rvs-pending",
 		margin("0.25rem 0 0"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 
@@ -177,10 +177,10 @@ func registerTxnScope() {
 		padding("0.4rem 1.25rem"),
 		borderBottom("1px solid var(--border)"),
 		background("var(--bg-elev)"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".return-crumb-note",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".return-crumb-x",
 		marginLeft("auto"),
@@ -208,7 +208,7 @@ func registerTxnScope() {
 		whiteSpace("nowrap"),
 	)
 	rule(".td-cat-inner .txn-auto-mark",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1"),
 		color("var(--text-dim)"),
 		border("0"),
@@ -244,7 +244,7 @@ func registerTxnScope() {
 	// are unconfirmed), so it must not shout. It earns its place by being a word
 	// rather than a colour, and by explaining itself on hover and to a screen reader.
 	rule(".txn-auto-mark",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1"),
 		color("var(--text-dim)"),
 		cursor("help"),

@@ -44,9 +44,9 @@ func registerStudioSurface() {
 	// with the accent tick (it previously rendered as plain bold sans while its
 	// sibling tiles used the editorial chrome).
 	rule(".fb-title",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "var(--type-18)"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("border-left", "3px solid var(--accent)"),
 		prop("padding-left", "0.6rem"),
 	)
@@ -64,7 +64,7 @@ func registerStudioSurface() {
 		prop("flex", "1"),
 	)
 	rule(".fb-pal-examples",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.55"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
@@ -89,13 +89,13 @@ func registerStudioSurface() {
 		prop("color", "var(--accent)"),
 	)
 	rule(".fb-pal-caret",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.6"),
 		prop("width", "1rem"),
 	)
 	rule(".fb-pal-count",
 		prop("margin-left", "auto"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("padding", "0.05rem 0.5rem"),
 		prop("border", "1px solid var(--border)"),
 		prop("border-radius", "var(--radius-pill)"),
@@ -105,8 +105,8 @@ func registerStudioSurface() {
 	// ── Compound-variable (molecule) editor rows. ───────────────────────────────
 	rule(".stu-mol-formula",
 		prop("display", "block"),
-		prop("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace"),
-		prop("font-size", "0.75rem"),
+		prop("font-family", "var(--font-mono)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.5"),
 		prop("color", "var(--accent)"),
 		prop("background", "var(--bg-elev)"),
@@ -125,12 +125,12 @@ func registerStudioSurface() {
 		prop("margin-top", "0.5rem"),
 	)
 	rule(".stu-mol-edit textarea",
-		prop("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-family", "var(--font-mono)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("min-height", "4.5rem"),
 	)
 	rule(".stu-mol-tag",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("padding", "0.05rem 0.5rem"),
 		prop("border", "1px solid var(--border)"),
 		prop("border-radius", "var(--radius-pill)"),

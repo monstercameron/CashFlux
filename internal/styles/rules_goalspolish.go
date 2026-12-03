@@ -16,7 +16,7 @@ package styles
 // 100% canonical theme tokens — zero hardcoded hex colors.
 func registerGoalsPolish() {
 	const (
-		serif = "var(--font-display), Fraunces, Georgia, serif"
+		serif = fontSerif
 		hair  = "1px solid color-mix(in srgb, var(--border) 68%, transparent)"
 		track = "color-mix(in srgb, var(--text) 10%, transparent)"
 		// Shared two-gap spacing standard (defined on :root in registerUIComponents):
@@ -92,8 +92,8 @@ func registerGoalsPolish() {
 	)
 	rule(".goals-hero-eyebrow",
 		margin("0"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.09em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -101,15 +101,15 @@ func registerGoalsPolish() {
 	rule(".goals-hero-title",
 		margin("0"),
 		fontFamily(serif),
-		fontSize("clamp(1.3rem, 2.2vw, 1.7rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.18"),
 		letterSpacing("-0.015em"),
 		color("var(--text)"),
 	)
 	rule(".goals-hero-sub",
 		margin("0.1rem 0 0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 		maxWidth("68ch"),
@@ -122,8 +122,8 @@ func registerGoalsPolish() {
 		gap("0.4rem"),
 		padding("0.32rem 0.78rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.02em"),
 		whiteSpace("nowrap"),
 		flexShrink("0"),
@@ -181,7 +181,7 @@ func registerGoalsPolish() {
 		alignItems("center"),
 		flexWrap("wrap"),
 		gap("0.35rem 1.05rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".goals-pulse-item",
@@ -189,7 +189,7 @@ func registerGoalsPolish() {
 		alignItems("center"),
 		gap("0.38rem"),
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".goals-pulse-dot",
 		display("inline-block"),
@@ -214,7 +214,7 @@ func registerGoalsPolish() {
 	)
 	rule(".goals-pulse-pace strong",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// 4 balanced KPI cards inside the hero.
@@ -234,8 +234,8 @@ func registerGoalsPolish() {
 		background("color-mix(in srgb, var(--bg-elev) 74%, var(--bg-card))"),
 	)
 	rule(".goals-hero-kpi-k",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -243,8 +243,8 @@ func registerGoalsPolish() {
 	)
 	rule(".goals-hero-kpi-v",
 		fontFamily(serif),
-		fontSize("clamp(1.25rem, 1.9vw, 1.55rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.15"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -262,7 +262,7 @@ func registerGoalsPolish() {
 		color("var(--danger)"),
 	)
 	rule(".goals-hero-kpi-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
@@ -293,7 +293,7 @@ func registerGoalsPolish() {
 	)
 	rule(".goals-hero-foot p",
 		margin("0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 	)
@@ -332,8 +332,8 @@ func registerGoalsPolish() {
 		height("36px"),
 		padding("0 0.82rem"),
 		borderRadius("var(--radius-lg)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// Unified view tabs (Goals | Earmarks): clean segmented rail matching the filter
 	// rail below, replacing the legacy bottom-accent underline inside a box.
@@ -357,8 +357,8 @@ func registerGoalsPolish() {
 		border("1px solid transparent"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		boxShadow("none"),
 		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
 	)
@@ -391,8 +391,8 @@ func registerGoalsPolish() {
 		gap("0.55rem"),
 	)
 	rule(".goals-filter-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -420,8 +420,8 @@ func registerGoalsPolish() {
 		background("transparent"),
 		color("var(--text-dim)"),
 		font("inherit"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
 		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
@@ -449,8 +449,8 @@ func registerGoalsPolish() {
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--text) 10%, transparent)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		lineHeight("1"),
 	)
@@ -519,8 +519,8 @@ func registerGoalsPolish() {
 		flexShrink("0"),
 	)
 	rule(".goals-ops-strip .wf-review-title",
-		fontSize("var(--type-14)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".goals-ops-strip .wf-review-ready",
@@ -531,8 +531,8 @@ func registerGoalsPolish() {
 		background("color-mix(in srgb, var(--up) 14%, transparent)"),
 		border("1px solid color-mix(in srgb, var(--up) 32%, transparent)"),
 		color("var(--up)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		marginLeft("0.1rem"),
 	)
@@ -552,8 +552,8 @@ func registerGoalsPolish() {
 		border("1px solid var(--border)"),
 		background("var(--bg-card)"),
 		color("var(--text)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		alignSelf("stretch"),
 	)
 	rule(".goals-ops-strip .goals-funding-order-wrap .goal-plan-toggle:hover",
@@ -586,7 +586,7 @@ func registerGoalsPolish() {
 	)
 	rule(".goals-sec-hint",
 		margin("0 0 0.2rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 	)
@@ -657,8 +657,8 @@ func registerGoalsPolish() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontWeight("600"),
-		fontSize("var(--type-16)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		letterSpacing("-0.01em"),
 		color("var(--text)"),
 	)
@@ -666,7 +666,7 @@ func registerGoalsPolish() {
 	// Compact card pace reason: clean single-line explanation directly under title.
 	rule(".bento-goals .goal-card.is-compact .goal-pace-reason",
 		margin("0.05rem 0 0.15rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
 		whiteSpace("nowrap"),
 		overflow("hidden"),
@@ -697,19 +697,19 @@ func registerGoalsPolish() {
 		gap("0.5rem"),
 	)
 	rule(".bento-goals .goal-card-loader.goal-progress-block .budget-amount",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		prop("text-shadow", "none"),
 	)
 	rule(".bento-goals .goal-card-loader.goal-progress-block .budget-amount .budget-spent",
 		color("var(--text)"),
-		fontWeight("700"),
-		fontSize("var(--type-14)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".bento-goals .goal-card-loader.goal-progress-block .budget-pct",
 		fontFamily(serif),
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		prop("text-shadow", "none"),
 		lineHeight("1"),
@@ -774,10 +774,10 @@ func registerGoalsPolish() {
 		background("color-mix(in srgb, var(--bg-card) 75%, transparent)"),
 	)
 	rule(".bento-goals .goal-fig-k",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.06em"),
 		prop("text-transform", "uppercase"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 		overflow("hidden"),
@@ -785,8 +785,8 @@ func registerGoalsPolish() {
 	)
 	rule(".bento-goals .goal-fig-v",
 		fontFamily(serif),
-		fontSize("var(--type-16)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.2"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -795,7 +795,7 @@ func registerGoalsPolish() {
 		textOverflow("ellipsis"),
 	)
 	rule(".bento-goals .goal-card:not(.is-compact) .goal-fig-v",
-		fontSize("var(--type-18)"),
+		fontSize("var(--font-size-xl)"),
 	)
 
 	// --- Footer Action Row Alignment --------------------------------------------
@@ -818,8 +818,8 @@ func registerGoalsPolish() {
 
 	// Pace badge token polish (consistent crisp pills in light & dark).
 	rule(".bento-goals .pace-badge",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.02em"),
 		padding("0.18rem 0.56rem"),
 		borderRadius("var(--radius-pill)"),
@@ -863,8 +863,8 @@ func registerGoalsPolish() {
 		flexShrink("0"),
 	)
 	rule(".gmodal-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -889,8 +889,8 @@ func registerGoalsPolish() {
 		height("36px"),
 		padding("0 1rem"),
 		borderRadius("var(--radius-lg)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// --- Compare Goals Modal (.gcmp-*) ------------------------------------------
@@ -923,8 +923,8 @@ func registerGoalsPolish() {
 		background("var(--bg-card)"),
 		color("var(--text-dim)"),
 		font("inherit"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		cursor("pointer"),
 		transition("border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
@@ -945,15 +945,15 @@ func registerGoalsPolish() {
 	)
 	rule(".gmodal-sec-head .cf-section-head-title",
 		margin("0"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".gmodal-sec-head .cf-section-head-sub",
 		margin("0.15rem 0 0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// Verdict row inside shared uiw.Callout.
@@ -961,7 +961,7 @@ func registerGoalsPolish() {
 		display("inline-flex"),
 		alignItems("flex-start"),
 		gap("0.55rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 	)
 	rule(".gcmp-verdict-svg",
@@ -992,8 +992,8 @@ func registerGoalsPolish() {
 		gap("0.5rem"),
 	)
 	rule(".gcmp-card-name",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		minWidth("0"),
 		overflow("hidden"),
@@ -1002,15 +1002,15 @@ func registerGoalsPolish() {
 	)
 	rule(".gcmp-card-pct",
 		fontFamily(serif),
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		fontVariantNumeric("tabular-nums"),
 		flexShrink("0"),
 		lineHeight("1"),
 	)
 	rule(".gcmp-card-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -1025,12 +1025,12 @@ func registerGoalsPolish() {
 	rule(".gcmp-table-card .goal-compare-table",
 		width("100%"),
 		prop("border-collapse", "collapse"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".gcmp-table-card .goal-compare-table thead th",
 		padding("0.52rem 0.8rem"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -1055,12 +1055,12 @@ func registerGoalsPolish() {
 	)
 	rule(".gcmp-table-card .gcmp-metric",
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		prop("text-align", "left"),
 	)
 	rule(".gcmp-table-card .gcmp-val",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		prop("text-align", "right"),
 		whiteSpace("nowrap"),
@@ -1083,7 +1083,7 @@ func registerGoalsPolish() {
 	)
 	rule(".gcmp-empty-text",
 		margin("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".gcmp-form .goal-order-panel",
@@ -1098,15 +1098,15 @@ func registerGoalsPolish() {
 	)
 	rule(".gcmp-order-title",
 		margin("0"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text)"),
 	)
 	rule(".gcmp-order-lede",
 		margin("0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".gcmp-form [data-testid=\"goal-compare-order-moot\"], .gcmp-form [data-testid=\"goal-compare-order-none\"], .gcmp-form [data-testid=\"goal-compare-order-unavailable\"]",
@@ -1115,13 +1115,13 @@ func registerGoalsPolish() {
 		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("color-mix(in srgb, var(--bg-elev) 50%, transparent)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 	)
 	rule(".gcmp-elig-note",
 		margin("0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 	)
@@ -1173,13 +1173,13 @@ func registerGoalsPolish() {
 		flexWrap("wrap"),
 	)
 	rule(".ru-enable-title",
-		fontSize("var(--type-14)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".ru-enable-sub",
 		margin("0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 		color("var(--text-dim)"),
 	)
@@ -1256,14 +1256,14 @@ func registerGoalsPolish() {
 	rule(".gadd-copy-wrap .field, .gadd-copy-wrap select",
 		height("32px"),
 		padding("0 0.65rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".goal-add .goal-tmpl-chip",
 		border("1px solid var(--border)"),
 		background("var(--bg-card)"),
 		padding("0.32rem 0.72rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".goal-add .goal-tmpl-chip:hover",
 		borderColor("color-mix(in srgb, var(--accent) 55%, var(--border))"),
@@ -1273,7 +1273,7 @@ func registerGoalsPolish() {
 		borderColor("var(--accent)"),
 		background("color-mix(in srgb, var(--accent) 18%, var(--bg-card))"),
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	rule(".gadd-section",
@@ -1313,7 +1313,7 @@ func registerGoalsPolish() {
 		gap("0.3rem"),
 	)
 	rule(".gadd-kind-hint",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 		color("var(--text-dim)"),
 	)
@@ -1352,12 +1352,12 @@ func registerGoalsPolish() {
 		minWidth("0"),
 	)
 	rule(".gadd-adv-title",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".gadd-adv-hint",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".gadd-adv-body",
@@ -1385,8 +1385,8 @@ func registerGoalsPolish() {
 		gap("0.15rem"),
 	)
 	rule(".gadd-sinking-title",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 
@@ -1407,15 +1407,15 @@ func registerGoalsPolish() {
 		gap("0.5rem"),
 	)
 	rule(".gedit-summary-meta",
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".gedit-summary-pct",
 		fontFamily(serif),
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		fontVariantNumeric("tabular-nums"),
 		lineHeight("1"),
@@ -1507,7 +1507,7 @@ func registerGoalsPolish() {
 	)
 	rule(".ea-hero-explain",
 		margin("0.15rem 0 0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.5"),
 		color("var(--text-dim)"),
 		maxWidth("70ch"),
@@ -1525,8 +1525,8 @@ func registerGoalsPolish() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.42rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text)"),
 	)
 	rule(".ea-how-num",
@@ -1538,8 +1538,8 @@ func registerGoalsPolish() {
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--accent) 18%, transparent)"),
 		color("var(--accent)"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		flexShrink("0"),
 	)
 	rule(".ea-bar-wrap",
@@ -1552,7 +1552,7 @@ func registerGoalsPolish() {
 		alignItems("center"),
 		flexWrap("wrap"),
 		gap("0.35rem 1.1rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".ea-dot-free",
@@ -1567,7 +1567,7 @@ func registerGoalsPolish() {
 		margin("0"),
 		paddingTop("0.55rem"),
 		borderTop(hair),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 	)
@@ -1585,15 +1585,15 @@ func registerGoalsPolish() {
 		borderRadius("var(--radius-pill)"),
 		border(hair),
 		background("var(--bg-card)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".ea-claim-name",
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".ea-claim-amt",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".ea-cover-wrap",

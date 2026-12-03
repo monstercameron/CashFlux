@@ -30,7 +30,7 @@ func registerAnnualGridFit() {
 	// Denser padding + one type step down; the matrix is a scan grid, so tighter
 	// cells read fine and buy back a lot of width (~0.6rem/side across ~13 columns).
 	rule(".budget-annualgrid-table",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".budget-annualgrid-table thead th",
 		padding("0.4rem 0.4rem"),
@@ -56,9 +56,9 @@ func registerAnnualGridFit() {
 		alignItems("center"),
 		gap("0.3rem"),
 		marginTop("-0.15rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.01em"),
 	)
 	// Once the pane is wide enough that the compact year fits with room, the cue

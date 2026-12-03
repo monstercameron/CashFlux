@@ -18,12 +18,12 @@ func TestUXT2RulesUsePageTypeScaleAndSurfaces(t *testing.T) {
 	for _, want := range []string{
 		`.bento > .w[data-widget="txn-toolbar"]{background:transparent;border:0;border-radius:0;box-shadow:none;}`,
 		`.bento > .w[data-widget="txn-table"]{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;box-shadow:none;}`,
-		`body:has(.bento-ledger) h1{font-family:var(--font-display);font-size:24px;font-weight:600;}`,
-		`font-size:24px;font-weight:600;`,
-		`font-size:17px;font-weight:600;`,
-		`font-size:14px;font-weight:400;`,
-		`font-size:12px;font-weight:600;`,
-		`.filter-chips-lead, .bento > .w[data-widget="txn-table"] .std-pager-size-label{font-size:12px;font-weight:400;color:var(--text-dim);}`,
+		`body:has(.bento-ledger) h1{font-family:var(--font-serif);font-size:var(--font-size-2xl);font-weight:var(--font-weight-semibold);}`,
+		`font-size:var(--font-size-2xl);font-weight:var(--font-weight-semibold);`,
+		`font-size:var(--font-size-lg);font-weight:var(--font-weight-semibold);`,
+		`font-size:var(--font-size-md);font-weight:var(--font-weight-regular);`,
+		`font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);`,
+		`.filter-chips-lead, .bento > .w[data-widget="txn-table"] .std-pager-size-label{font-size:var(--font-size-xs);font-weight:var(--font-weight-regular);color:var(--text-dim);}`,
 		`color-mix(in srgb, var(--accent) 8%, var(--bg-card))`,
 		`inset 0 0 0 2px var(--text)`,
 		`color:var(--up-ink);`,
@@ -34,7 +34,7 @@ func TestUXT2RulesUsePageTypeScaleAndSurfaces(t *testing.T) {
 			t.Errorf("UXT2 stylesheet missing %q", want)
 		}
 	}
-	for _, forbidden := range []string{"font-size:9px", "font-size:9.6px", "font-size:10px", "font-size:11px", "font-size:14.5px", "font-weight:500", "font-weight:700"} {
+	for _, forbidden := range []string{"font-size:10px", "font-size:11px", "font-size:0.68rem", "font-size:0.72rem", "font-size:0.9rem", "font-weight:500", "font-weight:700"} {
 		if strings.Contains(css, forbidden) {
 			t.Errorf("UXT2 stylesheet contains disallowed declaration %q", forbidden)
 		}

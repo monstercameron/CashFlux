@@ -82,7 +82,7 @@ func registerRulesUXT3() {
 		display("block"),
 		flex("0 0 100%"),
 		minWidth("0"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.2"),
 		color("var(--text-dim)"),
 		overflow("hidden"),

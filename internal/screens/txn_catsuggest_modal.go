@@ -158,7 +158,7 @@ func catSuggestForm(p catSuggestFormProps) ui.Node {
 	return Fragment(Form(css.Class("csug", tw.FlexCol, tw.Gap3),
 		Attr("id", CatSuggestFormID), Attr("data-testid", "catsuggest-modal"), OnSubmit(save),
 		Div(css.Class("csug-txn"),
-			Div(css.Class(tw.Text12, tw.TextDim), uistate.T("catSuggest.txnLabel")),
+			Div(css.Class(tw.FontXS, tw.TextDim), uistate.T("catSuggest.txnLabel")),
 			Div(css.Class("csug-txn-val"),
 				Span(css.Class("csug-txn-payee"), smartcatview.TransactionLabel(p.Txn)),
 				Span(css.Class("csug-txn-amt"), smartcatview.TransactionAmount(p.Txn)),
@@ -177,7 +177,7 @@ func catSuggestForm(p catSuggestFormProps) ui.Node {
 				ui.CreateElement(catSuggestAIAction, catSuggestAIActionProps{Enabled: p.AIEnabled, Loading: p.Loading, OnAsk: p.OnAsk}),
 			),
 		),
-		If(p.AINote != "", P(css.Class("csug-ainote", tw.Text12, tw.TextDim), Attr("data-testid", "catsuggest-ainote"), p.AINote)),
+		If(p.AINote != "", P(css.Class("csug-ainote", tw.FontXS, tw.TextDim), Attr("data-testid", "catsuggest-ainote"), p.AINote)),
 		ui.CreateElement(catSuggestBatch, catSuggestBatchProps{Others: p.Others, Checked: p.Batch, OnChange: p.OnBatch}),
 		If(p.Error != "", uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(p.Error)})),
 	), picker)
@@ -190,14 +190,14 @@ type catSuggestEvidenceProps struct {
 
 func catSuggestEvidence(p catSuggestEvidenceProps) ui.Node {
 	if !p.Available {
-		return P(css.Class("csug-none", tw.Text13, tw.TextDim), Attr("data-testid", "catsuggest-none"), uistate.T("catSuggest.noSuggestion"))
+		return P(css.Class("csug-none", tw.FontSM, tw.TextDim), Attr("data-testid", "catsuggest-none"), uistate.T("catSuggest.noSuggestion"))
 	}
 	return Div(css.Class("csug-suggest"), Attr("data-testid", "catsuggest-suggestion"),
-		Div(css.Class(tw.Text12, tw.TextDim), uistate.T("catSuggest.suggestedLabel")),
+		Div(css.Class(tw.FontXS, tw.TextDim), uistate.T("catSuggest.suggestedLabel")),
 		Div(css.Class("csug-suggest-row", tw.Flex, tw.ItemsCenter, tw.Gap2),
 			smartGlyph(false, tw.Fold(tw.W35, tw.H35)), Span(css.Class("csug-suggest-name"), p.Name),
 		),
-		If(p.Why != "", P(css.Class("csug-why", tw.Text12, tw.TextDim), p.Why)),
+		If(p.Why != "", P(css.Class("csug-why", tw.FontXS, tw.TextDim), p.Why)),
 	)
 }
 
@@ -229,7 +229,7 @@ func catSuggestBatch(p catSuggestBatchProps) ui.Node {
 	option := OnChange(change)
 	return If(p.Others > 0, Label(css.Class("csug-batch", tw.Flex, tw.ItemsCenter, tw.Gap2, "txn-check-row"),
 		Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "catsuggest-batch"), option}, checkedAttr(p.Checked)...)...),
-		Span(css.Class(tw.Text13), uistate.T("catSuggest.batchLabel", p.Others))))
+		Span(css.Class(tw.FontSM), uistate.T("catSuggest.batchLabel", p.Others))))
 }
 
 // catSuggestOptions adapts the pure option values to the framework's props.

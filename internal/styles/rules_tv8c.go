@@ -34,7 +34,7 @@ func registerTV8C() {
 	)
 	rule(".txn-category-popover-row", display("grid"), gridTemplateColumns("minmax(0, 1fr) auto"), alignItems("center"), gap("1rem"), minWidth("0"))
 	rule(".txn-category-popover .txn-category-item", width("100%"), maxWidth("none"), padding("0.4rem 0.5rem"))
-	rule(".txn-category-share", color("var(--text-dim)"), fontSize("var(--fs-meta)"), fontWeight("500"), fontVariantNumeric("tabular-nums"), whiteSpace("nowrap"))
+	rule(".txn-category-share", color("var(--text-dim)"), fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-medium)"), fontVariantNumeric("tabular-nums"), whiteSpace("nowrap"))
 	rule(".txn-count-visible-facts", gridColumn("1 / -1"), width("100%"))
 	ruleMedia("(max-width: 760px)", ".txn-count-band", gridTemplateColumns("minmax(0, 1fr)"), maxHeight("none"))
 	ruleMedia("(max-width: 760px)", ".txn-count-figures", gridColumn("1"), gridRow("1"))

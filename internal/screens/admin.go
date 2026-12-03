@@ -241,7 +241,7 @@ func AdminConsole() ui.Node {
 
 	dayLabel := Fragment()
 	if ov.Day != "" {
-		dayLabel = P(css.Class("muted", tw.Text12), uistate.T("admin.dayLabel")+" "+ov.Day)
+		dayLabel = P(css.Class("muted", tw.FontXS), uistate.T("admin.dayLabel")+" "+ov.Day)
 	}
 	overviewFetched := adminFetchLabel(overviewFetch.Get(), "overview", "admin.overviewTitle")
 
@@ -318,7 +318,7 @@ func adminFetchLabel(meta adminclient.FetchMeta, section, sectionLabelKey string
 	if meta.FromCache {
 		label += " · " + uistate.T("admin.cached")
 	}
-	return P(css.Class("muted", tw.Text12), Attr("data-testid", "admin-fetch-meta-"+section), label)
+	return P(css.Class("muted", tw.FontXS), Attr("data-testid", "admin-fetch-meta-"+section), label)
 }
 
 // itoa64 converts an int to its decimal string representation.

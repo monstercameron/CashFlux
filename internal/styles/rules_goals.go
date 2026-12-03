@@ -14,7 +14,7 @@ func registerGoalsSurface() {
 	// Design tokens reused below (theme-safe): a serif display face for hero numerals,
 	// a faint hairline, and a subtle progress track.
 	const (
-		serif = "var(--font-display), Fraunces, Georgia, serif"
+		serif = fontSerif
 		hair  = "1px solid color-mix(in srgb, var(--border) 60%, transparent)"
 		track = "color-mix(in srgb, var(--text) 9%, transparent)"
 	)
@@ -25,8 +25,8 @@ func registerGoalsSurface() {
 	rule(".goal-count-inline",
 		display("inline"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		whiteSpace("nowrap"),
 	)
 
@@ -52,7 +52,7 @@ func registerGoalsSurface() {
 	rule(".wf-line-amt",
 		flexShrink("0"),
 		prop("font-variant-numeric", "tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 
@@ -101,8 +101,8 @@ func registerGoalsSurface() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontWeight("600"),
-		fontSize("var(--type-18)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-xl)"),
 		letterSpacing("-0.01em"),
 		color("var(--text)"),
 	)
@@ -113,12 +113,12 @@ func registerGoalsSurface() {
 		borderRadius("var(--radius-xl)"),
 	)
 	rule(".bento-goals .goal-card-loader .budget-amount",
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".bento-goals .goal-card-loader .budget-pct",
 		fontFamily(serif),
-		fontSize("1.05rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// Figures grid: the key numbers as scannable stat cells (redesign replaces the
@@ -140,16 +140,16 @@ func registerGoalsSurface() {
 		minWidth("0"),
 	)
 	rule(".goal-fig-k",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.09em"),
 		prop("text-transform", "uppercase"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 	)
 	rule(".goal-fig-v",
 		fontFamily(serif),
-		fontSize("var(--type-20)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.15"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -183,8 +183,8 @@ func registerGoalsSurface() {
 		border("1px solid var(--border)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		transition("border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
 	)
@@ -218,7 +218,7 @@ func registerGoalsSurface() {
 		display("flex"),
 		alignItems("baseline"),
 		gap("1rem"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 	rule(".goal-plan-compare-name",
@@ -226,7 +226,7 @@ func registerGoalsSurface() {
 		minWidth("0"),
 	)
 	rule(".goal-plan-compare-row.is-current",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 	)
 
@@ -255,7 +255,7 @@ func registerGoalsSurface() {
 		gap("0.4rem 1rem"),
 	)
 	rule(".ea-acct-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		minWidth("0"),
 		overflow("hidden"),
@@ -270,15 +270,15 @@ func registerGoalsSurface() {
 	)
 	rule(".ea-acct-earmarked",
 		fontFamily(serif),
-		fontSize("1.05rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--accent)"),
 	)
 	rule(".ea-acct .ea-exp-free",
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	// The coverage bar: an earmarked segment over a free track.
 	rule(".ea-acct-bar",
@@ -326,7 +326,7 @@ func registerGoalsSurface() {
 		background("transparent"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		cursor("pointer"),
 		transition("border-color 0.12s ease, background 0.12s ease"),
 	)
@@ -365,7 +365,7 @@ func registerGoalsSurface() {
 		background("transparent"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
 		transition("border-color 0.12s ease, background 0.12s ease"),
 	)
@@ -390,7 +390,7 @@ func registerGoalsSurface() {
 		flexWrap("wrap"),
 		gap("0.3rem 0.9rem"),
 		margin("0.5rem 0 0.1rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".goal-legend-item",
@@ -398,7 +398,7 @@ func registerGoalsSurface() {
 		alignItems("center"),
 		gap("0.4rem"),
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text)"),
 	)
 	// Swatches are little bar segments (wider than tall) so the earmark hatch has
@@ -439,8 +439,8 @@ func registerGoalsSurface() {
 		background("color-mix(in srgb, var(--accent) 9%, transparent)"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("0.83rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		transition("border-color 0.12s ease, background 0.12s ease"),
 	)
@@ -455,10 +455,10 @@ func registerGoalsSurface() {
 	// The eyebrow inside the chip: a tiny tracked-caps "Suggested" in the accent, so
 	// the chip reads as a proposed action rather than a done deed.
 	rule(".goal-quickfund-eyebrow",
-		fontSize("0.6rem"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.09em"),
 		prop("text-transform", "uppercase"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		paddingRight("0.5rem"),
 		marginRight("0.1rem"),
@@ -534,7 +534,7 @@ func registerGoalsSurface() {
 	rule(".ea-goal-name",
 		flex("1 1 auto"),
 		minWidth("0"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".ea-goal-rows",
@@ -560,7 +560,7 @@ func registerGoalsSurface() {
 	)
 	rule(".ea-row-amt",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 }

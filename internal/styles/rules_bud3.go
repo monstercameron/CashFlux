@@ -29,7 +29,7 @@ func registerBud3() {
 		height("auto"),
 		background("var(--bg-card)"),
 		color("var(--text)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".bento-budgets .budget-card-loader-figs .budget-pct, .bento-budgets .budget-card-loader-figs .budget-spent, .bento-budgets .budget-card-loader-figs .budget-limit-btn",
@@ -61,7 +61,7 @@ func registerBud3() {
 		display("flex"),
 		flexDirection("column"),
 		gap("0.2rem"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text)"),
 	)
 	rule(".budget-limit-editor-base > span",
@@ -87,8 +87,8 @@ func registerBud3() {
 		gap("0.75rem"),
 	)
 	rule(".budget-strip-label",
-		fontSize("var(--type-14)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		letterSpacing("normal"),
 		textTransform("none"),
 		color("var(--text)"),
@@ -125,11 +125,11 @@ func registerBud3() {
 		padding("0 0.4rem"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
-		fontSize("var(--fs-meta)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".budget-pace-legend",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 		marginTop("0.35rem"),
 	)

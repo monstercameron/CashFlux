@@ -31,7 +31,7 @@ func registerTxnControls() {
 		color("var(--text-dim)"),
 	)
 	rule(".txn-responsive-toolbar .fctrl-search .fctrl-input",
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-responsive-toolbar .fctrl-search .fctrl-input::placeholder",
 		color("var(--text-dim)"),
@@ -71,8 +71,8 @@ func registerTxnControls() {
 	rule(".txn-period-custom-title",
 		gridColumn("1 / -1"),
 		color("var(--text)"),
-		fontSize("var(--fs-body)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".txn-period-date input",
 		boxSizing("border-box"),
@@ -84,7 +84,7 @@ func registerTxnControls() {
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".txn-period-date input:focus-visible",
@@ -94,7 +94,7 @@ func registerTxnControls() {
 	rule(".txn-period-error",
 		gridColumn("1 / -1"),
 		color("var(--money-negative)"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".txn-period-custom-actions",
 		gridColumn("1 / -1"),
@@ -108,8 +108,8 @@ func registerTxnControls() {
 		padding("0 .75rem"),
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-md)"),
-		fontSize("var(--fs-body)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 	)
 	rule(".txn-period-cancel",

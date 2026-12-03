@@ -123,7 +123,7 @@ func txnSmartCatContent(p txnSmartCatContentProps) ui.Node {
 				{Value: smartCatRecat, Label: uistate.T("smartcat.modeRecat"), TestID: "smartcat-mode-recat"},
 			}, OnSelect: p.OnMode,
 		}),
-		P(css.Class("muted", tw.Text13, "txn-hint-flush"), uistate.T(view.HintKey)),
+		P(css.Class("muted", tw.FontSM, "txn-hint-flush"), uistate.T(view.HintKey)),
 		If(p.Provider, ui.CreateElement(txnSmartCatButton, txnSmartCatButtonProps{
 			TestID: "smartcat-scan", Label: uistate.T(view.ScanKey), Disabled: p.State.Loading, OnClick: p.OnScan,
 		})),

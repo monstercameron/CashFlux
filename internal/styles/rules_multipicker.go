@@ -13,7 +13,7 @@ func registerMultiPicker() {
 		padding("0.4rem 2rem 0.4rem 0.6rem"),
 		background("var(--bg-elev)"), border("1px solid var(--border)"),
 		borderRadius("var(--radius-md)"), color("var(--text)"), font("inherit"),
-		fontSize("var(--fs-body)"), textAlign("left"), whiteSpace("nowrap"), overflow("hidden"),
+		fontSize("var(--font-size-md)"), textAlign("left"), whiteSpace("nowrap"), overflow("hidden"),
 		textOverflow("ellipsis"), cursor("pointer"),
 		prop("transition", "border-color .12s ease, box-shadow .12s ease"),
 	)
@@ -41,7 +41,7 @@ func registerMultiPicker() {
 		overflowY("auto"), prop("scrollbar-width", "thin"),
 	)
 	rule(".cf-multi-title",
-		padding("0.4rem 0.6rem 0.45rem"), fontSize("var(--fs-meta)"), fontWeight("600"), color("var(--text-dim)"),
+		padding("0.4rem 0.6rem 0.45rem"), fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-semibold)"), color("var(--text-dim)"),
 	)
 	rule(".cf-multi-list",
 		display("flex"), flexDirection("column"), gap("2px"),
@@ -51,7 +51,7 @@ func registerMultiPicker() {
 		gap("0.5rem"), width("100%"), boxSizing("border-box"), minHeight("var(--control-h)"),
 		padding("0.45rem 1.9rem 0.45rem 0.6rem"),
 		background("transparent"), border("1px solid transparent"), borderRadius("var(--radius-md)"),
-		color("var(--text)"), font("inherit"), fontSize("var(--fs-body)"), textAlign("left"), cursor("pointer"),
+		color("var(--text)"), font("inherit"), fontSize("var(--font-size-md)"), textAlign("left"), cursor("pointer"),
 		prop("transition", "background-color .12s ease, border-color .12s ease"),
 	)
 	rule(".cf-multi-option:hover",

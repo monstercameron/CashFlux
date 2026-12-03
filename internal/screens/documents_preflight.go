@@ -62,14 +62,14 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 	var whyRows []ui.Node
 	for i, w := range info.Whys {
 		if i == 6 {
-			whyRows = append(whyRows, P(css.Class("muted", tw.Text12), uistate.T("documents.preflightMoreDups", len(info.Whys)-6)))
+			whyRows = append(whyRows, P(css.Class("muted", tw.FontXS), uistate.T("documents.preflightMoreDups", len(info.Whys)-6)))
 			break
 		}
 		reason := uistate.T("documents.preflightDupLedger")
 		if w.InBatch {
 			reason = uistate.T("documents.preflightDupBatch")
 		}
-		whyRows = append(whyRows, P(css.Class("muted", tw.Text12), Attr("data-testid", "csv-preflight-why"),
+		whyRows = append(whyRows, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-why"),
 			w.Date+" · "+w.Desc+" · "+money.FormatMinor(w.AmountMinor, info.Dec)+" — "+reason))
 	}
 	// Transfer-pair notes (capped at 4).
@@ -78,7 +78,7 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 		if i == 4 {
 			break
 		}
-		pairRows = append(pairRows, P(css.Class("muted", tw.Text12), Attr("data-testid", "csv-preflight-pair"),
+		pairRows = append(pairRows, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-pair"),
 			uistate.T("documents.preflightPairLine", p.IncomingDesc, money.FormatMinor(p.AmountMinor, info.Dec), p.OtherDesc)))
 	}
 
@@ -90,7 +90,7 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 	c := info.Batch.Counts
 	var extra []ui.Node
 	if c.RepeatedInFile > 0 {
-		extra = append(extra, P(css.Class("muted", tw.Text12), Attr("data-testid", "csv-preflight-repeated"),
+		extra = append(extra, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-repeated"),
 			uistate.T("documents.preflightRepeated", c.RepeatedInFile)))
 	}
 	if c.Unusable > 0 {
@@ -120,7 +120,7 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 			Summary(uistate.T("documents.preflightWhyDups", info.Dupes)),
 			Div(whyRows))),
 		If(len(pairRows) > 0, Div(css.Class(tw.Mt1), Attr("data-testid", "csv-preflight-transfers"),
-			P(css.Class(tw.Text13), uistate.T("documents.preflightPairs", len(info.Pairs))),
+			P(css.Class(tw.FontSM), uistate.T("documents.preflightPairs", len(info.Pairs))),
 			Div(pairRows))),
 		Div(css.Class(tw.Flex, tw.Gap2, tw.Mt2),
 			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "csv-preflight-confirm"),
@@ -179,7 +179,7 @@ func receiptMatchOffer(cands []receiptmatch.Candidate, onAttach func(txnID strin
 	return Div(css.Class("notice", tw.Mt2), Attr("data-testid", "receipt-match-offer"),
 		P(uistate.T("documents.receiptMatchLead", len(cands))),
 		Div(css.Class("rows"), MapKeyed(cands, keyOf, render)),
-		P(css.Class("muted", tw.Text12), uistate.T("documents.receiptMatchHint")),
+		P(css.Class("muted", tw.FontXS), uistate.T("documents.receiptMatchHint")),
 	)
 }
 
@@ -199,7 +199,7 @@ func receiptMatchRow(p receiptMatchRowProps) ui.Node {
 		Style(map[string]string{"display": "flex", "justify-content": "space-between", "align-items": "center", "gap": "1rem"}),
 		Div(
 			Div(t.Date.Format("Jan 2, 2006")+" · "+t.Desc+" · "+fmtMoney(t.Amount)),
-			Div(css.Class(tw.TextFaint, tw.Text12), why),
+			Div(css.Class(tw.TextFaint, tw.FontXS), why),
 		),
 		Button(css.Class("btn btn-primary", tw.ShrinkO), Type("button"), Attr("data-testid", "receipt-match-attach"),
 			Title(uistate.T("documents.receiptAttachTitle")), OnClick(attach), uistate.T("documents.receiptAttachBtn")),
@@ -226,7 +226,7 @@ func importHistorySection(docs []domain.Document, accounts []domain.Account, txn
 	return Details(css.Class(importMuted), Attr("data-testid", "import-history"),
 		Summary(css.Class(importFocus), Style(map[string]string{"cursor": "pointer"}), uistate.T("importux.pastImports", len(docs))),
 		Div(css.Class("rows"), MapKeyed(sorted, keyOf, render)),
-		A(css.Class("btn-link", tw.Text12), Href(uistate.RoutePath("/activity")),
+		A(css.Class("btn-link", tw.FontXS), Href(uistate.RoutePath("/activity")),
 			Attr("data-testid", "import-history-activity"), OnClick(onViewActivity),
 			uistate.T("importux.activity")),
 	)

@@ -65,7 +65,7 @@ func serverAIKeySettings(props serverAIKeyProps) uic.Node {
 			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.uploadKey"), TestID: "settings-ai-server-save", OnClick: upload, Disabled: busy.Get() || strings.TrimSpace(keyDraft.Get()) == "", Kind: cloudActionPrimary}),
 			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.removeKey"), TestID: "settings-ai-server-remove", OnClick: remove, Disabled: busy.Get()}),
 		),
-		If(result.Get() != "", P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), result.Get())),
+		If(result.Get() != "", P(css.Class(tw.FontMD, tw.TextDim), Attr("role", "status"), result.Get())),
 	)
 }
 
@@ -87,10 +87,10 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 		price = uistate.T("settings.cloudPriceMonthly")
 	}
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-		H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("settings.cloudPlanTitle")),
+		H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("settings.cloudPlanTitle")),
 		If(p.SignedIn, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.manageSub"), TestID: "manage-subscription", OnClick: portal})),
 		If(!p.SignedIn, Fragment(
-			P(css.Class(tw.Text14), price), P(css.Class(tw.Text14, tw.TextDim), uistate.T("settings.cloudTrialNote")),
+			P(css.Class(tw.FontMD), price), P(css.Class(tw.FontMD, tw.TextDim), uistate.T("settings.cloudTrialNote")),
 			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("settings.cloudPlanBilling"), Selected: interval.Get(), OnSelect: interval.Set,
 				Options: []uiw.SegOption{{Value: "annual", Label: uistate.T("settings.cloudPlanAnnual")}, {Value: "monthly", Label: uistate.T("settings.cloudPlanMonthly")}}}),
 			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("settings.cloudPayWith"), Selected: provider.Get(), OnSelect: provider.Set,

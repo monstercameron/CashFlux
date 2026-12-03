@@ -23,8 +23,8 @@ func registerDpType() {
 	// Level 1 — Page title. 1.6rem ≈ 25.6px sits in the 24-28px band; pin the
 	// weight and line-height so every page header reads at exactly one level.
 	rule(".page-title",
-		fontSize("1.6rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.2"),
 	)
 
@@ -33,8 +33,8 @@ func registerDpType() {
 	// heading belongs. Raise to 1.125rem (18px) — the floor of the 18-20px band —
 	// semibold, without touching font-family (serif agent owns it).
 	rule(".wh h2, .wh h3, .wh .wh-title",
-		fontSize("1.125rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.3"),
 	)
 
@@ -51,7 +51,7 @@ func registerDpType() {
 	// Lift both onto the theme tokens (a legible dim in each theme) and pull the
 	// sizes into the 12-13px band. Colour changes are neutral gray only.
 	rule(".set-label",
-		fontSize("0.75rem"), // 11.2px -> 12px
+		fontSize("var(--font-size-xs)"), // 11.2px -> 12px
 		color("var(--text-dim)"),
 	)
 	rule(".text-faint",
@@ -60,7 +60,7 @@ func registerDpType() {
 	// .t-caption carried a size (12px) but no colour, inheriting whatever faint
 	// parent it sat under; anchor it to a legible dim so captions never fade out.
 	rule(".t-caption",
-		fontSize("var(--type-12)"), // mid-band, landed on the type scale (task #32)
+		fontSize("var(--font-size-xs)"), // mid-band, landed on the type scale (task #32)
 		color("var(--text-dim)"),
 	)
 }

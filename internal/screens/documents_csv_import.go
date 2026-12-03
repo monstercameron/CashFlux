@@ -44,7 +44,7 @@ func CsvImportCard(props csvImportCardProps) ui.Node {
 		Div(css.Class(importDropZone),
 			Button(css.Class("btn"), Type("button"), Attr("data-testid", "csv-file-picker"),
 				OnClick(props.OnChooseFile), uistate.T("documents.chooseCsvFile")),
-			Span(css.Class("muted", tw.Text13), uistate.T("documents.csvFileOrPaste")),
+			Span(css.Class("muted", tw.FontSM), uistate.T("documents.csvFileOrPaste")),
 		),
 		Form(css.Class(importStack), OnSubmit(props.OnImportCSV),
 			Textarea(css.Class("field field-wide"), Attr("rows", "6"),
@@ -56,7 +56,7 @@ func CsvImportCard(props csvImportCardProps) ui.Node {
 		),
 		// Terse column hint, then details tucked into a collapsible so they don't crowd
 		// the input.
-		P(css.Class("muted", tw.Text12), Attr("data-testid", "local-first-note"),
+		P(css.Class("muted", tw.FontXS), Attr("data-testid", "local-first-note"),
 			uistate.T("importux.readLocal")),
 		Details(css.Class("csv-help"), Attr("data-testid", "csv-bank-help"),
 			Summary(uistate.T("documents.bankCsvHelpTitle")),

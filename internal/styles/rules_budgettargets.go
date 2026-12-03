@@ -39,13 +39,13 @@ func registerBudgetTargets() {
 		background("var(--bg-card)"),
 		color("var(--text)"),
 		cursor("pointer"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".budget-fill-chip:hover",
 		borderColor("var(--accent)"),
 		background("var(--hover)"),
 	)
 	rule(".budget-fill-chip-label",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 }

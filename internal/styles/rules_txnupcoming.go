@@ -32,8 +32,8 @@ func registerTxnUpcoming() {
 		marginBottom("0.35rem"),
 	)
 	rule(".txn-upcoming-heading",
-		fontWeight("600"),
-		fontSize("var(--fs-body)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
 	rule(".txn-upcoming-rows",
@@ -46,7 +46,7 @@ func registerTxnUpcoming() {
 		alignItems("center"),
 		gap("0.6rem"),
 		opacity("0.72"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-upcoming-badge",
 		flexShrink("0"),
@@ -54,8 +54,8 @@ func registerTxnUpcoming() {
 		borderRadius("var(--radius-pill)"),
 		border("1px dashed var(--border)"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-meta)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		textTransform("uppercase"),
 	)

@@ -28,8 +28,8 @@ func registerRecapSurface() {
 		color("var(--text-dim)"),
 	)
 	rule(".cf-recap-title",
-		fontSize("0.95rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 
@@ -55,15 +55,15 @@ func registerRecapSurface() {
 		display("flex"),
 		alignItems("center"),
 		gap("0.3rem"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".cf-recap-val",
-		fontSize("1.35rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.15"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -82,7 +82,7 @@ func registerRecapSurface() {
 	rule(".cf-recap-val.good", color("var(--accent)"))
 	rule(".cf-recap-val.bad", color("var(--danger)"))
 	rule(".cf-recap-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),

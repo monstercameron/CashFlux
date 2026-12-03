@@ -313,7 +313,7 @@ func heroSummary(props heroSummaryProps) ui.Node {
 		// Top command row: greeting + date on left, Focus / Widgets / Edit layout / Add on right.
 		Div(css.Class("dash-hero-bar"),
 			Div(css.Class("home-hero-top"),
-				H2(ClassStr("home-hero-greeting "+tw.Fold(tw.FontDisplay, tw.Text28, tw.LeadingTight, tw.TrackingTight)),
+				H2(ClassStr("home-hero-greeting "+tw.Fold(tw.FontDisplay, tw.Font2XL, tw.LeadingTight, tw.TrackingTight)),
 					greeting,
 				),
 				P(css.Class("home-hero-date"), time.Now().Format("Monday, January 2")),
@@ -496,7 +496,7 @@ func heroWelcome(_ struct{}) ui.Node {
 	return Div(css.Class("home-hero home-hero--welcome"),
 		// Accessible band heading.
 		H2(ClassStr("home-hero-welcome-title "+
-			tw.Fold(tw.FontDisplay, tw.Text28, tw.LeadingTight, tw.TrackingTight)),
+			tw.Fold(tw.FontDisplay, tw.Font2XL, tw.LeadingTight, tw.TrackingTight)),
 			uistate.T("home.welcomeTitle"),
 		),
 		// One-line value prop — the commercial first impression.

@@ -241,7 +241,7 @@ func membersBody(prepared *householdPrepared) ui.Node {
 		ui.CreateElement(membersLeavePreview, struct{}{}),
 		// C274: single-device disclosure — clarifies that roles are labels on a
 		// shared local dataset, not per-member logins.
-		P(css.Class("muted", tw.Text12, tw.Mt2), Attr("data-testid", "members-single-device-note"), uistate.T("members.singleDeviceNote")),
+		P(css.Class("muted", tw.FontXS, tw.Mt2), Attr("data-testid", "members-single-device-note"), uistate.T("members.singleDeviceNote")),
 	)
 }
 
@@ -268,7 +268,7 @@ func memberAvatar(name, color string) ui.Node {
 		Style(map[string]string{
 			"display": "inline-flex", "align-items": "center", "justify-content": "center",
 			"width": "1.5rem", "height": "1.5rem", "border-radius": "50%",
-			"background": bg, "color": text, "font-weight": "700",
+			"background": bg, "color": text, "font-weight": "var(--font-weight-semibold)",
 			"vertical-align": "middle", "flex-shrink": "0",
 		}),
 		initial,

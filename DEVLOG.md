@@ -1,3 +1,11 @@
+## 2026-12-02 — Standardize canonical font tokens and enforce zero-sprawl lint guards
+
+- Created `internal/styles/tokens_font.go` as the single source of truth for typography (3 families: `--font-sans`, `--font-serif`, `--font-mono` preserving `--font-ui`/`--font-display` custom-theme overrides; 7 scale-aware sizes: `--font-size-xs`..`--font-size-hero`; 3 weights: `--font-weight-regular`/`medium`/`semibold`) and registered `registerFontTokens()` first in `install.go`.
+- Added matching typed Go tokens (`tw.FontXS`..`tw.FontHero`, `tw.FontSans`/`Serif`/`Mono`, `tw.WeightRegular`/`Medium`/`Semibold`) in `internal/ui/tw/tw.go` and removed legacy `tw.Text11`–`tw.Text28`.
+- Migrated all 141 `internal/styles/*.go` files and 102 `internal/screens/`, `internal/app/`, and `internal/ui/` files onto the canonical tokens, removing legacy `--type-*`, `--fs-*`, `--heading-size`, and `--heading-weight` definitions.
+- Added zero-exception AST/source lint guards (`internal/styles/font_tokens_test.go` and `internal/screenlint/font_tokens_test.go`) that hard-fail on any raw `font-size`, `font-family`, or `font-weight` literal or deprecated font token.
+- Verified visually in the browser across Dashboard, Transactions, Accounts, Budgets, and Goals: computed styles resolve exclusively to `Inter`/`Fraunces`, weights `400`/`500`/`600`, and the 7 canonical size steps.
+
 ## 2026-12-02 — Manual browser QA follow-up fixes (#57, #62, #74)
 
 - #62 follow-up: Manual testing caught a $2,544.50 mismatch between Accounts (`$145,823.72`) and Dashboard (`$143,279.22`) because `netWorthSnapshot` and `engineenv` still summed future-dated transactions. Added `networthview.BuildAsOf` (with unit test), keyed `netWorthCacheKey` by calendar day, and switched `engineenv` to `ledger.BalancesThrough` when `d.Now` is set. Dashboard Assets (`$385,344.90`) − Liabilities (`$239,521.18`) now equals Net Worth (`$145,823.72`) identically across Dashboard and Accounts.

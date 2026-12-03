@@ -26,7 +26,7 @@ func registerRebindCard() {
 		prop("background", "color-mix(in srgb, var(--warn) 8%, transparent)"),
 	)
 	rule(".rebind-card h3",
-		prop("font-size", "1.05rem"),
+		prop("font-size", "var(--font-size-lg)"),
 		prop("margin", "0"),
 	)
 	rule(".rebind-card p",
@@ -47,7 +47,7 @@ func registerRebindCard() {
 		prop("display", "flex"),
 		prop("justify-content", "space-between"),
 		prop("gap", "1rem"),
-		prop("font-size", "0.8rem"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("padding", "0.15rem 0"),
 	)
 	rule(".rebind-fact-label",
@@ -56,7 +56,7 @@ func registerRebindCard() {
 	)
 	rule(".rebind-fact-value",
 		prop("color", "var(--text)"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-align", "right"),
 		prop("min-width", "0"),
 		// Workspace ids and account ids are long opaque strings; they must wrap
@@ -73,7 +73,7 @@ func registerRebindCard() {
 	)
 	rule(".rebind-picker h4",
 		prop("margin", "0"),
-		prop("font-size", "0.9rem"),
+		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".rebind-card .row-actions",
 		prop("display", "flex"),

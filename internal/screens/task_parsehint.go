@@ -149,7 +149,7 @@ func taskParseHint(props taskParseHintProps) ui.Node {
 		Button(css.Class("btn btn-sm btn-ghost", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
 			Attr("data-testid", "sm14-ai-btn"), Attr("aria-disabled", ariaBool(loading.Get())),
 			OnClick(ask), smartGlyph(true, tw.Fold(tw.W3, tw.H3)), Span(label)),
-		If(errText.Get() != "", Span(css.Class(tw.Text12, tw.TextDim), errText.Get())),
+		If(errText.Get() != "", Span(css.Class(tw.FontXS, tw.TextDim), errText.Get())),
 	)
 }
 

@@ -20,7 +20,7 @@ func registerSmartRowHint() {
 		borderLeft("2px solid color-mix(in srgb, var(--accent) 55%, transparent)"),
 		borderRadius("0 var(--radius-sm, 6px) var(--radius-sm, 6px) 0"),
 		background("color-mix(in srgb, var(--accent) 7%, transparent)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.4"),
 	)
 	// The warn tone is for a hint that costs money if ignored (a fee bleed, an
@@ -81,8 +81,8 @@ func registerSmartRowHint() {
 		borderRadius("var(--radius-sm, 6px)"),
 		background("color-mix(in srgb, var(--warn, var(--danger)) 10%, transparent)"),
 		color("var(--warn, var(--danger))"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.4"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
@@ -105,12 +105,12 @@ func registerSmartRowHint() {
 		display("grid"),
 		gap(".75rem"),
 		maxWidth("22rem"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.5"),
 	)
 	rule(".txn-spike-evidence-lead",
 		margin("0"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".txn-spike-evidence-facts",
 		margin("0"),
@@ -184,7 +184,7 @@ func registerSmartRowHint() {
 	)
 	rule(".budget-whyover-text",
 		color("var(--text)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 		overflowWrap("anywhere"),
 	)

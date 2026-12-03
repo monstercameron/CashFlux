@@ -109,18 +109,18 @@ func registerMobileShell() {
 		padding("0.75rem 1.1rem"),
 		minHeight("48px"),
 		color("var(--text, #f4f4f5)"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		textDecoration("none"),
 		cursor("pointer"),
 	)
 	ruleMedia("(max-width: 640px)", ".mobile-sheet-item.active",
 		color("var(--accent, #2e8b57)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// At 320px each of the five slots is only 64px wide — "Transactions" needs
 	// a slightly smaller label to fit without clipping.
 	ruleMedia("(max-width: 360px)", ".mobile-tabbar .mobile-tab-label",
-		fontSize("0.56rem"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0"),
 	)
 }

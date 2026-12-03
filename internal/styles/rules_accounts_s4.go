@@ -21,12 +21,12 @@ func registerAccountsS4() {
 		minWidth("0"),
 	)
 	rule(".acct-xfer-form .cf-field-label, .acct-xfer-form .cf-field-hint",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		lineHeight("1.3"),
 	)
 	rule(".acct-xfer-form .cf-field-error",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--danger)"),
 	)
 	// The before/after balance lines stack inside their notice.

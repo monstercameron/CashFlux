@@ -29,7 +29,7 @@ func registerDtxPolish() {
 	// The net-worth figure stays the visual anchor but a touch smaller — 3.1rem was
 	// billboard-sized for a number the KPI row also carries.
 	rule(".home-hero-nw-fig",
-		fontSize("2.5rem"),
+		fontSize("var(--font-size-hero)"),
 	)
 	// A living sparkline, not a hero-height chart.
 	rule(".home-hero-spark svg",

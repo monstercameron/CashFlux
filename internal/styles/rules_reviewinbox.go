@@ -8,7 +8,7 @@ package styles
 // only, so it tracks light/dark.
 func registerReviewInboxSurface() {
 	rule(".rvw, .rvw button, .rvw input, .rvw select, .rvw textarea",
-		fontFamily("Inter, sans-serif"),
+		fontFamily("var(--font-sans)"),
 	)
 	rule(".rvw",
 		display("flex"),
@@ -24,8 +24,8 @@ func registerReviewInboxSurface() {
 		gap("0.4rem"),
 	)
 	rule(".rvw-progress-count",
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 	)
 	rule(".rvw-progress-track",
@@ -45,7 +45,7 @@ func registerReviewInboxSurface() {
 	// A quiet cross-link under the progress bar to /rules when ready-made rule
 	// suggestions exist — low-key, one small line, with an inline accent link.
 	rule(".rvw-rules-link",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".rvw-rules-link-btn",
@@ -53,8 +53,8 @@ func registerReviewInboxSurface() {
 		background("transparent"),
 		padding("0"),
 		color("var(--accent)"),
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		textDecoration("underline"),
 	)
@@ -76,8 +76,8 @@ func registerReviewInboxSurface() {
 		gap("0.5rem"),
 	)
 	rule(".rvw-reason",
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		padding("0.1rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
 		whiteSpace("nowrap"),
@@ -91,20 +91,20 @@ func registerReviewInboxSurface() {
 		background("color-mix(in srgb, var(--accent) 15%, transparent)"),
 	)
 	rule(".rvw-date",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".rvw-payee",
-		fontSize("var(--fs-figure)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		overflowWrap("anywhere"),
 	)
 	// The raw bank descriptor, shown small + muted under the cleaned name so the
 	// user still sees the literal string without it dominating the card.
 	rule(".rvw-rawpayee",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 		overflowWrap("anywhere"),
@@ -116,14 +116,14 @@ func registerReviewInboxSurface() {
 		flexWrap("wrap"),
 	)
 	rule(".rvw-amount",
-		fontSize("var(--fs-figure)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 	)
 	rule(".rvw-amount.is-income", color("var(--accent)"))
 	rule(".rvw-acct",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 
@@ -134,8 +134,8 @@ func registerReviewInboxSurface() {
 		gap("0.5rem"),
 	)
 	rule(".rvw-assign-label",
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 	)
 	rule(".rvw-suggest",
@@ -148,8 +148,8 @@ func registerReviewInboxSurface() {
 		border("1px solid color-mix(in srgb, var(--accent) 40%, transparent)"),
 		background("color-mix(in srgb, var(--accent) 10%, transparent)"),
 		color("var(--accent)"),
-		fontSize("var(--fs-body)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		transition("background .12s ease"),
 	)
@@ -161,8 +161,8 @@ func registerReviewInboxSurface() {
 	// suggestion instead of trusting it, so it must not read as a tooltip.
 	rule(".rvw-suggest-why",
 		color("var(--text-dim)"),
-		fontWeight("400"),
-		fontSize("var(--fs-meta)"),
+		fontWeight("var(--font-weight-regular)"),
+		fontSize("var(--font-size-xs)"),
 		paddingLeft("0.4rem"),
 		borderLeft("1px solid color-mix(in srgb, var(--accent) 30%, transparent)"),
 		marginLeft("0.1rem"),
@@ -186,8 +186,8 @@ func registerReviewInboxSurface() {
 		border("1px solid color-mix(in srgb, var(--accent) 45%, transparent)"),
 		background("transparent"),
 		color("var(--accent)"),
-		fontSize("var(--fs-body)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		transition("background .12s ease"),
 	)
@@ -199,7 +199,7 @@ func registerReviewInboxSurface() {
 		pointerEvents("none"),
 	)
 	rule(".rvw-ai-err",
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--danger)"),
 	)
 
@@ -208,7 +208,7 @@ func registerReviewInboxSurface() {
 		display("flex"),
 		alignItems("center"),
 		gap("0.45rem"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
 	)
@@ -250,12 +250,12 @@ func registerReviewInboxSurface() {
 		color("var(--accent)"),
 	)
 	rule(".rvw-done-title",
-		fontSize("var(--fs-figure)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".rvw-done-sub",
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		maxWidth("32ch"),
 	)

@@ -58,7 +58,7 @@ func registerIncomeAllocation() {
 	)
 	rule(".budget-zbb-note",
 		marginTop("0.4rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -75,15 +75,15 @@ func registerIncomeAllocation() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.35rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".budget-zbb-hero-value",
-		fontSize("2rem"),
+		fontSize("var(--font-size-hero)"),
 		lineHeight("1.05"),
-		fontWeight("650"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 	)
@@ -112,7 +112,7 @@ func registerIncomeAllocation() {
 		marginTop("0.15rem"),
 	)
 	rule(".budget-alloc-denom",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	// The separator is attached to the relation rather than being its own element:
@@ -123,8 +123,8 @@ func registerIncomeAllocation() {
 		color("var(--text-faint)"),
 	)
 	rule(".budget-alloc-cap-label",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -132,20 +132,20 @@ func registerIncomeAllocation() {
 	// The percentage is the figure the eye should land on, so it carries the
 	// weight the caption's other parts deliberately do not.
 	rule(".budget-alloc-pct",
-		fontSize("1.05rem"),
-		fontWeight("800"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		color("var(--text)"),
 	)
 	rule(".budget-alloc-relation",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	// Over income is the one state worth a tone. It is a statement of fact, not
 	// an alarm — the bar's marker already carries the visual signal.
 	rule(".budget-alloc-relation.is-over",
 		color("var(--money-negative)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// The allocation bar is deliberately SLIMMER than the spend band above it.
 	// They are both horizontal bars but they have different denominators — spent-
@@ -157,16 +157,16 @@ func registerIncomeAllocation() {
 	// The caveat that travels with the hero figure when the plan runs past income.
 	rule(".budget-loader-caveat",
 		marginTop("0.15rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--money-negative)"),
 		textAlign("right"),
 	)
 	// A quiet text control, not a button: changing the basis is a settings act,
 	// and it must not compete with the figures beside it.
 	rule(".budget-alloc-change",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		background("none"),
 		border("0"),
@@ -194,7 +194,7 @@ func registerBudgetCatOptIn() {
 	// The opt-in reads as a quiet alternative under the picker, not as a second
 	// field of equal weight.
 	rule(".budget-cat-optin",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
 	)
@@ -245,7 +245,7 @@ func registerSmartCatPolish() {
 		background("color-mix(in srgb, var(--accent) 22%, transparent)"),
 		borderColor("var(--accent)"),
 		color("var(--text)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// The no-provider state is a callout with its action inside it, so the thing
 	// to do sits with the reason to do it.
@@ -264,7 +264,7 @@ func registerSmartCatPolish() {
 	rule(".smartcat-noprovider-text",
 		margin("0"),
 		flex("1 1 18rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 }
@@ -286,8 +286,8 @@ func registerTrackUntracked() {
 		padding("0"),
 		cursor("pointer"),
 		font("inherit"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		prop("text-decoration", "underline"),
 		prop("text-underline-offset", "2px"),
@@ -332,14 +332,14 @@ func registerTrackUntracked() {
 		minWidth("0"),
 	)
 	rule(".track-row-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
 	)
 	rule(".track-row-sub",
 		gridColumn("1"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -362,7 +362,7 @@ func registerTrackUntracked() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.3rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
@@ -382,7 +382,7 @@ func registerTrackUntracked() {
 	)
 	rule(".track-foot-line",
 		margin("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -390,8 +390,8 @@ func registerTrackUntracked() {
 	// the only one that takes a tone.
 	rule(".track-foot-risk",
 		margin("0"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--danger)"),
 	)
 	rule(".track-foot-actions",

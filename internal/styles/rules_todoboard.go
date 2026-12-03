@@ -56,8 +56,8 @@ func registerTodoBoardSurface() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontWeight("600"),
-		fontSize("0.9rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		letterSpacing("0.01em"),
 		color("var(--text)"),
 	)
@@ -69,8 +69,8 @@ func registerTodoBoardSurface() {
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--text) 10%, transparent)"),
 		color(quiet),
-		fontSize("0.75rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 
@@ -89,7 +89,7 @@ func registerTodoBoardSurface() {
 	rule(".tdb-empty",
 		padding("0.9rem 0.4rem"),
 		color(faint),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		prop("text-align", "center"),
 	)
 
@@ -126,8 +126,8 @@ func registerTodoBoardSurface() {
 		flex("1 1 auto"),
 		minWidth("0"),
 		color("var(--text)"),
-		fontSize("0.88rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		lineHeight("1.3"),
 	)
 	// A struck-through, dimmed title once the task is done.
@@ -172,8 +172,8 @@ func registerTodoBoardSurface() {
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--text) 8%, transparent)"),
 		color(quiet),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
 	)
@@ -182,7 +182,7 @@ func registerTodoBoardSurface() {
 	rule(".tdb-due.is-overdue",
 		background("color-mix(in srgb, var(--danger) 16%, transparent)"),
 		color("var(--danger)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// The one-click "advance to next column" affordance.
@@ -196,8 +196,8 @@ func registerTodoBoardSurface() {
 		border("1px solid var(--border)"),
 		background("transparent"),
 		color(quiet),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		transition("border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
 	)

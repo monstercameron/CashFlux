@@ -41,10 +41,10 @@ func cloudDangerView(p cloudDangerProps) uic.Node {
 		TestID:     "cloud-danger",
 		ClassParts: []any{"card-danger", "cloud-danger-card"},
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold, tw.TextDanger), uistate.T("cloud1.danger")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold, tw.TextDanger), uistate.T("cloud1.danger")),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.dangerHint")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.dangerHint")),
 			uiw.SettingList(
 				uiw.SettingRow(uiw.SettingRowProps{
 					Title:       uistate.T("cloud1.pause"),
@@ -58,7 +58,7 @@ func cloudDangerView(p cloudDangerProps) uic.Node {
 					Action:      uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.delete"), TestID: "cloud-delete-server", Kind: cloudActionDanger, OnClick: func() { open("delete", p.OnDelete) }, Disabled: p.OnDelete == nil}),
 				}),
 			),
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.eraseHint")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("cloud1.eraseHint")),
 			If(r.Mode != "", uic.CreateElement(cloudDangerConfirm, cloudDangerConfirmProps{Mode: r.Mode, Household: r.Household, Server: r.Server,
 				OnClose: func() { request.Set(cloudDangerRequest{}) }, OnPause: r.Run, OnDelete: r.Run})),
 		),
@@ -110,8 +110,8 @@ func cloudDangerConfirm(p cloudDangerConfirmProps) uic.Node {
 	}
 	return uiw.Overlay(uiw.OverlayProps{Open: true, Kind: uiw.OverlayModal, Title: uistate.T(action), TestID: "cloud-danger-confirm", OnClose: close,
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(uistate.T(explanation, p.Household)), P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.serverNamed", p.Server)),
-			If(p.Mode == "delete", P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.deleteCaution"))),
+			P(uistate.T(explanation, p.Household)), P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.serverNamed", p.Server)),
+			If(p.Mode == "delete", P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.deleteCaution"))),
 			uiw.Field(uiw.FieldProps{Label: uistate.T("cloud1.typeHousehold", p.Household), Error: errText.Get(), Control: func(a uiw.FieldA11y) uic.Node {
 				return Input(css.Class("set-input"), ID(a.ID), Type("text"), Attr("aria-describedby", a.DescribedBy), Attr("data-testid", "cloud-confirm-name"),
 					DisabledIf(busy.Get()), OnInput(func(v string) { name.Set(v) }), uiw.FieldValue(name.Get()))

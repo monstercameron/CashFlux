@@ -166,6 +166,6 @@ func subsConfExcludedNote(excluded int) ui.Node {
 	if excluded == 0 {
 		return Fragment()
 	}
-	return P(css.Class("row-meta "+tw.Fold(tw.Text12)), Attr("data-testid", "subs-conf-excluded"),
+	return P(css.Class("row-meta "+tw.Fold(tw.FontXS)), Attr("data-testid", "subs-conf-excluded"),
 		uistate.T("subs.confExcluded", excluded))
 }

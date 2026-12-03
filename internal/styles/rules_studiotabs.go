@@ -10,7 +10,7 @@ package styles
 // is the tabs' own vocabulary). Registered after the generated rules so these
 // win equal-specificity ties.
 func registerStudioTabs() {
-	const mono = "ui-monospace, SFMono-Regular, Menlo, monospace"
+	const mono = fontMono
 
 	// ── Manage: the arrangement deck ─────────────────────────────────────────────
 	rule(".wman",
@@ -45,7 +45,7 @@ func registerStudioTabs() {
 	rule(".wman-count",
 		prop("margin-left", "auto"),
 		prop("font-family", mono),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.6"),
 	)
 
@@ -65,7 +65,7 @@ func registerStudioTabs() {
 	)
 	rule(".wman-ord",
 		prop("font-family", mono),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.5"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -76,7 +76,7 @@ func registerStudioTabs() {
 		prop("min-width", "0"),
 	)
 	rule(".wman-id .wm-name",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
@@ -85,8 +85,8 @@ func registerStudioTabs() {
 		prop("opacity", "0.5"),
 	)
 	rule(".wman-hidden-tag",
-		prop("font-size", "0.6rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.08em"),
 		prop("text-transform", "uppercase"),
 		prop("border", "1px dashed var(--border)"),
@@ -138,8 +138,8 @@ func registerStudioTabs() {
 		prop("position", "static"),
 	)
 	rule(".wman-aside-label",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.14em"),
 		prop("text-transform", "uppercase"),
 		prop("color", "var(--accent)"),
@@ -176,8 +176,8 @@ func registerStudioTabs() {
 		prop("opacity", "0.45"),
 	)
 	rule(".wman-map-name",
-		prop("font-size", "0.58rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.02em"),
 		prop("line-height", "1.25"),
 		prop("overflow", "hidden"),
@@ -186,7 +186,7 @@ func registerStudioTabs() {
 		prop("-webkit-box-orient", "vertical"),
 	)
 	rule(".wman-map-hint",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.55"),
 		prop("margin", "0"),
 	)
@@ -225,7 +225,7 @@ func registerStudioTabs() {
 		prop("border-bottom", "1px solid var(--border)"),
 	)
 	rule(".spg-empty",
-		prop("font-size", "0.88rem"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("opacity", "0.6"),
 		prop("margin", "1rem 0 0"),
 	)
@@ -243,9 +243,9 @@ func registerStudioTabs() {
 		prop("gap", "0.5rem"),
 	)
 	rule(".spg-name",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "1.1rem"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".spg-row-sub",
 		prop("display", "flex"),
@@ -255,17 +255,17 @@ func registerStudioTabs() {
 	)
 	rule(".spg-slug",
 		prop("font-family", mono),
-		prop("font-size", "0.76rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--accent)"),
 		prop("opacity", "0.9"),
 	)
 	rule(".spg-meta",
-		prop("font-size", "0.76rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.55"),
 	)
 	rule(".spg-open",
-		prop("font-size", "var(--type-13)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--accent)"),
 		prop("text-decoration", "none"),
 		prop("white-space", "nowrap"),
@@ -288,13 +288,13 @@ func registerStudioTabs() {
 		prop("max-width", "34rem"),
 	)
 	rule(".spg-comp-title",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "var(--type-18)"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("margin", "0"),
 	)
 	rule(".spg-comp-lede",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.5"),
 		prop("opacity", "0.65"),
 		prop("margin", "0.4rem 0 1rem"),
@@ -337,15 +337,15 @@ func registerStudioTabs() {
 		prop("border-top", "1px solid var(--border)"),
 	)
 	rule(".wman-section-title",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "var(--type-20)"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("border-left", "3px solid var(--accent)"),
 		prop("padding-left", "0.6rem"),
 		prop("margin", "0 0 0.35rem"),
 	)
 	rule(".wman-section-lede",
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("opacity", "0.65"),
 		prop("margin", "0 0 1rem"),
 		prop("max-width", "42rem"),

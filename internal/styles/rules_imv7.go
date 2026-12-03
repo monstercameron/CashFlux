@@ -9,15 +9,15 @@ func registerIMV7() {
 	// Normalize every import control and review label first. Later rules below
 	// assign the figure, title, and meta steps where hierarchy needs them.
 	rule(".doc-picker, .doc-picker *, .doc-form, .doc-form *, .card-step-active, .card-step-active *",
-		fontFamily("Inter, sans-serif"),
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontFamily("var(--font-sans)"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		fontStyle("normal"),
 		letterSpacing("normal"),
 		textTransform("none"),
 	)
 	rule(".doc-form button, .card-step-active button",
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 
 	// Both branches use the same tracks. The empty third Smart+ track is
@@ -39,13 +39,13 @@ func registerIMV7() {
 		alignSelf("stretch"),
 	)
 	rule(".doc-type-tile .dt-title, .doc-branch-title",
-		fontSize("var(--fs-figure)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("normal"),
 	)
 	rule(".doc-type-tile .dt-desc",
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		lineHeight("1.4"),
 		display("-webkit-box"),
 		prop("-webkit-box-orient", "vertical"),
@@ -53,16 +53,16 @@ func registerIMV7() {
 		overflow("hidden"),
 	)
 	rule(".doc-branch-sub, .doc-form-desc",
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(".doc-form-h",
-		fontSize("var(--fs-title)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".doc-picker .tier-chip, .doc-form .tier-chip",
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		letterSpacing("normal"),
 		textTransform("none"),
 	)
@@ -74,18 +74,18 @@ func registerIMV7() {
 		background("transparent"),
 		border("1px solid var(--tier-smartplus)"),
 		boxShadow("none"),
-		fontSize("var(--fs-body)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".doc-form .btn-plus::before, [data-testid='suggest-categories-ai']::before",
 		content("\"Smart+\""),
-		fontSize("var(--fs-meta)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		marginRight("0.25rem"),
 	)
 	rule(".doc-form .btn-plus .key-gate-mark, [data-testid='suggest-categories-ai'] .key-gate-mark",
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--tier-smartplus)"),
 	)
 	rule(".doc-form .btn-plus:hover:not(:disabled), [data-testid='suggest-categories-ai']:hover:not(:disabled)",
@@ -95,12 +95,12 @@ func registerIMV7() {
 	)
 	rule(".doc-form .notice.notice-warn",
 		color("var(--text)"),
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(".doc-form .notice.notice-warn a",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		textDecoration("underline"),
 		textUnderlineOffset("2px"),
 	)
@@ -112,17 +112,17 @@ func registerIMV7() {
 	)
 	rule(".draft-ledger .row",
 		minHeight("40px"),
-		fontSize("var(--fs-body)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(".draft-ledger .row .amount",
-		fontSize("var(--fs-body)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".draft-ledger .row-meta, .draft-ledger .draft-cat-chip, .draft-ledger .draft-cat-add",
-		fontSize("var(--fs-meta)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 
 	// Tier text is darkened on the light surface and brightened on dark so the

@@ -65,12 +65,12 @@ func registerAnnualGridSurface() {
 		transform("rotate(90deg)"),
 	)
 	rule(".budget-annualgrid-toggle-label, .budget-fold-toggle-label",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".budget-annualgrid-toggle-hint, .budget-fold-toggle-hint",
 		marginLeft("auto"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".budget-annualgrid-year",
@@ -81,8 +81,8 @@ func registerAnnualGridSurface() {
 	rule(".budget-annualgrid-yearlabel",
 		minWidth("3rem"),
 		textAlign("center"),
-		fontWeight("700"),
-		fontSize("0.95rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		color("var(--text)"),
 	)
@@ -101,7 +101,7 @@ func registerAnnualGridSurface() {
 		prop("border-spacing", "0"),
 		width("max-content"),
 		minWidth("100%"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 
@@ -114,8 +114,8 @@ func registerAnnualGridSurface() {
 		padding("0.5rem 0.7rem"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -142,7 +142,7 @@ func registerAnnualGridSurface() {
 		padding("0.4rem 0.75rem"),
 		textAlign("left"),
 		whiteSpace("nowrap"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		borderRight("1px solid var(--border)"),
 		borderBottom("1px solid var(--border-subtle)"),
@@ -184,7 +184,7 @@ func registerAnnualGridSurface() {
 	// --- the Total column + row (divider + emphasis) ------------------------------
 	rule(".budget-annualgrid-th.is-total, .budget-annualgrid-td.is-total",
 		borderLeft("1px solid var(--border)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	// Footer: sticky totals row.
@@ -196,7 +196,7 @@ func registerAnnualGridSurface() {
 		padding("0.5rem 0.7rem"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		borderTop("1px solid var(--border)"),
 	)
@@ -229,13 +229,13 @@ func registerAnnualGridSurface() {
 	)
 	// Actual is the primary figure; plan rides beneath it, smaller and quiet.
 	rule(".budget-annualgrid-actual",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		lineHeight("1.15"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".budget-annualgrid-plan",
-		fontSize("0.72em"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		lineHeight("1.1"),
 		prop("font-variant-numeric", "tabular-nums"),

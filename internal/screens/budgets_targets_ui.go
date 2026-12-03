@@ -77,7 +77,7 @@ func budgetTargetSection(app *appstate.App, d budgetTargetDraft,
 				Options: budgetTargetKindOptions(d.Kind), Selected: d.Kind,
 				OnChange: onKind, AriaLabel: uistate.T("budgets.targetLabel"),
 			})),
-		If(kind == domain.TargetNone, P(css.Class(tw.TextFaint, tw.Text12), uistate.T("budgets.targetHint"))),
+		If(kind == domain.TargetNone, P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("budgets.targetHint"))),
 		If(needsAmount, Div(css.Class("budget-edit-row"),
 			labeledField(uistate.T("budgets.targetAmountLabel"),
 				Input(css.Class("field"), Type("number"), Attr("data-testid", "budget-target-amount"),
@@ -91,7 +91,7 @@ func budgetTargetSection(app *appstate.App, d budgetTargetDraft,
 				Options: budgetGoalOptions(app, d.GoalID), Selected: d.GoalID,
 				OnChange: onGoal, AriaLabel: uistate.T("budgets.targetLinkGoalLabel"),
 			}))),
-		If(isByDate, P(css.Class(tw.TextFaint, tw.Text12), uistate.T("budgets.targetLinkGoalHint"))),
+		If(isByDate, P(css.Class(tw.TextFaint, tw.FontXS), uistate.T("budgets.targetLinkGoalHint"))),
 	)
 }
 
@@ -327,7 +327,7 @@ func budgetQuickFillRow(app *appstate.App, b domain.Budget, status budgeting.Sta
 			pr.FormatDate(win.From), pr.FormatDate(win.To.AddDate(0, 0, -1)))
 	}
 	return Div(css.Class("budget-fill-row"),
-		Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("budgets.fillHeading")),
+		Span(css.Class(tw.TextFaint, tw.FontXS), uistate.T("budgets.fillHeading")),
 		Div(css.Class("budget-fill-chips"),
 			MapKeyed(fills, func(f budgeting.QuickFill) any { return f.Key }, func(f budgeting.QuickFill) ui.Node {
 				return ui.CreateElement(budgetQuickFillChip, budgetQuickFillChipProps{
@@ -340,8 +340,8 @@ func budgetQuickFillRow(app *appstate.App, b domain.Budget, status budgeting.Sta
 				})
 			}),
 		),
-		Span(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "budget-quickfill-explain"), explain),
-		Span(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "budget-quickfill-limit-note"),
+		Span(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "budget-quickfill-explain"), explain),
+		Span(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "budget-quickfill-limit-note"),
 			uistate.T("budgets.fillLimitNote", uistate.T("budgets.fillPriorLimit"))),
 	)
 }

@@ -19,7 +19,7 @@ package styles
 // 100% canonical theme tokens — zero hardcoded hex colors.
 func registerAccountsPolish() {
 	const (
-		serif    = "var(--font-display), Fraunces, Georgia, serif"
+		serif    = fontSerif
 		hair     = "1px solid color-mix(in srgb, var(--border) 68%, transparent)"
 		track    = "color-mix(in srgb, var(--text) 10%, transparent)"
 		gapPanel = "var(--gap-panel)"
@@ -94,8 +94,8 @@ func registerAccountsPolish() {
 	)
 	rule(".acct-hero-eyebrow",
 		margin("0"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.09em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -118,8 +118,8 @@ func registerAccountsPolish() {
 	)
 	rule(".bento-accounts .acct-hero .page-headline-figure",
 		fontFamily(serif),
-		fontSize("clamp(1.65rem, 2.8vw, 2.25rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.02em"),
 		lineHeight("1.1"),
 	)
@@ -166,7 +166,7 @@ func registerAccountsPolish() {
 		flexWrap("wrap"),
 		gap("0.35rem 1.05rem"),
 		margin("0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".acct-liq-item",
@@ -174,7 +174,7 @@ func registerAccountsPolish() {
 		alignItems("center"),
 		gap("0.38rem"),
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".acct-liq-dot",
 		display("inline-block"),
@@ -202,8 +202,8 @@ func registerAccountsPolish() {
 		background("color-mix(in srgb, var(--bg-elev) 74%, var(--bg-card))"),
 	)
 	rule(".acct-hero-kpi-k",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -211,8 +211,8 @@ func registerAccountsPolish() {
 	)
 	rule(".acct-hero-kpi-v",
 		fontFamily(serif),
-		fontSize("clamp(1.2rem, 1.8vw, 1.48rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.15"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -230,7 +230,7 @@ func registerAccountsPolish() {
 		color("var(--danger)"),
 	)
 	rule(".acct-hero-kpi-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
@@ -252,14 +252,14 @@ func registerAccountsPolish() {
 		marginBottom("0.65rem"),
 	)
 	rule(".bento-accounts .contra-title",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		color("var(--danger)"),
 	)
 	rule(".bento-accounts .contra-head .muted",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		padding("0.14rem 0.52rem"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--danger) 14%, transparent)"),
@@ -280,7 +280,7 @@ func registerAccountsPolish() {
 		border(hair),
 		borderLeft("3px solid var(--danger)"),
 		background("var(--bg-card)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".bento-accounts .contra-row.contra-warning",
 		borderLeftColor("var(--warn)"),
@@ -298,8 +298,8 @@ func registerAccountsPolish() {
 		padding("0.12rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--text) 7%, transparent)"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -309,8 +309,8 @@ func registerAccountsPolish() {
 		border("1px solid var(--border)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textDecoration("none"),
 		transition("background 0.12s ease, color 0.12s ease, border-color 0.12s ease"),
 	)
@@ -343,8 +343,8 @@ func registerAccountsPolish() {
 		gap("0.38rem"),
 	)
 	rule(".bento-accounts .acct-sort-ctrl .fctrl-select",
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 
 	// --- Accounts List Card + Crisp Carded Account Rows -------------------------
@@ -495,8 +495,8 @@ func registerAccountsPolish() {
 		alignItems("center"),
 		padding("0.1rem 0.48rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.02em"),
 		whiteSpace("nowrap"),
 		border("1px solid var(--border)"),
@@ -546,33 +546,33 @@ func registerAccountsPolish() {
 		borderRadius("var(--radius-md)"),
 		border(hair),
 		background("var(--bg-card)"),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
 	)
 	rule(".bento-accounts .acct-spec-chip.is-strong",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bento-accounts .acct-spec-chip.is-up, .bento-accounts .acct-spec-chip.is-util-ok",
 		borderColor("color-mix(in srgb, var(--up) 35%, transparent)"),
 		background("color-mix(in srgb, var(--up) 11%, transparent)"),
 		color("var(--up)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bento-accounts .acct-spec-chip.is-util-warn",
 		borderColor("color-mix(in srgb, var(--warn) 38%, transparent)"),
 		background("color-mix(in srgb, var(--warn) 13%, transparent)"),
 		color("var(--warn)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bento-accounts .acct-spec-chip.is-util-danger",
 		borderColor("color-mix(in srgb, var(--danger) 40%, transparent)"),
 		background("color-mix(in srgb, var(--danger) 14%, transparent)"),
 		color("var(--danger)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".acct-util-wrap",
 		display("inline-flex"),
@@ -600,8 +600,8 @@ func registerAccountsPolish() {
 		background("var(--danger)"),
 	)
 	rule(".bento-accounts .acct-row .row-desc",
-		fontSize("var(--type-15)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		lineHeight("1.25"),
 	)
@@ -613,13 +613,13 @@ func registerAccountsPolish() {
 		marginTop("0.14rem"),
 	)
 	rule(".bento-accounts .acct-row .row-meta",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".bento-accounts .acct-row-figure",
 		fontFamily(serif),
-		fontSize("var(--type-17)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 		padding("0.14rem 0.36rem"),
 		borderRadius("var(--radius-sm)"),
@@ -640,8 +640,8 @@ func registerAccountsPolish() {
 		height("34px"),
 		padding("0 0.68rem"),
 		borderRadius("var(--radius-lg)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		flexShrink("0"),
 	)
@@ -689,16 +689,16 @@ func registerAccountsPolish() {
 		background("var(--bg-elev)"),
 	)
 	rule(".bento-accounts .acct-flow-facts .kv-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".bento-accounts .acct-flow-facts .kv-value",
 		fontFamily(serif),
-		fontSize("var(--type-17)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".bento-accounts .acct-panel-chart, .bento-accounts .acct-panel-side",
@@ -735,8 +735,8 @@ func registerAccountsPolish() {
 		background("color-mix(in srgb, var(--bg-card) 48%, transparent)"),
 	)
 	rule(".bento-accounts .acct-recur .disclosure-btn",
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		padding("0.1rem 0"),
 	)
@@ -771,8 +771,8 @@ func registerAccountsPolish() {
 		border(hair),
 		background("color-mix(in srgb, var(--bg-elev) 64%, var(--bg-card))"),
 		fontFamily(serif),
-		fontSize("var(--type-16)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".bento-accounts .acct-services .acct-entity",

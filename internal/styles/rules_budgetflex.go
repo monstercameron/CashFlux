@@ -56,8 +56,8 @@ func registerBudgetFlexSurface() {
 		minWidth("0"),
 	)
 	rule(".bflex-kicker-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.09em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -70,8 +70,8 @@ func registerBudgetFlexSurface() {
 		opacity("0.55"),
 	)
 	rule(".bflex-kicker-period",
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 	)
 	rule(".bflex-classify", flexShrink("0"))
@@ -90,17 +90,17 @@ func registerBudgetFlexSurface() {
 	)
 	// The signature numeral: Fraunces, sized as the one thing the eye lands on.
 	rule(".bflex-num",
-		prop("font-family", "var(--font-display), Fraunces, Georgia, serif"),
-		fontSize("clamp(2.6rem, 6vw, 3.6rem)"),
-		fontWeight("600"),
+		prop("font-family", "var(--font-serif)"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.02em"),
 		lineHeight("1"),
 		prop("font-variant-numeric", "tabular-nums"),
 		color("var(--text)"),
 	)
 	rule(".bflex-word",
-		fontSize("1rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 	)
 	// Over budget flips both figure and word into the danger tone.
@@ -157,8 +157,8 @@ func registerBudgetFlexSurface() {
 		gap("0.5rem 0.9rem"),
 	)
 	rule(".bflex-spent",
-		fontSize("0.9rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -175,8 +175,8 @@ func registerBudgetFlexSurface() {
 		gap("0.4rem"),
 		padding("0.2rem 0.55rem 0.2rem 0.45rem"),
 		borderRadius("var(--radius-sm)"),
-		fontSize("0.75rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bflex-pace-dot",
 		width("0.5rem"),
@@ -200,7 +200,7 @@ func registerBudgetFlexSurface() {
 	)
 	rule(".bflex-pace.is-over .bflex-pace-dot", background("var(--down, #d8716f)"))
 	rule(".bflex-days",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -222,16 +222,16 @@ func registerBudgetFlexSurface() {
 		maxWidth("34rem"),
 	)
 	rule(".bflex-empty-title",
-		prop("font-family", "var(--font-display), Fraunces, Georgia, serif"),
-		fontSize("1.5rem"),
-		fontWeight("600"),
+		prop("font-family", "var(--font-serif)"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 		lineHeight("1.15"),
 		color("var(--text)"),
 		margin("0"),
 	)
 	rule(".bflex-empty-body",
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.5"),
 		color("var(--text-dim)"),
 		margin("0"),
@@ -246,8 +246,8 @@ func registerBudgetFlexSurface() {
 		padding("0.2rem 0"),
 	)
 	rule(".bflex-editor-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -260,7 +260,7 @@ func registerBudgetFlexSurface() {
 	)
 	rule(".bflex-editor-input",
 		maxWidth("14rem"),
-		fontSize("1.1rem"),
+		fontSize("var(--font-size-xl)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 
@@ -288,16 +288,16 @@ func registerBudgetFlexSurface() {
 		borderBottom("1px solid var(--border)"),
 	)
 	rule(".bflex-ledger-title",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 		margin("0"),
 	)
 	rule(".bflex-count",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -307,7 +307,7 @@ func registerBudgetFlexSurface() {
 		flexDirection("column"),
 	)
 	rule(".bflex-ledger-empty",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 		margin("0.35rem 0 0.15rem"),
@@ -332,8 +332,8 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-tick", color("var(--text-faint)"))
 	rule(".bflex-row.is-paid .bflex-tick", color("var(--up, #54b884)"))
 	rule(".bflex-row-name",
-		fontSize("0.9rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
@@ -351,20 +351,20 @@ func registerBudgetFlexSurface() {
 		gap("0.1rem"),
 	)
 	rule(".bflex-row-fig",
-		fontSize("var(--type-14)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".bflex-row-sub",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	// Paid/unpaid badge.
 	rule(".bflex-badge",
-		fontSize("0.64rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),

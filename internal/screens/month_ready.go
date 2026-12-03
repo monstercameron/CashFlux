@@ -168,7 +168,7 @@ func readinessNotes(app *appstate.App, now time.Time, rates currency.Rates, base
 	}
 	rows := make([]ui.Node, 0, len(lines))
 	for _, l := range lines {
-		rows = append(rows, P(css.Class("muted", tw.Text13), Attr("data-testid", "month-ready-note"), l))
+		rows = append(rows, P(css.Class("muted", tw.FontSM), Attr("data-testid", "month-ready-note"), l))
 	}
 	return Div(css.Class(tw.Mb2), Attr("data-testid", "month-ready"), rows)
 }

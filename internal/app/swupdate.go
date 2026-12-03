@@ -437,9 +437,9 @@ func swBannerButton(doc js.Value, label, aria string, stale, primary bool, actio
 	button.Call("setAttribute", "aria-label", aria)
 	switch {
 	case primary && stale:
-		button.Set("style", "padding:7px 14px;border:1px solid #725600;border-radius:6px;background:#302400;color:#fff4d6;font:inherit;font-weight:600;cursor:pointer")
+		button.Set("style", "padding:7px 14px;border:1px solid #725600;border-radius:6px;background:#302400;color:#fff4d6;font:inherit;font-weight:var(--font-weight-semibold);cursor:pointer")
 	case primary:
-		button.Set("style", "padding:7px 14px;border:1px solid #7fd0a3;border-radius:6px;background:#2e8b57;color:#fff;font:inherit;font-weight:600;cursor:pointer")
+		button.Set("style", "padding:7px 14px;border:1px solid #7fd0a3;border-radius:6px;background:#2e8b57;color:#fff;font:inherit;font-weight:var(--font-weight-semibold);cursor:pointer")
 	default:
 		button.Set("style", "padding:7px 14px;border:1px solid #356b50;border-radius:6px;background:transparent;color:#7fd0a3;font:inherit;cursor:pointer")
 	}

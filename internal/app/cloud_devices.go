@@ -105,18 +105,18 @@ func cloudDevicesView(p cloudDevicesProps) uic.Node {
 	return uiw.Card(uiw.CardProps{
 		TestID: "cloud-devices",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("devices.title")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("devices.title")),
 			countBadge,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			If(p.Phase == cloudDevicesLoading, P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), uistate.T("devices.loading"))),
+			If(p.Phase == cloudDevicesLoading, P(css.Class(tw.FontMD, tw.TextDim), Attr("role", "status"), uistate.T("devices.loading"))),
 			If(p.Phase == cloudDevicesFailed, uiw.Callout(uiw.CalloutProps{
 				Tone:   uiw.CalloutDanger,
 				Live:   uiw.CalloutLiveAlert,
 				Body:   Span(uistate.T("cloud1.devicesFailed")),
 				Action: uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.retry"), TestID: "cloud-devices-retry", OnClick: p.OnRetry}),
 			})),
-			If(p.Phase == cloudDevicesReady && len(p.Devices) == 0, P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.noDevices"))),
+			If(p.Phase == cloudDevicesReady && len(p.Devices) == 0, P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.noDevices"))),
 			If(len(p.Devices) > 0, Ul(css.Class("setting-rows"), MapKeyed(p.Devices, func(d backendrpc.DeviceSession) any { return d.FamilyID }, func(d backendrpc.DeviceSession) uic.Node {
 				return uic.CreateElement(cloudDeviceView, cloudDeviceProps{Device: d, OnRevoke: p.OnRevoke})
 			}))),

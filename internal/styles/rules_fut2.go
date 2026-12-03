@@ -38,7 +38,7 @@ func registerFUT2() {
 		prop("border", "1px dashed var(--border)"),
 		prop("border-radius", "999px"),
 		prop("color", "var(--text)"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".txn-scheduled-menu",
 		prop("position", "relative"),

@@ -57,7 +57,7 @@ func docTypeTile(testid string, onClick ui.Handler, ic ui.Node, title, desc stri
 		Span(ClassStr(iconCls), Attr("aria-hidden", "true"), ic),
 		Div(css.Class(importStack), Style(map[string]string{"gap": "6px"}),
 			Div(Style(map[string]string{"display": "flex", "align-items": "center", "gap": "8px", "flex-wrap": "wrap"}),
-				Span(Style(map[string]string{"font-weight": "600"}), title), Span(ClassStr(chipCls), uistate.T(tier))),
+				Span(Style(map[string]string{"font-weight": "var(--font-weight-semibold)"}), title), Span(ClassStr(chipCls), uistate.T(tier))),
 			Span(css.Class(importMuted), desc)),
 	)
 }

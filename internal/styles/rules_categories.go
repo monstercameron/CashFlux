@@ -32,10 +32,10 @@ func registerCategoriesSurface() {
 		prop("flex-shrink", "0"),
 	)
 	rule(".cat-figure .amount",
-		prop("font-size", "0.95rem"),
+		prop("font-size", "var(--font-size-lg)"),
 	)
 	rule(".cat-figure-sub",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("white-space", "nowrap"),
@@ -50,7 +50,7 @@ func registerCategoriesSurface() {
 		prop("border", "1px solid var(--border)"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("padding", "0 0.45rem"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
 		prop("color", "var(--text-dim)"),

@@ -7,15 +7,15 @@ func registerUXT6() {
 	rule(".rvs-intro", marginBottom("1.1rem"))
 	rule(".rvs-intro-title",
 		margin("0 0 .25rem"),
-		fontFamily("var(--font-sans), sans-serif"),
-		fontSize("var(--type-17)"),
-		fontWeight("600"),
+		fontFamily("var(--font-sans)"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.25"),
 	)
 	rule(".rvs-intro-count",
 		margin("0"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.4"),
 	)
 	rule(".rvs-dot.is-look, .rvs-tier.is-look .rvs-tier-mark",

@@ -7,7 +7,7 @@ func registerTV8J() {
 	rule(".rail-section",
 		textTransform("none"),
 		letterSpacing("normal"),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 }

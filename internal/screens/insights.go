@@ -1898,7 +1898,7 @@ func Insights() ui.Node {
 			label = uistate.T("insights.usingBackend")
 			action = uistate.T("insights.useOpenAI")
 		}
-		backendToggle = Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mb2, tw.Text12, tw.TextFaint),
+		backendToggle = Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mb2, tw.FontXS, tw.TextFaint),
 			Span(label),
 			Button(css.Class(tw.Underline, tw.HoverOpacity100), Type("button"), OnClick(toggleAIProxy), action),
 		)
@@ -1975,7 +1975,7 @@ func Insights() ui.Node {
 				recent = recent[:3]
 			}
 			recentBlock = Div(css.Class("asst-recent", tw.Mt1), Attr("data-testid", "assistant-recent-convos"),
-				Span(css.Class("asst-recent-label", tw.Text12, tw.FontSemibold, tw.TextFaint), uistate.T("detail5.recentLabel")),
+				Span(css.Class("asst-recent-label", tw.FontXS, tw.FontSemibold, tw.TextFaint), uistate.T("detail5.recentLabel")),
 				Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.Mt1),
 					MapKeyed(recent,
 						func(c domain.Conversation) any { return c.ID },
@@ -2111,7 +2111,7 @@ func Insights() ui.Node {
 				OnSave:  savePrompt,
 				OnClose: closePrompt,
 				Back: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
-					P(css.Class("muted", tw.Text13), uistate.T("insights.promptHint")),
+					P(css.Class("muted", tw.FontSM), uistate.T("insights.promptHint")),
 					Textarea(css.Class("field field-wide"), Attr("rows", "12"), Attr("aria-label", uistate.T("insights.promptTitle")), OnInput(onPromptInput), promptDraft.Get()),
 					Button(css.Class("btn", tw.SelfStart), Type("button"), OnClick(resetPrompt), uistate.T("insights.promptReset")),
 				),
@@ -2271,7 +2271,7 @@ func ConversationPill(p convPillProps) ui.Node {
 		}
 	}))
 
-	cls := "conv-pill " + tw.Fold(tw.InlineFlex, tw.ItemsCenter, tw.Gap15, tw.RoundedFull, tw.Px3, tw.Py1, tw.Text12, tw.Border) + " "
+	cls := "conv-pill " + tw.Fold(tw.InlineFlex, tw.ItemsCenter, tw.Gap15, tw.RoundedFull, tw.Px3, tw.Py1, tw.FontXS, tw.Border) + " "
 	if p.Active {
 		cls += tw.Fold(tw.BgSky15, tw.BorderSky40)
 	} else {
@@ -2632,7 +2632,7 @@ func UserBubble(p userBubbleProps) ui.Node {
 
 	actBtn := tw.Fold(tw.TextFaint, tw.Opacity70, tw.HoverOpacity100, tw.InlineFlex, tw.ItemsCenter)
 	return Div(css.Class("group", tw.Flex, tw.FlexCol, tw.ItemsEnd),
-		Div(css.Class("asst-msg-user", tw.MaxW85, tw.Text14, tw.WhitespacePreWrap), p.Text),
+		Div(css.Class("asst-msg-user", tw.MaxW85, tw.FontMD, tw.WhitespacePreWrap), p.Text),
 		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1, tw.Opacity0, tw.GroupHoverOpacity100, tw.GroupFocusWithinOpacity100, tw.MotionSafeTransitionOpacity),
 			If(p.OnEdit != nil, Button(ClassStr(actBtn), Type("button"), Attr("data-testid", "assistant-edit-msg"),
 				Title(uistate.T("insights.editMsg")), Attr("aria-label", uistate.T("insights.editMsg")), OnClick(startEdit),
@@ -2703,7 +2703,7 @@ func StreamingBubble(p streamingBubbleProps) ui.Node {
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.ItemsStart),
 		Div(css.Class("chat-row-agent"),
 			Div(css.Class("chat-avatar"), Attr("aria-hidden", "true"), "✦"),
-			Div(css.Class("insights-answer asst-streaming", tw.Text14),
+			Div(css.Class("insights-answer asst-streaming", tw.FontMD),
 				Attr("data-testid", "assistant-streaming"),
 				Attr("aria-live", "polite"), Attr("aria-busy", "true"),
 				p.Text,
@@ -2825,24 +2825,24 @@ func AssistantBubble(p asstBubbleProps) ui.Node {
 			// say the honest total rather than invent a $0.00.
 			txt = uistate.T("insights.replyUsageTotalNA", ai.FormatTokens(p.Usage.TotalTokens))
 		}
-		note = P(css.Class(tw.TextFaint, tw.Text11, tw.Mt2), txt)
+		note = P(css.Class(tw.TextFaint, tw.FontXS, tw.Mt2), txt)
 	}
 	actBtn := tw.Fold(tw.TextFaint, tw.Opacity70, tw.HoverOpacity100, tw.InlineFlex, tw.ItemsCenter)
 	return Div(css.Class("group", tw.Flex, tw.FlexCol, tw.ItemsStart),
 		Div(css.Class("chat-row-agent"),
 			Div(css.Class("chat-avatar"), Attr("aria-hidden", "true"), "✦"),
 			// marked fills this element via the effect above.
-			Div(Attr("id", mdID), css.Class("md insights-answer chat-agent-body", tw.Text14)),
+			Div(Attr("id", mdID), css.Class("md insights-answer chat-agent-body", tw.FontMD)),
 		),
 		// Actions sit UNDER the bubble, revealed when the bubble is hovered/focused.
 		Div(ClassStr(asstActionRowClass(p.Feedback)),
 			IfElse(copied.Get(),
-				Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("insights.copied")),
+				Span(css.Class(tw.TextFaint, tw.FontXS), uistate.T("insights.copied")),
 				Button(ClassStr(actBtn), Type("button"), Title(uistate.T("insights.copy")), Attr("aria-label", uistate.T("insights.copy")), OnClick(copyEvt), uiw.Icon(icon.Copy, css.Class(tw.W4, tw.H4))),
 			),
 			IfElse(pinned.Get(),
-				Span(css.Class(tw.TextFaint, tw.Text12), uistate.T("insights.pinnedConfirm")),
-				Button(ClassStr(actBtn+" "+tw.Fold(tw.Gap1, tw.Text12)), Type("button"), Title(uistate.T("insights.pinTitle")), OnClick(pin), uistate.T("insights.pin")),
+				Span(css.Class(tw.TextFaint, tw.FontXS), uistate.T("insights.pinnedConfirm")),
+				Button(ClassStr(actBtn+" "+tw.Fold(tw.Gap1, tw.FontXS)), Type("button"), Title(uistate.T("insights.pinTitle")), OnClick(pin), uistate.T("insights.pin")),
 			),
 			If(p.OnRetry != nil, Button(ClassStr(actBtn), Type("button"), Title(uistate.T("insights.retry")), Attr("aria-label", uistate.T("insights.retry")), OnClick(retryEvt), uiw.Icon(icon.Refresh, css.Class(tw.W4, tw.H4)))),
 			// The verdict buttons stay visible once one is given: a rating that
@@ -3350,7 +3350,7 @@ func PinnedInsightRow(props pinnedInsightRowProps) ui.Node {
 	ui.UseLayoutEffect(func() func() { renderMarkdown(mdID, p.Text); return nil })
 
 	long := len([]rune(p.Text)) > 140 || strings.Contains(p.Text, "\n")
-	descClass := "insights-answer " + tw.Fold(tw.Text135)
+	descClass := "insights-answer " + tw.Fold(tw.FontSM)
 	if long && !expanded.Get() {
 		descClass += " line-clamp-3"
 	}
@@ -3361,7 +3361,7 @@ func PinnedInsightRow(props pinnedInsightRowProps) ui.Node {
 	return Div(css.Class("row"),
 		Div(css.Class("row-main"),
 			Div(Attr("id", mdID), ClassStr(descClass)),
-			If(long, Button(css.Class("btn-link", tw.Text11, tw.Mt1, tw.SelfStart), Type("button"), OnClick(toggle), moreLabel)),
+			If(long, Button(css.Class("btn-link", tw.FontXS, tw.Mt1, tw.SelfStart), Type("button"), OnClick(toggle), moreLabel)),
 			// C235: attribute pinned insights as AI-generated and show a prefs-formatted save date.
 			Span(css.Class("row-meta"), uistate.T("insights.pinnedAttribution", uistate.LoadPrefs().FormatDate(p.CreatedAt))),
 		),
@@ -3496,13 +3496,13 @@ func exampleConversationsNode() ui.Node {
 		rows = append(rows,
 			// User bubble: right-aligned via MlAuto, sky tint — mirrors the real chat.
 			Div(css.Class(tw.Flex, tw.JustifyStart, tw.Mb2),
-				Div(css.Class("asst-msg-user", tw.MaxW85, tw.Text13, tw.WhitespacePreWrap, tw.MlAuto), p.q),
+				Div(css.Class("asst-msg-user", tw.MaxW85, tw.FontSM, tw.WhitespacePreWrap, tw.MlAuto), p.q),
 			),
 			// Assistant bubble: left-aligned, neutral tint — mirrors the real chat.
 			Div(css.Class(tw.Flex, tw.JustifyStart, tw.Mb2),
 				Div(css.Class("chat-row-agent", tw.MaxW85),
 					Div(css.Class("chat-avatar"), Attr("aria-hidden", "true"), "✦"),
-					Div(css.Class("chat-agent-body", tw.Text13), p.a),
+					Div(css.Class("chat-agent-body", tw.FontSM), p.a),
 				),
 			),
 		)
@@ -3512,9 +3512,9 @@ func exampleConversationsNode() ui.Node {
 	// keyless first-run read scripted answers as their own figures.
 	return Div(css.Class("asst-examples", tw.Mt3, tw.Mb2), Attr("data-testid", "assistant-examples"),
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mb2),
-			Span(css.Class(tw.Text12, tw.FontSemibold, tw.TextFaint), uistate.T("insights.examplesLabel")),
-			Span(css.Class(tw.Text11, tw.TextFaint), "·"),
-			Span(css.Class(tw.Text12, tw.TextFaint), uistate.T("insights.examplesHint")),
+			Span(css.Class(tw.FontXS, tw.FontSemibold, tw.TextFaint), uistate.T("insights.examplesLabel")),
+			Span(css.Class(tw.FontXS, tw.TextFaint), "·"),
+			Span(css.Class(tw.FontXS, tw.TextFaint), uistate.T("insights.examplesHint")),
 		),
 		Div(rows...),
 		// (The add-a-key CTA lives once, in the agent intro — repeating it here
@@ -3556,8 +3556,8 @@ func SmartAnomalyInsightRow(p smartAnomalyInsightRowProps) ui.Node {
 			// after an amount's period ("about $20.…" reads as four dots) and there
 			// is no room to widen the rail — hover/long-press reveals the whole
 			// finding instead (UI/UX tasks #37/#38).
-			Span(css.Class(tw.Text14, tw.FontMedium, tw.Truncate), Title(p.Insight.Title), p.Insight.Title),
-			Span(css.Class("muted", tw.Text13, tw.Truncate), Title(p.Insight.Detail), p.Insight.Detail),
+			Span(css.Class(tw.FontMD, tw.FontMedium, tw.Truncate), Title(p.Insight.Title), p.Insight.Title),
+			Span(css.Class("muted", tw.FontSM, tw.Truncate), Title(p.Insight.Detail), p.Insight.Detail),
 			confidenceChip(p.Insight),
 			Div(css.Class("insight-row-actions"),
 				// QA CF-22: every row's actions shared one accessible name ("Go to the
@@ -3703,7 +3703,7 @@ func SmartAnomalyGroupRow(p smartAnomalyGroupRowProps) ui.Node {
 		Div(css.Class("insight-row insight-row-flagged"),
 			Span(ClassStr("insight-dot text-down"), uiw.Icon(icon.AlertTriangle, css.Class(tw.W4, tw.H4))),
 			Div(css.Class(tw.Flex, tw.FlexCol, tw.MinW0, tw.WFull),
-				Span(css.Class(tw.Text14, tw.FontMedium, tw.Truncate), Title(p.Heading), p.Heading),
+				Span(css.Class(tw.FontMD, tw.FontMedium, tw.Truncate), Title(p.Heading), p.Heading),
 				Div(actions...),
 			),
 		),
@@ -4231,7 +4231,7 @@ func insightsMerchantRow(props insightsMerchantRowProps) ui.Node {
 		Span(css.Class("insight-merchant-name", tw.Flex1, tw.TextLeft, tw.Truncate), m.Name),
 		Span(css.Class("insight-merchant-amount", tw.TextRight),
 			Span(css.Class(tw.FontMedium), amtStr),
-			Span(css.Class("muted", tw.Text12, tw.Ml1), txLabel),
+			Span(css.Class("muted", tw.FontXS, tw.Ml1), txLabel),
 		),
 		insightSourceCue(),
 	)
@@ -4289,7 +4289,7 @@ func AffordResultBubble(p affordResultBubbleProps) ui.Node {
 	actBtn := tw.Fold(tw.TextFaint, tw.Opacity70, tw.HoverOpacity100, tw.InlineFlex, tw.ItemsCenter)
 	return Div(Attr("data-cf", "afford-result"), css.Class("group", tw.Flex, tw.FlexCol, tw.ItemsStart),
 		Div(css.Class(tw.MaxW85, tw.Rounded2xl, tw.Px35, tw.Py25, tw.Border, "border-sky-200 bg-sky-50"),
-			Div(Attr("id", mdID), css.Class("md insights-answer", tw.Text14)),
+			Div(Attr("id", mdID), css.Class("md insights-answer", tw.FontMD)),
 		),
 		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1, tw.Opacity0, tw.GroupHoverOpacity100, tw.GroupFocusWithinOpacity100, tw.MotionSafeTransitionOpacity),
 			Button(ClassStr(actBtn), Type("button"), Title(uistate.T("insights.deleteMsg")), Attr("aria-label", uistate.T("insights.deleteMsg")), OnClick(del), uiw.Icon(icon.Close, css.Class(tw.W4, tw.H4))),

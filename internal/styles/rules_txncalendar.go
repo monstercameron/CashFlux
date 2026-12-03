@@ -51,7 +51,7 @@ func registerTxnCalendar() {
 		alignItems("baseline"),
 		justifyContent("space-between"),
 		gap("0.75rem"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-cal-preview-label",
 		minWidth("0"),
@@ -60,7 +60,7 @@ func registerTxnCalendar() {
 		whiteSpace("nowrap"),
 	)
 	rule(".txn-cal-preview-amount",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
 	)
@@ -69,7 +69,7 @@ func registerTxnCalendar() {
 		alignItems("center"),
 		gap("0.5rem"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".txn-cal",
 		prop("display", "flex"),
@@ -86,13 +86,13 @@ func registerTxnCalendar() {
 	rule(".txn-cal-scroll-hint",
 		prop("display", "none"),
 		prop("color", "var(--muted)"),
-		prop("font-size", "var(--fs-meta)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-align", "right"),
 	)
 	rawBlock(`@container (max-width: 960px){.txn-cal-scroll-hint{display:inline}}`)
 	rule(".txn-cal-month",
-		prop("font-weight", "600"),
-		prop("font-size", "var(--fs-body)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("min-width", "10rem"),
 		prop("text-align", "center"),
 	)
@@ -116,8 +116,8 @@ func registerTxnCalendar() {
 		prop("margin-top", ".5rem"),
 	)
 	rule(".txn-cal-week-head .cal-head",
-		prop("font-size", "var(--fs-meta)"),
-		prop("font-weight", "500"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("color", "var(--muted)"),
 		prop("text-transform", "none"),
 	)
@@ -136,23 +136,23 @@ func registerTxnCalendar() {
 		prop("background", "var(--bg-card)"),
 	)
 	rule(".txn-cal-week-spent, .txn-cal-week-income, .txn-cal-week-count",
-		prop("font-size", "var(--fs-body)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".txn-cal-week-count",
-		prop("font-size", "var(--fs-meta)"),
-		prop("font-weight", "500"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("color", "var(--muted)"),
 	)
 	rule(".txn-cal-week-spent",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".txn-cal-week-income",
-		prop("font-weight", "500"),
+		prop("font-weight", "var(--font-weight-medium)"),
 	)
 	// Day cells are buttons: reset the button chrome so they read as calendar cells,
 	// keep them keyboard-focusable, and give a clear focus ring.
@@ -210,8 +210,8 @@ func registerTxnCalendar() {
 		prop("background", "var(--accent)"),
 	)
 	rule(".txn-cal-net",
-		prop("font-size", "var(--fs-body)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-md)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
@@ -246,8 +246,8 @@ func registerTxnCalendar() {
 	// Ghost: a dimmed recurring label projected onto its due date; no interaction.
 	rule(".txn-cal-ghost",
 		prop("display", "block"),
-		prop("font-size", "var(--fs-meta)"),
-		prop("font-weight", "500"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("line-height", "1.25"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
@@ -268,8 +268,8 @@ func registerTxnCalendar() {
 	)
 	rule(".txn-cal-more-due",
 		prop("display", "block"),
-		prop("font-size", "var(--fs-meta)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--accent)"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
@@ -278,13 +278,13 @@ func registerTxnCalendar() {
 	rule(".txn-cal-overflow",
 		prop("border-top", "1px solid var(--border)"),
 		prop("padding-top", "0.5rem"),
-		prop("font-size", "var(--fs-meta)"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".txn-cal-overflow summary",
 		prop("width", "fit-content"),
 		prop("cursor", "pointer"),
 		prop("color", "var(--accent)"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".txn-cal-overflow summary:focus-visible",
 		prop("outline", "2px solid var(--accent)"),

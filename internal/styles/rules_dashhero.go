@@ -14,7 +14,7 @@ func registerDashHeroSurface() {
 	// The greeting is a warm touch, not the headline. Shrink it and tighten the gap so
 	// the net-worth figure — the number the user opened the app for — sits higher.
 	rule(".home-hero-greeting",
-		fontSize("1.4rem"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".home-hero-top",
 		marginBottom("0.5rem"),

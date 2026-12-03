@@ -54,8 +54,8 @@ func registerRailPin() {
 	rule(".rail-sec-head",
 		padding("0.35rem 0.75rem 0.25rem"),
 		color("var(--text-faint)"),
-		fontSize("0.6875rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 	)
@@ -68,7 +68,7 @@ func registerRailPin() {
 	rule(".rail-pinned-empty",
 		padding("0.25rem 0.75rem 0.6rem"),
 		color("var(--text-faint)"),
-		fontSize("0.78rem"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.45"),
 	)
 	// The collapsed rail is an icon strip: section headings and the empty-state
@@ -92,20 +92,20 @@ func registerRailPin() {
 	)
 	rule(".rail-swap-q",
 		color("var(--text)"),
-		fontSize("0.8125rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.35"),
 	)
 	rule(".rail-swap-hint",
 		marginTop("0.15rem"),
 		color("var(--text-dim)"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 	)
 	rule(".rail-swap-cancel",
 		marginTop("0.4rem"),
 		color("var(--text-dim)"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		textDecoration("underline"),
 		cursor("pointer"),
 	)
@@ -138,7 +138,7 @@ func registerWsIdentity() {
 		display("block"),
 		marginTop("0.15rem"),
 		color("var(--text-faint)"),
-		fontSize("0.6875rem"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.3"),
 		whiteSpace("nowrap"),
 		overflow("hidden"),
@@ -150,7 +150,7 @@ func registerWsIdentity() {
 		gap("0.35rem"),
 		padding("0.25rem 0.5rem"),
 		color("var(--text-faint)"),
-		fontSize("0.6875rem"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 	)
 	rule(".ws-menu-meta",
@@ -159,7 +159,7 @@ func registerWsIdentity() {
 		justifyContent("space-between"),
 		gap("0.5rem"),
 		padding("0.35rem 0.5rem 0.15rem"),
-		fontSize("0.6875rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	// The collapsed rail shows an icon-only trigger, so the second line has no room.

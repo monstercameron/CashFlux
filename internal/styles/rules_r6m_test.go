@@ -16,7 +16,7 @@ func TestR6MFlattensTransactionRowHeadingsAndKeepsDeleteDivider(t *testing.T) {
 		".txn-row-menu .add-menu-section{display:none;}",
 		".txn-row-menu .add-menu-section:has(+ .add-item.danger){display:block;",
 		"border-top:1px solid var(--border);",
-		"font-size:0;line-height:0;",
+		"height:0;overflow:hidden;line-height:0;",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("R6M menu CSS missing %q", want)

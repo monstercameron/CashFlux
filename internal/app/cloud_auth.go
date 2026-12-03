@@ -129,8 +129,8 @@ func cloudSignInView(p cloudSignInProps) uic.Node {
 	activation := password && !d.RegistrationOpen
 	oauth := c.Segment == "commercial" || (c.Phase == discoveryOK && len(d.AuthProviders) > 0)
 	return Section(css.Class(tw.Flex, tw.FlexCol, tw.Gap3), Attr("data-testid", "cloud-setup-signin"),
-		H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.step.signin")),
-		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.signInHint")),
+		H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("cloud1.step.signin")),
+		P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.signInHint")),
 		uic.CreateElement(cloudConnectionFeedback, cloudFeedbackProps{Phase: c.Phase, Error: c.Error}),
 		If(c.Phase != discoveryOK, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.test"), TestID: "cloud-signin-test-connection", OnClick: c.Test, Disabled: c.Phase == discoveryChecking})),
 		If(password, uic.CreateElement(PasswordAuthCard, PasswordAuthCardProps{AllowRegistration: d.RegistrationOpen, InitiallyExpanded: true})),
@@ -140,7 +140,7 @@ func cloudSignInView(p cloudSignInProps) uic.Node {
 			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.signInGitHub"), TestID: "sync-oauth-github", OnClick: p.Auth.GitHub, Disabled: !p.Protected || !cloudProviderEnabled(c, "github")}),
 		)),
 		If(oauth && !p.Protected, Fragment(
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.oauthProtection")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.oauthProtection")),
 			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.protectAction"), TestID: "cloud-oauth-protect", OnClick: p.OnProtect}),
 		)),
 		uic.CreateElement(cloudDisclosure, cloudDisclosureProps{Title: uistate.T("cloud1.moreSignIn"), TestID: "sync-advanced-token-toggle", Body: Fragment(
@@ -178,8 +178,8 @@ func cloudAccountView(p cloudAccountProps) uic.Node {
 	}
 	return uiw.Card(uiw.CardProps{
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.account")),
-			If(p.Server != "", Span(css.Class(tw.Text12, tw.TextDim), p.Server)),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("cloud1.account")),
+			If(p.Server != "", Span(css.Class(tw.FontXS, tw.TextDim), p.Server)),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 			uiw.SettingList(

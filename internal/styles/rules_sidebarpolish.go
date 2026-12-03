@@ -44,12 +44,12 @@ func registerSidebarPolish() {
 		borderColor("color-mix(in srgb, var(--accent) 38%, var(--border))"),
 	)
 	rule("aside.rail .ws-switch-name",
-		fontSize("0.84rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 	)
 	rule("aside.rail .ws-switch-sub",
-		fontSize("0.72rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule("aside.rail .ws-switch-chev",
@@ -65,8 +65,8 @@ func registerSidebarPolish() {
 		margin("0.15rem 0.7rem 0.35rem"),
 		padding("0.34rem 0.65rem"),
 		borderRadius("var(--radius-md)"),
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		fontVariantNumeric("tabular-nums"),
 		transition("background-color 0.14s ease, border-color 0.14s ease"),
 	)
@@ -94,7 +94,7 @@ func registerSidebarPolish() {
 		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("color-mix(in srgb, var(--bg) 68%, var(--bg-elev))"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		transition("background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease"),
 	)
 	rule("aside.rail .railsearch:hover .railsearch-input",
@@ -114,8 +114,8 @@ func registerSidebarPolish() {
 	)
 	rule("aside.rail .rail-sec-head",
 		padding("0.25rem 0.55rem 0.3rem"),
-		fontSize("0.66rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		color("var(--text-faint)"),
 	)
@@ -145,7 +145,7 @@ func registerSidebarPolish() {
 		gap("0.6rem"),
 		borderRadius("var(--radius-lg)"),
 		background("transparent"),
-		fontSize("0.84rem"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		transition("color 0.14s ease"),
 	)
@@ -156,14 +156,14 @@ func registerSidebarPolish() {
 	rule("aside.rail .nav-row > a.nv.active",
 		background("transparent"),
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule("aside.rail .nav-row > a.nv.active > svg",
 		color("var(--accent)"),
 	)
 	// Quiet Alt+1..9 keycaps at rest; gently brighten on row hover/active.
 	rule("aside.rail .nav-alt-hint",
-		fontSize("0.6875rem"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text-faint)"),
 		background("transparent"),
@@ -195,8 +195,8 @@ func registerSidebarPolish() {
 	rule("aside.rail button.rail-subhead.rail-section",
 		padding("0.4rem 0.55rem"),
 		borderRadius("var(--radius-md)"),
-		fontSize("0.78rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		transition("background-color 0.14s ease, color 0.14s ease"),
 	)
@@ -229,7 +229,7 @@ func registerSidebarPolish() {
 		minHeight("2.1rem"),
 		padding("0.35rem 0.55rem"),
 		borderRadius("var(--radius-lg)"),
-		fontSize("0.82rem"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		transition("background-color 0.14s ease, color 0.14s ease"),
 	)

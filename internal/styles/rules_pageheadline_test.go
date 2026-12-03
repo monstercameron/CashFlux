@@ -12,8 +12,8 @@ func TestPageHeadlineSharedStyles(t *testing.T) {
 	registerPageHeadline()
 	css := Build()
 	for _, want := range []string{
-		".page-headline-figure{font-size:var(--fs-figure);font-weight:600;",
-		".page-headline-aside{font-size:var(--fs-meta);font-weight:400;",
+		".page-headline-figure{font-size:var(--font-size-2xl);font-weight:var(--font-weight-semibold);",
+		".page-headline-aside{font-size:var(--font-size-xs);font-weight:var(--font-weight-regular);",
 		".page-headline-secondary{display:inline-flex;",
 		".page-headline .cf-bar-pace{position:absolute;",
 		".page-headline-attention:empty{display:none;}",

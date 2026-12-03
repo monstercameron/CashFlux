@@ -23,7 +23,7 @@ func registerAssistantSurface() {
 		prop("padding", "0.25rem 0.25rem 0.5rem"),
 	)
 	rule(".asst-intro-title",
-		prop("font-size", "1.35rem"),
+		prop("font-size", "var(--font-size-xl)"),
 		prop("line-height", "1.25"),
 		prop("margin-bottom", "0.4rem"),
 	)
@@ -32,7 +32,7 @@ func registerAssistantSurface() {
 		prop("gap", "0.6rem"),
 		prop("align-items", "flex-start"),
 		prop("margin", "0.45rem 0"),
-		prop("font-size", "0.9rem"),
+		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".asst-intro-cap .rec-tag",
 		prop("flex", "0 0 auto"),
@@ -48,7 +48,7 @@ func registerAssistantSurface() {
 		prop("padding", "0.6rem 0.8rem"),
 		prop("border", "1px solid var(--border)"),
 		prop("border-radius", "0.75rem"),
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".asst-key-callout .btn",
 		prop("flex", "0 0 auto"),
@@ -103,7 +103,7 @@ func registerAssistantSurface() {
 		prop("border-radius", "50%"),
 		prop("border", "1px solid var(--up)"),
 		prop("color", "var(--up)"),
-		prop("font-size", "0.95rem"),
+		prop("font-size", "var(--font-size-lg)"),
 	)
 
 	// ── Message treatments ──────────────────────────────────────────────────────
@@ -136,7 +136,7 @@ func registerAssistantSurface() {
 		prop("border", "none"),
 		prop("box-shadow", "none"),
 		prop("outline", "none"),
-		prop("font-size", "0.95rem"),
+		prop("font-size", "var(--font-size-lg)"),
 	)
 	// Attached flag-context bubbles sit above the composer — a labelled row of
 	// removable chips that read as "carried context", visually distinct from the
@@ -149,8 +149,8 @@ func registerAssistantSurface() {
 		prop("margin-bottom", "0.5rem"),
 	)
 	rule(".asst-ctx-lead",
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		prop("margin-right", "0.1rem"),
@@ -162,7 +162,7 @@ func registerAssistantSurface() {
 		prop("max-width", "100%"),
 		prop("padding", "0.28rem 0.35rem 0.28rem 0.6rem"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.2"),
 		prop("color", "var(--text)"),
 		prop("background", "color-mix(in srgb, var(--accent) 12%, var(--bg-elev))"),
@@ -177,7 +177,7 @@ func registerAssistantSurface() {
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
 		prop("max-width", "22rem"),
-		prop("font-weight", "500"),
+		prop("font-weight", "var(--font-weight-medium)"),
 	)
 	rule(".asst-ctx-x",
 		prop("display", "inline-flex"),
@@ -211,8 +211,8 @@ func registerAssistantSurface() {
 		prop("gap", "0.32rem"),
 		prop("padding", "0.32rem 0.72rem"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "500"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("color", "var(--text)"),
 		prop("background", "var(--bg-elev)"),
 		prop("border", "1px solid var(--border)"),
@@ -239,7 +239,7 @@ func registerAssistantSurface() {
 	rule(".asst-keystrip-wrap .callout",
 		prop("align-items", "center"),
 		prop("padding", "0.45rem 0.75rem"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".asst-keystrip",
 		prop("display", "flex"),
@@ -318,7 +318,7 @@ func registerAssistantSurface() {
 		prop("justify-content", "center"),
 		prop("border-radius", "7px"),
 		prop("color", "var(--accent)"),
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("margin-top", "0.1rem"),
 		prop("background", "color-mix(in srgb, var(--accent) 15%, transparent)"),
 	)
@@ -354,7 +354,7 @@ func registerAssistantSurface() {
 	)
 	rule(".chat-dock-hint",
 		prop("margin", "0.4rem 0.2rem 0"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("letter-spacing", "0.02em"),
 	)
 	rule(".chat-send",
@@ -410,7 +410,7 @@ func registerAssistantSurface() {
 	)
 	// The intro hero scales up inside the console canvas.
 	rule(".chat-measure .asst-intro-title",
-		prop("font-size", "1.9rem"),
+		prop("font-size", "var(--font-size-hero)"),
 	)
 
 	// ── Ask workspace layout: Settings-aligned StatusHero above a spacious
@@ -456,7 +456,7 @@ func registerAssistantSurface() {
 	)
 	rule(".ask-cap-body",
 		prop("margin", "0"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.45"),
 		prop("color", "var(--text-dim)"),
 	)
@@ -473,8 +473,8 @@ func registerAssistantSurface() {
 		prop("display", "flex"),
 	)
 	rule(".ask-aside-title",
-		prop("font-size", "var(--type-15)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-lg)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
 	)
 	rule(".ask-note-link-row",
@@ -524,14 +524,14 @@ func registerAssistantSurface() {
 		prop("min-width", "0"),
 	)
 	rule(".ask-title",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "1.5rem"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-2xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "-0.01em"),
 		prop("margin", "0"),
 	)
 	rule(".ask-status",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("letter-spacing", "0.04em"),
 		prop("color", "var(--text)"),
 		prop("opacity", "0.6"),
@@ -580,8 +580,8 @@ func registerAssistantSurface() {
 		prop("max-width", "100%"),
 	)
 	rule(".ask-ctrl-lbl",
-		prop("font-size", "0.62rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.07em"),
 		prop("color", "var(--text-faint)"),
@@ -598,7 +598,7 @@ func registerAssistantSurface() {
 		prop("min-height", "38px"),
 		prop("padding", "0 1.9rem 0 0.7rem"),
 		prop("border-radius", "var(--radius-lg)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("cursor", "pointer"),
 		prop("appearance", "none"),
 		prop("-webkit-appearance", "none"),
@@ -627,8 +627,8 @@ func registerAssistantSurface() {
 		prop("border", "0"),
 		prop("background", "transparent"),
 		prop("color", "var(--text)"),
-		prop("font-size", "var(--type-14)"),
-		prop("font-weight", "500"),
+		prop("font-size", "var(--font-size-md)"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("cursor", "pointer"),
 	)
 	rule(".asst-privacy-btn svg",
@@ -723,8 +723,8 @@ func registerAssistantSurface() {
 		prop("opacity", "0.5"),
 	)
 	rule(".ask-note-count",
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-faint)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -746,8 +746,8 @@ func registerAssistantSurface() {
 		prop("align-items", "center"),
 		prop("gap", "0.25rem"),
 		prop("padding", "0.2rem 0.5rem"),
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("border-radius", "7px"),
 		prop("border", "1px solid var(--border)"),
 		prop("background", "var(--bg-elev)"),
@@ -765,15 +765,15 @@ func registerAssistantSurface() {
 	)
 	// Group label + the dissolved card titles share one serif accent-tick language.
 	rule(".ask-note-label, .ask-aside .card-title",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "0.95rem"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-lg)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("border-left", "3px solid var(--accent)"),
 		prop("padding-left", "0.55rem"),
 		prop("color", "var(--text)"),
 	)
 	rule(".ask-note-link",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--accent)"),
 		prop("white-space", "nowrap"),
 		prop("background", "none"),
@@ -789,7 +789,7 @@ func registerAssistantSurface() {
 		prop("flex-direction", "column"),
 	)
 	rule(".ask-note-hint",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text)"),
 		prop("opacity", "0.5"),
 		prop("margin", "0.45rem 0 0"),
@@ -820,7 +820,7 @@ func registerAssistantSurface() {
 		prop("padding-block", "0.4rem"),
 	)
 	rule(".ask-aside .insights-answer",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.5"),
 	)
 	rule(".ask-aside .insights-answer.line-clamp-3",
@@ -834,7 +834,7 @@ func registerAssistantSurface() {
 		prop("margin", "0"),
 	)
 	rule(".ask-aside .row-meta",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("opacity", "0.55"),
 	)
 	rule(".ask-aside .btn-link",
@@ -866,9 +866,9 @@ func registerKeyGateMark() {
 		prop("align-items", "center"),
 		prop("gap", "0.2rem"),
 		prop("margin-left", "0.4rem"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
-		prop("font-weight", "400"),
+		prop("font-weight", "var(--font-weight-regular)"),
 		prop("white-space", "nowrap"),
 	)
 }
@@ -883,7 +883,7 @@ func registerCapabilitySheet() {
 	)
 	rule(".asst-cap-summary",
 		prop("display", "inline-block"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("cursor", "pointer"),
 		prop("border-bottom", "1px dotted var(--border)"),
@@ -893,7 +893,7 @@ func registerCapabilitySheet() {
 		prop("color", "var(--text)"),
 	)
 	rule(".asst-cap-lead",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0.5rem 0 0.35rem"),
 	)
@@ -906,7 +906,7 @@ func registerCapabilitySheet() {
 		prop("gap", "0.15rem"),
 	)
 	rule(".asst-cap-row",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("padding-left", "0.7rem"),
 		prop("border-left", "2px solid var(--border)"),
@@ -945,7 +945,7 @@ func registerSpotlight() {
 		prop("background", "transparent"),
 		prop("color", "var(--text-faint)"),
 		prop("cursor", "pointer"),
-		prop("font-size", "1rem"),
+		prop("font-size", "var(--font-size-lg)"),
 		prop("line-height", "1"),
 		prop("padding", "0 0 0 0.4rem"),
 		prop("pointer-events", "auto"),
@@ -961,7 +961,7 @@ func registerSpotlight() {
 		prop("background", "var(--bg-elev)"),
 		prop("border", "1px solid var(--accent)"),
 		prop("color", "var(--text)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("box-shadow", "0 6px 24px color-mix(in srgb, var(--bg) 60%, transparent)"),
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
@@ -995,15 +995,15 @@ func registerMonthlyReview() {
 		prop("gap", "1rem"),
 	)
 	rule(".mrev-eyebrow",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		prop("color", "var(--text-faint)"),
 		prop("margin", "0 0 0.2rem"),
 	)
 	rule(".mrev-title",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "1.2rem"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-xl)"),
 		prop("line-height", "1.2"),
 		prop("margin", "0"),
 	)
@@ -1019,7 +1019,7 @@ func registerMonthlyReview() {
 		prop("color", "var(--text)"),
 	)
 	rule(".mrev-body",
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("line-height", "1.5"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0.6rem 0 0"),
@@ -1028,7 +1028,7 @@ func registerMonthlyReview() {
 		prop("margin", "0 0 0.4rem"),
 	)
 	rule(".mrev-fine",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 	)
 	rule(".mrev-actions",
@@ -1053,15 +1053,15 @@ func registerSpendMeter() {
 		prop("max-width", "40rem"),
 	)
 	rule(".ai-meter-title",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.03em"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0 0 0.5rem"),
 	)
 	rule(".ai-meter-empty",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0"),
 	)
@@ -1072,18 +1072,18 @@ func registerSpendMeter() {
 		prop("gap", "0.6rem"),
 	)
 	rule(".ai-meter-figure",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "1.6rem"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-2xl)"),
 		prop("line-height", "1.1"),
 		prop("color", "var(--text)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".ai-meter-sub",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 	)
 	rule(".ai-meter-pace",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0.5rem 0 0"),
 	)
@@ -1092,7 +1092,7 @@ func registerSpendMeter() {
 	)
 	rule(".ai-meter-pace.is-over",
 		prop("color", "var(--down)"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".ai-meter-list",
 		prop("list-style", "none"),
@@ -1108,14 +1108,14 @@ func registerSpendMeter() {
 		prop("align-items", "baseline"),
 		prop("padding", "0.3rem 0"),
 		prop("border-bottom", "1px solid var(--border)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".ai-meter-row:last-child",
 		prop("border-bottom", "none"),
 	)
 	rule(".ai-meter-calls",
 		prop("color", "var(--text-faint)"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".ai-meter-cost",
@@ -1153,7 +1153,7 @@ func registerKeyGate() {
 		prop("max-width", "none"),
 	)
 	rule(".asst-key-lead",
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("line-height", "1.5"),
 		prop("margin", "0"),
 	)
@@ -1169,7 +1169,7 @@ func registerKeyGate() {
 		prop("display", "flex"),
 		prop("gap", "0.55rem"),
 		prop("align-items", "flex-start"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.45"),
 		prop("color", "var(--text-dim)"),
 	)
@@ -1187,7 +1187,7 @@ func registerKeyGate() {
 		prop("gap", "0.55rem"),
 		prop("align-items", "baseline"),
 		prop("margin", "0.35rem 0.15rem 0"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 	)
 	rule(".asst-status-model",
@@ -1249,7 +1249,7 @@ func registerChatPolish() {
 	)
 	rule(".conv-search .field",
 		prop("width", "100%"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("padding-right", "1.8rem"),
 	)
 	rule(".conv-search-clear",
@@ -1274,7 +1274,7 @@ func registerChatPolish() {
 	// The matched line is why the result is a result, so it sits directly under
 	// its pill and clamps to one line rather than reflowing the rail.
 	rule(".conv-hit-excerpt",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 		prop("margin", "0 0 0 0.6rem"),
 		prop("max-width", "100%"),
@@ -1284,7 +1284,7 @@ func registerChatPolish() {
 	)
 	rule(".conv-rename .field",
 		prop("width", "100%"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 	// The edit box replaces the bubble in place, so it keeps the bubble's width
 	// and side rather than jumping to the composer.
@@ -1297,7 +1297,7 @@ func registerChatPolish() {
 	)
 	rule(".asst-msg-edit .field",
 		prop("width", "100%"),
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("resize", "vertical"),
 	)
 	rule(".asst-msg-edit-actions",
@@ -1308,7 +1308,7 @@ func registerChatPolish() {
 	// The consequence of asking again is stated inside the box, at the moment of
 	// deciding — not in a toast after the answers have already gone.
 	rule(".asst-msg-edit-note",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0.45rem 0 0"),
 	)
@@ -1324,7 +1324,7 @@ func registerChatPolish() {
 // moment of choosing rather than after squinting.
 func registerTabJob() {
 	rule(".asst-tab-job",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0.45rem 0 0"),
 		prop("max-width", "44rem"),
@@ -1344,7 +1344,7 @@ func registerConfidenceChip() {
 		prop("padding", "0.05rem 0.4rem"),
 		prop("border", "1px solid var(--border)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.5"),
 		prop("color", "var(--text-faint)"),
 		prop("white-space", "nowrap"),
@@ -1360,7 +1360,7 @@ func registerConfidenceChip() {
 // point it takes the warning tone — that is the one moment it needs to be read.
 func registerBudgetReadout() {
 	rule(".asst-budget-readout",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("margin-left", "0.35rem"),
@@ -1368,7 +1368,7 @@ func registerBudgetReadout() {
 	)
 	rule(".asst-budget-readout.is-spent",
 		prop("color", "var(--warn)"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 }
 
@@ -1387,7 +1387,7 @@ func registerActionHistory() {
 	)
 	rule(".asst-act-summary",
 		prop("display", "inline-block"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("cursor", "pointer"),
 		prop("padding", "0.15rem 0"),
@@ -1408,7 +1408,7 @@ func registerActionHistory() {
 		prop("display", "flex"),
 		prop("justify-content", "space-between"),
 		prop("gap", "1rem"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text)"),
 		prop("padding", "0.2rem 0"),
 		prop("border-bottom", "1px solid var(--border)"),
@@ -1443,7 +1443,7 @@ func registerCitations() {
 	)
 	rule(".asst-cite-summary",
 		prop("display", "inline-block"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("cursor", "pointer"),
 		prop("padding", "0.15rem 0"),
@@ -1465,8 +1465,8 @@ func registerCitations() {
 		prop("padding-left", "0.7rem"),
 	)
 	rule(".asst-cite-title",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
 		prop("margin", "0 0 0.25rem"),
 	)
@@ -1474,8 +1474,8 @@ func registerCitations() {
 	// stretching the thread — and it wraps, because a tool result is prose with
 	// figures in it, not a code listing with meaningful line breaks.
 	rule(".asst-cite-evidence",
-		prop("font-family", "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-family", "var(--font-mono)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.5"),
 		prop("color", "var(--text-dim)"),
 		prop("background", "var(--bg-card)"),
@@ -1506,15 +1506,15 @@ func registerApprovalCard() {
 		prop("max-width", "44rem"),
 	)
 	rule(".asst-approve-title",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.02em"),
 		prop("text-transform", "uppercase"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0 0 0.35rem"),
 	)
 	rule(".asst-approve-preview",
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("line-height", "1.45"),
 		prop("color", "var(--text)"),
 		prop("margin", "0"),
@@ -1532,7 +1532,7 @@ func registerApprovalCard() {
 		prop("display", "flex"),
 		prop("gap", "0.5rem"),
 		prop("align-items", "baseline"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.4"),
 	)
 	rule(".asst-approve-effect.is-write",
@@ -1555,7 +1555,7 @@ func registerApprovalCard() {
 		prop("background", "var(--accent)"),
 	)
 	rule(".asst-approve-undo",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0.55rem 0 0"),
 	)

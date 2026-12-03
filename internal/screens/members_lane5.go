@@ -76,7 +76,7 @@ func membersRolesExplainer(_ struct{}) ui.Node {
 				roleLine("members.roleAdmin", "members.roleExplainAdmin"),
 				roleLine("members.roleViewer", "members.roleExplainViewer"),
 			),
-			P(css.Class("muted", tw.Text12, tw.Mt2), Attr("data-testid", "members-ownership-explain"),
+			P(css.Class("muted", tw.FontXS, tw.Mt2), Attr("data-testid", "members-ownership-explain"),
 				uistate.T("members.ownershipExplain")),
 		),
 	)
@@ -127,14 +127,14 @@ func membersLeavePreview(_ struct{}) ui.Node {
 					line("member-leave-goals", "members.leaveGoals", b.Goals),
 					If(b.TxnCount > 0, Li(Attr("data-testid", "member-leave-txns"), uistate.T("members.leaveTxns", b.TxnCount))),
 				),
-				P(css.Class("muted", tw.Text12, tw.Mt2), uistate.T("members.leaveNote")),
+				P(css.Class("muted", tw.FontXS, tw.Mt2), uistate.T("members.leaveNote")),
 			)
 		}
 		detail = Div(css.Class("rpt-headsup", tw.Mt2), Attr("data-testid", "member-leave-preview"), body)
 	}
 	return Div(css.Class(tw.Mt3),
 		Label(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
-			Span(css.Class("muted", tw.Text12), uistate.T("members.leaveTitle")),
+			Span(css.Class("muted", tw.FontXS), uistate.T("members.leaveTitle")),
 			Select(css.Class("field"), Attr("data-testid", "member-leave-select"),
 				Attr("aria-label", uistate.T("members.leaveTitle")), OnChange(onSel), opts),
 		),

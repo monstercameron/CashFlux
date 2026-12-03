@@ -72,7 +72,7 @@ func registerUIComponents() {
 		borderLeft("3px solid var(--text-faint)"),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".callout-text",
 		display("flex"),
@@ -83,7 +83,7 @@ func registerUIComponents() {
 	)
 	rule(".callout-title",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".callout-action",
 		flexShrink("0"),
@@ -274,8 +274,8 @@ func registerUIComponents() {
 	)
 	rule(".status-hero-title",
 		margin("0"),
-		fontSize("var(--type-18, 1.125rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.25"),
 		color("var(--text)"),
 	)
@@ -287,7 +287,7 @@ func registerUIComponents() {
 	)
 	rule(".status-hero-subtitle",
 		margin("0"),
-		fontSize("var(--type-14, 0.875rem)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		lineHeight("1.45"),
 	)
@@ -329,8 +329,8 @@ func registerUIComponents() {
 		display("flex"),
 		alignItems("center"),
 		gap("0.4rem"),
-		fontSize("0.7rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		letterSpacing("0.04em"),
 		color("var(--text-dim)"),
@@ -355,13 +355,13 @@ func registerUIComponents() {
 		background("var(--danger)"),
 	)
 	rule(".pipeline-value",
-		fontSize("var(--type-14, 0.875rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		overflowWrap("anywhere"),
 	)
 	rule(".pipeline-detail",
-		fontSize("var(--type-12, 0.75rem)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		overflowWrap("anywhere"),
 	)
@@ -371,7 +371,7 @@ func registerUIComponents() {
 		justifyContent("center"),
 		flexShrink("0"),
 		color("var(--text-faint)"),
-		fontSize("0.85rem"),
+		fontSize("var(--font-size-md)"),
 		prop("user-select", "none"),
 	)
 	ruleContentMax(contentGrid1, ".pipeline",
@@ -418,8 +418,8 @@ func registerUIComponents() {
 		width("1.4rem"),
 		height("1.4rem"),
 		borderRadius("999px"),
-		fontSize("0.75rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		flexShrink("0"),
 		border("1px solid var(--border)"),
 		background("var(--bg-card)"),
@@ -441,12 +441,12 @@ func registerUIComponents() {
 		minWidth("0"),
 	)
 	rule(".stepper-label",
-		fontSize("0.8125rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.25"),
 	)
 	rule(".stepper-detail",
-		fontSize("0.72rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 
@@ -485,20 +485,20 @@ func registerUIComponents() {
 		flex("1 1 8rem"),
 	)
 	rule(".setting-row-title",
-		fontSize("var(--type-14, 0.875rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".setting-row-title.is-danger",
 		color("var(--danger)"),
 	)
 	rule(".setting-row-desc",
-		fontSize("var(--type-12, 0.78rem)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		lineHeight("1.4"),
 	)
 	rule(".setting-row-meta",
-		fontSize("var(--type-12, 0.75rem)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".setting-row-action",
@@ -538,14 +538,14 @@ func registerUIComponents() {
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
-		fontSize("var(--type-14, 0.875rem)"),
+		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
 	)
 	rule(".set-model-row .cf-picker-trigger::after",
 		content("\"▾\""),
 		marginLeft("auto"),
 		color("var(--text-dim)"),
-		fontSize("0.85rem"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1"),
 	)
 	rule(".cf-picker-popover",
@@ -559,7 +559,7 @@ func registerUIComponents() {
 		border("1px solid var(--border)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
-		fontSize("var(--type-14, 0.875rem)"),
+		fontSize("var(--font-size-md)"),
 		marginBottom("0.45rem"),
 		outline("none"),
 	)
@@ -572,7 +572,7 @@ func registerUIComponents() {
 		background("transparent"),
 		border("0"),
 		color("var(--text)"),
-		fontSize("var(--type-14, 0.875rem)"),
+		fontSize("var(--font-size-md)"),
 		justifyContent("space-between"),
 		cursor("pointer"),
 		padding("0.45rem 0.6rem"),
@@ -585,7 +585,7 @@ func registerUIComponents() {
 		background("color-mix(in srgb, var(--accent) 12%, var(--bg-elev))"),
 		border("1px dashed var(--accent)"),
 		color("var(--text)"),
-		fontSize("var(--type-13, 0.8125rem)"),
+		fontSize("var(--font-size-sm)"),
 		cursor("pointer"),
 		marginTop("0.35rem"),
 	)
@@ -718,8 +718,8 @@ func registerUIComponents() {
 		borderRadius("var(--tab-pill-radius)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-14, 0.875rem)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		transition("color var(--motion-standard, 180ms) var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)), background-color var(--motion-standard, 180ms) var(--ease-standard, cubic-bezier(0.2, 0, 0, 1))"),
 	)
 	rule(".cf-tab-strip .seg-btn:hover:not(.active), .set-tab-strip .seg-btn:hover:not(.active)",
@@ -732,7 +732,7 @@ func registerUIComponents() {
 		background("transparent"),
 		borderColor("transparent"),
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	keyframes("cf-tab-enter-next",
 		at("from",
@@ -802,7 +802,7 @@ func registerUIComponents() {
 		minWidth("0"),
 	)
 	rule(".freshness-item-label",
-		fontSize("var(--type-13, 0.8125rem)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 		minWidth("0"),
 	)
@@ -838,7 +838,7 @@ func registerUIComponents() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.4rem"),
-		fontSize("var(--type-12, 0.78rem)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".quiet-range-field .set-input",
@@ -885,7 +885,7 @@ func registerUIComponents() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.35rem"),
-		fontSize("var(--type-12, 0.78rem)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".alert-rule-field .rate-in",
@@ -901,7 +901,7 @@ func registerUIComponents() {
 		minWidth("8.75rem"),
 		maxWidth("12rem"),
 		padding("0.3rem 0.55rem"),
-		fontSize("var(--type-13, 0.8125rem)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	ruleMedia("(max-width: 820px)", ".alert-rules-grid, .freshness-grid",
 		gridTemplateColumns("1fr"),
@@ -939,14 +939,14 @@ func registerUIComponents() {
 		minWidth("0"),
 	)
 	rule(".theme-color-name",
-		fontSize("var(--type-12, 0.78rem)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text)"),
 		lineHeight("1.2"),
 	)
 	rule(".theme-color-hex",
-		fontSize("0.7rem"),
-		fontFamily("var(--font-mono, monospace)"),
+		fontSize("var(--font-size-xs)"),
+		fontFamily("var(--font-mono)"),
 		color("var(--text-dim)"),
 	)
 	rule(".appearance-music-slider",
@@ -1043,9 +1043,9 @@ func registerUIComponents() {
 		borderRadius("var(--radius-sm)"),
 		border("1px solid var(--border)"),
 		background("var(--bg-card)"),
-		fontSize("var(--type-12, 0.78rem)"),
-		fontWeight("600"),
-		fontFamily("var(--font-mono, monospace)"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontFamily("var(--font-mono)"),
 		color("var(--text)"),
 	)
 	rule(".fx-card .rate-in",
@@ -1064,14 +1064,14 @@ func registerUIComponents() {
 		alignItems("center"),
 		justifyContent("space-between"),
 		gap("0.35rem 0.65rem"),
-		fontSize("var(--type-12, 0.75rem)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".fx-stale-badge",
 		padding("0.1rem 0.45rem"),
 		borderRadius("999px"),
-		fontSize("0.72rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--warn)"),
 		background("color-mix(in srgb, var(--warn) 14%, var(--bg-card))"),
 		border("1px solid color-mix(in srgb, var(--warn) 40%, var(--border))"),
@@ -1148,8 +1148,8 @@ func registerUIComponents() {
 		alignItems("center"),
 		gap("0.45rem"),
 		margin("0"),
-		fontSize("var(--type-16, 1rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.25"),
 		color("var(--text)"),
 	)
@@ -1159,7 +1159,7 @@ func registerUIComponents() {
 	)
 	rule(".cf-section-head-sub",
 		margin("0"),
-		fontSize("var(--type-13, 0.8125rem)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 	)
@@ -1238,16 +1238,16 @@ func registerUIComponents() {
 		background("var(--accent)"),
 	)
 	rule(".cf-finding-title",
-		fontSize("var(--type-14, 0.875rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		lineHeight("1.35"),
 		overflowWrap("anywhere"),
 	)
 	rule(".cf-finding-amount",
 		flexShrink("0"),
-		fontSize("var(--type-14, 0.875rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 		whiteSpace("nowrap"),
@@ -1263,7 +1263,7 @@ func registerUIComponents() {
 	)
 	rule(".cf-finding-detail",
 		margin("0"),
-		fontSize("var(--type-13, 0.8125rem)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 		overflowWrap("anywhere"),
@@ -1311,8 +1311,8 @@ func registerUIComponents() {
 		paddingRight("0.5rem"),
 	)
 	rule(".cf-disclosure-row-title",
-		fontSize("var(--type-14, 0.875rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 
@@ -1340,9 +1340,9 @@ func registerUIComponents() {
 
 	// Large display figure inside a StatusHero Meta/Footer slot (e.g. Insights spend).
 	rule(".cf-hero-figure",
-		fontFamily("var(--font-display, 'Fraunces', serif)"),
-		fontSize("clamp(2rem, 4vw, 2.75rem)"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.08"),
 		letterSpacing("-0.02em"),
 		fontVariantNumeric("tabular-nums"),
@@ -1351,7 +1351,7 @@ func registerUIComponents() {
 	)
 	rule(".cf-hero-range",
 		margin("0"),
-		fontSize("var(--type-12, 0.75rem)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".cf-period-seg .seg",
@@ -1359,7 +1359,7 @@ func registerUIComponents() {
 	)
 	rule(".cf-period-seg .seg-btn",
 		padding("0.28rem 0.65rem"),
-		fontSize("var(--type-12, 0.75rem)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// PopoverTray (.cf-tray): reusable floating top-bar drawer shell with header,
@@ -1426,7 +1426,7 @@ func registerUIComponents() {
 	rule(".cf-tray-more",
 		margin("0"),
 		paddingTop("0.2rem"),
-		fontSize("var(--type-12, 0.75rem)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		textAlign("center"),
 	)

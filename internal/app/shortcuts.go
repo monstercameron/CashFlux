@@ -225,8 +225,8 @@ func helpHTML() string {
 			`</td><td style="text-align:right;white-space:nowrap;">` + chord + `</td></tr>`
 	}
 	return `<div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:0.8rem;">` +
-		`<strong style="font-size:1rem;">` + htmlEscaper.Replace(uistate.T("shortcuts.title")) + `</strong>` +
-		`<button id="cf-help-close" type="button" aria-label="Close" style="background:transparent;border:0;color:inherit;cursor:pointer;font-size:1.15rem;line-height:1;min-width:24px;min-height:24px;">&times;</button>` +
+		`<strong style="font-size:var(--font-size-lg);">` + htmlEscaper.Replace(uistate.T("shortcuts.title")) + `</strong>` +
+		`<button id="cf-help-close" type="button" aria-label="Close" style="background:transparent;border:0;color:inherit;cursor:pointer;font-size:var(--font-size-xl);line-height:1;min-width:24px;min-height:24px;">&times;</button>` +
 		`</div>` +
 		`<table style="width:100%;border-collapse:collapse;">` +
 		row("shortcuts.jump", "Alt + 1&ndash;9, 0") +
@@ -278,7 +278,7 @@ func buildHelpOverlay(doc js.Value) {
 	ov.Get("style").Set("cssText", "position:fixed;inset:0;z-index:var(--z-modal);display:grid;place-items:center;background:rgba(0,0,0,0.55);")
 
 	card := doc.Call("createElement", "div")
-	card.Get("style").Set("cssText", "background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:10px;padding:1.1rem 1.35rem;max-width:min(92vw,440px);box-shadow:0 12px 40px rgba(0,0,0,0.5);font-size:0.9rem;line-height:1.5;")
+	card.Get("style").Set("cssText", "background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:10px;padding:1.1rem 1.35rem;max-width:min(92vw,440px);box-shadow:0 12px 40px rgba(0,0,0,0.5);font-size:var(--font-size-md);line-height:1.5;")
 	card.Set("innerHTML", helpHTML())
 	ov.Call("appendChild", card)
 
@@ -612,7 +612,7 @@ func buildCommandPalette(doc js.Value) {
 	inp.Set("type", "text")
 	inp.Call("setAttribute", "placeholder", uistate.T("cmd.search"))
 	inp.Call("setAttribute", "aria-label", uistate.T("cmd.search"))
-	inp.Get("style").Set("cssText", "width:100%;box-sizing:border-box;padding:0.8rem 1rem;background:transparent;border:0;border-bottom:1px solid var(--border,#2a2a2c);color:inherit;font:inherit;font-size:1rem;")
+	inp.Get("style").Set("cssText", "width:100%;box-sizing:border-box;padding:0.8rem 1rem;background:transparent;border:0;border-bottom:1px solid var(--border,#2a2a2c);color:inherit;font:inherit;font-size:var(--font-size-lg);")
 	card.Call("appendChild", inp)
 
 	list := doc.Call("createElement", "div")
@@ -624,7 +624,7 @@ func buildCommandPalette(doc js.Value) {
 
 	// GM4-11: keyboard hint footer so first-time palette users know arrow nav / Enter / Esc work.
 	hints := doc.Call("createElement", "div")
-	hints.Get("style").Set("cssText", "padding:0.4rem 0.8rem;border-top:1px solid var(--border,#2a2a2c);font-size:0.72rem;opacity:0.45;user-select:none;display:flex;gap:1rem;")
+	hints.Get("style").Set("cssText", "padding:0.4rem 0.8rem;border-top:1px solid var(--border,#2a2a2c);font-size:var(--font-size-xs);opacity:0.45;user-select:none;display:flex;gap:1rem;")
 	hints.Set("innerHTML", "&#x2191;&#x2193;&nbsp;navigate &middot; &#x23CE;&nbsp;select &middot; Esc&nbsp;close")
 	card.Call("appendChild", hints)
 
@@ -742,7 +742,7 @@ func renderPalette(doc js.Value, query string) {
 
 	// groupHeader renders a small section label (Navigate / Actions / Workspaces).
 	groupHeader := func(label string) string {
-		return `<div role="presentation" style="padding:0.55rem 0.7rem 0.2rem;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;opacity:0.5;user-select:none;">` +
+		return `<div role="presentation" style="padding:0.55rem 0.7rem 0.2rem;font-size:var(--font-size-xs);text-transform:uppercase;letter-spacing:0.06em;opacity:0.5;user-select:none;">` +
 			htmlEscaper.Replace(label) + `</div>`
 	}
 
@@ -783,7 +783,7 @@ func renderPalette(doc js.Value, query string) {
 		b.WriteString(`</span>`)
 		// Navigate items get a small "↵ jump" breadcrumb hint regardless of filtering.
 		if currentGroup == navGroup {
-			b.WriteString(`<span style="font-size:0.75rem;opacity:0.45;">jump ↵</span>`)
+			b.WriteString(`<span style="font-size:var(--font-size-xs);opacity:0.45;">jump ↵</span>`)
 		}
 		b.WriteString(`</div>`)
 	}

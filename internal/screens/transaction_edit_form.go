@@ -991,13 +991,13 @@ func txnEditAccountView(props txnEditAccountProps) ui.Node {
 	}
 	note := Fragment()
 	if view.Refusal.Key != "" {
-		note = P(css.Class("muted", tw.Text12), Attr("data-testid", "txn-edit-account-note"), Attr("role", "status"), txnEditMessage(view.Refusal))
+		note = P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-edit-account-note"), Attr("role", "status"), txnEditMessage(view.Refusal))
 	} else if len(view.Lines) > 0 {
 		lines := []ui.Node{Span(txnEditMessage(view.Lines[0]))}
 		for _, line := range view.Lines[1:] {
 			lines = append(lines, Span(" "+txnEditMessage(line)))
 		}
-		note = P(css.Class("muted", tw.Text12), Attr("data-testid", "txn-edit-account-note"), Attr("role", "status"), lines)
+		note = P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-edit-account-note"), Attr("role", "status"), lines)
 	}
 
 	return Div(css.Class("txn-account-field", tw.FlexCol, tw.Gap1), Attr("data-testid", "txn-edit-account-field"),
@@ -1049,11 +1049,11 @@ func txnEditMovementView(props txnEditMovementViewProps) ui.Node {
 	}
 	pairNote := Fragment()
 	if view.Pair.Key != "" {
-		pairNote = P(css.Class("muted", tw.Text12), Attr("data-testid", "txn-edit-classify-pair"), Attr("role", "status"), txnEditMessage(view.Pair))
+		pairNote = P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-edit-classify-pair"), Attr("role", "status"), txnEditMessage(view.Pair))
 	}
 	effect, debtClaim := Fragment(), Fragment()
 	if view.Effect.Key != "" {
-		effect = P(css.Class("muted", tw.Text12), Attr("data-testid", "txn-edit-classify-effect"), txnEditMessage(view.Effect))
+		effect = P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-edit-classify-effect"), txnEditMessage(view.Effect))
 	}
 	if view.DebtAccount != "" {
 		debtClaim = ui.CreateElement(classifyDebtClaim, classifyDebtClaimProps{Account: view.DebtAccount, Checked: debtPay, OnChange: onDebtPay})
@@ -1070,7 +1070,7 @@ func txnEditMovementView(props txnEditMovementViewProps) ui.Node {
 		Attr("role", "group"), Attr("aria-label", uistate.T("transactions.classifyGroup")),
 		H4(css.Class("set-label"), Attr("data-testid", "txn-edit-classify-heading"),
 			uistate.T("transactions.classifyGroup")),
-		Span(css.Class("muted", tw.Text12), uistate.T("transactions.classifyGroupHint")),
+		Span(css.Class("muted", tw.FontXS), uistate.T("transactions.classifyGroupHint")),
 		uiw.FormField(uistate.T("transactions.classifyLabel"),
 			uiw.SelectInput(uiw.SelectInputProps{
 				Options:   opts,
@@ -1081,10 +1081,10 @@ func txnEditMovementView(props txnEditMovementViewProps) ui.Node {
 			})),
 		effect,
 		pairNote,
-		Span(css.Class("muted", tw.Text12), uistate.T("transactions.classifyHint")),
+		Span(css.Class("muted", tw.FontXS), uistate.T("transactions.classifyHint")),
 		// Shown only once the row IS a transfer: before that there is no leg to
 		// explain, and the note would be answering a question nobody asked.
-		If(view.ShowSign, Span(css.Class("muted", tw.Text12),
+		If(view.ShowSign, Span(css.Class("muted", tw.FontXS),
 			Attr("data-testid", "txn-edit-classify-sign"),
 			uistate.T("transactions.classifySignHint"))),
 		debtClaim,
@@ -1104,7 +1104,7 @@ func classifyDebtClaim(props classifyDebtClaimProps) ui.Node {
 				Attr("aria-label", uistate.T("transactions.classifyDebtLabel", props.Account)),
 				CheckedIf(props.Checked), OnChange(props.OnChange)),
 			Span(uistate.T("transactions.classifyDebtLabel", props.Account))),
-		Span(css.Class("muted", tw.Text12), uistate.T("transactions.classifyDebtHint")))
+		Span(css.Class("muted", tw.FontXS), uistate.T("transactions.classifyDebtHint")))
 }
 
 func txnEditSaveError(err error) string {

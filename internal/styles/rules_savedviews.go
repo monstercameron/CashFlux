@@ -35,7 +35,7 @@ func registerSavedViews() {
 	)
 	rule(".saved-views-empty",
 		padding("0.5rem"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".saved-views-list",
 		display("flex"),
@@ -70,8 +70,8 @@ func registerSavedViews() {
 		background("var(--bg-elev)"),
 	)
 	rule(".saved-view-name",
-		fontWeight("600"),
-		fontSize("0.9rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".saved-view-actions",
 		display("flex"),
@@ -87,7 +87,7 @@ func registerSavedViews() {
 		borderRadius("var(--radius-md)"),
 		background("var(--accent-dim)"),
 		color("var(--text)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".saved-view-alert-form",
 		display("flex"),
@@ -140,8 +140,8 @@ func registerSavedViews() {
 		alignItems("center"),
 		gap("0.4rem"),
 		minWidth("0"),
-		fontSize("0.64rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -171,11 +171,11 @@ func registerSavedViews() {
 		minWidth("0"),
 	)
 	rule(".saved-view-tile-total",
-		prop("font-family", "var(--font-display), Fraunces, Georgia, serif"),
+		prop("font-family", "var(--font-serif)"),
 		// Scale with the tile width so a narrow (1-col) tile shrinks the figure instead
 		// of clipping it; clamp keeps it readable and never larger than the 2-col hero.
-		fontSize("clamp(1.05rem, 8cqw, 1.95rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 		lineHeight("1.05"),
 		prop("font-variant-numeric", "tabular-nums"),
@@ -186,7 +186,7 @@ func registerSavedViews() {
 		whiteSpace("nowrap"),
 	)
 	rule(".saved-view-tile-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		maxWidth("100%"),
@@ -199,8 +199,8 @@ func registerSavedViews() {
 		alignItems("center"),
 		gap("0.15rem"),
 		flexShrink("0"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 	)
 	rule(".saved-view-tile-go-ico",

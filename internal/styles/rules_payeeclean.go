@@ -21,8 +21,8 @@ func registerPayeeCleanSurface() {
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 45%, transparent)"),
 		color("var(--text)"),
-		fontFamily("var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)"),
-		fontSize("var(--type-13)"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-sm)"),
 		overflowWrap("anywhere"),
 	)
 	// The clean-name input fills the row; the AI suggest button trails it.
@@ -64,7 +64,7 @@ func registerPayeeCleanSurface() {
 		gap("0.6rem"),
 		padding("0.4rem 0.6rem"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 60%, transparent)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".pclean-history-list .pclean-history-item:first-child",
 		borderTop("0"),
@@ -78,22 +78,22 @@ func registerPayeeCleanSurface() {
 	)
 	rule(".pclean-history-meta",
 		flexShrink("0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	// The original raw string reads like the raw chip: monospace + dimmed.
 	rule(".pclean-history-item.is-raw .pclean-history-name",
-		fontFamily("var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)"),
+		fontFamily("var(--font-mono)"),
 		color("var(--text-dim)"),
 	)
 	// The name in effect stands out in the accent tone.
 	rule(".pclean-history-item.is-current .pclean-history-name",
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 	)
 	rule(".pclean-history-item.is-current .pclean-history-meta",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 	)
 }

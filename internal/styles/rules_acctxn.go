@@ -15,14 +15,14 @@ func registerAcctxn() {
 		alignItems("center"),
 		gap("0.15rem 0.85rem"),
 		padding("0.35rem 0.1rem 0.1rem"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".txn-legend-label",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		textTransform("uppercase"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".txn-legend-item",
 		display("inline-flex"),
@@ -31,7 +31,7 @@ func registerAcctxn() {
 		cursor("help"),
 	)
 	rule(".txn-legend-glyph",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
 		minWidth("1.1rem"),

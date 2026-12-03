@@ -19,7 +19,7 @@ package styles
 // 100% canonical theme tokens — zero hardcoded hex colors.
 func registerBudgetsPolish() {
 	const (
-		serif    = "var(--font-display), Fraunces, Georgia, serif"
+		serif    = fontSerif
 		hair     = "1px solid color-mix(in srgb, var(--border) 68%, transparent)"
 		track    = "color-mix(in srgb, var(--text) 10%, transparent)"
 		gapPanel = "var(--gap-panel)"
@@ -80,8 +80,8 @@ func registerBudgetsPolish() {
 	)
 	rule(".bud-hero-eyebrow",
 		margin("0"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.09em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -96,8 +96,8 @@ func registerBudgetsPolish() {
 	)
 	rule(".bento-budgets .budget-hero .page-headline-figure",
 		fontFamily(serif),
-		fontSize("clamp(1.5rem, 2.4vw, 2rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.02em"),
 		color("var(--text)"),
 	)
@@ -117,8 +117,8 @@ func registerBudgetsPolish() {
 		border("1px solid color-mix(in srgb, var(--warn) 38%, transparent)"),
 		background("color-mix(in srgb, var(--warn) 13%, transparent)"),
 		color("var(--warn)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textDecoration("none"),
 		transition("background 0.14s ease, border-color 0.14s ease"),
 	)
@@ -174,7 +174,7 @@ func registerBudgetsPolish() {
 		alignItems("center"),
 		flexWrap("wrap"),
 		gap("0.35rem 1.05rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".bud-pulse-item",
@@ -182,7 +182,7 @@ func registerBudgetsPolish() {
 		alignItems("center"),
 		gap("0.38rem"),
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".bud-pulse-dot",
 		display("inline-block"),
@@ -204,7 +204,7 @@ func registerBudgetsPolish() {
 		marginLeft("auto"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 
 	// 4 balanced KPI cards inside the Budgets hero.
@@ -224,8 +224,8 @@ func registerBudgetsPolish() {
 		background("color-mix(in srgb, var(--bg-elev) 74%, var(--bg-card))"),
 	)
 	rule(".bud-hero-kpi-k",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -233,8 +233,8 @@ func registerBudgetsPolish() {
 	)
 	rule(".bud-hero-kpi-v",
 		fontFamily(serif),
-		fontSize("clamp(1.22rem, 1.85vw, 1.5rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.15"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -252,7 +252,7 @@ func registerBudgetsPolish() {
 		color("var(--danger)"),
 	)
 	rule(".bud-hero-kpi-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
@@ -265,8 +265,8 @@ func registerBudgetsPolish() {
 		borderTop(hair),
 	)
 	rule(".bento-budgets .bud2-status-details > summary",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
 	)
@@ -329,8 +329,8 @@ func registerBudgetsPolish() {
 	rule(".bento-budgets .budlist-head .budgets-tb .btn-tool",
 		height("36px"),
 		borderRadius("var(--radius-lg)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// Quick Health Filter Rail (matches Goals' filter rail) + Adherence View toggle.
@@ -365,8 +365,8 @@ func registerBudgetsPolish() {
 		background("var(--bg-card)"),
 		color("var(--text-dim)"),
 		font("inherit"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
 		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
@@ -386,8 +386,8 @@ func registerBudgetsPolish() {
 		outlineOffset("2px"),
 	)
 	rule(".bud-filter-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -415,8 +415,8 @@ func registerBudgetsPolish() {
 		background("transparent"),
 		color("var(--text-dim)"),
 		font("inherit"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
 		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
@@ -444,8 +444,8 @@ func registerBudgetsPolish() {
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--text) 10%, transparent)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		lineHeight("1"),
 	)
@@ -520,15 +520,15 @@ func registerBudgetsPolish() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontWeight("600"),
-		fontSize("var(--type-14)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
 	rule(".bento-budgets .budget-crow-head .budget-rollover-badge",
 		flexShrink("0"),
 	)
 	rule(".bento-budgets .budget-crow-head .budget-rollover-pill",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		padding("0.12rem 0.45rem"),
 		borderRadius("var(--radius-pill)"),
 		whiteSpace("nowrap"),
@@ -566,23 +566,23 @@ func registerBudgetsPolish() {
 		display("inline-flex"),
 		alignItems("baseline"),
 		whiteSpace("nowrap"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".bento-budgets .budget-crow-spent",
-		fontSize("var(--type-14)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".bento-budgets .budget-crow-limit",
 		margin("0 0.34em"),
 		color("var(--text-dim)"),
-		fontWeight("400"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(".bento-budgets .budget-crow-limit-btn",
 		background("transparent"),
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		padding("0.08rem 0.24rem"),
 		borderRadius("var(--radius-sm)"),
 		textDecoration("underline"),
@@ -599,12 +599,12 @@ func registerBudgetsPolish() {
 	)
 	rule(".bento-budgets .budget-crow-left",
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		background("transparent"),
 	)
 	rule(".bento-budgets .budget-crow-left.text-down, .bento-budgets .budget-crow-left.is-over",
 		color("var(--danger)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		background("transparent"),
 	)
 
@@ -641,8 +641,8 @@ func registerBudgetsPolish() {
 		alignItems("center"),
 		padding("0.18rem 0.56rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.02em"),
 		whiteSpace("nowrap"),
 		border("1px solid var(--border)"),
@@ -670,7 +670,7 @@ func registerBudgetsPolish() {
 		paddingTop("0.42rem"),
 		marginTop("0.18rem"),
 		borderTop(hair),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 		color("var(--text-dim)"),
 	)
@@ -679,7 +679,7 @@ func registerBudgetsPolish() {
 	)
 	rule(".bento-budgets .budget-crow-rollover",
 		prop("grid-column", "1 / -1"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".bento-budgets .budget-crow-rollover:empty",
@@ -745,8 +745,8 @@ func registerBudgetsPolish() {
 		marginBottom("0"),
 	)
 	rule(".bento-budgets .budget-head .row-desc",
-		fontSize("var(--type-16)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 		color("var(--text)"),
 		lineHeight("1.25"),
@@ -769,14 +769,14 @@ func registerBudgetsPolish() {
 		background("transparent"),
 	)
 	rule(".bento-budgets .budget-progress-block .budget-spent",
-		fontSize("var(--type-14)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".bento-budgets .budget-progress-block .budget-limit-btn",
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		padding("0.08rem 0.24rem"),
 		textDecoration("underline"),
 		prop("text-decoration-color", "color-mix(in srgb, var(--text-dim) 50%, transparent)"),
@@ -788,8 +788,8 @@ func registerBudgetsPolish() {
 	)
 	rule(".bento-budgets .budget-progress-block .budget-pct",
 		fontFamily(serif),
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		color("var(--text)"),
 		padding("0"),
@@ -819,7 +819,7 @@ func registerBudgetsPolish() {
 	)
 	rule(".bento-budgets .budget-pace-legend",
 		margin("0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		lineHeight("1.35"),
 	)
@@ -862,8 +862,8 @@ func registerBudgetsPolish() {
 		border("1px solid var(--border)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bento-budgets .budget-details-toggle:hover",
 		color("var(--text)"),
@@ -871,7 +871,7 @@ func registerBudgetsPolish() {
 		background("color-mix(in srgb, var(--text) 5%, transparent)"),
 	)
 	rule(".bento-budgets .budget-sub",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.42"),
 		color("var(--text-dim)"),
 	)
@@ -904,14 +904,14 @@ func registerBudgetsPolish() {
 	)
 	rule(".bento-budgets .budget-unbudgeted-title",
 		margin("0"),
-		fontSize("var(--type-14)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".bento-budgets .budget-unbudgeted-all",
 		marginLeft("auto"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 	)
 	rule(".bento-budgets .budget-unbudgeted-chips",
@@ -930,7 +930,7 @@ func registerBudgetsPolish() {
 		border("1px solid var(--border)"),
 		background("var(--bg-card)"),
 		color("var(--text)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".bento-budgets .budget-unbudgeted-chip:hover",
@@ -942,8 +942,8 @@ func registerBudgetsPolish() {
 		alignItems("center"),
 		gap("0.22rem"),
 		color("var(--accent)"),
-		fontWeight("600"),
-		fontSize("var(--type-12)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// --- Compressed Adherence Glance Table (.budget-glance) ---------------------
@@ -969,8 +969,8 @@ func registerBudgetsPolish() {
 		borderBottom("1px solid var(--border)"),
 	)
 	rule(".budget-glance-th",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -1055,8 +1055,8 @@ func registerBudgetsPolish() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".budget-glance-spend",
@@ -1066,10 +1066,10 @@ func registerBudgetsPolish() {
 		gap("0.28rem"),
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".budget-glance-spent",
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".budget-glance-sep",
@@ -1077,7 +1077,7 @@ func registerBudgetsPolish() {
 	)
 	rule(".budget-glance-limit",
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".budget-glance-bar-cell",
 		display("flex"),
@@ -1119,16 +1119,16 @@ func registerBudgetsPolish() {
 	rule(".budget-glance-pct",
 		minWidth("3.1ch"),
 		textAlign("right"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".budget-glance-delta",
 		textAlign("right"),
 		whiteSpace("nowrap"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -1144,8 +1144,8 @@ func registerBudgetsPolish() {
 		alignItems("center"),
 		padding("0.14rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		border("1px solid color-mix(in srgb, var(--up) 35%, transparent)"),
 		background("color-mix(in srgb, var(--up) 13%, transparent)"),
@@ -1202,7 +1202,7 @@ func registerBudgetsPolish() {
 		borderRadius("0"),
 		background("transparent"),
 		color("var(--text)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		transition("background 0.14s ease"),
 	)
 	rule(".bento-budgets .budget-fold-toggle:hover, .bento-budgets .budget-annualgrid-toggle:hover",
@@ -1241,8 +1241,8 @@ func registerBudgetsPolish() {
 		margin("0"),
 	)
 	rule(".bento-budgets .brc-total-val",
-		fontSize("var(--type-16)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".bento-budgets .brc-desc",
@@ -1271,16 +1271,16 @@ func registerBudgetsPolish() {
 		boxShadow("inset 3px 0 0 var(--warn)"),
 	)
 	rule(".brc-kpi-k",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".brc-kpi-v",
 		fontFamily(serif),
-		fontSize("clamp(1.18rem, 1.7vw, 1.42rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.15"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -1292,7 +1292,7 @@ func registerBudgetsPolish() {
 		color("var(--warn)"),
 	)
 	rule(".brc-kpi-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -1349,13 +1349,13 @@ func registerBudgetsPolish() {
 	)
 	rule(".bento-budgets .brc-section-title",
 		margin("0"),
-		fontSize("var(--type-14)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".bento-budgets .brc-section-total",
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		padding("0.14rem 0.52rem"),
 		borderRadius("var(--radius-pill)"),
@@ -1427,16 +1427,16 @@ func registerBudgetsPolish() {
 		background("color-mix(in srgb, var(--bg-elev) 64%, var(--bg-card))"),
 	)
 	rule(".bag-kpi-k",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".bag-kpi-v",
 		fontFamily(serif),
-		fontSize("clamp(1.18rem, 1.7vw, 1.42rem)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.15"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -1448,7 +1448,7 @@ func registerBudgetsPolish() {
 		color("var(--danger)"),
 	)
 	rule(".bag-kpi-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -1496,8 +1496,8 @@ func registerBudgetsPolish() {
 	)
 	rule(".bento-budgets .bag-toolbar .budget-annualgrid-winlabel",
 		padding("0 0.4rem"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
@@ -1517,7 +1517,7 @@ func registerBudgetsPolish() {
 		padding("0 0.1rem"),
 	)
 	rule(".bag-tip",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 

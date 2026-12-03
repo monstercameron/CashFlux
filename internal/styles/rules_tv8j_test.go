@@ -45,7 +45,7 @@ func TestTV8JRailSectionsUseReadableSentenceCaseTypography(t *testing.T) {
 	resetSheet()
 	registerTV8J()
 	css := Build()
-	for _, want := range []string{".rail-section{", "text-transform:none", "letter-spacing:normal", "font-size:var(--type-12)", "font-weight:500"} {
+	for _, want := range []string{".rail-section{", "text-transform:none", "letter-spacing:normal", "font-size:var(--font-size-xs)", "font-weight:var(--font-weight-medium)"} {
 		if !strings.Contains(css, want) {
 			t.Errorf("rail section rule missing %q: %s", want, css)
 		}

@@ -37,9 +37,9 @@ func syncConflictArchivesCard() uic.Node {
 	}
 	return uiw.Card(uiw.CardProps{
 		TestID: "sync-conflict-archives",
-		Header: Div(css.Class("card-head"), H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("sync.archivesTitle"))),
+		Header: Div(css.Class("card-head"), H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("sync.archivesTitle"))),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("sync.archivesHint")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("sync.archivesHint")),
 			MapKeyed(rows, func(m v2ArchiveMeta) any { return m.ID }, func(m v2ArchiveMeta) uic.Node {
 				return uic.CreateElement(syncArchiveRow, syncArchiveRowProps{Meta: m})
 			}),

@@ -282,7 +282,7 @@ func splitColumnLabels(showOwner bool) ui.Node {
 		owner = P(Attr("data-testid", "split-label-who"), uistate.T("splitEditor.ownerColumn"))
 	}
 	return Div(css.Class(className), Attr("data-testid", "split-labels"),
-		Style(map[string]string{"display": "grid", "gap": "0.5rem", "margin-bottom": "0.35rem", "font-size": "0.8rem", "font-weight": "600", "color": "var(--muted)"}),
+		Style(map[string]string{"display": "grid", "gap": "0.5rem", "margin-bottom": "0.35rem", "font-size": "var(--font-size-sm)", "font-weight": "var(--font-weight-semibold)", "color": "var(--muted)"}),
 		P(Attr("data-testid", "split-label-category"), uistate.T("splitEditor.category")),
 		owner,
 		P(Attr("data-testid", "split-label-amount"), uistate.T("splitEditor.amount")),

@@ -150,7 +150,7 @@ func unbudgetedStrip(props unbudgetedStripProps) ui.Node {
 	return Div(css.Class("budget-unbudgeted"), Attr("data-testid", "budgets-unbudgeted"),
 		Div(css.Class("budget-unbudgeted-head"),
 			H2(css.Class("budget-unbudgeted-title"), uistate.T("budgets.unbudgetedHead")),
-			Span(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "budgets-unbudgeted-hint"),
+			Span(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "budgets-unbudgeted-hint"),
 				uistate.T(hintKey, label)),
 			// The chips are capped at four and scoped to the viewed period, and
 			// neither limit is visible from here. This is the way to the rest: every

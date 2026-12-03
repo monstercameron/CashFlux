@@ -22,13 +22,13 @@ func registerLane3Dashboard() {
 		gap("0.25rem"),
 	)
 	rule(".dash-preset-desc",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.3"),
 		color("var(--text-dim)"),
 		maxWidth("22rem"),
 	)
 	rule(".dash-preset-sub",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.25"),
 		color("var(--text-faint)"),
 		maxWidth("22rem"),
@@ -76,7 +76,7 @@ func registerLane3Dashboard() {
 	// Critical weight and the muted Info tone apply in both themes.
 	rule(".attention-item.is-critical",
 		background("color-mix(in srgb, var(--danger) 12%, transparent)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".attention-item.is-warning",
 		background("color-mix(in srgb, var(--warn) 8%, transparent)"),

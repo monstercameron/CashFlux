@@ -86,9 +86,9 @@ func WorkspaceSwitcher() uic.Node {
 	// In the collapsed rail (58px) a full-width labelled button doesn't fit, so the
 	// trigger becomes an icon-only square and its menu flies out to the right at a
 	// readable fixed width instead of stretching edge-to-edge.
-	menuCls := tw.Fold(tw.Absolute, tw.Left0, tw.Right0, tw.Mt1, tw.Z30, tw.Rounded4, tw.Border, tw.BorderLine, tw.BgBase, tw.P1, tw.Text13)
+	menuCls := tw.Fold(tw.Absolute, tw.Left0, tw.Right0, tw.Mt1, tw.Z30, tw.Rounded4, tw.Border, tw.BorderLine, tw.BgBase, tw.P1, tw.FontSM)
 	if collapsed {
-		menuCls = tw.Fold(tw.Absolute, tw.LeftFull, tw.Top0, tw.Ml1, tw.Z40, tw.W48, tw.Rounded4, tw.Border, tw.BorderLine, tw.BgBase, tw.P1, tw.Text13, tw.ShadowLg)
+		menuCls = tw.Fold(tw.Absolute, tw.LeftFull, tw.Top0, tw.Ml1, tw.Z40, tw.W48, tw.Rounded4, tw.Border, tw.BorderLine, tw.BgBase, tw.P1, tw.FontSM, tw.ShadowLg)
 	}
 	menu := Fragment()
 	if open.Get() {
@@ -120,7 +120,7 @@ func WorkspaceSwitcher() uic.Node {
 	if collapsed {
 		// Tint the glyph's border with the workspace color so the active context is
 		// recognizable even in the icon-only rail.
-		glyph := []any{css.Class(tw.W9, tw.H9, tw.Grid, tw.PlaceItemsCenter, tw.Rounded4, tw.Border, tw.BorderLine, tw.Text13, tw.FontMedium, tw.HoverBgHover),
+		glyph := []any{css.Class(tw.W9, tw.H9, tw.Grid, tw.PlaceItemsCenter, tw.Rounded4, tw.Border, tw.BorderLine, tw.FontSM, tw.FontMedium, tw.HoverBgHover),
 			Type("button"), Title(active.Name + " · " + uistate.T("ws.switch")),
 			OnClick(func() { open.Set(!open.Get()) }),
 			workspaceInitial(active.Name)}
@@ -274,7 +274,7 @@ func wsManageRow(props wsManageRowProps) uic.Node {
 		}
 	}
 	moveCls := func(enabled bool) string {
-		c := tw.Fold(tw.ShrinkO, tw.Px15, tw.Py1, tw.TextFaint, tw.HoverTextFg, tw.Text13, tw.LeadingNone)
+		c := tw.Fold(tw.ShrinkO, tw.Px15, tw.Py1, tw.TextFaint, tw.HoverTextFg, tw.FontSM, tw.LeadingNone)
 		if !enabled {
 			c += " " + tw.Fold(tw.Opacity30, tw.PointerEventsNone)
 		}
@@ -331,13 +331,13 @@ func workspacesSection(onChange func()) uic.Node {
 	return ui.Card(ui.CardProps{
 		Header: Div(css.Class("card-head"),
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
-				H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("ws.section")),
+				H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("ws.section")),
 				ui.Pill(ui.PillProps{Label: countLabel, Tone: ui.PillNeutral}),
 			),
 			ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("ws.import"), OnClick: importWS}),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("ws.sectionHint")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("ws.sectionHint")),
 			Div(css.Class("setting-rows"),
 				uic.CreateElement(wsStartupSelect, wsStartupSelectProps{
 					Workspaces: r.Workspaces, StartupID: r.StartupID, OnChange: onChange,

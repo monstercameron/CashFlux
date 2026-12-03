@@ -194,31 +194,39 @@ var (
 )
 
 // --- typography ---------------------------------------------------------------
-// Every size here reads the app's --type-* scale, so Go and CSS share one set of steps and all of them
-// follow the UI-scale setting. Type-scale tokens carry Tailwind's font-size + line-height pair; arbitrary
-// text-[..px] sets font-size only (Tailwind's arbitrary behavior).
+// Every font size, family, and weight reads CashFlux's canonical --font-* tokens
+// (defined in internal/styles/tokens_font.go). All sizes follow var(--ui-scale, 1).
 var (
-	TextXs   = []css.Rule{css.FontSize(css.Length("var(--type-12)")), raw("line-height", "1rem")}
-	TextBase = []css.Rule{css.FontSize(css.Length("var(--type-16)")), raw("line-height", "1.5rem")}
-	TextLg   = []css.Rule{css.FontSize(css.Length("var(--type-18)")), raw("line-height", "1.75rem")}
+	// Canonical font-size tokens (7 steps)
+	FontXS   = css.FontSize(css.Length("var(--font-size-xs)"))
+	FontSM   = css.FontSize(css.Length("var(--font-size-sm)"))
+	FontMD   = css.FontSize(css.Length("var(--font-size-md)"))
+	FontLG   = css.FontSize(css.Length("var(--font-size-lg)"))
+	FontXL   = css.FontSize(css.Length("var(--font-size-xl)"))
+	Font2XL  = css.FontSize(css.Length("var(--font-size-2xl)"))
+	FontHero = css.FontSize(css.Length("var(--font-size-hero)"))
 
-	Text11  = css.FontSize(css.Length("var(--type-11)"))
-	Text12  = css.FontSize(css.Length("var(--type-12)"))
-	Text13  = css.FontSize(css.Length("var(--type-13)"))
-	Text135 = raw("font-size", "13.5px")
-	Text14  = css.FontSize(css.Length("var(--type-14)"))
-	Text15  = css.FontSize(css.Px(15))
-	Text18  = css.FontSize(css.Length("var(--type-18)"))
-	Text28  = css.FontSize(css.Px(28))
+	// Semantic font-size + line-height pairs
+	TextXs   = []css.Rule{FontXS, raw("line-height", "1rem")}
+	TextBase = []css.Rule{FontLG, raw("line-height", "1.5rem")}
+	TextLg   = []css.Rule{FontXL, raw("line-height", "1.75rem")}
 
 	TextCenter = raw("text-align", "center")
 	TextLeft   = raw("text-align", "left")
 	TextRight  = raw("text-align", "right")
 
-	FontSans     = raw("font-family", "var(--font-ui), Inter, ui-sans-serif, system-ui, sans-serif")
-	FontDisplay  = raw("font-family", "var(--font-display), Fraunces, Georgia, serif")
-	FontMedium   = css.FontWeight.Medium
-	FontSemibold = css.FontWeight.Semibold
+	// Canonical font-family tokens (3)
+	FontSans    = raw("font-family", "var(--font-sans)")
+	FontSerif   = raw("font-family", "var(--font-serif)")
+	FontMono    = raw("font-family", "var(--font-mono)")
+	FontDisplay = FontSerif
+
+	// Canonical font-weight tokens (3)
+	WeightRegular  = raw("font-weight", "var(--font-weight-regular)")
+	WeightMedium   = raw("font-weight", "var(--font-weight-medium)")
+	WeightSemibold = raw("font-weight", "var(--font-weight-semibold)")
+	FontMedium     = WeightMedium
+	FontSemibold   = WeightSemibold
 
 	LeadingNone   = raw("line-height", "1")
 	LeadingTight  = raw("line-height", "1.25")

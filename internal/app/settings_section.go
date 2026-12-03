@@ -148,14 +148,14 @@ func settingsHouseholdPane(p settingsLeftProps) uic.Node {
 	peopleCard := ui.Card(ui.CardProps{
 		TestID: "household-people-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("household1.peopleCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("household1.peopleCardTitle")),
 			ui.Pill(ui.PillProps{
 				Label: uistate.T("household1.pipelineMembersVal", summary.MemberCount, memberWord),
 				Tone:  ui.PillNeutral,
 			}),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text13, tw.TextDim), uistate.T("household1.peopleCardDesc")),
+			P(css.Class(tw.FontSM, tw.TextDim), uistate.T("household1.peopleCardDesc")),
 			Div(css.Class("household-members-row"), p.MemberChips),
 			ui.SettingList(
 				uic.CreateElement(settingsDefaultAccountControl, struct{}{}),
@@ -166,7 +166,7 @@ func settingsHouseholdPane(p settingsLeftProps) uic.Node {
 	currencyCard := ui.Card(ui.CardProps{
 		TestID: "household-currency-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("household1.currencyCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("household1.currencyCardTitle")),
 			ui.Pill(ui.PillProps{
 				Label: summary.BaseCode,
 				Tone:  ui.PillAccent,
@@ -204,14 +204,14 @@ func settingsHouseholdPane(p settingsLeftProps) uic.Node {
 	screensCard := ui.Card(ui.CardProps{
 		TestID: "household-screens-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("household1.screensCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("household1.screensCardTitle")),
 			ui.Pill(ui.PillProps{
 				Label: uistate.T("household1.screensShownPill", summary.VisibleScreens, summary.TotalScreens),
 				Tone:  ui.PillAccent,
 			}),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text13, tw.TextDim), uistate.T("settings.screensHint")),
+			P(css.Class(tw.FontSM, tw.TextDim), uistate.T("settings.screensHint")),
 			Div(css.Class("screens-grid", "set-toggle-list"), p.ScreenToggles),
 		),
 	})
@@ -235,14 +235,14 @@ func settingsHouseholdPane(p settingsLeftProps) uic.Node {
 	fxCard := ui.Card(ui.CardProps{
 		TestID: "household-fx-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("household1.fxCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("household1.fxCardTitle")),
 			fxPill,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 			// C81: spell out the rate convention so users enter the right number — a rate is
 			// "base currency per 1 unit of the listed currency" (e.g. 1.08 ⇒ 1 unit = 1.08 base).
-			P(css.Class(tw.Text13, tw.TextDim), uistate.T("settings.fxConventionHint")),
-			If(len(p.FXRows) == 0, P(css.Class(tw.Text13, tw.TextDim), uistate.T("settings.noRates"))),
+			P(css.Class(tw.FontSM, tw.TextDim), uistate.T("settings.fxConventionHint")),
+			If(len(p.FXRows) == 0, P(css.Class(tw.FontSM, tw.TextDim), uistate.T("settings.noRates"))),
 			If(len(p.FXRows) > 0, Div(css.Class("fx-grid"), p.FXRows)),
 			p.FXAIFetch,
 		),
@@ -250,8 +250,8 @@ func settingsHouseholdPane(p settingsLeftProps) uic.Node {
 
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap4),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("household1.title")),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("household1.subtitle")),
+			H2(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("household1.title")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("household1.subtitle")),
 		),
 		ui.StatusHero(ui.StatusHeroProps{
 			Tone:     heroTone,
@@ -529,7 +529,7 @@ func settingsPreferencesPane(p settingsRightProps) uic.Node {
 	calendarCard := ui.Card(ui.CardProps{
 		TestID: "prefs-calendar-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("prefs1.calendarCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("prefs1.calendarCardTitle")),
 		),
 		Body: ui.SettingList(
 			ui.SettingRow(ui.SettingRowProps{
@@ -574,7 +574,7 @@ func settingsPreferencesPane(p settingsRightProps) uic.Node {
 	planningCard := ui.Card(ui.CardProps{
 		TestID: "prefs-planning-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("prefs1.planningCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("prefs1.planningCardTitle")),
 		),
 		Body: ui.SettingList(
 			ui.SettingRow(ui.SettingRowProps{
@@ -594,7 +594,7 @@ func settingsPreferencesPane(p settingsRightProps) uic.Node {
 					Input(css.Class("set-input"), Type("number"), Attr("min", "0"), Attr("step", "0.1"),
 						Attr("data-testid", "idle-cash-benchmark"), Attr("aria-label", uistate.T("settings.idleCashBenchmarkLabel")),
 						OnInput(p.OnIdleCashBenchmarkAPR), ui.FieldValue(idleCashBenchmarkDisplay(p.Pr.IdleCashBenchmarkAPR))),
-					Span(css.Class(tw.Text12, tw.TextDim), uistate.T("prefs1.percentUnit")),
+					Span(css.Class(tw.FontXS, tw.TextDim), uistate.T("prefs1.percentUnit")),
 				),
 			}),
 		),
@@ -603,7 +603,7 @@ func settingsPreferencesPane(p settingsRightProps) uic.Node {
 	transactionsCard := ui.Card(ui.CardProps{
 		TestID: "prefs-transactions-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("prefs1.transactionsCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("prefs1.transactionsCardTitle")),
 		),
 		Body: ui.SettingList(
 			uic.CreateElement(learnThresholdRow),
@@ -612,8 +612,8 @@ func settingsPreferencesPane(p settingsRightProps) uic.Node {
 
 	return Div(css.Class("prefs-tab", tw.Flex, tw.FlexCol, tw.Gap4),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("prefs1.title")),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("prefs1.subtitle")),
+			H2(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("prefs1.title")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("prefs1.subtitle")),
 		),
 		ui.StatusHero(ui.StatusHeroProps{
 			Tone:     ui.StatusHeroAccent,
@@ -740,12 +740,12 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 	connectionCard := ui.Card(ui.CardProps{
 		TestID: "ai-connection-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), routeText("settings.aiServerTitle", "settings.aiTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), routeText("settings.aiServerTitle", "settings.aiTitle")),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 			IfElse(serverAI,
 				Fragment(
-					P(css.Class(tw.Text14, tw.TextDim), uistate.T("settings.aiServerExplainer")),
+					P(css.Class(tw.FontMD, tw.TextDim), uistate.T("settings.aiServerExplainer")),
 					ui.Callout(ui.CalloutProps{
 						Tone: ui.CalloutInfo,
 						Body: Span(uistate.T("settings.aiServerDestination", backendHost(p.Pr.ServerURL))),
@@ -759,23 +759,23 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 					If(!hasKey, ui.Callout(ui.CalloutProps{Tone: ui.CalloutInfo, Body: Span(uistate.T("settings.aiNoKey"))})),
 					Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
 						ui.ToggleRow(ui.ToggleRowProps{Label: uistate.T("settings.rememberKey"), On: p.Pr.RememberAIKey, OnChange: p.OnRememberKey}),
-						P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.rememberKeyNote")),
+						P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.rememberKeyNote")),
 					),
 					// AG18: point the app at any OpenAI-compatible endpoint (a local model or a
 					// proxy) — the honest "no key leaves the house" path. Blank = OpenAI direct.
 					Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
-						Div(css.Class(tw.Text14, tw.FontSemibold), uistate.T("settings.aiBaseUrlTitle")),
+						Div(css.Class(tw.FontMD, tw.FontSemibold), uistate.T("settings.aiBaseUrlTitle")),
 						ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.BaseURL, OnInput: p.OnBaseURL,
 							AriaLabel: uistate.T("settings.aiBaseUrlTitle"), Placeholder: uistate.T("settings.aiBaseUrlPlaceholder"),
 							Extra: []any{Attr("spellcheck", "false"), Attr("data-testid", "settings-ai-base-url")}}),
-						P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.aiBaseUrlHint")),
+						P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.aiBaseUrlHint")),
 						If(localEP, ui.Callout(ui.CalloutProps{Tone: ui.CalloutOK, Body: Span(uistate.T("settings.aiBaseUrlLocal"))})),
 					),
 					ui.Callout(ui.CalloutProps{
 						Tone: ui.CalloutInfo,
 						Body: Fragment(
-							P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.aiKeyTrust")),
-							P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.aiKeyExplainer")),
+							P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.aiKeyTrust")),
+							P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.aiKeyExplainer")),
 						),
 					}),
 				),
@@ -824,7 +824,7 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 	modelCard := ui.Card(ui.CardProps{
 		TestID: "ai-model-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("ai1.modelCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("ai1.modelCardTitle")),
 			modelCountPill,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
@@ -853,13 +853,13 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 					OnClick:   p.OnRefreshModels,
 				}),
 			),
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.aiModelKindsHint")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.aiModelKindsHint")),
 			ui.Callout(ui.CalloutProps{
 				Tone: modelCalloutTone,
 				Body: Fragment(
-					P(css.Class(tw.Text12, tw.TextDim), routeText("settings.aiServerModelNote", "settings.aiModelNote", aiModelDisplayName(p.CurModel))),
-					If(len(p.Models) > 0, P(css.Class(tw.Text12, tw.TextDim), routeText("settings.aiServerModelLive", "settings.aiModelLive", len(p.Models)))),
-					If(strings.TrimSpace(p.ModelsErr) != "", P(css.Class(tw.Text12, tw.TextDim), routeText("settings.aiServerModelLoadFailed", "settings.aiModelLoadFailed"))),
+					P(css.Class(tw.FontXS, tw.TextDim), routeText("settings.aiServerModelNote", "settings.aiModelNote", aiModelDisplayName(p.CurModel))),
+					If(len(p.Models) > 0, P(css.Class(tw.FontXS, tw.TextDim), routeText("settings.aiServerModelLive", "settings.aiModelLive", len(p.Models)))),
+					If(strings.TrimSpace(p.ModelsErr) != "", P(css.Class(tw.FontXS, tw.TextDim), routeText("settings.aiServerModelLoadFailed", "settings.aiModelLoadFailed"))),
 				),
 			}),
 		),
@@ -872,15 +872,15 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 	webSearchCard := ui.Card(ui.CardProps{
 		TestID: "ai-websearch-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("settings.webSearchTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("settings.webSearchTitle")),
 			wsPill,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("ai1.webSearchSub")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("ai1.webSearchSub")),
 			ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.WsKey, OnInput: p.OnWsKey,
 				AriaLabel: uistate.T("settings.webSearchKeyPlaceholder"), Placeholder: uistate.T("settings.webSearchKeyPlaceholder"),
 				Extra: []any{Type("password")}}),
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.webSearchHint")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.webSearchHint")),
 		),
 	})
 
@@ -898,7 +898,7 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 	modeCard := ui.Card(ui.CardProps{
 		TestID: "ai-mode-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("ai1.modeCardTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("ai1.modeCardTitle")),
 		),
 		Body: ui.SettingList(
 			ui.SettingRow(ui.SettingRowProps{
@@ -921,8 +921,8 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 
 	return Div(css.Class("ai-tab", tw.Flex, tw.FlexCol, tw.Gap4),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("ai1.title")),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("ai1.subtitle")),
+			H2(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("ai1.title")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("ai1.subtitle")),
 		),
 		ui.StatusHero(ui.StatusHeroProps{
 			Tone:     heroTone,
@@ -1002,7 +1002,7 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 
 	exportImportCard := ui.Card(ui.CardProps{
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("data1.exportImportTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("data1.exportImportTitle")),
 		),
 		Body: ui.SettingList(
 			ui.SettingRow(ui.SettingRowProps{
@@ -1032,7 +1032,7 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 
 	remindersAndEmergencyCard := ui.Card(ui.CardProps{
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("data1.backupsAndEstateTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("data1.backupsAndEstateTitle")),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 			ui.SettingList(
@@ -1068,10 +1068,10 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 	dangerCard := ui.Card(ui.CardProps{
 		ClassParts: []any{"card-danger"},
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold, tw.TextDanger), uistate.T("data1.dangerTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold, tw.TextDanger), uistate.T("data1.dangerTitle")),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("data1.dangerHint")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("data1.dangerHint")),
 			ui.SettingList(
 				ui.SettingRow(ui.SettingRowProps{
 					Title:       uistate.T("settings.loadSample"),
@@ -1095,8 +1095,8 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 
 	return Div(css.Class("data-tab", tw.Flex, tw.FlexCol, tw.Gap4),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("data1.title")),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("data1.subtitle")),
+			H2(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("data1.title")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("data1.subtitle")),
 		),
 		ui.StatusHero(ui.StatusHeroProps{
 			Tone:     heroTone,
@@ -1147,7 +1147,7 @@ func settingsAdvancedPane(p settingsRightProps, debugLog, about uic.Node) uic.No
 	languagesCard := ui.Card(ui.CardProps{
 		TestID: "advanced-languages-card",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("settings.languages")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("settings.languages")),
 			ui.Pill(ui.PillProps{Label: langCountLabel, Tone: ui.PillNeutral}),
 		),
 		Body: ui.SettingList(
@@ -1169,8 +1169,8 @@ func settingsAdvancedPane(p settingsRightProps, debugLog, about uic.Node) uic.No
 
 	return Div(css.Class("advanced-tab", tw.Flex, tw.FlexCol, tw.Gap4),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("adv1.title")),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("adv1.subtitle")),
+			H2(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("adv1.title")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("adv1.subtitle")),
 		),
 		appLockHero(p.Bump, p.LangCount),
 		Div(css.Class("card-grid-2"),

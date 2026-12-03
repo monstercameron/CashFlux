@@ -54,12 +54,12 @@ func registerHouseholdSurface() {
 	rule(".hh-person .member-avatar",
 		prop("width", "2.4rem"),
 		prop("height", "2.4rem"),
-		prop("font-size", "1.05rem"),
+		prop("font-size", "var(--font-size-lg)"),
 		prop("margin-right", "0"),
 	)
 	rule(".hh-person-name",
-		prop("font-size", "1.1rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.2"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
@@ -82,13 +82,13 @@ func registerHouseholdSurface() {
 		prop("flex-shrink", "0"),
 	)
 	rule(".hh-person-worth",
-		prop("font-size", "1.25rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.1"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".hh-person-sub",
-		prop("font-size", "0.75rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("white-space", "nowrap"),
@@ -112,7 +112,7 @@ func registerHouseholdSurface() {
 		prop("margin", "0"),
 	)
 	rule(".hh-person-share-pct",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("min-width", "2.6rem"),
@@ -120,7 +120,7 @@ func registerHouseholdSurface() {
 	)
 	// Custom-field values read as a quiet meta line under the identity.
 	rule(".hh-person-custom",
-		prop("font-size", "0.75rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("padding-left", "3.15rem"),
 	)
@@ -144,7 +144,7 @@ func registerHouseholdSurface() {
 	// The split calculator's key output — the per-person sentence — reads as a
 	// serif pull-quote, matching the takeaway voice of the sibling surfaces.
 	rule(".bento-house .split-summary",
-		prop("font-size", "1.05rem"),
+		prop("font-size", "var(--font-size-lg)"),
 		prop("font-style", "italic"),
 		prop("border-left", "2px solid var(--accent)"),
 		prop("padding-left", "0.85rem"),

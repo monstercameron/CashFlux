@@ -54,8 +54,8 @@ func registerMerchantTrendSurface() {
 	// The this-vs-typical delta: a real figure, colour-coded — over-usual draws the eye
 	// (danger), under/at-usual stays quiet. Never the uppercase `.badge` pill.
 	rule(".mtrend-delta",
-		fontSize("0.78rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
 	)
@@ -118,7 +118,7 @@ func registerMerchantTrendSurface() {
 		justifyContent("space-between"),
 		flexShrink("0"),
 		textAlign("right"),
-		fontSize("0.68rem"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 		color("color-mix(in srgb, var(--text) 58%, transparent)"),
 	)
@@ -126,12 +126,12 @@ func registerMerchantTrendSurface() {
 	rule(".mtrend-spark-xaxis",
 		display("flex"),
 		justifyContent("space-between"),
-		fontSize("0.66rem"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 		color("color-mix(in srgb, var(--text) 52%, transparent)"),
 	)
 	rule(".mtrend-spark-meta",
-		fontSize("0.68rem"),
+		fontSize("var(--font-size-xs)"),
 		color("color-mix(in srgb, var(--text) 62%, transparent)"),
 		marginTop("1px"),
 	)

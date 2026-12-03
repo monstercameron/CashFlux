@@ -15,7 +15,7 @@ func registerTodoPolish() {
 	)
 	rule(".todo-tab-job",
 		margin("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		lineHeight("1.45"),
 	)
@@ -88,8 +88,8 @@ func registerTodoPolish() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.35rem"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing("0.05em"),
 		color("var(--text-dim)"),
@@ -151,8 +151,8 @@ func registerTodoPolish() {
 		marginLeft("0.3rem"),
 		padding("0 0.35rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("0.68rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.4"),
 		background("color-mix(in srgb, var(--text) 12%, transparent)"),
 		color("var(--text)"),
@@ -201,12 +201,12 @@ func registerTodoPolish() {
 		minWidth("0"),
 	)
 	rule(".todo-suggest-heading",
-		fontWeight("600"),
-		fontSize("var(--type-14)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
 	rule(".todo-suggest-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".todo-suggest-caret",
@@ -237,7 +237,7 @@ func registerTodoPolish() {
 	rule(".todo-suggest-row-title",
 		flex("1 1 14rem"),
 		minWidth("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 	)
 	rule(".todo-suggest-row-actions",
@@ -272,7 +272,7 @@ func registerTodoPolish() {
 	)
 	rule(".tc-edit-bar .cf-pill",
 		padding("0.22rem 0.65rem"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		border("1px solid color-mix(in srgb, currentColor 28%, transparent)"),
 		background("color-mix(in srgb, currentColor 12%, transparent)"),
 	)
@@ -295,11 +295,11 @@ func registerTodoPolish() {
 	rule(".tc-rail-pair .field",
 		paddingLeft("0.65rem"),
 		paddingRight("1.65rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".tc-rail-label",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing("0.05em"),
 		color("var(--text-dim)"),
@@ -311,7 +311,7 @@ func registerTodoPolish() {
 		background("var(--bg-card)"),
 		border("1px solid color-mix(in srgb, var(--accent) 42%, var(--border))"),
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".task-seg-btn.p-high.is-active",
 		borderColor("color-mix(in srgb, var(--danger) 50%, var(--border))"),

@@ -267,7 +267,7 @@ func Artifacts() ui.Node {
 				Div(css.Class("rpt-hero-label", tw.TextDim), uistate.T("artifacts.heroLabel")),
 				Div(ClassStr("rpt-hero-value "+tw.Fold(tw.FontDisplay)), artifacts.HumanSize64(heroUsed)),
 				Div(css.Class("vault-meter"), artifactStorageBar(total, blobUsage)),
-				P(css.Class("muted", tw.Mt1, tw.Text12), storageLabel),
+				P(css.Class("muted", tw.Mt1, tw.FontXS), storageLabel),
 			),
 		),
 		If(len(chips) > 0, Div(css.Class("debt-chips"), chips)),
@@ -405,7 +405,7 @@ func artifactRow(props artifactRowProps) ui.Node {
 			}
 			bodyRows = append(bodyRows, Tr(cells...))
 		}
-		csvPreview = Div(Style(map[string]string{"overflow-x": "auto", "margin-top": "0.25rem", "font-size": "0.78rem"}),
+		csvPreview = Div(Style(map[string]string{"overflow-x": "auto", "margin-top": "0.25rem", "font-size": "var(--font-size-xs)"}),
 			Table(css.Class("csv-preview"),
 				Thead(Tr(headerCells...)),
 				Tbody(bodyRows...),

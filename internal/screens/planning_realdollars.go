@@ -42,7 +42,7 @@ func forecastRealLine(nominalMinor int64, base string) ui.Node {
 	if !ok || realMinor == nominalMinor {
 		return Fragment()
 	}
-	return P(css.Class("muted", tw.Text12), Attr("data-testid", "forecast-real"),
+	return P(css.Class("muted", tw.FontXS), Attr("data-testid", "forecast-real"),
 		uistate.T("planning.forecastReal", fmtMoney(money.New(realMinor, base)), pct))
 }
 

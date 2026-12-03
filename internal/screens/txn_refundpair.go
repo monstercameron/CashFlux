@@ -110,7 +110,7 @@ func RefundPairBody(_ struct{}) ui.Node {
 			opts = append(opts, uiw.SelectOption{Value: c.ID, Label: refundCandidateLabel(c)})
 		}
 		body = Div(css.Class(tw.FlexCol, tw.Gap15),
-			Label(css.Class(tw.Text13, tw.TextDim), uistate.T("txnlinks.pairChoose")),
+			Label(css.Class(tw.FontSM, tw.TextDim), uistate.T("txnlinks.pairChoose")),
 			uiw.SelectInput(uiw.SelectInputProps{
 				Options: opts, Selected: effective,
 				OnChange:  func(v string) { choice.Set(v) },
@@ -119,7 +119,7 @@ func RefundPairBody(_ struct{}) ui.Node {
 	}
 
 	return Div(css.Class(tw.FlexCol, tw.Gap3),
-		P(css.Class("muted", tw.Text13, "txn-hint-flush"), uistate.T("txnlinks.pairIntro")),
+		P(css.Class("muted", tw.FontSM, "txn-hint-flush"), uistate.T("txnlinks.pairIntro")),
 		summary,
 		body,
 		Div(css.Class("modal-sticky-foot"),

@@ -19,7 +19,7 @@ func registerSmartSurface() {
 		prop("gap", "1rem"),
 	)
 	rule(".smt-fine",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0.2rem 0 0"),
 	)

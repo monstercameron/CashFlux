@@ -217,7 +217,7 @@ func smartInsightCard(props smartCardProps) ui.Node {
 	// Headline amount (right-aligned, toned), only when the insight carries one.
 	var amountNode ui.Node = Fragment()
 	if ins.HasAmount {
-		amountNode = Span(ClassStr(tw.Fold(tw.FontSemibold, tw.Text14)+" "+tw.ColorClass(tone)),
+		amountNode = Span(ClassStr(tw.Fold(tw.FontSemibold, tw.FontMD)+" "+tw.ColorClass(tone)),
 			fmtMoney(ins.Amount),
 		)
 	}
@@ -268,11 +268,11 @@ func smartInsightCard(props smartCardProps) ui.Node {
 	// flat-row presentation so they never nest cards inside a card.
 	boxCls := "smart-row " + tw.Fold(tw.Flex, tw.FlexCol, tw.Gap1, tw.Py15, tw.BorderB, tw.BorderLine)
 
-	detailCls := tw.Fold(tw.Text13, tw.TextDim)
-	titleCls := tw.Fold(tw.FontSemibold, tw.Text14)
+	detailCls := tw.Fold(tw.FontSM, tw.TextDim)
+	titleCls := tw.Fold(tw.FontSemibold, tw.FontMD)
 	if props.Glance {
-		detailCls = tw.Fold(tw.Text13, tw.TextDim, tw.LineClamp2) // two lines, word-boundary ellipsis
-		titleCls = tw.Fold(tw.FontSemibold, tw.Text14, tw.Truncate)
+		detailCls = tw.Fold(tw.FontSM, tw.TextDim, tw.LineClamp2) // two lines, word-boundary ellipsis
+		titleCls = tw.Fold(tw.FontSemibold, tw.FontMD, tw.Truncate)
 	}
 
 	children := []any{

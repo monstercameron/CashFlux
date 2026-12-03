@@ -23,7 +23,7 @@ func registerTxnTemplatesSurface() {
 	// The empty-state prompt shown when there are no templates yet — quiet, small.
 	rule(".txt-empty",
 		margin("0"),
-		fontSize("var(--fs-meta)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
 		color("var(--text-dim)"),
 	)
@@ -48,8 +48,8 @@ func registerTxnTemplatesSurface() {
 		border("1px solid var(--border)"),
 		background("color-mix(in srgb, var(--bg-elev) 55%, transparent)"),
 		color("var(--text)"),
-		fontSize("var(--fs-body)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
 		transition("border-color 0.14s ease, background 0.14s ease, color 0.14s ease"),
@@ -75,7 +75,7 @@ func registerTxnTemplatesSurface() {
 	rule(".txt-chip-amt",
 		color("var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// --- Per-chip delete affordance (small ✕, revealed on hover) -----------------
@@ -90,7 +90,7 @@ func registerTxnTemplatesSurface() {
 		border("none"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1"),
 		cursor("pointer"),
 		opacity("0"),
@@ -116,8 +116,8 @@ func registerTxnTemplatesSurface() {
 		border("1px solid var(--border)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		transition("border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
 	)

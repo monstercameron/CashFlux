@@ -251,15 +251,15 @@ type cloudWhereProps struct {
 func cloudWhereView(p cloudWhereProps) uic.Node {
 	c := p.Connection
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3), Attr("data-testid", "cloud-setup-where"),
-		H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.step.where")),
-		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.whereHint")),
+		H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("cloud1.step.where")),
+		P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.whereHint")),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
-			Div(css.Class(tw.Text12, tw.FontSemibold, tw.TextDim), Attr("data-testid", "cloud-server-options"), uistate.T("cloud1.destination")),
+			Div(css.Class(tw.FontXS, tw.FontSemibold, tw.TextDim), Attr("data-testid", "cloud-server-options"), uistate.T("cloud1.destination")),
 			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("cloud1.destination"), Selected: c.Segment, OnSelect: c.OnSegment,
 				Options: []uiw.SegOption{{Value: "commercial", Label: uistate.T("sync.segmentCommercial")}, {Value: "local", Label: uistate.T("cloud1.sameServer")}, {Value: "remote", Label: uistate.T("cloud1.ownServer")}}}),
-			If(c.Segment == "local", P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.sameServerHint"))),
+			If(c.Segment == "local", P(css.Class(tw.FontXS, tw.TextDim), uistate.T("cloud1.sameServerHint"))),
 			If(c.Segment != "local", uic.CreateElement(cloudAddressField, c)),
-			If(c.Segment == "remote", A(css.Class("btn-link", tw.Text12), Attr("href", "https://github.com/monstercameron/CashFlux/blob/main/docs/SELF_HOSTING.md"), Attr("target", "_blank"), Attr("rel", "noreferrer"), uistate.T("settings.deploySelfHost"))),
+			If(c.Segment == "remote", A(css.Class("btn-link", tw.FontXS), Attr("href", "https://github.com/monstercameron/CashFlux/blob/main/docs/SELF_HOSTING.md"), Attr("target", "_blank"), Attr("rel", "noreferrer"), uistate.T("settings.deploySelfHost"))),
 		),
 		uic.CreateElement(cloudConnectionFeedback, cloudFeedbackProps{Phase: c.Phase, Error: c.Error}),
 		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
@@ -313,13 +313,13 @@ type cloudFirstProps struct {
 
 func cloudFirstView(p cloudFirstProps) uic.Node {
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3), Attr("data-testid", "cloud-setup-first"),
-		H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("cloud1.step.first")),
-		P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.firstHint")),
+		H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("cloud1.step.first")),
+		P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.firstHint")),
 		If(p.Household != "" && p.Server != "", uiw.Callout(uiw.CalloutProps{
 			Tone: uiw.CalloutInfo,
 			Body: Span(uistate.T("cloud1.firstSummary", p.Household, p.Server)),
 		})),
-		If(!p.Facts.Disabled && p.Facts.State != "sample-data", P(css.Class(tw.Text14, tw.TextDim), Attr("role", "status"), Attr("aria-live", "polite"), uistate.T("cloud1.syncingHint"))),
+		If(!p.Facts.Disabled && p.Facts.State != "sample-data", P(css.Class(tw.FontMD, tw.TextDim), Attr("role", "status"), Attr("aria-live", "polite"), uistate.T("cloud1.syncingHint"))),
 		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2),
 			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.enable"), TestID: "cloud-start-encrypted-sync", Kind: cloudActionPrimary, OnClick: p.OnStart,
 				Disabled: p.Busy || !p.Facts.Disabled || !p.Facts.Protected || !p.Facts.SignedIn}),

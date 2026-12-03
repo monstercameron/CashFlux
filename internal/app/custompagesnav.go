@@ -310,7 +310,7 @@ func customPageRow(props customPageRowProps) uic.Node {
 
 	var menu uic.Node = Fragment()
 	if open.Get() {
-		menu = Div(css.Class(tw.Absolute, tw.Right1, tw.TopFull, tw.Mt1, tw.Z30, tw.MinW150, tw.Rounded4, tw.Border, tw.BorderLine, tw.BgBase, tw.P1, tw.Text13, tw.ShadowLg, tw.Flex, tw.FlexCol, tw.Gap05),
+		menu = Div(css.Class(tw.Absolute, tw.Right1, tw.TopFull, tw.Mt1, tw.Z30, tw.MinW150, tw.Rounded4, tw.Border, tw.BorderLine, tw.BgBase, tw.P1, tw.FontSM, tw.ShadowLg, tw.Flex, tw.FlexCol, tw.Gap05),
 			Attr("role", "menu"),
 			Button(css.Class(tw.WFull, tw.TextLeft, tw.Px2, tw.Py15, tw.Rounded, tw.HoverBgHover), Type("button"), Attr("role", "menuitem"),
 				OnClick(func() { open.Set(false); props.OnRename() }), uistate.T("pages.rename")),

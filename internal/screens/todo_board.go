@@ -274,7 +274,7 @@ func boardEmptyColumn(props boardEmptyColumnProps) ui.Node {
 	}))
 	return Div(css.Class("tdb-empty"),
 		Span(uistate.T("todoboard.emptyColumn")),
-		Button(css.Class("btn-link", tw.Text12), Type("button"),
+		Button(css.Class("btn-link", tw.FontXS), Type("button"),
 			Attr("data-testid", "tdb-add-"+props.ColumnKey),
 			Attr("aria-label", uistate.T("todoboard.addHereAria")),
 			OnClick(add), uistate.T("todoboard.addHere")),

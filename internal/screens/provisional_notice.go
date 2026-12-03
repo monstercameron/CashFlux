@@ -55,7 +55,7 @@ func provisionalNotice(app *appstate.App, start, end time.Time) ui.Node {
 		lines = append(lines, P(css.Class("t-body"), Attr("data-testid", "reports-provisional-status"), msg))
 	}
 	if st.RestsOnAGuess() {
-		lines = append(lines, P(css.Class("muted", tw.Text12), Attr("data-testid", "reports-provisional-checkpoints"),
+		lines = append(lines, P(css.Class("muted", tw.FontXS), Attr("data-testid", "reports-provisional-checkpoints"),
 			uistate.TN("reports.provisionalCheckpointOne", "reports.provisionalCheckpointMany", st.Checkpoints,
 				st.Checkpoints, money.FormatMinor(abs64(st.CheckpointMinor), dec))))
 	}

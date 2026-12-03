@@ -244,8 +244,8 @@ var overlayTitleRules = []css.Rule{
 	css.Raw("padding", "var(--space-4) var(--space-5)"),
 	css.Raw("border-bottom", "1px solid var(--border)"),
 	css.Raw("font", "inherit"),
-	css.Raw("font-size", "1.125rem"),
-	css.Raw("font-weight", "600"),
+	css.Raw("font-size", "var(--font-size-xl)"),
+	css.Raw("font-weight", "var(--font-weight-semibold)"),
 }
 
 var overlayBodyRules = []css.Rule{

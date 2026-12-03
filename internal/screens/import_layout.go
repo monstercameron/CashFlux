@@ -50,7 +50,7 @@ func importAccountPlacement(p importPlacementProps) ui.Node {
 func importStatementFigure(label, amount, tone string) ui.Node {
 	return Div(css.Class(importStack), Style(map[string]string{"gap": "8px", "text-align": "right"}),
 		Span(css.Class(importMuted), label),
-		Span(css.Class(tone), Style(map[string]string{"font-variant-numeric": "tabular-nums", "font-size": "20px", "font-weight": "500"}), amount))
+		Span(css.Class(tone), Style(map[string]string{"font-variant-numeric": "tabular-nums", "font-size": "var(--font-size-xl)", "font-weight": "var(--font-weight-medium)"}), amount))
 }
 
 func importProgress(current string) ui.Node {
@@ -91,14 +91,14 @@ var importDropZone = css.New(
 	css.Raw("border", "1px dashed var(--border)"), css.Raw("border-radius", "var(--radius-lg)"),
 	css.Raw("background", "var(--bg)"), css.Raw("min-width", "0"),
 )
-var importMuted = css.New(css.Raw("font-size", "13px"), css.Raw("line-height", "1.5"), css.Raw("color", "var(--text-dim)"), css.Raw("max-width", "72ch"), css.Raw("margin", "0"))
+var importMuted = css.New(css.Raw("font-size", "var(--font-size-sm)"), css.Raw("line-height", "1.5"), css.Raw("color", "var(--text-dim)"), css.Raw("max-width", "72ch"), css.Raw("margin", "0"))
 var importFocus = css.New(css.FocusVisible(css.Raw("outline", "2px solid var(--accent)"), css.Raw("outline-offset", "3px"))...)
 var importStatementHeader = css.New(
 	css.Raw("display", "grid"), css.Raw("grid-template-columns", "minmax(0, 1.4fr) minmax(0, 1fr)"),
 	css.Raw("align-items", "end"), css.Raw("gap", "24px"), css.Raw("padding", "0 0 24px"), css.Raw("border-bottom", "1px solid var(--border)"),
 )
-var importAccountSelect = css.New(css.Raw("width", "100%"), css.Raw("min-width", "0"), css.Raw("font-family", "var(--font-display)"),
-	css.Raw("font-size", "clamp(24px, 3vw, 32px)"), css.Raw("line-height", "1.25"), css.Raw("color", "var(--text)"),
+var importAccountSelect = css.New(css.Raw("width", "100%"), css.Raw("min-width", "0"), css.Raw("font-family", "var(--font-serif)"),
+	css.Raw("font-size", "var(--font-size-hero)"), css.Raw("line-height", "1.25"), css.Raw("color", "var(--text)"),
 	css.Raw("background", "var(--bg-elev)"), css.Raw("border", "1px solid var(--border)"), css.Raw("border-radius", "var(--radius-lg)"), css.Raw("padding", "8px"))
 var importFacts = css.New(css.Raw("display", "flex"), css.Raw("justify-content", "flex-end"), css.Raw("flex-wrap", "wrap"), css.Raw("gap", "24px"), css.Raw("align-items", "end"))
 var importSourceGrid = css.New(css.Raw("display", "grid"), css.Raw("grid-template-columns", "repeat(2,minmax(0,1fr))"), css.Raw("gap", "16px"))
@@ -111,7 +111,7 @@ var importSourceTile = css.New(css.Rules(
 var importStatementColumns = css.New(css.Raw("display", "grid"), css.Raw("grid-template-columns", "100px minmax(120px,1fr) minmax(100px,.7fr) minmax(80px,auto) 64px"), css.Raw("gap", "16px"), css.Raw("align-items", "center"), css.Raw("min-width", "560px"))
 
 var importPanelStyle = css.New(css.Rules(
-	css.Raw("font-family", "var(--font-body, Inter, sans-serif)"), css.Raw("color", "var(--text)"),
+	css.Raw("font-family", "var(--font-sans)"), css.Raw("color", "var(--text)"),
 	css.Descendant(css.Selector(":is(button, select, summary, textarea, input):focus-visible"),
 		css.Raw("outline", "2px solid var(--accent)"), css.Raw("outline-offset", "3px")),
 )...)

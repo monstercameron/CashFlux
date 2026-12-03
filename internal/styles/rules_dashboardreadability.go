@@ -71,17 +71,17 @@ func registerDashboardReadability() {
 	// Keep muted text readable at normal zoom. Sentence-case labels avoid a row
 	// of tiny tracked capitals competing with the actual amounts.
 	rule(".home-hero--summary .home-hero-date, .home-hero--summary .home-hero-nw-label, .home-hero--summary .home-hero-stats-window, .home-hero--summary .home-hero-stat-label",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		textTransform("none"), letterSpacing("0"),
 	)
 	rule(".home-hero--summary .home-hero-stat-value",
-		fontSize("1.2rem"),
-		fontWeight("650"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".home-hero--summary .dash-preset-desc, .home-hero--summary .dash-preset-sub",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		lineHeight("1.35"),
 	)
@@ -99,16 +99,16 @@ func registerDashboardReadability() {
 		paddingTop("0.2rem"),
 	)
 	rule(".home-hero-budget-label",
-		fontSize("var(--type-13)"), fontWeight("650"),
+		fontSize("var(--font-size-sm)"), fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 	)
 	rule(".home-hero-budget-count",
-		fontSize("2rem"), lineHeight("1.05"),
-		fontWeight("700"), fontVariantNumeric("tabular-nums"),
+		fontSize("var(--font-size-hero)"), lineHeight("1.05"),
+		fontWeight("var(--font-weight-semibold)"), fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 	)
 	rule(".home-hero-budget-detail",
-		fontSize("var(--type-13)"), lineHeight("1.35"),
+		fontSize("var(--font-size-sm)"), lineHeight("1.35"),
 		color("var(--text-dim)"),
 	)
 	rule(".home-hero-budget-limits-head, .home-hero-limit-line",
@@ -118,7 +118,7 @@ func registerDashboardReadability() {
 	rule(".home-hero-budget-limits-head", marginBottom("0.55rem"))
 	rule(".home-hero-budget-link",
 		border("0"), padding("0"), background("transparent"),
-		fontSize("var(--type-13)"), color("var(--accent)"),
+		fontSize("var(--font-size-sm)"), color("var(--accent)"),
 		cursor("pointer"), whiteSpace("nowrap"),
 	)
 	rule(".home-hero-budget-link:hover",
@@ -133,11 +133,11 @@ func registerDashboardReadability() {
 	rule(".home-hero-limit-row", minWidth("0"))
 	rule(".home-hero-limit-name",
 		minWidth("0"), overflow("hidden"), textOverflow("ellipsis"),
-		whiteSpace("nowrap"), fontSize("var(--type-13)"),
+		whiteSpace("nowrap"), fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 	)
 	rule(".home-hero-limit-amount",
-		fontSize("var(--type-13)"), fontWeight("650"),
+		fontSize("var(--font-size-sm)"), fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"), whiteSpace("nowrap"),
 		color("var(--text-dim)"),
 	)
@@ -158,7 +158,7 @@ func registerDashboardReadability() {
 		customProp("--cell", "172px"),
 	)
 	rule(".bento.no-touch-chrome .attn-group-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.02em"),
 		color("var(--text-dim)"),
 	)
@@ -169,17 +169,17 @@ func registerDashboardReadability() {
 		prop("-webkit-line-clamp", "2"),
 	)
 	rule(".bento.no-touch-chrome .cf-recap-lbl",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0"),
 	)
 	rule(".bento.no-touch-chrome .cf-recap-sub",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".bento.no-touch-chrome .cf-recap",
 		gap("0.4rem"), padding("0.4rem 0.85rem"),
 	)
 	rule(".bento.no-touch-chrome .cf-recap-val",
-		fontSize("1.15rem"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".bento.no-touch-chrome .w[data-widget=\"monthly-recap\"] .wh h2",
 		color("var(--text)"),

@@ -28,7 +28,7 @@ func registerDetail1Dash() {
 		prop("display", "block"),
 		prop("margin", "0 0 0.6rem"),
 		prop("padding", "0.4rem 0.7rem"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.4"),
 		prop("color", "var(--text-dim)"),
 		prop("background", "var(--bg-card)"),

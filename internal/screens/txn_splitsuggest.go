@@ -182,7 +182,7 @@ func splitSuggestHint(props splitSuggestProps) ui.Node {
 		Button(css.Class("btn btn-sm btn-ghost", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
 			Attr("data-testid", "sm3-ai-btn"), Attr("aria-disabled", ariaBool(loading.Get())),
 			askClick, smartGlyph(true, tw.Fold(tw.W35, tw.H35)), Span(label)),
-		If(aiNote.Get() != "", Span(css.Class(tw.Text12, tw.TextDim), aiNote.Get())),
+		If(aiNote.Get() != "", Span(css.Class(tw.FontXS, tw.TextDim), aiNote.Get())),
 	)
 }
 

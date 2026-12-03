@@ -115,7 +115,7 @@ type monthCloseBodyProps struct{}
 func monthCloseSection(testid, title string, kids ...any) ui.Node {
 	args := []any{css.Class("mc-section"), Attr("data-testid", testid),
 		Style(map[string]string{"padding": "0.85rem 1.1rem", "border-bottom": "1px solid color-mix(in srgb, var(--border) 60%, transparent)"}),
-		H3(css.Class("mc-section-title"), Style(map[string]string{"margin": "0 0 0.4rem", "font-size": "0.95rem", "font-weight": "600", "color": "var(--text)"}), title)}
+		H3(css.Class("mc-section-title"), Style(map[string]string{"margin": "0 0 0.4rem", "font-size": "var(--font-size-lg)", "font-weight": "var(--font-weight-semibold)", "color": "var(--text)"}), title)}
 	return Div(append(args, kids...)...)
 }
 

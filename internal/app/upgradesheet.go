@@ -55,7 +55,7 @@ func UpgradeSheet() uic.Node {
 		Attr("aria-label", uistate.T("cloud.upgradeTitle")), OnClick(close),
 		Div(css.Class("upsheet"), OnClick(Stop(func() {})),
 			P(css.Class("upsheet-title"), uistate.T("cloud.upgradeTitle")),
-			Ul(css.Class("upsheet-benefits", tw.Text13, tw.TextDim),
+			Ul(css.Class("upsheet-benefits", tw.FontSM, tw.TextDim),
 				Li(uistate.T("cloud.benefitSync")),
 				Li(uistate.T("cloud.benefitBackup")),
 				Li(uistate.T("cloud.benefitAI")),
@@ -63,18 +63,18 @@ func UpgradeSheet() uic.Node {
 			P(css.Class("upsheet-price", tw.FontSemibold), price),
 			// C303: spell out the free-vs-paid boundary + the 14-day trial in plain language,
 			// right next to the price, so the pitch isn't ambiguous about what costs money.
-			P(css.Class("upsheet-boundary", tw.Text12, tw.TextDim), uistate.T("cloud.upgradeBoundary", price)),
-			P(css.Class("upsheet-trust", tw.Text12, tw.TextFaint), uistate.T("cloud.upgradeTrust")),
+			P(css.Class("upsheet-boundary", tw.FontXS, tw.TextDim), uistate.T("cloud.upgradeBoundary", price)),
+			P(css.Class("upsheet-trust", tw.FontXS, tw.TextFaint), uistate.T("cloud.upgradeTrust")),
 			// Name the self-host path too, so onboarding mentions both once (§3.4): the
 			// managed Cloud above, or run your own server with the same app — no lock-in.
-			P(css.Class("upsheet-selfhost", tw.Text12, tw.TextFaint), uistate.T("cloud.upgradeSelfHost")),
+			P(css.Class("upsheet-selfhost", tw.FontXS, tw.TextFaint), uistate.T("cloud.upgradeSelfHost")),
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt2),
 				Button(css.Class("btn btn-primary"), Type("button"), OnClick(startTrial), uistate.T("cloud.upgradeStart")),
 				Button(css.Class("btn"), Type("button"), OnClick(close), uistate.T("cloud.upgradeLater")),
 			),
 			// R31-reengage: persistent link to the Plans comparison surface so users can
 			// always return to pricing details without opening the sheet again (C301).
-			A(css.Class("upsheet-plans-link", tw.Text12, tw.TextDim, tw.Underline),
+			A(css.Class("upsheet-plans-link", tw.FontXS, tw.TextDim, tw.Underline),
 				Attr("href", uistate.RoutePath("/plans")), OnClick(viewPlans),
 				uistate.T("plans.backToPlans"),
 			),

@@ -30,12 +30,12 @@ func registerRulesSurface() {
 		prop("flex-shrink", "0"),
 	)
 	rule(".rule-figure-n",
-		prop("font-size", "0.95rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-lg)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".rule-figure-sub",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("white-space", "nowrap"),
 	)
@@ -44,7 +44,7 @@ func registerRulesSurface() {
 	)
 	// The match phrase is the rule's identity — give it the display voice.
 	rule(".bento-rules .row-desc .rule-match",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 
 	// The flip-modal editors' Save/Cancel bar sticks to the bottom of the
@@ -88,8 +88,8 @@ func registerRulesSurface() {
 	)
 	rule(".cond-slots > legend",
 		prop("padding", "0"),
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin-bottom", "0.15rem"),
 	)
@@ -143,8 +143,8 @@ func registerRulesSurface() {
 		prop("background", "var(--bg-card)"),
 		prop("border", "1px solid var(--accent)"),
 		prop("color", "var(--accent)"),
-		prop("font-size", "var(--type-14)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-md)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".rule-chain-body",
 		prop("display", "flex"),
@@ -154,14 +154,14 @@ func registerRulesSurface() {
 		prop("padding-left", "1rem"),
 	)
 	rule(".rule-chain-match",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".rule-chain-cat",
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".rule-chain-warn",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("flex-basis", "100%"),
 	)
 	rule(".rule-chain-item.rule-chain-shadowed .rule-chain-match",

@@ -8,12 +8,12 @@ func registerUXT5() {
 		width("24px"), height("24px"), flex("0 0 24px"),
 		padding("0"), border("0"), borderRadius("50%"),
 		background("transparent"), color("var(--text-dim)"),
-		fontSize("16px"), lineHeight("1"), cursor("pointer"),
+		fontSize("var(--font-size-lg)"), lineHeight("1"), cursor("pointer"),
 	)
 	rule(".txn-row-info-wrap", position("relative"), flex("0 0 24px"), width("24px"), height("24px"))
 	rule(".txn-row-info-text",
 		display("block"), flex("1 0 100%"), maxWidth("100%"), marginTop(".15rem"),
-		fontSize("12px"), lineHeight("1.3"), fontWeight("400"), color("var(--text-dim)"),
+		fontSize("var(--font-size-xs)"), lineHeight("1.3"), fontWeight("var(--font-weight-regular)"), color("var(--text-dim)"),
 	)
 	rule(".txn-table td.row-desc-cell .row-desc-inner",
 		flexDirection("column"), alignItems("stretch"), gap("0"),

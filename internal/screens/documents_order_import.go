@@ -88,7 +88,7 @@ func OrderImportCard(_ orderImportCardProps) ui.Node {
 	ms := matches.Get()
 	return Div(css.Class("doc-form-body"), Attr("data-testid", "order-import-card"),
 		ui.CreateElement(orderImportInput, orderImportInputProps{onChooseFile: onChooseFile, onFindPaste: onFindPaste, onPasteInput: onPasteInput, pasteText: pasteText.Get()}),
-		P(css.Class("muted", tw.Text12), uistate.T("orderimport.localNote")),
+		P(css.Class("muted", tw.FontXS), uistate.T("orderimport.localNote")),
 		If(msg.Get() != "", P(css.Class("muted"), Attr("data-testid", "order-import-msg"), msg.Get())),
 		If(len(ms) > 0,
 			Div(css.Class(tw.Mt2), Attr("role", "list"),
@@ -187,7 +187,7 @@ func orderImportRow(props orderImportRowProps) ui.Node {
 	verdict, chargeLabel, canApply := importdraft.OrderText(review, uistate.T)
 	items := make([]ui.Node, 0, len(m.Order.Items))
 	for _, item := range m.Order.Items {
-		items = append(items, Div(css.Class("muted", tw.Text12),
+		items = append(items, Div(css.Class("muted", tw.FontXS),
 			Span(importdraft.OrderItemLabel(item, cur, uistate.T)),
 		))
 	}
@@ -195,19 +195,19 @@ func orderImportRow(props orderImportRowProps) ui.Node {
 		Attr("role", "listitem"), Attr("data-testid", "order-row-"+m.Order.ID),
 		Div(css.Class(tw.Flex1),
 			Div(Strong(m.Order.ID), Span(css.Class("muted"), " "+fmtMoney(money.New(m.Order.TotalMinor, cur)))),
-			Div(css.Class("muted", tw.Text12),
+			Div(css.Class("muted", tw.FontXS),
 				Span(verdict),
 				If(m.Kind != orderimport.MatchNone && m.DriftMinor != 0,
 					Span(". "+uistate.T("orderimport.amountDifference", importdraft.MagnitudeText(m.DriftMinor, cur)))),
 			),
 			If(len(review.MissingTxnIDs) > 0,
-				P(css.Class("muted", tw.Text12), uistate.T("orderimport.chargeMissing"))),
+				P(css.Class("muted", tw.FontXS), uistate.T("orderimport.chargeMissing"))),
 			If(len(review.Charges) > 0,
 				Div(css.Class(tw.Mt1),
 					Strong(uistate.T(chargeLabel)),
 					Div(Map(review.Charges, func(txn domain.Transaction) ui.Node {
 						payee := importdraft.ChargePayee(txn)
-						return Div(css.Class("muted", tw.Text12),
+						return Div(css.Class("muted", tw.FontXS),
 							Span(txn.Date.Format("Jan 2, 2006")), Span(" — "), Span(payee), Span(" — "), Span(fmtMoney(txn.Amount)))
 					})),
 				),
@@ -215,7 +215,7 @@ func orderImportRow(props orderImportRowProps) ui.Node {
 			If(m.Kind != orderimport.MatchNone,
 				Div(css.Class(tw.Mt1),
 					Strong(uistate.T("orderimport.itemsLabel")),
-					IfElse(len(items) > 0, Div(items), P(css.Class("muted", tw.Text12), uistate.T("orderimport.noOrderItems"))),
+					IfElse(len(items) > 0, Div(items), P(css.Class("muted", tw.FontXS), uistate.T("orderimport.noOrderItems"))),
 				),
 			),
 		),
@@ -237,7 +237,7 @@ func orderImportInput(props orderImportInputProps) ui.Node {
 	return Fragment(Div(css.Class(importDropZone),
 		Button(css.Class("btn"), Type("button"), Attr("data-testid", "order-file-picker"),
 			OnClick(props.onChooseFile), uistate.T("orderimport.chooseFile")),
-		Span(css.Class("muted", tw.Text13), uistate.T("orderimport.fileOrPaste")),
+		Span(css.Class("muted", tw.FontSM), uistate.T("orderimport.fileOrPaste")),
 	),
 		Form(css.Class(importStack), Attr("data-testid", "order-paste-form"), OnSubmit(Prevent(props.onFindPaste)),
 			Textarea(css.Class("field field-wide"), Attr("rows", "5"),

@@ -11,7 +11,7 @@ func registerTV7B() {
 	rule(".txn-category-breakdown.is-expanded .txn-category-item", display("flex"))
 	rule(".txn-category-more", flex("0 0 auto"), padding("0.15rem 0.3rem"), border("0"), background("transparent"), color("var(--accent)"), font("inherit"), cursor("pointer"), whiteSpace("nowrap"))
 	rule(".txn-category-segment", pointerEvents("none"))
-	rule(".txn-count-future-band", minHeight("44px"), maxHeight("64px"), fontSize("17px"), fontWeight("600"), fontVariantNumeric("tabular-nums"))
+	rule(".txn-count-future-band", minHeight("44px"), maxHeight("64px"), fontSize("var(--font-size-lg)"), fontWeight("var(--font-weight-semibold)"), fontVariantNumeric("tabular-nums"))
 	ruleMedia("(max-width: 1180px)", ".txn-count-band", flexWrap("wrap"), maxHeight("none"), gap("0.5rem 0.75rem"))
 	ruleMedia("(max-width: 1180px)", ".txn-category-breakdown", flexBasis("100%"), order("3"))
 	ruleMedia("(max-width: 1180px)", ".txn-category-bar", order("0"))

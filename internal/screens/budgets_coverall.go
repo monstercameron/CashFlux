@@ -303,6 +303,6 @@ func coverAllRow(props coverAllRowProps) ui.Node {
 			Span(css.Class("cover-all-row-name"), o.Name),
 			Span(css.Class("cover-all-row-over", tw.TextDown), uistate.T("coverAll.overBy", fmtMoney(o.Shortfall)))),
 		Div(css.Class("cover-all-row-src"),
-			Span(css.Class("cover-all-row-srclabel", tw.Text12, tw.TextDim), uistate.T("coverAll.sourceLabel")),
+			Span(css.Class("cover-all-row-srclabel", tw.FontXS, tw.TextDim), uistate.T("coverAll.sourceLabel")),
 			Select(opts...)))
 }

@@ -10,13 +10,13 @@ func registerTV7C() {
 	)
 	rule(".txn-cal-cell.out .cal-day",
 		prop("color", "var(--muted)"),
-		prop("font-size", "var(--fs-meta)"),
-		prop("font-weight", "500"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".txn-cal-week-moved, .txn-cal-moved, .txn-cal-ghost-status, .txn-cal-ghost-label",
-		prop("font-size", "var(--fs-meta)"),
-		prop("font-weight", "500"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 }

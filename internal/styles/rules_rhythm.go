@@ -67,15 +67,15 @@ func registerRhythmSurface() {
 	// -0.01em tracking, 1.35 leading, left edge). It was a half-step heavier at 650,
 	// which is enough to read as a different heading level page-to-page.
 	rule(".rhy-sec-title",
-		prop("font-size", "var(--type-16)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-lg)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.35"),
 		prop("letter-spacing", "-0.01em"),
 		prop("margin", "0"),
 	)
 	rule(".rhy-sec-note",
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("margin", "0 0 0.6rem"),
 	)
 
@@ -142,7 +142,7 @@ func registerRhythmTideline() {
 	)
 	rule(".rhy-axis-label",
 		prop("fill", "var(--text-dim)"),
-		prop("font-size", "10px"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".rhy-today",
 		prop("stroke", "var(--text)"),
@@ -173,7 +173,7 @@ func registerRhythmTideline() {
 		prop("margin-top", "0.5rem"),
 		prop("padding", "0.28rem 0.6rem"),
 		prop("border-radius", "999px"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("background", "color-mix(in srgb, var(--warn) 14%, transparent)"),
 		prop("color", "var(--text)"),
 		prop("border", "1px solid color-mix(in srgb, var(--warn) 40%, var(--border))"),
@@ -216,7 +216,7 @@ func registerRhythmTideline() {
 	// exact drift rules_dp_type.go was written to correct) with the 0.05em uppercase
 	// tracking every other stat tile in the app carries.
 	rule(".rhy-stat-label",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("color", "var(--text-dim)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
@@ -226,8 +226,8 @@ func registerRhythmTideline() {
 	// size stays 20px: the rail sits beside the band rather than owning a tile, and
 	// it is not this page's ONE hero value.
 	rule(".rhy-stat-value",
-		prop("font-size", "var(--type-20)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "-0.015em"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -241,8 +241,8 @@ func registerRhythmStrips() {
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
 		prop("gap", "0.25rem"),
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("padding", "0.08rem 0.4rem"),
 		prop("border-radius", "999px"),
 		prop("border", "1px solid var(--border)"),
@@ -266,7 +266,7 @@ func registerRhythmStrips() {
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("gap", "0.5rem"),
-		prop("font-weight", "650"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--danger)"),
 		prop("margin-bottom", "0.6rem"),
 	)
@@ -288,18 +288,18 @@ func registerRhythmStrips() {
 		prop("flex", "1 1 auto"),
 	)
 	rule(".rhy-row-name",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".rhy-row-meta",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".rhy-row-amt",
 		prop("font-variant-numeric", "tabular-nums"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".rhy-row-actions",
@@ -319,16 +319,16 @@ func registerRhythmStrips() {
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("gap", "0.45rem"),
-		prop("font-size", "var(--type-13)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("margin-bottom", "0.5rem"),
 	)
 	rule(".rhy-smark",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
 		prop("gap", "0.25rem"),
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("padding", "0.05rem 0.4rem"),
 		prop("border-radius", "999px"),
 		prop("color", "var(--accent)"),
@@ -352,17 +352,17 @@ func registerRhythmStrips() {
 		prop("gap", "0.6rem"),
 	)
 	rule(".rhy-cand-name",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("flex", "1 1 auto"),
 		prop("min-width", "0"),
 	)
 	rule(".rhy-cand-ev",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("margin", "0.2rem 0 0"),
 	)
 	rule(".rhy-cand-reason",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-style", "italic"),
 		prop("margin", "0.2rem 0 0"),
@@ -379,7 +379,7 @@ func registerRhythmStrips() {
 		prop("background", "color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
 		prop("border", "0"),
 		prop("border-radius", "var(--radius-lg)"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".rhy-ev-list li",
@@ -424,12 +424,12 @@ func registerRhythmStrips() {
 		prop("border-top", "0"),
 	)
 	rule(".rhy-weak-name",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
 	)
 	rule(".rhy-weak-ev",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	// The rejected list carries a verb per row, so its rows read across rather
@@ -477,7 +477,7 @@ func registerRhythmStrips() {
 	rule(".rhy-finding-text",
 		prop("flex", "1 1 auto"),
 		prop("min-width", "0"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 
 	// Utilities toolbar.
@@ -519,8 +519,8 @@ func registerRhythmAgenda() {
 	// Month heading: the quiet divider that makes a monthly bill appearing twice in
 	// the window read as two months rather than two charges.
 	rule(".rhy-ag-month",
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "0.04em"),
 		prop("text-transform", "uppercase"),
 		prop("color", "var(--text-dim)"),
@@ -540,8 +540,8 @@ func registerRhythmAgenda() {
 		prop("color", "var(--danger)"),
 	)
 	rule(".rhy-ag-date",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("white-space", "nowrap"),
 	)
@@ -552,14 +552,14 @@ func registerRhythmAgenda() {
 		prop("min-width", "0"),
 	)
 	rule(".rhy-ag-name",
-		prop("font-weight", "550"),
+		prop("font-weight", "var(--font-weight-medium)"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".rhy-ag-amt",
 		prop("font-variant-numeric", "tabular-nums"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("white-space", "nowrap"),
 		prop("text-align", "right"),
 	)
@@ -584,13 +584,13 @@ func registerRhythmAgenda() {
 		prop("overflow", "hidden"),
 	)
 	rule(".rhy-cal-day",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".rhy-cal-cell.today .rhy-cal-day",
 		prop("color", "var(--text)"),
-		prop("font-weight", "700"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	// One in-cell entry: the name (truncated) plus its amount, so the grid says
 	// WHAT is due, not just how much.
@@ -601,7 +601,7 @@ func registerRhythmAgenda() {
 		prop("gap", "0.3rem"),
 		prop("width", "100%"),
 		prop("min-width", "0"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".rhy-cal-name",
@@ -630,7 +630,7 @@ func registerRhythmAgenda() {
 	rule(".rhy-cal-item.is-missed",
 		prop("color", "var(--warn)"),
 		prop("opacity", "1"),
-		prop("font-weight", "650"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	// Past, with nothing known about it either way: history, receding. No claim
 	// is made, so no colour is spent.
@@ -639,15 +639,15 @@ func registerRhythmAgenda() {
 	)
 	rule(".rhy-cal-item.is-in",
 		prop("color", "var(--accent)"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".rhy-cal-more",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("opacity", "0.8"),
 	)
 	rule(".rhy-ag-fit",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".rhy-ag-fit.is-over",
@@ -671,7 +671,7 @@ func registerRhythmRoster() {
 		prop("border", "1px solid var(--border)"),
 		prop("background", "transparent"),
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("cursor", "pointer"),
 	)
 	// A lens is a FILTER CHIP, and the app reserves a solid accent fill for the one
@@ -689,7 +689,7 @@ func registerRhythmRoster() {
 	)
 	rule(".rhy-lens-sub",
 		prop("margin-left", "auto"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".rhy-roster-list",
@@ -714,7 +714,7 @@ func registerRhythmRoster() {
 		prop("gap", "0.2rem"),
 	)
 	rule(".rhy-spine-pct",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -743,17 +743,17 @@ func registerRhythmRoster() {
 		prop("flex-wrap", "wrap"),
 	)
 	rule(".rhy-claim-name",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".rhy-claim-meta",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".rhy-chip",
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
 		prop("gap", "0.2rem"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("padding", "0.05rem 0.4rem"),
 		prop("border-radius", "999px"),
 		prop("border", "1px solid var(--border)"),
@@ -771,12 +771,12 @@ func registerRhythmRoster() {
 		prop("min-width", "0"),
 	)
 	rule(".rhy-claim-per",
-		prop("font-weight", "650"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".rhy-claim-cad",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("white-space", "nowrap"),
 	)
@@ -786,7 +786,7 @@ func registerRhythmRoster() {
 	rule(".rhy-watch-summary",
 		prop("cursor", "pointer"),
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("padding", "0.35rem 0"),
 	)
 }

@@ -82,7 +82,7 @@ func credWarningBanner() uic.Node {
 	return Div(
 		Style(map[string]string{
 			"background": "#2b2410", "border": "1px solid #6b5a1e", "color": "#e6c964",
-			"borderRadius": "6px", "padding": "0.55rem 0.7rem", "fontSize": "0.78rem", "lineHeight": "1.35",
+			"borderRadius": "6px", "padding": "0.55rem 0.7rem", "fontSize": "var(--font-size-xs)", "lineHeight": "1.35",
 		}),
 		Attr("data-testid", "cred-security-warning"), Attr("role", "note"),
 		Span(css.Class(tw.InlineFlex, tw.ItemsCenter, tw.Gap15), uiw.Icon(icon.AlertTriangle, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Strong(uistate.T("creds.warnTitle"))),

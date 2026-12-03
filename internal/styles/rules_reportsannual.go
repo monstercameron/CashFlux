@@ -51,17 +51,17 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-eyebrow",
 		margin("0"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.14em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".rpta-title",
 		margin("0"),
-		fontSize("2.3rem"),
+		fontSize("var(--font-size-hero)"),
 		lineHeight("1.1"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".rpta-verdict",
@@ -71,12 +71,12 @@ func registerReportsAnnual() {
 		flexWrap("wrap"),
 	)
 	rule(".rpta-verdict-score",
-		fontSize("1.35rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".rpta-verdict-line",
-		fontSize("var(--type-16)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text-dim)"),
 		maxWidth("48rem"),
 	)
@@ -94,21 +94,21 @@ func registerReportsAnnual() {
 		borderLeft("2px solid var(--border)"),
 	)
 	rule(".rpta-fig-k",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.08em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".rpta-fig-v",
-		fontSize("1.55rem"),
+		fontSize("var(--font-size-2xl)"),
 		lineHeight("1.1"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 	)
 	rule(".rpta-fig-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 
 	// ── Toolbar (tabless) ────────────────────────────────────────────────────
@@ -155,7 +155,7 @@ func registerReportsAnnual() {
 		borderRadius("var(--radius-pill)"),
 		color("var(--text-dim)"),
 		textDecoration("none"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
 		transition("background 0.12s ease, color 0.12s ease"),
 	)
@@ -170,8 +170,8 @@ func registerReportsAnnual() {
 		flexShrink("0"),
 	)
 	rule(".rpta-idx-num",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -209,9 +209,9 @@ func registerReportsAnnual() {
 		gap("0.85rem"),
 	)
 	rule(".rpta-sec-num",
-		fontSize("2rem"),
+		fontSize("var(--font-size-hero)"),
 		lineHeight("1"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--rpta-zone)"),
 		fontVariantNumeric("tabular-nums"),
 		opacity("0.85"),
@@ -221,13 +221,13 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-sec-title",
 		margin("0"),
-		fontSize("1.45rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".rpta-sec-sub",
 		margin("0.2rem 0 0"),
-		fontSize("0.88rem"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		maxWidth("46rem"),
 	)
@@ -244,14 +244,14 @@ func registerReportsAnnual() {
 		marginTop("0.4rem"),
 	)
 	rule(".rpta-subhead",
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.1em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".rpta-drill",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--accent)"),
 		textDecoration("none"),
 		whiteSpace("nowrap"),
@@ -275,7 +275,7 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-fact:last-child", borderBottom("0"))
 	rule(".rpta-fact-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	// "Household-wide" tag on sections that deliberately ignore an active
@@ -287,20 +287,20 @@ func registerReportsAnnual() {
 		borderRadius("var(--radius-pill)"),
 		border("1px dashed var(--border)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		cursor("help"),
 	)
 	rule(".rpta-fact-win",
-		fontWeight("400"),
-		fontSize("0.85em"),
+		fontWeight("var(--font-weight-regular)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".rpta-fact-val",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".rpta-fact-bar",
@@ -317,7 +317,7 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-fact-score",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		textAlign("right"),
 	)
 	// Wins strip: quiet celebratory chips.
@@ -333,7 +333,7 @@ func registerReportsAnnual() {
 		borderRadius("var(--radius-pill)"),
 		border("1px solid color-mix(in srgb, var(--up) 40%, var(--border))"),
 		background("color-mix(in srgb, var(--up) 8%, transparent)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 	)
 
@@ -354,14 +354,14 @@ func registerReportsAnnual() {
 	// Labels sit directly on the ribbons; a background-colored stroke halo
 	// (paint-order) keeps them readable over any ribbon color in both themes.
 	rule(".rpta-flow-svg text",
-		fontSize("13px"),
+		fontSize("var(--font-size-sm)"),
 		prop("paint-order", "stroke"),
 		prop("stroke", "var(--bg)"),
 		prop("stroke-width", "4px"),
 		prop("stroke-linejoin", "round"),
 	)
 	rule(".rpta-flow-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		fill("var(--text)"),
 	)
 	rule(".rpta-flow-amt",
@@ -383,7 +383,7 @@ func registerReportsAnnual() {
 		alignItems("center"),
 		gap("1rem"),
 		marginTop("0.5rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".rpta-flow-key-item",
@@ -407,7 +407,7 @@ func registerReportsAnnual() {
 		alignItems("center"),
 		gap("0.4rem"),
 		marginTop("0.35rem"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	// Chart plot row: y-axis anchor values beside the plot, so no chart floats
@@ -424,7 +424,7 @@ func registerReportsAnnual() {
 		justifyContent("space-between"),
 		height("120px"),
 		flexShrink("0"),
-		fontSize("0.62rem"),
+		fontSize("var(--font-size-xs)"),
 		textAlign("right"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
@@ -438,20 +438,20 @@ func registerReportsAnnual() {
 	)
 	// Histogram scale caption — states what full bar width means.
 	rule(".rpta-hist-scale",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		textAlign("right"),
 		fontStyle("italic"),
 	)
 	// Subhead direction glyphs (↗ in, ↘ out, ⚠ watch).
 	rule(".rpta-sub-glyph",
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// Adherence month header row.
 	rule(".rpta-bud-mon",
 		height("auto"),
-		fontSize("0.62rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textAlign("center"),
 		color("var(--text-faint)"),
 		background("transparent"),
@@ -459,12 +459,12 @@ func registerReportsAnnual() {
 	// Masthead sparkline caption.
 	rule(".rpta-fig-spark-cap",
 		display("block"),
-		fontSize("0.62rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	// Quiet source-page links ("Net worth →") beside metrics.
 	rule(".rpta-src",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		textDecoration("none"),
 		whiteSpace("nowrap"),
@@ -485,21 +485,21 @@ func registerReportsAnnual() {
 		borderRadius("var(--radius-pill)"),
 		border("1px solid var(--border)"),
 		background("var(--bg-card)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".rpta-tag-delta",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		minWidth("3.4rem"),
 		textAlign("right"),
 		flexShrink("0"),
 	)
 	rule(".rpta-tag-note",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	// Win chips lead with a check glyph.
 	rule(".rpta-win-check",
 		color("var(--up)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		marginRight("0.35rem"),
 	)
 	// Masthead net-worth sparkline sits quietly under the figure.
@@ -558,7 +558,7 @@ func registerReportsAnnual() {
 		background("var(--accent)"),
 	)
 	rule(".rpta-wd-day",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	// Category dots reuse the flow-dot circle at a smaller row scale, inline
@@ -587,7 +587,7 @@ func registerReportsAnnual() {
 		background("color-mix(in srgb, var(--accent) 8%, transparent)"),
 		borderRadius("var(--radius-pill)"),
 		color("var(--text)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		fontFamily("inherit"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
@@ -612,7 +612,7 @@ func registerReportsAnnual() {
 		border("none"),
 		background("transparent"),
 		fontFamily("inherit"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 		textAlign("left"),
 		borderRadius("var(--radius-md)"),
@@ -644,11 +644,11 @@ func registerReportsAnnual() {
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".rpta-hist-delta",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		textAlign("right"),
 	)
 	rule(".rpta-hist-meta",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
 	)
@@ -670,15 +670,15 @@ func registerReportsAnnual() {
 		flexWrap("wrap"),
 	)
 	rule(".rpta-goal-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".rpta-goal-fig",
 		marginLeft("auto"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".rpta-goal-chip",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		padding("0.1rem 0.45rem"),
@@ -731,7 +731,7 @@ func registerReportsAnnual() {
 		prop("grid-template-columns", "minmax(9rem, 16rem) 1fr minmax(9rem, auto)"),
 		alignItems("center"),
 		gap("0.75rem"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".rpta-bud-cells",
 		display("flex"),
@@ -756,14 +756,14 @@ func registerReportsAnnual() {
 		background("var(--down)"),
 	)
 	rule(".rpta-bud-verdict",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
 	)
 	// Fee/interest rows in the problem-spots section.
 	rule(".rpta-cost-kind",
-		fontSize("0.62rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		padding("0.1rem 0.4rem"),
 		borderRadius("var(--radius-sm)"),
@@ -796,14 +796,14 @@ func registerReportsAnnual() {
 	rule(".rpta-table",
 		width("100%"),
 		prop("border-collapse", "collapse"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".rpta-table th",
 		textAlign("right"),
 		padding("0.35rem 0.6rem"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -820,7 +820,7 @@ func registerReportsAnnual() {
 	rule(".rpta-td-name",
 		textAlign("left"),
 		paddingLeft("0"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".rpta-td-num",
@@ -828,7 +828,7 @@ func registerReportsAnnual() {
 		whiteSpace("nowrap"),
 	)
 	rule(".rpta-td-strong",
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".rpta-tr-red td",
@@ -836,7 +836,7 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-tr-kept td",
 		borderTop("1px solid var(--border)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--up)"),
 	)
 
@@ -857,7 +857,7 @@ func registerReportsAnnual() {
 	// ── Category review rows ─────────────────────────────────────────────────
 	rule(".rpta-narrative",
 		margin("0"),
-		fontSize("1.08rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1.5"),
 		color("var(--text)"),
 		maxWidth("52rem"),
@@ -868,8 +868,8 @@ func registerReportsAnnual() {
 		borderBottom("1px solid var(--border)"),
 	)
 	rule(".rpta-cat-h, .rpta-cat-h-name",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -899,7 +899,7 @@ func registerReportsAnnual() {
 		padding("0"),
 		font("inherit"),
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		textAlign("left"),
 		cursor("pointer"),
 		minWidth("0"),
@@ -911,14 +911,14 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-cat-amt",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
 	)
 	rule(".rpta-cat-avg, .rpta-cat-share",
 		fontVariantNumeric("tabular-nums"),
 		textAlign("right"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".rpta-cat-spark",
@@ -941,7 +941,7 @@ func registerReportsAnnual() {
 		height("18px"),
 	)
 	rule(".rpta-cat-delta",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 		textAlign("right"),
 		whiteSpace("nowrap"),
@@ -949,7 +949,7 @@ func registerReportsAnnual() {
 	rule(".rpta-zeroed summary",
 		cursor("pointer"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		padding("0.5rem 0"),
 	)
 
@@ -980,12 +980,12 @@ func registerReportsAnnual() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".rpta-watch-delta",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".rpta-watch-amt",
@@ -997,7 +997,7 @@ func registerReportsAnnual() {
 	// ── Problem lines ────────────────────────────────────────────────────────
 	rule(".rpta-prob-line",
 		margin("0"),
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 
@@ -1017,9 +1017,9 @@ func registerReportsAnnual() {
 		background("color-mix(in srgb, var(--accent) 4%, transparent)"),
 	)
 	rule(".rpta-plan-n",
-		fontSize("1.4rem"),
+		fontSize("var(--font-size-xl)"),
 		lineHeight("1.1"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		fontVariantNumeric("tabular-nums"),
 		flexShrink("0"),
@@ -1031,19 +1031,19 @@ func registerReportsAnnual() {
 		minWidth("0"),
 	)
 	rule(".rpta-plan-action",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
-		fontSize("var(--type-16)"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".rpta-plan-detail",
-		fontSize("0.88rem"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 	rule(".rpta-plan-link",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--accent)"),
 		textDecoration("none"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".rpta-plan-link:hover", textDecoration("underline"))
 
@@ -1070,12 +1070,12 @@ func registerReportsAnnual() {
 		prop("max-width", "23rem"),
 		prop("padding", "0.65rem 0.8rem"),
 		prop("gap", "0.35rem"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("white-space", "normal"),
 		prop("font-family", "inherit"),
 	)
 	rule(".rpta-prov-title",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".rpta-prov-line",
 		prop("color", "var(--text-dim)"),

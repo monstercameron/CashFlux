@@ -254,7 +254,7 @@ func TaskEditForm(props TaskEditFormProps) ui.Node {
 		)
 	} else {
 		scheduleSection = Div(css.Class("tc-rail-row"),
-			Span(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "task-edit-schedule-hint"),
+			Span(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "task-edit-schedule-hint"),
 				uistate.T("todo.repeatNeedsDue")),
 		)
 	}

@@ -207,10 +207,10 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 	content := Fragment(
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.JustifyCenter),
 			Span(css.Class(tw.Grid, tw.PlaceItemsCenter, tw.W9, tw.H9, tw.Rounded, tw.BgAccent, tw.TextFg, tw.FontDisplay, tw.FontSemibold), "C"),
-			Span(css.Class(tw.Text18, tw.FontSemibold), uistate.T("app.name")),
+			Span(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("app.name")),
 		),
-		H1(css.Class(tw.Text28, tw.FontDisplay, tw.TextCenter), uistate.T("hostedAuth.title")),
-		P(css.Class(tw.Text14, tw.TextDim, tw.TextCenter), uistate.T("hostedAuth.intro")),
+		H1(css.Class(tw.Font2XL, tw.FontDisplay, tw.TextCenter), uistate.T("hostedAuth.title")),
+		P(css.Class(tw.FontMD, tw.TextDim, tw.TextCenter), uistate.T("hostedAuth.intro")),
 	)
 
 	switch p {
@@ -218,12 +218,12 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 		content = Fragment(content,
 			Div(css.Class("card", tw.TextCenter), Attr("role", "status"), Attr("data-testid", "hosted-auth-checking"),
 				uiw.Icon(icon.Cloud, css.Class(tw.W5, tw.H5, tw.TextDim)),
-				P(css.Class(tw.Text13, tw.TextDim, tw.Mt2), uistate.T("hostedAuth.checking"))),
+				P(css.Class(tw.FontSM, tw.TextDim, tw.Mt2), uistate.T("hostedAuth.checking"))),
 		)
 	case hostedGateError:
 		content = Fragment(content,
 			Div(css.Class("card", tw.Flex, tw.FlexCol, tw.Gap2), Attr("role", "alert"), Attr("data-testid", "hosted-auth-error"),
-				P(css.Class(tw.Text13, tw.TextDanger), errMsg.Get()),
+				P(css.Class(tw.FontSM, tw.TextDanger), errMsg.Get()),
 				Button(css.Class("btn btn-primary"), Type("button"), OnClick(onRetry), uistate.T("hostedAuth.retry"))),
 		)
 	default:
@@ -234,11 +234,11 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 			}),
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
 				Span(css.Class(tw.Flex1, tw.BorderT, tw.BorderLine)),
-				Span(css.Class(tw.Text11, tw.Uppercase, tw.Tracking008, tw.TextFaint), uistate.T("hostedAuth.newAccount")),
+				Span(css.Class(tw.FontXS, tw.Uppercase, tw.Tracking008, tw.TextFaint), uistate.T("hostedAuth.newAccount")),
 				Span(css.Class(tw.Flex1, tw.BorderT, tw.BorderLine)),
 			),
 			uic.CreateElement(PendingDeviceCard, PendingDeviceCardProps{Primary: true}),
-			A(css.Class("btn-link", tw.Text12, tw.TextDim, tw.TextCenter), Attr("href", "/console/"), uistate.T("hostedAuth.adminConsole")),
+			A(css.Class("btn-link", tw.FontXS, tw.TextDim, tw.TextCenter), Attr("href", "/console/"), uistate.T("hostedAuth.adminConsole")),
 		)
 	}
 
@@ -302,10 +302,10 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 	body := Fragment(
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.JustifyCenter),
 			Span(css.Class(tw.Grid, tw.PlaceItemsCenter, tw.W9, tw.H9, tw.Rounded, tw.BgAccent, tw.TextFg, tw.FontDisplay, tw.FontSemibold), "C"),
-			Span(css.Class(tw.Text18, tw.FontSemibold), uistate.T("app.name")),
+			Span(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("app.name")),
 		),
-		H1(css.Class(tw.Text28, tw.FontDisplay, tw.TextCenter), uistate.T("hostedHydration.title")),
-		P(css.Class(tw.Text14, tw.TextDim, tw.TextCenter), uistate.T("hostedHydration.intro")),
+		H1(css.Class(tw.Font2XL, tw.FontDisplay, tw.TextCenter), uistate.T("hostedHydration.title")),
+		P(css.Class(tw.FontMD, tw.TextDim, tw.TextCenter), uistate.T("hostedHydration.intro")),
 	)
 
 	switch status.Phase {
@@ -324,8 +324,8 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 		body = Fragment(body,
 			Div(css.Class("card", tw.Flex, tw.FlexCol, tw.Gap3),
 				Attr("data-testid", "hosted-hydration-lock"),
-				Span(css.Class(tw.Text15, tw.FontSemibold), uistate.T(title)),
-				P(css.Class(tw.Text13, tw.TextDim), detail),
+				Span(css.Class(tw.FontLG, tw.FontSemibold), uistate.T(title)),
+				P(css.Class(tw.FontSM, tw.TextDim), detail),
 				Input(css.Class("set-input"), Type("password"), Attr("inputmode", "numeric"),
 					Attr("aria-label", uistate.T("applock.passcode")),
 					Attr("data-testid", "hosted-hydration-passcode"),
@@ -334,7 +334,7 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 					Attr("aria-label", uistate.T("applock.confirm")),
 					Attr("data-testid", "hosted-hydration-confirm"),
 					Placeholder(uistate.T("applock.confirm")), OnInput(onConfirm), uiw.FieldValue(confirm.Get())),
-				If(localError.Get() != "", P(css.Class(tw.Text13, tw.TextDanger), Attr("role", "alert"), localError.Get())),
+				If(localError.Get() != "", P(css.Class(tw.FontSM, tw.TextDanger), Attr("role", "alert"), localError.Get())),
 				Button(css.Class("btn btn-primary"), Type("button"),
 					Attr("data-testid", "hosted-hydration-enable-lock"),
 					OnClick(onSubmit), uistate.T(button)),
@@ -344,15 +344,15 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 		body = Fragment(body,
 			Div(css.Class("card", tw.Flex, tw.FlexCol, tw.Gap3),
 				Attr("data-testid", "hosted-hydration-error"), Attr("role", "alert"),
-				P(css.Class(tw.Text13, tw.TextDanger), status.Message),
+				P(css.Class(tw.FontSM, tw.TextDanger), status.Message),
 				Button(css.Class("btn btn-primary"), Type("button"), OnClick(onRetry), uistate.T("hostedHydration.retry"))),
 		)
 	case hostedHydrationEmpty:
 		body = Fragment(body,
 			Div(css.Class("card", tw.Flex, tw.FlexCol, tw.Gap3),
 				Attr("data-testid", "hosted-hydration-empty-account"),
-				P(css.Class(tw.Text15, tw.FontSemibold), uistate.T("hostedFirstOpen.emptyTitle")),
-				P(css.Class(tw.Text13, tw.TextDim), uistate.T("hostedFirstOpen.emptyIntro")),
+				P(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("hostedFirstOpen.emptyTitle")),
+				P(css.Class(tw.FontSM, tw.TextDim), uistate.T("hostedFirstOpen.emptyIntro")),
 				Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "hosted-start-budget"),
 					OnClick(onStartBudget), uistate.T("hostedFirstOpen.startBudget")),
 				Button(css.Class("btn btn-secondary"), Type("button"), Attr("data-testid", "hosted-import-backup"),
@@ -369,7 +369,7 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 		body = Fragment(body,
 			Div(css.Class("card", tw.TextCenter), Attr("role", "status"), Attr("data-testid", "hosted-hydration-loading"),
 				uiw.Icon(icon.Cloud, css.Class(tw.W5, tw.H5, tw.TextDim)),
-				P(css.Class(tw.Text13, tw.TextDim, tw.Mt2), label)),
+				P(css.Class(tw.FontSM, tw.TextDim, tw.Mt2), label)),
 		)
 	}
 

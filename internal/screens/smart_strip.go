@@ -202,7 +202,7 @@ func SmartStrip(props smartStripProps) ui.Node {
 			)
 		} else {
 			bodyParts = append(bodyParts,
-				P(ClassStr(tw.Fold(tw.Text13, tw.TextDim)), uistate.T("smart.aiNeedsProvider")),
+				P(ClassStr(tw.Fold(tw.FontSM, tw.TextDim)), uistate.T("smart.aiNeedsProvider")),
 			)
 		}
 	}

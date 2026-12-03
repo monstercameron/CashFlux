@@ -86,15 +86,15 @@ func registerNwsShell() {
 	// Verbatim the app's shared section-title garnish (the `.card-title` /
 	// `.rhy-sec-title` treatment): sans, 16px, 600, -0.01em, 1.35 leading.
 	rule(".nws-sec-title",
-		prop("font-size", "var(--type-16)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-lg)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.35"),
 		prop("letter-spacing", "-0.01em"),
 		prop("margin", "0"),
 	)
 	rule(".nws-sec-note",
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("margin", "0 0 0.5rem"),
 	)
 
@@ -141,7 +141,7 @@ func registerNwsShell() {
 		prop("padding", "0.6rem 0.75rem"),
 	)
 	rule(".nws-read .nws-ratio-value",
-		prop("font-size", "1.25rem"),
+		prop("font-size", "var(--font-size-xl)"),
 	)
 
 	// ── Glance | Detail toggle: the same segmented affordance the Reports
@@ -165,8 +165,8 @@ func registerNwsShell() {
 		prop("background", "transparent"),
 		prop("border", "0"),
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("padding", "0.35rem 0.9rem"),
 		prop("border-radius", "999px"),
 		prop("cursor", "pointer"),
@@ -197,7 +197,7 @@ func registerNwsHero() {
 	)
 	rule(".nws-hero-eyebrow",
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("margin", "0 0 0.25rem"),
 	)
 	// The data-quality trigger reads as part of the as-of line, not as a badge
@@ -227,8 +227,8 @@ func registerNwsHero() {
 		prop("border-bottom-color", "var(--warn, #cfa14e)"),
 	)
 	rule(".nws-hero-value",
-		prop("font-size", "clamp(2.1rem, 4.4vw, 3rem)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-hero)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.05"),
 		prop("letter-spacing", "-0.02em"),
 		prop("margin", "0"),
@@ -242,8 +242,8 @@ func registerNwsHero() {
 		prop("align-items", "center"),
 		prop("gap", "0.35rem"),
 		prop("margin-top", "0.3rem"),
-		prop("font-size", "var(--type-13)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".nws-hero-sides",
@@ -259,11 +259,11 @@ func registerNwsHero() {
 	)
 	rule(".nws-side-label",
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".nws-side-value",
-		prop("font-size", "var(--type-20, 1.25rem)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "-0.01em"),
 	)
 	// The asset side wears the accent; the liability side stays neutral. Painting
@@ -284,7 +284,7 @@ func registerNwsHero() {
 		prop("border-left", "3px solid var(--accent)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg)"),
-		prop("font-size", "1.05rem"),
+		prop("font-size", "var(--font-size-lg)"),
 		prop("line-height", "1.5"),
 	)
 
@@ -306,17 +306,17 @@ func registerNwsHero() {
 	)
 	rule(".nws-ratio-label",
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".nws-ratio-value",
-		prop("font-size", "1.5rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-2xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "-0.01em"),
 		prop("line-height", "1.2"),
 	)
 	rule(".nws-ratio-read",
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.45"),
 	)
 	// Bands. Only `alarm` is allowed the danger colour.
@@ -404,7 +404,7 @@ func registerNwsBridge() {
 	)
 	rule(".nws-bridge-name",
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-12, 0.75rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.25"),
 		// Two lines' worth of space whether the name needs it or not, so a
 		// wrapping label ("Debt paid down") does not push its own figure out of
@@ -412,8 +412,8 @@ func registerNwsBridge() {
 		prop("min-height", "2.5em"),
 	)
 	rule(".nws-bridge-amount",
-		prop("font-size", "var(--type-13)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "-0.01em"),
 		prop("white-space", "nowrap"),
 	)
@@ -445,7 +445,7 @@ func registerNwsBridge() {
 	)
 	rule(".nws-bridge-srow.is-anchor",
 		prop("background", "transparent"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".nws-bridge-sbar",
 		prop("height", "0.35rem"),
@@ -502,7 +502,7 @@ func registerNwsSides() {
 		prop("position", "absolute"),
 		prop("right", "0"),
 		prop("transform", "translateY(-50%)"),
-		prop("font-size", "var(--type-12, 0.75rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("white-space", "nowrap"),
@@ -541,12 +541,12 @@ func registerNwsSides() {
 		prop("white-space", "nowrap"),
 	)
 	rule(".nws-anno-label",
-		prop("font-size", "var(--type-12, 0.75rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".nws-anno-value",
-		prop("font-size", "var(--type-13)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".nws-anno.is-assets .nws-anno-value",
@@ -566,7 +566,7 @@ func registerNwsSides() {
 		prop("position", "relative"),
 		prop("height", "1.15rem"),
 		prop("margin-left", "3.4rem"),
-		prop("font-size", "var(--type-12, 0.75rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".nws-xtick",
@@ -624,7 +624,7 @@ func registerNwsSides() {
 		prop("transform", "translateX(-50%)"),
 		prop("padding", "0 0.3rem"),
 		prop("background", "var(--bg-card)"),
-		prop("font-size", "var(--type-11, 0.6875rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("color", "var(--text-dim)"),
 		prop("white-space", "nowrap"),
@@ -654,13 +654,13 @@ func registerNwsSides() {
 		prop("background", "var(--accent)"),
 	)
 	rule(".nws-pace-value",
-		prop("font-size", "var(--type-12, 0.75rem)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("color", "var(--text)"),
 	)
 	rule(".nws-pace-when",
-		prop("font-size", "var(--type-11, 0.6875rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".nws-pace-foot",
@@ -673,7 +673,7 @@ func registerNwsSides() {
 	)
 	rule(".nws-pace-read",
 		prop("margin", "0"),
-		prop("font-size", "var(--type-12, 0.75rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	// The projection sits OFF the track and wears a dashed edge, because it is
@@ -688,7 +688,7 @@ func registerNwsSides() {
 		prop("margin", "0.15rem 0 0.35rem"),
 	)
 	rule(".nws-dq-table",
-		prop("font-size", "var(--type-12, 0.75rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".nws-dq-table th, .nws-dq-table td",
 		prop("padding", "0.22rem 0.5rem 0.22rem 0"),
@@ -706,8 +706,8 @@ func registerNwsSides() {
 	)
 	rule(".nws-pace-next",
 		prop("padding", "0.12rem 0.55rem"),
-		prop("font-size", "var(--type-11, 0.6875rem)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("border", "1px dashed var(--border)"),
 		prop("border-radius", "999px"),
@@ -753,8 +753,8 @@ func registerNwsSides() {
 		prop("border-radius", "999px"),
 		prop("background", "var(--bg)"),
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-12, 0.75rem)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1"),
 		prop("cursor", "pointer"),
 	)
@@ -768,12 +768,12 @@ func registerNwsSides() {
 		prop("white-space", "normal"),
 	)
 	rule(".nws-explain-title",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("margin-bottom", "0.35rem"),
 	)
 	rule(".nws-explain-line",
 		prop("margin", "0 0 0.45rem"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.5"),
 		prop("color", "var(--text-dim)"),
 	)
@@ -825,8 +825,8 @@ func registerNwsSides() {
 		prop("padding-left", "3.4rem"),
 	)
 	rule(".nws-gap-value",
-		prop("font-size", "var(--type-13)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("letter-spacing", "-0.01em"),
 	)
 
@@ -848,7 +848,7 @@ func registerNwsSides() {
 		prop("display", "flex"),
 		prop("align-items", "center"),
 		prop("gap", "0.4rem"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".nws-strip-swatch",
 		prop("width", "0.55rem"),
@@ -857,7 +857,7 @@ func registerNwsSides() {
 		prop("flex", "0 0 auto"),
 	)
 	rule(".nws-strip-title",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".nws-strip-total",
 		prop("margin-left", "auto"),
@@ -880,7 +880,7 @@ func registerNwsSides() {
 		prop("display", "flex"),
 		prop("flex-wrap", "wrap"),
 		prop("gap", "0.15rem 0.7rem"),
-		prop("font-size", "var(--type-12, 0.75rem)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".nws-legend-item",
@@ -960,7 +960,7 @@ func registerNwsDetail() {
 		prop("background", "transparent"),
 		prop("border", "0"),
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("padding", "0.3rem 0.75rem"),
 		prop("border-radius", "999px"),
 		prop("cursor", "pointer"),
@@ -972,7 +972,7 @@ func registerNwsDetail() {
 	rule(".nws-idx.is-current",
 		prop("color", "var(--text)"),
 		prop("background", "var(--bg)"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".nws-idx-sep",
 		prop("width", "1px"),
@@ -984,7 +984,7 @@ func registerNwsDetail() {
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".nws-idx-num",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("opacity", "0.7"),
 	)
@@ -997,8 +997,8 @@ func registerNwsDetail() {
 		prop("margin-bottom", "0.15rem"),
 	)
 	rule(".nws-dsec-num",
-		prop("font-size", "1.15rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("letter-spacing", "-0.01em"),
@@ -1008,11 +1008,11 @@ func registerNwsDetail() {
 	rule(".nws-table",
 		prop("width", "100%"),
 		prop("border-collapse", "collapse"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".nws-table th",
 		prop("text-align", "left"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("padding", "0.4rem 0.5rem"),
 		prop("border-bottom", "1px solid var(--border)"),
@@ -1032,7 +1032,7 @@ func registerNwsDetail() {
 		prop("white-space", "nowrap"),
 	)
 	rule(".nws-total td",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("border-top", "1px solid var(--border)"),
 	)
 	// ── Rows that open in place. The toggle is the row's own first cell, so the
@@ -1075,7 +1075,7 @@ func registerNwsDetail() {
 	rule(".nws-drill-note",
 		prop("margin", "0"),
 		prop("color", "var(--text-dim)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".nws-facts",
 		prop("display", "grid"),
@@ -1088,7 +1088,7 @@ func registerNwsDetail() {
 		prop("gap", "0.75rem"),
 		prop("padding", "0.2rem 0"),
 		prop("border-bottom", "1px solid var(--border)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".nws-fact-k",
 		prop("color", "var(--text-dim)"),
@@ -1112,7 +1112,7 @@ func registerNwsDetail() {
 		prop("gap", "0.3rem"),
 	)
 	rule(".nws-milestone",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("padding-left", "0.75rem"),
 		prop("border-left", "2px solid var(--accent)"),
 	)
@@ -1127,8 +1127,8 @@ func registerNwsDetail() {
 	rule(".nws-milestones-more",
 		prop("margin-top", "0.5rem"),
 		prop("padding", "0.25rem 0.7rem"),
-		prop("font-size", "var(--type-12, 0.75rem)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("background", "var(--bg-card)"),
 		prop("border", "1px solid var(--border)"),

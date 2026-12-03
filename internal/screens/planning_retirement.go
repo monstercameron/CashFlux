@@ -217,7 +217,7 @@ func retirementResults(facts planningmodel.RetirementFacts, cfg uistate.Retireme
 			failNode,
 			// The method is stated, not implied. A probability with no method is
 			// a number people plan a decade around and cannot check.
-			P(css.Class("muted", tw.Text12), Attr("data-testid", "plan-retire-mc-method"),
+			P(css.Class("muted", tw.FontXS), Attr("data-testid", "plan-retire-mc-method"),
 				uistate.T("retire.mcMethod", mc.Iterations, mc.Seed)),
 		)
 	}
@@ -234,16 +234,16 @@ func retirementResults(facts planningmodel.RetirementFacts, cfg uistate.Retireme
 			// Say where the 4% came from. A rule of thumb about one historical
 			// period, presented as arithmetic, is the kind of number people plan a
 			// decade around.
-			P(css.Class("muted", tw.Text12), uistate.T("retire.fireSource", retirement.DefaultSWRPct)),
+			P(css.Class("muted", tw.FontXS), uistate.T("retire.fireSource", retirement.DefaultSWRPct)),
 		)
 	}
 
 	return Fragment(
 		P(css.Class("retire-headline"), Attr("data-testid", "plan-retire-pot"),
 			uistate.T("retire.potReal", fmtMoney(real), cfg.YearsToRetirement)),
-		P(css.Class("muted", tw.Text12), Attr("data-testid", "plan-retire-nominal"),
+		P(css.Class("muted", tw.FontXS), Attr("data-testid", "plan-retire-nominal"),
 			uistate.T("retire.potNominal", fmtMoney(nominal))),
-		P(css.Class("muted", tw.Text12), Attr("data-testid", "plan-retire-split"),
+		P(css.Class("muted", tw.FontXS), Attr("data-testid", "plan-retire-split"),
 			uistate.T("retire.split",
 				fmtMoney(money.New(proj.ContributedMinor, base)),
 				fmtMoney(money.New(proj.GrowthMinor(), base)))),
@@ -251,7 +251,7 @@ func retirementResults(facts planningmodel.RetirementFacts, cfg uistate.Retireme
 		mcNode,
 		fireNode,
 		// The assumptions, restated under the figures they produced.
-		P(css.Class("muted", tw.Text12), Attr("data-testid", "plan-retire-assumptions"),
+		P(css.Class("muted", tw.FontXS), Attr("data-testid", "plan-retire-assumptions"),
 			uistate.T("retire.assumptions", a.ReturnPct, a.InflationPct, a.RealReturnPct())),
 	)
 }

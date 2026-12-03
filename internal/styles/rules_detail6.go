@@ -20,7 +20,7 @@ func registerDetail6() {
 	rule(".rpta-idx-item.is-current",
 		background("color-mix(in srgb, var(--accent) 14%, transparent)"),
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".rpta-idx-item.is-current .rpta-idx-num",
 		color("var(--accent)"),

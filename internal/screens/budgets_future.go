@@ -200,11 +200,11 @@ func renderBudgetFutureWidget(props budgetSummaryProps, w period.Window, now tim
 	var body ui.Node = Fragment()
 	if open {
 		body = Fragment(
-			P(css.Class("budget-future-plan", tw.Text13), Attr("data-testid", "budgets-future-planning"), uistate.T("budgets.future.planning",
+			P(css.Class("budget-future-plan", tw.FontSM), Attr("data-testid", "budgets-future-planning"), uistate.T("budgets.future.planning",
 				fmtMoney(money.New(planned, base)), fmtMoney(money.New(expectedIncome, base)))),
-			P(css.Class("budget-future-received", tw.Text12, tw.TextDim), Attr("data-testid", "budgets-future-received"), uistate.T("budgets.future.received",
+			P(css.Class("budget-future-received", tw.FontXS, tw.TextDim), Attr("data-testid", "budgets-future-received"), uistate.T("budgets.future.received",
 				fmtMoney(money.New(receivedIncome, base)))),
-			P(css.Class("muted", tw.Text13), uistate.T("budgets.future.desc")),
+			P(css.Class("muted", tw.FontSM), uistate.T("budgets.future.desc")),
 			stats,
 			// EC-11: whether the month ahead is actually set up, as sentences
 			// naming what is missing. A score would tell the reader something is

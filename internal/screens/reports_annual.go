@@ -1764,7 +1764,7 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 			// At-a-glance summary of what the scope currently narrows to, so the
 			// active filter reads without opening the panel (#8). Hidden when the
 			// report is unscoped (the toggle already says "Scope").
-			If(scopeChipText != "", Span(css.Class(tw.TextFaint, tw.Text12),
+			If(scopeChipText != "", Span(css.Class(tw.TextFaint, tw.FontXS),
 				Attr("data-testid", "reports-scope-active"),
 				Attr("aria-label", uistate.T("reports.scopeActiveAria", scopeChipText)),
 				scopeChipText)),

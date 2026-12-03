@@ -11,7 +11,7 @@ func registerBud2Surface() {
 		padding("0.35rem 0.25rem"),
 		color("var(--muted)"),
 		cursor("pointer"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".bud2-member-lens",
 		display("inline-flex"),
@@ -21,7 +21,7 @@ func registerBud2Surface() {
 	)
 	rule(".bud2-member-share",
 		margin("0.25rem 0 0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--muted)"),
 	)
 	rule(".bud2-tools-menu",

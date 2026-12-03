@@ -18,12 +18,12 @@ func registerHealthAnalysis() {
 
 	// --- Stress-test tile ---
 	rule(".hlt-stress-lead",
-		fontSize("1.05rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1.5"),
 		prop("margin", "0.25rem 0 0.75rem"),
 	)
 	rule(".hlt-stress-lead b, .hlt-stress-out b",
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".hlt-stress-row",
@@ -40,7 +40,7 @@ func registerHealthAnalysis() {
 		gap("0.6rem"),
 	)
 	rule(".hlt-stress-label",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		letterSpacing("0.06em"),
 		minWidth("6.5rem"),
@@ -52,7 +52,7 @@ func registerHealthAnalysis() {
 	)
 	rule(".hlt-stress-out",
 		prop("margin", "0"),
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1.5"),
 		color("var(--text-dim)"),
 	)
@@ -97,7 +97,7 @@ func registerHealthAnalysis() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.3rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".hlt-contrib-dot",
 		width("0.55rem"),
@@ -125,8 +125,8 @@ func registerHealthAnalysis() {
 		gap("0.5rem"),
 	)
 	rule(".hlt-leak-figure",
-		fontSize("1.5rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 	)
@@ -154,7 +154,7 @@ func registerHealthAnalysis() {
 	)
 	rule(".hlt-creep-save",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("margin-left", "auto"),
 	)
 }

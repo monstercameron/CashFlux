@@ -272,7 +272,7 @@ func taskAddForm(props TaskAddFormProps) ui.Node {
 	var scheduleHint ui.Node = Fragment()
 	if !hasDue {
 		scheduleHint = Div(css.Class("tc-rail-row"),
-			Span(css.Class(tw.TextFaint, tw.Text12), Attr("data-testid", "task-add-schedule-hint"),
+			Span(css.Class(tw.TextFaint, tw.FontXS), Attr("data-testid", "task-add-schedule-hint"),
 				uistate.T("todo.repeatNeedsDue")))
 	}
 	var remindRow, repeatRow ui.Node = Fragment(), Fragment()

@@ -57,12 +57,12 @@ func registerAcctDetails() {
 		minWidth("0"),
 	)
 	rule(".acct-fig-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".acct-flow-value",
-		fontSize("var(--type-18)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-medium)"),
 		lineHeight("1.25"),
 	)
 
@@ -128,14 +128,14 @@ func registerAcctDetails() {
 	)
 	// The link from an investment account to its holdings: one line, at the row's secondary size.
 	rule(".acct-holdings-link",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		whiteSpace("nowrap"),
 	)
 	// The institution tag on a row: a dot and a name that truncate instead of widening the row.
 	rule(".inst-chip",
 		minWidth("0"),
 		maxWidth("100%"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	// The editor's collapsed "Details" disclosure keeps a gap above and below.
 	rule(".acct-edit-fold",

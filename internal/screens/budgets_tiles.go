@@ -751,7 +751,7 @@ func budgetSavingsWidget(props budgetSummaryProps) ui.Node {
 		}
 		return Fragment(
 			head,
-			P(css.Class("muted", tw.Text13), uistate.T("budgets.savingsDesc")),
+			P(css.Class("muted", tw.FontSM), uistate.T("budgets.savingsDesc")),
 			body,
 			Div(css.Class("zbb-savings-foot"),
 				spreadBtn,

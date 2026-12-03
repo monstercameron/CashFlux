@@ -21,10 +21,10 @@ package styles
 func registerDpSerif() {
 	// The app body/sans stack, copied verbatim from the generated `body` rule so
 	// the demoted figures match every other operational number in the app.
-	const sans = "var(--font-ui), Inter, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif"
+	const sans = fontSans
 	// The display serif, re-asserted only where a hero must be clawed back from a
 	// base override (see .budget-loader-value.is-hero below).
-	const serif = "var(--font-display), Fraunces, Georgia, serif"
+	const serif = fontSerif
 
 	// ── Operational value/amount/figure classes → sans ──────────────────────────
 	// Each selector matches the specificity of the rule that set the serif, so the

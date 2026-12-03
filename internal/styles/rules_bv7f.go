@@ -6,8 +6,8 @@ package styles
 // type scale, with steady-width money figures.
 func registerBV7F() {
 	rule(".toast-msg",
-		fontSize("var(--fs-meta)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-regular)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text-dim)"),
 	)

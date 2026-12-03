@@ -24,8 +24,8 @@ func registerRecordSurface() {
 		prop("align-items", "center"),
 		prop("gap", "0.55rem"),
 		prop("margin", "1.1rem 0 0.2rem"),
-		prop("font-size", "var(--type-14)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-md)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".act-day::before",
 		prop("content", "\"\""),
@@ -65,7 +65,7 @@ func registerRecordSurface() {
 		prop("align-items", "baseline"),
 		prop("gap", "0.5rem"),
 		prop("flex-wrap", "wrap"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".act-diff-field",
@@ -80,7 +80,7 @@ func registerRecordSurface() {
 		prop("color", "var(--text-faint)"),
 	)
 	rule(".act-diff-after",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 
 	// #54: a non-manual cause (rule / import / AI assistant) wears a small badge
@@ -90,7 +90,7 @@ func registerRecordSurface() {
 		prop("padding", "0.1rem 0.5rem"),
 		prop("border", "1px solid var(--border)"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-dim)"),
 		prop("background", "color-mix(in srgb, var(--accent) 10%, transparent)"),
 		prop("white-space", "nowrap"),
@@ -99,7 +99,7 @@ func registerRecordSurface() {
 	// budgets, and report figures the app recomputed because of it.
 	rule(".act-recalc",
 		prop("margin-top", "0.3rem"),
-		prop("font-size", "0.75rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 	)
 

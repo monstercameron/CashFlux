@@ -127,7 +127,7 @@ func AreaChart(props AreaChartProps) uic.Node {
 	}
 	// R-4: render calendar/period captions as an evenly-spaced HTML row under the chart.
 	spans := make([]any, 0, len(props.Labels)+1)
-	spans = append(spans, css.Class("area-labels", tw.Flex, tw.JustifyBetween, tw.Text11, tw.TextFaint, tw.Mt1))
+	spans = append(spans, css.Class("area-labels", tw.Flex, tw.JustifyBetween, tw.FontXS, tw.TextFaint, tw.Mt1))
 	for _, lbl := range props.Labels {
 		spans = append(spans, Span(lbl))
 	}

@@ -243,22 +243,22 @@ const txnFormCSS = `
 .txn-form .txn-cat-picker { display: flex; flex-direction: column; gap: var(--space-2); }
 .txn-form .cf-pill { align-self: start; white-space: normal; text-align: start; }
 .txn-form .txn-form-details { margin: 0; padding-block: var(--space-4); border-block: 1px solid var(--border); }
-.txn-form-details > summary { cursor: pointer; font-weight: 600; }
-.txn-form-optional { margin-inline-start: var(--space-2); font-weight: 400; color: var(--text-dim); }
+.txn-form-details > summary { cursor: pointer; font-weight: var(--font-weight-semibold); }
+.txn-form-optional { margin-inline-start: var(--space-2); font-weight: var(--font-weight-regular); color: var(--text-dim); }
 .txn-form-details-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); padding-block-start: var(--space-4); }
 .txn-form-details-grid > .txn-classify-field, .txn-form-details-grid > .txn-exclude-field,
 .txn-form-details-grid > .txn-form-detail-group { grid-column: 1 / -1; }
 .txn-form-detail-group { display: flex; flex-direction: column; gap: var(--space-4); }
 .txn-form-check-field { display: flex; flex-direction: column; gap: var(--space-1); }
 .txn-form-check { display: flex; align-items: center; gap: var(--space-2); }
-.txn-form-help, .txn-form .cf-field-hint { color: var(--text-dim); font-size: var(--type-12); line-height: 1.5; }
-.txn-form .cf-field-label { font-size: var(--type-12); color: var(--text-dim); }
-.txn-form .cf-field-error { color: var(--danger); font-size: var(--type-12); }
+.txn-form-help, .txn-form .cf-field-hint { color: var(--text-dim); font-size: var(--font-size-xs); line-height: 1.5; }
+.txn-form .cf-field-label { font-size: var(--font-size-xs); color: var(--text-dim); }
+.txn-form .cf-field-error { color: var(--danger); font-size: var(--font-size-xs); }
 .txn-form-root { display: flex; flex-direction: column; gap: var(--space-4); }
 .txn-form-record { display: flex; align-items: start; justify-content: space-between; gap: var(--space-4); padding-block-end: var(--space-4); border-bottom: 1px solid var(--border); }
-.txn-form-record-name { font-weight: 600; overflow-wrap: anywhere; }
+.txn-form-record-name { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .txn-form-record-meta { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.txn-form-record-amount { font-size: var(--type-24); font-weight: 600; white-space: nowrap; }
+.txn-form-record-amount { font-size: var(--font-size-2xl); font-weight: var(--font-weight-semibold); white-space: nowrap; }
 .txn-form-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); width: 100%; flex-wrap: wrap; }
 .txn-form-footer-actions { display: flex; gap: var(--space-2); margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 540px) {

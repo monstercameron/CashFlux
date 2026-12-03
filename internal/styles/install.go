@@ -18,6 +18,7 @@ import "syscall/js"
 // window before the wasm loads and this runs.
 func Register() {
 	resetSheet()
+	registerFontTokens()
 	registerGenerated()
 	registerRecurringSurface()
 	registerRecurTasksSurface()

@@ -21,8 +21,8 @@ func registerBudgetRolloverBadge() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.25rem"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		padding("0.15rem 0.45rem"),
 		borderRadius("999px"),
@@ -37,7 +37,7 @@ func registerBudgetRolloverBadge() {
 	// rows never competes with the row's real signals.
 	rule(".budget-rollover-badge.is-off .budget-rollover-pill",
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		opacity("0.7"),
 	)
 	// On / capped: accent-toned so an active rollover policy is the thing that stands out.

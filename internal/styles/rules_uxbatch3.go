@@ -21,7 +21,7 @@ func registerUxbatch3() {
 	// Tighter than the expanded legend (no reassurance note), sitting right under the bar.
 	rule(".bento-goals .goal-legend-compact",
 		margin("0.35rem 0 0.15rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		gap("0.15rem 0.8rem"),
 	)
 

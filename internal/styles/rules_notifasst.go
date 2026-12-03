@@ -33,7 +33,7 @@ func registerNotifAsst() {
 		prop("border", "1px solid var(--border)"),
 		prop("background", "transparent"),
 		prop("color", "var(--text)"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("white-space", "nowrap"),
 		prop("transition", "border-color .12s ease, background .12s ease"),
 	)
@@ -46,7 +46,7 @@ func registerNotifAsst() {
 		prop("outline-offset", "2px"),
 	)
 	rule(".notif-primary-label",
-		prop("font-weight", "500"),
+		prop("font-weight", "var(--font-weight-medium)"),
 	)
 	// The destructive item inside the ••• overflow (dismiss) reads in the danger
 	// tone so it stands apart from the neutral snooze/settings items.
@@ -100,7 +100,7 @@ func registerNotifAsst() {
 		prop("margin-top", "0"),
 	)
 	rule(".smt-masthead-compact .smt-count",
-		prop("font-size", "2.6rem"),
+		prop("font-size", "var(--font-size-hero)"),
 	)
 	rule(".smt-headline-text",
 		prop("display", "flex"),
@@ -108,7 +108,7 @@ func registerNotifAsst() {
 		prop("gap", "0.1rem"),
 	)
 	rule(".smt-masthead-compact .smt-voice",
-		prop("font-size", "1.05rem"),
+		prop("font-size", "var(--font-size-lg)"),
 		prop("margin-top", "0.2rem"),
 	)
 

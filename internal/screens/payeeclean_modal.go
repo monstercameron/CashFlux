@@ -212,7 +212,7 @@ func PayeeCleanBody(_ struct{}) ui.Node {
 		Attr("id", PayeeCleanFormID), Attr("data-testid", "payeeclean-modal"), OnSubmit(save),
 		// The raw descriptor, read-only, so the user sees what's being mapped.
 		Div(css.Class("pclean-raw"),
-			Div(css.Class(tw.Text12, tw.TextDim), uistate.T("payeeClean.rawLabel")),
+			Div(css.Class(tw.FontXS, tw.TextDim), uistate.T("payeeClean.rawLabel")),
 			Div(css.Class("pclean-raw-val"), messy),
 		),
 		// The editable clean name + the optional AI suggest.
@@ -225,14 +225,14 @@ func PayeeCleanBody(_ struct{}) ui.Node {
 		),
 		// Scope: this transaction, or all charges with this raw name.
 		Div(css.Class("pclean-scope"),
-			Div(css.Class(tw.Text12, tw.TextDim, tw.Mb1), uistate.T("payeeClean.scopeLabel")),
+			Div(css.Class(tw.FontXS, tw.TextDim, tw.Mb1), uistate.T("payeeClean.scopeLabel")),
 			uiw.Segmented(uiw.SegmentedProps{
 				Label:    uistate.T("payeeClean.scopeLabel"),
 				Options:  scopeOpts,
 				Selected: scope.Get(),
 				OnSelect: onScope,
 			}),
-			Div(css.Class(tw.Text12, tw.TextDim, tw.Mt1),
+			Div(css.Class(tw.FontXS, tw.TextDim, tw.Mt1),
 				IfElse(scope.Get() == "all",
 					Span(uistate.T("payeeClean.scopeAllHint")),
 					Span(uistate.T("payeeClean.scopeThisHint")))),
@@ -270,6 +270,6 @@ func payeeCleanHistoryNode(rows []payeeRenameRow) ui.Node {
 			Span(css.Class("pclean-history-meta"), r.Meta)))
 	}
 	return Div(css.Class("pclean-history"),
-		Div(css.Class("pclean-history-label", tw.Text12, tw.TextDim), uistate.T("payeeClean.historyLabel")),
+		Div(css.Class("pclean-history-label", tw.FontXS, tw.TextDim), uistate.T("payeeClean.historyLabel")),
 		Div(items...))
 }

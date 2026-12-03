@@ -31,7 +31,7 @@ func registerAccountsS3() {
 	// Field labels in the sweep-rules form and the reconcile header read as quiet captions, the
 	// look the stacked labels had before they moved to the shared Field.
 	rule(".sweep-add .cf-field-label, .reconcile-header .cf-field-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.3"),
 		color("var(--text-dim)"),
 	)
@@ -41,7 +41,7 @@ func registerAccountsS3() {
 
 	// The reconcile worksheet: the closing line of the sum carries the weight.
 	rule(".kv-value.acct-ws-total",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// A history row's forced-reconciliation tag sits left of the statement balance.

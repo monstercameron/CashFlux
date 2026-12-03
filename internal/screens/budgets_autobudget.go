@@ -262,7 +262,7 @@ func renderAutoBudgetRows(tuning budgeting.AutoBudgetTuning, existing map[string
 	}
 	return Div(css.Class("acct-edit-form"),
 		Div(css.Class("modal-scroll"), seg,
-			P(css.Class("muted", tw.Text13), Style(map[string]string{"margin": "0"}), Attr("data-testid", "autobudget-intro"), uistate.T(introKey, uistate.T("budgets.autoMonths", strconv.Itoa(months)))),
+			P(css.Class("muted", tw.FontSM), Style(map[string]string{"margin": "0"}), Attr("data-testid", "autobudget-intro"), uistate.T(introKey, uistate.T("budgets.autoMonths", strconv.Itoa(months)))),
 			autoBudgetErrorNode(suggestionErr, "autobudget-suggestion-error"),
 			autoBudgetErrorNode(tuning.Err, "autobudget-tuning-error"),
 			autoBudgetErrorNode(impactErr, "autobudget-impact-error"),

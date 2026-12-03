@@ -123,7 +123,7 @@ func registerAccountsS1() {
 	rule(".acct-details .disclosure-btn",
 		width("auto"),
 		padding("0.1rem 0"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 
 	// The period figures run across the top of the panel as three columns, each a quiet label
@@ -149,8 +149,8 @@ func registerAccountsS1() {
 	)
 	rule(".acct-flow-facts .kv-value",
 		textAlign("left"),
-		fontSize("var(--type-18)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-medium)"),
 		lineHeight("1.25"),
 	)
 
@@ -163,7 +163,7 @@ func registerAccountsS1() {
 	rule(".acct-proj-why .disclosure-btn",
 		width("auto"),
 		padding("0"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 	rule(".acct-proj-why > .disclosure-body",

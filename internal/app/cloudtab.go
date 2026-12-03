@@ -123,8 +123,8 @@ func CloudConnectionPane() uic.Node {
 	first := uic.CreateElement(cloudFirstView, cloudFirstProps{Facts: facts, Household: householdName, Server: serverHost, Busy: setup.Busy, OnStart: setup.Enable, OnRetry: setup.SyncNow})
 	return Div(css.Class("cloud-tab", tw.Flex, tw.FlexCol, tw.Gap4),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			H2(css.Class(tw.Text18, tw.FontSemibold), uistate.T("cloud1.title")),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.subtitle")),
+			H2(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("cloud1.title")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.subtitle")),
 		),
 		uic.CreateElement(cloudStatusView, cloudStatusProps{
 			Facts:    facts,
@@ -162,7 +162,7 @@ func CloudConnectionPane() uic.Node {
 		)),
 		uic.CreateElement(cloudDisclosure, cloudDisclosureProps{Title: uistate.T("cloud1.advanced"), TestID: "cloud-advanced", Body: Fragment(
 			If(!hosted, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.changeConnection"), TestID: "cloud-change-connection", OnClick: setup.Start, Disabled: setup.Busy})),
-			If(status.Message != "" && !detailInHero, P(css.Class(tw.Text12, tw.TextDim), Attr("data-testid", "sync-status-detail"), status.Message)),
+			If(status.Message != "" && !detailInHero, P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "sync-status-detail"), status.Message)),
 			If(segmentFor(pr) == "commercial", uic.CreateElement(cloudBillingView, cloudBillingProps{SignedIn: signedIn})),
 		)}),
 		If(signedIn || !pr.BackendDisabled, uic.CreateElement(cloudDangerView, cloudDangerProps{Household: householdName, Server: serverHost, OnPause: setup.PauseThen, OnDelete: func(done func(error)) { cloudDeleteCopy(pr, workspaceID, setup.PauseThen, done) }})),
@@ -188,13 +188,13 @@ func cloudHouseholdSummary(name string) uic.Node {
 	}
 	return uiw.Card(uiw.CardProps{
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), name),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), name),
 			uiw.Pill(uiw.PillProps{Label: uistate.T("cloud1.active"), Tone: uiw.PillPositive}),
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("cloud1.whatSyncs")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.whatSyncs")),
 			stats,
-			P(css.Class(tw.Text12, tw.TextDim), uistate.T("cloud1.sizeHint")),
+			P(css.Class(tw.FontXS, tw.TextDim), uistate.T("cloud1.sizeHint")),
 		),
 	})
 }

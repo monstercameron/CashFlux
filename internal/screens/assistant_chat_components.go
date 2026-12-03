@@ -183,7 +183,7 @@ func assistantChatThread(p assistantChatThreadProps) ui.Node {
 		If(p.Loading && strings.TrimSpace(p.Streaming) == "", Div(css.Class(tw.Flex, tw.JustifyStart),
 			Div(css.Class("chat-row-agent"),
 				Div(css.Class("chat-avatar"), Attr("aria-hidden", "true"), "✦"),
-				Div(css.Class("insights-thinking chat-thinking", tw.Text13, tw.TextFaint), uistate.T("insights.thinking")),
+				Div(css.Class("insights-thinking chat-thinking", tw.FontSM, tw.TextFaint), uistate.T("insights.thinking")),
 			),
 		)),
 		If(p.Loading && strings.TrimSpace(p.Streaming) != "",

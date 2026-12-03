@@ -24,7 +24,7 @@ func registerR4Surface() {
 		border("1px solid color-mix(in srgb, #ef4444 45%, var(--border))"),
 		background("color-mix(in srgb, #ef4444 14%, transparent)"),
 		color("var(--text-down)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// "What's driving this?" disclosure on a near/over budget card — the analytical link
@@ -52,8 +52,8 @@ func registerR4Surface() {
 		border("none"),
 		background("transparent"),
 		color("color-mix(in srgb, var(--accent) 82%, var(--text))"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		prop("text-decoration", "underline"),
 		prop("text-decoration-color", "color-mix(in srgb, var(--accent) 40%, transparent)"),
 		prop("text-underline-offset", "2px"),
@@ -100,11 +100,11 @@ func registerR4Surface() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".budget-driver-recurring",
 		flex("none"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing("0.05em"),
 		color("var(--text-dim)"),
@@ -116,11 +116,11 @@ func registerR4Surface() {
 		flex("none"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".budget-drivers-empty",
 		color("var(--text-faint)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		margin("0.15rem 0 0"),
 	)
 
@@ -170,8 +170,8 @@ func registerR4Surface() {
 		gap("0.25rem"),
 		padding("0.05rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		border("1px solid var(--border)"),
 		background("transparent"),
 		transition("border-color .12s ease, background .12s ease"),
@@ -233,12 +233,12 @@ func registerR4Surface() {
 		flex("none"),
 	)
 	rule(".wins-title",
-		fontWeight("700"),
-		fontSize("1rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 	rule(".wins-sub",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".wins-list",
@@ -270,18 +270,18 @@ func registerR4Surface() {
 		display("flex"),
 		alignItems("center"),
 		gap("0.4rem"),
-		fontWeight("600"),
-		fontSize("0.9rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
 	rule(".wins-row-msg",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		marginTop("0.05rem"),
 	)
 	rule(".wins-new",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing("0.06em"),
 		color("var(--accent)"),
@@ -344,21 +344,21 @@ func registerR4Surface() {
 		minWidth("0"),
 	)
 	rule(".budget-metric-label",
-		fontSize("0.62rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".budget-metric-value",
-		fontSize("var(--type-16)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
 		lineHeight("1.15"),
 	)
 	rule(".budget-metric-sub",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -383,7 +383,7 @@ func registerR4Surface() {
 	rule(".budget-search-empty",
 		padding("0.75rem 0.25rem"),
 		color("var(--text-dim)"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	// Explicit `order` for every budgets tile. The generated per-tile rules only cover
 	// summary/toolbar/list/savings/formula, so any tile added later defaults to order:0
@@ -418,7 +418,7 @@ func registerR4Surface() {
 		color("var(--text-faint)"),
 	)
 	rule(".budget-tag-chip",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1"),
 		padding("0.15rem 0.45rem"),
 		borderRadius("var(--radius-pill)"),
@@ -429,7 +429,7 @@ func registerR4Surface() {
 	// This-month selection metadata in the tracked-categories/tags editor.
 	rule(".budgetcat-meta",
 		marginLeft("auto"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
@@ -445,8 +445,8 @@ func registerR4Surface() {
 		gap("0.4rem"),
 	)
 	rule(".budgettrack-head",
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing("0.04em"),
 		color("var(--text-faint)"),
@@ -469,7 +469,7 @@ func registerR4Surface() {
 		border("1px dashed var(--border-strong)"),
 		background("transparent"),
 		color("var(--accent)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
 		textAlign("left"),
 	)
@@ -526,8 +526,8 @@ func registerR4Surface() {
 		background("color-mix(in srgb, var(--text) 3%, transparent)"),
 	)
 	rule(".budget-todos-head",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing("0.04em"),
 		color("var(--text-faint)"),
@@ -567,7 +567,7 @@ func registerR4Surface() {
 		display("flex"),
 		alignItems("center"),
 		gap("0.4rem"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".budget-pie-dot",
 		width("9px"),

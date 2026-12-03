@@ -84,14 +84,14 @@ func registerSystemSurface() {
 		prop("gap", "0.1rem"),
 	)
 	rule(".rail-foot-hh-name",
-		prop("font-family", "var(--font-display, 'Fraunces', serif)"),
-		prop("font-size", "var(--type-13)"),
-		prop("font-weight", "600"),
+		prop("font-family", "var(--font-serif)"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.2"),
 		prop("color", "var(--text-dim)"),
 	)
 	rule(".rail-foot-hh-sub",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.2"),
 		prop("color", "var(--text-faint)"),
 		prop("font-variant-numeric", "tabular-nums"),
@@ -101,7 +101,7 @@ func registerSystemSurface() {
 		prop("display", "flex"),
 		prop("align-items", "flex-start"),
 		prop("gap", "0.4rem"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.4"),
 		prop("color", "var(--text-dim)"),
 	)
@@ -117,7 +117,7 @@ func registerSystemSurface() {
 		prop("gap", "0.5rem"),
 	)
 	rule(".rail-foot-about",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 		prop("text-decoration", "none"),
 		prop("transition", "color 120ms ease"),
@@ -127,7 +127,7 @@ func registerSystemSurface() {
 		prop("text-decoration", "underline"),
 	)
 	rule(".rail-foot .app-version",
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("letter-spacing", "0.02em"),
@@ -165,8 +165,8 @@ func registerSystemSurface() {
 		prop("line-height", "1.25"),
 	)
 	rule(".ws-switch-name",
-		prop("font-size", "0.8125rem"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text)"),
 		prop("white-space", "nowrap"),
 		prop("overflow", "hidden"),

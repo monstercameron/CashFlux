@@ -244,7 +244,7 @@ func waterfallTradeOffNotes(p appstate.WaterfallProposal, base string) ui.Node {
 			line = uistate.T("goals.tradeoffStalls", c.GoalName,
 				waterfallAmount(c.LostMonthlyMinor, base))
 		}
-		rows = append(rows, P(css.Class("muted", tw.Text13),
+		rows = append(rows, P(css.Class("muted", tw.FontSM),
 			Attr("data-testid", "goals-waterfall-tradeoff"), line))
 	}
 	return Div(css.Class(tw.Mt2), rows)

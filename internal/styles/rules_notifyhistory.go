@@ -28,8 +28,8 @@ func registerNotifyHistorySurface() {
 		background("transparent"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("var(--type-14)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		padding("0.35rem 0.95rem"),
 		borderRadius("var(--radius-pill)"),
 		cursor("pointer"),
@@ -41,7 +41,7 @@ func registerNotifyHistorySurface() {
 	rule(".nhx-toggle-btn[aria-selected=\"true\"]",
 		background("color-mix(in srgb, var(--accent) 14%, transparent)"),
 		color("var(--accent)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// --- History search + severity filter bar --------------------------------
@@ -61,7 +61,7 @@ func registerNotifyHistorySurface() {
 		background("var(--bg-card)"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".nhx-search:focus",
@@ -76,7 +76,7 @@ func registerNotifyHistorySurface() {
 		background("var(--bg-card)"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
 		transition("var(--card-transition)"),
 	)
@@ -143,7 +143,7 @@ func registerNotifyHistorySurface() {
 	)
 	rule(".nhx-msg",
 		color("var(--text)"),
-		fontSize("0.92rem"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.35"),
 		overflowWrap("anywhere"),
 	)
@@ -154,8 +154,8 @@ func registerNotifyHistorySurface() {
 		gap("0.4rem 0.55rem"),
 	)
 	rule(".nhx-sev-tag",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
@@ -167,7 +167,7 @@ func registerNotifyHistorySurface() {
 		color("var(--warn)"),
 	)
 	rule(".nhx-time",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)

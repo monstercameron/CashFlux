@@ -6,17 +6,17 @@ package styles
 // gives the month review's leftover summary a readable, aligned layout.
 func registerBV7G() {
 	rule(".acct-edit-form.cover-all, .mc-body",
-		fontSize("var(--fs-body, 14px)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".cover-all .cover-all-row-name, .mc-section-title",
-		fontSize("var(--fs-title, 18px)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".cover-all .cover-all-row-over, .mc-body .budget-sub, .mc-leftover-head, .mc-leftover-outcome",
-		fontSize("var(--fs-meta, 12.5px)"),
-		fontWeight("400"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(".mc-leftovers",
 		display("grid"),
@@ -30,7 +30,7 @@ func registerBV7G() {
 	)
 	rule(".mc-leftover-head",
 		color("var(--muted)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".mc-leftover-row",
 		padding("0.45rem 0"),
@@ -38,7 +38,7 @@ func registerBV7G() {
 	)
 	rule(".mc-leftover-amount, .mc-leftover-monthly",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".budget-edit .budget-edit-row",
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),

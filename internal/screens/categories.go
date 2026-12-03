@@ -374,7 +374,7 @@ func Categories() ui.Node {
 		),
 		Div(css.Class("debt-chips"), chips),
 		If(!facts.SpendingAvailable || !facts.TotalSpendAvailable || !facts.IncomeAvailable,
-			P(css.Class("muted", tw.Text13), Attr("role", "status"), Attr("data-testid", "categories-calculation-unavailable"), uistate.T("calculation.unavailable"))),
+			P(css.Class("muted", tw.FontSM), Attr("role", "status"), Attr("data-testid", "categories-calculation-unavailable"), uistate.T("calculation.unavailable"))),
 		If(takeaway != "", P(ClassStr("rpt-takeaway "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "cats-takeaway"), takeaway)),
 	)
 	heroTile := rptTile("cats-hero", "1 / span 4", rptSection("", uistate.T("categories.heroTitle"), nil, heroBody))
@@ -500,7 +500,7 @@ func Categories() ui.Node {
 		var preview ui.Node = Fragment()
 		if merging && reassignTo.Get() != "" && reassignTo.Get() != mergeNewSentinel && !pickingSource {
 			c := app.PlanCategoryMerge(rid, reassignTo.Get())
-			preview = P(css.Class("muted", tw.Text13), Attr("data-testid", "cats-merge-preview"),
+			preview = P(css.Class("muted", tw.FontSM), Attr("data-testid", "cats-merge-preview"),
 				uistate.T("categories.mergePreview", c.Total(), catByID[reassignTo.Get()].Name)+" "+
 					mergePreviewParts(c))
 		}

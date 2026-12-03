@@ -156,12 +156,12 @@ func txnLinkSubscriptionPicker(p txnLinkSubscriptionPickerProps) ui.Node {
 		return P(css.Class("muted"), Attr("data-testid", "txnlink-no-subs"), uistate.T("txnlink.noSubs"))
 	}
 	return Div(css.Class(tw.FlexCol, tw.Gap15),
-		Label(css.Class(tw.Text13, tw.TextDim), uistate.T("txnlink.subLabel")),
+		Label(css.Class(tw.FontSM, tw.TextDim), uistate.T("txnlink.subLabel")),
 		uiw.SelectInput(uiw.SelectInputProps{
 			Options: txnLinkOptions(p.Options, "txnlink.noneSub"), Selected: p.Selected, OnChange: p.Change,
 			AriaLabel: uistate.T("txnlink.subLabel"), TestID: "txnlink-sub-select",
 		}),
-		P(css.Class("muted", tw.Text13, "txn-hint-flush"), uistate.T("txnlink.subHint")))
+		P(css.Class("muted", tw.FontSM, "txn-hint-flush"), uistate.T("txnlink.subHint")))
 }
 
 type txnLinkBillPickerProps struct {
@@ -180,12 +180,12 @@ func txnLinkBillPicker(p txnLinkBillPickerProps) ui.Node {
 		return P(css.Class("muted"), Attr("data-testid", "txnlink-no-debts"), uistate.T("txnlink.noDebts"))
 	}
 	return Div(css.Class(tw.FlexCol, tw.Gap15),
-		Label(css.Class(tw.Text13, tw.TextDim), uistate.T("txnlink.billLabel")),
+		Label(css.Class(tw.FontSM, tw.TextDim), uistate.T("txnlink.billLabel")),
 		uiw.SelectInput(uiw.SelectInputProps{
 			Options: txnLinkOptions(p.Options, "txnlink.noneBill"), Selected: p.Selected, OnChange: p.Change,
 			AriaLabel: uistate.T("txnlink.billLabel"), TestID: "txnlink-bill-select",
 		}),
-		P(css.Class("muted", tw.Text13, "txn-hint-flush"), uistate.T("txnlink.billHint")),
+		P(css.Class("muted", tw.FontSM, "txn-hint-flush"), uistate.T("txnlink.billHint")),
 		If(p.ShowAutoLink, Label(css.Class("acct-liab-toggle", tw.Flex, tw.ItemsCenter, tw.Gap2),
 			Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "txnlink-autolink"), autoLinkChange}, checkedAttr(p.AutoLink)...)...),
 			Div(css.Class("row-main"),
@@ -233,7 +233,7 @@ func txnLinkFooter(p txnLinkFooterProps) ui.Node {
 	saveClick := OnClick(ui.UseEvent(Prevent(p.Save)))
 	hint := Fragment()
 	if p.Decision.HintKey != "" {
-		hint = P(css.Class("muted", tw.Text13, "txn-hint-flush"), Attr("data-testid", p.Decision.HintTestID),
+		hint = P(css.Class("muted", tw.FontSM, "txn-hint-flush"), Attr("data-testid", p.Decision.HintTestID),
 			uistate.T(p.Decision.HintKey))
 	}
 	args := []any{css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "txnlink-save"), saveClick, uistate.T(p.Decision.SaveKey)}

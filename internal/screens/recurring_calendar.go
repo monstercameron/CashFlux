@@ -128,7 +128,7 @@ func rhyCalendarSection(props rhyCalendarProps) ui.Node {
 		Div(css.Class("rhy-cal-head"),
 			Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "rhy-cal-close"),
 				Attr("aria-expanded", "true"), OnClick(toggle), uistate.T("rhyCal.close")),
-			If(offset.Get() != 0, Button(css.Class("btn-link", tw.Text12), Type("button"),
+			If(offset.Get() != 0, Button(css.Class("btn-link", tw.FontXS), Type("button"),
 				Attr("data-testid", "rhy-cal-today"), OnClick(onToday), uistate.T("rhyCal.today"))),
 		),
 		uiw.Calendar(uiw.CalendarProps{
@@ -141,7 +141,7 @@ func rhyCalendarSection(props rhyCalendarProps) ui.Node {
 			Label:        uistate.T("rhyCal.label"),
 			TestIDPrefix: "rhy-cal",
 		}),
-		P(css.Class("muted", tw.Text12), uistate.T("rhyCal.legend")),
+		P(css.Class("muted", tw.FontXS), uistate.T("rhyCal.legend")),
 	)
 }
 

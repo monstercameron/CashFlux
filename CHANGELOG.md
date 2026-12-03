@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Changed
+- Standardized all typography onto canonical font tokens in `internal/styles/tokens_font.go` and `internal/ui/tw/tw.go` (3 families: `--font-sans`/`--font-serif`/`--font-mono`, 7 scale-aware sizes: `--font-size-xs`..`--font-size-hero`, 3 weights: `--font-weight-regular`/`medium`/`semibold`), removed legacy `--type-*`/`--fs-*`/`--heading-size`/`--heading-weight` and `tw.Text11`–`tw.Text28` sprawl across 240+ files, and added zero-exception lint guards (`internal/styles/font_tokens_test.go`, `internal/screenlint/font_tokens_test.go`).
+
 ### Fixed
 - Follow-up QA fixes from live browser testing: scoped Dashboard net worth, assets, and liabilities through today (`networthview.BuildAsOf`, `internal/screens/selectors.go`, `internal/engineenv/engineenv.go`) so Dashboard and Accounts match to the penny (#62); excluded snoozed/dismissed review items from the Transactions and Dashboard Review badge counts with a reactive `UseReviewResolutionsVersion()` atom (#57); and wired the quick-add Cancel button through `guardedClosePanel` (#74).
 - Pruned two newly resolved hook-order baseline entries (`screens/contradictions.go:contradictionStrip` and `screens/duplicates.go:dupeRow`) from `internal/screenlint/testdata/hook_baseline.txt`.

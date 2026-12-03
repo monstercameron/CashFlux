@@ -176,7 +176,7 @@ func chipPill(props chipPillProps) uic.Node {
 }
 
 func pillBaseRules() css.Sheet {
-	return css.New(tw.InlineFlex, tw.ItemsCenter, tw.Gap1, tw.RoundedFull, tw.Px2, tw.Py1, tw.Text12, tw.FontMedium)
+	return css.New(tw.InlineFlex, tw.ItemsCenter, tw.Gap1, tw.RoundedFull, tw.Px2, tw.Py1, tw.FontXS, tw.FontMedium)
 }
 
 func pillToneSheet(tone PillTone) css.Sheet {
@@ -294,8 +294,8 @@ const avatarStackCSS = `
 .cf-member-avatar-stack { display: inline-flex; align-items: center; white-space: nowrap; }
 .cf-member-avatar-stack-item { display: inline-flex; margin-inline-start: calc(var(--space-3) * -1); border: 2px solid var(--txn-row-surface, var(--bg-card)); border-radius: 999px; }
 .cf-member-avatar-stack-item:first-of-type { margin-inline-start: 0; }
-.cf-member-avatar-stack-more { display: inline-flex; align-items: center; justify-content: center; min-width: var(--txn-avatar-size); height: var(--txn-avatar-size); margin-inline-start: calc(var(--space-3) * -1); border: 2px solid var(--txn-row-surface, var(--bg-card)); border-radius: 999px; background: var(--bg-elev); color: var(--text-dim); font-size: 10px; line-height: 1; }
-.cf-member-unassigned { display: inline-flex; width: var(--txn-avatar-size); height: var(--txn-avatar-size); align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 999px; color: var(--text-dim); font-size: 10px; line-height: 1; }
+.cf-member-avatar-stack-more { display: inline-flex; align-items: center; justify-content: center; min-width: var(--txn-avatar-size); height: var(--txn-avatar-size); margin-inline-start: calc(var(--space-3) * -1); border: 2px solid var(--txn-row-surface, var(--bg-card)); border-radius: 999px; background: var(--bg-elev); color: var(--text-dim); font-size: var(--font-size-xs); line-height: 1; }
+.cf-member-unassigned { display: inline-flex; width: var(--txn-avatar-size); height: var(--txn-avatar-size); align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 999px; color: var(--text-dim); font-size: var(--font-size-xs); line-height: 1; }
 `
 
 func memberAvatarTone(name string) string {
@@ -346,7 +346,7 @@ func memberAvatarCustomColors(color string) (background, foreground string, ok b
 }
 
 func memberAvatarBaseRules() css.Sheet {
-	return css.New(tw.InlineFlex, tw.ItemsCenter, tw.JustifyCenter, tw.RoundedFull, tw.W8, tw.H8, tw.Text12, tw.FontSemibold)
+	return css.New(tw.InlineFlex, tw.ItemsCenter, tw.JustifyCenter, tw.RoundedFull, tw.W8, tw.H8, tw.FontXS, tw.FontSemibold)
 }
 
 func memberInitials(name string) string {

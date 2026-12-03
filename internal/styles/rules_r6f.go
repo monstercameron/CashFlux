@@ -24,7 +24,7 @@ func registerR6F() {
 		prop("border", "1px dashed var(--border)"),
 		prop("border-radius", "999px"),
 		prop("color", "var(--text)"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("font-style", "normal"),
 		prop("line-height", "1.3"),
 		prop("white-space", "nowrap"),

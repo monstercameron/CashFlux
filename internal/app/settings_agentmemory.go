@@ -48,7 +48,7 @@ func agentMemoryForm() uic.Node {
 
 	var body uic.Node
 	if mem.Len() == 0 {
-		body = P(css.Class(tw.Text12, tw.TextDim), uistate.T("settings.memoryEmpty"))
+		body = P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.memoryEmpty"))
 	} else {
 		rows := make([]uic.Node, 0, mem.Len())
 		for i, f := range mem.Facts {
@@ -67,11 +67,11 @@ func agentMemoryForm() uic.Node {
 	return uiw.Card(uiw.CardProps{
 		TestID: "settings-agent-memory",
 		Header: Div(css.Class("card-head"),
-			H3(css.Class(tw.Text15, tw.FontSemibold), uistate.T("settings.memoryTitle")),
+			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("settings.memoryTitle")),
 			countPill,
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
-			P(css.Class(tw.Text14, tw.TextDim), uistate.T("settings.memoryHint")),
+			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("settings.memoryHint")),
 			body,
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
 				Input(css.Class("set-input"), Type("text"), Attr("spellcheck", "false"),

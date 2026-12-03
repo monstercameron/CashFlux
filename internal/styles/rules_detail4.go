@@ -26,7 +26,7 @@ func registerDetail4() {
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "var(--bg-elev)"),
 		prop("color", "var(--text)"),
-		prop("font-size", "var(--type-14)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("line-height", "1.45"),
 	)
 
@@ -36,7 +36,7 @@ func registerDetail4() {
 	rule(".todo-note-row",
 		prop("margin-top", "0.2rem"),
 		prop("max-width", "100%"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.4"),
 		prop("color", "var(--text-faint)"),
 	)
@@ -55,7 +55,7 @@ func registerDetail4() {
 		prop("padding", "0"),
 		prop("margin-top", "0.2rem"),
 		prop("font", "inherit"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("line-height", "1.4"),
 		prop("color", "var(--text-faint)"),
 		prop("cursor", "pointer"),

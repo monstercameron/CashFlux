@@ -12,7 +12,7 @@ func registerRulesBR2TB() {
 		whiteSpace("nowrap"),
 	)
 	rule(".bud2-member-share",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.45"),
 		flex("1 1 100%"),
 	)

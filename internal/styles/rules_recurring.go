@@ -34,26 +34,26 @@ func registerRecurringSurface() {
 		prop("min-width", "14rem"),
 	)
 	rule(".rec-hero-label",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.08em"),
 	)
 	rule(".rec-hero-value",
-		prop("font-size", "2.6rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-hero)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.05"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("text-shadow", "0 0 34px color-mix(in srgb, currentColor 25%, transparent)"),
 	)
 	rule(".rec-hero-sub",
 		prop("margin", "0"),
-		prop("font-size", "0.9rem"),
+		prop("font-size", "var(--font-size-md)"),
 	)
 
 	// Next-30-days schedule.
 	rule(".rec-up-meta",
 		prop("margin", "0 0 0.6rem"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".rec-up-list",
 		prop("display", "flex"),
@@ -87,12 +87,12 @@ func registerRecurringSurface() {
 		prop("line-height", "1"),
 	)
 	rule(".rec-up-day",
-		prop("font-size", "1.1rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".rec-up-mon",
-		prop("font-size", "0.6rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		prop("margin-top", "0.1rem"),
@@ -105,7 +105,7 @@ func registerRecurringSurface() {
 		prop("gap", "0.15rem"),
 	)
 	rule(".rec-up-name",
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
@@ -117,12 +117,12 @@ func registerRecurringSurface() {
 	)
 	rule(".rec-up-amount",
 		prop("flex", "0 0 auto"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".rec-up-more",
 		prop("margin", "0.25rem 0 0"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 
 	// Small status tags (autopay / auto-post / overdue).
@@ -132,8 +132,8 @@ func registerRecurringSurface() {
 		prop("padding", "0.05rem 0.45rem"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("border", "1px solid var(--border)"),
-		prop("font-size", "0.64rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
 		prop("color", "var(--text-dim)"),
@@ -178,8 +178,8 @@ func registerRecurringSurface() {
 		prop("border", "1px solid color-mix(in srgb, var(--accent) 35%, var(--border))"),
 		prop("background", "color-mix(in srgb, var(--accent) 8%, transparent)"),
 		prop("color", "color-mix(in srgb, var(--accent) 60%, var(--text))"),
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".rec-flow-body",
 		prop("flex", "1 1 auto"),
@@ -195,11 +195,11 @@ func registerRecurringSurface() {
 		prop("gap", "0.4rem"),
 	)
 	rule(".rec-flow-name",
-		prop("font-weight", "700"),
-		prop("font-size", "1rem"),
+		prop("font-weight", "var(--font-weight-semibold)"),
+		prop("font-size", "var(--font-size-lg)"),
 	)
 	rule(".rec-flow-meta",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".rec-flow-share",
 		prop("display", "flex"),
@@ -211,13 +211,13 @@ func registerRecurringSurface() {
 		prop("max-width", "220px"),
 	)
 	rule(".rec-flow-share-label",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	// The flow's formula-identity chip (recurring_<slug>_monthly).
 	rule(".rec-flow-var",
-		prop("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace"),
-		prop("font-size", "var(--type-11)"),
+		prop("font-family", "var(--font-mono)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("padding", "0.05rem 0.4rem"),
 		prop("border-radius", "var(--radius-md)"),
 		prop("color", "color-mix(in srgb, var(--accent) 55%, var(--text))"),
@@ -267,10 +267,10 @@ func registerRecurringSurface() {
 		prop("padding", "7px 9px"),
 	)
 	rule(".bills-cal-sticky .cal-day",
-		prop("font-size", "0.95rem"),
+		prop("font-size", "var(--font-size-lg)"),
 	)
 	rule(".bills-cal-sticky .cal-head",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("padding", "4px 0"),
 	)
 	// Hover-linked calendar date: hovering a bill row outlines its due-date cell.
@@ -317,19 +317,19 @@ func registerRecurringSurface() {
 	rule(".bills-smart-move-text",
 		prop("flex", "1 1 auto"),
 		prop("min-width", "0"),
-		prop("font-size", "0.9rem"),
+		prop("font-size", "var(--font-size-md)"),
 	)
 	rule(".bills-smart-move-amt",
 		prop("flex", "0 0 auto"),
 		prop("font-variant-numeric", "tabular-nums"),
-		prop("font-weight", "600"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 	)
 	rule(".bills-smart-keep",
 		prop("max-width", "10rem"),
 	)
 	rule(".bills-smart-delta",
-		prop("font-size", "var(--type-12)"),
-		prop("font-weight", "600"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("margin-top", "0.15rem"),
 	)
 	// A payment the plan moved onto this payday: accent-filled with a ring so it
@@ -339,14 +339,14 @@ func registerRecurringSurface() {
 		prop("box-shadow", "0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent)"),
 	)
 	rule(".bills-cal-legend",
-		prop("font-size", "0.75rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("margin-top", "0.5rem"),
 		prop("line-height", "1.4"),
 	)
 	rule(".bills-smart-bucket-head",
 		prop("margin-top", "0.6rem"),
-		prop("font-weight", "600"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("border-bottom", "1px solid var(--border)"),
 		prop("padding-bottom", "0.25rem"),
 	)
@@ -369,8 +369,8 @@ func registerRecurringSurface() {
 		prop("flex", "0 0 auto"),
 	)
 	rule(".rec-flow-monthly",
-		prop("font-size", "var(--type-18)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".rec-flow-menu",
@@ -440,6 +440,6 @@ func registerRecurringSurface() {
 	)
 	rule(".rec-autopost-hint",
 		prop("margin", "-0.15rem 0 0"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 }

@@ -32,8 +32,8 @@ func registerBudgetsSurface() {
 		paddingBottom("0.3rem"),
 	)
 	rule(".zbb-sources-title",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -49,14 +49,14 @@ func registerBudgetsSurface() {
 		border("0"),
 		padding("0"),
 		cursor("pointer"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 	)
 	rule(".zbb-sources-act:hover", textDecoration("underline"))
 	rule(".zbb-sources-actsep",
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	// The running total row, under the header: the figure the checked rows sum to, plus
 	// how many sources are included.
@@ -69,18 +69,18 @@ func registerBudgetsSurface() {
 		borderBottom("1px solid var(--border)"),
 	)
 	rule(".zbb-sources-total-cap",
-		fontSize("0.66rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".zbb-sources-total-val",
-		fontSize("1.05rem"),
-		fontWeight("800"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 	)
-	rule(".zbb-sources-count", fontSize("var(--type-12)"))
+	rule(".zbb-sources-count", fontSize("var(--font-size-xs)"))
 	// Cap the height once the list is long, so a household with many income categories
 	// scrolls the ledger instead of stretching the modal past the viewport.
 	rule(".zbb-sources-rows",
@@ -115,27 +115,27 @@ func registerBudgetsSurface() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".zbb-source-aside",
 		flexShrink("0"),
-		fontSize("0.62rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".zbb-source-amt",
 		flexShrink("0"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-faint)"),
 	)
 	// A category with no income last month: a plain italic note, not a figure — so it
 	// reads as "nothing here" rather than a source you forgot to include.
 	rule(".zbb-source-none",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		fontStyle("italic"),
-		fontWeight("400"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	// Included: the source counts toward the budget — name reads full-strength, its
 	// amount in the positive (money-in) tone, and the held-aside tag is gone.
@@ -147,12 +147,12 @@ func registerBudgetsSurface() {
 	)
 	rule(".zbb-source.is-in .zbb-source-amt",
 		color("var(--money-positive)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".zbb-sources-empty",
 		margin("0"),
 		padding("0.4rem 0.1rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 
 	// --- zero-based hero: header row + allocation bar + legend --------------------
@@ -173,19 +173,19 @@ func registerBudgetsSurface() {
 		marginTop("0.7rem"),
 	)
 	rule(".zbb-alloc-cap-label",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".zbb-alloc-cap-val",
-		fontSize("0.9rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".zbb-alloc-cap-note",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	// A non-clipping wrapper positions the income marker so its tick can protrude past
@@ -260,12 +260,12 @@ func registerBudgetsSurface() {
 		prop("box-shadow", "0 0 0 1px var(--bg-card)"),
 	)
 	rule(".zbb-legend-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".zbb-legend-val",
-		fontSize("var(--type-13)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	// The over-assigned legend figure reads in the danger tone (matches the headline).
@@ -292,7 +292,7 @@ func registerBudgetsSurface() {
 	)
 	rule(".zbb-basis-modal-help",
 		margin("0"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.45"),
 	)
 
@@ -336,8 +336,8 @@ func registerBudgetsSurface() {
 	rule(".budget-formula-name",
 		flex("1"),
 		minWidth("0"),
-		prop("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace"),
-		fontSize("var(--type-13)"),
+		prop("font-family", "var(--font-mono)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--accent)"),
 		background("transparent"),
 		border("0"),
@@ -351,7 +351,7 @@ func registerBudgetsSurface() {
 	rule(".budget-formula-name:hover", textDecoration("underline"))
 	rule(".budget-formula-val",
 		prop("font-variant-numeric", "tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		whiteSpace("nowrap"),
 	)
@@ -400,7 +400,7 @@ func registerBudgetsSurface() {
 	)
 	rule(".budget-add-tmpl-title",
 		display("block"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".budget-add-tmpl .btn", flexShrink("0"))
@@ -416,7 +416,7 @@ func registerBudgetsSurface() {
 	// Category-fate + owner-scope hints: quiet one-liners directly under their fields.
 	rule(".budget-cat-fate, .budget-owner-hint",
 		display("block"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.35"),
 		marginTop("-0.35rem"),
 	)
@@ -448,13 +448,13 @@ func registerBudgetsSurface() {
 	)
 	rule(".budget-tmpl-amt",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".budget-tmpl-total",
 		margin("0.25rem 0 0"),
 		textAlign("right"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".budget-add-or",
@@ -463,7 +463,7 @@ func registerBudgetsSurface() {
 		gap("0.6rem"),
 		margin("0.15rem 0"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing("0.06em"),
 	)
@@ -509,7 +509,7 @@ func registerBudgetsSurface() {
 		width("110px"),
 		minHeight("28px"),
 		padding("0.15rem 0.45rem"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".budget-limit-editform .btn",
@@ -519,8 +519,8 @@ func registerBudgetsSurface() {
 	// The "base limit" tag: shown while editing when carry/boost make the cap differ
 	// from the base, so the button→input number swap reads as intentional.
 	rule(".budget-limit-basetag",
-		fontSize("0.62rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -557,7 +557,7 @@ func registerBudgetsSurface() {
 		flexWrap("wrap"),
 	)
 	rule(".budget-unbudgeted-title",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".budget-unbudgeted-chips",
@@ -576,7 +576,7 @@ func registerBudgetsSurface() {
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
 		transition("border-color 0.12s ease, background 0.12s ease"),
 	)
@@ -592,7 +592,7 @@ func registerBudgetsSurface() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.25rem"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		whiteSpace("nowrap"),
 	)
@@ -685,8 +685,8 @@ func registerBudgetsSurface() {
 		gap("0.6rem"),
 	)
 	rule(".budget-agemoney-label",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -702,9 +702,9 @@ func registerBudgetsSurface() {
 	rule(".budget-agemoney-num",
 		// Serif (consistent with the budget hero figures) but sized as an insight, not a
 		// hero — clearly smaller than the 2rem SPENT/BUDGETED/LEFT numbers above it.
-		prop("font-family", "var(--font-display), Fraunces, Georgia, serif"),
-		fontSize("1.25rem"),
-		fontWeight("700"),
+		prop("font-family", "var(--font-serif)"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 		prop("line-height", "1"),
 		prop("font-variant-numeric", "tabular-nums"),
@@ -715,13 +715,13 @@ func registerBudgetsSurface() {
 	rule(".budget-agemoney-fig.is-healthy .budget-agemoney-num", color("var(--money-positive)"))
 	rule(".budget-agemoney-fig.is-tight .budget-agemoney-num", color("var(--accent)"))
 	rule(".budget-agemoney-unit",
-		fontSize("0.9rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 	)
 	rule(".budget-agemoney-explain",
 		marginTop("0.3rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		prop("line-height", "1.4"),
 	)
@@ -748,12 +748,12 @@ func registerBudgetsSurface() {
 		minWidth("0"),
 	)
 	rule(".budget-fundshort-title",
-		fontWeight("700"),
-		fontSize("0.9rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 	)
 	rule(".budget-fundshort-body",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		prop("line-height", "1.4"),
 	)
@@ -881,8 +881,8 @@ func registerBudgetsSurface() {
 	rule(".budget-crow.is-risk", borderLeftColor("var(--warn)"))
 	rule(".budget-crow.is-ontrack", borderLeftColor("color-mix(in srgb, var(--accent) 55%, var(--border))"))
 	rule(".budget-crow-name",
-		fontWeight("600"),
-		fontSize("0.88rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
@@ -917,21 +917,21 @@ func registerBudgetsSurface() {
 	// Numeric cells right-align inside their fixed columns so decimals stack into
 	// true columns across rows (tabular numerals do the digit work).
 	rule(".budget-crow-amt",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
 		textAlign("right"),
 		justifySelf("end"),
 	)
 	rule(".budget-crow-spent",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".budget-crow-limit",
 		color("var(--text-dim)"),
 	)
 	rule(".budget-crow-left",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
@@ -953,14 +953,14 @@ func registerBudgetsSurface() {
 	)
 	rule(".ba-group:first-child", marginTop("0.2rem"))
 	rule(".ba-group-head",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".ba-group-hint",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 	)
 
@@ -978,8 +978,8 @@ func registerBudgetsSurface() {
 		border("0"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 	)
 	rule(".budget-details-toggle:hover", color("var(--text)"), textDecoration("underline"))
@@ -1004,16 +1004,16 @@ func registerBudgetsSurface() {
 		margin("0.35rem 0 0.5rem"),
 	)
 	rule(".budget-annualgrid-winlabel",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		marginRight("0.15rem"),
 	)
 	rule(".budget-annualgrid-win",
 		padding("0.2rem 0.55rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		background("var(--bg-elev)"),
 		border("1px solid var(--border)"),
@@ -1053,11 +1053,11 @@ func registerBudgetsSurface() {
 		minWidth("14rem"),
 	)
 	rule(".budget-funded-title",
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".budget-funded-body",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 	)
 
@@ -1066,7 +1066,7 @@ func registerBudgetsSurface() {
 	// line — colouring all three would make the one that matters invisible.
 	rule(".brc-date.is-overdue",
 		color("var(--warn)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 
 	// --- C606: the funding list's two extra facts ---
@@ -1074,13 +1074,13 @@ func registerBudgetsSurface() {
 	// moved, and these explain it rather than competing with it.
 	rule(".cover-src-committed",
 		display("block"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--warn)"),
 		lineHeight("1.35"),
 	)
 	rule(".cover-src-after",
 		display("block"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -1101,25 +1101,25 @@ func registerBudgetsSurface() {
 		borderRadius("var(--radius)"),
 	)
 	rule(".autobudget-impact-lbl",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".autobudget-impact-after",
-		fontSize("1.05rem"),
-		fontWeight("800"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".autobudget-impact-left",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	// Over income is the one state worth a colour: the plan does not fit.
 	rule(".autobudget-impact-left.is-over",
 		color("var(--danger)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".autobudget-bulk",
 		display("flex"),
@@ -1131,8 +1131,8 @@ func registerBudgetsSurface() {
 	rule(".autobudget-group",
 		marginTop("0.7rem"),
 		paddingBottom("0.25rem"),
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -1147,7 +1147,7 @@ func registerBudgetsSurface() {
 	// from the identically-named one on each budget.
 	rule(".bud-set-hint",
 		margin("0.15rem 0 0.5rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 		color("var(--text-faint)"),
 		maxWidth("20rem"),
@@ -1165,7 +1165,7 @@ func registerBudgetsSurface() {
 		maxWidth("9rem"),
 	)
 	rule(".adjustall-suffix",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// The hint is its own line under the field. As an inline span it sat tight
 	// against the input, and the focused input's ring clipped its first line.
@@ -1189,7 +1189,7 @@ func registerBudgetsSurface() {
 	)
 	rule(".adjustall-count",
 		margin("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 	)
 	rule(".adjustall-total",
@@ -1201,19 +1201,19 @@ func registerBudgetsSurface() {
 		borderBottom("1px solid var(--border)"),
 	)
 	rule(".adjustall-total-lbl",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".adjustall-total .adjustall-after",
-		fontSize("1.05rem"),
-		fontWeight("800"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".adjustall-delta",
-		fontSize("var(--type-13)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".adjustall-delta.is-up", color("var(--accent)"))
@@ -1232,7 +1232,7 @@ func registerBudgetsSurface() {
 		alignItems("baseline"),
 		gap("0.5rem"),
 		padding("0.28rem 0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".adjustall-row + .adjustall-row",
@@ -1244,7 +1244,7 @@ func registerBudgetsSurface() {
 		whiteSpace("nowrap"),
 	)
 	rule(".adjustall-after",
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	// The acknowledgement for a reduction or an outsized raise: deliberately not
@@ -1255,7 +1255,7 @@ func registerBudgetsSurface() {
 		alignItems("flex-start"),
 		gap("0.5rem"),
 		marginTop("0.7rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1.4"),
 		cursor("pointer"),
 	)
@@ -1275,13 +1275,13 @@ func registerBudgetsSurface() {
 	)
 	rule(".period-rangepreview",
 		margin("0"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".period-rangenote",
 		margin("0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		maxWidth("22rem"),
 	)
@@ -1352,8 +1352,8 @@ func registerBudgetsSurface() {
 		paddingLeft("1.4rem"),
 	)
 	rule(".budget-strip-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -1365,7 +1365,7 @@ func registerBudgetsSurface() {
 		gap("0.25rem"),
 	)
 	rule(".budget-status-strip .zbb-figure",
-		fontSize("1.9rem"),
+		fontSize("var(--font-size-hero)"),
 	)
 	rule(".budget-status-strip .budget-loader",
 		minHeight("84px"),
@@ -1381,10 +1381,10 @@ func registerBudgetsSurface() {
 		gap("0.5rem"),
 	)
 	rule(".budget-status-strip .budget-loader-value",
-		fontSize("1.05rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".budget-status-strip .budget-loader-value.is-hero",
-		fontSize("1.35rem"),
+		fontSize("var(--font-size-xl)"),
 	)
 	// Zero-based To Assign with a pool still waiting: neither an error (.neg) nor
 	// done (.pos). A surplus is unfinished work in this method, so it must not
@@ -1430,8 +1430,8 @@ func registerBudgetsSurface() {
 		border("1px solid color-mix(in srgb, #f59e0b 45%, var(--border))"),
 		borderRadius("var(--radius-lg)"),
 		color("var(--text)"),
-		fontSize("var(--type-14)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// The toggle claims the row's slack so the whole strip stays clickable, but it
 	// carries no chrome of its own — the container already draws the box.
@@ -1477,8 +1477,8 @@ func registerBudgetsSurface() {
 		background("var(--danger)"),
 		color("#fff"),
 		font("inherit"),
-		fontWeight("700"),
-		fontSize("var(--type-12)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
 		cursor("pointer"),
@@ -1512,11 +1512,11 @@ func registerBudgetsSurface() {
 		gap("0.1rem"),
 	)
 	rule(".budget-issue-title",
-		fontWeight("600"),
-		fontSize("var(--type-14)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".budget-issue-body",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	// W6 rows/styling lane: the per-row rollover policy badge (C395) + the calmer

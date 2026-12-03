@@ -62,7 +62,7 @@ func EmptyStateCTA(props emptyCTAProps) ui.Node {
 		if !props.ImportLink {
 			return Fragment()
 		}
-		return Button(css.Class("btn-link", tw.Text12, tw.Mt1), Type("button"),
+		return Button(css.Class("btn-link", tw.FontXS, tw.Mt1), Type("button"),
 			Attr("data-testid", "empty-import-link"), OnClick(onImport),
 			uistate.T("common.importFromFile"))
 	}

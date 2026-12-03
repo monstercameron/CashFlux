@@ -40,14 +40,14 @@ func registerCoverAllSurface() {
 		minWidth("0"),
 	)
 	rule(".cover-all-row-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
 	)
 	rule(".cover-all-row-over",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".cover-all-row-src",
@@ -58,7 +58,7 @@ func registerCoverAllSurface() {
 		minWidth("11rem"),
 	)
 	rule(".cover-all-row-srclabel",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 	)
 	rule(".cover-all-src",

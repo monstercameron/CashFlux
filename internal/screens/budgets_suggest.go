@@ -199,7 +199,7 @@ func budgetSuggestRowHintInner(props budgetSuggestRowHintProps) ui.Node {
 		uiw.Icon(icon.Sparkles, css.Class(tw.W35, tw.H35, tw.ShrinkO)),
 		Div(css.Class("smart-rowhint-body"),
 			Div(css.Class("smart-rowhint-text"), props.Text),
-			If(props.Detail != "", Div(css.Class("smart-rowhint-detail", tw.Text12, tw.TextDim), props.Detail)),
+			If(props.Detail != "", Div(css.Class("smart-rowhint-detail", tw.FontXS, tw.TextDim), props.Detail)),
 		),
 		Button(css.Class("btn btn-sm smart-rowhint-act"), Type("button"), Attr("data-testid", "smart-rowhint-act-"+props.TestID),
 			Attr("aria-label", props.AccessibleActionLabel), OnClick(act), props.ActionLabel),

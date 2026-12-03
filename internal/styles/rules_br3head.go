@@ -6,10 +6,10 @@ package styles
 // headline that keeps spending, plan size and the attention filter together.
 func registerBR3Head() {
 	rule(".bento-budgets h1, .bento-budgets .budlist-title",
-		fontSize("20px"), fontWeight("600"), lineHeight("1.25"),
+		fontSize("var(--font-size-xl)"), fontWeight("var(--font-weight-semibold)"), lineHeight("1.25"),
 	)
 	rule(".bento-budgets h2, .bento-budgets .brc-head",
-		fontSize("15px"), fontWeight("600"), lineHeight("1.3"),
+		fontSize("var(--font-size-lg)"), fontWeight("var(--font-weight-semibold)"), lineHeight("1.3"),
 	)
 	rule(".bento-budgets .bud3-attention-separator", color("var(--text-faint)"))
 	rule(".bento-budgets .bud3-attention-link",
@@ -17,19 +17,19 @@ func registerBR3Head() {
 		color("var(--text-dim) !important"), font("inherit"), textDecoration("underline"), textUnderlineOffset("2px"), cursor("pointer"),
 	)
 	rule(".bento-budgets .bud3-age-explain",
-		fontSize("12px"), fontWeight("400"), color("var(--text-dim)"), whiteSpace("nowrap"),
+		fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), color("var(--text-dim)"), whiteSpace("nowrap"),
 	)
 	rule(".bento-budgets .bud-set-head, .bento-budgets .budget-add-or, .bento-budgets .budget-strip-label, .bento-budgets .budget-metric-label, .bento-budgets .brc-total-label, .bento-budgets .bfut-stat-label, .bento-budgets .zbb-sources-title, .bento-budgets .zbb-sources-total-cap, .bento-budgets .zbb-source-kind, .bento-budgets .zbb-alloc-cap-label, .bento-budgets .budget-agemoney-label, .bento-budgets .ba-group-head, .bento-budgets .budget-annualgrid-winlabel, .bento-budgets .autobudget-impact-lbl, .bento-budgets .adjustall-total-lbl, .bento-budgets .budget-limit-basetag, .bento-budgets .bflex-kicker-label, .bento-budgets .bflex-editor-label, .bento-budgets .bflex-ledger-title, .bento-budgets .bflex-badge",
-		fontSize("var(--fs-meta)"), fontWeight("400"), letterSpacing("normal"), textTransform("none"), color("var(--text-dim)"),
+		fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), letterSpacing("normal"), textTransform("none"), color("var(--text-dim)"),
 	)
 	rule(".bento-budgets .budget-crow-name, .bento-budgets .budget-name",
-		fontSize("14px"), fontWeight("600"),
+		fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bento-budgets .budget-crow-amt, .bento-budgets .budget-crow-left, .bento-budgets .budget-card-loader-figs",
-		fontSize("14px"), fontWeight("500"), fontVariantNumeric("tabular-nums"),
+		fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-medium)"), fontVariantNumeric("tabular-nums"),
 	)
 	rule(".bento-budgets .budget-sub, .bento-budgets .budget-crow-chip, .bento-budgets .bud-set-lbl, .bento-budgets .bud-set-hint",
-		fontSize("var(--fs-meta)"), fontWeight("400"), lineHeight("1.4"), color("var(--text-dim)"),
+		fontSize("var(--font-size-xs)"), fontWeight("var(--font-weight-regular)"), lineHeight("1.4"), color("var(--text-dim)"),
 	)
 	rule(".bento-budgets .budget-add-or", minHeight("24px"))
 	rule(".bento-budgets .budget-cat-row .cf-picker-trigger",
@@ -37,7 +37,7 @@ func registerBR3Head() {
 		borderRadius("var(--radius-md)"), background("var(--bg-card)"), color("var(--text)"),
 	)
 	rule(".bento-budgets .budget-cat-row .cf-picker-trigger::after",
-		content("\"⌄\""), marginLeft("auto"), color("var(--text-dim)"), fontSize("16px"),
+		content("\"⌄\""), marginLeft("auto"), color("var(--text-dim)"), fontSize("var(--font-size-lg)"),
 	)
 	ruleMedia("(max-width: 720px)", ".bento-budgets .budlist-head",
 		maxHeight("96px"), minHeight("0"), borderBottom("0"),

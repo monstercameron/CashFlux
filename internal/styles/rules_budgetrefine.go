@@ -22,8 +22,8 @@ func registerBudgetRefine() {
 	)
 	// A quiet uppercase section header ("View" / "Bulk tools").
 	rule(".bud-set-head",
-		fontSize("0.68rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
@@ -37,7 +37,7 @@ func registerBudgetRefine() {
 		padding("0.3rem 0.5rem"),
 	)
 	rule(".bud-set-lbl",
-		fontSize("0.78rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".bud-set-field .fctrl-select",
@@ -140,8 +140,8 @@ func registerBudgetRefine() {
 		background("color-mix(in srgb, var(--warn, #d97706) 8%, transparent)"),
 		color("var(--warn, #d97706)"),
 		font("inherit"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
@@ -165,7 +165,7 @@ func registerBudgetRefine() {
 		prop("text-underline-offset", "2px"),
 	)
 	rule(".budget-hero-toassign",
-		fontSize("0.78rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
@@ -176,7 +176,7 @@ func registerBudgetRefine() {
 		justifyContent("space-between"),
 		gap("0.5rem 1rem"),
 		flexWrap("wrap"),
-		fontSize("0.8rem"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)

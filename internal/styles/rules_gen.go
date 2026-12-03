@@ -63,8 +63,6 @@ func registerGenerated() {
 		customProp("--z-banner", "9000"),   // full-width app banners: save failure, update available
 		customProp("--z-lock", "9500"),     // app lock gate (above banners and everything)
 		colorScheme("dark"),
-		customProp("--font-ui", "Inter"),
-		customProp("--font-display", "'Fraunces'"),
 		customProp("--banner-bg", "none"),
 		customProp("--icon-stroke", "1.6"),
 	)
@@ -152,10 +150,10 @@ func registerGenerated() {
 		color("var(--text)"),
 	)
 	rule("body",
-		fontFamily("var(--font-ui), Inter, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif"),
+		fontFamily("var(--font-sans)"),
 		background("var(--bg)"),
 		color("var(--text)"),
-		fontSize("14.5px"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.45"),
 		webkitFontSmoothing("antialiased"),
 	)
@@ -249,24 +247,24 @@ func registerGenerated() {
 		strokeDashoffset("0"),
 	)
 	rule(".boot-c",
-		fontFamily("\"Fraunces\", Georgia, serif"),
-		fontWeight("600"),
-		fontSize("1.6rem"),
+		fontFamily("var(--font-serif)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-2xl)"),
 		color("var(--text)"),
 		lineHeight("1"),
 		animation("boot-breathe 1.8s ease-in-out infinite"),
 	)
 	rule(".boot-word",
-		fontFamily("\"Fraunces\", Georgia, serif"),
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.01em"),
 		color("var(--text)"),
 		opacity("0"),
 		animation("boot-fade-up var(--motion-narrative, 450ms) var(--ease-enter, ease) forwards"),
 	)
 	rule(".boot-sub",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-faint)"),
 		opacity("0"),
 		animation("boot-fade-up var(--motion-narrative, 450ms) var(--ease-enter, ease) 100ms forwards"),
@@ -331,7 +329,7 @@ func registerGenerated() {
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-md)"),
 		padding("0.45rem 0.8rem"),
-		fontSize("13px"),
+		fontSize("var(--font-size-sm)"),
 		textDecoration("none"),
 		transition("top .12s ease"),
 	)
@@ -768,8 +766,8 @@ func registerGenerated() {
 		border("1px solid #7f1d1d"),
 		padding("0.75rem 1rem"),
 		borderRadius("var(--radius-lg)"),
-		fontFamily("ui-monospace, monospace"),
-		fontSize("var(--type-13)"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-sm)"),
 		whiteSpace("pre-wrap"),
 	)
 	rule(".app",
@@ -871,7 +869,7 @@ func registerGenerated() {
 		background("transparent"),
 		color("inherit"),
 		font("inherit"),
-		fontSize(".82rem"),
+		fontSize("var(--font-size-sm)"),
 		fontVariantNumeric("tabular-nums"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
@@ -915,7 +913,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-pill)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize(".78rem"),
+		fontSize("var(--font-size-xs)"),
 		cursor("pointer"),
 		transition("background .12s, color .12s, border-color .12s"),
 	)
@@ -930,8 +928,8 @@ func registerGenerated() {
 		border("0"),
 		background("transparent"),
 		color("var(--accent)"),
-		fontSize(".78rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 	)
 	rule(".period-rangetoggle:hover",
@@ -1015,7 +1013,7 @@ func registerGenerated() {
 		display("flex"),
 		alignItems("center"),
 		gap("0.5rem"),
-		fontWeight("800"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".brand-mark",
@@ -1026,10 +1024,10 @@ func registerGenerated() {
 		background("var(--accent)"),
 		color("#052e13"),
 		borderRadius("var(--radius-lg)"),
-		fontWeight("900"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".brand-name",
-		fontSize("1.05rem"),
+		fontSize("var(--font-size-lg)"),
 		letterSpacing("-0.01em"),
 	)
 	rule(".nav",
@@ -1043,7 +1041,7 @@ func registerGenerated() {
 		background("transparent"),
 		color("var(--text-dim)"),
 		font("inherit"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		padding("0.4rem 0.7rem"),
 		borderRadius("var(--radius-lg)"),
 		cursor("pointer"),
@@ -1057,7 +1055,7 @@ func registerGenerated() {
 	rule(".nav-link.active",
 		background("var(--accent-dim)"),
 		color("var(--accent)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".page",
 		width("100%"),
@@ -1074,7 +1072,7 @@ func registerGenerated() {
 	)
 	rule(".page-title",
 		margin("0"),
-		fontSize("1.6rem"),
+		fontSize("var(--font-size-2xl)"),
 		letterSpacing("-0.02em"),
 	)
 	rule(".page-sub",
@@ -1109,8 +1107,8 @@ func registerGenerated() {
 	)
 	rule(".insight-dot",
 		flex("none"),
-		fontWeight("800"),
-		fontSize("1rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1.35"),
 	)
 	rule(".section-divider",
@@ -1118,8 +1116,8 @@ func registerGenerated() {
 		alignItems("center"),
 		gap("0.6rem"),
 		margin("1.6rem 0 0.6rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-dim)"),
@@ -1419,7 +1417,7 @@ func registerGenerated() {
 		background("transparent"),
 		border("1px solid var(--border)"),
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".set-btn.close:hover",
 		color("var(--text)"),
@@ -1460,8 +1458,8 @@ func registerGenerated() {
 	// from the heading tokens, so a page only overrides the tokens, never the heading itself.
 	rule(".card-title",
 		margin("0"),
-		fontSize("var(--heading-size)"),
-		fontWeight("var(--heading-weight)"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("var(--heading-line)"),
 		letterSpacing("var(--heading-tracking)"),
 		color("var(--heading-color)"),
@@ -1473,8 +1471,8 @@ func registerGenerated() {
 		flexWrap("wrap"),
 	)
 	rule(".hero-flanker-label",
-		fontSize("0.75rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		textTransform("uppercase"),
 		letterSpacing("0.05em"),
 		color("var(--text-dim)"),
@@ -1485,15 +1483,15 @@ func registerGenerated() {
 		gap("0.1rem"),
 	)
 	rule(".hero-stat-label",
-		fontSize("0.73rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		textTransform("uppercase"),
 		letterSpacing("0.05em"),
 		color("var(--text-dim)"),
 	)
 	rule(".hero-stat-value",
-		fontSize("1rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".hero-stat-value.pos",
@@ -1509,8 +1507,8 @@ func registerGenerated() {
 		color("var(--money-negative) !important"),
 	)
 	rule(".hero-stat-sub",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		opacity("0.9"),
 	)
@@ -1547,7 +1545,7 @@ func registerGenerated() {
 	rule(".home-hero-date",
 		margin("0.2rem 0 0"),
 		color("var(--text-faint)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		letterSpacing("0.01em"),
 	)
 	rule(".home-hero-main",
@@ -1569,20 +1567,20 @@ func registerGenerated() {
 		gap("0.3rem"),
 		textTransform("uppercase"),
 		letterSpacing("0.09em"),
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-faint)"),
 	)
 	rule(".home-hero-nw-fig",
 		lineHeight("1.04"),
-		fontSize("3.1rem"),
-		fontWeight("800"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.025em"),
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	ruleMedia("(max-width: 720px)", ".home-hero-nw-fig",
-		fontSize("2.3rem"),
+		fontSize("var(--font-size-hero)"),
 	)
 	rule(".home-hero-delta",
 		alignSelf("flex-start"),
@@ -1592,8 +1590,8 @@ func registerGenerated() {
 		marginTop("0.2rem"),
 		padding("0.18rem 0.6rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		background("color-mix(in srgb, currentColor 13%, transparent)"),
 	)
@@ -1634,11 +1632,11 @@ func registerGenerated() {
 	rule(".home-hero-stat-label",
 		textTransform("uppercase"),
 		letterSpacing("0.07em"),
-		fontSize("0.66rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".home-hero-stat-value",
-		fontSize("var(--type-18)"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".home-hero-actions",
 		display("flex"),
@@ -1660,23 +1658,23 @@ func registerGenerated() {
 	rule(".hero-quote-mark",
 		flex("none"),
 		color("var(--accent)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		opacity("0.85"),
 	)
 	rule(".hero-quote-text",
 		flex("1"),
 		minWidth("0"),
-		fontFamily("var(--font-display, \"Fraunces\", serif)"),
+		fontFamily("var(--font-serif)"),
 		fontStyle("italic"),
-		fontSize("var(--type-16)"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1.4"),
 		color("var(--text)"),
 	)
 	rule(".hero-quote-cite",
 		fontStyle("normal"),
-		fontFamily("var(--font-ui, \"Inter\", sans-serif)"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontFamily("var(--font-sans)"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-faint)"),
 		whiteSpace("nowrap"),
 	)
@@ -1698,7 +1696,7 @@ func registerGenerated() {
 	rule(".hero-quote-hint",
 		flex("1"),
 		color("var(--text-faint)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".hero-quote-controls",
 		flex("none"),
@@ -1717,7 +1715,7 @@ func registerGenerated() {
 		borderRadius("7px"),
 		background("var(--bg-elev, transparent)"),
 		color("var(--text-dim)"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		padding("0 1.3rem 0 0.5rem"),
 		cursor("pointer"),
 	)
@@ -1729,7 +1727,7 @@ func registerGenerated() {
 		background("transparent"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
@@ -1744,8 +1742,8 @@ func registerGenerated() {
 		borderRadius("var(--radius-pill)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
 		transition("color 0.12s, border-color 0.12s, background 0.12s"),
@@ -1771,7 +1769,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-pill)"),
 		background("transparent"),
 		color("var(--text-faint)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		cursor("pointer"),
 		transition("color 0.12s, border-color 0.12s, background 0.12s"),
 	)
@@ -1822,13 +1820,13 @@ func registerGenerated() {
 	)
 	rule(".budget-over-icon",
 		color("var(--danger)"),
-		fontSize("1rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 	)
 	rule(".budget-over-text",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".muted",
 		color("var(--text-dim)"),
@@ -1864,7 +1862,7 @@ func registerGenerated() {
 	)
 	rule(".cal-head",
 		textAlign("center"),
-		fontSize("11px"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing(".04em"),
 		color("var(--text-faint)"),
@@ -1886,10 +1884,10 @@ func registerGenerated() {
 	)
 	rule(".cal-cell.today .cal-day",
 		color("var(--text)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".cal-day",
-		fontSize("12px"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".cal-dot",
@@ -1919,8 +1917,8 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		fontSize("9px"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("#fff"),
 		lineHeight("1"),
 	)
@@ -1951,8 +1949,8 @@ func registerGenerated() {
 	)
 	rule(".badge",
 		display("inline-block"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		padding("0.2rem 0.55rem"),
@@ -1967,7 +1965,7 @@ func registerGenerated() {
 		background("#0f2a2a"),
 		color("#5eead4"),
 		border("1px solid #134e4a"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		verticalAlign("middle"),
 		marginLeft("0.35rem"),
 	)
@@ -1990,7 +1988,7 @@ func registerGenerated() {
 	)
 	rule(".stat-label",
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		textTransform("uppercase"),
 		letterSpacing("0.05em"),
 	)
@@ -2006,8 +2004,8 @@ func registerGenerated() {
 		height("0.95em"),
 	)
 	rule(".stat-value",
-		fontSize("1.5rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		marginTop("0.3rem"),
 		whiteSpace("nowrap"),
 		letterSpacing("-0.015em"),
@@ -2015,14 +2013,14 @@ func registerGenerated() {
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".stat-value.is-hero",
-		fontSize("2.1rem"),
-		fontWeight("800"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.02em"),
 		minWidth("0"),
 		maxWidth("100%"),
 	)
 	ruleMedia("(max-width: 720px)", ".stat-value.is-hero",
-		fontSize("1.8rem"),
+		fontSize("var(--font-size-2xl)"),
 	)
 	rule(".stat-value.pos",
 		color("var(--money-positive)"),
@@ -2033,7 +2031,7 @@ func registerGenerated() {
 	rule(".stat-sub",
 		display("block"),
 		marginTop("0.3rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".nw-summary",
 		display("grid"),
@@ -2049,7 +2047,7 @@ func registerGenerated() {
 		justifyContent("center"),
 	)
 	rule(".nw-summary .stat-hero .stat-value",
-		fontSize("2.1rem"),
+		fontSize("var(--font-size-hero)"),
 	)
 	ruleMedia("(max-width: 640px)", ".nw-summary",
 		gridTemplateColumns("1fr"),
@@ -2124,30 +2122,30 @@ func registerGenerated() {
 		flex("1"),
 	)
 	rule(".row-desc",
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text)"),
 		overflowWrap("anywhere"),
 	)
 	rule(".todo-summary",
 		margin("0 0 0.6rem"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".row-meta",
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".txn-table",
 		width("100%"),
 		borderCollapse("collapse"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".txn-table thead th",
 		textAlign("left"),
 		padding("0.45rem 0.6rem"),
 		borderBottom("1px solid var(--border)"),
 		color("var(--text-dim)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		position("sticky"),
 		top("0"),
@@ -2184,7 +2182,7 @@ func registerGenerated() {
 		border("0"),
 		color("inherit"),
 		font("inherit"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		padding("0.2rem 0"),
 		display("inline-flex"),
@@ -2291,7 +2289,7 @@ func registerGenerated() {
 		textAlign("right"),
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".txn-table td.row-desc",
 		maxWidth("none"),
@@ -2301,7 +2299,7 @@ func registerGenerated() {
 	)
 	rule(".txn-table .td-tags-inline",
 		color("var(--text-faint)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".txn-table .tx-2nd",
 		transition("opacity 0.12s ease"),
@@ -2341,7 +2339,7 @@ func registerGenerated() {
 		background("transparent"),
 		border("0"),
 		cursor("pointer"),
-		fontSize("1.05rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 		color("var(--text-faint)"),
 		width("1.6rem"),
@@ -2352,7 +2350,7 @@ func registerGenerated() {
 	)
 	rule(".txn-table .clr-toggle.is-cleared",
 		color("var(--accent)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".txn-table tbody tr.row.cleared .td-date, .txn-table tbody tr.row.cleared .row-desc",
 		color("var(--text-dim)"),
@@ -2361,7 +2359,7 @@ func registerGenerated() {
 		background("transparent"),
 		border("0"),
 		cursor("pointer"),
-		fontSize("1rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 	)
 	rule(".txn-table .row-edit td",
@@ -2376,7 +2374,7 @@ func registerGenerated() {
 		gap("0.6rem"),
 		flexWrap("wrap"),
 		padding("0.6rem 0.2rem 0.1rem"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".data-pager.data-pager-top",
 		padding("0.1rem 0.2rem 0.55rem"),
@@ -2429,7 +2427,7 @@ func registerGenerated() {
 	)
 	rule(".amount",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".amount-income",
@@ -2497,8 +2495,8 @@ func registerGenerated() {
 		borderRadius("var(--radius-pill)"),
 		background("var(--accent)"),
 		color("#fff"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".filter-chips",
@@ -2516,7 +2514,7 @@ func registerGenerated() {
 		background("var(--bg-elev)"),
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".filter-chip .chip-text",
 		lineHeight("1.2"),
@@ -2532,7 +2530,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-pill)"),
 		background("transparent"),
 		color("var(--muted)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1"),
 		cursor("pointer"),
 	)
@@ -2570,8 +2568,8 @@ func registerGenerated() {
 		background("var(--bg-elev)"),
 		border("1px solid var(--border)"),
 		borderRadius("9px"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-faint)"),
@@ -2585,8 +2583,8 @@ func registerGenerated() {
 		background("transparent"),
 		border("0"),
 		color("var(--text)"),
-		fontSize("var(--type-14)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		prop("text-transform", "none"),
 		letterSpacing("normal"),
 	)
@@ -2602,8 +2600,8 @@ func registerGenerated() {
 		background("transparent"),
 		border("0"),
 		color("var(--text)"),
-		fontSize("var(--type-14)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		prop("text-transform", "none"),
 		letterSpacing("normal"),
 	)
@@ -2683,8 +2681,8 @@ func registerGenerated() {
 		background("transparent"),
 		border("0"),
 		borderRadius("0"),
-		fontSize("var(--type-14)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		letterSpacing("normal"),
 		prop("text-transform", "none"),
 		color("var(--text-dim)"),
@@ -2713,12 +2711,12 @@ func registerGenerated() {
 		padding("0"),
 	)
 	rule(".filter-inline-panel.filter-sheet .filter-group-label",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		letterSpacing("normal"),
 		textTransform("none"),
 	)
 	rule(".filter-inline-panel.filter-sheet .txn-presets-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("normal"),
 		textTransform("none"),
 	)
@@ -2761,7 +2759,7 @@ func registerGenerated() {
 	rule(".txn-period-date",
 		display("grid"),
 		gap(".25rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".filter-inline-header",
@@ -2773,8 +2771,8 @@ func registerGenerated() {
 	)
 	rule(".filter-inline-title",
 		margin("0"),
-		fontSize("0.88rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".filter-inline-body",
 		padding("0.9rem"),
@@ -2810,8 +2808,8 @@ func registerGenerated() {
 		background("transparent"),
 		border("0"),
 		borderRadius("0"),
-		fontSize("var(--fs-meta)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		letterSpacing("normal"),
 		prop("text-transform", "none"),
 		color("var(--text-dim)"),
@@ -2911,7 +2909,7 @@ func registerGenerated() {
 		gap("0.55rem"),
 		flexWrap("nowrap"),
 		padding("0.35rem 0.1rem"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 		prop("cursor", "pointer"),
 	)
@@ -2952,7 +2950,7 @@ func registerGenerated() {
 		minHeight("44px"),
 		padding("var(--btn-py,0.5rem) 1rem"),
 		borderRadius("var(--radius-sm)"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
@@ -2971,7 +2969,7 @@ func registerGenerated() {
 		background("transparent"),
 		border("1px solid var(--border)"),
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".modal-foot .btn:hover, .modal-sticky-foot .btn:hover",
 		color("var(--text)"),
@@ -2981,7 +2979,7 @@ func registerGenerated() {
 		background("var(--accent-dim)"),
 		border("1px solid var(--accent)"),
 		color("var(--accent)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".modal-foot .btn-primary:hover, .modal-sticky-foot .btn-primary:hover",
 		background("color-mix(in srgb, var(--accent-dim) 80%, var(--accent) 20%)"),
@@ -2990,7 +2988,7 @@ func registerGenerated() {
 		background("transparent"),
 		border("1px solid color-mix(in srgb, var(--danger) 45%, var(--border))"),
 		color("var(--danger)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".modal-foot .btn-del:hover, .modal-sticky-foot .btn-del:hover",
 		background("color-mix(in srgb, var(--danger) 10%, transparent)"),
@@ -3110,13 +3108,13 @@ func registerGenerated() {
 		background("var(--bg-elev)"),
 	)
 	rule(".cat-map-chip",
-		fontSize("0.88rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".cat-map-sub",
-		fontSize("var(--type-12)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		padding("0.1rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
@@ -3138,7 +3136,7 @@ func registerGenerated() {
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		font("inherit"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		// Spec §3 hover: surface lifts one step and the border gains ~12% contrast
 		// over the fast token; press transform runs in the micro window. Mixing
@@ -3171,7 +3169,7 @@ func registerGenerated() {
 	rule(".btn-tool",
 		minHeight("var(--tool-h)"),
 		padding("var(--btn-py) var(--btn-px)"),
-		fontSize("var(--fs-body)"),
+		fontSize("var(--font-size-md)"),
 		gap("0.4rem"),
 		borderRadius("var(--radius-lg)"),
 	)
@@ -3210,7 +3208,7 @@ func registerGenerated() {
 	// behaviour (⧉ opens a dialog, ↗ navigates) without a hover.
 	rule(".bt-kind",
 		marginLeft("0.1rem"),
-		fontSize("0.85em"),
+		fontSize("var(--font-size-md)"),
 		opacity("0.45"),
 		color("var(--text-dim)"),
 	)
@@ -3218,7 +3216,7 @@ func registerGenerated() {
 		background("linear-gradient(180deg, color-mix(in srgb, var(--accent) 90%, #000 10%), color-mix(in srgb, var(--accent) 78%, #000 22%))"),
 		color("#ffffff"),
 		borderColor("color-mix(in srgb, var(--accent) 78%, #000 22%)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		boxShadow("0 1px 2px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.16)"),
 	)
 	rule(".btn-del",
@@ -3226,7 +3224,7 @@ func registerGenerated() {
 		border("0"),
 		color("var(--text-faint)"),
 		cursor("pointer"),
-		fontSize("1rem"),
+		fontSize("var(--font-size-lg)"),
 		padding("0.25rem 0.4rem"),
 	)
 	rule(".btn-del:hover",
@@ -3248,7 +3246,7 @@ func registerGenerated() {
 	rule(".err",
 		color("#fca5a5"),
 		margin("0.6rem 0 0"),
-		fontSize("0.88rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".sr-only",
 		position("absolute"),
@@ -3277,7 +3275,7 @@ func registerGenerated() {
 		color("var(--text)"),
 		border("1px solid var(--border)"),
 		boxShadow("0 8px 28px rgba(0,0,0,0.35)"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		animation("toast-in 160ms ease-out"),
 	)
 	rule(".toast-err",
@@ -3294,8 +3292,8 @@ func registerGenerated() {
 	rule(".toast::before",
 		content("\"\\2713\""),
 		color("var(--accent)"),
-		fontWeight("700"),
-		fontSize("1rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 	)
 	rule(".toast-err::before",
@@ -3315,7 +3313,7 @@ func registerGenerated() {
 		background("transparent"),
 		color("inherit"),
 		cursor("pointer"),
-		fontSize("1.2rem"),
+		fontSize("var(--font-size-xl)"),
 		lineHeight("1"),
 		opacity("0.7"),
 		padding("0 0.15rem"),
@@ -3354,7 +3352,7 @@ func registerGenerated() {
 	rule(".budget-sub",
 		display("block"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		marginTop("0.15rem"),
 	)
 	// Zero-based budgeting: the "To Assign" hero, its four-figure breakdown, the
@@ -3366,8 +3364,8 @@ func registerGenerated() {
 		padding("0.9rem 0 0.4rem"),
 	)
 	rule(".zbb-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -3379,8 +3377,8 @@ func registerGenerated() {
 		gap("0.2rem 0.7rem"),
 	)
 	rule(".zbb-figure",
-		fontSize("2.6rem"),
-		fontWeight("800"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.03"),
 		letterSpacing("-0.01em"),
 		color("var(--text)"),
@@ -3389,8 +3387,8 @@ func registerGenerated() {
 	rule(".zbb-figure.is-left", color("var(--accent)"))
 	rule(".zbb-figure.is-over", color("var(--money-negative)"))
 	rule(".zbb-status",
-		fontSize("0.9rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 	)
 	rule(".zbb-status-over", color("var(--money-negative)"))
@@ -3408,15 +3406,15 @@ func registerGenerated() {
 		gap("0.1rem"),
 	)
 	rule(".zbb-chip-label",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".zbb-chip-val",
-		fontSize("1rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".zbb-basis",
@@ -3432,8 +3430,8 @@ func registerGenerated() {
 		gap("0.2rem"),
 	)
 	rule(".zbb-basis-label, .zbb-basis-sub",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 	)
 	rule(".zbb-basis .field",
@@ -3456,13 +3454,13 @@ func registerGenerated() {
 		gap("0.6rem"),
 	)
 	rule(".zbb-savings-title",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 	)
 	rule(".zbb-savings-total",
-		fontSize("var(--type-18)"),
-		fontWeight("800"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--money-positive)"),
 	)
 	rule(".zbb-savings-rows",
@@ -3492,14 +3490,14 @@ func registerGenerated() {
 		minWidth("0"),
 	)
 	rule(".zbb-savings-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
 	)
 	rule(".zbb-savings-type",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	rule(".zbb-savings-edit",
@@ -3513,7 +3511,7 @@ func registerGenerated() {
 		textAlign("right"),
 	)
 	rule(".zbb-savings-per",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	// Plan-vs-reality sub-line: an indented, accent-bordered strip under the account
@@ -3527,43 +3525,43 @@ func registerGenerated() {
 		marginLeft("0.1rem"),
 		paddingLeft("0.6rem"),
 		borderLeft("2px solid var(--border)"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".zbb-savings-goal.is-ontrack", borderLeftColor("var(--money-positive)"))
 	rule(".zbb-savings-goal.is-ahead", borderLeftColor("var(--money-positive)"))
 	rule(".zbb-savings-goal.is-behind", borderLeftColor("var(--money-negative)"))
 	rule(".zbb-savings-goal-name",
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 	)
 	rule(".zbb-savings-goal-time", color("var(--text-dim)"))
 	rule(".zbb-savings-more",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".zbb-savings-goal.is-ontrack .zbb-savings-goal-time",
 		color("var(--money-positive)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".zbb-savings-goal.is-ahead .zbb-savings-goal-time",
 		color("var(--money-positive)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".zbb-savings-goal.is-behind .zbb-savings-goal-time",
 		color("var(--money-negative)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".zbb-savings-sync",
 		marginLeft("auto"),
 		padding("0.15rem 0.5rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".zbb-savings-synced",
 		marginLeft("auto"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--money-positive)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".zbb-savings-foot",
 		display("flex"),
@@ -3585,7 +3583,7 @@ func registerGenerated() {
 		background("var(--accent)"),
 		color("#fff"),
 		borderColor("transparent"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// The spend-progress bar is DEMOTED in the zero-based view (spending is context,
 	// not the headline), so its figures shrink and sit under a quiet caption below
@@ -3595,25 +3593,25 @@ func registerGenerated() {
 	)
 	rule(".zbb-spend-cap",
 		margin("0 0 0.4rem"),
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".zbb-spend .budget-loader-value",
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".zbb-spend .budget-loader-value.is-hero",
-		fontSize("var(--type-18)"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".plan-compare-select--compact",
 		maxWidth("220px"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".alloc-list-header",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		textTransform("uppercase"),
 		letterSpacing("0.04em"),
@@ -3627,14 +3625,14 @@ func registerGenerated() {
 		fontStyle("italic"),
 	)
 	rule(".split-summary",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		marginTop("0.4rem"),
 	)
 	rule(".cadence-badge",
 		display("inline-block"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		background("var(--bg-elev, rgba(255,255,255,0.04))"),
 		padding("0.05rem 0.35rem"),
@@ -3679,7 +3677,7 @@ func registerGenerated() {
 		gap("0.75rem"),
 		margin("1.25rem 0 0.5rem"),
 		color("var(--text-dim, #9aa0a6)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".doc-section-sep::before, .doc-section-sep::after",
 		content("\"\""),
@@ -3731,19 +3729,19 @@ func registerGenerated() {
 		textAlign("right"),
 	)
 	rule(".draft-sum-label",
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
 	)
 	rule(".draft-sum-val",
-		fontSize("var(--type-16)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".draft-sum-net",
-		fontSize("1.12rem"),
+		fontSize("var(--font-size-xl)"),
 	)
 	// Ledger layout for the reviewed rows: date/description on the left, a
 	// right-aligned amount column, then the row actions — so a statement's figures
@@ -3756,7 +3754,7 @@ func registerGenerated() {
 	)
 	rule(".draft-ledger .row .amount",
 		justifySelf("end"),
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".draft-subline",
 		display("flex"),
@@ -3775,8 +3773,8 @@ func registerGenerated() {
 	rule(".draft-cat-chip",
 		display("inline-flex"),
 		alignItems("center"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		padding("0.2rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
@@ -3787,8 +3785,8 @@ func registerGenerated() {
 	rule(".draft-cat-add",
 		display("inline-flex"),
 		alignItems("center"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		padding("0.2rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
@@ -3822,8 +3820,8 @@ func registerGenerated() {
 		display("inline-block"),
 		background("#b45309"),
 		color("#fff"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		padding("0.05rem 0.4rem"),
 		borderRadius("var(--radius-md)"),
 	)
@@ -3832,7 +3830,7 @@ func registerGenerated() {
 	)
 	rule(".goal-sub-dim",
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".budget",
 		minHeight("100px"),
@@ -3898,8 +3896,8 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.3rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.02em"),
 		padding("0.12rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
@@ -3922,9 +3920,9 @@ func registerGenerated() {
 		background("var(--bg-elev)"),
 		border("1px solid var(--border)"),
 		color("var(--text-dim)"),
-		fontSize("0.84rem"),
+		fontSize("var(--font-size-sm)"),
 		padding("0.3rem 0.7rem"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".chip-suggest:hover",
 		background("var(--accent-dim)"),
@@ -3951,7 +3949,7 @@ func registerGenerated() {
 	)
 	rule(".btn-sm",
 		padding("0.25rem 0.5rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		minHeight("0"),
 	)
 	rule(".btn-ghost-danger",
@@ -3977,8 +3975,8 @@ func registerGenerated() {
 		borderRadius("var(--radius-pill)"),
 		background("var(--accent)"),
 		color("#ffffff"),
-		fontSize("0.75rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		flex("none"),
 	)
@@ -4009,8 +4007,8 @@ func registerGenerated() {
 	)
 	rule(".pace-badge",
 		display("inline-block"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.02em"),
 		padding("0.1rem 0.45rem"),
 		borderRadius("var(--radius-pill)"),
@@ -4067,12 +4065,12 @@ func registerGenerated() {
 		height("88px"),
 		border("1px dashed var(--border)"),
 		background("var(--bg-elev)"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".sev-pill",
 		display("inline-block"),
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		textTransform("uppercase"),
 		padding("0.1rem 0.45rem"),
@@ -4116,8 +4114,8 @@ func registerGenerated() {
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-pill)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		transition("border-color 0.12s ease, background 0.12s ease"),
 	)
@@ -4127,15 +4125,15 @@ func registerGenerated() {
 	)
 	rule(".smart-peek-title",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".smart-peek-badge",
 		minWidth("1.2rem"),
 		padding("0.05rem 0.35rem"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, currentColor 16%, transparent)"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		textAlign("center"),
 	)
@@ -4224,7 +4222,7 @@ func registerGenerated() {
 	rule(".notice",
 		padding("0.45rem 0.7rem"),
 		borderRadius("var(--radius-md)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		border("1px solid var(--border)"),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
@@ -4258,7 +4256,7 @@ func registerGenerated() {
 	)
 	rule(".csv-preview",
 		borderCollapse("collapse"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		width("100%"),
 	)
 	rule(".csv-preview th, .csv-preview td",
@@ -4285,7 +4283,7 @@ func registerGenerated() {
 		border("1px solid transparent"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
-		fontSize("var(--type-18)"),
+		fontSize("var(--font-size-xl)"),
 		lineHeight("1"),
 		minWidth("24px"),
 		minHeight("24px"),
@@ -4313,7 +4311,7 @@ func registerGenerated() {
 		marginTop("0.15rem"),
 	)
 	rule(".badge-prio",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".prio-high",
 		background("#3b0d0d"),
@@ -4349,8 +4347,8 @@ func registerGenerated() {
 		transition("transform var(--wonder-dur-fast) var(--wonder-ease),\n                    filter 0.12s ease,\n                    background-color var(--wonder-dur-fast) ease,\n                    color var(--wonder-dur-fast) ease"),
 	)
 	rule(".sev-pill",
-		fontSize("0.67rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.05em"),
 		textTransform("uppercase"),
 		whiteSpace("nowrap"),
@@ -4395,7 +4393,7 @@ func registerGenerated() {
 		border("1px solid transparent"),
 		borderRadius("var(--radius-md)"),
 		color("var(--text-faint)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1"),
 		cursor("pointer"),
 		transition("color var(--wonder-dur-fast) ease,\n                    background-color var(--wonder-dur-fast) ease,\n                    border-color var(--wonder-dur-fast) ease"),
@@ -4423,7 +4421,7 @@ func registerGenerated() {
 		borderColor("rgba(185,28,28,0.22)"),
 	)
 	rule("[data-testid=\"members-single-device-note\"]",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-faint)"),
 		paddingLeft("0.6rem"),
 		borderLeft("2px solid var(--border)"),
@@ -4470,7 +4468,7 @@ func registerGenerated() {
 		background("transparent"),
 		borderColor("transparent"),
 		color("var(--text-dim)"),
-		fontWeight("400"),
+		fontWeight("var(--font-weight-regular)"),
 	)
 	rule(".btn-ghost:hover",
 		background("var(--bg-elev)"),
@@ -4488,7 +4486,7 @@ func registerGenerated() {
 	rule("[role=\"tablist\"] .btn:not(.btn-ghost)",
 		borderBottomColor("var(--accent)"),
 		borderBottomWidth("2px"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".smart-card",
 		background("var(--bg-card)"),
@@ -4532,8 +4530,8 @@ func registerGenerated() {
 		borderColor("rgba(46,139,87,0.30)"),
 	)
 	rule(".notif-catchup-label",
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing("0.06em"),
 		color("var(--accent)"),
@@ -4542,7 +4540,7 @@ func registerGenerated() {
 		color("#1a7a47"),
 	)
 	rule(".notif-catchup-count",
-		fontSize("0.88rem"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 	rule("[data-theme=\"light\"] .notif-catchup-count",
@@ -4585,7 +4583,7 @@ func registerGenerated() {
 	)
 	rule(".catchup-card-icon",
 		flex("none"),
-		fontSize("1.35rem"),
+		fontSize("var(--font-size-xl)"),
 		lineHeight("1"),
 	)
 	rule(".catchup-card-text",
@@ -4595,12 +4593,12 @@ func registerGenerated() {
 		minWidth("0"),
 	)
 	rule(".catchup-card-text strong",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".catchup-card-text p",
 		margin("0"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 	rule(".catchup-card-actions",
@@ -4667,23 +4665,12 @@ func registerGenerated() {
 		// Menus lift off the card with a tight contact edge and a soft fall beneath it, so the
 		// options read as a layer above the content they open over.
 		customProp("--shadow-menu", "0 1px 2px rgba(0,0,0,0.3), 0 12px 28px rgba(0,0,0,0.45)"),
-		customProp("--type-11", "calc(11px * var(--ui-scale, 1))"),
-		customProp("--type-12", "calc(12px * var(--ui-scale, 1))"),
-		customProp("--type-13", "calc(13px * var(--ui-scale, 1))"),
-		customProp("--type-14", "calc(14px * var(--ui-scale, 1))"),
-		customProp("--type-16", "calc(16px * var(--ui-scale, 1))"),
-		customProp("--type-18", "calc(18px * var(--ui-scale, 1))"),
-		customProp("--type-20", "calc(20px * var(--ui-scale, 1))"),
-		customProp("--type-24", "calc(24px * var(--ui-scale, 1))"),
-		customProp("--type-32", "calc(32px * var(--ui-scale, 1))"),
 		customProp("--control-h", "36px"),
 		// The tool button is one height whether it carries a label or only a glyph, so every page
 		// action lines up with the Filters button.
 		customProp("--tool-h", "38px"),
 		// Section headings: one set of tokens, read by .card-title and every page that shows a
 		// card heading, so the same heading looks the same wherever it appears.
-		customProp("--heading-size", "1rem"),
-		customProp("--heading-weight", "600"),
 		customProp("--heading-line", "1.35"),
 		customProp("--heading-tracking", "-0.01em"),
 		customProp("--heading-color", "var(--text)"),
@@ -4730,16 +4717,16 @@ func registerGenerated() {
 		fontVariantNumeric("tabular-nums lining-nums"),
 	)
 	rule(".t-caption",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".t-body",
-		fontSize("0.8125rem"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".t-figure",
-		fontSize("1.5rem"),
+		fontSize("var(--font-size-2xl)"),
 	)
 	rule(".t-figure-lg",
-		fontSize("2.125rem"),
+		fontSize("var(--font-size-hero)"),
 		letterSpacing("-0.025em"),
 	)
 	rule(".nav:hover",
@@ -4797,7 +4784,7 @@ func registerGenerated() {
 		gap(".5rem"),
 	)
 	rule(".w[data-widget=\"trend\"][data-row-span=\"1\"] .trend-figure",
-		fontSize("var(--type-16)"),
+		fontSize("var(--font-size-lg)"),
 		minWidth("0"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
@@ -4836,10 +4823,10 @@ func registerGenerated() {
 		gap(".65rem"),
 	)
 	rule(".w[data-widget=\"trend\"][data-col-span=\"2\"] .trend-figure,\n      .w[data-widget=\"trend\"][data-col-span=\"3\"] .trend-figure,\n      .w[data-widget=\"trend\"][data-col-span=\"4\"] .trend-figure",
-		fontSize("1.8rem"),
+		fontSize("var(--font-size-2xl)"),
 	)
 	rule(".w[data-widget=\"trend\"][data-col-span=\"1\"][data-row-span=\"3\"] .trend-figure",
-		fontSize("1.55rem"),
+		fontSize("var(--font-size-2xl)"),
 	)
 	rule(".w[data-widget=\"trend\"][data-col-span=\"2\"][data-row-span=\"2\"] .trend-expanded,\n      .w[data-widget=\"trend\"][data-col-span=\"2\"][data-row-span=\"3\"] .trend-expanded,\n      .w[data-widget=\"trend\"][data-col-span=\"3\"][data-row-span=\"2\"] .trend-expanded,\n      .w[data-widget=\"trend\"][data-col-span=\"3\"][data-row-span=\"3\"] .trend-expanded,\n      .w[data-widget=\"trend\"][data-col-span=\"4\"][data-row-span=\"2\"] .trend-expanded,\n      .w[data-widget=\"trend\"][data-col-span=\"4\"][data-row-span=\"3\"] .trend-expanded",
 		display("grid"),
@@ -4857,22 +4844,22 @@ func registerGenerated() {
 	)
 	rule(".studio-eyebrow",
 		display("block"),
-		fontSize(".7rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing(".14em"),
 		textTransform("uppercase"),
 		color("var(--accent)"),
 	)
 	rule(".studio-design-title",
-		fontFamily("var(--font-display, Georgia, serif)"),
-		fontSize("1.7rem"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-2xl)"),
 		lineHeight("1.1"),
 		margin(".18rem 0 .15rem"),
 		color("var(--text)"),
 	)
 	rule(".studio-design-sub",
 		color("var(--text-dim)"),
-		fontSize(".95rem"),
+		fontSize("var(--font-size-lg)"),
 		maxWidth("46ch"),
 	)
 	rule(".studio-design-grid",
@@ -4899,8 +4886,8 @@ func registerGenerated() {
 	)
 	rule(".studio-section-title",
 		display("block"),
-		fontSize(".78rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing(".06em"),
 		textTransform("uppercase"),
 		color("var(--text-faint)"),
@@ -4917,19 +4904,19 @@ func registerGenerated() {
 		gap("6px"),
 	)
 	rule(".studio-label",
-		fontSize(".82rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 	)
 	rule(".studio-hint",
-		fontSize(".76rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		lineHeight("1.4"),
 	)
 	rule(".studio-formula",
-		fontSize(".74rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--accent)"),
-		fontFamily("var(--font-mono, ui-monospace, monospace)"),
+		fontFamily("var(--font-mono)"),
 		background("color-mix(in srgb, var(--accent) 8%, transparent)"),
 		border("1px solid color-mix(in srgb, var(--accent) 22%, var(--border))"),
 		borderRadius("7px"),
@@ -4940,8 +4927,8 @@ func registerGenerated() {
 		width("100%"),
 	)
 	rule(".studio-field-lg",
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		padding(".6rem .8rem"),
 	)
 	rule(".studio-section-body > .studio-type-grid, .studio-type-grid",
@@ -4982,11 +4969,11 @@ func registerGenerated() {
 		height("26px"),
 	)
 	rule(".studio-type-label",
-		fontWeight("650"),
-		fontSize(".98rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".studio-type-desc",
-		fontSize(".76rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	rule(".studio-size-row",
@@ -5007,8 +4994,8 @@ func registerGenerated() {
 	)
 	rule(".studio-block-head",
 		padding("0 11px"),
-		fontSize(".68rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing(".05em"),
 		color("var(--text-faint)"),
@@ -5041,8 +5028,8 @@ func registerGenerated() {
 		gap("3px"),
 	)
 	rule(".studio-microlabel",
-		fontSize(".64rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing(".04em"),
 		color("var(--text-faint)"),
@@ -5062,7 +5049,7 @@ func registerGenerated() {
 		border("0 !important"),
 		padding(".2rem 0 !important"),
 		color("var(--accent)"),
-		fontSize(".82rem"),
+		fontSize("var(--font-size-sm)"),
 		textDecoration("none"),
 	)
 	rule(".studio-toggle:hover",
@@ -5076,8 +5063,8 @@ func registerGenerated() {
 		borderRadius("7px"),
 		background("var(--bg-elev)"),
 		color("var(--text-faint)"),
-		fontSize(".72rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".studio-block-actions",
 		display("flex"),
@@ -5173,7 +5160,7 @@ func registerGenerated() {
 	rule(".studio-list-link",
 		color("var(--accent)"),
 		alignSelf("flex-start"),
-		fontSize(".82rem"),
+		fontSize("var(--font-size-sm)"),
 		background("transparent"),
 		border("0"),
 		cursor("pointer"),
@@ -5189,16 +5176,16 @@ func registerGenerated() {
 	)
 	rule(".fb-group-title",
 		display("block"),
-		fontSize(".7rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing(".06em"),
 		color("var(--accent)"),
 		marginBottom("6px"),
 	)
 	rule(".fb-meta",
-		fontFamily("var(--font-mono, ui-monospace, monospace)"),
-		fontSize(".72rem"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	// ---- Formula workbench (the reusable FormulaBuilder / "Budget metrics" panel) ----
@@ -5220,14 +5207,14 @@ func registerGenerated() {
 		gap("0.1rem"),
 	)
 	rule(".fb-title",
-		fontFamily("var(--font-display), 'Fraunces', serif"),
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 		color("var(--text)"),
 	)
 	rule(".fb-sub",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	// Expression is the hero: a wide monospace input with the live result to its right.
@@ -5240,8 +5227,8 @@ func registerGenerated() {
 	rule(".fb-expr",
 		flex("1 1 260px"),
 		minHeight("54px"),
-		fontFamily("var(--font-mono, ui-monospace, monospace)"),
-		fontSize("0.95rem"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".fb-result",
 		display("flex"),
@@ -5256,14 +5243,14 @@ func registerGenerated() {
 		background("color-mix(in srgb, var(--accent) 9%, transparent)"),
 	)
 	rule(".fb-result-eq",
-		fontSize("1.1rem"),
+		fontSize("var(--font-size-xl)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".fb-result-val",
-		fontFamily("var(--font-display), 'Fraunces', serif"),
-		fontSize("1.55rem"),
-		fontWeight("700"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
@@ -5283,8 +5270,8 @@ func registerGenerated() {
 	)
 	rule(".fb-result-err",
 		color("var(--danger)"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		whiteSpace("normal"),
 	)
 	rule(".fb-presets",
@@ -5294,7 +5281,7 @@ func registerGenerated() {
 		gap("0.4rem"),
 	)
 	rule(".fb-presets-lead",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		marginRight("0.15rem"),
 	)
@@ -5312,7 +5299,7 @@ func registerGenerated() {
 		flexShrink("0"),
 	)
 	rule(".fb-msg",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	// Palette: dense grid of variable chips, grouped and separated from the workbench by
@@ -5325,7 +5312,7 @@ func registerGenerated() {
 		borderTop("1px solid var(--border)"),
 	)
 	rule(".fb-palette-lead",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".fb-pal-groups",
@@ -5339,8 +5326,8 @@ func registerGenerated() {
 		gap("0.4rem"),
 	)
 	rule(".fb-pal-title",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		textTransform("uppercase"),
 		letterSpacing("0.07em"),
 		color("var(--accent)"),
@@ -5369,8 +5356,8 @@ func registerGenerated() {
 		transform("translateY(-1px)"),
 	)
 	rule(".fb-chip-label",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		whiteSpace("nowrap"),
 		overflow("hidden"),
@@ -5378,7 +5365,7 @@ func registerGenerated() {
 		maxWidth("100%"),
 	)
 	rule(".fb-chip-val",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -5399,7 +5386,7 @@ func registerGenerated() {
 		justifyContent("space-between"),
 	)
 	rule(".studio-stage-hint",
-		fontSize(".74rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	rule(".studio-stage",
@@ -5429,10 +5416,10 @@ func registerGenerated() {
 		width("100%"),
 		justifyContent("center"),
 		padding(".7rem 1rem"),
-		fontWeight("650"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".studio-status",
-		fontSize(".86rem"),
+		fontSize("var(--font-size-md)"),
 		color("var(--accent)"),
 		display("flex"),
 		alignItems("center"),
@@ -5449,7 +5436,7 @@ func registerGenerated() {
 		gap("8px"),
 	)
 	rule(".studio-starter",
-		fontSize(".82rem"),
+		fontSize("var(--font-size-sm)"),
 		padding(".36rem .8rem"),
 		border("1px solid color-mix(in srgb, var(--accent) 22%, var(--border))"),
 		borderRadius("var(--radius-pill)"),
@@ -5468,14 +5455,14 @@ func registerGenerated() {
 		background("color-mix(in srgb, var(--accent) 14%, var(--bg-card))"),
 	)
 	rule(".studio-verb",
-		fontSize(".72rem"),
+		fontSize("var(--font-size-xs)"),
 		padding(".2rem .5rem"),
 		border("1px solid var(--border)"),
 		borderRadius("7px"),
 		background("var(--bg-card)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
-		fontFamily("var(--font-mono, monospace)"),
+		fontFamily("var(--font-mono)"),
 	)
 	rule(".studio-verb:hover",
 		borderColor("var(--accent)"),
@@ -5585,19 +5572,19 @@ func registerGenerated() {
 		gap("0.15rem"),
 	)
 	rule(".inv-hero-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.08em"),
 	)
 	rule(".inv-hero-value",
-		fontSize("2.6rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("line-height", "1.05"),
 		fontVariantNumeric("tabular-nums"),
 		prop("text-shadow", "0 0 34px color-mix(in srgb, var(--accent) 22%, transparent)"),
 	)
 	rule(".inv-hero-sub",
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		prop("margin-top", "0.1rem"),
 	)
 	rule(".inv-hero-main .debt-owner-link",
@@ -5639,13 +5626,13 @@ func registerGenerated() {
 		gap("0.4rem"),
 	)
 	rule(".inv-name",
-		fontWeight("700"),
-		fontSize("1rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".inv-ticker",
-		fontFamily("ui-monospace, SFMono-Regular, Menlo, monospace"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		padding("0.05rem 0.4rem"),
 		borderRadius("var(--radius-md)"),
 		color("color-mix(in srgb, var(--accent) 55%, var(--text))"),
@@ -5656,8 +5643,8 @@ func registerGenerated() {
 		alignItems("center"),
 		padding("0.05rem 0.45rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		border("1px solid var(--border)"),
 		color("var(--text-dim)"),
 	)
@@ -5666,8 +5653,8 @@ func registerGenerated() {
 		alignItems("center"),
 		padding("0.05rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
 		border("1px solid var(--border)"),
@@ -5683,7 +5670,7 @@ func registerGenerated() {
 		color("color-mix(in srgb, #f59e0b 70%, var(--text))"),
 	)
 	rule(".inv-meta",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".inv-weight",
 		display("flex"),
@@ -5706,7 +5693,7 @@ func registerGenerated() {
 		background("linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, #000), var(--accent))"),
 	)
 	rule(".inv-weight-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".inv-side",
@@ -5717,16 +5704,16 @@ func registerGenerated() {
 		prop("flex", "0 0 auto"),
 	)
 	rule(".inv-value",
-		fontSize("1.2rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".inv-gain",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".inv-gain-pct",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	// Allocation columns.
 	rule(".inv-alloc-cols",
@@ -5735,7 +5722,7 @@ func registerGenerated() {
 		gap("1rem"),
 	)
 	rule(".inv-alloc-title",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		marginBottom("0.4rem"),
@@ -5749,11 +5736,11 @@ func registerGenerated() {
 		display("flex"),
 		justifyContent("space-between"),
 		gap("0.5rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		marginBottom("0.15rem"),
 	)
 	rule(".inv-alloc-label",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".inv-alloc-val",
 		fontVariantNumeric("tabular-nums"),
@@ -5794,13 +5781,13 @@ func registerGenerated() {
 		gap("0.6rem"),
 	)
 	rule(".inv-growth-now",
-		fontSize("1.8rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".inv-growth-delta",
-		fontSize("0.9rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	// Pools bar: chips for each custom group, each showing its value + variable name.
@@ -5814,8 +5801,8 @@ func registerGenerated() {
 		borderBottom("1px solid var(--border)"),
 	)
 	rule(".inv-pools-bar-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.07em"),
 		prop("margin-right", "0.15rem"),
@@ -5835,16 +5822,16 @@ func registerGenerated() {
 		gap("0.35rem"),
 	)
 	rule(".inv-pool-chip-name",
-		fontWeight("700"),
-		fontSize("var(--type-14)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".inv-pool-chip-val",
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".inv-pool-var",
-		fontFamily("ui-monospace, SFMono-Regular, Menlo, monospace"),
-		fontSize("var(--type-11)"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-xs)"),
 		padding("0.05rem 0.4rem"),
 		borderRadius("var(--radius-md)"),
 		color("color-mix(in srgb, var(--accent) 55%, var(--text))"),
@@ -5870,8 +5857,8 @@ func registerGenerated() {
 		alignItems("center"),
 		padding("0.05rem 0.45rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("0.62rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		background("var(--accent)"),
@@ -5881,7 +5868,7 @@ func registerGenerated() {
 		prop("align-self", "flex-start"),
 		width("auto"),
 		minWidth("8rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		padding("0.2rem 0.5rem"),
 		background("var(--bg-elev)"),
 		border("1px solid var(--border)"),
@@ -5916,14 +5903,14 @@ func registerGenerated() {
 		gap("0.4rem"),
 	)
 	rule(".inv-pool-name",
-		fontWeight("700"),
-		fontSize("0.98rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
 	)
 	rule(".inv-pool-count",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".inv-pool-actions",
 		display("inline-flex"),
@@ -5937,13 +5924,13 @@ func registerGenerated() {
 		gap("0.5rem"),
 	)
 	rule(".inv-pool-val",
-		fontSize("1.35rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".inv-pool-delta",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	// Create/edit-pool modal: a name field + a checkable list of accounts to include.
@@ -5953,8 +5940,8 @@ func registerGenerated() {
 		gap("0.6rem"),
 	)
 	rule(".pool-acct-list-label",
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		marginTop("0.25rem"),
@@ -6005,8 +5992,8 @@ func registerGenerated() {
 	rule(".pool-acct-name",
 		flex("1 1 auto"),
 		minWidth("0"),
-		fontWeight("600"),
-		fontSize("0.9rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
@@ -6035,7 +6022,7 @@ func registerGenerated() {
 		prop("margin-bottom", "0.5rem"),
 	)
 	rule(".bento-planning .stat-value.is-hero",
-		prop("font-size", "2rem"),
+		prop("font-size", "var(--font-size-hero)"),
 		prop("line-height", "1.05"),
 	)
 	// The runway Safe-to-spend hero sits above the secondary stat grid; its bottom margin
@@ -6088,14 +6075,14 @@ func registerGenerated() {
 		prop("flex", "1 1 auto"),
 	)
 	rule(".plan-scenario-name",
-		prop("font-weight", "700"),
-		prop("font-size", "1rem"),
+		prop("font-weight", "var(--font-weight-semibold)"),
+		prop("font-size", "var(--font-size-lg)"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
 	)
 	rule(".plan-scenario-meta",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".plan-scenario-figs",
 		prop("display", "flex"),
@@ -6109,13 +6096,13 @@ func registerGenerated() {
 		prop("margin-top", "-0.15rem"),
 	)
 	rule(".plan-scenario-end",
-		prop("font-size", "1.35rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("line-height", "1.05"),
 	)
 	rule(".plan-scenario-runway",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("display", "inline-flex"),
 		prop("align-items", "center"),
 		prop("gap", "0.25rem"),
@@ -6158,7 +6145,7 @@ func registerGenerated() {
 		prop("flex", "1 1 auto"),
 	)
 	rule(".alloc-hero-label",
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.08em"),
 	)
@@ -6186,15 +6173,15 @@ func registerGenerated() {
 		prop("color", "var(--text-faint)"),
 	)
 	rule(".alloc-amount-affix",
-		prop("font-size", "1.6rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-2xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("line-height", "1"),
 		prop("flex", "0 0 auto"),
 	)
 	rule(".alloc-amount-input",
-		prop("font-size", "2.4rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-hero)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("line-height", "1.1"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("width", "100%"),
@@ -6221,7 +6208,7 @@ func registerGenerated() {
 	)
 	rule(".alloc-kept",
 		prop("margin", "0.35rem 0 0"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	// Ranked destination cards.
 	rule(".alloc-plan-list",
@@ -6259,8 +6246,8 @@ func registerGenerated() {
 		prop("height", "2.1rem"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("border", "1px solid var(--border)"),
-		prop("font-size", "1.1rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("color", "var(--text-dim)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
@@ -6283,8 +6270,8 @@ func registerGenerated() {
 		prop("gap", "0.75rem"),
 	)
 	rule(".alloc-dest-name",
-		prop("font-weight", "700"),
-		prop("font-size", "1rem"),
+		prop("font-weight", "var(--font-weight-semibold)"),
+		prop("font-size", "var(--font-size-lg)"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
@@ -6296,13 +6283,13 @@ func registerGenerated() {
 		prop("flex", "0 0 auto"),
 	)
 	rule(".alloc-dest-amount",
-		prop("font-size", "1.1rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xl)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 		prop("color", "color-mix(in srgb, var(--accent) 55%, var(--text))"),
 	)
 	rule(".alloc-dest-score",
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".alloc-dest-breakdown",
@@ -6318,15 +6305,15 @@ func registerGenerated() {
 		prop("padding", "0.05rem 0.45rem"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("border", "1px solid var(--border)"),
-		prop("font-size", "var(--type-12)"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".alloc-dest-chip-label",
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.04em"),
-		prop("font-size", "0.64rem"),
+		prop("font-size", "var(--font-size-xs)"),
 	)
 	rule(".alloc-dest-chip-val",
-		prop("font-weight", "700"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	rule(".alloc-dest-tag",
@@ -6334,8 +6321,8 @@ func registerGenerated() {
 		prop("align-items", "center"),
 		prop("padding", "0.05rem 0.45rem"),
 		prop("border-radius", "var(--radius-pill)"),
-		prop("font-size", "0.66rem"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
 		prop("color", "color-mix(in srgb, var(--accent) 60%, var(--text))"),
@@ -6353,8 +6340,8 @@ func registerGenerated() {
 		prop("gap", "0.4rem"),
 	)
 	rule(".alloc-excluded-label",
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.07em"),
 	)
@@ -6371,11 +6358,11 @@ func registerGenerated() {
 		prop("border-radius", "var(--radius-pill)"),
 		prop("border", "1px solid var(--border)"),
 		prop("background", "var(--bg-elev)"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	rule(".alloc-hidden-note, .alloc-apply-hint",
 		prop("margin-top", "0.75rem"),
-		prop("font-size", "var(--type-13)"),
+		prop("font-size", "var(--font-size-sm)"),
 	)
 	// Advanced weight tuning.
 	rule(".alloc-weights",
@@ -6387,8 +6374,8 @@ func registerGenerated() {
 		prop("border-top", "1px solid var(--border)"),
 	)
 	rule(".alloc-weights-label",
-		prop("font-size", "var(--type-11)"),
-		prop("font-weight", "700"),
+		prop("font-size", "var(--font-size-xs)"),
+		prop("font-weight", "var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 	)
@@ -6405,7 +6392,7 @@ func registerGenerated() {
 	// Why / AI.
 	rule(".alloc-algo",
 		prop("margin", "0 0 0.6rem"),
-		prop("font-size", "0.95rem"),
+		prop("font-size", "var(--font-size-lg)"),
 	)
 	rule(".alloc-ai",
 		prop("display", "flex"),
@@ -6452,13 +6439,13 @@ func registerGenerated() {
 		prop("background", "color-mix(in srgb, var(--bg-elev) 45%, transparent)"),
 	)
 	rule(".alloc-strategy-chip-label",
-		prop("font-size", "0.66rem"),
+		prop("font-size", "var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
 	)
 	rule(".alloc-strategy-chip-val",
-		prop("font-weight", "700"),
-		prop("font-size", "0.88rem"),
+		prop("font-weight", "var(--font-weight-semibold)"),
+		prop("font-size", "var(--font-size-md)"),
 		prop("font-variant-numeric", "tabular-nums"),
 	)
 	// Strategy flip-modal body.
@@ -6481,13 +6468,13 @@ func registerGenerated() {
 		gap("0.15rem"),
 	)
 	rule(".debt-hero-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.08em"),
 	)
 	rule(".debt-hero-value",
-		fontSize("2.6rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("line-height", "1.05"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -6495,7 +6482,7 @@ func registerGenerated() {
 		color("color-mix(in srgb, var(--danger) 78%, var(--text))"),
 	)
 	rule(".debt-hero-sub",
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text-dim)"),
 		prop("margin-top", "0.15rem"),
 	)
@@ -6516,13 +6503,13 @@ func registerGenerated() {
 		background("color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
 	)
 	rule(".debt-stat-label",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 	)
 	rule(".debt-stat-value",
-		fontSize("var(--type-18)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	// Band tinting — shared by summary stats and debt cards. Good = seagreen accent,
@@ -6591,9 +6578,9 @@ func registerGenerated() {
 		borderRadius("var(--radius-pill)"),
 		border("1px solid color-mix(in srgb, var(--accent) 30%, var(--border))"),
 		background("var(--bg)"),
-		fontFamily("var(--font-display, \"Fraunces\", serif)"),
-		fontWeight("700"),
-		fontSize("1.25rem"),
+		fontFamily("var(--font-serif)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-xl)"),
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text)"),
 	)
@@ -6614,15 +6601,15 @@ func registerGenerated() {
 		background("var(--accent)"),
 		borderColor("var(--accent)"),
 		color("var(--bg)"),
-		fontWeight("800"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".debt-focus-tag",
 		display("inline-flex"),
 		alignItems("center"),
 		padding("0.05rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("0.66rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		background("var(--accent)"),
@@ -6642,8 +6629,8 @@ func registerGenerated() {
 		gap("0.4rem"),
 	)
 	rule(".debt-name",
-		fontWeight("700"),
-		fontSize("1rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
@@ -6654,8 +6641,8 @@ func registerGenerated() {
 		alignItems("center"),
 		padding("0.05rem 0.45rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		border("1px solid var(--border)"),
 		color("var(--text-dim)"),
 	)
@@ -6690,11 +6677,11 @@ func registerGenerated() {
 		background("var(--danger)"),
 	)
 	rule(".debt-util-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".debt-meta",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".debt-side",
 		display("flex"),
@@ -6704,8 +6691,8 @@ func registerGenerated() {
 		prop("flex", "0 0 auto"),
 	)
 	rule(".debt-owed",
-		fontSize("1.2rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		color("color-mix(in srgb, var(--danger) 72%, var(--text))"),
 	)
@@ -6734,9 +6721,9 @@ func registerGenerated() {
 	)
 	// A debt tile's section title (serif) + a comfortable gap above the body.
 	rule(".debt-section-title",
-		fontFamily("var(--font-display, \"Fraunces\", serif)"),
-		fontWeight("700"),
-		fontSize("1.05rem"),
+		fontFamily("var(--font-serif)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		letterSpacing("-0.01em"),
 		marginBottom("0.15rem"),
 	)
@@ -6753,8 +6740,8 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.15rem"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		prop("text-decoration", "none"),
 		prop("white-space", "nowrap"),
@@ -6864,8 +6851,8 @@ func registerGenerated() {
 		animation("none"),
 	)
 	rule(".bento-debt .card-title, .bento-debt h2, .bento-debt h3",
-		fontFamily("var(--font-display, \"Fraunces\", serif)"),
-		fontWeight("700"),
+		fontFamily("var(--font-serif)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 	)
 	rule(".bento-debt .muted, .bento-debt .budget-sub",
@@ -6884,8 +6871,8 @@ func registerGenerated() {
 		padding("0.7rem 0.9rem"),
 	)
 	rule(".bento-debt .stat-value",
-		fontFamily("var(--font-display, \"Fraunces\", serif)"),
-		fontSize("1.5rem"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-2xl)"),
 		fontVariantNumeric("tabular-nums"),
 		prop("margin-top", "0.15rem"),
 	)
@@ -6919,11 +6906,11 @@ func registerGenerated() {
 	)
 	// Tables: quiet uppercase header, tabular figures, hairline rows.
 	rule(".bento-debt .t-body th",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
 		color("var(--text-dim)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bento-debt .t-body td",
 		fontVariantNumeric("tabular-nums"),
@@ -6958,7 +6945,7 @@ func registerGenerated() {
 	rule(".credit-item-text",
 		flex("1 1 auto"),
 		minWidth("0"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		prop("line-height", "1.45"),
 	)
 	rule(".credit-pts",
@@ -6967,8 +6954,8 @@ func registerGenerated() {
 		alignItems("center"),
 		padding("0.05rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 		border("1px solid var(--border)"),
 	)
@@ -7035,8 +7022,8 @@ func registerGenerated() {
 		prop("border-bottom", "1px solid var(--border)"),
 	)
 	rule(".debt-jump-label",
-		fontSize("var(--type-11)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.07em"),
 		color("var(--text-dim)"),
@@ -7050,8 +7037,8 @@ func registerGenerated() {
 		border("1px solid var(--border)"),
 		background("color-mix(in srgb, var(--bg-elev) 45%, transparent)"),
 		color("var(--text)"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		transition("background 0.15s ease, border-color 0.15s ease, color 0.15s ease"),
 	)
@@ -7104,8 +7091,8 @@ func registerGenerated() {
 		gap("0.5rem"),
 	)
 	rule(".strat-card-name",
-		fontSize("var(--type-12)"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.07em"),
 		color("var(--text-dim)"),
@@ -7115,16 +7102,16 @@ func registerGenerated() {
 		alignItems("center"),
 		padding("0.05rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("0.62rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 		background("var(--accent)"),
 		color("var(--bg)"),
 	)
 	rule(".strat-card-months",
-		fontSize("1.85rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		prop("line-height", "1.1"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -7139,13 +7126,13 @@ func registerGenerated() {
 		flexDirection("column"),
 	)
 	rule(".strat-card-stat-label",
-		fontSize("0.66rem"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.05em"),
 	)
 	rule(".strat-card-stat-value",
-		fontSize("0.98rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	// Payoff order — a readable sequence line, not buried in prose.
@@ -7153,7 +7140,7 @@ func registerGenerated() {
 		prop("margin-top", "0.5rem"),
 	)
 	rule(".strat-order-label",
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		prop("text-transform", "uppercase"),
 		prop("letter-spacing", "0.06em"),
 	)
@@ -7212,9 +7199,9 @@ func registerGenerated() {
 		gap("0.65rem"),
 	)
 	rule(".notif-summary-count",
-		fontFamily("var(--font-display), 'Fraunces', Georgia, serif"),
-		fontSize("2.3rem"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
@@ -7224,11 +7211,11 @@ func registerGenerated() {
 		flexDirection("column"),
 	)
 	rule(".notif-summary-word",
-		fontSize("0.95rem"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 	rule(".notif-summary-sub",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".notif-summary-sevs",
@@ -7245,7 +7232,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-pill)"),
 		background("var(--bg)"),
 		border("1px solid var(--border)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".notif-sev-dot",
 		width("9px"),
@@ -7263,7 +7250,7 @@ func registerGenerated() {
 		background("var(--accent)"),
 	)
 	rule(".notif-sev-n",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -7276,7 +7263,7 @@ func registerGenerated() {
 		gap("0.45rem"),
 		flexBasis("100%"),
 		marginTop("0.2rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--accent)"),
 	)
 	rule(".notif-catchup-dot",
@@ -7403,17 +7390,17 @@ func registerGenerated() {
 		background("#f59e0b"),
 	)
 	rule(".notif-title",
-		fontWeight("600"),
-		fontSize("0.95rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 		overflowWrap("anywhere"),
 	)
 	rule(".notif.is-read .notif-title",
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".notif-text",
 		margin("0"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.45"),
 		color("var(--text-dim)"),
 		overflowWrap("anywhere"),
@@ -7422,12 +7409,12 @@ func registerGenerated() {
 		display("flex"),
 		alignItems("center"),
 		gap("0.4rem"),
-		fontSize("0.76rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 	)
 	rule(".notif-sev-tag",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.04em"),
 		prop("text-transform", "uppercase"),
 	)
@@ -7536,7 +7523,7 @@ func registerGenerated() {
 		flex("none"),
 		alignSelf("center"),
 		color("var(--text-faint)"),
-		fontSize("1.05rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 		marginRight("-0.15rem"),
 	)
@@ -7611,7 +7598,7 @@ func registerGenerated() {
 		height("20px"),
 	)
 	rule(".todo-item.is-subtask .todo-title",
-		fontSize("0.92rem"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 	)
 	// The check-off ritual: a circular ring, coloured by priority; fills accent-green
@@ -7678,8 +7665,8 @@ func registerGenerated() {
 		gap("1rem"),
 	)
 	rule(".todo-title",
-		fontWeight("500"),
-		fontSize("0.98rem"),
+		fontWeight("var(--font-weight-medium)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 		lineHeight("1.35"),
 		overflowWrap("anywhere"),
@@ -7690,25 +7677,25 @@ func registerGenerated() {
 	)
 	rule(".todo-due",
 		flex("none"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
 	)
 	rule(".todo-due.is-overdue",
 		color("#fca5a5"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".todo-due.is-today",
 		color("#fcd34d"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".todo-meta",
 		display("flex"),
 		flexWrap("wrap"),
 		alignItems("center"),
 		gap("0.4rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".todo-sep",
@@ -7736,7 +7723,7 @@ func registerGenerated() {
 		padding("0"),
 		margin("0"),
 		font("inherit"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
 		transition("color 0.12s ease"),
@@ -7792,7 +7779,7 @@ func registerGenerated() {
 		borderTop("1px solid var(--border)"),
 	)
 	rule(".todo-pager-range",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -7802,7 +7789,7 @@ func registerGenerated() {
 		gap("0.5rem"),
 	)
 	rule(".todo-pager-page",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 		minWidth("6.5rem"),
@@ -7812,7 +7799,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.3rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		padding("0.35rem 0.7rem"),
 		borderRadius("var(--radius-lg)"),
 		border("1px solid var(--border)"),
@@ -7856,7 +7843,7 @@ func registerGenerated() {
 		gap("0.5rem 1rem"),
 	)
 	rule(".std-pager-range",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 		whiteSpace("nowrap"),
@@ -7868,8 +7855,8 @@ func registerGenerated() {
 		flexWrap("wrap"),
 	)
 	rule(".std-pager-size-label",
-		fontSize("var(--type-11)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-faint)"),
@@ -7878,8 +7865,8 @@ func registerGenerated() {
 	rule(".std-pager .pager-size",
 		minHeight("0"),
 		padding("0.2rem 0.5rem"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		borderRadius("7px"),
 		border("1px solid var(--border)"),
 		background("transparent"),
@@ -7908,7 +7895,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.3rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		padding("0.35rem 0.7rem"),
 		borderRadius("var(--radius-lg)"),
 		border("1px solid var(--border)"),
@@ -7929,7 +7916,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.35rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".std-pager-jump-input",
@@ -7942,7 +7929,7 @@ func registerGenerated() {
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".std-pager-jump-total",
 		whiteSpace("nowrap"),
@@ -7981,8 +7968,8 @@ func registerGenerated() {
 		color("var(--text-faint)"),
 	)
 	rule(".todo-ctrl-label, .fctrl-label",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-faint)"),
@@ -8025,7 +8012,7 @@ func registerGenerated() {
 		outline("0"),
 		background("transparent"),
 		color("var(--text)"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".todo-search-input::placeholder, .fctrl-input::placeholder",
 		color("var(--text-faint)"),
@@ -8035,7 +8022,7 @@ func registerGenerated() {
 	// state, so it must not out-shout the query the user is typing.
 	rule(".fctrl-pending",
 		flex("none"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		whiteSpace("nowrap"),
 	)
@@ -8072,8 +8059,8 @@ func registerGenerated() {
 		border("0"),
 		color("var(--text)"),
 		font("inherit"),
-		fontSize("var(--type-14)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 	)
 	rule(".todo-ctrl select.todo-select:focus, .todo-ctrl select.todo-select:focus-visible, .fctrl select.fctrl-select:focus, .fctrl select.fctrl-select:focus-visible",
@@ -8089,7 +8076,7 @@ func registerGenerated() {
 		border("1px solid var(--border)"),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
 		transition("border-color 0.12s ease, color 0.12s ease, background 0.12s ease"),
 	)
@@ -8146,9 +8133,9 @@ func registerGenerated() {
 		borderBottom("2px solid var(--border)"),
 		prop("outline", "none"),
 		color("var(--text)"),
-		fontFamily("var(--font-display), 'Fraunces', Georgia, serif"),
-		fontSize("1.5rem"),
-		fontWeight("500"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-medium)"),
 		lineHeight("1.25"),
 		padding("0 0 0.5rem"),
 		prop("text-overflow", "ellipsis"),
@@ -8176,7 +8163,7 @@ func registerGenerated() {
 		prop("resize", "none"),
 		color("var(--text)"),
 		fontFamily("inherit"),
-		fontSize("0.92rem"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.55"),
 		padding("0.75rem 0.85rem"),
 		transition("border-color 0.15s ease"),
@@ -8201,9 +8188,9 @@ func registerGenerated() {
 	)
 	rule(".tc-rail-head",
 		margin("0"),
-		fontFamily("var(--font-display), 'Fraunces', Georgia, serif"),
-		fontSize("1rem"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".tc-rail-row",
@@ -8213,8 +8200,8 @@ func registerGenerated() {
 		minWidth("0"),
 	)
 	rule(".tc-rail-label",
-		fontSize("0.76rem"),
-		fontWeight("500"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 	)
 	// Footer — live summary + actions, spanning both zones.
@@ -8233,7 +8220,7 @@ func registerGenerated() {
 		flex("1 1 auto"),
 		minWidth("0"),
 		marginRight("0.75rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 		overflow("hidden"),
@@ -8279,7 +8266,7 @@ func registerGenerated() {
 		color("var(--text-dim)"),
 		borderRadius("7px"),
 		cursor("pointer"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		transition("background 0.12s ease, color 0.12s ease"),
 	)
 	rule(".task-seg-btn:hover",
@@ -8313,7 +8300,7 @@ func registerGenerated() {
 		marginTop("0.1rem"),
 	)
 	rule(".task-quick-chip",
-		fontSize("0.76rem"),
+		fontSize("var(--font-size-xs)"),
 		padding("0.24rem 0.6rem"),
 		borderRadius("var(--radius-pill)"),
 		border("1px solid var(--border)"),
@@ -8388,8 +8375,8 @@ func registerGenerated() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontWeight("700"),
-		fontSize("1.05rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 	// The loader: a taller progress bar holding the amount (left) + percent (right).
@@ -8426,7 +8413,7 @@ func registerGenerated() {
 		background("transparent"),
 		borderColor("transparent"),
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".bento-goals .goal-action-ghost:hover",
 		background("var(--hover)"),
@@ -8445,19 +8432,19 @@ func registerGenerated() {
 	)
 	rule(".bento-goals .goal-card-loader .budget-amount",
 		fontVariantNumeric("tabular-nums"),
-		fontSize("0.92rem"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		color("var(--text-dim)"),
 		prop("text-shadow", "0 1px 3px rgba(0,0,0,0.5)"),
 	)
 	rule(".bento-goals .goal-card-loader .budget-amount .budget-spent",
 		color("var(--text)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bento-goals .goal-card-loader .budget-pct",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("700"),
-		fontSize("var(--type-13)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-sm)"),
 		color("color-mix(in srgb, var(--accent) 40%, #ffffff)"),
 		prop("text-shadow", "0 1px 3px rgba(0,0,0,0.5)"),
 		whiteSpace("nowrap"),
@@ -8499,14 +8486,14 @@ func registerGenerated() {
 		gap("0.5rem"),
 	)
 	rule(".goal-todos-title",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".goal-todos-count",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -8519,13 +8506,13 @@ func registerGenerated() {
 	)
 	rule(".goal-todos-empty",
 		margin("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-faint)"),
 	)
 	// "+N more" line under a capped (top-3) steps list — a quiet count of the remainder.
 	rule(".goal-todos-more",
 		margin("0.1rem 0 0 0.15rem"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontVariantNumeric("tabular-nums"),
 	)
@@ -8547,20 +8534,20 @@ func registerGenerated() {
 		gap("0.5rem"),
 	)
 	rule(".goal-plan-title, .goal-pledge-title, .goal-essential-title",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.03em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
 	)
 	rule(".goal-plan-amt",
-		fontSize("0.9rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".goal-plan-readout",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 		display("flex"),
 		alignItems("center"),
@@ -8596,7 +8583,7 @@ func registerGenerated() {
 		display("flex"),
 		alignItems("center"),
 		gap("0.4rem"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".goal-pledge-dot",
 		width("0.6rem"),
@@ -8605,17 +8592,17 @@ func registerGenerated() {
 		flexShrink("0"),
 	)
 	rule(".goal-pledge-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".goal-essential-body",
 		margin("0"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 	)
 	rule(".goal-essential-hint",
 		margin("0"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	// Multi-link checklists in the goal editor (accounts / budgets). A bounded, scrolling
 	// column of checkbox rows so a household with many accounts doesn't blow out the modal.
@@ -8668,7 +8655,7 @@ func registerGenerated() {
 		borderColor("var(--warn, #d8a24a)"),
 	)
 	rule(".goal-alloc-over",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	// The uncheck-all affordance sits quietly under the list.
 	rule(".goal-alloc-clear",
@@ -8682,19 +8669,19 @@ func registerGenerated() {
 		minWidth("0"),
 	)
 	rule(".goal-alloc-acct",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
 	)
 	rule(".goal-alloc-avail",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	// Held-asset tag on non-liquid earmark rows ("Retirement · held asset").
 	rule(".goal-alloc-type",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
 	)
 	// Specific enough (0,3,0) to beat the form's ".acct-edit-form .field { width:100% }"
@@ -8714,7 +8701,7 @@ func registerGenerated() {
 		marginTop("0.6rem"),
 		paddingTop("0.6rem"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 70%, transparent)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".goal-alloc-cover",
@@ -8743,7 +8730,7 @@ func registerGenerated() {
 		gap("0.1rem"),
 	)
 	rule(".goal-alloc-enable-title",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".goal-alloc-row.is-on",
@@ -8832,8 +8819,8 @@ func registerGenerated() {
 		borderRadius("var(--radius-lg)"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-14)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		transition("background 0.12s ease, color 0.12s ease"),
 	)
@@ -8867,14 +8854,14 @@ func registerGenerated() {
 		borderBottom("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 	)
 	rule(".ea-exp-head",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.03em"),
 		prop("text-transform", "uppercase"),
 		color("var(--text-dim)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".ea-exp-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
@@ -8883,12 +8870,12 @@ func registerGenerated() {
 	rule(".ea-exp-earmarked",
 		fontVariantNumeric("tabular-nums"),
 		color("var(--up)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".ea-exp-free",
 		fontVariantNumeric("tabular-nums"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".ea-goals",
 		display("flex"),
@@ -8911,7 +8898,7 @@ func registerGenerated() {
 	rule(".ea-goal-name",
 		flex("1 1 auto"),
 		minWidth("0"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
@@ -8941,7 +8928,7 @@ func registerGenerated() {
 	)
 	rule(".ea-row-amt",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".ea-row-del",
@@ -8970,8 +8957,8 @@ func registerGenerated() {
 	)
 	rule(".ea-empty-title",
 		margin("0"),
-		fontWeight("700"),
-		fontSize("1rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 	// Add-goal modal: a calm 2-column grid, top-aligned so a tall hint never bottom-shifts
@@ -8991,7 +8978,7 @@ func registerGenerated() {
 		alignItems("flex-start"),
 		gap("0.5rem"),
 		cursor("pointer"),
-		fontWeight("400"),
+		fontWeight("var(--font-weight-regular)"),
 		color("var(--text-dim)"),
 		lineHeight("1.4"),
 	)
@@ -9031,18 +9018,18 @@ func registerGenerated() {
 	)
 	rule(".contrib-saved",
 		fontVariantNumeric("tabular-nums"),
-		fontSize("0.9rem"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		prop("text-shadow", "0 1px 3px rgba(0,0,0,0.5)"),
 	)
 	rule(".contrib-saved .budget-spent",
 		color("var(--text)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".contrib-pct",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("700"),
-		fontSize("var(--type-13)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-sm)"),
 		color("color-mix(in srgb, var(--accent) 40%, #ffffff)"),
 		prop("text-shadow", "0 1px 3px rgba(0,0,0,0.5)"),
 	)
@@ -9065,8 +9052,8 @@ func registerGenerated() {
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--accent) 10%, transparent)"),
 		color("var(--accent)"),
-		fontWeight("600"),
-		fontSize("var(--type-14)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-md)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
 		transition("background 0.12s ease, border-color 0.12s ease"),
@@ -9106,7 +9093,7 @@ func registerGenerated() {
 		borderColor("var(--accent)"),
 	)
 	rule(".goal-todo-title",
-		fontSize("var(--type-14)"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text)"),
 		overflowWrap("anywhere"),
 	)
@@ -9125,7 +9112,7 @@ func registerGenerated() {
 		border("1px dashed var(--border)"),
 		borderRadius("7px"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		cursor("pointer"),
 		transition("border-color 0.12s ease, color 0.12s ease"),
 	)
@@ -9194,7 +9181,7 @@ func registerGenerated() {
 	)
 	rule(".budget-loader-label",
 		color("var(--text-dim)"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing("0.06em"),
 	)
@@ -9202,17 +9189,17 @@ func registerGenerated() {
 		// Serif display numerals, matching the hero figures on every other page
 		// (rpt-hero-value etc.) — this is the app's clearest typographic signature,
 		// so the budgets/goals summary tiles must speak it too.
-		prop("font-family", "var(--font-display), Fraunces, Georgia, serif"),
-		fontSize("1.45rem"),
-		fontWeight("700"),
+		prop("font-family", "var(--font-serif)"),
+		fontSize("var(--font-size-2xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.015em"),
 		prop("font-variant-numeric", "tabular-nums"),
 		whiteSpace("nowrap"),
 		prop("text-shadow", "0 1px 4px rgba(0,0,0,0.35)"),
 	)
 	rule(".budget-loader-value.is-hero",
-		fontSize("2rem"),
-		fontWeight("800"),
+		fontSize("var(--font-size-hero)"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".budget-loader-value.pos",
 		color("var(--money-positive)"),
@@ -9264,14 +9251,14 @@ func registerGenerated() {
 	)
 	rule(".bento-budgets .budget-card-loader .budget-amount",
 		fontVariantNumeric("tabular-nums"),
-		fontSize("0.92rem"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		color("var(--text-dim)"),
 		prop("text-shadow", "0 1px 3px rgba(0,0,0,0.5)"),
 	)
 	rule(".bento-budgets .budget-card-loader .budget-amount .budget-spent",
 		color("var(--text)"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// Budget cards lay out in a responsive grid — each a compact 1-column block (several
 	// per row) instead of a full-width bar. auto-fill + minmax keeps them readable and
@@ -9302,8 +9289,8 @@ func registerGenerated() {
 		margin("0.3rem 0 0.1rem"),
 		padding("0.1rem 0.45rem"),
 		borderRadius("var(--radius-md)"),
-		fontSize("0.6rem"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.09em"),
 		textTransform("uppercase"),
 		color("var(--accent)"),
@@ -9380,8 +9367,8 @@ func registerGenerated() {
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
-		fontWeight("700"),
-		fontSize("1.05rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--text)"),
 	)
 	// The spent/limit amount is secondary context: muted, tabular, pushed right of the
@@ -9390,13 +9377,13 @@ func registerGenerated() {
 		flexShrink("0"),
 		marginLeft("auto"),
 		fontVariantNumeric("tabular-nums"),
-		fontSize("0.9rem"),
-		fontWeight("400"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-regular)"),
 		color("var(--text-dim)"),
 	)
 	rule(".bento-budgets .budget-amount .budget-spent",
 		color("var(--text)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".bento-budgets .budget-drill",
 		textDecoration("underline dotted"),
@@ -9411,8 +9398,8 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("700"),
-		fontSize("0.75rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.01em"),
 		padding("0.14rem 0.55rem"),
 		borderRadius("var(--radius-pill)"),
@@ -9454,14 +9441,14 @@ func registerGenerated() {
 	// A single quiet metadata line below the bar (status · remaining · period); the
 	// redundant "% used" line is gone (the bar + chip carry that).
 	rule(".bento-budgets .budget > .budget-sub:first-of-type",
-		fontSize("0.84rem"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		marginTop("0"),
 	)
 	// Make "Left" the dominant summary figure — it's the number that matters most, so
 	// it outsizes Spent/Budgeted (critique #4).
 	rule(".bento-budgets .stat-value.is-hero",
-		fontSize("2.6rem"),
+		fontSize("var(--font-size-hero)"),
 	)
 	// Toolbar: ONE left-justified group — the method + sort pickers and the actions all
 	// packed together from the left with a uniform gap (not split into a left picker
@@ -9482,8 +9469,8 @@ func registerGenerated() {
 		flexShrink("1"),
 	)
 	rule(".bento-budgets .budgets-toolbar-label, .bento-goals .budgets-toolbar-label",
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 	)
@@ -9538,7 +9525,7 @@ func registerGenerated() {
 		zIndex("3"),
 		color("#5a5a64"),
 		cursor("grab"),
-		fontSize(".95rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 	)
 	rule(".ghandle:active",
@@ -9550,7 +9537,7 @@ func registerGenerated() {
 		background("transparent"),
 		border("0"),
 		cursor("pointer"),
-		fontSize(".95rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 		transition("color .12s ease"),
 	)
@@ -9569,7 +9556,7 @@ func registerGenerated() {
 		background("transparent"),
 		border("0"),
 		cursor("pointer"),
-		fontSize(".95rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 	)
 	rule(".gear-abs:hover",
@@ -9603,7 +9590,7 @@ func registerGenerated() {
 	rule(".seg-btn",
 		padding(".32rem .72rem"),
 		borderRadius("3px"),
-		fontSize(".85rem"),
+		fontSize("var(--font-size-md)"),
 		color("var(--text-dim)"),
 		background("transparent"),
 		border("0"),
@@ -9622,7 +9609,7 @@ func registerGenerated() {
 		transition("none"),
 	)
 	rule(".rcap",
-		fontSize(".66rem"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing(".12em"),
 		color("var(--text-faint)"),
@@ -9641,7 +9628,7 @@ func registerGenerated() {
 		color("var(--text-dim)"),
 		cursor("pointer"),
 		padding("0 .3rem"),
-		fontSize("1rem"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 	)
 	rule(".rstep:hover",
@@ -9650,7 +9637,7 @@ func registerGenerated() {
 	rule(".rlabel",
 		minWidth("128px"),
 		textAlign("center"),
-		fontSize(".8rem"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".rz",
 		position("absolute"),
@@ -9861,9 +9848,9 @@ func registerGenerated() {
 		borderBottom("1px solid var(--border)"),
 	)
 	rule(".set-h h3",
-		fontFamily("var(--font-display),'Fraunces',serif"),
-		fontSize("1.05rem"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		flex("1"),
 		textAlign("center"),
 	)
@@ -9872,7 +9859,7 @@ func registerGenerated() {
 		border("0"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
-		fontSize(".95rem"),
+		fontSize("var(--font-size-lg)"),
 		width("1.5rem"),
 		lineHeight("1"),
 	)
@@ -9957,7 +9944,7 @@ func registerGenerated() {
 		overflowY("visible"),
 	)
 	rule(".set-label",
-		fontSize(".7rem"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing(".12em"),
 		color("var(--text-faint)"),
@@ -9971,7 +9958,7 @@ func registerGenerated() {
 		// The standard hairline token — the old near-black #1f1f22 was invisible on the
 		// dark surface, so long toggle lists read as one undivided wall.
 		borderBottom("1px solid var(--border)"),
-		fontSize(".9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	// A bounded, ruled block for the settings module-visibility list (top cap; the rows
 	// carry their own dividers) so it scans as a discrete group, not loose text.
@@ -10049,7 +10036,7 @@ func registerGenerated() {
 		minHeight("44px"),
 		borderRadius("var(--radius-sm)"),
 		cursor("pointer"),
-		fontSize(".9rem"),
+		fontSize("var(--font-size-md)"),
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
@@ -10058,7 +10045,7 @@ func registerGenerated() {
 		background("color-mix(in srgb, var(--accent) 18%, var(--bg-elev))"),
 		border("1px solid color-mix(in srgb, var(--accent) 55%, var(--border))"),
 		color("var(--accent)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".set-btn.save:hover",
 		background("color-mix(in srgb, var(--accent) 26%, var(--bg-elev))"),
@@ -10067,7 +10054,7 @@ func registerGenerated() {
 		background("transparent"),
 		border("1px solid var(--border)"),
 		color("var(--text-dim)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".set-btn.cancel:hover",
 		color("var(--text)"),
@@ -10132,13 +10119,13 @@ func registerGenerated() {
 	)
 	rule(".cover-spread-label",
 		display("block"),
-		fontSize("0.9rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".cover-spread-sub",
 		display("block"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		marginTop("0.05rem"),
 	)
@@ -10166,8 +10153,8 @@ func registerGenerated() {
 	// split total reads at a glance without scanning the rows.
 	rule(".cover-selected-cap",
 		display("block"),
-		fontSize("0.75rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		textTransform("uppercase"),
 		letterSpacing("0.03em"),
@@ -10205,7 +10192,7 @@ func registerGenerated() {
 	)
 	rule(".cover-fx-toggle",
 		flexShrink("0"),
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 		minWidth("42px"),
 	)
 	rule(".cover-fx-toggle[aria-pressed=\"true\"]",
@@ -10214,17 +10201,17 @@ func registerGenerated() {
 		background("color-mix(in srgb, var(--accent) 14%, transparent)"),
 	)
 	rule(".cover-fx-preview",
-		fontSize("var(--type-14)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		fontVariantNumeric("tabular-nums"),
 	)
 	rule(".cover-fx-err",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--danger)"),
 	)
 	rule(".cover-fx-hint",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	// The ratio-formula toggle carries a small "ratios" label before the ƒx glyph, so it
@@ -10233,8 +10220,8 @@ func registerGenerated() {
 		gap("0.3rem"),
 	)
 	rule(".cover-fx-ratio-label",
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.01em"),
 		textTransform("lowercase"),
 	)
@@ -10262,16 +10249,16 @@ func registerGenerated() {
 		alignItems("center"),
 		flexWrap("wrap"),
 		gap("0.4rem"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	rule(".entity-var-preview-lead",
 		color("var(--text-dim)"),
 	)
 	rule(".entity-var-chip",
-		fontFamily("ui-monospace, SFMono-Regular, Menlo, monospace"),
-		fontSize("var(--type-13)"),
-		fontWeight("600"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		background("color-mix(in srgb, var(--accent) 12%, transparent)"),
 		border("1px solid color-mix(in srgb, var(--accent) 35%, var(--border))"),
@@ -10280,8 +10267,8 @@ func registerGenerated() {
 	)
 	rule(".entity-var-preview-fields",
 		color("var(--text-faint, var(--text-dim))"),
-		fontFamily("ui-monospace, SFMono-Regular, Menlo, monospace"),
-		fontSize("var(--type-12)"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".cover-src-row",
 		display("flex"),
@@ -10375,17 +10362,17 @@ func registerGenerated() {
 		flex("1 1 auto"),
 	)
 	rule(".txnlink-summary-desc",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 	)
 	rule(".txnlink-summary-meta",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".txnlink-summary-amount",
-		fontSize("1.35rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		whiteSpace("nowrap"),
 		flexShrink("0"),
@@ -10403,7 +10390,7 @@ func registerGenerated() {
 		background("color-mix(in srgb, var(--accent) 9%, transparent)"),
 	)
 	rule(".txnlink-preview-label",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		marginRight(".1rem"),
 	)
 	rule(".txnlink-chip",
@@ -10411,8 +10398,8 @@ func registerGenerated() {
 		alignItems("center"),
 		padding(".15rem .5rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		border("1px solid color-mix(in srgb, var(--accent) 40%, transparent)"),
 		background("var(--bg-card)"),
 		color("var(--text)"),
@@ -10438,7 +10425,7 @@ func registerGenerated() {
 		flexWrap("wrap"),
 	)
 	rule(".statement-file",
-		fontSize(".85rem"),
+		fontSize("var(--font-size-md)"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 		whiteSpace("nowrap"),
@@ -10489,13 +10476,13 @@ func registerGenerated() {
 		gap(".45rem"),
 	)
 	rule(".autobudget-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		overflow("hidden"),
 		textOverflow("ellipsis"),
 	)
 	rule(".autobudget-tag",
-		fontSize(".7rem"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing(".04em"),
 		padding(".05em .4em"),
@@ -10513,7 +10500,7 @@ func registerGenerated() {
 		minWidth("0"),
 	)
 	rule(".autobudget-readout",
-		fontSize(".78rem"),
+		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
 		flexShrink("0"),
 		color("var(--text-dim)"),
@@ -10523,11 +10510,11 @@ func registerGenerated() {
 	)
 	rule(".autobudget-readout.is-tuned",
 		color("var(--accent)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".autobudget-amt",
-		fontSize("1.05rem"),
-		fontWeight("600"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		justifySelf("end"),
 	)
@@ -10541,7 +10528,7 @@ func registerGenerated() {
 	)
 	rule(".autobudget-total",
 		marginRight("auto"),
-		fontSize(".9rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	// Budget category picker (multi-category budgets): a clean, scannable one-line
 	// checklist — checkbox + name, with a subtle right-aligned "in <budget>" overlap tag.
@@ -10572,21 +10559,21 @@ func registerGenerated() {
 		whiteSpace("nowrap"),
 	)
 	rule(".budgetcat-row.is-on .budgetcat-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".budgetcat-also",
 		flexShrink("0"),
-		fontSize(".75rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint)"),
 		fontStyle("italic"),
 	)
 	rule(".cover-src-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".cover-src-remain",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-faint, #666)"),
-		fontWeight("400"),
+		fontWeight("var(--font-weight-regular)"),
 		whiteSpace("nowrap"),
 	)
 	rule(".cover-src-ratio",
@@ -10597,7 +10584,7 @@ func registerGenerated() {
 		flexShrink("0"),
 	)
 	rule(".cover-src-ratio-label",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 	)
 	// Keep the native number spinners on the ratio input so it can be stepped with the
@@ -10616,7 +10603,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		gap("0.3rem"),
-		fontSize("0.76rem"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
@@ -10629,8 +10616,8 @@ func registerGenerated() {
 	)
 	rule(".cover-src-share",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("700"),
-		fontSize("0.95rem"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-lg)"),
 		color("var(--accent)"),
 		whiteSpace("nowrap"),
 	)
@@ -10639,7 +10626,7 @@ func registerGenerated() {
 		color("#f59e0b"),
 	)
 	rule(".cover-src-avail",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("#f59e0b"),
 		whiteSpace("nowrap"),
 	)
@@ -10649,18 +10636,18 @@ func registerGenerated() {
 		alignItems("center"),
 		gap("0.5rem"),
 		marginTop("0.25rem"),
-		fontSize("0.88rem"),
+		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
 	)
 	rule(".budget-recurring",
 		color("var(--accent)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// One-time "Covered" flag — distinct from the accent recurring badge: a calmer
 	// up/positive tone so continual vs 1x coverage read differently at a glance.
 	rule(".budget-covered",
 		color("var(--up, #54b884)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".acct-edit-actions .btn",
 		minWidth("104px"),
@@ -10716,7 +10703,7 @@ func registerGenerated() {
 	)
 	rule(".nav-alt-hint",
 		marginLeft("auto"),
-		fontSize("var(--type-11)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1"),
 		color("var(--muted)"),
 		opacity("0.7"),
@@ -10755,7 +10742,7 @@ func registerGenerated() {
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-md)"),
 		padding("0.25rem 0.55rem"),
-		fontSize("13px"),
+		fontSize("var(--font-size-sm)"),
 		lineHeight("1"),
 		boxShadow("0 6px 18px rgba(0,0,0,.28)"),
 		zIndex("var(--z-overlay)"),
@@ -10945,13 +10932,13 @@ func registerGenerated() {
 		color("var(--text)"),
 	)
 	rule(".smart-tip-pop-title",
-		fontWeight("600"),
-		fontSize("var(--type-13)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
 	)
 	rule(".smart-tip-pop-text",
 		margin("0.25rem 0 0"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1.4"),
 		color("var(--text-dim)"),
 	)
@@ -10980,7 +10967,7 @@ func registerGenerated() {
 		color("var(--text)"),
 		cursor("pointer"),
 		font("inherit"),
-		fontSize("13px"),
+		fontSize("var(--font-size-sm)"),
 	)
 	// Hover and keyboard focus take the Filters button's active tints, so the menu highlights in
 	// the same colour as the control that opened it.
@@ -11047,14 +11034,14 @@ func registerGenerated() {
 		border("1px solid var(--border)"),
 		borderRadius("var(--radius-sm)"),
 		color("var(--text)"),
-		fontSize(".8rem"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".member-add",
 		padding(".25rem .6rem"),
 		border("1px dashed var(--border)"),
 		borderRadius("var(--radius-sm)"),
 		color("var(--text-dim)"),
-		fontSize(".8rem"),
+		fontSize("var(--font-size-sm)"),
 		cursor("pointer"),
 		background("transparent"),
 	)
@@ -11067,7 +11054,7 @@ func registerGenerated() {
 		alignItems("center"),
 		gap(".6rem"),
 		padding(".25rem 0"),
-		fontSize(".85rem"),
+		fontSize("var(--font-size-md)"),
 	)
 	// Both the freshness rows (.rate-row) and the Alerts threshold rows
 	// (.toggle-row) put a .rate-in number input on the right; share the 90px
@@ -11089,7 +11076,7 @@ func registerGenerated() {
 		color("var(--text)"),
 		background("var(--bg-elev)"),
 		cursor("pointer"),
-		fontSize(".82rem"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".data-btn:hover",
 		borderColor("var(--text-dim)"),
@@ -11113,9 +11100,9 @@ func registerGenerated() {
 		padding(".7rem .85rem .55rem"),
 	)
 	rule(".wh h2, .wh h3, .wh .wh-title",
-		fontFamily("var(--font-display),'Fraunces',serif"),
-		fontSize("1rem"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("-0.01em"),
 		flex("1"),
 		textAlign("center"),
@@ -11162,7 +11149,7 @@ func registerGenerated() {
 		background("rgba(211,146,0,0.07)"),
 		border("1px solid color-mix(in srgb, #d39200 45%, var(--border))"),
 		borderRadius("var(--radius-pill)"),
-		fontSize(".75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule("[data-theme=\"light\"] .sample-banner",
 		background("#fff8e1"),
@@ -11180,7 +11167,7 @@ func registerGenerated() {
 	)
 	rule(".sample-banner-text",
 		color("var(--text)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule("[data-theme=\"light\"] .sample-banner-text",
 		color("#92400e"),
@@ -11199,7 +11186,7 @@ func registerGenerated() {
 		cursor("pointer"),
 		textDecoration("underline"),
 		textUnderlineOffset("3px"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".sample-banner-btn:hover",
 		textDecorationThickness("2px"),
@@ -11254,11 +11241,11 @@ func registerGenerated() {
 		background("var(--accent-dim, rgba(0,122,255,0.12))"),
 		border("1px solid var(--accent, #007aff)"),
 		borderRadius("var(--radius-pill)"),
-		fontSize(".8rem"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".scope-banner-text",
 		color("var(--text)"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".scope-banner-btn",
 		background("transparent"),
@@ -11269,7 +11256,7 @@ func registerGenerated() {
 		cursor("pointer"),
 		textDecoration("underline"),
 		textUnderlineOffset("3px"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 	)
 	rule(".scope-banner-btn:hover",
 		textDecorationThickness("2px"),
@@ -11349,7 +11336,7 @@ func registerGenerated() {
 		opacity("1"),
 	)
 	rule(".insights-answer",
-		fontSize("14px"),
+		fontSize("var(--font-size-md)"),
 		lineHeight("1.55"),
 		wordWrap("break-word"),
 		overflowWrap("anywhere"),
@@ -11364,22 +11351,22 @@ func registerGenerated() {
 		margin(".5rem 0"),
 	)
 	rule(".insights-answer h1,.insights-answer h2,.insights-answer h3,.insights-answer h4",
-		fontFamily("var(--font-display),'Fraunces',serif"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1.25"),
 		margin(".9rem 0 .35rem"),
 	)
 	rule(".insights-answer h1",
-		fontSize("1.25rem"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".insights-answer h2",
-		fontSize("1.1rem"),
+		fontSize("var(--font-size-xl)"),
 	)
 	rule(".insights-answer h3",
-		fontSize("1rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".insights-answer h4",
-		fontSize(".95rem"),
+		fontSize("var(--font-size-lg)"),
 	)
 	rule(".insights-answer ul,.insights-answer ol",
 		margin(".5rem 0"),
@@ -11398,7 +11385,7 @@ func registerGenerated() {
 		margin(".15rem 0"),
 	)
 	rule(".insights-answer strong",
-		fontWeight("700"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".insights-answer em",
 		fontStyle("italic"),
@@ -11409,8 +11396,8 @@ func registerGenerated() {
 		textUnderlineOffset("2px"),
 	)
 	rule(".insights-answer code",
-		fontFamily("ui-monospace,SFMono-Regular,Menlo,monospace"),
-		fontSize(".85em"),
+		fontFamily("var(--font-mono)"),
+		fontSize("var(--font-size-md)"),
 		background("rgba(120,120,130,.16)"),
 		padding(".1em .35em"),
 		borderRadius("var(--radius-sm)"),
@@ -11425,7 +11412,7 @@ func registerGenerated() {
 	rule(".insights-answer pre code",
 		background("none"),
 		padding("0"),
-		fontSize(".82em"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".insights-answer blockquote",
 		borderLeft("3px solid var(--accent,#3b82f6)"),
@@ -11441,7 +11428,7 @@ func registerGenerated() {
 	rule(".insights-answer table",
 		borderCollapse("collapse"),
 		margin(".6rem 0"),
-		fontSize(".9em"),
+		fontSize("var(--font-size-md)"),
 	)
 	rule(".insights-answer th,.insights-answer td",
 		border("1px solid rgba(120,120,130,.3)"),
@@ -11450,7 +11437,7 @@ func registerGenerated() {
 	)
 	rule(".insights-answer th",
 		background("rgba(120,120,130,.12)"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	keyframes("cf-jump-flash-kf",
 		at("0%",
@@ -11497,7 +11484,7 @@ func registerGenerated() {
 		borderRadius("9px"),
 		padding(".3rem .6rem"),
 		cursor("pointer"),
-		fontSize("13.5px"),
+		fontSize("var(--font-size-sm)"),
 		color("inherit"),
 		lineHeight("1.3"),
 		transition("background .12s ease, border-color .12s ease"),
@@ -11514,7 +11501,7 @@ func registerGenerated() {
 		outlineOffset("1px"),
 	)
 	rule(".attention-dot",
-		fontSize("11px"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1"),
 		flex("none"),
 	)
@@ -11583,7 +11570,7 @@ func registerGenerated() {
 		whiteSpace("nowrap"),
 	)
 	rule(".wm-name",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".wm-row.is-hidden .wm-name",
 		color("var(--text-dim)"),
@@ -11614,7 +11601,7 @@ func registerGenerated() {
 		background("transparent"),
 		cursor("pointer"),
 		color("inherit"),
-		fontSize("15px"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 		display("inline-flex"),
 		alignItems("center"),
@@ -11629,7 +11616,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		fontSize("12px"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		borderLeft("1px solid var(--border)"),
 		borderRight("1px solid var(--border)"),
@@ -11715,7 +11702,7 @@ func registerGenerated() {
 		minHeight("34px"),
 	)
 	rule(".wm-style-label",
-		fontSize("13px"),
+		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 	)
 	rule(".wm-style-color",
@@ -11741,7 +11728,7 @@ func registerGenerated() {
 		cursor("pointer"),
 		color("var(--text-dim)"),
 		lineHeight("1"),
-		fontSize("13px"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".wm-clear:hover",
 		color("var(--down,#dc2626)"),
@@ -11758,7 +11745,7 @@ func registerGenerated() {
 		gap(".5rem"),
 	)
 	rule(".wm-preview-label",
-		fontSize("11px"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing(".06em"),
 		color("var(--text-faint)"),
@@ -11830,14 +11817,14 @@ func registerGenerated() {
 		boxShadow("0 0 0 3px color-mix(in srgb, var(--accent,#3b82f6) 22%, transparent)"),
 	)
 	rule(".wb-node-kind",
-		fontSize("11px"),
+		fontSize("var(--font-size-xs)"),
 		textTransform("uppercase"),
 		letterSpacing(".06em"),
 		color("var(--text-faint)"),
 	)
 	rule(".wb-node-val",
-		fontSize("14px"),
-		fontWeight("600"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text)"),
 	)
 	rule(".wb-port",
@@ -11886,7 +11873,7 @@ func registerGenerated() {
 		background("var(--bg-elev,#1a1a1d)"),
 		cursor("pointer"),
 		color("var(--accent,#3b82f6)"),
-		fontSize("15px"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 		transition("background .12s ease, color .12s ease, opacity .12s ease"),
 	)
@@ -11940,7 +11927,7 @@ func registerGenerated() {
 		gap("0.15rem"),
 	)
 	rule(".notify-preview-title",
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	// The shared tool button anchors the unread-count badge to its corner.
 	// Override .btn's overflow:hidden so the corner badge renders above the
@@ -11964,8 +11951,8 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		fontSize("10px"),
-		fontWeight("700"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		lineHeight("1"),
 		fontVariantNumeric("tabular-nums"),
 		color("#fff"),
@@ -11990,7 +11977,7 @@ func registerGenerated() {
 		border("0"),
 		cursor("pointer"),
 		color("var(--text-dim)"),
-		fontSize("15px"),
+		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
 	)
 	rule(".dash-check[aria-checked=\"true\"]",
@@ -12010,9 +11997,9 @@ func registerGenerated() {
 		padding("1.25rem 1.25rem 1rem"),
 	)
 	rule(".cf-dialog-title",
-		fontFamily("var(--font-display),'Fraunces',serif"),
-		fontSize("1.05rem"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-lg)"),
+		fontWeight("var(--font-weight-semibold)"),
 		margin("0 0 .35rem"),
 	)
 	rule(".cf-dialog-msg",
@@ -12049,7 +12036,7 @@ func registerGenerated() {
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		font("inherit"),
-		fontWeight("500"),
+		fontWeight("var(--font-weight-medium)"),
 		textAlign("left"),
 		cursor("pointer"),
 		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
@@ -12071,11 +12058,11 @@ func registerGenerated() {
 	)
 	rule(".ps-pin-badge",
 		flex("none"),
-		fontSize(".8rem"),
+		fontSize("var(--font-size-sm)"),
 	)
 	rule(".ps-owner-note",
 		margin(".1rem 0 0"),
-		fontSize(".78rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	rule(".btn-danger",
 		background("linear-gradient(180deg, var(--action-danger), color-mix(in srgb, var(--action-danger) 85%, #000 15%))"),
@@ -12159,7 +12146,7 @@ func registerGenerated() {
 		minWidth("44px"),
 	)
 	ruleMedia("(max-width: 640px)", ".seg-btn",
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 	)
 	ruleMedia("(max-width: 640px)", ".rlabel",
 		minWidth("0"),
@@ -12167,7 +12154,7 @@ func registerGenerated() {
 		textOverflow("ellipsis"),
 		overflow("hidden"),
 		whiteSpace("nowrap"),
-		fontSize("0.75rem"),
+		fontSize("var(--font-size-xs)"),
 	)
 	ruleMedia("(max-width: 640px)", ".topbar",
 		rowGap("0.5rem"),
@@ -12216,7 +12203,7 @@ func registerGenerated() {
 		border("0"),
 		color("var(--text-dim, #ababb3)"),
 		font("inherit"),
-		fontSize("0.65rem"),
+		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.02em"),
 		cursor("pointer"),
 		transition("color 0.12s ease"),
@@ -12230,7 +12217,7 @@ func registerGenerated() {
 		color("var(--text, #f4f4f5)"),
 	)
 	ruleMedia("(max-width: 640px)", ".mobile-tabbar .mobile-tab-label",
-		fontSize("0.65rem"),
+		fontSize("var(--font-size-xs)"),
 		lineHeight("1"),
 	)
 	ruleMedia("(max-width: 640px)", ".app",
@@ -12275,7 +12262,7 @@ func registerGenerated() {
 	rule(".labeled-field .t-caption",
 		whiteSpace("normal"),
 		overflowWrap("break-word"),
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		color("var(--text-dim)"),
 		lineHeight("1.3"),
 	)
@@ -12296,7 +12283,7 @@ func registerGenerated() {
 		paddingBottom("clamp(2rem, 5dvh, 4rem)"),
 	)
 	rule(".page-title",
-		fontSize("clamp(1.25rem, 4vw, 1.6rem)"),
+		fontSize("var(--font-size-2xl)"),
 	)
 	rule(".card",
 		padding("clamp(0.75rem, 2.5vw, 1.25rem)"),
@@ -12321,7 +12308,7 @@ func registerGenerated() {
 	)
 	rule(".budget-amount",
 		fontVariantNumeric("tabular-nums"),
-		fontWeight("600"),
+		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".card .budget-amount",
 		color("var(--text)"),
@@ -12344,16 +12331,16 @@ func registerGenerated() {
 	)
 	rule(".mermaid svg text",
 		fontFamily("inherit !important"),
-		fontSize("13px !important"),
+		fontSize("var(--font-size-sm) !important"),
 	)
 	rule("main .t-caption:first-child",
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
 		marginBottom("0.85rem"),
 	)
 	rule(".card .btn[title*=\"Download\"], .card .btn[title*=\"Tax\"]",
-		fontSize("var(--type-12)"),
+		fontSize("var(--font-size-xs)"),
 		padding("0.2rem 0.55rem"),
 		opacity("0.65"),
 	)
@@ -12370,7 +12357,7 @@ func registerGenerated() {
 	rule("[data-theme=\"light\"] aside.rail .nv.active,\n      [data-theme=\"light\"] aside.rail a[aria-current]",
 		backgroundColor("var(--accent-dim, #e4f3ea) !important"),
 		color("var(--text, #1c1c1e) !important"),
-		fontWeight("600 !important"),
+		fontWeight("var(--font-weight-semibold) !important"),
 	)
 	rule("[data-theme=\"light\"] aside.rail .nv",
 		color("var(--text-dim, #56565c)"),
@@ -12489,8 +12476,8 @@ func registerGenerated() {
 		margin("0 0.75rem 0.4rem"),
 		padding("0.2rem 0.5rem"),
 		borderRadius("var(--radius-pill)"),
-		fontSize("var(--type-12)"),
-		fontWeight("600"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
 		border("1px solid var(--border)"),
 		background("var(--bg-elev)"),
 		color("var(--text-dim)"),
@@ -12563,7 +12550,7 @@ func registerGenerated() {
 		padding("0.3rem 0.45rem"),
 		borderRadius("var(--radius-md)"),
 		color("var(--text-dim)"),
-		fontSize("var(--type-13)"),
+		fontSize("var(--font-size-sm)"),
 		textDecoration("none"),
 	)
 	rule(".cloud-mention-link:hover",
@@ -12617,9 +12604,9 @@ func registerGenerated() {
 		boxShadow("0 20px 50px -16px rgba(0,0,0,.6)"),
 	)
 	rule(".upsheet-title",
-		fontFamily("var(--font-display),'Fraunces',serif"),
-		fontSize("var(--type-18)"),
-		fontWeight("600"),
+		fontFamily("var(--font-serif)"),
+		fontSize("var(--font-size-xl)"),
+		fontWeight("var(--font-weight-semibold)"),
 		margin("0 0 0.5rem"),
 	)
 	rule(".upsheet-benefits",
@@ -12638,8 +12625,8 @@ func registerGenerated() {
 	rule(".sub-banner",
 		display("block"),
 		padding("0.45rem 1rem"),
-		fontSize("var(--type-13)"),
-		fontWeight("500"),
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
 		border("0"),
 		borderBottom("1px solid var(--border)"),
 		cursor("pointer"),
