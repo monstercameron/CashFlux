@@ -52,23 +52,23 @@ func registerBudgetsPolish() {
 		borderRadius("var(--radius-lg)"),
 		border("var(--border-hairline)"),
 		background("var(--bg-card)"),
-		boxShadow("inset 4px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".bento-budgets .budget-hero.budget-hero-positive",
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--up) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".bento-budgets .budget-hero.budget-hero-attention",
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--warn) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".bento-budgets .budget-hero.budget-hero-danger",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--danger) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".bento-budgets .budget-hero.budget-hero-neutral",
-		boxShadow("inset 4px 0 0 var(--border)"),
+		boxShadow("var(--rail-muted)"),
 	)
 
 	rule(".bud-hero-top",
@@ -120,7 +120,7 @@ func registerBudgetsPolish() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-semibold)"),
 		textDecoration("none"),
-		transition("background 0.14s ease, border-color 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bento-budgets .bud3-attention-link:hover",
 		background("color-mix(in srgb, var(--warn) 20%, transparent)"),
@@ -158,7 +158,7 @@ func registerBudgetsPolish() {
 	rule(".bud-pulse-seg",
 		height("100%"),
 		minWidth("4px"),
-		transition("width var(--motion-data) var(--ease-standard)"),
+		transition("width var(--motion-data) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".bud-pulse-seg.is-ontrack",
 		background("var(--up)"),
@@ -369,7 +369,7 @@ func registerBudgetsPolish() {
 		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
-		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bud-glance-toggle:hover",
 		color("var(--text)"),
@@ -419,7 +419,7 @@ func registerBudgetsPolish() {
 		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
-		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bud-filter-pill:hover",
 		color("var(--text)"),
@@ -489,7 +489,7 @@ func registerBudgetsPolish() {
 		borderRadius("var(--radius-lg)"),
 		border("var(--border-hairline)"),
 		background("color-mix(in srgb, var(--bg-elev) 72%, var(--bg-card))"),
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".bento-budgets .budget-crow:hover",
@@ -497,11 +497,11 @@ func registerBudgetsPolish() {
 		background("var(--bg-elev)"),
 	)
 	rule(".bento-budgets .budget-crow.is-near, .bento-budgets .budget-crow.is-risk",
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("color-mix(in srgb, var(--warn) 5%, var(--bg-elev))"),
 	)
 	rule(".bento-budgets .budget-crow.is-over",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("color-mix(in srgb, var(--danger) 6%, var(--bg-elev))"),
 	)
 	// Name cell: flex with strict overflow containment so rollover/cover badges
@@ -712,30 +712,30 @@ func registerBudgetsPolish() {
 		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 78%, var(--bg-card))"),
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".bento-budgets .budget:hover",
 		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
 		background("var(--bg-elev)"),
 		transform("none"),
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 	)
 	rule(".bento-budgets .budget.is-near, .bento-budgets .budget.is-risk",
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("color-mix(in srgb, var(--warn) 5%, var(--bg-elev))"),
 	)
 	rule(".bento-budgets .budget.is-near:hover, .bento-budgets .budget.is-risk:hover",
 		borderColor("color-mix(in srgb, var(--warn) 46%, var(--border))"),
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 	)
 	rule(".bento-budgets .budget.is-over",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("color-mix(in srgb, var(--danger) 6%, var(--bg-elev))"),
 	)
 	rule(".bento-budgets .budget.is-over:hover",
 		borderColor("color-mix(in srgb, var(--danger) 46%, var(--border))"),
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 	)
 	rule(".bento-budgets .budget-head",
 		display("flex"),
@@ -990,8 +990,8 @@ func registerBudgetsPolish() {
 		gap("0 var(--space-3)"),
 		padding("var(--space-2) var(--space-4)"),
 		borderBottom(hair),
-		boxShadow("inset 3px 0 0 var(--up)"),
-		transition("background 0.12s ease"),
+		boxShadow("var(--rail-up)"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".budget-glance-row:last-child",
 		borderBottom("none"),
@@ -1000,14 +1000,14 @@ func registerBudgetsPolish() {
 		background("color-mix(in srgb, var(--text) 4%, transparent)"),
 	)
 	rule(".budget-glance-row.is-near, .budget-glance-row.is-risk",
-		boxShadow("inset 3px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("color-mix(in srgb, var(--warn) 4%, transparent)"),
 	)
 	rule(".budget-glance-row.is-near:hover, .budget-glance-row.is-risk:hover",
 		background("color-mix(in srgb, var(--warn) 8%, transparent)"),
 	)
 	rule(".budget-glance-row.is-over",
-		boxShadow("inset 3px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("color-mix(in srgb, var(--danger) 5%, transparent)"),
 	)
 	rule(".budget-glance-row.is-over:hover",
@@ -1098,7 +1098,7 @@ func registerBudgetsPolish() {
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--up)"),
-		transition("width var(--motion-data) var(--ease-standard)"),
+		transition("width var(--motion-data) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".budget-glance-fill.is-near, .budget-glance-fill.is-risk",
 		background("var(--warn)"),
@@ -1203,7 +1203,7 @@ func registerBudgetsPolish() {
 		background("transparent"),
 		color("var(--text)"),
 		fontSize("var(--font-size-md)"),
-		transition("background 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bento-budgets .budget-fold-toggle:hover, .bento-budgets .budget-annualgrid-toggle:hover",
 		background("color-mix(in srgb, var(--bg-elev) 60%, transparent)"),
@@ -1265,10 +1265,10 @@ func registerBudgetsPolish() {
 		background("var(--bg-card)"),
 	)
 	rule(".brc-kpi.is-covered",
-		boxShadow("inset 3px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 	)
 	rule(".brc-kpi.is-unbudgeted",
-		boxShadow("inset 3px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 	)
 	rule(".brc-kpi-k",
 		fontSize("var(--font-size-xs)"),
@@ -1308,7 +1308,7 @@ func registerBudgetsPolish() {
 	rule(".brc-cov-seg",
 		height("100%"),
 		minWidth("4px"),
-		transition("width var(--motion-data) var(--ease-standard)"),
+		transition("width var(--motion-data) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".brc-cov-seg.is-covered",
 		background("var(--up)"),
@@ -1375,7 +1375,7 @@ func registerBudgetsPolish() {
 		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("var(--bg-card)"),
-		transition("border-color 0.14s ease, background 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bento-budgets .brc-row:hover",
 		borderColor("color-mix(in srgb, var(--accent) 36%, var(--border))"),

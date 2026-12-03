@@ -62,7 +62,7 @@ func registerImportWizard() {
 		color("var(--text)"),
 		cursor("pointer"),
 		position("relative"),
-		transition("transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease"),
+		transition("transform var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".doc-type-tile:hover",
 		transform("translateY(-2px)"),

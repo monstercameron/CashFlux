@@ -25,7 +25,7 @@ func registerGoalHealthTones() {
 	// At-risk card tint — a red inset + faint wash, mirroring the overdue card, so the
 	// whole row reads at risk at a glance, not just the badge.
 	rule(".bento-goals .goal-card.is-atrisk",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("color-mix(in srgb, var(--danger) 6%, var(--bg-elev))"),
 	)
 	// The diagnostic reason line under the badge — quiet by default (it's supporting

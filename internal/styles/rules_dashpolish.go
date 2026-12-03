@@ -115,7 +115,7 @@ func registerDashPolish() {
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
 		gridColumn("auto"),
 		gridRow("auto"),
-		transition("border-color 0.14s ease, background-color 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".home-hero.home-hero--summary .home-hero-main.is-clickable",
 		cursor("pointer"),
@@ -176,7 +176,7 @@ func registerDashPolish() {
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
 		cursor("pointer"),
 		minWidth("0"),
-		transition("border-color 0.14s ease, background-color 0.14s ease, transform 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".dash-hero-kpi:hover",
 		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
@@ -238,7 +238,7 @@ func registerDashPolish() {
 		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("var(--bg-card)"),
-		transition("border-color 0.16s ease, box-shadow 0.16s ease"),
+		transition("border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".bento > .w:hover",
 		borderColor("color-mix(in srgb, var(--accent) 30%, var(--border))"),
@@ -247,7 +247,7 @@ func registerDashPolish() {
 		padding("var(--space-3) var(--space-4) var(--space-2)"),
 	)
 	rule(".bento > .w .w-title-link",
-		transition("color 0.14s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bento > .w .w-title-link:hover",
 		color("var(--accent)"),
@@ -316,7 +316,7 @@ func registerDashPolish() {
 		borderRadius("var(--radius-lg)"),
 		border(hairSoft),
 		background("color-mix(in srgb, var(--bg) 48%, var(--bg-elev))"),
-		transition("border-color 0.14s ease, background-color 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".dash-goalstates .dgs-cell:hover",
 		borderColor("color-mix(in srgb, var(--accent) 42%, var(--border))"),
@@ -373,7 +373,7 @@ func registerDashPolish() {
 	rule(".cp-title-link",
 		color("inherit"),
 		textDecoration("none"),
-		transition("color 0.14s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".cp-title-link:hover",
 		color("var(--accent)"),

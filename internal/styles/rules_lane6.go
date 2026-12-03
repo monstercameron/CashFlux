@@ -12,7 +12,7 @@ func registerLane6Fixes() {
 	// untouched); reduced-motion skips the delay along with the flip.
 	rule(".flip-inner.flipped .flip-face:not(.flip-back)",
 		prop("visibility", "hidden"),
-		transition("visibility 0s var(--motion-narrative, 450ms)"),
+		transition("visibility var(--motion-fast) var(--motion-narrative, var(--motion-slow))"),
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".flip-inner.flipped .flip-face:not(.flip-back)",
 		transition("none"),
@@ -109,12 +109,12 @@ func registerLane6Fixes() {
 		borderLeft("var(--border-hairline)"),
 		padding("var(--space-4)"),
 		prop("overflow-y", "auto"),
-		zIndex("95"),
+		zIndex("var(--z-overlay)"),
 		prop("clip-path", "inset(0 0 0 100%)"),
 		opacity("0"),
 		prop("visibility", "hidden"),
 		prop("pointer-events", "none"),
-		transition("clip-path .24s ease, opacity .2s ease, visibility 0s linear .24s"),
+		transition("clip-path var(--motion-slow) var(--ease-standard), opacity var(--motion-base) var(--ease-standard), visibility var(--motion-fast) linear var(--motion-slow)"),
 		boxShadow("-18px 0 40px -18px color-mix(in srgb, var(--bg) 75%, transparent)"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-aside.is-open",
@@ -122,7 +122,7 @@ func registerLane6Fixes() {
 		opacity("1"),
 		prop("visibility", "visible"),
 		prop("pointer-events", "auto"),
-		transition("clip-path .24s ease, opacity .2s ease, visibility 0s linear 0s"),
+		transition("clip-path var(--motion-slow) var(--ease-standard), opacity var(--motion-base) var(--ease-standard), visibility var(--motion-fast) linear var(--motion-fast)"),
 	)
 	ruleContentMax(contentTwoCol, ".ask-aside-close",
 		display("inline-flex"),
@@ -138,7 +138,7 @@ func registerLane6Fixes() {
 		position("fixed"),
 		inset("0"),
 		background("rgba(0,0,0,.45)"),
-		zIndex("90"),
+		zIndex("var(--z-overlay)"),
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".ask-aside",
 		transition("none"),

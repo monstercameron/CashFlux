@@ -199,7 +199,7 @@ func registerDebtCoachSurface() {
 		background("color-mix(in srgb, var(--bg-elev) 40%, transparent)"),
 		cursor("pointer"),
 		prop("text-align", "left"),
-		transition("border-color 0.16s ease, background 0.16s ease, transform 0.16s ease"),
+		transition("border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".seg-btn:hover",
 		borderColor("color-mix(in srgb, var(--accent) 40%, var(--border))"),
@@ -239,7 +239,7 @@ func registerDebtCoachSurface() {
 		background("color-mix(in srgb, var(--bg-elev) 55%, transparent)"),
 		color("var(--text)"),
 		cursor("pointer"),
-		transition("border-color 0.16s ease, background 0.16s ease"),
+		transition("border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".debt-step-btn:hover",
 		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -270,7 +270,7 @@ func registerDebtCoachSurface() {
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--bg-elev) 45%, transparent)"),
 		cursor("pointer"),
-		transition("border-color 0.16s ease, color 0.16s ease, background 0.16s ease"),
+		transition("border-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".chip-btn:hover",
 		color("var(--text)"),
@@ -337,7 +337,7 @@ func registerDebtCoachSurface() {
 		prop("border-right", "2px solid var(--text-dim)"),
 		prop("border-bottom", "2px solid var(--text-dim)"),
 		transform("rotate(45deg)"),
-		transition("transform 0.2s ease"),
+		transition("transform var(--motion-base) var(--ease-standard)"),
 	)
 	rule("details[open] > .debt-learn-q::after",
 		transform("rotate(-135deg)"),

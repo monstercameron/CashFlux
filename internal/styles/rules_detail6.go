@@ -38,7 +38,7 @@ func registerDetail6() {
 	// Touch devices (no hover) keep everything visible.
 	rule(".notif-primary, .notif-actions .notif-icon-btn",
 		opacity("0.6"),
-		transition("opacity .12s ease, border-color .12s ease, background .12s ease, color .12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".notif:hover .notif-primary, .notif:hover .notif-actions .notif-icon-btn, .notif:focus-within .notif-primary, .notif:focus-within .notif-actions .notif-icon-btn",
 		opacity("1"),

@@ -8,7 +8,7 @@ func registerR5E() {
 	rule(".txn-dir-toggle > .txn-dir-option",
 		minHeight("2.25rem"),
 		flex("1 1 0"),
-		transition("background-color 120ms ease, border-color 120ms ease, color 120ms ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txn-shared-row",
 		display("grid"),
@@ -89,7 +89,7 @@ func registerR5E() {
 		padding("var(--space-1) var(--space-2)"),
 		color("var(--money-negative)"),
 		gap("var(--space-2)"),
-		transition("background-color 120ms ease, color 120ms ease, border-color 120ms ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txn-edit-delete:hover",
 		color("var(--money-negative)"),

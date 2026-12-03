@@ -39,7 +39,7 @@ func registerReviewInboxSurface() {
 		minWidth("4px"), // never render as an invisible sliver at "1 of N"
 		background("var(--accent)"),
 		borderRadius("var(--radius-pill)"),
-		transition("width .2s ease"),
+		transition("width var(--motion-base) var(--ease-standard)"),
 	)
 
 	// A quiet cross-link under the progress bar to /rules when ready-made rule
@@ -151,7 +151,7 @@ func registerReviewInboxSurface() {
 		fontSize("var(--font-size-md)"),
 		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
-		transition("background .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".rvw-suggest:hover",
 		background("color-mix(in srgb, var(--accent) 18%, transparent)"),
@@ -189,7 +189,7 @@ func registerReviewInboxSurface() {
 		fontSize("var(--font-size-md)"),
 		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
-		transition("background .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".rvw-ai:hover",
 		background("color-mix(in srgb, var(--accent) 12%, transparent)"),

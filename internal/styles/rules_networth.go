@@ -946,7 +946,7 @@ func registerNwsDetail() {
 		prop("position", "sticky"),
 		prop("top", "calc(var(--nws-header, 101px) + 0.35rem)"),
 		// Above the document it indexes, below the header it hangs from.
-		prop("z-index", "10"),
+		prop("z-index", "var(--z-sticky)"),
 		prop("padding", "var(--space-2)"),
 		prop("background", "var(--bg-card)"),
 		prop("border", "var(--border-hairline)"),
@@ -1057,7 +1057,7 @@ func registerNwsDetail() {
 	rule(".nws-drill-caret",
 		prop("display", "inline-block"),
 		prop("color", "var(--text-dim)"),
-		prop("transition", "transform var(--motion-fast, 120ms) var(--ease-standard, ease)"),
+		prop("transition", "transform var(--motion-fast, var(--motion-fast)) var(--var(--ease-standard)-standard, var(--ease-standard))"),
 	)
 	rule(".nws-drill-toggle.is-open .nws-drill-caret",
 		prop("transform", "rotate(90deg)"),

@@ -24,20 +24,9 @@
 // CDN also drops Tailwind's preflight (which set border-style globally).
 package tw
 
-import "github.com/monstercameron/GoWebComponents/v8/css"
-
-// --- the app's custom palette (exact hex from the former tailwind.config) ------
-const (
-	cBase  = "#0e0e0f"
-	cTile  = "#121214"
-	cLine  = "#232325"
-	cHover = "#161617"
-	cFg    = "#f4f4f5"
-	cDim   = "#ababb3"
-	cFaint = "#7d7d85"
-	cUp    = "#54b884"
-	cDown  = "#d8716f"
-	cWarn  = "#cfa14e"
+import (
+	"github.com/monstercameron/CashFlux/internal/tokens"
+	"github.com/monstercameron/GoWebComponents/v8/css"
 )
 
 // raw is a brief alias for css.Raw (an exact property:value declaration).
@@ -79,77 +68,77 @@ var (
 	Z30      = raw("z-index", "30")
 )
 
-// --- flex/grid gap (canonical --space-* scale) --------------------------------
+// --- flex/grid gap (shared internal/tokens scale) -----------------------------
 var (
-	Gap05 = raw("gap", "var(--space-1)")
-	Gap1  = raw("gap", "var(--space-1)")
-	Gap15 = raw("gap", "var(--space-2)")
-	Gap2  = raw("gap", "var(--space-2)")
-	Gap25 = raw("gap", "var(--space-3)")
-	Gap3  = raw("gap", "var(--space-3)")
-	Gap4  = raw("gap", "var(--space-4)")
-	Gap5  = raw("gap", "var(--space-5)")
+	Gap05 = raw("gap", tokens.Space1)
+	Gap1  = raw("gap", tokens.Space1)
+	Gap15 = raw("gap", tokens.Space2)
+	Gap2  = raw("gap", tokens.Space2)
+	Gap25 = raw("gap", tokens.Space3)
+	Gap3  = raw("gap", tokens.Space3)
+	Gap4  = raw("gap", tokens.Space4)
+	Gap5  = raw("gap", tokens.Space5)
 
-	GapX4 = raw("column-gap", "var(--space-4)")
-	GapX7 = raw("column-gap", "var(--space-6)")
-	GapY1 = raw("row-gap", "var(--space-1)")
+	GapX4 = raw("column-gap", tokens.Space4)
+	GapX7 = raw("column-gap", tokens.Space6)
+	GapY1 = raw("row-gap", tokens.Space1)
 )
 
 // --- space-y (margin-top on every non-first child) ----------------------------
 var (
-	SpaceY15 = css.Child(css.Sel("* + *"), raw("margin-top", "var(--space-2)"))
-	SpaceY25 = css.Child(css.Sel("* + *"), raw("margin-top", "var(--space-3)"))
-	SpaceY4  = css.Child(css.Sel("* + *"), raw("margin-top", "var(--space-4)"))
+	SpaceY15 = css.Child(css.Sel("* + *"), raw("margin-top", tokens.Space2))
+	SpaceY25 = css.Child(css.Sel("* + *"), raw("margin-top", tokens.Space3))
+	SpaceY4  = css.Child(css.Sel("* + *"), raw("margin-top", tokens.Space4))
 )
 
-// --- margin (canonical --space-* scale) ---------------------------------------
+// --- margin (shared internal/tokens scale) ------------------------------------
 var (
-	MlN1   = raw("margin-left", "calc(var(--space-1) * -1)")
-	M3     = raw("margin", "var(--space-3)")
+	MlN1   = raw("margin-left", "calc("+tokens.Space1+" * -1)")
+	M3     = raw("margin", tokens.Space3)
 	MAuto  = css.Margin(css.Auto)
-	Mb1    = raw("margin-bottom", "var(--space-1)")
-	Mb2    = raw("margin-bottom", "var(--space-2)")
-	Mb3    = raw("margin-bottom", "var(--space-3)")
+	Mb1    = raw("margin-bottom", tokens.Space1)
+	Mb2    = raw("margin-bottom", tokens.Space2)
+	Mb3    = raw("margin-bottom", tokens.Space3)
 	MlAuto = raw("margin-left", "auto")
-	Mr2    = raw("margin-right", "var(--space-2)")
-	Mt05   = raw("margin-top", "var(--space-1)")
-	Mt1    = raw("margin-top", "var(--space-1)")
-	Mt15   = raw("margin-top", "var(--space-2)")
-	Mt2    = raw("margin-top", "var(--space-2)")
-	Mt3    = raw("margin-top", "var(--space-3)")
-	Mt5    = raw("margin-top", "var(--space-5)")
-	Mt045  = raw("margin-top", "var(--space-2)")
+	Mr2    = raw("margin-right", tokens.Space2)
+	Mt05   = raw("margin-top", tokens.Space1)
+	Mt1    = raw("margin-top", tokens.Space1)
+	Mt15   = raw("margin-top", tokens.Space2)
+	Mt2    = raw("margin-top", tokens.Space2)
+	Mt3    = raw("margin-top", tokens.Space3)
+	Mt5    = raw("margin-top", tokens.Space5)
+	Mt045  = raw("margin-top", tokens.Space2)
 	MtAuto = raw("margin-top", "auto")
-	Mx3    = css.MarginX(css.Length("var(--space-3)"))
+	Mx3    = css.MarginX(css.Length(tokens.Space3))
 	MxAuto = css.MarginX(css.Auto)
-	My2    = css.MarginY(css.Length("var(--space-2)"))
+	My2    = css.MarginY(css.Length(tokens.Space2))
 )
 
-// --- padding (canonical --space-* scale) --------------------------------------
+// --- padding (shared internal/tokens scale) -----------------------------------
 var (
-	P1    = raw("padding", "var(--space-1)")
-	P3    = raw("padding", "var(--space-3)")
-	P10px = raw("padding", "var(--space-3)")
-	Pb1   = raw("padding-bottom", "var(--space-1)")
-	Pb2   = raw("padding-bottom", "var(--space-2)")
-	Pr1   = raw("padding-right", "var(--space-1)")
-	Pr3   = raw("padding-right", "var(--space-3)")
-	Pt15  = raw("padding-top", "var(--space-2)")
-	Pt2   = raw("padding-top", "var(--space-2)")
-	Pt3   = raw("padding-top", "var(--space-3)")
-	Pt4   = raw("padding-top", "var(--space-4)")
-	Px1   = css.PaddingX(css.Length("var(--space-1)"))
-	Px15  = css.PaddingX(css.Length("var(--space-2)"))
-	Px2   = css.PaddingX(css.Length("var(--space-2)"))
-	Px3   = css.PaddingX(css.Length("var(--space-3)"))
-	Px35  = css.PaddingX(css.Length("var(--space-4)"))
-	Px5   = css.PaddingX(css.Length("var(--space-5)"))
-	Px6   = css.PaddingX(css.Length("var(--space-5)"))
-	Py05  = css.PaddingY(css.Length("var(--space-1)"))
-	Py1   = css.PaddingY(css.Length("var(--space-1)"))
-	Py15  = css.PaddingY(css.Length("var(--space-2)"))
-	Py2   = css.PaddingY(css.Length("var(--space-2)"))
-	Py25  = css.PaddingY(css.Length("var(--space-3)"))
+	P1    = raw("padding", tokens.Space1)
+	P3    = raw("padding", tokens.Space3)
+	P10px = raw("padding", tokens.Space3)
+	Pb1   = raw("padding-bottom", tokens.Space1)
+	Pb2   = raw("padding-bottom", tokens.Space2)
+	Pr1   = raw("padding-right", tokens.Space1)
+	Pr3   = raw("padding-right", tokens.Space3)
+	Pt15  = raw("padding-top", tokens.Space2)
+	Pt2   = raw("padding-top", tokens.Space2)
+	Pt3   = raw("padding-top", tokens.Space3)
+	Pt4   = raw("padding-top", tokens.Space4)
+	Px1   = css.PaddingX(css.Length(tokens.Space1))
+	Px15  = css.PaddingX(css.Length(tokens.Space2))
+	Px2   = css.PaddingX(css.Length(tokens.Space2))
+	Px3   = css.PaddingX(css.Length(tokens.Space3))
+	Px35  = css.PaddingX(css.Length(tokens.Space4))
+	Px5   = css.PaddingX(css.Length(tokens.Space5))
+	Px6   = css.PaddingX(css.Length(tokens.Space5))
+	Py05  = css.PaddingY(css.Length(tokens.Space1))
+	Py1   = css.PaddingY(css.Length(tokens.Space1))
+	Py15  = css.PaddingY(css.Length(tokens.Space2))
+	Py2   = css.PaddingY(css.Length(tokens.Space2))
+	Py25  = css.PaddingY(css.Length(tokens.Space3))
 )
 
 // --- sizing (w/h n×0.25rem; named fractions/keywords as Tailwind) -------------
@@ -193,18 +182,15 @@ var (
 	MaxWFull = raw("max-width", "100%")
 )
 
-// --- typography ---------------------------------------------------------------
-// Every font size, family, and weight reads CashFlux's canonical --font-* tokens
-// (defined in internal/styles/tokens_font.go). All sizes follow var(--ui-scale, 1).
+// --- typography (shared internal/tokens scale) --------------------------------
 var (
-	// Canonical font-size tokens (7 steps)
-	FontXS   = css.FontSize(css.Length("var(--font-size-xs)"))
-	FontSM   = css.FontSize(css.Length("var(--font-size-sm)"))
-	FontMD   = css.FontSize(css.Length("var(--font-size-md)"))
-	FontLG   = css.FontSize(css.Length("var(--font-size-lg)"))
-	FontXL   = css.FontSize(css.Length("var(--font-size-xl)"))
-	Font2XL  = css.FontSize(css.Length("var(--font-size-2xl)"))
-	FontHero = css.FontSize(css.Length("var(--font-size-hero)"))
+	FontXS   = css.FontSize(css.Length(tokens.FontSizeXS))
+	FontSM   = css.FontSize(css.Length(tokens.FontSizeSM))
+	FontMD   = css.FontSize(css.Length(tokens.FontSizeMD))
+	FontLG   = css.FontSize(css.Length(tokens.FontSizeLG))
+	FontXL   = css.FontSize(css.Length(tokens.FontSizeXL))
+	Font2XL  = css.FontSize(css.Length(tokens.FontSize2XL))
+	FontHero = css.FontSize(css.Length(tokens.FontSizeHero))
 
 	// Semantic font-size + line-height pairs
 	TextXs   = []css.Rule{FontXS, raw("line-height", "1rem")}
@@ -216,15 +202,15 @@ var (
 	TextRight  = raw("text-align", "right")
 
 	// Canonical font-family tokens (3)
-	FontSans    = raw("font-family", "var(--font-sans)")
-	FontSerif   = raw("font-family", "var(--font-serif)")
-	FontMono    = raw("font-family", "var(--font-mono)")
+	FontSans    = raw("font-family", tokens.FontSans)
+	FontSerif   = raw("font-family", tokens.FontSerif)
+	FontMono    = raw("font-family", tokens.FontMono)
 	FontDisplay = FontSerif
 
 	// Canonical font-weight tokens (3)
-	WeightRegular  = raw("font-weight", "var(--font-weight-regular)")
-	WeightMedium   = raw("font-weight", "var(--font-weight-medium)")
-	WeightSemibold = raw("font-weight", "var(--font-weight-semibold)")
+	WeightRegular  = raw("font-weight", tokens.FontWeightRegular)
+	WeightMedium   = raw("font-weight", tokens.FontWeightMedium)
+	WeightSemibold = raw("font-weight", tokens.FontWeightSemibold)
 	FontMedium     = WeightMedium
 	FontSemibold   = WeightSemibold
 
@@ -242,61 +228,49 @@ var (
 	LineClamp2 = []css.Rule{raw("display", "-webkit-box"), raw("-webkit-line-clamp", "2"), raw("-webkit-box-orient", "vertical"), raw("overflow", "hidden")}
 )
 
-// --- color (exact palette hex; theme-var migration is a follow-up) ------------
+// --- color (shared internal/tokens semantic palette) --------------------------
 var (
-	BgBase   = css.Bg(css.Color(cBase))
-	BgFg     = css.Bg(css.Color(cFg))
-	BgAccent = css.Bg(css.Color("var(--accent, #2e8b57)")) // brand-accent fill (e.g. the rail logo mark)
-	BgDown   = css.Bg(css.Color(cDown))
-	BgUp     = css.Bg(css.Color(cUp))
-	// Foreground text tokens follow the live theme: `var(--text…)` so they flip with
-	// data-theme (the hex fallback equals the dark default, so dark mode is unchanged).
-	// Hardcoding the dark hex made these vanish on white in light mode — e.g. the
-	// Insights "New chat"/"Edit prompt" pills (TextFg, contrast 1.04) and the breadcrumb
-	// parent crumb (TextDim, contrast 1.4). NB: only TEXT color follows the theme; BgFg
-	// (an intentional inverted surface) keeps the literal hex.
-	TextFg    = css.TextColor(css.Color("var(--text, " + cFg + ")"))
-	TextDim   = css.TextColor(css.Color("var(--text-dim, " + cDim + ")"))
-	TextFaint = css.TextColor(css.Color("var(--text-faint, " + cFaint + ")"))
-	// Semantic up/down TEXT follows the live theme so amounts stay legible in light
-	// mode: the literal dark-mode reds/greens (#d8716f/#54b884) measure ~1.8:1 on a
-	// white card (a negative "−$1,718.00" is barely readable). The theme engine emits
-	// readable light values (--down #b3322f, --up #1f8a52) and the dark values equal
-	// these literals exactly, so dark mode is byte-identical. BgDown/BgUp keep the
-	// literal hex (intentional fills, like BgFg).
-	TextDown   = css.TextColor(css.Color("var(--down, " + cDown + ")"))
-	TextUp     = css.TextColor(css.Color("var(--up, " + cUp + ")"))
-	TextWarn   = css.TextColor(css.Color(cWarn))
-	TextDanger = css.TextColor(css.Color("var(--danger, " + cDown + ")"))
+	BgBase     = css.Bg(css.Color(tokens.ColorBg))
+	BgFg       = css.Bg(css.Color(tokens.ColorText))
+	BgAccent   = css.Bg(css.Color(tokens.ColorAccent))
+	BgDown     = css.Bg(css.Color(tokens.ColorDown))
+	BgUp       = css.Bg(css.Color(tokens.ColorUp))
+	TextFg     = css.TextColor(css.Color(tokens.ColorText))
+	TextDim    = css.TextColor(css.Color(tokens.ColorTextDim))
+	TextFaint  = css.TextColor(css.Color(tokens.ColorTextFaint))
+	TextDown   = css.TextColor(css.Color(tokens.ColorDown))
+	TextUp     = css.TextColor(css.Color(tokens.ColorUp))
+	TextWarn   = css.TextColor(css.Color(tokens.ColorWarn))
+	TextDanger = css.TextColor(css.Color(tokens.ColorDanger))
 
-	// tinted backgrounds / borders (Tailwind color/opacity)
-	BgAmber10     = css.Bg(css.Color("rgb(251 191 36 / 0.1)"))
-	BorderAmber50 = raw("border-color", "rgb(251 191 36 / 0.5)")
-	BgSky10       = css.Bg(css.Color("rgb(14 165 233 / 0.1)"))
-	BgBlack04     = css.Bg(css.Color("rgb(0 0 0 / 0.04)"))
+	// tinted backgrounds / borders (theme-adaptive via color-mix)
+	BgAmber10     = css.Bg(css.Color("color-mix(in srgb, " + tokens.ColorWarn + " 12%, transparent)"))
+	BorderAmber50 = raw("border-color", "color-mix(in srgb, "+tokens.ColorWarn+" 50%, transparent)")
+	BgSky10       = css.Bg(css.Color("color-mix(in srgb, " + tokens.ColorBrand + " 12%, transparent)"))
+	BgBlack04     = css.Bg(css.Color(tokens.ColorTintSubtle))
 
-	HoverBgHover = css.Hover(css.Bg(css.Color(cHover)))
-	HoverTextFg  = css.Hover(css.TextColor(css.Color("var(--text, " + cFg + ")")))
+	HoverBgHover = css.Hover(css.Bg(css.Color(tokens.ColorHover)))
+	HoverTextFg  = css.Hover(css.TextColor(css.Color(tokens.ColorText)))
 )
 
-// --- border & radius (canonical --border-* and --radius-* tokens) -------------
+// --- border & radius (shared internal/tokens) ---------------------------------
 var (
 	Border         = []css.Rule{raw("border-width", "1px"), raw("border-style", "solid")}
 	BorderB        = []css.Rule{raw("border-bottom-width", "1px"), raw("border-bottom-style", "solid")}
 	BorderT        = []css.Rule{raw("border-top-width", "1px"), raw("border-top-style", "solid")}
-	BorderHairline = raw("border", "var(--border-hairline)")
-	BorderSubtle   = raw("border", "var(--border-subtle-line)")
-	BorderStrong   = raw("border", "var(--border-strong-line)")
-	BorderDashed   = raw("border", "var(--border-dashed)")
+	BorderHairline = raw("border", tokens.BorderHairline)
+	BorderSubtle   = raw("border", tokens.BorderSubtle)
+	BorderStrong   = raw("border", tokens.BorderStrong)
+	BorderDashed   = raw("border", tokens.BorderDashed)
 
-	BorderLine   = raw("border-color", cLine)
-	BorderLine70 = raw("border-color", "rgb(35 35 37 / 0.7)")
+	BorderLine   = raw("border-color", tokens.ColorBorder)
+	BorderLine70 = raw("border-color", tokens.ColorBorderSubtle)
 
-	Radius0     = raw("border-radius", "var(--radius-0)")
-	RadiusSM    = raw("border-radius", "var(--radius-sm)")
-	RadiusMD    = raw("border-radius", "var(--radius-md)")
-	RadiusLG    = raw("border-radius", "var(--radius-lg)")
-	RadiusPill  = raw("border-radius", "var(--radius-pill)")
+	Radius0     = raw("border-radius", tokens.Radius0)
+	RadiusSM    = raw("border-radius", tokens.RadiusSM)
+	RadiusMD    = raw("border-radius", tokens.RadiusMD)
+	RadiusLG    = raw("border-radius", tokens.RadiusLG)
+	RadiusPill  = raw("border-radius", tokens.RadiusPill)
 	Rounded     = RadiusSM
 	Rounded4    = RadiusSM
 	RoundedXl   = RadiusLG
@@ -304,16 +278,18 @@ var (
 	RoundedFull = RadiusPill
 )
 
-// --- effects ------------------------------------------------------------------
+// --- effects & motion (shared internal/tokens) --------------------------------
 var (
-	ShadowLg  = raw("box-shadow", "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)")
+	ShadowSM  = raw("box-shadow", tokens.ShadowSM)
+	ShadowMD  = raw("box-shadow", tokens.ShadowMD)
+	ShadowLg  = raw("box-shadow", tokens.ShadowMD)
 	Opacity0  = css.OpacityNum(css.Num(0))
 	Opacity60 = css.OpacityNum(css.Num(0.6))
 
 	HoverOpacity100             = css.Hover(css.OpacityNum(css.Num(1)))
 	GroupHoverOpacity100        = css.DefineVariant(".group:hover &")(css.OpacityNum(css.Num(1)))
 	GroupFocusWithinOpacity100  = css.DefineVariant(".group:focus-within &")(css.OpacityNum(css.Num(1)))
-	MotionSafeTransitionOpacity = css.Media(css.RawMedia("(prefers-reduced-motion: no-preference)"), raw("transition-property", "opacity"), raw("transition-duration", "150ms"))
+	MotionSafeTransitionOpacity = css.Media(css.RawMedia("(prefers-reduced-motion: no-preference)"), raw("transition-property", "opacity"), raw("transition-duration", tokens.MotionFast))
 )
 
 // --- misc ---------------------------------------------------------------------

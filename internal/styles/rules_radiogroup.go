@@ -20,7 +20,7 @@ func registerRadioGroup() {
 		border("1px solid color-mix(in srgb, var(--accent) 55%, var(--border))"),
 		zIndex("0"), pointerEvents("none"),
 		prop("transform", "translateX(calc(var(--radio-index, 0) * 100%))"),
-		prop("transition", "transform 280ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 180ms ease"),
+		prop("transition", "transform var(--motion-slow) cubic-bezier(0.2, 0.7, 0.2, 1), opacity var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".radio-group.is-empty .radio-indicator",
 		opacity("0"),
@@ -32,7 +32,7 @@ func registerRadioGroup() {
 		border("1px solid transparent"), borderRadius("var(--radius-md)"),
 		background("transparent"), color("var(--text-dim)"),
 		fontSize("var(--font-size-md)"), fontWeight("var(--font-weight-medium)"), lineHeight("1"), cursor("pointer"), whiteSpace("nowrap"),
-		prop("transition", "color 220ms ease, background-color 180ms ease, border-color 180ms ease, transform 120ms ease"),
+		prop("transition", "color var(--motion-base) var(--ease-standard), background-color var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".radio-option:hover:not(.is-checked):not(.is-disabled)",
 		background("var(--bg-elev)"), borderColor("var(--border)"), color("var(--text)"),

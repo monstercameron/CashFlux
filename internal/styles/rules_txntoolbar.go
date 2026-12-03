@@ -20,7 +20,7 @@ func registerTxnToolbar() {
 		background("var(--bg-card)"),
 		color("var(--text)"),
 		cursor("pointer"),
-		transition("background .15s ease, border-color .15s ease, color .15s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".tbar-btn:hover",
 		background("var(--hover)"),
@@ -127,7 +127,7 @@ func registerTxnToolbar() {
 		whiteSpace("nowrap"),
 		pointerEvents("none"),
 		opacity("0"),
-		transition("opacity .12s ease, transform .12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 		zIndex("var(--z-popover)"),
 		boxShadow("0 4px 12px rgba(0,0,0,.25)"),
 	)
@@ -292,7 +292,7 @@ func registerTxnToolbar() {
 		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
-		transition("background .12s ease, border-color .12s ease, color .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".filter-pill:hover",
 		borderColor("var(--text-dim)"),

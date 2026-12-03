@@ -35,7 +35,7 @@ func registerNotifAsst() {
 		prop("color", "var(--text)"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("white-space", "nowrap"),
-		prop("transition", "border-color .12s ease, background .12s ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".notif-primary:hover",
 		prop("border-color", "var(--text-dim)"),

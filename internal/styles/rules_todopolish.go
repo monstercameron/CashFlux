@@ -35,7 +35,7 @@ func registerTodoPolish() {
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--accent)"),
-		transition("width var(--reveal-duration) var(--reveal-ease)"),
+		transition("width var(--reveal-duration) var(--reveal-var(--ease-standard))"),
 	)
 
 	// --- Command strip card (quick lens + search + filters + views/tools) ----
@@ -212,7 +212,7 @@ func registerTodoPolish() {
 	rule(".todo-suggest-caret",
 		color("var(--text-dim)"),
 		flexShrink("0"),
-		transition("transform var(--reveal-duration) var(--reveal-ease)"),
+		transition("transform var(--reveal-duration) var(--reveal-var(--ease-standard))"),
 	)
 	rule(".todo-suggest-head[aria-expanded=\"true\"] .todo-suggest-caret",
 		transform("rotate(90deg)"),
@@ -261,7 +261,7 @@ func registerTodoPolish() {
 		prop("overscroll-behavior", "contain"),
 	)
 	rule(".tc-write.p-high",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 	)
 	rule(".tc-edit-bar",
 		display("flex"),

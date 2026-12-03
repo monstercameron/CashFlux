@@ -77,8 +77,8 @@ func registerGoalsSurface() {
 		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 55%, transparent)"),
-		boxShadow("inset 4px 0 0 var(--accent)"),
-		transition("border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease"),
+		boxShadow("var(--rail-accent)"),
+		transition("border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".bento-goals .goal-card:hover",
 		borderColor("color-mix(in srgb, var(--accent) 30%, var(--border))"),
@@ -186,7 +186,7 @@ func registerGoalsSurface() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
-		transition("border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".goal-plan-toggle:hover",
 		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -295,7 +295,7 @@ func registerGoalsSurface() {
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--accent)"),
-		transition("width 0.25s ease"),
+		transition("width var(--motion-slow) var(--ease-standard)"),
 	)
 	rule(".ea-bar-fill.is-over",
 		background("var(--danger)"),
@@ -328,7 +328,7 @@ func registerGoalsSurface() {
 		font("inherit"),
 		fontSize("var(--font-size-sm)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".goal-tmpl-chip:hover",
 		borderColor("var(--accent)"),
@@ -367,7 +367,7 @@ func registerGoalsSurface() {
 		font("inherit"),
 		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".ea-start-chip:hover",
 		borderColor("var(--accent)"),
@@ -442,7 +442,7 @@ func registerGoalsSurface() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".goal-quickfund-btn:hover",
 		borderColor("var(--accent)"),
@@ -492,7 +492,7 @@ func registerGoalsSurface() {
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--accent)"),
-		transition("width 0.25s ease"),
+		transition("width var(--motion-slow) var(--ease-standard)"),
 	)
 	// Per-goal coverage bar in each goal's earmark block header, beside the % chip.
 	rule(".ea-cover",
@@ -513,7 +513,7 @@ func registerGoalsSurface() {
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--accent)"),
-		transition("width 0.25s ease"),
+		transition("width var(--motion-slow) var(--ease-standard)"),
 	)
 
 	// "Earmarks by goal": each goal's account rows are NESTED under its header, not flush

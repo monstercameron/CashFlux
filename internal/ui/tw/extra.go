@@ -2,7 +2,10 @@
 
 package tw
 
-import "github.com/monstercameron/GoWebComponents/v8/css"
+import (
+	"github.com/monstercameron/CashFlux/internal/tokens"
+	"github.com/monstercameron/GoWebComponents/v8/css"
+)
 
 // ColorClass maps a color-token name (the old "text-up"/"bg-warn"/… utility class
 // strings that are computed dynamically into tones) to a styled class. It returns
@@ -66,23 +69,20 @@ func Fold(parts ...any) string {
 // class strings — rail nav items, dropdown menus, KPI tiles, chips, the progress
 // bar. Same exact-value contract as tw.go.
 var (
-	// background palette tokens
-	BgDim  = css.Bg(css.Color(cDim))
-	BgLine = css.Bg(css.Color(cLine))
-	// BgTrack is the unfilled-track background for meters/progress bars. Unlike
-	// BgLine (a fixed dark hairline), it follows the theme via --bg-elev so a
-	// meter track isn't a solid black bar on a white page in light mode.
-	BgTrack = css.Bg(css.Color("var(--bg-elev, " + cLine + ")"))
-	BgWarn  = css.Bg(css.Color(cWarn))
-	BgHover = css.Bg(css.Color(cHover))
-	BgHex1c = css.Bg(css.Color("#1c1c1e")) // bg-[#1c1c1e] (active nav row)
+	// background palette tokens (shared internal/tokens)
+	BgDim   = css.Bg(css.Color(tokens.ColorTextDim))
+	BgLine  = css.Bg(css.Color(tokens.ColorBorder))
+	BgTrack = css.Bg(css.Color(tokens.ColorBgElev))
+	BgWarn  = css.Bg(css.Color(tokens.ColorWarn))
+	BgHover = css.Bg(css.Color(tokens.ColorHover))
+	BgHex1c = css.Bg(css.Color(tokens.ColorHover))
 
-	// tinted backgrounds / borders
-	BgSky15        = css.Bg(css.Color("rgb(14 165 233 / 0.15)"))
-	BgUp15         = css.Bg(css.Color("rgb(84 184 132 / 0.15)")) // faint green tint for "Free" pills (pairs with TextUp; solid BgUp made green-on-green text invisible)
-	BorderSky40    = raw("border-color", "rgb(14 165 233 / 0.4)")
-	BorderBlack10  = raw("border-color", "rgb(0 0 0 / 0.1)")
-	HoverBgBlack03 = css.Hover(css.Bg(css.Color("rgb(0 0 0 / 0.03)")))
+	// tinted backgrounds / borders (theme-adaptive via color-mix)
+	BgSky15        = css.Bg(css.Color("color-mix(in srgb, " + tokens.ColorBrand + " 15%, transparent)"))
+	BgUp15         = css.Bg(css.Color("color-mix(in srgb, " + tokens.ColorUp + " 15%, transparent)"))
+	BorderSky40    = raw("border-color", "color-mix(in srgb, "+tokens.ColorBrand+" 40%, transparent)")
+	BorderBlack10  = raw("border-color", tokens.ColorBorderSubtle)
+	HoverBgBlack03 = css.Hover(css.Bg(css.Color(tokens.ColorTintSubtle)))
 
 	// sizing
 	MinH0  = raw("min-height", "0")

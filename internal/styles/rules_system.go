@@ -120,7 +120,7 @@ func registerSystemSurface() {
 		prop("font-size", "var(--font-size-xs)"),
 		prop("color", "var(--text-faint)"),
 		prop("text-decoration", "none"),
-		prop("transition", "color 120ms ease"),
+		prop("transition", "color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".rail-foot-about:hover",
 		prop("color", "var(--text)"),
@@ -153,7 +153,7 @@ func registerSystemSurface() {
 		prop("background", "transparent"),
 		prop("cursor", "pointer"),
 		prop("text-align", "left"),
-		prop("transition", "background 0.14s ease"),
+		prop("transition", "background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".ws-switch-trigger:hover", prop("background", "var(--hover)"))
 	rule(".ws-switch-trigger[aria-expanded=\"true\"]", prop("background", "var(--hover)"))
@@ -181,7 +181,7 @@ func registerSystemSurface() {
 		prop("height", "1rem"),
 		prop("color", "var(--text-faint)"),
 		prop("opacity", "0"),
-		prop("transition", "opacity 0.14s ease"),
+		prop("transition", "opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".ws-switch-trigger:hover .ws-switch-chev, .ws-switch-trigger:focus-visible .ws-switch-chev, .ws-switch-trigger[aria-expanded=\"true\"] .ws-switch-chev",
 		prop("opacity", "1"),

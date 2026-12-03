@@ -43,7 +43,7 @@ func registerVSweep() {
 	// unconditionally on touch, where there is no hover to reveal it on.
 	rule(".sub-row .sub-actions .btn-reveal",
 		opacity("0"),
-		transition("opacity var(--motion-quick, 120ms) ease"),
+		transition("opacity var(--motion-quick, var(--motion-fast)) var(--ease-standard)"),
 	)
 	rule(".sub-row:hover .sub-actions .btn-reveal, .sub-row:focus-within .sub-actions .btn-reveal",
 		opacity("1"),
@@ -443,7 +443,7 @@ func registerVSweep() {
 		cursor("pointer"),
 		color("var(--text-faint)"),
 		listStyle("none"),
-		transition("color var(--reveal-duration) var(--reveal-ease)"),
+		transition("color var(--reveal-duration) var(--reveal-var(--ease-standard))"),
 	)
 	rule(".notif-why-sum::-webkit-details-marker",
 		display("none"),
@@ -452,7 +452,7 @@ func registerVSweep() {
 		content("\"▸\""),
 		display("inline-block"),
 		fontSize("var(--font-size-xs)"),
-		transition("transform var(--reveal-duration) var(--reveal-ease)"),
+		transition("transform var(--reveal-duration) var(--reveal-var(--ease-standard))"),
 	)
 	rule(".notif-why[open] .notif-why-sum::before",
 		transform("rotate(90deg)"),

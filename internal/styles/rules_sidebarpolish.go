@@ -37,7 +37,7 @@ func registerSidebarPolish() {
 		borderRadius("var(--radius-lg)"),
 		border(hair),
 		background("color-mix(in srgb, var(--bg-elev) 65%, transparent)"),
-		transition("background-color 0.14s ease, border-color 0.14s ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .ws-switch-trigger:hover, aside.rail .ws-switch-trigger[aria-expanded=\"true\"]",
 		background("var(--bg-elev)"),
@@ -54,7 +54,7 @@ func registerSidebarPolish() {
 	)
 	rule("aside.rail .ws-switch-chev",
 		opacity("0.55"),
-		transition("opacity 0.14s ease, transform 0.14s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .ws-switch-trigger:hover .ws-switch-chev, aside.rail .ws-switch-trigger[aria-expanded=\"true\"] .ws-switch-chev",
 		opacity("1"),
@@ -68,7 +68,7 @@ func registerSidebarPolish() {
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-medium)"),
 		fontVariantNumeric("tabular-nums"),
-		transition("background-color 0.14s ease, border-color 0.14s ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .sync-chip.sync-warn",
 		background("color-mix(in srgb, var(--warn) 10%, var(--bg))"),
@@ -95,7 +95,7 @@ func registerSidebarPolish() {
 		border(hair),
 		background("color-mix(in srgb, var(--bg) 68%, var(--bg-elev))"),
 		fontSize("var(--font-size-sm)"),
-		transition("background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .railsearch:hover .railsearch-input",
 		borderColor("color-mix(in srgb, var(--text-dim) 32%, var(--border))"),
@@ -130,7 +130,7 @@ func registerSidebarPolish() {
 	rule("aside.rail .nav-row",
 		borderRadius("var(--radius-lg)"),
 		paddingRight("var(--space-1)"),
-		transition("background-color 0.14s ease, box-shadow 0.14s ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .nav-row:hover",
 		background("var(--hover)"),
@@ -147,7 +147,7 @@ func registerSidebarPolish() {
 		background("transparent"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
-		transition("color 0.14s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .nav-row:hover > a.nv",
 		background("transparent"),
@@ -169,7 +169,7 @@ func registerSidebarPolish() {
 		background("transparent"),
 		borderColor("transparent"),
 		opacity("0.45"),
-		transition("opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .nav-row:hover .nav-alt-hint, aside.rail .nav-row:has(> a.active) .nav-alt-hint",
 		opacity("0.88"),
@@ -184,7 +184,7 @@ func registerSidebarPolish() {
 		overflow("hidden"),
 		padding("0"),
 		opacity("0"),
-		transition("width 0.14s ease, opacity 0.14s ease, color 0.14s ease"),
+		transition("width var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .rail-pinned .nav-row:hover .nav-pin, aside.rail .rail-pinned .nav-row:focus-within .nav-pin",
 		width("1.5rem"),
@@ -198,7 +198,7 @@ func registerSidebarPolish() {
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--text-dim)"),
-		transition("background-color 0.14s ease, color 0.14s ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail button.rail-subhead.rail-section:hover",
 		background("var(--hover)"),
@@ -217,7 +217,7 @@ func registerSidebarPolish() {
 		overflow("hidden"),
 		opacity("0"),
 		borderRadius("var(--radius-sm)"),
-		transition("width 0.14s ease, opacity 0.14s ease, color 0.14s ease"),
+		transition("width var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .nav-row:hover .cp-row-more, aside.rail .nav-row:focus-within .cp-row-more, aside.rail .cp-row-more[aria-expanded=\"true\"]",
 		width("1.65rem"),
@@ -231,7 +231,7 @@ func registerSidebarPolish() {
 		borderRadius("var(--radius-lg)"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
-		transition("background-color 0.14s ease, color 0.14s ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .cp-new-page:hover",
 		background("var(--hover)"),
@@ -251,7 +251,7 @@ func registerSidebarPolish() {
 		borderRadius("var(--radius-md)"),
 		border("1px solid transparent"),
 		color("var(--text-dim)"),
-		transition("background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease"),
+		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("aside.rail .rail-collapse-btn:hover",
 		background("var(--hover)"),

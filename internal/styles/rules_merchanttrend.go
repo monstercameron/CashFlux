@@ -26,7 +26,7 @@ func registerMerchantTrendSurface() {
 		background("transparent"),
 		color("color-mix(in srgb, var(--text) 55%, transparent)"),
 		cursor("pointer"),
-		transition("color 0.12s ease, background 0.12s ease, border-color 0.12s ease"),
+		transition("color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".mtrend-chip:hover, .mtrend-chip[aria-expanded=\"true\"]",
 		color("var(--accent)"),

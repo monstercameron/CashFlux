@@ -308,7 +308,7 @@ func registerTxnAudit() {
 	// clearing it can never cancel a sort that is genuinely still in flight.
 	rule(".data-table.is-search-stale tbody, .data-table[aria-busy=\"true\"] tbody",
 		opacity(".55"),
-		transition("opacity .12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard)"),
 		// C625: dimming said "these rows are stale" and then let you click one
 		// anyway. The window is sub-second, which is exactly long enough for the
 		// fast click the report describes — reading the old order, clicking the row

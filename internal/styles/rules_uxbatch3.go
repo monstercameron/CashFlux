@@ -63,7 +63,7 @@ func registerUxbatch3() {
 		left("0"),
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
-		transition("width 0.25s ease"),
+		transition("width var(--motion-slow) var(--ease-standard)"),
 	)
 	rule(".hlt-meter-fill.is-good",
 		background("var(--up, #54b884)"),

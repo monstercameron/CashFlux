@@ -54,7 +54,7 @@ func registerIncomeAllocation() {
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--text-dim)"),
-		transition("width var(--wonder-dur) var(--wonder-ease-out)"),
+		transition("width var(--wonder-dur) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".budget-zbb-note",
 		marginTop("var(--space-2)"),
@@ -459,7 +459,7 @@ func registerGoalGlyph() {
 		background("none"),
 		color("var(--text-faint)"),
 		cursor("pointer"),
-		transition("color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
+		transition("color var(--motion-fast) var(--var(--ease-standard)-standard), background var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".budget-goalglyph:hover, .budget-goalglyph.is-open",
 		color("var(--accent)"),

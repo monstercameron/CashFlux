@@ -157,7 +157,7 @@ func registerReportsAnnual() {
 		textDecoration("none"),
 		fontSize("var(--font-size-xs)"),
 		whiteSpace("nowrap"),
-		transition("background 0.12s ease, color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".rpta-idx-item:hover",
 		background("var(--hover)"),
@@ -369,7 +369,7 @@ func registerReportsAnnual() {
 	)
 	rule(".rpta-flow-link",
 		prop("fill-opacity", "0.42"),
-		transition("fill-opacity 0.15s ease"),
+		transition("fill-opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".rpta-flow-link:hover",
 		prop("fill-opacity", "0.74"),
@@ -591,7 +591,7 @@ func registerReportsAnnual() {
 		fontFamily("inherit"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
-		transition("background 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".rpta-ask:hover",
 		background("color-mix(in srgb, var(--accent) 18%, transparent)"),

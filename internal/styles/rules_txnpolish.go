@@ -61,23 +61,23 @@ func registerTxnPolish() {
 		borderRadius("var(--radius-lg)"),
 		border("var(--border-hairline)"),
 		background("var(--bg-card)"),
-		boxShadow("inset 4px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".txn-hero.txn-hero-positive",
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--up) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".txn-hero.txn-hero-attention",
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--warn) 6%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".txn-hero.txn-hero-negative",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--danger) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".txn-hero.txn-hero-neutral",
-		boxShadow("inset 4px 0 0 var(--border)"),
+		boxShadow("var(--rail-muted)"),
 	)
 
 	rule(".txn-hero-top",
@@ -176,7 +176,7 @@ func registerTxnPolish() {
 		border(hair),
 		background("color-mix(in srgb, var(--bg-elev) 72%, var(--bg-card))"),
 		textAlign("left"),
-		transition("border-color 0.16s ease, background 0.16s ease, transform 0.16s ease"),
+		transition("border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard)"),
 	)
 	rule("button.txn-kpi-card",
 		cursor("pointer"),
@@ -300,7 +300,7 @@ func registerTxnPolish() {
 	rule(".bento-ledger .txn-bulkbar-card, .bento-ledger .txn-bulk-bar",
 		position("sticky"),
 		top("0.5rem"),
-		zIndex("18"),
+		zIndex("var(--z-sticky)"),
 		display("flex"),
 		alignItems("center"),
 		justifyContent("space-between"),
@@ -345,7 +345,7 @@ func registerTxnPolish() {
 	)
 	rule(".bento-ledger .txn-table tbody tr",
 		borderBottom(hair),
-		transition("background 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bento-ledger .txn-table tbody tr:hover",
 		background("color-mix(in srgb, var(--accent) 5%, var(--bg-card))"),

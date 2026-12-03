@@ -171,7 +171,7 @@ func registerWorkflowsSurface() {
 		prop("height", "9px"),
 		prop("border-radius", "var(--radius-pill)"),
 		prop("background", "var(--accent)"),
-		prop("box-shadow", "0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent)"),
+		prop("box-shadow", "var(--shadow-focus)"),
 	)
 	rule(".wf-row.is-off .wf-dot",
 		prop("background", "none"),

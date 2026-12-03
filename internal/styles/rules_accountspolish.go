@@ -60,23 +60,23 @@ func registerAccountsPolish() {
 		borderRadius("var(--radius-lg)"),
 		border("var(--border-hairline)"),
 		background("var(--bg-card)"),
-		boxShadow("inset 4px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".bento-accounts .acct-hero.acct-hero-positive",
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--up) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".bento-accounts .acct-hero.acct-hero-attention",
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--warn) 6%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".bento-accounts .acct-hero.acct-hero-negative",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--danger) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".bento-accounts .acct-hero.acct-hero-neutral",
-		boxShadow("inset 4px 0 0 var(--border)"),
+		boxShadow("var(--rail-muted)"),
 	)
 
 	rule(".acct-hero-top",
@@ -146,7 +146,7 @@ func registerAccountsPolish() {
 	rule(".acct-mix-seg",
 		height("100%"),
 		minWidth("4px"),
-		transition("width var(--motion-data) var(--ease-standard)"),
+		transition("width var(--motion-data) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".acct-mix-seg.is-available, .acct-liq-dot.is-available",
 		background("var(--up)"),
@@ -312,7 +312,7 @@ func registerAccountsPolish() {
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		textDecoration("none"),
-		transition("background 0.12s ease, color 0.12s ease, border-color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bento-accounts .contra-row .btn-link:hover",
 		color("var(--text)"),
@@ -393,7 +393,7 @@ func registerAccountsPolish() {
 		borderRadius("var(--radius-lg)"),
 		border("var(--border-hairline)"),
 		background("color-mix(in srgb, var(--bg-elev) 72%, var(--bg-card))"),
-		boxShadow("inset 3px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		overflow("visible"),
 		transition("var(--card-transition)"),
 	)
@@ -415,19 +415,19 @@ func registerAccountsPolish() {
 		boxShadow("inset 3px 0 0 color-mix(in srgb, var(--text-dim) 70%, transparent)"),
 	)
 	rule(".bento-accounts .acct-row.acct-entity.is-bill",
-		boxShadow("inset 3px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("color-mix(in srgb, var(--warn) 4%, var(--bg-elev))"),
 	)
 	rule(".bento-accounts .acct-row.acct-entity.is-revolving",
-		boxShadow("inset 3px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("color-mix(in srgb, var(--warn) 3%, var(--bg-elev))"),
 	)
 	rule(".bento-accounts .acct-row.acct-entity.is-revolving-high",
-		boxShadow("inset 3px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("color-mix(in srgb, var(--danger) 5%, var(--bg-elev))"),
 	)
 	rule(".bento-accounts .acct-row.acct-entity.is-loan",
-		boxShadow("inset 3px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("color-mix(in srgb, var(--danger) 4%, var(--bg-elev))"),
 	)
 	rule(".bento-accounts .acct-row.acct-entity.acct-row-inst",
@@ -626,7 +626,7 @@ func registerAccountsPolish() {
 		textDecoration("underline"),
 		prop("text-decoration-color", "color-mix(in srgb, currentColor 32%, transparent)"),
 		textUnderlineOffset("4px"),
-		transition("background 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bento-accounts .acct-row-figure:hover",
 		background("color-mix(in srgb, var(--accent) 12%, transparent)"),

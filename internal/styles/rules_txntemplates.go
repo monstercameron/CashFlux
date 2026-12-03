@@ -52,7 +52,7 @@ func registerTxnTemplatesSurface() {
 		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
-		transition("border-color 0.14s ease, background 0.14s ease, color 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txt-chip:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -94,7 +94,7 @@ func registerTxnTemplatesSurface() {
 		lineHeight("1"),
 		cursor("pointer"),
 		opacity("0"),
-		transition("opacity 0.12s ease, background 0.12s ease, color 0.12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txt-chip-wrap:hover .txt-chip-del, .txt-chip-wrap:focus-within .txt-chip-del",
 		opacity("1"),
@@ -119,7 +119,7 @@ func registerTxnTemplatesSurface() {
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
-		transition("border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txt-save-btn:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 45%, var(--border))"),

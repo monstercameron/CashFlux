@@ -143,7 +143,7 @@ func registerBudgetRefine() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
-		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
+		transition("background-color var(--motion-fast) var(--var(--ease-standard)-standard), border-color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".budget-hero-attn:hover",
 		background("color-mix(in srgb, var(--warn, #d97706) 15%, transparent)"),

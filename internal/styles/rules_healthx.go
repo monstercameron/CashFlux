@@ -144,7 +144,7 @@ func registerHealthAnalysis() {
 	// The chevron drifts right on hover to signal the row drills in.
 	rule(".hlt-creep-chev",
 		prop("margin-left", "var(--space-1)"),
-		transition("transform 0.16s ease"),
+		transition("transform var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".hlt-creep-row:hover .hlt-creep-chev, .hlt-step-row:hover svg",
 		transform("translateX(2px)"),

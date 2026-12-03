@@ -72,7 +72,7 @@ func registerMobileShell() {
 		color("#fff"),
 		boxShadow("0 4px 14px rgba(0, 0, 0, 0.35)"),
 		cursor("pointer"),
-		zIndex("21"),
+		zIndex("var(--z-sticky)"),
 	)
 
 	// ── More bottom sheet + backdrop ─────────────────────────────────────────
@@ -84,7 +84,7 @@ func registerMobileShell() {
 		position("fixed"),
 		inset("0"),
 		background("rgba(0, 0, 0, 0.45)"),
-		zIndex("22"),
+		zIndex("var(--z-sticky)"),
 	)
 	ruleMedia("(max-width: 640px)", ".mobile-more-sheet",
 		display("flex"),
@@ -99,7 +99,7 @@ func registerMobileShell() {
 		padding("var(--space-2) 0 var(--space-3)"),
 		maxHeight("60vh"),
 		overflowY("auto"),
-		zIndex("23"),
+		zIndex("var(--z-sticky)"),
 		boxShadow("0 -8px 24px rgba(0, 0, 0, 0.35)"),
 	)
 	ruleMedia("(max-width: 640px)", ".mobile-sheet-item",

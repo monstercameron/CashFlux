@@ -28,7 +28,7 @@ func registerRailPin() {
 		color("var(--text-faint)"),
 		cursor("pointer"),
 		opacity("0"),
-		transition("opacity var(--motion-micro) var(--ease-exit), color var(--motion-micro) var(--ease-exit)"),
+		transition("opacity var(--motion-micro) var(--var(--ease-standard)-exit), color var(--motion-micro) var(--var(--ease-standard)-exit)"),
 	)
 	rule(".nav-row:hover .nav-pin, .nav-row:focus-within .nav-pin, .nav-pin:focus-visible",
 		opacity("1"),

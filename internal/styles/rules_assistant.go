@@ -125,11 +125,11 @@ func registerAssistantSurface() {
 		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("padding", "var(--space-2) var(--space-2) var(--space-2) var(--space-4)"),
-		prop("transition", "border-color 140ms ease, box-shadow 140ms ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".asst-composer:focus-within",
 		prop("border-color", "color-mix(in srgb, var(--accent) 55%, var(--border))"),
-		prop("box-shadow", "0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent)"),
+		prop("box-shadow", "var(--shadow-focus)"),
 	)
 	rule(".asst-composer .field",
 		prop("background", "transparent"),
@@ -190,7 +190,7 @@ func registerAssistantSurface() {
 		prop("background", "transparent"),
 		prop("color", "var(--text-faint)"),
 		prop("cursor", "pointer"),
-		prop("transition", "background 120ms ease, color 120ms ease"),
+		prop("transition", "background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".asst-ctx-x:hover",
 		prop("background", "color-mix(in srgb, var(--accent) 22%, transparent)"),
@@ -217,7 +217,7 @@ func registerAssistantSurface() {
 		prop("background", "var(--bg-elev)"),
 		prop("border", "var(--border-hairline)"),
 		prop("cursor", "pointer"),
-		prop("transition", "border-color 120ms ease, background 120ms ease, box-shadow 120ms ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".asst-remedy:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 55%, var(--border))"),
@@ -369,7 +369,7 @@ func registerAssistantSurface() {
 		prop("background", "var(--accent)"),
 		prop("color", "var(--primary-button-ink)"),
 		prop("cursor", "pointer"),
-		prop("transition", "transform 120ms ease, filter 120ms ease"),
+		prop("transition", "transform var(--motion-fast) var(--ease-standard), filter var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".chat-send:hover",
 		prop("filter", "brightness(1.1)"),
@@ -402,7 +402,7 @@ func registerAssistantSurface() {
 		prop("padding", "var(--space-3) var(--space-4)"),
 		prop("background", "var(--bg-elev)"),
 		prop("text-align", "left"),
-		prop("transition", "border-color 130ms ease, transform 130ms ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".chip-suggest:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 50%, var(--border))"),
@@ -607,7 +607,7 @@ func registerAssistantSurface() {
 		prop("background-repeat", "no-repeat"),
 		prop("background-position", "right 0.6rem center"),
 		prop("background-size", "0.72rem"),
-		prop("transition", "border-color 120ms ease, box-shadow 120ms ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".ask-controls select.ask-ctrl-sel:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -753,7 +753,7 @@ func registerAssistantSurface() {
 		prop("background", "var(--bg-elev)"),
 		prop("color", "var(--text-dim)"),
 		prop("cursor", "pointer"),
-		prop("transition", "border-color 0.12s ease, color 0.12s ease, background 0.12s ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".insight-row-btn:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 45%, var(--border))"),

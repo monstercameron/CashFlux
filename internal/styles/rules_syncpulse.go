@@ -31,7 +31,7 @@ func registerSyncPulse() {
 		borderRadius("var(--radius-sm)"),
 		// Colour only — never size or position. A status indicator that reflows the
 		// top bar makes every sync a small distraction.
-		transition("color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard)"),
+		transition("color var(--motion-fast) var(--var(--ease-standard)-standard), opacity var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".sync-pulse:hover",
 		color("var(--text)"),

@@ -27,7 +27,7 @@ func registerDpLinks() {
 			color("var(--text-dim)"),
 			textDecoration("none"),
 			background("linear-gradient(currentColor, currentColor) no-repeat 0 100% / 0% 1px"),
-			transition("background-size var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
+			transition("background-size var(--motion-fast) var(--var(--ease-standard)-standard), color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 		)
 		rule(sel+":hover", color("var(--text)"), prop("background-size", "100% 1px"))
 	}

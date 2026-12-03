@@ -57,14 +57,14 @@ func registerR4Surface() {
 		prop("text-decoration", "underline"),
 		prop("text-decoration-color", "color-mix(in srgb, var(--accent) 40%, transparent)"),
 		prop("text-underline-offset", "2px"),
-		transition("color .12s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".budget-drivers-toggle:hover",
 		color("var(--accent)"),
 		prop("text-decoration-color", "var(--accent)"),
 	)
 	rule(".budget-drivers-chev",
-		transition("transform .15s ease"),
+		transition("transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".budget-drivers-toggle[aria-expanded=\"true\"] .budget-drivers-chev",
 		transform("rotate(180deg)"),
@@ -89,7 +89,7 @@ func registerR4Surface() {
 		borderRadius("var(--radius-md)"),
 		background("transparent"),
 		color("var(--text)"),
-		transition("background .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".budget-driver-row:hover",
 		background("color-mix(in srgb, var(--text) 6%, transparent)"),
@@ -174,7 +174,7 @@ func registerR4Surface() {
 		fontWeight("var(--font-weight-semibold)"),
 		border("var(--border-hairline)"),
 		background("transparent"),
-		transition("border-color .12s ease, background .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bill-fit-ok",
 		color("var(--text-dim)"),

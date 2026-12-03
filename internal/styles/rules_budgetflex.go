@@ -123,7 +123,7 @@ func registerBudgetFlexSurface() {
 	rule(".bflex-meter-fill",
 		height("100%"),
 		borderRadius("var(--radius)"),
-		transition("width var(--wonder-dur-slow, 300ms) var(--wonder-ease-out)"),
+		transition("width var(--wonder-dur-slow, var(--motion-slow)) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".bflex-meter-fill.is-empty", background("transparent"))
 	rule(".bflex-meter-fill.is-ok",

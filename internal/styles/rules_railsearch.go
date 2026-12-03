@@ -23,7 +23,7 @@ func registerRailSearch() {
 		color("var(--text-faint)"),
 		// The icon is decoration over a field; clicks belong to the input beneath it.
 		pointerEvents("none"),
-		transition("color var(--motion-micro) var(--ease-exit)"),
+		transition("color var(--motion-micro) var(--var(--ease-standard)-exit)"),
 	)
 	// Borderless at rest, and it earns a surface when you use it.
 	//
@@ -42,7 +42,7 @@ func registerRailSearch() {
 		background("transparent"),
 		color("var(--text)"),
 		fontSize("var(--font-size-sm)"),
-		transition("background var(--motion-micro) var(--ease-exit), border-color var(--motion-micro) var(--ease-exit)"),
+		transition("background var(--motion-micro) var(--var(--ease-standard)-exit), border-color var(--motion-micro) var(--var(--ease-standard)-exit)"),
 	)
 	rule(".railsearch-input::placeholder", color("var(--text-faint)"))
 	rule(".railsearch:hover .railsearch-input", background("var(--hover)"))

@@ -183,7 +183,7 @@ func registerReportsSurface() {
 		prop("font-size", "var(--font-size-xs)"),
 		prop("line-height", "1.4"),
 		prop("cursor", "pointer"),
-		prop("transition", "border-color 120ms ease, background 120ms ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".scope-chip:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 45%, var(--border))"),

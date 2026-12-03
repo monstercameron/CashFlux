@@ -15,7 +15,7 @@ func registerMultiPicker() {
 		borderRadius("var(--radius-md)"), color("var(--text)"), font("inherit"),
 		fontSize("var(--font-size-md)"), textAlign("left"), whiteSpace("nowrap"), overflow("hidden"),
 		textOverflow("ellipsis"), cursor("pointer"),
-		prop("transition", "border-color .12s ease, box-shadow .12s ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".cf-multi-trigger:focus-visible, .cf-multi-trigger[aria-expanded=\"true\"]",
 		borderColor("color-mix(in srgb, var(--accent) 55%, var(--border))"),
@@ -28,7 +28,7 @@ func registerMultiPicker() {
 		prop("width", "0.42rem"), prop("height", "0.42rem"),
 		prop("border-right", "1.5px solid currentColor"), prop("border-bottom", "1.5px solid currentColor"),
 		prop("transform", "translateY(-70%) rotate(45deg)"), prop("pointer-events", "none"),
-		prop("transition", "transform .15s ease"),
+		prop("transition", "transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".cf-multi-trigger[aria-expanded=\"true\"]::after",
 		prop("transform", "translateY(-30%) rotate(-135deg)"),
@@ -52,7 +52,7 @@ func registerMultiPicker() {
 		padding("var(--space-2) var(--space-6) var(--space-2) var(--space-3)"),
 		background("transparent"), border("1px solid transparent"), borderRadius("var(--radius-md)"),
 		color("var(--text)"), font("inherit"), fontSize("var(--font-size-md)"), textAlign("left"), cursor("pointer"),
-		prop("transition", "background-color .12s ease, border-color .12s ease"),
+		prop("transition", "background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".cf-multi-option:hover",
 		background("color-mix(in srgb, var(--text) 6%, transparent)"),

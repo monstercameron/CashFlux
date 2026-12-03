@@ -41,7 +41,7 @@ func registerTopbarPolish() {
 		border("1px solid transparent"),
 		background("transparent"),
 		color("var(--text-dim)"),
-		transition("background 0.14s ease, border-color 0.14s ease, color 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".topbar .tb-menu:hover",
 		background("color-mix(in srgb, var(--bg-elev) 85%, transparent)"),
@@ -89,7 +89,7 @@ func registerTopbarPolish() {
 		background("transparent"),
 		color("var(--text-dim)"),
 		boxShadow("none"),
-		transition("background 0.14s ease, border-color 0.14s ease, color 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".topbar .tb-actions .btn-tool:not(.btn-primary):hover, .topbar .tb-actions .audio-toggle:hover, .topbar .tb-actions .notify-bell:hover, .topbar .tb-actions [data-testid=\"profile-switch-btn\"]:hover, .topbar .tb-actions [data-testid=\"topbar-more\"]:hover",
 		background("color-mix(in srgb, var(--bg-elev) 90%, transparent)"),
@@ -121,7 +121,7 @@ func registerTopbarPolish() {
 		background("var(--accent)"),
 		color("var(--accent-fg, var(--bg-base))"),
 		boxShadow("0 2px 10px color-mix(in srgb, var(--accent) 28%, transparent)"),
-		transition("transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease"),
+		transition("transform var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), filter var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".topbar .tb-actions [data-testid=\"add-menu-btn\"]:hover",
 		filter("brightness(1.06)"),
@@ -171,7 +171,7 @@ func registerTopbarPolish() {
 		borderRadius("var(--radius-md)"),
 		fontSize("var(--font-size-sm)"),
 		color("var(--text)"),
-		transition("background 0.12s ease, color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".topbar .add-menu .add-item:hover",
 		background("color-mix(in srgb, var(--accent) 10%, var(--bg-elev))"),

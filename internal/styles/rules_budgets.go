@@ -206,7 +206,7 @@ func registerBudgetsSurface() {
 	)
 	rule(".zbb-alloc-seg",
 		height("100%"),
-		transition("width var(--wonder-dur) var(--wonder-ease-out)"),
+		transition("width var(--wonder-dur) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".zbb-alloc-seg.is-exp", background("var(--accent)"))
 	// A hairline (inset shadow) separates savings from the expenses segment beside it.
@@ -491,7 +491,7 @@ func registerBudgetsSurface() {
 		prop("text-decoration-style", "dotted"),
 		prop("text-decoration-color", "transparent"),
 		prop("text-underline-offset", "3px"),
-		transition("text-decoration-color 0.12s ease"),
+		transition("text-decoration-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".budget-limit-btn:hover",
 		prop("text-decoration-color", "var(--text-dim)"),
@@ -578,7 +578,7 @@ func registerBudgetsSurface() {
 		font("inherit"),
 		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".budget-unbudgeted-chip:hover",
 		borderColor("var(--accent)"),
@@ -650,7 +650,7 @@ func registerBudgetsSurface() {
 		borderRadius("var(--radius-md)"),
 		cursor("pointer"),
 		color("var(--text)"),
-		transition("background .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".sweep-check-row:hover",
 		background("var(--bg-card)"),
@@ -794,7 +794,7 @@ func registerBudgetsSurface() {
 			" color-mix(in srgb, var(--danger) 34%, transparent) 6px,"+
 			" color-mix(in srgb, var(--danger) 12%, transparent) 6px,"+
 			" color-mix(in srgb, var(--danger) 12%, transparent) 12px)"),
-		transition("left var(--motion-data) var(--ease-standard), width var(--motion-data) var(--ease-standard)"),
+		transition("left var(--motion-data) var(--var(--ease-standard)-standard), width var(--motion-data) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".budget-loader-fill.is-hist",
 		background("linear-gradient(90deg, color-mix(in srgb, var(--text) 18%, transparent), color-mix(in srgb, var(--text) 9%, transparent))"),
@@ -1482,7 +1482,7 @@ func registerBudgetsSurface() {
 		whiteSpace("nowrap"),
 		fontVariantNumeric("tabular-nums"),
 		cursor("pointer"),
-		transition("filter var(--motion-fast) var(--ease-standard)"),
+		transition("filter var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".budget-rail-resolve:hover", prop("filter", "brightness(1.12)"))
 	rule(".budget-rail-resolve:focus-visible",

@@ -47,7 +47,7 @@ func registerUIComponents() {
 	rule(".disclosure-chevron",
 		flexShrink("0"),
 		color("var(--text-dim)"),
-		transition("transform 0.2s ease"),
+		transition("transform var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".disclosure-btn[aria-expanded=\"true\"] .disclosure-chevron",
 		transform("rotate(180deg)"),
@@ -699,7 +699,7 @@ func registerUIComponents() {
 		background("var(--tab-pill-bg)"),
 		border("1px solid var(--tab-pill-border)"),
 		boxShadow("var(--tab-pill-shadow)"),
-		transition("transform var(--tab-pill-duration) var(--tab-pill-ease), width var(--tab-pill-duration) var(--tab-pill-ease), opacity var(--motion-fast, 120ms) var(--ease-standard, cubic-bezier(0.2, 0, 0, 1))"),
+		transition("transform var(--tab-pill-duration) var(--tab-pill-var(--ease-standard)), width var(--tab-pill-duration) var(--tab-pill-var(--ease-standard)), opacity var(--motion-fast, var(--motion-fast)) var(--var(--ease-standard)-standard, cubic-bezier(0.2, 0, 0, 1))"),
 		prop("will-change", "transform, width"),
 	)
 	rule(".cf-tab-strip .seg-btn, .set-tab-strip .seg-btn",
@@ -716,7 +716,7 @@ func registerUIComponents() {
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-md)"),
 		fontWeight("var(--font-weight-medium)"),
-		transition("color var(--motion-standard, 180ms) var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)), background-color var(--motion-standard, 180ms) var(--ease-standard, cubic-bezier(0.2, 0, 0, 1))"),
+		transition("color var(--motion-standard, var(--motion-base)) var(--var(--ease-standard)-standard, cubic-bezier(0.2, 0, 0, 1)), background-color var(--motion-standard, var(--motion-base)) var(--var(--ease-standard)-standard, cubic-bezier(0.2, 0, 0, 1))"),
 	)
 	rule(".cf-tab-strip .seg-btn:hover:not(.active), .set-tab-strip .seg-btn:hover:not(.active)",
 		background("color-mix(in srgb, var(--text) 6%, transparent)"),

@@ -21,8 +21,8 @@ func TestR3KBulkBarKeepsPickersVisibleAndLastRowReachable(t *testing.T) {
 		`@media (max-width: 1279px){.txn-bulkbar-overlay .txn-bulk-inline-reviewed, .txn-bulkbar-overlay .txn-bulk-inline-delete{display:none;}}`,
 		`@media (max-width: 1279px){.txn-bulkbar-overlay .add-item[data-testid="bulk-mark-reviewed-menu"], .txn-bulkbar-overlay .add-item[data-testid="bulk-delete-menu"]{display:flex;}}`,
 		`.txn-bulkbar-overlay .bulk-owner-actions{display:flex;align-items:center;gap:var(--space-2);flex:0 1 auto;white-space:nowrap;}`,
-		".txn-bulkbar-overlay .bulk-tag-editor{position:absolute;right:10rem;bottom:calc(100% + 8px);z-index:72;",
-		".bulk-picker-popover{position:absolute;left:0;bottom:calc(100% + 8px);z-index:72;",
+		".txn-bulkbar-overlay .bulk-tag-editor{position:absolute;right:10rem;bottom:calc(100% + 8px);z-index:var(--z-overlay);",
+		".bulk-picker-popover{position:absolute;left:0;bottom:calc(100% + 8px);z-index:var(--z-overlay);",
 		"main.cf-scroll:has(.txn-has-selection){padding-bottom:var(--space-8);}",
 	} {
 		if !strings.Contains(css, want) {

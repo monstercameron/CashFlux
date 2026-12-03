@@ -55,7 +55,7 @@ func registerTxcFieldsSurface() {
 		fontVariantNumeric("tabular-nums"),
 		cursor("pointer"),
 		verticalAlign("middle"),
-		transition("border-color .12s ease, color .12s ease, background .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txn-followup-chip:hover",
 		borderColor("var(--text-dim)"),
@@ -131,7 +131,7 @@ func registerTxcFieldsSurface() {
 		display("grid"),
 		placeItems("center"),
 		color("#04140c"),
-		transition("border-color .12s ease, background .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txnfu-item-check:hover",
 		borderColor("var(--accent)"),
@@ -190,7 +190,7 @@ func registerTxcFieldsSurface() {
 		fontWeight("var(--font-weight-semibold)"),
 		color("var(--accent)"),
 		textAlign("center"),
-		transition("background .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txnfu-pop-foot:hover",
 		background("color-mix(in srgb, var(--accent) 10%, transparent)"),
@@ -224,7 +224,7 @@ func registerTxcFieldsSurface() {
 		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
-		transition("background .12s ease, border-color .12s ease, color .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txn-preset:hover",
 		borderColor("var(--text-dim)"),
@@ -312,7 +312,7 @@ func registerTxcFieldsSurface() {
 	// lift the tint and text so they read as interactive, not decorative.
 	rule(".txn-desc-tag.txn-desc-tag-btn",
 		cursor("pointer"),
-		transition("background .12s ease, color .12s ease, border-color .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txn-desc-tag.txn-desc-tag-btn:hover, .txn-desc-tag.txn-desc-tag-btn:focus-visible",
 		background("color-mix(in srgb, var(--accent) 22%, transparent)"),

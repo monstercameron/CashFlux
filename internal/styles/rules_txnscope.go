@@ -229,7 +229,7 @@ func registerTxnScope() {
 		position("absolute"),
 		left("-10000px"),
 		top("0"),
-		zIndex("100"),
+		zIndex("var(--z-popover)"),
 	)
 	rule(".txn-skip-link:focus",
 		left("0.75rem"),

@@ -51,7 +51,7 @@ func registerCalendarSurface() {
 		background("var(--bg-card)"),
 		color("var(--text)"),
 		cursor("pointer"),
-		transition("border-color 0.15s ease, background 0.15s ease, color 0.15s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".uical-nav-btn:hover:not(:disabled)",
 		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -118,7 +118,7 @@ func registerCalendarSurface() {
 		textAlign("left"),
 		font("inherit"),
 		cursor("default"),
-		transition("border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	// Clickable cells (rendered as <button>) get a hover affordance + a keyboard ring.
 	rule("button.uical-cell",

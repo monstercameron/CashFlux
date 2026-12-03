@@ -43,25 +43,6 @@ func registerGenerated() {
 		// should follow the user's theme use var(--radius), everything else uses
 		// the fixed --radius-sm…xl scale below.
 		customProp("--radius", "0px"),
-		// Z-index scale — one place to reason about stacking order. Higher layer wins. Use these
-		// tokens for any layer that sits above the page content, so the order is the same across
-		// the app. A value local to one component (a fill behind its figures, a tick inside a bar)
-		// may stay a literal, since it only orders siblings inside that component.
-		customProp("--z-base", "0"),        // in-flow content
-		customProp("--z-raised", "5"),      // lifted-in-card fills / figs
-		customProp("--z-sticky", "20"),     // sticky headers / action bars
-		customProp("--z-lift", "30"),       // a card, filter panel or toolbar lifted above its siblings
-		customProp("--z-cell", "40"),       // a table row or cell lifted above its neighbours
-		customProp("--z-row-menu", "51"),   // a row or cell whose menu or editor is open
-		customProp("--z-dropdown", "50"),   // row ⋯ menus, selects
-		customProp("--z-overlay", "60"),    // in-page overlays
-		customProp("--z-row-active", "61"), // the active action row, above an open overlay in the same table
-		customProp("--z-popover", "2000"),  // floating explainers / tooltips (over content)
-		customProp("--z-modal", "3000"),    // flip-panel modals + their backdrop
-		customProp("--z-dialog", "3500"),   // confirm/prompt dialogs — above modals so they're answerable from within one
-		customProp("--z-toast", "4000"),    // toasts / notices (above everything)
-		customProp("--z-banner", "9000"),   // full-width app banners: save failure, update available
-		customProp("--z-lock", "9500"),     // app lock gate (above banners and everything)
 		colorScheme("dark"),
 		customProp("--banner-bg", "none"),
 		customProp("--icon-stroke", "1.6"),
@@ -205,8 +186,8 @@ func registerGenerated() {
 		display("grid"),
 		placeItems("center"),
 		background("var(--bg)"),
-		zIndex("10"),
-		transition("opacity var(--motion-overlay) var(--ease-exit), transform var(--motion-overlay) var(--ease-exit)"),
+		zIndex("var(--z-sticky)"),
+		transition("opacity var(--motion-overlay) var(--var(--ease-standard)-exit), transform var(--motion-overlay) var(--var(--ease-standard)-exit)"),
 	)
 	rule("#boot.hidden",
 		opacity("0"),
@@ -323,7 +304,7 @@ func registerGenerated() {
 		position("absolute"),
 		left("8px"),
 		top("-48px"),
-		zIndex("200"),
+		zIndex("var(--z-popover)"),
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		border("var(--border-hairline)"),
@@ -331,7 +312,7 @@ func registerGenerated() {
 		padding("var(--space-2) var(--space-3)"),
 		fontSize("var(--font-size-sm)"),
 		textDecoration("none"),
-		transition("top .12s ease"),
+		transition("top var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".skip-link:focus",
 		top("8px"),
@@ -358,7 +339,7 @@ func registerGenerated() {
 		),
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", "#boot, #boot.hidden",
-		transition("opacity 0.2s ease"),
+		transition("opacity var(--motion-base) var(--ease-standard)"),
 		transform("none"),
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".boot-ring, .boot-c, .boot-word, .boot-sub, #app.app-enter",
@@ -414,14 +395,14 @@ func registerGenerated() {
 		customProp("--wonder-shadow", "0 4px 14px rgba(0,0,0,.12)"),
 	)
 	rule(".card",
-		transition("transform var(--wonder-dur) var(--wonder-ease), box-shadow var(--wonder-dur) var(--wonder-ease), border-color var(--wonder-dur-fast) var(--wonder-ease)"),
+		transition("transform var(--wonder-dur) var(--wonder-var(--ease-standard)), box-shadow var(--wonder-dur) var(--wonder-var(--ease-standard)), border-color var(--wonder-dur-fast) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".card:hover",
 		transform("translateY(calc(-1 * var(--wonder-lift) * var(--wonder-on)))"),
 		boxShadow("var(--wonder-shadow)"),
 	)
 	rule(".btn, .data-btn, .seg-btn, .add-item, .menu-btn, .icon-btn",
-		transition("transform var(--wonder-dur-fast) var(--wonder-ease), background-color var(--wonder-dur-fast) ease, color var(--wonder-dur-fast) ease"),
+		transition("transform var(--wonder-dur-fast) var(--wonder-var(--ease-standard)), background-color var(--wonder-dur-fast) var(--ease-standard), color var(--wonder-dur-fast) var(--ease-standard)"),
 	)
 	// Press scale (spec §3): 0.985 for the micro window. Segmented controls and
 	// table/list rows never scale, so .seg-btn is out and role=button is guarded.
@@ -429,7 +410,7 @@ func registerGenerated() {
 		transform("scale(var(--wonder-press))"),
 	)
 	rule(".w:not(.drag)",
-		transition("transform var(--wonder-dur) var(--wonder-ease), box-shadow var(--wonder-dur) var(--wonder-ease), border-color .12s ease"),
+		transition("transform var(--wonder-dur) var(--wonder-var(--ease-standard)), box-shadow var(--wonder-dur) var(--wonder-var(--ease-standard)), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".w:not(.drag):hover",
 		transform("translateY(calc(-1 * var(--wonder-lift) * var(--wonder-on)))"),
@@ -438,12 +419,12 @@ func registerGenerated() {
 	// Rows lift one surface step on hover but never translate (spec §3: "Table/list
 	// rows do not translate") — background only, at the fast token.
 	rule(".row:not(.txn-table .row)",
-		transition("background var(--motion-fast) var(--ease-standard)"),
+		transition("background var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	// Nav items crossfade background/color at the fast token (spec §4: previous
 	// item's background fades out while the next fades in). No transform.
 	rule(".nv",
-		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
+		transition("background var(--motion-fast) var(--var(--ease-standard)-standard), color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	// Motion spec §4: ONE shared active-page indicator that slides vertically to
 	// the selected item over the standard token (the old per-item ::before bar
@@ -464,7 +445,7 @@ func registerGenerated() {
 		borderRadius("0 var(--radius-sm) var(--radius-sm) 0"),
 		opacity("0"),
 		pointerEvents("none"),
-		transition("top var(--motion-standard) var(--ease-standard), height var(--motion-standard) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard)"),
+		transition("top var(--motion-standard) var(--var(--ease-standard)-standard), height var(--motion-standard) var(--var(--ease-standard)-standard), opacity var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule("[data-wonder=\"off\"] #cf-rail-ind",
 		transition("none"),
@@ -476,11 +457,11 @@ func registerGenerated() {
 	// no vertical movement for toolbar-style buttons; §1: controls never shift
 	// away from the pointer).
 	rule(".nav-link",
-		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
+		transition("background var(--motion-fast) var(--var(--ease-standard)-standard), color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".nv:hover svg, .nv:hover .nav-icon",
 		transform("scale(calc(1 + 0.06 * var(--wonder-on)))"),
-		transition("transform var(--wonder-dur-fast) var(--wonder-ease)"),
+		transition("transform var(--wonder-dur-fast) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".gear-inline:hover, .gear-abs:hover",
 		transform("rotate(calc(38deg * var(--wonder-on)))"),
@@ -499,7 +480,7 @@ func registerGenerated() {
 	rule("a, button, input, select, textarea, [tabindex], [role=\"button\"],\n      [role=\"switch\"], [role=\"radio\"]",
 		outline("2px solid transparent"),
 		outlineOffset("2px"),
-		transition("outline-color var(--motion-micro) var(--ease-exit)"),
+		transition("outline-color var(--motion-micro) var(--var(--ease-standard)-exit)"),
 	)
 	rule("a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,\n      textarea:focus-visible, [tabindex]:focus-visible, [role=\"button\"]:focus-visible,\n      [role=\"switch\"]:focus-visible, [role=\"radio\"]:focus-visible",
 		transition("none"),
@@ -573,7 +554,7 @@ func registerGenerated() {
 		background("radial-gradient(circle, rgba(255,255,255,0.35) 0%, transparent 70%)"),
 		transform("scale(0)"),
 		opacity("0"),
-		transition("transform var(--wonder-dur) var(--wonder-ease-out),\n                    opacity var(--wonder-dur) var(--wonder-ease-out)"),
+		transition("transform var(--wonder-dur) var(--wonder-var(--ease-standard)),\n                    opacity var(--wonder-dur) var(--wonder-var(--ease-standard))"),
 		pointerEvents("none"),
 		borderRadius("inherit"),
 	)
@@ -662,7 +643,7 @@ func registerGenerated() {
 	)
 	rule(".toast.hide",
 		animation("none"),
-		transition("opacity var(--wonder-dur-fast) var(--wonder-ease),\n                    transform var(--wonder-dur-fast) var(--wonder-ease)"),
+		transition("opacity var(--wonder-dur-fast) var(--wonder-var(--ease-standard)),\n                    transform var(--wonder-dur-fast) var(--wonder-var(--ease-standard))"),
 		opacity("0"),
 		transform("translate(-50%, 0.3rem)"),
 	)
@@ -708,7 +689,7 @@ func registerGenerated() {
 	rule(".wonder-reveal",
 		opacity("0"),
 		transform("translateY(calc(14px * var(--wonder-on, 1)))"),
-		transition("opacity var(--wonder-dur-slow) var(--wonder-ease-out),\n                    transform var(--wonder-dur-slow) var(--wonder-ease-out)"),
+		transition("opacity var(--wonder-dur-slow) var(--wonder-var(--ease-standard)),\n                    transform var(--wonder-dur-slow) var(--wonder-var(--ease-standard))"),
 		willChange("opacity, transform"),
 	)
 	rule(".wonder-reveal.in-view",
@@ -882,7 +863,7 @@ func registerGenerated() {
 	)
 	rule(".period-caret",
 		color("var(--text-dim)"),
-		transition("transform .15s ease"),
+		transition("transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".period-pill[aria-expanded=\"true\"] .period-caret",
 		transform("rotate(180deg)"),
@@ -915,7 +896,7 @@ func registerGenerated() {
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-xs)"),
 		cursor("pointer"),
-		transition("background .12s, color .12s, border-color .12s"),
+		transition("background var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast)"),
 	)
 	rule(".period-preset:hover",
 		background("color-mix(in srgb, var(--accent) 10%, transparent)"),
@@ -951,7 +932,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
+		transition("background-color var(--motion-fast) var(--var(--ease-standard)-standard), border-color var(--motion-fast) var(--var(--ease-standard)-standard), color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".topbar .tb-actions .notify-btn:hover",
 		background("color-mix(in srgb, var(--bg-elev) 94%, var(--text))"),
@@ -978,7 +959,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		transition("background-color var(--motion-fast) var(--ease-standard)"),
+		transition("background-color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".topbar .tb-actions .add-caret",
 		width("1.4rem"),
@@ -991,7 +972,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		transition("background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
+		transition("background-color var(--motion-fast) var(--var(--ease-standard)-standard), color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".topbar .tb-actions .add-btn:hover,\n      .topbar .tb-actions .add-caret:hover",
 		background("color-mix(in srgb, var(--accent) 12%, transparent)"),
@@ -1046,7 +1027,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-lg)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
-		transition("background 0.12s, color 0.12s"),
+		transition("background var(--motion-fast), color var(--motion-fast)"),
 	)
 	rule(".nav-link:hover",
 		background("var(--bg-elev)"),
@@ -1704,7 +1685,7 @@ func registerGenerated() {
 		alignItems("center"),
 		gap("var(--space-2)"),
 		opacity("0.55"),
-		transition("opacity 0.15s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".home-hero-quote:hover .hero-quote-controls",
 		opacity("1"),
@@ -1746,7 +1727,7 @@ func registerGenerated() {
 		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
 		whiteSpace("nowrap"),
-		transition("color 0.12s, border-color 0.12s, background 0.12s"),
+		transition("color var(--motion-fast), border-color var(--motion-fast), background var(--motion-fast)"),
 	)
 	rule(".hero-quote-ctx:hover",
 		color("var(--text)"),
@@ -1771,7 +1752,7 @@ func registerGenerated() {
 		color("var(--text-faint)"),
 		fontSize("var(--font-size-xs)"),
 		cursor("pointer"),
-		transition("color 0.12s, border-color 0.12s, background 0.12s"),
+		transition("color var(--motion-fast), border-color var(--motion-fast), background var(--motion-fast)"),
 	)
 	rule(".hero-quote-enable:hover",
 		color("var(--accent)"),
@@ -2082,7 +2063,7 @@ func registerGenerated() {
 		gap("var(--space-3)"),
 		padding("var(--space-3) 0"),
 		borderTop("var(--border-hairline)"),
-		transition("background 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".row:hover",
 		background("var(--bg-elev)"),
@@ -2302,7 +2283,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-sm)"),
 	)
 	rule(".txn-table .tx-2nd",
-		transition("opacity 0.12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txn-table tbody tr:not(:hover):not(:focus-within) .tx-2nd",
 		opacity("0"),
@@ -2317,7 +2298,7 @@ func registerGenerated() {
 		pointerEvents("auto !important"),
 	)
 	rule(".row .row-2nd",
-		transition("opacity 0.12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".row:not(:hover):not(:focus-within) .row-2nd",
 		opacity("0"),
@@ -3005,11 +2986,11 @@ func registerGenerated() {
 		font("inherit"),
 	)
 	rule(".field",
-		transition("border-color .12s ease, box-shadow .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".field:focus",
 		borderColor("var(--accent)"),
-		boxShadow("0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent)"),
+		boxShadow("var(--shadow-focus)"),
 	)
 	rule("select:not(.set-input):not(.seg-btn)",
 		minHeight("44px"),
@@ -3020,7 +3001,7 @@ func registerGenerated() {
 		color("var(--text)"),
 		font("inherit"),
 		cursor("pointer"),
-		transition("border-color .12s ease, box-shadow .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	// Theme the native dropdown option list (Chromium honours these) so an opened
 	// <select> — including the transparent to-do Sort/Show filter pills — reads on the
@@ -3036,7 +3017,7 @@ func registerGenerated() {
 	)
 	rule("select:not(.set-input):not(.seg-btn):focus",
 		borderColor("var(--accent)"),
-		boxShadow("0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent)"),
+		boxShadow("var(--shadow-focus)"),
 	)
 	rule("select:not(.set-input):not(.seg-btn):focus-visible,\n      .field:focus-visible",
 		outline("2px solid var(--accent)"),
@@ -3077,7 +3058,7 @@ func registerGenerated() {
 		textDecoration("none"),
 		cursor("pointer"),
 		background("linear-gradient(currentColor, currentColor) no-repeat 0 100% / 0% 1px"),
-		transition("background-size var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
+		transition("background-size var(--motion-fast) var(--var(--ease-standard)-standard), color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".btn-link:hover, .btn-link:focus-visible",
 		color("var(--accent)"),
@@ -3141,7 +3122,7 @@ func registerGenerated() {
 		// Spec §3 hover: surface lifts one step and the border gains ~12% contrast
 		// over the fast token; press transform runs in the micro window. Mixing
 		// toward --text keeps "one step more contrast" true in both themes.
-		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-micro) var(--ease-standard)"),
+		transition("background-color var(--motion-fast) var(--var(--ease-standard)-standard), border-color var(--motion-fast) var(--var(--ease-standard)-standard), color var(--motion-fast) var(--var(--ease-standard)-standard), transform var(--motion-micro) var(--var(--ease-standard)-standard)"),
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
@@ -3872,7 +3853,7 @@ func registerGenerated() {
 		boxShadow("inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 1px rgba(0,0,0,0.14)"),
 	)
 	ruleMedia("(prefers-reduced-motion: no-preference)", ".bar-fill",
-		transition("width var(--motion-data) var(--ease-standard)"),
+		transition("width var(--motion-data) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".bar-fill.near",
 		background("#f59e0b"),
@@ -3945,7 +3926,7 @@ func registerGenerated() {
 	rule(".smart-highlight-row",
 		outline("2px solid var(--accent)"),
 		borderRadius("var(--radius-md)"),
-		transition("outline 0.3s ease"),
+		transition("outline var(--motion-slow) var(--ease-standard)"),
 	)
 	rule(".btn-sm",
 		padding("var(--space-1) var(--space-2)"),
@@ -4117,7 +4098,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-medium)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".smart-peek:hover",
 		borderColor("color-mix(in srgb, var(--accent) 40%, var(--border))"),
@@ -4249,7 +4230,7 @@ func registerGenerated() {
 		background("var(--accent)"),
 		borderRadius("var(--radius-pill)"),
 		boxShadow("inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 1px rgba(0,0,0,0.14)"),
-		transition("width 0.35s ease"),
+		transition("width var(--motion-slow) var(--ease-standard)"),
 	)
 	rule(".storage-bar-fill.storage-bar-warn",
 		background("#f59e0b"),
@@ -4344,7 +4325,7 @@ func registerGenerated() {
 	)
 	// (Row hover translate removed — spec §3: table/list rows do not translate.)
 	rule("html .btn,\n      html .data-btn, html .seg-btn, html .add-item, html .menu-btn, html .icon-btn",
-		transition("transform var(--wonder-dur-fast) var(--wonder-ease),\n                    filter 0.12s ease,\n                    background-color var(--wonder-dur-fast) ease,\n                    color var(--wonder-dur-fast) ease"),
+		transition("transform var(--wonder-dur-fast) var(--wonder-var(--ease-standard)),\n                    filter var(--motion-fast) var(--ease-standard),\n                    background-color var(--wonder-dur-fast) var(--ease-standard),\n                    color var(--wonder-dur-fast) var(--ease-standard)"),
 	)
 	rule(".sev-pill",
 		fontSize("var(--font-size-xs)"),
@@ -4396,7 +4377,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-sm)"),
 		lineHeight("1"),
 		cursor("pointer"),
-		transition("color var(--wonder-dur-fast) ease,\n                    background-color var(--wonder-dur-fast) ease,\n                    border-color var(--wonder-dur-fast) ease"),
+		transition("color var(--wonder-dur-fast) var(--ease-standard),\n                    background-color var(--wonder-dur-fast) var(--ease-standard),\n                    border-color var(--wonder-dur-fast) var(--ease-standard)"),
 	)
 	rule(".notif-ctrl-btn:hover",
 		color("var(--text)"),
@@ -4493,7 +4474,7 @@ func registerGenerated() {
 		border("var(--border-hairline) !important"),
 		borderRadius("var(--radius-md) !important"),
 		boxShadow("0 1px 3px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.03)"),
-		transition("box-shadow var(--wonder-dur) var(--wonder-ease)"),
+		transition("box-shadow var(--wonder-dur) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".smart-card:hover",
 		boxShadow("0 3px 10px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.04)"),
@@ -4643,12 +4624,6 @@ func registerGenerated() {
 		customProp("--chart-4", "#52a3ff"),
 		customProp("--chart-5", "#b88cff"),
 		customProp("--chart-negative", "var(--down)"),
-		customProp("--shadow-1", "0 1px 2px rgba(0,0,0,0.22)"),
-		customProp("--shadow-2", "0 8px 24px rgba(0,0,0,0.28)"),
-		customProp("--shadow-3", "0 20px 60px rgba(0,0,0,0.38)"),
-		// Menus lift off the card with a tight contact edge and a soft fall beneath it, so the
-		// options read as a layer above the content they open over.
-		customProp("--shadow-menu", "0 1px 2px rgba(0,0,0,0.3), 0 12px 28px rgba(0,0,0,0.45)"),
 		customProp("--control-h", "36px"),
 		// The tool button is one height whether it carries a label or only a glyph, so every page
 		// action lines up with the Filters button.
@@ -4670,21 +4645,15 @@ func registerGenerated() {
 		// quiet border, so an off toggle reads as off without fading the whole footprint.
 		customProp("--tool-disabled-fg", "color-mix(in srgb, var(--text-faint) 85%, transparent)"),
 		customProp("--tool-disabled-border", "color-mix(in srgb, var(--text-faint) 30%, var(--border))"),
-		// v1.2.3 motion spec — the only duration scale. Legacy names (base/medium/
-		// slow) alias onto the spec tokens so older rules inherit the scale.
+		// Extended motion tokens (core --motion-fast/base/slow & --ease-standard live in internal/tokens).
 		customProp("--motion-instant", "0ms"),
 		customProp("--motion-micro", "80ms"),
-		customProp("--motion-fast", "120ms"),
 		customProp("--motion-standard", "180ms"),
 		customProp("--motion-layout", "240ms"),
 		customProp("--motion-overlay", "280ms"),
 		customProp("--motion-data", "320ms"),
 		customProp("--motion-narrative", "450ms"),
-		customProp("--motion-base", "var(--motion-standard)"),
 		customProp("--motion-medium", "var(--motion-layout)"),
-		customProp("--motion-slow", "var(--motion-data)"),
-		// The only three easing curves: standard movement, enter, exit. No overshoot.
-		customProp("--ease-standard", "cubic-bezier(0.2, 0, 0, 1)"),
 		customProp("--ease-enter", "cubic-bezier(0.16, 1, 0.3, 1)"),
 		customProp("--ease-exit", "cubic-bezier(0.4, 0, 1, 1)"),
 		customProp("--ease-emphasized", "var(--ease-standard)"),
@@ -4932,7 +4901,7 @@ func registerGenerated() {
 		background("var(--bg-card)"),
 		color("var(--text)"),
 		cursor("pointer"),
-		transition("border-color .12s, background .12s, transform .08s"),
+		transition("border-color var(--motion-fast), background var(--motion-fast), transform var(--motion-fast)"),
 	)
 	rule(".studio-type-card:hover",
 		borderColor("color-mix(in srgb, var(--accent) 50%, var(--border))"),
@@ -5068,7 +5037,7 @@ func registerGenerated() {
 		cursor("pointer"),
 		padding("var(--space-1) var(--space-2)"),
 		height("2rem"),
-		transition("border-color .12s, color .12s"),
+		transition("border-color var(--motion-fast), color var(--motion-fast)"),
 	)
 	rule(".btn-icon:hover, .studio-block-move:hover",
 		borderColor("var(--accent)"),
@@ -5332,7 +5301,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-md)"),
 		background("var(--bg-elev)"),
 		prop("cursor", "pointer"),
-		transition("border-color .12s ease, background .12s ease, transform .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".fb-chip:hover",
 		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -5427,7 +5396,7 @@ func registerGenerated() {
 		background("var(--bg-elev)"),
 		color("var(--text)"),
 		cursor("pointer"),
-		transition("border-color .12s, color .12s, background .12s"),
+		transition("border-color var(--motion-fast), color var(--motion-fast), background var(--motion-fast)"),
 	)
 	rule(".studio-starter:hover",
 		borderColor("var(--accent)"),
@@ -5590,7 +5559,7 @@ func registerGenerated() {
 		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
-		transition("transform 0.16s ease, border-color 0.16s ease"),
+		transition("transform var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".inv-card:hover",
 		borderColor("color-mix(in srgb, var(--accent) 34%, var(--border))"),
@@ -5871,7 +5840,7 @@ func registerGenerated() {
 		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 45%, transparent)"),
-		transition("border-color 0.15s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".inv-pool-card:hover",
 		borderColor("color-mix(in srgb, var(--accent) 30%, var(--border))"),
@@ -5949,7 +5918,7 @@ func registerGenerated() {
 		color("var(--text)"),
 		cursor("pointer"),
 		prop("text-align", "left"),
-		transition("border-color 0.15s ease, background 0.15s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".pool-acct-toggle:hover",
 		borderColor("color-mix(in srgb, var(--accent) 30%, var(--border))"),
@@ -6040,7 +6009,7 @@ func registerGenerated() {
 		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
-		prop("transition", "border-color 0.15s ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".plan-scenario:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 30%, var(--border))"),
@@ -6142,7 +6111,7 @@ func registerGenerated() {
 		prop("border-bottom", "2px solid color-mix(in srgb, var(--accent) 50%, var(--border))"),
 		prop("padding", "var(--space-1) var(--space-1) var(--space-1)"),
 		prop("width", "min(100%, 15rem)"),
-		prop("transition", "border-color 0.16s ease"),
+		prop("transition", "border-color var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".alloc-amount-field:focus-within",
 		prop("border-bottom-color", "var(--accent)"),
@@ -6209,7 +6178,7 @@ func registerGenerated() {
 		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
-		prop("transition", "transform 0.16s ease, border-color 0.16s ease"),
+		prop("transition", "transform var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".alloc-dest:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 34%, var(--border))"),
@@ -6522,7 +6491,7 @@ func registerGenerated() {
 		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
-		transition("transform 0.18s ease, border-color 0.18s ease, background 0.18s ease"),
+		transition("transform var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".debt-card:hover",
 		borderColor("color-mix(in srgb, var(--accent) 34%, var(--border))"),
@@ -6652,7 +6621,7 @@ func registerGenerated() {
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
 		background("var(--accent)"),
-		transition("width 0.25s ease"),
+		transition("width var(--motion-slow) var(--ease-standard)"),
 	)
 	rule(".debt-util-fill.debt-util-warn",
 		background("#f59e0b"),
@@ -6729,7 +6698,7 @@ func registerGenerated() {
 		color("var(--text-dim)"),
 		prop("text-decoration", "none"),
 		prop("white-space", "nowrap"),
-		transition("color 0.15s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".debt-owner-link:hover",
 		color("color-mix(in srgb, var(--accent) 55%, var(--text))"),
@@ -6738,7 +6707,7 @@ func registerGenerated() {
 		prop("margin-top", "var(--space-2)"),
 	)
 	rule(".debt-owner-link svg",
-		transition("transform 0.15s ease"),
+		transition("transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".debt-owner-link:hover svg",
 		transform("translateX(2px)"),
@@ -6760,7 +6729,7 @@ func registerGenerated() {
 	// Ratio chips: a faint top-lit gradient for depth + a lift on hover so they feel alive.
 	rule(".debt-stat",
 		prop("background", "linear-gradient(180deg, color-mix(in srgb, var(--bg-elev) 60%, transparent), color-mix(in srgb, var(--bg-elev) 35%, transparent))"),
-		transition("transform 0.15s ease, border-color 0.15s ease"),
+		transition("transform var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".debt-stat:hover",
 		transform("translateY(-2px)"),
@@ -6798,7 +6767,7 @@ func registerGenerated() {
 	)
 	// Strategy comparison cards lift on hover.
 	rule(".strat-card",
-		transition("transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease"),
+		transition("transform var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".strat-card:hover",
 		transform("translateY(-2px)"),
@@ -6959,7 +6928,7 @@ func registerGenerated() {
 		position("fixed"),
 		prop("right", "1.25rem"),
 		prop("bottom", "1.25rem"),
-		prop("z-index", "45"),
+		prop("z-index", "var(--z-cell)"),
 		display("flex"),
 		alignItems("center"),
 		justifyContent("center"),
@@ -6974,7 +6943,7 @@ func registerGenerated() {
 		prop("pointer-events", "none"),
 		transform("translateY(12px)"),
 		boxShadow("0 8px 22px -8px rgba(0,0,0,0.6)"),
-		transition("opacity 0.2s ease, transform 0.2s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease"),
+		transition("opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard), background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".cf-scrolltop.is-visible",
 		prop("opacity", "1"),
@@ -7024,7 +6993,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
-		transition("background 0.15s ease, border-color 0.15s ease, color 0.15s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".debt-jump-link:hover",
 		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -7273,7 +7242,7 @@ func registerGenerated() {
 		border("var(--border-hairline)"),
 		borderLeft("3px solid var(--border-strong)"),
 		borderRadius("var(--radius-lg)"),
-		transition("border-color 0.12s ease, opacity 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".notif:hover",
 		borderColor("var(--border-strong)"),
@@ -7298,7 +7267,7 @@ func registerGenerated() {
 		flex("none"),
 		marginLeft("auto"),
 		color("var(--text-faint)"),
-		transition("color 0.12s ease, transform 0.12s ease"),
+		transition("color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".notif-main.is-linked:hover .notif-go",
 		color("var(--accent)"),
@@ -7441,7 +7410,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-lg)"),
 		display("grid"),
 		placeItems("center"),
-		transition("background 0.12s ease, color 0.12s ease, border-color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".notif-icon-btn:hover",
 		background("var(--bg)"),
@@ -7469,7 +7438,7 @@ func registerGenerated() {
 		padding("var(--space-3) var(--space-2)"),
 		borderBottom("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
-		transition("background 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 		// A row scrolled to the top (e.g. the "Remind me" freshness nudge's
 		// SetDeepLinkFocus(`[id="`+task.ID+`"]`) landing on /todo, or any anchor
 		// jump/keyboard-focus scroll) can otherwise come to rest flush under the
@@ -7550,14 +7519,14 @@ func registerGenerated() {
 		borderRadius("var(--radius-md)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
-		transition("background 0.12s ease, color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".todo-disclose:hover",
 		background("var(--bg)"),
 		color("var(--text)"),
 	)
 	rule(".todo-disclose svg",
-		transition("transform 0.15s ease"),
+		transition("transform var(--motion-fast) var(--ease-standard)"),
 		transform("rotate(90deg)"),
 	)
 	rule(".todo-disclose.is-collapsed svg",
@@ -7599,7 +7568,7 @@ func registerGenerated() {
 		display("grid"),
 		placeItems("center"),
 		color("#04140c"),
-		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
+		transition("border-color var(--motion-fast) var(--var(--ease-standard)-standard), background var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	// Hover strengthens the border only — no scale; a control never moves under
 	// the pointer (spec §1/§3).
@@ -7710,7 +7679,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-sm)"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
-		transition("color 0.12s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".todo-link:hover",
 		color("var(--text)"),
@@ -7727,7 +7696,7 @@ func registerGenerated() {
 		alignItems("center"),
 		gap("var(--space-1)"),
 		opacity("0"),
-		transition("opacity 0.12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".todo-item:hover .todo-actions, .todo-item:focus-within .todo-actions",
 		opacity("1"),
@@ -7744,7 +7713,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-lg)"),
 		display("grid"),
 		placeItems("center"),
-		transition("background 0.12s ease, color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".todo-icon-btn:hover",
 		background("var(--bg)"),
@@ -7790,7 +7759,7 @@ func registerGenerated() {
 		background("transparent"),
 		color("var(--text)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".todo-page-btn:hover:not(:disabled)",
 		borderColor("var(--accent)"),
@@ -7886,7 +7855,7 @@ func registerGenerated() {
 		background("transparent"),
 		color("var(--text)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".std-page-btn:hover:not(:disabled)",
 		borderColor("var(--accent)"),
@@ -7974,7 +7943,7 @@ func registerGenerated() {
 		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-elev)"),
-		transition("border-color .12s ease, box-shadow .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".todo-ctrl-search.is-active, .fctrl-search.is-active",
 		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -8062,7 +8031,7 @@ func registerGenerated() {
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-md)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".strip-toggle:hover",
 		color("var(--text)"),
@@ -8099,13 +8068,13 @@ func registerGenerated() {
 		padding("var(--space-5) var(--space-5) var(--space-5)"),
 		overflowY("auto"),
 		boxShadow("inset 4px 0 0 var(--border-strong)"),
-		transition("box-shadow 0.25s ease"),
+		transition("box-shadow var(--motion-slow) var(--ease-standard)"),
 	)
 	rule(".tc-write.p-low",
 		boxShadow("inset 4px 0 0 var(--text-faint)"),
 	)
 	rule(".tc-write.p-med",
-		boxShadow("inset 4px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 	)
 	rule(".tc-write.p-high",
 		boxShadow("inset 4px 0 0 #ef4444"),
@@ -8123,7 +8092,7 @@ func registerGenerated() {
 		lineHeight("1.25"),
 		padding("0 0 var(--space-2)"),
 		prop("text-overflow", "ellipsis"),
-		transition("border-color 0.15s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	// Kill the global focus-ring box on the borderless hero field — an underline is the
 	// editorial focus indicator instead.
@@ -8150,7 +8119,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-md)"),
 		lineHeight("1.55"),
 		padding("var(--space-3) var(--space-4)"),
-		transition("border-color 0.15s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".tc-notes:focus, .tc-notes:focus-visible",
 		prop("outline", "none"),
@@ -8251,7 +8220,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-md)"),
 		cursor("pointer"),
 		fontSize("var(--font-size-md)"),
-		transition("background 0.12s ease, color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".task-seg-btn:hover",
 		color("var(--text)"),
@@ -8291,7 +8260,7 @@ func registerGenerated() {
 		background("transparent"),
 		color("var(--text-dim)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".task-quick-chip:hover",
 		borderColor("var(--accent)"),
@@ -8322,7 +8291,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
 		boxShadow("inset 5px 0 0 var(--accent)"),
-		transition("transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease"),
+		transition("transform var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".bento-goals .goal-card:hover",
 		borderColor("color-mix(in srgb, var(--accent) 34%, var(--border))"),
@@ -8806,7 +8775,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-md)"),
 		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
-		transition("background 0.12s ease, color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".goals-tab:hover",
 		color("var(--text)"),
@@ -8925,7 +8894,7 @@ func registerGenerated() {
 		background("transparent"),
 		color("var(--text-faint)"),
 		cursor("pointer"),
-		transition("background 0.12s ease, color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".ea-row-del:hover",
 		background("color-mix(in srgb, var(--danger) 14%, transparent)"),
@@ -9040,7 +9009,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-md)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
-		transition("background 0.12s ease, border-color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".contrib-chip:hover",
 		background("color-mix(in srgb, var(--accent) 18%, transparent)"),
@@ -9067,7 +9036,7 @@ func registerGenerated() {
 		display("grid"),
 		placeItems("center"),
 		color("#04140c"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".goal-todo-check:hover",
 		borderColor("var(--accent)"),
@@ -9098,7 +9067,7 @@ func registerGenerated() {
 		color("var(--text-dim)"),
 		fontSize("var(--font-size-sm)"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, color 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".goal-todo-add:hover",
 		borderColor("var(--accent)"),
@@ -9132,7 +9101,7 @@ func registerGenerated() {
 		width("0"),
 		background("linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent), color-mix(in srgb, var(--accent) 15%, transparent))"),
 		borderRight("2px solid color-mix(in srgb, var(--accent) 70%, transparent)"),
-		transition("width var(--motion-data) var(--ease-standard)"),
+		transition("width var(--motion-data) var(--var(--ease-standard)-standard)"),
 		zIndex("0"),
 	)
 	rule(".budget-loader-fill.is-near",
@@ -9263,7 +9232,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
 		boxShadow("inset 5px 0 0 var(--accent)"),
-		transition("transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease"),
+		transition("transform var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard)"),
 	)
 	// "Last month's spend" overline tag: a small accent chip above the main bar that names
 	// it as last month's — so when the overlay is on, the tile reads as last month's
@@ -9331,7 +9300,7 @@ func registerGenerated() {
 		paddingTop("var(--space-3)"),
 		borderTop("1px solid color-mix(in srgb, var(--border) 70%, transparent)"),
 		opacity("0.85"),
-		transition("opacity 0.15s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".bento-budgets .budget:hover .budget-actions, .bento-budgets .budget:focus-within .budget-actions",
 		opacity("1"),
@@ -9486,7 +9455,7 @@ func registerGenerated() {
 		overflow("hidden"),
 		display("flex"),
 		flexDirection("column"),
-		transition("border-color .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard)"),
 		willChange("transform"),
 	)
 	rule(".w:hover",
@@ -9500,7 +9469,7 @@ func registerGenerated() {
 		cursor("grabbing"),
 	)
 	rule("[data-bento-dragging] .bento .w:not(.drag)",
-		transition("border-color .15s ease, box-shadow .15s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".ghandle",
 		position("absolute"),
@@ -9523,7 +9492,7 @@ func registerGenerated() {
 		cursor("pointer"),
 		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
-		transition("color .12s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".w:hover .gear-inline, .w:focus-within .gear-inline",
 		color("#9a9aa2"),
@@ -9547,7 +9516,7 @@ func registerGenerated() {
 		color("#f4f4f5"),
 	)
 	rule(".gear-inline, .gear-abs",
-		transition("color .12s ease, transform var(--wonder-dur-fast) var(--wonder-ease)"),
+		transition("color var(--motion-fast) var(--ease-standard), transform var(--wonder-dur-fast) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".seg",
 		display("inline-flex"),
@@ -9568,7 +9537,7 @@ func registerGenerated() {
 		opacity("0"),
 		pointerEvents("none"),
 		zIndex("0"),
-		transition("transform .18s ease, width .18s ease, opacity .12s ease"),
+		transition("transform var(--motion-base) var(--ease-standard), width var(--motion-base) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard)"),
 		boxShadow("0 1px 2px rgba(0,0,0,0.18)"),
 	)
 	rule(".seg-btn",
@@ -9632,7 +9601,7 @@ func registerGenerated() {
 		padding("0"),
 		background("transparent"),
 		color("#d4d4d8"),
-		transition("opacity .12s ease, background .12s ease, color .12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".w:hover .rz, .w:focus-within .rz, .w:focus-visible .rz",
 		opacity(".9"),
@@ -9781,7 +9750,7 @@ func registerGenerated() {
 		placeItems("center"),
 		opacity("0"),
 		pointerEvents("none"),
-		transition("opacity .28s var(--wonder-ease), backdrop-filter var(--wonder-dur-slow) var(--wonder-ease-out)"),
+		transition("opacity var(--motion-slow) var(--wonder-var(--ease-standard)), backdrop-filter var(--wonder-dur-slow) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".flip-backdrop.show",
 		opacity("1"),
@@ -9804,7 +9773,7 @@ func registerGenerated() {
 		width("100%"),
 		height("100%"),
 		transformStyle("preserve-3d"),
-		transition("transform var(--motion-narrative) var(--ease-standard)"),
+		transition("transform var(--motion-narrative) var(--var(--ease-standard)-standard)"),
 		transform("rotateY(0) scale(.86)"),
 	)
 	rule(".flip-inner.flipped",
@@ -9958,7 +9927,7 @@ func registerGenerated() {
 		outline("1px solid var(--control-border)"),
 		position("relative"),
 		cursor("pointer"),
-		transition("background .2s"),
+		transition("background var(--motion-base)"),
 		flexShrink("0"),
 	)
 	rule(".switch::after",
@@ -9970,10 +9939,10 @@ func registerGenerated() {
 		height("18px"),
 		borderRadius("var(--radius-pill)"),
 		background("color-mix(in srgb, var(--text) 78%, var(--bg-card))"),
-		transition(".2s"),
+		transition("var(--motion-base)"),
 	)
 	rule(".switch::after",
-		transition("left var(--motion-standard) var(--ease-standard), background var(--motion-standard) var(--ease-standard)"),
+		transition("left var(--motion-standard) var(--var(--ease-standard)-standard), background var(--motion-standard) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".switch.on",
 		background("var(--accent)"),
@@ -9989,7 +9958,7 @@ func registerGenerated() {
 		borderRadius("var(--radius-md)"),
 		cursor("pointer"),
 		border("2px solid transparent"),
-		transition("border-color .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".swatch:hover",
 		borderColor("var(--text-faint)"),
@@ -10265,7 +10234,7 @@ func registerGenerated() {
 		borderLeft("3px solid transparent"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 40%, transparent)"),
-		transition("background 0.15s ease, border-color 0.15s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	// Checked source: tinted with an accent left-stripe so the selection reads at a
 	// glance (critic #5 + highest-leverage change). The checked rows sort to the top, so
@@ -10305,7 +10274,7 @@ func registerGenerated() {
 		background("transparent"),
 		cursor("pointer"),
 		position("relative"),
-		transition("background 0.12s ease, border-color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".cf-check:checked",
 		background("var(--accent)"),
@@ -10649,7 +10618,7 @@ func registerGenerated() {
 		display("none"),
 	)
 	rule("aside.rail",
-		transition("width var(--motion-layout) var(--ease-standard)"),
+		transition("width var(--motion-layout) var(--var(--ease-standard)-standard)"),
 		willChange("width"),
 	)
 	rule("aside.rail.collapsed",
@@ -10661,10 +10630,10 @@ func registerGenerated() {
 		maxWidth("14rem"),
 		opacity("1"),
 		transform("none"),
-		transition("max-width var(--motion-layout) var(--ease-standard), opacity var(--motion-standard) var(--ease-standard), transform var(--motion-layout) var(--ease-standard)"),
+		transition("max-width var(--motion-layout) var(--var(--ease-standard)-standard), opacity var(--motion-standard) var(--var(--ease-standard)-standard), transform var(--motion-layout) var(--var(--ease-standard)-standard)"),
 	)
 	rule("aside.rail .nv",
-		transition("gap var(--motion-layout) var(--ease-standard), padding var(--motion-layout) var(--ease-standard)"),
+		transition("gap var(--motion-layout) var(--var(--ease-standard)-standard), padding var(--motion-layout) var(--var(--ease-standard)-standard)"),
 	)
 	rule("aside.rail.collapsed .nv > span, aside.rail.collapsed .brand-name",
 		maxWidth("0"),
@@ -10872,7 +10841,7 @@ func registerGenerated() {
 		color("var(--text-dim)"),
 		cursor("pointer"),
 		borderRadius("var(--radius-md)"),
-		transition("background .12s ease, color .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".add-caret:hover",
 		color("var(--text)"),
@@ -11294,7 +11263,7 @@ func registerGenerated() {
 		margin("0"),
 		zIndex("2"),
 		opacity("0"),
-		transition("opacity .15s var(--wonder-ease, ease)"),
+		transition("opacity var(--motion-fast) var(--wonder-var(--ease-standard), var(--ease-standard))"),
 	)
 	rule(".w.chrome-hover > .wh h2",
 		display("none"),
@@ -11304,7 +11273,7 @@ func registerGenerated() {
 	)
 	rule(".w.chrome-hover .rz",
 		opacity("0"),
-		transition("opacity .15s var(--wonder-ease, ease)"),
+		transition("opacity var(--motion-fast) var(--wonder-var(--ease-standard), var(--ease-standard))"),
 	)
 	rule(".w.chrome-hover:hover",
 		background("var(--bg-card) !important"),
@@ -11471,7 +11440,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-sm)"),
 		color("inherit"),
 		lineHeight("1.3"),
-		transition("background .12s ease, border-color .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".attention-list .attention-item",
 		width("100%"),
@@ -11590,7 +11559,7 @@ func registerGenerated() {
 		display("inline-flex"),
 		alignItems("center"),
 		justifyContent("center"),
-		transition("background .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".wm-step-btn:hover",
 		background("color-mix(in srgb, var(--accent,#3b82f6) 10%, transparent)"),
@@ -11626,11 +11595,11 @@ func registerGenerated() {
 		opacity("1"),
 		color("var(--text-dim)"),
 		fontVariantNumeric("tabular-nums"),
-		transition("opacity var(--motion-fast, 120ms) var(--ease-standard, ease)"),
+		transition("opacity var(--motion-fast, var(--motion-fast)) var(--var(--ease-standard)-standard, var(--ease-standard))"),
 	)
 	rule(".wm-size, .wm-reorder",
 		opacity("0"),
-		transition("opacity var(--motion-fast, 120ms) var(--ease-standard, ease)"),
+		transition("opacity var(--motion-fast, var(--motion-fast)) var(--var(--ease-standard)-standard, var(--ease-standard))"),
 	)
 	rule(".wm-row:hover .wm-static, .wm-row:focus-within .wm-static",
 		opacity("0"),
@@ -11650,7 +11619,7 @@ func registerGenerated() {
 		cursor("pointer"),
 		color("inherit"),
 		lineHeight("1"),
-		transition("background .12s ease, border-color .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".wm-arrow:hover:not(:disabled)",
 		background("color-mix(in srgb, var(--accent,#3b82f6) 10%, transparent)"),
@@ -11757,7 +11726,7 @@ func registerGenerated() {
 	)
 	rule(".wb-tile",
 		position("static !important"),
-		transition("width .15s ease, height .15s ease"),
+		transition("width var(--motion-fast) var(--ease-standard), height var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".wb-size",
 		display("flex"),
@@ -11791,7 +11760,7 @@ func registerGenerated() {
 		color("inherit"),
 		background("var(--bg-elev,#1a1a1d)"),
 		border("1.5px solid var(--border)"),
-		transition("border-color .12s ease, box-shadow .12s ease, transform .12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".wb-node:hover",
 		borderColor("color-mix(in srgb, var(--accent,#3b82f6) 45%, var(--border))"),
@@ -11859,13 +11828,13 @@ func registerGenerated() {
 		color("var(--accent,#3b82f6)"),
 		fontSize("var(--font-size-lg)"),
 		lineHeight("1"),
-		transition("background .12s ease, color .12s ease, opacity .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".muzak-btn:hover, .notify-btn:hover, .add-btn:hover",
 		background("color-mix(in srgb, var(--accent,#3b82f6) 18%, var(--bg-elev,#1a1a1d))"),
 	)
 	rule(".muzak-btn, .notify-btn, .add-btn",
-		transition("background .12s ease, color .12s ease, opacity .12s ease, transform var(--wonder-dur-fast) var(--wonder-ease)"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), transform var(--wonder-dur-fast) var(--wonder-var(--ease-standard))"),
 	)
 	rule(".muzak-btn.is-off",
 		color("var(--text-faint)"),
@@ -12023,7 +11992,7 @@ func registerGenerated() {
 		fontWeight("var(--font-weight-medium)"),
 		textAlign("left"),
 		cursor("pointer"),
-		transition("background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
+		transition("background-color var(--motion-fast) var(--var(--ease-standard)-standard), border-color var(--motion-fast) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".ps-card:hover",
 		background("color-mix(in srgb, var(--bg-elev) 94%, var(--text))"),
@@ -12190,7 +12159,7 @@ func registerGenerated() {
 		fontSize("var(--font-size-xs)"),
 		letterSpacing("0.02em"),
 		cursor("pointer"),
-		transition("color 0.12s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 		padding("0"),
 	)
 	ruleMedia("(max-width: 640px)", ".mobile-tabbar .mobile-tab-item.active",
@@ -12420,7 +12389,7 @@ func registerGenerated() {
 		outlineOffset("2px"),
 	)
 	rule("#cf-applock-gate button, #cf-applock-setup button",
-		transition("filter .12s ease, transform .08s ease"),
+		transition("filter var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule("#cf-applock-gate button:hover, #cf-applock-setup button:hover",
 		filter("brightness(1.08)"),

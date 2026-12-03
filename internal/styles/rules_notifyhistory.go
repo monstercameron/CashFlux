@@ -109,7 +109,7 @@ func registerNotifyHistorySurface() {
 		background("color-mix(in srgb, var(--bg-elev) 60%, var(--bg-card))"),
 	)
 	rule(".nhx-row.is-unread",
-		boxShadow("inset 3px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 	)
 	rule(".nhx-row.is-read",
 		opacity("0.78"),

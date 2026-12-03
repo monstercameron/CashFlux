@@ -1,3 +1,10 @@
+## 2026-12-02 — Create shared `internal/tokens` library and unify remaining styles
+
+- Created pure-Go, zero-`syscall/js` package `internal/tokens` (`tokens.go`, `fonts.go`, `layout.go`, `colors.go`, `elevation.go`, `motion.go`, `tokens_test.go`) as the single source of truth for all design tokens: typography, 4px spacing/layout/radii/borders, semantic colors & theme-adaptive `color-mix` tints (`--tint-subtle`/`hover`/`strong`, `--scrim`), elevation (`--shadow-1..3`, `--shadow-menu`, `--shadow-focus`, 5 status rails `--rail-up`/`warn`/`danger`/`accent`/`muted`, 15 z-index layers `--z-base`..`--z-lock`), and motion (`--motion-fast`/`base`/`slow`, `--ease-standard`/`emph`).
+- Wired `internal/styles/tokens_register.go` (`registerDesignTokens()`) to emit all `internal/tokens` `:root` entries first in `install.go`, removed duplicate `:root` declarations from `rules_gen.go`, and updated `internal/ui/tw/{tw,extra}.go` to import `internal/tokens` directly (replacing hardcoded dark-mode hex constants `cBase`..`cWarn` with theme-adaptive `tokens.Color*` vars).
+- Migrated 67 `internal/styles/*.go` files onto canonical motion durations/easings, status rails, focus shadows, and page-layer z-index tokens, and added zero-exception lint guard `internal/styles/motion_elevation_tokens_test.go` (`TestMotionAndElevationTokensNoSprawl`).
+- Verified visually in the live browser across both Dark and Light themes on Dashboard and Transactions: all `:root` tokens resolve cleanly and theme-adaptive tints/rails/surfaces switch seamlessly between Dark and Light modes.
+
 ## 2026-12-02 — Unify layout spacing, gaps, margins, paddings, radii, and borders
 
 - Created `internal/styles/tokens_layout.go` (registered right after `registerFontTokens()` in `install.go`) as the single source of truth for the 4px spacing grid (`--space-0`..`--space-8`), semantic aliases (`--gap-inline`/`stack`/`section`/`panel`/`item`, `--pad-control`/`card`/`modal`), 5 border-radius steps (`--radius-0`/`sm`/`md`/`lg`/`pill` + custom-theme `--radius`), and 4 canonical borders (`--border-hairline`, `--border-subtle-line`, `--border-strong-line`, `--border-dashed`).

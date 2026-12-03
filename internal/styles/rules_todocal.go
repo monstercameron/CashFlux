@@ -30,7 +30,7 @@ func registerTodoCalSurface() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
-		transition("background 0.15s ease, color 0.15s ease, border-color 0.15s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".tvw-btn:hover",
 		color("var(--text)"),
@@ -74,7 +74,7 @@ func registerTodoCalSurface() {
 		textAlign("left"),
 		cursor("pointer"),
 		overflow("hidden"),
-		transition("background 0.12s ease, border-color 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".tcal-chip:hover",
 		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),
@@ -133,7 +133,7 @@ func registerTodoCalSurface() {
 		// A faint but PRESENT default so empty days read as actionable at a glance
 		// (not fully hidden until hover); it firms up on hover / keyboard focus.
 		opacity("0.4"),
-		transition("opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".uical-cell:hover .tcal-add, .tcal-add:focus-visible, .tcal-add:hover",
 		opacity("1"),

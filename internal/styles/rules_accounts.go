@@ -72,7 +72,7 @@ func registerAccountsSurface() {
 		fontSize("var(--font-size-sm)"),
 		lineHeight("1.4"),
 		cursor("pointer"),
-		transition("background .15s ease, border-color .15s ease, color .15s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".acct-notes:hover",
 		background("var(--hover)"),

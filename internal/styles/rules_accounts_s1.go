@@ -31,7 +31,7 @@ func registerAccountsS1() {
 	rule(".acct-entity",
 		padding("var(--space-3) 0"),
 		borderTop("var(--border-hairline)"),
-		transition("background 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".acct-entity:first-child",
 		borderTop("0"),

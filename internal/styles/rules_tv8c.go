@@ -20,7 +20,7 @@ func registerTV8C() {
 	rule(".txn-category-item", flex("0 1 auto"), width("auto"), maxWidth("none"), minWidth("0"), whiteSpace("nowrap"))
 	rule(".txn-category-popover",
 		position("absolute"),
-		zIndex("20"),
+		zIndex("var(--z-sticky)"),
 		top("100%"),
 		left("0"),
 		width("min(420px, 100%)"),

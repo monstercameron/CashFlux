@@ -57,23 +57,23 @@ func registerGoalsPolish() {
 		borderRadius("var(--radius-lg)"),
 		border("var(--border-hairline)"),
 		background("var(--bg-card)"),
-		boxShadow("inset 4px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".goals-hero.goals-hero-positive",
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--up) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".goals-hero.goals-hero-attention",
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--warn) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".goals-hero.goals-hero-danger",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--danger) 7%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".goals-hero.goals-hero-neutral",
-		boxShadow("inset 4px 0 0 var(--border)"),
+		boxShadow("var(--rail-muted)"),
 	)
 
 	rule(".goals-hero-top",
@@ -165,7 +165,7 @@ func registerGoalsPolish() {
 	rule(".goals-pulse-seg",
 		height("100%"),
 		minWidth("4px"),
-		transition("width var(--motion-data) var(--ease-standard)"),
+		transition("width var(--motion-data) var(--var(--ease-standard)-standard)"),
 	)
 	rule(".goals-pulse-seg.is-ontrack",
 		background("var(--up)"),
@@ -280,7 +280,7 @@ func registerGoalsPolish() {
 		height("100%"),
 		borderRadius("var(--radius-pill)"),
 		background("linear-gradient(90deg, var(--accent), var(--up))"),
-		transition("width var(--motion-data) var(--ease-standard)"),
+		transition("width var(--motion-data) var(--var(--ease-standard)-standard)"),
 	)
 
 	// Footer notes inside the hero (scope + saved-vs-set-aside explainer).
@@ -360,7 +360,7 @@ func registerGoalsPolish() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-semibold)"),
 		boxShadow("none"),
-		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".goals-toolbar-card .goals-tab:hover",
 		color("var(--text)"),
@@ -424,7 +424,7 @@ func registerGoalsPolish() {
 		fontWeight("var(--font-weight-semibold)"),
 		whiteSpace("nowrap"),
 		cursor("pointer"),
-		transition("background 0.14s ease, color 0.14s ease, border-color 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".goals-filter-pill:hover",
 		color("var(--text)"),
@@ -573,13 +573,13 @@ func registerGoalsPolish() {
 	)
 	rule(".goals-sec-card.goals-sec-needsplan",
 		borderColor("color-mix(in srgb, var(--warn) 36%, var(--border))"),
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 	)
 	rule(".goals-sec-card.goals-sec-healthy",
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 	)
 	rule(".goals-sec-card.goals-sec-funds",
-		boxShadow("inset 4px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 	)
 	rule(".goals-sec-card .card-head",
 		marginBottom("0"),
@@ -620,7 +620,7 @@ func registerGoalsPolish() {
 		border("var(--border-hairline)"),
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg-elev) 78%, var(--bg-card))"),
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		transition("var(--card-transition)"),
 	)
 	rule(".bento-goals .goal-card:hover",
@@ -629,19 +629,19 @@ func registerGoalsPolish() {
 		transform("none"),
 	)
 	rule(".bento-goals .goal-card.is-soon, .bento-goals .goal-card.is-watch",
-		boxShadow("inset 4px 0 0 var(--warn)"),
+		boxShadow("var(--rail-warn)"),
 		background("color-mix(in srgb, var(--warn) 5%, var(--bg-elev))"),
 	)
 	rule(".bento-goals .goal-card.is-overdue, .bento-goals .goal-card.is-atrisk",
-		boxShadow("inset 4px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 		background("color-mix(in srgb, var(--danger) 6%, var(--bg-elev))"),
 	)
 	rule(".bento-goals .goal-card.is-done, .bento-goals .goal-card.is-final",
-		boxShadow("inset 4px 0 0 var(--up)"),
+		boxShadow("var(--rail-up)"),
 		background("color-mix(in srgb, var(--up) 5%, var(--bg-elev))"),
 	)
 	rule(".bento-goals .goal-card.is-paused, .bento-goals .goal-card.is-archived",
-		boxShadow("inset 4px 0 0 var(--border)"),
+		boxShadow("var(--rail-muted)"),
 	)
 
 	rule(".bento-goals .goal-card-head",
@@ -927,7 +927,7 @@ func registerGoalsPolish() {
 		fontWeight("var(--font-weight-semibold)"),
 		letterSpacing("0.07em"),
 		cursor("pointer"),
-		transition("border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".gcmp-swap-btn:hover",
 		borderColor("color-mix(in srgb, var(--accent) 48%, var(--border))"),
@@ -1136,7 +1136,7 @@ func registerGoalsPolish() {
 		border("var(--border-hairline)"),
 		background("color-mix(in srgb, var(--bg-elev) 72%, var(--bg-card))"),
 		cursor("pointer"),
-		transition("border-color 0.16s ease, background 0.16s ease"),
+		transition("border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".ru-enable-card.is-on",
 		borderColor("color-mix(in srgb, var(--up) 45%, var(--border))"),
@@ -1191,7 +1191,7 @@ func registerGoalsPolish() {
 		display("flex"),
 		flexDirection("column"),
 		gap(gapItem),
-		transition("opacity 0.16s ease"),
+		transition("opacity var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".ru-config-body.is-paused",
 		opacity("0.72"),
@@ -1224,7 +1224,7 @@ func registerGoalsPolish() {
 	rule(".ru-accounts-card .sweep-budgets label",
 		padding("var(--space-2) var(--space-2)"),
 		borderRadius("var(--radius-md)"),
-		transition("background 0.12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".ru-accounts-card .sweep-budgets label:hover",
 		background("color-mix(in srgb, var(--text) 6%, transparent)"),
@@ -1340,7 +1340,7 @@ func registerGoalsPolish() {
 		font("inherit"),
 		prop("text-align", "left"),
 		cursor("pointer"),
-		transition("background 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".gadd-adv-toggle:hover",
 		background("color-mix(in srgb, var(--text) 5%, transparent)"),
@@ -1443,7 +1443,7 @@ func registerGoalsPolish() {
 	rule(".gedit-disclosure .disclosure-btn",
 		padding("var(--space-3) var(--space-4)"),
 		cursor("pointer"),
-		transition("background 0.14s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".gedit-disclosure .disclosure-btn:hover",
 		background("color-mix(in srgb, var(--text) 5%, transparent)"),
@@ -1488,7 +1488,7 @@ func registerGoalsPolish() {
 		gap(gapItem),
 	)
 	rule(".ea-hero-card",
-		boxShadow("inset 4px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 		background("linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, var(--bg-card)), var(--bg-card) 58%)"),
 	)
 	rule(".ea-hero-head",

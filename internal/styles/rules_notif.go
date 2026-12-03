@@ -240,7 +240,7 @@ func registerNotifySurface() {
 		whiteSpace("nowrap"),
 	)
 	rule(".notif-group-disc svg",
-		transition("transform var(--reveal-duration) var(--reveal-ease)"),
+		transition("transform var(--reveal-duration) var(--reveal-var(--ease-standard))"),
 	)
 	rule(".notif-group.is-open .notif-group-disc svg",
 		transform("rotate(180deg)"),

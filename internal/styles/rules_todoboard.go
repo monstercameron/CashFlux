@@ -104,7 +104,7 @@ func registerTodoBoardSurface() {
 		borderRadius("var(--radius-lg)"),
 		background("var(--bg-card)"),
 		cursor("pointer"),
-		transition("border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease"),
+		transition("border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".tdb-card:hover",
 		borderColor("color-mix(in srgb, var(--accent) 35%, var(--border))"),
@@ -199,7 +199,7 @@ func registerTodoBoardSurface() {
 		fontSize("var(--font-size-xs)"),
 		fontWeight("var(--font-weight-semibold)"),
 		cursor("pointer"),
-		transition("border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".tdb-next:hover",
 		borderColor("color-mix(in srgb, var(--accent) 50%, var(--border))"),
@@ -211,7 +211,7 @@ func registerTodoBoardSurface() {
 	// stays always-visible on touch, where there is no hover to reveal it.
 	rule(".tdb-next",
 		opacity("0"),
-		transition("opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease, background 0.14s ease"),
+		transition("opacity var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".tdb-card:hover .tdb-next, .tdb-card:focus-within .tdb-next, .tdb-next:focus-visible",
 		opacity("1"),

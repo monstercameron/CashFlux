@@ -37,10 +37,10 @@ func registerBgPolish() {
 		border("var(--border-hairline)"),
 		background("var(--bg-card)"),
 		// A tone stripe down the left edge keyed to severity.
-		boxShadow("inset 3px 0 0 var(--border)"),
+		boxShadow("var(--rail-muted)"),
 	)
 	rule(".bgattn-row.is-over",
-		boxShadow("inset 3px 0 0 var(--danger)"),
+		boxShadow("var(--rail-danger)"),
 	)
 	rule(".bgattn-row.is-near",
 		boxShadow("inset 3px 0 0 rgba(245,158,11,0.9)"),

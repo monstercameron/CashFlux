@@ -44,7 +44,7 @@ func registerAnnualGridSurface() {
 		background("color-mix(in srgb, var(--bg-elev) 40%, transparent)"),
 		color("var(--text)"),
 		textAlign("left"),
-		transition("border-color 0.12s ease, background 0.12s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".budget-annualgrid-toggle:hover, .budget-fold-toggle:hover",
 		borderColor("var(--text-dim)"),
@@ -59,7 +59,7 @@ func registerAnnualGridSurface() {
 		display("inline-flex"),
 		flexShrink("0"),
 		color("var(--text-dim)"),
-		transition("transform 0.15s ease"),
+		transition("transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".budget-annualgrid-caret.is-open, .budget-fold-caret.is-open",
 		transform("rotate(90deg)"),

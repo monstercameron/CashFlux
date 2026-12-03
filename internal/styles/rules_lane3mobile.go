@@ -258,6 +258,6 @@ func registerLane3Mobile() {
 		position("fixed"),
 		inset("0"),
 		background("rgba(0, 0, 0, 0.45) !important"),
-		zIndex("59"),
+		zIndex("var(--z-overlay)"),
 	)
 }

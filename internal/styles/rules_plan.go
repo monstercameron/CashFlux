@@ -185,7 +185,7 @@ func registerPlanSurface() {
 		prop("border-radius", "var(--radius)"),
 		prop("background", "var(--bg-card)"),
 		prop("text-decoration", "none"),
-		prop("transition", "border-color 120ms ease, transform 120ms ease"),
+		prop("transition", "border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".plan-credit-card:hover",
 		prop("border-color", "var(--accent)"),

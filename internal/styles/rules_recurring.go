@@ -161,7 +161,7 @@ func registerRecurringSurface() {
 		prop("border", "var(--border-hairline)"),
 		prop("border-radius", "var(--radius-lg)"),
 		prop("background", "color-mix(in srgb, var(--bg-elev) 48%, transparent)"),
-		prop("transition", "transform 0.16s ease, border-color 0.16s ease"),
+		prop("transition", "transform var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard)"),
 	)
 	rule(".rec-flow:hover",
 		prop("border-color", "color-mix(in srgb, var(--accent) 34%, var(--border))"),
@@ -281,7 +281,7 @@ func registerRecurringSurface() {
 		prop("background", "color-mix(in srgb, var(--accent) 14%, transparent)"),
 	)
 	rule(".cal-cell",
-		prop("transition", "background 0.12s ease"),
+		prop("transition", "background var(--motion-fast) var(--ease-standard)"),
 	)
 	// Ghost marker: the inactive bills schedule (raw deadline vs smart plan) —
 	// hollow, so it reads as "the other view", never as a live due dot.

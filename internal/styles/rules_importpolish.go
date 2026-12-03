@@ -43,7 +43,7 @@ func registerImportPolish() {
 		gap("var(--space-2)"),
 		fontWeight("var(--font-weight-medium)"),
 		color("var(--text-dim)"),
-		transition("color 0.14s ease"),
+		transition("color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".import-step-dot",
 		display("inline-flex"),
@@ -128,7 +128,7 @@ func registerImportPolish() {
 		borderRadius("var(--radius-lg)"),
 		background("color-mix(in srgb, var(--bg) 72%, var(--bg-elev))"),
 		minWidth("0"),
-		transition("border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".pdf-dropzone:hover",
 		borderColor("var(--tier-smartplus-border)"),
@@ -214,7 +214,7 @@ func registerImportPolish() {
 		border(hair),
 		background("color-mix(in srgb, var(--bg) 55%, var(--bg-elev))"),
 		cursor("pointer"),
-		transition("border-color 0.14s ease, background-color 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".pdf-savedoc-card:hover",
 		borderColor("color-mix(in srgb, var(--accent) 35%, var(--border))"),
@@ -281,7 +281,7 @@ func registerImportPolish() {
 		fontSize("var(--font-size-sm)"),
 		fontWeight("var(--font-weight-medium)"),
 		padding("var(--space-2) var(--space-3)"),
-		transition("border-color 0.14s ease, background-color 0.14s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".import-back-btn:hover",
 		borderColor("color-mix(in srgb, var(--accent) 45%, var(--border))"),

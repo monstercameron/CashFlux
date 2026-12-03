@@ -171,7 +171,7 @@ func registerTxnCalendar() {
 		prop("background", "var(--bg-card)"),
 		prop("text-align", "left"),
 		prop("cursor", "pointer"),
-		prop("transition", "background 0.12s ease, border-color 0.12s ease"),
+		prop("transition", "background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".txn-cal-cell:hover:not(:disabled)",
 		prop("border-color", "color-mix(in srgb, var(--accent) 45%, var(--border))"),

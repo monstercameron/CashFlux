@@ -58,7 +58,7 @@ func registerStudioTabs() {
 		prop("padding", "var(--space-2) var(--space-2)"),
 		prop("border-bottom", "1px solid color-mix(in srgb, var(--text) 8%, transparent)"),
 		prop("border-radius", "var(--radius-lg)"),
-		prop("transition", "background 400ms ease"),
+		prop("transition", "background var(--motion-slow) var(--ease-standard)"),
 	)
 	rule(".wman-row.is-flash",
 		prop("background", "color-mix(in srgb, var(--accent) 14%, transparent)"),

@@ -301,7 +301,7 @@ func registerReviewSurface() {
 		gap("var(--space-3)"),
 		alignItems("center"),
 		padding("var(--space-3) var(--space-2)"),
-		transition("background .12s ease"),
+		transition("background var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".rvs-grp-row:hover", background("var(--bg-elev)"))
 	// The keyboard's current row. Distinct from selection: focus is where you
@@ -312,7 +312,7 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-grp.is-sel .rvs-grp-row",
 		background("color-mix(in srgb, var(--accent) 12%, transparent)"),
-		boxShadow("inset 3px 0 0 var(--accent)"),
+		boxShadow("var(--rail-accent)"),
 	)
 	rule(".rvs-grp-main", minWidth("0"))
 	rule(".rvs-grp-name",
@@ -406,7 +406,7 @@ func registerReviewSurface() {
 		padding("var(--space-1) var(--space-2)"),
 		lineHeight("1"),
 		cursor("pointer"),
-		transition("transform .12s ease"),
+		transition("transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".rvs-caret:hover", color("var(--text)"))
 	rule(".rvs-grp.is-open .rvs-caret", transform("rotate(90deg)"))

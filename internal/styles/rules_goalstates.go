@@ -30,7 +30,7 @@ func registerGoalStatesWidget() {
 		color("var(--text)"),
 		font("inherit"),
 		cursor("pointer"),
-		transition("border-color 0.12s ease, background 0.12s ease, transform 0.08s ease"),
+		transition("border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard)"),
 	)
 	rule(".dash-goalstates .dgs-cell:hover",
 		borderColor("var(--text-dim)"),

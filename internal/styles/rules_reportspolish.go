@@ -329,7 +329,7 @@ func registerReportsPolish() {
 	rule(".rpta-sum-fulllink-arrow",
 		color("var(--accent)"),
 		fontWeight("var(--font-weight-semibold)"),
-		transition("transform var(--reveal-duration) var(--reveal-ease)"),
+		transition("transform var(--reveal-duration) var(--reveal-var(--ease-standard))"),
 	)
 	rule(".rpta-sum-fulllink:hover .rpta-sum-fulllink-arrow",
 		transform("translateX(3px)"),
@@ -491,7 +491,7 @@ func registerReportsPolish() {
 	rule(".rpta-weekday .rpta-wd-fill",
 		borderRadius("var(--radius-sm) var(--radius-sm) 0 0"),
 		background("color-mix(in srgb, var(--accent) 52%, transparent)"),
-		transition("height var(--reveal-duration) var(--reveal-ease), background-color var(--motion-fast, 140ms) ease"),
+		transition("height var(--reveal-duration) var(--reveal-var(--ease-standard)), background-color var(--motion-fast, var(--motion-fast)) var(--ease-standard)"),
 	)
 	rule(".rpta-weekday .rpta-wd-peak",
 		background("var(--warn)"),
@@ -855,7 +855,7 @@ func registerReportsPolish() {
 		padding("var(--space-2) var(--space-2)"),
 		borderBottom("1px solid color-mix(in srgb, var(--border) 55%, transparent)"),
 		borderRadius("var(--radius-sm)"),
-		transition("background-color var(--motion-fast, 120ms) ease"),
+		transition("background-color var(--motion-fast, var(--motion-fast)) var(--ease-standard)"),
 	)
 	rule(".rpta-list-card .row:last-child",
 		borderBottom("0"),

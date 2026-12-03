@@ -46,18 +46,18 @@ func TestExactTailwindValues(t *testing.T) {
 		{"W18px", W18px, []string{"width:18px"}},
 		{"HScreen", HScreen, []string{"height:100vh"}},
 		{"MinW0", MinW0, []string{"min-width:0"}},
-		{"TextFaint", TextFaint, []string{"color:var(--text-faint,#7d7d85)"}}, // theme-aware (GX14)
-		{"TextDown", TextDown, []string{"color:var(--down,#d8716f)"}},
-		{"TextDanger", TextDanger, []string{"color:var(--danger,#d8716f)"}},
-		{"BgBase", BgBase, []string{"background-color:#0e0e0f"}},
+		{"TextFaint", TextFaint, []string{"color:var(--text-faint)"}},
+		{"TextDown", TextDown, []string{"color:var(--down)"}},
+		{"TextDanger", TextDanger, []string{"color:var(--danger)"}},
+		{"BgBase", BgBase, []string{"background-color:var(--bg)"}},
 		{"Rounded4", Rounded4, []string{"border-radius:var(--radius-sm)"}},
 		{"RoundedFull", RoundedFull, []string{"border-radius:var(--radius-pill)"}},
 		{"Rounded", Rounded, []string{"border-radius:var(--radius-sm)"}},
 		{"FontXS", FontXS, []string{"font-size:var(--font-size-xs)"}},
 		{"TextXs", TextXs, []string{"font-size:var(--font-size-xs)", "line-height:1rem"}},
 		{"Border", Border, []string{"border-width:1px", "border-style:solid"}},
-		{"BorderLine", BorderLine, []string{"border-color:#232325"}},
-		{"ShadowLg", ShadowLg, []string{"box-shadow:0 10px 15px"}},
+		{"BorderLine", BorderLine, []string{"border-color:var(--border)"}},
+		{"ShadowLg", ShadowLg, []string{"box-shadow:var(--shadow-2)"}},
 		{"Opacity60", Opacity60, []string{"opacity:0.6"}},
 		{"Uppercase", Uppercase, []string{"text-transform:uppercase"}},
 		{"FlexWrap", FlexWrap, []string{"flex-wrap:wrap"}},
@@ -79,8 +79,8 @@ func TestExactTailwindValues(t *testing.T) {
 
 func TestVariantsAndSelectors(t *testing.T) {
 	// hover:bg-hover → a :hover rule with the hover background.
-	if got := normalize(emit(t, HoverBgHover)); !strings.Contains(got, ":hover") || !strings.Contains(got, "background-color:#161617") {
-		t.Errorf("HoverBgHover emitted %q, want :hover + background-color:#161617", got)
+	if got := normalize(emit(t, HoverBgHover)); !strings.Contains(got, ":hover") || !strings.Contains(got, "background-color:var(--hover)") {
+		t.Errorf("HoverBgHover emitted %q, want :hover + background-color:var(--hover)", got)
 	}
 	// space-y-4 → a child-combinator rule applying margin-top to non-first children.
 	if got := normalize(emit(t, SpaceY4)); !strings.Contains(got, ">*+*") || !strings.Contains(got, "margin-top:var(--space-4)") {

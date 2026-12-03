@@ -44,7 +44,7 @@ func registerUxbatch4() {
 		prop("opacity", "0.35 !important"),
 		prop("transform", "scale(0.7) !important"),
 		prop("transform-origin", "bottom right"),
-		prop("transition", "opacity 0.15s ease, transform 0.15s ease !important"),
+		prop("transition", "opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard) !important"),
 	)
 	rule("#gwc-status-icon:hover, #gwc-status-icon:focus-visible",
 		prop("opacity", "1 !important"),
