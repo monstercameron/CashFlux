@@ -116,7 +116,7 @@ var lane5Keys = Catalog{
 	"members.roleExplainOwner":     "Runs the household: can see and change everything, manage members and roles, and delete data.",
 	"members.roleExplainAdmin":     "A trusted member: can see everything and add or edit accounts, transactions, budgets, and goals — but can't manage members.",
 	"members.roleExplainViewer":    "Read-only: can see the household's finances but can't add, change, or delete anything.",
-	"members.ownershipExplain":     "Ownership has three separate ideas: an account's OWNER decides whose net worth it counts toward (a person, or Group for shared — optionally split by percentages); a transaction's MEMBER just records who spent; and budgets or goals owned by a person are only theirs. Roles are labels on this shared local dataset, not separate logins.",
+	"members.ownershipExplain":     "Account owner decides whose net worth an account counts toward (one person or shared). Transaction member records who spent. Personal budgets and goals belong to one person. Roles are labels on this shared budget, not separate logins.",
 	"members.leaveTitle":           "What changes when a member leaves?",
 	"members.leavePickPlaceholder": "Pick a member to preview…",
 	"members.leaveIntro":           "If %s left, %d things would need a new owner first:",

@@ -70,7 +70,7 @@ var netWorthRedesignKeys = Catalog{
 	"nws.explainSides1":  "The top line is everything you own. The bottom line is everything you owe. The shaded space between them is your net worth.",
 	"nws.explainSides2":  "So when the gap grows, you're getting wealthier — whether that's because the top line rose, the bottom line fell, or both.",
 	"nws.explainSides3":  "The scale starts near your lowest figure rather than at zero, so small month-to-month movements are still visible. The dollar labels down the left tell you where you actually are.",
-	"nws.explainSides4":  "Beneath the chart, each dot marks a round figure your net worth passed, and the number between two dots is how long that climb took — \"14 mo\" means fourteen months from one to the next. Marks on the chart itself show where each of those crossings happened; a dashed one is a setback rather than a gain.",
+	"nws.explainSides4":  "Each dot below the chart marks a round net-worth milestone, and the label between dots shows how long that climb took (like \"14 mo\"). Dashed marks on the chart show dips instead of gains.",
 
 	// ── What the figure rests on. A disclosure, not a nag: plain about what is
 	// current and what is not, and never claiming a certainty the data cannot
@@ -179,7 +179,7 @@ var netWorthRedesignKeys = Catalog{
 	"nws.paceLookback":     "the last %d months",
 	"nws.explainPace1":     "It takes your net worth over %s and averages the change: %s a month.",
 	"nws.explainPace2":     "That average counts everything that moved your net worth in the period — money you kept, debt you paid down, and any change in what your property and investments are valued at, converted to your base currency.",
-	"nws.explainPace3":     "It then draws a straight line from where you stand to the next round figure. It is one scenario, not a forecast: a month of unusual spending or a re-valued asset moves it. If your recent pace is flat or downward, no date is offered at all.",
+	"nws.explainPace3":     "Projects your recent pace to the next round milestone. It's a rough scenario, not a forecast — big one-off expenses or asset changes move it. If your pace is flat or down, no date is shown.",
 
 	"nws.historyShow":    "Show the numbers · %d months",
 	"nws.historyHide":    "Hide the numbers",

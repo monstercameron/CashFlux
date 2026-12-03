@@ -16,10 +16,10 @@ var agentTrustKeys = Catalog{
 	"insights.privacyAria":           "Conversation privacy: %s. Activate to change.",
 
 	// AG18 — BYO OpenAI-compatible endpoint (Settings → AI).
-	"settings.aiBaseUrlTitle":       "API endpoint",
+	"settings.aiBaseUrlTitle":       "Server address",
 	"settings.aiBaseUrlPlaceholder": "https://api.openai.com/v1",
-	"settings.aiBaseUrlHint":        "Point at any OpenAI-compatible endpoint — e.g. a local model (Ollama, LM Studio) or a proxy. Leave blank to use OpenAI directly.",
-	"settings.aiBaseUrlLocal":       "This looks like a local endpoint — your requests stay on your machine and a real API key may not be needed.",
+	"settings.aiBaseUrlHint":        "Point at any OpenAI-compatible server — such as a local model (Ollama, LM Studio) or a proxy. Leave blank to use OpenAI directly.",
+	"settings.aiBaseUrlLocal":       "This looks like a local server — your requests stay on your machine and an API key may not be needed.",
 
 	// AG19 — transparent agent memory editor (Settings → AI).
 	"settings.memoryTitle":          "What the assistant remembers",

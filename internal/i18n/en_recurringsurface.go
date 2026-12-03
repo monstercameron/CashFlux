@@ -68,7 +68,7 @@ var recurringSurfaceKeys = Catalog{
 
 	// Smart pay schedule (bills tab)
 	"bills.smartTitle":         "Smart pay schedule",
-	"bills.smartHint":          "Pay bills on paydays: every bill you control gets grouped onto one of your paydays (never after its due date) and the paychecks carry balanced loads. Bills that must jump into an earlier paycheck are flagged to pay ahead once — after that the new cadence just repeats.",
+	"bills.smartHint":          "Groups each bill onto a payday before its due date so paychecks carry balanced loads. Bills moving to an earlier paycheck are flagged to pay ahead once, then repeat on the new schedule.",
 	"bills.smartEnable":        "Smart schedule",
 	"bills.smartEnableTitle":   "Plan bill payments around your pay cycle",
 	"bills.smartFreq":          "Pay frequency",

@@ -100,7 +100,7 @@ var incomeAllocKeys = Catalog{
 	"budgets.seeSpend": "See where it went",
 	// Shown when a note save matched no budget. Silence on a write is worse than
 	// an error: the note vanishes and nothing says why.
-	"budgets.notesSaveFailed": "Could not save the note — this budget no longer exists. Copy your text before closing.",
+	"budgets.notesSaveFailed": "Couldn't save the note — this budget no longer exists. Copy your text before closing.",
 	// Shown when a write is rejected by a layer that does not describe itself in
 	// words a person can act on. The technical text goes to the log instead: on
 	// screen it would arrive at the moment someone most needs to understand what

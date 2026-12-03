@@ -61,7 +61,7 @@ var syncPageKeys = Catalog{
 	"sync.rebindExport":        "Export a backup first",
 	"sync.rebindRetry":         "Try uploading again",
 	"sync.rebindDone":          "Moved. This device now syncs to %s.",
-	"sync.rebindFailed":        "Could not move the data: %s",
+	"sync.rebindFailed":        "Couldn't move the data: %s",
 	"sync.rebindBackupSaved":   "Backup exported. Keep it until you have checked the result.",
 
 	// Replace / merge (C695). The choice only appears once the target workspace
@@ -81,7 +81,7 @@ var syncPageKeys = Catalog{
 	"sync.mergeWinsRemote":    "Use the server's version",
 	"sync.mergeDone":          "Merged. %d record(s) added, %d resolved by your choice.",
 	"sync.mergeReplaced":      "The server's copy now matches this device.",
-	"sync.mergeFailed":        "Could not finish: %s",
+	"sync.mergeFailed":        "Couldn't finish that right now: %s",
 	"sync.mergeChecking":      "Comparing the two copies…",
 	"sync.syncingNow":         "Syncing now…",
 	"sync.openSettings":       "Manage subscription & devices",

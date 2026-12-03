@@ -138,7 +138,7 @@ var smartKeys = Catalog{
 	"smart.goalTitle":           "Draft a goal from a wish",
 	"smart.goalPlaceholder":     "e.g. save for a $6k Japan trip next spring",
 	"smart.scenarioTitle":       "Plan a what-if scenario",
-	"smart.scenarioPlaceholder": "e.g. what if I get a $500/mo raise and pay $200 extra on my card?",
+	"smart.scenarioPlaceholder": "For example: what if I get a $500/mo raise and pay $200 extra on my card?",
 	"smart.allocTitle":          "Allocate in plain English",
 	"smart.allocPlaceholder":    "e.g. put most toward the credit card but keep $1k liquid",
 	"smart.overlapTitle":        "Find overlapping subscriptions",

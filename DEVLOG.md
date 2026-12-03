@@ -1,3 +1,8 @@
+## 2026-12-03 — Refine copy across all pages for clarity and scannability
+
+- Audited all 10,589 English catalog strings in `internal/i18n/` and refined 38 strings across 14 files: replaced leaked developer jargon (`IndexedDB`, `AES-GCM`, `salted hash`, `backend SQLite database`, `endpoint`, `txns`, `e.g.`) with plain English, softened 12 robotic `"Could not …"` error openers to `"Couldn't …"`, and tightened the 13 longest wall-of-text explanations (>220 chars) while preserving all format verbs and privacy disclosures.
+- Added `internal/i18n/copy_clarity_test.go` (`TestCopyClarityNoDevJargon`) to guard the English catalog against dev-jargon and shorthand-abbreviation regressions.
+
 ## 2026-12-03 — Performance: single-transaction IndexedDB boot (`ReadAll`)
 
 - Added `idbRecords.ReadAll()` (`internal/browserstore/secure_idb.go`) issuing `getAllKeys()` + `getAll()` in one `readonly` IndexedDB transaction.

@@ -42,8 +42,8 @@ var adminKeys = Catalog{
 	"admin.loading":         "Loading admin data…",
 	"admin.loadingOverview": "Loading overview",
 	"admin.loadingUsers":    "Loading users",
-	"admin.errorOverview":   "Could not load overview.",
-	"admin.errorUsers":      "Could not load users.",
+	"admin.errorOverview":   "Couldn't load the overview right now.",
+	"admin.errorUsers":      "Couldn't load users right now.",
 	"admin.retry":           "Retry",
 
 	// Section headings

@@ -23,13 +23,13 @@ var aboutKeys = Catalog{
 
 	// Cloud-sync disclosure (C291).
 	"about.cloudSyncOff":     "Cloud sync is off by default. When it is turned off, no financial data ever leaves your device.",
-	"about.cloudSyncOn":      "If you turn on cloud sync (Settings → Cloud), CashFlux sends an encrypted snapshot of your full dataset — accounts, transactions, budgets, goals, and members — to the self-hosted backend you configure. The snapshot is sent over HTTPS. The backend URL and credentials are yours; Anthropic and the CashFlux project do not operate any shared sync server.",
+	"about.cloudSyncOn":      "When cloud sync is on (Settings → Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you set up. Your server and credentials are yours — CashFlux runs no shared sync server.",
 	"about.cloudSyncControl": "You can turn sync off at any time and delete data from your backend independently of the app.",
 
 	// AI-key disclosure (C292).
 	"about.aiKeyOwnKey":   "AI features use OpenAI's API with your own API key (bring-your-own-key). CashFlux does not provide or proxy an API key.",
 	"about.aiKeyStorage":  "Your key is stored only on this device (in the browser's local storage). It is never sent to a CashFlux server.",
-	"about.aiKeyUsage":    "Your key and a summary of the relevant data (not raw transactions) are sent directly from your browser to OpenAI only when you explicitly invoke an AI feature — for example, asking a question in Insights or running the allocation assistant.",
+	"about.aiKeyUsage":    "Your key and only the relevant summary (not raw transactions) are sent directly from your browser to OpenAI, and only when you trigger an AI feature.",
 	"about.aiKeySettings": "Add or remove your key in Settings → AI.",
 
 	// Version card.

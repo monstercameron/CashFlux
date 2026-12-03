@@ -44,7 +44,7 @@ var ruleCondKeys = Catalog{
 	"rulecond.fieldLabel":   "Field",
 	"rulecond.opLabel":      "Operator",
 	"rulecond.enableLabel":  "Use this condition",
-	"rulecond.amountHint":   "Enter amount in cents (e.g. 500 = $5.00)",
+	"rulecond.amountHint":   "Enter amount in cents (for example, 500 = $5.00)",
 	"rulecond.dateHint":     "Enter date as YYYY-MM-DD (or YYYY-MM for in-month)",
 }
 

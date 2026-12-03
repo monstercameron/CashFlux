@@ -61,7 +61,7 @@ var accountsFilingKeys = Catalog{
 	"accounts.beneficiaryNoteHint":  "A beneficiary or transfer-on-death note, in your own words — for your records only. Never put a password here.",
 	"accounts.beneficiaryNotePh":    "e.g. \"Named my sister as TOD beneficiary at the bank, 2024.\"",
 	"settings.emergencyPackTitle":   "Emergency pack",
-	"settings.emergencyPackHint":    "A calm, plain-language document — generated on this device, never uploaded — for someone who needs to step in for you: a spouse, a family member, an executor. It lists your accounts, balances, institutions, and any beneficiary notes you've left. It NEVER includes passwords.",
+	"settings.emergencyPackHint":    "A plain-English summary created on this device (never uploaded) for someone stepping in for you. Lists your accounts, balances, institutions, and beneficiary notes — never passwords.",
 	"settings.emergencyPackBtn":     "Create emergency pack",
 	"settings.emergencyPackConfirm": "This creates a document listing your account names, balances, and institutions for someone who may need to step in for you. It stays on this device — nothing is uploaded, and it never includes passwords. Continue?",
 	"settings.emergencyPackDone":    "Emergency pack saved to your downloads.",
