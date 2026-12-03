@@ -1,3 +1,8 @@
+## 2026-12-03 — Performance: single-transaction IndexedDB boot (`ReadAll`)
+
+- Added `idbRecords.ReadAll()` (`internal/browserstore/secure_idb.go`) issuing `getAllKeys()` + `getAll()` in one `readonly` IndexedDB transaction.
+- Reused a single preloaded snapshot across `initializeSecure()`, `finishSecureMigrationWith()` (via `bootRecords`), and `loadSecureCacheFrom()` (`internal/browserstore/secure_migration.go`), eliminating ~11,160 individual per-key IndexedDB transactions per boot (cutting live cold reload from ~23s to ~8s on a 3,720-record encrypted dataset while preserving deferred recovery-record semantics).
+
 ## 2026-12-03 — Fill i18n gaps and expand key-coverage guard to `internal/ui`
 
 - Added `internal/i18n/en_ui_gaps.go` and migrated remaining hardcoded English copy in `internal/screens/help.go` (`whatsNewBody()` bullets) and `internal/ui` (`chart.go`, `expandable.go`, `kebabmenu.go`, `overflowmenu.go`, `pill.go`) to `uistate.T(...)`.

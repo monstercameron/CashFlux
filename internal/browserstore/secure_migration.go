@@ -31,34 +31,36 @@ func initializeSecureBounded() error {
 func initializeSecure() error {
 	// Include both databases' legacy values and staged encrypted migration copies
 	// before allowing key creation. Missing key metadata must never replace keys.
-	keys, err := (idbRecords{}).Keys()
+	// Load the object store once in a single IndexedDB transaction and reuse the
+	// snapshot across inspect, migration, and cache hydration.
+	snapshot, err := (idbRecords{}).ReadAll()
 	if err != nil {
 		return err
 	}
-	slog.Info("protected storage boot stage", "stage", "inspect records", "records", len(keys))
+	slog.Info("protected storage boot stage", "stage", "inspect records", "records", len(snapshot))
 	existing := false
-	for _, key := range keys {
+	for key, value := range snapshot {
 		if recoveryValueKey(strings.TrimPrefix(key, atrest.MigrationPrefix)) {
 			// Opaque recovery data is evidence of an existing key.
 			// Never create replacement keys after losing the live checkpoint.
 			existing = true
-			continue
-		}
-		value, _, err := (idbRecords{}).Read(key)
-		if err != nil {
-			return err
+			break
 		}
 		if atrest.IsSealed(value) {
 			existing = true
+			break
 		}
 	}
 	legacy, err := legacyValues()
 	if err != nil {
 		return err
 	}
-	for _, value := range legacy {
-		if atrest.IsSealed(value) {
-			existing = true
+	if !existing {
+		for _, value := range legacy {
+			if atrest.IsSealed(value) {
+				existing = true
+				break
+			}
 		}
 	}
 	if secureKeys != nil {
@@ -82,11 +84,11 @@ func initializeSecure() error {
 		secureLocked = true
 		return atrest.ErrLocked
 	}
-	return finishSecureMigration()
+	return finishSecureMigrationWith(snapshot, legacy)
 }
 
 func finishSecureMigration() error {
-	keys, err := (idbRecords{}).Keys()
+	snapshot, err := (idbRecords{}).ReadAll()
 	if err != nil {
 		return err
 	}
@@ -94,9 +96,19 @@ func finishSecureMigration() error {
 	if err != nil {
 		return err
 	}
+	return finishSecureMigrationWith(snapshot, legacy)
+}
+
+func finishSecureMigrationWith(snapshot, legacy map[string]string) error {
+	keys := make([]string, 0, len(snapshot))
+	for k := range snapshot {
+		keys = append(keys, k)
+	}
 	slog.Info("protected storage boot stage", "stage", "migrate records", "records", len(keys))
 	active := storage()
-	active.Backend = bootRecords{}
+	boot := &bootRecords{snapshot: snapshot}
+	active.Backend = boot
+	var err error
 	migratedKeys, err = active.Migrate()
 	if err != nil {
 		return err
@@ -108,18 +120,25 @@ func finishSecureMigration() error {
 		return err
 	}
 	slog.Info("protected storage boot stage", "stage", "load authenticated cache")
+	if !boot.dirty && len(legacy) == 0 {
+		return loadSecureCacheFrom(snapshot)
+	}
 	return loadSecureCache()
 }
 
 func loadSecureCache() error {
-	keys, err := (idbRecords{}).Keys()
+	snapshot, err := (idbRecords{}).ReadAll()
 	if err != nil {
 		return err
 	}
+	return loadSecureCacheFrom(snapshot)
+}
+
+func loadSecureCacheFrom(snapshot map[string]string) error {
 	values := map[string]string{}
 	deferred := map[string]bool{}
 	sliceStart := time.Now()
-	for _, key := range keys {
+	for key, encoded := range snapshot {
 		if time.Since(sliceStart) >= 12*time.Millisecond {
 			time.Sleep(time.Millisecond)
 			sliceStart = time.Now()
@@ -131,17 +150,11 @@ func loadSecureCache() error {
 		if strings.HasPrefix(key, atrest.MigrationPrefix) {
 			continue
 		}
-		encoded, present, err := (idbRecords{}).Read(key)
+		value, err := decodeSecureRecord(key, encoded)
 		if err != nil {
 			return &RecordError{Key: key, Err: err}
 		}
-		if present {
-			value, err := decodeSecureRecord(key, encoded)
-			if err != nil {
-				return &RecordError{Key: key, Err: err}
-			}
-			values[key] = value
-		}
+		values[key] = value
 	}
 	mu.Lock()
 	for key, value := range cache {
@@ -158,10 +171,24 @@ func loadSecureCache() error {
 }
 
 // bootRecords leaves recovery originals and staged migrations untouched until
-// explicitly opened. It never reads their values during ordinary boot.
-type bootRecords struct{ idbRecords }
+// explicitly opened, and serves Reads from a single preloaded ReadAll snapshot
+// so Migrate() never opens thousands of per-key IndexedDB transactions.
+type bootRecords struct {
+	idbRecords
+	snapshot map[string]string
+	dirty    bool
+}
 
-func (bootRecords) Keys() ([]string, error) {
+func (b *bootRecords) Keys() ([]string, error) {
+	if b.snapshot != nil {
+		active := make([]string, 0, len(b.snapshot))
+		for key := range b.snapshot {
+			if !recoveryValueKey(strings.TrimPrefix(key, atrest.MigrationPrefix)) {
+				active = append(active, key)
+			}
+		}
+		return active, nil
+	}
 	keys, err := (idbRecords{}).Keys()
 	active := keys[:0]
 	for _, key := range keys {
@@ -170,6 +197,36 @@ func (bootRecords) Keys() ([]string, error) {
 		}
 	}
 	return active, err
+}
+
+func (b *bootRecords) Read(key string) (string, bool, error) {
+	if b.snapshot != nil {
+		v, ok := b.snapshot[key]
+		return v, ok, nil
+	}
+	return b.idbRecords.Read(key)
+}
+
+func (b *bootRecords) Replace(key, value string, expected *string) error {
+	if err := b.idbRecords.Replace(key, value, expected); err != nil {
+		return err
+	}
+	b.dirty = true
+	if b.snapshot != nil {
+		b.snapshot[key] = value
+	}
+	return nil
+}
+
+func (b *bootRecords) Delete(key string, expected *string) error {
+	if err := b.idbRecords.Delete(key, expected); err != nil {
+		return err
+	}
+	b.dirty = true
+	if b.snapshot != nil {
+		delete(b.snapshot, key)
+	}
+	return nil
 }
 
 func legacyValues() (values map[string]string, err error) {

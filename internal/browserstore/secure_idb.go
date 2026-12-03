@@ -51,6 +51,51 @@ func (idbRecords) Keys() (keys []string, err error) {
 	return
 }
 
+// ReadAll loads every string record from the object store in a single readonly
+// IndexedDB transaction (getAllKeys + getAll), avoiding thousands of per-key
+// transactions during boot migration and authenticated cache hydration.
+func (idbRecords) ReadAll() (records map[string]string, err error) {
+	records = map[string]string{}
+	err = readTransaction(func(os js.Value, retain func(js.Func)) {
+		keysReq := os.Call("getAllKeys")
+		valsReq := os.Call("getAll")
+		var keysVal, valsVal js.Value
+		var haveKeys, haveVals bool
+		merge := func() {
+			if !haveKeys || !haveVals {
+				return
+			}
+			n := keysVal.Length()
+			if valsVal.Length() < n {
+				n = valsVal.Length()
+			}
+			for i := 0; i < n; i++ {
+				v := valsVal.Index(i)
+				if v.Type() == js.TypeString {
+					records[keysVal.Index(i).String()] = v.String()
+				}
+			}
+		}
+		kfn := js.FuncOf(func(js.Value, []js.Value) any {
+			keysVal = keysReq.Get("result")
+			haveKeys = true
+			merge()
+			return nil
+		})
+		vfn := js.FuncOf(func(js.Value, []js.Value) any {
+			valsVal = valsReq.Get("result")
+			haveVals = true
+			merge()
+			return nil
+		})
+		retain(kfn)
+		retain(vfn)
+		keysReq.Set("onsuccess", kfn)
+		valsReq.Set("onsuccess", vfn)
+	})
+	return
+}
+
 func readTransaction(issue func(js.Value, func(js.Func))) (err error) {
 	return recordTransaction(false, func(tx js.Value, retain func(js.Func), _ func(error)) {
 		issue(tx.Call("objectStore", idbStoreName), retain)
