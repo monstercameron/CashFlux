@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/chart"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
@@ -69,7 +70,7 @@ func AreaChart(props AreaChartProps) uic.Node {
 	}
 	label := props.Label
 	if label == "" {
-		label = "Trend chart"
+		label = uistate.T("ui.trendChart")
 	}
 
 	pts := chart.Points(props.Values, w, h, 6)

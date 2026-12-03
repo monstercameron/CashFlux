@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/interop"
@@ -95,7 +96,7 @@ func overflowMenu(props OverflowMenuProps) uic.Node {
 
 	triggerLabel := props.TriggerLabel
 	if triggerLabel == "" {
-		triggerLabel = "More actions"
+		triggerLabel = uistate.T("ui.moreActions")
 	}
 	toggleOpen := uic.UseEvent(Prevent(func() { menu.Toggle() }))
 	// Enter and Space open the menu from the keyboard.

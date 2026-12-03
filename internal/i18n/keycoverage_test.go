@@ -31,7 +31,7 @@ func TestScreensKeyCoverage(t *testing.T) {
 	regField := regexp.MustCompile(`(?:Label|Title|Subtitle):\s*"([a-z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.-]+)"`)
 
 	used := map[string][]string{} // key -> files
-	for _, dir := range []string{"../screens", "../app"} {
+	for _, dir := range []string{"../screens", "../app", "../ui"} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatalf("read %s: %v", dir, err)

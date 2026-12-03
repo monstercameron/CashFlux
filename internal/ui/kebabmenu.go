@@ -6,6 +6,7 @@ package ui
 
 import (
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 	sh "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -52,7 +53,7 @@ func kebabMenu(props KebabMenuProps) uic.Node {
 
 	aria := props.AriaLabel
 	if aria == "" {
-		aria = "More actions"
+		aria = uistate.T("ui.moreActions")
 	}
 	wrapCls := "add-wrap"
 	if props.WrapClass != "" {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
@@ -121,7 +122,7 @@ func pillActionButton(props PillProps) uic.Node {
 
 func pillActionRemovable(props PillProps) uic.Node {
 	attrs := append(pillAttrs(props), Attr("role", "group"), Attr("aria-label", props.Label))
-	removeLabel := "Remove " + props.Label
+	removeLabel := uistate.T("ui.removeNamed", props.Label)
 	return Span(append(attrs,
 		uic.CreateElement(pillActionButton, props),
 		uic.CreateElement(pillRemoveButton, pillRemoveButtonProps{Label: removeLabel, OnRemove: props.OnRemove}),
@@ -131,7 +132,7 @@ func pillActionRemovable(props PillProps) uic.Node {
 func pillRemovable(props PillProps) uic.Node {
 	attrs := pillAttrs(props)
 	attrs = append(attrs, Attr("role", "group"), Attr("aria-label", props.Label))
-	removeLabel := "Remove " + props.Label
+	removeLabel := uistate.T("ui.removeNamed", props.Label)
 	return Span(append(attrs,
 		pillContent(props),
 		uic.CreateElement(pillRemoveButton, pillRemoveButtonProps{Label: removeLabel, OnRemove: props.OnRemove}),
@@ -156,7 +157,7 @@ func Badge(props PillProps) uic.Node { return Pill(props) }
 
 // Node renders a toolbar Chip as a removable Pill.
 func (chip Chip) Node(onRemove func()) uic.Node {
-	label := "Remove " + chip.Label
+	label := uistate.T("ui.removeNamed", chip.Label)
 	if chip.RemoveLabel != "" {
 		label = chip.RemoveLabel
 	}

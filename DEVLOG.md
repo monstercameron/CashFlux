@@ -1,3 +1,8 @@
+## 2026-12-03 — Fill i18n gaps and expand key-coverage guard to `internal/ui`
+
+- Added `internal/i18n/en_ui_gaps.go` and migrated remaining hardcoded English copy in `internal/screens/help.go` (`whatsNewBody()` bullets) and `internal/ui` (`chart.go`, `expandable.go`, `kebabmenu.go`, `overflowmenu.go`, `pill.go`) to `uistate.T(...)`.
+- Expanded `TestScreensKeyCoverage` (`internal/i18n/keycoverage_test.go`) to scan `internal/ui` in addition to `internal/screens` and `internal/app`.
+
 ## 2026-12-03 — WCAG 2.1 AA color contrast and accessibility guardrails
 
 - Updated Dark (`--accent: #3aa36a`, 6.14:1 on card / 5.69:1 on elev) and Light (`--accent: #1e7244`, 5.66:1 on card / 4.85:1 on elev; `--warn` / `.text-warn: #8f5000`, 5.55:1 on elev; `.text-faint` / `.cal-head: #5e5e66`, 5.41:1 on elev) palettes and darkened `.btn-primary` gradient (`color-mix` 76%/66%) so `#ffffff` button text clears >= 5.0:1 in both themes (`internal/styles/rules_gen.go`).

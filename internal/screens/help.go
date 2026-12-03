@@ -67,10 +67,10 @@ func setupChecklistBody(steps []setupStep) ui.Node {
 // (C293 / R34-whatsnew).
 func whatsNewBody() ui.Node {
 	bullets := []string{
-		"Financial-health score — a 0–100 read of your overall position with next steps.",
-		"Friendlier dates everywhere, and clearer light-mode contrast.",
-		"Installable app (PWA) with an on-brand icon and offline support.",
-		"A privacy line in the sidebar — your data stays on this device.",
+		uistate.T("help.whatsNewHealth"),
+		uistate.T("help.whatsNewDatesContrast"),
+		uistate.T("help.whatsNewPWA"),
+		uistate.T("help.whatsNewPrivacy"),
 	}
 	body := []any{css.Class("sys-prose")}
 	body = append(body, P(css.Class("t-body", tw.TextDim), uistate.T("help.aboutTagline")))

@@ -5,8 +5,7 @@
 package ui
 
 import (
-	"fmt"
-
+	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
@@ -51,13 +50,13 @@ func expandableList(props ExpandableListProps) uic.Node {
 	if canToggle {
 		label := props.ShowLessLabel
 		if label == "" {
-			label = "Show less"
+			label = uistate.T("ui.showLess")
 		}
 		if !expanded.Get() {
 			if props.ShowMoreLabel != nil {
 				label = props.ShowMoreLabel(hidden)
 			} else {
-				label = fmt.Sprintf("Show %d more", hidden)
+				label = uistate.T("ui.showMoreCount", hidden)
 			}
 		}
 		footer = Div(css.Class("cf-expand-foot"),
