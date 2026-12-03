@@ -45,6 +45,10 @@ type WaterfallProposal struct {
 	// IncomeMinor is the income detected since the last handled waterfall, in base
 	// currency minor units — the pool being distributed.
 	IncomeMinor int64
+	// IncomeCount, IncomeFrom, IncomeTo describe the detected income entries (#61).
+	IncomeCount int
+	IncomeFrom  time.Time
+	IncomeTo    time.Time
 	// Currency is the base currency the amounts are expressed in.
 	Currency string
 	// Lines are the per-goal funding proposals in priority order.
@@ -54,10 +58,30 @@ type WaterfallProposal struct {
 	// FundedMinor is the total proposed across all lines.
 	FundedMinor int64
 	// Shortfalls are the goals whose quota this payday does NOT cover, with what
-	// each is short (EC-12). The plan already funds in priority order; this says
-	// what that order COSTS, which is the half a list of funded amounts cannot
-	// show — a goal that received nothing simply does not appear in Lines.
+	// each is short (EC-12).
 	Shortfalls []WaterfallShortfall
+	// Skipped lists funding-order goals that could not receive a payday earmark
+	// and why (#63).
+	Skipped []WaterfallSkipped
+}
+
+// WaterfallSkipReason explains why a funding-order goal was not included in the
+// payday earmark proposal (#63).
+type WaterfallSkipReason string
+
+const (
+	SkipNoLinkedAccount  WaterfallSkipReason = "no_linked_account"
+	SkipLiabilityAccount WaterfallSkipReason = "liability_account"
+	SkipNoFreeBalance    WaterfallSkipReason = "no_free_balance"
+	SkipNoMonthlyQuota   WaterfallSkipReason = "no_monthly_quota"
+)
+
+// WaterfallSkipped records one funding-order goal excluded from the proposal (#63).
+type WaterfallSkipped struct {
+	GoalID      string
+	GoalName    string
+	AccountName string
+	Reason      WaterfallSkipReason
 }
 
 // WaterfallShortfall is one goal that came up short this payday.
@@ -99,25 +123,41 @@ func (a *App) waterfallLastHandled() time.Time {
 	return t
 }
 
-// incomeSinceStamp sums income transactions dated after the given stamp, converted
-// to the base currency. Transfers and expenses are excluded (ledger's income
-// contract). It is the "an income txn posted since last waterfall" detector.
-func (a *App) incomeSinceStamp(stamp time.Time, base string, rates currency.Rates) int64 {
-	var total int64
+type waterfallIncomeSummary struct {
+	total int64
+	count int
+	from  time.Time
+	to    time.Time
+}
+
+// incomeSinceStamp sums income transactions dated strictly after stamp and no
+// later than now (excluding future-dated income — #61), converted to base.
+func (a *App) incomeSinceStamp(stamp, now time.Time, base string, rates currency.Rates) waterfallIncomeSummary {
+	var out waterfallIncomeSummary
 	for _, t := range a.Transactions() {
 		if !t.IsIncome() || t.IsTransfer() {
 			continue
 		}
-		if !t.Date.After(stamp) {
+		if !t.Date.After(stamp) || t.Date.After(now) {
 			continue
 		}
 		conv := convertMinor(t.Amount.Amount, t.Amount.Currency, base, rates)
-		total += conv
+		if conv <= 0 {
+			continue
+		}
+		out.total += conv
+		out.count++
+		if out.from.IsZero() || t.Date.Before(out.from) {
+			out.from = t.Date
+		}
+		if out.to.IsZero() || t.Date.After(out.to) {
+			out.to = t.Date
+		}
 	}
-	if total < 0 {
-		return 0
+	if out.total < 0 {
+		out.total = 0
 	}
-	return total
+	return out
 }
 
 // WaterfallPlan builds the payday funding proposal from live state: it detects
@@ -136,9 +176,13 @@ func (a *App) WaterfallPlan(now time.Time) WaterfallProposal {
 	if windowStart := now.AddDate(0, 0, -waterfallWindowDays); floor.Before(windowStart) {
 		floor = windowStart
 	}
-	income := a.incomeSinceStamp(floor, base, rates)
+	summary := a.incomeSinceStamp(floor, now, base, rates)
 
-	return a.waterfallProposalFor(now, income, base, rates)
+	proposal := a.waterfallProposalFor(now, summary.total, base, rates)
+	proposal.IncomeCount = summary.count
+	proposal.IncomeFrom = summary.from
+	proposal.IncomeTo = summary.to
+	return proposal
 }
 
 // WaterfallPreview builds the same funding proposal for a HYPOTHETICAL income —
@@ -201,19 +245,41 @@ func (a *App) waterfallProposalFor(now time.Time, income int64, base string, rat
 		}
 		linked := g.LinkedAccountIDs()
 		if len(linked) == 0 {
+			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
+				GoalID: g.ID, GoalName: g.Name, Reason: SkipNoLinkedAccount,
+			})
 			continue
 		}
 		acctID := linked[0]
+		acc, hasAcct := acctByID[acctID]
+		if hasAcct && acc.Class == domain.ClassLiability {
+			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
+				GoalID: g.ID, GoalName: g.Name, AccountName: acc.Name, Reason: SkipLiabilityAccount,
+			})
+			continue
+		}
 		m, ok, err := goals.MonthlyAssignment(g, now)
 		if err != nil || !ok || m.Amount <= 0 {
+			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
+				GoalID: g.ID, GoalName: g.Name, AccountName: acc.Name, Reason: SkipNoMonthlyQuota,
+			})
 			continue
 		}
 		quotaMinor := convertMinor(m.Amount, m.Currency, base, rates)
 		if quotaMinor <= 0 {
+			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
+				GoalID: g.ID, GoalName: g.Name, AccountName: acc.Name, Reason: SkipNoMonthlyQuota,
+			})
 			continue
 		}
 		if _, seen := free[acctID]; !seen {
 			free[acctID] = a.accountFreeToEarmarkIndexed(acctID, acctByID, allGoals, base, rates)
+		}
+		if free[acctID] <= 0 {
+			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
+				GoalID: g.ID, GoalName: g.Name, AccountName: acc.Name, Reason: SkipNoFreeBalance,
+			})
+			continue
 		}
 		quotas = append(quotas, waterfall.GoalQuota{
 			GoalID:     g.ID,

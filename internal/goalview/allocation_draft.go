@@ -170,7 +170,28 @@ func BuildAllocationDraft(g domain.Goal, all []domain.Goal, accounts []domain.Ac
 		appendRow(account, exists, a.AccountID)
 	}
 	coverage, _ := goals.EvaluateCoverage(g, rates)
-	if coverage.SavedKnown {
+	existingTotal := int64(0)
+	existingKnown := len(g.Allocations) > 0
+	for _, r := range d.Rows {
+		if !r.Selected {
+			continue
+		}
+		if !r.AmountKnown {
+			existingKnown = false
+			break
+		}
+		next, addErr := money.Add(existingTotal, r.Amount.Amount)
+		if addErr != nil {
+			existingKnown = false
+			break
+		}
+		existingTotal = next
+	}
+	if existingKnown && existingTotal > 0 {
+		// Seed "Total to earmark" with the goal's actual stored earmarks rather
+		// than the remaining unfunded gap (#76).
+		d.Prefill, d.PrefillKnown = money.New(existingTotal, d.Currency), true
+	} else if coverage.SavedKnown {
 		gap, err := g.TargetAmount.Sub(coverage.Saved)
 		if err == nil {
 			remaining := max(gap.Amount, int64(0))
@@ -186,6 +207,48 @@ func BuildAllocationDraft(g domain.Goal, all []domain.Goal, accounts []domain.Ac
 		}
 	}
 	return d
+}
+
+// PendingTotalMismatch reports whether the user edited "Total to earmark" to a
+// valid amount that differs from the currently distributed per-account rows (#76).
+func (d AllocationDraft) PendingTotalMismatch(totalText string, totalEdited bool, changes map[string]AllocationChange) (desired, current money.Money, mismatch bool) {
+	if !totalEdited {
+		return money.Money{}, money.Money{}, false
+	}
+	dec := currency.Decimals(d.Currency)
+	parsed, err := money.ParseMinor(strings.TrimSpace(totalText), dec)
+	if err != nil || parsed < 0 {
+		return money.Money{}, money.Money{}, false
+	}
+	var sum int64
+	for _, r := range d.Rows {
+		ch, ok := changes[r.AccountID]
+		selected := r.Selected
+		if ok {
+			selected = ch.Selected
+		}
+		if !selected {
+			continue
+		}
+		var rowMinor int64
+		if ok && ch.AmountChanged {
+			amt, parseErr := money.ParseMinor(strings.TrimSpace(ch.AmountText), dec)
+			if parseErr != nil {
+				continue
+			}
+			rowMinor = amt
+		} else if r.AmountKnown {
+			rowMinor = r.Amount.Amount
+		}
+		next, addErr := money.Add(sum, rowMinor)
+		if addErr != nil {
+			return money.Money{}, money.Money{}, false
+		}
+		sum = next
+	}
+	desired = money.New(parsed, d.Currency)
+	current = money.New(sum, d.Currency)
+	return desired, current, desired.Amount != current.Amount
 }
 
 func allocationHeadroom(a domain.Account, exists bool, balance money.Money, others map[string]int64, issue error, rates currency.Rates, cur string) (allocationSource, money.Money, error) {

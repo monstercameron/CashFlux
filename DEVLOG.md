@@ -1,3 +1,14 @@
+## 2026-12-02 — Goals, earmarks, round-ups, and habits (#37, #43, #47, #48, #51, #61, #63, #73, #75, #76)
+
+- #37: Computed `goalview.OverallPct` and `LeftTotal` from `FundedTotal` (saved + earmarked).
+- #43 & #51: Added `goals.AcceptsMoney`, enforced it in `leftover_sweep.go`, `applyAllocationAction`, `roundups_card.go`, and `sweep_card.go`, and prevented saving enabled round-ups without a destination goal.
+- #47: Added `HabitPeriodKey`, `DistinctHabitCheckIns`, `HabitCheckedInForPeriod`, and `App.CheckInHabitGoal` so repeated same-period check-ins collapse to one and UI disables/swaps to Archive when done.
+- #48: Aligned `SliderRange` lower bound to the anchor grid and set `step="1"` on the native range input in `goals_planplus.go` so HTML5 never snaps the DOM value away from Go state.
+- #61 & #63: Excluded `t.Date.After(now)` from `incomeSinceStamp`, added `IncomeCount`/`IncomeFrom`/`IncomeTo` and `Skipped` reasons to `WaterfallProposal`, and rendered both in `goals_waterfall.go`.
+- #73: Set `ExcludeFromReports: true` on `ContributeToGoalFrom` debits, skipped excluded non-flagged transactions in `reviewqueue.Needs`, and added a ledger-effect hint in `goals_edit_form.go`.
+- #75: Added `Evaluation.AssignmentWithSource` so `GoalCompareForm` labels inferred required pace explicitly and avoids claiming plans fit alongside each other when no plan is set.
+- #76: Seeded `AllocationDraft.Prefill` from existing earmarks when present, added `PendingTotalMismatch`, and warned/blocked silent save in `goals_allocate_form.go` when an edited total hasn't been distributed.
+
 ## 2026-12-02 — Budgets and Year Planner accuracy (#39, #44, #50, #53, #66)
 
 - #39: Updated `budgeting.classify` and `percent` so negative rollover limits report `StateOver`/`100%`, suppressed spending-pace `OverBy` in unstarted periods (`ProjectPace`/`ProjectBudgetPace` + `budgets_row`), and added `budgets.carriedShortfall` copy.

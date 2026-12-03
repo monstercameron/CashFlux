@@ -5,7 +5,7 @@
 package screens
 
 import (
-	"github.com/monstercameron/CashFlux/internal/goals"
+	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/allocate"
@@ -262,8 +262,17 @@ func roundupConfigForm(props roundupConfigFormProps) ui.Node {
 		seed[id] = true
 	}
 	selected := ui.UseState(seed)
+	errMsg := ui.UseState("")
 
-	goals := app.Goals()
+	allGoals := app.Goals()
+	goals := make([]domain.Goal, 0, len(allGoals))
+	eligibleGoal := make(map[string]bool, len(allGoals))
+	for _, g := range allGoals {
+		if goalsvc.AcceptsMoney(g) {
+			goals = append(goals, g)
+			eligibleGoal[g.ID] = true
+		}
+	}
 	// QA CF-16: only accounts that PRODUCE everyday card/checking expenses can
 	// meaningfully round up — a mortgage, the condo, or a 401(k) in this list
 	// was noise (and previously-selected ineligible accounts stay listed so they
@@ -271,6 +280,17 @@ func roundupConfigForm(props roundupConfigFormProps) ui.Node {
 	accounts := roundUpEligibleAccounts(app.Accounts(), cfg.ParticipatingSet())
 
 	onSave := ui.UseEvent(func() {
+		if enabled.Get() {
+			if goalID.Get() == "" {
+				errMsg.Set(uistate.T("roundups.needGoal"))
+				return
+			}
+			if !eligibleGoal[goalID.Get()] {
+				errMsg.Set(uistate.T("goalsFixes.invalidMoneyGoal"))
+				return
+			}
+		}
+		errMsg.Set("")
 		ids := make([]string, 0, len(selected.Get()))
 		for _, a := range accounts { // stable, store order
 			if selected.Get()[a.ID] {
@@ -372,8 +392,13 @@ func roundupConfigForm(props roundupConfigFormProps) ui.Node {
 	bodyDimCls := "ru-config-body is-paused"
 	if enabled.Get() {
 		enableCardCls += " is-on"
-		statusTone = uiw.PillPositive
-		statusLabel = uistate.T("goalsModal.roundupsStatusOn")
+		if goalID.Get() == "" || !eligibleGoal[goalID.Get()] {
+			statusTone = uiw.PillAttention
+			statusLabel = uistate.T("goalsFixes.roundupsNeedsGoal")
+		} else {
+			statusTone = uiw.PillPositive
+			statusLabel = uistate.T("goalsModal.roundupsStatusOn")
+		}
 		bodyDimCls = "ru-config-body"
 	}
 
@@ -420,6 +445,7 @@ func roundupConfigForm(props roundupConfigFormProps) ui.Node {
 					}),
 					accountRows,
 				),
+				If(errMsg.Get() != "", P(ClassStr("form-err"), Attr("role", "alert"), Attr("data-testid", "roundups-config-err"), errMsg.Get())),
 			),
 		),
 		Div(css.Class("modal-foot", "gmodal-foot"),
@@ -483,11 +509,11 @@ func roundUpAcceleratorLine(app *appstate.App, goalID string, now time.Time, bas
 	if goal.ID == "" {
 		return ""
 	}
-	needed, ok, err := goals.MonthlyNeeded(goal, now)
+	needed, ok, err := goalsvc.MonthlyNeeded(goal, now)
 	if err != nil || !ok || needed.Amount <= 0 {
 		return "" // no target date means no date to bring forward
 	}
-	remaining, err := goals.CoveredRemaining(goal)
+	remaining, err := goalsvc.CoveredRemaining(goal)
 	if err != nil || remaining.Amount <= 0 {
 		return ""
 	}

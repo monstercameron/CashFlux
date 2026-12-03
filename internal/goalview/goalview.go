@@ -144,19 +144,21 @@ func Build(in Input) View {
 		v.ExcludedCurrencies = append(v.ExcludedCurrencies, code)
 	}
 	sort.Strings(v.ExcludedCurrencies)
-	// Ratio computes in integer arithmetic without overflowing saved*100.
-	if v.TargetTotal.Amount > 0 && v.SavedTotal.Amount > 0 {
-		if v.SavedTotal.Amount >= v.TargetTotal.Amount {
-			v.OverallPct = 100
-		} else {
-			v.OverallPct = ratioPercent(v.SavedTotal.Amount, v.TargetTotal.Amount)
-		}
-	}
 	v.FundedTotal, _ = v.SavedTotal.Add(v.SetAsideMin)
 	if v.FundedTotal.Currency == "" {
 		v.FundedTotal = v.SavedTotal
 	}
-	v.LeftTotal, _ = v.TargetTotal.Sub(v.SavedTotal)
+	// Ratio computes in integer arithmetic without overflowing funded*100.
+	// Overall progress uses FundedTotal (saved + earmarked) so it agrees with
+	// the "Funded so far" card and individual goal progress bars (#37).
+	if v.TargetTotal.Amount > 0 && v.FundedTotal.Amount > 0 {
+		if v.FundedTotal.Amount >= v.TargetTotal.Amount {
+			v.OverallPct = 100
+		} else {
+			v.OverallPct = ratioPercent(v.FundedTotal.Amount, v.TargetTotal.Amount)
+		}
+	}
+	v.LeftTotal, _ = v.TargetTotal.Sub(v.FundedTotal)
 	if v.LeftTotal.Amount < 0 {
 		v.LeftTotal = money.Zero(in.Base)
 	}

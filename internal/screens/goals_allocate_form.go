@@ -72,6 +72,7 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 	}
 	changesS := ui.UseState(map[string]goalview.AllocationChange{})
 	totalS := ui.UseState(prefill)
+	totalDirtyS := ui.UseState(false)
 	totalCurrencyS := ui.UseState(draft.Currency)
 	errS := ui.UseState("")
 	done := props.OnDone
@@ -91,7 +92,12 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 		}
 		return next
 	}
-	onTotal := ui.UseEvent(func(value string) { totalS.Set(value); totalCurrencyS.Set(draft.Currency); errS.Set("") })
+	onTotal := ui.UseEvent(func(value string) {
+		totalS.Set(value)
+		totalDirtyS.Set(true)
+		totalCurrencyS.Set(draft.Currency)
+		errS.Set("")
+	})
 	onClearAll := ui.UseEvent(Prevent(func() {
 		next := copyChanges()
 		for id, change := range next {
@@ -104,6 +110,7 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 			next[row.AccountID] = change
 		}
 		changesS.Set(next)
+		totalDirtyS.Set(false)
 		errS.Set("")
 	}))
 	onToggleAcct := func(id string) {
@@ -113,6 +120,7 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 		change.Selected = !selected(r)
 		next[id] = change
 		changesS.Set(next)
+		totalDirtyS.Set(false)
 		errS.Set("")
 	}
 	onAmount := func(id, value string) {
@@ -123,6 +131,7 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 		change.AmountText, change.AmountChanged, change.Currency = value, true, draft.Currency
 		next[id] = change
 		changesS.Set(next)
+		totalDirtyS.Set(false)
 		errS.Set("")
 	}
 	cancel := ui.UseEvent(Prevent(func() { done() }))
@@ -142,6 +151,7 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 			return
 		}
 		changesS.Set(next)
+		totalDirtyS.Set(false)
 		errS.Set("")
 	}
 	onSplitEven := ui.UseEvent(Prevent(func() { doSplit(goalsvc.SplitEven) }))
@@ -152,6 +162,10 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 		live := goalAllocationSnapshotFor(app, props.GoalID)
 		if !live.Found {
 			errS.Set(uistate.T("common.notReady"))
+			return
+		}
+		if desired, current, mismatch := live.Draft.PendingTotalMismatch(totalS.Get(), totalDirtyS.Get(), changesS.Get()); mismatch {
+			errS.Set(uistate.T("goalsFixes.allocTotalUnappliedErr", fmtMoney(desired), fmtMoney(current)))
 			return
 		}
 		allocations, err := live.Draft.Apply(changesS.Get())
@@ -261,7 +275,14 @@ func goalAllocateForm(props GoalAllocateFormProps) ui.Node {
 					Div(css.Class("goal-alloc-split-btns"),
 						Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "goal-alloc-split-even"), OnClick(onSplitEven), uistate.T("goals.allocSplitEven")),
 						Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "goal-alloc-split-prop"), OnClick(onSplitProp), uistate.T("goals.allocSplitProp")))),
-				Span(css.Class("budget-sub"), uistate.T("goals.allocSplitHint"))),
+				Span(css.Class("budget-sub"), uistate.T("goals.allocSplitHint")),
+				func() ui.Node {
+					if desired, current, mismatch := draft.PendingTotalMismatch(totalS.Get(), totalDirtyS.Get(), changesS.Get()); mismatch {
+						return P(css.Class("budget-sub", tw.TextWarn), Attr("data-testid", "goal-alloc-unapplied"),
+							uistate.T("goalsFixes.allocTotalUnappliedHint", fmtMoney(desired), fmtMoney(current)))
+					}
+					return Fragment()
+				}()),
 			picker,
 			If(selectedCount > 0, Button(css.Class("btn btn-sm", "goal-alloc-clear"), Type("button"), Attr("data-testid", "goal-alloc-clear"), OnClick(onClearAll), uistate.T("goals.allocClearAll"))),
 			clearNote,

@@ -203,7 +203,9 @@ func goalContribSlider(props goalSliderProps) ui.Node {
 			Input(Type("range"), css.Class("set-range goal-plan-slider"),
 				Attr("min", strconv.FormatInt(min.Amount, 10)),
 				Attr("max", strconv.FormatInt(max.Amount, 10)),
-				Attr("step", strconv.FormatInt(step.Amount, 10)),
+				// Use 1-minor-unit native step so the browser never snaps cur.Get()
+				// away from the displayed amount; onSlideKey still steps by step.Amount (#48).
+				Attr("step", "1"),
 				Attr("data-testid", "goal-plan-slider-"+g.ID),
 				Attr("aria-label", uistate.T("goals.planSliderLabel")),
 				// QA #51: assistive tech announced the raw minor-units number

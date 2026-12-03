@@ -132,7 +132,7 @@ func TestEvaluatedPlanUsesCoverageWithoutChangingGoal(t *testing.T) {
 		t.Fatalf("finish: %v %v %v", date, ok, err)
 	}
 	lo, hi, _, ok := e.SliderRange(g, rates)
-	if !ok || lo.Amount != 250 || hi.Amount != 4000 {
+	if !ok || lo.Amount != 200 || hi.Amount != 4000 {
 		t.Fatalf("range: %v %v %v", lo, hi, ok)
 	}
 	g = mkGoalWithAlloc("tiny", 1, 0)

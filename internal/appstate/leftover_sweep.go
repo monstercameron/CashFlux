@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -58,7 +59,7 @@ func (a *App) SweepAllowedForGoal(goalID string) bool {
 			break
 		}
 	}
-	if target.ID == "" {
+	if target.ID == "" || !goals.AcceptsMoney(target) {
 		return false
 	}
 	return a.leftoverSweepHeadroom(target, all) > 0
@@ -80,6 +81,9 @@ func (a *App) LeftoverSweepCapacity(goalID, cur string) (int64, error) {
 	}
 	if target.ID == "" {
 		return 0, fmt.Errorf("appstate: leftover sweep: goal %q not found", goalID)
+	}
+	if !goals.AcceptsMoney(target) {
+		return 0, fmt.Errorf("appstate: leftover sweep: goal %q does not accept monetary contributions", goalID)
 	}
 	linked := target.LinkedAccountIDs()
 	if len(linked) == 0 {
@@ -150,6 +154,9 @@ func (a *App) ApplyLeftoverSweep(goalID string, totalMinor int64, cur string) (d
 	}
 	if target.ID == "" {
 		return domain.Goal{}, fmt.Errorf("appstate: leftover sweep: goal %q not found", goalID)
+	}
+	if !goals.AcceptsMoney(target) {
+		return domain.Goal{}, fmt.Errorf("appstate: leftover sweep: goal %q does not accept monetary contributions", goalID)
 	}
 	linked := target.LinkedAccountIDs()
 	if len(linked) == 0 {

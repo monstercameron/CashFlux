@@ -48,6 +48,9 @@ func Needs(t domain.Transaction) bool {
 	if t.IsTransfer() {
 		return false
 	}
+	if t.ExcludeFromReports && !hasReviewTag(t) {
+		return false
+	}
 	// C492: splits win over CategoryID in every analytics path, so a split that
 	// adds up is fully categorized no matter what CategoryID says — queueing it
 	// would invite a flat assignment that changes nothing. A split that does NOT

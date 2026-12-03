@@ -130,13 +130,14 @@ func (a *App) ContributeToGoalFrom(g domain.Goal, amt money.Money, postLedger bo
 		// CategoryID so it doesn't distort budget rollups — the user can categorise
 		// it manually if they wish.
 		txn := domain.Transaction{
-			ID:        id.New(),
-			AccountID: fromAcctID,
-			Date:      contributedAt,
-			Payee:     fmt.Sprintf("Goal contribution — %s", g.Name),
-			Desc:      fmt.Sprintf("Contribution to savings goal %q", g.Name),
-			Amount:    money.New(-amt.Amount, amt.Currency), // debit
-			Source:    domain.TxnSourceManual,               // a deliberate user contribution
+			ID:                 id.New(),
+			AccountID:          fromAcctID,
+			Date:               contributedAt,
+			Payee:              fmt.Sprintf("Goal contribution — %s", g.Name),
+			Desc:               fmt.Sprintf("Contribution to savings goal %q", g.Name),
+			Amount:             money.New(-amt.Amount, amt.Currency), // debit
+			Source:             domain.TxnSourceManual,               // a deliberate user contribution
+			ExcludeFromReports: true,                                 // savings transfer, not spending (#73)
 		}
 		debit = &txn
 		g.Contributions[len(g.Contributions)-1].TxnID = txn.ID
@@ -149,6 +150,30 @@ func (a *App) ContributeToGoalFrom(g domain.Goal, amt money.Money, postLedger bo
 		result.TransactionID = debit.ID
 	}
 	return result, nil
+}
+
+// CheckInHabitGoal records a check-in for a habit goal if the goal is not yet
+// complete and has not already been checked in during now's cadence period (#47).
+func (a *App) CheckInHabitGoal(goalID string, now time.Time) (streak int, alreadyDone bool, err error) {
+	g, ok, err := a.store.GetGoal(goalID)
+	if err != nil {
+		return 0, false, fmt.Errorf("appstate: habit check-in: load goal: %w", err)
+	}
+	if !ok {
+		return 0, false, fmt.Errorf("appstate: habit check-in: goal %q not found", goalID)
+	}
+	if g.EffectiveKind() != domain.GoalKindHabit {
+		return 0, false, fmt.Errorf("appstate: habit check-in: goal %q is not a habit goal", goalID)
+	}
+	prog := goals.EvaluateProgress(g, nil, now)
+	if prog.Complete || goals.HabitCheckedInForPeriod(g, now) {
+		return prog.Streak, true, nil
+	}
+	g.CheckIns = append(append([]time.Time(nil), g.CheckIns...), now)
+	if err := a.PutGoal(g); err != nil {
+		return 0, false, fmt.Errorf("appstate: habit check-in: save goal: %w", err)
+	}
+	return goals.HabitStreak(g, now), false, nil
 }
 
 func (a *App) goalEvaluationRates() currency.Rates {

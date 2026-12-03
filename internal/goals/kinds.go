@@ -3,6 +3,7 @@
 package goals
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
@@ -91,20 +92,82 @@ func cadenceDays(c domain.RecurringCadence) int {
 	}
 }
 
-// HabitStreak returns the length of the current run of consecutive check-ins,
-// counting back from the most recent. Two check-ins are consecutive when they
-// are spaced no more than 1.5 cadence steps apart (so ordinary timing drift
-// doesn't break the streak). An empty check-in list is a zero streak. `now` is
-// unused today but kept in the signature so a future "streak lapsed because the
-// latest check-in is stale" refinement doesn't change callers.
-func HabitStreak(g domain.Goal, now time.Time) int {
+// AcceptsMoney reports whether a goal can receive monetary contributions,
+// sweeps, round-ups, or account earmarks (#43, #51).
+func AcceptsMoney(g domain.Goal) bool {
+	return g.IsFinancial() && !g.Archived
+}
+
+// HabitPeriodKey identifies the cadence period containing t (in UTC) so
+// repeated check-ins within the same period collapse to one (#47).
+func HabitPeriodKey(t time.Time, c domain.RecurringCadence) string {
+	u := t.UTC()
+	switch c {
+	case domain.CadenceWeekly:
+		y, w := u.ISOWeek()
+		return fmt.Sprintf("%04d-W%02d", y, w)
+	case domain.CadenceBiweekly:
+		y, w := u.ISOWeek()
+		return fmt.Sprintf("%04d-BW%02d", y, (w-1)/2)
+	case domain.CadenceSemimonthly:
+		half := 1
+		if u.Day() > 15 {
+			half = 2
+		}
+		return fmt.Sprintf("%04d-%02d-H%d", u.Year(), int(u.Month()), half)
+	case domain.CadenceQuarterly:
+		q := (int(u.Month())-1)/3 + 1
+		return fmt.Sprintf("%04d-Q%d", u.Year(), q)
+	case domain.CadenceYearly:
+		return fmt.Sprintf("%04d", u.Year())
+	default: // monthly and unknown
+		return fmt.Sprintf("%04d-%02d", u.Year(), int(u.Month()))
+	}
+}
+
+// DistinctHabitCheckIns collapses multiple check-ins in the same cadence period
+// to the latest timestamp in each period, returned newest-first (#47).
+func DistinctHabitCheckIns(g domain.Goal) []time.Time {
 	if len(g.CheckIns) == 0 {
-		return 0
+		return nil
 	}
 	ins := make([]time.Time, len(g.CheckIns))
 	copy(ins, g.CheckIns)
-	sort.Slice(ins, func(i, j int) bool { return ins[i].After(ins[j]) }) // newest first
-	tol := time.Duration(cadenceDays(g.HabitCadence)) * 36 * time.Hour   // 1.5 days-per-step
+	sort.Slice(ins, func(i, j int) bool { return ins[i].After(ins[j]) })
+	seen := make(map[string]struct{}, len(ins))
+	out := make([]time.Time, 0, len(ins))
+	for _, ts := range ins {
+		key := HabitPeriodKey(ts, g.HabitCadence)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, ts)
+	}
+	return out
+}
+
+// HabitCheckedInForPeriod reports whether g already has a check-in in now's
+// cadence period (#47).
+func HabitCheckedInForPeriod(g domain.Goal, now time.Time) bool {
+	want := HabitPeriodKey(now, g.HabitCadence)
+	for _, ts := range g.CheckIns {
+		if HabitPeriodKey(ts, g.HabitCadence) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// HabitStreak returns the length of the current run of consecutive check-ins,
+// counting back from the most recent. Multiple check-ins in the same cadence
+// period count once (#47).
+func HabitStreak(g domain.Goal, now time.Time) int {
+	ins := DistinctHabitCheckIns(g)
+	if len(ins) == 0 {
+		return 0
+	}
+	tol := time.Duration(cadenceDays(g.HabitCadence)) * 36 * time.Hour // 1.5 days-per-step
 	streak := 1
 	for i := 1; i < len(ins); i++ {
 		if ins[i-1].Sub(ins[i]) <= tol {
@@ -139,7 +202,7 @@ func EvaluateProgress(g domain.Goal, tasks []domain.Task, now time.Time) Progres
 		}
 		return p
 	case domain.GoalKindHabit:
-		done := len(g.CheckIns)
+		done := len(DistinctHabitCheckIns(g))
 		total := g.HabitTarget
 		return Progress{
 			Kind:     domain.GoalKindHabit,

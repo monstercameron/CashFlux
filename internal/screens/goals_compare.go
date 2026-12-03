@@ -39,6 +39,7 @@ type GoalCompareProps struct {
 type goalCompareStats struct {
 	target, covered, toGo money.Money
 	monthly               money.Money
+	monthlySource         goalsvc.AssignmentSource
 	pct                   int
 	hasMonthly            bool
 	unknown               bool
@@ -109,8 +110,8 @@ func computeGoalCompareStats(g domain.Goal, now time.Time, rates currency.Rates)
 		deadline: g.TargetDate,
 		priority: g.Priority,
 	}
-	if m, ok, err := e.Assignment(g, rates); err == nil && ok && m.Amount > 0 {
-		st.monthly, st.hasMonthly = m, true
+	if m, src, err := e.AssignmentWithSource(g, rates); err == nil && src != goalsvc.AssignmentNone && m.Amount > 0 {
+		st.monthly, st.monthlySource, st.hasMonthly = m, src, true
 		res := goaltrajectory.Project(goaltrajectory.Input{
 			CurrentMinor: covered, TargetMinor: g.TargetAmount.Amount,
 			MonthlyMinor: m.Amount, Start: now, TargetDate: g.TargetDate,
@@ -251,6 +252,9 @@ func GoalCompareForm(props GoalCompareProps) ui.Node {
 			if !s.hasMonthly {
 				return dash
 			}
+			if s.monthlySource == goalsvc.AssignmentRequiredPace {
+				return uistate.T("goalsFixes.requiredPaceFmt", fmtMoney(s.monthly))
+			}
 			return fmtMoney(s.monthly)
 		}
 		row := func(labelKey, va, vb string) ui.Node {
@@ -282,7 +286,8 @@ func GoalCompareForm(props GoalCompareProps) ui.Node {
 		orderPanel = goalCompareOrderPanel(goalCompareOrderProps{
 			GoalA: ga, GoalB: gb, MonthlyA: sa.monthly, MonthlyB: sb.monthly,
 			RemainingA: sa.toGo, RemainingB: sb.toGo,
-			HasMonthlyA: sa.hasMonthly, HasMonthlyB: sb.hasMonthly,
+			HasMonthlyA: sa.monthlySource == goalsvc.AssignmentPlanned,
+			HasMonthlyB: sb.monthlySource == goalsvc.AssignmentPlanned,
 		})
 	}
 

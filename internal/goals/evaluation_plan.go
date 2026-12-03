@@ -12,21 +12,44 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// AssignmentSource identifies whether a monthly goal figure is an explicit
+// user plan or an inferred pace required to hit the deadline (#75).
+type AssignmentSource int
+
+const (
+	AssignmentNone AssignmentSource = iota
+	AssignmentPlanned
+	AssignmentRequiredPace
+)
+
 // Assignment returns the explicit monthly plan, converted to the target currency,
 // or the evaluated required pace when no plan is set. Unknown coverage/FX returns
 // an error so projections cannot silently use a differently denominated amount.
 func (e Evaluation) Assignment(g domain.Goal, rates currency.Rates) (money.Money, bool, error) {
+	m, src, err := e.AssignmentWithSource(g, rates)
+	return m, src != AssignmentNone, err
+}
+
+// AssignmentWithSource returns the monthly amount alongside whether it came
+// from an explicit monthly plan or an inferred deadline pace (#75).
+func (e Evaluation) AssignmentWithSource(g domain.Goal, rates currency.Rates) (money.Money, AssignmentSource, error) {
 	if e.Err != nil {
-		return money.Money{}, false, e.Err
+		return money.Money{}, AssignmentNone, e.Err
 	}
 	if !g.IsFinancial() {
-		return money.Money{}, false, nil
+		return money.Money{}, AssignmentNone, nil
 	}
 	if g.MonthlyContribution.Amount > 0 {
 		m, err := rates.Convert(g.MonthlyContribution, g.TargetAmount.Currency)
-		return m, err == nil, err
+		if err != nil {
+			return money.Money{}, AssignmentNone, err
+		}
+		return m, AssignmentPlanned, nil
 	}
-	return e.MonthlyNeeded, e.HasMonthlyNeeded, nil
+	if e.HasMonthlyNeeded {
+		return e.MonthlyNeeded, AssignmentRequiredPace, nil
+	}
+	return money.Money{}, AssignmentNone, nil
 }
 
 // Project computes a linear finish from evaluated coverage. Monthly must use
@@ -94,5 +117,16 @@ func (e Evaluation) SliderRange(g domain.Goal, rates currency.Rates) (lo, hi, st
 		lower, upper = rem, rem
 	}
 	st := max(int64(1), roundStep((upper-lower)/20))
+	// Align lower so anchor sits on the min + k*step grid (#48).
+	if upper > lower && st > 1 && anchor >= lower && anchor <= upper {
+		remMod := (anchor - lower) % st
+		if remMod != 0 {
+			if aligned := lower - (st - remMod); aligned >= 1 {
+				lower = aligned
+			} else {
+				lower += remMod
+			}
+		}
+	}
 	return money.New(lower, g.TargetAmount.Currency), money.New(upper, g.TargetAmount.Currency), money.New(st, g.TargetAmount.Currency), true
 }

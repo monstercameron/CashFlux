@@ -158,7 +158,7 @@ func goalsWaterfallCard() ui.Node {
 						uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W35, tw.H35))),
 					Div(css.Class("catchup-card-text"),
 						Strong(uistate.T("goals.waterfallTitle")),
-						P(uistate.T("goals.waterfallBody", incomeStr)),
+						P(waterfallIncomeBody(proposal, incomeStr)),
 					),
 				),
 				Ul(css.Class("wf-lines", tw.Mt2, tw.FlexCol, tw.Gap1), Attr("data-testid", "goals-waterfall-lines"), lineNodes),
@@ -167,6 +167,7 @@ func goalsWaterfallCard() ui.Node {
 				// a goal that got nothing does not appear there at all, so without
 				// this the preview shows only the winners.
 				waterfallTradeOffNotes(proposal, base),
+				waterfallSkippedNotes(proposal),
 				Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt3),
 					Button(css.Class("btn btn-primary btn-sm"), Type("button"),
 						Attr("data-testid", "goals-waterfall-approve"), OnClick(onApprove),
@@ -183,6 +184,37 @@ func goalsWaterfallCard() ui.Node {
 // waterfallTradeOffNotes says what this payday's priority order costs the goals
 // that came up short (EC-12).
 //
+func waterfallIncomeBody(p appstate.WaterfallProposal, incomeStr string) string {
+	if p.IncomeCount > 1 && !p.IncomeFrom.IsZero() && !p.IncomeTo.IsZero() {
+		return uistate.T("goalsFixes.waterfallBodyRange", incomeStr, p.IncomeCount, p.IncomeFrom.Format("Jan 2"), p.IncomeTo.Format("Jan 2"))
+	}
+	return uistate.T("goals.waterfallBody", incomeStr)
+}
+
+func waterfallSkippedNotes(p appstate.WaterfallProposal) ui.Node {
+	if len(p.Skipped) == 0 {
+		return Fragment()
+	}
+	items := make([]ui.Node, 0, len(p.Skipped))
+	for _, s := range p.Skipped {
+		var text string
+		switch s.Reason {
+		case appstate.SkipNoLinkedAccount:
+			text = uistate.T("goalsFixes.skipNoLinked", s.GoalName)
+		case appstate.SkipLiabilityAccount:
+			text = uistate.T("goalsFixes.skipLiability", s.GoalName, s.AccountName)
+		case appstate.SkipNoFreeBalance:
+			text = uistate.T("goalsFixes.skipNoFree", s.GoalName, s.AccountName)
+		default:
+			text = uistate.T("goalsFixes.skipNoQuota", s.GoalName)
+		}
+		items = append(items, Li(css.Class("t-caption", tw.TextDim), text))
+	}
+	return Div(css.Class(tw.Mt2), Attr("data-testid", "goals-waterfall-skipped"),
+		Strong(css.Class("t-caption"), uistate.T("goalsFixes.skippedTitle")),
+		Ul(css.Class("wf-lines", tw.Mt1, tw.FlexCol, tw.Gap1), items),
+	)
+}
 // The plan lines above are the winners. A goal that received nothing is not in
 // them at all, so a reader looking only at the lines cannot tell whether the
 // order they chose has a price — and the price is the whole reason the order is

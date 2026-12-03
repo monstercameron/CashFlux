@@ -4178,6 +4178,9 @@ func (a *App) applyAllocationAction(act allocate.Action, result *AllocationResul
 		if !ok {
 			return fmt.Errorf("goal %q not found", act.DestinationID)
 		}
+		if !goals.AcceptsMoney(g) {
+			return fmt.Errorf("goal %q does not accept monetary contributions", act.DestinationID)
+		}
 		headroom := g.TargetAmount.Amount - g.CurrentAmount.Amount
 		if headroom < 0 {
 			headroom = 0

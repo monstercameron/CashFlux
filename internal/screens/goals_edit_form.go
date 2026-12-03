@@ -365,6 +365,7 @@ func GoalEditForm(props GoalEditFormProps) ui.Node {
 					Input(Type("checkbox"), Attr("id", "goal-contrib-ledger-"+g.ID), OnChange(onPostLedger), Checked(postLedgerS.Get())),
 					Span(uistate.T("goals.contributePostLedger", linkedName)),
 				),
+				If(postLedgerS.Get(), P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "goal-contrib-ledger-hint"), uistate.T("goalsFixes.contribLedgerHint", linkedName))),
 				If(postLedgerS.Get(), acctPicker),
 			)
 		}

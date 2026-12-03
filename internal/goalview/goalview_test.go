@@ -26,10 +26,10 @@ func TestBuildFXSummaryUsesSameSubsetAndUnits(t *testing.T) {
 	unknown := goal("unknown", "GBP", 10000, 10000)
 	eur.Allocations = []domain.GoalAllocation{{AccountID: "bank", Amount: money.New(20, "EUR")}}
 	v := Build(Input{Goals: []domain.Goal{usd, eur, unknown}, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}})
-	if v.SavedTotal.Amount != 100 || v.TargetTotal.Amount != 300 || v.SetAsideMin.Amount != 40 || v.OverallPct != 33 {
+	if v.SavedTotal.Amount != 100 || v.TargetTotal.Amount != 300 || v.SetAsideMin.Amount != 40 || v.OverallPct != 46 {
 		t.Fatalf("summary saved=%v target=%v aside=%v percent=%d", v.SavedTotal, v.TargetTotal, v.SetAsideMin, v.OverallPct)
 	}
-	if v.FundedTotal.Amount != 140 || v.LeftTotal.Amount != 200 {
+	if v.FundedTotal.Amount != 140 || v.LeftTotal.Amount != 160 {
 		t.Fatalf("funded/left = %v/%v", v.FundedTotal, v.LeftTotal)
 	}
 	if !reflect.DeepEqual(v.ExcludedCurrencies, []string{"GBP"}) {

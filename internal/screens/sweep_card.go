@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -299,11 +300,25 @@ func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
 	selected := ui.UseState(seed)
 
 	onToggleEnabled := ui.UseEvent(func() { enabled.Set(!enabled.Get()) })
+	errMsg := ui.UseState("")
 
 	budgets := app.Budgets()
-	goals := app.Goals()
+	allGoals := app.Goals()
+	goals := make([]domain.Goal, 0, len(allGoals))
+	eligibleGoal := make(map[string]bool, len(allGoals))
+	for _, g := range allGoals {
+		if goalsvc.AcceptsMoney(g) {
+			goals = append(goals, g)
+			eligibleGoal[g.ID] = true
+		}
+	}
 
 	onSave := ui.UseEvent(Prevent(func() {
+		if enabled.Get() && (goalID.Get() == "" || !eligibleGoal[goalID.Get()]) {
+			errMsg.Set(uistate.T("goalsFixes.invalidMoneyGoal"))
+			return
+		}
+		errMsg.Set("")
 		ids := make([]string, 0, len(selected.Get()))
 		for _, b := range budgets { // stable, store order
 			if selected.Get()[b.ID] && sweepBudgetEligible(b, app.Settings().BudgetMethodology) == "" {
@@ -378,6 +393,7 @@ func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
 	// sets FlushBody so the foot stays put while the participation list scrolls.
 	return Form(css.Class("acct-edit-form"), saveOnSubmit,
 		Div(css.Class("modal-scroll"),
+			If(errMsg.Get() != "", P(ClassStr("form-err"), Attr("role", "alert"), Attr("data-testid", "sweep-config-err"), errMsg.Get())),
 			P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0"}),
 				uistate.T("sweep.configIntro")),
 			// Enable toggle as a standard bordered toggle row (matches the budget editor's

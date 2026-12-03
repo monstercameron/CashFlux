@@ -435,7 +435,13 @@ func GoalRow(props goalRowProps) ui.Node {
 					compactPrimary = Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Attr("data-testid", "goal-markdone-"+g.ID), OnClick(markDone), uiw.Icon(icon.Check, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goals.markDone")))
 				}
 			case domain.GoalKindHabit:
-				compactPrimary = Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Attr("data-testid", "goal-checkin-"+g.ID), OnClick(checkIn), uiw.Icon(icon.PlusCircle, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goals.checkIn")))
+				if complete {
+					compactPrimary = Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Attr("data-testid", "goal-archive-primary-"+g.ID), Attr("aria-label", uistate.T("goals.archive")), Title(uistate.T("goals.archiveReachedTitle")), OnClick(doArchive), uiw.Icon(icon.Check, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goals.archive")))
+				} else if goalsvc.HabitCheckedInForPeriod(g, time.Now()) {
+					compactPrimary = Button(css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Disabled(true), Attr("data-testid", "goal-checkin-"+g.ID), uiw.Icon(icon.Check, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goalsFixes.checkedInThisPeriod")))
+				} else {
+					compactPrimary = Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Attr("data-testid", "goal-checkin-"+g.ID), OnClick(checkIn), uiw.Icon(icon.PlusCircle, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goals.checkIn")))
+				}
 			}
 		}
 		var compactSub ui.Node
@@ -618,7 +624,13 @@ func GoalRow(props goalRowProps) ui.Node {
 				primaryAction = Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Attr("data-testid", "goal-markdone-"+g.ID), OnClick(markDone), uiw.Icon(icon.Check, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goals.markDone")))
 			}
 		case domain.GoalKindHabit:
-			primaryAction = Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Attr("data-testid", "goal-checkin-"+g.ID), OnClick(checkIn), uiw.Icon(icon.PlusCircle, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goals.checkIn")))
+			if complete {
+				primaryAction = Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Attr("data-testid", "goal-archive-primary-"+g.ID), Attr("aria-label", uistate.T("goals.archive")), Title(uistate.T("goals.archiveReachedTitle")), OnClick(doArchive), uiw.Icon(icon.Check, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goals.archive")))
+			} else if goalsvc.HabitCheckedInForPeriod(g, time.Now()) {
+				primaryAction = Button(css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Disabled(true), Attr("data-testid", "goal-checkin-"+g.ID), uiw.Icon(icon.Check, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goalsFixes.checkedInThisPeriod")))
+			} else {
+				primaryAction = Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Attr("data-testid", "goal-checkin-"+g.ID), OnClick(checkIn), uiw.Icon(icon.PlusCircle, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("goals.checkIn")))
+			}
 		}
 	}
 
@@ -946,18 +958,16 @@ func addHabitCheckIn(goalID string) {
 	if app == nil {
 		return
 	}
-	for _, g := range app.Goals() {
-		if g.ID != goalID {
-			continue
-		}
-		g.CheckIns = append(append([]time.Time{}, g.CheckIns...), time.Now())
-		if err := app.PutGoal(g); err == nil {
-			streak := goalsvc.HabitStreak(g, time.Now())
-			uistate.PostNotice(uistate.T("goals.checkInToast", streak), false)
-			uistate.BumpDataRevision()
-		}
+	streak, alreadyDone, err := app.CheckInHabitGoal(goalID, time.Now())
+	if err != nil {
 		return
 	}
+	if alreadyDone {
+		uistate.PostNotice(uistate.T("goalsFixes.checkInAlreadyPeriod"), false)
+		return
+	}
+	uistate.PostNotice(uistate.T("goals.checkInToast", streak), false)
+	uistate.BumpDataRevision()
 }
 
 // bestQuickEarmark picks the account and amount for the card's one-click "Set aside"
