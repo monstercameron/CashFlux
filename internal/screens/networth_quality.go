@@ -107,14 +107,16 @@ func nwsQuality(p nwsQualityProps) ui.Node {
 			))
 		}
 		lines = append(lines, Div(css.Class("nws-dq-scroll"),
-			Table(css.Class("nws-table", "nws-dq-table"), Attr("data-testid", "nws-dq-stale-table"),
-				Thead(Tr(
-					Th(Attr("scope", "col"), uistate.T("nws.dqColAccount")),
-					Th(Attr("scope", "col"), uistate.T("nws.dqColConfirmed")),
-					Th(css.Class("nws-num"), Attr("scope", "col"), uistate.T("nws.dqColAge")),
-				)),
-				Tbody(rows...),
-			),
+			uiw.DataTable(uiw.DataTableProps{
+				Class:  "nws-table nws-dq-table",
+				TestID: "nws-dq-stale-table",
+				Columns: []uiw.Column{
+					{Label: uistate.T("nws.dqColAccount")},
+					{Label: uistate.T("nws.dqColConfirmed")},
+					{Label: uistate.T("nws.dqColAge"), Class: "nws-num"},
+				},
+				Body: rows,
+			}),
 		))
 	}
 	// The oldest hand-entered valuation, and — when it is also most of what the

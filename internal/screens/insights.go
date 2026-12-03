@@ -3473,11 +3473,18 @@ func confidenceChip(in smart.Insight) ui.Node {
 		return Fragment()
 	}
 	cls := "insight-conf"
+	tone := uiw.PillNeutral
 	if c == smart.ConfidencePossible {
 		cls += " is-possible"
+		tone = uiw.PillAttention
 	}
-	return Span(ClassStr(cls), Attr("data-testid", "flag-confidence"),
-		Title(uistate.T("assistant.confidenceHint")), c.Label())
+	return uiw.Pill(uiw.PillProps{
+		Label:  c.Label(),
+		Title:  uistate.T("assistant.confidenceHint"),
+		Tone:   tone,
+		Class:  cls,
+		TestID: "flag-confidence",
+	})
 }
 
 type suggestChipProps struct {

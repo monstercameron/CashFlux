@@ -229,13 +229,17 @@ func holdingImportTable(plan []holdingimport.Change, accountID string, accounts 
 	for _, c := range plan {
 		rows = append(rows, holdingImportRow(c))
 	}
-	return Table(css.Class("hld-import-table"), Attr("data-testid", "hld-import-table"),
-		Thead(Tr(
-			Th(uistate.T("holdingImport.colAction")),
-			Th(uistate.T("holdingImport.colPosition")),
-			Th(uistate.T("holdingImport.colShares")),
-			Th(uistate.T("holdingImport.colNote")))),
-		Tbody(rows...))
+	return uiw.DataTable(uiw.DataTableProps{
+		Class:  "hld-import-table",
+		TestID: "hld-import-table",
+		Columns: []uiw.Column{
+			{Label: uistate.T("holdingImport.colAction")},
+			{Label: uistate.T("holdingImport.colPosition")},
+			{Label: uistate.T("holdingImport.colShares")},
+			{Label: uistate.T("holdingImport.colNote")},
+		},
+		Body: rows,
+	})
 }
 
 // holdingImportRow is one preview row. An update states the share count it

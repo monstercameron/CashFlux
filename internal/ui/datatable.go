@@ -35,9 +35,13 @@ type Column struct {
 // this component owns the chrome: the semantic table, the sortable column headers
 // (with aria-sort + caret), and the pagination footer.
 type DataTableProps struct {
-	Class   string   // extra class on the <table> (e.g. "txn-table")
-	Columns []Column // header columns, in order
-	Body    any      // the <tr> rows for the current page (e.g. a MapKeyed result)
+	// Class is extra CSS classes on the <table> (e.g. "txn-table").
+	Class     string   // extra class on the <table> (e.g. "txn-table")
+	AriaLabel string   // optional aria-label on the <table>
+	TestID    string   // optional data-testid on the <table>
+	Columns   []Column // header columns, in order
+	Body      any      // the <tr> rows for the current page (e.g. a MapKeyed result)
+	Foot      ui.Node  // optional <tfoot> node rendered after <tbody>
 
 	// StickyHead pins the header row to the top of the scroll container while the
 	// body scrolls beneath it, so the column headers stay visible on a long table.
@@ -190,7 +194,16 @@ func dataTable(props DataTableProps) ui.Node {
 		// aria-rowcount counts the header row, hence +1.
 		tableArgs = append(tableArgs, Attr("aria-rowcount", strconv.Itoa(props.Virtual.Count+1)))
 	}
+	if props.AriaLabel != "" {
+		tableArgs = append(tableArgs, Attr("aria-label", props.AriaLabel))
+	}
+	if props.TestID != "" {
+		tableArgs = append(tableArgs, Attr("data-testid", props.TestID))
+	}
 	tableArgs = append(tableArgs, Thead(Tr(headers...)), body)
+	if props.Foot != nil {
+		tableArgs = append(tableArgs, props.Foot)
+	}
 	// C625/C628: one busy state, whatever put the table into it. While it is set
 	// the rows on screen do not yet answer the request the rest of the UI has
 	// already acted on, so they are dimmed AND made inert (the stylesheet drops

@@ -72,11 +72,21 @@ func subConfidenceLabel(level subscriptions.Confidence) string {
 func subConfidenceChip(a subscriptions.Assessment, slug string) ui.Node {
 	label := subConfidenceLabel(a.Level)
 	why := a.ReasonLine()
-	return Span(ClassStr("conf-chip conf-"+string(a.Level)),
-		Attr("data-testid", "sub-conf-"+slug),
-		Title(why),
-		Attr("aria-label", uistate.T("subs.confAria", label, why)),
-		label)
+	tone := uiw.PillNeutral
+	switch string(a.Level) {
+	case "high", "confirmed":
+		tone = uiw.PillPositive
+	case "review", "medium":
+		tone = uiw.PillAttention
+	}
+	return uiw.Pill(uiw.PillProps{
+		Label:     label,
+		Title:     why,
+		AriaLabel: uistate.T("subs.confAria", label, why),
+		Tone:      tone,
+		Class:     "conf-chip conf-" + string(a.Level),
+		TestID:    "sub-conf-" + slug,
+	})
 }
 
 // subsReviewInboxProps drives the "Review detections" surface: every detection

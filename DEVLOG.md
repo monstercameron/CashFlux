@@ -1,3 +1,9 @@
+## 2026-12-03 — Wave 3 shared components: pills, badges, and tables
+
+- Extended `uiw.DataTable` (`internal/ui/datatable.go`) with `AriaLabel`, `TestID`, and `Foot` (`<tfoot>`) so read-only data tables share the same semantic table chrome without needing pagination.
+- Delegated 8 screen badge/pill helpers (`staleBadgeNode`, `acctOwnerChip`, `goalPaceBadge`, `goalUrgencyBadge`, `rhyModeBadge`, `tierChip`, `subConfidenceChip`, `confidenceChip`) onto `uiw.Pill` with semantic tones (`PillPositive`, `PillAttention`, `PillDanger`, `PillAccent`, `PillDim`, `PillNeutral`).
+- Migrated raw `Table(...)` views in `investments_import.go`, `networth_quality.go`, and `reports_spendmix.go` onto `uiw.DataTable`.
+
 ## 2026-12-03 — Wave 2 shared components: eliminate all raw `Textarea` and unify form controls
 
 - Extended `internal/ui/inputs.go` (`TextInput`, `NumberInput`, `TextAreaInput`) to accept `func(string)`, `func(ui.Event)`, or `ui.Handler` via hook-safe leaf components, added `uiw.Checkbox`, and extended `internal/ui/select.go` (`SelectInput`) with `OnChangeHandler`, `Disabled`, `Title`, and `Extra`.

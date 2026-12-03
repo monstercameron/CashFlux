@@ -269,25 +269,30 @@ func barFillStyle(pct int) string {
 // calendar states win, then the money verdict, then due-soon, then on-track.
 func goalPaceBadge(p goalsvc.Pace, h goalsvc.Health) ui.Node {
 	var label, mod string
+	var tone uiw.PillTone
 	switch {
 	case p == goalsvc.PaceComplete:
 		return Fragment()
 	case p == goalsvc.PaceOverdue:
-		label, mod = uistate.T("goals.paceOverdue"), "overdue"
+		label, mod, tone = uistate.T("goals.paceOverdue"), "overdue", uiw.PillDanger
 	case p == goalsvc.PaceFinalStretch:
-		label, mod = uistate.T("goals.paceFinal"), "final"
+		label, mod, tone = uistate.T("goals.paceFinal"), "final", uiw.PillPositive
 	case h == goalsvc.HealthAtRisk:
-		label, mod = uistate.T("goals.paceAtRisk"), "atrisk"
+		label, mod, tone = uistate.T("goals.paceAtRisk"), "atrisk", uiw.PillDanger
 	case h == goalsvc.HealthWatch:
-		label, mod = uistate.T("goals.paceWatch"), "watch"
+		label, mod, tone = uistate.T("goals.paceWatch"), "watch", uiw.PillAttention
 	case p == goalsvc.PaceDueSoon:
-		label, mod = uistate.T("goals.paceDueSoon"), "soon"
+		label, mod, tone = uistate.T("goals.paceDueSoon"), "soon", uiw.PillAttention
 	case h == goalsvc.HealthOnTrack:
-		label, mod = uistate.T("goals.paceOnTrack"), "ontrack"
+		label, mod, tone = uistate.T("goals.paceOnTrack"), "ontrack", uiw.PillPositive
 	default:
 		return Fragment()
 	}
-	return Span(ClassStr("pace-badge pace-"+mod), label)
+	return uiw.Pill(uiw.PillProps{
+		Label: label,
+		Tone:  tone,
+		Class: "pace-badge pace-" + mod,
+	})
 }
 
 // goalUrgencyBadge renders the finer "how far behind" grade for a goal in the "Needs a
@@ -298,17 +303,23 @@ func goalPaceBadge(p goalsvc.Pace, h goalsvc.Health) ui.Node {
 // badge. goalID gives the badge a stable testid.
 func goalUrgencyBadge(u goalsvc.PlanUrgency, goalID string) ui.Node {
 	var label, mod string
+	var tone uiw.PillTone
 	switch u {
 	case goalsvc.UrgencyFarBehind:
-		label, mod = uistate.T("goals.urgencyFarBehind"), "atrisk"
+		label, mod, tone = uistate.T("goals.urgencyFarBehind"), "atrisk", uiw.PillDanger
 	case goalsvc.UrgencySlipping:
-		label, mod = uistate.T("goals.urgencySlipping"), "watch"
+		label, mod, tone = uistate.T("goals.urgencySlipping"), "watch", uiw.PillAttention
 	case goalsvc.UrgencyWatch:
-		label, mod = uistate.T("goals.urgencyWatch"), "planwatch"
+		label, mod, tone = uistate.T("goals.urgencyWatch"), "planwatch", uiw.PillAttention
 	default:
 		return Fragment()
 	}
-	return Span(ClassStr("pace-badge pace-"+mod), Attr("data-testid", "goal-urgency-"+goalID), label)
+	return uiw.Pill(uiw.PillProps{
+		Label:  label,
+		Tone:   tone,
+		Class:  "pace-badge pace-" + mod,
+		TestID: "goal-urgency-" + goalID,
+	})
 }
 
 // goalPaceReason renders the one-line justification behind a goal's pace verdict — the

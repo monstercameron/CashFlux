@@ -739,7 +739,12 @@ func postingMode(r domain.Recurring) (label, hint, cls string) {
 // rhyModeBadge renders the posting-mode badge (display-only).
 func rhyModeBadge(r domain.Recurring) ui.Node {
 	label, hint, cls := postingMode(r)
-	return Span(ClassStr("rhy-badge "+cls), Title(hint), label)
+	return uiw.Pill(uiw.PillProps{
+		Label: label,
+		Title: hint,
+		Tone:  uiw.PillNeutral,
+		Class: "rhy-badge " + cls,
+	})
 }
 
 // Recurring is the /recurring route — the unified Bills & Recurring surface. The

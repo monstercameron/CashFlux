@@ -46,10 +46,16 @@ func tierClass(plus bool) string {
 // tier hue via currentColor) + a label. Project-wide primitive — use it anywhere a
 // surface needs to be marked as the deterministic (Smart) or generative-AI (Smart+) tier.
 func tierChip(plus bool, label string) ui.Node {
-	return Span(css.Class("tier-chip", tierClass(plus)),
-		uiw.Icon(icon.Sparkles, css.Class(tw.Fold(tw.W3, tw.H3)), Attr("aria-hidden", "true")),
-		Span(label),
-	)
+	tone := uiw.PillPositive
+	if plus {
+		tone = uiw.PillAccent
+	}
+	return uiw.Pill(uiw.PillProps{
+		Label: label,
+		Icon:  icon.Sparkles,
+		Tone:  tone,
+		Class: "tier-chip " + tierClass(plus),
+	})
 }
 
 // tierIcon wraps a glyph in the tier-tinted rounded square (.tier-icon). Project-wide

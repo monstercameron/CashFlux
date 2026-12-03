@@ -180,8 +180,13 @@ func staleBadgeNode(props accountRowProps) ui.Node {
 			Role("img"), AriaLabel(uistate.T("accounts.staleDotAria")),
 			Title(staleBadgeTitle(props.DaysStale)))
 	}
-	return Span(css.Class("badge badge-prio prio-med"), Attr("data-testid", "acct-stale-badge-"+a.ID),
-		Title(staleBadgeTitle(props.DaysStale)), staleBadgeText(a.Type, props.DaysStale))
+	return uiw.Pill(uiw.PillProps{
+		Label:  staleBadgeText(a.Type, props.DaysStale),
+		Title:  staleBadgeTitle(props.DaysStale),
+		Tone:   uiw.PillAttention,
+		Class:  "badge badge-prio prio-med",
+		TestID: "acct-stale-badge-" + a.ID,
+	})
 }
 
 // acctOwnerChip renders a quiet owner chip on an individually-owned account row,
@@ -197,9 +202,15 @@ func acctOwnerChip(props accountRowProps) ui.Node {
 	if name == "" {
 		return Fragment()
 	}
-	return Span(css.Class("badge badge-muted"), Attr("data-testid", "acct-owner-badge-"+a.ID),
-		Title(uistate.T("accounts.ownerBadgeTitle", name)),
-		AriaLabel(uistate.T("accounts.ownerBadgeTitle", name)), name)
+	title := uistate.T("accounts.ownerBadgeTitle", name)
+	return uiw.Pill(uiw.PillProps{
+		Label:     name,
+		Title:     title,
+		AriaLabel: title,
+		Tone:      uiw.PillDim,
+		Class:     "badge badge-muted",
+		TestID:    "acct-owner-badge-" + a.ID,
+	})
 }
 
 // moneyMajorOrEmpty renders a money value as a major-unit string, or "" when zero.

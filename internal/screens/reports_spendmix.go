@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/spendmix"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -163,10 +164,16 @@ func budgetVarianceBlock(r spendmix.Report, fmtM func(int64) string) ui.Node {
 		P(css.Class("t-body"), Attr("data-testid", "var-headline"),
 			uistate.T("mix.varHeadline", fmtM(r.OverMinor), fmtM(r.UnderMinor))),
 		Div(css.Class("rpta-table-wrap"),
-			Table(css.Class("tax-table", "tax-table-var"), Attr("data-testid", "var-table"),
-				Thead(Tr(Th(uistate.T("mix.colBudget")), Th(uistate.T("mix.colPlanned")),
-					Th(uistate.T("mix.colActual")), Th(uistate.T("mix.colDiff")))),
-				Tbody(MapKeyed(r.Rows,
+			uiw.DataTable(uiw.DataTableProps{
+				Class:  "tax-table tax-table-var",
+				TestID: "var-table",
+				Columns: []uiw.Column{
+					{Label: uistate.T("mix.colBudget")},
+					{Label: uistate.T("mix.colPlanned")},
+					{Label: uistate.T("mix.colActual")},
+					{Label: uistate.T("mix.colDiff")},
+				},
+				Body: MapKeyed(r.Rows,
 					func(v spendmix.Variance) any { return v.BudgetID },
 					func(v spendmix.Variance) ui.Node {
 						// A near miss reads as on plan rather than as a failure. Flagging a
@@ -184,8 +191,8 @@ func budgetVarianceBlock(r spendmix.Report, fmtM func(int64) string) ui.Node {
 							Td(fmtM(v.LimitMinor)),
 							Td(fmtM(v.SpentMinor)),
 							Td(ClassStr(tw.ColorClass(tone)), word))
-					})),
-			),
+					}),
+			}),
 		),
 	)
 }
