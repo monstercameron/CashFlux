@@ -1,3 +1,7 @@
+## 2026-12-02 — Budget spending bar accessible scale (#71, PR #82)
+
+- Applied PR #82 (`Allocation.AxisMax` + `TestAllocationSpendingUsesSharedAxis` + `TestBudgetSpendRailLabelsItsActualAxis`) and addressed Codex's P2 review finding by introducing a new `budgets.spendRailScaleAria` key instead of changing the arity of `budgets.spendRailAria`, preventing `%!(EXTRA ...)` formatting artifacts on persisted language catalogs.
+
 ## 2026-12-02 — Fix scroll lock after unlocking protected storage (v1.19.156)
 
 - Diagnosed why page scrolling locked up after logging in / unlocking protected storage on `v1.19.155`: `unlockGate` in `internal/app/applockgate.go` hid `#cf-applock-gate` via `style.display = "none"` while leaving `aria-modal="true"` on the `role="dialog"` element, keeping `body:has([role="dialog"][aria-modal="true"]) main.cf-scroll { overflow-y: hidden !important; }` active permanently.

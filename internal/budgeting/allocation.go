@@ -39,6 +39,7 @@ type Allocation struct {
 	// the plan and the income tick by LENGTH, with no percentages to reconcile.
 	Spent    int64
 	SpentPct int
+	AxisMax  int64 // full track width in base-currency minor units
 }
 
 // ResolveAllocation computes the allocation state and integer bar percentages.
@@ -87,19 +88,16 @@ func ResolveAllocation(v AllocationInput) (Allocation, error) {
 	// Widths are a share of the LARGER of the pool or what is assigned, so an
 	// over-assigned plan still fits the track and the overshoot stays visible
 	// rather than being clipped at 100%.
-	scale := r.Pool
-	if assigned > scale {
-		scale = assigned
-	}
+	r.AxisMax = max(r.Pool, assigned)
 	gap := r.Unassigned
 	if gap < 0 {
 		gap = 0
 	}
 	pctOf := func(n int64) (int, error) {
-		if scale <= 0 || n <= 0 {
+		if r.AxisMax <= 0 || n <= 0 {
 			return 0, nil
 		}
-		p, err := money.MulDiv(n, 100, scale, money.RoundTowardZero)
+		p, err := money.MulDiv(n, 100, r.AxisMax, money.RoundTowardZero)
 		if err != nil {
 			return 0, err
 		}
@@ -129,7 +127,7 @@ func ResolveAllocation(v AllocationInput) (Allocation, error) {
 	// plan is under, the END of the track already IS the pool, so a tick at 100%
 	// would mark a boundary the track edge already draws.
 	if r.State == "over" {
-		markerPct, err := money.MulDiv(r.Pool, 100, scale, money.RoundTowardZero)
+		markerPct, err := money.MulDiv(r.Pool, 100, r.AxisMax, money.RoundTowardZero)
 		if err != nil || int64(int(markerPct)) != markerPct {
 			if err == nil {
 				err = fmt.Errorf("income marker percentage does not fit int")

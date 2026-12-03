@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
+- Budget spending bar now announces its actual visual scale (the greater of available income pool and total assigned) using a new `budgets.spendRailScaleAria` i18n key so persisted language catalogs remain compatible (#71, PR #82).
 - Release v1.19.156 fixes broken page scrolling after unlocking protected storage: `unlockGate` now calls `setOverlayShown(gate, gate, false)` so `#cf-applock-gate` clears `aria-modal="true"` when hidden and stops triggering the `:has([role="dialog"][aria-modal="true"])` scroll lock (`internal/app/applockgate.go`, `internal/app/overlayshown_wasm_test.go`).
 - Release v1.19.155 packages the full UI redesign (Dashboard command hero, unified Custom Pages live components, Sidebar, Top bar, Notifications tray, Transactions, Accounts, Budgets, Goals, To-do, Reports, Assistant, Settings, Smart+ Statement PDF import) and large-dataset performance optimizations.
 - Fixed CI lint and WASM screen checks: moved Custom Page live-widget selector copy into `internal/i18n/en.go`, hoisted `cpSchemaFieldRow` event hooks above its field-type switch (`internal/screens/custompage.go`), included first/last row IDs in `txnTableIndexCache` keys (`internal/screens/transactions_widget.go`), and kept `txnHeroNetSubtitle` from repeating transaction counts inside `txn-count-band` (`internal/screens/txn_countline.go`, `internal/i18n/en_txn_redesign.go`).

@@ -145,7 +145,8 @@ func budgetIncomeAllocation(v budgetView, action ui.Node, hist bool, showSpend b
 			// where the PLAN stops against that tick is whether the plan was ever
 			// affordable. Two facts, one axis, no percentages to reconcile.
 			If(showSpend, Div(css.Class("budget-zbb-rail"), Attr("data-testid", "budgets-spend-rail"),
-				Attr("role", "img"), Attr("aria-label", uistate.T("budgets.spendRailAria", r.SpentPct)),
+				Attr("role", "img"), Attr("aria-label", uistate.T("budgets.spendRailScaleAria",
+					r.SpentPct, fmtMoney(money.New(r.AxisMax, base)))),
 				Div(css.Class("budget-zbb-rail-fill"), Attr("style", fmt.Sprintf("width:%d%%", r.SpentPct))),
 			)),
 		),
