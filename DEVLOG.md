@@ -1,3 +1,7 @@
+## 2026-12-02 — Go dependency updates (PR #35)
+
+- Applied Dependabot PR #35 (`GoGRPCBridge v1.1.2`, `go-sqlite3 v0.38.0`, `grpc v1.85.0`) and verified `internal/store`, `internal/server`, and both WASM builds (`main.wasm` and `services.wasm`).
+
 ## 2026-12-02 — GitHub Actions dependency updates (PR #36)
 
 - Applied Dependabot PR #36 workflow updates across `.github/workflows/{ci,deploy-pages,e2e-full,release}.yml`.

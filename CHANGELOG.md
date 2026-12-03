@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
+- Updated Go dependencies (`GoGRPCBridge v1.1.2`, `ncruces/go-sqlite3 v0.38.0`, `google.golang.org/grpc v1.85.0`) (PR #35).
 - Updated GitHub Actions workflow dependencies (checkout v7, setup-go v7, setup-node v7, Pages & Docker actions) (PR #36).
 - Budget spending bar now announces its actual visual scale (the greater of available income pool and total assigned) using a new `budgets.spendRailScaleAria` i18n key so persisted language catalogs remain compatible (#71, PR #82).
 - Release v1.19.156 fixes broken page scrolling after unlocking protected storage: `unlockGate` now calls `setOverlayShown(gate, gate, false)` so `#cf-applock-gate` clears `aria-modal="true"` when hidden and stops triggering the `:has([role="dialog"][aria-modal="true"])` scroll lock (`internal/app/applockgate.go`, `internal/app/overlayshown_wasm_test.go`).
