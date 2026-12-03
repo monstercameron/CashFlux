@@ -24,6 +24,7 @@ and every commit updates this file under `Unreleased`.
 - Standardized all typography onto canonical font tokens in `internal/styles/tokens_font.go` and `internal/ui/tw/tw.go` (3 families: `--font-sans`/`--font-serif`/`--font-mono`, 7 scale-aware sizes: `--font-size-xs`..`--font-size-hero`, 3 weights: `--font-weight-regular`/`medium`/`semibold`), removed legacy `--type-*`/`--fs-*`/`--heading-size`/`--heading-weight` and `tw.Text11`–`tw.Text28` sprawl across 240+ files, and added zero-exception lint guards (`internal/styles/font_tokens_test.go`, `internal/screenlint/font_tokens_test.go`).
 
 ### Fixed
+- Release v1.19.157 packages the shared token & UI component unification, WCAG 2.1 AA/AAA color contrast and button fixes, plain-English copy clarity pass, single-transaction IndexedDB boot optimization, always-visible nav lock toggle with `FlipPanel` passcode setup and 3D flip animation, and page-by-page spam-rerender/chart-redraw fixes.
 - Preserved `#cf-applock-setup` and `#cf-al-ok` DOM IDs on the `FlipPanel`-based app-lock passcode setup modal (`FlipPanelProps.SaveID` in `internal/ui/flippanel.go`, `internal/app/applocksetup.go`) so passcode E2E tests and browser selectors match reliably.
 - Eliminated spam rerenders and redundant DOM/JS work across all pages:
   - Fixed `web/chart.js` `ResizeObserver` unconditionally wiping and redrawing every D3 chart twice on mount (and on no-op layout ticks) by caching `__cfLastW`/`__cfLastH` and skipping unchanged dimensions.

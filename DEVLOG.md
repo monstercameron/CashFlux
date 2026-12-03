@@ -1,3 +1,7 @@
+## 2026-12-03 — Prepare v1.19.157 release
+
+- Bumped `internal/version/version.go` to `1.19.157` for the GitHub Pages update and production release (`v1.19.157` tag → `release.yml` GHCR image + droplet deploy hook).
+
 ## 2026-12-03 — Preserve `#cf-applock-setup` and `#cf-al-ok` IDs on `AppLockSetupHost`
 
 - CI E2E deploy gate (`e2e/regression/incomebasis.spec.mjs`) caught that migrating passcode setup to `FlipPanel` kept `data-testid="cf-al-ok"` but dropped `id="cf-al-ok"` on the submit button and `id="cf-applock-setup"` on the setup wrapper.
