@@ -1,3 +1,10 @@
+## 2026-12-03 — Polish unlock screen and pre-logged-in screens
+
+- Audited `#cf-applock-gate` (`internal/app/applockgate.go`), `HostedAuthGate` / `hostedDataHydrationGate` (`internal/app/hostedgate.go`, `internal/app/hostedhydrate.go`), `PasswordAuthCard` (`internal/app/authcards.go`), and `PendingDeviceCard` (`internal/app/pendingdevicecard.go`) for spam rerenders, contrast, and UX.
+- Applied design-system classes (`brand-mark`, `card`, `set-input`, `btn btn-primary`/`secondary`/`ghost`) and placeholders to `#cf-applock-gate`, and marked `wireAutoLock()`'s `mousemove`/`touchstart`/`scroll` listeners `{passive: true}`.
+- Switched the `"C"` brand badge on `HostedAuthGate` and `hostedDataHydrationGate` from `tw.BgAccent` + `tw.TextFg` (~2.7:1 in Light mode) to `.brand-mark` (≥6.9:1 WCAG AAA).
+- Wrapped `PasswordAuthCard` and `hostedDataHydrationGate` passcode prompts in `<form>` with `OnSubmit` + `Type("submit")` for native Enter-key submission, and softened `hostedhydrate.go` error copy.
+
 ## 2026-12-03 — Prepare v1.19.157 release
 
 - Bumped `internal/version/version.go` to `1.19.157` for the GitHub Pages update and production release (`v1.19.157` tag → `release.yml` GHCR image + droplet deploy hook).

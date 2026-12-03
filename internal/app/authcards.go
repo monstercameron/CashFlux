@@ -258,7 +258,7 @@ func PasswordAuthCard(props PasswordAuthCardProps) uic.Node {
 		}
 	}
 
-	onSubmit := uic.UseEvent(func() {
+	onSubmit := uic.UseEvent(Prevent(func() {
 		pr := prefsAtom.Get().Normalize()
 		u := normalizeUsername(username.Get())
 		pw := password.Get()
@@ -369,7 +369,7 @@ func PasswordAuthCard(props PasswordAuthCardProps) uic.Node {
 				})
 			}
 		}()
-	})
+	}))
 
 	onStartOver := uic.UseEvent(func() {
 		signedIn.Set(false)
@@ -439,7 +439,7 @@ func PasswordAuthCard(props PasswordAuthCardProps) uic.Node {
 				OnClick(onDismissRecovery), uistate.T("authCards.recoveryDismiss")),
 		)),
 
-		If(!signedIn.Get() && code == "", Fragment(
+		If(!signedIn.Get() && code == "", Form(css.Class(tw.Flex, tw.FlexCol, tw.Gap2), OnSubmit(onSubmit),
 			ui.Segmented(ui.SegmentedProps{
 				Label:    uistate.T("authCards.modeGroupLabel"),
 				Options:  modeOptions,
@@ -456,8 +456,8 @@ func PasswordAuthCard(props PasswordAuthCardProps) uic.Node {
 			If(recovering, Input(css.Class("set-input"), Type("text"), Attr("autocomplete", "one-time-code"),
 				Attr("aria-label", uistate.T("authCards.recoveryCodeLabel")), Attr("data-testid", "password-auth-recovery-input"),
 				Placeholder(uistate.T("authCards.recoveryCodePlaceholder")), OnInput(onRecoveryInput), ui.FieldValue(recoveryInput.Get()))),
-			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "password-auth-submit"),
-				DisabledIf(submitting.Get()), OnClick(onSubmit),
+			Button(css.Class("btn btn-primary"), Type("submit"), Attr("data-testid", "password-auth-submit"),
+				DisabledIf(submitting.Get()),
 				passwordAuthSubmitLabel(registering, recovering, submitting.Get())),
 		)),
 	)

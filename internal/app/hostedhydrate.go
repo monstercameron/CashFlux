@@ -189,11 +189,11 @@ func unlockHostedHydrationWithAppLock(passcode string) {
 	go func() {
 		yieldToBrowser()
 		if _, err := decryptEnvelopeSync(cur.EncryptedSnapshot, passcode); err != nil {
-			markHostedHydrationLocked(cur.EncryptedSnapshot, "That App Lock passcode did not match the encrypted server data.")
+			markHostedHydrationLocked(cur.EncryptedSnapshot, "That App Lock passcode didn't match your encrypted server backup.")
 			return
 		}
 		if !installAppLock(passcode, 0, "") {
-			markHostedHydrationLocked(cur.EncryptedSnapshot, "CashFlux could not enable App Lock on this device.")
+			markHostedHydrationLocked(cur.EncryptedSnapshot, "CashFlux couldn't enable App Lock on this device.")
 			return
 		}
 		setHostedHydration(hostedHydrationStatus{Required: true, Phase: hostedHydrationWaiting})

@@ -206,7 +206,7 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 
 	content := Fragment(
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.JustifyCenter),
-			Span(css.Class(tw.Grid, tw.PlaceItemsCenter, tw.W9, tw.H9, tw.Rounded, tw.BgAccent, tw.TextFg, tw.FontDisplay, tw.FontSemibold), "C"),
+			Span(css.Class("brand-mark", tw.W9, tw.H9, tw.Rounded, tw.FontDisplay, tw.FontSemibold), "C"),
 			Span(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("app.name")),
 		),
 		H1(css.Class(tw.Font2XL, tw.FontDisplay, tw.TextCenter), uistate.T("hostedAuth.title")),
@@ -270,7 +270,7 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 
 	onPasscode := uic.UseEvent(func(v string) { passcode.Set(v) })
 	onConfirm := uic.UseEvent(func(v string) { confirm.Set(v) })
-	onSubmit := uic.UseEvent(func() {
+	onSubmit := uic.UseEvent(Prevent(func() {
 		pass := strings.TrimSpace(passcode.Get())
 		switch {
 		case pass == "":
@@ -287,7 +287,7 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 				unlockHostedHydrationWithAppLock(pass)
 			}
 		}
-	})
+	}))
 	onRetry := uic.UseEvent(func() {
 		localError.Set("")
 		retryHostedHydration()
@@ -301,7 +301,7 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 
 	body := Fragment(
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.JustifyCenter),
-			Span(css.Class(tw.Grid, tw.PlaceItemsCenter, tw.W9, tw.H9, tw.Rounded, tw.BgAccent, tw.TextFg, tw.FontDisplay, tw.FontSemibold), "C"),
+			Span(css.Class("brand-mark", tw.W9, tw.H9, tw.Rounded, tw.FontDisplay, tw.FontSemibold), "C"),
 			Span(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("app.name")),
 		),
 		H1(css.Class(tw.Font2XL, tw.FontDisplay, tw.TextCenter), uistate.T("hostedHydration.title")),
@@ -322,8 +322,9 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 			detail = uistate.T("hostedHydration.lockedHint")
 		}
 		body = Fragment(body,
-			Div(css.Class("card", tw.Flex, tw.FlexCol, tw.Gap3),
+			Form(css.Class("card", tw.Flex, tw.FlexCol, tw.Gap3),
 				Attr("data-testid", "hosted-hydration-lock"),
+				OnSubmit(onSubmit),
 				Span(css.Class(tw.FontLG, tw.FontSemibold), uistate.T(title)),
 				P(css.Class(tw.FontSM, tw.TextDim), detail),
 				Input(css.Class("set-input"), Type("password"), Attr("inputmode", "numeric"),
@@ -335,9 +336,9 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 					Attr("data-testid", "hosted-hydration-confirm"),
 					Placeholder(uistate.T("applock.confirm")), OnInput(onConfirm), uiw.FieldValue(confirm.Get())),
 				If(localError.Get() != "", P(css.Class(tw.FontSM, tw.TextDanger), Attr("role", "alert"), localError.Get())),
-				Button(css.Class("btn btn-primary"), Type("button"),
+				Button(css.Class("btn btn-primary"), Type("submit"),
 					Attr("data-testid", "hosted-hydration-enable-lock"),
-					OnClick(onSubmit), uistate.T(button)),
+					uistate.T(button)),
 			),
 		)
 	case hostedHydrationError:

@@ -103,8 +103,20 @@ func showProtectedStorageGate(cause error, onReady func()) {
 	gate.Call("setAttribute", "aria-labelledby", "cf-protected-title")
 	gate.Get("style").Set("cssText", "position:fixed;inset:0;z-index:var(--z-lock, 9500);display:grid;place-items:center;background:var(--bg,#111);color:var(--text,#f4f4f5);padding:var(--space-4);")
 	card := doc.Call("createElement", "div")
-	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:var(--space-4);width:min(90vw,380px);padding:var(--space-5);background:var(--bg-elev,#1a1a1d);border:1px solid var(--border,#444);border-radius:var(--radius-lg);")
+	card.Set("className", "card")
+	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:var(--space-3);width:min(90vw,400px);padding:var(--space-5);background:var(--bg-elev,#1a1a1d);border:1px solid var(--border,#444);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg,0 20px 60px rgba(0,0,0,.45));")
 	gate.Call("appendChild", card)
+	brandRow := doc.Call("createElement", "div")
+	brandRow.Get("style").Set("cssText", "display:flex;align-items:center;gap:var(--space-2);")
+	brandMark := doc.Call("createElement", "span")
+	brandMark.Set("className", "brand-mark")
+	brandMark.Set("textContent", "C")
+	brandName := doc.Call("createElement", "span")
+	brandName.Get("style").Set("cssText", "font-weight:var(--font-weight-semibold);font-size:var(--font-size-lg);color:var(--text);")
+	brandName.Set("textContent", protectedGateText("app.name"))
+	brandRow.Call("appendChild", brandMark)
+	brandRow.Call("appendChild", brandName)
+	card.Call("appendChild", brandRow)
 	add := func(tag, id, text string) js.Value {
 		e := doc.Call("createElement", tag)
 		e.Set("id", id)
@@ -117,27 +129,41 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		titleText = protectedGateText("enc31.unlockTitle")
 	}
 	title := add("h1", "cf-protected-title", titleText)
+	title.Get("style").Set("cssText", "margin:0;font-size:var(--font-size-xl);font-weight:var(--font-weight-semibold);color:var(--text);")
 	message := add("p", "cf-applock-msg", protectedGateText("enc31.preserved"))
+	message.Get("style").Set("cssText", "margin:0;font-size:var(--font-size-sm);color:var(--text-dim);")
 	message.Call("setAttribute", "role", "status")
 	message.Call("setAttribute", "aria-live", "polite")
 	progress := add("progress", "cf-protected-progress", "")
 	progress.Call("setAttribute", "aria-label", protectedGateText("enc31.opening"))
 	progress.Get("style").Set("cssText", "display:none;width:100%;height:0.5rem;accent-color:var(--accent,#2e8b57);")
 	input := add("input", "cf-applock-input", "")
+	input.Set("className", "set-input")
 	input.Set("type", "password")
+	input.Set("placeholder", protectedGateText("enc31.passcode"))
 	input.Call("setAttribute", "aria-label", protectedGateText("enc31.passcode"))
 	input.Call("setAttribute", "autocomplete", "current-password")
 	unlock := add("button", "cf-protected-unlock", protectedGateText("enc31.unlock"))
+	unlock.Set("type", "button")
+	unlock.Set("className", "btn btn-primary")
 	recovery := add("button", "cf-protected-recovery", protectedGateText("enc31.recovery"))
+	recovery.Set("type", "button")
+	recovery.Set("className", "btn btn-ghost")
 	passkey := add("button", "cf-protected-passkey", protectedGateText("enc31.passkey"))
+	passkey.Set("type", "button")
+	passkey.Set("className", "btn btn-secondary")
 	passkey.Get("style").Set("display", "none")
 	if lockedPasskey[0] != "" {
 		passkey.Get("style").Set("display", "block")
 	}
 
 	repair := add("button", "cf-protected-repair", protectedGateText("enc31.repair"))
+	repair.Set("type", "button")
+	repair.Set("className", "btn btn-secondary")
 	repair.Get("style").Set("display", "none")
 	help := add("button", "cf-protected-help", protectedGateText("enc31.help"))
+	help.Set("type", "button")
+	help.Set("className", "btn btn-ghost")
 	state := browserstore.SecureKeyState()
 	legacy := errors.Is(cause, errLegacyDatasetLocked)
 	pendingChange := errors.Is(cause, errPendingLockTransition)
@@ -256,6 +282,7 @@ func showProtectedStorageGate(cause error, onReady func()) {
 			action = "enc31.usePasscode"
 		}
 		recovery.Set("textContent", protectedGateText(action))
+		input.Set("placeholder", protectedGateText(label))
 		input.Call("setAttribute", "aria-label", protectedGateText(label))
 		unlock.Set("disabled", false)
 		input.Set("value", "")
@@ -337,7 +364,11 @@ func wireAutoLock() {
 	last := now()
 
 	reset := js.FuncOf(func(js.Value, []js.Value) any { last = now(); return nil })
-	for _, ev := range []string{"mousemove", "keydown", "click", "touchstart", "scroll"} {
+	passive := js.ValueOf(map[string]any{"passive": true})
+	for _, ev := range []string{"mousemove", "touchstart", "scroll"} {
+		doc.Call("addEventListener", ev, reset, passive)
+	}
+	for _, ev := range []string{"keydown", "click"} {
 		doc.Call("addEventListener", ev, reset)
 	}
 
