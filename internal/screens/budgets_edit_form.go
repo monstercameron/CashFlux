@@ -30,9 +30,10 @@ import (
 // BudgetEditFormProps drives the budget editor form rendered inside the shell-root
 // flip modal (see internal/app BudgetEditHost). Mode selects which editor to show.
 type BudgetEditFormProps struct {
-	BudgetID string
-	Mode     string // one of uistate.BudgetEditMode*
-	OnDone   func() // clears the atom (closes the modal); called after a save/cancel
+	BudgetID      string
+	Mode          string // one of uistate.BudgetEditMode*
+	OnDone        func() // clears the atom (closes the modal); called after a save/cancel
+	OnDirtyChange func(bool)
 }
 
 // BudgetEditForm renders the budget editor (full edit, or top-up) as the body of the
@@ -48,6 +49,16 @@ func BudgetEditForm(props BudgetEditFormProps) ui.Node {
 		nameS: nameS, b: editData.b, limitMajor: editData.limitMajor, props: props, coverDefaultStr: editData.coverDefaultStr,
 		found: editData.found, dec: editData.dec,
 	})
+	dirty := nameS.Get() != editData.b.Name ||
+		editDraft.limitS.Get() != editData.limitMajor ||
+		editDraft.periodS.Get() != string(editData.b.Period) ||
+		editDraft.rolloverS.Get() != editData.b.Rollover
+	ui.UseEffect(func() func() {
+		if props.OnDirtyChange != nil {
+			props.OnDirtyChange(dirty)
+		}
+		return nil
+	}, dirty)
 	onToggleSrc, _, _ := budgetEditSourceCallbacks(editDraft.coverSelS, editDraft.coverWtS, editDraft.coverMaxS)
 	cancel, onCustom, _ := useBudgetEditCustomCallbacks(editData.done, editDraft.customEditVals, editDraft.coverCustomVals)
 

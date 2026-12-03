@@ -498,9 +498,14 @@ func (c *reviewController) skip() {
 		return
 	}
 	until := reviewview.SnoozeUntil(time.Now())
-	for _, id := range c.card.Targets {
-		uistate.SnoozeReviewItem(id, until)
+	ids := append([]string(nil), c.card.Targets...)
+	uistate.SnoozeReviewItems(ids, until)
+	dateLabel := c.pr.FormatDate(until)
+	msg := uistate.T("review.snoozedUntilOne", dateLabel)
+	if len(ids) > 1 {
+		msg = uistate.T("review.snoozedUntilMany", len(ids), dateLabel)
 	}
+	uistate.PostNotice(msg, false)
 	uistate.BumpDataRevision()
 	c.settle()
 }

@@ -6,6 +6,7 @@ package screens
 
 import (
 	"log/slog"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,8 @@ type BudgetAddFormProps struct {
 	// Seed pre-fills the form when the modal was opened from another surface
 	// ("Budget this" on an unbudgeted category). Zero value = a blank form.
 	Seed uistate.BudgetAddSeed
+	// OnDirtyChange reports whether the draft differs from its initial seeded state (#74).
+	OnDirtyChange func(bool)
 }
 
 // BudgetAddForm is the standalone add-a-budget form. It owns all its state
@@ -123,6 +126,13 @@ func budgetAddFormReady(cp budgetAddFormComponentProps) ui.Node {
 	draft := ui.UseState(initial)
 	errorState := ui.UseState("")
 	d := draft.Get()
+	dirty := !reflect.DeepEqual(initial, d)
+	ui.UseEffect(func() func() {
+		if cp.Props.OnDirtyChange != nil {
+			cp.Props.OnDirtyChange(dirty)
+		}
+		return nil
+	}, dirty)
 	now := time.Now()
 	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
 	categories, budgets := app.Categories(), app.Budgets()

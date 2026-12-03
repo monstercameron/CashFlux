@@ -109,6 +109,8 @@ type TransactionEditFormProps struct {
 	// caller (TxnEditHost) can close the modal. On a validation error the form
 	// stays open and OnDone is not called.
 	OnDone func()
+	// OnDirtyChange reports whether any editable field differs from its seeded value (#74).
+	OnDirtyChange func(bool)
 }
 
 // TransactionEditForm is the standalone edit-a-transaction form used by the
@@ -160,7 +162,15 @@ func useTxnEditState(props TransactionEditFormProps) txnEditState {
 	txn, found := app.TransactionByID(props.TxnID)
 	s := txnEditState{app: app, props: props, txn: txn, found: found, categories: app.Categories(), members: app.Members()}
 	s.merchantPanel = ui.UseMemo(func() ui.Node { return merchantContextPanel(app, txn) }, app, app.ContentRev(), txn.ID)
-	s.form = ui.UseForm(txnform.Seed(txn, found))
+	seeded := txnform.Seed(txn, found)
+	s.form = ui.UseForm(seeded)
+	dirty := txnform.IsDirty(seeded, s.form.Get())
+	ui.UseEffect(func() func() {
+		if props.OnDirtyChange != nil {
+			props.OnDirtyChange(dirty)
+		}
+		return nil
+	}, dirty)
 	s.focus = ui.UseFocusManager()
 	s.errMsg = ui.UseState("")
 	s.saving = ui.UseState(false)

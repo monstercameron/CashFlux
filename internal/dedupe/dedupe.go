@@ -232,6 +232,54 @@ func Merge(survivor domain.Transaction, others []domain.Transaction) domain.Tran
 	return out
 }
 
+// ReorderSurvivor selects survivorID (falling back to ids[0] when absent) and
+// returns it alongside the remaining IDs in original order (#56).
+func ReorderSurvivor(ids []string, survivorID string) (string, []string) {
+	if len(ids) == 0 {
+		return "", nil
+	}
+	chosen := ids[0]
+	for _, id := range ids {
+		if id == survivorID {
+			chosen = id
+			break
+		}
+	}
+	others := make([]string, 0, len(ids)-1)
+	for _, id := range ids {
+		if id != chosen {
+			others = append(others, id)
+		}
+	}
+	return chosen, others
+}
+
+// ConflictingFields lists field names where both survivor and at least one
+// removed duplicate have differing non-empty values (so Merge would drop the
+// removed entry's value) (#56).
+func ConflictingFields(survivor domain.Transaction, others []domain.Transaction) []string {
+	var out []string
+	check := func(name, keep string, get func(domain.Transaction) string) {
+		if strings.TrimSpace(keep) == "" {
+			return
+		}
+		for _, o := range others {
+			v := strings.TrimSpace(get(o))
+			if v != "" && v != strings.TrimSpace(keep) {
+				out = append(out, name)
+				return
+			}
+		}
+	}
+	check("category", survivor.CategoryID, func(t domain.Transaction) string { return t.CategoryID })
+	check("payee", survivor.Payee, func(t domain.Transaction) string { return t.Payee })
+	check("description", survivor.Desc, func(t domain.Transaction) string { return t.Desc })
+	check("note", survivor.Note, func(t domain.Transaction) string { return t.Note })
+	check("bill link", survivor.BillAccountID, func(t domain.Transaction) string { return t.BillAccountID })
+	check("subscription", survivor.SubscriptionName, func(t domain.Transaction) string { return t.SubscriptionName })
+	return out
+}
+
 // Count returns how many transactions across all groups are duplicates beyond the
 // first in each group — i.e. how many entries you could remove. It's the headline
 // "N possible duplicates" figure.

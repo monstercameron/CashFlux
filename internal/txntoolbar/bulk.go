@@ -111,3 +111,17 @@ func CategoryKind(rows []domain.Transaction, selected map[string]bool) domain.Ca
 	}
 	return domain.KindExpense
 }
+
+// BulkDeletePrompt formats the bulk-delete confirmation copy. When expanding
+// paired transfers adds extra hidden legs beyond the user's visible selection,
+// it explains the selected count, linked legs, and total entries removed (#52).
+func BulkDeletePrompt(selectedCount, expandedCount int, t func(string, ...any) string, tn func(string, string, int, ...any) string) string {
+	extra := expandedCount - selectedCount
+	if extra <= 0 || selectedCount <= 0 {
+		return tn("uxt4.deleteOne", "uxt4.deleteMany", expandedCount)
+	}
+	if extra == 1 {
+		return t("uxt4.deleteWithTransfersOne", selectedCount, expandedCount)
+	}
+	return t("uxt4.deleteWithTransfers", selectedCount, extra, expandedCount)
+}

@@ -383,10 +383,19 @@ func registerReviewSurface() {
 	)
 	rule(".rvs-assign-row",
 		display("flex"),
+		flexWrap("wrap"),
 		alignItems("center"),
 		gap("0.5rem"),
 	)
-	rule(".rvs-assign-row select", flex("1"), minWidth("0"))
+	rule(".rvs-assign-row select", flex("1 1 12rem"), minWidth("0"))
+	rule(".rvs-assign-row .rvs-newcat",
+		width("auto"),
+		height("auto"),
+		minHeight("2rem"),
+		padding("0.35rem 0.7rem"),
+		whiteSpace("nowrap"),
+		flex("0 0 auto"),
+	)
 	rule(".rvs-caret",
 		background("none"),
 		border("0"),

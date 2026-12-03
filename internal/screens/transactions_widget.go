@@ -1309,24 +1309,31 @@ func txnRowDescriptionCell(props txnFrameRowCellsProps) ui.Node {
 						ui.CreateElement(txnRowTags, r),
 					),
 				),
-				// The status glyphs share one fixed column at the right of the cell, so the same
-				// marks line up down the ledger whatever the length of the description.
-				Span(css.Class("txn-desc-status"),
-					txnRowDescriptionBadge(r),
-					If(r.Cleared, ui.CreateElement(txnMark, txnMarkProps{TestID: "txn-cleared", Label: uistate.T("uxt5.cleared"), Content: txnRowClearedGlyph(), Detail: uistate.T("txnmark.clearedDetail"), CTA: uistate.T("txnmark.clearedCTA"), OnCTA: txnMarkClearedFilter(setFilter)})),
-					If(r.HasNote, ui.CreateElement(txnRowNote, txnRowNoteProps{Note: r.Note, OnEdit: func() { r.OnOpen(r.ID) }})),
-					If(props.SaveStatus != "", Span(ClassStr("muted"), Attr("role", "status"), props.SaveStatus)),
-					If(r.InfoText != "", ui.CreateElement(txnRowInfo, txnRowInfoProps{Text: r.InfoText, HasReceipt: r.Receipts > 0, HasFollowUps: r.FollowUpTotal > 0, HasSplits: r.HasSplits, FollowUps: r.FollowUps,
-						OnReceipt: func() {
-							if r.OnViewReceipt != nil {
-								r.OnViewReceipt(r.Attachment)
-							}
-						}, OnFollowUps: r.OnOpenFollowUps,
-						OnEditSplit: func() {
-							if r.OnOpenSplit != nil {
-								r.OnOpenSplit(r.ID)
-							}
-						}}))),
+				// The status glyphs share one fixed column at the right of the cell, omitted
+				// when a row has no status marks so descriptions use the full cell width (#72).
+				func() ui.Node {
+					badge := txnRowDescriptionBadge(r)
+					hasStatus := badge != nil || r.Cleared || r.HasNote || props.SaveStatus != "" || r.InfoText != ""
+					if !hasStatus {
+						return Fragment()
+					}
+					return Span(css.Class("txn-desc-status"),
+						badge,
+						If(r.Cleared, ui.CreateElement(txnMark, txnMarkProps{TestID: "txn-cleared", Label: uistate.T("uxt5.cleared"), Content: txnRowClearedGlyph(), Detail: uistate.T("txnmark.clearedDetail"), CTA: uistate.T("txnmark.clearedCTA"), OnCTA: txnMarkClearedFilter(setFilter)})),
+						If(r.HasNote, ui.CreateElement(txnRowNote, txnRowNoteProps{Note: r.Note, OnEdit: func() { r.OnOpen(r.ID) }})),
+						If(props.SaveStatus != "", Span(ClassStr("muted"), Attr("role", "status"), props.SaveStatus)),
+						If(r.InfoText != "", ui.CreateElement(txnRowInfo, txnRowInfoProps{Text: r.InfoText, HasReceipt: r.Receipts > 0, HasFollowUps: r.FollowUpTotal > 0, HasSplits: r.HasSplits, FollowUps: r.FollowUps,
+							OnReceipt: func() {
+								if r.OnViewReceipt != nil {
+									r.OnViewReceipt(r.Attachment)
+								}
+							}, OnFollowUps: r.OnOpenFollowUps,
+							OnEditSplit: func() {
+								if r.OnOpenSplit != nil {
+									r.OnOpenSplit(r.ID)
+								}
+							}})))
+				}(),
 			),
 		),
 	)

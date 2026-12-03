@@ -54,6 +54,34 @@ func SnoozeReviewItem(txnID string, until time.Time) {
 	SaveReviewResolutions(rs)
 }
 
+// SnoozeReviewItems hides a batch of transactions from the queue until `until`.
+func SnoozeReviewItems(txnIDs []string, until time.Time) {
+	if len(txnIDs) == 0 {
+		return
+	}
+	rs := LoadReviewResolutions()
+	for _, id := range txnIDs {
+		if id != "" {
+			rs.Snooze(id, until)
+		}
+	}
+	SaveReviewResolutions(rs)
+}
+
+// ReopenReviewItems restores snoozed or dismissed transactions to the review queue (#57).
+func ReopenReviewItems(txnIDs []string) {
+	if len(txnIDs) == 0 {
+		return
+	}
+	rs := LoadReviewResolutions()
+	for _, id := range txnIDs {
+		if id != "" {
+			rs.Reopen(id)
+		}
+	}
+	SaveReviewResolutions(rs)
+}
+
 // DismissReviewItem hides a transaction from the queue permanently: the user has
 // looked at it and judged it fine as it is.
 func DismissReviewItem(txnID string) {

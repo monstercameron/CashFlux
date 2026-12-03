@@ -35,12 +35,29 @@ func AddHost() uic.Node {
 
 	// Closing the add modal also clears any pending sub-task parent, calendar due preset,
 	// and cross-surface seed so the next plain "Add task" starts clean.
+	budgetDirty := uic.UseRef(false)
+	uic.UseEffect(func() func() {
+		budgetDirty.Set(false)
+		return nil
+	}, target.Get())
 	close := func() {
+		budgetDirty.Set(false)
 		uistate.SetAddTarget("")
 		uistate.SetTaskAddParent("")
 		uistate.SetTaskAddDue("")
 		uistate.SetTaskAddSeed(uistate.TaskAddSeed{})
 		uistate.SetBudgetAddSeed(uistate.BudgetAddSeed{})
+	}
+	guardedBudgetClose := func() {
+		if !budgetDirty.Get() {
+			close()
+			return
+		}
+		uistate.ConfirmModalLabeled(uistate.T("dialog.discardConfirm"), uistate.T("dialog.discardBtn"), true, func(ok bool) {
+			if ok {
+				close()
+			}
+		})
 	}
 
 	switch target.Get() {
@@ -98,8 +115,8 @@ func AddHost() uic.Node {
 			Height:    uiw.FlipMediumH,
 			NoFooter:  true,
 			FlushBody: true,
-			OnClose:   close,
-			Back:      uic.CreateElement(screens.BudgetAddForm, screens.BudgetAddFormProps{OnDone: close, Seed: budgetSeed.Get()}),
+			OnClose:   guardedBudgetClose,
+			Back:      uic.CreateElement(screens.BudgetAddForm, screens.BudgetAddFormProps{OnDone: close, Seed: budgetSeed.Get(), OnDirtyChange: func(v bool) { budgetDirty.Set(v) }}),
 		})
 	case "task":
 		// NoFooter: the form is a two-zone "compose slip" that bleeds to the panel edges

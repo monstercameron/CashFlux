@@ -81,8 +81,11 @@ func registerTxnAudit() {
 		justifyContent("flex-end"),
 		gap("0.35rem"),
 		flex("0 0 auto"),
-		minWidth("7.5rem"),
+		minWidth("0"),
 		whiteSpace("nowrap"),
+	)
+	rule(".bento-ledger .txn-table .txn-desc-status:empty",
+		display("none"),
 	)
 	// Every ledger row is one line high. Secondary detail (follow-ups, the note, the automatic
 	// category line) opens from the row's info or note popover, so nothing grows a row. The
@@ -104,6 +107,17 @@ func registerTxnAudit() {
 	)
 	rule(".bento-ledger .txn-table .txn-desc-mainline > *",
 		flexShrink("0"),
+	)
+	rule(".bento-ledger .txn-table .txn-desc-mainline > .txn-desc-stack",
+		flex("1 1 auto"),
+		minWidth("0"),
+	)
+	rule(".bento-ledger .txn-table .txn-desc-primary > .row-desc-text",
+		flex("1 1 auto"),
+		minWidth("0"),
+		overflow("hidden"),
+		textOverflow("ellipsis"),
+		whiteSpace("nowrap"),
 	)
 	rule(".bento-ledger .txn-table .txn-desc-mainline > .row-desc-text, .bento-ledger .txn-table .txn-desc-mainline > .txn-desc-account",
 		minWidth("0"),

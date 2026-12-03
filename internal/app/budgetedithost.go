@@ -73,16 +73,33 @@ func BudgetEditHost() uic.Node {
 	// other branch.
 	childOpen := uistate.UseBudgetCategoriesEdit().Get() != ""
 	e := edit.Get()
+	dirtyRef := uic.UseRef(false)
+	uic.UseEffect(func() func() {
+		dirtyRef.Set(false)
+		return nil
+	}, e.ID, e.Mode)
 	if e.ID == "" || e.Mode == "" {
 		return Fragment()
 	}
 	// C521: closing the editor also leaves the tracked-categories page, so
 	// reopening never lands on a sub-page the user did not ask for.
 	closeModal := func() {
+		dirtyRef.Set(false)
 		if childOpen {
 			uistate.SetBudgetCategoriesEdit("")
 		}
 		uistate.CloseBudgetEdit()
+	}
+	guardedClose := func() {
+		if !dirtyRef.Get() {
+			closeModal()
+			return
+		}
+		uistate.ConfirmModalLabeled(uistate.T("dialog.discardConfirm"), uistate.T("dialog.discardBtn"), true, func(ok bool) {
+			if ok {
+				closeModal()
+			}
+		})
 	}
 
 	// All budget editors are Medium (the top-up grew a duration picker + optional
@@ -111,7 +128,7 @@ func BudgetEditHost() uic.Node {
 		Height:    height,
 		NoFooter:  true,
 		FlushBody: true,
-		OnClose:   closeModal,
-		Back:      uic.CreateElement(screens.BudgetEditForm, screens.BudgetEditFormProps{BudgetID: e.ID, Mode: e.Mode, OnDone: closeModal}),
+		OnClose:   guardedClose,
+		Back:      uic.CreateElement(screens.BudgetEditForm, screens.BudgetEditFormProps{BudgetID: e.ID, Mode: e.Mode, OnDone: closeModal, OnDirtyChange: func(v bool) { dirtyRef.Set(v) }}),
 	})
 }

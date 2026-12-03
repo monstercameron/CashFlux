@@ -1,3 +1,13 @@
+## 2026-12-02 — Review, duplicates, bulk delete, layout, and dialog safety (#52, #56, #57, #58, #64, #72, #74)
+
+- #52: Added `txntoolbar.BulkDeletePrompt` so bulk-delete confirmation explains selected entries, linked transfer legs, and total entries removed.
+- #56: Added `dedupe.ReorderSurvivor` and `dedupe.ConflictingFields`, and updated `DuplicatesPanel`/`dupeGroup`/`dupeRow` to show per-entry metadata, allow choosing which entry to keep, open any entry, and warn on conflicting non-empty fields.
+- #57: Added `uistate.SnoozeReviewItems`/`ReopenReviewItems` and posted the snooze return date in `reviewController.skip`.
+- #58: Overrode `.rvs-assign-row .rvs-newcat` to `width: auto; white-space: nowrap` in `internal/styles/rules_reviewsurface.go` so single-card "New category" is never clipped to 1.7rem.
+- #64: Updated `budgets.ageMoneyOneLine` in `internal/i18n/en_br3head.go` to `"Average time between earning money and spending it."`.
+- #72: Removed `min-width: 7.5rem` from `.bento-ledger .txn-table .txn-desc-status`, fixed `.txn-desc-stack` / `.row-desc-text` flex shrinking at matching specificity in `rules_txnaudit.go`, and omitted empty status spans in `transactions_widget.go`.
+- #74: Added `txnform.IsDirty`/`IsQuickDirty` and `OnDirtyChange` callbacks on `BudgetAddForm`, `BudgetEditForm`, and `TransactionEditForm`; guarded Escape/close in `AddHost`, `BudgetEditHost`, `TxnEditHost`, and `quickAddForm` with `dialog.discardConfirm`.
+
 ## 2026-12-02 — Accounts, due days, statement cutoffs, and future-dated balances (#49, #60, #62)
 
 - #49: Raised `maxDueDay` to 31 in `internal/accountedit/accountedit.go` and `internal/validate/validate.go`, updated form `max="31"` + `accounts.dueDayHint` (since `bills.NextDue` already clamps late-month days in shorter months).

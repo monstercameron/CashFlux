@@ -69,6 +69,19 @@ func NewQuickDraft(activeMember string) QuickDraft {
 	return QuickDraft{Draft: Draft{Direction: "Expense", Owners: QuickOwnerDefaults(activeMember)}}
 }
 
+// IsQuickDirty reports whether the quick-add draft has any user-entered content
+// that would be lost on Escape (#74).
+func IsQuickDirty(d QuickDraft) bool {
+	return strings.TrimSpace(d.Amount) != "" ||
+		strings.TrimSpace(d.Payee) != "" ||
+		strings.TrimSpace(d.Desc) != "" ||
+		strings.TrimSpace(d.Note) != "" ||
+		strings.TrimSpace(d.Tags) != "" ||
+		strings.TrimSpace(d.CategoryID) != "" ||
+		strings.TrimSpace(d.TransferAccountID) != "" ||
+		len(d.Splits) > 0
+}
+
 // QuickCategoryValid checks a category against the selected direction.
 func QuickCategoryValid(categories []domain.Category, categoryID, direction string) bool {
 	want := domain.KindExpense

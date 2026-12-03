@@ -175,6 +175,29 @@ func DirectionLocked(original domain.Transaction, transferAccountID string) bool
 	return original.IsTransfer() && strings.TrimSpace(transferAccountID) != ""
 }
 
+// IsDirty reports whether the user modified any editable field in current
+// relative to the seeded initial draft (#74).
+func IsDirty(initial, current Draft) bool {
+	if initial.Desc != current.Desc || initial.Payee != current.Payee ||
+		initial.Amount != current.Amount || initial.Direction != current.Direction ||
+		initial.CategoryID != current.CategoryID || initial.Date != current.Date ||
+		initial.Tags != current.Tags || initial.Note != current.Note ||
+		initial.AccountID != current.AccountID || initial.TransferAccountID != current.TransferAccountID ||
+		initial.Cleared != current.Cleared || initial.Exclude != current.Exclude ||
+		initial.DebtPayment != current.DebtPayment || current.SplitsEdited {
+		return true
+	}
+	if len(initial.Owners) != len(current.Owners) {
+		return true
+	}
+	for i := range initial.Owners {
+		if initial.Owners[i] != current.Owners[i] {
+			return true
+		}
+	}
+	return false
+}
+
 // MoveErrorKey selects the existing translation for an account move refusal.
 func MoveErrorKey(reason txnmove.Reason) string {
 	switch reason {

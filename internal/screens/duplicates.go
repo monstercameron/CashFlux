@@ -29,10 +29,11 @@ type dupeGroupProps struct {
 	Group    dedupe.Group
 	Txns     map[string]domain.Transaction // keyed by ID, for full field access
 	AccByID  map[string]domain.Account
+	CatByID  map[string]domain.Category
 	BaseCur  string
 	Prefs    prefs.Prefs // the user's date format, for the confirmation copy (C652)
 	OnDelete func(id string)
-	OnMerge  func(g dedupe.Group) // C87: merge-group action
+	OnMerge  func(g dedupe.Group, survivorID string) // C87 + #56: merge-group action with chosen survivor
 }
 
 // dupeGroup renders one card for a set of likely-duplicate transactions.
@@ -42,28 +43,42 @@ type dupeGroupProps struct {
 // MapKeyed), UseEvent calls inside it are at unconditional, stable positions.
 func dupeGroup(props dupeGroupProps) ui.Node {
 	g := props.Group
+	defaultSurv := ""
+	if len(g.IDs) > 0 {
+		defaultSurv = g.IDs[0]
+	}
+	survivorS := ui.UseState(defaultSurv)
+	chosenID, otherIDs := dedupe.ReorderSurvivor(g.IDs, survivorS.Get())
+	orderedIDs := make([]string, 0, len(g.IDs))
+	if chosenID != "" {
+		orderedIDs = append(orderedIDs, chosenID)
+		orderedIDs = append(orderedIDs, otherIDs...)
+	}
+	otherTxns := make([]domain.Transaction, 0, len(otherIDs))
+	for _, id := range otherIDs {
+		if t, ok := props.Txns[id]; ok {
+			otherTxns = append(otherTxns, t)
+		}
+	}
+	conflicts := dedupe.ConflictingFields(props.Txns[chosenID], otherTxns)
 
-	// C87: merge event — UseEvent at a stable, unconditional position in this component.
-	//
-	// C571: the confirmation named a count and nothing else — "the first entry is
-	// kept" is true but useless when every entry in the group looks alike on screen.
-	// It now names the survivor the way the ledger does (description, date) and
-	// states the arithmetic, so the user can verify which transaction lives through
-	// the operation before committing to it.
 	merge := ui.UseEvent(func() {
 		others := len(g.IDs) - 1
 		survivor := ""
-		if len(g.IDs) > 0 {
-			survivor = dupEntryLabel(props.Txns[g.IDs[0]], g.Description)
+		if chosenID != "" {
+			survivor = dupEntryLabel(props.Txns[chosenID], g.Description)
 		}
 		removed := uistate.T("duplicates.mergeRemovedMany", others)
 		if others == 1 {
 			removed = uistate.T("duplicates.mergeRemovedOne")
 		}
 		msg := uistate.T("duplicates.mergeConfirmNamed", len(g.IDs), survivor, g.Date, removed)
+		if len(conflicts) > 0 {
+			msg += " " + uistate.T("duplicates.mergeConflicts", strings.Join(conflicts, ", "))
+		}
 		uistate.ConfirmModalLabeled(msg, uistate.T("duplicates.mergeConfirmBtn"), true, func(ok bool) {
 			if ok && props.OnMerge != nil {
-				props.OnMerge(g)
+				props.OnMerge(g, chosenID)
 			}
 		})
 	})
@@ -127,15 +142,24 @@ func dupeGroup(props dupeGroupProps) ui.Node {
 		),
 	)
 
-	// TXC-4: preview what the non-lossy merge will carry over from the removed rows
-	// onto the kept one, so a receipt/note appearing after a merge is never a surprise.
 	var mergePreview ui.Node = Fragment()
-	if len(g.IDs) >= 2 {
-		if items := dupMergeCarryItems(props.Txns, g.IDs); len(items) > 0 {
-			mergePreview = P(css.Class("t-caption", tw.TextDim, tw.Mb2), Attr("data-testid", "dup-merge-preview"),
-				uistate.T("duplicates.mergeCarry", strings.Join(items, " · ")))
+	if len(orderedIDs) >= 2 {
+		var previewNodes []any
+		if items := dupMergeCarryItems(props.Txns, orderedIDs); len(items) > 0 {
+			previewNodes = append(previewNodes, P(css.Class("t-caption", tw.TextDim, tw.Mb2), Attr("data-testid", "dup-merge-preview"),
+				uistate.T("duplicates.mergeCarry", strings.Join(items, " · "))))
+		}
+		if len(conflicts) > 0 {
+			previewNodes = append(previewNodes, P(css.Class("t-caption", tw.TextWarn, tw.Mb2), Attr("data-testid", "dup-merge-conflicts"),
+				uistate.T("duplicates.mergeConflicts", strings.Join(conflicts, ", "))))
+		}
+		if len(previewNodes) > 0 {
+			mergePreview = Fragment(previewNodes...)
 		}
 	}
+
+	onKeep := func(id string) { survivorS.Set(id) }
+	onInspect := func(id string) { uistate.SetTxnEdit(id) }
 
 	// Per-transaction rows — each is its own component (dupeRow) so that
 	// UseEvent hooks are not inside a variable-length loop body.
@@ -148,20 +172,23 @@ func dupeGroup(props dupeGroupProps) ui.Node {
 			if a, ok := props.AccByID[t.AccountID]; ok {
 				accName = a.Name
 			}
-			isFirst := len(g.IDs) > 0 && id == g.IDs[0]
+			isKept := chosenID != "" && id == chosenID
 			kept := ""
-			if !isFirst && len(g.IDs) > 0 {
-				kept = dupEntryIdentity(props.Txns[g.IDs[0]], props.AccByID, g, props.Prefs)
+			if !isKept && chosenID != "" {
+				kept = dupEntryIdentity(props.Txns[chosenID], props.AccByID, g, props.Prefs)
 			}
 			return ui.CreateElement(dupeRow, dupeRowProps{
-				TxnID:    id,
-				Date:     g.Date,
-				AccName:  accName,
-				Label:    dupEntryLabel(t, g.Description),
-				Removed:  dupEntryIdentity(t, props.AccByID, g, props.Prefs),
-				Kept:     kept,
-				IsFirst:  isFirst,
-				OnDelete: props.OnDelete,
+				TxnID:     id,
+				Date:      g.Date,
+				AccName:   accName,
+				Meta:      dupeEntryMeta(t, props.CatByID),
+				Label:     dupEntryLabel(t, g.Description),
+				Removed:   dupEntryIdentity(t, props.AccByID, g, props.Prefs),
+				Kept:      kept,
+				IsFirst:   isKept,
+				OnDelete:  props.OnDelete,
+				OnKeep:    onKeep,
+				OnInspect: onInspect,
 			})
 		},
 	)
@@ -300,36 +327,48 @@ func dupEntryIdentity(t domain.Transaction, accByID map[string]domain.Account, g
 
 // dupeRowProps is the props bag for a single transaction entry within a group.
 type dupeRowProps struct {
-	TxnID   string
-	Date    string
-	AccName string
-	Label   string // this entry's own name, for the delete confirmation (C571)
-	IsFirst bool   // first = "keep" row; others = deletable duplicates
-	// C652: the two identities the confirmation has to hold side by side. The
-	// sentence "the entry kept at the top of the group is untouched" was true and
-	// unusable — in a group of near-identical rows the only thing that separates
-	// them is the account and the amount, so the confirmation has to print both,
-	// for the copy being removed AND for the one being kept.
-	Removed, Kept string
-	OnDelete      func(id string)
+	TxnID     string
+	Date      string
+	AccName   string
+	Meta      string // distinguishing details: category, status, tags, note, receipts (#56)
+	Label     string // this entry's own name, for the delete confirmation (C571)
+	IsFirst   bool   // true = currently selected survivor; others = deletable duplicates
+	Removed   string
+	Kept      string
+	OnDelete  func(id string)
+	OnKeep    func(id string)
+	OnInspect func(id string)
 }
 
-// dupeRow is a single entry row inside a duplicate group card. It is its own
-// component so that UseEvent is called at a stable, unconditional position
-// (never inside an outer variable-length loop). The first entry is marked
-// "Keep"; all others get a "Delete duplicate" button.
+func dupeEntryMeta(t domain.Transaction, cats map[string]domain.Category) string {
+	var parts []string
+	if t.HasSplits() {
+		parts = append(parts, uistate.T("splitEditor.cellLabel", len(t.Splits)))
+	} else if c, ok := cats[t.CategoryID]; ok && c.Name != "" {
+		parts = append(parts, c.Name)
+	} else {
+		parts = append(parts, uistate.T("transactions.uncategorized"))
+	}
+	if t.Cleared {
+		parts = append(parts, uistate.T("uxt5.cleared"))
+	}
+	if len(t.Tags) > 0 {
+		parts = append(parts, "#"+strings.Join(t.Tags, " #"))
+	}
+	if strings.TrimSpace(t.Note) != "" {
+		note := strings.TrimSpace(t.Note)
+		if len(note) > 40 {
+			note = note[:40] + "…"
+		}
+		parts = append(parts, note)
+	}
+	if len(t.Attachments) > 0 {
+		parts = append(parts, fmt.Sprintf("%d receipt(s)", len(t.Attachments)))
+	}
+	return strings.Join(parts, " · ")
+}
+
 func dupeRow(props dupeRowProps) ui.Node {
-	// C571: the old confirmation read "Delete this duplicate transaction? This can't
-	// be undone." — both halves wrong. It named nothing the user could check against
-	// the three near-identical rows in front of them, and the claim about undo
-	// contradicted the code, which captures an audit point and posts an undoable
-	// toast. A confirmation that overstates the risk teaches people to click through
-	// confirmations. It now names the entry, says the kept one is untouched, and
-	// states the reversal path the app actually provides.
-	//
-	// C652: it now prints the two entries as a pair. Naming only the one being
-	// removed still leaves the reader unable to check WHICH copy survives, which
-	// is the whole question in a group of three rows that differ by one account.
 	del := ui.UseEvent(func() {
 		msg := uistate.T("duplicates.deleteConfirmPair", props.Removed, props.Kept)
 		uistate.ConfirmModalLabeled(msg, uistate.T("duplicates.deleteConfirmBtn"), true, func(ok bool) {
@@ -338,31 +377,53 @@ func dupeRow(props dupeRowProps) ui.Node {
 			}
 		})
 	})
+	keep := ui.UseEvent(func() {
+		if props.OnKeep != nil {
+			props.OnKeep(props.TxnID)
+		}
+	})
+	inspect := ui.UseEvent(func() {
+		if props.OnInspect != nil {
+			props.OnInspect(props.TxnID)
+		}
+	})
+	delClick, keepClick, inspectClick := OnClick(del), OnClick(keep), OnClick(inspect)
 
 	rowClass := tw.Fold(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap3, tw.Py2)
+	metaLine := props.Date
+	if props.Meta != "" {
+		metaLine = props.Meta
+	}
 
 	if props.IsFirst {
 		return Div(css.Class(rowClass, tw.BorderB),
 			Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-				Span(css.Class("t-caption", tw.TextDim), props.AccName),
-				Span(css.Class("t-caption", tw.TextFaint), uistate.T("duplicates.keepLabel")),
+				Span(css.Class("t-caption", tw.TextDim), props.AccName+" · "+props.Date),
+				Span(css.Class("t-caption", tw.TextFaint), metaLine),
 			),
-			Span(css.Class("badge"), uistate.T("duplicates.keepBadge")),
+			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+				Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "dup-open-btn"), inspectClick, uistate.T("duplicates.inspectEntry")),
+				Span(css.Class("badge"), uistate.T("duplicates.keepBadge")),
+			),
 		)
 	}
 
 	return Div(css.Class(rowClass),
 		Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			Span(css.Class("t-caption", tw.TextDim), props.AccName),
-			Span(css.Class("t-caption", tw.TextFaint), props.Date),
+			Span(css.Class("t-caption", tw.TextDim), props.AccName+" · "+props.Date),
+			Span(css.Class("t-caption", tw.TextFaint), metaLine),
 		),
-		Button(
-			css.Class("btn btn-danger btn-sm"),
-			Attr("type", "button"),
-			Attr("data-testid", "dup-delete-btn"),
-			Attr("aria-label", fmt.Sprintf(uistate.T("duplicates.deleteAria"), props.TxnID)),
-			OnClick(del),
-			uistate.T("duplicates.deleteBtn"),
+		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+			Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "dup-open-btn"), inspectClick, uistate.T("duplicates.inspectEntry")),
+			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "dup-keep-btn"), keepClick, uistate.T("duplicates.chooseKeep")),
+			Button(
+				css.Class("btn btn-danger btn-sm"),
+				Attr("type", "button"),
+				Attr("data-testid", "dup-delete-btn"),
+				Attr("aria-label", fmt.Sprintf(uistate.T("duplicates.deleteAria"), props.TxnID)),
+				delClick,
+				uistate.T("duplicates.deleteBtn"),
+			),
 		),
 	)
 }
@@ -429,17 +490,17 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 
 	// C87: merge a duplicate group — keep the first entry (union tags/cleared),
 	// delete the rest. No hook here; plain func passed as a prop.
-	mergeTxns := func(g dedupe.Group) {
+	mergeTxns := func(g dedupe.Group, chosenSurvivorID string) {
 		if len(g.IDs) < 2 {
 			return
 		}
-		survivorID := g.IDs[0]
+		survivorID, otherIDs := dedupe.ReorderSurvivor(g.IDs, chosenSurvivorID)
 		survivor, ok := txnByID[survivorID]
 		if !ok {
 			return
 		}
-		others := make([]domain.Transaction, 0, len(g.IDs)-1)
-		for _, id := range g.IDs[1:] {
+		others := make([]domain.Transaction, 0, len(otherIDs))
+		for _, id := range otherIDs {
 			if t, ok := txnByID[id]; ok {
 				others = append(others, t)
 			}
@@ -498,6 +559,11 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 		),
 	})
 
+	catByID := make(map[string]domain.Category)
+	for _, c := range app.Categories() {
+		catByID[c.ID] = c
+	}
+
 	// One card per duplicate group.
 	groupCards := MapKeyed(
 		groups,
@@ -512,6 +578,7 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 				Group:    g,
 				Txns:     txnByID,
 				AccByID:  accByID,
+				CatByID:  catByID,
 				BaseCur:  base,
 				Prefs:    pr,
 				OnDelete: deleteTxn,

@@ -62,6 +62,17 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 		draftID.Set("")
 	}
 	closePanel := func() { reset(); open.Set(false) }
+	guardedClosePanel := func() {
+		if !txnform.IsQuickDirty(draft.Get()) {
+			closePanel()
+			return
+		}
+		uistate.ConfirmModalLabeled(uistate.T("dialog.discardConfirm"), uistate.T("dialog.discardBtn"), true, func(ok bool) {
+			if ok {
+				closePanel()
+			}
+		})
+	}
 	uic.UseEffect(func() func() {
 		if field := focus.Get(); field != "" {
 			focusQuickAddField(field)
@@ -88,7 +99,7 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 		return Fragment()
 	}
 	return ui.FlipPanel(ui.FlipPanelProps{Title: uistate.T("quickAdd.title"), Width: ui.FlipMediumW, Height: ui.FlipMediumH,
-		NoFooter: true, FlushBody: true, OnClose: closePanel,
+		NoFooter: true, FlushBody: true, OnClose: guardedClosePanel,
 		Back: Div(css.Class("txn-add-panel"), Attr("data-testid", "txn-add-dialog"),
 			Div(css.Class("modal-scroll"), uic.CreateElement(quickAddBody, fields)),
 			footer),

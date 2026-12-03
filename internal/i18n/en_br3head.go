@@ -9,7 +9,7 @@ var br3HeadKeys = Catalog{
 	"budgets.headlineAttention":            "%d budgets need attention",
 	"budgets.headlineMeterLabel":           "Spending compared with the monthly plan",
 	"budgets.allocFitsIncome":              "Fits the available income",
-	"budgets.ageMoneyOneLine":              "How long your cash can cover spending.",
+	"budgets.ageMoneyOneLine":              "Average time between earning money and spending it.",
 	"budgets.allocCap":                     "Budgeted against income",
 	"budgets.allocCapHist":                 "Budgeted against income that month",
 	"budgets.recurring.title":              "Recurring bills",

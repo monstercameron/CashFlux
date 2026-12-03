@@ -62,12 +62,31 @@ func TxnEditHost() uic.Node {
 		}
 		return nil
 	}, openKey)
-	close := func() { uistate.SetTxnEdit("") }
+	dirtyRef := uic.UseRef(false)
+	uic.UseEffect(func() func() {
+		dirtyRef.Set(false)
+		return nil
+	}, id)
+	close := func() {
+		dirtyRef.Set(false)
+		uistate.SetTxnEdit("")
+	}
+	guardedClose := func() {
+		if !dirtyRef.Get() {
+			close()
+			return
+		}
+		uistate.ConfirmModalLabeled(uistate.T("dialog.discardConfirm"), uistate.T("dialog.discardBtn"), true, func(ok bool) {
+			if ok {
+				close()
+			}
+		})
+	}
 	return uic.CreateElement(txnEditOverlay, txnEditOverlayProps{
 		Open:    id != "",
-		Body:    uic.CreateElement(screens.TransactionEditForm, screens.TransactionEditFormProps{TxnID: id, OnDone: close}),
+		Body:    uic.CreateElement(screens.TransactionEditForm, screens.TransactionEditFormProps{TxnID: id, OnDone: close, OnDirtyChange: func(v bool) { dirtyRef.Set(v) }}),
 		Delete:  uic.CreateElement(screens.TxnEditDeleteFooter, screens.TransactionEditFormProps{TxnID: id, OnDone: close}),
-		OnClose: close,
+		OnClose: guardedClose,
 	})
 }
 

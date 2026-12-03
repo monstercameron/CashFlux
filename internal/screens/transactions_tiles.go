@@ -1262,11 +1262,13 @@ func txnBulkDelete(c txnBulkController) {
 		return
 	}
 	sel := c.Selection()
-	// The prompt counts what the delete removes, so a selected transfer leg that takes its
-	// partner with it is reported as the pair it is.
-	doomed := c.App.ExpandTransferPairs(txntoolbar.SelectionIDs(sel))
+	selectedIDs := txntoolbar.SelectionIDs(sel)
+	// The prompt counts what the delete removes and explains any paired transfer
+	// legs that will be removed alongside the selected entries (#52).
+	doomed := c.App.ExpandTransferPairs(selectedIDs)
 	count := len(doomed)
-	uistate.ConfirmModalLabeled(uistate.TN("uxt4.deleteOne", "uxt4.deleteMany", count), uistate.T("uxt4.delete"), true, func(ok bool) {
+	prompt := txntoolbar.BulkDeletePrompt(len(selectedIDs), count, uistate.T, uistate.TN)
+	uistate.ConfirmModalLabeled(prompt, uistate.T("uxt4.delete"), true, func(ok bool) {
 		if !ok {
 			return
 		}
