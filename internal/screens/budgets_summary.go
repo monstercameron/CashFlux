@@ -726,6 +726,9 @@ func budgetHeroGlance(summary budgetview.HeroSummary, base string, spendingKnown
 		return Fragment()
 	}
 	pulseAria := uistate.T("budgetsGlance.pulseAria", summary.OnTrack, summary.NearLimit, summary.OverBudget)
+	if summary.NeedsFunding > 0 {
+		pulseAria = uistate.T("budgetsGlance.pulseAriaWithSaving", summary.OnTrack, summary.NearLimit, summary.NeedsFunding, summary.OverBudget)
+	}
 	pulse := Div(css.Class("bud-pulse"),
 		Div(css.Class("bud-pulse-bar"), Attr("role", "img"), Attr("aria-label", pulseAria),
 			If(summary.OnTrackPct > 0, Div(css.Class("bud-pulse-seg is-ontrack"), Style(map[string]string{"width": fmt.Sprintf("%d%%", summary.OnTrackPct)}))),
@@ -740,6 +743,10 @@ func budgetHeroGlance(summary budgetview.HeroSummary, base string, spendingKnown
 			If(summary.NearLimit > 0, Span(css.Class("bud-pulse-item"),
 				Span(css.Class("bud-pulse-dot is-near"), Attr("aria-hidden", "true")),
 				uistate.T("budgetsGlance.legendNear", summary.NearLimit),
+			)),
+			If(summary.NeedsFunding > 0, Span(css.Class("bud-pulse-item"),
+				Span(css.Class("bud-pulse-dot is-near"), Attr("aria-hidden", "true")),
+				uistate.T("budgetsGlance.legendNeedsFunding", summary.NeedsFunding),
 			)),
 			If(summary.OverBudget > 0, Span(css.Class("bud-pulse-item"),
 				Span(css.Class("bud-pulse-dot is-over"), Attr("aria-hidden", "true")),
@@ -790,7 +797,11 @@ func budgetHeroGlance(summary budgetview.HeroSummary, base string, spendingKnown
 	attnTone := " is-up"
 	attnSub := uistate.T("budgetsGlance.kpiAttentionAllOk")
 	if summary.NeedsAttention > 0 {
-		attnSub = uistate.T("budgetsGlance.kpiAttentionBreak", summary.OverBudget, summary.NearLimit)
+		if summary.NeedsFunding > 0 {
+			attnSub = uistate.T("budgetsGlance.kpiAttentionBreakSaving", summary.OverBudget, summary.NeedsFunding, summary.NearLimit)
+		} else {
+			attnSub = uistate.T("budgetsGlance.kpiAttentionBreak", summary.OverBudget, summary.NearLimit)
+		}
 		if summary.OverBudget > 0 {
 			attnTone = " is-down"
 		} else {

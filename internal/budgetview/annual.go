@@ -163,19 +163,30 @@ var MonthFullKeys = [12]string{
 	"budgets.month.september", "budgets.month.october", "budgets.month.november", "budgets.month.december",
 }
 
-// AnnualPlanTotal returns the normalized yearly total; excluded budgets are omitted.
+func spendingBudgetsOnly(budgets []domain.Budget) []domain.Budget {
+	out := make([]domain.Budget, 0, len(budgets))
+	for _, b := range budgets {
+		if !b.IsSaving() {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// AnnualPlanTotal returns the normalized yearly spending total; saving targets
+// and excluded budgets are omitted so it matches AnnualGrid.GrandPlan (#44).
 func AnnualPlanTotal(budgets []domain.Budget, base string, rateTables ...currency.Rates) int64 {
 	rates := currency.Rates{Base: base}
 	if len(rateTables) > 0 {
 		rates = rateTables[0]
 	}
-	normalized, _ := budgeting.NormalizeBudgets(budgets, domain.PeriodYearly, rates)
+	normalized, _ := budgeting.NormalizeBudgets(spendingBudgetsOnly(budgets), domain.PeriodYearly, rates)
 	return normalized.Total.Amount
 }
 
-// AnnualPlanLabel formats the plan and its existing partial-total qualifier.
+// AnnualPlanLabel formats the spending plan and its existing partial-total qualifier.
 func AnnualPlanLabel(budgets []domain.Budget, rates currency.Rates, t Translate) string {
-	normalized, _ := budgeting.NormalizeBudgets(budgets, domain.PeriodYearly, rates)
+	normalized, _ := budgeting.NormalizeBudgets(spendingBudgetsOnly(budgets), domain.PeriodYearly, rates)
 	label := FormatMoney(normalized.Total)
 	if normalized.Excluded > 0 {
 		if normalized.Excluded == 1 {
@@ -266,7 +277,7 @@ func SummarizeAnnual(grid budgeting.AnnualGrid, fromMonth int) AnnualSummary {
 		out.UsedPct = int((grid.GrandActual.Amount*100 + grid.GrandPlan.Amount/2) / grid.GrandPlan.Amount)
 	}
 	for _, r := range grid.Rows {
-		if r.Error != nil {
+		if r.Error != nil || r.Saving {
 			continue
 		}
 		out.RowCount++

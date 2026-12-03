@@ -50,7 +50,9 @@ func TestBC5B2SavingPaceTreatsAheadOfTargetAsOnTrack(t *testing.T) {
 
 	in := viewTestInput()
 	in.Period.Anchor, in.Period.Now = start, now
-	in.Transactions = []domain.Transaction{cmtTxn(-40000, mustDate("2026-10-09"))}
+	tx := cmtTxn(-40000, mustDate("2026-10-09"))
+	tx.TransferAccountID = "acct-savings"
+	in.Transactions = []domain.Transaction{tx}
 	b := cmtBudget(domain.PeriodMonthly, 50000)
 	b.Direction = domain.DirectionSave
 	view := EvaluateViewBudget(b, in)

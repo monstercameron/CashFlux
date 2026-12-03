@@ -418,7 +418,7 @@ func budgetRowProjectionLine(s budgeting.Status, props budgetRowProps) ui.Node {
 		return Span(css.Class("budget-sub", tw.TextFaint), Attr("data-testid", "budget-projection-committed-"+s.Budget.ID),
 			uistate.T("br3row.committedDominates", fmtMoney(s.Projection.Committed)))
 	}
-	if s.Projection.Error == nil && s.Projection.OverBy.Amount > 0 {
+	if s.PeriodStatus != budgeting.PeriodPlanned && s.Projection.Error == nil && s.Projection.OverBy.Amount > 0 {
 		return Span(css.Class("budget-sub", tw.TextDown), Attr("data-testid", "budget-projection-"+s.Budget.ID),
 			uistate.T("bud2.projectionOver", fmtMoney(s.Projection.OverBy)))
 	}

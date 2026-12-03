@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
@@ -104,6 +105,9 @@ func budgetRowBarValues(s budgeting.Status, props budgetRowProps, lastMonthMode 
 
 func budgetRowRemainPhrase(s budgeting.Status) string {
 	if !s.Budget.IsSaving() {
+		if s.Remaining.IsNegative() && s.Spent.Amount == 0 && s.Limit.Amount < 0 {
+			return uistate.T("budgets.carriedShortfall", fmtMoney(money.New(-s.Remaining.Amount, s.Remaining.Currency)))
+		}
 		return budgetRemainPhrase(s.Remaining)
 	}
 	if s.Remaining.Amount > 0 {

@@ -1,3 +1,11 @@
+## 2026-12-02 — Budgets and Year Planner accuracy (#39, #44, #50, #53, #66)
+
+- #39: Updated `budgeting.classify` and `percent` so negative rollover limits report `StateOver`/`100%`, suppressed spending-pace `OverBy` in unstarted periods (`ProjectPace`/`ProjectBudgetPace` + `budgets_row`), and added `budgets.carriedShortfall` copy.
+- #44: Switched `BuildAnnualGrid` to cumulative integer monthly rounding from `PeriodYearly` so 12 months telescope to the exact yearly total, filtered `AnnualPlanTotal`/`AnnualPlanLabel` to spending budgets (`!b.IsSaving()`), and excluded saving rows from `SummarizeAnnual.RowCount`.
+- #50: Replaced `labeledField` with `groupedField` on `adjustAllFormNode`'s scope radio group so the first radio exposes `"This period only"`.
+- #53: Restricted `inScopeDirection` for saving budgets to outgoing transfers (`t.IsTransfer() && t.Amount.IsNegative()`), skipped recurring spending commitments for saving budgets in `EvaluateViewBudget`, and clarified unbudgeted spending copy.
+- #66: Added `HeroSummary.NeedsFunding` so underfunded saving targets no longer inflate `OverBudget` or match `FilterOver`, updated `BuildGlanceRow` to use `bc4b2.needsFunding`, and updated `budgetHeroGlance` legend/KPI copy.
+
 ## 2026-12-02 — Transfers, cross-currency, and discrepancy UX (#38, #40, #41, #42, #45, #46, #54, #55, #59)
 
 - #41: Set `LiabilitySign: domain.LiabilityNegativeOwed` on `Travel Card (EUR)` in `internal/store/sample.go` so cross-currency payments reduce debt (`InflowSign() == +1`) instead of increasing it. (PR #78 was invalid/non-compiling and replaced cleanly.)

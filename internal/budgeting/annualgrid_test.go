@@ -102,6 +102,7 @@ func TestMonthlyLimitEquivalent(t *testing.T) {
 func TestAnnualGridSavingRowsDoNotCountAsSpendingOrOver(t *testing.T) {
 	budget := domain.Budget{ID: "save", Name: "Emergency fund", Limit: usd(10000), Direction: domain.DirectionSave}
 	transaction := expense(15000, "USD", "savings", "", "2026-01-10")
+	transaction.TransferAccountID = "acct-savings"
 	budget.CategoryID = "savings"
 	grid, err := BuildAnnualGrid([]domain.Budget{budget}, []domain.Transaction{transaction}, 2026, currency.Rates{Base: "USD"}, time.Monday,
 		time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), nil)

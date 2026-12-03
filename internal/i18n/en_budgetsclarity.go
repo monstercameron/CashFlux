@@ -38,8 +38,9 @@ var budgetsClarityKeys = Catalog{
 	// was selected, so a closed July view listed August's figures. %s = the
 	// period label, e.g. "Jul 2026".
 	"budgets.trackMetaHintPeriod":      "Figures cover %s — transactions · total.",
-	"budgets.unbudgetedHintPeriod":     "Categories with spending in %s that no budget tracks.",
-	"budgets.unbudgetedHintPeriodPast": "Categories that had spending in %s and no budget tracking them.",
+	"budgets.unbudgetedHintPeriod":     "Categories with spending in %s that no spending budget tracks.",
+	"budgets.unbudgetedHintPeriodPast": "Categories that had spending in %s and no spending budget tracking them.",
+	"budgets.carriedShortfall":         "%s carried shortfall",
 	"budgets.unbudgetedThisPeriod":     "this period",
 
 	// --- C594: the Add-budget advanced surface is grouped and explained ---

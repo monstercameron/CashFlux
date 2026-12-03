@@ -67,6 +67,9 @@ func BuildGlanceRow(s budgeting.Status, title string, paceOver bool, paceMarkerP
 		row.DeltaAmount = s.Remaining
 	}
 	switch {
+	case s.State == budgeting.StateOver && s.Budget.IsSaving():
+		row.Tone = GlanceToneNear
+		row.StatusKey = "bc4b2.needsFunding"
 	case s.State == budgeting.StateOver:
 		row.Tone = GlanceToneOver
 		row.StatusKey = "budgetsGlance.statusOver"

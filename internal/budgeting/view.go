@@ -156,14 +156,16 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	v.Status.Budget = b
 	commitBudget := b
 	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	v.Committed, err = CommittedWithRates(commitBudget, in.Recurring, in.Transactions, st.Remaining, start, end, in.Rates)
-	if err == nil {
-		v.FreeAfterCommitted, err = st.Remaining.Sub(v.Committed.Required)
-	}
-	if err != nil {
-		v.CommitmentError = &BudgetEvaluationError{BudgetID: b.ID, Operation: "calculate committed budget", Err: err}
-		v.issue(v.CommitmentError.Operation, v.CommitmentError)
-		v.FreeAfterCommitted = money.Money{}
+	if !b.IsSaving() {
+		v.Committed, err = CommittedWithRates(commitBudget, in.Recurring, in.Transactions, st.Remaining, start, end, in.Rates)
+		if err == nil {
+			v.FreeAfterCommitted, err = st.Remaining.Sub(v.Committed.Required)
+		}
+		if err != nil {
+			v.CommitmentError = &BudgetEvaluationError{BudgetID: b.ID, Operation: "calculate committed budget", Err: err}
+			v.issue(v.CommitmentError.Operation, v.CommitmentError)
+			v.FreeAfterCommitted = money.Money{}
+		}
 	}
 	v.Early = periodage.Of(start, end, p.Now).Early()
 	v.PeriodStatus = periodStatus(start, end, p.Now, v.Early)
@@ -173,9 +175,13 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	if in.ShowPrior || v.Early {
 		v.previousPeriod(in)
 	}
-	postedRecurring, matchErr := matchedRecurringPosted(commitBudget, in.Recurring, in.Transactions, start, end, st.Spent.Currency, in.Rates)
-	if matchErr != nil {
-		v.issue("match posted recurring spending", matchErr)
+	postedRecurring := money.Zero(st.Spent.Currency)
+	var matchErr error
+	if !b.IsSaving() {
+		postedRecurring, matchErr = matchedRecurringPosted(commitBudget, in.Recurring, in.Transactions, start, end, st.Spent.Currency, in.Rates)
+		if matchErr != nil {
+			v.issue("match posted recurring spending", matchErr)
+		}
 	}
 	scheduledRecurring := v.Committed.Required
 	if scheduledRecurring.Currency == "" {

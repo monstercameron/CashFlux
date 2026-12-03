@@ -63,7 +63,7 @@ func TestSavingBudgetInvertsTheHealthyState(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := Evaluate(dirBudget(tc.dir, 50000), []domain.Transaction{dirTxn("t1", tc.moved, false)},
+			st, err := Evaluate(dirBudget(tc.dir, 50000), []domain.Transaction{dirTxn("t1", tc.moved, tc.dir == domain.DirectionSave)},
 				start, end, rates, DefaultNearThreshold)
 			if err != nil {
 				t.Fatal(err)

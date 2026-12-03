@@ -299,7 +299,7 @@ func adjustAllFormNode(props adjustAllFormProps) ui.Node {
 					Span(css.Class("adjustall-suffix", tw.TextFaint), "%")),
 				Span(css.Class("budget-owner-hint", tw.TextFaint), Attr("data-testid", "adjustall-hint"),
 					uistate.T("budgets.adjustAllFieldHint", formatAdjustPctCopy(budgeting.AdjustMinPct), formatAdjustPctCopy(budgeting.AdjustMaxPct))))),
-			labeledField(uistate.T("bv6g.adjust.scopeLabel"), uiw.Segmented(uiw.SegmentedProps{
+			groupedField(uistate.T("bv6g.adjust.scopeLabel"), uiw.Segmented(uiw.SegmentedProps{
 				Label: uistate.T("bv6g.adjust.scopeLabel"), Selected: string(props.Scope),
 				Options: []uiw.SegOption{
 					{Value: string(budgeting.AdjustThisPeriod), Label: uistate.T("bv7g.adjust.thisPeriod"), TestID: "adjustall-scope-this"},

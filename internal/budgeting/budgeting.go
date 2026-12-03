@@ -103,7 +103,7 @@ func matchesScope(budget domain.Budget, t domain.Transaction, start, end time.Ti
 // leaves counts, so the matching pair cannot be counted twice.
 func inScopeDirection(budget domain.Budget, t domain.Transaction) bool {
 	if budget.IsSaving() {
-		return t.Amount.IsNegative()
+		return t.IsTransfer() && t.Amount.IsNegative()
 	}
 	return t.IsExpense()
 }
@@ -345,7 +345,7 @@ func PeriodRangeAnchored(p domain.Period, ref time.Time, weekStart time.Weekday,
 
 func percent(spent, limit money.Money) int {
 	if limit.Amount <= 0 {
-		if spent.Amount > 0 {
+		if spent.Amount > limit.Amount {
 			return 100
 		}
 		return 0
@@ -354,18 +354,13 @@ func percent(spent, limit money.Money) int {
 }
 
 func classify(spent, limit money.Money, nearThreshold float64) State {
-	if limit.Amount <= 0 {
-		if spent.Amount > 0 {
-			return StateOver
-		}
-		return StateOK
-	}
-	// Strictly past the limit is over; landing EXACTLY on the limit is "near"
-	// (remaining is $0.00, nothing is overspent). The old >= classification
-	// forced cover flows to move one cent MORE than the displayed shortfall to
-	// clear the flag — the QA L1 "covered $49.64 by moving $49.65" discrepancy.
+	// Strictly past the limit is over — including when negative rollover drove
+	// the effective limit below zero and nothing has been spent yet.
 	if spent.Amount > limit.Amount {
 		return StateOver
+	}
+	if limit.Amount <= 0 {
+		return StateOK
 	}
 	if float64(spent.Amount) >= nearThreshold*float64(limit.Amount) {
 		return StateNear

@@ -146,7 +146,7 @@ func budgetRowPaceNotes(lastMonthMode bool, props budgetRowProps, s budgeting.St
 	// Pace projection (D2): a gentle heads-up when current spending would blow the
 	// budget by period end, shown only while the period is still in progress.
 	var paceLine ui.Node = Fragment()
-	if !lastMonthMode && s.Projection.Error == nil && s.Projection.OverBy.Amount > 0 {
+	if !lastMonthMode && s.PeriodStatus != budgeting.PeriodPlanned && s.Projection.Error == nil && s.Projection.OverBy.Amount > 0 {
 		paceLine = Span(css.Class("budget-sub", tw.TextDown), Attr("data-testid", "budget-projection-"+s.Budget.ID),
 			uistate.T("bud2.projectionOver", fmtMoney(s.Projection.OverBy)))
 	}

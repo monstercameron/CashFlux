@@ -87,7 +87,7 @@ func ProjectPace(status Status, start, end, now time.Time) Pace {
 	onTrack := true
 	if status.Budget.IsSaving() {
 		onTrack = projAmt >= limit.Amount
-	} else if projAmt > limit.Amount {
+	} else if !now.Before(start) && projAmt > limit.Amount {
 		overBy, err = projected.Sub(limit)
 		if err != nil {
 			return Pace{Elapsed: frac, Error: err}
@@ -162,6 +162,9 @@ func ProjectBudgetPace(status Status, postedRecurring, scheduledRecurring money.
 	onTrack := projectedAmount <= limit.Amount
 	if status.Budget.IsSaving() {
 		onTrack = projectedAmount >= limit.Amount
+	} else if now.Before(start) {
+		// An unstarted period has no spending pace yet; do not predict overspending.
+		onTrack = true
 	} else if !onTrack {
 		overBy, err = projected.Sub(limit)
 		if err != nil {

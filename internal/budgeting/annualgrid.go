@@ -89,11 +89,24 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 			if baseLimit.Currency == "" {
 				baseLimit.Currency = cur
 			}
-			plan, err := PeriodEquivalent(baseLimit, b.Period, domain.PeriodMonthly)
+			yearly, err := PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
+			if err != nil {
+				row.Error = fmt.Errorf("budget %q yearly plan: %w", b.ID, err)
+				break
+			}
+			// Cumulative integer rounding ensures the 12 monthly cells telescope
+			// to the exact yearly normalized total with zero penny drift (#44).
+			prevCum, err := money.MulDiv(yearly.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
 			if err != nil {
 				row.Error = fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
 				break
 			}
+			currCum, err := money.MulDiv(yearly.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
+			if err != nil {
+				row.Error = fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
+				break
+			}
+			plan := money.New(currCum-prevCum, yearly.Currency)
 			st, err := EvaluateRollup(b, all, start, end, rates, DefaultNearThreshold, cov)
 			if err != nil {
 				row.Error = fmt.Errorf("budget %q actual for %s: %w", b.ID, start.Format("2006-01"), err)
