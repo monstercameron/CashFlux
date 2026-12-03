@@ -1,3 +1,7 @@
+## 2026-12-02 — GitHub Actions dependency updates (PR #36)
+
+- Applied Dependabot PR #36 workflow updates across `.github/workflows/{ci,deploy-pages,e2e-full,release}.yml`.
+
 ## 2026-12-02 — Budget spending bar accessible scale (#71, PR #82)
 
 - Applied PR #82 (`Allocation.AxisMax` + `TestAllocationSpendingUsesSharedAxis` + `TestBudgetSpendRailLabelsItsActualAxis`) and addressed Codex's P2 review finding by introducing a new `budgets.spendRailScaleAria` key instead of changing the arity of `budgets.spendRailAria`, preventing `%!(EXTRA ...)` formatting artifacts on persisted language catalogs.
