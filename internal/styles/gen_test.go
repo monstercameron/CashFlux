@@ -15,7 +15,7 @@ func TestGeneratedHasKeyRules(t *testing.T) {
 	out := Build()
 
 	wants := []string{
-		":root{", "--bg:#0e0e0f", "--accent:#2e8b57",
+		":root{", "--bg:#0e0e0f", "--accent:#3aa36a",
 		"--control-border:#9a9aa2", "--control-border:#56565c",
 		".fctrl-search:focus-within{border-color:color-mix",
 		"*{", "box-sizing:border-box",

@@ -1,3 +1,9 @@
+## 2026-12-03 — WCAG 2.1 AA color contrast and accessibility guardrails
+
+- Updated Dark (`--accent: #3aa36a`, 6.14:1 on card / 5.69:1 on elev) and Light (`--accent: #1e7244`, 5.66:1 on card / 4.85:1 on elev; `--warn` / `.text-warn: #8f5000`, 5.55:1 on elev; `.text-faint` / `.cal-head: #5e5e66`, 5.41:1 on elev) palettes and darkened `.btn-primary` gradient (`color-mix` 76%/66%) so `#ffffff` button text clears >= 5.0:1 in both themes (`internal/styles/rules_gen.go`).
+- Added `internal/tokens/contrast_test.go` (`TestCanonicalPalettesMeetWCAGAA`) to mathematically enforce >= 4.5:1 WCAG 2.1 AA contrast across every foreground/surface pair in both Dark and Light palettes.
+- Verified 0 `Img()` without `Alt()`, 0 close buttons without `aria-label`, 157 `:focus-visible` rules, and 72 `prefers-reduced-motion` rules; added automatic `aria-label` fallback from `Title` for icon-only `uiw.ActionButton`s (`internal/ui/actionbutton.go`).
+
 ## 2026-12-03 — Waves 4–5 shared components: full page-by-page review and zero-sprawl `screenlint` guard
 
 - Audited all 139 routed screen/modal entry points referenced from `internal/app` and migrated the last 4 zero-`uiw` UI files (`help.go`, `import_frame.go`, `spotlight_host.go`, `subs_prefs_modal.go`) onto `uiw.ActionButton` and `uiw.SelectInput`, pruning 2 more resolved entries from `internal/screenlint/testdata/hook_baseline.txt` (4 total hook-order defects eliminated across this effort).

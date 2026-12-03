@@ -109,8 +109,12 @@ func actionButton(props ActionButtonProps) uic.Node {
 	if props.Title != "" {
 		args = append(args, Title(props.Title))
 	}
-	if props.AriaLabel != "" {
-		args = append(args, Attr("aria-label", props.AriaLabel))
+	ariaLabel := props.AriaLabel
+	if ariaLabel == "" && props.Label == "" && props.Title != "" {
+		ariaLabel = props.Title
+	}
+	if ariaLabel != "" {
+		args = append(args, Attr("aria-label", ariaLabel))
 	}
 	if props.Expanded != nil {
 		args = append(args, Attr("aria-expanded", strconv.FormatBool(*props.Expanded)))

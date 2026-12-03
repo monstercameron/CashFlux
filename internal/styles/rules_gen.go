@@ -33,7 +33,7 @@ func registerGenerated() {
 		// (chip close glyphs, the nav-alt hint) inherited whatever color cascaded
 		// (UI/UX task #35 — the empty-token landmine class of bug).
 		customProp("--muted", "#9a9aa2"),
-		customProp("--accent", "#2e8b57"),
+		customProp("--accent", "#3aa36a"),
 		customProp("--accent-dim", "#1f2c24"),
 		customProp("--brand", "#7c83ff"),
 		customProp("--danger", "#d8716f"),
@@ -1143,7 +1143,9 @@ func registerGenerated() {
 		// Audit contrast raise: the light faint tier steps from ~5.2:1 to ~6.1:1.
 		customProp("--text-faint", "#5e5e66"),
 		customProp("--muted", "#56565c"),
+		customProp("--accent", "#1e7244"),
 		customProp("--accent-dim", "#e4f3ea"),
+		customProp("--warn", "#8f5000"),
 		customProp("--hover", "#e8e6e1"),
 		// Keep fallback theme colors usable when the preference writer is unavailable.
 		customProp("--down", "#b3322f"),
@@ -1170,13 +1172,13 @@ func registerGenerated() {
 		color("#56565c"),
 	)
 	rule("[data-theme=\"light\"] .text-faint",
-		color("#686870"),
+		color("#5e5e66"),
 	)
 	rule("[data-theme=\"light\"] .text-warn",
-		color("#8a6a16"),
+		color("#8f5000"),
 	)
 	rule("[data-theme=\"light\"] .cal-head",
-		color("#686870"),
+		color("#5e5e66"),
 	)
 	rule("[data-theme=\"light\"] .card-title, [data-theme=\"light\"] .page-title,\n      [data-theme=\"light\"] .row-desc, [data-theme=\"light\"] .stat-value,\n      [data-theme=\"light\"] .budget-amount,\n      [data-theme=\"light\"] .amount:not(.amount-income):not(.amount-expense),\n      [data-theme=\"light\"] .budget .row-desc",
 		color("#1c1c1e"),
@@ -3194,9 +3196,9 @@ func registerGenerated() {
 		color("var(--text-dim)"),
 	)
 	rule(".btn-primary",
-		background("linear-gradient(180deg, color-mix(in srgb, var(--accent) 90%, #000 10%), color-mix(in srgb, var(--accent) 78%, #000 22%))"),
+		background("linear-gradient(180deg, color-mix(in srgb, var(--accent) 76%, #000 24%), color-mix(in srgb, var(--accent) 66%, #000 34%))"),
 		color("#ffffff"),
-		borderColor("color-mix(in srgb, var(--accent) 78%, #000 22%)"),
+		borderColor("color-mix(in srgb, var(--accent) 66%, #000 34%)"),
 		fontWeight("var(--font-weight-semibold)"),
 		boxShadow("0 1px 2px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.16)"),
 	)
