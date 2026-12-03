@@ -1370,9 +1370,9 @@ func registerGenerated() {
 		color("var(--text)"),
 	)
 	rule("[data-theme=\"light\"] .set-btn.save",
-		background("var(--accent)"),
-		borderColor("transparent"),
-		color("var(--primary-button-ink, #ffffff)"),
+		background("color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		borderColor("color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		color("#ffffff"),
 	)
 	rule("[data-theme=\"light\"] .set-btn.save:hover",
 		filter("brightness(0.95)"),
@@ -9999,13 +9999,15 @@ func registerGenerated() {
 		justifyContent("center"),
 	)
 	rule(".set-btn.save",
-		background("color-mix(in srgb, var(--accent) 18%, var(--bg-elev))"),
-		border("1px solid color-mix(in srgb, var(--accent) 55%, var(--border))"),
-		color("var(--accent)"),
+		background("color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		border("1px solid color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		color("#ffffff"),
 		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".set-btn.save:hover",
-		background("color-mix(in srgb, var(--accent) 26%, var(--bg-elev))"),
+		background("color-mix(in srgb, var(--accent) 62%, #000 38%)"),
+		borderColor("color-mix(in srgb, var(--accent) 62%, #000 38%)"),
+		color("#ffffff"),
 	)
 	rule(".set-btn.cancel",
 		background("transparent"),

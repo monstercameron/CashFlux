@@ -7,10 +7,8 @@ package app
 import (
 	"errors"
 	"strconv"
-	"strings"
 	"syscall/js"
 
-	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/i18n"
@@ -318,124 +316,12 @@ func showProtectedStorageGate(cause error, onReady func()) {
 // used from the command palette, which closes on its own).
 func setPasscodeFlow() { showAppLockSetup(nil) }
 
-const appLockSetupID = "cf-applock-setup"
-
 // appLockOnDone is invoked after the setup form successfully enables the lock, so
 // a caller (e.g. the Settings panel) can refresh. Set on each open.
 var appLockOnDone func()
 
 // escT returns an HTML-escaped translated string, for safe innerHTML interpolation.
 func escT(key string) string { return htmlEscaper.Replace(uistate.T(key)) }
-
-// showAppLockSetup opens the passcode setup form — an in-app modal (replacing the
-// MVP's native prompts, per UX audit §6.8) — building it on first use.
-func showAppLockSetup(onDone func()) {
-	appLockOnDone = onDone
-	doc := js.Global().Get("document")
-	if s := doc.Call("getElementById", appLockSetupID); !s.IsNull() && !s.IsUndefined() {
-		s.Get("style").Set("display", "grid")
-		resetSetupFields(doc)
-		return
-	}
-	buildAppLockSetup(doc)
-}
-
-func resetSetupFields(doc js.Value) {
-	for _, id := range []string{"cf-al-pass", "cf-al-confirm", "cf-al-hint"} {
-		if e := doc.Call("getElementById", id); !e.IsNull() && !e.IsUndefined() {
-			e.Set("value", "")
-		}
-	}
-	if e := doc.Call("getElementById", "cf-al-mins"); !e.IsNull() && !e.IsUndefined() {
-		e.Set("value", "0")
-	}
-	if e := doc.Call("getElementById", "cf-al-err"); !e.IsNull() && !e.IsUndefined() {
-		e.Set("textContent", "")
-	}
-	if e := doc.Call("getElementById", "cf-al-pass"); !e.IsNull() && !e.IsUndefined() {
-		e.Call("focus")
-	}
-}
-
-func buildAppLockSetup(doc js.Value) {
-	ov := doc.Call("createElement", "div")
-	ov.Set("id", appLockSetupID)
-	ov.Get("style").Set("cssText", "position:fixed;inset:0;z-index:var(--z-modal);display:grid;place-items:center;background:rgba(0,0,0,0.6);")
-
-	const inputStyle = "width:100%;box-sizing:border-box;padding:var(--space-2) var(--space-3);background:var(--bg-elev,#1a1a1d);border:1px solid var(--border,#2a2a2c);border-radius:var(--radius-md);color:inherit;font:inherit;"
-	card := doc.Call("createElement", "div")
-	card.Get("style").Set("cssText", "display:flex;flex-direction:column;gap:var(--space-3);width:min(90vw,340px);padding:var(--space-4);background:var(--bg-elev,#1a1a1d);color:var(--text,#f4f4f5);border:1px solid var(--border,#2a2a2c);border-radius:var(--radius-lg);box-shadow:0 12px 40px rgba(0,0,0,0.5);")
-	card.Set("innerHTML",
-		`<div style="font-size:var(--font-size-lg);font-weight:var(--font-weight-semibold);">`+escT("applock.setTitle")+`</div>`+
-			`<input id="cf-al-pass" type="password" inputmode="numeric" aria-label="`+escT("applock.passcode")+`" placeholder="`+escT("applock.passcode")+`" style="`+inputStyle+`">`+
-			`<input id="cf-al-confirm" type="password" inputmode="numeric" aria-label="`+escT("applock.confirm")+`" placeholder="`+escT("applock.confirm")+`" style="`+inputStyle+`">`+
-			`<label style="font-size:var(--font-size-sm);opacity:0.85;display:flex;flex-direction:column;gap:var(--space-1);">`+escT("applock.autoLabel")+
-			`<input id="cf-al-mins" type="number" min="0" value="0" style="`+inputStyle+`"></label>`+
-			`<input id="cf-al-hint" type="text" aria-label="`+escT("applock.hintLabel")+`" placeholder="`+escT("applock.hintPlaceholder")+`" style="`+inputStyle+`">`+
-			`<div id="cf-al-err" style="color:var(--danger,#d8716f);font-size:var(--font-size-sm);min-height:1em;"></div>`+
-			`<div style="display:flex;gap:var(--space-2);justify-content:flex-end;">`+
-			`<button id="cf-al-cancel" type="button" style="padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);border:1px solid var(--border,#2a2a2c);background:transparent;color:inherit;cursor:pointer;">`+escT("action.cancel")+`</button>`+
-			`<button id="cf-al-ok" type="button" style="padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);border:0;background:color-mix(in srgb, var(--accent,#2e8b57) 72%, #000 28%);color:#ffffff;font-weight:var(--font-weight-semibold);cursor:pointer;">`+escT("applock.enable")+`</button>`+
-			`</div>`)
-	ov.Call("appendChild", card)
-	doc.Get("body").Call("appendChild", ov)
-
-	get := func(id string) js.Value { return doc.Call("getElementById", id) }
-	hide := func() { ov.Get("style").Set("display", "none") }
-	submit := func() {
-		pass := strings.TrimSpace(get("cf-al-pass").Get("value").String())
-		conf := strings.TrimSpace(get("cf-al-confirm").Get("value").String())
-		errEl := get("cf-al-err")
-		switch {
-		case pass == "":
-			errEl.Set("textContent", uistate.T("applock.needPasscode"))
-			return
-		case applock.PasscodeStrength(pass) == applock.StrengthTooShort:
-			// R30: don't let a too-short passcode be set (the meter's hard floor).
-			errEl.Set("textContent", uistate.T("applock.tooShort"))
-			return
-		case applock.PasscodeStrength(pass) == applock.StrengthWeak:
-			// C287: reject trivial / low-variety passcodes that meet the length
-			// floor but are trivially guessable (all-same like "000000", or a
-			// simple run like "123456"). PasscodeStrength demotes these to Weak.
-			errEl.Set("textContent", uistate.T("applock.tooWeak"))
-			return
-		case pass != conf:
-			errEl.Set("textContent", uistate.T("applock.mismatch"))
-			return
-		}
-		hint := strings.TrimSpace(get("cf-al-hint").Get("value").String())
-		if !applock.ValidHint(hint, pass) {
-			errEl.Set("textContent", uistate.T("applock.hintLeaks"))
-			return
-		}
-		mins := 0
-		if v, err := strconv.Atoi(strings.TrimSpace(get("cf-al-mins").Get("value").String())); err == nil && v > 0 {
-			mins = v
-		}
-		if enableAppLock(pass, mins, hint) {
-			hide()
-			if appLockOnDone != nil {
-				appLockOnDone()
-			}
-		}
-	}
-
-	cancelCb := js.FuncOf(func(js.Value, []js.Value) any { hide(); return nil })
-	get("cf-al-cancel").Call("addEventListener", "click", cancelCb)
-	okCb := js.FuncOf(func(js.Value, []js.Value) any { submit(); return nil })
-	get("cf-al-ok").Call("addEventListener", "click", okCb)
-	enterCb := js.FuncOf(func(_ js.Value, a []js.Value) any {
-		if len(a) > 0 && a[0].Get("key").String() == "Enter" {
-			a[0].Call("preventDefault")
-			submit()
-		}
-		return nil
-	})
-	get("cf-al-confirm").Call("addEventListener", "keydown", enterCb)
-
-	resetSetupFields(doc)
-}
 
 // wireAutoLock arms an inactivity timer that re-shows the gate after the
 // configured auto-lock window. Registered once at boot; activity (pointer/key/

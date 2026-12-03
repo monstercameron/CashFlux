@@ -362,6 +362,8 @@ func Shell(props ShellProps) uic.Node {
 		uic.CreateElement(DialogHost),
 		// C274: profile-switch modal — "Who's using CashFlux?" device user-switching.
 		uic.CreateElement(ProfileSwitchHost),
+		// Quick app-lock passcode setup FlipPanel modal.
+		uic.CreateElement(AppLockSetupHost),
 		// C309 (#464): sync-conflict resolve modal — "Keep my changes" (force-push)
 		// or "Use server version" (pull + discard stash). Opened by the amber chip.
 		uic.CreateElement(SyncConflictHost),

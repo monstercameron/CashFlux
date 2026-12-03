@@ -1,3 +1,9 @@
+## 2026-12-03 — FlipPanel 3D entrance animation, `AppLockSetupHost`, and `.set-btn.save` contrast
+
+- Updated `flipPanel` (`internal/ui/flippanel.go`) to defer `shown.Set(true)` by one `requestAnimationFrame` (with `cancelAnimationFrame` cleanup and test-runtime fallback) so the browser paints the initial unflipped frame before transitioning `rotateY`, fixing the missing flip animation on Switch Profile and all other flip modals.
+- Replaced the hand-rolled `innerHTML` passcode setup overlay in `internal/app/applockgate.go` with `AppLockSetupHost` (`internal/app/applocksetup.go`) using `ui.FlipPanel`, `ui.FormFieldTight`, `ui.TextInput`, and `ui.NumberInput`.
+- Updated `.set-btn.save` (both light and dark rules in `internal/styles/rules_gen.go`) to `#ffffff` ink on `color-mix(in srgb, var(--accent) 72%, #000 28%)` (>=6.9:1 contrast). Verified live in the browser.
+
 ## 2026-12-03 — Fix WCAG AA button contrast on primary buttons, modal footers, and hero links
 
 - Live DOM contrast audit caught `.modal-foot .btn-primary` rendering `var(--accent)` on `var(--accent-dim)` (1.95:1), `.btn-primary` in `rules_v5type.go` and `applockgate.go`/`webauthnlock.go` rendering dark ink (`#102318`/`#052e13`) on `#2e8b57` (3.17:1–3.26:1), and `.home-hero-budget-link` using raw `var(--accent)` on light surface (3.93:1).

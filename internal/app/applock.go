@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"syscall/js"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/applock"
@@ -121,10 +120,8 @@ func beginAppLockPasscodeChange(passcode string, autoLockMinutes int, hint strin
 }
 
 func closeAppLockSetup() {
-	if doc := js.Global().Get("document"); doc.Truthy() {
-		if modal := doc.Call("getElementById", appLockSetupID); modal.Truthy() {
-			modal.Get("style").Set("display", "none")
-		}
+	if appLockSetupMounted {
+		appLockSetupHandle.Set(false)
 	}
 	if appLockOnDone != nil {
 		appLockOnDone()

@@ -108,14 +108,36 @@ func FlipPanel(props FlipPanelProps) uic.Node {
 }
 
 func flipPanel(props FlipPanelProps) uic.Node {
-	// shown drives both the backdrop fade-in and the card flip; it flips to true
-	// once just after mount so the CSS transition animates.
+	// shown drives both the backdrop fade-in and the card flip; wait one
+	// animation frame after mount so the browser paints the unflipped initial
+	// state before transitioning to rotateY(180deg). Fall back immediately in
+	// headless/test runtimes without requestAnimationFrame.
 	shown := uic.UseState(props.NoEntrance)
 	uic.UseEffect(func() func() {
-		if !shown.Get() {
-			shown.Set(true)
+		if shown.Get() {
+			return nil
 		}
-		return nil
+		raf := js.Global().Get("requestAnimationFrame")
+		if raf.Type() != js.TypeFunction {
+			shown.Set(true)
+			return nil
+		}
+		var cb js.Func
+		cancelled := false
+		cb = js.FuncOf(func(js.Value, []js.Value) any {
+			if !cancelled {
+				shown.Set(true)
+			}
+			cb.Release()
+			return nil
+		})
+		id := raf.Invoke(cb)
+		return func() {
+			cancelled = true
+			if caf := js.Global().Get("cancelAnimationFrame"); caf.Type() == js.TypeFunction {
+				caf.Invoke(id)
+			}
+		}
 	}, true)
 
 	// Generated ids contain colons, which a CSS selector cannot use unescaped. The id is
