@@ -175,21 +175,46 @@ func dtVirtualBody(vs VirtualSpec) ui.Node {
 			viewH := scroller.Get("clientHeight").Float()
 			first := int(pixelsIn) / rowH
 			count := int(math.Ceil(viewH/float64(rowH))) + 1
-			win.Set(vWindow{first: first, count: count})
+			next := vWindow{first: first, count: count}
+			if win.Get() != next {
+				win.Set(next)
+			}
 		}
-		cb := js.FuncOf(func(js.Value, []js.Value) any { compute(); return nil })
+		rafPending := false
+		var rafID js.Value
+		hasRAF := win2.Get("requestAnimationFrame").Type() == js.TypeFunction
+		onFrame := js.FuncOf(func(js.Value, []js.Value) any {
+			rafPending = false
+			compute()
+			return nil
+		})
+		cb := js.FuncOf(func(js.Value, []js.Value) any {
+			if !hasRAF {
+				compute()
+				return nil
+			}
+			if !rafPending {
+				rafPending = true
+				rafID = win2.Call("requestAnimationFrame", onFrame)
+			}
+			return nil
+		})
 		scroller := doc.Call("querySelector", scrollerSel)
 		if scroller.Truthy() {
-			scroller.Call("addEventListener", "scroll", cb)
+			scroller.Call("addEventListener", "scroll", cb, map[string]any{"passive": true})
 		}
 		win2.Call("addEventListener", "resize", cb)
 		compute() // initial window on mount
 		return func() {
+			if rafPending && rafID.Truthy() && win2.Get("cancelAnimationFrame").Type() == js.TypeFunction {
+				win2.Call("cancelAnimationFrame", rafID)
+			}
 			if scroller.Truthy() {
 				scroller.Call("removeEventListener", "scroll", cb)
 			}
 			win2.Call("removeEventListener", "resize", cb)
 			cb.Release()
+			onFrame.Release()
 		}
 	}, scrollerSel)
 

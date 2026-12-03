@@ -49,11 +49,16 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 	focus := uic.UseState("")
 	categoryOpen := uic.UseState(false)
 	draftID := uic.UseRef("")
-	source := txnform.QuickSource{Accounts: props.App.Accounts(), Transactions: props.App.Transactions(),
-		Categories: props.App.Categories(), Members: props.App.Members(), Rules: props.App.Rules(),
-		MemberLens: uistate.UseMemberLens(), ActiveMember: active, DefaultAccount: props.App.DefaultAccountID(),
-		Now: time.Now(), LearnTally: uistate.LoadLearnTally(), LearnThreshold: uistate.LoadLearnThreshold(), TemplateCount: len(uistate.TxnTemplates())}
-	view := txnform.QuickPreview(draft.Get(), source, attempted.Get())
+	memberLens := uistate.UseMemberLens()
+	var source txnform.QuickSource
+	var view txnform.QuickView
+	if props.Open {
+		source = txnform.QuickSource{Accounts: props.App.Accounts(), Transactions: props.App.Transactions(),
+			Categories: props.App.Categories(), Members: props.App.Members(), Rules: props.App.Rules(),
+			MemberLens: memberLens, ActiveMember: active, DefaultAccount: props.App.DefaultAccountID(),
+			Now: time.Now(), LearnTally: uistate.LoadLearnTally(), LearnThreshold: uistate.LoadLearnThreshold(), TemplateCount: len(uistate.TxnTemplates())}
+		view = txnform.QuickPreview(draft.Get(), source, attempted.Get())
+	}
 	reset := func() {
 		draft.Set(txnform.NewQuickDraft(active))
 		attempted.Set(false)
@@ -82,8 +87,12 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 	uic.UseEffect(func() func() {
 		if open.Get() {
 			if kind := uistate.TakeQuickAddKind(); kind != "" {
+				cats := source.Categories
+				if len(cats) == 0 {
+					cats = props.App.Categories()
+				}
 				draft.Update(func(d txnform.QuickDraft) txnform.QuickDraft {
-					return txnform.QuickSetDirection(d, kind, source.Categories)
+					return txnform.QuickSetDirection(d, kind, cats)
 				})
 			}
 		}
@@ -91,13 +100,13 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 	}, "quickadd-seed:"+strconv.FormatBool(open.Get())+":"+seedKind.Get())
 	save, saving := useQuickAddSave(quickAddSaveProps{App: props.App, Open: props.Open, Draft: draft.Get, Source: source,
 		AccountID: view.AccountID, Date: view.Date, DraftID: draftID, Invalid: func(field string) { attempted.Set(true); focus.Set(field) }})
+	if !props.Open {
+		return Fragment()
+	}
 	fields := quickAddFieldsProps{Draft: draft.Get(), View: view, Source: source, Change: draft.Update, Focus: focus.Set,
 		Close: closePanel, Transfer: func() { transferOpen.Set(true) }, CategoryOpen: categoryOpen.Get(), SetCategoryOpen: categoryOpen.Set, App: props.App}
 	footer := uic.CreateElement(quickAddFooter, quickAddFooterProps{Saving: saving, Close: guardedClosePanel,
 		Save: func() { save(closePanel) }, Another: func() { save(reset) }})
-	if !props.Open {
-		return Fragment()
-	}
 	return ui.FlipPanel(ui.FlipPanelProps{Title: uistate.T("quickAdd.title"), Width: ui.FlipMediumW, Height: ui.FlipMediumH,
 		NoFooter: true, FlushBody: true, OnClose: guardedClosePanel,
 		Back: Div(css.Class("txn-add-panel"), Attr("data-testid", "txn-add-dialog"),

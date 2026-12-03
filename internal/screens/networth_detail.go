@@ -189,7 +189,7 @@ func nwsPublishNavOffset(view string) {
 			win.Call("removeEventListener", "resize", cb)
 			cb.Release()
 		}
-	}, []any{view})
+	}, view)
 }
 
 // nwsScrollSpy marks the section the reader is currently inside, so a long

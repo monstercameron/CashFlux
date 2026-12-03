@@ -67,15 +67,27 @@ const vbDragShimJS = `
       status.textContent = "Canvas changes are waiting to save."; document.body.appendChild(status);
     }
   }
+  var flushTimer = 0;
+  function scheduleFlush(){
+    if (flushTimer || !Object.keys(pending).length) return;
+    flushTimer = window.setInterval(flush, 500);
+  }
   function flush(){
+    var keys = Object.keys(pending);
+    if (!keys.length) {
+      if (flushTimer) { window.clearInterval(flushTimer); flushTimer = 0; }
+      reportUnavailable(false);
+      return;
+    }
     var write = typeof window.cashfluxDataSet === "function" ? window.cashfluxDataSet : (typeof window.cashfluxStoreSet === "function" ? window.cashfluxStoreSet : null);
-    if (!write) { if (Object.keys(pending).length) reportUnavailable(true); return; }
-    Object.keys(pending).forEach(function(k){ try { write(k, pending[k]); memory[k] = pending[k]; delete pending[k]; } catch(e) {} });
-    reportUnavailable(Object.keys(pending).length > 0);
+    if (!write) { reportUnavailable(true); scheduleFlush(); return; }
+    keys.forEach(function(k){ try { write(k, pending[k]); memory[k] = pending[k]; delete pending[k]; } catch(e) {} });
+    var remaining = Object.keys(pending).length > 0;
+    reportUnavailable(remaining);
+    if (!remaining && flushTimer) { window.clearInterval(flushTimer); flushTimer = 0; }
   }
   function load(k){ try { var read = typeof window.cashfluxDataGet === "function" ? window.cashfluxDataGet : (typeof window.cashfluxStoreGet === "function" ? window.cashfluxStoreGet : null); var r = read ? read(k) : (Object.prototype.hasOwnProperty.call(memory,k) ? memory[k] : "{}"); return JSON.parse(r || "{}"); } catch(e){ return Object.prototype.hasOwnProperty.call(memory,k) ? JSON.parse(memory[k] || "{}") : {}; } }
   function save(k,v){ var s = JSON.stringify(v); memory[k] = s; pending[k] = s; flush(); }
-  window.setInterval(flush, 500);
   function getView(){ var v = load(VIEW_KEY); return { tx: v.tx||0, ty: v.ty||0, s: v.s||1 }; }
   function applyView(world, v){ world.style.transformOrigin="0 0"; world.style.transform="translate("+v.tx+"px,"+v.ty+"px) scale("+v.s+")"; }
   function clampS(s){ return Math.max(0.3, Math.min(2.5, s)); }
@@ -187,13 +199,24 @@ const vbDragShimJS = `
   });
   // Snap wires to their actual ports after Go re-renders the canvas (nodes/edges
   // change). Debounced via rAF; ignores 'd' changes so it doesn't self-trigger.
-  var ro=null;
+  var ro=null, rerouteRaf=0, observeTries=0;
   function observe(){
     var world = document.querySelector(".wb-canvas");
-    if(!world){ setTimeout(observe, 200); return; }
+    if(!world){
+      if (++observeTries < 25) setTimeout(observe, 200);
+      return;
+    }
+    observeTries = 0;
     reroute(world);
     if(ro) ro.disconnect();
-    ro = new MutationObserver(function(){ requestAnimationFrame(function(){ var w=document.querySelector(".wb-canvas"); if(w) reroute(w); }); });
+    ro = new MutationObserver(function(){
+      if (rerouteRaf) return;
+      rerouteRaf = requestAnimationFrame(function(){
+        rerouteRaf = 0;
+        var w = document.querySelector(".wb-canvas");
+        if (w) reroute(w);
+      });
+    });
     ro.observe(world, { childList:true, subtree:true, attributes:true, attributeFilter:["style","data-from","data-to","data-toport"] });
   }
   observe();

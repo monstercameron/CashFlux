@@ -6,6 +6,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/icon"
@@ -121,6 +122,18 @@ func segmented(props SegmentedProps) uic.Node {
 	// Style() helper drops `--` keys; setProperty via js does not). The CSS keeps
 	// `.seg-btn.active` background transparent so the pill shows through; this is a
 	// wasm app, so the effect always runs and the indicator is never missing.
+	var segDepBuf strings.Builder
+	segDepBuf.WriteString(groupID)
+	segDepBuf.WriteByte('|')
+	segDepBuf.WriteString(selected)
+	for _, o := range options {
+		segDepBuf.WriteByte('|')
+		segDepBuf.WriteString(o.Value)
+		segDepBuf.WriteByte(':')
+		segDepBuf.WriteString(o.Label)
+	}
+	segDepKey := segDepBuf.String()
+
 	uic.UseEffect(func() func() {
 		positionPill := func() {
 			doc := js.Global().Get("document")
@@ -214,7 +227,7 @@ func segmented(props SegmentedProps) uic.Node {
 				onResize.Release()
 			}
 		}
-	})
+	}, segDepKey)
 
 	groupRole := "radiogroup"
 	if props.RoleTabs {

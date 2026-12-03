@@ -78,7 +78,7 @@ func inlineEditForm(props InlineEditFormProps) uic.Node {
 				prev.Call("focus")
 			}
 		}
-	}, []any{})
+	}, "inline-edit-mount")
 
 	saveLabel := props.SaveLabel
 	if saveLabel == "" {

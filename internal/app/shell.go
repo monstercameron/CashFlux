@@ -1422,24 +1422,7 @@ func navItem(props navItemProps) uic.Node {
 // rather than relying solely on the top-bar menu button.
 func HouseholdCard() uic.Node {
 	collapsed := uistate.UseRailCollapsed()
-	// The quiet household summary reads live data (member count, base currency)
-	// — subscribe to the shared revision so a settings change updates it live.
-	_ = uistate.UseDataRevision().Get()
 	isCollapsed := collapsed.Get()
-	name := uistate.T("household.title")
-	summary := uistate.T("household.settings")
-	if app := appstate.Default; app != nil {
-		base := app.Settings().BaseCurrency
-		if base == "" {
-			base = "USD"
-		}
-		members := len(app.Members())
-		noun := "members"
-		if members == 1 {
-			noun = "member"
-		}
-		summary = fmt.Sprintf("%d %s · %s base", members, noun, base)
-	}
 	collapseIcon := icon.ChevronLeft
 	collapseTitle := uistate.T("rail.collapse")
 	if isCollapsed {
@@ -1471,31 +1454,6 @@ func HouseholdCard() uic.Node {
 				ui.Icon(collapseIcon, css.Class(tw.W4, tw.H4)),
 			),
 		),
-		// The household settings card is intentionally out of the rail markup —
-		// Settings moved to the top bar's ⋯ menu (goal 2026-07-05: "remove the flip
-		// modal settings from the side nav bar"). The markup is kept here, disabled,
-		// so restoring the rail entry point is a one-line change.
-		If(false, Button(
-			css.Class("hh", tw.Mt3, tw.Mb3, tw.P3, tw.Rounded4, tw.Border, tw.BorderLine, tw.Flex, tw.ItemsCenter, tw.Gap25, tw.TextLeft, tw.HoverBgHover, tw.WFull),
-			// Tooltip/accessible name — keeps the "Settings" affordance (the gear icon
-			// signals it visually) without repeating it in the visible summary line.
-			Title(name+" · "+summary+" · "+uistate.T("household.settings")),
-			Attr("aria-label", name+" · "+summary+" · "+uistate.T("household.settings")), // C315: explicit SR name
-			OnClick(func() { uistate.OpenGlobalSettings() }),
-			ui.Icon(icon.Settings, css.Class(tw.ShrinkO, tw.W4, tw.H4, tw.TextDim)),
-			Span(css.Class("hh-text", tw.LeadingTight),
-				Span(css.Class(tw.FontDisplay, tw.FontMD, tw.FontMedium, tw.Block), name),
-				Span(css.Class(tw.TextXs, tw.TextFaint, tw.Block), summary),
-			),
-		)),
-		// The footer used to carry the household name, the member/currency summary,
-		// the privacy line, an About link and the version — four lines of text that
-		// never changed, permanently occupying the bottom of a rail whose menu had
-		// just grown a Pinned section and five folders. All of it moved onto the
-		// workspace control at the top, which is the thing that actually answers
-		// "which household am I in": the summary reads on the trigger, the rest is
-		// one click away inside its menu. What is left here is the collapse toggle,
-		// which is a control rather than a caption.
 	)
 }
 
@@ -1727,19 +1685,22 @@ func NotifyBell() uic.Node {
 		return nil
 	}, path)
 	const previewRows = 5
-	rows := make([]uic.Node, 0, previewRows)
-	for i, item := range needsYou {
-		if i == previewRows {
-			break
+	var rows []uic.Node
+	if open.Get() {
+		rows = make([]uic.Node, 0, previewRows)
+		for i, item := range needsYou {
+			if i == previewRows {
+				break
+			}
+			rows = append(rows, ui.FindingRow(ui.FindingRowProps{
+				Severity: notifyTraySeverity(item.Severity),
+				Title:    item.Title,
+				Detail:   item.Body,
+				Compact:  true,
+				TestID:   "notify-preview-row",
+				Class:    "notify-preview-row",
+			}))
 		}
-		rows = append(rows, ui.FindingRow(ui.FindingRowProps{
-			Severity: notifyTraySeverity(item.Severity),
-			Title:    item.Title,
-			Detail:   item.Body,
-			Compact:  true,
-			TestID:   "notify-preview-row",
-			Class:    "notify-preview-row",
-		}))
 	}
 	remaining := len(needsYou) - len(rows)
 	nav := router.UseNavigate()

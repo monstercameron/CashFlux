@@ -43,7 +43,7 @@ func Goals() ui.Node {
 			uistate.BumpDataRevision()
 		}
 		return nil
-	})
+	}, app)
 
 	rctx := widgetrender.RenderCtx{
 		App: app,

@@ -44,11 +44,17 @@ func UpdatedStamp(props updatedStampProps) uic.Node {
 		time.AfterFunc(0, func() { nav.Navigate(uistate.RoutePath("/activity")) })
 	})
 
+	recent := auditview.Feed.Recent(1)
+	hasRecent := len(recent) > 0
+
 	// A minute-ticker keeps the relative age honest while the app sits idle —
-	// without it "now" would read "now" an hour later. The tick state only
-	// changes the rendered label, never the data.
+	// without it "now" would read "now" an hour later. Only runs once at least
+	// one audit entry exists so empty/fresh sessions never wake on a timer.
 	tick := uic.UseState(0)
 	uic.UseEffect(func() func() {
+		if !hasRecent {
+			return nil
+		}
 		cb := js.FuncOf(func(js.Value, []js.Value) any {
 			tick.Set(tick.Get() + 1)
 			return nil
@@ -58,10 +64,9 @@ func UpdatedStamp(props updatedStampProps) uic.Node {
 			js.Global().Call("clearInterval", id)
 			cb.Release()
 		}
-	}, "updated-stamp-tick")
+	}, "updated-stamp-tick", hasRecent)
 
-	recent := auditview.Feed.Recent(1)
-	if len(recent) == 0 {
+	if !hasRecent {
 		return Fragment()
 	}
 	age := freshness.RelAge(recent[0].At, time.Now().UTC())

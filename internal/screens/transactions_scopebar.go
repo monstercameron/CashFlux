@@ -69,7 +69,7 @@ func txnDateScope(_ struct{}) ui.Node {
 				uistate.RequestPersist()
 			}
 		}
-	})
+	}, "txn-period:flush-on-unmount")
 	// Closing the picked day (clearing the range) returns the page to the calendar it came from.
 	ui.UseEffect(func() func() {
 		if drillAtom.Get() && f.From == "" && f.To == "" {

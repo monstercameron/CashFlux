@@ -1,3 +1,13 @@
+## 2026-12-03 — Page-by-page spam rerender audit and fixes
+
+- Audited all 42 routes live in the browser (`MutationObserver` + frame timing) and scanned all 161 `UseEffect` calls, `setInterval` timers, `ResizeObserver`s, and global `Shell` modal hosts.
+- Fixed the biggest cross-page redraw and rerender sources:
+  1. `web/chart.js`: `ResizeObserver.observe(el)` always fires once right after attaching, which was wiping (`el.innerHTML = ""`) and redrawing every D3 chart twice on mount (accounting for 1,300–2,855 post-mount SVG mutations on `/debt` and `/investments`). Now skips redraw when `clientWidth`/`clientHeight` match `__cfLastW`/`__cfLastH`.
+  2. `UseEffect` without deps (running every render): fixed `Segmented` (`internal/ui/controls.go`), `TransactionsScopeBar` unmount flush (`internal/screens/transactions_scopebar.go`, which was flushing debounce on every render), and `Goals` `SweepEndedGoalPauses` (`internal/screens/goals_widget.go`). Also replaced slice-literal deps (`[]any{...}`) with primitive keys in `inlineeditform.go`, `debt_coach.go`, and `networth_detail.go`, and added `internal/screenlint/useeffect_deps_test.go` to block future regressions.
+  3. Global `Shell` overhead on every data revision: `quickAddForm` (`internal/app/quickadd.go`) was copying all transactions/accounts and running `QuickPreview` even while closed; `HouseholdCard` (`internal/app/shell.go`) subscribed to `UseDataRevision` solely for a dead `If(false, ...)` block; `NotifyBell` built 5 `FindingRow` nodes even while closed; `SyncPulse` (30s) and `UpdatedStamp` (60s) ticked even when unconfigured/empty.
+  4. Screen-specific storms: merged duplicate 300ms `useAfterSettle` timers in `dashboard_hero.go`; made `datatable_virtual.go` scroll listener `{passive: true}` + rAF-coalesced + equality-guarded; replaced `widget_builder.go`'s permanent global 500ms `setInterval(flush, 500)` with on-demand retry only while `pending` is non-empty and coalesced its `MutationObserver` `reroute` rAF.
+- Re-verified live in the browser (`/transactions` and `/rules` idle mutations dropped to 0, `/investments` dropped from 2,855 → 8, `/budgets` 236 → 8) and passed `go test ./internal/screenlint ./internal/ui/... ./internal/app ./internal/screens` plus wasm build.
+
 ## 2026-12-03 — FlipPanel 3D entrance animation, `AppLockSetupHost`, and `.set-btn.save` contrast
 
 - Updated `flipPanel` (`internal/ui/flippanel.go`) to defer `shown.Set(true)` by one `requestAnimationFrame` (with `cancelAnimationFrame` cleanup and test-runtime fallback) so the browser paints the initial unflipped frame before transitioning `rotateY`, fixing the missing flip animation on Switch Profile and all other flip modals.

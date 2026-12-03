@@ -94,12 +94,12 @@ func heroFinancialSummary(p heroFinancialSummaryProps) ui.Node {
 	pr := uistate.UsePrefs().Get()
 	start, end := w.Range()
 	totals := usePeriodTotals(app, txns, start, end, rates, scopeSig)
-	// The hero sparkline is a trailing 6-month net-worth series over every transaction
-	// — heavy, and secondary to the net-worth figure itself. Defer it off the initial
-	// mount so the headline number + KPIs paint immediately; the sparkline + delta chip
-	// fill in after first paint (they already degrade gracefully when absent).
-	sparkReady := useAfterSettle("hero")
-	budgetReady := useAfterSettle("hero-budget")
+	// The hero sparkline and budget summary are secondary to the net-worth figure
+	// itself. Defer both behind one settle timer so the hero settles in a single
+	// re-render instead of firing two back-to-back timers.
+	heroReady := useAfterSettle("hero")
+	sparkReady := heroReady
+	budgetReady := heroReady
 	hasMonthlyBudgets := false
 	for _, b := range app.Budgets() {
 		if b.Period == domain.PeriodMonthly && !b.IsSaving() {

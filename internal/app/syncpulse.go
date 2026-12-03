@@ -109,12 +109,18 @@ func SyncPulse() uic.Node {
 	syncActivityCaptured = true
 	n := activity.Get()
 
+	st := loadSyncStatus()
+	tone, ok := syncPulseTone(st.State)
+
 	// Shared tick with SyncChip so both tooltips' "last synced" line ages correctly
-	// between sync events. Mount-scoped — the interval is torn down with the
-	// component, never left running.
+	// between sync events. Only runs while cloud sync is actually configured (ok)
+	// so local-only sessions never wake every 30s to re-render hidden indicators.
 	clock := state.UseAtom(syncClockAtomID, 0)
 	_ = clock.Get()
 	uic.UseEffect(func() func() {
+		if !ok {
+			return nil
+		}
 		tick := js.FuncOf(func(js.Value, []js.Value) any {
 			clock.Set(clock.Get() + 1)
 			return nil
@@ -124,7 +130,7 @@ func SyncPulse() uic.Node {
 			js.Global().Call("clearInterval", id)
 			tick.Release()
 		}
-	}, "sync-pulse-clock")
+	}, "sync-pulse-clock", ok)
 
 	flashing := uic.UseState(false)
 
@@ -154,8 +160,6 @@ func SyncPulse() uic.Node {
 		}
 	}, "sync-pulse-"+strconv.Itoa(n))
 
-	st := loadSyncStatus()
-	tone, ok := syncPulseTone(st.State)
 	if !ok {
 		// A persistent, hidden slot — NOT an empty Fragment. A component whose first
 		// render is an empty Fragment gets APPENDED to the container's end when it

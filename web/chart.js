@@ -43,6 +43,10 @@
             el.__cfChartResizeObserver = null;
             return;
           }
+          var nextW = el.clientWidth || 0;
+          var nextH = el.clientHeight || 0;
+          if (nextW <= 0 || nextH <= 0) return;
+          if (el.__cfLastW === nextW && el.__cfLastH === nextH) return;
           if (el.__cfChartSpecJSON) window.cashfluxRenderChart(el, el.__cfChartSpecJSON);
         });
       });
@@ -65,6 +69,8 @@
 
     var W = el.clientWidth || 320;
     var H = el.clientHeight || 160;
+    el.__cfLastW = el.clientWidth || 0;
+    el.__cfLastH = el.clientHeight || 0;
     var fg = cssVar("--text-faint", "#888890");
     var grid = cssVar("--border", "#2a2a2c");
     var defColor = cssVar("--accent", "#2e8b57");
@@ -296,6 +302,8 @@
       el.__cfChartResizeObserver = null;
     }
     el.__cfChartSpecJSON = "";
+    el.__cfLastW = 0;
+    el.__cfLastH = 0;
     el.innerHTML = "";
   };
 

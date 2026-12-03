@@ -289,7 +289,7 @@ func publishDebtHeaderOffset() {
 			win.Call("removeEventListener", "resize", cb)
 			cb.Release()
 		}
-	}, []any{"debt-planbar"})
+	}, "debt-planbar")
 }
 
 // --- debt-tuner: the interactive strategy tuner ---------------------------------
