@@ -9,7 +9,23 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
+	"github.com/monstercameron/GoWebComponents/v8/state"
 )
+
+var (
+	capturedReviewResRev    state.Atom[int]
+	reviewResRevCaptured    bool
+	reviewResolutionsSeqNum int
+)
+
+// UseReviewResolutionsVersion subscribes a component to changes in persisted
+// review snooze/dismiss resolutions so Review badge counts update immediately.
+func UseReviewResolutionsVersion() state.Atom[int] {
+	a := state.UseAtom("txn:reviewResolutionsRev", reviewResolutionsSeqNum)
+	capturedReviewResRev = a
+	reviewResRevCaptured = true
+	return a
+}
 
 // reviewResolutionsKey stores the user's snooze/dismiss decisions for the review
 // queue (C493). It lives in the PRESERVED settings KV alongside the correction
@@ -40,6 +56,10 @@ func SaveReviewResolutions(rs reviewqueue.Resolutions) {
 		return
 	}
 	SettingKVSet(reviewResolutionsKey, string(b))
+	reviewResolutionsSeqNum++
+	if reviewResRevCaptured {
+		capturedReviewResRev.Set(reviewResolutionsSeqNum)
+	}
 }
 
 // SnoozeReviewItem hides a transaction from the queue until `until`, durably —

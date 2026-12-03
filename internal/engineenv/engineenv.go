@@ -421,7 +421,13 @@ func computeAtoms(d Data) map[string]float64 {
 	// transactions — the shared input for the net-worth, liquid, revolving,
 	// per-account, per-debt, pool, health, and credit variables below, each of
 	// which used to re-scan the full ledger per account.
-	bals, balancesErr := ledger.Balances(d.Accounts, d.Transactions)
+	var bals map[string]money.Money
+	var balancesErr error
+	if !d.Now.IsZero() {
+		bals, balancesErr = ledger.BalancesThrough(d.Accounts, d.Transactions, d.Now)
+	} else {
+		bals, balancesErr = ledger.Balances(d.Accounts, d.Transactions)
+	}
 	if balancesErr != nil {
 		slog.Warn("engineenv: one or more account balances are unavailable", "err", balancesErr)
 	}

@@ -5,6 +5,8 @@
 package screens
 
 import (
+	"time"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -93,12 +95,13 @@ func dashResumeCard() ui.Node {
 	// The card reads several full-dataset signals (review queue, budget view);
 	// defer it off the first paint like the other data-heavy dashboard bands.
 	settled := useAfterSettle("resume")
+	reviewResRev := uistate.UseReviewResolutionsVersion().Get()
 	reviewCount := ui.UseMemo(func() int {
 		if app == nil || !settled {
 			return 0
 		}
-		return reviewqueue.Count(app.Transactions())
-	}, revKey(app), settled)
+		return len(reviewqueue.QueueOpen(app.Transactions(), uistate.LoadReviewResolutions(), time.Now()))
+	}, revKey(app), settled, reviewResRev)
 
 	if app == nil || dismissed.Get() || !settled {
 		return Fragment()

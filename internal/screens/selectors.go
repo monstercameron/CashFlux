@@ -55,14 +55,14 @@ func acctSig(accounts []domain.Account) string {
 // active-member filter) are added as extra deps so switching them recomputes too.
 
 func netWorthCacheKey(app *appstate.App, accounts []domain.Account, rates currency.Rates) string {
-	return revKey(app) + "|" + acctSig(accounts) + "|rates=" + fmt.Sprintf("%#v", rates)
+	return revKey(app) + "|" + acctSig(accounts) + "|day=" + time.Now().Format("2006-01-02") + "|rates=" + fmt.Sprintf("%#v", rates)
 }
 
 // netWorthSnapshot is the hook-free shared path for household comparisons and
 // notifications. Inputs must represent this app revision's immutable ledger.
 func netWorthSnapshot(app *appstate.App, accounts []domain.Account, txns []domain.Transaction, rates currency.Rates) networthview.Snapshot {
 	return memoByRev(netWorthCache, netWorthCacheKey(app, accounts, rates), func() networthview.Snapshot {
-		return networthview.Build(accounts, txns, rates)
+		return networthview.BuildAsOf(accounts, txns, rates, time.Now())
 	})
 }
 

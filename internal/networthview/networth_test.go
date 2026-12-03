@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -90,5 +91,27 @@ func TestNetWorthSnapshotPreservesIntentionalExclusions(t *testing.T) {
 	view := Build([]domain.Account{account("included", "USD", 100, false), excluded, archived}, nil, currency.Rates{Base: "USD"})
 	if !view.Complete() || view.Net.Amount != 100 || !reflect.DeepEqual(view.ExcludedByChoice, []string{"excluded"}) {
 		t.Fatalf("irrelevant malformed balances invalidated the stated total: %+v", view)
+	}
+}
+
+func TestBuildAsOfExcludesFutureDatedTransactions(t *testing.T) {
+	today := time.Date(2026, 12, 2, 14, 0, 0, 0, time.UTC)
+	accts := []domain.Account{
+		account("chk", "USD", 1000_00, false),
+		account("card", "USD", -200_00, true),
+	}
+	txns := []domain.Transaction{
+		{ID: "t1", AccountID: "chk", Date: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC), Amount: money.New(-50_00, "USD")},
+		{ID: "t2", AccountID: "chk", Date: time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), Amount: money.New(-420_00, "USD")},
+		{ID: "t3", AccountID: "card", Date: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC), Amount: money.New(-1850_00, "USD")},
+	}
+	snap := BuildAsOf(accts, txns, currency.Rates{Base: "USD"}, today)
+	if !snap.Complete() {
+		t.Fatalf("expected complete snapshot, got %+v", snap)
+	}
+	// Assets = 1000 - 50 = 950; Liabilities = 200; Net = 750.
+	if snap.Assets.Amount != 950_00 || snap.Liabilities.Amount != 200_00 || snap.Net.Amount != 750_00 {
+		t.Fatalf("got assets=%d liab=%d net=%d; want 95000 / 20000 / 75000",
+			snap.Assets.Amount, snap.Liabilities.Amount, snap.Net.Amount)
 	}
 }

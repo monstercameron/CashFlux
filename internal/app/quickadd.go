@@ -93,7 +93,7 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 		AccountID: view.AccountID, Date: view.Date, DraftID: draftID, Invalid: func(field string) { attempted.Set(true); focus.Set(field) }})
 	fields := quickAddFieldsProps{Draft: draft.Get(), View: view, Source: source, Change: draft.Update, Focus: focus.Set,
 		Close: closePanel, Transfer: func() { transferOpen.Set(true) }, CategoryOpen: categoryOpen.Get(), SetCategoryOpen: categoryOpen.Set, App: props.App}
-	footer := uic.CreateElement(quickAddFooter, quickAddFooterProps{Saving: saving, Close: closePanel,
+	footer := uic.CreateElement(quickAddFooter, quickAddFooterProps{Saving: saving, Close: guardedClosePanel,
 		Save: func() { save(closePanel) }, Another: func() { save(reset) }})
 	if !props.Open {
 		return Fragment()

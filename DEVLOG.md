@@ -1,3 +1,9 @@
+## 2026-12-02 — Manual browser QA follow-up fixes (#57, #62, #74)
+
+- #62 follow-up: Manual testing caught a $2,544.50 mismatch between Accounts (`$145,823.72`) and Dashboard (`$143,279.22`) because `netWorthSnapshot` and `engineenv` still summed future-dated transactions. Added `networthview.BuildAsOf` (with unit test), keyed `netWorthCacheKey` by calendar day, and switched `engineenv` to `ledger.BalancesThrough` when `d.Now` is set. Dashboard Assets (`$385,344.90`) − Liabilities (`$239,521.18`) now equals Net Worth (`$145,823.72`) identically across Dashboard and Accounts.
+- #57 follow-up: Snoozing review items decremented the Review modal queue but left the Transactions `"Review"` badge and Dashboard resume card at the raw `reviewqueue.Count`. Added `uistate.UseReviewResolutionsVersion()` and wired both call sites to `reviewqueue.QueueOpen`.
+- #74 follow-up: Wired `quickAddFooter`'s Cancel button through `guardedClosePanel` so unsaved quick-add entries prompt before discarding on Cancel as well as Close.
+
 ## 2026-12-02 — Prune resolved screenlint hook-order baseline entries
 
 - Removed `screens/contradictions.go:contradictionStrip` and `screens/duplicates.go:dupeRow` from `internal/screenlint/testdata/hook_baseline.txt` after converting both to hook-safe `MapKeyed` row components. Full `go test ./...` passes cleanly.

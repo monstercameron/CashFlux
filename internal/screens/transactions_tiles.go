@@ -65,12 +65,14 @@ type txnToolbarSummary struct {
 // across those remounts, but never across datasets or actual content edits.
 var txnToolbarLedgerCache = newViewCache[txnToolbarSummary](1)
 
-func txnToolbarLedgerSummary(app *appstate.App, indexes txnToolbarIndexes) txnToolbarSummary {
-	key := strconv.FormatUint(app.InstanceID(), 10) + ":" + strconv.FormatUint(app.ContentRev(), 10)
+func txnToolbarLedgerSummary(app *appstate.App, indexes txnToolbarIndexes, reviewResRev int) txnToolbarSummary {
+	now := time.Now()
+	key := strconv.FormatUint(app.InstanceID(), 10) + ":" + strconv.FormatUint(app.ContentRev(), 10) + ":r" + strconv.Itoa(reviewResRev) + ":" + now.Format("2006-01-02")
 	return txnToolbarLedgerCache.GetOrCompute(key, func() txnToolbarSummary {
 		defer txnPerfStart("ledger-summary")()
 		rows := app.Transactions()
-		return txnToolbarSummary{review: reviewqueue.Count(rows), duplicates: dedupe.Count(dedupe.FindDuplicates(rows)), suspects: len(txnclassify.Suspects(rows, func(id string) string { return indexes.categoryNames[id] }))}
+		openReview := len(reviewqueue.QueueOpen(rows, uistate.LoadReviewResolutions(), now))
+		return txnToolbarSummary{review: openReview, duplicates: dedupe.Count(dedupe.FindDuplicates(rows)), suspects: len(txnclassify.Suspects(rows, func(id string) string { return indexes.categoryNames[id] }))}
 	})
 }
 
@@ -588,7 +590,8 @@ func txnToolbarWidget(props txnToolbarProps) ui.Node {
 	indexes := ui.UseMemo(func() txnToolbarIndexes {
 		return buildTxnToolbarIndexes(app.Accounts(), app.Categories(), app.Members(), app.Transactions())
 	}, app, app.ContentRev())
-	ledger := txnToolbarLedgerSummary(app, indexes)
+	reviewResRev := uistate.UseReviewResolutionsVersion().Get()
+	ledger := txnToolbarLedgerSummary(app, indexes, reviewResRev)
 	scope := txntoolbar.SummaryScope(filter)
 	month := dateutil.MonthStart(time.Now())
 	derived := ui.UseMemo(func() txntoolbar.Derived {

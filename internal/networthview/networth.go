@@ -5,6 +5,8 @@
 package networthview
 
 import (
+	"time"
+
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -25,6 +27,22 @@ type Snapshot struct {
 func Build(accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates) Snapshot {
 	result, err := ledger.NetWorthExplained(accounts, transactions, rates)
 	return snapshot(result, err)
+}
+
+// BuildAsOf computes net worth using only transactions dated on or before asOf
+// (calendar day), matching the present-day balance view on Accounts (#62).
+func BuildAsOf(accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, asOf time.Time) Snapshot {
+	eligible := make([]domain.Account, 0, len(accounts))
+	for _, a := range accounts {
+		if !a.Archived && !a.ExcludeFromNetWorth {
+			eligible = append(eligible, a)
+		}
+	}
+	balances, err := ledger.BalancesThrough(eligible, transactions, asOf)
+	if err != nil {
+		return Snapshot{Err: err}
+	}
+	return FromBalances(accounts, balances, rates)
 }
 
 // FromBalances reuses an existing exact account-balance index. It does not fold

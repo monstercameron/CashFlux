@@ -21,14 +21,14 @@ func TestTxnToolbarLedgerCacheTracksContentAndDataset(t *testing.T) {
 			builds++
 		}
 	}
-	initial := txnToolbarLedgerSummary(first, indexes)
+	initial := txnToolbarLedgerSummary(first, indexes, 0)
 	if initial.duplicates == 0 {
 		t.Fatal("fixture must contain duplicates")
 	}
 	if err := first.SetKV("cashflux:tx-filter", `{"periodPreset":"last-month"}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := txnToolbarLedgerSummary(first, indexes); got.duplicates != initial.duplicates || builds != 1 {
+	if got := txnToolbarLedgerSummary(first, indexes, 0); got.duplicates != initial.duplicates || builds != 1 {
 		t.Fatalf("filter change should reuse ledger summary: got %+v, builds %d", got, builds)
 	}
 	row := first.Transactions()[0]
@@ -36,10 +36,10 @@ func TestTxnToolbarLedgerCacheTracksContentAndDataset(t *testing.T) {
 	if err := first.PutTransaction(row); err != nil {
 		t.Fatal(err)
 	}
-	if got := txnToolbarLedgerSummary(first, indexes); got.duplicates != 0 || builds != 2 {
+	if got := txnToolbarLedgerSummary(first, indexes, 0); got.duplicates != 0 || builds != 2 {
 		t.Fatalf("content edit must refresh duplicate count: got %+v, builds %d", got, builds)
 	}
-	if got := txnToolbarLedgerSummary(second, indexes); got.duplicates == 0 || builds != 3 {
+	if got := txnToolbarLedgerSummary(second, indexes, 0); got.duplicates == 0 || builds != 3 {
 		t.Fatalf("another dataset must not reuse the first summary: got %+v, builds %d", got, builds)
 	}
 }
