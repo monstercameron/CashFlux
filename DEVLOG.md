@@ -1,3 +1,8 @@
+## 2026-12-03 — Preserve `#cf-applock-setup` and `#cf-al-ok` IDs on `AppLockSetupHost`
+
+- CI E2E deploy gate (`e2e/regression/incomebasis.spec.mjs`) caught that migrating passcode setup to `FlipPanel` kept `data-testid="cf-al-ok"` but dropped `id="cf-al-ok"` on the submit button and `id="cf-applock-setup"` on the setup wrapper.
+- Added `SaveID` to `ui.FlipPanelProps` (`internal/ui/flippanel.go`), passed `SaveID: "cf-al-ok"`, and wrapped the setup form in `Div(ID("cf-applock-setup"), ...)` in `internal/app/applocksetup.go`.
+
 ## 2026-12-03 — Page-by-page spam rerender audit and fixes
 
 - Audited all 42 routes live in the browser (`MutationObserver` + frame timing) and scanned all 161 `UseEffect` calls, `setInterval` timers, `ResizeObserver`s, and global `Shell` modal hosts.

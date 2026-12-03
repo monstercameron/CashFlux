@@ -102,10 +102,11 @@ func AppLockSetupHost() uic.Node {
 		Height:       "510px",
 		FormID:       appLockSetupFormID,
 		SaveLabel:    uistate.T("applock.enable"),
+		SaveID:       "cf-al-ok",
 		SaveTestID:   "cf-al-ok",
 		CancelTestID: "cf-al-cancel",
 		OnClose:      resetAndClose,
-		Back: Form(ID(appLockSetupFormID), css.Class(tw.Flex, tw.FlexCol, tw.Gap3), OnSubmit(onSubmit),
+		Back: Div(ID("cf-applock-setup"), Form(ID(appLockSetupFormID), css.Class(tw.Flex, tw.FlexCol, tw.Gap3), OnSubmit(onSubmit),
 			uiw.FormFieldTight(uistate.T("applock.passcode"), uiw.TextInput(uiw.TextFieldProps{
 				ID:          "cf-al-pass",
 				InputType:   "password",
@@ -139,6 +140,6 @@ func AppLockSetupHost() uic.Node {
 				OnInput:     func(v string) { hint.Set(v); errMsg.Set("") },
 			})),
 			If(errMsg.Get() != "", P(ID("cf-al-err"), css.Class("err"), Attr("role", "alert"), errMsg.Get())),
-		),
+		)),
 	})
 }

@@ -66,6 +66,7 @@ type FlipPanelProps struct {
 	// end-to-end tests look for, such as "rec-save" and "rec-cancel". Save defaults to
 	// "flip-save", and Cancel has no default id.
 	SaveTestID   string
+	SaveID       string
 	CancelTestID string
 	// OnSave is called when Save is pressed, and then the panel closes. A FormID footer
 	// does not call it.
@@ -246,6 +247,9 @@ func flipPanel(props FlipPanelProps) uic.Node {
 		// Save is a native submit for the body form. The form does the work in OnSubmit and
 		// closes the panel through OnDone, so the panel does not close here.
 		saveArgs := []any{css.Class("set-btn save"), Type("submit"), Attr("form", props.FormID), Attr("data-testid", saveTestID), saveLabel}
+		if props.SaveID != "" {
+			saveArgs = append(saveArgs, ID(props.SaveID))
+		}
 		if props.SaveDisabled {
 			saveArgs = append(saveArgs, Attr("disabled", ""), Attr("aria-disabled", "true"))
 		}
@@ -256,6 +260,9 @@ func flipPanel(props FlipPanelProps) uic.Node {
 		)
 	default:
 		saveArgs := []any{css.Class("set-btn save"), Type("button"), Attr("data-testid", saveTestID), saveClick, saveLabel}
+		if props.SaveID != "" {
+			saveArgs = append(saveArgs, ID(props.SaveID))
+		}
 		if props.SaveDisabled {
 			saveArgs = append(saveArgs, Attr("disabled", ""), Attr("aria-disabled", "true"))
 		}
