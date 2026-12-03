@@ -1,3 +1,7 @@
+## 2026-12-03 — Prepare v1.19.158 release
+
+- Bumped `internal/version/version.go` to `1.19.158` for the GitHub Pages update and production release (`v1.19.158` tag → `release.yml` GHCR image + droplet deploy hook).
+
 ## 2026-12-03 — Polish unlock screen and pre-logged-in screens
 
 - Audited `#cf-applock-gate` (`internal/app/applockgate.go`), `HostedAuthGate` / `hostedDataHydrationGate` (`internal/app/hostedgate.go`, `internal/app/hostedhydrate.go`), `PasswordAuthCard` (`internal/app/authcards.go`), and `PendingDeviceCard` (`internal/app/pendingdevicecard.go`) for spam rerenders, contrast, and UX.
