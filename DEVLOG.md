@@ -1,3 +1,8 @@
+## 2026-12-03 — Fix WCAG AA button contrast on primary buttons, modal footers, and hero links
+
+- Live DOM contrast audit caught `.modal-foot .btn-primary` rendering `var(--accent)` on `var(--accent-dim)` (1.95:1), `.btn-primary` in `rules_v5type.go` and `applockgate.go`/`webauthnlock.go` rendering dark ink (`#102318`/`#052e13`) on `#2e8b57` (3.17:1–3.26:1), and `.home-hero-budget-link` using raw `var(--accent)` on light surface (3.93:1).
+- Unified `.btn-primary`, `.modal-foot .btn-primary`, `.btn.btn-primary:hover`, `.brand-mark`, and lock-setup primary buttons onto `#ffffff` ink over `color-mix(in srgb, var(--accent) 72%, #000 28%)` (>=6.9:1 WCAG AAA) and switched `.home-hero-budget-link` to `var(--accent-ink, var(--accent))` (>=5.2:1).
+
 ## 2026-12-03 — Always show quick app-lock button on the top nav bar
 
 - Updated `LockToggle()` in `internal/app/shell.go` so the lock icon (`[data-testid="topbar-lock-btn"]`) is always visible on the top navigation bar instead of `display:none` when no passcode is set.

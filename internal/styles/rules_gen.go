@@ -1002,8 +1002,8 @@ func registerGenerated() {
 		placeItems("center"),
 		width("1.6rem"),
 		height("1.6rem"),
-		background("var(--accent)"),
-		color("#052e13"),
+		background("color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		color("#ffffff"),
 		borderRadius("var(--radius-lg)"),
 		fontWeight("var(--font-weight-semibold)"),
 	)
@@ -2959,13 +2959,15 @@ func registerGenerated() {
 		borderColor("var(--control-border)"),
 	)
 	rule(".modal-foot .btn-primary, .modal-sticky-foot .btn-primary",
-		background("var(--accent-dim)"),
-		border("1px solid var(--accent)"),
-		color("var(--accent)"),
+		background("color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		border("1px solid color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		color("#ffffff"),
 		fontWeight("var(--font-weight-semibold)"),
 	)
 	rule(".modal-foot .btn-primary:hover, .modal-sticky-foot .btn-primary:hover",
-		background("color-mix(in srgb, var(--accent-dim) 80%, var(--accent) 20%)"),
+		background("color-mix(in srgb, var(--accent) 62%, #000 38%)"),
+		borderColor("color-mix(in srgb, var(--accent) 62%, #000 38%)"),
+		color("#ffffff"),
 	)
 	rule(".modal-foot .btn-del, .modal-sticky-foot .btn-del",
 		background("transparent"),

@@ -662,9 +662,9 @@ func registerUIComponents() {
 	// Ensure primary ActionButtons keep their themed accent surface on hover
 	// instead of falling back to .btn:hover's neutral surface with dark ink.
 	rule(".btn.btn-primary:hover",
-		background("color-mix(in srgb, var(--accent) 88%, var(--text))"),
-		borderColor("var(--accent)"),
-		color("var(--primary-button-ink, #ffffff)"),
+		background("color-mix(in srgb, var(--accent) 62%, #000 38%)"),
+		borderColor("color-mix(in srgb, var(--accent) 62%, #000 38%)"),
+		color("#ffffff"),
 	)
 	// Native radios, checkboxes, and range sliders inherit the active theme accent.
 	rule("input[type=\"radio\"], input[type=\"checkbox\"], input[type=\"range\"]",

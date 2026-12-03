@@ -323,7 +323,7 @@ func wirePasskeyMgrButtons(doc js.Value, registered, available bool) {
 	registerBtn := doc.Call("createElement", "button")
 	registerBtn.Set("type", "button")
 	registerBtn.Set("textContent", uistate.T("webauthn.registerBtn"))
-	registerBtn.Get("style").Set("cssText", "padding:var(--space-3) var(--space-3);min-height:44px;border-radius:var(--radius-md);border:0;background:var(--accent,#2e8b57);color:#052e13;font-weight:var(--font-weight-semibold);cursor:pointer;font-size:var(--font-size-md);")
+	registerBtn.Get("style").Set("cssText", "padding:var(--space-3) var(--space-3);min-height:44px;border-radius:var(--radius-md);border:0;background:color-mix(in srgb, var(--accent,#2e8b57) 72%, #000 28%);color:#ffffff;font-weight:var(--font-weight-semibold);cursor:pointer;font-size:var(--font-size-md);")
 	actionsEl.Call("appendChild", registerBtn)
 
 	registerCb := js.FuncOf(func(js.Value, []js.Value) any {

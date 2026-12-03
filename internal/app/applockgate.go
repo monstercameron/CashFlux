@@ -375,7 +375,7 @@ func buildAppLockSetup(doc js.Value) {
 			`<div id="cf-al-err" style="color:var(--danger,#d8716f);font-size:var(--font-size-sm);min-height:1em;"></div>`+
 			`<div style="display:flex;gap:var(--space-2);justify-content:flex-end;">`+
 			`<button id="cf-al-cancel" type="button" style="padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);border:1px solid var(--border,#2a2a2c);background:transparent;color:inherit;cursor:pointer;">`+escT("action.cancel")+`</button>`+
-			`<button id="cf-al-ok" type="button" style="padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);border:0;background:var(--accent,#2e8b57);color:#052e13;font-weight:var(--font-weight-semibold);cursor:pointer;">`+escT("applock.enable")+`</button>`+
+			`<button id="cf-al-ok" type="button" style="padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);border:0;background:color-mix(in srgb, var(--accent,#2e8b57) 72%, #000 28%);color:#ffffff;font-weight:var(--font-weight-semibold);cursor:pointer;">`+escT("applock.enable")+`</button>`+
 			`</div>`)
 	ov.Call("appendChild", card)
 	doc.Get("body").Call("appendChild", ov)

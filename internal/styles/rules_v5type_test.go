@@ -56,7 +56,7 @@ func TestV5TypePrimaryButtonIsFlatAccent(t *testing.T) {
 	resetSheet()
 	registerV5Type()
 	css := Build()
-	if !strings.Contains(css, ".btn-primary{background:var(--accent);border-color:var(--accent);color:var(--primary-button-ink);box-shadow:none;}") {
+	if !strings.Contains(css, ".btn-primary{background:color-mix(in srgb, var(--accent) 72%, #000 28%);border-color:color-mix(in srgb, var(--accent) 72%, #000 28%);color:#ffffff;box-shadow:none;}") {
 		t.Fatalf("primary button should use a flat accent fill and contrast-aware ink; got %s", css)
 	}
 }

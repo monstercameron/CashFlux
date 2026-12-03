@@ -92,9 +92,9 @@ func registerV5Type() {
 		fontSize("var(--font-size-xs)"),
 	)
 	rule(".btn-primary",
-		background("var(--accent)"),
-		borderColor("var(--accent)"),
-		color("var(--primary-button-ink)"),
+		background("color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		borderColor("color-mix(in srgb, var(--accent) 72%, #000 28%)"),
+		color("#ffffff"),
 		boxShadow("none"),
 	)
 }

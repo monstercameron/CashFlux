@@ -118,7 +118,7 @@ func registerDashboardReadability() {
 	rule(".home-hero-budget-limits-head", marginBottom("var(--space-2)"))
 	rule(".home-hero-budget-link",
 		border("0"), padding("0"), background("transparent"),
-		fontSize("var(--font-size-sm)"), color("var(--accent)"),
+		fontSize("var(--font-size-sm)"), color("var(--accent-ink, var(--accent))"),
 		cursor("pointer"), whiteSpace("nowrap"),
 	)
 	rule(".home-hero-budget-link:hover",
