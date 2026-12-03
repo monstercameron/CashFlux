@@ -964,7 +964,7 @@ func txnToolbarCount(props txnToolbarRenderProps) ui.Node {
 		Shown: len(props.Shown), Total: len(props.App.Transactions()), Range: txnPageRange(props.Filter.Page, props.Filter.PageSize, len(props.Shown)), Revision: props.App.Rev(),
 		CategoryTotals: txnCategoriesForView(view, props.Indexes.categoryNames), Net: money.New(view.Net, props.Base), Lens: lensName,
 		Unconverted: view.Unconverted, ConversionIssues: props.Derived.Issues, Excluded: view.Excluded,
-		Moved: money.New(view.Transferred, props.Base), MovedRows: view.MovedRows, UnpairedRows: view.UnpairedRows, Spent: money.New(view.Spent, props.Base), Income: money.New(view.Income, props.Base), CashflowProvided: true, FactsProvidedByTable: viewMode.Get() != uistate.TxnViewCalendar,
+		Moved: money.New(view.Transferred, props.Base), MovedRows: view.MovedRows, UnpairedRows: view.UnpairedRows, Spent: money.New(view.Spent, props.Base), FullSpent: money.New(view.FullSpent, props.Base), Income: money.New(view.Income, props.Base), CashflowProvided: true, FactsProvidedByTable: viewMode.Get() != uistate.TxnViewCalendar,
 	})
 }
 

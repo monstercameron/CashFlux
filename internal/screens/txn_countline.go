@@ -47,6 +47,8 @@ type txnCountLineProps struct {
 	UnpairedRows int
 	// Spent and Income summarize the same filtered rows as Shown and Net.
 	Spent, Income money.Money
+	// FullSpent holds the whole-transaction total when split scoping narrowed Spent.
+	FullSpent money.Money
 	// CashflowProvided remains for callers compiled against the prior props shape.
 	CashflowProvided bool
 	// Revision identifies the app snapshot used to calculate the summary.
@@ -134,6 +136,9 @@ func txnCountLineComponent(props txnCountLineProps) ui.Node {
 	}, 0)
 	categoryFiltered := txntoolbar.CategoryFiltered(filter)
 	spentSub := uistate.T("txnRedesign.kpiSpentHint")
+	if props.FullSpent.Amount > 0 && props.FullSpent.Amount != spent.Amount {
+		spentSub = uistate.T("txnRedesign.kpiSpentSplitFull", fmtMoney(txnCountWithCurrency(props.FullSpent, base)))
+	}
 	figures := []ui.Node{txnCountFigure("spent", uistate.T("tc3w13.spent"), fmtMoney(spent), spentSub, true, filter.Flow == "out", true, onSpent)}
 	if !categoryFiltered && !filter.Uncategorized {
 		netSub := txnHeroNetSubtitle(hero)
@@ -316,7 +321,11 @@ func txnCategoryBreakdownComponent(props txnCategoryBreakdownProps) ui.Node {
 		}
 		popover = Div(css.Class("txn-category-popover"), Attr("id", popoverID), Attr("role", "dialog"), Attr("aria-label", uistate.T("tv8c.categoryList")), Attr("data-testid", "txn-category-popover"), allItems)
 	}
-	return Div(css.Class(breakdownClass), Span(css.Class("txn-category-caption"), uistate.T("v5sum.byCategory")), Div(css.Class("txn-category-bar"), Attr("role", "group"), Attr("aria-label", uistate.T("uxt1.categoryBreakdown")), segments), Div(css.Class("txn-category-list"), items), popover, Div(css.Class("sr-only", "txn-category-accessible-list"), Attr("role", "list"), accessibleItems))
+	captionKey := "v5sum.byCategory"
+	if props.Selected != "" {
+		captionKey = "v5sum.byCategoryAllInPeriod"
+	}
+	return Div(css.Class(breakdownClass), Span(css.Class("txn-category-caption"), uistate.T(captionKey)), Div(css.Class("txn-category-bar"), Attr("role", "group"), Attr("aria-label", uistate.T("uxt1.categoryBreakdown")), segments), Div(css.Class("txn-category-list"), items), popover, Div(css.Class("sr-only", "txn-category-accessible-list"), Attr("role", "list"), accessibleItems))
 }
 
 func txnCategoryPopoverItem(props txnCategorySegmentProps) ui.Node {

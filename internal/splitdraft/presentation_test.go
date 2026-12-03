@@ -158,3 +158,23 @@ func TestCellSummary(t *testing.T) {
 		})
 	}
 }
+
+func TestCellSummaryNamed(t *testing.T) {
+	tx := domain.Transaction{
+		Splits: []domain.CategorySplit{
+			{CategoryID: "dining", MemberID: "marcus", Amount: money.New(-3333, "USD")},
+			{CategoryID: "groceries", Amount: money.New(-6667, "USD")},
+			{CategoryID: "", Amount: money.New(-500, "USD")},
+		},
+	}
+	cats := map[string]string{"dining": "Dining", "groceries": "Groceries"}
+	members := map[string]string{"marcus": "Marcus Hartley"}
+	count, tooltip := splitdraft.CellSummaryNamed(tx, cats, members, "Uncategorized", func(name string) string { return "for " + name })
+	if count != 3 {
+		t.Fatalf("count = %d, want 3", count)
+	}
+	want := "Dining (for Marcus Hartley) ($33.33), Groceries ($66.67), Uncategorized ($5.00)"
+	if tooltip != want {
+		t.Fatalf("tooltip = %q, want %q", tooltip, want)
+	}
+}

@@ -1213,6 +1213,10 @@ func txnFrameRow(props *txnFrameRowProps) ui.Node {
 	pickerOpen := ui.UseState(false)
 	useTxnRowFlash(props.ID, props.FlashKey)
 	choose := func(ui.Event) {
+		if props.HasSplits && props.OnOpenSplit != nil {
+			props.OnOpenSplit(props.ID)
+			return
+		}
 		if props.OnChooseCategory != nil {
 			props.OnChooseCategory(props.ID)
 			return
@@ -1312,12 +1316,17 @@ func txnRowDescriptionCell(props txnFrameRowCellsProps) ui.Node {
 					If(r.Cleared, ui.CreateElement(txnMark, txnMarkProps{TestID: "txn-cleared", Label: uistate.T("uxt5.cleared"), Content: txnRowClearedGlyph(), Detail: uistate.T("txnmark.clearedDetail"), CTA: uistate.T("txnmark.clearedCTA"), OnCTA: txnMarkClearedFilter(setFilter)})),
 					If(r.HasNote, ui.CreateElement(txnRowNote, txnRowNoteProps{Note: r.Note, OnEdit: func() { r.OnOpen(r.ID) }})),
 					If(props.SaveStatus != "", Span(ClassStr("muted"), Attr("role", "status"), props.SaveStatus)),
-					If(r.InfoText != "", ui.CreateElement(txnRowInfo, txnRowInfoProps{Text: r.InfoText, HasReceipt: r.Receipts > 0, HasFollowUps: r.FollowUpTotal > 0, FollowUps: r.FollowUps,
+					If(r.InfoText != "", ui.CreateElement(txnRowInfo, txnRowInfoProps{Text: r.InfoText, HasReceipt: r.Receipts > 0, HasFollowUps: r.FollowUpTotal > 0, HasSplits: r.HasSplits, FollowUps: r.FollowUps,
 						OnReceipt: func() {
 							if r.OnViewReceipt != nil {
 								r.OnViewReceipt(r.Attachment)
 							}
-						}, OnFollowUps: r.OnOpenFollowUps}))),
+						}, OnFollowUps: r.OnOpenFollowUps,
+						OnEditSplit: func() {
+							if r.OnOpenSplit != nil {
+								r.OnOpenSplit(r.ID)
+							}
+						}}))),
 			),
 		),
 	)
@@ -1439,8 +1448,25 @@ func applyTxnManualCategory(txnID, categoryID string) {
 	if !ok || txn.IsTransfer() {
 		return
 	}
-	confirmed := txnreview.Confirm(txn, categoryID)
-	_ = commitUndoable(uistate.T("r10w.categoryFiled", catname.LabelByID(app.Categories(), categoryID)), []string{txnID}, func() error { return app.PutTransactionsAtomic([]domain.Transaction{confirmed}) })
+	catLabel := catname.LabelByID(app.Categories(), categoryID)
+	commit := func() {
+		confirmed := txnreview.Confirm(txn, categoryID)
+		_ = commitUndoable(uistate.T("r10w.categoryFiled", catLabel), []string{txnID}, func() error { return app.PutTransactionsAtomic([]domain.Transaction{confirmed}) })
+	}
+	if txn.HasSplits() {
+		uistate.ConfirmModalLabeled(
+			uistate.T("splitEditor.replaceConfirm", len(txn.Splits), catLabel),
+			uistate.T("splitEditor.replaceAction"),
+			true,
+			func(ok bool) {
+				if ok {
+					commit()
+				}
+			},
+		)
+		return
+	}
+	commit()
 }
 
 func txnDeletePrompt(app *appstate.App, txn domain.Transaction) string {

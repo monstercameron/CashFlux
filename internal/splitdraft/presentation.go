@@ -162,6 +162,52 @@ func CellSummary(tx domain.Transaction) (count int, tooltip string) {
 	return len(ids), strings.Join(amounts, ", ")
 }
 
+// CellSummaryNamed counts distinct categories and formats each split line with
+// its category name, optional per-line owner, and amount in its own currency.
+func CellSummaryNamed(tx domain.Transaction, categories, members map[string]string, uncategorized string, ownerFormat func(string) string) (count int, tooltip string) {
+	if !tx.HasSplits() {
+		return 0, ""
+	}
+	ids := make(map[string]struct{}, len(tx.Splits))
+	parts := make([]string, 0, len(tx.Splits))
+	for _, line := range tx.Splits {
+		ids[line.CategoryID] = struct{}{}
+		catName := strings.TrimSpace(categories[line.CategoryID])
+		if catName == "" {
+			catName = uncategorized
+		}
+		amt := accounting(line.Amount.Amount, line.Amount.Currency)
+		owner := ""
+		if line.MemberID != "" {
+			name := strings.TrimSpace(members[line.MemberID])
+			if name == "" {
+				name = line.MemberID
+			}
+			if ownerFormat != nil {
+				owner = ownerFormat(name)
+			} else {
+				owner = name
+			}
+		}
+		var b strings.Builder
+		if catName != "" {
+			b.WriteString(catName)
+			if owner != "" {
+				b.WriteString(" (")
+				b.WriteString(owner)
+				b.WriteString(")")
+			}
+			b.WriteString(" ")
+		} else if owner != "" {
+			b.WriteString(owner)
+			b.WriteString(" ")
+		}
+		b.WriteString(amt)
+		parts = append(parts, b.String())
+	}
+	return len(ids), strings.Join(parts, ", ")
+}
+
 // AmountKey selects the amount input's untranslated label.
 func AmountKey(percent bool) string {
 	if percent {

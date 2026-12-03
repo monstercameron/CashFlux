@@ -13,6 +13,7 @@ var txnRedesignKeys = Catalog{
 	"txnRedesign.pillNeutral":        "Ledger overview",
 	"txnRedesign.kpiSpent":           "Spent",
 	"txnRedesign.kpiSpentHint":       "Click to filter spending",
+	"txnRedesign.kpiSpentSplitFull":  "From %s across split transactions",
 	"txnRedesign.kpiIncome":          "Income",
 	"txnRedesign.kpiIncomeHint":      "Click to filter income",
 	"txnRedesign.kpiNet":             "Net cash flow",

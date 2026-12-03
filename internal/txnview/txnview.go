@@ -28,11 +28,20 @@ type CategoryTotal struct {
 // View contains figures and pairing facts derived from one visible row set.
 type View struct {
 	Spent, Income, Net, Transferred int64
+	FullSpent, FullIncome           int64
 	Count, Unconverted, Excluded    int
 	MovedRows, UnpairedRows         int
 	CountedTransfers                []bool
 	Categories                      []CategoryTotal
 	UnconvertedByCurrency           map[string]int
+}
+
+// SplitScope constrains which split lines contribute to headline totals and
+// category totals when category or member filters are active. Nil matchers
+// include all split lines.
+type SplitScope struct {
+	CategoryMatch func(categoryID string) bool
+	MemberMatch   func(txn domain.Transaction, line domain.CategorySplit) bool
 }
 
 // Summarize derives totals, category amounts, and transfer pairing facts once.
@@ -52,6 +61,12 @@ func SummarizeWithCategories(rows, categoryRows []domain.Transaction, rates curr
 // SummarizeWithAccounts derives cashflow and category spend while honoring each
 // account's fixed booking sign convention for transfer pairing.
 func SummarizeWithAccounts(rows, categoryRows []domain.Transaction, accounts []domain.Account, rates currency.Rates, base string) (View, error) {
+	return SummarizeWithScope(rows, categoryRows, accounts, SplitScope{}, rates, base)
+}
+
+// SummarizeWithScope derives cashflow and category spend while scoping split
+// lines to active category/member filters and preserving full transaction totals.
+func SummarizeWithScope(rows, categoryRows []domain.Transaction, accounts []domain.Account, scope SplitScope, rates currency.Rates, base string) (View, error) {
 	view := View{Count: len(rows), CountedTransfers: make([]bool, len(rows)), UnconvertedByCurrency: make(map[string]int)}
 	pairRates := rates
 	if strings.TrimSpace(base) != "" {
@@ -75,6 +90,7 @@ func SummarizeWithAccounts(rows, categoryRows []domain.Transaction, accounts []d
 			view.CountedTransfers[origIdx] = true
 		}
 	}
+	scopedSplits := scope.CategoryMatch != nil || scope.MemberMatch != nil
 	for i, row := range rows {
 		if row.ExcludeFromReports {
 			view.Excluded++
@@ -108,6 +124,56 @@ func SummarizeWithAccounts(rows, categoryRows []domain.Transaction, accounts []d
 			continue
 		}
 		if converted.Amount < 0 {
+			fullAmt, negErr := money.Neg(converted.Amount)
+			if negErr != nil {
+				return View{}, fmt.Errorf("expense %q magnitude: %w", row.ID, negErr)
+			}
+			view.FullSpent, err = money.Add(view.FullSpent, fullAmt)
+			if err != nil {
+				return View{}, fmt.Errorf("sum full expense %q: %w", row.ID, err)
+			}
+		} else {
+			view.FullIncome, err = money.Add(view.FullIncome, converted.Amount)
+			if err != nil {
+				return View{}, fmt.Errorf("sum full income %q: %w", row.ID, err)
+			}
+		}
+		if scopedSplits && len(row.Splits) > 0 {
+			var scopedNet int64
+			for _, split := range row.Splits {
+				if scope.CategoryMatch != nil && !scope.CategoryMatch(split.CategoryID) {
+					continue
+				}
+				if scope.MemberMatch != nil && !scope.MemberMatch(row, split) {
+					continue
+				}
+				sc, scErr := rates.Convert(split.Amount, base)
+				if scErr != nil {
+					if !errors.Is(scErr, currency.ErrUnknownRate) {
+						return View{}, fmt.Errorf("convert split for %q: %w", row.ID, scErr)
+					}
+					continue
+				}
+				scopedNet, err = money.Add(scopedNet, sc.Amount)
+				if err != nil {
+					return View{}, fmt.Errorf("sum scoped splits for %q: %w", row.ID, err)
+				}
+			}
+			if scopedNet < 0 {
+				amount, negErr := money.Neg(scopedNet)
+				if negErr != nil {
+					return View{}, fmt.Errorf("scoped expense %q magnitude: %w", row.ID, negErr)
+				}
+				view.Spent, err = money.Add(view.Spent, amount)
+			} else if scopedNet > 0 {
+				view.Income, err = money.Add(view.Income, scopedNet)
+			}
+			if err != nil {
+				return View{}, fmt.Errorf("sum scoped transaction %q: %w", row.ID, err)
+			}
+			continue
+		}
+		if converted.Amount < 0 {
 			amount, negErr := money.Neg(converted.Amount)
 			if negErr != nil {
 				return View{}, fmt.Errorf("expense %q magnitude: %w", row.ID, negErr)
@@ -125,14 +191,14 @@ func SummarizeWithAccounts(rows, categoryRows []domain.Transaction, accounts []d
 		return View{}, fmt.Errorf("calculate net: %w", err)
 	}
 	view.Net = net
-	view.Categories, err = categoryTotals(categoryRows, rates, base)
+	view.Categories, err = categoryTotals(categoryRows, scope.MemberMatch, rates, base)
 	if err != nil {
 		return View{}, err
 	}
 	return view, nil
 }
 
-func categoryTotals(rows []domain.Transaction, rates currency.Rates, base string) ([]CategoryTotal, error) {
+func categoryTotals(rows []domain.Transaction, memberMatch func(domain.Transaction, domain.CategorySplit) bool, rates currency.Rates, base string) ([]CategoryTotal, error) {
 	categories := make(map[string]int64)
 	for _, row := range rows {
 		if row.ExcludeFromReports || row.IsTransfer() || row.Amount.Amount >= 0 {
@@ -158,6 +224,9 @@ func categoryTotals(rows []domain.Transaction, rates currency.Rates, base string
 		}
 		splitTotals := make(map[string]int64, len(row.Splits))
 		for _, split := range row.Splits {
+			if memberMatch != nil && !memberMatch(row, split) {
+				continue
+			}
 			converted, err := rates.Convert(split.Amount, base)
 			if err != nil {
 				if !errors.Is(err, currency.ErrUnknownRate) {

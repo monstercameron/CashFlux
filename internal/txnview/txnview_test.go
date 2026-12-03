@@ -154,3 +154,42 @@ func TestCacheKeysRevisionAndFilterScope(t *testing.T) {
 		t.Fatal("cache lookup missed matching revision and scope")
 	}
 }
+
+func TestSummarizeWithScopeAttributesCategoryAndMemberSplits(t *testing.T) {
+	rows := []domain.Transaction{{
+		ID:     "split-1",
+		Amount: money.New(-10_000, "USD"),
+		Splits: []domain.CategorySplit{
+			{CategoryID: "dining", MemberID: "marcus", Amount: money.New(-3_333, "USD")},
+			{CategoryID: "groceries", MemberID: "priya", Amount: money.New(-6_667, "USD")},
+		},
+	}}
+	rates := currency.Rates{Base: "USD"}
+
+	// Category-filtered view: headline Spent reflects Dining ($33.33), FullSpent retains $100.00.
+	catView, err := SummarizeWithScope(rows, rows, nil, SplitScope{
+		CategoryMatch: func(id string) bool { return id == "dining" },
+	}, rates, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if catView.Spent != 3_333 || catView.FullSpent != 10_000 || catView.Net != -3_333 {
+		t.Fatalf("category-scoped summary = %+v", catView)
+	}
+
+	// Member-filtered view: headline Spent AND category breakdown include only Marcus's $33.33 Dining line.
+	memView, err := SummarizeWithScope(rows, rows, nil, SplitScope{
+		MemberMatch: func(txn domain.Transaction, line domain.CategorySplit) bool {
+			return txn.SplitLineHasOwner(line, "marcus")
+		},
+	}, rates, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if memView.Spent != 3_333 || memView.FullSpent != 10_000 {
+		t.Fatalf("member-scoped summary = %+v", memView)
+	}
+	if len(memView.Categories) != 1 || memView.Categories[0] != (CategoryTotal{ID: "dining", Minor: 3_333}) {
+		t.Fatalf("member-scoped categories = %+v", memView.Categories)
+	}
+}

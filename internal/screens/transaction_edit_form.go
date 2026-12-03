@@ -236,7 +236,8 @@ func (s txnEditState) render() ui.Node {
 	more := s.moreNodes()
 	rowActions := s.toolsNode()
 	attachments := ui.CreateElement(txnEditAttachments, txnEditAttachmentsProps{App: s.app, Txn: s.txn})
-	splits := ui.CreateElement(txnEditSplits, txnEditSplitsProps{Txn: s.txn, Categories: s.categories, Members: s.members, Open: s.splitOpen.Get(), Pending: s.saving.Get(), OnSave: s.saveSplits})
+	splitTarget := txnform.SplitTarget(s.txn, d)
+	splits := ui.CreateElement(txnEditSplits, txnEditSplitsProps{Txn: splitTarget, Categories: s.categories, Members: s.members, Open: s.splitOpen.Get(), Pending: s.saving.Get(), OnSave: s.saveSplits})
 	cands := s.simState.Get()
 	var pendingInert any
 	if s.saving.Get() {
@@ -267,6 +268,27 @@ func (s txnEditState) saveSplits(updated domain.Transaction) {
 	if s.saving.Get() {
 		return
 	}
+	nextDraft := s.form.Get()
+	nextDraft.Splits = append([]domain.CategorySplit(nil), updated.Splits...)
+	nextDraft.SplitsEdited = true
+	s.form.Set(nextDraft)
+	if txnform.SplitTarget(s.txn, nextDraft).Amount != s.txn.Amount {
+		plan := txnform.Build(s.txn, nextDraft, s.app.Accounts(), s.app.Transactions(), time.Now())
+		if plan.Err != nil {
+			if plan.Failure.Key == "" {
+				s.showProblem(txnEditSaveError(plan.Err))
+			} else {
+				s.showProblem(txnEditMessage(plan.Failure))
+			}
+			return
+		}
+		if plan.UnclassifiesTransfer {
+			s.save()
+			return
+		}
+		s.performSave(plan.Transaction, plan.SyncDirectionOut, false)
+		return
+	}
 	live, ok := s.app.TransactionByID(updated.ID)
 	if !ok {
 		return
@@ -292,6 +314,9 @@ func (s txnEditState) save() {
 	}
 	plan := txnform.Build(s.txn, s.form.Get(), s.app.Accounts(), s.app.Transactions(), time.Now())
 	if plan.Err != nil {
+		if plan.Failure.Key == "transactions.splitAmountMismatch" {
+			s.splitOpen.Set(true)
+		}
 		if plan.Failure.Key == "" {
 			s.showProblem(txnEditSaveError(plan.Err))
 		} else {
@@ -738,7 +763,8 @@ func txnEditTools(props txnEditToolsProps) ui.Node {
 
 func (s txnEditState) toolsNode() ui.Node {
 	history, categorize, clean, rule, follow := s.toolActions()
-	return ui.CreateElement(txnEditTools, txnEditToolsProps{Transfer: s.txn.IsTransfer(), SplitOpen: s.splitOpen.Get(), HasSplits: s.txn.HasSplits(),
+	hasSplits := txnform.SplitTarget(s.txn, s.form.Get()).HasSplits()
+	return ui.CreateElement(txnEditTools, txnEditToolsProps{Transfer: s.txn.IsTransfer(), SplitOpen: s.splitOpen.Get(), HasSplits: hasSplits,
 		ShowHistory: history, ShowCategorize: categorize, ShowPayeeClean: clean, CreateRuleAction: rule, FollowUpAction: follow, Attach: s.attach,
 		ToggleSplit: func() { s.splitOpen.Set(!s.splitOpen.Get()) }})
 }

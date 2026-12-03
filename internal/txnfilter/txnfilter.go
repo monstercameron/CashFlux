@@ -953,12 +953,12 @@ func (f compiledCriteria) matchesTags(t domain.Transaction) bool {
 func (f compiledCriteria) matchesMembers(txn domain.Transaction) bool {
 	for _, id := range f.members {
 		if id == UnassignedMemberID {
-			if txn.IsUnassigned() {
+			if txn.HasUnassignedSplit() {
 				return true
 			}
 			continue
 		}
-		if txn.HasOwner(id) {
+		if txn.MatchesMember(id) {
 			return true
 		}
 	}

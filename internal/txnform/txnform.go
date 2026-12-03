@@ -31,6 +31,8 @@ type Draft struct {
 	Desc, Payee, Amount, Direction, CategoryID, Date, Tags, Note string
 	AccountID, TransferAccountID                                 string
 	Owners                                                       []string
+	Splits                                                       []domain.CategorySplit
+	SplitsEdited                                                 bool
 	Cleared, Exclude, DebtPayment                                bool
 }
 
@@ -39,8 +41,9 @@ type Draft struct {
 func Seed(t domain.Transaction, found bool) Draft {
 	d := Draft{Desc: t.Desc, Payee: t.Payee, Direction: "out", CategoryID: t.CategoryID,
 		Tags: strings.Join(t.Tags, ", "), Note: t.Note, AccountID: t.AccountID,
-		TransferAccountID: t.TransferAccountID, Owners: t.Owners(), Cleared: t.Cleared,
-		Exclude: t.ExcludeFromReports, DebtPayment: t.BillAccountID != ""}
+		TransferAccountID: t.TransferAccountID, Owners: t.Owners(),
+		Splits:  append([]domain.CategorySplit(nil), t.Splits...),
+		Cleared: t.Cleared, Exclude: t.ExcludeFromReports, DebtPayment: t.BillAccountID != ""}
 	if t.Amount.IsPositive() {
 		d.Direction = "in"
 	}
@@ -64,16 +67,28 @@ type Plan struct {
 	Err                  error
 }
 
-// Build validates a draft without mutating its source or writing anything.
-func Build(original domain.Transaction, d Draft, accounts []domain.Account, txns []domain.Transaction, now time.Time) Plan {
+// SplitTarget returns a copy of original reflecting the draft's edited amount,
+// direction, and staged splits so the split editor validates against the live
+// form amount rather than the stale stored total.
+func SplitTarget(original domain.Transaction, d Draft) domain.Transaction {
 	t := original
+	if amt, _, err := parseDraftAmount(original, d); err == nil {
+		t.Amount = money.New(amt, original.Amount.Currency)
+	}
+	if d.SplitsEdited {
+		t.Splits = append([]domain.CategorySplit(nil), d.Splits...)
+	}
+	return t
+}
+
+func parseDraftAmount(original domain.Transaction, d Draft) (int64, amountmath.Direction, error) {
 	want := amountmath.Out
 	if d.Direction == "in" {
 		want = amountmath.In
 	}
 	// Resolve the sign using checked operations; MinInt64 is a valid expense
 	// even though its positive magnitude cannot be represented.
-	parsed, err := money.ParseMinor(strings.TrimSpace(d.Amount), currency.Decimals(t.Amount.Currency))
+	parsed, err := money.ParseMinor(strings.TrimSpace(d.Amount), currency.Decimals(original.Amount.Currency))
 	amt, resolved := parsed, want
 	if err == nil {
 		if parsed == 0 {
@@ -84,15 +99,26 @@ func Build(original domain.Transaction, d Draft, accounts []domain.Account, txns
 			amt, err = money.Neg(parsed)
 		}
 	}
-	if err == nil && t.IsTransfer() && d.TransferAccountID != "" {
+	if err == nil && original.IsTransfer() && d.TransferAccountID != "" {
 		amt = editMagnitude(amt)
-		if t.Amount.IsNegative() {
+		if original.Amount.IsNegative() {
 			negative, negErr := money.Neg(amt)
 			if negErr == nil {
 				amt = negative
 			}
 		}
 	}
+	return amt, resolved, err
+}
+
+// Build validates a draft without mutating its source or writing anything.
+func Build(original domain.Transaction, d Draft, accounts []domain.Account, txns []domain.Transaction, now time.Time) Plan {
+	t := original
+	want := amountmath.Out
+	if d.Direction == "in" {
+		want = amountmath.In
+	}
+	amt, resolved, err := parseDraftAmount(original, d)
 
 	if err != nil {
 		key := "transactions.amountNotANumber"
@@ -113,7 +139,10 @@ func Build(original domain.Transaction, d Draft, accounts []domain.Account, txns
 	t.Date = date
 	t.SetOwners(append([]string(nil), d.Owners...))
 	t.Tags = textutil.CommaFields(d.Tags)
-	if confirms {
+	if d.SplitsEdited {
+		t.Splits = append([]domain.CategorySplit(nil), d.Splits...)
+	}
+	if confirms && !(d.SplitsEdited && len(d.Splits) > 0) {
 		t = txnreview.Confirm(t, d.CategoryID)
 	}
 	t = t.MarkCleared(d.Cleared, now)

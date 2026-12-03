@@ -87,6 +87,50 @@ func (s CategorySplit) LineOwner(txnMember string) string {
 	return txnMember
 }
 
+// SplitLineHasOwner reports whether split line s belongs to member id. A line
+// with an explicit MemberID attributes only to that member; an empty MemberID
+// inherits the transaction's owners.
+func (t Transaction) SplitLineHasOwner(s CategorySplit, id string) bool {
+	if s.MemberID != "" {
+		return s.MemberID == id
+	}
+	return t.HasOwner(id)
+}
+
+// SplitLineIsUnassigned reports whether split line s has no explicit owner and
+// the parent transaction is also unassigned.
+func (t Transaction) SplitLineIsUnassigned(s CategorySplit) bool {
+	return s.MemberID == "" && t.IsUnassigned()
+}
+
+// MatchesMember reports whether the transaction belongs to member id, checking
+// per-line owners when the transaction is split.
+func (t Transaction) MatchesMember(id string) bool {
+	if !t.HasSplits() {
+		return t.HasOwner(id)
+	}
+	for _, s := range t.Splits {
+		if t.SplitLineHasOwner(s, id) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasUnassignedSplit reports whether a transaction is unassigned or has at
+// least one split line that resolves to unassigned.
+func (t Transaction) HasUnassignedSplit() bool {
+	if !t.HasSplits() {
+		return t.IsUnassigned()
+	}
+	for _, s := range t.Splits {
+		if t.SplitLineIsUnassigned(s) {
+			return true
+		}
+	}
+	return false
+}
+
 // SplitsTotalChecked returns the sum of the splits, in the currency of the first
 // split (an empty list totals zero with an empty currency). Splits are assumed to
 // share a currency; mixed currencies are summed by minor amount only.

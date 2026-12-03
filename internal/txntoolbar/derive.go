@@ -5,6 +5,7 @@ package txntoolbar
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -76,11 +77,59 @@ func DeriveWithAccounts(rows []domain.Transaction, accounts []domain.Account, f 
 		categoryRows = txnfilter.ApplyWithLabels(rows, categoryScope, labels)
 	}
 	counts := PresetCounts(rows, f, labels, base, now)
-	view, err := txnview.SummarizeWithAccounts(visible, categoryRows, accounts, rates, base)
+	view, err := txnview.SummarizeWithScope(visible, categoryRows, accounts, buildSplitScope(f), rates, base)
 	if err != nil {
 		return Derived{Rows: visible, Issues: issues, Presets: counts, View: txnview.View{Count: len(visible), Categories: []txnview.CategoryTotal{}}}, fmt.Errorf("derive transaction toolbar: %w", err)
 	}
 	return Derived{Rows: visible, Issues: issues, View: view, Presets: counts}, nil
+}
+
+func buildSplitScope(f txnfilter.Criteria) txnview.SplitScope {
+	var scope txnview.SplitScope
+	if !f.ScopeAny && (f.Category != "" || f.Categories != "" || f.Uncategorized) {
+		allowed := make(map[string]struct{})
+		if f.Category != "" {
+			allowed[f.Category] = struct{}{}
+		}
+		for _, part := range strings.Split(f.Categories, ",") {
+			if id := strings.TrimSpace(part); id != "" {
+				allowed[id] = struct{}{}
+			}
+		}
+		if f.Uncategorized {
+			allowed[""] = struct{}{}
+		}
+		scope.CategoryMatch = func(categoryID string) bool {
+			_, ok := allowed[categoryID]
+			return ok
+		}
+	}
+	if f.Member != "" || f.Members != "" {
+		var memberIDs []string
+		if f.Member != "" {
+			memberIDs = append(memberIDs, f.Member)
+		}
+		for _, part := range strings.Split(f.Members, ",") {
+			if id := strings.TrimSpace(part); id != "" {
+				memberIDs = append(memberIDs, id)
+			}
+		}
+		scope.MemberMatch = func(txn domain.Transaction, line domain.CategorySplit) bool {
+			for _, id := range memberIDs {
+				if id == txnfilter.UnassignedMemberID {
+					if txn.SplitLineIsUnassigned(line) {
+						return true
+					}
+					continue
+				}
+				if txn.SplitLineHasOwner(line, id) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return scope
 }
 
 // PresetCounts retains the preset's widening semantics, which cannot be computed

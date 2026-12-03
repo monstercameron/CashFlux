@@ -126,7 +126,13 @@ func DeriveRow(c RowContext, in RowInput) Row {
 	if strings.TrimSpace(category) == "" {
 		category = c.Labels.T("transactions.uncategorized")
 	}
-	count, splitTooltip := splitdraft.CellSummary(tx)
+	count, splitTooltip := splitdraft.CellSummaryNamed(
+		tx,
+		c.Index.CategoryNames,
+		c.Index.MemberNames,
+		c.Labels.T("transactions.uncategorized"),
+		func(name string) string { return c.Labels.T("splitEditor.ownerFor", name) },
+	)
 	if tx.HasSplits() {
 		category = c.Labels.T("splitEditor.cellLabel", count)
 	}

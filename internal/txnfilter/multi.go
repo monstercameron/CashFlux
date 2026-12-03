@@ -48,12 +48,12 @@ func (m MultiCriteria) Matches(t domain.Transaction) bool {
 func hasAnyOwner(t domain.Transaction, selected []string) bool {
 	for _, id := range selected {
 		if id == UnassignedMemberID {
-			if t.IsUnassigned() {
+			if t.HasUnassignedSplit() {
 				return true
 			}
 			continue
 		}
-		if t.HasOwner(id) {
+		if t.MatchesMember(id) {
 			return true
 		}
 	}

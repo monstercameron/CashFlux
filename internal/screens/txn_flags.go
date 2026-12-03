@@ -258,9 +258,11 @@ type txnRowInfoProps struct {
 	Text         string
 	HasReceipt   bool
 	HasFollowUps bool
+	HasSplits    bool
 	FollowUps    []followUpItem
 	OnReceipt    func()
 	OnFollowUps  func()
+	OnEditSplit  func()
 }
 
 // txnRowInfo is the row's info button. Any extra detail for the row (follow-ups, the receipt, the
@@ -291,6 +293,12 @@ func txnRowInfo(props txnRowInfoProps) ui.Node {
 			props.OnFollowUps()
 		}
 	}))
+	editSplit := ui.UseEvent(Prevent(func() {
+		open.Set(false)
+		if props.OnEditSplit != nil {
+			props.OnEditSplit()
+		}
+	}))
 	closePopover := func() { open.Set(false) }
 	// Handler options register hooks, so this one sits ahead of the early return.
 	toggleClick := OnClick(toggle)
@@ -306,7 +314,7 @@ func txnRowInfo(props txnRowInfoProps) ui.Node {
 		Label: uistate.T("uxt5.info", props.Text), AnchorID: popoverID,
 		OnClose: closePopover,
 		TestID:  "txn-row-info-popover",
-		Body:    txnRowInfoPreview(props, viewReceipt, openFollowUps),
+		Body:    txnRowInfoPreview(props, viewReceipt, openFollowUps, editSplit),
 	})
 	return Div(css.Class("txn-row-info-wrap"),
 		Button(css.Class("txn-row-info"), ID(popoverID), Type("button"),
@@ -320,10 +328,10 @@ func txnRowInfo(props txnRowInfoProps) ui.Node {
 // txnRowInfoPreview shows the row's detail: its open to-dos, each with its check-off, or the plain
 // note line when there are none. The exits follow: to the To-do page, and to the receipt when the
 // row has one.
-func txnRowInfoPreview(props txnRowInfoProps, viewReceipt, openFollowUps ui.Handler) ui.Node {
+func txnRowInfoPreview(props txnRowInfoProps, viewReceipt, openFollowUps, editSplit ui.Handler) ui.Node {
 	const maxShown = 5
 	// Handler options register hooks, so they sit at a fixed position ahead of every branch.
-	viewReceiptClick, openFollowUpsClick := OnClick(viewReceipt), OnClick(openFollowUps)
+	viewReceiptClick, openFollowUpsClick, editSplitClick := OnClick(viewReceipt), OnClick(openFollowUps), OnClick(editSplit)
 	kids := []any{css.Class("txn-row-info-popover"), Attr("data-testid", "txn-row-info-preview")}
 	if !props.HasFollowUps {
 		if strings.TrimSpace(props.Text) != "" {
@@ -349,6 +357,9 @@ func txnRowInfoPreview(props txnRowInfoProps, viewReceipt, openFollowUps ui.Hand
 	exits := []any{css.Class("txnfu-pop-foot")}
 	if props.HasFollowUps {
 		exits = append(exits, Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "txn-info-followups"), openFollowUpsClick, uistate.T("uxt5.openFollowUpsAction")))
+	}
+	if props.HasSplits && props.OnEditSplit != nil {
+		exits = append(exits, Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "txn-info-edit-split"), editSplitClick, uistate.T("splitEditor.edit")))
 	}
 	if props.HasReceipt {
 		exits = append(exits, Button(css.Class("btn btn-tool"), Type("button"), Attr("data-testid", "txn-info-receipt"), viewReceiptClick, uistate.T("uxt5.viewReceipt")))

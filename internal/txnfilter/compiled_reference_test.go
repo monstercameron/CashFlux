@@ -52,12 +52,12 @@ func legacyCSVTags(csv string, t domain.Transaction) bool {
 func legacyMembers(csv string, t domain.Transaction) bool {
 	for _, id := range splitCSV(csv) {
 		if id == UnassignedMemberID {
-			if t.IsUnassigned() {
+			if t.HasUnassignedSplit() {
 				return true
 			}
 			continue
 		}
-		if t.HasOwner(id) {
+		if t.MatchesMember(id) {
 			return true
 		}
 	}

@@ -1,3 +1,10 @@
+## 2026-12-02 — Split transaction reconciliation, attribution, and UX (#65, #67, #68, #69, #70)
+
+- #65: Added `txnform.SplitTarget` and staged `Draft.Splits`/`SplitsEdited` so the split editor validates against the live edited amount and saves both amount and splits atomically.
+- #67: Clicking a split transaction's category cell now opens the split editor; `applyTxnManualCategory` prompts for confirmation before clearing splits via `txnreview.Confirm`.
+- #68: Added `splitdraft.CellSummaryNamed` and wired it into `txntable.DeriveRow` so tooltips and info popovers display category names and per-line owners, plus an "Edit category split" button in `txnRowInfoPreview`.
+- #69 & #70: Added `Transaction.SplitLineHasOwner`/`SplitLineIsUnassigned`/`MatchesMember`/`HasUnassignedSplit` for member filtering across split lines, and added `txnview.SplitScope` + `SummarizeWithScope` so category- and member-filtered headlines and category charts reflect matching split amounts with a subtitle showing the full split total.
+
 ## 2026-12-02 — Go dependency updates (PR #35)
 
 - Applied Dependabot PR #35 (`GoGRPCBridge v1.1.2`, `go-sqlite3 v0.38.0`, `grpc v1.85.0`) and verified `internal/store`, `internal/server`, and both WASM builds (`main.wasm` and `services.wasm`).

@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
+- Split transaction fixes (#65, #67, #68, #69, #70): editing a split transaction's amount now feeds the live edited amount into the inline split editor and saves reconciled splits atomically (`internal/txnform`, `internal/screens/transaction_edit_form.go`); clicking a split transaction's category pill opens the split editor and manual single-category picks confirm before replacing splits (`internal/screens/transactions_widget.go`); split tooltips and row info popovers now show category names, per-line owners, and an "Edit category split" action (`internal/splitdraft`, `internal/txntable`, `internal/screens/txn_flags.go`); member filters now match per-line split owners (`internal/domain`, `internal/txnfilter`); and category/member-filtered transaction headlines and category breakdowns scope split amounts accurately while noting the full split total (`internal/txnview`, `internal/txntoolbar`, `internal/screens/txn_countline.go`).
 - Updated Go dependencies (`GoGRPCBridge v1.1.2`, `ncruces/go-sqlite3 v0.38.0`, `google.golang.org/grpc v1.85.0`) (PR #35).
 - Updated GitHub Actions workflow dependencies (checkout v7, setup-go v7, setup-node v7, Pages & Docker actions) (PR #36).
 - Budget spending bar now announces its actual visual scale (the greater of available income pool and total assigned) using a new `budgets.spendRailScaleAria` i18n key so persisted language catalogs remain compatible (#71, PR #82).

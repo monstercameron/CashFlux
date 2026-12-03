@@ -362,6 +362,46 @@ func TestAccountChoices(t *testing.T) {
 	}
 }
 
+func TestSplitTargetAndReconciledAmountEdit(t *testing.T) {
+	row, accounts := example()
+	row.Amount = money.New(-10000, "USD")
+	row.Splits = []domain.CategorySplit{
+		{CategoryID: "dining", MemberID: "marcus", Amount: money.New(-3333, "USD")},
+		{CategoryID: "groceries", MemberID: "priya", Amount: money.New(-6667, "USD")},
+	}
+
+	d := Seed(row, true)
+	d.Amount = "50.00"
+
+	// SplitTarget reflects the edited amount so the split editor validates against -$50.00.
+	target := SplitTarget(row, d)
+	if target.Amount.Amount != -5000 || target.Amount.Currency != "USD" {
+		t.Fatalf("SplitTarget amount = %+v, want -$50.00", target.Amount)
+	}
+
+	// Saving without reconciling splits still fails with splitAmountMismatch.
+	if p := Build(row, d, accounts, nil, time.Unix(0, 0)); p.Err == nil || p.Failure.Key != "transactions.splitAmountMismatch" {
+		t.Fatalf("expected splitAmountMismatch, got %+v", p)
+	}
+
+	// Reconciling splits to the edited amount succeeds and preserves per-line owners.
+	d.Splits = []domain.CategorySplit{
+		{CategoryID: "dining", MemberID: "marcus", Amount: money.New(-2000, "USD")},
+		{CategoryID: "groceries", MemberID: "priya", Amount: money.New(-3000, "USD")},
+	}
+	d.SplitsEdited = true
+	p := Build(row, d, accounts, nil, time.Unix(0, 0))
+	if p.Err != nil {
+		t.Fatalf("Build with reconciled splits failed: %v", p.Err)
+	}
+	if p.Transaction.Amount.Amount != -5000 || len(p.Transaction.Splits) != 2 {
+		t.Fatalf("unexpected built transaction: %+v", p.Transaction)
+	}
+	if p.Transaction.Splits[0].MemberID != "marcus" || p.Transaction.Splits[1].MemberID != "priya" {
+		t.Fatalf("per-line owners lost: %+v", p.Transaction.Splits)
+	}
+}
+
 func FuzzDraftRoundTrip(f *testing.F) {
 	for _, v := range []int64{-100, 1, 0, math.MaxInt64, math.MinInt64} {
 		f.Add(v)
