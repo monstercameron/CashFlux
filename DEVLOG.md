@@ -1,3 +1,9 @@
+## 2026-12-03 — Wave 1 shared components: empty states, stats, labeled fields, and progress/meter bars
+
+- Added `uiw.FormFieldTight`, `uiw.FormGroup`, and `uiw.StatTile` in `internal/ui/primitives.go` and made `actionButton`'s `OnClick` registration unconditional for hook-order stability.
+- Delegated `labeledField` (182 callers) and `groupedField` (3 callers) in `internal/screens/accounts.go` to `uiw.FormFieldTight` / `uiw.FormGroup`, and rewrote `EmptyStateCTA` (`internal/screens/emptystate.go`) onto `uiw.EmptyState` + `uiw.ActionButton` (eliminating 2 entries from `internal/screenlint/testdata/hook_baseline.txt`).
+- Delegated 6 local stat/KPI helpers (`rptChip`, `allocStatChip`, `tunerStat`, `recurStatChip`, `bfutStat`, `nwsRatioCard`) to `uiw.StatTile` and replaced raw progress/meter/share bar markup in `todo_tiles.go`, `debt_row.go`, `debt.go`, `reports_vitals.go`, `networth_detail.go`, `artifacts.go`, `household.go`, `reports_screen.go`, and `rules.go` with `uiw.ProgressBar` / `uiw.MeterBar`.
+
 ## 2026-12-03 — Fuse overlapping `internal/ui` components into prop-driven primitives
 
 - Unified `IconButton`, `DeleteButton`, and `ExportButton` in `internal/ui/primitives.go` to delegate directly to `ActionButton` (`internal/ui/actionbutton.go`), which now supports `ActionQuiet`/`Primary`/`Danger`/`Tool`/`Ghost`/`Delete`, `Icon`, `Badge`, `Active`, `Open`, `Submit`, and `Href`.

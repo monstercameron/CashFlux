@@ -137,11 +137,15 @@ func nwsBandKey(b balancesheet.Band) string {
 // nwsRatioCard renders one ratio as figure + plain-English reading. A ratio
 // never ships as a bare number the reader is left to judge alone.
 func nwsRatioCard(testid, label, value, read string, band balancesheet.Band) ui.Node {
-	return Div(ClassStr("nws-ratio"+nwsBandCls(band)), Attr("data-testid", testid),
-		Span(css.Class("nws-ratio-label"), label),
-		Span(ClassStr("nws-ratio-value "+tw.Fold(tw.FontDisplay)), value),
-		Span(css.Class("nws-ratio-read"), read),
-	)
+	return uiw.StatTile(uiw.StatTileProps{
+		Label:      label,
+		Value:      value,
+		Class:      "nws-ratio" + nwsBandCls(band),
+		LabelClass: "nws-ratio-label",
+		ValueClass: "nws-ratio-value " + tw.Fold(tw.FontDisplay),
+		TestID:     testid,
+		Extra:      []ui.Node{Span(css.Class("nws-ratio-read"), read)},
+	})
 }
 
 // nwsRatioCards is the interpreted ratio set shared by BOTH views — which is

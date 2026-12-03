@@ -578,14 +578,15 @@ func artifactStorageBar(totalBytes int64, blobBytes int64) ui.Node {
 	if pct > 100 {
 		pct = 100
 	}
-	cls := "storage-bar-fill"
+	tone := "bg-accent"
 	if pct > 80 {
-		cls = "storage-bar-fill storage-bar-warn"
+		tone = "bg-warn"
 	}
-	barStyle := map[string]string{"width": fmt.Sprintf("%.1f%%", pct)}
-	return Div(css.Class("storage-bar", tw.Mt1),
-		Div(css.Class(cls), Style(barStyle)),
-	)
+	return uiw.ProgressBar(uiw.ProgressBarProps{
+		Percent: int(pct + 0.5),
+		Tone:    tone,
+		Class:   "storage-bar " + tw.Fold(tw.Mt1),
+	})
 }
 
 // decodeDataURL splits a `data:<mime>;base64,<payload>` URL into its MIME type and

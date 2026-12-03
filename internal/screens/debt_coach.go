@@ -454,10 +454,13 @@ func debtTunerReadout(v debtView) ui.Node {
 
 // tunerStat is one label/value pair in the readout row.
 func tunerStat(label, value string) ui.Node {
-	return Div(css.Class("debt-stat"),
-		Div(css.Class("debt-stat-label", tw.TextDim), label),
-		Div(css.Class("debt-stat-value", tw.FontDisplay), value),
-	)
+	return uiw.StatTile(uiw.StatTileProps{
+		Label:      label,
+		Value:      value,
+		Class:      "debt-stat",
+		LabelClass: "debt-stat-label " + tw.Fold(tw.TextDim),
+		ValueClass: "debt-stat-value " + tw.Fold(tw.FontDisplay),
+	})
 }
 
 // --- debt-learn: the teaching accordion -----------------------------------------

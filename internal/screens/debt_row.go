@@ -120,13 +120,20 @@ func DebtRow(props debtRowProps) ui.Node {
 		if w > 100 {
 			w = 100
 		}
+		barTone := "bg-up"
+		switch band {
+		case "warn":
+			barTone = "bg-warn"
+		case "danger", "high":
+			barTone = "bg-down"
+		}
 		utilMeter = Div(css.Class("debt-util"),
-			Div(css.Class("debt-util-track"),
-				Attr("role", "progressbar"), Attr("aria-valuenow", fmt.Sprintf("%.0f", props.Utilization)),
-				Attr("aria-valuemin", "0"), Attr("aria-valuemax", "100"),
-				Attr("aria-label", uistate.T("debt.utilizationAria", a.Name)),
-				Div(ClassStr("debt-util-fill debt-util-"+band), Attr("style", fmt.Sprintf("width:%.0f%%", w))),
-			),
+			uiw.ProgressBar(uiw.ProgressBarProps{
+				Percent: int(w + 0.5),
+				Tone:    barTone,
+				Label:   uistate.T("debt.utilizationAria", a.Name),
+				Class:   "debt-util-track",
+			}),
 			Span(css.Class("debt-util-label", tw.TextDim),
 				uistate.T("debt.utilizationLabel", fmt.Sprintf("%.0f", props.Utilization), fmtMoney(props.Available))),
 		)

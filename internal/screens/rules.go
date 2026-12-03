@@ -775,8 +775,7 @@ func RuleRow(props ruleRowProps) ui.Node {
 	var bar ui.Node = Fragment()
 	if props.ShowMatchCount && props.MaxMatchCount > 0 && props.MatchCount > 0 {
 		pct := props.MatchCount * 100 / props.MaxMatchCount
-		bar = Div(css.Class("share-bar", "share-bar-thin"),
-			Div(css.Class("share-bar-fill"), Style(map[string]string{"width": fmt.Sprintf("%d%%", pct)})))
+		bar = uiw.ProgressBar(uiw.ProgressBarProps{Percent: pct, Tone: "bg-accent", Class: "share-bar share-bar-thin"})
 	}
 	var figure ui.Node = Fragment()
 	if props.ShowMatchCount {

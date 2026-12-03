@@ -338,11 +338,14 @@ func isFuturePeriod(w period.Window, now time.Time) bool {
 
 // bfutStat renders one in/out/net figure block.
 func bfutStat(labelKey string, m money.Money, tone string) ui.Node {
-	return Div(css.Class("bfut-stat"),
-		Attr("data-testid", "budgets-future-stat-"+strings.TrimPrefix(labelKey, "budgets.future.")),
-		Span(css.Class("bfut-stat-label", tw.TextDim), uistate.T(labelKey)),
-		Span(ClassStr("bfut-stat-val fig "+tw.Fold(tw.FontDisplay)+" "+tw.ColorClass(tone)), fmtMoney(m)),
-	)
+	return uiw.StatTile(uiw.StatTileProps{
+		Label:      uistate.T(labelKey),
+		Value:      fmtMoney(m),
+		Class:      "bfut-stat",
+		LabelClass: "bfut-stat-label " + tw.Fold(tw.TextDim),
+		ValueClass: "bfut-stat-val fig " + tw.Fold(tw.FontDisplay) + " " + tw.ColorClass(tone),
+		TestID:     "budgets-future-stat-" + strings.TrimPrefix(labelKey, "budgets.future."),
+	})
 }
 
 // netTone picks the semantic colour for a net figure.

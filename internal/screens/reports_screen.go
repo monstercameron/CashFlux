@@ -99,17 +99,16 @@ func rptSection(sid, title string, action, body ui.Node) ui.Node {
 	return Div(args...)
 }
 
-// rptChip renders one headline figure chip (the shared debt-stat chrome), with
-// optional extra nodes (e.g. a small delta sub-line) below the value.
+// rptChip delegates to the shared uiw.StatTile component using debt-stat chrome.
 func rptChip(label, value, valueCls string, extra ...ui.Node) ui.Node {
-	args := []any{css.Class("debt-stat"),
-		Div(css.Class("debt-stat-label", tw.TextDim), label),
-		Div(ClassStr("debt-stat-value "+tw.Fold(tw.FontDisplay)+valueCls), value),
-	}
-	for _, e := range extra {
-		args = append(args, e)
-	}
-	return Div(args...)
+	return uiw.StatTile(uiw.StatTileProps{
+		Label:      label,
+		Value:      value,
+		Class:      "debt-stat",
+		LabelClass: "debt-stat-label " + tw.Fold(tw.TextDim),
+		ValueClass: "debt-stat-value " + tw.Fold(tw.FontDisplay) + valueCls,
+		Extra:      extra,
+	})
 }
 
 // reportUnavailableSection shows an explicit error state when checked financial
@@ -172,8 +171,7 @@ func customFieldSpendSection(context reportSectionContext,
 		if label == "" {
 			label = noValueLabel
 		}
-		bar := Div(css.Class("share-bar", "share-bar-thin"),
-			Div(css.Class("share-bar-fill"), Style(map[string]string{"width": fmt.Sprintf("%d%%", fact.WidthPercent)})))
+		bar := uiw.ProgressBar(uiw.ProgressBarProps{Percent: fact.WidthPercent, Tone: "bg-accent", Class: "share-bar share-bar-thin"})
 		rowNodes = append(rowNodes, Div(css.Class("row"),
 			Div(css.Class("row-main"), Span(css.Class("row-desc"), label), bar),
 			Span(css.Class("budget-amount"), fmtMinor(r.Amount)),
@@ -383,8 +381,7 @@ func deductibleSection(context reportSectionContext,
 	rowNodes := make([]ui.Node, 0, len(review.Rows))
 	for _, fact := range review.Rows {
 		r := fact.Row
-		bar := Div(css.Class("share-bar", "share-bar-thin"),
-			Div(css.Class("share-bar-fill"), Style(map[string]string{"width": fmt.Sprintf("%d%%", fact.WidthPercent)})))
+		bar := uiw.ProgressBar(uiw.ProgressBarProps{Percent: fact.WidthPercent, Tone: "bg-accent", Class: "share-bar share-bar-thin"})
 		// Each deductible line drills to its SUPPORTING TRANSACTIONS — the
 		// ledger filtered to the category subtree within the report window
 		// (parity scan: a tax workflow needs the receipts behind the totals).

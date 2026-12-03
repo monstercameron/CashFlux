@@ -247,16 +247,19 @@ func hhRankedRow(props householdRankedRowProps) ui.Node {
 	if row.Kind == householdview.RowShared {
 		label = uistate.T("owner.group")
 	}
-	fillCls := "share-bar-fill"
+	barTone := "bg-accent"
 	amtCls := "amount"
 	if props.ToneBySign && row.Amount.Err == nil && row.Amount.Value.IsNegative() {
-		fillCls += " nw-bar-down"
+		barTone = "bg-down"
 	}
 	if props.ToneBySign {
 		amtCls += " " + householdAmountTone(row.Amount)
 	}
-	bar := Div(css.Class("share-bar", "share-bar-thin"),
-		If(row.Percent.Err == nil, Div(ClassStr(fillCls), Style(map[string]string{"width": fmt.Sprintf("%d%%", row.Percent.Value)}))))
+	pct := 0
+	if row.Percent.Err == nil {
+		pct = row.Percent.Value
+	}
+	bar := uiw.ProgressBar(uiw.ProgressBarProps{Percent: pct, Tone: barTone, Class: "share-bar share-bar-thin"})
 	return Div(css.Class("row"), Attr("data-testid", "hh-row-"+row.Key),
 		Div(css.Class("row-main"), Span(css.Class("row-desc"), label), bar),
 		Span(ClassStr(amtCls), Attr("data-testid", "hh-amount-"+row.Key), householdAmountText(row.Amount)),

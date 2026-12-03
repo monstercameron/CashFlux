@@ -7,6 +7,7 @@ package screens
 import (
 	"fmt"
 
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/vitals"
@@ -167,20 +168,27 @@ func rptaVital(key, label, value string, tone vitals.Tone, reading string, meter
 	)
 }
 
-// rptaVitalMeter is the section's signature device: a hairline track whose fill
-// is the metric's toned value and whose single tick marks the published target,
-// so "how far from the line am I?" reads spatially. value/target share the
-// metric's own unit; scale is the track's honest full width in that unit.
+// rptaVitalMeter delegates to the shared uiw.MeterBar component with a target pace tick.
 func rptaVitalMeter(value, scale, target int, tone vitals.Tone, title string) ui.Node {
 	if scale <= 0 {
 		return Fragment()
 	}
-	fill := min(max(value*100/scale, 0), 100)
-	tick := min(target*100/scale, 100)
-	return Div(css.Class("rpta-vital-meter"), Attr("aria-hidden", "true"), Title(title),
-		Div(ClassStr("rpta-vital-fill rpta-fill-"+string(tone)), Style(map[string]string{"width": fmt.Sprintf("%d%%", fill)})),
-		Div(css.Class("rpta-vital-tick"), Style(map[string]string{"left": fmt.Sprintf("%d%%", tick)})),
-	)
+	barTone := "bg-up"
+	switch string(tone) {
+	case "warn", "caution":
+		barTone = "bg-warn"
+	case "bad", "danger", "down", "alert":
+		barTone = "bg-down"
+	}
+	return uiw.MeterBar(uiw.MeterBarProps{
+		Value:         float64(value),
+		Max:           float64(scale),
+		PaceMarker:    float64(target),
+		HasPaceMarker: true,
+		Tone:          barTone,
+		Label:         title,
+		Class:         "rpta-vital-meter",
+	})
 }
 
 // rptaFundGapReading phrases the fund row's gap: short of, past, or exactly at

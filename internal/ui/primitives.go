@@ -79,13 +79,29 @@ func Card(props CardProps) uic.Node {
 // FormField
 // ---------------------------------------------------------------------------
 
-// FormField renders a labeled field — a visible caption above the control —
-// matching the .labeled-field pattern from accounts.go's labeledField helper.
-// The <label> element associates the caption with the control for a11y; callers
-// should put an id on the control and pass a matching htmlFor when needed.
+// FormField renders a labeled field — a visible caption above the control.
+// The <label> element associates the caption with the control for a11y.
 func FormField(label string, control uic.Node) uic.Node {
 	return Label(css.Class("labeled-field"),
 		Span(css.Class("t-caption", tw.TextDim), label),
+		control,
+	)
+}
+
+// FormFieldTight renders a compact stacked labeled field (.labeled-field.labeled-field-tight),
+// used across forms and dialogs where a persistent caption sits tightly over its control.
+func FormFieldTight(label string, control uic.Node) uic.Node {
+	return Label(css.Class("labeled-field", "labeled-field-tight"),
+		Span(css.Class("t-caption", tw.TextDim), label),
+		control,
+	)
+}
+
+// FormGroup renders a fieldset+legend wrapper for a group of controls (checkboxes,
+// radios) so assistive tech names the group without hijacking the first control.
+func FormGroup(label string, control uic.Node) uic.Node {
+	return Fieldset(css.Class("labeled-field", "labeled-group"),
+		Legend(css.Class("t-caption", tw.TextDim), label),
 		control,
 	)
 }
@@ -372,31 +388,70 @@ type Stat struct {
 	TestID string
 }
 
-// StatGrid renders a .stat-grid of figures, generalising the stat() / KPI card
-// helpers repeated across screens (accounts, transactions, goals, reports, etc.).
+// StatTileProps configures a single headline KPI / metric tile.
+// One prop-driven tile covers report chips, recap stats, debt/budget/goal
+// summary cards, and StatGrid items without per-screen duplication.
+type StatTileProps struct {
+	Label      string
+	Value      string
+	Sub        string
+	Tone       string    // optional value tone class ("pos", "neg", "dim", "up", "down", etc.)
+	Class      string    // optional root class (defaults to "stat")
+	LabelClass string    // optional label class (defaults to "stat-label")
+	ValueClass string    // optional value class (defaults to "stat-value")
+	TestID     string    // optional data-testid on root
+	Extra      []uic.Node // optional trailing nodes (e.g. delta pills, sparklines)
+}
+
+// StatTile renders a single metric tile with label, formatted figure, optional
+// subtitle, and optional trailing nodes. Display-only (no hooks).
+func StatTile(props StatTileProps) uic.Node {
+	rootCls := props.Class
+	if rootCls == "" {
+		rootCls = "stat"
+	}
+	labelCls := props.LabelClass
+	if labelCls == "" {
+		labelCls = "stat-label"
+	}
+	valueCls := props.ValueClass
+	if valueCls == "" {
+		valueCls = "stat-value"
+	}
+	if props.Tone != "" {
+		valueCls += " " + props.Tone
+	}
+	args := []any{ClassStr(rootCls)}
+	if props.TestID != "" {
+		args = append(args, Attr("data-testid", props.TestID))
+	}
+	args = append(args,
+		Div(ClassStr(labelCls), props.Label),
+		Div(ClassStr(valueCls), props.Value),
+	)
+	if props.Sub != "" {
+		args = append(args, Div(css.Class("stat-sub", tw.TextDim), props.Sub))
+	}
+	for _, e := range props.Extra {
+		if e != nil {
+			args = append(args, e)
+		}
+	}
+	return Div(args...)
+}
+
+// StatGrid renders a .stat-grid of figures, delegating each item to StatTile.
 func StatGrid(stats []Stat) uic.Node {
 	children := make([]any, 0, len(stats))
 	for _, s := range stats {
-		valueCls := "stat-value"
-		if s.Tone != "" {
-			valueCls += " " + s.Tone
-		}
-		cardCls := "stat"
-		if s.Class != "" {
-			cardCls += " " + s.Class
-		}
-		cardArgs := []any{ClassStr(cardCls)}
-		if s.TestID != "" {
-			cardArgs = append(cardArgs, Attr("data-testid", s.TestID))
-		}
-		cardArgs = append(cardArgs,
-			Div(css.Class("stat-label"), s.Label),
-			Div(ClassStr(valueCls), s.Value),
-		)
-		if s.Sub != "" {
-			cardArgs = append(cardArgs, Div(css.Class("stat-sub", tw.TextDim), s.Sub))
-		}
-		children = append(children, Div(cardArgs...))
+		children = append(children, StatTile(StatTileProps{
+			Label:  s.Label,
+			Value:  s.Value,
+			Sub:    s.Sub,
+			Tone:   s.Tone,
+			Class:  s.Class,
+			TestID: s.TestID,
+		}))
 	}
 	return Div(append([]any{css.Class("stat-grid")}, children...)...)
 }

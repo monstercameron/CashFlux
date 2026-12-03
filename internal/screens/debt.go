@@ -5,7 +5,6 @@
 package screens
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -140,7 +139,7 @@ func DebtStrategyPanel(props DebtStrategyPanelProps) ui.Node {
 		}
 		progressNode = Div(Style(map[string]string{"margin-top": "var(--space-3)"}),
 			P(css.Class("budget-sub", tw.FontDisplay), uistate.T("debt.paidOffSince", fmtMoney(money.New(prog.PaidOff, base)), fmtMoney(money.New(prog.Baseline, base)), prog.Percent, since.Format("Jan 2, 2006"))),
-			Div(css.Class("bar"), Div(css.Class("bar-fill"), Attr("style", fmt.Sprintf("width:%d%%", w)))),
+			uiw.ProgressBar(uiw.ProgressBarProps{Percent: w, Tone: "bg-up", Class: "bar"}),
 			Button(css.Class("btn"), Type("button"), Style(map[string]string{"margin-top": "var(--space-2)"}), OnClick(onResetTracking), uistate.T("debt.resetProgress")),
 		)
 	} else if prepared.PlanKnown && len(debts) > 0 {

@@ -45,10 +45,13 @@ func allocSection(id, title string, action, body ui.Node) ui.Node {
 
 // allocStatChip renders one headline figure (reuses the debt-stat chrome).
 func allocStatChip(label, value, valueCls string) ui.Node {
-	return Div(css.Class("debt-stat"),
-		Div(css.Class("debt-stat-label", tw.TextDim), label),
-		Div(ClassStr("debt-stat-value "+tw.Fold(tw.FontDisplay)+valueCls), value),
-	)
+	return uiw.StatTile(uiw.StatTileProps{
+		Label:      label,
+		Value:      value,
+		Class:      "debt-stat",
+		LabelClass: "debt-stat-label " + tw.Fold(tw.TextDim),
+		ValueClass: "debt-stat-value " + tw.Fold(tw.FontDisplay) + valueCls,
+	})
 }
 
 // --- alloc-hero ------------------------------------------------------------------

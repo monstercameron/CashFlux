@@ -45,8 +45,6 @@ screens/debt_widget.go:DebtPlanner
 screens/documents_preflight.go:csvPreflightCard
 screens/documents_preflight.go:importHistorySection
 screens/duplicates.go:DuplicatesPanel
-screens/emptystate.go:EmptyStateCTA
-screens/emptystate.go:importLink
 screens/events.go:eventRow
 screens/events.go:Events
 screens/fields.go:Fields

@@ -116,15 +116,17 @@ func actionButton(props ActionButtonProps) uic.Node {
 	}
 	onClick := props.OnClick
 	disabled := props.Disabled
+	// Register OnClick unconditionally so hook order stays stable across Href/OnClick prop changes.
+	clickOpt := OnClick(func() {
+		if !disabled && onClick != nil {
+			onClick()
+		}
+	})
 	if props.Href != "" {
 		args = append(args, Href(props.Href))
 	}
 	if onClick != nil || props.Href == "" {
-		args = append(args, OnClick(func() {
-			if !disabled && onClick != nil {
-				onClick()
-			}
-		}))
+		args = append(args, clickOpt)
 	}
 	if props.Icon != "" {
 		args = append(args, Icon(props.Icon, css.Class(tw.ShrinkO, tw.W4, tw.H4)))

@@ -135,14 +135,12 @@ func todoSummaryWidget(props todoSummaryProps) ui.Node {
 	var meta []ui.Node
 	var footer ui.Node
 	if c.Total > 0 {
-		meta = append(meta, Div(css.Class("todo-progress-track"),
-			Attr("role", "progressbar"),
-			Attr("aria-valuenow", fmt.Sprintf("%d", c.DonePct)),
-			Attr("aria-valuemin", "0"),
-			Attr("aria-valuemax", "100"),
-			Attr("aria-label", uistate.T("todo.completionLabel")),
-			Div(css.Class("todo-progress-fill"), Attr("style", fmt.Sprintf("width:%d%%", c.DonePct))),
-		))
+		meta = append(meta, uiw.ProgressBar(uiw.ProgressBarProps{
+			Percent: c.DonePct,
+			Tone:    "bg-up",
+			Label:   uistate.T("todo.completionLabel"),
+			Class:   "todo-progress-track",
+		}))
 
 		nodes := make([]uiw.PipelineNode, 0, len(model.Nodes))
 		for _, slot := range model.Nodes {

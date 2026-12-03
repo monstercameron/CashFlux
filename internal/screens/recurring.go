@@ -209,20 +209,28 @@ func recurSection(sid, title string, action, body ui.Node) ui.Node {
 
 // recurStatChip renders one headline figure (reuses the debt-stat chrome).
 func recurStatChip(label, value, valueCls string) ui.Node {
-	return Div(css.Class("debt-stat"),
-		Div(css.Class("debt-stat-label", tw.TextDim), label),
-		Div(ClassStr("debt-stat-value "+tw.Fold(tw.FontDisplay)+valueCls), value),
-	)
+	return uiw.StatTile(uiw.StatTileProps{
+		Label:      label,
+		Value:      value,
+		Class:      "debt-stat",
+		LabelClass: "debt-stat-label " + tw.Fold(tw.TextDim),
+		ValueClass: "debt-stat-value " + tw.Fold(tw.FontDisplay) + valueCls,
+	})
 }
 
 // addRecurringButton is the tiny isolated subscriber that opens the add-flow modal
 // (only it + the host re-render on open/close, never the surface).
 func addRecurringButton() ui.Node {
 	edit := uistate.UseRecurringEditID()
-	open := ui.UseEvent(Prevent(func() { edit.Set("new") }))
-	return Button(css.Class("btn btn-primary btn-tool", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
-		Attr("data-testid", "recurring-add"), Title(uistate.T("recurring.addFlowTitle")), OnClick(open),
-		uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("recurring.addFlow")))
+	return uiw.ActionButton(uiw.ActionButtonProps{
+		Label:   uistate.T("recurring.addFlow"),
+		Icon:    icon.Plus,
+		Kind:    uiw.ActionPrimary,
+		Class:   "btn-tool",
+		TestID:  "recurring-add",
+		Title:   uistate.T("recurring.addFlowTitle"),
+		OnClick: func() { edit.Set("new") },
+	})
 }
 
 // ─── The unified surface ─────────────────────────────────────────────────────

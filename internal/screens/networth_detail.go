@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/attribution"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/money"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -531,14 +532,17 @@ func nwsSideSection(v nwsView, asset bool) ui.Node {
 		uistate.T(noteK, fmtMoney(money.New(total, v.Base))), action, body)
 }
 
-// nwsShareBar draws a share within its own side.
+// nwsShareBar delegates to the shared uiw.ProgressBar component.
 func nwsShareBar(share int64, asset bool) ui.Node {
-	cls := "nws-share-fill"
+	tone := "bg-up"
 	if !asset {
-		cls += " is-liability"
+		tone = "bg-down"
 	}
-	return Div(css.Class("nws-share"),
-		Div(ClassStr(cls), Style(map[string]string{"width": fmt.Sprintf("%d%%", share)})))
+	return uiw.ProgressBar(uiw.ProgressBarProps{
+		Percent: int(share),
+		Tone:    tone,
+		Class:   "nws-share",
+	})
 }
 
 // nwsHistorySection (04) is the window month by month: the mirrored chart

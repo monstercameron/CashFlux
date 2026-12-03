@@ -43,27 +43,14 @@ func condName(ok bool, name string) string {
 	return ""
 }
 
-// labeledField wraps a form control in a <label> with persistent visible text, so
-// the field stays self-describing after a placeholder would have vanished.
-// The wrapping <label> also associates the text with the control for a11y. The
-// labeled-field-tight class stacks the text over the control.
+// labeledField delegates to the shared uiw.FormFieldTight component.
 func labeledField(label string, control ui.Node) ui.Node {
-	return Label(css.Class("labeled-field", "labeled-field-tight"),
-		Span(css.Class("t-caption", tw.TextDim), label),
-		control,
-	)
+	return uiw.FormFieldTight(label, control)
 }
 
-// groupedField mirrors labeledField for a GROUP of controls (a checklist).
-// It must be a fieldset+legend, never a <label> wrapper: wrapping a group in
-// <label> makes the FIRST checkbox inside the label's implicit control, so its
-// accessible name becomes the entire group's text ("Linked accounts Asset
-// Account Priya's Business Checking …").
+// groupedField delegates to the shared uiw.FormGroup fieldset+legend component.
 func groupedField(label string, control ui.Node) ui.Node {
-	return Fieldset(css.Class("labeled-field", "labeled-group"),
-		Legend(css.Class("t-caption", tw.TextDim), label),
-		control,
-	)
+	return uiw.FormGroup(label, control)
 }
 
 // ariaBool renders a Go bool as the "true"/"false" string an ARIA state attribute

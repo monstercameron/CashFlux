@@ -52,55 +52,51 @@ type emptyCTAProps struct {
 // hooks inside a stable one is not).
 func EmptyStateCTA(props emptyCTAProps) ui.Node {
 	nav := router.UseNavigate()
-	onClick := ui.UseEvent(Prevent(func() { focusByID(props.FocusID) }))
-	onNav := ui.UseEvent(Prevent(func() { nav.Navigate(uistate.RoutePath(props.Href)) }))
-	onAddTarget := ui.UseEvent(Prevent(func() { uistate.SetAddTarget(props.AddTarget) }))
-	// C14: secondary "Import from a file" navigation, used when ImportLink is set.
-	// Registered unconditionally so the hook order is stable regardless of props.
-	onImport := ui.UseEvent(Prevent(func() { nav.Navigate(uistate.RoutePath("/documents")) }))
-	importLink := func() ui.Node {
-		if !props.ImportLink {
-			return Fragment()
-		}
-		return Button(css.Class("btn-link", tw.FontXS, tw.Mt1), Type("button"),
-			Attr("data-testid", "empty-import-link"), OnClick(onImport),
-			uistate.T("common.importFromFile"))
-	}
+	onClick := func() { focusByID(props.FocusID) }
+	onNav := func() { nav.Navigate(uistate.RoutePath(props.Href)) }
+	onAddTarget := func() { uistate.SetAddTarget(props.AddTarget) }
+	onImport := func() { nav.Navigate(uistate.RoutePath("/documents")) }
 
-	if props.FocusID == "" {
-		glyph := props.Icon
-		if !glyph.Valid() {
-			glyph = icon.Box
-		}
-		// AddTarget: open the entity's add modal.
-		if props.AddTarget != "" {
-			return Div(css.Class("empty-cta"),
-				uiw.Icon(glyph, css.Class(tw.W8, tw.H8, "empty-icon")),
-				P(css.Class("empty"), props.Message),
-				Button(css.Class("btn btn-primary"), Type("button"), OnClick(onAddTarget), props.CTALabel),
-				importLink(),
-			)
-		}
-		// Href: navigate to where the data is created.
-		if props.Href != "" {
-			return Div(css.Class("empty-cta"),
-				uiw.Icon(glyph, css.Class(tw.W8, tw.H8, "empty-icon")),
-				P(css.Class("empty"), props.Message),
-				Button(css.Class("btn btn-primary"), Type("button"), OnClick(onNav), props.CTALabel),
-			)
-		}
-		// No action: plain transient line ("no match" / "all done").
+	// No action: plain transient line ("no match" / "all done").
+	if props.FocusID == "" && props.AddTarget == "" && props.Href == "" {
 		return P(css.Class("empty"), props.Message)
 	}
-	// FocusID: jump cursor to the inline add form's first field.
+
 	glyph := props.Icon
 	if !glyph.Valid() {
 		glyph = icon.Box
 	}
-	return Div(css.Class("empty-cta"),
-		uiw.Icon(glyph, css.Class(tw.W8, tw.H8, tw.TextFaint)),
-		P(css.Class("empty"), props.Message),
-		Button(css.Class("btn btn-primary"), Type("button"), OnClick(onClick), props.CTALabel),
-		importLink(),
-	)
+	var primaryFn func()
+	showImport := props.ImportLink
+	switch {
+	case props.FocusID != "":
+		primaryFn = onClick
+	case props.AddTarget != "":
+		primaryFn = onAddTarget
+	default:
+		primaryFn = onNav
+		showImport = false
+	}
+
+	var actions []any
+	actions = append(actions, uiw.ActionButton(uiw.ActionButtonProps{
+		Label:   props.CTALabel,
+		Kind:    uiw.ActionPrimary,
+		OnClick: primaryFn,
+	}))
+	if showImport {
+		actions = append(actions, uiw.ActionButton(uiw.ActionButtonProps{
+			Label:   uistate.T("common.importFromFile"),
+			Kind:    uiw.ActionGhost,
+			Class:   "btn-link " + tw.Fold(tw.FontXS, tw.Mt1),
+			TestID:  "empty-import-link",
+			OnClick: onImport,
+		}))
+	}
+	return uiw.EmptyState(uiw.EmptyStateProps{
+		Icon:   glyph,
+		Body:   props.Message,
+		Action: Fragment(actions...),
+		Class:  "empty-cta",
+	})
 }
