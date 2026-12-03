@@ -666,7 +666,10 @@ func accountLiabilityFields(props accountFieldsProps) ui.Node {
 		labeledField(uistate.T("accounts.minPayment"),
 			props.numberInput(accountedit.FieldMinPayment, minPay, Attr("min", "0"), Placeholder(uistate.T("accounts.minPayment")), Step(props.MoneyStep))),
 		labeledField(uistate.T("accounts.dueDay"),
-			props.numberInput(accountedit.FieldDueDay, due, Attr("min", "1"), Attr("max", "28"), Step("1"), Placeholder(uistate.T("accounts.dueDay")))),
+			Fragment(
+				props.numberInput(accountedit.FieldDueDay, due, Attr("min", "1"), Attr("max", "31"), Step("1"), Placeholder(uistate.T("accounts.dueDay"))),
+				Span(css.Class("t-caption", tw.TextDim), uistate.T("accounts.dueDayHint")),
+			)),
 		labeledField(uistate.T("accounts.lender"),
 			Input(css.Class("field"), Type("text"), Placeholder(uistate.T("accounts.lender")), OnInput(lender.Set), uiw.FieldValue(lender.Get()))),
 	)

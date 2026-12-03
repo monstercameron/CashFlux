@@ -62,7 +62,7 @@ const (
 	minReturnPercent     = -100
 	maxRevalueDays       = 3650
 	maxScore             = 100
-	maxDueDay            = 28
+	maxDueDay            = 31
 	maxStatementDay      = 31
 	ownershipTotalShares = 100
 )

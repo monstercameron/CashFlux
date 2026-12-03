@@ -140,7 +140,7 @@ func TestApplyAssetClearsTheDebtOnlyFields(t *testing.T) {
 func TestApplyRangeChecksTheDayAndScoreFields(t *testing.T) {
 	f := valid()
 	f.Type = string(domain.TypeCreditCard)
-	f.DueDay = "29"
+	f.DueDay = "32"
 	f.StatementDay = "40"
 	_, issues := Apply(domain.Account{}, f)
 	issuesOf(t, issues,

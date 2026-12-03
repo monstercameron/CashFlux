@@ -25,6 +25,8 @@ type Snapshot struct {
 	Transactions map[string][]domain.Transaction
 	Balances     map[string]money.Money
 	Cleared      map[string]money.Money
+	FutureDelta  map[string]money.Money
+	FutureCount  map[string]int
 	Earliest     map[string]time.Time
 	BillPayments map[string]ledger.BillPaymentInfo
 }
@@ -32,6 +34,12 @@ type Snapshot struct {
 // Build folds the ledger into per-account slices, balances and earliest dates.
 // The returned values are read-only inputs for row rendering and list selection.
 func Build(accounts []domain.Account, txns []domain.Transaction) Snapshot {
+	return BuildAsOf(accounts, txns, time.Time{})
+}
+
+// BuildAsOf folds the ledger with balances scoped through asOf (by UTC calendar
+// day), recording later entries separately in FutureDelta/FutureCount (#62).
+func BuildAsOf(accounts []domain.Account, txns []domain.Transaction, asOf time.Time) Snapshot {
 	counts := make(map[string]int, len(accounts))
 	for _, t := range txns {
 		counts[t.AccountID]++
@@ -43,17 +51,24 @@ func Build(accounts []domain.Account, txns []domain.Transaction) Snapshot {
 	for _, t := range txns {
 		byAccount[t.AccountID] = append(byAccount[t.AccountID], t)
 	}
-	return BuildIndexed(accounts, txns, byAccount)
+	return BuildIndexedAsOf(accounts, txns, byAccount, asOf)
 }
 
 // BuildIndexed prepares a snapshot using an existing immutable transaction index.
 // Each indexed slice must contain every transaction for that account, in original
 // order. The snapshot shares the index, so callers must not mutate it afterward.
 func BuildIndexed(accounts []domain.Account, txns []domain.Transaction, byAccount map[string][]domain.Transaction) Snapshot {
+	return BuildIndexedAsOf(accounts, txns, byAccount, time.Time{})
+}
+
+// BuildIndexedAsOf prepares a snapshot scoped through asOf (#62).
+func BuildIndexedAsOf(accounts []domain.Account, txns []domain.Transaction, byAccount map[string][]domain.Transaction, asOf time.Time) Snapshot {
 	s := Snapshot{
 		Transactions: byAccount,
 		Balances:     make(map[string]money.Money, len(accounts)),
 		Cleared:      make(map[string]money.Money, len(accounts)),
+		FutureDelta:  make(map[string]money.Money, len(accounts)),
+		FutureCount:  make(map[string]int, len(accounts)),
 		Earliest:     make(map[string]time.Time, len(accounts)),
 		BillPayments: make(map[string]ledger.BillPaymentInfo),
 	}
@@ -77,11 +92,15 @@ func BuildIndexed(accounts []domain.Account, txns []domain.Transaction, byAccoun
 		}
 	}
 	for _, a := range accounts {
-		if balance, err := ledger.Balance(a, s.Transactions[a.ID]); err == nil {
+		if balance, err := ledger.BalanceThrough(a, s.Transactions[a.ID], asOf); err == nil {
 			s.Balances[a.ID] = balance
 		}
-		if cleared, err := ledger.ClearedBalance(a, s.Transactions[a.ID]); err == nil {
+		if cleared, err := ledger.ClearedBalanceThrough(a, s.Transactions[a.ID], asOf); err == nil {
 			s.Cleared[a.ID] = cleared
+		}
+		if delta, count, err := ledger.FutureNet(a, s.Transactions[a.ID], asOf); err == nil && count > 0 {
+			s.FutureDelta[a.ID] = delta
+			s.FutureCount[a.ID] = count
 		}
 	}
 	return s

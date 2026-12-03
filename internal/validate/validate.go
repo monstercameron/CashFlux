@@ -103,8 +103,8 @@ func ValidateAccount(a domain.Account) Issues {
 	if a.StabilityScore < 0 || a.StabilityScore > 100 {
 		is.add("stabilityScore", "must be between 0 and 100")
 	}
-	if a.DueDayOfMonth < 0 || a.DueDayOfMonth > 28 {
-		is.add("dueDayOfMonth", "must be between 1 and 28")
+	if a.DueDayOfMonth < 0 || a.DueDayOfMonth > 31 {
+		is.add("dueDayOfMonth", "must be between 1 and 31")
 	}
 	if a.StatementDay < 0 || a.StatementDay > 31 {
 		is.add("statementDay", "must be between 1 and 31")

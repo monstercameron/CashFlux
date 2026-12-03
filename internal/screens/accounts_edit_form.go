@@ -107,9 +107,10 @@ func computeEditBalances(app *appstate.App, a domain.Account, found bool, mode s
 		return b
 	}
 	txns := app.Transactions()
+	now := time.Now()
 	var bErr, cErr error
-	b.Current, bErr = ledger.Balance(a, txns)
-	b.Cleared, cErr = ledger.ClearedBalance(a, txns)
+	b.Current, bErr = ledger.BalanceThrough(a, txns, now)
+	b.Cleared, cErr = ledger.ClearedBalanceThrough(a, txns, now)
 	balErr := errors.Join(bErr, cErr)
 	if balErr != nil {
 		slog.Error("account editor: calculate balances", "account_id", a.ID, "error", balErr)
@@ -265,12 +266,13 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 		if app == nil {
 			return
 		}
-		_, diff, ok := unresolvedDifference(app, a, reconConv, stmtBalS.Get(), dec)
+		stmtDate := parseStatementCutoff(stmtDateS.Get())
+		_, diff, ok := unresolvedDifference(app, a, reconConv, stmtBalS.Get(), stmtDate, dec)
 		if !ok {
 			return
 		}
 		desc := uistate.T("accounts.reconAdjustDesc", strings.TrimSpace(stmtDateS.Get()))
-		posted, err := app.PostReconcileAdjustmentOnce(a.ID, reconAdjustKey.Get(), diff.DifferenceMinor, reconConv, desc)
+		posted, err := app.PostReconcileAdjustmentOnDateOnce(a.ID, reconAdjustKey.Get(), diff.DifferenceMinor, reconConv, desc, stmtDate)
 		if err != nil {
 			postAcctWriteError("post reconcile adjustment", err)
 			return
@@ -286,7 +288,8 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 		if app == nil {
 			return
 		}
-		stmtMinor, diff, ok := unresolvedDifference(app, a, reconConv, stmtBalS.Get(), dec)
+		stmtDate := parseStatementCutoff(stmtDateS.Get())
+		stmtMinor, diff, ok := unresolvedDifference(app, a, reconConv, stmtBalS.Get(), stmtDate, dec)
 		if !ok {
 			return
 		}
@@ -356,7 +359,7 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 		if app == nil {
 			return
 		}
-		pending := reconcile.Uncleared(a.ID, app.Transactions())
+		pending, _ := reconcile.UnclearedThrough(a.ID, app.Transactions(), parseStatementCutoff(stmtDateS.Get()))
 		if len(pending) == 0 {
 			return
 		}
@@ -732,12 +735,20 @@ func statedBalance(a domain.Account, stored money.Money) money.Money {
 // balance, which is stated in the account's convention. ok is false when no valid balance
 // has been typed, the cleared balance cannot be calculated, or the account already
 // reconciles, so there is nothing to resolve.
-func unresolvedDifference(app *appstate.App, a domain.Account, conv reconcile.Convention, stmtText string, dec int) (int64, reconcile.Result, bool) {
+func parseStatementCutoff(raw string) time.Time {
+	t, err := dateutil.ParseDate(strings.TrimSpace(raw))
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+func unresolvedDifference(app *appstate.App, a domain.Account, conv reconcile.Convention, stmtText string, stmtDate time.Time, dec int) (int64, reconcile.Result, bool) {
 	stmtMinor, err := money.ParseMinor(strings.TrimSpace(stmtText), dec)
 	if err != nil {
 		return 0, reconcile.Result{}, false
 	}
-	cleared, err := ledger.ClearedBalance(a, app.Transactions())
+	cleared, err := ledger.ClearedBalanceThrough(a, app.Transactions(), stmtDate)
 	if err != nil {
 		slog.Error("reconcile: calculate cleared balance", "account_id", a.ID, "error", err)
 		return 0, reconcile.Result{}, false
@@ -959,7 +970,14 @@ func reconcileView(p reconcileProps) ui.Node {
 	// The same checked subtraction the handlers use, so this view and the Finish gate cannot
 	// disagree on a figure large enough to overflow. An overflow is shown as unavailable and
 	// never counts as reconciled.
-	result, diffErr := reconcile.DiffChecked(p.Cleared.Amount, stmtMinor)
+	stmtDate := parseStatementCutoff(p.StmtDate.Get())
+	clearedStated := p.Cleared
+	if !stmtDate.IsZero() {
+		if clearedThrough, err := ledger.ClearedBalanceThrough(a, app.Transactions(), stmtDate); err == nil {
+			clearedStated = money.New(reconcile.Stated(clearedThrough.Amount, p.Conv), a.Currency)
+		}
+	}
+	result, diffErr := reconcile.DiffChecked(clearedStated.Amount, stmtMinor)
 	if diffErr != nil {
 		slog.Error("reconcile: calculate difference", "account_id", a.ID, "error", diffErr)
 		result = reconcile.Result{}
@@ -978,7 +996,7 @@ func reconcileView(p reconcileProps) ui.Node {
 	if stmtInvalid {
 		stmtErrMsg = uistate.T("accounts.invalidBalance")
 	}
-	unclearedTxns := reconcile.Uncleared(a.ID, app.Transactions())
+	unclearedTxns, laterTxns := reconcile.UnclearedThrough(a.ID, app.Transactions(), stmtDate)
 	onToggleClear := func(t domain.Transaction) {
 		p.Session.NoteBefore(t) // so Cancel can put this row back
 		if err := app.PutTransaction(t.MarkCleared(!t.Cleared, time.Now())); err != nil {
@@ -1019,7 +1037,7 @@ func reconcileView(p reconcileProps) ui.Node {
 		// error.
 		unclearedAmounts = append(unclearedAmounts, reconcile.Stated(t.Amount.Amount, p.Conv))
 	}
-	bulk, bulkErr := reconcile.PreviewBulkClearChecked(p.Cleared.Amount, stmtMinor, unclearedAmounts)
+	bulk, bulkErr := reconcile.PreviewBulkClearChecked(clearedStated.Amount, stmtMinor, unclearedAmounts)
 	if bulkErr != nil {
 		slog.Error("reconcile: preview marking every row cleared", "account_id", a.ID, "error", bulkErr)
 		bulk = reconcile.BulkClear{Count: len(unclearedAmounts)}
@@ -1067,7 +1085,7 @@ func reconcileView(p reconcileProps) ui.Node {
 				P(css.Class("t-caption", tw.TextDim, "acct-gap-below"), Attr("data-testid", "reconcile-sign-hint"),
 					uistate.T(reconSignHintKey(a))),
 				Div(css.Class("reconcile-summary"),
-					Span(css.Class(tw.TextDim), uistate.T("accounts.clearedBalanceLabel"), fmtMoney(p.Cleared)),
+					Span(css.Class(tw.TextDim), uistate.T("accounts.clearedBalanceLabel"), fmtMoney(clearedStated)),
 					Span(ClassStr(remainingCls), Attr("data-testid", "reconcile-difference"),
 						uistate.T("accounts.reconRemainingLabel"), diffLabel),
 					If(reconciled, Span(css.Class(tw.TextDim), Attr("data-testid", "reconcile-confirmed"),
@@ -1089,6 +1107,8 @@ func reconcileView(p reconcileProps) ui.Node {
 					Title(uistate.T("accounts.reconMarkAllTitle")), OnClick(acts.MarkAll), uistate.T("accounts.reconMarkAll")),
 				If(stmtOK, Span(css.Class("reconcile-markall-preview"), Attr("data-testid", "reconcile-markall-preview"),
 					bulkPreview)))),
+			If(len(laterTxns) > 0 && !stmtDate.IsZero(), P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "reconcile-later-excluded"),
+				uistate.T("accounts.reconLaterExcluded", len(laterTxns), uistate.CurrentPrefs().FormatDate(stmtDate)))),
 			If(len(unclearedTxns) > 0, Div(css.Class("acct-block-above"),
 				P(css.Class("t-caption"), uistate.T("accounts.unclearedHeading")),
 				Div(css.Class("rows"), MapKeyed(unclearedTxns, keyOfTxn, renderTxnRow)))),
@@ -1334,7 +1354,10 @@ func editForm(st editFormState) ui.Node {
 				If(isLiab, labeledField(uistate.T("accounts.minPayment"),
 					box("number", accountedit.FieldMinPayment, st.OnMinPayment, st.MinPayment.Get(), Attr("min", "0"), Placeholder(uistate.T("accounts.minPayment")), Step(moneyStep)))),
 				If(isLiab, labeledField(uistate.T("accounts.dueDay"),
-					box("number", accountedit.FieldDueDay, st.OnDueDay, st.DueDay.Get(), Attr("min", "1"), Attr("max", "28"), Step("1"), Placeholder(uistate.T("accounts.dueDay"))))),
+					Fragment(
+						box("number", accountedit.FieldDueDay, st.OnDueDay, st.DueDay.Get(), Attr("min", "1"), Attr("max", "31"), Step("1"), Placeholder(uistate.T("accounts.dueDay"))),
+						Span(css.Class("t-caption", tw.TextDim), uistate.T("accounts.dueDayHint")),
+					))),
 				// Statement-close day: the day the billing cycle closes, distinct from the
 				// payment due day above. Powers real due dates in the bill calendar and a tighter
 				// on-time payment window.

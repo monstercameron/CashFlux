@@ -2219,7 +2219,7 @@ var english = Catalog{
 	"accounts.creditLimit":            "Credit limit",
 	"accounts.apr":                    "Interest APR %",
 	"accounts.minPayment":             "Minimum payment",
-	"accounts.dueDay":                 "Due day (1–28)",
+	"accounts.dueDay":                 "Due day (1–31)",
 	"accounts.lender":                 "Lender",
 	"accounts.expReturn":              "Return %",
 	"accounts.liquidity":              "Easy to access (0–100)",

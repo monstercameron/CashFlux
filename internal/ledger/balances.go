@@ -4,8 +4,10 @@ package ledger
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -20,16 +22,28 @@ import (
 // alongside the map, which still holds every account that computed cleanly. A
 // bad account does not remove other accounts from the result.
 func Balances(accounts []domain.Account, all []domain.Transaction) (map[string]money.Money, error) {
-	return bulkBalances(accounts, all, false)
+	return bulkBalances(accounts, all, false, time.Time{})
+}
+
+// BalancesThrough is Balances restricted to transactions dated on or before
+// through (by UTC calendar day) (#62).
+func BalancesThrough(accounts []domain.Account, all []domain.Transaction, through time.Time) (map[string]money.Money, error) {
+	return bulkBalances(accounts, all, false, through)
 }
 
 // ClearedBalances is Balances over only cleared transactions — the bulk
 // counterpart of ClearedBalance.
 func ClearedBalances(accounts []domain.Account, all []domain.Transaction) (map[string]money.Money, error) {
-	return bulkBalances(accounts, all, true)
+	return bulkBalances(accounts, all, true, time.Time{})
 }
 
-func bulkBalances(accounts []domain.Account, all []domain.Transaction, clearedOnly bool) (map[string]money.Money, error) {
+// ClearedBalancesThrough is ClearedBalances restricted to transactions dated on
+// or before through (by UTC calendar day) (#60, #62).
+func ClearedBalancesThrough(accounts []domain.Account, all []domain.Transaction, through time.Time) (map[string]money.Money, error) {
+	return bulkBalances(accounts, all, true, through)
+}
+
+func bulkBalances(accounts []domain.Account, all []domain.Transaction, clearedOnly bool, through time.Time) (map[string]money.Money, error) {
 	out := make(map[string]money.Money, len(accounts))
 	var firstErr error
 	for _, a := range accounts {
@@ -42,8 +56,16 @@ func bulkBalances(accounts []domain.Account, all []domain.Transaction, clearedOn
 		}
 		out[a.ID] = bal
 	}
+	hasCutoff := !through.IsZero()
+	var cutoff time.Time
+	if hasCutoff {
+		cutoff = dateutil.CalendarDayUTC(through)
+	}
 	for _, t := range all {
 		if clearedOnly && !t.Cleared {
+			continue
+		}
+		if hasCutoff && dateutil.CalendarDayUTC(t.Date).After(cutoff) {
 			continue
 		}
 		bal, ok := out[t.AccountID]

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
@@ -30,6 +31,13 @@ func (a *App) PostReconcileAdjustment(accountID string, diffMinor int64, conv re
 // archived account are refused, and the row is dated like any other transaction, at the start of
 // the day. conv is ignored; the account's own liability sign decides the stored sign.
 func (a *App) PostReconcileAdjustmentOnce(accountID, actionKey string, diffMinor int64, conv reconcile.Convention, desc string) (domain.Transaction, error) {
+	return a.PostReconcileAdjustmentOnDateOnce(accountID, actionKey, diffMinor, conv, desc, time.Time{})
+}
+
+// PostReconcileAdjustmentOnDateOnce posts a reconciliation adjustment dated on
+// asOf (or today when asOf is zero) so reconciling a past statement closes that
+// statement's cleared balance (#60).
+func (a *App) PostReconcileAdjustmentOnDateOnce(accountID, actionKey string, diffMinor int64, conv reconcile.Convention, desc string, asOf time.Time) (domain.Transaction, error) {
 	if err := a.roleGuard(); err != nil {
 		return domain.Transaction{}, err
 	}
@@ -63,8 +71,12 @@ func (a *App) PostReconcileAdjustmentOnce(accountID, actionKey string, diffMinor
 		}
 		return existing, nil
 	}
+	adjDate := normalizeTransactionDate(a.clock())
+	if !asOf.IsZero() {
+		adjDate = normalizeTransactionDate(asOf)
+	}
 	t := domain.Transaction{
-		ID: rowID, AccountID: accountID, Date: normalizeTransactionDate(a.clock()), Desc: desc,
+		ID: rowID, AccountID: accountID, Date: adjDate, Desc: desc,
 		Amount:  money.New(stored, account.Currency),
 		Cleared: true, Reviewed: true, Source: domain.TxnSourceManual,
 	}

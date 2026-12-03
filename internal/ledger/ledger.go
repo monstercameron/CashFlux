@@ -37,12 +37,27 @@ func openingBalance(account domain.Account) (money.Money, error) {
 // Transactions for other accounts are ignored. All amounts must be in the
 // account's currency.
 func Balance(account domain.Account, all []domain.Transaction) (money.Money, error) {
+	return BalanceThrough(account, all, time.Time{})
+}
+
+// BalanceThrough returns an account's opening balance plus its transactions
+// dated on or before through (by UTC calendar day). A zero through includes all
+// transactions (#62).
+func BalanceThrough(account domain.Account, all []domain.Transaction, through time.Time) (money.Money, error) {
 	bal, err := openingBalance(account)
 	if err != nil {
 		return money.Money{}, err
 	}
+	hasCutoff := !through.IsZero()
+	var cutoff time.Time
+	if hasCutoff {
+		cutoff = dateutil.CalendarDayUTC(through)
+	}
 	for _, t := range all {
 		if t.AccountID != account.ID {
+			continue
+		}
+		if hasCutoff && dateutil.CalendarDayUTC(t.Date).After(cutoff) {
 			continue
 		}
 		next, err := bal.Add(t.Amount)
@@ -58,12 +73,27 @@ func Balance(account domain.Account, all []domain.Transaction) (money.Money, err
 // transactions — the figure to reconcile against a statement. Uncleared
 // transactions are excluded.
 func ClearedBalance(account domain.Account, all []domain.Transaction) (money.Money, error) {
+	return ClearedBalanceThrough(account, all, time.Time{})
+}
+
+// ClearedBalanceThrough returns an account's opening balance plus cleared
+// transactions dated on or before through (by UTC calendar day). A zero through
+// includes all cleared transactions (#60, #62).
+func ClearedBalanceThrough(account domain.Account, all []domain.Transaction, through time.Time) (money.Money, error) {
 	bal, err := openingBalance(account)
 	if err != nil {
 		return money.Money{}, err
 	}
+	hasCutoff := !through.IsZero()
+	var cutoff time.Time
+	if hasCutoff {
+		cutoff = dateutil.CalendarDayUTC(through)
+	}
 	for _, t := range all {
 		if t.AccountID != account.ID || !t.Cleared {
+			continue
+		}
+		if hasCutoff && dateutil.CalendarDayUTC(t.Date).After(cutoff) {
 			continue
 		}
 		next, err := bal.Add(t.Amount)
@@ -73,6 +103,33 @@ func ClearedBalance(account domain.Account, all []domain.Transaction) (money.Mon
 		bal = next
 	}
 	return bal, nil
+}
+
+// FutureNet sums transactions for account dated strictly after after (by UTC
+// calendar day) and returns their net amount and count (#62).
+func FutureNet(account domain.Account, all []domain.Transaction, after time.Time) (money.Money, int, error) {
+	zero := money.Zero(account.Currency)
+	if after.IsZero() {
+		return zero, 0, nil
+	}
+	cutoff := dateutil.CalendarDayUTC(after)
+	sum := zero
+	count := 0
+	for _, t := range all {
+		if t.AccountID != account.ID {
+			continue
+		}
+		if !dateutil.CalendarDayUTC(t.Date).After(cutoff) {
+			continue
+		}
+		next, err := sum.Add(t.Amount)
+		if err != nil {
+			return money.Money{}, 0, fmt.Errorf("ledger: account %s future net: %w", account.ID, err)
+		}
+		sum = next
+		count++
+	}
+	return sum, count, nil
 }
 
 // AdjustmentToTarget returns the cleared adjustment needed to make current

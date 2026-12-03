@@ -1,3 +1,9 @@
+## 2026-12-02 — Accounts, due days, statement cutoffs, and future-dated balances (#49, #60, #62)
+
+- #49: Raised `maxDueDay` to 31 in `internal/accountedit/accountedit.go` and `internal/validate/validate.go`, updated form `max="31"` + `accounts.dueDayHint` (since `bills.NextDue` already clamps late-month days in shorter months).
+- #60: Added `ledger.ClearedBalanceThrough`, `reconcile.UnclearedThrough`, and `App.PostReconcileAdjustmentOnDateOnce` and wired `reconcileView` / `doReconMarkAll` / `doReconAdjust` / `unresolvedDifference` to respect the statement closing date.
+- #62: Added `ledger.BalanceThrough`, `BalancesThrough`, `FutureNet`, and `accountview.BuildIndexedAsOf`; updated `accountSnapshot` (calendar-day keyed) and `computeEditBalances` to exclude future-dated transactions from present-day balances and Available cash.
+
 ## 2026-12-02 — Goals, earmarks, round-ups, and habits (#37, #43, #47, #48, #51, #61, #63, #73, #75, #76)
 
 - #37: Computed `goalview.OverallPct` and `LeftTotal` from `FundedTotal` (saved + earmarked).

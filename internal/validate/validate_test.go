@@ -46,7 +46,7 @@ func TestValidateAccountProblems(t *testing.T) {
 		Name: "", OwnerID: "", Scope: "bogus",
 		Class: domain.ClassAsset, Type: domain.TypeCreditCard, // class mismatch (cc is liability)
 		Currency: "US", OpeningBalance: money.New(10, "EUR"),
-		LiquidityScore: 200, DueDayOfMonth: 31,
+		LiquidityScore: 200, DueDayOfMonth: 32,
 	}
 	is := ValidateAccount(a)
 	for _, f := range []string{"name", "ownerId", "scope", "class", "currency", "openingBalance", "liquidityScore", "dueDayOfMonth"} {

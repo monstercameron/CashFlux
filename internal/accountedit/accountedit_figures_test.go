@@ -332,7 +332,9 @@ func TestApplyChecksTheDayOfTheMonthFields(t *testing.T) {
 	card := func(f *Fields) { f.Type = string(domain.TypeCreditCard) }
 	runApplyCases(t, []applyCase{
 		{"due day 28", func(f *Fields) { card(f); f.DueDay = "28" }, nil},
-		{"due day 29", func(f *Fields) { card(f); f.DueDay = "29" }, []Issue{{Field: FieldDueDay, Reason: Range}}},
+		{"due day 30", func(f *Fields) { card(f); f.DueDay = "30" }, nil},
+		{"due day 31", func(f *Fields) { card(f); f.DueDay = "31" }, nil},
+		{"due day 32", func(f *Fields) { card(f); f.DueDay = "32" }, []Issue{{Field: FieldDueDay, Reason: Range}}},
 		{"due day negative", func(f *Fields) { card(f); f.DueDay = "-1" }, []Issue{{Field: FieldDueDay, Reason: Range}}},
 		{"statement day 31", func(f *Fields) { card(f); f.StatementDay = "31" }, nil},
 		{"statement day 32", func(f *Fields) { card(f); f.StatementDay = "32" }, []Issue{{Field: FieldStatementDay, Reason: Range}}},
@@ -347,7 +349,7 @@ func TestRangeOfNamesTheBoundsApplyEnforces(t *testing.T) {
 		lo, hi int
 		ok     bool
 	}{
-		{FieldDueDay, 1, 28, true},
+		{FieldDueDay, 1, 31, true},
 		{FieldStatementDay, 1, 31, true},
 		{FieldLiquidity, 0, 100, true},
 		{FieldStability, 0, 100, true},

@@ -7,11 +7,13 @@ package screens
 import (
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -195,12 +197,14 @@ func accountBaseAndRates(app *appstate.App) (string, currency.Rates) {
 var accountSnapshotCache = newViewCache[accountview.Snapshot](1)
 
 func accountSnapshot(app *appstate.App) accountview.Snapshot {
-	return memoByRev(accountSnapshotCache, revKey(app), func() accountview.Snapshot {
+	now := time.Now()
+	key := revKey(app) + "|" + now.Format(dateutil.Layout)
+	return memoByRev(accountSnapshotCache, key, func() accountview.Snapshot {
 		accounts := app.Accounts()
 		byAccount := make(map[string][]domain.Transaction, len(accounts))
 		for _, account := range accounts {
 			byAccount[account.ID] = app.TransactionsByAccount(account.ID)
 		}
-		return accountview.BuildIndexed(accounts, app.Transactions(), byAccount)
+		return accountview.BuildIndexedAsOf(accounts, app.Transactions(), byAccount, now)
 	})
 }
