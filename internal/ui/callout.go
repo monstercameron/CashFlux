@@ -40,6 +40,10 @@ type CalloutProps struct {
 	// none. A danger callout with CalloutLiveAlert uses role="alert"; any other callout with Live
 	// set uses role="status".
 	Live string
+	// Compact selects a tighter inline notice layout.
+	Compact bool
+	// Class appends extra classes to the root element.
+	Class string
 	// TestID is the data-testid of the root. Empty adds none.
 	TestID string
 }
@@ -48,7 +52,14 @@ type CalloutProps struct {
 // It owns no hooks, so it is safe inside a variable-length loop.
 func Callout(props CalloutProps) uic.Node {
 	tone := calloutTone(props.Tone)
-	args := []any{ClassStr("callout callout-" + tone)}
+	cls := "callout callout-" + tone
+	if props.Compact {
+		cls += " callout-compact"
+	}
+	if props.Class != "" {
+		cls += " " + props.Class
+	}
+	args := []any{ClassStr(cls)}
 	if role := calloutRole(tone, props.Live); role != "" {
 		args = append(args, Attr("role", role))
 	}

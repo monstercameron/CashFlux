@@ -13,15 +13,25 @@ import (
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// TextFieldProps configures TextInput / NumberInput / TextAreaInput.
+// TextFieldProps configures TextInput / NumberInput / TextAreaInput / SearchInput / DateInput.
 type TextFieldProps struct {
-	Value       string
-	Placeholder string
-	AriaLabel   string       // accessible name when there's no visible <label>
-	OnInput     func(string) // the caller's handler; the field owns the hook
-	Required    bool
-	Disabled    bool
-	Class       string // extra classes appended to the base ".field"
+	Value        string
+	Placeholder  string
+	AriaLabel    string       // accessible name when there's no visible <label>
+	OnInput      func(string) // the caller's handler; the field owns the hook
+	InputType    string       // optional HTML input type override ("text","search","date","email","password","url","month","tel","number")
+	ID           string
+	Name         string
+	Title        string
+	TestID       string
+	AutoComplete string
+	Min          string
+	Max          string
+	Step         string
+	Rows         string // textarea rows attribute
+	Required     bool
+	Disabled     bool
+	Class        string // extra classes appended to the base ".field"
 	// Rules are css.Rule values folded into the class list. They cannot travel in
 	// Extra: a bare css.Rule is not a prop option, and the renderer emits it as a
 	// stray text node beside the field rather than applying it.
@@ -40,11 +50,38 @@ func fieldArgs(p TextFieldProps) []any {
 	// Deliberately NO Value() option — see fieldCore. The value reaches the element
 	// through the layout effect instead, so the reconciler can never write it.
 	args := []any{css.Class(append([]any{cls}, p.Rules...)...)}
+	if p.ID != "" {
+		args = append(args, ID(p.ID))
+	}
+	if p.Name != "" {
+		args = append(args, Attr("name", p.Name))
+	}
+	if p.Title != "" {
+		args = append(args, Title(p.Title))
+	}
+	if p.TestID != "" {
+		args = append(args, Attr("data-testid", p.TestID))
+	}
 	if p.Placeholder != "" {
 		args = append(args, Placeholder(p.Placeholder))
 	}
 	if p.AriaLabel != "" {
 		args = append(args, Attr("aria-label", p.AriaLabel))
+	}
+	if p.AutoComplete != "" {
+		args = append(args, Attr("autocomplete", p.AutoComplete))
+	}
+	if p.Min != "" {
+		args = append(args, Attr("min", p.Min))
+	}
+	if p.Max != "" {
+		args = append(args, Attr("max", p.Max))
+	}
+	if p.Step != "" {
+		args = append(args, Step(p.Step))
+	}
+	if p.Rows != "" {
+		args = append(args, Attr("rows", p.Rows))
 	}
 	if p.Required {
 		args = append(args, Attr("aria-required", "true"))
@@ -55,16 +92,23 @@ func fieldArgs(p TextFieldProps) []any {
 	return append(args, p.Extra...)
 }
 
-// TextInput renders a single-line text input using the shared .field styling.
+// TextInput renders a single-line input using the shared .field styling.
+// InputType defaults to "text" and can be set to "search", "date", "email",
+// "password", "url", "month", "tel", or "number".
 //
 // It keeps what the user types. See fieldCore for why that needs saying.
 func TextInput(p TextFieldProps) uic.Node {
-	return Input(append([]any{Type("text")}, append(fieldArgs(p), FieldValue(p.Value), OnInput(p.OnInput))...)...)
+	inputType := p.InputType
+	if inputType == "" {
+		inputType = "text"
+	}
+	return Input(append([]any{Type(inputType)}, append(fieldArgs(p), FieldValue(p.Value), OnInput(p.OnInput))...)...)
 }
 
 // NumberInput renders a numeric input (Step defaults to "1" via the browser).
 func NumberInput(p TextFieldProps) uic.Node {
-	return Input(append([]any{Type("number")}, append(fieldArgs(p), FieldValue(p.Value), OnInput(p.OnInput))...)...)
+	p.InputType = "number"
+	return TextInput(p)
 }
 
 // TextAreaInput renders a multi-line text input using the .field styling.

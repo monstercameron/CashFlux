@@ -7,6 +7,8 @@ package ui
 import (
 	"strconv"
 
+	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
@@ -22,16 +24,30 @@ const (
 	ActionPrimary
 	// ActionDanger marks a destructive action (.btn.btn-danger).
 	ActionDanger
+	// ActionTool renders the standard toolbar button (.btn.btn-tool).
+	ActionTool
+	// ActionGhost renders a borderless subtle button (.btn.btn-ghost).
+	ActionGhost
+	// ActionDelete renders a compact icon-delete button (.btn-del).
+	ActionDelete
 )
 
 // ActionButtonProps configures a shared ActionButton.
+// One prop-driven button primitive covers quiet, primary, danger, ghost, tool,
+// icon-only, delete, and link-styled buttons — all hook-safe inside loops.
 type ActionButtonProps struct {
 	Label     string
+	Icon      icon.Name
+	Badge     string
 	TestID    string
 	Title     string
 	AriaLabel string
 	Kind      ActionKind
+	Active    bool
+	Open      bool
 	Disabled  bool
+	Submit    bool
+	Href      string
 	Class     string
 	// Expanded marks the button as a disclosure toggle: when set it is rendered
 	// as aria-expanded so assistive technology announces open and closed.
@@ -54,14 +70,34 @@ func actionButton(props ActionButtonProps) uic.Node {
 		cls += " btn-primary"
 	case ActionDanger:
 		cls += " btn-danger"
+	case ActionTool:
+		cls += " btn-tool"
+	case ActionGhost:
+		cls += " btn-ghost"
+	case ActionDelete:
+		cls = "btn-del"
+	}
+	if props.Kind == ActionTool && props.Label == "" && props.Badge == "" {
+		cls += " is-icon-only"
+	}
+	if props.Active {
+		cls += " active"
+	}
+	if props.Open {
+		cls += " is-open"
 	}
 	if props.Class != "" {
 		cls += " " + props.Class
 	}
 	args := []any{
 		css.Class(cls),
-		Type("button"),
-		DisabledIf(props.Disabled),
+	}
+	if props.Href == "" {
+		btnType := "button"
+		if props.Submit {
+			btnType = "submit"
+		}
+		args = append(args, Type(btnType), DisabledIf(props.Disabled))
 	}
 	if props.TestID != "" {
 		args = append(args, Attr("data-testid", props.TestID))
@@ -80,10 +116,31 @@ func actionButton(props ActionButtonProps) uic.Node {
 	}
 	onClick := props.OnClick
 	disabled := props.Disabled
-	args = append(args, OnClick(func() {
-		if !disabled && onClick != nil {
-			onClick()
+	if props.Href != "" {
+		args = append(args, Href(props.Href))
+	}
+	if onClick != nil || props.Href == "" {
+		args = append(args, OnClick(func() {
+			if !disabled && onClick != nil {
+				onClick()
+			}
+		}))
+	}
+	if props.Icon != "" {
+		args = append(args, Icon(props.Icon, css.Class(tw.ShrinkO, tw.W4, tw.H4)))
+	}
+	if props.Label != "" {
+		if props.Icon != "" || props.Badge != "" {
+			args = append(args, Span(props.Label))
+		} else {
+			args = append(args, props.Label)
 		}
-	}), props.Label)
+	}
+	if props.Badge != "" {
+		args = append(args, Span(css.Class("filter-badge"), Attr("aria-hidden", "true"), props.Badge))
+	}
+	if props.Href != "" {
+		return A(args...)
+	}
 	return Button(args...)
 }

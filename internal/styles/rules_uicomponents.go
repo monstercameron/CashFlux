@@ -96,8 +96,63 @@ func registerUIComponents() {
 		borderLeftColor("var(--accent)"),
 		background("color-mix(in srgb, var(--accent) 8%, var(--bg-elev))"),
 	)
+	rule(".callout-compact",
+		padding("var(--space-2) var(--space-3)"),
+		gap("var(--space-2)"),
+		fontSize("var(--font-size-sm)"),
+	)
 	ruleMedia("(max-width: 760px)", ".callout",
 		flexWrap("wrap"),
+	)
+
+	// EmptyState: shared plain-English empty state for pages, cards, and drawers.
+	rule(".empty-state",
+		display("flex"),
+		flexDirection("column"),
+		alignItems("center"),
+		justifyContent("center"),
+		textAlign("center"),
+		gap("var(--space-2)"),
+		padding("var(--space-6) var(--space-4)"),
+		borderRadius("var(--radius-md)"),
+		border("var(--border-dashed)"),
+		background("var(--bg-elev)"),
+		color("var(--text-dim)"),
+	)
+	rule(".empty-state--compact",
+		padding("var(--space-4) var(--space-3)"),
+		gap("var(--space-1)"),
+		border("var(--border-hairline)"),
+	)
+	rule(".empty-state-icon",
+		display("inline-flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		color("var(--text-faint)"),
+	)
+	rule(".empty-state-title",
+		margin("0"),
+		color("var(--text)"),
+		fontSize("var(--font-size-md)"),
+		fontWeight("var(--font-weight-semibold)"),
+	)
+	rule(".empty-state-body",
+		margin("0"),
+		maxWidth("46ch"),
+		fontSize("var(--font-size-sm)"),
+		color("var(--text-dim)"),
+	)
+	rule(".empty-state-action",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("center"),
+		gap("var(--space-2)"),
+		marginTop("var(--space-2)"),
+	)
+	rule(".stat-sub",
+		fontSize("var(--font-size-xs)"),
+		color("var(--text-dim)"),
+		marginTop("var(--space-1)"),
 	)
 
 	// KeyValue: a list of facts. Each row puts the label on the left and the value on the right.

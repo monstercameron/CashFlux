@@ -122,38 +122,25 @@ type IconButtonProps struct {
 	TestID string
 }
 
-// IconButton renders an accessible icon-only button. It is its own component
-// so callers can safely use it inside variable-length loops (the On*-hooks-in-
-// loops rule): each IconButton instance owns its click hook.
+// IconButton renders an accessible icon-only button by delegating to ActionButton.
+// Safe inside variable-length loops because ActionButton owns its click hook.
 func IconButton(props IconButtonProps) uic.Node {
-	return uic.CreateElement(iconButton, props)
-}
-
-func iconButton(props IconButtonProps) uic.Node {
-	cls := "btn"
+	cls := props.Class
 	if props.Danger {
-		cls += " btn-del"
+		if cls != "" {
+			cls = "btn-del " + cls
+		} else {
+			cls = "btn-del"
+		}
 	}
-	if props.Class != "" {
-		cls += " " + props.Class
-	}
-	onClick := props.OnClick
-	args := []any{
-		ClassStr(cls),
-		Type("button"),
-		Attr("aria-label", props.Label),
-		Attr("title", props.Label),
-		OnClick(func() {
-			if onClick != nil {
-				onClick()
-			}
-		}),
-	}
-	if props.TestID != "" {
-		args = append(args, Attr("data-testid", props.TestID))
-	}
-	args = append(args, Icon(props.Icon, css.Class(tw.W4, tw.H4)))
-	return Button(args...)
+	return ActionButton(ActionButtonProps{
+		Icon:      props.Icon,
+		AriaLabel: props.Label,
+		Title:     props.Label,
+		Class:     cls,
+		TestID:    props.TestID,
+		OnClick:   props.OnClick,
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -247,34 +234,20 @@ type DeleteButtonProps struct {
 
 // DeleteButton renders a destructive icon-only button (.btn-del + Close/Trash icon).
 // It consolidates the 18× hand-rolled `.btn-del` + `icon.Close` + `aria-label` pattern
-// scattered across screens into a single owned component so callers can safely use it
-// inside variable-length loops (each DeleteButton owns its click hook).
+// DeleteButton renders the compact icon-delete button by delegating to ActionButton.
 func DeleteButton(props DeleteButtonProps) uic.Node {
-	return uic.CreateElement(deleteButton, props)
-}
-
-func deleteButton(props DeleteButtonProps) uic.Node {
 	title := props.Title
 	if title == "" {
 		title = props.AriaLabel
 	}
-	onClick := props.OnClick
-	args := []any{
-		css.Class("btn-del"),
-		Type("button"),
-		Attr("aria-label", props.AriaLabel),
-		Attr("title", title),
-		OnClick(func() {
-			if onClick != nil {
-				onClick()
-			}
-		}),
-	}
-	if props.TestID != "" {
-		args = append(args, Attr("data-testid", props.TestID))
-	}
-	args = append(args, Icon(icon.Close, css.Class(tw.W4, tw.H4)))
-	return Button(args...)
+	return ActionButton(ActionButtonProps{
+		Kind:      ActionDelete,
+		Icon:      icon.Close,
+		AriaLabel: props.AriaLabel,
+		Title:     title,
+		TestID:    props.TestID,
+		OnClick:   props.OnClick,
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -287,46 +260,26 @@ type ExportButtonProps struct {
 	Label string
 	// Title is the tooltip / aria-label. Defaults to Label when empty.
 	Title string
-	// OnClick is called when the button is clicked. The caller is responsible for
-	// triggering the download (e.g. via downloadBytes in the screens package).
-	// This keeps the primitive free of syscall/js and the screen-private downloadBytes.
+	// OnClick is called when the button is clicked.
 	OnClick func()
 	// TestID is an optional data-testid attribute for e2e selectors.
 	TestID string
 }
 
-// ExportButton renders a labeled export/download button. It consolidates the 14×
-// hand-rolled inline-flex export button pattern. OnClick is caller-supplied so the
-// primitive stays free of the screen-private downloadBytes helper and syscall/js.
-// Each ExportButton is its own component and owns its click hook — safe in loops.
+// ExportButton renders a labeled export/download button by delegating to ActionButton.
 func ExportButton(props ExportButtonProps) uic.Node {
-	return uic.CreateElement(exportButton, props)
-}
-
-func exportButton(props ExportButtonProps) uic.Node {
 	title := props.Title
 	if title == "" {
 		title = props.Label
 	}
-	onClick := props.OnClick
-	args := []any{
-		css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap15),
-		Type("button"),
-		Attr("title", title),
-		OnClick(func() {
-			if onClick != nil {
-				onClick()
-			}
-		}),
-	}
-	if props.TestID != "" {
-		args = append(args, Attr("data-testid", props.TestID))
-	}
-	args = append(args, Icon(icon.FileText, css.Class(tw.ShrinkO, tw.W4, tw.H4)))
-	if props.Label != "" {
-		args = append(args, Span(props.Label))
-	}
-	return Button(args...)
+	return ActionButton(ActionButtonProps{
+		Label:   props.Label,
+		Icon:    icon.FileText,
+		Title:   title,
+		Class:   string(css.New(tw.InlineFlex, tw.ItemsCenter, tw.Gap15)),
+		TestID:  props.TestID,
+		OnClick: props.OnClick,
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -407,18 +360,20 @@ func EntityListSection(props EntityListSectionProps) uic.Node {
 // StatGrid
 // ---------------------------------------------------------------------------
 
-// Stat is a single figure in a stat grid: a label, a formatted value, and an
-// optional tone class (e.g. "pos", "neg", "dim") applied to the value element.
+// Stat is a single figure in a stat grid: a label, a formatted value, an
+// optional tone class (e.g. "pos", "neg", "dim") applied to the value element,
+// and an optional muted subtitle line.
 type Stat struct {
-	Label string
-	Value string
-	// Tone is an optional CSS class appended to the .stat-value span
-	// (e.g. "pos", "neg", "dim"). Leave empty for the default colour.
-	Tone string
+	Label  string
+	Value  string
+	Sub    string
+	Tone   string
+	Class  string
+	TestID string
 }
 
-// StatGrid renders a .stat-grid of figures, generalising the stat() helper
-// repeated across screens (accounts, transactions, goals, etc.).
+// StatGrid renders a .stat-grid of figures, generalising the stat() / KPI card
+// helpers repeated across screens (accounts, transactions, goals, reports, etc.).
 func StatGrid(stats []Stat) uic.Node {
 	children := make([]any, 0, len(stats))
 	for _, s := range stats {
@@ -426,10 +381,22 @@ func StatGrid(stats []Stat) uic.Node {
 		if s.Tone != "" {
 			valueCls += " " + s.Tone
 		}
-		children = append(children, Div(css.Class("stat"),
+		cardCls := "stat"
+		if s.Class != "" {
+			cardCls += " " + s.Class
+		}
+		cardArgs := []any{ClassStr(cardCls)}
+		if s.TestID != "" {
+			cardArgs = append(cardArgs, Attr("data-testid", s.TestID))
+		}
+		cardArgs = append(cardArgs,
 			Div(css.Class("stat-label"), s.Label),
 			Div(ClassStr(valueCls), s.Value),
-		))
+		)
+		if s.Sub != "" {
+			cardArgs = append(cardArgs, Div(css.Class("stat-sub", tw.TextDim), s.Sub))
+		}
+		children = append(children, Div(cardArgs...))
 	}
 	return Div(append([]any{css.Class("stat-grid")}, children...)...)
 }

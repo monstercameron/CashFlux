@@ -39,16 +39,40 @@ type MeterBarProps struct {
 
 // MeterBar renders a static measurement gauge — disk-usage / savings-rate / "how
 // full" — semantically distinct from ProgressBar (which represents task
-// progress). It carries the ARIA `meter` role with aria-valuemin/max/now so
-// assistive tech announces the reading, and reuses the .cf-bar track styling for
-// visual parity with ProgressBar. Display-only (no hooks), safe inside loops.
-// (Named MeterBar, not Meter, to avoid clashing with the shorthand <meter> tag.)
+// progress). It shares renderBar with ProgressBar so both use one track, tone,
+// and spacing implementation. Display-only (no hooks), safe inside loops.
 func MeterBar(props MeterBarProps) uic.Node {
-	min, max := props.Min, props.Max
+	return renderBar(barSpec{
+		Value:         props.Value,
+		Min:           props.Min,
+		Max:           props.Max,
+		Role:          "meter",
+		Label:         props.Label,
+		Tone:          props.Tone,
+		Class:         props.Class,
+		PaceMarker:    props.PaceMarker,
+		HasPaceMarker: props.HasPaceMarker,
+		TestID:        props.TestID,
+	})
+}
+
+type barSpec struct {
+	Value, Min, Max float64
+	Role            string // "meter" or "progressbar"
+	Label           string
+	Tone            string
+	Class           string
+	PaceMarker      float64
+	HasPaceMarker   bool
+	TestID          string
+}
+
+func renderBar(spec barSpec) uic.Node {
+	min, max := spec.Min, spec.Max
 	if max == 0 {
 		max = 100
 	}
-	v := props.Value
+	v := spec.Value
 	if v < min {
 		v = min
 	}
@@ -58,28 +82,41 @@ func MeterBar(props MeterBarProps) uic.Node {
 	pct := meterPercent(v, min, max)
 
 	track := []css.Rule{tw.H2, tw.BgTrack, tw.RoundedFull, tw.OverflowHidden}
-	switch props.Class {
+	extraClass := ""
+	switch spec.Class {
 	case "mt-1.5":
 		track = append(track, tw.Mt15)
 	case "mt-2":
 		track = append(track, tw.Mt2)
+	default:
+		extraClass = spec.Class
 	}
-	children := []any{
-		css.Class("cf-bar", css.New(track...)),
-		Attr("role", "meter"),
-		Attr("aria-label", props.Label),
-		Attr("aria-valuemin", fmt.Sprintf("%g", min)),
-		Attr("aria-valuemax", fmt.Sprintf("%g", max)),
-		Attr("aria-valuenow", fmt.Sprintf("%g", v)),
-		Div(css.Class(css.New(tw.HFull, meterToneRule(props.Tone))),
+	clsParts := []any{"cf-bar", css.New(track...)}
+	if extraClass != "" {
+		clsParts = append(clsParts, extraClass)
+	}
+	children := []any{css.Class(clsParts...)}
+	if spec.Role != "" {
+		children = append(children,
+			Attr("role", spec.Role),
+			Attr("aria-valuemin", fmt.Sprintf("%g", min)),
+			Attr("aria-valuemax", fmt.Sprintf("%g", max)),
+			Attr("aria-valuenow", fmt.Sprintf("%g", v)),
+		)
+	}
+	if spec.Label != "" {
+		children = append(children, Attr("aria-label", spec.Label))
+	}
+	children = append(children,
+		Div(css.Class(css.New(tw.HFull, meterToneRule(spec.Tone))),
 			Style(map[string]string{"width": fmt.Sprintf("%g%%", pct)})),
+	)
+	if spec.TestID != "" {
+		children = append(children, Attr("data-testid", spec.TestID))
 	}
-	if props.TestID != "" {
-		children = append(children, Attr("data-testid", props.TestID))
-	}
-	if props.HasPaceMarker {
+	if spec.HasPaceMarker {
 		children = append(children, Div(css.Class("cf-bar-pace"), Attr("aria-hidden", "true"),
-			Style(map[string]string{"left": fmt.Sprintf("%g%%", meterPercent(props.PaceMarker, min, max))})))
+			Style(map[string]string{"left": fmt.Sprintf("%g%%", meterPercent(spec.PaceMarker, min, max))})))
 	}
 	return Div(children...)
 }

@@ -42,6 +42,7 @@ type PillProps struct {
 	Icon                    icon.Name
 	OnClick                 func()
 	OnRemove                func()
+	Class                   string
 	TestID                  string
 }
 
@@ -64,7 +65,11 @@ func pillAttrs(props PillProps) []any {
 	if label == "" {
 		label = props.Label
 	}
-	attrs := []any{css.Class(pillBaseRules(), pillToneSheet(props.Tone), "cf-pill", pillToneClass(props.Tone))}
+	clsParts := []any{pillBaseRules(), pillToneSheet(props.Tone), "cf-pill", pillToneClass(props.Tone)}
+	if props.Class != "" {
+		clsParts = append(clsParts, props.Class)
+	}
+	attrs := []any{css.Class(clsParts...)}
 	if props.Title != "" {
 		attrs = append(attrs, Title(props.Title))
 	}

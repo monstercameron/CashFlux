@@ -1,3 +1,9 @@
+## 2026-12-03 — Fuse overlapping `internal/ui` components into prop-driven primitives
+
+- Unified `IconButton`, `DeleteButton`, and `ExportButton` in `internal/ui/primitives.go` to delegate directly to `ActionButton` (`internal/ui/actionbutton.go`), which now supports `ActionQuiet`/`Primary`/`Danger`/`Tool`/`Ghost`/`Delete`, `Icon`, `Badge`, `Active`, `Open`, `Submit`, and `Href`.
+- Unified `ProgressBar` (`internal/ui/progress.go`) and `MeterBar` (`internal/ui/meter.go`) onto a single shared `renderBar` renderer (eliminating duplicated tone/spacing logic).
+- Added shared `EmptyState` (`internal/ui/emptystate.go`) with `Compact` mode and token-compliant styles in `internal/styles/rules_uicomponents.go`, and extended `TextFieldProps`, `CalloutProps`, `PillProps`, and `StatGrid` with prop-driven options to absorb screen one-offs.
+
 ## 2026-12-02 — Create shared `internal/tokens` library and unify remaining styles
 
 - Created pure-Go, zero-`syscall/js` package `internal/tokens` (`tokens.go`, `fonts.go`, `layout.go`, `colors.go`, `elevation.go`, `motion.go`, `tokens_test.go`) as the single source of truth for all design tokens: typography, 4px spacing/layout/radii/borders, semantic colors & theme-adaptive `color-mix` tints (`--tint-subtle`/`hover`/`strong`, `--scrim`), elevation (`--shadow-1..3`, `--shadow-menu`, `--shadow-focus`, 5 status rails `--rail-up`/`warn`/`danger`/`accent`/`muted`, 15 z-index layers `--z-base`..`--z-lock`), and motion (`--motion-fast`/`base`/`slow`, `--ease-standard`/`emph`).
