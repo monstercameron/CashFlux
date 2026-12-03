@@ -1,3 +1,8 @@
+## 2026-12-03 — Always show quick app-lock button on the top nav bar
+
+- Updated `LockToggle()` in `internal/app/shell.go` so the lock icon (`[data-testid="topbar-lock-btn"]`) is always visible on the top navigation bar instead of `display:none` when no passcode is set.
+- When a passcode is configured, clicking it locks CashFlux immediately (`showAppLockGate()`, rendered with `Active: true`); when no passcode is configured yet, clicking it opens the passcode setup dialog right in place (`showAppLockSetup`) and refreshes the button state via `uistate.BumpDataRevision()`. Verified live in the browser.
+
 ## 2026-12-03 — Refine copy across all pages for clarity and scannability
 
 - Audited all 10,589 English catalog strings in `internal/i18n/` and refined 38 strings across 14 files: replaced leaked developer jargon (`IndexedDB`, `AES-GCM`, `salted hash`, `backend SQLite database`, `endpoint`, `txns`, `e.g.`) with plain English, softened 12 robotic `"Could not …"` error openers to `"Couldn't …"`, and tightened the 13 longest wall-of-text explanations (>220 chars) while preserving all format verbs and privacy disclosures.

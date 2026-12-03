@@ -1581,8 +1581,8 @@ func TopBar(props topBarProps) uic.Node {
 				uic.CreateElement(ThemeToggle),
 				uic.CreateElement(HelpButton),
 			),
-			// Lock-now button — shown only when an app-lock passcode is set, so the app
-			// can be locked in one click from anywhere.
+			// Quick app-lock button — always reachable from the top bar. Locks
+			// immediately when a passcode is set, or opens passcode setup otherwise.
 			uic.CreateElement(LockToggle),
 			// The music/audio toggle lives INLINE (Cam 2026-07-19: one-click un/mute
 			// beats a two-click trip through ⋯ More — mute is a reflex action). Its
@@ -1878,17 +1878,29 @@ func MuzakToggle() uic.Node {
 // its OnClick hook) is constructed unconditionally — only its inclusion is gated — so
 // the hook stays at a stable position across renders.
 func LockToggle() uic.Node {
-	// Re-render as the shell does (e.g. when Settings closes after enabling/removing
-	// the lock) so the button shows/hides without a reload.
+	// Re-render when Settings or the setup modal enables/removes the lock so
+	// the tooltip and click action stay in sync without a reload.
 	_ = uistate.UseDataRevision().Get()
 	enabled := loadAppLock().Enabled
-	lock := func() { showAppLockGate() }
-	lockBtn := ui.ToolButton(ui.ToolButtonProps{Icon: icon.Lock, Title: uistate.T("applock.cmdLock"), TestID: "topbar-lock-btn", Class: "muzak-btn"}, OnClick(lock))
-	slot := []any{ClassStr("lock-toggle-slot")}
-	if !enabled {
-		slot = append(slot, Attr("style", "display:none"))
+	title := uistate.T("applock.cmdSet")
+	if enabled {
+		title = uistate.T("applock.cmdLock")
 	}
-	return Span(append(slot, If(enabled, lockBtn))...)
+	onClick := func() {
+		if loadAppLock().Enabled {
+			showAppLockGate()
+			return
+		}
+		showAppLockSetup(func() { uistate.BumpDataRevision() })
+	}
+	lockBtn := ui.ToolButton(ui.ToolButtonProps{
+		Icon:   icon.Lock,
+		Title:  title,
+		TestID: "topbar-lock-btn",
+		Class:  "muzak-btn",
+		Active: enabled,
+	}, OnClick(onClick))
+	return Span(ClassStr("lock-toggle-slot"), lockBtn)
 }
 
 // resolutionControlProps configures the period pill per page. YearEnding marks
