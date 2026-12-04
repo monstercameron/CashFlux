@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/monstercameron/GoGRPCBridge v1.1.2
 	github.com/monstercameron/GoWebComponents/v8 v8.0.0
-	github.com/ncruces/go-sqlite3 v0.38.0
+	github.com/ncruces/go-sqlite3 v0.38.2
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
