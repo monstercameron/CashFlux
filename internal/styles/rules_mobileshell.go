@@ -49,8 +49,51 @@ func registerMobileShell() {
 	)
 	// Below the tab-bar breakpoint the rail goes away completely: the bottom
 	// bar is the ONLY navigation, so no dual-nav and no dead 56px column.
+	// When the user taps the top-left menu button on a phone, .mobile-drawer-open
+	// slides the full sidebar (including the workspace switcher) in as a drawer (#209).
 	ruleMedia("(max-width: 640px)", "aside.rail",
 		display("none !important"),
+	)
+	rule(".mobile-drawer-backdrop",
+		display("none"),
+	)
+	ruleMedia("(max-width: 640px)", ".mobile-drawer-backdrop",
+		display("block"),
+		position("fixed"),
+		inset("0"),
+		background("rgba(0, 0, 0, 0.45)"),
+		zIndex("var(--z-sticky)"),
+	)
+	ruleMedia("(max-width: 640px)", "aside.rail.mobile-drawer-open",
+		display("flex !important"),
+		position("fixed"),
+		top("0"),
+		left("0"),
+		bottom("0"),
+		width("260px"),
+		maxWidth("82vw"),
+		background("var(--bg-elev, #1a1a1d)"),
+		zIndex("calc(var(--z-sticky) + 1)"),
+		boxShadow("4px 0 24px rgba(0, 0, 0, 0.4)"),
+	)
+	ruleMedia("(max-width: 640px)", "aside.rail.mobile-drawer-open .brand-name, aside.rail.mobile-drawer-open .nv span, aside.rail.mobile-drawer-open nav .rail-section, aside.rail.mobile-drawer-open .hh-text, aside.rail.mobile-drawer-open .rail-foot-info, aside.rail.mobile-drawer-open .ws-switch, aside.rail.mobile-drawer-open .ws-switch-head, aside.rail.mobile-drawer-open .ws-switch-value",
+		display("block"),
+	)
+	ruleMedia("(max-width: 640px)", "aside.rail.mobile-drawer-open .nv",
+		justifyContent("flex-start"),
+		gap("var(--space-2)"),
+		paddingLeft("var(--space-3)"),
+		paddingRight("var(--space-3)"),
+	)
+	ruleMedia("(max-width: 640px)", "aside.rail.mobile-drawer-open .railhead",
+		justifyContent("flex-start"),
+		paddingLeft("var(--space-5)"),
+		paddingRight("var(--space-5)"),
+	)
+	ruleMedia("(max-width: 640px)", ".mobile-more-ws",
+		padding("var(--space-2) var(--space-3)"),
+		borderBottom("1px solid var(--border, #2a2a2c)"),
+		marginBottom("var(--space-1)"),
 	)
 
 	// ── Floating quick-add above the bar ─────────────────────────────────────

@@ -11,9 +11,18 @@ import (
 )
 
 const (
-	railCollapsedAtomID = "rail:collapsed"
-	railCollapsedStore  = "cashflux:rail-collapsed"
+	railCollapsedAtomID    = "rail:collapsed"
+	railCollapsedStore     = "cashflux:rail-collapsed"
+	mobileDrawerOpenAtomID = "rail:mobileDrawerOpen"
 )
+
+// UseMobileDrawerOpen returns the shared atom controlling the phone-width
+// navigation drawer (#209). On phone viewports (<=640px) the top-left menu
+// button opens the sidebar as a slide-over drawer exposing the workspace
+// switcher and full navigation instead of toggling hidden desktop rail state.
+func UseMobileDrawerOpen() state.Atom[bool] {
+	return state.UseAtom(mobileDrawerOpenAtomID, false)
+}
 
 // UseRailCollapsed returns the shared atom coordinating the collapsible sidebar:
 // the top bar's menu button toggles it and the sidebar reads it to switch to

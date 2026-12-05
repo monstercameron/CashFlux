@@ -99,12 +99,29 @@ func saveRegistryThen(r workspace.Registry, done func()) {
 	lsSetThen(workspacesKey, string(data), done)
 }
 
-func applyBundleThen(b map[string]string, done func()) {
+func clearSupersededWorkspaceRecords(values map[string]string, wsIDs ...string) {
+	prefixes := make([]string, 0, len(wsIDs))
+	for _, wsID := range wsIDs {
+		if wsID == "" {
+			continue
+		}
+		prefixes = append(prefixes, recordWorkspacePrefix(wsID))
+	}
+	for _, key := range supersededWorkspaceRecordKeys(browserstore.Keys(), prefixes...) {
+		values[key] = ""
+	}
+}
+
+func applyBundleThen(b map[string]string, done func(), wsIDs ...string) {
 	values := make(map[string]string, len(perWorkspaceKeys)+1)
 	values[datasetHeadKey] = ""
 	for _, key := range perWorkspaceKeys {
 		values[key] = b[key]
 	}
+	if len(wsIDs) == 0 {
+		wsIDs = []string{recordWorkspace()}
+	}
+	clearSupersededWorkspaceRecords(values, wsIDs...)
 	commitWorkspaceValuesThen(values, done)
 }
 
@@ -234,6 +251,7 @@ func applyStartupWorkspace() {
 		workspacesKey:         string(nextRaw),
 		targetKey:             targetRaw,
 	}
+	clearSupersededWorkspaceRecords(values, r.ActiveID, target)
 	expected := map[string]string{
 		datasetGenKey:         generation,
 		workspacesKey:         registryRaw,
@@ -475,7 +493,7 @@ func switchWorkspace(targetID string) {
 	saveBlobThen(r.ActiveID, current, func() {
 		applyBundleThen(target, func() {
 			saveRegistryThen(next, reloadWorkspaceAfterWrites)
-		})
+		}, r.ActiveID, targetID)
 	})
 }
 
@@ -502,7 +520,7 @@ func createWorkspace(name string) {
 		saveRegistryThen(next, func() {
 			applyBundleThen(map[string]string{}, func() {
 				lsSetThen(datasetStoreKey, dataset, reloadWorkspaceAfterWrites)
-			})
+			}, r.ActiveID, newID)
 		})
 	})
 }
@@ -522,7 +540,7 @@ func duplicateWorkspace(name string) {
 	saveBlobThen(r.ActiveID, cur, func() {
 		saveBlobThen(newID, cur, func() {
 			saveRegistryThen(next, func() {
-				applyBundleThen(cur, reloadWorkspaceAfterWrites)
+				applyBundleThen(cur, reloadWorkspaceAfterWrites, r.ActiveID, newID)
 			})
 		})
 	})
@@ -551,7 +569,7 @@ func deleteWorkspace(wsID string) workspace.Registry {
 		target := loadBlob(r.ActiveID)
 		saveRegistryThen(r, func() {
 			lsSetThen(wsBlobKey(wsID), "", func() {
-				applyBundleThen(target, reloadWorkspaceAfterWrites)
+				applyBundleThen(target, reloadWorkspaceAfterWrites, wsID, r.ActiveID)
 			})
 		})
 	} else {

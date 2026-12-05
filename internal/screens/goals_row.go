@@ -711,7 +711,7 @@ func GoalRow(props goalRowProps) ui.Node {
 	// zero when the goal holds anything. Both are hidden on archived goals.
 	var undoItem, resetItem ui.Node = Fragment(), Fragment()
 	if financial && !g.Archived {
-		if len(g.Contributions) > 0 {
+		if g.HasUndoableContribution() {
 			undoItem = Button(css.Class("btn btn-tool"), Type("button"),
 				Attr("data-testid", "goal-undo-contrib-"+g.ID), OnClick(doUndoContribution), uistate.T("goals.undoContribution"))
 		}

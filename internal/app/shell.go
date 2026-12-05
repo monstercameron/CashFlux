@@ -157,9 +157,13 @@ func MobileTabBar(props mobileTabBarProps) uic.Node {
 	if moreActive || moreOpen.Get() {
 		moreCls += " active"
 	}
-	sheetRows := make([]any, 0, len(moreDests)+2)
+	sheetRows := make([]any, 0, len(moreDests)+3)
 	sheetRows = append(sheetRows, css.Class("mobile-more-sheet"), Attr("role", "menu"),
-		Attr("aria-label", uistate.T("nav.mobileMoreSheet")), Attr("data-testid", "mobile-more-sheet"))
+		Attr("aria-label", uistate.T("nav.mobileMoreSheet")), Attr("data-testid", "mobile-more-sheet"),
+		// Expose the workspace switcher on phones from the More sheet as well as
+		// the slide-over navigation drawer (#209).
+		Div(css.Class("mobile-more-ws"), uic.CreateElement(WorkspaceSwitcher)),
+	)
 	for _, d := range moreDests {
 		sheetRows = append(sheetRows, uic.CreateElement(mobileTabItem, d))
 	}
@@ -612,10 +616,22 @@ func Sidebar(props sidebarProps) uic.Node {
 	current := props.ActivePath
 	hidden := uistate.UseHiddenModules().Get()
 	cls := "rail " + tw.Fold(tw.W60, tw.ShrinkO, tw.BorderR, tw.BorderLine, tw.Flex, tw.FlexCol)
-	railCollapsed := uistate.UseRailCollapsed().Get()
+	mobileDrawer := uistate.UseMobileDrawerOpen()
+	drawerOpen := mobileDrawer.Get()
+	railCollapsed := uistate.UseRailCollapsed().Get() && !drawerOpen
 	if railCollapsed {
 		cls += " collapsed"
 	}
+	if drawerOpen {
+		cls += " mobile-drawer-open"
+	}
+	closeMobileDrawer := uic.UseEvent(Prevent(func() { mobileDrawer.Set(false) }))
+	uic.UseEffect(func() func() {
+		if mobileDrawer.Get() {
+			mobileDrawer.Set(false)
+		}
+		return nil
+	}, current)
 	// Play the rail-toggle settle animation whenever the collapsed state changes — from
 	// any toggle source (the panel chevron, the top-bar menu button, or a shortcut), since
 	// they all flip this atom and re-render the Sidebar. Skipped on first render so it
@@ -1146,7 +1162,9 @@ func Sidebar(props sidebarProps) uic.Node {
 		}
 	}
 
-	return Aside(ClassStr(cls),
+	return Fragment(
+		If(drawerOpen, Div(css.Class("mobile-drawer-backdrop"), Attr("data-testid", "mobile-drawer-backdrop"), OnClick(closeMobileDrawer))),
+		Aside(ClassStr(cls),
 		Div(css.Class("railhead", tw.H14, tw.Flex, tw.ItemsCenter, tw.Gap25, tw.Px5, tw.BorderB, tw.BorderLine),
 			// Brand mark: accent-green square with a "C". (Was tw.BgFg + tw.TextBase — but TextBase
 			// is a font-SIZE token, not a color, so the "C" inherited white --text on the white BgFg
@@ -1191,7 +1209,15 @@ func Sidebar(props sidebarProps) uic.Node {
 		uic.CreateElement(CloudMention),
 		// The household card is the single Settings entry point (opens the global panel).
 		uic.CreateElement(HouseholdCard),
+		),
 	)
+}
+
+// isPhoneViewport reports whether the browser viewport is at or below the
+// 640px phone breakpoint where the desktop rail is hidden (#209).
+func isPhoneViewport() bool {
+	w := js.Global().Get("innerWidth")
+	return w.Truthy() && w.Int() > 0 && w.Int() <= 640
 }
 
 type navItemProps struct {
@@ -1486,16 +1512,39 @@ func TopBar(props topBarProps) uic.Node {
 	periodAware := map[string]bool{
 		"/": true, "/budgets": true, "/planning": true, "/insights": true, "/reports": true,
 	}[curPath]
+	mobileDrawer := uistate.UseMobileDrawerOpen()
+	phoneViewport := isPhoneViewport()
+	menuExpanded := !collapsed.Get()
+	menuLabel := uistate.T("topbar.menu")
+	if phoneViewport {
+		menuExpanded = mobileDrawer.Get()
+		if menuExpanded {
+			menuLabel = uistate.T("topbar.menuClose")
+		} else {
+			menuLabel = uistate.T("topbar.menuOpen")
+		}
+	} else if collapsed.Get() {
+		menuLabel = uistate.T("topbar.menuExpand")
+	}
+	menuExpandedStr := "false"
+	if menuExpanded {
+		menuExpandedStr = "true"
+	}
 	// The bar is built from four zones — menu, title, a scope+period "context"
 	// group, and the primary actions. On wide screens they sit on one flex row; below
 	// 1536px the CSS switches to a two-row grid (title + actions on top, the context
 	// group as a dedicated full-width bar beneath) so controls never wrap raggedly.
 	return Div(css.Class("topbar", tw.BorderB, tw.BorderLine, tw.Flex, tw.ItemsCenter, tw.Px6, tw.Gap3, tw.Sticky, tw.Top0, tw.BgBase, tw.Z20),
-		Button(css.Class("menu-btn tb-menu", tw.W7, tw.H7, tw.MlN1), Attr("title", uistate.T("topbar.menu")),
+		Button(css.Class("menu-btn tb-menu", tw.W7, tw.H7, tw.MlN1), Attr("title", menuLabel),
 			// C315: icon-only button needs an accessible name (title alone isn't reliably
 			// exposed as the AX name to screen readers).
-			Attr("aria-label", uistate.T("topbar.menu")),
+			Attr("aria-label", menuLabel),
+			Attr("aria-expanded", menuExpandedStr),
 			OnClick(func() {
+				if isPhoneViewport() {
+					mobileDrawer.Set(!mobileDrawer.Get())
+					return
+				}
 				next := !collapsed.Get()
 				collapsed.Set(next)
 				uistate.PersistRailCollapsed(next) // remember the choice across reloads (C20)

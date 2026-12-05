@@ -1538,17 +1538,35 @@ func (g Goal) RecordContribution(c GoalContribution) Goal {
 	return updated
 }
 
-// PopLastContribution removes and returns the most recent contribution (for undo),
-// yielding the updated goal, the popped entry, and ok=false when the log is empty.
-// Pure; the caller persists the result.
-func (g Goal) PopLastContribution() (Goal, GoalContribution, bool) {
-	if len(g.Contributions) == 0 {
-		return g, GoalContribution{}, false
+// HasUndoableContribution reports whether the goal has at least one logged
+// non-opening contribution that can be undone (#215). Opening balances ("Saved
+// so far") are excluded so Undo last contribution never erases starting funds.
+func (g Goal) HasUndoableContribution() bool {
+	for _, c := range g.Contributions {
+		if !c.Opening {
+			return true
+		}
 	}
-	cp := append([]GoalContribution(nil), g.Contributions...)
-	last := cp[len(cp)-1]
-	g.Contributions = cp[:len(cp)-1]
-	return g, last, true
+	return false
+}
+
+// PopLastContribution removes and returns the most recent non-opening
+// contribution (for undo), yielding the updated goal, the popped entry, and
+// ok=false when no undoable contribution exists (#215). Opening balance entries
+// ("Saved so far") are left intact. Pure; the caller persists the result.
+func (g Goal) PopLastContribution() (Goal, GoalContribution, bool) {
+	for i := len(g.Contributions) - 1; i >= 0; i-- {
+		if g.Contributions[i].Opening {
+			continue
+		}
+		last := g.Contributions[i]
+		cp := make([]GoalContribution, 0, len(g.Contributions)-1)
+		cp = append(cp, g.Contributions[:i]...)
+		cp = append(cp, g.Contributions[i+1:]...)
+		g.Contributions = cp
+		return g, last, true
+	}
+	return g, GoalContribution{}, false
 }
 
 // EffectiveKind returns the goal's kind, resolving the empty zero value to

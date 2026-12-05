@@ -4,6 +4,8 @@ package i18n
 
 var quarantineKeys = Catalog{
 	"datasetQuarantine.message":       "We couldn't read your saved data. It is kept safe and nothing has been overwritten.",
+	"datasetQuarantine.detailLive":    "Affected workspace: %s. Your currently open ledger is still saving normally; download the saved recovery copy before resetting.",
+	"datasetQuarantine.detailPaused":  "Affected workspace: %s. Automatic saving is paused until you download the recovery copy or start fresh.",
 	"datasetQuarantine.download":      "Download the unreadable copy",
 	"datasetQuarantine.startFresh":    "Start fresh (keeps the unreadable copy)",
 	"datasetQuarantine.hideForNow":    "Hide for now",

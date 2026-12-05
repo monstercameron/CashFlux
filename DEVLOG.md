@@ -1,3 +1,9 @@
+## 2026-12-05 — Fix phone navigation drawer & workspace switcher, spurious workspace-switch recovery banner, and goal opening-savings undo (#209, #210, #215)
+
+- `#209`: Added `uistate.UseMobileDrawerOpen` and wired the phone-width top-left menu button (`<=640px`) to open `aside.rail.mobile-drawer-open` as a real slide-over drawer with accurate `Open menu`/`Close menu`/`aria-expanded` attributes, while also embedding `WorkspaceSwitcher` inside the phone `More` bottom sheet.
+- `#210`: Added `supersededWorkspaceRecordKeys` (`workspace_records.go`) and tombstoned stale incremental journal records (`cashflux:dsrec:<ws>:...`) atomically inside `applyBundleThen` and `applyStartupWorkspace` so switching to a new workspace and back to `Default` no longer triggers unclaimed-journal recovery; added workspace name and live/paused save-status detail to `showQuarantineBanner`.
+- `#215`: Added `domain.Goal.HasUndoableContribution` and updated `PopLastContribution` to skip `Opening: true` (`Saved so far`) entries, gating the `Undo last contribution` button in `goals_row.go` so opening funds can never be erased by Undo.
+
 ## 2026-12-05 — Fix rule default operators, renamed-merchant rule matching, and rule provenance in transaction info (#212, #213, #214)
 
 - `#212`: Added `rules.DefaultOpForField` and initialized condition operator state immediately when a condition field is picked (plus fallback in `collectConditions`) in both `ruleaddform.go` and `dataedit_forms.go`, so selecting `Money in` / `Money out` immediately binds `equals` instead of silently dropping the slot.

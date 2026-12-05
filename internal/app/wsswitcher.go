@@ -56,7 +56,7 @@ func wsColorDot(color string) uic.Node {
 // swapped-in context), which also dismisses the menu.
 func WorkspaceSwitcher() uic.Node {
 	open := uic.UseState(false)
-	collapsed := uistate.UseRailCollapsed().Get()
+	collapsed := uistate.UseRailCollapsed().Get() && !uistate.UseMobileDrawerOpen().Get() && !isPhoneViewport()
 	r := loadRegistry()
 	active, ok := r.Active()
 	if !ok {

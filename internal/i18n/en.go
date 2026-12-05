@@ -19,6 +19,9 @@ var english = Catalog{
 
 	// Top bar
 	"topbar.menu":          "Collapse menu",
+	"topbar.menuExpand":    "Expand menu",
+	"topbar.menuOpen":      "Open menu",
+	"topbar.menuClose":     "Close menu",
 	"topbar.updated":       "Updated %s ago",
 	"topbar.updatedNow":    "Updated just now",
 	"topbar.updatedTitle":  "Last change: %s — open Activity",

@@ -173,8 +173,18 @@ func showQuarantineBanner() {
 	banner.Set("style", "padding:var(--space-4) var(--space-5);background:color-mix(in srgb,var(--warn) 16%,var(--bg-elev));color:var(--text);border-bottom:1px solid var(--warn);box-shadow:0 2px 12px rgba(0,0,0,.12);font:500 15px/1.5 system-ui,sans-serif")
 	p := doc.Call("createElement", "p")
 	p.Set("textContent", uistate.T("datasetQuarantine.message"))
-	p.Set("style", "margin:0 0 var(--space-3)")
+	p.Set("style", "margin:0 0 var(--space-2)")
 	banner.Call("appendChild", p)
+	// Identify the affected workspace and distinguish whether the currently
+	// loaded ledger is saving normally vs. autosave paused (#210).
+	detail := doc.Call("createElement", "p")
+	detailKey := "datasetQuarantine.detailPaused"
+	if hydrationSucceeded && !autosaveBlocked() {
+		detailKey = "datasetQuarantine.detailLive"
+	}
+	detail.Set("textContent", uistate.T(detailKey, recoveryWorkspaceName()))
+	detail.Set("style", "margin:0 0 var(--space-3);font-size:13px;opacity:0.9")
+	banner.Call("appendChild", detail)
 	buttons := doc.Call("createElement", "div")
 	buttons.Set("style", "display:flex;gap:var(--space-3);flex-wrap:wrap")
 	download := quarantineButton(doc, uistate.T("datasetQuarantine.download"), downloadQuarantinedDataset)
