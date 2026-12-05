@@ -505,3 +505,27 @@ func TestDaySelectionPreservesTheLatestUnrelatedFilters(t *testing.T) {
 		})
 	}
 }
+
+
+func TestResolveAllDatesAnchorJumpsToLatestMatchingMonthAndPages(t *testing.T) {
+	now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	shown := []domain.Transaction{
+		{ID: "t1", Date: time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)},
+		{ID: "t2", Date: time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)},
+	}
+	anchor, prev, next, monthMatches, total := ResolveAllDatesAnchor(now, time.Time{}, shown)
+	if anchor.Format("2006-01") != "2026-11" {
+		t.Fatalf("anchor = %s, want 2026-11 (latest matching month)", anchor.Format("2006-01"))
+	}
+	if prev.Format("2006-01") != "2026-09" || !next.IsZero() {
+		t.Fatalf("prev=%s next=%s, want prev=2026-09 next=zero", prev.Format("2006-01"), next.Format("2006-01"))
+	}
+	if monthMatches != 1 || total != 2 {
+		t.Fatalf("monthMatches=%d total=%d, want 1/2", monthMatches, total)
+	}
+	// Stepping back to 2026-09 exposes next=2026-11.
+	anchor2, prev2, next2, _, _ := ResolveAllDatesAnchor(now, prev, shown)
+	if anchor2.Format("2006-01") != "2026-09" || !prev2.IsZero() || next2.Format("2006-01") != "2026-11" {
+		t.Fatalf("stepped back: anchor=%s prev=%s next=%s", anchor2.Format("2006-01"), prev2.Format("2006-01"), next2.Format("2006-01"))
+	}
+}

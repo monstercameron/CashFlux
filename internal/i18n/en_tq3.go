@@ -34,6 +34,10 @@ var tq3Keys = Catalog{
 	"transactions.tq3.dayMoved":             "Transferred %s",
 	"transactions.calMoreDue":               "+%d more due",
 	"transactions.calScrollHint":            "Scroll to see all days",
+	"transactions.calPrevMatchMonth":        "Previous matching month (%s)",
+	"transactions.calNextMatchMonth":        "Next matching month (%s)",
+	"transactions.calNoMatchesInMonth":      "No matches in %s (%d total in other months).",
+	"transactions.calNoMatchesOverall":      "No matching transactions.",
 	"transactions.calOtherDue":              "Other due items (%d)",
 	"transactions.calDayNumber":             "Day %d",
 }

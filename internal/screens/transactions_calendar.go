@@ -24,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/txncalendarview"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
+	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -88,9 +89,22 @@ func txnCalendarWidget(props txnCalendarProps) ui.Node {
 	pr := uistate.UsePrefs().Get()
 	lens := uistate.UseMemberLens()
 	f := filterAtom.Get()
+	cursorAtom := ui.UseState("")
+	scopeResetKey := f.From + "|" + f.To + "|" + f.Text
+	prevResetKey := ui.UseRef(scopeResetKey)
+	if prevResetKey.Get() != scopeResetKey {
+		prevResetKey.Set(scopeResetKey)
+		if cursorAtom.Get() != "" {
+			cursorAtom.Set("")
+		}
+	}
+	var displayAnchor time.Time
+	if raw := cursorAtom.Get(); raw != "" {
+		displayAnchor, _ = time.Parse("2006-01", raw)
+	}
 	labels := calendarLabels(pr)
 	labels.ScopePrefs = uistate.LoadPrefs()
-	month := useTxnCalendarMonth(props, f, lens, labels, time.Now())
+	month := useTxnCalendarMonthAt(props, f, displayAnchor, lens, labels, time.Now())
 	pickDay := func(dateKey string) {
 		selection := labels.PickDay(dateKey, f.From, f.To)
 		setTxFilterOn(filterAtom, func(x *uistate.TxFilter) { *x = selection.Apply(*x) })
@@ -100,6 +114,11 @@ func txnCalendarWidget(props txnCalendarProps) ui.Node {
 	}
 	return ui.CreateElement(txnCalCalendar, txnCalCalendarProps{
 		Month: *month, Headers: labels.Headers(pr.WeekStartWeekday()), OnPick: pickDay, Items: txnCalDayItems(props.Shown),
+		OnJumpMonth: func(target time.Time) {
+			if !target.IsZero() {
+				cursorAtom.Set(target.Format("2006-01"))
+			}
+		},
 	})
 }
 
@@ -107,30 +126,77 @@ func txnCalendarWidget(props txnCalendarProps) ui.Node {
 // or view mode changes. Data, scope, calendar day and localized date labels are
 // explicit inputs, so returning to the calendar never retains an obsolete month.
 func useTxnCalendarMonth(props txnCalendarProps, filter txnfilter.Criteria, lens []string, labels txncalendarview.Labels, now time.Time) *txncalendarview.Month {
+	return useTxnCalendarMonthAt(props, filter, time.Time{}, lens, labels, now)
+}
+
+func useTxnCalendarMonthAt(props txnCalendarProps, filter txnfilter.Criteria, displayAnchor time.Time, lens []string, labels txncalendarview.Labels, now time.Time) *txncalendarview.Month {
 	return ui.UseMemo(func() *txncalendarview.Month {
 		month := labels.Build(txncalendarview.Input{
-			Now: now, WeekStart: labels.Prefs.WeekStartWeekday(), Filter: filter, MemberLens: lens,
+			Now: now, DisplayAnchor: displayAnchor, WeekStart: labels.Prefs.WeekStartWeekday(), Filter: filter, MemberLens: lens,
 			Shown: props.Shown, Transactions: props.App.Transactions(), Recurring: props.App.Recurring(),
 			Accounts: props.App.Accounts(), Settled: props.App.BillMatchPaidOccurrences(),
 			Rates: currency.Rates{Base: props.Base, Rates: props.App.Settings().FXRates},
 		})
 		return &month
-	}, revKey(props.App), filter, fmt.Sprintf("%#v", lens), props.Shown, len(props.Shown), props.Base,
+	}, revKey(props.App), filter, displayAnchor.Format("2006-01"), fmt.Sprintf("%#v", lens), props.Shown, len(props.Shown), props.Base,
 		now.Format("2006-01-02"), labels.Prefs.WeekStartWeekday(), labels.Prefs.DateStyle, labels.ScopePrefs.DateStyle, uistate.ActiveLanguage())
 }
 
 type txnCalCalendarProps struct {
-	Month   txncalendarview.Month
-	Headers []txncalendarview.Header
-	OnPick  func(string)
-	Items   map[string][]txnCalDayItem
+	Month       txncalendarview.Month
+	Headers     []txncalendarview.Header
+	OnPick      func(string)
+	OnJumpMonth func(time.Time)
+	Items       map[string][]txnCalDayItem
 }
 
 // txnCalCalendar owns the static tile layout, caption, projection notices and the day hover
 // preview. The preview's timer and phase live here, so one popover serves the whole grid.
 func txnCalCalendar(props txnCalCalendarProps) ui.Node {
+	onPrevMatch := ui.UseEvent(Prevent(func() {
+		if props.OnJumpMonth != nil && !props.Month.PrevMonth.IsZero() {
+			props.OnJumpMonth(props.Month.PrevMonth)
+		}
+	}))
+	onNextMatch := ui.UseEvent(Prevent(func() {
+		if props.OnJumpMonth != nil && !props.Month.NextMonth.IsZero() {
+			props.OnJumpMonth(props.Month.NextMonth)
+		}
+	}))
+	var allDatesPager ui.Node = Fragment()
+	if props.Month.AllDates && (!props.Month.PrevMonth.IsZero() || !props.Month.NextMonth.IsZero()) {
+		prevLabel := ""
+		if !props.Month.PrevMonth.IsZero() {
+			prevLabel = calendarMonthYear(props.Month.PrevMonth)
+		}
+		nextLabel := ""
+		if !props.Month.NextMonth.IsZero() {
+			nextLabel = calendarMonthYear(props.Month.NextMonth)
+		}
+		allDatesPager = Div(css.Class("txn-cal-match-pager", tw.Flex, tw.ItemsCenter, tw.Gap2), Attr("data-testid", "txn-cal-match-pager"),
+			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "txn-cal-prev-match"),
+				Disabled(props.Month.PrevMonth.IsZero()),
+				Attr("aria-label", uistate.T("transactions.calPrevMatchMonth", prevLabel)),
+				OnClick(onPrevMatch), "← "+prevLabel),
+			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "txn-cal-next-match"),
+				Disabled(props.Month.NextMonth.IsZero()),
+				Attr("aria-label", uistate.T("transactions.calNextMatchMonth", nextLabel)),
+				OnClick(onNextMatch), nextLabel+" →"),
+		)
+	}
+	var matchStatus ui.Node = Fragment()
+	if props.Month.MonthMatches == 0 {
+		if props.Month.TotalMatches > 0 {
+			matchStatus = Div(css.Class("text-dim"), Attr("role", "status"), Attr("data-testid", "txn-cal-month-empty"),
+				uistate.T("transactions.calNoMatchesInMonth", calendarMonthYear(props.Month.DisplayMonth), props.Month.TotalMatches))
+		} else if !props.Month.ShowScheduled {
+			matchStatus = Div(css.Class("text-dim"), Attr("role", "status"), Attr("data-testid", "txn-cal-no-matches"),
+				uistate.T("transactions.calNoMatchesOverall"))
+		}
+	}
 	nav := Div(css.Class("txn-cal-nav", "row"),
 		Span(css.Class("txn-cal-month"), Attr("data-testid", "txn-cal-month"), props.Month.Caption),
+		allDatesPager,
 		Span(css.Class("txn-cal-scroll-hint"), uistate.T("transactions.calScrollHint")))
 	// Every hook runs before the FX-error branch, so the hook order holds whether or not a
 	// rate is missing this render.
@@ -173,7 +239,7 @@ func txnCalCalendar(props txnCalCalendarProps) ui.Node {
 			uistate.T("transactions.tq3.monthFxMissing", props.Month.RateIssues)))
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "txn-calendar", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: Div(css.Class("txn-cal", "txn-cal-card"), ID("txn-ledger-anchor"), Attr("tabindex", "-1"), nav, fxNotice,
+		Body: Div(css.Class("txn-cal", "txn-cal-card"), ID("txn-ledger-anchor"), Attr("tabindex", "-1"), nav, matchStatus, fxNotice,
 			Div(css.Class("txn-cal-viewport"),
 				Div(css.Class("txn-cal-weeks"), Attr("role", "grid"), Attr("aria-label", uistate.T("txnperiod.viewCal")),
 					ui.CreateElement(txnCalWeekHeader, props.Headers), rows)),

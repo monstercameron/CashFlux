@@ -5,6 +5,7 @@
 package txncalendarview
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,7 @@ type Labels struct {
 // ledger filter; MemberLens is applied to recurring and liability definitions.
 type Input struct {
 	Now                 time.Time
+	DisplayAnchor       time.Time
 	WeekStart           time.Weekday
 	Filter              txnfilter.Criteria
 	MemberLens          []string
@@ -50,6 +52,12 @@ type Month struct {
 	Weeks         []Week
 	ShowScheduled bool
 	RateIssues    int
+	AllDates      bool
+	DisplayMonth  time.Time
+	PrevMonth     time.Time
+	NextMonth     time.Time
+	MonthMatches  int
+	TotalMatches  int
 	Err           error
 }
 
@@ -72,11 +80,88 @@ type Day struct {
 	Rates                                currency.Rates
 }
 
+// MatchingMonths returns the distinct sorted first-of-month UTC dates that
+// contain at least one transaction in shown.
+func MatchingMonths(shown []domain.Transaction) []time.Time {
+	seen := make(map[int]time.Time)
+	for _, t := range shown {
+		d := dateutil.WallClockUTC(t.Date)
+		m := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+		key := m.Year()*12 + int(m.Month())
+		seen[key] = m
+	}
+	keys := make([]int, 0, len(seen))
+	for k := range seen {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	out := make([]time.Time, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, seen[k])
+	}
+	return out
+}
+
+// ResolveAllDatesAnchor picks the month to display under All dates (#121):
+// uses cursor when set, otherwise now's month if it has matches, otherwise the
+// most recent matching month so historical search results are immediately visible.
+func ResolveAllDatesAnchor(now, cursor time.Time, shown []domain.Transaction) (anchor, prev, next time.Time, monthMatches, totalMatches int) {
+	nowMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	months := MatchingMonths(shown)
+	totalMatches = len(shown)
+
+	countIn := func(m time.Time) int {
+		n := 0
+		for _, t := range shown {
+			d := dateutil.WallClockUTC(t.Date)
+			if d.Year() == m.Year() && d.Month() == m.Month() {
+				n++
+			}
+		}
+		return n
+	}
+
+	if !cursor.IsZero() {
+		anchor = time.Date(cursor.Year(), cursor.Month(), 1, 0, 0, 0, 0, time.UTC)
+	} else if countIn(nowMonth) > 0 || len(months) == 0 {
+		anchor = nowMonth
+	} else {
+		anchor = months[len(months)-1]
+	}
+	monthMatches = countIn(anchor)
+	for _, m := range months {
+		if m.Before(anchor) {
+			prev = m
+		} else if m.After(anchor) && next.IsZero() {
+			next = m
+		}
+	}
+	return anchor, prev, next, monthMatches, totalMatches
+}
+
 // Build projects the ledger and scheduled definitions into the same visible month.
 // It copies settlement flags before combining them, so nil and shared maps are safe.
 func (l Labels) Build(in Input) Month {
 	now := dateutil.WallClockUTC(in.Now)
 	scope := txnscope.Of(in.Filter.From, in.Filter.To, now)
+	allDates := strings.TrimSpace(in.Filter.From) == "" && strings.TrimSpace(in.Filter.To) == ""
+	var prevMonth, nextMonth time.Time
+	monthMatches, totalMatches := len(in.Shown), len(in.Shown)
+	if allDates {
+		anchor, prev, next, mMatches, tMatches := ResolveAllDatesAnchor(now, in.DisplayAnchor, in.Shown)
+		scope.Anchor = anchor
+		prevMonth, nextMonth = prev, next
+		monthMatches, totalMatches = mMatches, tMatches
+	} else {
+		mMatches := 0
+		for _, t := range in.Shown {
+			d := dateutil.WallClockUTC(t.Date)
+			if d.Year() == scope.Anchor.Year() && d.Month() == scope.Anchor.Month() {
+				mMatches++
+			}
+		}
+		monthMatches = mMatches
+	}
 	effective, _ := in.Filter.WithOwnerLens(in.MemberLens)
 	recurring := txncalendar.ScopeRecurring(in.Recurring, effective, in.Accounts)
 	var accounts []domain.Account
@@ -88,7 +173,18 @@ func (l Labels) Build(in Input) Month {
 	} else {
 		projection, err = txncalendar.MonthCashflow(scope.Anchor, in.WeekStart, in.Shown, recurring, in.Rates)
 	}
-	out := Month{Caption: l.Caption(scope), ShowScheduled: strings.TrimSpace(in.Filter.Text) == "", RateIssues: len(projection.RateIssues), Err: err}
+	out := Month{
+		Caption:       l.Caption(scope),
+		ShowScheduled: strings.TrimSpace(in.Filter.Text) == "",
+		RateIssues:    len(projection.RateIssues),
+		AllDates:      allDates,
+		DisplayMonth:  scope.Anchor,
+		PrevMonth:     prevMonth,
+		NextMonth:     nextMonth,
+		MonthMatches:  monthMatches,
+		TotalMatches:  totalMatches,
+		Err:           err,
+	}
 	weeks := projection.Weeks
 	if out.ShowScheduled {
 		settled := make(map[string]bool, len(in.Settled))

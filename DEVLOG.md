@@ -36925,3 +36925,8 @@ The Budgets hero previously showed only tracked budget spending, causing `Spent 
 ## 2026-12-04 — Unify transaction person label to "Member" across Columns, header, and Filters (#123)
 
 Columns previously labeled the toggle `"User"`, the ledger column header read `"Who"`, and Filters read `"Member"`. Updated `transactions.colUser` (`internal/i18n/en.go`) and `r4c.who` (`internal/i18n/en_r4c.go`) to `"Member"` so all three surfaces use the same term.
+
+
+## 2026-12-04 — Auto-anchor and page matching months in All dates Calendar view (#121)
+
+Under `All dates`, `txncalendarview.Labels.Build` previously always anchored on `time.Now()` with no month pager, so searching for historical transactions (e.g. `Weekend getaway` on Nov 14) rendered an empty December calendar with disabled navigation. Added `MatchingMonths` and `ResolveAllDatesAnchor` in `internal/txncalendarview/calendar.go` (auto-anchoring on the latest matching month when the current month has no matches, and returning `PrevMonth`/`NextMonth` among matching months), wired Previous/Next matching-month buttons and zero-in-month vs zero-overall status notes in `internal/screens/transactions_calendar.go`, and added unit test `TestResolveAllDatesAnchorJumpsToLatestMatchingMonthAndPages`.
