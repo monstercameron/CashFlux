@@ -20,11 +20,14 @@ import (
 )
 
 // Item is one budget's contribution to a month-close step: which budget, its
-// display name, and the amount at stake (always >= 0, base minor units).
+// display name, its cadence/rollover settings, and the amount at stake (always
+// >= 0, base minor units).
 type Item struct {
 	BudgetID string
 	Name     string
 	Minor    int64
+	Period   domain.Period
+	Rollover bool
 }
 
 // Summary is the computed month-close picture for one budget period.
@@ -98,7 +101,7 @@ func Build(statuses []budgeting.Status, nameOf func(domain.Budget) string, expec
 				s.Error = errors.Join(s.Error, err)
 				continue
 			}
-			s.Overspends = append(s.Overspends, Item{BudgetID: st.Budget.ID, Name: name(st.Budget), Minor: over})
+			s.Overspends = append(s.Overspends, Item{BudgetID: st.Budget.ID, Name: name(st.Budget), Minor: over, Period: st.Budget.Period, Rollover: st.Budget.Rollover})
 			total, err := money.Add(s.TotalOverMinor, over)
 			if err != nil {
 				s.Error = errors.Join(s.Error, err)
@@ -106,7 +109,7 @@ func Build(statuses []budgeting.Status, nameOf func(domain.Budget) string, expec
 				s.TotalOverMinor = total
 			}
 		case st.Remaining.Amount > 0:
-			s.Leftovers = append(s.Leftovers, Item{BudgetID: st.Budget.ID, Name: name(st.Budget), Minor: st.Remaining.Amount})
+			s.Leftovers = append(s.Leftovers, Item{BudgetID: st.Budget.ID, Name: name(st.Budget), Minor: st.Remaining.Amount, Period: st.Budget.Period, Rollover: st.Budget.Rollover})
 			total, err := money.Add(s.TotalLeftMinor, st.Remaining.Amount)
 			if err != nil {
 				s.Error = errors.Join(s.Error, err)
@@ -126,6 +129,37 @@ func Build(statuses []budgeting.Status, nameOf func(domain.Budget) string, expec
 	byAmount(s.Overspends)
 	byAmount(s.Leftovers)
 	return s
+}
+
+// PeriodUnit returns the plain-English singular noun for a budget's cadence.
+func PeriodUnit(p domain.Period) string {
+	switch p {
+	case domain.PeriodWeekly:
+		return "week"
+	case domain.PeriodBiweekly, domain.PeriodSemimonthly:
+		return "paycheck"
+	case domain.PeriodQuarterly:
+		return "quarter"
+	case domain.PeriodYearly:
+		return "year"
+	default:
+		return "month"
+	}
+}
+
+// UncoveredOverageKey returns the i18n key describing what happens to this
+// budget's next period if its overage is left uncovered (#129).
+func UncoveredOverageKey(item Item, periodEnded bool) string {
+	switch {
+	case item.Rollover && !periodEnded:
+		return "monthclose.overOutcomeRolloverLive"
+	case item.Rollover && periodEnded:
+		return "monthclose.overOutcomeRolloverEnded"
+	case !periodEnded:
+		return "monthclose.overOutcomeResetLive"
+	default:
+		return "monthclose.overOutcomeResetEnded"
+	}
 }
 
 // Over-assignment resolution kinds, in the order they should be offered.

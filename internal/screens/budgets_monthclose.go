@@ -170,14 +170,18 @@ func monthCloseLeftoverOutcomeKey(rollover bool) string {
 	return "bv7g.monthclose.resets"
 }
 
-func monthCloseOverBody(s monthclose.Summary, base string, tense func(string, string) string, coverOnClick any) []any {
+func monthCloseOverBody(s monthclose.Summary, base string, ended bool, tense func(string, string) string, coverOnClick any) []any {
 	if len(s.Overspends) == 0 {
 		return []any{P(css.Class("budget-sub"), uistate.T(tense("monthclose.overNoneLive", "monthclose.overNone")))}
 	}
 	rows := make([]ui.Node, 0, len(s.Overspends))
 	for _, it := range s.Overspends {
-		rows = append(rows, Li(css.Class("wf-line"), Span(css.Class("wf-line-name"), it.Name),
-			Span(css.Class("wf-line-amt"), fmtMoney(money.New(it.Minor, base)))))
+		outcome := uistate.T(monthclose.UncoveredOverageKey(it, ended), monthclose.PeriodUnit(it.Period))
+		rows = append(rows, Li(css.Class("wf-line", "mc-over-row"),
+			Div(css.Class(tw.Flex, tw.JustifyBetween, tw.ItemsCenter, tw.Gap2, tw.WFull),
+				Span(css.Class("wf-line-name"), it.Name),
+				Span(css.Class("wf-line-amt"), fmtMoney(money.New(it.Minor, base)))),
+			Span(css.Class("budget-sub", "mc-over-outcome"), Attr("data-testid", "monthclose-over-outcome-"+it.BudgetID), outcome)))
 	}
 	return []any{
 		P(css.Class("budget-sub"), uistate.TN(tense("monthclose.overIntroLiveOne", "monthclose.overIntroOne"),
@@ -438,7 +442,7 @@ func monthCloseBody(_ monthCloseBodyProps) ui.Node {
 	doneOnClick := OnClick(closeDone)
 
 	// 1 — Overspending.
-	overBody := monthCloseOverBody(s, v.Base, tense, coverOnClick)
+	overBody := monthCloseOverBody(s, v.Base, ended, tense, coverOnClick)
 
 	// 2 — Unused money + what rollover will do with it (the explanation BEFORE the
 	// month changes, not a surprise after).

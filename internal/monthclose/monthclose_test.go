@@ -251,3 +251,29 @@ func TestCopyBoostsCarriesForward(t *testing.T) {
 		t.Error("manual already has a September boost; copying must not stack on it")
 	}
 }
+
+
+func TestUncoveredOverageOutcomeByRolloverCadenceAndState(t *testing.T) {
+	cases := []struct {
+		name     string
+		item     Item
+		ended    bool
+		wantKey  string
+		wantUnit string
+	}{
+		{"rollover live monthly", Item{Period: domain.PeriodMonthly, Rollover: true}, false, "monthclose.overOutcomeRolloverLive", "month"},
+		{"rollover ended monthly", Item{Period: domain.PeriodMonthly, Rollover: true}, true, "monthclose.overOutcomeRolloverEnded", "month"},
+		{"reset live quarterly", Item{Period: domain.PeriodQuarterly, Rollover: false}, false, "monthclose.overOutcomeResetLive", "quarter"},
+		{"reset ended weekly", Item{Period: domain.PeriodWeekly, Rollover: false}, true, "monthclose.overOutcomeResetEnded", "week"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := UncoveredOverageKey(tc.item, tc.ended); got != tc.wantKey {
+				t.Fatalf("UncoveredOverageKey() = %q, want %q", got, tc.wantKey)
+			}
+			if got := PeriodUnit(tc.item.Period); got != tc.wantUnit {
+				t.Fatalf("PeriodUnit() = %q, want %q", got, tc.wantUnit)
+			}
+		})
+	}
+}

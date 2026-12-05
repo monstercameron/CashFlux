@@ -52,7 +52,11 @@ var lane5Keys = Catalog{
 	"monthclose.overIntroOne":      "%d budget went over by %s total.",
 	"monthclose.overIntroMany":     "%d budgets went over by %s total.",
 	"monthclose.coverAction":       "Review & cover",
-	"monthclose.overLeaveNote":     "Or leave them — next month simply starts honest.",
+	"monthclose.overLeaveNote":            "Cover now to rebalance, or leave them with the next-period effects shown above.",
+	"monthclose.overOutcomeRolloverLive":  "Rollover on (estimated while open): leaving this uncovered reduces next %s's available amount.",
+	"monthclose.overOutcomeRolloverEnded": "Rollover on: leaving this uncovered carries the shortfall into next %s and reduces its available amount.",
+	"monthclose.overOutcomeResetLive":     "Rollover off (estimated while open): leaving this uncovered resets next %s to its normal limit without carrying this shortfall.",
+	"monthclose.overOutcomeResetEnded":    "Rollover off: leaving this uncovered resets next %s to its normal limit without carrying this shortfall.",
 	"monthclose.leftTitle":         "2 · Unused money",
 	"monthclose.leftNone":          "No budget ended with money left over.",
 	// Shown when ONE budget is most of the unspent total. %s name, %s amount, %d
