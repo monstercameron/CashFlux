@@ -36940,3 +36940,8 @@ Calendar day previews previously depended exclusively on `OnMouseEnter`/`OnMouse
 ## 2026-12-04 — Expose Save filter… and Saved filters beside active transaction filters (#124)
 
 Saving a transaction filter previously required navigating to `More → Views`. Added `txnSaveFilterInline` in `internal/screens/transactions_tiles.go` inside `FilterToolbar.PrimaryActions`, rendering `Save filter…` whenever page filters are active (opening the existing saved-views popover directly to its save form) and `Saved filters` whenever saved views exist.
+
+
+## 2026-12-04 — Exclude balance checkpoints from Uncategorized review queue (#97)
+
+`txnfilter.Apply` (`Criteria.Uncategorized`) and `CountPresets` previously counted every non-transfer row with an empty category, including balance checkpoints and adjustments that have `ExcludeFromReports: true`. Updated both (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/presetcounts.go`) to require `t.CountsInReports()` for the Uncategorized filter and count, and added `TestUncategorizedExcludesBalanceCheckpointsAndExcludedRows`.

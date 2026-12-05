@@ -74,7 +74,7 @@ func CountPresetsWithLabels(txns []domain.Transaction, c Criteria, s PresetScope
 	reuseMonth := labels.OnConversionError == nil && monthCriteria == uncatCriteria
 	for _, t := range txns {
 		matches := uncategorized.matches(t)
-		if matches && !t.IsTransfer() && hasUncategorizedCategory(t) {
+		if matches && !t.IsTransfer() && t.CountsInReports() && hasUncategorizedCategory(t) {
 			out.Uncategorized++
 		}
 		if s.ReviewTag != "" && (reuseReview && matches || !reuseReview && review.matches(t)) {

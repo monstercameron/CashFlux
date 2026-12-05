@@ -364,3 +364,19 @@ func TestCountPresetsIgnoresTransfersWhenCountingUncategorized(t *testing.T) {
 		t.Errorf("Uncategorized = %d, want 4 — a transfer leg has no category to be missing", got.Uncategorized)
 	}
 }
+
+
+func TestUncategorizedExcludesBalanceCheckpointsAndExcludedRows(t *testing.T) {
+	txns := []domain.Transaction{
+		{ID: "expense-uncat", Amount: money.New(-2500, "USD"), Date: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)},
+		{ID: "checkpoint", Amount: money.New(50000, "USD"), Date: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), ExcludeFromReports: true},
+	}
+	got := Apply(txns, Criteria{Uncategorized: true})
+	if len(got) != 1 || got[0].ID != "expense-uncat" {
+		t.Fatalf("Apply(Uncategorized) = %+v, want only expense-uncat", got)
+	}
+	counts := CountPresets(txns, Criteria{}, PresetScope{})
+	if counts.Uncategorized != 1 {
+		t.Fatalf("CountPresets.Uncategorized = %d, want 1", counts.Uncategorized)
+	}
+}

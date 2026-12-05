@@ -101,7 +101,7 @@ func (f legacyCompiled) matches(t domain.Transaction) bool {
 	if !c.ScopeAny && c.Categories == "" && c.Category != "" && !matchesCategory(t, func(id string) bool { return id == c.Category }) {
 		return false
 	}
-	if c.Uncategorized && (!hasUncategorizedCategory(t) || t.IsTransfer()) {
+	if c.Uncategorized && (!hasUncategorizedCategory(t) || t.IsTransfer() || !t.CountsInReports()) {
 		return false
 	}
 	if c.Members != "" && !legacyMembers(c.Members, t) || c.Members == "" && c.Member != "" && !legacyMembers(c.Member, t) {
@@ -209,7 +209,7 @@ func legacyPresetCounts(rows []domain.Transaction, c Criteria, s PresetScope, la
 	month := legacyCompile(c.Without(FieldFrom).Without(FieldTo), labels)
 	var out PresetCounts
 	for _, row := range rows {
-		if uncategorized.matches(row) && !row.IsTransfer() && hasUncategorizedCategory(row) {
+		if uncategorized.matches(row) && !row.IsTransfer() && row.CountsInReports() && hasUncategorizedCategory(row) {
 			out.Uncategorized++
 		}
 		if s.ReviewTag != "" && review.matches(row) {

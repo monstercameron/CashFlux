@@ -877,7 +877,7 @@ func (f compiledCriteria) matches(t domain.Transaction) bool {
 	if !c.ScopeAny && c.Categories == "" && c.Category != "" && !matchesCategory(t, func(id string) bool { return id == c.Category }) {
 		return false
 	}
-	if c.Uncategorized && (!hasUncategorizedCategory(t) || t.IsTransfer()) {
+	if c.Uncategorized && (!hasUncategorizedCategory(t) || t.IsTransfer() || !t.CountsInReports()) {
 		return false
 	}
 	if (c.Members != "" || c.Member != "") && !f.matchesMembers(t) {
