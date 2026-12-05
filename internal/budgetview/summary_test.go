@@ -132,3 +132,24 @@ func TestHeadlinePercentLargeAmountsNeverWrap(t *testing.T) {
 		}
 	}
 }
+
+func TestHeadlineUsedPercentUncapped(t *testing.T) {
+	for _, tc := range []struct {
+		spent, plan int64
+		want        int
+	}{
+		{0, 100, 0},
+		{100, 0, 0},
+		{1002850, 355833, 282}, // #116: $10,028.50 / $3,558.33 = 281.83% -> 282%
+		{5000, 5000, 100},
+		{7500, 5000, 150},
+	} {
+		if got := HeadlineUsedPercent(tc.spent, tc.plan); got != tc.want {
+			t.Fatalf("HeadlineUsedPercent(%d,%d) = %d, want %d", tc.spent, tc.plan, got, tc.want)
+		}
+	}
+	hero := BuildHeroSummary(nil, 1002850, 355833, 50, false, false)
+	if hero.UsedPct != 282 || !hero.OverPlan {
+		t.Fatalf("BuildHeroSummary UsedPct=%d OverPlan=%v, want 282/true", hero.UsedPct, hero.OverPlan)
+	}
+}

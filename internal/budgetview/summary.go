@@ -4,6 +4,7 @@ package budgetview
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -88,8 +89,9 @@ func PrepareSummarySpending(in SummarySpendingInput) SummarySpending {
 	return out
 }
 
-// HeadlinePercent returns the bounded spending meter percentage. Clamping before
-// MulDiv keeps even MaxInt64-scale spending/plan inputs representable.
+// HeadlinePercent returns the bounded spending meter percentage (0..100) for
+// visual progress bars. Clamping before MulDiv keeps even MaxInt64-scale
+// spending/plan inputs representable.
 func HeadlinePercent(spent, plan int64) int {
 	if spent <= 0 || plan <= 0 {
 		return 0
@@ -98,5 +100,18 @@ func HeadlinePercent(spent, plan int64) int {
 		return 100
 	}
 	pct, _ := money.MulDiv(spent, 100, plan, money.RoundTowardZero) // 0 < result < 100
+	return int(pct)
+}
+
+// HeadlineUsedPercent returns the uncapped rounded percentage of plan spent
+// for numeric display (e.g. 282% when spending exceeds the plan, #116).
+func HeadlineUsedPercent(spent, plan int64) int {
+	if spent <= 0 || plan <= 0 {
+		return 0
+	}
+	pct, err := money.MulDiv(spent, 100, plan, money.RoundHalfAwayFromZero)
+	if err != nil || int64(int(pct)) != pct {
+		return math.MaxInt
+	}
 	return int(pct)
 }

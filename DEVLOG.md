@@ -36875,3 +36875,8 @@ The Transactions calendar rendered seven `role="columnheader"` weekday headings 
 ## 2026-12-04 — Raise dark-theme contrast on over-budget chips, cadence text, and calendar due count (#115)
 
 In dark mode, `.budget-crow-chip.is-danger` (`#d8716f` on `#473133`, 3.71:1), cadence/sub text on `.is-over` rows (`#88888f` on `#2b2527`, 4.27:1), and `.txn-cal-more-due` fell below WCAG 2.1 AA 4.5:1 for normal-sized text. Updated `internal/styles/rules_budgetpolish.go` and `internal/styles/rules_txncalendar.go` to blend those labels toward `var(--text)` (preserving light-theme legibility) so all three states comfortably exceed 4.5:1.
+
+
+## 2026-12-04 — Uncap Budgets headline spent percentage when over plan (#116)
+
+`HeroSummary.UsedPct` previously called `HeadlinePercent(spent, plan)`, which clamps at `100` for visual progress-bar widths, so spending 282% of the monthly plan still read `"100% of monthly plan"`. Added `HeadlineUsedPercent(spent, plan)` in `internal/budgetview/summary.go` using `money.RoundHalfAwayFromZero`, switched `BuildHeroSummary` (`internal/budgetview/hero_model.go`) to use it while keeping `HeadlinePercent` clamped for bars, and added `TestHeadlineUsedPercentUncapped`.

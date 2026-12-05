@@ -45,7 +45,7 @@ type HeroSummary struct {
 	Plan         int64
 	Remaining    int64 // Plan - Spent (negative when over plan)
 	OverPlan     bool  // true when Spent > Plan && Plan > 0
-	UsedPct      int   // HeadlinePercent(Spent, Plan)
+	UsedPct      int   // HeadlineUsedPercent(Spent, Plan) — uncapped for display (#116)
 	ElapsedPct   int   // 0..100 elapsed percentage of the viewed period
 	Tone         HeroTone
 	Historical   bool
@@ -67,7 +67,7 @@ func BuildHeroSummary(statuses []budgeting.Status, spent, plan int64, elapsedPct
 		Plan:         plan,
 		Remaining:    plan - spent,
 		OverPlan:     plan > 0 && spent > plan,
-		UsedPct:      HeadlinePercent(spent, plan),
+		UsedPct:      HeadlineUsedPercent(spent, plan),
 		ElapsedPct:   elapsedPct,
 		Historical:   historical,
 		FuturePeriod: futurePeriod,
