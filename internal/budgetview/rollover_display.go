@@ -53,3 +53,19 @@ func DisplayLimitForRow(s budgeting.Status) money.Money {
 	}
 	return s.Limit
 }
+
+// SelectionsChanged reports whether a checkbox selection map differs from its
+// saved seed so category/tag editors can show pending-change status clearly (#98).
+func SelectionsChanged(current, saved map[string]bool) bool {
+	for k, v := range current {
+		if v != saved[k] {
+			return true
+		}
+	}
+	for k, v := range saved {
+		if v != current[k] {
+			return true
+		}
+	}
+	return false
+}

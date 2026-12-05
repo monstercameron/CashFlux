@@ -47,3 +47,19 @@ func TestRolloverBreakdownDistinguishesBaseCarryShortfallAndDeficit(t *testing.T
 		t.Fatalf("DisplayLimitForRow(plain) = %d, want 30000", disp.Amount)
 	}
 }
+
+func TestSelectionsChangedDetectsPendingCategoryEdits(t *testing.T) {
+	saved := map[string]bool{"c1": true}
+	if SelectionsChanged(map[string]bool{"c1": true}, saved) {
+		t.Fatal("identical maps should not be dirty")
+	}
+	if !SelectionsChanged(map[string]bool{"c1": true, "c2": true}, saved) {
+		t.Fatal("added category should be dirty")
+	}
+	if !SelectionsChanged(map[string]bool{"c1": false}, saved) {
+		t.Fatal("unchecked category should be dirty")
+	}
+	if SelectionsChanged(map[string]bool{"c1": true, "c2": false}, saved) {
+		t.Fatal("explicit false for unselected key should not be dirty")
+	}
+}

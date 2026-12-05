@@ -37047,3 +37047,9 @@ When a carried-in shortfall exceeded a rollover budget's positive base allocatio
 ## 2026-12-04 — Support tracking-only budgets without a one-cent limit or misleading percentages (#94)
 
 Added `TrackingOnly bool` to `domain.Budget` (`internal/domain/entities.go`), permitted `Limit == 0` for `TrackingOnly` budgets in `validate.ValidateBudget` (`internal/validate/validate.go`), updated `budgeting.evaluateWith` (`internal/budgeting/budgeting.go`) to keep `StateOK` and `Percent == 0` while tracking full spending (with unit test `TestTrackingOnlyBudgetTracksSpendWithoutLimitOrBogusPercent`), and updated `budgetRowCompact` and `budgetRowBarValues` (`internal/screens/budgets_row.go`, `budgets_row_figures.go`) to show `"$X spent · no planned limit"` and `"Tracking only"` with no progress bar.
+
+
+
+## 2026-12-04 — Clarify budget category assignment save state and accessible names (#98)
+
+Added `budgetview.SelectionsChanged` (`internal/budgetview/rollover_display.go`, tested in `rollover_display_test.go`), wired a pending-changes indicator (`budgetcats-pending`) and clearer `"Save tracked categories"` action in `internal/screens/budgets_categories.go`, and set explicit `" — "`-separated `aria-label` text on `budgetCatRow` checkboxes so adjacent spans do not concatenate in the accessibility tree.

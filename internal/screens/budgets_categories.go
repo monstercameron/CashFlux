@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"strings"
 	"time"
 
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -84,8 +85,9 @@ func BudgetCategoriesBody(_ struct{}) ui.Node {
 	if !found {
 		return ui.CreateElement(budgetTrackingUnavailable, budgetTrackingUnavailableProps{Close: cancel})
 	}
+	dirty := budgetview.SelectionsChanged(picked.Get(), seed) || budgetview.SelectionsChanged(tags.Get(), tagSeed)
 	return ui.CreateElement(budgetTrackingContent, budgetTrackingContentProps{
-		Budget: budget, Label: trackPeriod.Label(), Meta: meta, Picked: picked.Get(), Tags: tags.Get(), Cancel: cancel, Save: save,
+		Budget: budget, Label: trackPeriod.Label(), Meta: meta, Picked: picked.Get(), Tags: tags.Get(), Dirty: dirty, Cancel: cancel, Save: save,
 		Toggle:    func(id string) { picked.Set(budgetview.ToggleSelection(picked.Get(), id, false)) },
 		ToggleTag: func(tag string) { tags.Set(budgetview.ToggleSelection(tags.Get(), tag, true)) },
 	})
@@ -104,6 +106,7 @@ type budgetTrackingContentProps struct {
 	Label             string
 	Meta              budgetTrackMetaResult
 	Picked, Tags      map[string]bool
+	Dirty             bool
 	Toggle, ToggleTag func(string)
 	Cancel, Save      func()
 }
@@ -126,19 +129,24 @@ func budgetTrackingContent(props budgetTrackingContentProps) ui.Node {
 					Picked: props.Tags, OnToggle: props.ToggleTag, AllTags: props.Meta.DistinctTags,
 					Count: props.Meta.TagCount, Total: props.Meta.TagTotal,
 				}))),
-		ui.CreateElement(budgetTrackingFooter, budgetTrackingFooterProps{Categories: budgetview.SelectionCount(props.Picked), Tags: budgetview.SelectionCount(props.Tags), Cancel: props.Cancel, Save: props.Save}))
+		ui.CreateElement(budgetTrackingFooter, budgetTrackingFooterProps{Categories: budgetview.SelectionCount(props.Picked), Tags: budgetview.SelectionCount(props.Tags), Dirty: props.Dirty, Cancel: props.Cancel, Save: props.Save}))
 }
 
 type budgetTrackingFooterProps struct {
 	Categories, Tags int
+	Dirty            bool
 	Cancel, Save     func()
 }
 
 func budgetTrackingFooter(props budgetTrackingFooterProps) ui.Node {
 	presentation := budgetview.PresentTrackingFooter(props.Categories, props.Tags, uistate.T)
 	return Div(css.Class("modal-foot", "autobudget-footer"),
-		Span(css.Class("autobudget-total", tw.TextDim), Attr("data-testid", "budgetcats-count"),
-			presentation.Count),
+		Div(css.Class(tw.FlexCol),
+			Span(css.Class("autobudget-total", tw.TextDim), Attr("data-testid", "budgetcats-count"),
+				presentation.Count),
+			If(props.Dirty, Span(css.Class(tw.FontXS, tw.TextWarn), Attr("data-testid", "budgetcats-pending"),
+				uistate.T("budgets.tracksPending"))),
+		),
 		Button(css.Class("btn"), Type("button"), Attr("data-testid", "budgetcats-cancel"), OnClick(Prevent(props.Cancel)), uistate.T("action.cancel")),
 		buttonWithDisabled(presentation.Disabled, []any{css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "budgetcats-save"), OnClick(Prevent(props.Save))},
 			uistate.T("budgets.tracksSave")))
@@ -233,8 +241,17 @@ type budgetCatRowProps struct {
 func budgetCatRow(props budgetCatRowProps) ui.Node {
 	onToggle := ui.UseEvent(func() { props.OnToggle(props.CategoryID) })
 	rowCls := budgetview.CheckedRowClass(props.Checked)
+	// Build a cleanly separated accessible name so adjacent spans never concatenate
+	// without spacing (e.g. "Mortgage · Bills · Mortgage" instead of "MortgageBills").
+	ariaParts := []string{props.CategoryName}
+	if props.Meta != "" {
+		ariaParts = append(ariaParts, props.Meta)
+	}
+	if props.AlsoIn != "" {
+		ariaParts = append(ariaParts, uistate.T("budgets.catsAlsoIn", props.AlsoIn))
+	}
 	return Label(ClassStr(rowCls),
-		Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "budgetcat-pick-"+props.CategoryID), OnChange(onToggle)}, checkedAttr(props.Checked)...)...),
+		Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "budgetcat-pick-"+props.CategoryID), Attr("aria-label", strings.Join(ariaParts, " — ")), OnChange(onToggle)}, checkedAttr(props.Checked)...)...),
 		Span(css.Class("budgetcat-name"), props.CategoryName),
 		If(props.Meta != "", Span(css.Class("budgetcat-meta"), Attr("data-testid", "budgetcat-meta-"+props.CategoryID), props.Meta)),
 		If(props.AlsoIn != "", Span(css.Class("budgetcat-also"), uistate.T("budgets.catsAlsoIn", props.AlsoIn))),
