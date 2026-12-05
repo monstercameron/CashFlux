@@ -1095,14 +1095,14 @@ func reconcileView(p reconcileProps) ui.Node {
 			// The arithmetic behind the difference. The header states a number;
 			// this states which term it is in, which is the difference between a
 			// lead and a dead end.
-			reconcileWorksheet(app, a, strings.TrimSpace(p.StmtDate.Get()), stmtMinor, stmtOK),
+			reconcileWorksheet(app, a, strings.TrimSpace(p.StmtDate.Get()), stmtMinor, stmtOK, clearedStated.Amount, len(unclearedTxns)),
 			// Standing copy: what finishing a reconciliation requires. Shown while
 			// the account isn't yet balanced, so the finish path is never a mystery.
 			If(!reconciled, P(css.Class("t-caption", tw.TextDim, "reconcile-explain"),
 				Attr("data-testid", "reconcile-explain"), uistate.T("accounts.reconExplain"))),
 			// Bulk action: clear every outstanding row at once, with a preview of the
-			// outcome. Undoable (Ctrl+Z) via the shared undo story.
-			If(len(unclearedTxns) > 0, Div(css.Class("reconcile-markall"), Attr("data-testid", "reconcile-markall"),
+			// outcome. Hidden once the cleared balance already matches the statement.
+			If(len(unclearedTxns) > 0 && !reconciled, Div(css.Class("reconcile-markall"), Attr("data-testid", "reconcile-markall"),
 				Button(css.Class("btn"), Type("button"), Attr("data-testid", "reconcile-markall-btn"),
 					Title(uistate.T("accounts.reconMarkAllTitle")), OnClick(acts.MarkAll), uistate.T("accounts.reconMarkAll")),
 				If(stmtOK, Span(css.Class("reconcile-markall-preview"), Attr("data-testid", "reconcile-markall-preview"),

@@ -1,3 +1,8 @@
+## 2026-12-05 — Fix single-account QuickAdd default and Reconciliation cleared vs. working balance (#183, #184)
+
+- `#183`: Added `txnform.EffectiveDefaultAccount` so opening Add transaction from a single-account `/transactions` register defaults to that active account instead of Joint Checking, while keeping the account editable and showing the destination account in the confirmation toast when switched.
+- `#184`: Added `reconcile.SummarizeStatementMatch` and updated `reconcileWorksheet` and `accounts_edit_form.go` to separate working balance, outstanding uncleared items, and cleared balance, comparing the statement strictly against cleared balance so matched statements never report missing transactions or show bulk-clear mismatch warnings.
+
 ## 2026-12-05 — Fix On-device Assistant month budgets, CategoryPicker transaction context, and Transfer toast Undo (#179, #181, #182)
 
 - `#179`: Added `localqa.ParseExplicitMonth` and optional `PeriodBudgetSource` interface (`BudgetStatusForMonth`) so the On-device Assistant parses explicit months (`November 2026`, `January 2040`, `2026-11`), evaluates budgets for that exact calendar window, and reports empty future months explicitly instead of answering for the current month.

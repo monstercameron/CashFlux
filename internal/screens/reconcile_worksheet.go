@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -34,7 +35,7 @@ import (
 // The period runs from the last reconciliation to the statement date being
 // entered, because that is the span this statement is actually responsible for.
 // Before the first reconciliation it runs from the beginning of the account.
-func reconcileWorksheet(app *appstate.App, a domain.Account, statementDate string, statedMinor int64, hasStatement bool) ui.Node {
+func reconcileWorksheet(app *appstate.App, a domain.Account, statementDate string, statedMinor int64, hasStatement bool, clearedStatedMinor int64, unclearedCount int) ui.Node {
 	if app == nil {
 		return Fragment()
 	}
@@ -54,15 +55,9 @@ func reconcileWorksheet(app *appstate.App, a domain.Account, statementDate strin
 		return Fragment()
 	}
 	l := r.Lines[0]
-	// The statement being TYPED is not in the account's history yet — it lands
-	// there only when Record is pressed — so the figure comes from the dialog
-	// rather than from the ledger. Without this the residual could never appear
-	// during a reconciliation, only after one (C690, found by adversarial review).
-	if hasStatement {
-		l = l.AgainstStatement(statedMinor)
-	}
 	dec := currency.Decimals(a.Currency)
 	amt := func(v int64) string { return money.FormatMinor(v, dec) }
+	summary := reconcile.SummarizeStatementMatch(statedMinor, clearedStatedMinor, l.Computed, unclearedCount)
 
 	facts := []uiw.KeyValueFact{
 		{Label: uistate.T("worksheet.opening"), Value: Fragment(amt(l.Opening))},
@@ -77,20 +72,34 @@ func reconcileWorksheet(app *appstate.App, a domain.Account, statementDate strin
 	if l.Checkpoints != 0 {
 		facts = append(facts, uiw.KeyValueFact{Label: uistate.T("worksheet.checkpoints"), Value: Fragment(amt(l.Checkpoints))})
 	}
-	facts = append(facts, uiw.KeyValueFact{Label: uistate.T("worksheet.computed"), Value: Fragment(amt(l.Computed)), Tone: "acct-ws-total"})
+	facts = append(facts, uiw.KeyValueFact{Label: "Working balance (includes outstanding)", Value: Fragment(amt(summary.WorkingMinor))})
+	if summary.UnclearedCount > 0 {
+		facts = append(facts, uiw.KeyValueFact{
+			Label: fmt.Sprintf("Outstanding (%d uncleared)", summary.UnclearedCount),
+			Value: Fragment(amt(summary.UnclearedMinor)),
+		})
+	}
+	facts = append(facts, uiw.KeyValueFact{Label: "Cleared balance", Value: Fragment(amt(summary.ClearedMinor)), Tone: "acct-ws-total"})
 
-	// The gap, said in a direction rather than as a signed number. Which way it
-	// runs is the first thing a person needs in order to start looking, and it is
-	// the thing a minus sign in front of a currency amount conveys worst.
+	// Only compare the bank statement against the cleared balance; outstanding
+	// items are expected to clear on a later statement and are never "missing".
 	var residual ui.Node = Fragment()
-	if l.HasStatement && l.Residual != 0 {
-		key := "worksheet.residualHigher"
-		gap := l.Residual
-		if gap < 0 {
-			key, gap = "worksheet.residualLower", -gap
+	if hasStatement {
+		if summary.Reconciled {
+			msg := "Cleared balance matches your statement."
+			if summary.UnclearedCount > 0 {
+				msg = fmt.Sprintf("Cleared balance matches your statement. %d outstanding item(s) remain uncleared for future statements.", summary.UnclearedCount)
+			}
+			residual = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "worksheet-residual"), msg)
+		} else if summary.ClearedGapMinor != 0 {
+			key := "worksheet.residualHigher"
+			gap := summary.ClearedGapMinor
+			if gap < 0 {
+				key, gap = "worksheet.residualLower", -gap
+			}
+			residual = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "worksheet-residual"),
+				uistate.T(key, amt(gap)))
 		}
-		residual = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "worksheet-residual"),
-			uistate.T(key, amt(gap)))
 	}
 
 	return uiw.Card(uiw.CardProps{

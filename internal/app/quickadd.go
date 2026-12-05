@@ -5,7 +5,9 @@
 package app
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
+	"github.com/monstercameron/GoWebComponents/v8/router"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
@@ -54,12 +57,19 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 	categoryOpen := uic.UseState(false)
 	draftID := uic.UseRef("")
 	memberLens := uistate.UseMemberLens()
+	txFilter := uistate.UseTxFilter().Get()
 	var source txnform.QuickSource
 	var view txnform.QuickView
 	if props.Open {
-		source = txnform.QuickSource{Accounts: props.App.Accounts(), Transactions: props.App.Transactions(),
+		filteredAcct := ""
+		if strings.HasPrefix(router.GetCurrentPath(), "/transactions") {
+			filteredAcct = txFilter.Account
+		}
+		accts := props.App.Accounts()
+		defaultAcct := txnform.EffectiveDefaultAccount(accts, props.App.DefaultAccountID(), filteredAcct)
+		source = txnform.QuickSource{Accounts: accts, Transactions: props.App.Transactions(),
 			Categories: props.App.Categories(), Members: props.App.Members(), Rules: props.App.Rules(),
-			MemberLens: memberLens, ActiveMember: active, DefaultAccount: props.App.DefaultAccountID(),
+			MemberLens: memberLens, ActiveMember: active, DefaultAccount: defaultAcct,
 			Now: time.Now(), LearnTally: uistate.LoadLearnTally(), LearnThreshold: uistate.LoadLearnThreshold(), TemplateCount: len(uistate.TxnTemplates())}
 		view = txnform.QuickPreview(draft.Get(), source, attempted.Get())
 	}
@@ -163,7 +173,16 @@ func useQuickAddSave(p quickAddSaveProps) (func(func()), bool) {
 		t = p.App.AutoCategorizeTransaction(t)
 		current := generation.Get()
 		saving.Set(true)
-		_ = screens.CommitUndoable(p.App, uistate.T("quickAdd.added"), []string{t.ID}, func() error {
+		confirmMsg := uistate.T("quickAdd.added")
+		if p.Source.DefaultAccount != "" && p.AccountID != "" && p.AccountID != p.Source.DefaultAccount {
+			for _, acct := range p.Source.Accounts {
+				if acct.ID == p.AccountID && strings.TrimSpace(acct.Name) != "" {
+					confirmMsg = fmt.Sprintf("%s (%s)", confirmMsg, strings.TrimSpace(acct.Name))
+					break
+				}
+			}
+		}
+		_ = screens.CommitUndoable(p.App, confirmMsg, []string{t.ID}, func() error {
 			if err := p.App.PutTransaction(t); err != nil {
 				return err
 			}
