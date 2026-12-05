@@ -36870,3 +36870,8 @@ In `internal/styles/rules_uxt3.go`, `.bento-ledger .txn-table` / `tbody` / `thea
 ## 2026-12-04 — Expose valid ARIA grid/row/gridcell structure on Transactions calendar (#114)
 
 The Transactions calendar rendered seven `role="columnheader"` weekday headings inside `.txn-cal-week-head` without `role="row"` or a `role="grid"` parent (and used `display: contents` on `.txn-cal-week-head` and `.txn-cal-week-row`, which strips row semantics in Chromium). Added `role="grid"` to `.txn-cal-weeks`, `role="row"` to `.txn-cal-week-head` and `.txn-cal-week-row`, `role="columnheader"` to the Week total header, and `role="gridcell"` wrappers around day buttons and `.txn-cal-week-total` (`internal/screens/transactions_calendar.go`), and switched `.txn-cal-week-head, .txn-cal-week-row` from `display: contents` to explicit 8-column grid tracks (`internal/styles/rules_txncalendar.go`).
+
+
+## 2026-12-04 — Raise dark-theme contrast on over-budget chips, cadence text, and calendar due count (#115)
+
+In dark mode, `.budget-crow-chip.is-danger` (`#d8716f` on `#473133`, 3.71:1), cadence/sub text on `.is-over` rows (`#88888f` on `#2b2527`, 4.27:1), and `.txn-cal-more-due` fell below WCAG 2.1 AA 4.5:1 for normal-sized text. Updated `internal/styles/rules_budgetpolish.go` and `internal/styles/rules_txncalendar.go` to blend those labels toward `var(--text)` (preserving light-theme legibility) so all three states comfortably exceed 4.5:1.

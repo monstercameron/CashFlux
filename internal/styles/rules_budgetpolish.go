@@ -652,7 +652,13 @@ func registerBudgetsPolish() {
 	rule(".bento-budgets .budget-crow-chip.is-danger",
 		background("color-mix(in srgb, var(--danger) 16%, transparent)"),
 		borderColor("color-mix(in srgb, var(--danger) 38%, transparent)"),
-		color("var(--danger)"),
+		color("color-mix(in srgb, var(--danger) 42%, var(--text))"),
+	)
+	rule("[data-theme=\"light\"] .bento-budgets .budget-crow-chip.is-danger",
+		color("color-mix(in srgb, var(--danger) 82%, var(--text))"),
+	)
+	rule(".bento-budgets .budget-crow.is-over .budget-cadence, .bento-budgets .budget.is-over .budget-cadence, .bento-budgets .budget-crow.is-over .budget-sub, .bento-budgets .budget.is-over .budget-sub",
+		color("color-mix(in srgb, var(--text) 78%, var(--bg-card)) !important"),
 	)
 	rule(".bento-budgets .budget-crow-chip.is-warn",
 		background("color-mix(in srgb, var(--warn) 16%, transparent)"),

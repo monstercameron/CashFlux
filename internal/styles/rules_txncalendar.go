@@ -283,7 +283,7 @@ func registerTxnCalendar() {
 		prop("display", "block"),
 		prop("font-size", "var(--font-size-xs)"),
 		prop("font-weight", "var(--font-weight-semibold)"),
-		prop("color", "var(--accent)"),
+		prop("color", "color-mix(in srgb, var(--accent) 78%, var(--text))"),
 		prop("overflow", "hidden"),
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
