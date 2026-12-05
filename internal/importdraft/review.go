@@ -91,15 +91,22 @@ func Summarize(batch staging.Batch) Summary {
 				}
 			}
 			var err error
-			s.Net, err = add(s.Net, row.AmountMinor)
+			flow := row.AmountMinor
+			if row.InflowSign < 0 {
+				flow, err = money.Neg(row.AmountMinor)
+				if err != nil {
+					s.Overflow = true
+				}
+			}
+			s.Net, err = add(s.Net, flow)
 			if err != nil {
 				s.Overflow = true
 			}
-			if row.AmountMinor >= 0 {
-				s.Income, err = add(s.Income, row.AmountMinor)
+			if flow >= 0 {
+				s.Income, err = add(s.Income, flow)
 			} else {
 				var positive int64
-				positive, err = money.Neg(row.AmountMinor)
+				positive, err = money.Neg(flow)
 				if err == nil {
 					s.Expense, err = add(s.Expense, positive)
 				}

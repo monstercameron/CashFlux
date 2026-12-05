@@ -71,8 +71,13 @@ func (c *documentsController) renderImpact() ui.Node {
 			return Fragment()
 		}
 		account := preview.Account
+		impactLine := uistate.T("importux.impactAsset", account.Name, fmtMoney(money.New(preview.Before, account.Currency)), fmtMoney(money.New(preview.After, account.Currency)), fmtMoney(money.New(preview.Net, account.Currency)))
+		if preview.IsLiability {
+			impactLine = uistate.T("importux.impactLiability", account.Name, fmtMoney(money.New(preview.OwedBefore, account.Currency)), fmtMoney(money.New(preview.OwedAfter, account.Currency)), fmtMoney(money.New(preview.OwedDelta, account.Currency)))
+		}
 		return Div(css.Class("notice"), Attr("data-testid", "review-balance-impact"),
-			P(uistate.T("documents.preflightBalance", account.Name, fmtMoney(money.New(preview.Before, account.Currency)), fmtMoney(money.New(preview.After, account.Currency)), fmtMoney(money.New(preview.Net, account.Currency)))),
+			P(impactLine),
+			P(css.Class(importMuted), Attr("data-testid", "review-balance-source-note"), uistate.T("importux.impactSourceNote")),
 			If(preview.Jump, Div(css.Class("notice notice-warn"), Attr("role", "alert"), Attr("data-testid", "review-jump-warn"), uistate.T("documents.preflightJumpWarn"))),
 		)
 	}, c.app, c.app.Rev(), c.model.Revision, len(c.batch.Rows), c.batch.Rows, c.importAcct.Get(), c.receiptMode.Get())

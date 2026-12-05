@@ -23,9 +23,14 @@ type Preview struct {
 	Account            domain.Account
 	Decimals           int
 	Before, Net, After int64
-	HasBalance, Jump   bool
-	Failures           []store.CSVRowError
-	Pairs              []importsafe.Pair
+	// IsLiability is true when Account is a debt account; OwedBefore, OwedDelta,
+	// and OwedAfter express the balance as positive-when-owed regardless of
+	// whether the account books debt positive or negative.
+	IsLiability                    bool
+	OwedBefore, OwedDelta, OwedAfter int64
+	HasBalance, Jump               bool
+	Failures                       []store.CSVRowError
+	Pairs                          []importsafe.Pair
 }
 
 // ApprovedTransactions selects the exact transactions the staged batch may commit.
@@ -62,6 +67,23 @@ func BatchPreview(batch staging.Batch, accounts []domain.Account, txns []domain.
 	p.Net, p.After, err = importsafe.Impact(balance.Amount, approved, accountID, account.Currency)
 	p.HasBalance = err == nil
 	p.Jump = err == nil && importsafe.JumpWarning(balance.Amount, p.Net)
+	if p.HasBalance && account.IsLiability() {
+		p.IsLiability = true
+		if account.InflowSign() < 0 {
+			// Positive-owed convention: stored balance is already positive when owed.
+			p.OwedBefore, p.OwedDelta, p.OwedAfter = p.Before, p.Net, p.After
+		} else {
+			// Negative-owed convention: negate to express positive-when-owed.
+			ob, e1 := money.Neg(p.Before)
+			od, e2 := money.Neg(p.Net)
+			oa, e3 := money.Neg(p.After)
+			if e1 == nil && e2 == nil && e3 == nil {
+				p.OwedBefore, p.OwedDelta, p.OwedAfter = ob, od, oa
+			} else {
+				p.HasBalance = false
+			}
+		}
+	}
 	return p
 }
 

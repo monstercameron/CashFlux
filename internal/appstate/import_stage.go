@@ -164,6 +164,7 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 			} else {
 				ruleIDs[rowID] = a.autoRuleForTransaction(domain.Transaction{Payee: "", Desc: strings.TrimSpace(row.Description), AccountID: tx.AccountID, Date: tx.Date, Amount: tx.Amount})
 				input = importInput(tx, rowID, i+1)
+				input.InflowSign = ac.InflowSign()
 				input.Description = row.Description
 				input.RawDate, input.RawAmount, input.RawCurrency, input.RawAccount = row.Date, row.Amount, row.Currency, row.AccountID
 				input.Error = a.importRowError(tx, accounts)
@@ -414,6 +415,14 @@ func (a *App) transactionFromDocumentRow(acc domain.Account, row extract.Row) (d
 	if minor == 0 {
 		return domain.Transaction{}, errors.New("amount must not be zero")
 	}
+	bookedAmount := money.New(minor, acc.Currency)
+	if acc.InflowSign() < 0 {
+		var negErr error
+		bookedAmount, negErr = bookedAmount.NegChecked()
+		if negErr != nil {
+			return domain.Transaction{}, fmt.Errorf("invalid amount: %w", negErr)
+		}
+	}
 	date, err := dateutil.ParseDate(strings.TrimSpace(row.Date))
 	if err != nil {
 		return domain.Transaction{}, fmt.Errorf("invalid date; use YYYY-MM-DD: %w", err)
@@ -423,7 +432,7 @@ func (a *App) transactionFromDocumentRow(acc domain.Account, row extract.Row) (d
 		return domain.Transaction{}, errors.New("description is required")
 	}
 	tx := domain.Transaction{ID: id.New(), AccountID: acc.ID, Date: date, Desc: desc,
-		CategoryID: a.categoryIDForDocumentRow(row.Category), Amount: money.New(minor, acc.Currency), Source: domain.TxnSourceScanned,
+		CategoryID: a.categoryIDForDocumentRow(row.Category), Amount: bookedAmount, Source: domain.TxnSourceScanned,
 		Cleared: extractStatusCleared(row.Status)}
 	return a.AutoCategorizeTransaction(tx), nil
 }

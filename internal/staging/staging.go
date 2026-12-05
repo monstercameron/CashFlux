@@ -118,6 +118,7 @@ type Row struct {
 	AccountID   string
 	Date        time.Time
 	AmountMinor int64
+	InflowSign  int64
 	Merchant    string
 
 	// Hash is the content hash of the normalized row.
@@ -170,7 +171,10 @@ type Input struct {
 	// AmountMinor is the signed amount. HasAmount distinguishes "zero" from
 	// "absent", which a bare int64 cannot.
 	AmountMinor int64
-	HasAmount   bool
+	// InflowSign is the account's booking direction for inflows (+1 default, -1 for
+	// positive-owed liabilities where charges are positive and payments negative).
+	InflowSign int64
+	HasAmount  bool
 	// AccountID is the account the row belongs to, when the file said. Empty
 	// falls back to the caller's chosen account.
 	AccountID string
@@ -228,6 +232,10 @@ func Stage(inputs []Input, existing []domain.Transaction, fallbackAccountID, cur
 		}
 		r.Date = in.Date
 		r.AmountMinor = in.AmountMinor
+		r.InflowSign = in.InflowSign
+		if r.InflowSign == 0 {
+			r.InflowSign = 1
+		}
 		r.Merchant = Normalize(in.Description)
 
 		switch {

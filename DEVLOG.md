@@ -36969,3 +36969,9 @@ When statement rows were parsed before choosing a destination account, every row
 ## 2026-12-04 — Explain possible-duplicate source (statement vs ledger) in import preview (#88)
 
 `staging.Stage` previously merged existing ledger entries and same-statement rows into one `ambiguous` set, so the review UI could only say `"Possible duplicate — review"`. Separated `ledgerAmbiguous` from `stmtAmbiguous` in `internal/staging/staging.go`, added `PossibleDuplicateSource`, `MatchedStatementLine`, and `MatchedLedgerDesc` with unit tests in `staging_test.go`, surfaced `RepeatedDetail` in `importdraft.Summary`, and rendered specific plain-English explanations on flagged rows in `internal/screens/documents.go`.
+
+
+
+## 2026-12-04 — Fix liability sign and explain ledger-vs-statement balance in import preview (#89)
+
+`App.transactionFromDocumentRow` previously booked statement amounts without translating cash-flow signs through `acc.InflowSign()`, so importing a `$25` purchase (`-25.00`) and `$100` payment (`+100.00`) into a `positive_owed` credit card starting at `$500` owed raised debt to `$575` instead of lowering it to `$425`. Translated booked amounts using `acc.InflowSign()` in `internal/appstate/import_stage.go`, propagated `InflowSign` through `staging.Row` so `importdraft.Summarize` preserves economic Total in / Total out, added `IsLiability`/`OwedBefore`/`OwedDelta`/`OwedAfter` to `importdraft.Preview`, and updated `renderImpact` (`internal/screens/import_status.go`) to label the CashFlux ledger balance source, format liabilities as `owed`, and separate import movement from statement reconciliation. Added unit tests in `internal/importdraft/preview_test.go` and `internal/appstate/import_stage_liability_test.go`.

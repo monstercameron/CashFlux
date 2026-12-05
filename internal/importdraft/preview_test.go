@@ -51,6 +51,50 @@ func TestBatchPreviewChecksAccountCurrencyAndArithmetic(t *testing.T) {
 	}
 }
 
+func TestBatchPreviewLiabilityOwedBothSignConventions(t *testing.T) {
+	// Starting with $500 owed, a $25 purchase and a $100 payment must result in
+	// $425 owed (net debt change -$75) under both liability sign conventions.
+	tests := []struct {
+		name    string
+		sign    domain.LiabilitySign
+		opening int64
+		charge  int64
+		payment int64
+	}{
+		{"positive_owed", domain.LiabilityPositiveOwed, 50000, 2500, -10000},
+		{"negative_owed", domain.LiabilityNegativeOwed, -50000, -2500, 10000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			card := domain.Account{
+				ID:             "card",
+				Name:           "Visa",
+				Class:          domain.ClassLiability,
+				Type:           domain.TypeCreditCard,
+				LiabilitySign:  tt.sign,
+				Currency:       "USD",
+				OpeningBalance: money.New(tt.opening, "USD"),
+			}
+			inflow := card.InflowSign()
+			batch := staging.Batch{Rows: []staging.Row{
+				{ID: "r1", Verdict: staging.New, AmountMinor: tt.charge, InflowSign: inflow, Transaction: domain.Transaction{AccountID: "card", Amount: money.New(tt.charge, "USD")}},
+				{ID: "r2", Verdict: staging.New, AmountMinor: tt.payment, InflowSign: inflow, Transaction: domain.Transaction{AccountID: "card", Amount: money.New(tt.payment, "USD")}},
+			}}
+			p := BatchPreview(batch, []domain.Account{card}, nil, "card")
+			if !p.HasBalance || !p.IsLiability {
+				t.Fatalf("expected valid liability preview, got %+v", p)
+			}
+			if p.OwedBefore != 50000 || p.OwedDelta != -7500 || p.OwedAfter != 42500 {
+				t.Fatalf("owed = %d -> %d (delta %d), want 50000 -> 42500 (-7500)", p.OwedBefore, p.OwedAfter, p.OwedDelta)
+			}
+			sum := Summarize(batch)
+			if sum.Expense != 2500 || sum.Income != 10000 {
+				t.Fatalf("summary income=%d expense=%d, want income=10000 expense=2500", sum.Income, sum.Expense)
+			}
+		})
+	}
+}
+
 func TestRawPreviewSkipsInvalidAndChecksSums(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
