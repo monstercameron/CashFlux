@@ -97,6 +97,26 @@ func TestRepeatedRowsInOneFileAreNewWithoutLedgerMatches(t *testing.T) {
 			t.Errorf("row %d verdict = %s, want new", i, row.Verdict)
 		}
 	}
+	if b.Rows[0].PossibleDuplicate || b.Rows[0].PossibleDuplicateSource != "" {
+		t.Errorf("row 0 should not be flagged as possible duplicate: %+v", b.Rows[0])
+	}
+	if !b.Rows[1].PossibleDuplicate || b.Rows[1].PossibleDuplicateSource != "statement" || b.Rows[1].MatchedStatementLine != 1 || b.Rows[1].MatchedLedgerDesc != "" {
+		t.Errorf("row 1 should identify statement-only match to line 1: %+v", b.Rows[1])
+	}
+}
+
+func TestPossibleDuplicateDistinguishesLedgerAndBothSources(t *testing.T) {
+	have := []domain.Transaction{existing("t1", "chk", "Coffee Counter", -500, 3)}
+	b := Stage([]Input{
+		in(3, "Coffee Shop", -500),
+		in(3, "Coffee Shop", -500),
+	}, have, "chk", "USD")
+	if b.Rows[0].PossibleDuplicateSource != "ledger" || b.Rows[0].MatchedLedgerDesc != "Coffee Counter" || b.Rows[0].MatchedStatementLine != 0 {
+		t.Fatalf("row 0 = %+v, want ledger-only match", b.Rows[0])
+	}
+	if b.Rows[1].PossibleDuplicateSource != "both" || b.Rows[1].MatchedStatementLine != 1 || b.Rows[1].MatchedLedgerDesc != "Coffee Counter" {
+		t.Fatalf("row 1 = %+v, want both statement and ledger match", b.Rows[1])
+	}
 }
 
 func TestRepeatedRowsConsumeOnlyMatchingLedgerOccurrences(t *testing.T) {

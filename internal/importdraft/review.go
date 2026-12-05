@@ -38,6 +38,14 @@ func ClassifyTotals(accountID string, rowCount int, summary Summary) TotalsState
 	return TotalsReady
 }
 
+// RepeatedMatch explains why a row was flagged as a possible duplicate.
+type RepeatedMatch struct {
+	Source        string
+	StatementLine int
+	LedgerDesc    string
+	Occurrence    int
+}
+
 // Summary contains checked totals and identity-indexed review decisions.
 type Summary struct {
 	Indices                                   map[string]int
@@ -45,12 +53,19 @@ type Summary struct {
 	Importable, Duplicates, Invalid, Repeated int
 	Errors                                    map[string]string
 	DuplicateIDs, RepeatedIDs                 map[string]bool
+	RepeatedDetail                            map[string]RepeatedMatch
 	Overflow                                  bool
 }
 
 // Summarize calculates review facts once per staged batch, in linear time.
 func Summarize(batch staging.Batch) Summary {
-	s := Summary{Indices: map[string]int{}, Errors: map[string]string{}, DuplicateIDs: map[string]bool{}, RepeatedIDs: map[string]bool{}}
+	s := Summary{
+		Indices:        map[string]int{},
+		Errors:         map[string]string{},
+		DuplicateIDs:   map[string]bool{},
+		RepeatedIDs:    map[string]bool{},
+		RepeatedDetail: map[string]RepeatedMatch{},
+	}
 	for i, row := range batch.Rows {
 		s.Indices[row.ID] = i
 		switch row.Verdict {
@@ -68,6 +83,12 @@ func Summarize(batch staging.Batch) Summary {
 			if row.PossibleDuplicate {
 				s.Repeated++
 				s.RepeatedIDs[row.ID] = true
+				s.RepeatedDetail[row.ID] = RepeatedMatch{
+					Source:        row.PossibleDuplicateSource,
+					StatementLine: row.MatchedStatementLine,
+					LedgerDesc:    row.MatchedLedgerDesc,
+					Occurrence:    row.Occurrence,
+				}
 			}
 			var err error
 			s.Net, err = add(s.Net, row.AmountMinor)

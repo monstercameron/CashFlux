@@ -92,6 +92,16 @@ type Row struct {
 	// PossibleDuplicate warns about repetitions or equal amounts with another merchant.
 	// It never silently discards a same-file occurrence.
 	PossibleDuplicate bool
+	// PossibleDuplicateSource explains where the possible match came from:
+	// "statement" (another row in this import), "ledger" (an existing ledger
+	// entry with the same date and amount), or "both".
+	PossibleDuplicateSource string
+	// MatchedStatementLine is the 1-based line number of the earlier row in this
+	// statement that triggered an in-statement match (0 when none).
+	MatchedStatementLine int
+	// MatchedLedgerDesc is the description or payee of the matching existing
+	// ledger transaction when PossibleDuplicateSource includes "ledger".
+	MatchedLedgerDesc string
 
 	// Index is the row's position in the file, so a review table can point at the
 	// line a person is looking at rather than at a row number of its own.
@@ -181,9 +191,21 @@ func Stage(inputs []Input, existing []domain.Transaction, fallbackAccountID, cur
 	}
 
 	occurrences := map[string]int{}
-	ambiguous := map[string]bool{}
+	firstOccurrenceLine := map[string]int{}
+	ledgerAmbiguous := map[string]string{}
+	stmtAmbiguous := map[string]int{}
 	for _, tx := range existing {
-		ambiguous[dedupe.AmbiguityKey(tx)] = true
+		ak := dedupe.AmbiguityKey(tx)
+		if _, exists := ledgerAmbiguous[ak]; !exists {
+			label := strings.TrimSpace(tx.Payee)
+			if label == "" {
+				label = strings.TrimSpace(tx.Desc)
+			}
+			if label == "" {
+				label = "existing entry"
+			}
+			ledgerAmbiguous[ak] = label
+		}
 	}
 	b := Batch{Rows: make([]Row, 0, len(inputs))}
 	for i, in := range inputs {
@@ -243,8 +265,33 @@ func Stage(inputs []Input, existing []domain.Transaction, fallbackAccountID, cur
 		key := dedupe.Key(candidate)
 		occurrences[key]++
 		r.Occurrence = occurrences[key]
-		r.PossibleDuplicate = r.Occurrence > 1 || ambiguous[dedupe.AmbiguityKey(candidate)]
-		ambiguous[dedupe.AmbiguityKey(candidate)] = true
+		if _, seen := firstOccurrenceLine[key]; !seen {
+			firstOccurrenceLine[key] = r.Line
+		}
+		ambKey := dedupe.AmbiguityKey(candidate)
+		stmtLine := 0
+		if r.Occurrence > 1 {
+			stmtLine = firstOccurrenceLine[key]
+		} else if prevLine := stmtAmbiguous[ambKey]; prevLine > 0 {
+			stmtLine = prevLine
+		}
+		ledgerDesc := ledgerAmbiguous[ambKey]
+		inStatement := stmtLine > 0
+		inLedger := ledgerDesc != ""
+		r.PossibleDuplicate = inStatement || inLedger
+		r.MatchedStatementLine = stmtLine
+		r.MatchedLedgerDesc = ledgerDesc
+		switch {
+		case inStatement && inLedger:
+			r.PossibleDuplicateSource = "both"
+		case inLedger:
+			r.PossibleDuplicateSource = "ledger"
+		case inStatement:
+			r.PossibleDuplicateSource = "statement"
+		}
+		if _, seen := stmtAmbiguous[ambKey]; !seen {
+			stmtAmbiguous[ambKey] = r.Line
+		}
 		if dedupe.ConsumeExisting(remaining, key) {
 			r.Verdict = Duplicate
 			matched := len(matchIDs[key]) - remaining[key] - 1

@@ -36963,3 +36963,9 @@ When statement rows were parsed before choosing a destination account, every row
 ## 2026-12-04 — Classify Smart+ import errors and add one-click on-device retry (#85)
 
 `importdraft.FriendlyError` previously collapsed every Smart+ failure into `imb.aiFailed`. Added `AIFailureKind` and `ClassifyAIError` in `internal/importdraft/status.go` (separating config/auth, transient/rate-limit, and unsupported-format errors without leaking raw provider text) with unit tests in `status_test.go`, and added `Read on this device` (`import-retry-local`) and `Open AI settings` (`import-ai-settings`) actions directly in `importStatus` (`internal/screens/import_status.go`).
+
+
+
+## 2026-12-04 — Explain possible-duplicate source (statement vs ledger) in import preview (#88)
+
+`staging.Stage` previously merged existing ledger entries and same-statement rows into one `ambiguous` set, so the review UI could only say `"Possible duplicate — review"`. Separated `ledgerAmbiguous` from `stmtAmbiguous` in `internal/staging/staging.go`, added `PossibleDuplicateSource`, `MatchedStatementLine`, and `MatchedLedgerDesc` with unit tests in `staging_test.go`, surfaced `RepeatedDetail` in `importdraft.Summary`, and rendered specific plain-English explanations on flagged rows in `internal/screens/documents.go`.

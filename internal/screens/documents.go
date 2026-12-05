@@ -197,6 +197,7 @@ func paginatedDraftReview(props draftReviewProps) ui.Node {
 		return ui.CreateElement(DraftRow, draftRowProps{
 			Index: index, Row: row, Currency: props.ReviewCur, Categories: props.Categories,
 			IsDuplicate: summary.DuplicateIDs[row.ID], PossibleDuplicate: summary.RepeatedIDs[row.ID],
+			PossibleDuplicateNote: formatPossibleDuplicateNote(summary.RepeatedDetail[row.ID]),
 			Error: importdraft.RowError(row.ID, summary.Errors, props.Errors), Disabled: props.SavingCheckpoint,
 			ColorBySign: !props.ReceiptMode, OnRemove: props.OnRemoveDraft, OnUpdate: props.OnUpdateDraft,
 		})
@@ -284,8 +285,9 @@ type draftRowProps struct {
 	Categories        []domain.Category // existing categories, so editing picks a real one (C60)
 	Error             string
 	Disabled          bool
-	PossibleDuplicate bool
-	IsDuplicate       bool // G14 §4: row matches an existing transaction — show badge
+	PossibleDuplicate     bool
+	PossibleDuplicateNote string
+	IsDuplicate           bool // G14 §4: row matches an existing transaction — show badge
 	ColorBySign       bool // statement mode: tint the amount by direction (money in/out); off for receipts (all positive line prices)
 	OnRemove          func(int)
 	OnUpdate          func(int, extract.Row)
@@ -403,7 +405,7 @@ func draftRowDisplay(v draftRowView) ui.Node {
 			Div(Attr("role", "cell"), Style(map[string]string{"min-width": "0", "overflow-wrap": "anywhere"}),
 				Span(textutil.FirstNonEmpty(row.Description, uistate.T("documents.noDescription"))),
 				If(props.Error != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "draft-row-error"), Style(map[string]string{"margin": "var(--space-2) 0 0"}), props.Error)),
-				If(props.PossibleDuplicate, P(css.Class(importMuted), uistate.T("imb.possibleDuplicate"))),
+				If(props.PossibleDuplicate, P(css.Class(importMuted), Attr("data-testid", "draft-possible-duplicate-note"), textutil.FirstNonEmpty(props.PossibleDuplicateNote, uistate.T("imb.possibleDuplicate")))),
 				If(props.IsDuplicate, P(css.Class(importMuted), uistate.T("documents.alreadyImported")))),
 			Div(Attr("role", "cell"),
 				Button(css.Class("btn-link", importFocus), Type("button"), Attr("aria-label", uistate.T("documents.categoryPlaceholder")), OnClick(v.OpenPicker), Disabled(props.Disabled),
@@ -418,6 +420,19 @@ func draftRowDisplay(v draftRowView) ui.Node {
 
 func draftAmountPresentation(raw, cur string, color bool) (text, class string, kind domain.CategoryKind) {
 	return importdraft.AmountPresentation(raw, cur, color, fmtMoney)
+}
+
+func formatPossibleDuplicateNote(m importdraft.RepeatedMatch) string {
+	switch m.Source {
+	case "both":
+		return uistate.T("imb.possibleDuplicateBoth", m.StatementLine, m.LedgerDesc)
+	case "ledger":
+		return uistate.T("imb.possibleDuplicateLedger", m.LedgerDesc)
+	case "statement":
+		return uistate.T("imb.possibleDuplicateStatement", m.StatementLine)
+	default:
+		return ""
+	}
 }
 
 // csvAcctSelect renders the account picker used by the CSV import form. It is
