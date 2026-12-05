@@ -1,3 +1,9 @@
+## 2026-12-04 — Fix multi-partial refunds, split budget netting, and Calendar split scoping (#131, #142, #139)
+
+- `#131`: Updated `txnlinks.RefundCandidates` to track `refundedByOrig` and accept additional partial refunds up to the remaining refundable balance, plus added `RemainingRefundable`.
+- `#142`: Exported `txnlinks.ScaleSplits` and applied it in `budgeting.NewNettedLedger` so partially refunded split purchases scale each category's budget spend identically to reports.
+- `#139`: Added `scopeSplitTransactionsForCategory` in `internal/txncalendarview/calendar.go` so Calendar day and week totals count only the filtered category's split lines.
+
 ## 2026-12-04 — Fix Add transaction transfer sentences and draft preservation on Transfer switch (#162, #163)
 
 - `#162`: Extended `smartcatview.ParseSentence` to detect explicit transfer sentences (`transfer/move ... from <A> to <B>`), added `MatchTransferAccounts` for active household accounts, and routed `Fill it in` directly into the prefilled Transfer sheet instead of an expense.

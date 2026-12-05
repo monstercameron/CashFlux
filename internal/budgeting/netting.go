@@ -49,7 +49,11 @@ func NewNettedLedger[T ~[]domain.Transaction](all T, links ...[]domain.TxnLink) 
 	copy(out, all)
 	for i := range out {
 		if adjustment, ok := adjustments[out[i].ID]; ok {
+			origAmt := out[i].Amount.Amount
 			out[i].Amount.Amount += adjustment.Amount
+			if len(out[i].Splits) > 0 {
+				out[i].Splits = txnlinks.ScaleSplits(out[i].Splits, origAmt, out[i].Amount.Amount)
+			}
 		}
 	}
 	return out

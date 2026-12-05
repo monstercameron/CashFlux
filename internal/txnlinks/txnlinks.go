@@ -239,6 +239,13 @@ func NetTransactions(txns []domain.Transaction, links []domain.TxnLink) []domain
 	return out
 }
 
+// ScaleSplits scales a transaction's split lines proportionally from oldTotal to
+// newTotal (largest-remainder apportionment) so Σ(Splits) == newTotal holds
+// after refund netting (#142). The input slice is never mutated.
+func ScaleSplits(splits []domain.CategorySplit, oldTotal, newTotal int64) []domain.CategorySplit {
+	return scaleSplits(splits, oldTotal, newTotal)
+}
+
 // scaleSplits scales a transaction's split lines proportionally from oldTotal to
 // newTotal (largest-remainder apportionment) so Σ(Splits) == newTotal holds
 // after refund netting. The input slice is never mutated.
@@ -283,25 +290,61 @@ func scaleSplits(splits []domain.CategorySplit, oldTotal, newTotal int64) []doma
 	return out
 }
 
+// RemainingRefundable returns how much of orig has already been refunded by
+// existing TxnLinkRefundPair links and how much remains refundable (#131).
+func RemainingRefundable(orig domain.Transaction, txns []domain.Transaction, links []domain.TxnLink) (refundedMinor, remainingMinor int64) {
+	byID := make(map[string]domain.Transaction, len(txns))
+	for _, t := range txns {
+		byID[t.ID] = t
+	}
+	origAmt := abs(orig.Amount.Amount)
+	for _, l := range links {
+		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) < 2 || l.TxnIDs[0] != orig.ID {
+			continue
+		}
+		ref, ok := byID[l.TxnIDs[1]]
+		if !ok || !sameCurrency(orig.Amount.Currency, ref.Amount.Currency) {
+			continue
+		}
+		refundedMinor += RefundNet(l, orig, ref).Amount
+	}
+	if refundedMinor > origAmt {
+		refundedMinor = origAmt
+	}
+	return refundedMinor, origAmt - refundedMinor
+}
+
 // RefundCandidates returns prior purchases a positive refund transaction could
 // pair to, best match first: same payee (or description when payee is blank),
-// an expense whose magnitude is at least the refund amount (amount ≤ original),
-// dated on or before the refund and within RefundWindowDays. Already-linked
-// originals are excluded when their link is passed in linked.
+// an expense whose remaining unrefunded balance is at least the refund amount
+// (supporting multiple partial refunds on one purchase, #131), dated on or
+// before the refund and within RefundWindowDays.
 //
-// The result is ordered by closest amount first, then most-recent purchase, then
-// ID for determinism, so the obvious match surfaces at the top of the picker.
+// The result is ordered by closest remaining amount first, then most-recent
+// purchase, then ID for determinism, so the obvious match surfaces at the top.
 func RefundCandidates(refund domain.Transaction, txns []domain.Transaction, links []domain.TxnLink) []domain.Transaction {
 	if !refund.IsIncome() {
 		return nil
 	}
-	linkedOriginals := map[string]bool{}
+	byID := make(map[string]domain.Transaction, len(txns))
+	for _, t := range txns {
+		byID[t.ID] = t
+	}
+	refundedByOrig := map[string]int64{}
 	linkedRefunds := map[string]bool{}
 	for _, l := range links {
 		if l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) > 0 {
-			linkedOriginals[l.TxnIDs[0]] = true
 			if len(l.TxnIDs) > 1 {
 				linkedRefunds[l.TxnIDs[1]] = true
+				if orig, ok1 := byID[l.TxnIDs[0]]; ok1 {
+					if ref, ok2 := byID[l.TxnIDs[1]]; ok2 && sameCurrency(orig.Amount.Currency, ref.Amount.Currency) {
+						refundedByOrig[orig.ID] += RefundNet(l, orig, ref).Amount
+					} else if !ok2 {
+						// When the paired refund row isn't present, conservatively
+						// treat the original as fully refunded so we never over-pair.
+						refundedByOrig[orig.ID] = abs(orig.Amount.Amount)
+					}
+				}
 			}
 		}
 	}
@@ -315,29 +358,29 @@ func RefundCandidates(refund domain.Transaction, txns []domain.Transaction, link
 	refDay := dateutil.CalendarDayUTC(refund.Date)
 	window := refDay.AddDate(0, 0, -RefundWindowDays)
 	refAmt := abs(refund.Amount.Amount)
+	remByID := map[string]int64{}
 	var out []domain.Transaction
 	for _, t := range txns {
 		if t.ID == refund.ID || !t.IsExpense() || !sameCurrency(t.Amount.Currency, refund.Amount.Currency) {
 			continue
 		}
-		if linkedOriginals[t.ID] {
-			continue
-		}
 		if matchKey(t) != key {
 			continue
 		}
-		if abs(t.Amount.Amount) < refAmt {
-			continue // refund exceeds the original — not a match
+		rem := abs(t.Amount.Amount) - refundedByOrig[t.ID]
+		if rem < refAmt {
+			continue // refund exceeds remaining refundable balance — not a match
 		}
 		tDay := dateutil.CalendarDayUTC(t.Date)
 		if tDay.After(refDay) || tDay.Before(window) {
 			continue
 		}
+		remByID[t.ID] = rem
 		out = append(out, t)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		di := abs(out[i].Amount.Amount) - refAmt
-		dj := abs(out[j].Amount.Amount) - refAmt
+		di := remByID[out[i].ID] - refAmt
+		dj := remByID[out[j].ID] - refAmt
 		if di != dj {
 			return di < dj
 		}

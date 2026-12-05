@@ -171,7 +171,8 @@ func (l Labels) Build(in Input) Month {
 		accounts = txncalendar.ScopeLiabilityAccounts(in.Accounts, effective)
 		projection, err = txncalendar.MonthCashflowWithAccounts(scope.Anchor, in.WeekStart, in.Shown, recurring, accounts, in.Rates)
 	} else {
-		projection, err = txncalendar.MonthCashflow(scope.Anchor, in.WeekStart, in.Shown, recurring, in.Rates)
+		scopedShown := scopeSplitTransactionsForCategory(in.Shown, effective)
+		projection, err = txncalendar.MonthCashflow(scope.Anchor, in.WeekStart, scopedShown, recurring, in.Rates)
 	}
 	out := Month{
 		Caption:       l.Caption(scope),
@@ -216,6 +217,41 @@ func (l Labels) Build(in Input) Month {
 			WeekOf: l.Prefs.FormatDate(first), Future: dateutil.WeekStart(first, in.WeekStart).After(dateutil.WeekStart(now, in.WeekStart)),
 			SummaryID: "txn-cal-week-" + txncalendar.DayKey(first)}
 		out.Weeks = append(out.Weeks, row)
+	}
+	return out
+}
+
+// scopeSplitTransactionsForCategory projects split transactions down to the
+// sum of their split lines matching the active category filter so calendar day
+// and week totals agree with the filtered ledger headline (#139).
+func scopeSplitTransactionsForCategory(shown []domain.Transaction, effective txnfilter.Criteria) []domain.Transaction {
+	cats := make(map[string]bool)
+	if c := strings.TrimSpace(effective.Category); c != "" {
+		cats[c] = true
+	}
+	if list := strings.TrimSpace(effective.Categories); list != "" {
+		for _, part := range strings.Split(list, ",") {
+			if c := strings.TrimSpace(part); c != "" {
+				cats[c] = true
+			}
+		}
+	}
+	if len(cats) == 0 {
+		return shown
+	}
+	out := make([]domain.Transaction, len(shown))
+	copy(out, shown)
+	for i := range out {
+		if !out[i].HasSplits() {
+			continue
+		}
+		var scoped int64
+		for _, s := range out[i].Splits {
+			if cats[s.CategoryID] {
+				scoped += s.Amount.Amount
+			}
+		}
+		out[i].Amount.Amount = scoped
 	}
 	return out
 }
