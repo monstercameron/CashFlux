@@ -37035,3 +37035,9 @@ Added `buildinfo.StatusSummary` and `SummarizeStatus` in `internal/buildinfo/bui
 ## 2026-12-04 — Surface missing local attachment files before backup and allow in-place restore (#106)
 
 Added `App.UnavailableArtifacts()` and `App.RestoreArtifactBytes(artifactID, raw)` in `internal/appstate/artifact_ops.go` (tested in `sqlite_recovery_test.go`) so missing attachment contents are detectable ahead of time and restorable in place without deleting the artifact record. Wired `settingsDataPane` (`internal/app/settings_section.go`) to display an attention pill and warning callout (`data-missing-attachments`) naming unavailable files and clarifying full vs recovery backup contents.
+
+
+
+## 2026-12-04 — Show base allocation, carried shortfall, and available/deficit distinctly on rollover budgets (#95)
+
+When a carried-in shortfall exceeded a rollover budget's positive base allocation (e.g. $50 plan + $80 shortfall = -$30 effective cap), the compact row previously showed `-$30.00` on the limit button as if a negative limit had been configured. Added `RolloverBreakdown`, `BuildRolloverBreakdown`, and `DisplayLimitForRow` in `internal/budgetview/rollover_display.go` (tested in `rollover_display_test.go`) and wired `budgetRowCompact` (`internal/screens/budgets_row.go`) to display the positive base allocation alongside an explicit `Plan · Carried shortfall · deficit/available` line.

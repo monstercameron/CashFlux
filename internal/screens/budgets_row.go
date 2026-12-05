@@ -16,6 +16,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -251,6 +252,29 @@ func budgetRowCompact(props budgetRowCompactProps) ui.Node {
 			If(chipTone == "", statusText),
 		)
 	}
+	displayLimit := budgetview.DisplayLimitForRow(s)
+	rolloverBreakdown := budgetview.BuildRolloverBreakdown(s)
+	var rolloverBreakdownNode ui.Node
+	if !lastMonthMode && rolloverBreakdown.Active {
+		carryAbs := money.New(rolloverBreakdown.CarryIn.Amount, rolloverBreakdown.CarryIn.Currency)
+		if carryAbs.Amount < 0 {
+			carryAbs.Amount = -carryAbs.Amount
+		}
+		availAbs := money.New(rolloverBreakdown.Available.Amount, rolloverBreakdown.Available.Currency)
+		if availAbs.Amount < 0 {
+			availAbs.Amount = -availAbs.Amount
+		}
+		var text string
+		switch {
+		case rolloverBreakdown.Deficit:
+			text = uistate.T("budgets.rolloverBreakdownDeficit", fmtMoney(rolloverBreakdown.Base), fmtMoney(carryAbs), fmtMoney(availAbs))
+		case rolloverBreakdown.CarryShortfall:
+			text = uistate.T("budgets.rolloverBreakdownShortfall", fmtMoney(rolloverBreakdown.Base), fmtMoney(carryAbs), fmtMoney(rolloverBreakdown.Available))
+		default:
+			text = uistate.T("budgets.rolloverBreakdownSurplus", fmtMoney(rolloverBreakdown.Base), fmtMoney(carryAbs), fmtMoney(rolloverBreakdown.Available))
+		}
+		rolloverBreakdownNode = Span(css.Class("budget-sub", tw.TextDim), Attr("data-testid", "budget-rollover-breakdown-"+s.Budget.ID), text)
+	}
 	row := Div(ClassStr(crowCls), Attr("data-testid", "budget-card-"+s.Budget.ID),
 		// Name, status and actions stay on the first line at compact widths. The
 		// figures are grouped below them so the row can narrow without hiding the
@@ -280,8 +304,8 @@ func budgetRowCompact(props budgetRowCompactProps) ui.Node {
 				Span(css.Class("budget-crow-spent"), barSpent),
 				Span(css.Class("budget-crow-limit"), uistate.T("bc5b9.budgetRowOf")),
 				Button(css.Class("budget-limit-btn", "budget-crow-limit-btn"), Type("button"), Ref(props.LimitButtonRef), Attr("data-testid", "budget-limit-btn-"+s.Budget.ID),
-					Title(uistate.T("budgets.limitEditTitle")), Attr("aria-label", uistate.T("budgets.limitEditAria", fmtMoney(limit), title)),
-					OnClick(startLimitEdit), fmtMoney(limit)),
+					Title(uistate.T("budgets.limitEditTitle")), Attr("aria-label", uistate.T("budgets.limitEditAria", fmtMoney(displayLimit), title)),
+					OnClick(startLimitEdit), fmtMoney(displayLimit)),
 				If(budgetCadenceSuffix(s.Budget.Period) != "", Span(css.Class("budget-cadence"), budgetCadenceSuffix(s.Budget.Period))),
 				Span(css.Class("budget-crow-fig-separator"), " — "), crowLeft,
 			),
@@ -309,7 +333,7 @@ func budgetRowCompact(props budgetRowCompactProps) ui.Node {
 		),
 		Div(css.Class("budget-crow-sub"), props.ProjectionLine,
 			If(!lastMonthMode && budgetTargetLineVisible(s), budgetTargetLine(s))),
-		Div(css.Class("budget-crow-rollover"), props.RolloverDetail),
+		Div(css.Class("budget-crow-rollover"), rolloverBreakdownNode, props.RolloverDetail),
 		If(props.LimitEditing, budgetLimitEditor(
 			s.Budget.ID, s.Budget.Name, props.LimitInputRef, props.LimitDraft, onLimitDraft, saveLimitEdit, cancelLimitEdit,
 			limitKeyDown, limitErrID, limitErrMsg, limit, s.Base,
