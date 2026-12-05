@@ -26,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/buildinfo"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -1570,18 +1571,32 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		}),
 	})
 
+	activeBuild, activeBuildKnown := buildinfo.Active()
+	buildStatus := buildinfo.SummarizeStatus(version.Label(), buildinfo.Running(), activeBuild, activeBuildKnown)
+	updateValue := Span(Attr("data-testid", "about-update-status"), uistate.T("adv1.upToDate"))
+	if buildStatus.UpdateAvailable {
+		updateValue = Span(Attr("data-testid", "about-update-status"), uistate.T("adv1.updateAvailable", buildStatus.AvailableBuild))
+	}
 	about := ui.Card(ui.CardProps{
 		TestID: "advanced-about-card",
 		Header: Div(css.Class("card-head"),
 			H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("adv1.aboutTitle")),
 		),
-		Body: ui.KeyValue(ui.KeyValueProps{
-			Facts: []ui.KeyValueFact{
-				{Label: uistate.T("adv1.versionLabel"), Value: Span("CashFlux " + version.Label())},
-				{Label: uistate.T("adv1.changelogLabel"), Value: A(Attr("href", "https://github.com/monstercameron/CashFlux/blob/main/CHANGELOG.md"), Attr("target", "_blank"),
-					Attr("rel", "noopener noreferrer"), css.Class("btn-link"), uistate.T("settings.changelog"))},
-			},
-		}),
+		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
+			ui.KeyValue(ui.KeyValueProps{
+				Facts: []ui.KeyValueFact{
+					{Label: uistate.T("adv1.versionLabel"), Value: Span(Attr("data-testid", "about-running-version"), "CashFlux "+buildStatus.RunningVersion)},
+					{Label: uistate.T("adv1.buildLabel"), Value: Span(Attr("data-testid", "about-running-build"), buildStatus.RunningBuild)},
+					{Label: uistate.T("adv1.updateStatus"), Value: updateValue},
+					{Label: uistate.T("adv1.changelogLabel"), Value: A(Attr("href", "https://github.com/monstercameron/CashFlux/blob/main/CHANGELOG.md"), Attr("target", "_blank"),
+						Attr("rel", "noopener noreferrer"), css.Class("btn-link"), uistate.T("settings.changelog"))},
+				},
+			}),
+			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2),
+				ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("adv1.checkUpdates"), TestID: "about-check-updates", OnClick: func() { fetchActiveBuild() }}),
+				If(buildStatus.UpdateAvailable, ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("adv1.reloadToUpdate"), Kind: ui.ActionPrimary, TestID: "about-reload-update", OnClick: requestSafeSWReload})),
+			),
+		),
 	})
 
 	// One pane at a time behind the tab strip. Panes are pure renderers (their

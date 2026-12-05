@@ -37023,3 +37023,9 @@ The Assistant tool loop (`internal/screens/insights.go`) previously waited on `<
 ## 2026-12-04 — Compare full account/transaction fields and explain zero-diff sync conflicts (#101)
 
 `syncengine.DatasetToCheckpointSnapshot` previously omitted account `OpeningBalance`, `LiabilitySign`, `ExcludeFromNetWorth`, `Notes`, transaction transfer/report/reviewed fields, and budget `Rollover`/`OwnerID`, and `cloudConflictReview` showed `0 differing records` without clarifying whether the two snapshots were equivalent or differed in non-listed settings. Added those fields to `DatasetToCheckpointSnapshot`, added `CompareDatasetSnapshots` (`internal/syncengine/dataset_merge.go` + unit tests in `dataset_compare_test.go`) to set `SnapshotsEquivalent` vs `HasUnshownDifferences`, wired it in `internal/app/sync_v2_adapter.go`, and displayed the distinction in `internal/app/cloud_conflict.go`.
+
+
+
+## 2026-12-04 — Surface running client version, build update status, and safe reload guard (#105)
+
+Added `buildinfo.StatusSummary` and `SummarizeStatus` in `internal/buildinfo/buildinfo.go` (tested in `buildinfo_test.go`), wired running version, build ID, update availability, `Check for updates`, and `Reload to update` into `Settings → Advanced → About CashFlux` (`internal/app/settings.go`), and added `requestSafeSWReload` (`internal/app/swupdate.go`) so both the top update banner and Settings confirm before reloading if a sync conflict or pending save is active.

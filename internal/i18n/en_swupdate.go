@@ -10,7 +10,8 @@ var swUpdateKeys = Catalog{
 	"swupdate.later":          "Later",
 	"swupdate.reloadAria":     "Reload CashFlux to use the update",
 	"swupdate.dismissAria":    "Hide the update message for now",
-	"swupdate.applyingUpdate": "Applying the update…",
+	"swupdate.applyingUpdate":    "Applying the update…",
+	"swupdate.confirmReloadBusy": "You have pending changes or a sync conflict review open. Reload now to switch to the newer version anyway?",
 }
 
 func init() {

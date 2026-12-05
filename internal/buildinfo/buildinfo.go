@@ -250,3 +250,30 @@ func DismissalKey(o Observations) string {
 	}
 	return "*"
 }
+
+// StatusSummary describes the running client version/build and whether a newer
+// build has been observed by this tab.
+type StatusSummary struct {
+	RunningVersion  string
+	RunningBuild    string
+	AvailableBuild  string
+	UpdateAvailable bool
+}
+
+// SummarizeStatus combines the running version/build with the latest observed
+// server build.json so Settings and diagnostics can show both clearly.
+func SummarizeStatus(runningVersion, runningBuild string, active Info, activeKnown bool) StatusSummary {
+	runningBuild = strings.TrimSpace(runningBuild)
+	if runningBuild == "" {
+		runningBuild = DevBuild
+	}
+	out := StatusSummary{
+		RunningVersion: strings.TrimSpace(runningVersion),
+		RunningBuild:   runningBuild,
+	}
+	if activeKnown && active.BuildID != "" && active.BuildID != DevBuild && runningBuild != DevBuild && active.BuildID != runningBuild {
+		out.AvailableBuild = active.BuildID
+		out.UpdateAvailable = true
+	}
+	return out
+}

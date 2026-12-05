@@ -416,7 +416,7 @@ func showSWUpdateBanner(kind buildinfo.Banner) {
 	}
 	banner.Call("appendChild", text)
 
-	reload := swBannerButton(doc, uistate.T("swupdate.reload"), uistate.T("swupdate.reloadAria"), stale, true, applySWUpdate)
+	reload := swBannerButton(doc, uistate.T("swupdate.reload"), uistate.T("swupdate.reloadAria"), stale, true, requestSafeSWReload)
 	reload.Set("id", swUpdateBannerID+"-reload")
 	banner.Call("appendChild", reload)
 	if !stale {
@@ -447,6 +447,21 @@ func swBannerButton(doc js.Value, label, aria string, stale, primary bool, actio
 	swUpdateState.listeners = append(swUpdateState.listeners, cb)
 	button.Set("onclick", cb)
 	return button
+}
+
+// requestSafeSWReload guards reloading when a sync conflict review is open or
+// local changes are still pending persistence, confirming before discarding
+// in-flight state.
+func requestSafeSWReload() {
+	if activeV2Conflict() != nil || pendingEnvelopeRaw != "" || autosaveBlocked() {
+		uistate.ConfirmModal(uistate.T("swupdate.confirmReloadBusy"), false, func(ok bool) {
+			if ok {
+				applySWUpdate()
+			}
+		})
+		return
+	}
+	applySWUpdate()
 }
 
 // applySWUpdate is the Reload click: ask the waiting worker to activate,

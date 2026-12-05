@@ -252,6 +252,21 @@ func TestDismissalKeyMatchesDecision(t *testing.T) {
 	}
 }
 
+func TestSummarizeStatusShowsRunningAndNewerBuild(t *testing.T) {
+	upToDate := SummarizeStatus("v1.19.158", "abc123", Info{BuildID: "abc123"}, true)
+	if upToDate.UpdateAvailable || upToDate.RunningBuild != "abc123" || upToDate.RunningVersion != "v1.19.158" {
+		t.Fatalf("unexpected up-to-date status: %+v", upToDate)
+	}
+	newer := SummarizeStatus("v1.19.158", "abc123", Info{BuildID: "def456"}, true)
+	if !newer.UpdateAvailable || newer.AvailableBuild != "def456" {
+		t.Fatalf("expected newer build to be flagged, got %+v", newer)
+	}
+	dev := SummarizeStatus("v1.19.158", DevBuild, Info{BuildID: "def456"}, true)
+	if dev.UpdateAvailable {
+		t.Fatalf("dev build must not report update available: %+v", dev)
+	}
+}
+
 func TestLDFlags(t *testing.T) {
 	want := "-X github.com/monstercameron/CashFlux/internal/buildinfo.BuildID=abc-1"
 	if got := LDFlags("abc-1"); got != want {
