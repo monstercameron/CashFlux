@@ -37071,3 +37071,9 @@ Built `budgetview.BuildOverageBreakdown` (`internal/budgetview/overage_explain.g
 ## 2026-12-04 — Add Plan next month ceiling planner with locked allocations (#118)
 
 Built `budgetview.NextMonthPlan` (`internal/budgetview/plan_next_month.go`, tested with the `$4,900 actual / $4,300 proposed / $4,000 ceiling / $1,600 locked` scenario in `plan_next_month_test.go`) and `budgetPlanNextMonthDialog` (`internal/screens/budgets_plan_next_month.go`), wired into `budgets_summary.go` and `budgets_tiles.go` alongside the `#119` Explain overage trigger.
+
+
+
+## 2026-12-04 — Add month-aware Budgets keyboard shortcuts and Command Palette entries (#120)
+
+Added `budgetview.ClassifyBudgetsKey` (`internal/budgetview/shortcuts.go`, tested in `shortcuts_test.go`), `screens.HandleBudgetsKey` (`/` focuses Filter budgets, `[` / `]` shift the Budgets month when no dialog or input is focused), `uistate.CurrentPeriod` / `uistate.ShiftPeriod`, and month-aware `Plan next month`, `Explain spending`, and `Review unbudgeted` commands in `internal/app/shortcuts.go`.

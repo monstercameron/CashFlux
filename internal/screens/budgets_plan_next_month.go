@@ -40,6 +40,7 @@ type budgetPlanNextMonthProps struct {
 
 func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 	openAtom := useBudgetPlanNextMonthOpen()
+	openBudgetPlanNextMonthFn = func() { openAtom.Set(true) }
 	if !openAtom.Get() {
 		return Fragment()
 	}

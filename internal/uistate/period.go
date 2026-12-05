@@ -35,11 +35,41 @@ func defaultWindow() period.Window {
 	return period.NewWindow(loadResolution(), now, loadPrefs().WeekStartWeekday())
 }
 
+var (
+	lastPeriodAtom   state.Atom[period.Window]
+	hasLastPeriod    bool
+	lastPeriodWindow period.Window
+)
+
 // UsePeriod returns the shared dashboard time-window atom. Every component that
 // reads it re-renders when the window changes, so the top-bar control and the
 // dashboard widgets stay in lockstep.
 func UsePeriod() state.Atom[period.Window] {
-	return state.UseAtom(periodAtomID, defaultWindow())
+	a := state.UseAtom(periodAtomID, defaultWindow())
+	lastPeriodAtom = a
+	hasLastPeriod = true
+	lastPeriodWindow = a.Get()
+	return a
+}
+
+// CurrentPeriod returns the most recently observed period window without
+// invoking a hook, for global shortcuts and command-palette labels (#120).
+func CurrentPeriod() period.Window {
+	if hasLastPeriod {
+		return lastPeriodWindow
+	}
+	return defaultWindow()
+}
+
+// ShiftPeriod moves the active period window by delta steps (e.g. -1 or +1)
+// from a keyboard shortcut outside a component render (#120).
+func ShiftPeriod(delta int) {
+	if !hasLastPeriod {
+		return
+	}
+	next := lastPeriodAtom.Get().Shift(delta)
+	lastPeriodWindow = next
+	SetPeriod(lastPeriodAtom, next)
 }
 
 // PersistResolution saves the dashboard resolution so the user's preferred

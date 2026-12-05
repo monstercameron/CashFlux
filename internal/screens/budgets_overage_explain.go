@@ -41,6 +41,7 @@ type budgetOverageExplainProps struct {
 
 func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 	openAtom := useBudgetOverageExplainOpen()
+	openBudgetOverageExplainFn = func() { openAtom.Set(true) }
 	if !openAtom.Get() {
 		return Fragment()
 	}

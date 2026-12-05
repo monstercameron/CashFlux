@@ -73,6 +73,12 @@ func wireKeyboardShortcuts() {
 			e.Call("preventDefault")
 			return nil
 		}
+		// #120: single-character Budgets shortcuts ("/" filter, "[" prev month, "]" next month).
+		if !evBool(e, "metaKey") && !evBool(e, "ctrlKey") && !evBool(e, "altKey") &&
+			!isEditableTarget(doc) && screens.HandleBudgetsKey(key) {
+			e.Call("preventDefault")
+			return nil
+		}
 		// Ctrl/Cmd+Z → undo; Ctrl/Cmd+Shift+Z → redo (C78). Placed before the
 		// editable-target guard so it works from a focused field, matching the
 		// browser convention.
@@ -371,6 +377,17 @@ func buildPaletteCommands() []paletteCmd {
 		paletteCmd{label: uistate.T("cmd.addTransaction"), keywords: []string{"add", "new", "transaction", "expense", "income", "spend", "record", "log"}, run: func() { uistate.SetAddTarget("transaction") }},
 		paletteCmd{label: uistate.T("cmd.addTask"), keywords: []string{"add", "new", "task", "todo", "to-do", "reminder"}, run: func() { uistate.SetAddTarget("task") }},
 		paletteCmd{label: uistate.T("cmd.addAccount"), keywords: []string{"add", "new", "account"}, run: func() { uistate.SetAddTarget("account") }},
+		paletteCmd{label: uistate.T("budgetsGlance.cmdPlanNext", uistate.CurrentPeriod().Shift(1).Label()), keywords: []string{"plan", "next", "month", "budget", "ceiling"}, run: func() {
+			uistate.NavigateTo(uistate.RoutePath("/budgets"))
+			screens.OpenBudgetPlanNextMonth()
+		}},
+		paletteCmd{label: uistate.T("budgetsGlance.cmdExplainSpending", uistate.CurrentPeriod().Label()), keywords: []string{"explain", "overage", "spending", "budget"}, run: func() {
+			uistate.NavigateTo(uistate.RoutePath("/budgets"))
+			screens.OpenBudgetOverageExplain()
+		}},
+		paletteCmd{label: uistate.T("budgetsGlance.cmdReviewUnbudgeted", uistate.CurrentPeriod().Label()), keywords: []string{"unbudgeted", "uncategorized", "review", "budget"}, run: func() {
+			uistate.NavigateTo(uistate.RoutePath("/budgets"))
+		}},
 		paletteCmd{label: uistate.T("cmd.addBudget"), keywords: []string{"add", "new", "budget"}, run: func() { uistate.SetAddTarget("budget") }},
 		paletteCmd{label: uistate.T("cmd.addGoal"), keywords: []string{"add", "new", "goal", "saving"}, run: func() { uistate.SetAddTarget("goal") }},
 		paletteCmd{label: uistate.T("cmd.toggleTheme"), keywords: []string{"theme", "dark", "light", "appearance"}, run: toggleTheme},
