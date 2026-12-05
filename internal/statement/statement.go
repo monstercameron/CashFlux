@@ -239,27 +239,34 @@ func parseAmountFormat(s string, decimals int, format NumberFormat, ambiguous bo
 	if t == "" {
 		return 0, errors.New("statement: empty amount")
 	}
-	neg := false
-	if strings.HasPrefix(t, "(") && strings.HasSuffix(t, ")") {
-		neg = !neg
-		t = strings.TrimSpace(t[1 : len(t)-1])
-	}
+	hasDebit := false
+	hasCredit := false
 	switch up := strings.ToUpper(t); {
 	case strings.HasSuffix(up, "DR"):
-		neg = !neg
+		hasDebit = true
 		t = strings.TrimSpace(t[:len(t)-2])
 	case strings.HasSuffix(up, "CR"):
+		hasCredit = true
 		t = strings.TrimSpace(t[:len(t)-2])
 	}
+	if strings.HasPrefix(t, "(") && strings.HasSuffix(t, ")") {
+		hasDebit = true
+		t = strings.TrimSpace(t[1 : len(t)-1])
+	}
 	if strings.HasPrefix(t, "-") {
-		neg = !neg
-		t = t[1:]
+		hasDebit = true
+		t = strings.TrimSpace(t[1:])
 	} else if strings.HasPrefix(t, "+") {
-		t = t[1:]
+		hasCredit = true
+		t = strings.TrimSpace(t[1:])
 	} else if strings.HasSuffix(t, "-") {
-		neg = !neg
+		hasDebit = true
 		t = strings.TrimSpace(t[:len(t)-1])
 	}
+	if hasDebit && hasCredit {
+		return 0, errors.New("statement: conflicting debit and credit markers: " + s)
+	}
+	neg := hasDebit
 	t = stripRunes(t, "$£€¥ ")
 	if ambiguous {
 		return 0, errors.New("statement: ambiguous number format; choose decimal and grouping separators")

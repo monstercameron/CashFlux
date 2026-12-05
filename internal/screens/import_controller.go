@@ -282,6 +282,12 @@ func (c *documentsController) useGoInput() {
 		}
 		c.cancelAI()
 		c.incomingMode.Set(importdraft.IncomingAppend)
+		// Reset statement format overrides when adding another source so a second
+		// statement auto-detects its own date order and decimal separator (#156).
+		c.dateOrderChoice.Set("")
+		c.numberFormatChoice.Set("")
+		c.statementAmbiguousDates.Set(0)
+		c.statementAmbiguousNumbers.Set(0)
 		next := transitionImportFlow(importFlowState{Stage: importFlowStage(c.stage.Get()), Source: importFlowSource(c.source.Get())}, importActionAddMore)
 		c.stage.Set(string(next.Stage))
 		c.source.Set(string(next.Source))

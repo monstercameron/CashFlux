@@ -19,6 +19,7 @@ type Row struct {
 	Description string
 	Amount      int64 // signed minor units, credit positive, debit negative
 	FITID       string
+	AccountID   string // source BANKACCTFROM/CCACCTFROM ACCTID when present (#161)
 }
 
 // RowError identifies an OFX transaction that could not be normalized.
@@ -28,10 +29,12 @@ type RowError struct {
 	Err   string
 }
 
-// Result contains valid transactions and errors for rejected transactions.
+// Result contains valid transactions, distinct source account IDs, and errors
+// for rejected transactions.
 type Result struct {
-	Rows   []Row
-	Errors []RowError
+	Rows     []Row
+	Accounts []string
+	Errors   []RowError
 }
 
 // Parse parses OFX 1.x (SGML) or OFX 2.x (XML) content from r.
@@ -163,7 +166,16 @@ type ccMsgXML struct {
 }
 
 type stmtXML struct {
+	BankAcctID   string   `xml:"BANKACCTFROM>ACCTID"`
+	CCAcctID     string   `xml:"CCACCTFROM>ACCTID"`
 	Transactions []trnXML `xml:"BANKTRANLIST>STMTTRN"`
+}
+
+func (s stmtXML) accountID() string {
+	if id := strings.TrimSpace(s.BankAcctID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(s.CCAcctID)
 }
 
 type trnXML struct {
@@ -189,16 +201,38 @@ func parseXML(content string, decimals int) (Result, error) {
 		return Result{}, fmt.Errorf("ofx: xml parse error: %w", err)
 	}
 
-	var trns []trnXML
+	type taggedTrn struct {
+		acctID string
+		trn    trnXML
+	}
+	var trns []taggedTrn
+	seenAccts := make(map[string]bool)
+	var accounts []string
+	recordStmt := func(s stmtXML) {
+		aid := s.accountID()
+		if aid != "" && !seenAccts[aid] {
+			seenAccts[aid] = true
+			accounts = append(accounts, aid)
+		}
+		for _, t := range s.Transactions {
+			trns = append(trns, taggedTrn{acctID: aid, trn: t})
+		}
+	}
 	for _, s := range envelope.Bank.Stmts {
-		trns = append(trns, s.Transactions...)
+		recordStmt(s)
 	}
 	for _, s := range envelope.CC.Stmts {
-		trns = append(trns, s.Transactions...)
+		recordStmt(s)
+	}
+	// Preserve source-account boundaries: refuse to silently merge multiple OFX
+	// accounts into a single destination account (#161).
+	if len(accounts) > 1 {
+		return Result{Accounts: accounts}, fmt.Errorf("ofx: statement contains %d separate accounts (%s); import one account at a time so transactions are not booked into the wrong account", len(accounts), strings.Join(accounts, ", "))
 	}
 
-	result := Result{Rows: make([]Row, 0, len(trns))}
-	for i, t := range trns {
+	result := Result{Rows: make([]Row, 0, len(trns)), Accounts: accounts}
+	for i, item := range trns {
+		t := item.trn
 		date, err := parseOFXDate(t.DTPosted)
 		if err != nil {
 			result.Errors = append(result.Errors, RowError{Index: i + 1, Err: fmt.Sprintf("invalid DTPOSTED %q: %v", t.DTPosted, err)})
@@ -218,6 +252,7 @@ func parseXML(content string, decimals int) (Result, error) {
 			Description: desc,
 			Amount:      amt,
 			FITID:       t.FITID,
+			AccountID:   item.acctID,
 		})
 	}
 	return result, nil

@@ -1,3 +1,9 @@
+## 2026-12-04 — Fix statement debit markers, multi-source format reset, and multi-account OFX guard (#151, #156, #161)
+
+- `#151`: Replaced toggling `neg = !neg` in `statement.parseAmountFormat` with separate `hasDebit`/`hasCredit` flags so `-25.00 DR`, `25.00- DR`, and `(25.00) DR` stay debits while conflicting markers like `-25.00 CR` return an error.
+- `#156`: Cleared `dateOrderChoice`/`numberFormatChoice` in `documentsController.goInput` so clicking `Add another source` auto-detects each source's own date/number format independently.
+- `#161`: Captured `BANKACCTFROM>ACCTID` and `CCACCTFROM>ACCTID` in `ofx.parseXML` and rejected multi-account OFX files with a clear account-list error rather than merging them into one destination account.
+
 ## 2026-12-04 — Fix filter listbox ARIA, filtered category chart scope, and Income-only subtitle (#134, #158, #160)
 
 - `#134`: Emitted `aria-selected` (without `aria-pressed`) on `role="option"` filter pills and moved the `Show all` disclosure button outside `role="listbox"`.
