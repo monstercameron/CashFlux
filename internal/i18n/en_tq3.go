@@ -40,6 +40,8 @@ var tq3Keys = Catalog{
 	"transactions.calNoMatchesOverall":      "No matching transactions.",
 	"transactions.calPreviewButton":         "Preview %s",
 	"transactions.calPreviewOpenLedger":     "Open day in ledger",
+	"transactions.saveFilterInline":         "Save filter…",
+	"transactions.savedFiltersInline":       "Saved filters",
 	"transactions.calOtherDue":              "Other due items (%d)",
 	"transactions.calDayNumber":             "Day %d",
 }

@@ -36935,3 +36935,8 @@ Under `All dates`, `txncalendarview.Labels.Build` previously always anchored on 
 ## 2026-12-04 — Make Calendar day preview accessible via keyboard and touch (#122)
 
 Calendar day previews previously depended exclusively on `OnMouseEnter`/`OnMouseLeave`. Added an explicit touch/keyboard preview button (`data-testid="txn-cal-preview-btn-<date>"`) and `P` key trigger on populated day cells (`internal/screens/transactions_calendar.go`), added `Open day in ledger` and `Close` controls inside `txnCalPreviewOverlay` (`internal/screens/transactions_calendar_preview.go`), restored focus to `#txn-cal-day-<date>` on dismiss, and added styles in `internal/styles/rules_txncalendar.go`.
+
+
+## 2026-12-04 — Expose Save filter… and Saved filters beside active transaction filters (#124)
+
+Saving a transaction filter previously required navigating to `More → Views`. Added `txnSaveFilterInline` in `internal/screens/transactions_tiles.go` inside `FilterToolbar.PrimaryActions`, rendering `Save filter…` whenever page filters are active (opening the existing saved-views popover directly to its save form) and `Saved filters` whenever saved views exist.

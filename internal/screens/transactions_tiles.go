@@ -703,7 +703,13 @@ func txnToolbarControls(props txnToolbarRenderProps) ui.Node {
 			uistate.PersistTxFilter(cleared)
 		},
 		ClearAllLabel: clearAllLabel(len(props.Own.PageFilters())), RemoveLabel: uistate.T("transactions.removeFilter"),
-		PrimaryActions: []ui.Node{ui.CreateElement(txnToolbarMore, props)},
+		PrimaryActions: []ui.Node{
+			ui.CreateElement(txnSaveFilterInline, txnSaveFilterInlineProps{
+				HasFilters: len(props.Own.PageFilters()) > 0,
+				SavedCount: len(props.App.SavedTxnViews()),
+			}),
+			ui.CreateElement(txnToolbarMore, props),
+		},
 		Actions: []ui.Node{
 			Div(css.Class("txn-toolbar-context"), ui.CreateElement(txnDateScope, struct{}{}), ui.CreateElement(txnViewToggle, struct{}{})),
 		},
@@ -712,6 +718,41 @@ func txnToolbarControls(props txnToolbarRenderProps) ui.Node {
 
 // txnToolbarAdd is the one primary action that starts a new transaction. Its menu holds
 // the kinds it can start, so the label stays a plain "Add".
+type txnSaveFilterInlineProps struct {
+	HasFilters bool
+	SavedCount int
+}
+
+// txnSaveFilterInline surfaces Save filter… beside active filter chips and
+// Saved filters near the search bar, reusing the existing saved views popover (#124).
+func txnSaveFilterInline(props txnSaveFilterInlineProps) ui.Node {
+	openAtom := uistate.UseSavedViewsOpen()
+	formAtom := uistate.UseSaveViewFormOpen()
+	onSave := ui.UseEvent(Prevent(func() {
+		openAtom.Set(true)
+		formAtom.Set(true)
+	}))
+	onBrowse := ui.UseEvent(Prevent(func() {
+		formAtom.Set(false)
+		openAtom.Set(true)
+	}))
+	if !props.HasFilters && props.SavedCount == 0 {
+		return Fragment()
+	}
+	return Fragment(
+		If(props.HasFilters, Button(css.Class("btn btn-tool"), Type("button"),
+			Attr("data-testid", "txn-save-filter-inline"),
+			OnClick(onSave),
+			uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
+			Span(uistate.T("transactions.saveFilterInline")))),
+		If(props.SavedCount > 0, Button(css.Class("btn btn-tool"), Type("button"),
+			Attr("data-testid", "txn-saved-filters-inline"),
+			OnClick(onBrowse),
+			Span(uistate.T("transactions.savedFiltersInline")),
+			Span(css.Class("bud-filter-count"), strconv.Itoa(props.SavedCount)))),
+	)
+}
+
 func txnToolbarAdd(_ txnToolbarRenderProps) ui.Node {
 	transferOpenAtom := uistate.UseAcctTransferOpen()
 	importPanelAtom := uistate.UseImportPanelOpen()
