@@ -77,6 +77,26 @@ func TestFindReciprocalPrefersExactOverNearer(t *testing.T) {
 	}
 }
 
+func TestFindReciprocalRejectsUnrelatedSmallDebitAndPrefersExactOpposite(t *testing.T) {
+	payment := pairTxn("pay", "chk", -10000, 0)
+	unrelated := pairTxn("small", "sav", 1500, 0) // unrelated $15 entry on same day
+	if m, ok := FindReciprocal(payment, "sav", []domain.Transaction{payment, unrelated}); ok {
+		t.Fatalf("expected unrelated $15 entry to be rejected for $100 payment, got %+v", m)
+	}
+	exact := pairTxn("exact", "sav", 10000, 0)
+	m, ok := FindReciprocal(payment, "sav", []domain.Transaction{payment, unrelated, exact})
+	if !ok || m.Txn.ID != "exact" || !m.Exact {
+		t.Fatalf("match = %+v ok=%v, want exact $100 counterpart", m, ok)
+	}
+	if AmbiguousLeg(payment, "sav", []domain.Transaction{payment, unrelated, exact}) {
+		t.Fatal("single exact $100 counterpart alongside unrelated $15 must not be ambiguous")
+	}
+	secondExact := pairTxn("exact2", "sav", 10000, 0)
+	if !AmbiguousLeg(payment, "sav", []domain.Transaction{payment, exact, secondExact}) {
+		t.Fatal("two exact $100 counterparts on same date must be flagged as ambiguous")
+	}
+}
+
 // The preview has to state the size of the correction, because "this row will
 // stop counting" is not the same information as "$300 leaves your spending".
 func TestPreviewStatesWhatLeavesTheTotals(t *testing.T) {

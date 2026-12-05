@@ -46,6 +46,13 @@ import (
 // them without anyone having seen them, which is the exact thing "nothing is
 // pre-selected" exists to prevent. With the membership in the key the tick simply
 // falls off and has to be given again, which is the safe direction to fail.
+func transferReviewAccountName(accounts []domain.Account, id string) string {
+	if acc, ok := domain.AccountByID(accounts, id); ok && acc.Name != "" {
+		return acc.Name
+	}
+	return id
+}
+
 func transferReviewSelKey(b txnclassify.Batch) string {
 	key := b.CounterpartyID + "|" + b.Currency
 	for _, r := range b.Rows {
@@ -331,6 +338,7 @@ func transferReviewBatch(props transferReviewBatchProps) ui.Node {
 		isLiability = acc.Class == domain.ClassLiability
 	}
 
+	counterpartyName := transferReviewAccountName(props.Accounts, props.CounterpartyID)
 	rowNodes := MapKeyed(b.Rows, func(t domain.Transaction) any { return t.ID },
 		func(t domain.Transaction) ui.Node {
 			why := props.FailedIDs[t.ID]
@@ -339,10 +347,24 @@ func transferReviewBatch(props transferReviewBatchProps) ui.Node {
 			// reject a correct answer because a fact this app never records (which
 			// row on the far side is the partner) is unknown.
 			ambiguous := why == "" && props.CounterpartyID != "" &&
-				txnclassify.AmbiguousLeg(t, props.CounterpartyID, props.Peers)
+				txnclassify.AmbiguousLeg(t, props.CounterpartyID, props.Peers, props.Accounts...)
+			pairNote := ""
+			if why == "" && props.CounterpartyID != "" {
+				if match, ok := txnclassify.FindReciprocal(t, props.CounterpartyID, props.Peers, props.Accounts...); ok {
+					key := "txnreview.pairNear"
+					if match.Exact {
+						key = "txnreview.pairExact"
+					}
+					pairNote = uistate.T(key, counterpartyName, dateutil.FormatDate(match.Txn.Date), fmtMoney(match.Txn.Amount))
+				} else {
+					pairNote = uistate.T("txnreview.pairMissing", transferReviewAccountName(props.Accounts, t.AccountID), counterpartyName)
+				}
+			}
 			return Div(ClassStr("txnreview-row"+failedClass(why != "")), Attr("data-testid", "txnreview-row-"+t.ID),
 				Span(css.Class("txnreview-row-desc"), txnReviewRowLabel(t)),
 				Span(css.Class("txnreview-row-amt", tw.TextDim), fmtMoney(t.Amount)),
+				If(pairNote != "", Span(css.Class("txnreview-row-note", tw.TextFaint),
+					Attr("data-testid", "txnreview-rowpair-"+t.ID), pairNote)),
 				If(why != "", Span(css.Class("txnreview-row-err", tw.TextWarn),
 					Attr("data-testid", "txnreview-rowerr-"+t.ID), why)),
 				If(ambiguous, Span(css.Class("txnreview-row-note", tw.TextFaint),

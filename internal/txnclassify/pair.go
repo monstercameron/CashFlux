@@ -64,6 +64,7 @@ func FindReciprocal(t domain.Transaction, counterpartyID string, txns []domain.T
 	var best Match
 	var found bool
 	var bestGap time.Duration
+	var bestDiff uint64
 	for _, c := range txns {
 		if c.ID == t.ID || c.AccountID != counterpartyID {
 			continue
@@ -91,13 +92,60 @@ func FindReciprocal(t domain.Transaction, counterpartyID string, txns []domain.T
 			continue
 		}
 		exact := equalMagnitude(t.Amount, c.Amount)
+		if !exact && !plausibleNearMagnitude(t.Amount, c.Amount) {
+			continue
+		}
+		diff := magnitudeDiff(t.Amount, c.Amount)
 		// An exact match always beats a near one; between two of the same kind,
-		// the closer date wins, breaking ties by ID for determinism.
-		if !found || (exact && !best.Exact) || (exact == best.Exact && (gap < bestGap || (gap == bestGap && c.ID < best.Txn.ID))) {
-			best, bestGap, found = Match{Txn: c, Exact: exact}, gap, true
+		// closer amount wins (for near), then closer date, then ID for determinism.
+		better := !found ||
+			(exact && !best.Exact) ||
+			(exact == best.Exact && (diff < bestDiff || (diff == bestDiff && (gap < bestGap || (gap == bestGap && c.ID < best.Txn.ID)))))
+		if better {
+			best, bestGap, bestDiff, found = Match{Txn: c, Exact: exact}, gap, diff, true
 		}
 	}
 	return best, found
+}
+
+// plausibleNearMagnitude reports whether a non-exact candidate is close enough
+// in size to plausibly be the other leg of the same move (e.g. a wire or ATM
+// fee within 10% of the larger amount). Unrelated same-day amounts like $15 vs
+// $100 are rejected. Cross-currency legs are allowed here because exchange
+// rates are unknown without a rate table (and filtered upstream by Suggest).
+func plausibleNearMagnitude(a, b money.Money) bool {
+	if a.Currency != b.Currency {
+		return true
+	}
+	ma, mb := absMagnitude(a.Amount), absMagnitude(b.Amount)
+	larger := ma
+	if mb > larger {
+		larger = mb
+	}
+	if larger == 0 {
+		return false
+	}
+	diff := magnitudeDiff(a, b)
+	// Allow up to 10% difference for fees/rounding.
+	return diff*10 <= larger
+}
+
+func absMagnitude(v int64) uint64 {
+	if v < 0 {
+		return uint64(^v) + 1
+	}
+	return uint64(v)
+}
+
+func magnitudeDiff(a, b money.Money) uint64 {
+	if a.Currency != b.Currency {
+		return 0
+	}
+	ma, mb := absMagnitude(a.Amount), absMagnitude(b.Amount)
+	if ma >= mb {
+		return ma - mb
+	}
+	return mb - ma
 }
 
 // AmbiguousLeg reports whether the far side of t inside counterpartyID is
@@ -148,6 +196,9 @@ func AmbiguousLeg(t domain.Transaction, counterpartyID string, txns []domain.Tra
 		}
 		if equalMagnitude(t.Amount, c.Amount) {
 			exactCount++
+			continue
+		}
+		if !plausibleNearMagnitude(t.Amount, c.Amount) {
 			continue
 		}
 		switch {

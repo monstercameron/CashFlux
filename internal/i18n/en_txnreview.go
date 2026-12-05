@@ -48,6 +48,9 @@ var txnReviewKeys = Catalog{
 	"txnreview.summaryMixed": "%s will stop counting as income or spending across %s currencies — amounts are listed by account above.",
 	// An uncertain pairing is not a wrong classification, and says so.
 	"txnreview.ambiguousLeg": "More than one transaction in that account could match this one",
+	"txnreview.pairExact":    "Matches %s · %s · %s (exact)",
+	"txnreview.pairNear":     "Near match in %s · %s · %s",
+	"txnreview.pairMissing":  "%s → %s (no matching entry found)",
 	"txnreview.debtNote":     "%s will also count as paying down that balance.",
 	"txnreview.failures":     "%s can't take this and will be left alone; each one says why above.",
 	"txnreview.apply":        "Link transfers",
