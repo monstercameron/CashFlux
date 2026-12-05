@@ -566,7 +566,7 @@ func txnSearchAllDatesCount(allDates txnfilter.Criteria) int {
 	if m.valid && m.app == app && m.rev == rev && m.filter == allDates {
 		return m.count
 	}
-	count := len(txnfilter.ApplyWithLabels(app.Transactions(), allDates, txnLabelsForApp(app, nil, nil)))
+	count := txnfilter.CountWithLabels(app.Transactions(), allDates, txnLabelsForApp(app, nil, nil))
 	m.app, m.rev, m.filter, m.count, m.valid = app, rev, allDates, count, true
 	return count
 }

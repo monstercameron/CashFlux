@@ -1,3 +1,8 @@
+## 2026-12-05 — Optimize Transactions search, filter, sort, and widened-count hot paths
+
+- Added `txnfilter.CountWithLabels` (`internal/txnfilter/txnfilter.go` + `count_and_fold_test.go`) and switched `txnSearchAllDatesCount` (`internal/screens/txn_countline.go`) from `len(ApplyWithLabels(...))` to `CountWithLabels(...)`, eliminating the full slice copy and `O(M log M)` sort on `"Search all dates (N)"` (benchmarked over 3,295 rows: `0.187 ms/op`, `662 B/op`, `19 allocs/op`).
+- Replaced per-row `strings.ToLower` allocations in `matchesText` and `compare` with zero-allocation ASCII case-folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`, falling back to `strings.ToLower` for non-ASCII), precomputed `toExclusive` once in `compileCriteria` instead of two `time.Date` calls per row, and capped initial slice allocation on filtered/searched queries (`ApplyWithLabels`: `0.300 ms/op`, `231 KB/op`, `25 allocs/op`, down from `1.51 MB/op`).
+
 ## 2026-12-05 — Prepare v1.19.159 release
 
 - Bumped `internal/version/version.go` to `1.19.159` and tagged `v1.19.159` to trigger `release.yml` (GHCR `linux/amd64` server image + droplet deploy hook to `https://budget.earlcameron.com`) and `deploy-pages.yml`.

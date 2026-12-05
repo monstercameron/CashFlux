@@ -737,17 +737,36 @@ func Apply(txns []domain.Transaction, c Criteria) []domain.Transaction {
 }
 
 // ApplyWithLabels is Apply with id→name maps so category/account sort by the
-// names the user sees rather than opaque IDs.
+// CountWithLabels returns the number of transactions matching c without
+// allocating or sorting a result slice. Ideal for live count badges and
+// widened-scope ("Search all dates (N)") previews.
+func CountWithLabels(txns []domain.Transaction, c Criteria, labels Labels) int {
+	filter := compileCriteria(c, labels)
+	count := 0
+	for i := range txns {
+		if filter.matches(txns[i]) {
+			count++
+		}
+	}
+	return count
+}
+
+// ApplyWithLabels filters and sorts txns using human-readable labels so
+// text search and sort match the names the user sees rather than opaque IDs.
 func ApplyWithLabels(txns []domain.Transaction, c Criteria, labels Labels) []domain.Transaction {
 	filter := compileCriteria(c, labels)
 	c = filter.criteria
 
-	out := make([]domain.Transaction, 0, len(txns))
-	for _, t := range txns {
-		if !filter.matches(t) {
+	initCap := len(txns)
+	if initCap > 64 && (c.Text != "" || c.From != "" || c.To != "" || c.Account != "" || c.Accounts != "" || c.Category != "" || c.Categories != "") {
+		initCap = 64
+	}
+	out := make([]domain.Transaction, 0, initCap)
+	for i := range txns {
+		if !filter.matches(txns[i]) {
 			continue
 		}
-		out = append(out, t)
+		out = append(out, txns[i])
 	}
 
 	return sortSliceWithLabels(out, c, labels)
@@ -798,10 +817,11 @@ func ApplyWithLabelsChecked(txns []domain.Transaction, c Criteria, labels Labels
 type compiledCriteria struct {
 	criteria                            Criteria
 	labels                              Labels
-	text, tag                           string
+	text, tag, tagQuery                 string
+	textASCII, tagASCII                 bool
 	minMinor, maxMinor                  int64
 	hasMin, hasMax                      bool
-	from, to                            time.Time
+	from, to, toExclusive               time.Time
 	searchAmount                        int64
 	hasSearchAmount                     bool
 	accounts, categories, sources, tags criterionSet
@@ -838,6 +858,9 @@ func compileCriteria(c Criteria, labels Labels) compiledCriteria {
 		text:     strings.ToLower(strings.TrimSpace(c.Text)),
 		tag:      strings.ToLower(strings.TrimSpace(c.Tag)),
 	}
+	filter.tagQuery = strings.TrimPrefix(filter.text, "#")
+	filter.textASCII = isASCII(filter.text)
+	filter.tagASCII = isASCII(filter.tag)
 	filter.minMinor, filter.hasMin = parseAmountBound(c.AmountMin, labels.BaseCurrency)
 	filter.maxMinor, filter.hasMax = parseAmountBound(c.AmountMax, labels.BaseCurrency)
 	if filter.text != "" {
@@ -857,6 +880,8 @@ func compileCriteria(c Criteria, labels Labels) compiledCriteria {
 	}
 	if d, err := dateutil.ParseDate(strings.TrimSpace(c.To)); err == nil {
 		filter.to = d
+		u := d.UTC()
+		filter.toExclusive = time.Date(u.Year(), u.Month(), u.Day()+1, 0, 0, 0, 0, time.UTC)
 	}
 	return filter
 }
@@ -892,7 +917,7 @@ func (f compiledCriteria) matches(t domain.Transaction) bool {
 	if c.ScopeAny && !f.matchesScopeAny(t) {
 		return false
 	}
-	if !f.from.IsZero() && t.Date.Before(f.from) || !f.to.IsZero() && calendarDayAfter(t.Date, f.to) {
+	if !f.from.IsZero() && t.Date.Before(f.from) || !f.toExclusive.IsZero() && !t.Date.UTC().Before(f.toExclusive) {
 		return false
 	}
 	if c.Cleared == "yes" && !t.Cleared || c.Cleared == "no" && t.Cleared {
@@ -1074,15 +1099,15 @@ func compare(a, b domain.Transaction, key string, l Labels) int {
 			return 0
 		}
 	case "payee":
-		return strings.Compare(strings.ToLower(a.Desc), strings.ToLower(b.Desc))
+		return compareFoldASCII(a.Desc, b.Desc)
 	case "category":
-		return strings.Compare(strings.ToLower(l.category(a)), strings.ToLower(l.category(b)))
+		return compareFoldASCII(l.category(a), l.category(b))
 	case "account":
-		return strings.Compare(strings.ToLower(l.account(a)), strings.ToLower(l.account(b)))
+		return compareFoldASCII(l.account(a), l.account(b))
 	case "source":
 		// Order by the display label so the column reads sensibly; untagged rows
 		// ("—") sort after the named sources.
-		return strings.Compare(strings.ToLower(a.Source.Label()), strings.ToLower(b.Source.Label()))
+		return compareFoldASCII(a.Source.Label(), b.Source.Label())
 	default: // date
 		switch {
 		case a.Date.Before(b.Date):
@@ -1130,24 +1155,120 @@ func (f compiledCriteria) matchesText(t domain.Transaction) bool {
 			labels.OnConversionError(t, err)
 		}
 	}
-	if strings.Contains(strings.ToLower(t.Payee), q) {
+	if containsLower(t.Payee, q, f.textASCII) {
 		return true
 	}
-	if strings.Contains(strings.ToLower(t.Desc), q) {
+	if containsLower(t.Desc, q, f.textASCII) {
 		return true
 	}
 	if labels.Payee != nil {
-		if strings.Contains(strings.ToLower(labels.Payee(t.Payee)), q) {
+		if resolved := labels.Payee(t.Payee); resolved != t.Payee && containsLower(resolved, q, f.textASCII) {
 			return true
 		}
 	}
-	tagQuery := strings.TrimPrefix(q, "#")
+	tagQuery := f.tagQuery
 	for _, tag := range t.Tags {
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tag)), tagQuery) {
+		if hasPrefixLower(strings.TrimSpace(tag), tagQuery, f.textASCII) {
 			return true
 		}
 	}
 	return false
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func toLowerASCIIByte(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+// containsLower reports whether s contains already-lowercased needle q. When
+// qASCII is true it scans in-place with zero heap allocations.
+func containsLower(s, q string, qASCII bool) bool {
+	if len(q) == 0 {
+		return true
+	}
+	if len(s) < len(q) {
+		return false
+	}
+	if !qASCII {
+		return strings.Contains(strings.ToLower(s), q)
+	}
+	first := q[0]
+	limit := len(s) - len(q)
+	for i := 0; i <= limit; i++ {
+		if toLowerASCIIByte(s[i]) != first {
+			continue
+		}
+		match := true
+		for j := 1; j < len(q); j++ {
+			if toLowerASCIIByte(s[i+j]) != q[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+// hasPrefixLower reports whether s starts with already-lowercased prefix q.
+func hasPrefixLower(s, q string, qASCII bool) bool {
+	if len(q) == 0 {
+		return true
+	}
+	if len(s) < len(q) {
+		return false
+	}
+	if !qASCII {
+		return strings.HasPrefix(strings.ToLower(s), q)
+	}
+	for i := 0; i < len(q); i++ {
+		if toLowerASCIIByte(s[i]) != q[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// compareFoldASCII compares a and b case-insensitively without allocating for
+// ASCII strings, falling back to strings.ToLower if any non-ASCII byte appears.
+func compareFoldASCII(a, b string) int {
+	n := len(a)
+	if len(b) < n {
+		n = len(b)
+	}
+	for i := 0; i < n; i++ {
+		ca, cb := a[i], b[i]
+		if ca >= 0x80 || cb >= 0x80 {
+			return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+		}
+		la, lb := toLowerASCIIByte(ca), toLowerASCIIByte(cb)
+		if la < lb {
+			return -1
+		}
+		if la > lb {
+			return 1
+		}
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
 }
 
 // parseSearchAmount recognizes an unambiguous exact amount query in major units.
