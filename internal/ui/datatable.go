@@ -24,9 +24,11 @@ const AllPageSize = -1
 // click-to-sort header; Class is applied to the <th> (e.g. for right-alignment);
 // Head, when set, replaces the plain label (e.g. a select-all checkbox).
 type Column struct {
+	Key     string // optional stable key for user column resizing (e.g. "account")
 	Label   string
 	SortKey string
 	Class   string
+	WidthPx int // optional user-resized width in CSS px (0 = CSS default)
 	Head    ui.Node
 }
 
@@ -58,6 +60,11 @@ type DataTableProps struct {
 	// Sort state. Sort is the active SortKey; Dir is "asc" or "desc".
 	Sort, Dir string
 	OnSort    func(sortKey string)
+
+	// Optional column resize callbacks. When OnResize is non-nil, every Column
+	// with a non-empty Key renders a drag/keyboard resize handle on its right edge.
+	OnResize     func(colKey string, widthPx int)
+	OnResetWidth func(colKey string)
 
 	// SortSpinner makes the table manage a sort-in-progress indicator itself: clicking a
 	// sortable header shows a spinner on that column (and marks the table aria-busy)
@@ -148,7 +155,9 @@ func dataTable(props DataTableProps) ui.Node {
 	for _, c := range props.Columns {
 		headers = append(headers, ui.CreateElement(dtHeader, dtHeaderProps{
 			Col: c, Sort: props.Sort, Dir: props.Dir, OnSort: onSort,
-			Sorting: sortingKey != "" && sortingKey == c.SortKey,
+			Sorting:      sortingKey != "" && sortingKey == c.SortKey,
+			OnResize:     props.OnResize,
+			OnResetWidth: props.OnResetWidth,
 		}))
 	}
 	cls := "data-table"
@@ -291,10 +300,12 @@ func dtCaptionText(props DataTableProps, sortingKey string) string {
 }
 
 type dtHeaderProps struct {
-	Col       Column
-	Sort, Dir string
-	OnSort    func(string)
-	Sorting   bool // this column is being re-sorted — show a spinner, not the caret
+	Col          Column
+	Sort, Dir    string
+	OnSort       func(string)
+	Sorting      bool // this column is being re-sorted — show a spinner, not the caret
+	OnResize     func(colKey string, widthPx int)
+	OnResetWidth func(colKey string)
 }
 
 // dtHeader renders one column header — a plain <th> or a sortable header button.
@@ -312,11 +323,26 @@ func dtHeader(props dtHeaderProps) ui.Node {
 	if c.Class != "" {
 		args = append(args, ClassStr(c.Class))
 	}
+	if c.WidthPx > 0 {
+		args = append(args, Style(map[string]string{"width": strconv.Itoa(c.WidthPx) + "px"}))
+	}
+	var resizer ui.Node
+	if c.Key != "" && props.OnResize != nil {
+		resizer = ui.CreateElement(dtColResizer, dtColResizerProps{
+			ColKey:   c.Key,
+			Label:    c.Label,
+			OnResize: props.OnResize,
+			OnReset:  props.OnResetWidth,
+		})
+	}
 	if c.SortKey == "" {
 		if c.Head != nil {
 			args = append(args, c.Head)
 		} else {
 			args = append(args, c.Label)
+		}
+		if resizer != nil {
+			args = append(args, resizer)
 		}
 		return Th(args...)
 	}
@@ -340,6 +366,9 @@ func dtHeader(props dtHeaderProps) ui.Node {
 	// browser when the caret or spinner joins it, leaving the sorted column unnamed.
 	args = append(args, Attr("aria-sort", ariaSort),
 		Button(css.Class("th-sort"), Type("button"), onClick, Span(css.Class("th-label"), c.Label), caretIcon))
+	if resizer != nil {
+		args = append(args, resizer)
+	}
 	return Th(args...)
 }
 

@@ -1,3 +1,9 @@
+## 2026-12-05 — Add drag-and-keyboard resizable columns to Transactions table
+
+- Added pure clamped width model and JSON codec in `internal/txntable/colwidths.go` (+ `colwidths_test.go`) and persisted atom `uistate.UseTxnColWidths` (`internal/uistate/txn_colwidths.go`).
+- Added reusable `dtColResizer` (`internal/ui/datatable_resize.go`) and `Column.Key`/`Column.WidthPx` + `DataTableProps.OnResize`/`OnResetWidth` (`internal/ui/datatable.go`) supporting 60fps pointer dragging, double-click reset, and `ArrowLeft`/`ArrowRight`/`Home`/`Backspace` keyboard resizing.
+- Wired resizable columns across Date, Description, Category, Account, Member, Amount, Balance, and Source in `internal/screens/transactions_widget.go` with subtle hover/active accent handles in `internal/styles/rules_txnpolish.go`.
+
 ## 2026-12-05 — Fix Explain overage sheet width, Year planner overrun label, Adherence cadence, Calendar wrapping, and description min-width (#257-#261)
 
 - `#257`: Widened `.cf-overlay__surface--sheet:has([data-testid="budget-overage-explain-panel"])` to `min(520px, 94vw) !important` and kept `[data-testid="budget-overage-explain-panel"]` at `width: 100%; box-sizing: border-box` (`rules_budgetpolish.go`) so the outer sheet and inner content align inside the viewport.

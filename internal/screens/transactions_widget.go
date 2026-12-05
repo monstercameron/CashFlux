@@ -784,16 +784,20 @@ type txnTableBodyProps struct {
 }
 
 func txnTableColumns(props txnTableBodyProps) []uiw.Column {
+	return txnTableColumnsWithWidths(props, nil)
+}
+
+func txnTableColumnsWithWidths(props txnTableBodyProps, widths txntable.ColWidths) []uiw.Column {
 	cols := []uiw.Column{
 		{Head: ui.CreateElement(txnSelectAllHeader, txnSelectAllHeaderProps{Visible: props.Visible}), Class: "td-select"},
-		{Label: uistate.T("transactions.colDate"), SortKey: txnTableSortKey(props.Register, "date"), Class: "td-date"},
+		{Key: "date", WidthPx: widths["date"], Label: uistate.T("transactions.colDate"), SortKey: txnTableSortKey(props.Register, "date"), Class: "td-date"},
 	}
-	cols = append(cols, uiw.Column{Label: uistate.T("transactions.colDescription"), SortKey: txnTableSortKey(props.Register, "payee"), Class: "row-desc-col txn-col-description"})
+	cols = append(cols, uiw.Column{Key: "description", WidthPx: widths["description"], Label: uistate.T("transactions.colDescription"), SortKey: txnTableSortKey(props.Register, "payee"), Class: "row-desc-col txn-col-description"})
 	if props.Columns.Category {
-		cols = append(cols, uiw.Column{Label: uistate.T("transactions.colCategory"), SortKey: txnTableSortKey(props.Register, "category"), Class: "td-cat"})
+		cols = append(cols, uiw.Column{Key: "category", WidthPx: widths["category"], Label: uistate.T("transactions.colCategory"), SortKey: txnTableSortKey(props.Register, "category"), Class: "td-cat"})
 	}
 	if props.Columns.Account {
-		cols = append(cols, uiw.Column{Label: uistate.T("transactions.colAccount"), SortKey: txnTableSortKey(props.Register, "account"), Class: "td-acct txn-col-account"})
+		cols = append(cols, uiw.Column{Key: "account", WidthPx: widths["account"], Label: uistate.T("transactions.colAccount"), SortKey: txnTableSortKey(props.Register, "account"), Class: "td-acct txn-col-account"})
 	}
 	memberCount := props.MemberCount
 	if memberCount == 0 && props.App != nil {
@@ -801,27 +805,39 @@ func txnTableColumns(props txnTableBodyProps) []uiw.Column {
 	}
 	showUser := txnUserColumnVisible(props.Columns.User, props.Filter.Member, memberCount)
 	if showUser {
-		cols = append(cols, uiw.Column{Head: txnWhoHeader(), Class: "td-user txn-col-who"})
+		cols = append(cols, uiw.Column{Key: "member", WidthPx: widths["member"], Label: uistate.T("transactions.member"), Head: txnWhoHeader(), Class: "td-user txn-col-who"})
 	}
 	if props.Columns.Amount {
-		cols = append(cols, uiw.Column{Label: uistate.T("transactions.colAmount"), SortKey: txnTableSortKey(props.Register, "amount"), Class: "td-amount txn-col-amount"})
+		cols = append(cols, uiw.Column{Key: "amount", WidthPx: widths["amount"], Label: uistate.T("transactions.colAmount"), SortKey: txnTableSortKey(props.Register, "amount"), Class: "td-amount txn-col-amount"})
 	}
 	if props.ShowBalance {
-		cols = append(cols, uiw.Column{Label: uistate.T("transactions.colBalance"), Class: "td-amount"})
+		cols = append(cols, uiw.Column{Key: "balance", WidthPx: widths["balance"], Label: uistate.T("transactions.colBalance"), Class: "td-amount"})
 	}
 	if props.Columns.Source {
-		cols = append(cols, uiw.Column{Label: uistate.T("transactions.colSource"), SortKey: txnTableSortKey(props.Register, "source"), Class: "td-source"})
+		cols = append(cols, uiw.Column{Key: "source", WidthPx: widths["source"], Label: uistate.T("transactions.colSource"), SortKey: txnTableSortKey(props.Register, "source"), Class: "td-source"})
 	}
 	cols = append(cols, uiw.Column{Head: Span(css.Class(tw.SrOnly), uistate.T("transactions.colActions")), Class: "td-actions txn-col-actions"})
 	return cols
 }
 
 func txnTableBody(props txnTableBodyProps) ui.Node {
+	colWidthsAtom := uistate.UseTxnColWidths()
 	if len(props.App.Transactions()) == 0 {
 		return ui.CreateElement(EmptyStateCTA, emptyCTAProps{Message: uistate.T("transactions.empty"), CTALabel: uistate.T("transactions.addFirst"), AddTarget: "transaction", Icon: icon.Transactions, ImportLink: true})
 	}
-	cols := txnTableColumns(props)
+	cols := txnTableColumnsWithWidths(props, colWidthsAtom.Get())
+	onResize := func(colKey string, widthPx int) {
+		next := txntable.WithColWidth(colWidthsAtom.Get(), colKey, widthPx)
+		colWidthsAtom.Set(next)
+		uistate.PersistTxnColWidths(next)
+	}
+	onResetWidth := func(colKey string) {
+		next := txntable.WithoutColWidth(colWidthsAtom.Get(), colKey)
+		colWidthsAtom.Set(next)
+		uistate.PersistTxnColWidths(next)
+	}
 	dtp := uiw.DataTableProps{Class: "txn-table", StickyHead: true, Columns: cols, Sort: props.Filter.Sort, Dir: props.Filter.Dir, SortSpinner: true,
+		OnResize: onResize, OnResetWidth: onResetWidth,
 		Busy: props.SearchPending, BusyLabel: uistate.T("filters.searchPending"), Page: props.Page.Number, Total: props.Total,
 		PageSize: props.Page.Size, PageSizes: txnfilter.PageSizes, OnPage: props.OnPage, OnPageSize: props.OnPageSize, TopPager: false, AnchorID: "txn-ledger-anchor"}
 	if !props.Register {

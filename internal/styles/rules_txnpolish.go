@@ -697,6 +697,40 @@ func registerTxnPolish() {
 		flexWrap("wrap"),
 		maxWidth("100%"),
 	)
+	// Drag + keyboard resizable column handles on the Transactions table.
+	rule(".bento-ledger .txn-table th",
+		position("relative"),
+	)
+	rule(".dt-col-resizer",
+		position("absolute"),
+		top("0"),
+		right("-4px"),
+		width("9px"),
+		height("100%"),
+		cursor("col-resize"),
+		prop("touch-action", "none"),
+		zIndex("2"),
+	)
+	rule(".dt-col-resizer::after",
+		content(`""`),
+		position("absolute"),
+		top("22%"),
+		bottom("22%"),
+		left("4px"),
+		width("2px"),
+		borderRadius("var(--radius-pill)"),
+		background("transparent"),
+		transition("background-color var(--dur-fast) var(--ease-out)"),
+	)
+	rule(".bento-ledger .txn-table th:hover .dt-col-resizer::after",
+		background("var(--border-strong)"),
+	)
+	rule(".dt-col-resizer:hover::after, .dt-col-resizer:focus-visible::after, .bento-ledger .txn-table th.is-resizing .dt-col-resizer::after",
+		background("var(--accent)"),
+	)
+	rule(".dt-col-resizer:focus-visible",
+		outline("none"),
+	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".txn-hero, .txn-kpi-card, .bento-ledger .txn-table tbody tr",
 		transition("none"),
 	)
