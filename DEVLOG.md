@@ -37059,3 +37059,9 @@ Added `budgetview.SelectionsChanged` (`internal/budgetview/rollover_display.go`,
 ## 2026-12-04 — Expose active period and transaction save completion to assistive technology (#104)
 
 Added `data-active-period` and a polite `sr-only` `role="status"` live region (`txn-save-live`) to `txnTableFrame` (`internal/screens/transactions_widget.go`), added `aria-live="polite"` / `aria-atomic="true"` to per-row save indicators, and announced completed inline category saves with the final category name in `applyTxnManualCategory`.
+
+
+
+## 2026-12-04 — Add AI-free Explain overage side panel on Budgets (#119)
+
+Built `budgetview.BuildOverageBreakdown` (`internal/budgetview/overage_explain.go`, tested with the `$180 over / $70 under / $40 unbudgeted -> $150 net` scenario in `overage_explain_test.go`) and wired `budgetOverageExplainPanel` (`uiw.OverlaySheet`) with direct drill-down into filtered Transactions from `budgetHeroGlance` (`internal/screens/budgets_overage_explain.go`, `budgets_summary.go`, `budgets_tiles.go`).

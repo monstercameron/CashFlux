@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Added
+- Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
+
 ### Fixed
 - Fixed #104 (Active period and inline transaction category save completion not consistently exposed to assistive technology): exposed `data-active-period` and a polite `role="status"` / `aria-live="polite"` live region (`txn-save-live`) on the ledger table region (`internal/screens/transactions_widget.go`), added `aria-live="polite"` and `aria-atomic="true"` to per-row save status indicators, and announced completed inline category saves with the final category label.
 - Fixed #98 (Unclear pending/save state in budget category assignment and concatenated accessible names on category picker rows): added `budgetview.SelectionsChanged` (`internal/budgetview/rollover_display.go` + unit test `TestSelectionsChangedDetectsPendingCategoryEdits`), displayed an explicit `Unsaved changes — save to update this budget` indicator (`budgetcats-pending`) and renamed the primary action to `Save tracked categories` in `internal/screens/budgets_categories.go`, and added separated `aria-label` strings on `budgetCatRow` checkboxes so adjacent spans never concatenate without spacing.
