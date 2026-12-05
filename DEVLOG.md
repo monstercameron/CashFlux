@@ -1,3 +1,8 @@
+## 2026-12-04 — Fix Add Expense rollover, FX, and backdated budget preview (#152, #153, #154)
+
+- Added `budgetview.PreviewEntryBudgetImpact` using `budgeting.EvaluateViewBudget` (capturing rollover carry and boosts), `Rates.Convert` from the selected account's currency (or flagging missing FX rates), and the draft date's budget period (naming non-current periods).
+- Wired `QuickAddBudgetImpactWithContext` from `internal/app/quickadd.go` with `p.View.Currency` and `p.Draft.Date`.
+
 ## 2026-12-04 — Fix individual budget drill-down, immediate persist wake, Tools dialog focus, and single-month Spend report (#140, #148, #149, #157)
 
 - `#140`: Passed `status.Budget.OwnerID` into `filter.Member` on `drillFrom` for `ScopeIndividual` budgets.

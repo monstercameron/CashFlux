@@ -321,7 +321,7 @@ func quickAddCategory(p quickAddFieldsProps) uic.Node {
 	toggleNewCategory := uic.UseEvent(Prevent(func() { p.SetCategoryOpen(true) }))
 	catAssist := screens.SmartFieldAssist(uistate.LoadSmartSettings(), "qa-cat", p.View.CategorySuggestion, func() { setCategory(p.View.RuleCategoryID) })
 	learnedCatAssist := screens.SmartFieldAssist(uistate.LoadSmartSettings(), "qa-learned-cat", p.View.LearnedCategoryName, func() { setCategory(p.View.LearnedCategoryID) })
-	budgetImpact := screens.QuickAddBudgetImpact(p.App, p.Draft.CategoryID, p.View.ImpactMinor)
+	budgetImpact := screens.QuickAddBudgetImpactWithContext(p.App, p.Draft.CategoryID, p.View.ImpactMinor, p.View.Currency, p.Draft.Date)
 
 	return Div(css.Class("labeled-field", "txn-edit-category-field"),
 		Div(css.Class("txn-edit-category-label"), Span(css.Class("t-caption", tw.TextDim), uistate.T("quickAdd.category"))),

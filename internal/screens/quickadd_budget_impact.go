@@ -5,12 +5,13 @@
 package screens
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -37,6 +38,13 @@ import (
 // The caption is advisory only; the actual over-budget "cover" moment (TX14) is
 // posted by the save path, not here.
 func QuickAddBudgetImpact(app *appstate.App, categoryID string, amountMinor int64) uic.Node {
+	return QuickAddBudgetImpactWithContext(app, categoryID, amountMinor, "", "")
+}
+
+// QuickAddBudgetImpactWithContext renders the entry-time budget-impact caption
+// using the selected account currency (#153), the draft date's budget period
+// (#154), and effective rollover/adjusted budget availability (#152).
+func QuickAddBudgetImpactWithContext(app *appstate.App, categoryID string, amountMinor int64, accountCurrency, dateStr string) uic.Node {
 	if app == nil || categoryID == "" || amountMinor <= 0 {
 		return Fragment()
 	}
@@ -46,43 +54,30 @@ func QuickAddBudgetImpact(app *appstate.App, categoryID string, amountMinor int6
 	if base == "" {
 		base = "USD"
 	}
+	entryCur := accountCurrency
+	if entryCur == "" {
+		entryCur = base
+	}
+	entryDate := now
+	if parsed, err := dateutil.ParseDate(dateStr); err == nil && !parsed.IsZero() {
+		entryDate = parsed
+	}
 	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-	cats := app.Categories()
 	weekStart := uistate.LoadPrefs().WeekStartWeekday()
 
-	// Budget clause: find the budget that tracks this category (directly or via a
-	// parent-category rollup) for its current period, and compute what the pending
-	// entry would leave.
-	var (
-		haveBudget bool
-		budgetName string
-		leaveMinor int64
-		leaveCur   string
-		over       bool
-	)
-	for _, b := range app.Budgets() {
-		covers := categorytree.DescendantsOfAll(cats, b.TrackedCategoryIDs())
-		if !b.TracksCategory(categoryID) && !covers[categoryID] {
-			continue
-		}
-		bs, be := budgeting.PeriodRange(b.Period, now, weekStart)
-		st, err := budgeting.EvaluateRollup(b, budgetLedgerForApp(app), bs, be, rates, budgeting.DefaultNearThreshold, covers)
-		if err != nil {
-			continue
-		}
-		haveBudget = true
-		budgetName = b.Name
-		leaveCur = st.Remaining.Currency
-		if leaveCur == "" {
-			leaveCur = base
-		}
-		// The entry is charged in the budget's currency at parity here (Quick-Add
-		// records in the account currency; the caption is a live estimate, so a
-		// same-currency subtraction is the honest, cheap read).
-		leaveMinor = st.Remaining.Amount - amountMinor
-		over = leaveMinor < 0
-		break
-	}
+	impact := budgetview.PreviewEntryBudgetImpact(budgetview.EntryBudgetImpactInput{
+		Budgets:     app.Budgets(),
+		Categories:  app.Categories(),
+		Recurring:   app.Recurring(),
+		Ledger:      budgetLedgerForApp(app),
+		Rates:       rates,
+		Base:        base,
+		WeekStart:   weekStart,
+		CategoryID:  categoryID,
+		EntryAmount: money.New(amountMinor, entryCur),
+		EntryDate:   entryDate,
+		Now:         now,
+	})
 
 	// Safe-to-spend from the live engine surface (major-unit float → minor units),
 	// formatted like every other money figure (symbol + thousands grouping).
@@ -95,12 +90,23 @@ func QuickAddBudgetImpact(app *appstate.App, categoryID string, amountMinor int6
 
 	var line string
 	warn := false
-	if haveBudget {
-		if over {
-			line = uistate.T("txImpact.overBudget", budgetName, fmtMoney(money.New(absCents(leaveMinor), leaveCur)), stsText)
+	if impact.Found {
+		switch {
+		case impact.Unavailable:
+			line = fmt.Sprintf("Exchange rate unavailable to estimate %s (%s). %s", impact.BudgetName, impact.PeriodLabel, uistate.T("txImpact.safeOnly", stsText))
+		case impact.Over:
 			warn = true
-		} else {
-			line = uistate.T("txImpact.leaves", fmtMoney(money.New(leaveMinor, leaveCur)), budgetName, stsText)
+			if impact.IsCurrentPeriod {
+				line = uistate.T("txImpact.overBudget", impact.BudgetName, fmtMoney(money.New(absCents(impact.LeaveMinor), impact.Currency)), stsText)
+			} else {
+				line = fmt.Sprintf("Pushes %s %s over for %s. %s", impact.BudgetName, fmtMoney(money.New(absCents(impact.LeaveMinor), impact.Currency)), impact.PeriodLabel, uistate.T("txImpact.safeOnly", stsText))
+			}
+		default:
+			if impact.IsCurrentPeriod {
+				line = uistate.T("txImpact.leaves", fmtMoney(money.New(impact.LeaveMinor, impact.Currency)), impact.BudgetName, stsText)
+			} else {
+				line = fmt.Sprintf("Leaves %s in %s for %s. %s", fmtMoney(money.New(impact.LeaveMinor, impact.Currency)), impact.BudgetName, impact.PeriodLabel, uistate.T("txImpact.safeOnly", stsText))
+			}
 		}
 	} else {
 		line = uistate.T("txImpact.safeOnly", stsText)
