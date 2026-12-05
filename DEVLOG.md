@@ -37029,3 +37029,9 @@ The Assistant tool loop (`internal/screens/insights.go`) previously waited on `<
 ## 2026-12-04 — Surface running client version, build update status, and safe reload guard (#105)
 
 Added `buildinfo.StatusSummary` and `SummarizeStatus` in `internal/buildinfo/buildinfo.go` (tested in `buildinfo_test.go`), wired running version, build ID, update availability, `Check for updates`, and `Reload to update` into `Settings → Advanced → About CashFlux` (`internal/app/settings.go`), and added `requestSafeSWReload` (`internal/app/swupdate.go`) so both the top update banner and Settings confirm before reloading if a sync conflict or pending save is active.
+
+
+
+## 2026-12-04 — Surface missing local attachment files before backup and allow in-place restore (#106)
+
+Added `App.UnavailableArtifacts()` and `App.RestoreArtifactBytes(artifactID, raw)` in `internal/appstate/artifact_ops.go` (tested in `sqlite_recovery_test.go`) so missing attachment contents are detectable ahead of time and restorable in place without deleting the artifact record. Wired `settingsDataPane` (`internal/app/settings_section.go`) to display an attention pill and warning callout (`data-missing-attachments`) naming unavailable files and clarifying full vs recovery backup contents.

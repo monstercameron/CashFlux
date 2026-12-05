@@ -89,6 +89,24 @@ func TestSQLiteRecoveryPreservesRecordsAndReportsUnavailableFiles(t *testing.T) 
 	if _, err := a.ExportSQLite(); err == nil {
 		t.Fatal("recovery export changed the live store or its strict export policy")
 	}
+
+	// #106: UnavailableArtifacts surfaces missing files before backup, and
+	// RestoreArtifactBytes restores them in place without deleting the record.
+	unavail := a.UnavailableArtifacts()
+	if len(unavail) != 2 {
+		t.Fatalf("UnavailableArtifacts = %+v, want 2 missing attachments", unavail)
+	}
+	for _, m := range unavail {
+		if err := a.RestoreArtifactBytes(m.ID, []byte("restored PDF")); err != nil {
+			t.Fatalf("RestoreArtifactBytes(%s): %v", m.ID, err)
+		}
+	}
+	if after := a.UnavailableArtifacts(); len(after) != 0 {
+		t.Fatalf("after restore, UnavailableArtifacts = %+v, want 0", after)
+	}
+	if _, err := a.ExportSQLite(); err != nil {
+		t.Fatalf("full ExportSQLite after RestoreArtifactBytes failed: %v", err)
+	}
 }
 
 func TestSQLiteExportRecoversMissingFileWithoutChangingLiveStore(t *testing.T) {

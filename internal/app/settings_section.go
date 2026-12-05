@@ -991,12 +991,39 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 	}
 
 	var stats uic.Node
+	var missingFiles []appstate.RecoveryMissingFile
 	if a := appstate.Default; a != nil {
+		missingFiles = a.UnavailableArtifacts()
 		stats = ui.StatGrid([]ui.Stat{
 			{Label: uistate.T("cloud1.statAccounts"), Value: strconv.Itoa(len(a.Accounts()))},
 			{Label: uistate.T("cloud1.statTransactions"), Value: strconv.Itoa(len(a.Transactions()))},
 			{Label: uistate.T("cloud1.statBudgets"), Value: strconv.Itoa(len(a.Budgets()))},
 			{Label: uistate.T("cloud1.statFiles"), Value: strconv.Itoa(len(a.Artifacts()))},
+		})
+	}
+	var missingNotice uic.Node
+	var missingPill uic.Node
+	if len(missingFiles) > 0 {
+		pillKey := "data1.missingFilesMany"
+		pillArgs := []any{len(missingFiles)}
+		if len(missingFiles) == 1 {
+			pillKey = "data1.missingFilesOne"
+			pillArgs = nil
+		}
+		missingPill = ui.Pill(ui.PillProps{Label: uistate.T(pillKey, pillArgs...), Tone: ui.PillAttention, TestID: "data-missing-files-pill"})
+		names := make([]string, 0, len(missingFiles))
+		for _, m := range missingFiles {
+			name := m.Name
+			if name == "" {
+				name = m.ID
+			}
+			names = append(names, name)
+		}
+		missingNotice = ui.Callout(ui.CalloutProps{
+			Tone:   ui.CalloutWarn,
+			Title:  uistate.T("data1.missingFilesTitle"),
+			Body:   P(uistate.T("data1.missingFilesDesc", strings.Join(names, ", "))),
+			TestID: "data-missing-attachments",
 		})
 	}
 
@@ -1105,6 +1132,7 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 			Pills: []uic.Node{
 				ui.Pill(ui.PillProps{Label: lastBackupSummary(), Tone: backupPillTone, TestID: "last-backup"}),
 				healthPill,
+				missingPill,
 			},
 			Action: ui.ActionButton(ui.ActionButtonProps{
 				Label:   uistate.T("settings.backupAll"),
@@ -1114,6 +1142,7 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 			Footer: stats,
 			TestID: "data-status-card",
 		}),
+		missingNotice,
 		Div(css.Class("card-grid-2"),
 			exportImportCard,
 			remindersAndEmergencyCard,

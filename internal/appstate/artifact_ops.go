@@ -325,6 +325,59 @@ type RecoveryMissingFile struct {
 	Reason string `json:"reason"`
 }
 
+// UnavailableArtifacts reports every stored attachment whose local file bytes
+// cannot currently be read (for example after partial sync or cleared storage),
+// without mutating the store. Callers use this to warn users before a backup is
+// needed.
+func (a *App) UnavailableArtifacts() []RecoveryMissingFile {
+	ds, err := a.store.Snapshot()
+	if err != nil {
+		return nil
+	}
+	var missing []RecoveryMissingFile
+	for i := range ds.Artifacts {
+		if err := a.rehydrateArtifactBytes(ds.Artifacts[i : i+1]); err != nil {
+			missing = append(missing, RecoveryMissingFile{
+				ID:     ds.Artifacts[i].ID,
+				Name:   ds.Artifacts[i].Name,
+				Reason: err.Error(),
+			})
+		}
+	}
+	return missing
+}
+
+// RestoreArtifactBytes replaces the missing file bytes for an existing artifact
+// record in place, preserving its ID and links without requiring deletion first.
+func (a *App) RestoreArtifactBytes(artifactID string, raw []byte) error {
+	if len(raw) == 0 {
+		return fmt.Errorf("appstate: restored file is empty")
+	}
+	var art domain.Artifact
+	found := false
+	for _, candidate := range a.Artifacts() {
+		if candidate.ID == artifactID {
+			art = candidate
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("appstate: artifact %q not found", artifactID)
+	}
+	art.Bytes = append([]byte(nil), raw...)
+	art.Size = len(raw)
+	stored, err := a.StoreBlobForArtifact(art)
+	if err != nil {
+		return err
+	}
+	if err := a.PutArtifact(stored); err != nil {
+		return err
+	}
+	a.RefreshBlobUsage()
+	return nil
+}
+
 // ExportSQLiteRecovery saves the current workspace even if attachments are
 // unavailable. Missing-file metadata remains in the database and a manifest is
 // embedded in app state; callers must make the incomplete status clear.
