@@ -28,7 +28,17 @@ var coverAllKeys = Catalog{
 
 	// Coverage sources.
 	"coverAll.sourceSkip":      "Leave uncovered",
-	"coverAll.sourceNextMonth": "Next month's budget",
+	"coverAll.sourceNextMonth":          "Next month's budget",
+	"coverAll.sourceNextMonthWindow":    "Next month's budget (%s)",
+	"coverAll.sourceNextWeek":           "Next week's budget",
+	"coverAll.sourceNextWeekWindow":     "Next week's budget (%s)",
+	"coverAll.sourceNextQuarter":        "Next quarter's budget",
+	"coverAll.sourceNextQuarterWindow":  "Next quarter's budget (%s)",
+	"coverAll.sourceNextYear":           "Next year's budget",
+	"coverAll.sourceNextYearWindow":     "Next year's budget (%s)",
+	"coverAll.sourceNextPaycheck":       "Next paycheck's budget",
+	"coverAll.sourceNextPaycheckWindow": "Next paycheck's budget (%s)",
+	"coverAll.nextPeriodImpact":         "%s: %s → %s · %s: %s → %s",
 	// %s = source budget name, %s = amount still available in it this period.
 	"coverAll.sourceBudget":  "%s — %s left",
 	"coverAll.nextMonthHint": "Borrows from next month's same budget: this month goes up, next month goes down by the same amount.",

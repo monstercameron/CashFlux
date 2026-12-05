@@ -11,7 +11,7 @@ func init() {
 		"bv6g.monthclose.monthlyAmount":    "About %s a month",
 		"bv6g.monthclose.incomeLive":       "%s received so far of %s expected",
 		"bv6g.cover.sourceBudget":          "%s — %s left (%s a month)",
-		"bv6g.cover.nextMonthHint":         "For the selected next-month option, this period goes up and next period goes down by the same amount.",
+		"bv6g.cover.nextMonthHint":         "For each selected next-period option, this period's limit goes up and the following period's limit goes down by the same amount.",
 		"bv6g.cover.apply":                 "Cover %s",
 		"bv6g.raise.cap":                   "%s can spend %s this month (%s)",
 		"bv6g.raise.amountError":           "Enter an amount above $0.",

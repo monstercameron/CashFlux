@@ -20,11 +20,15 @@ const NextSource = "__next__"
 // Over is an evaluated overage and its viewed-period write boundaries.
 type Over struct {
 	ID, Name, Currency string
+	Period             domain.Period
 	Rollover           bool
+	Limit              money.Money
 	Shortfall          money.Money
 	Error              error
 	ThisStart          time.Time
+	ThisEnd            time.Time
 	NextStart          time.Time
+	NextEnd            time.Time
 }
 
 // Source is available donor room after committed bills, with monthly ranking room.
@@ -54,8 +58,9 @@ func Data(statuses []budgeting.Status, in budgeting.ViewInput, period budgeting.
 			if st.Remaining.IsNegative() {
 				shortfall, err = st.Remaining.NegChecked()
 			}
-			overs = append(overs, Over{ID: b.ID, Name: b.Name, Rollover: b.Rollover, Currency: b.Limit.Currency,
-				Shortfall: shortfall, Error: err, ThisStart: start, NextStart: end})
+			_, nextEnd := budgeting.PeriodRangeAnchored(b.Period, end, period.WeekStart, period.PayCycleAnchor)
+			overs = append(overs, Over{ID: b.ID, Name: b.Name, Period: b.Period, Rollover: b.Rollover, Currency: b.Limit.Currency,
+				Limit: b.Limit, Shortfall: shortfall, Error: err, ThisStart: start, ThisEnd: end, NextStart: end, NextEnd: nextEnd})
 		case st.State == budgeting.StateOK && st.Remaining.Amount > 0:
 			funds, err := budgeting.CoverSourceFunds(b, in)
 			if err != nil || !funds.CanGive() {

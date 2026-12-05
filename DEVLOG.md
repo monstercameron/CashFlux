@@ -36890,3 +36890,8 @@ In `internal/screens/budgets_list_rows.go`, searching for a budget name while a 
 ## 2026-12-04 — Give each Cover overages source selector a distinct accessible name (#127)
 
 Every row selector in `internal/screens/budgets_coverall.go` previously used `aria-label="Cover from"`, making multiple overage rows indistinguishable to assistive technology. Added `coverAll.sourceFor` (`"Cover %s from"`) in `internal/i18n/en_coverall.go` and wired `aria-label` + `aria-describedby="cover-all-over-<id>"` onto each row's `<select>`.
+
+
+## 2026-12-04 — Show cadence-accurate next-period label and before/after preview in Cover overages (#126)
+
+`coverAllRow` previously labeled the `__next__` option `"Next month's budget"` even for quarterly, weekly, or yearly budgets and omitted the dates and before/after limits of the two affected periods. Extended `coverplan.Over` with `Period`, `Limit`, `ThisEnd`, and `NextEnd`, added pure formatting helpers `PeriodWindowLabel`, `NextPeriodOptionText`, and `NextPeriodImpactText` in `internal/coverplan/period_labels.go` (tested across weekly, monthly, quarterly Q4→Q1 year crossing, and yearly cadences), updated `internal/i18n/en_coverall.go` and `en_bv6g.go`, and rendered the per-row before/after period preview in `internal/screens/budgets_coverall.go`.
