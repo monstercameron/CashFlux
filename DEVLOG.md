@@ -36850,3 +36850,8 @@ Clicking `Transactions → Add → Expense (money out)` opened `QuickAddHost` wh
 ## 2026-12-04 — Unclamp mobile budget toolbar header height (#109)
 
 At 320–390px viewports, `.bento-budgets .budlist-head` carried `max-height: 96px` (`internal/styles/rules_br3head.go`), which clamped the header box while its stacked search bar and two-row mobile `.budgets-tb` action grid overflowed downward across the health filter pills (`Needs attention`, `Over budget`, `On track`), causing `budgets-density` to intercept taps. Replaced `max-height: 96px` with `height: auto; max-height: none` and updated `TestBR3HeadBudgetTypeScaleAndControls`.
+
+
+## 2026-12-04 — Align mobile ledger headers and rows in one table (#110)
+
+In `internal/styles/rules_uxt3.go`, `.bento-ledger .txn-table` / `tbody` / `thead tr` were restored to `display: table` / `table-row-group` / `table-row` only inside `@media (min-width: 641px) and (max-width: 1180px)`, while `thead`, `thead th`, `tbody tr.row`, and `tbody tr.row > td` were forced to table roles at `@media (max-width: 1180px)`. On phones (`<= 640px`), that left `table` and `tbody` as `display: block` while `thead` and `tr.row` were table parts, causing the browser to synthesize two separate anonymous tables with mismatched column x-coordinates. Unified the table display rules under `@media (max-width: 1180px)` and added `overflow-x: auto` on `.txn-table-card` with `min-width: 580px` on `.txn-table` at `<= 640px`.

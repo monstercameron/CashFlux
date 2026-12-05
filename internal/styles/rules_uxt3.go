@@ -33,26 +33,32 @@ func registerRulesUXT3() {
 		tableLayout("fixed"),
 		width("100%"),
 	)
-	// Rows and header have to belong to ONE table, or each lays out its own columns
-	// and the amounts land past the pane's edge. The narrow-pane card regime makes
-	// the table, its body, rows and full-width cells blocks, so each is restored
-	// here. Phones keep their stacked layout.
-	ruleMedia("(min-width: 641px) and (max-width: 1180px)", ".bento-ledger .txn-table",
+	// Rows and header must belong to ONE table at every narrow viewport including
+	// phones (#110), or the browser creates separate anonymous tables for thead
+	// and tbody and columns drift apart horizontally.
+	ruleMedia("(max-width: 1180px)", ".bento-ledger .txn-table",
 		display("table"),
 	)
-	ruleMedia("(min-width: 641px) and (max-width: 1180px)", ".bento-ledger .txn-table tbody",
+	ruleMedia("(max-width: 1180px)", ".bento-ledger .txn-table tbody",
 		display("table-row-group"),
 	)
-	ruleMedia("(min-width: 641px) and (max-width: 1180px)", ".bento-ledger .txn-table thead tr",
+	ruleMedia("(max-width: 1180px)", ".bento-ledger .txn-table thead tr",
 		display("table-row"),
 	)
-	ruleMedia("(min-width: 641px) and (max-width: 1180px)", ".bento-ledger .txn-table tbody tr.row > td",
+	ruleMedia("(max-width: 1180px)", ".bento-ledger .txn-table tbody tr.row > td",
 		width("auto"),
 	)
 	// The merchant name is what the row is for: the category column gives up some
 	// width and the account beside the name takes no more than it needs.
-	ruleMedia("(min-width: 641px) and (max-width: 1180px)", ".bento-ledger .txn-table thead th.td-cat",
+	ruleMedia("(max-width: 1180px)", ".bento-ledger .txn-table thead th.td-cat",
 		width("128px"),
+	)
+	ruleMedia("(max-width: 640px)", ".bento-ledger .txn-table-card",
+		overflowX("auto"),
+		maxWidth("100%"),
+	)
+	ruleMedia("(max-width: 640px)", ".bento-ledger .txn-table",
+		minWidth("580px"),
 	)
 	ruleMedia("(min-width: 641px) and (max-width: 1180px)", ".bento-ledger .txn-ledger-row .txn-desc-mainline > .txn-desc-account",
 		flex("0 1 auto"),
