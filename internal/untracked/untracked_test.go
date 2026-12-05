@@ -429,3 +429,19 @@ func TestUntrackedCalculationsReportOverflow(t *testing.T) {
 		})
 	}
 }
+
+
+func TestScanSkipsExcludedTransactions(t *testing.T) {
+	cats := []domain.Category{{ID: "c1", Name: "Repairs"}, {ID: "c2", Name: "Adjustments"}}
+	txns := []domain.Transaction{
+		{ID: "t1", CategoryID: "c1", Amount: money.New(-5000, "USD"), Date: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)},
+		{ID: "t2", CategoryID: "c2", Amount: money.New(-99900, "USD"), Date: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC), ExcludeFromReports: true},
+	}
+	cands, err := Scan(txns, cats, nil, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), currency.Rates{Base: "USD"}, "USD", 1, nil)
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if len(cands) != 1 || cands[0].CategoryID != "c1" {
+		t.Fatalf("Scan returned %+v, want only c1 (excluding ExcludeFromReports)", cands)
+	}
+}

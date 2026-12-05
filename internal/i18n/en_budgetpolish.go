@@ -20,6 +20,10 @@ var budgetPolishKeys = Catalog{
 	"budgets.searchShowInAll":       "Show “%s” in all budgets",
 	"budgets.reviewUncategorized":   "Review uncategorized",
 	"budgets.uncategorizedLabel":    "Uncategorized",
+	"track.scopeSelectedPeriod":     "Selected period (%s)",
+	"track.scopeLast12Months":       "Last 12 months (%s–%s)",
+	"track.introPeriod":             "Untracked spending in %s (%s–%s). Suggested limits use recent 3-month median spending when available, or this period's spend.",
+	"track.introYearRange":          "Untracked spending over the last %d months (%s–%s). Only categories active in %s are preselected.",
 
 	// Cross-category tag tracking on a budget.
 	"budgets.tagsTracking":    "Also tracking tags:",

@@ -85,7 +85,7 @@ func Scan(txns []domain.Transaction, cats []domain.Category, budgets []domain.Bu
 	spent := map[string]int64{}
 	last := map[string]time.Time{}
 	for _, t := range txns {
-		if !t.IsExpense() || t.CategoryID == "" || tracked[t.CategoryID] {
+		if !t.CountsInReports() || !t.IsExpense() || t.CategoryID == "" || tracked[t.CategoryID] {
 			continue
 		}
 		if !dateutil.InRange(t.Date, from, to) {

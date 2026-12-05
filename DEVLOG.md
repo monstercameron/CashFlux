@@ -36915,3 +36915,8 @@ Every row selector in `internal/screens/budgets_coverall.go` previously used `ar
 ## 2026-12-04 — Include untracked spending in Budgets monthly headline with tracked/unbudgeted breakdown (#93)
 
 The Budgets hero previously showed only tracked budget spending, causing `Spent so far` and `Over budget` to understate actual period spending whenever unbudgeted or uncategorized expenses existed. Extended `budgetview.SummarySpending` with `UnbudgetedAmount` (via `budgeting.ComputeUnbudgeted`), added `BuildHeroSummaryWithUnbudgeted` in `internal/budgetview/hero_model.go` (reconciling `Spent = TrackedSpent + UnbudgetedSpent`, `Remaining = Plan - Spent`, and uncapped `UsedPct`), wired `SummaryUnbudgeted` through `budgets.go`/`budgets_summary.go`/`budgets_tiles.go`, and displayed `"%d%% of plan · %s tracked + %s unbudgeted"` in `budgetHeroGlance` when unbudgeted spending is non-zero.
+
+
+## 2026-12-04 — Scope Track untracked spending to selected period and skip excluded adjustments (#96)
+
+`untracked.Scan` (`internal/untracked/untracked.go`) omitted `t.CountsInReports()`, allowing excluded reconciliation adjustments to inflate suggested budgets, and `trackUntrackedForm` (`internal/screens/budgets_trackuntracked.go`) always scanned 12 months and preselected every historical category. Added `!t.CountsInReports()` to `untracked.Scan`, added `ScanUntrackedInPeriod` and `ResolveTrackRowsForPeriod` in `internal/budgetview/track.go`, added a `Selected period` (default) / `Last 12 months` scope toggle with explicit date ranges and suggestion basis copy, and added unit tests in `internal/untracked/untracked_test.go` and `internal/budgetview/track_test.go`.

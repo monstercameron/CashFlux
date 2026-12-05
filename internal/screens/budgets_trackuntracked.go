@@ -102,8 +102,11 @@ func trackUntrackedForm(_ trackUntrackedFormProps) ui.Node {
 	activeMemberID := uistate.UseActiveMember().Get()
 	vw := uistate.UsePeriod().Get()
 	pr := uistate.UsePrefs().Get()
+	scanScope := ui.UseState("period")
 
 	closeSheet := ui.UseEvent(Prevent(func() { openAtom.Set(false) }))
+	usePeriodScope := ui.UseEvent(Prevent(func() { scanScope.Set("period") }))
+	useYearScope := ui.UseEvent(Prevent(func() { scanScope.Set("year") }))
 	var applyFn func()
 	closeOnClick := OnClick(closeSheet)
 
@@ -121,13 +124,20 @@ func trackUntrackedForm(_ trackUntrackedFormProps) ui.Node {
 	wStart, wEnd := vw.Range()
 	from := budgetview.TrackScanRange(wEnd)
 	payAnchor := budgetview.ParsePayAnchor(pr.PayCycleAnchor)
+	isYearScope := scanScope.Get() == "year"
 	scan := ui.UseMemo(func() trackScanMemo {
 		if app == nil {
 			return trackScanMemo{}
 		}
-		candidates, err := budgetview.ScanUntracked(app.Transactions(), budgetLedgerForApp(app), app.Categories(), app.Budgets(), wStart, wEnd, rates, base, pr.WeekStartWeekday(), payAnchor)
+		var candidates []untracked.Candidate
+		var err error
+		if isYearScope {
+			candidates, err = budgetview.ScanUntracked(app.Transactions(), budgetLedgerForApp(app), app.Categories(), app.Budgets(), wStart, wEnd, rates, base, pr.WeekStartWeekday(), payAnchor)
+		} else {
+			candidates, err = budgetview.ScanUntrackedInPeriod(app.Transactions(), budgetLedgerForApp(app), app.Categories(), app.Budgets(), wStart, wEnd, rates, base, pr.WeekStartWeekday(), payAnchor)
+		}
 		return trackScanMemo{Candidates: candidates, Err: err}
-	}, app, appRevision, dataRevision, from.Unix(), wStart.Unix(), wEnd.Unix(), base, pr.WeekStartWeekday(), payAnchor.Format("2006-01-02"))
+	}, app, appRevision, dataRevision, isYearScope, from.Unix(), wStart.Unix(), wEnd.Unix(), base, pr.WeekStartWeekday(), payAnchor.Format("2006-01-02"))
 	if app == nil {
 		return Fragment()
 	}
@@ -141,15 +151,33 @@ func trackUntrackedForm(_ trackUntrackedFormProps) ui.Node {
 			P(css.Class("budget-sub is-error"), Attr("role", "status"), uistate.T("track.scanFailed")),
 			Div(css.Class("modal-foot"), Button(css.Class("btn"), Type("button"), closeOnClick, uistate.T("action.close"))))
 	}
+	endLabel := wEnd.AddDate(0, 0, -1).Format("Jan 2, 2006")
+	periodCls, yearCls := "seg-btn is-on", "seg-btn"
+	if isYearScope {
+		periodCls, yearCls = "seg-btn", "seg-btn is-on"
+	}
+	scopeToggle := Div(css.Class("seg"), Attr("data-testid", "track-scope-toggle"),
+		Button(ClassStr(periodCls), Type("button"), Attr("data-testid", "track-scope-period"),
+			Attr("aria-pressed", ariaBool(!isYearScope)), OnClick(usePeriodScope),
+			uistate.T("track.scopeSelectedPeriod", vw.Label())),
+		Button(ClassStr(yearCls), Type("button"), Attr("data-testid", "track-scope-year"),
+			Attr("aria-pressed", ariaBool(isYearScope)), OnClick(useYearScope),
+			uistate.T("track.scopeLast12Months", from.Format("Jan 2006"), endLabel)),
+	)
+	introText := uistate.T("track.introPeriod", vw.Label(), wStart.Format("Jan 2, 2006"), endLabel)
+	if isYearScope {
+		introText = uistate.T("track.introYearRange", trackScanMonths, from.Format("Jan 2, 2006"), endLabel, vw.Label())
+	}
 	cands := scan.Candidates
 	if len(cands) == 0 {
 		return Div(css.Class("track-sheet"),
+			scopeToggle,
 			P(css.Class("budget-sub"), Attr("data-testid", "track-empty"), uistate.T("track.empty")),
 			Div(css.Class("modal-foot"),
 				Button(css.Class("btn"), Type("button"), closeOnClick, uistate.T("action.close"))))
 	}
 
-	rows := budgetview.ResolveTrackRows(cands, parseTrackRows(rowsAtom.Get()))
+	rows := budgetview.ResolveTrackRowsForPeriod(cands, parseTrackRows(rowsAtom.Get()), wStart)
 	dests := budgetview.VisibleDestinations(app.Budgets(), activeMemberID)
 	preview, err := budgetview.PreviewTrack(rows, v.BannerIncome, v.RolledOver, v.TotalLimit, v.SavingsAssigned, v.Statuses, dests, v.CatName)
 	if err != nil {
@@ -163,6 +191,7 @@ func trackUntrackedForm(_ trackUntrackedFormProps) ui.Node {
 
 	return ui.CreateElement(trackUntrackedContent, trackUntrackedContentProps{
 		Rows: rows, Dests: dests, CatNames: v.CatName, Preview: preview, Base: base, Method: v.Method,
+		ScopeToggle: scopeToggle, IntroText: introText,
 		Close: func() { openAtom.Set(false) }, Apply: applyFn,
 		Change: func(catID string, next trackRow) { rowsAtom.Set(putTrackRow(rowsAtom.Get(), catID, next)) },
 	})
@@ -176,6 +205,8 @@ type trackUntrackedContentProps struct {
 	Preview      budgetview.TrackPreview
 	Base         string
 	Method       budgeting.Methodology
+	ScopeToggle  ui.Node
+	IntroText    string
 	Close, Apply func()
 }
 
@@ -194,7 +225,7 @@ func trackUntrackedContent(props trackUntrackedContentProps) ui.Node {
 	}
 
 	body := renderTrackUntrackedRows(props.Rows, base, props.Dests, props.CatNames, props.Change)
-	return renderTrackUntrackedSheet(body, effect, base, toAssign, riskNote, closeOnClick, applyOnClick)
+	return renderTrackUntrackedSheetWithScope(props.ScopeToggle, props.IntroText, body, effect, base, toAssign, riskNote, closeOnClick, applyOnClick)
 }
 
 func trackUntrackedCalculationFailure(closeOnClick any) ui.Node {
@@ -215,8 +246,13 @@ func renderTrackUntrackedRows(rows []trackRow, base string, dests []domain.Budge
 }
 
 func renderTrackUntrackedSheet(body []ui.Node, effect untracked.Effect, base string, toAssign, riskNote ui.Node, closeOnClick, applyOnClick any) ui.Node {
+	return renderTrackUntrackedSheetWithScope(Fragment(), uistate.T("track.intro", trackScanMonths), body, effect, base, toAssign, riskNote, closeOnClick, applyOnClick)
+}
+
+func renderTrackUntrackedSheetWithScope(scopeToggle ui.Node, introText string, body []ui.Node, effect untracked.Effect, base string, toAssign, riskNote ui.Node, closeOnClick, applyOnClick any) ui.Node {
 	return Div(css.Class("track-sheet"),
-		P(css.Class("budget-sub"), uistate.T("track.intro", trackScanMonths)),
+		scopeToggle,
+		P(css.Class("budget-sub"), Attr("data-testid", "track-intro"), introText),
 		Div(css.Class("track-rows"), Attr("data-testid", "track-rows"), body),
 		Div(css.Class("modal-foot track-foot"),
 			Div(css.Class("track-foot-read"),

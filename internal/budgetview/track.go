@@ -75,9 +75,17 @@ func PutTrackRow(encoded, catID string, r TrackRow) string {
 
 // ResolveTrackRows applies edits only to candidates still in the scan.
 func ResolveTrackRows(cands []untracked.Candidate, edits map[string]TrackRow) []TrackRow {
+	return ResolveTrackRowsForPeriod(cands, edits, time.Time{})
+}
+
+// ResolveTrackRowsForPeriod preselects only categories active on or after
+// periodStart (when non-zero), so historical 12-month categories outside the
+// selected month are never preselected by default (#96).
+func ResolveTrackRowsForPeriod(cands []untracked.Candidate, edits map[string]TrackRow, periodStart time.Time) []TrackRow {
 	rows := make([]TrackRow, 0, len(cands))
 	for _, c := range cands {
-		r := TrackRow{Cand: c, Include: true, Amount: c.SuggestMinor, Raise: true}
+		include := periodStart.IsZero() || !c.LastSeen.Before(periodStart)
+		r := TrackRow{Cand: c, Include: include, Amount: c.SuggestMinor, Raise: true}
 		if e, ok := edits[c.CategoryID]; ok {
 			r.Include, r.Amount, r.BudgetID, r.Raise = e.Include, e.Amount, e.BudgetID, e.Raise
 		}
@@ -253,6 +261,20 @@ func TrackScanRange(end time.Time) time.Time { return dateutil.AddMonths(end, -T
 
 // ParsePayAnchor decodes the optional ISO date, treating malformed input as unset.
 func ParsePayAnchor(raw string) time.Time { t, _ := dateutil.ParseDate(raw); return t }
+
+// ScanUntrackedInPeriod scans only the viewed period [start, end) (#96).
+func ScanUntrackedInPeriod(txns []domain.Transaction, ledger budgeting.NettedLedger, cats []domain.Category, budgets []domain.Budget, start, end time.Time, rates currency.Rates, base string, week time.Weekday, payAnchor time.Time) ([]untracked.Candidate, error) {
+	hint := func(catID string) (int64, domain.Period, bool) {
+		covers := categorytree.DescendantsOfAll(cats, []string{catID})
+		b := domain.Budget{ID: "suggestion:" + catID, CategoryID: catID, Period: domain.PeriodMonthly, Limit: money.Zero(rates.Base)}
+		rec, err := budgeting.RecommendBudgetLimitWithContext(b, covers, ledger.Transactions(), start, 3, money.Zero(rates.Base), rates, week, payAnchor)
+		if err == nil && rec.HasEvidence && rec.Median > 0 {
+			return rec.Median, domain.PeriodMonthly, true
+		}
+		return 0, "", false
+	}
+	return untracked.Scan(txns, cats, budgets, start, end, rates, base, 1, hint)
+}
 
 // ScanUntracked projects the existing historical-median hint into the scanner.
 func ScanUntracked(txns []domain.Transaction, ledger budgeting.NettedLedger, cats []domain.Category, budgets []domain.Budget, start, end time.Time, rates currency.Rates, base string, week time.Weekday, payAnchor time.Time) ([]untracked.Candidate, error) {
