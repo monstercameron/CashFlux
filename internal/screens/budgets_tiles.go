@@ -166,6 +166,8 @@ func budgetSummaryWidget(props budgetSummaryProps) ui.Node {
 			budgetHeroEyebrow(heroModel),
 			statusLine,
 			budgetHeroGlance(heroModel, v.Base, spendingKnown),
+			ui.CreateElement(budgetOverageExplainPanel, budgetOverageExplainProps{View: v}),
+			ui.CreateElement(budgetPlanNextMonthDialog, budgetPlanNextMonthProps{View: v}),
 			details,
 		),
 		summaryPool.rangeHint,

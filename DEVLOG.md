@@ -37065,3 +37065,9 @@ Added `data-active-period` and a polite `sr-only` `role="status"` live region (`
 ## 2026-12-04 — Add AI-free Explain overage side panel on Budgets (#119)
 
 Built `budgetview.BuildOverageBreakdown` (`internal/budgetview/overage_explain.go`, tested with the `$180 over / $70 under / $40 unbudgeted -> $150 net` scenario in `overage_explain_test.go`) and wired `budgetOverageExplainPanel` (`uiw.OverlaySheet`) with direct drill-down into filtered Transactions from `budgetHeroGlance` (`internal/screens/budgets_overage_explain.go`, `budgets_summary.go`, `budgets_tiles.go`).
+
+
+
+## 2026-12-04 — Add Plan next month ceiling planner with locked allocations (#118)
+
+Built `budgetview.NextMonthPlan` (`internal/budgetview/plan_next_month.go`, tested with the `$4,900 actual / $4,300 proposed / $4,000 ceiling / $1,600 locked` scenario in `plan_next_month_test.go`) and `budgetPlanNextMonthDialog` (`internal/screens/budgets_plan_next_month.go`), wired into `budgets_summary.go` and `budgets_tiles.go` alongside the `#119` Explain overage trigger.

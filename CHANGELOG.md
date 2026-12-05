@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Added #118 (`Plan next month` under a fixed ceiling with locked allocations): added `budgetview.NextMonthPlan`, `NextMonthSummary`, `SetProposed`, `ToggleLock`, `FitUnlockedToCeiling`, and `ApplyToBudgets` (`internal/budgetview/plan_next_month.go` + unit test `TestNextMonthPlanCeilingAndLocks`), and wired `budgetPlanNextMonthDialog` (`internal/screens/budgets_plan_next_month.go`) with independent vs-last-actual and vs-ceiling comparisons, lockable rows, proportional unlocked scaling, and destination-month `LimitHistory` updates alongside the `Explain overage` trigger in `budgets_summary.go` and `budgets_tiles.go`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Fixed
