@@ -64,18 +64,21 @@ func wireKeyboardShortcuts() {
 			toggleCommandPalette()
 			return nil
 		}
+		// Single-character printable shortcuts must not fire when focus is on
+		// unrelated navigation chrome such as sidebar links or topbar buttons (#248).
+		outsideMain := isOutsideMainContent(doc)
 		// The review surface owns plain keys while it is open (C507): j/k move,
 		// space picks, Enter confirms, s snoozes, d dismisses, 1/b switch mode.
 		// Checked after the editable guard below would be too late — but the guard
 		// is repeated inside, so typing is still never hijacked.
 		if !evBool(e, "metaKey") && !evBool(e, "ctrlKey") && !evBool(e, "altKey") &&
-			!isEditableTarget(doc) && screens.HandleReviewKey(key) {
+			!isEditableTarget(doc) && !outsideMain && screens.HandleReviewKey(key) {
 			e.Call("preventDefault")
 			return nil
 		}
 		// #120: single-character Budgets shortcuts ("/" filter, "[" prev month, "]" next month).
 		if !evBool(e, "metaKey") && !evBool(e, "ctrlKey") && !evBool(e, "altKey") &&
-			!isEditableTarget(doc) && screens.HandleBudgetsKey(key) {
+			!isEditableTarget(doc) && !outsideMain && screens.HandleBudgetsKey(key) {
 			e.Call("preventDefault")
 			return nil
 		}
@@ -94,8 +97,8 @@ func wireKeyboardShortcuts() {
 			}
 			return nil
 		}
-		// "?" toggles the keyboard cheat sheet.
-		if key == "?" {
+		// "?" toggles the keyboard cheat sheet when focus is in the main workspace (#248).
+		if key == "?" && !outsideMain {
 			e.Call("preventDefault")
 			toggleHelpOverlay()
 			return nil
@@ -219,6 +222,20 @@ func isEditableTarget(doc js.Value) bool {
 		return true
 	}
 	return false
+}
+
+// isOutsideMainContent reports whether focus is currently inside navigation
+// chrome (sidebar rail, nav links, or topbar) rather than the active page or
+// a modal dialog, so unmodified printable shortcuts do not hijack navigation (#248).
+func isOutsideMainContent(doc js.Value) bool {
+	el := doc.Get("activeElement")
+	if el.IsNull() || el.IsUndefined() || el.Get("closest").Type() != js.TypeFunction {
+		return false
+	}
+	if el.Call("closest", "[role='dialog'], [aria-modal='true']").Truthy() {
+		return false
+	}
+	return el.Call("closest", "aside.rail, aside, nav, .topbar").Truthy()
 }
 
 const helpOverlayID = "cf-help-overlay"

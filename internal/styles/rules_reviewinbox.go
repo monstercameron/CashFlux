@@ -83,8 +83,8 @@ func registerReviewInboxSurface() {
 		whiteSpace("nowrap"),
 	)
 	rule(".rvw-reason.is-uncat",
-		color("#d98c00"),
-		background("color-mix(in srgb, #d98c00 15%, transparent)"),
+		color("var(--warn)"),
+		background("color-mix(in srgb, var(--warn) 15%, transparent)"),
 	)
 	rule(".rvw-reason.is-flagged",
 		color("var(--accent)"),

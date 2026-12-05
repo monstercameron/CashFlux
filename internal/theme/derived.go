@@ -112,10 +112,10 @@ func (t Theme) derivedVars() map[string]string {
 		m["--muted"] = t.TextDim
 		m["--hover"] = mixHex(t.bgElev(), t.Text, 0.05)
 		// On a light background a larger mix washes the faint tone toward the bg
-		// (~2.8:1 on white — AA fail for sub-labels/legends). Mix only 0.15 toward the
-		// (light) background so faint text stays legible (~5.1:1) while still reading
-		// fainter than --text-dim.
-		m["--text-faint"] = mixHex(t.TextDim, t.BgBase, 0.15)
+		// (~2.8:1 on white — AA fail for sub-labels/legends, and 0.15 landed at
+		// 4.49:1 on #f1f1f2 sidebar surfaces, #251). Mix only 0.06 toward the
+		// light background so faint text clears 4.5:1 AA with margin (>5.6:1).
+		m["--text-faint"] = mixHex(t.TextDim, t.BgBase, 0.06)
 	}
 	return m
 }

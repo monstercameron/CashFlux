@@ -187,14 +187,20 @@ func registerTxnAudit() {
 	// editor is positioned against the control, so the control is the anchor.
 	rule(".txn-scopebar",
 		display("flex"),
+		flexWrap("wrap"),
 		alignItems("center"),
 		gap("var(--space-2)"),
+		maxWidth("100%"),
+		minWidth("0"),
 	)
 	rule(".txn-period-control",
 		display("flex"),
+		flexWrap("wrap"),
 		alignItems("center"),
 		position("relative"),
 		gap("var(--space-2)"),
+		maxWidth("100%"),
+		minWidth("0"),
 	)
 	// The period select takes the toolbar button's tokens, so it sits at the same height and
 	// weight as the buttons beside it. Scoped to beat the generic select rule.

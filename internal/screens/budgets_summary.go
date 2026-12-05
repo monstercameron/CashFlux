@@ -662,6 +662,7 @@ func budgetSummaryStatus(p budgetSummaryStatusProps) ui.Node {
 		statusCopy += " · " + budgetExclusionsLabel(p.excluded)
 	}
 	fillPct := budgetHeadlinePercent(spent, plan)
+	meterValueText := budgetMeterValueText(spent, plan, p.v.Base)
 	statusLine := uiw.PageHeadline(uiw.PageHeadlineProps{
 		Live:   true,
 		State:  statusState,
@@ -675,6 +676,7 @@ func budgetSummaryStatus(p budgetSummaryStatusProps) ui.Node {
 		Meter: If(spendingComplete, uiw.MeterBar(uiw.MeterBarProps{
 			Value:         float64(fillPct),
 			Label:         uistate.T("budgets.headlineMeterLabel"),
+			ValueText:     meterValueText,
 			Tone:          "bg-accent",
 			TestID:        "budgets-status-meter",
 			PaceMarker:    float64(budgetPeriodElapsedPct(p.vw, budgetNow())),
@@ -691,6 +693,36 @@ func budgetSummaryStatus(p budgetSummaryStatusProps) ui.Node {
 	})
 
 	return Fragment(statusLine, budgetSummaryDiagnosticLines(p.issues))
+}
+
+// budgetMeterValueText formats an uncapped, screen-reader-friendly ratio and
+// overage/remaining summary for aria-valuetext (#253) so meters that visually
+// cap at 100% still announce true over-plan ratios like 140% or 240%.
+func budgetMeterValueText(spent, plan int64, cur string) string {
+	if plan <= 0 {
+		return fmt.Sprintf("%s spent", fmtMoney(money.New(spent, cur)))
+	}
+	pct := int((spent*100 + plan/2) / plan)
+	if spent > plan {
+		return fmt.Sprintf("%d%% of plan (%s of %s, %s over)",
+			pct,
+			fmtMoney(money.New(spent, cur)),
+			fmtMoney(money.New(plan, cur)),
+			fmtMoney(money.New(spent-plan, cur)),
+		)
+	}
+	if spent == plan {
+		return fmt.Sprintf("100%% of plan (%s of %s)",
+			fmtMoney(money.New(spent, cur)),
+			fmtMoney(money.New(plan, cur)),
+		)
+	}
+	return fmt.Sprintf("%d%% of plan (%s of %s, %s left)",
+		pct,
+		fmtMoney(money.New(spent, cur)),
+		fmtMoney(money.New(plan, cur)),
+		fmtMoney(money.New(plan-spent, cur)),
+	)
 }
 
 // budgetHeroEyebrow renders the top eyebrow and verdict pill for the Budgets Status Hero.

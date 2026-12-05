@@ -602,6 +602,20 @@ func registerTxnPolish() {
 		marginLeft("0"),
 		width("100%"),
 	)
+	// Reflow transaction date/period & filter controls cleanly at 320px (400% zoom, issue 252).
+	ruleMedia("(max-width: 480px)", ".bento-ledger .txn-toolbar-card, .bento-ledger .filter-toolbar, .bento-ledger .filter-toolbar-primary",
+		maxWidth("100%"),
+		minWidth("0"),
+	)
+	ruleMedia("(max-width: 480px)", ".bento-ledger .txn-scopebar",
+		width("100%"),
+		gap("var(--space-1)"),
+	)
+	ruleMedia("(max-width: 480px)", ".bento-ledger .txn-scopebar select.txn-period-select.field",
+		minWidth("0"),
+		maxWidth("100%"),
+		flex("1 1 110px"),
+	)
 	// Keep desktop filter panel compact & internally scrollable so the ledger
 	// remains visible below without a second search (issue 240).
 	rule(".filter-inline-panel .filter-inline-body",

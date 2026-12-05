@@ -166,6 +166,7 @@ func budgetRowFigures(p budgetRowCardProps) ui.Node {
 			Class:     "budget-card-loader",
 			FillClass: p.fillClass,
 			Label:     uistate.T("budgets.progressLabel") + " — " + p.title,
+			ValueText: budgetMeterValueText(p.s.Spent.Amount, p.limit.Amount, p.limit.Currency),
 			Extra: []ui.Node{
 				If(!p.lastMonthMode && p.props.HasCommitted && p.props.Committed.CommittedPct > 0,
 					Div(css.Class("bar-committed"), Attr("data-testid", "budget-committed-seg-"+p.s.Budget.ID),

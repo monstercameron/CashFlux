@@ -23,6 +23,10 @@ type MeterBarProps struct {
 	// Label is the accessible name (aria-label) describing what is measured
 	// (e.g. "Savings rate"). Required for screen-reader clarity.
 	Label string
+	// ValueText is the human-readable aria-valuetext for assistive technology
+	// (e.g. "140% of monthly plan, $1,421.67 over", #253) when the clamped fill
+	// percentage alone would hide overage.
+	ValueText string
 	// Tone is the fill color token ("bg-up","bg-warn","bg-down","bg-dim","bg-fg","bg-accent");
 	// default "bg-up". "bg-accent" tracks the theme accent. Shared with ProgressBar's vocab.
 	Tone string
@@ -48,6 +52,7 @@ func MeterBar(props MeterBarProps) uic.Node {
 		Max:           props.Max,
 		Role:          "meter",
 		Label:         props.Label,
+		ValueText:     props.ValueText,
 		Tone:          props.Tone,
 		Class:         props.Class,
 		PaceMarker:    props.PaceMarker,
@@ -60,6 +65,7 @@ type barSpec struct {
 	Value, Min, Max float64
 	Role            string // "meter" or "progressbar"
 	Label           string
+	ValueText       string
 	Tone            string
 	Class           string
 	FillClass       string
@@ -105,6 +111,9 @@ func renderBar(spec barSpec) uic.Node {
 			Attr("aria-valuemax", fmt.Sprintf("%g", max)),
 			Attr("aria-valuenow", fmt.Sprintf("%g", v)),
 		)
+		if spec.ValueText != "" {
+			children = append(children, Attr("aria-valuetext", spec.ValueText))
+		}
 	}
 	if spec.Label != "" {
 		children = append(children, Attr("aria-label", spec.Label))

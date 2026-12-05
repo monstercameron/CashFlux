@@ -320,6 +320,7 @@ func budgetRowCompact(props budgetRowCompactProps) ui.Node {
 			Class:     "budget-crow-bar",
 			FillClass: fillClass,
 			Label:     uistate.T("budgets.progressLabel") + " — " + title,
+			ValueText: budgetMeterValueText(s.Spent.Amount, displayLimit.Amount, displayLimit.Currency),
 			Extra: []ui.Node{
 				If(!lastMonthMode && s.PeriodStatus != budgeting.PeriodEnded && props.PaceMarkerPct > 0,
 					Div(css.Class("bar-pace-tick"), Attr("data-testid", "budget-pace-tick-"+s.Budget.ID), Attr("aria-hidden", "true"),

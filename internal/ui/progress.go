@@ -15,6 +15,7 @@ type ProgressBarProps struct {
 	Class     string     // extra track spacing token ("mt-1.5","mt-2") or custom class
 	FillClass string     // optional custom fill class override (e.g. "bar-fill over")
 	Label     string     // optional accessible name (aria-label)
+	ValueText string     // optional human-readable aria-valuetext (#253)
 	TestID    string     // optional data-testid
 	Extra     []uic.Node // optional overlay markers (e.g. pace tick, committed segment)
 }
@@ -29,6 +30,7 @@ func ProgressBar(props ProgressBarProps) uic.Node {
 		Max:       100,
 		Role:      "progressbar",
 		Label:     props.Label,
+		ValueText: props.ValueText,
 		Tone:      props.Tone,
 		Class:     props.Class,
 		FillClass: props.FillClass,
