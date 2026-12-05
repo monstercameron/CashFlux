@@ -135,13 +135,16 @@ func txnCountLineComponent(props txnCountLineProps) ui.Node {
 		Unconverted:  props.Unconverted,
 	}, 0)
 	categoryFiltered := txntoolbar.CategoryFiltered(filter)
+	if categoryFiltered || filter.Uncategorized {
+		categories = filterBreakdownToActiveCategories(categories, filter)
+	}
 	spentSub := uistate.T("txnRedesign.kpiSpentHint")
 	if props.FullSpent.Amount > 0 && props.FullSpent.Amount != spent.Amount {
 		spentSub = uistate.T("txnRedesign.kpiSpentSplitFull", fmtMoney(txnCountWithCurrency(props.FullSpent, base)))
 	}
 	figures := []ui.Node{txnCountFigure("spent", uistate.T("tc3w13.spent"), fmtMoney(spent), spentSub, true, filter.Flow == "out", true, onSpent)}
 	if !categoryFiltered && !filter.Uncategorized {
-		netSub := txnHeroNetSubtitle(hero)
+		netSub := txnHeroNetSubtitle(hero, filter.Flow)
 		figures = append(figures,
 			txnCountFigure("income", uistate.T("tc3w13.income"), fmtMoney(income), uistate.T("txnRedesign.kpiIncomeHint"), false, filter.Flow == "in", true, onIncome),
 			txnCountFigure("net", uistate.T("tc3w13.net"), signedTxnMoney(net), netSub, net.Amount < 0, false, false, ui.Handler{}),
@@ -221,7 +224,15 @@ func txnCountRoot(announce bool, sentence string, content ui.Node) ui.Node {
 		content)
 }
 
-func txnHeroNetSubtitle(hero txnview.HeroSummary) string {
+func txnHeroNetSubtitle(hero txnview.HeroSummary, flow string) string {
+	// Never claim "100% of income kept" when the ledger is filtered to income-only
+	// or spending-only rows (#160).
+	if flow == "in" {
+		return "Filtered subtotal (income only)"
+	}
+	if flow == "out" {
+		return "Filtered subtotal (spending only)"
+	}
 	if hero.HasSavingsRate {
 		if hero.SavingsRatePct >= 0 {
 			return uistate.T("txnRedesign.kpiSavingsRate", hero.SavingsRatePct)
@@ -229,6 +240,43 @@ func txnHeroNetSubtitle(hero txnview.HeroSummary) string {
 		return uistate.T("txnRedesign.kpiOverIncome")
 	}
 	return uistate.T("txnRedesign.kpiNetNeutral")
+}
+
+// filterBreakdownToActiveCategories narrows the Spending by category breakdown
+// to match the active category/uncategorized filter so the chart reconciles to
+// the filtered Spent total (#158).
+func filterBreakdownToActiveCategories(all []txnCategoryTotal, filter uistate.TxFilter) []txnCategoryTotal {
+	want := make(map[string]bool)
+	if filter.Uncategorized {
+		want[""] = true
+	}
+	if c := strings.TrimSpace(filter.Category); c != "" {
+		want[c] = true
+	}
+	if list := strings.TrimSpace(filter.Categories); list != "" {
+		for _, part := range strings.Split(list, ",") {
+			if c := strings.TrimSpace(part); c != "" {
+				want[c] = true
+			}
+		}
+	}
+	if len(want) == 0 {
+		return all
+	}
+	var kept []txnCategoryTotal
+	var sum int64
+	for _, cat := range all {
+		if want[cat.ID] {
+			kept = append(kept, cat)
+			sum += cat.Minor
+		}
+	}
+	if sum > 0 {
+		for i := range kept {
+			kept[i].Share = float64(kept[i].Minor) / float64(sum) * 100
+		}
+	}
+	return kept
 }
 
 func txnCountFigure(kind, label, amount, sub string, negative, pressed, interactive bool, onClick ui.Handler) ui.Node {

@@ -1,3 +1,9 @@
+## 2026-12-04 — Fix filter listbox ARIA, filtered category chart scope, and Income-only subtitle (#134, #158, #160)
+
+- `#134`: Emitted `aria-selected` (without `aria-pressed`) on `role="option"` filter pills and moved the `Show all` disclosure button outside `role="listbox"`.
+- `#158`: Filtered `txnCategoryBreakdown` categories to match active `Category`/`Categories`/`Uncategorized` filters and recomputed shares so the chart reconciles to the filtered Spent total.
+- `#160`: Guarded `txnHeroNetSubtitle` on `filter.Flow` so `Income only` and `Spending only` subtotals never claim `100% of income kept`.
+
 ## 2026-12-04 — Fix saved views aliases/FX/rolling periods, JPY alerts, excluded rows, spending direction, and midnight rollover (#130, #135, #136, #141, #150, #155)
 
 - `#130` & `#150`: Added `savedtxnview.SummaryWithOptions` using `txnfilter.ApplyWithLabelsChecked` (merchant aliases + FX conversion) and returning `ReportableTotal` + `ExcludedCount`, wired in `internal/screens/savedviews.go`.

@@ -228,13 +228,16 @@ func FilterPill(props filterPillProps) ui.Node {
 		cls = "filter-pill on"
 		pressed = "true"
 	}
-	args := []any{css.Class(cls), Type("button"), Attr("aria-pressed", pressed), OnClick(onClick), props.Label}
+	args := []any{css.Class(cls), Type("button"), OnClick(onClick), props.Label}
 	if props.Option {
 		selected := "false"
 		if props.Selected {
 			selected = "true"
 		}
+		// role="option" uses aria-selected only; aria-pressed is disallowed on option roles (#134).
 		args = append(args, Attr("role", "option"), Attr("aria-selected", selected))
+	} else {
+		args = append(args, Attr("aria-pressed", pressed))
 	}
 	return Button(args...)
 }
@@ -295,13 +298,13 @@ func filterSearchGroup(props filterGroupProps) ui.Node {
 			Placeholder(uistate.T("transactions.filterSearchPlaceholder", searchNoun)),
 			uiw.FieldValue(query.Get()), OnInput(onQuery)),
 		Div(css.Class("filter-pills", "filter-search-options"), Attr("id", listboxID),
-			Attr("role", "listbox"), Attr("aria-multiselectable", "true"), items,
-			If(len(filtered) > filterGroupCollapseThreshold, ui.CreateElement(filterGroupDisclosure, filterGroupDisclosureProps{
-				Field: props.Field, Open: expanded.Get(),
-				Label: filterGroupDisclosureLabel(len(filtered), expanded.Get()), Toggle: onExpand,
-			})),
-			If(len(visible) == 0, Span(css.Class("filter-search-empty"), uistate.T("transactions.filterSearchEmpty"))),
+			Attr("role", "listbox"), Attr("aria-multiselectable", "true"), Attr("aria-label", props.Label), items,
 		),
+		If(len(filtered) > filterGroupCollapseThreshold, ui.CreateElement(filterGroupDisclosure, filterGroupDisclosureProps{
+			Field: props.Field, Open: expanded.Get(),
+			Label: filterGroupDisclosureLabel(len(filtered), expanded.Get()), Toggle: onExpand,
+		})),
+		If(len(visible) == 0, Span(css.Class("filter-search-empty"), uistate.T("transactions.filterSearchEmpty"))),
 	)
 }
 
