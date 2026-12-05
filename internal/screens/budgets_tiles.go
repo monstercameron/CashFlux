@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reportrange"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -1370,9 +1371,12 @@ func budgetListWidget(props budgetListProps) ui.Node {
 	attention := uistate.UseBudgetAttention()
 	glance := uistate.UseBudgetGlance()
 	compact := uistate.UseBudgetDensitySeeded(len(view.Statuses) > 6).Get() == uistate.BudgetDensityCompact
-	viewTransactions := func(scope budgeting.Scope, from, to string) {
+	viewTransactions := func(scope budgeting.Scope, from, to, ownerID string) {
 		filter := budgetScopeFilter(scope)
 		filter.From, filter.To = from, to
+		if ownerID != "" {
+			filter.Member = ownerID
+		}
 		filter = filter.Normalize()
 		txFilter.Set(filter)
 		uistate.PersistTxFilter(filter)
@@ -1380,12 +1384,16 @@ func budgetListWidget(props budgetListProps) ui.Node {
 	}
 	drillFrom := func(status budgeting.Status, scope budgeting.Scope, from, to string) {
 		applied := budgetScopeFilter(scope)
+		ownerID := ""
+		if status.Budget.Scope == domain.ScopeIndividual && status.Budget.OwnerID != "" {
+			ownerID = status.Budget.OwnerID
+		}
 		uistate.SetBudgetDrill(uistate.BudgetDrill{
 			BudgetID: status.Budget.ID, Name: budgetTitle(status.Budget.Name, view.CatName[status.Budget.CategoryID]),
 			Spent: fmtMoney(status.Spent), Descendants: scope.HasDescendants(status.Budget), Tags: len(scope.Tags) > 0,
 			Scope: uistate.BudgetDrillScope{Category: applied.Category, Categories: applied.Categories, Tags: applied.Tags},
 		})
-		viewTransactions(scope, from, to)
+		viewTransactions(scope, from, to, ownerID)
 	}
 	var body ui.Node
 	switch {
@@ -1553,11 +1561,26 @@ func sortBudgetStatuses(sts []budgeting.Status, key string, categories map[strin
 // sections are not in the DOM when the browser processes one — the report waits
 // for its own target now, so the link works.
 func spendReportLink() ui.Node {
-	// A quiet text link, not a tool button. It navigates off the page and changes
-	// nothing; wearing the same bordered button shape as the controls that DO edit
-	// your budgets made four different affordances read as one kind of thing.
+	return ui.CreateElement(spendReportLinkComp, struct{}{})
+}
+
+func spendReportLinkComp(_ struct{}) ui.Node {
+	vw := uistate.UsePeriod().Get()
+	nav := router.UseNavigate()
+	onClick := ui.UseEvent(Prevent(func() {
+		start, _ := vw.Range()
+		monthKey := start.Format("2006-01")
+		uistate.SaveReportRange(reportrange.Settings{
+			Preset:      reportrange.PresetCustom,
+			Compare:     reportrange.ComparePriorPeriod,
+			CustomStart: monthKey,
+			CustomEnd:   monthKey,
+		})
+		nav.Navigate(uistate.RoutePath("/reports") + "#rpta-04")
+	}))
 	return A(css.Class("budget-meta-link", tw.InlineFlex, tw.ItemsCenter, tw.Gap15),
 		Href(uistate.RoutePath("/reports")+"#rpta-04"),
+		OnClick(onClick),
 		Attr("data-testid", "budgets-see-spend"), Attr("aria-label", uistate.T("budgets.seeSpend")+" — "+uistate.T("budgets.seeSpendTitle")), Title(uistate.T("budgets.seeSpendTitle")),
 		Span(uistate.T("budgets.seeSpend")))
 }

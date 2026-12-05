@@ -409,6 +409,21 @@ func flipPanelRestoreTarget(opener interop.Value) interop.Value {
 			}
 		}
 	}
+	// When a dialog was opened from a transient menu item (e.g. Budgets → Tools
+	// menu, #149), the menu closes and removes the item before the dialog shuts.
+	// Return focus to an explicit data-return-focus target or the surviving menu
+	// trigger so keyboard focus never drops onto document.body.
+	if ret := domValue(opener, "getAttribute", "data-return-focus").String(); ret != "" {
+		if match := domNode(ret); match.Truthy() {
+			return match
+		}
+		if match := domValue(domDocument(), "querySelector", `[data-testid="`+ret+`"]`); match.Truthy() {
+			return match
+		}
+	}
+	if trigger := domValue(domDocument(), "querySelector", `main button[aria-haspopup="menu"], button[aria-haspopup="menu"]`); trigger.Truthy() {
+		return trigger
+	}
 	return opener
 }
 

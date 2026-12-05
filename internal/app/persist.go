@@ -429,8 +429,19 @@ const dataRevisionTick = 300 * time.Millisecond
 // policy — leading edge then trailing edge — and carries the reasoning.
 func watchDataRevision(save func()) {
 	w := revisionWatcher{seen: uistate.CurrentDataRevision()}
+	notify := uistate.DataRevisionNotify()
 	for {
-		time.Sleep(dataRevisionTick)
+		timer := time.NewTimer(dataRevisionTick)
+		select {
+		case <-notify:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		case <-timer.C:
+		}
 		if w.tick(uistate.CurrentDataRevision()) {
 			save()
 		}

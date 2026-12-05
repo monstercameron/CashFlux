@@ -1,3 +1,10 @@
+## 2026-12-04 — Fix individual budget drill-down, immediate persist wake, Tools dialog focus, and single-month Spend report (#140, #148, #149, #157)
+
+- `#140`: Passed `status.Budget.OwnerID` into `filter.Member` on `drillFrom` for `ScopeIndividual` budgets.
+- `#148`: Wired `uistate.DataRevisionNotify()` into `watchDataRevision` so every `BumpDataRevision()` wakes persistence immediately rather than sleeping 300 ms.
+- `#149`: Updated `flipPanelRestoreTarget` to fall back to `data-return-focus` or the surviving `[aria-haspopup="menu"]` trigger when a menu-item opener unmounts.
+- `#157`: Updated `spendReportLink` to save the viewed month (`PresetCustom` + `ComparePriorPeriod`) via `uistate.SaveReportRange` before navigating to `/reports#rpta-04`.
+
 ## 2026-12-04 — Fix Auto-budget preview, active-period future-dated spend, and Annual Grid double-counting (#143, #144, #147)
 
 - `#143`: Filtered out individual member budgets before building `allTracked` in `AutoBudgetImpactWithRates` so adding a household budget on an individually tracked category previews the exact increase.

@@ -104,6 +104,15 @@ func CurrentDataRevision() int {
 	return 0
 }
 
+var dataRevNotify = make(chan struct{}, 1)
+
+// DataRevisionNotify returns a channel signaled whenever BumpDataRevision runs,
+// allowing the persistence watcher to flush mutations immediately instead of
+// waiting for a polling interval (#148).
+func DataRevisionNotify() <-chan struct{} {
+	return dataRevNotify
+}
+
 // BumpDataRevision increments the shared data-revision atom from outside a render
 // — for global callbacks such as undo/redo or post-decrypt hydration that replace
 // the dataset without being inside a component. It is a no-op until at least one
@@ -112,5 +121,9 @@ func CurrentDataRevision() int {
 func BumpDataRevision() {
 	if dataRevCaptured {
 		capturedDataRev.Update(func(n int) int { return n + 1 })
+	}
+	select {
+	case dataRevNotify <- struct{}{}:
+	default:
 	}
 }
