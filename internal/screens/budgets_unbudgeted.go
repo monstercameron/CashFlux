@@ -16,11 +16,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
+	"github.com/monstercameron/GoWebComponents/v8/router"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
@@ -86,8 +88,10 @@ func unbudgetedStrip(props unbudgetedStripProps) ui.Node {
 			return unbudgetedStripData{Err: err}
 		}
 		candidates := make([]unbudgetedCat, 0, len(computed.Categories))
+		var uncategorized money.Money
 		for _, candidate := range computed.Categories {
 			if candidate.CategoryID == "" {
+				uncategorized = candidate.Amount
 				continue
 			}
 			candidates = append(candidates, candidate)
@@ -119,7 +123,7 @@ func unbudgetedStrip(props unbudgetedStripProps) ui.Node {
 				Others:     hasMemberBudgetForCategory(budgets, cats, c.CategoryID),
 			})
 		}
-		return unbudgetedStripData{Total: total, Chips: chips}
+		return unbudgetedStripData{Total: total, Chips: chips, Uncategorized: uncategorized}
 	}, dataRevision, appRevision, ms.Unix(), me.Unix(), props.Base, userPrefs.WeekStartWeekday(), userPrefs.PayCycleAnchor)
 	if app == nil {
 		return Fragment()
@@ -128,7 +132,7 @@ func unbudgetedStrip(props unbudgetedStripProps) ui.Node {
 		slog.Error("calculate unbudgeted spending", "error", data.Err)
 		return P(css.Class("form-err"), Attr("role", "status"), uistate.T("budgets.incomplete"))
 	}
-	if len(data.Chips) == 0 {
+	if len(data.Chips) == 0 && data.Uncategorized.Amount <= 0 {
 		return Fragment()
 	}
 	totalCands := data.Total
@@ -136,6 +140,14 @@ func unbudgetedStrip(props unbudgetedStripProps) ui.Node {
 	chips := MapKeyed(data.Chips, func(c unbudgetedChipProps) any { return c.CatID }, func(c unbudgetedChipProps) ui.Node {
 		return ui.CreateElement(unbudgetedChip, c)
 	})
+	var uncatChip ui.Node = Fragment()
+	if data.Uncategorized.Amount > 0 {
+		uncatChip = ui.CreateElement(unbudgetedUncategorizedChip, unbudgetedUncategorizedChipProps{
+			SpentStr: fmtMoney(data.Uncategorized),
+			From:     ms,
+			To:       me,
+		})
+	}
 	// C607: the hint NAMES the period it describes. "this month" was true only by
 	// coincidence, and false in exactly the case a user is most likely to
 	// misread — a closed period they have deliberately paged back to.
@@ -157,14 +169,15 @@ func unbudgetedStrip(props unbudgetedStripProps) ui.Node {
 			// untracked category over a year, each one handled on its own terms.
 			ui.CreateElement(trackAllButton, trackAllButtonProps{Total: totalCands}),
 		),
-		Ul(css.Class("budget-unbudgeted-chips"), chips),
+		Ul(css.Class("budget-unbudgeted-chips"), chips, uncatChip),
 	)
 }
 
 type unbudgetedStripData struct {
-	Total int
-	Chips []unbudgetedChipProps
-	Err   error
+	Total         int
+	Chips         []unbudgetedChipProps
+	Uncategorized money.Money
+	Err           error
 }
 
 func contextCategoryBudgetMedian(categoryID string, categories []domain.Category, txns []domain.Transaction, anchor time.Time,
@@ -240,5 +253,35 @@ func unbudgetedChip(props unbudgetedChipProps) ui.Node {
 		Span(css.Class("budget-unbudgeted-cta"),
 			uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
 			uistate.T("budgets.budgetThis")),
+	))
+}
+
+type unbudgetedUncategorizedChipProps struct {
+	SpentStr string
+	From, To time.Time
+}
+
+// unbudgetedUncategorizedChip surfaces eligible expenses with no category (#113)
+// so tracked + unbudgeted spending reconciles to the period ledger, and drills
+// straight into Transactions filtered to uncategorized expenses in this period.
+func unbudgetedUncategorizedChip(props unbudgetedUncategorizedChipProps) ui.Node {
+	txFilter := uistate.UseTxFilter()
+	nav := router.UseNavigate()
+	onReview := ui.UseEvent(Prevent(func() {
+		filter := txnfilter.Criteria{
+			Uncategorized: true,
+			Flow:          "out",
+			From:          props.From.Format("2006-01-02"),
+			To:            props.To.AddDate(0, 0, -1).Format("2006-01-02"),
+		}.Normalize()
+		txFilter.Set(filter)
+		uistate.PersistTxFilter(filter)
+		nav.Navigate(uistate.RoutePath("/transactions"))
+	}))
+	return Li(css.Class("budget-unbudgeted-item"), Button(css.Class("budget-unbudgeted-chip"), Type("button"),
+		Attr("data-testid", "budget-unbudgeted-uncategorized"),
+		Title(uistate.T("budgets.reviewUncategorized")), OnClick(onReview),
+		Span(css.Class("budget-unbudgeted-cat"), uistate.T("budgets.uncategorizedLabel"), " — ", props.SpentStr),
+		Span(css.Class("budget-unbudgeted-cta"), uistate.T("budgets.reviewUncategorized")),
 	))
 }

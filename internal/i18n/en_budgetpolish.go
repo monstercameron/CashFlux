@@ -17,7 +17,9 @@ var budgetPolishKeys = Catalog{
 	"budgets.searchPlaceholder": "Filter budgets…",
 	"budgets.searchNoMatch":        "No budgets match “%s”.",
 	"budgets.searchHiddenByFilter": "No %s budgets match “%s”, though matching budgets exist outside this filter.",
-	"budgets.searchShowInAll":      "Show “%s” in all budgets",
+	"budgets.searchShowInAll":       "Show “%s” in all budgets",
+	"budgets.reviewUncategorized":   "Review uncategorized",
+	"budgets.uncategorizedLabel":    "Uncategorized",
 
 	// Cross-category tag tracking on a budget.
 	"budgets.tagsTracking":    "Also tracking tags:",

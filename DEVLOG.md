@@ -36895,3 +36895,8 @@ Every row selector in `internal/screens/budgets_coverall.go` previously used `ar
 ## 2026-12-04 — Show cadence-accurate next-period label and before/after preview in Cover overages (#126)
 
 `coverAllRow` previously labeled the `__next__` option `"Next month's budget"` even for quarterly, weekly, or yearly budgets and omitted the dates and before/after limits of the two affected periods. Extended `coverplan.Over` with `Period`, `Limit`, `ThisEnd`, and `NextEnd`, added pure formatting helpers `PeriodWindowLabel`, `NextPeriodOptionText`, and `NextPeriodImpactText` in `internal/coverplan/period_labels.go` (tested across weekly, monthly, quarterly Q4→Q1 year crossing, and yearly cadences), updated `internal/i18n/en_coverall.go` and `en_bv6g.go`, and rendered the per-row before/after period preview in `internal/screens/budgets_coverall.go`.
+
+
+## 2026-12-04 — Surface uncategorized expenses in Budgets unbudgeted spending strip (#113)
+
+`budgeting.ComputeUnbudgeted` already aggregated reportable expenses with an empty `CategoryID`, but `unbudgetedStrip` (`internal/screens/budgets_unbudgeted.go`) silently skipped `candidate.CategoryID == ""`, leaving uncategorized spending unaccounted for when reconciling Budgets against the period ledger. Retained the uncategorized total in `unbudgetedStripData` and added `unbudgetedUncategorizedChip` (`data-testid="budget-unbudgeted-uncategorized"`), which shows `Uncategorized — <amount>` and drills directly into Transactions filtered to uncategorized expenses for the viewed period.
