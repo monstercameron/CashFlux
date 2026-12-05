@@ -122,6 +122,7 @@ func Run() {
 	// depends on no localStorage at all; every Get/Set/Remove routes through SQLite
 	// (the dataset) or this store (the dataset blob + bootstrap keys).
 	bootTiming.BeginPhase("protectedStorageMs")
+	setBootStageStatus("Opening local storage…")
 	configureLegacyProfileStorage()
 	browserstore.Init()
 	awaitProtectedStorageBoot()
@@ -133,6 +134,7 @@ func Run() {
 	// localStorage (or seed the sample on first run). Logs (os.Stderr) surface in
 	// the browser console.
 	bootTiming.BeginPhase("appStateWorkspaceAndHydrationMs")
+	setBootStageStatus("Loading saved budget…")
 	var stateInitErr error
 	bootTiming.MeasureDetail("appStateInitMs", func() { stateInitErr = appstate.Init(nil, false) })
 	if stateInitErr != nil {
@@ -162,12 +164,14 @@ func Run() {
 	// Restore and refresh the selected account before any identity, sync or watch.
 	// Failure leaves household data intact and the connection behind sign-in.
 	bootTiming.BeginPhase("sessionBootstrapMs")
+	setBootStageStatus("Checking your account…")
 	if err := bootstrapSelectedSession(context.Background()); err != nil {
 		logSyncError("restore sign-in failed", err)
 		setSyncStatus(syncStatus{State: syncStateIdentityUnknown, AuthFailed: true, Message: uistate.T("sync.identityUnknown")})
 	}
 	bootTiming.EndPhase("sessionBootstrapMs")
 	bootTiming.BeginPhase("preMountPreparationMs")
+	setBootStageStatus("Preparing your workspace…")
 	bootTiming.MeasureDetail("undoBaselineMs", initUndo) // baseline snapshot after hydration (C78)
 	if appstate.Default != nil {
 		bootTiming.MeasureDetail("auditFeedRestoreMs", appstate.Default.LoadAuditIntoFeed)

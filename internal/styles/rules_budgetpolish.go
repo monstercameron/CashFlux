@@ -1867,4 +1867,168 @@ func registerBudgetsPolish() {
 	ruleMedia("(max-width: 560px)", ".pnm-summary-grid",
 		gridTemplateColumns("1fr"),
 	)
+
+	// Plan next month sticky footer status + explicit over-ceiling confirmation (issue 245).
+	rule(".pnm-footer-bar",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("space-between"),
+		flexWrap("wrap"),
+		gap("var(--space-3)"),
+		width("100%"),
+	)
+	rule(".pnm-footer-status",
+		display("flex"),
+		flexDirection("column"),
+		gap("var(--space-1)"),
+		minWidth("0"),
+	)
+	rule(".pnm-footer-figures",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("baseline"),
+		gap("var(--space-2)"),
+		fontSize("var(--font-size-xs)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".pnm-footer-total",
+		fontWeight("var(--font-weight-semibold)"),
+		color("var(--text)"),
+	)
+	rule(".pnm-footer-delta",
+		fontWeight("var(--font-weight-medium)"),
+	)
+	rule(".pnm-footer-delta.is-up",
+		color("var(--accent)"),
+	)
+	rule(".pnm-footer-delta.is-down",
+		color("var(--danger)"),
+	)
+	rule(".pnm-footer-confirm",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("var(--space-2)"),
+		fontSize("var(--font-size-xs)"),
+		color("var(--text)"),
+		cursor("pointer"),
+	)
+	rule(".pnm-footer-actions",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("var(--space-2)"),
+		marginLeft("auto"),
+	)
+
+	// Explain overage comparison drawer (issue 244).
+	rule("[data-testid=\"budget-overage-explain-panel\"]",
+		width("min(520px, 94vw)"),
+	)
+	rule(".overage-body",
+		display("flex"),
+		flexDirection("column"),
+		gap("var(--space-4)"),
+	)
+	rule(".overage-sec",
+		display("flex"),
+		flexDirection("column"),
+		gap("var(--space-2)"),
+	)
+	rule(".overage-sec-head",
+		display("flex"),
+		alignItems("baseline"),
+		justifyContent("space-between"),
+		gap("var(--space-3)"),
+		padding("0 var(--space-1)"),
+	)
+	rule(".overage-sec-title",
+		margin("0"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-semibold)"),
+		letterSpacing("0.04em"),
+		textTransform("uppercase"),
+		color("var(--text-dim)"),
+	)
+	rule(".overage-sec-subtotal",
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontVariantNumeric("tabular-nums"),
+		whiteSpace("nowrap"),
+	)
+	rule(".overage-sec-subtotal.is-down", color("var(--danger)"))
+	rule(".overage-sec-subtotal.is-warn", color("var(--warn)"))
+	rule(".overage-sec-subtotal.is-up", color("var(--accent)"))
+	rule(".overage-list",
+		display("flex"),
+		flexDirection("column"),
+		border("var(--border-hairline)"),
+		borderRadius("var(--radius-md)"),
+		overflow("hidden"),
+		background("color-mix(in srgb, var(--bg-surface) 40%, var(--bg-card))"),
+	)
+	rule(".overage-row",
+		display("grid"),
+		gridTemplateColumns("minmax(0, 1fr) auto"),
+		alignItems("center"),
+		gap("var(--space-3)"),
+		width("100%"),
+		padding("var(--space-2-5) var(--space-3)"),
+		border("0"),
+		borderBottom("var(--border-hairline)"),
+		background("transparent"),
+		color("var(--text)"),
+		textAlign("left"),
+		cursor("pointer"),
+	)
+	rule(".overage-row:last-child",
+		borderBottom("0"),
+	)
+	rule(".overage-row:hover",
+		background("color-mix(in srgb, var(--text) 6%, transparent)"),
+	)
+	rule(".overage-row-text",
+		display("flex"),
+		flexDirection("column"),
+		gap("var(--space-1)"),
+		minWidth("0"),
+	)
+	rule(".overage-row-name",
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-medium)"),
+		color("var(--text)"),
+		overflowWrap("anywhere"),
+	)
+	rule(".overage-row-sub",
+		fontSize("var(--font-size-xs)"),
+		color("var(--text-dim)"),
+		fontVariantNumeric("tabular-nums"),
+	)
+	rule(".overage-row-amt",
+		fontSize("var(--font-size-sm)"),
+		fontWeight("var(--font-weight-semibold)"),
+		fontVariantNumeric("tabular-nums"),
+		textAlign("right"),
+		whiteSpace("nowrap"),
+	)
+	rule(".overage-row-amt.is-down", color("var(--danger)"))
+	rule(".overage-row-amt.is-warn", color("var(--warn)"))
+	rule(".overage-row-amt.is-up", color("var(--accent)"))
+
+	// Inline sort selector beside Budgets filter bar (issue 246).
+	rule(".bud-filter-right",
+		display("inline-flex"),
+		alignItems("center"),
+		flexWrap("wrap"),
+		gap("var(--space-2)"),
+		marginLeft("auto"),
+	)
+	rule(".bud-sort-inline",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("var(--space-2)"),
+	)
+	rule(".bud-sort-select",
+		height("32px"),
+		padding("0 var(--space-2-5)"),
+		fontSize("var(--font-size-xs)"),
+	)
 }

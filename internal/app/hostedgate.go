@@ -299,13 +299,31 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 		return props.Content
 	}
 
+	// Show the checking-account header only while a check is still in flight;
+	// retire loading copy once the phase settles into empty/locked/error (#247).
+	headerTitle := uistate.T("hostedHydration.title")
+	headerIntro := uistate.T("hostedHydration.intro")
+	switch status.Phase {
+	case hostedHydrationEmpty:
+		headerTitle = uistate.T("hostedFirstOpen.emptyTitle")
+		headerIntro = ""
+	case hostedHydrationLocked:
+		headerTitle = uistate.T("hostedHydration.lockedTitle")
+		headerIntro = ""
+	case hostedHydrationProtect:
+		headerTitle = uistate.T("migration.title")
+		headerIntro = ""
+	case hostedHydrationError:
+		headerTitle = "Could not open your budget"
+		headerIntro = ""
+	}
 	body := Fragment(
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.JustifyCenter),
 			Span(css.Class("brand-mark", tw.W9, tw.H9, tw.Rounded, tw.FontDisplay, tw.FontSemibold), "C"),
 			Span(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("app.name")),
 		),
-		H1(css.Class(tw.Font2XL, tw.FontDisplay, tw.TextCenter), uistate.T("hostedHydration.title")),
-		P(css.Class(tw.FontMD, tw.TextDim, tw.TextCenter), uistate.T("hostedHydration.intro")),
+		H1(css.Class(tw.Font2XL, tw.FontDisplay, tw.TextCenter), headerTitle),
+		If(headerIntro != "", P(css.Class(tw.FontMD, tw.TextDim, tw.TextCenter), headerIntro)),
 	)
 
 	switch status.Phase {

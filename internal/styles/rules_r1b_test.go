@@ -14,8 +14,8 @@ func TestR1BWidthsHaveOneStableClassRuleSet(t *testing.T) {
 	for _, want := range []string{
 		".bento-ledger .txn-table th.td-date, .bento-ledger .txn-table td.td-date{width:112px;}",
 		".bento-ledger .txn-table th.td-cat, .bento-ledger .txn-table td.td-cat{width:170px;}",
-		".bento-ledger .txn-table th.td-acct, .bento-ledger .txn-table td.td-acct{width:150px;}",
-		".bento-ledger .txn-table th.td-user, .bento-ledger .txn-table td.td-user{width:56px;}",
+		".bento-ledger .txn-table th.td-acct, .bento-ledger .txn-table td.td-acct{width:clamp(160px, 16%, 240px);}",
+		".bento-ledger .txn-table th.td-user, .bento-ledger .txn-table td.td-user{width:84px;}",
 		".bento-ledger .txn-table th.td-user{text-align:center;}",
 		".bento-ledger .txn-table th.td-amount, .bento-ledger .txn-table td.td-amount{width:112px;}",
 		".bento-ledger .txn-table th.td-actions, .bento-ledger .txn-table td.td-actions{width:56px;}",

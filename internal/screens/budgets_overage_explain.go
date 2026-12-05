@@ -89,9 +89,13 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 		nav.Navigate(uistate.RoutePath("/transactions"))
 	}
 
-	section := func(titleKey, testID, sign string, items []budgetview.OverageContributor) ui.Node {
+	section := func(titleKey, testID, sign, tone string, items []budgetview.OverageContributor) ui.Node {
 		if len(items) == 0 {
 			return Fragment()
+		}
+		var subtotal int64
+		for _, it := range items {
+			subtotal += it.DeltaMinor
 		}
 		rows := MapKeyed(items, func(it budgetview.OverageContributor) any { return it.Kind + ":" + it.BudgetID + ":" + it.CategoryID }, func(it budgetview.OverageContributor) ui.Node {
 			return ui.CreateElement(overageContributorRow, overageContributorRowProps{
@@ -99,12 +103,17 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 				Currency:   breakdown.Currency,
 				MonthLabel: vw.Label(),
 				Sign:       sign,
+				Tone:       tone,
 				OnDrill:    drillItem,
 			})
 		})
-		return Div(css.Class(tw.FlexCol, tw.Gap2), Attr("data-testid", testID),
-			H4(css.Class(tw.FontSM, tw.FontSemibold), uistate.T(titleKey)),
-			Div(css.Class(tw.FlexCol, tw.Gap15), rows),
+		return Div(css.Class("overage-sec"), Attr("data-testid", testID),
+			Div(css.Class("overage-sec-head"),
+				H4(css.Class("overage-sec-title"), uistate.T(titleKey)),
+				Span(ClassStr("overage-sec-subtotal "+tone), Attr("data-testid", testID+"-subtotal"),
+					sign+fmtMoney(money.New(subtotal, breakdown.Currency))),
+			),
+			Div(css.Class("overage-list"), rows),
 		)
 	}
 
@@ -114,16 +123,16 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 		Title:   uistate.T("budgetsGlance.explainTitle", vw.Label()),
 		TestID:  "budget-overage-explain-panel",
 		OnClose: closePanel,
-		Body: Div(css.Class(tw.FlexCol, tw.Gap4),
+		Body: Div(css.Class("overage-body"),
 			P(css.Class(tw.FontSM, tw.TextDim), Attr("data-testid", "budget-overage-explain-summary"),
 				uistate.T("budgetsGlance.explainNetOver",
 					fmtMoney(money.New(breakdown.TotalSpentMinor, breakdown.Currency)),
 					fmtMoney(money.New(breakdown.TotalPlanMinor, breakdown.Currency)),
 					fmtMoney(money.New(breakdown.NetOverageMinor, breakdown.Currency)),
 				)),
-			section("budgetsGlance.explainOverSection", "budget-overage-over", "+", breakdown.OverItems),
-			section("budgetsGlance.explainUnbudgetedSection", "budget-overage-unbudgeted", "+", breakdown.UnbudgetedItems),
-			section("budgetsGlance.explainUnderSection", "budget-overage-under", "−", breakdown.UnderItems),
+			section("budgetsGlance.explainOverSection", "budget-overage-over", "+", "is-down", breakdown.OverItems),
+			section("budgetsGlance.explainUnbudgetedSection", "budget-overage-unbudgeted", "+", "is-warn", breakdown.UnbudgetedItems),
+			section("budgetsGlance.explainUnderSection", "budget-overage-under", "−", "is-up", breakdown.UnderItems),
 		),
 		Footer: uiw.ActionButton(uiw.ActionButtonProps{
 			Label:   uistate.T("action.close"),
@@ -138,6 +147,7 @@ type overageContributorRowProps struct {
 	Currency   string
 	MonthLabel string
 	Sign       string
+	Tone       string
 	OnDrill    func(budgetview.OverageContributor)
 }
 
@@ -159,14 +169,14 @@ func overageContributorRow(props overageContributorRowProps) ui.Node {
 			)
 		}
 	}
-	return Button(css.Class("btn btn-ghost", tw.Flex, tw.JustifyBetween, tw.ItemsCenter, tw.TextLeft), Type("button"),
+	return Button(css.Class("overage-row"), Type("button"),
 		Attr("data-testid", "overage-item-"+it.Kind+"-"+it.CategoryID),
 		OnClick(onClick),
-		Div(css.Class(tw.Flex, tw.FlexCol),
-			Span(it.Label),
-			If(sub != "", Span(css.Class(tw.FontXS, tw.TextDim), sub)),
+		Div(css.Class("overage-row-text"),
+			Span(css.Class("overage-row-name"), it.Label),
+			If(sub != "", Span(css.Class("overage-row-sub"), sub)),
 		),
-		Span(css.Class("fig"), props.Sign+fmtMoney(money.New(it.DeltaMinor, props.Currency))),
+		Span(ClassStr("overage-row-amt "+props.Tone), props.Sign+fmtMoney(money.New(it.DeltaMinor, props.Currency))),
 	)
 }
 

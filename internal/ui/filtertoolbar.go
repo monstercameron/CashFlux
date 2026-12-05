@@ -55,9 +55,10 @@ type FilterToolbarProps struct {
 	// the toolbar calls OnSearch("") instead, which is also immediate.
 	OnClearSearch func()
 
-	FiltersLabel string   // trigger button text, e.g. "Filters"
-	FiltersTitle string   // popover title + trigger tooltip
-	FilterFields uic.Node // panel body: the labelled field controls
+	FiltersLabel     string   // trigger button text, e.g. "Filters"
+	FiltersTitle     string   // popover title + trigger tooltip
+	FilterFields     uic.Node // panel body: the labelled field controls
+	ShowResultsLabel string   // optional footer CTA inside the open filter panel, e.g. "Show 1 transaction" (#240)
 	// ActiveAriaLabel builds the trigger's accessible name from the active-filter count. The visible
 	// badge is aria-hidden, so without this a screen reader hears only "Filters" and never the count.
 	// The caller supplies a translated string such as "Filters — 3 active". Falls back to FiltersLabel
@@ -319,6 +320,13 @@ func filterToolbar(props FilterToolbarProps) uic.Node {
 				OnClick(closePanel), Icon(icon.Close, css.Class(tw.W4, tw.H4))),
 		),
 		Div(css.Class("filter-inline-body"), Attr("data-scroll-owner", "sheet"), props.FilterFields),
+		If(props.ShowResultsLabel != "",
+			Div(css.Class("filter-inline-footer"),
+				Button(css.Class("btn btn-primary btn-sm"), Type("button"),
+					Attr("data-testid", "filter-panel-show-results"),
+					OnClick(closePanel), props.ShowResultsLabel),
+			),
+		),
 	)
 	// The inline panel has no backdrop, so the table stays visible below while filters change.
 	// It stays mounted through its fade-out (UsePanelFade).

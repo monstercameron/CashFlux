@@ -686,7 +686,9 @@ func txnToolbarControls(props txnToolbarRenderProps) ui.Node {
 			}
 			return uistate.T("transactions.filtersActiveAria", plural(n, "filter"))
 		},
-		FilterFields: ui.CreateElement(txnToolbarFilterPanel, props), Chips: chips, PreChips: lensChips,
+		FilterFields:     ui.CreateElement(txnToolbarFilterPanel, props),
+		ShowResultsLabel: "Show " + plural(len(props.Shown), "transaction"),
+		Chips:            chips, PreChips: lensChips,
 		OnRemoveChip: func(key string) {
 			field, value, _ := strings.Cut(key, chipKeySep)
 			if field == lensChipKey {

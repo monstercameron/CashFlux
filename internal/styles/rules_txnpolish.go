@@ -602,6 +602,28 @@ func registerTxnPolish() {
 		marginLeft("0"),
 		width("100%"),
 	)
+	// Keep desktop filter panel compact & internally scrollable so the ledger
+	// remains visible below without a second search (issue 240).
+	rule(".filter-inline-panel .filter-inline-body",
+		maxHeight("min(44vh, 340px)"),
+		overflowY("auto"),
+		prop("overscroll-behavior", "contain"),
+	)
+	rule(".filter-inline-footer",
+		display("flex"),
+		alignItems("center"),
+		justifyContent("flex-end"),
+		gap("var(--space-2)"),
+		padding("var(--space-2-5) var(--space-4)"),
+		borderTop("var(--border-hairline)"),
+		background("var(--bg-card)"),
+	)
+	rule(".txn-mark-actions",
+		display("flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("var(--space-2)"),
+	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".txn-hero, .txn-kpi-card, .bento-ledger .txn-table tbody tr",
 		transition("none"),
 	)

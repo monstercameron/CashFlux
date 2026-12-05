@@ -36,7 +36,25 @@ func OpenReviewInbox() {
 		session := capturedReviewOpenSession.Get().Normalized()
 		session.ScopeChosen = true
 		session.Scope = reviewscope.ScopeEntireQueue
+		session.Cursor, session.CursorKey, session.FocusTxnID = 0, "", ""
+		capturedReviewOpenSession.Set(session)
+		capturedReviewInbox.Set(true)
+	}
+}
+
+// OpenReviewInboxForTransaction opens single-charge review directly on txID (#242)
+// so clicking a ledger row's Review badge lands on that exact transaction instead
+// of a 249-charge household queue.
+func OpenReviewInboxForTransaction(txID string) {
+	if reviewInboxCaptured {
+		session := capturedReviewOpenSession.Get().Normalized()
+		session.ScopeChosen = true
+		session.Scope = reviewscope.ScopeEntireQueue
+		session.Mode = ReviewModeSingle
+		session.Commit = reviewscope.CommitCharge
+		session.CommitKey = ""
 		session.Cursor, session.CursorKey = 0, ""
+		session.FocusTxnID = txID
 		capturedReviewOpenSession.Set(session)
 		capturedReviewInbox.Set(true)
 	}

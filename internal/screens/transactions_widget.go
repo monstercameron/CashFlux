@@ -1375,11 +1375,16 @@ func txnRowDescriptionBadge(props *txnFrameRowProps) ui.Node {
 	case txntable.BadgeDuplicate:
 		return ui.CreateElement(txnFlagChip, txnFlagChipProps{TxnID: props.ID, Duplicate: true})
 	case txntable.BadgeReview:
+		txID := props.ID
 		return ui.CreateElement(txnMark, txnMarkProps{
 			TestID: "txn-review", Label: txntable.ReviewLabel(props.Queued, props.IsTransfer, uistate.T),
 			Content: Span(css.Class("txn-review-pill"), Attr("data-testid", "txn-review-pill"), Attr("role", "img"),
 				Attr("aria-label", txntable.ReviewLabel(props.Queued, props.IsTransfer, uistate.T)), Attr("title", txntable.ReviewLabel(props.Queued, props.IsTransfer, uistate.T)), uistate.T("r4c.review")),
-			Detail: uistate.T("txnmark.reviewDetail"), CTA: uistate.T("txnmark.reviewCTA"), OnCTA: uistate.OpenReviewInbox,
+			Detail:         uistate.T("txnmark.reviewDetail"),
+			CTA:            "Review this charge",
+			OnCTA:          func() { uistate.OpenReviewInboxForTransaction(txID) },
+			SecondaryCTA:   "Open full inbox",
+			OnSecondaryCTA: uistate.OpenReviewInbox,
 		})
 	case txntable.BadgeSpike:
 		return ui.CreateElement(txnFlagChip, txnFlagChipProps{TxnID: props.ID, SpikeWhy: props.SpikeWhy})
@@ -1404,8 +1409,8 @@ func txnRowTags(props *txnFrameRowProps) ui.Node {
 
 func txnRowAccountCell(account string) ui.Node {
 	args := []any{ClassStr("td-acct txn-col-account")}
-	if txnAccountNeedsTooltip(account) {
-		args = append(args, Attr("title", account))
+	if account != "" {
+		args = append(args, Attr("title", account), Attr("tabindex", "0"))
 	}
 	return Td(append(args, account)...)
 }

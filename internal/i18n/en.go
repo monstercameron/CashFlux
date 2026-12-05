@@ -659,7 +659,7 @@ var english = Catalog{
 	"budgets.tmplOr":                 "or add one budget",
 	"budgets.sortLabel":              "Sort by",
 	"budgets.sortHealth":             "Importance (health)",
-	"budgets.sortOverage":            "Over budget",
+	"budgets.sortOverage":            "Largest dollar overage",
 	"budgets.sortNear":               "Close to the limit",
 	"budgets.sortUnderused":          "Underused",
 	"budgets.sortAmount":             "Largest limit",

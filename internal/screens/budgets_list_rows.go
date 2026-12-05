@@ -209,6 +209,12 @@ func budgetHealthFilterBar(props budgetHealthFilterBarProps) ui.Node {
 	onAll, onAttention := OnClick(selectAll), OnClick(selectAttn)
 	onOver, onOnTrack := OnClick(selectOver), OnClick(selectOK)
 	onGlance := OnClick(toggleGlance)
+	sortAtom := uistate.UseBudgetSort()
+	sortKey := sortAtom.Get()
+	onListSort := ui.UseEvent(func(v string) {
+		sortAtom.Set(v)
+	})
+	onListSortChange := OnChange(onListSort)
 
 	summary := budgetview.BuildHeroSummary(props.Statuses, 0, 0, 0, false, false)
 	if summary.Total == 0 {
@@ -255,7 +261,19 @@ func budgetHealthFilterBar(props budgetHealthFilterBarProps) ui.Node {
 		uiw.Icon(icon.Reports, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
 		Span(uistate.T("budgetsGlance.glanceToggle")),
 	)
-	return Div(css.Class("bud-filter-bar"), filterCluster, glanceBtn)
+	sortInline := Label(css.Class("bud-sort-inline"),
+		Span(css.Class("bud-filter-label"), uistate.T("budgets.sortLabel")),
+		Select(css.Class("fctrl-select bud-sort-select"), Attr("data-testid", "budgets-list-sort"),
+			Attr("aria-label", uistate.T("budgets.sortLabel")), onListSortChange,
+			Option(Value(uistate.BudgetSortHealth), SelectedIf(sortKey == uistate.BudgetSortHealth), uistate.T("budgets.sortRiskBR2TB")),
+			Option(Value(uistate.BudgetSortOverage), SelectedIf(sortKey == uistate.BudgetSortOverage), uistate.T("budgets.sortOverage")),
+			Option(Value(uistate.BudgetSortNearOverage), SelectedIf(sortKey == uistate.BudgetSortNearOverage), uistate.T("budgets.sortNear")),
+			Option(Value(uistate.BudgetSortUnderutilized), SelectedIf(sortKey == uistate.BudgetSortUnderutilized), uistate.T("budgets.sortUnderused")),
+			Option(Value(uistate.BudgetSortAmount), SelectedIf(sortKey == uistate.BudgetSortAmount), uistate.T("budgets.sortAmount")),
+			Option(Value(uistate.BudgetSortName), SelectedIf(sortKey == uistate.BudgetSortName), uistate.T("budgets.sortName")),
+		),
+	)
+	return Div(css.Class("bud-filter-bar"), filterCluster, Div(css.Class("bud-filter-right"), sortInline, glanceBtn))
 }
 
 func budgetFilterEmpty(props budgetAttentionChipProps) ui.Node {

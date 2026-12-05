@@ -10,6 +10,22 @@ import (
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
+// setBootStageStatus updates the boot skeleton's subtitle (`.sk-sub`) while
+// startup stages are running so the user sees the active stage instead of a
+// static generic loading message (#247).
+func setBootStageStatus(stage string) {
+	if stage == "" {
+		return
+	}
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		return
+	}
+	if sub := doc.Call("querySelector", ".sk-sub"); sub.Truthy() {
+		sub.Set("textContent", stage)
+	}
+}
+
 // relabelBootChrome translates the two install affordances that live in
 // web/index.html rather than in the Go UI tree (C361).
 //

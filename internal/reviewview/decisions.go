@@ -222,6 +222,28 @@ type Card struct {
 // CurrentCard holds the merchant identity ahead of its changing rank. A commit
 // scope is honored only for the merchant for which it was explicitly chosen.
 func CurrentCard(rows []Row, cursor int, cursorKey, commitKey string, commit reviewscope.CommitScope) Card {
+	return CurrentCardForTxn(rows, cursor, cursorKey, commitKey, commit, "")
+}
+
+// CurrentCardForTxn resolves the active card, prioritizing focusTxnID when
+// opened directly from a specific transaction row's Review badge (#242).
+func CurrentCardForTxn(rows []Row, cursor int, cursorKey, commitKey string, commit reviewscope.CommitScope, focusTxnID string) Card {
+	if focusTxnID != "" {
+		for i, row := range rows {
+			for _, item := range row.Group.Items {
+				if item.ID == focusTxnID {
+					return Card{
+						At:      i,
+						Row:     row,
+						Txn:     item,
+						IDs:     ChargeIDs(row),
+						Commit:  reviewscope.CommitCharge,
+						Targets: []string{focusTxnID},
+					}
+				}
+			}
+		}
+	}
 	keys := make([]string, 0, len(rows))
 	for _, row := range rows {
 		keys = append(keys, row.Group.Key)

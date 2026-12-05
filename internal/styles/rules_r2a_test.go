@@ -14,8 +14,8 @@ func TestR2ATransactionColumnsFitTheirContent(t *testing.T) {
 	for _, want := range []struct{ selector, width string }{
 		{selector: ".txn-table th.td-date", width: "width:112px;"},
 		{selector: ".txn-table th.td-cat", width: "width:170px;"},
-		{selector: ".txn-table th.td-acct", width: "width:150px;"},
-		{selector: ".txn-table th.td-user", width: "width:56px;"},
+		{selector: ".txn-table th.td-acct", width: "width:clamp(160px, 16%, 240px);"},
+		{selector: ".txn-table th.td-user", width: "width:84px;"},
 	} {
 		if !strings.Contains(out, want.selector) || !strings.Contains(out, want.width) {
 			t.Errorf("transaction column rule missing %q with %q", want.selector, want.width)

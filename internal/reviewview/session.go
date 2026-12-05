@@ -14,6 +14,7 @@ type Session struct {
 	Mode        string
 	Cursor      int
 	CursorKey   string
+	FocusTxnID  string
 }
 
 // Normalized gives persisted unknown values the existing safe defaults.
@@ -33,19 +34,22 @@ func (s Session) Normalized() Session {
 func (s Session) WithScope(scope string) Session {
 	s = s.Normalized()
 	s.ScopeChosen, s.Scope = true, reviewscope.Normalize(reviewscope.Scope(scope))
-	s.Cursor, s.CursorKey = 0, ""
+	s.Cursor, s.CursorKey, s.FocusTxnID = 0, "", ""
 	return s
 }
 
 // WithMode changes presentation without losing the current card or scope.
 func (s Session) WithMode(mode string) Session {
 	s.Mode = mode
+	if mode == "bulk" {
+		s.FocusTxnID = ""
+	}
 	return s.Normalized()
 }
 
 // WithCursor records the merchant and slot together, preserving commit identity.
 func (s Session) WithCursor(position int, key string) Session {
-	s.Cursor, s.CursorKey = position, key
+	s.Cursor, s.CursorKey, s.FocusTxnID = position, key, ""
 	return s.Normalized()
 }
 

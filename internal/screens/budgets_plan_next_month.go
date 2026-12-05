@@ -178,6 +178,8 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 	syncGen := ui.UseState(0)
 	ceilingDraft := ui.UseState(money.FormatMinor(planS.Get().CeilingMinor, dec))
 	ceilingErrS := ui.UseState("")
+	confirmOverCeiling := ui.UseState(false)
+	toggleConfirmOver := ui.UseEvent(func() { confirmOverCeiling.Set(!confirmOverCeiling.Get()) })
 
 	// Re-seed if the viewed destination month changed while mounted (#178).
 	destSeen := ui.UseRef(props.DestKey)
@@ -335,11 +337,13 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			P(css.Class(tw.FontSM, tw.TextDown), "Fix the invalid amount(s) below before applying this plan."),
 		)
 	} else {
+		ceilingHeading := "Under ceiling"
 		leftTone := "pnm-kpi-val is-up"
 		leftBig := fmtMoney(money.New(sum.LeftToAllocate, base))
 		if sum.LeftToAllocate < 0 {
+			ceilingHeading = "Over ceiling"
 			leftTone = "pnm-kpi-val is-down"
-			leftBig = "-" + fmtMoney(money.New(-sum.LeftToAllocate, base))
+			leftBig = "+" + fmtMoney(money.New(-sum.LeftToAllocate, base))
 		}
 		vsTone := "pnm-kpi-val"
 		vsBig := fmtMoney(money.New(0, base))
@@ -361,7 +365,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 						fmt.Sprintf("Projected %s monthly plan: %s", dest.Label(), fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
 				),
 				Div(css.Class("pnm-kpi"),
-					Span(css.Class("pnm-kpi-label"), "Under ceiling"),
+					Span(css.Class("pnm-kpi-label"), ceilingHeading),
 					Span(ClassStr(leftTone), leftBig),
 					Span(css.Class("pnm-kpi-sub"), Attr("data-testid", "plan-next-vs-ceiling"), vsCeilingText),
 				),
@@ -383,6 +387,29 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 					fmt.Sprintf("Still unbudgeted from last month: %s — include any below to allocate under your ceiling.", fmtMoney(money.New(uncoveredMinor, base))))),
 			),
 		)
+	}
+
+	overCeiling := !invalid && sum.LeftToAllocate < 0
+	if !overCeiling && confirmOverCeiling.Get() {
+		confirmOverCeiling.Set(false)
+	}
+	onConfirmOverChange := OnChange(toggleConfirmOver)
+	applyDisabled := invalid || (overCeiling && !confirmOverCeiling.Get())
+	applyLabel := uistate.T("budgetsGlance.planNextApply", dest.Label())
+	if overCeiling && confirmOverCeiling.Get() {
+		applyLabel = fmt.Sprintf("Apply %s over ceiling", fmtMoney(money.New(-sum.LeftToAllocate, base)))
+	}
+	footerDelta := fmt.Sprintf("%s left under %s ceiling",
+		fmtMoney(money.New(sum.LeftToAllocate, base)),
+		fmtMoney(money.New(plan.CeilingMinor, base)),
+	)
+	footerDeltaCls := "pnm-footer-delta is-up"
+	if overCeiling {
+		footerDelta = fmt.Sprintf("%s over %s ceiling",
+			fmtMoney(money.New(-sum.LeftToAllocate, base)),
+			fmtMoney(money.New(plan.CeilingMinor, base)),
+		)
+		footerDeltaCls = "pnm-footer-delta is-down"
 	}
 
 	return uiw.Overlay(uiw.OverlayProps{
@@ -430,9 +457,29 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 				),
 			)),
 		),
-		Footer: Div(css.Class(tw.Flex, tw.Gap2, tw.JustifyEnd),
-			uiw.ActionButton(uiw.ActionButtonProps{Label: uistate.T("action.cancel"), TestID: "plan-next-cancel", OnClick: closeDialog}),
-			uiw.ActionButton(uiw.ActionButtonProps{Label: uistate.T("budgetsGlance.planNextApply", dest.Label()), Kind: uiw.ActionPrimary, TestID: "plan-next-apply", Disabled: invalid, OnClick: applyPlan}),
+		Footer: Div(css.Class("pnm-footer-bar"),
+			Div(css.Class("pnm-footer-status"), Attr("data-testid", "plan-next-footer-status"),
+				IfElse(invalid,
+					Span(css.Class("pnm-footer-delta is-down"), "Fix invalid amounts to apply."),
+					Fragment(
+						Div(css.Class("pnm-footer-figures"),
+							Span(css.Class("pnm-footer-total"), fmt.Sprintf("Plan %s", fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
+							Span(ClassStr(footerDeltaCls), footerDelta),
+						),
+						If(overCeiling, Label(css.Class("pnm-footer-confirm"),
+							Input(Type("checkbox"), css.Class("cf-check"),
+								Attr("data-testid", "plan-next-allow-over"),
+								CheckedIf(confirmOverCeiling.Get()),
+								onConfirmOverChange),
+							Span("Allow exceeding ceiling"),
+						)),
+					),
+				),
+			),
+			Div(css.Class("pnm-footer-actions"),
+				uiw.ActionButton(uiw.ActionButtonProps{Label: uistate.T("action.cancel"), TestID: "plan-next-cancel", OnClick: closeDialog}),
+				uiw.ActionButton(uiw.ActionButtonProps{Label: applyLabel, Kind: uiw.ActionPrimary, TestID: "plan-next-apply", Disabled: applyDisabled, OnClick: applyPlan}),
+			),
 		),
 	})
 }

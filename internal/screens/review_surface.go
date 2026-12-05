@@ -274,7 +274,7 @@ func useReviewController() *reviewController {
 	c.loanPaymentGroup = c.useLoanPayments()
 	c.gapRows, c.gapCharges = reviewview.Gaps(c.idx.Rows)
 	c.scan = c.useScan()
-	c.card = reviewview.CurrentCard(c.idx.Rows, c.sess.Cursor, c.sess.CursorKey, c.sess.CommitKey, c.sess.Commit)
+	c.card = reviewview.CurrentCardForTxn(c.idx.Rows, c.sess.Cursor, c.sess.CursorKey, c.sess.CommitKey, c.sess.Commit, c.sess.FocusTxnID)
 	c.installKeys()
 	return c
 }

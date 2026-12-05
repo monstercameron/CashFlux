@@ -162,17 +162,28 @@ func AnchorPopover(isOpen bool, wrapID string) {
 			if r.Get("right").Float() > vw-margin {
 				cl.Call("add", "open-left")
 			}
-			if r.Get("bottom").Float() > vh-margin {
+			// Measure available vertical space on each side while respecting any
+			// fixed/sticky .topbar so upward menus never slide beneath the header (#241).
+			wr := w.Call("getBoundingClientRect")
+			topSafe := margin
+			if tb := doc.Call("querySelector", ".topbar"); tb.Truthy() {
+				tbr := tb.Call("getBoundingClientRect")
+				if b := tbr.Get("bottom").Float(); b > 0 && b < vh/2 {
+					topSafe = b + margin
+				}
+			}
+			availBelow := vh - wr.Get("bottom").Float() - margin - 6
+			availAbove := wr.Get("top").Float() - topSafe - 6
+			if r.Get("bottom").Float() > vh-margin && availAbove > availBelow {
 				cl.Call("add", "open-up")
 			}
 			// Clamp a menu taller than its chosen side to that side's space, so a
 			// large panel (e.g. the Budget-settings popover, UI/UX task #6) scrolls
 			// internally instead of spilling past the viewport edge on short
 			// windows. Fits-either-way menus are untouched.
-			wr := w.Call("getBoundingClientRect")
-			avail := vh - wr.Get("bottom").Float() - margin - 6
+			avail := availBelow
 			if cl.Call("contains", "open-up").Bool() {
-				avail = wr.Get("top").Float() - margin - 6
+				avail = availAbove
 			}
 			if r.Get("height").Float() > avail && avail > 80 {
 				st.Set("maxHeight", fmt.Sprintf("%.0fpx", avail))

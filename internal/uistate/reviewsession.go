@@ -47,7 +47,8 @@ type ReviewSession struct {
 	// cleared", which is what "and next" has to mean for a per-charge commit. When
 	// the merchant IS cleared the key stops matching and Cursor takes over, which
 	// is correct: the work at that position is now the next merchant.
-	CursorKey string
+	CursorKey  string
+	FocusTxnID string
 }
 
 // Normalized returns s with every field readable, so a stale persisted value can
