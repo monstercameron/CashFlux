@@ -7,7 +7,10 @@ package screens
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/scope"
 
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -57,6 +60,7 @@ type rptaDrillProps struct {
 func rptaDrill(props rptaDrillProps) ui.Node {
 	nav := router.UseNavigate()
 	filterAtom := uistate.UseTxFilter()
+	reportScope := uistate.UseReportScope().Get()
 
 	go_ := ui.UseEvent(Prevent(func() {
 		f := uistate.TxFilter{
@@ -70,6 +74,16 @@ func rptaDrill(props rptaDrillProps) ui.Node {
 			Member:   props.Member,
 			Text:     props.Text,
 			Tag:      props.Tag,
+		}
+		// Carry the active report account scope into the ledger drill-down (#200).
+		if app := appstate.Default; app != nil && !reportScope.IsAll() {
+			ids := scope.ResolveScope(app.Accounts(), reportScope, func(a domain.Account) string { return a.Institution })
+			if len(ids) == 1 {
+				f.Account = ids[0]
+			} else if len(ids) > 1 {
+				f.Account = ids[0]
+				uistate.PostNotice("Ledger filters one account at a time — showing the first account from your report scope.", false)
+			}
 		}
 		if props.IncomeOnly {
 			f.Flow = "in"

@@ -24,11 +24,21 @@ type Snapshot struct {
 	ID          string        `json:"id"`
 	TakenAt     time.Time     `json:"takenAt"`
 	PeriodLabel string        `json:"periodLabel"`
+	ScopeLabel  string        `json:"scopeLabel,omitempty"`
 	Base        string        `json:"base"`
 	Income      int64         `json:"income"`  // minor units
 	Expense     int64         `json:"expense"` // minor units
 	Categories  []LabelAmount `json:"categories,omitempty"`
 	Payees      []LabelAmount `json:"payees,omitempty"`
+}
+
+// DisplayLabel returns the snapshot's period range plus its active scope (when
+// scoped) so multi-month and scoped snapshots stay distinguishable (#204).
+func (s Snapshot) DisplayLabel() string {
+	if s.ScopeLabel != "" {
+		return s.PeriodLabel + " · " + s.ScopeLabel
+	}
+	return s.PeriodLabel
 }
 
 // Net is the snapshot's frozen income − expense.

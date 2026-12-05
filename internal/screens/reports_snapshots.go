@@ -53,6 +53,7 @@ type reportSnapshotProps struct {
 	NameOf      func(string) string
 	Base        string
 	PeriodLabel string
+	ScopeLabel  string
 }
 
 // reportSnapshotControl is the /reports snapshot cluster: "Snapshot" freezes
@@ -79,7 +80,7 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 			pays = append(pays, reportsnap.LabelAmount{Label: p.Name, Amount: p.Amount})
 		}
 		s := reportsnap.Snapshot{
-			ID: id.New(), TakenAt: time.Now(), PeriodLabel: props.PeriodLabel, Base: props.Base,
+			ID: id.New(), TakenAt: time.Now(), PeriodLabel: props.PeriodLabel, ScopeLabel: props.ScopeLabel, Base: props.Base,
 			Income: inc, Expense: exp,
 			Categories: reportsnap.TopN(cats, 6), Payees: reportsnap.TopN(pays, 6),
 		}
@@ -88,7 +89,7 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 		rev.Set(rev.Get() + 1)
 		// Posted once the panel has opened: this click also opens it, and a notice
 		// set in that same render pass was never put on screen.
-		saved := uistate.T("reports.snapTaken", s.PeriodLabel)
+		saved := uistate.T("reports.snapTaken", s.DisplayLabel())
 		time.AfterFunc(snapshotNoticeDelay, func() { uistate.PostNotice(saved, false) })
 	}))
 	deleteSel := ui.UseEvent(Prevent(func() {
@@ -107,7 +108,7 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 	for i := len(list) - 1; i >= 0; i-- { // newest first in the picker
 		s := list[i]
 		opts = append(opts, uiw.SelectOption{Value: s.ID,
-			Label: uistate.T("reports.snapOption", s.PeriodLabel, s.TakenAt.Format("Jan 2"))})
+			Label: uistate.T("reports.snapOption", s.DisplayLabel(), s.TakenAt.Format("Jan 2"))})
 	}
 
 	// The frozen state opens READ-ONLY in the app-standard flip modal (#46):
@@ -120,10 +121,10 @@ func reportSnapshotControl(props reportSnapshotProps) ui.Node {
 		Style(map[string]string{"display": "grid", "gap": "var(--space-2)"})}
 	if s, ok := reportsnap.ByID(list, selS.Get()); ok {
 		snapOpen = true
-		title = uistate.T("reports.snapModalTitle", s.PeriodLabel)
+		title = uistate.T("reports.snapModalTitle", s.DisplayLabel())
 		m := func(v int64) string { return fmtMoney(money.New(v, s.Base)) }
 		body = append(body,
-			Div(css.Class(tw.TextDim), uistate.T("reports.snapFrozen", s.PeriodLabel, s.TakenAt.Format("Jan 2, 2006"))),
+			Div(css.Class(tw.TextDim), uistate.T("reports.snapFrozen", s.DisplayLabel(), s.TakenAt.Format("Jan 2, 2006"))),
 			Div(uistate.T("reports.snapTotals", m(s.Income), m(s.Expense), m(s.Net()))),
 		)
 		for _, c := range s.Categories {

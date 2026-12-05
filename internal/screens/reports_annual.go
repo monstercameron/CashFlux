@@ -592,7 +592,13 @@ func reportController(p reportControllerProps) ui.Node {
 			if nwChange < 0 {
 				arrow, tone = "▼", "down"
 			}
-			sub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + uistate.T("rpta.overYear")
+			changeWindow := uistate.T("rpta.overYear")
+			if len(monthFlows) == 1 {
+				changeWindow = "in " + lastMonth.Format("Jan 2006")
+			} else if len(monthFlows) > 1 && len(monthFlows) < 12 {
+				changeWindow = fmt.Sprintf("over %d months", len(monthFlows))
+			}
+			sub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + changeWindow
 		}
 		nwInts := make([]int64, 0, len(nwSeries))
 		for _, m := range nwSeries {
@@ -1782,7 +1788,21 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 			// read-only in a flip modal. Inline with its sibling controls (#46).
 			ui.CreateElement(reportSnapshotControl, reportSnapshotProps{
 				Rows: rows, IncomeRows: incomeRows, Payees: payees, NameOf: nameOf,
-				Base: base, PeriodLabel: from.Format("Jan 2006"),
+				Base: base, PeriodLabel: func() string {
+					if len(monthFlows) >= 2 {
+						first := monthFlows[0].Start
+						last := monthFlows[len(monthFlows)-1].Start
+						if first.Year() != last.Year() || first.Month() != last.Month() {
+							return first.Format("Jan 2006") + "–" + last.Format("Jan 2006")
+						}
+						return first.Format("Jan 2006")
+					}
+					if len(monthFlows) == 1 {
+						return monthFlows[0].Start.Format("Jan 2006")
+					}
+					return from.Format("Jan 2006")
+				}(),
+				ScopeLabel: scopeChipText,
 			}),
 		}}),
 		If(scopeOpenV, ui.CreateElement(ScopeSelector)),

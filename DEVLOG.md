@@ -1,3 +1,12 @@
+## 2026-12-05 — Fix Reports net worth cutoff, scoped drill-downs, saved views/snapshots, paid loan suppression, and Dashboard tile drill-downs (#199, #200, #203, #204, #205, #207)
+
+- `#199`: Anchored `reportview.BuildActivity` `NetWorth` to `NetWorthSeries[len-1]` so later deposits outside a historical report cutoff never mutate that report's net worth, and adjusted the net-worth change caption to match single-month or multi-month windows.
+- `#200`: Updated `rptaDrill` to carry active report account scope into `/transactions` (and notify when a multi-account scope narrows to the first account).
+- `#203`: Persisted and restored `reportrange.Settings` on `savedreports.Saved` so reopening a saved view restores its dates, preset, and comparison alongside account scope.
+- `#204`: Added `Snapshot.ScopeLabel`/`DisplayLabel` and full start–end month range labels so quarterly, monthly, and scoped snapshots remain distinct in the picker and frozen modal.
+- `#205`: Added `bills.FilterPaid` and applied it in Dashboard attention and Upcoming bills so posted loan installments and paid bills no longer nag as due today.
+- `#207`: Updated Dashboard hero Income, Spending, and Net tiles to apply the dashboard's selected period range and `in`/`out` flow filter before navigating to `/transactions`.
+
 ## 2026-12-05 — Fix Plan next month unbudgeted inclusion, Budget EffectiveFrom, empty-ledger CTA, and new-workspace first budget (#196, #197, #201, #202)
 
 - `#196`: Added `UnbudgetedChoice` / `SetUnbudgetedAction` / `NewBudgetsToCreate` to `budgetview.NextMonthPlan` and rendered last month's unbudgeted categories inside `budgets_plan_next_month.go` with Include / Leave unbudgeted / Skip once controls and an uncovered-outlays summary.

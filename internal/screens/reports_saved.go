@@ -63,6 +63,9 @@ func savedReportsControl(props struct{}) ui.Node {
 		w := period.Window{Res: period.Resolution(s.Res), From: s.From, To: s.To,
 			WeekStart: uistate.LoadPrefs().WeekStartWeekday()}
 		uistate.SetPeriod(periodAtom, w)
+		if s.ReportRange != nil {
+			uistate.SaveReportRange(*s.ReportRange)
+		}
 		uistate.SetReportScope(s.Scope)
 		uistate.PostNotice(uistate.T("reports.savedApplied", s.Name), false)
 	}
@@ -75,8 +78,9 @@ func savedReportsControl(props struct{}) ui.Node {
 		}
 		w := periodAtom.Get()
 		sc := scopeAtom.Get()
+		rr := uistate.LoadReportRange()
 		entry := savedreports.Saved{ID: id.New(), Name: name,
-			Res: string(w.Res), From: w.From, To: w.To, Scope: sc}
+			Res: string(w.Res), From: w.From, To: w.To, Scope: sc, ReportRange: &rr}
 		storeSavedReports(savedreports.Add(loadSavedReports(), entry))
 		nameS.Set("")
 		nameOpen.Set(false)

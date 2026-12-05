@@ -95,8 +95,14 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 	}
 	out.NetWorthSeries, err = ledger.NetWorthSeries(accounts, txns, in.Bounds, in.Rates)
 	keep("net worth series", err)
-	out.NetWorth, _, _, err = ledger.NetWorth(accounts, txns, in.Rates)
-	keep("net worth", err)
+	if n := len(out.NetWorthSeries); n > 0 {
+		// Use the report window's closing net worth so later transactions
+		// outside the selected historical period never alter it (#199).
+		out.NetWorth = out.NetWorthSeries[n-1]
+	} else {
+		out.NetWorth, _, _, err = ledger.NetWorth(accounts, txns, in.Rates)
+		keep("net worth", err)
+	}
 	if n := len(out.NetWorthSeries); n >= 2 {
 		out.NetWorthChange, err = money.Sub(out.NetWorthSeries[n-1].Amount, out.NetWorthSeries[0].Amount)
 		keep("net worth movement", err)

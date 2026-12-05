@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/reportrange"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
@@ -28,6 +29,9 @@ type Saved struct {
 	To   time.Time `json:"to"`
 	// Scope is the report-local scope (empty = follow the app lens).
 	Scope scope.ReportScope `json:"scope"`
+	// ReportRange stores the report toolbar's exact window preset, custom
+	// month bounds, and comparison setting so reopening restores them (#203).
+	ReportRange *reportrange.Settings `json:"reportRange,omitempty"`
 }
 
 // Add appends s to the list, replacing any existing entry with the same name

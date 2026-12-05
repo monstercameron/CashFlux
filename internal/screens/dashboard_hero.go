@@ -165,6 +165,8 @@ func heroFinancialSummary(p heroFinancialSummaryProps) ui.Node {
 		SavingsPct:   totals.SavingsPercent,
 		TotalsKnown:  totals.Known, SavingsKnown: totals.SavingsKnown(),
 		PeriodLabel: w.Label(),
+		Start:       start,
+		End:         end,
 		Spark:       spark,
 		Delta:       delta,
 		DeltaTone:   deltaTone,
@@ -233,6 +235,7 @@ type heroSummaryProps struct {
 	// score averaging the last three months, with nothing to tell them apart
 	// (C342/C343).
 	PeriodLabel string
+	Start, End  time.Time
 	Spark       []float64 // trailing 6-month net-worth series for the hero sparkline (nil → no chart)
 	Delta       string    // formatted "▲ $X this month" net-worth change ("" → no chip)
 	DeltaTone   string    // color token for the delta chip
@@ -267,7 +270,21 @@ func heroSummary(props heroSummaryProps) ui.Node {
 	nav := router.UseNavigate()
 	openBudgets := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/budgets")) })
 	openAccounts := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/accounts")) })
-	openTransactions := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/transactions")) })
+	txFilterAtom := uistate.UseTxFilter()
+	openPeriodTxnsWithFlow := func(flow string) {
+		f := uistate.TxFilter{Flow: flow}
+		if !props.Start.IsZero() && !props.End.IsZero() {
+			f.From = props.Start.Format(dateutil.Layout)
+			f.To = props.End.AddDate(0, 0, -1).Format(dateutil.Layout)
+		}
+		nf := f.Normalize()
+		txFilterAtom.Set(nf)
+		uistate.PersistTxFilter(nf)
+		nav.Navigate(uistate.RoutePath("/transactions"))
+	}
+	openIncome := ui.UseEvent(func() { openPeriodTxnsWithFlow("in") })
+	openSpending := ui.UseEvent(func() { openPeriodTxnsWithFlow("out") })
+	openTransactions := ui.UseEvent(func() { openPeriodTxnsWithFlow("") })
 	openWidgets := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/widget-manager")) })
 
 	savingsStr := fmt.Sprintf("%d%%", props.SavingsPct)
@@ -380,8 +397,8 @@ func heroSummary(props heroSummaryProps) ui.Node {
 					Attr("data-testid", "hero-stats-window"),
 					uistate.T("home.statsWindow", props.PeriodLabel)),
 				Div(css.Class("dash-hero-kpis"),
-					heroClickableStat(uistate.T("home.income"), props.Income, incomeTone, openTransactions),
-					heroClickableStat(uistate.T("home.spending"), props.Spending, spendingTone, openTransactions),
+					heroClickableStat(uistate.T("home.income"), props.Income, incomeTone, openIncome),
+					heroClickableStat(uistate.T("home.spending"), props.Spending, spendingTone, openSpending),
 					heroClickableStat(uistate.T("home.net"), props.Net, props.NetTone, openTransactions),
 					heroClickableStat(uistate.T("home.savingsRate"), savingsStr, savingsTone, openTransactions),
 				),

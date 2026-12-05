@@ -1230,17 +1230,24 @@ func billsFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
 			shown = billsGlanceCap
 		}
 		rows := make([]ui.Node, 0, shown+1)
-		for i := 0; i < shown; i++ {
+		for i := 0; i < fr.Rows && len(rows) < billsGlanceCap; i++ {
+			amt := money.New(amtCol.Int64(i), curCol.Str(i))
+			when := time.Unix(int64(dueCol.Num(i)), 0).UTC()
+			acctID := idColBills.Str(i)
+			if c.App != nil {
+				probe := bills.Bill{AccountID: acctID, DueDate: when, Amount: amt}
+				if len(bills.FilterPaid([]bills.Bill{probe}, func(b bills.Bill) bool {
+					return c.App.OccurrencePaid(b.AccountID, b.DueDate)
+				}, c.Txns)) == 0 {
+					continue
+				}
+			}
 			dueTone := "text-faint"
 			if daysCol.Num(i) <= 7 {
 				dueTone = "text-warn"
 			}
-			amt := money.New(amtCol.Int64(i), curCol.Str(i))
-			// .UTC(): due dates are UTC-midnight calendar dates; local-zone
-			// reconstruction shows them a day early west of UTC (C339).
-			when := time.Unix(int64(dueCol.Num(i)), 0).UTC()
 			rows = append(rows, ui.CreateElement(dashBillRow, dashBillRowProps{
-				AcctID:  idColBills.Str(i),
+				AcctID:  acctID,
 				Name:    nameCol.Str(i),
 				DueText: pr.FormatDate(when),
 				DueTone: dueTone,
@@ -2224,9 +2231,13 @@ func attentionWidget(app *appstate.App, txns []domain.Transaction, rates currenc
 			anomalyPtr = &anomalies[0]
 		}
 
+		upcomingBills := bills.FilterPaid(bills.UpcomingAll(accts, app.Recurring(), now), func(b bills.Bill) bool {
+			return app.OccurrencePaid(b.AccountID, b.DueDate)
+		}, txns)
+
 		return attention.Rank(attention.Inputs{
 			Now:     now,
-			Bills:   bills.UpcomingAll(accts, app.Recurring(), now),
+			Bills:   upcomingBills,
 			Budgets: statuses,
 			Stale:   freshness.VisibleStaleAccounts(accts, app.FreshnessWindows(), dismissals, now),
 			Tasks:   app.Tasks(),
