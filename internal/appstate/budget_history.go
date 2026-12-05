@@ -124,14 +124,21 @@ func prepareBudgetWrite(b domain.Budget, previous *domain.Budget, effective time
 			return b, nil
 		}
 		// Repair rows written by older clients whose standing limit drifted
-		// away from their latest history entry, even on an unchanged re-save.
+		// away from their latest positive history entry, even on an unchanged re-save.
+		// Explicit $0 entries scheduled for a future month (e.g. Plan next month, #225)
+		// are preserved in LimitHistory while keeping standing Limit positive.
+		startKey := start.Format(time.DateOnly)
+		explicitZero := false
+		if v, ok := b.LimitHistory[startKey]; ok && v == 0 {
+			explicitZero = true
+		}
 		latest := ""
 		for key := range history {
 			if key > latest {
 				latest = key
 			}
 		}
-		if previous.Limit != b.Limit || latest != "" && history[latest] != b.Limit.Amount {
+		if explicitZero || previous.Limit != b.Limit || latest != "" && history[latest] > 0 && history[latest] != b.Limit.Amount {
 			baseline, _ := budgeting.PreviousPeriodRangeAnchored(previous.Period, start, weekStart, anchor)
 			if !previous.RolloverStart.IsZero() && previous.RolloverStart.Before(baseline) {
 				baseline = previous.RolloverStart
@@ -144,7 +151,7 @@ func prepareBudgetWrite(b domain.Budget, previous *domain.Budget, effective time
 			// implicit baseline when editing before the oldest recorded change.
 			hasEarlier := false
 			for key := range history {
-				if key < start.Format(time.DateOnly) {
+				if key < startKey {
 					hasEarlier = true
 					break
 				}
@@ -153,11 +160,16 @@ func prepareBudgetWrite(b domain.Budget, previous *domain.Budget, effective time
 				history[baseline.Format(time.DateOnly)] = prior.Amount
 			}
 			for key := range history {
-				if key >= start.Format(time.DateOnly) {
+				if key >= startKey {
 					delete(history, key)
 				}
 			}
-			history[start.Format(time.DateOnly)] = b.Limit.Amount
+			if explicitZero {
+				history[startKey] = 0
+				b.Limit = previous.Limit
+			} else {
+				history[startKey] = b.Limit.Amount
+			}
 		}
 	}
 	// Every new budget records its first funded period, because envelope mode

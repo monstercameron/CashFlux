@@ -225,14 +225,13 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		curPlan := planS.Get()
 		changed := curPlan.ApplyToBudgets(app.Budgets())
 		newBudgets := curPlan.NewBudgetsToCreate(id.New)
-		for _, b := range changed {
-			if err := app.PutBudget(b); err != nil {
-				uistate.PostNotice(budgetErrorText(err), true)
-				return
-			}
-		}
-		for _, b := range newBudgets {
-			if err := app.PutBudget(b); err != nil {
+		writes := make([]domain.Budget, 0, len(changed)+len(newBudgets))
+		writes = append(writes, changed...)
+		writes = append(writes, newBudgets...)
+		if len(writes) > 0 {
+			// Anchor all destination-month writes at curPlan.DestMonth so the
+			// source month's historical plan is never overwritten (#222, #223, #225).
+			if err := app.PutBudgetsAtomicAt(writes, curPlan.DestMonth); err != nil {
 				uistate.PostNotice(budgetErrorText(err), true)
 				return
 			}

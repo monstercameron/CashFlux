@@ -264,33 +264,108 @@ func (p NextMonthPlan) ToggleLock(budgetID string) NextMonthPlan {
 	return p
 }
 
-// FitUnlockedToCeiling scales only unlocked rows proportionally so their sum
-// matches CeilingMinor - LockedTotal (when non-negative), preserving all locked
-// rows exactly.
+// FitUnlockedToCeiling scales only unlocked rows proportionally so their
+// persisted monthly-equivalent sum respects CeilingMinor (never exceeding a
+// hard ceiling due to weekly/quarterly/annual cadence rounding, #221),
+// preserving all locked rows exactly.
 func (p NextMonthPlan) FitUnlockedToCeiling() NextMonthPlan {
 	sum := p.Summarize()
 	if sum.UnlockedRoom < 0 || sum.UnlockedTotal <= 0 {
 		return p
 	}
+	var lockedProj int64
+	for _, r := range p.Rows {
+		if r.Locked {
+			lockedProj += r.ProjectedMonthlyMinor()
+		}
+	}
+	targetUnlockedProj := p.CeilingMinor - lockedProj
+	if targetUnlockedProj < 0 {
+		return p
+	}
 	rows := append([]NextMonthRow(nil), p.Rows...)
-	var assigned int64
+	var projAssigned int64
+	monthlyIdx := -1
 	lastUnlocked := -1
 	for i := range rows {
 		if rows[i].Locked {
 			continue
 		}
 		lastUnlocked = i
-		scaled := int64(math.Round(float64(rows[i].ProposedMinor) * float64(sum.UnlockedRoom) / float64(sum.UnlockedTotal)))
+		if rows[i].Period == "" || rows[i].Period == domain.PeriodMonthly {
+			if monthlyIdx < 0 || rows[i].ProposedMinor > rows[monthlyIdx].ProposedMinor {
+				monthlyIdx = i
+			}
+		}
+		scaled := int64(math.Round(float64(rows[i].ProposedMinor) * float64(targetUnlockedProj) / float64(sum.UnlockedTotal)))
 		if scaled < 0 {
 			scaled = 0
 		}
 		rows[i].ProposedMinor = scaled
-		assigned += scaled
+		// Snap non-monthly rows to their exact round-trip monthly equivalent so
+		// displayed ProposedMinor and persisted ProjectedMonthlyMinor agree (#221).
+		if rows[i].Period != "" && rows[i].Period != domain.PeriodMonthly {
+			rows[i].ProposedMinor = rows[i].ProjectedMonthlyMinor()
+		}
+		projAssigned += rows[i].ProjectedMonthlyMinor()
 	}
-	if lastUnlocked >= 0 && assigned != sum.UnlockedRoom {
-		diff := sum.UnlockedRoom - assigned
-		if rows[lastUnlocked].ProposedMinor+diff >= 0 {
-			rows[lastUnlocked].ProposedMinor += diff
+	// Absorb any residual cents so the hard ceiling is respected and all
+	// displayed totals agree. Prefer monthly unlocked rows because 1 cent in
+	// ProposedMinor maps 1:1 to 1 cent in ProjectedMonthlyMinor.
+	diff := targetUnlockedProj - projAssigned
+	if diff != 0 {
+		if monthlyIdx >= 0 && rows[monthlyIdx].ProposedMinor+diff >= 0 {
+			rows[monthlyIdx].ProposedMinor += diff
+			diff = 0
+		} else {
+			for i := range rows {
+				if diff == 0 {
+					break
+				}
+				if rows[i].Locked || (rows[i].Period != "" && rows[i].Period != domain.PeriodMonthly) {
+					continue
+				}
+				if diff > 0 {
+					rows[i].ProposedMinor += diff
+					diff = 0
+				} else if rows[i].ProposedMinor > 0 {
+					take := -diff
+					if take > rows[i].ProposedMinor {
+						take = rows[i].ProposedMinor
+					}
+					rows[i].ProposedMinor -= take
+					diff += take
+				}
+			}
+		}
+	}
+	// If no monthly unlocked row could absorb an overshoot (diff < 0), step down
+	// unlocked non-monthly rows until projected sum is <= targetUnlockedProj.
+	for guard := 0; diff < 0 && lastUnlocked >= 0 && guard < 32; guard++ {
+		reduced := false
+		for i := range rows {
+			if rows[i].Locked || rows[i].ProposedMinor <= 0 {
+				continue
+			}
+			before := rows[i].ProjectedMonthlyMinor()
+			next := rows[i].ProposedMinor - 1
+			for next >= 0 {
+				rows[i].ProposedMinor = next
+				after := rows[i].ProjectedMonthlyMinor()
+				if after < before {
+					rows[i].ProposedMinor = after
+					diff += before - after
+					reduced = true
+					break
+				}
+				next--
+			}
+			if diff >= 0 {
+				break
+			}
+		}
+		if !reduced {
+			break
 		}
 	}
 	p.Rows = rows
@@ -359,9 +434,13 @@ func (p NextMonthPlan) ApplyToBudgets(existing []domain.Budget) []domain.Budget 
 		}
 		cp[monthKey] = nativeProposed
 		next.LimitHistory = cp
-		// Keep next.Limit positive (ValidateBudget requires standing Limit > 0
-		// unless TrackingOnly); period-aware reads resolve through LimitHistory (#177).
-		if (b.Period == "" || b.Period == domain.PeriodMonthly) && nativeProposed > 0 {
+		// Update standing Limit for positive native proposals across all cadences
+		// so PutBudgetsAtomicAt(changed, destMonth) persists weekly/quarterly/annual
+		// proposals into LimitHistory at destMonth (#222, #223). Keep standing Limit
+		// positive when nativeProposed == 0 (ValidateBudget requires Limit > 0
+		// unless TrackingOnly); PutBudgetsAtomicAt records the explicit $0 at
+		// destMonth in LimitHistory (#177, #225).
+		if nativeProposed > 0 {
 			next.Limit = money.New(nativeProposed, next.Limit.Currency)
 		}
 		updated = append(updated, next)

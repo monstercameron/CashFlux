@@ -1,3 +1,8 @@
+## 2026-12-05 — Fix Plan next month hard-ceiling fit, destination-month persistence, and explicit $0 allocations (#221, #222, #223, #225)
+
+- `#221`: Updated `budgetview.NextMonthPlan.FitUnlockedToCeiling` to snap unlocked non-monthly rows to their round-trip `ProjectedMonthlyMinor()` and absorb any residual cents into monthly unlocked rows (or step down non-monthly rows if none exist) so a hard ceiling is never exceeded by cadence rounding.
+- `#222`, `#223`, `#225`: Switched `budgets_plan_next_month.go` from `app.PutBudget` (which anchored writes to `a.clock()`, overwriting December and discarding caller-supplied `LimitHistory`) to `app.PutBudgetsAtomicAt(writes, curPlan.DestMonth)`, propagated native limits across all cadences in `ApplyToBudgets`, and updated `prepareBudgetWrite` to honor explicit scheduled `$0` entries at `startKey` while keeping standing `Limit` positive.
+
 ## 2026-12-05 — Fix phone navigation drawer & workspace switcher, spurious workspace-switch recovery banner, and goal opening-savings undo (#209, #210, #215)
 
 - `#209`: Added `uistate.UseMobileDrawerOpen` and wired the phone-width top-left menu button (`<=640px`) to open `aside.rail.mobile-drawer-open` as a real slide-over drawer with accurate `Open menu`/`Close menu`/`aria-expanded` attributes, while also embedding `WorkspaceSwitcher` inside the phone `More` bottom sheet.
