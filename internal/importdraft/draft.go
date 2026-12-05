@@ -111,6 +111,49 @@ func (m *Model) Remove(rowID string) bool {
 	return false
 }
 
+// IncomingMode controls how newly parsed rows combine with an existing draft.
+const (
+	IncomingReplace = "replace"
+	IncomingAppend  = "append"
+)
+
+// IsExactDuplicateSubmission reports whether every incoming row (by normalized
+// date, description, amount, and currency, respecting multiplicity) is already
+// present in existing. This prevents reopening and resubmitting the same
+// statement text from silently doubling the draft.
+func IsExactDuplicateSubmission(existing, incoming []extract.Row) bool {
+	if len(existing) == 0 || len(incoming) == 0 {
+		return false
+	}
+	counts := make(map[string]int, len(existing))
+	for _, r := range existing {
+		counts[rowContentKey(r)]++
+	}
+	for _, r := range incoming {
+		k := rowContentKey(r)
+		if counts[k] <= 0 {
+			return false
+		}
+		counts[k]--
+	}
+	return true
+}
+
+func rowContentKey(r extract.Row) string {
+	return strings.TrimSpace(r.Date) + "\x00" + Clean(r.Description) + "\x00" + strings.TrimSpace(r.Amount) + "\x00" + strings.TrimSpace(r.Currency)
+}
+
+// ReplaceAll replaces any retained draft rows with a fresh batch under source.
+func (m *Model) ReplaceAll(source string, rows []extract.Row) {
+	if len(rows) == 0 {
+		return
+	}
+	m.Rows = nil
+	m.Errors = map[string]string{}
+	m.Sources = map[string]string{}
+	m.Append(source, rows)
+}
+
 // Reset clears the draft after an explicit user confirmation.
 func (m *Model) Reset() {
 	m.Rows, m.Errors, m.Stage = nil, map[string]string{}, "input"

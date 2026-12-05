@@ -64,6 +64,15 @@ func init() {
 		"importux.sourceCSVDesc":        "Preview a CSV export from your bank.",
 		"importux.sourceOrderDesc":      "Match Amazon orders to existing transactions.",
 		"importux.sourceReceiptDesc":    "Read a receipt or statement image with Smart+.",
+		"importux.retainedDraftTitle":   "Unfinished draft (%d rows)",
+		"importux.retainedDraftDesc":    "You still have rows waiting in review. Resume them, start fresh, or choose whether a new source replaces or appends.",
+		"importux.resumeDraft":          "Resume draft",
+		"importux.discardDraft":         "Start fresh",
+		"importux.modeReplace":          "Replace draft",
+		"importux.modeAppend":           "Append to draft",
+		"importux.noteReplace":          "Submitting a new source will replace your %d-row draft.",
+		"importux.noteAppend":           "Submitting a new source will append to your %d-row draft.",
+		"importux.duplicateResumed":     "Those %d rows are already in your draft. Resumed your existing draft without adding duplicates.",
 	}) {
 		english[key] = value
 	}

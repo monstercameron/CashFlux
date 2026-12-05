@@ -40,18 +40,45 @@ func (c *documentsController) renderPanel() ui.Node {
 }
 
 func importInputStage(c *documentsController) ui.Node {
+	isReplace := c.incomingMode.Get() != importdraft.IncomingAppend
 	return Fragment(
-		If(len(c.rows) > 0, Div(css.Class(tw.Mb2, tw.Flex, tw.JustifyEnd), Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "import-review-btn"), OnClick(c.goReview), uistate.T("documents.reviewStage")))),
+		If(len(c.rows) > 0, Div(css.Class(importSourceCard, importStack, tw.Mb2), Attr("data-testid", "import-retained-draft-banner"),
+			Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2),
+				Div(
+					Strong(uistate.T("importux.retainedDraftTitle", len(c.rows))),
+					P(css.Class(importMuted), uistate.T("importux.retainedDraftDesc")),
+				),
+				Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2),
+					Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "import-review-btn"), OnClick(c.goReview), uistate.T("importux.resumeDraft")),
+					Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "import-discard-draft"), OnClick(c.clearDraft), Disabled(c.busy() || c.aiLoading.Get()), uistate.T("importux.discardDraft")),
+				),
+			),
+			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2), Attr("role", "group"), Attr("aria-label", uistate.T("importux.retainedDraftTitle", len(c.rows))),
+				Button(ClassStr(boolBtnClass("btn btn-sm", isReplace)), Type("button"), Attr("data-testid", "import-mode-replace"), Attr("aria-pressed", boolStr(isReplace)), OnClick(c.onModeReplace), uistate.T("importux.modeReplace")),
+				Button(ClassStr(boolBtnClass("btn btn-sm", !isReplace)), Type("button"), Attr("data-testid", "import-mode-append"), Attr("aria-pressed", boolStr(!isReplace)), OnClick(c.onModeAppend), uistate.T("importux.modeAppend")),
+			),
+		)),
 		IfElse(c.source.Get() == "", ui.CreateElement(importTypePicker, importTypePickerProps{OnCSV: c.onPickCSV, OnStatement: c.onPickStmt, OnOrder: c.onPickAmazon, OnPDF: c.onPickPDF, OnReceipt: c.onPickReceipt}), ui.CreateElement(importSourceForm, c)),
 		If(c.source.Get() == "", ui.CreateElement(importPickerHistory, c)),
 	)
 }
 
+func boolBtnClass(base string, active bool) string {
+	if active {
+		return base + " btn-primary"
+	}
+	return base + " btn-ghost"
+}
+
 func importSourceForm(c *documentsController) ui.Node {
+	draftNote := uistate.T("importux.noteReplace", len(c.rows))
+	if c.incomingMode.Get() == importdraft.IncomingAppend {
+		draftNote = uistate.T("importux.noteAppend", len(c.rows))
+	}
 	return Div(css.Class(importStack), Attr("data-testid", "import-source-form"),
 		Button(css.Class("btn btn-ghost btn-sm import-back-btn"), Type("button"), Attr("data-testid", "import-back-types"), OnClick(c.backToTypes), Disabled(c.busy()), uistate.T("importux.allTypes")),
 		Div(css.Class(importSourceCard, importStack), Attr("data-testid", "import-source-card"),
-			If(len(c.rows) > 0, P(css.Class(importMuted), Attr("data-testid", "import-draft-note"), uistate.T("imb.ready"))),
+			If(len(c.rows) > 0, P(css.Class(importMuted), Attr("data-testid", "import-draft-note"), draftNote)),
 			If(c.source.Get() == "csv", ui.CreateElement(importCSVSource, c)),
 			If(c.source.Get() == "stmt", ui.CreateElement(importStatementSource, c)),
 			If(c.source.Get() == "amazon", ui.CreateElement(importOrderSource, c)),
@@ -205,8 +232,9 @@ func (c *documentsController) applySavedProfile(sp importmap.SavedProfile) {
 		return
 	}
 	c.wizardVisible.Set(false)
-	c.setDraft(rows2)
-	c.msg.Set(importdraft.ParsedMessage(len(rows2), rowErrors, rowWarnings, uistate.T))
+	if c.applyIncomingRows(rows2) {
+		c.msg.Set(importdraft.ParsedMessage(len(rows2), rowErrors, rowWarnings, uistate.T))
+	}
 	c.rev.Set(c.rev.Get() + 1)
 
 }

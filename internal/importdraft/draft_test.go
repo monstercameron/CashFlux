@@ -98,6 +98,42 @@ func TestIdentityEditsCategoriesAndFailedRows(t *testing.T) {
 	}
 }
 
+func TestIsExactDuplicateSubmissionAndReplaceAll(t *testing.T) {
+	batch := []extract.Row{
+		{Date: "2026-03-01", Description: "Coffee Shop", Amount: "-4.50"},
+		{Date: "2026-03-02", Description: "Coffee Shop", Amount: "-4.50"},
+		{Date: "2026-03-03", Description: "Payroll", Amount: "1200.00"},
+	}
+	m := New(batch)
+	if !IsExactDuplicateSubmission(m.Rows, batch) {
+		t.Fatal("expected exact resubmission to be detected as duplicate")
+	}
+	// Reordered rows are still an exact duplicate submission.
+	reordered := []extract.Row{batch[2], batch[0], batch[1]}
+	if !IsExactDuplicateSubmission(m.Rows, reordered) {
+		t.Fatal("expected reordered resubmission to be detected as duplicate")
+	}
+	// Extra identical occurrence beyond what is already in the draft is NOT a duplicate.
+	more := append(append([]extract.Row(nil), batch...), batch[0])
+	if IsExactDuplicateSubmission(m.Rows, more) {
+		t.Fatal("expected extra occurrence not to be treated as duplicate")
+	}
+	// Different description or amount is not a duplicate.
+	different := []extract.Row{{Date: "2026-03-04", Description: "Grocery", Amount: "-45.00"}}
+	if IsExactDuplicateSubmission(m.Rows, different) {
+		t.Fatal("expected new rows not to be treated as duplicate")
+	}
+	if IsExactDuplicateSubmission(nil, batch) || IsExactDuplicateSubmission(m.Rows, nil) {
+		t.Fatal("empty existing or incoming must return false")
+	}
+
+	// ReplaceAll swaps the draft atomically without doubling rows.
+	m.ReplaceAll("stmt", different)
+	if len(m.Rows) != 1 || m.Rows[0].Description != "Grocery" || m.Source != "stmt" || m.Stage != "review" {
+		t.Fatalf("unexpected ReplaceAll state: %+v", m)
+	}
+}
+
 func TestRemovalNeverChangesOtherIdentitiesProperty(t *testing.T) {
 	property := func(count uint8, remove uint8) bool {
 		n := int(count)%64 + 1

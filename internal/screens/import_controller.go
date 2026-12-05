@@ -63,6 +63,9 @@ type documentsController struct {
 	receiptTotal                  ui.State[string]
 	receiptMerchant               ui.State[string]
 	stage                         ui.State[string]
+	incomingMode                  ui.State[string]
+	onModeReplace                 ui.Handler
+	onModeAppend                  ui.Handler
 	setDraft                      func([]extract.Row)
 	pdfData                       ui.State[string]
 	pdfBytes                      ui.State[[]byte]
@@ -278,6 +281,7 @@ func (c *documentsController) useGoInput() {
 			return
 		}
 		c.cancelAI()
+		c.incomingMode.Set(importdraft.IncomingAppend)
 		next := transitionImportFlow(importFlowState{Stage: importFlowStage(c.stage.Get()), Source: importFlowSource(c.source.Get())}, importActionAddMore)
 		c.stage.Set(string(next.Stage))
 		c.source.Set(string(next.Source))
@@ -524,8 +528,9 @@ func (c *documentsController) useParseStatement() {
 		}
 		// Successful parse — hide wizard, populate draft.
 		c.wizardVisible.Set(false)
-		c.setDraft(rows)
-		c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(rows), "row", "rows")) + statementImportCounts(c.statementAmbiguousDates.Get(), c.statementAmbiguousNumbers.Get(), c.statementInvalidRows.Get()))
+		if c.applyIncomingRows(rows) {
+			c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(rows), "row", "rows")) + statementImportCounts(c.statementAmbiguousDates.Get(), c.statementAmbiguousNumbers.Get(), c.statementInvalidRows.Get()))
+		}
 		c.rev.Set(c.rev.Get() + 1)
 	}))
 }
@@ -576,8 +581,9 @@ func (c *documentsController) useApplyWizard() {
 			return
 		}
 		c.wizardVisible.Set(false)
-		c.setDraft(rows)
-		c.msg.Set(importdraft.ParsedMessage(len(rows), rowErrors, rowWarnings, uistate.T))
+		if c.applyIncomingRows(rows) {
+			c.msg.Set(importdraft.ParsedMessage(len(rows), rowErrors, rowWarnings, uistate.T))
+		}
 		c.rev.Set(c.rev.Get() + 1)
 	}
 }
@@ -939,13 +945,16 @@ func (c *documentsController) useDraftSession() {
 	c.receiptTotal = ui.UseState("")
 	c.receiptMerchant = ui.UseState("")
 	c.stage = ui.UseState("input")
+	c.incomingMode = ui.UseState(importdraft.IncomingReplace)
+	c.onModeReplace = ui.UseEvent(Prevent(func() { c.incomingMode.Set(importdraft.IncomingReplace) }))
+	c.onModeAppend = ui.UseEvent(Prevent(func() { c.incomingMode.Set(importdraft.IncomingAppend) }))
 	c.job = ui.UseMemo(func() *importPanelJob {
 		model := importdraft.New(c.draft.Get())
 		model.RestoreMetadata(c.draftMetadata.Get())
 		return &importPanelJob{model: model}
 	}, "import-session")
 	c.model = c.job.model
-	c.setDraft = c.appendRows
+	c.setDraft = func(rows []extract.Row) { c.applyIncomingRows(rows) }
 	ui.UseEffect(func() func() {
 		c.syncDraft()
 		activeImportPanel = c.job

@@ -36,6 +36,34 @@ func (c *documentsController) appendRows(rows []extract.Row) {
 	c.syncDraft()
 }
 
+// applyIncomingRows handles newly parsed rows when a retained draft may already
+// exist. Exact resubmissions resume the existing draft instead of doubling it;
+// otherwise the explicit replace/append mode controls how rows combine.
+func (c *documentsController) applyIncomingRows(rows []extract.Row) bool {
+	if c.busy() || len(rows) == 0 {
+		return false
+	}
+	if len(c.model.Rows) > 0 && importdraft.IsExactDuplicateSubmission(c.model.Rows, rows) {
+		c.cancelAI()
+		c.stage.Set("review")
+		c.model.Stage = "review"
+		c.msg.Set(uistate.T("importux.duplicateResumed", len(rows)))
+		return false
+	}
+	if len(c.model.Rows) > 0 && c.incomingMode.Get() == importdraft.IncomingReplace {
+		if len(rows) > maxImportRows {
+			c.msg.Set(uistate.T("impc.tooManyRows", maxImportRows))
+			return false
+		}
+		c.cancelAI()
+		c.model.ReplaceAll(c.source.Get(), rows)
+		c.syncDraft()
+		return true
+	}
+	c.appendRows(rows)
+	return true
+}
+
 func (c *documentsController) confirmReplace(rows []extract.Row) {
 	if c.busy() {
 		return

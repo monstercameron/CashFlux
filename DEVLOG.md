@@ -36945,3 +36945,9 @@ Saving a transaction filter previously required navigating to `More → Views`. 
 ## 2026-12-04 — Exclude balance checkpoints from Uncategorized review queue (#97)
 
 `txnfilter.Apply` (`Criteria.Uncategorized`) and `CountPresets` previously counted every non-transfer row with an empty category, including balance checkpoints and adjustments that have `ExcludeFromReports: true`. Updated both (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/presetcounts.go`) to require `t.CountsInReports()` for the Uncategorized filter and count, and added `TestUncategorizedExcludesBalanceCheckpointsAndExcludedRows`.
+
+
+
+## 2026-12-04 — Prevent statement import Cancel/reopen from doubling draft rows (#86)
+
+`parseStatement`, `applyWizard`, and `applySavedProfile` previously routed through `appendRows`, so reopening the importer after Cancel and resubmitting the same text doubled the retained draft without warning. Added `IsExactDuplicateSubmission` (multiset-aware normalized row comparison) and `ReplaceAll` in `internal/importdraft/draft.go` with unit tests, wired `applyIncomingRows` and an explicit `Replace draft` / `Append to draft` mode toggle (defaulting to Replace on reopen and Append when clicking "Add another source"), and rendered a retained-draft banner (`import-retained-draft-banner`) with `Resume draft` and `Start fresh` actions in `internal/screens/import_views.go`.
