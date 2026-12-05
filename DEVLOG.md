@@ -36999,3 +36999,9 @@ Classifying both sides of an internal transfer previously left `TransferGroupID`
 ## 2026-12-04 — Show category suggestion basis and keep ambiguous P2P payments pending (#103)
 
 `importdraft.SuggestLocal` previously returned only category names without exposing whether a suggestion came from user rules, recent payee history, or the merchant dictionary, and did not explicitly hold person-to-person payments pending confirmation. Added `SuggestionNote`, `IsPersonToPerson`, and `SuggestLocalWithNotes` in `internal/importdraft/suggestions.go` (with unit tests in `suggestions_test.go`), stored `SuggestionNotes` on `importdraft.Model`, and displayed each row's plain-English basis (`draft-category-basis`) in `internal/screens/documents.go`.
+
+
+
+## 2026-12-04 — Bound Assistant request wait and ensure Cancel always restores Ask (#100)
+
+The Assistant tool loop (`internal/screens/insights.go`) previously waited on `<-ch` without a timeout and called `current.Cancel()` before resetting UI state, so a stalled server AI response could stay on `Thinking…` indefinitely and a failing transport cancel could leave `loading` stuck true. Added `WaitWithTimeout` and panic-safe transport cancellation to `internal/assistantloop/session.go` (with unit tests in `session_test.go`), bounded each step with `assistantStepTimeout` (90 s) surfacing `insights.requestTimeout`, and updated `cancelCurrentSession` to clear UI state before calling `current.Cancel()`.

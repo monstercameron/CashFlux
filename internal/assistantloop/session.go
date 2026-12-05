@@ -4,7 +4,43 @@
 // interactive assistant request session.
 package assistantloop
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
+
+// WaitOutcome reports how WaitWithTimeout resolved.
+type WaitOutcome int
+
+const (
+	WaitResult WaitOutcome = iota
+	WaitCancelled
+	WaitTimedOut
+)
+
+// WaitWithTimeout waits for a value from ch, cancellation on done, or timeout.
+// A non-positive timeout disables the deadline.
+func WaitWithTimeout[T any](done <-chan struct{}, ch <-chan T, timeout time.Duration) (T, WaitOutcome) {
+	var zero T
+	if timeout <= 0 {
+		select {
+		case v := <-ch:
+			return v, WaitResult
+		case <-done:
+			return zero, WaitCancelled
+		}
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case v := <-ch:
+		return v, WaitResult
+	case <-done:
+		return zero, WaitCancelled
+	case <-timer.C:
+		return zero, WaitTimedOut
+	}
+}
 
 // Session owns cancellation for one conversation's active assistant loop.
 // ConversationID is fixed at construction so later UI selection changes cannot
@@ -51,7 +87,10 @@ func (s *Session) SetCancel(cancel func()) {
 	}
 	s.mu.Unlock()
 	if cancel != nil {
-		cancel()
+		func() {
+			defer func() { _ = recover() }()
+			cancel()
+		}()
 	}
 }
 
@@ -69,7 +108,10 @@ func (s *Session) Cancel() {
 	s.cancel = nil
 	s.mu.Unlock()
 	if cancel != nil {
-		cancel()
+		func() {
+			defer func() { _ = recover() }()
+			cancel()
+		}()
 	}
 }
 

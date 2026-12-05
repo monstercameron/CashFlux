@@ -49,7 +49,8 @@ var changesetKeys = Catalog{
 	// user's own and changing their mind is a legitimate answer.
 	// The last-resort message when the tool loop itself fails. It says what to do,
 	// because the alternative the user faces otherwise is reloading the page.
-	"insights.loopFailed":  "Something went wrong while I was working on that. Your data is untouched — try asking again.",
+	"insights.loopFailed":     "Something went wrong while I was working on that. Your data is untouched — try asking again.",
+	"insights.requestTimeout": "The assistant took too long to respond. Check your connection or AI settings and try again.",
 	"insights.budgetSpent": "This chat has spent its %s-token cap. Raise the cap above, or start a new chat.",
 	// --- C391 confidence on inferred findings ---
 	// --- G2-C7 chat polish: rename, search, export, edit-and-resend, feedback ---

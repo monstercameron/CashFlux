@@ -49,6 +49,8 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+var assistantStepTimeout = 90 * time.Second
+
 type assistantChatTransportFunc func(
 	useBackend bool, serverURL, serverToken, key, baseURL, model string,
 	messages []ai.Message, temperature float64, effort string, tools []ai.Tool,
@@ -311,13 +313,17 @@ func Insights() ui.Node {
 	// between turns.
 	streaming := ui.UseState("")
 	cancelCurrentSession := func() {
-		if current := sessionState.Get(); current != nil {
-			current.Cancel()
-		}
+		current := sessionState.Get()
+		// Restore UI controls before calling transport cancel so Cancel always
+		// returns the composer to an idle, retryable state even if the server
+		// never acknowledges the abort.
 		sessionState.Set(nil)
 		pendingApproval.Set(nil)
 		loading.Set(false)
 		streaming.Set("")
+		if current != nil {
+			current.Cancel()
+		}
 	}
 	cancelAI := ui.UseEvent(func() { cancelCurrentSession() })
 	ui.UseEffect(func() func() {
@@ -646,13 +652,20 @@ func Insights() ui.Node {
 					})
 				session.SetCancel(fc)
 
-				var r agentStep
-				select {
-				case r = <-ch:
-				case <-session.Done():
+				r, outcome := assistantloop.WaitWithTimeout(session.Done(), ch, assistantStepTimeout)
+				session.SetCancel(nil)
+				if outcome == assistantloop.WaitCancelled {
 					return
 				}
-				session.SetCancel(nil)
+				if outcome == assistantloop.WaitTimedOut {
+					session.Cancel()
+					if sessionState.Get() == session {
+						loading.Set(false)
+						streaming.Set("")
+						errMsg.Set(uistate.T("insights.requestTimeout"))
+					}
+					return
+				}
 				if !isCurrentSession() {
 					return
 				}
@@ -1574,7 +1587,7 @@ func Insights() ui.Node {
 		// keyed Send button (insights.send) for consistent screen-reader semantics.
 		trailing = Button(css.Class("chat-send"), Type("button"), Attr("data-testid", "assistant-send"), Attr("aria-label", uistate.T("insights.send")), Title(uistate.T("insights.send")), OnClick(onSubmit), uiw.Icon(icon.ArrowUp, css.Class(tw.W4, tw.H4)))
 	case loading.Get():
-		trailing = Button(css.Class("btn"), Type("button"), OnClick(cancelAI), uistate.T("insights.cancel"))
+		trailing = Button(css.Class("btn"), Type("button"), Attr("data-testid", "assistant-cancel"), OnClick(cancelAI), uistate.T("insights.cancel"))
 	default:
 		// C249: give the send button an explicit accessible name and mark the leading
 		// icon decorative so screen readers announce just "Send".

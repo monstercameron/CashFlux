@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestSessionCancelBeforeCallbackRegistration(t *testing.T) {
@@ -109,4 +110,37 @@ func TestApprovalWaitReturnsDecline(t *testing.T) {
 	if approved || !responded {
 		t.Fatalf("declined Wait = %t, %t; want false, true", approved, responded)
 	}
+}
+
+func TestWaitWithTimeoutAndCancelSafety(t *testing.T) {
+	t.Run("stalled request times out", func(t *testing.T) {
+		s := NewSession("conv-1")
+		ch := make(chan string, 1)
+		if _, got := WaitWithTimeout(s.Done(), ch, 20*time.Millisecond); got != WaitTimedOut {
+			t.Fatalf("WaitWithTimeout = %v, want WaitTimedOut", got)
+		}
+	})
+	t.Run("cancel unblocks even if transport cancel panics", func(t *testing.T) {
+		s := NewSession("conv-2")
+		s.SetCancel(func() { panic("abort controller failed") })
+		s.Cancel()
+		if s.Active() {
+			t.Fatal("session must be inactive after Cancel")
+		}
+		ch := make(chan string, 1)
+		if _, got := WaitWithTimeout(s.Done(), ch, time.Second); got != WaitCancelled {
+			t.Fatalf("WaitWithTimeout = %v, want WaitCancelled", got)
+		}
+	})
+	t.Run("subsequent session succeeds while old session stays cancelled", func(t *testing.T) {
+		oldS := NewSession("conv-3")
+		oldS.Cancel()
+		newS := NewSession("conv-3")
+		ch := make(chan string, 1)
+		ch <- "ok"
+		val, got := WaitWithTimeout(newS.Done(), ch, time.Second)
+		if got != WaitResult || val != "ok" || oldS.Active() {
+			t.Fatalf("got=(%q,%v) oldActive=%v, want (ok,WaitResult,false)", val, got, oldS.Active())
+		}
+	})
 }
