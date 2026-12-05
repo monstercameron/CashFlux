@@ -54,10 +54,12 @@ type RecordChange struct {
 // When Available is false, UnavailableSides identifies which side could not
 // be read; changes are nil and no conclusions are drawn about that side.
 type Comparison struct {
-	Available        bool
-	UnavailableSides []Side
-	Counts           map[Side]map[string]int
-	Changes          []RecordChange
+	Available             bool
+	UnavailableSides      []Side
+	Counts                map[Side]map[string]int
+	Changes               []RecordChange
+	SnapshotsEquivalent   bool
+	HasUnshownDifferences bool
 }
 
 // Compare returns a deterministic count and record diff for local and server

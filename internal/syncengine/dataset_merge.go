@@ -141,11 +141,15 @@ func DatasetToCheckpointSnapshot(rawJSON []byte) (conflictcheckpoint.Snapshot, m
 			ID:     a.ID,
 			Label:  strings.TrimSpace(a.Name),
 			Values: map[string]string{
-				"name":     a.Name,
-				"class":    string(a.Class),
-				"type":     string(a.Type),
-				"currency": a.Currency,
-				"archived": fmt.Sprintf("%t", a.Archived),
+				"name":                 a.Name,
+				"class":                string(a.Class),
+				"type":                 string(a.Type),
+				"currency":             a.Currency,
+				"archived":             fmt.Sprintf("%t", a.Archived),
+				"opening_balance":      fmt.Sprintf("%d:%s", a.OpeningBalance.Amount, a.OpeningBalance.Currency),
+				"liability_sign":       string(a.LiabilitySign),
+				"exclude_from_net_worth": fmt.Sprintf("%t", a.ExcludeFromNetWorth),
+				"notes":                a.Notes,
 			},
 		})
 	}
@@ -174,14 +178,18 @@ func DatasetToCheckpointSnapshot(rawJSON []byte) (conflictcheckpoint.Snapshot, m
 			ID:     tx.ID,
 			Label:  fmt.Sprintf("%s (%s, %d %s)", label, tx.Date.Format("2006-01-02"), tx.Amount.Amount, tx.Amount.Currency),
 			Values: map[string]string{
-				"date":     tx.Date.Format("2006-01-02"),
-				"amount":   fmt.Sprintf("%d", tx.Amount.Amount),
-				"currency": tx.Amount.Currency,
-				"payee":    tx.Payee,
-				"desc":     tx.Desc,
-				"account":  tx.AccountID,
-				"category": tx.CategoryID,
-				"cleared":  fmt.Sprintf("%t", tx.Cleared),
+				"date":                 tx.Date.Format("2006-01-02"),
+				"amount":               fmt.Sprintf("%d", tx.Amount.Amount),
+				"currency":             tx.Amount.Currency,
+				"payee":                tx.Payee,
+				"desc":                 tx.Desc,
+				"account":              tx.AccountID,
+				"category":             tx.CategoryID,
+				"cleared":              fmt.Sprintf("%t", tx.Cleared),
+				"transfer_account":     tx.TransferAccountID,
+				"transfer_group":       tx.TransferGroupID,
+				"exclude_from_reports": fmt.Sprintf("%t", tx.ExcludeFromReports),
+				"reviewed":             fmt.Sprintf("%t", tx.Reviewed),
 			},
 		})
 	}
@@ -196,6 +204,8 @@ func DatasetToCheckpointSnapshot(rawJSON []byte) (conflictcheckpoint.Snapshot, m
 				"limit":    fmt.Sprintf("%d", b.Limit.Amount),
 				"currency": b.Limit.Currency,
 				"period":   string(b.Period),
+				"rollover": fmt.Sprintf("%t", b.Rollover),
+				"owner":    b.OwnerID,
 			},
 		})
 	}
@@ -223,4 +233,38 @@ func DatasetToCheckpointSnapshot(rawJSON []byte) (conflictcheckpoint.Snapshot, m
 		})
 	}
 	return conflictcheckpoint.Snapshot{Available: true, Records: records}, counts, nil
+}
+
+// CompareDatasetSnapshots compares local and server dataset JSON snapshots,
+// distinguishing revision-only equivalent copies from differences in fields
+// outside the summarized record list.
+func CompareDatasetSnapshots(localJSON, serverJSON []byte) (conflictcheckpoint.Comparison, error) {
+	localSnap, _, err := DatasetToCheckpointSnapshot(localJSON)
+	if err != nil {
+		return conflictcheckpoint.Comparison{}, err
+	}
+	serverSnap, _, err := DatasetToCheckpointSnapshot(serverJSON)
+	if err != nil {
+		return conflictcheckpoint.Comparison{}, err
+	}
+	cmp, err := conflictcheckpoint.Compare(localSnap, serverSnap)
+	if err != nil || !cmp.Available {
+		return cmp, err
+	}
+	if len(cmp.Changes) == 0 {
+		localDS, errL := store.Import(localJSON)
+		serverDS, errS := store.Import(serverJSON)
+		if errL == nil && errS == nil {
+			canonL, e1 := store.Export(localDS)
+			canonS, e2 := store.Export(serverDS)
+			if e1 == nil && e2 == nil {
+				if string(canonL) == string(canonS) {
+					cmp.SnapshotsEquivalent = true
+				} else {
+					cmp.HasUnshownDifferences = true
+				}
+			}
+		}
+	}
+	return cmp, nil
 }

@@ -37017,3 +37017,9 @@ The Assistant tool loop (`internal/screens/insights.go`) previously waited on `<
 ## 2026-12-04 — Explain per-tab unlock scope and log unlock completion timing (#107, #102)
 
 `showProtectedStorageGate` (`internal/app/applockgate.go`) previously displayed the generic `enc31.preserved` message even on normal `atrest.ErrLocked` per-tab locks, leaving users unsure whether opening a second tab or refreshing had lost their session. Added `enc31.perTabScope` explaining that each tab unlocks separately while other tabs and saved data remain unaffected, and logged structured `duration_ms` and `ok` status (no secrets) on unlock completion.
+
+
+
+## 2026-12-04 — Compare full account/transaction fields and explain zero-diff sync conflicts (#101)
+
+`syncengine.DatasetToCheckpointSnapshot` previously omitted account `OpeningBalance`, `LiabilitySign`, `ExcludeFromNetWorth`, `Notes`, transaction transfer/report/reviewed fields, and budget `Rollover`/`OwnerID`, and `cloudConflictReview` showed `0 differing records` without clarifying whether the two snapshots were equivalent or differed in non-listed settings. Added those fields to `DatasetToCheckpointSnapshot`, added `CompareDatasetSnapshots` (`internal/syncengine/dataset_merge.go` + unit tests in `dataset_compare_test.go`) to set `SnapshotsEquivalent` vs `HasUnshownDifferences`, wired it in `internal/app/sync_v2_adapter.go`, and displayed the distinction in `internal/app/cloud_conflict.go`.

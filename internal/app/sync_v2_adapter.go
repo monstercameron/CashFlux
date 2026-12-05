@@ -509,12 +509,7 @@ func activeV2ConflictComparison() (conflictcheckpoint.Comparison, bool) {
 	if c == nil {
 		return conflictcheckpoint.Comparison{}, false
 	}
-	localSnap, _, errL := syncengine.DatasetToCheckpointSnapshot(c.LocalJSON)
-	serverSnap, _, errS := syncengine.DatasetToCheckpointSnapshot(c.ServerJSON)
-	if errL != nil || errS != nil {
-		return conflictcheckpoint.Comparison{}, false
-	}
-	cmp, err := conflictcheckpoint.Compare(localSnap, serverSnap)
+	cmp, err := syncengine.CompareDatasetSnapshots(c.LocalJSON, c.ServerJSON)
 	if err != nil || !cmp.Available {
 		return conflictcheckpoint.Comparison{}, false
 	}

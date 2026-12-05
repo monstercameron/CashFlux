@@ -147,6 +147,8 @@ func init() {
 		"cloud1.mergeBoth":               "Merge both copies",
 		"cloud1.mergeBothHint":           "Combine non-overlapping edits from both devices live in place, keeping this device's edit on colliding records.",
 		"cloud1.diffSummary":             "This device: %d transactions · Server copy: %d transactions · %d differing records.",
+		"cloud1.diffEquivalent":          "Both copies hold the same data — only the sync revision differs.",
+		"cloud1.diffUnshown":             "No differences in listed records, but other workspace settings or records differ between the two copies.",
 		"cloud1.keepLocalFailed":         "Couldn't apply your local copy: %s",
 		"cloud1.keepLocalDone":           "Kept this device's copy and synced it.",
 		"cloud1.useServerFailed":         "Couldn't apply the server copy: %s",

@@ -42,6 +42,8 @@ func cloudConflictReview(p cloudConflictReviewProps) uic.Node {
 		}
 		diffNode = Div(css.Class("card", tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "sync-conflict-diff"),
 			P(css.Class(tw.FontSM, tw.FontMedium), summary),
+			If(len(items) == 0 && p.Comparison.SnapshotsEquivalent, P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "sync-conflict-equivalent"), uistate.T("cloud1.diffEquivalent"))),
+			If(len(items) == 0 && p.Comparison.HasUnshownDifferences, P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "sync-conflict-unshown"), uistate.T("cloud1.diffUnshown"))),
 			If(len(items) > 0, Ul(css.Class(tw.Flex, tw.FlexCol, tw.Gap1), items)),
 		)
 	}
