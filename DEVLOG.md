@@ -36885,3 +36885,8 @@ In dark mode, `.budget-crow-chip.is-danger` (`#d8716f` on `#473133`, 3.71:1), ca
 ## 2026-12-04 — Clarify budget search empty state when hidden by active health filter (#125)
 
 In `internal/screens/budgets_list_rows.go`, searching for a budget name while a health filter (e.g. `Over budget`) hid all matches showed `"No budgets match “<query>”."` with no mention of the active filter. Added `budgetSearchHiddenByFilter` and `budgetHealthFilterLabel` with i18n strings in `internal/i18n/en_budgetpolish.go` so matches outside the active filter explain the filter constraint and provide a one-click `Show “<query>” in all budgets` button that clears the health filter while keeping the query.
+
+
+## 2026-12-04 — Give each Cover overages source selector a distinct accessible name (#127)
+
+Every row selector in `internal/screens/budgets_coverall.go` previously used `aria-label="Cover from"`, making multiple overage rows indistinguishable to assistive technology. Added `coverAll.sourceFor` (`"Cover %s from"`) in `internal/i18n/en_coverall.go` and wired `aria-label` + `aria-describedby="cover-all-over-<id>"` onto each row's `<select>`.

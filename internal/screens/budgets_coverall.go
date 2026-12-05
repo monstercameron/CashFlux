@@ -289,8 +289,10 @@ type coverAllRowProps struct {
 func coverAllRow(props coverAllRowProps) ui.Node {
 	onChange := ui.UseEvent(func(e ui.Event) { props.OnChange(e.GetValue()) })
 	o := props.Over
+	overDescID := "cover-all-over-" + o.ID
 	opts := []any{css.Class("field cover-all-src"), Attr("data-testid", "cover-all-src-"+o.ID),
-		Attr("aria-label", uistate.T("coverAll.sourceLabel")), OnChange(onChange)}
+		Attr("aria-label", uistate.T("coverAll.sourceFor", o.Name)),
+		Attr("aria-describedby", overDescID), OnChange(onChange)}
 	opts = append(opts,
 		Option(Value(""), SelectedIf(props.Selected == ""), uistate.T("coverAll.sourceSkip")),
 		If(!o.Rollover, Option(Value(coverAllNextSource), SelectedIf(props.Selected == coverAllNextSource), uistate.T("coverAll.sourceNextMonth"))))
@@ -301,7 +303,7 @@ func coverAllRow(props coverAllRowProps) ui.Node {
 	return Div(css.Class("cover-all-row"), Attr("data-testid", "cover-all-row"),
 		Div(css.Class("cover-all-row-main"),
 			Span(css.Class("cover-all-row-name"), o.Name),
-			Span(css.Class("cover-all-row-over", tw.TextDown), uistate.T("coverAll.overBy", fmtMoney(o.Shortfall)))),
+			Span(css.Class("cover-all-row-over", tw.TextDown), ID(overDescID), uistate.T("coverAll.overBy", fmtMoney(o.Shortfall)))),
 		Div(css.Class("cover-all-row-src"),
 			Span(css.Class("cover-all-row-srclabel", tw.FontXS, tw.TextDim), uistate.T("coverAll.sourceLabel")),
 			Select(opts...)))

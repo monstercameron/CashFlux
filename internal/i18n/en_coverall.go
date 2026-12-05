@@ -24,6 +24,7 @@ var coverAllKeys = Catalog{
 	// One over-budget row.
 	"coverAll.overBy":      "over by %s",
 	"coverAll.sourceLabel": "Cover from",
+	"coverAll.sourceFor":   "Cover %s from",
 
 	// Coverage sources.
 	"coverAll.sourceSkip":      "Leave uncovered",
