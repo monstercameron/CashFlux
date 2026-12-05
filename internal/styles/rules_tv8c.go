@@ -40,4 +40,8 @@ func registerTV8C() {
 	ruleMedia("(max-width: 760px)", ".txn-count-figures", gridColumn("1"), gridRow("1"))
 	ruleMedia("(max-width: 760px)", ".txn-count-upcoming-fact", gridColumn("1"), gridRow("2"), justifySelf("start"))
 	ruleMedia("(max-width: 760px)", ".txn-category-breakdown", gridColumn("1"), gridRow("3"))
+	// Wrap category legend items cleanly on narrow viewports so labels and
+	// amounts never shrink past their content or overlap adjacent items (#111).
+	ruleMedia("(max-width: 760px)", ".txn-category-list", flexWrap("wrap"), gap("var(--space-2) var(--space-3)"))
+	ruleMedia("(max-width: 760px)", ".txn-category-item", flex("0 0 auto"), maxWidth("100%"))
 }

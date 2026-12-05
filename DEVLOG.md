@@ -36855,3 +36855,8 @@ At 320–390px viewports, `.bento-budgets .budlist-head` carried `max-height: 96
 ## 2026-12-04 — Align mobile ledger headers and rows in one table (#110)
 
 In `internal/styles/rules_uxt3.go`, `.bento-ledger .txn-table` / `tbody` / `thead tr` were restored to `display: table` / `table-row-group` / `table-row` only inside `@media (min-width: 641px) and (max-width: 1180px)`, while `thead`, `thead th`, `tbody tr.row`, and `tbody tr.row > td` were forced to table roles at `@media (max-width: 1180px)`. On phones (`<= 640px`), that left `table` and `tbody` as `display: block` while `thead` and `tr.row` were table parts, causing the browser to synthesize two separate anonymous tables with mismatched column x-coordinates. Unified the table display rules under `@media (max-width: 1180px)` and added `overflow-x: auto` on `.txn-table-card` with `min-width: 580px` on `.txn-table` at `<= 640px`.
+
+
+## 2026-12-04 — Wrap Transactions spending-by-category legend on phones (#111)
+
+`internal/styles/rules_tv8c.go` registered `.txn-category-list { flex-wrap: nowrap; }` after `rules_tv7b.go`'s `@media (max-width: 1180px)` wrap rule with equal specificity, overriding mobile wrapping and forcing all category buttons onto one horizontal line where `flex: 0 1 auto; min-width: 0; overflow: visible` let amounts bleed across neighboring buttons at 390px. Added `@media (max-width: 760px)` wrap (`flex-wrap: wrap`) and `flex: 0 0 auto; max-width: 100%` rules at the end of `registerTV8C()`.
