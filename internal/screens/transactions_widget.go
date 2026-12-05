@@ -885,8 +885,12 @@ func txnTableRegion(props txnTableRegionProps) ui.Node {
 			e.StopPropagation()
 		}
 	})
+	activePeriod := uistate.UsePeriod().Get().Label()
+	saveLive := state.UseAtom("cf.txn.saveAnnounce", "")
+	setTxnSaveAnnounce = saveLive.Set
 	return uiw.Widget(uiw.WidgetProps{ID: "txn-table", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: Div(css.Class("txn-table-card"), Attr("role", "region"), Attr("aria-label", uistate.T("txw1.tableRegion")), OnKeyDown(keyDown),
+		Body: Div(css.Class("txn-table-card"), Attr("role", "region"), Attr("aria-label", uistate.T("txw1.tableRegion")), Attr("data-active-period", activePeriod), OnKeyDown(keyDown),
+			Span(css.Class("sr-only"), Attr("data-testid", "txn-save-live"), Attr("role", "status"), Attr("aria-live", "polite"), Attr("aria-atomic", "true"), saveLive.Get()),
 			Div(css.Class("txn-table-head"),
 				H2(css.Class("card-title"), uistate.T("nav.transactions")),
 				txnTableScopedCountFacts(props.App, props.Filter, props.Shown, props.Base, props.App.Settings().FXRates, txnTableFactsContext{Snapshot: props.Derived, Lens: props.Lens})),
@@ -1321,7 +1325,7 @@ func txnRowDescriptionCell(props txnFrameRowCellsProps) ui.Node {
 						badge,
 						If(r.Cleared, ui.CreateElement(txnMark, txnMarkProps{TestID: "txn-cleared", Label: uistate.T("uxt5.cleared"), Content: txnRowClearedGlyph(), Detail: uistate.T("txnmark.clearedDetail"), CTA: uistate.T("txnmark.clearedCTA"), OnCTA: txnMarkClearedFilter(setFilter)})),
 						If(r.HasNote, ui.CreateElement(txnRowNote, txnRowNoteProps{Note: r.Note, OnEdit: func() { r.OnOpen(r.ID) }})),
-						If(props.SaveStatus != "", Span(ClassStr("muted"), Attr("role", "status"), props.SaveStatus)),
+						If(props.SaveStatus != "", Span(ClassStr("muted"), Attr("role", "status"), Attr("aria-live", "polite"), Attr("aria-atomic", "true"), props.SaveStatus)),
 						If(r.InfoText != "", ui.CreateElement(txnRowInfo, txnRowInfoProps{Text: r.InfoText, HasReceipt: r.Receipts > 0, HasFollowUps: r.FollowUpTotal > 0, HasSplits: r.HasSplits, FollowUps: r.FollowUps,
 							OnReceipt: func() {
 								if r.OnViewReceipt != nil {
@@ -1446,6 +1450,8 @@ func txnCategoryKind(amount money.Money) domain.CategoryKind {
 	return txntable.CategoryKind(amount)
 }
 
+var setTxnSaveAnnounce func(string)
+
 func applyTxnManualCategory(txnID, categoryID string) {
 	app := appstate.Default
 	if app == nil || txnID == "" || categoryID == "" {
@@ -1458,7 +1464,10 @@ func applyTxnManualCategory(txnID, categoryID string) {
 	catLabel := catname.LabelByID(app.Categories(), categoryID)
 	commit := func() {
 		confirmed := txnreview.Confirm(txn, categoryID)
-		_ = commitUndoable(uistate.T("r10w.categoryFiled", catLabel), []string{txnID}, func() error { return app.PutTransactionsAtomic([]domain.Transaction{confirmed}) })
+		savedMsg := uistate.T("r10w.categoryFiled", catLabel)
+		if err := commitUndoable(savedMsg, []string{txnID}, func() error { return app.PutTransactionsAtomic([]domain.Transaction{confirmed}) }); err == nil && setTxnSaveAnnounce != nil {
+			setTxnSaveAnnounce(savedMsg)
+		}
 	}
 	if txn.HasSplits() {
 		uistate.ConfirmModalLabeled(

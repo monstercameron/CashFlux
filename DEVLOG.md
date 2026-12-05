@@ -37053,3 +37053,9 @@ Added `TrackingOnly bool` to `domain.Budget` (`internal/domain/entities.go`), pe
 ## 2026-12-04 — Clarify budget category assignment save state and accessible names (#98)
 
 Added `budgetview.SelectionsChanged` (`internal/budgetview/rollover_display.go`, tested in `rollover_display_test.go`), wired a pending-changes indicator (`budgetcats-pending`) and clearer `"Save tracked categories"` action in `internal/screens/budgets_categories.go`, and set explicit `" — "`-separated `aria-label` text on `budgetCatRow` checkboxes so adjacent spans do not concatenate in the accessibility tree.
+
+
+
+## 2026-12-04 — Expose active period and transaction save completion to assistive technology (#104)
+
+Added `data-active-period` and a polite `sr-only` `role="status"` live region (`txn-save-live`) to `txnTableFrame` (`internal/screens/transactions_widget.go`), added `aria-live="polite"` / `aria-atomic="true"` to per-row save indicators, and announced completed inline category saves with the final category name in `applyTxnManualCategory`.
