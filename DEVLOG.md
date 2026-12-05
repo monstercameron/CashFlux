@@ -37077,3 +37077,9 @@ Built `budgetview.NextMonthPlan` (`internal/budgetview/plan_next_month.go`, test
 ## 2026-12-04 — Add month-aware Budgets keyboard shortcuts and Command Palette entries (#120)
 
 Added `budgetview.ClassifyBudgetsKey` (`internal/budgetview/shortcuts.go`, tested in `shortcuts_test.go`), `screens.HandleBudgetsKey` (`/` focuses Filter budgets, `[` / `]` shift the Budgets month when no dialog or input is focused), `uistate.CurrentPeriod` / `uistate.ShiftPeriod`, and month-aware `Plan next month`, `Explain spending`, and `Review unbudgeted` commands in `internal/app/shortcuts.go`.
+
+
+
+## 2026-12-04 — Add resumable per-statement review flow from import results and Transactions (#117)
+
+Added `importdraft.StatementReviewState` and `BuildStatementReview` (`internal/importdraft/statement_review.go`, tested in `statement_review_test.go`) scoping by `SourceDocID` across month boundaries, separating row review decisions from balance differences, and identifying the next unresolved row. Wired the `"Review this statement"` button in `internal/screens/import_status.go` and the resumable `StatementReviewSheet` drawer in `internal/screens/transactions_statement_review.go` and `transactions_widget.go`.

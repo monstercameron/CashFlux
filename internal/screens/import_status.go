@@ -28,14 +28,25 @@ func importStatus(c *documentsController) ui.Node {
 		}
 	})
 	settings := ui.UseEvent(func() { uistate.OpenGlobalSettingsAt("ai") })
+	lastDocID := useLastImportedDocID()
+	stmtReviewDoc := useStatementReviewDocID()
+	reviewStmt := ui.UseEvent(func() {
+		if id := lastDocID.Get(); id != "" {
+			stmtReviewDoc.Set(id)
+			c.importModalOpen.Set(false)
+			c.nav.Navigate(uistate.RoutePath("/transactions"))
+		}
+	})
 	text := importdraft.StatusText(c.msg.Get(), c.aiErr.Get(), c.aiLoading.Get(), c.busy(), c.job.pending != nil, uistate.T)
 	if text == uistate.T("imb.ready") {
 		text = ""
 	}
 	canRetryLocal := c.aiErr.Get() != "" && c.source.Get() == "stmt" && strings.TrimSpace(c.stmtText.Get()) != "" && !c.aiLoading.Get() && !c.busy()
 	showAISettings := c.aiErr.Get() == uistate.T("imb.aiConfigError") && !c.needsKey.Get()
+	showReviewStmt := lastDocID.Get() != "" && !c.aiLoading.Get() && !c.busy() && len(c.rows) == 0
 	return Div(css.Class("import-status-bar"), Attr("data-testid", "import-status"), Attr("role", "status"), Attr("aria-live", "polite"),
 		If(text != "", P(css.Class("muted"), text)),
+		If(showReviewStmt, Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "import-review-statement"), OnClick(reviewStmt), uistate.T("importux.reviewStatement"))),
 		If(canRetryLocal, Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "import-retry-local"), OnClick(c.parseStatement), uistate.T("imb.retryLocal"))),
 		If(showAISettings, Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-ai-settings"), OnClick(settings), uistate.T("documents.goToSettings"))),
 		If(c.needsKey.Get(), Div(css.Class("notice notice-warn"), Span(uistate.T("documents.needKey")), Button(css.Class("btn btn-sm"), Type("button"), OnClick(settings), uistate.T("documents.goToSettings")))),

@@ -895,6 +895,7 @@ func txnTableRegion(props txnTableRegionProps) ui.Node {
 				H2(css.Class("card-title"), uistate.T("nav.transactions")),
 				txnTableScopedCountFacts(props.App, props.Filter, props.Shown, props.Base, props.App.Settings().FXRates, txnTableFactsContext{Snapshot: props.Derived, Lens: props.Lens})),
 			props.Body,
+			ui.CreateElement(StatementReviewSheet, struct{}{}),
 			ui.CreateElement(txnPageCategoryPicker, txnPageCategoryPickerProps{App: props.App, ID: props.Category.ID, Close: props.Category.Close})),
 	})
 }

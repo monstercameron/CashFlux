@@ -165,6 +165,9 @@ func (c *documentsController) finishImport(result appstate.CSVImportResult, csv 
 		c.syncDraft()
 	}
 	c.aiErr.Set("")
+	if result.Imported > 0 && result.DocumentID != "" && setLastImportedDocIDFn != nil {
+		setLastImportedDocIDFn(result.DocumentID)
+	}
 	c.msg.Set(uistate.T("impc.importSummary", result.Imported, result.Duplicates, len(result.Failed), len(result.PossibleDuplicates)))
 	if result.Imported > 0 {
 		key := "importux.imported"
