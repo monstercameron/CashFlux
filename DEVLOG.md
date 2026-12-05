@@ -1,3 +1,7 @@
+## 2026-12-05 — Prepare v1.19.160 release
+
+- Bumped `internal/version/version.go` to `1.19.160` and tagged `v1.19.160` to deploy the Transactions `Hide adjustments` / `Hide transfers` checkboxes and `txnfilter` hot-path optimizations to `https://budget.earlcameron.com`.
+
 ## 2026-12-05 — Add Hide adjustments and Hide transfers checkboxes to Transactions toolbar
 
 - Added `HideAdjustments` and `HideTransfers` to `txnfilter.Criteria` (`internal/txnfilter/txnfilter.go` + `hide_noise_test.go`), wired into `compiledCriteria.matches` and preserved across `ClearPageFilters` so users can visually declutter balance adjustments/checkpoints and balance transfers without affecting account balances.
