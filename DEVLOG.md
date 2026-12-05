@@ -1,3 +1,9 @@
+## 2026-12-05 — Fix budget overview headline reconciliation, Adherence carried-shortfall display, and split preservation on edit (#218, #224, #226)
+
+- `#218`: Ordered `p.v.SummaryActual` after `p.windowSpent` in `budgets_summary.go` when `p.v.SummaryReady` is true so the opening headline reports the same reconciled total (tracked + unbudgeted) as `Spent so far`.
+- `#224`: Guarded `txnreview.Confirm` in `txnform.Build` with `!t.HasSplits()` so opening and saving a split transaction without edits preserves every split line and member assignment, and editing Amount into an unbalanced state is blocked by `transactions.splitAmountMismatch`.
+- `#226`: Added `CarriedShortfall` and `PercentLabel` (`"Shortfall"`) to `budgetview.GlanceRow` and labeled negative rollover availability with `carried` instead of `100%` while keeping `$0.00` current-month spend visible.
+
 ## 2026-12-05 — Fix Plan next month hard-ceiling fit, destination-month persistence, and explicit $0 allocations (#221, #222, #223, #225)
 
 - `#221`: Updated `budgetview.NextMonthPlan.FitUnlockedToCeiling` to snap unlocked non-monthly rows to their round-trip `ProjectedMonthlyMinor()` and absorb any residual cents into monthly unlocked rows (or step down non-monthly rows if none exist) so a hard ceiling is never exceeded by cadence rounding.

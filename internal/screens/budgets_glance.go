@@ -140,7 +140,12 @@ func budgetGlanceRow(props budgetGlanceRowProps) ui.Node {
 					Style(map[string]string{"width": fmt.Sprintf("%d%%", row.BarWidth)})),
 				paceMark,
 			),
-			Span(css.Class("budget-glance-pct fig"), strconv.Itoa(row.Percent)+"%"),
+			Span(css.Class("budget-glance-pct fig"), func() string {
+				if row.PercentLabel != "" {
+					return row.PercentLabel
+				}
+				return strconv.Itoa(row.Percent) + "%"
+			}()),
 		),
 		Span(ClassStr(deltaCls), Attr("role", "cell"), deltaText),
 		Span(css.Class("budget-glance-status"), Attr("role", "cell"),

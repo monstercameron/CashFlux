@@ -142,7 +142,9 @@ func Build(original domain.Transaction, d Draft, accounts []domain.Account, txns
 	if d.SplitsEdited {
 		t.Splits = append([]domain.CategorySplit(nil), d.Splits...)
 	}
-	if confirms && !(d.SplitsEdited && len(d.Splits) > 0) {
+	// Preserve existing splits on no-op or unrelated edits; only collapse to a
+	// single confirmed category when the transaction is no longer split (#224).
+	if confirms && !t.HasSplits() {
 		t = txnreview.Confirm(t, d.CategoryID)
 	}
 	t = t.MarkCleared(d.Cleared, now)

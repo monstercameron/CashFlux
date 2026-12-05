@@ -633,11 +633,13 @@ func budgetSummaryStatus(p budgetSummaryStatusProps) ui.Node {
 		})
 	}
 	headlineView := p.v
-	if p.v.SummaryReady {
-		headlineView.TotalSpent = p.v.SummaryActual
-	}
 	if p.windowSpentSet {
 		headlineView.TotalSpent = p.windowSpent
+	}
+	// Prefer the reconciled total (tracked + unbudgeted) when available so the
+	// opening headline matches "Spent so far" (#218).
+	if p.v.SummaryReady {
+		headlineView.TotalSpent = p.v.SummaryActual
 	}
 	spent, plan := budgetHeadlineAmounts(headlineView, p.normalizedBudgetTotal)
 	statusFigure := fmtMoney(money.New(spent, p.v.Base))

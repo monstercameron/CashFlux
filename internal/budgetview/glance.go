@@ -20,18 +20,20 @@ const (
 // GlanceRow is the pure-Go presentation model for one ultra-compressed
 // adherence-scanning row on /budgets.
 type GlanceRow struct {
-	ID            string
-	Title         string
-	SpentText     string
-	LimitText     string
-	DeltaAmount   money.Money
-	IsOver        bool
-	Percent       int
-	BarWidth      int
-	PaceMarkerPct int
-	Tone          GlanceTone
-	StatusKey     string
-	HasError      bool
+	ID               string
+	Title            string
+	SpentText        string
+	LimitText        string
+	DeltaAmount      money.Money
+	IsOver           bool
+	CarriedShortfall bool
+	Percent          int
+	PercentLabel     string
+	BarWidth         int
+	PaceMarkerPct    int
+	Tone             GlanceTone
+	StatusKey        string
+	HasError         bool
 }
 
 // BuildGlanceRow translates a budgeting.Status into a single-line adherence row.
@@ -49,13 +51,24 @@ func BuildGlanceRow(s budgeting.Status, title string, paceOver bool, paceMarkerP
 	}
 	row.SpentText = FormatMoney(s.Spent)
 	row.LimitText = FormatMoney(s.Limit)
-	row.Percent = s.Percent
-	if row.Percent < 0 {
+	if s.Limit.Amount <= 0 && !s.Budget.TrackingOnly {
+		// Available funds started at or below zero after rollover carry (#226):
+		// label the carried deficit instead of showing a misleading "100%" next
+		// to $0.00 current-month spending.
+		row.CarriedShortfall = true
+		row.LimitText = FormatMoney(s.Limit) + " carried"
 		row.Percent = 0
-	}
-	row.BarWidth = row.Percent
-	if row.BarWidth > 100 {
+		row.PercentLabel = "Shortfall"
 		row.BarWidth = 100
+	} else {
+		row.Percent = s.Percent
+		if row.Percent < 0 {
+			row.Percent = 0
+		}
+		row.BarWidth = row.Percent
+		if row.BarWidth > 100 {
+			row.BarWidth = 100
+		}
 	}
 	if paceMarkerPct > 0 && paceMarkerPct < 100 {
 		row.PaceMarkerPct = paceMarkerPct
