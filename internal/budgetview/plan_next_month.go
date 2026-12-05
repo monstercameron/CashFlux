@@ -4,12 +4,34 @@ package budgetview
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
+
+// ParsePlannerAmount validates a user-typed ceiling or proposed row amount in
+// the Plan next month dialog (#176). Blank, negative, and nonnumeric values
+// return a plain-English error message so Apply stays blocked until fixed.
+func ParsePlannerAmount(raw string, decimals int) (int64, string) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, "Enter an amount (0 or more)."
+	}
+	if strings.HasPrefix(s, "-") || strings.HasPrefix(s, "−") {
+		return 0, "Amount cannot be negative."
+	}
+	parsed, err := money.ParseMinor(s, decimals)
+	if err != nil {
+		return 0, "Enter a valid number."
+	}
+	if parsed < 0 {
+		return 0, "Amount cannot be negative."
+	}
+	return parsed, ""
+}
 
 // NextMonthRow is one budget line in the Plan next month ceiling planner (#118, #168).
 // CurrentLimitMinor and ProposedMinor are always on a common monthly-equivalent
@@ -189,7 +211,8 @@ func (p NextMonthPlan) ApplyToBudgets(existing []domain.Budget) []domain.Budget 
 	var updated []domain.Budget
 	for _, b := range existing {
 		row, ok := byID[b.ID]
-		if !ok || row.ProposedMinor <= 0 || row.ProposedMinor == row.CurrentLimitMinor {
+		// Allow explicit $0 allocations for the destination month (#177); reject negative.
+		if !ok || row.ProposedMinor < 0 || row.ProposedMinor == row.CurrentLimitMinor {
 			continue
 		}
 		if row.Period == "" {
@@ -199,7 +222,7 @@ func (p NextMonthPlan) ApplyToBudgets(existing []domain.Budget) []domain.Budget 
 			row.Currency = b.Limit.Currency
 		}
 		nativeProposed := row.NativeProposedMinor()
-		if nativeProposed <= 0 {
+		if nativeProposed < 0 {
 			continue
 		}
 		next := b
@@ -212,10 +235,10 @@ func (p NextMonthPlan) ApplyToBudgets(existing []domain.Budget) []domain.Budget 
 			}
 		}
 		// Preserve historical source-month (and shared non-monthly period start)
-		// limit before writing the destination month (#170).
+		// limit before writing the destination month (#170, #178).
 		if !hasPriorEntry {
 			priorNative := b.Limit.Amount
-			if baseAtSrc, err := budgeting.BudgetBaseAt(b, srcMonth); err == nil && baseAtSrc.Amount > 0 {
+			if baseAtSrc, err := budgeting.BudgetBaseAt(b, srcMonth); err == nil && baseAtSrc.Amount >= 0 {
 				priorNative = baseAtSrc.Amount
 			}
 			// Seed at the earlier of srcMonth or the budget's period start containing srcMonth
@@ -228,10 +251,9 @@ func (p NextMonthPlan) ApplyToBudgets(existing []domain.Budget) []domain.Budget 
 		}
 		cp[monthKey] = nativeProposed
 		next.LimitHistory = cp
-		// Keep next.Limit untouched for non-monthly budgets that share a period
-		// with earlier months, or update only if no prior history existed; all
-		// period-aware lookups resolve through LimitHistory via BudgetBaseAt.
-		if b.Period == "" || b.Period == domain.PeriodMonthly {
+		// Keep next.Limit positive (ValidateBudget requires standing Limit > 0
+		// unless TrackingOnly); period-aware reads resolve through LimitHistory (#177).
+		if (b.Period == "" || b.Period == domain.PeriodMonthly) && nativeProposed > 0 {
 			next.Limit = money.New(nativeProposed, next.Limit.Currency)
 		}
 		updated = append(updated, next)

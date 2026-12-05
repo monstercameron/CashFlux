@@ -178,3 +178,62 @@ func TestNextMonthPlanMixedCadencesPreserveSourceMonthAndReconcileCeiling168_170
 		t.Fatalf("Dec Dining = %d, want locked 32000", decPlansAfter["b-din"])
 	}
 }
+
+func TestParsePlannerAmountAndZeroDollarProposal176_177(t *testing.T) {
+	// #176: reject blank, negative, and nonnumeric inputs; accept 0 and positive amounts.
+	for _, tc := range []struct {
+		raw     string
+		want    int64
+		wantErr bool
+	}{
+		{"", 0, true},
+		{"   ", 0, true},
+		{"-10", 0, true},
+		{"−5.50", 0, true},
+		{"abc", 0, true},
+		{"0", 0, false},
+		{"0.00", 0, false},
+		{"320.50", 32050, false},
+	} {
+		got, errMsg := ParsePlannerAmount(tc.raw, 2)
+		if tc.wantErr {
+			if errMsg == "" {
+				t.Errorf("ParsePlannerAmount(%q) = %d, want error", tc.raw, got)
+			}
+			continue
+		}
+		if errMsg != "" || got != tc.want {
+			t.Errorf("ParsePlannerAmount(%q) = (%d, %q), want (%d, '')", tc.raw, got, errMsg, tc.want)
+		}
+	}
+
+	// #177: $0 proposal for Feb 2027 must persist 0 in LimitHistory["2027-02-01"]
+	// while preserving Jan 2027 ($320) and keeping standing Limit > 0.
+	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	feb := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	existing := []domain.Budget{
+		{ID: "b-din", Name: "Dining", Period: domain.PeriodMonthly, Limit: money.New(32000, "USD")},
+	}
+	plan := NextMonthPlan{
+		SourceMonth:  jan,
+		DestMonth:    feb,
+		Currency:     "USD",
+		CeilingMinor: 32000,
+		Rows: []NextMonthRow{
+			{BudgetID: "b-din", Name: "Dining", Currency: "USD", Period: domain.PeriodMonthly, CurrentLimitMinor: 32000, ProposedMinor: 0, Locked: true},
+		},
+	}
+	changed := plan.ApplyToBudgets(existing)
+	if len(changed) != 1 {
+		t.Fatalf("expected 1 changed budget for $0 proposal, got %d", len(changed))
+	}
+	if changed[0].Limit.Amount <= 0 {
+		t.Fatalf("standing Limit must remain positive for validation, got %d", changed[0].Limit.Amount)
+	}
+	if febBase, _ := budgeting.BudgetBaseAt(changed[0], feb); febBase.Amount != 0 {
+		t.Fatalf("Feb base = %d, want 0", febBase.Amount)
+	}
+	if janBase, _ := budgeting.BudgetBaseAt(changed[0], jan); janBase.Amount != 32000 {
+		t.Fatalf("Jan base = %d, want preserved 32000", janBase.Amount)
+	}
+}

@@ -6,7 +6,6 @@ package screens
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -40,12 +39,31 @@ type budgetPlanNextMonthProps struct {
 	View budgetView
 }
 
+// budgetPlanNextMonthDialog mounts budgetPlanNextMonthInner ONLY while open so
+// canceling or switching months always discards stale drafts and re-seeds for
+// the currently viewed destination month (#178).
 func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 	openAtom := useBudgetPlanNextMonthOpen()
 	openBudgetPlanNextMonthFn = func() { openAtom.Set(true) }
 	if !openAtom.Get() {
 		return Fragment()
 	}
+	vw := uistate.UsePeriod().Get()
+	dest := vw.Shift(1)
+	return ui.CreateElement(budgetPlanNextMonthInner, budgetPlanNextMonthInnerProps{
+		View:    props.View,
+		DestKey: dest.Label(),
+		OnClose: func() { openAtom.Set(false) },
+	})
+}
+
+type budgetPlanNextMonthInnerProps struct {
+	View    budgetView
+	DestKey string
+	OnClose func()
+}
+
+func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 	app := appstate.Default
 	vw := uistate.UsePeriod().Get()
 	srcStart, srcEnd := vw.Range()
@@ -131,25 +149,63 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 	initialPlan := seedPlan()
 	planS := ui.UseState(initialPlan)
 	draftsS := ui.UseState(formatDrafts(initialPlan))
+	rowErrsS := ui.UseState(map[string]string{})
 	syncGen := ui.UseState(0)
 	ceilingDraft := ui.UseState(money.FormatMinor(planS.Get().CeilingMinor, dec))
+	ceilingErrS := ui.UseState("")
+
+	// Re-seed if the viewed destination month changed while mounted (#178).
+	destSeen := ui.UseRef(props.DestKey)
+	if destSeen.Get() != props.DestKey {
+		destSeen.Set(props.DestKey)
+		fresh := seedPlan()
+		planS.Set(fresh)
+		draftsS.Set(formatDrafts(fresh))
+		rowErrsS.Set(map[string]string{})
+		ceilingDraft.Set(money.FormatMinor(fresh.CeilingMinor, dec))
+		ceilingErrS.Set("")
+		syncGen.Set(syncGen.Get() + 1)
+	}
+
+	hasValidationErrors := func() bool {
+		if ceilingErrS.Get() != "" {
+			return true
+		}
+		for _, msg := range rowErrsS.Get() {
+			if msg != "" {
+				return true
+			}
+		}
+		return false
+	}
+
 	onCeilingInput := ui.UseEvent(func(v string) {
 		ceilingDraft.Set(v)
-		if parsed, err := money.ParseMinor(strings.TrimSpace(v), dec); err == nil && parsed >= 0 {
+		parsed, errMsg := budgetview.ParsePlannerAmount(v, dec)
+		ceilingErrS.Set(errMsg)
+		if errMsg == "" {
 			p := planS.Get()
 			p.CeilingMinor = parsed
 			planS.Set(p)
 		}
 	})
 	fitUnlocked := ui.UseEvent(Prevent(func() {
+		if hasValidationErrors() {
+			return
+		}
 		fitted := planS.Get().FitUnlockedToCeiling()
 		planS.Set(fitted)
 		draftsS.Set(formatDrafts(fitted))
+		rowErrsS.Set(map[string]string{})
 		syncGen.Set(syncGen.Get() + 1)
 	}))
-	closeDialog := func() { openAtom.Set(false) }
+	closeDialog := func() {
+		if props.OnClose != nil {
+			props.OnClose()
+		}
+	}
 	applyPlan := func() {
-		if app == nil {
+		if app == nil || hasValidationErrors() {
 			return
 		}
 		changed := planS.Get().ApplyToBudgets(app.Budgets())
@@ -162,13 +218,17 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 		uistate.BumpDataRevision()
 		uistate.RequestPersist()
 		uistate.PostNotice(uistate.T("budgetsGlance.planNextApplied", len(changed), dest.Label()), false)
-		openAtom.Set(false)
+		closeDialog()
 	}
 
 	plan := planS.Get()
 	drafts := draftsS.Get()
+	rowErrs := rowErrsS.Get()
+	ceilingErr := ceilingErrS.Get()
+	invalid := hasValidationErrors()
 	gen := syncGen.Get()
 	sum := plan.Summarize()
+
 	vsActualText := uistate.T("budgetsGlance.planNextVsActualLess", fmtMoney(money.New(-sum.VsLastActual, base)))
 	if sum.VsLastActual > 0 {
 		vsActualText = uistate.T("budgetsGlance.planNextVsActualMore", fmtMoney(money.New(sum.VsLastActual, base)))
@@ -188,9 +248,19 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 		}
 		nextDrafts[id] = raw
 		draftsS.Set(nextDrafts)
-		if parsed, err := money.ParseMinor(strings.TrimSpace(raw), dec); err == nil && parsed >= 0 {
+
+		parsed, errMsg := budgetview.ParsePlannerAmount(raw, dec)
+		nextErrs := make(map[string]string, len(rowErrsS.Get())+1)
+		for k, v := range rowErrsS.Get() {
+			nextErrs[k] = v
+		}
+		if errMsg != "" {
+			nextErrs[id] = errMsg
+		} else {
+			delete(nextErrs, id)
 			planS.Set(planS.Get().SetProposed(id, parsed))
 		}
+		rowErrsS.Set(nextErrs)
 	}
 
 	rowNodes := MapKeyed(plan.Rows, func(r budgetview.NextMonthRow) any { return fmt.Sprintf("%s:%d", r.BudgetID, gen) }, func(r budgetview.NextMonthRow) ui.Node {
@@ -199,9 +269,25 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 			d = money.FormatMinor(r.ProposedMinor, dec)
 		}
 		return ui.CreateElement(planNextMonthRowComp, planNextMonthRowProps{
-			Row: r, Base: base, Draft: d, OnToggleLock: onToggleLock, OnDraft: onRowDraft,
+			Row: r, Base: base, Draft: d, Error: rowErrs[r.BudgetID], OnToggleLock: onToggleLock, OnDraft: onRowDraft,
 		})
 	})
+
+	var summaryNode ui.Node
+	if invalid {
+		summaryNode = Div(css.Class("card", tw.FlexCol, tw.Gap1), Attr("data-testid", "plan-next-comparisons"), Attr("role", "alert"),
+			P(css.Class(tw.FontSM, tw.TextDown), "Fix the invalid amount(s) below before applying this plan."),
+		)
+	} else {
+		summaryNode = Div(css.Class("card", tw.FlexCol, tw.Gap1), Attr("data-testid", "plan-next-comparisons"),
+			P(css.Class(tw.FontSM), Attr("data-testid", "plan-next-vs-actual"), vsActualText),
+			P(css.Class(tw.FontSM, tw.FontMedium), Attr("data-testid", "plan-next-vs-ceiling"), vsCeilingText),
+			P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "plan-next-projected"),
+				fmt.Sprintf("Projected %s monthly plan: %s", dest.Label(), fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
+			P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "plan-next-locked-summary"),
+				uistate.T("budgetsGlance.planNextLockedRoom", fmtMoney(money.New(sum.LockedTotal, base)), fmtMoney(money.New(sum.UnlockedRoom, base)))),
+		)
+	}
 
 	return uiw.Overlay(uiw.OverlayProps{
 		Open:    true,
@@ -211,43 +297,34 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 		OnClose: closeDialog,
 		Body: Div(css.Class(tw.FlexCol, tw.Gap4),
 			Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.JustifyBetween, tw.Gap3),
-				Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
-					Label(For("plan-next-ceiling"), uistate.T("budgetsGlance.planNextCeiling")),
-					uiw.TextInput(uiw.TextFieldProps{
-						ID:        "plan-next-ceiling",
-						TestID:    "plan-next-ceiling",
-						Value:     ceilingDraft.Get(),
-						OnInput:   onCeilingInput,
-						AriaLabel: uistate.T("budgetsGlance.planNextCeiling"),
-					}),
+				Div(css.Class(tw.FlexCol, tw.Gap1),
+					Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+						Label(For("plan-next-ceiling"), uistate.T("budgetsGlance.planNextCeiling")),
+						uiw.TextInput(uiw.TextFieldProps{
+							ID:        "plan-next-ceiling",
+							TestID:    "plan-next-ceiling",
+							Value:     ceilingDraft.Get(),
+							OnInput:   onCeilingInput,
+							AriaLabel: uistate.T("budgetsGlance.planNextCeiling"),
+							Extra:     invalidExtra(ceilingErr != ""),
+						}),
+					),
+					If(ceilingErr != "", P(css.Class(tw.FontXS, tw.TextDown), Attr("role", "alert"), Attr("data-testid", "plan-next-ceiling-err"), ceilingErr)),
 				),
-				Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "plan-next-fit-btn"),
-					OnClick(fitUnlocked), uistate.T("budgetsGlance.planNextFitUnlocked")),
+				buttonWithDisabled(invalid, []any{css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "plan-next-fit-btn"), OnClick(fitUnlocked)},
+					Text(uistate.T("budgetsGlance.planNextFitUnlocked"))),
 			),
-			Div(css.Class("card", tw.FlexCol, tw.Gap1), Attr("data-testid", "plan-next-comparisons"),
-				P(css.Class(tw.FontSM), Attr("data-testid", "plan-next-vs-actual"), vsActualText),
-				P(css.Class(tw.FontSM, tw.FontMedium), Attr("data-testid", "plan-next-vs-ceiling"), vsCeilingText),
-				P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "plan-next-projected"),
-					fmt.Sprintf("Projected %s monthly plan: %s", dest.Label(), fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
-				P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "plan-next-locked-summary"),
-					uistate.T("budgetsGlance.planNextLockedRoom", fmtMoney(money.New(sum.LockedTotal, base)), fmtMoney(money.New(sum.UnlockedRoom, base)))),
-			),
-			Div(Style(map[string]string{"overflow-x": "auto"}),
-				Table(css.Class("table"), Attr("data-testid", "plan-next-table"),
-					Thead(Tr(
-						Th(uistate.T("budgetsGlance.planNextColLock")),
-						Th(uistate.T("budgetsGlance.planNextColBudget")),
-						Th(uistate.T("budgetsGlance.planNextColActual")),
-						Th(uistate.T("budgetsGlance.planNextColCurrent")),
-						Th(uistate.T("budgetsGlance.planNextColProposed")),
-					)),
-					Tbody(rowNodes),
-				),
+			summaryNode,
+			// Responsive stacked row list: keeps Lock, Name, and editable Proposed
+			// input immediately visible on phones (320px / 390px) without sideways
+			// scrolling, with supporting Actual & Current figures underneath (#175).
+			Div(css.Class(tw.FlexCol, tw.Gap2), Attr("data-testid", "plan-next-table"),
+				rowNodes,
 			),
 		),
 		Footer: Div(css.Class(tw.Flex, tw.Gap2, tw.JustifyEnd),
 			uiw.ActionButton(uiw.ActionButtonProps{Label: uistate.T("action.cancel"), TestID: "plan-next-cancel", OnClick: closeDialog}),
-			uiw.ActionButton(uiw.ActionButtonProps{Label: uistate.T("budgetsGlance.planNextApply", dest.Label()), Kind: uiw.ActionPrimary, TestID: "plan-next-apply", OnClick: applyPlan}),
+			uiw.ActionButton(uiw.ActionButtonProps{Label: uistate.T("budgetsGlance.planNextApply", dest.Label()), Kind: uiw.ActionPrimary, TestID: "plan-next-apply", Disabled: invalid, OnClick: applyPlan}),
 		),
 	})
 }
@@ -256,6 +333,7 @@ type planNextMonthRowProps struct {
 	Row          budgetview.NextMonthRow
 	Base         string
 	Draft        string
+	Error        string
 	OnToggleLock func(string)
 	OnDraft      func(string, string)
 }
@@ -268,20 +346,38 @@ func planNextMonthRowComp(p planNextMonthRowProps) ui.Node {
 	if r.Period != "" && r.Period != domain.PeriodMonthly {
 		cadenceTag = string(r.Period)
 	}
-	return Tr(Attr("data-testid", "plan-next-row-"+r.BudgetID),
-		Td(Input(append([]any{Type("checkbox"), Attr("data-testid", "plan-next-lock-"+r.BudgetID), Attr("aria-label", fmt.Sprintf("Lock %s", r.Name)), OnChange(onLock)}, checkedAttr(r.Locked)...)...)),
-		Td(
-			Span(r.Name),
-			If(cadenceTag != "", Span(css.Class(tw.FontXS, tw.TextDim), fmt.Sprintf(" (%s · %s/%s)", cadenceTag, fmtMoney(money.New(r.NativeProposedMinor(), p.Base)), cadenceTag))),
+	return Div(css.Class("card", tw.FlexCol, tw.Gap15), Attr("data-testid", "plan-next-row-"+r.BudgetID),
+		Style(map[string]string{"padding": "var(--space-25) var(--space-3)"}),
+		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2),
+			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.MinW0),
+				Input(append([]any{Type("checkbox"), Attr("data-testid", "plan-next-lock-"+r.BudgetID), Attr("aria-label", fmt.Sprintf("Lock %s", r.Name)), OnChange(onLock)}, checkedAttr(r.Locked)...)...),
+				Div(css.Class(tw.FlexCol, tw.MinW0),
+					Span(css.Class(tw.FontMedium), r.Name),
+					If(cadenceTag != "", Span(css.Class(tw.FontXS, tw.TextDim), fmt.Sprintf("%s · %s/%s", cadenceTag, fmtMoney(money.New(r.NativeProposedMinor(), p.Base)), cadenceTag))),
+				),
+			),
+			Div(Style(map[string]string{"width": "7.5rem", "flex-shrink": "0"}),
+				uiw.TextInput(uiw.TextFieldProps{
+					TestID:    "plan-next-input-" + r.BudgetID,
+					Value:     p.Draft,
+					Disabled:  r.Locked,
+					OnInput:   onInput,
+					AriaLabel: fmt.Sprintf("Proposed monthly limit for %s", r.Name),
+					Extra:     invalidExtra(p.Error != ""),
+				}),
+			),
 		),
-		Td(css.Class("fig"), fmtMoney(money.New(r.LastActualMinor, p.Base))),
-		Td(css.Class("fig"), fmtMoney(money.New(r.CurrentLimitMinor, p.Base))),
-		Td(uiw.TextInput(uiw.TextFieldProps{
-			TestID:    "plan-next-input-" + r.BudgetID,
-			Value:     p.Draft,
-			Disabled:  r.Locked,
-			OnInput:   onInput,
-			AriaLabel: r.Name,
-		})),
+		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap3, tw.FontXS, tw.TextDim),
+			Span(fmt.Sprintf("Last actual: %s", fmtMoney(money.New(r.LastActualMinor, p.Base)))),
+			Span(fmt.Sprintf("Current: %s/mo", fmtMoney(money.New(r.CurrentLimitMinor, p.Base)))),
+		),
+		If(p.Error != "", P(css.Class(tw.FontXS, tw.TextDown), Attr("role", "alert"), Attr("data-testid", "plan-next-err-"+r.BudgetID), p.Error)),
 	)
+}
+
+func invalidExtra(bad bool) []any {
+	if !bad {
+		return nil
+	}
+	return []any{Attr("aria-invalid", "true")}
 }

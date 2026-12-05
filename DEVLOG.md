@@ -1,3 +1,10 @@
+## 2026-12-05 — Fix Plan next month phone layout, validation, $0 allocations, and draft reset (#175, #176, #177, #178)
+
+- `#175`: Replaced the horizontal-scrolling 5-column table in `budgets_plan_next_month.go` with stacked card rows keeping Lock, Name, and Proposed input visible at 320px/390px phone widths.
+- `#176`: Added `budgetview.ParsePlannerAmount` and inline `role="alert"` / `aria-invalid` validation on ceiling and row inputs, disabling Fit and Apply while any input is negative, blank, or nonnumeric.
+- `#177`: Allowed `ProposedMinor == 0` in `NextMonthPlan.ApplyToBudgets`, recording `0` in `LimitHistory[dest]` while keeping standing `Limit` positive for validation.
+- `#178`: Split `budgetPlanNextMonthDialog` so `budgetPlanNextMonthInner` unmounts on close/cancel and re-seeds on destination-month change, preventing canceled March drafts from leaking into April.
+
 ## 2026-12-04 — Fix merchant-wide split/credit guard, Smart+ batching/pre-scan disclosure, Review return scope, and New category button (#145, #146, #159, #164, #165)
 
 - `#145`: Updated `smartcatview.merchantPeer` to skip already-split transactions and opposite-direction credits so preview and write share identical safe eligibility.
