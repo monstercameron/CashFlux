@@ -1473,24 +1473,25 @@ func (a *App) AutoCategorizeTransaction(t domain.Transaction) domain.Transaction
 	}
 	rs := a.transactionAutoRules()
 	td := rules.NewTxnDate(t.Date)
+	displayPayee := a.PayeeResolver().Resolve(t.Payee)
 	// The bill-account action is applied INDEPENDENTLY of the primary (category) match:
 	// the first matching rule that sets a bill account wins, so an auto-link rule isn't
 	// shadowed by an earlier rule whose only job is a category/tag. Applied only when the
 	// transaction has no bill link yet — a manual link is never overwritten.
 	if t.BillAccountID == "" {
-		if br := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td,
+		if br := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td,
 			func(r rules.Rule) bool { return r.SetBillAccountID != "" }); br != nil {
 			t.BillAccountID = br.SetBillAccountID
 		}
 	}
-	r := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, func(rule rules.Rule) bool {
+	r := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, func(rule rules.Rule) bool {
 		return rule.SetCategoryID != "" || len(rule.SetTags) > 0 || rule.RenameDesc != "" || rule.SetMemberID != "" || rule.SetReviewed || rule.SetExcludeFromReports
 	})
 	if r == nil {
 		return t
 	}
 	if strings.TrimSpace(t.CategoryID) == "" {
-		if categoryRule := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, func(rule rules.Rule) bool {
+		if categoryRule := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, func(rule rules.Rule) bool {
 			return rule.SetCategoryID != ""
 		}); categoryRule != nil {
 			t.CategoryID = categoryRule.SetCategoryID
@@ -2761,17 +2762,19 @@ func (a *App) ApplyRulesWithCounts() (total int, perRule map[string]int, err err
 	if len(rs) == 0 {
 		return 0, perRule, nil
 	}
+	resolver := a.PayeeResolver()
 	for _, t := range a.Transactions() {
 		if t.IsTransfer() || t.Reviewed {
 			continue
 		}
+		displayPayee := resolver.Resolve(t.Payee)
 		// C105: use full structured-condition matching so condition-bearing rules
 		// are evaluated with amount/account/date context on the backfill path.
-		r := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), primaryTransactionRule)
-		categoryRule := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), func(rr rules.Rule) bool {
+		r := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), primaryTransactionRule)
+		categoryRule := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), func(rr rules.Rule) bool {
 			return rr.SetCategoryID != ""
 		})
-		billRule := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), func(rr rules.Rule) bool { return rr.SetBillAccountID != "" })
+		billRule := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), func(rr rules.Rule) bool { return rr.SetBillAccountID != "" })
 		if r == nil {
 			r = billRule
 		}
@@ -2871,14 +2874,16 @@ func (a *App) ApplyOneRule(ruleID string) (int, error) {
 		return 0, fmt.Errorf("apply rule: rule %q not found", ruleID)
 	}
 	total := 0
+	resolver := a.PayeeResolver()
 	for _, t := range a.Transactions() {
 		if t.IsTransfer() || t.Reviewed {
 			continue
 		}
 		td := rules.NewTxnDate(t.Date)
-		primary := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, primaryTransactionRule)
-		categoryRule := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, func(r rules.Rule) bool { return r.SetCategoryID != "" })
-		billRule := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, func(r rules.Rule) bool { return r.SetBillAccountID != "" })
+		displayPayee := resolver.Resolve(t.Payee)
+		primary := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, primaryTransactionRule)
+		categoryRule := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, func(r rules.Rule) bool { return r.SetCategoryID != "" })
+		billRule := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, td, func(r rules.Rule) bool { return r.SetBillAccountID != "" })
 		primaryApplies := primary != nil && primary.ID == ruleID
 		if !primaryApplies && (categoryRule == nil || categoryRule.ID != ruleID) && (billRule == nil || billRule.ID != ruleID) {
 			continue
@@ -3025,15 +3030,17 @@ func (a *App) PreviewApplyRules() (total int, perRule map[string]int) {
 	if len(rs) == 0 {
 		return 0, perRule
 	}
+	resolver := a.PayeeResolver()
 	for _, t := range a.Transactions() {
 		if t.IsTransfer() || t.Reviewed {
 			continue
 		}
-		r := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), primaryTransactionRule)
-		categoryRule := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), func(rr rules.Rule) bool {
+		displayPayee := resolver.Resolve(t.Payee)
+		r := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), primaryTransactionRule)
+		categoryRule := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), func(rr rules.Rule) bool {
 			return rr.SetCategoryID != ""
 		})
-		billRule := rules.FirstMatchFullWhereCurrency(rs, t.Payee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), func(rr rules.Rule) bool { return rr.SetBillAccountID != "" })
+		billRule := rules.FirstMatchFullWhereResolved(rs, t.Payee, displayPayee, t.Desc, t.Amount.Amount, t.Amount.Currency, t.AccountID, rules.NewTxnDate(t.Date), func(rr rules.Rule) bool { return rr.SetBillAccountID != "" })
 		if r == nil {
 			r = billRule
 		}

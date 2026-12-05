@@ -21,9 +21,17 @@ func txnAutoByID(app *appstate.App, txns []domain.Transaction, rs []rules.Rule, 
 			seen:   make(map[string]bool), valid: true,
 		}
 	}
+	var resolve func(string) string
+	if app != nil {
+		resolve = app.PayeeResolver().Resolve
+	}
 	for _, t := range txns {
 		if !provCache.seen[t.ID] {
-			p := txnprov.Of(t, rs)
+			displayPayee := ""
+			if resolve != nil {
+				displayPayee = resolve(t.Payee)
+			}
+			p := txnprov.OfWithPayee(t, displayPayee, rs)
 			if p.IsAutomatic() {
 				provCache.values[t.ID] = p
 			}
@@ -33,9 +41,9 @@ func txnAutoByID(app *appstate.App, txns []domain.Transaction, rs []rules.Rule, 
 	return provCache.values
 }
 
-// txnIsAutomatic reports whether one transaction's category is automatic and
-// unconfirmed, reusing provCache without allocating a per-row slice.
-func txnIsAutomatic(app *appstate.App, t domain.Transaction, rs []rules.Rule, dataRev int) bool {
+// txnProvenance returns the cached provenance for one transaction, including any
+// explaining rule that matches its raw or renamed merchant (#213, #214).
+func txnProvenance(app *appstate.App, t domain.Transaction, rs []rules.Rule, dataRev int) txnprov.Provenance {
 	if !provCache.valid || provCache.app != app || provCache.revision != dataRev {
 		provCache = txnProvenanceCache{
 			app: app, revision: dataRev,
@@ -44,13 +52,23 @@ func txnIsAutomatic(app *appstate.App, t domain.Transaction, rs []rules.Rule, da
 		}
 	}
 	if !provCache.seen[t.ID] {
-		p := txnprov.Of(t, rs)
+		displayPayee := ""
+		if app != nil {
+			displayPayee = app.PayeeResolver().Resolve(t.Payee)
+		}
+		p := txnprov.OfWithPayee(t, displayPayee, rs)
 		if p.IsAutomatic() {
 			provCache.values[t.ID] = p
 		}
 		provCache.seen[t.ID] = true
 	}
-	return provCache.values[t.ID].IsAutomatic()
+	return provCache.values[t.ID]
+}
+
+// txnIsAutomatic reports whether one transaction's category is automatic and
+// unconfirmed, reusing provCache without allocating a per-row slice.
+func txnIsAutomatic(app *appstate.App, t domain.Transaction, rs []rules.Rule, dataRev int) bool {
+	return txnProvenance(app, t, rs, dataRev).IsAutomatic()
 }
 
 type txnProvenanceCache struct {

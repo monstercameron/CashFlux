@@ -45,11 +45,12 @@ func Uncovered(rs []Rule, texts []string) int {
 // same fields FirstMatchFull evaluates, so preview counts and live matching can
 // never disagree.
 type TxnCtx struct {
-	Payee       string
-	Desc        string
-	AmountMinor int64
-	AccountID   string
-	Date        TxnDate
+	Payee        string
+	DisplayPayee string
+	Desc         string
+	AmountMinor  int64
+	AccountID    string
+	Date         TxnDate
 }
 
 // matchesFull reports whether the rule matches one full transaction context —
@@ -57,9 +58,9 @@ type TxnCtx struct {
 // This is the single-rule form of FirstMatchFull's per-rule check.
 func (r Rule) matchesFull(c TxnCtx) bool {
 	if len(r.Conditions) > 0 {
-		return MatchConditions(r.Conditions, c.Payee, c.Desc, c.AmountMinor, c.AccountID, c.Date)
+		return MatchConditionsWithDisplayPayee(r.Conditions, c.Payee, c.DisplayPayee, c.Desc, c.AmountMinor, "", c.AccountID, c.Date)
 	}
-	return matches(c.Payee+" "+c.Desc+" "+payeeclean.Suggest(c.Payee), r.Match)
+	return matchesRule(c.Payee+" "+c.DisplayPayee+" "+c.Desc+" "+payeeclean.Suggest(c.Payee), r.Match)
 }
 
 // MatchesTxn reports whether the rule matches one full transaction context —
@@ -96,7 +97,10 @@ func (r Rule) SampleMatchingMerchants(txns []TxnCtx, limit int) (int, []string) 
 		if limit <= 0 || len(samples) >= limit {
 			continue
 		}
-		label := strings.TrimSpace(c.Payee)
+		label := strings.TrimSpace(c.DisplayPayee)
+		if label == "" {
+			label = strings.TrimSpace(c.Payee)
+		}
 		if label == "" {
 			label = strings.TrimSpace(c.Desc)
 		}

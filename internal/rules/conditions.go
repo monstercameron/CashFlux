@@ -105,24 +105,54 @@ func MatchConditions(conditions []RuleCondition, payee, desc string, amountMinor
 // MatchConditionsWithCurrency evaluates conditions against a transaction whose
 // amount is expressed in the supplied currency's minor units.
 func MatchConditionsWithCurrency(conditions []RuleCondition, payee, desc string, amountMinor int64, currency, accountID string, txnDate TxnDate) bool {
+	return MatchConditionsWithDisplayPayee(conditions, payee, "", desc, amountMinor, currency, accountID, txnDate)
+}
+
+// MatchConditionsWithDisplayPayee evaluates conditions against a transaction
+// with an optional resolved/renamed merchant display name in addition to the
+// raw bank payee (#213).
+func MatchConditionsWithDisplayPayee(conditions []RuleCondition, payee, displayPayee, desc string, amountMinor int64, currency, accountID string, txnDate TxnDate) bool {
 	for _, c := range conditions {
-		if !matchOneCondition(c, payee, desc, amountMinor, currency, accountID, txnDate) {
+		if !matchOneCondition(c, payee, displayPayee, desc, amountMinor, currency, accountID, txnDate) {
 			return false
 		}
 	}
 	return true
 }
 
+// DefaultOpForField returns the initial operator for a condition field so UI
+// condition slots never leave the operator state empty when a field is picked
+// (#212).
+func DefaultOpForField(field ConditionField) ConditionOp {
+	switch field {
+	case ConditionFieldPayee, ConditionFieldDescription:
+		return ConditionOpContains
+	case ConditionFieldAmount, ConditionFieldLegacySignedAmount:
+		return ConditionOpGt
+	case ConditionFieldFlow:
+		return ConditionOpEquals
+	case ConditionFieldAccount:
+		return ConditionOpIs
+	case ConditionFieldDate:
+		return ConditionOpInMonth
+	default:
+		return ""
+	}
+}
+
 // matchOneCondition evaluates a single RuleCondition. Returns false if the value
 // cannot be parsed for numeric/date operators — an unparseable condition does not
 // crash; it simply does not match.
-func matchOneCondition(c RuleCondition, payee, desc string, amountMinor int64, currency, accountID string, txnDate TxnDate) bool {
+func matchOneCondition(c RuleCondition, payee, displayPayee, desc string, amountMinor int64, currency, accountID string, txnDate TxnDate) bool {
 	switch c.Field {
 	case ConditionFieldPayee:
-		// The payee condition tests the raw descriptor AND its deterministic
-		// cleanup, so a condition written against either form matches
-		// (parity: rules target the original or the cleaned merchant).
+		// The payee condition tests the raw descriptor, any user-renamed alias
+		// display name (#213), AND its deterministic cleanup, so a condition
+		// written against any of the three forms matches.
 		if matchText(payee, c.Op, c.Value) {
+			return true
+		}
+		if dp := strings.TrimSpace(displayPayee); dp != "" && dp != payee && matchText(dp, c.Op, c.Value) {
 			return true
 		}
 		if clean := payeeclean.Suggest(payee); clean != "" && clean != payee {

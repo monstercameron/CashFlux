@@ -364,7 +364,7 @@ type txnTableActions struct {
 	pairRefund, unpair, ungroup, unlinkBill                                    func(string)
 	openLink                                                                   func(string, string)
 	viewReceipt                                                                func(domain.AttachmentRef)
-	openFollowUps                                                              func()
+	openFollowUps, openRules                                                   func()
 	tagFilter                                                                  func(string)
 	toggleSelect                                                               func(string, bool)
 }
@@ -490,6 +490,10 @@ func useTxnTableNavigation(c *txnTableController) {
 		uistate.SetTodoFilterLink(uistate.TodoLinkTransaction)
 		txnLeaveFor("/todo")
 		nav.Navigate(uistate.RoutePath("/todo"))
+	}, nav)
+	c.actions.openRules = ui.UseCallback(func() {
+		txnLeaveFor("/rules")
+		nav.Navigate(uistate.RoutePath("/rules"))
 	}, nav)
 	c.actions.createRule = ui.UseCallback(func(id string) {
 		row, ok := c.props.App.TransactionByID(id)
@@ -657,7 +661,9 @@ func useTxnTableRows(c *txnTableController, choose func(string)) func(int) ui.No
 		in.SuggestionsReady = c.suggestionsReady
 		in.Selected = sel[in.ID]
 		in.Duplicate, in.Spike = c.smart.Duplicate[in.ID], c.smart.Spike[in.ID]
-		in.Automatic = txnIsAutomatic(c.props.App, row, rs, rev)
+		prov := txnProvenance(c.props.App, row, rs, rev)
+		in.Automatic = prov.IsAutomatic()
+		in.AutomaticRule = prov.RuleLabel()
 		fu := c.followUps[in.ID]
 		in.FollowUpOpen, in.FollowUpTotal = fu.Open, fu.Total
 		in.SuggestedCategory = txnTableSuggestedCategory(c, row)
@@ -698,7 +704,7 @@ func (a txnTableActions) bind(r *txnFrameRowProps) {
 	r.OnOpen, r.OnOpenSplit, r.OnCreateRule = a.openEdit, a.openSplit, a.createRule
 	r.OnConfirmCategory, r.OnToggleExclude, r.OnDelete = a.confirmCategory, a.toggleExclude, a.deleteRow
 	r.OnPairRefund, r.OnUnpair, r.OnUngroup, r.OnUnlinkBill = a.pairRefund, a.unpair, a.ungroup, a.unlinkBill
-	r.OnOpenLink, r.OnViewReceipt, r.OnOpenFollowUps = a.openLink, a.viewReceipt, a.openFollowUps
+	r.OnOpenLink, r.OnViewReceipt, r.OnOpenFollowUps, r.OnOpenRules = a.openLink, a.viewReceipt, a.openFollowUps, a.openRules
 	r.OnTagClick, r.OnToggleSelect = a.tagFilter, a.toggleSelect
 }
 
@@ -729,6 +735,7 @@ func txnFramePropsFromRow(r txntable.Row) txnFrameRowProps {
 		SpikeWhy:            r.SpikeWhy,
 		Unfiled:             r.Unfiled,
 		AutoCategory:        r.AutoCategory,
+		AutoRule:            r.AutoRule,
 		Selected:            r.Selected,
 		Receipts:            r.Receipts,
 		Attachment:          r.Attachment,
@@ -1065,6 +1072,7 @@ type txnFrameRowProps struct {
 	// AutoCategory marks a row whose category was filed by automation and which
 	// nobody has confirmed (C579).
 	AutoCategory bool
+	AutoRule     string
 	// Duplicate / SpikeWhy are the SM-8 / SM-10 row flags, resolved ONCE for the
 	// whole table (buildTxnRowFlags) rather than per row — either question costs a
 	// full ledger scan to answer, and asking it per rendered row is what turns a
@@ -1100,6 +1108,7 @@ type txnFrameRowProps struct {
 	FollowUpTotal   int
 	FollowUps       []followUpItem
 	OnOpenFollowUps func()
+	OnOpenRules     func()
 	// Split-into-categories (the ⋯ row menu): HasSplits shows a ✓ when the
 	// transaction already carries a category breakdown; OnOpenSplit opens the split
 	// flip modal. IsTransfer hides the entry — a transfer leg has no category to
@@ -1340,7 +1349,7 @@ func txnRowDescriptionCell(props txnFrameRowCellsProps) ui.Node {
 						If(r.Cleared, ui.CreateElement(txnMark, txnMarkProps{TestID: "txn-cleared", Label: uistate.T("uxt5.cleared"), Content: txnRowClearedGlyph(), Detail: uistate.T("txnmark.clearedDetail"), CTA: uistate.T("txnmark.clearedCTA"), OnCTA: txnMarkClearedFilter(setFilter)})),
 						If(r.HasNote, ui.CreateElement(txnRowNote, txnRowNoteProps{Note: r.Note, OnEdit: func() { r.OnOpen(r.ID) }})),
 						If(props.SaveStatus != "", Span(ClassStr("muted"), Attr("role", "status"), Attr("aria-live", "polite"), Attr("aria-atomic", "true"), props.SaveStatus)),
-						If(r.InfoText != "", ui.CreateElement(txnRowInfo, txnRowInfoProps{Text: r.InfoText, HasReceipt: r.Receipts > 0, HasFollowUps: r.FollowUpTotal > 0, HasSplits: r.HasSplits, FollowUps: r.FollowUps,
+						If(r.InfoText != "", ui.CreateElement(txnRowInfo, txnRowInfoProps{Text: r.InfoText, HasReceipt: r.Receipts > 0, HasFollowUps: r.FollowUpTotal > 0, HasSplits: r.HasSplits, HasAutoRule: r.AutoRule != "", FollowUps: r.FollowUps,
 							OnReceipt: func() {
 								if r.OnViewReceipt != nil {
 									r.OnViewReceipt(r.Attachment)
@@ -1350,7 +1359,7 @@ func txnRowDescriptionCell(props txnFrameRowCellsProps) ui.Node {
 								if r.OnOpenSplit != nil {
 									r.OnOpenSplit(r.ID)
 								}
-							}})))
+							}, OnViewRules: r.OnOpenRules})))
 				}(),
 			),
 		),

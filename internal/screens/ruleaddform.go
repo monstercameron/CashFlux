@@ -283,12 +283,19 @@ func ruleAddForm(props RuleAddFormProps) ui.Node {
 			{cond3Enabled.Get(), cond3Field.Get(), cond3Op.Get(), cond3Value.Get()},
 		}
 		for _, s := range slots {
-			if !s.enabled || s.field == "" || s.op == "" {
+			if !s.enabled || s.field == "" {
+				continue
+			}
+			op := s.op
+			if op == "" {
+				op = string(rules.DefaultOpForField(rules.ConditionField(s.field)))
+			}
+			if op == "" {
 				continue
 			}
 			conds = append(conds, rules.RuleCondition{
 				Field: rules.ConditionField(s.field),
-				Op:    rules.ConditionOp(s.op),
+				Op:    rules.ConditionOp(op),
 				Value: strings.TrimSpace(s.value),
 			})
 		}
@@ -448,21 +455,21 @@ func ruleAddForm(props RuleAddFormProps) ui.Node {
 			condSlotRow(
 				uistate.T("rulecond.slot1"),
 				cond1Enabled.Get(), onCond1Enable,
-				cond1Field.Get(), func(v string) { cond1Field.Set(v); cond1Op.Set("") },
+				cond1Field.Get(), func(v string) { cond1Field.Set(v); cond1Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
 				cond1Op.Get(), func(v string) { cond1Op.Set(v) },
 				cond1Value.Get(), onCond1Value, func(v string) { cond1Value.Set(v) },
 			),
 			condSlotRow(
 				uistate.T("rulecond.slot2"),
 				cond2Enabled.Get(), onCond2Enable,
-				cond2Field.Get(), func(v string) { cond2Field.Set(v); cond2Op.Set("") },
+				cond2Field.Get(), func(v string) { cond2Field.Set(v); cond2Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
 				cond2Op.Get(), func(v string) { cond2Op.Set(v) },
 				cond2Value.Get(), onCond2Value, func(v string) { cond2Value.Set(v) },
 			),
 			condSlotRow(
 				uistate.T("rulecond.slot3"),
 				cond3Enabled.Get(), onCond3Enable,
-				cond3Field.Get(), func(v string) { cond3Field.Set(v); cond3Op.Set("") },
+				cond3Field.Get(), func(v string) { cond3Field.Set(v); cond3Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
 				cond3Op.Get(), func(v string) { cond3Op.Set(v) },
 				cond3Value.Get(), onCond3Value, func(v string) { cond3Value.Set(v) },
 			),
@@ -507,16 +514,19 @@ func ruleAddForm(props RuleAddFormProps) ui.Node {
 // engine's own matching.
 func ruleTxnCtxs(app *appstate.App) []rules.TxnCtx {
 	txns := app.Transactions()
+	resolver := app.PayeeResolver()
 	ctxs := make([]rules.TxnCtx, 0, len(txns))
 	for _, t := range txns {
 		if t.IsTransfer() {
 			continue
 		}
 		ctxs = append(ctxs, rules.TxnCtx{
-			Payee: t.Payee, Desc: t.Desc,
-			AmountMinor: t.Amount.Amount,
-			AccountID:   t.AccountID,
-			Date:        rules.NewTxnDate(t.Date),
+			Payee:        t.Payee,
+			DisplayPayee: resolver.Resolve(t.Payee),
+			Desc:         t.Desc,
+			AmountMinor:  t.Amount.Amount,
+			AccountID:    t.AccountID,
+			Date:         rules.NewTxnDate(t.Date),
 		})
 	}
 	return ctxs

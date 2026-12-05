@@ -56,6 +56,7 @@ type RowInput struct {
 	Selected          bool
 	SuggestionsReady  bool
 	Automatic         bool
+	AutomaticRule     string
 	Duplicate         bool
 	Spike             string
 	SuggestedCategory string
@@ -89,6 +90,7 @@ type Row struct {
 	Duplicate           bool
 	Unfiled             bool
 	AutoCategory        bool
+	AutoRule            string
 	Selected            bool
 	SpikeWhy            string
 	Receipts            int
@@ -168,6 +170,7 @@ func DeriveRow(c RowContext, in RowInput) Row {
 		SpikeWhy:            in.Spike,
 		Unfiled:             tx.CategoryID == "" && !tx.HasSplits(),
 		AutoCategory:        in.Automatic,
+		AutoRule:            in.AutomaticRule,
 		Selected:            in.Selected,
 		Receipts:            len(tx.Attachments),
 		BillAccountID:       tx.BillAccountID,
@@ -230,11 +233,19 @@ func rowInfoWithBill(t Translator, r Row, splitTooltip, billAccountName string) 
 		}
 	}
 	if r.AutoCategory {
-		key := "uxt5.autoAdded"
-		if r.Queued {
-			key = "uxt5.autoNeedsReview"
+		if strings.TrimSpace(r.AutoRule) != "" {
+			key := "uxt5.autoRule"
+			if r.Queued {
+				key = "uxt5.autoRuleNeedsReview"
+			}
+			info = Info(info, t(key, r.AutoRule))
+		} else {
+			key := "uxt5.autoAdded"
+			if r.Queued {
+				key = "uxt5.autoNeedsReview"
+			}
+			info = Info(info, t(key))
 		}
-		info = Info(info, t(key))
 	}
 	if r.Reconciled {
 		info = Info(info, t("uxt5.reconciled"))

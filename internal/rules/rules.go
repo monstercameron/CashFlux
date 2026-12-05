@@ -220,14 +220,14 @@ func FirstMatchFull(rs []Rule, payee, desc string, amountMinor int64, accountID 
 // Coffee") matches the processor descriptor ("SQ *BLUE BOTTLE #47") too —
 // commercial parity: rules target either the original or the cleaned value.
 func ruleMatchesFull(r Rule, payee, desc string, amountMinor int64, accountID string, txnDate TxnDate) bool {
-	return ruleMatchesFullCurrency(r, payee, desc, amountMinor, "", accountID, txnDate, payeeclean.Suggest(payee))
+	return ruleMatchesFullCurrency(r, payee, "", desc, amountMinor, "", accountID, txnDate, payeeclean.Suggest(payee))
 }
 
-func ruleMatchesFullCurrency(r Rule, payee, desc string, amountMinor int64, currency, accountID string, txnDate TxnDate, cleanPayee string) bool {
+func ruleMatchesFullCurrency(r Rule, payee, displayPayee, desc string, amountMinor int64, currency, accountID string, txnDate TxnDate, cleanPayee string) bool {
 	if len(r.Conditions) > 0 {
-		return MatchConditionsWithCurrency(r.Conditions, payee, desc, amountMinor, currency, accountID, txnDate)
+		return MatchConditionsWithDisplayPayee(r.Conditions, payee, displayPayee, desc, amountMinor, currency, accountID, txnDate)
 	}
-	haystack := payee + " " + desc + " " + cleanPayee
+	haystack := payee + " " + displayPayee + " " + desc + " " + cleanPayee
 	return matchesRule(haystack, r.Match)
 }
 
@@ -308,12 +308,18 @@ func FirstMatchFullWhere(rs []Rule, payee, desc string, amountMinor int64, accou
 // FirstMatchFullWhereCurrency returns the first matching rule with the
 // transaction amount currency available to structured amount conditions.
 func FirstMatchFullWhereCurrency(rs []Rule, payee, desc string, amountMinor int64, currency, accountID string, txnDate TxnDate, pred func(Rule) bool) *Rule {
+	return FirstMatchFullWhereResolved(rs, payee, "", desc, amountMinor, currency, accountID, txnDate, pred)
+}
+
+// FirstMatchFullWhereResolved returns the first matching rule while checking
+// both the raw payee and an optional user-renamed display payee (#213).
+func FirstMatchFullWhereResolved(rs []Rule, payee, displayPayee, desc string, amountMinor int64, currency, accountID string, txnDate TxnDate, pred func(Rule) bool) *Rule {
 	cleanPayee := payeeclean.Suggest(payee)
 	for i := range rs {
 		if pred != nil && !pred(rs[i]) {
 			continue
 		}
-		if ruleMatchesFullCurrency(rs[i], payee, desc, amountMinor, currency, accountID, txnDate, cleanPayee) {
+		if ruleMatchesFullCurrency(rs[i], payee, displayPayee, desc, amountMinor, currency, accountID, txnDate, cleanPayee) {
 			return &rs[i]
 		}
 	}

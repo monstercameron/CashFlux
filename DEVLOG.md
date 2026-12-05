@@ -1,3 +1,9 @@
+## 2026-12-05 — Fix rule default operators, renamed-merchant rule matching, and rule provenance in transaction info (#212, #213, #214)
+
+- `#212`: Added `rules.DefaultOpForField` and initialized condition operator state immediately when a condition field is picked (plus fallback in `collectConditions`) in both `ruleaddform.go` and `dataedit_forms.go`, so selecting `Money in` / `Money out` immediately binds `equals` instead of silently dropping the slot.
+- `#213`: Added `MatchConditionsWithDisplayPayee`, `FirstMatchFullWhereResolved`, and `TxnCtx.DisplayPayee` in `internal/rules/`, and threaded `app.PayeeResolver().Resolve(t.Payee)` through `AutoCategorizeTransaction`, `ApplyRulesWithCounts`, `ApplyOneRule`, `PreviewApplyRules`, `ruleTxnCtxs`, and `txnprov.OfWithPayee` so rules match both renamed merchant names and raw bank payees.
+- `#214`: Exposed `txnprov.Provenance.RuleLabel()`, wired `AutomaticRule` / `AutoRule` into `txntable.DeriveRow` (`Matches rule "..."` / `Matches rule "..." — needs review`), and added a `View rules` button inside the `txnRowInfo` popover.
+
 ## 2026-12-05 — Fix refund spending-category credit, bulk category direction guard, readable CSV export names, and currency mismatch preflight copy (#198, #206, #208, #211)
 
 - `#198`: Added a `Credit a spending category (refund)` toggle in `CategoryPicker` for positive inflows so refunds for pre-CashFlux purchases can be credited to an existing spending category.
