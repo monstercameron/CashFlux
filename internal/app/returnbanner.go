@@ -54,7 +54,7 @@ func ReturnBanner(props returnBannerProps) uic.Node {
 		// C559: a trip that started inside Review ends inside Review. The session
 		// atom still holds the scope, mode and card, so reopening is all it takes.
 		if c.ReopenReview {
-			uistate.OpenReviewInbox()
+			uistate.ResumeReviewInbox()
 		}
 		nav.Navigate(uistate.RoutePath(c.From))
 	}))

@@ -1,3 +1,10 @@
+## 2026-12-04 — Fix merchant-wide split/credit guard, Smart+ batching/pre-scan disclosure, Review return scope, and New category button (#145, #146, #159, #164, #165)
+
+- `#145`: Updated `smartcatview.merchantPeer` to skip already-split transactions and opposite-direction credits so preview and write share identical safe eligibility.
+- `#146` & `#159`: Added `smartcatview.CountEligible` and `BuildScanBatch(offset)` and wired `TxnSmartCatBody` to disclose candidate count/fields/service before scanning, disable Scan when caught up, and page through `Next batch` past the first 40 rows.
+- `#164`: Added `uistate.ResumeReviewInbox` and called it from `returnbanner.go` so returning from Categories or Rules preserves the active review scope, individual/bulk mode, and cursor.
+- `#165`: Replaced `Attr("disabled", disabledIf(!canCategorize))` (which emitted `disabled=""`) with `buttonWithDisabled(!canCategorize, ...)` on `review-new-category`.
+
 ## 2026-12-04 — Fix statement debit markers, multi-source format reset, and multi-account OFX guard (#151, #156, #161)
 
 - `#151`: Replaced toggling `neg = !neg` in `statement.parseAmountFormat` with separate `hasDebit`/`hasCredit` flags so `-25.00 DR`, `25.00- DR`, and `(25.00) DR` stay debits while conflicting markers like `-25.00 CR` return an error.

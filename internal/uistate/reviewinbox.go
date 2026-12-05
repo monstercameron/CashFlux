@@ -30,7 +30,7 @@ func UseReviewInbox() state.Atom[bool] {
 	return a
 }
 
-// OpenReviewInbox opens the review inbox.
+// OpenReviewInbox opens the review inbox on the whole queue.
 func OpenReviewInbox() {
 	if reviewInboxCaptured {
 		session := capturedReviewOpenSession.Get().Normalized()
@@ -38,6 +38,14 @@ func OpenReviewInbox() {
 		session.Scope = reviewscope.ScopeEntireQueue
 		session.Cursor, session.CursorKey = 0, ""
 		capturedReviewOpenSession.Set(session)
+		capturedReviewInbox.Set(true)
+	}
+}
+
+// ResumeReviewInbox reopens the review inbox while preserving the active
+// ReviewSession's scope, individual/bulk mode, and cursor position (#164).
+func ResumeReviewInbox() {
+	if reviewInboxCaptured {
 		capturedReviewInbox.Set(true)
 	}
 }

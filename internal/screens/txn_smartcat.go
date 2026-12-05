@@ -5,6 +5,8 @@
 package screens
 
 import (
+	"fmt"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
@@ -32,17 +34,30 @@ func TxnSmartCatBody(_ struct{}) ui.Node {
 	open := uistate.UseTxnSmartCatOpen()
 	pr := uistate.UsePrefs().Get()
 	review := ui.UseState(smartcatview.Reset(smartCatSuggest))
+	batchOffset := ui.UseState(0)
+	batchMeta := ui.UseState(smartcatview.Scan{})
 	backend := uistate.BackendAIActive(pr)
 	provider := app != nil && aiProviderConfigured(app, backend)
 	conn := resolveAIConn(app, backend, pr.ServerURL, pr.ServerToken)
 	cats := app.Categories()
-	scan := func() {
+	serviceName := "OpenAI"
+	if backend {
+		serviceName = "CashFlux server AI"
+	}
+	var allTxns []domain.Transaction
+	if app != nil {
+		allTxns = app.Transactions()
+	}
+	eligibleCount := smartcatview.CountEligible(review.Get().Mode, allTxns)
+	runBatch := func(offset int) {
 		if app == nil {
 			return
 		}
 		review.Set(review.Get().Start())
 		mode := review.Get().Mode
-		request := smartcatview.BuildScan(mode, app.Transactions(), cats)
+		request := smartcatview.BuildScanBatch(mode, app.Transactions(), cats, offset)
+		batchOffset.Set(offset)
+		batchMeta.Set(request)
 		if len(request.Sample) == 0 {
 			review.Set(review.Get().NoSample(mode))
 			return
@@ -54,6 +69,12 @@ func TxnSmartCatBody(_ struct{}) ui.Node {
 				review.Set(review.Get().Finish(mode, nil, smartcatview.ParseAssignments(text, request.Sample, cats)))
 			}
 		}, func(message string) { review.Set(review.Get().Fail(message)) })
+	}
+	scan := func() { runBatch(batchOffset.Get()) }
+	nextBatch := func() {
+		if m := batchMeta.Get(); m.HasMore {
+			runBatch(m.NextOffset)
+		}
 	}
 	apply := func() {
 		s := review.Get()
@@ -75,9 +96,18 @@ func TxnSmartCatBody(_ struct{}) ui.Node {
 	}
 	return ui.CreateElement(txnSmartCatContent, txnSmartCatContentProps{
 		State: review.Get(), Provider: provider,
-		OnMode:   func(mode string) { review.Set(smartcatview.Reset(mode)) },
-		OnToggle: func(i int) { review.Set(review.Get().Toggle(i)) },
-		OnScan:   scan, OnApply: apply, OnConnect: func(e ui.Event) {
+		EligibleCount: eligibleCount, ServiceName: serviceName,
+		BatchOffset: batchOffset.Get(), BatchMeta: batchMeta.Get(),
+		OnMode: func(mode string) {
+			batchOffset.Set(0)
+			batchMeta.Set(smartcatview.Scan{})
+			review.Set(smartcatview.Reset(mode))
+		},
+		OnToggle:    func(i int) { review.Set(review.Get().Toggle(i)) },
+		OnScan:      scan,
+		OnNextBatch: nextBatch,
+		OnApply:     apply,
+		OnConnect: func(e ui.Event) {
 			if isPlainLeftClick(e) {
 				open.Set(false)
 			}
@@ -104,16 +134,39 @@ func applySmartCatCategories(app *appstate.App, s smartcatview.State, cats []dom
 }
 
 type txnSmartCatContentProps struct {
-	State           smartcatview.State
-	Provider        bool
-	OnMode          func(string)
-	OnToggle        func(int)
-	OnScan, OnApply func()
-	OnConnect       func(ui.Event)
+	State                        smartcatview.State
+	Provider                     bool
+	EligibleCount                int
+	ServiceName                  string
+	BatchOffset                  int
+	BatchMeta                    smartcatview.Scan
+	OnMode                       func(string)
+	OnToggle                     func(int)
+	OnScan, OnNextBatch, OnApply func()
+	OnConnect                    func(ui.Event)
 }
 
 func txnSmartCatContent(p txnSmartCatContentProps) ui.Node {
 	view := smartcatview.PresentReview(p.State, p.Provider)
+	batchStart := p.BatchOffset + 1
+	batchEnd := p.BatchOffset + smartCatScanCap
+	if batchEnd > p.EligibleCount {
+		batchEnd = p.EligibleCount
+	}
+	var preScanSummary string
+	if p.EligibleCount == 0 {
+		preScanSummary = "All caught up — 0 eligible transactions in this mode. You can switch modes above."
+	} else {
+		preScanSummary = fmt.Sprintf("Will inspect %d–%d of %d eligible transactions across your ledger (payee, description, amount) via %s. Scanning only proposes changes — nothing is saved until you apply.", batchStart, batchEnd, p.EligibleCount, p.ServiceName)
+	}
+	var nextBatchLabel string
+	if p.BatchMeta.HasMore {
+		nextEnd := p.BatchMeta.NextOffset + smartCatScanCap
+		if nextEnd > p.BatchMeta.TotalEligible {
+			nextEnd = p.BatchMeta.TotalEligible
+		}
+		nextBatchLabel = fmt.Sprintf("Next batch (%d–%d of %d)", p.BatchMeta.NextOffset+1, nextEnd, p.BatchMeta.TotalEligible)
+	}
 	return Div(css.Class(tw.FlexCol, tw.Gap3, "txn-smartcat-panel"),
 		uiw.Segmented(uiw.SegmentedProps{
 			Label: uistate.T("smartcat.modeLabel"), Selected: p.State.Mode,
@@ -124,9 +177,15 @@ func txnSmartCatContent(p txnSmartCatContentProps) ui.Node {
 			}, OnSelect: p.OnMode,
 		}),
 		P(css.Class("muted", tw.FontSM, "txn-hint-flush"), uistate.T(view.HintKey)),
-		If(p.Provider, ui.CreateElement(txnSmartCatButton, txnSmartCatButtonProps{
-			TestID: "smartcat-scan", Label: uistate.T(view.ScanKey), Disabled: p.State.Loading, OnClick: p.OnScan,
-		})),
+		P(css.Class("muted", tw.FontXS, "txn-hint-flush"), Attr("data-testid", "smartcat-prescan-summary"), preScanSummary),
+		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2),
+			If(p.Provider, ui.CreateElement(txnSmartCatButton, txnSmartCatButtonProps{
+				TestID: "smartcat-scan", Label: uistate.T(view.ScanKey), Disabled: p.State.Loading || p.EligibleCount == 0, OnClick: p.OnScan,
+			})),
+			If(p.Provider && p.BatchMeta.HasMore && !p.State.Loading, ui.CreateElement(txnSmartCatButton, txnSmartCatButtonProps{
+				TestID: "smartcat-next-batch", Label: nextBatchLabel, Disabled: p.State.Loading, OnClick: p.OnNextBatch,
+			})),
+		),
 		ui.CreateElement(txnSmartCatResults, txnSmartCatResultsProps{State: p.State, View: view, OnToggle: p.OnToggle, OnConnect: p.OnConnect}),
 		If(view.ShowApply, ui.CreateElement(txnSmartCatButton, txnSmartCatButtonProps{
 			TestID: "smartcat-apply", Label: uistate.T(view.ApplyKey) + view.ApplySuffix, Disabled: view.ApplyDisabled, OnClick: p.OnApply,

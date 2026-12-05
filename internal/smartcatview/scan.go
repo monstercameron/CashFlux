@@ -59,27 +59,73 @@ func formatMoney(m money.Money) string {
 
 func scanLabel(t domain.Transaction) string { return strings.TrimSpace(t.Payee + " \u2014 " + t.Desc) }
 
-// Scan is a bounded, ordered sample and its model request.
+// Scan is a bounded, ordered sample and its model request, with batch progress
+// metadata so callers can advance past the first 40 eligible rows (#146, #159).
 type Scan struct {
-	Sample  []domain.Transaction
-	Request smartai.Request
+	Sample        []domain.Transaction
+	Request       smartai.Request
+	TotalEligible int
+	BatchStart    int
+	BatchEnd      int
+	HasMore       bool
+	NextOffset    int
 }
 
-// BuildScan samples matching transactions without sorting, combining currencies or using FX.
-func BuildScan(mode string, txns []domain.Transaction, cats []domain.Category) Scan {
-	var out Scan
-	var lines strings.Builder
-	names := categoryNames(cats)
+// CountEligible returns the total number of transactions eligible for a Smart+
+// scan mode (#159).
+func CountEligible(mode string, txns []domain.Transaction) int {
+	n := 0
 	for _, t := range txns {
 		if t.IsTransfer() || (t.CategoryID != "") != (mode == Recat) {
 			continue
 		}
-		out.Sample = append(out.Sample, t)
+		n++
+	}
+	return n
+}
+
+// BuildScan samples the first batch of matching transactions without sorting,
+// combining currencies or using FX.
+func BuildScan(mode string, txns []domain.Transaction, cats []domain.Category) Scan {
+	return BuildScanBatch(mode, txns, cats, 0)
+}
+
+// BuildScanBatch samples up to ScanCap matching transactions starting at offset
+// (#146), reporting TotalEligible, 1-based BatchStart..BatchEnd, and NextOffset.
+func BuildScanBatch(mode string, txns []domain.Transaction, cats []domain.Category, offset int) Scan {
+	if offset < 0 {
+		offset = 0
+	}
+	var eligible []domain.Transaction
+	for _, t := range txns {
+		if t.IsTransfer() || (t.CategoryID != "") != (mode == Recat) {
+			continue
+		}
+		eligible = append(eligible, t)
+	}
+	out := Scan{TotalEligible: len(eligible)}
+	if offset >= len(eligible) {
+		return out
+	}
+	end := offset + ScanCap
+	if end > len(eligible) {
+		end = len(eligible)
+	}
+	batch := eligible[offset:end]
+	out.Sample = batch
+	out.BatchStart = offset + 1
+	out.BatchEnd = end
+	out.HasMore = end < len(eligible)
+	out.NextOffset = end
+
+	var lines strings.Builder
+	names := categoryNames(cats)
+	for i, t := range batch {
 		line := scanLabel(t) + " | " + formatMoney(t.Amount)
 		if mode == Suggest {
 			line = "- " + line
 		} else {
-			line = strconv.Itoa(len(out.Sample)) + " | " + line
+			line = strconv.Itoa(i+1) + " | " + line
 		}
 		if mode == Recat {
 			cur := names[t.CategoryID]
@@ -89,9 +135,6 @@ func BuildScan(mode string, txns []domain.Transaction, cats []domain.Category) S
 			line += " | currently: " + cur
 		}
 		lines.WriteString(line + "\n")
-		if len(out.Sample) >= ScanCap {
-			break
-		}
 	}
 	prompt := Catalog(cats).Prompt()
 	switch mode {

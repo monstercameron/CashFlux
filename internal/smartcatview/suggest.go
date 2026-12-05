@@ -65,8 +65,18 @@ func SeedCategory(txn domain.Transaction, s catsuggest.Suggestion, has bool) str
 	return ""
 }
 
+// merchantPeer reports whether t is another uncategorized, non-split,
+// same-direction charge for the same merchant (#145). Preserving existing split
+// lines and excluding opposite-direction credits keeps one-click merchant-wide
+// filing safe.
 func merchantPeer(txn, t domain.Transaction, key string) bool {
-	return t.ID != txn.ID && t.CategoryID == "" && !t.IsTransfer() && reviewqueue.MerchantKey(t) == key
+	return t.ID != txn.ID &&
+		t.CategoryID == "" &&
+		!t.HasSplits() &&
+		!t.IsTransfer() &&
+		t.IsExpense() == txn.IsExpense() &&
+		t.IsIncome() == txn.IsIncome() &&
+		reviewqueue.MerchantKey(t) == key
 }
 
 // MerchantOthers counts other uncategorized non-transfer charges for the same merchant.

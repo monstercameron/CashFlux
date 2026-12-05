@@ -976,11 +976,12 @@ func reviewSingleAssignment(a reviewSingleArgs) ui.Node {
 			// maintenance" mid-review meant leaving Review, visiting Categories,
 			// returning to Transactions and reopening the queue. A button, not a
 			// <select> sentinel, for the reason catSelectNew documents.
-			Button(css.Class("btn btn-sm rvs-newcat"), Type("button"),
+			buttonWithDisabled(!canCategorize, []any{
+				css.Class("btn btn-sm rvs-newcat"), Type("button"),
 				Attr("data-testid", "review-new-category"),
 				Attr("aria-label", uistate.T("review.newCategoryAria")),
-				Attr("disabled", disabledIf(!canCategorize)),
-				OnClick(a.NewCat), uistate.T("review.newCategory")),
+				OnClick(a.NewCat),
+			}, Text(uistate.T("review.newCategory"))),
 		),
 		If(row.HasSugg, Div(css.Class("rvs-why"), Attr("data-testid", "review-suggest-why"),
 			reviewWhy(row.Suggestion))),
