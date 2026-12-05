@@ -1,3 +1,8 @@
+## 2026-12-04 — Reconcile Explain overage with monthly Budgets headline (#167)
+
+- Added `SpendUnion.AttributedContribution` so overlapping budgets attribute each transaction/split line once and sum to `PrepareSummarySpending.Amount` identically.
+- Added `BuildMonthlyOverageBreakdown` using monthly-equivalent plan normalization and calendar-month attributed spending + unbudgeted expenses, guaranteeing cent-for-cent reconciliation with the Budgets headline.
+
 ## 2026-12-04 — Fix Cover overages live donor validation and error clearing (#166)
 
 - Added `Needed` and `Available` fields to `coverplan.Problem`, `ValidateSelection` for live pre-confirmation validation, and `DonorImpactText` to show either needed/available/shortfall or both resulting limits beside each row.

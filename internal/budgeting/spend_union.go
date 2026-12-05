@@ -89,3 +89,57 @@ func (u SpendUnion) Contribution(txn domain.Transaction) (money.Money, bool, []V
 	}
 	return total, matched, DeduplicateViewIssues(issues)
 }
+
+// AttributedContribution returns the same single-counted spending as
+// Contribution, keyed by the winning budget ID for each matched transaction or
+// split line (#167, #168). The sum of values across budget IDs equals
+// Contribution(txn) exactly.
+func (u SpendUnion) AttributedContribution(txn domain.Transaction) (map[string]money.Money, bool, []ViewIssue) {
+	var issues []ViewIssue
+	contribute := func(scope spendUnionScope, row domain.Transaction) (money.Money, bool) {
+		amount, ok, err := ContributionChecked(scope.budget, row, func(id string) bool { return scope.covers[id] })
+		if err != nil {
+			issues = append(issues, ViewIssue{Operation: "evaluate selected-period budget spending", BudgetID: scope.budget.ID, Err: err})
+			return money.Money{}, false
+		}
+		return amount, ok
+	}
+	for _, scope := range u.scopes {
+		if scope.budget.TracksAnyTag(txn.Tags) {
+			if amount, ok := contribute(scope, txn); ok {
+				return map[string]money.Money{scope.budget.ID: amount}, true, DeduplicateViewIssues(issues)
+			}
+		}
+	}
+	if !txn.HasSplits() {
+		for _, scope := range u.scopes {
+			if amount, ok := contribute(scope, txn); ok {
+				return map[string]money.Money{scope.budget.ID: amount}, true, DeduplicateViewIssues(issues)
+			}
+		}
+		return nil, false, DeduplicateViewIssues(issues)
+	}
+	byBudget := make(map[string]money.Money)
+	matched := false
+	for _, split := range txn.Splits {
+		line := txn
+		line.Splits = []domain.CategorySplit{split}
+		for _, scope := range u.scopes {
+			if amount, ok := contribute(scope, line); ok {
+				if prev, exists := byBudget[scope.budget.ID]; exists {
+					sum, err := prev.Add(amount)
+					if err != nil {
+						issues = append(issues, ViewIssue{Operation: "sum selected-period split spending", BudgetID: scope.budget.ID, Err: err})
+						return nil, false, DeduplicateViewIssues(issues)
+					}
+					byBudget[scope.budget.ID] = sum
+				} else {
+					byBudget[scope.budget.ID] = amount
+				}
+				matched = true
+				break
+			}
+		}
+	}
+	return byBudget, matched, DeduplicateViewIssues(issues)
+}

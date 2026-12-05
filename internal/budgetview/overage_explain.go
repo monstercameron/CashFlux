@@ -4,8 +4,12 @@ package budgetview
 
 import (
 	"sort"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // OverageContributor is one ranked line explaining why the month's total
@@ -118,4 +122,142 @@ func BuildOverageBreakdown(statuses []budgeting.Status, unbudgeted budgeting.Unb
 	sortDesc(out.UnderItems)
 	sortDesc(out.UnbudgetedItems)
 	return out
+}
+
+// MonthlyOverageInput supplies the exact selected-window inputs used by the
+// Budgets headline so Explain overage reconciles to the headline cent-for-cent
+// across mixed cadences and overlapping budgets (#167).
+type MonthlyOverageInput struct {
+	Ledger     budgeting.NettedLedger
+	Categories []domain.Category
+	Statuses   []budgeting.Status
+	Start, End time.Time
+	Now        time.Time
+	Rates      currency.Rates
+	Base       string
+	CatNames   map[string]string
+}
+
+// WindowMonthlyPlanByBudget returns each evaluable non-saving budget's
+// monthly-equivalent plan over [start, end), matching budgetSummaryWindowPlan.
+func WindowMonthlyPlanByBudget(statuses []budgeting.Status, start, end time.Time, rates currency.Rates) map[string]int64 {
+	plans := make(map[string]int64, len(statuses))
+	if !end.After(start) {
+		return plans
+	}
+	firstMonth := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, start.Location())
+	for monthStart := firstMonth; monthStart.Before(end); monthStart = monthStart.AddDate(0, 1, 0) {
+		monthEnd := monthStart.AddDate(0, 1, 0)
+		coveredStart := start
+		if monthStart.After(coveredStart) {
+			coveredStart = monthStart
+		}
+		coveredEnd := end
+		if monthEnd.Before(coveredEnd) {
+			coveredEnd = monthEnd
+		}
+		if !coveredEnd.After(coveredStart) {
+			continue
+		}
+		coveredDays := int64(coveredEnd.Sub(coveredStart).Hours() / 24)
+		monthDays := int64(monthEnd.Sub(monthStart).Hours() / 24)
+		if monthDays <= 0 {
+			continue
+		}
+		for _, s := range statuses {
+			if s.Error != nil || s.Budget.IsSaving() {
+				continue
+			}
+			if s.Budget.TrackingOnly {
+				plans[s.Budget.ID] += 0
+				continue
+			}
+			b := s.Budget
+			base, err := budgeting.BudgetBaseAt(b, monthStart)
+			if !s.Start.IsZero() && coveredStart.Before(s.End) && coveredEnd.After(s.Start) && s.Base.Currency != "" {
+				base = s.Base
+			}
+			if err != nil {
+				continue
+			}
+			b.Limit = base
+			norm, _ := budgeting.NormalizeBudgets([]domain.Budget{b}, domain.PeriodMonthly, rates)
+			if len(norm.Lines) == 0 {
+				continue
+			}
+			amt := norm.Lines[0].Amount
+			if coveredDays < monthDays {
+				if scaled, err := amt.MulDiv(coveredDays, monthDays, money.RoundHalfAwayFromZero); err == nil {
+					amt = scaled
+				}
+			}
+			plans[s.Budget.ID] += amt.Amount
+		}
+	}
+	return plans
+}
+
+// WindowAttributedSpendByBudget counts each eligible transaction in [start, end)
+// once across the union of evaluable spending budgets, keyed by winning budget ID.
+func WindowAttributedSpendByBudget(ledger budgeting.NettedLedger, categories []domain.Category, statuses []budgeting.Status, start, end, now time.Time, rates currency.Rates, base string) map[string]int64 {
+	spent := make(map[string]int64, len(statuses))
+	if !end.After(start) || (!now.IsZero() && now.Before(start)) {
+		return spent
+	}
+	budgets := make([]domain.Budget, 0, len(statuses))
+	for _, s := range statuses {
+		if s.Error == nil && !s.Budget.IsSaving() {
+			budgets = append(budgets, s.Budget)
+		}
+	}
+	union := budgeting.PrepareSpendUnion(categories, budgets)
+	for _, txn := range ledger {
+		if txn.Date.Before(start) || !txn.Date.Before(end) {
+			continue
+		}
+		byBudget, matched, _ := union.AttributedContribution(txn)
+		if !matched {
+			continue
+		}
+		for bid, amt := range byBudget {
+			conv, err := rates.Convert(amt, base)
+			if err != nil {
+				continue
+			}
+			spent[bid] += conv.Amount
+		}
+	}
+	return spent
+}
+
+// BuildMonthlyOverageBreakdown explains the exact net monthly overage shown on
+// the Budgets headline (#167), using the same calendar-month spending population
+// (single-counted across overlapping budgets) and monthly-equivalent plans.
+func BuildMonthlyOverageBreakdown(in MonthlyOverageInput) OverageBreakdown {
+	base := in.Base
+	if base == "" {
+		base = in.Rates.Base
+	}
+	plans := WindowMonthlyPlanByBudget(in.Statuses, in.Start, in.End, in.Rates)
+	spentByBudget := WindowAttributedSpendByBudget(in.Ledger, in.Categories, in.Statuses, in.Start, in.End, in.Now, in.Rates, base)
+
+	budgets := make([]domain.Budget, 0, len(in.Statuses))
+	normalizedStatuses := make([]budgeting.Status, 0, len(in.Statuses))
+	for _, s := range in.Statuses {
+		if s.Error != nil || s.Budget.IsSaving() {
+			continue
+		}
+		budgets = append(budgets, s.Budget)
+		st := s
+		st.Limit = money.New(plans[s.Budget.ID], base)
+		st.Spent = money.New(spentByBudget[s.Budget.ID], base)
+		normalizedStatuses = append(normalizedStatuses, st)
+	}
+	var unbudgeted budgeting.Unbudgeted
+	if in.Now.IsZero() || !in.Now.Before(in.Start) {
+		if u, err := budgeting.ComputeUnbudgeted(budgets, in.Categories, in.Ledger, in.Start, in.End, in.Rates); err == nil {
+			unbudgeted = u
+		}
+	}
+	return BuildOverageBreakdown(normalizedStatuses, unbudgeted, in.CatNames, base)
 }

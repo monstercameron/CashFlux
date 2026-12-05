@@ -50,14 +50,23 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 	from, to := vw.Range()
 	fromISO := dateutil.FormatDate(from)
 	toISO := dateutil.FormatDate(to.AddDate(0, 0, -1))
-	var unbudgeted budgeting.Unbudgeted
+	var breakdown budgetview.OverageBreakdown
 	if app := appstate.Default; app != nil {
 		rates := currency.Rates{Base: props.View.Base, Rates: app.Settings().FXRates}
-		if computed, err := budgeting.ComputeUnbudgeted(app.Budgets(), app.Categories(), budgetLedgerForApp(app), from, to, rates); err == nil {
-			unbudgeted = computed
-		}
+		breakdown = budgetview.BuildMonthlyOverageBreakdown(budgetview.MonthlyOverageInput{
+			Ledger:     budgetLedgerForApp(app),
+			Categories: app.Categories(),
+			Statuses:   props.View.Statuses,
+			Start:      from,
+			End:        to,
+			Now:        budgetNow(),
+			Rates:      rates,
+			Base:       props.View.Base,
+			CatNames:   props.View.CatName,
+		})
+	} else {
+		breakdown = budgetview.BuildOverageBreakdown(props.View.Statuses, budgeting.Unbudgeted{}, props.View.CatName, props.View.Base)
 	}
-	breakdown := budgetview.BuildOverageBreakdown(props.View.Statuses, unbudgeted, props.View.CatName, props.View.Base)
 	closePanel := func() { openAtom.Set(false) }
 
 	txFilter := uistate.UseTxFilter()
