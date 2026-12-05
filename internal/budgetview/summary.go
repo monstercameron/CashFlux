@@ -28,9 +28,22 @@ type SummarySpendingInput struct {
 // Known is false for an invalid range/reference time or aggregate overflow;
 // Complete is false whenever a relevant scope/contribution could not be counted.
 type SummarySpending struct {
-	Amount          money.Money
-	Known, Complete bool
-	Issues          []budgeting.ViewIssue
+	Amount           money.Money
+	UnbudgetedAmount money.Money
+	Known, Complete  bool
+	Issues           []budgeting.ViewIssue
+}
+
+// TotalAmount returns tracked spending plus eligible unbudgeted spending (#93).
+func (s SummarySpending) TotalAmount() money.Money {
+	if s.UnbudgetedAmount.Amount <= 0 {
+		return s.Amount
+	}
+	total, err := s.Amount.Add(s.UnbudgetedAmount)
+	if err != nil {
+		return s.Amount
+	}
+	return total
 }
 
 // PrepareSummarySpending counts the union of evaluable spending-budget scopes
@@ -84,6 +97,13 @@ func PrepareSummarySpending(in SummarySpendingInput) SummarySpending {
 			break
 		}
 		out.Amount.Amount = total
+	}
+	unbudgeted, err := budgeting.ComputeUnbudgeted(budgets, in.Categories, in.Ledger, in.Start, in.End, in.Rates)
+	if err != nil {
+		out.Complete = false
+		out.Issues = append(out.Issues, budgeting.ViewIssue{Operation: "sum unbudgeted period spending", Err: err})
+	} else {
+		out.UnbudgetedAmount = unbudgeted.Total
 	}
 	out.Issues = budgeting.DeduplicateViewIssues(out.Issues)
 	return out

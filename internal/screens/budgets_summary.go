@@ -70,13 +70,13 @@ func budgetSummaryPlan(v budgetView, app *appstate.App, vw period.Window) budget
 	normalizationOK := planExcluded == 0 && len(v.Incomplete) == 0
 	planView := v
 	planView.TotalLimit = normalizedBudgetTotal
-	spending := budgetview.SummarySpending{Amount: money.New(v.SummaryActual, v.Base), Known: v.SummaryKnown, Complete: v.SummaryComplete, Issues: v.SummaryIssues}
+	spending := budgetview.SummarySpending{Amount: money.New(v.SummaryActual, v.Base), UnbudgetedAmount: money.New(v.SummaryUnbudgeted, v.Base), Known: v.SummaryKnown, Complete: v.SummaryComplete, Issues: v.SummaryIssues}
 	if !v.SummaryReady {
 		spending = budgetSummarySpending(budgetLedgerForApp(app), app.Categories(), v.Statuses, vw, v.LastMonthMode, rates, v.Base)
 	}
 	issues = budgeting.DeduplicateViewIssues(append(issues, spending.Issues...))
 	planView.TotalSpent = spending.Amount.Amount
-	planView.SummaryActual, planView.SummaryIssues = spending.Amount.Amount, spending.Issues
+	planView.SummaryActual, planView.SummaryUnbudgeted, planView.SummaryIssues = spending.Amount.Amount, spending.UnbudgetedAmount.Amount, spending.Issues
 	planView.SummaryKnown, planView.SummaryComplete, planView.SummaryReady = spending.Known, spending.Complete, true
 	smartSettings := uistate.LoadSmartSettings()
 	// UX-05: a wholly-past view window flips the summary into past-tense wording —
@@ -785,6 +785,11 @@ func budgetHeroGlance(summary budgetview.HeroSummary, base string, spendingKnown
 		spentVal = fmtMoney(money.New(summary.Spent, base))
 	}
 	spentSub := uistate.T("budgetsGlance.kpiUsedSub", summary.UsedPct)
+	if spendingKnown && summary.UnbudgetedSpent > 0 {
+		spentSub = uistate.T("budgetsGlance.kpiUsedSubWithUnbudgeted", summary.UsedPct,
+			fmtMoney(money.New(summary.TrackedSpent, base)),
+			fmtMoney(money.New(summary.UnbudgetedSpent, base)))
+	}
 
 	// KPI 3: Monthly plan
 	planSub := uistate.T("budgetsGlance.kpiPlanSub", summary.Total)

@@ -153,3 +153,15 @@ func TestHeadlineUsedPercentUncapped(t *testing.T) {
 		t.Fatalf("BuildHeroSummary UsedPct=%d OverPlan=%v, want 282/true", hero.UsedPct, hero.OverPlan)
 	}
 }
+
+
+func TestBuildHeroSummaryReconcilesTrackedAndUnbudgetedSpending(t *testing.T) {
+	// #93: monthly plan $500, $550 tracked + $40 untracked -> $590 spent, $90 over, 118%
+	hero := BuildHeroSummaryWithUnbudgeted(nil, 55000, 4000, 50000, 50, false, false)
+	if hero.Spent != 59000 || hero.TrackedSpent != 55000 || hero.UnbudgetedSpent != 4000 {
+		t.Fatalf("HeroSummary spend breakdown = (%d, %d, %d), want (59000, 55000, 4000)", hero.Spent, hero.TrackedSpent, hero.UnbudgetedSpent)
+	}
+	if hero.Remaining != -9000 || !hero.OverPlan || hero.UsedPct != 118 {
+		t.Fatalf("HeroSummary remaining/over/pct = (%d, %v, %d), want (-9000, true, 118)", hero.Remaining, hero.OverPlan, hero.UsedPct)
+	}
+}

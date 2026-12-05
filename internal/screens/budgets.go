@@ -42,7 +42,8 @@ type budgetView struct {
 	// SummaryActual and SummaryIssues cache the union-of-scopes calendar-window
 	// spend alongside the own-cadence statuses. SummaryReady allows isolated view
 	// fixtures to use the uncached helper without making production renders scan.
-	SummaryActual   int64
+	SummaryActual     int64
+	SummaryUnbudgeted int64
 	SummaryIssues   []budgeting.ViewIssue
 	SummaryReady    bool
 	SummaryKnown    bool
@@ -340,7 +341,7 @@ func computeBudgetViewRaw(app *appstate.App, activeMemberID string, vw period.Wi
 	builder.addIncome(pr)
 	builder.addSavings(app, activeMemberID)
 	summary := budgetSummarySpending(ledger, app.Categories(), builder.view.Statuses, vw, showLastMonth, rates, base)
-	builder.view.SummaryActual, builder.view.SummaryIssues = summary.Amount.Amount, summary.Issues
+	builder.view.SummaryActual, builder.view.SummaryUnbudgeted, builder.view.SummaryIssues = summary.Amount.Amount, summary.UnbudgetedAmount.Amount, summary.Issues
 	builder.view.SummaryKnown, builder.view.SummaryComplete = summary.Known, summary.Complete
 	builder.view.SummaryReady = true
 	return builder.view

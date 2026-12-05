@@ -41,8 +41,10 @@ type HeroSummary struct {
 	NearLimitPct  int
 	OverBudgetPct int
 
-	Spent        int64
-	Plan         int64
+	Spent           int64
+	TrackedSpent    int64
+	UnbudgetedSpent int64
+	Plan            int64
 	Remaining    int64 // Plan - Spent (negative when over plan)
 	OverPlan     bool  // true when Spent > Plan && Plan > 0
 	UsedPct      int   // HeadlineUsedPercent(Spent, Plan) — uncapped for display (#116)
@@ -55,23 +57,35 @@ type HeroSummary struct {
 // BuildHeroSummary computes the glanceable Budgets hero model from the evaluated
 // statuses and normalized monthly plan/spend totals.
 func BuildHeroSummary(statuses []budgeting.Status, spent, plan int64, elapsedPct int, historical, futurePeriod bool) HeroSummary {
+	return BuildHeroSummaryWithUnbudgeted(statuses, spent, 0, plan, elapsedPct, historical, futurePeriod)
+}
+
+// BuildHeroSummaryWithUnbudgeted computes the hero summary reconciling both
+// tracked budget spending and eligible unbudgeted spending against the plan (#93).
+func BuildHeroSummaryWithUnbudgeted(statuses []budgeting.Status, trackedSpent, unbudgetedSpent, plan int64, elapsedPct int, historical, futurePeriod bool) HeroSummary {
 	if elapsedPct < 0 {
 		elapsedPct = 0
 	}
 	if elapsedPct > 100 {
 		elapsedPct = 100
 	}
+	if unbudgetedSpent < 0 {
+		unbudgetedSpent = 0
+	}
+	spent := trackedSpent + unbudgetedSpent
 	s := HeroSummary{
-		Total:        len(statuses),
-		Spent:        spent,
-		Plan:         plan,
-		Remaining:    plan - spent,
-		OverPlan:     plan > 0 && spent > plan,
-		UsedPct:      HeadlineUsedPercent(spent, plan),
-		ElapsedPct:   elapsedPct,
-		Historical:   historical,
-		FuturePeriod: futurePeriod,
-		Tone:         HeroToneNeutral,
+		Total:           len(statuses),
+		Spent:           spent,
+		TrackedSpent:    trackedSpent,
+		UnbudgetedSpent: unbudgetedSpent,
+		Plan:            plan,
+		Remaining:       plan - spent,
+		OverPlan:        plan > 0 && spent > plan,
+		UsedPct:         HeadlineUsedPercent(spent, plan),
+		ElapsedPct:      elapsedPct,
+		Historical:      historical,
+		FuturePeriod:    futurePeriod,
+		Tone:            HeroToneNeutral,
 	}
 	if s.Total == 0 {
 		return s

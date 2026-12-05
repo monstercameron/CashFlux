@@ -154,8 +154,8 @@ func budgetSummaryWidget(props budgetSummaryProps) ui.Node {
 	})
 
 	headlineSpent, headlinePlan := budgetHeadlineAmounts(summaryPlan.planView, summaryPlan.normalizedBudgetTotal)
-	heroModel := budgetview.BuildHeroSummary(
-		v.Statuses, headlineSpent, headlinePlan,
+	heroModel := budgetview.BuildHeroSummaryWithUnbudgeted(
+		v.Statuses, headlineSpent, summaryPlan.planView.SummaryUnbudgeted, headlinePlan,
 		budgetPeriodElapsedPct(vw, budgetNow()),
 		summaryPlan.hist, futurePeriod,
 	)

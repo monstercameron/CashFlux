@@ -36910,3 +36910,8 @@ Every row selector in `internal/screens/budgets_coverall.go` previously used `ar
 ## 2026-12-04 — Show committed bills and free amounts in Review the month leftovers (#128)
 
 `Review the month → Unspent money` previously showed only `Left` and `Monthly equivalent`, omitting committed recurring bills (e.g. $1,100 committed out of $1,300 left on Transportation, leaving $200 free). Extended `monthclose.Item` with `CommittedMinor` and `FreeMinor` populated from `budgeting.Status.Committed.Required` and `FreeAfterCommitted` (matching the budget cards' exact basis), added `Committed` and `Free` columns to `monthCloseLeftBody` (`internal/screens/budgets_monthclose.go`) and `.mc-leftover-head`/`.mc-leftover-row` (`internal/styles/rules_bv7g.go`), and added unit test `TestBuildCapturesCommittedAndFreeOnLeftovers`.
+
+
+## 2026-12-04 — Include untracked spending in Budgets monthly headline with tracked/unbudgeted breakdown (#93)
+
+The Budgets hero previously showed only tracked budget spending, causing `Spent so far` and `Over budget` to understate actual period spending whenever unbudgeted or uncategorized expenses existed. Extended `budgetview.SummarySpending` with `UnbudgetedAmount` (via `budgeting.ComputeUnbudgeted`), added `BuildHeroSummaryWithUnbudgeted` in `internal/budgetview/hero_model.go` (reconciling `Spent = TrackedSpent + UnbudgetedSpent`, `Remaining = Plan - Spent`, and uncapped `UsedPct`), wired `SummaryUnbudgeted` through `budgets.go`/`budgets_summary.go`/`budgets_tiles.go`, and displayed `"%d%% of plan · %s tracked + %s unbudgeted"` in `budgetHeroGlance` when unbudgeted spending is non-zero.
