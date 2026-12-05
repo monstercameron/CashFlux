@@ -142,11 +142,30 @@ func PersistAcctSort(mode string) {
 
 func loadAcctSort() string { return chromePreferenceGet(acctSortStore) }
 
+// TransferDraftSeed carries prefilled fields when opening the Transfer sheet
+// from Add transaction (switching a filled draft to Transfer, #163, or parsing
+// an explicit transfer sentence, #162).
+type TransferDraftSeed struct {
+	FromID           string
+	ToID             string
+	Amount           string
+	Date             string
+	Desc             string
+	ReturnToQuickAdd bool
+}
+
+const acctTransferSeedAtomID = "cf.accounts.transferSeed"
+
 // UseAcctTransferOpen returns the shared atom selecting whether the page-level
 // transfer form sub-view is open. The toolbar's "Transfer money" action sets it; the
 // host swaps the transfer tile into the surface when it is true, mirroring how the
 // transactions import/duplicates sub-views fill the main slot.
 func UseAcctTransferOpen() state.Atom[bool] { return state.UseAtom(acctTransferAtomID, false) }
+
+// UseAcctTransferSeed returns the shared atom carrying prefilled transfer fields.
+func UseAcctTransferSeed() state.Atom[TransferDraftSeed] {
+	return state.UseAtom(acctTransferSeedAtomID, TransferDraftSeed{})
+}
 
 // UseAcctShowFormulas returns the shared atom selecting whether the "Account metrics"
 // formula tile is revealed. The toolbar's Formulas toggle sets it; the host appends

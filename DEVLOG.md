@@ -1,3 +1,8 @@
+## 2026-12-04 — Fix Add transaction transfer sentences and draft preservation on Transfer switch (#162, #163)
+
+- `#162`: Extended `smartcatview.ParseSentence` to detect explicit transfer sentences (`transfer/move ... from <A> to <B>`), added `MatchTransferAccounts` for active household accounts, and routed `Fill it in` directly into the prefilled Transfer sheet instead of an expense.
+- `#163`: Added `uistate.TransferDraftSeed` so switching a filled QuickAdd draft to Transfer preserves amount, date, eligible source account, and description/payee, with a `Back to draft` button that restores the original QuickAdd form untouched.
+
 ## 2026-12-04 — Fix Add Expense rollover, FX, and backdated budget preview (#152, #153, #154)
 
 - Added `budgetview.PreviewEntryBudgetImpact` using `budgeting.EvaluateViewBudget` (capturing rollover carry and boosts), `Rates.Convert` from the selected account's currency (or flagging missing FX rates), and the draft date's budget period (naming non-current periods).

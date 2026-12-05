@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/duedate"
 	"github.com/monstercameron/CashFlux/internal/rapidcapture"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -26,7 +27,13 @@ type DraftFill struct {
 	AmountMajor string
 	// Income is true when the sentence described money coming IN.
 	Income bool
-	Payee  string
+	// Transfer is true when the sentence described moving money between accounts (#162).
+	Transfer bool
+	// FromAccount and ToAccount hold the raw account names extracted from a
+	// transfer sentence (e.g. "Joint Checking" -> "Rewards Credit Card").
+	FromAccount string
+	ToAccount   string
+	Payee       string
 	// Date is zero when the sentence named none.
 	Date time.Time
 	// CategoryID is set only by the Smart+ path, and only when the model named a
@@ -36,7 +43,7 @@ type DraftFill struct {
 
 // Empty reports whether the parse found nothing worth applying.
 func (f DraftFill) Empty() bool {
-	return f.AmountMajor == "" && f.Payee == "" && f.Date.IsZero() && f.CategoryID == ""
+	return !f.Transfer && f.AmountMajor == "" && f.Payee == "" && f.Date.IsZero() && f.CategoryID == ""
 }
 
 // ParseSentence parses a capture sentence relative to an explicit local date.
@@ -56,6 +63,15 @@ func ParseSentence(raw string, now time.Time) DraftFill {
 	if rest == "" {
 		rest = raw
 	}
+	if from, to, isTransfer := parseTransferClause(rest); isTransfer {
+		out.Transfer = true
+		out.FromAccount = from
+		out.ToAccount = to
+		if drafts := rapidcapture.Parse(rest); len(drafts) > 0 {
+			out.AmountMajor = drafts[0].MajorString
+		}
+		return out
+	}
 	drafts := rapidcapture.Parse(rest)
 	if len(drafts) == 0 {
 		return out
@@ -65,6 +81,77 @@ func ParseSentence(raw string, now time.Time) DraftFill {
 	out.Payee = titleDraftLabel(cleanDraftLabel(first.Label))
 	out.Income = txnSentenceIsIncome(rest)
 	return out
+}
+
+// parseTransferClause recognizes explicit transfer instructions such as
+// "Transfer $100 from Joint Checking to Rewards Credit Card" or
+// "Move 50 from Savings to Checking" (#162).
+func parseTransferClause(s string) (fromAcct, toAcct string, ok bool) {
+	trimmed := strings.TrimSpace(s)
+	low := strings.ToLower(trimmed)
+	isVerb := false
+	for _, verb := range []string{"transfer ", "transferred ", "move ", "moved "} {
+		if strings.HasPrefix(low, verb) {
+			isVerb = true
+			break
+		}
+	}
+	if !isVerb && !strings.EqualFold(trimmed, "transfer") {
+		return "", "", false
+	}
+	fromIdx := strings.Index(low, " from ")
+	if fromIdx >= 0 {
+		afterFrom := trimmed[fromIdx+len(" from "):]
+		afterFromLow := strings.ToLower(afterFrom)
+		if toIdx := strings.Index(afterFromLow, " to "); toIdx >= 0 {
+			fromAcct = strings.TrimSpace(strings.Trim(afterFrom[:toIdx], ".,;:"))
+			toAcct = strings.TrimSpace(strings.Trim(afterFrom[toIdx+len(" to "):], ".,;:"))
+		} else {
+			fromAcct = strings.TrimSpace(strings.Trim(afterFrom, ".,;:"))
+		}
+	} else if toIdx := strings.Index(low, " to "); toIdx >= 0 {
+		toAcct = strings.TrimSpace(strings.Trim(trimmed[toIdx+len(" to "):], ".,;:"))
+	}
+	return fromAcct, toAcct, true
+}
+
+// MatchTransferAccounts resolves extracted source and destination account names
+// against active household accounts (exact case-insensitive match first, then
+// unambiguous substring match, #162).
+func MatchTransferAccounts(accounts []domain.Account, fromName, toName string) (fromID, toID string) {
+	match := func(name string, excludeID string) string {
+		q := strings.ToLower(strings.TrimSpace(name))
+		if q == "" {
+			return ""
+		}
+		for _, a := range accounts {
+			if a.Archived || a.ID == excludeID {
+				continue
+			}
+			if strings.ToLower(strings.TrimSpace(a.Name)) == q {
+				return a.ID
+			}
+		}
+		var subID string
+		hits := 0
+		for _, a := range accounts {
+			if a.Archived || a.ID == excludeID {
+				continue
+			}
+			an := strings.ToLower(strings.TrimSpace(a.Name))
+			if strings.Contains(an, q) || strings.Contains(q, an) {
+				subID = a.ID
+				hits++
+			}
+		}
+		if hits == 1 {
+			return subID
+		}
+		return ""
+	}
+	fromID = match(fromName, "")
+	toID = match(toName, fromID)
+	return fromID, toID
 }
 
 // incomePhrases are the only leading phrases that flip a sentence to money IN.
@@ -127,6 +214,20 @@ func titleDraftLabel(s string) string {
 // DraftSummary formats a parse using the caller's date and translation preferences.
 func DraftSummary(f DraftFill, fmtDate func(time.Time) string, translate func(string, ...any) string) string {
 	parts := []string{}
+	if f.Transfer {
+		label := "Transfer"
+		if f.AmountMajor != "" {
+			label = "Transfer " + f.AmountMajor
+		}
+		if f.FromAccount != "" && f.ToAccount != "" {
+			label += " (" + f.FromAccount + " → " + f.ToAccount + ")"
+		}
+		parts = append(parts, label)
+		if !f.Date.IsZero() && fmtDate != nil {
+			parts = append(parts, fmtDate(f.Date))
+		}
+		return strings.Join(parts, " · ")
+	}
 	if f.Payee != "" {
 		parts = append(parts, f.Payee)
 	}

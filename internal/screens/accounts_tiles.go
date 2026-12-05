@@ -1079,14 +1079,30 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 	if done == nil {
 		done = func() {}
 	}
-	fromS := ui.UseState("")
-	toS := ui.UseState("")
-	amtS := ui.UseState("")
+	seedAtom := uistate.UseAcctTransferSeed()
+	seed := seedAtom.Get()
+	quickAddOpen := uistate.UseQuickAdd()
+	initDate := seed.Date
+	if initDate == "" {
+		initDate = time.Now().Format(dateutil.Layout)
+	}
+	fromS := ui.UseState(seed.FromID)
+	toS := ui.UseState(seed.ToID)
+	amtS := ui.UseState(seed.Amount)
 	recvS := ui.UseState("")
 	feeS := ui.UseState("")
-	dateS := ui.UseState(time.Now().Format(dateutil.Layout))
-	descS := ui.UseState("")
-	cancel := ui.UseEvent(Prevent(func() { done() }))
+	dateS := ui.UseState(initDate)
+	descS := ui.UseState(seed.Desc)
+	finish := func() {
+		seedAtom.Set(uistate.TransferDraftSeed{})
+		done()
+	}
+	cancel := ui.UseEvent(Prevent(func() { finish() }))
+	backToDraft := ui.UseEvent(Prevent(func() {
+		seedAtom.Set(uistate.TransferDraftSeed{})
+		done()
+		quickAddOpen.Set(true)
+	}))
 	// The received amount only applies to a cross-currency pair. For any other pair the field is
 	// hidden, so whatever it still holds is left out and cannot block the post.
 	formInput := func() accountselect.TransferInput {
@@ -1105,7 +1121,7 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 			return
 		}
 		if doAccountTransfer(app, in.FromID, in.ToID, in.Amount, in.Received, in.Fee, in.Date, in.Desc) {
-			done()
+			finish()
 		}
 	}))
 
@@ -1201,6 +1217,7 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 			}),
 		),
 		Div(css.Class("modal-foot"),
+			If(seed.ReturnToQuickAdd, Button(css.Class("btn"), Type("button"), Attr("data-testid", "page-xfer-back-draft"), OnClick(backToDraft), "Back to draft")),
 			Button(css.Class("btn"), Type("button"), OnClick(cancel), uistate.T("action.cancel")),
 			IfElse(submitDisabled,
 				Button(css.Class("btn btn-primary"), Type("submit"), Attr("disabled", "disabled"), uistate.T("accounts.transferSubmit")),

@@ -9,10 +9,13 @@ import (
 	"syscall/js"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/screens"
+	"github.com/monstercameron/CashFlux/internal/smartcatview"
 	"github.com/monstercameron/CashFlux/internal/txnform"
 	"github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -42,6 +45,7 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 	open := uistate.UseQuickAdd()
 	seedKind := uistate.UseQuickAddKind()
 	transferOpen := uistate.UseAcctTransferOpen()
+	transferSeed := uistate.UseAcctTransferSeed()
 	_ = uistate.UseDataRevision().Get()
 	active := uistate.UseActiveMember().Get()
 	draft := uic.UseState(txnform.NewQuickDraft(active))
@@ -67,6 +71,11 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 		draftID.Set("")
 	}
 	closePanel := func() { reset(); open.Set(false) }
+	openTransferWithSeed := func(seed uistate.TransferDraftSeed) {
+		transferSeed.Set(seed)
+		open.Set(false)
+		transferOpen.Set(true)
+	}
 	guardedClosePanel := func() {
 		if !txnform.IsQuickDirty(draft.Get()) {
 			closePanel()
@@ -104,7 +113,7 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 		return Fragment()
 	}
 	fields := quickAddFieldsProps{Draft: draft.Get(), View: view, Source: source, Change: draft.Update, Focus: focus.Set,
-		Close: closePanel, Transfer: func() { transferOpen.Set(true) }, CategoryOpen: categoryOpen.Get(), SetCategoryOpen: categoryOpen.Set, App: props.App}
+		Close: closePanel, Transfer: func() { transferOpen.Set(true) }, OpenTransferSeed: openTransferWithSeed, CategoryOpen: categoryOpen.Get(), SetCategoryOpen: categoryOpen.Set, App: props.App}
 	footer := uic.CreateElement(quickAddFooter, quickAddFooterProps{Saving: saving, Close: guardedClosePanel,
 		Save: func() { save(closePanel) }, Another: func() { save(reset) }})
 	return ui.FlipPanel(ui.FlipPanelProps{Title: uistate.T("quickAdd.title"), Width: ui.FlipMediumW, Height: ui.FlipMediumH,
@@ -184,15 +193,16 @@ func useQuickAddSave(p quickAddSaveProps) (func(func()), bool) {
 }
 
 type quickAddFieldsProps struct {
-	Draft           txnform.QuickDraft
-	View            txnform.QuickView
-	Source          txnform.QuickSource
-	App             *appstate.App
-	Change          func(func(txnform.QuickDraft) txnform.QuickDraft)
-	Focus           func(string)
-	Close, Transfer func()
-	CategoryOpen    bool
-	SetCategoryOpen func(bool)
+	Draft            txnform.QuickDraft
+	View             txnform.QuickView
+	Source           txnform.QuickSource
+	App              *appstate.App
+	Change           func(func(txnform.QuickDraft) txnform.QuickDraft)
+	Focus            func(string)
+	Close, Transfer  func()
+	OpenTransferSeed func(uistate.TransferDraftSeed)
+	CategoryOpen     bool
+	SetCategoryOpen  func(bool)
 }
 
 func quickAddBody(p quickAddFieldsProps) uic.Node {
@@ -209,6 +219,22 @@ func quickAddBody(p quickAddFieldsProps) uic.Node {
 func quickAddSentence(p quickAddFieldsProps) uic.Node {
 	return Div(css.Class("qa-sentence"), Label(Attr("for", "sm15-input"), uistate.T("txu3.sentenceLabel")),
 		uic.CreateElement(screens.TxnDraftHint, screens.TxnDraftHintProps{OnApply: func(fill screens.TxnDraftFill) {
+			if fill.Transfer && p.OpenTransferSeed != nil {
+				fromID, toID := smartcatview.MatchTransferAccounts(p.Source.Accounts, fill.FromAccount, fill.ToAccount)
+				dateStr := p.Draft.Date
+				if !fill.Date.IsZero() {
+					dateStr = fill.Date.Format(dateutil.Layout)
+				}
+				p.OpenTransferSeed(uistate.TransferDraftSeed{
+					FromID:           fromID,
+					ToID:             toID,
+					Amount:           fill.AmountMajor,
+					Date:             dateStr,
+					Desc:             p.Draft.Desc,
+					ReturnToQuickAdd: true,
+				})
+				return
+			}
 			next := txnform.QuickApplyFill(p.Draft, fill, p.Source.Categories)
 			p.Change(func(d txnform.QuickDraft) txnform.QuickDraft {
 				return txnform.QuickApplyFill(d, fill, p.Source.Categories)
@@ -297,6 +323,34 @@ func quickAddDirection(p quickAddFieldsProps) uic.Node {
 		},
 		OnSelect: func(v string) {
 			if _, transfer := txnform.QuickChooseDirection(p.Draft, v, p.Source.Categories); transfer {
+				if p.OpenTransferSeed != nil {
+					fromID := p.View.AccountID
+					if fromID != "" {
+						eligible := false
+						fromCands, _ := accountselect.TransferCandidates(p.Source.Accounts, "", "")
+						for _, c := range fromCands {
+							if c.ID == fromID {
+								eligible = true
+								break
+							}
+						}
+						if !eligible {
+							fromID = ""
+						}
+					}
+					desc := p.Draft.Desc
+					if desc == "" {
+						desc = p.Draft.Payee
+					}
+					p.OpenTransferSeed(uistate.TransferDraftSeed{
+						FromID:           fromID,
+						Amount:           p.Draft.Amount,
+						Date:             p.Draft.Date,
+						Desc:             desc,
+						ReturnToQuickAdd: true,
+					})
+					return
+				}
 				p.Close()
 				p.Transfer()
 				return
