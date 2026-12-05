@@ -1,3 +1,7 @@
+## 2026-12-05 — Prepare v1.19.159 release
+
+- Bumped `internal/version/version.go` to `1.19.159` and tagged `v1.19.159` to trigger `release.yml` (GHCR `linux/amd64` server image + droplet deploy hook to `https://budget.earlcameron.com`) and `deploy-pages.yml`.
+
 ## 2026-12-05 — Fix WCAG 2.2 keyboard scoping, ARIA semantics/meters, light-theme AA contrast, and 320px zoom reflow (#248-#254)
 
 - `#248`: Added `isOutsideMainContent` in `internal/app/shortcuts.go` so unmodified single-character shortcuts (`j`, `k`, `/`, `?`, `[`, `]`) never fire when keyboard focus is on sidebar links or topbar controls.
