@@ -43,6 +43,8 @@ func UseNotice() state.Atom[Notice] {
 var (
 	capturedNotice state.Atom[Notice]
 	noticeCaptured bool
+	boundUndoSeq   int
+	boundUndoFn    func()
 )
 
 // PostNotice shows a toast from outside a component render — for global callbacks
@@ -73,8 +75,40 @@ func (n Notice) WithUndoable(text string) Notice {
 // toast surface has rendered once.
 func PostUndoable(text string) {
 	if noticeCaptured {
+		boundUndoSeq = 0
+		boundUndoFn = nil
 		capturedNotice.Set(capturedNotice.Get().WithUndoable(text))
 	}
+}
+
+// PostUndoableAction shows an undoable toast whose Undo button is bound
+// directly to onUndo for this notice's Seq, so intervening navigation or
+// unrelated state transitions cannot hijack the toast's Undo button.
+func PostUndoableAction(text string, onUndo func()) {
+	if noticeCaptured {
+		next := capturedNotice.Get().WithUndoable(text)
+		boundUndoSeq = next.Seq
+		boundUndoFn = onUndo
+		capturedNotice.Set(next)
+	}
+}
+
+// HasBoundUndo reports whether seq has a notice-specific undo action bound.
+func HasBoundUndo(seq int) bool {
+	return seq != 0 && boundUndoSeq == seq && boundUndoFn != nil
+}
+
+// RunBoundUndo invokes and clears the notice-specific undo action for seq.
+// Returns true if a bound action was executed.
+func RunBoundUndo(seq int) bool {
+	if !HasBoundUndo(seq) {
+		return false
+	}
+	fn := boundUndoFn
+	boundUndoSeq = 0
+	boundUndoFn = nil
+	fn()
+	return true
 }
 
 // WithDurable returns feedback for a write whose strict commit already succeeded.

@@ -9,6 +9,10 @@ package localqa
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -74,6 +78,71 @@ type Source interface {
 // compatibility with existing test doubles and embedders that implement Source.
 type ErrorSource interface {
 	LastError() error
+}
+
+// PeriodBudgetSource is an optional extension for sources that can evaluate
+// budget status for a specific calendar month named in the user's question
+// (for example, "How are my budgets for November 2026?").
+type PeriodBudgetSource interface {
+	BudgetStatusForMonth(year int, month time.Month) (periodLabel string, total, over int, worstName string, worstOverMinor int64, hasActivity bool, ok bool)
+}
+
+var (
+	monthNameYearRe = regexp.MustCompile(`(?i)\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\.?\s+(\d{4})\b`)
+	isoMonthRe      = regexp.MustCompile(`\b(\d{4})-(0[1-9]|1[0-2])\b`)
+)
+
+// ParseExplicitMonth extracts an explicit calendar month and 4-digit year from
+// a user question (for example, "November 2026", "Nov 2026", or "2026-11").
+func ParseExplicitMonth(question string) (int, time.Month, bool) {
+	if m := monthNameYearRe.FindStringSubmatch(question); len(m) == 3 {
+		year, err := strconv.Atoi(m[2])
+		if err != nil {
+			return 0, 0, false
+		}
+		if mon, ok := parseMonthToken(m[1]); ok {
+			return year, mon, true
+		}
+	}
+	if m := isoMonthRe.FindStringSubmatch(question); len(m) == 3 {
+		year, errY := strconv.Atoi(m[1])
+		monInt, errM := strconv.Atoi(m[2])
+		if errY == nil && errM == nil && monInt >= 1 && monInt <= 12 {
+			return year, time.Month(monInt), true
+		}
+	}
+	return 0, 0, false
+}
+
+func parseMonthToken(tok string) (time.Month, bool) {
+	switch strings.ToLower(strings.TrimSuffix(strings.TrimSpace(tok), ".")) {
+	case "january", "jan":
+		return time.January, true
+	case "february", "feb":
+		return time.February, true
+	case "march", "mar":
+		return time.March, true
+	case "april", "apr":
+		return time.April, true
+	case "may":
+		return time.May, true
+	case "june", "jun":
+		return time.June, true
+	case "july", "jul":
+		return time.July, true
+	case "august", "aug":
+		return time.August, true
+	case "september", "sept", "sep":
+		return time.September, true
+	case "october", "oct":
+		return time.October, true
+	case "november", "nov":
+		return time.November, true
+	case "december", "dec":
+		return time.December, true
+	default:
+		return 0, false
+	}
 }
 
 func checkedSourceError(src Source) bool {
@@ -194,6 +263,31 @@ func Answer(intent Intent, src Source, rawText string, fmtMoney func(int64) stri
 		return fmt.Sprintf("Your financial health score is %d/100 — %s.", score, band), true
 
 	case IntentBudgetStatus:
+		if year, month, hasExplicitMonth := ParseExplicitMonth(rawText); hasExplicitMonth {
+			if periodSrc, ok := src.(PeriodBudgetSource); ok {
+				label, total, over, worst, worstOver, hasActivity, ok := periodSrc.BudgetStatusForMonth(year, month)
+				if checkedSourceError(src) {
+					return unavailableAnswer, true
+				}
+				if label == "" {
+					label = fmt.Sprintf("%s %d", month.String(), year)
+				}
+				if !ok || total == 0 {
+					return fmt.Sprintf("You don't have any budgets set up for %s.", label), true
+				}
+				if !hasActivity {
+					return fmt.Sprintf("No budget activity is recorded for %s yet (%d budget%s configured, none over limit).", label, total, pluralS(total)), true
+				}
+				if over == 0 {
+					return fmt.Sprintf("For %s, all %d budget%s are within their limits.", label, total, pluralS(total)), true
+				}
+				if over == 1 {
+					return fmt.Sprintf("For %s, 1 of your %d budgets is over: %s, by %s.", label, total, worst, fmtMoney(worstOver)), true
+				}
+				return fmt.Sprintf("For %s, %d of your %d budgets are over. The furthest over is %s, by %s.",
+					label, over, total, worst, fmtMoney(worstOver)), true
+			}
+		}
 		total, over, worst, worstOver, ok := src.BudgetStatus()
 		if checkedSourceError(src) {
 			return unavailableAnswer, true

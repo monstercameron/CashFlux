@@ -1235,8 +1235,21 @@ func txnFrameRow(props *txnFrameRowProps) ui.Node {
 		if target.Selector == "" && target.Node == nil {
 			target = ui.PortalTarget{Selector: "body"}
 		}
+		ctxParts := []string{}
+		if d := strings.TrimSpace(props.Desc); d != "" {
+			ctxParts = append(ctxParts, d)
+		}
+		if a := strings.TrimSpace(props.Amount); a != "" {
+			ctxParts = append(ctxParts, a)
+		}
+		if d := strings.TrimSpace(props.Date); d != "" {
+			ctxParts = append(ctxParts, d)
+		}
+		if acct := strings.TrimSpace(props.Account); acct != "" {
+			ctxParts = append(ctxParts, acct)
+		}
 		picker = ui.Portal(ui.PortalProps{Target: target, Child: ui.CreateElement(CategoryPicker, CategoryPickerProps{
-			Kind: txnCategoryKind(props.AmountMoney), Selected: props.CategoryID, OnPick: apply, OnClose: func() { pickerOpen.Set(false) }, Target: target,
+			Kind: txnCategoryKind(props.AmountMoney), Selected: props.CategoryID, ContextSummary: strings.Join(ctxParts, " · "), OnPick: apply, OnClose: func() { pickerOpen.Set(false) }, Target: target,
 		})})
 	}
 	return Fragment(ui.CreateElement(txnFrameRowCells, txnFrameRowCellsProps{Row: props, SaveStatus: saveStatus, Saving: saving, Choose: choose}), picker)

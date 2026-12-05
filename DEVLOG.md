@@ -1,3 +1,9 @@
+## 2026-12-05 — Fix On-device Assistant month budgets, CategoryPicker transaction context, and Transfer toast Undo (#179, #181, #182)
+
+- `#179`: Added `localqa.ParseExplicitMonth` and optional `PeriodBudgetSource` interface (`BudgetStatusForMonth`) so the On-device Assistant parses explicit months (`November 2026`, `January 2040`, `2026-11`), evaluates budgets for that exact calendar window, and reports empty future months explicitly instead of answering for the current month.
+- `#181`: Added `ContextSummary` to `CategoryPickerProps` so the picker displays the transaction's payee/description, formatted amount, date, and account above the search and create controls, and labels the creation action `Create & assign`.
+- `#182`: Added notice-Seq-bound undo actions (`uistate.PostUndoableAction`, `HasBoundUndo`, `RunBoundUndo`) and wired `doAccountTransfer` to bind its toast's Undo button directly to `DeleteTransactionsBulk([]string{outID, inID})`, ensuring intervening month or screen navigation cannot hijack the transfer undo.
+
 ## 2026-12-05 — Fix Statement Review closing balance, modal layering, scoped duplicates, reload resume, and OFX refresh (#171, #172, #173, #174, #180)
 
 - `#171`: Parsed OFX `DTSTART`/`DTEND`/`LEDGERBAL` (`BALAMT` + `DTASOF`), persisted `StatementMeta` per document ID in `SettingKV`, and evaluated `BalanceThrough` at the explicit closing/statement end date while displaying statement period and transaction range separately.

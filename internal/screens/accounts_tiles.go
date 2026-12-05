@@ -422,13 +422,23 @@ func doAccountTransfer(app *appstate.App, fromID, toID, amountStr, receivedStr, 
 		uistate.PostNotice(transferFormError(err), true)
 		return false
 	}
-	if _, _, err := app.CreateTransferPair(params); err != nil {
+	outID, inID, err := app.CreateTransferPair(params)
+	if err != nil {
 		postAcctWriteError("transfer", err)
 		return false
 	}
 	uistate.BumpDataRevision()
-	// A transfer posts two real transactions, so the toast offers one-click undo.
-	uistate.PostUndoable(uistate.T("accounts.transferDone"))
+	// A transfer posts two real transactions; bind Undo directly to this pair so
+	// navigating months or screens before clicking Undo still removes both legs.
+	uistate.PostUndoableAction(uistate.T("accounts.transferDone"), func() {
+		if _, err := app.DeleteTransactionsBulk([]string{outID, inID}); err != nil {
+			uistate.PostNotice(uistate.T("tv8h.undoNotSaved"), true)
+			return
+		}
+		uistate.BumpDataRevision()
+		uistate.RequestPersist()
+		uistate.PostNotice(uistate.T("tv8h.undone"), false)
+	})
 	return true
 }
 

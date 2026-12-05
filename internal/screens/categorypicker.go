@@ -120,6 +120,9 @@ type CategoryPickerProps struct {
 	Selected string
 	// InitialQuery pre-fills the search field when the picker mounts.
 	InitialQuery string
+	// ContextSummary optionally shows the transaction being categorized above
+	// the search and create controls so users keep context while picking.
+	ContextSummary string
 	// OnPick receives the chosen (or newly created) category id.
 	OnPick func(categoryID string)
 	// Target is where the picker portals. It is the page body unless a test supplies its root.
@@ -222,12 +225,30 @@ func categoryPickerComponent(componentProps categoryPickerComponentProps) ui.Nod
 			props.OnClose()
 		}
 	}
+	createLabel := uistate.T("catpick.create")
+	if strings.TrimSpace(props.ContextSummary) != "" {
+		createLabel = "Create & assign"
+	}
 	// The picker is a standard flip panel over the page, so it sits above the form it was opened
 	// from, with a title, a scrolling list and a pinned footer like the other editors.
 	return uiw.PortalFlipPanel(uiw.FlipPanelProps{
 		Title: uistate.T("catpick.title"), Width: uiw.FlipSmallW, Height: uiw.FlipMediumH,
 		NoFooter: true, FlushBody: true, OnClose: dismiss,
 		Back: Div(css.Class("modal-scroll"), Attr("data-testid", "catpick"),
+			If(strings.TrimSpace(props.ContextSummary) != "",
+				Div(css.Class("tx-ed-note"), Attr("data-testid", "catpick-context"),
+					Style(map[string]string{
+						"padding":       "8px 12px",
+						"margin":        "10px 12px 0",
+						"border-radius": "var(--radius-sm, 8px)",
+						"background":    "var(--bg-subtle, rgba(255,255,255,0.04))",
+						"border":        "1px solid var(--border, rgba(255,255,255,0.08))",
+						"font-size":     "12px",
+						"line-height":   "1.4",
+					}),
+					Span(css.Class("k-label"), Style(map[string]string{"display": "block", "font-size": "11px", "opacity": "0.75"}), "Categorizing transaction"),
+					Strong(Style(map[string]string{"display": "block", "font-weight": "600"}), strings.TrimSpace(props.ContextSummary)),
+				)),
 			Div(css.Class("catpick-search"),
 				Input(css.Class("field"), Type("text"), Attr("data-testid", "catpick-search"),
 					Attr("aria-label", uistate.T("catpick.searchPlaceholder")),
@@ -251,7 +272,7 @@ func categoryPickerComponent(componentProps categoryPickerComponentProps) ui.Nod
 						Select(parentOpts...),
 						Button(css.Class("btn btn-primary btn-sm"), Type("button"),
 							Attr("data-testid", "catpick-create"), OnClick(create),
-							uistate.T("catpick.create")),
+							createLabel),
 					),
 				)),
 			Div(css.Class("modal-foot"),

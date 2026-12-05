@@ -26,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/insights/localqa"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
@@ -457,10 +458,95 @@ func (s *insightsQASource) BudgetStatus() (int, int, string, int64, bool) {
 		s.fail(err)
 		return len(budgets), 0, "", 0, false
 	}
+	total, over, worstName, worst, _, ok := s.evaluateBudgetWindow(finance, window, categories, txns)
+	return total, over, worstName, worst, ok
+}
+
+// BudgetStatusForMonth evaluates budgets against a specific calendar month named
+// in the user's question (e.g. "November 2026" or "January 2040").
+func (s *insightsQASource) BudgetStatusForMonth(year int, month time.Month) (string, int, int, string, int64, bool, bool) {
+	start := time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
+	endInclusive := start.AddDate(0, 1, -1)
+	label := start.Format("January 2006")
+	if err := s.begin(); err != nil {
+		s.fail(err)
+		return label, 0, 0, "", 0, false, false
+	}
+	budgets, err := s.app.BudgetsChecked()
+	if err != nil {
+		s.fail(err)
+		return label, 0, 0, "", 0, false, false
+	}
+	if len(budgets) == 0 {
+		return label, 0, 0, "", 0, false, false
+	}
+	accounts, err := s.accounts()
+	if err != nil {
+		s.fail(err)
+		return label, len(budgets), 0, "", 0, false, false
+	}
+	txns, err := s.transactions()
+	if err != nil {
+		s.fail(err)
+		return label, len(budgets), 0, "", 0, false, false
+	}
+	recurring, err := s.recurring()
+	if err != nil {
+		s.fail(err)
+		return label, len(budgets), 0, "", 0, false, false
+	}
+	categories, err := s.app.CategoriesChecked()
+	if err != nil {
+		s.fail(err)
+		return label, len(budgets), 0, "", 0, false, false
+	}
+	links, err := s.app.Store().ListTxnLinks()
+	if err != nil {
+		s.fail(fmt.Errorf("read transaction links: %w", err))
+		return label, len(budgets), 0, "", 0, false, false
+	}
+	financialPrefs, _, err := assistantDataPreferences(s.app.Store())
+	if err != nil {
+		s.fail(err)
+		return label, len(budgets), 0, "", 0, false, false
+	}
+	anchor := time.Time{}
+	if financialPrefs.PayCycleAnchor != "" {
+		anchor, err = dateutil.ParseDate(financialPrefs.PayCycleAnchor)
+		if err != nil {
+			s.fail(fmt.Errorf("read pay-cycle anchor: %w", err))
+			return label, len(budgets), 0, "", 0, false, false
+		}
+	}
+	finance := assistantdata.BuildFinance(assistantdata.FinanceInput{
+		Accounts: accounts, Transactions: txns, Categories: categories, Budgets: budgets,
+		Recurring: recurring, TxnLinks: links, Now: endInclusive, Scope: scope.ReportScope{}, Base: s.base, Rates: s.rates,
+		WeekStart: financialPrefs.WeekStartWeekday(), PayCycleAnchor: anchor, PoolRollover: financialPrefs.BudgetRolloverLeftover,
+	})
+	window, err := finance.ResolveWindow("custom", start.Format("2006-01-02"), endInclusive.Format("2006-01-02"))
+	if err != nil {
+		s.fail(err)
+		return label, len(budgets), 0, "", 0, false, false
+	}
+	total, over, worstName, worst, hasActivity, ok := s.evaluateBudgetWindow(finance, window, categories, txns)
+	return label, total, over, worstName, worst, hasActivity, ok
+}
+
+func (s *insightsQASource) evaluateBudgetWindow(finance assistantdata.Finance, window reports.AskedWindow, categories []domain.Category, txns []domain.Transaction) (int, int, string, int64, bool, bool) {
 	facts := finance.Budgets(window)
 	catName := make(map[string]string, len(categories))
 	for _, c := range categories {
 		catName[c.ID] = c.Name
+	}
+	hasActivity := false
+	for _, txn := range txns {
+		if txn.IsTransfer() {
+			continue
+		}
+		if !txn.Date.Before(window.Start) && txn.Date.Before(window.End) {
+			hasActivity = true
+			break
+		}
 	}
 	over := 0
 	var worst int64
@@ -473,30 +559,34 @@ func (s *insightsQASource) BudgetStatus() (int, int, string, int64, bool) {
 			} else {
 				s.fail(st.Error)
 			}
-			return len(facts), 0, "", 0, false
+			return len(facts), 0, "", 0, hasActivity, false
+		}
+		if st.Spent.Amount != 0 {
+			hasActivity = true
 		}
 		if st.State != budgeting.StateOver {
 			continue
 		}
 		over++
 		amount := st.Remaining
+		var err error
 		if !st.Budget.IsSaving() {
 			amount, err = amount.NegChecked()
 			if err != nil {
 				s.fail(err)
-				return len(facts), 0, "", 0, false
+				return len(facts), 0, "", 0, hasActivity, false
 			}
 		}
 		converted, err := s.rates.Convert(amount, s.base)
 		if err != nil {
 			s.fail(err)
-			return len(facts), 0, "", 0, false
+			return len(facts), 0, "", 0, hasActivity, false
 		}
 		if converted.Amount > worst {
 			worst, worstName = converted.Amount, budgetDisplayName(st, catName)
 		}
 	}
-	return len(facts), over, worstName, worst, true
+	return len(facts), over, worstName, worst, hasActivity, true
 }
 
 func (s *insightsQASource) RecentTransactions() []localqa.RecentTxn {

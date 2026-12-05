@@ -52,6 +52,9 @@ func toastUndoButton(props toastUndoProps) uic.Node {
 		if pending.Get() {
 			return
 		}
+		if uistate.RunBoundUndo(props.Atom.Get().Seq) {
+			return
+		}
 		pending.Set(true)
 		commitToastUndo(props.Atom, func(error) { pending.Set(false) })
 	})
@@ -266,7 +269,7 @@ func toastNeedsDurable(n uistate.Notice, app *appstate.App) bool {
 }
 
 func toastOffersUndo(n uistate.Notice) bool {
-	return !n.Err && !n.NonDataset && n.Undoable && auditview.CanUndoFunc()
+	return !n.Err && !n.NonDataset && n.Undoable && (uistate.HasBoundUndo(n.Seq) || auditview.CanUndoFunc())
 }
 
 func toastTimeoutFor(n uistate.Notice) int {
