@@ -718,6 +718,7 @@ func txnFramePropsFromRow(r txntable.Row) txnFrameRowProps {
 		Amount:              r.Amount,
 		AmtTone:             r.AmtTone,
 		Desc:                r.Desc,
+		SearchHint:          r.SearchHint,
 		Tags:                r.Tags,
 		Account:             r.Account,
 		Category:            r.Category,
@@ -1040,6 +1041,7 @@ type txnFrameRowProps struct {
 	// spending-trend chip (TX6b), else "".
 	AmountMoney       money.Money
 	TrendMerchant     string
+	SearchHint        string
 	ShowTrend         bool // defer chip mount until after the table settles (perf)
 	ShowSuggestions   bool
 	Desc              string
@@ -1334,6 +1336,7 @@ func txnRowDescriptionCell(props txnFrameRowCellsProps) ui.Node {
 					),
 					Div(css.Class("txn-desc-meta"),
 						Span(ClassStr("txn-desc-account"), r.Account),
+						If(r.SearchHint != "", Span(css.Class("txn-desc-match"), Attr("data-testid", "txn-search-match"), r.SearchHint)),
 						ui.CreateElement(txnRowTags, r),
 					),
 				),

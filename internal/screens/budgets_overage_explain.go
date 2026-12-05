@@ -5,11 +5,14 @@
 package screens
 
 import (
+	"fmt"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -92,10 +95,11 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 		}
 		rows := MapKeyed(items, func(it budgetview.OverageContributor) any { return it.Kind + ":" + it.BudgetID + ":" + it.CategoryID }, func(it budgetview.OverageContributor) ui.Node {
 			return ui.CreateElement(overageContributorRow, overageContributorRowProps{
-				Item:     it,
-				Currency: breakdown.Currency,
-				Sign:     sign,
-				OnDrill:  drillItem,
+				Item:       it,
+				Currency:   breakdown.Currency,
+				MonthLabel: vw.Label(),
+				Sign:       sign,
+				OnDrill:    drillItem,
 			})
 		})
 		return Div(css.Class(tw.FlexCol, tw.Gap2), Attr("data-testid", testID),
@@ -130,19 +134,39 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 }
 
 type overageContributorRowProps struct {
-	Item     budgetview.OverageContributor
-	Currency string
-	Sign     string
-	OnDrill  func(budgetview.OverageContributor)
+	Item       budgetview.OverageContributor
+	Currency   string
+	MonthLabel string
+	Sign       string
+	OnDrill    func(budgetview.OverageContributor)
 }
 
 func overageContributorRow(props overageContributorRowProps) ui.Node {
 	onClick := ui.UseEvent(Prevent(func() { props.OnDrill(props.Item) }))
-	return Button(css.Class("btn btn-ghost", tw.Flex, tw.JustifyBetween, tw.ItemsCenter), Type("button"),
-		Attr("data-testid", "overage-item-"+props.Item.Kind+"-"+props.Item.CategoryID),
+	it := props.Item
+	sub := ""
+	if it.Kind == "over" || it.Kind == "under" {
+		sub = fmt.Sprintf("%s · %s of %s/mo",
+			props.MonthLabel,
+			fmtMoney(money.New(it.SpentMinor, props.Currency)),
+			fmtMoney(money.New(it.PlanMinor, props.Currency)),
+		)
+		if it.Period != "" && it.Period != domain.PeriodMonthly && it.NativePlanMinor > 0 {
+			sub += fmt.Sprintf(" · %s: %s of %s",
+				string(it.Period),
+				fmtMoney(money.New(it.NativeSpentMinor, props.Currency)),
+				fmtMoney(money.New(it.NativePlanMinor, props.Currency)),
+			)
+		}
+	}
+	return Button(css.Class("btn btn-ghost", tw.Flex, tw.JustifyBetween, tw.ItemsCenter, tw.TextLeft), Type("button"),
+		Attr("data-testid", "overage-item-"+it.Kind+"-"+it.CategoryID),
 		OnClick(onClick),
-		Span(props.Item.Label),
-		Span(css.Class("fig"), props.Sign+fmtMoney(money.New(props.Item.DeltaMinor, props.Currency))),
+		Div(css.Class(tw.Flex, tw.FlexCol),
+			Span(it.Label),
+			If(sub != "", Span(css.Class(tw.FontXS, tw.TextDim), sub)),
+		),
+		Span(css.Class("fig"), props.Sign+fmtMoney(money.New(it.DeltaMinor, props.Currency))),
 	)
 }
 

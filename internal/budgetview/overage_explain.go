@@ -25,6 +25,12 @@ type OverageContributor struct {
 	DeltaMinor int64
 	SpentMinor int64
 	PlanMinor  int64
+	// Period, NativeSpentMinor, and NativePlanMinor carry the budget's own
+	// cadence figures (e.g. quarterly $630 of $600) alongside the calendar-month
+	// figures so Explain overage can explain both periods clearly (#235).
+	Period           domain.Period
+	NativeSpentMinor int64
+	NativePlanMinor  int64
 }
 
 // OverageBreakdown reconciles total monthly spending against the monthly plan:
@@ -243,10 +249,12 @@ func BuildMonthlyOverageBreakdown(in MonthlyOverageInput) OverageBreakdown {
 
 	budgets := make([]domain.Budget, 0, len(in.Statuses))
 	normalizedStatuses := make([]budgeting.Status, 0, len(in.Statuses))
+	nativeByID := make(map[string]budgeting.Status, len(in.Statuses))
 	for _, s := range in.Statuses {
 		if s.Error != nil || s.Budget.IsSaving() {
 			continue
 		}
+		nativeByID[s.Budget.ID] = s
 		budgets = append(budgets, s.Budget)
 		st := s
 		st.Limit = money.New(plans[s.Budget.ID], base)
@@ -255,9 +263,22 @@ func BuildMonthlyOverageBreakdown(in MonthlyOverageInput) OverageBreakdown {
 	}
 	var unbudgeted budgeting.Unbudgeted
 	if in.Now.IsZero() || !in.Now.Before(in.Start) {
-		if u, err := budgeting.ComputeUnbudgeted(budgets, in.Categories, in.Ledger, in.Start, in.End, in.Rates); err == nil {
+		unbEnd := budgeting.UnbudgetedCutoffEnd(in.Start, in.End, in.Now)
+		if u, err := budgeting.ComputeUnbudgeted(budgets, in.Categories, in.Ledger, in.Start, unbEnd, in.Rates); err == nil {
 			unbudgeted = u
 		}
 	}
-	return BuildOverageBreakdown(normalizedStatuses, unbudgeted, in.CatNames, base)
+	out := BuildOverageBreakdown(normalizedStatuses, unbudgeted, in.CatNames, base)
+	attachNative := func(items []OverageContributor) {
+		for i := range items {
+			if orig, ok := nativeByID[items[i].BudgetID]; ok {
+				items[i].Period = orig.Budget.Period
+				items[i].NativeSpentMinor = orig.Spent.Amount
+				items[i].NativePlanMinor = orig.Limit.Amount
+			}
+		}
+	}
+	attachNative(out.OverItems)
+	attachNative(out.UnderItems)
+	return out
 }

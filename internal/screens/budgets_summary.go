@@ -705,8 +705,21 @@ func budgetHeroEyebrow(summary budgetview.HeroSummary) ui.Node {
 		pillLabel = uistate.T("budgetsGlance.pillAttention")
 		pillTone = uiw.PillAttention
 	case budgetview.HeroToneDanger:
-		pillLabel = uistate.T("budgetsGlance.pillOver")
-		pillTone = uiw.PillDanger
+		// Distinguish an over-plan household month from individual categories
+		// exceeding their own limits while the month overall still has room (#238).
+		if summary.OverPlan {
+			pillLabel = uistate.T("budgetsGlance.pillOver")
+			pillTone = uiw.PillDanger
+		} else if summary.OverBudget == 1 {
+			pillLabel = uistate.T("budgetsGlance.pillCategoryOverOne")
+			pillTone = uiw.PillAttention
+		} else if summary.OverBudget > 1 {
+			pillLabel = uistate.T("budgetsGlance.pillCategoryOverMany", summary.OverBudget)
+			pillTone = uiw.PillAttention
+		} else {
+			pillLabel = uistate.T("budgetsGlance.pillOver")
+			pillTone = uiw.PillDanger
+		}
 	default:
 		pillLabel = uistate.T("budgetsGlance.pillNeutral")
 		pillTone = uiw.PillNeutral

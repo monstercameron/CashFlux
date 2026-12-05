@@ -71,6 +71,7 @@ type Row struct {
 	Amount              string
 	AmtTone             string
 	Desc                string
+	SearchHint          string
 	Account             string
 	Category            string
 	CategoryTooltip     string
@@ -145,6 +146,11 @@ func DeriveRow(c RowContext, in RowInput) Row {
 	_, suspect := txnclassify.Suspected(tx, c.Index.CategoryNames[tx.CategoryID])
 	through := c.Index.ReconciledThrough[tx.AccountID]
 	reconciled := in.Cleared && !through.IsZero() && !tx.Date.After(through)
+	resolvedPayee := tx.Payee
+	if c.Resolve != nil {
+		resolvedPayee = c.Resolve(tx.Payee)
+	}
+	desc := Description(in.Description, in.Payee, c.Learned, c.Resolve)
 	r := Row{
 		ID:                  in.ID,
 		AmountMoney:         in.Amount,
@@ -152,7 +158,8 @@ func DeriveRow(c RowContext, in RowInput) Row {
 		Date:                LedgerDate(in.Date, c.Filter.From, c.Filter.To, c.Now),
 		Amount:              text,
 		AmtTone:             tone,
-		Desc:                Description(in.Description, in.Payee, c.Learned, c.Resolve),
+		Desc:                desc,
+		SearchHint:          SearchMatchHint(c.Filter.Text, desc, tx.Payee, resolvedPayee, tx.Note, tx.Tags),
 		Tags:                tx.Tags,
 		Account:             in.Account,
 		Category:            category,

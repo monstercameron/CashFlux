@@ -261,11 +261,22 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 	gen := syncGen.Get()
 	sum := plan.Summarize()
 
-	vsActualText := uistate.T("budgetsGlance.planNextVsActualLess", fmtMoney(money.New(-sum.VsLastActual, base)))
+	now := budgetNow()
+	srcLabel := vw.Label()
+	isPartialSource := !now.Before(srcStart) && now.Before(srcEnd)
+	actualPrefix := fmt.Sprintf("%s actual", srcLabel)
+	vsActualHeading := fmt.Sprintf("Vs %s", srcLabel)
+	vsActualText := fmt.Sprintf("Spending %s less than %s actual.", fmtMoney(money.New(-sum.VsLastActual, base)), srcLabel)
 	if sum.VsLastActual > 0 {
-		vsActualText = uistate.T("budgetsGlance.planNextVsActualMore", fmtMoney(money.New(sum.VsLastActual, base)))
+		vsActualText = fmt.Sprintf("Spending %s more than %s actual.", fmtMoney(money.New(sum.VsLastActual, base)), srcLabel)
 	} else if sum.VsLastActual == 0 {
-		vsActualText = uistate.T("budgetsGlance.planNextVsActualSame")
+		vsActualText = fmt.Sprintf("Matches %s actual.", srcLabel)
+	}
+	if isPartialSource {
+		cutoffDate := now.Format("Jan 2")
+		actualPrefix = fmt.Sprintf("Through %s", cutoffDate)
+		vsActualHeading = fmt.Sprintf("%s (through %s)", srcLabel, cutoffDate)
+		vsActualText = fmt.Sprintf("%s spending through %s: %s (month in progress).", srcLabel, cutoffDate, fmtMoney(money.New(sum.LastActualTotal, base)))
 	}
 	vsCeilingText := uistate.T("budgetsGlance.planNextLeftToAlloc", fmtMoney(money.New(sum.LeftToAllocate, base)))
 	if sum.LeftToAllocate < 0 {
@@ -301,7 +312,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			d = money.FormatMinor(r.ProposedMinor, dec)
 		}
 		return ui.CreateElement(planNextMonthRowComp, planNextMonthRowProps{
-			Row: r, Base: base, Draft: d, Error: rowErrs[r.BudgetID], OnToggleLock: onToggleLock, OnDraft: onRowDraft,
+			Row: r, Base: base, Draft: d, Error: rowErrs[r.BudgetID], ActualPrefix: actualPrefix, OnToggleLock: onToggleLock, OnDraft: onRowDraft,
 		})
 	})
 
@@ -332,7 +343,9 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		}
 		vsTone := "pnm-kpi-val"
 		vsBig := fmtMoney(money.New(0, base))
-		if sum.VsLastActual < 0 {
+		if isPartialSource {
+			vsBig = fmtMoney(money.New(sum.LastActualTotal, base))
+		} else if sum.VsLastActual < 0 {
 			vsTone = "pnm-kpi-val is-up"
 			vsBig = "-" + fmtMoney(money.New(-sum.VsLastActual, base))
 		} else if sum.VsLastActual > 0 {
@@ -353,8 +366,13 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 					Span(css.Class("pnm-kpi-sub"), Attr("data-testid", "plan-next-vs-ceiling"), vsCeilingText),
 				),
 				Div(css.Class("pnm-kpi"),
-					Span(css.Class("pnm-kpi-label"), "Vs last month"),
-					Span(ClassStr(vsTone), vsBig),
+					Span(css.Class("pnm-kpi-label"), vsActualHeading),
+					Span(ClassStr(vsTone), func() string {
+						if isPartialSource {
+							return fmtMoney(money.New(sum.LastActualTotal, base))
+						}
+						return vsBig
+					}()),
 					Span(css.Class("pnm-kpi-sub"), Attr("data-testid", "plan-next-vs-actual"), vsActualText),
 				),
 			),
@@ -396,7 +414,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			Div(css.Class("pnm-section"),
 				Div(css.Class("pnm-section-head"),
 					Span(css.Class("pnm-section-title"), "Category allocations"),
-					Span(css.Class("pnm-kpi-sub"), "Lock · Monthly limit"),
+					Span(css.Class("pnm-kpi-sub"), "Lock a row to keep its limit fixed when fitting"),
 				),
 				Div(css.Class("pnm-list"), Attr("data-testid", "plan-next-table"),
 					rowNodes,
@@ -424,6 +442,7 @@ type planNextMonthRowProps struct {
 	Base         string
 	Draft        string
 	Error        string
+	ActualPrefix string
 	OnToggleLock func(string)
 	OnDraft      func(string, string)
 }
@@ -437,20 +456,31 @@ func planNextMonthRowComp(p planNextMonthRowProps) ui.Node {
 		cadenceTag = string(r.Period)
 	}
 	rowCls := "pnm-row"
+	lockPillCls := "pnm-lock-pill"
+	lockLabel := "Lock"
 	if r.Locked {
 		rowCls += " is-locked"
+		lockPillCls += " is-locked"
+		lockLabel = "Locked"
+	}
+	actualLbl := p.ActualPrefix
+	if actualLbl == "" {
+		actualLbl = "Last actual"
 	}
 	return Div(ClassStr(rowCls), Attr("data-testid", "plan-next-row-"+r.BudgetID),
 		Div(css.Class("pnm-row-main"),
 			Div(css.Class("pnm-row-left"),
-				Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "plan-next-lock-"+r.BudgetID), Attr("aria-label", fmt.Sprintf("Lock %s", r.Name)), Title("Lock this category when fitting to ceiling"), OnChange(onLock)}, checkedAttr(r.Locked)...)...),
+				Label(ClassStr(lockPillCls), Title("Lock this category to preserve its amount when fitting to ceiling"),
+					Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "plan-next-lock-"+r.BudgetID), Attr("aria-label", fmt.Sprintf("Lock %s", r.Name)), OnChange(onLock)}, checkedAttr(r.Locked)...)...),
+					Span(lockLabel),
+				),
 				Div(css.Class("pnm-row-text"),
 					Div(css.Class("pnm-row-title-line"),
 						Span(css.Class("pnm-row-name"), r.Name),
 						If(cadenceTag != "", Span(css.Class("pnm-cadence-pill"), fmt.Sprintf("%s · %s/%s", cadenceTag, fmtMoney(money.New(r.NativeProposedMinor(), p.Base)), cadenceTag))),
 					),
 					Div(css.Class("pnm-row-meta"),
-						Span(fmt.Sprintf("Last actual %s", fmtMoney(money.New(r.LastActualMinor, p.Base)))),
+						Span(fmt.Sprintf("%s: %s", actualLbl, fmtMoney(money.New(r.LastActualMinor, p.Base)))),
 						Span(fmt.Sprintf("Current %s/mo", fmtMoney(money.New(r.CurrentLimitMinor, p.Base)))),
 					),
 				),

@@ -410,16 +410,45 @@ func isDocumentFallbackElement(el interop.Value) bool {
 	return tag == "BODY" || tag == "HTML"
 }
 
-// flipPanelRestoreTarget returns the opener while it is still in the page. Otherwise it returns
-// the current element with the same id or data-testid, or the opener itself if there is none.
+// isElementVisibleForFocus reports whether el is connected and actually
+// focusable (not hidden via display:none inside a closed .add-menu, #239).
+func isElementVisibleForFocus(el interop.Value) bool {
+	if !el.Truthy() || isDocumentFallbackElement(el) {
+		return false
+	}
+	connected := el.Get("isConnected")
+	if connected.Present() && !connected.Bool() {
+		return false
+	}
+	// In real browsers, offsetParent is null whenever el or an ancestor has
+	// display:none (except position:fixed). Non-browser unit stubs that don't
+	// implement offsetParent remain treated as visible.
+	if op := el.Get("offsetParent"); op.Present() && op.IsNull() {
+		win := domDocument().Get("defaultView")
+		style := domValue(win, "getComputedStyle", el)
+		if !style.Truthy() || style.Get("position").String() != "fixed" {
+			return false
+		}
+	}
+	return true
+}
+
+// flipPanelRestoreTarget returns the opener while it is still visible in the page.
+// If the opener lives inside a closed dropdown menu (e.g. .add-menu.hidden-menu),
+// it returns that menu's own trigger button (#239) so focus lands directly back
+// on Tools instead of dropping onto document.body.
 func flipPanelRestoreTarget(opener interop.Value) interop.Value {
+	if isElementVisibleForFocus(opener) {
+		return opener
+	}
 	if opener.Truthy() && !isDocumentFallbackElement(opener) {
-		connected := opener.Get("isConnected")
-		if !connected.Present() || connected.Bool() {
-			return opener
+		if wrap := domValue(opener, "closest", ".add-wrap"); wrap.Truthy() {
+			if trig := domValue(wrap, "querySelector", `button[aria-haspopup="menu"]`); isElementVisibleForFocus(trig) {
+				return trig
+			}
 		}
 		if id := opener.Get("id").String(); id != "" {
-			if match := domNode(id); match.Truthy() {
+			if match := domNode(id); isElementVisibleForFocus(match) {
 				return match
 			}
 		}
@@ -427,26 +456,30 @@ func flipPanelRestoreTarget(opener interop.Value) interop.Value {
 			matches := domValue(domDocument(), "querySelectorAll", "[data-testid]")
 			for i := range matches.Get("length").Int() {
 				match := domValue(matches, "item", i)
-				if domValue(match, "getAttribute", "data-testid").String() == testID {
+				if domValue(match, "getAttribute", "data-testid").String() == testID && isElementVisibleForFocus(match) {
 					return match
 				}
 			}
 		}
 		if ret := domValue(opener, "getAttribute", "data-return-focus").String(); ret != "" {
-			if match := domNode(ret); match.Truthy() {
+			if match := domNode(ret); isElementVisibleForFocus(match) {
 				return match
 			}
-			if match := domValue(domDocument(), "querySelector", `[data-testid="`+ret+`"]`); match.Truthy() {
+			if match := domValue(domDocument(), "querySelector", `[data-testid="`+ret+`"]`); isElementVisibleForFocus(match) {
 				return match
 			}
 		}
 	}
-	// When a dialog was opened from a transient menu item (e.g. Budgets → Tools
-	// menu, #149, #227), the menu closes and removes the item before the dialog
-	// mounts or shuts. Return focus to the surviving menu trigger so keyboard
-	// focus never drops onto document.body.
-	if trigger := domValue(domDocument(), "querySelector", `main button[aria-haspopup="menu"], button[aria-haspopup="menu"]`); trigger.Truthy() {
-		return trigger
+	// Fallback: pick the first VISIBLE menu trigger inside <main> (skipping any
+	// display:none secondary controls in the topbar, #239).
+	triggers := domValue(domDocument(), "querySelectorAll", `main button[aria-haspopup="menu"], button[aria-haspopup="menu"]`)
+	if triggers.Truthy() {
+		for i := range triggers.Get("length").Int() {
+			trig := domValue(triggers, "item", i)
+			if isElementVisibleForFocus(trig) {
+				return trig
+			}
+		}
 	}
 	return opener
 }

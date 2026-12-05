@@ -568,11 +568,32 @@ func registerTxnPolish() {
 	)
 
 	// --- Responsive Refinements -------------------------------------------------
+	rule(".txn-hero-phone-toggle",
+		display("none"),
+	)
+	rule(".txn-desc-match",
+		fontSize("var(--font-size-xs)"),
+		color("var(--accent)"),
+		fontWeight("var(--font-weight-medium)"),
+		whiteSpace("nowrap"),
+	)
 	ruleMedia("(max-width: 760px)", ".txn-hero",
 		padding("var(--space-4) var(--space-4)"),
 	)
 	ruleMedia("(max-width: 760px)", ".txn-hero-kpis",
 		gridTemplateColumns("repeat(2, minmax(0, 1fr))"),
+	)
+	ruleMedia("(max-width: 640px)", ".txn-hero-phone-toggle",
+		display("inline-flex"),
+	)
+	// Keep search + the first ledger row visible above the fold on 390x844
+	// phones until the user expands full summary analytics (issue 232).
+	ruleMedia("(max-width: 640px)", ".txn-hero.is-phone-compact",
+		padding("var(--space-2) var(--space-3)"),
+		gap("var(--space-2)"),
+	)
+	ruleMedia("(max-width: 640px)", ".txn-hero.is-phone-compact .txn-hero-kpis, .txn-hero.is-phone-compact .txn-catbar-wrap, .txn-hero.is-phone-compact .txn-count-catbar",
+		display("none"),
 	)
 	ruleMedia("(max-width: 640px)", ".bento-ledger .txn-toolbar-shell, .bento-ledger .txn-toolbar-card",
 		padding("var(--space-3) var(--space-4)"),
