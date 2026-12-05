@@ -1,3 +1,10 @@
+## 2026-12-05 — Fix income-only category chart, skip-to-transactions focus, duplicate survivor summary, and snooze undo (#216, #217, #219, #220)
+
+- `#216`: Hid `txnCategoryBreakdown` in `txn_countline.go` whenever `filter.Flow == "in"` so an income-only ledger no longer shows household expense categories directly underneath `$0 spent`.
+- `#217`: Wired `txn-skip-link` in `transactions_widget.go` with `Prevent` + `focusByID("txn-ledger-anchor")` so pressing Enter moves focus straight to the ledger anchor instead of resetting focus to `div#app`.
+- `#219`: Added `dedupe.SurvivorOrdinal` (`internal/dedupe/survivor_ordinal.go`) and updated `dupeGroup` (`duplicates.go`) to display `"First entry is kept"`, `"Second entry is kept"`, or `"Entry #N is kept"` matching the selected survivor.
+- `#220`: Switched `reviewController.skip` (`review_surface.go`) from `uistate.PostNotice` to `uistate.PostUndoableAction` bound to `uistate.ReopenReviewItems(ids)` + `uistate.BumpDataRevision()` so an accidental snooze can be undone immediately.
+
 ## 2026-12-05 — Fix budget overview headline reconciliation, Adherence carried-shortfall display, and split preservation on edit (#218, #224, #226)
 
 - `#218`: Ordered `p.v.SummaryActual` after `p.windowSpent` in `budgets_summary.go` when `p.v.SummaryReady` is true so the opening headline reports the same reconciled total (tracked + unbudgeted) as `Spent so far`.

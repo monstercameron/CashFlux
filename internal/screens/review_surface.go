@@ -505,7 +505,12 @@ func (c *reviewController) skip() {
 	if len(ids) > 1 {
 		msg = uistate.T("review.snoozedUntilMany", len(ids), dateLabel)
 	}
-	uistate.PostNotice(msg, false)
+	// Offer an immediate Undo button in the snooze notice so an accidental
+	// snooze can be reversed in one click without waiting a week (#220).
+	uistate.PostUndoableAction(msg, func() {
+		uistate.ReopenReviewItems(ids)
+		uistate.BumpDataRevision()
+	})
 	uistate.BumpDataRevision()
 	c.settle()
 }

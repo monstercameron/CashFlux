@@ -128,8 +128,9 @@ func transactionsSurface(app *appstate.App) ui.Node {
 			return ui.CreateElement(txnPlacement, txnPlacementProps{Context: c, Revision: app.ContentRev(), Scope: fmt.Sprintf("%p|%s|%#v", app, activeImportProfileWorkspaceID(), scopeCriteria)})
 		}),
 	)
+	skipToLedger := ui.UseEvent(Prevent(func() { focusByID("txn-ledger-anchor") }))
 	return Div(txnReceiptPreviewOverlay(app, previewAtom),
-		A(css.Class("txn-skip-link"), Attr("href", uistate.RoutePath("/transactions")+"#txn-ledger-anchor"), uistate.T("txw1.skipToTransactions")), bento)
+		A(css.Class("txn-skip-link"), Attr("href", uistate.RoutePath("/transactions")+"#txn-ledger-anchor"), OnClick(skipToLedger), uistate.T("txw1.skipToTransactions")), bento)
 }
 
 func useTxnSelectionScope(f txnfilter.Criteria, selAtom state.Atom[map[string]bool], anchorAtom state.Atom[string]) {

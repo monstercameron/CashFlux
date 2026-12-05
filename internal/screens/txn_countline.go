@@ -159,7 +159,9 @@ func txnCountLineComponent(props txnCountLineProps) ui.Node {
 		}
 	}
 	band := []ui.Node{Div(css.Class("txn-count-figures", "txn-hero-kpis"), figures)}
-	if len(categories) > 0 {
+	// Spending by category only summarizes expense categories; hide it when the
+	// user explicitly filters to income-only so it never contradicts "$0 spent" (#216).
+	if len(categories) > 0 && filter.Flow != "in" {
 		selectedCategory := filter.Category
 		if filter.Uncategorized {
 			selectedCategory = "__uncategorized__"

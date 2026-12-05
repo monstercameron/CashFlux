@@ -127,11 +127,19 @@ func dupeGroup(props dupeGroupProps) ui.Node {
 			uistate.T("duplicates.onAccount", a.Name))
 	}
 
+	keepNote := uistate.T("duplicates.keepNote")
+	switch ord := dedupe.SurvivorOrdinal(g.IDs, chosenID); {
+	case ord == 2:
+		keepNote = uistate.T("duplicates.keepNoteSecond")
+	case ord > 2:
+		keepNote = uistate.T("duplicates.keepNoteNth", ord)
+	}
+
 	titleRow := Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mb3),
 		badge,
 		acctLabel,
 		Div(css.Class(tw.Flex1)),
-		Span(css.Class("t-caption", tw.TextDim), uistate.T("duplicates.keepNote")),
+		Span(css.Class("t-caption", tw.TextDim), Attr("data-testid", "dupe-keep-note"), keepNote),
 		Button(
 			css.Class("btn btn-primary btn-sm"),
 			Attr("type", "button"),
