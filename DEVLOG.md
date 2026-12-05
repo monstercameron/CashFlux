@@ -1,3 +1,8 @@
+## 2026-12-05 — Redesign Plan next month modal for visual clarity and canonical design tokens
+
+- Replaced the cramped stacked layout in `internal/screens/budgets_plan_next_month.go` with tokenized `.pnm-*` styles in `internal/styles/rules_budgetpolish.go`: a single-line `Monthly ceiling` command bar, a 3-column KPI strip (`Projected plan` / `Under ceiling` / `Vs last month`), a warm amber unbudgeted notice, and a unified hairline-divided `Category allocations` list with `.cf-check` lock checkboxes and pill badges for weekly/quarterly/yearly cadences (fixing the glued `Travelquarterly` text).
+- Updated `.mobile-drawer-backdrop` / `aside.rail.mobile-drawer-open` in `rules_mobileshell.go` to use canonical `var(--z-overlay)` / `calc(var(--z-overlay) + 1)` tokens. Verified `go test ./internal/styles/...`, WASM `go vet`, `web/bin/main.wasm` build, and live visual rendering in the preview browser.
+
 ## 2026-12-05 — Fix ledger skip-link focus, Tools dialog focus return, calendar match labels, and unbudgeted cutoff/uncategorized (#227-#231)
 
 - `#231`: Added `tabindex="-1"` to `DataTable`'s `AnchorID` (`internal/ui/datatable.go`) so `Skip to transactions` focuses `table#txn-ledger-anchor` in Ledger view just as it focuses `div#txn-ledger-anchor` in Calendar view.

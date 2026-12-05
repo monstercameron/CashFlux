@@ -62,7 +62,7 @@ func registerMobileShell() {
 		position("fixed"),
 		inset("0"),
 		background("rgba(0, 0, 0, 0.45)"),
-		zIndex("59"),
+		zIndex("var(--z-overlay)"),
 	)
 	ruleMedia("(max-width: 640px)", "aside.rail.mobile-drawer-open",
 		display("flex !important"),
@@ -73,7 +73,7 @@ func registerMobileShell() {
 		width("260px"),
 		maxWidth("82vw"),
 		background("var(--bg-elev, #1a1a1d)"),
-		zIndex("60"),
+		zIndex("calc(var(--z-overlay) + 1)"),
 		boxShadow("4px 0 24px rgba(0, 0, 0, 0.4)"),
 	)
 	ruleMedia("(max-width: 640px)", "aside.rail.mobile-drawer-open .brand-name, aside.rail.mobile-drawer-open .nv span, aside.rail.mobile-drawer-open nav .rail-section, aside.rail.mobile-drawer-open .hh-text, aside.rail.mobile-drawer-open .rail-foot-info, aside.rail.mobile-drawer-open .ws-switch, aside.rail.mobile-drawer-open .ws-switch-head, aside.rail.mobile-drawer-open .ws-switch-value",
