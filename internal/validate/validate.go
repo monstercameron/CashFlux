@@ -259,7 +259,11 @@ func ValidateBudget(b domain.Budget) Issues {
 	if !b.Period.Valid() {
 		is.add("period", "is invalid")
 	}
-	if b.Limit.Amount <= 0 {
+	if b.TrackingOnly {
+		if b.Limit.Amount < 0 {
+			is.add("limit", "cannot be negative")
+		}
+	} else if b.Limit.Amount <= 0 {
 		is.add("limit", "must be greater than zero")
 	}
 	return is

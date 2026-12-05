@@ -37041,3 +37041,9 @@ Added `App.UnavailableArtifacts()` and `App.RestoreArtifactBytes(artifactID, raw
 ## 2026-12-04 — Show base allocation, carried shortfall, and available/deficit distinctly on rollover budgets (#95)
 
 When a carried-in shortfall exceeded a rollover budget's positive base allocation (e.g. $50 plan + $80 shortfall = -$30 effective cap), the compact row previously showed `-$30.00` on the limit button as if a negative limit had been configured. Added `RolloverBreakdown`, `BuildRolloverBreakdown`, and `DisplayLimitForRow` in `internal/budgetview/rollover_display.go` (tested in `rollover_display_test.go`) and wired `budgetRowCompact` (`internal/screens/budgets_row.go`) to display the positive base allocation alongside an explicit `Plan · Carried shortfall · deficit/available` line.
+
+
+
+## 2026-12-04 — Support tracking-only budgets without a one-cent limit or misleading percentages (#94)
+
+Added `TrackingOnly bool` to `domain.Budget` (`internal/domain/entities.go`), permitted `Limit == 0` for `TrackingOnly` budgets in `validate.ValidateBudget` (`internal/validate/validate.go`), updated `budgeting.evaluateWith` (`internal/budgeting/budgeting.go`) to keep `StateOK` and `Percent == 0` while tracking full spending (with unit test `TestTrackingOnlyBudgetTracksSpendWithoutLimitOrBogusPercent`), and updated `budgetRowCompact` and `budgetRowBarValues` (`internal/screens/budgets_row.go`, `budgets_row_figures.go`) to show `"$X spent · no planned limit"` and `"Tracking only"` with no progress bar.

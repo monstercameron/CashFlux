@@ -189,14 +189,22 @@ func evaluateWith(budget domain.Budget, all NettedLedger, start, end time.Time, 
 	if err != nil {
 		return Status{}, err
 	}
+	pct := percent(spent, limit)
+	st := classifyDirected(budget.Direction, spent, limit, nearThreshold)
+	if budget.TrackingOnly {
+		limit = money.Zero(limit.Currency)
+		remaining = money.Zero(remaining.Currency)
+		pct = 0
+		st = StateOK
+	}
 	return Status{
 		Budget: budget,
 		Start:  start, End: end, Base: limit,
 		Spent:     spent,
 		Remaining: remaining,
 		Limit:     limit,
-		Percent:   percent(spent, limit),
-		State:     classifyDirected(budget.Direction, spent, limit, nearThreshold),
+		Percent:   pct,
+		State:     st,
 	}, nil
 }
 

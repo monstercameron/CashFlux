@@ -58,6 +58,8 @@ var budgetPolishKeys = Catalog{
 	"budgets.rolloverBreakdownDeficit":   "Plan %s · Carried shortfall %s · %s deficit",
 	"budgets.rolloverBreakdownShortfall": "Plan %s · Carried shortfall %s · %s available",
 	"budgets.rolloverBreakdownSurplus":   "Plan %s · Carried over +%s · %s available",
+	"budgets.trackingOnlyBadge":          "Tracking only",
+	"budgets.trackingOnlySpent":          "%s spent · no planned limit",
 }
 
 func init() {

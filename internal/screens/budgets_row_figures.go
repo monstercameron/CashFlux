@@ -31,6 +31,9 @@ func budgetRowBarValues(s budgeting.Status, props budgetRowProps, lastMonthMode 
 	width := s.Percent
 	fillClass := "bar-fill"
 	label := uistate.T("budgets.onTrack")
+	if s.Budget.TrackingOnly {
+		label = uistate.T("budgets.trackingOnlyBadge")
+	}
 	switch s.State {
 	case budgeting.StateNear:
 		fillClass = "bar-fill near"

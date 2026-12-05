@@ -947,7 +947,10 @@ type Budget struct {
 	CategoryID string      `json:"categoryId"`
 	Period     Period      `json:"period"`
 	Limit      money.Money `json:"limit"`
-	Rollover   bool        `json:"rollover,omitempty"`
+	// TrackingOnly tracks a category's spending without assigning a planned
+	// allocation or showing misleading spent/limit percentages (#94).
+	TrackingOnly bool `json:"trackingOnly,omitempty"`
+	Rollover     bool `json:"rollover,omitempty"`
 	// RolloverStart is the first period that participates in the carry chain.
 	// Earlier imported ledger history does not create retroactive carry.
 	RolloverStart time.Time `json:"rolloverStart,omitempty"`
