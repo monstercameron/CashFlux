@@ -159,7 +159,7 @@ func txnCalCalendar(props txnCalCalendarProps) ui.Node {
 	if props.Month.Err != nil {
 		return uiw.Widget(uiw.WidgetProps{
 			ID: "txn-calendar", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-			Body: Div(css.Class("txn-cal", "txn-cal-card"), nav,
+			Body: Div(css.Class("txn-cal", "txn-cal-card"), ID("txn-ledger-anchor"), Attr("tabindex", "-1"), nav,
 				Div(css.Class("text-dim"), Attr("role", "status"), Attr("data-testid", "txn-cal-fx-error"),
 					uistate.T("transactions.calFxMissingRate"))),
 		})
@@ -173,7 +173,7 @@ func txnCalCalendar(props txnCalCalendarProps) ui.Node {
 			uistate.T("transactions.tq3.monthFxMissing", props.Month.RateIssues)))
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "txn-calendar", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: Div(css.Class("txn-cal", "txn-cal-card"), nav, fxNotice,
+		Body: Div(css.Class("txn-cal", "txn-cal-card"), ID("txn-ledger-anchor"), Attr("tabindex", "-1"), nav, fxNotice,
 			Div(css.Class("txn-cal-viewport"),
 				Div(css.Class("txn-cal-weeks"), ui.CreateElement(txnCalWeekHeader, props.Headers), rows)),
 			txnCalPreviewOverlay(preview.Get(), props.Items, hover.Leave),

@@ -36860,3 +36860,8 @@ In `internal/styles/rules_uxt3.go`, `.bento-ledger .txn-table` / `tbody` / `thea
 ## 2026-12-04 — Wrap Transactions spending-by-category legend on phones (#111)
 
 `internal/styles/rules_tv8c.go` registered `.txn-category-list { flex-wrap: nowrap; }` after `rules_tv7b.go`'s `@media (max-width: 1180px)` wrap rule with equal specificity, overriding mobile wrapping and forcing all category buttons onto one horizontal line where `flex: 0 1 auto; min-width: 0; overflow: visible` let amounts bleed across neighboring buttons at 390px. Added `@media (max-width: 760px)` wrap (`flex-wrap: wrap`) and `flex: 0 0 auto; max-width: 100%` rules at the end of `registerTV8C()`.
+
+
+## 2026-12-04 — Fix Skip to transactions link on base-path deployments and Calendar view (#112)
+
+`internal/screens/transactions_widget.go` emitted a bare `href="#txn-ledger-anchor"`, which resolved against `<base href="/CashFlux/">` to `/CashFlux/#txn-ledger-anchor` (Dashboard) on GitHub Pages, and Calendar view had no `#txn-ledger-anchor` element. Prefixed the skip-link href with `uistate.RoutePath("/transactions")` (matching `internal/app/shell.go`'s `#main` skip link) and added `id="txn-ledger-anchor" tabindex="-1"` to `.txn-cal-card` in `internal/screens/transactions_calendar.go`.
