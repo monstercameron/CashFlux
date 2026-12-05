@@ -48,7 +48,7 @@ func ApprovedTransactions(batch staging.Batch) []domain.Transaction {
 // accounts, currency mismatches and arithmetic failures suppress balance claims.
 func BatchPreview(batch staging.Batch, accounts []domain.Account, txns []domain.Transaction, accountID string) Preview {
 	approved := ApprovedTransactions(batch)
-	p := Preview{Pairs: importsafe.TransferPairs(approved, txns, accountID, 3)}
+	p := Preview{Pairs: importsafe.TransferPairsWithAccounts(approved, txns, accounts, accountID, 3)}
 	for _, row := range batch.Rows {
 		if row.Verdict == staging.Unusable {
 			p.Failures = append(p.Failures, store.CSVRowError{Line: row.Line, Reason: row.Reason})

@@ -169,6 +169,19 @@ func TestTransferPairs(t *testing.T) {
 	}
 }
 
+func TestTransferPairsWithAccountsMatchesPositiveOwedCardPayment(t *testing.T) {
+	accounts := []domain.Account{
+		{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Currency: "USD"},
+		{ID: "card", Name: "Card", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed, Currency: "USD"},
+	}
+	existing := []domain.Transaction{txn("e1", "chk", "Card Payment", -10000, "2026-07-02")}
+	incoming := []domain.Transaction{txn("i1", "card", "Payment Thank You", -10000, "2026-07-02")}
+	pairs := TransferPairsWithAccounts(incoming, existing, accounts, "card", 4)
+	if len(pairs) != 1 || pairs[0].OtherAccount != "chk" || pairs[0].OtherDesc != "Card Payment" {
+		t.Fatalf("expected checking<->card payment pair, got %+v", pairs)
+	}
+}
+
 func BenchmarkImport3000Rows(b *testing.B) {
 	incoming := make([]domain.Transaction, 3000)
 	existing := make([]domain.Transaction, 3000)

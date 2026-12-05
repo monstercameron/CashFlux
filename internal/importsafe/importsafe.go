@@ -130,13 +130,35 @@ type Pair struct {
 // existing transaction is claimed at most once; rows and matches already
 // marked as transfers are skipped. Results are in incoming order.
 func TransferPairs(incoming, existing []domain.Transaction, accountID string, windowDays int) []Pair {
+	return TransferPairsWithAccounts(incoming, existing, nil, accountID, windowDays)
+}
+
+// TransferPairsWithAccounts is like TransferPairs but honors each account's
+// InflowSign() so payments between an asset account and a positive-owed
+// liability account (whose booked signs both read negative) are still detected.
+func TransferPairsWithAccounts(incoming, existing []domain.Transaction, accounts []domain.Account, accountID string, windowDays int) []Pair {
+	inflowSign := make(map[string]int64, len(accounts))
+	for _, a := range accounts {
+		inflowSign[a.ID] = a.InflowSign()
+	}
+	economic := func(acctID string, amount int64) (int64, bool) {
+		if inflowSign[acctID] < 0 {
+			neg, err := money.Neg(amount)
+			return neg, err == nil
+		}
+		return amount, true
+	}
 	byOpposite := make(map[string]map[string][]*domain.Transaction, len(existing))
 	for i := range existing {
 		ex := &existing[i]
 		if ex.IsTransfer() || ex.Amount.Amount == 0 {
 			continue
 		}
-		opposite, err := money.Neg(ex.Amount.Amount)
+		econ, ok := economic(ex.AccountID, ex.Amount.Amount)
+		if !ok {
+			continue
+		}
+		opposite, err := money.Neg(econ)
 		if err != nil {
 			continue
 		}
@@ -148,9 +170,9 @@ func TransferPairs(incoming, existing []domain.Transaction, accountID string, wi
 	}
 	sets := make(map[string]map[string]*candidateSet, len(byOpposite))
 	accountsByKey := make(map[string][]string, len(byOpposite))
-	for key, accounts := range byOpposite {
-		sets[key] = make(map[string]*candidateSet, len(accounts))
-		for acct, candidates := range accounts {
+	for key, accts := range byOpposite {
+		sets[key] = make(map[string]*candidateSet, len(accts))
+		for acct, candidates := range accts {
 			sort.SliceStable(candidates, func(i, j int) bool {
 				if candidates[i].Date.Equal(candidates[j].Date) {
 					return candidates[i].ID < candidates[j].ID
@@ -175,7 +197,11 @@ func TransferPairs(incoming, existing []domain.Transaction, accountID string, wi
 		if acct == "" {
 			acct = accountID
 		}
-		key := pairAmountKey(in.Amount.Amount, in.Amount.Currency)
+		econIn, ok := economic(acct, in.Amount.Amount)
+		if !ok {
+			continue
+		}
+		key := pairAmountKey(econIn, in.Amount.Currency)
 		lower, upper := in.Date.Add(-window), in.Date.Add(window)
 		var match *domain.Transaction
 		for _, otherAccount := range accountsByKey[key] {

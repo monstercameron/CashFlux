@@ -58,6 +58,8 @@ func init() {
 		"importux.impactAsset":          "%s (CashFlux ledger): %s → %s (import movement %s).",
 		"importux.impactLiability":      "%s (CashFlux ledger): %s owed → %s owed (net debt change %s).",
 		"importux.impactSourceNote":     "Based on your CashFlux ledger balance — movement reflects this import only. If your statement opening balance differs, reconcile the account after importing.",
+		"importux.internalPairsTitle":   "%d row(s) look like internal payments between your own accounts (%s).",
+		"importux.internalPairsNote":    "Importing them as regular transactions will count toward income and spending until you link them in Transfer review (or leave a bill payment categorized as spending if you prefer).",
 		"importux.date":                 "Date",
 		"importux.description":          "Description",
 		"importux.category":             "Category",
