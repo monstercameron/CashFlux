@@ -1513,7 +1513,26 @@ func TopBar(props topBarProps) uic.Node {
 		"/": true, "/budgets": true, "/planning": true, "/insights": true, "/reports": true,
 	}[curPath]
 	mobileDrawer := uistate.UseMobileDrawerOpen()
-	phoneViewport := isPhoneViewport()
+	phoneViewportS := uic.UseState(isPhoneViewport())
+	uic.UseEffect(func() func() {
+		win := js.Global()
+		if !win.Truthy() {
+			return nil
+		}
+		cb := js.FuncOf(func(js.Value, []js.Value) any {
+			next := isPhoneViewport()
+			if phoneViewportS.Get() != next {
+				phoneViewportS.Set(next)
+			}
+			return nil
+		})
+		win.Call("addEventListener", "resize", cb)
+		return func() {
+			win.Call("removeEventListener", "resize", cb)
+			cb.Release()
+		}
+	}, true)
+	phoneViewport := phoneViewportS.Get()
 	menuExpanded := !collapsed.Get()
 	menuLabel := uistate.T("topbar.menu")
 	if phoneViewport {
