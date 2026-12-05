@@ -22,6 +22,8 @@ import (
 // Insights controller.
 type assistantAskHeaderProps struct {
 	IsLive           bool
+	AuthRejected     bool
+	AuthVerified     bool
 	ModelLabel       string
 	PrivacyLabel     string
 	ShowKeyCallout   bool
@@ -32,6 +34,7 @@ type assistantAskHeaderProps struct {
 	OnToggleControls func()
 	OnToggleAside    func()
 	OnTogglePrivacy  func()
+	OnOpenAISettings func()
 }
 
 // assistantAskHeader renders the Ask workspace StatusHero: tone-accented live
@@ -42,10 +45,18 @@ func assistantAskHeader(p assistantAskHeaderProps) ui.Node {
 	modePillTone := uiw.PillAttention
 	modePillLabel := uistate.T("ask1.modePillLocal")
 	subtitle := uistate.T("ask1.heroSubLocal")
-	if p.IsLive {
+	if p.IsLive && p.AuthRejected {
+		heroTone = uiw.StatusHeroWarn
+		modePillTone = uiw.PillAttention
+		modePillLabel = uistate.T("ask1.modePillRejected")
+		subtitle = uistate.T("ask1.heroSubRejected", p.ModelLabel)
+	} else if p.IsLive {
 		heroTone = uiw.StatusHeroPositive
 		modePillTone = uiw.PillPositive
 		modePillLabel = uistate.T("ask1.modePillLive")
+		if p.AuthVerified {
+			modePillLabel = uistate.T("ask1.modePillVerified")
+		}
 		subtitle = uistate.T("ask1.heroSubLive", p.ModelLabel)
 	}
 	notesLabel := uistate.T("assistant.notesDrawer")
@@ -80,6 +91,13 @@ func assistantAskHeader(p assistantAskHeaderProps) ui.Node {
 	}
 
 	actions := Div(css.Class("ask-hero-actions"),
+		If(p.IsLive && p.AuthRejected && p.OnOpenAISettings != nil, uiw.ActionButton(uiw.ActionButtonProps{
+			Label:   uistate.T("ask1.openAISettings"),
+			Kind:    uiw.ActionPrimary,
+			TestID:  "assistant-open-ai-settings",
+			Class:   "btn-sm",
+			OnClick: p.OnOpenAISettings,
+		})),
 		uiw.ActionButton(uiw.ActionButtonProps{
 			Label:   uistate.T("insights.newChat"),
 			TestID:  "assistant-new-chat",

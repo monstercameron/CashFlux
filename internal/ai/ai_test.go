@@ -119,6 +119,12 @@ func TestErrorMessage(t *testing.T) {
 			if !strings.Contains(got, tt.wantHas) {
 				t.Errorf("ErrorMessage(%d) = %q, want it to contain %q", tt.status, got, tt.wantHas)
 			}
+			if tt.status == 401 && !IsAuthError(got) {
+				t.Errorf("IsAuthError(%q) = false, want true for 401 message", got)
+			}
+			if tt.status == 503 && IsAuthError(got) {
+				t.Errorf("IsAuthError(%q) = true, want false for 503 message", got)
+			}
 			if tt.wantNotHas != "" && strings.Contains(got, tt.wantNotHas) {
 				t.Errorf("ErrorMessage(%d) = %q, should not contain %q", tt.status, got, tt.wantNotHas)
 			}

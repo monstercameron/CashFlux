@@ -37005,3 +37005,9 @@ Classifying both sides of an internal transfer previously left `TransferGroupID`
 ## 2026-12-04 — Bound Assistant request wait and ensure Cancel always restores Ask (#100)
 
 The Assistant tool loop (`internal/screens/insights.go`) previously waited on `<-ch` without a timeout and called `current.Cancel()` before resetting UI state, so a stalled server AI response could stay on `Thinking…` indefinitely and a failing transport cancel could leave `loading` stuck true. Added `WaitWithTimeout` and panic-safe transport cancellation to `internal/assistantloop/session.go` (with unit tests in `session_test.go`), bounded each step with `assistantStepTimeout` (90 s) surfacing `insights.requestTimeout`, and updated `cancelCurrentSession` to clear UI state before calling `current.Cancel()`.
+
+
+
+## 2026-12-04 — Downgrade Assistant Connected status on API key rejection (#99)
+
+`assistantAskHeader` previously displayed `Connected` whenever an AI provider was configured, even immediately after an Ask request returned 401. Added `ai.IsAuthError` in `internal/ai/ai.go` (tested in `ai_test.go`), tracked `authRejected`/`authVerified` in `internal/screens/insights.go` (resetting whenever key/provider changes), and updated `assistantAskHeader` (`internal/screens/assistant_chat_components.go`) to show `Key rejected` with an `Open AI settings` button on auth failure and `Verified` once a request succeeds.

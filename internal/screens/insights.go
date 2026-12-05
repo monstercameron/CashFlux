@@ -312,6 +312,13 @@ func Insights() ui.Node {
 	// The answer currently being written, fragment by fragment (G2-C7). Empty
 	// between turns.
 	streaming := ui.UseState("")
+	authRejected := ui.UseState(false)
+	authVerified := ui.UseState(false)
+	ui.UseEffect(func() func() {
+		authRejected.Set(false)
+		authVerified.Set(false)
+		return nil
+	}, key, useBackendAI, aiBaseURL)
 	cancelCurrentSession := func() {
 		current := sessionState.Get()
 		// Restore UI controls before calling transport cancel so Cancel always
@@ -672,9 +679,15 @@ func Insights() ui.Node {
 				if r.err != "" {
 					loading.Set(false)
 					streaming.Set("")
+					if ai.IsAuthError(r.err) {
+						authRejected.Set(true)
+						authVerified.Set(false)
+					}
 					errMsg.Set(r.err)
 					return
 				}
+				authRejected.Set(false)
+				authVerified.Set(true)
 				total.PromptTokens += r.usage.PromptTokens
 				total.CompletionTokens += r.usage.CompletionTokens
 				total.TotalTokens += r.usage.TotalTokens
@@ -2058,7 +2071,8 @@ func Insights() ui.Node {
 	// and a quiet "margin notes" aside — chrome-less typographic groups, not tiles —
 	// for the agent's periphery and saved chats.
 	askHead := ui.CreateElement(assistantAskHeader, assistantAskHeaderProps{
-		IsLive: !noAI, ModelLabel: model, PrivacyLabel: tierLabel,
+		IsLive: !noAI, AuthRejected: authRejected.Get(), AuthVerified: authVerified.Get(),
+		ModelLabel: model, PrivacyLabel: tierLabel,
 		ShowKeyCallout: noAI && !empty,
 		NotesCount:     len(convs),
 		ControlsOpen:   ctrlOpen.Get(), AsideOpen: asideOpen.Get(),
@@ -2066,6 +2080,7 @@ func Insights() ui.Node {
 		OnToggleControls: func() { ctrlOpen.Set(!ctrlOpen.Get()) },
 		OnToggleAside:    func() { asideOpen.Set(!asideOpen.Get()) },
 		OnTogglePrivacy:  togglePrivacy,
+		OnOpenAISettings: func() { uistate.OpenGlobalSettingsAt("ai") },
 	})
 	askMain := Div(css.Class("ask-main cf-stack"),
 		// The settings card slides in smoothly right above the chat console when open.

@@ -389,6 +389,21 @@ func RetryDelayMS(attempt int) (ms int, retry bool) {
 // the common failure modes — rejected key, rate limit vs. spent quota, missing
 // model, server trouble — and otherwise falls back to OpenAI's own error message
 // or a generic line that names the status code.
+// IsAuthError reports whether a friendly or raw AI error indicates that the
+// configured key or credentials were rejected by the provider.
+func IsAuthError(msg string) bool {
+	low := strings.ToLower(strings.TrimSpace(msg))
+	if low == "" {
+		return false
+	}
+	for _, token := range []string{"didn't accept your api key", "invalid api key", "incorrect api key", "invalid_api_key", "unauthorized", "http 401", "authentication failed"} {
+		if strings.Contains(low, token) {
+			return true
+		}
+	}
+	return false
+}
+
 func ErrorMessage(status int, body []byte) string {
 	detail := apiErrorMessage(body)
 	low := strings.ToLower(detail)
