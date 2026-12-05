@@ -3,6 +3,7 @@
 package importdraft
 
 import (
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -10,6 +11,32 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/staging"
 )
+
+// TotalsState classifies whether statement totals are ready, waiting on a
+// destination account, unavailable due to arithmetic overflow, or empty.
+type TotalsState string
+
+const (
+	TotalsReady          TotalsState = "ready"
+	TotalsPendingAccount TotalsState = "pending-account"
+	TotalsUnavailable    TotalsState = "unavailable"
+	TotalsEmpty          TotalsState = "empty"
+)
+
+// ClassifyTotals distinguishes a pending preview (rows parsed, no destination
+// account selected yet) from a completed parse with zero rows or ready totals.
+func ClassifyTotals(accountID string, rowCount int, summary Summary) TotalsState {
+	if rowCount == 0 {
+		return TotalsEmpty
+	}
+	if strings.TrimSpace(accountID) == "" {
+		return TotalsPendingAccount
+	}
+	if summary.Overflow {
+		return TotalsUnavailable
+	}
+	return TotalsReady
+}
 
 // Summary contains checked totals and identity-indexed review decisions.
 type Summary struct {

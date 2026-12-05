@@ -36951,3 +36951,9 @@ Saving a transaction filter previously required navigating to `More → Views`. 
 ## 2026-12-04 — Prevent statement import Cancel/reopen from doubling draft rows (#86)
 
 `parseStatement`, `applyWizard`, and `applySavedProfile` previously routed through `appendRows`, so reopening the importer after Cancel and resubmitting the same text doubled the retained draft without warning. Added `IsExactDuplicateSubmission` (multiset-aware normalized row comparison) and `ReplaceAll` in `internal/importdraft/draft.go` with unit tests, wired `applyIncomingRows` and an explicit `Replace draft` / `Append to draft` mode toggle (defaulting to Replace on reopen and Append when clicking "Add another source"), and rendered a retained-draft banner (`import-retained-draft-banner`) with `Resume draft` and `Start fresh` actions in `internal/screens/import_views.go`.
+
+
+
+## 2026-12-04 — Show pending account prompt instead of $0 totals in statement preview (#87)
+
+When statement rows were parsed before choosing a destination account, every row failed staging with `unknownAccount`, causing `importAccountPlacement` to display `$0.00` for Total in and Total out. Added `TotalsState` and `ClassifyTotals` in `internal/importdraft/review.go` (distinguishing `pending-account`, `empty`, `unavailable`, and `ready`) with table-driven unit tests, and updated `internal/screens/import_layout.go` so the summary prompts the user to choose a destination account until one is selected.

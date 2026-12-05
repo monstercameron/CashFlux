@@ -134,6 +134,30 @@ func TestIsExactDuplicateSubmissionAndReplaceAll(t *testing.T) {
 	}
 }
 
+func TestClassifyTotalsDistinguishesPendingAccountFromEmptyAndReady(t *testing.T) {
+	tests := []struct {
+		name      string
+		accountID string
+		rowCount  int
+		summary   Summary
+		want      TotalsState
+	}{
+		{"empty rows without account", "", 0, Summary{}, TotalsEmpty},
+		{"empty rows with account", "acc-1", 0, Summary{}, TotalsEmpty},
+		{"rows pending account selection", "", 3, Summary{Invalid: 3}, TotalsPendingAccount},
+		{"whitespace account still pending", "  ", 2, Summary{}, TotalsPendingAccount},
+		{"overflow with account", "acc-1", 2, Summary{Overflow: true}, TotalsUnavailable},
+		{"ready with account", "acc-1", 2, Summary{Income: 1000, Expense: 500, Importable: 2}, TotalsReady},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ClassifyTotals(tt.accountID, tt.rowCount, tt.summary); got != tt.want {
+				t.Fatalf("ClassifyTotals(%q, %d, %+v) = %q, want %q", tt.accountID, tt.rowCount, tt.summary, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRemovalNeverChangesOtherIdentitiesProperty(t *testing.T) {
 	property := func(count uint8, remove uint8) bool {
 		n := int(count)%64 + 1

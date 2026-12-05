@@ -53,6 +53,8 @@ func init() {
 		"importux.totalIn":              "Total in",
 		"importux.totalOut":             "Total out",
 		"importux.totalUnavailable":     "Fix the amounts to see totals",
+		"importux.totalsPendingAccount": "Choose a destination account to calculate totals.",
+		"importux.totalsEmpty":          "No transactions found.",
 		"importux.date":                 "Date",
 		"importux.description":          "Description",
 		"importux.category":             "Category",

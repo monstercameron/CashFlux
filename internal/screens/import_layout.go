@@ -28,6 +28,7 @@ type importPlacementProps struct {
 
 func importAccountPlacement(p importPlacementProps) ui.Node {
 	first, last := importdraft.DateRange(p.Rows)
+	totalsState := importdraft.ClassifyTotals(p.AccountID, len(p.Rows), p.Summary)
 	return Div(css.Class(importStatementHeader), Attr("data-testid", "import-account-placement"),
 		Div(css.Class(importStack),
 			Label(For("import-review-account"), uistate.T("importux.importInto")),
@@ -39,9 +40,13 @@ func importAccountPlacement(p importPlacementProps) ui.Node {
 				If(!first.IsZero(), P(Style(map[string]string{"margin": "var(--space-2) 0 0"}), uistate.T("importux.dateRange", first.Format("Jan 2, 2006"), last.Format("Jan 2, 2006"))))),
 		),
 		Div(css.Class(importFacts), Attr("data-testid", "import-statement-totals"),
-			IfElse(p.Summary.Overflow, P(css.Class(importMuted), uistate.T("importux.totalUnavailable")),
-				Fragment(importStatementFigure(uistate.T("importux.totalIn"), fmtMoney(money.New(p.Summary.Income, p.Currency)), "amount-income"),
-					importStatementFigure(uistate.T("importux.totalOut"), fmtMoney(money.New(p.Summary.Expense, p.Currency)), "amount-expense"))),
+			If(totalsState == importdraft.TotalsPendingAccount, P(css.Class(importMuted), Attr("data-testid", "import-totals-pending"), uistate.T("importux.totalsPendingAccount"))),
+			If(totalsState == importdraft.TotalsEmpty, P(css.Class(importMuted), Attr("data-testid", "import-totals-empty"), uistate.T("importux.totalsEmpty"))),
+			If(totalsState == importdraft.TotalsUnavailable, P(css.Class(importMuted), uistate.T("importux.totalUnavailable"))),
+			If(totalsState == importdraft.TotalsReady, Fragment(
+				importStatementFigure(uistate.T("importux.totalIn"), fmtMoney(money.New(p.Summary.Income, p.Currency)), "amount-income"),
+				importStatementFigure(uistate.T("importux.totalOut"), fmtMoney(money.New(p.Summary.Expense, p.Currency)), "amount-expense"),
+			)),
 			If(p.Summary.Duplicates > 0, P(css.Class(importMuted), uistate.T("importux.duplicates", p.Summary.Duplicates))),
 		),
 	)
