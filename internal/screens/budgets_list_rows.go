@@ -118,9 +118,17 @@ func budgetListFilled(props budgetListFilledProps) ui.Node {
 		attentionChip = ui.CreateElement(budgetAttentionChip, budgetAttentionChipProps{OnClear: props.OnClearAttention})
 	}
 	var matchNote ui.Node = Fragment()
-	if strings.TrimSpace(props.Search) != "" && len(visible) == 0 {
-		matchNote = Div(css.Class("budget-search-empty"), Attr("data-testid", "budgets-search-empty"),
-			Attr("role", "status"), uistate.T("budgets.searchNoMatch", strings.TrimSpace(props.Search)))
+	if query := strings.TrimSpace(props.Search); query != "" && len(visible) == 0 {
+		if props.Attention != "" && len(filterBudgetStatuses(props.View.Statuses, props.View.CatName, query, "")) > 0 {
+			matchNote = ui.CreateElement(budgetSearchHiddenByFilter, budgetSearchHiddenByFilterProps{
+				Query:   query,
+				Filter:  budgetHealthFilterLabel(props.Attention),
+				OnClear: props.OnClearAttention,
+			})
+		} else {
+			matchNote = Div(css.Class("budget-search-empty"), Attr("data-testid", "budgets-search-empty"),
+				Attr("role", "status"), uistate.T("budgets.searchNoMatch", query))
+		}
 	} else if props.Attention != "" && len(visible) == 0 {
 		matchNote = ui.CreateElement(budgetFilterEmpty, budgetAttentionChipProps{OnClear: props.OnClearAttention})
 	}
@@ -257,6 +265,34 @@ func budgetFilterEmpty(props budgetAttentionChipProps) ui.Node {
 		Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "budgets-filter-reset"),
 			OnClick(clear), uistate.T("budgetsGlance.filterReset")),
 	)
+}
+
+type budgetSearchHiddenByFilterProps struct {
+	Query   string
+	Filter  string
+	OnClear func()
+}
+
+func budgetSearchHiddenByFilter(props budgetSearchHiddenByFilterProps) ui.Node {
+	clear := ui.UseEvent(Prevent(props.OnClear))
+	return Div(css.Class("bud-filter-empty", "budget-search-empty"), Attr("role", "status"), Attr("data-testid", "budgets-search-hidden-by-filter"),
+		P(css.Class(tw.TextDim), uistate.T("budgets.searchHiddenByFilter", props.Filter, props.Query)),
+		Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "budgets-search-show-all"),
+			OnClick(clear), uistate.T("budgets.searchShowInAll", props.Query)),
+	)
+}
+
+func budgetHealthFilterLabel(active string) string {
+	switch budgetview.HealthFilter(active) {
+	case budgetview.FilterNeedsAttention:
+		return uistate.T("budgetsGlance.filterAttention")
+	case budgetview.FilterOver:
+		return uistate.T("budgetsGlance.filterOver")
+	case budgetview.FilterOnTrack:
+		return uistate.T("budgetsGlance.filterOnTrack")
+	default:
+		return active
+	}
 }
 
 type budgetListSearchFieldProps struct {

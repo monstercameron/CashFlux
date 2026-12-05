@@ -15,7 +15,9 @@ var budgetPolishKeys = Catalog{
 	// Budget list name filter (shown when the list is long enough to be worth searching).
 	"budgets.searchLabel":       "Filter budgets by name",
 	"budgets.searchPlaceholder": "Filter budgets…",
-	"budgets.searchNoMatch":     "No budgets match “%s”.",
+	"budgets.searchNoMatch":        "No budgets match “%s”.",
+	"budgets.searchHiddenByFilter": "No %s budgets match “%s”, though matching budgets exist outside this filter.",
+	"budgets.searchShowInAll":      "Show “%s” in all budgets",
 
 	// Cross-category tag tracking on a budget.
 	"budgets.tagsTracking":    "Also tracking tags:",

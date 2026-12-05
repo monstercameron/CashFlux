@@ -36880,3 +36880,8 @@ In dark mode, `.budget-crow-chip.is-danger` (`#d8716f` on `#473133`, 3.71:1), ca
 ## 2026-12-04 — Uncap Budgets headline spent percentage when over plan (#116)
 
 `HeroSummary.UsedPct` previously called `HeadlinePercent(spent, plan)`, which clamps at `100` for visual progress-bar widths, so spending 282% of the monthly plan still read `"100% of monthly plan"`. Added `HeadlineUsedPercent(spent, plan)` in `internal/budgetview/summary.go` using `money.RoundHalfAwayFromZero`, switched `BuildHeroSummary` (`internal/budgetview/hero_model.go`) to use it while keeping `HeadlinePercent` clamped for bars, and added `TestHeadlineUsedPercentUncapped`.
+
+
+## 2026-12-04 — Clarify budget search empty state when hidden by active health filter (#125)
+
+In `internal/screens/budgets_list_rows.go`, searching for a budget name while a health filter (e.g. `Over budget`) hid all matches showed `"No budgets match “<query>”."` with no mention of the active filter. Added `budgetSearchHiddenByFilter` and `budgetHealthFilterLabel` with i18n strings in `internal/i18n/en_budgetpolish.go` so matches outside the active filter explain the filter constraint and provide a one-click `Show “<query>” in all budgets` button that clears the health filter while keeping the query.
