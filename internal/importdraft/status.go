@@ -11,12 +11,58 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// FriendlyError preserves the import region's generic AI failure disclosure.
+// AIFailureKind classifies a Smart+ extraction failure without exposing raw
+// provider text to the user.
+type AIFailureKind string
+
+const (
+	AIFailureUnknown   AIFailureKind = "unknown"
+	AIFailureConfig    AIFailureKind = "config"
+	AIFailureTransient AIFailureKind = "transient"
+	AIFailureFormat    AIFailureKind = "format"
+)
+
+// ClassifyAIError separates provider configuration/auth errors, transient
+// network/rate-limit/server errors, and unsupported-format errors.
+func ClassifyAIError(message string) AIFailureKind {
+	lower := strings.ToLower(strings.TrimSpace(message))
+	if lower == "" {
+		return AIFailureUnknown
+	}
+	for _, token := range []string{"401", "403", "unauthorized", "invalid api key", "incorrect api key", "authentication", "not configured", "missing key", "forbidden"} {
+		if strings.Contains(lower, token) {
+			return AIFailureConfig
+		}
+	}
+	for _, token := range []string{"429", "rate limit", "too many requests", "timeout", "timed out", "network", "failed to fetch", "500", "502", "503", "504", "temporarily", "unavailable", "connection"} {
+		if strings.Contains(lower, token) {
+			return AIFailureTransient
+		}
+	}
+	for _, token := range []string{"400", "415", "422", "unsupported", "invalid format", "invalid_request_error", "context_length", "too large", "unreadable"} {
+		if strings.Contains(lower, token) {
+			return AIFailureFormat
+		}
+	}
+	return AIFailureUnknown
+}
+
+// FriendlyError classifies an AI extraction failure into plain-English copy
+// without echoing raw provider errors or imported text.
 func FriendlyError(message string, translate Translate) string {
 	if strings.TrimSpace(message) == "" {
 		return ""
 	}
-	return translate("imb.aiFailed")
+	switch ClassifyAIError(message) {
+	case AIFailureConfig:
+		return translate("imb.aiConfigError")
+	case AIFailureTransient:
+		return translate("imb.aiTransientError")
+	case AIFailureFormat:
+		return translate("imb.aiFormatError")
+	default:
+		return translate("imb.aiFailed")
+	}
 }
 
 // ImportedTransactionIDs selects durable imported identities in outcome order.

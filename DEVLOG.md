@@ -36957,3 +36957,9 @@ Saving a transaction filter previously required navigating to `More → Views`. 
 ## 2026-12-04 — Show pending account prompt instead of $0 totals in statement preview (#87)
 
 When statement rows were parsed before choosing a destination account, every row failed staging with `unknownAccount`, causing `importAccountPlacement` to display `$0.00` for Total in and Total out. Added `TotalsState` and `ClassifyTotals` in `internal/importdraft/review.go` (distinguishing `pending-account`, `empty`, `unavailable`, and `ready`) with table-driven unit tests, and updated `internal/screens/import_layout.go` so the summary prompts the user to choose a destination account until one is selected.
+
+
+
+## 2026-12-04 — Classify Smart+ import errors and add one-click on-device retry (#85)
+
+`importdraft.FriendlyError` previously collapsed every Smart+ failure into `imb.aiFailed`. Added `AIFailureKind` and `ClassifyAIError` in `internal/importdraft/status.go` (separating config/auth, transient/rate-limit, and unsupported-format errors without leaking raw provider text) with unit tests in `status_test.go`, and added `Read on this device` (`import-retry-local`) and `Open AI settings` (`import-ai-settings`) actions directly in `importStatus` (`internal/screens/import_status.go`).

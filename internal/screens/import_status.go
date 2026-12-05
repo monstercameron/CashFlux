@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/artifacts"
@@ -31,8 +32,12 @@ func importStatus(c *documentsController) ui.Node {
 	if text == uistate.T("imb.ready") {
 		text = ""
 	}
+	canRetryLocal := c.aiErr.Get() != "" && c.source.Get() == "stmt" && strings.TrimSpace(c.stmtText.Get()) != "" && !c.aiLoading.Get() && !c.busy()
+	showAISettings := c.aiErr.Get() == uistate.T("imb.aiConfigError") && !c.needsKey.Get()
 	return Div(css.Class("import-status-bar"), Attr("data-testid", "import-status"), Attr("role", "status"), Attr("aria-live", "polite"),
 		If(text != "", P(css.Class("muted"), text)),
+		If(canRetryLocal, Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "import-retry-local"), OnClick(c.parseStatement), uistate.T("imb.retryLocal"))),
+		If(showAISettings, Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-ai-settings"), OnClick(settings), uistate.T("documents.goToSettings"))),
 		If(c.needsKey.Get(), Div(css.Class("notice notice-warn"), Span(uistate.T("documents.needKey")), Button(css.Class("btn btn-sm"), Type("button"), OnClick(settings), uistate.T("documents.goToSettings")))),
 		If(c.aiLoading.Get(), Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-cancel-ai"), OnClick(cancel), uistate.T("imb.cancelAI"))),
 		If(c.job.pending != nil, Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-retry-save"), OnClick(retry), uistate.T("imb.retrySave"))),

@@ -526,7 +526,8 @@ func (c *documentsController) useParseStatement() {
 			c.msg.Set(uistate.T("documents.stmtNoneFound"))
 			return
 		}
-		// Successful parse — hide wizard, populate draft.
+		// Successful parse — hide wizard, clear any prior AI error, populate draft.
+		c.aiErr.Set("")
 		c.wizardVisible.Set(false)
 		if c.applyIncomingRows(rows) {
 			c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(rows), "row", "rows")) + statementImportCounts(c.statementAmbiguousDates.Get(), c.statementAmbiguousNumbers.Get(), c.statementInvalidRows.Get()))

@@ -12,9 +12,17 @@ import (
 )
 
 func TestStatusHelpers(t *testing.T) {
-	for _, tc := range []struct{ message, want string }{{"", ""}, {" \n ", ""}, {"raw failure", "imb.aiFailed"}} {
+	for _, tc := range []struct{ message, want string }{
+		{"", ""},
+		{" \n ", ""},
+		{"raw failure", "imb.aiFailed"},
+		{"HTTP 401 unauthorized: incorrect api key", "imb.aiConfigError"},
+		{"HTTP 429 rate limit exceeded", "imb.aiTransientError"},
+		{"Failed to fetch: network error", "imb.aiTransientError"},
+		{"HTTP 422 unsupported format", "imb.aiFormatError"},
+	} {
 		if got := FriendlyError(tc.message, translation); got != tc.want {
-			t.Fatal(got)
+			t.Fatalf("FriendlyError(%q) = %q, want %q", tc.message, got, tc.want)
 		}
 	}
 	project := func(pair [2]string) (string, string) { return pair[0], pair[1] }
