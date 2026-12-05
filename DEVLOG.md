@@ -36993,3 +36993,9 @@ Classifying both sides of an internal transfer previously left `TransferGroupID`
 ## 2026-12-04 — Surface likely internal transfer pairs and reporting impact during import review (#90)
 
 `importsafe.TransferPairs` previously ignored account `InflowSign()` (missing checking-to-positive-owed-card payments) and statement review (`renderImpact`) never surfaced `preview.Pairs`. Added `TransferPairsWithAccounts` in `internal/importsafe/importsafe.go` with unit tests, wired it into `importdraft.BatchPreview`, and rendered an explicit internal-payments callout (`review-internal-transfers`) in `internal/screens/import_status.go` showing the total and explaining its income/spending impact before commit.
+
+
+
+## 2026-12-04 — Show category suggestion basis and keep ambiguous P2P payments pending (#103)
+
+`importdraft.SuggestLocal` previously returned only category names without exposing whether a suggestion came from user rules, recent payee history, or the merchant dictionary, and did not explicitly hold person-to-person payments pending confirmation. Added `SuggestionNote`, `IsPersonToPerson`, and `SuggestLocalWithNotes` in `internal/importdraft/suggestions.go` (with unit tests in `suggestions_test.go`), stored `SuggestionNotes` on `importdraft.Model`, and displayed each row's plain-English basis (`draft-category-basis`) in `internal/screens/documents.go`.

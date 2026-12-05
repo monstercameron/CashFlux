@@ -163,6 +163,7 @@ type draftReviewProps struct {
 	ReceiptMerchant   string
 	Summary           *importdraft.Summary
 	Errors            map[string]string
+	SuggestionNotes   map[string]importdraft.SuggestionNote
 	SavingCheckpoint  bool
 	RecBaseCur        string
 	ClearDraft        ui.Handler
@@ -198,7 +199,8 @@ func paginatedDraftReview(props draftReviewProps) ui.Node {
 			Index: index, Row: row, Currency: props.ReviewCur, Categories: props.Categories,
 			IsDuplicate: summary.DuplicateIDs[row.ID], PossibleDuplicate: summary.RepeatedIDs[row.ID],
 			PossibleDuplicateNote: formatPossibleDuplicateNote(summary.RepeatedDetail[row.ID]),
-			Error: importdraft.RowError(row.ID, summary.Errors, props.Errors), Disabled: props.SavingCheckpoint,
+			CategoryBasisNote:     formatSuggestionNote(props.SuggestionNotes[row.ID]),
+			Error:                 importdraft.RowError(row.ID, summary.Errors, props.Errors), Disabled: props.SavingCheckpoint,
 			ColorBySign: !props.ReceiptMode, OnRemove: props.OnRemoveDraft, OnUpdate: props.OnUpdateDraft,
 		})
 	})
@@ -287,6 +289,7 @@ type draftRowProps struct {
 	Disabled          bool
 	PossibleDuplicate     bool
 	PossibleDuplicateNote string
+	CategoryBasisNote     string
 	IsDuplicate           bool // G14 §4: row matches an existing transaction — show badge
 	ColorBySign       bool // statement mode: tint the amount by direction (money in/out); off for receipts (all positive line prices)
 	OnRemove          func(int)
@@ -409,7 +412,8 @@ func draftRowDisplay(v draftRowView) ui.Node {
 				If(props.IsDuplicate, P(css.Class(importMuted), uistate.T("documents.alreadyImported")))),
 			Div(Attr("role", "cell"),
 				Button(css.Class("btn-link", importFocus), Type("button"), Attr("aria-label", uistate.T("documents.categoryPlaceholder")), OnClick(v.OpenPicker), Disabled(props.Disabled),
-					IfElse(row.Category != "", Text(row.Category), Text("+ "+uistate.T("documents.category"))))),
+					IfElse(row.Category != "", Text(row.Category), Text("+ "+uistate.T("documents.category")))),
+				If(props.CategoryBasisNote != "", P(css.Class(importMuted), Attr("data-testid", "draft-category-basis"), Style(map[string]string{"margin": "var(--space-1) 0 0"}), props.CategoryBasisNote))),
 			Span(Attr("role", "cell"), css.Class(class), Style(map[string]string{"text-align": "right", "font-variant-numeric": "tabular-nums", "white-space": "nowrap"}), text),
 			Div(css.Class("draft-row-actions"), Attr("role", "cell"),
 				Button(css.Class("btn-del"), Type("button"), Attr("aria-label", uistate.T("documents.editRow")), Title(uistate.T("documents.editRow")), OnClick(v.Start), Disabled(props.Disabled), uiw.Icon(icon.Pencil, css.Class(tw.W4, tw.H4))),
@@ -430,6 +434,26 @@ func formatPossibleDuplicateNote(m importdraft.RepeatedMatch) string {
 		return uistate.T("imb.possibleDuplicateLedger", m.LedgerDesc)
 	case "statement":
 		return uistate.T("imb.possibleDuplicateStatement", m.StatementLine)
+	default:
+		return ""
+	}
+}
+
+func formatSuggestionNote(n importdraft.SuggestionNote) string {
+	switch n.Basis {
+	case "history":
+		if n.HistoryCount == 1 {
+			return uistate.T("imb.basisHistoryOne")
+		}
+		return uistate.T("imb.basisHistory", n.HistoryCount)
+	case "rule":
+		return uistate.T("imb.basisRule")
+	case "merchant":
+		return uistate.T("imb.basisMerchant")
+	case "p2p":
+		return uistate.T("imb.basisP2P")
+	case "conflict":
+		return uistate.T("imb.basisConflict")
 	default:
 		return ""
 	}

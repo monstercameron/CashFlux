@@ -26,6 +26,7 @@ type Model struct {
 	Source               string
 	Stage                string
 	Errors               map[string]string
+	SuggestionNotes      map[string]SuggestionNote
 	Revision             uint64
 	nextRow, nextRequest uint64
 	active               Request
@@ -34,7 +35,7 @@ type Model struct {
 
 // New restores a draft, assigning identities to any legacy rows.
 func New(rows []extract.Row) *Model {
-	m := &Model{Stage: "input", Errors: map[string]string{}, Sources: map[string]string{}, usedIDs: map[string]bool{}}
+	m := &Model{Stage: "input", Errors: map[string]string{}, Sources: map[string]string{}, SuggestionNotes: map[string]SuggestionNote{}, usedIDs: map[string]bool{}}
 	m.Append("", rows)
 	return m
 }
@@ -87,6 +88,7 @@ func (m *Model) Replace(rowID string, row extract.Row) bool {
 		next[i] = row
 		m.Rows = next
 		delete(m.Errors, rowID)
+		delete(m.SuggestionNotes, rowID)
 		m.changed()
 		return true
 	}
@@ -102,6 +104,7 @@ func (m *Model) Remove(rowID string) bool {
 		m.Rows = append(append([]extract.Row(nil), m.Rows[:i]...), m.Rows[i+1:]...)
 		delete(m.Errors, rowID)
 		delete(m.Sources, rowID)
+		delete(m.SuggestionNotes, rowID)
 		if len(m.Rows) == 0 {
 			m.Stage = "input"
 		}
@@ -158,6 +161,7 @@ func (m *Model) ReplaceAll(source string, rows []extract.Row) {
 func (m *Model) Reset() {
 	m.Rows, m.Errors, m.Stage = nil, map[string]string{}, "input"
 	m.Sources = map[string]string{}
+	m.SuggestionNotes = map[string]SuggestionNote{}
 	m.changed()
 }
 
