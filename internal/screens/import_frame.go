@@ -5,6 +5,8 @@
 package screens
 
 import (
+	"fmt"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -44,6 +46,9 @@ func importModalFooter(c *documentsController) ui.Node {
 		key = "importux.importOne"
 	}
 	label := uistate.T(key, count)
+	if !c.receiptMode.Get() && c.importAcct.Get() == "" && len(c.rows) > 0 {
+		label = fmt.Sprintf("Choose an account (%d)", len(c.rows))
+	}
 	if c.busy() {
 		label = uistate.T("enc34.saving")
 	}

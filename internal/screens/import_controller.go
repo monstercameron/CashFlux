@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountselect"
+	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/importai"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/importmap"
 	"github.com/monstercameron/CashFlux/internal/ofx"
@@ -172,6 +174,17 @@ type documentsController struct {
 	summary                       importdraft.Summary
 	categorizeAI                  ui.Handler
 	pinnedFooter                  bool
+	sessionOpenAIKey              ui.State[string]
+	stmtBalances                  ui.State[importai.StatementBalances]
+}
+
+// activeOpenAIKey returns the session-scoped key entered inline in the importer
+// when present, falling back to the persisted device key in Settings (#274).
+func (c *documentsController) activeOpenAIKey() string {
+	if c.sessionOpenAIKey.Get() != "" {
+		return c.sessionOpenAIKey.Get()
+	}
+	return c.settings.OpenAIKey
 }
 
 func useDocumentsController() *documentsController {
@@ -252,6 +265,8 @@ func (c *documentsController) useNav() {
 	c.pdfBytes = ui.UseState([]byte(nil))
 	c.pdfName = ui.UseState("")
 	c.pdfSaveCopy = ui.UseState(false)
+	c.sessionOpenAIKey = ui.UseState("")
+	c.stmtBalances = ui.UseState(importai.StatementBalances{})
 	c.source = ui.UseState("")
 	c.onPickCSV = ui.UseEvent(Prevent(func() { c.chooseSource("csv") }))
 	c.onPickStmt = ui.UseEvent(Prevent(func() { c.chooseSource("stmt") }))
@@ -849,8 +864,77 @@ func (c *documentsController) usePdfCard() {
 		}
 		c.dropImportFile("pdf", e)
 	})
-	openAISettings := ui.UseEvent(func() { uistate.OpenGlobalSettingsAt("ai") })
+	// Close the import modal before navigating to /settings/ai so the dialog
+	// never covers the OpenAI key input behind it (#274).
+	openAISettings := ui.UseEvent(func() {
+		c.importModalOpen.Set(false)
+		uistate.OpenGlobalSettingsAt("ai")
+	})
 	cancelAI := ui.UseEvent(func() { c.cancelAI(); c.msg.Set(uistate.T("imb.cancelled")) })
+
+	// Inline OpenAI key setup keeps the selected PDF file and current step intact (#274).
+	keySetupOpen := ui.UseState(false)
+	keyDraft := ui.UseState("")
+	keyRemember := ui.UseState(true)
+	keyChecking := ui.UseState(false)
+	keyErr := ui.UseState("")
+	openKeySetup := ui.UseEvent(func() {
+		keyErr.Set("")
+		keySetupOpen.Set(true)
+	})
+	cancelKeySetup := ui.UseEvent(func() {
+		keyErr.Set("")
+		keyDraft.Set("")
+		keyChecking.Set(false)
+		keySetupOpen.Set(false)
+	})
+	onKeyInput := ui.UseEvent(func(v string) {
+		keyDraft.Set(v)
+		if keyErr.Get() != "" {
+			keyErr.Set("")
+		}
+	})
+	onToggleRemember := ui.UseEvent(func(e ui.Event) { keyRemember.Set(e.IsChecked()) })
+	saveInlineKey := ui.UseEvent(Prevent(func() {
+		if keyChecking.Get() {
+			return
+		}
+		trimmed := strings.TrimSpace(keyDraft.Get())
+		if trimmed == "" {
+			keyErr.Set("Enter your OpenAI API key to continue.")
+			return
+		}
+		keyChecking.Set(true)
+		keyErr.Set("")
+		ai.FetchModels(trimmed, ai.DefaultBaseURL, func(_ []string) {
+			keyChecking.Set(false)
+			if keyRemember.Get() && c.app != nil {
+				s := c.app.Settings()
+				s.OpenAIKey = trimmed
+				if err := c.app.PutSettings(s); err != nil {
+					keyErr.Set("Key verified, but could not save to this device.")
+					return
+				}
+				c.sessionOpenAIKey.Set("")
+				uistate.BumpDataRevision()
+				uistate.RequestPersist()
+			} else {
+				c.sessionOpenAIKey.Set(trimmed)
+			}
+			keyDraft.Set("")
+			keySetupOpen.Set(false)
+			c.needsKey.Set(false)
+			c.aiErr.Set("")
+			// Return focus directly to "Read statement" after key setup (#274).
+			focusByID("statementimport-run")
+		}, func(msg string) {
+			keyChecking.Set(false)
+			if strings.TrimSpace(msg) == "" {
+				msg = "Could not verify that OpenAI key. Check the key and try again."
+			}
+			keyErr.Set(msg)
+		})
+	}))
 
 	hasFile := c.pdfData.Get() != ""
 	canSend := c.canSend("pdf")
@@ -896,14 +980,29 @@ func (c *documentsController) usePdfCard() {
 					Span(css.Class("pdf-key-banner-icon"), Attr("aria-hidden", "true"),
 						uiw.Icon(icon.Lock, css.Class(tw.W4, tw.H4))),
 					Span(uistate.T("statementimport.needsKey"))),
-				Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "statementimport-open-ai-settings"), OnClick(openAISettings), uistate.T("documents.goToSettings")))),
+				Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.ItemsCenter),
+					If(!keySetupOpen.Get(), Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "statementimport-add-key-btn"), OnClick(openKeySetup), "Add OpenAI key")),
+					Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "statementimport-open-ai-settings"), OnClick(openAISettings), uistate.T("documents.goToSettings"))))),
+			If(!canSend && keySetupOpen.Get(), Form(css.Class("pdf-key-inline"), Attr("data-testid", "statementimport-inline-key-form"), OnSubmit(saveInlineKey),
+				Style(map[string]string{"display": "flex", "flex-direction": "column", "gap": "var(--space-3)", "padding": "var(--space-4)", "border": "var(--border-hairline)", "border-radius": "var(--radius-md)", "background": "var(--bg-elev)"}),
+				P(css.Class(importMuted), Style(map[string]string{"margin": "0"}), "Your key is used directly from this browser to send your PDF to OpenAI when you choose Read statement."),
+				Input(css.Class("field"), Type("password"), Attr("autocomplete", "off"), Attr("data-testid", "statementimport-key-input"),
+					Attr("aria-label", "OpenAI API key"), Placeholder("sk-..."), Disabled(keyChecking.Get()), OnInput(onKeyInput), uiw.FieldValue(keyDraft.Get())),
+				Label(css.Class("statement-savedoc"), Style(map[string]string{"display": "flex", "align-items": "center", "gap": "var(--space-2)"}),
+					Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "statementimport-key-remember"), Disabled(keyChecking.Get()), OnChange(onToggleRemember)}, checkedAttr(keyRemember.Get())...)...),
+					Span("Remember key on this device")),
+				If(keyErr.Get() != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "statementimport-key-err"), Style(map[string]string{"margin": "0"}), keyErr.Get())),
+				Div(css.Class(tw.Flex, tw.Gap2, tw.JustifyEnd),
+					Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "statementimport-key-cancel"), Disabled(keyChecking.Get()), OnClick(cancelKeySetup), uistate.T("action.cancel")),
+					Button(css.Class("btn btn-primary btn-sm"), Type("submit"), Attr("data-testid", "statementimport-key-save"), Disabled(keyChecking.Get()),
+						IfElse(keyChecking.Get(), Text("Checking key…"), Text("Save & verify key")))))),
 			Div(css.Class("pdf-action-bar"),
 				Button(css.Class("btn btn-ghost pdf-back-btn"), Type("button"), Attr("data-testid", "statementimport-back"), Disabled(busyOrLoading), OnClick(c.backToTypes),
 					uiw.Icon(icon.ChevronLeft, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("importux.back"))),
 				Div(css.Class("pdf-action-bar-right"),
 					If(processing, Button(css.Class("btn btn-ghost"), Type("button"), OnClick(cancelAI), uistate.T("imb.cancelAI"))),
 					buttonWithDisabled(!hasFile || busyOrLoading,
-						[]any{ClassStr(runCls), Type("button"), Attr("aria-busy", strconv.FormatBool(processing)), Attr("data-testid", "statementimport-run"), OnClick(c.runPDFAI)},
+						[]any{ClassStr(runCls), Attr("id", "statementimport-run"), Type("button"), Attr("aria-busy", strconv.FormatBool(processing)), Attr("data-testid", "statementimport-run"), OnClick(c.runPDFAI)},
 						IfElse(processing,
 							Span(css.Class("dt-spin dt-spin-sm pdf-run-spinner"), Attr("aria-hidden", "true"), Attr("data-testid", "statementimport-spinner")),
 							uiw.Icon(icon.Sparkles, css.Class(tw.ShrinkO, tw.W4, tw.H4))),

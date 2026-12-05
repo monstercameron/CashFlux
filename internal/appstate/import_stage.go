@@ -434,7 +434,50 @@ func (a *App) transactionFromDocumentRow(acc domain.Account, row extract.Row) (d
 	tx := domain.Transaction{ID: id.New(), AccountID: acc.ID, Date: date, Desc: desc,
 		CategoryID: a.categoryIDForDocumentRow(row.Category), Amount: bookedAmount, Source: domain.TxnSourceScanned,
 		Cleared: extractStatusCleared(row.Status)}
+	// Credit-card principal/bill repayments preserve the card balance movement
+	// without inflating household income (#276).
+	if transferID := strings.TrimSpace(row.TransferAccountID); transferID != "" && transferID != acc.ID {
+		tx.TransferAccountID = transferID
+		tx.CategoryID = ""
+		return tx, nil
+	}
+	kind := strings.ToLower(strings.TrimSpace(row.Kind))
+	if kind == "repayment" || (kind == "" && isLikelyCardRepaymentRow(acc, desc, minor)) {
+		tx.ExcludeFromReports = true
+		tx.CategoryID = ""
+		tx.Tags = append(tx.Tags, "card-payment")
+		return tx, nil
+	}
 	return a.AutoCategorizeTransaction(tx), nil
+}
+
+func isLikelyCardRepaymentRow(acc domain.Account, description string, statedMinor int64) bool {
+	if !acc.IsLiability() || statedMinor <= 0 {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(description))
+	if lower == "" {
+		return false
+	}
+	for _, exclude := range []string{
+		"refund", "return", "rebate", "cashback", "cash back",
+		"reward", "reversal", "dispute", "merchant credit", "statement credit",
+		"credit adjustment", "price adjustment",
+	} {
+		if strings.Contains(lower, exclude) {
+			return false
+		}
+	}
+	for _, cue := range []string{
+		"payment", "principal", "autopay", "auto pay", "auto-pay",
+		"online pmt", "card pmt", "ach pmt", "bill pay", "billpay",
+		"epay", "e-pay", "thank you", "payoff", "pay off",
+	} {
+		if strings.Contains(lower, cue) {
+			return true
+		}
+	}
+	return false
 }
 
 // CommitDurable commits a reviewed batch and calls done only after the page's

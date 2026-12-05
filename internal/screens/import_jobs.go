@@ -172,10 +172,16 @@ func (c *documentsController) requestExtraction(source string) {
 	}
 	// PDFs still require a personal key. The text proxy uses the same explicit
 	// JSON contract and strict decoder as direct structured extraction.
-	if importdraft.Transport(source, c.settings.OpenAIKey, c.useBackendAI) == "unavailable" {
+	apiKey := c.activeOpenAIKey()
+	if importdraft.Transport(source, apiKey, c.useBackendAI) == "unavailable" {
 		c.needsKey.Set(true)
 		c.aiErr.Set(uistate.T("imb.directKeyRequired"))
 		return
+	}
+	if source == "pdf" {
+		// Statement PDF always reviews distinct dated rows, never receipt mode (#278).
+		c.receiptMode.Set(false)
+		c.stmtBalances.Set(importai.StatementBalances{})
 	}
 	catNames := c.categoryNames()
 	c.startAI(func(result func(string, ai.Usage), fail func(string)) func() {
@@ -190,10 +196,12 @@ func (c *documentsController) requestExtraction(source string) {
 			if c.useBackendAI {
 				return ai.SendProxyStructuredVisionChat(c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, system, "Extract the receipt lines.", data, 0, "transactions", schema, result, fail)
 			}
-			return ai.SendStructuredVisionChatWithOptions(c.settings.OpenAIKey, ai.DefaultBaseURL, c.aiModel, system, "Extract the receipt lines.", data, opts, "transactions", schema, result, fail)
+			return ai.SendStructuredVisionChatWithOptions(apiKey, ai.DefaultBaseURL, c.aiModel, system, "Extract the receipt lines.", data, opts, "transactions", schema, result, fail)
 		case "pdf":
 			opts = importai.PDFRequestOptions(c.aiModel)
-			return ai.SendStructuredFileChatWithOptions(c.settings.OpenAIKey, ai.DefaultBaseURL, c.aiModel, system, "Extract every transaction from all pages of this PDF statement.", firstNonEmpty(c.pdfName.Get(), "statement.pdf"), data, opts, "transactions", schema, result, fail)
+			pdfSchema := importai.PDFExtractionSchemaForCategories(catNames)
+			pdfPrompt := "Extract every posted transaction from all pages of this PDF statement, including dated interest charges and fees. Also return opening_balance, closing_balance, and interest_charged (interest charged this billing period only, not year-to-date; empty string if not printed)."
+			return ai.SendStructuredFileChatWithOptions(apiKey, ai.DefaultBaseURL, c.aiModel, system, pdfPrompt, firstNonEmpty(c.pdfName.Get(), "statement.pdf"), data, opts, "transactions", pdfSchema, result, fail)
 		default:
 			messages, err := importai.ExtractionMessages(data)
 			if err != nil {
@@ -203,13 +211,13 @@ func (c *documentsController) requestExtraction(source string) {
 			if c.useBackendAI {
 				return importProxyStatementChat(c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, messages, opts.Temperature, result, fail)
 			}
-			return ai.SendStructuredChat(c.settings.OpenAIKey, ai.DefaultBaseURL, c.aiModel, messages, opts, "transactions", schema, result, fail)
+			return ai.SendStructuredChat(apiKey, ai.DefaultBaseURL, c.aiModel, messages, opts, "transactions", schema, result, fail)
 		}
 	}, c.acceptExtraction)
 }
 
 func (c *documentsController) acceptExtraction(content string) {
-	rows, err := importai.DecodeExtraction(content)
+	rows, balances, err := importai.DecodeStatementExtraction(content)
 	if err != nil {
 		c.aiErr.Set(uistate.T("imb.invalidReply"))
 		return
@@ -218,6 +226,7 @@ func (c *documentsController) acceptExtraction(content string) {
 		c.aiErr.Set(uistate.T("documents.noneFound"))
 		return
 	}
+	c.stmtBalances.Set(balances)
 	// The source may contain a bank account number, but the model does not know
 	// CashFlux account IDs. Review's account picker supplies the destination.
 	for i := range rows {
@@ -250,7 +259,8 @@ func (c *documentsController) useCategorizeAI() {
 		if c.busy() || c.aiLoading.Get() {
 			return
 		}
-		if importdraft.Transport("categories", c.settings.OpenAIKey, c.useBackendAI) == "unavailable" {
+		apiKey := c.activeOpenAIKey()
+		if importdraft.Transport("categories", apiKey, c.useBackendAI) == "unavailable" {
 			c.needsKey.Set(true)
 			return
 		}
@@ -267,7 +277,7 @@ func (c *documentsController) useCategorizeAI() {
 			return
 		}
 		c.startAI(func(result func(string, ai.Usage), fail func(string)) func() {
-			return ai.SendStructuredChat(c.settings.OpenAIKey, ai.DefaultBaseURL, c.aiModel, messages, importai.RequestOptions(c.aiModel), "categories", schema, result, fail)
+			return ai.SendStructuredChat(apiKey, ai.DefaultBaseURL, c.aiModel, messages, importai.RequestOptions(c.aiModel), "categories", schema, result, fail)
 		}, func(content string) {
 			suggestions, err := importai.DecodeCategorySuggestions(content, len(ids), names)
 			if err != nil {
@@ -297,5 +307,5 @@ func (c *documentsController) timeoutAI(request importdraft.Request) {
 }
 
 func (c *documentsController) canSend(source string) bool {
-	return importdraft.Transport(source, c.settings.OpenAIKey, c.useBackendAI) != "unavailable"
+	return importdraft.Transport(source, c.activeOpenAIKey(), c.useBackendAI) != "unavailable"
 }

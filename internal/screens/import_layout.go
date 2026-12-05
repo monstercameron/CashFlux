@@ -35,6 +35,8 @@ func importAccountPlacement(p importPlacementProps) ui.Node {
 			Select(css.Class(importAccountSelect), Attr("id", "import-review-account"), Attr("aria-label", uistate.T("documents.importAccount")), Disabled(p.Disabled), OnChange(p.OnChange), uiw.FieldValue(p.AccountID),
 				If(p.AccountID == "", Option(Value(""), SelectedIf(true), Disabled(true), uistate.T("transactions.chooseAccount"))),
 				draftAccountOptions(p.Accounts, p.AccountID)),
+			If(p.AccountID == "" && len(p.Rows) > 0, P(css.Class("err"), Attr("data-testid", "import-choose-account-prompt"), Style(map[string]string{"margin": "0"}),
+				"Choose an account for these ", len(p.Rows), " extracted transactions before importing.")),
 			Div(css.Class(importMuted), Attr("data-testid", "import-statement-dates"),
 				Span(uistate.T("importux.transactions", len(p.Rows))),
 				If(!first.IsZero(), P(Style(map[string]string{"margin": "var(--space-2) 0 0"}), uistate.T("importux.dateRange", first.Format("Jan 2, 2006"), last.Format("Jan 2, 2006"))))),

@@ -5,11 +5,14 @@
 package screens
 
 import (
+	"fmt"
+	"strings"
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/icon"
@@ -17,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/importmap"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/statement"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/textutil"
@@ -196,11 +200,11 @@ func paginatedDraftReview(props draftReviewProps) ui.Node {
 	items := MapKeyed(props.VisibleRows, func(row extract.Row) any { return row.ID }, func(row extract.Row) ui.Node {
 		index := summary.Indices[row.ID]
 		return ui.CreateElement(DraftRow, draftRowProps{
-			Index: index, Row: row, Currency: props.ReviewCur, Categories: props.Categories,
+			Index: index, Row: row, Currency: props.ReviewCur, Accounts: props.Accounts, ImportAcctID: props.ImportAcctID, Categories: props.Categories,
 			IsDuplicate: summary.DuplicateIDs[row.ID], PossibleDuplicate: summary.RepeatedIDs[row.ID],
 			PossibleDuplicateNote: formatPossibleDuplicateNote(summary.RepeatedDetail[row.ID]),
 			CategoryBasisNote:     formatSuggestionNote(props.SuggestionNotes[row.ID]),
-			Error:                 importdraft.RowError(row.ID, summary.Errors, props.Errors), Disabled: props.SavingCheckpoint,
+			Error:                 importdraft.RowErrorForReview(row, props.ImportAcctID, summary.Errors, props.Errors), Disabled: props.SavingCheckpoint,
 			ColorBySign: !props.ReceiptMode, OnRemove: props.OnRemoveDraft, OnUpdate: props.OnUpdateDraft,
 		})
 	})
@@ -258,6 +262,10 @@ func importStatementReview(props draftReviewProps) ui.Node {
 	if props.Summary != nil {
 		summary = *props.Summary
 	}
+	importLabel := uistate.T("impc.importAllRows", summary.Importable)
+	if props.ImportAcctID == "" && len(props.Rows) > 0 {
+		importLabel = fmt.Sprintf("Choose an account (%d)", len(props.Rows))
+	}
 	return Fragment(
 		If(!props.AccountAbove, Div(css.Class("draft-summary"),
 			draftSumItem(uistate.T("documents.sumIn"), fmtMoney(money.New(summary.Income, props.ReviewCur)), "in"),
@@ -267,7 +275,7 @@ func importStatementReview(props draftReviewProps) ui.Node {
 			If(!props.AccountAbove, Select(css.Class("field"), Attr("aria-label", uistate.T("documents.importAccount")), OnChange(props.OnAcctChange), draftAccountOptions(props.Accounts, props.ImportAcctID))),
 			If(!props.PinnedFooter, buttonWithDisabled(importdraft.StatementDisabled(summary, len(props.Errors), props.SavingCheckpoint),
 				[]any{css.Class("btn btn-primary"), Type("submit"), Attr("data-testid", "draft-import-all")},
-				IfElse(props.SavingCheckpoint, Text(uistate.T("enc34.saving")), Text(uistate.T("impc.importAllRows", summary.Importable))))),
+				IfElse(props.SavingCheckpoint, Text(uistate.T("enc34.saving")), Text(importLabel)))),
 		),
 	)
 }
@@ -284,6 +292,8 @@ type draftRowProps struct {
 	Index             int
 	Row               extract.Row
 	Currency          string            // for accounting-formatting the review amount (C27)
+	Accounts          []domain.Account  // household accounts, for identifying paying account on card repayments (#276)
+	ImportAcctID      string            // selected destination account (#276)
 	Categories        []domain.Category // existing categories, so editing picks a real one (C60)
 	Error             string
 	Disabled          bool
@@ -402,11 +412,63 @@ func draftRowDisplay(v draftRowView) ui.Node {
 	props := v.Props
 	row := props.Row
 	text, class, kind := draftAmountPresentation(row.Amount, props.Currency, props.ColorBySign)
+	// Flag apparent credit-card principal/bill repayments so they reduce card
+	// debt without inflating household income (#276).
+	showRepaymentFlag := false
+	destAcct, hasDest := domain.AccountByID(props.Accounts, textutil.FirstNonEmpty(strings.TrimSpace(row.AccountID), props.ImportAcctID))
+	if hasDest && props.ColorBySign {
+		if minor, err := staging.ParseAmount(strings.TrimSpace(row.Amount), currency.Decimals(props.Currency)); err == nil {
+			showRepaymentFlag = importdraft.IsLikelyCardRepayment(destAcct, row.Description, minor) ||
+				row.TransferAccountID != "" || strings.EqualFold(row.Kind, "repayment")
+		}
+	}
+	repaymentVal := "repayment"
+	if row.TransferAccountID != "" {
+		repaymentVal = "transfer:" + row.TransferAccountID
+	} else if strings.EqualFold(row.Kind, "refund") {
+		repaymentVal = "refund"
+	}
+	onRepaymentMode := ui.UseEvent(func(e ui.Event) {
+		if props.Disabled {
+			return
+		}
+		val := e.GetValue()
+		next := props.Row
+		switch {
+		case strings.HasPrefix(val, "transfer:"):
+			next.TransferAccountID = strings.TrimPrefix(val, "transfer:")
+			next.Kind = "repayment"
+		case val == "refund":
+			next.TransferAccountID = ""
+			next.Kind = "refund"
+		default:
+			next.TransferAccountID = ""
+			next.Kind = "repayment"
+		}
+		props.OnUpdate(props.Index, next)
+	})
+	var repaymentOpts []ui.Node
+	if showRepaymentFlag {
+		repaymentOpts = append(repaymentOpts,
+			Option(Value("repayment"), SelectedIf(repaymentVal == "repayment"), "Card payment — excluded from income (other side unresolved)"),
+		)
+		for _, ac := range props.Accounts {
+			if ac.ID != destAcct.ID && !ac.Archived && !ac.IsLiability() {
+				optVal := "transfer:" + ac.ID
+				repaymentOpts = append(repaymentOpts, Option(Value(optVal), SelectedIf(repaymentVal == optVal), "Transfer from "+ac.Name))
+			}
+		}
+		repaymentOpts = append(repaymentOpts,
+			Option(Value("refund"), SelectedIf(repaymentVal == "refund"), "Merchant refund / credit (keep in reports)"),
+		)
+	}
 	return Div(css.Class(importStack), Attr("data-testid", "draft-review-row"), Style(map[string]string{"gap": "var(--space-2)", "padding": "var(--space-4) 0", "border-bottom": "var(--border-hairline)"}),
 		Div(css.Class(importStatementColumns), Attr("role", "row"),
 			Span(Attr("role", "cell"), css.Class(importMuted), row.Date),
 			Div(Attr("role", "cell"), Style(map[string]string{"min-width": "0", "overflow-wrap": "anywhere"}),
 				Span(textutil.FirstNonEmpty(row.Description, uistate.T("documents.noDescription"))),
+				If(showRepaymentFlag, Div(Attr("data-testid", "draft-repayment-flag"), Style(map[string]string{"margin-top": "var(--space-2)", "display": "flex", "flex-wrap": "wrap", "align-items": "center", "gap": "var(--space-2)"}),
+					Select(css.Class("field"), Attr("aria-label", "Credit-card payment handling"), Disabled(props.Disabled), OnChange(onRepaymentMode), uiw.FieldValue(repaymentVal), repaymentOpts))),
 				If(props.Error != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "draft-row-error"), Style(map[string]string{"margin": "var(--space-2) 0 0"}), props.Error)),
 				If(props.PossibleDuplicate, P(css.Class(importMuted), Attr("data-testid", "draft-possible-duplicate-note"), textutil.FirstNonEmpty(props.PossibleDuplicateNote, uistate.T("imb.possibleDuplicate")))),
 				If(props.IsDuplicate, P(css.Class(importMuted), uistate.T("documents.alreadyImported")))),

@@ -5,14 +5,21 @@
 package screens
 
 import (
+	"fmt"
+	"strings"
+	"time"
+
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/importmap"
+	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
-	"strings"
 
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -240,8 +247,16 @@ func (c *documentsController) applySavedProfile(sp importmap.SavedProfile) {
 }
 
 func importReviewStage(c *documentsController) ui.Node {
+	// Keep the receipt consolidation toggle scoped to the receipt workflow so
+	// Statement PDF review never offers to collapse a multi-page statement into
+	// a single receipt (#278).
+	var toggle ui.Node
+	if c.source.Get() == "receipt" || c.receiptMode.Get() {
+		toggle = c.receiptToggle
+	}
 	return Fragment(
 		ui.CreateElement(importAccountPlacement, importPlacementProps{Accounts: c.accounts, AccountID: c.importAcct.Get(), OnChange: c.onAcct, Disabled: c.busy() || c.aiLoading.Get(), Rows: c.rows, Summary: c.summary, Currency: c.reviewCur}),
+		If(c.source.Get() == "pdf" && len(c.rows) > 0, ui.CreateElement(importStatementCheckBanner, c)),
 		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.JustifyBetween, tw.Mb2),
 			Button(css.Class("btn btn-ghost btn-sm import-back-btn"), Type("button"), Attr("data-testid", "import-back-btn"), Disabled(c.busy()),
 				OnClick(c.goInput), uistate.T("importux.addSource")),
@@ -278,7 +293,7 @@ func importReviewStage(c *documentsController) ui.Node {
 			RecBaseCur:        c.recBaseCur,
 			ClearDraft:        c.clearDraft,
 			SuggestionNotes:   c.model.SuggestionNotes,
-			Toggle:            c.receiptToggle,
+			Toggle:            toggle,
 			OnPage:            func(page int) { c.reviewPage.Set(page) },
 			OnAcctChange:      c.onAcct,
 			OnReceiptTotal:    c.onReceiptTotal,
@@ -307,4 +322,64 @@ func importReviewStage(c *documentsController) ui.Node {
 			BaseCurrency: c.app.Settings().BaseCurrency,
 		}),
 	)
+}
+
+// importStatementCheckBanner verifies whether extracted PDF statement rows
+// reconcile to the document's opening and closing balances, surfacing omitted
+// rows such as posted interest charges right beside Import (#275).
+func importStatementCheckBanner(c *documentsController) ui.Node {
+	isLiability := false
+	if ac, ok := domain.AccountByID(c.accounts, c.importAcct.Get()); ok {
+		isLiability = ac.IsLiability()
+	} else {
+		// Default credit-card/liability orientation when any row is a card payment or
+		// opening/closing interest is printed on a statement before account selection.
+		isLiability = strings.TrimSpace(c.stmtBalances.Get().InterestCharged) != ""
+	}
+	check := importdraft.ReconcileStatementBalances(c.rows, c.stmtBalances.Get(), isLiability, c.reviewCur)
+	addMissing := ui.UseEvent(Prevent(func() {
+		if c.busy() || c.aiLoading.Get() {
+			return
+		}
+		dec := currency.Decimals(c.reviewCur)
+		_, lastDate := importdraft.DateRange(c.rows)
+		if lastDate.IsZero() {
+			lastDate = time.Now()
+		}
+		desc := "Missing statement entry"
+		if check.MatchesInterestGap {
+			desc = "Interest charge"
+		}
+		row := extract.Row{
+			ID:          id.New(),
+			Date:        lastDate.Format("2006-01-02"),
+			Description: desc,
+			Amount:      money.FormatMinor(-check.DifferenceMinor, dec),
+			Currency:    c.reviewCur,
+		}
+		c.model.Append(c.source.Get(), []extract.Row{row})
+		c.syncDraft()
+	}))
+	switch check.Status {
+	case importdraft.StatementCheckMatched:
+		return Div(css.Class("notice"), Attr("data-testid", "import-statement-check"), Style(map[string]string{"margin-bottom": "var(--space-3)"}),
+			Span("Statement check: extracted activity reconciles to opening and closing balances."))
+	case importdraft.StatementCheckDiscrepancy:
+		gap := check.DifferenceMinor
+		if gap < 0 {
+			gap = -gap
+		}
+		msg := fmt.Sprintf("Statement balance check is off by %s — review for an omitted transaction before importing.", fmtMoney(money.New(gap, c.reviewCur)))
+		if check.MatchesInterestGap {
+			msg = fmt.Sprintf("Statement balance check is off by %s — matches this period's interest charge. Add the missing interest row or review before importing.", fmtMoney(money.New(gap, c.reviewCur)))
+		}
+		return Div(css.Class("notice notice-warn"), Attr("role", "alert"), Attr("data-testid", "import-statement-check"),
+			Style(map[string]string{"display": "flex", "flex-wrap": "wrap", "align-items": "center", "justify-content": "space-between", "gap": "var(--space-2)", "margin-bottom": "var(--space-3)"}),
+			Span(msg),
+			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-add-missing-row"), OnClick(addMissing),
+				IfElse(check.MatchesInterestGap, Text("+ Add interest row"), Text("+ Add missing row"))))
+	default:
+		return Div(css.Class(importMuted), Attr("data-testid", "import-statement-check"), Style(map[string]string{"margin-bottom": "var(--space-3)"}),
+			Span("Statement opening/closing balance check could not be performed (balances were not extracted from the PDF)."))
+	}
 }

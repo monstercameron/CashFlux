@@ -37,6 +37,13 @@ type Row struct {
 	AccountID   string
 	Currency    string
 	Status      string
+	// Kind optionally overrides how a reviewed credit-card credit row is booked:
+	// "" (auto), "repayment" (debt payment with other side unresolved, excluded
+	// from income), or "refund" (keep in reports as a refund/credit) (#276).
+	Kind string
+	// TransferAccountID optionally names the paying/counterpart account for a
+	// reviewed card repayment row (#276).
+	TransferAccountID string
 }
 
 // ParseRows reads a model reply and returns the extracted rows. It accepts a bare
