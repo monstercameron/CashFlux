@@ -137,7 +137,16 @@ func AutoBudgetImpactOfChecked(budgets []domain.Budget, income int64, limits map
 // cadence remains in both normalized totals. limits are base-currency monthly
 // amounts, converted to a replaced budget's currency before normalization.
 func AutoBudgetImpactWithRates(budgets []domain.Budget, income int64, limits map[string]int64, rates currency.Rates) (AutoBudgetImpact, error) {
-	allTracked := trackedBudgetCategories(budgets)
+	// Only household-scoped budgets (spending or saving) block creating a new
+	// household allocation; individual member budgets do not (#143).
+	householdAll := make([]domain.Budget, 0, len(budgets))
+	for _, b := range budgets {
+		if b.Scope == domain.ScopeIndividual || (b.OwnerID != "" && b.OwnerID != domain.GroupOwnerID) {
+			continue
+		}
+		householdAll = append(householdAll, b)
+	}
+	allTracked := trackedBudgetCategories(householdAll)
 	budgets = householdSpendBudgets(budgets)
 	before, err := NormalizeBudgets(budgets, domain.PeriodMonthly, rates)
 	if err != nil {

@@ -143,19 +143,50 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 			if grid.GrandPlan, err = grid.GrandPlan.Add(row.PlanTotal); err != nil {
 				return AnnualGrid{}, err
 			}
-			if grid.GrandActual, err = grid.GrandActual.Add(row.ActualTotal); err != nil {
-				return AnnualGrid{}, err
-			}
 			for m := range row.Cells {
 				if grid.MonthPlanTotals[m], err = grid.MonthPlanTotals[m].Add(row.Cells[m].Plan); err != nil {
-					return AnnualGrid{}, err
-				}
-				if grid.MonthActualTotals[m], err = grid.MonthActualTotals[m].Add(row.Cells[m].Actual); err != nil {
 					return AnnualGrid{}, err
 				}
 			}
 		}
 		grid.Rows = append(grid.Rows, row)
+	}
+	// Compute household monthly and annual actual totals using the union of
+	// evaluable spending budgets so overlapping category/tag or parent/child
+	// budgets never double-count a single purchase (#147).
+	spendBudgets := make([]domain.Budget, 0, len(budgets))
+	for i, b := range budgets {
+		if !b.IsSaving() && i < len(grid.Rows) && grid.Rows[i].Error == nil {
+			spendBudgets = append(spendBudgets, b)
+		}
+	}
+	union := PrepareSpendUnionWithCovers(spendBudgets, covers)
+	for m := 0; m < 12; m++ {
+		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+		end := time.Date(year, time.Month(m+2), 1, 0, 0, 0, 0, time.UTC)
+		monthActual := money.Zero(cur)
+		for _, txn := range all {
+			if txn.Date.Before(start) || !txn.Date.Before(end) {
+				continue
+			}
+			contrib, matched, _ := union.Contribution(txn)
+			if !matched {
+				continue
+			}
+			conv, err := rates.Convert(contrib, cur)
+			if err != nil {
+				return AnnualGrid{}, err
+			}
+			monthActual, err = monthActual.Add(conv)
+			if err != nil {
+				return AnnualGrid{}, err
+			}
+		}
+		grid.MonthActualTotals[m] = monthActual
+		var err error
+		if grid.GrandActual, err = grid.GrandActual.Add(monthActual); err != nil {
+			return AnnualGrid{}, err
+		}
 	}
 	return grid, nil
 }

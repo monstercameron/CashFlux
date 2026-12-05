@@ -58,6 +58,15 @@ func PrepareSummarySpending(in SummarySpendingInput) SummarySpending {
 	if in.Now.Before(in.Start) {
 		return out
 	}
+	// For an in-progress window, "Spent so far" counts posted expenses through
+	// the household's current calendar day, excluding future-dated entries (#144).
+	spendEnd := in.End
+	if in.Now.Before(in.End) {
+		cutoff := time.Date(in.Now.Year(), in.Now.Month(), in.Now.Day()+1, 0, 0, 0, 0, in.Start.Location())
+		if cutoff.Before(spendEnd) {
+			spendEnd = cutoff
+		}
+	}
 	budgets := make([]domain.Budget, 0, len(in.Statuses))
 	for _, status := range in.Statuses {
 		if status.Error != nil {
@@ -72,7 +81,7 @@ func PrepareSummarySpending(in SummarySpendingInput) SummarySpending {
 	}
 	union := budgeting.PrepareSpendUnion(in.Categories, budgets)
 	for _, txn := range in.Ledger {
-		if txn.Date.Before(in.Start) || !txn.Date.Before(in.End) {
+		if txn.Date.Before(in.Start) || !txn.Date.Before(spendEnd) {
 			continue
 		}
 		contribution, matched, issues := union.Contribution(txn)
@@ -98,7 +107,7 @@ func PrepareSummarySpending(in SummarySpendingInput) SummarySpending {
 		}
 		out.Amount.Amount = total
 	}
-	unbudgeted, err := budgeting.ComputeUnbudgeted(budgets, in.Categories, in.Ledger, in.Start, in.End, in.Rates)
+	unbudgeted, err := budgeting.ComputeUnbudgeted(budgets, in.Categories, in.Ledger, in.Start, spendEnd, in.Rates)
 	if err != nil {
 		out.Complete = false
 		out.Issues = append(out.Issues, budgeting.ViewIssue{Operation: "sum unbudgeted period spending", Err: err})

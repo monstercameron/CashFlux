@@ -1,3 +1,9 @@
+## 2026-12-04 — Fix Auto-budget preview, active-period future-dated spend, and Annual Grid double-counting (#143, #144, #147)
+
+- `#143`: Filtered out individual member budgets before building `allTracked` in `AutoBudgetImpactWithRates` so adding a household budget on an individually tracked category previews the exact increase.
+- `#144`: Clamped in-progress period spend evaluation in `EvaluateViewBudget` and `PrepareSummarySpending` to the end of the household's current calendar day so future-dated entries don't inflate "Spent so far" or pace projections.
+- `#147`: Computed `BuildAnnualGrid` monthly and grand household actuals via `PrepareSpendUnionWithCovers` so overlapping category/tag budgets never double-count purchases.
+
 ## 2026-12-04 — Fix recurring coverage, editable Ctrl+Z, card envelope funding, and committed bill claiming (#132, #133, #137, #138)
 
 - `#132`: Excluded `DirectionSave` budgets from `recurring.Coverage` so savings targets don't hide unbudgeted recurring bills.

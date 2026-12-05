@@ -41,6 +41,25 @@ func PrepareSpendUnion(categories []domain.Category, budgets []domain.Budget) Sp
 	return u
 }
 
+// PrepareSpendUnionWithCovers builds a SpendUnion from precomputed per-budget
+// category-descendant cover maps (used by BuildAnnualGrid, #147).
+func PrepareSpendUnionWithCovers(budgets []domain.Budget, covers map[string]map[string]bool) SpendUnion {
+	u := SpendUnion{scopes: make([]spendUnionScope, 0, len(budgets))}
+	for _, b := range budgets {
+		b.CategoryIDs = append([]string(nil), b.CategoryIDs...)
+		b.TrackedTags = append([]string(nil), b.TrackedTags...)
+		cov := covers[b.ID]
+		if len(cov) == 0 {
+			cov = make(map[string]bool, len(b.TrackedCategoryIDs()))
+			for _, id := range b.TrackedCategoryIDs() {
+				cov[id] = true
+			}
+		}
+		u.scopes = append(u.scopes, spendUnionScope{budget: b, covers: cov})
+	}
+	return u
+}
+
 // Contribution returns the selected signed spending in the transaction currency.
 // It expects an already refund-netted transaction; dates and FX belong to the
 // caller. Diagnostic order follows the input budget and split-line order.

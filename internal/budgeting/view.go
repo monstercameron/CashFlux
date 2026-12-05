@@ -130,11 +130,23 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		v.fail("convert budget limit", err)
 		return v
 	}
-	st, err := evaluateWith(eval, in.Transactions, start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
+	// For an active in-progress period (now strictly between start and end),
+	// "Spent so far" and the observed pace rate count expenses posted through
+	// the household's current calendar day, excluding future-dated entries (#144).
+	spendEnd := end
+	if !p.Now.IsZero() && p.Now.After(start) && p.Now.Before(end) {
+		nowWall := dateutil.WallClockUTC(p.Now)
+		cutoff := time.Date(nowWall.Year(), nowWall.Month(), nowWall.Day()+1, 0, 0, 0, 0, start.Location())
+		if cutoff.Before(spendEnd) {
+			spendEnd = cutoff
+		}
+	}
+	st, err := evaluateWith(eval, in.Transactions, start, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.fail("evaluate budget", err)
 		return v
 	}
+	st.End = end
 	smoothingBudget := b
 	smoothingBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
 	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, in.Transactions, start, end, in.Rates)
