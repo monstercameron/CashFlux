@@ -155,6 +155,12 @@ type Criteria struct {
 	// Uncategorized, when true, keeps only non-transfer transactions with no
 	// category — the "needs categorizing" quick-filter preset (TXC-3).
 	Uncategorized bool `json:"uncategorized,omitempty"`
+	// HideAdjustments visually excludes balance adjustments and reconciliation
+	// checkpoints from the ledger/calendar view without modifying underlying balances.
+	HideAdjustments bool `json:"hideAdjustments,omitempty"`
+	// HideTransfers visually excludes account-to-account balance transfers (and
+	// transactions categorized as Transfer / Balance Transfer) from the view.
+	HideTransfers bool `json:"hideTransfers,omitempty"`
 	// ScopeAny switches the category and tag dimensions from AND to OR: a
 	// transaction matches when it is in any selected category OR carries any
 	// selected tag, instead of having to satisfy both. Every other dimension
@@ -435,6 +441,7 @@ func (c Criteria) ActiveCount() int { return len(c.PageFilters()) }
 func (c Criteria) ClearPageFilters() Criteria {
 	return Criteria{
 		From: c.From, To: c.To, PeriodPreset: c.PeriodPreset,
+		HideAdjustments: c.HideAdjustments, HideTransfers: c.HideTransfers,
 		Sort: c.Sort, Dir: c.Dir, PageSize: c.PageSize,
 		Page: 1,
 	}
@@ -902,6 +909,12 @@ func (f compiledCriteria) matches(t domain.Transaction) bool {
 	if !c.ScopeAny && c.Categories == "" && c.Category != "" && !matchesCategory(t, func(id string) bool { return id == c.Category }) {
 		return false
 	}
+	if c.HideAdjustments && isAdjustmentTransaction(t) {
+		return false
+	}
+	if c.HideTransfers && isTransferNoise(t, labels) {
+		return false
+	}
 	if c.Uncategorized && (!hasUncategorizedCategory(t) || t.IsTransfer() || !t.CountsInReports()) {
 		return false
 	}
@@ -984,6 +997,38 @@ func (f compiledCriteria) matchesMembers(txn domain.Transaction) bool {
 			continue
 		}
 		if txn.MatchesMember(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// isAdjustmentTransaction reports whether t is a balance adjustment or
+// reconciliation checkpoint that users may hide visually from the ledger.
+func isAdjustmentTransaction(t domain.Transaction) bool {
+	if !t.BalanceCheckpointAt.IsZero() {
+		return true
+	}
+	if hasTag(t, "account-adjustment") || hasTag(t, "reconciliation-checkpoint") {
+		return true
+	}
+	if t.ExcludeFromReports && !t.IsTransfer() {
+		if containsLower(t.Desc, "balance adjustment", true) || containsLower(t.Desc, "balance checkpoint", true) {
+			return true
+		}
+	}
+	return false
+}
+
+// isTransferNoise reports whether t is a linked transfer or a transaction filed
+// under a Transfer / Balance Transfer category.
+func isTransferNoise(t domain.Transaction, labels Labels) bool {
+	if t.IsTransfer() {
+		return true
+	}
+	if cat := strings.TrimSpace(labels.category(t)); cat != "" {
+		if compareFoldASCII(cat, "transfer") == 0 || compareFoldASCII(cat, "transfers") == 0 ||
+			compareFoldASCII(cat, "balance transfer") == 0 || compareFoldASCII(cat, "balance transfers") == 0 {
 			return true
 		}
 	}

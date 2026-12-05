@@ -638,6 +638,37 @@ func registerTxnPolish() {
 		alignItems("center"),
 		gap("var(--space-2)"),
 	)
+	rule(".txn-noise-toggles",
+		display("inline-flex"),
+		flexWrap("wrap"),
+		alignItems("center"),
+		gap("var(--space-2)"),
+	)
+	rule(".txn-noise-toggle",
+		display("inline-flex"),
+		alignItems("center"),
+		gap("var(--space-2)"),
+		minHeight("var(--tool-h)"),
+		padding("0 var(--space-3)"),
+		borderRadius("var(--radius-lg)"),
+		border("var(--border-hairline)"),
+		background("color-mix(in srgb, var(--bg-elev) 70%, transparent)"),
+		color("var(--text-dim)"),
+		fontSize("var(--font-size-xs)"),
+		fontWeight("var(--font-weight-medium)"),
+		whiteSpace("nowrap"),
+		cursor("pointer"),
+		transition("background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out)"),
+	)
+	rule(".txn-noise-toggle:hover",
+		color("var(--text)"),
+		borderColor("var(--border-strong)"),
+	)
+	rule(".txn-noise-toggle.is-on",
+		background("color-mix(in srgb, var(--accent) 12%, var(--bg-elev))"),
+		borderColor("color-mix(in srgb, var(--accent) 40%, var(--border))"),
+		color("var(--text)"),
+	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".txn-hero, .txn-kpi-card, .bento-ledger .txn-table tbody tr",
 		transition("none"),
 	)

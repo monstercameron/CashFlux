@@ -716,9 +716,59 @@ func txnToolbarControls(props txnToolbarRenderProps) ui.Node {
 			ui.CreateElement(txnToolbarMore, props),
 		},
 		Actions: []ui.Node{
-			Div(css.Class("txn-toolbar-context"), ui.CreateElement(txnDateScope, struct{}{}), ui.CreateElement(txnViewToggle, struct{}{})),
+			Div(css.Class("txn-toolbar-context"),
+				ui.CreateElement(txnDateScope, struct{}{}),
+				ui.CreateElement(txnNoiseToggles, struct{}{}),
+				ui.CreateElement(txnViewToggle, struct{}{}),
+			),
 		},
 	})
+}
+
+// txnNoiseToggles renders two compact visual-filter checkboxes right in the
+// Transactions toolbar so users can hide balance adjustments and balance
+// transfers in one click without altering underlying account balances.
+func txnNoiseToggles(_ struct{}) ui.Node {
+	filterAtom := uistate.UseTxFilter()
+	f := filterAtom.Get()
+	toggleAdjustments := ui.UseEvent(func() {
+		next := filterAtom.Get()
+		next.HideAdjustments = !next.HideAdjustments
+		next.Page = 1
+		filterAtom.Set(next)
+		uistate.PersistTxFilter(next)
+	})
+	toggleTransfers := ui.UseEvent(func() {
+		next := filterAtom.Get()
+		next.HideTransfers = !next.HideTransfers
+		next.Page = 1
+		filterAtom.Set(next)
+		uistate.PersistTxFilter(next)
+	})
+	adjCls := "txn-noise-toggle"
+	if f.HideAdjustments {
+		adjCls += " is-on"
+	}
+	xferCls := "txn-noise-toggle"
+	if f.HideTransfers {
+		xferCls += " is-on"
+	}
+	return Div(css.Class("txn-noise-toggles"), Attr("role", "group"), Attr("aria-label", "Visual filters"),
+		Label(ClassStr(adjCls),
+			Input(Type("checkbox"), css.Class("cf-check"),
+				Attr("data-testid", "txn-hide-adjustments"),
+				CheckedIf(f.HideAdjustments),
+				OnChange(toggleAdjustments)),
+			Span("Hide adjustments"),
+		),
+		Label(ClassStr(xferCls),
+			Input(Type("checkbox"), css.Class("cf-check"),
+				Attr("data-testid", "txn-hide-transfers"),
+				CheckedIf(f.HideTransfers),
+				OnChange(toggleTransfers)),
+			Span("Hide transfers"),
+		),
+	)
 }
 
 // txnToolbarAdd is the one primary action that starts a new transaction. Its menu holds

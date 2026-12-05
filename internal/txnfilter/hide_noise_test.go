@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MIT
+
+package txnfilter
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestHideAdjustmentsAndHideTransfers(t *testing.T) {
+	d := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
+	txns := []domain.Transaction{
+		{ID: "adj-tag", Date: d, Desc: "Balance adjustment", Tags: []string{"account-adjustment"}, ExcludeFromReports: true, Amount: money.New(3250000, "USD")},
+		{ID: "checkpoint", Date: d, Desc: "Balance checkpoint (awaiting statement)", BalanceCheckpointAt: d, Tags: []string{"reconciliation-checkpoint"}, ExcludeFromReports: true, Amount: money.New(233245, "USD")},
+		{ID: "linked-xfer", Date: d, Desc: "Move to savings", AccountID: "chk", TransferAccountID: "sav", Amount: money.New(-50000, "USD")},
+		{ID: "cat-xfer", Date: d, Desc: "Bank transfer", AccountID: "chk", CategoryID: "cat-transfer", Amount: money.New(-120000, "USD")},
+		{ID: "salary", Date: d, Desc: "Direct deposit", AccountID: "chk", CategoryID: "cat-salary", Amount: money.New(351060, "USD")},
+		{ID: "groceries", Date: d, Desc: "Greenfield Market", AccountID: "chk", CategoryID: "cat-food", Amount: money.New(-8500, "USD")},
+	}
+	labels := Labels{
+		Category: map[string]string{
+			"cat-transfer": "Transfer",
+			"cat-salary":   "Salary",
+			"cat-food":     "Food",
+		},
+	}
+
+	cases := []struct {
+		name     string
+		criteria Criteria
+		wantIDs  []string
+	}{
+		{
+			name:     "default shows all",
+			criteria: Criteria{},
+			wantIDs:  []string{"adj-tag", "cat-xfer", "checkpoint", "groceries", "linked-xfer", "salary"},
+		},
+		{
+			name:     "hide adjustments keeps transfers and normal rows",
+			criteria: Criteria{HideAdjustments: true},
+			wantIDs:  []string{"cat-xfer", "groceries", "linked-xfer", "salary"},
+		},
+		{
+			name:     "hide transfers keeps adjustments and normal rows",
+			criteria: Criteria{HideTransfers: true},
+			wantIDs:  []string{"adj-tag", "checkpoint", "groceries", "salary"},
+		},
+		{
+			name:     "hide both leaves only real income and spending",
+			criteria: Criteria{HideAdjustments: true, HideTransfers: true},
+			wantIDs:  []string{"groceries", "salary"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := ApplyWithLabels(txns, tc.criteria, labels)
+			if gotCount := CountWithLabels(txns, tc.criteria, labels); gotCount != len(tc.wantIDs) {
+				t.Fatalf("CountWithLabels = %d, want %d", gotCount, len(tc.wantIDs))
+			}
+			if len(rows) != len(tc.wantIDs) {
+				t.Fatalf("len(ApplyWithLabels) = %d, want %d", len(rows), len(tc.wantIDs))
+			}
+			for i, want := range tc.wantIDs {
+				if rows[i].ID != want {
+					t.Errorf("row[%d].ID = %q, want %q", i, rows[i].ID, want)
+				}
+			}
+		})
+	}
+
+	cleared := (Criteria{Text: "food", HideAdjustments: true, HideTransfers: true}).ClearPageFilters()
+	if !cleared.HideAdjustments || !cleared.HideTransfers || cleared.Text != "" {
+		t.Fatalf("ClearPageFilters should preserve visual hide toggles while clearing search: %+v", cleared)
+	}
+}

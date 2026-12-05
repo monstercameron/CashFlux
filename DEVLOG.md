@@ -1,3 +1,8 @@
+## 2026-12-05 — Add Hide adjustments and Hide transfers checkboxes to Transactions toolbar
+
+- Added `HideAdjustments` and `HideTransfers` to `txnfilter.Criteria` (`internal/txnfilter/txnfilter.go` + `hide_noise_test.go`), wired into `compiledCriteria.matches` and preserved across `ClearPageFilters` so users can visually declutter balance adjustments/checkpoints and balance transfers without affecting account balances.
+- Added the `txnNoiseToggles` control (`Hide adjustments` + `Hide transfers` `.cf-check` pills) inside `.txn-toolbar-context` in `internal/screens/transactions_tiles.go` and tokenized `.txn-noise-toggles`/`.txn-noise-toggle` styles in `internal/styles/rules_txnpolish.go`.
+
 ## 2026-12-05 — Optimize Transactions search, filter, sort, and widened-count hot paths
 
 - Added `txnfilter.CountWithLabels` (`internal/txnfilter/txnfilter.go` + `count_and_fold_test.go`) and switched `txnSearchAllDatesCount` (`internal/screens/txn_countline.go`) from `len(ApplyWithLabels(...))` to `CountWithLabels(...)`, eliminating the full slice copy and `O(M log M)` sort on `"Search all dates (N)"` (benchmarked over 3,295 rows: `0.187 ms/op`, `662 B/op`, `19 allocs/op`).
