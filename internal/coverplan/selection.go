@@ -127,12 +127,14 @@ func HasNextMonthSelection(chosen map[string]string) bool {
 }
 
 // Problem is an explainable validation failure. Err carries arithmetic failures;
-// Key, Name and Amount carry the existing localized business messages.
+// Key, Name, Amount (shortfall), Needed and Available carry localized business messages.
 type Problem struct {
-	Key    string
-	Name   string
-	Amount money.Money
-	Err    error
+	Key       string
+	Name      string
+	Amount    money.Money
+	Needed    money.Money
+	Available money.Money
+	Err       error
 }
 
 // Submission validates aggregate donor draws and builds planner requests. It
@@ -170,9 +172,26 @@ func Submission(model Model, chosen map[string]string) ([]budgeting.CoverRequest
 		if err != nil {
 			return nil, &Problem{Err: fmt.Errorf("calculate cover source shortage: %w", err)}
 		}
-		return nil, &Problem{Key: "coverAll.sourceShort", Name: source.Name, Amount: money.New(short, source.Currency)}
+		return nil, &Problem{
+			Key:       "coverAll.sourceShort",
+			Name:      source.Name,
+			Amount:    money.New(short, source.Currency),
+			Needed:    money.New(amount, source.Currency),
+			Available: source.Avail,
+		}
 	}
 	return requests(model.Overs, chosen), nil
+}
+
+// ValidateSelection evaluates live donor room and currency/rollover rules for
+// the current selection before the user clicks Cover (#166). Returns nil when
+// nothing is selected or every selected move is valid.
+func ValidateSelection(model Model, chosen map[string]string) *Problem {
+	if !HasDonor(chosen) || model.CurrencyError {
+		return nil
+	}
+	_, problem := Submission(model, chosen)
+	return problem
 }
 
 func sourceIndex(sources []Source) map[string]Source {

@@ -146,16 +146,24 @@ func coverAllForm(props coverAllFormProps) ui.Node {
 		errText.Set("")
 		seededSig.Set(model.Signature)
 	}
-	setChoice := func(id, value string) { choices.Set(coverplan.Choose(choices.Get(), id, value)) }
+	setChoice := func(id, value string) {
+		choices.Set(coverplan.Choose(choices.Get(), id, value))
+		errText.Set("")
+	}
 	actions := coverAllActions{IsSaving: checkpointSaving.Get, SetSaving: checkpointSaving.Set, SetError: errText.Set, OnDone: props.OnDone}
 	apply := ui.UseEvent(Prevent(func() { applyCoverAll(app, model, choices.Get(), vw, actions) }))
 	display := coverplan.Present(model, choices.Get(), checkpointSaving.Get(), uistate.T, fmtMoney)
+	liveProblem := coverplan.ValidateSelection(model, choices.Get())
+	activeError := errText.Get()
+	if liveProblem != nil {
+		activeError = coverplan.ProblemText(liveProblem, uistate.T, fmtMoney, budgetErrorText)
+	}
 	return Form(css.Class("acct-edit-form cover-all"), OnSubmit(apply),
 		ui.CreateElement(coverAllBody, coverAllBodyProps{
-			Model: model, Display: display, Chosen: choices.Get(), Error: errText.Get(), OnChoice: setChoice,
+			Model: model, Display: display, Chosen: choices.Get(), Error: activeError, OnChoice: setChoice,
 		}),
 		ui.CreateElement(coverAllFooter, coverAllFooterProps{
-			Empty: model.Empty, Saving: checkpointSaving.Get(), Disabled: display.Disabled,
+			Empty: model.Empty, Saving: checkpointSaving.Get(), Disabled: display.Disabled || liveProblem != nil,
 			ApplyLabel: display.ApplyLabel, OnDone: props.OnDone,
 		}),
 	)
@@ -300,15 +308,27 @@ func coverAllRow(props coverAllRowProps) ui.Node {
 		opts = append(opts, Option(Value(s.ID), SelectedIf(props.Selected == s.ID),
 			uistate.T("bv7g.cover.sourceBudget", s.Name, fmtMoney(s.Avail), fmtMoney(s.Monthly))))
 	}
-	nextPreview := ""
+	rowPreview := ""
+	rowPreviewShort := false
 	if props.Selected == coverAllNextSource {
-		nextPreview = coverplan.NextPeriodImpactText(o, uistate.T, fmtMoney)
+		rowPreview = coverplan.NextPeriodImpactText(o, uistate.T, fmtMoney)
+	} else if props.Selected != "" {
+		for _, s := range props.Sources {
+			if s.ID == props.Selected {
+				rowPreview, rowPreviewShort = coverplan.DonorImpactText(o, s, uistate.T, fmtMoney)
+				break
+			}
+		}
+	}
+	previewClass := css.Class("cover-all-row-preview", tw.FontXS, tw.TextDim)
+	if rowPreviewShort {
+		previewClass = css.Class("cover-all-row-preview", tw.FontXS, tw.TextDown)
 	}
 	return Div(css.Class("cover-all-row"), Attr("data-testid", "cover-all-row"),
 		Div(css.Class("cover-all-row-main"),
 			Span(css.Class("cover-all-row-name"), o.Name),
 			Span(css.Class("cover-all-row-over", tw.TextDown), ID(overDescID), uistate.T("coverAll.overBy", fmtMoney(o.Shortfall))),
-			If(nextPreview != "", Span(css.Class("cover-all-row-preview", tw.FontXS, tw.TextDim), Attr("data-testid", "cover-all-next-preview-"+o.ID), nextPreview))),
+			If(rowPreview != "", Span(previewClass, Attr("data-testid", "cover-all-next-preview-"+o.ID), rowPreview))),
 		Div(css.Class("cover-all-row-src"),
 			Span(css.Class("cover-all-row-srclabel", tw.FontXS, tw.TextDim), uistate.T("coverAll.sourceLabel")),
 			Select(opts...)))

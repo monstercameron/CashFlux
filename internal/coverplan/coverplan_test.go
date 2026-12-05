@@ -578,3 +578,37 @@ func FuzzStableDonorRanking(f *testing.F) {
 		}
 	})
 }
+
+func TestValidateSelectionAndDonorImpact166(t *testing.T) {
+	groc := Over{ID: "groc", Name: "Groceries", Currency: "USD", Limit: money.New(45000, "USD"), Shortfall: money.New(3730, "USD")}
+	ent := Source{ID: "ent", Name: "Entertainment", Currency: "USD", Limit: money.New(10000, "USD"), Avail: money.New(2499, "USD")}
+	dining := Source{ID: "din", Name: "Dining", Currency: "USD", Limit: money.New(30000, "USD"), Avail: money.New(15000, "USD")}
+	model := Prepare([]Over{groc}, []Source{ent, dining}, "USD", "")
+
+	// Insufficient source is rejected live with needed/available/shortfall amounts.
+	prob := ValidateSelection(model, map[string]string{"groc": "ent"})
+	if prob == nil || prob.Key != "coverAll.sourceShort" {
+		t.Fatalf("expected sourceShort problem, got %+v", prob)
+	}
+	if prob.Needed.Amount != 3730 || prob.Available.Amount != 2499 || prob.Amount.Amount != 1231 {
+		t.Fatalf("problem amounts = needed:%d avail:%d short:%d, want 3730/2499/1231", prob.Needed.Amount, prob.Available.Amount, prob.Amount.Amount)
+	}
+	msg := ProblemText(prob, translate, format, func(err error) string { return err.Error() })
+	if msg != "coverAll.sourceShortDetailEntertainmentUSD:3730USD:2499USD:1231" {
+		t.Fatalf("ProblemText = %q", msg)
+	}
+
+	shortPreview, isShort := DonorImpactText(groc, ent, translate, format)
+	if !isShort || shortPreview != "coverAll.donorShortPreviewUSD:3730EntertainmentUSD:2499USD:1231" {
+		t.Fatalf("DonorImpactText(short) = (%q, %v)", shortPreview, isShort)
+	}
+
+	// Switching to a valid source clears validation immediately and previews both resulting limits.
+	if got := ValidateSelection(model, map[string]string{"groc": "din"}); got != nil {
+		t.Fatalf("expected nil problem for valid donor, got %+v", got)
+	}
+	okPreview, isShort := DonorImpactText(groc, dining, translate, format)
+	if isShort || okPreview != "coverAll.donorImpactGroceriesUSD:45000USD:48730DiningUSD:30000USD:26270" {
+		t.Fatalf("DonorImpactText(valid) = (%q, %v)", okPreview, isShort)
+	}
+}

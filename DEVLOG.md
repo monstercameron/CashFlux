@@ -1,3 +1,8 @@
+## 2026-12-04 — Fix Cover overages live donor validation and error clearing (#166)
+
+- Added `Needed` and `Available` fields to `coverplan.Problem`, `ValidateSelection` for live pre-confirmation validation, and `DonorImpactText` to show either needed/available/shortfall or both resulting limits beside each row.
+- Updated `budgets_coverall.go` to clear stale errors on donor change, disable the apply button on invalid full moves before submission, and show the live donor impact preview.
+
 ## 2026-12-03 — Optimize startup and login critical paths
 
 - Startup waterfall (`web/index.html`, `web/mermaid.js`): removed the 3.24 MB synchronous `mermaid.min.js` script from `<body`> and made `web/mermaid.js` lazy-load it on first diagram render (still SW-precached for offline); started `fetch("./bin/main.wasm")` early in `<head>` (`window.__cfWasmFetch`); deferred `d3.min.js`, `chart.js`, `countup.js`, `muzak.js`, `wonder.js`, `mermaid.js`, `marked.min.js`, and `purify.min.js`.

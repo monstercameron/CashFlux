@@ -52,6 +52,12 @@ var coverAllKeys = Catalog{
 	"coverAll.doneNone": "Nothing selected to cover.",
 	// %s = source budget name, %s = shortfall it couldn't cover.
 	"coverAll.sourceShort": "%s doesn't have %s of slack left this period.",
+	// %s = donor name, %s = needed, %s = available this period, %s = shortfall (#166).
+	"coverAll.sourceShortDetail": "%s needs %s, but only has %s free this period (%s short).",
+	// %s = needed, %s = donor name, %s = available, %s = shortfall (#166).
+	"coverAll.donorShortPreview": "Needs %s; %s has %s free this period (%s short).",
+	// %s = destination name, %s = old limit, %s = new limit, %s = donor name, %s = old limit, %s = new limit (#166).
+	"coverAll.donorImpact": "%s: %s → %s · %s: %s → %s",
 }
 
 func init() {

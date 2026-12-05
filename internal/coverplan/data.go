@@ -34,6 +34,7 @@ type Over struct {
 // Source is available donor room after committed bills, with monthly ranking room.
 type Source struct {
 	ID, Name, Currency string
+	Limit              money.Money
 	Avail              money.Money
 	FreeRoom           money.Money
 	Monthly            money.Money
@@ -71,7 +72,7 @@ func Data(statuses []budgeting.Status, in budgeting.ViewInput, period budgeting.
 				continue
 			}
 			sources = append(sources, Source{ID: b.ID, Name: b.Name, Currency: funds.Free.Currency,
-				Avail: funds.Free, FreeRoom: monthly, Monthly: monthly, ThisStart: start})
+				Limit: b.Limit, Avail: funds.Free, FreeRoom: monthly, Monthly: monthly, ThisStart: start})
 		}
 	}
 	sort.Slice(overs, func(i, j int) bool { return overs[i].Name < overs[j].Name })

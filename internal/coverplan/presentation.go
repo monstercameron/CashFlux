@@ -85,10 +85,43 @@ func ProblemText(problem *Problem, t Translate, format FormatMoney, errorText fu
 	case "coverAll.rolloverBorrowBlocked":
 		return t(problem.Key, problem.Name)
 	case "coverAll.sourceShort":
+		if problem.Needed.IsPositive() || problem.Available.IsPositive() {
+			return t("coverAll.sourceShortDetail", problem.Name, format(problem.Needed), format(problem.Available), format(problem.Amount))
+		}
 		return t(problem.Key, problem.Name, format(problem.Amount))
 	default:
 		return t(problem.Key)
 	}
+}
+
+// DonorImpactText returns a live pre-confirmation preview for covering one
+// over-budget line from a chosen donor budget (#166). When the donor lacks
+// enough free room, it reports the needed amount, available room, and shortfall
+// with insufficient=true; otherwise it shows both resulting limits.
+func DonorImpactText(over Over, source Source, t Translate, format FormatMoney) (string, bool) {
+	if source.ID == "" {
+		return "", false
+	}
+	if source.Avail.Amount < over.Shortfall.Amount {
+		short, err := money.Sub(over.Shortfall.Amount, source.Avail.Amount)
+		if err != nil {
+			return "", true
+		}
+		return t("coverAll.donorShortPreview",
+			format(over.Shortfall), source.Name, format(source.Avail), format(money.New(short, source.Currency))), true
+	}
+	destAfter, err1 := over.Limit.Add(over.Shortfall)
+	srcLimit := source.Limit
+	if !srcLimit.IsPositive() {
+		srcLimit = source.Avail
+	}
+	srcAfter, err2 := srcLimit.Sub(over.Shortfall)
+	if err1 != nil || err2 != nil {
+		return "", false
+	}
+	return t("coverAll.donorImpact",
+		over.Name, format(over.Limit), format(destAfter),
+		source.Name, format(srcLimit), format(srcAfter)), false
 }
 
 // CompletionText retains the original single-row/multiple-row notice policy,
