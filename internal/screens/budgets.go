@@ -334,6 +334,9 @@ func computeBudgetViewRaw(app *appstate.App, activeMemberID string, vw period.Wi
 	builder := newBudgetViewBuilder(input, showLastMonth)
 	budgets := budgeting.ViewBudgets(app.Budgets(), activeMemberID)
 	for _, budget := range budgets {
+		if !budget.EffectiveFrom.IsZero() && start.Format(time.DateOnly) < budget.EffectiveFrom.Format(time.DateOnly) {
+			continue
+		}
 		builder.addBudget(budgeting.EvaluateViewBudget(budget, input))
 	}
 	builder.summarize()

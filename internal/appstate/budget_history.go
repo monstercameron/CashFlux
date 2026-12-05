@@ -5,6 +5,7 @@ package appstate
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -19,7 +20,7 @@ func (a *App) budgetPreferences() (prefs.Prefs, time.Time, error) {
 	if err != nil {
 		return p, time.Time{}, fmt.Errorf("read budget preferences: %w", err)
 	}
-	if ok {
+	if ok && strings.TrimSpace(raw) != "" {
 		if err := json.Unmarshal([]byte(raw), &p); err != nil {
 			return p, time.Time{}, fmt.Errorf("read budget preferences: %w", err)
 		}

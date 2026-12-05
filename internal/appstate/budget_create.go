@@ -4,7 +4,9 @@ package appstate
 
 import (
 	"fmt"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -27,12 +29,26 @@ import (
 // newCat must be a category that does not exist yet; pass nil when the budget
 // attaches to an existing one.
 func (a *App) CreateBudgetWithCategory(newCat *domain.Category, b domain.Budget) error {
+	return a.CreateBudgetWithCategoryAt(newCat, b, a.clock())
+}
+
+// CreateBudgetWithCategoryAt creates an optional category and its new budget
+// atomically, anchoring the budget's effective start to the period containing
+// ref so adding a budget in December never alters November or October plans (#197).
+func (a *App) CreateBudgetWithCategoryAt(newCat *domain.Category, b domain.Budget, ref time.Time) error {
 	if newCat != nil {
 		if err := a.PutCategory(*newCat); err != nil {
 			return fmt.Errorf("appstate: create category %q for budget %q: %w", newCat.Name, b.Name, err)
 		}
 	}
-	if err := a.PutBudgetWithHistory(b); err != nil {
+	if b.EffectiveFrom.IsZero() && !ref.IsZero() {
+		p, anchor, err := a.budgetPreferences()
+		if err == nil {
+			start, _ := budgeting.PeriodRangeAnchored(b.Period, ref, p.WeekStartWeekday(), anchor)
+			b.EffectiveFrom = start
+		}
+	}
+	if err := a.PutBudgetAt(b, ref); err != nil {
 		if newCat != nil {
 			// Roll the category back so a failed add leaves nothing behind. A
 			// rollback that itself fails is logged, not returned: the caller must

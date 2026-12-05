@@ -229,7 +229,8 @@ func budgetAddSubmit(state ui.State[budgetform.Draft], errors ui.State[string], 
 		errors.Set(budgetLimitError(p.LimitProblem, state.Get().Currency))
 		return
 	}
-	if err := app.CreateBudgetWithCategory(p.Category, p.Budget); err != nil {
+	viewedAnchor := budgetViewAnchor(uistate.CurrentPeriod(), time.Now())
+	if err := app.CreateBudgetWithCategoryAt(p.Category, p.Budget, viewedAnchor); err != nil {
 		slog.Error("create budget with category", "error", err)
 		errors.Set(budgetErrorText(err))
 		return
@@ -575,7 +576,13 @@ func budgetAddTemplateReview(p budgetAddViewProps) ui.Node {
 	})
 	var emptyNote ui.Node = Fragment()
 	if len(p.Template.Proposals) == 0 {
-		emptyNote = P(css.Class("empty"), uistate.T("budgets.tmplNothingToAdd"))
+		msg := uistate.T("budgets.tmplNothingToAdd")
+		if len(p.Categories) == 0 {
+			msg = "This workspace has no spending categories yet. Go back and create your first budget manually (which creates its category automatically), then use 50/30/20 once you have categories."
+		} else if uistate.CurrentPrefs().MonthlyIncomeMinor <= 0 {
+			msg = "Set a monthly income in Preferences (or record an income transaction) so the 50/30/20 starter can calculate limits."
+		}
+		emptyNote = P(css.Class("empty"), msg)
 	}
 	return Form(css.Class("budget-add-shell"), Attr("data-testid", "budget-tmpl-review"), apply,
 		Div(css.Class("modal-scroll"),

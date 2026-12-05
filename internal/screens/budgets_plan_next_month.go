@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -88,6 +89,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		monthlyPlans := budgetview.WindowMonthlyPlanByBudget(props.View.Statuses, srcStart, srcEnd, rates)
 		monthlyActuals := budgetview.WindowAttributedSpendByBudget(ledger, cats, props.View.Statuses, srcStart, srcEnd, budgetNow(), rates, base)
 		var unbudgetedActual int64
+		var unbudgetedChoices []budgetview.UnbudgetedChoice
 		if app != nil {
 			var spendBudgets []domain.Budget
 			for _, s := range props.View.Statuses {
@@ -97,6 +99,17 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			}
 			if u, err := budgeting.ComputeUnbudgeted(spendBudgets, cats, ledger, srcStart, srcEnd, rates); err == nil {
 				unbudgetedActual = u.Total.Amount
+				for _, uc := range u.Categories {
+					if uc.CategoryID == "" || uc.Amount.Amount <= 0 {
+						continue
+					}
+					unbudgetedChoices = append(unbudgetedChoices, budgetview.UnbudgetedChoice{
+						CategoryID:  uc.CategoryID,
+						Name:        uc.Name,
+						ActualMinor: uc.Amount.Amount,
+						Action:      "leave",
+					})
+				}
 			}
 		}
 		var rows []budgetview.NextMonthRow
@@ -134,6 +147,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			Currency:              base,
 			CeilingMinor:          totalCurrent,
 			UnbudgetedActualMinor: unbudgetedActual,
+			Unbudgeted:            unbudgetedChoices,
 			Rows:                  rows,
 		}
 	}
@@ -208,8 +222,16 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		if app == nil || hasValidationErrors() {
 			return
 		}
-		changed := planS.Get().ApplyToBudgets(app.Budgets())
+		curPlan := planS.Get()
+		changed := curPlan.ApplyToBudgets(app.Budgets())
+		newBudgets := curPlan.NewBudgetsToCreate(id.New)
 		for _, b := range changed {
+			if err := app.PutBudget(b); err != nil {
+				uistate.PostNotice(budgetErrorText(err), true)
+				return
+			}
+		}
+		for _, b := range newBudgets {
 			if err := app.PutBudget(b); err != nil {
 				uistate.PostNotice(budgetErrorText(err), true)
 				return
@@ -217,7 +239,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		}
 		uistate.BumpDataRevision()
 		uistate.RequestPersist()
-		uistate.PostNotice(uistate.T("budgetsGlance.planNextApplied", len(changed), dest.Label()), false)
+		uistate.PostNotice(uistate.T("budgetsGlance.planNextApplied", len(changed)+len(newBudgets), dest.Label()), false)
 		closeDialog()
 	}
 
@@ -273,6 +295,19 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		})
 	})
 
+	onUnbudgetedAction := func(catID, action string) {
+		next := planS.Get().SetUnbudgetedAction(catID, action)
+		planS.Set(next)
+		draftsS.Set(formatDrafts(next))
+		syncGen.Set(syncGen.Get() + 1)
+	}
+	unbudgetedNodes := MapKeyed(plan.Unbudgeted, func(u budgetview.UnbudgetedChoice) any { return u.CategoryID }, func(u budgetview.UnbudgetedChoice) ui.Node {
+		return ui.CreateElement(planNextUnbudgetedComp, planNextUnbudgetedProps{
+			Choice: u, Base: base, OnAction: onUnbudgetedAction,
+		})
+	})
+	uncoveredMinor := plan.UncoveredActualMinor()
+
 	var summaryNode ui.Node
 	if invalid {
 		summaryNode = Div(css.Class("card", tw.FlexCol, tw.Gap1), Attr("data-testid", "plan-next-comparisons"), Attr("role", "alert"),
@@ -286,6 +321,8 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 				fmt.Sprintf("Projected %s monthly plan: %s", dest.Label(), fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
 			P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "plan-next-locked-summary"),
 				uistate.T("budgetsGlance.planNextLockedRoom", fmtMoney(money.New(sum.LockedTotal, base)), fmtMoney(money.New(sum.UnlockedRoom, base)))),
+			If(uncoveredMinor > 0, P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "plan-next-uncovered-summary"),
+				fmt.Sprintf("Still unbudgeted from last month: %s (include any below to allocate under your ceiling)", fmtMoney(money.New(uncoveredMinor, base))))),
 		)
 	}
 
@@ -321,6 +358,10 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			Div(css.Class(tw.FlexCol, tw.Gap2), Attr("data-testid", "plan-next-table"),
 				rowNodes,
 			),
+			If(len(plan.Unbudgeted) > 0, Div(css.Class(tw.FlexCol, tw.Gap2), Attr("data-testid", "plan-next-unbudgeted"),
+				P(css.Class(tw.FontSM, tw.FontMedium), "Unbudgeted last month"),
+				unbudgetedNodes,
+			)),
 		),
 		Footer: Div(css.Class(tw.Flex, tw.Gap2, tw.JustifyEnd),
 			uiw.ActionButton(uiw.ActionButtonProps{Label: uistate.T("action.cancel"), TestID: "plan-next-cancel", OnClick: closeDialog}),
@@ -380,4 +421,35 @@ func invalidExtra(bad bool) []any {
 		return nil
 	}
 	return []any{Attr("aria-invalid", "true")}
+}
+
+type planNextUnbudgetedProps struct {
+	Choice   budgetview.UnbudgetedChoice
+	Base     string
+	OnAction func(categoryID, action string)
+}
+
+func planNextUnbudgetedComp(p planNextUnbudgetedProps) ui.Node {
+	c := p.Choice
+	onInclude := ui.UseEvent(Prevent(func() { p.OnAction(c.CategoryID, "include") }))
+	onLeave := ui.UseEvent(Prevent(func() { p.OnAction(c.CategoryID, "leave") }))
+	onSkip := ui.UseEvent(Prevent(func() { p.OnAction(c.CategoryID, "skip") }))
+	btnCls := func(active bool) string {
+		if active {
+			return "btn btn-sm btn-primary"
+		}
+		return "btn btn-sm"
+	}
+	return Div(css.Class("card", tw.FlexCol, tw.Gap15), Attr("data-testid", "plan-next-unb-"+c.CategoryID),
+		Style(map[string]string{"padding": "var(--space-25) var(--space-3)"}),
+		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2),
+			Span(css.Class(tw.FontMedium), c.Name),
+			Span(css.Class(tw.FontXS, tw.TextDim), fmt.Sprintf("Last actual: %s", fmtMoney(money.New(c.ActualMinor, p.Base)))),
+		),
+		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap15),
+			Button(ClassStr(btnCls(c.Action == "include")), Type("button"), Attr("data-testid", "plan-next-unb-include-"+c.CategoryID), OnClick(onInclude), "Include in plan"),
+			Button(ClassStr(btnCls(c.Action == "" || c.Action == "leave")), Type("button"), Attr("data-testid", "plan-next-unb-leave-"+c.CategoryID), OnClick(onLeave), "Leave unbudgeted"),
+			Button(ClassStr(btnCls(c.Action == "skip")), Type("button"), Attr("data-testid", "plan-next-unb-skip-"+c.CategoryID), OnClick(onSkip), "Skip once"),
+		),
+	)
 }

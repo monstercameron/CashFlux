@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -54,7 +55,18 @@ func EmptyStateCTA(props emptyCTAProps) ui.Node {
 	nav := router.UseNavigate()
 	onClick := func() { focusByID(props.FocusID) }
 	onNav := func() { nav.Navigate(uistate.RoutePath(props.Href)) }
-	onAddTarget := func() { uistate.SetAddTarget(props.AddTarget) }
+	onAddTarget := func() {
+		if props.AddTarget == "transaction" {
+			if app := appstate.Default; app != nil && len(app.Accounts()) == 0 {
+				uistate.SetAddTarget("account")
+				uistate.PostNotice("Add an account first, then record your first transaction.", false)
+				return
+			}
+			uistate.SetQuickAdd(true)
+			return
+		}
+		uistate.SetAddTarget(props.AddTarget)
+	}
 	onImport := func() { nav.Navigate(uistate.RoutePath("/documents")) }
 
 	// No action: plain transient line ("no match" / "all done").

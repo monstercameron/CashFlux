@@ -957,6 +957,10 @@ type Budget struct {
 	// LimitHistory records base limits in force from each ISO calendar date.
 	// Missing history uses Limit; one-off adjustments remain in PeriodBoosts.
 	LimitHistory map[string]int64 `json:"limitHistory,omitempty"`
+	// EffectiveFrom records the first period start date where this budget applies.
+	// Periods strictly before EffectiveFrom exclude this budget from historical
+	// plan totals and counts (#197). Zero for legacy budgets (applies to all periods).
+	EffectiveFrom time.Time `json:"effectiveFrom,omitempty"`
 	// Methodology overrides the household-level budgeting method for this
 	// individual budget. An empty string means "inherit the global method".
 	// Valid values are the budgeting.Method* constants ("simple",

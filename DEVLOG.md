@@ -1,3 +1,10 @@
+## 2026-12-05 — Fix Plan next month unbudgeted inclusion, Budget EffectiveFrom, empty-ledger CTA, and new-workspace first budget (#196, #197, #201, #202)
+
+- `#196`: Added `UnbudgetedChoice` / `SetUnbudgetedAction` / `NewBudgetsToCreate` to `budgetview.NextMonthPlan` and rendered last month's unbudgeted categories inside `budgets_plan_next_month.go` with Include / Leave unbudgeted / Skip once controls and an uncovered-outlays summary.
+- `#197`: Added `Budget.EffectiveFrom` and `App.CreateBudgetWithCategoryAt` anchored to the viewed period start, guarding `BudgetBaseAt` and `computeBudgetViewRaw` so creating a December budget never inflates November or October plans.
+- `#201`: Wired `EmptyStateCTA` for `AddTarget == "transaction"` to open QuickAdd directly (or Add account with a helpful notice when 0 accounts exist).
+- `#202`: Guarded empty `cashflux:prefs` KV values in `budgetPreferences` so new workspaces save their first budget cleanly, and distinguished 0-category / 0-income workspaces in the 50/30/20 starter review.
+
 ## 2026-12-05 — Fix CSV debit/credit direction column, bank header aliases, and preflight row preview (#194, #195)
 
 - `#194`: Updated `internal/store/csv.go` (`classifyCSVDirection`) to honor explicit `type`/`direction`/`dr/cr` Debit/Credit columns on unsigned amounts and surface unrecognized direction values as row errors rather than silently importing them as income.

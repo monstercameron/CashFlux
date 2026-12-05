@@ -38,15 +38,28 @@ func ParsePlannerAmount(raw string, decimals int) (int64, string) {
 // basis in Currency so mixed cadences (weekly/monthly/quarterly/annual) fit
 // cleanly under a single monthly ceiling.
 type NextMonthRow struct {
-	BudgetID          string
-	Name              string
-	Currency          string
-	Period            domain.Period
+	BudgetID           string
+	CategoryID         string
+	Name               string
+	Currency           string
+	Period             domain.Period
 	NativeCurrentMinor int64
-	LastActualMinor   int64
-	CurrentLimitMinor int64
-	ProposedMinor     int64
-	Locked            bool
+	LastActualMinor    int64
+	CurrentLimitMinor  int64
+	ProposedMinor      int64
+	Locked             bool
+	IsNew              bool
+}
+
+// UnbudgetedChoice tracks how the user wants to handle one unbudgeted expense
+// category from last month inside the next-month planner (#196).
+type UnbudgetedChoice struct {
+	CategoryID  string
+	Name        string
+	ActualMinor int64
+	// Action is "leave" (default, visibly uncovered), "include" (promoted to an
+	// editable row and created as a new budget on Apply), or "skip" (one-off).
+	Action string
 }
 
 // NativeProposedMinor converts the row's monthly-equivalent ProposedMinor into
@@ -85,7 +98,102 @@ type NextMonthPlan struct {
 	Currency              string
 	CeilingMinor          int64
 	UnbudgetedActualMinor int64
+	Unbudgeted            []UnbudgetedChoice
 	Rows                  []NextMonthRow
+}
+
+// UncoveredActualMinor returns last month's unbudgeted outlays that are still
+// left unbudgeted (not included in the plan and not marked skip-once) (#196).
+func (p NextMonthPlan) UncoveredActualMinor() int64 {
+	if len(p.Unbudgeted) == 0 {
+		return p.UnbudgetedActualMinor
+	}
+	var sum int64
+	for _, u := range p.Unbudgeted {
+		if u.Action == "" || u.Action == "leave" {
+			sum += u.ActualMinor
+		}
+	}
+	return sum
+}
+
+// SetUnbudgetedAction updates an unbudgeted category's disposition ("include",
+// "leave", or "skip"), promoting it into or removing it from Rows while keeping
+// UnbudgetedActualMinor free of double-counting (#196).
+func (p NextMonthPlan) SetUnbudgetedAction(categoryID, action string) NextMonthPlan {
+	if action != "include" && action != "leave" && action != "skip" {
+		action = "leave"
+	}
+	unb := append([]UnbudgetedChoice(nil), p.Unbudgeted...)
+	rows := append([]NextMonthRow(nil), p.Rows...)
+	newRowID := "new:" + categoryID
+	for i := range unb {
+		if unb[i].CategoryID != categoryID {
+			continue
+		}
+		wasIncluded := unb[i].Action == "include"
+		unb[i].Action = action
+		if action == "include" && !wasIncluded {
+			rows = append(rows, NextMonthRow{
+				BudgetID:        newRowID,
+				CategoryID:      unb[i].CategoryID,
+				Name:            unb[i].Name,
+				Currency:        p.Currency,
+				Period:          domain.PeriodMonthly,
+				LastActualMinor: unb[i].ActualMinor,
+				ProposedMinor:   unb[i].ActualMinor,
+				IsNew:           true,
+			})
+			p.UnbudgetedActualMinor -= unb[i].ActualMinor
+			if p.UnbudgetedActualMinor < 0 {
+				p.UnbudgetedActualMinor = 0
+			}
+		} else if action != "include" && wasIncluded {
+			filtered := rows[:0]
+			for _, r := range rows {
+				if r.BudgetID != newRowID {
+					filtered = append(filtered, r)
+				}
+			}
+			rows = filtered
+			p.UnbudgetedActualMinor += unb[i].ActualMinor
+		}
+		break
+	}
+	p.Unbudgeted = unb
+	p.Rows = rows
+	return p
+}
+
+// NewBudgetsToCreate builds new monthly domain.Budget records for every
+// unbudgeted category the user chose to include in the destination month (#196),
+// anchored with EffectiveFrom = DestMonth so historical months stay unchanged (#197).
+func (p NextMonthPlan) NewBudgetsToCreate(idFn func() string) []domain.Budget {
+	destMonth := time.Date(p.DestMonth.Year(), p.DestMonth.Month(), 1, 0, 0, 0, 0, time.UTC)
+	monthKey := destMonth.Format("2006-01-02")
+	var out []domain.Budget
+	for _, r := range p.Rows {
+		if !r.IsNew || r.CategoryID == "" || r.ProposedMinor <= 0 {
+			continue
+		}
+		ccy := r.Currency
+		if ccy == "" {
+			ccy = p.Currency
+		}
+		out = append(out, domain.Budget{
+			ID:            idFn(),
+			Name:          r.Name,
+			Scope:         domain.ScopeShared,
+			OwnerID:       domain.GroupOwnerID,
+			CategoryID:    r.CategoryID,
+			Period:        domain.PeriodMonthly,
+			Limit:         money.New(r.ProposedMinor, ccy),
+			LimitHistory:  map[string]int64{monthKey: r.ProposedMinor},
+			EffectiveFrom: destMonth,
+			RolloverStart: destMonth,
+		})
+	}
+	return out
 }
 
 // NextMonthSummary reports the two independent comparisons required by #118/#168:

@@ -24,6 +24,9 @@ var ErrRolloverHistoryTooLong = errors.New("rollover history exceeds 2400 period
 // history the standing limit is used. Invalid history fails
 // visibly rather than silently picking a different base.
 func BudgetBaseAt(b domain.Budget, start time.Time) (money.Money, error) {
+	if !b.EffectiveFrom.IsZero() && start.Format(time.DateOnly) < b.EffectiveFrom.Format(time.DateOnly) {
+		return money.Zero(b.Limit.Currency), nil
+	}
 	amount := b.Limit.Amount
 	latest := ""
 	earliest := ""
