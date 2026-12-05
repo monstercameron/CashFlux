@@ -165,23 +165,30 @@ func txnCalCalendar(props txnCalCalendarProps) ui.Node {
 	}))
 	var allDatesPager ui.Node = Fragment()
 	if props.Month.AllDates && (!props.Month.PrevMonth.IsZero() || !props.Month.NextMonth.IsZero()) {
-		prevLabel := ""
+		prevText := "← " + uistate.T("transactions.calEarliestMatch")
+		prevAria := uistate.T("transactions.calNoPrevMatchMonth")
 		if !props.Month.PrevMonth.IsZero() {
-			prevLabel = calendarMonthYear(props.Month.PrevMonth)
+			lbl := calendarMonthYear(props.Month.PrevMonth)
+			prevText = "← " + lbl
+			prevAria = uistate.T("transactions.calPrevMatchMonth", lbl)
 		}
-		nextLabel := ""
+		nextText := uistate.T("transactions.calLatestMatch") + " →"
+		nextAria := uistate.T("transactions.calNoNextMatchMonth")
 		if !props.Month.NextMonth.IsZero() {
-			nextLabel = calendarMonthYear(props.Month.NextMonth)
+			lbl := calendarMonthYear(props.Month.NextMonth)
+			nextText = lbl + " →"
+			nextAria = uistate.T("transactions.calNextMatchMonth", lbl)
 		}
 		allDatesPager = Div(css.Class("txn-cal-match-pager", tw.Flex, tw.ItemsCenter, tw.Gap2), Attr("data-testid", "txn-cal-match-pager"),
+			Span(css.Class("text-dim", tw.TextXs), uistate.T("transactions.calMatchPagerHint")),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "txn-cal-prev-match"),
 				Disabled(props.Month.PrevMonth.IsZero()),
-				Attr("aria-label", uistate.T("transactions.calPrevMatchMonth", prevLabel)),
-				OnClick(onPrevMatch), "← "+prevLabel),
+				Attr("aria-label", prevAria),
+				OnClick(onPrevMatch), prevText),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "txn-cal-next-match"),
 				Disabled(props.Month.NextMonth.IsZero()),
-				Attr("aria-label", uistate.T("transactions.calNextMatchMonth", nextLabel)),
-				OnClick(onNextMatch), nextLabel+" →"),
+				Attr("aria-label", nextAria),
+				OnClick(onNextMatch), nextText),
 		)
 	}
 	var matchStatus ui.Node = Fragment()

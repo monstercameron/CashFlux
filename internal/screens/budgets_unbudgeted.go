@@ -83,7 +83,8 @@ func unbudgetedStrip(props unbudgetedStripProps) ui.Node {
 		cats := app.Categories()
 		budgets := app.Budgets()
 		ledgerTxns := budgetLedgerForApp(app)
-		computed, err := budgeting.ComputeUnbudgeted(budgets, cats, ledgerTxns, ms, me, rates)
+		cutoffEnd := budgeting.UnbudgetedCutoffEnd(ms, me, now)
+		computed, err := budgeting.ComputeUnbudgeted(budgets, cats, ledgerTxns, ms, cutoffEnd, rates)
 		if err != nil {
 			return unbudgetedStripData{Err: err}
 		}

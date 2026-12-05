@@ -213,9 +213,10 @@ func dataTable(props DataTableProps) ui.Node {
 		tableArgs = append(tableArgs, Attr("aria-busy", "true"))
 	}
 	// The scroll anchor rides on the <table> element so the pager can scroll it back
-	// to the top of its container on page nav (see dtPager). Empty AnchorID = no anchor.
+	// to the top of its container on page nav (see dtPager) and the skip-to-transactions
+	// link can move keyboard focus straight to the ledger table (#231). Empty AnchorID = no anchor.
 	if props.AnchorID != "" {
-		tableArgs = append(tableArgs, Attr("id", props.AnchorID))
+		tableArgs = append(tableArgs, Attr("id", props.AnchorID), Attr("tabindex", "-1"))
 	}
 	table := Table(tableArgs...)
 	if props.OnPage == nil {

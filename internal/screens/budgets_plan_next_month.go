@@ -97,10 +97,21 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 					spendBudgets = append(spendBudgets, s.Budget)
 				}
 			}
-			if u, err := budgeting.ComputeUnbudgeted(spendBudgets, cats, ledger, srcStart, srcEnd, rates); err == nil {
+			unbEnd := budgeting.UnbudgetedCutoffEnd(srcStart, srcEnd, budgetNow())
+			if u, err := budgeting.ComputeUnbudgeted(spendBudgets, cats, ledger, srcStart, unbEnd, rates); err == nil {
 				unbudgetedActual = u.Total.Amount
 				for _, uc := range u.Categories {
-					if uc.CategoryID == "" || uc.Amount.Amount <= 0 {
+					if uc.Amount.Amount <= 0 {
+						continue
+					}
+					if uc.CategoryID == "" {
+						unbudgetedChoices = append(unbudgetedChoices, budgetview.UnbudgetedChoice{
+							CategoryID:    "__uncategorized__",
+							Name:          uistate.T("transactions.uncategorized"),
+							ActualMinor:   uc.Amount.Amount,
+							Uncategorized: true,
+							Action:        "leave",
+						})
 						continue
 					}
 					unbudgetedChoices = append(unbudgetedChoices, budgetview.UnbudgetedChoice{
@@ -446,7 +457,7 @@ func planNextUnbudgetedComp(p planNextUnbudgetedProps) ui.Node {
 			Span(css.Class(tw.FontXS, tw.TextDim), fmt.Sprintf("Last actual: %s", fmtMoney(money.New(c.ActualMinor, p.Base)))),
 		),
 		Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap15),
-			Button(ClassStr(btnCls(c.Action == "include")), Type("button"), Attr("data-testid", "plan-next-unb-include-"+c.CategoryID), OnClick(onInclude), "Include in plan"),
+			If(!c.Uncategorized, Button(ClassStr(btnCls(c.Action == "include")), Type("button"), Attr("data-testid", "plan-next-unb-include-"+c.CategoryID), OnClick(onInclude), "Include in plan")),
 			Button(ClassStr(btnCls(c.Action == "" || c.Action == "leave")), Type("button"), Attr("data-testid", "plan-next-unb-leave-"+c.CategoryID), OnClick(onLeave), "Leave unbudgeted"),
 			Button(ClassStr(btnCls(c.Action == "skip")), Type("button"), Attr("data-testid", "plan-next-unb-skip-"+c.CategoryID), OnClick(onSkip), "Skip once"),
 		),

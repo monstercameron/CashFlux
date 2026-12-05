@@ -52,11 +52,13 @@ type NextMonthRow struct {
 }
 
 // UnbudgetedChoice tracks how the user wants to handle one unbudgeted expense
-// category from last month inside the next-month planner (#196).
+// category (or uncategorized spend, #229) from last month inside the next-month
+// planner (#196).
 type UnbudgetedChoice struct {
-	CategoryID  string
-	Name        string
-	ActualMinor int64
+	CategoryID    string
+	Name          string
+	ActualMinor   int64
+	Uncategorized bool
 	// Action is "leave" (default, visibly uncovered), "include" (promoted to an
 	// editable row and created as a new budget on Apply), or "skip" (one-off).
 	Action string
@@ -130,6 +132,9 @@ func (p NextMonthPlan) SetUnbudgetedAction(categoryID, action string) NextMonthP
 	for i := range unb {
 		if unb[i].CategoryID != categoryID {
 			continue
+		}
+		if unb[i].Uncategorized && action == "include" {
+			action = "leave"
 		}
 		wasIncluded := unb[i].Action == "include"
 		unb[i].Action = action

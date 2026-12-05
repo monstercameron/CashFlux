@@ -1,3 +1,10 @@
+## 2026-12-05 — Fix ledger skip-link focus, Tools dialog focus return, calendar match labels, and unbudgeted cutoff/uncategorized (#227-#231)
+
+- `#231`: Added `tabindex="-1"` to `DataTable`'s `AnchorID` (`internal/ui/datatable.go`) so `Skip to transactions` focuses `table#txn-ledger-anchor` in Ledger view just as it focuses `div#txn-ledger-anchor` in Calendar view.
+- `#227`: Updated `flipPanelRestoreTarget` and `restoreFlipPanelFocus` (`internal/ui/flippanel.go`) to treat `BODY`/`HTML` openers as unusable (falling through to the surviving menu trigger) and re-verify focus on the next animation frame after overlay/inert teardown settles.
+- `#228`: Added `calNoPrevMatchMonth` / `calNoNextMatchMonth` / `calEarliestMatch` / `calLatestMatch` / `calMatchPagerHint` labels in `transactions_calendar.go` and `en_tq3.go` so boundary match arrows never announce empty parentheses.
+- `#229` & `#230`: Added `budgeting.UnbudgetedCutoffEnd` (`unbudgeted.go`) to clamp current-month unbudgeted calculations through today across both `budgets_unbudgeted.go` and `budgets_plan_next_month.go`, and included uncategorized spending (`Uncategorized: true`) in `NextMonthPlan.Unbudgeted` so planner totals reconcile penny-for-penny with the source month.
+
 ## 2026-12-05 — Fix income-only category chart, skip-to-transactions focus, duplicate survivor summary, and snooze undo (#216, #217, #219, #220)
 
 - `#216`: Hid `txnCategoryBreakdown` in `txn_countline.go` whenever `filter.Flow == "in"` so an income-only ledger no longer shows household expense categories directly underneath `$0 spent`.

@@ -374,53 +374,77 @@ func useFlipPanelInitialFocus(surfaceID string) {
 // focus still does not land, it goes to the page's <main> (the element with id "main"), so
 // keyboard users resume on the page and not on the document body.
 func restoreFlipPanelFocus(opener interop.Value) {
-	target := flipPanelRestoreTarget(opener)
-	domValue(target, "focus")
-	if active := domDocument().Get("activeElement"); active.Truthy() && domValue(active, "isSameNode", target).Bool() {
-		return
+	apply := func() bool {
+		target := flipPanelRestoreTarget(opener)
+		if target.Truthy() {
+			domValue(target, "focus")
+			if active := domDocument().Get("activeElement"); active.Truthy() && domValue(active, "isSameNode", target).Bool() {
+				return true
+			}
+		}
+		if landmark := domNode("main"); landmark.Truthy() {
+			domValue(landmark, "setAttribute", "tabindex", "-1")
+			domValue(landmark, "focus")
+			if active := domDocument().Get("activeElement"); active.Truthy() && domValue(active, "isSameNode", landmark).Bool() {
+				return true
+			}
+		}
+		return false
 	}
-	if landmark := domNode("main"); landmark.Truthy() {
-		domValue(landmark, "setAttribute", "tabindex", "-1")
-		domValue(landmark, "focus")
+	apply()
+	// Re-verify after the overlay portal and inert cleanup settle on the next
+	// animation frame so focus never falls back onto document.body (#227).
+	nextFrame(func(float64) {
+		active := domDocument().Get("activeElement")
+		if !active.Truthy() || isDocumentFallbackElement(active) {
+			apply()
+		}
+	})
+}
+
+func isDocumentFallbackElement(el interop.Value) bool {
+	if !el.Truthy() {
+		return true
 	}
+	tag := strings.ToUpper(el.Get("tagName").String())
+	return tag == "BODY" || tag == "HTML"
 }
 
 // flipPanelRestoreTarget returns the opener while it is still in the page. Otherwise it returns
 // the current element with the same id or data-testid, or the opener itself if there is none.
 func flipPanelRestoreTarget(opener interop.Value) interop.Value {
-	if !opener.Truthy() {
-		return opener
-	}
-	connected := opener.Get("isConnected")
-	if !connected.Present() || connected.Bool() {
-		return opener
-	}
-	if id := opener.Get("id").String(); id != "" {
-		if match := domNode(id); match.Truthy() {
-			return match
+	if opener.Truthy() && !isDocumentFallbackElement(opener) {
+		connected := opener.Get("isConnected")
+		if !connected.Present() || connected.Bool() {
+			return opener
 		}
-	}
-	if testID := domValue(opener, "getAttribute", "data-testid").String(); testID != "" {
-		matches := domValue(domDocument(), "querySelectorAll", "[data-testid]")
-		for i := range matches.Get("length").Int() {
-			match := domValue(matches, "item", i)
-			if domValue(match, "getAttribute", "data-testid").String() == testID {
+		if id := opener.Get("id").String(); id != "" {
+			if match := domNode(id); match.Truthy() {
+				return match
+			}
+		}
+		if testID := domValue(opener, "getAttribute", "data-testid").String(); testID != "" {
+			matches := domValue(domDocument(), "querySelectorAll", "[data-testid]")
+			for i := range matches.Get("length").Int() {
+				match := domValue(matches, "item", i)
+				if domValue(match, "getAttribute", "data-testid").String() == testID {
+					return match
+				}
+			}
+		}
+		if ret := domValue(opener, "getAttribute", "data-return-focus").String(); ret != "" {
+			if match := domNode(ret); match.Truthy() {
+				return match
+			}
+			if match := domValue(domDocument(), "querySelector", `[data-testid="`+ret+`"]`); match.Truthy() {
 				return match
 			}
 		}
 	}
 	// When a dialog was opened from a transient menu item (e.g. Budgets → Tools
-	// menu, #149), the menu closes and removes the item before the dialog shuts.
-	// Return focus to an explicit data-return-focus target or the surviving menu
-	// trigger so keyboard focus never drops onto document.body.
-	if ret := domValue(opener, "getAttribute", "data-return-focus").String(); ret != "" {
-		if match := domNode(ret); match.Truthy() {
-			return match
-		}
-		if match := domValue(domDocument(), "querySelector", `[data-testid="`+ret+`"]`); match.Truthy() {
-			return match
-		}
-	}
+	// menu, #149, #227), the menu closes and removes the item before the dialog
+	// mounts or shuts. Return focus to the surviving menu trigger so keyboard
+	// focus never drops onto document.body.
 	if trigger := domValue(domDocument(), "querySelector", `main button[aria-haspopup="menu"], button[aria-haspopup="menu"]`); trigger.Truthy() {
 		return trigger
 	}

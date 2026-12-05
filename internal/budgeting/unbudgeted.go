@@ -30,6 +30,21 @@ type Unbudgeted struct {
 	Categories []UnbudgetedCategory
 }
 
+// UnbudgetedCutoffEnd clamps the end of an unbudgeted window to the start of
+// the calendar day after now when now falls inside [start, end), so future-dated
+// transactions in the current month are not counted as already-spent unbudgeted
+// outlays (#230). Past and future months return end unchanged.
+func UnbudgetedCutoffEnd(start, end, now time.Time) time.Time {
+	if now.IsZero() || now.Before(start) || !now.Before(end) {
+		return end
+	}
+	cutoff := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, start.Location())
+	if cutoff.After(end) {
+		return end
+	}
+	return cutoff
+}
+
 // CoveredCategories returns the set of category ids covered by ANY budget's tracked tree —
 // each budget's tracked categories plus their descendants (categorytree.DescendantsOfAll).
 // It is the union used to decide what counts as "unbudgeted", and reusing the descendants
