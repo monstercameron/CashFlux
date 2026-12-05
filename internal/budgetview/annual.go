@@ -253,6 +253,7 @@ type AnnualSummary struct {
 	RemainingTotal money.Money
 	UsedPct        int
 	OverCellCount  int
+	OverMonthCount int
 	OverRowCount   int
 	RowCount       int
 	OverPlan       bool
@@ -276,6 +277,7 @@ func SummarizeAnnual(grid budgeting.AnnualGrid, fromMonth int) AnnualSummary {
 	if grid.GrandPlan.Amount > 0 && grid.GrandActual.Amount > 0 {
 		out.UsedPct = int((grid.GrandActual.Amount*100 + grid.GrandPlan.Amount/2) / grid.GrandPlan.Amount)
 	}
+	var overMonths [12]bool
 	for _, r := range grid.Rows {
 		if r.Error != nil || r.Saving {
 			continue
@@ -288,11 +290,17 @@ func SummarizeAnnual(grid budgeting.AnnualGrid, fromMonth int) AnnualSummary {
 			}
 			if r.Cells[m].Over {
 				out.OverCellCount++
+				overMonths[m] = true
 				rowOver = true
 			}
 		}
 		if rowOver {
 			out.OverRowCount++
+		}
+	}
+	for _, hit := range overMonths {
+		if hit {
+			out.OverMonthCount++
 		}
 	}
 	return out

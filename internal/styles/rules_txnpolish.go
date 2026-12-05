@@ -669,6 +669,34 @@ func registerTxnPolish() {
 		borderColor("color-mix(in srgb, var(--accent) 40%, var(--border))"),
 		color("var(--text)"),
 	)
+	// Keep Calendar weekly & daily dollar amounts readable without ellipses at 1280-1440px (issue 260).
+	rule(".bento-ledger .txn-cal-week-total",
+		minHeight("8rem"),
+		height("auto"),
+		overflow("visible"),
+	)
+	rule(".bento-ledger .txn-cal-week-spent, .bento-ledger .txn-cal-week-income, .bento-ledger .txn-cal-week-moved, .bento-ledger .txn-cal-moved",
+		fontSize("var(--font-size-xs)"),
+		lineHeight("1.3"),
+		whiteSpace("normal"),
+		overflow("visible"),
+		textOverflow("clip"),
+		overflowWrap("anywhere"),
+	)
+	// Guarantee minimum clickable width for transaction descriptions when badges like
+	// "Higher than usual" compete for horizontal space (issue 261).
+	rule(".bento-ledger .txn-desc-mainline",
+		flexWrap("wrap"),
+		rowGap("var(--space-1)"),
+	)
+	rule(".bento-ledger .txn-desc-stack",
+		flex("1 1 120px"),
+		minWidth("120px"),
+	)
+	rule(".bento-ledger .txn-desc-status",
+		flexWrap("wrap"),
+		maxWidth("100%"),
+	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".txn-hero, .txn-kpi-card, .bento-ledger .txn-table tbody tr",
 		transition("none"),
 	)

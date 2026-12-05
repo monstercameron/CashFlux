@@ -255,8 +255,22 @@ func TestSummarizeAnnual(t *testing.T) {
 			Rows:        []budgeting.AnnualGridRow{r1, r2, rErr},
 		}
 		got := SummarizeAnnual(grid, 10)
-		if got.UsedPct != 75 || got.RemainingTotal.Amount != 25000 || got.OverPlan || got.RowCount != 2 || got.OverCellCount != 3 || got.OverRowCount != 2 {
+		if got.UsedPct != 75 || got.RemainingTotal.Amount != 25000 || got.OverPlan || got.RowCount != 2 || got.OverCellCount != 3 || got.OverMonthCount != 3 || got.OverRowCount != 2 {
 			t.Fatalf("got=%+v", got)
+		}
+	})
+	t.Run("distinct over-budget months (#258)", func(t *testing.T) {
+		r1 := budgeting.AnnualGridRow{BudgetID: "a"}
+		r1.Cells[2].Over = true
+		r2 := budgeting.AnnualGridRow{BudgetID: "b"}
+		r2.Cells[2].Over = true
+		grid := budgeting.AnnualGrid{
+			Currency: "USD",
+			Rows:     []budgeting.AnnualGridRow{r1, r2},
+		}
+		got := SummarizeAnnual(grid, 12)
+		if got.OverCellCount != 2 || got.OverMonthCount != 1 || got.OverRowCount != 2 {
+			t.Fatalf("got=%+v, want OverCellCount=2 OverMonthCount=1 OverRowCount=2", got)
 		}
 	})
 	t.Run("over annual plan", func(t *testing.T) {

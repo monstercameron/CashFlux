@@ -139,6 +139,8 @@ func budgetGlanceRow(props budgetGlanceRowProps) ui.Node {
 			Span(css.Class("budget-glance-spent"), row.SpentText),
 			Span(css.Class("budget-glance-sep"), "/"),
 			Span(css.Class("budget-glance-limit"), row.LimitText),
+			If(budgetCadenceSuffix(props.Status.Budget.Period) != "",
+				Span(css.Class("budget-cadence"), budgetCadenceSuffix(props.Status.Budget.Period))),
 		),
 		Div(css.Class("budget-glance-bar-cell"), Attr("role", "cell"),
 			Div(css.Class("budget-glance-track"),

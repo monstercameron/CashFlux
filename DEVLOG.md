@@ -1,3 +1,10 @@
+## 2026-12-05 — Fix Explain overage sheet width, Year planner overrun label, Adherence cadence, Calendar wrapping, and description min-width (#257-#261)
+
+- `#257`: Widened `.cf-overlay__surface--sheet:has([data-testid="budget-overage-explain-panel"])` to `min(520px, 94vw) !important` and kept `[data-testid="budget-overage-explain-panel"]` at `width: 100%; box-sizing: border-box` (`rules_budgetpolish.go`) so the outer sheet and inner content align inside the viewport.
+- `#258`: Added `OverMonthCount` to `budgetview.AnnualSummary` (`annual.go`), renamed `budgetsGlance.annKpiOver` to `Category overruns` (`en_budgets_glance.go`), and updated `annualGridSummaryKPIs` (`budgets_annualgrid.go`) to display `across N months (M budgets)`.
+- `#259`: Appended `budgetCadenceSuffix(props.Status.Budget.Period)` beside the limit in Adherence view (`budgets_glance.go`) so quarterly/yearly/weekly rows stay distinguishable.
+- `#260` & `#261`: Added `.bento-ledger .txn-cal-week-total` wrapping rules so weekly/daily currency totals never truncate with ellipses, and added `flex-wrap: wrap` + `flex: 1 1 120px; min-width: 120px` on `.txn-desc-mainline`/`.txn-desc-stack` (`rules_txnpolish.go`) so `"Higher than usual"` badges wrap below instead of crushing the description edit button to 0px.
+
 ## 2026-12-05 — Prepare v1.19.160 release
 
 - Bumped `internal/version/version.go` to `1.19.160` and tagged `v1.19.160` to deploy the Transactions `Hide adjustments` / `Hide transfers` checkboxes and `txnfilter` hot-path optimizations to `https://budget.earlcameron.com`.

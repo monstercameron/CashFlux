@@ -105,7 +105,7 @@ var budgetsGlanceKeys = Catalog{
 	"budgetsGlance.annKpiPlanMany":    "across %d budgets",
 	"budgetsGlance.annKpiSpent":       "Spent so far",
 	"budgetsGlance.annKpiSpentSub":    "%d%% of annual plan",
-	"budgetsGlance.annKpiOver":        "Over-budget months",
+	"budgetsGlance.annKpiOver":        "Category overruns",
 	"budgetsGlance.annKpiOverNone":    "Every month within plan",
 	"budgetsGlance.annKpiOverSubOne":  "in 1 budget so far",
 	"budgetsGlance.annKpiOverSubMany": "across %d budgets so far",

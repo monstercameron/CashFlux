@@ -157,11 +157,15 @@ func annualGridSummaryKPIs(year int, s budgetview.AnnualSummary) ui.Node {
 	overSub := uistate.T("budgetsGlance.annKpiOverNone")
 	if s.OverCellCount > 0 {
 		overTone = "is-down"
-		if s.OverRowCount == 1 {
-			overSub = uistate.T("budgetsGlance.annKpiOverSubOne")
-		} else {
-			overSub = uistate.T("budgetsGlance.annKpiOverSubMany", s.OverRowCount)
+		monthWord := "months"
+		if s.OverMonthCount == 1 {
+			monthWord = "month"
 		}
+		budgetWord := "budgets"
+		if s.OverRowCount == 1 {
+			budgetWord = "budget"
+		}
+		overSub = "across " + strconv.Itoa(s.OverMonthCount) + " " + monthWord + " (" + strconv.Itoa(s.OverRowCount) + " " + budgetWord + ")"
 	}
 	return Div(css.Class("bag-kpis"), Attr("data-testid", "budget-annualgrid-kpis"),
 		Div(css.Class("bag-kpi"),

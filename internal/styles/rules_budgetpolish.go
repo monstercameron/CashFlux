@@ -1919,9 +1919,17 @@ func registerBudgetsPolish() {
 		marginLeft("auto"),
 	)
 
-	// Explain overage comparison drawer (issue 244).
+	// Explain overage comparison drawer (issues 244 & 257): size the outer sheet
+	// and inner panel identically so the right-aligned amount column and Close
+	// button stay strictly inside the desktop viewport.
+	rule(".cf-overlay__surface--sheet:has([data-testid=\"budget-overage-explain-panel\"])",
+		width("min(520px, 94vw) !important"),
+		maxWidth("94vw !important"),
+	)
 	rule("[data-testid=\"budget-overage-explain-panel\"]",
-		width("min(520px, 94vw)"),
+		width("100%"),
+		maxWidth("100%"),
+		boxSizing("border-box"),
 	)
 	rule(".overage-body",
 		display("flex"),
