@@ -281,9 +281,16 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 		uistate.BumpDataRevision()
 		openAtom.Set(false)
 	}))
+	pinnedID := findPinnedSavedViewPlacement(props.App, v.ID)
+	isPinned := pinnedID != ""
 	pin := ui.UseEvent(Prevent(func() {
-		pinSavedView(props.App, v, layoutAtom)
-		uistate.PostNotice(uistate.T("savedViews.pinned", v.Name), false)
+		if existing := findPinnedSavedViewPlacement(props.App, v.ID); existing != "" {
+			unpinSavedView(props.App, existing, layoutAtom)
+			uistate.PostNotice("Unpinned "+v.Name+" from dashboard.", false)
+		} else {
+			pinSavedView(props.App, v, layoutAtom)
+			uistate.PostNotice(uistate.T("savedViews.pinned", v.Name), false)
+		}
 		openAtom.Set(false)
 	}))
 	del := ui.UseEvent(Prevent(func() {
@@ -379,8 +386,25 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 				Span(css.Class("saved-view-name"), Text(v.Name)),
 				Span(css.Class("saved-view-summary t-caption"), Text(summary)), excludedNote, unconverted),
 			Div(css.Class("saved-view-actions"),
-				Button(css.Class("btn btn-icon"), Type("button"), Attr("data-testid", "saved-view-pin"),
-					Attr("aria-label", uistate.T("savedViews.pin")), Title(uistate.T("savedViews.pin")),
+				Button(ClassStr(func() string {
+					if isPinned {
+						return "btn btn-icon is-active"
+					}
+					return "btn btn-icon"
+				}()), Type("button"), Attr("data-testid", "saved-view-pin"),
+					Attr("aria-pressed", ariaBool(isPinned)),
+					Attr("aria-label", func() string {
+						if isPinned {
+							return "Unpin from dashboard"
+						}
+						return uistate.T("savedViews.pin")
+					}()),
+					Title(func() string {
+						if isPinned {
+							return "Unpin from dashboard"
+						}
+						return uistate.T("savedViews.pin")
+					}()),
 					OnClick(pin), uiw.Icon(icon.Dashboard, css.Class(tw.W4, tw.H4))),
 				Button(css.Class("btn btn-icon"), Type("button"), Attr("data-testid", "saved-view-alert-toggle"),
 					Attr("aria-label", alertLabel), Title(alertLabel),
@@ -466,7 +490,50 @@ func savedViewAlertForm(props savedViewAlertFormProps) ui.Node {
 // pinSavedView takes the bento layout atom (resolved by the caller during render —
 // UseLayoutItems is a hook and must never be called inside an event handler) and
 // only reads/sets it here, so pinning stays a safe guarded update from a callback.
+// findPinnedSavedViewPlacement returns the dashboard placement ID for saved
+// view viewID, or "" when it is not currently pinned (#270).
+func findPinnedSavedViewPlacement(app *appstate.App, viewID string) string {
+	if app == nil || viewID == "" {
+		return ""
+	}
+	for _, pl := range app.Placements("dashboard") {
+		if pl.Spec.NativeID == savedViewNativeID && pl.Spec.Settings[savedViewSettingsKey] == viewID {
+			return pl.ID
+		}
+	}
+	return ""
+}
+
+// unpinSavedView removes a pinned saved-view card from the dashboard (#270).
+func unpinSavedView(app *appstate.App, placementID string, layoutAtom state.Atom[[]dashlayout.Item]) {
+	if app == nil || placementID == "" {
+		return
+	}
+	existing := app.Placements("dashboard")
+	kept := make([]domain.Placement, 0, len(existing))
+	for _, pl := range existing {
+		if pl.ID != placementID {
+			kept = append(kept, pl)
+		}
+	}
+	_, _ = app.PutPlacementsIfChanged("dashboard", kept)
+	cur := layoutAtom.Get()
+	next := make([]dashlayout.Item, 0, len(cur))
+	for _, it := range cur {
+		if it.ID != placementID {
+			next = append(next, it)
+		}
+	}
+	layoutAtom.Set(next)
+	uistate.PersistItems(next)
+	uistate.BumpDataRevision()
+	uistate.RequestPersist()
+}
+
 func pinSavedView(app *appstate.App, v savedtxnview.SavedTxnView, layoutAtom state.Atom[[]dashlayout.Item]) {
+	if findPinnedSavedViewPlacement(app, v.ID) != "" {
+		return
+	}
 	wid := userSpecPrefix + id.New()
 	spec := domain.WidgetSpec{
 		SchemaVersion: domain.WidgetSpecVersion,

@@ -32,6 +32,23 @@ func Of(recs []domain.Recurring) []domain.Recurring {
 	return out
 }
 
+// FilterByQuery returns the services whose label or provider matches query
+// (case-insensitive substring), preserving order (#263). An empty or whitespace
+// query returns recs unchanged.
+func FilterByQuery(recs []domain.Recurring, query string) []domain.Recurring {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return recs
+	}
+	var out []domain.Recurring
+	for _, r := range recs {
+		if strings.Contains(strings.ToLower(r.Label), q) || strings.Contains(strings.ToLower(r.Provider), q) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // MonthlyTotal returns the monthly cost of the active services, as positive base-currency minor
 // units. Paused services are skipped, as scheduling skips them. A service in a currency with no
 // exchange rate to base makes the whole total an error.

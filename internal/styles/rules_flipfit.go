@@ -52,4 +52,9 @@ func registerFlipFit() {
 	rule(".flip-inner.flipped:not(.flip-no-entrance)",
 		animation("cf-flip-card-in var(--motion-narrative) var(--ease-standard) both"),
 	)
+	// Respect prefers-reduced-motion: skip the 180-degree flip and backdrop
+	// fade so dialogs appear immediately without unnecessary motion (#265).
+	ruleMedia("(prefers-reduced-motion: reduce)", ".flip-backdrop.show:not(.flip-no-entrance), .flip-inner.flipped:not(.flip-no-entrance)",
+		animation("none"),
+	)
 }

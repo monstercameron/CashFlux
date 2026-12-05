@@ -7,6 +7,7 @@ package screens
 import (
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgetview/recurring"
@@ -81,15 +82,37 @@ func utilityCharges(utilities []domain.Account, recs []domain.Recurring) map[str
 	return out
 }
 
+// filterUtilityAccounts narrows utility accounts by the active search query (#263).
+func filterUtilityAccounts(utilities []domain.Account, query string) []domain.Account {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return utilities
+	}
+	var out []domain.Account
+	for _, a := range utilities {
+		if strings.Contains(strings.ToLower(a.Name), q) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // servicesBody lists the household's services and utility accounts under their monthly total. A
 // utility account's charges count in that total. It is the body of the Accounts list while the
-// Services filter is on.
-func servicesBody(app *appstate.App, list []domain.Recurring, utilities []domain.Account, charges map[string][]domain.Recurring, base string, rates currency.Rates) ui.Node {
+// Services filter is on. When a search query is active, both the rows and the monthly total are
+// narrowed to the matching services (#263).
+func servicesBody(app *appstate.App, list []domain.Recurring, utilities []domain.Account, charges map[string][]domain.Recurring, search string, base string, rates currency.Rates) ui.Node {
 	if len(list) == 0 && len(utilities) == 0 {
 		return uiw.Callout(uiw.CalloutProps{TestID: "acct-services-none", Body: Span(uistate.T("accounts.servicesNone"))})
 	}
-	all := append([]domain.Recurring(nil), list...)
-	for _, a := range utilities {
+	query := strings.TrimSpace(search)
+	shownServices := services.FilterByQuery(list, query)
+	shownUtilities := filterUtilityAccounts(utilities, query)
+	if len(shownServices) == 0 && len(shownUtilities) == 0 && query != "" {
+		return acctEmptyCallout("acct-services-nomatch", uistate.T("accounts.noMatch"))
+	}
+	all := append([]domain.Recurring(nil), shownServices...)
+	for _, a := range shownUtilities {
 		all = append(all, charges[a.ID]...)
 	}
 	var totalText string
@@ -101,10 +124,10 @@ func servicesBody(app *appstate.App, list []domain.Recurring, utilities []domain
 	return Div(css.Class("acct-services"),
 		P(css.Class("acct-services-total"), Attr("data-testid", "acct-services-total"), uistate.T("accounts.servicesMonthly", totalText)),
 		Div(css.Class("rows"),
-			MapKeyedComponent(list, func(r domain.Recurring) any { return r.ID }, func(r domain.Recurring) ui.Node {
+			MapKeyedComponent(shownServices, func(r domain.Recurring) any { return r.ID }, func(r domain.Recurring) ui.Node {
 				return ui.CreateElement(serviceRow, serviceRowProps{App: app, Service: r, Base: base, Rates: rates})
 			}),
-			MapKeyedComponent(utilities, func(a domain.Account) any { return a.ID }, func(a domain.Account) ui.Node {
+			MapKeyedComponent(shownUtilities, func(a domain.Account) any { return a.ID }, func(a domain.Account) ui.Node {
 				return ui.CreateElement(utilityAccountRow, utilityAccountRowProps{Account: a, Charges: charges[a.ID], Base: base, Rates: rates})
 			})),
 	)

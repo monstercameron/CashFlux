@@ -33,8 +33,22 @@ func useOverlayPopoverAnchor(open bool, anchorID, surfaceID string) {
 			}
 			vw, vh := win.Get("innerWidth").Float(), win.Get("innerHeight").Float()
 			style := surface.Get("style")
-			style.Set("maxHeight", fmt.Sprintf("%.0fpx", vh-2*margin))
+			topSafe := margin
+			if tb := doc.Call("querySelector", ".topbar"); tb.Truthy() {
+				tbr := tb.Call("getBoundingClientRect")
+				if b := tbr.Get("bottom").Float(); b > 0 && b < vh/2 {
+					topSafe = b + margin
+				}
+			}
+			// Leave room for the mobile bottom navigation and floating actions.
+			bottomEdge := vh - margin
+			if vw <= 600 {
+				bottomEdge = vh - 72
+			}
 			a := anchor.Call("getBoundingClientRect")
+			availBelow := bottomEdge - (a.Get("bottom").Float() + margin)
+			availAbove := (a.Get("top").Float() - margin) - topSafe
+			style.Set("maxHeight", fmt.Sprintf("%.0fpx", max(80.0, max(availBelow, availAbove))))
 			s := surface.Call("getBoundingClientRect")
 			width, height := s.Get("width").Float(), s.Get("height").Float()
 			left := a.Get("left").Float()
@@ -45,16 +59,16 @@ func useOverlayPopoverAnchor(open bool, anchorID, surfaceID string) {
 				left = margin
 			}
 			top := a.Get("bottom").Float() + margin
-			// Leave room for the mobile bottom navigation and floating actions.
-			bottomEdge := vh - margin
-			if vw <= 600 {
-				bottomEdge = vh - 72
-			}
-			if top+height > bottomEdge {
+			avail := availBelow
+			if height > availBelow && availAbove > availBelow {
 				top = a.Get("top").Float() - height - margin
+				avail = availAbove
 			}
-			if top < margin {
-				top = margin
+			if top < topSafe {
+				top = topSafe
+			}
+			if height > avail && avail >= 80 {
+				style.Set("maxHeight", fmt.Sprintf("%.0fpx", avail))
 			}
 			style.Set("left", fmt.Sprintf("%.0fpx", left))
 			style.Set("top", fmt.Sprintf("%.0fpx", top))

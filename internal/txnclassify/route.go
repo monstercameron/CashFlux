@@ -265,6 +265,9 @@ type Batch struct {
 	Basis SuggestBasis
 	// Rows are the suspects, in input order.
 	Rows []domain.Transaction
+	// ReciprocalRows holds exact opposite-leg suspects deduplicated into this
+	// batch (#273) so confirming once classifies both legs atomically.
+	ReciprocalRows []domain.Transaction
 	// LeakedMinor is what these rows are currently adding to income and spending,
 	// as a magnitude in minor units. Not FX-converted, per the package rule.
 	LeakedMinor int64
@@ -304,14 +307,63 @@ func basisRank(b SuggestBasis) int {
 // name.
 func Batches(suspects []Suspect, categoryName func(id string) string,
 	accounts []domain.Account, txns []domain.Transaction) []Batch {
-	index := map[string]int{}
-	var out []Batch
-	for _, s := range suspects {
+	type resolvedSuspect struct {
+		suspect Suspect
+		sug     Suggestion
+	}
+	resolved := make([]resolvedSuspect, len(suspects))
+	for i, s := range suspects {
 		name := ""
 		if categoryName != nil {
 			name = categoryName(s.Txn.CategoryID)
 		}
 		sug, _ := Suggest(s.Txn, s.Reason, name, accounts, txns)
+		resolved[i] = resolvedSuspect{suspect: s, sug: sug}
+	}
+	// Deduplicate exact reciprocal pairs (#273) so one movement is presented once
+	// (preferring the outgoing/negative leg) while carrying its partner leg for
+	// atomic two-sided classification on confirm.
+	consumed := make(map[string]bool)
+	partnerOf := make(map[string]domain.Transaction)
+	for i := range resolved {
+		a := resolved[i]
+		if consumed[a.suspect.Txn.ID] || a.sug.Basis != BasisReciprocal || a.sug.AccountID == "" {
+			continue
+		}
+		for j := i + 1; j < len(resolved); j++ {
+			b := resolved[j]
+			if consumed[b.suspect.Txn.ID] || b.sug.Basis != BasisReciprocal || b.sug.AccountID == "" {
+				continue
+			}
+			ta, tb := a.suspect.Txn, b.suspect.Txn
+			if ta.AccountID == b.sug.AccountID && tb.AccountID == a.sug.AccountID &&
+				ta.Amount.Currency == tb.Amount.Currency && ta.Amount.Amount == -tb.Amount.Amount {
+				days := ta.Date.Sub(tb.Date).Hours() / 24
+				if days < 0 {
+					days = -days
+				}
+				if days <= 3 {
+					// Keep the outgoing (negative) leg as primary; consume the reciprocal leg.
+					if ta.Amount.Amount < 0 || tb.Amount.Amount >= 0 {
+						consumed[tb.ID] = true
+						partnerOf[ta.ID] = tb
+					} else {
+						consumed[ta.ID] = true
+						partnerOf[tb.ID] = ta
+					}
+					break
+				}
+			}
+		}
+	}
+
+	index := map[string]int{}
+	var out []Batch
+	for _, r := range resolved {
+		s, sug := r.suspect, r.sug
+		if consumed[s.Txn.ID] {
+			continue
+		}
 		cur := s.Txn.Amount.Currency
 		key := sug.AccountID + "|" + cur
 		i, ok := index[key]
@@ -325,6 +377,9 @@ func Batches(suspects []Suspect, categoryName func(id string) string,
 			amt = -amt
 		}
 		out[i].Rows = append(out[i].Rows, s.Txn)
+		if partner, hasPartner := partnerOf[s.Txn.ID]; hasPartner {
+			out[i].ReciprocalRows = append(out[i].ReciprocalRows, partner)
+		}
 		out[i].LeakedMinor += amt
 		if basisRank(sug.Basis) < basisRank(out[i].Basis) {
 			out[i].Basis = sug.Basis

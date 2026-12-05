@@ -159,6 +159,20 @@ func TransferReviewBody(_ struct{}) ui.Node {
 		plan := txnclassify.PlanBulk(b.Rows, cp, debtS.Get()[transferReviewSelKey(b)], accounts)
 		applied = append(applied, plan.Applied...)
 		failures = append(failures, plan.Failures...)
+		// Classify deduplicated exact reciprocal legs in the same atomic commit (#273).
+		if cp == b.CounterpartyID && len(b.ReciprocalRows) > 0 {
+			for idx, rec := range b.ReciprocalRows {
+				var backCP string
+				if idx < len(b.Rows) {
+					backCP = b.Rows[idx].AccountID
+				}
+				if backCP != "" && backCP != rec.AccountID {
+					recPlan := txnclassify.PlanBulk([]domain.Transaction{rec}, backCP, debtS.Get()[transferReviewSelKey(b)], accounts)
+					applied = append(applied, recPlan.Applied...)
+					failures = append(failures, recPlan.Failures...)
+				}
+			}
+		}
 		leavesMinor += plan.LeavesTotalsMinor
 		debtRows += plan.DebtRows
 		selectedRows += len(b.Rows)

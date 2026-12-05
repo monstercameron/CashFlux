@@ -260,10 +260,11 @@ func registerTxnCalendar() {
 		prop("text-overflow", "ellipsis"),
 		prop("white-space", "nowrap"),
 	)
-	// The day preview is a read-only hover card. It must not take the pointer, or the cell under
-	// it would lose its hover and the card would close as it opened.
+	// The day preview is an interactive popover with Open day in ledger and Close
+	// buttons; it must receive pointer events so clicks do not fall through to
+	// underlying calendar cells (#268).
 	rule(".cf-overlay__surface:has([data-testid=\"txn-cal-preview\"])",
-		prop("pointer-events", "none"),
+		prop("pointer-events", "auto"),
 	)
 	rule(".txn-cal-net.text-down",
 		prop("color", "var(--money-negative)"),

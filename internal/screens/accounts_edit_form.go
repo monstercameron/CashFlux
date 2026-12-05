@@ -988,7 +988,12 @@ func reconcileView(p reconcileProps) ui.Node {
 	// Signed and thousands-grouped, like the cleared-balance figure it
 	// sits beside ("+$40.50" / "−$26,711.50"), not a bare "-26711.50".
 	diffLabel := signedDiffLabel(result.DifferenceMinor, sym, p.Decimals)
-	if stmtInvalid || diffOverflow {
+	switch {
+	case !stmtTyped:
+		// Defer the numeric difference until a statement balance is entered (#266);
+		// a deliberately typed "0" still sets stmtTyped=true and shows the figure.
+		diffLabel = "—"
+	case stmtInvalid || diffOverflow:
 		diffLabel = uistate.T("calculation.unavailable")
 	}
 	stmtErrID := "reconcile-statement-err-" + a.ID
@@ -1134,7 +1139,7 @@ func reconcileView(p reconcileProps) ui.Node {
 				Div(css.Class("rows"), histRows))),
 		),
 		Div(css.Class("modal-foot"),
-			If(stmtTyped && !reconciled,
+			If((stmtTyped || p.Session.Touched()) && !reconciled,
 				Button(css.Class("btn"), Type("button"), Attr("data-testid", "reconcile-save-draft"),
 					OnClick(acts.SaveDraft), uistate.T("accounts.reconSaveDraft"))),
 			Button(css.Class("btn"), Type("button"), OnClick(p.Cancel), uistate.T("action.cancel")),

@@ -57,7 +57,7 @@ func txnDateScope(_ struct{}) ui.Node {
 		})
 	}
 	setScopeStep := func(direction int) {
-		from, to, preset := txnScopeStepRange(scope, direction)
+		from, to, preset := txnScopeStepRangeForFilter(f, scope, direction, now)
 		setTxFilterStep(filterAtom, func(x *uistate.TxFilter) {
 			x.From, x.To, x.PeriodPreset = from, to, preset
 		})
@@ -210,7 +210,7 @@ func txnDateScope(_ struct{}) ui.Node {
 	nextDisabled := !scope.CanStepForward(now)
 	hasDateFilter := f.From != "" || f.To != ""
 
-	prevLabel, nextLabel := uistate.T("txnperiod.prev"), uistate.T("txnperiod.next")
+	prevLabel, nextLabel := txnScopeStepLabels(f, now)
 	return Div(css.Class("txn-scopebar"), Attr("data-testid", "txn-scopebar"),
 		Attr("role", "group"), Attr("aria-label", uistate.T("txnperiod.scopeAria", txnScopeLabel(scope))),
 		uiw.ToolButton(uiw.ToolButtonProps{Icon: icon.ChevronLeft, AriaLabel: prevLabel, Title: prevLabel, TestID: "txn-scope-prev"},
@@ -276,6 +276,65 @@ func txnScopeStepRange(scope txnscope.Scope, direction int) (from, to, key strin
 	anchor := scope.Anchor.AddDate(0, direction, 0)
 	key = txnfilter.MonthPeriodPreset(anchor.Year(), anchor.Month())
 	return from, to, key
+}
+
+// txnScopeSpanKind classifies a full-year or 3-month window so period arrows
+// step by the active duration instead of collapsing into a single month (#271).
+func txnScopeSpanKind(from, to string) (kind string, start time.Time) {
+	s, err1 := dateutil.ParseDate(from)
+	e, err2 := dateutil.ParseDate(to)
+	if err1 != nil || err2 != nil {
+		return "", time.Time{}
+	}
+	if s.Month() == time.January && s.Day() == 1 && e.Month() == time.December && e.Day() == 31 && s.Year() == e.Year() {
+		return "year", s
+	}
+	if s.Day() == 1 {
+		endThree := dateutil.AddMonths(s, 3).AddDate(0, 0, -1)
+		if e.Year() == endThree.Year() && e.Month() == endThree.Month() && e.Day() == endThree.Day() {
+			return "quarter", s
+		}
+	}
+	return "", time.Time{}
+}
+
+func txnScopeStepLabels(f uistate.TxFilter, now time.Time) (prev, next string) {
+	kind, _ := txnScopeSpanKind(f.From, f.To)
+	switch kind {
+	case "year":
+		return "Previous year", "Next year"
+	case "quarter":
+		return "Previous 3 months", "Next 3 months"
+	default:
+		return uistate.T("txnperiod.prev"), uistate.T("txnperiod.next")
+	}
+}
+
+func txnScopeStepRangeForFilter(f uistate.TxFilter, scope txnscope.Scope, direction int, now time.Time) (from, to, key string) {
+	kind, start := txnScopeSpanKind(f.From, f.To)
+	switch kind {
+	case "year":
+		yr := start.Year() + direction
+		from = time.Date(yr, time.January, 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+		to = time.Date(yr, time.December, 31, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+		if yr == now.Year() {
+			return from, to, txnfilter.PeriodThisYear
+		}
+		return from, to, txnfilter.PeriodCustom
+	case "quarter":
+		nextStart := dateutil.AddMonths(start, 3*direction)
+		nextEnd := dateutil.AddMonths(nextStart, 3).AddDate(0, 0, -1)
+		from = nextStart.Format("2006-01-02")
+		to = nextEnd.Format("2006-01-02")
+		threeFrom, _ := txnscope.MonthBounds(dateutil.AddMonths(dateutil.MonthStart(now), -2))
+		_, monthTo := txnscope.MonthBounds(now)
+		if from == threeFrom && to == monthTo {
+			return from, to, txnfilter.PeriodLastThreeMonths
+		}
+		return from, to, txnfilter.PeriodCustom
+	default:
+		return txnScopeStepRange(scope, direction)
+	}
 }
 
 func txnScopePreset(f uistate.TxFilter, now time.Time) string {

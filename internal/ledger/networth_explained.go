@@ -79,6 +79,20 @@ type accountTotalsPolicy struct {
 	explainMissingRates   bool
 }
 
+// liabilityContributionChecked returns a liability account's signed contribution
+// to net worth in the base currency: negative when money is owed, positive when
+// the account carries a genuine credit/overpayment (#262).
+func liabilityContributionChecked(a domain.Account, conv money.Money) (money.Money, error) {
+	if a.InflowSign() < 0 {
+		negated, err := conv.NegChecked()
+		if err != nil {
+			return money.Money{}, fmt.Errorf("ledger: account %s liability magnitude: %w", a.ID, err)
+		}
+		return negated, nil
+	}
+	return conv, nil
+}
+
 func accumulateAccountTotals(accounts []domain.Account, rates currency.Rates, balanceOf func(domain.Account) (money.Money, error), policy accountTotalsPolicy) (NetWorthResult, error) {
 	res := NetWorthResult{Assets: money.Zero(rates.Base), Liabilities: money.Zero(rates.Base)}
 	missing := map[string]bool{}
@@ -106,17 +120,25 @@ func accumulateAccountTotals(accounts []domain.Account, rates currency.Rates, ba
 			return NetWorthResult{}, err
 		}
 		if a.Class == domain.ClassLiability {
-			// A liability's amount owed is the magnitude of its balance, regardless
-			// of how the balance is signed at rest: the sample seeds liabilities
-			// negative, but an account added through the "amount you owe" form stores
-			// it positive. Abs() makes net worth correct for both, rather than
-			// silently adding a positive-stored debt to net worth.
-			magnitude, absErr := conv.AbsChecked()
-			if absErr != nil {
-				return NetWorthResult{}, fmt.Errorf("ledger: account %s liability magnitude: %w", a.ID, absErr)
+			// Preserve the signed direction of a liability balance using its fixed
+			// booking convention (#262): an amount owed adds to Liabilities, while
+			// a genuine credit/overpayment adds to Assets (increasing net worth).
+			stated, signErr := liabilityContributionChecked(a, conv)
+			if signErr != nil {
+				return NetWorthResult{}, signErr
 			}
-			if res.Liabilities, err = res.Liabilities.Add(magnitude); err != nil {
-				return NetWorthResult{}, err
+			if stated.Amount < 0 {
+				owed, negErr := stated.NegChecked()
+				if negErr != nil {
+					return NetWorthResult{}, fmt.Errorf("ledger: account %s liability magnitude: %w", a.ID, negErr)
+				}
+				if res.Liabilities, err = res.Liabilities.Add(owed); err != nil {
+					return NetWorthResult{}, err
+				}
+			} else if stated.Amount > 0 {
+				if res.Assets, err = res.Assets.Add(stated); err != nil {
+					return NetWorthResult{}, err
+				}
 			}
 		} else {
 			if res.Assets, err = res.Assets.Add(conv); err != nil {

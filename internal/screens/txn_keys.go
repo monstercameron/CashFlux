@@ -231,7 +231,7 @@ func HandleTxnKey(key string) bool {
 		}
 		checkbox.Call("click")
 		return true
-	case txnKeyEdit, txnKeyCategory:
+	case txnKeyEdit:
 		if row.IsNull() || row.IsUndefined() {
 			return false
 		}
@@ -244,9 +244,28 @@ func HandleTxnKey(key string) bool {
 			return false
 		}
 		uistate.SetTxnEdit(id)
-		if txnActionForKey(key) == txnKeyCategory {
-			scheduleTxnFocus(doc, txnCategoryEditSelector)
+		return true
+	case txnKeyCategory:
+		if row.IsNull() || row.IsUndefined() {
+			return false
 		}
+		// Open the row's inline CategoryPicker directly when available so pressing C
+		// behaves identically whether the <tr> or its description button has focus (#272).
+		if catBtn := row.Call("querySelector", ".td-cat button"); !catBtn.IsNull() && !catBtn.IsUndefined() {
+			catBtn.Call("click")
+			scheduleTxnFocus(doc, "input[data-testid='catpick-search']")
+			return true
+		}
+		testID := row.Call("getAttribute", "data-testid")
+		if testID.IsNull() || testID.IsUndefined() {
+			return false
+		}
+		id, ok := txnRowID(testID.String())
+		if !ok {
+			return false
+		}
+		uistate.SetTxnEdit(id)
+		scheduleTxnFocus(doc, txnCategoryEditSelector)
 		return true
 	case txnKeyReview:
 		if row.IsNull() || row.IsUndefined() {

@@ -112,12 +112,14 @@ func overflowMenu(props OverflowMenuProps) uic.Node {
 	if trigIcon == "" {
 		trigIcon = icon.MoreH
 	}
+	triggerID := id + "-trigger"
 	// The trigger is the shared ToolButton, so it looks like the other tool buttons beside it.
 	// It stays highlighted while the menu is open.
 	trigger := ToolButton(ToolButtonProps{
 		Label: props.TriggerText, Icon: trigIcon, Title: triggerLabel, AriaLabel: triggerLabel,
 		Open: menu.Open, Class: props.TriggerClass, Variant: props.TriggerVariant, TestID: props.TriggerTestID,
 	},
+		Attr("id", triggerID),
 		Attr("aria-haspopup", "menu"), Attr("aria-expanded", boolAttr(menu.Open)),
 		OnKeyDown(openFromKeyboard), OnClick(toggleOpen),
 	)
@@ -149,6 +151,7 @@ func overflowMenu(props OverflowMenuProps) uic.Node {
 				Item:      item,
 				CloseMenu: func() { menu.Set(false) },
 				SectionID: sectionID,
+				TriggerID: triggerID,
 			}))
 		}
 	}
@@ -235,6 +238,13 @@ func placeOverflowMenu(wrapID string, setPlacement func(string)) {
 	viewportWidth := window.Get("innerWidth").Float()
 	viewportHeight := window.Get("innerHeight").Float()
 	boundaryTop, boundaryBottom := menuMargin, viewportHeight-menuMargin
+	// Never place an upward-opening menu beneath the fixed .topbar header (#241).
+	if topbar := domValue(domDocument(), "querySelector", ".topbar"); topbar.Truthy() {
+		tbRect := domValue(topbar, "getBoundingClientRect")
+		if b := tbRect.Get("bottom").Float(); b > 0 && b < viewportHeight/2 {
+			boundaryTop = max(boundaryTop, b+menuMargin)
+		}
+	}
 	if table := domValue(wrap, "closest", ".txn-table"); table.Truthy() {
 		tableRect := domValue(table, "getBoundingClientRect")
 		boundaryTop = max(boundaryTop, tableRect.Get("top").Float()+menuMargin)
@@ -247,10 +257,12 @@ func placeOverflowMenu(wrapID string, setPlacement func(string)) {
 	openLeft := wrapRect.Get("left").Float()+menuRect.Get("width").Float() > viewportWidth-menuMargin
 	fullHeight := max(menuRect.Get("height").Float(), menu.Get("scrollHeight").Float())
 	domSet(style, "animation", "")
-	openUp := wrapRect.Get("bottom").Float()+menuGap+fullHeight > boundaryBottom
-	available := boundaryBottom - wrapRect.Get("bottom").Float() - menuGap
+	availBelow := boundaryBottom - wrapRect.Get("bottom").Float() - menuGap
+	availAbove := wrapRect.Get("top").Float() - boundaryTop - menuGap
+	openUp := fullHeight > availBelow && availAbove > availBelow
+	available := availBelow
 	if openUp {
-		available = wrapRect.Get("top").Float() - boundaryTop - menuGap
+		available = availAbove
 	}
 	placement := menuPlacementClass(openLeft, openUp)
 	// When the menu does not fit, cap it to the room available and let it scroll inside the cap.
@@ -276,6 +288,7 @@ type overflowMenuItemProps struct {
 	// accessible description, so a screen reader hears which group the entry is in. Empty for an
 	// entry with no section.
 	SectionID string
+	TriggerID string
 }
 
 func overflowMenuItemBtn(props overflowMenuItemProps) uic.Node {
@@ -332,6 +345,13 @@ func overflowMenuItemBtn(props overflowMenuItemProps) uic.Node {
 			}
 			if closeMenu != nil {
 				closeMenu()
+			}
+			// Restore focus to the visible menu trigger before onSelect opens any
+			// modal dialog so FlipPanel captures the visible trigger as its opener (#264).
+			if props.TriggerID != "" {
+				if trig := domNode(props.TriggerID); trig.Truthy() {
+					trig.Call("focus")
+				}
 			}
 			if onSelect != nil {
 				onSelect()

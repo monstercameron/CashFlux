@@ -260,15 +260,16 @@ func NetByOwner(accounts []domain.Account, all []domain.Transaction, rates curre
 			return nil, err
 		}
 		if a.Class == domain.ClassLiability {
-			magnitude, absErr := conv.AbsChecked()
-			if absErr != nil {
-				return nil, fmt.Errorf("ledger: account %s liability magnitude: %w", a.ID, absErr)
+			stated, signErr := liabilityContributionChecked(a, conv)
+			if signErr != nil {
+				return nil, signErr
 			}
-			negated, negErr := magnitude.NegChecked()
-			if negErr != nil {
-				return nil, fmt.Errorf("ledger: account %s liability sign: %w", a.ID, negErr)
+			if stated.Amount < 0 {
+				if _, negErr := stated.NegChecked(); negErr != nil {
+					return nil, fmt.Errorf("ledger: account %s liability magnitude: %w", a.ID, negErr)
+				}
 			}
-			conv = negated
+			conv = stated
 		}
 
 		if len(a.OwnershipShares) > 0 {

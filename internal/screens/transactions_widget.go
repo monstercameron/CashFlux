@@ -212,10 +212,12 @@ func deriveTxnScope(app *appstate.App, rows []domain.Transaction, f txnfilter.Cr
 	if app != nil {
 		accounts = app.Accounts()
 	}
-	value, err := txntoolbar.DeriveWithAccounts(rows, accounts, f, labels, rates, base, time.Now())
+	now := time.Now()
+	value, err := txntoolbar.DeriveWithAccounts(rows, accounts, f, labels, rates, base, now)
 	if err != nil {
 		slog.Error("Could not total the transaction scope", "error", err)
 	}
+	value.Presets = txntable.PresetCountsWithAccounts(rows, accounts, f, labels, rates, base, now)
 	return value
 }
 

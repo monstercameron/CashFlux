@@ -1426,7 +1426,7 @@ func acctListWidget(props acctListProps) ui.Node {
 
 	bodyContent := ui.Match().
 		When(list.InServices, func() ui.Node {
-			return servicesBody(app, serviceList, utilities, utilityCharged, props.Base, props.Rates)
+			return servicesBody(app, serviceList, utilities, utilityCharged, f.Search, props.Base, props.Rates)
 		}).
 		When(len(list.Active) == 0, func() ui.Node {
 			return ui.CreateElement(EmptyStateCTA, emptyCTAProps{Message: uistate.T("accounts.noAssets"), CTALabel: uistate.T("accounts.addFirst"), AddTarget: "account", Icon: icon.Accounts, ImportLink: true})
