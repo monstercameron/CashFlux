@@ -36930,3 +36930,8 @@ Columns previously labeled the toggle `"User"`, the ledger column header read `"
 ## 2026-12-04 — Auto-anchor and page matching months in All dates Calendar view (#121)
 
 Under `All dates`, `txncalendarview.Labels.Build` previously always anchored on `time.Now()` with no month pager, so searching for historical transactions (e.g. `Weekend getaway` on Nov 14) rendered an empty December calendar with disabled navigation. Added `MatchingMonths` and `ResolveAllDatesAnchor` in `internal/txncalendarview/calendar.go` (auto-anchoring on the latest matching month when the current month has no matches, and returning `PrevMonth`/`NextMonth` among matching months), wired Previous/Next matching-month buttons and zero-in-month vs zero-overall status notes in `internal/screens/transactions_calendar.go`, and added unit test `TestResolveAllDatesAnchorJumpsToLatestMatchingMonthAndPages`.
+
+
+## 2026-12-04 — Make Calendar day preview accessible via keyboard and touch (#122)
+
+Calendar day previews previously depended exclusively on `OnMouseEnter`/`OnMouseLeave`. Added an explicit touch/keyboard preview button (`data-testid="txn-cal-preview-btn-<date>"`) and `P` key trigger on populated day cells (`internal/screens/transactions_calendar.go`), added `Open day in ledger` and `Close` controls inside `txnCalPreviewOverlay` (`internal/screens/transactions_calendar_preview.go`), restored focus to `#txn-cal-day-<date>` on dismiss, and added styles in `internal/styles/rules_txncalendar.go`.

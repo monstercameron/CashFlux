@@ -17,7 +17,7 @@ func TestR9CCalendarWeekCellsUseStylesheetRules(t *testing.T) {
 		"@container (max-width: 960px){.txn-cal-scroll-hint{display:inline}}",
 		"height:8rem;overflow:hidden;",
 		".txn-cal-week-head, .txn-cal-week-row{display:grid;grid-template-columns:repeat(8,minmax(7rem,1fr));grid-column:1 / -1;gap:var(--space-1);}",
-		".txn-cal-gridcell{display:flex;min-width:0;}",
+		".txn-cal-gridcell{display:flex;position:relative;min-width:0;}",
 		".txn-cal-week-total{display:flex;flex-direction:column;",
 		".txn-cal-week-spent{font-weight:var(--font-weight-semibold);white-space:nowrap;}",
 		"border:var(--border-hairline);",

@@ -45,8 +45,9 @@ type txnCalDayItem struct {
 
 // txnCalHover is the channel a day cell uses to report the pointer entering and leaving it.
 type txnCalHover struct {
-	Enter func(dateKey string)
-	Leave func()
+	Enter   func(dateKey string)
+	OpenNow func(dateKey string)
+	Leave   func()
 }
 
 // txnCalDayItems groups the shown transactions by calendar day, so a hovered day lists its own.
@@ -65,13 +66,44 @@ func txnCalDayItems(shown []domain.Transaction) map[string][]txnCalDayItem {
 
 // txnCalPreviewOverlay is the day's popover, anchored to the day's cell. It is closed until the
 // preview's popover opens.
-func txnCalPreviewOverlay(preview txnCalPreview, items map[string][]txnCalDayItem, leave func()) ui.Node {
+func txnCalPreviewOverlay(preview txnCalPreview, items map[string][]txnCalDayItem, leave func(), openLedger func(string)) ui.Node {
 	return uiw.Overlay(uiw.OverlayProps{
 		Open: preview.Key != "" && preview.Phase == txnCalPreviewOpen, Kind: uiw.OverlayPopover,
 		Title: txnCalPreviewTitle(preview.Key), Label: uistate.T("transactions.calPreviewLabel", preview.Key), AnchorID: "txn-cal-day-" + preview.Key,
 		OnClose: leave, TestID: "txn-cal-preview",
-		Body: txnCalPreviewBody(items[preview.Key]),
+		Body: ui.CreateElement(txnCalPreviewContent, txnCalPreviewContentProps{
+			DateKey: preview.Key, Items: items[preview.Key], OnOpen: openLedger, OnClose: leave,
+		}),
 	})
+}
+
+type txnCalPreviewContentProps struct {
+	DateKey string
+	Items   []txnCalDayItem
+	OnOpen  func(string)
+	OnClose func()
+}
+
+func txnCalPreviewContent(props txnCalPreviewContentProps) ui.Node {
+	onOpen := ui.UseEvent(Prevent(func() {
+		if props.OnOpen != nil && props.DateKey != "" {
+			props.OnOpen(props.DateKey)
+		}
+	}))
+	onClose := ui.UseEvent(Prevent(func() {
+		if props.OnClose != nil {
+			props.OnClose()
+		}
+	}))
+	return Div(
+		txnCalPreviewBody(props.Items),
+		Div(css.Class("txn-cal-preview-actions"),
+			Button(css.Class("btn btn-sm btn-primary"), Type("button"), Attr("data-testid", "txn-cal-preview-open"),
+				OnClick(onOpen), uistate.T("transactions.calPreviewOpenLedger")),
+			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "txn-cal-preview-close"),
+				OnClick(onClose), uistate.T("action.close")),
+		),
+	)
 }
 
 // txnCalPreviewBody shows the day's rows beneath a loader. The loader and the rows are both in

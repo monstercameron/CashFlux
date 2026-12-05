@@ -218,9 +218,21 @@ func txnCalCalendar(props txnCalCalendarProps) ui.Node {
 		handle := js.Global().Call("setTimeout", cb, txnCalPreviewDelayMs)
 		return func() { cancelled = true; js.Global().Call("clearTimeout", handle); cb.Release() }
 	}, preview.Get().Key, preview.Get().Phase)
+	dismissPreview := func() {
+		key := preview.Get().Key
+		preview.Set(txnCalPreview{})
+		if key != "" {
+			if doc := js.Global().Get("document"); doc.Truthy() {
+				if el := doc.Call("getElementById", "txn-cal-day-"+key); el.Truthy() {
+					el.Call("focus")
+				}
+			}
+		}
+	}
 	hover := txnCalHover{
-		Enter: func(dateKey string) { preview.Set(txnCalPreview{Key: dateKey, Phase: txnCalPreviewWaiting}) },
-		Leave: func() { preview.Set(txnCalPreview{}) },
+		Enter:   func(dateKey string) { preview.Set(txnCalPreview{Key: dateKey, Phase: txnCalPreviewWaiting}) },
+		OpenNow: func(dateKey string) { preview.Set(txnCalPreview{Key: dateKey, Phase: txnCalPreviewOpen}) },
+		Leave:   func() { preview.Set(txnCalPreview{}) },
 	}
 	if props.Month.Err != nil {
 		return uiw.Widget(uiw.WidgetProps{
@@ -243,7 +255,7 @@ func txnCalCalendar(props txnCalCalendarProps) ui.Node {
 			Div(css.Class("txn-cal-viewport"),
 				Div(css.Class("txn-cal-weeks"), Attr("role", "grid"), Attr("aria-label", uistate.T("txnperiod.viewCal")),
 					ui.CreateElement(txnCalWeekHeader, props.Headers), rows)),
-			txnCalPreviewOverlay(preview.Get(), props.Items, hover.Leave),
+			txnCalPreviewOverlay(preview.Get(), props.Items, dismissPreview, props.OnPick),
 			txnCalOverflow(props.Month.Weeks),
 			Div(css.Class("txn-cal-legend"),
 				Span(css.Class("txn-cal-legend-dots"), Span(css.Class("cal-dot txn-cal-legend-dot"))),
@@ -385,9 +397,17 @@ func txnCalMonthCell(props txnCalMonthCellProps) ui.Node {
 			props.Hover.Enter(props.DateKey)
 		}
 	})
-	leave := ui.UseEvent(func() {
-		if props.Hover.Leave != nil {
-			props.Hover.Leave()
+	openPreview := ui.UseEvent(Prevent(func() {
+		if props.Hover.OpenNow != nil && props.Count > 0 {
+			props.Hover.OpenNow(props.DateKey)
+		}
+	}))
+	onKeyDown := ui.UseEvent(func(e ui.KeyboardEvent) {
+		if e.GetKey() == "p" || e.GetKey() == "P" {
+			if props.Hover.OpenNow != nil && props.Count > 0 {
+				e.PreventDefault()
+				props.Hover.OpenNow(props.DateKey)
+			}
 		}
 	})
 	dots := make([]any, 0, summary.Dots)
@@ -407,7 +427,7 @@ func txnCalMonthCell(props txnCalMonthCellProps) ui.Node {
 	}
 	args := []any{ClassStr(summary.Class), Type("button"), Attr("id", "txn-cal-day-"+props.DateKey),
 		Attr("data-date", props.DateKey), Attr("data-testid", "txn-cal-day-"+props.DateKey), Attr("aria-label", summary.Aria),
-		OnClick(pick), OnMouseEnter(enter), OnMouseLeave(leave)}
+		OnClick(pick), OnMouseEnter(enter), OnKeyDown(onKeyDown)}
 	if summary.Current {
 		args = append(args, Attr("aria-current", "date"))
 	}
@@ -416,7 +436,14 @@ func txnCalMonthCell(props txnCalMonthCellProps) ui.Node {
 		If(summary.ShowNet, Span(ClassStr("txn-cal-net "+props.NetTone), props.NetStr)),
 		If(summary.ShowMoved, Span(css.Class("txn-cal-moved text-dim"), props.MovedStr)),
 		Span(css.Class("txn-cal-dots"), Fragment(dots...)), Fragment(ghosts...))
-	return Div(css.Class("txn-cal-gridcell"), Attr("role", "gridcell"), Button(args...))
+	var previewBtn ui.Node = Fragment()
+	if props.Count > 0 && props.InMonth {
+		previewBtn = Button(css.Class("txn-cal-day-preview-btn"), Type("button"),
+			Attr("data-testid", "txn-cal-preview-btn-"+props.DateKey),
+			Attr("aria-label", uistate.T("transactions.calPreviewButton", txnCalPreviewTitle(props.DateKey))),
+			OnClick(openPreview), "⋯")
+	}
+	return Div(css.Class("txn-cal-gridcell"), Attr("role", "gridcell"), Button(args...), previewBtn)
 }
 
 // txnCalGhostMarker renders the existing inline, noninteractive scheduled label.

@@ -38,6 +38,8 @@ var tq3Keys = Catalog{
 	"transactions.calNextMatchMonth":        "Next matching month (%s)",
 	"transactions.calNoMatchesInMonth":      "No matches in %s (%d total in other months).",
 	"transactions.calNoMatchesOverall":      "No matching transactions.",
+	"transactions.calPreviewButton":         "Preview %s",
+	"transactions.calPreviewOpenLedger":     "Open day in ledger",
 	"transactions.calOtherDue":              "Other due items (%d)",
 	"transactions.calDayNumber":             "Day %d",
 }
