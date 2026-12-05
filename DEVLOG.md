@@ -1,3 +1,8 @@
+## 2026-12-05 — Fix CSV debit/credit direction column, bank header aliases, and preflight row preview (#194, #195)
+
+- `#194`: Updated `internal/store/csv.go` (`classifyCSVDirection`) to honor explicit `type`/`direction`/`dr/cr` Debit/Credit columns on unsigned amounts and surface unrecognized direction values as row errors rather than silently importing them as income.
+- `#195`: Extended `parseCSVForAccountList` to recognize common bank CSV headers (`Posted`, `Merchant`, `Description`, `Money Out`/`Money In`, `Debit`/`Credit`), added incoming/outgoing sample row previews and a column-recovery hint to `csvPreflightCard` (`documents_preflight.go`), and disabled `Import rows (0)` when zero valid rows are ready.
+
 ## 2026-12-05 — Fix Rules income categories & merchant+amount conditions, and Goal opening balance & creation-month compliance (#187, #188, #192, #193)
 
 - `#187`: Updated `ruleaddform.go` (`categorySelectOptionsForRule` / `ruleCategoryKindForConds`) so Money in rules show income categories and unfiltered rule creation exposes both Expense and Income categories.

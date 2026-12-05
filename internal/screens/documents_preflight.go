@@ -107,10 +107,67 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 			failureCopy))
 	}
 
+	// Sample row preview (at least one outgoing and one incoming when present,
+	// capped at 4 rows) so users verify sign and direction before committing (#194/#195).
+	var sampleRows []ui.Node
+	var sampleTxns []domain.Transaction
+	var firstOut, firstIn *domain.Transaction
+	for i := range info.Batch.Rows {
+		if info.Batch.Rows[i].Verdict != staging.New {
+			continue
+		}
+		t := &info.Batch.Rows[i].Transaction
+		if t.Amount.Amount < 0 && firstOut == nil {
+			firstOut = t
+		} else if t.Amount.Amount > 0 && firstIn == nil {
+			firstIn = t
+		}
+	}
+	addedSample := make(map[string]bool)
+	pushSample := func(t *domain.Transaction) {
+		if t == nil || addedSample[t.ID] || len(sampleTxns) >= 4 {
+			return
+		}
+		addedSample[t.ID] = true
+		sampleTxns = append(sampleTxns, *t)
+	}
+	pushSample(firstOut)
+	pushSample(firstIn)
+	for i := range info.Batch.Rows {
+		if len(sampleTxns) >= 4 {
+			break
+		}
+		if info.Batch.Rows[i].Verdict != staging.New {
+			continue
+		}
+		pushSample(&info.Batch.Rows[i].Transaction)
+	}
+	for _, t := range sampleTxns {
+		dirLabel := "Incoming"
+		if t.Amount.Amount < 0 {
+			dirLabel = "Outgoing"
+		}
+		label := strings.TrimSpace(t.Payee)
+		if label == "" {
+			label = strings.TrimSpace(t.Desc)
+		}
+		dateStr := ""
+		if !t.Date.IsZero() {
+			dateStr = t.Date.Format("2006-01-02") + " · "
+		}
+		sampleRows = append(sampleRows, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-sample"),
+			dateStr+label+" · "+importdraft.SignedMinor(t.Amount.Amount, info.Dec)+" ("+dirLabel+")"))
+	}
+
 	return Div(css.Class("notice", tw.Mt2), Attr("data-testid", "csv-preflight"),
 		P(Attr("data-testid", "csv-preflight-counts"),
 			uistate.T("documents.preflightCounts", importCount(newRows, "new transaction", "new transactions"), info.Dupes)),
 		extra,
+		If(newRows == 0 && len(info.Failures) > 0, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-columns-hint"),
+			"Expected columns: Date (or Posted), Payee/Merchant/Description, and either Amount (with optional Debit/Credit Type) or separate Debit/Money Out and Credit/Money In columns.")),
+		If(len(sampleRows) > 0, Div(css.Class(tw.Mt1), Attr("data-testid", "csv-preflight-samples"),
+			P(css.Class(tw.FontSM), "Row preview"),
+			Div(sampleRows))),
 		If(info.HasBal, P(Attr("data-testid", "csv-preflight-balance"),
 			uistate.T("documents.preflightBalance", info.AcctName,
 				money.FormatMinor(info.BeforeMinor, info.Dec), money.FormatMinor(info.AfterMinor, info.Dec), signedNet))),
@@ -124,7 +181,7 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 			P(css.Class(tw.FontSM), uistate.T("documents.preflightPairs", len(info.Pairs))),
 			Div(pairRows))),
 		Div(css.Class(tw.Flex, tw.Gap2, tw.Mt2),
-			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "csv-preflight-confirm"),
+			Button(css.Class("btn btn-primary"), Type("button"), Disabled(newRows == 0), Attr("data-testid", "csv-preflight-confirm"),
 				OnClick(confirm), uistate.T("documents.preflightImportNow", newRows)),
 			Button(css.Class("btn"), Type("button"), Attr("data-testid", "csv-preflight-cancel"),
 				OnClick(cancel), uistate.T("action.cancel")),

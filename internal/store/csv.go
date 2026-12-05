@@ -382,6 +382,24 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 		}
 		return ""
 	}
+	colAny := func(row []string, names ...string) string {
+		for _, name := range names {
+			if i, ok := idx[name]; ok && i < len(row) {
+				if v := strings.TrimSpace(row[i]); v != "" {
+					return v
+				}
+			}
+		}
+		return ""
+	}
+	hasAnyCol := func(names ...string) bool {
+		for _, name := range names {
+			if _, ok := idx[name]; ok {
+				return true
+			}
+		}
+		return false
+	}
 	isCashFluxExportRow := func(row []string) bool {
 		i, ok := idx["cashflux_export"]
 		return ok && i < len(row) && isCashFluxCSVMarker(row[i])
@@ -416,6 +434,23 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 		}
 		return ""
 	}
+	textColAny := func(row []string, nativeExport bool, names ...string) string {
+		for _, name := range names {
+			if v := textCol(row, name, nativeExport); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+
+	debitAliases := []string{"debit", "money out", "paid out", "withdrawal", "withdrawals", "outflow", "out", "spent", "charge", "charges", "debito", "ausgabe"}
+	creditAliases := []string{"credit", "money in", "paid in", "deposit", "deposits", "inflow", "in", "received", "credito", "einnahme"}
+	amountAliases := []string{"amount", "amt", "value", "total", "betrag", "importe", "montant"}
+	typeAliases := []string{"type", "transaction type", "txn type", "direction", "dr/cr", "cr/dr", "debit/credit"}
+	dateAliases := []string{"date", "posted", "posting date", "post date", "transaction date", "txn date", "trans date", "fecha", "datum", "valuta"}
+	payeeAliases := []string{"payee", "merchant", "merchant name", "name", "counterparty"}
+	descAliases := []string{"desc", "description", "memo", "narrative", "details", "reference"}
+	hasSeparateDC := hasAnyCol(debitAliases...) || hasAnyCol(creditAliases...)
 
 	out := make([]domain.Transaction, 0, len(records)-1)
 	for n, row := range records[1:] {
@@ -434,11 +469,6 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 		}
 		accountForCurrency := accountByID[accountID]
 
-		amtStr := col(row, "amount")
-		if amtStr == "" {
-			skipped = append(skipped, CSVRowError{Line: line, Reason: "amount is required"})
-			continue
-		}
 		curr := fieldCol(row, "currency", nativeExport)
 		if curr == "" {
 			curr = accountForCurrency.Currency
@@ -454,14 +484,74 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 			skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("currency %s does not match account currency %s", curr, accountForCurrency.Currency)})
 			continue
 		}
-		amt, parseErr := money.ParseMinor(amtStr, currency.Decimals(curr))
-		if parseErr != nil {
-			skipped = append(skipped, CSVRowError{Line: line, Reason: parseErr.Error()})
+		dec := currency.Decimals(curr)
+
+		var amt int64
+		amtStr := colAny(row, amountAliases...)
+		if amtStr != "" {
+			var parseErr error
+			amt, parseErr = money.ParseMinor(amtStr, dec)
+			if parseErr != nil {
+				skipped = append(skipped, CSVRowError{Line: line, Reason: parseErr.Error()})
+				continue
+			}
+			// Honor explicit debit/credit type column when amounts are unsigned (#194).
+			if dirRaw := colAny(row, typeAliases...); dirRaw != "" && !nativeExport {
+				dirKind, ok := classifyCSVDirection(dirRaw)
+				if !ok {
+					skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("unrecognized direction/type %q (expected Debit or Credit)", dirRaw)})
+					continue
+				}
+				switch dirKind {
+				case -1:
+					if amt > 0 {
+						amt = -amt
+					}
+				case 1:
+					if amt < 0 {
+						amt = -amt
+					}
+				}
+			}
+		} else if hasSeparateDC {
+			// Support separate Debit/Money Out and Credit/Money In columns (#195).
+			debitStr := colAny(row, debitAliases...)
+			creditStr := colAny(row, creditAliases...)
+			if debitStr == "" && creditStr == "" {
+				skipped = append(skipped, CSVRowError{Line: line, Reason: "amount is required"})
+				continue
+			}
+			var debitVal, creditVal int64
+			if debitStr != "" {
+				v, err := money.ParseMinor(debitStr, dec)
+				if err != nil {
+					skipped = append(skipped, CSVRowError{Line: line, Reason: err.Error()})
+					continue
+				}
+				if v < 0 {
+					v = -v
+				}
+				debitVal = v
+			}
+			if creditStr != "" {
+				v, err := money.ParseMinor(creditStr, dec)
+				if err != nil {
+					skipped = append(skipped, CSVRowError{Line: line, Reason: err.Error()})
+					continue
+				}
+				if v < 0 {
+					v = -v
+				}
+				creditVal = v
+			}
+			amt = creditVal - debitVal
+		} else {
+			skipped = append(skipped, CSVRowError{Line: line, Reason: "amount is required"})
 			continue
 		}
 
 		var date time.Time
-		if ds := col(row, "date"); ds != "" {
+		if ds := colAny(row, dateAliases...); ds != "" {
 			var dateErr error
 			if date, dateErr = dateutil.ParseDate(ds); dateErr != nil {
 				skipped = append(skipped, CSVRowError{Line: line, Reason: dateErr.Error()})
@@ -498,11 +588,14 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 		// The documented "date,payee,amount,account" shape (C27) has no desc
 		// column, but the ledger requires a description — so fall back to the
 		// payee, which is the human-facing label, when desc is absent. An explicit
-		// desc column still takes precedence.
-		payee := textCol(row, "payee", nativeExport)
-		desc := textCol(row, "desc", nativeExport)
+		// desc/description column still takes precedence.
+		payee := textColAny(row, nativeExport, payeeAliases...)
+		desc := textColAny(row, nativeExport, descAliases...)
 		if desc == "" {
 			desc = payee
+		}
+		if payee == "" && !nativeExport {
+			payee = desc
 		}
 
 		var owners []string
@@ -558,6 +651,20 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 // whether the CSV had a "source" header at all: when it did not, the file is a
 // foreign upload whose provenance IS "imported"; when it did, an empty/unknown cell
 // is kept empty so a round-tripped untagged row stays untagged.
+// classifyCSVDirection interprets an explicit debit/credit type column value.
+// Returns (-1, true) for debit/outflow, (+1, true) for credit/inflow, or
+// (0, false) for unrecognized values (#194).
+func classifyCSVDirection(raw string) (int, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "debit", "dr", "db", "out", "outflow", "withdrawal", "expense", "charge", "purchase", "payment":
+		return -1, true
+	case "credit", "cr", "in", "inflow", "deposit", "refund", "return", "income":
+		return 1, true
+	default:
+		return 0, false
+	}
+}
+
 func csvSource(raw string, columnPresent bool) domain.TxnSource {
 	if s := domain.TxnSource(strings.TrimSpace(raw)); s.Valid() {
 		return s
