@@ -37345,3 +37345,8 @@ Fixed 5 Smart+ Statement PDF review & import issues:
 - **#276 (Credit-card principal payments excluded from household income):** Added `importdraft.IsLikelyCardRepayment`, `extract.Row.Kind` / `TransferAccountID`, `appstate.transactionFromDocumentRow` repayment handling (`internal/appstate/import_card_repayment_276_test.go`), and an inline per-row selector in `DraftRow` (`internal/screens/documents.go`) to mark card repayments as unresolved payments (excluded from reports/income while reducing card debt), linked transfers from a paying account, or merchant refunds.
 - **#277 (Batch-level destination account prompt):** Added `importdraft.RowErrorForReview` to suppress repetitive per-row `unknown account ""` errors before a destination account is picked (while preserving explicit invalid row-level accounts), added a single batch-level account prompt in `importAccountPlacement`, and labeled the footer `"Choose an account (N)"` instead of `"Import 0 transactions"`.
 - **#278 (Keep Statement PDF review aligned to statements):** Scoped the `Import as one receipt (split across categories)` toggle to receipt imports only (`internal/screens/import_views.go`, `import_jobs.go`).
+
+
+## 2026-12-05 — Release v1.19.161
+
+Bumped `internal/version/version.go` to `1.19.161` and tagged `v1.19.161` to ship Transactions drag/keyboard resizable columns, `Hide excluded` + broadened `Hide transfers`, and Waves 11–13 (`#241`, `#257`–`#278`).
