@@ -165,8 +165,14 @@ func (c *documentsController) finishImport(result appstate.CSVImportResult, csv 
 		c.syncDraft()
 	}
 	c.aiErr.Set("")
-	if result.Imported > 0 && result.DocumentID != "" && setLastImportedDocIDFn != nil {
-		setLastImportedDocIDFn(result.DocumentID)
+	if result.Imported > 0 && result.DocumentID != "" {
+		if !pendingStatementMeta.StatementStart.IsZero() || !pendingStatementMeta.StatementEnd.IsZero() || pendingStatementMeta.HasClosing || pendingStatementMeta.HasOpening {
+			uistate.SaveStatementMeta(result.DocumentID, pendingStatementMeta)
+			pendingStatementMeta = importdraft.StatementMeta{}
+		}
+		if setLastImportedDocIDFn != nil {
+			setLastImportedDocIDFn(result.DocumentID)
+		}
 	}
 	c.msg.Set(uistate.T("impc.importSummary", result.Imported, result.Duplicates, len(result.Failed), len(result.PossibleDuplicates)))
 	if result.Imported > 0 {

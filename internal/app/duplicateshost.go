@@ -22,6 +22,7 @@ import (
 // Cancel/Save pair.
 func DuplicatesHost() uic.Node {
 	open := uistate.UseDuplicatesModalOpen()
+	scopeDoc := uistate.UseDuplicatesScopeDocID()
 	if !open.Get() {
 		return Fragment()
 	}
@@ -30,7 +31,7 @@ func DuplicatesHost() uic.Node {
 		Width:     uiw.FlipLargeW,
 		Height:    uiw.FlipLargeH,
 		CloseOnly: true,
-		OnClose:   func() { open.Set(false) },
+		OnClose:   func() { scopeDoc.Set(""); open.Set(false) },
 		Back:      uic.CreateElement(screens.DuplicatesPanelBody, struct{}{}),
 	})
 }

@@ -29,12 +29,18 @@ type RowError struct {
 	Err   string
 }
 
-// Result contains valid transactions, distinct source account IDs, and errors
-// for rejected transactions.
+// Result contains valid transactions, distinct source account IDs, optional
+// statement window / ledger closing balance metadata (#171), and errors for
+// rejected transactions.
 type Result struct {
-	Rows     []Row
-	Accounts []string
-	Errors   []RowError
+	Rows                []Row
+	Accounts            []string
+	Errors              []RowError
+	StatementStart      time.Time
+	StatementEnd        time.Time
+	HasClosingBalance   bool
+	ClosingBalanceMinor int64
+	ClosingBalanceAsOf  time.Time
 }
 
 // Parse parses OFX 1.x (SGML) or OFX 2.x (XML) content from r.
@@ -168,6 +174,10 @@ type ccMsgXML struct {
 type stmtXML struct {
 	BankAcctID   string   `xml:"BANKACCTFROM>ACCTID"`
 	CCAcctID     string   `xml:"CCACCTFROM>ACCTID"`
+	DTStart      string   `xml:"BANKTRANLIST>DTSTART"`
+	DTEnd        string   `xml:"BANKTRANLIST>DTEND"`
+	BalAmt       string   `xml:"LEDGERBAL>BALAMT"`
+	BalAsOf      string   `xml:"LEDGERBAL>DTASOF"`
 	Transactions []trnXML `xml:"BANKTRANLIST>STMTTRN"`
 }
 
@@ -208,11 +218,29 @@ func parseXML(content string, decimals int) (Result, error) {
 	var trns []taggedTrn
 	seenAccts := make(map[string]bool)
 	var accounts []string
+	var stmtStart, stmtEnd, balAsOf time.Time
+	var hasClosing bool
+	var closingMinor int64
 	recordStmt := func(s stmtXML) {
 		aid := s.accountID()
 		if aid != "" && !seenAccts[aid] {
 			seenAccts[aid] = true
 			accounts = append(accounts, aid)
+		}
+		if d, err := parseOFXDate(s.DTStart); err == nil && (stmtStart.IsZero() || d.Before(stmtStart)) {
+			stmtStart = d
+		}
+		if d, err := parseOFXDate(s.DTEnd); err == nil && (stmtEnd.IsZero() || d.After(stmtEnd)) {
+			stmtEnd = d
+		}
+		if strings.TrimSpace(s.BalAmt) != "" {
+			if amt, err := parseAmount(s.BalAmt, decimals); err == nil {
+				hasClosing = true
+				closingMinor = amt
+				if d, err := parseOFXDate(s.BalAsOf); err == nil {
+					balAsOf = d
+				}
+			}
 		}
 		for _, t := range s.Transactions {
 			trns = append(trns, taggedTrn{acctID: aid, trn: t})
@@ -230,7 +258,15 @@ func parseXML(content string, decimals int) (Result, error) {
 		return Result{Accounts: accounts}, fmt.Errorf("ofx: statement contains %d separate accounts (%s); import one account at a time so transactions are not booked into the wrong account", len(accounts), strings.Join(accounts, ", "))
 	}
 
-	result := Result{Rows: make([]Row, 0, len(trns)), Accounts: accounts}
+	result := Result{
+		Rows:                make([]Row, 0, len(trns)),
+		Accounts:            accounts,
+		StatementStart:      stmtStart,
+		StatementEnd:        stmtEnd,
+		HasClosingBalance:   hasClosing,
+		ClosingBalanceMinor: closingMinor,
+		ClosingBalanceAsOf:  balAsOf,
+	}
 	for i, item := range trns {
 		t := item.trn
 		date, err := parseOFXDate(t.DTPosted)

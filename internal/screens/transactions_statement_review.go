@@ -5,6 +5,8 @@
 package screens
 
 import (
+	"fmt"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -19,8 +21,14 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+var pendingStatementMeta importdraft.StatementMeta
+
 func useStatementReviewDocID() state.Atom[string] {
 	return state.UseAtom("cf.txn.statementReviewDocID", "")
+}
+
+func useStatementReviewReturnDocID() state.Atom[string] {
+	return state.UseAtom("cf.txn.statementReviewReturnDocID", "")
 }
 
 var setLastImportedDocIDFn func(string)
@@ -32,15 +40,29 @@ func useLastImportedDocID() state.Atom[string] {
 }
 
 // StatementReviewSheet renders the resumable per-statement review sheet on
-// Transactions (#117), tracking row decisions separately from balance
-// reconciliation and reusing the transfer and duplicate review surfaces.
+// Transactions (#117, #171, #172, #173), tracking row decisions separately from
+// balance reconciliation, stepping aside cleanly while child editors/modals are
+// open, and returning automatically with updated progress when they close.
 func StatementReviewSheet(_ struct{}) ui.Node {
 	docIDAtom := useStatementReviewDocID()
+	returnDocIDAtom := useStatementReviewReturnDocID()
 	editTxnAtom := uistate.UseTxnEdit()
 	transferReviewAtom := uistate.UseTransferReviewOpen()
 	duplicatesAtom := uistate.UseDuplicatesModalOpen()
+	dupScopeDocAtom := uistate.UseDuplicatesScopeDocID()
 	_ = uistate.UseDataRevision().Get()
+
 	docID := docIDAtom.Get()
+	retID := returnDocIDAtom.Get()
+	childOpen := editTxnAtom.Get() != "" || transferReviewAtom.Get() || duplicatesAtom.Get()
+
+	// Automatically reopen the statement sheet when a child editor or review
+	// modal launched from it finishes (#172).
+	if docID == "" && retID != "" && !childOpen {
+		returnDocIDAtom.Set("")
+		docIDAtom.Set(retID)
+		docID = retID
+	}
 	if docID == "" || appstate.Default == nil {
 		return Fragment()
 	}
@@ -58,15 +80,30 @@ func StatementReviewSheet(_ struct{}) ui.Node {
 		return Fragment()
 	}
 	acct, _ := domain.AccountByID(app.Accounts(), doc.AccountID)
-	rev := importdraft.BuildStatementReview(doc, acct, app.Transactions(), false, 0, false, 0)
-	closeSheet := func() { docIDAtom.Set("") }
+	meta := uistate.LoadStatementMeta(doc.ID)
+	rev := importdraft.BuildStatementReviewWithMeta(doc, acct, app.Transactions(), meta)
+	closeSheet := func() {
+		returnDocIDAtom.Set("")
+		docIDAtom.Set("")
+	}
 	openNext := func() {
 		if rev.NextUnresolvedID != "" {
+			returnDocIDAtom.Set(docID)
+			docIDAtom.Set("")
 			editTxnAtom.Set(rev.NextUnresolvedID)
 		}
 	}
-	openTransfers := func() { transferReviewAtom.Set(true) }
-	openDuplicates := func() { duplicatesAtom.Set(true) }
+	openTransfers := func() {
+		returnDocIDAtom.Set(docID)
+		docIDAtom.Set("")
+		transferReviewAtom.Set(true)
+	}
+	openDuplicates := func() {
+		returnDocIDAtom.Set(docID)
+		docIDAtom.Set("")
+		dupScopeDocAtom.Set(doc.ID)
+		duplicatesAtom.Set(true)
+	}
 
 	progressText := uistate.T("importux.stmtReviewProgress", rev.ReviewedRows, rev.TotalRows)
 	if rev.AllRowsReviewed {
@@ -80,6 +117,9 @@ func StatementReviewSheet(_ struct{}) ui.Node {
 	closingStr := unavail
 	if rev.HasClosingBalance {
 		closingStr = fmtMoney(money.New(rev.ClosingMinor, rev.Currency))
+		if !rev.ClosingAsOf.IsZero() {
+			closingStr = fmt.Sprintf("%s (as of %s)", closingStr, dateutil.FormatDate(rev.ClosingAsOf))
+		}
 	}
 	ledgerStr := unavail
 	if rev.HasLedgerClosing {
@@ -90,6 +130,7 @@ func StatementReviewSheet(_ struct{}) ui.Node {
 		diffStr = fmtMoney(money.New(rev.DifferenceMinor, rev.Currency))
 	}
 
+	hasExplicitWindow := !rev.StatementStart.IsZero() && !rev.StatementEnd.IsZero()
 	return uiw.Overlay(uiw.OverlayProps{
 		Open:    true,
 		Kind:    uiw.OverlaySheet,
@@ -97,14 +138,16 @@ func StatementReviewSheet(_ struct{}) ui.Node {
 		TestID:  "statement-review-sheet",
 		OnClose: closeSheet,
 		Body: Div(css.Class(tw.FlexCol, tw.Gap4),
-			If(!rev.FirstDate.IsZero(), P(css.Class(tw.FontSM, tw.TextDim),
-				uistate.T("importux.dateRange", dateutil.FormatDate(rev.FirstDate), dateutil.FormatDate(rev.LastDate)))),
+			If(hasExplicitWindow, P(css.Class(tw.FontSM, tw.TextDim), Attr("data-testid", "statement-review-window"),
+				fmt.Sprintf("Statement period: %s – %s", dateutil.FormatDate(rev.StatementStart), dateutil.FormatDate(rev.StatementEnd)))),
+			If(!rev.FirstDate.IsZero(), P(css.Class(tw.FontSM, tw.TextDim), Attr("data-testid", "statement-review-txn-range"),
+				fmt.Sprintf("Imported transactions: %s – %s", dateutil.FormatDate(rev.FirstDate), dateutil.FormatDate(rev.LastDate)))),
 			P(css.Class(tw.FontMD, tw.FontMedium), Attr("data-testid", "statement-review-progress"), progressText),
 			uiw.KeyValue(uiw.KeyValueProps{
 				Facts: []uiw.KeyValueFact{
 					{Label: uistate.T("importux.stmtReviewOpening"), Value: Span(openingStr)},
-					{Label: uistate.T("importux.stmtReviewClosing"), Value: Span(closingStr)},
-					{Label: uistate.T("importux.stmtReviewLedger"), Value: Span(ledgerStr)},
+					{Label: uistate.T("importux.stmtReviewClosing"), Value: Span(Attr("data-testid", "statement-review-closing"), closingStr)},
+					{Label: uistate.T("importux.stmtReviewLedger"), Value: Span(Attr("data-testid", "statement-review-ledger"), ledgerStr)},
 					{Label: uistate.T("importux.stmtReviewDiff"), Value: Span(Attr("data-testid", "statement-review-diff"), diffStr)},
 				},
 			}),

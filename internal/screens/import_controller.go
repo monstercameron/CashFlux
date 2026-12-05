@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/importmap"
+	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/receiptmatch"
 	"github.com/monstercameron/CashFlux/internal/statement"
@@ -500,13 +501,26 @@ func (c *documentsController) useParseStatement() {
 		// through the same review pipeline (C74 Tier 2).
 		dec := currency.Decimals(reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get()))
 		c.statementRaw.Set(data)
-		c.statementFormatOptionsVisible.Set(true)
+		// Hide CSV date/decimal format controls for structured OFX inputs (#180).
+		c.statementFormatOptionsVisible.Set(!isStructured)
 		options := statementParseOptions(c.dateOrderChoice.Get(), c.numberFormatChoice.Get())
 		var st statement.Statement
 		var stErr error
 		var stRows []statement.Row
+		pendingStatementMeta = importdraft.StatementMeta{}
 		if isStructured {
 			stRows, stErr = statement.ParseAny(strings.NewReader(data), dec)
+			if stErr == nil {
+				if ofxRes, err := ofx.ParseDetailed(strings.NewReader(data), dec); err == nil {
+					pendingStatementMeta = importdraft.StatementMeta{
+						StatementStart: ofxRes.StatementStart,
+						StatementEnd:   ofxRes.StatementEnd,
+						HasClosing:     ofxRes.HasClosingBalance,
+						ClosingMinor:   ofxRes.ClosingBalanceMinor,
+						ClosingAsOf:    ofxRes.ClosingBalanceAsOf,
+					}
+				}
+			}
 		} else {
 			st, stErr = statement.ParseWithOptions(data, dec, options)
 			stRows = st.Rows
@@ -554,6 +568,17 @@ func (c *documentsController) useApplyStatementFormats() {
 			return
 		}
 		dec := currency.Decimals(reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get()))
+		if importdraft.StructuredSource(data) {
+			stRows, err := statement.ParseAny(strings.NewReader(data), dec)
+			if err != nil {
+				c.msg.Set(uistate.T("documents.stmtError", strings.TrimPrefix(err.Error(), "statement: ")))
+				return
+			}
+			rows := statementRowsForDraft(stRows, dec)
+			c.confirmReplace(rows)
+			c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(rows), "row", "rows")))
+			return
+		}
 		options := statementParseOptions(c.dateOrderChoice.Get(), c.numberFormatChoice.Get())
 		st, err := statement.ParseWithOptions(data, dec, options)
 		if err != nil {

@@ -461,7 +461,15 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 		txnByID[t.ID] = t
 	}
 
+	scopeDocAtom := uistate.UseDuplicatesScopeDocID()
+	scopeDocID := scopeDocAtom.Get()
+	clearScope := ui.UseEvent(Prevent(func() { scopeDocAtom.Set("") }))
+
 	groups := dedupe.FindDuplicates(txns)
+	allWorkspaceGroups := len(groups)
+	if scopeDocID != "" {
+		groups = dedupe.FilterGroupsBySourceDoc(groups, txnByID, scopeDocID)
+	}
 	total := dedupe.Count(groups)
 
 	base := app.Settings().BaseCurrency
@@ -541,6 +549,16 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 
 	// Empty state.
 	if len(groups) == 0 {
+		if scopeDocID != "" {
+			return uiw.Card(uiw.CardProps{
+				Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "duplicates-statement-empty"),
+					P(ClassStr("t-body "+tw.Fold(tw.FontMedium)), "No possible duplicates found in this statement."),
+					P(css.Class("t-caption", tw.TextDim), "Every row imported by this statement is distinct from existing ledger entries in its account."),
+					If(allWorkspaceGroups > 0, Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "duplicates-show-all-accounts"),
+						OnClick(clearScope), fmt.Sprintf("Review %d duplicate group(s) across all accounts", allWorkspaceGroups))),
+				),
+			})
+		}
 		return uiw.Card(uiw.CardProps{
 			Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
 				P(ClassStr("t-body "+tw.Fold(tw.FontMedium)), uistate.T("duplicates.emptyTitle")),

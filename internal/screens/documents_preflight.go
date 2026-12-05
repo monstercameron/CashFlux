@@ -21,6 +21,7 @@ import (
 
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
+	"github.com/monstercameron/GoWebComponents/v8/router"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
@@ -247,6 +248,14 @@ type importRunRowProps struct {
 // checkpoint is still in the ring.
 func importRunRow(p importRunRowProps) ui.Node {
 	rollback := ui.UseEvent(Prevent(func() { p.OnRollback(p.Doc) }))
+	stmtDocAtom := useStatementReviewDocID()
+	importModalOpen := uistate.UseImportPanelOpen()
+	nav := router.UseNavigate()
+	resumeReview := ui.UseEvent(Prevent(func() {
+		stmtDocAtom.Set(p.Doc.ID)
+		importModalOpen.Set(false)
+		nav.Navigate(uistate.RoutePath("/transactions"))
+	}))
 	d := p.Doc
 	label, result, _ := importdraft.HistoryText(d, "", p.Txns, uistate.T)
 	if p.AcctName != "" {
@@ -258,8 +267,12 @@ func importRunRow(p importRunRowProps) ui.Node {
 		Div(Style(map[string]string{"display": "flex", "gap": "var(--space-2)", "align-items": "baseline", "flex-wrap": "wrap", "min-width": "0", "overflow-wrap": "anywhere"}),
 			Span(when), Span(label), Span(uistate.T("importux.added", importdraft.AddedCount(d))),
 			Details(Summary(css.Class(importFocus), uistate.T("importux.review")), P(result))),
-		If(uistate.HasCheckpoint(d.CheckpointID),
-			Button(css.Class("btn", tw.ShrinkO), Type("button"), Attr("data-testid", "import-rollback"),
-				Title(uistate.T("documents.rollbackTitle")), OnClick(rollback), uistate.T("documents.rollbackBtn"))),
+		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.ShrinkO),
+			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-history-resume-review"),
+				OnClick(resumeReview), "Resume statement review"),
+			If(uistate.HasCheckpoint(d.CheckpointID),
+				Button(css.Class("btn", tw.ShrinkO), Type("button"), Attr("data-testid", "import-rollback"),
+					Title(uistate.T("documents.rollbackTitle")), OnClick(rollback), uistate.T("documents.rollbackBtn"))),
+		),
 	)
 }

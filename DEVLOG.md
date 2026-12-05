@@ -1,3 +1,11 @@
+## 2026-12-05 — Fix Statement Review closing balance, modal layering, scoped duplicates, reload resume, and OFX refresh (#171, #172, #173, #174, #180)
+
+- `#171`: Parsed OFX `DTSTART`/`DTEND`/`LEDGERBAL` (`BALAMT` + `DTASOF`), persisted `StatementMeta` per document ID in `SettingKV`, and evaluated `BalanceThrough` at the explicit closing/statement end date while displaying statement period and transaction range separately.
+- `#172`: Made `StatementReviewSheet` close itself when launching Edit transaction, Review transfers, or Review duplicates, and automatically reopen with updated progress when the child surface finishes.
+- `#173`: Added `dedupe.FilterGroupsBySourceDoc` and `UseDuplicatesScopeDocID` so statement duplicate review only shows groups involving that statement (with a clear empty state and an all-accounts link).
+- `#174`: Added an explicit `Resume statement review` button on every Past imports row so unfinished statement reviews remain reachable after reloads or subsequent imports.
+- `#180`: Hid CSV format controls for structured OFX inputs and routed `useApplyStatementFormats` through `statement.ParseAny` when refreshing OFX data.
+
 ## 2026-12-05 — Fix Plan next month phone layout, validation, $0 allocations, and draft reset (#175, #176, #177, #178)
 
 - `#175`: Replaced the horizontal-scrolling 5-column table in `budgets_plan_next_month.go` with stacked card rows keeping Lock, Name, and Proposed input visible at 320px/390px phone widths.
