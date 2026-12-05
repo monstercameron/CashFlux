@@ -174,7 +174,7 @@ func WindowMonthlyPlanByBudget(statuses []budgeting.Status, start, end time.Time
 			}
 			b := s.Budget
 			base, err := budgeting.BudgetBaseAt(b, monthStart)
-			if !s.Start.IsZero() && coveredStart.Before(s.End) && coveredEnd.After(s.Start) && s.Base.Currency != "" {
+			if !s.Start.IsZero() && s.Start.Equal(monthStart) && s.Base.Currency != "" {
 				base = s.Base
 			}
 			if err != nil {

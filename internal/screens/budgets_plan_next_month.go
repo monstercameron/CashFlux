@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -46,6 +48,7 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 	}
 	app := appstate.Default
 	vw := uistate.UsePeriod().Get()
+	srcStart, srcEnd := vw.Range()
 	dest := vw.Shift(1)
 	destStart, _ := dest.Range()
 	base := props.View.Base
@@ -55,35 +58,80 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 	dec := currency.Decimals(base)
 
 	seedPlan := func() budgetview.NextMonthPlan {
+		var fx map[string]float64
+		var cats []domain.Category
+		var ledger budgeting.NettedLedger
+		if app != nil {
+			fx = app.Settings().FXRates
+			cats = app.Categories()
+			ledger = budgetLedgerForApp(app)
+		}
+		rates := currency.Rates{Base: base, Rates: fx}
+		monthlyPlans := budgetview.WindowMonthlyPlanByBudget(props.View.Statuses, srcStart, srcEnd, rates)
+		monthlyActuals := budgetview.WindowAttributedSpendByBudget(ledger, cats, props.View.Statuses, srcStart, srcEnd, budgetNow(), rates, base)
+		var unbudgetedActual int64
+		if app != nil {
+			var spendBudgets []domain.Budget
+			for _, s := range props.View.Statuses {
+				if s.Error == nil && !s.Budget.IsSaving() {
+					spendBudgets = append(spendBudgets, s.Budget)
+				}
+			}
+			if u, err := budgeting.ComputeUnbudgeted(spendBudgets, cats, ledger, srcStart, srcEnd, rates); err == nil {
+				unbudgetedActual = u.Total.Amount
+			}
+		}
 		var rows []budgetview.NextMonthRow
 		var totalCurrent int64
 		for _, s := range props.View.Statuses {
 			if s.Error != nil || s.Budget.IsSaving() || s.Budget.TrackingOnly {
 				continue
 			}
-			baseLim := s.Base.Amount
-			if baseLim <= 0 {
-				baseLim = s.Budget.Limit.Amount
+			monthlyLim := monthlyPlans[s.Budget.ID]
+			if monthlyLim <= 0 {
+				monthlyLim = s.Base.Amount
+				if monthlyLim <= 0 {
+					monthlyLim = s.Budget.Limit.Amount
+				}
+			}
+			nativeLim := s.Base.Amount
+			if nativeLim <= 0 {
+				nativeLim = s.Budget.Limit.Amount
 			}
 			rows = append(rows, budgetview.NextMonthRow{
-				BudgetID:          s.Budget.ID,
-				Name:              s.Budget.Name,
-				Currency:          base,
-				LastActualMinor:   s.Spent.Amount,
-				CurrentLimitMinor: baseLim,
-				ProposedMinor:     baseLim,
+				BudgetID:           s.Budget.ID,
+				Name:               s.Budget.Name,
+				Currency:           base,
+				Period:             s.Budget.Period,
+				NativeCurrentMinor: nativeLim,
+				LastActualMinor:    monthlyActuals[s.Budget.ID],
+				CurrentLimitMinor:  monthlyLim,
+				ProposedMinor:      monthlyLim,
 			})
-			totalCurrent += baseLim
+			totalCurrent += monthlyLim
 		}
 		return budgetview.NextMonthPlan{
-			DestMonth:    destStart,
-			Currency:     base,
-			CeilingMinor: totalCurrent,
-			Rows:         rows,
+			SourceMonth:           srcStart,
+			DestMonth:             destStart,
+			Currency:              base,
+			CeilingMinor:          totalCurrent,
+			UnbudgetedActualMinor: unbudgetedActual,
+			Rows:                  rows,
 		}
 	}
 
-	planS := ui.UseState(seedPlan())
+	formatDrafts := func(p budgetview.NextMonthPlan) map[string]string {
+		m := make(map[string]string, len(p.Rows))
+		for _, r := range p.Rows {
+			m[r.BudgetID] = money.FormatMinor(r.ProposedMinor, dec)
+		}
+		return m
+	}
+
+	initialPlan := seedPlan()
+	planS := ui.UseState(initialPlan)
+	draftsS := ui.UseState(formatDrafts(initialPlan))
+	syncGen := ui.UseState(0)
 	ceilingDraft := ui.UseState(money.FormatMinor(planS.Get().CeilingMinor, dec))
 	onCeilingInput := ui.UseEvent(func(v string) {
 		ceilingDraft.Set(v)
@@ -94,7 +142,10 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 		}
 	})
 	fitUnlocked := ui.UseEvent(Prevent(func() {
-		planS.Set(planS.Get().FitUnlockedToCeiling())
+		fitted := planS.Get().FitUnlockedToCeiling()
+		planS.Set(fitted)
+		draftsS.Set(formatDrafts(fitted))
+		syncGen.Set(syncGen.Get() + 1)
 	}))
 	closeDialog := func() { openAtom.Set(false) }
 	applyPlan := func() {
@@ -115,6 +166,8 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 	}
 
 	plan := planS.Get()
+	drafts := draftsS.Get()
+	gen := syncGen.Get()
 	sum := plan.Summarize()
 	vsActualText := uistate.T("budgetsGlance.planNextVsActualLess", fmtMoney(money.New(-sum.VsLastActual, base)))
 	if sum.VsLastActual > 0 {
@@ -128,11 +181,25 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 	}
 
 	onToggleLock := func(id string) { planS.Set(planS.Get().ToggleLock(id)) }
-	onRowAmount := func(id string, minor int64) { planS.Set(planS.Get().SetProposed(id, minor)) }
+	onRowDraft := func(id, raw string) {
+		nextDrafts := make(map[string]string, len(draftsS.Get())+1)
+		for k, v := range draftsS.Get() {
+			nextDrafts[k] = v
+		}
+		nextDrafts[id] = raw
+		draftsS.Set(nextDrafts)
+		if parsed, err := money.ParseMinor(strings.TrimSpace(raw), dec); err == nil && parsed >= 0 {
+			planS.Set(planS.Get().SetProposed(id, parsed))
+		}
+	}
 
-	rowNodes := MapKeyed(plan.Rows, func(r budgetview.NextMonthRow) any { return r.BudgetID }, func(r budgetview.NextMonthRow) ui.Node {
+	rowNodes := MapKeyed(plan.Rows, func(r budgetview.NextMonthRow) any { return fmt.Sprintf("%s:%d", r.BudgetID, gen) }, func(r budgetview.NextMonthRow) ui.Node {
+		d, ok := drafts[r.BudgetID]
+		if !ok {
+			d = money.FormatMinor(r.ProposedMinor, dec)
+		}
 		return ui.CreateElement(planNextMonthRowComp, planNextMonthRowProps{
-			Row: r, Base: base, Dec: dec, OnToggleLock: onToggleLock, OnAmount: onRowAmount,
+			Row: r, Base: base, Draft: d, OnToggleLock: onToggleLock, OnDraft: onRowDraft,
 		})
 	})
 
@@ -160,6 +227,8 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 			Div(css.Class("card", tw.FlexCol, tw.Gap1), Attr("data-testid", "plan-next-comparisons"),
 				P(css.Class(tw.FontSM), Attr("data-testid", "plan-next-vs-actual"), vsActualText),
 				P(css.Class(tw.FontSM, tw.FontMedium), Attr("data-testid", "plan-next-vs-ceiling"), vsCeilingText),
+				P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "plan-next-projected"),
+					fmt.Sprintf("Projected %s monthly plan: %s", dest.Label(), fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
 				P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "plan-next-locked-summary"),
 					uistate.T("budgetsGlance.planNextLockedRoom", fmtMoney(money.New(sum.LockedTotal, base)), fmtMoney(money.New(sum.UnlockedRoom, base)))),
 			),
@@ -186,33 +255,30 @@ func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 type planNextMonthRowProps struct {
 	Row          budgetview.NextMonthRow
 	Base         string
-	Dec          int
+	Draft        string
 	OnToggleLock func(string)
-	OnAmount     func(string, int64)
+	OnDraft      func(string, string)
 }
 
 func planNextMonthRowComp(p planNextMonthRowProps) ui.Node {
 	r := p.Row
-	draft := ui.UseState(money.FormatMinor(r.ProposedMinor, p.Dec))
-	ui.UseEffect(func() func() {
-		draft.Set(money.FormatMinor(r.ProposedMinor, p.Dec))
-		return nil
-	}, r.ProposedMinor)
 	onLock := ui.UseEvent(func() { p.OnToggleLock(r.BudgetID) })
-	onInput := ui.UseEvent(func(v string) {
-		draft.Set(v)
-		if parsed, err := money.ParseMinor(strings.TrimSpace(v), p.Dec); err == nil && parsed >= 0 {
-			p.OnAmount(r.BudgetID, parsed)
-		}
-	})
+	onInput := ui.UseEvent(func(v string) { p.OnDraft(r.BudgetID, v) })
+	cadenceTag := ""
+	if r.Period != "" && r.Period != domain.PeriodMonthly {
+		cadenceTag = string(r.Period)
+	}
 	return Tr(Attr("data-testid", "plan-next-row-"+r.BudgetID),
 		Td(Input(append([]any{Type("checkbox"), Attr("data-testid", "plan-next-lock-"+r.BudgetID), Attr("aria-label", fmt.Sprintf("Lock %s", r.Name)), OnChange(onLock)}, checkedAttr(r.Locked)...)...)),
-		Td(r.Name),
+		Td(
+			Span(r.Name),
+			If(cadenceTag != "", Span(css.Class(tw.FontXS, tw.TextDim), fmt.Sprintf(" (%s · %s/%s)", cadenceTag, fmtMoney(money.New(r.NativeProposedMinor(), p.Base)), cadenceTag))),
+		),
 		Td(css.Class("fig"), fmtMoney(money.New(r.LastActualMinor, p.Base))),
 		Td(css.Class("fig"), fmtMoney(money.New(r.CurrentLimitMinor, p.Base))),
 		Td(uiw.TextInput(uiw.TextFieldProps{
 			TestID:    "plan-next-input-" + r.BudgetID,
-			Value:     draft.Get(),
+			Value:     p.Draft,
 			Disabled:  r.Locked,
 			OnInput:   onInput,
 			AriaLabel: r.Name,

@@ -6,38 +6,76 @@ import (
 	"math"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// NextMonthRow is one budget line in the Plan next month ceiling planner (#118).
+// NextMonthRow is one budget line in the Plan next month ceiling planner (#118, #168).
+// CurrentLimitMinor and ProposedMinor are always on a common monthly-equivalent
+// basis in Currency so mixed cadences (weekly/monthly/quarterly/annual) fit
+// cleanly under a single monthly ceiling.
 type NextMonthRow struct {
-	BudgetID         string
-	Name             string
-	Currency         string
-	LastActualMinor  int64
+	BudgetID          string
+	Name              string
+	Currency          string
+	Period            domain.Period
+	NativeCurrentMinor int64
+	LastActualMinor   int64
 	CurrentLimitMinor int64
-	ProposedMinor    int64
-	Locked           bool
+	ProposedMinor     int64
+	Locked            bool
+}
+
+// NativeProposedMinor converts the row's monthly-equivalent ProposedMinor into
+// the budget's native cadence for persistence (#168).
+func (r NextMonthRow) NativeProposedMinor() int64 {
+	if r.Period == "" || r.Period == domain.PeriodMonthly {
+		return r.ProposedMinor
+	}
+	conv, err := budgeting.PeriodEquivalent(money.New(r.ProposedMinor, r.Currency), domain.PeriodMonthly, r.Period)
+	if err != nil {
+		return r.ProposedMinor
+	}
+	return conv.Amount
+}
+
+// ProjectedMonthlyMinor returns the exact monthly-equivalent amount that
+// persists after converting ProposedMinor to the budget's native cadence and
+// normalizing back to monthly (#168).
+func (r NextMonthRow) ProjectedMonthlyMinor() int64 {
+	if r.Period == "" || r.Period == domain.PeriodMonthly {
+		return r.ProposedMinor
+	}
+	native := r.NativeProposedMinor()
+	back, err := budgeting.PeriodEquivalent(money.New(native, r.Currency), r.Period, domain.PeriodMonthly)
+	if err != nil {
+		return r.ProposedMinor
+	}
+	return back.Amount
 }
 
 // NextMonthPlan holds the interactive draft for planning a destination month
 // under a fixed spending ceiling with lockable allocations.
 type NextMonthPlan struct {
-	DestMonth    time.Time
-	Currency     string
-	CeilingMinor int64
-	Rows         []NextMonthRow
+	SourceMonth           time.Time
+	DestMonth             time.Time
+	Currency              string
+	CeilingMinor          int64
+	UnbudgetedActualMinor int64
+	Rows                  []NextMonthRow
 }
 
-// NextMonthSummary reports the two independent comparisons required by #118:
-// proposed vs last month's actual, and proposed vs the chosen ceiling.
+// NextMonthSummary reports the two independent comparisons required by #118/#168:
+// proposed vs last month's total eligible actual (including unbudgeted), and
+// proposed vs the chosen monthly ceiling, plus the exact projected monthly plan.
 type NextMonthSummary struct {
-	LastActualTotal int64
-	CurrentTotal    int64
-	ProposedTotal   int64
-	LockedTotal     int64
-	UnlockedTotal   int64
+	LastActualTotal       int64
+	CurrentTotal          int64
+	ProposedTotal         int64
+	ProjectedMonthlyTotal int64
+	LockedTotal           int64
+	UnlockedTotal         int64
 	// VsLastActual is ProposedTotal - LastActualTotal (negative = spending less).
 	VsLastActual int64
 	// LeftToAllocate is CeilingMinor - ProposedTotal (positive = room left, negative = over ceiling).
@@ -48,11 +86,12 @@ type NextMonthSummary struct {
 
 // Summarize computes the live totals and both independent comparisons.
 func (p NextMonthPlan) Summarize() NextMonthSummary {
-	var s NextMonthSummary
+	s := NextMonthSummary{LastActualTotal: p.UnbudgetedActualMinor}
 	for _, r := range p.Rows {
 		s.LastActualTotal += r.LastActualMinor
 		s.CurrentTotal += r.CurrentLimitMinor
 		s.ProposedTotal += r.ProposedMinor
+		s.ProjectedMonthlyTotal += r.ProjectedMonthlyMinor()
 		if r.Locked {
 			s.LockedTotal += r.ProposedMinor
 		} else {
@@ -129,32 +168,72 @@ func (p NextMonthPlan) FitUnlockedToCeiling() NextMonthPlan {
 }
 
 // ApplyToBudgets produces updated copies of only the budgets whose proposed
-// limit changed, recording the new base limit in LimitHistory for DestMonth
-// without altering rollover settings or other months.
+// monthly limit changed, converting each monthly figure to the budget's native
+// cadence (#168) and recording LimitHistory for DestMonth while preserving the
+// source month's historical plan and any shared quarterly/annual period start
+// (#170).
 func (p NextMonthPlan) ApplyToBudgets(existing []domain.Budget) []domain.Budget {
 	byID := make(map[string]NextMonthRow, len(p.Rows))
 	for _, r := range p.Rows {
 		byID[r.BudgetID] = r
 	}
-	monthKey := time.Date(p.DestMonth.Year(), p.DestMonth.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	destMonth := time.Date(p.DestMonth.Year(), p.DestMonth.Month(), 1, 0, 0, 0, 0, time.UTC)
+	monthKey := destMonth.Format("2006-01-02")
+	srcMonth := p.SourceMonth
+	if srcMonth.IsZero() {
+		srcMonth = destMonth.AddDate(0, -1, 0)
+	}
+	srcMonth = time.Date(srcMonth.Year(), srcMonth.Month(), 1, 0, 0, 0, 0, time.UTC)
+	srcMonthKey := srcMonth.Format("2006-01-02")
+
 	var updated []domain.Budget
 	for _, b := range existing {
 		row, ok := byID[b.ID]
 		if !ok || row.ProposedMinor <= 0 || row.ProposedMinor == row.CurrentLimitMinor {
 			continue
 		}
-		next := b
-		if next.LimitHistory == nil {
-			next.LimitHistory = make(map[string]int64)
-		} else {
-			cp := make(map[string]int64, len(next.LimitHistory)+1)
-			for k, v := range next.LimitHistory {
-				cp[k] = v
-			}
-			next.LimitHistory = cp
+		if row.Period == "" {
+			row.Period = b.Period
 		}
-		next.LimitHistory[monthKey] = row.ProposedMinor
-		next.Limit = money.New(row.ProposedMinor, next.Limit.Currency)
+		if row.Currency == "" {
+			row.Currency = b.Limit.Currency
+		}
+		nativeProposed := row.NativeProposedMinor()
+		if nativeProposed <= 0 {
+			continue
+		}
+		next := b
+		cp := make(map[string]int64, len(b.LimitHistory)+2)
+		hasPriorEntry := false
+		for k, v := range b.LimitHistory {
+			cp[k] = v
+			if k <= srcMonthKey {
+				hasPriorEntry = true
+			}
+		}
+		// Preserve historical source-month (and shared non-monthly period start)
+		// limit before writing the destination month (#170).
+		if !hasPriorEntry {
+			priorNative := b.Limit.Amount
+			if baseAtSrc, err := budgeting.BudgetBaseAt(b, srcMonth); err == nil && baseAtSrc.Amount > 0 {
+				priorNative = baseAtSrc.Amount
+			}
+			// Seed at the earlier of srcMonth or the budget's period start containing srcMonth
+			// so quarterly/annual periods that span srcMonth keep their original base.
+			seedTime := srcMonth
+			if ps, _ := budgeting.PeriodRange(b.Period, srcMonth, time.Sunday); !ps.IsZero() && ps.Before(seedTime) {
+				seedTime = ps
+			}
+			cp[seedTime.Format("2006-01-02")] = priorNative
+		}
+		cp[monthKey] = nativeProposed
+		next.LimitHistory = cp
+		// Keep next.Limit untouched for non-monthly budgets that share a period
+		// with earlier months, or update only if no prior history existed; all
+		// period-aware lookups resolve through LimitHistory via BudgetBaseAt.
+		if b.Period == "" || b.Period == domain.PeriodMonthly {
+			next.Limit = money.New(nativeProposed, next.Limit.Currency)
+		}
 		updated = append(updated, next)
 	}
 	return updated

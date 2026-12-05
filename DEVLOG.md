@@ -1,3 +1,9 @@
+## 2026-12-04 — Fix Plan next month monthly basis, Fit input sync & historical preservation (#168, #169, #170)
+
+- Converted `NextMonthPlan` to operate on monthly-equivalent amounts across weekly/monthly/quarterly/annual budgets, added `UnbudgetedActualMinor` to `LastActualTotal`, and projected the exact post-rounding destination monthly total.
+- Seeded historical source-month (and shared quarterly/annual period start) baselines in `LimitHistory` before writing `DestMonth`, and ensured `budgetSummaryWindowPlan` / `WindowMonthlyPlanByBudget` respect month-specific `LimitHistory` entries so earlier months stay untouched.
+- Lifted `draftsS` and `syncGen` into `budgetPlanNextMonthDialog` so clicking `Fit unlocked to ceiling` updates every visible and off-screen Proposed input synchronously.
+
 ## 2026-12-04 — Reconcile Explain overage with monthly Budgets headline (#167)
 
 - Added `SpendUnion.AttributedContribution` so overlapping budgets attribute each transaction/split line once and sum to `PrepareSummarySpending.Amount` identically.
