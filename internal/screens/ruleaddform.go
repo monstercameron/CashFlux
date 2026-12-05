@@ -21,13 +21,46 @@ import (
 )
 
 // categorySelectOptions builds a kind-filtered category list with full paths.
-func categorySelectOptions(cats []domain.Category, selected string) []uiw.SelectOption {
+func categorySelectOptionsForRule(cats []domain.Category, selected string, conds []rules.RuleCondition) []uiw.SelectOption {
 	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("rules.chooseCategory")}}
-	kind := ruleCategoryKind(cats, selected)
-	for _, c := range categoryOptions(cats, kind) {
+	flow := ruleConditionFlow(conds)
+	switch flow {
+	case "inflow":
+		for _, c := range categoryOptions(cats, domain.KindIncome) {
+			opts = append(opts, uiw.SelectOption{Value: c.ID, Label: c.Path})
+		}
+		return opts
+	case "outflow":
+		for _, c := range categoryOptions(cats, domain.KindExpense) {
+			opts = append(opts, uiw.SelectOption{Value: c.ID, Label: c.Path})
+		}
+		return opts
+	}
+	// When no direction condition restricts the rule, expose both Expense and
+	// Income categories so users can always create income rules (#187).
+	for _, c := range categoryOptions(cats, domain.KindExpense) {
 		opts = append(opts, uiw.SelectOption{Value: c.ID, Label: c.Path})
 	}
+	for _, c := range categoryOptions(cats, domain.KindIncome) {
+		opts = append(opts, uiw.SelectOption{Value: c.ID, Label: "Income: " + c.Path})
+	}
 	return opts
+}
+
+func ruleConditionFlow(conds []rules.RuleCondition) string {
+	for _, c := range conds {
+		if c.Field == rules.ConditionFieldFlow && c.Op == rules.ConditionOpEquals {
+			v := strings.ToLower(strings.TrimSpace(c.Value))
+			if v == "inflow" || v == "outflow" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func categorySelectOptions(cats []domain.Category, selected string) []uiw.SelectOption {
+	return categorySelectOptionsForRule(cats, selected, nil)
 }
 
 func ruleCategoryKind(cats []domain.Category, selected string) domain.CategoryKind {
@@ -35,6 +68,16 @@ func ruleCategoryKind(cats []domain.Category, selected string) domain.CategoryKi
 		if c.ID == selected {
 			return c.Kind
 		}
+	}
+	return domain.KindExpense
+}
+
+func ruleCategoryKindForConds(cats []domain.Category, selected string, conds []rules.RuleCondition) domain.CategoryKind {
+	if selected != "" {
+		return ruleCategoryKind(cats, selected)
+	}
+	if ruleConditionFlow(conds) == "inflow" {
+		return domain.KindIncome
 	}
 	return domain.KindExpense
 }
@@ -249,7 +292,7 @@ func ruleAddForm(props RuleAddFormProps) ui.Node {
 				Value: strings.TrimSpace(s.value),
 			})
 		}
-		return conds
+		return rules.MergeMatchWithConditions(match.Get(), conds)
 	}
 
 	add := ui.UseEvent(Prevent(func() {
@@ -315,8 +358,9 @@ func ruleAddForm(props RuleAddFormProps) ui.Node {
 		}
 	}))
 
-	catOpts := categorySelectOptions(cats, categoryID.Get())
-	kind := ruleCategoryKind(cats, categoryID.Get())
+	activeConds := collectConditions()
+	catOpts := categorySelectOptionsForRule(cats, categoryID.Get(), activeConds)
+	kind := ruleCategoryKindForConds(cats, categoryID.Get(), activeConds)
 	pickerNode := Fragment()
 	if pickerOpen.Get() {
 		pickerNode = ui.CreateElement(CategoryPicker, CategoryPickerProps{
@@ -432,8 +476,12 @@ func ruleAddForm(props RuleAddFormProps) ui.Node {
 			if (liveMatch == "" && len(liveConds) == 0) || len(ctxs) == 0 {
 				return Fragment()
 			}
-			liveCount := rules.Rule{Match: liveMatch, Conditions: liveConds}.MatchCountFull(ctxs)
-			return P(css.Class("muted", "fg-span"), Attr("role", "status"), uistate.T("rules.matchCountMeta", plural(liveCount, "transaction")))
+			liveCount, liveSamples := rules.Rule{Match: liveMatch, Conditions: liveConds}.SampleMatchingMerchants(ctxs, 3)
+			previewText := uistate.T("rules.matchCountMeta", plural(liveCount, "transaction"))
+			if len(liveSamples) > 0 {
+				previewText += " (" + strings.Join(liveSamples, ", ") + ")"
+			}
+			return P(css.Class("muted", "fg-span"), Attr("role", "status"), previewText)
 		}(),
 		// Retroactive vs future-only: saving alone is future-only; this opt-in
 		// also backfills the new rule onto its existing matches.

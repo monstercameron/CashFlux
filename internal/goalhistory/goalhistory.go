@@ -157,16 +157,30 @@ func SeriesChecked(g domain.Goal, plannedMinor int64, months int, now time.Time)
 		b.amount, b.count, b.detailed = total, b.count+count, b.detailed || detailed
 		return nil
 	}
-	// Roll-ups first; the itemized entries add on top.
+	// Roll-ups first; the itemized entries add on top. Opening balances ("Saved
+	// so far" at creation) count toward overall progress, not monthly new savings (#192).
+	earliestActive := ""
+	if !g.CreatedAt.IsZero() {
+		earliestActive = MonthKey(g.CreatedAt)
+	}
 	for _, h := range g.ContributionHistory {
 		if err := add(h.Month, h.Amount.Currency, h.Amount.Amount, h.Count, false); err != nil {
 			return nil, err
 		}
+		if earliestActive != "" && h.Month < earliestActive {
+			earliestActive = h.Month
+		}
 	}
 	for _, c := range g.Contributions {
+		if c.Opening {
+			continue
+		}
 		k := MonthKey(c.At)
 		if err := add(k, c.Amount.Currency, c.Amount.Amount, 1, true); err != nil {
 			return nil, err
+		}
+		if earliestActive != "" && k < earliestActive {
+			earliestActive = k
 		}
 	}
 
@@ -174,7 +188,12 @@ func SeriesChecked(g domain.Goal, plannedMinor int64, months int, now time.Time)
 	for i := range months {
 		m := start.AddDate(0, i, 0)
 		k := MonthKey(m)
-		p := Point{Month: k, Label: m.Format("Jan 2006"), PlannedMinor: max64(plannedMinor, 0)}
+		monthPlan := max64(plannedMinor, 0)
+		// Months before the goal existed have no missed plan obligations (#193).
+		if earliestActive != "" && k < earliestActive {
+			monthPlan = 0
+		}
+		p := Point{Month: k, Label: m.Format("Jan 2006"), PlannedMinor: monthPlan}
 		if b, ok := buckets[k]; ok {
 			p.ActualMinor, p.Count, p.Detailed = b.amount, b.count, b.detailed
 		}

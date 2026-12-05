@@ -153,6 +153,29 @@ func matchOneCondition(c RuleCondition, payee, desc string, amountMinor int64, c
 	}
 }
 
+// MergeMatchWithConditions preserves a non-empty merchant match phrase as an
+// explicit payee-contains condition when structured conditions are added, unless
+// the user already specified a payee or description condition (#188).
+func MergeMatchWithConditions(match string, conds []RuleCondition) []RuleCondition {
+	m := strings.TrimSpace(match)
+	if m == "" || len(conds) == 0 {
+		return conds
+	}
+	for _, c := range conds {
+		if c.Field == ConditionFieldPayee || c.Field == ConditionFieldDescription {
+			return conds
+		}
+	}
+	out := make([]RuleCondition, 0, len(conds)+1)
+	out = append(out, RuleCondition{
+		Field: ConditionFieldPayee,
+		Op:    ConditionOpContains,
+		Value: m,
+	})
+	out = append(out, conds...)
+	return out
+}
+
 // matchFlow evaluates a direction condition from the signed amount. Zero has
 // no flow direction and does not match either value.
 func matchFlow(amountMinor int64, op ConditionOp, value string) bool {

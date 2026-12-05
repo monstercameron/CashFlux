@@ -1,3 +1,10 @@
+## 2026-12-05 — Fix Rules income categories & merchant+amount conditions, and Goal opening balance & creation-month compliance (#187, #188, #192, #193)
+
+- `#187`: Updated `ruleaddform.go` (`categorySelectOptionsForRule` / `ruleCategoryKindForConds`) so Money in rules show income categories and unfiltered rule creation exposes both Expense and Income categories.
+- `#188`: Added `rules.MergeMatchWithConditions` and `SampleMatchingMerchants` so adding an amount or direction condition preserves the merchant text as a payee-contains condition and previews representative matching merchants alongside the count.
+- `#192`: Added `GoalContribution.Opening` so initial `Saved so far` balances count toward total goal progress without inflating current-month contributions in `goalhistory.SeriesChecked`.
+- `#193`: Added `Goal.CreatedAt` and clamped `PlannedMinor` to 0 for months prior to the goal's earliest active/creation month in `goalhistory.SeriesChecked`, preventing newly created goals from reporting 11 missed months.
+
 ## 2026-12-05 — Fix Recurring bills overdue timezone, future occurrence mark-paid, card payment transfer, scoped View transactions, and segment lineup totals (#185, #186, #189, #190, #191)
 
 - `#186`: Normalized `recurringview.calendarDay` to UTC calendar dates so date-only bills due on the current local calendar date are never marked overdue in non-UTC timezones (e.g. America/New_York).

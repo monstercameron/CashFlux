@@ -1292,6 +1292,10 @@ type Goal struct {
 	CurrentAmount money.Money `json:"currentAmount"`
 	TargetDate    time.Time   `json:"targetDate,omitempty"`
 	AccountID     string      `json:"accountId,omitempty"`
+	// CreatedAt records when the goal was created so monthly funding compliance
+	// history starts when the goal actually began rather than counting earlier
+	// months as missed (#193). Zero for legacy goals (backward-compatible).
+	CreatedAt time.Time `json:"createdAt,omitempty"`
 	// Kind selects how the goal measures progress (financial / checklist /
 	// milestone / habit). The empty string is treated as financial for backwards-
 	// compatibility with goals created before this field. JSON round-trips
@@ -1480,6 +1484,10 @@ type GoalContribution struct {
 	// on solo goals or legacy contributions recorded before attribution — those
 	// fall back to the contributing member's context at read time. Additive.
 	MemberID string `json:"memberId,omitempty"`
+	// Opening marks initial "Saved so far" money entered at goal creation so it
+	// counts toward overall progress without being reported as a new monthly
+	// contribution (#192).
+	Opening bool `json:"opening,omitempty"`
 }
 
 // MaxGoalContributions bounds the retained contribution log per goal. Contributions

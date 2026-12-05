@@ -162,12 +162,14 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 		}
 		// Base goal common to every kind. Money defaults to a zeroed base-currency
 		// amount so non-financial goals still carry a valid currency downstream.
+		now := time.Now()
 		g := domain.Goal{
 			ID: id.New(), Name: strings.TrimSpace(name.Get()), Scope: scope, OwnerID: owner.Get(),
 			Kind: kind, TargetDate: targetDate,
 			TargetAmount: money.New(0, base), CurrentAmount: money.New(0, base),
 			Custom:         custom,
-			LastReviewedAt: time.Now(), // a freshly-created goal counts as just reviewed
+			CreatedAt:      now,
+			LastReviewedAt: now, // a freshly-created goal counts as just reviewed
 		}
 		switch kind {
 		case domain.GoalKindFinancial:
@@ -182,11 +184,11 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 			}
 			g.TargetAmount = money.New(tgt, base)
 			g.CurrentAmount = money.New(cur, base)
-			// C9 (one provenance regime): seed money entered at creation is RECORDED as
-			// the goal's first contribution, so it's itemised and undoable exactly like
-			// money added later — never an unexplained starting number.
+			// Seed money entered at creation is stored as an opening balance so it
+			// counts toward overall progress without inflating this month's dated
+			// contributions (#192).
 			if cur > 0 {
-				g = g.RecordContribution(domain.GoalContribution{Amount: money.New(cur, base), At: time.Now()})
+				g = g.RecordContribution(domain.GoalContribution{Amount: money.New(cur, base), At: now, Opening: true})
 			}
 			g.AccountID = linkAcct.Get()
 			g.IsSinkingFund = isSinkingFund.Get()

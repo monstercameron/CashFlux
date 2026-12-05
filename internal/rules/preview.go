@@ -2,7 +2,11 @@
 
 package rules
 
-import "github.com/monstercameron/CashFlux/internal/payeeclean"
+import (
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/payeeclean"
+)
 
 // MatchCount returns how many of texts the rule would match — the "matches N
 // existing transactions" preview a user wants before applying a rule to existing
@@ -76,6 +80,36 @@ func (r Rule) MatchCountFull(txns []TxnCtx) int {
 		}
 	}
 	return n
+}
+
+// SampleMatchingMerchants returns the total match count and up to limit
+// distinct representative merchant names matched by r (#188).
+func (r Rule) SampleMatchingMerchants(txns []TxnCtx, limit int) (int, []string) {
+	n := 0
+	seen := make(map[string]bool)
+	samples := make([]string, 0, limit)
+	for _, c := range txns {
+		if !r.matchesFull(c) {
+			continue
+		}
+		n++
+		if limit <= 0 || len(samples) >= limit {
+			continue
+		}
+		label := strings.TrimSpace(c.Payee)
+		if label == "" {
+			label = strings.TrimSpace(c.Desc)
+		}
+		if label == "" {
+			continue
+		}
+		key := strings.ToLower(label)
+		if !seen[key] {
+			seen[key] = true
+			samples = append(samples, label)
+		}
+	}
+	return n, samples
 }
 
 // CoveredFull returns how many transaction contexts are matched by at least
