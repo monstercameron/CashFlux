@@ -36920,3 +36920,8 @@ The Budgets hero previously showed only tracked budget spending, causing `Spent 
 ## 2026-12-04 — Scope Track untracked spending to selected period and skip excluded adjustments (#96)
 
 `untracked.Scan` (`internal/untracked/untracked.go`) omitted `t.CountsInReports()`, allowing excluded reconciliation adjustments to inflate suggested budgets, and `trackUntrackedForm` (`internal/screens/budgets_trackuntracked.go`) always scanned 12 months and preselected every historical category. Added `!t.CountsInReports()` to `untracked.Scan`, added `ScanUntrackedInPeriod` and `ResolveTrackRowsForPeriod` in `internal/budgetview/track.go`, added a `Selected period` (default) / `Last 12 months` scope toggle with explicit date ranges and suggestion basis copy, and added unit tests in `internal/untracked/untracked_test.go` and `internal/budgetview/track_test.go`.
+
+
+## 2026-12-04 — Unify transaction person label to "Member" across Columns, header, and Filters (#123)
+
+Columns previously labeled the toggle `"User"`, the ledger column header read `"Who"`, and Filters read `"Member"`. Updated `transactions.colUser` (`internal/i18n/en.go`) and `r4c.who` (`internal/i18n/en_r4c.go`) to `"Member"` so all three surfaces use the same term.

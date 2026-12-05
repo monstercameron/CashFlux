@@ -2084,7 +2084,7 @@ var english = Catalog{
 	"transactions.colAccount":          "Account",
 	"transactions.colCategory":         "Category",
 	"transactions.colSource":           "Source",
-	"transactions.colUser":             "User",
+	"transactions.colUser":             "Member",
 	"transactions.bulkNoMember":        "No one",
 	"transactions.memberToAssign":      "Member to assign",
 	"transactions.assignMember":        "Assign to",
