@@ -36865,3 +36865,8 @@ In `internal/styles/rules_uxt3.go`, `.bento-ledger .txn-table` / `tbody` / `thea
 ## 2026-12-04 — Fix Skip to transactions link on base-path deployments and Calendar view (#112)
 
 `internal/screens/transactions_widget.go` emitted a bare `href="#txn-ledger-anchor"`, which resolved against `<base href="/CashFlux/">` to `/CashFlux/#txn-ledger-anchor` (Dashboard) on GitHub Pages, and Calendar view had no `#txn-ledger-anchor` element. Prefixed the skip-link href with `uistate.RoutePath("/transactions")` (matching `internal/app/shell.go`'s `#main` skip link) and added `id="txn-ledger-anchor" tabindex="-1"` to `.txn-cal-card` in `internal/screens/transactions_calendar.go`.
+
+
+## 2026-12-04 — Expose valid ARIA grid/row/gridcell structure on Transactions calendar (#114)
+
+The Transactions calendar rendered seven `role="columnheader"` weekday headings inside `.txn-cal-week-head` without `role="row"` or a `role="grid"` parent (and used `display: contents` on `.txn-cal-week-head` and `.txn-cal-week-row`, which strips row semantics in Chromium). Added `role="grid"` to `.txn-cal-weeks`, `role="row"` to `.txn-cal-week-head` and `.txn-cal-week-row`, `role="columnheader"` to the Week total header, and `role="gridcell"` wrappers around day buttons and `.txn-cal-week-total` (`internal/screens/transactions_calendar.go`), and switched `.txn-cal-week-head, .txn-cal-week-row` from `display: contents` to explicit 8-column grid tracks (`internal/styles/rules_txncalendar.go`).

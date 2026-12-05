@@ -109,8 +109,21 @@ func registerTxnCalendar() {
 		prop("min-width", "56rem"),
 		prop("gap", "var(--space-1)"),
 	)
+	// Each row owns its own 8-column grid track rather than display:contents so
+	// role="row" stays present in the accessibility tree for role="columnheader"
+	// and role="gridcell" children (#114).
 	rule(".txn-cal-week-head, .txn-cal-week-row",
-		prop("display", "contents"),
+		prop("display", "grid"),
+		prop("grid-template-columns", "repeat(8,minmax(7rem,1fr))"),
+		prop("grid-column", "1 / -1"),
+		prop("gap", "var(--space-1)"),
+	)
+	rule(".txn-cal-gridcell",
+		prop("display", "flex"),
+		prop("min-width", "0"),
+	)
+	rule(".txn-cal-gridcell > .txn-cal-cell",
+		prop("width", "100%"),
 	)
 	rule(".txn-cal-week-head",
 		prop("margin-top", "var(--space-2)"),

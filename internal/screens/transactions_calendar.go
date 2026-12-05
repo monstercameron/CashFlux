@@ -175,7 +175,8 @@ func txnCalCalendar(props txnCalCalendarProps) ui.Node {
 		ID: "txn-calendar", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
 		Body: Div(css.Class("txn-cal", "txn-cal-card"), ID("txn-ledger-anchor"), Attr("tabindex", "-1"), nav, fxNotice,
 			Div(css.Class("txn-cal-viewport"),
-				Div(css.Class("txn-cal-weeks"), ui.CreateElement(txnCalWeekHeader, props.Headers), rows)),
+				Div(css.Class("txn-cal-weeks"), Attr("role", "grid"), Attr("aria-label", uistate.T("txnperiod.viewCal")),
+					ui.CreateElement(txnCalWeekHeader, props.Headers), rows)),
 			txnCalPreviewOverlay(preview.Get(), props.Items, hover.Leave),
 			txnCalOverflow(props.Month.Weeks),
 			Div(css.Class("txn-cal-legend"),
@@ -187,11 +188,11 @@ func txnCalCalendar(props txnCalCalendarProps) ui.Node {
 
 // txnCalWeekHeader renders the localized weekday columns and total heading.
 func txnCalWeekHeader(headers []txncalendarview.Header) ui.Node {
-	head := []any{css.Class("txn-cal-week-head")}
+	head := []any{css.Class("txn-cal-week-head"), Attr("role", "row")}
 	for _, header := range headers {
 		head = append(head, Div(css.Class("cal-head"), Attr("role", "columnheader"), Attr("aria-label", header.Aria), header.Text))
 	}
-	head = append(head, Div(css.Class("cal-head"), uistate.T("transactions.calWeekTotal")))
+	head = append(head, Div(css.Class("cal-head"), Attr("role", "columnheader"), uistate.T("transactions.calWeekTotal")))
 	return Div(head...)
 }
 
@@ -211,7 +212,7 @@ func txnCalWeekRow(props txnCalWeekRowProps) ui.Node {
 				AriaLabel: day.AriaLabel, Count: day.Count, Ghosts: day.Ghosts, Rates: day.Rates, OnPick: props.OnPick, Hover: props.Hover,
 			})
 		})
-	return Div(css.Class("txn-cal-week-row"), cells, ui.CreateElement(txnCalWeekTotal, props.Week.Total))
+	return Div(css.Class("txn-cal-week-row"), Attr("role", "row"), cells, ui.CreateElement(txnCalWeekTotal, props.Week.Total))
 }
 
 type txnCalWeekTotalProps = txncalendarview.WeekInput
@@ -223,7 +224,7 @@ func txnCalWeekTotal(props txnCalWeekTotalProps) ui.Node {
 	for _, line := range summary.Lines {
 		lines = append(lines, Span(ClassStr(line.Class), line.Text))
 	}
-	return Div(css.Class("txn-cal-week-total"),
+	return Div(css.Class("txn-cal-week-total"), Attr("role", "gridcell"),
 		Attr("data-testid", "txn-cal-week-total"), Attr("aria-describedby", props.SummaryID), Attr("title", summary.Aria),
 		Span(css.Class("sr-only"), Attr("id", props.SummaryID), summary.Aria), Fragment(lines...))
 }
@@ -349,7 +350,7 @@ func txnCalMonthCell(props txnCalMonthCellProps) ui.Node {
 		If(summary.ShowNet, Span(ClassStr("txn-cal-net "+props.NetTone), props.NetStr)),
 		If(summary.ShowMoved, Span(css.Class("txn-cal-moved text-dim"), props.MovedStr)),
 		Span(css.Class("txn-cal-dots"), Fragment(dots...)), Fragment(ghosts...))
-	return Button(args...)
+	return Div(css.Class("txn-cal-gridcell"), Attr("role", "gridcell"), Button(args...))
 }
 
 // txnCalGhostMarker renders the existing inline, noninteractive scheduled label.
