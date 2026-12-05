@@ -18,7 +18,7 @@ import (
 // is armed.
 func postDueRecurringOnBoot() {
 	app := appstate.Default
-	if app == nil {
+	if app == nil || bootFinancialJobsPaused() {
 		return
 	}
 	n, err := app.PostDueRecurring(time.Now())

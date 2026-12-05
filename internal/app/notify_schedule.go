@@ -108,7 +108,7 @@ func scheduleNotifyCatchUp() {
 		notifySchedule.timer.Stop()
 	}
 	app := appstate.Default
-	if app == nil {
+	if app == nil || bootFinancialJobsPaused() {
 		return
 	}
 	revision, workspace := app.Rev(), recordWorkspace()
@@ -123,7 +123,7 @@ func scheduleNotifyCatchUp() {
 				uistate.PostNotice(uistate.T("notify.catchUpError"), true)
 			}
 		}()
-		if epoch != notifySchedule.epoch || appstate.Default != app || recordWorkspace() != workspace || suspendAutosave {
+		if epoch != notifySchedule.epoch || appstate.Default != app || recordWorkspace() != workspace || bootFinancialJobsPaused() {
 			return
 		}
 		if app.Rev() != revision {
@@ -151,6 +151,9 @@ func scheduleNotifyCatchUp() {
 		}
 		if job.err != nil {
 			app.Log().Warn("notification candidates could not be read", "err", job.err)
+			return
+		}
+		if bootFinancialJobsPaused() {
 			return
 		}
 		app.RequestDurable(func(result appstate.DurableResult) {

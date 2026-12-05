@@ -138,9 +138,11 @@ func TestIdleAutosaveDuringHostedHydrationDoesNotRaiseUnsavedBanner(t *testing.T
 	// Idle boot/ticker save while hosted hydration is still checking the server
 	// must stay silent and not flash "Changes aren't saved yet".
 	save()
+	scheduleNotifyCatchUp()
+	time.Sleep(50 * time.Millisecond)
 	f.Stabilize()
 	if cloudTestID(f, "div", "unsaved-changes") != nil {
-		t.Fatal("idle autosave during hosted hydration raised persist failure banner")
+		t.Fatal("idle autosave or notify catch-up during hosted hydration raised persist failure banner")
 	}
 
 	// An explicit durable writer request must still fail loudly while paused.

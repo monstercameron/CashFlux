@@ -220,6 +220,14 @@ type durableWaiter struct {
 	done     func(appstate.DurableResult)
 }
 
+func datasetPersistencePaused() bool {
+	return suspendAutosave || syncApplyPaused || hostedHydrationRequired() || pendingEnvelopeRaw != "" || autosaveBlocked()
+}
+
+func bootFinancialJobsPaused() bool {
+	return datasetPersistencePaused() || (hostedDocument() && hostedSessionKey() == "")
+}
+
 func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[string]string, func(error)), push func([]byte, time.Time)) (func(), func()) {
 	resetStaleDatasetState()
 	durableNoticeApp = app
@@ -265,9 +273,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 	inFlight := false
 	var waiters []durableWaiter
 	datasetMyGen = writerGeneration
-	paused := func() bool {
-		return suspendAutosave || syncApplyPaused || hostedHydrationRequired() || pendingEnvelopeRaw != "" || autosaveBlocked()
-	}
+	paused := datasetPersistencePaused
 	pausedErr := errors.New("saving is paused; keep this page open until recovery finishes")
 	var save func()
 	completeWaiters := func(revision, cursor uint64, err error) {

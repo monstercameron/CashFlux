@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Fixed
+- Prevented false "Changes aren't saved yet [Retry]" banner on the hosted sign-in and hydration gates: deferred boot financial background jobs (`scheduleNotifyCatchUp`, `postDueRecurringOnBoot`, `runDueScheduledWorkflowsOnBoot`, `fireBillDueTriggerOnBoot`) while dataset persistence is paused or the hosted auth gate is active (`bootFinancialJobsPaused()` in `internal/app/persist_records.go`, `internal/app/notify_schedule.go`, `internal/app/recurringpost.go`, `internal/app/scheduledworkflows.go`), and added a regression assertion in `internal/app/sync_v2_wasm_test.go`.
+
 ### Changed
 - Optimized startup and login critical paths:
   - Removed the parser-blocking 3.24 MB `mermaid.min.js` `<script>` from `web/index.html` and added on-demand lazy loading in `web/mermaid.js` (zero startup/login parse+eval cost; still precached offline by `sw.js`).

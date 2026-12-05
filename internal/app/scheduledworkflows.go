@@ -16,7 +16,7 @@ import (
 // immediate re-save so the advanced NextRun survives a reload.
 func runDueScheduledWorkflowsOnBoot() {
 	app := appstate.Default
-	if app == nil {
+	if app == nil || bootFinancialJobsPaused() {
 		return
 	}
 	now := time.Now()
@@ -85,7 +85,7 @@ func runDueScheduledWorkflowsOnBoot() {
 // recurring item is currently on or past its due date.
 func fireBillDueTriggerOnBoot() {
 	app := appstate.Default
-	if app == nil {
+	if app == nil || bootFinancialJobsPaused() {
 		return
 	}
 	app.FireBillDueTrigger(time.Now())
