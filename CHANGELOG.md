@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
+- Fixed #108 (`Transactions → Add Expense` invisible / click-through modal): `FlipPanel` (`internal/ui/flippanel.go`) now mounts immediately in its interactive `.flip-backdrop.show` / `.flip-inner.flipped` state and animates via compositor `@keyframes` (`cf-flip-backdrop-in`, `cf-flip-card-in` in `internal/styles/rules_flipfit.go`) instead of deferring visibility through `requestAnimationFrame` + Go state (which raced with simultaneous parent state updates such as `QuickAdd` direction seeding), and repaired two malformed `.flip-backdrop`/`.flip-inner` transition rules in `internal/styles/rules_gen.go`.
 - Prevented false "Changes aren't saved yet [Retry]" banner on the hosted sign-in and hydration gates: deferred boot financial background jobs (`scheduleNotifyCatchUp`, `postDueRecurringOnBoot`, `runDueScheduledWorkflowsOnBoot`, `fireBillDueTriggerOnBoot`) while dataset persistence is paused or the hosted auth gate is active (`bootFinancialJobsPaused()` in `internal/app/persist_records.go`, `internal/app/notify_schedule.go`, `internal/app/recurringpost.go`, `internal/app/scheduledworkflows.go`), and added a regression assertion in `internal/app/sync_v2_wasm_test.go`.
 
 ### Changed

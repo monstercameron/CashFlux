@@ -109,37 +109,11 @@ func FlipPanel(props FlipPanelProps) uic.Node {
 }
 
 func flipPanel(props FlipPanelProps) uic.Node {
-	// shown drives both the backdrop fade-in and the card flip; wait one
-	// animation frame after mount so the browser paints the unflipped initial
-	// state before transitioning to rotateY(180deg). Fall back immediately in
-	// headless/test runtimes without requestAnimationFrame.
-	shown := uic.UseState(props.NoEntrance)
-	uic.UseEffect(func() func() {
-		if shown.Get() {
-			return nil
-		}
-		raf := js.Global().Get("requestAnimationFrame")
-		if raf.Type() != js.TypeFunction {
-			shown.Set(true)
-			return nil
-		}
-		var cb js.Func
-		cancelled := false
-		cb = js.FuncOf(func(js.Value, []js.Value) any {
-			if !cancelled {
-				shown.Set(true)
-			}
-			cb.Release()
-			return nil
-		})
-		id := raf.Invoke(cb)
-		return func() {
-			cancelled = true
-			if caf := js.Global().Get("cancelAnimationFrame"); caf.Type() == js.TypeFunction {
-				caf.Invoke(id)
-			}
-		}
-	}, true)
+	// FlipPanel mounts directly in its visible, interactive state (.flip-backdrop.show
+	// and .flip-inner.flipped) and lets CSS @keyframes drive the 3D flip entrance.
+	// Driving visibility via requestAnimationFrame + Go state could race with a
+	// simultaneous parent state update (e.g. QuickAdd seeding expense/income kind),
+	// leaving the backdrop stuck at opacity:0 / pointer-events:none (#108).
 
 	// Generated ids contain colons, which a CSS selector cannot use unescaped. The id is
 	// used in the initial-focus selector, so the colons are replaced here.
@@ -200,9 +174,10 @@ func flipPanel(props FlipPanelProps) uic.Node {
 		save()
 	})
 
-	backdropCls, innerCls := flipBackdropClass(shown.Get()), "flip-inner"
-	if shown.Get() {
-		innerCls += " flipped"
+	backdropCls, innerCls := flipBackdropClass(true), "flip-inner flipped"
+	if props.NoEntrance {
+		backdropCls += " flip-no-entrance"
+		innerCls += " flip-no-entrance"
 	}
 
 	bodyCls := "set-body"

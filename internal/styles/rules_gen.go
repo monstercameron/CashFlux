@@ -348,6 +348,7 @@ func registerGenerated() {
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".flip-inner, .flip-backdrop",
 		transition("none"),
+		animation("none"),
 	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".toast",
 		animation("none"),
@@ -9754,7 +9755,7 @@ func registerGenerated() {
 		placeItems("center"),
 		opacity("0"),
 		pointerEvents("none"),
-		transition("opacity var(--motion-slow) var(--wonder-var(--ease-standard)), backdrop-filter var(--wonder-dur-slow) var(--wonder-var(--ease-standard))"),
+		transition("opacity var(--motion-slow) var(--ease-standard), backdrop-filter var(--motion-slow) var(--ease-standard)"),
 	)
 	rule(".flip-backdrop.show",
 		opacity("1"),
@@ -9777,7 +9778,7 @@ func registerGenerated() {
 		width("100%"),
 		height("100%"),
 		transformStyle("preserve-3d"),
-		transition("transform var(--motion-narrative) var(--var(--ease-standard)-standard)"),
+		transition("transform var(--motion-narrative) var(--ease-standard)"),
 		transform("rotateY(0) scale(.86)"),
 	)
 	rule(".flip-inner.flipped",

@@ -35,4 +35,21 @@ func registerFlipFit() {
 		prop("flex", "1 1 auto"),
 		prop("min-height", "0"),
 	)
+	// Native compositor entrance animations for FlipPanel (#108): the panel mounts
+	// immediately with .flip-backdrop.show (opacity:1; pointer-events:auto) and
+	// .flip-inner.flipped so it can never get stranded invisible or click-through.
+	keyframes("cf-flip-backdrop-in",
+		Frame{Offset: "from", Decls: []decl{opacity("0"), backdropFilter("blur(0px)")}},
+		Frame{Offset: "to", Decls: []decl{opacity("1"), backdropFilter("blur(calc(3px * var(--wonder-on)))")}},
+	)
+	keyframes("cf-flip-card-in",
+		Frame{Offset: "from", Decls: []decl{transform("rotateY(0) scale(.86)")}},
+		Frame{Offset: "to", Decls: []decl{transform("rotateY(180deg) scale(1)")}},
+	)
+	rule(".flip-backdrop.show:not(.flip-no-entrance)",
+		animation("cf-flip-backdrop-in var(--motion-slow) var(--ease-standard) both"),
+	)
+	rule(".flip-inner.flipped:not(.flip-no-entrance)",
+		animation("cf-flip-card-in var(--motion-narrative) var(--ease-standard) both"),
+	)
 }
