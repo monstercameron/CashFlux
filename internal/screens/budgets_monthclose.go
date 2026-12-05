@@ -124,9 +124,9 @@ func monthClosePeriodEnded(end, now time.Time) bool {
 }
 
 type monthCloseLeftoverLine struct {
-	name, amount, monthly string
-	outcome               string
-	rollover              bool
+	name, amount, committed, free, monthly string
+	outcome                                string
+	rollover                               bool
 }
 
 func monthCloseLeftovers(items []monthclose.Item, budgets []domain.Budget, base string) ([]monthCloseLeftoverLine, int64) {
@@ -155,8 +155,18 @@ func monthCloseLeftoversChecked(items []monthclose.Item, budgets []domain.Budget
 			return nil, 0, err
 		}
 		total = next
+		committedText := "—"
+		if item.CommittedMinor > 0 {
+			committedText = fmtMoney(money.New(item.CommittedMinor, base))
+		}
+		freeMinor := item.FreeMinor
+		if item.CommittedMinor == 0 && freeMinor == 0 {
+			freeMinor = item.Minor
+		}
 		lines = append(lines, monthCloseLeftoverLine{
-			name: item.Name, amount: fmtMoney(money.New(item.Minor, base)), monthly: fmtMoney(monthly),
+			name: item.Name, amount: fmtMoney(money.New(item.Minor, base)),
+			committed: committedText, free: fmtMoney(money.New(freeMinor, base)),
+			monthly: fmtMoney(monthly),
 			outcome: monthCloseLeftoverOutcomeKey(budget.Rollover), rollover: budget.Rollover,
 		})
 	}
@@ -207,13 +217,19 @@ func monthCloseLeftBody(s monthclose.Summary, budgets []domain.Budget, base stri
 		rows = append(rows, Div(css.Class("mc-leftover-row"), Attr("role", "row"),
 			Span(css.Class("mc-leftover-name"), Attr("role", "cell"), item.name),
 			Span(css.Class("mc-leftover-amount"), Attr("role", "cell"), item.amount),
+			Span(css.Class("mc-leftover-amount"), Attr("role", "cell"), item.committed),
+			Span(css.Class("mc-leftover-amount"), Attr("role", "cell"), item.free),
 			Span(css.Class("mc-leftover-monthly"), Attr("role", "cell"), item.monthly),
 			Span(css.Class("mc-leftover-outcome"), Attr("role", "cell"), uistate.T(item.outcome))))
 	}
 	body := []any{Div(css.Class("mc-leftovers"), Attr("role", "table"), Attr("aria-label", uistate.T("bv7g.monthclose.leftTitle")),
 		Div(css.Class("mc-leftover-head"), Attr("role", "row"),
-			Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.budget")), Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.left")),
-			Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.monthly")), Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.nextPeriod"))),
+			Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.budget")),
+			Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.left")),
+			Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.committed")),
+			Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.free")),
+			Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.monthly")),
+			Span(Attr("role", "columnheader"), uistate.T("bv7g.monthclose.nextPeriod"))),
 		Div(css.Class("mc-leftover-rows"), rows)),
 		P(css.Class("budget-sub"), Attr("data-testid", "monthclose-left-total"),
 			uistate.T("bv7g.monthclose.leftTotal", fmtMoney(money.New(monthlyTotal, base))))}

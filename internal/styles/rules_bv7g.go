@@ -24,8 +24,8 @@ func registerBV7G() {
 	)
 	rule(".mc-leftover-head, .mc-leftover-row",
 		display("grid"),
-		gridTemplateColumns("minmax(8rem, 1.4fr) minmax(5rem, 0.7fr) minmax(8rem, 1fr) minmax(9rem, 1.2fr)"),
-		prop("column-gap", "var(--space-3)"),
+		gridTemplateColumns("minmax(7rem, 1.3fr) minmax(4.5rem, 0.7fr) minmax(5rem, 0.75fr) minmax(4.5rem, 0.7fr) minmax(5.5rem, 0.8fr) minmax(7rem, 1fr)"),
+		prop("column-gap", "var(--space-2)"),
 		alignItems("center"),
 	)
 	rule(".mc-leftover-head",

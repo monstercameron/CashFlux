@@ -23,11 +23,13 @@ import (
 // display name, its cadence/rollover settings, and the amount at stake (always
 // >= 0, base minor units).
 type Item struct {
-	BudgetID string
-	Name     string
-	Minor    int64
-	Period   domain.Period
-	Rollover bool
+	BudgetID       string
+	Name           string
+	Minor          int64
+	CommittedMinor int64
+	FreeMinor      int64
+	Period         domain.Period
+	Rollover       bool
 }
 
 // Summary is the computed month-close picture for one budget period.
@@ -109,7 +111,19 @@ func Build(statuses []budgeting.Status, nameOf func(domain.Budget) string, expec
 				s.TotalOverMinor = total
 			}
 		case st.Remaining.Amount > 0:
-			s.Leftovers = append(s.Leftovers, Item{BudgetID: st.Budget.ID, Name: name(st.Budget), Minor: st.Remaining.Amount, Period: st.Budget.Period, Rollover: st.Budget.Rollover})
+			committed := int64(0)
+			free := st.Remaining.Amount
+			if st.CommitmentError == nil && st.Committed.Required.Amount > 0 {
+				committed = st.Committed.Required.Amount
+				free = st.FreeAfterCommitted.Amount
+				if free < 0 {
+					free = 0
+				}
+			}
+			s.Leftovers = append(s.Leftovers, Item{
+				BudgetID: st.Budget.ID, Name: name(st.Budget), Minor: st.Remaining.Amount,
+				CommittedMinor: committed, FreeMinor: free, Period: st.Budget.Period, Rollover: st.Budget.Rollover,
+			})
 			total, err := money.Add(s.TotalLeftMinor, st.Remaining.Amount)
 			if err != nil {
 				s.Error = errors.Join(s.Error, err)

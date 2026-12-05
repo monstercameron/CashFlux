@@ -277,3 +277,31 @@ func TestUncoveredOverageOutcomeByRolloverCadenceAndState(t *testing.T) {
 		})
 	}
 }
+
+
+func TestBuildCapturesCommittedAndFreeOnLeftovers(t *testing.T) {
+	statuses := []budgeting.Status{
+		{
+			Budget:             domain.Budget{ID: "b-trans", Name: "Transportation", Period: domain.PeriodMonthly},
+			Remaining:          money.New(130000, "USD"),
+			Committed:          budgeting.CommittedResult{Required: money.New(110000, "USD")},
+			FreeAfterCommitted: money.New(20000, "USD"),
+		},
+		{
+			Budget:             domain.Budget{ID: "b-subs", Name: "Subscriptions", Period: domain.PeriodMonthly},
+			Remaining:          money.New(4000, "USD"),
+			Committed:          budgeting.CommittedResult{Required: money.New(3800, "USD")},
+			FreeAfterCommitted: money.New(200, "USD"),
+		},
+	}
+	s := Build(statuses, nil, 500000, 500000, 0, false)
+	if len(s.Leftovers) != 2 {
+		t.Fatalf("Leftovers len = %d, want 2", len(s.Leftovers))
+	}
+	if s.Leftovers[0].CommittedMinor != 110000 || s.Leftovers[0].FreeMinor != 20000 {
+		t.Fatalf("Transportation committed/free = %d/%d, want 110000/20000", s.Leftovers[0].CommittedMinor, s.Leftovers[0].FreeMinor)
+	}
+	if s.Leftovers[1].CommittedMinor != 3800 || s.Leftovers[1].FreeMinor != 200 {
+		t.Fatalf("Subscriptions committed/free = %d/%d, want 3800/200", s.Leftovers[1].CommittedMinor, s.Leftovers[1].FreeMinor)
+	}
+}

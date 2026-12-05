@@ -36905,3 +36905,8 @@ Every row selector in `internal/screens/budgets_coverall.go` previously used `ar
 ## 2026-12-04 — Explain per-budget next-period impact of uncovered overages in monthly review (#129)
 
 `Review the month → Overspending` previously listed shortfalls followed by a single generic line ("Or leave them — next month simply starts honest."), which did not explain how rollover budgets carry a shortfall forward or how quarterly/weekly cadences behave while a period is still open. Added `Period` and `Rollover` to `monthclose.Item` plus `PeriodUnit` and `UncoveredOverageKey` in `internal/monthclose/monthclose.go` (with unit tests), added plain-English i18n messages in `internal/i18n/en_lane5.go`, and rendered each budget's specific next-period treatment under its row in `internal/screens/budgets_monthclose.go`.
+
+
+## 2026-12-04 — Show committed bills and free amounts in Review the month leftovers (#128)
+
+`Review the month → Unspent money` previously showed only `Left` and `Monthly equivalent`, omitting committed recurring bills (e.g. $1,100 committed out of $1,300 left on Transportation, leaving $200 free). Extended `monthclose.Item` with `CommittedMinor` and `FreeMinor` populated from `budgeting.Status.Committed.Required` and `FreeAfterCommitted` (matching the budget cards' exact basis), added `Committed` and `Free` columns to `monthCloseLeftBody` (`internal/screens/budgets_monthclose.go`) and `.mc-leftover-head`/`.mc-leftover-row` (`internal/styles/rules_bv7g.go`), and added unit test `TestBuildCapturesCommittedAndFreeOnLeftovers`.
