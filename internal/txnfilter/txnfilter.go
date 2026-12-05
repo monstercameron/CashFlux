@@ -159,8 +159,11 @@ type Criteria struct {
 	// checkpoints from the ledger/calendar view without modifying underlying balances.
 	HideAdjustments bool `json:"hideAdjustments,omitempty"`
 	// HideTransfers visually excludes account-to-account balance transfers (and
-	// transactions categorized as Transfer / Balance Transfer) from the view.
+	// transactions categorized under any Transfer category such as "Transfer Inbound").
 	HideTransfers bool `json:"hideTransfers,omitempty"`
+	// HideExcluded visually excludes transactions marked ExcludeFromReports
+	// ("left out of budgets and reports", rendered with white strikethrough amounts).
+	HideExcluded bool `json:"hideExcluded,omitempty"`
 	// ScopeAny switches the category and tag dimensions from AND to OR: a
 	// transaction matches when it is in any selected category OR carries any
 	// selected tag, instead of having to satisfy both. Every other dimension
@@ -441,7 +444,7 @@ func (c Criteria) ActiveCount() int { return len(c.PageFilters()) }
 func (c Criteria) ClearPageFilters() Criteria {
 	return Criteria{
 		From: c.From, To: c.To, PeriodPreset: c.PeriodPreset,
-		HideAdjustments: c.HideAdjustments, HideTransfers: c.HideTransfers,
+		HideAdjustments: c.HideAdjustments, HideTransfers: c.HideTransfers, HideExcluded: c.HideExcluded,
 		Sort: c.Sort, Dir: c.Dir, PageSize: c.PageSize,
 		Page: 1,
 	}
@@ -915,6 +918,9 @@ func (f compiledCriteria) matches(t domain.Transaction) bool {
 	if c.HideTransfers && isTransferNoise(t, labels) {
 		return false
 	}
+	if c.HideExcluded && t.ExcludeFromReports {
+		return false
+	}
 	if c.Uncategorized && (!hasUncategorizedCategory(t) || t.IsTransfer() || !t.CountsInReports()) {
 		return false
 	}
@@ -1021,14 +1027,13 @@ func isAdjustmentTransaction(t domain.Transaction) bool {
 }
 
 // isTransferNoise reports whether t is a linked transfer or a transaction filed
-// under a Transfer / Balance Transfer category.
+// under a transfer category (e.g. "Transfer", "Transfer Inbound", "Balance Transfer").
 func isTransferNoise(t domain.Transaction, labels Labels) bool {
 	if t.IsTransfer() {
 		return true
 	}
 	if cat := strings.TrimSpace(labels.category(t)); cat != "" {
-		if compareFoldASCII(cat, "transfer") == 0 || compareFoldASCII(cat, "transfers") == 0 ||
-			compareFoldASCII(cat, "balance transfer") == 0 || compareFoldASCII(cat, "balance transfers") == 0 {
+		if containsLower(cat, "transfer", true) {
 			return true
 		}
 	}

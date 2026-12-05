@@ -17,14 +17,17 @@ func TestHideAdjustmentsAndHideTransfers(t *testing.T) {
 		{ID: "checkpoint", Date: d, Desc: "Balance checkpoint (awaiting statement)", BalanceCheckpointAt: d, Tags: []string{"reconciliation-checkpoint"}, ExcludeFromReports: true, Amount: money.New(233245, "USD")},
 		{ID: "linked-xfer", Date: d, Desc: "Move to savings", AccountID: "chk", TransferAccountID: "sav", Amount: money.New(-50000, "USD")},
 		{ID: "cat-xfer", Date: d, Desc: "Bank transfer", AccountID: "chk", CategoryID: "cat-transfer", Amount: money.New(-120000, "USD")},
+		{ID: "inbound-xfer", Date: d, Desc: "Credit card payment", AccountID: "cc", CategoryID: "cat-transfer-in", ExcludeFromReports: true, Amount: money.New(250000, "USD")},
+		{ID: "manual-excl", Date: d, Desc: "Reimbursed work travel", AccountID: "cc", CategoryID: "cat-food", ExcludeFromReports: true, Amount: money.New(-4200, "USD")},
 		{ID: "salary", Date: d, Desc: "Direct deposit", AccountID: "chk", CategoryID: "cat-salary", Amount: money.New(351060, "USD")},
 		{ID: "groceries", Date: d, Desc: "Greenfield Market", AccountID: "chk", CategoryID: "cat-food", Amount: money.New(-8500, "USD")},
 	}
 	labels := Labels{
 		Category: map[string]string{
-			"cat-transfer": "Transfer",
-			"cat-salary":   "Salary",
-			"cat-food":     "Food",
+			"cat-transfer":    "Transfer",
+			"cat-transfer-in": "Transfer Inbound",
+			"cat-salary":      "Salary",
+			"cat-food":        "Food",
 		},
 	}
 
@@ -36,21 +39,26 @@ func TestHideAdjustmentsAndHideTransfers(t *testing.T) {
 		{
 			name:     "default shows all",
 			criteria: Criteria{},
-			wantIDs:  []string{"adj-tag", "cat-xfer", "checkpoint", "groceries", "linked-xfer", "salary"},
+			wantIDs:  []string{"adj-tag", "cat-xfer", "checkpoint", "groceries", "inbound-xfer", "linked-xfer", "manual-excl", "salary"},
 		},
 		{
-			name:     "hide adjustments keeps transfers and normal rows",
+			name:     "hide adjustments keeps transfers, excluded, and normal rows",
 			criteria: Criteria{HideAdjustments: true},
+			wantIDs:  []string{"cat-xfer", "groceries", "inbound-xfer", "linked-xfer", "manual-excl", "salary"},
+		},
+		{
+			name:     "hide transfers catches Transfer Inbound too",
+			criteria: Criteria{HideTransfers: true},
+			wantIDs:  []string{"adj-tag", "checkpoint", "groceries", "manual-excl", "salary"},
+		},
+		{
+			name:     "hide excluded hides all ExcludeFromReports rows",
+			criteria: Criteria{HideExcluded: true},
 			wantIDs:  []string{"cat-xfer", "groceries", "linked-xfer", "salary"},
 		},
 		{
-			name:     "hide transfers keeps adjustments and normal rows",
-			criteria: Criteria{HideTransfers: true},
-			wantIDs:  []string{"adj-tag", "checkpoint", "groceries", "salary"},
-		},
-		{
-			name:     "hide both leaves only real income and spending",
-			criteria: Criteria{HideAdjustments: true, HideTransfers: true},
+			name:     "hide all three leaves only counting income and spending",
+			criteria: Criteria{HideAdjustments: true, HideTransfers: true, HideExcluded: true},
 			wantIDs:  []string{"groceries", "salary"},
 		},
 	}

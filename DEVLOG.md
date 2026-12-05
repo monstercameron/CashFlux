@@ -1,3 +1,8 @@
+## 2026-12-05 — Broaden Hide transfers to match Transfer Inbound and add Hide excluded checkbox
+
+- Broadened `isTransferNoise` (`internal/txnfilter/txnfilter.go`) from exact `"Transfer"`/`"Balance Transfer"` to any category containing `"transfer"` (catching `"Transfer Inbound"`, `"Transfer Outbound"`, etc.).
+- Added `HideExcluded` on `txnfilter.Criteria` (+ unit tests in `hide_noise_test.go`) and a 3rd toolbar checkbox `Hide excluded` (`data-testid="txn-hide-excluded"`, `internal/screens/transactions_tiles.go`) to hide all `ExcludeFromReports` white-strikethrough non-counting rows.
+
 ## 2026-12-05 — Add drag-and-keyboard resizable columns to Transactions table
 
 - Added pure clamped width model and JSON codec in `internal/txntable/colwidths.go` (+ `colwidths_test.go`) and persisted atom `uistate.UseTxnColWidths` (`internal/uistate/txn_colwidths.go`).

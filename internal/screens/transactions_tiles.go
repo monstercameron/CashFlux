@@ -745,6 +745,13 @@ func txnNoiseToggles(_ struct{}) ui.Node {
 		filterAtom.Set(next)
 		uistate.PersistTxFilter(next)
 	})
+	toggleExcluded := ui.UseEvent(func() {
+		next := filterAtom.Get()
+		next.HideExcluded = !next.HideExcluded
+		next.Page = 1
+		filterAtom.Set(next)
+		uistate.PersistTxFilter(next)
+	})
 	adjCls := "txn-noise-toggle"
 	if f.HideAdjustments {
 		adjCls += " is-on"
@@ -752,6 +759,10 @@ func txnNoiseToggles(_ struct{}) ui.Node {
 	xferCls := "txn-noise-toggle"
 	if f.HideTransfers {
 		xferCls += " is-on"
+	}
+	exclCls := "txn-noise-toggle"
+	if f.HideExcluded {
+		exclCls += " is-on"
 	}
 	return Div(css.Class("txn-noise-toggles"), Attr("role", "group"), Attr("aria-label", "Visual filters"),
 		Label(ClassStr(adjCls),
@@ -767,6 +778,14 @@ func txnNoiseToggles(_ struct{}) ui.Node {
 				CheckedIf(f.HideTransfers),
 				OnChange(toggleTransfers)),
 			Span("Hide transfers"),
+		),
+		Label(ClassStr(exclCls),
+			Title("Hide transactions left out of budgets and reports"),
+			Input(Type("checkbox"), css.Class("cf-check"),
+				Attr("data-testid", "txn-hide-excluded"),
+				CheckedIf(f.HideExcluded),
+				OnChange(toggleExcluded)),
+			Span("Hide excluded"),
 		),
 	)
 }
