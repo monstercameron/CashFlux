@@ -36845,3 +36845,8 @@ Opening a hosted CashFlux server on a browser with cached sample data flashed a 
 ## 2026-12-04 — Fix invisible / click-through FlipPanel modal on QuickAdd (#108)
 
 Clicking `Transactions → Add → Expense (money out)` opened `QuickAddHost` while seeding the draft direction via `TakeQuickAddKind()` in the same commit as `FlipPanel` mounted. Because `FlipPanel` deferred `shown.Set(true)` into a `requestAnimationFrame` callback, that callback could race with the parent re-render and leave `.flip-backdrop` permanently stuck at `opacity: 0; pointer-events: none` and `.flip-inner` at `rotateY(0)` (so the form was in the accessibility tree and owned keyboard focus, yet was invisible and let pointer clicks pass through to the ledger). Replaced the `requestAnimationFrame` + `UseState` visibility toggle in `internal/ui/flippanel.go` with immediate `.flip-backdrop.show` and `.flip-inner.flipped` classes driven by native CSS `@keyframes` (`cf-flip-backdrop-in` / `cf-flip-card-in` in `internal/styles/rules_flipfit.go`, respecting `.flip-no-entrance` and `prefers-reduced-motion: reduce`), and repaired two broken CSS `transition` declarations in `internal/styles/rules_gen.go`.
+
+
+## 2026-12-04 — Unclamp mobile budget toolbar header height (#109)
+
+At 320–390px viewports, `.bento-budgets .budlist-head` carried `max-height: 96px` (`internal/styles/rules_br3head.go`), which clamped the header box while its stacked search bar and two-row mobile `.budgets-tb` action grid overflowed downward across the health filter pills (`Needs attention`, `Over budget`, `On track`), causing `budgets-density` to intercept taps. Replaced `max-height: 96px` with `height: auto; max-height: none` and updated `TestBR3HeadBudgetTypeScaleAndControls`.

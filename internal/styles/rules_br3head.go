@@ -39,8 +39,11 @@ func registerBR3Head() {
 	rule(".bento-budgets .budget-cat-row .cf-picker-trigger::after",
 		content("\"⌄\""), marginLeft("auto"), color("var(--text-dim)"), fontSize("var(--font-size-lg)"),
 	)
+	// Never clamp .budlist-head height on phones (#109): the stacked search bar
+	// and two-row mobile action grid need natural flow height so they do not
+	// overflow downward onto the health filter chips below.
 	ruleMedia("(max-width: 720px)", ".bento-budgets .budlist-head",
-		maxHeight("96px"), minHeight("0"), borderBottom("0"),
+		height("auto"), maxHeight("none"), minHeight("0"), borderBottom("0"),
 	)
 	for _, selector := range []string{
 		".bento-budgets .smart-rowhint-x",
