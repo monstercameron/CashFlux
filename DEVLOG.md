@@ -36981,3 +36981,9 @@ When statement rows were parsed before choosing a destination account, every row
 ## 2026-12-04 — Reject unrelated amounts in transfer counterpart matching and expose proposed pairs (#91)
 
 `txnclassify.FindReciprocal` and `AmbiguousLeg` previously treated any opposite-direction transaction within `PairWindow` as a near match regardless of amount (so an unrelated $15 debit could match a $100 payment), and `transfer_review.go` called `AmbiguousLeg` without `props.Accounts...`. Added `plausibleNearMagnitude` (within 10% for same-currency fees) and closer-amount tie-breaking in `internal/txnclassify/pair.go` with unit tests in `pair_test.go`, passed `props.Accounts...` to `AmbiguousLeg`, and displayed each row's proposed counterpart match or missing-counterpart account assignment (`txnreview-rowpair-<id>`) in `internal/screens/transfer_review.go`.
+
+
+
+## 2026-12-04 — Auto-link exact reciprocal transfer legs during bulk classification (#92)
+
+Classifying both sides of an internal transfer previously left `TransferGroupID` empty, so multiple same-amount transfers or positive-owed liability pairs remained unlinked, counted twice in moved totals, and flagged as missing their other account. Added `LinkReciprocalTransferPairs` in `internal/txnclassify/link.go` (with unit tests in `link_test.go`) and wired it into `App.ClassifyTransfers` (`internal/appstate/transfer_bulk.go`) to atomically assign a shared `TransferGroupID` to unique, exact reciprocal legs without minting any new rows.
