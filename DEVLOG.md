@@ -37011,3 +37011,9 @@ The Assistant tool loop (`internal/screens/insights.go`) previously waited on `<
 ## 2026-12-04 — Downgrade Assistant Connected status on API key rejection (#99)
 
 `assistantAskHeader` previously displayed `Connected` whenever an AI provider was configured, even immediately after an Ask request returned 401. Added `ai.IsAuthError` in `internal/ai/ai.go` (tested in `ai_test.go`), tracked `authRejected`/`authVerified` in `internal/screens/insights.go` (resetting whenever key/provider changes), and updated `assistantAskHeader` (`internal/screens/assistant_chat_components.go`) to show `Key rejected` with an `Open AI settings` button on auth failure and `Verified` once a request succeeds.
+
+
+
+## 2026-12-04 — Explain per-tab unlock scope and log unlock completion timing (#107, #102)
+
+`showProtectedStorageGate` (`internal/app/applockgate.go`) previously displayed the generic `enc31.preserved` message even on normal `atrest.ErrLocked` per-tab locks, leaving users unsure whether opening a second tab or refreshing had lost their session. Added `enc31.perTabScope` explaining that each tab unlocks separately while other tabs and saved data remain unaffected, and logged structured `duration_ms` and `ok` status (no secrets) on unlock completion.

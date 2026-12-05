@@ -6,8 +6,10 @@ package app
 
 import (
 	"errors"
+	"log/slog"
 	"strconv"
 	"syscall/js"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
@@ -125,12 +127,14 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		return e
 	}
 	titleText := protectedGateText("enc31.title")
+	initialMsg := protectedGateText("enc31.preserved")
 	if errors.Is(cause, atrest.ErrLocked) {
 		titleText = protectedGateText("enc31.unlockTitle")
+		initialMsg = protectedGateText("enc31.perTabScope")
 	}
 	title := add("h1", "cf-protected-title", titleText)
 	title.Get("style").Set("cssText", "margin:0;font-size:var(--font-size-xl);font-weight:var(--font-weight-semibold);color:var(--text);")
-	message := add("p", "cf-applock-msg", protectedGateText("enc31.preserved"))
+	message := add("p", "cf-applock-msg", initialMsg)
 	message.Get("style").Set("cssText", "margin:0;font-size:var(--font-size-sm);color:var(--text-dim);")
 	message.Call("setAttribute", "role", "status")
 	message.Call("setAttribute", "aria-live", "polite")
@@ -182,6 +186,7 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		input.Set("disabled", true)
 	}
 	useRecovery, busy, explicitlyUnlocked, finished := false, false, false, false
+	var attemptStarted time.Time
 	controls := []js.Value{input, unlock, recovery, passkey, repair, help}
 	var disabledBefore []bool
 	setBusy := func(on bool) {
@@ -217,6 +222,11 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		}
 	}
 	completed := func(err error) {
+		elapsedMs := int64(0)
+		if !attemptStarted.IsZero() {
+			elapsedMs = time.Since(attemptStarted).Milliseconds()
+		}
+		slog.Info("applock unlock completed", "ok", err == nil, "duration_ms", elapsedMs)
 		setBusy(false)
 		if err != nil {
 			message.Set("textContent", protectedGateText("enc31.failed"))
@@ -248,6 +258,7 @@ func showProtectedStorageGate(cause error, onReady func()) {
 			return
 		}
 		secret := input.Get("value").String()
+		attemptStarted = time.Now()
 		setBusy(true)
 		if pendingChange {
 			go func() { _, _, err := recoverSecureLockTransition(); completed(err) }()
