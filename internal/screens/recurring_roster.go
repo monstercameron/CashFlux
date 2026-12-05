@@ -122,21 +122,18 @@ func rhyRosterSection(props rhyRosterProps) ui.Node {
 	// Lens filter.
 	cur := lens.Get()
 	var filtered []domain.Recurring
-	var subscriptionFacts []recurringview.FlowFact
+	var filteredFacts []recurringview.FlowFact
 	for _, r := range v.Flows {
 		_, anchored := anchors[r.ID]
 		isSub := subscriptions.IsSubscriptionCommitment(r.Label, catName[r.CategoryID], confirmedSubs)
 		cl := rosterClass(r, anchored, isSub)
-		if cl == "subs" {
-			subscriptionFacts = append(subscriptionFacts, v.MonthlyByID[r.ID])
-		}
 		if cur != "all" && cl != cur {
 			continue
 		}
 		filtered = append(filtered, r)
+		filteredFacts = append(filteredFacts, v.MonthlyByID[r.ID])
 	}
-	subsMonthly, subsMonthlyErr := recurringview.MonthlyExpenseTotal(subscriptionFacts)
-	subsAnnual, subsAnnualErr := recurringview.AnnualizeMonthly(subsMonthly)
+	segSummary, segErr := recurringview.SummarizeSegment(cur, filteredFacts)
 
 	// Sort.
 	sortFlows(filtered, sortKey.Get(), creep, v.MonthlyByID)
@@ -195,12 +192,10 @@ func rhyRosterSection(props rhyRosterProps) ui.Node {
 		rhyLensBtn(uistate.T("rhythm.lensBills"), "recurring-tab-bills", cur == "bills", setLens("bills")),
 		rhyLensBtn(uistate.T("rhythm.lensSubs"), "recurring-tab-subscriptions", cur == "subs", setLens("subs")),
 		rhyLensBtn(uistate.T("rhythm.lensIncome"), "rhy-lens-income", cur == "income", setLens("income")),
-		If(subsMonthlyErr != nil, Span(css.Class("rhy-lens-sub"), Attr("data-testid", "rhy-subs-subtotal"),
-			uistate.T("rhythm.subsSubtotal", uistate.T("common.notReady"), uistate.T("common.notReady")))),
-		If(subsMonthlyErr == nil && subsAnnualErr != nil, Span(css.Class("rhy-lens-sub"), Attr("data-testid", "rhy-subs-subtotal"),
-			uistate.T("rhythm.subsSubtotal", fmtMoney(money.New(subsMonthly, base)), uistate.T("common.notReady")))),
-		If(subsMonthlyErr == nil && subsAnnualErr == nil && subsMonthly > 0, Span(css.Class("rhy-lens-sub"), Attr("data-testid", "rhy-subs-subtotal"),
-			uistate.T("rhythm.subsSubtotal", fmtMoney(money.New(subsMonthly, base)), fmtMoney(money.New(subsAnnual, base))))),
+		If(segErr != nil, Span(css.Class("rhy-lens-sub"), Attr("data-testid", "rhy-subs-subtotal"),
+			segSummary.Label+": "+uistate.T("rhythm.subsSubtotal", uistate.T("common.notReady"), uistate.T("common.notReady")))),
+		If(segErr == nil && len(filteredFacts) > 0, Span(css.Class("rhy-lens-sub"), Attr("data-testid", "rhy-subs-subtotal"),
+			segSummary.Label+": "+uistate.T("rhythm.subsSubtotal", fmtMoney(money.New(segSummary.Monthly, base)), fmtMoney(money.New(segSummary.Annual, base))))),
 	)
 	sortPick := Select(css.Class("field field-sm"), Attr("data-testid", "rhy-sort"),
 		Attr("aria-label", uistate.T("rhythm.sortAria")), Value(sortKey.Get()), OnChange(onSort),

@@ -443,20 +443,41 @@ type rhyAgendaRowProps struct {
 // action hooks stay stable.
 func rhyAgendaRow(props rhyAgendaRowProps) ui.Node {
 	it := props.Item
+	transferOpen := uistate.UseAcctTransferOpen()
+	transferSeed := uistate.UseAcctTransferSeed()
 	markPaid := ui.UseEvent(Prevent(func() {
 		app := appstate.Default
 		if app == nil || !it.AmountAvailable {
 			return
 		}
 		pay := money.New(-it.Amount.Amount, props.Base) // positive magnitude
-		if err := app.RecordBillPayment(it.AccountID, it.Name, pay); err != nil {
+		// #189: Paying a credit card / liability bill must be recorded as a
+		// transfer from a chosen funding account rather than creating single-sided income.
+		for _, ac := range app.Accounts() {
+			if ac.ID == it.AccountID && ac.Class == domain.ClassLiability {
+				fromID := app.DefaultAccountID()
+				if fromID == ac.ID {
+					fromID = ""
+				}
+				transferSeed.Set(uistate.TransferDraftSeed{
+					FromID:       fromID,
+					ToID:         ac.ID,
+					Amount:       money.FormatMinor(pay.Amount, currency.Decimals(pay.Currency)),
+					Date:         time.Now().Format(dateutil.Layout),
+					Desc:         "Bill payment: " + it.Name,
+					MarkBillID:   it.AccountID,
+					MarkBillDate: it.Date,
+				})
+				transferOpen.Set(true)
+				return
+			}
+		}
+		if err := app.RecordBillPaymentForOccurrence(it.AccountID, it.Name, pay, it.Date); err != nil {
 			uistate.PostNotice(err.Error(), true)
 			return
 		}
-		if err := app.MarkOccurrencePaid(it.AccountID, it.Date); err != nil {
-			app.Log().Error("mark occurrence paid", "billID", it.AccountID, "err", err)
-		}
 		uistate.BumpDataRevision()
+		uistate.PostNotice("Marked "+it.Name+" ("+uistate.CurrentPrefs().FormatDate(it.Date)+") paid.", false)
 	}))
 	// The budget-fit chip is a CONTROL, not a caption: "this fits Groceries" is a
 	// claim about another screen, and the chip is one click from the card that

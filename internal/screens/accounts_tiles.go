@@ -1131,6 +1131,12 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 			return
 		}
 		if doAccountTransfer(app, in.FromID, in.ToID, in.Amount, in.Received, in.Fee, in.Date, in.Desc) {
+			if seed.MarkBillID != "" && !seed.MarkBillDate.IsZero() {
+				if err := app.MarkOccurrencePaid(seed.MarkBillID, seed.MarkBillDate); err != nil {
+					app.Log().Error("mark occurrence paid after transfer", "billID", seed.MarkBillID, "err", err)
+				}
+				uistate.BumpDataRevision()
+			}
 			finish()
 		}
 	}))

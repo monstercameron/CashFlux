@@ -16,6 +16,7 @@ package uistate
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/GoWebComponents/v8/state"
@@ -152,6 +153,8 @@ type TransferDraftSeed struct {
 	Date             string
 	Desc             string
 	ReturnToQuickAdd bool
+	MarkBillID       string
+	MarkBillDate     time.Time
 }
 
 const acctTransferSeedAtomID = "cf.accounts.transferSeed"

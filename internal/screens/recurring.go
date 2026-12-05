@@ -401,9 +401,9 @@ func RhythmSurface(props rhythmSurfaceProps) ui.Node {
 		},
 		OnViewAccount: func(accountID string) { nav.Navigate(uistate.RoutePath("/accounts")) },
 		OnViewTxns: func(r domain.Recurring) {
-			f := uistate.TxFilter{Account: r.AccountID, Category: r.CategoryID}
-			if r.AccountID == "" && r.CategoryID == "" {
-				f.Text = r.Label
+			f := uistate.TxFilter{Account: r.AccountID, Text: strings.TrimSpace(r.Label)}
+			if f.Text == "" {
+				f.Category = r.CategoryID
 			}
 			nf := f.Normalize()
 			txFilter.Set(nf)

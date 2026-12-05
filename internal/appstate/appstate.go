@@ -1688,6 +1688,59 @@ func (a *App) PutRecurring(r domain.Recurring) error {
 // transaction that reduces the owed balance. For a recurring bill (accountID is
 // "recurring:<id>"), it posts the recurring's amount to its account/category and
 // advances the recurring's NextDue so it's no longer shown as due.
+// RecordBillPaymentForOccurrence records a payment for a specific bill
+// occurrence date. When paying a future recurring occurrence while an earlier
+// occurrence is still unpaid (e.g. marking January paid while December is
+// overdue, #185), it posts the transaction and marks the chosen occurrence paid
+// without silently advancing NextDue past the earlier unpaid bill.
+func (a *App) RecordBillPaymentForOccurrence(accountID, name string, amount money.Money, dueDate time.Time) error {
+	now := a.clock()
+	if rid, ok := strings.CutPrefix(accountID, "recurring:"); ok {
+		for _, r := range a.Recurring() {
+			if r.ID != rid {
+				continue
+			}
+			if r.AccountID == "" {
+				return fmt.Errorf("appstate: recurring %q has no account to post to", r.Label)
+			}
+			dueDay := time.Date(dueDate.Year(), dueDate.Month(), dueDate.Day(), 0, 0, 0, 0, time.UTC)
+			nextDay := time.Date(r.NextDue.Year(), r.NextDue.Month(), r.NextDue.Day(), 0, 0, 0, 0, time.UTC)
+			if !dueDate.IsZero() && !r.NextDue.IsZero() && dueDay.After(nextDay) {
+				// Early payment for a future occurrence: post the transaction and
+				// mark that specific occurrence paid without clearing the earlier one.
+				t := domain.Transaction{
+					ID:         id.New(),
+					AccountID:  r.AccountID,
+					CategoryID: r.CategoryID,
+					Amount:     r.Amount,
+					Date:       now,
+					Payee:      r.Label,
+					Desc:       r.Label,
+					Note:       "Payment for " + dueDate.Format("2006-01-02"),
+					Source:     domain.TxnSourceRecurring,
+				}
+				if err := a.PutTransaction(t); err != nil {
+					return err
+				}
+				return a.MarkOccurrencePaid(accountID, dueDate)
+			}
+			posted, err := a.postRecurringOccurrence(r, now)
+			if err == nil && posted {
+				a.fireTxnMutated()
+			}
+			if err != nil {
+				return err
+			}
+			if !dueDate.IsZero() {
+				_ = a.MarkOccurrencePaid(accountID, dueDate)
+			}
+			return nil
+		}
+		return fmt.Errorf("appstate: recurring bill not found")
+	}
+	return a.RecordBillPayment(accountID, name, amount)
+}
+
 func (a *App) RecordBillPayment(accountID, name string, amount money.Money) error {
 	now := a.clock()
 	if rid, ok := strings.CutPrefix(accountID, "recurring:"); ok {

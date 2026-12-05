@@ -90,7 +90,65 @@ func AnnualizeMonthly(monthly int64) (int64, error) {
 	return money.MulDiv(monthly, 12, 1, money.RoundTowardZero)
 }
 
-// Build prepares signed monthly equivalents and the same overdue + next-30-day
+// SegmentSummary holds the monthly and annualized totals for the active
+// recurring lineup segment ("all", "bills", "subs", or "income").
+type SegmentSummary struct {
+	Label   string
+	Monthly int64
+	Annual  int64
+}
+
+// SummarizeSegment totals the filtered flows for the selected lineup segment
+// so the summary badge always matches the active tab rather than staying pinned
+// to subscriptions (#191).
+func SummarizeSegment(segment string, flows []FlowFact) (SegmentSummary, error) {
+	switch segment {
+	case "subs":
+		m, err := MonthlyExpenseTotal(flows)
+		if err != nil {
+			return SegmentSummary{Label: "Subscriptions"}, err
+		}
+		a, err := AnnualizeMonthly(m)
+		return SegmentSummary{Label: "Subscriptions", Monthly: m, Annual: a}, err
+	case "bills":
+		m, err := MonthlyExpenseTotal(flows)
+		if err != nil {
+			return SegmentSummary{Label: "Bills"}, err
+		}
+		a, err := AnnualizeMonthly(m)
+		return SegmentSummary{Label: "Bills", Monthly: m, Annual: a}, err
+	case "income":
+		var total int64
+		for _, f := range flows {
+			if !f.MonthlyAvailable {
+				return SegmentSummary{Label: "Income"}, f.MonthlyError
+			}
+			if f.MonthlyAmount > 0 {
+				var err error
+				total, err = money.Add(total, f.MonthlyAmount)
+				if err != nil {
+					return SegmentSummary{Label: "Income"}, err
+				}
+			}
+		}
+		a, err := AnnualizeMonthly(total)
+		return SegmentSummary{Label: "Income", Monthly: total, Annual: a}, err
+	default:
+		var net int64
+		for _, f := range flows {
+			if !f.MonthlyAvailable {
+				return SegmentSummary{Label: "Net"}, f.MonthlyError
+			}
+			var err error
+			net, err = money.Add(net, f.MonthlyAmount)
+			if err != nil {
+				return SegmentSummary{Label: "Net"}, err
+			}
+		}
+		a, err := AnnualizeMonthly(net)
+		return SegmentSummary{Label: "Net", Monthly: net, Annual: a}, err
+	}
+}
 // occurrences the recurring surface has historically shown. Monthly totals
 // include paused flows; paused flows do not produce occurrences. Occurrences
 // include the cutoff date and retain the eight-per-flow safety cap.
@@ -176,7 +234,7 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 		}
 	}
 
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := calendarDay(now)
 	cutoff := today.AddDate(0, 0, 30)
 	upcomingIn, upcomingOut := int64(0), int64(0)
 	for _, flow := range flows {
@@ -184,11 +242,11 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 			continue
 		}
 		date := flow.NextDue
-		for i := 0; i < 8 && !date.After(cutoff); i++ {
+		for i := 0; i < 8 && !calendarDay(date).After(cutoff); i++ {
 			fact := OccurrenceFact{
 				Recurring: flow,
 				Date:      date,
-				Overdue:   date.Before(today),
+				Overdue:   calendarDay(date).Before(today),
 			}
 			amount := flow.Amount
 			if amount.Currency == "" {

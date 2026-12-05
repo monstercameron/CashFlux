@@ -291,7 +291,7 @@ func rewindAgendaSchedules(recurring []domain.Recurring, from time.Time) []domai
 }
 
 func calendarDay(date time.Time) time.Time {
-	return time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
+	return time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 func agendaDateKey(id string, date time.Time) string {

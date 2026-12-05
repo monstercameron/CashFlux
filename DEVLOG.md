@@ -1,3 +1,11 @@
+## 2026-12-05 — Fix Recurring bills overdue timezone, future occurrence mark-paid, card payment transfer, scoped View transactions, and segment lineup totals (#185, #186, #189, #190, #191)
+
+- `#186`: Normalized `recurringview.calendarDay` to UTC calendar dates so date-only bills due on the current local calendar date are never marked overdue in non-UTC timezones (e.g. America/New_York).
+- `#185`: Added `App.RecordBillPaymentForOccurrence` so marking a future occurrence paid posts and marks that specific occurrence without advancing `NextDue` past an earlier overdue occurrence.
+- `#189`: Routed liability/credit-card Mark paid through the Transfer sheet prefilled with funding account, destination card, amount, and `MarkBillID`/`MarkBillDate`, eliminating single-sided income entries.
+- `#190`: Updated `OnViewTxns` in `recurring.go` to filter by `r.Label` alongside `r.AccountID` so unrelated merchants in the same category are excluded by default.
+- `#191`: Added `recurringview.SummarizeSegment` and updated `recurring_roster.go` so the lineup summary recalculates and labels totals for the active segment (`Subscriptions`, `Bills`, `Income`, or `Net`).
+
 ## 2026-12-05 — Fix single-account QuickAdd default and Reconciliation cleared vs. working balance (#183, #184)
 
 - `#183`: Added `txnform.EffectiveDefaultAccount` so opening Add transaction from a single-account `/transactions` register defaults to that active account instead of Joint Checking, while keeping the account editable and showing the destination account in the confirmation toast when switched.
