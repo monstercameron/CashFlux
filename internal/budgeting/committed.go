@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -35,6 +36,7 @@ func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, pos
 	cur := remaining.Currency
 	var committedRaw int64
 	var items []CommittedItem
+	claimed := make([]bool, len(posted))
 	convert := func(amount int64, from, id string) (int64, error) {
 		mag, err := money.Abs(amount)
 		if err != nil {
@@ -84,7 +86,7 @@ func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, pos
 		if expected == 0 {
 			continue
 		}
-		postedCount, err := countPostedMatchesWithRates(budget, posted, r, mag, start, end, rates)
+		postedCount, err := claimPostedMatchesWithRates(budget, posted, claimed, r, mag, expected, start, end, rates)
 		if err != nil {
 			return CommittedResult{}, err
 		}
@@ -174,6 +176,7 @@ func Committed(budget domain.Budget, recurrings []domain.Recurring, posted []dom
 
 	var committedRaw int64
 	var items []CommittedItem
+	claimed := make([]bool, len(posted))
 	for _, r := range recurrings {
 		if r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) {
 			continue
@@ -203,7 +206,7 @@ func Committed(budget domain.Budget, recurrings []domain.Recurring, posted []dom
 		if expected == 0 {
 			continue
 		}
-		postedCount := countPostedMatches(budget, posted, r, mag, start, end)
+		postedCount, _ := claimPostedMatchesWithRates(budget, posted, claimed, r, mag, expected, start, end, currency.Rates{Base: r.Amount.Currency})
 		notPosted := expected - postedCount
 		if notPosted <= 0 {
 			continue
@@ -247,6 +250,75 @@ func countPostedMatches(budget domain.Budget, posted []domain.Transaction, r dom
 func countPostedMatchesWithRates(budget domain.Budget, posted []domain.Transaction, r domain.Recurring, mag int64, start, end time.Time, rates currency.Rates) (int, error) {
 	contributions, err := postedContributions(budget, posted, r, mag, start, end, rates)
 	return len(contributions), err
+}
+
+// claimPostedMatchesWithRates matches at most limit unclaimed posted
+// transactions to recurring schedule r, preferring description/label matches
+// before falling back to same-category-and-amount matches (#138). Each matched
+// transaction index is marked claimed so one posting never clears two bills.
+func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transaction, claimed []bool, r domain.Recurring, mag int64, limit int, start, end time.Time, rates currency.Rates) (int, error) {
+	if limit <= 0 {
+		return 0, nil
+	}
+	tol := amountTolerance(mag)
+	labelNorm := strings.ToLower(strings.TrimSpace(r.Label))
+	var labelMatches []int
+	var amountMatches []int
+	for i, t := range posted {
+		if i < len(claimed) && claimed[i] {
+			continue
+		}
+		if !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		_, ok, err := ContributionChecked(budget, t, nil)
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			continue
+		}
+		candidate := domain.Budget{CategoryID: r.CategoryID, Direction: budget.Direction}
+		full, ok, err := ContributionChecked(candidate, t, nil)
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			continue
+		}
+		converted, err := rates.Convert(full, r.Amount.Currency)
+		if err != nil {
+			return 0, fmt.Errorf("match recurring %q contribution: %w", r.ID, err)
+		}
+		delta, err := money.Sub(converted.Amount, mag)
+		if err != nil {
+			return 0, err
+		}
+		difference, err := money.Abs(delta)
+		if err != nil {
+			return 0, err
+		}
+		if difference > tol {
+			continue
+		}
+		descNorm := strings.ToLower(strings.TrimSpace(t.Note))
+		if labelNorm != "" && descNorm != "" && (strings.Contains(descNorm, labelNorm) || strings.Contains(labelNorm, descNorm)) {
+			labelMatches = append(labelMatches, i)
+		} else {
+			amountMatches = append(amountMatches, i)
+		}
+	}
+	count := 0
+	for _, idx := range append(labelMatches, amountMatches...) {
+		if count >= limit {
+			break
+		}
+		if idx < len(claimed) {
+			claimed[idx] = true
+		}
+		count++
+	}
+	return count, nil
 }
 
 func postedContributions(budget domain.Budget, posted []domain.Transaction, r domain.Recurring, mag int64, start, end time.Time, rates currency.Rates) ([]money.Money, error) {

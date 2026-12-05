@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -106,23 +107,85 @@ func clampedDay(year int, month time.Month, day int, loc *time.Location) time.Ti
 	return time.Date(year, month, day, 0, 0, 0, 0, loc)
 }
 
+type envelopePool struct {
+	covers map[string]bool
+	avail  int64
+}
+
+func buildEnvelopePools(budgets []domain.Budget, cats []domain.Category, rates currency.Rates, now time.Time) ([]envelopePool, error) {
+	pools := make([]envelopePool, 0, len(budgets))
+	for _, b := range budgets {
+		if b.IsSaving() || b.TrackingOnly {
+			continue
+		}
+		baseLim := b.Limit
+		if resolved, err := budgeting.BudgetBaseAt(b, now); err == nil && resolved.Currency != "" {
+			baseLim = resolved
+		}
+		if baseLim.Currency == "" {
+			baseLim = money.New(baseLim.Amount, rates.Base)
+		}
+		conv, err := rates.Convert(baseLim, rates.Base)
+		if err != nil {
+			return nil, err
+		}
+		avail := conv.Amount
+		if avail < 0 {
+			avail = 0
+		}
+		pools = append(pools, envelopePool{
+			covers: categorytree.DescendantsOfAll(cats, b.TrackedCategoryIDs()),
+			avail:  avail,
+		})
+	}
+	return pools, nil
+}
+
+func drawFromPools(pools []envelopePool, categoryID string, want int64) int64 {
+	if categoryID == "" || want <= 0 {
+		return 0
+	}
+	var funded int64
+	for i := range pools {
+		if !pools[i].covers[categoryID] || pools[i].avail <= 0 {
+			continue
+		}
+		take := want - funded
+		if take > pools[i].avail {
+			take = pools[i].avail
+		}
+		pools[i].avail -= take
+		funded += take
+		if funded >= want {
+			break
+		}
+	}
+	return funded
+}
+
 // Compute returns the payment-envelope funding for every non-archived credit-card
 // liability account, for the statement period containing `now`. It only runs when the
 // methodology is envelope or flex (the two methods where money is set aside per category
 // rather than merely capped); for any other method it returns nil, so the surface stays
 // scoped as BG7 requires. Cards with no purchases in the period are omitted. Results are
 // sorted by unfunded amount, largest first (the cards that most need attention), then by id.
+//
+// Available envelope dollars are tracked across all spending budgets and shared
+// across cards so overspent envelopes report their true shortfall (#137).
 func Compute(accounts []domain.Account, txns []domain.Transaction, budgets []domain.Budget, cats []domain.Category, rates currency.Rates, now time.Time, method budgeting.Methodology) ([]CardFunding, error) {
 	if method != budgeting.MethodEnvelope && method != budgeting.MethodFlex {
 		return nil, nil
 	}
-	covered := budgeting.CoveredCategories(budgets, cats)
+	pools, err := buildEnvelopePools(budgets, cats, rates, now)
+	if err != nil {
+		return nil, err
+	}
 	var out []CardFunding
 	for _, a := range accounts {
 		if a.Archived || !a.IsLiability() || a.Type != domain.TypeCreditCard {
 			continue
 		}
-		f, err := fundingForCard(a, txns, covered, rates, now)
+		f, err := fundingForCard(a, txns, pools, rates, now)
 		if err != nil {
 			return nil, err
 		}
@@ -140,8 +203,9 @@ func Compute(accounts []domain.Account, txns []domain.Transaction, budgets []dom
 	return out, nil
 }
 
-// fundingForCard computes one card's funding over its current statement period.
-func fundingForCard(acct domain.Account, txns []domain.Transaction, covered map[string]bool, rates currency.Rates, now time.Time) (CardFunding, error) {
+// fundingForCard computes one card's funding over its current statement period,
+// drawing from the remaining available envelope funds in pools.
+func fundingForCard(acct domain.Account, txns []domain.Transaction, pools []envelopePool, rates currency.Rates, now time.Time) (CardFunding, error) {
 	period := StatementPeriod(acct, now)
 	f := CardFunding{
 		AccountID: acct.ID, AccountName: acct.Name, Period: period, Currency: rates.Base,
@@ -152,9 +216,7 @@ func fundingForCard(acct domain.Account, txns []domain.Transaction, covered map[
 			return err
 		}
 		f.StatementMinor += conv.Amount
-		if covered[categoryID] {
-			f.FundedMinor += conv.Amount
-		}
+		f.FundedMinor += drawFromPools(pools, categoryID, conv.Amount)
 		return nil
 	}
 	for _, t := range txns {

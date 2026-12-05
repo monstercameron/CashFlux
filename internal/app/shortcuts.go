@@ -79,9 +79,12 @@ func wireKeyboardShortcuts() {
 			e.Call("preventDefault")
 			return nil
 		}
-		// Ctrl/Cmd+Z → undo; Ctrl/Cmd+Shift+Z → redo (C78). Placed before the
-		// editable-target guard so it works from a focused field, matching the
-		// browser convention.
+		if isEditableTarget(doc) {
+			return nil
+		}
+		// Ctrl/Cmd+Z → undo; Ctrl/Cmd+Shift+Z → redo (C78). Placed AFTER the
+		// editable-target guard so native text undo/redo always wins inside
+		// inputs, textareas, and contenteditable elements (#133).
 		if (evBool(e, "metaKey") || evBool(e, "ctrlKey")) && !evBool(e, "altKey") && e.Get("code").String() == "KeyZ" {
 			e.Call("preventDefault")
 			if evBool(e, "shiftKey") {
@@ -89,9 +92,6 @@ func wireKeyboardShortcuts() {
 			} else {
 				requestUndoNotice(false)
 			}
-			return nil
-		}
-		if isEditableTarget(doc) {
 			return nil
 		}
 		// "?" toggles the keyboard cheat sheet.

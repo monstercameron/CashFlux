@@ -214,3 +214,29 @@ func FuzzBuildTotalsReconcile(f *testing.F) {
 		}
 	})
 }
+
+func TestCoverageIgnoresSavingsTargets132(t *testing.T) {
+	cats := []domain.Category{{ID: "c-auto", Name: "Auto"}}
+	saveBudget := domain.Budget{
+		ID:         "b-save",
+		Name:       "Auto Reserve",
+		CategoryID: "c-auto",
+		Direction:  domain.DirectionSave,
+		Limit:      money.New(5000, "USD"),
+	}
+	cov := Coverage([]domain.Budget{saveBudget}, cats, "")
+	if cov["c-auto"] {
+		t.Fatalf("savings target must not mark recurring bill category as covered: %+v", cov)
+	}
+	spendBudget := domain.Budget{
+		ID:         "b-spend",
+		Name:       "Auto Bills",
+		CategoryID: "c-auto",
+		Direction:  domain.DirectionSpend,
+		Limit:      money.New(5000, "USD"),
+	}
+	cov2 := Coverage([]domain.Budget{saveBudget, spendBudget}, cats, "")
+	if !cov2["c-auto"] {
+		t.Fatalf("spending budget must mark recurring bill category as covered: %+v", cov2)
+	}
+}

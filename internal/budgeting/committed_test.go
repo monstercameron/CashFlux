@@ -182,3 +182,44 @@ func TestCommittedWeeklyBudget(t *testing.T) {
 		t.Errorf("weekly free = %d, want 3000", got.Free.Amount)
 	}
 }
+
+func TestCommittedSinglePostingClearsOnlyOneBill138(t *testing.T) {
+	start := cmtDate(2026, 11, 1)
+	end := cmtDate(2026, 12, 1)
+	budget := cmtBudget(domain.PeriodMonthly, 10000)
+	music := cmtRec("r-music", -2000, domain.CadenceMonthly, cmtDate(2026, 11, 4), false)
+	music.Label = "Music Co"
+	video := cmtRec("r-video", -2000, domain.CadenceMonthly, cmtDate(2026, 11, 18), false)
+	video.Label = "Video Co"
+	rs := []domain.Recurring{music, video}
+	rates := currency.Rates{Base: "USD"}
+
+	// Neither posted: $40 committed, $60 free.
+	got0, err := CommittedWithRates(budget, rs, nil, money.New(10000, "USD"), start, end, rates)
+	if err != nil || got0.Committed.Amount != 4000 || got0.Free.Amount != 6000 {
+		t.Fatalf("neither posted = (%+v, %v), want committed=4000 free=6000", got0, err)
+	}
+
+	// Only Music Co posted: Video Co ($20) must remain committed, $60 free.
+	txMusic := domain.Transaction{
+		ID: "tx-1", Date: cmtDate(2026, 11, 4), CategoryID: budget.CategoryID,
+		Note: "Music Co", Amount: money.New(-2000, "USD"),
+	}
+	got1, err := CommittedWithRates(budget, rs, []domain.Transaction{txMusic}, money.New(8000, "USD"), start, end, rates)
+	if err != nil || got1.Committed.Amount != 2000 || got1.Free.Amount != 6000 {
+		t.Fatalf("music only = (%+v, %v), want committed=2000 free=6000", got1, err)
+	}
+	if len(got1.Items) != 1 || got1.Items[0].Label != "Video Co" {
+		t.Fatalf("remaining item = %+v, want Video Co", got1.Items)
+	}
+
+	// Both posted: $0 committed, $60 free.
+	txVideo := domain.Transaction{
+		ID: "tx-2", Date: cmtDate(2026, 11, 18), CategoryID: budget.CategoryID,
+		Note: "Video Co", Amount: money.New(-2000, "USD"),
+	}
+	got2, err := CommittedWithRates(budget, rs, []domain.Transaction{txMusic, txVideo}, money.New(6000, "USD"), start, end, rates)
+	if err != nil || got2.Committed.Amount != 0 || got2.Free.Amount != 6000 {
+		t.Fatalf("both posted = (%+v, %v), want committed=0 free=6000", got2, err)
+	}
+}

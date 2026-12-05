@@ -111,3 +111,52 @@ func TestComputeScopedToEnvelopeFlex(t *testing.T) {
 		t.Errorf("flex should compute, got %+v", got)
 	}
 }
+
+func TestComputeRespectsEnvelopeFundsAndSharedCards137(t *testing.T) {
+	rates := currency.Rates{Base: "USD"}
+	now := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
+	mid := time.Date(2026, 7, 10, 0, 0, 0, 0, time.UTC)
+	card1 := domain.Account{ID: "c1", Name: "Visa", Class: domain.ClassLiability, Type: domain.TypeCreditCard}
+	card2 := domain.Account{ID: "c2", Name: "Amex", Class: domain.ClassLiability, Type: domain.TypeCreditCard}
+	cats := []domain.Category{{ID: "dining", Name: "Dining", Kind: domain.KindExpense}}
+
+	for _, tc := range []struct {
+		name         string
+		assigned     int64
+		wantFunded   int64
+		wantUnfunded int64
+		wantFull     bool
+	}{
+		{"partially funded", 5000, 5000, 10000, false},
+		{"zero assigned", 0, 0, 15000, false},
+		{"fully funded", 15000, 15000, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			budgets := []domain.Budget{{ID: "b1", CategoryID: "dining", Limit: money.New(tc.assigned, "USD")}}
+			txns := []domain.Transaction{{ID: "t1", AccountID: "c1", Date: mid, CategoryID: "dining", Amount: money.New(-15000, "USD")}}
+			got, err := Compute([]domain.Account{card1}, txns, budgets, cats, rates, now, budgeting.MethodEnvelope)
+			if err != nil || len(got) != 1 {
+				t.Fatalf("Compute = (%+v, %v)", got, err)
+			}
+			if got[0].FundedMinor != tc.wantFunded || got[0].UnfundedMinor() != tc.wantUnfunded || got[0].FullyFunded() != tc.wantFull {
+				t.Fatalf("got funded=%d unfunded=%d full=%v, want %d/%d/%v", got[0].FundedMinor, got[0].UnfundedMinor(), got[0].FullyFunded(), tc.wantFunded, tc.wantUnfunded, tc.wantFull)
+			}
+		})
+	}
+
+	// Two cards drawing on one $150 envelope ($100 each) -> total funded across both cards is $150.
+	budgets := []domain.Budget{{ID: "b1", CategoryID: "dining", Limit: money.New(15000, "USD")}}
+	txns := []domain.Transaction{
+		{ID: "t1", AccountID: "c1", Date: mid, CategoryID: "dining", Amount: money.New(-10000, "USD")},
+		{ID: "t2", AccountID: "c2", Date: mid, CategoryID: "dining", Amount: money.New(-10000, "USD")},
+	}
+	got, err := Compute([]domain.Account{card1, card2}, txns, budgets, cats, rates, now, budgeting.MethodEnvelope)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("two-card Compute = (%+v, %v)", got, err)
+	}
+	totalFunded := got[0].FundedMinor + got[1].FundedMinor
+	totalUnfunded := got[0].UnfundedMinor() + got[1].UnfundedMinor()
+	if totalFunded != 15000 || totalUnfunded != 5000 {
+		t.Fatalf("two-card totals = funded:%d unfunded:%d, want 15000/5000", totalFunded, totalUnfunded)
+	}
+}

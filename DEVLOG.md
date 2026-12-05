@@ -1,3 +1,10 @@
+## 2026-12-04 — Fix recurring coverage, editable Ctrl+Z, card envelope funding, and committed bill claiming (#132, #133, #137, #138)
+
+- `#132`: Excluded `DirectionSave` budgets from `recurring.Coverage` so savings targets don't hide unbudgeted recurring bills.
+- `#133`: Moved `isEditableTarget(doc)` before the `Ctrl/Cmd+Z` handler in `internal/app/shortcuts.go` so native input undo/redo takes precedence.
+- `#137`: Replaced boolean category coverage in `cardpayment.Compute` with tracked per-envelope available pools shared across cards so overspent envelopes report exact shortfalls.
+- `#138`: Added per-posting `claimed` tracking with label-first matching in `budgeting.CommittedWithRates` and `Committed` so one posted charge clears at most one recurring bill occurrence.
+
 ## 2026-12-04 — Fix Plan next month monthly basis, Fit input sync & historical preservation (#168, #169, #170)
 
 - Converted `NextMonthPlan` to operate on monthly-equivalent amounts across weekly/monthly/quarterly/annual budgets, added `UnbudgetedActualMinor` to `LastActualTotal`, and projected the exact post-rounding destination monthly total.

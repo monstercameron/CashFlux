@@ -47,10 +47,15 @@ type Model struct {
 	Visible                                         bool
 }
 
-// Coverage includes descendants of each tracked category in the member's budgets.
+// Coverage includes descendants of each tracked category in the member's
+// spending budgets. Savings targets measure money set aside, not spending
+// coverage for recurring bills (#132).
 func Coverage(budgets []domain.Budget, categories []domain.Category, memberID string) map[string]bool {
 	roots := make([]string, 0)
 	for _, budget := range budgets {
+		if budget.IsSaving() {
+			continue
+		}
 		if memberID != "" && budget.Scope == domain.ScopeIndividual && budget.OwnerID != memberID {
 			continue
 		}
