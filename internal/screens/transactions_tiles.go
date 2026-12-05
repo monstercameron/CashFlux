@@ -1299,10 +1299,44 @@ func txnBulkCategory(c txnBulkController, cid string) {
 		if !ok {
 			return
 		}
-		writes := txntoolbar.Draft(txs, selected, txntoolbar.Edit{Kind: txntoolbar.Category, Text: cid})
+		targetSelection := selected
+		skippedDir := 0
+		if cid != "" {
+			var targetKind domain.CategoryKind
+			for _, cat := range c.App.Categories() {
+				if cat.ID == cid {
+					targetKind = cat.Kind
+					break
+				}
+			}
+			if targetKind == domain.KindIncome || targetKind == domain.KindExpense {
+				compatible := make(map[string]bool, len(selected))
+				for _, t := range txs {
+					if !selected[t.ID] {
+						continue
+					}
+					if (targetKind == domain.KindIncome && t.Amount.Amount > 0) ||
+						(targetKind == domain.KindExpense && t.Amount.Amount < 0) {
+						compatible[t.ID] = true
+					} else {
+						skippedDir++
+					}
+				}
+				if len(compatible) == 0 {
+					uistate.PostNotice("None of the selected transactions match this category's direction (income vs. expense).", true)
+					return
+				}
+				targetSelection = compatible
+			}
+		}
+		writes := txntoolbar.Draft(txs, targetSelection, txntoolbar.Edit{Kind: txntoolbar.Category, Text: cid})
 		label := func(n int) string {
 			if cid != "" {
-				return uistate.T("transactions.bulkCatApplied", n, bulkCatLabel(c.App, cid))
+				msg := uistate.T("transactions.bulkCatApplied", n, bulkCatLabel(c.App, cid))
+				if skippedDir > 0 {
+					msg += fmt.Sprintf(" (skipped %d opposite-direction)", skippedDir)
+				}
+				return msg
 			}
 			return uistate.T("transactions.bulkOpClearedCat", n)
 		}

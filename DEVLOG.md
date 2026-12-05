@@ -1,3 +1,10 @@
+## 2026-12-05 — Fix refund spending-category credit, bulk category direction guard, readable CSV export names, and currency mismatch preflight copy (#198, #206, #208, #211)
+
+- `#198`: Added a `Credit a spending category (refund)` toggle in `CategoryPicker` for positive inflows so refunds for pre-CashFlux purchases can be credited to an existing spending category.
+- `#206`: Filtered `txnBulkCategory` to transactions whose flow direction matches the target category's kind (income vs. expense), skipping and reporting opposite-direction rows rather than corrupting them.
+- `#208`: Added `store.CSVExportNames` and `TransactionsToCSVWithNames` (wired through `App.TransactionsCSV`) to append `account_name`, `category_name`, `category_path`, and `transfer_account_name` to filtered and selected CSV exports without breaking round-trip import.
+- `#211`: Updated `importdraft.CSVReason` to preserve explicit `"currency X does not match account currency Y"` errors instead of relabeling them as `"currency is missing or invalid"`.
+
 ## 2026-12-05 — Fix Reports net worth cutoff, scoped drill-downs, saved views/snapshots, paid loan suppression, and Dashboard tile drill-downs (#199, #200, #203, #204, #205, #207)
 
 - `#199`: Anchored `reportview.BuildActivity` `NetWorth` to `NetWorthSeries[len-1]` so later deposits outside a historical report cutoff never mutate that report's net worth, and adjusted the net-worth change caption to match single-month or multi-month windows.

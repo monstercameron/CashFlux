@@ -239,7 +239,32 @@ func (a *App) ExportCSV() ([]byte, error) {
 // TransactionsCSV renders an arbitrary set of transactions as CSV — e.g. a
 // filtered subset from the ledger view.
 func (a *App) TransactionsCSV(txns []domain.Transaction) ([]byte, error) {
-	return store.TransactionsToCSV(txns)
+	names := store.CSVExportNames{
+		Accounts:      make(map[string]string),
+		Categories:    make(map[string]string),
+		CategoryPaths: make(map[string]string),
+	}
+	if a != nil {
+		for _, ac := range a.Accounts() {
+			names.Accounts[ac.ID] = ac.Name
+		}
+		cats := a.Categories()
+		byID := make(map[string]domain.Category, len(cats))
+		for _, c := range cats {
+			byID[c.ID] = c
+			names.Categories[c.ID] = c.Name
+		}
+		for _, c := range cats {
+			if c.ParentID != "" {
+				if p, ok := byID[c.ParentID]; ok && p.Name != "" {
+					names.CategoryPaths[c.ID] = p.Name + " / " + c.Name
+					continue
+				}
+			}
+			names.CategoryPaths[c.ID] = c.Name
+		}
+	}
+	return store.TransactionsToCSVWithNames(txns, names)
 }
 
 // CSVImportResult is what one CSV import actually did, with the outcomes kept

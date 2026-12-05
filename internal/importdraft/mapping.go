@@ -87,6 +87,8 @@ func CSVReason(reason string, translate Translate) string {
 		return translate("tc4n6.memberIDsInvalid")
 	case strings.Contains(lower, "date"):
 		return translate("tc4n6.dateInvalid")
+	case strings.Contains(lower, "does not match account currency"):
+		return reason
 	case strings.Contains(lower, "currency"):
 		return translate("tc4n6.currencyInvalid")
 	case strings.Contains(lower, "repeated"):

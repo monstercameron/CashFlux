@@ -162,13 +162,22 @@ func categoryPickerComponent(componentProps categoryPickerComponentProps) ui.Nod
 
 	query := ui.UseState(props.InitialQuery)
 	parentID := ui.UseState("")
+	creditSpending := ui.UseState(false)
+	activeKind := props.Kind
+	if props.Kind == domain.KindIncome && creditSpending.Get() {
+		activeKind = domain.KindExpense
+	}
 
 	onQuery := ui.UseEvent(func(v string) { query.Set(v) })
 	onParent := ui.UseEvent(func(e ui.Event) { parentID.Set(e.GetValue()) })
+	onToggleRefund := ui.UseEvent(Prevent(func() {
+		creditSpending.Set(!creditSpending.Get())
+		parentID.Set("")
+	}))
 	// doCreate is a plain closure so both the button and the Enter key run it
 	// without Enter submitting any enclosing form.
 	doCreate := func() {
-		if newID, ok := CreateCategory(app, query.Get(), parentID.Get(), props.Kind); ok {
+		if newID, ok := CreateCategory(app, query.Get(), parentID.Get(), activeKind); ok {
 			if props.OnPick != nil {
 				props.OnPick(newID)
 			}
@@ -191,7 +200,7 @@ func categoryPickerComponent(componentProps categoryPickerComponentProps) ui.Nod
 	})
 
 	q := strings.ToLower(strings.TrimSpace(query.Get()))
-	all := categoryOptions(app.Categories(), props.Kind)
+	all := categoryOptions(app.Categories(), activeKind)
 	matches := make([]catOption, 0, len(all))
 	for _, o := range all {
 		if q == "" || strings.Contains(strings.ToLower(o.Path), q) {
@@ -203,7 +212,7 @@ func categoryPickerComponent(componentProps categoryPickerComponentProps) ui.Nod
 	// the tree stays two deep and legible.
 	parents := make([]domain.Category, 0)
 	for _, c := range app.Categories() {
-		if c.ParentID == "" && c.Kind == props.Kind {
+		if c.ParentID == "" && c.Kind == activeKind {
 			parents = append(parents, c)
 		}
 	}
@@ -248,6 +257,13 @@ func categoryPickerComponent(componentProps categoryPickerComponentProps) ui.Nod
 					}),
 					Span(css.Class("k-label"), Style(map[string]string{"display": "block", "font-size": "11px", "opacity": "0.75"}), "Categorizing transaction"),
 					Strong(Style(map[string]string{"display": "block", "font-weight": "600"}), strings.TrimSpace(props.ContextSummary)),
+				)),
+			If(props.Kind == domain.KindIncome,
+				Div(Style(map[string]string{"padding": "8px 12px 0", "display": "flex", "flex-direction": "column", "gap": "4px"}),
+					Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "catpick-toggle-refund"), OnClick(onToggleRefund),
+						IfElse(creditSpending.Get(), Text("Show income categories"), Text("Credit a spending category (refund)"))),
+					If(creditSpending.Get(), Span(css.Class("t-caption"), Style(map[string]string{"font-size": "11px", "opacity": "0.8"}),
+						"Crediting a spending category offsets that category's net spending instead of counting as income.")),
 				)),
 			Div(css.Class("catpick-search"),
 				Input(css.Class("field"), Type("text"), Attr("data-testid", "catpick-search"),

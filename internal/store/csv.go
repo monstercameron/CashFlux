@@ -99,12 +99,42 @@ const cashFluxCSVExportMarker = "cashflux-csv-v2"
 
 const cashFluxCSVExportMarkerV1 = "cashflux-csv-v1"
 
+// CSVExportNames supplies human-readable names alongside internal IDs when
+// exporting filtered or selected transactions to CSV (#208).
+type CSVExportNames struct {
+	Accounts      map[string]string
+	Categories    map[string]string
+	CategoryPaths map[string]string
+}
+
 // TransactionsToCSV serializes transactions to CSV with a header row. Amounts
 // are written as plain decimals in the transaction's currency.
 func TransactionsToCSV(txns []domain.Transaction) ([]byte, error) {
+	return TransactionsToCSVWithNames(txns, CSVExportNames{})
+}
+
+// TransactionsToCSVWithNames serializes transactions to CSV, appending readable
+// account, category, category-path, and transfer-account name columns when
+// names are supplied while keeping all existing positional columns stable (#208).
+func TransactionsToCSVWithNames(txns []domain.Transaction, names CSVExportNames) ([]byte, error) {
+	includeNames := len(names.Accounts) > 0 || len(names.Categories) > 0 || len(names.CategoryPaths) > 0
+	header := csvHeader
+	guarded := csvGuardedColumnIndexes
+	if includeNames {
+		header = append(append([]string(nil), csvHeader...), "account_name", "category_name", "category_path", "transfer_account_name")
+		textCols := make(map[string]struct{}, len(csvTextColumns)+4)
+		for k, v := range csvTextColumns {
+			textCols[k] = v
+		}
+		textCols["account_name"] = struct{}{}
+		textCols["category_name"] = struct{}{}
+		textCols["category_path"] = struct{}{}
+		textCols["transfer_account_name"] = struct{}{}
+		guarded = guardedCSVColumnIndexes(header, textCols)
+	}
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
-	if err := w.Write(csvHeader); err != nil {
+	if err := w.Write(header); err != nil {
 		return nil, err
 	}
 	for _, t := range txns {
@@ -167,7 +197,15 @@ func TransactionsToCSV(txns []domain.Transaction) ([]byte, error) {
 			t.BillAccountID,
 			t.SubscriptionName,
 		}
-		guardCSVRow(row, csvGuardedColumnIndexes)
+		if includeNames {
+			row = append(row,
+				names.Accounts[t.AccountID],
+				names.Categories[t.CategoryID],
+				names.CategoryPaths[t.CategoryID],
+				names.Accounts[t.TransferAccountID],
+			)
+		}
+		guardCSVRow(row, guarded)
 		if err := w.Write(row); err != nil {
 			return nil, err
 		}
