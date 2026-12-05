@@ -11,12 +11,14 @@ package savedtxnview
 
 import (
 	"encoding/json"
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 )
 
@@ -100,21 +102,89 @@ func (v SavedTxnView) Summary(txns []domain.Transaction, amount AmountFunc) (cou
 	return converted, total
 }
 
+// SummaryOptions supplies the live ledger context (merchant aliases, FX
+// conversion, current time for rolling periods, and excluded-row handling) so
+// saved views match the live ledger identically (#130, #135, #150).
+type SummaryOptions struct {
+	Labels          txnfilter.Labels
+	Convert         ConversionFunc
+	Now             time.Time
+	IncludeExcluded bool
+}
+
+// SummaryResult holds the full saved-view evaluation: row count, all-rows total,
+// reportable total (excluding rows marked ExcludeFromReports), excluded count,
+// and unconverted count (#150).
+type SummaryResult struct {
+	Count           int
+	Total           int64
+	ReportableTotal int64
+	ExcludedCount   int
+	Unconverted     int
+}
+
+// AlertTotal returns the total that drives spending/amount alerts: reportable
+// spending by default, or all matching rows when IncludeExcluded is set (#150).
+func (r SummaryResult) AlertTotal(includeExcluded bool) int64 {
+	if includeExcluded {
+		return r.Total
+	}
+	return r.ReportableTotal
+}
+
+// SummaryWithOptions evaluates the view using the same label, alias, FX, and
+// rolling-period resolution as the live ledger (#130, #135, #150).
+func (v SavedTxnView) SummaryWithOptions(txns []domain.Transaction, opts SummaryOptions) SummaryResult {
+	criteria := v.Criteria
+	if !opts.Now.IsZero() {
+		criteria = criteria.ResolvePeriod(opts.Now)
+	}
+	labels := opts.Labels
+	if labels.ToBase == nil && opts.Convert != nil {
+		base := labels.BaseCurrency
+		if base == "" {
+			base = "USD"
+		}
+		labels.BaseCurrency = base
+		labels.ToBase = func(m money.Money) (money.Money, error) {
+			amt, ok := opts.Convert(domain.Transaction{Amount: m})
+			if !ok {
+				return money.Money{}, errors.New("currency conversion unavailable")
+			}
+			return money.New(amt, base), nil
+		}
+	}
+	rows, issues := txnfilter.ApplyWithLabelsChecked(txns, criteria, labels)
+	res := SummaryResult{Count: len(rows), Unconverted: len(issues)}
+	for _, t := range rows {
+		var amount int64
+		if opts.Convert != nil {
+			a, ok := opts.Convert(t)
+			if !ok {
+				res.Unconverted++
+				continue
+			}
+			amount = a
+		} else {
+			amount = t.Amount.Amount
+		}
+		res.Total += amount
+		if t.CountsInReports() {
+			res.ReportableTotal += amount
+		} else {
+			res.ExcludedCount++
+		}
+	}
+	return res
+}
+
 // SummaryConverted evaluates the view's criteria over txns and totals only
 // transactions successfully converted by convert. It returns the number of
 // matching transactions, the converted total, and the number excluded because
 // conversion failed.
 func (v SavedTxnView) SummaryConverted(txns []domain.Transaction, convert ConversionFunc) (count int, total int64, unconverted int) {
-	rows := txnfilter.Apply(txns, v.Criteria)
-	for _, t := range rows {
-		amount, ok := convert(t)
-		if !ok {
-			unconverted++
-			continue
-		}
-		total += amount
-	}
-	return len(rows), total, unconverted
+	res := v.SummaryWithOptions(txns, SummaryOptions{Convert: convert})
+	return res.Count, res.Total, res.Unconverted
 }
 
 // CrossedThreshold reports whether a live total trips the view's threshold: the

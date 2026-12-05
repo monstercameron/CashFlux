@@ -136,6 +136,12 @@ func Compare(currentMinor int64, priorMinor []int64) (Comparison, bool) {
 		DeltaMinor:   currentMinor - avg,
 		Periods:      len(priorMinor),
 	}
+	// For expense-only (negative) spending series, spending MORE than usual means
+	// a larger negative magnitude (e.g. -250 vs -150 usual = +$100 more spent),
+	// so DeltaMinor/DeltaPct stay positive for "more than usual" (#136).
+	if avg < 0 && currentMinor <= 0 {
+		c.DeltaMinor = abs64(currentMinor) - abs64(avg)
+	}
 	c.DeltaPct = float64(c.DeltaMinor) / math.Abs(float64(avg)) * 100
 	return c, true
 }

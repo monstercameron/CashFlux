@@ -1,3 +1,10 @@
+## 2026-12-04 — Fix saved views aliases/FX/rolling periods, JPY alerts, excluded rows, spending direction, and midnight rollover (#130, #135, #136, #141, #150, #155)
+
+- `#130` & `#150`: Added `savedtxnview.SummaryWithOptions` using `txnfilter.ApplyWithLabelsChecked` (merchant aliases + FX conversion) and returning `ReportableTotal` + `ExcludedCount`, wired in `internal/screens/savedviews.go`.
+- `#135` & `#155`: Resolved rolling `PeriodPreset` bounds against `time.Now()` in `SummaryWithOptions`, saved-view Apply, and `uistate.UseTxFilter` so `This month` advances cleanly across midnight/month boundaries.
+- `#136`: Made `watchlist.Compare` compare magnitudes for negative spending series so higher spending reports a positive delta ("more than usual").
+- `#141`: Replaced hardcoded `/100` / `*100` in `savedViewAlertForm` with `currency.Decimals(base)` + `money.FormatMinor` / `money.ParseMinor`.
+
 ## 2026-12-04 — Fix multi-partial refunds, split budget netting, and Calendar split scoping (#131, #142, #139)
 
 - `#131`: Updated `txnlinks.RefundCandidates` to track `refundedByOrig` and accept additional partial refunds up to the remaining refundable balance, plus added `RemainingRefundable`.

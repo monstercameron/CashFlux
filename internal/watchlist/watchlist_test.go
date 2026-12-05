@@ -139,6 +139,21 @@ func TestAveragingIsResilientToOneOutlier(t *testing.T) {
 	}
 }
 
+func TestCompareSignedExpenseDirection136(t *testing.T) {
+	// Three completed months of -$150 spent each.
+	priors := []int64{-15_000, -15_000, -15_000}
+	// Spending $250 (-25000) is $100 MORE spent than usual (+10000).
+	more, ok := Compare(-25_000, priors)
+	if !ok || more.DeltaMinor != 10_000 || more.DeltaPct <= 0 {
+		t.Fatalf("more spending = (%+v, %v), want DeltaMinor=+10000", more, ok)
+	}
+	// Spending $100 (-10000) is $50 LESS spent than usual (-5000).
+	less, ok := Compare(-10_000, priors)
+	if !ok || less.DeltaMinor != -5_000 || less.DeltaPct >= 0 {
+		t.Fatalf("less spending = (%+v, %v), want DeltaMinor=-5000", less, ok)
+	}
+}
+
 // Spending totals are NEGATIVE in this ledger. A signed comparison read a $3,394
 // spend against a $1 alert as 339,395% under — found by a browser check printing
 // the number out loud, which is the kind of nonsense a unit test with tidy

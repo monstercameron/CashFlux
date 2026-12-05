@@ -37,7 +37,16 @@ func UseTxFilter() state.Atom[TxFilter] {
 // without replacing live atom state. Workspace switches reload the runtime.
 func useTxFilterWithLoader(load func() TxFilter) state.Atom[TxFilter] {
 	initial := ui.UseMemo(load, appstate.Default)
-	return state.UseAtom(txFilterAtomID, initial)
+	atom := state.UseAtom(txFilterAtomID, initial)
+	cur := atom.Get()
+	switch cur.PeriodPreset {
+	case txnfilter.PeriodThisMonth, txnfilter.PeriodLastMonth, txnfilter.PeriodLastThreeMonths, txnfilter.PeriodThisYear:
+		resolved := cur.ResolvePeriod(time.Now())
+		if resolved.From != cur.From || resolved.To != cur.To {
+			atom.Set(resolved)
+		}
+	}
+	return atom
 }
 
 // CurrentTxFilter reads the persisted filter WITHOUT subscribing to the atom, for

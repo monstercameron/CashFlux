@@ -5,10 +5,9 @@
 package screens
 
 import (
-	"time"
-
-	"strconv"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -160,10 +159,21 @@ func savedViewsMenuBody(props txnSavedViewsMenuProps) ui.Node {
 		rows := make([]any, 0, len(views)+1)
 		rows = append(rows, css.Class("saved-views-list"))
 		txns := app.Transactions()
+		rates := currency.Rates{Base: props.Base, Rates: app.Settings().FXRates}
+		labels := txnfilter.Labels{
+			BaseCurrency: props.Base,
+			Payee:        app.PayeeResolver().Resolve,
+			ToBase:       func(m money.Money) (money.Money, error) { return rates.Convert(m, props.Base) },
+		}
+		now := time.Now()
 		for _, v := range views {
-			count, total, unconverted := v.SummaryConverted(txns, convert)
+			res := v.SummaryWithOptions(txns, savedtxnview.SummaryOptions{
+				Labels:  labels,
+				Convert: convert,
+				Now:     now,
+			})
 			rows = append(rows, ui.CreateElement(savedViewRow, savedViewRowProps{
-				App: app, View: v, Base: props.Base, Count: count, Total: total, Unconverted: unconverted,
+				App: app, View: v, Base: props.Base, Count: res.Count, Total: res.ReportableTotal, Excluded: res.ExcludedCount, Unconverted: res.Unconverted,
 				PriorTotals: savedViewPriorTotals(v, txns, convert),
 			}))
 		}
@@ -239,6 +249,7 @@ type savedViewRowProps struct {
 	Base        string
 	Count       int
 	Total       int64
+	Excluded    int
 	Unconverted int
 	// PriorTotals is this view's total in each COMPLETED prior month, oldest
 	// first — the baseline "usual" is measured against (WF8). Fewer than
@@ -263,7 +274,8 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 	txFilterAtom := uistate.UseTxFilter()
 
 	apply := ui.UseEvent(Prevent(func() {
-		next := v.Criteria.ResetPageIfScopeChanged(txFilterAtom.Get())
+		resolved := v.Criteria.ResolvePeriod(time.Now())
+		next := resolved.ResetPageIfScopeChanged(txFilterAtom.Get())
 		txFilterAtom.Set(next)
 		uistate.PersistTxFilter(next)
 		uistate.BumpDataRevision()
@@ -287,6 +299,12 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 	if props.Unconverted > 0 {
 		unconverted = Span(css.Class("saved-view-unconverted"),
 			uistate.T("transactions.scopeUnconverted", props.Unconverted))
+	}
+	var excludedNote ui.Node = Fragment()
+	if props.Excluded > 0 {
+		excludedNote = Span(css.Class("saved-view-excluded t-caption", tw.TextDim),
+			Attr("data-testid", "saved-view-excluded-"+v.ID),
+			fmt.Sprintf(" (%d excluded from reports)", props.Excluded))
 	}
 
 	// WF8: the threshold was binary — crossed or not — and a binary answer
@@ -359,7 +377,7 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 			Button(css.Class("saved-view-apply"), Type("button"), Attr("data-testid", "saved-view-apply"),
 				Attr("aria-label", uistate.T("savedViews.applyAria", v.Name)), OnClick(apply),
 				Span(css.Class("saved-view-name"), Text(v.Name)),
-				Span(css.Class("saved-view-summary t-caption"), Text(summary)), unconverted),
+				Span(css.Class("saved-view-summary t-caption"), Text(summary)), excludedNote, unconverted),
 			Div(css.Class("saved-view-actions"),
 				Button(css.Class("btn btn-icon"), Type("button"), Attr("data-testid", "saved-view-pin"),
 					Attr("aria-label", uistate.T("savedViews.pin")), Title(uistate.T("savedViews.pin")),
@@ -387,9 +405,14 @@ type savedViewAlertFormProps struct {
 // savedViewAlertForm sets or clears a view's amount threshold (major units). A
 // blank value clears the alert. Own component: owns its draft + save hook.
 func savedViewAlertForm(props savedViewAlertFormProps) ui.Node {
+	base := "USD"
+	if props.App != nil && props.App.Settings().BaseCurrency != "" {
+		base = props.App.Settings().BaseCurrency
+	}
+	dec := currency.Decimals(base)
 	initial := ""
 	if props.View.Threshold > 0 {
-		initial = strconv.FormatFloat(float64(props.View.Threshold)/100, 'f', -1, 64)
+		initial = money.FormatMinor(props.View.Threshold, dec)
 	}
 	val := ui.UseState(initial)
 	errMsg := ui.UseState("")
@@ -398,12 +421,12 @@ func savedViewAlertForm(props savedViewAlertFormProps) ui.Node {
 	onSave := ui.UseEvent(Prevent(func() {
 		var minor int64
 		if s := strings.TrimSpace(val.Get()); s != "" {
-			f, err := strconv.ParseFloat(s, 64)
-			if err != nil || f < 0 {
+			parsed, err := money.ParseMinor(s, dec)
+			if err != nil || parsed < 0 {
 				errMsg.Set(uistate.T("savedViews.thresholdPlaceholder"))
 				return
 			}
-			minor = int64(f*100 + 0.5)
+			minor = parsed
 		}
 		nv := props.View
 		nv.Threshold = minor
