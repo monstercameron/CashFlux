@@ -1,3 +1,8 @@
+## 2026-12-08 — Refuse to start with the sample session-signing key
+
+- Security audit finding: `deploy/install.sh` copied `cashflux-server.env.example` but never replaced `CASHFLUX_SERVER_SESSION_KEY=replace-with-random-session-signing-secret`, and `sessionSigningSecret` prefers `SessionKey` over `MasterKey`. Session tokens are verified by HMAC alone and local user ids are `local:<username>`, so the public sample key was enough to forge a session for any account.
+- Decision: fail closed in `Config.Validate` for any secret still starting with `replace-with-` rather than only fixing the installer, so hand-copied env files are covered too.
+
 ## 2026-12-05 — Broaden Hide transfers to match Transfer Inbound and add Hide excluded checkbox
 
 - Broadened `isTransferNoise` (`internal/txnfilter/txnfilter.go`) from exact `"Transfer"`/`"Balance Transfer"` to any category containing `"transfer"` (catching `"Transfer Inbound"`, `"Transfer Outbound"`, etc.).

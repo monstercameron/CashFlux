@@ -49,14 +49,16 @@ write_env() {
     log "Env file already exists — leaving it untouched."
     return
   fi
-  log "Generating server token + master key ..."
+  log "Generating server token, master key and session key ..."
   cp "$INSTALL_DIR/deploy/cashflux-server.env.example" "$ENV_FILE"
   MASTER_KEY="$(gen_secret)"
+  SESSION_KEY="$(gen_secret)"
   # rotate-token derives + prints the token and its sha256; capture the sha for the env.
   TOKEN_OUT="$(cd "$INSTALL_DIR" && docker compose -f "$COMPOSE_FILE" run --rm \
     -e CASHFLUX_SERVER_MASTER_KEY="$MASTER_KEY" cashflux-server rotate-token 2>/dev/null || true)"
   SHA="$(printf '%s' "$TOKEN_OUT" | grep -iEo '[a-f0-9]{64}' | head -n1 || true)"
   sed -i "s|^CASHFLUX_SERVER_MASTER_KEY=.*|CASHFLUX_SERVER_MASTER_KEY=$MASTER_KEY|" "$ENV_FILE"
+  sed -i "s|^CASHFLUX_SERVER_SESSION_KEY=.*|CASHFLUX_SERVER_SESSION_KEY=$SESSION_KEY|" "$ENV_FILE"
   [ -n "$SHA" ] && sed -i "s|^CASHFLUX_SERVER_TOKEN_SHA256=.*|CASHFLUX_SERVER_TOKEN_SHA256=$SHA|" "$ENV_FILE"
   log "Wrote $ENV_FILE — edit CASHFLUX_DOMAIN / CASHFLUX_TLS_EMAIL before going live."
   printf '\n%s\n' "$TOKEN_OUT"

@@ -46,6 +46,34 @@ func TestAPIResponsesAreNotHTTPCacheable(t *testing.T) {
 	}
 }
 
+func TestConfigValidateRejectsPlaceholderSecrets(t *testing.T) {
+	valid := Config{Addr: ":0", DataDir: t.TempDir(), AuthMode: "token"}
+	cases := []struct {
+		name string
+		set  func(*Config)
+	}{
+		{"session key", func(c *Config) { c.SessionKey = "replace-with-random-session-signing-secret" }},
+		{"previous session key", func(c *Config) { c.SessionKeyPrevious = "replace-with-random-session-signing-secret" }},
+		{"master key", func(c *Config) { c.MasterKey = "replace-with-32-byte-secret-from-secret-manager" }},
+		{"token with padding and case", func(c *Config) { c.Token = "  Replace-With-something " }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := valid
+			tc.set(&cfg)
+			if err := cfg.Validate(); err == nil {
+				t.Fatal("placeholder secret accepted")
+			}
+		})
+	}
+	ok := valid
+	ok.SessionKey = "a-real-random-session-signing-secret-value"
+	ok.MasterKey = "0123456789abcdef0123456789abcdef"
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("real secrets rejected: %v", err)
+	}
+}
+
 func TestConfigValidate(t *testing.T) {
 	valid := Config{Addr: ":0", DataDir: t.TempDir(), AuthMode: "token"}
 	if err := valid.Validate(); err != nil {

@@ -260,6 +260,9 @@ func (c Config) Validate() error {
 	if !validAppOrigin(c.AppOrigin) {
 		return fmt.Errorf("server: app origin must be an https origin, or http loopback for local development")
 	}
+	if err := rejectPlaceholderSecrets(c); err != nil {
+		return err
+	}
 	if c.MasterKey != "" && !validAESKeyLength(len(c.MasterKey)) {
 		return fmt.Errorf("server: master key must be 16, 24, or 32 bytes")
 	}
@@ -381,6 +384,30 @@ func (c Config) StorageLimitForPlan(plan string) int64 {
 }
 
 func validAESKeyLength(n int) bool { return n == 16 || n == 24 || n == 32 }
+
+// placeholderSecretPrefix marks the sample values in deploy/cashflux-server.env.example.
+// Those samples are public, so a deployment that keeps one is signing or encrypting
+// with a secret every reader of the repository knows.
+const placeholderSecretPrefix = "replace-with-"
+
+// rejectPlaceholderSecrets refuses to start with any secret still set to its
+// published sample value. A sample CASHFLUX_SERVER_SESSION_KEY in particular lets
+// anyone mint a valid session for any user, because session tokens are verified
+// by HMAC alone.
+func rejectPlaceholderSecrets(c Config) error {
+	secrets := []struct{ env, value string }{
+		{"CASHFLUX_SERVER_SESSION_KEY", c.SessionKey},
+		{"CASHFLUX_SERVER_SESSION_KEY_PREVIOUS", c.SessionKeyPrevious},
+		{"CASHFLUX_SERVER_MASTER_KEY", c.MasterKey},
+		{"CASHFLUX_SERVER_TOKEN", c.Token},
+	}
+	for _, s := range secrets {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(s.value)), placeholderSecretPrefix) {
+			return fmt.Errorf("server: %s is still the sample value from the example env file; set it to a long random secret", s.env)
+		}
+	}
+	return nil
+}
 
 func validOAuthRedirectURL(provider, redirect string) bool {
 	u, err := url.Parse(strings.TrimSpace(redirect))
