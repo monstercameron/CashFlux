@@ -1,3 +1,11 @@
+## 2026-12-08 — Show a new category in the list right after adding it
+
+Adding a category saved it, but the Categories list did not show it until something else
+repainted the page. The page repaints on the shared data revision, and `CategoryAddForm` was the
+only add form that never bumped it after saving. The account and member forms already do. The
+fix bumps the revision after `PutCategory`. A wasm regression test renders a host that repaints
+only on the data revision and checks that the count moves after a submit.
+
 ## 2026-12-05 — Broaden Hide transfers to match Transfer Inbound and add Hide excluded checkbox
 
 - Broadened `isTransferNoise` (`internal/txnfilter/txnfilter.go`) from exact `"Transfer"`/`"Balance Transfer"` to any category containing `"transfer"` (catching `"Transfer Inbound"`, `"Transfer Outbound"`, etc.).
