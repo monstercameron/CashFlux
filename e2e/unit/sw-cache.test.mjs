@@ -86,6 +86,25 @@ test("worker leaves API requests alone and caches only public static paths", asy
   assert.equal(authorized, false);
 });
 
+test("console and portal navigations reach the server, not the app shell", () => {
+  const { listeners } = worker();
+  const fetchListener = listeners.get("fetch");
+  for (const path of ["/console", "/console/", "/console/admin.wasm", "/portal", "/portal/", "/portal/billing"]) {
+    let intercepted = false;
+    fetchListener({
+      request: { method: "GET", mode: "navigate", url: origin + path },
+      respondWith: () => { intercepted = true; },
+    });
+    assert.equal(intercepted, false, `${path} navigation was answered with the app shell`);
+  }
+  let appRoute = false;
+  fetchListener({
+    request: { method: "GET", mode: "navigate", url: `${origin}/consoles-of-mine` },
+    respondWith: () => { appRoute = true; },
+  });
+  assert.equal(appRoute, true, "an app route that only starts with 'console' must still get the shell");
+});
+
 test("activation removes old private responses from the retained build cache", async () => {
   const { listeners, entries, deletedCaches } = worker([
     `${origin}/index.html`,
