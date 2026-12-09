@@ -75,6 +75,10 @@ func categoryAddForm(props CategoryAddFormProps) ui.Node {
 		color.Set("#7c83ff")
 		deductible.Set(false)
 		errMsg.Set("")
+		// The Categories page repaints on the shared data revision. Saving
+		// without moving it left the new category out of the list until some
+		// other change happened to repaint the page.
+		uistate.BumpDataRevision()
 		uistate.PostNotice(uistate.T("categories.addedToast", n), false)
 		if props.OnDone != nil {
 			props.OnDone()
