@@ -1,3 +1,8 @@
+## 2026-12-08 — Stop PayPal CREATED events from granting access
+
+- Security audit finding: the server creates the PayPal subscription itself at checkout, and PayPal posts `BILLING.SUBSCRIPTION.CREATED` before the payer approves. `paypalSubscriptionStatus` mapped that to `trialing`; with no `TrialEnd` or `CurrentPeriodEnd` stored, `subscriptionCloudActive` returned true indefinitely, so starting checkout and abandoning it unlocked the cloud tier for free.
+- Decision: treat `CREATED` like `UPDATED` and trust the resource status, matching the provider doc comment that access starts on `ACTIVATED`. A pending subscription now writes no row at all, so a later checkout is not blocked either.
+
 ## 2026-12-05 — Broaden Hide transfers to match Transfer Inbound and add Hide excluded checkbox
 
 - Broadened `isTransferNoise` (`internal/txnfilter/txnfilter.go`) from exact `"Transfer"`/`"Balance Transfer"` to any category containing `"transfer"` (catching `"Transfer Inbound"`, `"Transfer Outbound"`, etc.).
