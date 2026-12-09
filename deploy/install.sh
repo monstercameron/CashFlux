@@ -42,6 +42,9 @@ fetch_repo() {
 }
 
 gen_secret() { head -c 32 /dev/urandom | base64 | tr -d '\n'; }
+# The master key is an AES key: the server accepts exactly 16, 24 or 32 bytes.
+# 24 random bytes encode to exactly 32 base64 characters.
+gen_master_key() { head -c 24 /dev/urandom | base64 | tr -d '\n'; }
 
 write_env() {
   ENV_FILE="$INSTALL_DIR/deploy/cashflux-server.env"
@@ -51,7 +54,7 @@ write_env() {
   fi
   log "Generating server token, master key and session key ..."
   cp "$INSTALL_DIR/deploy/cashflux-server.env.example" "$ENV_FILE"
-  MASTER_KEY="$(gen_secret)"
+  MASTER_KEY="$(gen_master_key)"
   SESSION_KEY="$(gen_secret)"
   # rotate-token derives + prints the token and its sha256; capture the sha for the env.
   TOKEN_OUT="$(cd "$INSTALL_DIR" && docker compose -f "$COMPOSE_FILE" run --rm \

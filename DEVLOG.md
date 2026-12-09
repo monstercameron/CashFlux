@@ -1,3 +1,7 @@
+## 2026-12-08 — Generate a master key of a length the server accepts
+
+- Found while auditing the installer: `gen_secret` base64-encodes 32 random bytes into 44 characters, and `validAESKeyLength` accepts only 16, 24 or 32. Reproduced by running `cashflux-server` with such a key: it exits with `master key must be 16, 24, or 32 bytes`. `install.sh` now uses `gen_master_key` (24 bytes, 32 characters) for the master key and keeps `gen_secret` for the session key, which has no length rule.
+
 ## 2026-12-08 — Refuse to start with the sample session-signing key
 
 - Security audit finding: `deploy/install.sh` copied `cashflux-server.env.example` but never replaced `CASHFLUX_SERVER_SESSION_KEY=replace-with-random-session-signing-secret`, and `sessionSigningSecret` prefers `SessionKey` over `MasterKey`. Session tokens are verified by HMAC alone and local user ids are `local:<username>`, so the public sample key was enough to forge a session for any account.
