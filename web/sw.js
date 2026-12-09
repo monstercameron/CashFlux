@@ -459,10 +459,21 @@ function isBackendPath(url) {
     || path === "/readyz" || path === "/healthz" || path === "/metrics";
 }
 
+// isServerPagePath: the operator console and customer portal are separate
+// server-rendered apps. The navigate handler below answers every navigation
+// with this app's cached shell, so without this check /console/ and /portal/
+// showed the budgeting app's sign-in screen instead of their own pages.
+function isServerPagePath(url) {
+  const path = new URL(url).pathname;
+  return path === "/console" || path.startsWith("/console/")
+    || path === "/portal" || path.startsWith("/portal/");
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   if (isBackendPath(req.url)) return;
+  if (isServerPagePath(req.url)) return;
   if (isBuildJSON(req.url)) return;
   if (req.mode === "navigate") {
     event.respondWith(handleNavigate(req));

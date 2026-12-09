@@ -1,3 +1,8 @@
+## 2026-12-08 — Let console and portal navigations bypass the service worker
+
+- Found deploying a fresh self-hosted server: after visiting `/`, opening `/console/` showed the app's sign-in page, so first-owner setup was unreachable. `curl` returned the real "Operator Console" document and a hard reload (which bypasses the worker) showed it too, which pinned it on `web/sw.js`: a stamped worker's `handleNavigate` serves the cached `index.html` for every navigation in scope.
+- Fix: `isServerPagePath` returns early for `/console`, `/console/*`, `/portal`, `/portal/*`, next to the existing `isBackendPath` check. Prefix matching is on whole path segments so an app route such as `/consoles-of-mine` still gets the shell. The new node test fails on the old worker and passes now. `tools/test-sw-cache.cjs` fails identically before and after this change ("Missing expected rejection"); it is not part of CI.
+
 ## 2026-12-05 — Broaden Hide transfers to match Transfer Inbound and add Hide excluded checkbox
 
 - Broadened `isTransferNoise` (`internal/txnfilter/txnfilter.go`) from exact `"Transfer"`/`"Balance Transfer"` to any category containing `"transfer"` (catching `"Transfer Inbound"`, `"Transfer Outbound"`, etc.).
