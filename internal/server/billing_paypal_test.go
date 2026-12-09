@@ -148,6 +148,9 @@ func TestPayPalStatusMapping(t *testing.T) {
 		{"BILLING.SUBSCRIPTION.UPDATED", "ACTIVE", "active", true},
 		{"BILLING.SUBSCRIPTION.UPDATED", "CANCELLED", "canceled", true},
 		{"BILLING.SUBSCRIPTION.UPDATED", "PENDING", "", false},
+		{"BILLING.SUBSCRIPTION.CREATED", "APPROVAL_PENDING", "", false},
+		{"BILLING.SUBSCRIPTION.CREATED", "", "", false},
+		{"BILLING.SUBSCRIPTION.CREATED", "ACTIVE", "active", true},
 		{"CUSTOMER.SOMETHING.ELSE", "", "", false},
 	}
 	for _, c := range cases {
@@ -155,6 +158,27 @@ func TestPayPalStatusMapping(t *testing.T) {
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s/%s => %q,%v want %q,%v", c.event, c.resource, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+// TestPayPalCreatedEventGrantsNoAccess covers a payer who starts checkout and never
+// approves it: PayPal still posts BILLING.SUBSCRIPTION.CREATED for the pending
+// subscription, and that must not unlock the cloud tier.
+func TestPayPalCreatedEventGrantsNoAccess(t *testing.T) {
+	store := openTestStore(t)
+	now := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)
+	if err := store.UpsertUser(User{ID: "u1", Provider: "paypal", Subject: "u1", CreatedAt: now}); err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+	raw := []byte(`{"id":"WH-EVT-0","event_type":"BILLING.SUBSCRIPTION.CREATED","resource":{"id":"I-SUB123","custom_id":"u1","status":"APPROVAL_PENDING","plan_id":"P-ANNUAL"}}`)
+	if err := (paypalProvider{}).ApplyWebhook(store, WebhookEvent{ID: "WH-EVT-0", Type: "BILLING.SUBSCRIPTION.CREATED", Raw: raw}, now, nil); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if _, ok, err := store.GetSubscription("u1"); err != nil || ok {
+		t.Fatalf("pending subscription stored: ok=%v err=%v", ok, err)
+	}
+	if active, err := IsCloudActive(context.Background(), Config{Billing: true}, store, AuthUser{ID: "u1"}); err != nil || active {
+		t.Fatalf("entitlement active=%v err=%v, want inactive for an unapproved subscription", active, err)
 	}
 }
 
