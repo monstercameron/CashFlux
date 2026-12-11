@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
+	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -180,8 +182,9 @@ func pyfForm(props pyfFormProps) ui.Node {
 	// running" summary; the form stays a click away behind "Add another".
 	showForm := ui.UseState(false)
 
-	onFrom := ui.UseEvent(func(e ui.Event) { fromID.Set(e.GetValue()); msg.Set(""); success.Set(false) })
-	onTo := ui.UseEvent(func(e ui.Event) { toID.Set(e.GetValue()); msg.Set(""); success.Set(false) })
+	// Plain callbacks for the account pickers, which own their own event hooks.
+	onFrom := func(id string) { fromID.Set(id); msg.Set(""); success.Set(false) }
+	onTo := func(id string) { toID.Set(id); msg.Set(""); success.Set(false) }
 	onAmt := ui.UseEvent(func(v string) { amtStr.Set(v); msg.Set(""); success.Set(false) })
 	onCadence := ui.UseEvent(func(e ui.Event) { cadence.Set(e.GetValue()) })
 	onShowForm := ui.UseEvent(Prevent(func() { showForm.Set(true); msg.Set(""); success.Set(false) }))
@@ -236,21 +239,9 @@ func pyfForm(props pyfFormProps) ui.Node {
 		}
 	}
 
-	// Build account option lists for from/to selects. All non-archived accounts
-	// are offered; the user chooses the appropriate source and destination.
-	fromNone := Option(Value(""), SelectedIf(fromID.Get() == ""), uistate.T("workflows.pyfChooseAccount"))
-	toNone := Option(Value(""), SelectedIf(toID.Get() == ""), uistate.T("workflows.pyfChooseAccount"))
-	var fromOpts, toOpts []ui.Node
-	fromOpts = append(fromOpts, fromNone)
-	toOpts = append(toOpts, toNone)
-	for _, ac := range app.Accounts() {
-		if ac.Archived {
-			continue
-		}
-		label := ac.Name + " (" + string(ac.Type) + ")"
-		fromOpts = append(fromOpts, Option(Value(ac.ID), SelectedIf(fromID.Get() == ac.ID), label))
-		toOpts = append(toOpts, Option(Value(ac.ID), SelectedIf(toID.Get() == ac.ID), label))
-	}
+	// All non-archived accounts are offered on both sides; the user chooses the
+	// appropriate source and destination.
+	accounts := accountselect.Active(app.Accounts())
 
 	amtPlaceholder := uistate.T("workflows.pyfAmount", base)
 
@@ -277,11 +268,11 @@ func pyfForm(props pyfFormProps) ui.Node {
 	form := Fragment(
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), uistate.T("workflows.pyfFrom")),
-			Select(css.Class("field"), Attr("aria-label", uistate.T("workflows.pyfFrom")), OnChange(onFrom), fromOpts),
+			wfAccountPicker("wf-pyf-from", uistate.T("workflows.pyfFrom"), accounts, fromID.Get(), onFrom, ""),
 		),
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), uistate.T("workflows.pyfTo")),
-			Select(css.Class("field"), Attr("aria-label", uistate.T("workflows.pyfTo")), OnChange(onTo), toOpts),
+			wfAccountPicker("wf-pyf-to", uistate.T("workflows.pyfTo"), accounts, toID.Get(), onTo, ""),
 		),
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), amtPlaceholder),
@@ -312,6 +303,22 @@ func pyfForm(props pyfFormProps) ui.Node {
 }
 
 // anyNodes widens a []ui.Node into []any for variadic element construction.
+// wfAccountPicker is the account picker every workflow form uses: the accounts
+// grouped by kind, each labelled with its type, led by a "Choose account" entry
+// that clears the choice.
+func wfAccountPicker(id, label string, accounts []domain.Account, selected string, onChange func(string), testID string) ui.Node {
+	return accountpicker.Picker(accountpicker.Props{
+		ID: id, Label: label, Accounts: accounts, Selected: selected, OnChange: onChange,
+		ClearLabel: uistate.T("workflows.pyfChooseAccount"), LabelFor: wfAccountLabel, TestID: testID,
+	})
+}
+
+// wfAccountLabel appends the account's type to its label, as the workflow forms
+// always have.
+func wfAccountLabel(a domain.Account, base string) string {
+	return base + " (" + string(a.Type) + ")"
+}
+
 func anyNodes(ns []ui.Node) []any {
 	out := make([]any, len(ns))
 	for i, n := range ns {
@@ -364,16 +371,17 @@ func sweepForm(_ sweepFormProps) ui.Node {
 		msg.Set("")
 		saved.Set(false)
 	})
-	onFrom := ui.UseEvent(func(e ui.Event) {
-		fromID.Set(e.GetValue())
+	// Plain callbacks for the account pickers, which own their own event hooks.
+	onFrom := func(id string) {
+		fromID.Set(id)
 		msg.Set("")
 		saved.Set(false)
-	})
-	onTo := ui.UseEvent(func(e ui.Event) {
-		toID.Set(e.GetValue())
+	}
+	onTo := func(id string) {
+		toID.Set(id)
 		msg.Set("")
 		saved.Set(false)
-	})
+	}
 	onBuf := ui.UseEvent(func(v string) {
 		bufStr.Set(v)
 		msg.Set("")
@@ -423,20 +431,8 @@ func sweepForm(_ sweepFormProps) ui.Node {
 		saved.Set(true)
 	}
 
-	// Account option lists.
-	fromNone := Option(Value(""), SelectedIf(fromID.Get() == ""), uistate.T("workflows.pyfChooseAccount"))
-	toNone := Option(Value(""), SelectedIf(toID.Get() == ""), uistate.T("workflows.pyfChooseAccount"))
-	var fromOpts, toOpts []ui.Node
-	fromOpts = append(fromOpts, fromNone)
-	toOpts = append(toOpts, toNone)
-	for _, ac := range app.Accounts() {
-		if ac.Archived {
-			continue
-		}
-		label := ac.Name + " (" + string(ac.Type) + ")"
-		fromOpts = append(fromOpts, Option(Value(ac.ID), SelectedIf(fromID.Get() == ac.ID), label))
-		toOpts = append(toOpts, Option(Value(ac.ID), SelectedIf(toID.Get() == ac.ID), label))
-	}
+	// All non-archived accounts are offered on both sides.
+	accounts := accountselect.Active(app.Accounts())
 
 	bufPlaceholder := uistate.T("workflows.sweepBuffer", base)
 
@@ -457,11 +453,11 @@ func sweepForm(_ sweepFormProps) ui.Node {
 		),
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), uistate.T("workflows.sweepFrom")),
-			Select(css.Class("field"), Attr("aria-label", uistate.T("workflows.sweepFrom")), OnChange(onFrom), fromOpts),
+			wfAccountPicker("wf-sweep-from", uistate.T("workflows.sweepFrom"), accounts, fromID.Get(), onFrom, ""),
 		),
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), uistate.T("workflows.sweepTo")),
-			Select(css.Class("field"), Attr("aria-label", uistate.T("workflows.sweepTo")), OnChange(onTo), toOpts),
+			wfAccountPicker("wf-sweep-to", uistate.T("workflows.sweepTo"), accounts, toID.Get(), onTo, ""),
 		),
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), bufPlaceholder),
@@ -515,16 +511,17 @@ func roundUpForm(_ roundUpFormProps) ui.Node {
 		msg.Set("")
 		saved.Set(false)
 	})
-	onFrom := ui.UseEvent(func(e ui.Event) {
-		fromID.Set(e.GetValue())
+	// Plain callbacks for the account pickers, which own their own event hooks.
+	onFrom := func(id string) {
+		fromID.Set(id)
 		msg.Set("")
 		saved.Set(false)
-	})
-	onTo := ui.UseEvent(func(e ui.Event) {
-		toID.Set(e.GetValue())
+	}
+	onTo := func(id string) {
+		toID.Set(id)
 		msg.Set("")
 		saved.Set(false)
-	})
+	}
 	onGran := ui.UseEvent(func(e ui.Event) {
 		granStr.Set(e.GetValue())
 		msg.Set("")
@@ -570,20 +567,8 @@ func roundUpForm(_ roundUpFormProps) ui.Node {
 		saved.Set(true)
 	}
 
-	// Account option lists.
-	fromNone := Option(Value(""), SelectedIf(fromID.Get() == ""), uistate.T("workflows.pyfChooseAccount"))
-	toNone := Option(Value(""), SelectedIf(toID.Get() == ""), uistate.T("workflows.pyfChooseAccount"))
-	var fromOpts, toOpts []ui.Node
-	fromOpts = append(fromOpts, fromNone)
-	toOpts = append(toOpts, toNone)
-	for _, ac := range app.Accounts() {
-		if ac.Archived {
-			continue
-		}
-		label := ac.Name + " (" + string(ac.Type) + ")"
-		fromOpts = append(fromOpts, Option(Value(ac.ID), SelectedIf(fromID.Get() == ac.ID), label))
-		toOpts = append(toOpts, Option(Value(ac.ID), SelectedIf(toID.Get() == ac.ID), label))
-	}
+	// All non-archived accounts are offered on both sides.
+	accounts := accountselect.Active(app.Accounts())
 
 	return Div(css.Class("wf-quick-panel"),
 		H4(css.Class("wf-panel-title"), uistate.T("workflows.roundUpTitle")),
@@ -602,11 +587,11 @@ func roundUpForm(_ roundUpFormProps) ui.Node {
 		),
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), uistate.T("workflows.roundUpFrom")),
-			Select(css.Class("field"), Attr("aria-label", uistate.T("workflows.roundUpFrom")), OnChange(onFrom), fromOpts),
+			wfAccountPicker("wf-roundup-from", uistate.T("workflows.roundUpFrom"), accounts, fromID.Get(), onFrom, ""),
 		),
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), uistate.T("workflows.roundUpTo")),
-			Select(css.Class("field"), Attr("aria-label", uistate.T("workflows.roundUpTo")), OnChange(onTo), toOpts),
+			wfAccountPicker("wf-roundup-to", uistate.T("workflows.roundUpTo"), accounts, toID.Get(), onTo, ""),
 		),
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), uistate.T("workflows.roundUpGran")),
@@ -660,8 +645,8 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 	onDraftKind := ui.UseEvent(func(v string) { draftKind.Set(v) })
 	onDraftText := ui.UseEvent(func(v string) { draftText.Set(v) })
 	onDraftCat := ui.UseEvent(func(e ui.Event) { draftCat.Set(e.GetValue()) })
-	onDraftFrom := ui.UseEvent(func(e ui.Event) { draftFrom.Set(e.GetValue()) })
-	onDraftTo := ui.UseEvent(func(e ui.Event) { draftTo.Set(e.GetValue()) })
+	onDraftFrom := func(id string) { draftFrom.Set(id) }
+	onDraftTo := func(id string) { draftTo.Set(id) }
 	onDraftAmt := ui.UseEvent(func(v string) { draftAmt.Set(v) })
 
 	base := "USD"
@@ -786,26 +771,18 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 		}
 		paramControl = Select(css.Class("field"), OnChange(onDraftCat), opts)
 	case workflow.ActionTransfer:
-		fromOpts := []ui.Node{Option(Value(""), SelectedIf(draftFrom.Get() == ""), uistate.T("workflows.pyfChooseAccount"))}
-		toOpts := []ui.Node{Option(Value(""), SelectedIf(draftTo.Get() == ""), uistate.T("workflows.pyfChooseAccount"))}
+		var accounts []domain.Account
 		if app := appstate.Default; app != nil {
-			for _, ac := range app.Accounts() {
-				if ac.Archived {
-					continue
-				}
-				label := ac.Name + " (" + string(ac.Type) + ")"
-				fromOpts = append(fromOpts, Option(Value(ac.ID), SelectedIf(draftFrom.Get() == ac.ID), label))
-				toOpts = append(toOpts, Option(Value(ac.ID), SelectedIf(draftTo.Get() == ac.ID), label))
-			}
+			accounts = accountselect.Active(app.Accounts())
 		}
 		amtLabel := uistate.T("wfs.transferAmount", base)
 		paramControl = Fragment(
 			Label(css.Class("fld-field"),
 				Span(css.Class("fld-lbl"), uistate.T("wfs.transferFrom")),
-				Select(css.Class("field"), Attr("data-testid", "wf-draft-transfer-from"), Attr("aria-label", uistate.T("wfs.transferFrom")), OnChange(onDraftFrom), fromOpts)),
+				wfAccountPicker("wf-draft-transfer-from", uistate.T("wfs.transferFrom"), accounts, draftFrom.Get(), onDraftFrom, "wf-draft-transfer-from")),
 			Label(css.Class("fld-field"),
 				Span(css.Class("fld-lbl"), uistate.T("wfs.transferTo")),
-				Select(css.Class("field"), Attr("data-testid", "wf-draft-transfer-to"), Attr("aria-label", uistate.T("wfs.transferTo")), OnChange(onDraftTo), toOpts)),
+				wfAccountPicker("wf-draft-transfer-to", uistate.T("wfs.transferTo"), accounts, draftTo.Get(), onDraftTo, "wf-draft-transfer-to")),
 			Label(css.Class("fld-field"),
 				Span(css.Class("fld-lbl"), amtLabel),
 				Input(css.Class("field"), Attr("data-testid", "wf-draft-transfer-amount"), Attr("placeholder", amtLabel), Attr("aria-label", amtLabel),

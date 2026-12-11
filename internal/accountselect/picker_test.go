@@ -46,6 +46,15 @@ func TestWithCurrency(t *testing.T) {
 	}
 }
 
+func TestActive(t *testing.T) {
+	if got, want := accountIDs(Active(transferAccounts())), []string{"chk", "sav", "k401", "home", "car", "card", "travel"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Active = %v, want %v", got, want)
+	}
+	if got := Active(nil); len(got) != 0 {
+		t.Fatalf("Active(nil) = %v", got)
+	}
+}
+
 func TestSweepPairAccounts(t *testing.T) {
 	accounts := []domain.Account{
 		{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Currency: "USD"},

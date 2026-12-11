@@ -7,6 +7,17 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
+// Active returns the accounts that are not archived, in their given order.
+func Active(accounts []domain.Account) []domain.Account {
+	out := make([]domain.Account, 0, len(accounts))
+	for _, a := range accounts {
+		if !a.Archived {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // SweepPairAccounts narrows the sweep pickers to pairs a rule can hold, using
 // the rule PutSweepRule applies (appstate.SweepPairError): distinct, active
 // accounts in one currency, with a source that is not a liability. from and to
