@@ -37,9 +37,9 @@ await page.locator('button:has-text("Add account")').first().click();
 await page.waitForTimeout(900);
 const addForm = page.locator('[data-testid="account-add-form"]');
 await addForm.locator('input[type="text"]').first().fill("QA H1 Loan");
-// account type select is the first plain select in the form (copy-existing has its own testid)
+// account type select is the first select in the form (copy-existing is an account picker button, not a select)
 const typeSel = addForm.locator("select").filter({ hasNot: page.locator('[data-testid]') }).first();
-await addForm.locator("select").nth((await addForm.locator('[data-testid="account-copy-existing"]').count()) ? 1 : 0)
+await addForm.locator("select").first()
   .selectOption({ label: "Loan" }).catch(async () => {
     // fall back: find whichever select offers a Loan option
     const sels = await addForm.locator("select").all();
