@@ -8,11 +8,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -276,18 +278,7 @@ func settingsDefaultAccountControl(_ struct{}) uic.Node {
 		return uic.Fragment()
 	}
 	selected := app.DefaultAccountID()
-	options := []any{Option(Value(""), SelectedIf(selected == ""), uistate.T("defaultAccount.none"))}
-	for _, account := range app.Accounts() {
-		if account.Archived && account.ID != selected {
-			continue
-		}
-		label := account.Name
-		if account.Archived {
-			label += " — " + uistate.T("accounts.archived")
-		}
-		options = append(options, Option(Value(account.ID), SelectedIf(selected == account.ID), label))
-	}
-	onChange := uic.UseEvent(func(id string) {
+	onChange := func(id string) {
 		var err error
 		if strings.TrimSpace(id) == "" {
 			err = app.ClearDefaultAccountID()
@@ -305,18 +296,30 @@ func settingsDefaultAccountControl(_ struct{}) uic.Node {
 		} else {
 			uistate.PostNotice(uistate.T("defaultAccount.householdSet"), false)
 		}
-	})
+	}
 	return ui.SettingRow(ui.SettingRowProps{
 		Title:       uistate.T("defaultAccount.householdLabel"),
 		Description: uistate.T("defaultAccount.householdHint"),
-		Action: Select(
-			css.Class("set-input"),
-			Attr("data-testid", "settings-default-account"),
-			Attr("aria-label", uistate.T("defaultAccount.householdLabel")),
-			OnChange(onChange),
-			options,
-		),
+		Action: accountpicker.Picker(accountpicker.Props{
+			ID:         "settings-default-account",
+			Label:      uistate.T("defaultAccount.householdLabel"),
+			Accounts:   app.Accounts(),
+			Selected:   selected,
+			OnChange:   onChange,
+			ClearLabel: uistate.T("defaultAccount.none"),
+			LabelFor:   archivedLabel,
+			TestID:     "settings-default-account",
+		}),
 	})
+}
+
+// archivedLabel marks an archived account, which the picker lists only while it
+// is still the chosen default.
+func archivedLabel(a domain.Account, base string) string {
+	if a.Archived {
+		return base + " — " + uistate.T("accounts.archived")
+	}
+	return base
 }
 
 // settingsAlertsPane renders the Alerts tab using shared StatusHero, Pipeline,
