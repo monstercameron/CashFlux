@@ -11,6 +11,7 @@ import (
 	"syscall/js"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -313,22 +314,17 @@ func quickAddDate(p quickAddFieldsProps) uic.Node {
 }
 
 func quickAddAccount(p quickAddFieldsProps) uic.Node {
-	accountAttrs := []any{css.Class("field"), Attr("id", "txn-add-account"), Attr("data-testid", "txn-add-account"), Attr("aria-label", uistate.T("quickAdd.account")), Attr("aria-required", "true")}
-	if p.View.AccountError {
-		accountAttrs = append(accountAttrs, Attr("aria-invalid", "true"), Attr("aria-describedby", "txn-add-account-error"))
-	}
-	acctOpts := make([]uic.Node, 0, len(p.View.Accounts))
-	for _, o := range p.View.Accounts {
-		acctOpts = append(acctOpts, Option(Value(o.Value), SelectedIf(p.View.AccountID == o.Value), o.Label))
-	}
-	onAcct := func(v uic.Event) {
-		p.Change(func(d txnform.QuickDraft) txnform.QuickDraft { d.AccountID = v.GetValue(); return d })
+	onAcct := func(id string) {
+		p.Change(func(d txnform.QuickDraft) txnform.QuickDraft { d.AccountID = id; return d })
 	}
 
 	return ui.Field(ui.FieldProps{ID: "txn-add-account", Label: uistate.T("quickAdd.account"),
 		Error: uistate.T(p.View.AccountErrorKey), Required: true,
 		Control: func(a ui.FieldA11y) uic.Node {
-			return Select(append(append(accountAttrs, Attr("aria-describedby", a.DescribedBy), OnChange(onAcct)), acctOpts)...)
+			return accountpicker.Picker(accountpicker.Props{
+				ID: "txn-add-account", Label: a.Label, Accounts: p.Source.Accounts, Selected: p.View.AccountID,
+				OnChange: onAcct, DescribedBy: a.DescribedBy, TestID: "txn-add-account",
+			})
 		}})
 }
 

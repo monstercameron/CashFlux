@@ -6,6 +6,7 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -75,7 +76,7 @@ func TestCSQUICKFieldChildren(t *testing.T) {
 				t.Fatal(d)
 			}
 		}},
-		{"account", quickAddAccount, "txn-add-account", "select", "cq-savings", true, func(t *testing.T, d txnform.QuickDraft) {
+		{"account", quickAddAccount, "txn-add-account", "button", "Savings", true, func(t *testing.T, d txnform.QuickDraft) {
 			if d.AccountID != "cq-savings" {
 				t.Fatal(d)
 			}
@@ -99,15 +100,19 @@ func TestCSQUICKFieldChildren(t *testing.T) {
 			defer f.Cleanup()
 			f.Render(uic.CreateElement(func() uic.Node {
 				state = uic.UseState(txnform.NewQuickDraft(""))
-				return uic.CreateElement(tc.component, quickAddFieldsProps{App: a, Source: source, Draft: state.Get(), View: txnform.QuickPreview(state.Get(), source, true), Change: state.Update, SetCategoryOpen: func(bool) {}})
+				// Body hosts the account picker's portalled list.
+				return Body(uic.CreateElement(tc.component, quickAddFieldsProps{App: a, Source: source, Draft: state.Get(), View: txnform.QuickPreview(state.Get(), source, true), Change: state.Update, SetCategoryOpen: func(bool) {}}))
 			}))
 			node := findAppTestID(f, tc.tag, tc.id)
 			if node == nil {
 				t.Fatalf("missing %s", tc.id)
 			}
-			if tc.change {
+			switch {
+			case tc.tag == "button":
+				chooseQuickAddAccount(t, f, tc.id, tc.input)
+			case tc.change:
 				node.Change(tc.input)
-			} else {
+			default:
 				node.Input(tc.input)
 			}
 			tc.check(t, state.Get())
@@ -301,6 +306,23 @@ func TestCSQUICKBodyChildrenRemainMountedAcrossChangingOptions(t *testing.T) {
 	for _, signal := range f.BuildDiagnostics() {
 		if strings.Contains(strings.ToLower(signal.Code), "hook") {
 			t.Fatalf("hook diagnostic: %+v", signal)
+		}
+	}
+}
+
+// chooseQuickAddAccount opens the account picker id and clicks the option
+// labelled label. The rendered tree must sit in a Body, which hosts the list.
+func chooseQuickAddAccount(t *testing.T, f *render.Fixture, id, label string) {
+	t.Helper()
+	f.ByID(id).Dispatch("onkeydown", render.Event{Key: "ArrowDown"})
+	for n := 0; ; n++ {
+		option := f.ByID(fmt.Sprintf("%s-option-%d", id, n))
+		if !option.Exists() {
+			t.Fatalf("account picker %s has no option %q", id, label)
+		}
+		if option.Text() == label {
+			option.Dispatch("onclick", render.Event{})
+			return
 		}
 	}
 }
