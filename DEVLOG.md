@@ -1,3 +1,15 @@
+## 2026-12-11 — Grouped, searchable account pickers
+
+The owner asked for every account selector to be searchable, A to Z, and grouped by kind: everyday bank accounts first, then cards, then loans. Today every account selector is a native `<select>`. About 30 of them list accounts in creation order; only the transaction forms sort A to Z.
+
+The plan is one reusable component instead of per-screen fixes:
+1. pure ordering and grouping in `acctsort`;
+2. group headings in the shared `ui.Picker`, which already has a search field;
+3. an `AccountPicker` component built on both;
+4. moving each screen to it, starting with transactions.
+
+Step 1: `GroupOf` maps every account type to one of six groups, declared in display order so the sort only compares numbers. An unknown or empty type goes to "Other accounts" and so never disappears. `ForPicker` now sorts by group, then name, then id. That changes the transaction forms and transfer lists too, which is the point. `Choices` replaces the two copies of the "keep a selected archived account, add the type when two accounts share a name" logic in `txnform` and `screens`.
+
 ## 2026-12-05 — Broaden Hide transfers to match Transfer Inbound and add Hide excluded checkbox
 
 - Broadened `isTransferNoise` (`internal/txnfilter/txnfilter.go`) from exact `"Transfer"`/`"Balance Transfer"` to any category containing `"transfer"` (catching `"Transfer Inbound"`, `"Transfer Outbound"`, etc.).
