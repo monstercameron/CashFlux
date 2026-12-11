@@ -388,24 +388,24 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	return Div(css.Class("cf-picker", css.New(tw.Relative)), trigger, popup)
 }
 
-// pickerOverlay renders an accessible overlay in its own component, a different
-// component type while open than while closed. The framework's Overlay calls
-// one more hook when open than when closed, so hosting it directly in the
-// picker changed the picker's hook count on every open and close
-// (GWC-RUNTIME-HOOK-ORDER). Swapping component types remounts the overlay
-// instead, so each instance always calls the same hooks.
+// pickerOverlay renders the panel's accessible overlay only while it is open,
+// in its own component. Two framework behaviours make that necessary:
+//   - Overlay calls one more hook while open than while closed, so hosting it
+//     directly in the picker changed the picker's hook count on every open
+//     and close (GWC-RUNTIME-HOOK-ORDER);
+//   - a closed Overlay still joins the shared overlay stack, and a closed
+//     picker left in a form broke other overlays opened from that form, such as
+//     the category picker's panel (an effect panic in flipPanel).
+// Focus returns to the trigger through closePicker and chooseOption, so nothing
+// is lost by not mounting the closed overlay.
 func pickerOverlay(props uic.AccessibleOverlayProps) uic.Node {
-	if props.Open {
-		return uic.CreateElement(pickerOverlayOpen, props)
+	if !props.Open {
+		return nil
 	}
-	return uic.CreateElement(pickerOverlayClosed, props)
+	return uic.CreateElement(pickerOverlayOpen, props)
 }
 
 func pickerOverlayOpen(props uic.AccessibleOverlayProps) uic.Node {
-	return uic.AccessibleOverlay(props)
-}
-
-func pickerOverlayClosed(props uic.AccessibleOverlayProps) uic.Node {
 	return uic.AccessibleOverlay(props)
 }
 

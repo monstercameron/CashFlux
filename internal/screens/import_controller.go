@@ -120,7 +120,6 @@ type documentsController struct {
 	cancelCSVPreflight            ui.Handler
 	buildCSVPreflight             func([]byte)
 	chooseCsvFile                 ui.Handler
-	onAcct                        ui.Handler
 	onReceiptTotal                ui.Handler
 	onReceiptMerchant             ui.Handler
 	importCSV                     ui.Handler
@@ -470,7 +469,6 @@ func (c *documentsController) pickImportAccount(id string) {
 }
 
 func (c *documentsController) useOnAcct() {
-	c.onAcct = ui.UseEvent(func(e ui.Event) { c.pickImportAccount(e.GetValue()) })
 	c.onReceiptTotal = ui.UseEvent(func(v string) {
 		if !c.busy() {
 			c.receiptTotal.Set(v)

@@ -6,6 +6,7 @@ package screens
 
 import (
 	"fmt"
+	"github.com/monstercameron/CashFlux/internal/acctsort"
 	"strconv"
 	"strings"
 	"syscall/js"
@@ -97,7 +98,7 @@ func buildTxnToolbarIndexes(accounts []domain.Account, categories []domain.Categ
 	names := txntoolbar.BuildIndexes(accounts, categories, members, txns)
 	indexes.accountNames, indexes.categoryNames, indexes.memberNames = names.Accounts, names.Categories, names.Members
 	indexes.tags = names.Tags
-	indexes.accountOptions = withAllOption(uistate.T("transactions.allAccounts"), uiw.OptionsFrom(accounts, func(a domain.Account) string { return a.ID }, func(a domain.Account) string { return a.Name }, ""))
+	indexes.accountOptions = withAllOption(uistate.T("transactions.allAccounts"), uiw.OptionsFrom(acctsort.ForPicker(accounts), func(a domain.Account) string { return a.ID }, func(a domain.Account) string { return a.Name }, ""))
 	indexes.categoryOptions = withAllOption(uistate.T("transactions.allCategories"), uiw.OptionsFrom(categories, func(c domain.Category) string { return c.ID }, func(c domain.Category) string { return c.Name }, ""))
 	indexes.memberOptions = withAllOption(uistate.T("transactions.allMembers"), uiw.OptionsFrom(members, func(m domain.Member) string { return m.ID }, func(m domain.Member) string { return m.Name }, ""))
 	indexes.sourceOptions = withAllOption(uistate.T("transactions.allSources"), uiw.OptionsFrom(domain.AllTxnSources, func(s domain.TxnSource) string { return string(s) }, func(s domain.TxnSource) string { return s.Label() }, ""))

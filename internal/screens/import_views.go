@@ -295,7 +295,7 @@ func importReviewStage(c *documentsController) ui.Node {
 			SuggestionNotes:   c.model.SuggestionNotes,
 			Toggle:            toggle,
 			OnPage:            func(page int) { c.reviewPage.Set(page) },
-			OnAcctChange:      c.onAcct,
+			OnAcctChange:      c.pickImportAccount,
 			OnReceiptTotal:    c.onReceiptTotal,
 			OnReceiptMerchant: c.onReceiptMerchant,
 			OnImportDraft:     c.importDraft,

@@ -20,13 +20,15 @@ and every commit updates this file under `Unreleased`.
 
 ### Changed
 ### Changed
-- Every screen that picks one account now uses the shared searchable, grouped account picker instead of a plain dropdown. That covers 33 screens: Quick add, transaction edit (account and "moved to"), payment links, transfer review, transfers and sweeps, workflows, the protected-balance panel, debt payoff, copy an existing account, settings and member defaults, recurring, plans, holdings, page scope, import, goals, rules and to-do links.
+- Every screen that picks one account now uses the shared searchable, grouped account picker instead of a plain dropdown. That covers 35 screens, including the Documents receipt and statement review: Quick add, transaction edit (account and "moved to"), payment links, transfer review, transfers and sweeps, workflows, the protected-balance panel, debt payoff, copy an existing account, settings and member defaults, recurring, plans, holdings, page scope, import, goals, rules and to-do links.
   - Archived accounts are no longer offered unless one is already chosen.
   - The picker opens on the chosen account, and its trigger keeps the field look of the dropdown it replaced.
   - Workflow pickers drop the raw " (credit_card)" type suffix, because the group headings already say the kind.
   - `accountselect` gains `TransferAccounts`, `SweepPairAccounts`, `ProtectableAccounts`, `Active` and `WithCurrency`, and `txnclassify` gains `CounterpartyAccounts`, so screens pass accounts rather than pre-built options.
   - Removed builders: `txnform.accountOptions`, `screens.TxnFormAccountOptions`, `acctTransferOptions`, `sweepAccountOptions`, `acctCopyOptions`, `goalAccountOptions`, `ruleBillAccountOptions` and `memberDefaultAccountOptions`.
   - `ui.Picker` gains `Selected`, `Required`, `Invalid` and `Class`.
+  - The Transactions account filter lists accounts in the same order: by kind, then A to Z.
+  - A closed picker no longer mounts its overlay, which kept a hidden overlay on the shared stack and broke other overlays opened from the same form.
 
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
