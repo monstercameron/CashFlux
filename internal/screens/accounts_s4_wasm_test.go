@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
@@ -225,15 +226,15 @@ func TestAccountsTransferFormFieldsGatingAndPost(t *testing.T) {
 		s4Account("sav", "Savings", "USD", domain.ClassAsset, domain.TypeSavings, 0))
 	done := 0
 	f := s4Fixture(t)
-	f.Render(ui.CreateElement(AccountPageTransferForm, AccountPageTransferProps{App: app, OnDone: func() { done++ }}))
+	f.Render(Body(ui.CreateElement(AccountPageTransferForm, AccountPageTransferProps{App: app, OnDone: func() { done++ }})))
 	f.Stabilize()
 	form := byTestID(f, "form", "page-transfer-form")
 	if form == nil || form.Attr("aria-label") != uistate.T("accounts.transferFormLabel") {
 		t.Fatalf("transfer form lost its test id or label: %s", f.Text())
 	}
 	for _, tc := range []struct{ tag, id string }{
-		{"select", "page-xfer-from-select"},
-		{"select", "page-xfer-to-select"},
+		{"button", "page-xfer-from-select"},
+		{"button", "page-xfer-to-select"},
 		{"input", "page-xfer-amt"},
 	} {
 		if byTestID(f, tc.tag, tc.id) == nil {
@@ -256,9 +257,8 @@ func TestAccountsTransferFormFieldsGatingAndPost(t *testing.T) {
 		t.Fatal("submit was enabled before anything was filled in")
 	}
 
-	byTestID(f, "select", "page-xfer-from-select").Change("chk")
-	byTestID(f, "select", "page-xfer-to-select").Change("sav")
-	f.Stabilize()
+	acctPickerChoose(t, f, "page-xfer-from-select", "Checking (USD)")
+	acctPickerChoose(t, f, "page-xfer-to-select", "Savings (USD)")
 	if byTestID(f, "input", "page-xfer-fee") == nil {
 		t.Fatalf("the fee field is missing once a source account is picked: %s", f.Text())
 	}
@@ -294,11 +294,21 @@ func TestAccountsTransferFormErrorsAndCrossCurrency(t *testing.T) {
 		s4Account("chk", "Checking", "USD", domain.ClassAsset, domain.TypeChecking, 100000),
 		s4Account("eur", "Euro", "EUR", domain.ClassAsset, domain.TypeSavings, 0))
 	f := s4Fixture(t)
-	f.Render(ui.CreateElement(AccountPageTransferForm, AccountPageTransferProps{App: app}))
+	// The pickers exclude each other's account, so a person cannot choose the
+	// same account twice; a prefilled draft still can, and the form must say so.
+	f.Render(Body(ui.CreateElement(func() ui.Node {
+		uistate.UseAcctTransferSeed().Set(uistate.TransferDraftSeed{FromID: "chk", ToID: "chk"})
+		return ui.CreateElement(AccountPageTransferForm, AccountPageTransferProps{App: app})
+	})))
 	f.Stabilize()
-	byTestID(f, "select", "page-xfer-from-select").Change("chk")
-	byTestID(f, "select", "page-xfer-to-select").Change("chk")
-	f.Stabilize()
+	// Runs before the fixture's own cleanup, so the next test starts with no draft.
+	t.Cleanup(func() {
+		f.Render(ui.CreateElement(func() ui.Node {
+			uistate.UseAcctTransferSeed().Set(uistate.TransferDraftSeed{})
+			return ui.Fragment()
+		}))
+		f.Stabilize()
+	})
 	var alert *render.QueryNode
 	for _, n := range f.AllByTag("div") {
 		if n.Attr("role") == "alert" && strings.Contains(n.Text(), uistate.T("accounts.transferSameAccountErr")) {
@@ -316,8 +326,12 @@ func TestAccountsTransferFormErrorsAndCrossCurrency(t *testing.T) {
 	if !isDisabled(s4Buttons(f)) {
 		t.Fatal("submit was enabled for a transfer to the same account")
 	}
-	byTestID(f, "select", "page-xfer-to-select").Change("eur")
-	f.Stabilize()
+	acctPickerChoose(t, f, "page-xfer-to-select", "Euro (EUR)")
+	for _, label := range acctPickerOptionLabels(t, f, "page-xfer-to-select") {
+		if strings.HasPrefix(label, "Checking") {
+			t.Fatalf("the destination picker offers the source account: %q", label)
+		}
+	}
 	if byTestID(f, "input", "page-xfer-received") == nil {
 		t.Fatalf("the received amount did not show for a cross-currency pair: %s", f.Text())
 	}

@@ -24,6 +24,26 @@ async function openTransfer(app) {
   await item.click();
 }
 
+// openAccountPicker opens the account picker whose trigger carries testId and
+// returns its option locator. The open list is portalled to <body>, outside any
+// dialog, so options are found by the trigger's id, not inside the dialog.
+async function openAccountPicker(app, testId) {
+  const trigger = app.getByTestId(testId);
+  await trigger.click();
+  const id = await trigger.getAttribute("id");
+  const options = app.locator(`#${id}-listbox [role="option"]`);
+  await expect(options.first()).toBeVisible();
+  return { id, options };
+}
+
+// pickAccount opens the account picker, types into its search box and clicks
+// the first option whose label contains label.
+async function pickAccount(app, testId, label) {
+  const { id, options } = await openAccountPicker(app, testId);
+  await app.locator(`#${id}-search`).fill(label);
+  await options.filter({ hasText: label }).first().click();
+}
+
 // rowKebab is the ⋯ trigger on one account row. Row menus mount their items only
 // while open, so a menu is found by its row rather than by what it contains.
 const rowKebab = (app, accountID) =>
@@ -135,16 +155,18 @@ test.describe("accounts: row actions + type-aware kebab", () => {
     await openTransfer(app);
     await app.waitForTimeout(650);
     const dialog = app.locator('[role="dialog"]');
-    const fromOpts = await dialog.getByTestId("page-xfer-from-select").locator("option").allInnerTexts();
+    const from = await openAccountPicker(app, "page-xfer-from-select");
+    const fromOpts = await from.options.allInnerTexts();
     // No 401(k)/loans/property/brokerage as transfer sources.
     expect(fromOpts.join("|")).not.toMatch(/401|Mortgage|Condo|Car Loan|Roth|Stonks|Student/i);
-    // Liability destinations read as payments.
-    const toOpts = await dialog.getByTestId("page-xfer-to-select").locator("option").allInnerTexts();
-    expect(toOpts.some((s) => /payment/.test(s))).toBeTruthy();
     // USD → EUR shows the denomination + converted preview before anything posts.
-    await dialog.getByTestId("page-xfer-from-select").selectOption({ label: fromOpts.find((s) => /Joint Checking/.test(s)) });
-    const eur = (await dialog.getByTestId("page-xfer-to-select").locator("option").allInnerTexts()).find((s) => /Travel/.test(s));
-    await dialog.getByTestId("page-xfer-to-select").selectOption({ label: eur });
+    await from.options.filter({ hasText: "Joint Checking" }).first().click();
+    await expect(dialog.getByTestId("page-xfer-from-select")).toHaveText(/Joint Checking/);
+    // Liability destinations read as payments.
+    const to = await openAccountPicker(app, "page-xfer-to-select");
+    expect((await to.options.allInnerTexts()).some((s) => /payment/.test(s))).toBeTruthy();
+    await to.options.filter({ hasText: "Travel" }).first().click();
+    await expect(dialog.getByTestId("page-xfer-to-select")).toHaveText(/Travel/);
     await dialog.getByTestId("page-xfer-amt").fill("100");
     await expect(dialog.locator('[data-testid="xfer-fx-note"]')).toContainText(/lands in EUR/i);
   });
@@ -156,12 +178,11 @@ test.describe("accounts: row actions + type-aware kebab", () => {
     const dialog = app.locator('[role="dialog"]');
     // No preview until both accounts and a valid amount exist.
     await expect(dialog.locator('[data-testid="xfer-balance-preview"]')).toHaveCount(0);
-    const fromOpts = await dialog.getByTestId("page-xfer-from-select").locator("option").allInnerTexts();
-    const fromLabel = fromOpts.find((s) => /Joint Checking/.test(s));
-    await dialog.getByTestId("page-xfer-from-select").selectOption({ label: fromLabel });
-    const toOpts = await dialog.getByTestId("page-xfer-to-select").locator("option").allInnerTexts();
-    const toLabel = toOpts.find((s) => s.trim() && !/Joint Checking/.test(s) && !/^Choose/.test(s));
-    await dialog.getByTestId("page-xfer-to-select").selectOption({ label: toLabel });
+    await pickAccount(app, "page-xfer-from-select", "Joint Checking");
+    await expect(dialog.getByTestId("page-xfer-from-select")).toHaveText(/Joint Checking/);
+    // The first destination that is a real account (the list leads with "Choose destination account").
+    const to = await openAccountPicker(app, "page-xfer-to-select");
+    await to.options.filter({ hasNotText: /^Choose/ }).first().click();
     await expect(dialog.locator('[data-testid="xfer-balance-preview"]')).toHaveCount(0); // still no amount
     await dialog.getByTestId("page-xfer-amt").fill("100");
     // Both sides show "<name>: <before> → <after>" from the same math the post uses.
