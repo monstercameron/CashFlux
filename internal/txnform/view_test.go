@@ -43,18 +43,10 @@ func TestAccountPreview(t *testing.T) {
 	if AccountPreview(row, "", nil, nil).Show {
 		t.Fatal("nil accounts")
 	}
-	// Archived current choices remain present; same-name types stay distinguishable.
-	accounts = []domain.Account{{ID: "a", Name: "Same", Type: domain.AccountType("checking")}, {ID: "b", Name: " same ", Type: domain.AccountType("savings")}, {ID: "x", Name: "Hidden", Archived: true}, {ID: "old", Name: "Old", Archived: true}, {ID: "other", Name: "Same", Type: ""}}
-	v = AccountPreview(row, "old", accounts, nil)
-	if len(v.Options) != 4 {
-		t.Fatal(v.Options)
-	}
-	labels := map[string]string{}
-	for _, o := range v.Options {
-		labels[o.Value] = o.Label
-	}
-	if labels["a"] != "Same · Checking" || labels["other"] != "Same · Other" || labels["old"] != "Old" {
-		t.Fatal(labels)
+	// The picker receives every account; it groups them and hides archived ones
+	// unless selected (covered by accountpicker and acctsort).
+	if v := AccountPreview(row, "", accounts, nil); !reflect.DeepEqual(v.Accounts, accounts) {
+		t.Fatalf("offered accounts = %+v, want all %d accounts", v.Accounts, len(accounts))
 	}
 }
 
@@ -85,6 +77,13 @@ func TestMovementPreview(t *testing.T) {
 			}
 		})
 	}
+	var offered []string
+	for _, a := range MovementPreview(row, "", false, accounts, nil).Accounts {
+		offered = append(offered, a.ID)
+	}
+	if !reflect.DeepEqual(offered, []string{"b", "c", "debt"}) {
+		t.Fatalf("counterparties = %v, want every account but the row's own", offered)
+	}
 	partner.Amount = money.New(99, "USD")
 	v := MovementPreview(row, "b", false, accounts, []domain.Transaction{partner})
 	if v.Pair.Key != "transactions.classifyPairNear" || v.Pair.Args[1] != "$0.99" {
@@ -92,6 +91,13 @@ func TestMovementPreview(t *testing.T) {
 	}
 	if MovementPreview(row, "", false, nil, nil).Show {
 		t.Fatal("empty accounts")
+	}
+	archivedOnly := []domain.Account{accounts[0], {ID: "old", Name: "Old", Currency: "USD", Archived: true}}
+	if MovementPreview(row, "", false, archivedOnly, nil).Show {
+		t.Fatal("offered a picker whose only other account is archived")
+	}
+	if !MovementPreview(row, "old", false, archivedOnly, nil).Show {
+		t.Fatal("hid the archived account the row already moves to")
 	}
 }
 

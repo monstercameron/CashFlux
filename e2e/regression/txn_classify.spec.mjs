@@ -34,6 +34,34 @@ async function openEditor(page, row) {
   if (!(await more.evaluate((el) => el.open))) await more.locator("summary").first().click();
 }
 
+// The classifier is the shared account picker: a button that opens a searchable
+// list portalled to <body>. Its first option is the "None (income or spending)"
+// way out; accounts follow, grouped by kind.
+const NONE = /income or spending/i;
+
+// pickerOptions opens the classifier and returns its options locator.
+async function pickerOptions(page) {
+  await page.getByTestId("txn-edit-classify").click();
+  const options = page.locator("[id^=txn-edit-classify-option-]");
+  await expect(options.first()).toBeVisible();
+  return options;
+}
+
+// chooseNth opens the classifier, clicks option i and returns its label.
+async function chooseNth(page, i) {
+  const option = (await pickerOptions(page)).nth(i);
+  const label = (await option.innerText()).trim();
+  await option.click();
+  return label;
+}
+
+// optionCount reads how many options the classifier offers, then closes it.
+async function optionCount(page) {
+  const n = await (await pickerOptions(page)).count();
+  await page.keyboard.press("Escape");
+  return n;
+}
+
 // openFirstPlainRow opens the edit modal for the first row that still reads as
 // income or spending, and returns that row's locator.
 async function openFirstPlainRow(page) {
@@ -50,7 +78,7 @@ async function openFirstPlainRow(page) {
     // already-classified one would leave the net where it was.
     const picker = page.locator("[data-testid=txn-edit-classify]");
     await expect(picker).toBeVisible({ timeout: 15_000 });
-    if ((await picker.inputValue()) === "") return row;
+    if (NONE.test(await picker.innerText())) return row;
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-testid=txn-edit-form]")).toBeHidden({ timeout: 15_000 });
   }
@@ -76,13 +104,12 @@ test.describe("the movement classifier", () => {
     // answer, not an empty slot, so it has to be the one selected. And because it
     // is plain income or spending, the ledger names no movement for it.
     const picker = page.locator("[data-testid=txn-edit-classify]");
-    await expect(picker).toHaveValue("");
+    await expect(picker).toHaveText(NONE);
     await expect(page.locator("[data-testid=txn-edit-classify-effect]")).toHaveCount(0);
     await expect(row.getByTestId("txn-transfer-category")).toHaveCount(0);
 
-    const target = await picker.locator("option").nth(1).getAttribute("value");
+    const target = await chooseNth(page, 1);
     expect(target).toBeTruthy();
-    await picker.selectOption(target);
 
     // Before saving, the modal states what the save will do.
     await expect(page.locator("[data-testid=txn-edit-classify-effect]")).toBeVisible();
@@ -93,7 +120,7 @@ test.describe("the movement classifier", () => {
     // The ledger now says the row is a transfer, and the editor agrees.
     await expect(row.getByTestId("txn-transfer-category")).toBeVisible({ timeout: 20_000 });
     await openEditor(page, row);
-    await expect(page.locator("[data-testid=txn-edit-classify]")).toHaveValue(target);
+    await expect(page.locator("[data-testid=txn-edit-classify]")).toHaveText(target);
   });
 
   test("the classification survives a save and reopen", async ({ page }) => {
@@ -101,16 +128,14 @@ test.describe("the movement classifier", () => {
     await openLedger(page);
 
     const row = await openFirstPlainRow(page);
-    const picker = page.locator("[data-testid=txn-edit-classify]");
-    const target = await picker.locator("option").nth(1).getAttribute("value");
-    await picker.selectOption(target);
+    const target = await chooseNth(page, 1);
     await page.locator("[data-testid=txn-edit-form]").evaluate((f) => f.requestSubmit());
     await expect(page.locator("[data-testid=txn-edit-form]")).toBeHidden({ timeout: 20_000 });
 
     // Reopen the same row: the modal must show what the row now IS, or the user
     // cannot tell a saved classification from a lost one.
     await openEditor(page, row);
-    await expect(page.locator("[data-testid=txn-edit-classify]")).toHaveValue(target);
+    await expect(page.locator("[data-testid=txn-edit-classify]")).toHaveText(target);
     await expect(page.locator("[data-testid=txn-edit-classify-effect]")).toBeVisible();
   });
 
@@ -119,7 +144,6 @@ test.describe("the movement classifier", () => {
     await openLedger(page);
 
     await openFirstPlainRow(page);
-    const picker = page.locator("[data-testid=txn-edit-classify]");
     const claim = page.locator("[data-testid=txn-edit-classify-debt]");
 
     // Nothing chosen: no claim, no effect.
@@ -127,13 +151,11 @@ test.describe("the movement classifier", () => {
 
     // Walk every offered account. A card or loan offers the claim; an asset
     // never does — paying down a savings account is not a thing.
-    const options = picker.locator("option");
-    const n = await options.count();
+    const n = await optionCount(page);
     let sawDebt = false;
     let sawAsset = false;
     for (let i = 1; i < n; i++) {
-      const value = await options.nth(i).getAttribute("value");
-      await picker.selectOption(value);
+      await chooseNth(page, i);
       await expect(page.locator("[data-testid=txn-edit-classify-effect]")).toBeVisible();
       const effect = await page.locator("[data-testid=txn-edit-classify-effect]").innerText();
       if (/pays down what you owe/i.test(effect)) {
@@ -159,14 +181,12 @@ test.describe("the movement classifier", () => {
     const claim = page.locator("[data-testid=txn-edit-classify-debt]");
 
     // Find the first liability among the offered accounts.
-    const options = picker.locator("option");
-    const n = await options.count();
+    const n = await optionCount(page);
     let debtValue = null;
     for (let i = 1; i < n; i++) {
-      const value = await options.nth(i).getAttribute("value");
-      await picker.selectOption(value);
+      const label = await chooseNth(page, i);
       if ((await claim.count()) === 1) {
-        debtValue = value;
+        debtValue = label;
         break;
       }
     }
@@ -179,7 +199,7 @@ test.describe("the movement classifier", () => {
 
     // Reopening shows both halves held: the counterparty AND the claim.
     await openEditor(page, row);
-    await expect(picker).toHaveValue(debtValue);
+    await expect(picker).toHaveText(debtValue);
     await expect(claim).toBeChecked();
   });
 });

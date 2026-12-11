@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	sh "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -201,13 +202,13 @@ func TestCSEDITAccountChild(t *testing.T) {
 	defer f.Cleanup()
 	got := ""
 	props := txnEditAccountProps{App: app, Txn: domain.Transaction{AccountID: "acct-1", Amount: money.New(-100, "USD")}, Selected: "acct-1", OnSelect: func(v string) { got = v }}
-	f.Render(ui.CreateElement(txnEditAccount, props))
-	findByTestID(f, "select", "txn-edit-account").Change("acct-2")
+	f.Render(sh.Body(ui.CreateElement(txnEditAccount, props)))
+	chooseTxnPickerOption(t, f, "txn-edit-account", "Savings")
 	if got != "acct-2" {
 		t.Fatal(got)
 	}
 	props.Selected = got
-	f.Rerender(ui.CreateElement(txnEditAccount, props))
+	f.Rerender(sh.Body(ui.CreateElement(txnEditAccount, props)))
 	if findByTestID(f, "p", "txn-edit-account-note") == nil {
 		t.Fatal("missing move preview")
 	}
@@ -220,17 +221,17 @@ func TestCSEDITMovementChild(t *testing.T) {
 	got := ""
 	checked := false
 	props := txnEditMovementProps{App: app, Txn: classifyTestTxn(), Selected: "card", OnSelect: func(v string) { got = v }, OnDebtPay: func(v bool) { checked = v }}
-	f.Render(ui.CreateElement(txnEditMovement, props))
+	f.Render(sh.Body(ui.CreateElement(txnEditMovement, props)))
 	findByTestID(f, "input", "txn-edit-classify-debt").Dispatch("onchange", render.Event{Checked: true})
 	if !checked {
 		t.Fatal("debt claim not reported")
 	}
-	findByTestID(f, "select", "txn-edit-classify").Change("sav")
+	chooseTxnPickerOption(t, f, "txn-edit-classify", "SCCU Savings")
 	if got != "sav" {
 		t.Fatal(got)
 	}
 	props.Selected = "sav"
-	f.Rerender(ui.CreateElement(txnEditMovement, props))
+	f.Rerender(sh.Body(ui.CreateElement(txnEditMovement, props)))
 	if findByTestID(f, "input", "txn-edit-classify-debt") != nil {
 		t.Fatal("asset counterparty exposes debt claim")
 	}

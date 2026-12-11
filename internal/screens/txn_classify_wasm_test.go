@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -83,6 +84,24 @@ func findByTestID(f *render.Fixture, tag, testID string) *render.QueryNode {
 	return nil
 }
 
+// chooseTxnPickerOption opens the account picker id and clicks the option
+// labelled label. The picker portals its list to <body>, so the rendered tree
+// must sit inside a Body element for the fixture to see it.
+func chooseTxnPickerOption(t *testing.T, f *render.Fixture, id, label string) {
+	t.Helper()
+	f.ByID(id).Dispatch("onkeydown", render.Event{Key: "ArrowDown"})
+	for n := 0; ; n++ {
+		option := f.ByID(fmt.Sprintf("%s-option-%d", id, n))
+		if !option.Exists() {
+			t.Fatalf("picker %s has no option %q", id, label)
+		}
+		if option.Text() == label {
+			option.Dispatch("onclick", render.Event{})
+			return
+		}
+	}
+}
+
 // prop reads a DOM PROPERTY as a string. value/selected/checked are set as
 // properties by the html shorthand (PropOption), not attributes, so Attr() reads
 // empty for all three — a trap worth naming once here rather than per assertion.
@@ -93,41 +112,38 @@ func prop(n *render.QueryNode, name string) string {
 func TestClassifyFieldOffersEveryOtherAccountAndAWayOut(t *testing.T) {
 	app := classifyTestApp(t)
 	f := render.New(t)
-	f.Render(classifyField(app, classifyTestTxn(), "", false, func(string) {}, noopCheckHandler(t)))
+	f.Render(Body(classifyField(app, classifyTestTxn(), "", false, func(string) {}, noopCheckHandler(t))))
 
-	sel := findByTestID(f, "select", "txn-edit-classify")
-	if sel == nil {
+	trigger := findByTestID(f, "button", "txn-edit-classify")
+	if trigger == nil {
 		t.Fatal("the classifier picker did not render")
 	}
-	var labels, values []string
-	for _, o := range f.AllByTag("option") {
-		labels = append(labels, strings.TrimSpace(o.Text()))
-		values = append(values, prop(o, "value"))
+	f.ByID("txn-edit-classify").Dispatch("onkeydown", render.Event{Key: "ArrowDown"})
+	var labels []string
+	for n := 0; ; n++ {
+		option := f.ByID(fmt.Sprintf("txn-edit-classify-option-%d", n))
+		if !option.Exists() {
+			break
+		}
+		labels = append(labels, strings.TrimSpace(option.Text()))
 	}
-	if len(values) != 3 {
-		t.Fatalf("got %d options %v, want 3 (none + the two other accounts)", len(values), labels)
-	}
-	if values[0] != "" {
-		t.Errorf("option 0 value = %q, want the empty way out", values[0])
+	if len(labels) != 3 {
+		t.Fatalf("got %d options %v, want 3 (none + the two other accounts)", len(labels), labels)
 	}
 	if !strings.Contains(labels[0], "income or spending") {
 		t.Errorf("the way out reads %q — it must name what the row stays", labels[0])
 	}
-	// Which accounts are offered is this control's contract; the ORDER is
-	// app.Accounts()' (it sorts), and txnclassify.Counterparties is separately
-	// tested for preserving whatever order it is handed.
-	byValue := map[string]string{}
-	for i, v := range values {
-		byValue[v] = labels[i]
+	// Which accounts are offered is this control's contract; the order is the
+	// picker's (grouped by kind, then A to Z), tested in accountpicker.
+	offered := strings.Join(labels[1:], "|")
+	if strings.Contains(offered, "SCCU Checkings") {
+		t.Errorf("the row's own account was offered as a counterparty: %v", labels)
 	}
-	if _, offered := byValue["chk"]; offered {
-		t.Errorf("the row's own account was offered as a counterparty")
+	if !strings.Contains(offered, "SCCU Savings") {
+		t.Errorf("the savings account was not offered; got %v", labels)
 	}
-	if _, offered := byValue["sav"]; !offered {
-		t.Errorf("the savings account was not offered; got %v", values)
-	}
-	if got := byValue["card"]; got != "Apple Credit Card" {
-		t.Errorf("the card option reads %q, want its display name", got)
+	if !strings.Contains(offered, "Apple Credit Card") {
+		t.Errorf("the card was not offered by its display name; got %v", labels)
 	}
 }
 
@@ -135,14 +151,13 @@ func TestClassifyFieldReportsTheAccountItShows(t *testing.T) {
 	app := classifyTestApp(t)
 	got, calls := "", 0
 	f := render.New(t)
-	f.Render(classifyField(app, classifyTestTxn(), "", false,
-		func(v string) { got, calls = v, calls+1 }, noopCheckHandler(t)))
+	f.Render(Body(classifyField(app, classifyTestTxn(), "", false,
+		func(v string) { got, calls = v, calls+1 }, noopCheckHandler(t))))
 
-	sel := findByTestID(f, "select", "txn-edit-classify")
-	if sel == nil {
+	if findByTestID(f, "button", "txn-edit-classify") == nil {
 		t.Fatal("the classifier picker did not render")
 	}
-	sel.Change("card")
+	chooseTxnPickerOption(t, f, "txn-edit-classify", "Apple Credit Card")
 	if calls != 1 {
 		t.Fatalf("OnChange fired %d times, want 1", calls)
 	}
@@ -243,18 +258,12 @@ func TestClassifyFieldSeedsFromTheStoredRow(t *testing.T) {
 	f := render.New(t)
 	f.Render(classifyField(app, txn, txn.TransferAccountID, false, func(string) {}, noopCheckHandler(t)))
 
-	sel := findByTestID(f, "select", "txn-edit-classify")
-	if sel == nil {
+	trigger := findByTestID(f, "button", "txn-edit-classify")
+	if trigger == nil {
 		t.Fatal("the classifier picker did not render")
 	}
-	var selected string
-	for _, o := range f.AllByTag("option") {
-		if prop(o, "selected") == "true" {
-			selected = prop(o, "value")
-		}
-	}
-	if selected != "sav" {
-		t.Errorf("selected option = %q, want sav — the modal must open on what the row already is", selected)
+	if got := trigger.Text(); got != "SCCU Savings" {
+		t.Errorf("picker shows %q, want SCCU Savings — the modal must open on what the row already is", got)
 	}
 }
 
@@ -274,7 +283,7 @@ func TestClassifyFieldSaysNothingWithOnlyOneAccount(t *testing.T) {
 	f := render.New(t)
 	f.Render(classifyField(a, classifyTestTxn(), "", false, func(string) {}, noopCheckHandler(t)))
 
-	if findByTestID(f, "select", "txn-edit-classify") != nil {
+	if findByTestID(f, "button", "txn-edit-classify") != nil {
 		t.Errorf("a picker was drawn with no other account to pick")
 	}
 	if n := findByTestID(f, "div", "txn-edit-classify-field"); n != nil {

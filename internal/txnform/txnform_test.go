@@ -351,17 +351,6 @@ func TestSparklinePoints(t *testing.T) {
 	}
 }
 
-func TestAccountChoices(t *testing.T) {
-	row, accounts := example()
-	sorted, choices := AccountChoices(accounts, row)
-	if len(sorted) != 4 || len(choices) != 3 {
-		t.Fatal(sorted, choices)
-	}
-	if a, c := AccountChoices(nil, row); len(a) != 0 || len(c) != 0 {
-		t.Fatal(a, c)
-	}
-}
-
 func TestSplitTargetAndReconciledAmountEdit(t *testing.T) {
 	row, accounts := example()
 	row.Amount = money.New(-10000, "USD")
