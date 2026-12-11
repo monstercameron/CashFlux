@@ -1,3 +1,19 @@
+## 2026-12-11 — Reload on the update banner brought back the old version
+
+With a single window open, pressing Reload on the update banner sometimes reloaded the same old version. The stale banner appears as soon as `build.json` names a newer build, even before the new service worker has finished installing, or when its install failed. In those cases `__cashfluxApplyUpdate` found no waiting worker, so the click fell back to `location.reload()`. The old stamped worker then answered the navigation with the shell it had cached. That is by design, because a stamped worker never mixes builds, but the result was the old app and the same banner again. A plain browser refresh never activates a waiting worker in a single tab either, so the banner's button is the way to update.
+
+The click now goes through a pure decision, `buildinfo.PlanApply`:
+- **a worker is waiting:** activate it, as before;
+- **a worker is still installing:** wait for it, then activate it, with a three-minute limit;
+- **no new worker is coming and the device is online:** unregister the old worker and reload, so the page loads the new build from the server;
+- **offline, or already on the new build:** plain reload.
+
+**Verified in Chrome** against a locally served stamped build:
+- **install fails (A → B):** a missing required asset made B's install fail. The tab showed the stale banner with no waiting worker. Reload now landed on B; the old code would have reloaded A.
+- **normal update (C → D):** D's worker was waiting, and Reload activated it and landed on D.
+
+One false alarm: `e2e/serve.go` answers `/index.html` with a 301, and Chrome refuses a cached redirected response for a navigation, so the test server showed an error page. Production serves `/index.html` with a 200, so the test used a copy of the server that does the same.
+
 Step 3: `internal/accountpicker` wraps the two. Screens pass the accounts they allow (already filtered, for example liquid sources only) plus the selected id, and get back an id. Grouping, ordering, archived retention and the duplicate-name type cue all happen in one place. It is a separate package because `internal/ui` must not import `domain`, and both `screens` and `app` (Quick add) need it. The open panel is portalled to `<body>`, outside the testkit fixture, so its wasm test covers the trigger; the grouped list is covered by `internal/ui`'s picker tests.
 
 Step 2: `ui.Picker` learned group headings. Each run of options sharing a `Group` is wrapped in a `role="group"` labelled by its heading. Option indexes and ids stay global, so `aria-activedescendant` and arrow-key navigation did not change. The account selects being replaced also need three things the picker lacked: a "no account" / "all accounts" choice, a disabled state, and `aria-describedby`. The first cannot be an option with an empty value, because `FilterPickerOptions` treats that as a placeholder. It is a private sentinel value that `PickerCommitValue` maps back to "".

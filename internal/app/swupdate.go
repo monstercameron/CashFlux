@@ -6,6 +6,8 @@ package app
 
 import (
 	"log/slog"
+	"net/url"
+	"strings"
 	"sync"
 	"syscall/js"
 	"time"
@@ -464,35 +466,125 @@ func requestSafeSWReload() {
 	applySWUpdate()
 }
 
-// applySWUpdate is the Reload click: ask the waiting worker to activate,
-// then reload once it takes control. With no waiting worker (the banner
-// came from build.json alone) a plain reload already lands on the new
-// build. A timeout covers a worker that never answers, so the click can
-// never strand the user on the old build.
+// applySWUpdate is the Reload click. A plain reload is not enough while a
+// stamped worker controls the page: that worker answers the reload with the
+// build it cached, so the old app would come back. buildinfo.PlanApply picks
+// the step that actually reaches the new build: activate the waiting worker,
+// wait for one still downloading, or remove a worker that has no successor
+// on its way and reload from the server.
 func applySWUpdate() {
 	swUpdateState.mu.Lock()
 	swUpdateState.reloadWanted = true
 	swUpdateState.mu.Unlock()
-	if active, known := buildinfo.Active(); known {
+	active, known := buildinfo.Active()
+	if known {
 		broadcastBuildMessage("applying", active.BuildID)
 	}
+	setSWBannerText(uistate.T("swupdate.applyingUpdate"))
+	reg := js.Global().Get("__cashfluxSWRegistration")
+	obs := buildinfo.ApplyObservations{
+		Registered:        reg.Truthy(),
+		ControllerCurrent: known && swControllerServes(active.BuildID),
+		Online:            browserOnline(),
+	}
+	if obs.Registered {
+		obs.Waiting = reg.Get("waiting").Truthy()
+		obs.Installing = reg.Get("installing").Truthy()
+	}
+	step := buildinfo.PlanApply(obs)
+	slog.Info("applying update", "step", step, "waiting", obs.Waiting, "installing", obs.Installing, "controllerCurrent", obs.ControllerCurrent)
+	runSWApplyStep(reg, step)
+}
+
+// swApplyFallback bounds how long the page waits for a worker to take control
+// (after SKIP_WAITING) or to finish downloading the new build.
+const (
+	swActivateFallback = 10 * time.Second
+	swInstallFallback  = 3 * time.Minute
+)
+
+// runSWApplyStep carries out one buildinfo.ApplyStep.
+func runSWApplyStep(reg js.Value, step buildinfo.ApplyStep) {
+	switch step {
+	case buildinfo.ApplyActivateWaiting:
+		waiting := reg.Get("waiting")
+		if !waiting.Truthy() {
+			reloadPageForUpdate()
+			return
+		}
+		// controllerchange reloads the page once the worker takes over.
+		waiting.Call("postMessage", js.ValueOf(map[string]any{"type": "SKIP_WAITING"}))
+		swAfter(swActivateFallback, reloadPageForUpdate)
+	case buildinfo.ApplyWaitForInstall:
+		setSWBannerText(uistate.T("swupdate.downloadingUpdate"))
+		worker := reg.Get("installing")
+		var once sync.Once
+		settle := func(next buildinfo.ApplyStep) { once.Do(func() { runSWApplyStep(reg, next) }) }
+		onState := js.FuncOf(func(js.Value, []js.Value) any {
+			if next, done := buildinfo.AfterInstall(jsString(worker.Get("state")), browserOnline()); done {
+				settle(next)
+			}
+			return nil
+		})
+		swUpdateState.listeners = append(swUpdateState.listeners, onState)
+		worker.Call("addEventListener", "statechange", onState)
+		swAfter(swInstallFallback, func() {
+			next, _ := buildinfo.AfterInstall("redundant", browserOnline())
+			settle(next)
+		})
+	case buildinfo.ApplyResetWorker:
+		var reload js.Func
+		reload = js.FuncOf(func(js.Value, []js.Value) any {
+			reloadPageForUpdate()
+			return nil
+		})
+		swUpdateState.listeners = append(swUpdateState.listeners, reload)
+		reg.Call("unregister").Call("then", reload, reload)
+	default:
+		reloadPageForUpdate()
+	}
+}
+
+// swControllerServes reports whether the worker controlling this page was
+// registered for buildID (index.html registers ./sw.js?build=<id>).
+func swControllerServes(buildID string) bool {
+	nav := js.Global().Get("navigator")
+	if !nav.Truthy() || buildID == "" {
+		return false
+	}
+	sw := nav.Get("serviceWorker")
+	if !sw.Truthy() {
+		return false
+	}
+	controller := sw.Get("controller")
+	if !controller.Truthy() {
+		return false
+	}
+	return strings.Contains(jsString(controller.Get("scriptURL")), "build="+url.QueryEscape(buildID))
+}
+
+// browserOnline reports navigator.onLine, assuming online when the browser
+// does not say.
+func browserOnline() bool {
+	nav := js.Global().Get("navigator")
+	if !nav.Truthy() {
+		return true
+	}
+	online := nav.Get("onLine")
+	return online.Type() != js.TypeBoolean || online.Bool()
+}
+
+func setSWBannerText(text string) {
 	if el := swBannerElement(); el.Truthy() {
-		el.Set("textContent", uistate.T("swupdate.applyingUpdate"))
+		el.Set("textContent", text)
 	}
-	posted := false
-	if apply := js.Global().Get("__cashfluxApplyUpdate"); apply.Type() == js.TypeFunction {
-		posted = apply.Invoke().Truthy()
-	}
-	if !posted {
-		reloadPageForUpdate()
-		return
-	}
-	fallback := js.FuncOf(func(js.Value, []js.Value) any {
-		reloadPageForUpdate()
-		return nil
-	})
-	swUpdateState.listeners = append(swUpdateState.listeners, fallback)
-	js.Global().Call("setTimeout", fallback, 4000)
+}
+
+// swAfter runs fn once after d.
+func swAfter(d time.Duration, fn func()) {
+	cb := js.FuncOf(func(js.Value, []js.Value) any { fn(); return nil })
+	swUpdateState.listeners = append(swUpdateState.listeners, cb)
+	js.Global().Call("setTimeout", cb, d.Milliseconds())
 }
 
 // dismissSWUpdate is the Later click. It records the offered build so the

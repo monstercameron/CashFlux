@@ -399,7 +399,7 @@
         // No build.json (gwc dev) registers the plain worker, which keeps the
         // immediate-activation live-reload behaviour. The globals set here are
         // the contract swupdate.go reads: __cashfluxBuild (active build info),
-        // __cashfluxUpdateReady, __cashfluxApplyUpdate(), __cashfluxRegisterBuild(id),
+        // __cashfluxUpdateReady, __cashfluxSWRegistration, __cashfluxRegisterBuild(id),
         // plus the cashflux:build-known / cashflux:update-ready events.
         if ("serviceWorker" in navigator) {
           window.addEventListener("load", function () {
@@ -442,14 +442,6 @@
             // Let the wasm app pull a newer worker in without a reload when it
             // learns (build.json poll, another tab) that the build moved on.
             window.__cashfluxRegisterBuild = register;
-            window.__cashfluxApplyUpdate = function () {
-              var reg = window.__cashfluxSWRegistration;
-              if (reg && reg.waiting) {
-                reg.waiting.postMessage({ type: "SKIP_WAITING" });
-                return true;
-              }
-              return false;
-            };
             fetch("./build.json", { cache: "no-store", credentials: "same-origin" })
               .then(function (r) { return r.ok ? r.json() : null; })
               .catch(function () { return null; })
