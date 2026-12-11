@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -349,15 +350,15 @@ func GoalEditForm(props GoalEditFormProps) ui.Node {
 			// posts against, instead of being locked to the primary.
 			var acctPicker ui.Node = Fragment()
 			if len(debitable) > 1 {
-				opts := make([]uiw.SelectOption, 0, len(debitable))
-				for _, a := range debitable {
-					opts = append(opts, uiw.SelectOption{Value: a.ID, Label: a.Name})
-				}
 				acctPicker = Div(css.Class("goal-contrib-acct"),
 					labeledField(uistate.T("goals.contribFromLabel"),
-						uiw.SelectInput(uiw.SelectInputProps{
-							Options: opts, Selected: effLedgerAcct, TestID: "goal-contrib-acct",
-							OnChange: func(v string) { ledgerAcctS.Set(v) }, AriaLabel: uistate.T("goals.contribFromLabel"),
+						accountpicker.Picker(accountpicker.Props{
+							ID:       "goal-contrib-acct-" + g.ID,
+							Label:    uistate.T("goals.contribFromLabel"),
+							Accounts: debitable,
+							Selected: effLedgerAcct,
+							OnChange: func(id string) { ledgerAcctS.Set(id) },
+							TestID:   "goal-contrib-acct",
 						})))
 			}
 			ledgerRow = Fragment(
