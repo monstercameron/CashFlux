@@ -12,7 +12,6 @@ var acctGroupKeys = Catalog{
 	"acctGroup.property":     "Property and vehicles",
 	"acctGroup.other":        "Other accounts",
 	"acctPicker.placeholder": "Choose an account",
-	"acctPicker.search":      "Search accounts",
 }
 
 func init() {
