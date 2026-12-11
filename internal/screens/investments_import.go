@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -51,7 +52,6 @@ func holdingImportPanel(props holdingImportProps) ui.Node {
 
 	toggle := ui.UseEvent(Prevent(func() { open.Set(!open.Get()); committed.Set("") }))
 	onRaw := ui.UseEvent(func(v string) { raw.Set(v); committed.Set("") })
-	onAcct := ui.UseEvent(func(e ui.Event) { acct.Set(e.GetValue()) })
 
 	// Investment accounts only: pasting a portfolio into a checking account is
 	// not a thing to make possible and then warn about.
@@ -113,11 +113,6 @@ func holdingImportPanel(props holdingImportProps) ui.Node {
 				OnClick(toggle), uistate.T("holdingImport.open")))
 	}
 
-	acctOpts := []ui.Node{Option(Value(""), SelectedIf(target == ""), uistate.T("holdingImport.pickAccount"))}
-	for _, a := range eligible {
-		acctOpts = append(acctOpts, Option(Value(a.ID), SelectedIf(target == a.ID), a.Name))
-	}
-
 	summary := holdingimport.Summarize(plan)
 	var body ui.Node = Fragment()
 	switch {
@@ -146,8 +141,15 @@ func holdingImportPanel(props holdingImportProps) ui.Node {
 				OnClick(toggle), uistate.T("action.cancel"))),
 		Label(css.Class("hld-import-ctrl"),
 			Span(css.Class("t-caption"), uistate.T("holdingImport.account")),
-			Select(css.Class("field"), Attr("data-testid", "hld-import-account"),
-				Attr("aria-label", uistate.T("holdingImport.account")), OnChange(onAcct), acctOpts)),
+			accountpicker.Picker(accountpicker.Props{
+				ID:          "hld-import-account",
+				Label:       uistate.T("holdingImport.account"),
+				Accounts:    eligible,
+				Selected:    target,
+				OnChange:    func(id string) { acct.Set(id) },
+				Placeholder: uistate.T("holdingImport.pickAccount"),
+				TestID:      "hld-import-account",
+			})),
 		uiw.TextAreaInput(uiw.TextFieldProps{
 			Class:       "hld-import-text",
 			Rows:        "8",
