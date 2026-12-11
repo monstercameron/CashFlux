@@ -3,6 +3,7 @@
 package txnclassify
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -88,6 +89,29 @@ func TestCounterpartiesExcludesOwnAccount(t *testing.T) {
 	}
 	if got[1].Name != "Apple Credit Card" {
 		t.Errorf("name = %q, want the account's display name", got[1].Name)
+	}
+}
+
+func TestCounterpartyAccounts(t *testing.T) {
+	tests := []struct {
+		name     string
+		accounts []domain.Account
+		want     []string
+	}{
+		{name: "drops the posted account and keeps order", accounts: []domain.Account{{ID: "z"}, {ID: "chk"}, {ID: "a", Archived: true}}, want: []string{"z", "a"}},
+		{name: "only the posted account", accounts: []domain.Account{{ID: "chk"}}, want: []string{}},
+		{name: "no accounts", want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := []string{}
+			for _, a := range CounterpartyAccounts(spend(-1), tt.accounts) {
+				got = append(got, a.ID)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("CounterpartyAccounts() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
