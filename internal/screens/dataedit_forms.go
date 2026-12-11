@@ -555,13 +555,7 @@ func RuleEditForm(props RuleEditFormProps) ui.Node {
 		// Bill-account action — link matching transactions as bill payments toward an
 		// account (drives the auto-link-future-payments rules).
 		labeledField(uistate.T("rules.billAccountFieldLabel"),
-			uiw.SelectInput(uiw.SelectInputProps{
-				Options:   ruleBillAccountOptions(app),
-				Selected:  billAcctS.Get(),
-				OnChange:  func(v string) { billAcctS.Set(v) },
-				AriaLabel: uistate.T("rules.billAccountFieldLabel"),
-				TestID:    "rule-edit-billacct-select",
-			})),
+			ruleBillAccountPicker(app, "rule-edit-billacct-"+r.ID, billAcctS.Get(), "rule-edit-billacct-select", func(id string) { billAcctS.Set(id) })),
 		Fieldset(css.Class("cond-slots"),
 			Legend(uistate.T("rulecond.sectionLabel")),
 			P(css.Class("muted"), uistate.T("rulecond.overridesHint")),
