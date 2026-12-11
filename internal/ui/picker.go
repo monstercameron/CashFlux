@@ -19,11 +19,12 @@ import (
 )
 
 var (
-	pickerTriggerStyles = css.New(tw.InlineFlex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.Px3, tw.Py2, tw.Rounded, tw.BgBase, tw.TextFg, css.Raw("box-sizing", "border-box"), css.Raw("border", "var(--border-hairline)"))
-	pickerSearchStyles  = css.New(tw.WFull, tw.Px3, tw.Py2, tw.Rounded)
-	pickerListStyles    = css.New(tw.MaxH55vh, tw.OverflowYAuto, tw.Py1)
-	pickerOptionStyles  = css.New(tw.Flex, tw.WFull, tw.ItemsCenter, tw.Gap2, tw.Rounded, tw.Px2, tw.Py1, tw.TextLeft)
-	secondaryTextStyles = css.New(tw.TextDim, css.FontSize(css.Length("var(--font-size-xs)")))
+	pickerTriggerStyles    = css.New(tw.InlineFlex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.Px3, tw.Py2, tw.Rounded, tw.BgBase, tw.TextFg, css.Raw("box-sizing", "border-box"), css.Raw("border", "var(--border-hairline)"))
+	pickerSearchStyles     = css.New(tw.WFull, tw.Px3, tw.Py2, tw.Rounded)
+	pickerListStyles       = css.New(tw.MaxH55vh, tw.OverflowYAuto, tw.Py1)
+	pickerOptionStyles     = css.New(tw.Flex, tw.WFull, tw.ItemsCenter, tw.Gap2, tw.Rounded, tw.Px2, tw.Py1, tw.TextLeft)
+	pickerGroupLabelStyles = css.New(tw.Px2, tw.Pt2, tw.Pb1, tw.TextDim, tw.FontSemibold, css.FontSize(css.Length("var(--font-size-xs)")))
+	secondaryTextStyles    = css.New(tw.TextDim, css.FontSize(css.Length("var(--font-size-xs)")))
 )
 
 // maxPopoverHeight is the tallest a picker panel may grow, in pixels. Longer content scrolls
@@ -183,6 +184,20 @@ type PickerProps struct {
 	OnCreate func(query string)
 	// TestID is the data-testid of the trigger. Empty adds none.
 	TestID string
+	// ClearLabel, when set, leads the list with a choice that commits an empty
+	// value, such as "All accounts" or "No account".
+	ClearLabel string
+	// Disabled greys out the trigger and keeps the picker closed.
+	Disabled bool
+	// DescribedBy is the id of an element describing the trigger, such as a hint
+	// or an error. Empty adds none.
+	DescribedBy string
+	// Required and Invalid set aria-required and aria-invalid on the trigger.
+	Required, Invalid bool
+	// Class adds classes to the trigger, for a screen that styles the field.
+	Class string
+	// Selected is the chosen value. Opening the picker highlights it.
+	Selected string
 }
 
 // Picker renders a button that opens a listbox in a portal. Enter, Space or ArrowDown on the
@@ -201,6 +216,7 @@ type pickerComponentProps struct {
 
 func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	props := componentProps.Props
+	props.Options = WithClearOption(props.Options, props.ClearLabel)
 	open := uic.UseState(false)
 	query := uic.UseState("")
 	active := uic.UseState(-1)
@@ -219,8 +235,11 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	}
 
 	openPicker := func() {
+		if props.Disabled {
+			return
+		}
 		query.Set("")
-		active.Set(PickerActiveIndex(FilterPickerOptions(props.Options, "")))
+		active.Set(PickerSelectedIndex(FilterPickerOptions(props.Options, ""), props.Selected))
 		open.Set(true)
 	}
 	closePicker := func() {
@@ -231,7 +250,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	// chooseOption commits a value, closes the picker and returns focus to the trigger.
 	chooseOption := func(value string) {
 		if props.OnCommit != nil {
-			props.OnCommit(value)
+			props.OnCommit(PickerCommitValue(value))
 		}
 		open.Set(false)
 		focusPickerID(props.ID)
@@ -242,7 +261,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 			event.PreventDefault()
 			openPicker()
 		}
-		if props.Searchable && len(event.GetKey()) == 1 && event.GetKey() != " " {
+		if props.Searchable && !props.Disabled && len(event.GetKey()) == 1 && event.GetKey() != " " {
 			query.Set(event.GetKey())
 			active.Set(PickerActiveIndex(FilterPickerOptions(props.Options, event.GetKey())))
 			open.Set(true)
@@ -293,7 +312,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 		triggerLabel = props.Placeholder
 	}
 	triggerArgs := []any{
-		css.Class("cf-picker-trigger", pickerTriggerStyles),
+		css.Class("cf-picker-trigger", pickerTriggerStyles, props.Class),
 		Attr("id", props.ID), Attr("type", "button"), Attr("aria-label", props.Label), Attr("style", "border: var(--border-hairline); box-sizing: border-box"),
 		Attr("aria-haspopup", "listbox"), Attr("aria-expanded", boolAttr(open.Get())),
 		Attr("aria-controls", listID), onOpenOption, onTriggerKeyOption,
@@ -301,17 +320,43 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	if props.TestID != "" {
 		triggerArgs = append(triggerArgs, Attr("data-testid", props.TestID))
 	}
+	if props.DescribedBy != "" {
+		triggerArgs = append(triggerArgs, Attr("aria-describedby", props.DescribedBy))
+	}
+	if props.Disabled {
+		triggerArgs = append(triggerArgs, Disabled(true))
+	}
+	if props.Required {
+		triggerArgs = append(triggerArgs, Attr("aria-required", "true"))
+	}
+	if props.Invalid {
+		triggerArgs = append(triggerArgs, Attr("aria-invalid", "true"))
+	}
 	trigger := Button(append(triggerArgs, triggerLabel)...)
 	positionRules := pickerPopoverRules(position.Get())
 	panelClass := "cf-picker-popover " + string(css.New(positionRules...))
 	var panel uic.Node = Fragment()
 	if open.Get() {
 		listArgs := []any{Attr("id", listID), Attr("role", "listbox"), Attr("tabindex", "0"), Attr("aria-label", props.Label), Attr("aria-activedescendant", activeID), css.Class("cf-picker-list", pickerListStyles), onKeyOption}
-		for index, option := range filtered {
-			listArgs = append(listArgs, uic.CreateElement(pickerOptionRow, pickerOptionRowProps{
-				ID: PickerOptionID(props.ID, index), Option: option, Active: index == activeIndex, Depth: option.Depth,
-				OnChoose: chooseOption,
-			}))
+		for sectionIndex, section := range PickerSections(filtered) {
+			indexes := make([]int, 0, section.End-section.Start)
+			for index := section.Start; index < section.End; index++ {
+				indexes = append(indexes, index)
+			}
+			rows := []any{MapKeyed(indexes, func(index int) any { return filtered[index].Value }, func(index int) uic.Node {
+				option := filtered[index]
+				return uic.CreateElement(pickerOptionRow, pickerOptionRowProps{
+					ID: PickerOptionID(props.ID, index), Option: option, Active: index == activeIndex, Depth: option.Depth,
+					OnChoose: chooseOption,
+				})
+			})}
+			if section.Group == "" {
+				listArgs = append(listArgs, rows...)
+				continue
+			}
+			headingID := props.ID + "-group-" + strconv.Itoa(sectionIndex)
+			heading := Div(css.Class("cf-picker-group-label", pickerGroupLabelStyles), Attr("id", headingID), Attr("role", "presentation"), section.Group)
+			listArgs = append(listArgs, Div(append([]any{css.Class("cf-picker-group"), Attr("role", "group"), Attr("aria-labelledby", headingID), heading}, rows...)...))
 		}
 		var search uic.Node = Fragment()
 		if props.Searchable {
@@ -333,7 +378,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	// The panel is an accessible overlay, portalled to the body above any dialog it sits in. The
 	// overlay handles Escape and outside presses itself, so a press on an option does not dismiss
 	// the dialog behind it.
-	popup := uic.AccessibleOverlay(uic.AccessibleOverlayProps{
+	popup := pickerOverlay(uic.AccessibleOverlayProps{
 		Open: open.Get(), Target: uic.PortalTarget{Selector: componentProps.PortalTarget},
 		SurfaceID: props.ID + "-surface", Kind: uic.OverlayKindPopover, Role: "region", LabelledBy: props.ID,
 		CloseOnEscape: true, CloseOnOutsideClick: true, RestoreFocus: true,
@@ -341,6 +386,27 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 		SurfaceClass: panelClass, Child: panel, OnDismiss: closePicker,
 	})
 	return Div(css.Class("cf-picker", css.New(tw.Relative)), trigger, popup)
+}
+
+// pickerOverlay renders the panel's accessible overlay only while it is open,
+// in its own component. Two framework behaviours make that necessary:
+//   - Overlay calls one more hook while open than while closed, so hosting it
+//     directly in the picker changed the picker's hook count on every open
+//     and close (GWC-RUNTIME-HOOK-ORDER);
+//   - a closed Overlay still joins the shared overlay stack, and a closed
+//     picker left in a form broke other overlays opened from that form, such as
+//     the category picker's panel (an effect panic in flipPanel).
+// Focus returns to the trigger through closePicker and chooseOption, so nothing
+// is lost by not mounting the closed overlay.
+func pickerOverlay(props uic.AccessibleOverlayProps) uic.Node {
+	if !props.Open {
+		return nil
+	}
+	return uic.CreateElement(pickerOverlayOpen, props)
+}
+
+func pickerOverlayOpen(props uic.AccessibleOverlayProps) uic.Node {
+	return uic.AccessibleOverlay(props)
 }
 
 type pickerOptionRowProps struct {
@@ -497,7 +563,7 @@ func multiPickerComponent(componentProps multiPickerComponentProps) uic.Node {
 	}
 
 	// The sheet is an overlay in the body, so it stacks above any dialog it sits in.
-	overlay := uic.AccessibleOverlay(uic.AccessibleOverlayProps{
+	overlay := pickerOverlay(uic.AccessibleOverlayProps{
 		Open: open.Get(), Target: uic.PortalTarget{Selector: componentProps.PortalTarget},
 		SurfaceID: surfaceID, SurfaceClass: "cf-multi-surface", SurfaceStyle: multiSheetSurfaceStyle(place.Get()),
 		Kind: uic.OverlayKindPopover, Role: "dialog", LabelledBy: props.ID + "-title",

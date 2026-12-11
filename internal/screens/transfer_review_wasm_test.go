@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	sh "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -171,7 +172,7 @@ func TestTransferReviewStatesConsequenceThenApplies(t *testing.T) {
 func TestTransferReviewCannotApplyTheUnroutedPileUntilPlaced(t *testing.T) {
 	txrApp(t)
 	f := render.New(t)
-	f.Render(ui.CreateElement(TransferReviewBody, struct{}{}))
+	f.Render(sh.Body(ui.CreateElement(TransferReviewBody, struct{}{})))
 
 	sel := byTestID(f, "input", "txnreview-select-unrouted")
 	if sel == nil {
@@ -185,11 +186,10 @@ func TestTransferReviewCannotApplyTheUnroutedPileUntilPlaced(t *testing.T) {
 	}
 
 	// Choosing an account for it makes it appliable.
-	picker := byTestID(f, "select", "txnreview-account-unrouted")
-	if picker == nil {
+	if byTestID(f, "button", "txnreview-account-unrouted") == nil {
 		t.Fatal("the unrouted pile offers no account picker")
 	}
-	picker.Change("a-save")
+	chooseTxnPickerOption(t, f, "txnreview-account-unrouted", "Savings")
 	f.Stabilize()
 	if isDisabled(byTestID(f, "button", "txnreview-apply")) {
 		t.Error("apply stayed disabled after the pile was placed by hand")
@@ -219,7 +219,7 @@ func TestTransferReviewOffersTheDebtClaimOnlyForLiabilities(t *testing.T) {
 	uistate.BumpDataRevision()
 
 	f := render.New(t)
-	f.Render(ui.CreateElement(TransferReviewBody, struct{}{}))
+	f.Render(sh.Body(ui.CreateElement(TransferReviewBody, struct{}{})))
 
 	if byTestID(f, "input", "txnreview-debt-a-save") != nil {
 		t.Error("the debt claim is offered for a savings batch, where it means nothing")
@@ -233,11 +233,10 @@ func TestTransferReviewOffersTheDebtClaimOnlyForLiabilities(t *testing.T) {
 	if byTestID(f, "input", "txnreview-debt-unrouted") != nil {
 		t.Fatal("the unrouted pile offered a debt claim before it was placed anywhere")
 	}
-	picker := byTestID(f, "select", "txnreview-account-unrouted")
-	if picker == nil {
+	if byTestID(f, "button", "txnreview-account-unrouted") == nil {
 		t.Fatal("the unrouted pile offers no account picker")
 	}
-	picker.Change("a-visa")
+	chooseTxnPickerOption(t, f, "txnreview-account-unrouted", "Visa")
 	f.Stabilize()
 	if byTestID(f, "input", "txnreview-debt-unrouted") == nil {
 		t.Error("placing a batch on a liability by hand did not offer the debt claim")

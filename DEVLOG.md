@@ -1,3 +1,55 @@
+## 2026-12-11 — Grouped, searchable account pickers
+
+The owner asked for every account selector to be searchable, A to Z, and grouped by kind: everyday bank accounts first, then cards, then loans. Today every account selector is a native `<select>`. About 30 of them list accounts in creation order; only the transaction forms sort A to Z.
+
+The plan is one reusable component instead of per-screen fixes:
+1. pure ordering and grouping in `acctsort`;
+2. group headings in the shared `ui.Picker`, which already has a search field;
+3. an `AccountPicker` component built on both;
+4. moving each screen to it, starting with transactions.
+
+Step 1: `GroupOf` maps every account type to one of six groups, declared in display order so the sort only compares numbers. An unknown or empty type goes to "Other accounts" and so never disappears. `ForPicker` now sorts by group, then name, then id. That changes the transaction forms and transfer lists too, which is the point. `Choices` replaces the two copies of the "keep a selected archived account, add the type when two accounts share a name" logic in `txnform` and `screens`.
+
+Step 2: `ui.Picker` learned group headings. Each run of options sharing a `Group` is wrapped in a `role="group"` labelled by its heading. Option indexes and ids stay global, so `aria-activedescendant` and arrow-key navigation did not change. The account selects being replaced also need three things the picker lacked: a "no account" / "all accounts" choice, a disabled state, and `aria-describedby`. The first cannot be an option with an empty value, because `FilterPickerOptions` treats that as a placeholder. It is a private sentinel value that `PickerCommitValue` maps back to "".
+
+Step 3: `internal/accountpicker` wraps the two. Screens pass the accounts they allow (already filtered, for example liquid sources only) plus the selected id, and get back an id. Grouping, ordering, archived retention and the duplicate-name type cue all happen in one place. It is a separate package because `internal/ui` must not import `domain`, and both `screens` and `app` (Quick add) need it. The open panel is portalled to `<body>`, outside the testkit fixture, so its wasm test covers the trigger; the grouped list is covered by `internal/ui`'s picker tests.
+
+A worker migrating the transaction forms found that opening any picker logged `GWC-RUNTIME-HOOK-ORDER`. It is older than this work, and `main` has it too. GoWebComponents' `Overlay` calls `UseEvent` after `if !Open { return nil }`, so it has one hook more while open. Our picker hosted it inline, which made the picker's hook count change on every open and close. The fix stays on our side: `pickerOverlay` renders the overlay through one component type while open and another while closed, so each instance keeps a fixed hook list. Option rows are now keyed by value. The framework bug is worth reporting upstream.
+
+Step 4 moved the screens. A read-only survey found 40 single-account dropdowns: 33 live, 3 that never render (left alone) and 2 generic link pickers. Three workers each took a disjoint set of files in their own worktree:
+- transactions;
+- accounts, transfers and workflows;
+- the rest.
+
+Their branches merged without conflicts, one at a time. After that:
+- A `Class` prop that replaced the trigger's own classes instead of adding to them. It was caught in the browser, because the trigger had lost its border, and now has a test.
+- The picker now opens on the chosen account, not the first one.
+- The trigger gets the select look (`.field.cf-account-picker` with a chevron).
+- The Quick add trigger gets `aria-required`/`aria-invalid` back, and the import and settings pickers get their own styles back.
+- The workflow forms drop the raw type suffix.
+
+Validation on the combined branch:
+- `go test ./...` and screenlint have no new findings, and hook call sites went from 1152 to 1137.
+- The `ui`, `accountpicker`, `app` and `screens` wasm suites have the same failures as base. The 16 screens failures are the known list; the 6 app failures are HOSTGATE, LOCKREG, ENC35, LegacyMigration, SOLP2 and QBAN.
+- The screens suite now prints effect-panic diagnostics from overlays (`flipPanel`, the category picker) in five tests that host the edit form or workflows with the picker's list portalled into the mock DOM's `<body>`; every test passes. The same flows in Chrome have no console errors. Quick add with a filtered pick, the edit form's account picker, and the edit form's category picker are all opened in the same dialog. Swapping the account picker for a plain div made them disappear, and so did a bare `ui.Picker` with no options. So the cause was the picker, not the fixture. A closed `uic.AccessibleOverlay` still joins the framework's overlay stack, and that broke the category picker's overlay in the same form. The picker now mounts its overlay only while open, and the suite is back to 0 panic lines.
+- The e2e specs that drove the old selects were rewritten but not run here.
+
+## 2026-12-11 — Reload on the update banner brought back the old version
+
+With a single window open, pressing Reload on the update banner sometimes reloaded the same old version. The stale banner appears as soon as `build.json` names a newer build, even before the new service worker has finished installing, or when its install failed. In those cases `__cashfluxApplyUpdate` found no waiting worker, so the click fell back to `location.reload()`. The old stamped worker then answered the navigation with the shell it had cached. That is by design, because a stamped worker never mixes builds, but the result was the old app and the same banner again. A plain browser refresh never activates a waiting worker in a single tab either, so the banner's button is the way to update.
+
+The click now goes through a pure decision, `buildinfo.PlanApply`:
+- **a worker is waiting:** activate it, as before;
+- **a worker is still installing:** wait for it, then activate it, with a three-minute limit;
+- **no new worker is coming and the device is online:** unregister the old worker and reload, so the page loads the new build from the server;
+- **offline, or already on the new build:** plain reload.
+
+**Verified in Chrome** against a locally served stamped build:
+- **install fails (A → B):** a missing required asset made B's install fail. The tab showed the stale banner with no waiting worker. Reload now landed on B; the old code would have reloaded A.
+- **normal update (C → D):** D's worker was waiting, and Reload activated it and landed on D.
+
+One false alarm: `e2e/serve.go` answers `/index.html` with a 301, and Chrome refuses a cached redirected response for a navigation, so the test server showed an error page. Production serves `/index.html` with a 200, so the test used a copy of the server that does the same.
+
 ## 2026-12-05 — Broaden Hide transfers to match Transfer Inbound and add Hide excluded checkbox
 
 - Broadened `isTransferNoise` (`internal/txnfilter/txnfilter.go`) from exact `"Transfer"`/`"Balance Transfer"` to any category containing `"transfer"` (catching `"Transfer Inbound"`, `"Transfer Outbound"`, etc.).

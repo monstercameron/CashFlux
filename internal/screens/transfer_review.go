@@ -7,13 +7,13 @@ package screens
 import (
 	"strconv"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
-	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -334,17 +334,11 @@ func transferReviewBatch(props transferReviewBatchProps) ui.Node {
 	// The counterparty picker offers every account the rows could move to. Built
 	// from the first row because a batch shares a source account in practice; a
 	// row that cannot take the chosen account is reported by the plan rather than
-	// hidden here, so the list stays the same for every row in the group.
-	var options []uiw.SelectOption
-	options = append(options, uiw.SelectOption{Value: "", Label: uistate.T("txnreview.pickAccount")})
-	for _, acc := range props.Accounts {
-		if acc.Archived {
-			continue
-		}
-		if len(b.Rows) > 0 && acc.ID == b.Rows[0].AccountID {
-			continue // a row cannot be a transfer to its own account
-		}
-		options = append(options, uiw.SelectOption{Value: acc.ID, Label: acc.Name})
+	// hidden here, so the list stays the same for every row in the group. The
+	// picker hides archived accounts.
+	counterparties := props.Accounts
+	if len(b.Rows) > 0 {
+		counterparties = txnclassify.CounterpartyAccounts(b.Rows[0], props.Accounts)
 	}
 
 	isLiability := false
@@ -401,12 +395,14 @@ func transferReviewBatch(props transferReviewBatchProps) ui.Node {
 		P(css.Class("t-caption", tw.TextFaint), Attr("data-testid", "txnreview-basis-"+props.TestKey),
 			Style(map[string]string{"margin": "0"}), uistate.T(transferBasisKey(b.Basis))),
 		labeledField(uistate.T("txnreview.counterparty"),
-			uiw.SelectInput(uiw.SelectInputProps{
-				Options:   options,
-				Selected:  props.CounterpartyID,
-				OnChange:  func(v string) { props.OnCounterparty(props.Key, v) },
-				AriaLabel: uistate.T("txnreview.counterparty"),
-				TestID:    "txnreview-account-" + props.TestKey,
+			accountpicker.Picker(accountpicker.Props{
+				ID:         "txnreview-account-" + props.TestKey,
+				Label:      uistate.T("txnreview.counterparty"),
+				Accounts:   counterparties,
+				Selected:   props.CounterpartyID,
+				OnChange:   func(id string) { props.OnCounterparty(props.Key, id) },
+				ClearLabel: uistate.T("txnreview.pickAccount"),
+				TestID:     "txnreview-account-" + props.TestKey,
 			})),
 		// The debt claim is offered only where it means something. Showing it for a
 		// savings sweep would invite a claim the classifier would then ignore.
@@ -515,10 +511,10 @@ func transferReviewBtnLabel(count int) string {
 }
 
 type transferReviewUnpairedRowProps struct {
-	Txn        domain.Transaction
-	FromName   string
-	ToName     string
-	OnOpen     func(id string)
+	Txn      domain.Transaction
+	FromName string
+	ToName   string
+	OnOpen   func(id string)
 }
 
 func transferReviewUnpairedRow(props transferReviewUnpairedRowProps) ui.Node {

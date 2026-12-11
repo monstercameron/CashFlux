@@ -177,7 +177,7 @@ func TestPrepare(t *testing.T) {
 			if !got.Found || len(got.Subscriptions) != tt.want || got.Initial.SubscriptionName != tt.initial {
 				t.Fatalf("got %#v", got)
 			}
-			if !reflect.DeepEqual(got.Bills, []Option{{Value: "debt", Label: "Card"}}) || got.AccountNames["old"] != "Archived" {
+			if len(got.Bills) != 1 || got.Bills[0].ID != "debt" || got.AccountNames["old"] != "Archived" {
 				t.Fatalf("accounts: %#v", got)
 			}
 			if got.Initial.BillAccountID != in.Transactions[0].BillAccountID {
@@ -200,6 +200,35 @@ func TestPrepare(t *testing.T) {
 	in := Input{Transactions: []domain.Transaction{{ID: "x", Desc: "first"}, {ID: "x", Desc: "second"}}}
 	if got := Prepare(in, "x"); got.Transaction.Desc != "first" {
 		t.Fatal(got)
+	}
+}
+
+func TestPrepareBills(t *testing.T) {
+	accounts := []domain.Account{
+		{ID: "bank", Name: "Checking", Type: domain.TypeChecking},
+		{ID: "debt", Name: "Card", Class: domain.ClassLiability},
+		{ID: "old", Name: "Old card", Class: domain.ClassLiability, Archived: true},
+	}
+	tests := []struct {
+		name string
+		bill string
+		want []string
+	}{
+		{name: "open debts only", want: []string{"debt"}},
+		{name: "keeps the archived debt the payment counts toward", bill: "old", want: []string{"debt", "old"}},
+		{name: "an open link changes nothing", bill: "debt", want: []string{"debt"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := Input{Accounts: accounts, Transactions: []domain.Transaction{{ID: "pay", AccountID: "bank", BillAccountID: tt.bill}}}
+			got := []string{}
+			for _, a := range Prepare(in, "pay").Bills {
+				got = append(got, a.ID)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("bills = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

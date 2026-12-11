@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/chartspec"
@@ -396,7 +397,7 @@ func editWidgetForm(props editWidgetFormProps) ui.Node {
 	onFormat := ui.UseEvent(func(e ui.Event) { format.Set(e.GetValue()) })
 	onSource := ui.UseEvent(func(e ui.Event) { source.Set(e.GetValue()) })
 	onArtifact := ui.UseEvent(func(e ui.Event) { artifact.Set(e.GetValue()) })
-	onAcctScope := ui.UseEvent(func(e ui.Event) { acctScope.Set(e.GetValue()) })
+	onAcctScope := func(id string) { acctScope.Set(id) }
 	onPeriodOvr := ui.UseEvent(func(e ui.Event) { periodOvr.Set(e.GetValue()) })
 	setSchemaKey := func(k, v string) {
 		next := cloneWidgetCfg(schemaCfg.Get())
@@ -459,7 +460,7 @@ func editWidgetForm(props editWidgetFormProps) ui.Node {
 	switch w.Type {
 	case widgetTypeComponent:
 		fields := []ui.Node{
-			cpAccountScopeSelect(props.Ctx.App, acctScope.Get(), onAcctScope),
+			cpAccountScopeSelect(props.Ctx.App, "cp-edit-scope-account", acctScope.Get(), onAcctScope),
 			cpPeriodOverrideSelect(periodOvr.Get(), onPeriodOvr),
 		}
 		if sch, ok := widgetcfg.SchemaFor(w.Binding.Source); ok {
@@ -490,7 +491,7 @@ func editWidgetForm(props editWidgetFormProps) ui.Node {
 		}
 		bindCtl = Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap15),
 			Select(css.Class("field"), OnChange(onSource), opts),
-			cpAccountScopeSelect(props.Ctx.App, acctScope.Get(), onAcctScope),
+			cpAccountScopeSelect(props.Ctx.App, "cp-edit-scope-account", acctScope.Get(), onAcctScope),
 		)
 	case widgetspec.TypeText:
 		bindCtl = Input(css.Class("field"), Attr("placeholder", uistate.T("pages.textContent")), OnInput(onText), uiw.FieldValue(text.Get()))
@@ -860,7 +861,7 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 	onType := ui.UseEvent(func(v string) { wtype.Set(v) })
 	onTitle := ui.UseEvent(func(v string) { title.Set(v) })
 	onBind := ui.UseEvent(func(v string) { bind.Set(v) })
-	onAcctScope := ui.UseEvent(func(e ui.Event) { acctScope.Set(e.GetValue()) })
+	onAcctScope := func(id string) { acctScope.Set(id) }
 	onPeriodOvr := ui.UseEvent(func(e ui.Event) { periodOvr.Set(e.GetValue()) })
 	onOpen := ui.UseEvent(func() { open.Set(true) })
 
@@ -956,7 +957,7 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 		}
 		bindControl = Fragment(
 			Select(css.Class("field"), Attr("data-testid", "cp-add-component"), Attr("aria-label", uistate.T("pages.widget")), OnChange(onBind), compOpts),
-			cpAccountScopeSelect(appstate.Default, acctScope.Get(), onAcctScope),
+			cpAccountScopeSelect(appstate.Default, "cp-add-scope-account", acctScope.Get(), onAcctScope),
 			cpPeriodOverrideSelect(periodOvr.Get(), onPeriodOvr),
 		)
 	case widgetspec.TypeKPI:
@@ -970,7 +971,7 @@ func addWidgetBar(props addWidgetBarProps) ui.Node {
 		bindControl = Fragment(
 			Select(css.Class("field"), Attr("aria-label", uistate.T("pages.pickSource")),
 				OnChange(onBind), srcOpts),
-			cpAccountScopeSelect(appstate.Default, acctScope.Get(), onAcctScope),
+			cpAccountScopeSelect(appstate.Default, "cp-add-scope-account", acctScope.Get(), onAcctScope),
 		)
 	case widgetspec.TypeText:
 		bindControl = Input(css.Class("field"), Attr("aria-label", uistate.T("pages.textContent")),
@@ -1018,22 +1019,21 @@ func cloneWidgetCfg(src widgetcfg.Config) widgetcfg.Config {
 	return out
 }
 
-func cpAccountScopeSelect(app *appstate.App, selected string, onChange ui.Handler) ui.Node {
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("pages.allAccounts")}}
+// cpAccountScopeSelect picks the account a widget is scoped to, or all accounts.
+// id names the picker; the widget editor and the add-widget bar can both be open.
+func cpAccountScopeSelect(app *appstate.App, id, selected string, onChange func(id string)) ui.Node {
+	var accounts []domain.Account
 	if app != nil {
-		for _, a := range app.Accounts() {
-			if a.Archived {
-				continue
-			}
-			opts = append(opts, uiw.SelectOption{Value: a.ID, Label: a.Name})
-		}
+		accounts = app.Accounts()
 	}
-	return uiw.SelectInput(uiw.SelectInputProps{
-		TestID:          "cp-scope-account",
-		AriaLabel:       uistate.T("pages.accountScope"),
-		Selected:        selected,
-		Options:         opts,
-		OnChangeHandler: onChange,
+	return accountpicker.Picker(accountpicker.Props{
+		ID:         id,
+		Label:      uistate.T("pages.accountScope"),
+		Accounts:   accounts,
+		Selected:   selected,
+		OnChange:   onChange,
+		ClearLabel: uistate.T("pages.allAccounts"),
+		TestID:     "cp-scope-account",
 	})
 }
 

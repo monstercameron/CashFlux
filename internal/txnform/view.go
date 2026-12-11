@@ -4,7 +4,6 @@ package txnform
 import (
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/acctsort"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -24,18 +23,21 @@ type Message struct {
 	Args []any
 }
 
-// AccountView holds the options and consequences of changing the posted account.
+// AccountView holds the accounts offered and the consequences of changing the
+// posted account.
 type AccountView struct {
-	Show    bool
-	Options []Option
-	Refusal Message
-	Lines   []Message
+	Show bool
+	// Accounts are the accounts the picker offers; it groups and sorts them and
+	// hides archived ones unless selected.
+	Accounts []domain.Account
+	Refusal  Message
+	Lines    []Message
 }
 
 // AccountPreview builds the account picker and move explanation without writing.
 func AccountPreview(t domain.Transaction, selected string, accounts []domain.Account, txns []domain.Transaction) AccountView {
 	ordered := acctsort.ForPicker(accounts)
-	v := AccountView{Show: len(ordered) >= 2, Options: accountOptions(ordered, selected)}
+	v := AccountView{Show: len(ordered) >= 2, Accounts: accounts}
 	if selected == "" || selected == t.AccountID {
 		return v
 	}
@@ -57,54 +59,22 @@ func AccountPreview(t domain.Transaction, selected string, accounts []domain.Acc
 	return v
 }
 
-func accountOptions(ordered []domain.Account, selected string) []Option {
-	visible := make([]domain.Account, 0, len(ordered))
-	types := make(map[string]map[domain.AccountType]bool, len(ordered))
-	for _, a := range ordered {
-		if a.Archived && a.ID != selected {
-			continue
-		}
-		visible = append(visible, a)
-		name := strings.ToLower(strings.TrimSpace(a.Name))
-		if types[name] == nil {
-			types[name] = make(map[domain.AccountType]bool)
-		}
-		types[name][a.Type] = true
-	}
-	out := make([]Option, 0, len(visible))
-	for _, a := range visible {
-		label := a.Name
-		if len(types[strings.ToLower(strings.TrimSpace(a.Name))]) > 1 {
-			cue := strings.ReplaceAll(string(a.Type), "_", " ")
-			if cue == "" {
-				cue = "Other"
-			} else {
-				r := []rune(cue)
-				r[0] = unicode.ToUpper(r[0])
-				cue = string(r)
-			}
-			label += " · " + cue
-		}
-		out = append(out, Option{a.ID, label})
-	}
-	return out
-}
-
 // MovementView describes the classifier's pair, consequence, and debt claim.
 type MovementView struct {
 	Show, ShowSign bool
-	Options        []Option
-	Pair, Effect   Message
-	DebtAccount    string
+	// Accounts are the counterparties the picker offers: every account but the
+	// row's own.
+	Accounts     []domain.Account
+	Pair, Effect Message
+	DebtAccount  string
 }
 
 // MovementPreview uses the same classification validation as Build.
 func MovementPreview(t domain.Transaction, selected string, debtPay bool, accounts []domain.Account, txns []domain.Transaction) MovementView {
-	_, choices := AccountChoices(accounts, t)
-	v := MovementView{Show: len(choices) > 0, ShowSign: selected != ""}
-	for _, c := range choices {
-		v.Options = append(v.Options, Option{c.AccountID, c.Name})
-	}
+	far := txnclassify.CounterpartyAccounts(t, accounts)
+	// Shown only when the picker has an account to offer: archived accounts are
+	// hidden unless one is the current choice.
+	v := MovementView{Show: len(acctsort.Choices(far, selected)) > 0, ShowSign: selected != "", Accounts: far}
 	if selected != "" {
 		p := txnclassify.PreviewApply(t, selected, debtPay && IsLiability(accounts, selected), accounts, txns)
 		switch {

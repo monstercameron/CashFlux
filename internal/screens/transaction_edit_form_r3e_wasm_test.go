@@ -55,7 +55,7 @@ func TestR3EEditFormUsesSharedOrderAndKeepsBodyActions(t *testing.T) {
 		t.Fatalf("bank text must be absent without an original-descriptor field: %q", text)
 	}
 	for _, check := range []struct{ tag, id string }{
-		{"select", "txn-edit-account"}, {"select", "txn-edit-category"}, {"button", "txn-edit-direction-expense"}, {"button", "txn-edit-direction-income"},
+		{"button", "txn-edit-account"}, {"select", "txn-edit-category"}, {"button", "txn-edit-direction-expense"}, {"button", "txn-edit-direction-income"},
 		{"div", "txn-edit-splits"}, {"button", "txn-edit-delete"},
 	} {
 		if findByTestID(fixture, check.tag, check.id) == nil {

@@ -5,11 +5,11 @@
 package screens
 
 import (
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/money"
-	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -19,7 +19,7 @@ import (
 type importPlacementProps struct {
 	Accounts  []domain.Account
 	AccountID string
-	OnChange  ui.Handler
+	OnChange  func(id string)
 	Disabled  bool
 	Rows      []extract.Row
 	Summary   importdraft.Summary
@@ -32,9 +32,16 @@ func importAccountPlacement(p importPlacementProps) ui.Node {
 	return Div(css.Class(importStatementHeader), Attr("data-testid", "import-account-placement"),
 		Div(css.Class(importStack),
 			Label(For("import-review-account"), uistate.T("importux.importInto")),
-			Select(css.Class(importAccountSelect), Attr("id", "import-review-account"), Attr("aria-label", uistate.T("documents.importAccount")), Disabled(p.Disabled), OnChange(p.OnChange), uiw.FieldValue(p.AccountID),
-				If(p.AccountID == "", Option(Value(""), SelectedIf(true), Disabled(true), uistate.T("transactions.chooseAccount"))),
-				draftAccountOptions(p.Accounts, p.AccountID)),
+			accountpicker.Picker(accountpicker.Props{
+				ID:          "import-review-account",
+				Label:       uistate.T("documents.importAccount"),
+				Accounts:    p.Accounts,
+				Selected:    p.AccountID,
+				OnChange:    p.OnChange,
+				Placeholder: uistate.T("transactions.chooseAccount"),
+				Disabled:    p.Disabled,
+				Class:       string(importAccountSelect),
+			}),
 			If(p.AccountID == "" && len(p.Rows) > 0, P(css.Class("err"), Attr("data-testid", "import-choose-account-prompt"), Style(map[string]string{"margin": "0"}),
 				"Choose an account for these ", len(p.Rows), " extracted transactions before importing.")),
 			Div(css.Class(importMuted), Attr("data-testid", "import-statement-dates"),
@@ -104,6 +111,8 @@ var importStatementHeader = css.New(
 	css.Raw("display", "grid"), css.Raw("grid-template-columns", "minmax(0, 1.4fr) minmax(0, 1fr)"),
 	css.Raw("align-items", "end"), css.Raw("gap", "var(--space-5)"), css.Raw("padding", "0 0 var(--space-5)"), css.Raw("border-bottom", "var(--border-hairline)"),
 )
+
+// importAccountSelect styles the large "import into" account picker.
 var importAccountSelect = css.New(css.Raw("width", "100%"), css.Raw("min-width", "0"), css.Raw("font-family", "var(--font-serif)"),
 	css.Raw("font-size", "var(--font-size-hero)"), css.Raw("line-height", "1.25"), css.Raw("color", "var(--text)"),
 	css.Raw("background", "var(--bg-elev)"), css.Raw("border", "var(--border-hairline)"), css.Raw("border-radius", "var(--radius-lg)"), css.Raw("padding", "var(--space-2)"))

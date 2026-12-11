@@ -15,37 +15,6 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-func TestV5FORMAccountPickerDisambiguatesDuplicateNamesAndKeepsPickerOrder(t *testing.T) {
-	accounts := []domain.Account{
-		{ID: "checking", Name: "Everyday", Type: domain.TypeChecking},
-		{ID: "card", Name: "Everyday", Type: domain.TypeCreditCard},
-		{ID: "savings", Name: "Reserve", Type: domain.TypeSavings},
-	}
-	options := TxnFormAccountOptions(accounts, "")
-	if len(options) != len(accounts) {
-		t.Fatalf("got %d account options, want %d", len(options), len(accounts))
-	}
-	if options[0].Value != "card" || options[0].Label != "Everyday · Credit card" {
-		t.Errorf("first picker option = %#v, want credit card first with a type cue", options[0])
-	}
-	if options[1].Value != "checking" || options[1].Label != "Everyday · Checking" {
-		t.Errorf("second picker option = %#v, want checking second with a type cue", options[1])
-	}
-	if options[2].Value != "savings" || options[2].Label != "Reserve" {
-		t.Errorf("unique-name option = %#v, want its concise account name", options[2])
-	}
-}
-
-func TestV5FORMAccountPickerCanRetainArchivedOriginalDuringMove(t *testing.T) {
-	options := TxnFormAccountOptions([]domain.Account{
-		{ID: "old", Name: "Old bank", Type: domain.TypeChecking, Archived: true},
-		{ID: "new", Name: "New bank", Type: domain.TypeChecking},
-	}, "new", "old")
-	if len(options) != 2 || options[0].Value != "new" || options[1].Value != "old" {
-		t.Fatalf("options after selecting a new account = %#v, want new and retained original archived account", options)
-	}
-}
-
 func TestSplitNewCategoryDismissalRestoresSelectionAndCanReopenSplit(t *testing.T) {
 	app, err := appstate.New(&bytes.Buffer{}, false)
 	if err != nil {

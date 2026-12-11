@@ -7,6 +7,8 @@ package screens
 import (
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
+	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -80,7 +82,6 @@ func StandingPanel(props standingPanelProps) ui.Node {
 	}))
 
 	protectSel := ui.UseState("")
-	onProtectSel := ui.UseEvent(func(v string) { protectSel.Set(v) })
 	addProtect := ui.UseEvent(Prevent(func() {
 		id := strings.TrimSpace(protectSel.Get())
 		if id == "" {
@@ -100,18 +101,8 @@ func StandingPanel(props standingPanelProps) ui.Node {
 	}
 
 	accounts := props.App.Accounts()
-	opts := []any{
-		css.Class("field"), Attr("data-testid", "standing-protect-select"),
-		Attr("aria-label", uistate.T("standing.protectAria")),
-		OnChange(onProtectSel),
-		Option(Value(""), SelectedIf(protectSel.Get() == ""), uistate.T("standing.protectPick")),
-	}
-	for _, a := range accounts {
-		if a.Archived || a.Class == domain.ClassLiability || !book.MayProposeDrawingFrom(a.ID) {
-			continue // liabilities are not drawn FROM, and one already protected is not a choice
-		}
-		opts = append(opts, Option(Value(a.ID), SelectedIf(protectSel.Get() == a.ID), a.Name))
-	}
+	// Liabilities are not drawn FROM, and one already protected is not a choice.
+	protectable := accountselect.ProtectableAccounts(accounts, book.MayProposeDrawingFrom)
 
 	rows := make([]ui.Node, 0, book.Len())
 	for _, i := range book.Instructions {
@@ -134,7 +125,11 @@ func StandingPanel(props standingPanelProps) ui.Node {
 				OnClick(saveFloor), uistate.T("action.save")),
 		),
 		Div(css.Class("form-grid"),
-			Select(opts...),
+			accountpicker.Picker(accountpicker.Props{
+				ID: "standing-protect", Label: uistate.T("standing.protectAria"),
+				Accounts: protectable, Selected: protectSel.Get(), OnChange: func(id string) { protectSel.Set(id) },
+				ClearLabel: uistate.T("standing.protectPick"), TestID: "standing-protect-select",
+			}),
 			Button(css.Class("btn"), Type("button"), Attr("data-testid", "standing-protect-add"),
 				OnClick(addProtect), uistate.T("standing.protectAdd")),
 		),

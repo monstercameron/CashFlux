@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	sh "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -87,7 +88,10 @@ func TestTCW4EditTypingReusesPreviews(t *testing.T) {
 	t.Cleanup(func() { txnPerfObserve = previous })
 	f := render.New(t)
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(TransactionEditForm, TransactionEditFormProps{App: app, TxnID: row.ID}))
+	// Body hosts the account pickers' portalled lists; the category picker keeps
+	// its own fixture target.
+	pickerFixtureTarget(t, f)
+	f.Render(sh.Body(ui.CreateElement(TransactionEditForm, TransactionEditFormProps{App: app, TxnID: row.ID})))
 	f.Stabilize()
 	for _, id := range []string{"txn-edit-payee", "txn-edit-description", "txn-edit-tags", "txn-edit-note"} {
 		for _, text := range []string{"a", "ab", "abc"} {
@@ -112,12 +116,12 @@ func TestTCW4EditTypingReusesPreviews(t *testing.T) {
 	if counts["edit-category-suggestion"] != 2 || counts["edit-account-preview"] != 1 || counts["edit-movement-preview"] != 1 {
 		t.Fatalf("amount invalidation = %v", counts)
 	}
-	findByTestID(f, "select", "txn-edit-account").Change("acct-2")
+	chooseTxnPickerOption(t, f, "txn-edit-account", "Savings")
 	f.Stabilize()
 	if counts["edit-account-preview"] != 2 {
 		t.Fatalf("account selection did not refresh preview: %v", counts)
 	}
-	findByTestID(f, "select", "txn-edit-classify").Change("acct-2")
+	chooseTxnPickerOption(t, f, "txn-edit-classify", "Savings")
 	f.Stabilize()
 	if counts["edit-movement-preview"] != 2 {
 		t.Fatalf("movement selection did not refresh preview: %v", counts)

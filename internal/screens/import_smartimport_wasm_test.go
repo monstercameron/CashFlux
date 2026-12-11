@@ -13,8 +13,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
+	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
 func TestSmartImportServerStatementReachesReview(t *testing.T) {
@@ -59,7 +61,7 @@ func TestSmartImportServerStatementReachesReview(t *testing.T) {
 	if len(current().model.Rows) != 3 || findByTestID(f, "div", "draft-review-page") == nil {
 		t.Fatalf("server statement has no review: %s", f.Text())
 	}
-	smartImportAccountPicker(t, f).Change("acct-2")
+	smartImportPickAccount(t, f, current, "acct-2")
 	f.Stabilize()
 	if current().importAcct.Get() != "acct-2" {
 		t.Fatal("account placement did not change")
@@ -257,8 +259,7 @@ func TestSmartImportReviewAndAccountPlacement(t *testing.T) {
 					t.Fatal("receipt split mode could not be selected")
 				}
 			}
-			picker := smartImportAccountPicker(t, f)
-			picker.Change("acct-2")
+			smartImportPickAccount(t, f, current, "acct-2")
 			f.Stabilize()
 			if current().importAcct.Get() != "acct-2" {
 				t.Fatal("account picker did not change")
@@ -299,13 +300,41 @@ func smartImportCommitAndCheck(t *testing.T, f *render.Fixture, current func() *
 	}
 }
 
-func smartImportAccountPicker(t *testing.T, f *render.Fixture) *render.QueryNode {
+// smartImportPickAccount chooses the review's import account. The picker's
+// list is portalled to <body>, outside the fixture, so the test checks the
+// labelled, enabled trigger and then commits the choice through the picker's
+// OnChange path.
+func smartImportPickAccount(t *testing.T, f *render.Fixture, current func() *documentsController, id string) {
 	t.Helper()
-	for _, picker := range f.AllByTag("select") {
-		if picker.Attr("aria-label") == uistate.T("documents.importAccount") {
-			return picker
+	trigger := f.ByID("import-review-account")
+	if !trigger.Exists() || trigger.Attr("aria-label") != uistate.T("documents.importAccount") {
+		t.Fatal("review account picker is missing")
+	}
+	if isDisabled(trigger) {
+		t.Fatal("review account picker is disabled")
+	}
+	current().pickImportAccount(id)
+}
+
+func TestImportAccountPlacementPickerStaysLabelledAndLocksWhileBusy(t *testing.T) {
+	f := render.New(t)
+	defer f.Cleanup()
+	accounts := []domain.Account{{ID: "a1", Name: "Checking", Type: domain.TypeChecking}}
+	f.Render(ui.CreateElement(importAccountPlacement, importPlacementProps{Accounts: accounts, AccountID: "a1", OnChange: func(string) {}, Disabled: true}))
+	trigger := f.ByID("import-review-account")
+	if !trigger.Exists() || trigger.Text() != "Checking" {
+		t.Fatalf("placement picker trigger = %q, want the chosen account", trigger.Text())
+	}
+	if !isDisabled(trigger) {
+		t.Fatal("placement picker must be disabled while an import is busy")
+	}
+	labelled := false
+	for _, label := range f.AllByTag("label") {
+		if label.Attr("for") == "import-review-account" {
+			labelled = true
 		}
 	}
-	t.Fatal("review account picker is missing")
-	return nil
+	if !labelled {
+		t.Fatal("placement picker lost its visible label")
+	}
 }

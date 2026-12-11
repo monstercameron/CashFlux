@@ -47,28 +47,45 @@ type TransferCandidate struct {
 	LiabilityPayment bool
 }
 
-// TransferCandidates lists the accounts a transfer can start from and land in.
+// TransferCandidates lists the accounts a transfer can start from and land in,
+// labelled for a plain list: see TransferAccounts for the rules and WithCurrency
+// for the label.
+func TransferCandidates(accounts []domain.Account, fromID, toID string) (from, to []TransferCandidate) {
+	fromAccts, toAccts := TransferAccounts(accounts, fromID, toID)
+	for _, a := range fromAccts {
+		from = append(from, TransferCandidate{ID: a.ID, Label: WithCurrency(a, a.Name)})
+	}
+	for _, a := range toAccts {
+		to = append(to, TransferCandidate{ID: a.ID, Label: WithCurrency(a, a.Name), LiabilityPayment: a.Class == domain.ClassLiability})
+	}
+	return from, to
+}
+
+// TransferAccounts lists the accounts a transfer can start from and land in.
 // Money moves from liquid cash only, so a retirement account or a condo cannot be
 // a source. It lands anywhere except a valuation-only holding (property or
 // vehicle). Archived accounts are never offered, and each side excludes the
 // account picked on the other. Both lists are sorted for picking.
-func TransferCandidates(accounts []domain.Account, fromID, toID string) (from, to []TransferCandidate) {
+func TransferAccounts(accounts []domain.Account, fromID, toID string) (from, to []domain.Account) {
 	for _, a := range acctsort.ForPicker(accounts) {
-		if a.Archived {
-			continue
-		}
-		label := a.Name
-		if a.Currency != "" && !strings.Contains(strings.ToUpper(a.Name), "("+strings.ToUpper(a.Currency)+")") {
-			label += " (" + a.Currency + ")"
-		}
 		if a.ID != toID && canTransferFrom(a) {
-			from = append(from, TransferCandidate{ID: a.ID, Label: label})
+			from = append(from, a)
 		}
 		if a.ID != fromID && canTransferTo(a) {
-			to = append(to, TransferCandidate{ID: a.ID, Label: label, LiabilityPayment: a.Class == domain.ClassLiability})
+			to = append(to, a)
 		}
 	}
 	return from, to
+}
+
+// WithCurrency appends the account's currency code to label, as in
+// "Savings (USD)", unless the account has no currency or its name already
+// carries the code.
+func WithCurrency(a domain.Account, label string) string {
+	if a.Currency == "" || strings.Contains(strings.ToUpper(a.Name), "("+strings.ToUpper(a.Currency)+")") {
+		return label
+	}
+	return label + " (" + a.Currency + ")"
 }
 
 // canTransferFrom reports whether money can leave the account: it is active and

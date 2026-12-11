@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -1163,11 +1164,12 @@ type transferProps struct {
 
 // transferForm is the transfer-between-accounts editor. It shares the eligibility
 // rule and the cross-currency note with the page-level form via
-// acctTransferOptions / acctTransferFXNote, so both entry points behave identically.
+// accountselect.TransferAccounts / acctTransferLabel / acctTransferFXNote, so both
+// entry points behave identically.
 func transferForm(p transferProps) ui.Node {
 	a := p.Account
 	fromID, toID := p.From.Get(), p.To.Get()
-	fromOpts, toOpts := acctTransferOptions(p.Accounts, fromID, toID)
+	fromAccts, toAccts := accountselect.TransferAccounts(p.Accounts, fromID, toID)
 	sameAcct := fromID != "" && toID != "" && fromID == toID
 	// Same enable rule as the page form: no posting without a valid positive amount.
 	submitDisabled := sameAcct || fromID == "" || toID == "" || !acctTransferAmountOK(p.App, fromID, p.Amount.Get())
@@ -1182,11 +1184,15 @@ func transferForm(p transferProps) ui.Node {
 		AriaLabel(uistate.T("accounts.transferFormLabel")), OnSubmit(p.OnSubmit),
 		Div(css.Class("modal-scroll"),
 			labeledField(uistate.T("accounts.transferFromLabel"),
-				uiw.SelectInput(uiw.SelectInputProps{Options: fromOpts, Selected: fromID, OnChange: func(v string) { p.From.Set(v) },
-					AriaLabel: uistate.T("accounts.transferFromLabel"), TestID: "acct-xfer-from-select"})),
+				accountpicker.Picker(accountpicker.Props{ID: "acct-xfer-from-" + a.ID, Label: uistate.T("accounts.transferFromLabel"),
+					Accounts: fromAccts, Selected: fromID, OnChange: func(id string) { p.From.Set(id) },
+					ClearLabel: uistate.T("accounts.transferFromPlaceholder"), LabelFor: acctTransferLabel,
+					TestID: "acct-xfer-from-select"})),
 			labeledField(uistate.T("accounts.transferToLabel"),
-				uiw.SelectInput(uiw.SelectInputProps{Options: toOpts, Selected: toID, OnChange: func(v string) { p.To.Set(v) },
-					AriaLabel: uistate.T("accounts.transferToLabel"), TestID: "acct-xfer-to-select"})),
+				accountpicker.Picker(accountpicker.Props{ID: "acct-xfer-to-" + a.ID, Label: uistate.T("accounts.transferToLabel"),
+					Accounts: toAccts, Selected: toID, OnChange: func(id string) { p.To.Set(id) },
+					ClearLabel: uistate.T("accounts.transferToPlaceholder"), LabelFor: acctTransferLabel,
+					TestID: "acct-xfer-to-select"})),
 			If(sameAcct, P(css.Class("err"), Role("alert"), uistate.T("accounts.transferSameAccountErr"))),
 			labeledField(uistate.T("accounts.transferAmount"),
 				Input(css.Class("field"), Attr("id", "acct-xfer-amt-"+a.ID), Attr("autofocus", ""),

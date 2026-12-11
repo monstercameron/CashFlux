@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/catsuggest"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -991,10 +992,6 @@ func txnEditAccountView(props txnEditAccountProps) ui.Node {
 	if !view.Show {
 		return Fragment()
 	}
-	opts := make([]uiw.SelectOption, 0, len(view.Options))
-	for _, o := range view.Options {
-		opts = append(opts, uiw.SelectOption{Value: o.Value, Label: o.Label})
-	}
 	note := Fragment()
 	if view.Refusal.Key != "" {
 		note = P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-edit-account-note"), Attr("role", "status"), txnEditMessage(view.Refusal))
@@ -1008,12 +1005,13 @@ func txnEditAccountView(props txnEditAccountProps) ui.Node {
 
 	return Div(css.Class("txn-account-field", tw.FlexCol, tw.Gap1), Attr("data-testid", "txn-edit-account-field"),
 		uiw.FormField(uistate.T("quickAdd.account"),
-			uiw.SelectInput(uiw.SelectInputProps{
-				Options:   opts,
-				Selected:  selected,
-				AriaLabel: uistate.T("quickAdd.account"),
-				OnChange:  onSelect,
-				TestID:    "txn-edit-account",
+			accountpicker.Picker(accountpicker.Props{
+				ID:       "txn-edit-account",
+				Label:    uistate.T("quickAdd.account"),
+				Accounts: view.Accounts,
+				Selected: selected,
+				OnChange: onSelect,
+				TestID:   "txn-edit-account",
 			})),
 		note,
 	)
@@ -1049,10 +1047,6 @@ func txnEditMovementView(props txnEditMovementViewProps) ui.Node {
 	if !view.Show {
 		return Fragment()
 	}
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("transactions.classifyNone")}}
-	for _, o := range view.Options {
-		opts = append(opts, uiw.SelectOption{Value: o.Value, Label: o.Label})
-	}
 	pairNote := Fragment()
 	if view.Pair.Key != "" {
 		pairNote = P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-edit-classify-pair"), Attr("role", "status"), txnEditMessage(view.Pair))
@@ -1078,12 +1072,14 @@ func txnEditMovementView(props txnEditMovementViewProps) ui.Node {
 			uistate.T("transactions.classifyGroup")),
 		Span(css.Class("muted", tw.FontXS), uistate.T("transactions.classifyGroupHint")),
 		uiw.FormField(uistate.T("transactions.classifyLabel"),
-			uiw.SelectInput(uiw.SelectInputProps{
-				Options:   opts,
-				Selected:  selected,
-				AriaLabel: uistate.T("transactions.classifyLabel"),
-				OnChange:  onSelect,
-				TestID:    "txn-edit-classify",
+			accountpicker.Picker(accountpicker.Props{
+				ID:         "txn-edit-classify",
+				Label:      uistate.T("transactions.classifyLabel"),
+				Accounts:   view.Accounts,
+				Selected:   selected,
+				OnChange:   onSelect,
+				ClearLabel: uistate.T("transactions.classifyNone"),
+				TestID:     "txn-edit-classify",
 			})),
 		effect,
 		pairNote,

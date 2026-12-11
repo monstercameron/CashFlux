@@ -120,7 +120,6 @@ type documentsController struct {
 	cancelCSVPreflight            ui.Handler
 	buildCSVPreflight             func([]byte)
 	chooseCsvFile                 ui.Handler
-	onAcct                        ui.Handler
 	onReceiptTotal                ui.Handler
 	onReceiptMerchant             ui.Handler
 	importCSV                     ui.Handler
@@ -456,16 +455,20 @@ func (c *documentsController) useChooseCsvFile() {
 	})
 }
 
+// pickImportAccount makes id the account the import lands in. A change while an
+// import is running is ignored; otherwise it cancels any reading in flight and
+// drops a staged CSV preview made for the previous account.
+func (c *documentsController) pickImportAccount(id string) {
+	if c.busy() {
+		return
+	}
+	c.cancelAI()
+	c.model.Cancel()
+	c.importAcct.Set(id)
+	c.invalidateCSV()
+}
+
 func (c *documentsController) useOnAcct() {
-	c.onAcct = ui.UseEvent(func(e ui.Event) {
-		if c.busy() {
-			return
-		}
-		c.cancelAI()
-		c.model.Cancel()
-		c.importAcct.Set(e.GetValue())
-		c.invalidateCSV()
-	})
 	c.onReceiptTotal = ui.UseEvent(func(v string) {
 		if !c.busy() {
 			c.receiptTotal.Set(v)

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountselect"
-	"github.com/monstercameron/CashFlux/internal/acctsort"
 	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -50,7 +49,7 @@ type QuickView struct {
 	TemplatePayee, TemplateNote                    string
 	ShowMembers, ShowTemplates                     bool
 	AccountID, Date, Currency                      string
-	Accounts, Categories, Members                  []Option
+	Categories, Members                            []Option
 	CategoryKind                                   domain.CategoryKind
 	Owners                                         []string
 	Colors                                         map[string]string
@@ -301,7 +300,6 @@ func QuickPreview(d QuickDraft, s QuickSource, attempted bool) QuickView {
 	if v.Date == "" {
 		v.Date = dateutil.FormatDate(s.Now)
 	}
-	v.Accounts = accountOptions(acctsort.ForPicker(s.Accounts), v.AccountID)
 	direction := "out"
 	if d.Direction == "Income" {
 		direction = "in"
