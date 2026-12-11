@@ -564,9 +564,12 @@ test.describe("C565 — a payment-link dialog cannot save a no-op", () => {
   test("choosing a real target enables Save", async ({ app }) => {
     await nav(app, "/transactions");
     await openPaymentLink(app);
+    // The bill picker is a button opening a list portalled to <body>; option 0
+    // is "Not a bill payment", so option 1 is the first real target.
     const picker = app.getByTestId("txnlink-bill-select");
     await expect(picker).toBeVisible();
-    await picker.selectOption({ index: 1 });
+    await picker.click();
+    await app.locator("[id^=txnlink-bill-select-option-]").nth(1).click();
     await expect(app.getByTestId("txnlink-save")).toBeEnabled();
     await expect(app.getByTestId("txnlink-preview")).toBeVisible();
   });

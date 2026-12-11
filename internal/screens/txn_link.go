@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
@@ -51,7 +52,7 @@ func TxnLinkBody(_ struct{}) ui.Node {
 		})
 	} else {
 		picker = ui.CreateElement(txnLinkBillPicker, txnLinkBillPickerProps{
-			Options: model.Bills, Selected: pending.BillAccountID, AutoLink: pending.AutoLink,
+			Accounts: model.Bills, Selected: pending.BillAccountID, AutoLink: pending.AutoLink,
 			ShowAutoLink: decision.HasBill,
 			Merchant:     txnlink.Merchant(model.Transaction, uistate.T("transactions.uncategorized")),
 			Change: func(v string) {
@@ -165,7 +166,7 @@ func txnLinkSubscriptionPicker(p txnLinkSubscriptionPickerProps) ui.Node {
 }
 
 type txnLinkBillPickerProps struct {
-	Options            []txnlink.Option
+	Accounts           []domain.Account
 	Selected, Merchant string
 	AutoLink           bool
 	ShowAutoLink       bool
@@ -176,14 +177,15 @@ type txnLinkBillPickerProps struct {
 func txnLinkBillPicker(p txnLinkBillPickerProps) ui.Node {
 	// Register the checkbox hook before any empty-state or selection branch.
 	autoLinkChange := OnChange(ui.UseEvent(p.ToggleAutoLink))
-	if len(p.Options) == 0 {
+	if len(p.Accounts) == 0 {
 		return P(css.Class("muted"), Attr("data-testid", "txnlink-no-debts"), uistate.T("txnlink.noDebts"))
 	}
 	return Div(css.Class(tw.FlexCol, tw.Gap15),
 		Label(css.Class(tw.FontSM, tw.TextDim), uistate.T("txnlink.billLabel")),
-		uiw.SelectInput(uiw.SelectInputProps{
-			Options: txnLinkOptions(p.Options, "txnlink.noneBill"), Selected: p.Selected, OnChange: p.Change,
-			AriaLabel: uistate.T("txnlink.billLabel"), TestID: "txnlink-bill-select",
+		accountpicker.Picker(accountpicker.Props{
+			ID: "txnlink-bill-select", Label: uistate.T("txnlink.billLabel"), Accounts: p.Accounts,
+			Selected: p.Selected, OnChange: p.Change, ClearLabel: uistate.T("txnlink.noneBill"),
+			TestID: "txnlink-bill-select",
 		}),
 		P(css.Class("muted", tw.FontSM, "txn-hint-flush"), uistate.T("txnlink.billHint")),
 		If(p.ShowAutoLink, Label(css.Class("acct-liab-toggle", tw.Flex, tw.ItemsCenter, tw.Gap2),
