@@ -80,3 +80,11 @@ func TestSweepPairAccounts(t *testing.T) {
 		}
 	}
 }
+
+func TestProtectableAccounts(t *testing.T) {
+	protected := map[string]bool{"sav": true}
+	got := ProtectableAccounts(transferAccounts(), func(id string) bool { return !protected[id] })
+	if want := []string{"chk", "k401", "home", "car", "travel"}; !reflect.DeepEqual(accountIDs(got), want) {
+		t.Fatalf("ProtectableAccounts = %v, want %v", accountIDs(got), want)
+	}
+}

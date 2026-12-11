@@ -63,3 +63,17 @@ func SweepPairAccounts(from, to []domain.Account, srcID, dstID string) (fromOut,
 	}
 	return fromOut, toOut
 }
+
+// ProtectableAccounts lists the accounts a "never draw from" instruction can
+// still protect: active assets that mayDrawFrom says are not protected yet.
+// Liabilities are never drawn from, so they are not offered.
+func ProtectableAccounts(accounts []domain.Account, mayDrawFrom func(id string) bool) []domain.Account {
+	var out []domain.Account
+	for _, a := range accounts {
+		if a.Archived || a.Class == domain.ClassLiability || !mayDrawFrom(a.ID) {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
