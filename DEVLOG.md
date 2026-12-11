@@ -1,3 +1,5 @@
+Step 2: `ui.Picker` learned group headings. Each run of options sharing a `Group` is wrapped in a `role="group"` labelled by its heading. Option indexes and ids stay global, so `aria-activedescendant` and arrow-key navigation did not change. The account selects being replaced also need three things the picker lacked: a "no account" / "all accounts" choice, a disabled state, and `aria-describedby`. The first cannot be an option with an empty value, because `FilterPickerOptions` treats that as a placeholder. It is a private sentinel value that `PickerCommitValue` maps back to "".
+
 ## 2026-12-11 — Grouped, searchable account pickers
 
 The owner asked for every account selector to be searchable, A to Z, and grouped by kind: everyday bank accounts first, then cards, then loans. Today every account selector is a native `<select>`. About 30 of them list accounts in creation order; only the transaction forms sort A to Z.

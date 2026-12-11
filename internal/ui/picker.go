@@ -19,11 +19,12 @@ import (
 )
 
 var (
-	pickerTriggerStyles = css.New(tw.InlineFlex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.Px3, tw.Py2, tw.Rounded, tw.BgBase, tw.TextFg, css.Raw("box-sizing", "border-box"), css.Raw("border", "var(--border-hairline)"))
-	pickerSearchStyles  = css.New(tw.WFull, tw.Px3, tw.Py2, tw.Rounded)
-	pickerListStyles    = css.New(tw.MaxH55vh, tw.OverflowYAuto, tw.Py1)
-	pickerOptionStyles  = css.New(tw.Flex, tw.WFull, tw.ItemsCenter, tw.Gap2, tw.Rounded, tw.Px2, tw.Py1, tw.TextLeft)
-	secondaryTextStyles = css.New(tw.TextDim, css.FontSize(css.Length("var(--font-size-xs)")))
+	pickerTriggerStyles    = css.New(tw.InlineFlex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap2, tw.Px3, tw.Py2, tw.Rounded, tw.BgBase, tw.TextFg, css.Raw("box-sizing", "border-box"), css.Raw("border", "var(--border-hairline)"))
+	pickerSearchStyles     = css.New(tw.WFull, tw.Px3, tw.Py2, tw.Rounded)
+	pickerListStyles       = css.New(tw.MaxH55vh, tw.OverflowYAuto, tw.Py1)
+	pickerOptionStyles     = css.New(tw.Flex, tw.WFull, tw.ItemsCenter, tw.Gap2, tw.Rounded, tw.Px2, tw.Py1, tw.TextLeft)
+	pickerGroupLabelStyles = css.New(tw.Px2, tw.Pt2, tw.Pb1, tw.TextDim, tw.FontSemibold, css.FontSize(css.Length("var(--font-size-xs)")))
+	secondaryTextStyles    = css.New(tw.TextDim, css.FontSize(css.Length("var(--font-size-xs)")))
 )
 
 // maxPopoverHeight is the tallest a picker panel may grow, in pixels. Longer content scrolls
@@ -183,6 +184,14 @@ type PickerProps struct {
 	OnCreate func(query string)
 	// TestID is the data-testid of the trigger. Empty adds none.
 	TestID string
+	// ClearLabel, when set, leads the list with a choice that commits an empty
+	// value, such as "All accounts" or "No account".
+	ClearLabel string
+	// Disabled greys out the trigger and keeps the picker closed.
+	Disabled bool
+	// DescribedBy is the id of an element describing the trigger, such as a hint
+	// or an error. Empty adds none.
+	DescribedBy string
 }
 
 // Picker renders a button that opens a listbox in a portal. Enter, Space or ArrowDown on the
@@ -201,6 +210,7 @@ type pickerComponentProps struct {
 
 func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	props := componentProps.Props
+	props.Options = WithClearOption(props.Options, props.ClearLabel)
 	open := uic.UseState(false)
 	query := uic.UseState("")
 	active := uic.UseState(-1)
@@ -219,6 +229,9 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	}
 
 	openPicker := func() {
+		if props.Disabled {
+			return
+		}
 		query.Set("")
 		active.Set(PickerActiveIndex(FilterPickerOptions(props.Options, "")))
 		open.Set(true)
@@ -231,7 +244,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	// chooseOption commits a value, closes the picker and returns focus to the trigger.
 	chooseOption := func(value string) {
 		if props.OnCommit != nil {
-			props.OnCommit(value)
+			props.OnCommit(PickerCommitValue(value))
 		}
 		open.Set(false)
 		focusPickerID(props.ID)
@@ -242,7 +255,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 			event.PreventDefault()
 			openPicker()
 		}
-		if props.Searchable && len(event.GetKey()) == 1 && event.GetKey() != " " {
+		if props.Searchable && !props.Disabled && len(event.GetKey()) == 1 && event.GetKey() != " " {
 			query.Set(event.GetKey())
 			active.Set(PickerActiveIndex(FilterPickerOptions(props.Options, event.GetKey())))
 			open.Set(true)
@@ -301,17 +314,34 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	if props.TestID != "" {
 		triggerArgs = append(triggerArgs, Attr("data-testid", props.TestID))
 	}
+	if props.DescribedBy != "" {
+		triggerArgs = append(triggerArgs, Attr("aria-describedby", props.DescribedBy))
+	}
+	if props.Disabled {
+		triggerArgs = append(triggerArgs, Disabled(true))
+	}
 	trigger := Button(append(triggerArgs, triggerLabel)...)
 	positionRules := pickerPopoverRules(position.Get())
 	panelClass := "cf-picker-popover " + string(css.New(positionRules...))
 	var panel uic.Node = Fragment()
 	if open.Get() {
 		listArgs := []any{Attr("id", listID), Attr("role", "listbox"), Attr("tabindex", "0"), Attr("aria-label", props.Label), Attr("aria-activedescendant", activeID), css.Class("cf-picker-list", pickerListStyles), onKeyOption}
-		for index, option := range filtered {
-			listArgs = append(listArgs, uic.CreateElement(pickerOptionRow, pickerOptionRowProps{
-				ID: PickerOptionID(props.ID, index), Option: option, Active: index == activeIndex, Depth: option.Depth,
-				OnChoose: chooseOption,
-			}))
+		for sectionIndex, section := range PickerSections(filtered) {
+			rows := make([]any, 0, section.End-section.Start+1)
+			for index := section.Start; index < section.End; index++ {
+				option := filtered[index]
+				rows = append(rows, uic.CreateElement(pickerOptionRow, pickerOptionRowProps{
+					ID: PickerOptionID(props.ID, index), Option: option, Active: index == activeIndex, Depth: option.Depth,
+					OnChoose: chooseOption,
+				}))
+			}
+			if section.Group == "" {
+				listArgs = append(listArgs, rows...)
+				continue
+			}
+			headingID := props.ID + "-group-" + strconv.Itoa(sectionIndex)
+			heading := Div(css.Class("cf-picker-group-label", pickerGroupLabelStyles), Attr("id", headingID), Attr("role", "presentation"), section.Group)
+			listArgs = append(listArgs, Div(append([]any{css.Class("cf-picker-group"), Attr("role", "group"), Attr("aria-labelledby", headingID), heading}, rows...)...))
 		}
 		var search uic.Node = Fragment()
 		if props.Searchable {
