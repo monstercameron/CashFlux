@@ -225,8 +225,11 @@ func TaskEditForm(props TaskEditFormProps) ui.Node {
 
 	curType := domain.RelatedType(linkTypeS.Get())
 	var entitySelect ui.Node = Fragment()
-	if curType != domain.RelatedNone && curType != "" {
-		entityOpts := buildEntitySelectOptions(curType, linkIDS.Get(), app.Accounts(), app.Budgets(), app.Goals(), app.Transactions())
+	switch {
+	case curType == domain.RelatedAccount:
+		entitySelect = taskAccountLinkPicker("task-edit-link-account-"+t.ID, app.Accounts(), linkIDS.Get(), func(id string) { linkIDS.Set(id) })
+	case curType != domain.RelatedNone && curType != "":
+		entityOpts := buildEntitySelectOptions(curType, linkIDS.Get(), app.Budgets(), app.Goals(), app.Transactions())
 		entitySelect = uiw.SelectInput(uiw.SelectInputProps{
 			Options: entityOpts, Selected: linkIDS.Get(),
 			OnChange: func(v string) { linkIDS.Set(v) }, AriaLabel: uistate.T("todo.linkEntity"),

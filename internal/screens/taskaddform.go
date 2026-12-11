@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -58,22 +59,17 @@ func linkTypeSelectOptions(selected string) []uiw.SelectOption {
 	}
 }
 
-// buildEntitySelectOptions mirrors buildEntityOptions but returns []uiw.SelectOption
-// for use with uiw.SelectInput.
+// buildEntitySelectOptions lists the budgets, goals or transactions a task can
+// link to, for use with uiw.SelectInput. Accounts use [taskAccountLinkPicker].
 func buildEntitySelectOptions(
 	rt domain.RelatedType,
 	selectedID string,
-	accounts []domain.Account,
 	budgets []domain.Budget,
 	goals []domain.Goal,
 	txns []domain.Transaction,
 ) []uiw.SelectOption {
 	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("todo.linkEntity")}}
 	switch rt {
-	case domain.RelatedAccount:
-		for _, a := range accounts {
-			opts = append(opts, uiw.SelectOption{Value: a.ID, Label: a.Name})
-		}
 	case domain.RelatedBudget:
 		for _, b := range budgets {
 			opts = append(opts, uiw.SelectOption{Value: b.ID, Label: b.Name})
@@ -92,6 +88,18 @@ func buildEntitySelectOptions(
 		}
 	}
 	return opts
+}
+
+// taskAccountLinkPicker picks the account a task links to.
+func taskAccountLinkPicker(id string, accounts []domain.Account, selected string, onChange func(id string)) ui.Node {
+	return accountpicker.Picker(accountpicker.Props{
+		ID:          id,
+		Label:       uistate.T("todo.linkAccount"),
+		Accounts:    accounts,
+		Selected:    selected,
+		OnChange:    onChange,
+		Placeholder: uistate.T("todo.linkEntity"),
+	})
 }
 
 // TaskAddFormProps configures the TaskAddForm component.
@@ -251,8 +259,11 @@ func taskAddForm(props TaskAddFormProps) ui.Node {
 
 	curAddType := domain.RelatedType(addLinkType.Get())
 	var addEntitySelect ui.Node = Fragment()
-	if curAddType != domain.RelatedNone && curAddType != "" {
-		entityOpts := buildEntitySelectOptions(curAddType, addLinkID.Get(), accounts, budgets, goals, txns)
+	switch {
+	case curAddType == domain.RelatedAccount:
+		addEntitySelect = taskAccountLinkPicker("task-add-link-account", accounts, addLinkID.Get(), func(id string) { addLinkID.Set(id) })
+	case curAddType != domain.RelatedNone && curAddType != "":
+		entityOpts := buildEntitySelectOptions(curAddType, addLinkID.Get(), budgets, goals, txns)
 		addEntitySelect = uiw.SelectInput(uiw.SelectInputProps{
 			Options: entityOpts, Selected: addLinkID.Get(),
 			OnChange: func(v string) { addLinkID.Set(v) }, AriaLabel: uistate.T("todo.linkEntity"),
