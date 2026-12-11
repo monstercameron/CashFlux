@@ -91,8 +91,8 @@ func TestWorkflowComposerScheduledTransferUsesPreparedScheduleAndDedupe(t *testi
 	if amount == nil {
 		t.Fatal("scheduled transfer amount is missing")
 	}
-	acctPickerChoose(t, f, "wf-draft-transfer-from", "Checking (checking)")
-	acctPickerChoose(t, f, "wf-draft-transfer-to", "Savings (savings)")
+	acctPickerChoose(t, f, "wf-draft-transfer-from", "Checking")
+	acctPickerChoose(t, f, "wf-draft-transfer-to", "Savings")
 	amount = workflowHostTestID(f, "input", "wf-draft-transfer-amount")
 	amount.Input("25.00")
 	save := workflowHostButton(f, "Save workflow")
@@ -139,8 +139,8 @@ func TestWorkflowComposerSameAccountTransferKeepsNeedsValueMessage(t *testing.T)
 	if amount == nil {
 		t.Fatal("transfer draft amount is missing")
 	}
-	acctPickerChoose(t, f, "wf-draft-transfer-from", "Checking (checking)")
-	acctPickerChoose(t, f, "wf-draft-transfer-to", "Checking (checking)")
+	acctPickerChoose(t, f, "wf-draft-transfer-from", "Checking")
+	acctPickerChoose(t, f, "wf-draft-transfer-to", "Checking")
 	amount = workflowHostTestID(f, "input", "wf-draft-transfer-amount")
 	amount.Input("25.00")
 	add := workflowHostButton(f, "Add action")

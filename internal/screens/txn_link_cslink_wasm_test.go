@@ -369,9 +369,6 @@ func TestCSLINKDialogNoopCancelAndDisappearance(t *testing.T) {
 func csLinkNoHookErrors(t *testing.T, f *render.Fixture) {
 	t.Helper()
 	for _, d := range f.BuildDiagnostics() {
-		if sharedPickerHookOrder(d) {
-			continue
-		}
 		message := strings.ToLower(d.Message)
 		if strings.Contains(message, "panic") || strings.Contains(message, "hook") {
 			t.Fatalf("component diagnostic: %#v", d)
@@ -430,15 +427,4 @@ func TestCSLINKSaveClearsLinksAndDeduplicatesRules(t *testing.T) {
 			}
 		})
 	}
-}
-
-// sharedPickerHookOrder reports the hook-order warning the shared ui.Picker
-// raises inside its own component when its list opens. It is a known defect of
-// that component, not of this dialog, so dialog tests that open the bill picker
-// skip it; every other hook or panic diagnostic still fails them.
-func sharedPickerHookOrder(d render.DiagnosticSignal) bool {
-	if d.Code != "GWC-RUNTIME-HOOK-ORDER" || len(d.ComponentStack) == 0 {
-		return false
-	}
-	return strings.HasPrefix(d.ComponentStack[len(d.ComponentStack)-1], "pickerComponent (")
 }

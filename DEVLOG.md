@@ -1,3 +1,21 @@
+Step 4 moved the screens. A read-only survey found 40 single-account dropdowns: 33 live, 3 that never render (left alone) and 2 generic link pickers. Three workers each took a disjoint set of files in their own worktree:
+- transactions;
+- accounts, transfers and workflows;
+- the rest.
+
+Their branches merged without conflicts, one at a time. After that:
+- A `Class` prop that replaced the trigger's own classes instead of adding to them. It was caught in the browser, because the trigger had lost its border, and now has a test.
+- The picker now opens on the chosen account, not the first one.
+- The trigger gets the select look (`.field.cf-account-picker` with a chevron).
+- The Quick add trigger gets `aria-required`/`aria-invalid` back, and the import and settings pickers get their own styles back.
+- The workflow forms drop the raw type suffix.
+
+Validation on the combined branch:
+- `go test ./...` and screenlint have no new findings, and hook call sites went from 1152 to 1137.
+- The `ui`, `accountpicker`, `app` and `screens` wasm suites have the same failures as base. The 16 screens failures are the known list; the 6 app failures are HOSTGATE, LOCKREG, ENC35, LegacyMigration, SOLP2 and QBAN.
+- The screens suite now prints effect-panic diagnostics from overlays (`flipPanel`, the category picker) in five tests that host the edit form or workflows with the picker's list portalled into the mock DOM's `<body>`; every test passes. The same flows in Chrome have no console errors. Quick add with a filtered pick, the edit form's account picker, and the edit form's category picker are all opened in the same dialog. So I read this as a testkit mock-DOM limit, not a product bug. It is worth a closer look if those tests ever start failing.
+- The e2e specs that drove the old selects were rewritten but not run here.
+
 A worker migrating the transaction forms found that opening any picker logged `GWC-RUNTIME-HOOK-ORDER`. It is older than this work, and `main` has it too. GoWebComponents' `Overlay` calls `UseEvent` after `if !Open { return nil }`, so it has one hook more while open. Our picker hosted it inline, which made the picker's hook count change on every open and close. The fix stays on our side: `pickerOverlay` renders the overlay through one component type while open and another while closed, so each instance keeps a fixed hook list. Option rows are now keyed by value. The framework bug is worth reporting upstream.
 
 ## 2026-12-11 — Reload on the update banner brought back the old version

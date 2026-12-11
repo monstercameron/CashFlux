@@ -39,11 +39,21 @@ type Props struct {
 	DescribedBy string
 	// TestID is the data-testid of the trigger.
 	TestID string
+	// Required and Invalid set aria-required and aria-invalid on the trigger.
+	Required, Invalid bool
+	// Class adds classes to the trigger, for a screen that styles the field.
+	Class string
 }
 
 // Picker is the searchable, grouped account picker every screen uses.
 func Picker(p Props) uic.Node {
 	options := Options(p.Accounts, p.Selected, func(g acctsort.Group) string { return uistate.T(g.LabelKey()) }, p.LabelFor)
+	// The trigger keeps the full-width field look of the select it replaces,
+	// unless the screen styles it itself.
+	class := "field cf-account-picker"
+	if p.Class != "" {
+		class = p.Class + " cf-account-picker"
+	}
 	placeholder := p.Placeholder
 	if placeholder == "" {
 		placeholder = uistate.T("acctPicker.placeholder")
@@ -60,5 +70,9 @@ func Picker(p Props) uic.Node {
 		Disabled:      p.Disabled,
 		DescribedBy:   p.DescribedBy,
 		TestID:        p.TestID,
+		Required:      p.Required,
+		Invalid:       p.Invalid,
+		Class:         class,
+		Selected:      p.Selected,
 	})
 }

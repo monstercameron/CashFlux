@@ -5,6 +5,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
@@ -70,5 +71,16 @@ func TestPickerDisabledStaysClosed(t *testing.T) {
 	trigger.Dispatch("onclick", render.Event{})
 	if f.ByID("acct-listbox").Exists() {
 		t.Fatal("a disabled picker opened")
+	}
+}
+
+func TestPickerClassAddsToTriggerStyles(t *testing.T) {
+	f := render.New(t)
+	renderPickerForTest(f, PickerProps{ID: "acct", Label: "Account", Class: "field extra", Options: groupedPickerOptions()})
+	class := " " + f.ByID("acct").Attr("class") + " "
+	for _, want := range []string{" cf-picker-trigger ", " field ", " extra "} {
+		if !strings.Contains(class, want) {
+			t.Fatalf("trigger class %q is missing %q", class, strings.TrimSpace(want))
+		}
 	}
 }

@@ -302,23 +302,16 @@ func pyfForm(props pyfFormProps) ui.Node {
 	)
 }
 
-// anyNodes widens a []ui.Node into []any for variadic element construction.
 // wfAccountPicker is the account picker every workflow form uses: the accounts
-// grouped by kind, each labelled with its type, led by a "Choose account" entry
-// that clears the choice.
+// grouped by kind, led by a "Choose account" entry that clears the choice.
 func wfAccountPicker(id, label string, accounts []domain.Account, selected string, onChange func(string), testID string) ui.Node {
 	return accountpicker.Picker(accountpicker.Props{
 		ID: id, Label: label, Accounts: accounts, Selected: selected, OnChange: onChange,
-		ClearLabel: uistate.T("workflows.pyfChooseAccount"), LabelFor: wfAccountLabel, TestID: testID,
+		ClearLabel: uistate.T("workflows.pyfChooseAccount"), TestID: testID,
 	})
 }
 
-// wfAccountLabel appends the account's type to its label, as the workflow forms
-// always have.
-func wfAccountLabel(a domain.Account, base string) string {
-	return base + " (" + string(a.Type) + ")"
-}
-
+// anyNodes widens a []ui.Node into []any for variadic element construction.
 func anyNodes(ns []ui.Node) []any {
 	out := make([]any, len(ns))
 	for i, n := range ns {

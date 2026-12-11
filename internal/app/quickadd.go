@@ -324,6 +324,7 @@ func quickAddAccount(p quickAddFieldsProps) uic.Node {
 			return accountpicker.Picker(accountpicker.Props{
 				ID: "txn-add-account", Label: a.Label, Accounts: p.Source.Accounts, Selected: p.View.AccountID,
 				OnChange: onAcct, DescribedBy: a.DescribedBy, TestID: "txn-add-account",
+				Required: true, Invalid: p.View.AccountError,
 			})
 		}})
 }

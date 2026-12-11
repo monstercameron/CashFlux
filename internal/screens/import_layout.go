@@ -40,6 +40,7 @@ func importAccountPlacement(p importPlacementProps) ui.Node {
 				OnChange:    p.OnChange,
 				Placeholder: uistate.T("transactions.chooseAccount"),
 				Disabled:    p.Disabled,
+				Class:       string(importAccountSelect),
 			}),
 			If(p.AccountID == "" && len(p.Rows) > 0, P(css.Class("err"), Attr("data-testid", "import-choose-account-prompt"), Style(map[string]string{"margin": "0"}),
 				"Choose an account for these ", len(p.Rows), " extracted transactions before importing.")),
@@ -110,6 +111,11 @@ var importStatementHeader = css.New(
 	css.Raw("display", "grid"), css.Raw("grid-template-columns", "minmax(0, 1.4fr) minmax(0, 1fr)"),
 	css.Raw("align-items", "end"), css.Raw("gap", "var(--space-5)"), css.Raw("padding", "0 0 var(--space-5)"), css.Raw("border-bottom", "var(--border-hairline)"),
 )
+
+// importAccountSelect styles the large "import into" account picker.
+var importAccountSelect = css.New(css.Raw("width", "100%"), css.Raw("min-width", "0"), css.Raw("font-family", "var(--font-serif)"),
+	css.Raw("font-size", "var(--font-size-hero)"), css.Raw("line-height", "1.25"), css.Raw("color", "var(--text)"),
+	css.Raw("background", "var(--bg-elev)"), css.Raw("border", "var(--border-hairline)"), css.Raw("border-radius", "var(--radius-lg)"), css.Raw("padding", "var(--space-2)"))
 var importFacts = css.New(css.Raw("display", "flex"), css.Raw("justify-content", "flex-end"), css.Raw("flex-wrap", "wrap"), css.Raw("gap", "var(--space-5)"), css.Raw("align-items", "end"))
 var importSourceGrid = css.New(css.Raw("display", "grid"), css.Raw("grid-template-columns", "repeat(2,minmax(0,1fr))"), css.Raw("gap", "var(--space-4)"))
 var importSourceTile = css.New(css.Rules(

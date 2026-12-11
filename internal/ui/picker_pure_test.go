@@ -118,3 +118,24 @@ func TestWithClearOption(t *testing.T) {
 		t.Error("PickerCommitValue changed a real value")
 	}
 }
+
+func TestPickerSelectedIndex(t *testing.T) {
+	options := WithClearOption([]PickerOption{{Value: "a"}, {Value: "b"}, {Value: "c", Disabled: true}}, "None")
+	tests := []struct {
+		selected string
+		want     int
+	}{
+		{"b", 2},
+		{"", 0},
+		{"c", 0},
+		{"gone", 0},
+	}
+	for _, tt := range tests {
+		if got := PickerSelectedIndex(options, tt.selected); got != tt.want {
+			t.Errorf("PickerSelectedIndex(%q) = %d, want %d", tt.selected, got, tt.want)
+		}
+	}
+	if got := PickerSelectedIndex([]PickerOption{{Value: "a"}, {Value: "b"}}, ""); got != 0 {
+		t.Errorf("no clear choice and no selection = %d, want first option", got)
+	}
+}

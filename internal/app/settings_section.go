@@ -309,6 +309,7 @@ func settingsDefaultAccountControl(_ struct{}) uic.Node {
 			ClearLabel: uistate.T("defaultAccount.none"),
 			LabelFor:   archivedLabel,
 			TestID:     "settings-default-account",
+			Class:      "set-input",
 		}),
 	})
 }

@@ -192,6 +192,12 @@ type PickerProps struct {
 	// DescribedBy is the id of an element describing the trigger, such as a hint
 	// or an error. Empty adds none.
 	DescribedBy string
+	// Required and Invalid set aria-required and aria-invalid on the trigger.
+	Required, Invalid bool
+	// Class adds classes to the trigger, for a screen that styles the field.
+	Class string
+	// Selected is the chosen value. Opening the picker highlights it.
+	Selected string
 }
 
 // Picker renders a button that opens a listbox in a portal. Enter, Space or ArrowDown on the
@@ -233,7 +239,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 			return
 		}
 		query.Set("")
-		active.Set(PickerActiveIndex(FilterPickerOptions(props.Options, "")))
+		active.Set(PickerSelectedIndex(FilterPickerOptions(props.Options, ""), props.Selected))
 		open.Set(true)
 	}
 	closePicker := func() {
@@ -306,7 +312,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 		triggerLabel = props.Placeholder
 	}
 	triggerArgs := []any{
-		css.Class("cf-picker-trigger", pickerTriggerStyles),
+		css.Class("cf-picker-trigger", pickerTriggerStyles, props.Class),
 		Attr("id", props.ID), Attr("type", "button"), Attr("aria-label", props.Label), Attr("style", "border: var(--border-hairline); box-sizing: border-box"),
 		Attr("aria-haspopup", "listbox"), Attr("aria-expanded", boolAttr(open.Get())),
 		Attr("aria-controls", listID), onOpenOption, onTriggerKeyOption,
@@ -319,6 +325,12 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	}
 	if props.Disabled {
 		triggerArgs = append(triggerArgs, Disabled(true))
+	}
+	if props.Required {
+		triggerArgs = append(triggerArgs, Attr("aria-required", "true"))
+	}
+	if props.Invalid {
+		triggerArgs = append(triggerArgs, Attr("aria-invalid", "true"))
 	}
 	trigger := Button(append(triggerArgs, triggerLabel)...)
 	positionRules := pickerPopoverRules(position.Get())

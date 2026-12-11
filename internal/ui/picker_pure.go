@@ -122,6 +122,18 @@ func PickerActiveIndex(options []PickerOption) int {
 	return -1
 }
 
+// PickerSelectedIndex is the index to highlight when a picker opens: the
+// selected option when it is listed and enabled, otherwise the first enabled
+// option. An empty selection matches a clear choice.
+func PickerSelectedIndex(options []PickerOption, selected string) int {
+	for index, option := range options {
+		if !option.Disabled && PickerCommitValue(option.Value) == selected && (selected != "" || option.Value == pickerClearValue) {
+			return index
+		}
+	}
+	return PickerActiveIndex(options)
+}
+
 // PickerOptionID returns the stable DOM id for an option at index.
 func PickerOptionID(id string, index int) string {
 	return id + "-option-" + strconv.Itoa(index)
