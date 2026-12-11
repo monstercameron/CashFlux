@@ -327,14 +327,17 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	if open.Get() {
 		listArgs := []any{Attr("id", listID), Attr("role", "listbox"), Attr("tabindex", "0"), Attr("aria-label", props.Label), Attr("aria-activedescendant", activeID), css.Class("cf-picker-list", pickerListStyles), onKeyOption}
 		for sectionIndex, section := range PickerSections(filtered) {
-			rows := make([]any, 0, section.End-section.Start+1)
+			indexes := make([]int, 0, section.End-section.Start)
 			for index := section.Start; index < section.End; index++ {
+				indexes = append(indexes, index)
+			}
+			rows := []any{MapKeyed(indexes, func(index int) any { return filtered[index].Value }, func(index int) uic.Node {
 				option := filtered[index]
-				rows = append(rows, uic.CreateElement(pickerOptionRow, pickerOptionRowProps{
+				return uic.CreateElement(pickerOptionRow, pickerOptionRowProps{
 					ID: PickerOptionID(props.ID, index), Option: option, Active: index == activeIndex, Depth: option.Depth,
 					OnChoose: chooseOption,
-				}))
-			}
+				})
+			})}
 			if section.Group == "" {
 				listArgs = append(listArgs, rows...)
 				continue
@@ -363,7 +366,7 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 	// The panel is an accessible overlay, portalled to the body above any dialog it sits in. The
 	// overlay handles Escape and outside presses itself, so a press on an option does not dismiss
 	// the dialog behind it.
-	popup := uic.AccessibleOverlay(uic.AccessibleOverlayProps{
+	popup := pickerOverlay(uic.AccessibleOverlayProps{
 		Open: open.Get(), Target: uic.PortalTarget{Selector: componentProps.PortalTarget},
 		SurfaceID: props.ID + "-surface", Kind: uic.OverlayKindPopover, Role: "region", LabelledBy: props.ID,
 		CloseOnEscape: true, CloseOnOutsideClick: true, RestoreFocus: true,
@@ -371,6 +374,27 @@ func pickerComponent(componentProps pickerComponentProps) uic.Node {
 		SurfaceClass: panelClass, Child: panel, OnDismiss: closePicker,
 	})
 	return Div(css.Class("cf-picker", css.New(tw.Relative)), trigger, popup)
+}
+
+// pickerOverlay renders an accessible overlay in its own component, a different
+// component type while open than while closed. The framework's Overlay calls
+// one more hook when open than when closed, so hosting it directly in the
+// picker changed the picker's hook count on every open and close
+// (GWC-RUNTIME-HOOK-ORDER). Swapping component types remounts the overlay
+// instead, so each instance always calls the same hooks.
+func pickerOverlay(props uic.AccessibleOverlayProps) uic.Node {
+	if props.Open {
+		return uic.CreateElement(pickerOverlayOpen, props)
+	}
+	return uic.CreateElement(pickerOverlayClosed, props)
+}
+
+func pickerOverlayOpen(props uic.AccessibleOverlayProps) uic.Node {
+	return uic.AccessibleOverlay(props)
+}
+
+func pickerOverlayClosed(props uic.AccessibleOverlayProps) uic.Node {
+	return uic.AccessibleOverlay(props)
 }
 
 type pickerOptionRowProps struct {
@@ -527,7 +551,7 @@ func multiPickerComponent(componentProps multiPickerComponentProps) uic.Node {
 	}
 
 	// The sheet is an overlay in the body, so it stacks above any dialog it sits in.
-	overlay := uic.AccessibleOverlay(uic.AccessibleOverlayProps{
+	overlay := pickerOverlay(uic.AccessibleOverlayProps{
 		Open: open.Get(), Target: uic.PortalTarget{Selector: componentProps.PortalTarget},
 		SurfaceID: surfaceID, SurfaceClass: "cf-multi-surface", SurfaceStyle: multiSheetSurfaceStyle(place.Get()),
 		Kind: uic.OverlayKindPopover, Role: "dialog", LabelledBy: props.ID + "-title",
