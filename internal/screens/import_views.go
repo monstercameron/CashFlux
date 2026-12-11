@@ -106,7 +106,7 @@ func importCSVSource(c *documentsController) ui.Node {
 			CSVText:      c.csvText.Get(),
 
 			OnChooseFile: c.chooseCsvFile,
-			OnAcctChange: c.onAcct,
+			OnAcctChange: c.pickImportAccount,
 			OnCsvInput:   c.onCsv,
 			OnImportCSV:  c.importCSV,
 
@@ -255,7 +255,7 @@ func importReviewStage(c *documentsController) ui.Node {
 		toggle = c.receiptToggle
 	}
 	return Fragment(
-		ui.CreateElement(importAccountPlacement, importPlacementProps{Accounts: c.accounts, AccountID: c.importAcct.Get(), OnChange: c.onAcct, Disabled: c.busy() || c.aiLoading.Get(), Rows: c.rows, Summary: c.summary, Currency: c.reviewCur}),
+		ui.CreateElement(importAccountPlacement, importPlacementProps{Accounts: c.accounts, AccountID: c.importAcct.Get(), OnChange: c.pickImportAccount, Disabled: c.busy() || c.aiLoading.Get(), Rows: c.rows, Summary: c.summary, Currency: c.reviewCur}),
 		If(c.source.Get() == "pdf" && len(c.rows) > 0, ui.CreateElement(importStatementCheckBanner, c)),
 		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.JustifyBetween, tw.Mb2),
 			Button(css.Class("btn btn-ghost btn-sm import-back-btn"), Type("button"), Attr("data-testid", "import-back-btn"), Disabled(c.busy()),

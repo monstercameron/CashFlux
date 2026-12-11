@@ -78,7 +78,7 @@ func TestImportDesignStatementHeaderAndColumns(t *testing.T) {
 	if !strings.Contains(table.Text(), "Needs a date") || findByTestID(f, "p", "draft-row-error") == nil || !isDisabled(findByTestID(f, "button", "flip-save")) {
 		t.Fatal("invalid row must remain visible with its reason and block import")
 	}
-	smartImportAccountPicker(t, f).Change("acct-2")
+	smartImportPickAccount(t, f, current, "acct-2")
 	f.Stabilize()
 	if current().importAcct.Get() != "acct-2" {
 		t.Fatal("dominant account selector cannot change placement")

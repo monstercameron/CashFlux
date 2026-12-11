@@ -23,7 +23,8 @@ type csvImportCardProps struct {
 
 	CSVText      string
 	OnChooseFile ui.Handler
-	OnAcctChange ui.Handler
+	// OnAcctChange receives the id of the account the CSV is imported into.
+	OnAcctChange func(id string)
 	OnCsvInput   ui.Handler
 	// OnImportCSV runs the preview first; if duplicates are found it sets
 	// DupWarn and waits for OnConfirmCSV.
