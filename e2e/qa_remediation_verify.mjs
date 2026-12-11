@@ -495,6 +495,7 @@ if (await sweepBtn.count()) {
     await trigger.click();
     const id = await trigger.getAttribute("id");
     const opts = page.locator(`#${id}-listbox [role="option"]`);
+    await opts.first().waitFor();
     const texts = await opts.allInnerTexts();
     await opts.first().click();
     return texts;
