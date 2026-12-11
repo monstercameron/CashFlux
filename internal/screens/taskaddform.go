@@ -93,12 +93,12 @@ func buildEntitySelectOptions(
 // taskAccountLinkPicker picks the account a task links to.
 func taskAccountLinkPicker(id string, accounts []domain.Account, selected string, onChange func(id string)) ui.Node {
 	return accountpicker.Picker(accountpicker.Props{
-		ID:          id,
-		Label:       uistate.T("todo.linkAccount"),
-		Accounts:    accounts,
-		Selected:    selected,
-		OnChange:    onChange,
-		Placeholder: uistate.T("todo.linkEntity"),
+		ID:         id,
+		Label:      uistate.T("todo.linkAccount"),
+		Accounts:   accounts,
+		Selected:   selected,
+		OnChange:   onChange,
+		ClearLabel: uistate.T("todo.linkEntity"),
 	})
 }
 
