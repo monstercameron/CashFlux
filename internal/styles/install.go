@@ -200,6 +200,7 @@ func Register() {
 	registerImportPolish()
 	registerSidebarPolish()
 	registerDashPolish()
+	registerRulesDateFields()
 	inject(Build())
 }
 

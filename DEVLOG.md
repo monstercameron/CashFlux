@@ -1,3 +1,14 @@
+## 2026-12-12 — Date fields overflowing on iPhone
+
+On iPhone, in Add transaction the Date field ran past the right edge of the form. Desktop WebKit and Chromium don't reproduce this, because only iOS draws the native date control. So the real page (HTML and CSS dumped from the app at 390px) was opened in Mobile Safari on the iOS simulator. There the input measured 362px inside a 336px column. With `appearance: auto`, iOS gives date and time inputs a built-in minimum width and adds the padding on top of `width: 100%`. `min-width: 0` alone didn't fix it. Dropping the native look did: with `appearance: none` the field measured 336px.
+
+The new `rules_datefields.go` does three things:
+- every date, month, week, time and datetime-local input gets `min-width: 0`, `max-width: 100%` and `border-box`;
+- on coarse pointers they get `appearance: none` and a 44px minimum height, so an empty field keeps its height;
+- the value is aligned to the start.
+
+Checked in the simulator: add transaction, the recurring form, the goal form, the to-do form and the transactions date filter. A WebKit end-to-end test was tried and dropped: it can't see the iOS control, so it would pass with or without the fix.
+
 ## 2026-12-05 — Broaden Hide transfers to match Transfer Inbound and add Hide excluded checkbox
 
 - Broadened `isTransferNoise` (`internal/txnfilter/txnfilter.go`) from exact `"Transfer"`/`"Balance Transfer"` to any category containing `"transfer"` (catching `"Transfer Inbound"`, `"Transfer Outbound"`, etc.).
