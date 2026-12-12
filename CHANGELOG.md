@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Fixed
+- Date and time fields no longer run past the right edge of forms on iPhone (add transaction, bills and recurring, goals, to-dos, the transactions date filter and the rest). On touch screens they drop the native iOS look, which gave them a fixed minimum width and centred the date, and size like every other field. Tapping one still opens the iOS picker.
+
 ### Added
 - Added `Hide excluded` checkbox (`HideExcluded` on `txnfilter.Criteria`) to visually hide `ExcludeFromReports` ("left out of budgets and reports", white strikethrough) rows in Transactions, and broadened `Hide transfers` to match any transfer category such as `Transfer Inbound` / `Transfer Outbound` (`internal/txnfilter/txnfilter.go`, `hide_noise_test.go`, `internal/screens/transactions_tiles.go`).
 - Added drag-and-keyboard resizable columns on the Transactions table (`internal/txntable/colwidths.go`, `colwidths_test.go`, `internal/uistate/txn_colwidths.go`, `internal/ui/datatable.go`, `datatable_resize.go`, `internal/screens/transactions_widget.go`, `internal/styles/rules_txnpolish.go`): drag any column header's right edge (or focus the `role="separator"` handle and press `ArrowLeft`/`ArrowRight`), double-click or press `Backspace`/`Home`/`0` to reset to the responsive default, with per-column clamping and reload persistence.
