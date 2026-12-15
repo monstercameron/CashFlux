@@ -1,3 +1,7 @@
+## 2026-12-14 — Run sync checks independently
+
+Run the device and relay tests in their own workflow so other failing jobs cannot hide the outcome.
+
 ## 2026-12-14 — Reconcile device changes against the shared record history
 
 Adapted the shared-baseline idea and two-device scenarios from emachado9202/CashFlux@c8666dbd (#283). The encrypted local cursor records hashes by record ID. When a log page is missing, recover from an encrypted snapshot and its contiguous tail. Require a user decision when the same record changed twice, including an edit versus a deletion. Test competing appends, dropped queues, and explicit choices.

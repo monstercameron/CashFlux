@@ -1,0 +1,26 @@
+name: Device sync
+on:
+  push:
+    paths:
+      - '.github/workflows/device-sync.yml'
+      - 'internal/syncengine/**'
+      - 'internal/backendrpc/blobsync_types.go'
+      - 'internal/server/blobsync*.go'
+      - 'internal/app/sync*.go'
+      - 'internal/app/persist*.go'
+      - 'e2e/regression/client_first_conflict.spec.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconciliation:
+    name: Device reconciliation and relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./internal/syncengine ./internal/syncstate ./internal/conflictcheckpoint ./internal/datasetguard ./internal/backendrpc
+      - run: go test -count=1 -run 'TestBlobSync' ./internal/server
