@@ -1,3 +1,7 @@
+## 2026-12-14 — Update Go and x/net after the dependency review
+
+The scan on #285 flagged the existing Go 1.27.4 toolchain and x/net v0.63.0. Applied the patch versions named in the scan. Module verification passed. The CI scan runs on the combined revision.
+
 ## 2026-12-11 — Grouped, searchable account pickers
 
 The owner asked for every account selector to be searchable, A to Z, and grouped by kind: everyday bank accounts first, then cards, then loans. Today every account selector is a native `<select>`. About 30 of them list accounts in creation order; only the transaction forms sort A to Z.
