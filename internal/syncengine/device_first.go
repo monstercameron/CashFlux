@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/history"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/undosnap"
@@ -278,6 +279,17 @@ func (e *Engine) reconcileDevice(ctx context.Context, c *WorkspaceCursor, remote
 		c.SnapshotSeq = snapSeq
 	}
 	c.ChangesSinceSnapshot = int(head - c.SnapshotSeq)
+	if hash == rhash && hash != lhash {
+		// The browser may normalize device settings during import.
+		after, exportErr := e.local.ExportRedactedJSON()
+		if exportErr != nil {
+			return exportErr
+		}
+		server, err = e.portable(ctx, after)
+		if err != nil {
+			return err
+		}
+	}
 	if err := setBaseline(c, server); err != nil {
 		return err
 	}
@@ -429,4 +441,15 @@ func coversLocalChanges(base, current RowHashes, entries []OutboxEntry) bool {
 		}
 	}
 	return true
+}
+
+// BootstrapCursor binds a fresh encrypted local checkpoint to the exact
+// authenticated log prefix named in its compatibility copy.
+func BootstrapCursor(scope conflictcheckpoint.Scope, seq int64, raw []byte) (WorkspaceCursor, error) {
+	c := WorkspaceCursor{ServerID: scope.ServerID, AccountID: scope.AccountID, WorkspaceID: scope.WorkspaceID, AppliedSeq: seq, MirroredSeq: seq}
+	if scope.Validate() != nil || seq <= 0 {
+		return c, errors.New("invalid bootstrap scope or revision")
+	}
+	err := setBaseline(&c, raw)
+	return c, err
 }

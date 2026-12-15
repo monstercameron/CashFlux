@@ -1,3 +1,7 @@
+## 2026-12-14 — One writer for an encrypted workspace
+
+Keep the V2 cursor scoped to the user, server and workspace. Store the revision inside the encrypted bootstrap payload and adopt it alongside the local checkpoint. Preserve unrecognized legacy edits for review. Adopt remote checkpoints without echoing them to autosave.
+
 ## 2026-12-14 — Run sync checks independently
 
 Run the device and relay tests in their own workflow so other failing jobs cannot hide the outcome.

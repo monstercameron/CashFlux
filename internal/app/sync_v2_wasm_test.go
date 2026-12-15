@@ -274,3 +274,19 @@ func TestFinishedV2CycleKeepsTheRebindDecisionVisible(t *testing.T) {
 		t.Fatalf("v2 success hid the legacy conflict: %+v", got)
 	}
 }
+
+func TestV2MirrorMarkerIsExplicit(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{`{"cashfluxSyncSequence":42}`, 42},
+		{`{"cashfluxSyncSequence":-1}`, 0},
+		{`{"version":11}`, 0},
+		{"invalid", 0},
+	} {
+		if got := mirrorSequence([]byte(tc.raw)); got != tc.want {
+			t.Fatalf("sequence %d, want %d", got, tc.want)
+		}
+	}
+}

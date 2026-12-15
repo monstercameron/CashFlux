@@ -85,30 +85,42 @@ func currentV2Scope() (conflictcheckpoint.Scope, bool) {
 // v2WorkerTransport adapts cashflux.v2.BlobSync RPCs over services.wasm using
 // invokeAuthed (which provides single-flight reactive token refresh and
 // per-endpoint connection pooling).
-type v2WorkerTransport struct{}
+type v2WorkerTransport struct{ scope conflictcheckpoint.Scope }
 
-func (v2WorkerTransport) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
+func (t v2WorkerTransport) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
+	if err := requireLiveScope(t.scope); err != nil {
+		return backendrpc.AppendChangesResponse{}, err
+	}
 	pr := uistate.LoadPrefs().Normalize()
 	var resp backendrpc.AppendChangesResponse
 	err := invokeAuthed(ctx, pr, backendrpc.MethodBlobSyncAppendChanges, req, &resp)
 	return resp, err
 }
 
-func (v2WorkerTransport) ListChanges(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+func (t v2WorkerTransport) ListChanges(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+	if err := requireLiveScope(t.scope); err != nil {
+		return backendrpc.ListChangesResponse{}, err
+	}
 	pr := uistate.LoadPrefs().Normalize()
 	var resp backendrpc.ListChangesResponse
 	err := invokeAuthed(ctx, pr, backendrpc.MethodBlobSyncListChanges, req, &resp)
 	return resp, err
 }
 
-func (v2WorkerTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
+func (t v2WorkerTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
+	if err := requireLiveScope(t.scope); err != nil {
+		return backendrpc.PutSnapshotResponse{}, err
+	}
 	pr := uistate.LoadPrefs().Normalize()
 	var resp backendrpc.PutSnapshotResponse
 	err := invokeAuthed(ctx, pr, backendrpc.MethodBlobSyncPutSnapshot, req, &resp)
 	return resp, err
 }
 
-func (v2WorkerTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
+func (t v2WorkerTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
+	if err := requireLiveScope(t.scope); err != nil {
+		return backendrpc.GetSnapshotResponse{}, err
+	}
 	pr := uistate.LoadPrefs().Normalize()
 	var resp backendrpc.GetSnapshotResponse
 	err := invokeAuthed(ctx, pr, backendrpc.MethodBlobSyncGetSnapshot, req, &resp)
@@ -250,9 +262,12 @@ func tabSuperseded() bool {
 	return staleDatasetBlocked || readDatasetGen() != datasetMyGen
 }
 
-func (v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
+func (adapter v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
 	if tabSuperseded() {
 		return nil, errTabSuperseded
+	}
+	if err := requireLiveScope(adapter.scope); err != nil {
+		return nil, err
 	}
 	a := appstate.Default
 	if a == nil {
@@ -267,6 +282,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 	}
 	if tabSuperseded() {
 		return errTabSuperseded
+	}
+	if err := requireLiveScope(a.scope); err != nil {
+		return err
 	}
 	app := appstate.Default
 	if app == nil {
@@ -289,6 +307,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if tabSuperseded() {
 		return errTabSuperseded
+	}
+	if err := requireLiveScope(a.scope); err != nil {
+		return err
 	}
 	app := appstate.Default
 	if app == nil {
@@ -527,11 +548,19 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 		return v2SyncCoord.engine, true
 	}
 	eng, err := syncengine.New(syncengine.Config{
-		Scope:            scope,
-		DeviceID:         syncDeviceID(),
-		DeviceLabel:      "This browser",
-		NewID:            id.New,
-		OnStatus:         publishV2SyncStatus,
+		Scope:       scope,
+		DeviceID:    syncDeviceID(),
+		DeviceLabel: "This browser",
+		NewID:       id.New,
+		OnStatus: func(s syncengine.StatusSnapshot) {
+			if cur, ok := currentV2Scope(); ok && cur.Same(scope) {
+				publishV2SyncStatus(s)
+			}
+		},
+		Portable: func(ctx context.Context, raw []byte) ([]byte, error) { return portableDeviceCopy(ctx, scope, raw) },
+		Mirror: func(ctx context.Context, seq int64, raw []byte) error {
+			return publishDeviceMirror(ctx, scope, seq, raw)
+		},
 		PreserveConflict: preserveV2Conflict,
 		HasLocalDataset:  func() bool { return hadLocalDataset && !uistate.SampleActive() },
 		SnapshotsEquivalent: func(ctx context.Context, local, remote []byte) (bool, error) {
@@ -547,7 +576,7 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 			}
 			return ^uint64(0)
 		},
-	}, v2WorkerTransport{}, v2WebCryptoCipher{workspaceID: scope.WorkspaceID}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
+	}, v2WorkerTransport{scope: scope}, v2WebCryptoCipher{workspaceID: scope.WorkspaceID}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
 	if err != nil {
 		return nil, false
 	}
@@ -577,7 +606,10 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 	if next.State == string(syncstate.PhaseSynced) && pendingSyncCount() > 0 {
 		next.State, next.Pending = "syncing", pendingSyncCount()
 	}
-	if cur.LegacyConflict && cur.State == "conflict" && snap.Phase == syncstate.PhaseSynced && next.State != syncStateRebind {
+	if snap.Message == errCompetingSyncClients.Error() {
+		next.State, next.LegacyConflict = "conflict", true
+	}
+	if cur.LegacyConflict && cur.State == "conflict" && next.State != syncStateRebind && (snap.Phase == syncstate.PhaseSynced || hasConflictBackup(activeWorkspaceID())) {
 		next.State, next.Message, next.Pending, next.LegacyConflict = cur.State, cur.Message, pendingSyncCount(), true
 	}
 	if next.State == string(syncstate.PhaseSynced) {
@@ -615,6 +647,9 @@ func cancelV2Retry() {
 }
 
 func enqueueLocalCommitForV2Sync(workspace string, full bool, changes []store.RecordChange, fullDataset []byte) error {
+	if scope, ok := currentV2Scope(); ok && scope.Same(legacyOnlyScope) {
+		return nil
+	}
 	if browserstore.Locked() || syncApplyPaused {
 		return nil
 	}
@@ -646,7 +681,11 @@ func enqueueLocalCommitForV2Sync(workspace string, full bool, changes []store.Re
 }
 
 func requestV2Sync() {
-	if browserstore.Locked() || syncApplyPaused || tabSuperseded() {
+	if browserstore.Locked() || syncApplyPaused || tabSuperseded() || hostedHydrationRequired() {
+		return
+	}
+	if scope, ok := currentV2Scope(); ok && scope.Same(legacyOnlyScope) {
+		flushBackendSyncQueue()
 		return
 	}
 	eng, ok := ensureV2Engine()
@@ -662,7 +701,16 @@ func requestV2Sync() {
 		defer cancel()
 		if err := eng.RequestSync(ctx); err != nil {
 			if rpcprotocol.IsCode(err, "Unimplemented") {
-				// Fallback gracefully if pointed at an older v1-only server.
+				// Only an explicit protocol rejection permits the v1 fallback.
+				if active, valid := ensureV2Engine(); !valid || active != eng {
+					return
+				}
+				legacyOnlyScope, _ = currentV2Scope()
+				if app := appstate.Default; app != nil {
+					if data, exportErr := app.ExportJSONRedacted(); exportErr == nil {
+						pushActiveWorkspaceToBackend(data, time.Now().UTC())
+					}
+				}
 				flushBackendSyncQueue()
 				pullActiveWorkspaceFromBackend(true)
 				return

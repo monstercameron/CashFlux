@@ -20,7 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 )
 
-var errCompetingSyncClients = errors.New("Another device keeps changing the server copy. Review the preserved copies and choose which device should win.")
+var errCompetingSyncClients = errors.New("This device and an older app have different changes. Review both copies before choosing one.")
 
 func competingLegacyAuthority(meta syncMeta, hash string, now time.Time) bool {
 	if hash == "" || meta.AuthorityHash != hash {
@@ -34,8 +34,7 @@ func competingLegacyAuthority(meta syncMeta, hash string, now time.Time) bool {
 }
 
 // reconcileLegacyClientConflict runs under syncPushMu. It never applies the
-// remote dataset to this device and never sends Force: the final write uses the
-// exact server version whose copy was preserved.
+// remote dataset to this device or publishes a replacement on its own.
 func reconcileLegacyClientConflict(ctx context.Context, pr prefs.Prefs, item queuedSyncMutation) error {
 	scope, ok := currentV2Scope()
 	app := appstate.Default
@@ -103,9 +102,6 @@ func reconcileLegacyClientConflict(ctx context.Context, pr prefs.Prefs, item que
 	if meta.AuthorityReview && competingLegacyAuthority(meta, localHash, time.Now()) {
 		return errCompetingSyncClients
 	}
-	if err := syncengine.CheckDestructiveGuard(serverJSON, localJSON, false); err != nil {
-		return err
-	}
 	conflict := syncengine.StoredConflict{Checkpoint: conflictcheckpoint.Checkpoint{Scope: scope}, ServerJSON: serverJSON}
 	if err := preserveV2Conflict(ctx, conflict, localJSON); err != nil {
 		return err
@@ -113,67 +109,26 @@ func reconcileLegacyClientConflict(ctx context.Context, pr prefs.Prefs, item que
 	if current, valid := currentV2Scope(); !valid || !current.Same(scope) || appstate.Default != app || app.Rev() != localRevision || tabSuperseded() {
 		return errors.New("client data changed while protecting the conflict; retrying will use the latest copy")
 	}
-	if competingLegacyAuthority(meta, localHash, time.Now()) {
-		// Retain a durable action target as well as the protected archives so
-		// the existing conflict UI can honor an explicit Keep my copy choice.
-		item.Dataset, item.Hash, item.ClientUpdatedAt, item.BaseVersion = string(localJSON), localHash, time.Now().UTC().Format(time.RFC3339Nano), remote.Workspace.Version
-		backup, err := json.Marshal(item)
-		if err != nil {
-			return err
-		}
-		if err := awaitV2Write(syncConflictPrefix+item.WorkspaceID, string(backup)); err != nil {
-			return fmt.Errorf("save client conflict choice: %w", err)
-		}
-		meta.AuthorityReview = true
-		encoded, err := json.Marshal(meta)
-		if err != nil {
-			return err
-		}
-		if err := awaitV2Write(syncMetaKey(item.WorkspaceID), string(encoded)); err != nil {
-			return fmt.Errorf("save competing-device state: %w", err)
-		}
-		return errCompetingSyncClients
-	}
-	complete, err := app.CompleteArtifactSnapshotWithResolver(localJSON, syncArtifactResolver(ctx, app, scope))
+	// An unmarked workspace can contain edits from an older client.
+	// Archive it and require an explicit choice, even on the first collision.
+	meta.AuthorityHash, meta.AuthorityAt = localHash, time.Now().UTC()
+	// Retain a durable action target as well as the protected archives so
+	// the existing conflict UI can honor an explicit Keep my copy choice.
+	item.Dataset, item.Hash, item.ClientUpdatedAt, item.BaseVersion = string(localJSON), localHash, time.Now().UTC().Format(time.RFC3339Nano), remote.Workspace.Version
+	backup, err := json.Marshal(item)
 	if err != nil {
-		return fmt.Errorf("prepare client files: %w", err)
+		return err
 	}
-	prepared, err := prepareBackendSyncDataset(ctx, pr.ServerURL, effectiveServerToken(pr), item.WorkspaceID, complete)
+	if err := awaitV2Write(syncConflictPrefix+item.WorkspaceID, string(backup)); err != nil {
+		return fmt.Errorf("save client conflict choice: %w", err)
+	}
+	meta.AuthorityReview = true
+	encoded, err := json.Marshal(meta)
 	if err != nil {
-		return fmt.Errorf("prepare client copy: %w", err)
+		return err
 	}
-	if current, valid := currentV2Scope(); !valid || !current.Same(scope) || appstate.Default != app || app.Rev() != localRevision || tabSuperseded() {
-		return errors.New("client data changed before sync; retrying will use the latest copy")
+	if err := awaitV2Write(syncMetaKey(item.WorkspaceID), string(encoded)); err != nil {
+		return fmt.Errorf("save competing-device state: %w", err)
 	}
-	var response backendrpc.PutWorkspaceResponse
-	err = pushWorkspaceRPC(ctx, pr, backendrpc.PutWorkspaceRequest{
-		Workspace: backendrpc.Workspace{ID: item.WorkspaceID, Name: item.Name, Color: item.Color, Sort: item.Sort, DeviceID: item.DeviceID},
-		Dataset:   prepared, ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano), BaseVersion: remote.Workspace.Version,
-	}, &response)
-	if err != nil {
-		return fmt.Errorf("publish client copy: %w", err)
-	}
-	if !response.Accepted {
-		return errors.New("server changed while preserving the conflict; the client copy remains queued")
-	}
-	if current, valid := currentV2Scope(); !valid || !current.Same(scope) || appstate.Default != app || tabSuperseded() {
-		return errors.New("workspace changed after sync; the queued change was retained")
-	}
-	removeQueuedSyncMutationFor(item.UserID, item.WorkspaceID, item.Hash)
-	rebaseQueuedSuccessorAfterAck(item, response.Version)
-	saveSyncMeta(item.WorkspaceID, syncMeta{UpdatedAt: response.UpdatedAt, Version: response.Version, Hash: localHash, Owner: scope.AccountID, Server: scope.ServerID, AuthorityHash: localHash, AuthorityAt: time.Now().UTC()})
-	if err := claimDatasetForCurrentUser(); err != nil {
-		return fmt.Errorf("save dataset owner: %w", err)
-	}
-	noteSyncActivity()
-	pending := pendingSyncCount()
-	state := "synced"
-	if pending > 0 {
-		state = "syncing"
-	}
-	setSyncStatus(syncStatus{State: state, Pending: pending, LastSyncedAt: time.Now().UTC().Format(time.RFC3339Nano)})
-	if pending > 0 {
-		flushBackendSyncQueue()
-	}
-	return nil
+	return errCompetingSyncClients
 }
