@@ -688,21 +688,42 @@ func writeOAuthCodeHTML(w http.ResponseWriter, returnTo, code string) {
 }
 
 func writeOAuthPayloadHTML(w http.ResponseWriter, payload []byte, targetOrigin, returnTo string) {
+	nonce, err := randomURLToken(18)
+	if err != nil {
+		writeErrorJSON(w, ErrorReasonInternal, "could not finish sign-in")
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Only this page's own inline script may run, so a value that slipped past
+	// escaping still could not execute.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CashFlux signed in</title>
-<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="mask-icon" href="/favicon.svg" color="#2e8b57"><meta name="theme-color" content="#2e8b57"></head><body><script>
+<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="mask-icon" href="/favicon.svg" color="#2e8b57"><meta name="theme-color" content="#2e8b57"></head><body><script nonce="%s">
 (function(){
   var payload = %s;
   if (window.opener && !window.opener.closed) {
-    window.opener.postMessage(payload, %q);
+    window.opener.postMessage(payload, %s);
     window.close();
   } else {
-    location.replace(%q);
+    location.replace(%s);
   }
 }());
-</script><p>%s</p></body></html>`, payload, targetOrigin, returnTo, html.EscapeString("Signed in to CashFlux. You can close this window."))
+</script><p>%s</p></body></html>`, nonce, payload, scriptStringLiteral(targetOrigin), scriptStringLiteral(returnTo), html.EscapeString("Signed in to CashFlux. You can close this window."))
+}
+
+// scriptStringLiteral encodes s as a JavaScript string literal that is safe inside
+// an HTML <script> element. Go's %q is not: it leaves "</script>" intact, so a
+// returnTo query string could close the element and inject markup. encoding/json
+// escapes <, > and & (and U+2028/U+2029) as \uXXXX, which the parser never reads
+// as a closing tag.
+func scriptStringLiteral(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return `""`
+	}
+	return string(b)
 }
 
 type oauthToken struct {

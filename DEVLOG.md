@@ -1,3 +1,8 @@
+## 2026-12-08 — Escape returnTo in the OAuth callback script
+
+- Security audit finding: `validatedOAuthReturnTo` returns `u.String()`, which keeps the raw query, and `writeOAuthPayloadHTML` placed it in `location.replace(%q)`. Go's `%q` does not escape `</script>`, so `returnTo=https://<app origin>/?x=</script><script>…` closed the element. The page holds the access token and CSRF value, and an operator's browser holds the console token, so this was a session and admin takeover for any OAuth-enabled server.
+- Decision: fix the encoding at the sink (JSON string literal) instead of tightening `returnTo` validation, because the sink is what must be safe for every caller; added a per-response nonce CSP as defence in depth. The regression test fails on the old code (two `<script>` elements) and passes now.
+
 ## 2026-12-08 — Generate a master key of a length the server accepts
 
 - Found while auditing the installer: `gen_secret` base64-encodes 32 random bytes into 44 characters, and `validAESKeyLength` accepts only 16, 24 or 32. Reproduced by running `cashflux-server` with such a key: it exits with `master key must be 16, 24, or 32 bytes`. `install.sh` now uses `gen_master_key` (24 bytes, 32 characters) for the master key and keeps `gen_secret` for the session key, which has no length rule.
