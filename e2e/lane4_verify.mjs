@@ -325,8 +325,11 @@ await page.waitForTimeout(900);
 const xferForm = page.locator(`#acct-transfer-form-${xferAcctID}`);
 check("#63: transfer form open", await xferForm.isVisible());
 // Pick the first real destination, then type an amount.
-const toSelect = xferForm.locator("select").nth(1);
-await toSelect.selectOption({ index: 1 });
+// The destination is an account picker; its open list is portalled to <body>.
+const toSelect = xferForm.locator('[data-testid="acct-xfer-to-select"]');
+await toSelect.click();
+const toPickerID = await toSelect.getAttribute("id");
+await page.locator(`#${toPickerID}-listbox [role="option"]`).filter({ hasNotText: /^Choose/ }).first().click();
 await page.waitForTimeout(400);
 await xferForm.locator('input[type="number"]').fill("50");
 await page.waitForTimeout(600);

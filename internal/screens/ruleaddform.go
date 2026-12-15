@@ -416,13 +416,7 @@ func ruleAddForm(props RuleAddFormProps) ui.Node {
 			Input(css.Class("field"), Type("text"), Placeholder(uistate.T("rules.tagsPlaceholder")), OnInput(onTags), uiw.FieldValue(tags.Get())),
 		),
 		uiw.FormField(uistate.T("rules.billAccountFieldLabel"),
-			uiw.SelectInput(uiw.SelectInputProps{
-				Options:   ruleBillAccountOptions(app),
-				Selected:  billAcct.Get(),
-				OnChange:  func(v string) { billAcct.Set(v) },
-				AriaLabel: uistate.T("rules.billAccountFieldLabel"),
-				TestID:    "rule-add-billacct-select",
-			})),
+			ruleBillAccountPicker(app, "rule-add-billacct", billAcct.Get(), "rule-add-billacct-select", func(id string) { billAcct.Set(id) })),
 		// C373: assign to a member, mark reviewed, exclude from reports. Each is
 		// apply-once — the form offers no way to express the reverse, because a
 		// standing instruction that un-assigns or un-reviews would be undoing a

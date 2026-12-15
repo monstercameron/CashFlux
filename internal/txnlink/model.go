@@ -38,10 +38,12 @@ type Option struct {
 
 // Model contains the resolved transaction, eligible choices and initial draft.
 type Model struct {
-	Transaction   domain.Transaction
-	Found         bool
-	AccountNames  map[string]string
-	Bills         []Option
+	Transaction  domain.Transaction
+	Found        bool
+	AccountNames map[string]string
+	// Bills are the debt accounts a payment can count toward: open liabilities,
+	// plus an archived one the payment already counts toward.
+	Bills         []domain.Account
 	Subscriptions []Option
 	Initial       Draft
 }
@@ -59,8 +61,9 @@ func Prepare(in Input, txnID string) Model {
 	}
 	for _, account := range in.Accounts {
 		m.AccountNames[account.ID] = account.Name
-		if !account.Archived && account.Class == domain.ClassLiability {
-			m.Bills = append(m.Bills, Option{Value: account.ID, Label: account.Name})
+		linked := account.ID != "" && account.ID == m.Transaction.BillAccountID
+		if account.Class == domain.ClassLiability && (!account.Archived || linked) {
+			m.Bills = append(m.Bills, account)
 		}
 	}
 	base := in.BaseCurrency

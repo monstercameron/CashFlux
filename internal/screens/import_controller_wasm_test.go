@@ -293,11 +293,10 @@ func TestImportAccountChangeInvalidatesCSVPreviewIMB(t *testing.T) {
 	if current().csvPreflightS.Get() == nil {
 		t.Fatal("missing initial preview")
 	}
-	selects := f.AllByTag("select")
-	if len(selects) == 0 {
-		t.Fatal("missing account selector")
+	if !f.ByID("csv-import-account").Exists() {
+		t.Fatal("missing account picker")
 	}
-	selects[0].Change("acct-2")
+	current().pickImportAccount("acct-2")
 	f.Stabilize()
 	if current().csvPreflightS.Get() != nil {
 		t.Fatal("account change kept stale preview")

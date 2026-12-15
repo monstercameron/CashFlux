@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
@@ -173,7 +174,7 @@ type draftReviewProps struct {
 	ClearDraft        ui.Handler
 	Toggle            ui.Node
 	OnPage            func(int)
-	OnAcctChange      ui.Handler
+	OnAcctChange      func(id string)
 	OnReceiptTotal    ui.Handler
 	OnReceiptMerchant ui.Handler
 	OnImportDraft     ui.Handler
@@ -250,7 +251,7 @@ func importReceiptReview(props draftReviewProps) ui.Node {
 				Placeholder(uistate.T("documents.storeNamePh")), OnInput(props.OnReceiptMerchant), uiw.FieldValue(props.ReceiptMerchant)),
 			Input(css.Class("field"), Type("text"), Attr("aria-label", uistate.T("documents.receiptTotal")),
 				Placeholder(uistate.T("documents.receiptTotal")), OnInput(props.OnReceiptTotal), uiw.FieldValue(props.ReceiptTotal)),
-			If(!props.AccountAbove, Select(css.Class("field"), Attr("aria-label", uistate.T("documents.importAccount")), OnChange(props.OnAcctChange), draftAccountOptions(props.Accounts, props.ImportAcctID))),
+			If(!props.AccountAbove, draftImportAccountPicker("draft-receipt-account", props)),
 			receiptStatus,
 			If(!props.PinnedFooter, buttonWithDisabled(receipt.Disabled, []any{css.Class("btn btn-primary"), Type("submit")}, IfElse(props.SavingCheckpoint, Text(uistate.T("enc34.saving")), Text(uistate.T("documents.importReceipt"))))),
 		),
@@ -272,7 +273,7 @@ func importStatementReview(props draftReviewProps) ui.Node {
 			draftSumItem(uistate.T("documents.sumOut"), fmtMoney(money.New(summary.Expense, props.ReviewCur)), "out"),
 			draftSumNet(summary.Net, props.ReviewCur))),
 		Form(css.Class("draft-actionrow"), OnSubmit(props.OnImportDraft),
-			If(!props.AccountAbove, Select(css.Class("field"), Attr("aria-label", uistate.T("documents.importAccount")), OnChange(props.OnAcctChange), draftAccountOptions(props.Accounts, props.ImportAcctID))),
+			If(!props.AccountAbove, draftImportAccountPicker("draft-statement-account", props)),
 			If(!props.PinnedFooter, buttonWithDisabled(importdraft.StatementDisabled(summary, len(props.Errors), props.SavingCheckpoint),
 				[]any{css.Class("btn btn-primary"), Type("submit"), Attr("data-testid", "draft-import-all")},
 				IfElse(props.SavingCheckpoint, Text(uistate.T("enc34.saving")), Text(importLabel)))),
@@ -280,30 +281,34 @@ func importStatementReview(props draftReviewProps) ui.Node {
 	)
 }
 
-func draftAccountOptions(accounts []domain.Account, selected string) []ui.Node {
-	options := make([]ui.Node, 0, len(accounts))
-	for _, account := range accounts {
-		options = append(options, Option(Value(account.ID), SelectedIf(selected == account.ID), account.Name))
-	}
-	return options
+// draftImportAccountPicker picks the account a reviewed receipt or statement is
+// imported into, with the shared searchable, grouped account picker.
+func draftImportAccountPicker(id string, props draftReviewProps) ui.Node {
+	return accountpicker.Picker(accountpicker.Props{
+		ID:       id,
+		Label:    uistate.T("documents.importAccount"),
+		Accounts: props.Accounts,
+		Selected: props.ImportAcctID,
+		OnChange: props.OnAcctChange,
+	})
 }
 
 type draftRowProps struct {
-	Index             int
-	Row               extract.Row
-	Currency          string            // for accounting-formatting the review amount (C27)
-	Accounts          []domain.Account  // household accounts, for identifying paying account on card repayments (#276)
-	ImportAcctID      string            // selected destination account (#276)
-	Categories        []domain.Category // existing categories, so editing picks a real one (C60)
-	Error             string
-	Disabled          bool
+	Index                 int
+	Row                   extract.Row
+	Currency              string            // for accounting-formatting the review amount (C27)
+	Accounts              []domain.Account  // household accounts, for identifying paying account on card repayments (#276)
+	ImportAcctID          string            // selected destination account (#276)
+	Categories            []domain.Category // existing categories, so editing picks a real one (C60)
+	Error                 string
+	Disabled              bool
 	PossibleDuplicate     bool
 	PossibleDuplicateNote string
 	CategoryBasisNote     string
 	IsDuplicate           bool // G14 §4: row matches an existing transaction — show badge
-	ColorBySign       bool // statement mode: tint the amount by direction (money in/out); off for receipts (all positive line prices)
-	OnRemove          func(int)
-	OnUpdate          func(int, extract.Row)
+	ColorBySign           bool // statement mode: tint the amount by direction (money in/out); off for receipts (all positive line prices)
+	OnRemove              func(int)
+	OnUpdate              func(int, extract.Row)
 }
 
 // draftCategoryOptions builds the draft-row category picker: a "no category" entry,
@@ -521,21 +526,15 @@ func formatSuggestionNote(n importdraft.SuggestionNote) string {
 	}
 }
 
-// csvAcctSelect renders the account picker used by the CSV import form. It is
-// extracted as a helper so the select's option list can be built outside the
-// Documents render function without calling On*/UseX (framework gotcha: no hook
-// calls inside variable-length loops).
-func csvAcctSelect(accounts []domain.Account, selected string, onChange ui.Handler) ui.Node {
-	opts := make([]ui.Node, 0, len(accounts))
-	for _, a := range accounts {
-		opts = append(opts, Option(Value(a.ID), SelectedIf(selected == a.ID), a.Name))
-	}
-	args := make([]any, 0, 3+len(opts))
-	args = append(args, css.Class("field"), Attr("aria-label", uistate.T("documents.csvAccount")), OnChange(onChange))
-	for _, o := range opts {
-		args = append(args, o)
-	}
-	return Select(args...)
+// csvAcctSelect renders the account picker used by the CSV import form.
+func csvAcctSelect(accounts []domain.Account, selected string, onChange func(id string)) ui.Node {
+	return accountpicker.Picker(accountpicker.Props{
+		ID:       "csv-import-account",
+		Label:    uistate.T("documents.csvAccount"),
+		Accounts: accounts,
+		Selected: selected,
+		OnChange: onChange,
+	})
 }
 
 // reviewCurrencyFor returns the currency code to format/parse review amounts in:

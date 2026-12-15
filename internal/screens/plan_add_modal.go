@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -67,8 +68,7 @@ func PlanAddForm(props PlanAddFormProps) ui.Node {
 	onMonthly := ui.UseEvent(func(v string) { monthly.Set(v) })
 	onOnceAmt := ui.UseEvent(func(v string) { onceAmt.Set(v) })
 	onOnceMonth := ui.UseEvent(func(v string) { onceMonth.Set(v) })
-	onAccount := ui.UseEvent(func(e ui.Event) {
-		aid := e.GetValue()
+	onAccount := func(aid string) {
 		account.Set(aid)
 		if app == nil || aid == "" {
 			return
@@ -82,7 +82,7 @@ func PlanAddForm(props PlanAddFormProps) ui.Node {
 			}
 			return
 		}
-	})
+	}
 
 	save := ui.UseEvent(Prevent(func() {
 		if app == nil {
@@ -152,14 +152,9 @@ func PlanAddForm(props PlanAddFormProps) ui.Node {
 		}
 	}))
 
-	acctOpts := []ui.Node{Option(Value(""), SelectedIf(account.Get() == ""), uistate.T("plans.prefillNone"))}
+	var accounts []domain.Account
 	if app != nil {
-		for _, a := range app.Accounts() {
-			if a.Archived {
-				continue
-			}
-			acctOpts = append(acctOpts, Option(Value(a.ID), SelectedIf(account.Get() == a.ID), a.Name))
-		}
+		accounts = app.Accounts()
 	}
 
 	form := Form(css.Class("plan-add-form"), OnSubmit(save),
@@ -172,8 +167,15 @@ func PlanAddForm(props PlanAddFormProps) ui.Node {
 			// Account prefill: selecting an account fills the start-balance input from that
 			// account's current balance so the user doesn't have to look it up.
 			Label(css.Class("field-label"), uistate.T("plans.prefillAccount"),
-				Select(css.Class("field"), Attr("aria-label", uistate.T("plans.prefillAccount")),
-					Attr("data-testid", "plan-prefill-account"), OnChange(onAccount), acctOpts)),
+				accountpicker.Picker(accountpicker.Props{
+					ID:         "plan-prefill-account",
+					Label:      uistate.T("plans.prefillAccount"),
+					Accounts:   accounts,
+					Selected:   account.Get(),
+					OnChange:   onAccount,
+					ClearLabel: uistate.T("plans.prefillNone"),
+					TestID:     "plan-prefill-account",
+				})),
 			labeledField(uistate.T("plans.startPlaceholder", base),
 				Input(css.Class("field"), Type("number"), Step("0.01"), OnInput(onStart), uiw.FieldValue(start.Get()))),
 			labeledField(uistate.T("plans.monthlyPlaceholder", base),

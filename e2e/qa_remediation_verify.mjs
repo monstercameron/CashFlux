@@ -37,9 +37,9 @@ await page.locator('button:has-text("Add account")').first().click();
 await page.waitForTimeout(900);
 const addForm = page.locator('[data-testid="account-add-form"]');
 await addForm.locator('input[type="text"]').first().fill("QA H1 Loan");
-// account type select is the first plain select in the form (copy-existing has its own testid)
+// account type select is the first select in the form (copy-existing is an account picker button, not a select)
 const typeSel = addForm.locator("select").filter({ hasNot: page.locator('[data-testid]') }).first();
-await addForm.locator("select").nth((await addForm.locator('[data-testid="account-copy-existing"]').count()) ? 1 : 0)
+await addForm.locator("select").first()
   .selectOption({ label: "Loan" }).catch(async () => {
     // fall back: find whichever select offers a Loan option
     const sels = await addForm.locator("select").all();
@@ -59,15 +59,19 @@ check("H1 setup: loan created showing $500 owed", body.includes("QA H1 Loan"));
 // transfer $50 from the first eligible source to the loan
 await page.locator('button:has-text("Transfer money")').first().click();
 await page.waitForTimeout(900);
+// The account pickers portal their open list to <body>; options are found by the trigger's id.
 const fromSel = page.locator('[data-testid="page-xfer-from-select"]');
-const fromOpts = await fromSel.locator("option").all();
-for (const o of fromOpts) { const v = await o.getAttribute("value"); if (v) { await fromSel.selectOption(v); break; } }
+await fromSel.click();
+const fromId = await fromSel.getAttribute("id");
+// The first option is "Choose source account"; take the first real account after it.
+await page.locator(`#${fromId}-listbox [role="option"]`).filter({ hasNotText: /^Choose/ }).first().click();
 const toSel = page.locator('[data-testid="page-xfer-to-select"]');
-const toOpts = await toSel.locator("option").all();
-let toVal = "";
-for (const o of toOpts) { const t = await o.innerText(); const v = await o.getAttribute("value"); if (v && t.includes("QA H1 Loan")) { toVal = v; break; } }
-check("H1: loan appears as transfer destination", toVal !== "");
-await toSel.selectOption(toVal);
+await toSel.click();
+const toId = await toSel.getAttribute("id");
+await page.locator(`#${toId}-search`).fill("QA H1 Loan");
+const loanOpt = page.locator(`#${toId}-listbox [role="option"]`).filter({ hasText: "QA H1 Loan" });
+check("H1: loan appears as transfer destination", (await loanOpt.count()) > 0);
+if (await loanOpt.count()) await loanOpt.first().click();
 await page.locator('[data-testid="page-xfer-amt"]').fill("50");
 await page.locator('[data-testid="page-transfer-form"] button[type="submit"]').click();
 await page.waitForTimeout(1300);
@@ -484,8 +488,20 @@ const sweepBtn = page.locator('[data-testid="acct-sweep-btn"]');
 if (await sweepBtn.count()) {
   await sweepBtn.click();
   await page.waitForTimeout(900);
-  const srcOpts = await page.locator('[data-testid="sweep-cfg-source"] option').allInnerTexts();
-  const dstOpts = await page.locator('[data-testid="sweep-cfg-dest"] option').allInnerTexts();
+  // The account pickers portal their open list to <body>: open each, read its options, and
+  // pick the leading "Choose an account…" entry to close it without changing anything.
+  const pickerOptions = async (testId) => {
+    const trigger = page.locator(`[data-testid="${testId}"]`);
+    await trigger.click();
+    const id = await trigger.getAttribute("id");
+    const opts = page.locator(`#${id}-listbox [role="option"]`);
+    await opts.first().waitFor();
+    const texts = await opts.allInnerTexts();
+    await opts.first().click();
+    return texts;
+  };
+  const srcOpts = await pickerOptions("sweep-cfg-source");
+  const dstOpts = await pickerOptions("sweep-cfg-dest");
   const badSrc = srcOpts.filter((o) => /Mortgage|Condo|401|Loan|Stonks|Brokerage/i.test(o));
   check("CF-12: sweep sources are liquid cash only", badSrc.length === 0, badSrc.join(", ") || `${srcOpts.length - 1} sources`);
   const badDst = dstOpts.filter((o) => /Condo|Property|Vehicle/i.test(o));

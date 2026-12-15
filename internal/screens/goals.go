@@ -194,23 +194,21 @@ func habitCadenceOptions() []uiw.SelectOption {
 	return out
 }
 
-// goalAccountOptions builds the linked-account SelectOptions for a goal, with a
-// leading "no link" choice. C7: only LIQUID cash accounts are offered (the same
-// eligibility the earmark picker uses) — a goal's money doesn't live in a mortgage
-// or a 401(k). An already-linked ineligible account is grandfathered so an existing
-// choice never silently vanishes from its own picker.
-func goalAccountOptions(accounts []domain.Account, selected string) []uiw.SelectOption {
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("goals.noLink")}}
+// goalLinkAccounts returns the accounts a goal may link to. C7: only LIQUID cash
+// accounts are offered (the same eligibility the earmark picker uses) — a goal's
+// money doesn't live in a mortgage or a 401(k). An already-linked ineligible
+// account is grandfathered so an existing choice never silently vanishes from its
+// own picker; archived accounts are left to the picker, which keeps only the
+// selected one.
+func goalLinkAccounts(accounts []domain.Account, selected string) []domain.Account {
+	out := make([]domain.Account, 0, len(accounts))
 	for _, a := range accounts {
-		if a.Archived && a.ID != selected {
-			continue
-		}
 		if !earmarkEligibleType(a.Type) && a.ID != selected {
 			continue
 		}
-		opts = append(opts, uiw.SelectOption{Value: a.ID, Label: a.Name})
+		out = append(out, a)
 	}
-	return opts
+	return out
 }
 
 // goalCategoryOptions builds the linked-category SelectOptions for a goal/fund,

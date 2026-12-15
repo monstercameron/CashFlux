@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -79,7 +80,6 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 	onLabel := ui.UseEvent(func(v string) { labelS.Set(v) })
 	onAmount := ui.UseEvent(func(v string) { amountS.Set(v) })
 	onCadence := ui.UseEvent(func(e ui.Event) { cadenceS.Set(e.GetValue()) })
-	onAccount := ui.UseEvent(func(e ui.Event) { accountS.Set(e.GetValue()) })
 	onCategory := ui.UseEvent(func(e ui.Event) { categoryS.Set(e.GetValue()) })
 	onDue := ui.UseEvent(func(v string) { dueS.Set(v) })
 
@@ -150,15 +150,10 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 	} {
 		cadenceOpts = append(cadenceOpts, Option(Value(string(c)), SelectedIf(cadenceS.Get() == string(c)), recurCadence(c)))
 	}
-	acctOpts := []ui.Node{Option(Value(""), SelectedIf(accountS.Get() == ""), uistate.T("recurring.noAccount"))}
 	catOpts := []ui.Node{Option(Value(""), SelectedIf(categoryS.Get() == ""), uistate.T("recurring.noCategory"))}
+	var accounts []domain.Account
 	if app != nil {
-		for _, a := range app.Accounts() {
-			if a.Archived {
-				continue
-			}
-			acctOpts = append(acctOpts, Option(Value(a.ID), SelectedIf(accountS.Get() == a.ID), a.Name))
-		}
+		accounts = app.Accounts()
 		for _, c := range app.Categories() {
 			catOpts = append(catOpts, Option(Value(c.ID), SelectedIf(categoryS.Get() == c.ID), c.Name))
 		}
@@ -191,8 +186,15 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 				Select(css.Class("field"), Attr("aria-label", uistate.T("recurring.cadence")), Attr("data-testid", "rec-cadence"),
 					OnChange(onCadence), cadenceOpts)),
 			labeledField(uistate.T("recurring.accountOptional"),
-				Select(css.Class("field"), Attr("aria-label", uistate.T("recurring.account")), Attr("data-testid", "rec-account"),
-					OnChange(onAccount), acctOpts)),
+				accountpicker.Picker(accountpicker.Props{
+					ID:         "rec-account",
+					Label:      uistate.T("recurring.account"),
+					Accounts:   accounts,
+					Selected:   accountS.Get(),
+					OnChange:   func(id string) { accountS.Set(id) },
+					ClearLabel: uistate.T("recurring.noAccount"),
+					TestID:     "rec-account",
+				})),
 			labeledField(uistate.T("recurring.categoryOptional"),
 				Select(css.Class("field"), Attr("aria-label", uistate.T("recurring.category")), Attr("data-testid", "rec-category"),
 					OnChange(onCategory), catOpts)),

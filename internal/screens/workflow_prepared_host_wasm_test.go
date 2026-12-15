@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/workflow"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -63,7 +64,7 @@ func TestWorkflowComposerScheduledTransferUsesPreparedScheduleAndDedupe(t *testi
 	app := workflowHostApp(t)
 	f := render.New(t)
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(Workflows))
+	f.Render(Body(ui.CreateElement(Workflows)))
 	f.Stabilize()
 	before := time.Now()
 
@@ -86,14 +87,13 @@ func TestWorkflowComposerScheduledTransferUsesPreparedScheduleAndDedupe(t *testi
 	}
 	action.Change(string(workflow.ActionTransfer))
 	f.Stabilize()
-	from := workflowHostTestID(f, "select", "wf-draft-transfer-from")
-	to := workflowHostTestID(f, "select", "wf-draft-transfer-to")
 	amount := workflowHostTestID(f, "input", "wf-draft-transfer-amount")
-	if from == nil || to == nil || amount == nil {
-		t.Fatal("scheduled transfer controls are missing")
+	if amount == nil {
+		t.Fatal("scheduled transfer amount is missing")
 	}
-	from.Change("checking")
-	to.Change("savings")
+	acctPickerChoose(t, f, "wf-draft-transfer-from", "Checking")
+	acctPickerChoose(t, f, "wf-draft-transfer-to", "Savings")
+	amount = workflowHostTestID(f, "input", "wf-draft-transfer-amount")
 	amount.Input("25.00")
 	save := workflowHostButton(f, "Save workflow")
 	if save == nil {
@@ -125,7 +125,7 @@ func TestWorkflowComposerSameAccountTransferKeepsNeedsValueMessage(t *testing.T)
 	app := workflowHostApp(t)
 	f := render.New(t)
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(Workflows))
+	f.Render(Body(ui.CreateElement(Workflows)))
 	f.Stabilize()
 	name := workflowHostTestID(f, "input", "wf-draft-name")
 	action := workflowHostTestID(f, "select", "wf-draft-action")
@@ -135,14 +135,13 @@ func TestWorkflowComposerSameAccountTransferKeepsNeedsValueMessage(t *testing.T)
 	name.Input("Transfer to itself")
 	action.Change(string(workflow.ActionTransfer))
 	f.Stabilize()
-	from := workflowHostTestID(f, "select", "wf-draft-transfer-from")
-	to := workflowHostTestID(f, "select", "wf-draft-transfer-to")
 	amount := workflowHostTestID(f, "input", "wf-draft-transfer-amount")
-	if from == nil || to == nil || amount == nil {
-		t.Fatal("transfer draft controls are missing")
+	if amount == nil {
+		t.Fatal("transfer draft amount is missing")
 	}
-	from.Change("checking")
-	to.Change("checking")
+	acctPickerChoose(t, f, "wf-draft-transfer-from", "Checking")
+	acctPickerChoose(t, f, "wf-draft-transfer-to", "Checking")
+	amount = workflowHostTestID(f, "input", "wf-draft-transfer-amount")
 	amount.Input("25.00")
 	add := workflowHostButton(f, "Add action")
 	if add == nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -30,15 +31,13 @@ func TestSweepRulesFormAddsARuleFromItsPickers(t *testing.T) {
 
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(SweepRulesForm, SweepRulesFormProps{}))
+	f.Render(Body(ui.CreateElement(SweepRulesForm, SweepRulesFormProps{})))
 	f.Stabilize()
 
-	byTestID(f, "select", "sweep-cfg-source").Dispatch("onchange", render.Event{Value: checking.ID})
-	f.Stabilize()
+	acctPickerChoose(t, f, "sweep-cfg-source", "Checking (USD)")
 	byTestID(f, "input", "sweep-cfg-keep").Input("3000")
 	f.Stabilize()
-	byTestID(f, "select", "sweep-cfg-dest").Dispatch("onchange", render.Event{Value: savings.ID})
-	f.Stabilize()
+	acctPickerChoose(t, f, "sweep-cfg-dest", "Savings (USD)")
 	byTestID(f, "select", "sweep-cfg-cadence").Dispatch("onchange", render.Event{Value: string(domain.SweepWeekly)})
 	f.Stabilize()
 	byTestID(f, "form", "sweep-rules-form").Submit()
@@ -66,7 +65,7 @@ func TestSweepRulesFormRefusesTheSameAccountTwice(t *testing.T) {
 	}
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(SweepRulesForm, SweepRulesFormProps{}))
+	f.Render(Body(ui.CreateElement(SweepRulesForm, SweepRulesFormProps{})))
 	f.Stabilize()
 
 	byTestID(f, "form", "sweep-rules-form").Submit()
@@ -154,7 +153,7 @@ func TestSweepRulesFormListsARuleAsAnEntityRowWithARemoveButton(t *testing.T) {
 	}
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(SweepRulesForm, SweepRulesFormProps{}))
+	f.Render(Body(ui.CreateElement(SweepRulesForm, SweepRulesFormProps{})))
 	f.Stabilize()
 
 	row := byTestID(f, "div", "sweep-rule-row-"+rule.ID)

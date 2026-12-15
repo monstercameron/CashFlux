@@ -11,6 +11,7 @@ var swUpdateKeys = Catalog{
 	"swupdate.reloadAria":     "Reload CashFlux to use the update",
 	"swupdate.dismissAria":    "Hide the update message for now",
 	"swupdate.applyingUpdate":    "Applying the update…",
+	"swupdate.downloadingUpdate": "Downloading the update… CashFlux reloads by itself when it is ready.",
 	"swupdate.confirmReloadBusy": "You have pending changes or a sync conflict review open. Reload now to switch to the newer version anyway?",
 }
 

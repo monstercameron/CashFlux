@@ -577,6 +577,28 @@ func registerUIComponents() {
 		gap("var(--space-2) var(--space-3)"),
 	)
 
+	// Account pickers replace native selects, so their trigger keeps the select's
+	// look: the same height, padding, border and a chevron at the end.
+	rule(".cf-account-picker",
+		minHeight("44px"),
+		padding("var(--space-2) var(--space-3)"),
+		background("var(--bg-elev)"),
+		border("1px solid var(--control-border)"),
+		borderRadius("var(--radius-md)"),
+		color("var(--text)"),
+		textAlign("left"),
+		cursor("pointer"),
+	)
+	rule(".cf-account-picker::after",
+		content("\"▾\""),
+		marginLeft("auto"),
+		color("var(--text-dim)"),
+		lineHeight("1"),
+	)
+	rule(".cf-account-picker:disabled",
+		opacity("0.6"),
+		cursor("not-allowed"),
+	)
 	// Shared Picker styling: theme-native popover, search input, option hover/selected, and settings row fill.
 	rule(".set-model-row .cf-picker",
 		flex("1 1 0"),

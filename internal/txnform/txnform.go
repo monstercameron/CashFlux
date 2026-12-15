@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/acctsort"
 	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -425,12 +424,6 @@ func editMagnitude(amount int64) int64 {
 		return amount
 	}
 	return magnitude
-}
-
-// AccountChoices supplies the editor's sorted accounts and movement counterparties.
-func AccountChoices(accounts []domain.Account, t domain.Transaction) ([]domain.Account, []txnclassify.Choice) {
-	sorted := acctsort.ForPicker(accounts)
-	return sorted, txnclassify.Counterparties(t, sorted)
 }
 
 // RulePhrase uses a nonblank trimmed payee, falling back to the description.

@@ -11,7 +11,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -597,19 +599,22 @@ func Rules() ui.Node {
 // UNLESS structured conditions are set (conditions override the phrase at
 // evaluation time, so a pure-conditions rule is legitimate — C105). Keeps the
 // raw appstate error out of the UI by checking the same invariants client-side.
-// ruleBillAccountOptions builds the account picker options for a rule's "link as bill
-// payment" action: a leading "no bill account" option plus every non-archived account.
-func ruleBillAccountOptions(app *appstate.App) []uiw.SelectOption {
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("rules.billNone")}}
-	if app == nil {
-		return opts
+// ruleBillAccountPicker is the account picker for a rule's "link as bill payment"
+// action: a leading "no bill account" choice plus the household's accounts.
+func ruleBillAccountPicker(app *appstate.App, id, selected, testID string, onChange func(id string)) ui.Node {
+	var accounts []domain.Account
+	if app != nil {
+		accounts = app.Accounts()
 	}
-	for _, a := range app.Accounts() {
-		if !a.Archived {
-			opts = append(opts, uiw.SelectOption{Value: a.ID, Label: a.Name})
-		}
-	}
-	return opts
+	return accountpicker.Picker(accountpicker.Props{
+		ID:         id,
+		Label:      uistate.T("rules.billAccountFieldLabel"),
+		Accounts:   accounts,
+		Selected:   selected,
+		OnChange:   onChange,
+		ClearLabel: uistate.T("rules.billNone"),
+		TestID:     testID,
+	})
 }
 
 func validateRuleInput(match string, hasConditions, hasAction bool) string {

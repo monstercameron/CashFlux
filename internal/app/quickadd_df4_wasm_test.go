@@ -91,11 +91,8 @@ func TestQuickAddSaveAndAnotherResolvesAccountAgainDF4(t *testing.T) {
 	}
 }
 
+// quickAddAccountSelected reports whether the account picker's trigger shows label.
 func quickAddAccountSelected(f *render.Fixture, label string) bool {
-	for _, option := range f.AllByTag("option") {
-		if option.Text() == label && option.Property("selected") == true {
-			return true
-		}
-	}
-	return false
+	trigger := findAppTestID(f, "button", "txn-add-account")
+	return trigger != nil && trigger.Text() == label
 }

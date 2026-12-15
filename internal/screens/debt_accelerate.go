@@ -9,8 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/debtplan"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -44,12 +46,12 @@ func debtAccelerateWidget(props debtPanelProps) ui.Node {
 	}
 	fmtM := func(v int64) string { return fmtMoney(money.New(v, base)) }
 
-	debts := accelerateDebts(app)
+	debts, debtAccounts := accelerateDebts(app)
 
 	body := debtSection("sec-accelerate", uistate.T("accel.title"), Fragment(),
 		Fragment(
 			P(css.Class("muted"), uistate.T("accel.sub")),
-			ui.CreateElement(biweeklyPanel, acceleratePanelProps{Debts: debts, Base: base, FmtM: fmtM}),
+			ui.CreateElement(biweeklyPanel, acceleratePanelProps{Debts: debts, DebtAccounts: debtAccounts, Base: base, FmtM: fmtM}),
 			ui.CreateElement(consolidatePanel, acceleratePanelProps{Debts: debts, Base: base, FmtM: fmtM}),
 		))
 	return uiw.Widget(uiw.WidgetProps{
@@ -61,14 +63,18 @@ func debtAccelerateWidget(props debtPanelProps) ui.Node {
 // acceleratePanelProps carries the household's debts to each comparison.
 type acceleratePanelProps struct {
 	Debts []debtplan.Debt
-	Base  string
-	FmtM  func(int64) string
+	// DebtAccounts are the accounts behind Debts, for the debt picker.
+	DebtAccounts []domain.Account
+	Base         string
+	FmtM         func(int64) string
 }
 
-// accelerateDebts reads the household's liabilities into the engine's shape.
-func accelerateDebts(app *appstate.App) []debtplan.Debt {
+// accelerateDebts reads the household's liabilities that carry a balance into
+// the engine's shape, with the accounts they come from.
+func accelerateDebts(app *appstate.App) ([]debtplan.Debt, []domain.Account) {
 	txns := app.Transactions()
 	out := make([]debtplan.Debt, 0, 4)
+	var accounts []domain.Account
 	for _, a := range app.Accounts() {
 		if a.Archived || !a.Type.IsLiability() {
 			continue
@@ -90,8 +96,9 @@ func accelerateDebts(app *appstate.App) []debtplan.Debt {
 			ID: a.ID, Name: a.Name, BalanceMinor: owed,
 			APRPct: a.RateAPROrZero(), MinPaymentMinor: a.MinPayment.Amount,
 		})
+		accounts = append(accounts, a)
 	}
-	return out
+	return out, accounts
 }
 
 // biweeklyPanel compares monthly against fortnightly payments on one debt.
@@ -118,11 +125,6 @@ func biweeklyPanel(props acceleratePanelProps) ui.Node {
 	term := 60
 	if n, err := strconv.Atoi(strings.TrimSpace(termS.Get())); err == nil && n > 0 && n <= 600 {
 		term = n
-	}
-
-	opts := make([]uiw.SelectOption, 0, len(props.Debts))
-	for _, d := range props.Debts {
-		opts = append(opts, uiw.SelectOption{Value: d.ID, Label: d.Name})
 	}
 
 	var reading ui.Node
@@ -153,9 +155,9 @@ func biweeklyPanel(props acceleratePanelProps) ui.Node {
 			Span(css.Class("t-body", tw.FontMedium), uistate.T("accel.biweeklyTitle"))),
 		Div(css.Class("accel-inputs"),
 			labeledField(uistate.T("accel.whichDebt"),
-				uiw.SelectInput(uiw.SelectInputProps{
-					Options: opts, Selected: pick, OnChange: onSelect,
-					AriaLabel: uistate.T("accel.whichDebt"), TestID: "accel-debt",
+				accountpicker.Picker(accountpicker.Props{
+					ID: "accel-debt", Label: uistate.T("accel.whichDebt"),
+					Accounts: props.DebtAccounts, Selected: pick, OnChange: onSelect, TestID: "accel-debt",
 				})),
 			labeledField(uistate.T("accel.termLabel"),
 				Input(css.Class("field"), Type("number"), Attr("min", "1"), Attr("max", "600"),

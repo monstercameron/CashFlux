@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -41,18 +42,6 @@ type AccountAddFormProps struct {
 // message and stays open. The AddHost modal renders it.
 func AccountAddForm(props AccountAddFormProps) ui.Node {
 	return ui.CreateElement(accountAddForm, props)
-}
-
-// acctCopyOptions builds the "Copy an existing account…" starter options: a
-// placeholder action label first, then every unarchived account.
-func acctCopyOptions(accounts []domain.Account) []uiw.SelectOption {
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("accounts.copyExisting")}}
-	for _, ac := range accounts {
-		if !ac.Archived {
-			opts = append(opts, uiw.SelectOption{Value: ac.ID, Label: ac.Name})
-		}
-	}
-	return opts
 }
 
 // accountDraft is everything the add form collects. It is one typed value, so a copy or a reset is
@@ -304,7 +293,6 @@ func accountAddForm(props AccountAddFormProps) ui.Node {
 	// when the data revision moves, not on every keystroke. The revision is the change token: the
 	// lists hold slices and maps, which compare by identity, so their own values would never match.
 	rev := uistate.UseDataRevision().Get()
-	copyOptions := ui.UseMemo(func() []uiw.SelectOption { return acctCopyOptions(accounts) }, rev)
 	institutionNames := ui.UseMemo(func() []string { return domain.UniqueInstitutions(accounts) }, rev)
 	typeOptions := ui.UseMemo(func() []uiw.SelectOption {
 		return uiw.OptionsFrom(domain.AllAccountTypes,
@@ -425,9 +413,10 @@ func accountAddForm(props AccountAddFormProps) ui.Node {
 		// field.
 		copyStarter = Div(css.Class("acct-add-wide"),
 			labeledField(uistate.T("accounts.copyExisting"),
-				uiw.SelectInput(uiw.SelectInputProps{
-					Options: copyOptions, Selected: "", TestID: "account-copy-existing",
-					OnChange: copyFrom, AriaLabel: uistate.T("accounts.copyExisting"),
+				accountpicker.Picker(accountpicker.Props{
+					ID: "account-copy-existing", Label: uistate.T("accounts.copyExisting"),
+					Accounts: accounts, OnChange: copyFrom,
+					Placeholder: uistate.T("accounts.copyExisting"), TestID: "account-copy-existing",
 				})))
 	}
 	if isOther {

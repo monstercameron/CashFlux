@@ -63,13 +63,45 @@ func TestRiskFirstSortStable(t *testing.T) {
 // as balances move.
 func TestForPickerOrdersByNameCaseInsensitively(t *testing.T) {
 	in := []domain.Account{
-		{ID: "3", Name: "savings"},
-		{ID: "1", Name: "Checking"},
-		{ID: "2", Name: "amex"},
-		{ID: "4", Name: "Brokerage"},
+		{ID: "3", Name: "savings", Type: domain.TypeSavings},
+		{ID: "1", Name: "Checking", Type: domain.TypeChecking},
+		{ID: "2", Name: "amex", Type: domain.TypeChecking},
+		{ID: "4", Name: "Brokerage", Type: domain.TypeDebit},
 	}
 	got := ForPicker(in)
 	want := []string{"amex", "Brokerage", "Checking", "savings"}
+	for i, w := range want {
+		if got[i].Name != w {
+			t.Errorf("position %d = %q, want %q (full: %v)", i, got[i].Name, w, names(got))
+		}
+	}
+}
+
+// Everyday bank accounts lead, then cards, then loans, then the rest, each
+// group A to Z.
+func TestForPickerGroupsByKindBeforeName(t *testing.T) {
+	in := []domain.Account{
+		{ID: "1", Name: "Zillow house", Type: domain.TypeProperty},
+		{ID: "2", Name: "Amex", Type: domain.TypeCreditCard},
+		{ID: "3", Name: "Car loan", Type: domain.TypeLoan},
+		{ID: "4", Name: "Wallet", Type: domain.TypeCash},
+		{ID: "5", Name: "401k", Type: domain.TypeRetirement},
+		{ID: "6", Name: "Bank of A", Type: domain.TypeChecking},
+		{ID: "7", Name: "Electric", Type: domain.TypeUtilities},
+		{ID: "8", Name: "Mortgage", Type: domain.TypeMortgage},
+		{ID: "9", Name: "Chase debit", Type: domain.TypeDebit},
+		{ID: "10", Name: "Visa", Type: domain.TypeCreditCard},
+		{ID: "11", Name: "HELOC", Type: domain.TypeLineOfCredit},
+	}
+	got := ForPicker(in)
+	want := []string{
+		"Bank of A", "Chase debit", "Wallet",
+		"Amex", "HELOC", "Visa",
+		"Car loan", "Mortgage",
+		"401k",
+		"Zillow house",
+		"Electric",
+	}
 	for i, w := range want {
 		if got[i].Name != w {
 			t.Errorf("position %d = %q, want %q (full: %v)", i, got[i].Name, w, names(got))

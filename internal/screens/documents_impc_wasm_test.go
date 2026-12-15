@@ -224,7 +224,7 @@ func draftReviewFixture(props draftReviewTestProps) ui.Node {
 	return ui.CreateElement(paginatedDraftReview, draftReviewProps{
 		Rows: props.rows, VisibleRows: props.rows[props.start:props.end], Start: props.start,
 		Page: props.page, PageCount: 13, ReviewCur: "USD", ImportAcctID: "acct-1", Summary: &summary,
-		ClearDraft: noop, OnPage: func(int) {}, OnAcctChange: noop,
+		ClearDraft: noop, OnPage: func(int) {}, OnAcctChange: func(string) {},
 		OnReceiptTotal: noop, OnReceiptMerchant: noop, OnImportDraft: noop, OnImportReceipt: noop,
 		OnRemoveDraft: func(int) {}, OnUpdateDraft: props.onUpdate,
 	})

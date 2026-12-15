@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -235,7 +236,6 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 	}))
 
 	ownerOptions := ownerSelectOptions(app.Members(), owner.Get())
-	linkOptions := goalAccountOptions(accounts, linkAcct.Get())
 	catOptions := goalCategoryOptions(app.Categories(), categoryID.Get())
 
 	// Wish→goal assist: if the typed name parses as a free-text savings wish,
@@ -401,11 +401,13 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 						})),
 					If(financial, Fragment(
 						labeledField(uistate.T("goals.linkedOptional"),
-							uiw.SelectInput(uiw.SelectInputProps{
-								Options:   linkOptions,
-								Selected:  linkAcct.Get(),
-								OnChange:  func(v string) { linkAcct.Set(v) },
-								AriaLabel: uistate.T("goals.linkedOptional"),
+							accountpicker.Picker(accountpicker.Props{
+								ID:         "goal-add-link-account",
+								Label:      uistate.T("goals.linkedOptional"),
+								Accounts:   goalLinkAccounts(accounts, linkAcct.Get()),
+								Selected:   linkAcct.Get(),
+								OnChange:   func(id string) { linkAcct.Set(id) },
+								ClearLabel: uistate.T("goals.noLink"),
 							})),
 						// C6: what linking DOES (and does not do), said where it's chosen.
 						Div(css.Class("fg-span"),

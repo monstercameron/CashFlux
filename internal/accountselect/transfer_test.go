@@ -41,8 +41,8 @@ func TestTransferCandidatesApplyEligibilityRules(t *testing.T) {
 	if got, want := candidateIDs(from), []string{"chk", "sav", "travel"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("from = %v, want %v", got, want)
 	}
-	if got, want := candidateIDs(to), []string{"k401", "chk", "sav", "travel", "card"}; !reflect.DeepEqual(got, want) {
-		// ForPicker sorts by name, case-insensitively.
+	if got, want := candidateIDs(to), []string{"chk", "sav", "travel", "card", "k401"}; !reflect.DeepEqual(got, want) {
+		// ForPicker groups by kind (bank, credit, investments), then sorts by name.
 		t.Fatalf("to = %v, want %v", got, want)
 	}
 }

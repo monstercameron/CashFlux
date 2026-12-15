@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -97,11 +98,10 @@ func TestAccountAddFormCopiesAnExistingAccount(t *testing.T) {
 
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(AccountAddForm, AccountAddFormProps{}))
+	f.Render(Body(ui.CreateElement(AccountAddForm, AccountAddFormProps{})))
 	f.Stabilize()
 
-	byTestID(f, "select", "account-copy-existing").Dispatch("onchange", render.Event{Value: source.ID})
-	f.Stabilize()
+	acctPickerChoose(t, f, "account-copy-existing", source.Name)
 	byTestID(f, "form", "account-add-form").Submit()
 	f.Stabilize()
 
@@ -279,13 +279,12 @@ func TestAccountAddFormCopyCarriesTheSourceCurrency(t *testing.T) {
 
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(AccountAddForm, AccountAddFormProps{}))
+	f.Render(Body(ui.CreateElement(AccountAddForm, AccountAddFormProps{})))
 	f.Stabilize()
 
 	copyAndSave := func(source domain.Account) domain.Account {
 		t.Helper()
-		byTestID(f, "select", "account-copy-existing").Dispatch("onchange", render.Event{Value: source.ID})
-		f.Stabilize()
+		acctPickerChoose(t, f, "account-copy-existing", source.Name)
 		if byTestID(f, "select", "account-currency-select") == nil {
 			t.Fatalf("copying %q left the currency picker hidden: %s", source.Name, f.Text())
 		}

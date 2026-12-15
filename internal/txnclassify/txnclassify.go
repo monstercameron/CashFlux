@@ -84,15 +84,27 @@ type Choice struct {
 	IsDebt bool
 }
 
-// Counterparties lists the accounts t could name as the far side of a move: every
-// account except the one it is already posted to. Order follows the input, so a
-// caller that sorted its accounts keeps that order.
-func Counterparties(t domain.Transaction, accounts []domain.Account) []Choice {
-	out := make([]Choice, 0, len(accounts))
+// CounterpartyAccounts returns the accounts t could name as the far side of a
+// move: every account except the one it is already posted to. Order follows the
+// input.
+func CounterpartyAccounts(t domain.Transaction, accounts []domain.Account) []domain.Account {
+	out := make([]domain.Account, 0, len(accounts))
 	for _, a := range accounts {
 		if a.ID == t.AccountID {
 			continue // a transaction cannot be a transfer to its own account
 		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// Counterparties lists the accounts t could name as the far side of a move, as
+// choices: every account except the one it is already posted to. Order follows
+// the input, so a caller that sorted its accounts keeps that order.
+func Counterparties(t domain.Transaction, accounts []domain.Account) []Choice {
+	far := CounterpartyAccounts(t, accounts)
+	out := make([]Choice, 0, len(far))
+	for _, a := range far {
 		out = append(out, Choice{AccountID: a.ID, Name: a.Name, IsDebt: a.Class == domain.ClassLiability})
 	}
 	return out

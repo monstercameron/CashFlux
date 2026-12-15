@@ -326,18 +326,6 @@ func memberRoleOptions() []uiw.SelectOption {
 	}
 }
 
-// memberDefaultAccountOptions lists "Inherit" (no per-member default) then every
-// account by name, for the per-member default-account preference.
-func memberDefaultAccountOptions() []uiw.SelectOption {
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("members.prefInherit")}}
-	if app := appstate.Default; app != nil {
-		for _, a := range app.Accounts() {
-			opts = append(opts, uiw.SelectOption{Value: a.ID, Label: a.Name})
-		}
-	}
-	return opts
-}
-
 type memberRowProps struct {
 	Member domain.Member
 	// Worth/Spent/Share are the person's prepared ledger facts: net worth, spending

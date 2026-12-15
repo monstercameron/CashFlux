@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -304,24 +305,15 @@ func postMemberDefaultError(err error) {
 	}
 }
 
-// acctTransferOptions builds the From/To pickers for both transfer forms from the
-// shared eligibility rule in accountselect.TransferCandidates. A transfer TO a
-// liability is a payment, and the option label says so.
-func acctTransferOptions(accounts []domain.Account, fromID, toID string) (fromOpts, toOpts []uiw.SelectOption) {
-	from, to := accountselect.TransferCandidates(accounts, fromID, toID)
-	fromOpts = []uiw.SelectOption{{Value: "", Label: uistate.T("accounts.transferFromPlaceholder")}}
-	toOpts = []uiw.SelectOption{{Value: "", Label: uistate.T("accounts.transferToPlaceholder")}}
-	for _, c := range from {
-		fromOpts = append(fromOpts, uiw.SelectOption{Value: c.ID, Label: c.Label})
+// acctTransferLabel labels an account in either transfer picker: its name with
+// its currency code, and a transfer TO a liability is a payment, so the
+// destination label says so.
+func acctTransferLabel(a domain.Account, base string) string {
+	label := accountselect.WithCurrency(a, base)
+	if a.Class == domain.ClassLiability {
+		label += uistate.T("accounts.transferPaymentSuffix")
 	}
-	for _, c := range to {
-		label := c.Label
-		if c.LiabilityPayment {
-			label += uistate.T("accounts.transferPaymentSuffix")
-		}
-		toOpts = append(toOpts, uiw.SelectOption{Value: c.ID, Label: label})
-	}
-	return fromOpts, toOpts
+	return label
 }
 
 // acctTransferFXNote shows the cross-currency meaning of a transfer before it posts.
@@ -1145,7 +1137,7 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 	// One shared eligibility rule for both transfer forms (liquid sources; no
 	// property/vehicle destinations; liabilities labelled as payments).
 	accounts := app.Accounts()
-	fromOpts, toOpts := acctTransferOptions(accounts, pfrom, pto)
+	fromAccts, toAccts := accountselect.TransferAccounts(accounts, pfrom, pto)
 	sameAcct := pfrom != "" && pto != "" && pfrom == pto
 	fromCcy, toCcy := accountselect.CurrencyOf(accounts, pfrom), accountselect.CurrencyOf(accounts, pto)
 	crossCcy := accountselect.IsCrossCurrency(accounts, pfrom, pto)
@@ -1159,18 +1151,22 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 		AriaLabel(uistate.T("accounts.transferFormLabel")), OnSubmit(submit),
 		Div(css.Class("modal-scroll"),
 			uiw.Field(uiw.FieldProps{
-				Label: uistate.T("accounts.transferFromLabel"),
+				ID: "page-xfer-from", Label: uistate.T("accounts.transferFromLabel"),
 				Control: func(a uiw.FieldA11y) ui.Node {
-					return uiw.SelectInput(uiw.SelectInputProps{Options: fromOpts, Selected: pfrom, ID: a.ID, OnChange: func(v string) { fromS.Set(v) },
-						AriaLabel: uistate.T("accounts.transferFromLabel"), TestID: "page-xfer-from-select"})
+					return accountpicker.Picker(accountpicker.Props{ID: a.ID, Label: uistate.T("accounts.transferFromLabel"),
+						Accounts: fromAccts, Selected: pfrom, OnChange: func(id string) { fromS.Set(id) },
+						ClearLabel: uistate.T("accounts.transferFromPlaceholder"), LabelFor: acctTransferLabel,
+						DescribedBy: a.DescribedBy, TestID: "page-xfer-from-select"})
 				},
 			}),
 			uiw.Field(uiw.FieldProps{
-				Label: uistate.T("accounts.transferToLabel"),
+				ID: "page-xfer-to", Label: uistate.T("accounts.transferToLabel"),
 				Error: ifStr(sameAcct, uistate.T("accounts.transferSameAccountErr"), ""),
 				Control: func(a uiw.FieldA11y) ui.Node {
-					return uiw.SelectInput(uiw.SelectInputProps{Options: toOpts, Selected: pto, ID: a.ID, OnChange: func(v string) { toS.Set(v) },
-						AriaLabel: uistate.T("accounts.transferToLabel"), TestID: "page-xfer-to-select"})
+					return accountpicker.Picker(accountpicker.Props{ID: a.ID, Label: uistate.T("accounts.transferToLabel"),
+						Accounts: toAccts, Selected: pto, OnChange: func(id string) { toS.Set(id) },
+						ClearLabel: uistate.T("accounts.transferToPlaceholder"), LabelFor: acctTransferLabel,
+						DescribedBy: a.DescribedBy, TestID: "page-xfer-to-select"})
 				},
 			}),
 			uiw.Field(uiw.FieldProps{

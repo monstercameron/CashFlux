@@ -9,6 +9,8 @@ import (
 	"strconv"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
+	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -47,11 +49,9 @@ func SweepRulesForm(props SweepRulesFormProps) ui.Node {
 	accounts := app.Accounts()
 	names := map[string]string{}
 	curOf := map[string]string{}
-	byID := map[string]domain.Account{}
 	for _, a := range accounts {
 		names[a.ID] = a.Name
 		curOf[a.ID] = a.Currency
-		byID[a.ID] = a
 	}
 	// nameOf is the account's name, or a localized "Unknown account" for a rule whose account no
 	// longer exists, so its row never renders blank.
@@ -107,12 +107,11 @@ func SweepRulesForm(props SweepRulesFormProps) ui.Node {
 	}
 
 	// The pickers list only accounts that can take part in a sweep. A sweep is a cash
-	// transfer, so it uses the transfer eligibility rule (acctTransferOptions): liquid
-	// cash sources only, no valuation-only destinations, liabilities labelled as
+	// transfer, so it uses the transfer eligibility rule (accountselect.TransferAccounts):
+	// liquid cash sources only, no valuation-only destinations, liabilities labelled as
 	// payments, and each side excludes the other's selection.
-	transferFrom, transferTo := acctTransferOptions(accounts, src.Get(), dst.Get())
-	sweepFromOpts, sweepToOpts := sweepPairOptions(sweepAccountOptions(transferFrom), sweepAccountOptions(transferTo),
-		byID, src.Get(), dst.Get())
+	transferFrom, transferTo := accountselect.TransferAccounts(accounts, src.Get(), dst.Get())
+	sweepFrom, sweepTo := accountselect.SweepPairAccounts(transferFrom, transferTo, src.Get(), dst.Get())
 	cadenceOpts := sweepCadenceOptions()
 
 	// Called unconditionally so the hook keeps a stable position. The Done button
@@ -136,10 +135,12 @@ func SweepRulesForm(props SweepRulesFormProps) ui.Node {
 			// The add form: one field per line (label over control) so the picks read in the
 			// order the sentence does: keep money in X, hold $Y, sweep the rest to Z, this often.
 			Div(css.Class("sweep-add"),
-				uiw.Field(uiw.FieldProps{Label: uistate.T("accountsRedesign.sweepKeepIn"),
+				uiw.Field(uiw.FieldProps{ID: "sweep-cfg-src", Label: uistate.T("accountsRedesign.sweepKeepIn"),
 					Control: func(a uiw.FieldA11y) ui.Node {
-						return uiw.SelectInput(uiw.SelectInputProps{Options: sweepFromOpts, Selected: src.Get(), ID: a.ID,
-							OnChange: func(v string) { src.Set(v) }, AriaLabel: uistate.T("acctSweepCfg.source"), TestID: "sweep-cfg-source"})
+						return accountpicker.Picker(accountpicker.Props{ID: a.ID, Label: uistate.T("acctSweepCfg.source"),
+							Accounts: sweepFrom, Selected: src.Get(), OnChange: func(id string) { src.Set(id) },
+							ClearLabel: uistate.T("acctSweepCfg.pickAccount"), LabelFor: acctTransferLabel,
+							DescribedBy: a.DescribedBy, TestID: "sweep-cfg-source"})
 					}}),
 				uiw.Field(uiw.FieldProps{ID: "sweep-cfg-keep-input", Label: uistate.T("acctSweepCfg.keepAmount"),
 					Control: func(a uiw.FieldA11y) ui.Node {
@@ -148,10 +149,12 @@ func SweepRulesForm(props SweepRulesFormProps) ui.Node {
 							AriaLabel: uistate.T("acctSweepCfg.keepAmount"), Placeholder: sweepKeepExample(keepCurrency(src.Get())),
 							Extra: []any{Attr("inputmode", "decimal")}})
 					}}),
-				uiw.Field(uiw.FieldProps{Label: uistate.T("accountsRedesign.sweepMoveTo"),
+				uiw.Field(uiw.FieldProps{ID: "sweep-cfg-dst", Label: uistate.T("accountsRedesign.sweepMoveTo"),
 					Control: func(a uiw.FieldA11y) ui.Node {
-						return uiw.SelectInput(uiw.SelectInputProps{Options: sweepToOpts, Selected: dst.Get(), ID: a.ID,
-							OnChange: func(v string) { dst.Set(v) }, AriaLabel: uistate.T("acctSweepCfg.dest"), TestID: "sweep-cfg-dest"})
+						return accountpicker.Picker(accountpicker.Props{ID: a.ID, Label: uistate.T("acctSweepCfg.dest"),
+							Accounts: sweepTo, Selected: dst.Get(), OnChange: func(id string) { dst.Set(id) },
+							ClearLabel: uistate.T("acctSweepCfg.pickAccount"), LabelFor: acctTransferLabel,
+							DescribedBy: a.DescribedBy, TestID: "sweep-cfg-dest"})
 					}}),
 				uiw.Field(uiw.FieldProps{Label: uistate.T("acctSweepCfg.cadence"),
 					Control: func(a uiw.FieldA11y) ui.Node {
@@ -195,57 +198,6 @@ func sweepCadenceOptions() []uiw.SelectOption {
 		opts = append(opts, uiw.SelectOption{Value: string(c), Label: sweepCadenceLabel(c)})
 	}
 	return opts
-}
-
-// sweepAccountOptions turns the transfer picker's options into the sweep picker's: the same
-// accounts, with the sweep's own "Choose an account" prompt in place of the transfer placeholder.
-func sweepAccountOptions(transfer []uiw.SelectOption) []uiw.SelectOption {
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("acctSweepCfg.pickAccount")}}
-	for _, o := range transfer {
-		if o.Value != "" {
-			opts = append(opts, o)
-		}
-	}
-	return opts
-}
-
-// sweepPairOptions narrows the sweep pickers to pairs a rule can hold, using the rule PutSweepRule
-// applies (appstate.SweepPairError): distinct, active accounts in one currency, with a source that
-// is not a liability. With a source chosen, the destinations are the accounts it can sweep into.
-// With a destination chosen, the sources are the accounts that can sweep into it. With neither
-// chosen, a source that has no valid destination among the destination options is not offered.
-// byID maps an account id to its account.
-func sweepPairOptions(from, to []uiw.SelectOption, byID map[string]domain.Account, srcID, dstID string) (fromOpts, toOpts []uiw.SelectOption) {
-	pairOK := func(srcAcct, dstAcct string) bool {
-		s, sok := byID[srcAcct]
-		d, dok := byID[dstAcct]
-		return sok && dok && appstate.SweepPairError(s, d) == nil
-	}
-	hasPartner := func(id string) bool {
-		for _, o := range to {
-			if o.Value != "" && pairOK(id, o.Value) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, o := range from {
-		switch {
-		case o.Value == "":
-		case dstID != "" && !pairOK(o.Value, dstID):
-			continue
-		case dstID == "" && !hasPartner(o.Value):
-			continue
-		}
-		fromOpts = append(fromOpts, o)
-	}
-	for _, o := range to {
-		if o.Value != "" && srcID != "" && !pairOK(srcID, o.Value) {
-			continue
-		}
-		toOpts = append(toOpts, o)
-	}
-	return fromOpts, toOpts
 }
 
 type sweepRuleRowProps struct {

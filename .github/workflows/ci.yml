@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [screens, ui, browserstore]
+        package: [screens, ui, browserstore, accountpicker]
     steps:
       - uses: actions/checkout@v7
 

@@ -14,6 +14,7 @@ package screens
 import (
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -199,11 +200,14 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 				AriaLabel: uistate.T("members.prefDateStyle"),
 			})),
 		labeledField(uistate.T("members.prefDefaultAccount"),
-			uiw.SelectInput(uiw.SelectInputProps{
-				Options:   memberDefaultAccountOptionsForEditor(defAcctS.Get()),
-				Selected:  defAcctS.Get(),
-				OnChange:  func(v string) { defAcctS.Set(v) },
-				AriaLabel: uistate.T("members.prefDefaultAccount"),
+			accountpicker.Picker(accountpicker.Props{
+				ID:         "member-default-account-" + m.ID,
+				Label:      uistate.T("members.prefDefaultAccount"),
+				Accounts:   memberEditorAccounts(),
+				Selected:   defAcctS.Get(),
+				OnChange:   func(id string) { defAcctS.Set(id) },
+				ClearLabel: uistate.T("members.prefInherit"),
+				LabelFor:   archivedAccountLabel,
 			})),
 		labeledField(uistate.T("members.roleLabel"),
 			uiw.SelectInput(uiw.SelectInputProps{
@@ -222,21 +226,22 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 	)
 }
 
-func memberDefaultAccountOptionsForEditor(selected string) []uiw.SelectOption {
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("members.prefInherit")}}
+// memberEditorAccounts lists the household's accounts for the member's default
+// account picker, which hides archived ones unless one is the current default.
+func memberEditorAccounts() []domain.Account {
 	if app := appstate.Default; app != nil {
-		for _, account := range app.Accounts() {
-			if account.Archived && account.ID != selected {
-				continue
-			}
-			label := account.Name
-			if account.Archived {
-				label += " — " + uistate.T("accounts.archived")
-			}
-			opts = append(opts, uiw.SelectOption{Value: account.ID, Label: label})
-		}
+		return app.Accounts()
 	}
-	return opts
+	return nil
+}
+
+// archivedAccountLabel marks an archived account, which a picker lists only while
+// it is still the chosen one.
+func archivedAccountLabel(a domain.Account, base string) string {
+	if a.Archived {
+		return base + " — " + uistate.T("accounts.archived")
+	}
+	return base
 }
 
 // ── Category editor ───────────────────────────────────────────────────────────
@@ -550,13 +555,7 @@ func RuleEditForm(props RuleEditFormProps) ui.Node {
 		// Bill-account action — link matching transactions as bill payments toward an
 		// account (drives the auto-link-future-payments rules).
 		labeledField(uistate.T("rules.billAccountFieldLabel"),
-			uiw.SelectInput(uiw.SelectInputProps{
-				Options:   ruleBillAccountOptions(app),
-				Selected:  billAcctS.Get(),
-				OnChange:  func(v string) { billAcctS.Set(v) },
-				AriaLabel: uistate.T("rules.billAccountFieldLabel"),
-				TestID:    "rule-edit-billacct-select",
-			})),
+			ruleBillAccountPicker(app, "rule-edit-billacct-"+r.ID, billAcctS.Get(), "rule-edit-billacct-select", func(id string) { billAcctS.Set(id) })),
 		Fieldset(css.Class("cond-slots"),
 			Legend(uistate.T("rulecond.sectionLabel")),
 			P(css.Class("muted"), uistate.T("rulecond.overridesHint")),

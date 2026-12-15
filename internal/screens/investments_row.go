@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -335,17 +336,17 @@ func InvestAddForm(props InvestAddFormProps) ui.Node {
 		}
 	}))
 
-	acctOpts := make([]uiw.SelectOption, 0, len(accounts))
-	for _, a := range accounts {
-		acctOpts = append(acctOpts, uiw.SelectOption{Value: a.ID, Label: a.Name})
-	}
-
 	form := Form(css.Class("inv-add-form"), OnSubmit(onSave),
 		Div(css.Class("form-grid"),
 			labeledField(uistate.T("investments.accountLabel"),
-				uiw.SelectInput(uiw.SelectInputProps{Options: acctOpts, Selected: acct,
-					OnChange: func(v string) { acctS.Set(v) }, AriaLabel: uistate.T("investments.accountLabel"),
-					TestID: "hld-account"})),
+				accountpicker.Picker(accountpicker.Props{
+					ID:       "hld-account",
+					Label:    uistate.T("investments.accountLabel"),
+					Accounts: accounts,
+					Selected: acct,
+					OnChange: func(id string) { acctS.Set(id) },
+					TestID:   "hld-account",
+				})),
 			labeledField(uistate.T("investments.securityTypeLabel"),
 				uiw.SelectInput(uiw.SelectInputProps{Options: securityTypeOptions(), Selected: typeS.Get(),
 					OnChange: func(v string) { typeS.Set(v) }, AriaLabel: uistate.T("investments.securityTypeLabel"),

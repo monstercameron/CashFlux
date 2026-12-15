@@ -170,7 +170,7 @@ func TestImportUXReviewAutoShownAndFooter(t *testing.T) {
 	if save == nil || !isDisabled(save) || save.Text() != uistate.T("importux.importMany", 0) {
 		t.Fatal("review footer must wait for an account selection")
 	}
-	smartImportAccountPicker(t, f).Change("acct-2")
+	smartImportPickAccount(t, f, current, "acct-2")
 	f.Stabilize()
 	save = findByTestID(f, "button", "flip-save")
 	if isDisabled(save) || save.Text() != uistate.T("importux.importMany", 3) || save.Attr("form") != ImportModalFormID {

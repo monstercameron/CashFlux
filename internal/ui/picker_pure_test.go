@@ -67,3 +67,75 @@ func TestPickerOptionID(t *testing.T) {
 		t.Fatalf("PickerOptionID() = %q", got)
 	}
 }
+
+func TestPickerSections(t *testing.T) {
+	tests := []struct {
+		name    string
+		options []PickerOption
+		want    []PickerSection
+	}{
+		{name: "empty", options: nil, want: nil},
+		{name: "ungrouped is one section", options: []PickerOption{{Value: "a"}, {Value: "b"}}, want: []PickerSection{{Start: 0, End: 2}}},
+		{
+			name: "runs of the same group",
+			options: []PickerOption{
+				{Value: "clear"},
+				{Value: "a", Group: "Bank"}, {Value: "b", Group: "Bank"},
+				{Value: "c", Group: "Cards"},
+			},
+			want: []PickerSection{{Start: 0, End: 1}, {Group: "Bank", Start: 1, End: 3}, {Group: "Cards", Start: 3, End: 4}},
+		},
+		{
+			name: "filtering drops empty groups",
+			options: FilterPickerOptions([]PickerOption{
+				{Value: "a", Label: "Amex", Group: "Cards"}, {Value: "b", Label: "Chase", Group: "Bank"},
+			}, "chase"),
+			want: []PickerSection{{Group: "Bank", Start: 0, End: 1}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := PickerSections(tt.options); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("PickerSections() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWithClearOption(t *testing.T) {
+	options := []PickerOption{{Value: "a", Label: "A"}}
+	if got := WithClearOption(options, ""); !reflect.DeepEqual(got, options) {
+		t.Errorf("empty label changed options: %+v", got)
+	}
+	got := WithClearOption(options, "All accounts")
+	if len(got) != 2 || got[0].Label != "All accounts" || got[1].Value != "a" {
+		t.Fatalf("WithClearOption = %+v", got)
+	}
+	if listed := FilterPickerOptions(got, "all"); len(listed) != 1 || PickerCommitValue(listed[0].Value) != "" {
+		t.Errorf("clear option is not listed or does not commit empty: %+v", listed)
+	}
+	if PickerCommitValue("a") != "a" {
+		t.Error("PickerCommitValue changed a real value")
+	}
+}
+
+func TestPickerSelectedIndex(t *testing.T) {
+	options := WithClearOption([]PickerOption{{Value: "a"}, {Value: "b"}, {Value: "c", Disabled: true}}, "None")
+	tests := []struct {
+		selected string
+		want     int
+	}{
+		{"b", 2},
+		{"", 0},
+		{"c", 0},
+		{"gone", 0},
+	}
+	for _, tt := range tests {
+		if got := PickerSelectedIndex(options, tt.selected); got != tt.want {
+			t.Errorf("PickerSelectedIndex(%q) = %d, want %d", tt.selected, got, tt.want)
+		}
+	}
+	if got := PickerSelectedIndex([]PickerOption{{Value: "a"}, {Value: "b"}}, ""); got != 0 {
+		t.Errorf("no clear choice and no selection = %d, want first option", got)
+	}
+}

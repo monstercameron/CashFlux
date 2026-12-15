@@ -19,6 +19,32 @@ async function openRowLinkItem(row, itemTestId) {
   await item.click();
 }
 
+// chooseBill picks an account in the payment-link dialog's bill picker: a button
+// that opens a searchable list portalled to <body>. With a name it searches and
+// clicks that account; without one it clicks the first account (option 0 is the
+// "Not a bill payment" way out). It returns the chosen label.
+async function chooseBill(app, name) {
+  await app.getByTestId("txnlink-bill-select").click();
+  if (name) {
+    await app.locator("#txnlink-bill-select-search").fill(name);
+    await app.getByRole("option", { name, exact: true }).click();
+    return name;
+  }
+  const first = app.locator("[id^=txnlink-bill-select-option-]").nth(1);
+  const label = (await first.innerText()).trim();
+  await first.click();
+  return label;
+}
+
+// firstDebt reads the first debt card's account id and name off the Debt page.
+async function firstDebt(app) {
+  await nav(app, "/debt");
+  const card = app.locator('[data-testid^="debt-card-"]').first();
+  const acctId = (await card.getAttribute("data-testid")).replace("debt-card-", "");
+  const name = (await card.locator(".debt-name").innerText()).trim();
+  return { acctId, name };
+}
+
 // The shared toolbar's Filters trigger, named by the panel it discloses.
 const FILTERS_TRIGGER = '.filter-toolbar [aria-controls="filter-inline-panel"]';
 
@@ -159,16 +185,16 @@ test.describe("payment linkage", () => {
     await app.waitForTimeout(600);
   }
 
-  test("bill: mark via the flip modal → the account (any account) shows it and drills to it", async ({ app }) => {
+  test("bill: mark via the flip modal → the account shows it and drills to it", async ({ app }) => {
+    // The picker shows names, not ids, so read a debt's id and name first.
+    const { acctId, name } = await firstDebt(app);
+    expect(acctId).toBeTruthy();
+
     await nav(app, "/transactions");
     await openLinkModal(app, "txn-markbill-open");
-
-    // The bill picker offers ANY account (not just liabilities). Pick the first one
-    // (option 0 is the "not a bill payment" clear option) and read its id from the value.
-    const select = app.getByTestId("txnlink-bill-select");
-    await expect(select).toBeVisible();
-    const [acctId] = await select.selectOption({ index: 1 });
-    expect(acctId).toBeTruthy();
+    await expect(app.getByTestId("txnlink-bill-select")).toBeVisible();
+    await chooseBill(app, name);
+    await expect(app.getByTestId("txnlink-bill-select")).toHaveText(name);
     await app.getByTestId("txnlink-save").click();
 
     // The Accounts page shows a bill-payment line on that account (works for any
@@ -183,16 +209,13 @@ test.describe("payment linkage", () => {
   });
 
   test("bill: a liability still shows the payment on the Debt page", async ({ app }) => {
-    // Read a real liability's name off the Debt page so the account we link is a debt.
-    await nav(app, "/debt");
-    const debtName = (await app.locator(".debt-name").first().innerText()).trim();
+    // Read a real liability off the Debt page so the account we link is a debt.
+    const { acctId, name: debtName } = await firstDebt(app);
     expect(debtName.length).toBeGreaterThan(0);
 
     await nav(app, "/transactions");
     await openLinkModal(app, "txn-markbill-open");
-    const select = app.getByTestId("txnlink-bill-select");
-    const [acctId] = await select.selectOption({ label: debtName });
-    expect(acctId).toBeTruthy();
+    await chooseBill(app, debtName);
     await app.getByTestId("txnlink-save").click();
 
     await nav(app, "/debt");
@@ -242,8 +265,7 @@ test.describe("account class override", () => {
 
 test.describe("account filter includes linked payments", () => {
   test("filtering by an account surfaces bill payments linked to it (booked elsewhere)", async ({ app }) => {
-    await nav(app, "/debt");
-    const debtName = (await app.locator(".debt-name").first().innerText()).trim();
+    const { acctId, name: debtName } = await firstDebt(app);
 
     await nav(app, "/transactions");
     const row = app.locator('tr[data-testid^="txn-row-"]').nth(6);
@@ -251,7 +273,7 @@ test.describe("account filter includes linked payments", () => {
     await openRowLinkItem(row, "txn-markbill-open");
     await expect(app.getByTestId("txnlink-summary")).toBeVisible();
     await app.waitForTimeout(600); // past the FlipPanel flip
-    const [acctId] = await app.getByTestId("txnlink-bill-select").selectOption({ label: debtName });
+    await chooseBill(app, debtName);
     await app.getByTestId("txnlink-save").click();
 
     // The debt card's "Transactions" drill filters by Account:<acctId>. The linked
@@ -305,7 +327,7 @@ test.describe("bill auto-link rule", () => {
     await app.waitForTimeout(650); // FlipPanel flip
 
     // The auto-link toggle appears once an account is chosen.
-    await app.getByTestId("txnlink-bill-select").selectOption({ index: 1 });
+    await chooseBill(app);
     const toggle = app.getByTestId("txnlink-autolink");
     await expect(toggle).toBeVisible();
     await toggle.click();
