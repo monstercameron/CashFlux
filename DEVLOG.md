@@ -1,3 +1,7 @@
+## 2026-12-14 — Verify the device-first contract in two browsers
+
+Poll for the edited values inside the test account’s encrypted copies. Check the same revision on both devices and run the WebAssembly adapter tests separately from unrelated UI suites.
+
 ## 2026-12-14 — One writer for an encrypted workspace
 
 Keep the V2 cursor scoped to the user, server and workspace. Store the revision inside the encrypted bootstrap payload and adopt it alongside the local checkpoint. Preserve unrecognized legacy edits for review. Adopt remote checkpoints without echoing them to autosave.
