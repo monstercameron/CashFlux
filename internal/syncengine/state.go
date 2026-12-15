@@ -32,6 +32,7 @@ type WorkspaceCursor struct {
 	AppliedSeq           int64     `json:"appliedSeq"`
 	SnapshotSeq          int64     `json:"snapshotSeq"`
 	ChangesSinceSnapshot int       `json:"changesSinceSnapshot"`
+	ReviewedHash         string    `json:"reviewedHash,omitempty"`
 	LastSyncedHash       string    `json:"lastSyncedHash,omitempty"`
 	BaseRows             RowHashes `json:"baseRows,omitempty"`
 	MirroredSeq          int64     `json:"mirroredSeq,omitempty"`

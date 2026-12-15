@@ -5,10 +5,11 @@ package syncengine
 
 import (
 	"context"
-	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -296,5 +297,34 @@ func TestDeviceFirstCanonicalHash(t *testing.T) {
 	}
 	if !sameDataset(raw, sorted) {
 		t.Fatal("JSON formatting changed dataset identity")
+	}
+}
+
+func TestLargeDeviceDeletionNeedsReviewEvenWithoutARemoteEdit(t *testing.T) {
+	srv := newMemBlobSyncServer()
+	scope := conflictcheckpoint.Scope{ServerID: "srv-1", AccountID: "acct-1", WorkspaceID: "ws-default"}
+	now := time.Now().UTC()
+	d := newAppDevice(t, srv, scope, "pc", now, true)
+	for i := 0; i < 40; i++ {
+		id := "tx-" + strconv.Itoa(i)
+		d.addTransaction(t, "add-"+id, id, "Test", now)
+	}
+	d.sync(t, "seed")
+	for i := 0; i < 30; i++ {
+		if ok, err := d.local.db.DeleteTransaction("tx-" + strconv.Itoa(i)); err != nil || !ok {
+			t.Fatalf("delete: %v %v", ok, err)
+		}
+	}
+	ctx := context.Background()
+	if err := d.engine.SyncOnce(ctx); err != nil || d.preserved != 1 || d.engine.Status().Phase != syncstate.PhaseConflict {
+		t.Fatalf("missing review: %v %+v", err, d.engine.Status())
+	}
+	other := newAppDevice(t, srv, scope, "phone", now, false)
+	other.sync(t, "read before confirmation")
+	if !other.hasTransaction(t, "tx-0") {
+		t.Fatal("deletion leaked before confirmation")
+	}
+	if err := d.engine.ResolveKeepLocal(ctx); err != nil || d.engine.Status().Phase != syncstate.PhaseSynced {
+		t.Fatalf("confirm deletion: %v %+v", err, d.engine.Status())
 	}
 }

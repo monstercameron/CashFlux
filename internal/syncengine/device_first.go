@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/datasetguard"
 	"github.com/monstercameron/CashFlux/internal/history"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/undosnap"
@@ -181,6 +182,7 @@ func setBaseline(cursor *WorkspaceCursor, raw []byte) error {
 	if err != nil {
 		return err
 	}
+	cursor.ReviewedHash = ""
 	cursor.BaseRows = fingerprints(rows)
 	cursor.LastSyncedHash = HashBytes(raw)
 	return nil
@@ -347,6 +349,13 @@ func sameDataset(a, b []byte) bool {
 	return err == nil && ah == bh
 }
 
+func (r RowHashes) counts() datasetguard.Counts {
+	return datasetguard.Counts{
+		Transactions: len(r["transactions"]), Accounts: len(r["accounts"]),
+		Categories: len(r["categories"]), Budgets: len(r["budgets"]), Goals: len(r["goals"]),
+	}
+}
+
 // During an upgrade a local commit can predate its outbox entry. When
 // nothing was queued, compare the live copy to the last confirmed revision.
 // Do not invent a new baseline just because a queue happens to be empty.
@@ -373,6 +382,25 @@ func (e *Engine) prepareDevicePush(ctx context.Context, c *WorkspaceCursor) ([]b
 	}
 	current := fingerprints(rows)
 	unchanged := equalHashes(current, c.BaseRows)
+	// The pull guard alone cannot detect a local replacement when the
+	// relay head is unchanged. Bind confirmation to the exact reviewed
+	// dataset and clear it on the next baseline.
+	if !unchanged && datasetguard.Check(c.BaseRows.counts(), current.counts(), datasetguard.DefaultPolicy).Destructive {
+		digest, err := DatasetHash(local)
+		if err != nil {
+			return nil, err
+		}
+		if c.ReviewedHash != digest {
+			remote, head, _, err := e.relayCopy(ctx, c.AppliedSeq)
+			if err != nil {
+				return nil, err
+			}
+			if head != c.AppliedSeq {
+				return nil, errLogMoved
+			}
+			return nil, e.enterConflictLocked(*c, remote, head, nil, nil)
+		}
+	}
 	if unchanged && len(mine) > 0 {
 		// The edit was reverted, or already present in the pulled copy.
 		if err := e.state.SaveOutbox(ClearOutboxForScope(entries, e.cfg.Scope)); err != nil {

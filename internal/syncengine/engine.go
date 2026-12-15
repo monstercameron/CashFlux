@@ -459,6 +459,22 @@ func (e *Engine) exchangeLocked(ctx context.Context) error {
 	revision := e.revision()
 	if e.cfg.HasLocalDataset != nil {
 		settled, err = e.prepareDevicePush(ctx, &cursor)
+		if errors.Is(err, errLogMoved) {
+			return err
+		}
+		if err == nil && settled == nil {
+			conflict, loadErr := e.state.LoadConflict(e.cfg.Scope)
+			if loadErr != nil {
+				return e.recordStateReadFailure(loadErr)
+			}
+			if conflict == nil {
+				return ErrNoActiveConflict
+			}
+			if e.cfg.PreserveConflict != nil {
+				return e.archiveForReviewLocked(ctx, *conflict)
+			}
+			return nil
+		}
 		if err != nil {
 			return e.recordFailureLocked(cursor, err)
 		}
@@ -632,10 +648,14 @@ func classifySyncError(err error) syncstate.SyncPhase {
 }
 
 func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCursor) error {
+	limit := e.cfg.PageLimit
+	if e.cfg.HasLocalDataset != nil {
+		limit = 1 // probe the head, then reconstruct from the latest snapshot
+	}
 	firstPage, err := e.transport.ListChanges(ctx, backendrpc.ListChangesRequest{
 		Workspace: e.cfg.Scope.WorkspaceID,
 		Since:     cursor.AppliedSeq,
-		Limit:     e.cfg.PageLimit,
+		Limit:     limit,
 	})
 	if err != nil {
 		return fmt.Errorf("list v2 changes: %w", err)
@@ -1311,6 +1331,16 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 	}
 	if err := setBaseline(&cursor, conflict.ServerJSON); err != nil {
 		return err
+	}
+	if e.cfg.HasLocalDataset != nil {
+		reviewed, err := e.portable(ctx, resolvedJSON)
+		if err != nil {
+			return err
+		}
+		cursor.ReviewedHash, err = DatasetHash(reviewed)
+		if err != nil {
+			return err
+		}
 	}
 	outbox, err := e.state.LoadOutbox()
 	if err != nil {

@@ -1,3 +1,7 @@
+## 2026-12-14 — Confirm destructive local replacements
+
+The client compares per-collection counts with its encrypted baseline. An explicit choice applies only to the reviewed revision. Added a two-device test for the pre-confirmation and post-confirmation states.
+
 ## 2026-12-14 — Persist the exact applied revision
 
 Capture the local revision and record cursor before the asynchronous browser write. The adapter test now checks both a changed workspace and a superseded tab with a signed-in fixture.
