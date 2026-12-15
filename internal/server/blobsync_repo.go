@@ -27,7 +27,7 @@ type storedChange struct {
 	Blob               []byte
 }
 
-func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID string, changes []storedChange, now time.Time) ([]int64, error) {
+func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID string, changes []storedChange, expectedHead *int64, now time.Time) ([]int64, error) {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("blob sync: acquire connection: %w", err)
@@ -59,6 +59,9 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 	if err := conn.QueryRowContext(ctx, `SELECT next_seq FROM ws_head WHERE user_id=? AND workspace_id=?`, userID, workspaceID).Scan(&nextSeq); err != nil {
 		return nil, fmt.Errorf("blob sync: read next sequence: %w", err)
 	}
+	// Check under the same write lock as sequence allocation. A retry of an
+	// already committed batch still returns its original receipts.
+	stale := expectedHead != nil && *expectedHead != nextSeq-1
 	seqs := make([]int64, len(changes))
 	advanced := false
 	for i, change := range changes {
@@ -70,6 +73,9 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 		}
 		if err != sql.ErrNoRows {
 			return nil, fmt.Errorf("blob sync: check idempotency key: %w", err)
+		}
+		if stale {
+			return nil, errHeadChanged
 		}
 		seq = nextSeq
 		if _, err := conn.ExecContext(ctx, `INSERT INTO change_log(user_id,workspace_id,seq,change_id,device_id,size,created_at,blob) VALUES(?,?,?,?,?,?,?,?)`, userID, workspaceID, seq, change.ChangeID, change.DeviceID, len(change.Blob), formatSortableTime(now), change.Blob); err != nil {
@@ -91,6 +97,7 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 	return seqs, nil
 }
 
+var errHeadChanged = fmt.Errorf("workspace head changed")
 var errWorkspaceDeleted = fmt.Errorf("workspace has been deleted")
 
 func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string, since int64, limit int) ([]storedChange, int64, error) {
@@ -106,7 +113,7 @@ func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string,
 	if deleted != "" {
 		return nil, head, errWorkspaceDeleted
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT seq,change_id,device_id,blob FROM change_log WHERE user_id=? AND workspace_id=? AND seq>? ORDER BY seq LIMIT ?`, userID, workspaceID, since, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT seq,change_id,device_id,blob FROM change_log WHERE user_id=? AND workspace_id=? AND seq>? AND seq<=? ORDER BY seq LIMIT ?`, userID, workspaceID, since, head, limit)
 	if err != nil {
 		return nil, head, fmt.Errorf("blob sync: list changes: %w", err)
 	}

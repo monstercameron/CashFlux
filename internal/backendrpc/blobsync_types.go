@@ -28,11 +28,14 @@ type BlobChange struct {
 type AppendChangesRequest struct {
 	Workspace string       `json:"workspace"`
 	Changes   []BlobChange `json:"changes"`
+	// ExpectedHead binds a write to the log prefix this device actually applied.
+	ExpectedHead *int64 `json:"expectedHead,omitempty"`
 }
 
 // AppendChangesResponse returns the stable sequence for each requested change.
 type AppendChangesResponse struct {
-	Seqs []int64 `json:"seqs"`
+	Seqs  []int64 `json:"seqs"`
+	Stale bool    `json:"stale,omitempty"`
 }
 
 // ListChangesRequest pages the change log after a sequence cursor.

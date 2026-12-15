@@ -1,3 +1,7 @@
+## 2026-12-14 — Require a contiguous sync log before appending
+
+Checked the device’s expected sequence inside the SQLite write transaction. Duplicate change IDs still return their original receipts. Bounded each read by its observed head and added tests for competing writes, partial retries and a lost response.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.
