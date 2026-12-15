@@ -131,7 +131,7 @@ func (t v2WorkerTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSn
 // active App Lock passcode (using the cached session PBKDF2 key in
 // datasetcrypto.go) and handles incremental attachment blob offloading.
 type v2WebCryptoCipher struct {
-	workspaceID string
+	scope conflictcheckpoint.Scope
 }
 
 func (v2WebCryptoCipher) Ready() error {
@@ -179,15 +179,29 @@ func (c v2WebCryptoCipher) Encrypt(ctx context.Context, plain []byte) ([]byte, e
 func (c v2WebCryptoCipher) prepareSnapshot(ctx context.Context, data []byte) ([]byte, error) {
 	scope, ok := currentV2Scope()
 	app := appstate.Default
-	if !ok || scope.WorkspaceID != c.workspaceID || app == nil || tabSuperseded() {
+	if !ok || !scope.Same(c.scope) || app == nil || tabSuperseded() {
 		return nil, errors.New("sync snapshot: active workspace changed")
 	}
 	complete, err := app.CompleteArtifactSnapshotWithResolver(data, syncArtifactResolver(ctx, app, scope))
 	if err != nil {
 		return nil, fmt.Errorf("sync snapshot: %w", err)
 	}
+	if err := requireLiveScope(c.scope); err != nil {
+		return nil, err
+	}
+	if meta := loadSyncMeta(c.scope.WorkspaceID); meta.Version == 0 {
+		ds, err := store.Import(complete)
+		if err != nil {
+			return nil, err
+		}
+		if len(ds.Artifacts) > 0 {
+			if err := ensureFileWorkspace(ctx, c.scope); err != nil {
+				return nil, err
+			}
+		}
+	}
 	pr := uistate.LoadPrefs().Normalize()
-	prepared, err := prepareBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, complete)
+	prepared, err := prepareBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.scope.WorkspaceID, complete)
 	current, valid := currentV2Scope()
 	if !valid || !current.Same(scope) || appstate.Default != app || tabSuperseded() {
 		return nil, errors.New("sync snapshot: active workspace changed")
@@ -206,13 +220,16 @@ func (c v2WebCryptoCipher) Decrypt(ctx context.Context, ciphertext []byte) ([]by
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", syncengine.ErrWrongPasscode, err)
 	}
+	if err := requireLiveScope(c.scope); err != nil {
+		return nil, err
+	}
 	if looksLikeFullDatasetJSON(plain) {
 		pr := uistate.LoadPrefs().Normalize()
-		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, plain)
+		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.scope.WorkspaceID, plain)
 	}
 	return mapV2SnapshotBatch(plain, func(snapshot []byte) ([]byte, error) {
 		pr := uistate.LoadPrefs().Normalize()
-		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, snapshot)
+		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.scope.WorkspaceID, snapshot)
 	})
 }
 
@@ -598,7 +615,7 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 			}
 			return ^uint64(0)
 		},
-	}, v2WorkerTransport{scope: scope}, v2WebCryptoCipher{workspaceID: scope.WorkspaceID}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
+	}, v2WorkerTransport{scope: scope}, v2WebCryptoCipher{scope: scope}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
 	if err != nil {
 		return nil, false
 	}

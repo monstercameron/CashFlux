@@ -56,6 +56,22 @@ func portableDeviceCopy(ctx context.Context, scope conflictcheckpoint.Scope, raw
 		return nil, err
 	}
 	stripDatasetDeviceSecrets(&ds)
+	// The import path preserves these per-device toggles. Including them
+	// in a shared preference row would look like an edit on every pull.
+	if raw := ds.SettingsKV[prefsStoreKey]; raw != "" {
+		var values map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(raw), &values); err != nil {
+			return nil, err
+		}
+		for _, key := range []string{"serverMode", "connectionSegment", "backendDisabled", "aiDisabled", "aiProxyDisabled"} {
+			delete(values, key)
+		}
+		clean, err := json.Marshal(values)
+		if err != nil {
+			return nil, err
+		}
+		ds.SettingsKV[prefsStoreKey] = string(clean)
+	}
 	for i := range ds.Artifacts {
 		ds.Artifacts[i].BlobRef = nil
 	}
@@ -72,6 +88,68 @@ func mirrorSequence(raw []byte) int64 {
 		return 0
 	}
 	return marker.Sequence
+}
+
+// Snapshot batches upload their encrypted file contents before the log
+// append. Blob storage needs a workspace ID bound to this account first.
+func ensureFileWorkspace(ctx context.Context, scope conflictcheckpoint.Scope) error {
+	if err := requireLiveScope(scope); err != nil {
+		return err
+	}
+	reg := loadRegistry()
+	w, ok := reg.Active()
+	if !ok || scope.WorkspaceID != w.ID {
+		return errors.New("file workspace changed")
+	}
+	pr := uistate.LoadPrefs().Normalize()
+	var existing backendrpc.GetWorkspaceResponse
+	if err := invokeAuthed(ctx, pr, backendrpc.MethodSyncGetWorkspace, backendrpc.GetWorkspaceRequest{ID: w.ID}, &existing); err != nil {
+		return err
+	}
+	if err := requireLiveScope(scope); err != nil || existing.Found {
+		return err
+	}
+	var response backendrpc.PutWorkspaceResponse
+	err := invokeAuthed(ctx, pr, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
+		Workspace:       backendrpc.Workspace{ID: w.ID, Name: w.Name, Color: w.Color, Sort: workspaceSort(reg, w.ID), DeviceID: syncDeviceID()},
+		ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}, &response)
+	if err != nil {
+		return err
+	}
+	if !response.Accepted {
+		return errors.New("file workspace changed during initial sync")
+	}
+	return requireLiveScope(scope)
+}
+
+// An older build may have left an ordinary upload queued. Retire only this
+// scope's item after a confirmed mirror. Preserve a differing earlier copy
+// for recovery before removing its exact queue entry.
+func retireLegacyUpload(ctx context.Context, scope conflictcheckpoint.Scope, settled []byte) error {
+	queue, err := loadDurableSyncQueue()
+	if err != nil {
+		return err
+	}
+	for _, item := range queue {
+		if item.WorkspaceID != scope.WorkspaceID || item.UserID != scope.AccountID || item.Force || item.Reviewed {
+			continue
+		}
+		previous, err := portableDeviceCopy(ctx, scope, []byte(item.Dataset))
+		if err != nil {
+			return err
+		}
+		if datasetHash(previous) != datasetHash(settled) {
+			if err := saveV2ConflictArchive(ctx, scope, previous, settled); err != nil {
+				return err
+			}
+		}
+		if err := requireLiveScope(scope); err != nil {
+			return err
+		}
+		removeQueuedSyncMutationFor(item.UserID, item.WorkspaceID, item.Hash)
+	}
+	return nil
 }
 
 // publishDeviceMirror maintains the encrypted bootstrap/export copy. A delayed
@@ -111,7 +189,10 @@ func publishDeviceMirror(ctx context.Context, scope conflictcheckpoint.Scope, se
 		}
 		saveSyncMeta(w.ID, syncMeta{Server: scope.ServerID, Owner: scope.AccountID, Version: version, UpdatedAt: updated, Hash: digest})
 		rememberServerWorkspaceEncrypted(w.ID)
-		return claimDatasetForCurrentUser()
+		if err := claimDatasetForCurrentUser(); err != nil {
+			return err
+		}
+		return retireLegacyUpload(ctx, scope, raw)
 	}
 	if existing.Found && existing.Workspace.ID != w.ID {
 		return errors.New("unexpected mirror workspace")

@@ -1,3 +1,7 @@
+## 2026-12-14 — Prepare device-first sync v1.19.163
+
+Bind snapshot and file operations to the whole session scope. Create missing ownership metadata before file upload and archive superseded legacy entries after acknowledgment. Prepare v1.19.163 for CI and deployment.
+
 ## 2026-12-14 — Bootstrap file uploads without a second writer
 
 Do not queue an unencrypted initial export for a later legacy push. The browser regression checks the current transaction by ID and the exact sequence after a clean pull, since older text can also occur outside the current ledger row.

@@ -34,6 +34,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Keep old queued uploads from competing with device sync, preserve differing copies and keep connection settings on the device.
 - Start new encrypted workspaces with one sync path and create workspace metadata before sending attached files.
 - Apply the configured snapshot limit to single encrypted replacement batches so an initial device sync can exceed the smaller record limit.
 - Check large local deletions before upload even when other devices have been idle.

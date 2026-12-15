@@ -144,7 +144,8 @@ type queuedSyncMutation struct {
 	//
 	// It survives being written to storage on purpose: a force queued while
 	// offline is still the user's decision when the connection returns.
-	Force bool `json:"force,omitempty"`
+	Force    bool `json:"force,omitempty"`
+	Reviewed bool `json:"reviewed,omitempty"`
 	// BaseVersion is the server version this snapshot was based on, captured
 	// when the edit was queued (SV0.1) — together with UserID (the owning
 	// account) and WorkspaceID it is the entry's scope, and the flush pushes
@@ -998,7 +999,7 @@ func queueActiveWorkspaceAtServerVersion(force bool) {
 			Name: w.Name, Color: w.Color, Sort: workspaceSort(r, w.ID),
 			DeviceID: syncDeviceID(), Dataset: string(dataset),
 			ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
-			Hash:            datasetHash(dataset), Force: force, BaseVersion: scope.BaseVersion,
+			Hash:            datasetHash(dataset), Force: force, Reviewed: true, BaseVersion: scope.BaseVersion,
 		})
 		requireDatasetEncryption() // enqueueSyncMutation marks the queue as syncing
 		return
@@ -1041,7 +1042,7 @@ func queueActiveWorkspaceAtServerVersion(force bool) {
 			Name: active.Name, Color: active.Color, Sort: workspaceSort(latestRegistry, workspaceID),
 			DeviceID: syncDeviceID(), Dataset: string(dataset),
 			ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
-			Hash:            datasetHash(dataset), Force: force, BaseVersion: scope.BaseVersion,
+			Hash:            datasetHash(dataset), Force: force, Reviewed: true, BaseVersion: scope.BaseVersion,
 		})
 		flushBackendSyncQueue()
 	}()
@@ -1218,6 +1219,12 @@ func flushBackendSyncQueue() {
 						"workspace", item.WorkspaceID, "owner", item.UserID)
 				}
 				continue
+			}
+			// Never replay an older automatic upload beside an active device
+			// log. Its matching mirror acknowledgment retires it safely.
+			if !item.Force && !item.Reviewed && item.WorkspaceID == activeWorkspaceID() && deviceSyncEnabled() && !loadSyncMeta(item.WorkspaceID).LegacyPlaintext {
+				requestV2Sync()
+				return
 			}
 			// A first-ever push has to create the workspace row BEFORE any artifact
 			// blob is uploaded. UploadBlob deliberately refuses a blob for a workspace
@@ -2460,6 +2467,7 @@ func queueConflictBackupAtCurrentVersion(pr prefs.Prefs, workspaceID string, ite
 		meta.AuthorityHash, meta.AuthorityAt, meta.AuthorityReview = "", time.Time{}, false
 		saveSyncMeta(workspaceID, meta)
 		item.Force = false
+		item.Reviewed = true
 		item.ClientUpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		item.LastAttemptError = ""
 		enqueueSyncMutation(item)
