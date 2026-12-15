@@ -1076,6 +1076,7 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 		resp, err := e.transport.AppendChanges(ctx, backendrpc.AppendChangesRequest{
 			Workspace:    e.cfg.Scope.WorkspaceID,
 			Changes:      wireBatch,
+			Snapshot:     len(mine) == 1 && mine[0].Kind == BatchKindSnapshot,
 			ExpectedHead: &cursor.AppliedSeq,
 		})
 		if err != nil {
@@ -1110,6 +1111,9 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 		}
 		for i, entry := range mine {
 			cursor.RecordAck(entry.ChangeID, resp.Seqs[i])
+			if entry.Kind == BatchKindSnapshot && len(wireBatch[i].Blob) > 1<<20 {
+				cursor.ChangesSinceSnapshot = e.cfg.SnapshotInterval
+			}
 		}
 		latest, err := e.state.LoadOutbox()
 		if err != nil {

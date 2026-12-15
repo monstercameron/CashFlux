@@ -119,12 +119,19 @@ func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string,
 	}
 	defer rows.Close()
 	var out []storedChange
+	pageBytes := 0
 	for rows.Next() {
 		var c storedChange
 		if err := rows.Scan(&c.Seq, &c.ChangeID, &c.DeviceID, &c.Blob); err != nil {
 			return nil, head, fmt.Errorf("blob sync: scan change: %w", err)
 		}
+		// Keep large copies on their own page. The head advertises the
+		// remaining tail, including when a page ends before the row limit.
+		if len(out) > 0 && pageBytes+len(c.Blob) > 4<<20 {
+			break
+		}
 		out = append(out, c)
+		pageBytes += len(c.Blob)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, head, fmt.Errorf("blob sync: iterate changes: %w", err)

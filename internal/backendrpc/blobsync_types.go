@@ -28,6 +28,8 @@ type BlobChange struct {
 type AppendChangesRequest struct {
 	Workspace string       `json:"workspace"`
 	Changes   []BlobChange `json:"changes"`
+	// Snapshot requests the snapshot size limit for one conditional append.
+	Snapshot bool `json:"snapshot,omitempty"`
 	// ExpectedHead binds a write to the log prefix this device actually applied.
 	ExpectedHead *int64 `json:"expectedHead,omitempty"`
 }

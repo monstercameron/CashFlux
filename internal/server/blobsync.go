@@ -232,6 +232,12 @@ func (s *BlobSyncService) AppendChanges(ctx context.Context, req backendrpc.Appe
 	if max <= 0 {
 		max = 1 << 20
 	}
+	if req.Snapshot {
+		if len(req.Changes) != 1 || req.ExpectedHead == nil {
+			return backendrpc.AppendChangesResponse{}, status.Error(codes.InvalidArgument, "a snapshot requires one change with a known parent")
+		}
+		max = s.snapshotLimit()
+	}
 	batch := make([]storedChange, len(req.Changes))
 	seen := map[string]bool{}
 	for i, c := range req.Changes {
@@ -284,6 +290,13 @@ func (s *BlobSyncService) ListChanges(ctx context.Context, req backendrpc.ListCh
 	return backendrpc.ListChangesResponse{Changes: out, Head: head}, nil
 }
 
+func (s *BlobSyncService) snapshotLimit() int64 {
+	if s.cfg.BlobSyncSnapshotMaxBytes > 0 {
+		return s.cfg.BlobSyncSnapshotMaxBytes
+	}
+	return 32 << 20
+}
+
 // PutSnapshot stores an advancing opaque snapshot and prunes eligible old log entries.
 func (s *BlobSyncService) PutSnapshot(ctx context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
 	u, err := s.caller(ctx)
@@ -293,10 +306,7 @@ func (s *BlobSyncService) PutSnapshot(ctx context.Context, req backendrpc.PutSna
 	if err := s.requireWriter(u.ID); err != nil {
 		return backendrpc.PutSnapshotResponse{}, err
 	}
-	max := s.cfg.BlobSyncSnapshotMaxBytes
-	if max <= 0 {
-		max = 32 << 20
-	}
+	max := s.snapshotLimit()
 	if strings.TrimSpace(req.Workspace) == "" || req.CoversSeq <= 0 {
 		return backendrpc.PutSnapshotResponse{}, status.Error(codes.InvalidArgument, "workspace and positive snapshot cursor are required")
 	}

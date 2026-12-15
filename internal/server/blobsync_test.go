@@ -451,3 +451,34 @@ func TestBlobSyncConditionalAppendPreservesPrefixAndRetry(t *testing.T) {
 		t.Fatalf("tail: %+v %v", page, err)
 	}
 }
+
+func TestBlobSyncSnapshotAppendLimits(t *testing.T) {
+	db, err := OpenStore(filepath.Join(t.TempDir(), "sync.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := NewBlobSyncService(db, Config{BlobSyncChangeMaxBytes: 3, BlobSyncSnapshotMaxBytes: 8})
+	ctx := blobSyncContext("user")
+	head := int64(0)
+	change := backendrpc.BlobChange{ChangeID: "seed", DeviceID: "pc", Blob: []byte("opaque")}
+	req := backendrpc.AppendChangesRequest{Workspace: "ws", ExpectedHead: &head, Changes: []backendrpc.BlobChange{change}}
+	check := func(want codes.Code) {
+		t.Helper()
+		if _, err := svc.AppendChanges(ctx, req); status.Code(err) != want {
+			t.Fatalf("append: got %v, want %v", err, want)
+		}
+	}
+	check(codes.ResourceExhausted)
+	req.Snapshot = true
+	req.ExpectedHead = nil
+	check(codes.InvalidArgument)
+	req.ExpectedHead = &head
+	req.Changes = append(req.Changes, change)
+	check(codes.InvalidArgument)
+	req.Changes = req.Changes[:1]
+	req.Changes[0].Blob = []byte("too large")
+	check(codes.ResourceExhausted)
+	req.Changes[0] = change
+	check(codes.OK)
+}

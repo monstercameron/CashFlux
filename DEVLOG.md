@@ -1,3 +1,7 @@
+## 2026-12-14 — Respect snapshot size limits for encrypted resyncs
+
+Only a single append tied to a known parent revision can use the snapshot allowance. Keep record batch limits, bound list pages by bytes and compact large copies promptly. Regenerated the v2 protocol bindings and added boundary coverage.
+
 ## 2026-12-14 — Confirm destructive local replacements
 
 The client compares per-collection counts with its encrypted baseline. An explicit choice applies only to the reviewed revision. Added a two-device test for the pre-confirmation and post-confirmation states.
