@@ -172,8 +172,11 @@ test("a clean device adopts another device’s edit without republishing its old
   await expect(app.getByTestId("txn-row-" + transactionID)).toContainText("Server " + suffix, { timeout: 60000 });
   await waitForSync(app);
   const latest = (await accountSnapshots(request, server.origin, token)).map(openSnapshot);
-  expect(latest.some(copy => copy.includes("Server " + suffix))).toBe(true);
-  expect(latest.some(copy => copy.includes("Original " + suffix))).toBe(false);
+  // Historical payee entries can legitimately retain the old name. Check
+  // the actual ledger row and the authenticated sequence of every copy.
+  const matching = latest.flatMap(copy => JSON.parse(copy).transactions ?? []).filter(tx => tx.id === transactionID);
+  expect(matching).toHaveLength(1);
+  expect(matching[0]).toMatchObject({ payee: "Server " + suffix, desc: "Server " + suffix });
   const confirmed = remoteSnapshots.map(openSnapshot).map(copy => JSON.parse(copy).cashfluxSyncSequence);
   expect(confirmed.every(value => value > 0)).toBe(true);
   expect(latest.map(copy => JSON.parse(copy).cashfluxSyncSequence)).toEqual(confirmed);

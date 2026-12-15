@@ -864,8 +864,17 @@ func pushActiveWorkspaceToBackend(dataset []byte, updatedAt time.Time) {
 	if !ok {
 		return
 	}
-	hash := datasetHash(dataset)
+	// An unprotected device already has the edit in its durable local
+	// checkpoint. Do not start a competing legacy upload when it unlocks.
+	if !requireDatasetEncryption() {
+		return
+	}
 	meta := loadSyncMeta(w.ID)
+	if deviceSyncEnabled() && !meta.LegacyPlaintext {
+		requestV2Sync()
+		return
+	}
+	hash := datasetHash(dataset)
 	if meta.Hash == hash {
 		return
 	}

@@ -7,6 +7,8 @@ on:
       - 'internal/backendrpc/blobsync_types.go'
       - 'internal/server/blobsync*.go'
       - 'internal/app/sync*.go'
+      - 'internal/app/backend.go'
+      - 'internal/version/version.go'
       - 'internal/app/persist*.go'
       - 'e2e/regression/client_first_conflict.spec.mjs'
   workflow_dispatch:
@@ -47,7 +49,7 @@ jobs:
         working-directory: e2e
         env:
           E2E_SKIP_BUILD: "1"
-          E2E_WORKERS: "1"
+          E2E_WORKERS: "2"
           E2E_RETRIES: "0"
         run: npx playwright test regression/client_first_conflict.spec.mjs --project=chromium --reporter=list
   adapter:

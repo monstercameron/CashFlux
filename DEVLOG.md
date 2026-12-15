@@ -1,3 +1,7 @@
+## 2026-12-14 — Bootstrap file uploads without a second writer
+
+Do not queue an unencrypted initial export for a later legacy push. The browser regression checks the current transaction by ID and the exact sequence after a clean pull, since older text can also occur outside the current ledger row.
+
 ## 2026-12-14 — Respect snapshot size limits for encrypted resyncs
 
 Only a single append tied to a known parent revision can use the snapshot allowance. Keep record batch limits, bound list pages by bytes and compact large copies promptly. Regenerated the v2 protocol bindings and added boundary coverage.

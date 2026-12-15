@@ -152,6 +152,24 @@ func publishDeviceMirror(ctx context.Context, scope conflictcheckpoint.Scope, se
 	if err := requireLiveScope(scope); err != nil {
 		return err
 	}
+	workspace := backendrpc.Workspace{ID: w.ID, Name: w.Name, Color: w.Color, Sort: workspaceSort(reg, w.ID), DeviceID: syncDeviceID()}
+	if !existing.Found {
+		// Establish ownership before uploading encrypted file blobs. Only
+		// use the version acknowledged for our own metadata-only create.
+		var created backendrpc.PutWorkspaceResponse
+		if err := invokeAuthed(ctx, pr, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
+			Workspace: workspace, ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		}, &created); err != nil {
+			return err
+		}
+		if !created.Accepted || created.Version < 1 {
+			return errors.New("workspace changed before initial upload, retrying")
+		}
+		if err := requireLiveScope(scope); err != nil {
+			return err
+		}
+		version = created.Version
+	}
 	prepared, err := prepareBackendSyncDatasetAt(ctx, pr.ServerURL, effectiveServerToken(pr), w.ID, raw, seq)
 	if err != nil {
 		return fmt.Errorf("prepare compatibility copy: %w", err)
@@ -161,7 +179,7 @@ func publishDeviceMirror(ctx context.Context, scope conflictcheckpoint.Scope, se
 	}
 	var response backendrpc.PutWorkspaceResponse
 	err = pushWorkspaceRPC(ctx, pr, backendrpc.PutWorkspaceRequest{
-		Workspace:       backendrpc.Workspace{ID: w.ID, Name: w.Name, Color: w.Color, Sort: workspaceSort(reg, w.ID), DeviceID: syncDeviceID()},
+		Workspace:       workspace,
 		ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano), Dataset: prepared, BaseVersion: version,
 	}, &response)
 	if err != nil {
