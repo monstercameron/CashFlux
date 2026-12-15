@@ -205,7 +205,16 @@ func TestSupersededTabRefusesV2Sync(t *testing.T) {
 	}
 	app := appstate.Default
 	t.Cleanup(func() { _ = app.Store().Close() })
-	adapter := v2LocalDatasetAdapter{}
+	scope, ok := currentV2Scope()
+	if !ok {
+		t.Fatal("missing signed-in workspace")
+	}
+	adapter := v2LocalDatasetAdapter{scope: scope}
+	wrong := adapter
+	wrong.scope.WorkspaceID = "previous-workspace"
+	if _, err := wrong.ExportRedactedJSON(); err == nil {
+		t.Fatal("previous workspace adapter exported the active dataset")
+	}
 
 	datasetMyGen = readDatasetGen()
 	if tabSuperseded() {
@@ -272,5 +281,21 @@ func TestFinishedV2CycleKeepsTheRebindDecisionVisible(t *testing.T) {
 	publishV2SyncStatus(synced)
 	if got := loadSyncStatus(); got.State != "conflict" || !got.LegacyConflict || got.Pending != 1 {
 		t.Fatalf("v2 success hid the legacy conflict: %+v", got)
+	}
+}
+
+func TestV2MirrorMarkerIsExplicit(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{`{"cashfluxSyncSequence":42}`, 42},
+		{`{"cashfluxSyncSequence":-1}`, 0},
+		{`{"version":11}`, 0},
+		{"invalid", 0},
+	} {
+		if got := mirrorSequence([]byte(tc.raw)); got != tc.want {
+			t.Fatalf("sequence %d, want %d", got, tc.want)
+		}
 	}
 }

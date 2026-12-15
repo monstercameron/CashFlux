@@ -404,6 +404,10 @@ func createBillingSession(endpoint, token, path string, body map[string]string, 
 }
 
 func prepareBackendSyncDataset(ctx context.Context, endpoint, token, workspaceID string, data []byte) ([]byte, error) {
+	return prepareBackendSyncDatasetAt(ctx, endpoint, token, workspaceID, data, 0)
+}
+
+func prepareBackendSyncDatasetAt(ctx context.Context, endpoint, token, workspaceID string, data []byte, sequence int64) ([]byte, error) {
 	defer timePhase("prepare.total")()
 	if !datasetEncryptionActive() {
 		return nil, fmt.Errorf("sync snapshot: %s", syncstate.DataProtectionMessage)
@@ -436,6 +440,20 @@ func prepareBackendSyncDataset(ctx context.Context, endpoint, token, workspaceID
 	if changed {
 		defer timePhase("prepare.export")()
 		out, err = store.Export(ds)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if sequence > 0 {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(out, &fields); err != nil {
+			return nil, err
+		}
+		fields["cashfluxSyncSequence"], err = json.Marshal(sequence)
+		if err != nil {
+			return nil, err
+		}
+		out, err = json.Marshal(fields)
 		if err != nil {
 			return nil, err
 		}

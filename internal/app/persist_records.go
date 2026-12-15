@@ -341,6 +341,16 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 			writerGeneration = datasetMyGen
 			checkpoint, baseHash, head, headRaw, initialized = observed, checkpointHash(observed), datasetRecordHead{}, "", false
 			mirrorErr = nil
+			// Adopt a v2 checkpoint as the writer baseline. Echoing it as
+			// another local replacement would restart synchronization.
+			if _, valid, _ := checkpointDatasetJSON([]byte(checkpoint)); valid && headRaw == "" {
+				savedCursor, savedRevision = hydratedRecordCursor, hydratedRecordRevision
+				if app.Rev() == savedRevision {
+					mirror, mirrorErr = sharedDatasetSnapshot(app)
+					initialized = mirrorErr == nil
+					journalKeys = nil
+				}
+			}
 		}
 		if readDatasetGen() != writerGeneration || observed != checkpoint || browserstore.GetString(datasetHeadKey) != headRaw {
 			completeWaiters(app.Rev(), 0, appstate.ErrStaleDataset)
@@ -573,7 +583,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				completeWaiters(targetRevision, targetCursor, nil)
 				// The legacy sync protocol still needs a portable full JSON snapshot.
 				// Assemble from committed records, never from newer live SQL rows.
-				if push != nil {
+				if push != nil && !deviceSyncEnabled() {
 					scheduleCommittedDatasetPush(mirror, nextGeneration, push)
 				}
 				if app.Rev() != savedRevision || forceVersion != savedForce || len(waiters) > 0 {
@@ -628,7 +638,9 @@ func scheduleCommittedDatasetPush(snapshot history.Snapshot, generation string, 
 		if err != nil || !current() {
 			return
 		}
-		push(data, time.Now().UTC())
+		if !deviceSyncEnabled() {
+			push(data, time.Now().UTC())
+		}
 	})
 }
 

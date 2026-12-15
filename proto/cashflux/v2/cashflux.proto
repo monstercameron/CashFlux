@@ -17,8 +17,8 @@ service BlobSync {
 }
 
 message Change { string change_id = 1; string device_id = 2; bytes blob = 3; int64 seq = 4; }
-message AppendChangesRequest { string workspace = 1; repeated Change changes = 2; }
-message AppendChangesResponse { repeated int64 seqs = 1; }
+message AppendChangesRequest { string workspace = 1; repeated Change changes = 2; optional int64 expected_head = 3; bool snapshot = 4; }
+message AppendChangesResponse { repeated int64 seqs = 1; bool stale = 2; }
 message ListChangesRequest { string workspace = 1; int64 since = 2; int32 limit = 3; }
 message ListChangesResponse { repeated Change changes = 1; int64 head = 2; }
 message PutSnapshotRequest { string workspace = 1; int64 covers_seq = 2; bytes blob = 3; }

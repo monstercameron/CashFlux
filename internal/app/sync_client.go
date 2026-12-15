@@ -29,6 +29,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/rpcworker"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/workspace"
@@ -93,6 +94,7 @@ const syncStatusKey = "cashflux:sync-status"
 const syncConflictPrefix = "cashflux:sync-conflict:"
 
 type syncMeta struct {
+	Bootstrap *syncengine.WorkspaceCursor `json:"-"`
 	// LegacyPlaintext records that this scoped server copy still needs migration.
 	LegacyPlaintext bool      `json:"legacyPlaintext,omitempty"`
 	Server          string    `json:"server,omitempty"`
@@ -142,7 +144,8 @@ type queuedSyncMutation struct {
 	//
 	// It survives being written to storage on purpose: a force queued while
 	// offline is still the user's decision when the connection returns.
-	Force bool `json:"force,omitempty"`
+	Force    bool `json:"force,omitempty"`
+	Reviewed bool `json:"reviewed,omitempty"`
 	// BaseVersion is the server version this snapshot was based on, captured
 	// when the edit was queued (SV0.1) — together with UserID (the owning
 	// account) and WorkspaceID it is the entry's scope, and the flush pushes
@@ -862,8 +865,17 @@ func pushActiveWorkspaceToBackend(dataset []byte, updatedAt time.Time) {
 	if !ok {
 		return
 	}
-	hash := datasetHash(dataset)
+	// An unprotected device already has the edit in its durable local
+	// checkpoint. Do not start a competing legacy upload when it unlocks.
+	if !requireDatasetEncryption() {
+		return
+	}
 	meta := loadSyncMeta(w.ID)
+	if deviceSyncEnabled() && !meta.LegacyPlaintext {
+		requestV2Sync()
+		return
+	}
+	hash := datasetHash(dataset)
 	if meta.Hash == hash {
 		return
 	}
@@ -987,7 +999,7 @@ func queueActiveWorkspaceAtServerVersion(force bool) {
 			Name: w.Name, Color: w.Color, Sort: workspaceSort(r, w.ID),
 			DeviceID: syncDeviceID(), Dataset: string(dataset),
 			ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
-			Hash:            datasetHash(dataset), Force: force, BaseVersion: scope.BaseVersion,
+			Hash:            datasetHash(dataset), Force: force, Reviewed: true, BaseVersion: scope.BaseVersion,
 		})
 		requireDatasetEncryption() // enqueueSyncMutation marks the queue as syncing
 		return
@@ -1030,7 +1042,7 @@ func queueActiveWorkspaceAtServerVersion(force bool) {
 			Name: active.Name, Color: active.Color, Sort: workspaceSort(latestRegistry, workspaceID),
 			DeviceID: syncDeviceID(), Dataset: string(dataset),
 			ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
-			Hash:            datasetHash(dataset), Force: force, BaseVersion: scope.BaseVersion,
+			Hash:            datasetHash(dataset), Force: force, Reviewed: true, BaseVersion: scope.BaseVersion,
 		})
 		flushBackendSyncQueue()
 	}()
@@ -1081,6 +1093,10 @@ func forceBackendResyncActiveWorkspace() {
 		return
 	}
 	meta := loadSyncMeta(w.ID)
+	if deviceSyncEnabled() && !meta.LegacyPlaintext && pushBlockedReason() == "" {
+		requestV2Sync()
+		return
+	}
 	meta.Hash = ""
 	saveSyncMeta(w.ID, meta)
 	app := appstate.Default
@@ -1150,6 +1166,9 @@ func flushBackendSyncQueue() {
 			return
 		}
 		if len(queue) == 0 {
+			if deviceSyncEnabled() {
+				return
+			}
 			setSyncStatus(syncStatus{State: "synced", LastSyncedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 			settleSampleSyncStatus()
 			return
@@ -1200,6 +1219,12 @@ func flushBackendSyncQueue() {
 						"workspace", item.WorkspaceID, "owner", item.UserID)
 				}
 				continue
+			}
+			// Never replay an older automatic upload beside an active device
+			// log. Its matching mirror acknowledgment retires it safely.
+			if !item.Force && !item.Reviewed && item.WorkspaceID == activeWorkspaceID() && deviceSyncEnabled() && !loadSyncMeta(item.WorkspaceID).LegacyPlaintext {
+				requestV2Sync()
+				return
 			}
 			// A first-ever push has to create the workspace row BEFORE any artifact
 			// blob is uploaded. UploadBlob deliberately refuses a blob for a workspace
@@ -1804,6 +1829,10 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 			if pulledWorkspaceID != pullWorkspaceID || activeWorkspaceID() != pullWorkspaceID || requestedOwner != signedInUserID() {
 				return
 			}
+			if deviceSyncEnabled() {
+				requestV2Sync()
+				return
+			}
 			forceBackendSeedActiveWorkspace()
 			return
 		}
@@ -1837,6 +1866,7 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 			}
 			payload = decrypted
 		}
+		mirrored := mirrorSequence(payload)
 		dataset, err := hydrateBackendSyncDataset(ctx, pr.ServerURL, effectiveServerToken(pr), w.ID, payload)
 		if errors.Is(err, errSyncDatasetLocked) {
 			// The snapshot is encrypted and the app is locked. Don't apply or drop it —
@@ -1890,9 +1920,15 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 			}
 			localIsUsers = false
 		}
-		// An established household on this device is authoritative. A newer
-		// legacy server timestamp must not replace it; resolve any divergence
-		// through the same preserved, version-checked client-first path.
+		// A tagged copy is a bootstrap projection of the encrypted log.
+		// Established devices must read that log instead of pushing their own
+		// snapshot in response to a newer projection.
+		if localIsUsers && deviceSyncEnabled() && cryptobox.IsEnvelope(resp.Dataset) &&
+			(mirrored > 0 || (meta.Version == resp.Workspace.Version && meta.Server == currentDatasetServerID())) {
+			markHostedHydrationReady()
+			requestV2Sync()
+			return
+		}
 		if localIsUsers {
 			if !cryptobox.IsEnvelope(resp.Dataset) && !datasetEncryptionActive() {
 				meta.LegacyPlaintext, meta.Server = true, currentDatasetServerID()
@@ -2025,6 +2061,17 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 		// Hash the durable local form, which retains this browser's connection.
 		// The shared server form deliberately omits those device-only fields.
 		meta = syncMeta{UpdatedAt: resp.Workspace.UpdatedAt, Version: resp.Workspace.Version, Hash: datasetHash(localDataset), Owner: requestedOwner}
+		if mirrored > 0 && !localIsUsers {
+			if scope, ok := currentV2Scope(); ok && scope.WorkspaceID == w.ID && scope.AccountID == requestedOwner {
+				cursor, baseErr := syncengine.BootstrapCursor(scope, mirrored, dataset)
+				if baseErr != nil {
+					syncApplyPaused = false
+					markHostedHydrationError("CashFlux could not verify the starting sync revision.")
+					return
+				}
+				meta.Bootstrap = &cursor
+			}
+		}
 		meta.LegacyPlaintext = !cryptobox.IsEnvelope(resp.Dataset)
 		meta.Server = datasetServerIDForURL(pr.ServerURL)
 		if hostedHydrationRequired() || (hostedDocument() && meta.LegacyPlaintext && !datasetEncryptionActive()) {
@@ -2078,6 +2125,12 @@ func workspaceSort(r workspace.Registry, id string) int {
 }
 
 func datasetHash(data []byte) string {
+	// Only workspace datasets use record identity. Scope keys use the original digest.
+	if looksLikeFullDatasetJSON(data) {
+		if digest, err := syncengine.DatasetHash(data); err == nil {
+			return digest
+		}
+	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -2162,6 +2215,18 @@ func saveSyncedDatasetThen(workspaceID string, dataset []byte, meta syncMeta, do
 	var attempt func(string, int)
 	attempt = func(generation string, retries int) {
 		updates := map[string]string{datasetStoreKey: string(payload), syncMetaKey(workspaceID): string(data)}
+		if base := meta.Bootstrap; base != nil {
+			key := v2ScopeKey(v2CursorKeyPrefix, base.Scope())
+			if lsGet(key) == "" {
+				encoded, err := json.Marshal(base)
+				if err != nil {
+					syncApplyPaused = false
+					markHostedHydrationError("Cannot save the sync revision.")
+					return
+				}
+				updates[key] = string(encoded)
+			}
+		}
 		if ownerRaw != "" {
 			updates[datasetOwnerKey] = ownerRaw
 		}
@@ -2402,6 +2467,7 @@ func queueConflictBackupAtCurrentVersion(pr prefs.Prefs, workspaceID string, ite
 		meta.AuthorityHash, meta.AuthorityAt, meta.AuthorityReview = "", time.Time{}, false
 		saveSyncMeta(workspaceID, meta)
 		item.Force = false
+		item.Reviewed = true
 		item.ClientUpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		item.LastAttemptError = ""
 		enqueueSyncMutation(item)

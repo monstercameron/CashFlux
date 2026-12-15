@@ -162,7 +162,7 @@ func TestOfflineCancelsInFlightSyncSoEditsCanQueue(t *testing.T) {
 	}
 }
 
-func TestClientAuthorityPreservesCopiesBeforePublishing(t *testing.T) {
+func TestClientAuthorityPreservesCopiesAndWaitsForExplicitChoice(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("preservation_failure=%v", fail), func(t *testing.T) {
 			scope := conflictcheckpoint.Scope{ServerID: "server", AccountID: "account", WorkspaceID: "workspace"}
@@ -217,8 +217,11 @@ func TestClientAuthorityPreservesCopiesBeforePublishing(t *testing.T) {
 			if local.snapshotCount != 0 {
 				t.Fatal("client copy was replaced")
 			}
-			if saved, _ := state.LoadConflict(scope); saved != nil {
-				t.Fatal("successful conflict was not resolved")
+			if saved, _ := state.LoadConflict(scope); saved == nil || !saved.RequiresReview || server.head[scope.WorkspaceID] != 0 {
+				t.Fatal("archiving alone must not choose a winner")
+			}
+			if err := engine.ResolveKeepLocal(context.Background()); err != nil {
+				t.Fatal(err)
 			}
 			if server.head[scope.WorkspaceID] == 0 {
 				t.Fatal("client snapshot was not published")
@@ -361,8 +364,8 @@ func TestClientAuthorityProtectsEstablishedClientFromServerOnlyChanges(t *testin
 					if conflict, _ := state.LoadConflict(scope); conflict == nil || server.head[scope.WorkspaceID] != before {
 						t.Fatal("failed preservation changed server or discarded conflict")
 					}
-				} else if server.head[scope.WorkspaceID] <= before {
-					t.Fatal("client snapshot was not published")
+				} else if server.head[scope.WorkspaceID] != before || engine.Status().Phase != syncstate.PhaseConflict {
+					t.Fatal("a client without a shared baseline must wait for a decision")
 				}
 			})
 		}
@@ -606,10 +609,10 @@ func TestClientAuthorityPausesOnUnexpectedLargeDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.SyncOnce(context.Background()); err == nil {
-		t.Fatal("large deletion was accepted")
+	if err := engine.SyncOnce(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	if archived || server.head[scope.WorkspaceID] != 0 {
+	if !archived || engine.Status().Phase != syncstate.PhaseConflict || server.head[scope.WorkspaceID] != 0 {
 		t.Fatal("destructive replacement proceeded")
 	}
 	if c, _ := state.LoadConflict(scope); c == nil {
@@ -635,6 +638,13 @@ func (s *memBlobSyncServer) AppendChanges(_ context.Context, req backendrpc.Appe
 	}
 	if s.byChangeID[req.Workspace] == nil {
 		s.byChangeID[req.Workspace] = map[string]int64{}
+	}
+	if req.ExpectedHead != nil && *req.ExpectedHead != s.head[req.Workspace] {
+		for _, ch := range req.Changes {
+			if _, ok := s.byChangeID[req.Workspace][ch.ChangeID]; !ok {
+				return backendrpc.AppendChangesResponse{Stale: true}, nil
+			}
+		}
 	}
 	seqs := make([]int64, len(req.Changes))
 	for i, ch := range req.Changes {

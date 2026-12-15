@@ -85,30 +85,42 @@ func currentV2Scope() (conflictcheckpoint.Scope, bool) {
 // v2WorkerTransport adapts cashflux.v2.BlobSync RPCs over services.wasm using
 // invokeAuthed (which provides single-flight reactive token refresh and
 // per-endpoint connection pooling).
-type v2WorkerTransport struct{}
+type v2WorkerTransport struct{ scope conflictcheckpoint.Scope }
 
-func (v2WorkerTransport) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
+func (t v2WorkerTransport) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
+	if err := requireLiveScope(t.scope); err != nil {
+		return backendrpc.AppendChangesResponse{}, err
+	}
 	pr := uistate.LoadPrefs().Normalize()
 	var resp backendrpc.AppendChangesResponse
 	err := invokeAuthed(ctx, pr, backendrpc.MethodBlobSyncAppendChanges, req, &resp)
 	return resp, err
 }
 
-func (v2WorkerTransport) ListChanges(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+func (t v2WorkerTransport) ListChanges(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+	if err := requireLiveScope(t.scope); err != nil {
+		return backendrpc.ListChangesResponse{}, err
+	}
 	pr := uistate.LoadPrefs().Normalize()
 	var resp backendrpc.ListChangesResponse
 	err := invokeAuthed(ctx, pr, backendrpc.MethodBlobSyncListChanges, req, &resp)
 	return resp, err
 }
 
-func (v2WorkerTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
+func (t v2WorkerTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
+	if err := requireLiveScope(t.scope); err != nil {
+		return backendrpc.PutSnapshotResponse{}, err
+	}
 	pr := uistate.LoadPrefs().Normalize()
 	var resp backendrpc.PutSnapshotResponse
 	err := invokeAuthed(ctx, pr, backendrpc.MethodBlobSyncPutSnapshot, req, &resp)
 	return resp, err
 }
 
-func (v2WorkerTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
+func (t v2WorkerTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
+	if err := requireLiveScope(t.scope); err != nil {
+		return backendrpc.GetSnapshotResponse{}, err
+	}
 	pr := uistate.LoadPrefs().Normalize()
 	var resp backendrpc.GetSnapshotResponse
 	err := invokeAuthed(ctx, pr, backendrpc.MethodBlobSyncGetSnapshot, req, &resp)
@@ -119,7 +131,7 @@ func (v2WorkerTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnap
 // active App Lock passcode (using the cached session PBKDF2 key in
 // datasetcrypto.go) and handles incremental attachment blob offloading.
 type v2WebCryptoCipher struct {
-	workspaceID string
+	scope conflictcheckpoint.Scope
 }
 
 func (v2WebCryptoCipher) Ready() error {
@@ -167,15 +179,29 @@ func (c v2WebCryptoCipher) Encrypt(ctx context.Context, plain []byte) ([]byte, e
 func (c v2WebCryptoCipher) prepareSnapshot(ctx context.Context, data []byte) ([]byte, error) {
 	scope, ok := currentV2Scope()
 	app := appstate.Default
-	if !ok || scope.WorkspaceID != c.workspaceID || app == nil || tabSuperseded() {
+	if !ok || !scope.Same(c.scope) || app == nil || tabSuperseded() {
 		return nil, errors.New("sync snapshot: active workspace changed")
 	}
 	complete, err := app.CompleteArtifactSnapshotWithResolver(data, syncArtifactResolver(ctx, app, scope))
 	if err != nil {
 		return nil, fmt.Errorf("sync snapshot: %w", err)
 	}
+	if err := requireLiveScope(c.scope); err != nil {
+		return nil, err
+	}
+	if meta := loadSyncMeta(c.scope.WorkspaceID); meta.Version == 0 {
+		ds, err := store.Import(complete)
+		if err != nil {
+			return nil, err
+		}
+		if len(ds.Artifacts) > 0 {
+			if err := ensureFileWorkspace(ctx, c.scope); err != nil {
+				return nil, err
+			}
+		}
+	}
 	pr := uistate.LoadPrefs().Normalize()
-	prepared, err := prepareBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, complete)
+	prepared, err := prepareBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.scope.WorkspaceID, complete)
 	current, valid := currentV2Scope()
 	if !valid || !current.Same(scope) || appstate.Default != app || tabSuperseded() {
 		return nil, errors.New("sync snapshot: active workspace changed")
@@ -194,13 +220,16 @@ func (c v2WebCryptoCipher) Decrypt(ctx context.Context, ciphertext []byte) ([]by
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", syncengine.ErrWrongPasscode, err)
 	}
+	if err := requireLiveScope(c.scope); err != nil {
+		return nil, err
+	}
 	if looksLikeFullDatasetJSON(plain) {
 		pr := uistate.LoadPrefs().Normalize()
-		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, plain)
+		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.scope.WorkspaceID, plain)
 	}
 	return mapV2SnapshotBatch(plain, func(snapshot []byte) ([]byte, error) {
 		pr := uistate.LoadPrefs().Normalize()
-		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.workspaceID, snapshot)
+		return hydrateBackendSyncDataset(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr), c.scope.WorkspaceID, snapshot)
 	})
 }
 
@@ -250,9 +279,12 @@ func tabSuperseded() bool {
 	return staleDatasetBlocked || readDatasetGen() != datasetMyGen
 }
 
-func (v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
+func (adapter v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
 	if tabSuperseded() {
 		return nil, errTabSuperseded
+	}
+	if err := requireLiveScope(adapter.scope); err != nil {
+		return nil, err
 	}
 	a := appstate.Default
 	if a == nil {
@@ -267,6 +299,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 	}
 	if tabSuperseded() {
 		return errTabSuperseded
+	}
+	if err := requireLiveScope(a.scope); err != nil {
+		return err
 	}
 	app := appstate.Default
 	if app == nil {
@@ -289,6 +324,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if tabSuperseded() {
 		return errTabSuperseded
+	}
+	if err := requireLiveScope(a.scope); err != nil {
+		return err
 	}
 	app := appstate.Default
 	if app == nil {
@@ -313,6 +351,11 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 // cryptobox.Envelope) so subsequent incremental record autosaves chain cleanly
 // without requiring a page reload.
 func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Scope) error {
+	rev := app.Rev()
+	committedCursor, err := app.Store().ChangeCursor()
+	if err != nil {
+		return err
+	}
 	data, err := localDatasetExport(app)
 	if err != nil {
 		return err
@@ -326,6 +369,12 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 	var lastErr error
 	generation := datasetMyGen
 	for retries := 0; retries < 3; retries++ {
+		if err := requireLiveScope(scope); err != nil {
+			return err
+		}
+		if app != appstate.Default || app.Rev() != rev {
+			return syncengine.ErrLocalRevisionChanged
+		}
 		nextGen := id.New()
 		checkpoint := encodeRecordCheckpointGeneration(data, nextGen)
 		updates := map[string]string{
@@ -342,11 +391,22 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 		browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
 		err := <-done
 		if err == nil {
+			if app != appstate.Default || activeWorkspaceID() != scope.WorkspaceID {
+				return syncengine.ErrLocalRevisionChanged
+			}
 			datasetMyGen = nextGen
 			hadLocalDataset = true
 			hydratedRecordApp = app
-			hydratedRecordCursor, _ = app.Store().ChangeCursor()
-			hydratedRecordRevision = app.Rev()
+			// Only the revision exported above was saved. An edit made while
+			// IndexedDB was busy must still be seen by the next autosave.
+			hydratedRecordCursor = committedCursor
+			hydratedRecordRevision = rev
+			if app.Rev() != rev {
+				return syncengine.ErrLocalRevisionChanged
+			}
+			if err := requireLiveScope(scope); err != nil {
+				return err
+			}
 			if ownerRaw != "" {
 				lastAcceptedOwnerClaim = acceptedOwnerClaim{app: app, workspace: scope.WorkspaceID, value: ownerRaw}
 			}
@@ -527,11 +587,19 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 		return v2SyncCoord.engine, true
 	}
 	eng, err := syncengine.New(syncengine.Config{
-		Scope:            scope,
-		DeviceID:         syncDeviceID(),
-		DeviceLabel:      "This browser",
-		NewID:            id.New,
-		OnStatus:         publishV2SyncStatus,
+		Scope:       scope,
+		DeviceID:    syncDeviceID(),
+		DeviceLabel: "This browser",
+		NewID:       id.New,
+		OnStatus: func(s syncengine.StatusSnapshot) {
+			if cur, ok := currentV2Scope(); ok && cur.Same(scope) {
+				publishV2SyncStatus(s)
+			}
+		},
+		Portable: func(ctx context.Context, raw []byte) ([]byte, error) { return portableDeviceCopy(ctx, scope, raw) },
+		Mirror: func(ctx context.Context, seq int64, raw []byte) error {
+			return publishDeviceMirror(ctx, scope, seq, raw)
+		},
 		PreserveConflict: preserveV2Conflict,
 		HasLocalDataset:  func() bool { return hadLocalDataset && !uistate.SampleActive() },
 		SnapshotsEquivalent: func(ctx context.Context, local, remote []byte) (bool, error) {
@@ -547,7 +615,7 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 			}
 			return ^uint64(0)
 		},
-	}, v2WorkerTransport{}, v2WebCryptoCipher{workspaceID: scope.WorkspaceID}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
+	}, v2WorkerTransport{scope: scope}, v2WebCryptoCipher{scope: scope}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
 	if err != nil {
 		return nil, false
 	}
@@ -577,7 +645,10 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 	if next.State == string(syncstate.PhaseSynced) && pendingSyncCount() > 0 {
 		next.State, next.Pending = "syncing", pendingSyncCount()
 	}
-	if cur.LegacyConflict && cur.State == "conflict" && snap.Phase == syncstate.PhaseSynced && next.State != syncStateRebind {
+	if snap.Message == errCompetingSyncClients.Error() {
+		next.State, next.LegacyConflict = "conflict", true
+	}
+	if cur.LegacyConflict && cur.State == "conflict" && next.State != syncStateRebind && (snap.Phase == syncstate.PhaseSynced || hasConflictBackup(activeWorkspaceID())) {
 		next.State, next.Message, next.Pending, next.LegacyConflict = cur.State, cur.Message, pendingSyncCount(), true
 	}
 	if next.State == string(syncstate.PhaseSynced) {
@@ -615,6 +686,9 @@ func cancelV2Retry() {
 }
 
 func enqueueLocalCommitForV2Sync(workspace string, full bool, changes []store.RecordChange, fullDataset []byte) error {
+	if scope, ok := currentV2Scope(); ok && scope.Same(legacyOnlyScope) {
+		return nil
+	}
 	if browserstore.Locked() || syncApplyPaused {
 		return nil
 	}
@@ -646,7 +720,11 @@ func enqueueLocalCommitForV2Sync(workspace string, full bool, changes []store.Re
 }
 
 func requestV2Sync() {
-	if browserstore.Locked() || syncApplyPaused || tabSuperseded() {
+	if browserstore.Locked() || syncApplyPaused || tabSuperseded() || hostedHydrationRequired() {
+		return
+	}
+	if scope, ok := currentV2Scope(); ok && scope.Same(legacyOnlyScope) {
+		flushBackendSyncQueue()
 		return
 	}
 	eng, ok := ensureV2Engine()
@@ -662,7 +740,16 @@ func requestV2Sync() {
 		defer cancel()
 		if err := eng.RequestSync(ctx); err != nil {
 			if rpcprotocol.IsCode(err, "Unimplemented") {
-				// Fallback gracefully if pointed at an older v1-only server.
+				// Only an explicit protocol rejection permits the v1 fallback.
+				if active, valid := ensureV2Engine(); !valid || active != eng {
+					return
+				}
+				legacyOnlyScope, _ = currentV2Scope()
+				if app := appstate.Default; app != nil {
+					if data, exportErr := app.ExportJSONRedacted(); exportErr == nil {
+						pushActiveWorkspaceToBackend(data, time.Now().UTC())
+					}
+				}
 				flushBackendSyncQueue()
 				pullActiveWorkspaceFromBackend(true)
 				return

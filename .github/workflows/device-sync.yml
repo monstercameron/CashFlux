@@ -1,0 +1,67 @@
+name: Device sync
+on:
+  push:
+    paths:
+      - '.github/workflows/device-sync.yml'
+      - 'internal/syncengine/**'
+      - 'internal/backendrpc/blobsync_types.go'
+      - 'internal/server/blobsync*.go'
+      - 'internal/app/sync*.go'
+      - 'internal/app/backend.go'
+      - 'internal/version/version.go'
+      - 'internal/app/persist*.go'
+      - 'e2e/regression/client_first_conflict.spec.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconciliation:
+    name: Device reconciliation and relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./internal/syncengine ./internal/syncstate ./internal/conflictcheckpoint ./internal/datasetguard ./internal/backendrpc
+      - run: go test -count=1 -run 'TestBlobSync' ./internal/server
+  browser:
+    name: Encrypted two-device sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - run: npm ci
+        working-directory: e2e
+      - run: npx playwright install --with-deps --only-shell chromium
+        working-directory: e2e
+      - run: node e2e/build.mjs
+      - name: Run two browsers against a disposable account
+        working-directory: e2e
+        env:
+          E2E_SKIP_BUILD: "1"
+          E2E_WORKERS: "2"
+          E2E_RETRIES: "0"
+        run: npx playwright test regression/client_first_conflict.spec.mjs --project=chromium --reporter=list
+  adapter:
+    name: WebAssembly sync adapter
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bash tools/wasm-test.sh ./internal/app/ -run 'Test(V2|SyncV2|SupersededTabRefusesV2|FinishedV2|CloudConflictReview|LegacyCompeting|LegacyAcknowledgment|LegacyKeepLocal)'

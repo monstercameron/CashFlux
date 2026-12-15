@@ -32,9 +32,10 @@ type WorkspaceCursor struct {
 	AppliedSeq           int64     `json:"appliedSeq"`
 	SnapshotSeq          int64     `json:"snapshotSeq"`
 	ChangesSinceSnapshot int       `json:"changesSinceSnapshot"`
+	ReviewedHash         string    `json:"reviewedHash,omitempty"`
 	LastSyncedHash       string    `json:"lastSyncedHash,omitempty"`
-	LastAuthorityHash    string    `json:"lastAuthorityHash,omitempty"`
-	LastAuthorityAt      time.Time `json:"lastAuthorityAt,omitempty"`
+	BaseRows             RowHashes `json:"baseRows,omitempty"`
+	MirroredSeq          int64     `json:"mirroredSeq,omitempty"`
 	AckedChangeIDs       []string  `json:"ackedChangeIds,omitempty"`
 }
 
@@ -67,10 +68,10 @@ func (c *WorkspaceCursor) RecordAck(changeID string, seq int64) {
 			c.AckedChangeIDs = c.AckedChangeIDs[len(c.AckedChangeIDs)-maxAckedChangeIDs:]
 		}
 	}
-	if seq > c.AppliedSeq {
+	if seq == c.AppliedSeq+1 {
 		c.AppliedSeq = seq
+		c.ChangesSinceSnapshot++
 	}
-	c.ChangesSinceSnapshot++
 }
 
 // OutboxEntry is one durable, idempotent v2 change batch waiting to be

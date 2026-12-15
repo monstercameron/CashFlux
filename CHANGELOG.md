@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Added standalone CI coverage for the encrypted relay and device reconciliation.
 - `accountpicker.Picker`, the one account picker every screen will use: a searchable list grouped by kind of account and sorted A to Z, with an optional "All accounts" / "No account" choice and per-screen label decoration; its option builder is pure and unit-tested, and its wasm tests run in CI (`internal/accountpicker/`, `.github/workflows/ci.yml`).
 - `ui.Picker` can list options under group headings (`PickerOption.Group`); filtering hides a heading with nothing left under it, and headings are not options, so keyboard navigation is unchanged. It also gains `ClearLabel` (a leading "All accounts" / "No account" choice that commits an empty value), `Disabled` and `DescribedBy` (`internal/ui/picker.go`, `picker_pure.go`, `picker_groups_wasm_test.go`).
 - Account pickers order accounts by kind, then A to Z: bank accounts (checking, debit, savings, cash), then credit cards and lines of credit, loans, investments, property and vehicles, and other accounts. `acctsort.GroupOf` maps each type to its group and `acctsort.Choices` builds the picker entries, keeping an archived account only when it is already selected (`internal/acctsort/group.go`, `choices.go`, `internal/i18n/en_acctgroup.go`).
@@ -33,6 +34,16 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Retry an ordinary local edit during sync without displaying a stale conflict warning or losing the new edit.
+- Keep old queued uploads from competing with device sync, preserve differing copies and keep connection settings on the device.
+- Start new encrypted workspaces with one sync path and create workspace metadata before sending attached files.
+- Apply the configured snapshot limit to single encrypted replacement batches so an initial device sync can exceed the smaller record limit.
+- Check large local deletions before upload even when other devices have been idle.
+- Keep changes made during a sync checkpoint eligible for autosave and reject adapters bound to another workspace.
+- The browser sync tests now verify an unchanged device accepts new edits, a conflicting edit pauses for review and a chosen merge reaches the encrypted backup.
+- A committed record revision now drives the encrypted compatibility snapshot used at first sign-in. A second device no longer answers a new snapshot by sending its stale copy.
+- Sync now combines independent edits, tracks deletions, and keeps both versions of conflicting records for review.
+- Added a version check to encrypted sync writes. A device that missed a change now gets a retry response.
 - Release v1.19.162 includes installer, sign-in, PayPal and portal fixes, category refresh, searchable account pickers, app updates, mobile date fields and dependency updates. Operators using example secrets must replace them before restarting.
 - Opening or closing a picker no longer changes its hook order (`GWC-RUNTIME-HOOK-ORDER`, "32 hooks last render, 33 now"), and its option rows are keyed. The framework's `Overlay` calls one more hook while open, so `pickerOverlay` now hosts it in a component of a different type while open and while closed (`internal/ui/picker.go`, `picker_hooks_wasm_test.go`).
 - The update banner's Reload button now always reaches the new version. Before, if the new version was still downloading, or its download had failed, Reload refreshed the page and the old offline copy loaded again, so the banner came straight back. Now Reload waits for a download in progress ("Downloading the update…") and then switches. If no download is coming, it removes the old offline copy and loads the new version from the server; offline, it keeps the old copy. `buildinfo.PlanApply` and `AfterInstall` decide each step and have unit tests. `swupdate.go` reads the service worker registration itself, and `index.html` drops `__cashfluxApplyUpdate` (`internal/buildinfo/apply.go`, `internal/app/swupdate.go`, `web/index.html`, `internal/i18n/en_swupdate.go`).

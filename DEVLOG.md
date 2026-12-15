@@ -1,3 +1,47 @@
+## 2026-12-14 — Retry when a local edit arrives in flight
+
+CI exposed a first-sign-in timing window. The engine writes the confirmed row baseline and log position together, then rechecks the current device revision. A new regression makes an unqueued edit at the first append and verifies a second device receives it exactly once.
+
+## 2026-12-14 — Prepare device-first sync v1.19.163
+
+Bind snapshot and file operations to the whole session scope. Create missing ownership metadata before file upload and archive superseded legacy entries after acknowledgment. Prepare v1.19.163 for CI and deployment.
+
+## 2026-12-14 — Bootstrap file uploads without a second writer
+
+Do not queue an unencrypted initial export for a later legacy push. The browser regression checks the current transaction by ID and the exact sequence after a clean pull, since older text can also occur outside the current ledger row.
+
+## 2026-12-14 — Respect snapshot size limits for encrypted resyncs
+
+Only a single append tied to a known parent revision can use the snapshot allowance. Keep record batch limits, bound list pages by bytes and compact large copies promptly. Regenerated the v2 protocol bindings and added boundary coverage.
+
+## 2026-12-14 — Confirm destructive local replacements
+
+The client compares per-collection counts with its encrypted baseline. An explicit choice applies only to the reviewed revision. Added a two-device test for the pre-confirmation and post-confirmation states.
+
+## 2026-12-14 — Persist the exact applied revision
+
+Capture the local revision and record cursor before the asynchronous browser write. The adapter test now checks both a changed workspace and a superseded tab with a signed-in fixture.
+
+## 2026-12-14 — Verify the device-first contract in two browsers
+
+Poll for the edited values inside the test account’s encrypted copies. Check the same revision on both devices and run the WebAssembly adapter tests separately from unrelated UI suites.
+
+## 2026-12-14 — One writer for an encrypted workspace
+
+Keep the V2 cursor scoped to the user, server and workspace. Store the revision inside the encrypted bootstrap payload and adopt it alongside the local checkpoint. Preserve unrecognized legacy edits for review. Adopt remote checkpoints without echoing them to autosave.
+
+## 2026-12-14 — Run sync checks independently
+
+Run the device and relay tests in their own workflow so other failing jobs cannot hide the outcome.
+
+## 2026-12-14 — Reconcile device changes against the shared record history
+
+Adapted the shared-baseline idea and two-device scenarios from emachado9202/CashFlux@c8666dbd (#283). The encrypted local cursor records hashes by record ID. When a log page is missing, recover from an encrypted snapshot and its contiguous tail. Require a user decision when the same record changed twice, including an edit versus a deletion. Test competing appends, dropped queues, and explicit choices.
+
+## 2026-12-14 — Require a contiguous sync log before appending
+
+Checked the device’s expected sequence inside the SQLite write transaction. Duplicate change IDs still return their original receipts. Bounded each read by its observed head and added tests for competing writes, partial retries and a lost response.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.
