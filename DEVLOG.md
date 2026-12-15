@@ -1,3 +1,8 @@
+## 2026-12-08 — Stop PayPal CREATED events from granting access
+
+- Security audit finding: the server creates the PayPal subscription itself at checkout, and PayPal posts `BILLING.SUBSCRIPTION.CREATED` before the payer approves. `paypalSubscriptionStatus` mapped that to `trialing`; with no `TrialEnd` or `CurrentPeriodEnd` stored, `subscriptionCloudActive` returned true indefinitely, so starting checkout and abandoning it unlocked the cloud tier for free.
+- Decision: treat `CREATED` like `UPDATED` and trust the resource status, matching the provider doc comment that access starts on `ACTIVATED`. A pending subscription now writes no row at all, so a later checkout is not blocked either.
+
 ## 2026-12-08 — Escape returnTo in the OAuth callback script
 
 - Security audit finding: `validatedOAuthReturnTo` returns `u.String()`, which keeps the raw query, and `writeOAuthPayloadHTML` placed it in `location.replace(%q)`. Go's `%q` does not escape `</script>`, so `returnTo=https://<app origin>/?x=</script><script>…` closed the element. The page holds the access token and CSRF value, and an operator's browser holds the console token, so this was a session and admin takeover for any OAuth-enabled server.

@@ -343,10 +343,10 @@ func paypalSubscriptionStatus(eventType, resourceStatus string) (string, bool) {
 		return "canceled", true
 	case "BILLING.SUBSCRIPTION.SUSPENDED", "PAYMENT.SALE.DENIED":
 		return "past_due", true
-	case "BILLING.SUBSCRIPTION.CREATED":
-		return "trialing", true
-	case "BILLING.SUBSCRIPTION.UPDATED":
-		// Trust the resource status on a generic update.
+	case "BILLING.SUBSCRIPTION.CREATED", "BILLING.SUBSCRIPTION.UPDATED":
+		// Trust the resource status. CREATED fires while the subscription is still
+		// APPROVAL_PENDING, before the payer has approved anything, so it must not
+		// grant access on its own: only an ACTIVE resource does.
 		switch strings.ToUpper(strings.TrimSpace(resourceStatus)) {
 		case "ACTIVE":
 			return "active", true
