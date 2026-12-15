@@ -334,6 +334,11 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 // cryptobox.Envelope) so subsequent incremental record autosaves chain cleanly
 // without requiring a page reload.
 func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Scope) error {
+	rev := app.Rev()
+	committedCursor, err := app.Store().ChangeCursor()
+	if err != nil {
+		return err
+	}
 	data, err := localDatasetExport(app)
 	if err != nil {
 		return err
@@ -347,6 +352,12 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 	var lastErr error
 	generation := datasetMyGen
 	for retries := 0; retries < 3; retries++ {
+		if err := requireLiveScope(scope); err != nil {
+			return err
+		}
+		if app != appstate.Default || app.Rev() != rev {
+			return syncengine.ErrConflictCopyOutdated
+		}
 		nextGen := id.New()
 		checkpoint := encodeRecordCheckpointGeneration(data, nextGen)
 		updates := map[string]string{
@@ -363,11 +374,22 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 		browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
 		err := <-done
 		if err == nil {
+			if app != appstate.Default || activeWorkspaceID() != scope.WorkspaceID {
+				return syncengine.ErrConflictCopyOutdated
+			}
 			datasetMyGen = nextGen
 			hadLocalDataset = true
 			hydratedRecordApp = app
-			hydratedRecordCursor, _ = app.Store().ChangeCursor()
-			hydratedRecordRevision = app.Rev()
+			// Only the revision exported above was saved. An edit made while
+			// IndexedDB was busy must still be seen by the next autosave.
+			hydratedRecordCursor = committedCursor
+			hydratedRecordRevision = rev
+			if app.Rev() != rev {
+				return syncengine.ErrConflictCopyOutdated
+			}
+			if err := requireLiveScope(scope); err != nil {
+				return err
+			}
 			if ownerRaw != "" {
 				lastAcceptedOwnerClaim = acceptedOwnerClaim{app: app, workspace: scope.WorkspaceID, value: ownerRaw}
 			}

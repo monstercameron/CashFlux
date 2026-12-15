@@ -205,7 +205,16 @@ func TestSupersededTabRefusesV2Sync(t *testing.T) {
 	}
 	app := appstate.Default
 	t.Cleanup(func() { _ = app.Store().Close() })
-	adapter := v2LocalDatasetAdapter{}
+	scope, ok := currentV2Scope()
+	if !ok {
+		t.Fatal("missing signed-in workspace")
+	}
+	adapter := v2LocalDatasetAdapter{scope: scope}
+	wrong := adapter
+	wrong.scope.WorkspaceID = "previous-workspace"
+	if _, err := wrong.ExportRedactedJSON(); err == nil {
+		t.Fatal("previous workspace adapter exported the active dataset")
+	}
 
 	datasetMyGen = readDatasetGen()
 	if tabSuperseded() {

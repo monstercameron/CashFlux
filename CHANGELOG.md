@@ -34,6 +34,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Keep changes made during a sync checkpoint eligible for autosave and reject adapters bound to another workspace.
 - The browser sync tests now verify an unchanged device accepts new edits, a conflicting edit pauses for review and a chosen merge reaches the encrypted backup.
 - A committed record revision now drives the encrypted compatibility snapshot used at first sign-in. A second device no longer answers a new snapshot by sending its stale copy.
 - Sync now combines independent edits, tracks deletions, and keeps both versions of conflicting records for review.

@@ -1,3 +1,7 @@
+## 2026-12-14 — Persist the exact applied revision
+
+Capture the local revision and record cursor before the asynchronous browser write. The adapter test now checks both a changed workspace and a superseded tab with a signed-in fixture.
+
 ## 2026-12-14 — Verify the device-first contract in two browsers
 
 Poll for the edited values inside the test account’s encrypted copies. Check the same revision on both devices and run the WebAssembly adapter tests separately from unrelated UI suites.
