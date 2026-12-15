@@ -16,6 +16,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Updated Go dependencies for SQLite, OpenTelemetry, cryptography and RPC (#285).
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed

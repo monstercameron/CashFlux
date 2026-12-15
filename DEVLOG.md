@@ -1,3 +1,7 @@
+## 2026-12-14 — Go dependencies (#285)
+
+Updated the SQLite, telemetry, crypto and RPC modules together. Verified module checksums and exercised the server and storage packages.
+
 ## 2026-12-08 — Show a new category in the list right after adding it
 
 Adding a category saved it, but the Categories list did not show it until something else
