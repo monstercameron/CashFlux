@@ -26,6 +26,7 @@ var (
 	ErrWrongPasscode          = errors.New("syncengine: dataset encrypted with a different passcode")
 	ErrIdentityUnknown        = errors.New("syncengine: signed-in account is unknown")
 	ErrWorkspaceDeleted       = errors.New("syncengine: remote workspace has been deleted")
+	ErrLocalRevisionChanged   = errors.New("local changes arrived during sync, retrying with the latest edits")
 	errLogMoved               = errors.New("syncengine: another device changed the log, pull again")
 	ErrOffline                = errors.New("syncengine: device is offline")
 	ErrNoActiveConflict       = errors.New("syncengine: no active conflict to resolve")
@@ -357,9 +358,14 @@ func (e *Engine) SyncOnce(ctx context.Context) error {
 }
 
 func (e *Engine) syncOnceLocked(ctx context.Context) error {
+	// Both ends can advance during an exchange. A new local revision is
+	// normal during sign-in or editing. Retry against the durable receipt
+	// before showing any error, keeping manual conflict decisions separate.
+	var moved error
 	for attempt := 0; attempt < 3; attempt++ {
 		err := e.exchangeLocked(ctx)
-		if !errors.Is(err, errLogMoved) {
+		moved = err
+		if !errors.Is(err, errLogMoved) && !errors.Is(err, ErrLocalRevisionChanged) {
 			return err
 		}
 	}
@@ -367,7 +373,7 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 	if err != nil {
 		return e.recordStateReadFailure(err)
 	}
-	return e.recordFailureLocked(cursor, errLogMoved)
+	return e.recordFailureLocked(cursor, moved)
 }
 
 func (e *Engine) exchangeLocked(ctx context.Context) error {
@@ -439,7 +445,7 @@ func (e *Engine) exchangeLocked(ctx context.Context) error {
 
 	// Step 1: Pull and reconcile remote changes from v2 BlobSync.
 	if err := e.pullAndReconcileLocked(ctx, &cursor); err != nil {
-		if errors.Is(err, errLogMoved) {
+		if errors.Is(err, errLogMoved) || errors.Is(err, ErrLocalRevisionChanged) {
 			return err
 		}
 		return e.recordFailureLocked(cursor, err)
@@ -479,28 +485,20 @@ func (e *Engine) exchangeLocked(ctx context.Context) error {
 			return e.recordFailureLocked(cursor, err)
 		}
 		if revision != e.revision() {
-			return e.recordFailureLocked(cursor, ErrConflictCopyOutdated)
+			return ErrLocalRevisionChanged
 		}
 	}
 	// Step 2: Push all outbox entries for this scope (and loop if new ones
 	// arrived cleanly during push).
-	if err := e.pushOutboxLocked(ctx, &cursor); err != nil {
+	if err := e.pushOutboxLocked(ctx, &cursor, settled); err != nil {
 		if errors.Is(err, errLogMoved) {
 			return err
 		}
 		return e.recordFailureLocked(cursor, err)
 	}
 
-	if len(settled) > 0 {
-		if err := setBaseline(&cursor, settled); err != nil {
-			return e.recordFailureLocked(cursor, err)
-		}
-		if err := e.state.SaveCursor(cursor); err != nil {
-			return e.recordStateReadFailure(err)
-		}
-	}
 	if revision != e.revision() {
-		return e.recordFailureLocked(cursor, ErrConflictCopyOutdated)
+		return ErrLocalRevisionChanged
 	}
 
 	// Step 3: Upload a compacted snapshot when needed (first sync or every
@@ -521,7 +519,7 @@ func (e *Engine) exchangeLocked(ctx context.Context) error {
 		return e.recordStateReadFailure(err)
 	}
 	if revision != e.revision() {
-		return e.recordFailureLocked(cursor, ErrConflictCopyOutdated)
+		return ErrLocalRevisionChanged
 	}
 	outbox, err = e.state.LoadOutbox()
 	if err != nil {
@@ -671,7 +669,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			return err
 		}
 		if revision != e.revision() {
-			return ErrConflictCopyOutdated
+			return ErrLocalRevisionChanged
 		}
 		return e.reconcileDevice(ctx, cursor, server, head, snap)
 	}
@@ -1013,7 +1011,7 @@ func (e *Engine) enterConflictLocked(cursor WorkspaceCursor, serverJSON []byte, 
 	return nil
 }
 
-func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) error {
+func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor, settled []byte) error {
 	for {
 		outbox, err := e.state.LoadOutbox()
 		if err != nil {
@@ -1119,10 +1117,18 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 		if err != nil {
 			return err
 		}
-		if err := e.state.SaveOutbox(RemoveOutboxByIDs(latest, attemptedIDs)); err != nil {
-			return err
+		// Persist the exact acknowledged baseline with the sequence in a
+		// single cursor write. If cleanup fails the next pull can identify
+		// already-sent edits from that baseline without sending them twice.
+		if len(settled) > 0 {
+			if err := setBaseline(cursor, settled); err != nil {
+				return err
+			}
 		}
 		if err := e.state.SaveCursor(*cursor); err != nil {
+			return err
+		}
+		if err := e.state.SaveOutbox(RemoveOutboxByIDs(latest, attemptedIDs)); err != nil {
 			return err
 		}
 	}

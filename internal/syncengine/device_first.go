@@ -230,7 +230,7 @@ func (e *Engine) reconcileDevice(ctx context.Context, c *WorkspaceCursor, remote
 			return ctx.Err()
 		}
 		if revision != e.revision() {
-			return ErrConflictCopyOutdated
+			return ErrLocalRevisionChanged
 		}
 		return nil
 	}

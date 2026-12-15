@@ -328,3 +328,30 @@ func TestLargeDeviceDeletionNeedsReviewEvenWithoutARemoteEdit(t *testing.T) {
 		t.Fatalf("confirm deletion: %v %+v", err, d.engine.Status())
 	}
 }
+
+func TestLocalEditDuringInitialUploadRetriesWithoutConflict(t *testing.T) {
+	srv := newMemBlobSyncServer()
+	scope := conflictcheckpoint.Scope{ServerID: "s", AccountID: "a", WorkspaceID: "w"}
+	now := time.Now().UTC()
+	a := newAppDevice(t, srv, scope, "pc", now, true)
+	a.engine.cfg.LocalRevision = a.local.db.Rev
+	a.engine.cfg.OnStatus = func(s StatusSnapshot) {
+		if s.Phase == syncstate.PhaseError || s.Phase == syncstate.PhaseConflict {
+			t.Fatalf("ordinary concurrent edit surfaced as %s: %s", s.Phase, s.Message)
+		}
+	}
+	a.engine.transport = &beforeAppend{Transport: srv, once: func() {
+		if err := a.local.db.PutTransaction(domain.Transaction{
+			ID: "during-upload", AccountID: "acc-1", CategoryID: "cat-1",
+			Date: now, Amount: money.New(-700, "USD"), Payee: "Late change",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	a.sync(t, "first sync while editing")
+	b := newAppDevice(t, srv, scope, "phone", now, false)
+	b.sync(t, "read the committed edit")
+	if !b.hasTransaction(t, "during-upload") || b.engine.Status().AppliedSeq != 2 {
+		t.Fatal("concurrent edit was lost or published twice")
+	}
+}

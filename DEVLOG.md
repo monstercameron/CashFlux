@@ -1,3 +1,7 @@
+## 2026-12-14 — Retry when a local edit arrives in flight
+
+CI exposed a first-sign-in timing window. The engine writes the confirmed row baseline and log position together, then rechecks the current device revision. A new regression makes an unqueued edit at the first append and verifies a second device receives it exactly once.
+
 ## 2026-12-14 — Prepare device-first sync v1.19.163
 
 Bind snapshot and file operations to the whole session scope. Create missing ownership metadata before file upload and archive superseded legacy entries after acknowledgment. Prepare v1.19.163 for CI and deployment.

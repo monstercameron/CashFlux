@@ -373,7 +373,7 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 			return err
 		}
 		if app != appstate.Default || app.Rev() != rev {
-			return syncengine.ErrConflictCopyOutdated
+			return syncengine.ErrLocalRevisionChanged
 		}
 		nextGen := id.New()
 		checkpoint := encodeRecordCheckpointGeneration(data, nextGen)
@@ -392,7 +392,7 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 		err := <-done
 		if err == nil {
 			if app != appstate.Default || activeWorkspaceID() != scope.WorkspaceID {
-				return syncengine.ErrConflictCopyOutdated
+				return syncengine.ErrLocalRevisionChanged
 			}
 			datasetMyGen = nextGen
 			hadLocalDataset = true
@@ -402,7 +402,7 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 			hydratedRecordCursor = committedCursor
 			hydratedRecordRevision = rev
 			if app.Rev() != rev {
-				return syncengine.ErrConflictCopyOutdated
+				return syncengine.ErrLocalRevisionChanged
 			}
 			if err := requireLiveScope(scope); err != nil {
 				return err
