@@ -1,3 +1,11 @@
+## 2026-12-08 — Show a new category in the list right after adding it
+
+Adding a category saved it, but the Categories list did not show it until something else
+repainted the page. The page repaints on the shared data revision, and `CategoryAddForm` was the
+only add form that never bumped it after saving. The account and member forms already do. The
+fix bumps the revision after `PutCategory`. A wasm regression test renders a host that repaints
+only on the data revision and checks that the count moves after a submit.
+
 ## 2026-12-12 — Date fields overflowing on iPhone
 
 On iPhone, in Add transaction the Date field ran past the right edge of the form. Desktop WebKit and Chromium don't reproduce this, because only iOS draws the native date control. So the real page (HTML and CSS dumped from the app at 390px) was opened in Mobile Safari on the iOS simulator. There the input measured 362px inside a 336px column. With `appearance: auto`, iOS gives date and time inputs a built-in minimum width and adds the padding on top of `width: 100%`. `min-width: 0` alone didn't fix it. Dropping the native look did: with `appearance: none` the field measured 336px.
