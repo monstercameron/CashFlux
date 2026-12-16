@@ -134,7 +134,7 @@ func scheduleNotifyCatchUp() {
 			job = newNotifyCandidateJob(app, now, config)
 		}
 		start := time.Now()
-		done := job.Step()
+		done, _ := runStepsWithin(notifySliceBudget, time.Now, job.Step)
 		if notifySliceObserve != nil {
 			notifySliceObserve(time.Since(start))
 		}
@@ -146,7 +146,7 @@ func scheduleNotifyCatchUp() {
 			return
 		}
 		if !done {
-			notifySchedule.timer = time.AfterFunc(time.Millisecond, step)
+			notifySchedule.timer = time.AfterFunc(notifySliceYield, step)
 			return
 		}
 		if job.err != nil {
@@ -173,6 +173,8 @@ func scheduleNotifyCatchUp() {
 	notifySchedule.timer = time.AfterFunc(20*time.Millisecond, step)
 }
 
+// notifySliceObserve, when set by a test, receives how long each slice (a run
+// of steps within notifySliceBudget) held the main thread.
 var notifySliceObserve func(time.Duration)
 
 var notifyPublishObserve func(uint64)

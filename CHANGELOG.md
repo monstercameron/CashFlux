@@ -19,6 +19,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- The background reminder check now works in short bursts of about 5 ms with a pause between them, instead of hundreds of tiny steps that each paid the full set of safety checks, so scrolling stays smooth on big ledgers.
 - Background checks no longer search the page on every step to learn whether this is the hosted app; the answer is read once per page load.
 - Scrolling no longer stutters while CashFlux checks for new reminders in the background: the check stopped re-reading the workspace list from scratch many times a second.
 - Updated the Go toolchain to 1.27.5 and golang.org/x/net to v0.64.0 following the dependency scan on #285.

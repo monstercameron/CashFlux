@@ -1,3 +1,7 @@
+## 2026-12-15: Notification slices are time-budgeted
+
+Profiling 31 accounts and 13k transactions in Chrome showed the catch-up job causing 50-90 ms stalls while scrolling. Each 1 ms timer tick ran exactly one `Step()` (one 64-row page, one 64-row merchant step, or one generator) and wrapped it in the workspace, revision and pause guards twice. Most of the time went to those guards, and the job needed hundreds of ticks. Each tick now runs steps until the job finishes or 5 ms have passed (`runStepsWithin`, pure and tested natively), checks the guards once before and once after, then yields for 12 ms so a frame can paint. `Step()` itself is unchanged, so the candidates are identical; `notifySliceObserve` now reports one duration per slice. Limitation: a single step longer than the budget (one heavy generator, or building the merchant job) still runs whole. Splitting those belongs to the generators and internal/unusual.
+
 ## 2026-12-15: The hosted-app marker is read once per page
 
 Every notification-job slice also asks `bootFinancialJobsPaused`, which calls `hostedDocument`, which ran `document.querySelector` for the hosted-app meta tag. The server writes that tag into the HTML when it serves the page (internal/server/app.go), so it cannot change while the page is open. `pageFlag` caches the answer once the document exists; before that it keeps asking. No test injects or removes the tag, so no reset hook was added.
