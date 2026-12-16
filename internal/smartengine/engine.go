@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -82,26 +83,65 @@ type Input struct {
 	// Populated by the wasm adapter from appstate.BillMatchPaidOccurrences().
 	PaidOccurrences map[string]bool
 
-	// accountTxns memoizes txnsForAccount per account ID for one Run/RunPage, so
-	// the per-account engines share one copy of each account's rows instead of
-	// each re-scanning and re-copying the ledger. Nil (an Input built directly
-	// by a caller) means "not memoized": the helper then scans as before.
+	// cache memoizes per-account ledger reads for one Run/RunPage, so the
+	// engines share them instead of each re-scanning the ledger. Nil (an Input
+	// built directly by a caller) means "not memoized": the helpers then scan
+	// as before.
+	cache *runCache
+}
+
+// runCache holds the per-account results computed during one run. Every value
+// is a pure function of its key and the run's immutable Transactions.
+type runCache struct {
 	accountTxns map[string][]domain.Transaction
+	balances    map[balanceKey]balanceResult
+}
+
+// balanceKey is every account field ledger.Balance reads.
+type balanceKey struct {
+	id, currency, openingCurrency string
+	openingMinor                  int64
+}
+
+// balanceResult is one memoized ledger.Balance answer, error included.
+type balanceResult struct {
+	balance money.Money
+	err     error
+}
+
+func newRunCache() *runCache {
+	return &runCache{accountTxns: map[string][]domain.Transaction{}, balances: map[balanceKey]balanceResult{}}
 }
 
 // transactionsFor returns the account's transactions in input order (as
 // txnsForAccount does), memoized for the current run. The result is shared:
 // engines treat it as read-only, like every other Input slice.
 func (in Input) transactionsFor(accountID string) []domain.Transaction {
-	if in.accountTxns == nil {
+	if in.cache == nil {
 		return txnsForAccount(in.Transactions, accountID)
 	}
-	if txns, ok := in.accountTxns[accountID]; ok {
+	if txns, ok := in.cache.accountTxns[accountID]; ok {
 		return txns
 	}
 	txns := txnsForAccount(in.Transactions, accountID)
-	in.accountTxns[accountID] = txns
+	in.cache.accountTxns[accountID] = txns
 	return txns
+}
+
+// balance is ledger.Balance(a, in.Transactions), memoized for the current run.
+// ledger.Balance reads only the account's own rows, in order, so summing the
+// account's partition gives the same balance and the same error.
+func (in Input) balance(a domain.Account) (money.Money, error) {
+	if in.cache == nil {
+		return ledger.Balance(a, in.Transactions)
+	}
+	key := balanceKey{id: a.ID, currency: a.Currency, openingCurrency: a.OpeningBalance.Currency, openingMinor: a.OpeningBalance.Amount}
+	if r, ok := in.cache.balances[key]; ok {
+		return r.balance, r.err
+	}
+	bal, err := ledger.Balance(a, in.transactionsFor(a.ID))
+	in.cache.balances[key] = balanceResult{balance: bal, err: err}
+	return bal, err
 }
 
 func (in Input) budgetLedger() budgeting.NettedLedger {
@@ -211,7 +251,7 @@ func Run(in Input, s smart.Settings) []smart.Insight {
 	if in.Ledger == nil {
 		in.Ledger = budgeting.NewNettedLedger(in.Transactions)
 	}
-	in.accountTxns = map[string][]domain.Transaction{}
+	in.cache = newRunCache()
 	var out []smart.Insight
 	codes := s.ActiveCodes() // enabled AND not muted
 	in = in.withDetectedSubs(codes)
@@ -248,7 +288,7 @@ func RunPage(in Input, s smart.Settings, page smart.Page) []smart.Insight {
 	if in.Ledger == nil {
 		in.Ledger = budgeting.NewNettedLedger(in.Transactions)
 	}
-	in.accountTxns = map[string][]domain.Transaction{}
+	in.cache = newRunCache()
 	var out []smart.Insight
 	var codes []string
 	for _, f := range s.EnabledFeaturesForPage(page) {

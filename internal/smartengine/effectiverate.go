@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/realizedrate"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
@@ -67,7 +66,7 @@ func a13EffectiveRate(in Input) []smart.Insight {
 		if len(postings) < realizedrate.MinPostings {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}

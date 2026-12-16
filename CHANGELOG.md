@@ -19,6 +19,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Smart insights work out each account's balance once per refresh instead of once per insight type. The results are the same.
 - Smart insights for refunds, new merchants, card limits and per-account activity are computed with far less repeated work on large ledgers. The results are the same.
 - Telling debt payments apart from spending, before looking for unusual charges, no longer re-reads and lower-cases every payee when there are no payee rules or matching schedules to compare with. The results are the same.
 - Spotting unusual charges is about four times faster and uses far less memory on large ledgers. The results are the same.

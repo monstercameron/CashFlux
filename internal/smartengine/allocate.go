@@ -4,7 +4,6 @@ package smartengine
 
 import (
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
@@ -132,7 +131,7 @@ func hasHighAPRDebt(in Input) bool {
 		if a.Archived || a.Class != domain.ClassLiability || !known || r < highAPRThreshold {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err == nil && bal.Amount != 0 {
 			return true
 		}

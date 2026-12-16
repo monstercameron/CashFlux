@@ -56,7 +56,7 @@ func a14UtilCrossing(in Input) []smart.Insight {
 
 	var out []smart.Insight
 	for _, a := range cards {
-		nowBal, err := ledger.Balance(a, in.Transactions)
+		nowBal, err := in.balance(a)
 		if err != nil {
 			continue
 		}

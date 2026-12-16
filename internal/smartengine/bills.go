@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/runway"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
@@ -414,7 +413,7 @@ func bl13StatementClarity(in Input) []smart.Insight {
 		if minPay == 0 {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}
@@ -464,7 +463,7 @@ func bl6LateFeeRisk(in Input) []smart.Insight {
 		if days < 0 || days > lateFeeWindowDays {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}
@@ -675,7 +674,7 @@ func totalLiquidBase(in Input) int64 {
 		if !liquidTypes[a.Type] {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}

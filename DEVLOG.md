@@ -1,3 +1,7 @@
+## 2026-12-16: One balance per account per Smart run
+
+`ledger.Balance(a, in.Transactions)` was called from a dozen engines (debts, liquid totals, bills, goals, planning, allocation, utilization), each one a full ledger scan for each account, about 13% of `Run` on the fixture. The per-run cache from the previous commit became `runCache`, which also memoizes balances. The key is every account field `ledger.Balance` reads (ID, currency, opening amount and currency). Each balance is computed over the account's memoized partition, because Balance only reads the account's own rows, in order, which gives the same sum and the same error. `Input.balance` falls back to the plain call when an Input was not built by Run/RunPage. No engine rebinds `in.Transactions`, so a shared cache cannot answer for a different ledger. Fixture, minimum of 7 runs: `Run` takes about 0.39 s of CPU (1.46 s before this series).
+
 ## 2026-12-16: Smart engines stop rescanning the ledger per item
 
 - SMART-T13 matched each refund by scanning the whole ledger, which is quadratic when a ledger has thousands of credits. `chargeIndex` groups non-transfer expenses by currency and magnitude, in ledger order, so the first matching charge is the same one.
