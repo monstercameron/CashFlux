@@ -1,3 +1,7 @@
+## 2026-12-16 — Desktop shell off vulnerable Electron
+
+Dependabot flags `electron` `^31` in `desktop/package.json` with 44 advisories. Raised it to `^45.7.0` and electron-builder to `^26.18.0`; 45.7.0 is outside every vulnerable range. `npm audit` then showed 13 more in electron-builder's build-time tree. Overrides fix `tar` (8.1.9), `semver@7` (7.8.6) and `minimatch@9/10` (11.0.13). `glob@7` stays: `@electron/asar` calls its callback API, which later majors removed, and the advisory (absolute `ignore` with braces in the root) does not apply to how asar packs the app. npm counts it as 10 moderates because it travels up the chain. Checked by packaging (`electron-builder --mac dir`) and launching the app.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.
