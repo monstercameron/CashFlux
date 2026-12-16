@@ -178,12 +178,13 @@ func checkTransfers(d Data) []Finding {
 		return " on " + t.Format("2006-01-02")
 	}
 
+	idx := newTransferIndex(d.Transactions)
 	var out []Finding
 	for _, t := range d.Transactions {
 		if !t.IsTransfer() {
 			continue
 		}
-		if partner, ok := transferpair.Declared(t, d.Transactions); ok {
+		if partner, ok := transferpair.Declared(t, idx.declaredPool(t)); ok {
 			// Deduplicate declared pairs by canonical ID order so a pair emits
 			// at most one finding regardless of leg signs or currencies.
 			if t.ID > partner.ID {
@@ -213,14 +214,14 @@ func checkTransfers(d Data) []Finding {
 					Kind: KindTransferLegsDisagree, Severity: SeverityCritical,
 					Key:        string(KindTransferLegsDisagree) + ":" + t.ID,
 					EntityKind: "transaction", EntityID: t.ID, EntityName: acctLabel(t.AccountID),
-					Left:       fmt.Sprintf("transfer in %s%s moved in the same direction", acctLabel(t.AccountID), dateSuffix(t.Date)),
-					Right:      fmt.Sprintf("the matching leg in %s did not offset it", otherLabel(t.TransferAccountID)),
+					Left:  fmt.Sprintf("transfer in %s%s moved in the same direction", acctLabel(t.AccountID), dateSuffix(t.Date)),
+					Right: fmt.Sprintf("the matching leg in %s did not offset it", otherLabel(t.TransferAccountID)),
 				})
 			}
 			continue
 		}
 		// No declared counterpart: fall back to matching for both outgoing and incoming legs.
-		if transferpair.For(t, d.Transactions, d.Accounts).Confidence == transferpair.Unmatched {
+		if transferpair.For(t, idx.matchPool(t), d.Accounts).Confidence == transferpair.Unmatched {
 			mag, err := money.Abs(t.Amount.Amount)
 			hasDelta := err == nil
 			left := fmt.Sprintf("money left %s%s", acctLabel(t.AccountID), dateSuffix(t.Date))
