@@ -1,3 +1,7 @@
+## 2026-12-16: Unusual detector: median in place, payee names lowered once
+
+`median` cloned its input before sorting, and `mad` and `evaluateCandidate` each passed it a slice they had just built. `sortedMedian` now sorts a caller-owned slice in place. `mad`'s diffs, the baseline values (whose order `mad` ignores) and the price job's three-value block (on the stack, read order-insensitively by `stableAmounts`) are all safe to sort. The expectation index caches each payee's lower-cased name, because a ledger repeats a few hundred payees. The old `median` moved to the oracle. Fixture: the detector now makes 0.15 M allocations (36 MB), down from 2.66 M (211 MB).
+
 ## 2026-12-16: One balance per account per Smart run
 
 `ledger.Balance(a, in.Transactions)` was called from a dozen engines (debts, liquid totals, bills, goals, planning, allocation, utilization), each one a full ledger scan for each account, about 13% of `Run` on the fixture. The per-run cache from the previous commit became `runCache`, which also memoizes balances. The key is every account field `ledger.Balance` reads (ID, currency, opening amount and currency). Each balance is computed over the account's memoized partition, because Balance only reads the account's own rows, in order, which gives the same sum and the same error. `Input.balance` falls back to the plain call when an Input was not built by Run/RunPage. No engine rebinds `in.Transactions`, so a shared cache cannot answer for a different ledger. Fixture, minimum of 7 runs: `Run` takes about 0.39 s of CPU (1.46 s before this series).

@@ -159,11 +159,13 @@ func baseCurrency(amount money.Money, in Input) string {
 func sameComparisonCurrency(a, b string, in Input) bool {
 	return in.Rates.Base != "" || strings.EqualFold(a, b)
 }
-func median(values []int64) int64 {
-	if len(values) == 0 {
+// sortedMedian sorts v in place and returns its median (the lower-middle
+// rounding of the two middle values for an even count). Callers pass a slice
+// they own whose order does not matter to them.
+func sortedMedian(v []int64) int64 {
+	if len(v) == 0 {
 		return 0
 	}
-	v := slices.Clone(values)
 	slices.Sort(v)
 	mid := len(v) / 2
 	if len(v)%2 == 1 {
@@ -180,7 +182,7 @@ func mad(values []int64, center int64) int64 {
 			diffs[i] = center - v
 		}
 	}
-	return median(diffs)
+	return sortedMedian(diffs)
 }
 func mulRatio(n, a, b int64) int64 {
 	if b == 0 {
@@ -226,6 +228,9 @@ type expectationIndex struct {
 	sinkingFunds  map[string]bool
 	recurring     []expectedRecurring
 	envelopeNotes []string
+	// lowerNames caches the lower-cased form of each recurrence name: a ledger
+	// repeats a few hundred payees across thousands of charges.
+	lowerNames map[string]string
 }
 
 // expectedRecurring is an active recurring entry with its comparison label.
@@ -235,7 +240,7 @@ type expectedRecurring struct {
 }
 
 func newExpectationIndex(in Input, goals map[string]domain.Goal, seasonalYears map[string]map[time.Month]map[int]bool) *expectationIndex {
-	x := &expectationIndex{in: in, goals: goals, seasonalYears: seasonalYears, sinkingFunds: map[string]bool{}}
+	x := &expectationIndex{in: in, goals: goals, seasonalYears: seasonalYears, sinkingFunds: map[string]bool{}, lowerNames: map[string]string{}}
 	for _, goal := range in.Goals {
 		if goal.IsSinkingFund && goal.CategoryID != "" {
 			x.sinkingFunds[goal.CategoryID] = true
@@ -269,7 +274,12 @@ func (x *expectationIndex) expected(c charge) bool {
 		return true
 	}
 	if len(x.recurring) > 0 {
-		name := recurrenceName(*t)
+		raw := recurrenceRawName(*t)
+		name, ok := x.lowerNames[raw]
+		if !ok {
+			name = strings.ToLower(raw)
+			x.lowerNames[raw] = name
+		}
 		for _, r := range x.recurring {
 			if labelMatches(name, r.label) && recurringAmountExpected(c, r.recurring, x.in) {
 				return true
@@ -293,17 +303,17 @@ func (x *expectationIndex) expected(c charge) bool {
 	return priorSeasons >= 2
 }
 
-// recurrenceName is the lower-cased name a transaction is matched to a
+// recurrenceRawName is the trimmed name a transaction is matched to a
 // recurring label by: its subscription name, else payee, else description.
-func recurrenceName(t domain.Transaction) string {
-	name := strings.ToLower(strings.TrimSpace(t.SubscriptionName))
-	if name == "" {
-		name = strings.ToLower(strings.TrimSpace(t.Payee))
+// Matching compares its lower-cased form.
+func recurrenceRawName(t domain.Transaction) string {
+	if name := strings.TrimSpace(t.SubscriptionName); name != "" {
+		return name
 	}
-	if name == "" {
-		name = strings.ToLower(strings.TrimSpace(t.Desc))
+	if name := strings.TrimSpace(t.Payee); name != "" {
+		return name
 	}
-	return name
+	return strings.TrimSpace(t.Desc)
 }
 
 // labelMatches compares a recurrence name with a lower-cased recurring label.

@@ -412,6 +412,19 @@ func referenceRecurrenceMatches(t domain.Transaction, r domain.Recurring) bool {
 	return true
 }
 
+func median(values []int64) int64 {
+	if len(values) == 0 {
+		return 0
+	}
+	v := append([]int64(nil), values...)
+	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	mid := len(v) / 2
+	if len(v)%2 == 1 {
+		return v[mid]
+	}
+	return v[mid-1] + (v[mid]-v[mid-1])/2
+}
+
 func compact(values []string) []string {
 	if len(values) < 2 {
 		return values

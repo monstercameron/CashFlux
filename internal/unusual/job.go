@@ -409,7 +409,8 @@ func evaluateCandidate(candidate charge, merchantHistory, categoryHistory []char
 		for i, item := range baseline {
 			vals[i] = item.minor
 		}
-		median := median(vals)
+		// mad reads vals without regard to order, so the median may sort it.
+		median := sortedMedian(vals)
 		mad := mad(vals, median)
 		delta, err := money.Sub(candidate.minor, median)
 		if err != nil {
