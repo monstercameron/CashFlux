@@ -7,7 +7,7 @@
   "main": "main.js",
   "author": "CashFlux",
   "scripts": {
-    "build:wasm": "cd .. && GOOS=js GOARCH=wasm go build -o ./web/bin/main.wasm .",
+    "build:wasm": "cd .. && GOOS=js GOARCH=wasm go build -trimpath -ldflags=\"-s -w\" -o ./web/bin/main.wasm . && GOOS=js GOARCH=wasm go build -trimpath -ldflags=\"-s -w\" -o ./web/bin/services.wasm ./cmd/cashflux-services && cp \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ./web/wasm_exec.js",
     "start": "npm run build:wasm && electron .",
     "dist": "npm run build:wasm && electron-builder",
     "dist:win": "npm run build:wasm && electron-builder --win",
