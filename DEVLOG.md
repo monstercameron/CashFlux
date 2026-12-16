@@ -1,3 +1,7 @@
+## 2026-12-15: Orphaned test servers
+
+Found 227 `cashflux-server` processes (about 2.8 GB) left from earlier e2e runs, all reparented to launchd. `e2e/backend.mjs` and `e2e/regression/sv0_helpers.mjs` fall back to `go run ./cmd/cashflux-server` when `e2e/bin` is missing, and `child.kill()` only signals the go tool, which does not pass the signal on. Added `stopServer` to `e2e/server-command.mjs`: on macOS and Linux it signals the child's children with `pkill -P` before the child. Checked with a script that starts the server through the fallback: the old stop leaves the server holding its port, the new one frees it.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.
