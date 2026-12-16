@@ -18,7 +18,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
-	"github.com/monstercameron/CashFlux/internal/smartengine"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -544,10 +543,10 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	// empty and badges are silent today — the wiring is forward-compatible with
 	// future engines that do set RelatedID = subscription.Name or a real ID.
 	subSmartSettings := uistate.LoadSmartSettings()
-	subSmartIn := buildSmartInput(app, pr.WeekStartWeekday())
+	subSmart := smartSessionAt(app, pr.WeekStartWeekday(), time.Now())
 	var subInsights []smart.Insight
 	if subReady {
-		subInsights = smartengine.RunPage(subSmartIn, subSmartSettings, smart.PageSubscriptions)
+		subInsights = subSmart.RunPage(subSmartSettings, smart.PageSubscriptions)
 	}
 	subByEntity := insightsByEntity(subInsights)
 	// SM-9: the missing-transaction finding is catalogued under Transactions but is
@@ -556,7 +555,7 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	// carries it — a detected subscription has no stable id).
 	if subReady {
 		subByEntity = mergeEntityInsights(subByEntity,
-			smartengine.RunPage(subSmartIn, subSmartSettings, smart.PageTransactions), subRowSmartCodes)
+			subSmart.RunPage(subSmartSettings, smart.PageTransactions), subRowSmartCodes)
 	}
 
 	// C162: the "Renewing soon" section reuses the same SubscriptionRow, so any sub

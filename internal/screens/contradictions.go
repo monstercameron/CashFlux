@@ -38,6 +38,13 @@ type contradictionStripProps struct {
 	Kinds []string
 }
 
+// contradictionsCache holds the full invariant check per data revision. The
+// strip renders on several pages and re-renders on every state change, while the
+// check reads only stored data (no clock: Check ignores Data.Now), so one pass
+// per revision serves them all. Dismissals are applied after, outside the cache,
+// and every consumer of the cached slice only reads it.
+var contradictionsCache = newViewCache[[]contradict.Finding](1)
+
 // contradictionStrip surfaces places where the app's own data disagrees with
 // itself, on the page they concern (E3).
 //
@@ -102,15 +109,17 @@ func contradictionStrip(props contradictionStripProps) ui.Node {
 	app := appstate.Default
 	var scoped []contradict.Finding
 	if app != nil {
-		all := contradict.Check(contradict.Data{
-			Accounts:     app.Accounts(),
-			Transactions: app.Transactions(),
-			Holdings:     app.Holdings(),
-			Budgets:      app.Budgets(),
-			Tasks:        app.Tasks(),
-			Goals:        app.Goals(),
-			Categories:   app.Categories(),
-			Now:          time.Now(),
+		all := memoByRev(contradictionsCache, revKey(app), func() []contradict.Finding {
+			return contradict.Check(contradict.Data{
+				Accounts:     app.Accounts(),
+				Transactions: app.Transactions(),
+				Holdings:     app.Holdings(),
+				Budgets:      app.Budgets(),
+				Tasks:        app.Tasks(),
+				Goals:        app.Goals(),
+				Categories:   app.Categories(),
+				Now:          time.Now(),
+			})
 		})
 		scoped = filterContradictions(all, props.Kinds)
 	}

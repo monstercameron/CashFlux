@@ -1,3 +1,13 @@
+## 2026-12-16: One Smart session per context, shared by every surface
+
+The Chrome profile showed `smartengine.Run` reached from both `smartPeekTrigger` and `SmartDigestDriver`, and many more surfaces ran the engines on their own: the dashboard digest widget, `runSmart` (the Smart hub), `freeSmartFindings`, `RunAnomalies`, the Accounts insight pass, and the Subscriptions screen, which re-ran the Transactions page engines, Unusual included, on every render. `smartSessionAt` memoizes one `smartengine.Session` per `smartContextKey` (revision, week start, minute; the same key as `smartInputCache`). Every one of those surfaces now asks it, so each detector runs at most once per context, whichever pages, settings or languages ask. `preparedSmartInsights` keeps its result cache, and its test seams now take the session.
+
+The digest driver now goes through `preparedSmartInsights` and computes before `MarkSmartRun`. That stamp is a settings KV write, which moves `app.Rev`, so computing after it always missed the result the peek had just computed. The effect body is synchronous, so the stamp still lands before anything can re-render and re-enter.
+
+`contradictionStrip` now memoizes `contradict.Check` per `revKey` in `contradictionsCache`. Check ignores `Data.Now`, and dismissals and kind filters are still applied on each render, outside the cache.
+
+Not done: any KV write (a settings change, the digest stamp, a dismissal) still advances `app.Rev`, and with it `revKey`, so it still starts a new session. Narrowing that needs a revision that ignores settings rows, from store/appstate, which another agent owns. Moving the Unusual job to time-sliced background steps was also left out. A render would need a new trigger that does not bump the data revision, and the peek would briefly show the previous or no result. With the detector about five times cheaper and computed once per revision, the risk was not worth it for this change.
+
 ## 2026-12-15: Journal replay reuses the checkpoint's validating parse
 
 On boot, `recoverDatasetSnapshotParsed` validates the checkpoint with `appstate.ParseDataset`, and when a journal exists (any edit since the last full save, up to 128 records) it then called `portableDatasetFromRecords`, which ran `store.Import` on the same bytes again before loading a scratch store, replaying, snapshotting and exporting. The first parse was simply dropped.

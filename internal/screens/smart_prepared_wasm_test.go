@@ -22,13 +22,13 @@ func countPreparedSmartRuns(t *testing.T) *int {
 	t.Helper()
 	count := new(int)
 	previousRun, previousPage := smartPreparedRun, smartPreparedRunPage
-	smartPreparedRun = func(in smartengine.Input, settings smart.Settings) []smart.Insight {
+	smartPreparedRun = func(session *smartengine.Session, settings smart.Settings) []smart.Insight {
 		*count++
-		return smartengine.Run(in, settings)
+		return session.Run(settings)
 	}
-	smartPreparedRunPage = func(in smartengine.Input, settings smart.Settings, page smart.Page) []smart.Insight {
+	smartPreparedRunPage = func(session *smartengine.Session, settings smart.Settings, page smart.Page) []smart.Insight {
 		*count++
-		return smartengine.RunPage(in, settings, page)
+		return session.RunPage(settings, page)
 	}
 	t.Cleanup(func() { smartPreparedRun, smartPreparedRunPage = previousRun, previousPage })
 	return count

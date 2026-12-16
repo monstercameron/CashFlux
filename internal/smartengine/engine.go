@@ -255,6 +255,11 @@ func Run(in Input, s smart.Settings) []smart.Insight {
 // Keep this list aligned with the anomaly classifications used by those surfaces.
 // Other free engines can be expensive and their findings would be discarded there.
 func RunAnomalies(in Input) []smart.Insight {
+	return NewSession(in).RunAnomalies()
+}
+
+// anomalySettings enables exactly the free anomaly engines.
+func anomalySettings() smart.Settings {
 	s := (smart.Settings{}).DisableAll()
 	for _, f := range smart.Catalog() {
 		if f.Tier != smart.TierFree {
@@ -265,7 +270,7 @@ func RunAnomalies(in Input) []smart.Insight {
 			s = s.SetEnabled(f.Code, true)
 		}
 	}
-	return Run(in, s)
+	return s
 }
 
 // RunPage is Run scoped to a single page — used by per-page Smart panels so a
@@ -302,6 +307,11 @@ func NewSession(in Input) *Session {
 // Run is the package Run over the session's Input.
 func (ss *Session) Run(s smart.Settings) []smart.Insight {
 	return ss.publish(s.ActiveCodes(), s)
+}
+
+// RunAnomalies is the package RunAnomalies over the session's Input.
+func (ss *Session) RunAnomalies() []smart.Insight {
+	return ss.Run(anomalySettings())
 }
 
 // RunPage is the package RunPage over the session's Input.

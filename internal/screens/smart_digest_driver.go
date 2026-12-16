@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartdigest"
-	"github.com/monstercameron/CashFlux/internal/smartengine"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -75,13 +74,20 @@ func SmartDigestDriver(_ struct{}) ui.Node {
 			return nil
 		}
 
-		// Stamp BEFORE building — changes the effect key so we cannot re-enter.
-		uistate.MarkSmartRun(digestCode, now)
-
-		// Gather active insights from all enabled engines (all pages).
+		// Gather active insights from all enabled engines (all pages) through the
+		// shared prepared path, BEFORE the stamp: the stamp is a settings write,
+		// which moves the data revision, and computing after it would miss the
+		// result the top-bar peek just computed for this same revision. The effect
+		// body is synchronous, so nothing can re-render (and re-enter) before the
+		// stamp below.
 		weekStart := uistate.CurrentPrefs().WeekStartWeekday()
-		in := buildSmartInput(app, weekStart)
-		allInsights := smartengine.Run(in, s)
+		allInsights, err := preparedSmartInsights(app, weekStart, s, "")
+		if err != nil {
+			return nil
+		}
+
+		// Stamp BEFORE posting — changes the effect key so we cannot re-enter.
+		uistate.MarkSmartRun(digestCode, now)
 
 		// Load the delivered log from persisted storage.
 		deliveredLog := uistate.LoadDigestDeliveredLog()
