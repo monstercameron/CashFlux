@@ -1,3 +1,7 @@
+## 2026-12-16: smartengine.Session remembers each engine's output
+
+`smartengine.Session` wraps one immutable Input and lazily memoizes each Free engine's raw output, including the detected-subscriptions priming and the per-account `runCache`. `Session.Run` and `Session.RunPage` apply the same `Active` filter, `SortInsights` and `localize` as before, on a fresh slice, so cached outputs are never mutated. The package `Run` and `RunPage` are now `NewSession(in).Run(s)` and `NewSession(in).RunPage(s, page)`, so the two paths cannot drift. Tests: `TestSessionMatchesFreshRuns` asks one session ten questions (pages, a dismissal, a mute, a feature off) and compares each with a fresh run. `TestSessionRunsEachEngineOnce` wraps every registered engine to count calls. The next commit routes the screens through one session per data revision.
+
 ## 2026-12-16: Transfer contradictions without a ledger scan per leg
 
 `contradict.checkTransfers` called `transferpair.Declared(t, d.Transactions)`, and for undeclared legs `transferpair.For(t, d.Transactions, ...)`, once per transfer leg. Each call scanned the whole ledger, so the check was quadratic: about 0.5 s of CPU on the 13k fixture, every time the Accounts contradiction strip rendered. `transferIndex` hands each call only the rows it could accept, in ledger order:

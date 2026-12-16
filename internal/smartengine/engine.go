@@ -248,21 +248,7 @@ func ImplementedCodes() []string {
 // off feature costs nothing — the structural guarantee that the SMART layer
 // never slows a core flow until asked for.
 func Run(in Input, s smart.Settings) []smart.Insight {
-	if in.Ledger == nil {
-		in.Ledger = budgeting.NewNettedLedger(in.Transactions)
-	}
-	in.cache = newRunCache()
-	var out []smart.Insight
-	codes := s.ActiveCodes() // enabled AND not muted
-	in = in.withDetectedSubs(codes)
-	for _, code := range codes {
-		if fn := engines[code]; fn != nil {
-			out = append(out, fn(in)...)
-		}
-	}
-	out = s.Active(out)
-	smart.SortInsights(out)
-	return localize(out)
+	return NewSession(in).Run(s)
 }
 
 // RunAnomalies computes the free findings shown in anomaly-only surfaces.
@@ -285,11 +271,41 @@ func RunAnomalies(in Input) []smart.Insight {
 // RunPage is Run scoped to a single page — used by per-page Smart panels so a
 // page only computes its own engines.
 func RunPage(in Input, s smart.Settings, page smart.Page) []smart.Insight {
+	return NewSession(in).RunPage(s, page)
+}
+
+// Session runs the Free engines over one immutable Input and remembers each
+// engine's raw output, so asking again for another page, after a dismissal, or
+// with a feature muted reuses the work instead of re-running the detectors.
+//
+// Its Run and RunPage are exactly the package functions of the same name (which
+// are built on it): the same engines in the same order, then the same
+// dismissal, mute, ordering and translation. Engines are pure functions of the
+// Input, so a remembered output is the one a fresh call would produce.
+//
+// A Session is not safe for concurrent use. Its Input and everything it holds
+// must stay unchanged for the Session's lifetime.
+type Session struct {
+	in      Input
+	results map[string][]smart.Insight
+}
+
+// NewSession prepares a session without running any engine.
+func NewSession(in Input) *Session {
 	if in.Ledger == nil {
 		in.Ledger = budgeting.NewNettedLedger(in.Transactions)
 	}
 	in.cache = newRunCache()
-	var out []smart.Insight
+	return &Session{in: in, results: map[string][]smart.Insight{}}
+}
+
+// Run is the package Run over the session's Input.
+func (ss *Session) Run(s smart.Settings) []smart.Insight {
+	return ss.publish(s.ActiveCodes(), s)
+}
+
+// RunPage is the package RunPage over the session's Input.
+func (ss *Session) RunPage(s smart.Settings, page smart.Page) []smart.Insight {
 	var codes []string
 	for _, f := range s.EnabledFeaturesForPage(page) {
 		if s.IsMuted(f.Code) { // a muted feature costs nothing and shows nothing
@@ -297,11 +313,25 @@ func RunPage(in Input, s smart.Settings, page smart.Page) []smart.Insight {
 		}
 		codes = append(codes, f.Code)
 	}
-	in = in.withDetectedSubs(codes)
+	return ss.publish(codes, s)
+}
+
+// publish gathers the codes' engine outputs in order, computing only those not
+// yet remembered, then applies the settings' publication policy.
+func (ss *Session) publish(codes []string, s smart.Settings) []smart.Insight {
+	ss.in = ss.in.withDetectedSubs(codes)
+	var out []smart.Insight
 	for _, code := range codes {
-		if fn := engines[code]; fn != nil {
-			out = append(out, fn(in)...)
+		fn := engines[code]
+		if fn == nil {
+			continue
 		}
+		res, ok := ss.results[code]
+		if !ok {
+			res = fn(ss.in)
+			ss.results[code] = res
+		}
+		out = append(out, res...)
 	}
 	out = s.Active(out)
 	smart.SortInsights(out)
