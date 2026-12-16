@@ -47,7 +47,9 @@ func liveRecoveryVersions() browserstore.RecoveryLive {
 
 func runRecoveryMaintenance() {
 	slog.Info("recovery maintenance", "status", "started")
-	browserstore.PruneRecovery(describeRecoveryPayload, liveRecoveryVersions(), func(stats browserstore.RecoveryStats, err error) {
+	// The live evidence re-reads, decrypts and replays the whole dataset; only
+	// pay for it when a retained copy exists to be compared against.
+	browserstore.PruneRecoveryWithEvidence(describeRecoveryPayload, liveRecoveryVersions, func(stats browserstore.RecoveryStats, err error) {
 		if err != nil {
 			slog.Warn("recovery maintenance paused; remaining copies were kept", "error", err, "removed", stats.Removed, "bytes_freed", stats.BytesFreed)
 			return
