@@ -97,41 +97,59 @@ func (j *notifyCandidateJob) Step() bool {
 }
 
 var notifySchedule struct {
-	epoch uint64
+	notifyRuns
 	timer *time.Timer
 }
 
+// scheduleNotifyCatchUp (re)starts the notification catch-up job. Every call
+// cancels the previous run at once (the epoch moves), but a call that replaces a
+// run still in flight, or a run that sees the data change, starts again only
+// after notifyQuietPeriod without further changes. The revision, clock and rule
+// settings are read when the run actually starts, and the revision is checked
+// after every slice and again before publishing, so what is published always
+// reflects the latest data.
 func scheduleNotifyCatchUp() {
-	notifySchedule.epoch++
-	epoch := notifySchedule.epoch
 	if notifySchedule.timer != nil {
 		notifySchedule.timer.Stop()
 	}
 	app := appstate.Default
-	if app == nil || bootFinancialJobsPaused() {
+	epoch, supersedes := notifySchedule.begin(app != nil && !bootFinancialJobsPaused())
+	if notifySchedule.active != epoch {
 		return
 	}
-	revision, workspace := app.Rev(), recordWorkspace()
-	now := time.Now()
-	config := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
-	var job *notifyCandidateJob
+	scheduledRevision, workspace := app.Rev(), recordWorkspace()
+	finish := func() { notifySchedule.end(epoch) }
+	var (
+		revision uint64
+		now      time.Time
+		config   notify.RuleConfig
+		job      *notifyCandidateJob
+	)
 	var step func()
 	step = func() {
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				finish()
 				app.Log().Error("notification job failed", "panic", recovered)
 				uistate.PostNotice(uistate.T("notify.catchUpError"), true)
 			}
 		}()
 		if epoch != notifySchedule.epoch || appstate.Default != app || recordWorkspace() != workspace || bootFinancialJobsPaused() {
-			return
-		}
-		if app.Rev() != revision {
-			scheduleNotifyCatchUp()
+			finish()
 			return
 		}
 		if job == nil {
+			if app.Rev() != scheduledRevision {
+				// Still changing since this run was scheduled: wait for quiet.
+				scheduleNotifyCatchUp()
+				return
+			}
+			revision, now = scheduledRevision, time.Now()
+			config = notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
 			job = newNotifyCandidateJob(app, now, config)
+		} else if app.Rev() != revision {
+			scheduleNotifyCatchUp()
+			return
 		}
 		start := time.Now()
 		done, _ := runStepsWithin(notifySliceBudget, time.Now, job.Step)
@@ -139,6 +157,7 @@ func scheduleNotifyCatchUp() {
 			notifySliceObserve(time.Since(start))
 		}
 		if epoch != notifySchedule.epoch || recordWorkspace() != workspace {
+			finish()
 			return
 		}
 		if app.Rev() != revision {
@@ -150,27 +169,31 @@ func scheduleNotifyCatchUp() {
 			return
 		}
 		if job.err != nil {
+			finish()
 			app.Log().Warn("notification candidates could not be read", "err", job.err)
 			return
 		}
 		if bootFinancialJobsPaused() {
+			finish()
 			return
 		}
 		app.RequestDurable(func(result appstate.DurableResult) {
 			if result.Err != nil || epoch != notifySchedule.epoch || recordWorkspace() != workspace {
+				finish()
 				return
 			}
 			if app.Rev() != revision {
 				scheduleNotifyCatchUp()
 				return
 			}
+			finish()
 			if notifyPublishObserve != nil {
 				notifyPublishObserve(revision)
 			}
 			publishNotifyCatchUp(app, now, config, job.candidates)
 		})
 	}
-	notifySchedule.timer = time.AfterFunc(20*time.Millisecond, step)
+	notifySchedule.timer = time.AfterFunc(notifyRunDelay(supersedes), step)
 }
 
 // notifySliceObserve, when set by a test, receives how long each slice (a run
