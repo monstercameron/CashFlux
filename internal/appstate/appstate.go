@@ -211,6 +211,18 @@ func ParseDataset(data []byte) (*ParsedDataset, error) {
 	return &ParsedDataset{dataset: ds}, nil
 }
 
+// ReplayExport returns the portable JSON of this parse with records replayed,
+// byte-for-byte what exporting a scratch store loaded from the same JSON would
+// give. It consumes the parse: a replayed handle never stands for its base.
+func (p *ParsedDataset) ReplayExport(records []store.RecordChange) ([]byte, error) {
+	if p == nil || p.dataset == nil {
+		return nil, errors.New("appstate: dataset has not been parsed")
+	}
+	data, err := p.dataset.ReplayExport(records)
+	p.dataset = nil
+	return data, err
+}
+
 // ImportParsedDataset replaces all data using a validated parse. Like ImportJSON,
 // it preserves this device's credential, loads through the store's clean ingress,
 // and synchronizes transaction links. It does not retain the parsed handle.

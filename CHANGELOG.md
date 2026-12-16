@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Smart insights can now reuse their work within one version of your data, so moving between pages, dismissing an insight or muting a feature no longer re-runs every detector. The results are the same.
 - `accountpicker.Picker`, the one account picker every screen will use: a searchable list grouped by kind of account and sorted A to Z, with an optional "All accounts" / "No account" choice and per-screen label decoration; its option builder is pure and unit-tested, and its wasm tests run in CI (`internal/accountpicker/`, `.github/workflows/ci.yml`).
 - `ui.Picker` can list options under group headings (`PickerOption.Group`); filtering hides a heading with nothing left under it, and headings are not options, so keyboard navigation is unchanged. It also gains `ClearLabel` (a leading "All accounts" / "No account" choice that commits an empty value), `Disabled` and `DescribedBy` (`internal/ui/picker.go`, `picker_pure.go`, `picker_groups_wasm_test.go`).
 - Account pickers order accounts by kind, then A to Z: bank accounts (checking, debit, savings, cash), then credit cards and lines of credit, loans, investments, property and vehicles, and other accounts. `acctsort.GroupOf` maps each type to its group and `acctsort.Choices` builds the picker entries, keeping an archived account only when it is already selected (`internal/acctsort/group.go`, `choices.go`, `internal/i18n/en_acctgroup.go`).
@@ -19,6 +20,26 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Tests that pin the Smart insights and the data-disagreement checks on a large generated household, plus speed benchmarks, so upcoming speedups can be proven not to change any result, including a test that the faster transfer matching finds exactly the same pairs.
+- CashFlux keeps one fewer copy of the encrypted household in memory after it opens. The stored encrypted bytes read at startup were held for the whole session although only the decrypted values are used after loading.
+- The Smart button in the top bar, the page Smart strips, the proactive digest, the dashboard and Subscriptions Smart widgets now share one set of Smart results for each version of your data instead of each working them out separately, and the data-disagreement strip is checked once per change rather than on every redraw. The app should pause less on large ledgers, especially right after it opens. The results are the same.
+- Opening CashFlux after recent edits decodes the saved household one time fewer. Replaying the edits saved since the last full save reused nothing from the check that had just read the same copy.
+- Reading the encrypted household from this device's storage is about twice as fast and uses about 40% less memory. A stored record used to be parsed five times before it was decrypted; it is now parsed once.
+- Opening CashFlux does less work after the first screen appears. The cleanup of old recovery copies used to read, decrypt and rebuild the whole saved household on every start, even when there were no copies to clean up. It now does that only when a copy exists.
+- Checking transfers for legs that disagree or are missing their other half is many times faster on large ledgers, so opening Accounts no longer pauses. The results are the same.
+- A sync, bank import or burst of settings saves no longer restarts the background reminder check over and over; it waits until the changes settle (about 1.5 seconds) and runs once on the latest data.
+- The background reminder check now works in short bursts of about 5 ms with a pause between them, instead of hundreds of tiny steps that each paid the full set of safety checks, which should cut the pauses it caused while scrolling big ledgers. A single heavy step can still take longer than one burst.
+- The background check for new reminders does less work while you scroll: it no longer re-reads the workspace list from scratch many times a second.
+- Spotting unusual charges is about five times faster and uses far less memory on large ledgers. The results are the same.
+- Smart insights work out each account's balance once per refresh instead of once per insight type. The results are the same.
+- Smart insights for refunds, new merchants, card limits and per-account activity are computed with far less repeated work on large ledgers. The results are the same.
+- Telling debt payments apart from spending, before looking for unusual charges, no longer re-reads and lower-cases every payee when there are no payee rules or matching schedules to compare with. The results are the same.
+- Spotting unusual charges is about four times faster and uses far less memory on large ledgers. The results are the same.
+- Spotting unusual charges is faster and uses less memory on large ledgers. The results are the same.
+- Tests that pin the Smart insights and the data-disagreement checks on a large generated household, plus speed benchmarks, so upcoming speedups can be proven not to change any result.
+- The background reminder check now works in short bursts of about 5 ms with a pause between them, instead of hundreds of tiny steps that each paid the full set of safety checks, so scrolling stays smooth on big ledgers.
+- Background checks no longer search the page on every step to learn whether this is the hosted app; the answer is read once per page load.
+- Scrolling no longer stutters while CashFlux checks for new reminders in the background: the check stopped re-reading the workspace list from scratch many times a second.
 - Updated the Go toolchain to 1.27.5 and golang.org/x/net to v0.64.0 following the dependency scan on #285.
 - Every screen that picks one account now uses the shared searchable, grouped account picker instead of a plain dropdown. That covers 35 screens, including the Documents receipt and statement review: Quick add, transaction edit (account and "moved to"), payment links, transfer review, transfers and sweeps, workflows, the protected-balance panel, debt payoff, copy an existing account, settings and member defaults, recurring, plans, holdings, page scope, import, goals, rules and to-do links.
   - Archived accounts are no longer offered unless one is already chosen.

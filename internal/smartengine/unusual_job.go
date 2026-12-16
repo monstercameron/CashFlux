@@ -22,7 +22,7 @@ type UnusualJob struct {
 	debt            debtpay.Dataset
 	counterparts    map[debtCounterpartKey]map[int64][]debtpay.Transaction
 	transactions    []domain.Transaction
-	byID            map[string]domain.Transaction
+	byID            map[string]*domain.Transaction
 	detector        *unusual.Job
 	findings        []unusual.Finding
 	insights        []smart.Insight
@@ -36,7 +36,7 @@ type debtCounterpartKey struct {
 
 // NewUnusualJob prepares a job without scanning the ledger.
 func NewUnusualJob(in Input) *UnusualJob {
-	return &UnusualJob{in: in, byID: map[string]domain.Transaction{}}
+	return &UnusualJob{in: in, byID: map[string]*domain.Transaction{}}
 }
 
 // Step performs at most work preparation/adapter operations or detector steps.
@@ -57,9 +57,12 @@ func (j *UnusualJob) Step(work int) bool {
 				j.phase, j.position = 2, 0
 				continue
 			}
-			t := j.in.Transactions[j.position]
+			if j.position == 0 {
+				j.debt.Transactions = make([]debtpay.Transaction, 0, len(j.in.Transactions))
+			}
+			t := &j.in.Transactions[j.position]
 			j.position++
-			debtTxn := debtTransaction(t)
+			debtTxn := debtTransaction(*t)
 			j.debt.Transactions = append(j.debt.Transactions, debtTxn)
 			j.indexDebtCounterpart(debtTxn)
 			j.byID[t.ID] = t
@@ -69,10 +72,14 @@ func (j *UnusualJob) Step(work int) bool {
 				j.phase, j.position = 3, 0
 				continue
 			}
+			if j.position == 0 {
+				j.transactions = make([]domain.Transaction, 0, len(j.in.Transactions))
+			}
 			t := j.in.Transactions[j.position]
+			// Phase 1 appended exactly one debt view per input row, in order.
+			candidate := j.debt.Transactions[j.position]
 			j.position++
 			if t.Amount.IsNegative() {
-				candidate := debtTransaction(t)
 				if t.Amount.Amount != math.MinInt64 {
 					candidateData := debtpay.Dataset{Accounts: j.debt.Accounts, Transactions: j.counterpartCandidates(candidate)}
 					if debtpay.Classify(candidate, candidateData).Confidence != debtpay.ConfidenceNone {

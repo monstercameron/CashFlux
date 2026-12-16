@@ -76,9 +76,8 @@ type datasetRecordNode struct {
 }
 
 func recordWorkspace() string {
-	r := loadRegistry()
-	if r.ActiveID != "" {
-		return r.ActiveID
+	if active := workspaceRegistryMemo.decoded(lsGet(workspacesKey)).ActiveID; active != "" {
+		return active
 	}
 	return defaultWSID
 }
@@ -706,6 +705,22 @@ func portableDatasetForBundle(checkpoint string) (string, error) {
 		return "", err
 	}
 	return portableDatasetFromRecords(checkpoint, records)
+}
+
+// portableDatasetFromParsed is portableDatasetFromRecords for a base that has
+// already been parsed. Boot validates the checkpoint with that parse, so the
+// replay reuses it instead of decoding the household a second time. Anything
+// unusual (no records, no parse, a nested checkpoint) takes the original path.
+// The parse is consumed whenever records are replayed.
+func portableDatasetFromParsed(base string, parsed *appstate.ParsedDataset, records []store.RecordChange) (string, error) {
+	if parsed == nil || len(records) == 0 {
+		return portableDatasetFromRecords(base, records)
+	}
+	if _, wrapped, err := checkpointDatasetJSON([]byte(base)); err != nil || wrapped {
+		return portableDatasetFromRecords(base, records)
+	}
+	data, err := parsed.ReplayExport(records)
+	return string(data), err
 }
 
 func portableDatasetFromRecords(checkpoint string, records []store.RecordChange) (string, error) {

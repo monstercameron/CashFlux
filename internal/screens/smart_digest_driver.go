@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartdigest"
-	"github.com/monstercameron/CashFlux/internal/smartengine"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -37,9 +36,13 @@ const digestCode = "SMART-DIGEST"
 //  4. There are active insights to summarise (empty → nothing to say).
 //  5. The period key has not already been delivered (DeliveredLog dedup).
 //
-// The driver stamps LastRun BEFORE building the digest so the effect-key
-// (which embeds LastRun) changes immediately, preventing re-entry within the
-// same cadence window — at most one digest per due window.
+// The driver reads the shared Smart result first (so it reuses what the peek
+// computed for this data revision), then stamps LastRun BEFORE building and
+// posting the digest, in the same synchronous effect, so the effect-key (which
+// embeds LastRun) changes before anything can re-render — at most one digest per
+// due window. If the store is not ready the effect posts and stamps nothing, so
+// the window stays due for the next time the effect runs (before, it stamped
+// and then summarized an unavailable store, using up the window for nothing).
 func SmartDigestDriver(_ struct{}) ui.Node {
 	_ = uistate.UseDataRevision().Get() // re-render on data/settings change
 
@@ -75,13 +78,20 @@ func SmartDigestDriver(_ struct{}) ui.Node {
 			return nil
 		}
 
-		// Stamp BEFORE building — changes the effect key so we cannot re-enter.
-		uistate.MarkSmartRun(digestCode, now)
-
-		// Gather active insights from all enabled engines (all pages).
+		// Gather active insights from all enabled engines (all pages) through the
+		// shared prepared path, BEFORE the stamp: the stamp is a settings write,
+		// which moves the data revision, and computing after it would miss the
+		// result the top-bar peek just computed for this same revision. The effect
+		// body is synchronous, so nothing can re-render (and re-enter) before the
+		// stamp below.
 		weekStart := uistate.CurrentPrefs().WeekStartWeekday()
-		in := buildSmartInput(app, weekStart)
-		allInsights := smartengine.Run(in, s)
+		allInsights, err := preparedSmartInsights(app, weekStart, s, "")
+		if err != nil {
+			return nil
+		}
+
+		// Stamp BEFORE posting — changes the effect key so we cannot re-enter.
+		uistate.MarkSmartRun(digestCode, now)
 
 		// Load the delivered log from persisted storage.
 		deliveredLog := uistate.LoadDigestDeliveredLog()

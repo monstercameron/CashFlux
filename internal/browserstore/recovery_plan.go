@@ -1,6 +1,9 @@
 package browserstore
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 // RecoveryLimit is the normal number of distinct copies retained in each scope.
 const RecoveryLimit = 3
@@ -25,6 +28,23 @@ type RecoveryEntry struct {
 	ReasonBytes int    `json:"reasonBytes,omitempty"`
 	EncodedHash string `json:"encodedHash"`
 	Empty       bool   `json:"empty,omitempty"`
+}
+
+// retainedRecoveryKey reports whether key names a recovery copy that the
+// retention index tracks and PlanRecoveryRetention may prune.
+func retainedRecoveryKey(key string) bool {
+	return strings.HasPrefix(key, "cashflux:stale-recovery:") || (strings.HasPrefix(key, "cashflux:quarantine:") && !strings.HasSuffix(key, ":reason"))
+}
+
+// HasRetainedRecovery reports whether any stored key is a retained recovery
+// copy. Without one, pruning has nothing to compare live evidence against.
+func HasRetainedRecovery(keys []string) bool {
+	for _, key := range keys {
+		if retainedRecoveryKey(key) {
+			return true
+		}
+	}
+	return false
 }
 
 // PlanRecoveryRetention keeps the newest distinct copies in each scope. A stale

@@ -1,0 +1,755 @@
+[
+ {
+  "txn_id": "tx-00322",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00323"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00323",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00322"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00353",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 694,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00355"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00355",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 694,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00353"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00365",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 1364,
+   "currency_code": "USD",
+   "typical_minor": 1065,
+   "delta_minor": 299,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 7,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00319"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00341",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 8382,
+   "currency_code": "USD",
+   "typical_minor": 1384,
+   "delta_minor": 6998,
+   "mad_minor": 93,
+   "method": "median_mad",
+   "baseline_source": "merchant",
+   "history_count": 27,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00392",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 4076,
+   "currency_code": "USD",
+   "typical_minor": 3574,
+   "delta_minor": 502,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 17,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00391"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00394",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 652,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00393"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00393",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 652,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00394"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00423",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 25080,
+   "currency_code": "USD",
+   "typical_minor": 4352,
+   "delta_minor": 20728,
+   "mad_minor": 89,
+   "method": "median_mad",
+   "baseline_source": "merchant",
+   "history_count": 18,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00451",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 1395,
+   "currency_code": "USD",
+   "typical_minor": 1065,
+   "delta_minor": 330,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 9,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00409"
+   ],
+   "confirmation": "confirmed by the next charge"
+  }
+ },
+ {
+  "txn_id": "tx-00500",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 1355,
+   "currency_code": "USD",
+   "typical_minor": 1065,
+   "delta_minor": 290,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 10,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00451"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00501",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00502"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00502",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00501"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00503",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2300,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00504"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00504",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2300,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00503"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00505",
+  "signal": "FirstTimeMerchantLarge",
+  "confidence": "low",
+  "evidence": {
+   "amount_minor": 73021,
+   "currency_code": "USD",
+   "method": "first_merchant_charge",
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00505",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 73021,
+   "currency_code": "USD",
+   "typical_minor": 4139,
+   "delta_minor": 68882,
+   "mad_minor": 1892,
+   "method": "median_mad",
+   "baseline_source": "category",
+   "history_count": 61,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00531",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 23592,
+   "currency_code": "USD",
+   "typical_minor": 3849,
+   "delta_minor": 19743,
+   "mad_minor": 234,
+   "method": "median_mad",
+   "baseline_source": "merchant",
+   "history_count": 23,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00567",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 30648,
+   "currency_code": "USD",
+   "typical_minor": 5111,
+   "delta_minor": 25537,
+   "mad_minor": 215,
+   "method": "median_mad",
+   "baseline_source": "merchant",
+   "history_count": 38,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00683",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00684"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00683",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "typical_minor": 1345,
+   "delta_minor": 1405,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 51,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00656"
+   ],
+   "confirmation": "confirmed by the next charge"
+  }
+ },
+ {
+  "txn_id": "tx-00684",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00683"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00726",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 1326,
+   "currency_code": "USD",
+   "typical_minor": 1061,
+   "delta_minor": 265,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 15,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00682"
+   ],
+   "confirmation": "confirmed by the next charge"
+  }
+ },
+ {
+  "txn_id": "tx-00729",
+  "signal": "FirstTimeMerchantLarge",
+  "confidence": "low",
+  "evidence": {
+   "amount_minor": 76371,
+   "currency_code": "USD",
+   "method": "first_merchant_charge",
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00729",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 76371,
+   "currency_code": "USD",
+   "typical_minor": 4179,
+   "delta_minor": 72192,
+   "mad_minor": 1998,
+   "method": "median_mad",
+   "baseline_source": "category",
+   "history_count": 88,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00775",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2300,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00776"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00776",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2300,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00775"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00830",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 9323,
+   "currency_code": "USD",
+   "typical_minor": 8275,
+   "delta_minor": 1048,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 72,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00786"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00868",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00869"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00869",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-00868"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00896",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 4269,
+   "currency_code": "USD",
+   "typical_minor": 3743,
+   "delta_minor": 526,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 38,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00848"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00899",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 3618,
+   "currency_code": "USD",
+   "typical_minor": 648,
+   "delta_minor": 2970,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 116,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00897"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00941",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 4002,
+   "currency_code": "USD",
+   "typical_minor": 685,
+   "delta_minor": 3317,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 121,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00944"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-00956",
+  "signal": "FirstTimeMerchantLarge",
+  "confidence": "low",
+  "evidence": {
+   "amount_minor": 91480,
+   "currency_code": "USD",
+   "method": "first_merchant_charge",
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00956",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 91480,
+   "currency_code": "USD",
+   "typical_minor": 4179,
+   "delta_minor": 87301,
+   "mad_minor": 1945,
+   "method": "median_mad",
+   "baseline_source": "category",
+   "history_count": 116,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-00919",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 51834,
+   "currency_code": "USD",
+   "typical_minor": 8435,
+   "delta_minor": 43399,
+   "mad_minor": 391,
+   "method": "median_mad",
+   "baseline_source": "merchant",
+   "history_count": 83,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-01046",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 1332,
+   "currency_code": "USD",
+   "typical_minor": 1072,
+   "delta_minor": 260,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 22,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-00999"
+   ],
+   "confirmation": "confirmed by the next charge"
+  }
+ },
+ {
+  "txn_id": "tx-01047",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-01048"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-01048",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2750,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-01047"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-01049",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2300,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-01050"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-01050",
+  "signal": "PossibleDoubleCharge",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 2300,
+   "currency_code": "USD",
+   "method": "same_merchant_amount_within_3_days",
+   "history_count": 1,
+   "window": "1–3 days",
+   "related_txn_ids": [
+    "tx-01049"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-01092",
+  "signal": "PriceIncrease",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 1334,
+   "currency_code": "USD",
+   "typical_minor": 1072,
+   "delta_minor": 262,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 23,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-01046"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-01057",
+  "signal": "PriceIncrease",
+  "confidence": "medium",
+  "evidence": {
+   "amount_minor": 8801,
+   "currency_code": "USD",
+   "typical_minor": 7831,
+   "delta_minor": 970,
+   "method": "established_recurring_series",
+   "baseline_source": "merchant",
+   "history_count": 94,
+   "window": "prior cadence-matched charges",
+   "related_txn_ids": [
+    "tx-01060"
+   ]
+  }
+ },
+ {
+  "txn_id": "tx-01184",
+  "signal": "FirstTimeMerchantLarge",
+  "confidence": "low",
+  "evidence": {
+   "amount_minor": 87184,
+   "currency_code": "USD",
+   "method": "first_merchant_charge",
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-01184",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 87184,
+   "currency_code": "USD",
+   "typical_minor": 4179,
+   "delta_minor": 83005,
+   "mad_minor": 1998,
+   "method": "median_mad",
+   "baseline_source": "category",
+   "history_count": 130,
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-01415",
+  "signal": "FirstTimeMerchantLarge",
+  "confidence": "low",
+  "evidence": {
+   "amount_minor": 160000,
+   "currency_code": "USD",
+   "method": "first_merchant_charge",
+   "window": "24 months"
+  }
+ },
+ {
+  "txn_id": "tx-01415",
+  "signal": "Spike",
+  "confidence": "high",
+  "evidence": {
+   "amount_minor": 160000,
+   "currency_code": "USD",
+   "typical_minor": 4212,
+   "delta_minor": 155788,
+   "mad_minor": 2005,
+   "method": "median_mad",
+   "baseline_source": "category",
+   "history_count": 132,
+   "window": "24 months"
+  }
+ }
+]

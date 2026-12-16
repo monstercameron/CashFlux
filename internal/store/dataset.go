@@ -175,6 +175,35 @@ func PrepareDataset(data []byte) (*PreparedDataset, error) {
 	return &PreparedDataset{dataset: ds, valid: true}, nil
 }
 
+// ReplayExport loads the prepared dataset into a scratch store, replays records
+// in order and exports the result. It produces the same bytes as Export after
+// Load(Import(data)), ReplayChanges and Snapshot on a fresh store, without
+// decoding data a second time. Load may share the prepared slices, so the
+// prepared dataset is consumed: it cannot be loaded or replayed again.
+func (p *PreparedDataset) ReplayExport(records []RecordChange) ([]byte, error) {
+	if p == nil || !p.valid {
+		return nil, fmt.Errorf("store: dataset has not been prepared")
+	}
+	ds := p.dataset
+	p.dataset, p.valid = Dataset{}, false
+	st, err := NewMemory()
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	if err := st.Load(ds); err != nil {
+		return nil, err
+	}
+	if err := st.ReplayChanges(records); err != nil {
+		return nil, err
+	}
+	replayed, err := st.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return Export(replayed)
+}
+
 // Counts returns aggregate entity counts for non-sensitive logging.
 func (p *PreparedDataset) Counts() (accounts, transactions int) {
 	if p == nil || !p.valid {

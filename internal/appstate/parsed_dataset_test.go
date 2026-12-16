@@ -79,3 +79,33 @@ func TestParsedDatasetRejectsInvalidIngress(t *testing.T) {
 		}
 	}
 }
+
+// A replay consumes its parse, so a handle can never be imported as the base
+// beneath journal records that were just applied to it.
+func TestParsedDatasetReplayExportConsumesTheParse(t *testing.T) {
+	raw, err := store.Export(store.EmptyDataset())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseDataset(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := []store.RecordChange{{Table: "appkv", ID: "replayed", After: json.RawMessage(`"yes"`)}}
+	out, err := parsed.ReplayExport(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := store.Import(out)
+	if err != nil || ds.KV["replayed"] != "yes" {
+		t.Fatalf("replayed export KV = %v, %v", ds.KV, err)
+	}
+	if _, err := parsed.ReplayExport(records); err == nil {
+		t.Fatal("a consumed parse replayed again")
+	}
+	app := newApp(t, false)
+	t.Cleanup(func() { app.Store().Close() })
+	if err := app.ImportParsedDataset(parsed); err == nil {
+		t.Fatal("a consumed parse was imported")
+	}
+}

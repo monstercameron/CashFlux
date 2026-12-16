@@ -1358,8 +1358,7 @@ func acctListWidget(props acctListProps) ui.Node {
 
 	smartSettings := uistate.LoadSmartSettings()
 	pr := uistate.UsePrefs().Get()
-	smartIn := buildSmartInput(app, pr.WeekStartWeekday())
-	accountInsights := accountsPageInsights(app, smartIn, smartSettings, pr.WeekStartWeekday())
+	accountInsights := accountsPageInsights(app, smartSettings, pr.WeekStartWeekday())
 	accountByEntity := insightsByEntity(accountInsights)
 
 	feed := newAcctRowFeed(app, snapshot, acctViewTransactions(nav, txFilter), acctViewBillPayments(nav, txFilter), now)

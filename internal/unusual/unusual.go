@@ -6,6 +6,7 @@ package unusual
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -100,11 +101,16 @@ const (
 	spikeDeltaFloor = 2500
 )
 
+// charge is one expense under evaluation. txn points into the job's immutable
+// Input.Transactions, so the many index copies of a charge stay small.
 type charge struct {
-	txn   domain.Transaction
+	txn   *domain.Transaction
 	minor int64
 	key   string
 	date  time.Time
+	// duplicate marks a canonical import duplicate. The job sets it once the
+	// duplicate scan is complete, before copying the charge into its indexes.
+	duplicate bool
 }
 
 // Detect returns findings in date then transaction-ID order. No wall-clock
@@ -153,12 +159,15 @@ func baseCurrency(amount money.Money, in Input) string {
 func sameComparisonCurrency(a, b string, in Input) bool {
 	return in.Rates.Base != "" || strings.EqualFold(a, b)
 }
-func median(values []int64) int64 {
-	if len(values) == 0 {
+
+// sortedMedian sorts v in place and returns its median (the lower-middle
+// rounding of the two middle values for an even count). Callers pass a slice
+// they own whose order does not matter to them.
+func sortedMedian(v []int64) int64 {
+	if len(v) == 0 {
 		return 0
 	}
-	v := append([]int64(nil), values...)
-	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	slices.Sort(v)
 	mid := len(v) / 2
 	if len(v)%2 == 1 {
 		return v[mid]
@@ -174,7 +183,7 @@ func mad(values []int64, center int64) int64 {
 			diffs[i] = center - v
 		}
 	}
-	return median(diffs)
+	return sortedMedian(diffs)
 }
 func mulRatio(n, a, b int64) int64 {
 	if b == 0 {
@@ -208,58 +217,109 @@ func latestIDs(history []charge, limit int) []string {
 	sort.Strings(out)
 	return out
 }
-func expectationEvidence(c charge, in Input, goals map[string]domain.Goal, seasonalYears map[string]map[time.Month]map[int]bool) []string {
-	t := c.txn
-	var evidence []string
-	if values := in.ExpectedTxnIDs[t.ID]; len(values) > 0 {
-		evidence = append(evidence, values...)
-	}
-	if t.GoalID != "" {
-		if _, ok := goals[t.GoalID]; ok {
-			evidence = append(evidence, "goal:"+t.GoalID)
-		}
-	}
+
+// expectationIndex answers whether a charge was planned for: a caller marker, a
+// goal or sinking fund, a matching recurring bill, a purpose-made envelope, or a
+// seasonal pattern. The lower-cased labels and notes are prepared once per job
+// rather than once per charge.
+type expectationIndex struct {
+	in            Input
+	goals         map[string]domain.Goal
+	seasonalYears map[string]map[time.Month]map[int]bool
+	sinkingFunds  map[string]bool
+	recurring     []expectedRecurring
+	envelopeNotes []string
+	// lowerNames caches the lower-cased form of each recurrence name: a ledger
+	// repeats a few hundred payees across thousands of charges.
+	lowerNames map[string]string
+}
+
+// expectedRecurring is an active recurring entry with its comparison label.
+type expectedRecurring struct {
+	recurring domain.Recurring
+	label     string
+}
+
+func newExpectationIndex(in Input, goals map[string]domain.Goal, seasonalYears map[string]map[time.Month]map[int]bool) *expectationIndex {
+	x := &expectationIndex{in: in, goals: goals, seasonalYears: seasonalYears, sinkingFunds: map[string]bool{}, lowerNames: map[string]string{}}
 	for _, goal := range in.Goals {
-		if goal.IsSinkingFund && t.CategoryID != "" && goal.CategoryID == t.CategoryID {
-			evidence = append(evidence, "sinking_fund:"+goal.ID)
+		if goal.IsSinkingFund && goal.CategoryID != "" {
+			x.sinkingFunds[goal.CategoryID] = true
 		}
 	}
 	for _, r := range in.Recurring {
-		if !r.Paused && recurrenceMatches(t, r) && recurringAmountExpected(c, r, in) {
-			evidence = append(evidence, "recurring:"+r.ID)
+		if !r.Paused {
+			x.recurring = append(x.recurring, expectedRecurring{recurring: r, label: strings.ToLower(strings.TrimSpace(r.Label))})
 		}
 	}
 	for _, budget := range in.Budgets {
-		if budget.Notes != "" && strings.Contains(strings.ToLower(budget.Notes), "made for "+strings.ToLower(t.ID)) {
-			evidence = append(evidence, "envelope:"+budget.ID)
+		if budget.Notes != "" {
+			x.envelopeNotes = append(x.envelopeNotes, strings.ToLower(budget.Notes))
+		}
+	}
+	return x
+}
+
+// expected reports whether any expectation evidence explains the charge.
+func (x *expectationIndex) expected(c charge) bool {
+	t := c.txn
+	if len(x.in.ExpectedTxnIDs[t.ID]) > 0 {
+		return true
+	}
+	if t.GoalID != "" {
+		if _, ok := x.goals[t.GoalID]; ok {
+			return true
+		}
+	}
+	if t.CategoryID != "" && x.sinkingFunds[t.CategoryID] {
+		return true
+	}
+	if len(x.recurring) > 0 {
+		raw := recurrenceRawName(*t)
+		name, ok := x.lowerNames[raw]
+		if !ok {
+			name = strings.ToLower(raw)
+			x.lowerNames[raw] = name
+		}
+		for _, r := range x.recurring {
+			if labelMatches(name, r.label) && recurringAmountExpected(c, r.recurring, x.in) {
+				return true
+			}
+		}
+	}
+	if len(x.envelopeNotes) > 0 {
+		marker := "made for " + strings.ToLower(t.ID)
+		for _, notes := range x.envelopeNotes {
+			if strings.Contains(notes, marker) {
+				return true
+			}
 		}
 	}
 	priorSeasons := 0
-	for year := range seasonalYears[c.key][t.Date.Month()] {
+	for year := range x.seasonalYears[c.key][t.Date.Month()] {
 		if year < t.Date.Year() {
 			priorSeasons++
 		}
 	}
-	if priorSeasons >= 2 {
-		evidence = append(evidence, "seasonal_cycles:2")
-	}
-	sort.Strings(evidence)
-	return compact(evidence)
+	return priorSeasons >= 2
 }
 
-func recurrenceMatches(t domain.Transaction, r domain.Recurring) bool {
-	name := strings.ToLower(strings.TrimSpace(t.SubscriptionName))
-	if name == "" {
-		name = strings.ToLower(strings.TrimSpace(t.Payee))
+// recurrenceRawName is the trimmed name a transaction is matched to a
+// recurring label by: its subscription name, else payee, else description.
+// Matching compares its lower-cased form.
+func recurrenceRawName(t domain.Transaction) string {
+	if name := strings.TrimSpace(t.SubscriptionName); name != "" {
+		return name
 	}
-	if name == "" {
-		name = strings.ToLower(strings.TrimSpace(t.Desc))
+	if name := strings.TrimSpace(t.Payee); name != "" {
+		return name
 	}
-	label := strings.ToLower(strings.TrimSpace(r.Label))
-	if label == "" || (name != label && !strings.Contains(name, label) && !strings.Contains(label, name)) {
-		return false
-	}
-	return true
+	return strings.TrimSpace(t.Desc)
+}
+
+// labelMatches compares a recurrence name with a lower-cased recurring label.
+func labelMatches(name, label string) bool {
+	return label != "" && (name == label || strings.Contains(name, label) || strings.Contains(label, name))
 }
 
 func currencyThreshold(minorUSD int64, code string, rates currency.Rates) (int64, bool) {
@@ -330,17 +390,4 @@ func recurringAmountExpected(candidate charge, recurring domain.Recurring, in In
 		delta = -delta
 	}
 	return delta <= maxInt64(mulRatio(expected, 10, 100), 200)
-}
-
-func compact(values []string) []string {
-	if len(values) < 2 {
-		return values
-	}
-	out := values[:1]
-	for _, v := range values[1:] {
-		if v != out[len(out)-1] {
-			out = append(out, v)
-		}
-	}
-	return out
 }
