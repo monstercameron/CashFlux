@@ -6,6 +6,7 @@ package unusual
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -107,6 +108,9 @@ type charge struct {
 	minor int64
 	key   string
 	date  time.Time
+	// duplicate marks a canonical import duplicate. The job sets it once the
+	// duplicate scan is complete, before copying the charge into its indexes.
+	duplicate bool
 }
 
 // Detect returns findings in date then transaction-ID order. No wall-clock
@@ -159,8 +163,8 @@ func median(values []int64) int64 {
 	if len(values) == 0 {
 		return 0
 	}
-	v := append([]int64(nil), values...)
-	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	v := slices.Clone(values)
+	slices.Sort(v)
 	mid := len(v) / 2
 	if len(v)%2 == 1 {
 		return v[mid]

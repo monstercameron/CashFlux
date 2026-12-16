@@ -127,6 +127,8 @@ func (j *Job) Step(work int) bool {
 				continue
 			}
 			c := j.charges[j.position]
+			c.duplicate = j.duplicates[c.txn.ID]
+			j.charges[j.position] = c
 			j.position++
 			j.byID[c.txn.ID] = c
 			if c.key != "" {
@@ -175,7 +177,7 @@ func (j *Job) Step(work int) bool {
 			}
 			c := j.charges[j.position]
 			j.position++
-			if !withinWindow(c.date, j.in.Now, 24) || j.duplicates[c.txn.ID] || j.expected[c.txn.ID] {
+			if !withinWindow(c.date, j.in.Now, 24) || c.duplicate || j.expected[c.txn.ID] {
 				continue
 			}
 			if refund := refundWithin(c, j.refunds[c.key]); refund >= c.minor {
@@ -260,7 +262,7 @@ func (j *Job) stepHistory() {
 	if j.historyPosition < len(j.history) {
 		other := j.history[j.historyPosition]
 		j.historyPosition++
-		if other.txn.ID == j.candidate.txn.ID || j.duplicates[other.txn.ID] || !sameComparisonCurrency(other.txn.Amount.Currency, j.candidate.txn.Amount.Currency, j.in) {
+		if other.txn.ID == j.candidate.txn.ID || other.duplicate || !sameComparisonCurrency(other.txn.Amount.Currency, j.candidate.txn.Amount.Currency, j.in) {
 			return
 		}
 		if j.historyKind == 1 {
