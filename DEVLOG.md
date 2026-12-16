@@ -1,3 +1,11 @@
+## 2026-12-15: Journal replay reuses the checkpoint's validating parse
+
+On boot, `recoverDatasetSnapshotParsed` validates the checkpoint with `appstate.ParseDataset`, and when a journal exists (any edit since the last full save, up to 128 records) it then called `portableDatasetFromRecords`, which ran `store.Import` on the same bytes again before loading a scratch store, replaying, snapshotting and exporting. The first parse was simply dropped.
+
+`store.PreparedDataset.ReplayExport` (wrapped by `appstate.ParsedDataset.ReplayExport`) loads the prepared dataset into the scratch store with `Load`, exactly as the old path loaded `Import`'s result (`Import` is deterministic; the transfer-group backfill derives IDs from row identity), so the exported bytes are identical. `Load` may share the prepared slices, so the call consumes the handle: it cannot be replayed or imported again, and the caller clears `parsed` before the repair walk so the fallback re-parses the base instead of importing a replayed handle. No records, no parse, or a nested checkpoint keep the original function.
+
+Tests: a real captured journal (edit, add, add-then-delete, delete, new account, app and settings key-values) against the dated sample and the rich minimal fixture produces byte-identical exports through both paths; invalid records fail both; a consumed handle refuses to replay or load. Native, 13k transactions: the replay step allocates 193 MB instead of 246 MB, and the whole hydrate's sampled peak in-use heap dropped from 76–84 MB to about 35 MB. The remaining cost is the scratch SQLite store, its snapshot and the indented export that hydration parses again; avoiding those would mean replaying straight into the live store, which changes when migrations run on replayed rows, so it is left as a recommendation.
+
 ## 2026-12-15: Protected records are parsed once before decryption
 
 `atrest.Storage.Decode` runs for every protected record, and the checkpoint record holds the whole household (8.5 MB of envelope JSON for the 13k-transaction fixture). It scanned that JSON five times and copied it four times: `IsSealed` ran `json.Valid` and then a full `json.Unmarshal` (which validates again), `DecodeStored` repeated both and then decoded the envelope, and `OpenRecord` joined nonce and ciphertext into a new buffer before `keyring.Open` split them apart again.

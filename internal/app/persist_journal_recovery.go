@@ -198,7 +198,10 @@ func recoverDatasetSnapshotParsed(s durableDatasetSnapshot) (string, *appstate.P
 		return string(data), parsed, true, nil
 	}
 	if records, err := readDatasetRecords(checkpoint, headRaw, head.Generation, s.workspace, s.Read); err == nil {
-		portable, err := portableDatasetFromRecords(baseDataset, records)
+		portable, err := portableDatasetFromParsed(baseDataset, parsed, records)
+		// Replaying consumes the parse. The fallback below must not load it
+		// as if it were the base, so it re-parses the base when needed.
+		parsed = nil
 		if err == nil {
 			keys, keyErr := journalKeysFromHead(head, s.workspace, s.Read)
 			claimed := map[string]bool{}
