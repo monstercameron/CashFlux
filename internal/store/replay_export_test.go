@@ -4,6 +4,7 @@ package store
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -107,17 +108,44 @@ func freshStoreReplay(t *testing.T, data []byte, records []RecordChange) ([]byte
 	return Export(out)
 }
 
-func TestReplayExportMatchesFreshStoreReplay(t *testing.T) {
-	fixtures := map[string]Dataset{
-		"sample":  SampleDatasetAt(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)),
-		"minimal": sampleDataset(),
+// legacyCheckpoint is marshalled directly rather than exported, so decoding it
+// runs the legacy migration, drops a transfer receipt with no live
+// transactions and carries this device's AI keys, as an old local checkpoint
+// would: the places where two decoders could disagree.
+func legacyCheckpoint(t *testing.T) []byte {
+	t.Helper()
+	ds := sampleDataset()
+	ds.SchemaVersion = 0
+	ds.Settings.OpenAIKey = "device-openai"
+	ds.TransferOperations = append(ds.TransferOperations, TransferOperationReceipt{ID: "orphan-receipt"})
+	data, err := json.Marshal(ds)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, ds := range fixtures {
-		t.Run(name, func(t *testing.T) {
-			data, err := Export(ds)
+	return data
+}
+
+func TestReplayExportMatchesFreshStoreReplay(t *testing.T) {
+	fixtures := map[string]func(t *testing.T) []byte{
+		"sample": func(t *testing.T) []byte {
+			data, err := Export(SampleDatasetAt(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)))
 			if err != nil {
 				t.Fatal(err)
 			}
+			return data
+		},
+		"minimal": func(t *testing.T) []byte {
+			data, err := Export(sampleDataset())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
+		},
+		"legacy checkpoint with device keys": legacyCheckpoint,
+	}
+	for name, checkpoint := range fixtures {
+		t.Run(name, func(t *testing.T) {
+			data := checkpoint(t)
 			records := journalFor(t, data)
 			want, err := freshStoreReplay(t, data, records)
 			if err != nil {
@@ -136,6 +164,9 @@ func TestReplayExportMatchesFreshStoreReplay(t *testing.T) {
 			}
 			if bytes.Equal(got, data) || !bytes.Contains(got, []byte("journal-added")) || !bytes.Contains(got, []byte("(edited)")) || bytes.Contains(got, []byte("journal-removed")) {
 				t.Fatalf("replayed export does not carry the journal")
+			}
+			if bytes.Contains(data, []byte("device-openai")) && !bytes.Contains(got, []byte("device-openai")) {
+				t.Fatal("replayed export dropped this device's AI key")
 			}
 		})
 	}
