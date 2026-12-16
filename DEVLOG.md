@@ -1,3 +1,7 @@
+## 2026-12-15: The workspace list is decoded once per change
+
+The notification catch-up job checks, before and after every slice, that the active workspace has not changed. `recordWorkspace` went through `loadRegistry`, which decoded the registry JSON every time, so a big ledger paid for hundreds of identical decodes while the user scrolled. `registryMemo` keeps the last decoded registry keyed by the exact stored string. Because the key is the raw value, every writer (saveRegistry, switches, restore, recovery) invalidates it just by storing something different; nothing has to remember to clear it. `loadRegistry` still reads storage every time and returns its own copy of the workspace list, so callers that edit it cannot corrupt the memo; `recordWorkspace` reads only the active id from the shared value. Malformed JSON gives the same partial result as before.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.
