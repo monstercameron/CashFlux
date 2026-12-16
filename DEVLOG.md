@@ -1,3 +1,11 @@
+## 2026-12-15: Protected records are parsed once before decryption
+
+`atrest.Storage.Decode` runs for every protected record, and the checkpoint record holds the whole household (8.5 MB of envelope JSON for the 13k-transaction fixture). It scanned that JSON five times and copied it four times: `IsSealed` ran `json.Valid` and then a full `json.Unmarshal` (which validates again), `DecodeStored` repeated both and then decoded the envelope, and `OpenRecord` joined nonce and ciphertext into a new buffer before `keyring.Open` split them apart again.
+
+`Decode` now unmarshals into an `Envelope` once; a current-format envelope goes straight to `open`, which validates before the lock check just as `DecodeStored` did. Any other value takes the old classification path unchanged. `IsSealed` relies on a successful decode implying valid JSON, so only a failed decode pays for `json.Valid`. `keyring.OpenParts` is `Open` without the join (a nonce of the wrong length falls back to `Open` on the joined bytes, so it accepts and rejects exactly what `Open` does).
+
+The old implementations are kept in the tests as oracles: a corpus (truncated, duplicated-key, format variants, bad nonce or version, invalid UTF-8, legacy plaintext, locked, wrong key, wrong workspace) and two fuzz targets compare values and errors (including `errors.Is` sentinels). Native benchmark on a 6.7 MB envelope: 70–90 ms and 27.8 MB per decode, against 154–251 ms and 44.8 MB before.
+
 ## 2026-12-15: Recovery cleanup skips its full replay when nothing is retained
 
 Profiling a reload with a 13k-transaction household (31 accounts) showed `runRecoveryMaintenance` building its live evidence on every boot: `liveRecoveryVersions` reads the durable snapshot, decrypts the checkpoint and calls `recoverDatasetSnapshot`, which decodes the checkpoint, loads it into a temporary SQLite store, replays the journal and exports it again. That was 333 MB of the boot's 2.8 GB of allocation, and it ran right after first paint, competing with the dashboard (its snapshot verify took 20 s under that contention against about 1 s alone).
