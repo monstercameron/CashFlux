@@ -81,6 +81,27 @@ type Input struct {
 	// detector should skip these so a matched bill is not re-flagged as missed.
 	// Populated by the wasm adapter from appstate.BillMatchPaidOccurrences().
 	PaidOccurrences map[string]bool
+
+	// accountTxns memoizes txnsForAccount per account ID for one Run/RunPage, so
+	// the per-account engines share one copy of each account's rows instead of
+	// each re-scanning and re-copying the ledger. Nil (an Input built directly
+	// by a caller) means "not memoized": the helper then scans as before.
+	accountTxns map[string][]domain.Transaction
+}
+
+// transactionsFor returns the account's transactions in input order (as
+// txnsForAccount does), memoized for the current run. The result is shared:
+// engines treat it as read-only, like every other Input slice.
+func (in Input) transactionsFor(accountID string) []domain.Transaction {
+	if in.accountTxns == nil {
+		return txnsForAccount(in.Transactions, accountID)
+	}
+	if txns, ok := in.accountTxns[accountID]; ok {
+		return txns
+	}
+	txns := txnsForAccount(in.Transactions, accountID)
+	in.accountTxns[accountID] = txns
+	return txns
 }
 
 func (in Input) budgetLedger() budgeting.NettedLedger {
@@ -190,6 +211,7 @@ func Run(in Input, s smart.Settings) []smart.Insight {
 	if in.Ledger == nil {
 		in.Ledger = budgeting.NewNettedLedger(in.Transactions)
 	}
+	in.accountTxns = map[string][]domain.Transaction{}
 	var out []smart.Insight
 	codes := s.ActiveCodes() // enabled AND not muted
 	in = in.withDetectedSubs(codes)
@@ -226,6 +248,7 @@ func RunPage(in Input, s smart.Settings, page smart.Page) []smart.Insight {
 	if in.Ledger == nil {
 		in.Ledger = budgeting.NewNettedLedger(in.Transactions)
 	}
+	in.accountTxns = map[string][]domain.Transaction{}
 	var out []smart.Insight
 	var codes []string
 	for _, f := range s.EnabledFeaturesForPage(page) {
@@ -304,7 +327,16 @@ func (in Input) baseMoney(minor int64) money.Money { return money.New(minor, in.
 // txnsForAccount returns the (date-agnostic) transactions belonging to an
 // account, preserving input order.
 func txnsForAccount(txns []domain.Transaction, accountID string) []domain.Transaction {
-	var out []domain.Transaction
+	n := 0
+	for i := range txns {
+		if txns[i].AccountID == accountID {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]domain.Transaction, 0, n)
 	for _, t := range txns {
 		if t.AccountID == accountID {
 			out = append(out, t)

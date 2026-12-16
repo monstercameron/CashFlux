@@ -159,7 +159,7 @@ func a1BalanceAnomaly(in Input) []smart.Insight {
 	curStart := dateutil.MonthStart(in.Now)
 	var out []smart.Insight
 	for _, a := range activeAssetAccounts(in.Accounts) {
-		txns := txnsForAccount(in.Transactions, a.ID)
+		txns := in.transactionsFor(a.ID)
 		if len(txns) == 0 {
 			continue
 		}
@@ -206,7 +206,7 @@ func a7RecurringCharges(in Input) []smart.Insight {
 		if a.Archived {
 			continue
 		}
-		txns := txnsForAccount(in.Transactions, a.ID)
+		txns := in.transactionsFor(a.ID)
 		if len(txns) == 0 {
 			continue
 		}

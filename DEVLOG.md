@@ -1,3 +1,12 @@
+## 2026-12-16: Smart engines stop rescanning the ledger per item
+
+- SMART-T13 matched each refund by scanning the whole ledger, which is quadratic when a ledger has thousands of credits. `chargeIndex` groups non-transfer expenses by currency and magnitude, in ledger order, so the first matching charge is the same one.
+- SMART-A14 copied every transaction older than 30 days to compute month-ago card balances. It now copies only rows on the qualifying cards, in order. `ledger.Balance` reads only an account's own rows, so the balances are identical. It deliberately does not use `BalanceThrough`, which cuts by UTC calendar day rather than by instant.
+- SMART-T19 and T20 resolved the payee alias for every row. `resolvedCharges` now resolves each distinct label once (Resolve is pure).
+- SMART-A1, A7 and A9 each copied each account's rows out of the ledger (45 MB on the fixture). `Run` and `RunPage` now memoize `transactionsFor(accountID)` for the run, and `txnsForAccount` sizes its result exactly.
+
+Fixture (13k rows, CPU time): default `Run` went from about 1.43 s to about 0.5 s with this and the Unusual work, and from 3.4 M allocations (317 MB) to 0.68 M (81 MB). The goldens and the fixture hash are unchanged.
+
 ## 2026-12-16: Debt-payment exclusion skips work that cannot change its answer
 
 `UnusualJob` asks `debtpay.Classify` about every outgoing row before detection, with no payee rules and no recurring schedules. Classify still normalized the payee (`strings.Fields(strings.ToLower(...))`) for each liability account, and checked the descriptor before the schedule match that both bits of evidence need. That was about a quarter of the job. `matchingPayeeRule` now returns early with no rules, and the cheap schedule check runs before the descriptor check (both are pure and both must hold, so the evidence is the same). The adapter now keeps pointers into the input for its id lookup instead of copying each row into the map. Its filtered row slice is sized up front, and phase 2 reuses the debt view phase 1 built for the same row instead of building it again.

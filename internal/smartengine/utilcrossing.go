@@ -32,19 +32,30 @@ const utilLookbackDays = 30
 // the app cannot answer "is my utilization bad?" two different ways depending on
 // which screen asked.
 func a14UtilCrossing(in Input) []smart.Insight {
+	var cards []domain.Account
+	cardIDs := map[string]bool{}
+	for _, a := range in.Accounts {
+		if a.Archived || a.Type != domain.TypeCreditCard || a.CreditLimit.Amount <= 0 {
+			continue // no limit recorded means no utilization to cross
+		}
+		cards = append(cards, a)
+		cardIDs[a.ID] = true
+	}
+	if len(cards) == 0 {
+		return nil
+	}
+	// The month-ago balance only reads each card's own rows, so only those are
+	// kept, in ledger order.
 	cut := in.Now.AddDate(0, 0, -utilLookbackDays)
 	var past []domain.Transaction
 	for _, t := range in.Transactions {
-		if !t.Date.After(cut) {
+		if cardIDs[t.AccountID] && !t.Date.After(cut) {
 			past = append(past, t)
 		}
 	}
 
 	var out []smart.Insight
-	for _, a := range in.Accounts {
-		if a.Archived || a.Type != domain.TypeCreditCard || a.CreditLimit.Amount <= 0 {
-			continue // no limit recorded means no utilization to cross
-		}
+	for _, a := range cards {
 		nowBal, err := ledger.Balance(a, in.Transactions)
 		if err != nil {
 			continue
