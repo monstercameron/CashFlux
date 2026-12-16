@@ -36,9 +36,13 @@ const digestCode = "SMART-DIGEST"
 //  4. There are active insights to summarise (empty → nothing to say).
 //  5. The period key has not already been delivered (DeliveredLog dedup).
 //
-// The driver stamps LastRun BEFORE building the digest so the effect-key
-// (which embeds LastRun) changes immediately, preventing re-entry within the
-// same cadence window — at most one digest per due window.
+// The driver reads the shared Smart result first (so it reuses what the peek
+// computed for this data revision), then stamps LastRun BEFORE building and
+// posting the digest, in the same synchronous effect, so the effect-key (which
+// embeds LastRun) changes before anything can re-render — at most one digest per
+// due window. If the store is not ready the effect posts and stamps nothing, so
+// the window stays due for the next time the effect runs (before, it stamped
+// and then summarized an unavailable store, using up the window for nothing).
 func SmartDigestDriver(_ struct{}) ui.Node {
 	_ = uistate.UseDataRevision().Get() // re-render on data/settings change
 

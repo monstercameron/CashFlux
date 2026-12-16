@@ -1,3 +1,7 @@
+## 2026-12-16: Transfer index tested directly, digest comment corrected
+
+The contradict golden alone never reached a heuristic match from `transferpair.For`: all 20 one-sided legs stayed Unmatched. `TestTransferIndexPoolsMatchWholeLedger` now compares, for every transfer leg, `Declared` and `For` (the whole `Match`) over the index pools with the same calls over the whole ledger. It adds legs whose only counterparts are plain same-amount rows, one of them ambiguous, plus a zero-amount leg, and requires at least one ungrouped heuristic match. The goldens were also checked under `TZ=UTC` and `TZ=Pacific/Auckland`. The `SmartDigestDriver` doc comment now describes the new order: read the shared result, then stamp, then post. It also notes that a not-ready store no longer uses up the cadence window.
+
 ## 2026-12-15: Hydration stops retaining the stored ciphertexts
 
 A heap profile taken after a reload with the 13k-transaction household showed 16 MB of strings allocated by `readSecureSnapshot` still live: the `records` map of the `SecureSnapshot` kept in `hydratedDatasetState`. That map holds every stored envelope (the checkpoint alone is the whole encrypted household) and exists only so a repair can compare ciphertexts in its strict transaction. After hydration the retained snapshot is read only through `Values`, `Errors` and `Read` (`newRecordAutosave`), and `loadJournalRecoveryCopies` ignores its argument's contents.
