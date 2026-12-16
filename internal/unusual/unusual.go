@@ -159,6 +159,7 @@ func baseCurrency(amount money.Money, in Input) string {
 func sameComparisonCurrency(a, b string, in Input) bool {
 	return in.Rates.Base != "" || strings.EqualFold(a, b)
 }
+
 // sortedMedian sorts v in place and returns its median (the lower-middle
 // rounding of the two middle values for an even count). Callers pass a slice
 // they own whose order does not matter to them.
