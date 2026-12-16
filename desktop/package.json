@@ -15,8 +15,8 @@
     "dist:linux": "npm run build:wasm && electron-builder --linux"
   },
   "devDependencies": {
-    "electron": "^31.0.0",
-    "electron-builder": "^24.13.3"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "app.cashflux.desktop",
@@ -30,22 +30,37 @@
       {
         "from": "../web",
         "to": "web",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "icon.png"
     },
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "category": "public.app-category.finance",
       "icon": "icon.png"
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "category": "Office",
       "icon": "icon.png"
     }
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "semver@7": "^7.8.6",
+    "minimatch@9": "^11.0.13",
+    "minimatch@10": "^11.0.13"
   }
 }
