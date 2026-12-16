@@ -1,3 +1,7 @@
+## 2026-12-15: The hosted-app marker is read once per page
+
+Every notification-job slice also asks `bootFinancialJobsPaused`, which calls `hostedDocument`, which ran `document.querySelector` for the hosted-app meta tag. The server writes that tag into the HTML when it serves the page (internal/server/app.go), so it cannot change while the page is open. `pageFlag` caches the answer once the document exists; before that it keeps asking. No test injects or removes the tag, so no reset hook was added.
+
 ## 2026-12-15: The workspace list is decoded once per change
 
 The notification catch-up job checks, before and after every slice, that the active workspace has not changed. `recordWorkspace` went through `loadRegistry`, which decoded the registry JSON every time, so a big ledger paid for hundreds of identical decodes while the user scrolled. `registryMemo` keeps the last decoded registry keyed by the exact stored string. Because the key is the raw value, every writer (saveRegistry, switches, restore, recovery) invalidates it just by storing something different; nothing has to remember to clear it. `loadRegistry` still reads storage every time and returns its own copy of the workspace list, so callers that edit it cannot corrupt the memo; `recordWorkspace` reads only the active id from the shared value. Malformed JSON gives the same partial result as before.
