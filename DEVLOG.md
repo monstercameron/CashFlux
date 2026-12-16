@@ -1,3 +1,9 @@
+## 2026-12-15: Hydration stops retaining the stored ciphertexts
+
+A heap profile taken after a reload with the 13k-transaction household showed 16 MB of strings allocated by `readSecureSnapshot` still live: the `records` map of the `SecureSnapshot` kept in `hydratedDatasetState`. That map holds every stored envelope (the checkpoint alone is the whole encrypted household) and exists only so a repair can compare ciphertexts in its strict transaction. After hydration the retained snapshot is read only through `Values`, `Errors` and `Read` (`newRecordAutosave`), and `loadJournalRecoveryCopies` ignores its argument's contents.
+
+`SecureSnapshot.WithoutCiphertexts` keeps values and read errors and drops the stored bytes; `retainedHydrationSnapshot` applies it at both places that publish `hydratedDatasetState`. A write conditioned on the reduced snapshot would see every record as absent and fail closed, never replace newer data. A wasm test (runs under node) checks that reads are unchanged and `EncodedRecord` no longer vouches for any ciphertext.
+
 ## 2026-12-16: One Smart session per context, shared by every surface
 
 The Chrome profile showed `smartengine.Run` reached from both `smartPeekTrigger` and `SmartDigestDriver`, and many more surfaces ran the engines on their own: the dashboard digest widget, `runSmart` (the Smart hub), `freeSmartFindings`, `RunAnomalies`, the Accounts insight pass, and the Subscriptions screen, which re-ran the Transactions page engines, Unusual included, on every render. `smartSessionAt` memoizes one `smartengine.Session` per `smartContextKey` (revision, week start, minute; the same key as `smartInputCache`). Every one of those surfaces now asks it, so each detector runs at most once per context, whichever pages, settings or languages ask. `preparedSmartInsights` keeps its result cache, and its test seams now take the session.
