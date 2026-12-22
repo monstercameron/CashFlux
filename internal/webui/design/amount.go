@@ -28,14 +28,38 @@ func AmountText(m money.Money) string {
 	return text
 }
 
-// fullAmount writes money going out with a minus sign, where accountants use brackets.
 func fullAmount(m money.Money) string {
-	text := money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency))
+	return withMinus(money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency)))
+}
+
+// withMinus writes money going out with a minus sign, where accountants use brackets.
+func withMinus(text string) string {
 	if inside, negative := strings.CutPrefix(text, "("); negative {
 		return "\u2212" + strings.TrimSuffix(inside, ")")
 	}
 	return text
 }
+
+// Whole returns an amount without its cents, rounded half away from zero, for totals in sentences:
+// "$182,400".
+func Whole(m money.Money) string {
+	unit := int64(1)
+	for range currency.Decimals(m.Currency) {
+		unit *= 10
+	}
+	units, rest := m.Amount/unit, m.Amount%unit
+	switch {
+	case rest >= unit-rest && rest > 0:
+		units++
+	case -rest >= unit+rest && rest < 0:
+		units--
+	}
+	return withMinus(money.FormatAccounting(units, 0, currency.Symbol(m.Currency)))
+}
+
+// PlotValue returns an amount as a number for the length of a bar or the height of a line. It is
+// not for texts or sums: a float cannot hold every amount.
+func PlotValue(m money.Money) float64 { return currency.MajorFromMinor(m.Amount, m.Currency) }
 
 // AmountOpts parameterises Amount.
 type AmountOpts struct {
