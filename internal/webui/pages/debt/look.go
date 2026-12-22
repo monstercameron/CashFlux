@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+
+package debt
+
+import (
+	"net/url"
+
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// The words of the address that try a plan without keeping it.
+const (
+	extraKey = "extra"
+	orderKey = "by"
+)
+
+// ratesHref is where exchange rates are kept.
+const ratesHref = "/settings?view=currencies"
+
+// asked is the plan the address names.
+func asked(rc *router.Context) rx.Getter[debt.View] {
+	return func(t *rx.Track) debt.View {
+		return debt.View{Extra: rc.Query(t, extraKey), By: debt.Order(rc.Query(t, orderKey))}
+	}
+}
+
+// try puts another amount or order in the address. It replaces the entry in the history: going back
+// through every amount somebody looked at helps nobody.
+func (d *debts) try(key, value string) {
+	d.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
+}
+
+// goBack leaves what was tried.
+func (d *debts) goBack() {
+	at := d.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	query.Del(extraKey)
+	query.Del(orderKey)
+	to := at.Path
+	if len(query) > 0 {
+		to += "?" + query.Encode()
+	}
+	d.rc.Navigate(to, router.WithReplace(), router.WithScroll(false))
+}
+
+// decimal writes an amount for an address: "290.00".
+func decimal(m money.Money) string {
+	return money.FormatMinor(m.Amount, currency.Decimals(m.Currency))
+}
+
+// payHref is the form of Accounts that records a payment.
+func payHref(next debt.Next) string {
+	return "/accounts?" + url.Values{"open": {"transfer"}, "to": {next.AccountID}, "amount": {decimal(next.Amount)}}.Encode()
+}
+
+// moveHref is the same form for an account that needs money, with the amount left open.
+func moveHref(accountID string) string {
+	return "/accounts?" + url.Values{"open": {"transfer"}, "to": {accountID}}.Encode()
+}
+
+// editHref is the form of Accounts with the rate and the minimum payment.
+func editHref(accountID string) string {
+	return "/accounts?" + url.Values{"edit": {accountID}}.Encode()
+}
+
+// accountHref shows the account.
+func accountHref(accountID string) string {
+	return "/accounts?" + url.Values{"open": {accountID}}.Encode()
+}
