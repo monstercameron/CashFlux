@@ -3,6 +3,7 @@
 package valuation
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -79,7 +80,7 @@ func TestMonthToDateChange(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := MonthToDateChange(tt.snaps, tt.current, now)
+			got, ok := MonthToDateChange(tt.snaps, nil, tt.current, now)
 			if ok != tt.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tt.wantOK)
 			}
@@ -104,8 +105,42 @@ func TestMonthToDateChangeUnsorted(t *testing.T) {
 		snap("a", 28000_00, 2026, time.May, 1),
 		snap("b", 30000_00, 2026, time.June, 30),
 	}
-	got, ok := MonthToDateChange(snaps, money.New(32000_00, "USD"), now)
+	got, ok := MonthToDateChange(snaps, nil, money.New(32000_00, "USD"), now)
 	if !ok || got.Amount != 2000_00 {
 		t.Fatalf("got (%d, %v), want (200000, true)", got.Amount, ok)
+	}
+}
+
+// A fund opened with $10,000.00 in January that gets $500.00 on the 5th of every month.
+func TestTheMonthHasOnlyTheMoneyOfTheMonth(t *testing.T) {
+	now := time.Date(2026, time.July, 15, 0, 0, 0, 0, time.UTC)
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	opened := []domain.BalanceSnapshot{snap("a", 10_000_00, 2026, time.January, 1)}
+	var paid []domain.Transaction
+	for m := time.January; m <= time.July; m++ {
+		paid = append(paid, domain.Transaction{Date: time.Date(2026, m, 5, 0, 0, 0, 0, time.UTC), Amount: usd(500_00)})
+	}
+	euros := snap("a", 1, 2026, time.January, 1)
+	euros.Currency = "EUR"
+	for _, tt := range []struct {
+		name    string
+		snaps   []domain.BalanceSnapshot
+		txns    []domain.Transaction
+		current money.Money
+		want    int64
+		ok      bool
+	}{
+		{"a payment in", opened, paid, usd(13_500_00), 500_00, true},
+		{"a payment in and a new value", append(opened, snap("b", 10_200_00, 2026, time.July, 10)), paid, usd(13_700_00), 700_00, true},
+		{"a value corrected on the same day", append(opened, snap("b", 100_000_00, 2026, time.June, 30), snap("c", 10_100_00, 2026, time.June, 30)), paid, usd(13_600_00), 500_00, true},
+		{"a payment on the first of the month", opened, []domain.Transaction{{Date: time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC), Amount: usd(500_00)}}, usd(10_500_00), 500_00, true},
+		{"a value in another currency", []domain.BalanceSnapshot{euros}, nil, usd(1), 0, false},
+		{"a payment in another currency", opened, []domain.Transaction{{Date: now.AddDate(0, -1, 0), Amount: money.New(1, "EUR")}}, usd(1), 0, false},
+		{"too large", []domain.BalanceSnapshot{snap("a", math.MinInt64, 2026, time.January, 1)}, nil, usd(1), 0, false},
+	} {
+		got, ok := MonthToDateChange(tt.snaps, tt.txns, tt.current, now)
+		if ok != tt.ok || (ok && got != usd(tt.want)) {
+			t.Errorf("%s: %v, %t, want %d, %t", tt.name, got, ok, tt.want, tt.ok)
+		}
 	}
 }

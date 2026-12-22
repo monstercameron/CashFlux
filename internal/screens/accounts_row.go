@@ -627,9 +627,9 @@ func accountDetailsPanel(props accountDetailsPanelProps) ui.Node {
 
 	// Month-to-date value change for valuation-type accounts (home, car, investment): one
 	// signed figure such as "▲ $2,000.00 this month". Shown only when there is history
-	// to compare against.
-	valChange := ui.If(a.Type.IsValuation() && len(details.Valuations) >= 2, func() ui.Node {
-		chg, ok := valuation.MonthToDateChange(details.Valuations, row.Balance, time.Now())
+	// to compare against, and not on an archived account, whose row has no transactions.
+	valChange := ui.If(row.DetailContext != nil && a.Type.IsValuation() && len(details.Valuations) >= 2, func() ui.Node {
+		chg, ok := valuation.MonthToDateChange(details.Valuations, details.Transactions, row.Balance, time.Now())
 		if !ok {
 			return Fragment()
 		}

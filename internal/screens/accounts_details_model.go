@@ -44,6 +44,7 @@ type accountDetailFacts struct {
 	ForwardProjection    acctproject.Projection // 90-day model used by the forward chart
 	ForwardProjectionErr error
 	Valuations           []domain.BalanceSnapshot
+	Transactions         []domain.Transaction // of the account
 }
 
 // accountRowDetails is everything one row's details panel shows, prepared on
@@ -87,7 +88,8 @@ func (c *accountDetailContext) rowKey(accountID string) string {
 func (c *accountDetailContext) facts(account domain.Account) *accountDetailFacts {
 	return memoByRev(accountDetailFactsCache, c.key+"|account="+strconv.Quote(account.ID), func() *accountDetailFacts {
 		start, end := dateutil.MonthRange(c.asOf)
-		facts := &accountDetailFacts{Flow: accountflow.PeriodFlow(account, c.snapshot.Transactions[account.ID], start, end)}
+		transactions := c.snapshot.Transactions[account.ID]
+		facts := &accountDetailFacts{Flow: accountflow.PeriodFlow(account, transactions, start, end), Transactions: transactions}
 		// Only cash accounts have a projection; liabilities and valuation assets
 		// show none.
 		_, validBalance := c.snapshot.Balances[account.ID]
