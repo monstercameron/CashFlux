@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
@@ -23,6 +24,7 @@ type facts struct {
 	now   time.Time
 	today time.Time
 	rates currency.Rates
+	prefs prefs.Prefs
 	// windows say after how many days a balance needs confirming.
 	windows freshness.Windows
 
@@ -60,6 +62,9 @@ func read(r kernel.Reader, now, today time.Time, view View) (*facts, error) {
 	f := &facts{r: r, view: view, now: now, today: today}
 	settings, err := kernel.Settings(r)
 	if err != nil {
+		return nil, err
+	}
+	if f.prefs, err = kernelread.Preferences(r); err != nil {
 		return nil, err
 	}
 	f.rates, f.windows = kernelread.Rates(settings), kernelread.FreshnessWindows(settings)

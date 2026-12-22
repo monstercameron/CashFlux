@@ -33,11 +33,7 @@ var dashboardPages = newViewCache[dashboard.Page](16)
 
 // dashboardView describes what a dashboard looks at. Without tiles it is the saved arrangement.
 func dashboardView(start, end time.Time, accounts scope.ReportScope, tiles map[string]widgetcfg.Config) dashboard.View {
-	pr := uistate.LoadPrefs()
-	return dashboard.View{
-		Start: start, End: end, Scope: accounts, Tiles: tiles, WeekStart: pr.WeekStartWeekday(),
-		PayCycleStart: budgetPayCycleAnchor(pr.PayCycleAnchor), PoolRollover: pr.BudgetRolloverLeftover,
-	}
+	return dashboard.View{Start: start, End: end, Scope: accounts, Tiles: tiles}
 }
 
 // readDashboard returns the figures of a dashboard, read again only after something changed.
@@ -46,7 +42,10 @@ func readDashboard(app *appstate.App, view dashboard.View) (dashboard.Page, erro
 	if err != nil {
 		return dashboard.Page{}, err
 	}
-	key := fmt.Sprintf("%s|%s|%#v", revKey(app), host.Kernel.Today().Format(dateutil.Layout), view)
+	// Saving a preference does not count as a change of the data, and budgets depend on three of them.
+	pr := uistate.LoadPrefs()
+	key := fmt.Sprintf("%s|%s|%s|%s|%t|%#v", revKey(app), host.Kernel.Today().Format(dateutil.Layout),
+		pr.WeekStart, pr.PayCycleAnchor, pr.BudgetRolloverLeftover, view)
 	if page, ok := dashboardPages.Get(key); ok {
 		return page, nil
 	}

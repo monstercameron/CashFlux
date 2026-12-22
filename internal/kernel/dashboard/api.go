@@ -74,10 +74,6 @@ type View struct {
 	Start, End time.Time
 	// Scope limits the accounts. The zero value is the whole household.
 	Scope scope.ReportScope
-	// WeekStart, PayCycleStart and PoolRollover are the person's budget preferences.
-	WeekStart     time.Weekday
-	PayCycleStart time.Time
-	PoolRollover  bool
 	// Tiles overrides the saved arrangement: the tiles to calculate, with their settings.
 	Tiles map[string]widgetcfg.Config
 }

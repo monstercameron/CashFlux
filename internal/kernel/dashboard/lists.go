@@ -98,9 +98,9 @@ func (f *facts) billList(limit int) (*Bills, error) {
 func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Status, unavailable []string) {
 	input := budgeting.ViewInput{
 		Ledger:       &f.everything,
-		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.view.WeekStart, f.view.PayCycleStart),
+		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
 		Transactions: f.everything, Categories: f.categories, Recurring: f.recurring,
-		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.view.PoolRollover,
+		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover,
 	}
 	for _, budget := range f.budgets {
 		view := budgeting.EvaluateViewBudget(budget, input)

@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
@@ -70,7 +71,7 @@ func household(t *testing.T) (*kerneltest.Fixture, dashboard.API) {
 }
 
 func march(tiles ...string) dashboard.View {
-	view := dashboard.View{Start: on(3, 1), End: on(4, 1), WeekStart: time.Monday, Tiles: map[string]widgetcfg.Config{}}
+	view := dashboard.View{Start: on(3, 1), End: on(4, 1), Tiles: map[string]widgetcfg.Config{}}
 	for _, tile := range tiles {
 		view.Tiles[tile] = nil
 	}
@@ -262,6 +263,36 @@ func TestBudgetsUseTheirOwnPeriod(t *testing.T) {
 	view.Tiles[dashboard.TileBudgets] = widgetcfg.Config{"atRisk": "true"}
 	if rows := load(t, api, view).Tiles.Budgets.Rows; len(rows) != 1 || rows[0].ID != "year" {
 		t.Errorf("at risk %+v", rows)
+	}
+}
+
+// The tile measures a budget over the same days as the Budgets page, which reads the same preferences.
+func TestBudgetsFollowTheSavedPreferences(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, entry("sunday", on(3, 15), -2000, "food"), entry("payday", on(3, 6), -4000, "food"))
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "week", CategoryID: "food", Period: domain.PeriodWeekly, Limit: usd(10000)},
+		domain.Budget{ID: "pay", CategoryID: "food", Period: domain.PeriodBiweekly, Limit: usd(10000)},
+	)
+	percent := func(preferences string) map[string]int {
+		f.Store.Write(t, "settingskv", prefs.StorageKey, preferences)
+		out := map[string]int{}
+		for _, row := range load(t, api, march(dashboard.TileBudgets)).Tiles.Budgets.Rows {
+			out[row.ID] = row.Percent
+		}
+		return out
+	}
+	// Tonight's 1000 always counts, Sunday's 2000 only in a week that starts on Sunday, and the
+	// 4000 of the 6th only when that is a payday.
+	if got := percent(`{"weekStart":"monday","payCycleAnchor":"2026-03-06"}`); got["week"] != 10 || got["pay"] != 70 {
+		t.Errorf("from Monday and the 6th: %v", got)
+	}
+	if got := percent(`{"weekStart":"sunday","payCycleAnchor":"2026-03-13"}`); got["week"] != 30 || got["pay"] != 30 {
+		t.Errorf("from Sunday and the 13th: %v", got)
+	}
+	f.Store.Write(t, "settingskv", prefs.StorageKey, "{")
+	if _, err := api.Page(t.Context(), march()); err == nil {
+		t.Error("unreadable preferences are taken for the standard ones")
 	}
 }
 
