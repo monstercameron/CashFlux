@@ -36,7 +36,7 @@ func counted(ctx context.Context, p health.Page) []design.Row {
 	var rows []design.Row
 	for _, f := range p.Factors {
 		part := parts[f.Kind]
-		row := design.Row{ID: string(f.Kind), Title: i18n.T(ctx, titleKey(f.Kind)), Facts: []design.Fact{{Text: part.is(ctx, p)}}}
+		row := design.Row{ID: string(f.Kind), Title: i18n.T(ctx, titleKey(f.Kind)), Href: openAddress(string(f.Kind)), Facts: []design.Fact{{Text: part.is(ctx, p)}}}
 		if p.Score != nil {
 			row.Meter = &design.Meter{Percent: f.Percent, Tone: ratingTones[f.Rating]}
 			if !noDebts(p, f.Kind) {

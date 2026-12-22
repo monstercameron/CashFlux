@@ -76,6 +76,8 @@ func TestTheJudgementAndWhatItIsMadeOf(t *testing.T) {
 		t.Error("everything counts, so there is nothing to list as left out")
 	}
 	linksTo(t, s, "See what to do first", "/plan")
+	linksTo(t, s, "How this is worked out", "/health?open=score")
+	linksTo(t, s, "Cash to fall back on", "/health?open=reserve")
 }
 
 func TestEveryAnswer(t *testing.T) {
@@ -88,10 +90,10 @@ func TestEveryAnswer(t *testing.T) {
 	}{
 		"excellent": {score(86, health.Excellent, health.KeptFactor), "86 out of 100, and that is excellent. The biggest gap: you keep 12% of what comes in."},
 		"fair":      {score(48, health.Fair, health.CardsFactor), "48 out of 100, and that is fair. The biggest gap: you use 42% of your card limits."},
-		"weak":      {score(30, health.Weak, health.BudgetsFactor), "30 out of 100. That needs some work. The biggest gap: 2 of your 10 budgets went over."},
-		"critical":  {score(18, health.Critical, health.PaymentsFactor), "18 out of 100. That needs attention now. The biggest gap: debt payments take 14% of what comes in."},
+		"weak":      {score(30, health.Weak, health.BudgetsFactor), "30 out of 100, and that is low. The biggest gap: 2 of your 10 budgets went over."},
+		"critical":  {score(18, health.Critical, health.PaymentsFactor), "18 out of 100, and that is very low. The biggest gap: debt payments take 14% of what comes in."},
 		"full":      {score(100, health.Excellent, ""), "100 out of 100, and that is excellent. Nothing holds it back."},
-		"net worth": {score(66, health.Good, health.WorthFactor), "The biggest gap: your net worth grew only 3.1% in 6 months."},
+		"net worth": {score(66, health.Good, health.WorthFactor), "The biggest gap: your net worth grew 3.1% in 6 months."},
 		"net worth fell": {func(p *health.Page) {
 			score(60, health.Good, health.WorthFactor)(p)
 			p.Worth.Way = health.Down
@@ -99,7 +101,7 @@ func TestEveryAnswer(t *testing.T) {
 		"overspending": {func(p *health.Page) {
 			score(30, health.Weak, health.KeptFactor)(p)
 			p.Kept.Case, p.Kept.Left = health.Overspends, usd(150000)
-		}, "The biggest gap: you spend $1,500 a month more than comes in."},
+		}, "The biggest gap: $1,500 a month more goes out than comes in."},
 		"no income": {func(p *health.Page) {
 			score(30, health.Weak, health.KeptFactor)(p)
 			p.Kept.Case = health.NothingIn
@@ -109,10 +111,10 @@ func TestEveryAnswer(t *testing.T) {
 			score(30, health.Weak, health.PaymentsFactor)(p)
 			p.Payments.Case = health.PaysFromNothing
 		}, "The biggest gap: debts ask for $560 a month, and nothing has come in lately."},
-		"no rate": {func(p *health.Page) { p.Missing = []string{"CHF", "NOK"} }, "and that is good. Amounts in CHF, NOK are not part of that, because they have no exchange rate."},
+		"no rate": {func(p *health.Page) { p.Missing = []string{"CHF", "NOK"} }, "and that is good. Amounts in CHF, NOK are not part of that, because they have no exchange rate. The biggest gap: your cash"},
 		"too early": {func(p *health.Page) { p.Score, p.Ready = nil, on(12, 23).AddDate(0, 0, 9) },
 			"Your first score comes after a whole month of records: Jan 1, 2027."},
-		"too little": {func(p *health.Page) { p.Score = nil }, "There is too little here for a score."},
+		"too little": {func(p *health.Page) { p.Score = nil }, "There is too little here for a score yet. It needs at least two of the lines below."},
 	} {
 		t.Run(name, func(t *testing.T) { sees(t, open(t, changed(t, tt.change), "/health"), tt.want) })
 	}
@@ -170,7 +172,7 @@ func TestBeforeThereIsAScore(t *testing.T) {
 		p.NotCounted = []health.NotCounted{{Kind: health.KeptFactor, Reason: health.NoMonth}}
 	}), "/health")
 	sees(t, s, "42% of your limits", "No whole month of records yet")
-	for _, text := range []string{"Over time", "If something goes wrong", "0 of 0"} {
+	for _, text := range []string{"Try a change", "If something goes wrong", "0 of 0"} {
 		if has(s, text) {
 			t.Errorf("shows %q without a score", text)
 		}
@@ -179,7 +181,7 @@ func TestBeforeThereIsAScore(t *testing.T) {
 
 func TestTheFirstMonthHasNothingToCompare(t *testing.T) {
 	s := open(t, changed(t, func(p *health.Page) { p.History, p.Change = nil, health.Change{} }), "/health")
-	sees(t, s, "Over time", "Next month you can compare.")
+	sees(t, s, "Next month you can compare.")
 }
 
 func TestEmpty(t *testing.T) {
@@ -196,4 +198,114 @@ func TestEmpty(t *testing.T) {
 func TestFailed(t *testing.T) {
 	s := open(t, fixed{err: errors.New("disk")}, "/health")
 	s.Find("button", "Try again")
+}
+
+// Every address opens its drawer directly.
+func TestDrawers(t *testing.T) {
+	for word, want := range map[string][]string{
+		"score":    {"Six things together make 100 points.", "80 to 100", "It is not a credit score."},
+		"kept":     {"You keep $480 a month, 12% of what comes in.", "November 2026", "$640 a month lately, usually $480", "Bills and subscriptions take $1,480", "last 3 whole months"},
+		"reserve":  {"Your cash and savings would last 2.3 months without income.", "To reach 3 months", "$2,464", "Rainy day savings", "Loan payments are included."},
+		"payments": {"$560 a month goes to debts, 14% of what comes in.", "No payment entered", "20 of 20"},
+		"budgets":  {"You kept 8 of 10 budgets.", "$38 over", "In the time that runs now."},
+		"cards":    {"You owe $2,100 on cards, 42% of your limits.", "$1,780 of $3,000", "No limit entered, so it is not counted"},
+		"worth":    {"Your net worth is $187,642, 3.1% more than on Jul 1.", "$182,000"},
+		"pay":      {"With 20% less income your cash would last 25 months.", "$80 a month to spare", "Has to be paid a month"},
+		"bill":     {"A bill of $2,000 would leave $6,096 of your cash.", "$1,096 left"},
+		"rates":    {"If card rates went up 5 points, you would pay $9.10 more interest a month.", "$18.21 more a month"},
+	} {
+		t.Run(word, func(t *testing.T) {
+			s := open(t, page.Example(), "/health?open="+word)
+			sees(t, s, want...)
+		})
+	}
+}
+
+func TestADrawerWithNothingToSay(t *testing.T) {
+	for _, api := range []health.API{changed(t, func(p *health.Page) { p.Factors = p.Factors[1:] }), changed(t, func(p *health.Page) { p.Reserve = nil; p.Factors = nil })} {
+		sees(t, open(t, api, "/health?open=reserve"), "This no longer exists")
+	}
+	sees(t, open(t, page.Example(), "/health?open=nonsense"), "This no longer exists")
+}
+
+func TestLinksToTheRecords(t *testing.T) {
+	s := open(t, page.Example(), "/health?open=kept")
+	linksTo(t, s, "Groceries", "/transactions?category=food&from=2026-09-01&to=2026-11-30")
+	s = open(t, changed(t, func(p *health.Page) { p.Budgets.Last, p.Budgets.Month = true, on(11, 1) }), "/health?open=budgets")
+	sees(t, s, "In the last month, because this one has just started.")
+	linksTo(t, s, "Eating out", "/budgets?month=2026-11&open=out")
+}
+
+func TestABillThatCannotBePaid(t *testing.T) {
+	interest := usd(1234)
+	s := open(t, changed(t, func(p *health.Page) {
+		p.Shocks[1].Sizes[1] = health.Outcome{Bill: usd(900000), Case: health.Owes, Amount: usd(90400), Interest: &interest}
+	}), "/health?open=bill")
+	sees(t, s, "A bill of $9,000 would take all of your cash and put you $904 in debt. On a card that costs about $12.34 of interest a month.", "$904 of debt")
+}
+
+func TestClosingADrawer(t *testing.T) {
+	s := open(t, page.Example(), "/health")
+	s.Press("link", "Cash to fall back on")
+	sees(t, s, "How points are given")
+	s.User.Click(s.QueryAll("#record-close")[0])
+	s.WaitFor("the closed drawer", func() bool { return !has(s, "How points are given") })
+}
+
+// Trying a change draws the score it would give, with what it takes, and saves nothing.
+func TestTryingAChange(t *testing.T) {
+	s := open(t, page.Example(), "/health")
+	sees(t, s, "Most to gain: Cash to fall back on", "Move the slider to see what this alone would do to your score.", "Nothing is saved.")
+	slide := func(part, stop string) { s.Find("slider", part).Input(stop); s.Flush() }
+	pick := func(part string) { s.Find("combobox", "Try a change").Change(part); s.Flush() }
+	slide("Cash and savings that last", "1")
+	sees(t, s, "Your score would be 69, and that is good. That takes $2,464 more in cash and savings.", "66 today", "15 of 25", "With 3 months")
+	slide("Cash and savings that last", "4")
+	sees(t, s, "Your score would be 79, and that is good. That takes $13,024 more in cash and savings.", "25 of 25")
+
+	// Another part starts from today again.
+	pick("cards")
+	sees(t, s, "Move the slider to see")
+	if has(s, "66 today") {
+		t.Error("the change of the part before is still drawn")
+	}
+	slide("Card limits in use", "4")
+	sees(t, s, "Your score would be 71, and that is good. That is $1,600 less owed on cards.")
+	pick("payments")
+	sees(t, s, "This part has all of its points, so there is nothing to try.")
+}
+
+func TestNoAmountAloneWouldDo(t *testing.T) {
+	s := open(t, changed(t, func(p *health.Page) { p.Trials = p.Trials[1:] }), "/health")
+	sees(t, s, "No amount alone would change this part.")
+}
+
+func TestAllPoints(t *testing.T) {
+	s := open(t, changed(t, func(p *health.Page) {
+		p.Score, p.Trials = &health.Score{Points: 100, Band: health.Excellent}, nil
+		for i := range p.Factors {
+			p.Factors[i].Points = p.Factors[i].Of
+		}
+	}), "/health")
+	sees(t, s, "Every part has all of its points")
+}
+
+// The points of the parts, less what is taken off, are the score, in the example and at each stop.
+func TestThePartsAddUp(t *testing.T) {
+	p, err := page.Example().Page(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := 0
+	for _, f := range p.Factors {
+		sum += f.Points
+	}
+	if sum-p.Score.Deducted != p.Score.Points {
+		t.Errorf("the parts add up to %d, the score is %d", sum, p.Score.Points)
+	}
+	for _, trial := range p.Trials {
+		if trial.Stops[0].Points != p.Score.Points {
+			t.Errorf("%s starts at %d and not at the score", trial.Kind, trial.Stops[0].Points)
+		}
+	}
 }
