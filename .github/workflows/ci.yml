@@ -5,15 +5,22 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build-test:
     name: Test & build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -75,22 +82,26 @@ jobs:
     # (js&&wasm build tag), so they get a dedicated lane.
     name: WASM component tests (${{ matrix.package }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         package: [screens, ui, browserstore, accountpicker]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -100,9 +111,13 @@ jobs:
   e2e-build:
     name: Build the browser suite
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/e2e-build
 
       - name: Browser storage privacy tests
@@ -114,6 +129,8 @@ jobs:
     # Linux: the app boots far faster than on a Windows runner, and nothing the
     # gate asserts depends on the platform (visual pixel-diffs are a local gate).
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     # This is the DEPLOY GATE, and it runs the @prod subset — not the whole suite.
     #
     # The droplet's deploy hook fires when this workflow SUCCEEDS on main
@@ -133,7 +150,9 @@ jobs:
         shard: [1, 2]
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/e2e-shard
         with:
           project: prod

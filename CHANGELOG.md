@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Security
+- GitHub Actions are pinned to exact commits, and each job gets only the permissions it needs.
+
 ### Added
 - `accountpicker.Picker`, the one account picker every screen will use: a searchable list grouped by kind of account and sorted A to Z, with an optional "All accounts" / "No account" choice and per-screen label decoration; its option builder is pure and unit-tested, and its wasm tests run in CI (`internal/accountpicker/`, `.github/workflows/ci.yml`).
 - `ui.Picker` can list options under group headings (`PickerOption.Group`); filtering hides a heading with nothing left under it, and headings are not options, so keyboard navigation is unchanged. It also gains `ClearLabel` (a leading "All accounts" / "No account" choice that commits an empty value), `Disabled` and `DescribedBy` (`internal/ui/picker.go`, `picker_pure.go`, `picker_groups_wasm_test.go`).
