@@ -6,6 +6,11 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.budgets.form.edit":         "Edit budget",
+	"web.budgets.form.in":           "Count it in",
+	"web.budgets.form.ownBudget":    "A new budget",
+	"web.budgets.form.inOf":         "{budget}, {owner}",
+	"web.budgets.form.joins":        "{budget} then counts {category} as well, in earlier periods too. Its amount stays {amount}.",
+	"web.budgets.form.joined":       "{budget} counts it now",
 	"web.budgets.form.category":     "What is it for?",
 	"web.budgets.form.categoryHelp": "Pick a category or type a new name.",
 	"web.budgets.form.amount":       "Amount",

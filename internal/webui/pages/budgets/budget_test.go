@@ -91,6 +91,30 @@ func TestAddABudget(t *testing.T) {
 	s.WaitFor("the budget to go", func() bool { return len(current(t, api).Budgets) == 2 })
 }
 
+func TestCountItInABudgetThatExists(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets")
+	s.Press("button", "Make a budget")
+	s.WaitFor("the form", has(s, "Count it in", "What is it for?"))
+	s.Press("radio", "Food")
+	s.WaitFor("what changes", has(s, "Food then counts ", " as well, in earlier periods too. Its amount stays $600"))
+	if strings.Contains(s.Text(), "What is it for?") {
+		t.Error("the fields of a new budget are still there")
+	}
+	inDrawer(s, "Save budget")
+	s.WaitFor("the message", has(s, "Food counts it now"))
+	food := func() budgets.Line {
+		lines := current(t, api).Budgets
+		return lines[slices.IndexFunc(lines, func(line budgets.Line) bool { return line.ID == "food" })]
+	}
+	if line := food(); len(line.CategoryIDs) != 2 || line.Base != usd(60000) {
+		t.Errorf("it counts %v with %v", line.CategoryIDs, line.Base)
+	}
+	s.WaitFor("the drawer to close", closed(s))
+	s.Press("button", "Undo")
+	s.WaitFor("the old budget", func() bool { return len(food().CategoryIDs) == 1 })
+}
+
 func TestAddABudgetForSomethingNew(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?open=new")

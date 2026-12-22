@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -26,6 +28,8 @@ type draft struct {
 	// others.
 	Main string
 	Also []string
+	// In is the id of a budget that counts the spending instead of a new one.
+	In string
 	// Limit is the amount; nil while the field is empty.
 	Limit *money.Money
 }
@@ -37,6 +41,8 @@ type budgetForm struct {
 	asked asked
 	// from is the first day the amount counts for, in words.
 	from string
+	// hosts are the budgets that can count the spending instead.
+	hosts []budgets.Line
 }
 
 func (p *plan) form(ctx context.Context, open record) budgetForm {
@@ -85,16 +91,23 @@ func (f budgetForm) category(text string) string {
 // adding is the form for a new budget.
 func (p *plan) adding(ctx context.Context, open record) h.Node {
 	f := p.form(ctx, open)
+	f.hosts = p.hosts(open.panel.category)
 	start := draft{Main: open.panel.category, Limit: open.usual}
 	start.ID, start.OwnerID, start.Period, start.Day, start.Amount = kernel.NewID(), budgets.Shared, budgets.Monthly, open.day, money.Zero(f.Currencies[0])
 	if slices.ContainsFunc(f.Members, func(m budgets.Choice) bool { return m.ID == open.member }) {
 		start.OwnerID = open.member // or the new budget would vanish at once from the page of one member
 	}
+	saved := rx.New(i18n.T(ctx, "web.budgets.form.added"))
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.budgets.form.save"), Saved: kit.Msg("web.budgets.form.added"),
-		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.fields(m, true) },
+		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.budgets.form.save"), Saved: kit.Fn(saved.Get),
+		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.hosted(m, f.fields(m, true)) },
 		Says:   f.usually,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
+			if line, chosen := f.host(d); chosen {
+				saved.Set(i18n.T(ctx, "web.budgets.form.joined", i18n.Str("budget", line.Name)))
+				return p.join(ctx, line, open.panel.category)
+			}
+			saved.Set(i18n.T(ctx, "web.budgets.form.added"))
 			added, err := p.area.Add(ctx, f.filledIn(d))
 			return added.Receipt, err
 		},
@@ -124,6 +137,9 @@ func (p *plan) editing(ctx context.Context, open record) h.Node {
 
 // usually says what is spent as a rule on what the form counts, to know what amount fits.
 func (f budgetForm) usually(ctx context.Context, d draft) ([]design.Sentence, error) {
+	if line, chosen := f.host(d); chosen {
+		return f.joins(line), nil
+	}
 	filled := f.filledIn(d)
 	if d.Saving || len(filled.CategoryIDs) == 0 && len(filled.Tags) == 0 {
 		return nil, nil
