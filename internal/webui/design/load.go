@@ -137,7 +137,7 @@ func Load[T any](ctx context.Context, o LoadOpts[T]) h.Node {
 }
 
 func loadFailed(ctx context.Context, err error, retry func()) h.Node {
-	return widgets.Alert(ctx, widgets.AlertOpts{
+	return Notice(ctx, widgets.AlertOpts{
 		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(Use(ctx).Problem(err)),
 		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: retry}},
 	})

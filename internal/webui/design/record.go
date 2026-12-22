@@ -104,7 +104,7 @@ func recordAttention(entries rx.Getter[[]Attention]) h.Node {
 							tone = widgets.ToneDanger
 						}
 						a.Action.Variant = kit.Secondary
-						return widgets.Alert(ctx, widgets.AlertOpts{
+						return Notice(ctx, widgets.AlertOpts{
 							Common: kit.Common{ID: a.ID}, Tone: tone, Text: kit.Lit(a.Text.String(ctx)), Actions: []widgets.Action{opens(ctx, a.Action)},
 						})
 					}))

@@ -44,7 +44,7 @@ func opening(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 					if need.Tone == design.Bad {
 						tone = widgets.ToneDanger
 					}
-					return widgets.Alert(ctx, widgets.AlertOpts{Tone: tone, Text: kit.Lit(need.Text.String(ctx)), Actions: []widgets.Action{need.Action}})
+					return design.Notice(ctx, widgets.AlertOpts{Tone: tone, Text: kit.Lit(need.Text.String(ctx)), Actions: []widgets.Action{need.Action}})
 				})
 			}
 			return widgets.Stack(ctx, widgets.StackOpts{Items: parts})

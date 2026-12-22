@@ -122,7 +122,7 @@ func (f *files) unreadable(ctx context.Context, err error, close func()) h.Node 
 	if errors.Is(err, kernel.ErrNotFound) {
 		return design.Gone(ctx, close)
 	}
-	return widgets.Alert(ctx, widgets.AlertOpts{
+	return design.Notice(ctx, widgets.AlertOpts{
 		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
 		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: f.open.Reload}},
 	})

@@ -185,7 +185,7 @@ func (p *page) panel(ctx context.Context, r record) h.Node {
 	case errors.Is(r.err, kernel.ErrNotFound):
 		return design.Gone(ctx, func() { p.leave(panel{}) })
 	case r.err != nil:
-		return widgets.Alert(ctx, widgets.AlertOpts{
+		return design.Notice(ctx, widgets.AlertOpts{
 			Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: p.problem(ctx, r.err),
 			Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 		})

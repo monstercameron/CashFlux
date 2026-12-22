@@ -158,7 +158,7 @@ func kindOfFailure(err error) string {
 }
 
 func (p *history) failed(ctx context.Context, err error) h.Node {
-	return widgets.Alert(ctx, widgets.AlertOpts{
+	return design.Notice(ctx, widgets.AlertOpts{
 		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
 		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})

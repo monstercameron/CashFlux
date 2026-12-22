@@ -177,7 +177,7 @@ func (p *page) drawn(ctx context.Context, loaded record) h.Node {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
-		return widgets.Alert(ctx, widgets.AlertOpts{
+		return design.Notice(ctx, widgets.AlertOpts{
 			Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(loaded.err)),
 			Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 		})

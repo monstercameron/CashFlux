@@ -52,7 +52,7 @@ func (r *reviewing) waits(t *rx.Track) bool {
 func (r *reviewing) says(ctx context.Context) h.Node {
 	return h.Div(ds.ColTight, h.Aria("live", "polite"),
 		h.If(r.moved.Get, func(ctx context.Context) h.Node {
-			return widgets.Alert(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.assistant.plan.moved")})
+			return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.assistant.plan.moved")})
 		}),
 		h.P(ds.Prose, h.Text(func(t *rx.Track) string {
 			if v := r.now(t); v.State != assistant.Open {

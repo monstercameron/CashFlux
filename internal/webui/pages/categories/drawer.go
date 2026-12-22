@@ -142,5 +142,5 @@ func (p *page) failed(ctx context.Context, err error, retry func()) h.Node {
 	if retry != nil {
 		o.Actions = []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: retry}}
 	}
-	return widgets.Alert(ctx, o)
+	return design.Notice(ctx, o)
 }

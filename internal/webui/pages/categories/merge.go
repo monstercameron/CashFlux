@@ -94,7 +94,7 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 
 // offer is the way out when a new category would have the name of one there is.
 func (p *page) offer(ctx context.Context, by categories.Choice, use func()) h.Node {
-	return widgets.Alert(ctx, widgets.AlertOpts{
+	return design.Notice(ctx, widgets.AlertOpts{
 		Live: true, Text: kit.Msg("web.categories.merge.taken", nameArg(placed(ctx, by))),
 		Actions: []widgets.Action{{ID: "instead", Label: kit.Msg("web.categories.merge.instead", nameArg(by.Name)), Variant: kit.Secondary, OnClick: use}},
 	})

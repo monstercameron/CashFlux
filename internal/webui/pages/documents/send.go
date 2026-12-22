@@ -81,7 +81,7 @@ func (s *sending) ask(ctx context.Context, o documents.Offer, again func()) h.No
 		func(ctx context.Context) h.Node { return h.P(kit.Msg("web.documents.send.care." + what).Node(ctx)) },
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s.wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
-				return widgets.Alert(ctx, widgets.AlertOpts{Common: kit.Common{ID: "wrong"}, Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(s.wrong.Get)})
+				return design.Notice(ctx, widgets.AlertOpts{Common: kit.Common{ID: "wrong"}, Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(s.wrong.Get)})
 			})
 		},
 		func(ctx context.Context) h.Node { return s.buttons(ctx, o, again) },
@@ -119,7 +119,7 @@ func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) 
 // blocked says why nothing can be sent now. The file waits in the list.
 func blocked(o documents.Offer) func(context.Context) h.Node {
 	return func(ctx context.Context) h.Node {
-		return widgets.Alert(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.documents.send.blocked." + string(o.Blocked))})
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.documents.send.blocked." + string(o.Blocked))})
 	}
 }
 

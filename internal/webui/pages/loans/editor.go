@@ -64,7 +64,7 @@ func (v *view) editor(ctx context.Context) h.Node {
 			case errors.Is(now.err, kernel.ErrNotFound):
 				return design.Gone(ctx, close)
 			case now.err != nil:
-				return widgets.Alert(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Lit(design.Use(ctx).Problem(now.err))})
+				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Lit(design.Use(ctx).Problem(now.err))})
 			}
 			return v.form(ctx, now.form, close)
 		},

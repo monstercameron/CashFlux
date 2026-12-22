@@ -38,7 +38,7 @@ func (p *page) shareOut(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(changed.Get, func(ctx context.Context) h.Node {
-				return widgets.Alert(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.allocate.share.changed"), Live: true})
+				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.allocate.share.changed"), Live: true})
 			})
 		},
 		func(ctx context.Context) h.Node {
