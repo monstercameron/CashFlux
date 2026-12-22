@@ -55,6 +55,39 @@ func TestACorrectionOfTheBalance(t *testing.T) { // #583
 	}
 }
 
+// A balance is stored with a day or with a moment. The day is the same everywhere, and a moment is on
+// the day the household had then.
+func TestTheDayABalanceWasTypedIn(t *testing.T) { // #583
+	west, east := time.FixedZone("west", -5*60*60), time.FixedZone("east", 9*60*60)
+	for _, tt := range []struct {
+		name string
+		zone *time.Location
+		at   time.Time
+		want time.Time
+	}{
+		{"a day, west", west, day(12), day(12)},
+		{"a day, east", east, day(12), day(12)},
+		{"ten in the evening, west", west, time.Date(2026, time.March, 12, 22, 0, 0, 0, west), day(12)},
+		{"five in the morning, east", east, time.Date(2026, time.March, 13, 5, 0, 0, 0, east), day(13)},
+	} {
+		// The first day counts with the entries of that very day, so it must not be a day early.
+		f, api := household(t, typed("typed", 12), filed("filed", 12))
+		f.Clock.Set(f.Clock.Now().In(tt.zone))
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(100_00), BalanceAsOf: tt.at.UTC()})
+		if got := compare(t, api, "typed").Effects[0].SetByHand; !got.Equal(tt.want) {
+			t.Errorf("%s: the balance is of %v, want %v", tt.name, got, tt.want)
+		}
+		set := with(typed("set", 12), func(t *domain.Transaction) {
+			t.Payee, t.Amount, t.BalanceCheckpointAt = "Correction", usd(5_00), tt.at.UTC()
+		})
+		f, api = household(t, typed("typed", 12), filed("filed", 12), set)
+		f.Clock.Set(f.Clock.Now().In(tt.zone))
+		if got := compare(t, api, "typed").Effects[0].SetByHand; !got.Equal(tt.want) {
+			t.Errorf("%s: the correction is of %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestAFundGetsBackWhatItPaidTwice(t *testing.T) { // #582
 	food := func(t *domain.Transaction) { t.CategoryID = "food" }
 	f, api := household(t, with(typed("typed", 10), food), with(filed("filed", 10), food))

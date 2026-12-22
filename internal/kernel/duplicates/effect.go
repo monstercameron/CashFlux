@@ -170,10 +170,10 @@ func (p *plan) setByHand(account domain.Account, rows []domain.Transaction) time
 	var day time.Time
 	matched := slices.ContainsFunc(account.Reconciliations, func(m domain.Reconciliation) bool { return m.At.Equal(account.BalanceAsOf) })
 	if !account.BalanceAsOf.IsZero() && !matched {
-		day = dateutil.CalendarDayUTC(account.BalanceAsOf.In(p.b.now.Location()))
+		day = dateutil.RecordedDay(account.BalanceAsOf, p.b.now)
 	}
 	for _, t := range rows {
-		if at := dateutil.CalendarDayUTC(t.BalanceCheckpointAt); t.IsBalanceCheckpoint() && at.After(day) {
+		if at := dateutil.RecordedDay(t.BalanceCheckpointAt, p.b.now); t.IsBalanceCheckpoint() && at.After(day) {
 			day = at
 		}
 	}
