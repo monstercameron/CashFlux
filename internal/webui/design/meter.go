@@ -27,9 +27,12 @@ type Meter struct {
 	Tone            Tone
 }
 
+// emptyTrack is what is not filled of a bar. It is seen on every surface, in light and dark.
+const emptyTrack = "color-mix(in srgb, var(--fw-border-strong) 28%, transparent)"
+
 var (
 	meterStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; height: var(--fw-space-xs); border-radius: var(--fw-radius-full); background: var(--fw-surface-alt)"))
+		return css.Style(css.Decls("position: relative; height: var(--fw-space-xs); border-radius: var(--fw-radius-full); background: " + emptyTrack))
 	}}
 	// The neutral bar is in ink: violet is for things to act on.
 	meterFill = ds.Lazy{Build: func() css.Sheet {
@@ -41,7 +44,7 @@ var (
 	// The track of a bar with a limit ends there. The paper beyond it stays empty until something
 	// goes over.
 	meterOpen = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.AttrSel(`[data-limit="true"]`, css.Decls("border-radius: 0; background: linear-gradient(to right, var(--fw-surface-alt) 80%, transparent 80%)")))
+		return css.Style(css.AttrSel(`[data-limit="true"]`, css.Decls("border-radius: 0; background: linear-gradient(to right, "+emptyTrack+" 80%, transparent 80%)")))
 	}}
 	meterOver = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0; inset-inline-start: 80%; width: var(--c-over); background: var(--fw-signal)"))

@@ -137,3 +137,22 @@ func TestPaceSaysWhatTheBarShows(t *testing.T) {
 	}))})
 	s.Find("button", "Groceries $638.00 of $600.00 $38.00 over")
 }
+
+// Two budgets that are far over their limits must not look alike.
+func TestPaceTearsOffWhatIsLongerThanThePaper(t *testing.T) {
+	bar := func(id string, spent int64) design.PaceBar {
+		return design.PaceBar{ID: id, Name: id, Tone: design.Bad, Spent: money.New(spent, "USD"), Limit: money.New(10000, "USD")}
+	}
+	for name, c := range map[string]struct {
+		bars []design.PaceBar
+		torn int
+	}{
+		"both have room": {[]design.PaceBar{bar("food", 25700), bar("films", 22500)}, 0},
+		"one is longer":  {[]design.PaceBar{bar("food", 40000), bar("films", 22500)}, 1},
+	} {
+		s := showpiece(t, design.ShowpieceOpts{Picture: design.PacePicture(rx.Const(c.bars))})
+		if n := len(s.QueryAll(`[data-torn="true"]`)); n != c.torn {
+			t.Errorf("%s: %d bars are torn, not %d", name, n, c.torn)
+		}
+	}
+}

@@ -85,7 +85,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 			BeforeClose: func(widgets.CloseReason) bool { o.Close(); return false },
 			Title:       kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
 			Body: func(ctx context.Context) h.Node {
-				return h.Div(startInFirstField(ctx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node { return o.Body(ctx, key, o.Close) }))
+				return h.Div(startInForm(ctx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node { return o.Body(ctx, key, o.Close) }))
 			},
 		},
 	})
@@ -111,6 +111,18 @@ func holdWhileLeaving(ctx context.Context) func() {
 func startInFirstField(ctx context.Context) h.Item {
 	return h.OnMount(func(_ context.Context, body *h.ElRef) {
 		rx.After(ctx, 0, func() { body.Find("input, select, textarea").Focus() })
+	})
+}
+
+// startInForm does so in a drawer that is all form. A record is there to be read first: the caret
+// stays at its top, or the drawer would open scrolled down to a field at its end.
+func startInForm(ctx context.Context) h.Item {
+	return h.OnMount(func(_ context.Context, body *h.ElRef) {
+		rx.After(ctx, 0, func() {
+			if body.Find("[data-record]") == nil {
+				body.Find("input, select, textarea").Focus()
+			}
+		})
 	})
 }
 

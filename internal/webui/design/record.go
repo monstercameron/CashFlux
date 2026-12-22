@@ -59,7 +59,7 @@ var (
 // Record is a record to read, inside a Drawer: its answer, what needs attention, what can be done
 // with it, then its sections, and at the end a way out for whoever has read that far.
 func Record(ctx context.Context, o RecordOpts) h.Node {
-	items := []h.Item{recordStyle.Sheet(), h.Div(openingStyle.Sheet(), recordAnswer(o.Answer), recordAttention(o.Attention), recordActions(ctx, o))}
+	items := []h.Item{recordStyle.Sheet(), h.Data("record", ""), h.Div(openingStyle.Sheet(), recordAnswer(o.Answer), recordAttention(o.Attention), recordActions(ctx, o))}
 	for _, section := range o.Sections {
 		items = append(items, recordSection(ctx, section))
 	}

@@ -75,20 +75,23 @@ func (p *pace) parts(t *rx.Track) []PicturePart {
 	return out
 }
 
+// paceMost is the largest share of a limit that is drawn.
+const paceMost = 2.75
+
 // full is the share of the limit at the end of the track. There is always some room beyond the
-// limit, and more for a large overrun, in few steps so that the limit rarely moves. What goes over
-// by more than half runs off the paper.
+// limit, and more for a large overrun, in few steps so that the limit rarely moves. A bar that is
+// longer than the last of them is torn off at the end.
 func (p *pace) full(t *rx.Track) float64 {
 	most := 1.0
 	for _, b := range p.bars(t) {
 		most = max(most, b.share())
 	}
-	for _, room := range []float64{1.12, 1.25} {
+	for _, room := range []float64{1.12, 1.25, 1.5, 2} {
 		if most <= room {
 			return room
 		}
 	}
-	return 1.5
+	return paceMost
 }
 
 var (
@@ -120,12 +123,13 @@ var (
 			css.Container("(min-width: 44rem)", css.Decls("grid-column: auto; order: 2; height: var(--pace-lane, 3.25rem)")))
 	}}
 	paceTrack = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline-start: 0; width: var(--limit); background: var(--fw-surface-alt); overflow: visible"),
+		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline-start: 0; width: var(--limit); background: "+emptyTrack+"; overflow: visible"),
 			css.Container("(min-width: 44rem)", css.Decls("inset-block: var(--pace-gap, 0.875rem)")))
 	}}
 	paceFill = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline: 0; transform-origin: 0 50%; scale: var(--share) 1; background: var(--fw-chart-1)"),
 			css.AttrSel(`[data-tone="watch"]`, css.Decls("background: var(--fw-chart-3)")), css.AttrSel(`[data-over="true"]`, css.Decls("background: var(--fw-signal); scale: var(--all) 1")),
+			css.AttrSel(`[data-torn="true"]`, css.Decls("clip-path: polygon(0 0, 100% 0, calc(100% - 0.5rem) 16%, 100% 33%, calc(100% - 0.5rem) 50%, 100% 67%, calc(100% - 0.5rem) 84%, 100% 100%, 0 100%)")),
 			css.Container("(min-width: 44rem)", css.Decls("inset-block: var(--pace-gap, 0.875rem)")),
 			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("scale var(--fw-duration-long) var(--fw-ease-out)")))
 	}}
@@ -201,6 +205,7 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 			}
 		}))...)
 	}
+	torn := h.BindAttr("data-torn", func(t *rx.Track) string { return boolText(item.Get(t).share() > paceMost) })
 	// Up to the limit it is ink like the others. Only what goes over it is red.
 	within := func(b PaceBar) float64 { return min(b.share(), 1) }
 	items := []h.Item{paceRow.Sheet(),
@@ -210,7 +215,7 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 		h.Span(paceLane.Sheet(), h.Aria("hidden", "true"), h.Data("lane", ""),
 			css.BindProp("--limit", place(func(PaceBar) float64 { return 1 })), css.BindProp("--share", place(within)), css.BindProp("--all", place(PaceBar.share)),
 			css.BindProp("--today", place(func(b PaceBar) float64 { return float64(b.Elapsed) / 100 })),
-			h.Span(paceTrack.Sheet()), fills(PaceBar.share, h.Data("over", "true")), fills(within, tone), h.Span(paceLimit.Sheet()),
+			h.Span(paceTrack.Sheet()), fills(PaceBar.share, h.Data("over", "true"), torn), fills(within, tone), h.Span(paceLimit.Sheet()),
 			h.If(func(t *rx.Track) bool { e := item.Get(t).Elapsed; return e > 0 && e < 100 }, func(context.Context) h.Node { return h.Span(paceToday.Sheet()) })),
 		h.BindAttr("data-whole", func(t *rx.Track) string { return boolText(item.Get(t).Whole) })}
 	if s.choose == nil || item.Peek().Whole {

@@ -67,3 +67,31 @@ func TestRecord(t *testing.T) {
 		t.Error("the record did not close")
 	}
 }
+
+// A form begins in its first field. A record with a form at its end begins where it is read.
+func TestDrawerStartsInTheFieldOfAFormOnly(t *testing.T) {
+	name := func(context.Context) h.Node { return h.Input(h.ID("name"), h.Aria("label", "Name")) }
+	for what, c := range map[string]struct {
+		body   func(context.Context) h.Node
+		inside bool
+	}{
+		"a form": {name, true},
+		"a record": {func(ctx context.Context) h.Node {
+			return design.Record(ctx, design.RecordOpts{Sections: []design.Section{{Title: kit.Lit("Give it to a goal"), Body: name}}})
+		}, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+				return design.Drawer(ctx, design.DrawerOpts{
+					Key: rx.Const("one"), Close: func() {}, Title: func(string) kit.Text { return kit.Lit("November") },
+					Body: func(ctx context.Context, _ string, _ func()) h.Node { return c.body(ctx) },
+				})
+			})
+			s.WaitFor("the focus", func() bool { return s.FocusedID() != "" })
+			s.Flush()
+			if got := s.FocusedID() == "name"; got != c.inside {
+				t.Errorf("the focus is on %q", s.FocusedID())
+			}
+		})
+	}
+}
