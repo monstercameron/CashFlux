@@ -43,20 +43,20 @@ func drawRow(ctx context.Context, item rx.Read[Row]) h.Node {
 		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item)))
 	}
 	if len(row.Menu) > 0 {
-		parts = append(parts, h.Div(rowMenuStyle.Sheet(), h.Data(controlKey, "menu"), rowMenu(ctx, item)))
+		parts = append(parts, h.Div(rowMenuStyle.Sheet(), h.Data(controlKey, menuControl), rowMenu(ctx, item)))
 	}
 	return h.Fragment(parts...)
 }
 
-// controlKey marks the controls of a row, so that the focus can move to the same one of another row.
-const controlKey = "control"
+// menuControl is on the element around the menu's button, which also holds the popup.
+const menuControl = "menu"
 
 func rowTitle(ctx context.Context, item rx.Read[Row], id string) h.Node {
 	title := []h.Item{titleLink.Sheet(), h.ID(id), rowText(item, func(r Row) string { return r.Title })}
 	if item.Peek().Href == "" {
 		return h.Span(title...)
 	}
-	return link(ctx, func(t *rx.Track) string { return item.Get(t).Href }, append(title, h.Data(controlKey, "title"))...)
+	return link(ctx, func(t *rx.Track) string { return item.Get(t).Href }, append(title, h.Data(controlKey, "title"), h.Data(walkKey, id))...)
 }
 
 // rowDetails are the quieter lines under the title.
@@ -208,9 +208,13 @@ func shapeOf(r Row) string {
 	missing := r.Total != nil && len(r.Total.Missing) > 0
 	shape := fmt.Sprint(r.Href != "", r.Tick != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil)
 	for _, a := range r.Actions {
-		shape += fmt.Sprintf(" %s %s %d %t %t", a.ID, a.Href, a.Variant, a.Disabled != nil, a.Busy != nil)
+		shape += " " + actionShape(a)
 	}
 	return shape + entriesShape(r.Menu)
+}
+
+func actionShape(a widgets.Action) string {
+	return fmt.Sprintf("%s %s %d %t %t", a.ID, a.Href, a.Variant, a.Disabled != nil, a.Busy != nil)
 }
 
 func entriesShape(entries []widgets.MenuEntry) string {

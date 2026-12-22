@@ -69,12 +69,17 @@ type RowsOpts struct {
 	// Total is the sum of the list, beside its title.
 	Total rx.Getter[*kernel.Total]
 	Rows  rx.Getter[[]Row]
+	// Groups are used instead of Rows when the list has parts. OnFold lets people fold them; the
+	// page keeps which ones are. Nil: groups do not fold.
+	Groups rx.Getter[[]Group]
+	OnFold func(groupID string, folded bool)
 	// Plain leaves out the panel around the list, for one inside a tile or a drawer.
 	Plain bool
 }
 
 // Rows is a list of records: the evidence of a register page. When a record changes only the
-// changed texts are redrawn, so the keyboard focus stays where it is.
+// changed texts are redrawn, so the keyboard focus stays where it is. The arrow keys walk from title
+// to title, and when a row goes away its neighbour takes the focus.
 func Rows(ctx context.Context, o RowsOpts) h.Node {
 	id := a11y.UseID(ctx, "rows")
 	if o.Plain {
@@ -96,8 +101,35 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	if !o.Title.Zero() {
 		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
 	}
-	grid = append(grid, h.Ul(rowsStyle.Sheet(), o.Label.Attr(ctx, "aria-label"), rowItems(o.Rows)))
-	return h.Div(listStyle.Sheet(), plain, h.Div(grid...))
+	if o.Groups != nil {
+		grid = append(grid, groupItems(o))
+	} else {
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), o.Label.Attr(ctx, "aria-label"), rowItems(o.Rows)))
+	}
+	return h.Div(listStyle.Sheet(), plain, keepFocus(ctx, places(o)), h.Div(grid...))
+}
+
+// places are the rows and headings a list shows, from top to bottom.
+func places(o RowsOpts) rx.Getter[[]place] {
+	return func(t *rx.Track) []place {
+		var out []place
+		add := func(group string, rows []Row) {
+			for _, row := range rows {
+				out = append(out, place{group: group, row: row.ID})
+			}
+		}
+		if o.Groups == nil {
+			add("", o.Rows(t))
+			return out
+		}
+		for _, group := range o.Groups(t) {
+			out = append(out, place{group: group.ID})
+			if !folded(o, group) {
+				add(group.ID, group.Rows)
+			}
+		}
+		return out
+	}
 }
 
 // listHead is the title of a list with its sum. It is drawn here and not by the panel, which has no

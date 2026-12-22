@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"slices"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+)
+
+// Marks on a list's elements. A row has data-row and a group data-group, both with their id. A
+// control has data-control with its name, so that the focus can move to the same one of another
+// row. What the arrow keys visit has data-walk with an id of its own.
+const (
+	controlKey = "control"
+	walkKey    = "walk"
+	// headControl is the control of a group's heading.
+	headControl = "heading"
+)
+
+// place is where a control is. The heading of a group has no row.
+type place struct{ group, row, control string }
+
+func (p place) sameRow(q place) bool { return p.group == q.group && p.row == q.row }
+
+// focusKeeper keeps the keyboard focus in a list whose rows come, go and move. The browser drops
+// the focus when the element that has it leaves the page, or only changes its position.
+type focusKeeper struct {
+	list *h.ElRef
+	held *place // nil while the focus is elsewhere
+	el   *h.ElRef
+}
+
+// keepFocus returns what a list's element needs. rows are the places of its rows and headings from
+// top to bottom; a folded group has only its heading.
+func keepFocus(ctx context.Context, rows rx.Getter[[]place]) h.Item {
+	k := &focusKeeper{list: &h.ElRef{}}
+	var before []place
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := rows(t)
+		if held := k.held; held != nil {
+			moved := indexOf(before, *held) != indexOf(now, *held)
+			candidates := successors(before, now, *held)
+			rx.AfterCommit(ctx, func() { k.restore(candidates, moved) })
+		}
+		before = now
+	})
+	return h.Group(h.Ref(k.list),
+		h.Delegate("focusin", "[data-"+controlKey+"]", func(e h.Event) {
+			k.hold(placeOf(e.MatchedEl()), e.MatchedEl())
+		}),
+		h.Delegate("focusout", "[data-"+controlKey+"]", func(h.Event) { k.held = nil }),
+		h.Delegate("keydown", "[data-"+walkKey+"]", k.walk))
+}
+
+func (k *focusKeeper) hold(at place, el *h.ElRef) { k.held, k.el = &at, el }
+
+func placeOf(el *h.ElRef) place {
+	return place{el.Closest("[data-group]").Data("group"), el.Closest("[data-row]").Data("row"), el.Data(controlKey)}
+}
+
+func indexOf(rows []place, p place) int {
+	return slices.IndexFunc(rows, func(q place) bool { return q.sameRow(p) })
+}
+
+// successors are the places that may take the focus over from held, best first: the same row, the
+// next ones of its group, the ones before, the group's heading, then whatever is left.
+func successors(before, now []place, held place) []place {
+	out := []place{held}
+	at := indexOf(before, held)
+	if held.row != "" && at >= 0 {
+		after, earlier := slices.Clone(before[at+1:]), slices.Clone(before[:at])
+		slices.Reverse(earlier)
+		for _, p := range slices.Concat(after, earlier) {
+			if p.group == held.group && p.row != "" {
+				out = append(out, place{p.group, p.row, held.control})
+			}
+		}
+	}
+	out = append(out, place{group: held.group, control: headControl})
+	for _, p := range now {
+		out = append(out, place{p.group, p.row, held.control})
+	}
+	return slices.DeleteFunc(out, func(p place) bool { return indexOf(now, p) < 0 })
+}
+
+// restore gives the focus back when a change took it.
+func (k *focusKeeper) restore(candidates []place, moved bool) {
+	if k.el.IsConnected() && !moved {
+		return
+	}
+	for _, p := range candidates {
+		if el := k.find(p); el != nil {
+			el.Focus()
+			k.hold(p, el)
+			return
+		}
+	}
+}
+
+// find returns the control at a place, or the first one of its row when it lacks that one.
+func (k *focusKeeper) find(p place) *h.ElRef {
+	var first *h.ElRef
+	for _, el := range k.list.FindAll("[data-" + controlKey + "]") {
+		at := placeOf(el)
+		if !at.sameRow(p) {
+			continue
+		}
+		if at.control == p.control {
+			return focusable(el)
+		}
+		if first == nil {
+			first = focusable(el)
+		}
+	}
+	return first
+}
+
+// focusable is the button of a menu, whose mark is on the element around the button and the popup.
+func focusable(el *h.ElRef) *h.ElRef {
+	if el.Data(controlKey) == menuControl {
+		return el.Find("button")
+	}
+	return el
+}
+
+// walk moves the focus with the arrow keys, Home and End.
+func (k *focusKeeper) walk(e h.Event) {
+	if e.CtrlKey() || e.MetaKey() || e.AltKey() || e.ShiftKey() {
+		return
+	}
+	stops := k.list.FindAll("[data-" + walkKey + "]")
+	at := slices.IndexFunc(stops, func(el *h.ElRef) bool { return el.Data(walkKey) == e.MatchedEl().Data(walkKey) })
+	to, ok := map[string]int{"ArrowDown": at + 1, "ArrowUp": at - 1, "Home": 0, "End": len(stops) - 1}[e.Key()]
+	if !ok {
+		return
+	}
+	e.PreventDefault() // the page would scroll as well
+	if to >= 0 && to < len(stops) {
+		stops[to].Focus()
+	}
+}

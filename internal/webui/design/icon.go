@@ -23,6 +23,8 @@ const (
 	IconMore         Icon = "M4 7h16M4 12h16M4 17h16"
 	IconBell         Icon = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"
 
+	// IconChevron points at what is folded. It is turned when that opens.
+	IconChevron Icon = "m9 5 7 7-7 7"
 	// IconDots opens the menu of one record.
 	IconDots Icon = "M6 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0M20 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"
 )

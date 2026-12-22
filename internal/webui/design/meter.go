@@ -31,7 +31,7 @@ var (
 		return css.Style(css.Decls("position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--c-value); border-radius: inherit; background: var(--fw-border-strong)"),
 			css.AttrSel(`[data-tone="good"]`, css.Decls("background: var(--fw-emerald)")),
 			css.AttrSel(`[data-tone="watch"]`, css.Decls("background: var(--fw-amber)")),
-			css.AttrSel(`[data-tone="bad"]`, css.Decls("background: var(--fw-signal, var(--fw-red))")))
+			css.AttrSel(`[data-tone="bad"]`, css.Decls("background: var(--fw-signal)")))
 	}}
 	meterMarker = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: calc(-1 * var(--fw-space-2xs)); inset-inline-start: var(--c-marker); width: var(--fw-border-width-strong); background: var(--fw-fg)"))

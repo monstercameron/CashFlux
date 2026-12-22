@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// groupedList is a list the test changes, with folding that works.
+type groupedList struct {
+	*webuitest.Screen
+	groups *rx.Signal[[]design.Group]
+}
+
+func drawGroups(t *testing.T, groups ...design.Group) *groupedList {
+	t.Helper()
+	l := &groupedList{groups: rx.NewEqual(groups, func(_, _ []design.Group) bool { return false })}
+	l.Screen = draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("To-do"), Groups: l.groups.Get, OnFold: func(id string, folded bool) {
+			l.change(id, func(g *design.Group) { g.Folded = folded })
+		}})
+	})
+	return l
+}
+
+func (l *groupedList) change(id string, edit func(*design.Group)) {
+	groups := append([]design.Group(nil), l.groups.Peek()...)
+	for i := range groups {
+		if groups[i].ID == id {
+			edit(&groups[i])
+		}
+	}
+	l.groups.Set(groups)
+	l.Flush()
+}
+
+// focused is the text or the name of the element with the focus.
+func focused(s *webuitest.Screen) string {
+	id := s.FocusedID()
+	if id == "" {
+		return ""
+	}
+	el := s.QueryAll("#" + id)[0]
+	if name, ok := el.Attr("aria-label"); ok {
+		return name
+	}
+	return el.Text()
+}
+
+func tasks(titles ...string) []design.Row {
+	rows := make([]design.Row, len(titles))
+	for i, title := range titles {
+		rows[i] = design.Row{ID: title, Title: title, Href: "?open=" + title, Tick: &design.Tick{Label: "Mark " + title + " as done"},
+			Menu: []widgets.MenuEntry{{ID: "edit", Label: kit.Lit("Edit")}}}
+	}
+	return rows
+}
+
+func TestGroupHeading(t *testing.T) {
+	pressed := false
+	l := drawGroups(t, design.Group{ID: "cash", Title: "Cash", Note: "Two currencies", Count: 2, Rows: tasks("Checking"),
+		Total:  &kernel.Total{Amount: money.New(1292918, "USD"), Missing: []string{"CHF"}},
+		Action: &widgets.Action{ID: "all", Label: kit.Lit("Move all"), OnClick: func() { pressed = true }}})
+	for _, want := range []string{"Cash 2", "Two currencies", "$12,929.18", "Without CHF, which has no exchange rate"} {
+		if !strings.Contains(l.Text(), want) {
+			t.Errorf("%q is missing from %q", want, l.Text())
+		}
+	}
+	l.Press("button", "Move all")
+	if !pressed {
+		t.Error("the action does nothing")
+	}
+	l.change("cash", func(g *design.Group) { g.Count, g.Total, g.Action, g.Note = 0, nil, nil, "" })
+	if text := l.Text(); !strings.HasPrefix(text, "CashChecking") {
+		t.Errorf("parts that are gone are still there: %q", text)
+	}
+}
+
+func TestGroupsFold(t *testing.T) {
+	l := drawGroups(t, design.Group{ID: "late", Title: "Late", Rows: tasks("Rent")}, design.Group{ID: "done", Title: "Done", Folded: true, Rows: tasks("Filters")})
+	if strings.Contains(l.Text(), "Filters") {
+		t.Error("a folded group shows its rows")
+	}
+	l.Press("button", "Done")
+	l.Find("link", "Filters")
+	head := l.Find("button", "Done")
+	if open, _ := head.Attr("aria-expanded"); open != "true" {
+		t.Error("the heading does not say that it is open")
+	}
+	l.User.Press(head, "ArrowLeft")
+	if strings.Contains(l.Text(), "Filters") {
+		t.Error("the left arrow does not fold")
+	}
+	l.User.Press(head, "ArrowRight")
+	l.Find("link", "Filters")
+}
+
+func TestArrowKeysWalkThroughTheList(t *testing.T) {
+	l := drawGroups(t, design.Group{ID: "late", Title: "Late", Rows: tasks("Rent", "Insurance")}, design.Group{ID: "done", Title: "Done", Folded: true, Rows: tasks("Filters")})
+	at := l.Find("link", "Rent")
+	l.User.Click(at)
+	for _, step := range []struct{ key, want string }{
+		{"ArrowDown", "Insurance"}, {"ArrowDown", "Done"}, {"ArrowDown", "Done"}, {"Home", "Late"}, {"ArrowUp", "Late"}, {"End", "Done"}, {"ArrowUp", "Insurance"},
+	} {
+		at.DispatchEventData("keydown", testkit.EventData{Key: step.key})
+		l.Flush()
+		if got := focused(l.Screen); got != step.want {
+			t.Fatalf("%s goes to %q, want %q", step.key, got, step.want)
+		}
+		at = l.QueryAll("#" + l.FocusedID())[0]
+	}
+}
+
+func TestFocusAfterARowGoesAway(t *testing.T) {
+	l := drawGroups(t, design.Group{ID: "late", Title: "Late", Rows: tasks("Rent", "Insurance", "Filters")})
+	take := func(label string) { l.User.Click(l.Find("checkbox", label)) }
+	rows := func(want string, titles ...string) {
+		t.Helper()
+		l.change("late", func(g *design.Group) { g.Rows = tasks(titles...) })
+		if got := focused(l.Screen); got != want {
+			t.Errorf("the focus is on %q, want %q", got, want)
+		}
+	}
+	take("Mark Insurance as done")
+	rows("Mark Filters as done", "Rent", "Filters")
+	take("Mark Filters as done")
+	rows("Mark Rent as done", "Rent")
+	take("Mark Rent as done")
+	rows("Late")
+}
+
+// Moving a row up or down puts the browser's focus nowhere, so the list gives it back.
+func TestFocusFollowsARowThatMoves(t *testing.T) {
+	l := drawGroups(t, design.Group{ID: "late", Title: "Late", Rows: tasks("Rent", "Insurance")})
+	l.Press("button", "More for Insurance")
+	l.Press("menuitem", "Edit")
+	l.change("late", func(g *design.Group) { g.Rows = tasks("Insurance", "Rent") })
+	if got := focused(l.Screen); got != "More for Insurance" {
+		t.Errorf("the focus is on %q", got)
+	}
+}

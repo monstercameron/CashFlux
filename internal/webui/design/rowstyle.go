@@ -106,7 +106,7 @@ func toneRules() []css.Rule {
 	return []css.Rule{
 		css.AttrSel(`[data-tone="good"]`, css.Decls("color: var(--fw-emerald)")),
 		css.AttrSel(`[data-tone="watch"]`, css.Decls("color: var(--fw-amber)")),
-		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-signal, var(--fw-red))")),
+		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-signal)")),
 	}
 }
 

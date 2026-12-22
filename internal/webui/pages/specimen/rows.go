@@ -4,6 +4,7 @@ package specimen
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -17,11 +18,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// rowParts are all lists and boards. They have one line in page.go.
 func rowParts() []part {
-	return []part{
+	return slices.Concat([]part{
 		{"rows", "Rows: amounts, facts, ticks, meters", rowsView},
 		{"rows-plain", "Rows without a panel", plainRowsView},
-	}
+	}, groupParts())
 }
 
 // show puts parts below each other on a page.
@@ -90,6 +92,6 @@ func budgetRows() []design.Row {
 
 // todoList is a list whose ticks work.
 func todoList(ctx context.Context) h.Node {
-	done := rx.NewEqual([]string{"filters"}, func(a, b []string) bool { return len(a) == len(b) })
+	done := rx.NewEqual([]string{"filters"}, same)
 	return design.Rows(ctx, design.RowsOpts{Title: kit.Lit("To-do"), Label: kit.Lit("To-do"), Rows: func(t *rx.Track) []design.Row { return todoRows(done, t) }})
 }

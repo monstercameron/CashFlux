@@ -24,13 +24,7 @@ func todoRows(done *rx.Signal[[]string], t *rx.Track) []design.Row {
 		id := rows[i].ID
 		ticked := slices.Contains(done.Get(t), id)
 		rows[i].Href = "?open=" + id
-		rows[i].Tick = &design.Tick{Done: ticked, Label: "Mark " + rows[i].Title + " as done", Set: func(want bool) {
-			ids := slices.DeleteFunc(slices.Clone(done.Peek()), func(s string) bool { return s == id })
-			if want {
-				ids = append(ids, id)
-			}
-			done.Set(ids)
-		}}
+		rows[i].Tick = &design.Tick{Done: ticked, Label: "Mark " + rows[i].Title + " as done", Set: func(want bool) { done.Set(without(done.Peek(), id, want)) }}
 		rows[i].Menu = []widgets.MenuEntry{
 			{Label: kit.Lit("Move to"), Heading: true}, entry("today", "Today"), entry("tomorrow", "Tomorrow"),
 			{Separator: true}, entry("edit", "Edit"), {ID: "delete", Label: kit.Lit("Delete"), Tone: widgets.ToneDanger},
