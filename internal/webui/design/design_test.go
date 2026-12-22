@@ -89,6 +89,22 @@ func TestSentence(t *testing.T) {
 	}
 }
 
+// A link stands inside its sentence, and the sentence as plain text has its word.
+func TestSentenceWithALink(t *testing.T) {
+	sentence := design.Say("t.over", design.Link("name", "Food", "/budgets?open=food"))
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return h.Div(h.P(sentence.Nodes(ctx)), h.P(h.T(sentence.String(ctx))))
+	})
+	if s.Text() != "Food is over.Food is over." {
+		t.Errorf("got %q", s.Text())
+	}
+	if links := s.QueryAll("a"); len(links) != 1 || links[0].Text() != "Food" {
+		t.Fatalf("%d links", len(links))
+	} else if href, _ := links[0].Attr("href"); href != "/budgets?open=food" {
+		t.Errorf("it leads to %q", href)
+	}
+}
+
 func TestPageOpening(t *testing.T) {
 	moved := false
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {

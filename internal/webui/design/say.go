@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
@@ -31,6 +32,7 @@ type Part struct {
 	Text   string
 	Strong bool
 	Tone   Tone
+	Href   string // where the part leads, or nothing
 }
 
 // Figure is the value a sentence is about, set in bold.
@@ -40,6 +42,10 @@ func Figure(name, text string, tone Tone) Part {
 
 // Word is an ordinary value inside a sentence, such as a name or a day.
 func Word(name, text string) Part { return Part{Name: name, Text: text} }
+
+// Link is a part that leads somewhere, such as "Goals" in "Choose its account on {place}.". href is as in
+// a Row.
+func Link(name, text, href string) Part { return Part{Name: name, Text: text, Href: href} }
 
 // Sentence is a message from the catalogue with values in it. Translators see one whole
 // sentence, "You can spend {amount} until {day}.", and may reorder the values.
@@ -97,14 +103,22 @@ var strongStyle = ds.Lazy{Build: func() css.Sheet {
 		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-signal)")))
 }}
 
-// Nodes returns the sentence with its figures set in bold.
-func (s Sentence) Nodes(ctx context.Context) h.Item { return s.nodes(ctx, Part.node) }
+// wordLink is a link among words. It breaks like them, and a finger can miss it by a little.
+var wordLink = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("border-radius: var(--fw-radius-sm); color: var(--fw-blue); text-decoration: underline; text-underline-offset: var(--fw-size-underline-offset)"),
+		css.Media(ds.Coarse, css.Decls("padding-block: 0.6em")), ds.FocusRing)
+}}
+
+// Nodes returns the sentence with its figures set in bold and its links.
+func (s Sentence) Nodes(ctx context.Context) h.Item {
+	return s.nodes(ctx, func(p Part) h.Node { return p.node(ctx) })
+}
 
 // counting is Nodes for the answer of a page: its figures count to their value.
 func (s Sentence) counting(ctx context.Context) h.Item {
 	return s.nodes(ctx, func(p Part) h.Node {
 		if !p.Strong || !counts(p.Text) {
-			return p.node()
+			return p.node(ctx)
 		}
 		return h.Strong(strongStyle.Sheet(), h.Attr("data-tone", string(p.Tone)), rolling(ctx, "answer "+p.Name, p.Text))
 	})
@@ -130,7 +144,10 @@ func (s Sentence) nodes(ctx context.Context, draw func(Part) h.Node) h.Item {
 	return h.Group(out...)
 }
 
-func (p Part) node() h.Node {
+func (p Part) node(ctx context.Context) h.Node {
+	if p.Href != "" {
+		return link(ctx, rx.Const(p.Href), wordLink.Sheet(), h.T(p.Text))
+	}
 	if !p.Strong {
 		return h.T(p.Text)
 	}
