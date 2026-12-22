@@ -18,8 +18,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
-
 	copytext "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -90,7 +88,7 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 	mux := router.New()
 	mux.Layout(func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
 		return h.Div(h.If(started.Get, func(ctx context.Context) h.Node {
-			return h.Div(outlet, design.Use(ctx).Toasts.Node(ctx))
+			return h.Div(outlet, design.Messages(ctx))
 		}), h.Div(h.ID("modal-root")))
 	}, func(mux *router.Mux) { mux.Handle(path, page) })
 	words := copytext.DefaultBundle()
@@ -99,7 +97,7 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy)}),
 		app.WithSetup(func(ctx context.Context) context.Context {
 			return design.Provide(ctx, &design.Runtime{
-				Kernel: a.Kernel, Commits: a.commits.Version(), Toasts: widgets.NewToaster(ctx, widgets.ToasterOpts{}),
+				Kernel: a.Kernel, Commits: a.commits.Version(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate) },
 			})

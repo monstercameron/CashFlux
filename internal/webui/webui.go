@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -66,7 +65,6 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 			return design.Provide(shell.WithMotion(ctx), &design.Runtime{
 				Kernel:  host.Kernel,
 				Commits: commits.Version(),
-				Toasts:  widgets.NewToaster(ctx, widgets.ToasterOpts{}),
 				Problem: func(err error) string { return kernelcopy.Problem(err, o.Translate) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, o.Translate) },
 			})

@@ -63,7 +63,7 @@ func dockRules() []css.GlobalRule {
 		// conversation only (monstercameron/GoWebFrameWerks#242). So the dock rests at the end of the page while
 		// somebody types.
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, `:root:has(`+typing+`) `+pinned, css.Decls("position: relative; inset-block-end: auto")),
-		css.Global(css.LayerBase, `body:has(`+pinned+`)`, css.Decls("--fw-inset-toast: 4.5rem")),
+		css.Global(css.LayerBase, `body:has(`+pinned+`)`, css.Decls("--fw-inset-toast: var(--dock-room, 4.5rem)")),
 	}
 }
 
@@ -96,6 +96,13 @@ func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.S
 			return pinned(t) && dockShare*(words.Get(t)+button.Get(t)+4*ds.Pixels("--fw-space-sm")) > screen(t).Height
 		}
 		rx.OnCleanup(ctx, func() { height.Set(0) })
+		// The room for messages above the dock counts only while there is one, so its last height may stay.
+		room := Use(ctx).dock
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if now := height.Get(t); now > 0 {
+				room.Set(now)
+			}
+		})
 		return h.Div(dockStyle.Sheet(), onScreen(), h.Data("dock", ""), h.BindAttr("data-pinned", said(pinned)), heightOf(height),
 			h.Div(dockWords.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(words), o.words()),
 			h.Div(dockButton.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(button), mainButton(ctx, o.Main)))

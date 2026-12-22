@@ -3,7 +3,8 @@
 // Opens every page of the menu on a phone, 360 pixels wide. It lists the buttons, folds and fields that
 // a finger can miss, because it reaches less than 44 pixels of them. Then it makes the text twice as
 // large and lists the words that break in their middle, those that are cut off, and what is wider than
-// the window. It saves nothing.
+// the window. Last it opens a drawer and a question while a message with Undo is there, and lists the
+// buttons that the message covers. It saves nothing.
 //
 //	scripts/port-look.sh tip --script targets.mjs                          on GitHub
 //	node tools/webpreview/pages/targets.mjs <url> [folder for pictures]    on a preview that runs
@@ -103,6 +104,106 @@ for (const address of pages) {
     return large(page);
   });
   if (dir) await page.screenshot({ path: join(dir, `${address.replace(/[^a-z0-9]+/gi, "") || "home"}-200.png`), fullPage: true }).catch(() => {});
+}
+
+// covered lists the buttons of what lies on top that a message covers, each scrolled to where it can be
+// pressed. Undo itself has to be in the window, with nothing over it.
+const covered = (page, top) => page.evaluate(async (top) => {
+  const found = [], open = [...document.querySelectorAll(top)].filter((e) => e.checkVisibility()).at(-1);
+  const message = document.querySelector("[data-toast-width] [data-tone]");
+  if (!open || !message) return [open ? "there is no message" : `there is no ${top}`];
+  const pressed = (e) => {
+    const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return !!hit && (e.contains(hit) || hit.contains(e));
+  };
+  for (const e of open.querySelectorAll("button, a[href], input")) {
+    e.scrollIntoView({ block: "end" });
+    await new Promise((done) => requestAnimationFrame(done));
+    const r = e.getBoundingClientRect(), m = message.getBoundingClientRect();
+    const over = r.left < m.right && m.left < r.right && r.top < m.bottom - 1 && m.top < r.bottom - 1;
+    if (over || !pressed(e)) found.push(`"${(e.getAttribute("aria-label") || e.innerText || e.labels?.[0]?.innerText || e.id).trim()}" is covered`);
+  }
+  for (const e of message.querySelectorAll("button")) if (!pressed(e)) found.push(`"${e.innerText.trim() || e.getAttribute("aria-label")}" of the message cannot be pressed`);
+  return found;
+}, top);
+
+for (const size of ["100%", "200%"]) {
+  const large = async () => { await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, size); await page.waitForTimeout(800); };
+  const list = async (what, does) => {
+    const wrong = await does().catch((e) => [String(e).split("\n")[0]]);
+    failed += wrong.length;
+    console.log(wrong.length ? "FAIL" : "ok  ", "a message over", what, "with text at", size);
+    for (const each of wrong) console.log("      ", each);
+    if (dir) await page.screenshot({ path: join(dir, `message-${what.replace(/ /g, "-")}-${size.slice(0, -1)}.png`) }).catch(() => {});
+  };
+  await list("a drawer", async () => {
+    await visit(page, "/specimen?view=message");
+    await large();
+    await page.locator("#say").tap();
+    await page.locator("#open").tap();
+    await page.waitForTimeout(800);
+    return covered(page, '[role="dialog"][data-side]');
+  });
+  await list("a question", async () => {
+    await page.locator("#record-delete").tap();
+    await page.waitForTimeout(800);
+    return covered(page, '[role="alertdialog"]');
+  });
+  await list("a dock", async () => {
+    await visit(page, "/specimen?view=dock");
+    await large();
+    await page.locator("[data-dock] button").tap();
+    await page.waitForTimeout(800);
+    return covered(page, "[data-dock]");
+  });
+}
+
+// The keyboard reaches Undo after the last button of an open drawer, its time stands still meanwhile, and
+// Escape still closes the drawer.
+for (const width of [360, 1280]) {
+  const keys = await browser.newPage({ viewport: { width, height: 740 }, reducedMotion: "reduce" });
+  const wrong = [], where = () => keys.evaluate(() => {
+    const e = document.activeElement;
+    return { id: e.id, says: e.innerText?.trim(), in: e.closest("[data-toast-width]") ? "message" : e.closest('[role="dialog"]') ? "drawer" : "page" };
+  });
+  const expect = async (what, is) => { const at = await where(); if (!is(at)) wrong.push(`${what}: the focus is on ${JSON.stringify(at)}`); };
+  const message = () => keys.locator("[data-toast-width] [data-tone]").count();
+  try {
+    await visit(keys, "/specimen?view=message");
+    await keys.locator("#say-short").click();
+    await keys.locator("#open").click();
+    await keys.mouse.move(1, 1);
+    await keys.waitForTimeout(500);
+    await expect("a message takes the focus of the drawer away", (at) => at.in === "drawer");
+    await keys.locator("#record-close").focus();
+    await keys.keyboard.press("Tab");
+    await expect("Tab after the last button", (at) => at.in === "message" && at.says === "Undo");
+    await keys.waitForTimeout(9000);
+    if (!(await message())) wrong.push("the message went away with the focus on it");
+    await keys.keyboard.press("Tab");
+    await keys.keyboard.press("Tab");
+    await expect("Tab after the message", (at) => at.in === "drawer" && at.id !== "record-close");
+    await keys.keyboard.press("Shift+Tab");
+    await keys.keyboard.press("Shift+Tab");
+    await expect("back from the first button", (at) => at.in === "message" && at.says === "Undo");
+    await keys.keyboard.press("Shift+Tab");
+    await expect("back from the message", (at) => at.id === "record-close");
+    await keys.keyboard.press("Tab");
+    await keys.keyboard.press("Enter");
+    await keys.waitForTimeout(700);
+    if (await message()) wrong.push("Undo did not take the message away");
+    await expect("after Undo", (at) => at.id === "record-close");
+    await keys.locator("#record-save").click();
+    await keys.locator("#record-close").focus();
+    await keys.keyboard.press("Tab");
+    await keys.keyboard.press("Escape");
+    await keys.waitForTimeout(700);
+    if (await keys.locator('[role="dialog"][data-side]').count()) wrong.push("Escape on the message leaves the drawer open");
+  } catch (e) { wrong.push(String(e).split("\n")[0]); }
+  failed += wrong.length;
+  console.log(wrong.length ? "FAIL" : "ok  ", "Undo with the keyboard, over a drawer at", width);
+  for (const each of wrong) console.log("      ", each);
+  await keys.close();
 }
 await browser.close();
 process.exit(failed ? 1 : 0);

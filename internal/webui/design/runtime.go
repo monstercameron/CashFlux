@@ -7,8 +7,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
-
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -18,7 +16,8 @@ type Runtime struct {
 	// Commits goes up after every commit, whoever made it. Loaded data is read again when
 	// it does, once the command that made it is through.
 	Commits *rx.Signal[uint64]
-	Toasts  *widgets.Toaster
+	// Toasts shows what came of a command. Provide makes it.
+	Toasts *Toaster
 	// Problem returns the wording for an error from the kernel.
 	Problem func(error) string
 	// Notices returns the wording for what a command set off, such as a task that closed itself.
@@ -26,6 +25,8 @@ type Runtime struct {
 	// app lives as long as the app, so that saving does not stop when a drawer closes.
 	app     context.Context
 	refresh *refresh
+	// dock is how high the inside of the dock is, in pixels.
+	dock *rx.Signal[float64]
 }
 
 var runtimeKey = rx.NewKey[*Runtime]()
@@ -33,6 +34,7 @@ var runtimeKey = rx.NewKey[*Runtime]()
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
 	r.app, r.refresh = ctx, newRefresh(ctx, r.Commits)
+	r.Toasts, r.dock = newToaster(ctx), rx.New(0.0)
 	return withMotions(rx.Provide(ctx, runtimeKey, r))
 }
 

@@ -81,7 +81,7 @@ func Frame(areas Areas) router.LayoutFunc {
 				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: rail,
 			}}),
 			who.drawer(ctx),
-			design.Use(ctx).Toasts.Node(ctx),
+			design.Messages(ctx),
 		))
 	}
 }
