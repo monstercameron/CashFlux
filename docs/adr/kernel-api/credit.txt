@@ -1,6 +1,139 @@
 The exported API of internal/kernel/credit. Written by: go run ./tools/kernelgate -update
 
+const Above
+const High
+const InFavor
+const Less
+const Low
+const More
+const NeedsRate
+const NoLimit
+const NoLimits
+const NoRate
+const Nothing
+const Over
+const OverLimit
+const Same
+const Unbalanced
+const Unknown
+const Unpaid
+const Within
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns how the credit cards in use are used today. Archived cards are left out. Everybody
+// in the household may read it. A MemberID that no member has is kernel.ErrNotFound.
+Page(ctx context.Context, view View) (Page, error)
+}
+type Answer struct {
+CaseCase
+// Percent is what the counted cards owe of their limits together, by the rule of Card.Percent. A
+// card that was paid too much counts as owing nothing. Only in High, Low and Nothing.
+Percentint
+// Owed is what all cards owe, those without a limit included, in the base currency.
+Owedkernel.Total
+// Pay is what brings every counted card down to the target, in the base currency. Only in High.
+Paykernel.Total
+// PayExact is the same in the currency of the card when High is 1, else zero.
+PayExactmoney.Money
+// Above is how many counted cards are above the target, and AboveCard the name of the only one.
+Aboveint
+AboveCardstring
+// NoLimit is how many cards have no limit, and NoLimitCard the name of the only one.
+NoLimitint
+NoLimitCardstring
+// Card is the card whose balance is Unknown.
+Cardstring
+// Missing are the currencies without an exchange rate, sorted. Cards in them are not counted.
+Missing[]string
+}
+type Card struct {
+AccountID, Namestring
+StateState
+// Percent is Owed of Limit, rounded to the nearest whole. A card Above the target never reads the
+// target or less, one Over its limit never 100 or less, and one that owes something never 0. Zero
+// in the states that have no use to tell.
+Percentint
+// Target is the percentage that many lenders like to see, 30. A card at the target is Within.
+Targetint
+// Owed is how far the balance is below zero, and Favor how far above it. One of them is zero.
+Owed, Favormoney.Money
+Limitmoney.Money
+// Excess is what is owed above the limit.
+Excessmoney.Money
+// Pay is the smallest payment after which the card is Within; zero when it is already.
+Paymoney.Money
+// Closes is the next statement day, today included. Zero when it is not known.
+Closestime.Time
+// Missing are the currencies without an exchange rate, for NoRate.
+Missing[]string
+}
+type CardPayments struct {
+AccountID, Namestring
+// HasDay is false for a card without a payment day, which has nothing to judge.
+HasDaybool
+Paid, Judgedint
+// Missed are the due dates without a payment, the latest first.
+Missed[]Missed
+}
+type Case string
+type Concern struct {
+KindConcernKind
+AccountID, Namestring
+Amount, Limit, Paymoney.Money
+Daytime.Time
+}
+type ConcernKind string
+type History struct {
+// Points are the ends of the last twelve months and today, oldest first. They start with the first
+// month in which one of the cards has a balance. Empty when nothing was owed in all that time.
+Points[]Point
+// Change is the amount, never negative, by which today differs from the first point, on Since.
+WayWay
+Changemoney.Money
+Sincetime.Time
+// LeftOut is how many cards are not in it, for want of a limit or an exchange rate.
+LeftOutint
+}
+type Missed struct {
+Due, From, To time.Time
+}
+type Page struct {
+// Today is the household's day. Every balance is the one at the end of it: entries dated later
+// do not count.
+Todaytime.Time
+// CanEdit is false for a member who may not change accounts, CanPay for one who may not add
+// transactions.
+CanEdit, CanPaybool
+// Member is the name of the member of the View, or "" for everybody.
+Memberstring
+AnswerAnswer
+// Concerns are worst first: cards above their limit, the furthest above first, then payments that
+// were not found, the latest due date first.
+Concerns[]Concern
+// Cards are the counted ones first, most used first, then those that are not counted, by name.
+Cards[]Card
+PaymentsPayments
+HistoryHistory
+}
+type Payments struct {
+// Months is how many months the judged due dates cover, twelve at most.
+Monthsint
+// Paid of Judged due dates have a payment, over all cards. Judged is zero when there is no due
+// date to judge.
+Paid, Judgedint
+// Cards are in the order of Page.Cards.
+Cards[]CardPayments
+}
+type Point struct {
+Daytime.Time
+Owed, Targetmoney.Money
+}
+type State string
+type View struct {
+// MemberID is a member, whose own cards count together with the shared ones. Empty is the whole
+// household.
+MemberID string
+}
+type Way string
