@@ -372,6 +372,18 @@ type LaterDay struct {
 	Gain money.Money
 }
 
+// Moved is how cash moves when one bill is paid on Day and all the others when they are due.
+type Moved struct {
+	Day time.Time
+	// Days are the same days as Forecast.Days, and Low is the first of them with the lowest balance.
+	Days []Balance
+	Low  Balance
+	Case Case
+	// Gain is by how much the lowest balance is higher than when the bill is paid on its day, or today
+	// when it is late; negative when it is lower.
+	Gain money.Money
+}
+
 // Review is what the app noticed and somebody should look at.
 type Review struct {
 	// Count is how many entries wait for somebody, without Weak and Dismissed.

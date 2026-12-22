@@ -4,7 +4,8 @@
 //
 // api.go holds the interface and the types of its commands, views.go those of what pages show.
 //
-// page.go lists the items, agenda.go what is due, forecast.go plays it against the cash there is and
+// page.go lists the items, agenda.go what is due, forecast.go plays it against the cash there is,
+// moves.go does that with one payment on another day, and
 // review.go gathers what the app noticed; read.go loads the records for them.
 //
 // forms.go saves items, schedule.go knows which due dates are dealt with, pay.go books payments,
@@ -40,6 +41,10 @@ type API interface {
 	Choices(ctx context.Context) (Choices, error)
 	// Later suggests bills to ask another day for, the one that helps most first.
 	Later(ctx context.Context) ([]LaterDay, error)
+	// Moves plays one open due date of a bill on every day it could be paid, from today to Opening.Until.
+	// Nothing is saved. It is empty for a bill that does not take cash, such as one charged to a card.
+	// A due date that Forecast.Events does not have is refused with ProblemNotDue.
+	Moves(ctx context.Context, billID string, due time.Time) ([]Moved, error)
 	// Export returns what a view shows as CSV with day, name, amount and currency: the days from From
 	// to To, or what is ahead when both are zero.
 	Export(ctx context.Context, view View) ([]byte, error)

@@ -72,6 +72,10 @@ Item(ctx context.Context, id string) (Detail, error)
 Choices(ctx context.Context) (Choices, error)
 // Later suggests bills to ask another day for, the one that helps most first.
 Later(ctx context.Context) ([]LaterDay, error)
+// Moves plays one open due date of a bill on every day it could be paid, from today to Opening.Until.
+// Nothing is saved. It is empty for a bill that does not take cash, such as one charged to a card.
+// A due date that Forecast.Events does not have is refused with ProblemNotDue.
+Moves(ctx context.Context, billID string, due time.Time) ([]Moved, error)
 // Export returns what a view shows as CSV with day, name, amount and currency: the days from From
 // to To, or what is ahead when both are zero.
 Export(ctx context.Context, view View) ([]byte, error)
@@ -332,6 +336,16 @@ type LaterDay struct {
 ItemID, Namestring
 Day, Newtime.Time
 // Gain is by how much the lowest balance would be higher.
+Gainmoney.Money
+}
+type Moved struct {
+Daytime.Time
+// Days are the same days as Forecast.Days, and Low is the first of them with the lowest balance.
+Days[]Balance
+LowBalance
+CaseCase
+// Gain is by how much the lowest balance is higher than when the bill is paid on its day, or today
+// when it is late; negative when it is lower.
 Gainmoney.Money
 }
 type Need struct {

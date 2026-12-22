@@ -48,6 +48,19 @@ func (b Book) Forecast(to time.Time) (Forecast, error) {
 	return out, nil
 }
 
+// Moving plays a forecast again with one of its Events on another day. Nothing else changes.
+func (b Book) Moving(f Forecast, at int, day time.Time) (Forecast, error) {
+	f.Events = slices.Clone(f.Events)
+	f.Events[at].Day = day
+	byDay(f.Events)
+	f.Days = nil
+	if err := f.play(b.Today, b.Rates.Base); err != nil {
+		return f, err
+	}
+	f.Tight = TightnessOf(f.Start.Amount.Amount-f.Overdrawn.Amount.Amount, f.Low.Amount.Amount, b.Keep.Amount)
+	return f, nil
+}
+
 // AccountForecast plays what is known to move one account up to a day against its balance, in the currency of
 // the account and with money owed below zero. Dues that name no account are in no such forecast, and
 // neither is what arrives on a debt when an item pays it. It is false when nothing is known to move
