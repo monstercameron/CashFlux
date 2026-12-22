@@ -59,7 +59,10 @@ func checkTests(bool) (string, []string) {
 	}
 	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
 	// The race detector is not available on Windows for ARM; CI runs it.
-	args := []string{"test", "-count=1", "-shuffle=on", "-coverpkg=" + strings.Join(kernelPackages, ","), "-coverprofile=" + profile}
+	args := []string{"test", "-count=1", "-shuffle=on"}
+	if !web {
+		args = append(args, "-coverpkg="+strings.Join(kernelPackages, ","), "-coverprofile="+profile)
+	}
 	race := "no race detector here"
 	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
 		args, race = append(args, "-race"), "race detector on"
@@ -67,6 +70,9 @@ func checkTests(bool) (string, []string) {
 	out, err := command("", nil, "go", append(args, packages...)...)
 	if err != nil {
 		return "", tail(out, 60)
+	}
+	if web {
+		return fmt.Sprintf("%d packages of the interface, %s", len(packages), race), nil
 	}
 	coverage, err := packageCoverage(profile)
 	if err != nil {

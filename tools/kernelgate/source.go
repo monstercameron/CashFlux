@@ -51,6 +51,9 @@ func (s source) at(pos token.Pos) string {
 // only holds the areas named with -area. Empty means all of them.
 var only []string
 
+// web is set by -web.
+var web bool
+
 // left reports whether -area leaves out a folder, given by its slash-separated path.
 func left(dir string) bool {
 	if len(only) == 0 {
@@ -69,7 +72,11 @@ func left(dir string) bool {
 
 // goPackages lists the packages that are vetted and tested.
 func goPackages() ([]string, error) {
-	files, err := load(kernelDir, webDir, "internal/money", "internal/currency", "internal/stopgap")
+	roots := []string{webDir, "internal/stopgap"}
+	if !web {
+		roots = append(roots, kernelDir, "internal/money", "internal/currency")
+	}
+	files, err := load(roots...)
 	if err != nil {
 		return nil, err
 	}
