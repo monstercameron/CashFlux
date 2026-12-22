@@ -308,6 +308,9 @@ func artifactRow(props artifactRowProps) ui.Node {
 	a := props.Artifact
 	app := appstate.Default
 	imageURL := useArtifactImageURL(app, a)
+	// The address of the picture that failed to load, so a new one gets its own try.
+	brokenImage := ui.UseState("")
+	onImageError := OnError(ui.UseEvent(func() { brokenImage.Set(imageURL) }))
 
 	// Rename opens the shell-root flip modal (ArtifactEditHost).
 	startRename := ui.UseEvent(Prevent(func() { uistate.SetArtifactEdit(a.ID) }))
@@ -371,16 +374,16 @@ func artifactRow(props artifactRowProps) ui.Node {
 	var preview ui.Node = Fragment()
 	if a.Kind == artifacts.KindImage && imageURL != "" {
 		// Wrap in a fixed-size container so a broken image (e.g. stub/corrupt bytes)
-		// shows a neutral placeholder rather than the browser's broken-image icon.
-		// The onerror string hides the <img> and reveals the sibling fallback div;
-		// no framework hook is used here so it is safe inside a component render (G20).
-		preview = Div(css.Class("artifact-thumb-wrap", tw.Mr2),
-			Img(Attr("src", imageURL), Attr("alt", a.Name),
-				css.Class(tw.W10, tw.H10, tw.ObjectCover, tw.Rounded),
-				Attr("onerror", "this.style.display='none';this.nextElementSibling.style.display='flex'")),
-			Div(css.Class("artifact-thumb-fallback"),
-				uiw.Icon(icon.FileText, css.Class(tw.W5, tw.H5))),
-		)
+		// shows a neutral placeholder rather than the browser's broken-image icon (G20).
+		var picture ui.Node
+		if brokenImage.Get() == imageURL {
+			picture = Div(css.Class("artifact-thumb-fallback"), Attr("style", "display:flex"),
+				uiw.Icon(icon.FileText, css.Class(tw.W5, tw.H5)))
+		} else {
+			picture = Img(Attr("src", imageURL), Attr("alt", a.Name), onImageError,
+				css.Class(tw.W10, tw.H10, tw.ObjectCover, tw.Rounded))
+		}
+		preview = Div(css.Class("artifact-thumb-wrap", tw.Mr2), picture)
 	}
 	meta := a.Kind
 	if len(a.Rows) > 0 {

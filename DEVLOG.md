@@ -1,3 +1,11 @@
+## 2026-12-22 — A Content-Security-Policy for every page
+
+The app was served with `frame-ancestors` only. The pages now carry a full policy. It is a meta tag, not a header, because the service worker can pair a cached page with newer headers and the script hashes have to match the page they came with. It also covers GitHub Pages, which cannot send headers. The server still adds `frame-ancestors`, which a meta tag cannot express.
+
+GoWebComponents turns four fixed strings into functions at runtime. `web/gwc-csp.js` holds those four as real code instead of allowing eval, and a test fails when a framework upgrade changes them. The widget canvas script and one inline image handler moved for the same reason.
+
+`connect-src` stays broad because people set their own AI and sync addresses. Plain http is limited to this device and local names. The desktop shell is unchanged here: it still loads over `file://`, which #293 replaces. The policy spec runs in Chromium and WebKit.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.
