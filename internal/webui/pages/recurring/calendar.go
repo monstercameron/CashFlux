@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// monthLayout is how the address writes a month.
+const monthLayout = "2006-01"
+
+// calendar shows how many bills each day has, and the ones of the chosen day beside it.
+func (p *page) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return says(ctx, func(t *rx.Track) []design.Sentence { return stillAhead(s(t)) })
+		},
+		func(ctx context.Context) h.Node {
+			return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
+				{Body: func(ctx context.Context) h.Node { return p.month(ctx, s) }},
+				{Span: 2, Body: func(ctx context.Context) h.Node { return p.agenda(ctx, s) }},
+			}})
+		},
+	}})
+}
+
+// stillAhead is what is left to pay and to come in the month. A month that is over has neither.
+func stillAhead(s sheet) []design.Sentence {
+	a := s.Agenda
+	if a.ToPay.Amount.IsZero() && a.ToCome.Amount.IsZero() {
+		if a.To.Before(s.Today) || len(a.Dues) == 0 {
+			return nil
+		}
+		return []design.Sentence{design.Say("web.recurring.calendar.paid", design.Word("month", design.Month(a.From)))}
+	}
+	return []design.Sentence{design.Say("web.recurring.calendar.says",
+		design.Figure("pay", design.AmountText(a.ToPay.Amount), design.Plain), design.Figure("come", design.AmountText(a.ToCome.Amount), design.Plain),
+		design.Word("month", design.Month(a.From)))}
+}
+
+// chosenDay is the day in the address, or today.
+func (p *page) chosenDay(t *rx.Track, s sheet) time.Time {
+	if day, err := time.Parse(time.DateOnly, p.rc.Query(t, dayKey)); err == nil {
+		return day
+	}
+	return s.Today
+}
+
+// month is the calendar. The address says which month and day it shows, and follows its buttons.
+func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	shown, chosen := rx.New(""), rx.New("")
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		shown.Set(p.look(t).days.From.Format(time.DateOnly))
+		chosen.Set(p.chosenDay(t, s(t)).Format(time.DateOnly))
+	})
+	rx.Effect(ctx, func(_ context.Context, t *rx.Track) {
+		month := shown.Get(t)[:len(monthLayout)]
+		if month == s(rx.Untracked()).Today.Format(monthLayout) {
+			month = ""
+		}
+		if month != p.rc.PeekQuery(monthKey) && p.rc.PeekQuery(viewKey) == calendarView {
+			p.show(map[string]string{monthKey: month})
+		}
+	})
+	now := s(rx.Untracked())
+	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
+	return widgets.Calendar(ctx, widgets.CalendarOpts{
+		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.recurring.view.calendar")}, Value: chosen, Month: shown, Today: &today, Monday: now.WeekStart == time.Monday,
+		OnChange: func(day string) { p.show(map[string]string{dayKey: day}) },
+		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
+			day, _ := time.Parse(time.DateOnly, date.ISO())
+			return kit.Lit(design.Day(ctx, day, now.Today))
+		},
+		// DayMeta would put the number into the name of the day as well, but it is read only once:
+		// monstercameron/GoWebFrameWidgets#214.
+		DayContent: func(ctx context.Context, date a11y.CalendarDate) h.Node {
+			count := func(t *rx.Track) int {
+				day, _ := time.Parse(time.DateOnly, date.ISO())
+				return len(duesOn(s(t), day))
+			}
+			return h.If(func(t *rx.Track) bool { return count(t) > 0 }, func(ctx context.Context) h.Node {
+				// Beside the number of the day, 1 with 4 bills would read as 14.
+				return widgets.Stack(ctx, widgets.StackOpts{AlignItems: widgets.AlignItemsCenter, Items: []func(context.Context) h.Node{
+					func(ctx context.Context) h.Node { return widgets.Badge(ctx, widgets.BadgeOpts{Count: count}) },
+				}})
+			})
+		},
+	})
+}
+
+// duesOn are the due dates of one day.
+func duesOn(s sheet, day time.Time) []recurring.Due {
+	for _, d := range s.Agenda.ByDay {
+		if d.Day.Equal(day) {
+			return d.Dues
+		}
+	}
+	return nil
+}
+
+// agenda is the list of the chosen day. When the calendar shows another month than that day's, it
+// is everything due in the month.
+func (p *page) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	oneDay := func(t *rx.Track) bool {
+		return p.chosenDay(t, s(t)).Format(monthLayout) == s(t).Agenda.From.Format(monthLayout)
+	}
+	groups := func(t *rx.Track) []design.Group {
+		now := s(t)
+		dues := now.Agenda.Dues
+		if oneDay(t) {
+			dues = duesOn(now, p.chosenDay(t, now))
+		}
+		return p.byDay(ctx, now, dues)
+	}
+	return h.IfElse(func(t *rx.Track) bool { return len(groups(t)) == 0 },
+		func(ctx context.Context) h.Node {
+			title := func(t *rx.Track) string {
+				if oneDay(t) {
+					return i18n.T(ctx, "web.recurring.calendar.none", i18n.Str("day", design.Day(ctx, p.chosenDay(t, s(t)), s(t).Today)))
+				}
+				return i18n.T(ctx, "web.recurring.calendar.empty", i18n.Str("month", design.Month(s(t).Agenda.From)))
+			}
+			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Fn(title), HeadingLevel: 2, Compact: true})
+		},
+		func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.recurring.title"), Groups: groups})
+		})
+}
+
+// byDay puts due dates, which come in the order of their days, under a heading for each day.
+func (p *page) byDay(ctx context.Context, s sheet, dues []recurring.Due) []design.Group {
+	var out []design.Group
+	for _, due := range dues {
+		id := due.Day.Format(time.DateOnly)
+		if len(out) == 0 || out[len(out)-1].ID != id {
+			out = append(out, design.Group{ID: id, Title: i18n.T(ctx, "web.recurring.fact.day", i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
+		}
+		group := &out[len(out)-1]
+		group.Rows = append(group.Rows, p.due(ctx, s, due))
+	}
+	return out
+}
