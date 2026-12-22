@@ -41,6 +41,9 @@ var (
 	keyStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: var(--fw-space-2xs) var(--fw-space-md); margin: 0; padding: var(--fw-space-xs) 0 0; list-style: none; font-size: var(--fw-text-sm); color: var(--fw-fg-soft)"))
 	}}
+	keyLine = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: inline-block; width: 1.5em; margin-inline-end: 0.4em; border-block-start: var(--fw-border-width-strong) dotted var(--fw-border-strong); vertical-align: 0.25em"))
+	}}
 	keyDot = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(inkRules(), css.Decls("display: inline-block; box-sizing: border-box; width: 0.875em; height: 0.875em; margin-inline-end: 0.4em; border-block-start: 0.1875em solid var(--ink); background: color-mix(in srgb, var(--ink) 30%, var(--fw-surface-elev)); vertical-align: -0.1em"))...)
 	}}
@@ -72,12 +75,22 @@ func (b *bandsPicture) draw(ctx context.Context, s *stage) h.Node {
 	plot := &h.ElRef{}
 	v := visitOf(ctx)
 	moves := func() bool { return v.moves(plot) }
-	line := v.glide(ctx, moves, b.outline)
+	// While a slider moves, a way with other days bends into the next one. A chosen stretch does not.
+	bend := func(ctx context.Context, sides int, target rx.Getter[[]float64]) rx.Getter[[]float64] {
+		if b.Other == nil {
+			return v.glide(ctx, moves, target)
+		}
+		return v.travel(ctx, moves, target, resampled(sides))
+	}
+	line, other := bend(ctx, 1, b.outline), h.Fragment()
+	if b.Other != nil {
+		other = strokeOf(v.glide(ctx, moves, func(t *rx.Track) []float64 { return b.along(t, b.Other(t)) }), true)
+	}
 	ink := h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink",
 		h.If(func(t *rx.Track) bool { return len(b.layers(t)) == 0 }, func(ctx context.Context) h.Node { return washOf(ctx, line) }),
 		h.ForSlice(b.layers, func(l layer) string { return l.band.ID }, func(a, z layer) bool { return a.band.Ink == z.band.Ink }, func(ctx context.Context, item rx.Read[layer], _ rx.Read[int]) h.Node {
 			id := item.Peek().band.ID
-			edges := v.glide(ctx, moves, func(t *rx.Track) []float64 { return b.edges(t, id) })
+			edges := bend(ctx, 2, func(t *rx.Track) []float64 { return b.edges(t, id) })
 			return svgSheet(h.Path(bandStyle.Sheet(), h.BindAttr("data-ink", func(t *rx.Track) string { return strconv.Itoa(int(item.Get(t).band.Ink)) }),
 				h.Data("band", id), h.BindAttr("d", func(t *rx.Track) string { return shut(path(edges(t), false)) })))
 		}),
@@ -85,14 +98,15 @@ func (b *bandsPicture) draw(ctx context.Context, s *stage) h.Node {
 		h.ForSlice(func(t *rx.Track) []layer { all := b.layers(t); slices.Reverse(all); return all }, func(l layer) string { return l.band.ID }, func(a, z layer) bool { return a.band.Ink == z.band.Ink },
 			func(ctx context.Context, item rx.Read[layer], _ rx.Read[int]) h.Node {
 				id := item.Peek().band.ID
-				edge := v.glide(ctx, moves, func(t *rx.Track) []float64 { all := b.edges(t, id); return all[:len(all)/2] })
+				edge := bend(ctx, 1, func(t *rx.Track) []float64 { all := b.edges(t, id); return all[:len(all)/2] })
 				return svgSheet(h.Path(bandEdge.Sheet(), h.BindAttr("data-ink", func(t *rx.Track) string { return strconv.Itoa(int(item.Get(t).band.Ink)) }),
 					h.BindAttr("d", func(t *rx.Track) string { return path(edge(t), false) })))
 			}),
+		other,
 		svgSheet(h.Path(sumStyle.Sheet(), h.BindAttr("d", func(t *rx.Track) string { return path(line(t), false) })))))
 	return h.Div(evenStyle.Sheet(),
 		h.Div(plotStyle.Sheet(), h.Ref(plot), ink, paper(b.scaleOf, b.money, b.figure), b.names(), b.lineTag(ctx), b.flagged(ctx), s.veil(b.spot), s.pointer(b.spot), s.reader()),
-		days(b.dayLabels), b.key())
+		days(b.dayLabels), b.key(ctx))
 }
 
 func shut(d string) string {
@@ -132,8 +146,8 @@ func (b *bandsPicture) lineTag(ctx context.Context) h.Node {
 	})
 }
 
-// key names the bands that are too thin for their name.
-func (b *bandsPicture) key() h.Node {
+// key names the bands that are too thin for their name, and the other line.
+func (b *bandsPicture) key(ctx context.Context) h.Node {
 	thin := func(t *rx.Track) []tag {
 		var out []tag
 		for _, g := range b.tags(t) {
@@ -143,8 +157,12 @@ func (b *bandsPicture) key() h.Node {
 		}
 		return out
 	}
-	return h.If(func(t *rx.Track) bool { return len(thin(t)) > 0 }, func(context.Context) h.Node {
-		return h.Ul(keyStyle.Sheet(), h.Aria("hidden", "true"), h.ForSlice(thin, func(g tag) string { return g.id }, func(a, z tag) bool { return a.text == z.text && a.ink == z.ink },
+	other := h.Fragment()
+	if b.Other != nil && !b.OtherName.Zero() {
+		other = h.Li(h.Span(keyLine.Sheet()), b.OtherName.Node(ctx))
+	}
+	return h.If(func(t *rx.Track) bool { return len(thin(t)) > 0 || len(b.other(t)) > 0 }, func(context.Context) h.Node {
+		return h.Ul(keyStyle.Sheet(), h.Aria("hidden", "true"), other, h.ForSlice(thin, func(g tag) string { return g.id }, func(a, z tag) bool { return a.text == z.text && a.ink == z.ink },
 			func(_ context.Context, item rx.Read[tag], _ rx.Read[int]) h.Node {
 				return h.Li(h.Span(keyDot.Sheet(), h.BindAttr("data-ink", func(t *rx.Track) string { return strconv.Itoa(int(item.Get(t).ink)) })),
 					h.Text(func(t *rx.Track) string { return item.Get(t).text }))

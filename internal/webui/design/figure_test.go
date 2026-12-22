@@ -156,3 +156,17 @@ func TestPaceTearsOffWhatIsLongerThanThePaper(t *testing.T) {
 		}
 	}
 }
+
+// A day with many payments must not push the picture down.
+func TestADayWithManyPaymentsNamesTwo(t *testing.T) {
+	var drops []design.LineDrop
+	for _, name := range []string{"Rent", "Power", "Water", "Phone", "Gym"} {
+		drops = append(drops, design.LineDrop{Day: onDay(23, 0).Day, Name: name, Amount: money.New(1000, "USD")})
+	}
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.LinePicture(design.LineOpts{
+		Line: rx.Const([]design.DayAmount{onDay(22, 300000), onDay(23, 295000)}), Start: rx.Const(money.New(300000, "USD")), Drops: rx.Const(drops),
+	})})
+	if got, _ := s.Find("slider", "Rent takes most of it").Attr("aria-valuetext"); got != "Wed, Dec 23: $2,950.00, Rent −$10.00, Power −$10.00, and 3 more" {
+		t.Errorf("it says %q", got)
+	}
+}

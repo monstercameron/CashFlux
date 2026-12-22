@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,5 +205,31 @@ func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The table has every payment of a day, though the picture names only two.
+func TestTheTableHasEveryPayment(t *testing.T) {
+	line := owedOver(300, 200)
+	var drops []LineDrop
+	for _, name := range []string{"Rent", "Power", "Water", "Phone"} {
+		drops = append(drops, LineDrop{Day: line[1].Day, Name: name, Amount: money.New(2500, "USD")})
+	}
+	l := &linePicture{LineOpts: LineOpts{Line: rx.Const(line), Drops: rx.Const(drops)}, words: context.Background()}
+	part := l.parts(rx.Untracked())[1]
+	if strings.Contains(part.Note, "Water") || part.whole != "Rent \u2212$25.00, Power \u2212$25.00, Water \u2212$25.00, Phone \u2212$25.00" {
+		t.Errorf("the note is %q, the table has %q", part.Note, part.whole)
+	}
+	text := "Rent (late) \u2212$25.00, Power \u2212$96.00"
+	var all string
+	var whole []string
+	for _, m := range morsels(text) {
+		all += m.text
+		if m.whole {
+			whole = append(whole, m.text)
+		}
+	}
+	if all != text || !slices.Equal(whole, []string{"\u2212$25.00,", "\u2212$96.00"}) {
+		t.Errorf("%q was cut into %q, whole are %q", text, all, whole)
 	}
 }

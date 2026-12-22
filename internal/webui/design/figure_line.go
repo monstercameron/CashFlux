@@ -131,16 +131,21 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 				paid = append(paid, text)
 			}
 		}
-		drops := l.dropsOn(t, p.Day)
+		drops, whole := l.dropsOn(t, p.Day), ""
 		for _, drop := range drops {
 			paid = append(paid, drop.Name+" \u2212"+FullAmount(drop.Amount.Abs()))
+		}
+		// A day with many payments names two, so that the picture below stays where it is.
+		if before := len(paid) - len(drops); len(drops) > 3 {
+			whole = strings.Join(paid, ", ")
+			paid = append(paid[:before+2], i18n.T(l.words, "web.picture.more", i18n.Str("count", strconv.Itoa(len(drops)-2))))
 		}
 		if len(drops) == 0 && l.Other != nil {
 			if other := l.otherOn(t, p.Day); other != nil {
 				paid = append(paid, l.OtherName.Resolve(l.words)+" "+FullAmount(*other))
 			}
 		}
-		out[i] = PicturePart{ID: dayID(p.Day), Name: l.dayName(line, p.Day), Value: FullAmount(p.Amount), Note: strings.Join(paid, ", "), at: place(p.Day, i-len(past))}
+		out[i] = PicturePart{ID: dayID(p.Day), Name: l.dayName(line, p.Day), Value: FullAmount(p.Amount), Note: strings.Join(paid, ", "), whole: whole, at: place(p.Day, i-len(past))}
 	}
 	return out
 }
@@ -369,7 +374,12 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 	plot := &h.ElRef{}
 	v := visitOf(ctx)
 	moves := func() bool { return v.moves(plot) }
-	line := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, l.Line(t), l.stepped()) })
+	outline := func(t *rx.Track) []float64 { return l.outline(t, l.Line(t), l.stepped()) }
+	var match func([]float64, int) []float64
+	if l.Other != nil && !l.stepped() {
+		match = resampled(1) // it is compared while a slider moves
+	}
+	line := v.travel(ctx, moves, outline, match)
 	parts := []h.Item{plotStyle.Sheet(), h.Ref(plot), paper(l.scaleOf, l.money, l.figure), l.belowKeep(ctx), l.todayRule()}
 	ink := []h.Item{h.Group()}
 	if l.Between && l.Other != nil {
@@ -393,7 +403,8 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 		ink = append(ink, svgSheet(h.Path(wakeStyle.Sheet(), h.BindAttr("d", func(t *rx.Track) string { return path(wake(t), false) }))))
 	}
 	ink = append(ink, strokeOf(line, false))
-	// Another number of days is another picture: it is drawn anew instead of being bent.
+	// Without a line to compare with, another number of days is another picture: it is drawn anew
+	// instead of being bent.
 	parts = append(parts, h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink", ink...)), l.drops(), l.names(ctx), l.mark(ctx, s), s.veil(l.spot), s.pointer(l.spot), s.reader())
 	today := i18n.T(ctx, "web.picture.today")
 	return h.Div(h.Div(parts...), days(func(t *rx.Track) []dayLabel { return thinned(l.dayLabels(t, today)) }))

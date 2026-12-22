@@ -3,6 +3,7 @@
 package design
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -183,9 +184,9 @@ func (o ShowpieceOpts) under(ctx context.Context, s *stage) h.Node {
 func (s *stage) readout() h.Node {
 	now := func(t *rx.Track) PicturePart { part, _ := s.active(t); return part }
 	return h.Div(readStyle.Sheet(), h.Data("reads", ""),
-		h.Span(readName.Sheet(), h.Text(func(t *rx.Track) string { return now(t).Name })),
+		h.Span(readName.Sheet(), unbroken(func(t *rx.Track) string { return now(t).Name })),
 		h.Span(readValue.Sheet(), toneAttr(func(t *rx.Track) Tone { return now(t).Tone }), h.Text(func(t *rx.Track) string { return now(t).Value })),
-		h.Span(readNote.Sheet(), h.Text(func(t *rx.Track) string { return now(t).Note })))
+		h.Span(readNote.Sheet(), unbroken(func(t *rx.Track) string { return now(t).Note })))
 }
 
 // table holds the numbers of the drawing, for whoever wants to read or copy them.
@@ -197,7 +198,7 @@ func (s *stage) table(ctx context.Context, titles [3]kit.Text) h.Node {
 		{ID: "value", Title: firstOf(titles[1], kit.Msg("web.picture.amount")), Numeric: titles[1].Zero(), NoWrap: titles[1].Zero(), Value: func(p PicturePart) string { return p.Value }},
 	}
 	if slices.ContainsFunc(rows.Peek(), func(p PicturePart) bool { return p.Note != "" }) {
-		columns = append(columns, widgets.Column[PicturePart]{ID: "note", Title: firstOf(titles[2], kit.Msg("web.picture.note")), Value: func(p PicturePart) string { return p.Note }})
+		columns = append(columns, widgets.Column[PicturePart]{ID: "note", Title: firstOf(titles[2], kit.Msg("web.picture.note")), Value: func(p PicturePart) string { return cmp.Or(p.whole, p.Note) }})
 	}
 	return widgets.Table(ctx, widgets.TableOpts[PicturePart]{
 		Common:  kit.Common{AriaLabel: kit.Fn(s.label)},

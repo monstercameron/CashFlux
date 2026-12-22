@@ -55,6 +55,12 @@ func opened(ctx context.Context, name string, items ...h.Item) h.Node {
 // arrive in time also when the browser drops frames, or draws none because the page is hidden: a frame
 // counts for 50 ms at most, so a clock of its own ends the movement.
 func (m *motions) glide(ctx context.Context, moves func() bool, target rx.Getter[[]float64]) rx.Getter[[]float64] {
+	return m.travel(ctx, moves, target, nil)
+}
+
+// travel is glide, with what turns the old numbers into as many as there are new ones. Nil: another
+// count jumps.
+func (m *motions) travel(ctx context.Context, moves func() bool, target rx.Getter[[]float64], match func(from []float64, count int) []float64) rx.Getter[[]float64] {
 	shown := rx.NewEqual(target(rx.Untracked()), slices.Equal[[]float64])
 	var stop guarded[func()]
 	halt := func() {
@@ -69,6 +75,9 @@ func (m *motions) glide(ctx context.Context, moves func() bool, target rx.Getter
 		halt()
 		if slices.Equal(from, to) {
 			return
+		}
+		if len(from) != len(to) && match != nil {
+			from = match(from, len(to))
 		}
 		if len(from) != len(to) || !moves() {
 			shown.Set(to)

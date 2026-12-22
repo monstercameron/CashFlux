@@ -112,3 +112,25 @@ func TestStretchCanBeTakenAway(t *testing.T) {
 		t.Errorf("%q is still chosen", got)
 	}
 }
+
+// The way without the slider keeps the paper as wide as it needs, and is read out beside the other.
+func TestBandsBesideAnotherWay(t *testing.T) {
+	way := func(left ...int64) []design.DayAmount {
+		var out []design.DayAmount
+		for i, amount := range left {
+			out = append(out, design.DayAmount{Day: time.Date(2026, time.January+time.Month(i), 1, 0, 0, 0, 0, time.UTC), Amount: money.New(amount, "USD")})
+		}
+		return out
+	}
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.BandsPicture(design.BandsOpts{
+		Line: rx.Const(way(9000, 4000, 0)), Other: rx.Const(way(9000, 7000, 5000, 3000, 0)), OtherName: kit.Lit("As now"), Today: way(0, 0)[1].Day,
+		Bands: rx.Const([]design.TimeBand{{ID: "car", Name: "Car loan", Amounts: []money.Money{money.New(9000, "USD"), money.New(4000, "USD"), money.New(0, "USD")}}}),
+	})})
+	says, _ := s.Find("slider", "Rent takes most of it").Attr("aria-valuetext")
+	if !strings.Contains(says, "$40.00") || !strings.Contains(says, "As now $70.00") {
+		t.Errorf("it says %q", says)
+	}
+	if len(s.QueryAll(`path[data-other="true"]`)) != 1 {
+		t.Error("the other way is not drawn")
+	}
+}

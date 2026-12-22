@@ -42,6 +42,11 @@ type BandsOpts struct {
 	// are the days of the picture.
 	Line     rx.Getter[[]DayAmount]
 	LineName kit.Text
+	// Other is what the sum would be otherwise, such as without what a slider adds. It is a quiet line
+	// that may be longer, and keeps the paper as wide as it needs, so that a shorter way is a shorter
+	// shape while the slider moves.
+	Other     rx.Getter[[]DayAmount]
+	OtherName kit.Text
 	// Bands lie on each other, the first one on zero. Below hang under zero. While there are none
 	// the line is alone, on an axis that fits it, and a small change can be seen.
 	Bands, Below rx.Getter[[]TimeBand]
@@ -58,7 +63,7 @@ type BandsOpts struct {
 // BandsPicture draws a whole and its parts over time, as layers of ink with the sum as a line.
 func BandsPicture(o BandsOpts) Picture {
 	b := &bandsPicture{BandsOpts: o, words: context.Background()}
-	b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
+	b.line = linePicture{LineOpts: LineOpts{Line: b.days, Other: o.Other}}
 	return Picture{parts: b.parts, rest: b.resting, draw: b.draw, stretch: o.Stretch, begin: func(ctx context.Context) { b.words = ctx }}
 }
 
@@ -197,7 +202,7 @@ func (b *bandsPicture) scaleOf(t *rx.Track) scale {
 			low, high = min(low, l.uppr[i]), max(high, l.uppr[i])
 		}
 	}
-	for _, p := range b.days(t) {
+	for _, p := range append(slices.Clone(b.days(t)), b.other(t)...) {
 		low, high = min(low, PlotValue(p.Amount)), max(high, PlotValue(p.Amount))
 	}
 	if high == low {
@@ -221,6 +226,11 @@ func (b *bandsPicture) parts(t *rx.Track) []PicturePart {
 			// A mark that only writes the amount says nothing new here.
 			if dayID(m.Day) == dayID(p.Day) && !strings.Contains(m.Text, AmountText(p.Amount)) {
 				note = append(note, m.Text)
+			}
+		}
+		if b.Other != nil {
+			if other := b.line.otherOn(t, p.Day); other != nil && *other != p.Amount {
+				note = append(note, b.OtherName.Resolve(b.words)+" "+FullAmount(*other))
 			}
 		}
 		for _, band := range bands {
@@ -258,10 +268,20 @@ func (b *bandsPicture) edges(t *rx.Track, id string) []float64 {
 	return out
 }
 
-func (b *bandsPicture) outline(t *rx.Track) []float64 {
+func (b *bandsPicture) other(t *rx.Track) []DayAmount {
+	if b.Other == nil {
+		return nil
+	}
+	return b.Other(t)
+}
+
+func (b *bandsPicture) outline(t *rx.Track) []float64 { return b.along(t, b.days(t)) }
+
+// along is the outline of a line on the paper of the picture.
+func (b *bandsPicture) along(t *rx.Track, line []DayAmount) []float64 {
 	s, place := b.scaleOf(t), b.line.across(t)
 	var out []float64
-	for i, p := range b.days(t) {
+	for i, p := range line {
 		out = append(out, place(p.Day, i), s.down(PlotValue(p.Amount)))
 	}
 	return out

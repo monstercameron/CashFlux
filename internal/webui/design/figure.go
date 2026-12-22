@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -49,8 +50,61 @@ func ChartPicture(chart func(context.Context) h.Node) Picture {
 type PicturePart struct {
 	ID, Name, Value, Note string
 	Tone                  Tone
+	// whole is the note without anything left out, for the table. Empty: Note is all of it.
+	whole string
 	// at is its place along the drawing, from 0 to 1.
 	at float64
+}
+
+// morsel is a stretch of a text. A whole one stays on one line.
+type morsel struct {
+	at    int
+	text  string
+	whole bool
+}
+
+// morsels sets the words with a minus apart. Browsers may break between a minus and the sign of a
+// currency.
+func morsels(text string) []morsel {
+	var out []morsel
+	add := func(part string, whole bool) {
+		if part != "" {
+			out = append(out, morsel{len(out), part, whole})
+		}
+	}
+	for rest := text; rest != ""; {
+		at := strings.IndexRune(rest, '\u2212')
+		if at < 0 {
+			add(rest, false)
+			break
+		}
+		from := strings.LastIndexByte(rest[:at], ' ') + 1
+		to := len(rest)
+		if space := strings.IndexByte(rest[at:], ' '); space >= 0 {
+			to = at + space
+		}
+		add(rest[:from], false)
+		add(rest[from:to], true)
+		rest = rest[to:]
+	}
+	return out
+}
+
+var wholeStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("white-space: nowrap")) }}
+
+// unbroken shows a text and keeps each minus on the line of its amount. The text itself stays as it
+// is, for whoever copies it, searches the page or has it read out.
+func unbroken(text rx.Getter[string]) h.Node {
+	return h.ForSlice(func(t *rx.Track) []morsel { return morsels(text(t)) },
+		func(m morsel) string { return strconv.Itoa(m.at) + strconv.FormatBool(m.whole) },
+		func(a, z morsel) bool { return a == z },
+		func(_ context.Context, item rx.Read[morsel], _ rx.Read[int]) h.Node {
+			say := h.Text(func(t *rx.Track) string { return item.Get(t).text })
+			if item.Peek().whole {
+				return h.Span(wholeStyle.Sheet(), say)
+			}
+			return h.Span(say)
+		})
 }
 
 // spoken is a part in one breath.
