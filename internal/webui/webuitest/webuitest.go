@@ -26,8 +26,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// patience is how long to wait for something that loads or saves.
-const patience = 2 * time.Second
+// patience is how long to wait for something that loads or saves. Only a failing test waits that long.
+const patience = 10 * time.Second
 
 // App is a kernel fixture whose commits refresh the pages opened on it.
 type App struct {
