@@ -1,6 +1,256 @@
 The exported API of internal/kernel/loans. Written by: go run ./tools/kernelgate -update
 
+const AllEnd
+const AllPaidOff
+const Cheaper
+const Ends
+const EndsEarly
+const EndsNow
+const InFavor
+const LeftAtTerm
+const NeedsPayment
+const NeedsRate
+const NeverEnds
+const NoneEnd
+const OldBalance
+const PaidOff
+const ProblemCount
+const ProblemCurrency
+const ProblemDueDay
+const ProblemIncludes
+const ProblemPayment
+const ProblemRate
+const SomeEnd
+const Sooner
+const StaysOpen
+const Still
+const Unknown
+const WrongBalance
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns the loans, and one of them in full. It changes nothing: an extra amount is only
+// tried. Every member may read it.
+Page(ctx context.Context, view View) (Page, error)
+// Form returns the details of a loan as saved. It fails with kernel.ErrNotFound when the account
+// is gone, archived or not a loan.
+Form(ctx context.Context, accountID string) (Form, error)
+// SetTerms saves the details of a loan in one step and leaves everything else about the account as
+// it is. It needs kernel.EditRecords. It fails with kernel.ErrNotFound like Form, with
+// kernel.ErrConflict when the account changed since the form was read, and with a
+// kernel.InvalidError that lists every field with a problem below. It books nothing: payments and
+// the balance stay as they are.
+SetTerms(ctx context.Context, edit Edit) (kernel.Receipt, error)
+}
+type Answer struct {
+CaseCase
+// Loan is the name of the loan, for the answers about one.
+Loanstring
+// Last is the day of the last payment.
+Lasttime.Time
+// Interest is all interest from now to Last. About one loan it is in the loan's currency; about the
+// list it is in the household's, at today's exchange rates. Loans in a currency without one count
+// in Known, Count and Last, and their currency is in Missing.
+Interestkernel.Total
+// Payment is what is paid each month, taxes and insurance included.
+Paymentmoney.Money
+// MonthInterest is the interest of the next month.
+MonthInterestmoney.Money
+// Favor is what was paid too much, above zero.
+Favormoney.Money
+// Known of Count loans have an end.
+Known, Countint
+}
+type Case string
+type Concern struct {
+KindConcernKind
+AccountIDstring
+Loanstring
+Amountmoney.Money
+Paymentmoney.Money
+Daytime.Time
+EarlySpan
+}
+type ConcernKind string
+type DayAmount struct {
+Daytime.Time
+Amountmoney.Money
+}
+type Edit struct {
+Terms
+Stampkernel.Stamp
+}
+type Effect string
+type Facts struct {
+// Type is loan, personal loan or mortgage.
+Typedomain.AccountType
+// Lender is the name of the institution, or empty.
+Lenderstring
+// Rate is the interest for a year: 74/1000 for 7.4 %. It is nil when nobody said, and zero when
+// there is no interest.
+Rate*money.Rate
+// Payment is what is paid each month, taxes and insurance included, or nil. WorkedOut says that
+// nobody entered it. It is then the smallest payment that clears what is owed today, with interest,
+// by the end of the term: with as many payments as TermCount less those that fell due up to today.
+// That needs a rate, a number of payments and a first payment, and at least one payment left.
+Payment*money.Money
+WorkedOutbool
+// Includes is the part of Payment for taxes and insurance, or nil when nobody said.
+Includes*money.Money
+// DueDay is the payment day from 1 to 31, or 0.
+DueDayint
+// Left is how many payments are to come, LastPayment the last of them, and Total all of them
+// together, without taxes and insurance. They are zero unless State is Ends.
+Leftint
+LastPaymentmoney.Money
+Totalmoney.Money
+// First is the day of the first payment and TermCount how many were agreed, both zero when nobody
+// said. TermEnds is the day of the last one agreed, and zero without both.
+Firsttime.Time
+TermCountint
+TermEndstime.Time
+}
+type Form struct {
+Edit
+Namestring
+Currencystring
+// Mortgage says that taxes and insurance are often part of the payment.
+Mortgagebool
+// CanEdit is false for a member who may only look.
+CanEditbool
+}
+type Loan struct {
+Row
+FactsFacts
+// Stops are amounts to try, from nothing extra upwards: round ones up to about one payment, 12 at
+// most. The first one is what happens now. They are empty unless State is Ends or NeverEnds.
+Stops[]Stop
+// Chosen is what the extra amount of the view does, whether it is one of Stops or not. It is nil
+// without one.
+Chosen*Stop
+// Place is the index in Stops of the largest one that is not above Chosen, and 0 without Chosen.
+Placeint
+// TwoWeeks is what paying half every two weeks does. It is nil when that saves no interest or when
+// the loan does not end.
+TwoWeeks*TwoWeeks
+// Balances is what is owed today and after each payment as things stand, FasterBalances the same with
+// Chosen. A schedule of more than 120 payments is given after every twelfth of them, and after the
+// last. Each is empty when that schedule does not end; FasterBalances also without Chosen.
+Balances, FasterBalances[]DayAmount
+// Years are all payments by calendar year, with Chosen when there is one. They are empty when that
+// schedule does not end.
+Years[]Year
+}
+type Month struct {
+Daytime.Time
+Payment, Interest, Principal, Leftmoney.Money
+}
+type Page struct {
+// Today is the household's day.
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// CanPay says that the person may book a payment and that there is an account in use to pay from.
+CanPaybool
+// Member is the name of the member the list is limited to, or empty.
+Memberstring
+// Answer is about Loan when there is one, else about the list.
+AnswerAnswer
+// Concerns are what needs a decision, worst first: about Loan when there is one, else about all
+// loans in Loans. They are there for members who may only look as well.
+Concerns[]Concern
+// Loans are the loans on which something is owed or whose balance is not known. Those without an
+// end come first (NeverEnds, NeedsRate, NeedsPayment, Unknown), then the others by the day they
+// end, both by name where they are equal.
+Loans[]Row
+// PaidOff are the loans with nothing left to pay, by name.
+PaidOff[]Row
+// Owed is what is owed on Loans in the household's currency, without those that are LeftOut or
+// Unknown. Currencies without an exchange rate are in Missing and not in the amount.
+Owedkernel.Total
+// Loan is the one that AccountID names. Without an AccountID it is the only loan, when Loans and
+// PaidOff hold exactly one together. It is nil otherwise.
+Loan*Loan
+// Gone says that AccountID names no loan. Loan is nil then, and the list is there all the same.
+Gonebool
+}
+type Row struct {
+AccountIDstring
+Namestring
+// State is one of the cases about one loan.
+StateCase
+// Owed is what is owed today, in the loan's currency, and never below zero. It is nil when State
+// is Unknown.
+Owed*money.Money
+// Ends is the day of the last payment, Interest what is still to come in interest. Both are only
+// there when State is Ends.
+Endstime.Time
+Interestmoney.Money
+// Payment is what is paid each month, taxes and insurance included, as saved or worked out. It is
+// zero when neither is possible.
+Paymentmoney.Money
+// Favor is what was paid too much. It is only there when State is InFavor.
+Favormoney.Money
+// Checked is the day the balance was last confirmed, or zero when it never was. Old says that this
+// is too long ago. Both follow the rule of Accounts.
+Checkedtime.Time
+Oldbool
+// LeftOut says that somebody chose not to count the account in the household's totals.
+LeftOutbool
+}
+type Span struct{ Years, Months int }
+type Stop struct {
+// Extra is paid on top each month. Pays is what that makes each month in all, taxes and insurance
+// included.
+Extra, Paysmoney.Money
+EffectEffect
+// Ends is the day of the last payment, and Interest all interest until then. Both are zero when
+// Effect is Still.
+Endstime.Time
+Interestmoney.Money
+// Sooner and Saves compare with nothing extra. They are zero for EndsNow and Still.
+SoonerSpan
+Savesmoney.Money
+}
+type Terms struct {
+AccountIDstring
+// Rate is the interest for a year: 74/1000 for 7.4 %. Nil means that nobody said, zero that there
+// is none.
+Rate*money.Rate
+// Payment is what is paid each month, and Includes the part of it for taxes and insurance, both in
+// the loan's currency. A nil Includes means that nobody said, zero that there is none.
+Payment, Includes*money.Money
+// DueDay is the payment day. In a shorter month it is the last one.
+DueDay*int
+// First is the day of the first payment of the loan, and Count how many were agreed.
+Firsttime.Time
+Count*int
+}
+type TwoWeeks struct {
+// Half is half of what pays interest and loan each month, rounded up.
+Halfmoney.Money
+// MoreAYear is 26 halves less twelve payments, and Extra a twelfth of it, rounded half away from
+// zero.
+MoreAYear, Extramoney.Money
+// Sooner and Saves compare with nothing extra.
+SoonerSpan
+Savesmoney.Money
+}
+type View struct {
+// MemberID limits the list to the loans of one member and the shared ones. "none" is only the
+// shared ones, and empty the whole household. It does not hide the loan that AccountID names.
+MemberIDstring
+// AccountID is the loan to return in full, or empty for the list.
+AccountIDstring
+// Extra is an amount to pay on top each month, as it stands in the address: "100" or "51.67", in
+// the currency of that loan. What is not an amount above zero in that currency counts as nothing.
+// More than what is owed counts as what is owed.
+Extrastring
+}
+type Year struct {
+Yearint
+// Interest is the sum of the interest of Months, and Left what is owed after the last of them.
+Interest, Leftmoney.Money
+Months[]Month
+}
