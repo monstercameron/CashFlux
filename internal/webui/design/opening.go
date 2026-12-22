@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+)
+
+// Attention is one thing that needs a decision, with the action that settles it.
+type Attention struct {
+	ID     string
+	Tone   Tone // Watch or Bad
+	Text   Sentence
+	Action widgets.Action
+}
+
+// Opening is what a page says first.
+type Opening struct {
+	// Answer is one or two sentences. See "The page" in the design language.
+	Answer []Sentence
+	// Links are quiet links under the answer.
+	Links []widgets.Action
+	// Attention holds at most three entries, worst first.
+	Attention []Attention
+}
+
+const maxAttention = 3
+
+var (
+	openingStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"))
+	}}
+	answerStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0; max-width: 34ch; font-family: var(--fw-font-display); font-size: clamp(1.625rem, 1.1rem + 2.2vw, 2.5rem); font-weight: var(--fw-weight-regular); line-height: 1.25; text-wrap: pretty; color: var(--fw-fg)"))
+	}}
+	linksStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: var(--fw-space-2xs) var(--fw-space-md)"))
+	}}
+	linkStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: inline-flex; align-items: center; margin: 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; font-size: var(--fw-text-base); text-align: start; color: var(--fw-fg-soft); text-decoration: underline; text-decoration-color: var(--fw-border-strong); text-underline-offset: var(--fw-size-underline-offset); cursor: pointer"),
+			css.Media("(hover: hover)", css.Hover(css.Decls("color: var(--fw-blue); text-decoration-color: currentColor"))), ds.FocusRing, ds.Touch())
+	}}
+	attentionStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; gap: var(--fw-space-xs); margin: 0; padding: 0; list-style: none"))
+	}}
+)
+
+// opening draws the parts there are. Each is drawn again only when it changes, so that a change
+// elsewhere does not take the focus from its buttons.
+func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
+	now := func(t *rx.Track) Opening { return newest(get(t)) }
+	return h.If(func(t *rx.Track) bool { o := now(t); return len(o.Answer)+len(o.Links)+len(o.Attention) > 0 }, func(ctx context.Context) h.Node {
+		return h.Div(openingStyle.Sheet(),
+			h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 }, func(ctx context.Context) h.Node {
+				return answer(ctx, func(t *rx.Track) []Sentence { return now(t).Answer })
+			}),
+			h.If(func(t *rx.Track) bool { return len(now(t).Links) > 0 }, func(context.Context) h.Node {
+				return h.Div(linksStyle.Sheet(), textLinks(func(t *rx.Track) []widgets.Action { return now(t).Links }))
+			}),
+			h.If(func(t *rx.Track) bool { return len(now(t).Attention) > 0 }, func(ctx context.Context) h.Node {
+				return h.Ul(attentionStyle.Sheet(), kit.Msg("web.attention").Attr(ctx, "aria-label"), attentions(func(t *rx.Track) []Attention {
+					all := now(t).Attention
+					return all[:min(maxAttention, len(all))]
+				}))
+			}))
+	})
+}
+
+// answer is read out when it changes. The first one is not: the person has just come to the page
+// and is reading it.
+func answer(ctx context.Context, sentences rx.Getter[[]Sentence]) h.Node {
+	live := rx.New("off")
+	rx.AfterCommit(ctx, func() { live.Set("polite") })
+	return h.P(answerStyle.Sheet(), h.Data("answer", ""), h.Aria("atomic", "true"), h.BindAttr("aria-live", live.Get),
+		h.Key(func(t *rx.Track) string { return fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
+			var parts []h.Item
+			for i, s := range sentences(rx.Untracked()) {
+				if i > 0 {
+					parts = append(parts, h.T(" "))
+				}
+				parts = append(parts, s.Nodes(ctx))
+			}
+			return h.Fragment(parts...)
+		}))
+}
+
+// textLinks draws actions as links in a line of text.
+func textLinks(actions rx.Getter[[]widgets.Action]) h.Node {
+	return h.Key(func(t *rx.Track) string {
+		var shape strings.Builder
+		for _, a := range actions(t) {
+			shape.WriteString(actionShape(a) + " ")
+		}
+		return shape.String()
+	}, func(ctx context.Context, _ string) h.Node {
+		var links []h.Item
+		for i := range actions(rx.Untracked()) {
+			links = append(links, textLink(ctx, func(t *rx.Track) widgets.Action { return at(actions(t), i) }))
+		}
+		return h.Fragment(links...)
+	})
+}
+
+// textLink is an action drawn as a link. One without an address is a button all the same.
+func textLink(ctx context.Context, action rx.Getter[widgets.Action]) h.Node {
+	first := action(rx.Untracked())
+	items := []h.Item{linkStyle.Sheet(), h.Text(func(t *rx.Track) string { return action(t).Label.Getter(ctx)(t) }),
+		h.OnClick(func(h.Event) {
+			if click := action(rx.Untracked()).OnClick; click != nil {
+				click()
+			}
+		})}
+	items = append(items, first.Attrs...)
+	if first.Href == "" {
+		return h.Button(append(items, h.Type("button"))...)
+	}
+	return link(ctx, func(t *rx.Track) string { return action(t).Href }, items...)
+}
+
+func attentions(entries rx.Getter[[]Attention]) h.Node {
+	return h.ForSlice(entries, func(a Attention) string { return a.ID }, func(a, b Attention) bool { return reflect.DeepEqual(a, b) },
+		func(_ context.Context, item rx.Read[Attention], _ rx.Read[int]) h.Node {
+			return h.Li(h.Key(func(t *rx.Track) string { a := item.Get(t); return string(a.Tone) + " " + actionShape(a.Action) }, func(ctx context.Context, _ string) h.Node {
+				return attention(ctx, item)
+			}))
+		})
+}
+
+func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
+	first := item.Peek()
+	tone := widgets.ToneWarning
+	if first.Tone == Bad {
+		tone = widgets.ToneDanger
+	}
+	action := first.Action
+	action.Variant = kit.Secondary
+	action.Label = kit.Fn(func(t *rx.Track) string { return item.Get(t).Action.Label.Getter(ctx)(t) })
+	action = opens(ctx, action)
+	action.OnClick = func() {
+		if click := opens(ctx, item.Peek().Action).OnClick; click != nil {
+			click()
+		}
+	}
+	return widgets.Alert(ctx, widgets.AlertOpts{
+		Common: kit.Common{ID: first.ID}, Tone: tone, Actions: []widgets.Action{action},
+		Text: kit.Fn(func(t *rx.Track) string { return item.Get(t).Text.String(ctx) }),
+	})
+}

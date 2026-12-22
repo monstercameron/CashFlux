@@ -15,22 +15,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
-// Attention is one thing that needs a decision, with the action that settles it.
-type Attention struct {
-	ID     string
-	Tone   Tone // Watch or Bad
-	Text   Sentence
-	Action widgets.Action
-}
-
-// Opening is what a page says first.
-type Opening struct {
-	// Answer is one or two sentences. See "The page" in the design language.
-	Answer []Sentence
-	// Attention holds at most three entries, worst first.
-	Attention []Attention
-}
-
 // PageOpts parameterises Page.
 type PageOpts struct {
 	Title kit.Text
@@ -41,7 +25,9 @@ type PageOpts struct {
 	// MainWhen shows the main action only while it is true, for example while the member may edit.
 	MainWhen rx.Getter[bool]
 	// More are the other actions of the page, shown in a menu.
-	More   []widgets.MenuEntry
+	More []widgets.MenuEntry
+	// MoreFn is used instead of More when the menu depends on data.
+	MoreFn rx.Getter[[]widgets.MenuEntry]
 	OnMore func(id string)
 	// ViewOnly tells a read-only member so, in one line.
 	ViewOnly rx.Getter[bool]
@@ -51,8 +37,9 @@ type PageOpts struct {
 }
 
 var (
+	// A column and not a grid: in a grid nothing could stay in sight longer than its own line.
 	pageStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-lg); padding-block-end: var(--fw-space-lg)"))
+		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg); padding-block-end: var(--fw-space-lg)"))
 	}}
 	headStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md)"))
@@ -60,14 +47,8 @@ var (
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; margin-inline-end: auto; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"))
 	}}
-	answerStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; max-width: 34ch; font-family: var(--fw-font-display); font-size: clamp(1.625rem, 1.1rem + 2.2vw, 2.5rem); font-weight: var(--fw-weight-regular); line-height: 1.25; text-wrap: pretty; color: var(--fw-fg)"))
-	}}
 	noteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; color: var(--fw-muted)"))
-	}}
-	attentionStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; gap: var(--fw-space-xs); margin: 0; padding: 0; list-style: none"))
 	}}
 )
 
@@ -82,7 +63,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		}))
 	}
 	if o.Opening != nil {
-		items = append(items, h.Key(o.Opening, opening))
+		items = append(items, opening(ctx, o.Opening))
 	}
 	if o.Body != nil {
 		items = append(items, o.Body(ctx))
@@ -95,18 +76,13 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	if o.Scope != nil {
 		items = append(items, o.Scope(ctx))
 	}
-	if len(o.More) > 0 {
-		items = append(items, widgets.Menu(ctx, widgets.MenuOpts{
-			Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost,
-		}))
+	if o.MoreFn != nil {
+		items = append(items, moreMenu(o.MoreFn, o.OnMore))
+	} else if len(o.More) > 0 {
+		items = append(items, moreMenu(rx.Const(o.More), o.OnMore))
 	}
 	if o.Main != nil {
-		button := func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
-				Label: o.Main.Label, Icon: o.Main.Icon, Variant: o.Main.Variant, OnClick: o.Main.OnClick,
-				Common: kit.Common{ID: o.Main.ID, Disabled: o.Main.Disabled, Attrs: o.Main.Attrs},
-			})
-		}
+		button := func(ctx context.Context) h.Node { return mainButton(ctx, *o.Main) }
 		if o.MainWhen != nil {
 			items = append(items, h.If(o.MainWhen, button))
 		} else {
@@ -116,43 +92,22 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	return h.Header(items...)
 }
 
-func opening(ctx context.Context, o *Opening) h.Node {
-	if o == nil {
-		return h.Fragment()
-	}
-	items := []h.Item{openingStyle.Sheet()}
-	if len(o.Answer) > 0 {
-		sentences := []h.Item{answerStyle.Sheet(), h.Data("answer", "")}
-		for i, s := range o.Answer {
-			if i > 0 {
-				sentences = append(sentences, h.T(" "))
-			}
-			sentences = append(sentences, s.Nodes(ctx))
-		}
-		items = append(items, h.P(sentences...))
-	}
-	if len(o.Attention) > 0 {
-		list := []h.Item{attentionStyle.Sheet(), kit.Msg("web.attention").Attr(ctx, "aria-label")}
-		for _, a := range o.Attention[:min(3, len(o.Attention))] {
-			list = append(list, h.Li(attention(ctx, a)))
-		}
-		items = append(items, h.Ul(list...))
-	}
-	return h.Div(items...)
+func mainButton(ctx context.Context, action widgets.Action) h.Node {
+	action = opens(ctx, action)
+	return kit.Button(ctx, kit.ButtonOpts{
+		Label: action.Label, Icon: action.Icon, Leading: action.Leading, Variant: action.Variant, Href: action.Href, Busy: action.Busy, OnClick: action.OnClick,
+		Common: kit.Common{ID: action.ID, Disabled: action.Disabled, Attrs: action.Attrs},
+	})
 }
 
-var openingStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"))
-}}
-
-func attention(ctx context.Context, a Attention) h.Node {
-	tone := widgets.ToneWarning
-	if a.Tone == Bad {
-		tone = widgets.ToneDanger
-	}
-	action := a.Action
-	action.Variant = kit.Secondary
-	return widgets.Alert(ctx, widgets.AlertOpts{
-		Common: kit.Common{ID: a.ID}, Tone: tone, Text: kit.Lit(a.Text.String(ctx)), Actions: []widgets.Action{action},
+// moreMenu is there while it has entries.
+func moreMenu(entries rx.Getter[[]widgets.MenuEntry], choose func(id string)) h.Node {
+	return h.Key(func(t *rx.Track) string { return entriesShape(entries(t)) }, func(ctx context.Context, shape string) h.Node {
+		if shape == "" {
+			return h.Fragment()
+		}
+		return widgets.Menu(ctx, widgets.MenuOpts{
+			Label: kit.Msg("web.more"), Items: liveEntries(ctx, entries), OnSelect: choose, Variant: kit.Ghost,
+		})
 	})
 }

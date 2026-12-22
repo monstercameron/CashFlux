@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func overspent(name string) design.Sentence { return design.Say("t.over", design.Word("name", name)) }
+
+// The first answer is what the person came to read; only a change of it is announced.
+func TestAnswerIsAnnouncedWhenItChanges(t *testing.T) {
+	now := rx.New[*design.Opening](nil)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), Opening: now.Get})
+	})
+	if len(s.QueryAll("[data-answer]")) != 0 {
+		t.Error("there is an answer before it is known")
+	}
+	now.Set(&design.Opening{Answer: []design.Sentence{overspent("Food")}})
+	s.Flush()
+	region := s.QueryAll("[data-answer]")[0]
+	if live, _ := region.Attr("aria-live"); live != "polite" || region.Text() != "Food is over." {
+		t.Errorf("%q in a region that is %q", region.Text(), live)
+	}
+	now.Set(&design.Opening{Answer: []design.Sentence{overspent("Rent")}})
+	s.Flush()
+	if region.Text() != "Rent is over." {
+		t.Errorf("the change is not in the same region: %q", region.Text())
+	}
+}
+
+func TestOpeningLinks(t *testing.T) {
+	pressed := ""
+	link := func(id, href string) widgets.Action {
+		return widgets.Action{ID: id, Label: kit.Lit("Go to " + id), Href: href, OnClick: func() { pressed = id }}
+	}
+	var at *router.Context
+	s := webuitest.New(t).Open(t, "/t", "/t?month=2026-03", func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), Opening: rx.Const(&design.Opening{
+			Links: []widgets.Action{link("reasons", "?open=why"), link("nothing", "")},
+		})})
+	}, copyText)
+	s.Press("button", "Go to nothing")
+	if pressed != "nothing" {
+		t.Error("a link without an address does nothing")
+	}
+	s.Press("link", "Go to reasons")
+	if got := at.Location(rx.Untracked()).RawQuery; got != "month=2026-03&open=why" || pressed != "reasons" {
+		t.Errorf("went to %q after %q", got, pressed)
+	}
+}
+
+func TestPageMenuFollowsTheData(t *testing.T) {
+	entries := rx.NewEqual([]widgets.MenuEntry(nil), func(_, _ []widgets.MenuEntry) bool { return false })
+	chosen := ""
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), MoreFn: entries.Get, OnMore: func(id string) { chosen = id }})
+	})
+	if strings.Contains(s.Text(), "More") {
+		t.Error("there is an empty menu")
+	}
+	entries.Set([]widgets.MenuEntry{{ID: "all", Label: kit.Lit("Show all")}})
+	s.Flush()
+	s.User.Click(s.QueryAll("[data-menu]")[0])
+	s.Press("menuitem", "Show all")
+	if chosen != "all" {
+		t.Errorf("chose %q", chosen)
+	}
+}
+
+func TestMainActionFollowsItsAddress(t *testing.T) {
+	var at *router.Context
+	s := webuitest.New(t).Open(t, "/t", "/t?month=2026-03", func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), Main: &widgets.Action{Label: kit.Lit("Add"), Href: "?open=new"}})
+	}, copyText)
+	s.Press("button", "Add")
+	if got := at.Location(rx.Untracked()); got.Path != "/t" || got.RawQuery != "month=2026-03&open=new" {
+		t.Errorf("went to %+v", got)
+	}
+}

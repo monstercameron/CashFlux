@@ -25,7 +25,18 @@ func pageHead(ctx context.Context, _ *router.Context) h.Node {
 		ViewOnly: rx.Const(true),
 		More:     []widgets.MenuEntry{{ID: "print", Label: kit.Lit("Print")}, {ID: "export", Label: kit.Lit("Export")}},
 		Main:     &widgets.Action{ID: "add", Label: kit.Lit("Add something")},
-		Opening: rx.Const(&design.Opening{Answer: []design.Sentence{design.Say("web.specimen.answer",
-			design.Figure("amount", "$1,412.60", design.Plain), design.Word("day", "Friday"))}}),
+		Opening: rx.Const(&design.Opening{
+			Answer: []design.Sentence{design.Say("web.specimen.answer",
+				design.Figure("amount", "$1,412.60", design.Plain), design.Word("day", "Friday"))},
+			Links: []widgets.Action{{ID: "why", Label: kit.Lit("How this adds up"), Href: "?open=why"}, {ID: "plan", Label: kit.Lit("Plan the month"), Href: "/planning"}},
+			Attention: []design.Attention{
+				{ID: "groceries", Tone: design.Bad, Text: overspent("$38"), Action: widgets.Action{ID: "move", Label: kit.Lit("Move money")}},
+				{ID: "dining", Tone: design.Watch, Text: overspent("$42"), Action: widgets.Action{ID: "why", Label: kit.Lit("See why"), Href: "?open=dining"}},
+			},
+		}),
 	})
+}
+
+func overspent(amount string) design.Sentence {
+	return design.Say("web.specimen.answer", design.Word("amount", amount), design.Word("day", "Mar 31"))
 }
