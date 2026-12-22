@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/planningmodel"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -92,6 +93,59 @@ func TestSpendableTakesOffWhatIsStillOwed(t *testing.T) {
 	}
 	if b := page.Tiles.Bills; b.Total != 1 || b.Due.Amount != usd(40000) || b.Rows[0].Name != "rent" {
 		t.Errorf("tile: %+v", b)
+	}
+}
+
+// The line of the cash goes through every payment that is taken off, and ends at what is left.
+func TestTheCashDayByDay(t *testing.T) {
+	f, api := sample(t)
+	twice := repeating("twice", 1000, on(3, 4))
+	twice.Cadence = domain.CadenceWeekly
+	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 20)), repeating("late", 30000, on(3, 10)), twice)
+	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 60000, on(9, 18)))
+	f.Store.Write(t, "appkv", bills.KeepKey, `{"Amount":150000,"Currency":"USD"}`)
+	page := home(t, api, "", dashboard.TileAttention)
+	line, s := page.Cash, page.Spendable
+	// "twice" was missed on the 4th and the 11th, and is due again today and on the 25th.
+	if line == nil || len(line.Days) != 14 || !line.Days[0].Day.Equal(on(3, 18)) || !line.Days[13].Day.Equal(s.Until) {
+		t.Fatalf("%+v", line)
+	}
+	for i, want := range map[int]int64{0: 208000 - 30000 - 1000 - 1000, 1: 176000, 2: 136000, 6: 136000, 7: 135000, 13: 135000} {
+		if line.Days[i].Amount != usd(want) {
+			t.Errorf("day %d: %v, want %d", i, line.Days[i].Amount, want)
+		}
+	}
+	if line.Start.Amount != usd(208000) || line.Low.Amount != usd(135000) || !line.Low.Day.Equal(on(3, 25)) || line.Keep != usd(150000) || line.Tight != dues.BelowKeep {
+		t.Errorf("%+v", line)
+	}
+	if left, err := s.Left.Amount.Add(s.Goals.Amount); err != nil || line.Days[13].Amount != left {
+		t.Errorf("it ends at %v, and %v are left with what goals ask for", line.Days[13].Amount, left)
+	}
+	if len(line.Moves) != s.LateCount+s.BillCount {
+		t.Fatalf("%d moves, %d late and %d open", len(line.Moves), s.LateCount, s.BillCount)
+	}
+	if first := line.Moves[0]; !first.Late || !first.Day.Equal(on(3, 18)) || !first.Amount.IsNegative() || first.RecordID != "recurring:"+first.Name {
+		t.Errorf("%+v", first)
+	}
+	for _, need := range page.Needs {
+		if need.Name == "twice" && need.Missed != 1 {
+			t.Errorf("%+v", need)
+		}
+	}
+}
+
+func TestTheCashWithoutARateOrAnAccount(t *testing.T) {
+	f, api := sample(t)
+	foreign := repeating("abroad", 0, on(3, 20))
+	foreign.Amount = money.New(-5000, "GBP")
+	kerneltest.Seed(t, f, kernel.Recurring, foreign)
+	line := home(t, api, "").Cash
+	if len(line.Moves) != 1 || line.Moves[0].Amount != foreign.Amount || !slices.Equal(line.Missing, []string{"GBP"}) || line.Low.Amount != usd(208000) || line.Tight != dues.Calm {
+		t.Errorf("%+v", line)
+	}
+	_, empty := fresh(t)
+	if line := home(t, empty, "").Cash; line != nil {
+		t.Errorf("without an account: %+v", line)
 	}
 }
 

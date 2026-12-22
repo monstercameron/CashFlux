@@ -55,7 +55,7 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	if b.DueDates, err = kernelread.ReadDueDates(r); err != nil {
 		return b, err
 	}
-	if b.Keep, err = keep(r, b.Rates); err != nil {
+	if b.Keep, err = Keep(r, b.Rates); err != nil {
 		return b, err
 	}
 	if b.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
@@ -81,8 +81,8 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	return b, nil
 }
 
-// keep reads the amount to keep in the household's currency.
-func keep(r kernel.Reader, rates currency.Rates) (money.Money, error) {
+// Keep reads the cash that the household wants to have at all times, in its currency.
+func Keep(r kernel.Reader, rates currency.Rates) (money.Money, error) {
 	var raw [3]string
 	for i, key := range []string{bills.KeepKey, bills.PlanKey, bills.PlanningKey} {
 		var err error

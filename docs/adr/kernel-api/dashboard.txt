@@ -185,12 +185,41 @@ Total, Over, Behind, Near, Fineint
 // an exchange rate that keep them from it.
 Unavailable, Missing[]string
 }
+type CashDay struct {
+Daytime.Time
+Amountmoney.Money
+}
 type CashFlow struct {
 Months[]Flow
 // Compared says whether more or less came in than went out in the last of them, and Difference
 // how much.
 ComparedComparison
 Differencemoney.Money
+}
+type CashLine struct {
+// Start is Spendable.Cash, before anything of the line is paid.
+Startkernel.Total
+// Days is the balance at the end of every day, today first. What is late is taken off today.
+Days[]CashDay
+// Moves are the payments in the order they are taken off.
+Moves[]CashMove
+// Low is the first of the days with the lowest balance, and Tight whether it is one to worry about.
+LowCashDay
+Tightdues.Tightness
+// Keep is the cash that the household wants to have at all times, zero when it did not say or
+// when the page is about one member.
+Keepmoney.Money
+// Missing are the currencies without an exchange rate. Their payments are in Moves and are not
+// taken off.
+Missing[]string
+}
+type CashMove struct {
+RecordID, Namestring
+// Day is the day it is taken off: today for one that is Late.
+Daytime.Time
+// Amount is below zero, in the currency of the bill.
+Amountmoney.Money
+Latebool
 }
 type Change struct {
 KindChangeKind
@@ -286,6 +315,8 @@ Amountmoney.Money
 Daytime.Time
 DaysLeftint
 Countint
+// Missed counts the later due dates of a late bill that have passed and are open too.
+Missedint
 // Household marks what is about the household's to-dos and not about money.
 Householdbool
 }
@@ -442,6 +473,8 @@ Members[]Member
 SpendableSpendable
 // Late is every payment that is late, whatever Needs lists.
 LateLate
+// Cash is how Spendable comes about day by day. It is nil when no account holds cash.
+Cash*CashLine
 // Needs is everything that deserves a look, worst first.
 Needs[]Need
 SetupSetup

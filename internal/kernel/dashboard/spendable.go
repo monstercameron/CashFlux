@@ -35,9 +35,10 @@ func (f *facts) cashAccounts() (accounts []domain.Account, balances []money.Mone
 	return accounts, balances, nil
 }
 
-// dueBill is a payment nobody has dealt with, and whether somebody has to act to pay it.
+// dueBill is a payment nobody has dealt with, how many later ones were missed too, and whether somebody has to act to pay it.
 type dueBill struct {
 	Bill
+	missed int
 	byHand bool
 }
 
@@ -71,7 +72,7 @@ func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 	}
 	out := make([]dueBill, len(unpaid))
 	for i, bill := range unpaid {
-		out[i] = dueBill{Bill: billRow(bill), byHand: !collected[bill.AccountID]}
+		out[i] = dueBill{Bill: billRow(bill), missed: bill.Missed, byHand: !collected[bill.AccountID]}
 	}
 	return out, nil
 }
@@ -88,11 +89,18 @@ func billRow(bill bills.Bill) Bill {
 
 // owed are the payments that Spendable takes off.
 func (f *facts) owed() (safespend.Owed, error) {
+	if f.toPay != nil {
+		return *f.toPay, nil
+	}
 	settled, err := kernelread.Settled(f.r)
 	if err != nil {
 		return safespend.Owed{}, err
 	}
-	return safespend.Owe(f.accounts, f.recurringInView(), f.all, settled, f.today)
+	owed, err := safespend.Owe(f.accounts, f.recurringInView(), f.all, settled, f.today)
+	if err == nil {
+		f.toPay = &owed
+	}
+	return owed, err
 }
 
 func (f *facts) billList(limit int) (*Bills, error) {

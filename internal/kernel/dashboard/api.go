@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
@@ -76,6 +77,8 @@ type Page struct {
 	Spendable Spendable
 	// Late is every payment that is late, whatever Needs lists.
 	Late Late
+	// Cash is how Spendable comes about day by day. It is nil when no account holds cash.
+	Cash *CashLine
 	// Needs is everything that deserves a look, worst first.
 	Needs []Need
 	Setup Setup
@@ -134,6 +137,42 @@ type Spendable struct {
 	Old []UnconfirmedRow
 }
 
+// CashLine plays the payments that Spendable takes off against the cash, up to Spendable.Until. It has
+// no income, so that nobody spends what has not arrived: the last day is Left and Goals together.
+type CashLine struct {
+	// Start is Spendable.Cash, before anything of the line is paid.
+	Start kernel.Total
+	// Days is the balance at the end of every day, today first. What is late is taken off today.
+	Days []CashDay
+	// Moves are the payments in the order they are taken off.
+	Moves []CashMove
+	// Low is the first of the days with the lowest balance, and Tight whether it is one to worry about.
+	Low   CashDay
+	Tight dues.Tightness
+	// Keep is the cash that the household wants to have at all times, zero when it did not say or
+	// when the page is about one member.
+	Keep money.Money
+	// Missing are the currencies without an exchange rate. Their payments are in Moves and are not
+	// taken off.
+	Missing []string
+}
+
+// CashDay is the balance at the end of a day.
+type CashDay struct {
+	Day    time.Time
+	Amount money.Money
+}
+
+// CashMove is one payment of a CashLine. RecordID names the bill, as in Need.
+type CashMove struct {
+	RecordID, Name string
+	// Day is the day it is taken off: today for one that is Late.
+	Day time.Time
+	// Amount is below zero, in the currency of the bill.
+	Amount money.Money
+	Late   bool
+}
+
 // UnconfirmedRow is an account whose balance needs confirming.
 type UnconfirmedRow struct {
 	ID, Name string
@@ -153,10 +192,10 @@ const (
 	// NeedOver is a budget that is used up and more: RecordID, Amount too much, and DaysLeft in its
 	// period after today.
 	NeedOver NeedKind = "over"
-	// NeedBillLate is a payment whose day has passed: RecordID, Amount, Day. RecordID names the bill,
-	// which is a repeating payment ("recurring:" and its id) or a debt (the id of the account).
+	// NeedBillLate is a payment whose day has passed: RecordID, Amount, Day, Missed. RecordID names the
+	// bill, which is a repeating payment ("recurring:" and its id) or a debt (the id of the account).
 	NeedBillLate NeedKind = "billLate"
-	// NeedBill is a payment that is due soon, with the same fields.
+	// NeedBill is a payment that is due soon, with the same fields but Missed.
 	NeedBill NeedKind = "bill"
 	// NeedTaskLate is a to-do whose day has passed: RecordID, Day.
 	NeedTaskLate NeedKind = "taskLate"
@@ -200,6 +239,8 @@ type Need struct {
 	Day            time.Time
 	DaysLeft       int
 	Count          int
+	// Missed counts the later due dates of a late bill that have passed and are open too.
+	Missed int
 	// Household marks what is about the household's to-dos and not about money.
 	Household bool
 }

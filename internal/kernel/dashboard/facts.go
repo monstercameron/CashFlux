@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
@@ -51,6 +52,8 @@ type facts struct {
 	tasks      []domain.Task
 
 	setup Setup
+	// toPay is what owed returned, once somebody asked.
+	toPay *safespend.Owed
 }
 
 // tomorrow is the first moment that is not part of today.
@@ -139,7 +142,7 @@ func (f *facts) records() (err error) {
 	if f.budgets, err = kernel.List(f.r, kernel.Budgets); err != nil {
 		return err
 	}
-	if f.recurring, err = kernel.List(f.r, kernel.Recurring); err != nil {
+	if f.recurring, err = kernelread.Recurring(f.r); err != nil {
 		return err
 	}
 	if f.goals, err = kernel.List(f.r, kernel.Goals); err != nil {

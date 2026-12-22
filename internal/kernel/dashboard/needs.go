@@ -123,7 +123,7 @@ func (f *facts) billNeeds(days int) ([]Need, error) {
 		case listed[bill.ID]:
 			continue
 		case bill.Days < 0:
-			need.Kind, need.Level = NeedBillLate, Wrong
+			need.Kind, need.Level, need.Missed = NeedBillLate, Wrong, bill.missed
 		case bill.Days <= 1 && bill.byHand:
 			need.Level = Now
 		}

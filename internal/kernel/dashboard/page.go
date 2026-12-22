@@ -40,6 +40,9 @@ func (f *facts) page(ctx context.Context, view View) (page Page, err error) {
 	if page.Spendable, err = f.spendable(); err != nil {
 		return Page{}, err
 	}
+	if page.Cash, err = f.cashLine(page.Spendable); err != nil {
+		return Page{}, err
+	}
 	if page.Late, err = f.late(); err != nil {
 		return Page{}, err
 	}

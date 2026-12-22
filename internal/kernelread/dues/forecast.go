@@ -44,7 +44,7 @@ func (b Book) Forecast(to time.Time) (Forecast, error) {
 	if err := out.play(b.Today, b.Rates.Base); err != nil {
 		return out, err
 	}
-	out.Tight = tightness(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, b.Keep.Amount)
+	out.Tight = TightnessOf(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, b.Keep.Amount)
 	return out, nil
 }
 
@@ -90,7 +90,7 @@ func (b Book) AccountForecast(id string, to time.Time) (Forecast, bool, error) {
 	if err := out.play(b.Today, account.Currency); err != nil {
 		return out, false, err
 	}
-	out.Tight = tightness(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, 0)
+	out.Tight = TightnessOf(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, 0)
 	return out, len(out.Events) > 0, nil
 }
 
@@ -209,8 +209,8 @@ func (f *Forecast) play(today time.Time, code string) error {
 	return nil
 }
 
-// tightness judges the lowest balance against what there was at the start.
-func tightness(start, low, keep int64) Tightness {
+// TightnessOf judges the lowest balance against what there was at the start and what is to be kept.
+func TightnessOf(start, low, keep int64) Tightness {
 	switch {
 	case low < 0:
 		return RunsOut
