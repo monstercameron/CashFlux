@@ -33,7 +33,10 @@ type PageOpts struct {
 	ViewOnly rx.Getter[bool]
 	// Opening returns nil until it is known. Nil leaves the opening out for good.
 	Opening rx.Getter[*Opening]
-	Body    func(context.Context) h.Node
+	// Step names the step a page of several steps is at. When it changes, the focus goes to the
+	// answer.
+	Step rx.Getter[string]
+	Body func(context.Context) h.Node
 }
 
 var (
@@ -45,7 +48,7 @@ var (
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md)"))
 	}}
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; margin-inline-end: auto; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"))
+		return css.Style(css.Decls("margin: 0; margin-inline-end: auto; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), ds.FocusRing)
 	}}
 	noteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; color: var(--fw-muted)"))
@@ -57,6 +60,9 @@ var (
 func Page(ctx context.Context, o PageOpts) h.Node {
 	title := o.Title.Getter(ctx)
 	items := []h.Item{pageStyle.Sheet(), head.BindTitle(title), h.Data("page", ""), pageHead(ctx, o, title)}
+	if o.Step != nil {
+		items = append(items, leadToStep(ctx, o.Step))
+	}
 	if o.ViewOnly != nil {
 		items = append(items, h.If(o.ViewOnly, func(ctx context.Context) h.Node {
 			return h.P(noteStyle.Sheet(), kit.Msg("web.viewOnly").Node(ctx))
@@ -72,7 +78,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 }
 
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
-	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.Text(title))}
+	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1), h.Text(title))}
 	if o.Scope != nil {
 		items = append(items, o.Scope(ctx))
 	}

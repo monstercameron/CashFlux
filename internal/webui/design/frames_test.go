@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func TestOpeningPart(t *testing.T) {
+	answer := rx.New[*design.Opening](nil)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), Body: func(ctx context.Context) h.Node { return design.OpeningPart(ctx, answer.Get) }})
+	})
+	if len(s.QueryAll("[data-answer]")) != 0 {
+		t.Error("there is an answer before it is known")
+	}
+	answer.Set(&design.Opening{Answer: []design.Sentence{overspent("Food")}, Attention: []design.Attention{{ID: "food", Tone: design.Bad, Text: overspent("Food"), Action: widgets.Action{Label: kit.Msg("t.move")}}}})
+	s.WaitFor("the answer", func() bool { a := s.QueryAll("[data-answer]"); return len(a) == 1 && a[0].Text() == "Food is over." })
+	s.Find("button", "Move money")
+}
+
+func TestWritten(t *testing.T) {
+	// {day} stands in the text of the person and is not a value of ours.
+	sentence := design.Written(design.Word("", "The shop made "), design.Figure("", "$41", design.Good), design.Word("", " by {day}, 100% mine."))
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		expect(t, sentence.String(ctx), "The shop made $41 by {day}, 100% mine.")
+		return h.P(sentence.Nodes(ctx))
+	})
+	expect(t, s.Text(), "The shop made $41 by {day}, 100% mine.")
+	if strong := s.QueryAll("strong"); len(strong) != 1 || strong[0].Text() != "$41" {
+		t.Error("only the figure is bold")
+	}
+}
+
+// The order in the page is the order people read and tab in, on every width.
+func TestBeside(t *testing.T) {
+	text := func(s string) func(context.Context) h.Node {
+		return func(context.Context) h.Node { return h.P(h.T(s)) }
+	}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Beside(ctx, text("the list"), text("the reasons"))
+	})
+	if p := s.QueryAll("p"); len(p) != 2 || p[0].Text() != "the list" || p[1].Text() != "the reasons" {
+		t.Errorf("got %q", s.Text())
+	}
+}
+
+func TestStepLeadsToTheAnswer(t *testing.T) {
+	step := rx.New("currency")
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), Step: step.Get,
+			Opening: func(t *rx.Track) *design.Opening {
+				if step.Get(t) == "done" {
+					return nil
+				}
+				return &design.Opening{Answer: []design.Sentence{overspent(step.Get(t))}}
+			},
+			Body: func(ctx context.Context) h.Node {
+				return kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Next"), OnClick: func() { step.Set("accounts") }})
+			}})
+	})
+	if got := focused(s); got != "" {
+		t.Errorf("%q took the focus before anything happened", got)
+	}
+	s.Press("button", "Next")
+	s.WaitFor("the focus on the answer", func() bool { return focused(s) == "accounts is over." })
+	step.Set("done")
+	s.WaitFor("the focus on the title", func() bool { return focused(s) == "Budgets" })
+}

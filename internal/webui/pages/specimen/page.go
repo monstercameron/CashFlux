@@ -32,6 +32,7 @@ type part struct {
 func parts() []part {
 	return slices.Concat(
 		pageParts(),
+		frameParts(),
 		formParts(),
 		rowParts(),
 	)
@@ -62,4 +63,5 @@ func index(ctx context.Context, all []part) h.Node {
 var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.specimen.title":  "Specimens",
 	"web.specimen.answer": "You can spend {amount} until {day}.",
+	"web.specimen.figure": "{amount}",
 }}

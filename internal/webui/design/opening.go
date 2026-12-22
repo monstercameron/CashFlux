@@ -42,7 +42,7 @@ var (
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"))
 	}}
 	answerStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; max-width: 34ch; font-family: var(--fw-font-display); font-size: clamp(1.625rem, 1.1rem + 2.2vw, 2.5rem); font-weight: var(--fw-weight-regular); line-height: 1.25; text-wrap: pretty; color: var(--fw-fg)"))
+		return css.Style(css.Decls("margin: 0; max-width: 34ch; font-family: var(--fw-font-display); font-size: clamp(1.625rem, 1.1rem + 2.2vw, 2.5rem); font-weight: var(--fw-weight-regular); line-height: 1.25; text-wrap: pretty; color: var(--fw-fg)"), ds.FocusRing)
 	}}
 	linksStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: var(--fw-space-2xs) var(--fw-space-md)"))
@@ -82,7 +82,7 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 func answer(ctx context.Context, sentences rx.Getter[[]Sentence]) h.Node {
 	live := rx.New("off")
 	rx.AfterCommit(ctx, func() { live.Set("polite") })
-	return h.P(answerStyle.Sheet(), h.Data("answer", ""), h.Aria("atomic", "true"), h.BindAttr("aria-live", live.Get),
+	return h.P(answerStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "answer")), h.TabIndex(-1), h.Data("answer", ""), h.Aria("atomic", "true"), h.BindAttr("aria-live", live.Get),
 		h.Key(func(t *rx.Track) string { return fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
 			var parts []h.Item
 			for i, s := range sentences(rx.Untracked()) {

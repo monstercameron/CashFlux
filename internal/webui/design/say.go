@@ -59,10 +59,21 @@ func SayCount(key string, count int, parts ...Part) Sentence {
 	return Sentence{Key: key, Count: count, Plural: true, Parts: parts}
 }
 
+// Written is a sentence a person wrote, which has no message in the catalogue. Its words are Word
+// parts and the values in it Figure parts; their names do not matter.
+func Written(parts ...Part) Sentence { return Sentence{Parts: parts} }
+
 // Marks around a value's position. They cannot be typed, so no message contains them.
 const markOpen, markClose = "\x02", "\x03"
 
 func (s Sentence) resolve(ctx context.Context, value func(i int, p Part) string) string {
+	if s.Key == "" {
+		var written strings.Builder
+		for i, part := range s.Parts {
+			written.WriteString(value(i, part))
+		}
+		return written.String()
+	}
 	args := make([]i18n.Arg, 0, len(s.Parts)+1)
 	for i, part := range s.Parts {
 		args = append(args, i18n.Str(part.Name, value(i, part)))
