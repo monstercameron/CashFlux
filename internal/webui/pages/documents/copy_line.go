@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+
+package documents
+
+import "github.com/monstercameron/GoWebFrameWerks/i18n"
+
+// lineCopy is about one line and the question it has.
+var lineCopy = i18n.Catalog{
+	Messages: map[string]string{
+		"web.documents.line.noCategory":   "No category",
+		"web.documents.line.same":         "Same as {name}?",
+		"web.documents.line.transfer":     "Transfer with {account}?",
+		"web.documents.line.receipt":      "Receipt of {shop}?",
+		"web.documents.line.payment":      "Which payment is it?",
+		"web.documents.line.noPayment":    "No payment found",
+		"web.documents.line.deleted":      "You deleted this one before",
+		"web.documents.line.bad.day":      "The day cannot be read.",
+		"web.documents.line.bad.amount":   "The amount cannot be read.",
+		"web.documents.line.bad.text":     "The text is missing.",
+		"web.documents.line.bad.currency": "It is in {currency}, and the account is not.",
+		"web.documents.line.bad.short":    "The line has too few columns.",
+
+		"web.documents.ask.count":      "Question {number} of {total}",
+		"web.documents.ask.unreadable": "{why} Correct it, or leave the line out.",
+		"web.documents.ask.same":       "{name}, {amount} on {day}, is already here. Is it the same payment?",
+		"web.documents.ask.deleted":    "You had this transaction and deleted it on {day}. Add it again?",
+		"web.documents.ask.transfer":   "{amount} moved in {account} on {day}. Is this one transfer?",
+		"web.documents.ask.receipt":    "A receipt of {shop} waits for this payment. Do they belong together?",
+		"web.documents.ask.payment":    "Which payment is this receipt for?",
+		"web.documents.ask.order":      "Is this the payment for the order?",
+		"web.documents.ask.noPayment":  "No payment here fits. It can wait until your bank has it.",
+		"web.documents.ask.what":       "What should happen with this line?",
+		"web.documents.ask.file":       "In the file, line {line}",
+		"web.documents.ask.added":      "You added this line",
+		"web.documents.ask.read":       "This line",
+		"web.documents.ask.here":       "Already here",
+		"web.documents.settled.here":   "This line is a transaction that is already here. It will not be added again.",
+		"web.documents.settled.left":   "This line was left out. It will not be added.",
+		"web.documents.settled.new":    "This line will be added.",
+		"web.documents.settled.need":   "This line needs an answer.",
+
+		"web.documents.do.same":     "Same payment",
+		"web.documents.do.other":    "Another one",
+		"web.documents.do.this":     "This one",
+		"web.documents.do.allSame":  "All {count} are the same payments",
+		"web.documents.do.transfer": "One transfer",
+		"web.documents.do.separate": "Two separate ones",
+		"web.documents.do.receipt":  "They belong together",
+		"web.documents.do.split":    "Yes, this payment",
+		"web.documents.do.addAgain": "Add it again",
+		"web.documents.do.leave":    "Leave it out",
+		"web.documents.do.leaveAll": "Leave out",
+		"web.documents.do.again":    "Put back",
+		"web.documents.do.ask":      "Ask again",
+		"web.documents.do.skip":     "Skip",
+		"web.documents.do.correct":  "Correct it",
+		"web.documents.do.wait":     "Wait for the bank",
+		"web.documents.do.paid":     "Paid from",
+
+		"web.documents.from.file":      "From {file}",
+		"web.documents.from.":          "",
+		"web.documents.from.manual":    "Typed in",
+		"web.documents.from.imported":  "Imported",
+		"web.documents.from.scanned":   "From a picture",
+		"web.documents.from.recurring": "From Bills",
+		"web.documents.from.assistant": "By the assistant",
+
+		"web.documents.form":            "Change this line",
+		"web.documents.form.day":        "Day",
+		"web.documents.form.text":       "Text",
+		"web.documents.form.amount":     "Amount",
+		"web.documents.form.amountHelp": "With a minus when the money left the account.",
+		"web.documents.form.category":   "Category",
+		"web.documents.form.from":       "Paid from",
+		"web.documents.form.save":       "Save line",
+	},
+}

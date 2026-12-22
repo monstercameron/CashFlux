@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MIT
+
+package documents
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/device"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// accepted are the kinds of file the picker offers. The kernel says what it can read.
+const accepted = ".csv,.txt,.ofx,.qfx,.xlsx,.pdf,image/*"
+
+// adding is the drawer that takes files.
+type adding struct {
+	*list
+	// ctx lasts as long as the drawer.
+	ctx     context.Context
+	page    documents.Page
+	account *rx.Signal[string]
+	keep    *rx.Signal[bool]
+	text    *rx.Signal[string]
+	// reading is the name of the file being read, wrong what went wrong, and again tries that once more.
+	reading *rx.Signal[string]
+	busy    *rx.Signal[bool]
+	wrong   *rx.Signal[[]string]
+	again   []chosen
+}
+
+// chosen is one file with the id of its import, which stays the same when it is tried again.
+type chosen struct {
+	id     string
+	name   string
+	fileID string
+	mime   string
+	bytes  func(context.Context) ([]byte, error)
+}
+
+// adding draws the drawer. With a fileID it reads that file from Files at once.
+func (l *list) adding(ctx context.Context, fileID string) h.Node {
+	page := l.data.Peek()
+	switch {
+	case !page.CanEdit:
+		return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.viewOnly")})
+	case len(page.Accounts) == 0:
+		return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
+			{ID: "account", Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
+		}})
+	}
+	a := &adding{
+		list: l, ctx: ctx, page: page, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""), reading: rx.New(""), busy: rx.New(false),
+		wrong: rx.NewEqual([]string(nil), nil),
+	}
+	if fileID != "" {
+		rx.After(ctx, 0, func() { a.read([]chosen{{id: kernel.NewID(), fileID: fileID}}) })
+	}
+	return stack(ctx, "", a.message, a.where, a.drop, a.photo, a.paste, help)
+}
+
+// message says what is being read and what could not be. What a person chose stays either way.
+func (a *adding) message(context.Context) h.Node {
+	return h.Fragment(
+		h.If(a.busy.Get, func(ctx context.Context) h.Node {
+			return widgets.Alert(ctx, widgets.AlertOpts{Live: true, Text: kit.Fn(func(t *rx.Track) string {
+				return i18n.T(ctx, "web.documents.reading", i18n.Str("file", fileName(ctx, a.reading.Get(t))))
+			})})
+		}),
+		h.If(func(t *rx.Track) bool { return !a.busy.Get(t) && len(a.wrong.Get(t)) > 0 }, func(ctx context.Context) h.Node {
+			return widgets.Alert(ctx, widgets.AlertOpts{
+				Common: kit.Common{ID: "wrong"}, Tone: widgets.ToneDanger, Live: true,
+				Text:    kit.Fn(func(t *rx.Track) string { return strings.Join(a.wrong.Get(t), " ") }),
+				Actions: []widgets.Action{{ID: "again", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: func() { a.read(a.again) }}},
+			})
+		}),
+	)
+}
+
+// where is asked before the file, because reading begins as soon as there is one.
+func (a *adding) where(ctx context.Context) h.Node {
+	return kit.Select(ctx, kit.SelectOpts{
+		Common: kit.Common{ID: "for", Disabled: a.busy.Get}, Label: kit.Msg("web.documents.for"), Value: a.account,
+		Options: append([]kit.Option{{Label: kit.Msg("web.documents.for.file")}}, choices(a.page.Accounts)...),
+	})
+}
+
+func (a *adding) drop(ctx context.Context) h.Node {
+	return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node {
+		return kit.Switch(ctx, kit.SwitchOpts{Common: kit.Common{ID: "keep", Disabled: a.busy.Get}, Label: kit.Msg("web.documents.keep"), On: a.keep})
+	}, func(ctx context.Context) h.Node {
+		return widgets.FileDrop(ctx, widgets.FileDropOpts{
+			Common: kit.Common{ID: "drop", Disabled: a.busy.Get}, Title: kit.Msg("web.documents.drop"), Prompt: kit.Msg("web.documents.drop.kinds"), Accept: accepted, Compact: true,
+			Multiple: true, MaxFiles: a.page.Limits.Files, MaxFileBytes: a.page.Limits.Bytes,
+			OnFiles: func(files []device.File) { a.take(files) }, OnReject: func(refused []kit.FileRejection) { a.refused(ctx, refused) },
+		})
+	})
+}
+
+func (a *adding) photo(ctx context.Context) h.Node {
+	return kit.FileField(ctx, kit.FileFieldOpts{
+		Common: kit.Common{ID: "photo", Disabled: a.busy.Get}, Label: kit.Msg("web.documents.photo.label"), Prompt: kit.Msg("web.documents.photo"), Accept: "image/*", Capture: "environment",
+		MaxFileBytes: a.page.Limits.Bytes,
+		OnFiles:      func(files []device.File) { a.take(files) }, OnReject: func(refused []kit.FileRejection) { a.refused(ctx, refused) },
+	})
+}
+
+func (a *adding) paste(ctx context.Context) h.Node {
+	return kit.Disclosure(ctx, kit.DisclosureOpts{Common: kit.Common{ID: "paste"}, Quiet: true, Summary: kit.Msg("web.documents.paste"), Body: func(ctx context.Context) h.Node {
+		return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node {
+			return kit.TextField(ctx, kit.TextFieldOpts{Common: kit.Common{ID: "text"}, Label: kit.Msg("web.documents.paste.label"), Value: a.text, Multiline: true, Rows: 6, NoSpellcheck: true})
+		}, func(ctx context.Context) h.Node {
+			return kit.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "read", Disabled: func(t *rx.Track) bool { return a.busy.Get(t) || strings.TrimSpace(a.text.Get(t)) == "" }},
+				Label:  kit.Msg("web.documents.paste.do"), Variant: kit.Secondary, OnClick: func() {
+					text := a.text.Peek()
+					a.read([]chosen{{id: kernel.NewID(), mime: "text/plain", bytes: func(context.Context) ([]byte, error) { return []byte(text), nil }}})
+				},
+			})
+		})
+	}})
+}
+
+func help(ctx context.Context) h.Node {
+	return kit.Disclosure(ctx, kit.DisclosureOpts{Common: kit.Common{ID: "help"}, Quiet: true, Summary: kit.Msg("web.documents.help"), Body: func(ctx context.Context) h.Node {
+		return h.P(kit.Msg("web.documents.help.text").Node(ctx))
+	}})
+}
+
+func (a *adding) refused(ctx context.Context, files []kit.FileRejection) {
+	texts := make([]string, len(files))
+	for i, file := range files {
+		texts[i] = why(ctx, kernel.Problem{Code: documents.ProblemSize, Args: []any{file.File.Name, a.page.Limits.Bytes}})
+		if file.Code == kit.FileTooMany {
+			texts = []string{i18n.T(ctx, "web.documents.bad.many", i18n.Int("limit", a.page.Limits.Files))}
+			break
+		}
+	}
+	a.again = nil
+	a.wrong.Set(texts)
+}
+
+func (a *adding) take(files []device.File) {
+	if len(files) == 0 {
+		return
+	}
+	list := make([]chosen, len(files))
+	for i, file := range files {
+		list[i] = chosen{id: kernel.NewID(), name: file.Name, mime: file.Type, bytes: file.Bytes}
+	}
+	a.read(list)
+}
+
+// read reads one file after the other. One that fails does not hold up the others.
+func (a *adding) read(files []chosen) {
+	if a.busy.Peek() || len(files) == 0 {
+		return
+	}
+	a.busy.Set(true)
+	a.wrong.Set(nil)
+	account, keep, payment := a.account.Peek(), a.keep.Peek(), a.rc.PeekQuery(paymentKey)
+	app.Go(a.ctx, func(ctx context.Context) {
+		var texts []string
+		var failed []chosen
+		var last documents.Outcome
+		for _, file := range files {
+			a.reading.Set(file.name)
+			outcome, err := a.readOne(ctx, file, documents.File{Name: file.name, MIME: file.mime, FileID: file.fileID, AccountID: account, TransactionID: payment, Keep: keep})
+			if errors.Is(err, context.Canceled) {
+				return // the drawer was closed; what is read already waits in the list
+			}
+			if err != nil {
+				texts, failed = append(texts, failure(ctx, err)), append(failed, file)
+				continue
+			}
+			last = outcome
+		}
+		a.again = failed
+		a.wrong.Set(texts)
+		a.busy.Set(false)
+		a.refresh()
+		if len(failed) == 0 {
+			a.lead(ctx, last, len(files))
+		}
+	})
+}
+
+func (a *adding) readOne(ctx context.Context, file chosen, as documents.File) (documents.Outcome, error) {
+	if file.bytes != nil {
+		data, err := file.bytes(ctx)
+		if err != nil {
+			return documents.Outcome{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "file", Code: documents.ProblemDamaged, Args: []any{file.name}}}}
+		}
+		as.Data = data
+	}
+	return a.area.Read(ctx, file.id, as)
+}
+
+// lead goes to what was read: the one file, or the list when there were several.
+func (a *adding) lead(ctx context.Context, outcome documents.Outcome, files int) {
+	if !outcome.Known.IsZero() {
+		day := design.Day(ctx, outcome.Known, a.page.Today)
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "known", Text: kit.Lit(i18n.T(ctx, "web.documents.again", i18n.Str("day", day)))})
+	}
+	switch {
+	case files > 1:
+		a.close()
+	case outcome.NeedsService:
+		a.replace(design.OpenKey, "", fileKey, "", accountKey, "", paymentKey, "", sendKey, outcome.ImportID)
+	case outcome.Finished:
+		a.replace(fileKey, "", accountKey, "", paymentKey, "", design.OpenKey, outcome.ImportID)
+	default:
+		a.goTo(reviewKey, outcome.ImportID)
+	}
+}

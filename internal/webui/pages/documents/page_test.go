@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package documents_test
+
+import (
+	"context"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/documents"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// fake is the example with some of its answers replaced.
+type fake struct {
+	documents.API
+	page    func(documents.Page) documents.Page
+	review  func(documents.Review) documents.Review
+	offer   func(documents.Offer) documents.Offer
+	read    func() error
+	add     func() error
+	sent    atomic.Int32
+	answers atomic.Int32
+}
+
+func (f *fake) Page(ctx context.Context, view documents.View) (documents.Page, error) {
+	p, err := f.API.Page(ctx, view)
+	if f.page != nil {
+		p = f.page(p)
+	}
+	return p, err
+}
+
+func (f *fake) Review(ctx context.Context, id string) (documents.Review, error) {
+	r, err := f.API.Review(ctx, id)
+	if f.review != nil {
+		r = f.review(r)
+	}
+	return r, err
+}
+
+func (f *fake) Offer(ctx context.Context, id string, ask documents.Ask) (documents.Offer, error) {
+	o, err := f.API.Offer(ctx, id, ask)
+	if f.offer != nil {
+		o = f.offer(o)
+	}
+	return o, err
+}
+
+func (f *fake) Read(ctx context.Context, id string, file documents.File) (documents.Outcome, error) {
+	if f.read != nil {
+		if err := f.read(); err != nil {
+			return documents.Outcome{}, err
+		}
+	}
+	return f.API.Read(ctx, id, file)
+}
+
+func (f *fake) ReadWithService(ctx context.Context, id string, agreed documents.Agreed) (documents.Outcome, error) {
+	f.sent.Add(1)
+	return f.API.ReadWithService(ctx, id, agreed)
+}
+
+func (f *fake) Decide(ctx context.Context, id string, decision documents.Decision, lines ...string) (kernel.Receipt, error) {
+	f.answers.Add(1)
+	return f.API.Decide(ctx, id, decision, lines...)
+}
+
+func (f *fake) Add(ctx context.Context, id string, seen kernel.Stamp) (kernel.Receipt, error) {
+	if f.add != nil {
+		if err := f.add(); err != nil {
+			return kernel.Receipt{}, err
+		}
+	}
+	return f.API.Add(ctx, id, seen)
+}
+
+func open(t *testing.T, api *fake, address string) *webuitest.Screen {
+	t.Helper()
+	if api.API == nil {
+		api.API = page.Example()
+	}
+	return webuitest.New(t).Open(t, "/documents", address, page.Page(api), page.Copy)
+}
+
+func shows(s *webuitest.Screen, texts ...string) {
+	for _, text := range texts {
+		s.WaitFor(text, func() bool { return strings.Contains(s.Text(), text) })
+	}
+}
+
+func hides(s *webuitest.Screen, text string) {
+	s.WaitFor("no "+text, func() bool { return !strings.Contains(s.Text(), text) })
+}
+
+func TestTheListSaysWhatIsNotFinishedAndWhatBecameOfTheRest(t *testing.T) {
+	s := open(t, &fake{}, "/documents")
+	shows(s, "4 imports are not finished.", "The lines of May.pdf are $12.40 short of the statement.", "Not read yet", "5 lines need an answer.", "Off by $12.40", "1 was here", "Taken back", "Waits for its payment", "Pasted text")
+}
+
+func TestAnAccountThatIsBehindIsNamed(t *testing.T) {
+	s := open(t, &fake{page: func(p documents.Page) documents.Page {
+		p.Open = nil
+		p.Answer = documents.Answer{Case: documents.Behind, Account: "Sapphire Card", Through: p.Today.AddDate(0, 0, -46), Others: p.Today.AddDate(0, 0, -6)}
+		return p
+	}}, "/documents")
+	shows(s, "Sapphire Card is filled in through", "Your other accounts reach at least")
+}
+
+func TestAnEmptyPageLeadsToTheFirstFile(t *testing.T) {
+	s := open(t, &fake{page: func(p documents.Page) documents.Page {
+		p.Open, p.Done, p.Concerns, p.Answer = nil, nil, nil, documents.Answer{Case: documents.Empty}
+		return p
+	}}, "/documents")
+	shows(s, "Fill an account from your bank")
+	s.Press("button", "Import a file")
+	shows(s, "Choose or drop a file")
+}
+
+func TestPastedTextLeadsToItsReviewAndNothingIsAddedYet(t *testing.T) {
+	s := open(t, &fake{}, "/documents?open=new&account=checking")
+	s.Fill("Lines from your bank, a receipt or an order", "12/03 Coffee 5.50")
+	s.Press("button", "Read this text")
+	shows(s, "Pasted text has 5 new transactions for Everyday Checking.", "5 lines need an answer.", "11 lines in the file: 5 new, 1 already here, 0 left out, 5 without an answer.")
+}
+
+func TestAFileThatCannotBeReadKeepsWhatWasTyped(t *testing.T) {
+	broken := atomic.Bool{}
+	broken.Store(true)
+	s := open(t, &fake{read: func() error {
+		if broken.Load() {
+			return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "file", Code: documents.ProblemLines, Args: []any{"", 20000}}}}
+		}
+		return nil
+	}}, "/documents?open=new&account=checking")
+	s.Fill("Lines from your bank, a receipt or an order", "a lot")
+	s.Press("button", "Read this text")
+	shows(s, "Pasted text has more than 20000 lines.")
+	if got, _ := s.Field("Lines from your bank, a receipt or an order").Attr("value"); got != "" && got != "a lot" {
+		t.Errorf("the text became %q", got)
+	}
+	broken.Store(false)
+	s.Press("button", "Try again")
+	shows(s, "Need an answer")
+}
+
+func TestAnAnswerLeadsToTheNextQuestion(t *testing.T) {
+	api := &fake{}
+	s := open(t, api, "/documents?review=june")
+	shows(s, "June.csv has 5 new transactions for Everyday Checking.")
+	s.Press("button", "Next question")
+	shows(s, "Question 1 of 5", "The amount cannot be read. Correct it, or leave the line out.", "1.200,00")
+	s.Press("button", "Leave it out")
+	shows(s, "Question 1 of 4", "Blue Bottle, −$5.50 on Dec 3, is already here. Is it the same payment?")
+	s.Press("button", "Same payment")
+	shows(s, "Question 1 of 3", "City Power")
+	s.WaitFor("the answered question to leave", func() bool { return strings.Count(s.Text(), "Skip") == 1 })
+	s.Press("button", "Skip")
+	shows(s, "Question 2 of 3", "You had this transaction and deleted it on Dec 11. Add it again?")
+	if api.answers.Load() != 2 {
+		t.Errorf("%d answers were saved, not 2", api.answers.Load())
+	}
+}
+
+func TestALineIsCorrected(t *testing.T) {
+	s := open(t, &fake{}, "/documents?review=june&line=june-1")
+	s.Press("button", "Correct it")
+	shows(s, "With a minus when the money left the account.")
+	s.Fill("Amount", "-1200")
+	s.Press("button", "Save line")
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+	shows(s, "June.csv has 6 new transactions", "4 lines need an answer.")
+}
+
+func TestNothingIsAddedWhileALineHasNoAnswer(t *testing.T) {
+	answered := func(r documents.Review) documents.Review {
+		r.Lines.Need, r.Counts.Need, r.SameIDs = nil, 0, nil
+		return r
+	}
+	added := atomic.Int32{}
+	s := open(t, &fake{review: answered, add: func() error { added.Add(1); return kernel.ErrConflict }}, "/documents?review=june")
+	s.Press("button", "Add 5 transactions")
+	shows(s, "Your transactions changed meanwhile. Look at the lines again before you add them.")
+	if added.Load() != 1 {
+		t.Errorf("Add ran %d times", added.Load())
+	}
+	unanswered := open(t, &fake{add: func() error { t.Error("Add ran while lines had no answer"); return nil }}, "/documents?review=june")
+	unanswered.Press("button", "Next question")
+	shows(unanswered, "Question 1 of 5")
+}
+
+func TestAFinishedImportSaysWhatItDidAndIsTakenBack(t *testing.T) {
+	s := open(t, &fake{}, "/documents?open=may")
+	shows(s, "5 transactions were added on May 6.", "3 were changed or deleted since.", "Its lines are $12.40 short of the statement.", "The balance in the file stops adding up at line 4.")
+	for _, button := range s.QueryAll(`[role="dialog"] button`) {
+		if strings.HasPrefix(button.Text(), "More") {
+			s.User.Click(button)
+		}
+	}
+	s.Press("menuitem", "Take back")
+	shows(s, "3 transactions from May.pdf were changed since.", "1 is ticked on a statement.")
+	s.Press("button", "Keep the 3 that changed")
+	hides(s, "3 transactions from May.pdf were changed since.")
+}
+
+func TestNothingIsSentBeforeAPersonSaysSo(t *testing.T) {
+	api := &fake{}
+	s := open(t, api, "/documents?send=photo")
+	shows(s, "receipt.jpg can only be read by an AI service.", "OpenAI, with your key", "About $0.01")
+	if api.sent.Load() != 0 {
+		t.Fatal("the picture was sent before anybody agreed")
+	}
+	s.Press("button", "Send this picture")
+	shows(s, "Corner Market, $42.10", "On the receipt", "Which payment is it?")
+	if api.sent.Load() != 1 {
+		t.Errorf("the picture was sent %d times", api.sent.Load())
+	}
+}
+
+func TestWithoutAKeyNothingCanBeSent(t *testing.T) {
+	s := open(t, &fake{offer: func(o documents.Offer) documents.Offer { o.Blocked = documents.BlockedKey; return o }}, "/documents?send=photo")
+	shows(s, "This needs a key for an AI service. The file waits here.", "Add a key")
+	hides(s, "Send this picture")
+}
+
+func TestAMemberWhoMayOnlyLookGetsNoButtons(t *testing.T) {
+	api := &fake{
+		page:   func(p documents.Page) documents.Page { p.CanEdit = false; return p },
+		review: func(r documents.Review) documents.Review { r.CanEdit = false; return r },
+	}
+	s := open(t, api, "/documents")
+	shows(s, "Not finished")
+	hides(s, "Import a file")
+	r := open(t, api, "/documents?review=june&line=june-3")
+	shows(r, "Is it the same payment?")
+	hides(r, "Same payment")
+	hides(r, "Next question")
+}
+
+func TestAnImportThatIsGone(t *testing.T) {
+	shows(open(t, &fake{}, "/documents?review=nothing"), "All imports")
+	shows(open(t, &fake{}, "/documents?open=nothing"), "Close")
+}

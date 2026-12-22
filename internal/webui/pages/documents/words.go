@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+
+package documents
+
+import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// lineRow is a line of a file in a list. A line that cannot be read is shown as the file has it.
+func lineRow(ctx context.Context, line documents.Line, today time.Time) design.Row {
+	out := design.Row{ID: line.ID, Title: line.Text}
+	if line.Problem != "" || out.Title == "" {
+		out.Title = line.Raw
+	}
+	if !line.Day.IsZero() {
+		out.Facts = plainFacts(design.Day(ctx, line.Day, today))
+	}
+	switch {
+	case line.State == documents.StateNeed:
+		out.Note, out.NoteTone = doubtText(ctx, line), design.Watch
+	case line.Category != "":
+		out.Facts = append(out.Facts, design.Fact{Text: line.Category})
+	case line.State == documents.StateNew:
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.noCategory")})
+	}
+	if line.Amount != nil {
+		out.Total, out.Signed = &kernel.Total{Amount: *line.Amount}, true
+		if line.Amount.IsPositive() {
+			out.Tone = design.Good
+		}
+	}
+	return out
+}
+
+// doubtText is the question about a line in a few words.
+func doubtText(ctx context.Context, line documents.Line) string {
+	var first documents.Other
+	if len(line.Others) > 0 {
+		first = line.Others[0]
+	}
+	switch line.Doubt {
+	case documents.DoubtUnreadable:
+		return problemText(ctx, line)
+	case documents.DoubtDeleted:
+		return i18n.T(ctx, "web.documents.line.deleted")
+	case documents.DoubtTransfer:
+		return i18n.T(ctx, "web.documents.line.transfer", i18n.Str("account", first.Account))
+	case documents.DoubtReceipt:
+		return i18n.T(ctx, "web.documents.line.receipt", i18n.Str("shop", first.Shop))
+	case documents.DoubtPayment:
+		if len(line.Others) == 0 {
+			return i18n.T(ctx, "web.documents.line.noPayment")
+		}
+		return i18n.T(ctx, "web.documents.line.payment")
+	}
+	return i18n.T(ctx, "web.documents.line.same", i18n.Str("name", first.Name))
+}
+
+func problemText(ctx context.Context, line documents.Line) string {
+	return i18n.T(ctx, "web.documents.line.bad."+string(line.Problem), i18n.Str("currency", line.Currency))
+}
+
+// source says where a transaction came from.
+func source(ctx context.Context, other documents.Other) string {
+	if other.File != "" {
+		return i18n.T(ctx, "web.documents.from.file", i18n.Str("file", other.File))
+	}
+	return i18n.T(ctx, "web.documents.from."+string(other.Source))
+}

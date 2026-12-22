@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+
+package documents
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// sending is the drawer that asks before anything goes to a service. It asks for every file.
+type sending struct {
+	*imports
+	// ctx lasts as long as the drawer.
+	ctx context.Context
+	id  string
+	// names is set to send the texts of lines without a category instead of the file.
+	names bool
+	close func()
+	busy  *rx.Signal[bool]
+	wrong *rx.Signal[string]
+	stop  context.CancelFunc
+}
+
+func (s *sending) draw(ctx context.Context) h.Node {
+	s.ctx, s.busy, s.wrong = ctx, rx.New(false), rx.New("")
+	ask := documents.AskRead
+	if s.names {
+		ask = documents.AskCategories
+	}
+	offer := design.ReadBy(ctx, rx.Const(s.id), look(func(ctx context.Context, id string) (documents.Offer, error) { return s.area.Offer(ctx, id, ask) }))
+	return design.Load(ctx, design.LoadOpts[found[documents.Offer]]{Data: offer, Lines: 6, View: func(ctx context.Context, now rx.Getter[found[documents.Offer]]) h.Node {
+		return h.Key(now, func(ctx context.Context, o found[documents.Offer]) h.Node {
+			if o.gone {
+				return design.Gone(ctx, s.close)
+			}
+			return s.ask(ctx, o.value, offer.Reload)
+		})
+	}})
+}
+
+// kind is the last word of the copy that depends on what is sent.
+func (s *sending) kind(o documents.Offer) string {
+	switch {
+	case s.names:
+		return "names"
+	case o.Picture:
+		return "picture"
+	}
+	return "file"
+}
+
+func (s *sending) ask(ctx context.Context, o documents.Offer, again func()) h.Node {
+	what := s.kind(o)
+	reason := design.Say("web.documents.send.why", design.Word("file", fileName(ctx, o.File)))
+	if s.names {
+		reason = design.SayCount("web.documents.send.whyNames", o.Lines)
+	}
+	cost := i18n.T(ctx, "web.documents.send.costUnknown")
+	if o.Cost != nil {
+		cost = i18n.T(ctx, "web.documents.send.about", i18n.Str("amount", design.AmountText(*o.Cost)))
+	}
+	return stack(ctx, "",
+		func(ctx context.Context) h.Node { return h.P(reason.Nodes(ctx)) },
+		func(ctx context.Context) h.Node {
+			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
+				{Term: kit.Msg("web.documents.send.to"), Value: kit.Msg("web.documents.send.through."+string(o.Through), i18n.Str("service", o.Service))},
+				{Term: kit.Msg("web.documents.send.what"), Value: kit.Msg("web.documents.send.what."+what, i18n.Str("size", design.Bytes(ctx, o.Size)))},
+				{Term: kit.Msg("web.documents.send.cost"), Value: kit.Lit(cost)},
+			}})
+		},
+		func(ctx context.Context) h.Node { return h.P(kit.Msg("web.documents.send.care." + what).Node(ctx)) },
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return s.wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
+				return widgets.Alert(ctx, widgets.AlertOpts{Common: kit.Common{ID: "wrong"}, Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(s.wrong.Get)})
+			})
+		},
+		func(ctx context.Context) h.Node { return s.buttons(ctx, o, again) },
+	)
+}
+
+func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) h.Node {
+	button := func(id, label string, variant kit.Variant, press func()) func(context.Context) h.Node {
+		return func(ctx context.Context) h.Node {
+			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Msg("web.documents.send." + label), Variant: variant, OnClick: press})
+		}
+	}
+	var items []func(context.Context) h.Node
+	switch o.Blocked {
+	case "":
+		items = append(items, func(ctx context.Context) h.Node {
+			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "send"}, Label: kit.Msg("web.documents.send.do." + s.kind(o)), Busy: s.busy.Get, OnClick: func() { s.send(o, again) }})
+		}, func(context.Context) h.Node {
+			return h.If(s.busy.Get, button("stop", "stop", kit.Secondary, func() { s.stop() }))
+		})
+	case documents.BlockedKey:
+		items = append(items, blocked(o), func(ctx context.Context) h.Node {
+			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "key"}, Label: kit.Msg("web.documents.send.addKey"), Href: "/settings?view=ai"})
+		})
+	default:
+		items = append(items, blocked(o))
+	}
+	if !s.names {
+		items = append(items, button("type", "type", kit.Ghost, func() { s.rc.Navigate("/transactions?open=new") }))
+	}
+	items = append(items, button("later", "not", kit.Ghost, func() { s.close() }))
+	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: items})
+}
+
+// blocked says why nothing can be sent now. The file waits in the list.
+func blocked(o documents.Offer) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
+		return widgets.Alert(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.documents.send.blocked." + string(o.Blocked))})
+	}
+}
+
+func (s *sending) send(o documents.Offer, again func()) {
+	if s.busy.Peek() {
+		return
+	}
+	s.busy.Set(true)
+	s.wrong.Set("")
+	working, stop := context.WithCancel(s.ctx)
+	s.stop = stop
+	app.Go(s.ctx, func(ctx context.Context) {
+		defer stop()
+		outcome, err := s.area.ReadWithService(working, s.id, o.Agreed)
+		stopped := working.Err() != nil
+		s.busy.Set(false)
+		if err != nil {
+			if !stopped {
+				s.wrong.Set(failure(ctx, err))
+			}
+			again() // an agreement is good for one time only
+			return
+		}
+		s.refresh()
+		if s.names {
+			s.close()
+			return
+		}
+		s.goTo(reviewKey, outcome.ImportID)
+	})
+}
