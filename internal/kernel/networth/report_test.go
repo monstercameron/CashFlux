@@ -78,9 +78,9 @@ func household(t *testing.T) (*kerneltest.Fixture, networth.API) {
 	return f, api
 }
 
-func report(t *testing.T, api networth.API, months int) networth.Report {
+func report(t *testing.T, api networth.API, months int) networth.Page {
 	t.Helper()
-	out, err := api.Report(t.Context(), networth.View{Months: months, Adjustment: corrected})
+	out, err := api.Page(t.Context(), networth.View{Months: months, Adjustment: corrected})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestWindows(t *testing.T) {
 		t.Errorf("a long history: %+v with %d points", r.Window, len(r.Points))
 	}
 	var invalid *kernel.InvalidError
-	if _, err := api.Report(t.Context(), networth.View{Months: 5}); !errors.As(err, &invalid) || invalid.Problems[0].Code != networth.ProblemWindow {
+	if _, err := api.Page(t.Context(), networth.View{Months: 5}); !errors.As(err, &invalid) || invalid.Problems[0].Code != networth.ProblemWindow {
 		t.Errorf("five months: %v", err)
 	}
 }
@@ -275,7 +275,7 @@ func TestWhatCannotBeAddedUpIsAnError(t *testing.T) {
 	} {
 		f, api := household(t)
 		seed(f)
-		if r, err := api.Report(t.Context(), networth.View{Months: 1}); err == nil {
+		if r, err := api.Page(t.Context(), networth.View{Months: 1}); err == nil {
 			t.Errorf("%s: net worth %v", name, r.Net)
 		}
 	}
@@ -312,7 +312,7 @@ func FuzzFiguresAgree(f *testing.F) {
 	})
 }
 
-func agree(t *testing.T, r networth.Report) {
+func agree(t *testing.T, r networth.Page) {
 	t.Helper()
 	for _, p := range r.Points {
 		if p.AssetsMinor-p.LiabilitiesMinor != p.NetMinor {

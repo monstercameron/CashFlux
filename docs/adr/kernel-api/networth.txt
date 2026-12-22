@@ -7,9 +7,9 @@ func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 func Windows() []int
 type API interface {
-// Report returns everything the page shows. The short and the full view read the same report,
+// Page returns everything the page shows. The short and the full view read the same figures,
 // so they cannot disagree.
-Report(ctx context.Context, view View) (Report, error)
+Page(ctx context.Context, view View) (Page, error)
 // Choice returns how the page was last left.
 Choice(ctx context.Context) (Choice, error)
 // Choose remembers how the page is left.
@@ -42,12 +42,7 @@ Monthsint
 // Full is the numbered document instead of the overview.
 Fullbool
 }
-type Part struct {
-Bucketbalancesheet.Bucket
-Amountmoney.Money
-Percentint64
-}
-type Report struct {
+type Page struct {
 Todaytime.Time
 // Empty means there is no account in use, and nothing below is filled in.
 Emptybool
@@ -76,6 +71,11 @@ Cashmoney.Money
 TypicalTypical
 // Quality is what the figures rest on.
 Qualitybalancesheet.Quality
+}
+type Part struct {
+Bucketbalancesheet.Bucket
+Amountmoney.Money
+Percentint64
 }
 type Side struct {
 Totalmoney.Money

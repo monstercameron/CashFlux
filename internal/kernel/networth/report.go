@@ -71,8 +71,8 @@ func read(r kernel.Reader, now time.Time, view View) (*facts, error) {
 
 func (f *facts) base(amount int64) money.Money { return money.New(amount, f.rates.Base) }
 
-func (f *facts) report() (Report, error) {
-	out := Report{Today: f.today, Empty: len(f.accounts) == 0}
+func (f *facts) report() (Page, error) {
+	out := Page{Today: f.today, Empty: len(f.accounts) == 0}
 	if out.Empty {
 		return out, nil
 	}
@@ -80,29 +80,29 @@ func (f *facts) report() (Report, error) {
 	tomorrow := f.today.AddDate(0, 0, 1)
 	var err error
 	if out.Points, err = balancesheet.Series(f.rated, f.transactions, moments(out.Window, tomorrow), f.rates); err != nil {
-		return Report{}, err
+		return Page{}, err
 	}
 	if out.Bridge, err = attribution.BuildBridge(attribution.Input{
 		Accounts: f.rated, Txns: f.transactions, Rates: f.rates,
 		Since: out.Window.From, Until: tomorrow, IsAdjustment: ledger.StatedBalances(f.view.Adjustment),
 	}); err != nil {
-		return Report{}, err
+		return Page{}, err
 	}
 	if out.Cause, err = cause(out.Bridge); err != nil {
-		return Report{}, err
+		return Page{}, err
 	}
 	out.Pace = balancesheet.BuildPace(out.Points)
 	f.totals(&out)
 	listed, err := f.listed(out.Bridge)
 	if err != nil {
-		return Report{}, err
+		return Page{}, err
 	}
 	now := out.Points[len(out.Points)-1]
 	out.Own = f.side(true, now, listed)
 	out.Owe = f.side(false, now, listed)
 	out.Movers = movers(listed)
 	if err := f.assess(&out, now); err != nil {
-		return Report{}, err
+		return Page{}, err
 	}
 	return out, nil
 }
@@ -167,7 +167,7 @@ func cause(b attribution.Bridge) (*Cause, error) {
 }
 
 // totals fills in the headline from the last point of the history, and what it leaves out.
-func (f *facts) totals(out *Report) {
+func (f *facts) totals(out *Page) {
 	_, missing := ledger.Convertible(f.accounts, f.rates)
 	now := out.Points[len(out.Points)-1]
 	total := func(amount int64) kernel.Total { return kernel.Total{Amount: f.base(amount), Missing: missing} }
@@ -282,7 +282,7 @@ func movers(listed []Account) []Account {
 }
 
 // assess works out what the balance sheet says about the household, and how far to trust it.
-func (f *facts) assess(out *Report, now balancesheet.Point) error {
+func (f *facts) assess(out *Page, now balancesheet.Point) error {
 	spending, err := cashflow.Typical(budgeting.NewNettedLedger(f.transactions, f.links), f.rates, f.today, typicalMonths)
 	if err != nil {
 		return err

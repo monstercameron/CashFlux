@@ -16,9 +16,9 @@ import (
 
 // API is what pages can read and do.
 type API interface {
-	// Report returns everything the page shows. The short and the full view read the same report,
+	// Page returns everything the page shows. The short and the full view read the same figures,
 	// so they cannot disagree.
-	Report(ctx context.Context, view View) (Report, error)
+	Page(ctx context.Context, view View) (Page, error)
 	// Choice returns how the page was last left.
 	Choice(ctx context.Context) (Choice, error)
 	// Choose remembers how the page is left.
@@ -32,9 +32,9 @@ const AllTime = 0
 func Windows() []int { return []int{1, 6, 12, 24, AllTime} }
 
 // ProblemWindow is the problem code of a window length the page does not offer.
-const ProblemWindow = "window"
+const ProblemWindow = "networth.problem.window"
 
-// View says what to report on.
+// View says what to show.
 type View struct {
 	// Months is the length of the window, one of Windows.
 	Months int
@@ -49,9 +49,9 @@ type Choice struct {
 	Full bool
 }
 
-// Report is the household's balance sheet at the end of today and how it got there. Debts are
+// Page is the household's balance sheet at the end of today and how it got there. Debts are
 // positive amounts owed. An account without an exchange rate is part of no figure but is listed.
-type Report struct {
+type Page struct {
 	Today time.Time
 	// Empty means there is no account in use, and nothing below is filled in.
 	Empty  bool
@@ -82,7 +82,7 @@ type Report struct {
 	Quality balancesheet.Quality
 }
 
-// Window is the time a report covers: From up to and including To.
+// Window is the time the page covers: From up to and including To.
 type Window struct {
 	Months int
 	// Span is the number of calendar months covered, also when Months is AllTime.

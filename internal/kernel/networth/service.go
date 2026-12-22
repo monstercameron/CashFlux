@@ -27,15 +27,15 @@ var _ API = service{}
 // New returns the networth area on k.
 func New(k *kernel.Kernel) API { return service{k} }
 
-func (s service) Report(ctx context.Context, view View) (Report, error) {
+func (s service) Page(ctx context.Context, view View) (Page, error) {
 	if !slices.Contains(Windows(), view.Months) {
-		return Report{}, unknownWindow()
+		return Page{}, unknownWindow()
 	}
 	now := s.k.Now()
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Report, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
 		f, err := read(r, now, view)
 		if err != nil {
-			return Report{}, err
+			return Page{}, err
 		}
 		return f.report()
 	})

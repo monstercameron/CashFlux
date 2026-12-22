@@ -7,6 +7,7 @@ func init() {
 		"networth.unavailable":               "Net worth is unavailable because a balance or conversion could not be calculated safely.",
 		"networth.partial":                   "Partial total · excludes %s without exchange rates: %s.",
 		"networth.byChoice":                  "Excludes %s by choice.",
+		"networth.problem.window":            "Choose one of the listed lengths of time.",
 		"nws.factWindowStatus":               "Window details",
 		"nws.windowUnavailable":              "Unavailable",
 		"insights.affordNetWorthUnavailable": "I can't assess affordability while net worth is incomplete or unavailable. Check account balances and exchange rates first.",
