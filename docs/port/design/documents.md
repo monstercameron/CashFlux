@@ -103,7 +103,7 @@ Below 56.25 rem "How it was read" and the sums are folded under the answer, and 
 
 - **Loading**: eight lines. Reading: the button is busy, "Reading June.csv"; with the AI service also "Stop". **Failed**: what was chosen or pasted stays, and the message says why (`bad.*`), with "Try again" where that can help.
 - **Empty**: "Fill an account from your bank", with the button and the help. **No account yet**: "Add an account first" → `/accounts?open=new`.
-- **The same file again**: opens the import it already is, "June.csv was imported on Dec 20." After that was taken back, it can be imported anew. **Another kind of file**: holdings lead to `/investments`, a backup of CashFlux to `/settings`.
+- **The same file again**: opens the import it already is, "June.csv was imported on Dec 20." After that was taken back, it can be imported anew. **Another kind of file**: holdings lead to `/investments?open=import`, a backup of CashFlux to `/settings`.
 - **View-only**: list, details and review without buttons. **Conflict**: when transactions changed since the review was read, nothing is added; the lines are compared again and the message says so. Two people in one review: the last answer counts, and `Add` refuses until the page shows it. **Gone**: `design.Gone`.
 - **Partial**: a balance that cannot be worked out is "Unknown" and the sums stay. A file without balances says that it has none. **Offline**: everything but the AI service.
 
@@ -130,7 +130,7 @@ Below 56.25 rem "How it was read" and the sums are folded under the answer, and 
 
 ## 7. Addresses and keys
 
-`/documents` with `q`, `account`; `open=new` (with `account`, `transaction`), `open=<id>`, `takeback=<id>`; `review=<id>` with `line=<id>`. Links here: Home for its unfinished import (`?review=<id>`, better than `/documents`), the Add menu, Transactions and Accounts (`?open=new&account=<id>`), Duplicates and Activity (`?open=<id>`), Help. `n` is the main action of the list, and in a review the next question; adding has no key. `/` searches, arrows move between titles, Enter opens, Space selects, Escape and Back close.
+`/documents` with `q`, `account`; `open=new` (with `account`, `transaction`), `file=<id>` (the same drawer, with a file that is already in Files), `open=<id>`, `takeback=<id>`; `review=<id>` with `line=<id>`. Links here: Home for its unfinished import (`?review=<id>`, better than `/documents`), the Add menu, Transactions and Accounts (`?open=new&account=<id>`), Files (`?file=<id>`, and `?open=<id>` from a saved statement), Duplicates and Activity (`?open=<id>`), Help. `n` is the main action of the list, and in a review the next question; adding has no key. `/` searches, arrows move between titles, Enter opens, Space selects, Escape and Back close.
 
 ## 8. Copy
 
@@ -176,7 +176,7 @@ type API interface {
 type View struct { Search, AccountID string; Done int }; type Page struct { Today time.Time; CanEdit bool; Accounts []Choice; Limits Limits; Answer Answer; Concerns []Concern; Open, Done []Row; DoneCount int }
 type Answer struct { Case Case; File, Account string; Through, Others time.Time; Count, Lines, Need int }; type Concern struct { Kind ConcernKind; ImportID, File, AccountID, Name string; Amount money.Money; From, To time.Time }
 type Row struct { ID, File, Account string; Kind Kind; From, To, At time.Time; Counts Counts; Off *money.Money; Unread, Waits, TakenBack bool }; type Counts struct { Lines, New, Here, Left, Need int } // New+Here+Left+Need == Lines, always
-type File struct { Name, MIME string; Data []byte; AccountID, TransactionID string; Keep bool }
+type File struct { Name, MIME string; Data []byte; FileID, AccountID, TransactionID string; Keep bool } // FileID instead of Data: one from Files
 type Outcome struct { kernel.Receipt; ImportID string; NeedsService bool; Known time.Time } // Known: already imported then, as ImportID
 type Offer struct { Agreed Agreed; Service string; Through Through; Size int64; Cost *money.Money; Lines int; Blocked Blocked } // Blocked: noKey limit offline
 type Review struct { Row; Stamp kernel.Stamp; CanEdit bool; AccountID string; Questions []Question; Columns []FileColumn; Categories []Choice; Sums Sums; Check *Check; Lines []Line; Receipt *Receipt }
@@ -195,6 +195,6 @@ What it must hold, best specified in `formal/documents`, as for reconciling. It 
 3. **One step back.** `Add` and `TakeBack` are one commit each, with funds, tasks, rules and links. Older imports are taken back by `SourceDocID` when they are `RowsLinked`; for the others `CanTakeBack` is false.
 4. **Asked each time.** The service gets nothing without an `Agreed` made for that very file. It is reached through a port of the host, which also keeps the monthly limit. Unfinished imports are records of the household: the lines and a checksum. The file itself is kept only in Files, or while it waits to be read. Categories are ids and reasons are codes. The name of a file is kept, which Duplicates needs too.
 
-**Other areas and pages.** Transactions: `/transactions?document=<id>`, and "Split by a receipt" linking here. Rules: the one function that decides (#563). Files: keep a file with the id of its import. Settings: `?view=ai` for key and limit. Investments: an address for its import. Duplicates: a line answered "Another one" counts as kept apart.
+**Other areas and pages.** Transactions: `/transactions?document=<id>`, and "Split by a receipt" linking here. Rules: the one function that decides (#563). Files: keep a file with the id of its import. Settings: `?view=ai` for key and limit. Duplicates: a line answered "Another one" counts as kept apart.
 
-**For the coordinator.** The name in the menu; `review`, `line`, `takeback` and `document` in the table of address words. For "share a file to the app" (#484), Werks has `pwa.ShareTargetConfig`; the shell has to receive the file and open `?open=new` with it. **Shared parts**: `RecordOpts.ActionsLast`, asked for by Duplicates, also for the questions here. **Widgets, Werks**: nothing.
+**For the coordinator.** The name in the menu; `review`, `line`, `takeback`, `file` and `document` in the table of address words. For "share a file to the app" (#484), Werks has `pwa.ShareTargetConfig`; the shell has to receive the file and open `?open=new` with it. **Shared parts**: `RecordOpts.ActionsLast`, asked for by Duplicates, also for the questions here. **Widgets, Werks**: nothing.
