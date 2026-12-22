@@ -326,8 +326,8 @@ func TestENC35CookieExchangeAndOAuthCode(t *testing.T) {
 		t.Fatalf("cookie exchange: %v", err)
 	}
 	calls := mock.Get("calls")
-	if calls.Length() != 2 || calls.Index(1).Get("csrf").String() != "enc35-csrf" || calls.Index(1).Get("credentials").String() != "include" {
-		t.Fatal("cookie exchange omitted bootstrap or CSRF")
+	if calls.Length() != 1 || calls.Index(0).Get("csrf").String() != "enc35-csrf" || calls.Index(0).Get("credentials").String() != "include" {
+		t.Fatal("cookie exchange did not go out once, with the CSRF value the page has")
 	}
 	if err := enc33Result(t, func(done func(error)) { saveScopedSessionThen(nil, scope, cookie, done) }); err != nil {
 		t.Fatal(err)
@@ -345,6 +345,78 @@ func TestENC35CookieExchangeAndOAuthCode(t *testing.T) {
 		t.Fatal("code exchange did not use private verifier without cookies")
 	}
 	enc35Scan(t, []refreshScope{scope}, pair.AccessToken, pair.RefreshToken, cookie.AccessToken, code.AccessToken, code.RefreshToken, "enc35-csrf", "memory-only-verifier")
+}
+
+// The exchange uses the CSRF cookie the page already has. It asks the server for one only when there is
+// none, or once more when the exchange was refused.
+func TestENC35CookieExchangeCSRF(t *testing.T) {
+	const cookiePath, csrfPath = "/v1/auth/session/cookie", "/v1/auth/session/csrf"
+	for _, tc := range []struct {
+		name    string
+		cookie  string // what the page has before the exchange
+		issued  string // what the server's CSRF answer leaves in the page
+		refused int    // how many exchanges the server refuses
+		want    []string
+		fails   bool
+	}{
+		{"a cookie is there", "enc35-have", "enc35-new", 0, []string{cookiePath + " enc35-have"}, false},
+		{"no cookie yet", "", "enc35-new", 0, []string{csrfPath + " null", cookiePath + " enc35-new"}, false},
+		{"the cookie is refused", "enc35-old", "enc35-new", 1, []string{cookiePath + " enc35-old", csrfPath + " null", cookiePath + " enc35-new"}, false},
+		{"the new one is refused too", "enc35-old", "enc35-new", 9, []string{cookiePath + " enc35-old", csrfPath + " null", cookiePath + " enc35-new"}, true},
+		{"a fetched one is refused", "", "enc35-new", 9, []string{csrfPath + " null", cookiePath + " enc35-new"}, true},
+		{"no cookie to read", "", "", 0, []string{csrfPath + " null"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := enc35CSRFPage(t, tc.cookie, tc.issued, tc.refused)
+			scope, err := newRefreshScope("enc35-cookie-server", "enc35-account", "https://app.test", "https://app.test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pair := backendrpc.TokenPairResponse{AccessToken: "enc35-password-access", RefreshToken: "enc35-password-refresh", ExpiresInSeconds: 900}
+			got, err := installSessionCookie(context.Background(), scope, pair)
+			if (err != nil) != tc.fails || (err == nil) != (got.AccessToken == "enc35-cookie-access") || got.RefreshToken != "" {
+				t.Errorf("exchange: error %v, want one: %v", err, tc.fails)
+			}
+			var sent []string
+			for i := range calls.Length() {
+				call := calls.Index(i)
+				sent = append(sent, strings.TrimPrefix(call.Get("url").String(), "https://app.test")+" "+js.Global().Call("String", call.Get("csrf")).String())
+				if call.Get("credentials").String() != "include" {
+					t.Errorf("call %d went out without cookies", i+1)
+				}
+			}
+			if strings.Join(sent, "\n") != strings.Join(tc.want, "\n") {
+				t.Errorf("calls with their CSRF value: %q, want %q", sent, tc.want)
+			}
+		})
+	}
+}
+
+// enc35CSRFPage is a page with this CSRF cookie, and a server that answers the CSRF request with
+// another one and refuses the first exchanges. It returns the calls the server got.
+func enc35CSRFPage(t *testing.T, cookie, issued string, refused int) js.Value {
+	t.Helper()
+	oldFetch, oldLocation, oldDocument := js.Global().Get("fetch"), js.Global().Get("location"), js.Global().Get("document")
+	t.Cleanup(func() {
+		js.Global().Set("fetch", oldFetch)
+		js.Global().Set("location", oldLocation)
+		js.Global().Set("document", oldDocument)
+		browserstore.SetMemory(authCSRFKey, "")
+	})
+	browserstore.SetMemory(authCSRFKey, "")
+	js.Global().Set("location", map[string]any{"origin": "https://app.test"})
+	page := js.Global().Get("Function").New("cookie", "issued", "refused", `
+ const text=v=>v===""?"":"cashflux_csrf="+v, document={cookie:text(cookie)}, calls=[];
+ const answer=(status,body)=>Promise.resolve({status,text:()=>Promise.resolve(body)});
+ return {document,calls,fetch(url,opts){
+  calls.push({url,credentials:opts.credentials,csrf:opts.headers.get("X-CashFlux-CSRF")});
+  if(url.endsWith("/csrf")){document.cookie=text(issued);return answer(204,"");}
+  if(refused-->0)return answer(403,"{}");
+  return answer(200,JSON.stringify({accessToken:"enc35-cookie-access",userId:"enc35-account",expiresIn:900}));
+ }};`).Invoke(cookie, issued, refused)
+	js.Global().Set("document", page.Get("document"))
+	js.Global().Set("fetch", page.Get("fetch"))
+	return page.Get("calls")
 }
 
 func TestENC35CanceledSessionExchangeSettles(t *testing.T) {
