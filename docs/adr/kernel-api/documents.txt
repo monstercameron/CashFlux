@@ -29,7 +29,6 @@ const DoubtUnreadable
 const Empty
 const Leave
 const No
-const NoticeAdded
 const NoticePassed
 const NoticeTakenBack
 const Orders

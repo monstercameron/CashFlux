@@ -310,6 +310,27 @@ func TestTakingBackTouchesNothingElse(t *testing.T) {
 	}
 }
 
+// The page says what was added, so only what it cannot know is a notice.
+func TestWhatTakingBackSays(t *testing.T) {
+	h := newHome(t)
+	h.read("june", "checking", june)
+	h.read("again", "checking", june+"07/01/2026,GYM,-30.00\n")
+	added, err := h.s.Add(t.Context(), "june", h.review("june").Stamp)
+	if err != nil || len(added.Notices) != 0 {
+		t.Errorf("got %+v, %v", added.Notices, err)
+	}
+	h.add("again") // four of it were there
+	for _, step := range []struct {
+		id, code string
+		count    int
+	}{{"june", NoticePassed, 4}, {"again", NoticeTakenBack, 5}} {
+		back, err := h.s.TakeBack(t.Context(), step.id, ChangedAsk)
+		if err != nil || len(back.Notices) != 1 || back.Notices[0].Code != step.code || back.Notices[0].Args[0] != step.count {
+			t.Errorf("%s: got %+v, %v", step.id, back.Notices, err)
+		}
+	}
+}
+
 func TestTakingBackAsksAboutChangedOnes(t *testing.T) {
 	for how, want := range map[Changed][]string{ChangedKeep: {"checking 06-15 Our flat -900.00"}, ChangedRemove: nil} {
 		h := newHome(t)

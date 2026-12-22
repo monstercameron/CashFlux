@@ -13,14 +13,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
-// The notices of Add and TakeBack.
+// The notices of TakeBack. What Add did is in the counts of the import.
 const (
-	// NoticeAdded says how many transactions were added.
-	NoticeAdded = "documents.notice.added"
 	// NoticeTakenBack says how many were removed.
 	NoticeTakenBack = "documents.notice.takenBack"
-	// NoticePassed says how many transactions stay because another import, named by its file, has
-	// the same lines. They belong to that one now.
+	// NoticePassed says how many transactions stay because another import has the
+	// same lines. They belong to that one now.
 	NoticePassed = "documents.notice.passed"
 )
 
@@ -54,7 +52,6 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 			return err
 		}
 	}
-	added := 0
 	for i := range c.verdicts {
 		v := &c.verdicts[i]
 		done := &outcome{
@@ -73,7 +70,6 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 			if err := v.book(tx, done); err != nil {
 				return err
 			}
-			added += len(done.Booked)
 		}
 		if err := v.bookPurchase(tx, done); err != nil {
 			return err
@@ -83,7 +79,6 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 		}
 		v.line.Done = done
 	}
-	tx.Notify(NoticeAdded, added)
 	return in.save(tx)
 }
 
@@ -265,7 +260,9 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 		return err
 	}
 	in.Taken = tx.Now()
-	tx.Notify(NoticeTakenBack, len(gone))
+	if len(gone) > 0 {
+		tx.Notify(NoticeTakenBack, len(gone))
+	}
 	return in.save(tx)
 }
 
@@ -325,7 +322,7 @@ func (in *imported) heirs(tx *kernel.Tx) (map[string]*imported, error) {
 
 // inherit gives transactions, with the other side of a transfer, to the import that has them too.
 func (in *imported) inherit(tx *kernel.Tx, heirs map[string]*imported) error {
-	passed := map[string]int{}
+	sum := 0
 	for i := range in.lines {
 		was := in.lines[i].Done
 		if was == nil || heirs[was.TransactionID] == nil || was.State != StateNew {
@@ -339,7 +336,7 @@ func (in *imported) inherit(tx *kernel.Tx, heirs map[string]*imported) error {
 		done.State, done.Booked, done.Print, done.Joined = StateNew, was.Booked, was.Print, was.Joined
 		heir.Counts.New++
 		heir.Counts.Here--
-		passed[heir.ID]++
+		sum++
 		for _, id := range was.Booked {
 			t, ok, err := kernel.Get(tx, kernel.Transactions, id)
 			if err != nil {
@@ -353,6 +350,9 @@ func (in *imported) inherit(tx *kernel.Tx, heirs map[string]*imported) error {
 			}
 		}
 	}
+	if sum > 0 {
+		tx.Notify(NoticePassed, sum)
+	}
 	saved := map[string]bool{}
 	for _, id := range sortedKeys(heirs) {
 		heir := heirs[id]
@@ -360,7 +360,6 @@ func (in *imported) inherit(tx *kernel.Tx, heirs map[string]*imported) error {
 			continue
 		}
 		saved[heir.ID] = true
-		tx.Notify(NoticePassed, passed[heir.ID], heir.File)
 		if err := heir.save(tx); err != nil {
 			return err
 		}

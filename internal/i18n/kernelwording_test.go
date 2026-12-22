@@ -40,7 +40,7 @@ func TestKernelCodesHaveWording(t *testing.T) {
 			t.Errorf("area %s: no wording for %v", area, missing[area])
 		}
 	}
-	for _, area := range []string{"budgets", "household", "investments"} {
+	for _, area := range []string{"budgets", "documents", "duplicates", "household", "investments"} {
 		if !worded[area] {
 			t.Errorf("area %s: no codes with wording found", area)
 		}
