@@ -37,6 +37,10 @@ func (n Names) category(idOrName string) string {
 	return idOrName
 }
 
+func (n Names) income(categoryID string) bool {
+	return slices.ContainsFunc(n.Categories, func(c domain.Category) bool { return c.ID == categoryID && c.Kind == domain.KindIncome })
+}
+
 // FromSpec turns a tile of the designer into a tile. It is false for one that shows nothing.
 func FromSpec(id, title string, spec domain.WidgetSpec, columns int, names Names) (Tile, bool) {
 	t := Tile{ID: id, Title: cmp.Or(title, spec.Title), Time: oldTime(spec.Settings)}
@@ -66,6 +70,7 @@ func FromSpec(id, title string, spec domain.WidgetSpec, columns int, names Names
 	if t.Kind == Records {
 		t.List.AccountID = spec.Settings[widgetdata.AccountScopeKey]
 	}
+	t.anyDay()
 	if t.Title == "" && len(t.Lines) > 0 {
 		t.Title = t.Lines[0].Formula
 	}
@@ -84,6 +89,20 @@ func oldTime(settings widgetcfg.Config) Time {
 		return ThisYear
 	}
 	return OnPage
+}
+
+// anyDay lets a tile that lists transactions show those of any day, as it did in earlier versions
+// unless it was set to a time. One that also shows a figure keeps the time of the page: over all days
+// the figure would be another one.
+func (t *Tile) anyDay() {
+	listed := t.Kind == Records && t.List.Of == Transactions
+	if t.Kind == Stepped {
+		listed = slices.ContainsFunc(t.Steps, func(s Step) bool { return s.Kind == Take && s.Of == Transactions }) &&
+			!slices.ContainsFunc(t.Steps, func(s Step) bool { return s.Kind == Take && s.Formula != "" })
+	}
+	if listed && t.Time == OnPage {
+		t.Time = AnyTime
+	}
 }
 
 // fit returns the width that a number of columns stands for and that suits the tile.
@@ -259,6 +278,9 @@ func OldColumn(name string) string {
 }
 
 func seriesChart(s domain.SeriesSpec, names Names) Chart {
+	if s.Months <= 0 && (s.Metric == "formula" || s.Metric == "flow") {
+		s.Months = 12
+	}
 	c := Chart{Months: months(s.Months)}
 	switch s.Metric {
 	case "cashflow":
@@ -266,14 +288,22 @@ func seriesChart(s domain.SeriesSpec, names Names) Chart {
 	case "formula":
 		c.Over, c.Formula = OverFigure, s.Expr
 	case "flow":
-		c.Over = OverSpending
+		// The old chart added up what came in and what went out, or showed the size of that sum for
+		// costs. A category says itself which of the two it is about.
+		c.Over = OverLeft
+		if s.Abs {
+			c.Over = OverSpending
+		}
 		kind, arg, _ := strings.Cut(strings.TrimSpace(s.Filter), ":")
 		arg = strings.TrimSpace(arg)
 		switch strings.ToLower(kind) {
 		case "tag":
 			c.Tag = arg
 		case "cat":
-			c.CategoryID = names.category(arg)
+			c.CategoryID, c.Over = names.category(arg), OverSpending
+			if names.income(c.CategoryID) {
+				c.Over = OverIncome
+			}
 		case "cf":
 			key, value, _ := strings.Cut(arg, "=")
 			c.FieldKey, c.FieldValue = strings.TrimSpace(key), strings.TrimSpace(value)
@@ -306,6 +336,7 @@ func FromWidget(id string, w domain.PageWidget, columns int, names Names) (Tile,
 		part, ok := fromPart(id, w)
 		if ok {
 			part.Width = part.fit(columns)
+			part.anyDay()
 		}
 		return part, ok
 	case widgetspec.TypeKPI:
@@ -334,6 +365,7 @@ func FromWidget(id string, w domain.PageWidget, columns int, names Names) (Tile,
 	default:
 		return Tile{}, false
 	}
+	t.anyDay()
 	t.Title = cmp.Or(t.Title, firstWords(t))
 	t.Width = t.fit(columns)
 	return t, true

@@ -5,6 +5,7 @@ const AddTask
 const AddUp
 const Added
 const Amount
+const AnyTime
 const ApplyRules
 const Average
 const BadFormula
@@ -38,6 +39,7 @@ const InFigure
 const InPage
 const InTile
 const InWorkflow
+const Income
 const Is
 const IsNot
 const Join
@@ -46,6 +48,7 @@ const Kept
 const Largest
 const LastMonth
 const Leads
+const Left
 const Less
 const Money
 const Month
@@ -94,6 +97,7 @@ const ProblemUnknown
 const ProblemUsed
 const ProblemWidth
 const ProblemZero
+const Quote
 const Records
 const Rose
 const Rows
@@ -232,7 +236,8 @@ Lines[]Line
 ListList
 ChartChartOf
 // Text is the note: paragraphs with an empty line between them, "- " before the entries of a
-// list, "# " before a heading, [words](address) for a link and {{formula}} for a figure.
+// list, "# " before a heading, "> " before a quotation, **words** for strong and *words* for stressed
+// ones, [words](address) for a link and {{formula}} for a figure.
 Textstring
 FileFile
 // Steps are in the order they were added. The last one that nothing takes from is what the tile
@@ -411,7 +416,8 @@ type Listed string
 type Message struct {
 KindMessageKind
 Namestring
-Daytime.Time
+Since, Daytime.Time
+FromValue
 ValueValue
 ChangeValue
 }
@@ -604,4 +610,6 @@ Textstring
 Value*Value
 Linkstring
 Problem*kernel.Problem
+// Strong and Stressed are how a note marks it.
+Strong, Stressedbool
 }

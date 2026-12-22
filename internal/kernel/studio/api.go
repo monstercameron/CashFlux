@@ -188,6 +188,8 @@ const (
 	LastMonth Time = "last"
 	// ThisYear is January 1 up to today.
 	ThisYear Time = "year"
+	// AnyTime is every day up to today.
+	AnyTime Time = "any"
 )
 
 // Ready is a tile that can be added as it is. Its id is the seed's From, and names its title.

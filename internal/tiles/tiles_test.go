@@ -15,7 +15,7 @@ import (
 )
 
 var names = Names{
-	Categories: []domain.Category{{ID: "c1", Name: "Dining out"}, {ID: "Dining out", Name: "Odd"}, {ID: "c2", Name: "Fuel"}},
+	Categories: []domain.Category{{ID: "c1", Name: "Dining out"}, {ID: "Dining out", Name: "Odd"}, {ID: "c2", Name: "Fuel"}, {ID: "c3", Name: "Pay", Kind: domain.KindIncome}},
 	Artifacts:  []domain.Artifact{{ID: "photo", Name: "The garden"}},
 }
 
@@ -76,6 +76,13 @@ func series(metric, filter, expr string, months int) func(*domain.WidgetSpec) {
 	}
 }
 
+func costs(filter string) func(*domain.WidgetSpec) {
+	return func(s *domain.WidgetSpec) {
+		series("flow", filter, "", 0)(s)
+		s.Pipeline.Source.Series.Abs = true
+	}
+}
+
 func records(of string, transforms ...domain.Transform) func(*domain.WidgetSpec) {
 	return func(s *domain.WidgetSpec) {
 		s.Pipeline = &domain.Pipeline{Source: domain.Source{Kind: domain.SourceCollection, Collection: of}, Transform: transforms}
@@ -104,21 +111,23 @@ func TestTilesOfTheDesigner(t *testing.T) {
 			records("spending-breakdown", domain.Transform{Kind: domain.TransformSort, Arg: "-amount"}, domain.Transform{Kind: domain.TransformLimit, N: 20})(s)
 			s.Settings = widgetcfg.Config{"_account": "acc", "_period": "this-year"}
 		}), 1, Tile{Kind: Records, Time: ThisYear, Width: Half, List: List{Of: Categories, AccountID: "acc", Order: "largest", Rows: 10}}},
-		"oldest first":  {spec(domain.KindTable, records("transactions-full", domain.Transform{Kind: domain.TransformSort, Arg: "date"}, domain.Transform{Kind: domain.TransformLimit, N: 2})), 4, Tile{Kind: Records, Width: Full, List: List{Of: Transactions, Order: "oldest", Rows: 3}}},
+		"oldest first":  {spec(domain.KindTable, records("transactions-full", domain.Transform{Kind: domain.TransformSort, Arg: "date"}, domain.Transform{Kind: domain.TransformLimit, N: 2})), 4, Tile{Kind: Records, Time: AnyTime, Width: Full, List: List{Of: Transactions, Order: "oldest", Rows: 3}}},
 		"by name":       {spec(domain.KindList, records("accounts", domain.Transform{Kind: domain.TransformSort, Arg: "name"}, domain.Transform{Kind: domain.TransformLimit})), 3, Tile{Kind: Records, Width: Half, List: List{Of: Accounts, Order: "name", Rows: 5}}},
-		"no such order": {spec(domain.KindList, records("strange", domain.Transform{Kind: domain.TransformSort, Arg: "desc"})), 2, Tile{Kind: Records, Width: Half, List: List{Of: Transactions, Rows: 5}}},
-		"with a condition": {spec(domain.KindList, records("transactions", domain.Transform{Kind: domain.TransformFilter, Arg: "type != expense"})), 2, Tile{Kind: Stepped, Width: Half, Steps: []Step{
+		"no such order": {spec(domain.KindList, records("strange", domain.Transform{Kind: domain.TransformSort, Arg: "desc"})), 2, Tile{Kind: Records, Time: AnyTime, Width: Half, List: List{Of: Transactions, Rows: 5}}},
+		"with a condition": {spec(domain.KindList, records("transactions", domain.Transform{Kind: domain.TransformFilter, Arg: "type != expense"})), 2, Tile{Kind: Stepped, Time: AnyTime, Width: Half, Steps: []Step{
 			{ID: "s0", Kind: Take, Of: Transactions}, {ID: "k", Kind: Keep, Column: "kind", Test: "isNot", Value: "spending"}, {ID: "s", Kind: Show, As: Records}}}},
 		"at risk": {spec(domain.KindList, records("budgets", domain.Transform{Kind: domain.TransformFilter, Arg: "atrisk"}, domain.Transform{Kind: domain.TransformFilter, Arg: "nonsense"})), 2, Tile{Kind: Stepped, Width: Half, Steps: []Step{
 			{ID: "s0", Kind: Take, Of: Budgets}, {ID: "k", Kind: Keep, Column: "used", Test: "more", Value: "79"}, {ID: "s", Kind: Show, As: Records}}}},
 		"net worth":        {spec(domain.KindChart, series("", "", "", 0)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverWorth, Months: 6}}},
 		"in and out":       {spec(domain.KindChart, series("cashflow", "", "", 9)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverFlow, Months: 12}}},
 		"a formula":        {spec(domain.KindChart, series("formula", "", "income - expense", 13)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverFigure, Formula: "income - expense", Months: 24}}},
-		"a tag":            {spec(domain.KindChart, series("flow", " tag: trip", "", 6)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverSpending, Tag: "trip", Months: 6}}},
+		"a tag":            {spec(domain.KindChart, series("flow", " tag: trip", "", 6)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverLeft, Tag: "trip", Months: 6}}},
+		"costs of a tag":   {spec(domain.KindChart, costs("tag:trip")), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverSpending, Tag: "trip", Months: 12}}},
+		"an income":        {spec(domain.KindChart, series("flow", "cat:Pay", "", 0)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverIncome, CategoryID: "c3", Months: 12}}},
 		"a category":       {spec(domain.KindChart, series("flow", "cat:fuel", "", 6)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverSpending, CategoryID: "c2", Months: 6}}},
 		"by id first":      {spec(domain.KindChart, series("flow", "cat:Dining out", "", 6)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverSpending, CategoryID: "Dining out", Months: 6}}},
 		"a category gone":  {spec(domain.KindChart, series("flow", "cat:gone", "", 6)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverSpending, CategoryID: "gone", Months: 6}}},
-		"a field":          {spec(domain.KindChart, series("flow", "cf:trip = Rome", "", 6)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverSpending, FieldKey: "trip", FieldValue: "Rome", Months: 6}}},
+		"a field":          {spec(domain.KindChart, series("flow", "cf:trip = Rome", "", 6)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverLeft, FieldKey: "trip", FieldValue: "Rome", Months: 6}}},
 		"figures and text": {spec(domain.KindKPI, blocks(figure("income|currency"), text("came in {{ days_left | number }}"), figure("savings_rate | percent"), figure(""), domain.Block{Kind: domain.BlockDivider})), 1, Tile{Kind: Figure, Width: Half, Lines: []Line{{Formula: "income", Shown: AsNumber, Below: "came in {{days_left}}"}, {Formula: "savings_rate", Shown: AsPercent}}}},
 		"a text first":     {spec(domain.KindText, blocks(text("Hello"), figure("income"))), 1, Tile{Kind: Note, Width: Half, Text: "Hello\n\n{{income}}"}},
 		"a text":           {spec(domain.KindText, func(s *domain.WidgetSpec) { s.Settings = widgetcfg.Config{"text": "Hi"} }), 1, Tile{Kind: Note, Width: Half, Text: "Hi"}},
@@ -154,14 +163,14 @@ func TestWidgetsOfPages(t *testing.T) {
 			Tile{Title: "Kept", Kind: Figure, Time: ThisMonth, Width: Small, Lines: []Line{{Formula: "income - expense", Shown: AsNumber}}}},
 		{domain.PageWidget{Type: "kpi", Binding: domain.WidgetBinding{Expr: "income"}}, Tile{Title: "income", Kind: Figure, Width: Small, Lines: []Line{{Formula: "income", Shown: AsNumber}}}},
 		{domain.PageWidget{Type: "list", Title: "Shop", Binding: domain.WidgetBinding{Source: "transactions", Filter: "tag: shop"}, Config: widgetcfg.Config{"_account": "a"}},
-			Tile{Title: "Shop", Kind: Records, Width: Half, List: List{Of: Transactions, AccountID: "a", Tag: "shop", Rows: 5}}},
+			Tile{Title: "Shop", Kind: Records, Time: AnyTime, Width: Half, List: List{Of: Transactions, AccountID: "a", Tag: "shop", Rows: 5}}},
 		{domain.PageWidget{Type: "chart", Title: "Worth"}, Tile{Title: "Worth", Kind: Charted, Width: Half, Chart: Chart{Over: OverWorth, Months: 6}}},
 		{domain.PageWidget{Type: "text", Config: widgetcfg.Config{"text": "\n# Plan\n- pack"}}, Tile{Title: "Plan", Kind: Note, Width: Half, Text: "\n# Plan\n- pack"}},
 		{domain.PageWidget{Type: "text", Config: widgetcfg.Config{"text": long}}, Tile{Title: long[:120], Kind: Note, Width: Half, Text: long}},
 		{domain.PageWidget{Type: "image", Binding: domain.WidgetBinding{ArtifactID: "photo"}}, Tile{Title: "The garden", Kind: Picture, Width: Half, File: File{ID: "photo", Describe: "The garden"}}},
 		{domain.PageWidget{Type: "table", Title: "Prices", Binding: domain.WidgetBinding{ArtifactID: "csv"}}, Tile{Title: "Prices", Kind: Table, Width: Half, File: File{ID: "csv"}}},
 		{domain.PageWidget{Type: "component", Binding: domain.WidgetBinding{Source: "recent"}, Config: widgetcfg.Config{"count": "10", "_account": "a"}},
-			Tile{Title: "Recent transactions", Kind: Records, Width: Half, List: List{Of: Transactions, AccountID: "a", Rows: 10}}},
+			Tile{Title: "Recent transactions", Kind: Records, Time: AnyTime, Width: Half, List: List{Of: Transactions, AccountID: "a", Rows: 10}}},
 		{domain.PageWidget{Type: "component", Title: "Mine", Binding: domain.WidgetBinding{Source: "trend"}}, Tile{Title: "Mine", Kind: Charted, Width: Half, Chart: Chart{Over: OverWorth, Months: 6}}},
 		{domain.PageWidget{Type: "component", Binding: domain.WidgetBinding{Source: "savings"}}, Tile{Title: "Savings rate", Kind: Figure, Width: Small, Lines: []Line{{Formula: "savings_rate", Shown: AsPercent}}}},
 		{domain.PageWidget{Type: "kpi", Title: "New", Spec: &domain.WidgetSpec{Kind: domain.KindKPI, Scalar: &domain.ScalarBind{Expr: "assets"}}}, Tile{Title: "New", Kind: Figure, Width: Small, Lines: []Line{{Formula: "assets", Shown: AsNumber}}}},
@@ -215,6 +224,12 @@ func TestCardsOfTheBuilder(t *testing.T) {
 	got := FromCard("wb:Mine", "Mine", graph)
 	if got.Kind != Stepped || got.Width != Full || got.Title != "Mine" || got.Steps[len(got.Steps)-1].ID != "all" {
 		t.Fatalf("got %+v", got)
+	}
+	if got.Time != OnPage {
+		t.Errorf("a card that shows a figure of the month is about %q", got.Time)
+	}
+	if rows := FromCard("wb:Rows", "Rows", cardgraph.Graph{Nodes: []cardgraph.Node{node("a", "source.dataset", "which", "transactions"), node("b", "viz.list")}, Edges: []cardgraph.Edge{wire("a", "b:in")}}); rows.Time != AnyTime {
+		t.Errorf("a card that lists transactions is about %q", rows.Time)
 	}
 	steps, place := map[string]Step{}, map[string]int{}
 	for i, step := range got.Steps {

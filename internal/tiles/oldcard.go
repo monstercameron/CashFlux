@@ -31,6 +31,7 @@ func FromCard(id, title string, graph cardgraph.Graph) Tile {
 		t.Steps = append(t.Steps, card.step(node))
 	}
 	t.Width = t.fit(max(graph.Cols, Half))
+	t.anyDay()
 	return t
 }
 

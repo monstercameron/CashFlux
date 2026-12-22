@@ -131,7 +131,7 @@ func (m *moment) checkChart(problems *kernel.Problems, c ChartOf, book figures.B
 	case OfFigure:
 		_, _, err := checkFormula(problems, "chart.formula", c.Formula, book)
 		return err
-	case Spending:
+	case Spending, Income, Left:
 		if c.FieldKey != "" && !slices.Contains(m.fieldKeys(), c.FieldKey) {
 			problems.Add("chart.fieldKey", ProblemChoose)
 		}

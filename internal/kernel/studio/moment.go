@@ -97,6 +97,14 @@ func (m *moment) period(t Time, view View) lookback.Period {
 		return lookback.Month(start.AddDate(0, 0, -1))
 	case ThisYear:
 		return lookback.Period{From: lookback.Year(m.today.Year()).From, To: m.today}
+	case AnyTime:
+		first := m.today
+		for _, one := range m.records.Data.Transactions {
+			if day := dateutil.CalendarDayUTC(one.Date); day.Before(first) {
+				first = day
+			}
+		}
+		return lookback.Period{From: first, To: m.today}
 	}
 	if view.From.IsZero() && view.To.IsZero() {
 		return lookback.Month(m.today)

@@ -22,7 +22,8 @@ type Draft struct {
 	List  List
 	Chart ChartOf
 	// Text is the note: paragraphs with an empty line between them, "- " before the entries of a
-	// list, "# " before a heading, [words](address) for a link and {{formula}} for a figure.
+	// list, "# " before a heading, "> " before a quotation, **words** for strong and *words* for stressed
+	// ones, [words](address) for a link and {{formula}} for a figure.
 	Text string
 	File File
 	// Steps are in the order they were added. The last one that nothing takes from is what the tile
@@ -127,6 +128,11 @@ const (
 	// Spending is what was spent in each month: in Chart.CategoryID and below it, with Chart.Tag, or
 	// with the value of a field. With none of them set it is all spending.
 	Spending ChartKind = "spending"
+	// Income is what came in in each month, limited like Spending.
+	Income ChartKind = "income"
+	// Left is what came in less what was spent in each month, limited like Spending. A month in which
+	// more was spent is below zero.
+	Left ChartKind = "left"
 	// OfFigure is one figure or formula at the end of each month, or over each month when it is about
 	// a time.
 	OfFigure ChartKind = "figure"
@@ -134,7 +140,7 @@ const (
 	Shares ChartKind = "shares"
 )
 
-// ChartOf is what the kind Chart shows. Spending counts split lines by their own category and tags,
+// ChartOf is what the kind Chart shows. Spending, Income and Left count split lines by their own category and tags,
 // less refunds, and without transfers.
 type ChartOf struct {
 	Over                 ChartKind

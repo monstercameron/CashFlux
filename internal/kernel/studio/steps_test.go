@@ -223,19 +223,19 @@ func TestCardsOfEarlierVersions(t *testing.T) {
 		return []cardgraph.Node{rows, node("keep", cardgraph.KindRule, props...), shown}
 	}
 	through := [][3]string{{"rows", "keep", "in"}, {"keep", "list", "in"}}
-	const all = "Zug -10.00; Cafe -25.00; Market -100.00; Landlord -1000.00; Work 3000.00"
+	const all = "Zug -10.00; Cafe -25.00; Market -100.00; Landlord -1000.00; Work 3000.00; Market -200.00; Work 1000.00"
 	for name, c := range map[string]struct {
 		nodes []cardgraph.Node
 		edges [][3]string
 		want  string
 	}{
-		"at least":             {filter("col", "amount", "op", ">=", "value", "100"), through, "Market -100.00; Landlord -1000.00; Work 3000.00; without CHF"},
+		"at least":             {filter("col", "amount", "op", ">=", "value", "100"), through, "Market -100.00; Landlord -1000.00; Work 3000.00; Market -200.00; Work 1000.00; without CHF"},
 		"at most":              {filter("col", "amount", "op", "<=", "value", "100"), through, "Cafe -25.00; Market -100.00; without CHF"},
 		"no column":            {filter("op", ">=", "value", "100"), through, all},
 		"an unknown test":      {filter("col", "payee", "op", "~", "value", "cafe"), through, "Cafe -25.00"},
-		"words":                {rule("textcol", "desc", "any", "land, MARK,"), through, "Market -100.00; Landlord -1000.00"},
-		"words and an amount":  {rule("textcol", "desc", "any", "land,mark", "min", "0", "max", "500"), through, "Market -100.00"},
-		"between two amounts":  {rule("amountcol", "amount", "min", "100", "max", "1000"), through, "Market -100.00; Landlord -1000.00; without CHF"},
+		"words":                {rule("textcol", "desc", "any", "land, MARK,"), through, "Market -100.00; Landlord -1000.00; Market -200.00"},
+		"words and an amount":  {rule("textcol", "desc", "any", "land,mark", "min", "0", "max", "500"), through, "Market -100.00; Market -200.00"},
+		"between two amounts":  {rule("amountcol", "amount", "min", "100", "max", "1000"), through, "Market -100.00; Landlord -1000.00; Market -200.00; Work 1000.00; without CHF"},
 		"a rule of nothing":    {rule("textcol", "desc", "any", " , ", "min", "much"), through, all},
 		"a rule about no word": {rule("textcol", "gone", "any", "x"), through, "trouble formula; studio.problem.column"},
 		"a figure and another": {[]cardgraph.Node{income, spent, node("v", cardgraph.KindVizStat, "title", "Money")}, [][3]string{{"in", "v", "value"}, {"out", "v", "prev"}}, "3000.00 before 1125.00 change 1875.00; without CHF"},

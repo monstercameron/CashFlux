@@ -111,6 +111,8 @@ type Words struct {
 	Value   *Value
 	Link    string
 	Problem *kernel.Problem
+	// Strong and Stressed are how a note marks it.
+	Strong, Stressed bool
 }
 
 // BlockKind is what a part of a note is.
@@ -121,9 +123,10 @@ const (
 	Paragraph BlockKind = "paragraph"
 	Heading   BlockKind = "heading"
 	Entry     BlockKind = "entry"
+	Quote     BlockKind = "quote"
 )
 
-// Block is one paragraph, heading or entry of a list in a note.
+// Block is one paragraph, heading, quotation or entry of a list in a note.
 type Block struct {
 	Kind  BlockKind
 	Words []Words
@@ -152,7 +155,9 @@ type Row struct {
 type MessageKind string
 
 const (
-	// Rose means that the last point is above the first: Change, positive.
+	// Rose means that the last month is above the first: Change, positive. From and Value are the
+	// two that are compared, of the days Since and Day. Only months that are over are compared, but
+	// net worth counts today.
 	Rose MessageKind = "rose"
 	// Fell means that it is below: Change, positive.
 	Fell MessageKind = "fell"
@@ -170,11 +175,12 @@ const (
 
 // Message is the one sentence of a chart. The kind is empty when there is nothing to say.
 type Message struct {
-	Kind   MessageKind
-	Name   string
-	Day    time.Time
-	Value  Value
-	Change Value
+	Kind       MessageKind
+	Name       string
+	Since, Day time.Time
+	From       Value
+	Value      Value
+	Change     Value
 }
 
 // Point is one month of a chart. Value is nil for a month that could not be worked out: a gap, not

@@ -53,8 +53,8 @@ func (m *moment) showChart(out *Shown, c ChartOf, p lookback.Period) error {
 		dots, out.Missing, err = m.worth(months)
 	case Flow:
 		dots, out.Missing, err = m.flow(months)
-	case Spending:
-		dots, out.Missing, err = m.spent(c, months)
+	case Spending, Income, Left:
+		dots, out.Missing, err = m.limited(c, months)
 	case OfFigure:
 		out.Link = m.linkOf(c.Formula, span)
 		dots, out.Missing, err = m.overMonths(c.Formula, months)
@@ -125,8 +125,9 @@ func (m *moment) flow(months []lookback.Period) (out []dot, missing []string, er
 	return out, missing, nil
 }
 
-// spent is the spending of each month in a category, with a tag or with the value of a field.
-func (m *moment) spent(c ChartOf, months []lookback.Period) (out []dot, missing []string, err error) {
+// limited is what was spent, came in or was left in each month in a category, with a tag or with the
+// value of a field.
+func (m *moment) limited(c ChartOf, months []lookback.Period) (out []dot, missing []string, err error) {
 	if c.FieldKey != "" && c.FieldValue == "" {
 		return nil, nil, errWaiting
 	}
@@ -143,8 +144,9 @@ func (m *moment) spent(c ChartOf, months []lookback.Period) (out []dot, missing 
 		if err != nil {
 			return nil, nil, err
 		}
-		out = append(out, dot{day: month.To, first: m.amount(flow.Out.Amount.Amount), ok: true, nought: flow.Out.Count == 0})
-		missing = union(missing, flow.Out.NoRate)
+		sum := map[ChartKind]lookback.Sum{Spending: flow.Out, Income: flow.In, Left: flow.Kept}[c.Over]
+		out = append(out, dot{day: month.To, first: m.amount(sum.Amount.Amount), ok: true, nought: sum.Count == 0})
+		missing = union(missing, sum.NoRate)
 	}
 	return out, missing, nil
 }
@@ -232,7 +234,7 @@ func (m *moment) say(out *Shown, over ChartKind, dots []dot, shown ValueKind) er
 			out.Says.Kind = Overspent
 		}
 		return nil
-	case Spending:
+	case Spending, Income:
 		most := slices.MaxFunc(dots, func(a, b dot) int { return a.first.Compare(b.first) })
 		value, err := m.value(most.first, shown)
 		if err != nil {
@@ -241,18 +243,28 @@ func (m *moment) say(out *Shown, over ChartKind, dots []dot, shown ValueKind) er
 		out.Says = Message{Kind: Highest, Day: most.day, Value: *value}
 		return nil
 	}
+	if over != NetWorth { // It is as whole today as at the end of a month. Other months have to be over.
+		dots = slices.DeleteFunc(dots, func(d dot) bool { return d.day.AddDate(0, 0, 1).Day() != 1 })
+	}
 	if len(dots) < 2 || dots[0].first.Unit == figures.YesNo {
 		return nil // Yes and no do not rise.
 	}
-	change, err := dots[len(dots)-1].first.Minus(dots[0].first)
+	first, last := dots[0], dots[len(dots)-1]
+	change, err := last.first.Minus(first.first)
 	if err != nil {
 		return err
 	}
-	value, err := m.value(change.Size(), shown)
-	if err != nil {
-		return err
+	out.Says = Message{Kind: Same, Since: first.day, Day: last.day}
+	for _, one := range []struct {
+		into *Value
+		from figures.Value
+	}{{&out.Says.From, first.first}, {&out.Says.Value, last.first}, {&out.Says.Change, change.Size()}} {
+		value, err := m.value(one.from, shown)
+		if err != nil {
+			return err
+		}
+		*one.into = *value
 	}
-	out.Says = Message{Kind: Same, Change: *value}
 	switch change.Sign() {
 	case 1:
 		out.Says.Kind = Rose
@@ -310,7 +322,7 @@ func (c ChartOf) fitting() ChartOf {
 	if c.Over != OfFigure {
 		c.Formula = ""
 	}
-	if c.Over != Spending {
+	if c.Over != Spending && c.Over != Income && c.Over != Left {
 		c.CategoryID, c.Tag, c.FieldKey, c.FieldValue = "", "", "", ""
 	}
 	if c.FieldKey == "" {

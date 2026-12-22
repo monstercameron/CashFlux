@@ -64,7 +64,7 @@ func (s service) RemoveTile(ctx context.Context, id string) (kernel.Receipt, err
 func (d Draft) tidy() Draft {
 	d.Title = strings.TrimSpace(d.Title)
 	d.File.Describe = strings.TrimSpace(d.File.Describe)
-	if !slices.Contains([]Time{ThisMonth, LastMonth, ThisYear}, d.Time) {
+	if !slices.Contains([]Time{ThisMonth, LastMonth, ThisYear, AnyTime}, d.Time) {
 		d.Time = OnPage
 	}
 	if d.List.Rows <= 0 {

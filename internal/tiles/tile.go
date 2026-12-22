@@ -46,12 +46,13 @@ const (
 // Time is which days a tile is about.
 type Time string
 
-// The times of a tile. OnPage is the time the page shows.
+// The times of a tile. OnPage is the time the page shows, and AnyTime every day up to today.
 const (
 	OnPage    Time = "page"
 	ThisMonth Time = "month"
 	LastMonth Time = "last"
 	ThisYear  Time = "year"
+	AnyTime   Time = "any"
 )
 
 // The widths of a tile, in quarters of a board.
@@ -115,6 +116,8 @@ const (
 	OverWorth    = "worth"
 	OverFlow     = "flow"
 	OverSpending = "spending"
+	OverIncome   = "income"
+	OverLeft     = "left"
 	OverFigure   = "figure"
 	OverShares   = "shares"
 )

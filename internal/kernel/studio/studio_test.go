@@ -168,6 +168,14 @@ func value(v *studio.Value) string {
 func words(all []studio.Words) string {
 	out := ""
 	for _, w := range all {
+		around := ""
+		if w.Stressed {
+			around = "/"
+		}
+		if w.Strong {
+			around = "+" + around + strings.Repeat("+", len(around))
+		}
+		out += around
 		switch {
 		case w.Problem != nil:
 			out += "!" + w.Text
@@ -178,6 +186,7 @@ func words(all []studio.Words) string {
 		default:
 			out += w.Text
 		}
+		out += around
 	}
 	return out
 }
@@ -243,7 +252,8 @@ func text(s studio.Shown) string {
 	switch s.Says.Kind {
 	case "":
 	case studio.Rose, studio.Fell, studio.Same:
-		say("%s %s", s.Says.Kind, value(&s.Says.Change))
+		say("%s %s to %s", s.Says.Kind, s.Says.Since.Format("01-02")+" "+value(&s.Says.From), s.Says.Day.Format("01-02")+" "+value(&s.Says.Value))
+		say("by %s", value(&s.Says.Change))
 	default:
 		say("%s %s%s", s.Says.Kind, s.Says.Name, value(&s.Says.Value))
 	}
