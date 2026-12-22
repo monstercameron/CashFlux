@@ -4,6 +4,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -141,12 +142,7 @@ func (s *SQLiteStore) installTableCapture(table recordTable) error {
 // ChangeCursor returns this store's committed high-water sequence. Unlike Rev,
 // it is local to this store and includes every SQL mutation and batch receipt.
 func (s *SQLiteStore) ChangeCursor() (uint64, error) {
-	var cursor uint64
-	err := s.db.QueryRow("SELECT COALESCE((SELECT seq FROM temp.sqlite_sequence WHERE name = ?),0)", changeJournalTable).Scan(&cursor)
-	if err != nil {
-		return 0, fmt.Errorf("store: read change cursor: %w", err)
-	}
-	return cursor, nil
+	return changeCursor(s.db)
 }
 
 // CaptureChanges reads at most limit transitions after after, never beyond the
@@ -254,54 +250,73 @@ func (s *SQLiteStore) PruneChanges(through uint64) error {
 // are checked against the schema allowlist. Replay itself is captured, allowing
 // imports/sync/undo to use the same persistence path as ordinary edits.
 func (s *SQLiteStore) ReplayChanges(changes []RecordChange) error {
-	return s.replayChanges(changes, false)
+	_, err := s.commitChanges(context.Background(), changes, replayOptions{})
+	return err
 }
 
 // ReplayChangesExpected refuses to overwrite a record whose current value no
 // longer matches Before. Undo uses this guard to preserve intervening edits.
 func (s *SQLiteStore) ReplayChangesExpected(changes []RecordChange) error {
-	return s.replayChanges(changes, true)
+	_, err := s.commitChanges(context.Background(), changes, replayOptions{expected: true})
+	return err
 }
 
-func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error {
+// replayOptions selects how strictly a set of changes is checked before it is written.
+type replayOptions struct {
+	expected bool   // every record must still equal its Before value
+	atCursor bool   // the change cursor must still equal base
+	base     uint64 // the cursor the changes were planned against
+}
+
+// commitChanges writes changes in one transaction and returns the change cursor after the write.
+func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange, options replayOptions) (uint64, error) {
 	if len(changes) == 0 {
-		return nil
+		return s.ChangeCursor()
 	}
 	if err := s.ensureDebtPaymentSchema(); err != nil {
-		return err
+		return 0, err
 	}
 	tables := make(map[string]recordTable)
 	for _, table := range recordTables() {
 		tables[table.name] = table
 	}
-	tx, err := s.db.Begin()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin replay: %w", err)
+		return 0, fmt.Errorf("store: begin replay: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if options.atCursor {
+		current, err := changeCursor(tx)
+		if err != nil {
+			return 0, err
+		}
+		if current != options.base {
+			return 0, ErrStaleCommit
+		}
+	}
 	for _, c := range changes {
 		table, ok := tables[c.Table]
 		if !ok || (c.ID == "" && c.Table != "appkv" && c.Table != "settingskv") || (c.After != nil && !json.Valid(c.After)) {
-			return fmt.Errorf("store: invalid replay record %q/%q", c.Table, c.ID)
+			return 0, fmt.Errorf("store: invalid replay record %q/%q", c.Table, c.ID)
 		}
-		if expected {
+		if options.expected {
 			var current string
 			var readErr error
 			if c.Table == "appkv" || c.Table == "settingskv" {
 				readErr = tx.QueryRow("SELECT json_quote(v) FROM "+table.name+" WHERE k=?", c.ID).Scan(&current)
 			} else if c.Table == "debt_payment_link_txns" {
-				return fmt.Errorf("store: membership cannot be independently undone")
+				return 0, fmt.Errorf("store: membership cannot be independently undone")
 			} else {
 				readErr = tx.QueryRow("SELECT data FROM "+table.name+" WHERE id=?", c.ID).Scan(&current)
 			}
 			if readErr != nil && readErr != sql.ErrNoRows {
-				return fmt.Errorf("store: read expected replay value: %w", readErr)
+				return 0, fmt.Errorf("store: read expected replay value: %w", readErr)
 			}
 			raw := json.RawMessage(current)
 			if c.Table == "settings" && readErr == nil {
 				raw, err = redactRecordSettings(raw)
 				if err != nil {
-					return err
+					return 0, err
 				}
 			}
 			var compactCurrent, compactBefore bytes.Buffer
@@ -312,27 +327,27 @@ func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error
 				_ = json.Compact(&compactBefore, c.Before)
 			}
 			if (readErr == sql.ErrNoRows) != (c.Before == nil) || !bytes.Equal(compactCurrent.Bytes(), compactBefore.Bytes()) {
-				return fmt.Errorf("store: %s/%s changed since this undo point; it was not overwritten", c.Table, c.ID)
+				return 0, fmt.Errorf("store: %s/%s changed since this undo point; it was not overwritten", c.Table, c.ID)
 			}
 		}
 		if c.Table == "settings" && c.After != nil {
 			var next Settings
 			if err := json.Unmarshal(c.After, &next); err != nil {
-				return err
+				return 0, err
 			}
 			var current string
 			if err := tx.QueryRow("SELECT data FROM settings WHERE id=?", c.ID).Scan(&current); err == nil {
 				var prior Settings
 				if err := json.Unmarshal([]byte(current), &prior); err != nil {
-					return err
+					return 0, err
 				}
 				next.OpenAIKey = prior.OpenAIKey
 			} else if err != sql.ErrNoRows {
-				return err
+				return 0, err
 			}
 			c.After, err = json.Marshal(next)
 			if err != nil {
-				return err
+				return 0, err
 			}
 		}
 
@@ -349,7 +364,7 @@ func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error
 		case "debt_payment_link_txns":
 			var keys []string
 			if err = json.Unmarshal([]byte(c.ID), &keys); err != nil || len(keys) != 2 {
-				return fmt.Errorf("store: invalid debt-payment replay key")
+				return 0, fmt.Errorf("store: invalid debt-payment replay key")
 			}
 			if c.After == nil {
 				_, err = tx.Exec("DELETE FROM debt_payment_link_txns WHERE link_id=? AND txn_id=?", keys[0], keys[1])
@@ -364,28 +379,30 @@ func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("store: replay %s/%s: %w", c.Table, c.ID, err)
+			return 0, fmt.Errorf("store: replay %s/%s: %w", c.Table, c.ID, err)
 		}
 		if c.Table == "debt_payment_links" && c.After != nil {
 			var link domain.DebtPaymentLink
 			if err := json.Unmarshal(c.After, &link); err != nil {
-				return err
+				return 0, err
 			}
 			if _, err := tx.Exec("DELETE FROM debt_payment_link_txns WHERE link_id=?", c.ID); err != nil {
-				return err
+				return 0, err
 			}
 			for _, txnID := range link.TransactionIDs {
 				if _, err := tx.Exec("INSERT INTO debt_payment_link_txns(link_id,txn_id) VALUES(?,?)", c.ID, txnID); err != nil {
-					return err
+					return 0, err
 				}
 			}
 		}
 	}
+	cursor, err := changeCursor(tx)
+	if err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: commit replay: %w", err)
+		return 0, fmt.Errorf("store: commit replay: %w", err)
 	}
-	if len(changes) > 0 {
-		s.markMutation()
-	}
-	return nil
+	s.markMutation()
+	return cursor, nil
 }

@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- `internal/kernel`: the core all business logic is moving to. Commands commit in one step or not at all, check the member's role, notice conflicting edits and can be undone. The commit rules are specified in TLA+ (`formal/kernel`).
 - `money.Rate`: exact exchange, interest and share rates, with the rounding, splitting and conversion rules proved in Lean 4 (`formal/lean`) and Go tested against the proved model.
 - `docs/port/COMPONENT_MAP.md` and `component-map.csv`: the GoWebFrameWidgets replacement for each of the 1,739 CashFlux components.
 - `internal/stopgap`: our own versions of 13 components that GoWebFrameWidgets does not have yet, for the move to GoWebFrameWerks: `BottomBar`, `TargetMeter`, `ShareBar`, `ShowMore`, `SectionNav`, `BackToTop`, `RelativeTime`, `Spotlight`, `CalcField`, `FlowSteps`, `MonthGrid`, `ThemeScope` and `Markdown`. Each names the upstream issue that will replace it. No page uses them yet. Adds GoWebFrameWerks v1.19.0 and GoWebFrameWidgets v0.15.3 as dependencies.
@@ -22,6 +23,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- The household settings type moved from `internal/store` to `internal/settings`, so code above the store can use it without SQLite.
 - Updated the Go toolchain to 1.27.5 and golang.org/x/net to v0.64.0 following the dependency scan on #285.
 - Every screen that picks one account now uses the shared searchable, grouped account picker instead of a plain dropdown. That covers 35 screens, including the Documents receipt and statement review: Quick add, transaction edit (account and "moved to"), payment links, transfer review, transfers and sweeps, workflows, the protected-balance panel, debt payoff, copy an existing account, settings and member defaults, recurring, plans, holdings, page scope, import, goals, rules and to-do links.
   - Archived accounts are no longer offered unless one is already chosen.

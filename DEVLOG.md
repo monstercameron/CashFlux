@@ -1,3 +1,11 @@
+## 2026-12-21 — The kernel
+
+Adding a transaction used to save the row and then make up to five more writes, each of which could fail by itself. The kernel runs a command as a plan on a consistent view, adds the consequences, checks the invariants and commits everything only if nothing else was written since. The version it checks is the store's own change cursor, which already moves inside every SQL transaction, so writes by the old code are noticed too.
+
+The model has 191,208 states and no violation. Four broken configurations, each with one guard switched off, all fail, so each guard is needed.
+
+Left to do: the old follow-up work after a new transaction still runs after the commit, in `appstate.AfterKernelCommit`, until each part becomes a reaction.
+
 ## 2026-12-21 — Exact money
 
 A probe of the old conversion found 3,064 of 1.6 million results a cent off, because rates went through binary floating point. `money.Rate` reads a stored rate as the decimal number that was typed and rounds once.

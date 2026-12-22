@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+
+package appstate
+
+import (
+	"encoding/json"
+	"errors"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/workflow"
+)
+
+// AfterKernelCommit brings the parts of the App that still live outside internal/kernel up to date
+// with records the kernel has just written: refund netting, transaction observers, and the
+// follow-up work a newly added transaction starts.
+//
+// Each follow-up moves into a kernel reaction with the area it belongs to, where it commits
+// together with the transaction. Remove it here in the same change.
+func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	var failures []error
+	var added []domain.Transaction
+	transactions, links := false, false
+	for _, change := range changes {
+		switch change.Table {
+		case "txnlinks":
+			links = true
+		case "transactions":
+			transactions = true
+			if change.Before != nil || change.After == nil {
+				continue
+			}
+			var txn domain.Transaction
+			if err := json.Unmarshal(change.After, &txn); err != nil {
+				failures = append(failures, err)
+				continue
+			}
+			added = append(added, txn)
+		}
+	}
+	if links {
+		a.SyncTxnLinkNetting()
+	}
+	if !transactions {
+		return errors.Join(failures...)
+	}
+	a.fireTxnMutated()
+	if len(added) == 0 || a.triggersSuspended {
+		return errors.Join(failures...)
+	}
+	for _, txn := range added {
+		a.applySinkingFundDrawdown(txn)
+		a.resolveTasksForTxn(txn)
+	}
+	if len(added) == 1 {
+		a.RunTriggered(workflow.TriggerTxnAdded, &added[0])
+	} else {
+		a.RunTriggered(workflow.TriggerTxnAdded, nil)
+	}
+	a.autoMatchBills(a.clock())
+	return errors.Join(failures...)
+}
