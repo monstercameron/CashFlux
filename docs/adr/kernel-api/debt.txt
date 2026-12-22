@@ -1,6 +1,328 @@
 The exported API of internal/kernel/debt. Written by: go run ./tools/kernelgate -update
 
+const BothMissing
+const ByBalance
+const ByRate
+const Cheaper
+const Chosen
+const Damaged
+const Endless
+const Ends
+const Equal
+const ExchangeMissing
+const Grows
+const InFavor
+const InPlan
+const LeftOut
+const Less
+const MinimumMissing
+const Minimums
+const More
+const Mortgage
+const NeedsDetails
+const NeedsMinimum
+const NeedsRate
+const Never
+const NoExchange
+const NoMinimum
+const NoRate
+const NonePlanned
+const Nothing
+const One
+const OutOfPlan
+const Overdrawn
+const PaidOff
+const Pay
+const PayOff
+const ProblemCount
+const ProblemExtra
+const ProblemFee
+const ProblemLeftOut
+const ProblemNotDebt
+const ProblemOwed
+const ProblemPayment
+const ProblemRate
+const RateMissing
+const Same
+const Sooner
+const Still
+const Unknown
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Frame returns what the page needs around whichever of its views is open.
+Frame(ctx context.Context) (Frame, error)
+// Page returns the plan, the saved one or one that is tried. Trying changes nothing.
+Page(ctx context.Context, view View) (Page, error)
+// Detail returns one debt and its part in that same plan. An id that does not belong to a debt
+// or card in use gives Gone and no error.
+Detail(ctx context.Context, accountID string, view View) (Detail, error)
+
+// SetPlan keeps an extra amount and an order for the household. It needs kernel.EditRecords. A
+// negative extra, or one in another currency than the base currency, is ProblemExtra.
+SetPlan(ctx context.Context, edit PlanEdit) (kernel.Receipt, error)
+// SetInPlan puts a debt into the plan or takes it out, which from then on wins over the rule that
+// mortgages start outside. It needs kernel.EditRecords. A debt that lacks a rate may be put in: it
+// waits outside with that reason until the rate is there. An account that is no debt or card is
+// ProblemNotDebt, one left out of the household's totals is ProblemLeftOut.
+SetInPlan(ctx context.Context, accountID string, in bool) (kernel.Receipt, error)
+
+// Combine compares the saved plan with the same plan after some of its debts are replaced by one
+// new loan. It saves nothing.
+Combine(ctx context.Context, offer Offer) (Combined, error)
+// Estimate works out a debt that is not in the app. It saves nothing.
+Estimate(ctx context.Context, single Single) (Estimate, error)
+}
+type Answer struct {
+CaseCase
+// Next is the payment to name, for Pay, PayOff and One.
+NextNext
+// Debt is the name of the debt a case is about: the one of NeedsRate, NeedsMinimum and Unknown,
+// and of Never when the plan holds a single debt. Otherwise it is empty.
+Debtstring
+// Owed is all that is owed, for NonePlanned.
+Owedkernel.Total
+// Monthly is the money of a month: the minimums and the extra.
+Monthlymoney.Money
+// Needed is the highest amount a month that still never clears the debts, for Never.
+Neededmoney.Money
+// Done is a day in the month of the last payment.
+Donetime.Time
+// Count is how many debts are in the plan, and Others whether something is owed outside it.
+Countint
+Othersbool
+}
+type Case string
+type Combined struct {
+// Ready is false until there are two debts, a rate and a count. Nothing else is filled in then.
+Readybool
+// Names are the debts that are replaced, in the order of the plan.
+Names[]string
+// Cost compares all interest from today on, the fee included, with that of the saved plan.
+// Difference is never negative.
+CostWay
+Differencemoney.Money
+// Borrowed is what the debts add up to, with the fee. Payment is the new loan's of a month, and
+// Now what the debts it replaces take in minimums.
+Borrowed, Payment, Nowmoney.Money
+// Above is how much more than the saved plan the household would pay each month, usually zero.
+Abovemoney.Money
+// Time compares when all debts are gone, and By is the difference. Done is a day in that month.
+TimeWay
+BySpan
+Donetime.Time
+// Ends is false when the debts are never paid off with the new loan, and SavedEnds when they are
+// not with the saved plan. Cost and Time say nothing unless both are true.
+Ends, SavedEndsbool
+}
+type Concern struct {
+KindConcernKind
+AccountID, Debtstring
+// Currency is the one without an exchange rate, for NoExchange.
+Currencystring
+// Minimum and Interest are a month's, in the currency of the debt, for Grows.
+Minimum, Interestmoney.Money
+}
+type ConcernKind string
+type DayAmount struct {
+Daytime.Time
+Amountmoney.Money
+}
+type Detail struct {
+Row
+Todaytime.Time
+StateState
+Gonebool
+// CanEdit is false for a member who may only look.
+CanEditbool
+// CanPlan says whether SetInPlan would be accepted.
+CanPlanbool
+// IsLoan and IsCard say which other view knows more about it.
+IsLoan, IsCardbool
+// HasBill reports that a bill in use pays this account.
+HasBillbool
+// Favor is what was paid too much, for InFavor.
+Favormoney.Money
+// Interest is all interest until the debt is gone with the plan, for InPlan.
+Interestmoney.Money
+// Minimum is a month's minimum payment. Nil means that nobody entered one.
+Minimum*money.Money
+// NextInterest is how much of the next payment is interest.
+NextInterestmoney.Money
+// Own is a day in the month a loan ends by its own terms, by the rule of Loans. It is zero for
+// other accounts and when that is not known.
+Owntime.Time
+// Concerns are those of this debt.
+Concerns[]Concern
+// Years are the payments of the plan, for InPlan.
+Years[]Year
+}
+type Effect string
+type Estimate struct {
+// Ready is false until all three fields are filled in.
+Readybool
+// Ends is false when the payment is not above the first month's interest. Needed is that interest.
+Endsbool
+Neededmoney.Money
+Donetime.Time
+Interestmoney.Money
+}
+type Frame struct {
+// CanEdit is false for a member who may only look.
+CanEditbool
+// HasDebts reports that there is a card or loan in use, whatever is owed on it, or that an
+// account is overdrawn. HasLoans and HasCards do so for one kind.
+HasDebts, HasLoans, HasCardsbool
+// Planned are the debts in the saved plan, in its order, for choosing which to combine.
+Planned[]Planned
+// Members are the household's members in use, in its order.
+Members[]Member
+// Currency is the base currency.
+Currencystring
+}
+type Group struct {
+Totalkernel.Total
+Rows[]Row
+}
+type Member struct{ ID, Name string }
+type Month struct {
+Daytime.Time
+Paid, Interest, Leftmoney.Money
+}
+type Next struct {
+AccountID, Namestring
+// Amount is in the currency of the debt, less what was already paid toward Day.
+Amountmoney.Money
+// Day is zero when the account has no payment day.
+Daytime.Time
+}
+type Offer struct {
+// AccountIDs are debts of the saved plan. Others are ignored.
+AccountIDs[]string
+// Rate is yearly, as a fraction.
+Rate*money.Rate
+// Count is the number of monthly payments, which are equal except for the last.
+Count*int
+// Fee is borrowed on top, in the base currency. Nil counts as none.
+Fee*money.Money
+}
+type Order string
+type OrderResult struct {
+ByOrder
+// Ends is false when the debts are never paid off in this order. Done and Interest are then zero.
+Endsbool
+Donetime.Time
+// Interest is all interest from today on.
+Interestmoney.Money
+Chosenbool
+}
+type Page struct {
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Trying is true when the view names another extra or order than the saved ones. Everything but
+// Answer and Concerns is then about the plan that is tried.
+Tryingbool
+// Answer is always about the saved plan.
+AnswerAnswer
+// Concerns are what needs a decision, worst first and three at most.
+Concerns[]Concern
+// Plan is nil when no debt can be planned.
+Plan*Plan
+// Planned are the debts in the plan, in the order in which the extra reaches them.
+PlannedGroup
+// Outside are the other debts something is owed on, largest first and those without an exchange
+// rate last. Together the two groups are all the household owes, except debts left out of its
+// totals: those are listed with their reason and are in no total.
+OutsideGroup
+TrendTrend
+}
+type Plan struct {
+// Minimums are the minimum payments of a month, and Monthly the same with the extra.
+Minimums, Monthlymoney.Money
+// Interest is how much of the first month's money is interest.
+Interestmoney.Money
+// Stops are the extra amounts to offer, smallest first: zero, round amounts up to about half the
+// minimums, and the saved extra. Twelve at most, all in the order that is shown.
+Stops[]Stop
+// Chosen is the extra that is shown. At is the last of the Stops that is not above it.
+ChosenStop
+Atint
+// Orders compares the two orders at that extra. It is empty with fewer than two debts.
+Orders[]OrderResult
+// Edit is the plan that is shown, ready for SetPlan.
+EditPlanEdit
+}
+type PlanEdit struct {
+Extramoney.Money
+ByOrder
+Stampkernel.Stamp
+}
+type Planned struct {
+AccountID, Namestring
+// Card is true for a credit card or a line of credit.
+Cardbool
+}
+type Reason string
+type Row struct {
+AccountID, Namestring
+// Owed is in the currency of the account. It is nil when the balance cannot be worked out.
+Owed*money.Money
+// Next is the next payment of a debt in the plan.
+NextNext
+// Rate is the yearly rate as a fraction: 0.2499 for 24.99%. Nil means that nobody entered one,
+// which is not the same as zero.
+Rate*money.Rate
+// Done is a day in the month of the last payment, or zero for a debt that is never paid off.
+Donetime.Time
+// Reason is why a debt is outside the plan, and empty for one in it. Currency is the one without
+// an exchange rate, for ExchangeMissing.
+ReasonReason
+Currencystring
+}
+type Single struct {
+Owed, Payment*money.Money
+// Rate is yearly, as a fraction.
+Rate*money.Rate
+}
+type Span struct{ Years, Months int }
+type State string
+type Stop struct {
+Extramoney.Money
+EffectEffect
+// Done is a day in the month of the last payment; zero for Still.
+Donetime.Time
+// By is how much sooner, for Sooner.
+BySpan
+// Saves is the interest it saves; zero for Same, Ends and Still, and when no debt has interest.
+Savesmoney.Money
+}
+type Trend struct {
+// Past is what was owed on them at the end of each of the last twelve months and today, at
+// today's exchange rates. It starts later when the records do.
+Past[]DayAmount
+// Ahead is what is left after each month of the plan, and Minimum when each debt is paid by itself
+// at today's minimum. Both end with zero, and are empty when that is never reached. Beyond 60
+// points only some months are given, the last one always.
+Ahead, Minimum[]DayAmount
+// Way compares today with Since, the first day of Past. Amount is the difference, never negative.
+// Since is zero when there is no earlier day.
+WayWay
+Amountmoney.Money
+Sincetime.Time
+}
+type View struct {
+// Extra is an amount a month in the base currency, written as in the address: "250" or "51.67".
+// Empty means the saved one, and so does anything that is not such an amount.
+Extrastring
+// By is empty for the saved order. An unknown one counts as empty.
+ByOrder
+}
+type Way string
+type Year struct {
+Yearint
+// Paid and Interest are the sums of its months; Left is what is owed at its end.
+Paid, Interest, Leftmoney.Money
+Months[]Month
+}
