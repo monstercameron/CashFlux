@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -48,9 +49,9 @@ type books struct {
 	history map[filed]map[string]int
 	paid    map[habit][]domain.Transaction
 	asides  reviewqueue.Resolutions
-	doubles map[string]bool
-
-	doubleGroups int
+	// copies are the groups of twice, and double has the ids of everything in them.
+	copies []dedupe.Copies
+	double map[string]bool
 
 	// shown keeps the names that were worked out, by what the transaction says.
 	shown map[string]string

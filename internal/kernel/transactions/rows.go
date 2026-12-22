@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -62,6 +63,9 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 
 // forOthers reports whether a transaction names people who are not simply those its account belongs to.
 func (b *books) forOthers(t domain.Transaction) bool {
+	if t.IsTransfer() {
+		return false
+	}
 	account, named, owns := b.account[t.AccountID], map[string]bool{}, map[string]bool{}
 	for _, id := range t.Owners() {
 		if _, ok := b.member[id]; ok {
@@ -98,6 +102,9 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 	if err != nil {
 		return err
 	}
+	if _, err := b.twice(); err != nil {
+		return err
+	}
 	switch {
 	case b.later(h.Transaction):
 		out.Mark = MarkLater
@@ -107,7 +114,7 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 		out.Mark = MarkUneven
 	case out.Back != nil:
 		out.Mark = MarkBack
-	case b.twice(h.ID):
+	case b.double[h.ID]:
 		out.Mark = MarkTwice
 	case b.unpaired(h.Transaction):
 		out.Mark = MarkUnpaired
@@ -121,27 +128,25 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 	return nil
 }
 
-// twice reports whether a transaction was probably entered more than once.
-func (b *books) twice(id string) bool {
-	b.findTwice()
-	return b.doubles[id]
-}
-
-// findTwice returns how many groups of transactions look the same.
-func (b *books) findTwice() int {
-	if b.doubles == nil {
-		b.doubles = make(map[string]bool)
-		for _, group := range dedupe.FindDuplicates(b.all) {
-			if b.byID[group.IDs[0]].IsBalanceCheckpoint() {
-				continue
-			}
-			b.doubleGroups++
-			for _, id := range group.IDs {
-				b.doubles[id] = true
+// twice returns the groups that are probably one payment, as every page counts them. What somebody
+// kept as separate is not among them.
+func (b *books) twice() ([]dedupe.Copies, error) {
+	if b.double == nil {
+		copies, err := kernelread.Copies(b.r)
+		if err != nil {
+			return nil, err
+		}
+		b.copies = slices.DeleteFunc(kernelread.Open(copies), func(c dedupe.Copies) bool { return !c.Likely })
+		b.double = make(map[string]bool)
+		for _, group := range b.copies {
+			for _, entry := range group.Entries {
+				for _, t := range entry.Rows() {
+					b.double[t.ID] = true
+				}
 			}
 		}
 	}
-	return b.doubleGroups
+	return b.copies, nil
 }
 
 // habit is a payee in one currency.

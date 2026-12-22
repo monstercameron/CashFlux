@@ -152,7 +152,8 @@ const (
 	ConcernLimit ConcernKind = "limit"
 	// ConcernWaiting counts the transactions of Review for all days and the same account and member.
 	ConcernWaiting ConcernKind = "waiting"
-	// ConcernTwice counts the groups that were probably entered more than once, for all days.
+	// ConcernTwice counts the groups that were probably entered more than once, for all days: those of
+	// duplicates.Page.Likely.
 	ConcernTwice ConcernKind = "twice"
 	// ConcernNoRate counts the listed transactions that have no exchange rate.
 	ConcernNoRate ConcernKind = "rate"
@@ -205,7 +206,7 @@ const (
 	MarkUneven Mark = "uneven"
 	// MarkBack means that Row.Back came back for this purchase, or that this is money back for one.
 	MarkBack Mark = "back"
-	// MarkTwice was probably entered more than once.
+	// MarkTwice was probably entered more than once, and nobody said that it was not.
 	MarkTwice    Mark = "twice"
 	MarkUnpaired Mark = "unpaired"
 	// MarkHigh is Row.Times what this payee usually costs, a whole number of 2 or more.
@@ -242,6 +243,7 @@ type Row struct {
 	Other              string
 	// Members are the names of the people it is for; empty is everyone. ForOthers says that they are
 	// named and are not simply the ones the account belongs to, so that a list has to say it.
+	// Money that only moves is for nobody.
 	Members   []string
 	ForOthers bool
 	Mark      Mark

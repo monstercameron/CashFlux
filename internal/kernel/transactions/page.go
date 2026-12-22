@@ -323,8 +323,12 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	if waiting.Count > 0 {
 		out = append(out, waiting)
 	}
-	if n := b.findTwice(); n > 0 {
-		out = append(out, Concern{Kind: ConcernTwice, Count: n})
+	copies, err := b.twice()
+	if err != nil {
+		return nil, err
+	}
+	if len(copies) > 0 {
+		out = append(out, Concern{Kind: ConcernTwice, Count: len(copies)})
 	}
 	missing, n := map[string]bool{}, 0
 	for _, h := range hits {

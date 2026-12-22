@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -62,8 +63,7 @@ func TestPageWithoutAnything(t *testing.T) {
 
 func TestMarks(t *testing.T) {
 	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Transactions, spent("whole-5", "Whole Foods", "groceries", day(17), 95_00),
-		spent("twice-1", "Bakery", "food", day(3), 7_00), spent("twice-2", "Bakery", "food", day(3), 7_00))
+	kerneltest.Seed(t, f, kernel.Transactions, append(typedAndFiled(), spent("whole-5", "Whole Foods", "groceries", day(17), 95_00))...)
 	want := map[string]transactions.Mark{"concert": transactions.MarkLater, "shoes": transactions.MarkBack, "shoes-back": transactions.MarkBack,
 		"lone": transactions.MarkUnpaired, "out": transactions.NoMark, "whole-5": transactions.MarkHigh, "lunch": transactions.MarkLeftOut,
 		"twice-1": transactions.MarkTwice, "pay": transactions.NoMark, "split": transactions.NoMark}
@@ -202,7 +202,7 @@ func TestGroups(t *testing.T) {
 
 func TestConcernsAndChoices(t *testing.T) {
 	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Transactions, spent("twice-1", "Bakery", "food", day(3), 7_00), spent("twice-2", "Bakery", "food", day(3), 7_00))
+	kerneltest.Seed(t, f, kernel.Transactions, typedAndFiled()...)
 	p := page(t, api, transactions.View{})
 	got := map[transactions.ConcernKind]int{}
 	for _, c := range p.Concerns {
@@ -312,5 +312,50 @@ func TestForOthers(t *testing.T) {
 				}
 			}
 		}
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, account("theirs", "Theirs", domain.TypeSavings, "USD"))
+	moved := spent("moved", "Moved over", "", day(15), 1_00)
+	moved.AccountID, moved.TransferAccountID, moved.MemberIDs = "mine", "theirs", []string{"ben"}
+	kerneltest.Seed(t, f, kernel.Transactions, moved)
+	for _, g := range page(t, api, transactions.View{Search: "Moved over"}).Groups {
+		same(t, "a transfer", []any{len(g.Rows), g.Rows[0].ForOthers, g.Rows[0].Members}, []any{1, false, []string{"Ben"}})
+	}
+}
+
+// typedAndFiled is a payment that somebody typed and the bank listed as well.
+func typedAndFiled() []domain.Transaction {
+	filed := spent("twice-2", "Bakery", "food", day(3), 7_00)
+	filed.Source, filed.SourceDocID = domain.TxnSourceImported, "march"
+	return []domain.Transaction{spent("twice-1", "Bakery", "food", day(3), 7_00), filed}
+}
+
+// What somebody kept as separate is no question any more, on the row, in its details and on top.
+func TestKeptApart(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, typedAndFiled()...)
+	look := func() []any {
+		t.Helper()
+		details, err := api.Transaction(t.Context(), "twice-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		asks := slices.ContainsFunc(page(t, api, transactions.View{}).Concerns, func(c transactions.Concern) bool { return c.Kind == transactions.ConcernTwice })
+		return []any{details.Twice, details.Mark, asks}
+	}
+	same(t, "a question", look(), []any{true, transactions.MarkTwice, true})
+	for id, other := range map[string]string{"twice-1": "twice-2", "twice-2": "twice-1"} {
+		text, err := dedupe.ApartText([]string{other})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Store.Write(t, "appkv", dedupe.ApartName(id), text)
+	}
+	same(t, "kept as separate", look(), []any{false, transactions.NoMark, false})
+	f.Store.Write(t, "appkv", dedupe.ApartName("twice-1"), "{")
+	if _, err := api.Page(t.Context(), transactions.View{}); err == nil {
+		t.Error("the page passed over what it cannot read")
+	}
+	if _, err := api.Transaction(t.Context(), "twice-1"); err == nil {
+		t.Error("the details passed over what they cannot read")
 	}
 }
