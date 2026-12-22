@@ -80,10 +80,6 @@ func TestDeleteEntities(t *testing.T) {
 	if err := a.PutCategory(domain.Category{ID: "c1", Name: "Food", Kind: domain.KindExpense}); err != nil {
 		t.Fatalf("PutCategory: %v", err)
 	}
-	if err := a.DeleteCategory("c1"); err != nil {
-		t.Fatalf("DeleteCategory: %v", err)
-	}
-
 	if err := a.PutAccount(domain.Account{ID: "a1", Name: "Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}); err != nil {
 		t.Fatalf("PutAccount: %v", err)
 	}

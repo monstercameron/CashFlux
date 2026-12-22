@@ -6,6 +6,7 @@ package uistate
 
 import (
 	"encoding/json"
+	"reflect"
 	"sync"
 	"syscall/js"
 	"time"
@@ -61,6 +62,15 @@ func SetPrefs(p prefs.Prefs) error {
 		BumpDataRevision()
 	}
 	return nil
+}
+
+// followPrefs takes over preferences that the kernel has written, such as the income of the budgets
+// after two categories were merged. Without it the next change here would write the old ones back.
+func followPrefs() {
+	invalidatePrefsCache()
+	if now := loadPrefs(); prefsCaptured && !reflect.DeepEqual(now, capturedPrefs.Get()) {
+		capturedPrefs.Set(now)
+	}
 }
 
 // PersistPrefs migrates period state and saves preferences together in the active

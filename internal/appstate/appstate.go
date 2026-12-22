@@ -26,7 +26,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -1241,29 +1240,6 @@ func (a *App) PutCategory(c domain.Category) error {
 	}
 	a.log.Info("category saved", "id", c.ID)
 	return nil
-}
-
-// DeleteCategory removes a category, first re-homing any sub-categories that
-// pointed to it onto its own parent (the grandparent, or the root for a
-// top-level category) so deleting a parent never leaves orphaned children with a
-// dangling ParentID (L28).
-func (a *App) DeleteCategory(id string) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	refs, err := a.CategoryDeleteReferences(id)
-	if err != nil {
-		return fmt.Errorf("appstate: check category references before deleting %q: %w", id, err)
-	}
-	if refs.Total() != 0 {
-		return fmt.Errorf("appstate: category %q still has %d live reference(s); reassign them before deleting", id, refs.Total())
-	}
-	for _, child := range categorytree.ReparentOnDelete(a.Categories(), id) {
-		if err := a.store.PutCategory(child); err != nil {
-			return fmt.Errorf("appstate: re-home child %q before deleting %q: %w", child.ID, id, err)
-		}
-	}
-	return a.del("category", id, a.store.DeleteCategory)
 }
 
 // PutRule saves an auto-categorization rule. A rule needs an ID, a target
@@ -2649,28 +2625,6 @@ func (a *App) NextRuleOrder() int {
 func (a *App) ApplyRules() (int, error) {
 	n, _, err := a.ApplyRulesWithCounts()
 	return n, err
-}
-
-// ReassignCategory moves every transaction and budget referencing oldID to newID,
-// returning how many records were moved. Use it before deleting a category that
-// is still in use. The category itself is not deleted here.
-func (a *App) ReassignCategory(oldID, newID string) (int, error) {
-	// C523: this used to rewrite exactly two things — a transaction's CategoryID
-	// and a budget's CategoryID — and silently leave behind split lines, a
-	// multi-category budget's CategoryIDs list, sinking-fund goals, rules that
-	// file into the category, and recurring templates. Those dangling references
-	// never fail loudly; they produce a household whose totals quietly stop
-	// adding up. It now runs the same complete sweep a merge does.
-	//
-	// Categories themselves are deliberately excluded from the sweep: the delete
-	// path owns retiring the category and re-homing its children
-	// (categorytree.ReparentOnDelete), and doing it twice would fight.
-	moved, err := a.moveCategoryRefs(oldID, newID)
-	if err != nil {
-		return moved, err
-	}
-	a.log.Info("reassigned category", "from", oldID, "to", newID, "moved", moved)
-	return moved, nil
 }
 
 // OnTxnMutated registers fn to be called after every successful transaction

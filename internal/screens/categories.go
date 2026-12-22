@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -12,10 +13,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/categoryview"
-	"github.com/monstercameron/CashFlux/internal/catmerge"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -153,17 +154,6 @@ func Categories() ui.Node {
 		nav.Navigate(uistate.RoutePath("/transactions"))
 	}
 
-	// catNameNow resolves a category name from a FRESH store read. The closures
-	// below run at click time, long after any snapshot taken during render.
-	catNameNow := func(id string) string {
-		for _, c := range app.Categories() {
-			if c.ID == id {
-				return c.Name
-			}
-		}
-		return id
-	}
-
 	mergeCat := func(catID string) {
 		pickedFromPage.Set(false)
 		panelMerge.Set(true)
@@ -193,22 +183,23 @@ func Categories() ui.Node {
 	}
 
 	deleteCat := func(catID string) {
-		// The canonical merge sweep knows every live reference type. Open the
-		// existing reassignment panel whenever any reference needs to move.
-		refs, err := app.CategoryDeleteReferences(catID)
+		details, err := categoryDetails(catID)
 		if err != nil {
-			errMsg.Set(err.Error())
+			errMsg.Set(uistate.KernelProblem(err))
 			return
 		}
-		if refs.Total() > 0 {
+		if details.Used {
 			panelMerge.Set(false)
 			reassignID.Set(catID)
 			reassignTo.Set("")
 			errMsg.Set("")
 			return
 		}
-		if err := app.DeleteCategory(catID); err != nil {
-			errMsg.Set(err.Error())
+		if err := changeCategories(func(ctx context.Context, api categories.API) error {
+			_, err := api.Remove(ctx, catID, details.Stamp)
+			return err
+		}); err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
 			return
 		}
 		errMsg.Set("")
@@ -227,53 +218,23 @@ func Categories() ui.Node {
 			errMsg.Set(uistate.T("categories.pickDifferent"))
 			return
 		}
-		// C549: merging into a category that does not exist yet. One call, so a
-		// failed name cannot leave the data half-moved — the target is created
-		// first and a rejected name aborts before anything merges.
+		into := categories.MergeTarget{ID: to}
 		if panelMerge.Get() && to == mergeNewSentinel {
-			fromName := catNameNow(from)
-			name := strings.TrimSpace(mergeNewName.Get())
-			_, counts, err := app.MergeCategoriesIntoNew(name, from)
-			if err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-			uistate.PostNotice(uistate.T("categories.mergedToast", fromName, name, counts.Total()), false)
-			panelMerge.Set(false)
-			reassignID.Set("")
-			reassignTo.Set("")
-			mergeNewName.Set("")
-			errMsg.Set("")
-			bump()
+			into = categories.MergeTarget{NewName: mergeNewName.Get()}
+		}
+		merged, fromName, err := mergeCategories(from, into)
+		if err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
 			return
 		}
-		if panelMerge.Get() {
-			// Capture the names BEFORE the merge: the source stops existing as part
-			// of it, so resolving afterwards yields a raw id in the confirmation.
-			fromName, toName := catNameNow(from), catNameNow(to)
-			// One call: the sweep, the retire and the count all come from the same
-			// code that produced the preview, so what was promised is what happens.
-			counts, err := app.MergeCategories(from, to)
-			if err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-			uistate.PostNotice(uistate.T("categories.mergedToast",
-				fromName, toName, counts.Total()), false)
-			panelMerge.Set(false)
-			reassignID.Set("")
-			errMsg.Set("")
-			bump()
-			return
+		if f := txFilter.Get(); f.Category == from { // the list still open on Transactions
+			f.Category = merged.ID
+			txFilter.Set(f)
 		}
-		if _, err := app.ReassignCategory(from, to); err != nil {
-			errMsg.Set(err.Error())
-			return
-		}
-		if err := app.DeleteCategory(from); err != nil {
-			errMsg.Set(err.Error())
-			return
-		}
+		uistate.PostKernelUndo(uistate.T("categories.mergedToast", fromName, merged.Name), merged.Receipt)
+		panelMerge.Set(false)
+		reassignTo.Set("")
+		mergeNewName.Set("")
 		reassignID.Set("")
 		errMsg.Set("")
 		bump()
@@ -481,11 +442,7 @@ func Categories() ui.Node {
 		}
 		merging := panelMerge.Get()
 		title := uistate.T("common.reassignTitle")
-		refs, refsErr := app.CategoryDeleteReferences(rid)
-		desc := uistate.T("calculation.unavailable")
-		if refsErr == nil {
-			desc = uistate.T("categories.reassignDesc", target.Name, refs.Total())
-		}
+		desc := uistate.T("categories.reassignDesc", target.Name)
 		confirmLabel := uistate.T("common.moveAndDelete")
 		if merging {
 			title = uistate.T("categories.mergeTitle", target.Name)
@@ -495,14 +452,12 @@ func Categories() ui.Node {
 			desc = uistate.T("categories.mergeDesc")
 			confirmLabel = uistate.T("categories.mergeConfirm")
 		}
-		// The preview is computed by the SAME sweep that will run, so a promise of
-		// "128 transactions" cannot be contradicted by an apply that moves 131.
+		// The kernel works the preview out with what will run, so that it cannot promise anything else.
 		var preview ui.Node = Fragment()
 		if merging && reassignTo.Get() != "" && reassignTo.Get() != mergeNewSentinel && !pickingSource {
-			c := app.PlanCategoryMerge(rid, reassignTo.Get())
-			preview = P(css.Class("muted", tw.FontSM), Attr("data-testid", "cats-merge-preview"),
-				uistate.T("categories.mergePreview", c.Total(), catByID[reassignTo.Get()].Name)+" "+
-					mergePreviewParts(c))
+			if effects, err := tryMergeCategories(rid, reassignTo.Get()); err == nil {
+				preview = P(css.Class("muted", tw.FontSM), Attr("data-testid", "cats-merge-preview"), mergePreview(effects))
+			}
 		}
 		reassignPanel = Div(css.Class("rpt-headsup", tw.Mb2), Attr("data-testid", "cats-move-panel"),
 			Attr("data-mode", panelMode(merging)),
@@ -757,28 +712,6 @@ func panelMode(merging bool) string {
 		return "merge"
 	}
 	return "reassign"
-}
-
-// mergePreviewParts spells out WHAT moves, not just how much. "Moves 12 things"
-// is not a number a person can check; "8 transactions, 2 budgets, 1 rule" is.
-func mergePreviewParts(c catmerge.Counts) string {
-	var parts []string
-	add := func(n int, key string) {
-		if n > 0 {
-			parts = append(parts, uistate.T(key, n))
-		}
-	}
-	add(c.Transactions, "categories.mergePartTxns")
-	add(c.Splits, "categories.mergePartSplits")
-	add(c.Budgets, "categories.mergePartBudgets")
-	add(c.Goals, "categories.mergePartGoals")
-	add(c.Rules, "categories.mergePartRules")
-	add(c.Recurring, "categories.mergePartRecurring")
-	add(c.Children, "categories.mergePartChildren")
-	if len(parts) == 0 {
-		return uistate.T("categories.mergePartNothing")
-	}
-	return "(" + strings.Join(parts, ", ") + ")"
 }
 
 // mergeAnySentinel marks the merge panel as "opened from the page, no source

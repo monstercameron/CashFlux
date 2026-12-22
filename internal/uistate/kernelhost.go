@@ -44,6 +44,7 @@ func Kernel() (*apphost.Host, error) {
 type redraw struct{}
 
 func (redraw) Committed(_ context.Context, receipt kernel.Receipt) {
+	followPrefs()
 	RequestPersist()
 	BumpDataRevision()
 	// What a reaction decided for the person, for example that a task closed by itself. A page
