@@ -36,7 +36,7 @@ var tiles = []tile{
 	{"todo", "/todo", func(t dashboard.Tiles) bool { return t.Tasks != nil }, taskRows},
 	{"accounts", "/accounts", func(t dashboard.Tiles) bool { return t.Accounts != nil }, accountRows},
 	{"forecast", "/planning", func(t dashboard.Tiles) bool { return t.Forecast != nil }, forecastRows},
-	{"worth", "/networth", func(dashboard.Tiles) bool { return true }, worthRows},
+	{"worth", "/networth", func(t dashboard.Tiles) bool { return t.Worth != nil }, worthRows},
 }
 
 // tiles shows the tiles the person has. They are laid out again when one comes or goes.

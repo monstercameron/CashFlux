@@ -55,14 +55,14 @@ func has(s *webuitest.Screen, text string) func() bool {
 func TestWhereThingsStand(t *testing.T) {
 	s := open(t, household(t))
 	for _, text := range []string{
-		"In March, $1,000 has come in and $438 has gone out. Your net worth is $2,562.",
+		"You can spend $2,466 until Mar 31.",
 		"Coming up", "Electricity", "tomorrow", "$96.00",
-		"Budgets", "109% used", "Trader Joe’s", "−$438.00", "Call the insurer", "was due Mar 16", "You own", "$2,562.00",
+		"Budgets", "$438 of $400", "Trader Joe’s", "−$438.00", "Call the insurer", "was due Mar 16", "You own", "$2,562.00",
 	} {
 		s.WaitFor(text, has(s, text))
 	}
 	for name, want := range map[string]string{
-		"Electricity": "/recurring?open=power", "Trader Joe’s": "/transactions?open=shop", "Groceries": "/budgets?open=groceries",
+		"Electricity": "/recurring?open=recurring%3Apower", "Trader Joe’s": "/transactions?open=shop", "Groceries": "/budgets?open=groceries",
 		"All to-dos": "/todo", "Add transaction": "/transactions?open=new",
 	} {
 		if href, _ := s.Find("link", name).Attr("href"); href != want {
@@ -76,13 +76,13 @@ func TestAMissingRate(t *testing.T) {
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "swiss", Name: "Swiss savings", Class: domain.ClassAsset,
 		Type: domain.TypeSavings, Currency: "CHF", OpeningBalance: money.New(50000, "CHF"), BalanceAsOf: on(3, 17)})
 	s := open(t, app)
-	s.WaitFor("the answer", has(s, "Your net worth is $2,562. That leaves out amounts in CHF, which have no exchange rate."))
+	s.WaitFor("the answer", has(s, "You can spend $2,466 until Mar 31. That leaves out amounts in CHF, which have no exchange rate."))
 }
 
 func TestStart(t *testing.T) {
 	app := webuitest.New(t)
 	s := open(t, app)
-	s.WaitFor("the welcome", has(s, "See where your money stands"))
+	s.WaitFor("the welcome", has(s, "See what you can spend"))
 	s.WaitFor("the steps", has(s, "Getting started"))
 	s.Press("button", "Hide")
 	s.WaitFor("the message", has(s, "Steps hidden"))
@@ -92,7 +92,7 @@ func TestStart(t *testing.T) {
 
 	app.Identity.Become(domain.RoleViewer)
 	s = open(t, app)
-	s.WaitFor("the welcome", has(s, "See where your money stands"))
+	s.WaitFor("the welcome", has(s, "See what you can spend"))
 	if text := s.Text(); strings.Contains(text, "Add your first account") || strings.Contains(text, "Getting started") {
 		t.Errorf("a viewer is asked to add something:\n%s", text)
 	}

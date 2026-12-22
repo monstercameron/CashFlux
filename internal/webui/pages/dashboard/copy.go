@@ -6,14 +6,20 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 // Copy is the wording of the page.
 var Copy = i18n.Catalog{Messages: map[string]string{
-	"web.dashboard.title":        "Home",
-	"web.dashboard.add":          "Add transaction",
-	"web.dashboard.answer.month": "In {month}, {in} has come in and {out} has gone out.",
-	"web.dashboard.answer.worth": "Your net worth is {amount}.",
-	"web.dashboard.missing":      "That leaves out amounts in {currencies}, which have no exchange rate.",
+	"web.dashboard.title":          "Home",
+	"web.dashboard.add":            "Add transaction",
+	"web.dashboard.endOfToday":     "the end of today",
+	"web.dashboard.answer.fine":    "You can spend {amount} until {day}.",
+	"web.dashboard.answer.spent":   "Everything you have is spoken for until {day}.",
+	"web.dashboard.answer.goals":   "Your bills are covered until {day}, but your goals ask for {amount} more than you have.",
+	"web.dashboard.answer.short":   "You are {amount} short until {day}. Bills come to {bills} and you have {cash}.",
+	"web.dashboard.answer.unknown": "Add a checking, savings or cash account to see what you can spend.",
+	"web.dashboard.answer.oldOne":  "{account} was last confirmed {day}, so this may be off.",
+	"web.dashboard.answer.never":   "{account} was never confirmed, so this may be off.",
+	"web.dashboard.missing":        "That leaves out amounts in {currencies}, which have no exchange rate.",
 
-	"web.dashboard.empty.title":       "See where your money stands",
-	"web.dashboard.empty.text":        "Add the account you pay from. Your bills, budgets and latest transactions come together here.",
+	"web.dashboard.empty.title":       "See what you can spend",
+	"web.dashboard.empty.text":        "Add the account you pay from. CashFlux takes off your bills and goals and tells you what is left.",
 	"web.dashboard.empty.add":         "Add your first account",
 	"web.dashboard.setup.title":       "Getting started",
 	"web.dashboard.setup.account":     "Add an account",
@@ -31,7 +37,8 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.dashboard.budgets.title":  "Budgets",
 	"web.dashboard.budgets.all":    "All budgets",
 	"web.dashboard.budgets.none":   "Decide what a month may cost, and see here how it goes.",
-	"web.dashboard.budgets.used":   "{percent}% used",
+	"web.dashboard.budgets.pace":   "Where it should be by today",
+	"web.dashboard.budgets.used":   "{spent} of {limit}",
 	"web.dashboard.recent.title":   "Recent transactions",
 	"web.dashboard.recent.all":     "All transactions",
 	"web.dashboard.recent.none":    "No transactions yet.",
@@ -54,4 +61,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.dashboard.worth.all":      "Net worth in detail",
 	"web.dashboard.worth.own":      "You own",
 	"web.dashboard.worth.owe":      "You owe",
+	"web.dashboard.worth.none":     "Add an account to see it here.",
+}, Plurals: map[string]i18n.PluralForms{
+	"web.dashboard.answer.old": {One: "{count} balance has not been confirmed for a while, so this may be off.", Other: "{count} balances have not been confirmed for a while, so this may be off."},
 }}
