@@ -7,6 +7,10 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Rebuilt pages: Household (#414), Activity (#437, #438), Files (#218, #219), Loans (#559, #560, #561), Credit (#471, #472), Rules (#562, #563, #564), Plans (#493), Fix my finances (#401), the studio for own pages (#221) and the pages people made with it (#499, #500).
+- Net worth explains any stretch of its curve and marks what stands out (#368), and every part of a report can be opened (#357).
+- The kernel merges duplicates and says first what that changes (#487, #579, #583), says why a transaction needs a look (#303), and works out what planned transfers still take from each account (#570).
+- Shortened lists say how many more records there are.
 - Every change can be undone exactly, and the history shows the records as they were (#435, #594, #595, #597).
 - Rebuilt pages, on the kernel or on examples until their kernel area is there: Accounts, Categories, Budgets, Net worth, Debt, Allocate, Notifications, Financial health, the Assistant, the first steps of a new household, Admin and About.
 - The kernel answers and saves everything about transactions (#303), investments with exact shares, prices and costs (#363, #364), and the Reports page (#357).
@@ -43,7 +47,8 @@ and every commit updates this file under `Unreleased`.
 ### Changed
 - Commits of the port wait in one queue. Each is checked alone by what it touches, and trains of them get every check, up to three trains on top of each other (`scripts/port-train.py`).
 - Commits to the port branch are checked by GitHub and not on the computer they are written on. `scripts/port-commit.sh` puts them in a queue, checks what waits together, and moves the branch only to the exact tree that passed. A check runs only what the change can break; the port branch itself always gets every check.
-- The rebuilt interface uses GoWebFrameWidgets v0.16.0, so most of our own stand-ins are gone.
+- The rebuilt interface uses GoWebFrameWidgets v0.19.0, so most of our own stand-ins are gone. Fields that suggest names no longer lose letters while somebody types.
+- Tests of pages run on one processor, as a browser has one thread.
 - Bills, notifications and the whole Accounts page are answered by the kernel. Kinds of accounts come in one order on every page.
 - Money moved by rules, round-ups and transfers, and the net worth report, now come from the kernel (`internal/kernel/accounts`, `internal/kernel/networth`).
 - The household settings type moved from `internal/store` to `internal/settings`, so code above the store can use it without SQLite.

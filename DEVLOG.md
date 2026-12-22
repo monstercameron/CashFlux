@@ -1,3 +1,19 @@
+## 2026-12-22 — Failures that were not about the commit
+
+Pages land in number now: Household, Activity, Files, Loans, Credit, Rules, Plans, Fix my finances and
+the pages people make themselves. What stopped them this morning was mostly not in the pages.
+
+- Tests waited in vain for text on machines with many processors. A browser has one thread, so page
+  tests run on one processor now, and most of those failures went away. The ones that stayed were
+  real. A run on all processors, once a day, will look for data races.
+- Fields that suggest names lost letters while somebody typed. The widget's new version repairs that.
+  It built its options while the page was being drawn, so our picker hands them over a moment later.
+- The check of one commit had become too narrow: it tested only the packages a commit touches, and
+  whatever imports them broke in the train instead. The packages that import them come along again
+  with the next train.
+- A commit was green alone and never left, because it was recorded as needing one whose content had
+  landed under another name. The queue should say so instead of waiting in silence.
+
 ## 2026-12-22 — One program for the queue
 
 Every agent used to wait for its own commit, and forty waiting scripts kept the computer busy. One
