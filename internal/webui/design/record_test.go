@@ -72,13 +72,17 @@ func TestRecord(t *testing.T) {
 func TestDrawerStartsInTheFieldOfAFormOnly(t *testing.T) {
 	name := func(context.Context) h.Node { return h.Input(h.ID("name"), h.Aria("label", "Name")) }
 	for what, c := range map[string]struct {
-		body   func(context.Context) h.Node
-		inside bool
+		body  func(context.Context) h.Node
+		start string // empty for the top of what is read
 	}{
-		"a form": {name, true},
+		"a form": {name, "name"},
+		"a form that starts with a choice": {func(ctx context.Context) h.Node {
+			return h.Fragment(kit.RadioGroup(ctx, kit.RadioGroupOpts{Common: kit.Common{ID: "which"}, Legend: kit.Lit("Which"), Value: rx.New("year"),
+				Options: []kit.Option{{Value: "month", Label: kit.Lit("This month")}, {Value: "year", Label: kit.Lit("This year")}}}), name(ctx))
+		}, "which-1"},
 		"a record": {func(ctx context.Context) h.Node {
 			return design.Record(ctx, design.RecordOpts{Sections: []design.Section{{Title: kit.Lit("Give it to a goal"), Body: name}}})
-		}, false},
+		}, ""},
 	} {
 		t.Run(what, func(t *testing.T) {
 			s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
@@ -89,8 +93,8 @@ func TestDrawerStartsInTheFieldOfAFormOnly(t *testing.T) {
 			})
 			s.WaitFor("the focus", func() bool { return s.FocusedID() != "" })
 			s.Flush()
-			if got := s.FocusedID() == "name"; got != c.inside {
-				t.Errorf("the focus is on %q", s.FocusedID())
+			if got := s.FocusedID(); got != c.start && (c.start != "" || got == "name") {
+				t.Errorf("the focus is on %q, want %q", got, c.start)
 			}
 		})
 	}

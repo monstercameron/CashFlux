@@ -110,7 +110,7 @@ func holdWhileLeaving(ctx context.Context) func() {
 // do this: it needs the field itself, which the form keeps to itself.
 func startInFirstField(ctx context.Context) h.Item {
 	return h.OnMount(func(_ context.Context, body *h.ElRef) {
-		rx.After(ctx, 0, func() { body.Find("input, select, textarea").Focus() })
+		rx.After(ctx, 0, func() { firstField(body).Focus() })
 	})
 }
 
@@ -120,10 +120,23 @@ func startInForm(ctx context.Context) h.Item {
 	return h.OnMount(func(_ context.Context, body *h.ElRef) {
 		rx.After(ctx, 0, func() {
 			if body.Find("[data-record]") == nil {
-				body.Find("input, select, textarea").Focus()
+				firstField(body).Focus()
 			}
 		})
 	})
+}
+
+// firstField is where filling in begins. Of radio buttons that is the chosen one, as with Tab, or the
+// arrow keys would start from another choice than the one that is made.
+func firstField(body *h.ElRef) *h.ElRef {
+	const radio = `input[type="radio"]`
+	first := body.Find("input, select, textarea")
+	if group := first.Closest(radio).Closest("fieldset"); group != nil {
+		if chosen := group.Find(radio + ":checked, " + radio + "[checked]"); chosen != nil {
+			return chosen
+		}
+	}
+	return first
 }
 
 // Gone is shown in a drawer whose record no longer exists.
