@@ -88,10 +88,18 @@ func (s *Screen) Find(role, name string) *testkit.TestEl {
 	return s.User.FindByRole(role, name, patience)
 }
 
-// Press presses the button or link with this name.
+// Press presses the button or link with this name, once it can be pressed. While something is being
+// saved a form takes no press, and that lasts a moment longer than the message about it.
 func (s *Screen) Press(role, name string) {
 	s.tb.Helper()
-	s.User.Click(s.Find(role, name))
+	var control *testkit.TestEl
+	s.WaitFor("the "+role+" "+name+" to take a press", func() bool {
+		control = s.Find(role, name)
+		busy, _ := control.Attr("aria-busy")
+		_, disabled := control.Attr("disabled")
+		return busy != "true" && !disabled
+	})
+	s.User.Click(control)
 }
 
 // Field waits for the field with this label.
