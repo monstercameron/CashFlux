@@ -13,6 +13,17 @@ import (
 
 // API is everything a page can do with accounts.
 type API interface {
+	// Page returns the page of accounts.
+	Page(ctx context.Context, view View) (Page, error)
+	// Details returns one account with its balance of the last days, or of all of them for 0.
+	Details(ctx context.Context, accountID string, days int) (Details, error)
+	// Checks returns the balances of all accounts in use, to go through with the banks at hand.
+	Checks(ctx context.Context) (Checks, error)
+	// SetFolded folds a group of the page or unfolds it.
+	SetFolded(ctx context.Context, groupID string, folded bool) (kernel.Receipt, error)
+	// SetGrouping keeps how the accounts are grouped for the next time.
+	SetGrouping(ctx context.Context, by Grouping) (kernel.Receipt, error)
+
 	// Form returns what the form for an account shows. An empty id is a new account.
 	Form(ctx context.Context, accountID string) (Form, error)
 	// Add creates an account.
@@ -61,6 +72,8 @@ type API interface {
 	// the person sees as the last.
 	ReopenReconciliation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
 
+	// TransferForm returns what the form for a transfer shows. Both ids can be empty.
+	TransferForm(ctx context.Context, fromID, toID string) (TransferForm, error)
 	// PreviewTransfer says what Transfer would do.
 	PreviewTransfer(ctx context.Context, t Transfer) (TransferPreview, error)
 	// Transfer moves money between two accounts, books the fee, and marks the bill it pays.
@@ -110,7 +123,7 @@ type API interface {
 	AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, error)
 	// EditInstitution replaces an institution's details.
 	EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
-	// RemoveInstitution deletes an institution and takes it off its accounts.
+	// RemoveInstitution deletes an institution. Its accounts keep the name as text.
 	RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
 }
 

@@ -97,6 +97,8 @@ func wantProblems(t *testing.T, err error, want ...string) {
 // command is one way to change the dataset, for the promises every command keeps.
 type command struct {
 	run func(context.Context, accounts.API) (kernel.Receipt, error)
+	// own is set for what everybody may do.
+	own bool
 	// moves is set when running it again later is a new fact, such as confirming a balance.
 	moves bool
 }
@@ -116,6 +118,12 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 	bank.Note = "Ask for Sam"
 	extra := sweeps(t, api).Suggestions[0]
 	return map[string]command{
+		"fold": {own: true, run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.SetFolded(ctx, "daily", true)
+		}},
+		"group by": {own: true, run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.SetGrouping(ctx, accounts.ByBank)
+		}},
 		"archive": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			return a.SetArchived(ctx, "spare", true)
 		}},
@@ -205,8 +213,12 @@ func TestCommandPromises(t *testing.T) {
 			before := f.Store.Dump()
 
 			f.Identity.Become(domain.RoleViewer)
-			if _, err := cmd.run(t.Context(), api); !errors.Is(err, kernel.ErrForbidden) {
+			if receipt, err := cmd.run(t.Context(), api); errors.Is(err, kernel.ErrForbidden) == cmd.own {
 				t.Errorf("a viewer got %v", err)
+			} else if cmd.own {
+				if _, err := f.Undo(t.Context(), receipt); err != nil {
+					t.Fatal(err)
+				}
 			}
 			f.Identity.Become(domain.RoleOwner)
 			f.Store.FailCommits(errors.New("disk full"))
@@ -415,7 +427,7 @@ func TestInstitutions(t *testing.T) {
 	if _, err := api.RemoveInstitution(t.Context(), "bank"); err != nil {
 		t.Fatal(err)
 	}
-	if got := record(t, f, kernel.Accounts, "held").InstitutionID; got != "" {
-		t.Errorf("the account still points at %q", got)
+	if got := record(t, f, kernel.Accounts, "held"); got.InstitutionID != "" || got.Institution != "Big bank" {
+		t.Errorf("the account is held at %q, %q", got.InstitutionID, got.Institution)
 	}
 }

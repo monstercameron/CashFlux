@@ -17,14 +17,9 @@ const PaidKey = "cashflux:occurrences:paid"
 // MarkPaid returns the stored list with one more due date marked. Marking one again only refreshes
 // its time. raw is empty when nothing is stored yet.
 func MarkPaid(raw, billID string, due, at time.Time) (string, error) {
-	paid := map[string]int64{}
-	if raw != "" {
-		if err := json.Unmarshal([]byte(raw), &paid); err != nil {
-			return "", fmt.Errorf("bills: read what is paid: %w", err)
-		}
-	}
-	if paid == nil {
-		paid = map[string]int64{}
+	paid, err := readPaid(raw)
+	if err != nil {
+		return "", err
 	}
 	paid[domain.OccurrenceKey(billID, due)] = at.Unix()
 	out, err := json.Marshal(paid)
@@ -32,4 +27,30 @@ func MarkPaid(raw, billID string, due, at time.Time) (string, error) {
 		return "", fmt.Errorf("bills: write what is paid: %w", err)
 	}
 	return string(out), nil
+}
+
+// IsPaid returns a function that looks up due dates in the stored list.
+func IsPaid(raw string) (func(billID string, due time.Time) bool, error) {
+	paid, err := readPaid(raw)
+	if err != nil {
+		return nil, err
+	}
+	return func(billID string, due time.Time) bool {
+		_, ok := paid[domain.OccurrenceKey(billID, due)]
+		return ok
+	}, nil
+}
+
+func readPaid(raw string) (map[string]int64, error) {
+	paid := map[string]int64{}
+	if raw == "" {
+		return paid, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &paid); err != nil {
+		return nil, fmt.Errorf("bills: read what is paid: %w", err)
+	}
+	if paid == nil {
+		paid = map[string]int64{}
+	}
+	return paid, nil
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -128,15 +129,7 @@ func Arriving(account domain.Account, amount int64) int64 { return account.Inflo
 // CanSend reports whether an account is a natural one to move money out of: it is in use and holds
 // cash.
 func CanSend(account domain.Account) bool {
-	if account.Archived {
-		return false
-	}
-	switch account.Type {
-	case domain.TypeChecking, domain.TypeDebit, domain.TypeSavings, domain.TypeCash:
-		return true
-	default:
-		return false
-	}
+	return !account.Archived && accountkind.OfType(account.Type) == accountkind.Cash
 }
 
 // CanReceive reports whether money can arrive in an account: it is in use and is not a thing that

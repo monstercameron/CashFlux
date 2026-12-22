@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Draft is a new account as filled in on a form.
@@ -22,6 +23,16 @@ type Draft struct {
 	accountedit.Details
 	// Custom holds the values of the household's own fields.
 	Custom map[string]any
+	// Start is the balance before the first transaction as a person types it. Without it
+	// Details.Opening counts, which is as the account stores it.
+	Start *Start
+}
+
+// Start is a balance typed without a sign.
+type Start struct {
+	Amount money.Money
+	// Owed says that the amount is owed.
+	Owed bool
 }
 
 // Edit is a changed account. Stamp is the one the form was opened with.
@@ -35,6 +46,8 @@ type Edit struct {
 // Form is what the form for an account shows.
 type Form struct {
 	Edit
+	// Opened is the starting balance on record, to send back as Draft.Start.
+	Opened Start
 	// CurrencyFixed is set once something is recorded in the currency of the account.
 	CurrencyFixed bool
 	// KindFixed is set once transactions are booked, which would read the other way round if the
@@ -80,6 +93,7 @@ func form(r kernel.Reader, accountID string, canEdit bool) (Form, error) {
 			return Form{}, err
 		}
 		out.ID, out.Details, out.Custom = account.ID, accountedit.DetailsOf(account), account.Custom
+		out.Opened = startOf(account)
 		if out.Currency == "" {
 			out.Currency = base
 		}

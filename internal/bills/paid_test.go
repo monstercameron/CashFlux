@@ -24,3 +24,19 @@ func TestMarkPaid(t *testing.T) {
 		t.Errorf("an unreadable list was replaced by %q", got)
 	}
 }
+
+func TestIsPaid(t *testing.T) {
+	due := time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC)
+	for raw, want := range map[string]bool{"": false, "null": false, `{"rent|2026-03-05":7}`: true, `{"rent|2026-04-05":7}`: false} {
+		paid, err := IsPaid(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := paid("rent", due); got != want {
+			t.Errorf("%s: paid is %v", raw, got)
+		}
+	}
+	if _, err := IsPaid("not a list"); err == nil {
+		t.Error("an unreadable list was hidden")
+	}
+}

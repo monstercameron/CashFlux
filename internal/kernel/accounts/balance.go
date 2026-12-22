@@ -38,6 +38,8 @@ type BalanceUpdate struct {
 	// EntryID is the id of the correction, from kernel.NewID when the form opens.
 	EntryID string
 	Target  money.Money
+	// Owed says that Target is what is owed, typed without a sign.
+	Owed bool
 	// Day is when the balance was read. Zero is today.
 	Day time.Time
 	// Description is the text of the correction in the ledger, in the person's language.
@@ -95,6 +97,10 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 	convention := reconcile.ConventionFor(account)
 	out := correction{Balance: Balance{AccountID: account.ID, Account: account.Name, Day: dateutil.CalendarDayUTC(today)}}
 	if update != nil {
+		signed := *update
+		if update = &signed; update.Owed {
+			update.Target, update.Owed = update.Target.Neg(), false
+		}
 		if err := update.check(account, out.Day); err != nil {
 			return correction{}, err
 		}

@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -49,7 +50,12 @@ func (s service) KeepStatement(ctx context.Context, accountID string, statement 
 		if err := statement.check(account, tx.Now()); err != nil {
 			return err
 		}
-		return keepUnfinished(tx, account, statement)
+		kept, _, err := unfinished(tx, account)
+		if err != nil {
+			return err
+		}
+		kept.Statement = statement
+		return keepUnfinished(tx, account, kept)
 	})
 }
 
@@ -60,6 +66,11 @@ func (s service) SetCleared(ctx context.Context, accountID string, cleared bool,
 }
 
 func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []string) error {
+	account, err := kernel.Require(tx, kernel.Accounts, accountID)
+	if err != nil {
+		return err
+	}
+	var changed []string
 	for _, id := range transactionIDs {
 		t, err := kernel.Require(tx, kernel.Transactions, id)
 		if err != nil {
@@ -76,8 +87,18 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 		if err := kernel.Put(tx, kernel.Transactions, t.MarkCleared(cleared, tx.Now())); err != nil {
 			return err
 		}
+		changed = append(changed, id)
 	}
-	return nil
+	if len(changed) == 0 {
+		return nil
+	}
+	return noteMatch(tx, account, func(m *match) {
+		if cleared {
+			m.TickedIDs = with(m.TickedIDs, changed...)
+			return
+		}
+		m.TickedIDs = slices.DeleteFunc(m.TickedIDs, func(id string) bool { return slices.Contains(changed, id) })
+	})
 }
 
 func (s service) CancelReconciliation(ctx context.Context, accountID string, tickedIDs, bookedIDs []string) (kernel.Receipt, error) {
@@ -97,7 +118,16 @@ func (s service) CancelReconciliation(ctx context.Context, accountID string, tic
 				return err
 			}
 		}
-		return nil
+		if len(bookedIDs) == 0 {
+			return nil
+		}
+		account, err := kernel.Require(tx, kernel.Accounts, accountID)
+		if err != nil {
+			return err
+		}
+		return noteMatch(tx, account, func(m *match) {
+			m.BookedIDs = slices.DeleteFunc(m.BookedIDs, func(id string) bool { return slices.Contains(bookedIDs, id) })
+		})
 	})
 }
 
@@ -129,10 +159,14 @@ func (s service) AdjustToStatement(ctx context.Context, accountID string, adjust
 		if description == "" {
 			description = provisional.FallbackDesc
 		}
-		return kernel.Create(tx, kernel.Transactions, domain.Transaction{
+		entry := domain.Transaction{
 			ID: adjustment.EntryID, AccountID: account.ID, Date: now.Statement.Day, Desc: description,
 			Amount: money.New(amount, account.Currency), Cleared: true, Reviewed: true, Source: domain.TxnSourceManual,
-		})
+		}
+		if err := kernel.Create(tx, kernel.Transactions, entry); err != nil {
+			return err
+		}
+		return noteMatch(tx, account, func(m *match) { m.BookedIDs = with(m.BookedIDs, entry.ID) })
 	})
 }
 
@@ -210,7 +244,7 @@ func (s service) ReopenReconciliation(ctx context.Context, accountID string, day
 		if len(history) == 0 {
 			account.Reconciliations = nil
 		}
-		if err := keepUnfinished(tx, account, Statement{Balance: &last.StatementBalance, Day: last.Through()}); err != nil {
+		if err := keepUnfinished(tx, account, match{Statement: Statement{Balance: &last.StatementBalance, Day: last.Through()}}); err != nil {
 			return err
 		}
 		return kernel.Put(tx, kernel.Accounts, account)

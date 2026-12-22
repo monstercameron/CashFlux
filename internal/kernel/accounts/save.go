@@ -12,6 +12,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
 
@@ -21,7 +23,7 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		account = account.WithLiabilitySign()
+		account = draft.Start.on(account).WithLiabilitySign()
 		_, exists, err := kernel.Get(tx, kernel.Accounts, draft.ID)
 		if err != nil {
 			return err
@@ -46,6 +48,9 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 			return err
 		}
 		account = accountedit.KeepSign(prior, account)
+		if edit.Start != nil {
+			account = edit.Start.on(account.WithLiabilitySign())
+		}
 		if err := changeCurrency(tx, prior, account); err != nil {
 			return err
 		}
@@ -77,6 +82,9 @@ func (d Draft) account(tx *kernel.Tx, base domain.Account) (domain.Account, erro
 	for _, issue := range issues {
 		reject(&problems, issue)
 	}
+	if d.Start != nil && d.Start.Amount.Currency != "" && d.Start.Amount.Currency != account.Currency {
+		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
+	}
 	if err := d.checkHandle(tx, base, &problems); err != nil {
 		return domain.Account{}, err
 	}
@@ -91,6 +99,32 @@ func (d Draft) account(tx *kernel.Tx, base domain.Account) (domain.Account, erro
 		problems.Add(issue.Field, ProblemUnusable)
 	}
 	return account, problems.Err()
+}
+
+// on writes a starting balance onto an account. A debt without a convention yet gets the one in which
+// what is owed is positive.
+func (s *Start) on(account domain.Account) domain.Account {
+	if s == nil {
+		return account
+	}
+	if account.IsLiability() && account.LiabilitySign == "" {
+		account.LiabilitySign = domain.LiabilityPositiveOwed
+	}
+	stated := s.Amount.Amount
+	if s.Owed {
+		stated = -stated
+	}
+	account.OpeningBalance = money.New(reconcile.Stored(stated, reconcile.ConventionFor(account)), account.Currency)
+	return account
+}
+
+// startOf is the starting balance of an account.
+func startOf(account domain.Account) Start {
+	stated := money.New(reconcile.Stated(account.OpeningBalance.Amount, reconcile.ConventionFor(account)), account.Currency)
+	if stated.IsNegative() || stated.IsZero() && account.IsLiability() {
+		return Start{Amount: stated.Neg(), Owed: true}
+	}
+	return Start{Amount: stated}
 }
 
 // reject turns what is wrong with a field into a problem the form can word.

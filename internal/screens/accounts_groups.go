@@ -49,18 +49,13 @@ func isAcctGroupCollapsed(groupID string) bool {
 	return uistate.SettingKVGet(domain.AccountGroupCollapsedKey(groupID)) == "1"
 }
 
-// toggleAcctGroupCollapsed flips a group section's collapsed state, then bumps the
-// data revision so the list tile (and this header) re-render with the new shape. Collapsing is
-// a viewer preference, like the rail's open folders, so it is written with the deferred setter:
-// the dataset is saved on the trailing debounce rather than once per click. A plain func — the
-// header component owns the click hook.
+// toggleAcctGroupCollapsed flips a group section's collapsed state. A plain func — the header
+// component owns the click hook.
 func toggleAcctGroupCollapsed(groupID string) {
-	next := "1"
-	if isAcctGroupCollapsed(groupID) {
-		next = "0"
-	}
-	uistate.SettingKVSetDeferred(domain.AccountGroupCollapsedKey(groupID), next)
-	uistate.BumpDataRevision()
+	changeAccounts(func(ctx context.Context, api accounts.API) error {
+		_, err := api.SetFolded(ctx, groupID, !isAcctGroupCollapsed(groupID))
+		return err
+	})
 }
 
 // acctGroupHeaderProps configures one group header. Collapsed is a prop so the

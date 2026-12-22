@@ -39,7 +39,7 @@ A **row** shows icon, name, type, owner, institution, balance, how old the balan
 | Mark updated, mark all updated | "The balance is still right." Only the date changes. Undo restores the dates. |
 | Reconcile | Statement date and balance, tick what the statement shows, see what is left to explain. Can be left and continued. Finish when nothing is left, or book the rest as an adjustment, or finish anyway with the difference recorded. |
 | Undo the last reconciliation | Reopens it. The last 36 are kept as a history. |
-| Transfer | From, to, amount, date, optional fee, the amount received when the currencies differ, repeat. Shows both balances before and after. A payment to a card can mark its bill as paid. |
+| Transfer | From, to, amount, date, optional fee, the amount received when the currencies differ. Shows both balances before and after. A payment to a card can mark its bill as paid. |
 | Sweep rules | When the source holds more than an amount to keep, move the rest to another account, once per week, month or quarter. Money set aside for goals is kept too. Add and remove; a rule cannot be changed or paused. |
 | Make it the default | For the household, or for one member. Used when a form does not say which account. |
 | Monthly transfers | Set up on `/workflows`: once a month, move what is above an amount to keep, and the round-ups of last month's expenses. They run when the app starts. |
@@ -79,6 +79,7 @@ Escape clears the search and closes dialogs. The page has no shortcuts of its ow
 - Fixed, #517: a double click could move money twice; the bill of a transfer was marked in a second write; the transfer preview showed debts with their stored sign.
 - Fixed, #519: automatic sweeps could run twice, took money set aside for goals, and counted future income; round-ups covered only the first days of a month; rules that cannot work said nothing.
 - Fixed, #523: a document renewed every year was reminded of once; reminders were always in English and saved apart from the document.
+- Fixed, #529: deleting a bank left its accounts without a bank.
 - A reminder of a document that a person deletes comes back the next time the page opens.
 - Balances "today" can differ from the balance on other pages, where future transactions count.
 - When the idle cash cannot be calculated, it is simply missing.

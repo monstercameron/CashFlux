@@ -73,19 +73,25 @@ func (s service) Documents(ctx context.Context, accountID string) (Documents, er
 		if err != nil {
 			return Documents{}, err
 		}
-		view := Documents{CanEdit: s.k.Allows(kernel.EditRecords)}
-		for _, ref := range domain.SortDocRefsByDate(account.DocRefs) {
-			file, _, err := kernel.Get(r, kernel.Artifacts, ref.ArtifactID)
-			if err != nil {
-				return Documents{}, err
-			}
-			view.Rows = append(view.Rows, DocumentRow{
-				FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: ref.AttachedAt, Renews: ref.ExpiresAt,
-				CanOpen: len(file.Bytes) > 0 || file.Size > 0 || file.BlobRef != nil,
-			})
-		}
-		return view, nil
+		rows, err := documentRows(r, account)
+		return Documents{Rows: rows, CanEdit: s.k.Allows(kernel.EditRecords)}, err
 	})
+}
+
+// documentRows describes the files of an account, the one filed last first.
+func documentRows(r kernel.Reader, account domain.Account) ([]DocumentRow, error) {
+	var rows []DocumentRow
+	for _, ref := range domain.SortDocRefsByDate(account.DocRefs) {
+		file, _, err := kernel.Get(r, kernel.Artifacts, ref.ArtifactID)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, DocumentRow{
+			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: ref.AttachedAt, Renews: ref.ExpiresAt,
+			CanOpen: len(file.Bytes) > 0 || file.Size > 0 || file.BlobRef != nil,
+		})
+	}
+	return rows, nil
 }
 
 func documentName(ref domain.AccountDocRef, file domain.Artifact) string {

@@ -77,7 +77,8 @@ func (s service) EditInstitution(ctx context.Context, edit InstitutionEdit) (ker
 
 func (s service) RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error) {
 	return s.do(ctx, "accounts.remove-institution", func(tx *kernel.Tx) error {
-		if _, err := kernel.Require(tx, kernel.Institutions, institutionID); err != nil {
+		entry, err := kernel.Require(tx, kernel.Institutions, institutionID)
+		if err != nil {
 			return err
 		}
 		accounts, err := kernel.List(tx, kernel.Accounts)
@@ -88,7 +89,7 @@ func (s service) RemoveInstitution(ctx context.Context, institutionID string) (k
 			if account.InstitutionID != institutionID {
 				continue
 			}
-			account.InstitutionID = ""
+			account.InstitutionID, account.Institution = "", entry.CleanName()
 			if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 				return err
 			}

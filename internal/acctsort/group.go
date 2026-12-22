@@ -2,7 +2,10 @@
 
 package acctsort
 
-import "github.com/monstercameron/CashFlux/internal/domain"
+import (
+	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/domain"
+)
 
 // Group is the section an account sits in inside an account picker. Groups are
 // declared in the order pickers show them, so comparing two groups compares
@@ -24,19 +27,19 @@ const (
 	GroupOther
 )
 
-// GroupOf returns the picker group for an account type. An empty or unknown
+// GroupOf returns the picker group for an account type, from its kind in accountkind. An empty or unknown
 // type falls into GroupOther, so a new type never disappears from a picker.
 func GroupOf(t domain.AccountType) Group {
-	switch t {
-	case domain.TypeChecking, domain.TypeDebit, domain.TypeSavings, domain.TypeCash:
+	switch accountkind.OfType(t) {
+	case accountkind.Cash:
 		return GroupBank
-	case domain.TypeCreditCard, domain.TypeLineOfCredit:
+	case accountkind.Cards:
 		return GroupCredit
-	case domain.TypeLoan, domain.TypePersonalLoan, domain.TypeMortgage:
+	case accountkind.Loans:
 		return GroupLoans
-	case domain.TypeInvestment, domain.TypeRetirement, domain.TypeCrypto:
+	case accountkind.Invested:
 		return GroupInvestments
-	case domain.TypeProperty, domain.TypeVehicle:
+	case accountkind.Property:
 		return GroupProperty
 	default:
 		return GroupOther

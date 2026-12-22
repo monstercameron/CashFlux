@@ -170,43 +170,51 @@ func markSwept(tx *kernel.Tx, ruleID string, day time.Time) error {
 	return kernel.Put(tx, kernel.SweepRules, rule)
 }
 
-// readSweeps works out what every rule suggests. Rules that share an account draw on one balance, so
-// together they never move more than it holds.
+// readSweeps works out what every rule suggests today.
 func readSweeps(r kernel.Reader, today time.Time) (Sweeps, error) {
 	rules, err := kernel.List(r, kernel.SweepRules)
 	if err != nil || len(rules) == 0 {
 		return Sweeps{}, err
 	}
-	slices.SortFunc(rules, func(a, b domain.SweepRule) int {
-		return cmp.Or(cmp.Compare(a.SourceAccountID, b.SourceAccountID), cmp.Compare(a.ID, b.ID))
-	})
-	holdings, err := readHoldings(r, today)
+	h, err := readHoldings(r, today)
 	if err != nil {
 		return Sweeps{}, err
 	}
+	return suggest(rules, h, today), nil
+}
+
+// suggest works out what rules suggest for the balances in h. Rules that share an account draw on one
+// balance, so together they never move more than it holds.
+func suggest(rules []domain.SweepRule, h holdings, today time.Time) Sweeps {
+	// What is spoken for by a suggestion counts here only.
+	h.known = map[string]holding{}
+	rules = slices.Clone(rules)
+	slices.SortFunc(rules, func(a, b domain.SweepRule) int {
+		return cmp.Or(cmp.Compare(a.SourceAccountID, b.SourceAccountID), cmp.Compare(a.ID, b.ID))
+	})
 	var out Sweeps
 	for _, rule := range rules {
-		from, to := holdings.accounts[rule.SourceAccountID], holdings.accounts[rule.DestAccountID]
+		from, to := h.accounts[rule.SourceAccountID], h.accounts[rule.DestAccountID]
 		code := from.Currency
 		if code == "" {
-			code = holdings.rates.Base
+			code = h.rates.Base
 		}
 		row := SweepRule{ID: rule.ID, From: from.Name, To: to.Name, Keep: money.New(rule.KeepMinor, code), Cadence: rule.Cadence, Paused: !rule.Enabled}
 		if row.Problem = sweepProblem(from, to); row.Problem == nil {
 			var held holding
-			held, row.Problem = holdings.of(from)
+			held, row.Problem = h.of(from)
 			if row.Problem == nil && sweep.Due(rule, today) {
 				if amount, err := sweep.Excess(held.balance, rule.KeepMinor, held.reserved); err == nil && amount >= max(1, rule.MinSweepMinor) {
 					out.Suggestions = append(out.Suggestions, SweepSuggestion{ID: occasion(rule), RuleID: rule.ID,
 						FromAccountID: from.ID, From: from.Name, ToAccountID: to.ID, To: to.Name, Amount: money.New(amount, code),
 						Balance: money.New(held.balance, code), Keep: row.Keep, Reserved: money.New(held.reserved, code)})
-					holdings.take(from.ID, amount)
+					h.take(from.ID, amount)
 				}
 			}
 		}
 		out.Rules = append(out.Rules, row)
 	}
-	return out, nil
+	return out
 }
 
 // sweepProblem says why money cannot be swept from one account to another. An account that is gone

@@ -4,6 +4,8 @@ package accounts
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -22,7 +24,9 @@ import (
 type Statement struct {
 	// Balance is nil until it is typed in.
 	Balance *money.Money
-	Day     time.Time
+	// Owed says that Balance is what is owed, typed without a sign.
+	Owed bool
+	Day  time.Time
 }
 
 // Reconciliation compares an account with a statement.
@@ -49,6 +53,10 @@ type Reconciliation struct {
 	Outstanding     money.Money
 	Later           int
 	DifferenceIfAll money.Money
+	// Ticked and BookedIDs are the transactions that were ticked and the adjustments that were
+	// booked since the statement was kept, whoever did it. CancelReconciliation takes them back.
+	Ticked    []StatementRow
+	BookedIDs []string
 
 	Period  StatementPeriod
 	History []Reconciled
@@ -103,10 +111,14 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 		return Reconciliation{}, err
 	}
 	out := Reconciliation{AccountID: account.ID, Account: account.Name, Currency: account.Currency}
+	kept, started, err := unfinished(r, account)
+	if err != nil {
+		return Reconciliation{}, err
+	}
 	if statement != nil {
 		out.Statement = *statement
-	} else if out.Statement, out.Resumed, err = unfinished(r, account); err != nil {
-		return Reconciliation{}, err
+	} else {
+		out.Statement, out.Resumed = kept.Statement, started
 	}
 	if out.Statement.Day.IsZero() {
 		out.Statement.Day = today
@@ -138,13 +150,25 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 	slices.SortStableFunc(open, func(a, b domain.Transaction) int { return a.Date.Compare(b.Date) })
 	out.Later = len(later)
 	out.Outstanding = money.Zero(account.Currency)
+	shown := func(t domain.Transaction) StatementRow {
+		return StatementRow{ID: t.ID, Day: t.Date, Description: t.Desc, Payee: t.Payee, Amount: stated(t.Amount.Amount)}
+	}
 	for _, t := range open {
-		row := StatementRow{ID: t.ID, Day: t.Date, Description: t.Desc, Payee: t.Payee, Amount: stated(t.Amount.Amount)}
+		row := shown(t)
 		out.Open = append(out.Open, row)
 		if out.Outstanding, err = out.Outstanding.Add(row.Amount); err != nil {
 			return Reconciliation{}, err
 		}
 	}
+	for _, t := range rows {
+		switch {
+		case slices.Contains(kept.BookedIDs, t.ID):
+			out.BookedIDs = append(out.BookedIDs, t.ID)
+		case t.Cleared && slices.Contains(kept.TickedIDs, t.ID):
+			out.Ticked = append(out.Ticked, shown(t))
+		}
+	}
+	slices.SortStableFunc(out.Ticked, func(a, b StatementRow) int { return a.Day.Compare(b.Day) })
 	if err := out.measure(); err != nil {
 		return Reconciliation{}, err
 	}
@@ -186,6 +210,10 @@ func unusableBalance() error {
 // check refuses a statement that cannot be about this account.
 func (s *Statement) check(account domain.Account, today time.Time) error {
 	var problems kernel.Problems
+	if s.Balance != nil && s.Owed {
+		balance := s.Balance.Neg()
+		s.Balance, s.Owed = &balance, false
+	}
 	if s.Balance != nil {
 		if s.Balance.Currency != "" && s.Balance.Currency != account.Currency {
 			problems.Add("balance", ProblemUnusable)
@@ -213,33 +241,76 @@ func period(account domain.Account, rows []domain.Transaction, day time.Time) St
 	}
 }
 
-// unfinished reads the statement somebody left half done. Older ones hold what was typed, which may
-// not be an amount; then the balance is missing.
-func unfinished(r kernel.Reader, account domain.Account) (Statement, bool, error) {
+// match is a reconciliation somebody left half done: the statement, and what was ticked and booked
+// since it was kept.
+type match struct {
+	Statement Statement `json:"-"`
+	TickedIDs []string  `json:"ticked,omitempty"`
+	BookedIDs []string  `json:"booked,omitempty"`
+}
+
+// unfinished reads the match somebody left half done. It is saved as the balance, the day and the
+// rest, in that order. Older ones have no rest, and hold what was typed, which may not be an amount;
+// then the balance is missing.
+func unfinished(r kernel.Reader, account domain.Account) (match, bool, error) {
 	raw, ok, err := kernel.Value(r, kernel.Values, reconcile.DraftKey(account.ID))
 	if err != nil || !ok || raw == "" {
-		return Statement{}, false, err
+		return match{}, false, err
 	}
-	balance, day, _ := strings.Cut(raw, "|")
-	var out Statement
-	if minor, err := money.ParseMinor(strings.TrimSpace(balance), currency.Decimals(account.Currency)); err == nil {
+	parts := append(strings.SplitN(raw, "|", 3), "", "")
+	var out match
+	if minor, err := money.ParseMinor(strings.TrimSpace(parts[0]), currency.Decimals(account.Currency)); err == nil {
 		amount := money.New(minor, account.Currency)
-		out.Balance = &amount
+		out.Statement.Balance = &amount
 	}
-	if parsed, err := dateutil.ParseDate(strings.TrimSpace(day)); err == nil {
-		out.Day = parsed
+	if day, err := dateutil.ParseDate(strings.TrimSpace(parts[1])); err == nil {
+		out.Statement.Day = day
+	}
+	if parts[2] != "" {
+		if err := json.Unmarshal([]byte(parts[2]), &out); err != nil {
+			return match{}, false, fmt.Errorf("accounts: read the unfinished match of %q: %w", account.ID, err)
+		}
 	}
 	return out, true, nil
 }
 
-// keepUnfinished stores a half done statement.
-func keepUnfinished(tx *kernel.Tx, account domain.Account, s Statement) error {
+// keepUnfinished stores a half done match.
+func keepUnfinished(tx *kernel.Tx, account domain.Account, m match) error {
 	balance, day := "", ""
-	if s.Balance != nil {
-		balance = money.FormatMinor(s.Balance.Amount, currency.Decimals(account.Currency))
+	if m.Statement.Balance != nil {
+		balance = money.FormatMinor(m.Statement.Balance.Amount, currency.Decimals(account.Currency))
 	}
-	if !s.Day.IsZero() {
-		day = dateutil.FormatDate(s.Day)
+	if !m.Statement.Day.IsZero() {
+		day = dateutil.FormatDate(m.Statement.Day)
 	}
-	return kernel.SetValue(tx, kernel.Values, reconcile.DraftKey(account.ID), balance+"|"+day)
+	saved := balance + "|" + day
+	if len(m.TickedIDs)+len(m.BookedIDs) > 0 {
+		rest, err := json.Marshal(m)
+		if err != nil {
+			return fmt.Errorf("accounts: write the unfinished match of %q: %w", account.ID, err)
+		}
+		saved += "|" + string(rest)
+	}
+	return kernel.SetValue(tx, kernel.Values, reconcile.DraftKey(account.ID), saved)
+}
+
+// noteMatch changes what is remembered about the unfinished match of an account, if there is one.
+func noteMatch(tx *kernel.Tx, account domain.Account, change func(*match)) error {
+	m, started, err := unfinished(tx, account)
+	if err != nil || !started {
+		return err
+	}
+	change(&m)
+	return keepUnfinished(tx, account, m)
+}
+
+// with returns ids with some more at the end, each once.
+func with(ids []string, more ...string) []string {
+	out := slices.Clone(ids)
+	for _, id := range more {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
