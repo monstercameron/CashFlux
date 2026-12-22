@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/rules"
@@ -185,6 +186,7 @@ func (h *household) tryPast(past Past) PastTrial {
 			continue
 		}
 		out.Changes++
+		out.List = append(out.List, Changed{Transaction: h.transaction(t), Does: h.difference(t, filed)})
 		if t.CategoryID != "" {
 			now[t.CategoryID] = true
 			if filed.CategoryID != t.CategoryID {
@@ -194,6 +196,24 @@ func (h *household) tryPast(past Past) PastTrial {
 	}
 	if len(now) >= wide {
 		out.Categories = len(now)
+	}
+	return out
+}
+
+// difference says what a pass makes of a transaction.
+func (h *household) difference(t, filed domain.Transaction) Does {
+	out := Does{Tags: append([]string(nil), filed.Tags[len(t.Tags):]...), Reviewed: filed.Reviewed && !t.Reviewed, LeaveOut: filed.ExcludeFromReports && !t.ExcludeFromReports}
+	if filed.CategoryID != t.CategoryID {
+		out.Category = h.category(filed.CategoryID)
+	}
+	if t.IsUnassigned() {
+		out.Member = choice(h.members, filed.PrimaryOwner())
+	}
+	if filed.BillAccountID != t.BillAccountID {
+		out.Pays = choice(h.accounts, filed.BillAccountID)
+	}
+	if filed.Desc != t.Desc {
+		out.Rename = filed.Desc
 	}
 	return out
 }
@@ -256,6 +276,7 @@ func (h *household) fits(r rules.Rule) Trial {
 			continue
 		}
 		out.Fits++
+		out.Fitting = append(out.Fitting, h.transaction(t))
 		name := h.shown(t)
 		known := slices.ContainsFunc(out.Names, func(n string) bool { return strings.EqualFold(n, name) })
 		if name != "" && !known && len(out.Names) < named {

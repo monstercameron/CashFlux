@@ -24,6 +24,10 @@ const Leave
 const MemberGone
 const NoRules
 const Nothing
+const PartHand
+const PartOpen
+const PartOthers
+const PartRule
 const ProblemAccount
 const ProblemAmount
 const ProblemCategory
@@ -89,6 +93,10 @@ type Case string
 type CategoryChoice struct {
 ID, Pathstring
 Kinddomain.CategoryKind
+}
+type Changed struct {
+TransactionTransaction
+DoesDoes
 }
 type Choice struct {
 ID, Namestring
@@ -201,6 +209,16 @@ Suggestions[]Suggestion
 // Categories are those that rules file into.
 Categories[]Choice
 }
+type Part struct {
+KindPartKind
+// RuleID, Text and Category are those of the rule of a PartRule.
+RuleID, Textstring
+CategoryChoice
+// Rules is how many rules a PartOthers stands for.
+Rulesint
+Countint
+}
+type PartKind string
 type Past struct {
 RuleIDstring
 SinceSince
@@ -213,6 +231,8 @@ Changes, Replacedint
 Categoriesint
 // Fillable is how many Fill would change, whatever How says.
 Fillableint
+// List are the Changes, newest first, all of them.
+List[]Changed
 }
 type Row struct {
 IDstring
@@ -242,8 +262,13 @@ CaseCase
 Covered, Countedint
 // Uncategorized is how many of them have no category now, or a part without one.
 Uncategorizedint
+// Fillable is how many of the Uncategorized get a category from FilePast with Fill and all rules.
+Fillableint
 // Ready is the number of suggestions.
 Readyint
+// Parts say where the categories come from, in the order of PartKind. Their Counts add up to
+// Counted, and none of them is 0.
+Parts[]Part
 }
 type Suggestion struct {
 Key, Textstring
@@ -262,6 +287,8 @@ type Trial struct {
 // Fits is how many transactions of the last 12 months it fits, and Names up to three merchants.
 Fitsint
 Names[]string
+// Fitting are the Fits, newest first, all of them.
+Fitting[]Transaction
 // Above is the text of the rule it goes above.
 Abovestring
 PastPastTrial

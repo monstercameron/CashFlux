@@ -116,8 +116,11 @@ func rule(t *testing.T, f *kerneltest.Fixture, id string) engine.Rule {
 func TestPageCountsTheLastTwelveMonths(t *testing.T) {
 	_, api := household(t)
 	p := page(t, api, rules.View{})
-	want := rules.Standing{Case: rules.Some, Covered: 3, Counted: 4, Uncategorized: 2}
-	if p.Standing != want || !p.Today.Equal(today) || !p.Since.Equal(day(2025, time.April, 1)) || !p.CanEdit || p.Count != 2 || p.Matching != 2 {
+	want := rules.Standing{Case: rules.Some, Covered: 3, Counted: 4, Uncategorized: 2, Fillable: 1, Parts: []rules.Part{
+		{Kind: rules.PartRule, RuleID: "uber", Text: "Uber", Category: ride, Count: 2}, {Kind: rules.PartRule, RuleID: "shell", Text: "Shell", Category: ride, Count: 1},
+		{Kind: rules.PartOpen, Count: 1},
+	}}
+	if !reflect.DeepEqual(p.Standing, want) || !p.Today.Equal(today) || !p.Since.Equal(day(2025, time.April, 1)) || !p.CanEdit || p.Count != 2 || p.Matching != 2 {
 		t.Errorf("got %+v", p)
 	}
 	uber, shell := p.Rules[0], p.Rules[1]
@@ -239,7 +242,7 @@ func eats() rules.Draft {
 func TestAddGoesAboveWhatWouldHideIt(t *testing.T) {
 	f, api := household(t)
 	trial := must[rules.Trial](t)(api.Try(t.Context(), eats()))
-	if want := (rules.Trial{Fits: 1, Names: []string{"Uber Eats"}, Above: "Uber"}); !reflect.DeepEqual(trial, want) {
+	if want := (rules.Trial{Fits: 1, Names: []string{"Uber Eats"}, Above: "Uber", Fitting: []rules.Transaction{saw("eats", "Uber Eats", day(2026, time.March, 10), 300, "out", "Eating out")}}); !reflect.DeepEqual(trial, want) {
 		t.Errorf("got %+v", trial)
 	}
 	receipt := must[kernel.Receipt](t)(api.Add(t.Context(), eats()))
@@ -333,7 +336,7 @@ func TestANewCategoryComesWithTheRule(t *testing.T) {
 	f, api := household(t)
 	d := eats()
 	d.Category, d.Past = " Take  away ", rules.Change
-	if trial := must[rules.Trial](t)(api.Try(t.Context(), d)); trial.Past != (rules.PastTrial{Changes: 1, Replaced: 1}) {
+	if trial := must[rules.Trial](t)(api.Try(t.Context(), d)); counts(trial.Past) != "1 change, 1 replaced, 0 categories, 0 fillable" {
 		t.Errorf("got %+v", trial.Past)
 	}
 	must[kernel.Receipt](t)(api.Add(t.Context(), d))
@@ -482,29 +485,31 @@ func TestFilePast(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Transactions, seen)
 	tests := []struct {
 		past  rules.Past
-		trial rules.PastTrial
+		trial string
 		filed string
 	}{
-		{rules.Past{}, rules.PastTrial{Fillable: 2}, ""},
-		{rules.Past{How: rules.Fill}, rules.PastTrial{Changes: 2, Fillable: 2}, "fuel:ride oldest:ride"},
-		{rules.Past{How: rules.Fill, Since: rules.ThisYear}, rules.PastTrial{Changes: 1, Fillable: 1}, "fuel:ride"},
-		{rules.Past{How: rules.Fill, Since: rules.LastTwelveMonths, RuleID: "uber"}, rules.PastTrial{Changes: 1, Fillable: 1}, "oldest:ride"},
-		{rules.Past{How: rules.Change, RuleID: "uber"}, rules.PastTrial{Changes: 2, Replaced: 1, Fillable: 1}, "eats:ride oldest:ride"},
+		{rules.Past{}, "0 change, 0 replaced, 0 categories, 2 fillable", ""},
+		{rules.Past{How: rules.Fill}, "2 change, 0 replaced, 0 categories, 2 fillable", "fuel:ride oldest:ride"},
+		{rules.Past{How: rules.Fill, Since: rules.ThisYear}, "1 change, 0 replaced, 0 categories, 1 fillable", "fuel:ride"},
+		{rules.Past{How: rules.Fill, Since: rules.LastTwelveMonths, RuleID: "uber"}, "1 change, 0 replaced, 0 categories, 1 fillable", "oldest:ride"},
+		{rules.Past{How: rules.Change, RuleID: "uber"}, "2 change, 1 replaced, 0 categories, 1 fillable", "eats:ride oldest:ride"},
 	}
 	for _, test := range tests {
-		if got := must[rules.PastTrial](t)(api.TryPast(t.Context(), test.past)); got != test.trial {
-			t.Errorf("%+v: got %+v, want %+v", test.past, got, test.trial)
+		trial := must[rules.PastTrial](t)(api.TryPast(t.Context(), test.past))
+		if got := counts(trial); got != test.trial {
+			t.Errorf("%+v: got %s, want %s", test.past, got, test.trial)
 		}
-		before := f.Store.Dump()
+		before, saved := f.Store.Dump(), kerneltest.All(t, f, kernel.Transactions)
 		receipt := must[kernel.Receipt](t)(api.FilePast(t.Context(), test.past))
 		var filed []string
 		for _, c := range receipt.Changes {
 			filed = append(filed, c.ID+":"+stored(t, f, c.ID).CategoryID)
 		}
 		slices.Sort(filed)
-		if got := strings.Join(filed, " "); got != test.filed || len(filed) != test.trial.Changes {
+		if got := strings.Join(filed, " "); got != test.filed || len(filed) != trial.Changes {
 			t.Errorf("%+v: filed %q, want %q", test.past, got, test.filed)
 		}
+		asListed(t, f, trial.List, saved)
 		if again := must[kernel.Receipt](t)(api.FilePast(t.Context(), test.past)); again.Changed() {
 			t.Errorf("%+v: twice changed something", test.past)
 		}
@@ -529,13 +534,13 @@ func TestATrialWarnsOfAWideRule(t *testing.T) {
 		kerneltest.Seed(t, f, kernel.Transactions, spent(fmt.Sprint("mart", i), today, "Mart", category, 1))
 	}
 	got := must[rules.Trial](t)(api.Try(t.Context(), rules.Draft{Text: "Mart", Category: "pay", Past: rules.Change}))
-	if got.Fits != 3 || !slices.Equal(got.Names, []string{"Mart"}) || got.Past != (rules.PastTrial{Changes: 3, Replaced: 3, Categories: 3}) {
+	if got.Fits != 3 || !slices.Equal(got.Names, []string{"Mart"}) || counts(got.Past) != "3 change, 3 replaced, 3 categories, 0 fillable" {
 		t.Errorf("got %+v", got)
 	}
 	// An edited rule is tried in its place, and without an effect yet a draft still counts.
 	form := must[rules.Form](t)(api.Form(t.Context(), rules.Seed{RuleID: "uber"}))
 	form.Draft.Category = ""
-	if got := must[rules.Trial](t)(api.Try(t.Context(), form.Draft)); got.Fits != 2 || got.Above != "" || got.Past != (rules.PastTrial{}) {
+	if got := must[rules.Trial](t)(api.Try(t.Context(), form.Draft)); got.Fits != 2 || got.Above != "" || counts(got.Past) != "0 change, 0 replaced, 0 categories, 0 fillable" {
 		t.Errorf("got %+v", got)
 	}
 	if _, err := api.Try(t.Context(), rules.Draft{}); !slices.Equal(codes(err), []string{rules.ProblemLimits}) {

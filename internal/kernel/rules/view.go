@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
 
@@ -52,20 +53,33 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 // tally counts what the rules do with the transactions of the last 12 months.
 func (h *household) tally() (Standing, map[string]int) {
 	var st Standing
-	decided := make(map[string]int)
+	decided, chosen := make(map[string]int), make(map[string]int)
+	hand, open := 0, 0
 	for _, t := range h.lately() {
 		st.Counted++
-		if t.NeedsCategory(h.exists) {
+		needs := t.NeedsCategory(h.exists)
+		if needs {
 			st.Uncategorized++
+			if filed, _ := h.filer.Refile(t, ruleapply.FillIn, ""); filed.CategoryID != t.CategoryID {
+				st.Fillable++
+			}
 		}
 		d := h.filer.Decide(t)
-		if r := d.By(rules.SetsCategory); r != nil && r.ID != "" {
+		switch r := d.By(rules.SetsCategory); {
+		case r != nil && r.ID != "":
 			st.Covered++
+			chosen[r.ID]++
+		case needs:
+			open++
+		default:
+			hand++
 		}
 		for id := range d.Deciders() {
 			decided[id]++
 		}
 	}
+	st.Parts = append(h.chosen(chosen), some(PartHand, hand)...)
+	st.Parts = append(st.Parts, some(PartOpen, open)...)
 	switch {
 	case len(h.Rules) == 0:
 		st.Case = NoRules
@@ -79,6 +93,35 @@ func (h *household) tally() (Standing, map[string]int) {
 		st.Case = Some
 	}
 	return st, decided
+}
+
+// shares is how many rules have a part of their own.
+const shares = 5
+
+// chosen returns the parts of the rules from how many categories each has chosen.
+func (h *household) chosen(counts map[string]int) []Part {
+	var out []Part
+	for _, r := range h.Rules {
+		if n := counts[r.ID]; n > 0 {
+			out = append(out, Part{Kind: PartRule, RuleID: r.ID, Text: r.Limits(h.Currency).Text, Category: h.category(r.SetCategoryID), Count: n})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Part) int { return b.Count - a.Count })
+	if len(out) <= shares {
+		return out
+	}
+	others := Part{Kind: PartOthers, Rules: len(out) - shares}
+	for _, p := range out[shares:] {
+		others.Count += p.Count
+	}
+	return append(out[:shares], others)
+}
+
+func some(kind PartKind, count int) []Part {
+	if count == 0 {
+		return nil
+	}
+	return []Part{{Kind: kind, Count: count}}
 }
 
 // used returns the categories that rules file into.

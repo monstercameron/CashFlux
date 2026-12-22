@@ -110,8 +110,37 @@ type Standing struct {
 	Covered, Counted int
 	// Uncategorized is how many of them have no category now, or a part without one.
 	Uncategorized int
+	// Fillable is how many of the Uncategorized get a category from FilePast with Fill and all rules.
+	Fillable int
 	// Ready is the number of suggestions.
 	Ready int
+	// Parts say where the categories come from, in the order of PartKind. Their Counts add up to
+	// Counted, and none of them is 0.
+	Parts []Part
+}
+
+// PartKind says where categories come from.
+type PartKind string
+
+// The sources, in the order of Standing.Parts.
+const (
+	PartRule   PartKind = "rule"   // one of the five rules that choose most, the biggest first
+	PartOthers PartKind = "others" // the rest of the rules together
+	PartHand   PartKind = "hand"   // no rule chooses it, and it has a category
+	PartOpen   PartKind = "open"   // no rule chooses it, and it needs one
+)
+
+// Part is how many of the Counted transactions have their category from one source. PartRule and
+// PartOthers together are Covered. Only the category counts, so a rule's Count may be less than its
+// Row.Decided.
+type Part struct {
+	Kind PartKind
+	// RuleID, Text and Category are those of the rule of a PartRule.
+	RuleID, Text string
+	Category     Choice
+	// Rules is how many rules a PartOthers stands for.
+	Rules int
+	Count int
 }
 
 // Choice is a record to choose from, or one a rule names. A record that is Gone has no name.
@@ -324,6 +353,8 @@ type Trial struct {
 	// Fits is how many transactions of the last 12 months it fits, and Names up to three merchants.
 	Fits  int
 	Names []string
+	// Fitting are the Fits, newest first, all of them.
+	Fitting []Transaction
 	// Above is the text of the rule it goes above.
 	Above string
 	Past  PastTrial
@@ -337,6 +368,16 @@ type PastTrial struct {
 	Categories int
 	// Fillable is how many Fill would change, whatever How says.
 	Fillable int
+	// List are the Changes, newest first, all of them.
+	List []Changed
+}
+
+// Changed is a saved transaction that a pass changes. Transaction is the one there is now, and Does
+// holds only what becomes different: a category, member or bill it gets, the tags that are added, the
+// new description, and whether it becomes reviewed or left out.
+type Changed struct {
+	Transaction Transaction
+	Does        Does
 }
 
 // Names are the merchant names the household chose.
