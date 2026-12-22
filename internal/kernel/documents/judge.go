@@ -93,6 +93,9 @@ func (w *world) judge(in *imported, s said) ([]verdict, error) {
 	if err := c.recognize(); err != nil {
 		return nil, err
 	}
+	if err := c.recognizeEarlier(s); err != nil {
+		return nil, err
+	}
 	c.unreadable()
 	c.obey()
 	c.equal()

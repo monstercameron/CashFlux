@@ -159,5 +159,8 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 	if len(b.booked) > 0 {
 		tx.Notify(NoticeTakenBack, len(b.booked))
 	}
+	if err := forgetBooked(tx, importID); err != nil {
+		return err
+	}
 	return in.save(tx)
 }

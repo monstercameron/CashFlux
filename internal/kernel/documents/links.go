@@ -22,11 +22,11 @@ func noticeDeleted(tx *kernel.Tx) error {
 	if len(gone) == 0 {
 		return nil
 	}
-	all, _, err := heads(tx)
+	all, old, err := heads(tx)
 	if err != nil {
 		return err
 	}
-	memory, err := remember(tx, all)
+	memory, err := remember(tx, all, old)
 	if err != nil {
 		return err
 	}
