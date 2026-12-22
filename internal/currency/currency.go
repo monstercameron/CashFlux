@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"sort"
 	"strings"
 
@@ -95,13 +94,28 @@ func Decimals(code string) int {
 	return defaultDecimals
 }
 
-// MinorFromMajor converts a major-unit amount (e.g. 12.34 dollars) to integer
-// minor units (e.g. 1234 cents) for the given currency code, rounding to the
-// nearest minor unit using the code's own decimal precision (so JPY's 0 decimals
-// yield whole units, not hundredths). Use this instead of a hardcoded *100 at any
-// boundary that ingests a floating major amount (AI tool args, parsed input).
+// MinorFromMajorChecked converts a major-unit amount (e.g. 12.34 dollars) to integer minor units
+// (e.g. 1234 cents) for the given currency code. It reads major as the decimal number it was
+// written as and rounds half away from zero at the currency's own precision, so JPY's 0 decimals
+// yield whole units, not hundredths. A value that is not finite or does not fit is an error.
+func MinorFromMajorChecked(major float64, code string) (int64, error) {
+	rate, err := money.RateOf(major)
+	if err != nil {
+		return 0, fmt.Errorf("currency: read amount in %s: %w", normalize(code), err)
+	}
+	return rate.Of(minorUnits(code), money.RoundHalfAwayFromZero)
+}
+
+// MinorFromMajor is MinorFromMajorChecked for callers that validate the amount themselves; it
+// returns 0 for a value that cannot be represented.
+//
+// Deprecated: use MinorFromMajorChecked.
 func MinorFromMajor(major float64, code string) int64 {
-	return int64(math.Round(major * math.Pow10(Decimals(code))))
+	minor, err := MinorFromMajorChecked(major, code)
+	if err != nil {
+		return 0
+	}
+	return minor
 }
 
 // MajorFromMinor converts integer minor units (e.g. 1234 cents) to a major-unit
@@ -133,19 +147,20 @@ type Rates struct {
 }
 
 // rateToBase returns how many base units one unit of code is worth.
-func (r Rates) rateToBase(code string) (float64, error) {
+func (r Rates) rateToBase(code string) (money.Rate, error) {
 	code = normalize(code)
 	if code == normalize(r.Base) {
-		return 1, nil
+		return money.NewRate(1, 1)
 	}
 	rate, ok := r.Rates[code]
 	if !ok {
-		return 0, fmt.Errorf("%w: %q (base %q)", ErrUnknownRate, code, r.Base)
+		return money.Rate{}, fmt.Errorf("%w: %q (base %q)", ErrUnknownRate, code, r.Base)
 	}
-	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
-		return 0, fmt.Errorf("%w: %q", ErrInvalidRate, code)
+	exact, err := money.RateOf(rate)
+	if err != nil || exact.Sign() <= 0 {
+		return money.Rate{}, fmt.Errorf("%w: %q", ErrInvalidRate, code)
 	}
-	return rate, nil
+	return exact, nil
 }
 
 // ToBase converts a Money value into the base currency of the rate table.
@@ -154,16 +169,16 @@ func (r Rates) ToBase(m money.Money) (money.Money, error) {
 }
 
 // Convert converts a Money value into the target currency by routing through the
-// base currency. Amounts are rounded to the target currency's minor units
-// (half away from zero). Invalid rates return ErrInvalidRate; a rounded result
-// outside the int64 range returns an error wrapping money.ErrOverflow.
+// base currency. The arithmetic is exact, reading each rate as the decimal number that was
+// entered, and rounds once at the end to the target currency's minor units (half away from
+// zero). Invalid rates return ErrInvalidRate; a rounded result outside the int64 range returns
+// an error wrapping money.ErrOverflow.
 func (r Rates) Convert(m money.Money, toCurrency string) (money.Money, error) {
 	to := normalize(toCurrency)
 	if m.Currency == to {
 		return m, nil
 	}
-
-	fromRate, err := r.rateToBase(m.Currency)
+	rate, err := r.rateToBase(m.Currency)
 	if err != nil {
 		return money.Money{}, err
 	}
@@ -171,46 +186,27 @@ func (r Rates) Convert(m money.Money, toCurrency string) (money.Money, error) {
 	if err != nil {
 		return money.Money{}, err
 	}
-
-	fromMajor := float64(m.Amount) / pow10(Decimals(m.Currency))
-	baseMajor := fromMajor * fromRate
-	toMajor := baseMajor / toRate
-	rounded := math.Round(toMajor * pow10(Decimals(to)))
-	// Ordinary amounts retain the existing fast rounding path. Near the integer
-	// limits, float64 loses whole minor units; an exact fallback distinguishes
-	// valid MaxInt64/MinInt64 results from overflow before converting to int64.
-	// It also preserves finite final values when an intermediate overflowed or
-	// lost precision to underflow before division by the target rate.
-	if math.IsNaN(rounded) || math.IsInf(rounded, 0) || math.Abs(rounded) >= 0x1p62 ||
-		m.Amount != 0 && math.Abs(baseMajor) < 0x1p-1022 {
-		return convertExact(m, to, fromRate, toRate)
+	if rate, err = rate.Div(toRate); err != nil {
+		return money.Money{}, err
 	}
-	toMinor := int64(rounded)
-
-	return money.New(toMinor, to), nil
+	units, err := money.NewRate(minorUnits(to), minorUnits(m.Currency))
+	if err != nil {
+		return money.Money{}, err
+	}
+	amount, err := rate.Mul(units).Of(m.Amount, money.RoundHalfAwayFromZero)
+	if err != nil {
+		return money.Money{}, fmt.Errorf("currency: convert %s to %s: %w", m, to, err)
+	}
+	return money.New(amount, to), nil
 }
 
-func convertExact(m money.Money, to string, fromRate, toRate float64) (money.Money, error) {
-	var result, rate big.Rat
-	result.SetInt64(m.Amount)
-	rate.SetFloat64(fromRate)
-	result.Mul(&result, &rate)
-	rate.SetFloat64(toRate)
-	result.Quo(&result, &rate)
-	rate.SetFrac64(int64(pow10(Decimals(to))), int64(pow10(Decimals(m.Currency))))
-	result.Mul(&result, &rate)
-
-	var rounded, remainder big.Int
-	rounded.QuoRem(result.Num(), result.Denom(), &remainder)
-	remainder.Abs(&remainder)
-	remainder.Lsh(&remainder, 1)
-	if remainder.Cmp(result.Denom()) >= 0 {
-		rounded.Add(&rounded, big.NewInt(int64(result.Sign())))
+// minorUnits returns how many minor units make one major unit of a currency.
+func minorUnits(code string) int64 {
+	units := int64(1)
+	for range Decimals(code) {
+		units *= 10
 	}
-	if !rounded.IsInt64() {
-		return money.Money{}, fmt.Errorf("currency: convert %s to %s: %w", m, to, money.ErrOverflow)
-	}
-	return money.New(rounded.Int64(), to), nil
+	return units
 }
 
 // ConvertBetween converts amt (in integer minor units of from) to integer minor
@@ -227,12 +223,4 @@ func ConvertBetween(amt int64, from, to string, rates Rates) (int64, error) {
 		return 0, err
 	}
 	return result.Amount, nil
-}
-
-func pow10(n int) float64 {
-	p := 1.0
-	for i := 0; i < n; i++ {
-		p *= 10
-	}
-	return p
 }

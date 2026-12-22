@@ -25,58 +25,54 @@ func TestConvertRejectsNonFiniteRates(t *testing.T) {
 func BenchmarkConvertOrdinary(b *testing.B) {
 	rates := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10, "GBP": 1.25}}
 	m := money.New(1_234_567, "EUR")
-	b.Run("legacy", func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			got, err := legacyConvert(rates, m, "GBP")
-			if err != nil || got.Amount != 1_086_419 {
-				b.Fatalf("conversion = %v, %v", got, err)
-			}
+	b.ReportAllocs()
+	for b.Loop() {
+		got, err := rates.Convert(m, "GBP")
+		if err != nil || got.Amount != 1_086_419 {
+			b.Fatalf("conversion = %v, %v", got, err)
 		}
-	})
-	b.Run("checked", func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			got, err := rates.Convert(m, "GBP")
-			if err != nil || got.Amount != 1_086_419 {
-				b.Fatalf("conversion = %v, %v", got, err)
-			}
-		}
-	})
+	}
 }
 
-// legacyConvert retains the previous conversion for a comparable benchmark.
-func legacyConvert(r Rates, m money.Money, toCurrency string) (money.Money, error) {
-	to := normalize(toCurrency)
-	if m.Currency == to {
-		return m, nil
-	}
-	lookup := func(code string) (float64, error) {
-		code = normalize(code)
-		if code == normalize(r.Base) {
-			return 1, nil
+// TestConvertReadsRatesAsWritten covers amounts whose exact result ends in half a cent. Binary
+// floating point stores 1.005 as slightly less, which used to round these down.
+func TestConvertReadsRatesAsWritten(t *testing.T) {
+	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.005, "JPY": 0.0067}}
+	for _, tt := range []struct {
+		from money.Money
+		to   string
+		want int64
+	}{
+		{money.New(100, "EUR"), "USD", 101}, {money.New(-100, "EUR"), "USD", -101},
+		{money.New(300, "EUR"), "USD", 302}, {money.New(700, "EUR"), "USD", 704},
+		{money.New(1000, "JPY"), "USD", 670}, {money.New(75, "JPY"), "USD", 50},
+		{money.New(670, "USD"), "JPY", 1000},
+	} {
+		got, err := r.Convert(tt.from, tt.to)
+		if err != nil || got != money.New(tt.want, tt.to) {
+			t.Errorf("%v to %s = %v, %v; want %d", tt.from, tt.to, got, err, tt.want)
 		}
-		rate, ok := r.Rates[code]
-		if !ok {
-			return 0, ErrUnknownRate
+	}
+}
+
+func TestMinorFromMajorChecked(t *testing.T) {
+	for _, tt := range []struct {
+		major float64
+		code  string
+		want  int64
+	}{{12.34, "USD", 1234}, {1.005, "USD", 101}, {-1.005, "USD", -101}, {8.5, "JPY", 9}, {0, "USD", 0}} {
+		if got, err := MinorFromMajorChecked(tt.major, tt.code); err != nil || got != tt.want {
+			t.Errorf("%v %s = %d, %v; want %d", tt.major, tt.code, got, err, tt.want)
 		}
-		if rate <= 0 {
-			return 0, ErrInvalidRate
+	}
+	for _, major := range []float64{math.NaN(), math.Inf(1), 1e300} {
+		if _, err := MinorFromMajorChecked(major, "USD"); err == nil {
+			t.Errorf("%v was accepted", major)
 		}
-		return rate, nil
+		if got := MinorFromMajor(major, "USD"); got != 0 {
+			t.Errorf("%v became %d", major, got)
+		}
 	}
-	fromRate, err := lookup(m.Currency)
-	if err != nil {
-		return money.Money{}, err
-	}
-	toRate, err := lookup(to)
-	if err != nil {
-		return money.Money{}, err
-	}
-	fromMajor := float64(m.Amount) / pow10(Decimals(m.Currency))
-	baseMajor := fromMajor * fromRate
-	toMajor := baseMajor / toRate
-	return money.New(int64(math.Round(toMajor*pow10(Decimals(to)))), to), nil
 }
 
 func TestConvertChecksRoundedIntegerRange(t *testing.T) {

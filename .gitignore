@@ -94,3 +94,6 @@ cashflux-portal
 UsersmrecaAppDataLocalTempclaude*/
 *.db-shm
 *.db-wal
+
+# Lean build output
+/formal/lean/.lake/

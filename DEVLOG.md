@@ -1,3 +1,9 @@
+## 2026-12-21 — Exact money
+
+A probe of the old conversion found 3,064 of 1.6 million results a cent off, because rates went through binary floating point. `money.Rate` reads a stored rate as the decimal number that was typed and rounds once.
+
+The rules are proved in Lean 4 without Mathlib: rounding is never more than half a unit off, is symmetric, keeps order and leaves whole amounts alone; the parts of a divided amount add up to it; converting many amounts drifts by at most half a unit each. `Vectors.lean` writes 5,407 results from the proved definitions and the Go tests compare against them. The new conversion takes about 1 µs, which the performance phase should look at.
+
 ## 2026-12-21 — Component map for the port
 
 `docs/port` lists what replaces each component. Shared components, and page components with their own drawing or browser code, were mapped by hand. A script mapped the other 1,026 from the parts they use, so those rows are a starting point for the page redesigns. The generator checked that every widget named exists in GoWebFrameWidgets v0.15.3.
