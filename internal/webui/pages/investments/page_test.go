@@ -224,10 +224,12 @@ func TestHowTheyDid(t *testing.T) {
 	}
 }
 
-// On a phone the time shown is a list, and the filter is in the menu of the page.
+// On a phone the time shown is a list, the filter is in the menu of the page, and what the money is in
+// comes before the list of holdings.
 func TestOnAPhone(t *testing.T) {
 	window := observers.NewMocks()
 	window.SetMediaQuery(ds.BelowMD, true)
+	window.SetMediaQuery(ds.BelowLG, true)
 	app, api := household(t)
 	build := page.Page(api)
 	s := app.Open(t, "/investments", "/investments", func(ctx context.Context, rc *router.Context) h.Node {
@@ -237,6 +239,9 @@ func TestOnAPhone(t *testing.T) {
 	s.Find("combobox", "Time shown")
 	if len(s.QueryAll("select#show")) > 0 {
 		t.Error("the filter takes a line of its own")
+	}
+	if text := s.Text(); strings.Index(text, "What the money is in") > strings.Index(text, "What you hold$") {
+		t.Error("what the money is in comes after the list")
 	}
 	press(s, inPage, "More")
 	press(s, `[role="menuitem"]`, "Choose what to show")

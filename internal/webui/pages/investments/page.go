@@ -8,6 +8,7 @@ package investments
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -32,6 +33,7 @@ type page struct {
 	opened *design.Data[record]
 	do     *design.Command
 	phone  rx.Getter[bool]
+	narrow rx.Getter[bool] // one column
 	words  context.Context // of the page, because a query has none of its own
 }
 
@@ -44,7 +46,7 @@ type sheet struct {
 // Page returns the page on the investments area.
 func Page(area investments.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), words: ctx}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), narrow: observers.MatchMedia(ctx, ds.BelowLG), words: ctx}
 		p.data = design.ReadBy(ctx, viewAt(rc), p.read)
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		return h.Fragment(
@@ -131,26 +133,29 @@ func (p *page) body(ctx context.Context, data rx.Getter[sheet]) h.Node {
 }
 
 // columns are the value over time and what is held, and beside them what the money is in and the
-// quieter things. Each column stacks by itself, so that a short card leaves no hole.
+// quieter things. Each column stacks by itself, so that a short card leaves no hole. In one column
+// what the money is in comes before the list, which can be long.
 func (p *page) columns(ctx context.Context, data rx.Getter[sheet], c contents) h.Node {
-	var main, aside []func(context.Context) h.Node
+	var value, mix, quiet []func(context.Context) h.Node
 	if c.counted {
-		main = append(main, func(ctx context.Context) h.Node { return p.history(ctx, data) }, func(ctx context.Context) h.Node { return p.sum(ctx, data) })
+		value = append(value, func(ctx context.Context) h.Node { return p.history(ctx, data) }, func(ctx context.Context) h.Node { return p.sum(ctx, data) })
 	}
-	main = append(main, func(ctx context.Context) h.Node { return p.held(ctx, data) })
 	if c.counted && c.held {
-		aside = append(aside, func(ctx context.Context) h.Node { return p.mix(ctx, data, c.canEdit) })
+		mix = append(mix, func(ctx context.Context) h.Node { return p.mix(ctx, data, c.canEdit) })
 	}
 	if c.held {
-		aside = append(aside, func(ctx context.Context) h.Node { return p.fees(ctx, data) })
+		quiet = append(quiet, func(ctx context.Context) h.Node { return p.fees(ctx, data) })
 	}
 	if c.sold {
-		aside = append(aside, func(ctx context.Context) h.Node { return p.sold(ctx, data) })
+		quiet = append(quiet, func(ctx context.Context) h.Node { return p.sold(ctx, data) })
 	}
-	if len(aside) == 0 {
-		return widgets.Stack(ctx, widgets.StackOpts{Items: main})
-	}
-	return design.Beside(ctx, column(main), column(aside))
+	held := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return p.held(ctx, data) }}
+	single := func(t *rx.Track) bool { return p.narrow(t) || len(mix)+len(quiet) == 0 }
+	return h.IfElse(single, func(ctx context.Context) h.Node {
+		return widgets.Stack(ctx, widgets.StackOpts{Items: slices.Concat(value, mix, held, quiet)})
+	}, func(ctx context.Context) h.Node {
+		return design.Beside(ctx, column(slices.Concat(value, held)), column(slices.Concat(mix, quiet)))
+	})
 }
 
 func column(parts []func(context.Context) h.Node) func(context.Context) h.Node {
