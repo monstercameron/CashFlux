@@ -116,7 +116,7 @@ func TestFilters(t *testing.T) {
 		"shop":             {transactions.View{Shop: "whole foods"}, rows("whole-4", "whole-3", "whole-2"), transactions.FoundSpent},
 		"budget":           {transactions.View{BudgetID: "budget"}, rows("whole-3", "split", "whole-2"), transactions.OneBudget},
 		"event":            {transactions.View{EventID: "trip"}, rows("shoes-back", "cafe"), transactions.OneEvent},
-		"uncleared":        {transactions.View{State: transactions.Cleared, Time: allDays}, rows("whole-1"), transactions.FoundSpent},
+		"cleared":          {transactions.View{State: transactions.Cleared, Time: allDays}, rows("whole-1"), transactions.FoundSpent},
 		"left out":         {transactions.View{State: transactions.LeftOut}, rows("lunch"), transactions.Found},
 		"without a side":   {transactions.View{State: transactions.Unpaired}, rows("lone"), transactions.Found},
 		"with a file":      {transactions.View{State: transactions.WithReceipt}, nil, transactions.NothingListed},
