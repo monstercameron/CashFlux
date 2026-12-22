@@ -552,14 +552,14 @@
       "entry": null,
       "boundary_class": "prepared-model",
       "native_model_evidence": [
-        "activityview, auditview, auditlog, auditundo"
+        "internal/kernel/activity"
       ],
       "typed_child_evidence": [
         "activityRow",
         "activity prepared host"
       ],
       "known_exceptions_or_residuals": "",
-      "test_evidence_pointer": "internal/screens/activity_prepared_host_wasm_test.go; internal/activityview/activity_test.go",
+      "test_evidence_pointer": "internal/screens/activity_prepared_host_wasm_test.go; internal/kernel/activity/service_test.go",
       "route_source": "internal/screens/screens.go:All"
     },
     {

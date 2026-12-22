@@ -49,11 +49,13 @@ func kindOf(table, id string) Kind {
 	return Setting
 }
 
-// earlierKinds are the words earlier versions of the app wrote for a kind of record.
-var earlierKinds = map[string]Kind{
-	"transaction": Transaction, "account": Account, "recurring item": Bill, "budget": Budget, "goal": Goal, "task": ToDo,
-	"category": Category, "rule": Rule, "workflow": Workflow, "document": File, "artifact": File, "member": Member,
-	"settings": Setting, "page": CustomPage, "events": Event,
+// earlierTables are the tables behind the words earlier versions of the app wrote for a kind of record.
+var earlierTables = map[string]string{
+	"transaction": kernel.Transactions.Table(), "account": kernel.Accounts.Table(), "recurring item": kernel.Recurring.Table(),
+	"budget": kernel.Budgets.Table(), "goal": kernel.Goals.Table(), "task": kernel.Tasks.Table(), "category": kernel.Categories.Table(),
+	"rule": kernel.Rules.Table(), "workflow": kernel.Workflows.Table(), "document": kernel.Documents.Table(),
+	"artifact": kernel.Artifacts.Table(), "member": kernel.Members.Table(), "settings": settingsTable,
+	"page": kernel.CustomPages.Table(), "events": kernel.Events.Table(),
 }
 
 // groups are the groups of kinds. A kind that is missing is a group of its own.
@@ -84,7 +86,7 @@ func about(e entry) auditlog.RecordChange {
 
 func entryKind(e entry) Kind {
 	if len(e.Changes) == 0 {
-		if kind, ok := earlierKinds[strings.ToLower(e.EntityType)]; ok {
+		if kind, ok := kinds[earlierTables[strings.ToLower(e.EntityType)]]; ok {
 			return kind
 		}
 		return Other

@@ -748,10 +748,6 @@ var vSweepKeys = Catalog{
 	"budgets.snoozedNotice":    "Paused %s's target until %s. It comes back on its own — nothing to remember.",
 	"budgets.resumedNotice":    "%s's target is active again.",
 
-	// WF-AUDIT — what could take a recorded change back, said plainly.
-	"activity.undoCheckpoint": "Can be rolled back to the snapshot from %s — which also reverses %d later changes.",
-	"activity.undoNone":       "No snapshot from before this change, so there is nothing to roll back to. The record shows what changed but stores the text, not the values, so it cannot reverse a field on its own.",
-
 	// WF12 — did a cancelled subscription actually stop charging?
 	"rhythm.findStillCharging":    "%s has charged you %d times since you cancelled, totalling %s — most recently on %s.",
 	"rhythm.findStillChargingOne": "%s charged you again after you cancelled — %s on %s.",

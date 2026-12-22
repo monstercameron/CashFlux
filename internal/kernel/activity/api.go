@@ -214,7 +214,8 @@ type State string
 
 // The states of a change. The first one that is true applies.
 const (
-	// EarlierVersion means that only its text was recorded.
+	// EarlierVersion means that only texts were recorded, so it cannot be undone. When it was undone
+	// nevertheless, by the version that made it, it is UndoneForGood.
 	EarlierVersion State = "earlier"
 	// Reversal means that it undid or put back another change, from where it can be reversed.
 	Reversal State = "reversal"

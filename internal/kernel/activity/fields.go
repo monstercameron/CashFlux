@@ -188,10 +188,13 @@ func booked(h *household, part json.RawMessage, of contents) any {
 	if !ok {
 		return nil
 	}
-	id, _ := of("accountId")
-	accountID, _ := read[string](id)
-	account, known := h.accounts[accountID]
+	id, known := of("accountId")
 	if !known {
+		return unknown
+	}
+	accountID, _ := read[string](id)
+	account, exists := h.accounts[accountID]
+	if !exists {
 		account = h.removedAccount(accountID)
 	}
 	return money.New(reconcile.Stated(value.Amount, reconcile.ConventionFor(account)), value.Currency)

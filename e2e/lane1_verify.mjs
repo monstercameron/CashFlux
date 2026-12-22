@@ -158,7 +158,7 @@ await nav("/activity");
 // Async KV autosaves and sample-seeded history share the feed — assert on OUR
 // entry: the one whose diff names the exclude-from-reports field. The audit
 // capture rides the ~4s autosave tick, so poll for it.
-const firstEntry = page.locator(".row.act-entry", { hasText: "exclude from reports" }).first();
+const firstEntry = page.locator(".row.act-entry", { hasText: "in reports" }).first();
 for (let i = 0; i < 8 && !(await firstEntry.count()); i++) await page.waitForTimeout(1200);
 check("#54: audit trail has entries", (await page.locator(".row.act-entry").count()) > 0);
 const entryText = (await firstEntry.innerText().catch(() => "")).replace(/\n/g, " ");
@@ -169,8 +169,6 @@ if (diffCount) {
   const after = await firstEntry.locator(".act-diff-after").first().innerText();
   check("#54: diff shows distinct before and after values", before !== "" && after !== "" && before !== after, `${before} -> ${after}`);
 }
-check("#54: entry names its downstream recalculated figures",
-  (await firstEntry.locator('[data-testid="act-recalc"]').count()) === 1 && /Recalculated:/.test(entryText), entryText.slice(0, 220));
 check("#54: manual edit attributed to You", (await firstEntry.locator('[data-testid="act-actor"]').innerText().catch(() => "")).includes("You"));
 
 // Rules cause: create a rule that genuinely recategorizes an existing payee,

@@ -4,20 +4,23 @@
 
 package screens
 
-// Activity lists the recorded changes to the household's data, newest first: what, when and by whom.
-// internal/activityview decides the order, the days, who made each change and which one can be
-// undone. Each row is its own component, so its button keeps a stable place among the hooks.
+// Activity lists the changes to the household's data, newest first: what, when and by whom. The
+// kernel's activity area decides all of it, and what undoing a change would do. Each row is its own
+// component, so its button keeps a stable place among the hooks.
 //
 // Route: /activity.
 import (
-	"fmt"
+	"context"
+	"errors"
+	"strconv"
 	"strings"
+	"time"
 
-	"github.com/monstercameron/CashFlux/internal/activityview"
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/auditimpact"
-	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/auditview"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/activity"
+	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -27,29 +30,38 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-type activityRowProps struct{ Row activityview.Row }
+// activityRowProps is one change. TextOnly marks the newest change of this visit when a screen made
+// it that does not use the kernel yet: the kernel has only its text, and the app can still undo it.
+type activityRowProps struct {
+	Change   activity.Change
+	TextOnly bool
+}
 
 type activityDayProps struct {
-	Group activityview.Day
-	Label string
+	Day    activity.Day
+	Label  string
+	Newest string // the id of the newest change that the undo key takes back
 }
 
 func activityDay(props activityDayProps) ui.Node {
 	return Fragment(
 		Div(css.Class("act-day", tw.FontDisplay), props.Label),
-		MapKeyed(props.Group.Rows,
-			func(row activityview.Row) any { return row.Entry.ID },
-			func(row activityview.Row) ui.Node {
-				return ui.CreateElement(activityRow, activityRowProps{Row: row})
+		MapKeyed(props.Day.Changes,
+			func(change activity.Change) any { return change.ID },
+			func(change activity.Change) ui.Node {
+				return ui.CreateElement(activityRow, activityRowProps{
+					Change: change, TextOnly: change.State == activity.EarlierVersion && change.ID == props.Newest,
+				})
 			},
 		),
 	)
 }
 
-// activityUndo takes back one change: the one with this id and no other. When it is no longer the
-// newest, or its records have changed since, nothing happens and the notice says so.
-func activityUndo(entryID string) {
-	accepted := auditview.UndoExpected(entryID, func(err error) {
+// activityUndoText takes back the change with this id and no other, when only its text is in the
+// history. When it is no longer the newest, or its records have changed since, nothing happens and
+// the notice says so.
+func activityUndoText(changeID string) {
+	accepted := auditview.UndoExpected(changeID, func(err error) {
 		if err != nil {
 			uistate.PostNotice(uistate.T("activity.undoRefused"), true)
 			return
@@ -61,278 +73,319 @@ func activityUndo(entryID string) {
 	}
 }
 
-// activityWho names who made a change.
-func activityWho(row activityview.Row) string {
-	switch row.By {
-	case activityview.Named:
-		return row.Name
-	case activityview.Unknown:
-		return uistate.T("activity.someone")
-	case activityview.Rule:
+// activityUndo undoes a change, or puts it back when it was undone. When others go along with it, it
+// names them and asks first.
+func activityUndo(changeID string) {
+	host, err := uistate.Kernel()
+	if err != nil {
+		uistate.PostNotice(uistate.KernelProblem(err), true)
+		return
+	}
+	plan, err := host.Activity.Plan(context.Background(), changeID)
+	if err != nil {
+		uistate.PostNotice(uistate.KernelProblem(err), true)
+		return
+	}
+	if plan.Blocked != activity.NotBlocked {
+		uistate.PostNotice(activityBlocked(plan.Blocked), true)
+		return
+	}
+	done, ask, button := "activity.undoSavedNow", "activity.undoAlso", "activity.undoBtn"
+	if plan.PutsBack {
+		done, ask, button = "activity.backSaved", "activity.backAlso", "activity.backBtn"
+	}
+	run := func() {
+		if _, err := host.Activity.Undo(context.Background(), changeID, plan.Stamp); err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+			return
+		}
+		uistate.PostNotice(uistate.T(done), false)
+	}
+	if len(plan.Also) == 0 {
+		run()
+		return
+	}
+	others := make([]string, len(plan.Also))
+	for i, change := range plan.Also {
+		others[i] = activityTitle(change)
+	}
+	uistate.ConfirmModalLabeled(uistate.T(ask, strings.Join(others, "; ")), uistate.T(button), !plan.PutsBack, func(ok bool) {
+		if ok {
+			run()
+		}
+	})
+}
+
+func activityBlocked(reason activity.Reason) string {
+	switch reason {
+	case activity.InUse:
+		return uistate.T("kernel.undo.inUse")
+	case activity.ChangedSince:
+		return uistate.T("kernel.undo.changedSince")
+	case activity.Books:
+		return uistate.T("activity.undoBooks")
+	}
+	return uistate.T("kernel.undo.noValues")
+}
+
+// activityTitle says what happened to what: "Changed · Budget: Groceries". An earlier version wrote a
+// sentence of its own.
+func activityTitle(change activity.Change) string {
+	if change.State == activity.EarlierVersion && change.Name != "" {
+		return change.Name
+	}
+	title := uistate.T("activity.label."+string(change.Action)) + " · " + uistate.T("activity.kind."+string(change.Kind))
+	if change.Name != "" {
+		title += ": " + change.Name
+	}
+	if change.Records > 1 {
+		title += " " + uistate.T("activity.andMore", change.Records-1)
+	}
+	return title
+}
+
+// activityWho names who or what made a change.
+func activityWho(change activity.Change) string {
+	switch change.Source {
+	case activity.ByRule, activity.ByWorkflow:
 		return uistate.T("activity.causeRule")
-	case activityview.Import:
+	case activity.ByImport:
 		return uistate.T("activity.causeImport")
-	case activityview.Assistant:
+	case activity.ByAssistant:
 		return uistate.T("activity.causeAI")
-	case activityview.App:
+	case activity.ByItself:
 		return uistate.T("activity.system")
 	}
-	return uistate.T("activity.user")
+	return activityPerson(change.By)
 }
 
-// activityValue writes a recorded value: amounts as money, and a dash for nothing.
-func activityValue(value auditlog.Value) string {
-	if value.Amount != nil {
-		return fmtMoney(*value.Amount)
+func activityPerson(person activity.Person) string {
+	switch {
+	case person.You:
+		return uistate.T("activity.user")
+	case person.Name == "":
+		return uistate.T("activity.someone")
 	}
-	if value.Text == "" {
-		return "—"
-	}
-	return value.Text
+	return person.Name
 }
 
-// activityRow renders one entry, with Undo on the one entry it takes back.
+// activityValue writes one side of a detail, and a dash for nothing.
+func activityValue(key activity.FieldKey, value any) string {
+	switch v := value.(type) {
+	case money.Money:
+		return fmtMoney(v)
+	case money.Rate:
+		if key == activity.FieldExchange {
+			return v.Decimal(4)
+		}
+		if hundred, err := money.NewRate(100, 1); err == nil {
+			return v.Mul(hundred).Decimal(2) + "%"
+		}
+	case time.Time:
+		return uistate.LoadPrefs().FormatDate(v)
+	case bool:
+		if v {
+			return uistate.T("common.yes")
+		}
+		return uistate.T("common.no")
+	case int:
+		return strconv.Itoa(v)
+	case string:
+		return v
+	}
+	return "—"
+}
+
+// activityFieldName turns the key of a detail into words: "targetDay" is "target day".
+func activityFieldName(key activity.FieldKey) string {
+	var b strings.Builder
+	for _, r := range string(key) {
+		if r >= 'A' && r <= 'Z' {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(r)
+	}
+	return strings.ToLower(b.String())
+}
+
+// activityWhyNot says why a change has no Undo, or "" when it has one or needs no reason.
+func activityWhyNot(props activityRowProps) string {
+	change := props.Change
+	switch change.State {
+	case activity.Undone, activity.UndoneForGood:
+		return uistate.T("activity.wasUndone")
+	case activity.TooOld:
+		return uistate.T("kernel.undo.tooOld")
+	case activity.Fixed:
+		if change.Final != "" {
+			return uistate.T(change.Final)
+		}
+		return uistate.T("kernel.undo.noValues")
+	case activity.EarlierVersion:
+		if !props.TextOnly {
+			return uistate.T("activity.undoNone")
+		}
+	}
+	return ""
+}
+
+// activityRow renders one change, with Undo when it can be taken back.
 func activityRow(props activityRowProps) ui.Node {
-	e := props.Row.Entry
-	doUndo := ui.UseEvent(func() { activityUndo(e.ID) })
+	change := props.Change
+	reverse := ui.UseEvent(func() {
+		if props.TextOnly {
+			activityUndoText(change.ID)
+			return
+		}
+		activityUndo(change.ID)
+	})
 
-	actionLabel := uistate.T("activity.label" + actCapitalize(e.Action))
-	if actionLabel == "activity.label"+actCapitalize(e.Action) {
-		// i18n key not yet in catalog — use the raw action word as fallback.
-		actionLabel = actCapitalize(e.Action)
-	}
-
-	// #54: the actor doubles as the CAUSE — manual edit, rules engine, file
-	// import, or the AI assistant — so every row answers "who or what did this".
-	causeCls := ""
-	switch props.Row.By {
-	case activityview.Rule, activityview.Import, activityview.Assistant:
-		causeCls = "act-cause"
-	}
-
-	undoBtnLabel := uistate.T("activity.undoBtn")
-	if undoBtnLabel == "activity.undoBtn" {
-		undoBtnLabel = "Undo this change"
-	}
-
-	// Action tick tone: additions read in the accent, deletions in the danger
-	// tone, everything else neutral. The day divider above the row carries the
-	// date, so the aside holds just the actor (and the newest row's Undo).
 	rowCls := "row act-entry"
-	switch e.Action {
-	case "added", "create", "created":
+	switch change.Action {
+	case activity.Added:
 		rowCls += " act-add"
-	case "deleted", "delete", "removed":
+	case activity.Removed:
 		rowCls += " act-del"
 	}
 
-	// Field-level before → after details (updates recorded since the diff layer
-	// landed). Capped for scanability; the tail collapses to a count.
-	var detailNodes []ui.Node
-	const maxDiffLines = 5
-	shown := e.Details
-	extra := 0
-	if len(shown) > maxDiffLines {
-		extra = len(shown) - maxDiffLines
-		shown = shown[:maxDiffLines]
-	}
-	for _, d := range shown {
-		before, after, readable := d.Values()
-		if !readable {
-			detailNodes = append(detailNodes, Div(css.Class("act-diff-line"),
-				Span(css.Class("act-diff-field"), actFieldLabel(d.Field)),
-				Span(css.Class("act-diff-after"), uistate.T("activity.valueChanged")),
-			))
-			continue
-		}
-		detailNodes = append(detailNodes, Div(css.Class("act-diff-line"),
-			Span(css.Class("act-diff-field"), actFieldLabel(d.Field)),
-			Span(css.Class("act-diff-before"), activityValue(before)),
-			Span(css.Class("act-diff-arrow"), Attr("aria-hidden", "true"), "→"),
-			Span(css.Class("act-diff-after"), activityValue(after)),
-		))
-	}
-	if extra > 0 {
-		detailNodes = append(detailNodes, Div(css.Class("act-diff-line", tw.TextFaint), uistate.T("activity.moreChanges", extra)))
-	}
-
-	// #54: name the downstream figures this change recomputed — derived from the
-	// entry's entity type, action, and changed fields via the pure auditimpact
-	// package, so historical entries explain themselves too.
-	var recalcLine ui.Node = Fragment()
-	fieldNames := make([]string, 0, len(e.Details))
-	for _, d := range e.Details {
-		fieldNames = append(fieldNames, d.Field)
-	}
-	if imp := auditimpact.Recalculated(e.EntityType, e.Action, fieldNames); len(imp) > 0 {
-		recalcLine = Div(css.Class("act-recalc"), Attr("data-testid", "act-recalc"),
-			uistate.T("activity.recalc", strings.Join(imp, " · ")))
-	}
-
-	// What, if anything, could take this back: a change of this visit by itself, an older one only
-	// with a snapshot from before it. Entries of this kind keep text and no values.
-	var undoLine ui.Node = Fragment()
-	switch {
-	case props.Row.Undone:
-		undoLine = Div(css.Class("act-undo", tw.TextFaint), Attr("data-testid", "act-undone-"+e.ID),
-			uistate.T("activity.wasUndone"))
-	case props.Row.CanUndo:
-	case props.Row.Snapshot.Possible():
-		undoLine = Div(css.Class("act-undo", tw.TextFaint), Attr("data-testid", "act-undo-"+e.ID),
-			uistate.T("activity.undoCheckpoint",
-				uistate.LoadPrefs().FormatDate(props.Row.Snapshot.CheckpointAt.In(e.At.Location())), props.Row.Snapshot.AlsoReverses))
-	case len(e.Details) > 0:
-		undoLine = Div(css.Class("act-undo", tw.TextFaint), Attr("data-testid", "act-undo-"+e.ID),
-			uistate.T("activity.undoNone"))
+	var detail ui.Node = Fragment()
+	if len(change.Fields) > 0 {
+		field := change.Fields[0]
+		more := change.FieldCount - 1
+		detail = Div(css.Class("act-diff"),
+			Div(css.Class("act-diff-line"),
+				Span(css.Class("act-diff-field"), activityFieldName(field.Key)),
+				If(change.Action != activity.Added, Span(css.Class("act-diff-before"), activityValue(field.Key, field.Before))),
+				If(change.Action == activity.Changed, Span(css.Class("act-diff-arrow"), Attr("aria-hidden", "true"), "→")),
+				If(change.Action != activity.Removed, Span(css.Class("act-diff-after"), activityValue(field.Key, field.Now))),
+			),
+			If(more > 0, Div(css.Class("act-diff-line", tw.TextFaint), uistate.T("activity.moreChanges", more))),
+		)
 	}
 
 	actorCls := css.Class("row-meta", tw.TextFaint)
-	if causeCls != "" {
-		actorCls = css.Class(causeCls)
+	if change.Source != activity.ByHand && change.Source != activity.ByItself {
+		actorCls = css.Class("act-cause")
+	}
+	button := ""
+	switch {
+	case change.State == activity.Possible, props.TextOnly:
+		button = uistate.T("activity.undoBtn")
+	case change.State == activity.Undone:
+		button = uistate.T("activity.backBtn")
+	}
+	whyNot := activityWhyNot(props)
+	name := change.Name
+	if change.Records > 1 {
+		name += " " + uistate.T("activity.andMore", change.Records-1)
 	}
 
-	return Div(ClassStr(rowCls), Attr("data-testid", "activity-entry-"+e.ID),
+	return Div(ClassStr(rowCls), Attr("data-testid", "activity-entry-"+change.ID),
 		Div(css.Class("row-main"),
 			Div(css.Class("row-desc"),
-				Span(css.Class(tw.FontMedium), actionLabel),
-				If(e.EntityType != "", Span(css.Class("row-meta", tw.TextFaint), " · "+e.EntityType)),
+				Span(css.Class(tw.FontMedium), uistate.T("activity.label."+string(change.Action))),
+				Span(css.Class("row-meta", tw.TextFaint), " · "+uistate.T("activity.kind."+string(change.Kind))),
 			),
-			Span(css.Class("row-meta"), e.Summary),
-			If(len(detailNodes) > 0, Div(css.Class("act-diff"), detailNodes)),
-			undoLine,
-			recalcLine,
+			Span(css.Class("row-meta"), name),
+			detail,
+			If(whyNot != "", Div(css.Class("act-undo", tw.TextFaint), Attr("data-testid", "act-undo-"+change.ID), whyNot)),
 		),
 		Div(css.Class("row-aside"),
-			Span(actorCls, Attr("data-testid", "act-actor"), activityWho(props.Row)),
-			If(!e.At.IsZero(), Span(css.Class("row-meta", tw.TextFaint), e.At.Format("3:04 PM"))),
-			If(props.Row.CanUndo,
+			Span(actorCls, Attr("data-testid", "act-actor"), activityWho(change)),
+			If(!change.At.IsZero(), Span(css.Class("row-meta", tw.TextFaint), change.At.Format("3:04 PM"))),
+			If(button != "",
 				Button(
 					css.Class("btn btn-xs"),
 					Type("button"),
-					Attr("data-testid", "activity-undo-"+e.ID),
-					Attr("aria-label", undoBtnLabel),
-					OnClick(doUndo),
-					undoBtnLabel,
+					Attr("data-testid", "activity-undo-"+change.ID),
+					Attr("aria-label", button),
+					OnClick(reverse),
+					button,
 				),
 			),
 		),
 	)
 }
 
-// activityFilterAtomID is the state atom key for the entity-type filter on the
-// Activity screen. The empty string means "all entity types".
+// activityFilterAtomID is the state atom key for the filter by kind of record. The empty string
+// means all of them.
 const activityFilterAtomID = "activity:entityFilter"
 
-// activityEntityOptions returns the SelectInput options for the entity-type
-// filter. The first entry is always "All" (empty value = no filter).
-//
-// i18n keys (add to en.go when registering the route):
-//
-//	activity.filterAll          "All changes"
-//	activity.filterTransaction  "Transactions"
-//	activity.filterAccount      "Accounts"
-//	activity.filterBudget       "Budgets"
-//	activity.filterGoal         "Goals"
-//	activity.filterTask         "Tasks"
-//	activity.filterCategory     "Categories"
-//	activity.filterMember       "Members"
-func activityEntityOptions() []uiw.SelectOption {
-	label := func(key, fallback string) string {
-		if v := uistate.T(key); v != key {
-			return v
-		}
-		return fallback
+func activityKindOptions() []uiw.SelectOption {
+	groups := []struct {
+		group activity.Group
+		label string
+	}{
+		{activity.Everything, "activity.filterAll"}, {activity.Transactions, "activity.filterTransaction"},
+		{activity.Accounts, "activity.filterAccount"}, {activity.Bills, "activity.filterBill"},
+		{activity.Budgets, "activity.filterBudget"}, {activity.Goals, "activity.filterGoal"},
+		{activity.ToDos, "activity.filterTask"}, {activity.Categories, "activity.filterCategory"},
+		{activity.Files, "activity.filterFile"}, {activity.Household, "activity.filterHousehold"},
+		{activity.AnythingElse, "activity.filterOther"},
 	}
-	return []uiw.SelectOption{
-		{Value: "", Label: label("activity.filterAll", "All changes")},
-		{Value: "transaction", Label: label("activity.filterTransaction", "Transactions")},
-		{Value: "account", Label: label("activity.filterAccount", "Accounts")},
-		{Value: "budget", Label: label("activity.filterBudget", "Budgets")},
-		{Value: "goal", Label: label("activity.filterGoal", "Goals")},
-		{Value: "task", Label: label("activity.filterTask", "Tasks")},
-		{Value: "category", Label: label("activity.filterCategory", "Categories")},
-		{Value: "member", Label: label("activity.filterMember", "Members")},
+	options := make([]uiw.SelectOption, len(groups))
+	for i, g := range groups {
+		options[i] = uiw.SelectOption{Value: string(g.group), Label: uistate.T(g.label)}
 	}
+	return options
 }
 
 // Activity is the Activity screen: the history of changes, with a filter by kind of record.
 func Activity() ui.Node {
-	app := appstate.Default
-	if app == nil {
+	if appstate.Default == nil {
 		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), uistate.T("common.notReady"))})
 	}
-	_ = uistate.UseDataRevision().Get() // re-render on undo/redo, import, wipe
+	_ = uistate.UseDataRevision().Get() // re-render on every change, undo, import and wipe
 
-	// Entity-type filter state — persists while the screen is mounted.
 	filterAtom := state.UseAtom(activityFilterAtomID, "")
-	selectedFilter := filterAtom.Get()
+	selected := filterAtom.Get()
+	pr := uistate.UsePrefs().Get()
 
-	entries, err := app.AuditTrail()
+	host, err := uistate.Kernel()
+	var page activity.Page
+	if err == nil {
+		page, err = host.Activity.Page(context.Background(), activity.View{Group: activity.Group(selected)})
+	}
+	if errors.Is(err, kernel.ErrBusy) {
+		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), Attr("role", "status"), uistate.T("kernel.busy"))})
+	}
 	if err != nil {
 		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), Attr("role", "alert"), uistate.T("activity.unreadable"))})
 	}
-	undoID := auditview.NewestUndoID()
-	prepared := activityview.Build(activityview.Input{
-		Entries:     entries,
-		Filter:      selectedFilter,
-		Limit:       activityFeedMax,
-		UndoID:      undoID,
-		Checkpoints: uistate.Checkpoints(),
-		MemberID:    uistate.ActiveIdentityID(),
-		Members:     len(app.Members()),
-		Zone:        app.ClockNow().Location(),
-	})
-
-	emptyMsg := uistate.T("activity.empty")
-	if selectedFilter != "" && prepared.Hero.Count > 0 {
-		emptyMsg = uistate.T("activity.noneMatch")
-	}
-	filterLabel := uistate.T("activity.filterLabel")
-	if filterLabel == "activity.filterLabel" {
-		filterLabel = "Filter by type"
+	shown := 0
+	for _, day := range page.Days {
+		shown += len(day.Changes)
 	}
 
 	filterControl := Div(css.Class("act-filter"), uiw.SelectInput(uiw.SelectInputProps{
-		Options:   activityEntityOptions(),
-		Selected:  selectedFilter,
+		Options:   activityKindOptions(),
+		Selected:  selected,
 		OnChange:  func(v string) { filterAtom.Set(v) },
-		AriaLabel: filterLabel,
+		AriaLabel: uistate.T("activity.filterLabel"),
 		TestID:    "activity-entity-filter",
 	}))
 
-	// ── Hero: the record's size, who changed what, and the latest change. ──────
-	pr := uistate.UsePrefs().Get()
+	// ── Hero: the record's size, who changed what today, and the latest change. ─
 	chips := []ui.Node{
-		rptChip(uistate.T("activity.chipShown"), fmt.Sprintf("%d", len(prepared.Rows)), ""),
+		rptChip(uistate.T("activity.chipShown"), strconv.Itoa(shown), ""),
+		rptChip(uistate.T("activity.chipYou"), strconv.Itoa(page.Opening.Mine), ""),
+		rptChip(uistate.T("activity.chipOthers"), strconv.Itoa(page.Opening.Count-page.Opening.Mine), ""),
 	}
-	if prepared.Hero.OtherCount > 0 {
-		chips = append(chips,
-			rptChip(uistate.T("activity.chipYou"), fmt.Sprintf("%d", prepared.Hero.YouCount), ""),
-			rptChip(uistate.T("activity.chipOthers"), fmt.Sprintf("%d", prepared.Hero.OtherCount), ""))
-	}
-	if undoID != "" {
-		chips = append(chips, rptChip(uistate.T("activity.chipUndo"), uistate.T("activity.chipUndoYes"), rptToneCls("pos")))
-	}
-
 	takeaway := uistate.T("act.takeEmpty")
-	if prepared.Hero.HasLatest {
-		latest := prepared.Hero.Latest.Entry
-		who := activityWho(prepared.Hero.Latest)
-		when := ""
-		if !latest.At.IsZero() {
-			when = who + ", " + pr.FormatDate(latest.At)
-		} else {
-			when = who
+	if shown > 0 {
+		latest := page.Days[0].Changes[0]
+		when := activityWho(latest)
+		if !latest.Day.IsZero() {
+			when += ", " + pr.FormatDate(latest.Day)
 		}
-		takeaway = uistate.T("act.takeLast", actTruncate(latest.Summary, 90), when)
+		takeaway = uistate.T("act.takeLast", activityTitle(latest), when)
 	}
-
 	heroBody := Div(css.Class("rpt-hero"), Attr("id", "sec-record-hero"),
 		P(css.Class("rpt-hero-eyebrow", tw.TextDim), uistate.T("activity.eyebrowTail")),
 		Div(css.Class("rpt-hero-main"),
 			Div(
 				Div(css.Class("rpt-hero-label", tw.TextDim), uistate.T("activity.heroLabel")),
-				Div(ClassStr("rpt-hero-value "+tw.Fold(tw.FontDisplay)), fmt.Sprintf("%d", prepared.Hero.Count)),
+				Div(ClassStr("rpt-hero-value "+tw.Fold(tw.FontDisplay)), strconv.Itoa(page.Matching)),
 			),
 		),
 		Div(css.Class("debt-chips"), chips),
@@ -340,83 +393,37 @@ func Activity() ui.Node {
 	)
 	heroTile := rptTile("record-hero", "1 / span 4", rptSection("", uistate.T("activity.heroTitle"), nil, heroBody))
 
-	// ── Timeline: entries grouped under serif day dividers. ────────────────────
-	var timeline ui.Node
-	if len(prepared.Rows) == 0 {
-		timeline = P(css.Class("empty"), emptyMsg)
-	} else {
-		dayProps := make([]activityDayProps, 0, len(prepared.Days))
-		for _, dayGroup := range prepared.Days {
-			day := uistate.T("activity.dayUndated")
-			if len(dayGroup.Rows) > 0 && !dayGroup.Rows[0].Entry.At.IsZero() {
-				day = pr.FormatDate(dayGroup.Rows[0].Entry.At)
-			}
-			dayProps = append(dayProps, activityDayProps{Group: dayGroup, Label: day})
-		}
-		timeline = hhRowsList(MapKeyed(dayProps,
-			func(day activityDayProps) any {
-				if day.Group.Key == "" {
-					return "undated"
-				}
-				return day.Group.Key
-			},
-			func(day activityDayProps) ui.Node { return ui.CreateElement(activityDay, day) },
-		))
-		if prepared.More > 0 {
-			older := uistate.T("activity.older", prepared.More)
-			if prepared.More == 1 {
-				older = uistate.T("activity.olderOne")
-			}
-			timeline = Fragment(timeline, P(css.Class("row-meta", tw.TextFaint), Attr("data-testid", "activity-older"), older))
-		}
-	}
-
+	// ── Timeline: changes grouped under serif day dividers. ────────────────────
 	return Div(css.Class("bento bento-record"),
 		heroTile,
 		rptTile("record-timeline", "1 / span 4",
-			rptSection("sec-record-timeline", uistate.T("activity.timelineTitle"), filterControl, timeline)),
+			rptSection("sec-record-timeline", uistate.T("activity.timelineTitle"), filterControl, activityTimeline(page, shown, selected != "", pr.FormatDate))),
 	)
 }
 
-// ─── prepared feed ───────────────────────────────────────────────────────────
-
-const activityFeedMax = 50 // maximum rows shown on the timeline
-
-// ─── small helpers (prefixed act* to avoid clashing with other screens) ───────
-
-func actCapitalize(s string) string {
-	if s == "" {
-		return ""
-	}
-	if s[0] >= 'a' && s[0] <= 'z' {
-		return string(s[0]-32) + s[1:]
-	}
-	return s
-}
-
-func actTruncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return s[:max] + "…"
-}
-
-// actFieldLabel humanizes a JSON field key for the diff lines: camelCase splits
-// into words, a trailing "Id" drops (the value is already resolved to a name),
-// and the result lowercases ("categoryId" → "category", "renameDesc" →
-// "rename desc").
-func actFieldLabel(key string) string {
-	if key == "" {
-		return key
-	}
-	var b []rune
-	for i, r := range key {
-		if i > 0 && r >= 'A' && r <= 'Z' {
-			b = append(b, ' ')
+func activityTimeline(page activity.Page, shown int, filtered bool, date func(time.Time) string) ui.Node {
+	if shown == 0 {
+		empty := "activity.empty"
+		if filtered {
+			empty = "activity.noneMatch"
 		}
-		b = append(b, r)
+		return P(css.Class("empty"), uistate.T(empty))
 	}
-	out := strings.ToLower(string(b))
-	out = strings.TrimSuffix(out, " id")
-	return out
+	newest := auditview.NewestUndoID()
+	days := make([]activityDayProps, len(page.Days))
+	for i, day := range page.Days {
+		days[i] = activityDayProps{Day: day, Label: uistate.T("activity.dayUndated"), Newest: newest}
+		if !day.Day.IsZero() {
+			days[i].Label = date(day.Day)
+		}
+	}
+	timeline := hhRowsList(MapKeyed(days,
+		func(day activityDayProps) any { return day.Day.Day.Format(time.DateOnly) },
+		func(day activityDayProps) ui.Node { return ui.CreateElement(activityDay, day) },
+	))
+	if older := page.Matching - shown; older > 0 {
+		return Fragment(timeline, P(css.Class("row-meta", tw.TextFaint), Attr("data-testid", "activity-older"),
+			uistate.TN("activity.olderOne", "activity.older", older)))
+	}
+	return timeline
 }

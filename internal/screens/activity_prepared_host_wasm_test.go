@@ -13,6 +13,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/auditview"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -63,9 +67,15 @@ func activityHostRows(f *render.Fixture) []string {
 func TestActivityHostUndoStandsOnTheChangeItTakesBack(t *testing.T) {
 	app := activityHostApp(t)
 	day := time.Date(2026, time.October, 21, 0, 0, 0, 0, time.UTC)
+	if err := app.PutAccount(domain.Account{ID: "cash", Name: "Cash", Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", OwnerID: domain.GroupOwnerID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutTransaction(domain.Transaction{ID: "new", AccountID: "cash", Date: day, Payee: "Shop", Amount: money.New(-6000, "USD")}); err != nil {
+		t.Fatal(err)
+	}
 	setActivityHostHistory(t, app, []auditlog.Entry{
 		{ID: "txn-old", At: day.Add(-24 * time.Hour), Actor: "user", Action: "added", EntityType: "transaction", Summary: "Older transaction"},
-		{ID: "txn-new", At: day.Add(12 * time.Hour), Actor: "user", Action: "updated", EntityType: "transaction", Summary: "Newest transaction",
+		{ID: "txn-new", At: day.Add(12 * time.Hour), Actor: "user", Action: "updated", EntityType: "transaction", EntityID: "new", Summary: "Newest transaction",
 			Details: []auditlog.FieldChange{{Field: "amount", Before: `{"Amount":-4000,"Currency":"USD"}`, After: `{"Amount":-6000,"Currency":"USD"}`}}},
 		{ID: "acct-newest", At: day.Add(14 * time.Hour), Actor: "system", Action: "updated", EntityType: "account", Summary: "Newest account"},
 	})
@@ -113,6 +123,74 @@ func TestActivityHostUndoStandsOnTheChangeItTakesBack(t *testing.T) {
 		if activityHostNode(f, "button", "activity-undo-"+id) != nil {
 			t.Errorf("%s offers to undo a change that is not shown", id)
 		}
+	}
+}
+
+// A command of the kernel can be undone from its row whenever it was made, and put back again from
+// there. The transaction's own history shows all of it.
+func TestActivityHostUndoesACommand(t *testing.T) {
+	app := activityHostApp(t)
+	host, err := uistate.Kernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(name string, plan func(*kernel.Tx) error) string {
+		t.Helper()
+		receipt, err := host.Kernel.Do(t.Context(), kernel.Command{Name: name, Needs: kernel.EditRecords, Plan: plan})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receipt.EntryID
+	}
+	purchase := domain.Transaction{ID: "buy", AccountID: "cash", Date: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Payee: "Shop", Amount: money.New(-1250, "USD")}
+	do("test.account", func(tx *kernel.Tx) error {
+		return kernel.Create(tx, kernel.Accounts, domain.Account{ID: "cash", Name: "Cash", Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", OwnerID: domain.GroupOwnerID})
+	})
+	added := do("test.buy", func(tx *kernel.Tx) error { return kernel.Create(tx, kernel.Transactions, purchase) })
+	edited := do("test.edit", func(tx *kernel.Tx) error {
+		purchase.Amount, purchase.Payee = money.New(-1300, "USD"), "Corner shop"
+		return kernel.Put(tx, kernel.Transactions, purchase)
+	})
+
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(ui.CreateElement(Activity))
+	f.Stabilize()
+	press := func(id string) {
+		t.Helper()
+		button := activityHostNode(f, "button", "activity-undo-"+id)
+		if button == nil {
+			t.Fatalf("%s has no button: %s", id, f.Text())
+		}
+		button.Click()
+		f.Stabilize()
+	}
+	amount := func() int64 {
+		transaction, ok := app.TransactionByID("buy")
+		if !ok {
+			return 0
+		}
+		return transaction.Amount.Amount
+	}
+	press(edited)
+	if got := amount(); got != -1250 {
+		t.Fatalf("after the undo the amount is %d", got)
+	}
+	f.Render(ui.CreateElement(Activity))
+	press(edited)
+	if got := amount(); got != -1300 {
+		t.Fatalf("after putting it back the amount is %d", got)
+	}
+	if activityHostNode(f, "button", "activity-undo-"+added) == nil {
+		t.Error("only the newest change can be undone")
+	}
+
+	history := render.New(t)
+	defer history.Cleanup()
+	history.Render(TxnHistoryPanel(TxnHistoryPanelProps{TxnID: "buy"}))
+	history.Stabilize()
+	if text := history.Text(); !strings.Contains(text, "amount: ($12.50) → ($13.00)") || !strings.Contains(text, "payee: Shop → Corner shop") {
+		t.Errorf("the transaction's history leaves something out: %s", text)
 	}
 }
 

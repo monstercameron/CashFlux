@@ -205,11 +205,11 @@ func (h *household) state(e entry) (State, *Undoing) {
 	if isReversal(e) {
 		return Reversal, nil
 	}
-	if e.Command == "" && len(e.Changes) == 0 {
-		return EarlierVersion, nil
-	}
 	// What was put back stands under the entry that did so.
 	standing, undone := h.trail.Standing(e.ID)
+	if !undone && e.Command == "" && len(e.Changes) == 0 {
+		return EarlierVersion, nil
+	}
 	obstacle := kernel.ObstacleOf(standing, h.now)
 	if undone {
 		undoing := &Undoing{By: h.by(standing), At: h.local(standing.At), Day: h.day(standing.At)}

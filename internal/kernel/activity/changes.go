@@ -37,8 +37,13 @@ func (h *household) full(e entry) (Change, []Field, int, error) {
 	out.Records = max(out.Records, records)
 	origin := h.origin(e)
 	out.Name = h.title(origin)
-	if isReversal(e) || len(e.Changes) == 0 {
+	if isReversal(e) {
 		return out, nil, 0, nil
+	}
+	if len(e.Changes) == 0 {
+		fields, others, err := h.earlierFields(e)
+		out.FieldCount = len(fields)
+		return out, fields, others, err
 	}
 	fields, others, err := h.fields(e, about(e))
 	out.FieldCount = len(fields)
