@@ -285,6 +285,55 @@ func TestReverseBringsBackWhatOneEntryRemoved(t *testing.T) {
 	}
 }
 
+// Money that waits for its transfer never comes back without the account it is in.
+func TestAWaitingTransferComesBackWithItsAccounts(t *testing.T) {
+	seed := func(t *testing.T) *kerneltest.Fixture {
+		f := kerneltest.New(t)
+		account := domain.Account{ID: "from", Name: "From", Currency: "USD", OpeningBalance: money.New(0, "USD")}
+		to := account
+		to.ID, to.Name = "to", "To"
+		kerneltest.Seed(t, f, kernel.Accounts, account, to)
+		arrives := money.New(500, "USD")
+		kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "e", FromID: "from", DestinationID: "to", Amount: arrives, Currency: "USD", Arrives: &arrives})
+		return f
+	}
+	delete := func(earmark bool, account string) kernel.Command {
+		return kernel.Command{Name: "test.remove", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			var errEarmark, errAccount error
+			if earmark {
+				_, errEarmark = kernel.Delete(tx, kernel.Earmarks, "e")
+			}
+			if account != "" {
+				_, errAccount = kernel.Delete(tx, kernel.Accounts, account)
+			}
+			return errors.Join(errEarmark, errAccount)
+		}}
+	}
+	for _, account := range []string{"from", "to"} {
+		t.Run(account, func(t *testing.T) {
+			f := seed(t)
+			before := f.Store.Dump()
+			do(t, f, delete(true, ""))
+			gone := do(t, f, delete(false, account))
+			closed := entries(t, f)[1]
+			if plan := reversal(t, f, closed.ID); !slices.Equal(ids(plan.Entries), []string{gone.EntryID, closed.ID}) {
+				t.Fatalf("undoing the removal of the transfer takes back %v", ids(plan.Entries))
+			}
+			if _, err := f.Reverse(t.Context(), closed.ID, yes); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(before, f.Store.Dump()) {
+				t.Errorf("both removals taken back leave %v", f.Store.Dump())
+			}
+			f = seed(t)
+			before = f.Store.Dump()
+			if _, err := f.Undo(t.Context(), do(t, f, delete(true, account))); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
+				t.Errorf("one removal taken back: %v, left %v", err, f.Store.Dump())
+			}
+		})
+	}
+}
+
 func TestObstacles(t *testing.T) {
 	account := domain.Account{ID: "x", Name: "X", Currency: "USD", OpeningBalance: money.New(5, "USD")}
 	for _, tt := range []struct {

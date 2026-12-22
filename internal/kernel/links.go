@@ -105,7 +105,7 @@ var links = []link{
 			append(each(v.Spent, func(s domain.GoalSpending) []string { return []string{s.TransactionID} }),
 				each(v.Moves, func(m domain.GoalMove) []string { return []string{m.TransactionID} })...)...)
 	}),
-	linked(Earmarks, Accounts, func(v domain.Earmark) []string { return []string{v.DestinationID} }),
+	linked(Earmarks, Accounts, func(v domain.Earmark) []string { return []string{v.DestinationID, v.FromID} }),
 	linked(SweepRules, Accounts, func(v domain.SweepRule) []string { return []string{v.SourceAccountID, v.DestAccountID} }),
 	linked(DebtPayments, Accounts, func(v domain.DebtPaymentLink) []string { return []string{v.DebtAccountID} }),
 	linked(DebtPayments, Transactions, func(v domain.DebtPaymentLink) []string { return v.TransactionIDs }),

@@ -46,7 +46,7 @@ var recorded = map[string]parts{
 	"subignores":         {name: "subName", kept: "id ignoredOn"},
 	"budgets":            {name: "name", kept: "id scope ownerId categoryId period limit trackingOnly rollover rolloverStart limitHistory effectiveFrom methodology custom varName recurringCover coveredAt categoryIds trackedTags notes periodBoosts periodTopups periodNotes targetKind targetAmount targetDate linkedGoalId direction rolloverCapPeriods targetSnoozedUntil"},
 	"goals":              {name: "name", kept: "id scope ownerId targetAmount currentAmount targetDate accountId createdAt kind doneAt habitCadence habitTarget checkIns archived priority fundingOrder isSinkingFund categoryId custom varName contributions contributionHistory monthlyContribution expectedReturnBips accountIds budgetIds allocations spent moves finishedOn idea reviewCadence lastReviewedAt goalImageArtifactId pausedUntil pauses pledges essentialBasisMinor notes"},
-	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount currency createdAt"},
+	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount currency createdAt fromId arrives"},
 	"allocprofiles":      {name: "name", kept: "id returns stability liquidity debtReduction goalProgress"},
 	"plans":              {name: "name", kept: "id horizonMonths startBalance items annualReturnPct"},
 	"events":             {name: "name", kept: "id start end note icon createdAt"},
@@ -87,7 +87,8 @@ var recordedValues = map[string]parts{
 
 	"cashflux:occurrences:paid":      allKept,
 	"cashflux:keep":                  allKept,
-	"cashflux:allocate:config":       allKept,
+	"cashflux:allocate:":             allKept, // how money is split, and the places left out
+	"cashflux:standing-instructions": allKept, // the accounts no page may take money from
 	"cashflux:invest:pools":          allKept,
 	"cashflux:saved-scopes":          allKept,
 	"cashflux:taxes":                 allKept,

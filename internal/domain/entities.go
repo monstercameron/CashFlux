@@ -1637,6 +1637,14 @@ type Earmark struct {
 	Currency        string      `json:"currency"`
 	CreatedAt       time.Time   `json:"createdAt"`
 	Note            string      `json:"note,omitempty"`
+
+	// FromID is the account that holds the money until somebody transfers it. Amount is in its
+	// currency then. It is empty for entries of older versions, which did not know where the money
+	// is; their Amount is in the household's currency.
+	FromID string `json:"fromId,omitempty"`
+	// Arrives is Amount in the currency of the destination, at the rate of the day it was shared
+	// out. Nil for entries of older versions.
+	Arrives *money.Money `json:"arrives,omitempty"`
 }
 
 // WidgetBinding declares where a custom widget gets its data, kept as plain,
