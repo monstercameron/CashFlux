@@ -41,18 +41,14 @@ func (b board) parts() []part {
 	}
 }
 
-// entries are the rows of the kernel. Urgent alerts always stand on their own, because each needs
-// something done.
+// entries are the rows of the kernel, which puts several of a kind in one unless they are urgent.
 func entries(severity notifications.Severity, in notifications.Page) []entry {
-	var out []entry
-	for _, e := range in.Entries {
-		if len(e.Alerts) > 1 && severity != notifications.Critical {
-			// A rule may have several alerts in both of the other groups.
-			out = append(out, entry{id: string(severity) + "." + e.RuleID, alerts: e.Alerts})
-			continue
-		}
-		for _, alert := range e.Alerts {
-			out = append(out, one(alert))
+	out := make([]entry, len(in.Entries))
+	for i, e := range in.Entries {
+		out[i] = one(e.Alerts[0])
+		if len(e.Alerts) > 1 {
+			// A rule may have several alerts in more than one group.
+			out[i] = entry{id: string(severity) + "." + e.RuleID, alerts: e.Alerts}
 		}
 	}
 	return out
@@ -66,12 +62,18 @@ func (e entry) ids() []string {
 	return out
 }
 
+func (p part) ids() []string {
+	var out []string
+	for _, e := range p.entries {
+		out = append(out, e.ids()...)
+	}
+	return out
+}
+
 func (b board) ids() []string {
 	var out []string
 	for _, p := range b.parts() {
-		for _, e := range p.entries {
-			out = append(out, e.ids()...)
-		}
+		out = append(out, p.ids()...)
 	}
 	return out
 }
@@ -102,21 +104,29 @@ func (b board) memberName(id string) string {
 	return ""
 }
 
-// alerts is the list of what is going on now.
+// alerts is the list of what is going on now, or a line that there is nothing.
 func (p *page) alerts(ctx context.Context) h.Node {
-	return design.Load(ctx, design.LoadOpts[board]{
-		Data: p.data, Lines: 6,
-		Empty: func(b board) bool { return len(b.ids()) == 0 },
-		EmptyView: &widgets.EmptyOpts{
-			Title: kit.Msg("web.notifications.empty.title"), Text: kit.Msg("web.notifications.empty.text"), HeadingLevel: 2,
-		},
-		View: func(ctx context.Context, now rx.Getter[board]) h.Node {
+	return design.Load(ctx, design.LoadOpts[board]{Data: p.data, Lines: 6, View: func(_ context.Context, now rx.Getter[board]) h.Node {
+		return h.IfElse(func(t *rx.Track) bool { return len(now(t).ids()) > 0 }, func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{
 				Label:  kit.Msg("web.notifications.title"),
 				Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, now(t)) },
 			})
-		},
-	})
+		}, func(context.Context) h.Node {
+			who := func(t *rx.Track) string { return now(t).memberName(p.rc.Query(t, design.MemberKey)) }
+			return h.Key(who, nobody)
+		})
+	}})
+}
+
+// nobody is shown when there are no alerts, or none for the member with this name.
+func nobody(ctx context.Context, name string) h.Node {
+	o := widgets.EmptyOpts{Title: kit.Msg("web.notifications.empty.title"), Text: kit.Msg("web.notifications.empty.text"), HeadingLevel: 2}
+	if name != "" {
+		o.Title, o.Text = kit.Lit(i18n.T(ctx, "web.notifications.empty.member", i18n.Str("name", name))), kit.Text{}
+		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.notifications.empty.everyone"), Variant: kit.Secondary, Href: "/notifications"}}
+	}
+	return widgets.EmptyState(ctx, o)
 }
 
 func (p *page) groups(ctx context.Context, b board) []design.Group {
@@ -128,6 +138,9 @@ func (p *page) groups(ctx context.Context, b board) []design.Group {
 		group := design.Group{ID: string(part.severity), Title: i18n.T(ctx, levelText(part.severity)), Count: part.alerts}
 		for _, e := range part.entries {
 			group.Rows = append(group.Rows, p.row(ctx, b, e))
+		}
+		if part.severity == notifications.Info && part.alerts > 1 {
+			group.Action = &widgets.Action{ID: "all", Label: kit.Msg("web.notifications.all"), Variant: kit.Ghost, OnClick: func() { p.dismiss(part.ids(), nothing) }}
 		}
 		out = append(out, group)
 	}
@@ -142,10 +155,10 @@ func (p *page) row(ctx context.Context, b board, e entry) design.Row {
 		out.Actions = []widgets.Action{{ID: "show", Label: kit.Msg("web.notifications.do.show"), Variant: kit.Secondary, Href: out.Href}}
 		return out
 	}
-	if name := b.memberName(first.MemberID); name != "" {
+	if name := b.memberName(first.MemberID); name != "" && len(b.urgent.Members) > 1 {
 		out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.notifications.fact.for", i18n.Str("name", name))}}
 	}
-	if settle, ok := button(first); ok {
+	if settle, ok := p.button(first); ok {
 		out.Actions = []widgets.Action{settle}
 	}
 	return out

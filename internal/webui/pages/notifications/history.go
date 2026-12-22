@@ -85,11 +85,11 @@ func past(ctx context.Context, found rx.Getter[notifications.History]) h.Node {
 		group := design.Group{ID: viewHistory, Title: i18n.T(ctx, "web.notifications.past"), Count: len(alerts)}
 		if shown := limit.Get(t); len(alerts) > shown {
 			alerts = alerts[:shown]
-			group.More = &widgets.Action{ID: "more", Label: kit.Msg("web.notifications.more"), OnClick: func() { limit.Set(shown + atOnce) }}
+			group.More = &widgets.Action{ID: "more", Label: kit.Msg("web.notifications.more"), Variant: kit.Ghost, OnClick: func() { limit.Set(shown + atOnce) }}
 		}
 		for _, alert := range alerts {
 			group.Rows = append(group.Rows, design.Row{ID: alert.ID, Title: say(ctx, alert.Title), Facts: []design.Fact{
-				{Text: dayOf(ctx, alert.RaisedAt)},
+				{Text: i18n.T(ctx, "web.notifications.fact.noticed", i18n.Str("day", dayOf(ctx, alert.RaisedAt)))},
 				{Text: i18n.T(ctx, levelText(alert.Severity)), Tone: tones[alert.Severity]},
 			}})
 		}

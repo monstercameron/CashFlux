@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -96,13 +97,13 @@ func because(ctx context.Context, a notifications.Alert) h.Node {
 			why = append(why, say(ctx, text))
 		}
 	}
-	var items []widgets.Description
-	if len(why) > 0 {
-		items = append(items, widgets.Description{Term: kit.Msg("web.notifications.why"), Value: kit.Lit(strings.Join(why, " "))})
+	noticed := h.P(h.T(i18n.T(ctx, "web.notifications.fact.noticed", i18n.Str("day", dayOf(ctx, a.RaisedAt)))))
+	if len(why) == 0 {
+		return noticed
 	}
-	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: append(items, widgets.Description{
-		Term: kit.Msg("web.notifications.noticed"), Value: kit.Lit(dayOf(ctx, a.RaisedAt)),
-	})})
+	return h.Fragment(widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: []widgets.Description{
+		{Term: kit.Msg("web.notifications.why"), Value: kit.Lit(strings.Join(why, " "))},
+	}}), noticed)
 }
 
 // dayOf writes the day of a moment, on the clock of the household. Days are midnights in UTC.
@@ -115,7 +116,7 @@ func dayOf(ctx context.Context, at time.Time) string {
 func (p *page) buttons(ctx context.Context, a notifications.Alert, close func()) h.Node {
 	ids := []string{a.ID}
 	var items []func(context.Context) h.Node
-	if settle, ok := button(a); ok {
+	if settle, ok := p.button(a); ok {
 		items = append(items, func(ctx context.Context) h.Node {
 			return kit.Button(ctx, kit.ButtonOpts{Label: settle.Label, Href: settle.Href})
 		})

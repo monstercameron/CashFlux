@@ -28,7 +28,7 @@ func (p *page) goingWell(context.Context) h.Node {
 			wins, group := won(t), design.Group{ID: "wins", Title: i18n.T(ctx, "web.notifications.wins")}
 			if len(wins) > firstWins && !all.Get(t) {
 				wins = wins[:firstWins]
-				group.More = &widgets.Action{ID: "all", Label: kit.Msg("web.notifications.wins.all"), OnClick: func() { all.Set(true) }}
+				group.More = &widgets.Action{ID: "all", Label: kit.Msg("web.notifications.wins.all"), Variant: kit.Ghost, OnClick: func() { all.Set(true) }}
 			}
 			for _, win := range wins {
 				group.Rows = append(group.Rows, winRow(ctx, win))

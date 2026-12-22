@@ -24,7 +24,7 @@ func household(t *testing.T) (*webuitest.App, notifications.API) {
 	t.Helper()
 	app := webuitest.New(t)
 	today := app.Today()
-	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ana", Name: "Ana"})
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ana", Name: "Ana"}, domain.Member{ID: "ben", Name: "Ben"})
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
 		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(5000), BalanceAsOf: today},
 		domain.Account{ID: "savings", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(2000000), BalanceAsOf: today})
@@ -73,6 +73,20 @@ func TestAnswerAndButtons(t *testing.T) {
 	if s.Title() != "Notifications" {
 		t.Errorf("title %q", s.Title())
 	}
+}
+
+func TestOneMember(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications?member=ben")
+	s.WaitFor("what is for everyone", has(s, "Rent is due soon"))
+	if strings.Contains(s.Text(), "Call the bank") {
+		t.Error("Ben sees what is for Ana")
+	}
+	pageMenu(s)
+	s.Press("menuitem", "Dismiss all")
+	s.WaitFor("nothing for Ben", has(s, "No alerts for Ben"))
+	s.Press("link", "Show everyone")
+	s.WaitFor("what is for Ana", has(s, "Call the bank"))
 }
 
 func TestVisitEmptiesTheBell(t *testing.T) {
@@ -185,6 +199,10 @@ func TestViewersSortThroughThemToo(t *testing.T) {
 	app, api := household(t)
 	app.Identity.Become(domain.RoleViewer)
 	s := open(t, app, api, "/notifications")
+	s.WaitFor("the way to the bill", func() bool { return len(s.QueryAll(`a[href="/recurring?open=recurring%3Arent"]`)) == 1 })
+	if strings.Contains(s.Text(), "Record payment") || strings.Contains(s.Text(), "Move money") {
+		t.Error("a viewer is offered what only others may do")
+	}
 	s.Press("button", "More for Rent is due soon")
 	s.Press("menuitem", "Dismiss")
 	s.WaitFor("the message", has(s, "Alert dismissed"))

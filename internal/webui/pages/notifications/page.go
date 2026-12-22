@@ -28,9 +28,10 @@ const (
 )
 
 type page struct {
-	area notifications.API
-	rc   *router.Context
-	do   *design.Command
+	area   notifications.API
+	kernel *kernel.Kernel
+	rc     *router.Context
+	do     *design.Command
 	// seen runs apart from do, so that noting the visit never holds up a button.
 	seen *design.Command
 	data *design.Data[board]
@@ -41,20 +42,20 @@ type page struct {
 func Page(area notifications.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{
-			area: area, rc: rc, do: design.NewCommand(ctx), seen: design.NewCommand(ctx),
-			data: design.Read(ctx, reader(area)), wins: design.Read(ctx, area.Wins),
+			area: area, kernel: design.Use(ctx).Kernel, rc: rc, do: design.NewCommand(ctx), seen: design.NewCommand(ctx),
+			data: design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, reader(area)), wins: design.Read(ctx, area.Wins),
 		}
 		p.visit(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Title:   kit.Msg("web.notifications.title"),
-				Scope:   p.views,
+				Scope:   p.members,
 				MoreFn:  p.more,
 				Opening: func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
 				Body: func(ctx context.Context) h.Node {
-					return h.IfElse(p.inHistory, p.history, func(ctx context.Context) h.Node {
+					return h.Fragment(p.views(ctx), h.IfElse(p.inHistory, p.history, func(ctx context.Context) h.Node {
 						return h.Fragment(p.alerts(ctx), p.goingWell(ctx))
-					})
+					}))
 				},
 			}),
 			p.drawer(ctx),
@@ -67,9 +68,9 @@ func (p *page) inHistory(t *rx.Track) bool { return p.rc.Query(t, viewKey) == vi
 // board holds the current alerts by how much they matter.
 type board struct{ urgent, look, info notifications.Page }
 
-// reader reads the board. Before the first time it looks for new alerts, because nothing else in
+// reader reads the board, for one member or for everyone. Before the first time it looks for new alerts, because nothing else in
 // the new interface does yet. The shell will, and then this goes.
-func reader(area notifications.API) func(context.Context) (board, error) {
+func reader(area notifications.API) func(context.Context, string) (board, error) {
 	var mu sync.Mutex
 	checked := false
 	check := func(ctx context.Context) error {
@@ -82,7 +83,7 @@ func reader(area notifications.API) func(context.Context) (board, error) {
 		checked = err == nil
 		return err
 	}
-	return func(ctx context.Context) (board, error) {
+	return func(ctx context.Context, member string) (board, error) {
 		var out board
 		if err := check(ctx); err != nil {
 			return out, err
@@ -91,9 +92,9 @@ func reader(area notifications.API) func(context.Context) (board, error) {
 			into *notifications.Page
 			lens notifications.Lens
 		}{
-			{&out.urgent, notifications.Lens{Severity: notifications.Critical}},
-			{&out.look, notifications.Lens{Severity: notifications.Warning}},
-			{&out.info, notifications.Lens{Tab: notifications.Watching}},
+			{&out.urgent, notifications.Lens{MemberID: member, Severity: notifications.Critical}},
+			{&out.look, notifications.Lens{MemberID: member, Severity: notifications.Warning}},
+			{&out.info, notifications.Lens{MemberID: member, Tab: notifications.Watching}},
 		} {
 			var err error
 			if *part.into, err = area.Page(ctx, part.lens); err != nil {
@@ -156,6 +157,20 @@ func say(ctx context.Context, text notifications.Text) string {
 	return design.Use(ctx).Notices([]kernel.Notice{{Code: text.Key, Args: text.Args}})
 }
 
+// members chooses whose alerts are shown. The history does not say whose an alert was.
+func (p *page) members(context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return !p.inHistory(t) }, func(ctx context.Context) h.Node {
+		return design.MemberFilter(ctx, p.rc, func(t *rx.Track) []design.MemberChoice {
+			b, _ := p.data.Get(t)
+			out := make([]design.MemberChoice, len(b.urgent.Members))
+			for i, m := range b.urgent.Members {
+				out[i] = design.MemberChoice(m)
+			}
+			return out
+		})
+	})
+}
+
 // views switches between the current alerts and the past ones.
 func (p *page) views(ctx context.Context) h.Node {
 	chosen := rx.New("")
@@ -175,10 +190,14 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 	if p.inHistory(t) {
 		return []widgets.MenuEntry{settings, {ID: "clear", Label: kit.Msg("web.notifications.clear"), Tone: widgets.ToneDanger, OnSelect: p.clearHistory}}
 	}
-	b, _ := p.data.Get(t)
-	ids := b.ids()
-	if len(ids) == 0 {
-		return []widgets.MenuEntry{settings}
+	// "Dismiss all" is there from the start. A menu whose commands come and go is drawn anew, and
+	// closes under the finger of somebody who was quicker than the alerts.
+	ids := func(t *rx.Track) []string {
+		b, _ := p.data.Get(t)
+		return b.ids()
 	}
-	return []widgets.MenuEntry{{ID: "all", Label: kit.Msg("web.notifications.all"), OnSelect: func() { p.dismiss(ids, nothing) }}, settings}
+	return []widgets.MenuEntry{{
+		ID: "all", Label: kit.Msg("web.notifications.all"), Disabled: func(t *rx.Track) bool { return len(ids(t)) == 0 },
+		OnSelect: func() { p.dismiss(ids(rx.Untracked()), nothing) },
+	}, settings}
 }

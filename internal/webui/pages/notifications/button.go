@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -57,30 +58,39 @@ func kindOf(a notifications.Alert) string {
 }
 
 // button leads to where an alert is settled, with the record already chosen. An alert that is only
-// news has none.
-func button(a notifications.Alert) (widgets.Action, bool) {
+// news has none. Whoever may not settle it gets the way to the record.
+func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 	about, settles := url.QueryEscape(a.About.ID), url.QueryEscape(a.Action.ID)
 	word, href := "open", a.Link
-	switch kindOf(a) {
-	case bill:
+	may := p.kernel.Allows(kernel.EditRecords)
+	switch kind := kindOf(a); {
+	case kind == bill && may:
 		word, href = "pay", "/recurring?pay="+settles+"&due="+a.Action.Day.Format(time.DateOnly)
-	case oldBalance:
+	case kind == bill:
+		href = "/recurring?open=" + settles
+	case kind == oldBalance && may:
 		word, href = "balance", "/accounts?confirm="+settles
-	case task:
-		word, href = "todo", "/todo?open="+about
-	case budget:
-		word, href = "budget", "/budgets?open="+about
-		if a.Severity == notifications.Critical {
-			word, href = "move", "/budgets?cover="+about
-		}
-	case low:
+	case kind == oldBalance:
+		href = "/accounts?open=" + settles
+	case kind == low && may:
 		word, href = "move", "/accounts?open=transfer&to="+about
-	case transaction:
+	case kind == low:
+		href = "/accounts?open=" + about
+	case kind == budget && may && a.Severity == notifications.Critical:
+		word, href = "move", "/budgets?cover="+about
+	case kind == budget:
+		word, href = "budget", "/budgets?open="+about
+	case kind == task:
+		word, href = "todo", "/todo?open="+about
+	case kind == transaction:
 		word, href = "transaction", "/transactions?open="+about
-	case report:
+	case kind == report:
 		word = "report"
-	case rate:
-		word, href = "rate", "/settings?view=currencies"
+	case kind == rate:
+		href = "/settings?view=currencies"
+		if may {
+			word = "rate"
+		}
 	}
 	return widgets.Action{ID: "settle", Label: kit.Msg("web.notifications.do." + word), Variant: kit.Secondary, Href: href}, href != ""
 }
