@@ -7,6 +7,13 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Every change can be undone exactly, and the history shows the records as they were (#435, #594, #595, #597).
+- Rebuilt pages, on the kernel or on examples until their kernel area is there: Accounts, Categories, Budgets, Net worth, Debt, Allocate, Notifications, Financial health, the Assistant, the first steps of a new household, Admin and About.
+- The kernel answers and saves everything about transactions (#303), investments with exact shares, prices and costs (#363, #364), and the Reports page (#357).
+- Home says what needs attention, shows one member's figures (#299), and tells day by day how the cash comes to what can be spent (#298).
+- CashFlux finds what was probably entered twice by one rule for every page, and shows what merging does (#487, #489).
+- One date for when a debt is paid off, on every page, and what a debt plan does with each debt in each month (#333, #334, #475).
+- Forms say what saving would do, and show both versions when somebody else changed the same record. The search, filters and saved views of a page are in its address.
 - The kernel describes, before they are built, what Imports, Admin, Health, Planning, Fix my finances, Files, Debt, Reports, Loans, Settings and the Assistant can do, so their pages can be built on examples meanwhile.
 - Addresses of the earlier app keep their view: `/bills`, `/loans`, `/smart`, `/settings/cloud` and twenty more open the right place on the page that took over.
 - `docs/adr/0002-money.md`: the standard every figure has to meet, in twelve rules, with where each one is checked.
@@ -34,6 +41,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Commits of the port wait in one queue. Each is checked alone by what it touches, and trains of them get every check, up to three trains on top of each other (`scripts/port-train.py`).
 - Commits to the port branch are checked by GitHub and not on the computer they are written on. `scripts/port-commit.sh` puts them in a queue, checks what waits together, and moves the branch only to the exact tree that passed. A check runs only what the change can break; the port branch itself always gets every check.
 - The rebuilt interface uses GoWebFrameWidgets v0.16.0, so most of our own stand-ins are gone.
 - Bills, notifications and the whole Accounts page are answered by the kernel. Kinds of accounts come in one order on every page.
@@ -53,6 +61,19 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Debts added earlier that were stored as positive are converted exactly once, and a first card or loan gets the one sign from the start (#530).
+- What can be spent takes late bills off and leaves paid ones alone, and formulas about covered budgets do too (#537, #682).
+- All pages read what falls due from one list (#574, #576, #578, #581), and an essential month counts a bill once (#673).
+- Transfers, accounts and exchange rates stay whole when two devices sync (#666). Every transaction and account of a bank file is read (#620). A shop order is matched only to payments that add up to it (#618).
+- Written amounts are read in one place, with their direction and currency (#657, #658, #659).
+- Tax is estimated for the calendar year and aims at what avoids a penalty (#546, #551). Business spending goes to the lines of the Schedule C of its year (#677). Donations and interest are found by whole words (#671).
+- Interest is measured against the average balance (#667), a loan's schedule starts from what is left of its term (#655), consolidating compares the same debts with the fee (#654), and a debt that is paid off saves no interest (#669).
+- Money without an exchange rate is named and no longer counts as zero in insights (#678), and the currencies of doubly recorded transfers stay apart (#675).
+- "Last month" on the 31st is the month before, and a year starts on its first day (#674). "This month" on an investment has only the money of the month (#676).
+- A corrected balance counts as neither income nor spending (#679). Insights agree with the pages about essentials, goals and debts (#681). Formulas read debts, days left and foreign budgets correctly (#672).
+- The health score says why it leaves something out and gives no score before a whole month (#557), and judges card payments by their due dates (#550).
+- Saving goes on when a workspace or a backup could not be put in place (#651).
+- "Stop" in the Assistant works from the moment it appears (#395), and a saved form leaves the page before it is thrown away, which could lock the page up.
 - The rebuilt Home page works with the figures the kernel gives it now. For half an hour the port branch did not build, because two commits that had each passed on their own did not fit together.
 - A purchase typed on a new card or loan raises what is owed and counts as spending. It used to lower the debt (#530). Cards and loans added earlier are not changed yet.
 - An overdrawn account counts as money owed on every page, and accounts left out of net worth no longer appear among the reasons it changed (#531, #532).

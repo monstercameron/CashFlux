@@ -1,3 +1,28 @@
+## 2026-12-22 — One program for the queue
+
+Every agent used to wait for its own commit, and forty waiting scripts kept the computer busy. One
+program does it now, `scripts/port-train.py`. `scripts/port-commit.sh` takes the picture, writes a
+ticket and ends. Between midnight and nine the branch got about eighty commits, most of them in the
+two hours after this change.
+
+What held trains up was rarely the commits themselves:
+
+- A real lock-up. A form closed inside the task that saved it, and the task waited for the form to go
+  (GoWebFrameWidgets#236). It only showed on slow machines. The form closes first now.
+- Tests that held a field in their hands while it was drawn anew, and went on typing into the old one.
+  The test helper looks the field up again now, and a drawer's field comes before the page's.
+- Tests that pressed the button of the page behind the drawer, because both have the same name.
+- Pages with one name for two things. A rename to "Shell" changes nothing when "Shell 47" is shown as
+  "Shell" already. The test was wrong there, and the page right.
+
+Looking at a failing test for a mistake of the page first paid off twice: the credit view named no
+currency when a rate was missing, and Imports offered "Import a file" to people who may only look.
+
+GitHub's machines are the limit now. So a commit that is checked alone gets the tests of the packages
+it touches, and the train gets everything. That is safe because only a train can move the branch.
+
+Next: the design of lists, records and boards lands, and the pages that wait for it.
+
 ## 2026-12-22 — Trains: only what was checked may land
 
 About forty agents commit to one branch. First each commit was checked on this computer, which had
