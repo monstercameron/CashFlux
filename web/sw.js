@@ -55,7 +55,7 @@ const CORE_OPTIONAL = [
   "./icon-192.png", "./icon-512.png", "./icon-maskable-192.png",
   "./icon-maskable-512.png", "./apple-touch-icon.png", "./favicon-16.png",
   "./chart.js", "./muzak.js", "./wonder.js", "./countup.js", "./mermaid.min.js", "./mermaid.js",
-  "./marked.min.js", "./purify.min.js", "./d3.min.js",
+  "./marked.min.js", "./purify.min.js", "./markdown.js", "./d3.min.js",
 ];
 const CORE_ALL = new Set([...CORE_REQUIRED, ...CORE_WASM_ALTERNATIVES, ...CORE_OPTIONAL]);
 

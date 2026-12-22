@@ -2789,8 +2789,8 @@ func feedbackBtnClass(base string, current, self chatpolish.Feedback) string {
 	return base
 }
 
-// AssistantBubble renders one assistant message as Markdown (via the vendored
-// marked + DOMPurify, set as sanitized innerHTML by the effect below) with Copy,
+// AssistantBubble renders one assistant message as Markdown (sanitized by
+// renderMarkdown, in the effect below) with Copy,
 // Pin, Retry (latest only), and Delete actions plus a token/cost note. Its own
 // component so the action + effect hooks stay stable across the list (no hooks in
 // loops).
@@ -2935,8 +2935,10 @@ func citationPanel(reply string, sources []domain.ChatSource) ui.Node {
 	)
 }
 
-// renderMarkdown sets the element's sanitized, Markdown-rendered HTML using the
-// vendored marked + DOMPurify globals; falls back to the raw text when absent.
+// renderMarkdown shows an answer in the element as rendered Markdown. web/markdown.js
+// does the work with the vendored marked + DOMPurify and holds the list of what an
+// answer may contain. Until all three have loaded the answer is plain text, never
+// unsanitized HTML.
 func renderMarkdown(elemID, mdText string) {
 	renderMarkdownAttempt(elemID, mdText, 3)
 }
@@ -2974,23 +2976,56 @@ func renderMarkdownAttempt(elemID, mdText string, retriesLeft int) {
 	// attributes behind — the stamp would still claim the answer is on screen
 	// after the answer had been wiped off it. The emptiness check alone would be
 	// wrong because it would re-parse an unchanged answer on every render.
+	//
+	// The stamp also names HOW the node was filled, so an answer shown as plain text
+	// while the libraries were loading is not mistaken for a finished one.
 	stamp := markdownStamp(mdText)
 	dataset := el.Get("dataset")
-	if dataset.Truthy() && dataset.Get("cfMd").String() == stamp && el.Get("innerHTML").String() != "" {
+	setStamp := func(mode string) {
+		if dataset.Truthy() {
+			dataset.Set("cfMd", mode+stamp)
+		}
+	}
+	filled := func(mode string) bool {
+		return dataset.Truthy() && dataset.Get("cfMd").String() == mode+stamp && el.Get("firstChild").Truthy()
+	}
+	if filled(markdownRich) {
 		return
 	}
-	html := mdText
-	if m := js.Global().Get("marked"); m.Truthy() {
-		html = m.Call("parse", mdText).String()
+	style := el.Get("style")
+	if render := js.Global().Get("cashfluxRenderMarkdown"); render.Type() == js.TypeFunction && render.Invoke(el, mdText).Truthy() {
+		if style.Truthy() {
+			style.Set("whiteSpace", "")
+		}
+		setStamp(markdownRich)
+		return
 	}
-	if dp := js.Global().Get("DOMPurify"); dp.Truthy() {
-		html = dp.Call("sanitize", html).String()
+	if filled(markdownPlain) {
+		return
 	}
-	el.Set("innerHTML", html)
-	if dataset.Truthy() {
-		dataset.Set("cfMd", stamp)
+	el.Set("textContent", mdText)
+	if style.Truthy() {
+		style.Set("whiteSpace", "pre-wrap") // plain text keeps its line breaks
+	}
+	setStamp(markdownPlain)
+	// The scripts are deferred, so an answer on the first screen can beat them. They
+	// have run, or failed for good, by the time the window's load event fires.
+	if doc.Get("readyState").String() != "complete" {
+		var onLoad js.Func
+		onLoad = js.FuncOf(func(js.Value, []js.Value) any {
+			onLoad.Release()
+			renderMarkdownAttempt(elemID, mdText, 0)
+			return nil
+		})
+		js.Global().Call("addEventListener", "load", onLoad, map[string]any{"once": true})
 	}
 }
+
+// How a node was filled, as recorded in its stamp.
+const (
+	markdownRich  = "md:"
+	markdownPlain = "text:"
+)
 
 // markdownStamp fingerprints an answer for the re-fill guard. It is a hash rather
 // than the text itself because the stamp lives in a DOM attribute, and answers run

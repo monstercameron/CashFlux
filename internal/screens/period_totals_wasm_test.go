@@ -194,7 +194,7 @@ func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
 			el, ok := markdown[key]
 			if !ok {
 				el = js.Global().Get("Object").New()
-				el.Set("innerHTML", "")
+				el.Set("textContent", "")
 				el.Set("dataset", js.Global().Get("Object").New())
 				markdown[key] = el
 			}
@@ -236,8 +236,9 @@ func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
 	}
 	send()
 	renderedUnavailable := false
+	// Without the Markdown libraries an answer is written as plain text.
 	for _, el := range markdown {
-		if strings.Contains(el.Get("innerHTML").String(), uistate.T("insights.affordTotalsUnavailable")) {
+		if strings.Contains(el.Get("textContent").String(), uistate.T("insights.affordTotalsUnavailable")) {
 			renderedUnavailable = true
 		}
 	}

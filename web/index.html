@@ -327,10 +327,14 @@
     <script defer src="./mermaid.js"></script>
 
     <!-- Markdown rendering for Insights chat (vendored locally, no CDN, C44):
-         marked parses Markdown, DOMPurify sanitizes the result before it's set
-         as innerHTML, so model-authored text can't inject active markup. -->
+         marked parses Markdown, DOMPurify reduces the result to a short list of
+         tags, so model-authored text can't inject active markup or load anything.
+         markdown.js holds that list. DOMPurify 3.5.2 comes from the npm package
+         (dist/purify.min.js, sha256
+         4393b00a2550753ce7ea2b54034f88d9a0759242af9d28c4315823ee52aaf4f9). -->
     <script defer src="./marked.min.js"></script>
     <script defer src="./purify.min.js"></script>
+    <script defer src="./markdown.js"></script>
 
     <script src="./wasm_exec.js"></script>
     <script>
