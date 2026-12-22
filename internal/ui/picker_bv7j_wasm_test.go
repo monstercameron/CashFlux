@@ -20,7 +20,7 @@ func TestPickerTriggerHasVisibleInputBorder(t *testing.T) {
 	f := render.New(t)
 	renderPickerForTest(f, PickerProps{ID: "category-picker", Label: "Category", Placeholder: "Choose a category"})
 	style := f.ByID("category-picker").Attr("style")
-	if !strings.Contains(style, "border: 1px solid var(--border)") {
+	if !strings.Contains(style, "border: var(--border-hairline)") {
 		t.Fatalf("picker trigger style %q does not include the visible input border", style)
 	}
 }

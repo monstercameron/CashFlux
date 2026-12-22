@@ -12,7 +12,7 @@ import (
 func TestWHO3UnassignedMarkerUsesAvatarStackSizeAndTypography(t *testing.T) {
 	for _, want := range []string{
 		".cf-member-unassigned { display: inline-flex; width: var(--txn-avatar-size); height: var(--txn-avatar-size);",
-		"font-size: 10px; line-height: 1;",
+		"font-size: var(--font-size-xs); line-height: 1;",
 		".cf-member-avatar-stack-more { display: inline-flex;",
 		"height: var(--txn-avatar-size);",
 	} {
