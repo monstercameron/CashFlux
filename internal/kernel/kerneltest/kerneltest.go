@@ -258,12 +258,8 @@ func (f *Fixture) Unreadable(why string) { f.unread = why }
 // Unreadable yet, because their files were being changed when this check came. Their findings are
 // logged. Whoever changes one of these files next marks its tests and takes them off this list (#539).
 var waiting = map[string]bool{
-	"TestOpeningPicksWhatToSay":          true, // accounts/page_test.go
-	"TestChecksGoBankByBank":             true, // accounts/page_test.go
-	"TestWhatChanged":                    true, // dashboard: a yen row on a dollar account
-	"TestUnreadableRecordsAreAnError":    true, // dashboard
-	"TestAmountsTooLargeToAddAreAnError": true, // dashboard
-	"TestWhatCannotBeAddedUpIsAnError":   true, // networth
+	"TestOpeningPicksWhatToSay": true, // accounts/page_test.go
+	"TestChecksGoBankByBank":    true, // accounts/page_test.go
 }
 
 // waitingAreas are the folders in which every test waits like that.
