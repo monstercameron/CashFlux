@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
@@ -35,6 +36,9 @@ func (v *view) list(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 	}
 	folded := rx.New(true)
 	return stack(ctx,
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return len(drawable(page(t))) > 0 }, func(ctx context.Context) h.Node { return v.ways(ctx, page) })
+		},
 		func(context.Context) h.Node {
 			return h.If(some(open), func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{
@@ -87,6 +91,14 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 		fact(design.Watch, "unconfirmed")
 	default:
 		fact(design.Watch, "old", i18n.Str("day", design.Day(ctx, loan.Checked, page.Today)))
+	}
+	for _, concern := range page.Concerns {
+		if concern.Kind == loans.WrongBalance && concern.AccountID == loan.AccountID {
+			fact(design.Watch, "wrong", i18n.Str("amount", design.Whole(concern.Amount)))
+			if page.CanEdit {
+				out.Actions = []widgets.Action{{ID: "balance", Label: kit.Msg("web.loans.act.balance"), Variant: kit.Ghost, Href: confirmBalance(loan.AccountID)}}
+			}
+		}
 	}
 	if loan.LeftOut {
 		fact(design.Plain, "leftOut")

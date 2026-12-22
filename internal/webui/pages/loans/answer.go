@@ -21,6 +21,9 @@ func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
 	if page.Loan != nil && len(page.Loans)+len(page.PaidOff) > 1 {
 		o.Links = append(o.Links, widgets.Action{ID: "all", Label: kit.Msg("web.loans.all"), OnClick: v.leave})
 	}
+	if page.Loan != nil && hasCourse(*page.Loan) {
+		o.Links = append(o.Links, widgets.Action{ID: "details", Label: kit.Msg("web.loans.details"), OnClick: func() { v.rc.SetQuery(detailsKey, page.Loan.AccountID) }})
+	}
 	if !page.CanEdit {
 		return o
 	}
@@ -28,6 +31,10 @@ func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
 		o.Links = append(o.Links, widgets.Action{ID: "add", Label: kit.Msg("web.loans.add"), Href: editLoan(page.Loan.AccountID)})
 	}
 	for _, concern := range page.Concerns {
+		// In the list a balance that is not right is said on the row of its loan.
+		if page.Loan == nil && (concern.Kind == loans.WrongBalance || concern.Kind == loans.OldBalance) {
+			continue
+		}
 		o.Attention = append(o.Attention, attention(ctx, concern, page))
 	}
 	return o

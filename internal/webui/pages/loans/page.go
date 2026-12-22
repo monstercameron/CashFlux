@@ -2,8 +2,9 @@
 
 // Package loans is the view of the Debt page that says when a loan is paid off and what paying more
 // would save. page.go holds the view and what its address asks for, answer.go the sentences at the
-// top, list.go the loans, more.go the extra amount to try, course.go the chart and the years,
-// details.go what the loan is, editor.go its form, and copy.go the wording.
+// top, ways.go the picture of all loans and list.go the list, course.go the picture of one loan with
+// more.go, the extra amount to try in it, years.go its payments, details.go what the loan is, editor.go
+// its form, and copy.go the wording.
 package loans
 
 import (
@@ -29,6 +30,7 @@ const (
 	accountKey = "account"
 	extraKey   = "extra"
 	editKey    = "edit"
+	detailsKey = "details"
 )
 
 // view is the view while it is open.
@@ -48,6 +50,7 @@ func View(ctx context.Context, rc *router.Context, area loans.API) h.Node {
 	return h.Fragment(
 		design.Load(ctx, design.LoadOpts[loans.Page]{Data: v.data, Lines: 6, View: v.body}),
 		v.editor(ctx),
+		v.sheet(ctx),
 	)
 }
 
@@ -77,42 +80,45 @@ func (v *view) body(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 	})
 }
 
-// loan is one loan in full: what to play with and what it does at the left, the years and the details
-// at the right, and all of it in one column where there is no room.
+// loan is one loan in full: the picture with what to try in it, and its payments. What the loan is
+// stands in a sheet, or here when there is nothing else to show.
 func (v *view) loan(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
-	loan := func(t *rx.Track) loans.Loan {
+	loan := oneLoan(page)
+	type parts struct {
+		account string
+		course  bool
+	}
+	return h.Key(func(t *rx.Track) parts {
+		l := loan(t)
+		return parts{account: l.AccountID, course: hasCourse(l)}
+	}, func(ctx context.Context, has parts) h.Node {
+		if !has.course {
+			return v.details(ctx, page, loan)
+		}
+		return stack(ctx,
+			func(ctx context.Context) h.Node { return v.course(ctx, page, loan) },
+			func(context.Context) h.Node {
+				return h.If(func(t *rx.Track) bool { return loan(t).TwoWeeks != nil }, func(ctx context.Context) h.Node { return v.twoWeeks(ctx, loan) })
+			},
+			func(context.Context) h.Node {
+				return h.If(func(t *rx.Track) bool { return len(loan(t).Years) > 0 }, func(ctx context.Context) h.Node { return years(ctx, loan) })
+			},
+		)
+	})
+}
+
+// oneLoan is the loan that is looked at.
+func oneLoan(page rx.Getter[loans.Page]) rx.Getter[loans.Loan] {
+	return func(t *rx.Track) loans.Loan {
 		if l := page(t).Loan; l != nil {
 			return *l
 		}
 		return loans.Loan{}
 	}
-	// Without stops the loan has no figures to try, and without years no payments to list.
-	parts := func(t *rx.Track) struct{ stops, years bool } {
-		l := loan(t)
-		return struct{ stops, years bool }{len(l.Stops) > 0, len(l.Years) > 0}
-	}
-	return h.Key(parts, func(ctx context.Context, has struct{ stops, years bool }) h.Node {
-		details := func(ctx context.Context) h.Node { return v.details(ctx, page, loan) }
-		var left, right []func(context.Context) h.Node
-		if has.stops {
-			left = append(left, func(ctx context.Context) h.Node { return v.more(ctx, page, loan) })
-		}
-		if has.years {
-			left = append(left, func(ctx context.Context) h.Node { return chart(ctx, loan) })
-			right = append(right, func(ctx context.Context) h.Node { return years(ctx, loan) })
-		}
-		if right = append(right, details); len(left) == 0 {
-			return stack(ctx, right...)
-		}
-		return widgets.Stack(ctx, widgets.StackOpts{
-			Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2},
-			Items: []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return stack(ctx, left...) },
-				func(ctx context.Context) h.Node { return stack(ctx, right...) },
-			},
-		})
-	})
 }
+
+// hasCourse says that there is something to draw or to try.
+func hasCourse(l loans.Loan) bool { return len(l.Stops) > 0 }
 
 func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: items, Gap: widgets.GapLG})

@@ -151,6 +151,7 @@ func (s sample) loan(extra string) loans.Loan {
 	}
 	base := s.schedule(s.lowers(payment))
 	if last := len(base) - 1; last >= 0 {
+		l.Next = &base[0]
 		l.Ends, l.Interest = base[last].Day, s.money(totalInterest(base))
 		l.Facts.Left, l.Facts.LastPayment, l.Facts.Total = len(base), base[last].Payment, s.money(s.owed+totalInterest(base))
 		if base[last].Payment.Amount != s.lowers(payment) {
@@ -167,7 +168,7 @@ func (s sample) loan(extra string) loans.Loan {
 	if amount, err := money.ParseMinor(extra, currency.Decimals(s.code)); err == nil && amount > 0 {
 		amount = min(amount, s.owed)
 		faster := s.schedule(s.lowers(payment) + amount)
-		l.Chosen, l.FasterBalances, l.Years = new(s.stop(payment, amount, base)), s.balances(faster), byYear(faster)
+		l.Chosen, l.Years = new(s.stop(payment, amount, base)), byYear(faster)
 		for i, stop := range l.Stops {
 			if stop.Extra.Amount <= amount {
 				l.Place = i
@@ -204,6 +205,7 @@ func (s sample) stop(payment, extra int64, base []loans.Month) loans.Stop {
 		return out
 	}
 	out.Ends, out.Interest, out.Effect = months[len(months)-1].Day, s.money(totalInterest(months)), loans.EndsNow
+	out.Balances = s.balances(months)
 	if len(base) == 0 {
 		return out
 	}

@@ -4,7 +4,6 @@ package loans
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -13,102 +12,96 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// chart is what is owed until the end, as things stand and with the extra amount.
-func chart(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
-	line := func(pick func(loans.Loan) money.Money) kit.Text {
-		return kit.Fn(func(t *rx.Track) string {
-			return i18n.T(ctx, "web.loans.chart.line", i18n.Str("payment", design.AmountText(pick(loan(t)))))
-		})
-	}
-	points := func(pick func(loans.Loan) []loans.DayAmount) rx.Getter[[]design.DayAmount] {
-		return func(t *rx.Track) []design.DayAmount {
-			var out []design.DayAmount
-			for _, p := range pick(loan(t)) {
-				out = append(out, design.DayAmount(p))
-			}
-			return out
-		}
-	}
-	return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "course"}, Body: func(ctx context.Context) h.Node {
-		return design.Trend(ctx, design.TrendOpts{
-			Title:     kit.Msg("web.loans.chart"),
-			Name:      line(func(l loans.Loan) money.Money { return l.Payment }),
-			OtherName: line(func(l loans.Loan) money.Money { return chosen(l).Pays }),
-			Past:      points(func(l loans.Loan) []loans.DayAmount { return l.Balances }),
-			Other:     points(func(l loans.Loan) []loans.DayAmount { return l.FasterBalances }),
-		})
-	}})
-}
-
-// chosen is the extra amount that is tried, or what happens without one.
-func chosen(l loans.Loan) loans.Stop { return stopAt(l, l.Place) }
-
-// years are the payments still to come, by year. The figure at the edge is always interest, so the
-// column means the same from top to bottom.
-func years(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
-	// turned are the years that are not as they were at first, when only the first one is open.
-	turned := rx.NewEqual(map[string]bool{}, nil)
-	title := kit.Fn(func(t *rx.Track) string {
-		if l := loan(t); l.Chosen != nil {
-			return i18n.T(ctx, "web.loans.years.more", i18n.Str("extra", design.AmountText(l.Chosen.Extra)))
-		}
-		return i18n.T(ctx, "web.loans.years")
-	})
-	return design.Rows(ctx, design.RowsOpts{
-		Label: title, Title: title,
-		Total: func(t *rx.Track) *kernel.Total { return &kernel.Total{Amount: chosen(loan(t)).Interest} },
-		Groups: func(t *rx.Track) []design.Group {
-			l, turned := loan(t), turned.Get(t)
-			groups := make([]design.Group, len(l.Years))
-			for i, year := range l.Years {
-				id := strconv.Itoa(year.Year)
-				groups[i] = yearGroup(ctx, year, id, chosen(l), i == len(l.Years)-1)
-				groups[i].Folded = (i == 0) == turned[id]
-				if !groups[i].Folded {
-					groups[i].Rows = months(ctx, year, i == len(l.Years)-1)
+// course is the picture of one loan: what is left of it until it is gone, with the extra amount to
+// try above it. Without an extra amount there is one line, and with one a dotted line shows how it
+// goes as things stand.
+func (v *view) course(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans.Loan]) h.Node {
+	place := rx.New(0.0)
+	rx.WatchSync(ctx, func(t *rx.Track) { place.Set(float64(loan(t).Place)) })
+	shown := func(t *rx.Track) loans.Stop { return stopAt(loan(t), int(place.Get(t))) }
+	line := func(t *rx.Track) []loans.DayAmount { return shown(t).Balances }
+	return design.Showpiece(ctx, design.ShowpieceOpts{
+		ID:      "course",
+		Title:   kit.Fn(func(t *rx.Track) string { return message(ctx, loan(t), shown(t)) }),
+		Control: func(ctx context.Context) h.Node { return v.more(ctx, page, loan, place, shown) },
+		Picture: design.BandsPicture(design.BandsOpts{
+			Today: page(rx.Untracked()).Today, LineName: kit.Msg("web.loans.course.left"), OtherName: kit.Msg("web.loans.course.now"),
+			Line: func(t *rx.Track) []design.DayAmount { return drawn(line(t)) },
+			Other: func(t *rx.Track) []design.DayAmount {
+				if shown(t).Extra.IsZero() {
+					return nil
 				}
-			}
-			return groups
-		},
-		OnFold: func(id string, _ bool) {
-			turned.Update(func(old map[string]bool) map[string]bool {
-				next := map[string]bool{id: !old[id]}
-				for other, was := range old {
-					if other != id {
-						next[other] = was
-					}
+				return drawn(loan(t).Balances)
+			},
+			Bands: func(t *rx.Track) []design.TimeBand {
+				band := design.TimeBand{ID: "left", Name: loan(t).Name, Ink: design.OwedInk}
+				for _, at := range line(t) {
+					band.Amounts = append(band.Amounts, at.Amount)
 				}
-				return next
-			})
-		},
+				return []design.TimeBand{band}
+			},
+			Marks: func(t *rx.Track) []design.LineMark {
+				at := line(t)
+				if len(at) == 0 {
+					return nil
+				}
+				last := at[len(at)-1].Day
+				return []design.LineMark{{Day: last, Text: i18n.T(ctx, "web.loans.course.done", i18n.Str("month", design.Month(last))), Tone: design.Good}}
+			},
+		}),
+		Note:    func(t *rx.Track) []design.Sentence { return nextPayment(ctx, page(t), loan(t)) },
+		Empty:   &widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.loans.course.none"), Text: kit.Msg("web.loans.course.none.text")},
+		IsEmpty: func(t *rx.Track) bool { return len(line(t)) == 0 },
 	})
 }
 
-func yearGroup(ctx context.Context, year loans.Year, id string, stop loans.Stop, last bool) design.Group {
-	note := i18n.T(ctx, "web.loans.years.left", i18n.Str("amount", design.AmountText(year.Left)))
-	if last {
-		note = i18n.T(ctx, "web.loans.years.done", i18n.Str("month", design.Month(stop.Ends)))
+func drawn(days []loans.DayAmount) []design.DayAmount {
+	out := make([]design.DayAmount, len(days))
+	for i, day := range days {
+		out[i] = design.DayAmount(day)
 	}
-	return design.Group{ID: id, Title: id, Note: note, Total: &kernel.Total{Amount: year.Interest}}
+	return out
 }
 
-func months(ctx context.Context, year loans.Year, last bool) []design.Row {
-	rows := make([]design.Row, len(year.Months))
-	for i, month := range year.Months {
-		left := i18n.T(ctx, "web.loans.month.left", i18n.Str("amount", design.AmountText(month.Left)))
-		if last && i == len(rows)-1 {
-			left = i18n.T(ctx, "web.loans.month.last")
+// message is what the picture is about: the part of the next payment that is interest, which is why
+// the balance falls as slowly as it does, or that it never falls to zero.
+func message(ctx context.Context, l loans.Loan, stop loans.Stop) string {
+	if l.State == loans.NeverEnds {
+		if stop.Effect == loans.EndsNow {
+			return i18n.T(ctx, "web.loans.course.rescued", i18n.Str("payment", design.AmountText(stop.Pays)), i18n.Str("month", design.Month(stop.Ends)))
 		}
-		rows[i] = design.Row{
-			ID: month.Day.Format("2006-01"), Title: month.Day.Format("January"), Total: &kernel.Total{Amount: month.Interest},
-			Facts: []design.Fact{{Text: i18n.T(ctx, "web.loans.month.off", i18n.Str("amount", design.AmountText(month.Principal)))}, {Text: left}},
-		}
+		return i18n.T(ctx, "web.loans.course.never", i18n.Str("payment", design.AmountText(paid(l, stop))))
 	}
-	return rows
+	next := l.Next
+	switch {
+	case next == nil:
+		return i18n.T(ctx, "web.loans.course.left")
+	case next.Interest.IsZero():
+		return i18n.T(ctx, "web.loans.course.free")
+	}
+	return i18n.T(ctx, "web.loans.course.interest", i18n.Str("interest", design.AmountText(next.Interest)))
+}
+
+// paid is what is paid each month with an extra amount, or as things stand.
+func paid(l loans.Loan, stop loans.Stop) money.Money {
+	if stop.Extra.IsZero() {
+		return l.Payment
+	}
+	return stop.Pays
+}
+
+// nextPayment says what the next payment does as things stand. One that lowers nothing is what the
+// answer is about.
+func nextPayment(ctx context.Context, p loans.Page, l loans.Loan) []design.Sentence {
+	next := l.Next
+	if next == nil || l.State != loans.Ends {
+		return nil
+	}
+	return []design.Sentence{design.Say("web.loans.course.next", design.Word("payment", design.AmountText(next.Payment)),
+		design.Word("day", design.Day(ctx, next.Day, p.Today)), design.Word("principal", design.AmountText(next.Principal)))}
 }

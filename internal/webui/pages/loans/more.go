@@ -22,34 +22,21 @@ import (
 )
 
 // more is the extra amount to try. The kernel has worked out every stop of the slider already, so the
-// sentences follow the thumb without asking anything. They stand above the controls, where neither a
-// thumb nor a keypad covers them.
-func (v *view) more(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans.Loan]) h.Node {
-	place := rx.New(0.0)
-	rx.WatchSync(ctx, func(t *rx.Track) { place.Set(float64(loan(t).Place)) })
-	shown := func(t *rx.Track) loans.Stop { return stopAt(loan(t), int(place.Get(t))) }
-	return widgets.Panel(ctx, widgets.PanelOpts{
-		Common: kit.Common{ID: "more"}, Title: kit.Msg("web.loans.more"), HeadingLevel: 2, BodyGap: new(widgets.GapMD),
-		Body: func(ctx context.Context) h.Node {
-			return h.Fragment(
-				h.P(ds.Prose, h.Aria("live", "polite"), h.Key(func(t *rx.Track) string { return resultText(ctx, loan(t), shown(t)) }, func(ctx context.Context, _ string) h.Node {
-					return result(ctx, loan(rx.Untracked()), shown(rx.Untracked()))
-				})),
-				widgets.Stack(ctx, widgets.StackOpts{
-					Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 2, LG: 1}, Items: []func(context.Context) h.Node{
-						func(ctx context.Context) h.Node { return v.slider(ctx, loan, place) },
-						func(ctx context.Context) h.Node { return v.amount(ctx, loan) },
-					},
-				}),
-				h.If(func(t *rx.Track) bool { return page(t).CanPay && loan(t).Chosen != nil }, func(ctx context.Context) h.Node {
-					return payExtra(ctx, loan)
-				}),
-				h.If(func(t *rx.Track) bool { return loan(t).TwoWeeks != nil }, func(ctx context.Context) h.Node {
-					return v.twoWeeks(ctx, loan)
-				}),
-			)
+// sentences follow the thumb without asking anything.
+func (v *view) more(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans.Loan], place *rx.Signal[float64], shown rx.Getter[loans.Stop]) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node { return v.slider(ctx, loan, place, shown) },
+		func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, AlignItems: widgets.AlignItemsEnd, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node { return v.amount(ctx, loan) },
+				func(context.Context) h.Node {
+					return h.If(func(t *rx.Track) bool { return page(t).CanPay && loan(t).Chosen != nil }, func(ctx context.Context) h.Node {
+						return payExtra(ctx, loan)
+					})
+				},
+			}})
 		},
-	})
+	}})
 }
 
 // stopAt is what the thumb stands on. An amount that was typed lies between two stops: it counts
@@ -62,22 +49,6 @@ func stopAt(l loans.Loan, place int) loans.Stop {
 		return l.Stops[place]
 	}
 	return loans.Stop{}
-}
-
-func resultText(ctx context.Context, l loans.Loan, stop loans.Stop) string {
-	var text strings.Builder
-	for _, sentence := range says(ctx, l, stop) {
-		text.WriteString(sentence.String(ctx) + " ")
-	}
-	return text.String()
-}
-
-func result(ctx context.Context, l loans.Loan, stop loans.Stop) h.Node {
-	var parts []h.Item
-	for _, sentence := range says(ctx, l, stop) {
-		parts = append(parts, sentence.Nodes(ctx), h.T(" "))
-	}
-	return h.Fragment(parts...)
 }
 
 // says is what one extra amount does, and what it takes each month.
@@ -112,7 +83,7 @@ func says(ctx context.Context, l loans.Loan, stop loans.Stop) []design.Sentence 
 
 // slider goes over the places of the stops, so that no amount is ever a float. It is drawn anew for a
 // typed amount, because what it says beside the thumb would stay the one of the stop.
-func (v *view) slider(ctx context.Context, loan rx.Getter[loans.Loan], place *rx.Signal[float64]) h.Node {
+func (v *view) slider(ctx context.Context, loan rx.Getter[loans.Loan], place *rx.Signal[float64], shown rx.Getter[loans.Stop]) h.Node {
 	type look struct {
 		account, payment, typed string
 		stops                   int
@@ -125,14 +96,19 @@ func (v *view) slider(ctx context.Context, loan rx.Getter[loans.Loan], place *rx
 		}
 		return out
 	}, func(ctx context.Context, now look) h.Node {
-		return kit.Slider(ctx, kit.SliderOpts{
-			Common: kit.Common{ID: "extra"}, Label: kit.Msg("web.loans.more.slider", i18n.Str("payment", now.payment)),
-			Value: place, Max: float64(now.stops - 1), Step: 1,
-			Format: func(at float64) string {
-				extra := stopAt(loan(rx.Untracked()), int(at)).Extra
-				return i18n.T(ctx, "web.loans.more.extra", i18n.Str("extra", design.AmountText(extra)))
+		return design.WhatIf(ctx, design.WhatIfOpts{
+			ID: "extra", Label: kit.Msg("web.loans.more.slider", i18n.Str("payment", now.payment)),
+			Value: place, Stops: now.stops,
+			Format: func(at int) string {
+				extra := stopAt(loan(rx.Untracked()), at).Extra
+				return i18n.T(ctx, "web.loans.more.extra", i18n.Str("extra", design.FullAmount(extra)))
 			},
-			OnChange: func(at float64) { v.try(addressAmount(loan(rx.Untracked()).Stops[int(at)].Extra)) },
+			Says: func(t *rx.Track) []design.Sentence { return says(ctx, loan(t), shown(t)) },
+			Settled: func(at int) {
+				if stops := loan(rx.Untracked()).Stops; at >= 0 && at < len(stops) {
+					v.try(addressAmount(stops[at].Extra))
+				}
+			},
 		})
 	})
 }
