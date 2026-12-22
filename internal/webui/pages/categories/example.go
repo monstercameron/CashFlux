@@ -85,6 +85,11 @@ func refused(field, code string) error {
 	return problems.Err()
 }
 
+// unused reports a category nothing uses and with nothing in it.
+func (e *example) unused(i item) bool {
+	return !i.used() && !slices.ContainsFunc(e.items, func(c item) bool { return c.in == i.id })
+}
+
 func dollars(cents int64, missing ...string) kernel.Total {
 	return kernel.Total{Amount: money.New(cents, "USD"), Missing: missing}
 }
@@ -148,7 +153,7 @@ func (e *example) Page(_ context.Context, view categories.View) (categories.Page
 		if e.matches(i, view.Search) {
 			out.Matching++
 		}
-		if !i.used() {
+		if e.unused(i) {
 			out.Unused++
 		}
 		c := e.category(i, view.Search)
@@ -170,7 +175,7 @@ func (e *example) Page(_ context.Context, view categories.View) (categories.Page
 var (
 	exampleSince = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	exampleToday = time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)
-	exampleLines = []string{"8", "18", "24a", "27a"}
+	exampleLines = []categories.TaxLine{{Key: "8", Number: "8"}, {Key: "18", Number: "18"}, {Key: "24a", Number: "24a"}, {Key: "27a", Number: "27b"}}
 )
 
 func (e *example) Category(_ context.Context, id string) (categories.Details, error) {
@@ -186,7 +191,7 @@ func (e *example) Category(_ context.Context, id string) (categories.Details, er
 		out.Tax = &categories.Tax{Deductible: i.deductible}
 		if i.deductible {
 			sum := dollars(i.own)
-			out.Tax.Line, out.Tax.Sum = i.line, &sum
+			out.Tax.Line, out.Tax.Sum = categories.TaxLine{Key: i.line, Number: i.line}, &sum
 		}
 	}
 	return out, nil
@@ -218,11 +223,11 @@ func (e *example) Choices(_ context.Context, ask categories.Ask) ([]categories.C
 	}
 	var out []categories.Choice
 	for _, i := range e.items {
-		skip := i.id == ask.ID || ask.For == categories.PartOf && i.in == ask.ID && ask.ID != "" || ask.For == categories.Unused && i.used()
+		skip := i.id == ask.ID || ask.For == categories.PartOf && i.in == ask.ID && ask.ID != "" || ask.For == categories.Unused && !e.unused(i)
 		if skip || kind != "" && kind != i.side() {
 			continue
 		}
-		choice := categories.Choice{ID: i.id, Name: i.name, Kind: i.side()}
+		choice := categories.Choice{ID: i.id, Name: i.name, Kind: i.side(), Stamp: i.stamp}
 		if part := e.find(i.in); part >= 0 {
 			choice.Path = []string{e.items[part].name}
 		}
@@ -262,15 +267,22 @@ func (e *example) put(i item, d categories.Draft) error {
 func (e *example) Merge(_ context.Context, m categories.Merge) (categories.Merged, error) {
 	defer e.lock()()
 	from := e.find(m.FromID)
-	if from < 0 || m.Into == "" || m.Into == m.FromID {
+	if from < 0 || m.Into.ID == m.FromID || (m.Into.ID == "") == (m.Into.NewName == "") {
 		return categories.Merged{}, refused("into", categories.ProblemInto)
 	}
 	gone := e.items[from]
-	if e.find(m.Into) < 0 {
-		e.items = append(e.items, item{id: m.NewID, name: m.Into, kind: gone.kind, in: gone.in})
-		m.Into = m.NewID
+	if name := strings.TrimSpace(m.Into.NewName); name != "" {
+		same := func(i item) bool {
+			return i.id != gone.id && i.side() == gone.side() && strings.EqualFold(i.name, name)
+		}
+		if at := slices.IndexFunc(e.items, same); at >= 0 {
+			by := e.items[at]
+			return categories.Merged{}, &categories.NameInUseError{By: categories.Choice{ID: by.id, Name: by.name, Kind: by.side(), Stamp: by.stamp}}
+		}
+		e.items = append(e.items, item{id: m.NewID, name: name, kind: gone.kind, in: gone.in})
+		m.Into.ID = m.NewID
 	}
-	into := &e.items[e.find(m.Into)]
+	into := &e.items[e.find(m.Into.ID)]
 	into.own, into.count, into.uses = into.own+gone.own, into.count+gone.count, append(slices.Clone(into.uses), gone.uses...)
 	if gone.last.After(into.last) {
 		into.last = gone.last

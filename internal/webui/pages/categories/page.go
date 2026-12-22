@@ -82,10 +82,20 @@ func (p *page) empty(add widgets.Action) *widgets.EmptyOpts {
 // more are the things people do here a few times a year.
 func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 	now, _ := p.data.Get(t)
-	if !now.CanEdit || now.Unused == 0 {
+	if !now.CanEdit {
 		return nil
 	}
-	return []widgets.MenuEntry{{ID: unusedID, Label: kit.Msg("web.categories.more.unused"), OnSelect: func() { p.open(panel{verb: openVerb, id: unusedID}) }}}
+	var out []widgets.MenuEntry
+	entry := func(id string) {
+		out = append(out, widgets.MenuEntry{ID: id, Label: kit.Msg("web.categories.more." + id), OnSelect: func() { p.open(panel{verb: openVerb, id: id}) }})
+	}
+	if now.Count > 1 {
+		entry(mergeID)
+	}
+	if now.Unused > 0 {
+		entry(unusedID)
+	}
+	return out
 }
 
 // opening says whether everything is in a category. Without categories the empty view speaks for it.

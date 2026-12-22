@@ -46,7 +46,8 @@ type API interface {
 	//
 	// It refuses an empty name (ProblemName), the name of another category in the same place, in
 	// either kind and without regard to case and spaces (ProblemNameTaken), a kind that does not
-	// exist or differs from that of PartOfID (ProblemKind), and a PartOfID that is gone (ProblemPart).
+	// exist or differs from that of PartOfID (ProblemKind), a PartOfID that is gone (ProblemPart), and
+	// a TaxLine that is not on the form (ProblemTaxLine).
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// Edit replaces a category's details. A new kind is given to everything in it as well.
 	//
@@ -59,8 +60,12 @@ type API interface {
 	// first takes its place. A budget or a rule that then names a category twice names it once; two
 	// budgets stay two. Nothing is left that names the deleted category.
 	//
-	// It refuses a category that is gone, the same one twice, or two of different kinds
-	// (ProblemInto), and what Add refuses about the name of a new one (at the field "into").
+	// It refuses a category that is gone, the same one twice, two of different kinds, and an Into with
+	// both fields or neither (ProblemInto). It refuses a NewName that exactly one other category of
+	// that kind has, wherever that is, without regard to case and spaces, with a NameInUseError; one
+	// that two or more have (ProblemIntoSeveral, with the name); one that a category of the other
+	// kind has in the same place (ProblemNameTaken); and an empty one (ProblemName). All are at the
+	// field "into".
 	Merge(ctx context.Context, merge Merge) (Merged, error)
 	// Remove deletes a category nothing uses. What is in it moves up to where it was. It refuses a
 	// category that is in use (ProblemUsed) and a move that would put two of one name in one place
@@ -76,7 +81,20 @@ type View struct {
 	// Search keeps the categories whose name contains it, without regard to case and accents,
 	// everything in them, and the ones they are in. It changes no figure. Empty shows all.
 	Search string
+	// By is the order of the categories, and of those in each of them.
+	By By
 }
+
+// By is an order of categories.
+type By string
+
+// The orders.
+const (
+	// ByAmount has the largest first, then those with more money back than spent, and those without
+	// anything in the last 12 months last, by name.
+	ByAmount By = ""
+	ByName   By = "name"
+)
 
 // Page is what the page shows.
 type Page struct {
@@ -126,8 +144,8 @@ type Side struct {
 	// Total is the household's spending or income. It is the sum of the Total of Categories, Without
 	// and Elsewhere, whatever is searched for.
 	Total kernel.Total
-	// Categories are those on their own, in the natural order of their names, with the others inside
-	// them in the same order.
+	// Categories are those on their own in the order of View.By, with the others inside them in the
+	// same order.
 	Categories []Category
 	// Without is what has no category, and Elsewhere what is filed in a category of the other kind,
 	// such as wages in Groceries. Each is nil when there is none of it, and during a search.
@@ -149,8 +167,9 @@ type Category struct {
 	Kind  Kind
 	// Activity says how to read Total.
 	Activity Activity
-	// Total is never negative. Own is the part filed in the category itself. It is nil unless both
-	// the category itself and one in it have something in the last 12 months.
+	// Total is never negative. Own is the part filed in the category itself, read the same way, so it
+	// is below zero when it went against the rest. It is nil unless both the category itself and one
+	// in it have something in the last 12 months.
 	Total kernel.Total
 	Own   *kernel.Total
 	// Count is the number of transactions Total is made of, a split once.
@@ -163,9 +182,32 @@ type Category struct {
 	// learned about payees, which moves along or goes with the category.
 	Used       bool
 	Deductible bool
-	// In are its subcategories. InNames are the names of all of them, also of those a search leaves out.
+	// Color is the one it was given, else that of the nearest category it is in that has one, as it
+	// is stored. It is empty when there is none.
+	Color string
+	// Twin reports that another one in the same place has this name.
+	Twin bool
+	// Percent is Total as a share of Side.Total in whole percent, at most 100. It is 0 unless Activity
+	// is Active, and when a missing rate would make it untrue.
+	Percent int
+	// Parts is what Total is made of: Own, and then the subcategories with something in the last 12
+	// months, the largest first. It is empty when only the category itself has something. A search
+	// changes nothing about it.
+	Parts []Part
+	// In are its subcategories. InNames are the names of all of them by name, also of those a search
+	// leaves out.
 	In      []Category
 	InNames []string
+}
+
+// Part is a part of a category's total: the category itself, or one in it with everything in that.
+type Part struct {
+	ID, Name, Color string
+	// Percent is a share of Side.Total. Those of all parts add up to that of the category; one that
+	// went against the rest has 0.
+	Percent int
+	// Total is below zero when it went against the rest.
+	Total kernel.Total
 }
 
 // Kind is which way the money of a category goes.
@@ -182,7 +224,8 @@ type Activity string
 
 // The activities.
 const (
-	// Active means that Total is what was spent or earned. It can be zero when it evens out.
+	// Active means that Total is what was spent or earned. It is zero when all of it came back, and
+	// when there are only transfers, amounts of the other kind or ones left out of reports.
 	Active Activity = "active"
 	// CameBack means that more came back than was spent, or was given back than was earned. Total is
 	// the difference.
@@ -222,8 +265,8 @@ type Details struct {
 // Use is something that names a category.
 type Use struct {
 	Kind UseKind
-	// ID and Name are empty for kinds that are one thing: rules, income of the budgets, essentials
-	// and ignored subscriptions.
+	// ID and Name are empty for kinds that are one thing: rules, income of the budgets, income of the
+	// tax estimate, essentials and ignored subscriptions.
 	ID, Name string
 	// Count is how many there are, for the rules, which come as one entry. It is 1 for the others.
 	Count int
@@ -233,8 +276,10 @@ type Use struct {
 type UseKind string
 
 // The kinds of use, in the order they are listed. They are every place in the saved data that can
-// hold the id of a category, besides transactions, their lines, other categories and what the app
-// has learned about payees.
+// hold the id of a category, besides transactions, their lines and other categories. What the app has
+// learned about payees, the lines of imports and the filter that was last open hold it too: they move
+// along or go with the category without a word. The history and the runs of a workflow stay as they
+// are, because they say what happened.
 const (
 	UsedByBudget     UseKind = "budget"
 	UsedByGoal       UseKind = "goal"
@@ -245,6 +290,7 @@ const (
 	UsedByFilter     UseKind = "filter"
 	UsedByTile       UseKind = "tile"
 	UsedByIncome     UseKind = "income"
+	UsedByTaxes      UseKind = "taxes" // the income of an estimate on Reports
 	UsedByEssentials UseKind = "essentials"
 	UsedByIgnored    UseKind = "ignored"
 )
@@ -252,11 +298,19 @@ const (
 // Tax is what a category means for taxes.
 type Tax struct {
 	Deductible bool
-	// Line is the line of Schedule C, such as "24b", or empty.
-	Line string
+	// Line is the line of Schedule C, or the zero TaxLine.
+	Line TaxLine
 	// Sum is the deductible spending from January 1 to today, of the category itself. It is nil when
 	// the category is not deductible.
 	Sum *kernel.Total
+}
+
+// TaxLine is a line of Schedule C that a category can go on.
+type TaxLine struct {
+	// Key is what a category saves. It stays the same when the form numbers the line differently.
+	Key string
+	// Number is what stands before the line, such as "24b", on the form for the year of Today.
+	Number string
 }
 
 // Draft is a category as filled in on a form.
@@ -270,8 +324,8 @@ type Draft struct {
 	// PartOfID is the category it is in, or empty.
 	PartOfID   string
 	Deductible bool
-	// TaxLine is a line of Form.TaxLines, or empty. It and Deductible are saved as empty for income,
-	// and TaxLine for a category that is not deductible.
+	// TaxLine is the Key of one of Form.TaxLines, or empty. It and Deductible are saved as empty for
+	// income, and TaxLine for a category that is not deductible.
 	TaxLine string
 }
 
@@ -279,8 +333,8 @@ type Draft struct {
 type Form struct {
 	Draft   Draft
 	CanEdit bool
-	// TaxLines are the numbers of the lines of Schedule C a category can go on, in the form's order.
-	TaxLines []string
+	// TaxLines are the lines of Schedule C for this year that a category can go on, in its order.
+	TaxLines []TaxLine
 }
 
 // Ask says which categories to choose from.
@@ -304,7 +358,7 @@ const (
 	From Purpose = "from"
 	// Into offers the categories that can take over from ID.
 	Into Purpose = "into"
-	// Unused offers the categories nothing uses.
+	// Unused offers the categories nothing uses and that have no subcategories.
 	Unused Purpose = "unused"
 )
 
@@ -314,6 +368,8 @@ type Choice struct {
 	Kind     Kind
 	// Path are the names of the categories it is in, outermost first.
 	Path []string
+	// Stamp is that of the category, for merging it.
+	Stamp kernel.Stamp
 }
 
 // EditEffects is what saving a draft changes besides the category itself.
@@ -334,11 +390,33 @@ type Merge struct {
 	FromID string
 	// Stamp is that of the category that goes.
 	Stamp kernel.Stamp
-	// Into is the id of a category or, when there is none with that id, the name of a new one. The
-	// new one gets NewID, and the kind, place, marks for tax and class for budgets of the one that goes.
-	Into string
-	// NewID comes from kernel.NewID when the form opens.
+	Into  MergeTarget
+	// NewID is the id of a new category. It comes from kernel.NewID when the form opens.
 	NewID string
+}
+
+// MergeTarget is the category that takes over. Exactly one of the two is filled.
+type MergeTarget struct {
+	// ID is that of a category there is.
+	ID string
+	// NewName is the name of a new one, which gets the kind, place, marks for tax and class for
+	// budgets of the one that goes.
+	NewName string
+}
+
+// NameInUseError refuses a merge into a new category whose name one other category of that kind has.
+// It is a kernel.InvalidError as well, with ProblemIntoName and the name.
+type NameInUseError struct {
+	// By is the category that has the name, to be offered instead.
+	By Choice
+}
+
+// Error names the problem code. It is meant for logs, not for people.
+func (e *NameInUseError) Error() string { return e.Unwrap().Error() }
+
+// Unwrap returns the problem of the field "into".
+func (e *NameInUseError) Unwrap() error {
+	return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "into", Code: ProblemIntoName, Args: []any{e.By.Name}}}}
 }
 
 // Effects is what a merge changes. Its lists are names, in the order of the lists they come from.
@@ -378,13 +456,16 @@ type Removed struct {
 	MovedUp []string
 }
 
-// The problems the commands report. The fields are "name", "kind", "partOf", "from" and "into".
+// The problems the commands report. The fields are "name", "kind", "partOf", "taxLine" and "into".
 const (
-	ProblemName       = "categories.problem.name"
-	ProblemNameTaken  = "categories.problem.nameTaken" // with the name
-	ProblemKind       = "categories.problem.kind"
-	ProblemKindBudget = "categories.problem.kindBudget" // with the name of the budget
-	ProblemPart       = "categories.problem.part"
-	ProblemInto       = "categories.problem.into"
-	ProblemUsed       = "categories.problem.used" // with the name of the category
+	ProblemName        = "categories.problem.name"
+	ProblemNameTaken   = "categories.problem.nameTaken" // with the name
+	ProblemKind        = "categories.problem.kind"
+	ProblemKindBudget  = "categories.problem.kindBudget" // with the name of the budget
+	ProblemPart        = "categories.problem.part"
+	ProblemTaxLine     = "categories.problem.taxLine"
+	ProblemInto        = "categories.problem.into"
+	ProblemIntoName    = "categories.problem.intoName"    // with the name; comes as a NameInUseError
+	ProblemIntoSeveral = "categories.problem.intoSeveral" // with the name
+	ProblemUsed        = "categories.problem.used"        // with the name of the category
 )

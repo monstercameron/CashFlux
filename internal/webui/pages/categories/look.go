@@ -23,8 +23,11 @@ const (
 	mergeVerb = "merge"
 )
 
-// unusedID opens the drawer with the categories nothing uses.
-const unusedID = "unused"
+// The drawers that are not about one category.
+const (
+	mergeID  = "merge"
+	unusedID = "unused"
+)
 
 // The words that say more about a drawer: what a new category is part of, and which one takes over.
 const (
@@ -45,7 +48,7 @@ func (p panel) open() bool { return p != panel{} }
 
 // changes reports a drawer only somebody who may edit has a use for.
 func (p panel) changes() bool {
-	return p.verb != openVerb || p.id == design.OpenNew || p.id == unusedID
+	return p.verb != openVerb || p.id == design.OpenNew || p.id == mergeID || p.id == unusedID
 }
 
 func (p panel) words() url.Values {

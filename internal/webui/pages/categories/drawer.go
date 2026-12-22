@@ -23,7 +23,7 @@ type record struct {
 	panel   panel
 	details categories.Details
 	form    categories.Form
-	// choices are the categories nothing uses.
+	// choices are all categories for a merge, and otherwise those nothing uses.
 	choices []categories.Choice
 	// err says why there is nothing to show.
 	err error
@@ -31,6 +31,9 @@ type record struct {
 
 func (p *page) record(ctx context.Context, at panel) (record, error) {
 	out := record{panel: at}
+	ask := func(purpose categories.Purpose) {
+		out.choices, out.err = p.area.Choices(ctx, categories.Ask{For: purpose})
+	}
 	switch {
 	case !at.open():
 	case at.verb == editVerb:
@@ -39,6 +42,12 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 		out.form, out.err = p.area.Form(ctx, "", at.partOf)
 	case at.verb == openVerb && at.id == unusedID:
 		out.choices, out.err = p.area.Choices(ctx, categories.Ask{For: categories.Unused})
+	case at.verb == openVerb && at.id == mergeID:
+		ask(categories.From)
+	case at.verb == mergeVerb:
+		if out.details, out.err = p.area.Category(ctx, at.id); out.err == nil {
+			ask(categories.From)
+		}
 	default:
 		out.details, out.err = p.area.Category(ctx, at.id)
 	}
@@ -97,6 +106,8 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 		return p.editing(ctx, open.form)
 	case at.id == design.OpenNew:
 		return p.adding(ctx, open.form)
+	case at.id == mergeID:
+		return p.merging(ctx, open)
 	case at.id == unusedID:
 		return p.clearing(ctx, open.choices)
 	}
@@ -104,7 +115,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 }
 
 // titles are the headings of the drawers that are not about one category.
-var titles = map[string]string{design.OpenNew: "form.add", unusedID: "more.unused"}
+var titles = map[string]string{design.OpenNew: "form.add", mergeID: "more.merge", unusedID: "more.unused"}
 
 func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 	if at.verb == openVerb && titles[at.id] != "" {

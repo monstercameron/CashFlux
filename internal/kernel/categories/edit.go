@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT
+
+package categories
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/catname"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/schedulec"
+)
+
+func (s service) Form(ctx context.Context, id, partOfID string) (Form, error) {
+	return query(ctx, s, func(b *books) (Form, error) {
+		out := Form{Draft: Draft{Kind: Spending}, CanEdit: s.k.Allows(kernel.EditRecords)}
+		for _, line := range schedulec.Form(b.today.Year()) {
+			out.TaxLines = append(out.TaxLines, TaxLine{Key: line.Key, Number: line.Code})
+		}
+		if id == "" {
+			if b.exists(partOfID) {
+				out.Draft.PartOfID, out.Draft.Kind = partOfID, kindOf(b.byID[partOfID])
+			}
+			return out, nil
+		}
+		c, ok := b.byID[id]
+		if !ok {
+			return Form{}, kernel.ErrNotFound
+		}
+		stamp, err := kernel.StampOf(b.r, kernel.Categories, id)
+		out.Draft = Draft{
+			ID: id, Stamp: stamp, Name: c.Name, Kind: kindOf(c), PartOfID: b.parent[id],
+			Deductible: deducts(c), TaxLine: string(c.TaxLine),
+		}
+		return out, err
+	})
+}
+
+func (s service) TryEdit(ctx context.Context, draft Draft) (EditEffects, error) {
+	return query(ctx, s, func(b *books) (EditEffects, error) {
+		old, ok := b.byID[draft.ID]
+		if !ok || draft.Kind != Spending && draft.Kind != Income {
+			return EditEffects{}, nil
+		}
+		before, after := map[string]bool{}, map[string]bool{}
+		mark := func(was, is domain.Category) { before[was.ID], after[is.ID] = deducts(was), deducts(is) }
+		mark(old, filled(old, draft))
+		var out EditEffects
+		for _, c := range b.along(old, draft.Kind) {
+			mark(b.byID[c.ID], c)
+			out.Along = append(out.Along, c.Name)
+		}
+		var err error
+		out.Tax, err = b.shift(before, after)
+		return out, err
+	})
+}
+
+func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
+	return s.change(ctx, "add", func(tx *kernel.Tx, b *books) error {
+		if err := b.check(draft, nil); err != nil {
+			return err
+		}
+		return kernel.Create(tx, kernel.Categories, filled(domain.Category{ID: draft.ID}, draft))
+	})
+}
+
+func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) {
+	return s.change(ctx, "edit", func(tx *kernel.Tx, b *books) error {
+		old, err := kernel.RequireStamp(tx, kernel.Categories, draft.ID, draft.Stamp)
+		if err != nil {
+			return err
+		}
+		if err := b.check(draft, &old); err != nil {
+			return err
+		}
+		for _, c := range append(b.along(old, draft.Kind), filled(old, draft)) {
+			if err := kernel.Put(tx, kernel.Categories, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// deducts reports whether what is spent in a category is deductible.
+func deducts(c domain.Category) bool { return c.Deductible && kindOf(c) == Spending }
+
+// filled returns a category with what the form says. What the form does not show stays.
+func filled(c domain.Category, draft Draft) domain.Category {
+	c.Name, c.ParentID = strings.TrimSpace(draft.Name), draft.PartOfID
+	c.Deductible, c.TaxLine = draft.Deductible, domain.TaxLine(draft.TaxLine)
+	return turned(c, draft.Kind)
+}
+
+// turned gives a category a kind. Income has no marks for taxes, and only deductible spending has a
+// line on the form.
+func turned(c domain.Category, kind Kind) domain.Category {
+	c.Kind = domain.KindExpense
+	if kind == Income {
+		c.Kind, c.Deductible = domain.KindIncome, false
+	}
+	if !c.Deductible {
+		c.TaxLine = ""
+	}
+	return c
+}
+
+// along returns what is in a category as it is with a new kind, and nothing when the kind stays.
+func (b *books) along(old domain.Category, kind Kind) []domain.Category {
+	if kindOf(old) == kind {
+		return nil
+	}
+	var out []domain.Category
+	for _, id := range b.within(old.ID)[1:] {
+		out = append(out, turned(b.byID[id], kind))
+	}
+	return out
+}
+
+// check returns what keeps a draft from being saved. old is nil for a new category.
+func (b *books) check(draft Draft, old *domain.Category) error {
+	var problems kernel.Problems
+	name := strings.TrimSpace(draft.Name)
+	above, there := b.byID[draft.PartOfID]
+	switch {
+	case draft.Kind != Spending && draft.Kind != Income:
+		problems.Add("kind", ProblemKind)
+	case there && kindOf(above) != draft.Kind:
+		problems.Add("kind", ProblemKind)
+	case old != nil && kindOf(*old) != draft.Kind:
+		budget, err := b.countedBy(b.within(old.ID))
+		if err != nil {
+			return err
+		}
+		if budget != "" {
+			problems.Add("kind", ProblemKindBudget, budget)
+		}
+	}
+	if draft.PartOfID != "" && (!there || draft.PartOfID == draft.ID || old != nil && slices.Contains(b.within(old.ID), draft.PartOfID)) {
+		problems.Add("partOf", ProblemPart)
+	}
+	moved := old == nil || old.Name != name || b.parent[old.ID] != draft.PartOfID
+	switch {
+	case name == "":
+		problems.Add("name", ProblemName)
+	case moved && b.taken(name, draft.PartOfID, draft.ID):
+		problems.Add("name", ProblemNameTaken, name)
+	}
+	stays := old != nil && draft.TaxLine == string(old.TaxLine)
+	if draft.Kind == Spending && draft.Deductible && draft.TaxLine != "" && !stays && !schedulec.Valid(draft.TaxLine) {
+		problems.Add("taxLine", ProblemTaxLine)
+	}
+	return problems.Err()
+}
+
+// taken reports whether another category in the same place has a name. except are not counted.
+func (b *books) taken(name, place string, except ...string) bool {
+	return slices.ContainsFunc(b.in[place], func(id string) bool {
+		return !slices.Contains(except, id) && catname.EqualNames(b.byID[id].Name, name)
+	})
+}
+
+// countedBy returns the name of the first budget that counts one of the categories, or nothing.
+func (b *books) countedBy(ids []string) (string, error) {
+	budgets, err := kernel.List(b.r, kernel.Budgets)
+	if err != nil {
+		return "", err
+	}
+	for _, budget := range budgets {
+		covered := covers(b.all, budget)
+		if slices.ContainsFunc(ids, func(id string) bool { return covered[id] }) {
+			return budget.Name, nil
+		}
+	}
+	return "", nil
+}

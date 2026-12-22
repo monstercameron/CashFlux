@@ -114,11 +114,10 @@ func taxes(ctx context.Context, now rx.Getter[categories.Details]) h.Node {
 	})
 }
 
-// lineName is a line of Schedule C in words. Its number is left out, because it differs from year to
-// year while what is saved stays the same.
-func lineName(line string) kit.Text {
-	if line == "" {
+// lineName is a line of Schedule C with its number on the form of this year.
+func lineName(line categories.TaxLine) kit.Text {
+	if line.Key == "" {
 		return kit.Msg("web.categories.tax.noLine")
 	}
-	return kit.Msg("web.categories.line." + line)
+	return kit.Msg("web.categories.line."+line.Key, i18n.Str("line", line.Number))
 }

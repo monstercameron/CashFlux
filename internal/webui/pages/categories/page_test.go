@@ -29,6 +29,8 @@ type fake struct {
 	merges  []categories.Merge
 	removed []string
 	refuse  error
+	// taken is a category somebody else adds with the name of the first new one.
+	taken *categories.Choice
 }
 
 func examples() *fake { return &fake{API: page.Example()} }
@@ -71,6 +73,9 @@ func (f *fake) Merge(ctx context.Context, m categories.Merge) (categories.Merged
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.merges = append(f.merges, m)
+	if f.taken != nil && m.Into.NewName != "" {
+		return categories.Merged{}, &categories.NameInUseError{By: *f.taken}
+	}
 	return f.API.Merge(ctx, m)
 }
 
@@ -184,7 +189,7 @@ func TestCategory(t *testing.T) {
 		t.Errorf("the rules are at %q", href)
 	}
 	s = open(t, page.Example(), "/categories?open=office")
-	s.WaitFor("its tax line", has(s, "Office expense", "This year so far", "$450.00"))
+	s.WaitFor("its tax line", has(s, "18: Office expense", "This year so far", "$450.00"))
 	s = open(t, page.Example(), "/categories?open=gone")
 	s.WaitFor("that it is gone", func() bool { return len(s.QueryAll("[role=dialog]")) > 0 && !strings.Contains(s.Text(), "Edit") })
 }
@@ -246,7 +251,34 @@ func TestMerge(t *testing.T) {
 	s.WaitFor("what happens", has(s, "Everything in Gas moves to the category you choose, and Gas is deleted."))
 	press(s, "Merge")
 	s.WaitFor("the merge", func() bool { return len(told(f, &f.merges)) == 1 })
-	if m := told(f, &f.merges)[0]; m.FromID != "gas2" || m.Into != "gas" || m.NewID == "" {
+	if m := told(f, &f.merges)[0]; m.FromID != "gas2" || m.Into != (categories.MergeTarget{ID: "gas"}) || m.NewID == "" {
+		t.Errorf("merged %+v", m)
+	}
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll("form")) == 0 })
+}
+
+func TestMergeOffersTheOneThereIs(t *testing.T) {
+	f := examples()
+	f.taken = &categories.Choice{ID: "groceries", Name: "Snacks", Kind: categories.Spending}
+	s := open(t, f, "/categories?merge=eating")
+	s.WaitFor("the form", has(s, "Everything in Eating out moves"))
+	s.WaitFor("the choices", func() bool { // the field is drawn anew when they arrive
+		if len(s.QueryAll("[role=option]")) == 0 {
+			s.User.Press(s.Field("Move everything to"), "ArrowDown")
+		}
+		return len(s.QueryAll("[role=option]")) > 0
+	})
+	for _, letter := range "Snacks" {
+		s.User.Type(s.Field("Move everything to"), string(letter)) // the field is drawn anew as fewer match
+	}
+	press(s, "Merge")
+	s.WaitFor("the offer", has(s, "You already have Snacks."))
+	if m := told(f, &f.merges)[0]; m.Into != (categories.MergeTarget{NewName: "Snacks"}) {
+		t.Errorf("asked for %+v", m.Into)
+	}
+	press(s, "Merge into Snacks")
+	s.WaitFor("the merge", func() bool { return len(told(f, &f.merges)) == 2 })
+	if m := told(f, &f.merges)[1]; m.FromID != "eating" || m.Into != (categories.MergeTarget{ID: "groceries"}) {
 		t.Errorf("merged %+v", m)
 	}
 	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll("form")) == 0 })
@@ -256,8 +288,7 @@ func TestUnused(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/categories?open=unused")
 	s.WaitFor("what nothing uses", has(s, "No transaction, budget, rule or anything else uses these.", "Pets"))
-	s.User.Press(s.Field("Categories"), "ArrowDown")
-	s.Press("option", "Pets")
+	s.Press("checkbox", "Pets")
 	press(s, "Delete")
 	s.WaitFor("the deletion", func() bool { return slices.Equal(told(f, &f.removed), []string{"pets"}) })
 }

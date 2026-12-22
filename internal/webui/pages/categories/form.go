@@ -61,10 +61,10 @@ func (p *page) fields(form categories.Form) func(*validate.TypedForm[draft]) []w
 }
 
 // taxFields are folded away, and not there at all for income.
-func taxFields(m *validate.TypedForm[draft], lines []string) []widgets.FormField[draft] {
-	options := []kit.Option{{Label: lineName("")}}
+func taxFields(m *validate.TypedForm[draft], lines []categories.TaxLine) []widgets.FormField[draft] {
+	options := []kit.Option{{Label: lineName(categories.TaxLine{})}}
 	for _, line := range lines {
-		options = append(options, kit.Option{Value: line, Label: lineName(line)})
+		options = append(options, kit.Option{Value: line.Key, Label: lineName(line)})
 	}
 	income := func(t *rx.Track, _ func(string) string) bool { return m.Value(t).Kind == categories.Income }
 	out := design.Fold(kit.Msg("web.categories.one.taxes"),
