@@ -141,6 +141,17 @@ func (m *moment) valued(row *record) error {
 	return err
 }
 
+// holds reports whether a transaction is on this side.
+func (s Side) holds(t domain.Transaction, kind counted.Kind) bool {
+	switch s {
+	case Spent:
+		return kind == counted.Spent && t.Amount.IsNegative()
+	case Earned:
+		return kind == counted.Income
+	}
+	return true
+}
+
 func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]record, error) {
 	accounts, fits := m.accounts(), m.fits(who, limits)
 	counter := counted.New(m.records.Data.Transactions, m.records.Links, m.rates)
@@ -154,6 +165,9 @@ func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]r
 		entry, err := counter.Count(t)
 		if err != nil {
 			return nil, err
+		}
+		if !limits.Only.holds(t, entry.Kind) {
+			continue
 		}
 		mine := slices.DeleteFunc(slices.Clone(entry.Lines), func(line counted.Line) bool { return !fits(t, line) })
 		if len(mine) == 0 && (len(entry.Lines) > 0 || !fits(t, counted.Line{})) {

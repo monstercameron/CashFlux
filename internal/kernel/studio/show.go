@@ -344,7 +344,7 @@ func (l List) fitting() List {
 		l.CategoryID = ""
 	}
 	if l.Of != Transactions {
-		l.Tag = ""
+		l.Tag, l.Only = "", Both
 	}
 	return l
 }
@@ -358,11 +358,11 @@ func (l Line) stored() tiles.Line {
 }
 
 func listOf(l tiles.List) List {
-	return List{Of: Listed(l.Of), AccountID: l.AccountID, CategoryID: l.CategoryID, MemberID: l.MemberID, Tag: l.Tag, Order: Order(l.Order), Rows: l.Rows}
+	return List{Of: Listed(l.Of), AccountID: l.AccountID, CategoryID: l.CategoryID, MemberID: l.MemberID, Tag: l.Tag, Only: Side(l.Only), Order: Order(l.Order), Rows: l.Rows}
 }
 
 func (l List) stored() tiles.List {
-	return tiles.List{Of: string(l.Of), AccountID: l.AccountID, CategoryID: l.CategoryID, MemberID: l.MemberID, Tag: l.Tag, Order: string(l.Order), Rows: l.Rows}
+	return tiles.List{Of: string(l.Of), AccountID: l.AccountID, CategoryID: l.CategoryID, MemberID: l.MemberID, Tag: l.Tag, Only: string(l.Only), Order: string(l.Order), Rows: l.Rows}
 }
 
 func chartOf(c tiles.Chart) ChartOf {

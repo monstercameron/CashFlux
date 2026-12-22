@@ -89,6 +89,19 @@ const (
 	Oldest Order = "oldest"
 )
 
+// Side limits transactions to one direction. Transfers between the household's own accounts are on
+// neither side, and what was left out of reports is not either.
+type Side string
+
+const (
+	// Both is every transaction.
+	Both Side = ""
+	// Spent are the payments. What came back for one is not listed.
+	Spent Side = "spent"
+	// Earned is the income.
+	Earned Side = "earned"
+)
+
 // List is what the kind Records shows.
 type List struct {
 	Of Listed
@@ -96,7 +109,9 @@ type List struct {
 	// transactions and bills, a category with the ones below it transactions and budgets, a tag
 	// transactions, a member everything. Others are ignored.
 	AccountID, CategoryID, MemberID, Tag string
-	Order                                Order
+	// Only fits transactions.
+	Only  Side
+	Order Order
 	// Rows is how many to show at most: 3, 5 or 10.
 	Rows int
 }

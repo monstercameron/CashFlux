@@ -83,6 +83,7 @@ type List struct {
 	CategoryID string `json:",omitempty"`
 	MemberID   string `json:",omitempty"`
 	Tag        string `json:",omitempty"`
+	Only       string `json:",omitempty"` // which transactions: "spent", "earned" or all
 	Order      string `json:",omitempty"`
 	Rows       int
 }

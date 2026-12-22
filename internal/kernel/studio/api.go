@@ -197,6 +197,8 @@ type Ready struct {
 	// Missing lists the currencies without an exchange rate that Value leaves out.
 	Value   *Value
 	Missing []string
+	// Shown is the whole tile as the household would get it now, without a title.
+	Shown Shown
 }
 
 // Seed says what a form starts with.

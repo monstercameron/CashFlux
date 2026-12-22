@@ -107,7 +107,10 @@ func (m *moment) checkList(problems *kernel.Problems, list List) error {
 	if !list.Order.fits(list.Of) {
 		problems.Add("list.order", ProblemOrder)
 	}
-	return m.checkLimits(problems, "list", list.fitting())
+	if list = list.fitting(); list.Only != Both && list.Only != Spent && list.Only != Earned {
+		problems.Add("list.only", ProblemChoose)
+	}
+	return m.checkLimits(problems, "list", list)
 }
 
 // checkLimits reports a limit to a record that was deleted.

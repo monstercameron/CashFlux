@@ -10,6 +10,7 @@ const Average
 const BadFormula
 const Bills
 const BookDue
+const Both
 const Budgets
 const Button
 const ByName
@@ -17,6 +18,7 @@ const Categories
 const Chart
 const Choose
 const Contains
+const Earned
 const Entry
 const EverythingOf
 const Fell
@@ -101,6 +103,7 @@ const Show
 const Small
 const Smallest
 const Spending
+const Spent
 const Standard
 const Steps
 const Table
@@ -398,6 +401,8 @@ OfListed
 // transactions and bills, a category with the ones below it transactions and budgets, a tag
 // transactions, a member everything. Others are ignored.
 AccountID, CategoryID, MemberID, Tagstring
+// Only fits transactions.
+OnlySide
 OrderOrder
 // Rows is how many to show at most: 3, 5 or 10.
 Rowsint
@@ -438,6 +443,8 @@ KindKind
 // Missing lists the currencies without an exchange rate that Value leaves out.
 Value*Value
 Missing[]string
+// Shown is the whole tile as the household would get it now, without a title.
+ShownShown
 }
 type Row struct {
 ID, Titlestring
@@ -499,6 +506,7 @@ Parts[]Shown
 // Steps says what came out of each step, in the order of the draft, for the form.
 Steps[]StepShown
 }
+type Side string
 type Slice struct {
 ID, Namestring
 Restbool

@@ -40,7 +40,7 @@ func TestSavedAsTried(t *testing.T) {
 	picture := studio.Draft{ID: "us:t", Title: "Beach", Kind: studio.Picture, Width: studio.Full, File: studio.File{ID: "photo", Name: "Beach", Picture: true, Describe: "At sea"}}
 	table := studio.Draft{ID: "us:t", Title: "Prices", Kind: studio.Table, Width: studio.Half, File: studio.File{ID: "sheet", Name: "Prices"}}
 	for i, d := range []studio.Draft{
-		figure("income", "savings_rate"), list(studio.List{Of: studio.Transactions, CategoryID: "food", Rows: 3}), chart(studio.ChartOf{Over: studio.Flow, Months: 12}), note("We have {{income}}"), picture, table,
+		figure("income", "savings_rate"), list(studio.List{Of: studio.Transactions, CategoryID: "food", Only: studio.Spent, Rows: 3}), chart(studio.ChartOf{Over: studio.Flow, Months: 12}), note("We have {{income}}"), picture, table,
 		steps(transactions, keep("category", studio.Is, "food"), sum(studio.Added, "amount", "month"), as(studio.Chart)),
 		steps(studio.Step{Kind: studio.Take, Chart: studio.ChartOf{Over: studio.Shares, Months: 6}}, draw, named("part", take("income")), studio.Step{Kind: studio.Work, Formula: "part / 2"}, studio.Step{Kind: studio.Show, As: studio.Figure, Line: studio.Line{Shown: studio.Number, Below: "half"}}, from(studio.Step{Kind: studio.Join}, "b", "e")),
 	} {
@@ -103,6 +103,7 @@ func TestWhatATileNeeds(t *testing.T) {
 		{"no records", list(studio.List{}), "list.of choose"},
 		{"to-dos by size", list(studio.List{Of: studio.Tasks, Order: studio.Largest}), "list.order order"},
 		{"accounts by age", list(studio.List{Of: studio.Accounts, Order: studio.Oldest}), "list.order order"},
+		{"an unknown side", list(studio.List{Of: studio.Transactions, Only: "back"}), "list.only choose"},
 		{"a gone account", list(studio.List{Of: studio.Transactions, AccountID: "gone"}), "list.accountId choose"},
 		{"a gone member", list(studio.List{Of: studio.Tasks, MemberID: "gone"}), "list.memberId choose"},
 		{"no chart", chart(studio.ChartOf{}), "chart.over choose"},
@@ -288,6 +289,7 @@ func TestStartingATile(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
+	shows := make(map[string]string)
 	for _, one := range ready {
 		if got = append(got, one.ID+" "+value(one.Value)); one.ID == "daily" {
 			got = got[:0] // What is safe to spend has its own tests.
@@ -296,8 +298,26 @@ func TestStartingATile(t *testing.T) {
 		if form.Draft.Title != "" || form.Draft.Kind != one.Kind || !slices.Equal(form.Draft.Places, []string{"trip"}) || !strings.HasPrefix(form.Draft.ID, "us:") || form.Stamp != "" {
 			t.Errorf("%s starts with %+v", one.ID, form.Draft)
 		}
+		shows[one.ID] = text(h.show(t, form.Draft))
+		if got := text(one.Shown); got != shows[one.ID] || one.Shown.Kind != one.Kind || one.Shown.Width != form.Draft.Width {
+			t.Errorf("%s is offered with %q and starts with %q", one.ID, got, shows[one.ID])
+		}
 		form.Draft.Title = "T"
 		h.add(t, form.Draft)
+	}
+	for id, want := range map[string]string{
+		"daily":    "253.21 (a day until the end of the month); without CHF", // 3700, less 80 for Power and 75 for the car, over 14 days
+		"kept":     "62.50% (of 3000.00); without CHF",
+		"flow":     "10-31 0.00/0.00; 11-30 0.00/0.00; 12-31 0.00/0.00; 01-31 0.00/0.00; 02-28 1000.00/200.00; 03-18 3000.00/1125.00; kept 2675.00; without CHF",
+		"share":    "37.50% (of 3000.00); without CHF",
+		"months":   "10-31 0.00; 11-30 0.00; 12-31 0.00; 01-31 0.00; 02-28 200.00; 03-18 1125.00; highest 1125.00; without CHF",
+		"category": "10-31 0.00; 11-30 0.00; 12-31 0.00; 01-31 0.00; 02-28 0.00; 03-18 1060.00; highest 1060.00", // House, where most went
+		"largest":  "Landlord -1000.00; Market -100.00; Cafe -25.00; Zug -10.00; without CHF",
+		"debt":     "0.68% (of 3700.00); without CHF",
+	} {
+		if shows[id] != want {
+			t.Errorf("%s shows %q", id, shows[id])
+		}
 	}
 	if want := []string{"kept 62.50%", "flow nothing", "share 37.50%", "months nothing", "category nothing", "largest nothing", "debt 0.68%"}; !slices.Equal(got, want) {
 		t.Errorf("ready are %q", got)

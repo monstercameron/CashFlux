@@ -83,10 +83,8 @@ func (m *moment) startFrom(from string) (Draft, error) {
 	case Steps:
 		return Draft{Kind: Steps, Time: OnPage, Width: Half, Steps: []Step{{ID: "s1", Kind: Take, Of: Transactions}, {ID: "s2", Kind: Show, As: Records, List: List{Rows: 5}}}}, nil
 	}
-	for _, ready := range readyTiles() {
-		if ready.ID == from {
-			return ready, nil
-		}
+	if ready, ok, err := m.readyTile(from); ok || err != nil {
+		return ready, err
 	}
 	tile, err := m.saved(from)
 	if err != nil {
