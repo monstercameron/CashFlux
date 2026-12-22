@@ -6,7 +6,8 @@
 //
 // The rules:
 //   - A transfer is neither spending nor income.
-//   - A transaction that is left out of reports counts as nothing.
+//   - A transaction that is left out of reports counts as nothing, and so does a balance correction:
+//     it says what an account holds, not that money was spent or came in.
 //   - Money back that is linked to its purchase is taken off the purchase, on the day of the
 //     purchase. It is no income.
 //   - A split counts by its lines. With a question about a category or a person only the lines that
@@ -30,7 +31,7 @@ type Kind int
 
 // The kinds.
 const (
-	Nothing Kind = iota // left out of reports
+	Nothing Kind = iota // left out of reports, or a balance correction
 	Spent
 	Income
 	Moved
@@ -140,7 +141,7 @@ func (c Counter) convert(m money.Money) (money.Money, error) { return c.rates.Co
 
 func kindOf(t domain.Transaction) Kind {
 	switch {
-	case !t.CountsInReports():
+	case !t.CountsInReports() || t.IsBalanceCheckpoint():
 		return Nothing
 	case t.IsTransfer():
 		return Moved

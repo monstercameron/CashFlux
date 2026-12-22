@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -38,6 +39,7 @@ func TestCount(t *testing.T) {
 		line("a", eur(-3_33)), line("b", eur(-3_33)), line("c", eur(-3_34))}}
 	hidden := domain.Transaction{ID: "hidden", Amount: usd(-90_00), ExcludeFromReports: true}
 	moved := domain.Transaction{ID: "moved", Amount: usd(-500_00), TransferAccountID: "savings"}
+	corrected := domain.Transaction{ID: "corrected", Amount: usd(70_00), BalanceCheckpointAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}
 	odd := domain.Transaction{ID: "odd", CategoryID: "food", Amount: usd(-10_00), Splits: []domain.CategorySplit{line("home", usd(-9_00))}}
 	unknown := domain.Transaction{ID: "unknown", CategoryID: "food", Amount: money.New(-50_00, "CHF")}
 	type counts struct {
@@ -59,6 +61,7 @@ func TestCount(t *testing.T) {
 		{"a quarter of a split came back", receipt, []domain.TxnLink{refund("receipt", "part", money.Money{})}, counts{Spent, -90_00, []int64{-60_00, -30_00}, false}},
 		{"the parts of a foreign split are the whole", abroad, nil, counts{Spent, -10_85, []int64{-3_61, -3_62, -3_62}, false}},
 		{"left out of reports", hidden, nil, counts{Nothing, -90_00, []int64{-90_00}, false}},
+		{"a balance correction", corrected, nil, counts{Nothing, 70_00, []int64{70_00}, false}},
 		{"a transfer", moved, nil, counts{Moved, -500_00, []int64{-500_00}, false}},
 		{"parts that do not add up count as one", odd, nil, counts{Spent, -10_00, []int64{-10_00}, false}},
 		{"no rate", unknown, nil, counts{Spent, 0, []int64{0}, true}},
