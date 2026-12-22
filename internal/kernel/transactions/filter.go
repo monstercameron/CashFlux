@@ -256,6 +256,8 @@ func (f *filter) state(t domain.Transaction) bool {
 		return len(t.Attachments) > 0
 	case Unpaired:
 		return f.b.unpaired(t)
+	case Uneven:
+		return uneven(t)
 	default:
 		return true
 	}
@@ -279,9 +281,16 @@ func (f *filter) says(t domain.Transaction) bool {
 	if f.number != "" && f.number == writtenNumber(money.FormatMinor(t.Amount.Abs().Amount, currency.Decimals(t.Amount.Currency))) {
 		return true
 	}
-	texts := append([]string{t.Payee, t.Desc, f.b.payee(t)}, t.Tags...)
-	if t.IsTransfer() {
+	texts := append([]string{t.Payee, t.Desc, f.b.payee(t), f.b.account[t.AccountID].Name}, t.Tags...)
+	switch {
+	case t.IsTransfer():
 		texts = append(texts, f.b.account[t.TransferAccountID].Name)
+	case t.HasSplits():
+		for _, part := range t.Splits {
+			texts = append(texts, f.b.category[part.CategoryID].Name)
+		}
+	default:
+		texts = append(texts, f.b.category[t.CategoryID].Name)
 	}
 	for _, value := range t.Custom {
 		if text, ok := value.(string); ok {

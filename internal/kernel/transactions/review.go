@@ -63,7 +63,8 @@ func (b *books) piles(view View) (map[TierKind][]*pile, error) {
 	return out, nil
 }
 
-// pileOf says what a transaction waits together with. One without a name waits alone.
+// pileOf says what a transaction waits together with. One without a name waits alone, and
+// so does what is broken, because each is put right by itself.
 func (b *books) pileOf(tier TierKind, t domain.Transaction) (pile, error) {
 	p := pile{payee: b.payee(t)}
 	key := []string{string(tier), b.shop(t)}
@@ -82,11 +83,10 @@ func (b *books) pileOf(tier TierKind, t domain.Transaction) (pile, error) {
 		if t.IsTransfer() {
 			p.payee, p.account = "", b.account[t.TransferAccountID].Name
 		}
-		key = append(key, "transfer:"+t.TransferAccountID)
 	default:
 		key = append(key, string(flowOf(t)))
 	}
-	if p.payee == "" {
+	if p.payee == "" || tier == TierBroken {
 		key = append(key, t.ID)
 	}
 	p.id = strings.Join(key, "|")
@@ -141,10 +141,15 @@ func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
 		return Merchant{}, err
 	}
 	total, err := b.booked(rows)
+	if err != nil {
+		return Merchant{}, err
+	}
+	loose, excess, err := unevenBy(rows[0])
 	return Merchant{
 		ID: p.id, Payee: p.payee, Transactions: refs, Suggested: p.suggested, Account: p.account, Total: total,
 		From: dateutil.CalendarDayUTC(rows[len(rows)-1].Date), To: dateutil.CalendarDayUTC(rows[0].Date),
 		Unpaired: kind == TierBroken && rows[0].IsTransfer(), Unbalanced: kind == TierBroken && !rows[0].IsTransfer(),
+		Loose: loose, Excess: excess,
 	}, err
 }
 

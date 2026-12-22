@@ -20,6 +20,33 @@ func (s service) SplitForm(ctx context.Context, transactionID string) (SplitForm
 	return query(ctx, s, func(b *books) (SplitForm, error) { return b.splitForm(transactionID, s.canEdit()) })
 }
 
+// uneven reports whether a transaction is a split whose parts do not add up to it.
+func uneven(t domain.Transaction) bool { return t.HasSplits() && !t.SplitsReconcile() }
+
+// unevenBy returns what of a split is in none of its parts, or by how much they are more than the
+// whole. Both are nil when the parts add up.
+func unevenBy(t domain.Transaction) (loose, excess *money.Money, err error) {
+	if !uneven(t) {
+		return nil, nil, nil
+	}
+	parts, err := domain.SplitsTotalChecked(t.Splits)
+	if err != nil {
+		return nil, nil, fmt.Errorf("transactions: add up the parts of %s: %w", t.ID, err)
+	}
+	rest, err := t.Amount.Sub(money.New(parts.Amount, t.Amount.Currency))
+	if err != nil {
+		return nil, nil, err
+	}
+	size, err := rest.AbsChecked()
+	if err != nil {
+		return nil, nil, err
+	}
+	if rest.IsNegative() == t.Amount.IsNegative() && !t.Amount.IsZero() {
+		return &size, nil, nil
+	}
+	return nil, &size, nil
+}
+
 func (b *books) splitForm(id string, canEdit bool) (SplitForm, error) {
 	t, err := b.one(id)
 	if err != nil {
@@ -46,6 +73,11 @@ func (b *books) splitForm(id string, canEdit bool) (SplitForm, error) {
 			}
 		}
 		out.Lines = append(out.Lines, SplitLine{ID: lineID(i), CategoryID: b.categoryInUse(part.CategoryID), MemberID: part.MemberID, Amount: &size})
+	}
+	if loose, _, err := unevenBy(t); err != nil {
+		return SplitForm{}, err
+	} else if loose != nil {
+		out.Lines = append(out.Lines, SplitLine{ID: lineID(len(out.Lines))})
 	}
 	if len(out.Lines) == 0 {
 		out.Lines = []SplitLine{{ID: lineID(0), CategoryID: b.categoryInUse(t.CategoryID)}, {ID: lineID(1)}}

@@ -201,6 +201,8 @@ const (
 	// MarkLater is dated after today, MarkPart is one or more parts of Row.Of.
 	MarkLater Mark = "later"
 	MarkPart  Mark = "part"
+	// MarkUneven is a split whose parts do not add up to it, by Row.Loose or Row.Excess.
+	MarkUneven Mark = "uneven"
 	// MarkBack means that Row.Back came back for this purchase, or that this is money back for one.
 	MarkBack Mark = "back"
 	// MarkTwice was probably entered more than once.
@@ -233,8 +235,11 @@ type Row struct {
 	// CategoryID and Category are empty without one and for a split; Parts then counts its lines.
 	CategoryID, Category string
 	Parts                int
-	AccountID, Account   string
-	Other                string
+	// Loose is what of a split is in none of its parts, and Excess by how much the parts are more than
+	// the whole. At most one is set, above zero, and both are nil when the parts add up.
+	Loose, Excess      *money.Money
+	AccountID, Account string
+	Other              string
 	// Members are the names of the people it is for; empty is everyone. ForOthers says that they are
 	// named and are not simply the ones the account belongs to, so that a list has to say it.
 	Members   []string
@@ -283,6 +288,8 @@ type Choices struct {
 	Kinds   []AccountKind
 	Tags    []string
 	Sources []Source
+	// Uneven says that there is a split whose parts do not add up, so that the state is worth offering.
+	Uneven bool
 }
 
 // AccountKind is a kind of account, such as checking.
@@ -351,7 +358,8 @@ type Tier struct {
 	Merchants []Merchant
 }
 
-// Merchant is one payee with everything of it that waits in a tier.
+// Merchant is one payee with everything of it that waits in a tier. A split that does not add up is one
+// of its own.
 type Merchant struct {
 	// ID is unique within the review.
 	ID           string
@@ -366,6 +374,8 @@ type Merchant struct {
 	Account    string
 	Unpaired   bool
 	Unbalanced bool
+	// Loose and Excess are those of Row, for an unbalanced one.
+	Loose, Excess *money.Money
 }
 
 // Calendar is a month by days.

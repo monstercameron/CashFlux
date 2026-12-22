@@ -43,6 +43,9 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	if category, ok := b.category[h.CategoryID]; ok && !h.HasSplits() {
 		out.CategoryID, out.Category = category.ID, category.Name
 	}
+	if out.Loose, out.Excess, err = unevenBy(h.Transaction); err != nil {
+		return Row{}, err
+	}
 	if back, ok := b.counter.Back(h.ID); ok {
 		out.Back = &back
 	}
@@ -100,6 +103,8 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 		out.Mark = MarkLater
 	case h.part:
 		out.Mark = MarkPart
+	case uneven(h.Transaction):
+		out.Mark = MarkUneven
 	case out.Back != nil:
 		out.Mark = MarkBack
 	case b.twice(h.ID):

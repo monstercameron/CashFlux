@@ -121,11 +121,21 @@ func (b *books) normal(v View) View {
 	v.Time = Time{From: within.from, To: within.to}
 	v.Day, v.Limit = time.Time{}, 0
 	v.Search, v.Shop = strings.ToLower(strings.TrimSpace(v.Search)), strings.ToLower(strings.TrimSpace(v.Shop))
+	v.Min, v.Max = b.inBase(v.Min), b.inBase(v.Max)
 	for _, list := range []*[]string{&v.AccountIDs, &v.CategoryIDs, &v.MemberIDs, &v.Tags} {
 		sorted := slices.Compact(slices.Sorted(slices.Values(*list)))
 		*list = append([]string(nil), sorted...)
 	}
 	return v
+}
+
+// inBase returns a limit of a view with the household's currency, which it may leave out.
+func (b *books) inBase(limit *money.Money) *money.Money {
+	if limit == nil {
+		return nil
+	}
+	out := money.New(limit.Amount, b.rates.Base)
+	return &out
 }
 
 // fromCriteria turns the filters of the former page into a view. What it could hide of transfers and

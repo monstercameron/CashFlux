@@ -92,7 +92,8 @@ type API interface {
 	Snooze(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 
 	// SplitForm returns the parts of a split. For a transaction without parts it suggests those of
-	// the last split with the same payee, scaled to this amount, or two empty lines.
+	// the last split with the same payee, scaled to this amount, or two empty lines. When something
+	// of a split is in none of its parts, one empty line follows them, which gets the rest.
 	SplitForm(ctx context.Context, transactionID string) (SplitForm, error)
 	// CheckSplit says what Split would save, without saving it.
 	CheckSplit(ctx context.Context, split Split) (SplitCheck, error)
@@ -207,6 +208,8 @@ const (
 	WithReceipt State = "receipt"
 	// Unpaired are transfers whose other side does not exist in the household's records.
 	Unpaired State = "unpaired"
+	// Uneven are splits whose parts do not add up to the transaction.
+	Uneven State = "uneven"
 )
 
 // By is how a list is ordered or grouped.
@@ -243,7 +246,8 @@ const None = "none"
 type View struct {
 	Time Time
 	// Search looks for the text, without regard to case, in the payee, what the bank wrote, the
-	// note, tags and the household's own text fields, and for an amount that is written the same.
+	// note, tags, the names of the account and the category and the household's own text fields, and
+	// for an amount that is written the same. A split is found by the category of any part, as a whole.
 	Search string
 	// Shop is a payee as the household names it, with the household's rules for names applied.
 	Shop string
@@ -265,8 +269,8 @@ type View struct {
 	Flow     Flow
 	State    State
 	Source   Source
-	// Min and Max are in the household's currency, without a sign, and both included. An amount
-	// without an exchange rate does not match either.
+	// Min and Max are in the household's currency, without a sign, and both included; their Currency
+	// may be left empty. An amount without an exchange rate does not match either.
 	Min, Max *money.Money
 	Review   Waiting
 

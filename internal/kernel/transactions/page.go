@@ -388,6 +388,7 @@ func (b *books) choices() (Choices, error) {
 		if t.Source != "" {
 			sources[t.Source] = true
 		}
+		out.Uneven = out.Uneven || uneven(t)
 	}
 	for _, a := range b.accounts {
 		if used[a.ID] {

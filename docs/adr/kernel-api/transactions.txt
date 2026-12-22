@@ -48,6 +48,7 @@ const MarkLater
 const MarkLeftOut
 const MarkPart
 const MarkTwice
+const MarkUneven
 const MarkUnpaired
 const Month
 const Months
@@ -113,6 +114,7 @@ const TierUnsure
 const TransfersOnly
 const Uncleared
 const Uncounted
+const Uneven
 const Unpaired
 const WhyBefore
 const WhyKnown
@@ -182,7 +184,8 @@ Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 Snooze(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 
 // SplitForm returns the parts of a split. For a transaction without parts it suggests those of
-// the last split with the same payee, scaled to this amount, or two empty lines.
+// the last split with the same payee, scaled to this amount, or two empty lines. When something
+// of a split is in none of its parts, one empty line follows them, which gets the rest.
 SplitForm(ctx context.Context, transactionID string) (SplitForm, error)
 // CheckSplit says what Split would save, without saving it.
 CheckSplit(ctx context.Context, split Split) (SplitCheck, error)
@@ -329,6 +332,8 @@ Accounts, Banks, Categories, Members, Budgets, Events[]Choice
 Kinds[]AccountKind
 Tags[]string
 Sources[]Source
+// Uneven says that there is a split whose parts do not add up, so that the state is worth offering.
+Unevenbool
 }
 type Concern struct {
 KindConcernKind
@@ -525,6 +530,8 @@ Suggested*Suggestion
 Accountstring
 Unpairedbool
 Unbalancedbool
+// Loose and Excess are those of Row, for an unbalanced one.
+Loose, Excess*money.Money
 }
 type Page struct {
 // Today is the household's day, From and To the first and last day of the view; zero when open.
@@ -611,6 +618,9 @@ FlowFlow
 // CategoryID and Category are empty without one and for a split; Parts then counts its lines.
 CategoryID, Categorystring
 Partsint
+// Loose is what of a split is in none of its parts, and Excess by how much the parts are more than
+// the whole. At most one is set, above zero, and both are nil when the parts add up.
+Loose, Excess*money.Money
 AccountID, Accountstring
 Otherstring
 // Members are the names of the people it is for; empty is everyone. ForOthers says that they are
@@ -721,7 +731,8 @@ Totalmoney.Money
 type View struct {
 TimeTime
 // Search looks for the text, without regard to case, in the payee, what the bank wrote, the
-// note, tags and the household's own text fields, and for an amount that is written the same.
+// note, tags, the names of the account and the category and the household's own text fields, and
+// for an amount that is written the same. A split is found by the category of any part, as a whole.
 Searchstring
 // Shop is a payee as the household names it, with the household's rules for names applied.
 Shopstring
@@ -743,8 +754,8 @@ ImportIDstring
 FlowFlow
 StateState
 SourceSource
-// Min and Max are in the household's currency, without a sign, and both included. An amount
-// without an exchange rate does not match either.
+// Min and Max are in the household's currency, without a sign, and both included; their Currency
+// may be left empty. An amount without an exchange rate does not match either.
 Min, Max*money.Money
 ReviewWaiting
 
