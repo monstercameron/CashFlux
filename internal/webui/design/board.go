@@ -173,7 +173,7 @@ func bothSides(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
 	}
 	return Turning(ctx, o.Turned, func(ctx context.Context) h.Node { return tile(ctx, o, size) }, func(ctx context.Context) h.Node {
 		id := a11y.UseID(ctx, "tile")
-		return tileFrame(ctx, id, h.H2(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx)), o.Back(ctx))
+		return tileFrame(ctx, id, h.Div(tileHead.Sheet(), h.H2(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))), o.Back(ctx))
 	})
 }
 
@@ -188,11 +188,11 @@ func tile(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
 		}
 		return tileReady
 	}
-	parts := []h.Item{h.BindAttr("data-size", func(t *rx.Track) string { return string(size(t)) }),
-		h.H2(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}
+	head := []h.Item{tileHead.Sheet(), h.H2(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}
 	if o.Link != nil {
-		parts = append(parts, h.Div(tileLink.Sheet(), textLink(ctx, func(*rx.Track) widgets.Action { return *o.Link })))
+		head = append(head, h.Div(tileLink.Sheet(), textLink(ctx, func(*rx.Track) widgets.Action { return *o.Link })))
 	}
+	parts := []h.Item{h.BindAttr("data-size", func(t *rx.Track) string { return string(size(t)) }), h.Div(head...)}
 	return tileFrame(ctx, id, append(parts, h.Key(state, func(ctx context.Context, now tileState) h.Node {
 		switch now {
 		case tileBroken:

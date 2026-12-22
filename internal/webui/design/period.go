@@ -77,14 +77,15 @@ func (o PeriodOpts) step(first time.Time, by int) time.Time {
 var (
 	// periodStyle hangs the padding of the first arrow out, so that it lines up with the title.
 	periodStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: inline-flex; align-items: center; margin-inline-start: calc(-1 * var(--fw-space-sm))"))
+		return css.Style(css.Decls("display: inline-flex; align-items: center; max-width: 100%; margin-inline-start: calc(-1 * var(--fw-space-sm))"))
 	}}
-	// periodNameStyle is as wide as the longest month, so that the buttons stay under the pointer.
+	// periodNameStyle is as wide as the longest month, so that the buttons stay under the pointer. With
+	// large text on a phone it gives way, and the year goes below the month.
 	periodNameStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("min-width: 9.5em; text-align: center; font-weight: var(--fw-weight-semibold)"))
+		return css.Style(css.Decls("width: 9.5em; min-width: 0; text-align: center; font-weight: var(--fw-weight-semibold)"))
 	}}
 	yearNameStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("min-width: 4em; text-align: center; font-weight: var(--fw-weight-semibold)"))
+		return css.Style(css.Decls("width: 4em; min-width: 0; text-align: center; font-weight: var(--fw-weight-semibold)"))
 	}}
 )
 

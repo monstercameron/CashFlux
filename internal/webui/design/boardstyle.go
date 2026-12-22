@@ -8,6 +8,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
 
+// tileLines puts the parts of a tile below each other.
+const tileLines = `grid-template: "head" auto "says" auto "body" 1fr / minmax(0, 1fr)`
+
 var (
 	atSplit = "(min-width: " + ds.Value("--fw-bp-split") + ")"
 
@@ -37,13 +40,22 @@ var (
 		return css.Style(css.Media(atSplit, css.After(css.Decls(`content: ""; display: block; height: var(--fw-space-md)`))))
 	}}
 	tileStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls(`display: grid; grid-template: "title link" auto "says says" auto "body body" 1fr / minmax(0, 1fr) auto; align-items: baseline; gap: var(--fw-space-xs) var(--fw-space-md); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal)`),
-			css.Media("not all and "+atSplit, css.AttrSel(`[data-size="small"]`, css.Decls(`grid-template: "title says" auto "body link" auto / minmax(0, 1fr) auto`))))
+		return css.Style(css.Decls(`display: grid; `+tileLines+`; align-items: baseline; gap: var(--fw-space-xs) var(--fw-space-md); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal)`),
+			css.Media("not all and "+atSplit, css.AttrSel(`[data-size="small"]`, css.Decls(`--head: contents; grid-template: "title says" auto "body link" auto / minmax(0, 1fr) fit-content(60%)`),
+				// With large text there is no room for two parts beside each other.
+				css.Container(slimList, css.Decls("--head: flex; "+tileLines)))))
+	}}
+	// The link goes below the title when that would not have room for its longest word. In a small tile
+	// on a phone both have places of their own.
+	tileHead = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-area: head; display: var(--head, flex); flex-wrap: wrap; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); min-width: 0"))
 	}}
 	tileTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-area: title; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"))
+		return css.Style(css.Decls("grid-area: title; flex: 1 1 min-content; margin: 0; min-width: 0; overflow-wrap: break-word; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"))
 	}}
-	tileLink = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("grid-area: link; justify-self: end")) }}
+	tileLink = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-area: link; justify-self: end; min-width: 0; overflow-wrap: break-word"))
+	}}
 	tileSays = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-area: says; margin: 0; max-width: 60ch; text-wrap: pretty; font-size: var(--fw-text-body); color: var(--fw-fg)"))
 	}}

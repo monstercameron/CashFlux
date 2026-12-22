@@ -83,6 +83,9 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		// What opens below a line of text is as tall as a finger needs. The widget forgets that for its
 		// quiet form: monstercameron/GoWebFrameWidgets#263.
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, "summary[data-quiet]", css.Decls("min-block-size: var(--fw-touch-target)")),
+		// The buttons in the head of a panel go below its title before the title breaks inside a word. The
+		// widget lets the title shrink to nothing: monstercameron/GoWebFrameWidgets#267.
+		css.Global(css.LayerWhen, "[data-open] > :is(h2, h3, h4, h5, h6):first-child", css.Decls("flex-basis: min-content")),
 		// Without a title there is nothing for the first setting to be kept apart from.
 		css.Global(css.LayerWhen, "ul[data-untitled] > li:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
 	}, theme.Globals()...), paperCSS(theme)...)
