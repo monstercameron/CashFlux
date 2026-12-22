@@ -531,7 +531,7 @@ func computeAtoms(d Data) map[string]float64 {
 	// catalog entry says so in its doc.
 	runwayDaysAtBurn := 0.0
 	if liquidErr == nil {
-		_, burn := cashflow.TrailingMonthly(d.Transactions, d.Rates, base, d.Now, 3)
+		_, burn := cashflow.TrailingMonthly(d.budgetLedger(), d.Rates, base, d.Now, 3)
 		if days, ok := runway.DaysAtBurn(liquid.Amount, burn); ok {
 			runwayDaysAtBurn = float64(days)
 		}
@@ -905,7 +905,12 @@ func RecurringVarSlug(s string) string { return budgetVarSlug(s) }
 func addRecurringVars(out map[string]float64, d Data, major func(int64) float64, rates currency.Rates) {
 	var in, outflow int64
 	inErr, outErr := error(nil), error(nil)
+	active := 0
 	for _, r := range d.Recurring {
+		if !r.Active() {
+			continue // nothing comes in or goes out while it is paused, or after it was cancelled
+		}
+		active++
 		monthly, err := recurringview.MonthlyEquivalent(r)
 		if err != nil {
 			if r.Amount.Amount > 0 {
@@ -952,7 +957,7 @@ func addRecurringVars(out map[string]float64, d Data, major func(int64) float64,
 			out["recurring_monthly_net"] = major(net)
 		}
 	}
-	out["recurring_count"] = float64(len(d.Recurring))
+	out["recurring_count"] = float64(active)
 	for _, base := range RecurringVarBases(d.Recurring) {
 		r := base.Recurring
 		if monthly, err := recurringview.MonthlyEquivalent(r); err == nil {
