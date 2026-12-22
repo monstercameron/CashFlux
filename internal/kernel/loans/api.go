@@ -201,6 +201,10 @@ type Span struct{ Years, Months int }
 type Loan struct {
 	Row
 	Facts Facts
+	// Next is the next payment as things stand, without Chosen. It is nil unless State is Ends or
+	// NeverEnds. When the payment is less than the interest, Principal is below zero and Left is more
+	// than what is owed today.
+	Next *Month
 	// Stops are amounts to try, from nothing extra upwards: round ones up to about one payment, 12 at
 	// most. The first one is what happens now. They are empty unless State is Ends or NeverEnds.
 	Stops []Stop
@@ -212,7 +216,7 @@ type Loan struct {
 	// TwoWeeks is what paying half every two weeks does. It is nil when that saves no interest or when
 	// the loan does not end.
 	TwoWeeks *TwoWeeks
-	// Balances is what is owed today and after each payment as things stand, FasterBalances the same with
+	// Balances is what is owed today and after each payment as things stand, FasterBalances those of
 	// Chosen. A schedule of more than 120 payments is given after every twelfth of them, and after the
 	// last. Each is empty when that schedule does not end; FasterBalances also without Chosen.
 	Balances, FasterBalances []DayAmount
@@ -245,6 +249,9 @@ type Stop struct {
 	// Sooner and Saves compare with nothing extra. They are zero for EndsNow and Still.
 	Sooner Span
 	Saves  money.Money
+	// Balances is what is owed with the extra, on the days by the rule of Loan.Balances. Empty when
+	// Effect is Still.
+	Balances []DayAmount
 }
 
 // TwoWeeks is paying half every two weeks, which makes 26 halves a year instead of 24. It is worked out

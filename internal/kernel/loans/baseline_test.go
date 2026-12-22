@@ -3,6 +3,7 @@
 package loans_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -77,7 +78,10 @@ func TestExampleWithMore(t *testing.T) {
 	got := exampleLoan(t, "100", func(*domain.Account) {})
 	want := loans.Stop{Extra: usd(100_00), Pays: usd(720_00), Effect: loans.Sooner, Ends: time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC),
 		Interest: usd(1294_19), Sooner: loans.Span{Months: 4}, Saves: usd(225_48)}
-	if got.Chosen == nil || *got.Chosen != want {
+	if got.Chosen == nil {
+		t.Fatal("nothing is said about the extra amount")
+	}
+	if want.Balances = got.Chosen.Balances; len(want.Balances) != 26 || !reflect.DeepEqual(*got.Chosen, want) {
 		t.Errorf("got %+v, want %+v", got.Chosen, want)
 	}
 	count, last := 0, money.Money{}

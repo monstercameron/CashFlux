@@ -300,12 +300,16 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 	if l.State != Ends && l.State != NeverEnds {
 		return out, nil
 	}
+	if out.Next, err = l.next(); err != nil {
+		return nil, err
+	}
 	decimals := currency.Decimals(l.account.Currency)
 	for _, extra := range repay.Stops(l.terms.Payment, decimals) {
-		stop, _, err := l.stop(extra)
+		stop, with, err := l.stop(extra)
 		if err != nil {
 			return nil, err
 		}
+		stop.Balances = l.balances(b.Today, with)
 		out.Stops = append(out.Stops, stop)
 	}
 	plan := l.plan
@@ -314,13 +318,14 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 		if err != nil {
 			return nil, err
 		}
+		chosen.Balances = l.balances(b.Today, faster)
 		out.Chosen, plan = &chosen, faster
 		for i, stop := range out.Stops {
 			if stop.Extra.Amount <= chosen.Extra.Amount {
 				out.Place = i
 			}
 		}
-		out.FasterBalances = l.balances(b.Today, faster)
+		out.FasterBalances = chosen.Balances
 	}
 	out.Balances = l.balances(b.Today, l.plan)
 	if plan.Clears {
@@ -330,6 +335,29 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 		out.TwoWeeks, err = l.twoWeeks()
 	}
 	return out, err
+}
+
+// next is the next payment without anything extra.
+func (l loan) next() (*Month, error) {
+	if l.State == Ends {
+		out := l.month(l.plan.Rows[0])
+		return &out, nil
+	}
+	interest, err := repay.Interest(l.terms.Owed, l.terms.APR, 1)
+	if err != nil {
+		return nil, err
+	}
+	left, err := money.Add(l.terms.Owed, interest)
+	if err != nil {
+		return nil, err
+	}
+	return &Month{Day: l.terms.First, Payment: l.amount(l.terms.Payment), Interest: l.amount(interest),
+		Principal: l.amount(l.terms.Payment - interest), Left: l.amount(left - l.terms.Payment)}, nil
+}
+
+func (l loan) month(row payoff.AmortRow) Month {
+	return Month{Day: row.Date, Payment: l.amount(row.PaymentMinor), Interest: l.amount(row.InterestMinor),
+		Principal: l.amount(row.PrincipalMinor), Left: l.amount(row.BalanceMinor)}
 }
 
 // stop is what an extra amount does, with its schedule.
@@ -400,8 +428,7 @@ func (l loan) years(plan payoff.Schedule) []Year {
 		year := &out[len(out)-1]
 		year.Interest.Amount += row.InterestMinor
 		year.Left = l.amount(row.BalanceMinor)
-		year.Months = append(year.Months, Month{Day: row.Date, Payment: l.amount(row.PaymentMinor), Interest: l.amount(row.InterestMinor),
-			Principal: l.amount(row.PrincipalMinor), Left: year.Left})
+		year.Months = append(year.Months, l.month(row))
 	}
 	return slices.Clip(out)
 }

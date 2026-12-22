@@ -125,6 +125,19 @@ func TestAnExtraAmount(t *testing.T) {
 	if n := len(got.FasterBalances); n == 0 || n >= len(got.Balances) || !got.FasterBalances[n-1].Amount.IsZero() || len(got.Balances) != got.Facts.Left+1 {
 		t.Errorf("%d and %d balances", n, len(got.Balances))
 	}
+	for i, stop := range append(got.Stops, *c) {
+		if n := len(stop.Balances); n < 2 || stop.Balances[0] != got.Balances[0] || !stop.Balances[n-1].Day.Equal(stop.Ends) || !stop.Balances[n-1].Amount.IsZero() {
+			t.Errorf("stop %d of %v goes along %+v", i, stop.Extra, stop.Balances)
+		}
+	}
+	if !reflect.DeepEqual(got.FasterBalances, c.Balances) || !reflect.DeepEqual(got.Stops[0].Balances, got.Balances) {
+		t.Error("the same amount has two pictures")
+	}
+	// $16,200.00 at 7.4 % cost $99.90 in the first month. The extra amount does not change this.
+	want := loans.Month{Day: on(7, 5), Payment: usd(620_00), Interest: usd(99_90), Principal: usd(520_10), Left: usd(15679_90)}
+	if got.Next == nil || *got.Next != want || *got.Next != *plain.Next {
+		t.Errorf("next %+v, want %+v", got.Next, want)
+	}
 	if years := got.Years; !years[len(years)-1].Months[len(years[len(years)-1].Months)-1].Day.Equal(c.Ends) {
 		t.Errorf("the years are not those of the chosen amount")
 	}
@@ -180,6 +193,24 @@ func TestWhatIsSaidAboutOneLoan(t *testing.T) {
 				t.Errorf("answer %+v\nwant   %+v\nloan %+v", got.Answer, tc.want, got.Loan)
 			}
 		})
+	}
+}
+
+func TestTheNextPaymentOfALoanThatNeverEnds(t *testing.T) {
+	for payment, left := range map[int64]int64{99_90: 16200_00, 90_00: 16209_90} {
+		_, api := service(t, with(carLoan(), func(a *domain.Account) { a.MinPayment = usd(payment) }))
+		got := page(t, api, loans.View{}).Loan
+		want := loans.Month{Day: on(7, 5), Payment: usd(payment), Interest: usd(99_90), Principal: usd(payment - 99_90), Left: usd(left)}
+		if got.State != loans.NeverEnds || got.Next == nil || *got.Next != want {
+			t.Errorf("%s: %+v, want %+v", got.State, got.Next, want)
+		}
+		if still := got.Stops[0]; still.Effect != loans.Still || len(still.Balances) != 0 {
+			t.Errorf("nothing extra %+v", still)
+		}
+	}
+	_, api := service(t, with(carLoan(), func(a *domain.Account) { a.InterestRateAPR = nil }))
+	if got := page(t, api, loans.View{}).Loan; got.State != loans.NeedsRate || got.Next != nil {
+		t.Errorf("without a rate %+v", got.Next)
 	}
 }
 
