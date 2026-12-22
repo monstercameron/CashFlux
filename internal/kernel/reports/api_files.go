@@ -87,13 +87,33 @@ type Sales struct {
 	Long, Short []Sale
 	// LongGain and ShortGain are their sums, below zero for a loss.
 	LongGain, ShortGain money.Money
-	// Unknown is how many of the sales have no known cost, so that their gain is in no sum, and
-	// Missing are the currencies without an exchange rate, whose sales are in no sum either.
+	// LeftOut are the sales whose gain nobody can know yet. They are in no list and in no sum.
+	LeftOut []LeftOut
+	// Unknown is how many of LeftOut have no known cost, and Missing are the currencies without an
+	// exchange rate, whose sales are in the lists but in no sum.
 	Unknown int
 	Missing []string
 	// LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
 	// are nil without a loss.
 	LossNow, LossLater *money.Money
+}
+
+// SaleGap says what is not known about a sale.
+type SaleGap string
+
+const (
+	// CostUnknown means that nobody has said what some of the shares cost.
+	CostUnknown SaleGap = "costUnknown"
+	// CurrencyUnclear means that an older version kept the sale without its currency, and that its
+	// account is not in the household's.
+	CurrencyUnclear SaleGap = "currencyUnclear"
+)
+
+// LeftOut is a sale without a gain.
+type LeftOut struct {
+	ID, Name string
+	Day      time.Time
+	Why      SaleGap
 }
 
 // Sale is one of them. Gain is what it brought beyond what it cost.

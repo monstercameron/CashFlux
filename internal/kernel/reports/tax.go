@@ -194,63 +194,50 @@ func noRate(err error) bool {
 }
 
 // sales returns the investments that were sold in a time, the newest first. One that was partly held
-// for more than a year is in both lists, with the gain of each part.
+// for more than a year is in both lists, with the gain of each part. Without an exchange rate a sale is
+// only in the list, in its own currency.
 func (f *facts) sales(days lookback.Period) (*Sales, error) {
 	all, err := kernel.List(f.r, kernel.RealizedSales)
 	if err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(all, func(s domain.RealizedSale) bool { return !days.Has(s.Date) })
-	if len(all) == 0 {
-		return nil, nil
+	books := capgains.Books{Rates: f.rates, Accounts: map[string]string{}}
+	for _, account := range f.accounts {
+		books.Accounts[account.ID] = account.Currency
 	}
-	slices.SortStableFunc(all, func(a, b domain.RealizedSale) int {
-		return cmp.Or(b.Date.Compare(a.Date), cmp.Compare(a.ID, b.ID))
-	})
-	out := &Sales{LongGain: f.zero(), ShortGain: f.zero()}
-	for _, sale := range all {
-		if sale.LongTermGainMinor != 0 {
-			if err := f.sale(sale, sale.LongTermGainMinor, &out.Long, &out.LongGain, &out.Missing); err != nil {
-				return nil, err
-			}
-		}
-		if sale.ShortTermGainMinor != 0 || sale.LongTermGainMinor == 0 {
-			if err := f.sale(sale, sale.ShortTermGainMinor, &out.Short, &out.ShortGain, &out.Missing); err != nil {
-				return nil, err
-			}
-		}
-	}
-	out.Missing = slices.Compact(slices.Sorted(slices.Values(out.Missing)))
-	net, err := out.LongGain.Add(out.ShortGain)
+	sold, err := capgains.Gather(all, books, days.From, days.To.AddDate(0, 0, 1))
 	if err != nil {
 		return nil, fmt.Errorf("reports: gains: %w", err)
 	}
-	if now, later, loss := (capgains.Summary{NetMinor: net.Amount}).DeductibleLossMinor(f.rates.Base); loss {
-		nowOut, laterOut := money.New(now, f.rates.Base), money.New(later, f.rates.Base)
+	if len(sold.Sales) == 0 {
+		return nil, nil
+	}
+	amount := func(minor int64) money.Money { return money.New(minor, f.rates.Base) }
+	out := &Sales{LongGain: amount(sold.LongTermMinor), ShortGain: amount(sold.ShortTermMinor), Unknown: sold.NoCost, Missing: sold.Missing}
+	for _, one := range sold.Sales {
+		sale := Sale{ID: one.ID, Name: cmp.Or(one.Name, one.Ticker), Day: one.Date}
+		switch one.Left {
+		case capgains.CostUnknown:
+			out.LeftOut = append(out.LeftOut, LeftOut{ID: sale.ID, Name: sale.Name, Day: sale.Day, Why: CostUnknown})
+			continue
+		case capgains.CurrencyUnclear:
+			out.LeftOut = append(out.LeftOut, LeftOut{ID: sale.ID, Name: sale.Name, Day: sale.Day, Why: CurrencyUnclear})
+			continue
+		}
+		if !one.Long.IsZero() {
+			sale.Gain = one.Long
+			out.Long = append(out.Long, sale)
+		}
+		if !one.Short.IsZero() || one.Long.IsZero() {
+			sale.Gain = one.Short
+			out.Short = append(out.Short, sale)
+		}
+	}
+	if now, later, loss := sold.DeductibleLossMinor(f.rates.Base); loss {
+		nowOut, laterOut := amount(now), amount(later)
 		out.LossNow, out.LossLater = &nowOut, &laterOut
 	}
 	return out, nil
-}
-
-// sale adds a part of a sale to a list and its sum. Without an exchange rate it is only in the list,
-// in its own currency.
-func (f *facts) sale(sale domain.RealizedSale, gain int64, to *[]Sale, sum *money.Money, missing *[]string) error {
-	own := money.New(gain, cmp.Or(f.account[sale.AccountID].Currency, f.rates.Base))
-	next := Sale{ID: sale.ID, Name: cmp.Or(sale.Name, sale.Ticker), Day: sale.Date, Gain: own}
-	converted, err := f.rates.Convert(own, f.rates.Base)
-	switch {
-	case noRate(err):
-		*missing = append(*missing, own.Currency)
-	case err != nil:
-		return fmt.Errorf("reports: gain of a sale: %w", err)
-	default:
-		next.Gain = converted
-		if *sum, err = sum.Add(converted); err != nil {
-			return fmt.Errorf("reports: gains: %w", err)
-		}
-	}
-	*to = append(*to, next)
-	return nil
 }
 
 // taxDays returns the days of a year up to today, for a file.

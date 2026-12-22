@@ -230,5 +230,8 @@ func (f *facts) soldFile(s *sheet, days lookback.Period) error {
 			s.add(sale.Gain.Currency, keepDay(sale.Day), csvsafe.Guard(sale.Name), s.called(part.held), plain(sale.Gain))
 		}
 	}
+	for _, sale := range sold.LeftOut { // Nobody knows the gain, so its cells stay empty.
+		s.add("", keepDay(sale.Day), csvsafe.Guard(sale.Name), "", "")
+	}
 	return nil
 }

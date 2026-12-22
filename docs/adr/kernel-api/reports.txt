@@ -15,6 +15,8 @@ const ByTag
 const Categories
 const CategoriesFile
 const Compared
+const CostUnknown
+const CurrencyUnclear
 const Daily
 const Days
 const Dearest
@@ -258,6 +260,11 @@ TableTable
 // lines of each and Others.
 Lists[]WayList
 }
+type LeftOut struct {
+ID, Namestring
+Daytime.Time
+WhySaleGap
+}
 type Line struct {
 // ID is the id of a category, or says what it is: "shop:…", "member:…", "tag:…", "class:…",
 // "field:…". The lines of income begin with "in:". What has no category is None, and what has no
@@ -381,13 +388,16 @@ ID, Namestring
 Daytime.Time
 Gainmoney.Money
 }
+type SaleGap string
 type Sales struct {
 // Long were held for more than a year, Short for a year or less or since an unknown day.
 Long, Short[]Sale
 // LongGain and ShortGain are their sums, below zero for a loss.
 LongGain, ShortGainmoney.Money
-// Unknown is how many of the sales have no known cost, so that their gain is in no sum, and
-// Missing are the currencies without an exchange rate, whose sales are in no sum either.
+// LeftOut are the sales whose gain nobody can know yet. They are in no list and in no sum.
+LeftOut[]LeftOut
+// Unknown is how many of LeftOut have no known cost, and Missing are the currencies without an
+// exchange rate, whose sales are in the lists but in no sum.
 Unknownint
 Missing[]string
 // LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both

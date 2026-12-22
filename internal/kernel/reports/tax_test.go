@@ -153,13 +153,22 @@ func TestSales(t *testing.T) {
 	sale := func(id, account string, date time.Time, short, long int64) domain.RealizedSale {
 		return domain.RealizedSale{ID: id, AccountID: account, Name: id, Date: date, GainMinor: short + long, ShortTermGainMinor: short, LongTermGainMinor: long}
 	}
+	in := func(s domain.RealizedSale, code string) domain.RealizedSale { s.Currency = code; return s }
+	free := sale("free", "checking", on(2, 20), 0, 0)
+	free.ProceedsMinor, free.CostUnknown = 90_000, true
+	undated := sale("both", "checking", on(2, 1), 0, -500_000) // Of the shares without a day of purchase only the whole gain is known.
+	undated.GainMinor = -499_000
 	kerneltest.Seed(t, f, kernel.RealizedSales,
-		sale("both", "checking", on(2, 1), 1000, -500_000), sale("euros", "euro", on(3, 1), -500, 0), sale("yen", "yen", on(3, 2), 0, 7),
+		undated, in(sale("euros", "checking", on(3, 1), -500, 0), "EUR"), in(sale("yen", "yen", on(3, 2), 0, 7), "JPY"),
+		free, sale("old euros", "euro", on(1, 9), 800, 0),
 		sale("even", "checking", on(1, 5), 0, 0), sale("last year", "checking", time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), 5, 5))
 	s := tax(t, api, 0).Sales
 	if s == nil || s.LongGain != usd(-500_000) || s.ShortGain != usd(0) || !slices.Equal(s.Missing, []string{"JPY"}) ||
 		*s.LossNow != usd(300_000) || *s.LossLater != usd(200_000) {
 		t.Fatalf("sales: %+v", s)
+	}
+	if want := []reports.LeftOut{{ID: "free", Name: "free", Day: on(2, 20), Why: reports.CostUnknown}, {ID: "old euros", Name: "old euros", Day: on(1, 9), Why: reports.CurrencyUnclear}}; s.Unknown != 1 || !slices.Equal(s.LeftOut, want) {
+		t.Errorf("left out: %d, %+v", s.Unknown, s.LeftOut)
 	}
 	names := func(sales []reports.Sale) (out []string) {
 		for _, sale := range sales {
@@ -174,7 +183,8 @@ func TestSales(t *testing.T) {
 	const days = "2026-01-01/2026-03-18"
 	if got, want := file(t, api, march, reports.FileRequest{Kind: reports.SalesFile, Year: 2026}), "day,name,held,gain,currency,days\n"+
 		"2026-03-02,yen,long,7,JPY,"+days+"\n2026-02-01,both,long,-5000.00,USD,"+days+"\n2026-03-01,euros,short,-10.00,USD,"+days+
-		"\n2026-02-01,both,short,10.00,USD,"+days+"\n2026-01-05,even,short,0.00,USD,"+days+"\n"; got != want {
+		"\n2026-02-01,both,short,10.00,USD,"+days+"\n2026-01-05,even,short,0.00,USD,"+days+
+		"\n2026-02-20,free,,,,"+days+"\n2026-01-09,old euros,,,,"+days+"\n"; got != want {
 		t.Errorf("file:\n%s", got)
 	}
 	_, none := household(t)
