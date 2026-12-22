@@ -14,15 +14,18 @@ seconds:
    those it needs.
    It runs the tests of the packages the commit touches, and all the other gates.
 2. The green ones leave together, at most 15, and run everything. The next train stands on the one
-   before it and does not wait for it. When the first train is green, the branch moves to it, and files
+   before it and does not wait for it, but fewer than five wait for others while checks are open. When the first train is green, the branch moves to it, and files
    that nobody is changing are placed in the shared folder.
-3. A red commit goes back at once: its answer is in done/<ticket>. A failed test in a package the
-   commit does not touch is not its fault, so it is checked again.
+3. A red commit goes back at once: its answer is in done/<ticket>. It runs a second time only if
+   each failed test did nothing but wait in vain, in a package that the commit neither changes nor
+   changes anything for.
+   The file chance keeps a note of each such run.
 4. A red train loses the commits that touch what failed; the others leave again.
 
 Files in .git/port-trains, one entry on a line, commits as hashes:
   needs   a commit, and then those that have to land before it
   order   commits that go first, in this order
+  alone   commits that travel before all others and without them; their train is their check
   land    an older train that turned out green after all
   stop    create it to end the program after the present step; the queue is kept
 """
@@ -40,7 +43,8 @@ import traceback
 BRANCH = 'refs/heads/port/gowebframewerks'
 TRAINS = 3  # so many are under way at once
 SEATS = 15
-LOOKS = 4  # how often a commit is checked again for a failure that is not its own
+FEW = 5  # fewer wait for others while a train is under way and checks are open
+PUSHES = 4  # new checks between two looks at the trains
 DOCUMENTS = re.compile(r'^(docs/port/.*|docs/.*\.md|[^/]*\.md)$')
 # Failures that are no chance: a second look would show the same.
 HARD = re.compile(r'^\s*FAIL  (?!tests)|\.go:\d+:\d+: |budget is|calls business|covered, the|out of date|DATA RACE')
@@ -83,13 +87,29 @@ class Locked:
         self.path = f'{STORE}/{name}.lock'
 
     def __enter__(self):
+        waited = 0
         while True:
             try:
                 os.mkdir(self.path)
                 break
             except FileExistsError:
                 time.sleep(0.1)
+                waited += 1
+                if waited % 300 == 0:
+                    self.look()
         write(self.path + '/pid', f'{sys.argv[1]}\n')
+
+    def look(self):
+        """Says who has the lock, and frees it when that process is gone."""
+        try:
+            with open(self.path + '/pid', encoding='utf8') as file:
+                holder = file.read().strip()
+        except OSError:
+            return
+        gone = holder.isdigit() and run('bash', '-c', f'kill -0 {holder}')[0] != 0
+        say(os.path.basename(self.path), 'was held by', holder, '- free again' if gone else '- waiting')
+        if gone:
+            shutil.rmtree(self.path, ignore_errors=True)
 
     def __exit__(self, *_):
         shutil.rmtree(self.path, ignore_errors=True)
@@ -275,8 +295,47 @@ def failures(number):
     return lines[:90]
 
 
-def blamed(text, commits):
-    """Returns the commits that changed a file the errors name, or else one in a failed package."""
+def only_waits(text):
+    """Says whether tests failed and each of them only because it waited in vain."""
+    failed = []  # for each failed test: how far in it stands, and whether each of its errors is a wait
+    for line in text:
+        head = re.match(r'(\s*)--- FAIL', line)
+        if head:
+            depth = len(head[1])
+            if failed and failed[-1][0] < depth and not failed[-1][1]:
+                failed.pop()  # it only holds the test that failed
+            failed.append((depth, []))
+        elif VAIN.search(line) or re.search(r'_test\.go:\d|panic:', line):
+            if not failed:
+                return False
+            failed[-1][1].append(bool(VAIN.search(line)))
+    return any(line.lstrip().startswith('FAIL\t') for line in text) and bool(failed) and all(waits and all(waits) for _, waits in failed)
+
+
+MODULE = 'github.com/monstercameron/CashFlux/'
+
+
+def reach(sha, packages):
+    """Returns the folders whose code goes into the tests of the packages, as in go list -deps, but
+    for every platform and without a checkout."""
+    imports = {True: {}, False: {}}  # of the tests, and of the rest
+    for line in git('grep', '-E', '"' + MODULE + '[^"]+"', sha, '--', '*.go')[1].splitlines():
+        path, _, code = line[len(sha) + 1:].partition(':')
+        name = re.search('"' + MODULE + '([^"]+)"', code)[1]
+        imports[path.endswith('_test.go')].setdefault(os.path.dirname(path), set()).add(name)
+    seen, ahead = set(packages), list(packages)
+    for package in packages:
+        ahead += imports[True].get(package, ())
+    while ahead:
+        package = ahead.pop()
+        seen.add(package)
+        ahead += imports[False].get(package, set()) - seen
+    return seen
+
+
+def blamed(text, commits, sha):
+    """Returns the commits that changed a file the errors name, or else one in a failed package, or
+    else one that a failed package depends on. sha is what was tested."""
     learn(commits)
     joined = '\n'.join(text)
     files = {c: changed(known[c][0], c) for c in commits}
@@ -286,7 +345,18 @@ def blamed(text, commits):
         return exact
     packages = set(re.findall(r'FAIL\t[^\s/]+/[^\s/]+/[^\s/]+/(\S+)', joined))
     packages |= set(re.findall(r'((?:internal|cmd|tools)[/\w.-]*): [\d.]+% covered', joined))
-    return [c for c in commits if packages & {os.path.dirname(f) for f in files[c]}]
+    direct = [c for c in commits if packages & {os.path.dirname(f) for f in files[c]}]
+    if direct or not packages:
+        return direct
+    used = reach(sha, packages)
+
+    def counts(file):
+        if file.endswith('.go'):
+            return os.path.dirname(file) in used
+        # What a package takes in besides its code lies in its folder or below it.
+        return file in ('go.mod', 'go.sum') or any(file.startswith(u + '/') for u in used)
+
+    return [c for c in commits if any(map(counts, files[c]))]
 
 
 def place(before, after):
@@ -327,16 +397,17 @@ def place(before, after):
 
 class Conductor:
     def __init__(self):
-        self.checks, self.trains, self.again = {}, [], {}  # each train stands on the one before it
+        self.stuck = set()  # commits that wait for one that is not in the queue
+        self.checks, self.trains = {}, []  # each train stands on the one before it
         self.seats = SEATS
         if os.path.exists(STATE):
             with open(STATE, encoding='utf8') as file:
-                self.checks, self.trains, self.again = json.load(file)
+                self.checks, self.trains = json.load(file)[:2]
             if not isinstance(self.trains, list):
                 self.trains = [self.trains] if self.trains and 'sha' in self.trains else []
 
     def save(self):
-        write(STATE, json.dumps([self.checks, self.trains, self.again], indent=1))
+        write(STATE, json.dumps([self.checks, self.trains], indent=1))
 
     def answer(self, ticket, code, text):
         os.makedirs(QUEUE + '/done', exist_ok=True)
@@ -395,6 +466,8 @@ class Conductor:
         for ticket, commit in waiting:
             if ticket in self.checks:
                 continue
+            if len(pushes) == PUSHES:
+                break
             under = base
             for needed in need.get(commit, []):
                 under = stack.put(under, needed)[0] or under
@@ -427,19 +500,15 @@ class Conductor:
                 say('green', commit[:8], subject(commit))
                 continue
             text = failures(number) if conclusion == 'failure' else []
-            own = blamed(text, [commit] + need.get(commit, []))
+            own = blamed(text, [commit] + need.get(commit, []), check['sha'])
             hard = any(map(HARD.search, text))
-            chance = not hard and (not own or any(map(VAIN.search, text)))
+            chance = not hard and not own and only_waits(text)
             if text and chance:
                 with open(QUEUE + '/chance', 'a', encoding='utf8') as file:
                     file.write('\n'.join([f'{commit[:8]}, run {number}, attempt {attempt}: {subject(commit)}', *text[:12], '', '']))
             if not text or attempt == 1 and chance:
                 run('gh', 'run', 'rerun', number, *(['--failed'] if text else []))
                 check['attempt'] = attempt + 1
-            elif not own and not hard and self.again.get(ticket, 0) < LOOKS:
-                self.again[ticket] = self.again.get(ticket, 0) + 1
-                del self.checks[ticket]
-                say('not its fault, checked again', commit[:8], subject(commit))
             else:
                 self.refuse(ticket, commit, number, text)
 
@@ -461,10 +530,10 @@ class Conductor:
             return True
         if conclusion == 'failure':
             text = failures(number)
-            guilty = blamed(text, [c for _, c in aboard])
+            guilty = blamed(text, [c for _, c in aboard], train['sha'])
             say('TRAIN RED', train['sha'][:8], [c[:8] for c in guilty])
             print('      ' + '\n      '.join(line[:200] for line in text[:14]), flush=True)
-            if attempt == 1 and any(map(VAIN.search, text)) and not any(map(HARD.search, text)):
+            if attempt == 1 and not guilty and only_waits(text) and not any(map(HARD.search, text)):
                 run('gh', 'run', 'rerun', number, '--failed')
                 train['attempt'] = 2
                 return False
@@ -492,30 +561,55 @@ class Conductor:
             for commit in need.get(ticket[1], []) + [ticket[1]]:
                 if commit in by_commit and by_commit[commit] not in ordered:
                     ordered.append(by_commit[commit])
+        # A commit on the list "alone" travels before all others and without them. Its train is its check.
+        single = [full(name) for line in listing('alone') for name in line]
+        single = sorted((s for s in tickets() if s[1] in single and s[0] not in gone), key=lambda s: single.index(s[1]))
+        if single:
+            ordered = single[:1]
         stack, top, on = Stack(), base, []
         for ticket, commit in ordered:
             if len(on) == self.seats:
                 break
             aboard = riding | {c for _, c in on}
-            if any(n not in aboard for n in need.get(commit, [])):
+            missing = [n for n in need.get(commit, []) if n not in aboard]
+            if missing:
+                gone_for_good = [n for n in missing if n not in {c for _, c in tickets()}]
+                if gone_for_good and commit not in self.stuck:
+                    self.stuck.add(commit)
+                    say('stuck', commit[:8], 'needs', *(n[:8] for n in gone_for_good), 'which nobody has in the queue')
                 continue
             made = stack.put(top, commit)[0]
             if made:
                 top = made
                 on.append((ticket, commit))
+            elif not need.get(commit):  # the branch may have moved on since it was checked
+                fits, conflicts = stack.put(tip(), commit)
+                if not fits:
+                    say('does not fit any more', commit[:8], subject(commit), conflicts)
+                    self.answer(ticket, 1, 'Somebody changed the same lines meanwhile, in ' + ', '.join(conflicts) + '. Look at them and commit again.')
         stack.close()
         if top == base:
             for ticket, _ in on:
                 self.answer(ticket, 0, 'already on the branch')
+        elif self.trains and not single and len(on) < FEW and not all(c['green'] for c in self.checks.values()):
+            return  # each train takes a quarter of an hour, however many it carries
         elif push(f'{top}:refs/heads/port/check/all'):
             self.trains.append({'base': base, 'sha': top, 'on': on, 'attempt': 1})
             say('train', top[:8], 'leaves with', *(c[:8] for _, c in on))
 
     def step(self):
-        waiting, need, base = self.forget(), needs(), tip()
-        self.send(waiting, base, need)
+        """Lands, judges and sends trains first, and new checks after that, because a push of each takes
+        long on a busy computer."""
+        waiting = self.forget()
+        self.travel()
         self.save()
-        seen = runs()
+        first = {full(name): i for i, line in enumerate(listing('order')) for name in line}
+        waiting = [w for w in sorted(waiting, key=lambda w: first.get(w[1], len(first))) if os.path.exists(f'{QUEUE}/{w[0]}')]
+        self.send(waiting, tip(), needs())
+        self.save()
+
+    def travel(self):
+        need, base, seen = needs(), tip(), runs()
         if seen is None:
             return
         for line in listing('land'):
@@ -539,7 +633,6 @@ class Conductor:
             pass
         if len(self.trains) < TRAINS:
             self.depart(self.trains[-1]['sha'] if self.trains else tip(), needs())
-        self.save()
 
 
 def main():

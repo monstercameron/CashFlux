@@ -10,14 +10,15 @@
 # It takes a picture of exactly the given paths, puts it in the queue, prints the ticket and ends.
 # scripts/port-train.py has CI check the commit alone and then together with others, and moves the
 # branch to exactly what was checked. Until then your files and everybody else's stay as they are.
-# --needs names a waiting commit that has to land first; yours is then checked on top of it. A commit
-# with the subject of one that waits takes its place. Documents need no check and land at once.
+# --needs names a waiting commit that has to land first; yours is then made and checked on top of it,
+# so it can change what that one adds. If that one needs others, name those too, the first one first.
+# A commit with the subject of one that waits takes its place. Documents need no check and land at once.
 set -uo pipefail
 
 branch=port/gowebframewerks
 documents='^(docs/port/.*|docs/.*\.md|[^/]*\.md)$'
 
-usage() { sed -n '4,16p' "$0"; exit 2; }
+usage() { sed -n '4,17p' "$0"; exit 2; }
 needs=()
 while [ "${1:-}" = --needs ]; do
   needs+=("$(git rev-parse --verify "${2:?}^{commit}")") || exit 2
@@ -100,6 +101,9 @@ fi
 # It has an index of its own, so it needs no lock.
 export GIT_INDEX_FILE="$index"
 base=$(git rev-parse HEAD)
+for need in ${needs[@]+"${needs[@]}"}; do
+  base=$(onto "$base" "$need") || { echo "NOT COMMITTED: ${need:0:8} does not fit on the branch. Name first what it needs itself, or ask its owner to bring it up to date."; exit 1; }
+done
 git read-tree "$base" && git add -A -- "$@" && tree=$(git write-tree) || exit 1
 # A file can be in the middle of being written. So its Go files have to parse, and a second picture
 # has to be the same.
