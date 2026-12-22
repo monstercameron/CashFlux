@@ -11,6 +11,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/categories"
@@ -222,6 +228,26 @@ func TestOrder(t *testing.T) {
 	s.WaitFor("the order of the names", before("$8,140.00", "$26,438.00"))
 	s = open(t, page.Example(), "/categories?by=whatever")
 	s.WaitFor("the usual order for one nobody knows", before("$26,438.00", "$8,140.00"))
+}
+
+// On a phone the search has the whole line, and the menu of the page has the order.
+func TestOnAPhone(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(page.Example())
+	s := webuitest.New(t).Open(t, "/categories", "/categories", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.Find("searchbox", "Search categories")
+	if len(s.QueryAll("#order")) > 0 {
+		t.Error("the order stands beside the search")
+	}
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
+	s.Press("menuitemradio", "By name")
+	s.WaitFor("the order of the names", func() bool {
+		_, after, found := strings.Cut(s.Text(), "$8,140.00")
+		return found && strings.Contains(after, "$26,438.00")
+	})
 }
 
 func TestViewer(t *testing.T) {

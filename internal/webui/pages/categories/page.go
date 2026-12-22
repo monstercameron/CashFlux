@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 // Package categories is the page that keeps the categories tidy. page.go holds the page and what it
-// says first, list.go the two lists, tools.go what finds and orders them, look.go what the address asks for, drawer.go what opens beside
-// them, record.go one category, form.go and merge.go the forms, and copy.go the wording.
+// says first, list.go the two lists, tools.go what finds and orders them, look.go what the address
+// asks for, drawer.go what opens beside them, record.go one category, form.go and merge.go the
+// forms, and copy.go the wording.
 package categories
 
 import (
@@ -12,7 +13,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -27,12 +30,13 @@ type page struct {
 	data   *design.Data[categories.Page]
 	opened *design.Data[record]
 	do     *design.Command
+	phone  rx.Getter[bool]
 }
 
 // Page returns the page on the categories area.
 func Page(area categories.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx)}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
 		p.data = design.ReadBy(ctx, viewAt(rc), area.Page)
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.categories.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()}
@@ -79,21 +83,24 @@ func (p *page) empty(add widgets.Action) *widgets.EmptyOpts {
 	}
 }
 
-// more are the things people do here a few times a year.
+// more are the things people do here a few times a year, and on a phone the order of the lists.
 func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 	now, _ := p.data.Get(t)
-	if !now.CanEdit {
-		return nil
-	}
 	var out []widgets.MenuEntry
 	entry := func(id string) {
 		out = append(out, widgets.MenuEntry{ID: id, Label: kit.Msg("web.categories.more." + id), OnSelect: func() { p.open(panel{verb: openVerb, id: id}) }})
 	}
-	if now.Count > 1 {
+	if now.CanEdit && now.Count > 1 {
 		entry(mergeID)
 	}
-	if now.Unused > 0 {
+	if now.CanEdit && now.Unused > 0 {
 		entry(unusedID)
+	}
+	if p.phone(t) && now.Count > 0 {
+		if len(out) > 0 {
+			out = append(out, widgets.MenuEntry{Separator: true})
+		}
+		out = append(out, p.orders()...)
 	}
 	return out
 }

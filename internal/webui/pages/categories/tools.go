@@ -42,13 +42,24 @@ func (p *page) noMatch(ctx context.Context) h.Node {
 	})
 }
 
-// order is the menu with the order of the lists. Its name is the one in use.
-func (p *page) order(ctx context.Context) h.Node {
-	name := map[categories.By]string{categories.ByAmount: "web.categories.by.amount", categories.ByName: "web.categories.by.name"}
-	by := func(t *rx.Track) categories.By { return viewAt(p.rc)(t).By }
+var orderNames = map[categories.By]string{categories.ByAmount: "web.categories.by.amount", categories.ByName: "web.categories.by.name"}
+
+// order is the menu with the order of the lists. Its name is the one in use. On a phone its entries
+// are in the menu of the page, so that the search has the whole line.
+func (p *page) order(context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return !p.phone(t) }, func(ctx context.Context) h.Node {
+		return widgets.Menu(ctx, widgets.MenuOpts{
+			Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.orders(),
+			Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, orderNames[viewAt(p.rc)(t).By]) }),
+		})
+	})
+}
+
+// orders are the entries of that menu.
+func (p *page) orders() []widgets.MenuEntry {
 	entry := func(id string, order categories.By) widgets.MenuEntry {
 		return widgets.MenuEntry{
-			ID: id, Label: kit.Msg(name[order]), Radio: true, Checked: func(t *rx.Track) bool { return by(t) == order },
+			ID: id, Label: kit.Msg(orderNames[order]), Radio: true, Checked: func(t *rx.Track) bool { return viewAt(p.rc)(t).By == order },
 			OnSelect: func() {
 				p.rewrite(func(words url.Values) {
 					words.Del(byKey)
@@ -59,8 +70,5 @@ func (p *page) order(ctx context.Context) h.Node {
 			},
 		}
 	}
-	return widgets.Menu(ctx, widgets.MenuOpts{
-		Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: []widgets.MenuEntry{entry("amount", categories.ByAmount), entry("name", categories.ByName)},
-		Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name[by(t)]) }),
-	})
+	return []widgets.MenuEntry{entry("amount", categories.ByAmount), entry("name", categories.ByName)}
 }
