@@ -1,3 +1,7 @@
+## 2026-12-21 — Component map for the port
+
+`docs/port` lists what replaces each component. Shared components, and page components with their own drawing or browser code, were mapped by hand. A script mapped the other 1,026 from the parts they use, so those rows are a starting point for the page redesigns. The generator checked that every widget named exists in GoWebFrameWidgets v0.15.3.
+
 ## 2026-12-21 — Stand-ins for missing widgets
 
 The move to GoWebFrameWerks needs a replacement for every component. Most exist in GoWebFrameWidgets. Twelve do not, and were filed there as #179 to #190. Markdown is an open request on GoWebFrameWerks (#197). `internal/stopgap` holds our own version of each until those ship.

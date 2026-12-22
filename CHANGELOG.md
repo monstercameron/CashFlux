@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- `docs/port/COMPONENT_MAP.md` and `component-map.csv`: the GoWebFrameWidgets replacement for each of the 1,739 CashFlux components.
 - `internal/stopgap`: our own versions of 13 components that GoWebFrameWidgets does not have yet, for the move to GoWebFrameWerks: `BottomBar`, `TargetMeter`, `ShareBar`, `ShowMore`, `SectionNav`, `BackToTop`, `RelativeTime`, `Spotlight`, `CalcField`, `FlowSteps`, `MonthGrid`, `ThemeScope` and `Markdown`. Each names the upstream issue that will replace it. No page uses them yet. Adds GoWebFrameWerks v1.19.0 and GoWebFrameWidgets v0.15.3 as dependencies.
 - `accountpicker.Picker`, the one account picker every screen will use: a searchable list grouped by kind of account and sorted A to Z, with an optional "All accounts" / "No account" choice and per-screen label decoration; its option builder is pure and unit-tested, and its wasm tests run in CI (`internal/accountpicker/`, `.github/workflows/ci.yml`).
 - `ui.Picker` can list options under group headings (`PickerOption.Group`); filtering hides a heading with nothing left under it, and headings are not options, so keyboard navigation is unchanged. It also gains `ClearLabel` (a leading "All accounts" / "No account" choice that commits an empty value), `Disabled` and `DescribedBy` (`internal/ui/picker.go`, `picker_pure.go`, `picker_groups_wasm_test.go`).
