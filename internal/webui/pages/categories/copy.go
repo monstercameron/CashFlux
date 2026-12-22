@@ -28,6 +28,11 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.spending":    "Spending",
 	"web.categories.income":      "Income",
 	"web.categories.since":       "Last 12 months",
+	"web.categories.search":      "Search categories",
+	"web.categories.by.amount":   "Largest first",
+	"web.categories.by.name":     "By name",
+	"web.categories.none.title":  "Nothing matches",
+	"web.categories.none.clear":  "Clear search",
 	"web.categories.empty.title": "Name what your money is for",
 	"web.categories.empty.text":  "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
 	"web.categories.parts.two":   "{first} and {second}",
@@ -36,6 +41,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 
 var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.answer.every":   "Every transaction of the last 12 months has a category.",
+	"web.categories.answer.days":    "This is about the last 12 months.",
 	"web.categories.answer.rate":    "Amounts in {currencies} are left out, because they have no exchange rate.",
 	"web.categories.answer.sort":    "Sort them",
 	"web.categories.answer.reports": "See spending by category",
@@ -46,8 +52,8 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.twin.look":      "Look at one",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.categories.answer.some": {
-		One:   "{count} transaction of the last 12 months has no category yet.",
-		Other: "{count} transactions of the last 12 months have no category yet.",
+		One:   "{count} transaction has no category yet.",
+		Other: "{count} transactions have no category yet.",
 	},
 	"web.categories.answer.waiting": {
 		One:   "Your category is ready for the first transactions.",
@@ -57,6 +63,12 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 
 var listCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.row.own":                "{amount} in {name} itself",
+	"web.categories.row.share.spending":     "{percent}% of spending",
+	"web.categories.row.share.income":       "{percent}% of income",
+	"web.categories.row.without":            "Without {currencies}",
+	"web.categories.row.twin":               "Another one has the same name",
+	"web.categories.row.twinIn":             "“{name}” is in it more than once",
+	"web.categories.row.fold":               "Show what is in {name}",
 	"web.categories.row.tax":                "Tax-deductible",
 	"web.categories.row.back":               "{amount} came back",
 	"web.categories.row.last":               "Last used {month}",

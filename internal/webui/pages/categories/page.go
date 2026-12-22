@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Package categories is the page that keeps the categories tidy. page.go holds the page and what it
-// says first, list.go the two lists, look.go what the address asks for, drawer.go what opens beside
+// says first, list.go the two lists, tools.go what finds and orders them, look.go what the address asks for, drawer.go what opens beside
 // them, record.go one category, form.go and merge.go the forms, and copy.go the wording.
 package categories
 
@@ -33,7 +33,7 @@ type page struct {
 func Page(area categories.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{area: area, rc: rc, do: design.NewCommand(ctx)}
-		p.data = design.Read(ctx, func(ctx context.Context) (categories.Page, error) { return area.Page(ctx, categories.View{}) })
+		p.data = design.ReadBy(ctx, viewAt(rc), area.Page)
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.categories.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()}
 		return h.Fragment(
@@ -54,7 +54,7 @@ func Page(area categories.API) router.PageFunc {
 						Data: p.data, Lines: 8,
 						Empty:     func(now categories.Page) bool { return now.Standing.Case == categories.NoCategories },
 						EmptyView: p.empty(add),
-						View:      p.sides,
+						View:      p.lists,
 					})
 				},
 			}),
@@ -106,7 +106,7 @@ func opening(ctx context.Context, now categories.Page) *design.Opening {
 	}
 	switch now.Standing.Case {
 	case categories.SomeWithout:
-		out.Answer = append(out.Answer, counted("web.categories.answer.some", now.Standing.Without))
+		out.Answer = append(out.Answer, counted("web.categories.answer.some", now.Standing.Without), design.Say("web.categories.answer.days"))
 		link("sort", pageOf("/transactions", "category", "none", "from", now.Since.Format(dayWord), "to", now.Today.Format(dayWord)))
 	case categories.AllFiled:
 		out.Answer = append(out.Answer, design.Say("web.categories.answer.every"))
@@ -115,14 +115,14 @@ func opening(ctx context.Context, now categories.Page) *design.Opening {
 	default:
 		return nil
 	}
-	if len(now.Missing) > 0 {
-		out.Answer = append(out.Answer, design.Say("web.categories.answer.rate", design.Word("currencies", listed(ctx, now.Missing))))
-	}
 	if now.Standing.Case != categories.Waiting {
 		link("reports", "/reports")
 	}
 	if len(now.Missing) > 0 {
-		link("addRate", "/settings?view=currencies")
+		out.Attention = append(out.Attention, design.Attention{
+			ID: "rate", Tone: design.Watch, Text: design.Say("web.categories.answer.rate", design.Word("currencies", listed(ctx, now.Missing))),
+			Action: widgets.Action{ID: "addRate", Label: kit.Msg("web.categories.answer.addRate"), Href: "/settings?view=currencies"},
+		})
 	}
 	for _, twin := range now.Twins {
 		out.Attention = append(out.Attention, attention(twin, now.CanEdit))

@@ -60,7 +60,7 @@ func (p *page) about(ctx context.Context, d categories.Details) []design.Group {
 	if len(d.In) > 0 {
 		in := design.Group{ID: "in", Title: i18n.T(ctx, "web.categories.one.in")}
 		for _, c := range d.In {
-			in.Rows = append(in.Rows, p.row(ctx, d.CanEdit, c))
+			in.Rows = append(in.Rows, p.row(ctx, showing{canEdit: d.CanEdit}, c))
 		}
 		out = append(out, in)
 	}

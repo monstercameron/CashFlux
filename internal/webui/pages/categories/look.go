@@ -4,7 +4,9 @@ package categories
 
 import (
 	"context"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +37,40 @@ const (
 	intoKey     = "into"
 )
 
+// The words that say how the lists are shown: their order, and which categories show what is in them.
+const (
+	byKey       = "by"
+	unfoldedKey = "in"
+)
+
 const dayWord = time.DateOnly
+
+// viewAt is what the kernel is asked for. An order nobody knows counts as the usual one.
+func viewAt(rc *router.Context) rx.Getter[categories.View] {
+	return func(t *rx.Track) categories.View {
+		out := categories.View{Search: rc.Query(t, design.SearchKey)}
+		if rc.Query(t, byKey) == string(categories.ByName) {
+			out.By = categories.ByName
+		}
+		return out
+	}
+}
+
+// unfolded are the ids of the categories that show what is in them.
+func (p *page) unfolded(t *rx.Track) []string {
+	words, _ := url.ParseQuery(p.rc.Location(t).RawQuery)
+	return words[unfoldedKey]
+}
+
+// fold opens or closes the list of what is in a category.
+func (p *page) fold(id string, folded bool) {
+	p.rewrite(func(words url.Values) {
+		words[unfoldedKey] = slices.DeleteFunc(words[unfoldedKey], func(open string) bool { return open == id })
+		if !folded {
+			words.Add(unfoldedKey, id)
+		}
+	})
+}
 
 // panel says which drawer is open and for what.
 type panel struct {
@@ -108,14 +143,19 @@ func (p *page) close() { p.leave(nil) }
 
 // leave takes the words of the present drawer out of the address and puts others in.
 func (p *page) leave(words url.Values) {
+	p.rewrite(func(query url.Values) {
+		for _, key := range []string{openVerb, editVerb, mergeVerb, categoryKey, intoKey} {
+			query.Del(key)
+		}
+		maps.Copy(query, words)
+	})
+}
+
+// rewrite changes words of the address and leaves the others.
+func (p *page) rewrite(change func(url.Values)) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range []string{openVerb, editVerb, mergeVerb, categoryKey, intoKey} {
-		query.Del(key)
-	}
-	for key, values := range words {
-		query[key] = values
-	}
+	change(query)
 	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
 }
 

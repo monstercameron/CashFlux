@@ -4,6 +4,7 @@ package categories
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -42,11 +43,12 @@ func shown(side categories.Side) bool {
 // side is one list. Its rows add up to its total.
 func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind categories.Kind, of rx.Getter[categories.Side]) h.Node {
 	title := kit.Msg("web.categories." + string(kind))
-	return design.Rows(ctx, design.RowsOpts{Label: title, Groups: func(t *rx.Track) []design.Group {
+	return design.Rows(ctx, design.RowsOpts{Label: title, OnFold: p.fold, Groups: func(t *rx.Track) []design.Group {
 		page, side := now(t), of(t)
+		shows := showing{canEdit: page.CanEdit, all: p.rc.Query(t, design.SearchKey) != "", unfolded: p.unfolded(t)}
 		group := design.Group{ID: string(kind), Title: title.Getter(ctx)(t), Note: i18n.T(ctx, "web.categories.since"), Total: &side.Total}
 		for _, category := range side.Categories {
-			group.Rows = append(group.Rows, p.row(ctx, page.CanEdit, category))
+			group.Rows = append(group.Rows, p.row(ctx, shows, category))
 		}
 		rest := func(id, href string, of *categories.Rest) {
 			if of != nil {
@@ -59,11 +61,29 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 	}})
 }
 
-// row is one category with everything in it.
-func (p *page) row(ctx context.Context, canEdit bool, c categories.Category) design.Row {
+// showing says how a list shows its categories. A search shows everything it found.
+type showing struct {
+	canEdit, all bool
+	unfolded     []string
+}
+
+// row is one category, with what is in it below it.
+func (p *page) row(ctx context.Context, shows showing, c categories.Category) design.Row {
 	out := figures(ctx, c)
 	out.Href = panel{verb: openVerb, id: c.ID}.href()
-	if canEdit {
+	if len(c.In) > 0 {
+		out.Folded = !shows.all && !slices.Contains(shows.unfolded, c.ID)
+		out.FoldLabel = i18n.T(ctx, "web.categories.row.fold", nameArg(c.Name))
+		for _, in := range c.In {
+			out.Rows = append(out.Rows, p.row(ctx, shows, in))
+		}
+	}
+	if len(c.In) > 0 && !out.Folded {
+		out.Detail = "" // its rows say it
+	} else if twin := slices.IndexFunc(c.In, func(in categories.Category) bool { return in.Twin }); twin >= 0 && !c.Twin {
+		out.Note, out.NoteTone = i18n.T(ctx, "web.categories.row.twinIn", nameArg(c.In[twin].Name)), design.Watch
+	}
+	if shows.canEdit {
 		out.Menu = p.menu(ctx, c)
 	}
 	return out
@@ -72,6 +92,13 @@ func (p *page) row(ctx context.Context, canEdit bool, c categories.Category) des
 // figures is a category as it is listed anywhere: its name, what is in it and how it was used.
 func figures(ctx context.Context, c categories.Category) design.Row {
 	out := design.Row{ID: c.ID, Title: c.Name, Detail: strings.Join(c.InNames, ", ")}
+	if c.Twin {
+		out.Note, out.NoteTone = i18n.T(ctx, "web.categories.row.twin"), design.Watch
+	}
+	if c.Percent > 0 {
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.share."+string(c.Kind), i18n.Int("percent", c.Percent))})
+		out.Shares = shares(c)
+	}
 	if c.Own != nil {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.own", i18n.Str("amount", design.AmountText(c.Own.Amount)), i18n.Str("name", c.Name))})
 	}
@@ -90,7 +117,25 @@ func figures(ctx context.Context, c categories.Category) design.Row {
 			out.Reading = i18n.T(ctx, "web.categories.row.noRate", i18n.Str("currencies", listed(ctx, c.Total.Missing)))
 			break
 		}
-		out.Total = &c.Total
+		// The page says once what a missing exchange rate means. A row only marks that it has one.
+		out.Total = &kernel.Total{Amount: c.Total.Amount}
+		if !c.Total.Complete() {
+			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.without", i18n.Str("currencies", listed(ctx, c.Total.Missing))), Tone: design.Watch})
+		}
+	}
+	return out
+}
+
+// shares are the parts of the bar of a category: what is in it, or only itself.
+func shares(c categories.Category) []design.Share {
+	if len(c.Parts) == 0 {
+		return []design.Share{{Name: c.Name, Percent: c.Percent, Color: c.Color}}
+	}
+	var out []design.Share
+	for _, part := range c.Parts {
+		if part.Percent > 0 {
+			out = append(out, design.Share{Name: part.Name, Percent: part.Percent, Color: part.Color})
+		}
 	}
 	return out
 }

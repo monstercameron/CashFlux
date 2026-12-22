@@ -3,6 +3,7 @@
 package categories
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -100,6 +101,7 @@ func (e *example) find(id string) int {
 
 func (e *example) category(i item, search string) categories.Category {
 	out := categories.Category{ID: i.id, Name: i.name, Stamp: i.stamp, Kind: i.side(), Count: i.count, LastUsed: i.last, Used: i.used(), Deductible: i.deductible}
+	out.Twin = slices.ContainsFunc(e.items, func(o item) bool { return o.id != i.id && o.name == i.name && o.in == i.in })
 	sum, missing := i.own, slices.Clone(i.missing)
 	for _, child := range e.items {
 		if child.in != i.id {
@@ -165,11 +167,24 @@ func (e *example) Page(_ context.Context, view categories.View) (categories.Page
 			side.Categories = append(side.Categories, c)
 		}
 	}
+	ordered(out.Spending.Categories, view.By)
+	ordered(out.Income.Categories, view.By)
 	if view.Search == "" {
 		out.Spending.Without = &categories.Rest{Count: 18, Total: dollars(31200)}
 		out.Income.Elsewhere = &categories.Rest{Count: 1, Total: dollars(2500)}
 	}
 	return out, nil
+}
+
+// ordered puts the largest first. The records are in the order of their names.
+func ordered(list []categories.Category, by categories.By) {
+	if by == categories.ByName {
+		return
+	}
+	slices.SortStableFunc(list, func(a, b categories.Category) int { return cmp.Compare(b.Total.Amount.Amount, a.Total.Amount.Amount) })
+	for _, c := range list {
+		ordered(c.In, by)
+	}
 }
 
 var (

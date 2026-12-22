@@ -120,8 +120,8 @@ func TestAnswer(t *testing.T) {
 		says     []string
 		not      string
 	}{
-		"some":    {categories.Standing{Case: categories.SomeWithout, Without: 18}, nil, []string{"18 transactions of the last 12 months have no category yet.", "Sort them", "See spending by category"}, "Add rate"},
-		"one":     {categories.Standing{Case: categories.SomeWithout, Without: 1}, nil, []string{"1 transaction of the last 12 months has no category yet."}, "Add rate"},
+		"some":    {categories.Standing{Case: categories.SomeWithout, Without: 18}, nil, []string{"18 transactions have no category yet.", "This is about the last 12 months.", "Sort them", "See spending by category"}, "Add rate"},
+		"one":     {categories.Standing{Case: categories.SomeWithout, Without: 1}, nil, []string{"1 transaction has no category yet."}, "Add rate"},
 		"all":     {categories.Standing{Case: categories.AllFiled}, []string{"CHF", "SEK"}, []string{"Every transaction of the last 12 months has a category.", "Amounts in CHF and SEK are left out, because they have no exchange rate.", "Add rate"}, "Sort them"},
 		"waiting": {categories.Standing{Case: categories.Waiting, Categories: 24}, nil, []string{"Your 24 categories are ready for the first transactions."}, "See spending by category"},
 	} {
@@ -151,12 +151,77 @@ func TestEmpty(t *testing.T) {
 func TestLists(t *testing.T) {
 	s := open(t, page.Example(), "/categories")
 	s.WaitFor("both lists", has(s, "Spending", "$39,644.05", "Income", "$1,286,192.89",
-		"Eating out, Groceries", "$120 in Food itself", "Last used", "Nothing in it", "$40 came back", "No exchange rate for CHF",
+		"Eating out, Groceries", "$120 in Food itself", "Last used", "Nothing in it", "$40 came back", "No exchange rate for CHF", "Without CHF", "“Gas” is in it more than once",
 		"Without a category", "Received in spending categories"))
 	href, _ := s.Find("link", "Without a category").Attr("href")
 	if href != "/transactions?category=none&from=2026-01-01&to=2026-12-22" {
 		t.Errorf("what has no category is at %q", href)
 	}
+}
+
+// The bar has a part for each subcategory, and the row says the share in words.
+func TestShares(t *testing.T) {
+	f := examples()
+	f.page = func(p *categories.Page) {
+		for i := range p.Spending.Categories {
+			switch c := &p.Spending.Categories[i]; c.ID {
+			case "food":
+				c.Percent = 30
+				c.Parts = []categories.Part{{ID: "groceries", Name: "Groceries", Color: "#22c55e", Percent: 21}, {ID: "eating", Name: "Eating out", Percent: 9}, {ID: "food", Name: "Food"}}
+			case "school":
+				c.Percent = 5
+			}
+		}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("the shares", has(s, "30% of spending", "5% of spending"))
+	var bars []string
+	for _, bar := range s.QueryAll("[role=img]") {
+		label, _ := bar.Attr("aria-label")
+		bars = append(bars, label)
+	}
+	if want := []string{"Groceries, 21%, Eating out, 9%", "School trips, music lessons and everything the children need for them, 5%"}; !slices.Equal(bars, want) {
+		t.Errorf("the bars say %q", bars)
+	}
+}
+
+func TestSearch(t *testing.T) {
+	s := open(t, page.Example(), "/categories?q=electric")
+	s.WaitFor("that nothing matches", has(s, "Nothing matches"))
+	s.Press("button", "Clear search")
+	s.WaitFor("the list", has(s, "Salary"))
+	s = open(t, page.Example(), "/categories?q=repairs")
+	s.WaitFor("what matches, below what it is in", has(s, "Getting around", "Repairs"))
+	if strings.Contains(s.Text(), "Salary") {
+		t.Error("the search left out nothing")
+	}
+}
+
+// What is in a category opens below it, and the address remembers it.
+func TestFold(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.Press("button", "Show what is in Getting around")
+	s.WaitFor("what is in it", has(s, "$1,480.00", "Another one has the same name"))
+	s.Press("button", "Show what is in Getting around")
+	s.WaitFor("it to fold", func() bool { return !has(s, "$1,480.00")() })
+	s = open(t, page.Example(), "/categories?in=around&in=food")
+	s.WaitFor("both", has(s, "$1,480.00", "$5,710.00"))
+}
+
+func TestOrder(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	before := func(first, second string) func() bool {
+		return func() bool {
+			_, after, found := strings.Cut(s.Text(), first)
+			return found && strings.Contains(after, second)
+		}
+	}
+	s.WaitFor("the largest first", before("$26,438.00", "$8,140.00"))
+	s.User.Click(s.QueryAll("#order button")[0])
+	s.Press("menuitemradio", "By name")
+	s.WaitFor("the order of the names", before("$8,140.00", "$26,438.00"))
+	s = open(t, page.Example(), "/categories?by=whatever")
+	s.WaitFor("the usual order for one nobody knows", before("$26,438.00", "$8,140.00"))
 }
 
 func TestViewer(t *testing.T) {
