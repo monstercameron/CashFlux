@@ -29,11 +29,8 @@ func main() {
 }
 
 func run() error {
-	state, err := appstate.New(os.Stderr, true)
+	state, err := appstate.New(os.Stderr, !startsEmpty())
 	if err != nil {
-		return err
-	}
-	if err := state.LoadSample(); err != nil {
 		return err
 	}
 	if err := addExamples(state); err != nil {
@@ -56,6 +53,13 @@ func run() error {
 // addExamples adds what the sample household lacks, so that every page has something to show. They
 // are part of the example and nobody's changes, so they go past the kernel, which would record them.
 func addExamples(state *appstate.App) error {
+	if startsEmpty() {
+		return nil
+	}
+	// Setup, Settings and Help tell a household of one's own from the sample by this.
+	if err := state.SetKV("cashflux:sampleActive", "1"); err != nil {
+		return err
+	}
 	now := state.ClockNow()
 	today := dateutil.CalendarDayUTC(now)
 	for _, event := range []domain.Event{

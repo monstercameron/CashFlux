@@ -6,6 +6,9 @@
 //	go run ./tools/webpreview                          serve on http://localhost:8090
 //	go run ./tools/webpreview -shots <dir> /events     take pictures of addresses and stop
 //
+// Any address starts without the household when it ends in ?start=empty, the way a new person finds
+// the app: http://localhost:8090/budgets?start=empty.
+//
 // Pictures are taken at 360, 768 and 1280 pixels, light and dark. The command fails when a page is
 // wider than the screen, breaks an axe accessibility rule or writes an error to the console.
 package main
@@ -40,7 +43,7 @@ func run(addr, shots string, paths []string) error {
 	}
 	defer os.RemoveAll(dir)
 	wasm := filepath.Join(dir, "app.wasm")
-	build := exec.Command("go", "build", "-o", wasm, "./cmd/cashflux-web")
+	build := exec.Command("go", "build", "-tags", "preview", "-o", wasm, "./cmd/cashflux-web")
 	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
