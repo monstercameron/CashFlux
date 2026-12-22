@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: MIT
+
+package lookback
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Side is money out or money in.
+type Side int
+
+// The sides.
+const (
+	Out Side = iota
+	In
+)
+
+// Entry is a transaction and what it counts for. Lines holds only the lines that were asked for.
+type Entry struct {
+	Transaction domain.Transaction
+	counted.Entry
+}
+
+// Amount returns what an entry adds to the total of its side, in the household's currency. It is
+// positive for money out as well.
+func (e Entry) Amount() (money.Money, error) { return e.onSide(e.Value) }
+
+// OwnAmount returns the same in the currency of the transaction.
+func (e Entry) OwnAmount() (money.Money, error) { return e.onSide(e.Own) }
+
+func (e Entry) onSide(amount money.Money) (money.Money, error) {
+	if e.Kind == counted.Spent {
+		return amount.NegChecked()
+	}
+	return amount, nil
+}
+
+// Asked says which transactions a Book is about.
+type Asked struct {
+	// Account reports whether an account is wanted. Nil means every account.
+	Account func(accountID string) bool
+	// Line reports whether a line of a transaction is wanted, for example because it belongs to one
+	// person. Nil means every line.
+	Line func(domain.Transaction, counted.Line) bool
+}
+
+// Book holds the transactions that were asked for, oldest first, each with what it counts for.
+type Book struct {
+	base    string
+	today   time.Time
+	asked   Asked
+	entries []Entry
+}
+
+// New reads all transactions. Links and transactions have to be complete: a refund and its purchase
+// can lie in different periods and accounts. The error is an amount too large to work with.
+func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time, asked Asked) (*Book, error) {
+	counter := counted.New(all, links, rates)
+	out := &Book{base: rates.Base, today: dateutil.CalendarDayUTC(today), asked: asked}
+	for _, transaction := range all {
+		if asked.Account != nil && !asked.Account(transaction.AccountID) {
+			continue
+		}
+		entry, err := counter.Count(transaction)
+		if err != nil {
+			return nil, fmt.Errorf("lookback: %w", err)
+		}
+		if asked.Line != nil {
+			part, fits, err := entry.Of(func(line counted.Line) bool { return asked.Line(transaction, line) })
+			if err != nil {
+				return nil, fmt.Errorf("lookback: %w", err)
+			}
+			if !fits {
+				continue
+			}
+			entry = part
+		}
+		out.entries = append(out.entries, Entry{Transaction: transaction, Entry: entry})
+	}
+	slices.SortStableFunc(out.entries, func(a, b Entry) int {
+		return dateutil.CalendarDayUTC(a.Transaction.Date).Compare(dateutil.CalendarDayUTC(b.Transaction.Date))
+	})
+	return out, nil
+}
+
+// First returns the day of the oldest transaction, and false when there is none up to today.
+func (b *Book) First() (time.Time, bool) {
+	if len(b.entries) == 0 {
+		return time.Time{}, false
+	}
+	day := dateutil.CalendarDayUTC(b.entries[0].Transaction.Date)
+	return day, !day.After(b.today)
+}
+
+// days returns the transactions of p, those dated after today included.
+func (b *Book) days(p Period) []Entry {
+	at := func(day time.Time) int {
+		i, _ := slices.BinarySearchFunc(b.entries, day, func(e Entry, day time.Time) int {
+			return dateutil.CalendarDayUTC(e.Transaction.Date).Compare(day)
+		})
+		return i
+	}
+	from, to := at(p.From), at(p.To.AddDate(0, 0, 1))
+	return b.entries[from:max(from, to)]
+}
+
+// Entries returns what counts on one side in p, oldest first. Nothing dated after today counts, nor
+// does a purchase that came back in full.
+func (b *Book) Entries(p Period, side Side) []Entry {
+	kind := counted.Spent
+	if side == In {
+		kind = counted.Income
+	}
+	var out []Entry
+	for _, entry := range b.days(p.Until(b.today)) {
+		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// Sum is a total in the household's currency.
+type Sum struct {
+	Amount money.Money
+	// NoRate lists the currencies, sorted, whose amounts are not in the total because there is no
+	// exchange rate for them.
+	NoRate []string
+	// Count is the number of transactions, those without an exchange rate included.
+	Count int
+}
+
+// Flow is what came in and went out in a period.
+type Flow struct {
+	In, Out, Kept Sum
+}
+
+// Flow adds up p.
+func (b *Book) Flow(p Period) (Flow, error) {
+	var out Flow
+	var err error
+	if out.In, err = b.sum(b.Entries(p, In)); err != nil {
+		return Flow{}, err
+	}
+	if out.Out, err = b.sum(b.Entries(p, Out)); err != nil {
+		return Flow{}, err
+	}
+	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {
+		return Flow{}, fmt.Errorf("lookback: kept: %w", err)
+	}
+	out.Kept.Count = out.In.Count + out.Out.Count
+	out.Kept.NoRate = union(out.In.NoRate, out.Out.NoRate)
+	return out, nil
+}
+
+func (b *Book) sum(entries []Entry) (Sum, error) {
+	out := Sum{Amount: money.Zero(b.base), Count: len(entries)}
+	without := map[string]bool{}
+	for _, entry := range entries {
+		if entry.NoRate {
+			without[entry.Own.Currency] = true
+			continue
+		}
+		amount, err := entry.Amount()
+		if err == nil {
+			out.Amount, err = out.Amount.Add(amount)
+		}
+		if err != nil {
+			return Sum{}, fmt.Errorf("lookback: total: %w", err)
+		}
+	}
+	out.NoRate = slices.Sorted(maps.Keys(without))
+	return out, nil
+}
+
+func union(a, b []string) []string {
+	if len(a)+len(b) == 0 {
+		return nil
+	}
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(a, b))))
+}
+
+// Scope tells what a total rests on, and what was left out of it.
+type Scope struct {
+	// Counted is the number of transactions in the totals, and Accounts that of their accounts.
+	Counted, Accounts int
+	// Transfers is the number of transfers between own accounts. Both halves of one are counted once
+	// when both were asked for.
+	Transfers int
+	// LeftOut is the number of transactions somebody marked to leave out, and LeftOutSum what they
+	// come to, money in and money out added up without their signs.
+	LeftOut    int
+	LeftOutSum Sum
+	// Later is the number of transactions dated after today.
+	Later int
+	// Converted lists the other currencies in the totals, sorted.
+	Converted []string
+}
+
+// Scope returns what the totals of p rest on.
+func (b *Book) Scope(p Period) (Scope, error) {
+	var out Scope
+	accounts, currencies, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	var left []Entry
+	for _, entry := range b.days(p) {
+		t := entry.Transaction
+		switch {
+		case dateutil.CalendarDayUTC(t.Date).After(b.today):
+			out.Later++
+		case entry.Kind == counted.Moved:
+			if b.firstHalf(t, seen) {
+				out.Transfers++
+			}
+		case entry.Kind == counted.Nothing:
+			out.LeftOut++
+			left = append(left, entry)
+		default:
+			out.Counted++
+			accounts[t.AccountID] = true
+			if !entry.NoRate && entry.Own.Currency != b.base {
+				currencies[entry.Own.Currency] = true
+			}
+		}
+	}
+	for i := range left {
+		var err error
+		if left[i].Value, err = left[i].Value.AbsChecked(); err != nil {
+			return Scope{}, fmt.Errorf("lookback: left out: %w", err)
+		}
+	}
+	var err error
+	out.LeftOutSum, err = b.sum(left)
+	out.Accounts, out.Converted = len(accounts), slices.Sorted(maps.Keys(currencies))
+	return out, err
+}
+
+// firstHalf reports whether a half of a transfer is the one to count. Halves that do not name their
+// transfer are told apart by their direction.
+func (b *Book) firstHalf(t domain.Transaction, seen map[string]bool) bool {
+	if id := t.TransferGroupID; id != "" {
+		before := seen[id]
+		seen[id] = true
+		return !before
+	}
+	return !t.Amount.IsPositive() || (b.asked.Account != nil && !b.asked.Account(t.TransferAccountID))
+}
