@@ -61,7 +61,8 @@ var (
 // the side rail is hidden. Put BottomBarSpace on the page content so the bar never
 // covers the last row.
 //
-// Stands in for monstercameron/GoWebFrameWidgets#179.
+// widgets.BottomBar takes text glyphs, and these icons are drawn. Stands in for
+// monstercameron/GoWebFrameWidgets#210.
 func BottomBar(ctx context.Context, o BottomBarOpts) h.Node {
 	id := o.ElementID(ctx, "bottombar")
 	nav := []h.Item{bottomBar.Sheet(), h.ID(id), o.Label.Attr(ctx, "aria-label")}

@@ -111,13 +111,13 @@ Use what is in this table before looking for something else. The full list is in
 | Records to compare by column | `widgets.DataTable`; `widgets.VirtualList` for a long feed |
 | A filter | `widgets.FilterBar`, with its state in the address |
 | Confirming something that cannot be undone | `widgets.Dialog` with `Alert` |
-| Progress to a target | `stopgap.TargetMeter` |
-| Shares of a whole | `stopgap.ShareBar`; a pie only for two or three parts |
+| Progress to a target | `kit.Meter` |
+| Shares of a whole | `charts.ShareBar`; a pie only for two or three parts |
 | Change over time | `charts.Line` or `charts.Area`; `charts.Bar` for separate periods |
 | Facts about one thing | `widgets.Descriptions` |
 | Two to four views of the same data | `kit.Segmented`; `widgets.Tabs` when each has its own content |
 | On or off, at once | `kit.Switch`; `kit.Checkbox` inside a form |
-| An amount to enter | `stopgap.CalcField` |
+| An amount to enter | `design.AmountInput`; `kit.CurrencyField` outside a form |
 
 One primary button on a page or drawer. The rest are secondary or ghost. Icon-only buttons have an accessible name and a tooltip.
 

@@ -96,7 +96,7 @@ Tiles one can add:
 | Tile | Sentence | Evidence | Link |
 |---|---|---|---|
 | **Accounts** `accounts`, half; option: count only cleared transactions | none | `Rows`: name → `/accounts?open=<id>`, balance; a debt is negative, in ink | All accounts |
-| **Where it went** `breakdown`, half | Housing took **42%** of what you spent in December. | `stopgap.ShareBar`, five categories and "Other", `Value` is `Slice.Percent`; `OnPick` → its transactions | Reports |
+| **Where it went** `breakdown`, half | Housing took **42%** of what you spent in December. | `charts.ShareBar`, five categories and "Other", `Value` is `Slice.Percent`; `OnPick` → its transactions | Reports |
 | **Goals** `goals`, half | 4 of 5 goals are on track. | `Rows` with `Meter`: name → `/goals?open=<id>`, "$3,200 of $5,000 by Jun 2027" | All goals |
 | **Money in and out** `cashflow`, half | You kept **$2,060** in December. / You spent **$310** more than came in in December. | `charts.Bar`, last four months, series In and Out, `DataToggle` | Reports |
 | **Cash ahead** `forecast`, half | You will have about **$4,900** in 30 days. | `Descriptions`: today, in 30, 60 and 90 days | Planning |

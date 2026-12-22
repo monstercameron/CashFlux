@@ -26,11 +26,6 @@ var (
 	rootStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("min-height: 100dvh; background: var(--fw-bg); color: var(--fw-fg); font-family: var(--fw-font-body); line-height: var(--fw-leading-normal)"))
 	}}
-	// NavRail marks the current page in the colour for things that went wrong:
-	// monstercameron/GoWebFrameWidgets#194.
-	railStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--fw-red: var(--fw-blue)"))
-	}}
 	barEndStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs)"))
 	}}
@@ -51,8 +46,8 @@ func Frame() router.LayoutFunc {
 				Side:   func(ctx context.Context) h.Node { return h.If(wide, rail) },
 				Main:   func(ctx context.Context) h.Node { return h.Div(stopgap.BottomBarSpace(), outlet) },
 			}),
-			// AppShell's own drawer puts its button on a line of its own below the header:
-			// monstercameron/GoWebFrameWidgets#193.
+			// AppShell's own drawer has the pages in the document twice while it is open, and with
+			// them the ID of the colour mode: monstercameron/GoWebFrameWidgets#211.
 			widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeStart, SurfaceOpts: widgets.SurfaceOpts{
 				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: rail,
 			}}),
@@ -64,9 +59,9 @@ func Frame() router.LayoutFunc {
 
 // railOf is the list of pages, with the colour mode at its end.
 func railOf(ctx context.Context, mode *widgets.ModeToggle, onPick func()) h.Node {
-	return h.Div(railStyle.Sheet(), widgets.NavRail(ctx, widgets.NavRailOpts{
+	return widgets.NavRail(ctx, widgets.NavRailOpts{
 		Label: kit.Msg("web.nav"), Groups: navGroups(onPick), Footer: mode.Node,
-	}))
+	})
 }
 
 func bar(ctx context.Context, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {

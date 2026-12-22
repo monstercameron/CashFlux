@@ -83,7 +83,7 @@ var strongStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("font-weight: var(--fw-weight-bold); font-variant-numeric: lining-nums; white-space: nowrap"),
 		css.AttrSel(`[data-tone="good"]`, css.Decls("color: var(--fw-emerald)")),
 		css.AttrSel(`[data-tone="watch"]`, css.Decls("color: var(--fw-amber)")),
-		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-red)")))
+		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-signal)")))
 }}
 
 // Nodes returns the sentence with its figures set in bold.

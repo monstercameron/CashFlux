@@ -50,7 +50,7 @@ var amountStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("font-variant-numeric: tabular-nums lining-nums; white-space: nowrap"),
 		css.AttrSel(`[data-tone="good"]`, css.Decls("color: var(--fw-emerald)")),
 		css.AttrSel(`[data-tone="watch"]`, css.Decls("color: var(--fw-amber)")),
-		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-red)")))
+		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-signal)")))
 }}
 
 // Amount shows an amount with all its decimals, so that a column of them lines up.

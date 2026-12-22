@@ -6,6 +6,7 @@ import (
 	"context"
 	"html"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -122,7 +123,7 @@ func (m markdown) node(n ast.Node, depth int) h.Node {
 	case *ast.List:
 		if n.IsOrdered() {
 			if n.Start > 1 {
-				return h.Ol(with(markdownList.Sheet(), h.Attr("start", number(float64(n.Start))))...)
+				return h.Ol(with(markdownList.Sheet(), h.Attr("start", strconv.Itoa(n.Start)))...)
 			}
 			return h.Ol(with(markdownList.Sheet())...)
 		}
