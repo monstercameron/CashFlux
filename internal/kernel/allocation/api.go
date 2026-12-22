@@ -108,9 +108,14 @@ type Plan struct {
 	Source *Source
 	// Amount is what is shared out; nil when the Ask had none.
 	Amount *money.Money
-	// Available is what the page offers to fill in: the smaller of Source.Free and what Home says
-	// the household can spend, never negative and never more than leaves the cash to keep.
+	// Available is what the page offers to fill in, in the currency of the source: Spendable, or
+	// Source.Free when that is less.
 	Available money.Money
+	// Spendable is what Home says the household can spend, in the household's main currency, and zero
+	// when that is below zero. It covers all accounts and members, whatever was asked.
+	Spendable money.Money
+	// Short says why Spendable is zero when something is missing. Nil when nothing is.
+	Short *Short
 	// Rest is what no place takes. The amounts of all Places and Rest add up to Amount exactly.
 	Rest money.Money
 	// Over is how much more the Fixed amounts are than Amount. Nil when they fit.
@@ -142,6 +147,29 @@ type Plan struct {
 	MixName string
 	Keep    *money.Money
 }
+
+// Short is what is missing, exactly as Home says it.
+type Short struct {
+	Kind ShortKind
+	// Amount is above zero, in the household's main currency.
+	Amount money.Money
+}
+
+// ShortKind says what the money is missing for. The first that applies is returned.
+type ShortKind string
+
+// What is missing.
+const (
+	// ShortBills means that the bills come to more than there is, with what is set aside for goals.
+	ShortBills ShortKind = "bills"
+	// ShortAside means that the bills can only be paid with money that is set aside for goals.
+	ShortAside ShortKind = "aside"
+	// ShortGoals means that bills are covered, but not all that goals still ask for this month and that
+	// waits to be transferred.
+	ShortGoals ShortKind = "goals"
+	// ShortKeep means that bills and goals are covered, and less stays than the cash to keep.
+	ShortKeep ShortKind = "keep"
+)
 
 // Step is a step of Fix my finances.
 type Step struct {
@@ -211,9 +239,9 @@ const (
 	// ConcernSpoken means that bills and goals need Amount of it until Until: it is more than Home
 	// says the household can spend.
 	ConcernSpoken ConcernKind = "spoken"
-	// ConcernKeep means that only Amount would be left in cash, less than Plan.Keep. What is set
-	// aside for goals still counts as cash, what has to be transferred to a debt or an investment
-	// does not. Amount is in the household's main currency.
+	// ConcernKeep means that only Amount would stay after bills and goals, less than Plan.Keep. What
+	// is set aside for a goal does not stay, nor what has to be transferred to a debt or an
+	// investment. Amount is in the household's main currency.
 	ConcernKeep ConcernKind = "keep"
 )
 

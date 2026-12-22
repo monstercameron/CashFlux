@@ -19,7 +19,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
-	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 // book is everything a plan is made from, as it stands at one moment.
@@ -28,11 +27,12 @@ type book struct {
 	r        kernel.Reader
 	balances map[string]money.Money
 	waiting  []domain.Earmark
-	// cash is what the household can spend by its accounts, left what Home says is free of it before the
-	// amount to keep, because that has a concern of its own, and going
-	// what waiting transfers take from cash. All are in the household's currency.
-	cash, left, going int64
-	stored            stored
+	// spend is what Home says about the money there is. cash is what the cash accounts hold, and left
+	// what bills and goals leave of it, before the amount to keep, because that has a concern of its own.
+	// Both are in the household's currency.
+	spend      saving.ToSpend
+	cash, left int64
+	stored     stored
 }
 
 func read(r kernel.Reader, now time.Time) (*book, error) {
@@ -56,19 +56,12 @@ func read(r kernel.Reader, now time.Time) (*book, error) {
 // readCash works out the household's cash and what Home says can be spent of it. An amount without an
 // exchange rate is left out, as it is there.
 func (b *book) readCash() error {
-	spend, err := b.ToSpend(saving.View{})
-	if err != nil {
+	var err error
+	if b.spend, err = b.ToSpend(saving.View{}); err != nil {
 		return err
 	}
-	b.cash = spend.Cash.Amount.Amount
-	if b.left, err = money.Add(spend.Left.Amount.Amount, spend.Keep.Amount); err != nil {
-		return err
-	}
-	all, err := waiting.TakenOff(b.waiting, b.isCash, func(string) money.Money { return money.Money{} })
-	if err != nil {
-		return err
-	}
-	b.going, err = b.sum(all)
+	b.cash = b.spend.Cash.Amount.Amount
+	b.left, err = money.Add(b.spend.Left.Amount.Amount, b.spend.Keep.Amount)
 	return err
 }
 

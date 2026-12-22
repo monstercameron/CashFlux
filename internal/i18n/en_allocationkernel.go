@@ -22,7 +22,7 @@ var allocationKernelKeys = Catalog{
 	"allocate.concern.goals":  "Your goals still need %s this month.",
 	"allocate.concern.spoken": "Bills and goals need %s of this before the month ends.",
 	// %s = what is left, %s = what the household wants to keep.
-	"allocate.concern.keep": "That leaves %s in cash. You want to keep at least %s.",
+	"allocate.concern.keep": "After bills and goals that leaves %s. You want to keep at least %s.",
 	"allocate.freeLabel":    "Money you can put to work",
 	// %s = amount.
 	"allocate.freeDesc":  "%s is not needed for bills or goals this month.",

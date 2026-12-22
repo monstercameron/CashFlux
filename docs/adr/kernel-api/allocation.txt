@@ -47,6 +47,10 @@ const ProblemPoints
 const ProblemWeights
 const Reaches
 const SetAside
+const ShortAside
+const ShortBills
+const ShortGoals
+const ShortKeep
 const Stay
 const Transfer
 func Invariants() []kernel.Hook
@@ -247,9 +251,14 @@ Members[]Choice
 Source*Source
 // Amount is what is shared out; nil when the Ask had none.
 Amount*money.Money
-// Available is what the page offers to fill in: the smaller of Source.Free and what Home says
-// the household can spend, never negative and never more than leaves the cash to keep.
+// Available is what the page offers to fill in, in the currency of the source: Spendable, or
+// Source.Free when that is less.
 Availablemoney.Money
+// Spendable is what Home says the household can spend, in the household's main currency, and zero
+// when that is below zero. It covers all accounts and members, whatever was asked.
+Spendablemoney.Money
+// Short says why Spendable is zero when something is missing. Nil when nothing is.
+Short*Short
 // Rest is what no place takes. The amounts of all Places and Rest add up to Amount exactly.
 Restmoney.Money
 // Over is how much more the Fixed amounts are than Amount. Nil when they fit.
@@ -322,6 +331,12 @@ AskAsk
 // Stamp is Plan.Stamp of the split that was seen.
 Stampkernel.Stamp
 }
+type Short struct {
+KindShortKind
+// Amount is above zero, in the household's main currency.
+Amountmoney.Money
+}
+type ShortKind string
 type Source struct {
 AccountID, Namestring
 // Free is the balance at the end of today, less what goals have set aside there, less what

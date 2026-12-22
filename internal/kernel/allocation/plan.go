@@ -78,7 +78,8 @@ func (d *draft) refusal() error {
 
 func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
 	base := b.Rates.Base
-	d := &draft{plan: Plan{Today: b.Today, Available: money.Zero(base), Rest: money.Zero(base), Rules: b.stored.rulesOf(b)}}
+	d := &draft{plan: Plan{Today: b.Today, Available: money.Zero(base), Spendable: money.New(max(b.spend.Left.Amount.Amount, 0), base), Short: b.short(),
+		Rest: money.Zero(base), Rules: b.stored.rulesOf(b)}}
 	p := &d.plan
 	if b.Keep.IsPositive() {
 		keep := b.Keep
@@ -158,20 +159,22 @@ func (b *book) available(p *Plan, code string) error {
 	if p.Source == nil {
 		return nil
 	}
-	least := b.left
-	if b.Keep.IsPositive() {
-		after, err := money.Sub(b.cash, b.going)
-		if err == nil {
-			after, err = money.Sub(after, b.Keep.Amount)
-		}
-		if err != nil {
-			return err
-		}
-		least = min(least, after)
-	}
-	most, err := b.within(least, code)
+	most, err := b.within(p.Spendable.Amount, code)
 	p.Available.Amount = min(p.Source.Free.Amount, most)
 	return err
+}
+
+var shortOf = map[safespend.Verdict]ShortKind{
+	safespend.Short: ShortBills, safespend.AsideShort: ShortAside, safespend.GoalsShort: ShortGoals, safespend.KeepShort: ShortKeep,
+}
+
+// short says what Home says is missing; nil when nothing is, and without an account that holds cash.
+func (b *book) short() *Short {
+	kind, missing := shortOf[b.spend.Verdict]
+	if !missing || len(b.spend.Accounts) == 0 {
+		return nil
+	}
+	return &Short{Kind: kind, Amount: b.spend.Lacking}
 }
 
 // split gives every place its part of the amount.
@@ -367,7 +370,8 @@ func (b *book) concern(d *draft, memberID, code string) error {
 	return b.keeps(d, code, use)
 }
 
-// keeps warns when less cash would be left than the household wants to keep.
+// keeps warns when less would stay after bills and goals than the household wants to keep. What is set
+// aside for a goal does not count as kept, because no cent counts for both (CashFlux.SafeSpend).
 func (b *book) keeps(d *draft, code string, use func(int64) *money.Money) error {
 	if !b.Keep.IsPositive() || !b.isCash(d.plan.Source.AccountID) {
 		return nil
@@ -375,7 +379,7 @@ func (b *book) keeps(d *draft, code string, use func(int64) *money.Money) error 
 	left := func(gets []int64) (after int64, leaves bool, err error) {
 		var goes int64
 		for i, c := range d.places {
-			if c.Does == Transfer && !b.isCash(c.RecordID) {
+			if c.Does == SetAside || c.Does == Transfer && !b.isCash(c.RecordID) {
 				goes += gets[i]
 			}
 		}
@@ -383,9 +387,7 @@ func (b *book) keeps(d *draft, code string, use func(int64) *money.Money) error 
 		if err != nil {
 			return 0, false, err
 		}
-		if after, err = money.Sub(b.cash, b.going); err == nil {
-			after, err = money.Sub(after, base.Amount)
-		}
+		after, err = money.Sub(b.left, base.Amount)
 		return after, goes > 0, err
 	}
 	after, leaves, err := left(d.gets)
