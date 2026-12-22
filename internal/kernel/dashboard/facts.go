@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/scope"
+	"github.com/monstercameron/CashFlux/internal/setup"
 )
 
 // facts are the records behind one reading of the page. All figures come from the same facts, so
@@ -172,9 +173,13 @@ func (f *facts) categoryName(id string) string {
 // setupSteps tells which steps the household has taken, whoever is in view.
 func (f *facts) setupSteps() (Setup, error) {
 	dismissed, _, err := kernel.Value(f.r, kernel.SettingValues, keySetupDismissed)
+	done := make(map[setup.First]bool)
+	for _, step := range setup.FirstSteps(len(f.household), len(f.all), len(f.budgets), len(f.goals)) {
+		done[step.ID] = step.Done
+	}
 	return Setup{
-		Account: len(f.household) > 0, Transaction: len(f.all) > 0,
-		Budget: len(f.budgets) > 0, Goal: len(f.goals) > 0,
+		Account: done[setup.FirstAccount], Transaction: done[setup.FirstTransaction],
+		Budget: done[setup.FirstBudget], Goal: done[setup.FirstGoal],
 		Dismissed: dismissed == "1",
 	}, err
 }
