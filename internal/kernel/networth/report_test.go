@@ -73,7 +73,7 @@ func household(t *testing.T) (*kerneltest.Fixture, networth.API) {
 		entry("pay", "checking", on(3, 1), usd(80000)), stated,
 		entry("loan-payment", "loan", on(3, 3), usd(-10000)), entry("loan-interest", "loan", on(3, 4), usd(1000)),
 		entry("card-payment", "card", on(3, 6), usd(5000)), entry("yen-spent", "yen", on(3, 7), money.New(-100, "JPY")),
-		entry("planned", "checking", on(3, 25), usd(-70000)))
+		entry("pocket-money", "pocket", on(3, 8), usd(40000)), entry("planned", "checking", on(3, 25), usd(-70000)))
 	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "refund", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"feb-shoes", "shoes-back"}})
 	return f, api
 }
@@ -149,7 +149,7 @@ func TestSidesListEveryAccountInUse(t *testing.T) {
 	if yen.Rated || yen.Counted || yen.Percent != 0 || yen.Balance != money.New(200, "JPY") {
 		t.Errorf("without a rate: %+v", yen)
 	}
-	if !pocket.Rated || pocket.Counted || pocket.Percent != 0 || pocket.Worth != usd(700) {
+	if !pocket.Rated || pocket.Counted || pocket.Percent != 0 || pocket.Worth != usd(40700) {
 		t.Errorf("left out by choice: %+v", pocket)
 	}
 	home := r.Own.Accounts[0]
@@ -329,7 +329,6 @@ func agree(t *testing.T, r networth.Page) {
 	var moved int64
 	for name, side := range map[string]networth.Side{"own": r.Own, "owe": r.Owe} {
 		var parts, accounts, percent int64
-		negative := false
 		for _, part := range side.Parts {
 			parts += part.Amount.Amount
 		}
@@ -341,18 +340,24 @@ func agree(t *testing.T, r networth.Page) {
 				accounts += account.Worth.Amount
 				moved += account.Move.Amount
 				percent += account.Percent
-				negative = negative || account.Worth.IsNegative()
+				if account.Worth.IsNegative() {
+					t.Errorf("%s makes %s smaller: %+v", account.ID, name, account)
+				}
 			}
 		}
 		if parts != side.Total.Amount || accounts != side.Total.Amount {
 			t.Errorf("%s is %v, its parts are %d and its accounts %d", name, side.Total, parts, accounts)
 		}
-		if side.Total.IsPositive() && !negative && percent != 100 {
+		if side.Total.IsPositive() && percent != 100 {
 			t.Errorf("%s adds up to %d percent", name, percent)
 		}
 	}
-	if moved != b.DeltaMinor() {
-		t.Errorf("accounts moved %d, net worth %d", moved, b.DeltaMinor())
+	var listed int64
+	for _, account := range r.Movers {
+		listed += account.Move.Amount
+	}
+	if moved != b.DeltaMinor() || listed != b.DeltaMinor() {
+		t.Errorf("accounts moved %d, those listed %d, net worth %d", moved, listed, b.DeltaMinor())
 	}
 }
 

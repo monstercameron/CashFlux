@@ -11,6 +11,7 @@ package engineenv
 // the page. (net_worth itself stays the assets−liabilities molecule.)
 
 import (
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/nwchange"
@@ -21,27 +22,34 @@ import (
 var NetWorthVarNames = []string{
 	"networth_change",       // net-worth change this month so far (now vs the month start)
 	"networth_change_pct",   // that change as a percent of the month-start figure
-	"networth_cash",         // Σ asset balances of cash-type accounts (checking/debit/savings/cash)
-	"networth_invested",     // Σ asset balances of investment/retirement/crypto accounts
-	"networth_property",     // Σ asset balances of property/vehicle accounts
-	"networth_other_assets", // Σ asset balances of every other asset account
-	"networth_liquid_pct",   // cash-type assets as a percent of all assets
+	"networth_cash",         // Σ money owned in cash-type accounts (checking/debit/savings/cash)
+	"networth_invested",     // Σ money owned in investment/retirement/crypto accounts
+	"networth_property",     // Σ money owned in property/vehicle accounts
+	"networth_other_assets", // Σ money owned in every other asset account
+	"networth_liquid_pct",   // cash-type money as a percent of everything owned
 }
 
 func init() { Names = append(Names, NetWorthVarNames...) }
 
-// netWorthClassBucket maps an asset account's type to its composition bucket
-// variable. Liability accounts never reach this (they roll into liabilities).
-func netWorthClassBucket(t domain.AccountType) string {
-	switch t {
-	case domain.TypeChecking, domain.TypeDebit, domain.TypeSavings, domain.TypeCash:
-		return "networth_cash"
-	case domain.TypeInvestment, domain.TypeRetirement, domain.TypeCrypto:
-		return "networth_invested"
-	case domain.TypeProperty, domain.TypeVehicle:
-		return "networth_property"
+// netWorthParts names the variable of each part of what is owned.
+var netWorthParts = map[balancesheet.Bucket]string{
+	balancesheet.BucketCash: "networth_cash", balancesheet.BucketInvested: "networth_invested",
+	balancesheet.BucketProperty: "networth_property", balancesheet.BucketOtherAsset: "networth_other_assets",
+}
+
+// ownedPart returns the variable an account's balance belongs to, or "" when it is money owed, and
+// what the account adds to net worth. The net worth page draws the same line, so the parts add up to
+// its total.
+func ownedPart(a domain.Account, balance int64) (string, int64, error) {
+	stated, err := money.Mul(balance, a.InflowSign())
+	if err != nil {
+		return netWorthParts[balancesheet.BucketOtherAsset], 0, err
 	}
-	return "networth_other_assets"
+	owned, bucket := balancesheet.SideOf(a, stated)
+	if !owned {
+		return "", 0, nil
+	}
+	return netWorthParts[bucket], stated, nil
 }
 
 // addNetWorthVars derives the networth_* variables: the month-to-date change
@@ -64,64 +72,38 @@ func addNetWorthVars(out map[string]float64, d Data, major func(int64) float64, 
 	// Composition: publish each bucket only if every included account in that
 	// bucket has a known balance and converts to base currency. A missing FX rate
 	// must not make the bucket look like a real zero or a partial total.
-	buckets := []string{"networth_cash", "networth_invested", "networth_property", "networth_other_assets"}
-	totals := make(map[string]int64, len(buckets))
-	known := make(map[string]bool, len(buckets))
-	for _, name := range buckets {
-		known[name] = true
-	}
-	var totalAssets, cashAssets int64
-	totalKnown, cashKnown := true, true
+	parts := []string{"networth_cash", "networth_invested", "networth_property", "networth_other_assets"}
+	totals := make(map[string]int64, len(parts))
+	unknown := map[string]bool{}
 	for _, a := range d.Accounts {
-		if a.Archived || a.Class == domain.ClassLiability || a.ExcludeFromNetWorth {
+		if !a.CountsInNetWorth() {
 			continue
 		}
-		bucket := netWorthClassBucket(a.Type)
-		bal, ok := bals[a.ID]
-		if !ok {
-			known[bucket] = false
-			totalKnown = false
-			if bucket == "networth_cash" {
-				cashKnown = false
-			}
+		balance, ok := bals[a.ID]
+		part, stated, err := ownedPart(a, balance.Amount)
+		if part == "" {
 			continue
 		}
-		conv, err := checkedToBase(bal.Amount, bal.Currency, d.Rates)
-		if err != nil {
-			known[bucket] = false
-			totalKnown = false
-			if bucket == "networth_cash" {
-				cashKnown = false
-			}
-			continue
+		if err == nil && ok {
+			stated, err = checkedToBase(stated, balance.Currency, d.Rates)
 		}
-		if known[bucket] {
-			totals[bucket], err = money.Add(totals[bucket], conv)
-			if err != nil {
-				known[bucket] = false
-			}
+		if err == nil && ok {
+			totals[part], err = money.Add(totals[part], stated)
 		}
-		if totalKnown {
-			totalAssets, err = money.Add(totalAssets, conv)
-			if err != nil {
-				totalKnown = false
-			}
-		}
-		if bucket == "networth_cash" {
-			if cashKnown {
-				cashAssets, err = money.Add(cashAssets, conv)
-				if err != nil {
-					cashKnown = false
-				}
-			}
+		if err != nil || !ok {
+			unknown[part] = true
 		}
 	}
-	for _, name := range buckets {
-		if known[name] {
+	for _, name := range parts {
+		if !unknown[name] {
 			out[name] = major(totals[name])
 		}
 	}
-	if totalKnown && cashKnown && totalAssets > 0 {
-		out["networth_liquid_pct"] = float64(cashAssets) / float64(totalAssets) * 100
+	if len(unknown) > 0 {
+		return
+	}
+	owned, err := money.SumMinor(totals[parts[0]], totals[parts[1]], totals[parts[2]], totals[parts[3]])
+	if err == nil && owned > 0 {
+		out["networth_liquid_pct"] = float64(totals["networth_cash"]) / float64(owned) * 100
 	}
 }

@@ -153,16 +153,18 @@ func newPoint(at time.Time) Point {
 }
 
 // SideOf says where an account with this contribution to net worth stands: what is owned or what is
-// owed, and in which part. An overpaid card or loan is money owned. An overdrawn account stays
-// among what is owned and makes it smaller.
+// owed, and in which part. The balance decides and not the kind of account: an overpaid card is money
+// owned, and an overdrawn account is money the bank has lent. An empty account stays where its kind
+// belongs.
 func SideOf(account domain.Account, contribution int64) (owned bool, bucket Bucket) {
-	if !account.IsLiability() {
-		return true, BucketOf(account)
-	}
-	if contribution > 0 {
+	switch debt := account.IsLiability(); {
+	case debt && contribution > 0:
 		return true, BucketOtherAsset
+	case !debt && contribution < 0:
+		return false, BucketLoans
+	default:
+		return !debt, BucketOf(account)
 	}
-	return false, BucketOf(account)
 }
 
 // add counts an account's balance, given in the base currency.

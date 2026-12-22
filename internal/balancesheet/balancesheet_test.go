@@ -57,6 +57,29 @@ func TestBucketOf(t *testing.T) {
 	}
 }
 
+func TestTheBalanceDecidesTheSide(t *testing.T) {
+	checking := acct("checking", domain.ClassAsset, domain.TypeChecking, 0)
+	card := acct("card", domain.ClassLiability, domain.TypeCreditCard, 0)
+	for _, tt := range []struct {
+		name         string
+		account      domain.Account
+		contribution int64
+		owned        bool
+		bucket       Bucket
+	}{
+		{"money in the bank", checking, 5, true, BucketCash},
+		{"empty account", checking, 0, true, BucketCash},
+		{"overdrawn account", checking, -5, false, BucketLoans},
+		{"card with a balance", card, -5, false, BucketCredit},
+		{"paid card", card, 0, false, BucketCredit},
+		{"overpaid card", card, 5, true, BucketOtherAsset},
+	} {
+		if owned, bucket := SideOf(tt.account, tt.contribution); owned != tt.owned || bucket != tt.bucket {
+			t.Errorf("%s: owned %v, %s", tt.name, owned, bucket)
+		}
+	}
+}
+
 func TestSeriesComposesBothSides(t *testing.T) {
 	accounts := []domain.Account{
 		acct("checking", domain.ClassAsset, domain.TypeChecking, 100000),

@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT
 
 What accounts add to net worth and how a change over a time splits into steps.
-Go: attribution.BuildBridge, balancesheet.Series.
+Go: attribution.BuildBridge, balancesheet.SideOf, balancesheet.Series, ledger.NetWorthExplained.
 
 `flip` turns a stored balance into what the account adds to net worth: money owed is negative,
 whichever way the account stores it.
@@ -99,27 +99,42 @@ theorem order_does_not_matter {l m : List Int} (h : l.Perm m) :
 /-- An account on the balance sheet: whether it is a debt, and what it adds to net worth. -/
 abbrev Entry := Bool × Int
 
-/-- Everything owned: what is not a debt, and debts that were overpaid. -/
-def owned (l : List Entry) : Int := ((l.filter fun e => !e.1 || decide (0 < e.2)).map Prod.snd).sum
-/-- Everything owed, as a positive amount. -/
-def owing (l : List Entry) : Int := -((l.filter fun e => !(!e.1 || decide (0 < e.2))).map Prod.snd).sum
+/-- **The balance decides the side and not the kind of account**: an overpaid debt is owned and an
+overdrawn account is owed. An empty account stays where its kind belongs. -/
+def isOwned (e : Entry) : Bool := decide (0 < e.2) || (!e.1 && decide (e.2 = 0))
 
-/-- **What is owned less what is owed is net worth**, also when a debt was overpaid. -/
+/-- Everything owned. -/
+def owned (l : List Entry) : Int := ((l.filter isOwned).map Prod.snd).sum
+/-- Everything owed, as a positive amount. -/
+def owing (l : List Entry) : Int := -((l.filter fun e => !isOwned e).map Prod.snd).sum
+
+/-- **What is owned less what is owed is net worth.** -/
 theorem sides_make_net_worth (l : List Entry) : owned l - owing l = (l.map Prod.snd).sum := by
   induction l with
   | nil => simp [owned, owing]
   | cons e rest ih =>
     unfold owned owing at *
-    cases h : (!e.1 || decide (0 < e.2)) <;> simp only [List.filter_cons, h] <;> simp at * <;> omega
+    cases h : isOwned e <;> simp only [List.filter_cons, h] <;> simp at * <;> omega
 
-/-- What is owed is never negative. -/
+/-- No overdrawn account makes what is owned smaller. -/
+theorem owned_nonneg (l : List Entry) : 0 ≤ owned l := by
+  induction l with
+  | nil => simp [owned]
+  | cons e rest ih =>
+    unfold owned at *
+    cases h : isOwned e
+    · simp only [List.filter_cons, h]; simpa using ih
+    · have : 0 ≤ e.2 := by simp [isOwned] at h; omega
+      simp only [List.filter_cons, h]; simp at *; omega
+
+/-- No overpaid debt makes what is owed smaller. -/
 theorem owing_nonneg (l : List Entry) : 0 ≤ owing l := by
   induction l with
   | nil => simp [owing]
   | cons e rest ih =>
     unfold owing at *
-    cases h : (!e.1 || decide (0 < e.2))
-    · have : e.2 ≤ 0 := by simp at h; omega
+    cases h : isOwned e
+    · have : e.2 ≤ 0 := by simp [isOwned] at h; omega
       simp only [List.filter_cons, h]; simp at *; omega
     · simp only [List.filter_cons, h]; simpa using ih
 

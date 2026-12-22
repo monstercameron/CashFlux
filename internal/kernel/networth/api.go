@@ -71,7 +71,8 @@ type Page struct {
 	Pace balancesheet.Pace
 
 	Own, Owe Side
-	// Movers are the accounts whose balance changed over the window, most first.
+	// Movers are the accounts in the figures whose balance changed over the window, most first. What
+	// they moved adds up to the change of net worth.
 	Movers []Account
 
 	Health balancesheet.Health

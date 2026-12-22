@@ -262,10 +262,12 @@ func first(a, b bool) int {
 	return 1
 }
 
+// movers are the accounts behind the change. What they moved adds up to it, so an account that is
+// left out of the figures is not among them.
 func movers(listed []Account) []Account {
 	var out []Account
 	for _, account := range listed {
-		if account.Rated && !account.Move.IsZero() {
+		if account.Counted && !account.Move.IsZero() {
 			out = append(out, account)
 		}
 	}

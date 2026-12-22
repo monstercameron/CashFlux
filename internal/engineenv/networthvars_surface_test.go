@@ -62,6 +62,18 @@ func TestAddNetWorthVars(t *testing.T) {
 	}
 }
 
+// An overdrawn account is money owed and an overpaid card money owned, so the parts add up to assets.
+func TestNetWorthPartsFollowTheBalance(t *testing.T) {
+	v := Vars(Data{Accounts: []domain.Account{
+		{ID: "savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: money.New(100000, "USD")},
+		{ID: "overdrawn", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(-8000, "USD")},
+		{ID: "overpaid", Class: domain.ClassLiability, Type: domain.TypeCreditCard, LiabilitySign: domain.LiabilityPositiveOwed, Currency: "USD", OpeningBalance: money.New(-2000, "USD")},
+	}, Rates: currency.Rates{Base: "USD"}, Now: time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)})
+	if v["networth_cash"] != 1000 || v["networth_other_assets"] != 20 || v["assets"] != 1020 || v["liabilities"] != 80 || v["net_worth"] != 940 {
+		t.Errorf("cash %v, other %v, assets %v, liabilities %v, net %v", v["networth_cash"], v["networth_other_assets"], v["assets"], v["liabilities"], v["net_worth"])
+	}
+}
+
 // Empty asset buckets are known zeroes. Change and liquid percentage require
 // observations and stay unavailable when no balances are present.
 func TestAddNetWorthVarsEmpty(t *testing.T) {
