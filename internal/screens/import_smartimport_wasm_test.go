@@ -162,6 +162,30 @@ func waitForImportReview(t *testing.T, f *render.Fixture, current func() *docume
 	t.Fatalf("import did not reach %d-row review: %s", rows, f.Text())
 }
 
+// Why nothing was sent is said as it is, because trying again would not help.
+func TestSmartImportSaysWhyNothingWasSent(t *testing.T) {
+	calls := fakeImportFetch(t)
+	f, current, dialog := mountImportControllerSurface(t, true)
+	c := current()
+	settings := c.app.Settings()
+	settings.OpenAIBaseURL = "https://other.example/v1" // the key was entered for OpenAI
+	if err := c.app.PutSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	c.chooseSource("stmt")
+	c.stmtText.Set("2026-03-01 First purchase -1.25")
+	f.Stabilize()
+	current().requestExtraction("stmt")
+	if dialog() == nil {
+		t.Fatal("nobody was asked")
+	}
+	dialog().OnResult(true, "")
+	f.Stabilize()
+	if calls.Length() != 0 || !strings.Contains(f.Text(), "confirm your key for the new address") {
+		t.Fatalf("%d requests; %s", calls.Length(), f.Text())
+	}
+}
+
 func TestSmartImportReviewAndAccountPlacement(t *testing.T) {
 	for _, source := range []string{"local-statement", "stmt", "pdf", "image-statement", "receipt"} {
 		t.Run(source, func(t *testing.T) {

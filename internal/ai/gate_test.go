@@ -20,6 +20,14 @@ func TestNothingIsSentBeforeTheRouteIsKnown(t *testing.T) {
 	}
 }
 
+func TestRefused(t *testing.T) {
+	for message, want := range map[string]bool{refusedOff: true, refusedAddress: true, refusedKey: true, "": false, "HTTP 500: AI is switched off": false} {
+		if Refused(message) != want {
+			t.Errorf("%q: got %v", message, !want)
+		}
+	}
+}
+
 func TestAdmit(t *testing.T) {
 	const own = "http://localhost:11434/v1"
 	fits := func(key, address string) bool { return key == "" || key == "sk-own" && address == own }

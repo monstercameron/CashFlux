@@ -43,6 +43,7 @@ func mountImportUXWithNotice(t *testing.T, captureNotice func(state.Atom[uistate
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
+	uistate.AIKeyEntered(settings.OpenAIKey)
 	for i := range 7 {
 		if err := app.PutDocument(domain.Document{ID: fmt.Sprintf("ux-doc-%d", i), Kind: domain.DocCSV, UploadedAt: time.Date(2026, 3, i+1, 0, 0, 0, 0, time.UTC), Status: domain.DocImported}); err != nil {
 			t.Fatal(err)

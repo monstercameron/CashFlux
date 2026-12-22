@@ -46,6 +46,7 @@ func mountImportControllerSurface(t *testing.T, modal bool) (*render.Fixture, fu
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
+	uistate.AIKeyEntered(settings.OpenAIKey)
 	f := render.New(t)
 	t.Cleanup(f.Cleanup)
 	var current *documentsController

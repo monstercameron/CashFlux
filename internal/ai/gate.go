@@ -23,6 +23,12 @@ const (
 	refusedKey     = "Your key was entered for another address, so nothing was sent. Open Settings and confirm your key for the new address."
 )
 
+// Refused reports whether a message is one of these reasons. It tells the person what to do, so it is
+// shown as it is. What a service answers is not.
+func Refused(message string) bool {
+	return message == refusedOff || message == refusedAddress || message == refusedKey
+}
+
 // route is asked before every request. Until SetRoute was called nothing is sent.
 var route = func() Route { return Route{Off: true} }
 
