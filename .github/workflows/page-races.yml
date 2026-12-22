@@ -1,8 +1,8 @@
 name: Page races
 
 # Page tests run on one processor, like a browser (internal/webui/webuitest). That hides races between
-# two threads, so once a day they run here on all processors. Only a data race makes this run fail. A
-# test that fails without one does not, and nothing waits for this run.
+# two threads, so once a day they run here on all processors. In that job only a data race fails. The
+# other jobs run the tests in another order and those for js/wasm. Nothing waits for this run.
 #
 # GitHub starts scheduled runs only from the default branch. Until the port is there, the first push
 # of a day to its branch starts the run.
@@ -65,3 +65,77 @@ jobs:
           echo "$races data races" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -A60 'WARNING: DATA RACE' races.txt | head -600 || true
           [ "$races" = 0 ]
+
+  # Each package once with its tests in another order. The seed stands above the tests of a package.
+  order:
+    name: Tests in another order
+    needs: due
+    if: needs.due.outputs.runs == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: go-gates-
+      - run: go test -count=1 -shuffle=on -timeout 30m ./internal/kernel/... ./internal/webui/...
+
+  # The tests that only compile for js/wasm, of every package that has some.
+  browser-list:
+    name: Packages with browser tests
+    needs: due
+    if: needs.due.outputs.runs == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      packages: ${{ steps.find.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: find
+        run: |
+          tests() { go list -e -f '{{$p := .ImportPath}}{{range .TestGoFiles}}{{$p}} {{.}}{{"\n"}}{{end}}{{range .XTestGoFiles}}{{$p}} {{.}}{{"\n"}}{{end}}' ./... | sort -u; }
+          tests > here.txt
+          GOOS=js GOARCH=wasm tests > js.txt
+          comm -13 here.txt js.txt | cut -d' ' -f1 | sort -u | sed 's,^github.com/monstercameron/CashFlux,.,' > packages.txt
+          [ -s packages.txt ]
+          echo "packages=$(jq -Rnc '[inputs]' < packages.txt)" | tee -a "$GITHUB_OUTPUT"
+
+  browser:
+    name: Browser tests of ${{ matrix.package }}
+    needs: browser-list
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        package: ${{ fromJson(needs.browser-list.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-app-${{ hashFiles('go.sum') }}
+          restore-keys: go-app-
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: bash tools/wasm-test.sh "${{ matrix.package }}"
