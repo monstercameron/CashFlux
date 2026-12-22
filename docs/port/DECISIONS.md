@@ -15,7 +15,7 @@ A figure that stands on two pages comes from one function. The owner writes it, 
 | The cash forecast | From that list plus what is entered for later days. | Kernel B |
 | The order of debts, months left and interest | Fix my finances, Allocate and Loans call Debt. | Kernel F |
 | Free to share out, and the month's part of a goal (#570) | Goals gives each goal its part of the month, Allocate the money beyond it. | Kernel E |
-| You can spend | Today's rule. Money shared out that still has to be transferred is taken off as well, on a line of its own in the explanation. | Kernel C |
+| You can spend (#537) | Cash, less late items, less bills still open, less the goals' part, until the last day of the month. Every item counts once: a paid bill is not taken off again, and a bill charged to a card is not taken off, because the card's own payment is. Late items, and money shared out that still has to be transferred, each have a line of their own. The lines add up to the cash exactly, and Home, Planning, idle cash, the assistant and `safe_to_spend` show the same number. | Kernel C |
 | Figures written by a household | One package for Studio, custom pages and Home. | Kernel K |
 | Contents of files | One `kernel.Files` for every page. | Kernel L |
 | First steps | Home's four. Help and Setup read the same list. | Kernel L |
