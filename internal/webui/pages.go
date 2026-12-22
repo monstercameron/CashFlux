@@ -80,7 +80,7 @@ func pages(host *apphost.Host, examples bool) []page {
 		{id: "artifacts", path: "/artifacts", page: artifacts.Page(host.Artifacts), copy: artifacts.Copy},
 		{id: "household", path: "/household", page: on(host.Household, household.Example, household.Page, examples), copy: household.Copy},
 		{id: "studio", path: "/studio", page: on(host.Studio, studio.Example, studio.Page, examples), copy: studio.Copy},
-		{id: "activity", path: "/activity", page: on(host.Activity, activity.Example, activity.Page, examples), copy: activity.Copy},
+		{id: "activity", path: "/activity", page: activity.Page(host.Activity), copy: activity.Copy},
 		{id: "settings", path: "/settings", page: on(host.Settings, settings.Example, settings.Page, examples), copy: settings.Copy},
 		{id: "help", path: "/help", page: help.Page(host.Help), copy: help.Copy},
 		{id: "about", path: "/about", page: about.Page(), copy: about.Copy},

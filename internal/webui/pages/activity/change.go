@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -74,24 +75,37 @@ func recordAddress(ref activity.Ref) string {
 func told(ctx context.Context, d activity.Details) []design.Sentence {
 	change := d.Change
 	var out []design.Sentence
-	if !change.At.IsZero() {
+	if !change.Day.IsZero() {
 		out = append(out, tell(ctx, "web.activity.open.by"+dotted(string(change.Source)), change.By, change.At, change.Day, d.Today))
 	}
 	if change.Undone != nil {
 		out = append(out, tell(ctx, "web.activity.open.undone", change.Undone.By, change.Undone.At, change.Undone.Day, d.Today))
 	}
 	if change.State != activity.Possible && change.State != activity.Undone {
-		out = append(out, design.Say("web.activity.state."+string(change.State)))
+		out = append(out, stays(ctx, change)...)
 	}
 	return out
 }
 
-// tell is a sentence about somebody who did something at some time.
+// tell is a sentence about somebody who did something on some day, and at what time if that is known.
 func tell(ctx context.Context, key string, by activity.Person, at, day, today time.Time) design.Sentence {
-	if by != (activity.Person{}) || key == "web.activity.open.by" || key == "web.activity.open.undone" {
-		key = personal(key, by)
+	if own := personal(key, by); Copy.Messages[own] != "" {
+		key = own
 	}
-	return design.Say(key, design.Word("name", by.Name), design.Word("day", design.Day(ctx, day, today)), design.Word("time", design.Clock(ctx, at)))
+	when := design.Day(ctx, day, today)
+	if !at.IsZero() {
+		when = i18n.T(ctx, "web.activity.open.when", i18n.Str("day", when), i18n.Str("time", design.Clock(ctx, at)))
+	}
+	return design.Say(key, design.Word("name", by.Name), design.Word("when", when))
+}
+
+// stays says why a change cannot be taken back, and what to do instead if there is something.
+func stays(ctx context.Context, change activity.Change) []design.Sentence {
+	out := []design.Sentence{design.Say("web.activity.state." + string(change.State))}
+	if change.Final != "" {
+		out = append(out, design.Written(design.Word("why", design.Use(ctx).Notices([]kernel.Notice{{Code: change.Final}}))))
+	}
+	return out
 }
 
 func dotted(word string) string {
@@ -151,13 +165,21 @@ func rest(ctx context.Context, key string, count int) h.Node {
 func lines(ctx context.Context, changes []activity.Change, today time.Time, linked bool) []design.Row {
 	out := make([]design.Row, len(changes))
 	for i, change := range changes {
-		out[i] = line(ctx, change)
+		out[i] = line(ctx, change, moment(ctx, change, today))
 		if linked {
 			out[i].Href = openAddress(change.ID)
 		}
-		if !change.At.IsZero() {
-			out[i].Facts[1].Text = design.Moment(ctx, change.At, today)
-		}
 	}
 	return out
+}
+
+// moment says when a change was made, as far as that is known.
+func moment(ctx context.Context, change activity.Change, today time.Time) string {
+	switch {
+	case !change.At.IsZero():
+		return design.Moment(ctx, change.At, today)
+	case !change.Day.IsZero():
+		return design.Day(ctx, change.Day, today)
+	}
+	return ""
 }

@@ -5,6 +5,7 @@ package activity
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -43,6 +44,7 @@ func viewAt(rc *router.Context) rx.Getter[activity.View] {
 			Group: activity.Group(rc.Query(t, kindKey)), Source: activity.SourceGroup(rc.Query(t, sourceKey)),
 			Days: number(t, daysKey), Limit: number(t, showKey),
 		}
+		view.Day, _ = time.Parse(time.DateOnly, rc.Query(t, dayKey)) // what is no day means all of them
 		for _, kind := range records {
 			if id := rc.Query(t, string(kind)); id != "" {
 				view.Record = activity.Ref{Kind: kind, ID: id}
@@ -85,7 +87,7 @@ func (p *history) filters(ctx context.Context, page rx.Getter[activity.Page]) h.
 
 // clear shows the changes of everybody to everything again.
 func (p *history) clear() {
-	all := []design.Filter{{ID: design.MemberKey}}
+	all := []design.Filter{{ID: design.MemberKey}, {ID: dayKey}}
 	for _, kind := range records {
 		all = append(all, design.Filter{ID: string(kind)})
 	}

@@ -27,8 +27,10 @@ var copyKinds = i18n.Catalog{
 		"web.activity.did.tasks.reschedule":               "To-do moved",
 		"web.activity.did.tasks.assign":                   "To-do handed over",
 		"web.activity.did.tasks.prioritize":               "Priority changed",
+		"web.activity.did.documents.add":                  "File imported",
 		"web.activity.did.events.tag":                     "Added to an event",
 		"web.activity.did.events.untag":                   "Taken out of an event",
+		"web.activity.did.events.choose":                  "Payments of an event chosen",
 		"web.activity.did.recurring.match":                "Matched with a payment",
 	},
 	Plurals: map[string]i18n.PluralForms{

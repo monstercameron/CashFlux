@@ -37,20 +37,46 @@ func closed(s *webuitest.Screen) func() bool {
 }
 
 func TestTheDay(t *testing.T) {
-	s := open(t, page.Example(), "/activity?show=100")
+	s := open(t, newExample(), "/activity?show=100")
 	s.WaitFor("the answer", has(s, "6 changes were made today, 3 of them by you."))
 	for _, text := range []string{
 		"Today", "Yesterday", "Dec 18", "No date",
-		"Money moved", "Amount: $640.00, was $600.00",
+		"Money moved: Groceries", "Amount: $640.00, was $600.00",
 		"Amount: $600.00, was $550.00, and 2 more",
-		"Whole Foods", "Transaction added", "Amount: −$84.20",
-		"Costco and 11 more", "Transactions changed", "By a rule",
+		"Transaction added: Whole Foods −$84.20",
+		"Transactions changed: Costco and 11 more", "By a rule",
 		"To-do done", "Undone by Alex", "An earlier change undone",
-		"Alex, with the assistant", "You, from a file", "Exchange rate: 1.17, was 1.08",
-		"From an earlier version",
+		"Alex, with the assistant", "File imported: Kontoauszug März Musterhausverwaltung Nordrhein-Westfalen.csv", "Exchange rate: 1.17, was 1.08",
+		"Added 'Crib and registry items' ($450)", "Robin", "Updated a transaction",
 	} {
 		s.WaitFor(text, has(s, text))
 	}
+}
+
+// What is not known is left out: who it was, and the time of a day.
+func TestOnlyWhatIsKnown(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	day := func(day time.Time, change activity.Change) activity.Day {
+		change.Day, change.Records, change.Kind, change.Action, change.Name, change.Fields = day, 1, activity.Event, activity.Added, "Wedding",
+			[]activity.Field{{Key: activity.FieldDay, Now: today.AddDate(0, 3, 0)}}
+		return activity.Day{Day: day, Changes: []activity.Change{change}}
+	}
+	s := open(t, answers{page: activity.Page{Today: today, Opening: activity.Opening{Case: activity.Unsigned, Count: 1}, Days: []activity.Day{
+		day(today, activity.Change{ID: "unsigned", At: today.Add(14 * time.Hour)}),
+		day(today.AddDate(0, 0, -2), activity.Change{ID: "untimed", By: activity.Person{ID: "a", Name: "Alex"}}),
+	}}}, "/activity")
+	s.WaitFor("the changes", has(s, "Event added: Wedding Mar 21"))
+	for id, want := range map[string]string{"unsigned": "2:00 PM", "untimed": "Alex"} {
+		row := s.QueryAll(`[data-row="` + id + `"]`)
+		if len(row) != 1 {
+			t.Fatalf("%d rows for %s", len(row), id)
+		}
+		if got := row[0].Text(); !strings.HasSuffix(got, want) || strings.Contains(got, "Somebody") || strings.Contains(got, "12:00") {
+			t.Errorf("%s: %q", id, got)
+		}
+	}
+	s = open(t, newExample(), "/activity?open=dated")
+	s.WaitFor("who and which day", has(s, "Robin did this Jun 4."))
 }
 
 // answers returns one opening whatever the view.
@@ -74,6 +100,8 @@ func TestAnswers(t *testing.T) {
 		{"1,200 changes were made today, 4 of them by you.", activity.Opening{Case: activity.Mixed, Count: 1200, Mine: 4}},
 		{"1 change was made today, not by you.", activity.Opening{Case: activity.Others, Count: 1}},
 		{"6 changes were made today, none of them by you.", activity.Opening{Case: activity.Others, Count: 6}},
+		{"1 change today.", activity.Opening{Case: activity.Unsigned, Count: 1}},
+		{"3 changes today.", activity.Opening{Case: activity.Unsigned, Count: 3}},
 		{"Nothing has changed since Dec 18.", activity.Opening{Case: activity.Quiet, LastDay: friday}},
 		{"Alex has changed nothing since Dec 18.", activity.Opening{Case: activity.Quiet, LastDay: friday, Person: alex}},
 		{"You have changed nothing since Dec 18.", activity.Opening{Case: activity.Quiet, LastDay: friday, Person: you}},
@@ -92,8 +120,31 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+// The time line says how much was changed on each day, and lists the day somebody chooses.
+func TestTimeLine(t *testing.T) {
+	s := open(t, newExample(), "/activity?days=1")
+	s.WaitFor("the time line", has(s, "Changes in the last four weeks"))
+	s.WaitFor("the busiest day", has(s, "6 changes3 by you"))
+	if got := len(s.QueryAll("[data-day]")); got != 28 {
+		t.Errorf("%d days, want 28", got)
+	}
+	s.Press("button", "Show only this day")
+	s.WaitFor("the way back", has(s, "Show all days"))
+	s.WaitFor("only that day", hasNot(s, "Yesterday"))
+	s.Press("button", "Show all days")
+	s.WaitFor("all days again", has(s, "Yesterday"))
+
+	s = open(t, newExample(), "/activity?day=2026-12-18")
+	s.WaitFor("a chosen day", has(s, "Fri, Dec 18"))
+	s.WaitFor("the others to go", hasNot(s, "Whole Foods"))
+	s = open(t, newExample(), "/activity?day=2026-12-13&q=nothing")
+	s.WaitFor("nothing on it", has(s, "No change matches"))
+	s.Press("button", "Clear filters")
+	s.WaitFor("everything", has(s, "Whole Foods"))
+}
+
 func TestReadAChange(t *testing.T) {
-	s := open(t, page.Example(), "/activity?open=budget")
+	s := open(t, newExample(), "/activity?open=budget")
 	for _, text := range []string{
 		"Alex did this today at 2:05 PM.", "$600.00, was $550.00", "Starts again", "every month, was every week",
 		"Holidays, was empty", "1 other detail", "Later changes",
@@ -122,7 +173,7 @@ func TestWhyAChangeStays(t *testing.T) {
 		"/activity?undo=gone":   "This no longer exists",
 	} {
 		t.Run(address, func(t *testing.T) {
-			s := open(t, page.Example(), address)
+			s := open(t, newExample(), address)
 			s.WaitFor("the reason", has(s, want))
 			for _, button := range s.QueryAll(`[role="dialog"] button`) {
 				if name := button.Text(); strings.HasPrefix(name, "Undo") {
@@ -134,7 +185,7 @@ func TestWhyAChangeStays(t *testing.T) {
 }
 
 func TestUndoWithWhatDependsOnIt(t *testing.T) {
-	s := open(t, page.Example(), "/activity?undo=budget")
+	s := open(t, newExample(), "/activity?undo=budget")
 	s.WaitFor("what happens", has(s, "Groceries goes back to how it was. 1 later change depends on it and will be undone too."))
 	s.WaitFor("the amounts", has(s, "$550.00, now $600.00"))
 	s.Press("button", "Undo 2 changes")
@@ -144,7 +195,7 @@ func TestUndoWithWhatDependsOnIt(t *testing.T) {
 }
 
 func TestPutBack(t *testing.T) {
-	s := open(t, page.Example(), "/activity?open=gym")
+	s := open(t, newExample(), "/activity?open=gym")
 	s.WaitFor("who undid it", has(s, "Alex undid it today at 9:40 AM."))
 	s.Press("button", "Close")
 	s.WaitFor("the drawer to close", closed(s))
@@ -157,7 +208,7 @@ func TestPutBack(t *testing.T) {
 }
 
 func TestBalances(t *testing.T) {
-	s := open(t, page.Example(), "/activity?undo=paid")
+	s := open(t, newExample(), "/activity?undo=paid")
 	for _, text := range []string{
 		"Payment to Visa will be removed.", "The statement of Dec 19 for Everyday checking has to be matched again.",
 		"The balance of Visa was typed in on Dec 19, after this. Check it afterwards.",
@@ -165,7 +216,7 @@ func TestBalances(t *testing.T) {
 	} {
 		s.WaitFor(text, has(s, text))
 	}
-	s = open(t, page.Example(), "/activity?undo=file")
+	s = open(t, newExample(), "/activity?undo=file")
 	s.WaitFor("the unknown balance", has(s, "Its balance cannot be worked out"))
 }
 
@@ -188,7 +239,7 @@ func (b *busy) Undo(ctx context.Context, id string, stamp kernel.Stamp) (kernel.
 }
 
 func TestChangedMeanwhile(t *testing.T) {
-	api := &busy{API: page.Example()}
+	api := &busy{API: newExample()}
 	api.conflicts.Store(1)
 	s := open(t, api, "/activity?undo=bought")
 	s.Press("button", "Undo this change")
@@ -202,16 +253,16 @@ func TestChangedMeanwhile(t *testing.T) {
 }
 
 func TestFilters(t *testing.T) {
-	s := open(t, page.Example(), "/activity?member=alex&kind=rule")
+	s := open(t, newExample(), "/activity?member=alex&kind=rule")
 	s.WaitFor("nothing", has(s, "No change matches"))
 	s.Press("button", "Clear filters")
 	s.WaitFor("everything", has(s, "Whole Foods"))
 
-	s = open(t, page.Example(), "/activity?source=rule&days=7")
+	s = open(t, newExample(), "/activity?source=rule&days=7")
 	s.WaitFor("the rule's change", has(s, "Costco and 11 more"))
 	s.WaitFor("the others to go", hasNot(s, "Whole Foods"))
 
-	s = open(t, page.Example(), "/activity?q=whole")
+	s = open(t, newExample(), "/activity?q=whole")
 	s.WaitFor("what was searched", has(s, "Whole Foods"))
 	s.WaitFor("the others to go", hasNot(s, "Costco"))
 }
@@ -230,7 +281,7 @@ func (a *asked) Page(ctx context.Context, view activity.View) (activity.Page, er
 }
 
 func TestAddressAndOlderChanges(t *testing.T) {
-	api := &asked{API: page.Example()}
+	api := &asked{API: newExample()}
 	s := open(t, api, "/activity?budget=Groceries&days=no")
 	s.WaitFor("one record", has(s, "Groceries has changed 2 times."))
 	if got, want := *api.view.Load(), (activity.View{Record: activity.Ref{Kind: activity.Budget, ID: "Groceries"}}); got != want {
@@ -241,6 +292,20 @@ func TestAddressAndOlderChanges(t *testing.T) {
 	s.WaitFor("the end", hasNot(s, "Show older changes"))
 	s.Press("link", "Show all changes")
 	s.WaitFor("all of them", has(s, "Whole Foods"))
+}
+
+// final is an example whose restored backup says what to do instead of undoing it.
+type final struct{ activity.API }
+
+func (f final) Change(ctx context.Context, id string) (activity.Details, error) {
+	out, err := f.API.Change(ctx, id)
+	out.Change.Final = "test.final" // a code without words is shown as it is
+	return out, err
+}
+
+func TestWhatToDoInstead(t *testing.T) {
+	s := open(t, final{newExample()}, "/activity?open=backup")
+	s.WaitFor("why", has(s, "This cannot be undone. test.final"))
 }
 
 // looker is an example for a member who may only look.
@@ -258,7 +323,7 @@ func (l looker) Page(ctx context.Context, view activity.View) (activity.Page, er
 }
 
 func TestViewersOnlyLook(t *testing.T) {
-	s := open(t, looker{page.Example()}, "/activity")
+	s := open(t, looker{newExample()}, "/activity")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
 	for _, button := range s.QueryAll("button") {
 		if name := button.Text(); name == "Undo" || name == "Put back" {
@@ -288,7 +353,7 @@ func (b *broken) Change(ctx context.Context, id string) (activity.Details, error
 }
 
 func TestAHistoryThatCannotBeReadIsNotEmpty(t *testing.T) {
-	api := &broken{API: page.Example()}
+	api := &broken{API: newExample()}
 	s := open(t, api, "/activity")
 	s.WaitFor("the failure", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
 	if has(s, "Nothing has changed yet")() {

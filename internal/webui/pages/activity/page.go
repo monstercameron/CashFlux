@@ -28,6 +28,8 @@ type history struct {
 	do     *design.Command
 	// changed is set when an undo was refused because the plan was no longer the one shown.
 	changed *rx.Signal[bool]
+	// pointed is the day somebody points at in the time line or in the list.
+	pointed *rx.Signal[string]
 }
 
 // restorePoints is where a whole earlier state of the household can be brought back.
@@ -36,7 +38,7 @@ const restorePoints = "/settings?view=data"
 // Page returns the page on the activity area.
 func Page(area activity.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &history{area: area, rc: rc, do: design.NewCommand(ctx), changed: rx.New(false)}
+		p := &history{area: area, rc: rc, do: design.NewCommand(ctx), changed: rx.New(false), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, viewAt(rc), area.Page)
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.load)
 		return h.Fragment(
@@ -78,6 +80,7 @@ func (p *history) body(ctx context.Context) h.Node {
 		},
 		View: func(ctx context.Context, page rx.Getter[activity.Page]) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node { return p.strip(ctx, page) },
 				func(ctx context.Context) h.Node { return p.filters(ctx, page) },
 				func(ctx context.Context) h.Node { return p.list(ctx, page) },
 			}})
@@ -108,6 +111,8 @@ func opening(ctx context.Context, page activity.Page) *design.Opening {
 		said = design.SayCount("web.activity.answer.mixed", o.Count, count, mine)
 	case activity.Others:
 		said = design.SayCount("web.activity.answer.others", o.Count, count)
+	case activity.Unsigned:
+		said = design.SayCount("web.activity.answer.unsigned", o.Count, count)
 	case activity.Quiet:
 		said = design.Say("web.activity.answer.quiet", day)
 		if o.Person.ID != "" {

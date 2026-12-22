@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-package activity
+//go:build !js || !wasm
+
+package activity_test
 
 import (
 	"cmp"
@@ -14,10 +16,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 )
 
-// Example answers with made-up records, so that the page can be built and looked at before the
-// kernel has the area. Only the preview shows it, and it goes away with the first real answer.
-// Undoing works in its own memory, and never touches a household.
-func Example() activity.API { return &example{changes: exampleChanges()} }
+// newExample answers with made-up records, among them every state and every maker a change can have.
+// Undoing works in its own memory.
+func newExample() activity.API { return &example{changes: exampleChanges()} }
 
 type example struct {
 	mu      sync.Mutex
@@ -45,6 +46,7 @@ func (e *example) Page(_ context.Context, view activity.View) (activity.Page, er
 	defer e.mu.Unlock()
 	page := activity.Page{Today: exampleToday, CanEdit: true, Members: []activity.Person{exampleYou, exampleAlex, exampleMia}}
 	page.Opening = e.opening(view)
+	page.Lately = e.lately(view)
 	limit := cmp.Or(view.Limit, 12)
 	for _, c := range e.changes {
 		if !c.matches(view) {
@@ -64,6 +66,25 @@ func (e *example) Page(_ context.Context, view activity.View) (activity.Page, er
 	return page, nil
 }
 
+// lately counts what the list shows for each of the last 28 days.
+func (e *example) lately(view activity.View) []activity.DayCount {
+	out := make([]activity.DayCount, 28)
+	view.Days = 0
+	for i := range out {
+		view.Day = exampleToday.AddDate(0, 0, i-27)
+		out[i].Day = view.Day
+		for _, c := range e.changes {
+			if c.matches(view) {
+				out[i].Count++
+				if c.Change.By.You {
+					out[i].Mine++
+				}
+			}
+		}
+	}
+	return out
+}
+
 // concerns reports that a change belongs to the member and the record of a view.
 func (c *exampleChange) concerns(view activity.View) bool {
 	return (view.MemberID == "" || c.Change.By.ID == view.MemberID) &&
@@ -74,7 +95,7 @@ func (c *exampleChange) matches(view activity.View) bool {
 	groups := map[activity.Kind]activity.Group{activity.Rule: activity.Categories, activity.Member: activity.Household, activity.Setting: activity.Household}
 	group := cmp.Or(groups[c.Change.Kind], activity.Group(c.Change.Kind))
 	source := cmp.Or(activity.SourceGroup(c.Change.Source), activity.Hand)
-	return c.concerns(view) && strings.Contains(strings.ToLower(c.Change.Name), strings.ToLower(view.Search)) &&
+	return c.concerns(view) && (view.Day.IsZero() || c.Change.Day.Equal(view.Day)) && strings.Contains(strings.ToLower(c.Change.Name), strings.ToLower(view.Search)) &&
 		(view.Group == activity.Everything || view.Group == group) && (view.Source == activity.AnySource || view.Source == source) &&
 		(view.Days == 0 || c.Change.Day.After(exampleToday.AddDate(0, 0, -view.Days)))
 }

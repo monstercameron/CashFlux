@@ -91,7 +91,7 @@ func (p *history) run(ctx context.Context, plan activity.Plan) {
 func (p *history) outcome(ctx context.Context, t *rx.Track, plan activity.Plan) []design.Sentence {
 	name := design.Word("name", subject(ctx, plan.Change))
 	if plan.Blocked != activity.NotBlocked {
-		return []design.Sentence{refusal(plan)}
+		return refusal(ctx, plan)
 	}
 	var out []design.Sentence
 	if p.changed.Get(t) {
@@ -112,14 +112,14 @@ func (p *history) outcome(ctx context.Context, t *rx.Track, plan activity.Plan) 
 	return out
 }
 
-func refusal(plan activity.Plan) design.Sentence {
+func refusal(ctx context.Context, plan activity.Plan) []design.Sentence {
 	switch {
 	case plan.Blocked == activity.Unavailable:
-		return design.Say("web.activity.state." + string(plan.Change.State))
+		return stays(ctx, plan.Change)
 	case plan.BlockedBy == "":
-		return design.Say("web.activity.blocked." + string(plan.Blocked) + ".unnamed")
+		return []design.Sentence{design.Say("web.activity.blocked." + string(plan.Blocked) + ".unnamed")}
 	}
-	return design.Say("web.activity.blocked."+string(plan.Blocked), design.Word("name", plan.BlockedBy))
+	return []design.Sentence{design.Say("web.activity.blocked."+string(plan.Blocked), design.Word("name", plan.BlockedBy))}
 }
 
 func plannedFields(plan rx.Getter[activity.Plan]) func(context.Context) h.Node {

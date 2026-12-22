@@ -28,6 +28,15 @@ func subject(ctx context.Context, change activity.Change) string {
 	return change.Name
 }
 
+// what says what was done to what: "Event added: Wedding". Earlier versions wrote a sentence of
+// their own.
+func what(ctx context.Context, change activity.Change) string {
+	if change.Name == "" || change.State == activity.EarlierVersion {
+		return subject(ctx, change)
+	}
+	return i18n.T(ctx, "web.activity.what", i18n.Str("what", happened(ctx, change)), i18n.Str("name", subject(ctx, change)))
+}
+
 // happened says what was done, in the words of the button that did it when there are some: "Money
 // moved" says more than "Budgets changed".
 func happened(ctx context.Context, change activity.Change) string {
@@ -48,13 +57,20 @@ func ofKind(ctx context.Context, action activity.Action, kind activity.Kind, rec
 	return i18n.Plural(ctx, "web.activity."+string(action)+"."+string(kind), float64(records))
 }
 
-// who says who or what made a change.
+// who says who or what made a change, or nothing when that is not known.
 func who(ctx context.Context, change activity.Change) string {
-	switch change.Source {
+	source := change.Source
+	if source == activity.ByImport && change.Kind == activity.File {
+		source = activity.ByHand // the title says that already: "File imported"
+	}
+	switch source {
 	case activity.ByRule, activity.ByWorkflow, activity.ByItself:
 		return i18n.T(ctx, "web.activity.by."+string(change.Source))
 	case activity.ByAssistant, activity.ByImport:
 		return byWhom(ctx, "web.activity.by."+string(change.Source), change.By)
+	}
+	if change.By == (activity.Person{}) {
+		return ""
 	}
 	return byWhom(ctx, "web.activity.by", change.By)
 }
@@ -88,6 +104,20 @@ func fieldLine(ctx context.Context, field activity.Field, action activity.Action
 		return i18n.T(ctx, "web.activity.wasMore", name, now, before, i18n.Int("count", more))
 	}
 	return i18n.T(ctx, "web.activity.was", name, now, before)
+}
+
+// briefField is the most telling detail of a change behind what happened. The amount or the day of
+// something that was added or removed needs no name there; "Yes" does.
+func briefField(ctx context.Context, change activity.Change) string {
+	field := change.Fields[0]
+	value := field.Now
+	if change.Action == activity.Removed {
+		value = field.Before
+	}
+	if _, answer := value.(bool); !answer && (change.Action == activity.Added || change.Action == activity.Removed) {
+		return valueText(ctx, field.Key, value)
+	}
+	return fieldLine(ctx, field, change.Action, change.FieldCount-1)
 }
 
 func fieldName(ctx context.Context, key activity.FieldKey) string {

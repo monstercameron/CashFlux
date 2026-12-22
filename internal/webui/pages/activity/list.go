@@ -21,7 +21,7 @@ import (
 // list is the changes under their days.
 func (p *history) list(ctx context.Context, page rx.Getter[activity.Page]) h.Node {
 	return h.IfElse(func(t *rx.Track) bool { return len(page(t).Days) > 0 }, func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.activity.list"), Groups: func(t *rx.Track) []design.Group {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.activity.list"), Pointed: p.pointed, Groups: func(t *rx.Track) []design.Group {
 			return p.days(ctx, page(t))
 		}})
 	}, func(ctx context.Context) h.Node {
@@ -61,7 +61,14 @@ func heading(ctx context.Context, day, today time.Time) string {
 
 // row is a change with the button that takes it back.
 func (p *history) row(ctx context.Context, change activity.Change) design.Row {
-	out := line(ctx, change)
+	when := ""
+	if !change.At.IsZero() {
+		when = design.Clock(ctx, change.At)
+	}
+	out := line(ctx, change, when)
+	if !change.Day.IsZero() {
+		out.Part = design.PartOfDay(change.Day)
+	}
 	out.Href = "?" + design.OpenKey + "=" + url.QueryEscape(change.ID)
 	if text := undoText(change.State); !text.Zero() {
 		out.Actions = []widgets.Action{{ID: "undo", Label: text, Variant: kit.Ghost, Href: "?" + undoKey + "=" + url.QueryEscape(change.ID)}}
@@ -69,20 +76,21 @@ func (p *history) row(ctx context.Context, change activity.Change) design.Row {
 	return out
 }
 
-// line is a change in a list: what it was about, what happened to it, who did that and when.
-func line(ctx context.Context, change activity.Change) design.Row {
-	out := design.Row{ID: change.ID, Title: subject(ctx, change), Detail: happened(ctx, change), Facts: []design.Fact{{Text: who(ctx, change)}}}
-	if change.Name == "" {
-		out.Detail = "" // the title says it already
-	}
-	if !change.At.IsZero() {
-		out.Facts = append(out.Facts, design.Fact{Text: design.Clock(ctx, change.At)})
-	}
-	if change.Undone != nil {
-		out.Facts = append(out.Facts, design.Fact{Text: byWhom(ctx, "web.activity.undone", change.Undone.By)})
-	}
+// line is a change in a list: what happened, what became of it, who did it and when. What is not
+// known is left out.
+func line(ctx context.Context, change activity.Change, when string) design.Row {
+	out := design.Row{ID: change.ID, Title: what(ctx, change), Brief: true}
 	if len(change.Fields) > 0 {
-		out.Note = fieldLine(ctx, change.Fields[0], change.Action, change.FieldCount-1)
+		out.Detail = briefField(ctx, change)
+	}
+	var facts []string
+	if change.Undone != nil {
+		facts = append(facts, byWhom(ctx, "web.activity.undone", change.Undone.By))
+	}
+	for _, fact := range append(facts, who(ctx, change), when) {
+		if fact != "" {
+			out.Facts = append(out.Facts, design.Fact{Text: fact})
+		}
 	}
 	return out
 }

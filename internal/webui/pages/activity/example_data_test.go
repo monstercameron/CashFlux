@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-package activity
+//go:build !js || !wasm
+
+package activity_test
 
 import (
 	"time"
@@ -73,9 +75,9 @@ func exampleChanges() []*exampleChange {
 	gym.Change.Undone = &activity.Undoing{By: exampleAlex, At: undid.Change.At, Day: undid.Change.Day}
 
 	rule := record("rule", "rules.add", 1, 19, 15, exampleAlex, activity.ByAssistant, activity.Added, activity.Rule, "Cafés go to Eating out", possible, was(activity.FieldCategory, "Eating out", nil))
-	file := record("file", "documents.import", 1, 18, 3, exampleYou, activity.ByImport, activity.Added, activity.Transaction, "Überweisung Musterhausverwaltung Nordrhein-Westfalen", possible,
-		was(activity.FieldAmount, money.New(-123456789, "EUR"), nil))
-	file.Change.Records, file.MoreRecords = 148, 147
+	file := record("file", "documents.add", 1, 18, 3, exampleYou, activity.ByImport, activity.Added, activity.File, "Kontoauszug März Musterhausverwaltung Nordrhein-Westfalen.csv", possible)
+	file.Records = []activity.Item{{ID: "rent", Action: activity.Added, Kind: activity.Transaction, Name: "Überweisung Musterhausverwaltung", Fields: []activity.Field{was(activity.FieldAmount, money.New(-123456789, "EUR"), nil)}}}
+	file.MoreRecords = 146
 	file.plan.Balances = []activity.Balance{{AccountID: "giro", Account: "Girokonto in Düsseldorf", Now: money.New(1234567890, "EUR"), After: money.New(1358024679, "EUR")}}
 	file.plan.Unknown = []string{"Travel fund"}
 	low, _ := money.NewRate(108, 100)
@@ -99,5 +101,9 @@ func exampleChanges() []*exampleChange {
 	backup.Open = activity.Ref{}
 	bill := record("bill", "", 120, 7, 0, activity.Person{}, activity.ByItself, activity.Added, activity.Bill, "Rent", activity.TooOld, was(activity.FieldAmount, dollars(-185000), nil), was(activity.FieldRepeats, "monthly", nil))
 	old := &exampleChange{Details: activity.Details{Change: activity.Change{ID: "old", Name: "Updated a transaction", Records: 1, State: activity.EarlierVersion, Action: activity.Changed, Kind: activity.Other}}}
-	return []*exampleChange{cover, budget, bought, sorted, undid, gym, rule, file, rate, paid, card, house, role, backup, bill, old}
+	dated := &exampleChange{Details: activity.Details{Change: activity.Change{
+		ID: "dated", Day: exampleToday.AddDate(0, 0, -200), By: activity.Person{Name: "Robin"}, Name: "Added 'Crib and registry items' ($450)", Records: 1,
+		State: activity.EarlierVersion, Action: activity.Added, Kind: activity.Transaction,
+	}}}
+	return []*exampleChange{cover, budget, bought, sorted, undid, gym, rule, file, rate, paid, card, house, role, backup, bill, dated, old}
 }
