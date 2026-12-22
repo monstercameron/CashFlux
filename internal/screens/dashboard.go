@@ -1011,11 +1011,12 @@ func isSavingsRate(formula string) bool {
 }
 
 // savingsRateWidget is the 2×1 Savings rate widget: the share of the period's
-// income that wasn't spent, as a big figure and a bar.
-func savingsRateWidget(ratePct float64, known bool, cfg widgetcfg.Config, periodLabel string) ui.Node {
-	if !known {
+// income that wasn't spent, as a big figure and a bar. unknown says why there is no rate, "" when
+// there is one.
+func savingsRateWidget(ratePct float64, unknown string, cfg widgetcfg.Config, periodLabel string) ui.Node {
+	if unknown != "" {
 		return uiw.Widget(uiw.WidgetProps{ID: "savings", Title: uistate.T("dashboard.savingsRate"), Draggable: true, Resizable: true, GridColumn: "1 / span 2", GridRow: "7",
-			Body: Div(Attr("data-testid", "savings-unavailable"), P(css.Class("fig t-figure-lg", tw.TextDim), "—"), P(css.Class("t-caption", tw.TextDim), uistate.T("period.savingsUnavailable")))})
+			Body: Div(Attr("data-testid", "savings-unavailable"), P(css.Class("fig t-figure-lg", tw.TextDim), "—"), P(css.Class("t-caption", tw.TextDim), unknown))})
 	}
 
 	// ratePct is the tile's configurable formula evaluated over the engine surface

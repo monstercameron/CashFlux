@@ -109,6 +109,20 @@ func TestHeadline(t *testing.T) {
 	}
 }
 
+// A share of no income is unknown, whether or not money was spent.
+func TestNothingIsSavedFromNoIncome(t *testing.T) {
+	_, api := household(t)
+	view := march()
+	view.Start, view.End = on(3, 2), on(3, 12)
+	if p := load(t, api, view).Period; p.SavedKnown || p.SavedPercent != 0 || p.Spending.Amount != usd(51000) || !p.Net.Complete() {
+		t.Errorf("only spending: %+v", p)
+	}
+	view.Start, view.End = on(1, 1), on(2, 1)
+	if p := load(t, api, view).Period; p.SavedKnown {
+		t.Errorf("nothing at all: %+v", p)
+	}
+}
+
 func TestEmptyHousehold(t *testing.T) {
 	_, api := empty(t)
 	view := march()

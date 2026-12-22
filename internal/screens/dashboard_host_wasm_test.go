@@ -159,6 +159,7 @@ func TestDashboardFiguresFollowTheDataScopeAndPeriod(t *testing.T) {
 	h.Window.Set(period.NewWindow(period.Month, agrDay.AddDate(0, 1, 0), time.Monday))
 	h.Stabilize()
 	h.wants(t, "kpi-income", "0.00", "0 deposits")
+	h.wants(t, "savings", "—", uistate.T("dashboard.savingsNoIncome"))
 }
 
 func TestOpeningTheDashboardChangesNoRecords(t *testing.T) {

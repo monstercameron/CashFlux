@@ -156,7 +156,8 @@ type Flow struct {
 Start, Endtime.Time
 Income, Spending, Netkernel.Total
 IncomeCount, SpendingCountint
-// SavedPercent is the share of income that was kept. It is meaningless unless SavedKnown.
+// SavedPercent is the share of income that was kept. It is meaningless unless SavedKnown, which
+// is false without income and while an exchange rate is missing.
 SavedPercentint64
 SavedKnownbool
 }

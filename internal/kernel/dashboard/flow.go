@@ -57,11 +57,7 @@ func (f *facts) flow(ledger budgeting.NettedLedger, start, end time.Time) (Flow,
 
 // saved works out the share of income that was kept.
 func (f *Flow) saved() {
-	if !f.Net.Complete() {
-		return
-	}
-	if f.Income.Amount.Amount <= 0 {
-		f.SavedKnown = true
+	if !f.Net.Complete() || f.Income.Amount.Amount <= 0 {
 		return
 	}
 	percent, err := money.MulDiv(f.Net.Amount.Amount, 100, f.Income.Amount.Amount, money.RoundTowardZero)

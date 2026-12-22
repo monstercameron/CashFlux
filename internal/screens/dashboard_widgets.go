@@ -82,11 +82,21 @@ func renderKPISpec(spec domain.WidgetSpec, c widgetrender.RenderCtx) ui.Node {
 	// savings is a declarative KPI (scalar binding "savings_rate") but rendered as a
 	// gauge rather than a plain figure tile — a presentation variant of Kind==KPI.
 	if spec.ID == "savings" {
-		rate, known := view.Value, err == nil
-		if isSavingsRate(expr) && !c.Page.Today.IsZero() {
-			rate, known = float64(c.Page.Period.SavedPercent), c.Page.Period.SavedKnown
+		rate, unknown := view.Value, ""
+		if err != nil {
+			unknown = uistate.T("period.savingsUnavailable")
 		}
-		return savingsRateWidget(rate, known, spec.Settings, c.PeriodLabel)
+		if period := c.Page.Period; isSavingsRate(expr) && !c.Page.Today.IsZero() {
+			rate, unknown = float64(period.SavedPercent), ""
+			switch {
+			case period.SavedKnown:
+			case period.Net.Complete() && !period.Income.Amount.IsPositive():
+				unknown = uistate.T("dashboard.savingsNoIncome")
+			default:
+				unknown = uistate.T("period.savingsUnavailable")
+			}
+		}
+		return savingsRateWidget(rate, unknown, spec.Settings, c.PeriodLabel)
 	}
 	pres := kpiPresentation[spec.ID]
 	tone := pres.Tone
