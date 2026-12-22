@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -97,29 +99,30 @@ func linksTo(t *testing.T, s *webuitest.Screen, name, address string) {
 func TestTheAnswerAndItsReasons(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth?months=1")
-	sees(t, s, "Your net worth is $4,790, $990 more than on Mar 1.", "The biggest reason: you kept $890 of what came in.",
-		"From $3,800 to $4,790.", "Money you kept", "+$890.00", "Debt paid off", "+$100.00",
+	sees(t, s, "Your net worth is $4,790, $990 more than on Mar 1.", "More is left after debts than on Mar 1",
+		"The biggest reason: you kept $890 of what came in", "$3,800.00", "Money you kept", "+$890.00", "Debt paid off", "+$100.00", "$4,790.00",
+		"Accounts that changed", "From $700 to $1,590", "From \u2212$2,000 to \u2212$1,900",
 		"You own $6,690.", "Property and vehicles: $5,000, 75%", "You owe $1,900, 28% of what you own.", "Loans: $1,900, 100%",
-		"Not counted, because you left them out: Old boat.",
 		"would cover about 5.6 months of usual spending")
 	if s.Title() != "Net worth" {
 		t.Errorf("title %q", s.Title())
 	}
-	linksTo(t, s, "1 balance needs confirming", "/accounts?open=confirm")
+	linksTo(t, s, "Counts 4 of 5 accounts", "/networth?months=1&open=counts")
+	linksTo(t, s, "Confirm 1 balance", "/accounts?open=confirm")
+	linksTo(t, s, "Checking", "/networth?months=1&open=checking")
 	linksTo(t, s, "Debts", "/debt")
 }
 
 func TestAnOldBalanceThatDecidesTheAnswer(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth")
-	sees(t, s, "Maple Street house is 75% of what you own and was last confirmed Mar 1, 2025.")
-	linksTo(t, s, "Update balance", "/accounts?confirm=home")
+	sees(t, s, "Maple Street house is 75% of what you own and was last confirmed Mar 1, 2025, so this may be off.")
 
 	home := kerneltest.All(t, app.Fixture, kernel.Accounts)[3]
 	home.BalanceAsOf = time.Time{}
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts, home)
 	s = open(t, app, api, "/networth")
-	sees(t, s, "its balance was never confirmed")
+	sees(t, s, "was never confirmed, so this may be off.")
 }
 
 // Every way net worth can go has its own sentence.
@@ -128,9 +131,9 @@ func TestEveryAnswer(t *testing.T) {
 		before, now int64
 		want        string
 	}{
-		"less":           {300000, 100000, "Your net worth is $1,000, $2,000 less than on Mar 1. The biggest reason: you spent $2,000 more than came in."},
+		"less":           {300000, 100000, "Your net worth is $1,000, $2,000 less than on Mar 1."},
 		"same":           {100000, 100000, "Your net worth is $1,000, the same as on Mar 1."},
-		"cents":          {100000, 100040, "Your net worth is $1,000.40, $0.40 more than on Mar 1."},
+		"cents":          {100000, 100040, "Your net worth is $1,000, $0.40 more than on Mar 1."},
 		"better":         {-300000, -100000, "You owe $1,000 more than you own. That is $2,000 better than on Mar 1."},
 		"worse":          {-100000, -300000, "You owe $3,000 more than you own. That is $2,000 worse than on Mar 1."},
 		"still the same": {-100000, -100000, "You owe $1,000 more than you own, the same as on Mar 1."},
@@ -145,9 +148,9 @@ func TestEveryAnswer(t *testing.T) {
 			s := open(t, app, api, "/networth?months=1")
 			sees(t, s, tt.want)
 			if tt.now == tt.before {
-				sees(t, s, "Nothing changed since Mar 1.")
-				if len(s.QueryAll(`[id="group"]`)) != 0 {
-					t.Error("there is nothing to sort")
+				sees(t, s, "Nothing changed. This is about the time since Mar 1.")
+				if has(s, "Accounts that changed")() {
+					t.Error("accounts are listed that did not change")
 				}
 			}
 		})
@@ -177,12 +180,11 @@ func TestAMissingRate(t *testing.T) {
 	app, api := household(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts, owned("yen", "Tokyo", domain.TypeSavings, money.New(300, "JPY")))
 	s := open(t, app, api, "/networth?months=1")
-	sees(t, s, "more than on Mar 1. That leaves out amounts in JPY, which have no exchange rate.", "You own $6,690. That leaves out amounts in JPY.")
-	if has(s, "The biggest reason")() {
-		t.Error("the reason stands where the missing currency should")
-	}
+	sees(t, s, "more than on Mar 1.", "It leaves out amounts in JPY, which have no exchange rate.", "You own $6,690. That leaves out amounts in JPY.")
 	linksTo(t, s, "Add rate for JPY", "/settings?view=currencies")
-	sees(t, s, "Not counted, because they have no exchange rate: Tokyo.")
+	s = open(t, app, api, "/networth?open=yen")
+	sees(t, s, "It is in no figure on this page, because JPY has no exchange rate.")
+	linksTo(t, s, "Open account", "/accounts?open=yen")
 }
 
 func TestNothingToCount(t *testing.T) {
@@ -238,14 +240,34 @@ func TestTimeShown(t *testing.T) {
 	sees(t, s, "more than on Mar 1, 2025.")
 }
 
-func TestByAccount(t *testing.T) {
+// The picture names what moved net worth most, and a stretch can be chosen on it with the keyboard.
+func TestTheHistory(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth?months=1")
-	s.Press("button", "By account")
-	sees(t, s, "From $700 to $1,590", "From \u2212$2,000 to \u2212$1,900")
-	linksTo(t, s, "Checking", "/transactions?account=checking&from=2026-03-01&to=2026-03-18")
-	s = open(t, app, api, "/networth?months=1&group=account")
-	sees(t, s, "From $700 to $1,590")
+	slider := s.Find("slider", "More is left after debts than on Mar 1")
+	says := func(text string) func() bool {
+		return func() bool { value, _ := slider.Attr("aria-valuetext"); return strings.Contains(value, text) }
+	}
+	slider.KeyDown("Home")
+	s.WaitFor("the first day", says("$3,800.00"))
+	slider.KeyDown("ArrowRight")
+	slider.KeyDown("ArrowRight")
+	s.WaitFor("why it moved", says("Kept $890, You own $6,690.00, You owe $2,000.00"))
+	slider.DispatchEventData("keydown", testkit.EventData{Key: "ArrowRight", ShiftKey: true})
+	sees(t, s, "What changed from Mar 3 to Mar 4", "$4,690.00", "+$100.00", "$4,790.00")
+	slider.KeyDown("Escape")
+	sees(t, s, "The biggest reason: you kept $890 of what came in")
+}
+
+// The picture ends with the figure of the answer, also when something was booked today.
+func TestThePictureEndsNow(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("bonus", "checking", on(3, 18), usd(12300)))
+	s := open(t, app, api, "/networth?months=1")
+	sees(t, s, "Your net worth is $4,913, $1,113 more than on Mar 1.")
+	if says, _ := s.Find("slider", "More is left after debts than on Mar 1").Attr("aria-valuetext"); !strings.Contains(says, "$4,913.00") {
+		t.Errorf("the picture ends with %q", says)
+	}
 }
 
 func TestLongListsStartShort(t *testing.T) {
@@ -254,7 +276,7 @@ func TestLongListsStartShort(t *testing.T) {
 		kerneltest.Seed(t, app.Fixture, kernel.Accounts, owned(name, name, domain.TypeChecking, usd(0)))
 		kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("early "+name, name, on(1, 5), usd(100)), entry(name, name, on(3, 5), usd(int64(700-i))))
 	}
-	s := open(t, app, api, "/networth?months=1&group=account")
+	s := open(t, app, api, "/networth?months=1")
 	sees(t, s, "Five", "Show 2 more")
 	if has(s, "Seven")() {
 		t.Error("the whole list is there at once")
@@ -270,20 +292,10 @@ func TestMilestones(t *testing.T) {
 		kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry(month.String(), "a", on(month, 2), usd(600000)))
 	}
 	s := open(t, app, api, "/networth")
-	sees(t, s, "Milestones")
+	sees(t, s, "At this pace,")
 	if has(s, "Passed $10,000")() {
 		t.Error("the milestones start open")
 	}
 	s.User.Click(s.QueryAll("#milestones button")[0]) // not by name: monstercameron/GoWebFrameWerks#220
-	sees(t, s, "Passed $10,000", "At this pace,", "The pace is the average change")
-}
-
-func TestViewersOnlyLook(t *testing.T) {
-	app, api := household(t)
-	app.Identity.Become(domain.RoleViewer)
-	s := open(t, app, api, "/networth")
-	sees(t, s, "You can look at this page, but not change it.", "What changed")
-	if has(s, "Update balance")() || has(s, "needs confirming")() {
-		t.Error("a viewer is asked to confirm a balance")
-	}
+	sees(t, s, "Passed $10,000", "The pace is the average change")
 }

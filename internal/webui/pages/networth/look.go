@@ -22,10 +22,8 @@ import (
 // The words of the address besides the shared ones.
 const (
 	monthsKey = "months"
-	groupKey  = "group"
 
-	allTime   = "all"
-	byAccount = "account"
+	allTime = "all"
 )
 
 // unsaid is the number of months when the address has none, or one the kernel does not offer.
@@ -49,11 +47,6 @@ func monthsOf(word string) int {
 
 func askedMonths(rc *router.Context) rx.Getter[int] {
 	return func(t *rx.Track) int { return monthsOf(rc.Query(t, monthsKey)) }
-}
-
-// is reports whether a word of the address has a value.
-func (w *worth) is(key, value string) rx.Getter[bool] {
-	return func(t *rx.Track) bool { return w.rc.Query(t, key) == value }
 }
 
 // show changes what the page shows. The new address takes the place of the one before, so that Back
@@ -87,8 +80,9 @@ func (w *worth) scope(ctx context.Context) h.Node {
 
 // choose shows another length of time and remembers it for the next visit.
 func (w *worth) choose(word string) {
+	w.chooseDays(time.Time{}, time.Time{})
 	w.show(monthsKey, word)
-	w.remember.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
+	w.remember.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
 		choice, err := w.area.Choice(ctx)
 		if err != nil {
 			return kernel.Receipt{}, err
@@ -98,32 +92,13 @@ func (w *worth) choose(word string) {
 	}})
 }
 
-// segmented switches between two ways to look at the same figures. The first one leaves its word out
-// of the address.
-func (w *worth) segmented(ctx context.Context, key, label, first, second string) h.Node {
-	chosen := rx.New(first)
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if w.is(key, second)(t) {
-			chosen.Set(second)
-		} else {
-			chosen.Set(first)
-		}
-	})
-	option := func(value string) kit.Option { return kit.Option{Value: value, Label: kit.Msg(label + "." + value)} }
-	return kit.Segmented(ctx, kit.SegmentedOpts{
-		Common: kit.Common{ID: key, Size: kit.SizeSm}, Label: kit.Msg(label), Value: chosen, Options: []kit.Option{option(first), option(second)},
-		OnChange: func(value string) {
-			if value == first {
-				value = ""
-			}
-			w.show(key, value)
-		},
-	})
-}
+func openAddress(id string) string { return "?" + design.OpenKey + "=" + url.QueryEscape(id) }
 
-// transactions is the address of what was booked on an account in the time shown.
-func transactions(window networth.Window, accountID string) string {
-	return "/transactions?" + url.Values{
-		"account": {accountID}, "from": {window.From.Format(time.DateOnly)}, "to": {window.To.Format(time.DateOnly)},
-	}.Encode()
+// transactions is the address of the transactions behind a change, of one account or of all.
+func transactions(c shownChange, accountID string) string {
+	query := url.Values{"from": {c.From.Format(time.DateOnly)}, "to": {c.LastDay.Format(time.DateOnly)}}
+	if accountID != "" {
+		query.Set("account", accountID)
+	}
+	return "/transactions?" + query.Encode()
 }

@@ -18,12 +18,20 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// size writes an amount for a sentence whose words already say the direction.
+// whole writes an amount for a sentence: without its cents, unless they are all there is.
+func whole(m money.Money) string {
+	if text := design.Whole(m); text != design.Whole(money.New(0, m.Currency)) {
+		return text
+	}
+	return design.AmountText(m)
+}
+
+// size is whole for a sentence whose words already say the direction.
 func size(m money.Money) string {
 	if plain, err := m.AbsChecked(); err == nil {
 		m = plain
 	}
-	return design.AmountText(m)
+	return whole(m)
 }
 
 // opened is the day the time shown begins.
@@ -33,23 +41,6 @@ func opened(ctx context.Context, p networth.Page) string {
 
 func currencies(codes []string) design.Part {
 	return design.Word("currencies", strings.Join(codes, ", "))
-}
-
-// leftOut names the accounts that are in no figure, and says why.
-func leftOut(page rx.Getter[networth.Page]) h.Node {
-	return says(func(t *rx.Track) []design.Sentence {
-		names := map[networth.Exclusion][]string{}
-		for _, account := range page(t).LeftOut {
-			names[account.LeftOut] = append(names[account.LeftOut], account.Name)
-		}
-		var out []design.Sentence
-		for _, why := range []networth.Exclusion{networth.ByChoice, networth.NoRate} {
-			if len(names[why]) > 0 {
-				out = append(out, design.Say("web.networth.left."+string(why), design.Word("accounts", strings.Join(names[why], ", "))))
-			}
-		}
-		return out
-	})
 }
 
 func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {

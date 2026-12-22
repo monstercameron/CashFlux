@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 // Package networth is the page that says what the household is worth and why that changed. page.go
-// holds the page, look.go what its address asks for, answer.go the sentence at the top, changes.go,
-// sides.go and milestones.go the evidence, and copy.go the wording.
+// holds the page, look.go and stretch.go what its address asks for, answer.go the sentence at the top, chart.go,
+// changes.go, sides.go and milestones.go the evidence, drawer.go what opens over it, and copy.go the
+// wording.
 package networth
 
 import (
@@ -25,6 +26,8 @@ type worth struct {
 	area networth.API
 	rc   *router.Context
 	data *design.Data[networth.Page]
+	// part is the change in the stretch somebody chose, nil when none is.
+	part *design.Data[*networth.Change]
 	// remember keeps the time shown for the next visit.
 	remember *design.Command
 }
@@ -34,15 +37,19 @@ func Page(area networth.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		w := &worth{area: area, rc: rc, remember: design.NewCommand(ctx)}
 		w.data = design.ReadBy(ctx, askedMonths(rc), w.read(ctx))
-		return design.Page(ctx, design.PageOpts{
-			Title:    kit.Msg("web.networth.title"),
-			Scope:    w.scope,
-			ViewOnly: func(t *rx.Track) bool { page, ok := w.data.Get(t); return ok && !page.CanEdit },
-			Opening:  func(t *rx.Track) *design.Opening { page, ok := w.data.Get(t); return opening(ctx, page, ok) },
-			Body: func(ctx context.Context) h.Node {
-				return design.Load(ctx, design.LoadOpts[networth.Page]{Data: w.data, Lines: 8, View: w.body})
-			},
-		})
+		w.part = design.ReadBy(ctx, w.askedDays, w.explain(ctx))
+		return h.Fragment(
+			design.Page(ctx, design.PageOpts{
+				Title:    kit.Msg("web.networth.title"),
+				Scope:    w.scope,
+				ViewOnly: func(t *rx.Track) bool { page, ok := w.data.Get(t); return ok && !page.CanEdit },
+				Opening:  func(t *rx.Track) *design.Opening { page, ok := w.data.Get(t); return opening(ctx, page, ok) },
+				Body: func(ctx context.Context) h.Node {
+					return design.Load(ctx, design.LoadOpts[networth.Page]{Data: w.data, Lines: 8, View: w.body})
+				},
+			}),
+			w.drawer(ctx),
+		)
 	}
 }
 
@@ -74,27 +81,22 @@ func (w *worth) body(ctx context.Context, page rx.Getter[networth.Page]) h.Node 
 		case c.empty:
 			return nothingYet(ctx, c.canEdit)
 		case !c.counted:
-			return leftOut(page)
+			return h.Fragment()
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node { return w.reasons(ctx, page) },
+			func(ctx context.Context) h.Node { return w.history(ctx, page) },
+			func(ctx context.Context) h.Node { return w.changes(ctx, page) },
+			func(ctx context.Context) h.Node { return w.sides(ctx, page) },
 			func(ctx context.Context) h.Node { return milestones(ctx, page) },
-			func(context.Context) h.Node { return leftOut(page) },
 		}})
 	})
 }
 
-// reasons stand beside the two sides of the balance sheet where there is room.
-func (w *worth) reasons(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node { return w.changes(ctx, page) },
-		func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return own(ctx, page) },
-				func(ctx context.Context) h.Node { return owe(ctx, page) },
-			}})
-		},
-	}})
+// sides puts the two sides of the balance sheet beside the accounts that moved.
+func (w *worth) sides(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
+	return design.Beside(ctx,
+		func(ctx context.Context) h.Node { return h.Fragment(w.own(ctx, page), w.owe(ctx, page)) },
+		func(ctx context.Context) h.Node { return w.movers(ctx, page) })
 }
 
 func nothingYet(ctx context.Context, canEdit bool) h.Node {

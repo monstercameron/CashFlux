@@ -4,7 +4,6 @@ package networth
 
 import (
 	"context"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -48,22 +47,29 @@ func opening(ctx context.Context, p networth.Page, loaded bool) *design.Opening 
 	if !loaded || p.Empty {
 		return nil
 	}
-	return &design.Opening{Answer: answer(ctx, p), Links: links(ctx, p), Attention: attention(ctx, p)}
+	return &design.Opening{Answer: answer(ctx, p), Links: links(ctx, p)}
 }
 
-// answer is what the household is worth, and why that changed. What is left out takes the place of
-// the reason, because a partial total must not look complete.
+// answer is what the household is worth and how much that is more or less than before. What casts
+// doubt on the figure is said right after it. The reasons have their own picture.
 func answer(ctx context.Context, p networth.Page) []design.Sentence {
 	a := p.Answer
 	out := []design.Sentence{design.Say(answers[direction{a.Way, a.Below}],
-		design.Figure("amount", design.AmountText(a.Amount), design.Plain), design.Figure("change", design.AmountText(a.Change), design.Plain),
+		design.Figure("amount", whole(a.Amount), design.Plain), design.Figure("change", whole(a.Change), design.Plain),
 		design.Word("day", opened(ctx, p)), currencies(p.Net.Missing))}
-	switch {
-	case p.Counted == 0:
-	case len(p.Net.Missing) > 0:
+	if p.Counted == 0 {
+		return out
+	}
+	if len(p.Net.Missing) > 0 {
 		out = append(out, design.Say("web.networth.answer.partial", currencies(p.Net.Missing)))
-	case a.Reason != nil:
-		out = append(out, design.Say("web.networth.reason."+string(a.Reason.Kind)+"."+string(a.Way), design.Word("amount", design.AmountText(a.Reason.Amount))))
+	}
+	switch {
+	case p.LargestOld && p.Largest.Checked.IsZero():
+		out = append(out, largest(ctx, p, "web.networth.old.never"))
+	case p.LargestOld:
+		out = append(out, largest(ctx, p, "web.networth.old"))
+	case len(p.Old) > 0:
+		out = append(out, design.SayCount("web.networth.doubt", len(p.Old)))
 	}
 	return out
 }
@@ -71,26 +77,16 @@ func answer(ctx context.Context, p networth.Page) []design.Sentence {
 func links(ctx context.Context, p networth.Page) []widgets.Action {
 	var out []widgets.Action
 	if len(p.Old) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "check", Label: kit.Lit(plural(ctx, "web.networth.check", len(p.Old))), Href: confirmBalances})
+		out = append(out, widgets.Action{ID: "confirm", Label: kit.Lit(plural(ctx, "web.networth.confirm", len(p.Old))), Href: confirmBalances})
 	}
 	if missing := p.Net.Missing; len(missing) > 0 && p.CanEdit {
 		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.networth.rate", i18n.Str("currencies", strings.Join(missing, ", "))), Href: currencyRates})
 	}
-	return out
-}
-
-// attention doubts the answer itself: most of it rests on a balance that nobody checked for a while.
-func attention(ctx context.Context, p networth.Page) []design.Attention {
-	if !p.LargestOld || !p.CanEdit {
-		return nil
+	counts := plural(ctx, "web.networth.counts.all", p.InUse)
+	if p.Counted < p.InUse {
+		counts = plural(ctx, "web.networth.counts.some", p.InUse, i18n.Int("counted", p.Counted))
 	}
-	text := largest(ctx, p, "web.networth.old")
-	if p.Largest.Checked.IsZero() {
-		text = largest(ctx, p, "web.networth.old.never")
-	}
-	return []design.Attention{{ID: "old", Tone: design.Watch, Text: text, Action: widgets.Action{
-		ID: "update", Label: kit.Msg("web.networth.old.update"), Href: confirmAddress(p.Largest.ID),
-	}}}
+	return append(out, widgets.Action{ID: "counts", Label: kit.Lit(counts), Href: openAddress(openCounts)})
 }
 
 // largest is a sentence about the account that makes up a third or more of everything owned.
@@ -98,5 +94,3 @@ func largest(ctx context.Context, p networth.Page, key string) design.Sentence {
 	return design.Say(key, design.Word("account", p.Largest.Name), design.Word("percent", strconv.FormatInt(p.Largest.Percent, 10)),
 		design.Word("day", design.Day(ctx, p.Largest.Checked, p.Today)))
 }
-
-func confirmAddress(id string) string { return accountsPage + "?confirm=" + url.QueryEscape(id) }

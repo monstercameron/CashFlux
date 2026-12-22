@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -18,65 +19,92 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// changes lists what led from the first figure to the present one, by reason or by account.
+// changes draws how the first figure became the last one, a step for each reason. Without a reason
+// there are no steps, and a sentence says so.
 func (w *worth) changes(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
-	accounts := w.is(groupKey, byAccount)
-	return widgets.Panel(ctx, widgets.PanelOpts{
-		Common: kit.Common{ID: "changes"}, Title: kit.Msg("web.networth.changed"), HeadingLevel: 2,
-		Body: func(ctx context.Context) h.Node {
-			return h.Fragment(
-				says(func(t *rx.Track) []design.Sentence { return changed(ctx, page(t), accounts(t)) }),
-				h.If(func(t *rx.Track) bool { p := page(t); return len(p.Steps)+len(p.Movers) > 0 }, func(ctx context.Context) h.Node {
-					return h.Fragment(
-						w.segmented(ctx, groupKey, "web.networth.group", "reason", byAccount),
-						shortList(ctx, kit.Msg("web.networth.changed"), func(t *rx.Track) []design.Row {
-							if accounts(t) {
-								return moverRows(ctx, page(t))
-							}
-							return stepRows(ctx, page(t))
-						}))
-				}))
-		},
+	return h.IfElse(func(t *rx.Track) bool { return len(w.change(t).Steps) > 0 }, func(ctx context.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{
+			ID:    "changes",
+			Title: kit.Fn(func(t *rx.Track) string { return because(ctx, page(t), w.change(t)) }),
+			Picture: design.ReasonsPicture(design.ReasonsOpts{
+				From: func(t *rx.Track) design.Reason {
+					c := w.change(t)
+					return design.Reason{Name: design.Day(ctx, c.From, page(t).Today), Amount: c.Start}
+				},
+				To: func(t *rx.Track) design.Reason {
+					c := w.change(t)
+					return design.Reason{Name: design.Day(ctx, c.To, page(t).Today), Amount: c.End}
+				},
+				Reasons: func(t *rx.Track) []design.Reason { return reasons(ctx, w.change(t).Steps) },
+			}),
+			Choose: func(id string) { w.rc.SetQuery(design.OpenKey, id, router.WithScroll(false)) },
+		})
+	}, func(ctx context.Context) h.Node {
+		return widgets.Panel(ctx, widgets.PanelOpts{
+			Common: kit.Common{ID: "changes"}, Title: kit.Msg("web.networth.changed"), HeadingLevel: 2,
+			Body: func(ctx context.Context) h.Node {
+				return says(func(t *rx.Track) []design.Sentence { return unchanged(ctx, page(t), w.change(t)) })
+			},
+		})
 	})
 }
 
-// changed is the sentence over the list.
-func changed(ctx context.Context, p networth.Page, byAccount bool) []design.Sentence {
+// because is the message over the steps: the reason that did most, or the stretch somebody chose.
+func because(ctx context.Context, p networth.Page, c shownChange) string {
+	if c.part {
+		return i18n.T(ctx, "web.networth.changed.part", i18n.Str("from", design.Day(ctx, c.From, p.Today)), i18n.Str("to", design.Day(ctx, c.To, p.Today)))
+	}
+	reason := p.Answer.Reason
+	if reason == nil {
+		return i18n.T(ctx, "web.networth.changed")
+	}
+	return i18n.T(ctx, "web.networth.reason."+string(reason.Kind)+"."+string(p.Answer.Way), i18n.Str("amount", whole(reason.Amount)))
+}
+
+func reasons(ctx context.Context, steps []networth.Step) []design.Reason {
+	out := make([]design.Reason, len(steps))
+	for i, step := range steps {
+		out[i] = design.Reason{ID: string(step.Kind), Name: i18n.T(ctx, stepKey(step.Kind, step.Amount)), Amount: step.Amount}
+	}
+	return out
+}
+
+// unchanged says why there are no steps to draw.
+func unchanged(ctx context.Context, p networth.Page, c shownChange) []design.Sentence {
 	switch {
-	case len(p.Steps)+len(p.Movers) > 0:
-		out := []design.Sentence{design.Say("web.networth.changed.range",
-			design.Figure("before", design.AmountText(p.Start), design.Plain), design.Figure("now", design.AmountText(p.Net.Amount), design.Plain))}
-		if len(p.Steps) == 0 && !byAccount {
-			out = append(out, design.Say("web.networth.changed.evenedOut"))
-		}
-		return out
-	case p.Answer.Way == networth.Started:
+	case c.Way == networth.Started:
 		return []design.Sentence{design.Say("web.networth.changed.started")}
+	case len(c.Movers) > 0:
+		return []design.Sentence{design.Say("web.networth.changed.evenedOut"), c.time(ctx, p.Today)}
 	}
-	return []design.Sentence{design.Say("web.networth.changed.none", design.Word("day", opened(ctx, p)))}
+	return []design.Sentence{design.Say("web.networth.changed.none"), c.time(ctx, p.Today)}
 }
 
-func stepRows(ctx context.Context, p networth.Page) []design.Row {
-	rows := make([]design.Row, len(p.Steps))
-	for i, step := range p.Steps {
-		rows[i] = changeRow(string(step.Kind), i18n.T(ctx, stepKey(step.Kind, step.Amount)), step.Amount)
-	}
-	return rows
+// movers lists the accounts behind the same change, largest first.
+func (w *worth) movers(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
+	title := kit.Msg("web.networth.movers")
+	return h.If(func(t *rx.Track) bool { return len(w.change(t).Movers) > 0 }, func(ctx context.Context) h.Node {
+		return widgets.Panel(ctx, widgets.PanelOpts{
+			Common: kit.Common{ID: "movers"}, Title: title, HeadingLevel: 2,
+			Body: func(ctx context.Context) h.Node {
+				return shortList(ctx, title, func(t *rx.Track) []design.Row { return moverRows(ctx, w.change(t).Movers) })
+			},
+		})
+	})
 }
 
-func moverRows(ctx context.Context, p networth.Page) []design.Row {
-	rows := make([]design.Row, len(p.Movers))
-	for i, account := range p.Movers {
+func moverRows(ctx context.Context, accounts []networth.Account) []design.Row {
+	rows := make([]design.Row, len(accounts))
+	for i, account := range accounts {
 		rows[i] = changeRow(account.ID, account.Name, account.Move)
-		rows[i].Href = transactions(p.Window, account.ID)
-		rows[i].Detail = i18n.T(ctx, "web.networth.changed.moved", i18n.Str("before", design.AmountText(account.Start)), i18n.Str("now", design.AmountText(account.End)))
+		rows[i].Detail = i18n.T(ctx, "web.networth.changed.moved", i18n.Str("before", whole(account.Start)), i18n.Str("now", whole(account.End)))
 	}
 	return rows
 }
 
 // changeRow is a part of the change, with its sign. Going down is not an error, so it stays in ink.
 func changeRow(id, title string, amount money.Money) design.Row {
-	row := design.Row{ID: id, Title: title, Total: &kernel.Total{Amount: amount}, Signed: true}
+	row := design.Row{ID: id, Title: title, Href: openAddress(id), Total: &kernel.Total{Amount: amount}, Signed: true}
 	if amount.IsPositive() {
 		row.Tone = design.Good
 	}
