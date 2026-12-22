@@ -58,7 +58,7 @@ func (w *worth) account(ctx context.Context, page rx.Getter[networth.Page], id s
 			sections = append(sections, design.Section{Title: kit.Msg("web.networth.account.path"), Body: func(ctx context.Context) h.Node { return path(ctx, p, c, a) }})
 		}
 		sections = append(sections, design.Section{Title: kit.Msg("web.networth.account.about"), Body: func(ctx context.Context) h.Node { return about(ctx, p, a.Account) }})
-		return design.Record(ctx, design.RecordOpts{Answer: rx.Const(holds(ctx, p, a)), Actions: accountActions(c, a), Close: close, Sections: sections})
+		return design.Record(ctx, design.RecordOpts{Answer: rx.Const(holds(p, a)), Actions: accountActions(c, a), Close: close, Sections: sections})
 	})
 }
 
@@ -75,7 +75,7 @@ func accountActions(c shownChange, a shown) []widgets.Action {
 
 // holds is the answer about an account: what is in it, and how that compares with the day the time
 // shown begins. An account that is in no figure says so instead.
-func holds(ctx context.Context, p networth.Page, a shown) []design.Sentence {
+func holds(p networth.Page, a shown) []design.Sentence {
 	key := "web.networth.account."
 	if a.Owed {
 		key += "owes."
@@ -91,7 +91,7 @@ func holds(ctx context.Context, p networth.Page, a shown) []design.Sentence {
 		turned = "now" // the picture is about another time than this page opens with
 	}
 	return []design.Sentence{design.Say(key+turned, design.Figure("amount", whole(a.Worth), design.Plain),
-		design.Word("change", size(a.Move)), design.Word("before", size(a.Start)), design.Word("day", opened(ctx, p)))}
+		design.Word("change", size(a.Move)), design.Word("before", size(a.Start)), design.Word("day", opened(p)))}
 }
 
 // turn says how an account changed, as the last word of a copy key. Up is more of what it is now,
@@ -116,26 +116,29 @@ func moved(ctx context.Context, p networth.Page, a networth.Account) string {
 	if turned == "now" || turned == "same" {
 		return ""
 	}
-	return i18n.T(ctx, "web.networth.move."+turned, i18n.Str("amount", size(a.Move)), i18n.Str("day", opened(ctx, p)))
+	return i18n.T(ctx, "web.networth.move."+turned, i18n.Str("amount", size(a.Move)), i18n.Str("day", opened(p)))
 }
 
 // path leads from the first balance to the present one. Its lines add up, so money owed is negative.
+// What did not move it has no line.
 func path(ctx context.Context, p networth.Page, c shownChange, a shown) h.Node {
-	from, to := design.Day(ctx, c.From, p.Today), kit.Msg("web.networth.account.today")
+	from, to := date(c.From, p.Today), kit.Msg("web.networth.account.today")
 	if a.moved != nil {
-		a.Account, to = *a.moved, kit.Msg("web.networth.account.start", i18n.Str("day", design.Day(ctx, c.To, p.Today)))
+		a.Account, to = *a.moved, kit.Msg("web.networth.account.start", i18n.Str("day", date(c.To, p.Today)))
 	}
 	line := func(term kit.Text, amount money.Money, signed bool) widgets.Description {
 		return widgets.Description{Term: term, Content: func(ctx context.Context) h.Node {
 			return design.Amount(ctx, design.AmountOpts{Value: amount, Signed: signed})
 		}}
 	}
-	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
-		line(kit.Msg("web.networth.account.start", i18n.Str("day", from)), a.Start, false),
-		line(kit.Msg("web.networth.account.flow"), a.Flow, true),
-		line(kit.Msg("web.networth.account.values"), a.Adjusted, true),
-		line(to, a.End, false),
-	}})
+	items := []widgets.Description{line(kit.Msg("web.networth.account.start", i18n.Str("day", from)), a.Start, false)}
+	if !a.Flow.IsZero() {
+		items = append(items, line(kit.Msg("web.networth.account.flow"), a.Flow, true))
+	}
+	if !a.Adjusted.IsZero() {
+		items = append(items, line(kit.Msg("web.networth.account.values"), a.Adjusted, true))
+	}
+	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: append(items, line(to, a.End, false))})
 }
 
 // about says how far the balance can be trusted.
@@ -145,7 +148,7 @@ func about(ctx context.Context, p networth.Page, a networth.Account) h.Node {
 	}
 	checked, source := i18n.T(ctx, "web.networth.account.never"), i18n.T(ctx, "web.networth.account.counted")
 	if !a.Checked.IsZero() {
-		checked = design.Day(ctx, a.Checked, p.Today)
+		checked = alone(ctx, a.Checked, p.Today)
 	}
 	if a.Stated {
 		source = i18n.T(ctx, "web.networth.account.typed")

@@ -19,10 +19,11 @@ import (
 )
 
 // milestones lists what happened in the whole history, whatever time is shown. Few people need it,
-// so it starts closed.
+// so it starts closed, and its head says which one comes next.
 func milestones(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 	return widgets.Panel(ctx, widgets.PanelOpts{
-		Common: kit.Common{ID: "milestones"}, Title: kit.Msg("web.networth.mile"), HeadingLevel: 2, Collapsible: true, Open: rx.New(false),
+		Common: kit.Common{ID: "milestones"}, Title: kit.Msg("web.networth.mile"), Subtitle: kit.Fn(func(t *rx.Track) string { return ahead(ctx, page(t).Next) }),
+		HeadingLevel: 2, Collapsible: true, Open: rx.New(false),
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
 				h.If(func(t *rx.Track) bool { return len(page(t).Milestones) == 0 }, func(ctx context.Context) h.Node {
@@ -35,6 +36,14 @@ func milestones(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 			)
 		},
 	})
+}
+
+// ahead says when the next round figure would be reached.
+func ahead(ctx context.Context, next *networth.Next) string {
+	if next == nil {
+		return ""
+	}
+	return plural(ctx, "web.networth.next", next.Months, i18n.Str("amount", whole(next.Amount)))
 }
 
 func milestoneRows(ctx context.Context, list []networth.Milestone) []design.Row {

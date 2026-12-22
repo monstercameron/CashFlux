@@ -22,8 +22,10 @@ import (
 // The words of the address besides the shared ones.
 const (
 	monthsKey = "months"
+	viewKey   = "view"
 
-	allTime = "all"
+	allTime   = "all"
+	sidesView = "sides"
 )
 
 // unsaid is the number of months when the address has none, or one the kernel does not offer.
@@ -76,6 +78,26 @@ func (w *worth) scope(ctx context.Context) h.Node {
 			Common: kit.Common{ID: "months", AriaLabel: kit.Msg("web.networth.months")}, Value: chosen, Options: options, OnChange: w.choose,
 		})
 	})
+}
+
+// showsSides reports whether the picture shows what is owned and owed, and not net worth alone.
+func (w *worth) showsSides(t *rx.Track) bool { return w.rc.Query(t, viewKey) == sidesView }
+
+// sidesOrNot chooses between the two views of the picture.
+func (w *worth) sidesOrNot(ctx context.Context) h.Node {
+	chosen := rx.New("")
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		view := ""
+		if w.showsSides(t) {
+			view = sidesView
+		}
+		chosen.Set(view)
+	})
+	return h.Div(kit.Segmented(ctx, kit.SegmentedOpts{
+		Common: kit.Common{ID: "view", Size: kit.SizeSm}, Label: kit.Msg("web.networth.view"), Value: chosen, Wrap: true,
+		Options:  []kit.Option{{Value: "", Label: kit.Msg("web.networth.title")}, {Value: sidesView, Label: kit.Msg("web.networth.view.sides")}},
+		OnChange: func(view string) { w.show(viewKey, view) },
+	}))
 }
 
 // choose shows another length of time and remembers it for the next visit.

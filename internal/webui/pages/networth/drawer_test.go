@@ -35,6 +35,9 @@ func TestFollowingAReasonDown(t *testing.T) {
 	linksTo(t, s, "Transactions", "/transactions?from=2026-03-01&to=2026-03-18")
 	s.Press("link", "Checking")
 	sees(t, s, "It holds $1,590, $890 more than on Mar 1.", "On Mar 1", "$700.00", "+$890.00", "$1,590.00", "Its transactions")
+	if has(s, "New values entered")() {
+		t.Error("the path has a line for what did not move the account")
+	}
 	linksTo(t, s, "Transactions", "/transactions?account=checking&from=2026-03-01&to=2026-03-18")
 	linksTo(t, s, "Open account", "/accounts?open=checking")
 	s.Press("button", "Close")

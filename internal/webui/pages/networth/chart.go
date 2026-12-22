@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/networth"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -28,36 +29,49 @@ var titles = map[direction]string{
 	{networth.Started, true}:  "web.networth.chart.started",
 }
 
-// history draws what is owned above zero and what is owed below it, with net worth as the line
-// between them. A stretch chosen on it is what the parts below are about.
+// history draws net worth on an axis that fits it, so that a change of a few percent can be seen. The
+// other view lays what is owned above zero and what is owed below it under the same line. A stretch
+// chosen on it is what the parts below are about.
 func (w *worth) history(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
-	// The picture has no language of its own, so the names come to it translated.
-	said := func(key string) kit.Text { return kit.Fn(func(*rx.Track) string { return i18n.T(ctx, key) }) }
+	band := func(id string, ink design.Ink, amount func(networth.Point) money.Money) rx.Getter[[]design.TimeBand] {
+		return func(t *rx.Track) []design.TimeBand {
+			if !w.showsSides(t) {
+				return nil
+			}
+			out := design.TimeBand{ID: id, Name: i18n.T(ctx, "web.networth."+id), Ink: ink}
+			for _, point := range page(t).Points {
+				out.Amounts = append(out.Amounts, amount(point))
+			}
+			return []design.TimeBand{out}
+		}
+	}
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "history",
 		Title: kit.Fn(func(t *rx.Track) string {
 			p := page(t)
-			return i18n.T(ctx, titles[direction{p.Answer.Way, p.Answer.Below}], i18n.Str("day", opened(ctx, p)))
+			return i18n.T(ctx, titles[direction{p.Answer.Way, p.Answer.Below}], i18n.Str("day", opened(p)))
 		}),
-		Picture: design.SidesPicture(design.SidesOpts{
-			Points: func(t *rx.Track) []design.SidesPoint {
+		Control: w.sidesOrNot,
+		Picture: design.BandsPicture(design.BandsOpts{
+			Line: func(t *rx.Track) []design.DayAmount {
 				points := page(t).Points
-				out := make([]design.SidesPoint, len(points))
+				out := make([]design.DayAmount, len(points))
 				for i, point := range points {
-					out[i] = design.SidesPoint{Day: point.Day, Up: point.Own, Down: point.Owe, Line: point.Net}
+					out[i] = design.DayAmount{Day: point.Day, Amount: point.Net}
 				}
 				return out
 			},
-			UpName: said("web.networth.own"), DownName: said("web.networth.owe"), LineName: said("web.networth.title"),
-			Marks: func(t *rx.Track) []design.LineMark { return marks(ctx, page(t).Marks) },
-			Today: page(rx.Untracked()).Today,
+			LineName: kit.Msg("web.networth.title"),
+			Bands:    band("own", design.OwnedInk, func(p networth.Point) money.Money { return p.Own }),
+			Below:    band("owe", design.OwedInk, func(p networth.Point) money.Money { return p.Owe }),
+			Marks:    func(t *rx.Track) []design.LineMark { return marks(ctx, page(t).Marks) },
+			Today:    page(rx.Untracked()).Today,
 			Stretch: &design.Stretch{
 				From:   func(t *rx.Track) time.Time { return w.stretch(t).From },
 				To:     func(t *rx.Track) time.Time { return w.stretch(t).To },
 				Choose: w.chooseDays,
 			},
 		}),
-		Note: func(t *rx.Track) []design.Sentence { return ahead(page(t).Next) },
 	})
 }
 
@@ -71,12 +85,4 @@ func marks(ctx context.Context, found []networth.Mark) []design.LineMark {
 		}
 	}
 	return out
-}
-
-// ahead says when the next round figure would be reached.
-func ahead(next *networth.Next) []design.Sentence {
-	if next == nil {
-		return nil
-	}
-	return []design.Sentence{design.SayCount("web.networth.next", next.Months, design.Word("amount", whole(next.Amount)))}
 }

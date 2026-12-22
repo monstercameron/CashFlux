@@ -100,7 +100,7 @@ func TestTheAnswerAndItsReasons(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth?months=1")
 	sees(t, s, "Your net worth is $4,790, $990 more than on Mar 1.", "More is left after debts than on Mar 1",
-		"The biggest reason: you kept $890 of what came in", "$3,800.00", "Money you kept", "+$890.00", "Debt paid off", "+$100.00", "$4,790.00",
+		"The biggest reason: you kept $890 of what came in", "$3,800.00", "Money you kept", "+$890.00", "Debt paid off", "+$100.00", "Today $4,790.00",
 		"Accounts that changed", "From $700 to $1,590", "From \u2212$2,000 to \u2212$1,900",
 		"You own $6,690.", "Property and vehicles: $5,000, 75%", "You owe $1,900, 28% of what you own.", "Loans: $1,900, 100%",
 		"would cover about 5.6 months of usual spending")
@@ -252,11 +252,38 @@ func TestTheHistory(t *testing.T) {
 	s.WaitFor("the first day", says("$3,800.00"))
 	slider.KeyDown("ArrowRight")
 	slider.KeyDown("ArrowRight")
-	s.WaitFor("why it moved", says("Kept $890, You own $6,690.00, You owe $2,000.00"))
+	s.WaitFor("why it moved", says("Kept $890"))
+	if says("You own")() {
+		t.Error("net worth alone also says what is owned")
+	}
 	slider.DispatchEventData("keydown", testkit.EventData{Key: "ArrowRight", ShiftKey: true})
 	sees(t, s, "What changed from Mar 3 to Mar 4", "$4,690.00", "+$100.00", "$4,790.00")
 	slider.KeyDown("Escape")
+	s.Press("button", "What you own and owe")
+	for _, key := range []string{"Home", "ArrowRight", "ArrowRight"} {
+		slider.KeyDown(key)
+	}
+	s.WaitFor("both sides", says("Kept $890, You own $6,690.00, You owe $2,000.00"))
 	sees(t, s, "The biggest reason: you kept $890 of what came in")
+}
+
+// What was paid off is not praised without the debt that was taken on beside it.
+func TestDebtPaidAndTakenOn(t *testing.T) {
+	for name, tt := range map[string]struct {
+		paid, spent int64
+		want        string
+	}{
+		"more paid off": {90000, 20000, "The biggest reason: you paid off $900 of debt and took on $200 of new debt"},
+		"more taken on": {20000, 90000, "The biggest reason: you took on $900 of new debt and paid off $200"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, api := app(t)
+			kerneltest.Seed(t, app.Fixture, kernel.Accounts, owned("cash", "Checking", domain.TypeChecking, usd(500000)), owed("card", "Visa", domain.TypeCreditCard, usd(200000)))
+			kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("old", "cash", on(1, 5), usd(100)),
+				entry("payment", "card", on(3, 5), usd(-tt.paid)), entry("shoes", "card", on(3, 6), usd(tt.spent)))
+			sees(t, open(t, app, api, "/networth?months=1"), tt.want)
+		})
+	}
 }
 
 // The picture ends with the figure of the answer, also when something was booked today.
@@ -267,6 +294,18 @@ func TestThePictureEndsNow(t *testing.T) {
 	sees(t, s, "Your net worth is $4,913, $1,113 more than on Mar 1.")
 	if says, _ := s.Find("slider", "More is left after debts than on Mar 1").Attr("aria-valuetext"); !strings.Contains(says, "$4,913.00") {
 		t.Errorf("the picture ends with %q", says)
+	}
+}
+
+// A household that began yesterday is compared with a date: nobody says "on yesterday".
+func TestTheSecondDay(t *testing.T) {
+	app, api := app(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, owned("a", "Checking", domain.TypeChecking, usd(0)))
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("first", "a", on(3, 17), usd(10000)), entry("second", "a", on(3, 18), usd(5000)))
+	s := open(t, app, api, "/networth")
+	sees(t, s, "Your net worth is $150,", "more than on Mar 17.", "Yesterday")
+	if has(s, "on yesterday")() {
+		t.Error("the page says \"on yesterday\"")
 	}
 }
 
@@ -292,7 +331,7 @@ func TestMilestones(t *testing.T) {
 		kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry(month.String(), "a", on(month, 2), usd(600000)))
 	}
 	s := open(t, app, api, "/networth")
-	sees(t, s, "At this pace,")
+	sees(t, s, "Next: $")
 	if has(s, "Passed $10,000")() {
 		t.Error("the milestones start open")
 	}

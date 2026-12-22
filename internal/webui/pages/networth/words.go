@@ -5,6 +5,8 @@ package networth
 import (
 	"context"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -35,8 +37,21 @@ func size(m money.Money) string {
 }
 
 // opened is the day the time shown begins.
-func opened(ctx context.Context, p networth.Page) string {
-	return design.Day(ctx, p.Window.From, p.Today)
+func opened(p networth.Page) string { return date(p.Window.From, p.Today) }
+
+// date writes a day for a sentence that says "on" before it, where "yesterday" cannot stand.
+func date(day, today time.Time) string {
+	if day.Year() == today.Year() {
+		return day.Format("Jan 2")
+	}
+	return day.Format("Jan 2, 2006")
+}
+
+// alone writes a day that stands by itself, such as under a column: "Today", "Mar 3".
+func alone(ctx context.Context, day, today time.Time) string {
+	text := design.Day(ctx, day, today)
+	_, first := utf8.DecodeRuneInString(text)
+	return strings.ToUpper(text[:first]) + text[first:]
 }
 
 func currencies(codes []string) design.Part {

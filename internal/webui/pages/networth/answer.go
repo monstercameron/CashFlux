@@ -56,7 +56,7 @@ func answer(ctx context.Context, p networth.Page) []design.Sentence {
 	a := p.Answer
 	out := []design.Sentence{design.Say(answers[direction{a.Way, a.Below}],
 		design.Figure("amount", whole(a.Amount), design.Plain), design.Figure("change", whole(a.Change), design.Plain),
-		design.Word("day", opened(ctx, p)), currencies(p.Net.Missing))}
+		design.Word("day", opened(p)), currencies(p.Net.Missing))}
 	if p.Counted == 0 {
 		return out
 	}

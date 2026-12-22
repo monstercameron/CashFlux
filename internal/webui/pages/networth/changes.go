@@ -29,11 +29,11 @@ func (w *worth) changes(ctx context.Context, page rx.Getter[networth.Page]) h.No
 			Picture: design.ReasonsPicture(design.ReasonsOpts{
 				From: func(t *rx.Track) design.Reason {
 					c := w.change(t)
-					return design.Reason{Name: design.Day(ctx, c.From, page(t).Today), Amount: c.Start}
+					return design.Reason{Name: alone(ctx, c.From, page(t).Today), Amount: c.Start}
 				},
 				To: func(t *rx.Track) design.Reason {
 					c := w.change(t)
-					return design.Reason{Name: design.Day(ctx, c.To, page(t).Today), Amount: c.End}
+					return design.Reason{Name: alone(ctx, c.To, page(t).Today), Amount: c.End}
 				},
 				Reasons: func(t *rx.Track) []design.Reason { return reasons(ctx, w.change(t).Steps) },
 			}),
@@ -58,7 +58,23 @@ func because(ctx context.Context, p networth.Page, c shownChange) string {
 	if reason == nil {
 		return i18n.T(ctx, "web.networth.changed")
 	}
-	return i18n.T(ctx, "web.networth.reason."+string(reason.Kind)+"."+string(p.Answer.Way), i18n.Str("amount", whole(reason.Amount)))
+	key, amount := "web.networth.reason."+string(reason.Kind)+"."+string(p.Answer.Way), i18n.Str("amount", whole(reason.Amount))
+	if other, there := otherSide(c.Steps, reason.Kind); there {
+		return i18n.T(ctx, key+".both", amount, i18n.Str("other", size(other)))
+	}
+	return i18n.T(ctx, key, amount)
+}
+
+// otherSide is the new debt beside what was paid off, or the other way round. Paying a card and using
+// it again is no progress, so one is not named without the other.
+func otherSide(steps []networth.Step, kind networth.StepKind) (money.Money, bool) {
+	other := map[networth.StepKind]networth.StepKind{networth.Paid: networth.Borrowed, networth.Borrowed: networth.Paid}[kind]
+	for _, step := range steps {
+		if step.Kind == other {
+			return step.Amount, true
+		}
+	}
+	return money.Money{}, false
 }
 
 func reasons(ctx context.Context, steps []networth.Step) []design.Reason {

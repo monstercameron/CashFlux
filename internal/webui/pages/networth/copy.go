@@ -35,14 +35,16 @@ var Copy = i18n.Catalog{
 		"web.networth.answer.noRate":       "Add an exchange rate for {currencies} to see your net worth.",
 		"web.networth.answer.none":         "None of your accounts count toward net worth.",
 
-		"web.networth.reason.kept.up":       "The biggest reason: you kept {amount} of what came in",
-		"web.networth.reason.kept.down":     "The biggest reason: you spent {amount} more than came in",
-		"web.networth.reason.market.up":     "The biggest reason: your investments gained {amount}",
-		"web.networth.reason.market.down":   "The biggest reason: your investments lost {amount}",
-		"web.networth.reason.paid.up":       "The biggest reason: you paid off {amount} of debt",
-		"web.networth.reason.borrowed.down": "The biggest reason: you took on {amount} of new debt",
-		"web.networth.reason.values.up":     "The biggest reason: new values you entered added {amount}",
-		"web.networth.reason.values.down":   "The biggest reason: new values you entered took off {amount}",
+		"web.networth.reason.kept.up":            "The biggest reason: you kept {amount} of what came in",
+		"web.networth.reason.kept.down":          "The biggest reason: you spent {amount} more than came in",
+		"web.networth.reason.market.up":          "The biggest reason: your investments gained {amount}",
+		"web.networth.reason.market.down":        "The biggest reason: your investments lost {amount}",
+		"web.networth.reason.paid.up":            "The biggest reason: you paid off {amount} of debt",
+		"web.networth.reason.borrowed.down":      "The biggest reason: you took on {amount} of new debt",
+		"web.networth.reason.paid.up.both":       "The biggest reason: you paid off {amount} of debt and took on {other} of new debt",
+		"web.networth.reason.borrowed.down.both": "The biggest reason: you took on {amount} of new debt and paid off {other}",
+		"web.networth.reason.values.up":          "The biggest reason: new values you entered added {amount}",
+		"web.networth.reason.values.down":        "The biggest reason: new values you entered took off {amount}",
 
 		"web.networth.rate": "Add rate for {currencies}",
 
@@ -53,6 +55,9 @@ var Copy = i18n.Catalog{
 		"web.networth.chart.below.up":   "Below zero, but higher than on {day}",
 		"web.networth.chart.below.down": "Below zero, and lower than on {day}",
 		"web.networth.chart.below.same": "Below zero, the same as on {day}",
+
+		"web.networth.view":       "What the picture shows",
+		"web.networth.view.sides": "What you own and owe",
 
 		"web.networth.mark.kept.up":       "Kept {amount}",
 		"web.networth.mark.kept.down":     "Overspent {amount}",
@@ -183,7 +188,7 @@ var Copy = i18n.Catalog{
 		"web.networth.counts.some":     {One: "Counts {counted} of {count} account", Other: "Counts {counted} of {count} accounts"},
 		"web.networth.doubt":           {One: "{count} balance has not been confirmed for a while, so this may be off.", Other: "{count} balances have not been confirmed for a while, so this may be off."},
 		"web.networth.confirm":         {One: "Confirm {count} balance", Other: "Confirm {count} balances"},
-		"web.networth.next":            {One: "At this pace, {amount} is about {count} month away.", Other: "At this pace, {amount} is about {count} months away."},
+		"web.networth.next":            {One: "Next: {amount}, about {count} month away", Other: "Next: {amount}, about {count} months away"},
 		"web.networth.counts.says":     {One: "Your one account.", Other: "{count} accounts, of the whole household."},
 		"web.networth.counts.saysSome": {One: "{counted} of {count} account, of the whole household.", Other: "{counted} of {count} accounts, of the whole household."},
 		"web.networth.mile.after":      {One: "{month}, {count} month after {before}", Other: "{month}, {count} months after {before}"},
