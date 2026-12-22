@@ -65,7 +65,7 @@ var recorded = map[string]parts{
 	"custompages":        {name: "name", kept: "id slug icon order hidden layout widgets createdAt former opening"},
 	"placements":         allView, // where tiles are on a board; for what a tile shows see madeTiles
 	"molecules":          {name: "name", kept: "formula doc title shown replaced"},
-	"artifacts":          {name: "name", kept: "id kind mime bytes blobRef columns rows size createdAt"},
+	"artifacts":          {name: "name", kept: "id kind mime bytes blobRef columns rows size createdAt file digest"},
 	"workflows":          {name: "name", kept: "id enabled trigger condition actions"},
 	"workflowruns":       {kept: "id workflowId at dryRun matched effects"},
 	settingsTable: {

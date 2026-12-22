@@ -76,7 +76,7 @@ func TestAnswers(t *testing.T) {
 		"closed":    {artifacts.Opening{Files: 23, Closed: true}, "You have 23 files. This browser does not let CashFlux open them."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := open(t, fake{API: page.Example(), page: func(_ artifacts.View, p *artifacts.Page) { p.Opening = c.opening }}, "/artifacts")
+			s := open(t, fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) { p.Opening = c.opening }}, "/artifacts")
 			s.WaitFor("the answer", has(s, c.want))
 			if adds := has(s, "Add files")(); adds == c.opening.Closed {
 				t.Errorf("offers to add files: %v", adds)
@@ -86,7 +86,7 @@ func TestAnswers(t *testing.T) {
 }
 
 func TestAttentionLeadsToTheFiles(t *testing.T) {
-	s := open(t, fake{API: page.Example(), page: func(_ artifacts.View, p *artifacts.Page) {
+	s := open(t, fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) {
 		p.Alerts = []artifacts.Alert{{Kind: artifacts.AlertMissing, Count: 1, FileID: "lease", Name: "Garage lease"}, {Kind: artifacts.AlertFull}}
 	}}, "/artifacts")
 	s.WaitFor("the missing file", has(s, "Garage lease is missing from this device."))
@@ -96,7 +96,7 @@ func TestAttentionLeadsToTheFiles(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts")
+	s := open(t, examples(), "/artifacts")
 	for _, text := range []string{"December 2026", "Not used yet", "Greenfield Market", "and 2 more", "Runs out", "Ran out", "Missing", "Damaged", "File without a name", "Photo of Portugal", "On Side hustle"} {
 		s.WaitFor(text, has(s, text))
 	}
@@ -105,21 +105,21 @@ func TestList(t *testing.T) {
 }
 
 func TestFiltersInTheAddress(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts?show=goal")
+	s := open(t, examples(), "/artifacts?show=goal")
 	s.WaitFor("only the goal's file", func() bool { return has(s, "Coast")() && hasNot(s, "Home insurance")() })
-	s = open(t, page.Example(), "/artifacts?sort=size")
+	s = open(t, examples(), "/artifacts?sort=size")
 	s.WaitFor("the order as heading", has(s, "Largest first"))
-	s = open(t, page.Example(), "/artifacts?q=nowhere")
+	s = open(t, examples(), "/artifacts?q=nowhere")
 	s.WaitFor("no match", has(s, "No file matches"))
 	s.Press("button", "Clear filters")
 	s.WaitFor("all files", has(s, "Home insurance"))
 }
 
 func TestEmpty(t *testing.T) {
-	s := open(t, fake{API: page.Example(), page: func(_ artifacts.View, p *artifacts.Page) { *p = artifacts.Page{CanEdit: true} }}, "/artifacts")
+	s := open(t, fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) { *p = artifacts.Page{CanEdit: true} }}, "/artifacts")
 	s.WaitFor("the empty page", has(s, "Keep receipts and papers here"))
 	s.Press("button", "Add files")
-	s.WaitFor("the drawer", has(s, "up to 21 MB each"))
+	s.WaitFor("the drawer", has(s, "up to 20 MB each"))
 }
 
 func TestOneFile(t *testing.T) {
@@ -135,21 +135,21 @@ func TestOneFile(t *testing.T) {
 		"gone":      "This no longer exists",
 	} {
 		t.Run(id, func(t *testing.T) {
-			s := open(t, page.Example(), "/artifacts?open="+id)
+			s := open(t, examples(), "/artifacts?open="+id)
 			s.WaitFor("the answer", has(s, want))
 		})
 	}
 }
 
 func TestTable(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts?open=statement")
+	s := open(t, examples(), "/artifacts?open=statement")
 	s.WaitFor("the beginning", has(s, "The first 4 of 312 rows"))
-	s = open(t, page.Example(), "/artifacts?open=hours")
+	s = open(t, examples(), "/artifacts?open=hours")
 	s.WaitFor("all of it", has(s, "All 3 rows"))
 }
 
 func TestTakeOffThenDelete(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts?open=market")
+	s := open(t, examples(), "/artifacts?open=market")
 	s.WaitFor("why it cannot be deleted", has(s, "Take it off everything to be able to delete it."))
 	s.Press("button", "Take off")
 	s.WaitFor("no use left", has(s, "This is not used for anything yet."))
@@ -160,7 +160,7 @@ func TestTakeOffThenDelete(t *testing.T) {
 }
 
 func TestRename(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts?open=photo")
+	s := open(t, examples(), "/artifacts?open=photo")
 	s.Press("button", "Rename")
 	s.Fill("Name", " ")
 	s.Press("button", "Save name")
@@ -173,7 +173,7 @@ func TestRename(t *testing.T) {
 }
 
 func TestAttach(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts?attach=photo")
+	s := open(t, examples(), "/artifacts?attach=photo")
 	s.WaitFor("the question", has(s, "What is IMG_2231 for?"))
 	s.Press("radio", "An account")
 	s.WaitFor("the accounts", func() bool { // they replace the transactions a moment later
@@ -204,7 +204,7 @@ func choose(s *webuitest.Screen, files ...device.File) {
 }
 
 func TestAddSeveral(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts?open=new")
+	s := open(t, examples(), "/artifacts?open=new")
 	s.WaitFor("the drawer", func() bool { return len(s.QueryAll(`input[type="file"]`)) == 1 })
 	choose(s, device.NewMemoryFile("rent.pdf", "application/pdf", []byte("a")), device.NewMemoryFile("shoes.jpg", "image/jpeg", []byte("b")))
 	s.WaitFor("both files", func() bool { return strings.Count(s.Text(), "Say what it is for") == 2 })
@@ -213,7 +213,7 @@ func TestAddSeveral(t *testing.T) {
 }
 
 func TestSayWhatItIsFor(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts?open=new")
+	s := open(t, examples(), "/artifacts?open=new")
 	s.WaitFor("the drawer", func() bool { return len(s.QueryAll(`input[type="file"]`)) == 1 })
 	choose(s, device.NewMemoryFile("rent.pdf", "application/pdf", []byte("a")))
 	s.Press("button", "Say what it is for")
@@ -222,14 +222,14 @@ func TestSayWhatItIsFor(t *testing.T) {
 
 func TestAddRefused(t *testing.T) {
 	refused := &kernel.InvalidError{Problems: []kernel.Problem{{Code: artifacts.ProblemType}}}
-	s := open(t, fake{API: page.Example(), fail: refused}, "/artifacts?open=new")
+	s := open(t, fake{API: examples(), fail: refused}, "/artifacts?open=new")
 	s.WaitFor("the drawer", func() bool { return len(s.QueryAll(`input[type="file"]`)) == 1 })
 	choose(s, device.NewMemoryFile("page.html", "text/html", []byte("a")))
 	s.WaitFor("another try", has(s, "Try again"))
 }
 
 func TestChooseAgain(t *testing.T) {
-	s := open(t, page.Example(), "/artifacts?open=lease")
+	s := open(t, examples(), "/artifacts?open=lease")
 	s.Press("button", "Choose again")
 	s.WaitFor("the drawer", func() bool { return len(s.QueryAll(`input[type="file"]`)) == 1 })
 	choose(s, device.NewMemoryFile("lease.pdf", "application/pdf", []byte("a")))
@@ -237,7 +237,7 @@ func TestChooseAgain(t *testing.T) {
 }
 
 func TestViewersOnlyLook(t *testing.T) {
-	viewer := fake{API: page.Example(), page: func(_ artifacts.View, p *artifacts.Page) { p.CanEdit = false }}
+	viewer := fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) { p.CanEdit = false }}
 	s := open(t, viewer, "/artifacts?open=lease")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
 	s.WaitFor("the reason in the answer", has(s, "Its contents are missing from this device."))

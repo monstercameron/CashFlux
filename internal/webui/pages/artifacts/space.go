@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -29,6 +30,9 @@ func space(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node {
 				h.If(func(t *rx.Track) bool { return page(t).Space.Allowed > 0 }, func(ctx context.Context) h.Node { return room(ctx, page) }),
 				h.Key(func(t *rx.Track) string { return fmt.Sprint(page(t).Space.Kinds) }, func(ctx context.Context, _ string) h.Node {
 					return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: kinds(ctx, page(rx.Untracked()).Space.Kinds)})
+				}),
+				h.If(func(t *rx.Track) bool { return page(t).Space.MayVanish }, func(ctx context.Context) h.Node {
+					return h.P(ds.Muted, kit.Msg("web.artifacts.space.vanish").Node(ctx))
 				}))
 		},
 	})

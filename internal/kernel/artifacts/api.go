@@ -7,12 +7,15 @@
 //
 //   - A file is a record in the dataset and its contents, which stay on the device in kernel.Files.
 //     The record can therefore be here while the contents are missing or damaged.
-//   - A file is used by the transactions, accounts, goals, custom pages and imports that name it. One
-//     function lists these uses for every query and command, and for accounts and transactions too.
+//   - A file is used by the transactions, accounts, goals, custom pages, tiles and imports that name it.
+//     fileuse.Of lists these uses for every query and command, and for accounts too.
 //   - A member sees a file when they may see at least one record that uses it, or when nothing uses
 //     it. To anybody else it does not exist: it is in no list, count or size, and asking for it
 //     fails with kernel.ErrNotFound.
 //   - Sizes are measured from the contents. A file whose contents are missing counts with zero bytes.
+//   - Whether contents are damaged shows only when they are read. Page reads some of those that nobody
+//     has read yet, up to 16 MB each time, and File reads the one it is about. Until then they count as
+//     being here.
 //   - An amount is the transaction's own, negative when money left the account, in the currency of
 //     its account. Nothing is converted or added up here, so no exchange rate is needed.
 //   - Days are midnight of the household's calendar.
@@ -46,15 +49,17 @@ type API interface {
 	Targets(ctx context.Context, fileID string) (Targets, error)
 
 	// Add keeps a new file. The contents are written first and the record second, so that no record
-	// is ever without its contents; when the record is refused, the contents go again. The name of
-	// the file without its ending becomes its name. The same id with the same contents again changes
-	// nothing, so it is safe to repeat after a failure; with other contents it fails with
-	// kernel.ErrExists. The upload is refused with ProblemEmpty, ProblemTooLarge, ProblemUnnamed,
-	// ProblemType or ProblemNoRoom.
+	// is ever without its contents; when the record is refused, the contents stay until the next
+	// kernel.TidyFiles. The name of the file without its ending becomes its name. The same id with the
+	// same contents again changes nothing, so it is safe to repeat after a failure; with other contents
+	// it fails with kernel.ErrExists. The upload is refused with ProblemEmpty, ProblemTooLarge,
+	// ProblemUnnamed, ProblemType, ProblemNoRoom or ProblemNoRoomFor.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// Restore puts contents back under a file whose contents are missing or damaged. Name, day and
 	// uses stay. It is refused as Add is, and with ProblemNotBroken when the contents are fine. When
-	// size or type differ from what was kept before, it still works and NoticeDiffers says so.
+	// they are known to be others than before, it still works and NoticeDiffers says so. There is no
+	// undo, because there is nothing to go back to. When they are the same as before, the receipt has
+	// no changes, and a page has to read the file again by itself.
 	Restore(ctx context.Context, fileID string, upload Upload) (kernel.Receipt, error)
 	// Rename changes the name a person sees. The name of the file for downloading stays. Spaces at
 	// both ends are cut off; an empty name is refused with ProblemName. It fails with
@@ -92,8 +97,9 @@ const (
 	ShowTransactions Show = "transaction"
 	ShowAccounts     Show = "account"
 	ShowGoals        Show = "goal"
-	ShowPages        Show = "page"
-	ShowImports      Show = "import"
+	// ShowPages is for the household's own pages and for tiles.
+	ShowPages   Show = "page"
+	ShowImports Show = "import"
 	// ShowUnused is the files that nothing uses, not even a record the member may not see.
 	ShowUnused Show = "nothing"
 	// ShowBroken is the files whose contents are missing or damaged.
@@ -241,14 +247,16 @@ const (
 	ForAccount     UseKind = "account"
 	ForGoal        UseKind = "goal"
 	ForPage        UseKind = "page"
-	ForImport      UseKind = "import"
+	// ForTile is a picture or a table made in Studio that stands on Home or on no page.
+	ForTile   UseKind = "tile"
+	ForImport UseKind = "import"
 )
 
 // Use is one record that uses a file.
 type Use struct {
 	Target
 	// Name is the payee of a transaction, or its description without one; the name of an account,
-	// goal or page; and empty for an import. Slug is the address of a page, and empty otherwise.
+	// goal or page; the title of a tile; and empty for an import. Slug is the address of a page, and empty otherwise.
 	Name, Slug string
 	// Account is the name of the transaction's account, and empty otherwise.
 	Account string
@@ -269,7 +277,7 @@ type File struct {
 	Row
 	Stamp kernel.Stamp
 	// Uses are the records that use it and that the member may see: transactions, accounts, goals,
-	// pages, imports, and among the same kind the latest day first, then by name.
+	// pages, tiles, imports, and among the same kind the latest day first, then by name.
 	Uses []Use
 	// HiddenUses is how many more there are that the member may not see. Such a file cannot be
 	// deleted.
@@ -329,9 +337,6 @@ type Upload struct {
 type Draft struct {
 	// FileID comes from kernel.NewID when the person picks the file.
 	FileID string
-	// ImportID is set when the file is the statement of that import, which then uses it. It is empty
-	// otherwise.
-	ImportID string
 	Upload
 }
 
@@ -344,6 +349,8 @@ type Space struct {
 	Percent int
 	// Nearly means that Used is at least 90 percent of Allowed.
 	Nearly bool
+	// MayVanish means that the browser did not promise to keep the files when the device gets full.
+	MayVanish bool
 	// Kinds are the kinds that have files, in the order of the constants. Their bytes add up to
 	// Opening.Bytes and their files to Opening.Files.
 	Kinds []KindSpace
@@ -365,8 +372,10 @@ const (
 	// ProblemType means a type that could run as a page, such as HTML or SVG, or contents that are
 	// not what the type says.
 	ProblemType = "artifacts.problem.type"
-	// ProblemNoRoom means that the device is full. What was there stays.
-	ProblemNoRoom = "artifacts.problem.noRoom"
+	// ProblemNoRoom means that the device is full. What was there stays. ProblemNoRoomFor has as its
+	// argument how many megabytes more are needed, rounded up.
+	ProblemNoRoom    = "artifacts.problem.noRoom"
+	ProblemNoRoomFor = "artifacts.problem.noRoomFor"
 
 	ProblemName      = "artifacts.problem.name"
 	ProblemTarget    = "artifacts.problem.target"
@@ -374,11 +383,15 @@ const (
 	ProblemDamaged   = "artifacts.problem.damaged"
 	ProblemNotBroken = "artifacts.problem.notBroken"
 	// ProblemInUse has the name of the first file that is used and the name of its first use as
-	// arguments. ProblemInUseHidden has only the name of the file: the member may see none of the
-	// records that use it.
-	ProblemInUse       = "artifacts.problem.inUse"
-	ProblemInUseHidden = "artifacts.problem.inUseHidden"
+	// arguments. The other two have only the name of the file: the use has no name, such as an import,
+	// or the member may see none of the records that use the file.
+	ProblemInUse        = "artifacts.problem.inUse"
+	ProblemInUseUnnamed = "artifacts.problem.inUseUnnamed"
+	ProblemInUseHidden  = "artifacts.problem.inUseHidden"
 
 	// NoticeDiffers says that the contents put back are not the ones from before.
 	NoticeDiffers = "artifacts.notice.differs"
+
+	// FinalRestore says why Restore has no undo.
+	FinalRestore = "artifacts.final.restore"
 )

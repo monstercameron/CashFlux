@@ -97,6 +97,9 @@ func TestRemoveDocumentKeepsAFileThatIsStillUsed(t *testing.T) {
 		"a transaction": func(f *kerneltest.Fixture) {
 			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "r", AccountID: "checking", Amount: usd(-1_00), Attachments: []domain.AttachmentRef{{ArtifactID: "title"}}})
 		},
+		"an import": func(f *kerneltest.Fixture) {
+			f.Store.Write(t, "appkv", "cashflux:import:may", `{"id":"may","fileId":"title"}`)
+		},
 		"a page": func(f *kerneltest.Fixture) {
 			kerneltest.Seed(t, f, kernel.CustomPages, domain.CustomPage{ID: "p", Widgets: []domain.PageWidget{{ID: "w", Binding: domain.WidgetBinding{ArtifactID: "title"}}}})
 		},

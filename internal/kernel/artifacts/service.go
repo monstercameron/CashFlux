@@ -2,7 +2,154 @@
 
 package artifacts
 
-import "github.com/monstercameron/CashFlux/internal/kernel"
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
 
-// New returns the artifacts area on k, or nil while its logic has not been moved here.
-func New(*kernel.Kernel) API { return nil }
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
+)
+
+type service struct {
+	k *kernel.Kernel
+
+	mu sync.Mutex
+	// read is what reading the contents of a file showed, until they are written again.
+	read map[string]reading
+}
+
+// New returns the artifacts area on k. Contents are kept in the kernel's Files.
+func New(k *kernel.Kernel) API { return &service{k: k, read: map[string]reading{}} }
+
+// book is the records the area works with, as the member may see them.
+type book struct {
+	now      time.Time
+	today    time.Time
+	memberID string
+	canEdit  bool
+	uses     map[string][]fileuse.Use
+}
+
+func (s *service) book(r kernel.Reader) (*book, error) {
+	now := s.k.Now()
+	uses, err := fileuse.Of(r, now)
+	return &book{now: now, today: s.k.Today(), memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses}, err
+}
+
+// seen returns the uses of a file that the member may see, and how many others there are.
+func (b *book) seen(fileID string) (shown []fileuse.Use, hidden int) {
+	for _, use := range b.uses[fileID] {
+		if use.SeenBy(b.memberID) {
+			shown = append(shown, use)
+		} else {
+			hidden++
+		}
+	}
+	return shown, hidden
+}
+
+// sees reports whether the file exists for the member.
+func (b *book) sees(fileID string) bool {
+	shown, hidden := b.seen(fileID)
+	return len(shown) > 0 || hidden == 0
+}
+
+// require returns a file that the member may see.
+func (b *book) require(r kernel.Reader, fileID string) (domain.Artifact, error) {
+	file, err := kernel.Require(r, kernel.Artifacts, fileID)
+	if err == nil && !b.sees(fileID) {
+		err = fmt.Errorf("%w: file %q", kernel.ErrNotFound, fileID)
+	}
+	return file, err
+}
+
+// change runs a command on one file that the member may see.
+func (s *service) change(ctx context.Context, name, fileID string, plan func(tx *kernel.Tx, b *book, file domain.Artifact) error) (kernel.Receipt, error) {
+	return s.k.Do(ctx, kernel.Command{Name: "artifacts." + name, Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		b, err := s.book(tx)
+		if err != nil {
+			return err
+		}
+		file, err := b.require(tx, fileID)
+		if err != nil {
+			return err
+		}
+		return plan(tx, b, file)
+	}})
+}
+
+// refuse returns the error for one problem with what was asked.
+func refuse(field, code string, args ...any) error {
+	var problems kernel.Problems
+	problems.Add(field, code, args...)
+	return problems.Err()
+}
+
+// known is one file with everything that the records say about it.
+type known struct {
+	domain.Artifact
+	stamp  kernel.Stamp
+	uses   []fileuse.Use
+	hidden int
+}
+
+// one reads a file that the member may see.
+func (s *service) one(ctx context.Context, fileID string) (*book, known, error) {
+	type found struct {
+		*book
+		known
+	}
+	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (found, error) {
+		b, err := s.book(r)
+		if err != nil {
+			return found{}, err
+		}
+		file, err := b.require(r, fileID)
+		if err != nil {
+			return found{}, err
+		}
+		stamp, err := kernel.StampOf(r, kernel.Artifacts, fileID)
+		shown, hidden := b.seen(fileID)
+		return found{b, known{Artifact: file, stamp: stamp, uses: shown, hidden: hidden}}, err
+	})
+	return out.book, out.known, err
+}
+
+// use turns a use into what a page shows.
+func (b *book) use(u fileuse.Use) Use {
+	return Use{
+		Target: Target{Kind: UseKind(u.Kind), RecordID: u.RecordID}, Name: u.Name, Slug: u.Slug, Account: u.Account, Amount: u.Amount,
+		Day: u.Day, Until: u.Until, CanDetach: b.canEdit && (u.Kind == fileuse.Transaction || u.Kind == fileuse.Account),
+	}
+}
+
+// soon is how many days ahead a paper that runs out counts as Soon.
+const soon = 30
+
+// until returns the day the paper runs out: the next one of its uses, or else the last that is over.
+func (b *book) until(uses []fileuse.Use) time.Time {
+	var next, over time.Time
+	for _, use := range uses {
+		switch {
+		case use.Until.IsZero():
+		case use.Until.Before(b.today):
+			if use.Until.After(over) {
+				over = use.Until
+			}
+		case next.IsZero() || use.Until.Before(next):
+			next = use.Until
+		}
+	}
+	if next.IsZero() {
+		return over
+	}
+	return next
+}
+
+func has(uses []fileuse.Use, kinds ...fileuse.Kind) bool {
+	return slices.ContainsFunc(uses, func(u fileuse.Use) bool { return slices.Contains(kinds, u.Kind) })
+}

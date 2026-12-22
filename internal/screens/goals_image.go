@@ -104,8 +104,7 @@ func attachGoalImage(goalID string, onErr func(string)) {
 }
 
 // removeGoalImage clears a goal's vision-image reference and persists. The
-// underlying artifact is left to the blob GC (internal/artifactref no longer
-// counts it once unreferenced), matching how detaching a receipt behaves.
+// file stays in Files, as when a receipt is detached.
 func removeGoalImage(goalID string) {
 	app := appstate.Default
 	if app == nil {

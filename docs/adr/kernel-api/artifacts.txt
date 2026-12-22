@@ -4,10 +4,12 @@ const AlertDamaged
 const AlertFull
 const AlertMissing
 const Damaged
+const FinalRestore
 const ForAccount
 const ForGoal
 const ForImport
 const ForPage
+const ForTile
 const ForTransaction
 const Here
 const MaxBytes
@@ -20,9 +22,11 @@ const ProblemDamaged
 const ProblemEmpty
 const ProblemInUse
 const ProblemInUseHidden
+const ProblemInUseUnnamed
 const ProblemMissing
 const ProblemName
 const ProblemNoRoom
+const ProblemNoRoomFor
 const ProblemNotBroken
 const ProblemTarget
 const ProblemTooLarge
@@ -42,7 +46,7 @@ const SortNewest
 const SortSize
 const Unknown
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the files of a view and what there is to say about all of them.
@@ -56,15 +60,17 @@ Contents(ctx context.Context, fileID string) (Contents, error)
 Targets(ctx context.Context, fileID string) (Targets, error)
 
 // Add keeps a new file. The contents are written first and the record second, so that no record
-// is ever without its contents; when the record is refused, the contents go again. The name of
-// the file without its ending becomes its name. The same id with the same contents again changes
-// nothing, so it is safe to repeat after a failure; with other contents it fails with
-// kernel.ErrExists. The upload is refused with ProblemEmpty, ProblemTooLarge, ProblemUnnamed,
-// ProblemType or ProblemNoRoom.
+// is ever without its contents; when the record is refused, the contents stay until the next
+// kernel.TidyFiles. The name of the file without its ending becomes its name. The same id with the
+// same contents again changes nothing, so it is safe to repeat after a failure; with other contents
+// it fails with kernel.ErrExists. The upload is refused with ProblemEmpty, ProblemTooLarge,
+// ProblemUnnamed, ProblemType, ProblemNoRoom or ProblemNoRoomFor.
 Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 // Restore puts contents back under a file whose contents are missing or damaged. Name, day and
 // uses stay. It is refused as Add is, and with ProblemNotBroken when the contents are fine. When
-// size or type differ from what was kept before, it still works and NoticeDiffers says so.
+// they are known to be others than before, it still works and NoticeDiffers says so. There is no
+// undo, because there is nothing to go back to. When they are the same as before, the receipt has
+// no changes, and a page has to read the file again by itself.
 Restore(ctx context.Context, fileID string, upload Upload) (kernel.Receipt, error)
 // Rename changes the name a person sees. The name of the file for downloading stays. Spaces at
 // both ends are cut off; an empty name is refused with ProblemName. It fails with
@@ -105,16 +111,13 @@ Data[]byte
 type Draft struct {
 // FileID comes from kernel.NewID when the person picks the file.
 FileIDstring
-// ImportID is set when the file is the statement of that import, which then uses it. It is empty
-// otherwise.
-ImportIDstring
 Upload
 }
 type File struct {
 Row
 Stampkernel.Stamp
 // Uses are the records that use it and that the member may see: transactions, accounts, goals,
-// pages, imports, and among the same kind the latest day first, then by name.
+// pages, tiles, imports, and among the same kind the latest day first, then by name.
 Uses[]Use
 // HiddenUses is how many more there are that the member may not see. Such a file cannot be
 // deleted.
@@ -200,6 +203,8 @@ Used, Allowedint64
 Percentint
 // Nearly means that Used is at least 90 percent of Allowed.
 Nearlybool
+// MayVanish means that the browser did not promise to keep the files when the device gets full.
+MayVanishbool
 // Kinds are the kinds that have files, in the order of the constants. Their bytes add up to
 // Opening.Bytes and their files to Opening.Files.
 Kinds[]KindSpace
@@ -231,7 +236,7 @@ Data[]byte
 type Use struct {
 Target
 // Name is the payee of a transaction, or its description without one; the name of an account,
-// goal or page; and empty for an import. Slug is the address of a page, and empty otherwise.
+// goal or page; the title of a tile; and empty for an import. Slug is the address of a page, and empty otherwise.
 Name, Slugstring
 // Account is the name of the transaction's account, and empty otherwise.
 Accountstring

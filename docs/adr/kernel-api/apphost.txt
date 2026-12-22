@@ -64,4 +64,9 @@ Devicehousehold.Device
 Serveradmin.Server
 // Observers are told about each commit after the App itself.
 Observers[]kernel.Observer
+// Files keeps the contents of files. Without it none can be added or opened.
+Fileskernel.Files
+// Save writes the dataset to the disk and returns when it is there. Without it a commit counts as
+// saved.
+Savefunc(ctx context.Context) error
 }

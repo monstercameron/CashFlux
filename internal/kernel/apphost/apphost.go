@@ -117,6 +117,11 @@ type Options struct {
 	Server admin.Server
 	// Observers are told about each commit after the App itself.
 	Observers []kernel.Observer
+	// Files keeps the contents of files. Without it none can be added or opened.
+	Files kernel.Files
+	// Save writes the dataset to the disk and returns when it is there. Without it a commit counts as
+	// saved.
+	Save func(ctx context.Context) error
 }
 
 // New returns a Host over app.
@@ -131,6 +136,8 @@ func New(app *appstate.App, options Options) (*Host, error) {
 	observers := append([]kernel.Observer{follower{app}}, options.Observers...)
 	k, err := kernel.New(kernel.Config{
 		Storage:    storage{app.Store()},
+		Files:      options.Files,
+		Save:       options.Save,
 		Clock:      clock{app},
 		Identity:   identity{app: app, device: device},
 		Log:        app.Log(),

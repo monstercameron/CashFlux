@@ -27,6 +27,8 @@ func TestProblem(t *testing.T) {
 		{kernel.ErrNotFound, "kernel.notFound"},
 		{kernel.ErrForbidden, "kernel.forbidden"},
 		{kernel.ErrBusy, "kernel.busy"},
+		{kernel.ErrNoFiles, "kernel.noFiles"},
+		{fmt.Errorf("%w: %w", kernel.ErrNotSaved, invalid), "kernel.notSaved"},
 		{&kernel.InvalidError{}, "kernel.failed"},
 		{errors.New("disk"), "kernel.failed"},
 	} {

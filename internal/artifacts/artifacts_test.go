@@ -3,6 +3,7 @@
 package artifacts
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -27,6 +28,52 @@ func TestParseCSV(t *testing.T) {
 	if _, _, err := ParseCSV(nil); err == nil {
 		t.Error("empty csv should error")
 	}
+}
+
+// TestParseCSVKeepsEverything fails when a table loses something of its file (#606).
+func TestParseCSVKeepsEverything(t *testing.T) {
+	for name, c := range map[string]struct {
+		file    string
+		columns []string
+		rows    [][]string
+	}{
+		"more cells than headings": {"Month,Revenue\nJan,1012,658\n", []string{"Month", "Revenue", ""}, [][]string{{"Jan", "1012", "658"}}},
+		"spaces around cells":      {"a,b\n x , y\n", []string{"a", "b"}, [][]string{{" x ", " y"}}},
+		"semicolons":               {"Monat;Umsatz\r\nJan;1012,65\r\nFeb;3,5\r\n", []string{"Monat", "Umsatz"}, [][]string{{"Jan", "1012,65"}, {"Feb", "3,5"}}},
+		"tabs":                     {"a\tb\n1, 2\t3\n", []string{"a", "b"}, [][]string{{"1, 2", "3"}}},
+		"a byte order mark":        {"\ufeffMonth,Revenue\nJan,1\n", []string{"Month", "Revenue"}, [][]string{{"Jan", "1"}}},
+		"UTF-16":                   {"\xff\xfea\x00,\x00b\x00", []string{"a", "b"}, nil},
+		"one column":               {"Name\nAnn\n", []string{"Name"}, [][]string{{"Ann"}}},
+		"a quote in the middle":    {"a,b\n5\" pipe,2\n", []string{"a", "b"}, [][]string{{"5\" pipe", "2"}}},
+	} {
+		columns, rows, err := ParseCSV([]byte(c.file))
+		if err != nil || !reflect.DeepEqual(columns, c.columns) || len(rows) != len(c.rows) || len(rows) > 0 && !reflect.DeepEqual(rows, c.rows) {
+			t.Errorf("%s: got %q %q %v, want %q %q", name, columns, rows, err, c.columns, c.rows)
+		}
+	}
+	for _, file := range []string{"", " \n\n", "a\x00b,c"} {
+		if _, _, err := ParseCSV([]byte(file)); !errors.Is(err, ErrNotTable) {
+			t.Errorf("%q: got %v", file, err)
+		}
+	}
+}
+
+// FuzzParseCSV checks that nothing breaks the reader and that every row has a cell for each heading.
+func FuzzParseCSV(f *testing.F) {
+	for _, seed := range []string{"a,b\n1,2,3\n", "a;b\n\"x\ny\";2", "\ufeffx|y\n1|2", "\"", "a\r\n\r\nb"} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		columns, rows, err := ParseCSV(data)
+		if err != nil {
+			return
+		}
+		for _, row := range rows {
+			if len(row) != len(columns) {
+				t.Fatalf("a row has %d cells and there are %d headings", len(row), len(columns))
+			}
+		}
+	})
 }
 
 func TestDataURL(t *testing.T) {

@@ -120,9 +120,9 @@ type Account struct {
 	InstitutionID string `json:"institutionId,omitempty"`
 	// DocRefs are the documents attached to this account (AC8): statements, contracts,
 	// titles, payoff letters — each a reference to a stored domain.Artifact plus dated
-	// filing metadata and an optional renewal/expiry date (AC17). The blob GC retains
-	// any artifact referenced here (see internal/artifactref). Additive; empty for
-	// existing rows.
+	// filing metadata and an optional renewal/expiry date (AC17). A file named here
+	// counts as used (see internal/kernelread/fileuse). Additive; empty for existing
+	// rows.
 	DocRefs []AccountDocRef `json:"docRefs,omitempty"`
 	// BeneficiaryNote is a free-text beneficiary / transfer-on-death (TOD) note for
 	// this account (AC16) — e.g. "TOD to Jane Doe (spouse)", "beneficiary form on file
@@ -1416,8 +1416,8 @@ type Goal struct {
 	// GoalImageArtifactID references a domain.Artifact (an image) shown as a small
 	// "vision" banner on the goal card (GL6) — the picture of what you're saving for.
 	// It reuses the artifacts/blobstore join exactly like transaction receipts: the
-	// goal holds only the artifact ID, and the blob GC (internal/artifactref) counts
-	// it as a live reference so the image is never swept. Empty = no image. Optional/
+	// goal holds only the artifact ID, and internal/kernelread/fileuse counts it as a use,
+	// so the image is never deleted. Empty = no image. Optional/
 	// additive; JSON round-trips; no store migration needed.
 	GoalImageArtifactID string `json:"goalImageArtifactId,omitempty"`
 	// PausedUntil pauses the goal until this date (GL7). While paused, contributions
@@ -1738,6 +1738,10 @@ type Artifact struct {
 	Rows      [][]string `json:"rows,omitempty"`
 	Size      int        `json:"size,omitempty"`
 	CreatedAt time.Time  `json:"createdAt,omitempty"`
+	// File is the name the file had when it was added, for downloading it, and Digest the SHA-256 of its
+	// contents. Files of older versions have neither.
+	File   string `json:"file,omitempty"`
+	Digest string `json:"digest,omitempty"`
 }
 
 // BlobRef points to a backend content-addressed blob that carries artifact bytes

@@ -28,7 +28,7 @@ func upload(file design.PickedFile) artifacts.Upload {
 // others wait at the top with the same button.
 func (f *files) addForm(ctx context.Context, close func()) h.Node {
 	return h.Div(ds.ColStack,
-		h.P(ds.Prose, h.T(i18n.T(ctx, "web.artifacts.new.text", i18n.Str("limit", design.Bytes(ctx, artifacts.MaxBytes))))),
+		h.P(ds.Prose, h.T(i18n.T(ctx, "web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes>>20)))),
 		design.PickFiles(ctx, design.PickFilesOpts{
 			Label: kit.Msg("web.artifacts.new.drop"), Multiple: true,
 			Add: func(ctx context.Context, id string, file design.PickedFile) (kernel.Receipt, error) {
@@ -53,6 +53,10 @@ func (f *files) restoreForm(ctx context.Context, close func()) h.Node {
 			Add: func(ctx context.Context, _ string, file design.PickedFile) (kernel.Receipt, error) {
 				receipt, err := f.area.Restore(ctx, fileID, upload(file))
 				if err == nil {
+					// When the contents are the same as before, no record changes and nothing else says that
+					// the file is back.
+					f.page.Reload()
+					f.open.Reload()
 					close()
 				}
 				return receipt, err

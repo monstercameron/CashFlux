@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/artifactref"
 	"github.com/monstercameron/CashFlux/internal/docexpiry"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/txntemplate"
@@ -243,12 +243,12 @@ func removeFiles(tx *kernel.Tx, refs []domain.AccountDocRef) error {
 	if len(refs) == 0 {
 		return nil
 	}
-	inUse, err := filesInUse(tx)
+	uses, err := fileuse.Of(tx, tx.Now())
 	if err != nil {
 		return err
 	}
 	for _, ref := range refs {
-		if inUse[ref.ArtifactID] {
+		if len(uses[ref.ArtifactID]) > 0 {
 			continue
 		}
 		if _, err := kernel.Delete(tx, kernel.Artifacts, ref.ArtifactID); err != nil {
@@ -256,27 +256,6 @@ func removeFiles(tx *kernel.Tx, refs []domain.AccountDocRef) error {
 		}
 	}
 	return nil
-}
-
-// filesInUse returns the ids of the files any record refers to.
-func filesInUse(r kernel.Reader) (map[string]bool, error) {
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return nil, err
-	}
-	pages, err := kernel.List(r, kernel.CustomPages)
-	if err != nil {
-		return nil, err
-	}
-	goals, err := kernel.List(r, kernel.Goals)
-	if err != nil {
-		return nil, err
-	}
-	accounts, err := kernel.List(r, kernel.Accounts)
-	if err != nil {
-		return nil, err
-	}
-	return artifactref.Referenced(transactions, pages, goals, accounts), nil
 }
 
 // outcome says what becomes of a record.

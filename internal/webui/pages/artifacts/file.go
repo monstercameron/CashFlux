@@ -193,8 +193,11 @@ func (f *files) use(ctx context.Context, fileID string, use artifacts.Use, page 
 
 // recordHref leads to the record that uses a file, on its own page.
 func recordHref(use artifacts.Use) string {
-	if use.Kind == artifacts.ForPage {
+	switch use.Kind {
+	case artifacts.ForPage:
 		return "/p/" + url.PathEscape(use.Slug)
+	case artifacts.ForTile:
+		return "/studio" + openHref(use.RecordID)
 	}
 	page := map[artifacts.UseKind]string{
 		artifacts.ForTransaction: "/transactions", artifacts.ForAccount: "/accounts", artifacts.ForGoal: "/goals", artifacts.ForImport: "/documents",

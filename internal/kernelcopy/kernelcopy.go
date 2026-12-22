@@ -15,6 +15,10 @@ import (
 
 // Problem returns the wording for err. translate looks up a copy key.
 func Problem(err error, translate func(key string, args ...any) string) string {
+	// The reason in it says that nothing was changed, which is not so here.
+	if errors.Is(err, kernel.ErrNotSaved) {
+		return translate("kernel.notSaved")
+	}
 	var invalid *kernel.InvalidError
 	if errors.As(err, &invalid) && len(invalid.Problems) > 0 {
 		return translate(invalid.Problems[0].Code, copyArgs(invalid.Problems[0].Args)...)
@@ -27,6 +31,7 @@ func Problem(err error, translate func(key string, args ...any) string) string {
 		{kernel.ErrNotFound, "kernel.notFound"},
 		{kernel.ErrForbidden, "kernel.forbidden"},
 		{kernel.ErrBusy, "kernel.busy"},
+		{kernel.ErrNoFiles, "kernel.noFiles"},
 	} {
 		if errors.Is(err, known.err) {
 			return translate(known.key)

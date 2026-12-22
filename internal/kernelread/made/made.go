@@ -59,6 +59,9 @@ type Page struct {
 	other []domain.PageWidget
 }
 
+// Others returns the widgets of the page that no tile can say. They stay stored and are not shown.
+func (p Page) Others() []domain.PageWidget { return slices.Clone(p.other) }
+
 // Household is everything of that kind that a household has made.
 type Household struct {
 	// Tiles are in the order of their titles.

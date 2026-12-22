@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/i18n"
@@ -39,7 +40,10 @@ func run() error {
 		return err
 	}
 	commits := design.NewCommits()
-	host, err := apphost.New(state, apphost.Options{Observers: []kernel.Observer{commits}})
+	host, err := apphost.New(state, apphost.Options{
+		Observers: []kernel.Observer{commits},
+		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
+	})
 	if err != nil {
 		return err
 	}

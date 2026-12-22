@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-package artifacts
+//go:build !js || !wasm
+
+package artifacts_test
 
 import (
 	"bytes"
@@ -20,12 +22,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Example answers with made-up records, so that the page can be built and looked at before the
-// kernel has the area. Only the preview shows it, and it goes away with the first real answer.
-func Example() artifacts.API { return &example{files: exampleFiles()} }
+// examples is a small household with files of every kind and in every state, so that a test of the page
+// says only what it is about.
+func examples() artifacts.API { return &example{files: exampleFiles()} }
 
-// example is a small household that forgets everything when the page is loaded again. It checks
-// little: the sentences in the contract are for the kernel to keep.
+// example checks little: the sentences in the contract are for the kernel to keep.
 type example struct {
 	mu      sync.Mutex
 	files   []artifacts.File

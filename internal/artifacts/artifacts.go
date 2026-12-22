@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Package artifacts is the pure logic for user-stored assets (uploaded images and
-// imported CSV/JSON datasets): the kinds, parsing a CSV into columns + rows,
+// imported CSV/JSON datasets): the kinds, reading a table into columns + rows,
 // building a data URL for an image, byte-size accounting, and validation. It has
 // no platform dependencies, so it unit-tests on native Go; the wasm UI handles
 // the file picker and persistence.
@@ -34,32 +34,9 @@ func IsBinaryKind(kind string) bool {
 	return kind == KindImage || kind == KindPDF || kind == KindDocument
 }
 
-// ParseCSV reads CSV bytes into a header row and the remaining data rows. Rows are
-// padded/truncated to the header width so the table is rectangular. An empty input
-// is an error (nothing to import); a header-only file yields no rows.
-func ParseCSV(data []byte) (columns []string, rows [][]string, err error) {
-	r := csv.NewReader(bytes.NewReader(data))
-	r.FieldsPerRecord = -1 // tolerate ragged rows; we normalize below
-	records, err := r.ReadAll()
-	if err != nil {
-		return nil, nil, fmt.Errorf("artifacts: parse csv: %w", err)
-	}
-	if len(records) == 0 {
-		return nil, nil, fmt.Errorf("artifacts: empty csv")
-	}
-	columns = records[0]
-	width := len(columns)
-	for _, rec := range records[1:] {
-		row := make([]string, width)
-		for i := 0; i < width; i++ {
-			if i < len(rec) {
-				row[i] = strings.TrimSpace(rec[i])
-			}
-		}
-		rows = append(rows, row)
-	}
-	return columns, rows, nil
-}
+// KeepsFile reports whether the contents of a file are kept outside its record: those of a picture, a PDF
+// or a paper always, those of a table when it was added by a version that keeps the original.
+func KeepsFile(a domain.Artifact) bool { return IsBinaryKind(a.Kind) || a.Digest != "" }
 
 // DataURL builds a `data:` URL for raw bytes with the given MIME type, suitable
 // for an <img src>. An empty MIME defaults to application/octet-stream.
@@ -135,10 +112,7 @@ func Validate(a domain.Artifact) []string {
 	return errs
 }
 
-// CSVBytes serializes a parsed CSV artifact (header + rows) back into CSV file
-// bytes — the inverse of ParseCSV, for downloading a stored dataset. The
-// round-trip is lossless for rectangular data (ParseCSV pads/truncates rows to
-// the header width on the way in).
+// CSVBytes writes a table whose original file was not kept.
 func CSVBytes(columns []string, rows [][]string) []byte {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
