@@ -3,8 +3,9 @@
 // Takes pictures of pages for scripts/port-look.sh and "go run ./tools/webpreview -shots", and looks for
 // what is wrong on them. Needs the packages of e2e.
 //
-//   node tools/webpreview/shots.mjs <url> <dir> [--twice] <address>...
+//   node tools/webpreview/shots.mjs <url> <dir> [--twice] [--looks 360-light,1280-dark] <address>...
 //
+// Without --looks it takes all six: 360, 768 and 1280 pixels wide, light and dark.
 // With --twice it takes every picture two times and says when they are not the same: then something
 // on the page still moves, or the camera moves it.
 import { createRequire } from "node:module";
@@ -15,16 +16,21 @@ const require = createRequire(resolve(process.env.CASHFLUX_E2E ?? "e2e", "packag
 const { chromium } = require("playwright");
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 
-const twice = process.argv.includes("--twice");
-const [url, dir, ...paths] = process.argv.slice(2).filter((word) => word !== "--twice");
+const words = process.argv.slice(2);
+const twice = words.includes("--twice");
+if (twice) words.splice(words.indexOf("--twice"), 1);
+const only = words.includes("--looks") ? words.splice(words.indexOf("--looks"), 2)[1].split(",") : null;
+const [url, dir, ...paths] = words;
 mkdirSync(dir, { recursive: true });
-const looks = [360, 768, 1280].flatMap((width) => ["light", "dark"].map((colorScheme) => ({ width, colorScheme, viewport: { width, height: width < 600 ? 740 : 900 } })));
+const looks = [360, 768, 1280].flatMap((width) => ["light", "dark"].map((colorScheme) => ({ width, colorScheme, viewport: { width, height: width < 600 ? 740 : 900 } })))
+  .filter(({ width, colorScheme }) => !only || only.includes(`${width}-${colorScheme}`));
 const browser = await chromium.launch();
 // Compiling the app takes most of the time. So every address is loaded once and then changes its
 // size and colours, and all of them share one context, which keeps the compiled program. Motion is
 // on, because something can stay invisible when its entrance goes wrong; the pictures wait for its end.
 const context = await browser.newContext({ viewport: looks[0].viewport, colorScheme: looks[0].colorScheme, reducedMotion: "no-preference" });
 let failures = 0;
+const amount = (n) => `${n || "no"} problem${n === 1 ? "" : "s"}`;
 const fail = (where, what) => { failures++; console.log(`${where}: ${what}`); return false; };
 
 // rest waits until nothing moves: no animation runs, the fonts are there, and every box, those of
@@ -78,7 +84,7 @@ const unseen = (page) => page.evaluate(() => {
 
 for (const path of paths) {
   const address = path.replace(/^\//, "").replace(/[^a-z0-9]+/gi, "-") || "home";
-  const page = await context.newPage();
+  const page = await context.newPage(), before = failures;
   let name = `${address}-${looks[0].width}-${looks[0].colorScheme}`;
   page.on("console", (m) => { if (m.type() === "error") fail(name, m.text()); });
   page.on("pageerror", (e) => fail(name, e.message));
@@ -88,7 +94,7 @@ for (const path of paths) {
   await page.setViewportSize(looks[0].viewport);
   // On a busy computer the app takes long to start. An address that never comes costs only itself.
   const there = await page.goto(url + path, { timeout: 120000 }).then(() => true, (e) => fail(name, `the page did not open: ${e.message.split("\n")[0]}`));
-  if (!there) { await page.close(); continue; }
+  if (!there) { await page.close(); console.log(`${path}: ${amount(failures - before)}`); continue; }
   await page.waitForSelector("h1", { timeout: 120000 }).catch(() => fail(name, "no heading appeared"));
   await page.evaluate(axe);
   for (const { width, colorScheme, viewport } of looks) {
@@ -109,7 +115,7 @@ for (const path of paths) {
     if (twice && !picture.equals(await page.screenshot())) fail(name, "two pictures in a row are not the same");
   }
   await page.close();
+  console.log(`${path}: ${amount(failures - before)}`);
 }
 await browser.close();
-console.log(failures ? `${failures} problems` : "no problems");
 process.exit(failures ? 1 : 0);

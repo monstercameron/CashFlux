@@ -5,18 +5,25 @@ name: Port look
 # such commits and pushes them to port/look. They never land. All share one branch because a cache of
 # Actions belongs to one.
 #
-# Two artifacts come out of it:
+# After every train that lands, the same runs on the port branch itself, for every page of the app. That run
+# is never red: its summary lists the pages with what is wrong on them. scripts/port-look.sh --pages prints
+# the newest list.
+#
+# Three artifacts come out of it:
 #   app    app.wasm, wasm_exec.js, index.html and fonts/, ready to serve; index.html is the answer to
 #          every address without a file
 #   look   the pictures, output.txt with what every check said, build.txt, look.json
+#   pages  pages.md, the list of every page, if that was asked for
 on:
   push:
-    branches: ["port/look"]
+    branches: ["port/look", "port/gowebframewerks"]
+    paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
 
-# The message names the agent and nothing else, so a new run of an agent replaces its older one.
+# The message names the agent and nothing else, so a new run of an agent replaces its older one. Of the
+# runs on the port branch one goes at a time and the newest waits.
 concurrency:
-  group: port-look-${{ github.event.head_commit.message }}
-  cancel-in-progress: true
+  group: port-look-${{ github.ref == 'refs/heads/port/look' && github.event.head_commit.message || 'every page' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/port/look' }}
 
 permissions:
   contents: read
@@ -33,8 +40,9 @@ jobs:
         id: request
         run: |
           mkdir -p look app
+          [ "$GITHUB_REF" = refs/heads/port/look ] || echo '{"menu": true}' > look.json
           cp look.json look/
-          echo "app=$(jq -r .app look.json)" >> "$GITHUB_OUTPUT"
+          echo "app=$(jq -r '.app // "none"' look.json)" >> "$GITHUB_OUTPUT"
           echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
       # look.json carries a hash of what the app is built from. The same app is not built twice.
@@ -88,6 +96,7 @@ jobs:
           compression-level: 1
 
       - name: Look
+        continue-on-error: ${{ github.ref != 'refs/heads/port/look' }}
         run: node tools/webpreview/look.mjs app look look.json
 
       - uses: actions/upload-artifact@v4
@@ -97,8 +106,15 @@ jobs:
           path: look
           retention-days: 3
 
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('look/pages.md') != ''
+        with:
+          name: pages
+          path: look/pages.md
+          retention-days: 3
+
       - name: Keep the app
-        if: always() && steps.app.outputs.cache-hit != 'true' && hashFiles('app/app.wasm') != ''
+        if: always() && github.ref == 'refs/heads/port/look' && steps.app.outputs.cache-hit != 'true' && hashFiles('app/app.wasm') != ''
         uses: actions/cache/save@v6
         with:
           path: app
