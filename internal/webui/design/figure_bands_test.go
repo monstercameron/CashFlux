@@ -85,6 +85,32 @@ func TestStretchWithShiftAndTheArrowKeys(t *testing.T) {
 	}
 }
 
+// The ends of a stretch can stand anywhere, also in the name of the line. The dot of the day that was
+// pointed at goes out where it is.
+func TestStretchLeavesNothingInItsWay(t *testing.T) {
+	c := noDaysChosen()
+	s := showpiece(t, design.ShowpieceOpts{Picture: worth(c.stretch())})
+	names := func() int { return len(s.QueryAll("[data-line-name]")) }
+	dot := func() string { at, _ := s.QueryAll("[data-pointer]")[0].CSSVar("--to"); return at }
+	slider := s.Find("slider", "Rent takes most of it")
+	slider.KeyDown("ArrowLeft")
+	s.Flush()
+	if at := dot(); names() != 1 || !strings.HasPrefix(at, "66.667%") {
+		t.Fatalf("before, the line has %d names and the dot is at %s", names(), at)
+	}
+	c.from.Set(onDay(22, 0).Day)
+	c.to.Set(onDay(24, 0).Day)
+	slider.DispatchEventData("blur", testkit.EventData{})
+	s.Flush()
+	if at := dot(); names() != 0 || !strings.HasPrefix(at, "66.667%") {
+		t.Errorf("with a stretch, the line has %d names and the dot is at %s", names(), at)
+	}
+	s.Press("button", "Show all of it")
+	if names() != 1 {
+		t.Error("the name of the line does not come back")
+	}
+}
+
 func TestStretchOfADayThatHasGoneIsNotDrawn(t *testing.T) {
 	c := noDaysChosen()
 	c.from.Set(onDay(1, 0).Day)

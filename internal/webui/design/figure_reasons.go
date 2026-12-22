@@ -132,7 +132,8 @@ var (
 	// when the screen is turned, bent on its way.
 	reasonTrack = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 1 / -1; position: relative; width: 100%; height: 0.875rem; overflow: clip"),
-			css.Container(wideReasons, css.Decls("order: 2; height: 13rem")))
+			// The thin line reaches into the next column.
+			css.Container(wideReasons, css.Decls("order: 2; height: 13rem; overflow: visible clip")))
 	}}
 	reasonBar = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset: 0; transform-origin: 0 50%; translate: var(--low) 0; scale: var(--size) 1; background: var(--fw-chart-1)"),
@@ -167,11 +168,15 @@ func (o ReasonsOpts) reason(ctx context.Context, s *stage, item rx.Read[step]) h
 	share := func(name string, which int, sign float64) h.Item {
 		return css.BindProp(name, func(t *rx.Track) string { return percent(sign * at(t)[which]) })
 	}
+	link := h.Fragment()
+	if item.Peek().part.ID != toID {
+		link = h.Span(reasonLink.Sheet(), h.Data("link", ""))
+	}
 	items := []h.Item{reasonBox.Sheet(),
 		h.Span(reasonName.Sheet(), h.Text(func(t *rx.Track) string { return part(t).Name })), h.T(" "),
 		h.Span(reasonAmount.Sheet(), toneAttr(func(t *rx.Track) Tone { return part(t).Tone }), h.Text(func(t *rx.Track) string { return part(t).Value })),
 		h.Span(reasonTrack.Sheet(), h.Ref(track), h.Aria("hidden", "true"), share("--low", 0, 1), share("--up", 0, -1), share("--size", 1, 1), share("--level", 2, -1),
-			h.Span(reasonLink.Sheet()), h.Span(reasonBar.Sheet(), kind))}
+			link, h.Span(reasonBar.Sheet(), kind))}
 	id := item.Peek().part.ID
 	if s.choose == nil || id == fromID || id == toID {
 		return h.Div(items...)

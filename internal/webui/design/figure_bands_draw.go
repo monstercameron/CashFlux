@@ -36,6 +36,10 @@ var (
 			css.Container(slimPicture, css.AttrSel(`[data-last="false"]`, css.Decls("display: none"))),
 			css.Container("(min-width: 40rem)", append(berthRules("wide"), css.AttrSel(`[data-wide="none"]`, css.Decls("display: none")))...))...)
 	}}
+	// With large text on a phone it would lie over the amounts of the axis.
+	lineTagStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Container(slimList, css.Decls("display: none")))
+	}}
 	keyStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: var(--fw-space-2xs) var(--fw-space-md); margin: 0; padding: var(--fw-space-xs) 0 0; list-style: none; font-size: var(--fw-text-sm); color: var(--fw-fg-soft)"),
 			css.Container(slimPicture, css.AttrSel(`[data-other="false"]`, css.Decls("display: none"))))
@@ -108,7 +112,7 @@ func (b *bandsPicture) draw(ctx context.Context, s *stage) h.Node {
 		other,
 		svgSheet(h.Path(sumStyle.Sheet(), h.BindAttr("d", func(t *rx.Track) string { return path(line(t), false) })))))
 	return h.Div(
-		h.Div(plotStyle.Sheet(), h.Ref(plot), ink, paper(b.scaleOf), ruleAmounts(b.scaleOf, b.money, b.figure), b.names(), b.lineTag(ctx), b.flagged(ctx), s.veil(b.spot), s.pointer(b.spot), s.reader()),
+		h.Div(plotStyle.Sheet(), h.Ref(plot), ink, paper(b.scaleOf), ruleAmounts(b.scaleOf, b.money, b.figure), b.names(), b.lineTag(ctx, s), b.flagged(ctx), s.veil(b.spot), s.pointer(b.spot), s.reader()),
 		days(b.dayLabels), b.key(ctx), b.legend(picked))
 }
 
@@ -137,15 +141,15 @@ func (b *bandsPicture) names() h.Node {
 	})
 }
 
-// lineTag is the name of the line.
-func (b *bandsPicture) lineTag(ctx context.Context) h.Node {
+// lineTag is the name of the line. It makes way for a chosen stretch, whose ends would run through it.
+func (b *bandsPicture) lineTag(ctx context.Context, s *stage) h.Node {
 	if b.LineName.Zero() {
 		return h.Fragment()
 	}
-	return h.If(func(t *rx.Track) bool { _, _, found := b.named(t); return found }, func(ctx context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { _, _, found := b.named(t); return found && !s.stretched(t) }, func(ctx context.Context) h.Node {
 		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), appears(ctx, "line name"),
 			placed(func(t *rx.Track) float64 { x, _, _ := b.named(t); return x }, func(t *rx.Track) float64 { _, y, _ := b.named(t); return y }),
-			h.Div(markPoint.Sheet(), h.Span(flagText.Sheet(), css.BindProp("--back", rx.Const("-50%")), b.LineName.Node(ctx))))
+			h.Div(markPoint.Sheet(), h.Span(flagText.Sheet(), lineTagStyle.Sheet(), h.Data("line-name", ""), css.BindProp("--back", rx.Const("-50%")), b.LineName.Node(ctx))))
 	})
 }
 

@@ -81,6 +81,15 @@ func (s *stretching) ordered(t *rx.Track, e twoEnds) twoEnds {
 	return e
 }
 
+// stretched reports that a stretch is drawn.
+func (s *stage) stretched(t *rx.Track) bool {
+	if s.stretch == nil {
+		return false
+	}
+	_, there := s.stretch.now(t)
+	return there
+}
+
 // part says the stretch in one breath.
 func (s *stretching) part(t *rx.Track) (PicturePart, bool) {
 	e, there := s.now(t)

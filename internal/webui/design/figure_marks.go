@@ -299,16 +299,21 @@ func (l *linePicture) above(t *rx.Track) bool {
 
 // pointer is the hair and the dot at the day somebody points at.
 func (s *stage) pointer(spot spotter) h.Node {
+	// A chosen stretch has no place of its own. The dot fades where it was, and does not run into the
+	// corner on its way out.
+	var lastX, lastY float64
 	at := func(t *rx.Track) (x, y float64) {
 		part, _ := s.active(t)
-		x, y, _ = spot(t, part.ID)
-		return x, y
+		if x, y, found := spot(t, part.ID); found {
+			lastX, lastY = x, y
+		}
+		return lastX, lastY
 	}
 	on := h.BindAttr("data-on", func(t *rx.Track) string { _, pointed := s.active(t); return boolText(pointed) })
 	x := func(t *rx.Track) float64 { x, _ := at(t); return x }
 	return h.Fragment(
 		h.Div(layerQuick(), on, placed(x, rx.Const(0.0)), h.Div(hairStyle.Sheet())),
-		h.Div(layerQuick(), on, placed(x, func(t *rx.Track) float64 { _, y := at(t); return y }), h.Div(dotStyle.Sheet())))
+		h.Div(layerQuick(), on, h.Data("pointer", ""), placed(x, func(t *rx.Track) float64 { _, y := at(t); return y }), h.Div(dotStyle.Sheet())))
 }
 
 func layerQuick() h.Item {

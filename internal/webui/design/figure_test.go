@@ -146,6 +146,10 @@ func TestReasonsAddUpAndCanBeOpened(t *testing.T) {
 	if opened != "home" || len(s.QueryAll("li button")) != 2 {
 		t.Errorf("opened %q; %d buttons", opened, len(s.QueryAll("li button")))
 	}
+	// Each column but the last hands its level on to the next one.
+	if n := len(s.QueryAll("[data-link]")); n != 3 {
+		t.Errorf("%d lines between 4 columns", n)
+	}
 }
 
 func TestPaceSaysWhatTheBarShows(t *testing.T) {
