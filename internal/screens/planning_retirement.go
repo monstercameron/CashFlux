@@ -245,6 +245,7 @@ func retirementResults(facts planningmodel.RetirementFacts, cfg uistate.Retireme
 			uistate.T("retire.potNominal", fmtMoney(nominal))),
 		P(css.Class("muted", tw.FontXS), Attr("data-testid", "plan-retire-split"),
 			uistate.T("retire.split",
+				fmtMoney(facts.StartingPot.Value),
 				fmtMoney(money.New(proj.ContributedMinor, base)),
 				fmtMoney(money.New(proj.GrowthMinor(), base)))),
 		drawNode,

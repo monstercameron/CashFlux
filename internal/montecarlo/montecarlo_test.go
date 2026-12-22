@@ -72,7 +72,8 @@ func TestSpendingNothingAlwaysSucceeds(t *testing.T) {
 
 func TestSpendingEverythingImmediatelyAlwaysFails(t *testing.T) {
 	// Spending comes out at the START of the year, so a withdrawal equal to the
-	// balance leaves nothing to grow.
+	// balance leaves nothing to grow. It pays for the first year in full, and the
+	// second is the first one that is not paid.
 	r, ok := Run(10_000_000, 10_000_000, 30, Config{MeanReturnPct: 7})
 	if !ok {
 		t.Fatal("expected a result")
@@ -80,8 +81,11 @@ func TestSpendingEverythingImmediatelyAlwaysFails(t *testing.T) {
 	if r.SuccessRatePct != 0 {
 		t.Errorf("success = %v%%, want 0", r.SuccessRatePct)
 	}
-	if r.WorstDepletionYear != 1 {
-		t.Errorf("worst depletion year = %d, want 1", r.WorstDepletionYear)
+	if r.WorstDepletionYear != 2 {
+		t.Errorf("worst depletion year = %d, want 2", r.WorstDepletionYear)
+	}
+	if short, ok := Run(9_999_999, 10_000_000, 30, Config{MeanReturnPct: 7}); !ok || short.WorstDepletionYear != 1 {
+		t.Errorf("a cent short of the first year: worst depletion year = %d, want 1", short.WorstDepletionYear)
 	}
 }
 
@@ -226,5 +230,16 @@ func TestAZeroStdDevMeansUnsetAndNoVolatilityMeansZero(t *testing.T) {
 	}
 	if flat.P10EndingMinor != flat.P90EndingMinor {
 		t.Error("NoVolatility must make every future identical")
+	}
+}
+
+// Spending the last cent in the last year is a plan that worked.
+func TestThePlanWorksWhenTheLastYearSpendsTheLastCent(t *testing.T) {
+	r, ok := Run(10_000_000, 1_000_000, 10, Config{NoVolatility: true, Iterations: 3})
+	if !ok || r.SuccessRatePct != 100 || r.Depleted || r.MedianEndingMinor != 0 {
+		t.Errorf("ten years of 10,000.00 from 100,000.00: %+v", r)
+	}
+	if r.MeanReturnPct != 0 || r.StdDevPct != 0 || r.InflationPct != 0 {
+		t.Errorf("the assumptions that were used are not returned: %+v", r)
 	}
 }

@@ -22,13 +22,17 @@
 //   - It reports what it ASSUMED. A projection is arithmetic over guesses, and a
 //     figure whose assumptions are invisible is a figure that gets believed.
 //   - It refuses rather than guessing. No return assumption, no horizon, a
-//     negative rate that makes the maths meaningless — each returns not-known
-//     rather than a number.
+//     negative rate that makes the maths meaningless, an amount too large to
+//     hold — each returns not-known rather than a number.
+//
+// Balances are whole minor units. Each year is rounded once and the rounded
+// balance is carried on. formal/lean/CashFlux/Retirement.lean proves that a year
+// counts as covered exactly when its spending was paid in full.
 //
 // Pure Go, no platform dependencies, table-tested.
 package retirement
 
-import "math"
+import "github.com/monstercameron/CashFlux/internal/money"
 
 // MaxYears bounds every projection. A hundred and twenty years is past any human
 // horizon, and the bound is what stops a zero-withdrawal drawdown from looping
@@ -51,13 +55,50 @@ type Assumptions struct {
 // small annually and roughly a 4% error in the final balance over thirty years,
 // which is a whole year of contributions. The exact form costs one division.
 func (a Assumptions) RealReturnPct() float64 {
-	return ((1+a.ReturnPct/100)/(1+a.InflationPct/100) - 1) * 100
+	return ((1+a.ReturnPct/100)/(1+a.InflationPct/100) - 1) * 100 // float: a percentage to read, never applied to an amount
 }
 
 // Valid reports whether the assumptions can support a projection. A return at or
 // below -100% is not a market outcome, it is an arithmetic hole.
 func (a Assumptions) Valid() bool {
 	return a.ReturnPct > -100 && a.InflationPct > -100
+}
+
+// path is what an amount is multiplied by in a year, for returns and for prices.
+type path struct{ returns, prices money.Rate }
+
+func (a Assumptions) path() (path, bool) {
+	if !a.Valid() {
+		return path{}, false
+	}
+	returns, errA := money.Growth(a.ReturnPct)
+	prices, errB := money.Growth(a.InflationPct)
+	return path{returns: returns, prices: prices}, errA == nil && errB == nil
+}
+
+// inYear is what an amount of today's money comes to after some years of inflation.
+func (p path) inYear(today int64, years int) (int64, error) {
+	factor, err := p.prices.Pow(years)
+	if err != nil {
+		return 0, err
+	}
+	return factor.Of(today, money.RoundHalfAwayFromZero)
+}
+
+// inToday is what an amount of that year's money is worth in today's.
+func (p path) inToday(nominal int64, years int) (int64, error) {
+	factor, err := p.prices.Pow(years)
+	if err != nil {
+		return 0, err
+	}
+	one, err := factor.Pow(0)
+	if err != nil {
+		return 0, err
+	}
+	if factor, err = one.Div(factor); err != nil {
+		return 0, err
+	}
+	return factor.Of(nominal, money.RoundHalfAwayFromZero)
 }
 
 // Year is one year of a projection.
@@ -114,28 +155,27 @@ func (p Projection) startMinor() int64 {
 // Returns Known=false for a non-positive horizon or invalid assumptions —
 // never a zero balance, which would read as "you will have nothing".
 func Project(startMinor, annualContributionMinor int64, years int, a Assumptions) Projection {
-	if years <= 0 || years > MaxYears || !a.Valid() {
+	rates, ok := a.path()
+	if years <= 0 || years > MaxYears || !ok {
 		return Projection{Assumptions: a}
 	}
 	p := Projection{Assumptions: a, Known: true, Years: make([]Year, 0, years+1)}
-	r := a.ReturnPct / 100
-	infl := a.InflationPct / 100
-
-	bal := float64(startMinor)
-	p.Years = append(p.Years, Year{Index: 0,
-		NominalMinor: startMinor, RealMinor: startMinor})
-
+	p.Years = append(p.Years, Year{NominalMinor: startMinor, RealMinor: startMinor})
+	balance := startMinor
 	for i := 1; i <= years; i++ {
-		bal *= 1 + r
-		bal += float64(annualContributionMinor)
-		p.ContributedMinor += annualContributionMinor
-		// Discount by inflation compounded over the same number of years, so the
-		// real figure answers "what is this worth in today's money".
-		real := bal / math.Pow(1+infl, float64(i))
+		var err error
+		if balance, err = rates.save(balance, annualContributionMinor); err != nil {
+			return Projection{Assumptions: a}
+		}
+		real, err := rates.inToday(balance, i)
+		if err != nil {
+			return Projection{Assumptions: a}
+		}
+		if p.ContributedMinor, err = money.Add(p.ContributedMinor, annualContributionMinor); err != nil {
+			return Projection{Assumptions: a}
+		}
 		p.Years = append(p.Years, Year{
-			Index: i, NominalMinor: int64(math.Round(bal)),
-			RealMinor:        int64(math.Round(real)),
-			ContributedMinor: annualContributionMinor,
+			Index: i, NominalMinor: balance, RealMinor: real, ContributedMinor: annualContributionMinor,
 		})
 	}
 	last := p.Years[len(p.Years)-1]
@@ -143,70 +183,112 @@ func Project(startMinor, annualContributionMinor int64, years int, a Assumptions
 	return p
 }
 
+// save is one year of saving: the balance grows, and then the year's contribution arrives.
+func (p path) save(balance, contribution int64) (int64, error) {
+	grown, err := p.returns.Of(balance, money.RoundHalfAwayFromZero)
+	if err != nil {
+		return 0, err
+	}
+	return money.Add(grown, contribution)
+}
+
+// Spending is a plan to live on a balance.
+type Spending struct {
+	// BalanceMinor is the balance on the day it starts, in the money of that day.
+	BalanceMinor int64
+	// AnnualMinor is a year's spending in TODAY's money.
+	AnnualMinor int64
+	// YearsUntil is how many years from today it starts. Prices rise in those years
+	// too, so the first withdrawal is larger than AnnualMinor.
+	YearsUntil int
+	// HorizonYears is how many years the balance has to cover.
+	HorizonYears int
+}
+
+// FirstYearMinor is the first year's withdrawal in the money of that year: what
+// AnnualMinor buys today costs that much by then. ok is false when the
+// assumptions cannot say or the amount is too large.
+func (s Spending) FirstYearMinor(a Assumptions) (amount int64, ok bool) {
+	rates, ok := a.path()
+	if !ok || s.YearsUntil < 0 || s.YearsUntil > MaxYears {
+		return 0, false
+	}
+	amount, err := rates.inYear(s.AnnualMinor, s.YearsUntil)
+	return amount, err == nil
+}
+
 // Drawdown is a decumulation run: how long a nest egg lasts.
 type Drawdown struct {
+	// Years starts with the balance on the first day. RealMinor is in today's money
+	// throughout, so it is discounted for the years before the start as well.
 	Years []Year
-	// LastsYears is how many whole years the balance covers.
+	// LastsYears is how many whole years are paid for in full.
 	LastsYears int
 	// Depleted reports whether it ran out inside the horizon. When false, the
-	// balance survived the whole horizon — which is the GOOD outcome and must not
+	// balance paid for the whole horizon — which is the GOOD outcome and must not
 	// be confused with "we did not check".
 	Depleted bool
 	// EndingNominalMinor / EndingRealMinor are what is left at the horizon (zero
-	// when depleted).
+	// when depleted), in the money of that year and in today's.
 	EndingNominalMinor, EndingRealMinor int64
 	Assumptions                         Assumptions
 	// Known is false when the inputs could not support a run.
 	Known bool
 }
 
-// Drawdown spends a balance down at an annual withdrawal that grows with
-// inflation, for at most `horizonYears`.
+// RunDrawdown spends a balance down, year by year, for at most the horizon.
 //
 // The withdrawal is inflation-INDEXED: someone withdrawing $60,000 today needs
-// more than $60,000 in ten years to buy the same life. A flat nominal withdrawal
-// would report a nest egg lasting far longer than it does, which is the failure
-// mode of every over-simple retirement calculator.
+// more than $60,000 in ten years to buy the same life. That holds for the years
+// before retirement as much as for the years in it. Leaving them out compares a
+// balance in the dollars of 2056 with spending in the dollars of today, and
+// reports a nest egg lasting far longer than it does.
 //
 // Withdrawals come out at the START of the year, before growth. A year's spending
 // is not available to compound through the year it is spent, and assuming
 // otherwise is the mirror of the end-of-year contribution convention above.
-func RunDrawdown(startMinor, firstYearWithdrawalMinor int64, horizonYears int, a Assumptions) Drawdown {
-	if horizonYears <= 0 || horizonYears > MaxYears || !a.Valid() || firstYearWithdrawalMinor <= 0 {
-		return Drawdown{Assumptions: a}
+//
+// Known is false for spending that is not positive, a horizon or start outside
+// the bounds, a negative balance, or assumptions that support no projection.
+func RunDrawdown(s Spending, a Assumptions) Drawdown {
+	refused := Drawdown{Assumptions: a}
+	rates, ok := a.path()
+	if !ok || s.HorizonYears <= 0 || s.HorizonYears > MaxYears || s.YearsUntil < 0 || s.YearsUntil > MaxYears ||
+		s.AnnualMinor <= 0 || s.BalanceMinor < 0 {
+		return refused
 	}
-	d := Drawdown{Assumptions: a, Known: true, Years: make([]Year, 0, horizonYears+1)}
-	r := a.ReturnPct / 100
-	infl := a.InflationPct / 100
+	d := Drawdown{Assumptions: a, Known: true, Years: make([]Year, 0, s.HorizonYears+1)}
+	real, err := rates.inToday(s.BalanceMinor, s.YearsUntil)
+	if err != nil {
+		return refused
+	}
+	d.Years = append(d.Years, Year{NominalMinor: s.BalanceMinor, RealMinor: real})
 
-	bal := float64(startMinor)
-	d.Years = append(d.Years, Year{Index: 0, NominalMinor: startMinor, RealMinor: startMinor})
-
-	for i := 1; i <= horizonYears; i++ {
-		want := float64(firstYearWithdrawalMinor) * math.Pow(1+infl, float64(i-1))
-		took := want
-		if took > bal {
-			// The final year takes what is left, not what was wanted — reporting a
-			// withdrawal the balance could not fund would overstate the last year.
-			took = bal
+	balance := s.BalanceMinor
+	for i := 1; i <= s.HorizonYears; i++ {
+		want, err := rates.inYear(s.AnnualMinor, s.YearsUntil+i-1)
+		if err != nil {
+			return refused
 		}
-		bal -= took
-		if bal <= 0 {
-			bal = 0
-			d.Years = append(d.Years, Year{Index: i, NominalMinor: 0, RealMinor: 0,
-				WithdrawnMinor: int64(math.Round(took))})
+		if balance < want {
+			// The year takes what is left, not what was wanted, and does not count as
+			// covered. With nothing left the year before was the last one.
+			if balance > 0 || i == 1 {
+				d.Years = append(d.Years, Year{Index: i, WithdrawnMinor: balance})
+			}
 			d.Depleted, d.LastsYears = true, i-1
 			return d
 		}
-		bal *= 1 + r
-		real := bal / math.Pow(1+infl, float64(i))
-		d.Years = append(d.Years, Year{Index: i,
-			NominalMinor: int64(math.Round(bal)), RealMinor: int64(math.Round(real)),
-			WithdrawnMinor: int64(math.Round(took))})
+		if balance, err = rates.returns.Of(balance-want, money.RoundHalfAwayFromZero); err != nil {
+			return refused
+		}
+		if real, err = rates.inToday(balance, s.YearsUntil+i); err != nil {
+			return refused
+		}
+		d.Years = append(d.Years, Year{Index: i, NominalMinor: balance, RealMinor: real, WithdrawnMinor: want})
 	}
-	last := d.Years[len(d.Years)-1]
-	d.LastsYears = horizonYears
-	d.EndingNominalMinor, d.EndingRealMinor = last.NominalMinor, last.RealMinor
+	d.LastsYears = s.HorizonYears
+	d.EndingNominalMinor, d.EndingRealMinor = balance, real
 	return d
 }
 
@@ -229,35 +311,53 @@ func FIRENumber(annualExpensesMinor int64, swrPct float64) (int64, bool) {
 	if annualExpensesMinor <= 0 || swrPct <= 0 {
 		return 0, false
 	}
-	return int64(math.Round(float64(annualExpensesMinor) / (swrPct / 100))), true
+	rate, err := money.Percent(swrPct)
+	if err != nil {
+		return 0, false
+	}
+	whole, err := rate.Pow(0)
+	if err != nil {
+		return 0, false
+	}
+	if rate, err = whole.Div(rate); err != nil {
+		return 0, false
+	}
+	target, err := rate.Of(annualExpensesMinor, money.RoundHalfAwayFromZero)
+	return target, err == nil
 }
 
-// YearsToFI solves how many whole years of saving reach a target, given a
-// starting balance, an annual contribution and a REAL return.
+// YearsToFI solves how many whole years of saving reach a target in TODAY's
+// money, given a starting balance and an annual contribution.
 //
-// Real, not nominal, because the target is expressed in today's money — mixing a
-// nominal growth path with a real target is the single easiest way to be
-// cheerfully years wrong.
+// It follows the same path as Project: the balance grows at the nominal return,
+// the contribution stays the amount that was entered, and the balance has to
+// reach what the target costs in that year. So Project over that many years ends
+// at the target or above it, and over one year less it does not. Growing at the
+// real return instead would silently raise the contribution with inflation, and
+// the two figures would disagree by years.
 //
 // ok=false when the target is unreachable on these inputs: no contribution and
 // no growth, or growth that never closes the gap inside MaxYears. Reporting a
 // large number instead would present "never" as "eventually".
-func YearsToFI(startMinor, annualContributionMinor, targetMinor int64, realReturnPct float64) (int, bool) {
-	if targetMinor <= 0 {
+func YearsToFI(startMinor, annualContributionMinor, targetMinor int64, a Assumptions) (int, bool) {
+	rates, ok := a.path()
+	if !ok || targetMinor <= 0 {
 		return 0, false
 	}
 	if startMinor >= targetMinor {
 		return 0, true
 	}
-	if annualContributionMinor <= 0 && realReturnPct <= 0 {
-		return 0, false
-	}
-	r := realReturnPct / 100
-	bal := float64(startMinor)
+	balance := startMinor
 	for i := 1; i <= MaxYears; i++ {
-		bal *= 1 + r
-		bal += float64(annualContributionMinor)
-		if bal >= float64(targetMinor) {
+		var err error
+		if balance, err = rates.save(balance, annualContributionMinor); err != nil {
+			return 0, false
+		}
+		target, err := rates.inYear(targetMinor, i)
+		if err != nil {
+			return 0, false
+		}
+		if balance >= target {
 			return i, true
 		}
 	}

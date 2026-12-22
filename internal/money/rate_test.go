@@ -100,3 +100,61 @@ func TestRateArithmeticIsExact(t *testing.T) {
 		t.Errorf("zero is not absorbed: %v", err)
 	}
 }
+
+func TestRateSumsAndPowers(t *testing.T) {
+	percent := func(v float64) Rate {
+		r, err := Percent(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	of := func(r Rate, amount int64) int64 {
+		got, err := r.Of(amount, RoundHalfAwayFromZero)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := of(percent(4.35), 100); got != 4 {
+		t.Errorf("4.35%% of 1.00 = %d, want 4", got)
+	}
+	// 0.1 and 0.2 add up to 0.3 here, which they do not in binary.
+	if got := of(percent(0.1).Add(percent(0.2)), 500_000); got != 1500 {
+		t.Errorf("0.1%% + 0.2%% of 5,000.00 = %d, want 1500", got)
+	}
+	if got := of(Rate{}.Add(percent(5)).Add(Rate{}).Add(percent(-5)), 100); got != 0 {
+		t.Errorf("5%% - 5%% = %d, want 0", got)
+	}
+	growth, err := Growth(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ten, err := growth.Pow(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := of(ten, 1_000_000); got != 1_967_151 { // 1.07^10 = 1.967151357...
+		t.Errorf("10,000.00 after ten years at 7%% = %d, want 1967151", got)
+	}
+	for _, r := range []Rate{{}, growth} {
+		one, err := r.Pow(0)
+		if err != nil || of(one, 123) != 123 {
+			t.Errorf("a power of zero is not one: %v", err)
+		}
+		if _, err := r.Pow(-1); !errors.Is(err, ErrInvalidRate) {
+			t.Errorf("a negative power: got %v, want ErrInvalidRate", err)
+		}
+	}
+	if zero, err := (Rate{}).Pow(3); err != nil || zero.Sign() != 0 {
+		t.Errorf("0 cubed = %v, %v", zero, err)
+	}
+	if nothing, err := Percent(0); err != nil || nothing.Sign() != 0 {
+		t.Errorf("0%% = %v, %v", nothing, err)
+	}
+	for _, bad := range []func(float64) (Rate, error){Percent, Growth} {
+		if _, err := bad(math.NaN()); !errors.Is(err, ErrInvalidRate) {
+			t.Errorf("got %v, want ErrInvalidRate", err)
+		}
+	}
+}

@@ -28,9 +28,10 @@ type RetirementInputs struct {
 	SettingsErr             error
 	YearsToRetirement       int
 	AnnualContributionMinor int64
-	AnnualSpendMinor        int64
-	ReturnPct               float64
-	InflationPct            float64
+	// AnnualSpendMinor is a year's spending in retirement, in today's money.
+	AnnualSpendMinor int64
+	ReturnPct        float64
+	InflationPct     float64
 }
 
 // RetirementFI is the target and reachability answer for the configured annual
@@ -140,20 +141,25 @@ func PrepareRetirement(snapshot Snapshot, in RetirementInputs) RetirementFacts {
 		return result
 	}
 
-	result.Drawdown = available(result.Drawdown.Source, retirement.RunDrawdown(
-		result.Projection.Value.FinalNominalMinor, in.AnnualSpendMinor, RetirementDrawdownYears, assumptions))
+	// The pot is in the money of the year of retirement and the spending in today's.
+	spending := retirement.Spending{
+		BalanceMinor: result.Projection.Value.FinalNominalMinor, AnnualMinor: in.AnnualSpendMinor,
+		YearsUntil: in.YearsToRetirement, HorizonYears: RetirementDrawdownYears,
+	}
+	result.Drawdown = available(result.Drawdown.Source, retirement.RunDrawdown(spending, assumptions))
 	if !result.Drawdown.Value.Known {
 		result.Drawdown = unavailable[retirement.Drawdown](result.Drawdown.Source, "drawdown assumptions are unavailable", nil)
 	}
-	if monteCarlo, ok := montecarlo.Run(result.Projection.Value.FinalNominalMinor, in.AnnualSpendMinor, RetirementDrawdownYears,
-		montecarlo.Config{MeanReturnPct: assumptions.ReturnPct, InflationPct: assumptions.InflationPct}); ok {
+	firstYear, known := spending.FirstYearMinor(assumptions)
+	if monteCarlo, ok := montecarlo.Run(spending.BalanceMinor, firstYear, RetirementDrawdownYears,
+		montecarlo.Config{MeanReturnPct: assumptions.ReturnPct, InflationPct: assumptions.InflationPct}); ok && known {
 		result.MonteCarlo = available(result.MonteCarlo.Source, monteCarlo)
 	} else {
 		result.MonteCarlo = unavailable[montecarlo.Result](result.MonteCarlo.Source, "simulation inputs are unavailable", nil)
 	}
 
 	if target, ok := retirement.FIRENumber(in.AnnualSpendMinor, retirement.DefaultSWRPct); ok {
-		years, reachable := retirement.YearsToFI(baseTotal.Amount, in.AnnualContributionMinor, target, assumptions.RealReturnPct())
+		years, reachable := retirement.YearsToFI(baseTotal.Amount, in.AnnualContributionMinor, target, assumptions)
 		result.FI = available(result.FI.Source, RetirementFI{TargetMinor: target, Years: years, Reachable: reachable})
 	} else {
 		result.FI = unavailable[RetirementFI](result.FI.Source, "a positive retirement spending target is required", nil)

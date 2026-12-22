@@ -115,17 +115,26 @@ type Result struct {
 	// upward and describe nobody's life, while the median is a future half of
 	// these runs beat.
 	MedianEndingMinor, P10EndingMinor, P90EndingMinor int64
-	// WorstDepletionYear is the earliest year any run ran out, and Depleted says
-	// whether any did. Reported because "92% success" and "the failures happen in
+	// WorstDepletionYear is the earliest year any run could not pay for in full, and
+	// Depleted says whether there was one. Reported because "92% success" and "the failures happen in
 	// year 4" are different situations from "92%" and "they happen in year 28".
 	WorstDepletionYear int
 	Depleted           bool
 	// Iterations and Seed are echoed so the figure can be reproduced exactly.
 	Iterations int
 	Seed       uint64
+	// MeanReturnPct, StdDevPct and InflationPct are the assumptions that were used,
+	// with the defaults filled in. MeanReturnPct is the average of single years; a
+	// balance that swings around it grows more slowly than one that earns it every
+	// year.
+	MeanReturnPct, StdDevPct, InflationPct float64
 }
 
 // Run simulates a drawdown and reports how often the money lasted.
+//
+// startMinor and annualSpendMinor are both in the money of the first year: when
+// that year lies ahead, the spending has to include the inflation until then
+// (retirement.Spending.FirstYearMinor), or the plan looks far safer than it is.
 //
 // Reports ok=false rather than a zero result for an unusable configuration, a
 // non-positive starting balance, or a horizon outside the bounds. A "0% chance
@@ -159,8 +168,10 @@ func Run(startMinor, annualSpendMinor int64, years int, cfg Config) (Result, boo
 			// spending cannot compound through the year it is spent. Same rule as
 			// the deterministic drawdown in internal/retirement, and the two must
 			// agree or the same plan gets two different answers.
-			balance -= spend
-			if balance <= 0 {
+			//
+			// A year is paid for when the balance covers it, to the last cent. Ending
+			// on exactly zero after the last year is a plan that worked.
+			if balance < spend {
 				survived = false
 				if worstYear == 0 || y < worstYear {
 					worstYear = y
@@ -169,6 +180,7 @@ func Run(startMinor, annualSpendMinor int64, years int, cfg Config) (Result, boo
 				balance = 0
 				break
 			}
+			balance -= spend
 			balance *= 1 + rng.normal(mean, sd)
 			if balance < 0 {
 				balance = 0
@@ -191,6 +203,9 @@ func Run(startMinor, annualSpendMinor int64, years int, cfg Config) (Result, boo
 		Depleted:           depleted,
 		Iterations:         c.Iterations,
 		Seed:               c.Seed,
+		MeanReturnPct:      c.MeanReturnPct,
+		StdDevPct:          c.StdDevPct,
+		InflationPct:       c.InflationPct,
 	}, true
 }
 

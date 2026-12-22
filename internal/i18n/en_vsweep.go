@@ -506,12 +506,12 @@ var vSweepKeys = Catalog{
 	"retire.needsHorizon":    "Set how many years until you retire to see a projection.",
 	"retire.years":           "Years until you retire",
 	"retire.contribution":    "Added each year (%s)",
-	"retire.spend":           "Spending each year in retirement (%s)",
+	"retire.spend":           "Spending each year in retirement, in today's money (%s)",
 	"retire.return":          "Expected return (%)",
 	"retire.inflation":       "Expected inflation (%)",
 	"retire.potReal":         "About %s in today's money, in %d years",
 	"retire.potNominal":      "%s in the dollars of that year",
-	"retire.split":           "%s of that is what you put in; %s is growth.",
+	"retire.split":           "%s of that is what you have now, %s is what you will add, and %s is growth.",
 	"retire.lastsYears":      "At that spending it lasts about %d years.",
 	"retire.lastsBeyond":     "At that spending it outlasts %d years, ending around %s in today's money.",
 	"retire.fireYears":       "You would need about %s to stop working. At this rate, roughly %d years.",
@@ -710,7 +710,7 @@ var vSweepKeys = Catalog{
 
 	// FP-T3d — the drawdown as a probability, with its method stated.
 	"retire.mc":       "Across two thousand simulated futures, the money lasted %.0f%% of the time over %d years.",
-	"retire.mcFail":   "In the runs that ran out, the earliest was year %d.",
+	"retire.mcFail":   "In the runs that ran out, year %d was the first that could not be paid for in full.",
 	"retire.mcMethod": "Method: %d runs, returns drawn from a normal distribution around your expected return, fixed seed %d so this number is the same every time and can be checked. Real markets have more extreme years than a normal distribution does.",
 
 	// WF7 — applying a rule to history, scoped and reversible.

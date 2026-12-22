@@ -59,12 +59,59 @@ func RateOf(v float64) (Rate, error) {
 	return r, nil
 }
 
+// Percent returns v percent as an exact fraction: 7 is 7/100. It reads v like RateOf.
+func Percent(v float64) (Rate, error) {
+	r, err := RateOf(v)
+	if err != nil || r.Sign() == 0 {
+		return Rate{}, err
+	}
+	r.den = new(big.Int).Mul(r.den, big.NewInt(100))
+	return r, nil
+}
+
+// Growth returns 1 + v percent, which is what an amount is multiplied by when it grows by v percent.
+func Growth(v float64) (Rate, error) {
+	r, err := Percent(v)
+	if err != nil {
+		return Rate{}, err
+	}
+	return r.Add(Rate{num: big.NewInt(1), den: big.NewInt(1)}), nil
+}
+
 // Sign returns -1, 0 or +1.
 func (r Rate) Sign() int {
 	if r.num == nil {
 		return 0
 	}
 	return r.num.Sign()
+}
+
+// Add returns r+s, exactly.
+func (r Rate) Add(s Rate) Rate {
+	switch {
+	case r.Sign() == 0:
+		return s
+	case s.Sign() == 0:
+		return r
+	}
+	sum := new(big.Rat).Add(new(big.Rat).SetFrac(r.num, r.den), new(big.Rat).SetFrac(s.num, s.den))
+	return Rate{num: sum.Num(), den: sum.Denom()}
+}
+
+// Pow returns r multiplied by itself n times, exactly. A power of zero is one; a negative one is an
+// error.
+func (r Rate) Pow(n int) (Rate, error) {
+	if n < 0 {
+		return Rate{}, fmt.Errorf("%w: power of %d", ErrInvalidRate, n)
+	}
+	if n > 0 && r.Sign() == 0 {
+		return Rate{}, nil
+	}
+	if n == 0 {
+		return Rate{num: big.NewInt(1), den: big.NewInt(1)}, nil
+	}
+	power := big.NewInt(int64(n))
+	return Rate{num: new(big.Int).Exp(r.num, power, nil), den: new(big.Int).Exp(r.den, power, nil)}, nil
 }
 
 // Mul returns r×s, exactly.
