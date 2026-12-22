@@ -6,7 +6,9 @@ import (
 	"context"
 	"slices"
 
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 )
 
@@ -107,14 +109,121 @@ func (p print) stroke(line []float64, from, to float64) (box, bool) {
 
 // figure keeps the amounts of the axis clear of the lines.
 func (l *linePicture) figure(value float64, t *rx.Track) (wide, small figureAt) {
-	lines := [][]float64{l.outline(t, l.Line(t), l.stepped()), l.wake(t)}
-	if l.Other != nil {
-		lines = append(lines, l.outline(t, l.Other(t), false))
+	lines, text, y := l.strokes(t), l.money(value, t), l.scaleOf(t).down(value)
+	in := func(p print) figureAt {
+		var taken []box
+		if _, words := l.beside(t, p); words != (box{}) {
+			taken = append(taken, words)
+		}
+		at, _ := p.free(text, lineInset, y, taken, lines)
+		return at
 	}
-	text, y := l.money(value, t), l.scaleOf(t).down(value)
-	wide, _ = widePrint.free(text, lineInset, y, nil, lines)
-	small, _ = smallPrint.free(text, lineInset, y, nil, lines)
-	return wide, small
+	return in(widePrint), in(smallPrint)
+}
+
+// strokes are the lines that are drawn.
+func (l *linePicture) strokes(t *rx.Track) [][]float64 {
+	out := [][]float64{l.outline(t, l.Line(t), l.stepped()), l.wake(t)}
+	if l.Other != nil {
+		out = append(out, l.outline(t, l.Other(t), false))
+	}
+	if l.Expected != nil {
+		out = append(out, l.outline(t, goingOn(l.Line(t), l.Expected(t)), false))
+	}
+	return out
+}
+
+// side is where the words of a point stand, seen from the point.
+type side string
+
+const (
+	under      side = "under"
+	above      side = "above"
+	underRight side = "under-right"
+	underLeft  side = "under-left"
+	aboveRight side = "above-right"
+	aboveLeft  side = "above-left"
+)
+
+// sides are in the order they are tried. A line that falls to its lowest point is clear above it to
+// the right, and one that climbs away from it to the left.
+var sides = []side{under, above, aboveRight, aboveLeft, underRight, underLeft}
+
+// sideRules place the words of a point. They stand under it when nothing else is said.
+func sideRules(window string) []css.Rule {
+	rule := func(at side, words string) css.Rule {
+		return css.AttrSel(`[data-`+window+`="`+string(at)+`"]`, css.Decls(words))
+	}
+	const up, right, left = "inset-block: auto calc(100% + var(--fw-space-sm)); ", "translate: 0; margin-inline-start: 0.625rem", "translate: -100%; margin-inline-start: -0.625rem"
+	return []css.Rule{rule(above, up), rule(aboveRight, up+right), rule(aboveLeft, up+left), rule(underRight, right), rule(underLeft, left)}
+}
+
+// beside is the box of some words on one side of a point.
+func (p print) beside(text string, x, y float64, at side) box {
+	width := p.letter * float64(len([]rune(text))+1)
+	out := box{left: (p.width - width) * x, top: y*p.height + 11}
+	switch at {
+	case aboveRight, underRight:
+		out.left = x*p.width + 10
+	case aboveLeft, underLeft:
+		out.left = x*p.width - 10 - width
+	}
+	if at == above || at == aboveRight || at == aboveLeft {
+		out.top = y*p.height - 32
+	}
+	out.right, out.bottom = out.left+width, out.top+21
+	return out
+}
+
+// beside finds the side of the marked point where its words lie neither on a line nor on anything
+// else, and their box there. Where nothing is free they at least keep off the lines.
+func (l *linePicture) beside(t *rx.Track, p print) (side, box) {
+	if l.Mark == nil || l.Mark(t) == nil {
+		return under, box{}
+	}
+	mark := l.Mark(t)
+	x, y, found := l.spot(t, dayID(mark.Day))
+	if !found {
+		return under, box{}
+	}
+	lines, things := l.strokes(t), l.things(t, p)
+	for _, taken := range [][]box{things, nil} {
+		for _, at := range sides {
+			own := p.beside(mark.Text, x, y, at)
+			crossed := func(line []float64) bool {
+				ink, there := p.stroke(line, own.left/p.width, own.right/p.width)
+				return there && ink.meets(own)
+			}
+			if own.left >= 0 && own.right <= p.width && own.top >= 0 && own.bottom <= p.height && !slices.ContainsFunc(taken, own.meets) && !slices.ContainsFunc(lines, crossed) {
+				return at, own
+			}
+		}
+	}
+	if y > 0.8 {
+		return above, p.beside(mark.Text, x, y, above)
+	}
+	return under, p.beside(mark.Text, x, y, under)
+}
+
+// things are the boxes of the drops, and of the amount to keep with its rule.
+func (l *linePicture) things(t *rx.Track, p print) []box {
+	var out []box
+	if l.Drops != nil {
+		for _, f := range l.falls(t) {
+			out = append(out, box{left: f.x*p.width - 6*f.big, right: f.x*p.width + 6*f.big, top: f.to * p.height, bottom: f.to*p.height + 16*f.big})
+		}
+	}
+	s, keep := l.scaleOf(t), l.keeping(t)
+	if l.Keep != nil && keep > s.low && keep < s.high {
+		at := s.down(keep) * p.height
+		width := p.letter * float64(len([]rune(l.keepWords(t)))+1)
+		out = append(out, box{right: p.width, top: at - 1, bottom: at + 1}, box{left: p.width - lineInset - width, right: p.width, top: at, bottom: at + 17})
+	}
+	return out
+}
+
+func (l *linePicture) keepWords(t *rx.Track) string {
+	return i18n.T(l.words, "web.picture.keep", i18n.Str("amount", AmountText(l.Keep(t))))
 }
 
 // figure keeps the amounts of the axis clear of the edges of the bands, and of the words on them.

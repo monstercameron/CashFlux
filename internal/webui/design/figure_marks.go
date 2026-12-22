@@ -88,7 +88,7 @@ var (
 	}}
 	markText = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-start: var(--fw-space-sm); inset-inline-start: 0; translate: var(--back) 0; padding: 0.1em 0.35em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-sm); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; line-height: 1.2; white-space: nowrap"),
-			css.AttrSel(`[data-above="true"]`, css.Decls("inset-block: auto calc(100% + var(--fw-space-sm))")))...)
+			css.Container("(max-width: 39.99rem)", sideRules("small")...), css.Container("(min-width: 40rem)", sideRules("wide")...))...)
 	}}
 	markPoint = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: 0; width: 0; height: 0"))
@@ -234,7 +234,8 @@ func (l *linePicture) mark(context.Context, *stage) h.Node {
 	return h.If(func(t *rx.Track) bool { return l.Mark(t) != nil }, func(ctx context.Context) h.Node {
 		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), placed(x, y), appears(ctx, "mark"),
 			h.Div(markPoint.Sheet(), h.Div(dotStyle.Sheet(), tone),
-				h.Span(markText.Sheet(), tone, h.BindAttr("data-above", func(t *rx.Track) string { return boolText(y(t) > 0.8) }),
+				h.Span(markText.Sheet(), tone, h.BindAttr("data-wide", func(t *rx.Track) string { side, _ := l.beside(t, widePrint); return string(side) }),
+					h.BindAttr("data-small", func(t *rx.Track) string { side, _ := l.beside(t, smallPrint); return string(side) }),
 					css.BindProp("--back", func(t *rx.Track) string { return "-" + percent(x(t)) }),
 					h.Text(func(t *rx.Track) string { return newest(l.Mark(t)).Text }))))
 	})

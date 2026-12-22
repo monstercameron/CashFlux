@@ -161,3 +161,48 @@ func TestMonthsOverTwoYearsAreToldApart(t *testing.T) {
 		t.Errorf("18 months are written as %s", got)
 	}
 }
+
+// The words of the marked point stand clear of the line, whatever way it comes and goes.
+func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
+	usd := func(dollars int64) rx.Getter[money.Money] { return rx.Const(money.New(dollars*100, "USD")) }
+	for name, c := range map[string]struct {
+		amounts []int64
+		opts    LineOpts
+	}{
+		"cash that falls":      {[]int64{52000, 52000, 49000, 49000, 45641, 45641, 45641}, LineOpts{Start: usd(52000)}},
+		"cash that comes back": {[]int64{52000, 50000, 45641, 45641, 51000, 51000, 51000}, LineOpts{Start: usd(52000)}},
+		"low at the end":       {[]int64{52000, 51000, 50000, 49000, 48000, 47000, 45641}, LineOpts{}},
+		"low at the start":     {[]int64{45641, 47000, 48000, 49000, 50000, 51000, 52000}, LineOpts{}},
+		"high at the end":      {[]int64{45641, 47000, 48000, 49000, 50000, 51000, 52000}, LineOpts{Today: owedOver(1, 1, 1, 1, 1, 1, 1)[6].Day}},
+		"a dip":                {[]int64{52000, 50000, 48000, 45641, 48000, 50000, 52000}, LineOpts{}},
+		"above what to keep":   {[]int64{3100, 3000, 3000, 2600, 700, 637, 637}, LineOpts{Start: usd(3100), Keep: usd(500)}},
+	} {
+		l := &linePicture{LineOpts: c.opts, words: context.Background()}
+		line := owedOver(c.amounts...)
+		low := 0
+		for i, amount := range c.amounts {
+			if amount < c.amounts[low] {
+				low = i
+			}
+		}
+		if !c.opts.Today.IsZero() {
+			low = len(line) - 1
+		}
+		l.Line, l.Mark = rx.Const(line), rx.Const(&LineMark{Day: line[low].Day, Text: "Lowest: $45,641.38"})
+		for window, p := range map[string]print{"wide": widePrint, "small": smallPrint} {
+			at, own := l.beside(rx.Untracked(), p)
+			for _, stroke := range l.strokes(rx.Untracked()) {
+				if ink, there := p.stroke(stroke, own.left/p.width, own.right/p.width); there && ink.meets(own) {
+					t.Errorf("%s, %s: the line runs through the words %s the point", name, window, at)
+				}
+			}
+			for _, value := range rules(l.scaleOf(rx.Untracked())) {
+				wide, small := l.figure(value, rx.Untracked())
+				if p == widePrint && wide != leftOut && p.figure(l.money(value, rx.Untracked()), lineInset, l.scaleOf(rx.Untracked()).down(value), wide).meets(own) ||
+					p == smallPrint && small != leftOut && p.figure(l.money(value, rx.Untracked()), lineInset, l.scaleOf(rx.Untracked()).down(value), small).meets(own) {
+					t.Errorf("%s, %s: the amount %v lies under the words", name, window, value)
+				}
+			}
+		}
+	}
+}

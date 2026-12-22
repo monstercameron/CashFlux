@@ -244,10 +244,32 @@ func (l *linePicture) scaleOf(t *rx.Track) scale {
 	if room == 0 {
 		room = max(math.Abs(high)*0.1, 1)
 	}
-	if low == 0 {
-		return scale{0, high + room}
+	head, foot := room, room
+	if l.Mark != nil {
+		// Above the highest point and under the lowest there is room for its words.
+		if mark := l.Mark(t); mark != nil {
+			switch y := (high - l.amountOn(t, mark.Day)) / max(high-low, 1); {
+			case y < 0.2:
+				head = 2 * room
+			case y > 0.8:
+				foot = 2 * room
+			}
+		}
 	}
-	return scale{low - room, high + room}
+	if low == 0 {
+		return scale{0, high + head}
+	}
+	return scale{low - foot, high + head}
+}
+
+// amountOn is what the line has on a day, or its first amount when the day is not on it.
+func (l *linePicture) amountOn(t *rx.Track, day time.Time) float64 {
+	line := append(slices.Clone(l.before(t)), l.known(t)...)
+	if len(line) == 0 {
+		return 0
+	}
+	i := slices.IndexFunc(line, func(p DayAmount) bool { return dayID(p.Day) == dayID(day) })
+	return PlotValue(line[max(i, 0)].Amount)
 }
 
 func (l *linePicture) keeping(t *rx.Track) float64 {
@@ -392,10 +414,8 @@ func (l *linePicture) belowKeep(context.Context) h.Node {
 	if l.Keep == nil {
 		return h.Fragment()
 	}
-	return h.If(func(t *rx.Track) bool { s := l.scaleOf(t); k := l.keeping(t); return k > s.low && k < s.high }, func(ctx context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { s := l.scaleOf(t); k := l.keeping(t); return k > s.low && k < s.high }, func(context.Context) h.Node {
 		return h.Div(layerStyle.Sheet(), across0(func(t *rx.Track) float64 { return l.scaleOf(t).down(l.keeping(t)) }), h.Aria("hidden", "true"),
-			h.Div(keepStyle.Sheet(), h.Span(keepText.Sheet(), h.Text(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.picture.keep", i18n.Str("amount", AmountText(l.Keep(t))))
-			}))))
+			h.Div(keepStyle.Sheet(), h.Span(keepText.Sheet(), h.Text(l.keepWords))))
 	})
 }
