@@ -6,6 +6,7 @@ package shell
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -52,43 +54,47 @@ var (
 type Areas struct {
 	Household household.API // who is using the app
 	Pages     pages.API     // the pages people made themselves
+	Settings  settings.API  // the look of the app and which pages the menu has, or nil
 }
 
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
 func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
-		who, own := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List)
+		who, own, look := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		side := rx.New(false)
 		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
-		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, own, func() { side.Set(false) }) }
-		return h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
+		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, own, look, func() { side.Set(false) }) }
+		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
 			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
-				Fit:       widgets.FitWide,
-				Header:    func(ctx context.Context) h.Node { return bar(ctx, who, side, wide) },
-				Side:      func(ctx context.Context) h.Node { return h.If(wide, rail) },
-				Main:      func(context.Context) h.Node { return outlet },
-				BottomBar: func(ctx context.Context) h.Node { return bottomBar(ctx, side) },
+				Fit:    widgets.FitWide,
+				Header: func(ctx context.Context) h.Node { return bar(ctx, who, side, wide) },
+				Side:   func(ctx context.Context) h.Node { return h.If(wide, rail) },
+				Main: func(ctx context.Context) h.Node {
+					return h.Fragment(hiddenNote(ctx, look, areas.Settings), outlet)
+				},
+				BottomBar: func(ctx context.Context) h.Node { return bottomBar(ctx, look, side) },
 			}),
 			widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeStart, SurfaceOpts: widgets.SurfaceOpts{
 				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: rail,
 			}}),
 			who.drawer(ctx),
 			design.Use(ctx).Toasts.Node(ctx),
-		)
+		))
 	}
 }
 
 // railOf is the list of pages, with the colour mode at its end.
-func railOf(ctx context.Context, mode *widgets.ModeToggle, own *design.Data[pages.List], onPick func()) h.Node {
+func railOf(ctx context.Context, mode *widgets.ModeToggle, own *design.Data[pages.List], look *design.Data[chosen], onPick func()) h.Node {
 	rc := router.From(ctx)
 	return widgets.NavRail(ctx, widgets.NavRailOpts{
 		Common: kit.Common{Attrs: []h.Item{design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
 		Label:  kit.Msg("web.nav"), GroupsFn: func(t *rx.Track) []widgets.NavGroup {
 			list, _ := own.Get(t)
-			return withOwn(navGroups(onPick), list, onPick)
+			c, _ := look.Get(t)
+			return withOwn(c.shown(navGroups(onPick)), list, onPick)
 		}, Footer: mode.Node,
 	})
 }
@@ -116,18 +122,27 @@ func bar(ctx context.Context, who *person, side *rx.Signal[bool], wide rx.Getter
 	})
 }
 
-func bottomBar(ctx context.Context, side *rx.Signal[bool]) h.Node {
+// bottomBar leaves out hidden pages too. The button that adds something stays: it is no page.
+func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[bool]) h.Node {
 	rc := router.From(ctx)
-	return widgets.BottomBar(ctx, widgets.BottomBarOpts{
-		Common: kit.Common{Attrs: []h.Item{h.Data("fits", "")}},
-		Label:  kit.Msg("web.nav"),
-		Items: []widgets.BottomBarItem{
-			{ID: "home", Label: kit.Msg("web.nav.dashboard"), Leading: design.IconHome.Draw, Href: "/"},
-			{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
-			{ID: "add", Label: kit.Msg("web.nav.add"), Leading: design.IconAdd.Draw, OnClick: func() { rc.Navigate("/transactions?open=new") }},
-			{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
-			{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
-		},
+	places := []widgets.BottomBarItem{
+		{ID: "dashboard", Label: kit.Msg("web.nav.dashboard"), Leading: design.IconHome.Draw, Href: "/"},
+		{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
+		{ID: "add", Label: kit.Msg("web.nav.add"), Leading: design.IconAdd.Draw, OnClick: func() { rc.Navigate("/transactions?open=new") }},
+		{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
+		{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
+	}
+	type without struct{ transactions, budgets bool }
+	hidden := func(t *rx.Track) without {
+		c, _ := look.Get(t)
+		return without{c.hides("transactions"), c.hides("budgets")}
+	}
+	return h.Key(hidden, func(ctx context.Context, _ without) h.Node {
+		c, _ := look.Get(rx.Untracked())
+		return widgets.BottomBar(ctx, widgets.BottomBarOpts{
+			Common: kit.Common{Attrs: []h.Item{h.Data("fits", "")}}, Label: kit.Msg("web.nav"),
+			Items: slices.DeleteFunc(slices.Clone(places), func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
+		})
 	})
 }
 

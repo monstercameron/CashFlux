@@ -39,7 +39,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	}
 	mux := router.New(router.WithA11yFocus())
 	copy := []i18n.Catalog{shell.Copy}
-	areas := shell.Areas{Household: host.Household, Pages: host.Pages}
+	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings}
 	mux.Layout(shell.Frame(areas), func(mux *router.Mux) {
 		for _, p := range pages {
 			page := p.page
@@ -63,7 +63,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 		app.WithGlobalCSS(design.GlobalCSS(design.Theme())...),
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy...)}),
 		app.WithSetup(func(ctx context.Context) context.Context {
-			return design.Provide(ctx, &design.Runtime{
+			return design.Provide(shell.WithMotion(ctx), &design.Runtime{
 				Kernel:  host.Kernel,
 				Commits: commits.Version(),
 				Toasts:  widgets.NewToaster(ctx, widgets.ToasterOpts{}),
