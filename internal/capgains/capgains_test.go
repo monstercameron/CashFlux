@@ -83,7 +83,7 @@ func TestOutOfWindowSalesAreIgnored(t *testing.T) {
 func TestDeductibleLossIsCappedAndTheRestCarriesForward(t *testing.T) {
 	sales := []domain.RealizedSale{sale("a", d(2026, time.March, 1), -1_000_000, 0, 0, 0, "fifo")}
 	from, to := year2026()
-	deduct, carry, ok := Gather(sales, from, to).DeductibleLossMinor()
+	deduct, carry, ok := Gather(sales, from, to).DeductibleLossMinor("USD")
 	if !ok {
 		t.Fatal("a net loss must report a deductible figure")
 	}
@@ -95,10 +95,16 @@ func TestDeductibleLossIsCappedAndTheRestCarriesForward(t *testing.T) {
 	}
 }
 
+func TestTheLimitInDollarsIsNotUsedForAnotherCurrency(t *testing.T) {
+	if _, _, ok := (Summary{NetMinor: -1_000_000}).DeductibleLossMinor("EUR"); ok {
+		t.Error("the limit of $3,000 was used for euros")
+	}
+}
+
 func TestASmallLossIsFullyDeductibleWithNothingCarried(t *testing.T) {
 	sales := []domain.RealizedSale{sale("a", d(2026, time.March, 1), -50_000, 0, 0, 0, "fifo")}
 	from, to := year2026()
-	deduct, carry, ok := Gather(sales, from, to).DeductibleLossMinor()
+	deduct, carry, ok := Gather(sales, from, to).DeductibleLossMinor("USD")
 	if !ok || deduct != 50_000 || carry != 0 {
 		t.Errorf("got %d deductible / %d carried (ok=%v), want 50000 / 0", deduct, carry, ok)
 	}
@@ -109,7 +115,7 @@ func TestAProfitableYearReportsNoLossRatherThanTwoZeroes(t *testing.T) {
 	// calculation, not as good news.
 	sales := []domain.RealizedSale{sale("a", d(2026, time.March, 1), 0, 400_000, 0, 0, "fifo")}
 	from, to := year2026()
-	if _, _, ok := Gather(sales, from, to).DeductibleLossMinor(); ok {
+	if _, _, ok := Gather(sales, from, to).DeductibleLossMinor("USD"); ok {
 		t.Error("a gain must not report a deductible loss")
 	}
 }

@@ -30,7 +30,7 @@ func checkedTaxFixture(t *testing.T) (*appstate.App, taxSectionProps) {
 	}
 	oldCSS := css.SetSink(reportTestCSSSink{})
 	t.Cleanup(func() { css.SetSink(oldCSS) })
-	return app, taxSectionProps{From: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Year: 2026}
+	return app, taxSectionProps{From: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Until: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Year: 2026, Today: time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)}
 }
 
 func TestReportsTaxCheckedNetIncomeUsesHouseholdRowsSplitsAndRefunds(t *testing.T) {

@@ -42,11 +42,8 @@ type Summary struct {
 }
 
 // MaxLossOffsetMinor is the amount of net capital loss usually deductible
-// against ordinary income in one year, in minor units ($3,000).
-//
-// A convention with a real cutoff, not a computation: it is stated as a stated
-// assumption wherever it is shown, because it is a rule that changes and that
-// does not apply to everyone.
+// against ordinary income in one year: $3,000 in cents, by section 1211(b) of the
+// Internal Revenue Code. It says nothing about amounts in another currency.
 const MaxLossOffsetMinor = 300_000
 
 // Gather summarizes disposals dated in [start, end).
@@ -87,9 +84,10 @@ func Gather(sales []domain.RealizedSale, start, end time.Time) Summary {
 //
 // Reports ok=false when the year is not a net loss, so a surface says nothing
 // rather than showing "0 deductible, 0 carried forward" on a profitable year —
-// two zeroes that read as a failed calculation.
-func (s Summary) DeductibleLossMinor() (deduct, carry int64, ok bool) {
-	if s.NetMinor >= 0 {
+// two zeroes that read as a failed calculation. It does the same for a household
+// whose main currency is not the US dollar, because the limit is a rule in dollars.
+func (s Summary) DeductibleLossMinor(currency string) (deduct, carry int64, ok bool) {
+	if s.NetMinor >= 0 || currency != "USD" {
 		return 0, 0, false
 	}
 	loss := -s.NetMinor
