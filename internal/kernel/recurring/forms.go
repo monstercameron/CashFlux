@@ -65,7 +65,7 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	if _, err := d.Amount.AbsChecked(); err != nil || d.Amount.IsZero() || d.Amount.Currency == "" {
 		problems.Add("amount", ProblemAmount)
 	}
-	if !known(d.Cadence) && (d.Cadence == "" || d.Cadence != before.Cadence) {
+	if !d.Cadence.Known() && (d.Cadence == "" || d.Cadence != before.Cadence) {
 		problems.Add("cadence", ProblemCadence)
 	}
 	item.SmoothIntoBudgets = d.SetAside
@@ -101,16 +101,6 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 		return item, err
 	}
 	return item, problems.Err()
-}
-
-func known(c domain.RecurringCadence) bool {
-	switch c {
-	case domain.CadenceDaily, domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceSemimonthly,
-		domain.CadenceMonthly, domain.CadenceQuarterly, domain.CadenceYearly:
-		return true
-	default:
-		return false
-	}
 }
 
 func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Receipt, error) {

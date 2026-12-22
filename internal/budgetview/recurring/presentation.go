@@ -158,6 +158,10 @@ func cadenceKey(c domain.RecurringCadence) string {
 		return "recurring.cadenceBiweekly"
 	case domain.CadenceSemimonthly:
 		return "recurring.cadenceSemimonthly"
+	case domain.CadenceFourWeeks:
+		return "recurring.cadenceFourWeeks"
+	case domain.CadenceTwiceAYear:
+		return "recurring.cadenceTwiceAYear"
 	case domain.CadenceQuarterly:
 		return "recurring.cadenceQuarterly"
 	case domain.CadenceYearly:

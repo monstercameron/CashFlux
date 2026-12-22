@@ -10,6 +10,8 @@ var recurringKernelKeys = Catalog{
 	"recurring.problem.currency": "To post by itself, the amount has to be in the currency of “%s”: %s.",
 	// %s = currency code.
 	"recurring.problem.itemCurrency": "Enter the price in %s.",
+	"recurring.cadenceFourWeeks":     "Every 4 weeks",
+	"recurring.cadenceTwiceAYear":    "Twice a year",
 	"recurring.problem.cadence":      "Choose how often it repeats.",
 	"recurring.problem.account":      "Choose an account that still exists.",
 	"recurring.problem.category":     "Choose a category that still exists.",

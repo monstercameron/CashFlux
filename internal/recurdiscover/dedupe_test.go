@@ -173,11 +173,16 @@ func TestFromDomainCadence(t *testing.T) {
 		domain.CadenceMonthly:     CadenceMonthly,
 		domain.CadenceQuarterly:   CadenceQuarterly,
 		domain.CadenceYearly:      CadenceAnnual,
+		domain.CadenceFourWeeks:   CadenceEvery4Weeks,
+		domain.CadenceTwiceAYear:  CadenceSemiannual,
 		domain.CadenceDaily:       CadenceUnknown,
 	}
 	for in, want := range cases {
 		if got := FromDomainCadence(in); got != want {
 			t.Errorf("FromDomainCadence(%v) = %v, want %v", in, got, want)
+		}
+		if got := DomainCadence(want); got != in && want != CadenceUnknown {
+			t.Errorf("DomainCadence(%v) = %v, want %v", want, got, in)
 		}
 	}
 }

@@ -56,7 +56,7 @@ func claim(tx *kernel.Tx, item domain.Recurring, transactionIDs []string) error 
 		return err
 	}
 	taken := map[string]bool{}
-	for _, id := range known.matched {
+	for _, id := range known.Matched {
 		taken[id] = true
 	}
 	for _, id := range transactionIDs {
@@ -69,10 +69,10 @@ func claim(tx *kernel.Tx, item domain.Recurring, transactionIDs []string) error 
 		}
 		due := nearestDue(item, dateutil.CalendarDayUTC(t.Date))
 		key := billmatch.Key(item.ID, due)
-		if _, paid := known.matched[key]; paid {
+		if _, paid := known.Matched[key]; paid {
 			continue
 		}
-		taken[id], known.matched[key] = true, id
+		taken[id], known.Matched[key] = true, id
 		if err := kernel.Put(tx, kernel.TxnLinks, matched(item.ID, due, id, tx.Now())); err != nil {
 			return err
 		}

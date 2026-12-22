@@ -643,7 +643,7 @@ func (s *insightsQASource) Subscriptions() (int, int64) {
 	count := 0
 	var total int64
 	for _, row := range rows {
-		if row.Paused || row.Amount.Amount >= 0 {
+		if !row.Active() || row.Amount.Amount >= 0 {
 			continue
 		}
 		magnitude, err := row.Amount.AbsChecked()
@@ -651,30 +651,22 @@ func (s *insightsQASource) Subscriptions() (int, int64) {
 			s.fail(err)
 			return 0, 0
 		}
-		num, den := int64(1), int64(1)
-		switch row.Cadence {
-		case domain.CadenceWeekly:
-			num, den = 52, 12
-		case domain.CadenceBiweekly:
-			num, den = 26, 12
-		case domain.CadenceSemimonthly:
-			num = 2
-		case domain.CadenceQuarterly:
-			den = 3
-		case domain.CadenceYearly:
-			den = 12
-		}
-		monthly, err := magnitude.MulDiv(num, den, money.RoundTowardZero)
+		yearly, err := magnitude.MulDiv(row.Cadence.TimesAYear(), 1, money.RoundHalfAwayFromZero)
 		if err != nil {
 			s.fail(err)
 			return 0, 0
 		}
-		converted, err := s.rates.Convert(monthly, s.base)
+		converted, err := s.rates.Convert(yearly, s.base)
 		if err != nil {
 			s.fail(err)
 			return 0, 0
 		}
-		total, err = money.Add(total, converted.Amount)
+		monthly, err := converted.MulDiv(1, 12, money.RoundHalfAwayFromZero)
+		if err != nil {
+			s.fail(err)
+			return 0, 0
+		}
+		total, err = money.Add(total, monthly.Amount)
 		if err != nil {
 			s.fail(err)
 			return 0, 0

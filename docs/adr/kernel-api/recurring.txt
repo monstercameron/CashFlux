@@ -4,6 +4,7 @@ const BelowKeep
 const Calm
 const Commitment
 const DebtPayment
+const Entered
 const EveryFourWeeks
 const Income
 const Likely
@@ -35,6 +36,7 @@ const TwiceAYear
 const Unconfirmed
 const Unlikely
 func (f Found) Charge(id string) Charge
+func (i Item) InUse() bool
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
@@ -99,16 +101,14 @@ type Agenda struct {
 // From and To are both included.
 From, Totime.Time
 Dues[]Due
-// ToPay is what is still open or overdue among them, above zero, and ToCome the income ahead.
+// ToPay is what still leaves the household's cash among them, above zero, and ToCome what still
+// comes in. What is charged to a card or another account is in neither.
 ToPay, ToComekernel.Total
 // Days are the balances of the days from today on. Overdue bills count today, also when From
 // is later.
 Days[]Balance
 }
-type Balance struct {
-Daytime.Time
-Amountmoney.Money
-}
+type Balance = dues.Balance
 type Certainty string
 type Charge struct {
 // ID is that of the item to create. It comes from kernel.NewID.
@@ -143,25 +143,8 @@ SetAsidebool
 Servicebool
 Providerstring
 }
-type Due struct {
-// BillID is what MarkPaid takes. It is empty for income.
-BillIDstring
-// ItemID is empty for a minimum payment without an item, and DebtID for what pays no debt.
-ItemID, DebtIDstring
-Namestring
-Daytime.Time
-StateDueState
-// Amount is negative for what is paid. Value is the same in the household's currency; nil
-// without an exchange rate.
-Amountmoney.Money
-Value*money.Money
-// TransactionID is the payment, when one is matched, and Paid its amount.
-TransactionIDstring
-Paid*money.Money
-
-PostsItself, PaidByBillerbool
-}
-type DueState string
+type Due struct{ dues.Due }
+type DueState = dues.State
 type Forecast struct {
 // To is the last day.
 Totime.Time
@@ -169,8 +152,10 @@ Totime.Time
 // zero. All four are above zero. What is missing in them is left out of the forecast.
 Start, Overdrawn, In, Outkernel.Total
 Endmoney.Money
-// Events are what is counted, by day. What is overdue is counted today.
+// Events are what is counted, by day. What is overdue is counted today, once for each item.
 Events[]Due
+// OutsideCash are the dues that move other accounts, such as cards, and are not counted.
+OutsideCash[]Due
 // Days is the balance at the end of every day, starting with today.
 Days[]Balance
 // Low is the first of the days with the lowest balance.
@@ -212,7 +197,8 @@ KindKind
 // Amount is negative for what is paid.
 Amountmoney.Money
 Cadencedomain.RecurringCadence
-// NextDue is the first due date that is not dealt with. It may be in the past.
+// NextDue is the first due date that is not dealt with. It is in the past only when somebody has to
+// act on it, and zero when the item was cancelled before.
 NextDuetime.Time
 // Month and Year are what the item comes to in the household's currency, with the sign of
 // Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
@@ -338,5 +324,5 @@ Lasttime.Time
 // Missed is how many payments did not come.
 Missedint
 }
-type Tightness string
+type Tightness = dues.Tightness
 type View struct{ From, To time.Time }

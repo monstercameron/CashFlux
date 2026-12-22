@@ -237,15 +237,7 @@ func firstOnOrAfter(row domain.Recurring, due, startDay time.Time) (time.Time, b
 // fixedCadenceDays is the constant length in days of a day-based cadence, or 0
 // for the cadences that follow the calendar.
 func fixedCadenceDays(c domain.RecurringCadence) int {
-	switch c {
-	case domain.CadenceDaily:
-		return 1
-	case domain.CadenceWeekly:
-		return 7
-	case domain.CadenceBiweekly:
-		return 14
-	}
-	return 0
+	return c.Days()
 }
 
 func projectWindow(start money.Money, asOf time.Time, drivers []projectionOccurrence, horizonDays int) (acctproject.Projection, error) {

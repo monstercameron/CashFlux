@@ -6,7 +6,6 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"math/big"
 	"reflect"
 	"slices"
 	"strings"
@@ -160,7 +159,7 @@ func adds(t *testing.T, f Forecast, today time.Time) {
 	}
 	sum := f.Start.Amount.Amount - f.Overdrawn.Amount.Amount
 	for _, e := range f.Events {
-		if e.State != Open && e.State != Overdue {
+		if e.State != Open && e.State != Overdue && e.State != Entered {
 			t.Fatalf("%+v is counted", e)
 		}
 		if e.Value != nil {
@@ -228,18 +227,18 @@ func TestForecastsAndAgendasAgree(t *testing.T) {
 		if !slices.Equal(agenda.Days, page.Forecast.Days) {
 			t.Fatalf("seed %d: the agenda and the forecast have other balances", seed)
 		}
-		key := func(d Due) string { return billmatch.Key(d.ItemID, d.Day) }
+		key := func(d Due) string { return d.TransactionID + d.Day.String() + d.Amount.String() }
 		var ahead, counted []string
 		for _, d := range agenda.Dues {
-			if paid[key(d)] && d.State != Settled {
+			if paid[billmatch.Key(d.ItemID, d.Day)] && d.State != Settled && d.State != Entered {
 				t.Fatalf("seed %d: %+v was paid", seed, d)
 			}
-			if d.State == Open {
+			if d.State == Open || d.State == Entered {
 				ahead = append(ahead, key(d))
 			}
 		}
 		for _, d := range page.Forecast.Events {
-			if d.State == Open {
+			if d.State == Open || d.State == Entered {
 				counted = append(counted, key(d))
 			}
 		}
@@ -257,7 +256,7 @@ func totals(t *testing.T, p Page) {
 	t.Helper()
 	sum := map[bool]*[2]int64{true: {}, false: {}}
 	for _, item := range p.Items {
-		if item.Paused || item.Year == nil {
+		if !item.InUse() || item.Year == nil {
 			continue
 		}
 		sum[item.Kind == Income][0] += max(item.Month.Amount, -item.Month.Amount)
@@ -302,21 +301,71 @@ func TestAnOverdraftIsPartOfTheForecast(t *testing.T) {
 	}
 }
 
-func TestTightness(t *testing.T) {
-	for _, tt := range []struct {
-		start, low, keep int64
-		want             Tightness
-	}{
-		{100, -1, 0, RunsOut}, {-5, -5, 0, RunsOut}, {1000, 499, 500, BelowKeep}, {1000, 900, 950, BelowKeep},
-		{1000, 750, 0, Tight}, {1000, 751, 0, Calm}, {1001, 750, 0, Tight}, {1001, 751, 0, Calm}, {0, 0, 0, Calm}, {500, 900, 0, Calm},
-	} {
-		if got := tightness(tt.start, tt.low, tt.keep); got != tt.want {
-			t.Errorf("%d down to %d, keeping %d: %s, want %s", tt.start, tt.low, tt.keep, got, tt.want)
-		}
-		if exact := big.NewRat(tt.start-tt.low, 1).Cmp(big.NewRat(tt.start, 4)) >= 0; tt.start > 0 && tt.want == Tight != (exact && tt.low >= tt.keep && tt.low >= 0) {
-			t.Errorf("%d down to %d is a quarter: %v", tt.start, tt.low, exact)
+// #574: what was cancelled still counted in the totals, the forecast and the list of what is late, and was
+// still booked.
+func TestWhatIsCancelledNoLongerCounts(t *testing.T) {
+	tv, gym, rent := bill("tv", day(3, 10)), bill("gym", day(3, 25)), bill("rent", day(4, 1))
+	tv.Autopost = true
+	tv.Label, rent.Label = "Netflix", "Rent"
+	f, api := setup(t, tv, gym, rent)
+	before, err := api.Page(t.Context(), View{})
+	if err != nil || before.ToPost != 1 {
+		t.Fatalf("%d to post, %v", before.ToPost, err)
+	}
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		return kernel.Create(tx, kernel.Cancellations, domain.SubscriptionCancellation{ID: "c", SubName: tv.Label, CancelledOn: day(3, 1)})
+	})
+	if _, err := api.Cancel(t.Context(), gym.Label); err != nil {
+		t.Fatal(err)
+	}
+	page, err := api.Page(t.Context(), View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if posted, err := api.PostDue(t.Context()); err != nil || posted.Count != 0 || page.ToPost != 0 {
+		t.Errorf("%d to post, %d booked, %v", page.ToPost, posted.Count, err)
+	}
+	if len(page.Overdue) != 0 || len(page.Forecast.Events) != 1 || page.Forecast.Events[0].ItemID != "rent" {
+		t.Errorf("%v is late, %v ahead", page.Overdue, page.Forecast.Events)
+	}
+	if want := page.Items[0]; want.ID != "rent" || page.Out.Year.Amount != want.Year.Abs() || want.Percent != 100 {
+		t.Errorf("%v goes out a year, %+v", page.Out.Year.Amount, want)
+	}
+	for _, item := range page.Items[1:] {
+		if item.InUse() || !item.NextDue.IsZero() || item.Percent != 0 {
+			t.Errorf("%+v was cancelled", item)
 		}
 	}
+	totals(t, page)
+	if _, err := api.Uncancel(t.Context(), gym.Label); err != nil {
+		t.Fatal(err)
+	}
+	if page, err = api.Page(t.Context(), View{}); err != nil || len(page.Forecast.Events) != 2 {
+		t.Errorf("%v ahead after taking it back, %v", page.Forecast.Events, err)
+	}
+}
+
+// What is entered for a due date ahead of time is one line of the agenda, on the day the money moves.
+func TestAPaymentEnteredAheadIsListedOnce(t *testing.T) {
+	f, api := setup(t, bill("rent", day(4, 1)))
+	kerneltest.Seed(t, f, kernel.Transactions, spend("april", "Landlord", day(3, 30), usd(-3100)))
+	kerneltest.Seed(t, f, kernel.TxnLinks, matched("rent", day(4, 1), "april", day(4, 1)))
+	agenda, err := agendaOf(t, api, day(3, 1), day(4, 30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ahead []Due
+	for _, d := range agenda.Dues {
+		if !d.Day.Before(day(3, 18)) {
+			ahead = append(ahead, d)
+		}
+	}
+	if len(ahead) != 1 || ahead[0].State != Entered || ahead[0].ItemID != "rent" || !ahead[0].Day.Equal(day(3, 30)) || agenda.ToPay.Amount != usd(3100) {
+		t.Errorf("%+v, to pay %v", ahead, agenda.ToPay.Amount)
+	}
+}
+
+func TestTheAmountToKeepIsReadFromTheSettings(t *testing.T) {
 	f, api := lived(t)
 	mustDo(t, f, func(tx *kernel.Tx) error {
 		return kernel.SetValue(tx, kernel.Values, bills.PlanKey, `{"minKeepMinor":99999999}`)

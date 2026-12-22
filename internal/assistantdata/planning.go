@@ -604,9 +604,5 @@ func recurringDates(r domain.Recurring, from, before time.Time) ([]time.Time, er
 	return out, nil
 }
 func validCadence(c domain.RecurringCadence) bool {
-	switch c {
-	case domain.CadenceDaily, domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceMonthly, domain.CadenceSemimonthly, domain.CadenceQuarterly, domain.CadenceYearly:
-		return true
-	}
-	return false
+	return c.Known()
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
@@ -55,7 +56,7 @@ func canPay(t domain.Transaction) bool {
 
 // match links every payment that can only belong to one due date to it.
 func match(tx *kernel.Tx) error {
-	items, err := kernel.List(tx, kernel.Recurring)
+	items, err := kernelread.Recurring(tx)
 	if err != nil || len(items) == 0 {
 		return err
 	}
@@ -83,7 +84,7 @@ func match(tx *kernel.Tx) error {
 				CategoryID: t.CategoryID, AmountMinor: t.Amount.Amount, Currency: t.Amount.Currency})
 		}
 	}
-	for _, m := range billmatch.AutoMatches(open, payments, known.matched) {
+	for _, m := range billmatch.AutoMatches(open, payments, known.Matched) {
 		if err := kernel.Put(tx, kernel.TxnLinks, matched(m.RecurringID, m.DueDate, m.TxnID, tx.Now())); err != nil {
 			return err
 		}
@@ -111,8 +112,8 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 		if err != nil || !item.Amount.IsNegative() {
 			continue
 		}
-		for _, due := range byDay(item).DueDates(today.AddDate(0, 0, -matchBefore), today.AddDate(0, 0, matchAhead)) {
-			booked, err := known.booked(item.ID, due)
+		for _, due := range kernelread.ByDay(item).DueDates(today.AddDate(0, 0, -matchBefore), today.AddDate(0, 0, matchAhead)) {
+			booked, err := known.Booked(item.ID, due)
 			if err != nil {
 				return nil, err
 			}
@@ -220,7 +221,7 @@ func goBack(tx *kernel.Tx, known dates, link domain.TxnLink) error {
 	if err != nil || !exists {
 		return err
 	}
-	item = byDay(item)
+	item = kernelread.ByDay(item)
 	due := dateutil.CalendarDayUTC(link.OccurrenceDate)
 	earliest := dateutil.CalendarDayUTC(tx.Now()).AddDate(0, 0, -matchBefore)
 	if !due.Before(item.NextDue) || due.Before(earliest) || len(item.DueDates(due, due)) == 0 {
@@ -230,7 +231,7 @@ func goBack(tx *kernel.Tx, known dates, link domain.TxnLink) error {
 		return err
 	}
 	back := item.DueOn(due)
-	next, err := known.open(back.Advance())
+	next, err := known.Next(back.Advance())
 	if err != nil || next.NextDue.Before(item.NextDue) {
 		return err
 	}

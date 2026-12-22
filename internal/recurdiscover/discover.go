@@ -271,8 +271,12 @@ func FromDomainCadence(c domain.RecurringCadence) Cadence {
 		return CadenceSemimonthly
 	case domain.CadenceMonthly:
 		return CadenceMonthly
+	case domain.CadenceFourWeeks:
+		return CadenceEvery4Weeks
 	case domain.CadenceQuarterly:
 		return CadenceQuarterly
+	case domain.CadenceTwiceAYear:
+		return CadenceSemiannual
 	case domain.CadenceYearly:
 		return CadenceAnnual
 	default:

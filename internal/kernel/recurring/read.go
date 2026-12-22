@@ -3,227 +3,103 @@
 package recurring
 
 import (
-	"errors"
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
-// records is what the queries read.
+// records is what the queries read: the list of what falls due that every page shares.
 type records struct {
-	dates
-	now, today   time.Time
-	household    settings.Settings
-	rates        currency.Rates
-	accounts     []domain.Account
-	items        []domain.Recurring
-	byID         map[string]domain.Recurring
-	transactions []domain.Transaction
-	payments     map[string]domain.Transaction
+	dues.Book
+	now time.Time
 }
 
 func (s service) read(r kernel.Reader) (records, error) {
-	b := records{now: s.k.Now(), byID: map[string]domain.Recurring{}, payments: map[string]domain.Transaction{}}
-	b.today = dateutil.CalendarDayUTC(b.now)
-	var err error
-	if b.dates, err = readDates(r); err != nil {
-		return b, err
-	}
-	if b.household, err = kernel.Settings(r); err != nil {
-		return b, err
-	}
-	b.rates = kernelread.Rates(b.household)
-	if b.accounts, err = kernel.List(r, kernel.Accounts); err != nil {
-		return b, err
-	}
-	if b.items, err = kernel.List(r, kernel.Recurring); err != nil {
-		return b, err
-	}
-	for i, item := range b.items {
-		b.items[i] = byDay(item)
-		b.byID[item.ID] = b.items[i]
-	}
-	if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
-		return b, err
-	}
-	for _, t := range b.transactions {
-		b.payments[t.ID] = t
-	}
-	return b, nil
+	now := s.k.Now()
+	book, err := dues.Read(r, now)
+	return records{Book: book, now: now}, err
 }
 
-// value converts an amount to the household's currency; nil without an exchange rate.
-func (b records) value(amount money.Money) (*money.Money, error) {
-	converted, err := b.rates.Convert(amount, b.rates.Base)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-		return nil, nil
-	}
+func (b records) base() string { return b.Rates.Base }
+
+// next returns the first due date of an item that somebody may ask about: the one it is behind with, or
+// the first one from today on when nobody has to act on those that have passed. It is zero when there
+// is none, because the item was cancelled.
+func (b records) next(item domain.Recurring) (time.Time, error) {
+	item, err := b.Next(item)
 	if err != nil {
-		return nil, err
+		return time.Time{}, err
 	}
-	return &converted, nil
-}
-
-// settled reports whether nothing is left to do about a due date of a bill.
-func (b records) settled(billID string, due time.Time) (bool, error) {
-	if item, ok := bills.RecurringIDFromAccount(billID); ok {
-		return b.dealtWith(item, due)
-	}
-	_, ok := b.marked[domain.OccurrenceKey(billID, due)]
-	return ok, nil
-}
-
-// due describes one due date of a bill.
-func (b records) due(bill bills.Bill, state DueState) (Due, error) {
-	amount, err := bill.Amount.NegChecked()
-	if err != nil {
-		return Due{}, err
-	}
-	out := Due{BillID: bill.AccountID, DebtID: bill.AnchorAccountID, Name: bill.Name, Day: bill.DueDate, State: state,
-		Amount: amount, PaidByBiller: bill.Autopay}
-	if id, ok := bills.RecurringIDFromAccount(bill.AccountID); ok {
-		out.ItemID, out.PostsItself = id, b.byID[id].Autopost
-	} else {
-		out.DebtID = bill.AccountID
-	}
-	return b.withPayment(out)
-}
-
-// income describes one due date of an income.
-func (b records) income(item domain.Recurring, day time.Time, state DueState) (Due, error) {
-	return b.withPayment(Due{ItemID: item.ID, Name: item.Label, Day: day, State: state, Amount: item.Amount,
-		PostsItself: item.Autopost, PaidByBiller: item.Autopay})
-}
-
-func (b records) withPayment(d Due) (Due, error) {
-	if d.ItemID != "" {
-		if t, ok := b.payments[b.matched[billmatch.Key(d.ItemID, d.Day)]]; ok {
-			d.TransactionID, d.Paid = t.ID, &t.Amount
+	nobodyActs := item.Autopay || !item.Amount.IsNegative()
+	for range maxDates {
+		if !nobodyActs || item.NextDue.IsZero() || !item.NextDue.Before(b.Today) {
+			break
+		}
+		if item, err = b.Next(item.Advance()); err != nil {
+			return time.Time{}, err
 		}
 	}
-	var err error
-	d.Value, err = b.value(d.Amount)
-	return d, err
+	if item.Ended(item.NextDue) {
+		return time.Time{}, nil
+	}
+	return item.NextDue, nil
 }
 
-// state works out what is known about a due date. The bill is empty for income.
-func (b records) state(bill bills.Bill, item domain.Recurring, day time.Time) (DueState, error) {
-	ids := []string{bills.RecurringBill(item.ID)}
-	if bill.AccountID != "" {
-		ids = bill.Identities()
+// ours describes the dues of the shared list as this area shows them.
+func (b records) ours(list []dues.Due) []Due {
+	out := make([]Due, 0, len(list))
+	for _, d := range list {
+		out = append(out, Due{Due: d})
 	}
-	for _, id := range ids {
-		if done, err := b.settled(id, day); err != nil || done {
-			return Settled, err
-		}
-	}
-	switch {
-	case item.ID != "" && day.Before(item.NextDue) && !day.Before(b.today):
-		return Settled, nil // Somebody dealt with it early, and the schedule moved on.
-	case bill.AccountID != "" && len(bills.FilterPaid([]bills.Bill{bill}, nil, b.transactions)) == 0:
-		return Settled, nil
-	case !day.Before(b.today):
-		return Open, nil
-	case item.ID == "" || item.Autopay || day.Before(item.NextDue):
-		return Unconfirmed, nil
-	default:
-		return Overdue, nil
-	}
+	return out
 }
 
-// dues lists every due date from from to to, both included, by day.
-func (b records) dues(from, to time.Time) ([]Due, error) {
-	var out []Due
-	all := bills.OccurrencesWithin(b.accounts, nil, from, to)
-	for _, item := range b.items {
-		if !item.Active() {
+// toPost counts what PostDue would book.
+func (b records) toPost() (int, error) {
+	count := 0
+	for _, item := range b.Items {
+		if item.Paused || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
 			continue
 		}
-		for _, day := range item.DueDates(from, to) {
-			if item.Amount.IsNegative() {
-				all = append(all, bills.Bill{AccountID: bills.RecurringBill(item.ID), Name: item.Label, Amount: item.Amount.Abs(), DueDate: day, Autopay: item.Autopay})
-				continue
-			}
-			state, err := b.state(bills.Bill{}, item, day)
+		for _, due := range item.DueDates(item.NextDue, b.Today) {
+			done, err := b.Settled(bills.RecurringBill(item.ID), due)
 			if err != nil {
-				return nil, err
+				return 0, err
 			}
-			d, err := b.income(item, day, state)
-			if err != nil {
-				return nil, err
+			if !done {
+				count++
 			}
-			out = append(out, d)
 		}
 	}
-	for _, bill := range bills.DedupeObligations(all, b.items) {
-		itemID, _ := bills.RecurringIDFromAccount(bill.AccountID)
-		state, err := b.state(bill, b.byID[itemID], bill.DueDate)
-		if err != nil {
-			return nil, err
-		}
-		d, err := b.due(bill, state)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	slices.SortStableFunc(out, func(a, b Due) int { return a.Day.Compare(b.Day) })
-	return out, nil
+	return count, nil
 }
 
-// outstanding lists what has to be paid up to a day: one line for each item that is behind, and
-// every open due date from today on.
-func (b records) outstanding(to time.Time) ([]Due, error) {
-	open, err := bills.Outstanding(b.accounts, b.items, b.transactions, b.settled, b.today, to)
+// total adds up converted amounts and names the currencies of those that could not be converted.
+type total struct {
+	sum     money.Money
+	missing []string
+}
+
+// add includes the size of an amount.
+func (t *total) add(value *money.Money, code string) error {
+	if value == nil {
+		t.missing = append(t.missing, code)
+		return nil
+	}
+	size, err := value.AbsChecked()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	out := make([]Due, 0, len(open))
-	for _, bill := range open {
-		state := Open
-		if bill.DueDate.Before(b.today) {
-			state = Overdue
-		}
-		d, err := b.due(bill, state)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, nil
+	t.sum, err = t.sum.Add(size)
+	return err
 }
 
-// incomes lists the income ahead up to a day.
-func (b records) incomes(to time.Time) ([]Due, error) {
-	var out []Due
-	for _, item := range b.items {
-		if !item.Active() || !item.Amount.IsPositive() {
-			continue
-		}
-		for _, day := range item.DueDates(b.today, to) {
-			state, err := b.state(bills.Bill{}, item, day)
-			if err != nil {
-				return nil, err
-			}
-			if state != Open {
-				continue
-			}
-			d, err := b.income(item, day, state)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, d)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b Due) int { return a.Day.Compare(b.Day) })
-	return out, nil
+func (t total) total() kernel.Total {
+	slices.Sort(t.missing)
+	return kernel.Total{Amount: t.sum, Missing: slices.Compact(t.missing)}
 }

@@ -206,3 +206,15 @@ func TestStillChargingFiltersToWhatNeedsAction(t *testing.T) {
 		t.Errorf("acting = %+v, want just Noisy", acting)
 	}
 }
+
+func TestMark(t *testing.T) {
+	when := time.Date(2026, time.March, 12, 9, 0, 0, 0, time.UTC)
+	items := []domain.Recurring{{ID: "a", Label: " Netflix"}, {ID: "b", Label: "Rent"}}
+	got := Mark(items, []domain.SubscriptionCancellation{{SubName: "NETFLIX ", CancelledOn: when}})
+	if !got[0].CancelledOn.Equal(when) || got[0].Active() || !got[1].Active() || !items[0].Active() {
+		t.Errorf("marked %+v, from %+v", got, items)
+	}
+	if same := Mark(items, nil); len(same) != 2 || !same[0].Active() {
+		t.Errorf("%+v without a cancellation", same)
+	}
+}

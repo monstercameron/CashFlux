@@ -22,7 +22,7 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 	var out Paid
 	receipt, err := s.do(ctx, "pay", func(tx *kernel.Tx) error {
 		out.Already = false
-		item, err := kernel.Require(tx, kernel.Recurring, payment.ID)
+		item, err := scheduled(tx, payment.ID)
 		if err != nil {
 			return err
 		}
@@ -30,7 +30,6 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if err != nil {
 			return err
 		}
-		item = byDay(item)
 		due := dateutil.CalendarDayUTC(payment.Due)
 		if out.Already, err = known.dealtWith(item.ID, due); err != nil || out.Already {
 			return err
@@ -53,7 +52,7 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if !due.Equal(item.NextDue) {
 			return nil // Something earlier is still open.
 		}
-		if item, err = known.open(item.Advance()); err != nil {
+		if item, err = known.Next(item.Advance()); err != nil {
 			return err
 		}
 		return kernel.Put(tx, kernel.Recurring, item)
@@ -84,7 +83,7 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 	var out Posted
 	receipt, err := s.k.Do(ctx, kernel.Command{Name: "recurring.postDue", Needs: kernel.Automatic, Plan: func(tx *kernel.Tx) error {
 		out.Count = 0
-		items, err := kernel.List(tx, kernel.Recurring)
+		items, err := kernelread.Recurring(tx)
 		if err != nil {
 			return err
 		}
@@ -93,10 +92,10 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 			return err
 		}
 		for _, item := range items {
-			if !item.Active() || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
+			if item.Paused || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
 				continue
 			}
-			count, err := catchUp(tx, known, byDay(item))
+			count, err := catchUp(tx, known, kernelread.ByDay(item))
 			if err != nil {
 				return err
 			}
@@ -114,7 +113,7 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 // catchUp books every open due date of an item up to today and returns how many there were.
 func catchUp(tx *kernel.Tx, known dates, item domain.Recurring) (int, error) {
 	today, count, moved := dateutil.CalendarDayUTC(tx.Now()), 0, false
-	for i := 0; i < maxDates && !item.NextDue.After(today); i++ {
+	for i := 0; i < maxDates && !item.NextDue.After(today) && !item.Ended(item.NextDue); i++ {
 		done, err := known.dealtWith(item.ID, item.NextDue)
 		if err != nil {
 			return 0, err

@@ -691,13 +691,12 @@ func RecurringRow(props recurringRowProps) ui.Node {
 	}))
 
 	if editing.Get() {
-		cadOpts := []ui.Node{
-			Option(Value(string(domain.CadenceWeekly)), SelectedIf(cadenceS.Get() == string(domain.CadenceWeekly)), uistate.T("recurring.cadenceWeekly")),
-			Option(Value(string(domain.CadenceBiweekly)), SelectedIf(cadenceS.Get() == string(domain.CadenceBiweekly)), uistate.T("recurring.cadenceBiweekly")),
-			Option(Value(string(domain.CadenceMonthly)), SelectedIf(cadenceS.Get() == string(domain.CadenceMonthly)), uistate.T("recurring.cadenceMonthly")),
-			Option(Value(string(domain.CadenceSemimonthly)), SelectedIf(cadenceS.Get() == string(domain.CadenceSemimonthly)), uistate.T("recurring.cadenceSemimonthly")),
-			Option(Value(string(domain.CadenceQuarterly)), SelectedIf(cadenceS.Get() == string(domain.CadenceQuarterly)), uistate.T("recurring.cadenceQuarterly")),
-			Option(Value(string(domain.CadenceYearly)), SelectedIf(cadenceS.Get() == string(domain.CadenceYearly)), uistate.T("recurring.cadenceYearly")),
+		cadOpts := []ui.Node{}
+		for _, c := range []domain.RecurringCadence{
+			domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceFourWeeks, domain.CadenceSemimonthly,
+			domain.CadenceMonthly, domain.CadenceQuarterly, domain.CadenceTwiceAYear, domain.CadenceYearly,
+		} {
+			cadOpts = append(cadOpts, Option(Value(string(c)), SelectedIf(cadenceS.Get() == string(c)), cadenceLabel(c)))
 		}
 		acctOpts := []ui.Node{Option(Value(""), SelectedIf(accountS.Get() == ""), uistate.T("recurring.noAccount"))}
 		for _, a := range props.Accounts {
@@ -873,6 +872,10 @@ func cadenceLabel(c domain.RecurringCadence) string {
 		return uistate.T("recurring.cadenceBiweekly")
 	case domain.CadenceSemimonthly:
 		return uistate.T("recurring.cadenceSemimonthly")
+	case domain.CadenceFourWeeks:
+		return uistate.T("recurring.cadenceFourWeeks")
+	case domain.CadenceTwiceAYear:
+		return uistate.T("recurring.cadenceTwiceAYear")
 	case domain.CadenceQuarterly:
 		return uistate.T("recurring.cadenceQuarterly")
 	case domain.CadenceYearly:

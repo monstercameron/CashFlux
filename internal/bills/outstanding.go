@@ -22,7 +22,7 @@ const maxOverdue = 600
 // missed: most people who are behind have paid and not said so, and counting every missed date
 // would turn a forgotten item into a large debt. A bill the biller collects is never behind,
 // because nobody has to act. A minimum payment is not either: the app cannot tell a missed one from
-// one that was part of a larger payment.
+// one that was part of a larger payment. What was due before an item was cancelled is still open.
 func Outstanding(accounts []domain.Account, recurring []domain.Recurring, transactions []domain.Transaction, settled Settled, today, until time.Time) ([]Bill, error) {
 	var out []Bill
 	for _, item := range recurring {
@@ -60,22 +60,23 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, transa
 	return out, nil
 }
 
-// overdue returns the first open due date of an item before today.
+// overdue returns the first open due date of an item before today, and how many follow it.
 func overdue(item domain.Recurring, settled Settled, today time.Time) (Bill, bool, error) {
-	if !item.Active() || item.Autopay || !item.Amount.IsNegative() || item.ID == "" || item.Label == "" || item.NextDue.IsZero() {
+	if item.Paused || item.Autopay || !item.Amount.IsNegative() || item.ID == "" || item.Label == "" || item.NextDue.IsZero() {
 		return Bill{}, false, nil
 	}
+	first, open := Bill{}, 0
 	due := dateOnly(item.NextDue)
-	for i := 0; i < maxOverdue && due.Before(dateOnly(today)); i++ {
+	for i := 0; i < maxOverdue && due.Before(dateOnly(today)) && !item.Ended(due); i++ {
 		done, err := settled(RecurringBill(item.ID), due)
 		if err != nil {
 			return Bill{}, false, err
 		}
 		if !done {
-			return Bill{
-				AccountID: RecurringBill(item.ID), Name: item.Label, Amount: item.Amount.Abs(),
-				DueDate: due, DaysUntil: daysBetween(today, due),
-			}, true, nil
+			if open++; open == 1 {
+				first = Bill{AccountID: RecurringBill(item.ID), Name: item.Label, Amount: item.Amount.Abs(),
+					DueDate: due, DaysUntil: daysBetween(today, due)}
+			}
 		}
 		next := dateOnly(item.DueAfter(due))
 		if !next.After(due) {
@@ -83,5 +84,6 @@ func overdue(item domain.Recurring, settled Settled, today time.Time) (Bill, boo
 		}
 		due = next
 	}
-	return Bill{}, false, nil
+	first.Missed = max(open-1, 0)
+	return first, open > 0, nil
 }

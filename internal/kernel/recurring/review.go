@@ -54,14 +54,14 @@ func (b records) review(r kernel.Reader) (Review, error) {
 	if out.Charging, err = b.charging(cancelled); err != nil {
 		return out, err
 	}
-	out.Stopped = b.stopped(found.CycleMatches, cancelled)
+	out.Stopped = b.stopped(found.CycleMatches)
 	out.Prices, err = b.prices(r, household.Categories)
 	return out, err
 }
 
 // searched gathers what the search for repeating charges reads.
 func (b records) searched(r kernel.Reader) (recurringreview.Household, error) {
-	out := recurringreview.Household{Accounts: b.accounts, Transactions: b.transactions, Recurring: b.items, Rates: b.rates, Now: b.now}
+	out := recurringreview.Household{Accounts: b.Accounts, Transactions: b.Transactions, Recurring: b.Items, Rates: b.Rates, Now: b.now}
 	var err error
 	if out.Categories, err = kernel.List(r, kernel.Categories); err != nil {
 		return out, err
@@ -88,7 +88,7 @@ var (
 )
 
 func (b records) found(c recurdiscover.Candidate) Found {
-	e, base := c.Evidence, b.rates.Base
+	e, base := c.Evidence, b.base()
 	out := Found{Signature: c.Signature, Name: c.Payee, Certainty: certainties[c.Tier],
 		Amount: money.New(e.Amount.Typical, base), Low: money.New(e.Amount.LowMinor, base), High: money.New(e.Amount.HighMinor, base),
 		Changed: e.Amount.Kind == recurdiscover.AmountStepped, Cadence: recurdiscover.DomainCadence(e.Cadence),
@@ -97,13 +97,13 @@ func (b records) found(c recurdiscover.Candidate) Found {
 	if c.Direction == recurdiscover.Out {
 		out.Amount.Amount = -out.Amount.Amount
 	}
-	for _, a := range b.accounts {
+	for _, a := range b.Accounts {
 		if a.ID == c.AccountID {
 			out.Account = a.Name
 		}
 	}
 	for _, id := range e.TxnIDs {
-		if t, ok := b.payments[id]; ok {
+		if t, ok := b.Payment(id); ok {
 			out.Charges = append(out.Charges, Seen{TransactionID: id, Payee: strings.TrimSpace(t.Payee), Day: t.Date, Amount: t.Amount})
 		}
 	}
@@ -113,10 +113,10 @@ func (b records) found(c recurdiscover.Candidate) Found {
 // charging lists what still charges after it was cancelled. One last charge soon after is expected.
 func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillCharging, error) {
 	var out []StillCharging
-	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.transactions, b.now)) {
-		sum := total{sum: money.Zero(b.rates.Base)}
+	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.Transactions, b.now)) {
+		sum := total{sum: money.Zero(b.base())}
 		for _, charge := range c.Charges {
-			value, err := b.value(charge)
+			value, err := b.Value(charge)
 			if err != nil {
 				return nil, err
 			}
@@ -131,13 +131,11 @@ func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillC
 
 // stopped lists items in use whose payments no longer come. Where somebody cancelled the item that
 // is what they wanted.
-func (b records) stopped(cycles []recurdiscover.CommitmentCycle, cancelled []domain.SubscriptionCancellation) []Stopped {
+func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
 	var out []Stopped
 	for _, cycle := range cycles {
-		item, ok := b.byID[cycle.CommitmentID]
-		if !ok || !item.Active() || slices.ContainsFunc(cancelled, func(c domain.SubscriptionCancellation) bool {
-			return strings.EqualFold(strings.TrimSpace(c.SubName), strings.TrimSpace(item.Label))
-		}) {
+		item, ok := b.Item(cycle.CommitmentID)
+		if !ok || !item.Active() {
 			continue
 		}
 		if stop, ok := recurdiscover.DetectStopped(item.ID, cycle.Evidence.Cadence, cycle.Evidence.LastSeen, b.now, lateDays); ok {
@@ -159,20 +157,20 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 		return nil, err
 	}
 	byCurrency := map[string][]domain.Recurring{}
-	for _, item := range b.items {
+	for _, item := range b.Items {
 		if item.Active() {
 			byCurrency[item.Amount.Currency] = append(byCurrency[item.Amount.Currency], item)
 		}
 	}
 	var out []PriceRise
 	for _, code := range slices.Sorted(maps.Keys(byCurrency)) {
-		for _, c := range smartengine.DetectCreep(smartengine.Input{Now: b.now, Base: code, Rates: b.rates,
+		for _, c := range smartengine.DetectCreep(smartengine.Input{Now: b.now, Base: code, Rates: b.Rates,
 			Transactions: b.convertible(code), Recurring: byCurrency[code]}) {
-			item := b.byID[c.RecurringID]
+			item, _ := b.Item(c.RecurringID)
 			rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, code), New: money.New(c.NewMinor, code), Times: c.Cycles}
-			if budget, ok := pricecreep.BudgetFor(item, b.accounts, categories, budgets); ok {
-				start, _ := budgeting.PeriodRangeAnchored(budget.Period, b.today, preferences.WeekStartWeekday(), preferences.PayAnchor())
-				if now, after, err := raised(budget.WithBaseCurrency(b.rates.Base), item, rise.New, start, b.rates); err == nil {
+			if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
+				start, _ := budgeting.PeriodRangeAnchored(budget.Period, b.Today, preferences.WeekStartWeekday(), preferences.PayAnchor())
+				if now, after, err := raised(budget.WithBaseCurrency(b.base()), item, rise.New, start, b.Rates); err == nil {
 					rise.BudgetID, rise.Budget, rise.Now, rise.After = budget.ID, budget.Name, now, after
 				}
 			}
@@ -186,10 +184,10 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 // convertible returns the transactions with an amount that can be compared in a currency.
 func (b records) convertible(code string) []domain.Transaction {
 	var out []domain.Transaction
-	for _, t := range b.transactions {
+	for _, t := range b.Transactions {
 		if t.Amount.Currency == code {
 			out = append(out, t)
-		} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, b.rates); err == nil {
+		} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, b.Rates); err == nil {
 			out = append(out, t)
 		}
 	}

@@ -629,7 +629,7 @@ func bl9SinkingFund(in Input) []smart.Insight {
 		if !r.Amount.IsNegative() {
 			continue
 		}
-		if r.Cadence != domain.CadenceYearly && r.Cadence != domain.CadenceQuarterly {
+		if r.Cadence.Months() < 2 {
 			continue
 		}
 		annual := abs64(in.toBaseMinor(annualMinor(r), r.Amount.Currency))
@@ -834,15 +834,5 @@ func (in Input) accountName(id string) string {
 // annualMinor returns the cadence-annualized magnitude of a recurring amount, in
 // its own currency minor units (sign preserved as the raw amount's sign).
 func annualMinor(r domain.Recurring) int64 {
-	a := r.Amount.Amount
-	switch r.Cadence {
-	case domain.CadenceWeekly:
-		return a * 52
-	case domain.CadenceQuarterly:
-		return a * 4
-	case domain.CadenceYearly:
-		return a
-	default: // monthly
-		return a * 12
-	}
+	return r.Amount.Amount * r.Cadence.TimesAYear()
 }

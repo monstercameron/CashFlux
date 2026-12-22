@@ -22,6 +22,26 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// Mark returns the items with CancelledOn filled in for those that somebody cancelled. Subscriptions
+// are detected, so a cancellation knows the name and not the item.
+func Mark(items []domain.Recurring, cancelled []domain.SubscriptionCancellation) []domain.Recurring {
+	if len(cancelled) == 0 {
+		return items
+	}
+	days := make(map[string]time.Time, len(cancelled))
+	for _, c := range cancelled {
+		days[nameKey(c.SubName)] = c.CancelledOn
+	}
+	out := make([]domain.Recurring, len(items))
+	for i, item := range items {
+		item.CancelledOn = days[nameKey(item.Label)]
+		out[i] = item
+	}
+	return out
+}
+
+func nameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
 // GraceDays is how long after a cancellation a charge is still expected.
 //
 // Thirty-five days: one monthly cycle plus a few, because the last charge often

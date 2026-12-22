@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
@@ -134,8 +135,8 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 
 	cadenceOpts := []ui.Node{}
 	for _, c := range []domain.RecurringCadence{
-		domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceSemimonthly,
-		domain.CadenceMonthly, domain.CadenceQuarterly, domain.CadenceYearly,
+		domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceFourWeeks, domain.CadenceSemimonthly,
+		domain.CadenceMonthly, domain.CadenceQuarterly, domain.CadenceTwiceAYear, domain.CadenceYearly,
 	} {
 		cadenceOpts = append(cadenceOpts, Option(Value(string(c)), SelectedIf(cadenceS.Get() == string(c)), recurCadence(c)))
 	}
@@ -199,7 +200,7 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 				uiw.ToggleRow(uiw.ToggleRowProps{Label: uistate.T("recurring.autopay"), On: autopayS.Get(), OnChange: func(v bool) { autopayS.Set(v) }}),
 				// XC3: annual/quarterly bill smoothing — offered only for cadences with off
 				// periods to accrue across; a quiet explainer says what it does.
-				If(cadenceS.Get() == string(domain.CadenceYearly) || cadenceS.Get() == string(domain.CadenceQuarterly),
+				If(slices.Contains([]string{string(domain.CadenceQuarterly), string(domain.CadenceTwiceAYear), string(domain.CadenceYearly)}, cadenceS.Get()),
 					Div(css.Class("rec-smooth-field"), Attr("data-testid", "rec-smooth-field"),
 						uiw.ToggleRow(uiw.ToggleRowProps{Label: uistate.T("recurring.smoothLabel"), On: smoothS.Get(), OnChange: func(v bool) { smoothS.Set(v) }}),
 						P(css.Class("muted rec-autopost-hint"), uistate.T("recurring.smoothExplainer")))),

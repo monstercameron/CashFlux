@@ -34,6 +34,9 @@ type Bill struct {
 	// payment. Empty means the scheduled item remains ordinary spending.
 	TransferAccountID   string
 	TransferAccountName string
+	// Missed counts the due dates between DueDate and today that nobody has dealt with either. Only
+	// Outstanding sets it.
+	Missed int
 	// AnchorAccountID is set by DedupeObligations when this bill absorbed the
 	// liability-statement bill for the SAME real payment: it names the liability
 	// account the payment settles, so a surface can still offer the account
@@ -152,7 +155,7 @@ func Upcoming(accounts []domain.Account, now time.Time) []Bill {
 func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now time.Time) []Bill {
 	out := Upcoming(accounts, now)
 	for _, r := range recurring {
-		if !r.Active() || !r.Amount.IsNegative() {
+		if r.Paused || !r.Amount.IsNegative() {
 			continue
 		}
 		due, ok := nextRecurringDue(r, now)
@@ -218,7 +221,7 @@ func nextRecurringDue(r domain.Recurring, now time.Time) (time.Time, bool) {
 	for i := 0; due.Before(ref) && i < 2000; i++ {
 		due = dateOnly(r.DueAfter(due))
 	}
-	if due.Before(ref) {
+	if due.Before(ref) || r.Ended(due) {
 		return time.Time{}, false
 	}
 	return due, true

@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: MIT
+
+package dues_test
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func day(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
+
+func usd(minor int64) money.Money { return money.New(minor, "USD") }
+
+func account(id string, kind domain.AccountType, opening money.Money) domain.Account {
+	class := domain.ClassAsset
+	if kind == domain.TypeCreditCard || kind == domain.TypeLoan {
+		class = domain.ClassLiability
+	}
+	return domain.Account{ID: id, Name: "The " + id, Currency: opening.Currency, Class: class, Type: kind,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: opening}
+}
+
+// home is a household with two cash accounts in dollars, a card, and a savings account that nobody
+// counts. It is March 18.
+func home(t *testing.T) *kerneltest.Fixture {
+	t.Helper()
+	f := kerneltest.New(t)
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.do", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		household.BaseCurrency, household.FXRates = "USD", map[string]float64{"EUR": 1.25}
+		return kernel.PutSettings(tx, household)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	own := account("own", domain.TypeSavings, usd(900000))
+	own.ExcludeFromNetWorth = true
+	kerneltest.Seed(t, f, kernel.Accounts, account("chk", domain.TypeChecking, usd(200000)), account("sav", domain.TypeSavings, usd(50000)),
+		account("card", domain.TypeCreditCard, usd(-30000)), own)
+	return f
+}
+
+func item(id string, amount money.Money, cadence domain.RecurringCadence, due time.Time, on string) domain.Recurring {
+	return domain.Recurring{ID: id, Label: "The " + id, Amount: amount, Cadence: cadence, NextDue: due, AccountID: on}
+}
+
+func spend(id, on string, when time.Time, amount money.Money) domain.Transaction {
+	return domain.Transaction{ID: id, Desc: id, Date: when, Amount: amount, AccountID: on}
+}
+
+func with[T any](t *testing.T, f *kerneltest.Fixture, ask func(dues.Book) (T, error)) T {
+	t.Helper()
+	out, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (T, error) {
+		b, err := dues.Read(r, f.Kernel.Now())
+		if err != nil {
+			var none T
+			return none, err
+		}
+		return ask(b)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func forecast(t *testing.T, f *kerneltest.Fixture, to time.Time) dues.Forecast {
+	t.Helper()
+	return with(t, f, func(b dues.Book) (dues.Forecast, error) { return b.Forecast(to) })
+}
+
+func names(list []dues.Due) []string {
+	var out []string
+	for _, d := range list {
+		out = append(out, fmt.Sprint(d.Day.Format("01-02 "), d.Name, " ", d.State, " ", d.Amount.Amount))
+	}
+	return out
+}
+
+func same(t *testing.T, what string, got []dues.Due, want ...string) {
+	t.Helper()
+	if !slices.Equal(names(got), want) {
+		t.Errorf("%s: %v, want %v", what, names(got), want)
+	}
+}
+
+// #578: a payment that is entered for a later day was in neither the balance nor the forecast.
+func TestWhatIsEnteredForLaterCounts(t *testing.T) {
+	f := home(t)
+	kerneltest.Seed(t, f, kernel.Recurring, item("rent", usd(-140000), domain.CadenceMonthly, day(4, 1), "chk"))
+	out := domain.Transaction{ID: "out", Desc: "Move", Date: day(3, 25), Amount: usd(-10000), AccountID: "chk", TransferAccountID: "sav", TransferGroupID: "move"}
+	in := domain.Transaction{ID: "in", Desc: "Move", Date: day(3, 25), Amount: usd(10000), AccountID: "sav", TransferAccountID: "chk", TransferGroupID: "move"}
+	kerneltest.Seed(t, f, kernel.Transactions, spend("today", "chk", day(3, 18), usd(-1)), spend("repair", "chk", day(4, 5), usd(-80000)),
+		spend("shoes", "card", day(4, 5), usd(-5000)), spend("far", "chk", day(4, 18), usd(-7)), out, in)
+	got := forecast(t, f, day(4, 17))
+	same(t, "counted", got.Events, "04-01 The rent open -140000", "04-05 repair entered -80000")
+	same(t, "elsewhere", got.OutsideCash, "04-05 shoes entered -5000")
+	if got.End != usd(249999-140000-80000) || got.Low.Day != day(4, 5) || got.Out.Amount != usd(220000) || got.Largest(day(4, 5)) != "repair" {
+		t.Errorf("%+v", got)
+	}
+
+	// The rent is entered for its day and matched to it: it is gone once.
+	kerneltest.Seed(t, f, kernel.Transactions, spend("april", "chk", day(4, 1), usd(-140000)))
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "m", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"april"}, RecurringID: "rent", OccurrenceDate: day(4, 1)})
+	if again := forecast(t, f, day(4, 17)); again.End != got.End {
+		t.Errorf("paying the rent ahead of time changed the end from %v to %v", got.End, again.End)
+	}
+}
+
+func TestATransferOnItsWay(t *testing.T) {
+	f := home(t)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "out", Desc: "Move", Date: day(3, 17), Amount: usd(-10000), AccountID: "chk", TransferAccountID: "sav", TransferGroupID: "move"},
+		domain.Transaction{ID: "in", Desc: "Move", Date: day(3, 20), Amount: usd(10000), AccountID: "sav", TransferAccountID: "chk", TransferGroupID: "move"})
+	if got := forecast(t, f, day(3, 31)); got.Start.Amount != usd(240000) || got.End != usd(250000) {
+		t.Errorf("from %v to %v", got.Start.Amount, got.End)
+	}
+}
+
+// #574: what was cancelled counted on.
+func TestCancelledItems(t *testing.T) {
+	f := home(t)
+	late := item("late", usd(-1599), domain.CadenceMonthly, day(2, 10), "chk")
+	kerneltest.Seed(t, f, kernel.Recurring, item("tv", usd(-1599), domain.CadenceWeekly, day(3, 16), "chk"), late,
+		item("side", usd(5000), domain.CadenceWeekly, day(3, 20), "chk"))
+	kerneltest.Seed(t, f, kernel.Cancellations,
+		domain.SubscriptionCancellation{ID: "a", SubName: "the TV ", CancelledOn: f.Kernel.Now().AddDate(0, 0, 5)}, // March 23
+		domain.SubscriptionCancellation{ID: "b", SubName: "The late", CancelledOn: day(3, 12)},
+		domain.SubscriptionCancellation{ID: "c", SubName: "The side", CancelledOn: day(3, 1)})
+	got := forecast(t, f, day(4, 17))
+	same(t, "counted", got.Events, "02-10 The late overdue -1599", "03-16 The tv overdue -1599", "03-23 The tv open -1599")
+	if got.Events[0].Missed != 1 {
+		t.Errorf("missed %d payments before it was cancelled", got.Events[0].Missed+1)
+	}
+	all := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(3, 1), day(4, 17)) })
+	same(t, "listed", all, "03-02 The tv unconfirmed -1599", "03-09 The tv unconfirmed -1599", "03-10 The late overdue -1599", "03-16 The tv overdue -1599", "03-23 The tv open -1599")
+}
+
+func TestItemsOnOtherAccounts(t *testing.T) {
+	f := home(t)
+	kerneltest.Seed(t, f, kernel.Recurring, item("tv", usd(-1599), domain.CadenceMonthly, day(3, 20), "card"), item("side", usd(-100), domain.CadenceMonthly, day(3, 21), "own"),
+		item("gone", usd(-200), domain.CadenceMonthly, day(3, 22), "closed long ago"), item("news", money.New(-1000, "EUR"), domain.CadenceMonthly, day(3, 23), "chk"),
+		item("sushi", money.New(-1000, "JPY"), domain.CadenceMonthly, day(3, 24), "chk"))
+	got := forecast(t, f, day(3, 31))
+	same(t, "counted", got.Events, "03-22 The gone open -200", "03-23 The news open -1000", "03-24 The sushi open -1000")
+	same(t, "elsewhere", got.OutsideCash, "03-20 The tv open -1599", "03-21 The side open -100")
+	if got.End != usd(250000-200-1250) || !slices.Equal(got.Out.Missing, []string{"JPY"}) || got.Events[0].AccountID != "" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestRunsShort(t *testing.T) {
+	f := home(t)
+	kerneltest.Seed(t, f, kernel.Accounts, account("empty", domain.TypeChecking, usd(-1)))
+	kerneltest.Seed(t, f, kernel.Recurring, item("rent", usd(-190000), domain.CadenceMonthly, day(4, 1), "chk"), item("gym", usd(-3000), domain.CadenceMonthly, day(4, 3), "chk"),
+		item("school", usd(-21000), domain.CadenceMonthly, day(4, 3), "chk"), item("fee", usd(-1), domain.CadenceMonthly, day(4, 1), "empty"))
+	type answer struct {
+		dues.Short
+		short bool
+	}
+	ask := func(id string, to time.Time) answer {
+		return with(t, f, func(b dues.Book) (answer, error) {
+			s, short, err := b.RunsShort(id, to)
+			return answer{s, short}, err
+		})
+	}
+	if got := ask("chk", day(4, 17)); !got.short || got.Short != (dues.Short{AccountID: "chk", Account: "The chk", Day: day(4, 3), Amount: usd(14000), Cause: "The school"}) {
+		t.Errorf("%+v", got)
+	}
+	for id, to := range map[string]time.Time{"chk": day(4, 2), "sav": day(4, 17), "empty": day(4, 17), "nobody": day(4, 17)} {
+		if got := ask(id, to); got.short {
+			t.Errorf("%s: %+v", id, got)
+		}
+	}
+	if got := with(t, f, func(b dues.Book) (int, error) { return len(b.CashAccounts()), nil }); got != 3 {
+		t.Errorf("%d cash accounts", got)
+	}
+}
+
+func TestTheAmountToKeep(t *testing.T) {
+	keep := func(f *kerneltest.Fixture) money.Money {
+		return with(t, f, func(b dues.Book) (money.Money, error) { return b.Keep, nil })
+	}
+	f := home(t)
+	if got := keep(f); got != usd(0) {
+		t.Errorf("%v is kept when nobody has asked for it", got)
+	}
+	f.Store.Write(t, "appkv", bills.PlanKey, `{"minKeepMinor":30000}`)
+	f.Store.Write(t, "appkv", bills.PlanningKey, `{"runwayBufferMinor":50000,"affordReserveMinor":20000}`)
+	if got := keep(f); got != usd(50000) {
+		t.Errorf("%v of the three amounts of before", got)
+	}
+	for stored, want := range map[string]money.Money{`{"Amount":1000,"Currency":"USD"}`: usd(1000), `{"Amount":1000,"Currency":"EUR"}`: usd(1250), `{"Amount":1000,"Currency":"CHF"}`: usd(0)} {
+		f.Store.Write(t, "appkv", bills.KeepKey, stored)
+		if got := keep(f); got != want {
+			t.Errorf("%s is %v, want %v", stored, got, want)
+		}
+	}
+}
+
+// random is a small generator, so that a failure comes back.
+type random uint64
+
+func (r *random) n(below int) int {
+	*r = *r*6364136223846793005 + 1442695040888963407
+	return int(uint64(*r>>33) % uint64(below))
+}
+
+// Whatever a household has entered and whatever is due: the end is what the accounts will hold when
+// everything entered has happened, and everything due that moves cash. The accounts add up to the
+// household on every day, apart from what names no account (#581).
+func TestAccountsAddUpToTheHousehold(t *testing.T) {
+	cash, places := []string{"chk", "sav"}, []string{"chk", "chk", "sav", "card", "own", ""}
+	for seed := range 80 {
+		r := random(seed)
+		f := home(t)
+		to := day(3, 18).AddDate(0, 0, 1+r.n(60))
+		var items []domain.Recurring
+		cadences := domain.Cadences()
+		for i := range r.n(9) {
+			one := item(fmt.Sprint("i", i), usd(int64(r.n(90000)-60001)), cadences[r.n(len(cadences))], day(3, 18).AddDate(0, 0, r.n(60)-30), places[r.n(len(places))])
+			one.Autopay, one.Paused = r.n(4) == 0, r.n(6) == 0
+			items = append(items, one)
+			if r.n(5) == 0 {
+				kerneltest.Seed(t, f, kernel.Cancellations, domain.SubscriptionCancellation{ID: one.ID, SubName: one.Label, CancelledOn: day(3, 18).AddDate(0, 0, r.n(40)-30)})
+			}
+		}
+		kerneltest.Seed(t, f, kernel.Recurring, items...)
+		later := map[string]int64{"chk": 200000, "sav": 50000}
+		for i := range r.n(12) {
+			id, on, when, amount := fmt.Sprint("t", i), places[r.n(5)], day(3, 18).AddDate(0, 0, r.n(90)-30), int64(r.n(80000)-60000)
+			if amount == 0 {
+				continue
+			}
+			rows := []domain.Transaction{spend(id, on, when, usd(amount))}
+			if to := places[r.n(5)]; r.n(3) == 0 && to != on {
+				back := spend(id+"back", to, when.AddDate(0, 0, r.n(2)*r.n(5)), usd(-amount))
+				back.TransferAccountID, back.TransferGroupID, rows[0].TransferAccountID, rows[0].TransferGroupID = on, id, to, id
+				rows = append(rows, back)
+			}
+			kerneltest.Seed(t, f, kernel.Transactions, rows...)
+			for _, row := range rows {
+				if !row.Date.After(to) {
+					later[row.AccountID] += row.Amount.Amount
+				}
+			}
+		}
+		type view struct {
+			whole    dues.Forecast
+			accounts []dues.Forecast
+		}
+		got := with(t, f, func(b dues.Book) (v view, err error) {
+			if v.whole, err = b.Forecast(to); err != nil {
+				return v, err
+			}
+			for _, id := range cash {
+				one, _, err := b.AccountForecast(id, to)
+				if err != nil {
+					return v, err
+				}
+				v.accounts = append(v.accounts, one)
+			}
+			return v, nil
+		})
+		end, loose := later["chk"]+later["sav"], map[time.Time]int64{}
+		for _, e := range got.whole.Events {
+			if e.OutsideCash {
+				t.Fatalf("seed %d: %+v moves no cash", seed, e)
+			}
+			if e.State != dues.Entered {
+				end += e.Amount.Amount
+			}
+			if e.AccountID == "" {
+				when := e.Day
+				if when.Before(day(3, 18)) {
+					when = day(3, 18)
+				}
+				loose[when] += e.Amount.Amount
+			}
+		}
+		if got.whole.End.Amount != end {
+			t.Fatalf("seed %d: ends with %v, but what is booked and due comes to %d", seed, got.whole.End, end)
+		}
+		sum := int64(0)
+		for i, d := range got.whole.Days {
+			sum += loose[d.Day]
+			if want := got.accounts[0].Days[i].Amount.Amount + got.accounts[1].Days[i].Amount.Amount + sum; d.Amount.Amount != want {
+				t.Fatalf("seed %d: %s ends with %v, the accounts with %d", seed, d.Day.Format(time.DateOnly), d.Amount, want)
+			}
+		}
+	}
+}

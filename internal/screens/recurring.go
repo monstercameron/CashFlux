@@ -53,6 +53,10 @@ func recurCadence(c domain.RecurringCadence) string {
 		return uistate.T("recurring.cadenceBiweekly")
 	case domain.CadenceSemimonthly:
 		return uistate.T("recurring.cadenceSemimonthly")
+	case domain.CadenceFourWeeks:
+		return uistate.T("recurring.cadenceFourWeeks")
+	case domain.CadenceTwiceAYear:
+		return uistate.T("recurring.cadenceTwiceAYear")
 	case domain.CadenceQuarterly:
 		return uistate.T("recurring.cadenceQuarterly")
 	case domain.CadenceYearly:

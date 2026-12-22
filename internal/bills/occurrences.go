@@ -59,7 +59,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 		}
 	}
 	for _, r := range recurring {
-		if !r.Active() || !r.Amount.IsNegative() {
+		if r.Paused || !r.Amount.IsNegative() {
 			continue
 		}
 		due, ok := nextRecurringDue(r, now)
@@ -76,7 +76,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 				Autopay:   r.Autopay,
 			})
 			next := dateOnly(r.DueAfter(due))
-			if !next.After(due) {
+			if !next.After(due) || r.Ended(next) {
 				break
 			}
 			due = next

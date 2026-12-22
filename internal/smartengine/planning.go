@@ -301,7 +301,7 @@ func p10BillShock(in Input) []smart.Insight {
 		if !r.Amount.IsNegative() {
 			continue
 		}
-		if r.Cadence != domain.CadenceYearly && r.Cadence != domain.CadenceQuarterly {
+		if r.Cadence.Months() < 2 {
 			continue
 		}
 		annual := abs64(in.toBaseMinor(annualMinor(r), r.Amount.Currency))

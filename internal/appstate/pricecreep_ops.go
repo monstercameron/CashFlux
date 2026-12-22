@@ -99,20 +99,7 @@ func recurringMonthlyEquivalentChecked(r domain.Recurring) (money.Money, error) 
 	if err != nil {
 		return money.Money{}, err
 	}
-	switch r.Cadence {
-	case domain.CadenceWeekly:
-		return a.MulDiv(52, 12, money.RoundTowardZero)
-	case domain.CadenceBiweekly:
-		return a.MulDiv(26, 12, money.RoundTowardZero)
-	case domain.CadenceSemimonthly:
-		return a.Mul(2)
-	case domain.CadenceQuarterly:
-		return a.MulDiv(1, 3, money.RoundTowardZero)
-	case domain.CadenceYearly:
-		return a.MulDiv(1, 12, money.RoundTowardZero)
-	default:
-		return a, nil
-	}
+	return a.MulDiv(r.Cadence.TimesAYear(), 12, money.RoundTowardZero)
 }
 
 func (a *App) baseCurrency() string {

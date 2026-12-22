@@ -488,13 +488,8 @@ func jumpToRange(cadence domain.RecurringCadence, due, from time.Time) time.Time
 		return due
 	}
 	switch cadence {
-	case domain.CadenceDaily, domain.CadenceWeekly, domain.CadenceBiweekly:
-		stepDays := int64(1)
-		if cadence == domain.CadenceWeekly {
-			stepDays = 7
-		} else if cadence == domain.CadenceBiweekly {
-			stepDays = 14
-		}
+	case domain.CadenceDaily, domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceFourWeeks:
+		stepDays := int64(cadence.Days())
 		dayDelta := calendarDayOrdinal(from) - calendarDayOrdinal(due)
 		steps := dayDelta / stepDays
 		if dayDelta%stepDays != 0 {
@@ -525,12 +520,8 @@ func jumpToRange(cadence domain.RecurringCadence, due, from time.Time) time.Time
 			}
 			due = time.Date(monthIndex/12, time.Month(monthIndex%12+1), day, due.Hour(), due.Minute(), due.Second(), due.Nanosecond(), due.Location())
 		}
-	case domain.CadenceQuarterly:
-		due = jumpMonthCadence(cadence, due, from, 3)
-	case domain.CadenceYearly:
-		due = jumpMonthCadence(cadence, due, from, 12)
-	default: // monthly, including unknown legacy cadence strings
-		due = jumpMonthCadence(cadence, due, from, 1)
+	default: // also unknown legacy cadence strings, which count as monthly
+		due = jumpMonthCadence(cadence, due, from, cadence.Months())
 	}
 	for due.Before(from) {
 		next := cadence.Next(due)

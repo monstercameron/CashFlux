@@ -57,6 +57,9 @@ func TestOutstanding(t *testing.T) {
 			t.Errorf("%d: got %s on %s, want %s on the %d", i, got[i].AccountID, got[i].DueDate, w.id, w.due)
 		}
 	}
+	if got[0].Missed != 1 || got[1].Missed != 0 {
+		t.Errorf("%d and %d more were missed, want 1 and 0", got[0].Missed, got[1].Missed)
+	}
 	broken := errors.New("unreadable")
 	for _, from := range []int{18, 1} {
 		if _, err := Outstanding(accounts, recurring, nil, func(string, time.Time) (bool, error) { return false, broken }, day(from), day(28)); !errors.Is(err, broken) {

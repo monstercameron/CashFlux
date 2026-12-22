@@ -380,7 +380,7 @@ func checkOccurrences(t *testing.T, f *kerneltest.Fixture, refusals map[string]b
 			return struct{}{}, err
 		}
 		paidBy, usedFor := map[string]string{}, map[string]string{}
-		for occurrence, id := range known.matched {
+		for occurrence, id := range known.Matched {
 			if _, ok := rows[id]; !ok {
 				t.Errorf("%s is matched to %s, which is gone", occurrence, id)
 			}
@@ -395,7 +395,7 @@ func checkOccurrences(t *testing.T, f *kerneltest.Fixture, refusals map[string]b
 		current := kerneltest.All(t, f, kernel.Recurring)[0]
 		for due := day(3, 1); due.Before(day(6, 1)); due = due.AddDate(0, 0, 7) {
 			key := billmatch.Key("gym", due)
-			isBooked, err := known.booked("gym", due)
+			isBooked, err := known.Booked("gym", due)
 			if err != nil {
 				return struct{}{}, err
 			}
@@ -412,7 +412,7 @@ func checkOccurrences(t *testing.T, f *kerneltest.Fixture, refusals map[string]b
 				count++
 			}
 		}
-		if marks := len(known.marked); count > marks {
+		if marks := len(known.Marked); count > marks {
 			t.Errorf("%d payments for %d due dates", count, marks)
 		}
 		return struct{}{}, nil

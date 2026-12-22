@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurringreview"
 )
@@ -67,7 +68,8 @@ type Item struct {
 	// Amount is negative for what is paid.
 	Amount  money.Money
 	Cadence domain.RecurringCadence
-	// NextDue is the first due date that is not dealt with. It may be in the past.
+	// NextDue is the first due date that is not dealt with. It is in the past only when somebody has to
+	// act on it, and zero when the item was cancelled before.
 	NextDue time.Time
 	// Month and Year are what the item comes to in the household's currency, with the sign of
 	// Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
@@ -92,42 +94,29 @@ type Item struct {
 	FormulaName string
 }
 
+// InUse reports whether the item counts: it is not paused and was not cancelled.
+func (i Item) InUse() bool { return !i.Paused && i.CancelledOn.IsZero() }
+
 // DueState says what is known about a due date.
-type DueState string
+type DueState = dues.State
 
 // The states of a due date.
 const (
 	// Open is today or later and not paid.
-	Open DueState = "open"
+	Open = dues.Open
 	// Overdue has passed, and somebody has to act.
-	Overdue DueState = "overdue"
+	Overdue = dues.Overdue
 	// Settled is paid: marked by somebody, booked by the app or matched to a transaction.
-	Settled DueState = "settled"
-	// Unconfirmed has passed without a payment that the app knows of, and nobody has to act: the
-	// biller collects it, it is a minimum payment that a larger one may have covered, or it is from
-	// before the first due date that somebody is asked about.
-	Unconfirmed DueState = "unconfirmed"
+	Settled = dues.Settled
+	// Unconfirmed has passed without a payment that the app knows of, and nobody has to act.
+	Unconfirmed = dues.Unconfirmed
+	// Entered is a transaction that is already entered for a later day.
+	Entered = dues.Entered
 )
 
-// Due is one due date of an item, or of the minimum payment of a debt.
-type Due struct {
-	// BillID is what MarkPaid takes. It is empty for income.
-	BillID string
-	// ItemID is empty for a minimum payment without an item, and DebtID for what pays no debt.
-	ItemID, DebtID string
-	Name           string
-	Day            time.Time
-	State          DueState
-	// Amount is negative for what is paid. Value is the same in the household's currency; nil
-	// without an exchange rate.
-	Amount money.Money
-	Value  *money.Money
-	// TransactionID is the payment, when one is matched, and Paid its amount.
-	TransactionID string
-	Paid          *money.Money
-
-	PostsItself, PaidByBiller bool
-}
+// Due is one due date of an item or of the minimum payment of a debt, or a transaction that is entered
+// for a later day.
+type Due struct{ dues.Due }
 
 // Forecast is how cash moves from today to the end of a stretch of time if everything that is
 // known to be due is paid on its day. Start - Overdrawn + In - Out = End, and End is the last of Days.
@@ -138,8 +127,10 @@ type Forecast struct {
 	// zero. All four are above zero. What is missing in them is left out of the forecast.
 	Start, Overdrawn, In, Out kernel.Total
 	End                       money.Money
-	// Events are what is counted, by day. What is overdue is counted today.
+	// Events are what is counted, by day. What is overdue is counted today, once for each item.
 	Events []Due
+	// OutsideCash are the dues that move other accounts, such as cards, and are not counted.
+	OutsideCash []Due
 	// Days is the balance at the end of every day, starting with today.
 	Days []Balance
 	// Low is the first of the days with the lowest balance.
@@ -151,22 +142,19 @@ type Forecast struct {
 }
 
 // Balance is the cash at the end of a day.
-type Balance struct {
-	Day    time.Time
-	Amount money.Money
-}
+type Balance = dues.Balance
 
 // Tightness says how close a forecast comes to running out.
-type Tightness string
+type Tightness = dues.Tightness
 
 // The degrees of tightness, from the worst.
 const (
-	RunsOut Tightness = "runs-out"
+	RunsOut = dues.RunsOut
 	// BelowKeep is less than the household wants to keep at all times.
-	BelowKeep Tightness = "below-keep"
+	BelowKeep = dues.BelowKeep
 	// Tight means that at least a quarter of the cash is used up at the lowest point.
-	Tight Tightness = "tight"
-	Calm  Tightness = "calm"
+	Tight = dues.Tight
+	Calm  = dues.Calm
 )
 
 // Agenda is what is due in a stretch of time.
@@ -174,7 +162,8 @@ type Agenda struct {
 	// From and To are both included.
 	From, To time.Time
 	Dues     []Due
-	// ToPay is what is still open or overdue among them, above zero, and ToCome the income ahead.
+	// ToPay is what still leaves the household's cash among them, above zero, and ToCome what still
+	// comes in. What is charged to a card or another account is in neither.
 	ToPay, ToCome kernel.Total
 	// Days are the balances of the days from today on. Overdue bills count today, also when From
 	// is later.
