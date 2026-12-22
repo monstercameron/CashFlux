@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+
+package assistant
+
+import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Fact is one sentence the kernel has to say. The page finds the words for its Kind, and the Kind
+// says which of the fields it uses; the others are zero.
+type Fact struct {
+	Kind FactKind
+	// Name, Other and Was are names of records or shops.
+	Name, Other, Was string
+	// Amount and Than are never negative. Where a sum of several currencies cannot be complete,
+	// Missing follows as a fact of its own.
+	Amount, Than money.Money
+	Count        int
+	// Day and Until are both included.
+	Day, Until time.Time
+	// Currencies are the ones without an exchange rate.
+	Currencies []string
+}
+
+// FactKind says what a Fact is about.
+type FactKind string
+
+// Questions to begin with. All of them can be answered on the device, except those about a page.
+const (
+	StartSpendable     FactKind = "start.spendable"     // what can be spent
+	StartBills         FactKind = "start.bills"         // which bills are due
+	StartAfford        FactKind = "start.afford"        // whether Amount can be spent in the month of Day
+	StartCategory      FactKind = "start.category"      // what was spent on Name last month
+	StartSubscriptions FactKind = "start.subscriptions" // what the subscriptions cost
+	StartBudget        FactKind = "start.budget"        // how to keep to the budget Name
+	StartFinding       FactKind = "start.finding"       // what to do about the finding about Name
+	StartCredit        FactKind = "start.credit"
+	StartRules         FactKind = "start.rules"
+	StartHealth        FactKind = "start.health"
+	StartReport        FactKind = "start.report"
+)
+
+// What looks unusual. Each kind is also a check that can be switched off. With Count above 1 and no
+// Name the fact stands for that many findings of its kind.
+const (
+	// FoundDuplicate: Count payments of Amount to Name on Day that may be the same one. Which ones
+	// are still open is decided in internal/dedupe.
+	FoundDuplicate FactKind = "found.duplicate"
+	// FoundUnpaid: the bill Name of Amount was due on Day, before today, and is not dealt with.
+	FoundUnpaid FactKind = "found.unpaid"
+	// FoundDearer: the repeating payment Name went up from Than to Amount.
+	FoundDearer FactKind = "found.dearer"
+	// FoundLarge: the payment of Amount to Name on Day is far above what is usual for its category.
+	FoundLarge FactKind = "found.large"
+	// FoundNew: Name took Amount for the first time on Day and it looks like a subscription.
+	FoundNew FactKind = "found.new"
+	// FoundFee: the account Name was charged fees or interest of Amount since the first of the month.
+	FoundFee FactKind = "found.fee"
+	// FoundMoved: the balance of the account Name changed by Amount since Day, unusual for it.
+	FoundMoved FactKind = "found.moved"
+	// FoundOldBalance: the balance of the account Name needs confirming, the last time was on Day.
+	FoundOldBalance FactKind = "found.balance"
+	// FoundShort: on Day the account Name is expected to be Amount below zero.
+	FoundShort FactKind = "found.short"
+	// FoundUnsorted: Count payments, Amount together, have no category.
+	FoundUnsorted FactKind = "found.unsorted"
+)
+
+// Answers from the device. An answer is one or a few of them, the answer itself first.
+const (
+	// SaySpendable: Amount can be spent until Until, as on Home. SayShort: Amount is missing until
+	// Until.
+	SaySpendable FactKind = "say.spendable"
+	SayShort     FactKind = "say.short"
+	// SayCash: Amount is in cash and savings at the end of today.
+	SayCash FactKind = "say.cash"
+	// SayWorth: the net worth is Amount, SayOwed that it is Amount below zero.
+	SayWorth FactKind = "say.worth"
+	SayOwed  FactKind = "say.owed"
+	// SayAccount: the account Name holds Amount in its own currency. SayDebt: Amount is owed on it.
+	SayAccount FactKind = "say.account"
+	SayDebt    FactKind = "say.debt"
+	// SaySpent: Amount was spent on Name, on everything without a Name, from Day to Until. Refunds
+	// lower it, transfers and later days do not count. SaySpentNothing: nothing was.
+	SaySpent        FactKind = "say.spent"
+	SaySpentNothing FactKind = "say.spentNothing"
+	// SayMore, SayLess and SaySame compare what was said with the same number of days before, from
+	// Day to Until. Amount is the difference.
+	SayMore FactKind = "say.more"
+	SayLess FactKind = "say.less"
+	SaySame FactKind = "say.same"
+	// SayBills: Count bills, Amount together, are due until Until. SayNoBills: none is. SayBill: the
+	// next one is Name, Amount, on Day.
+	SayBills   FactKind = "say.bills"
+	SayNoBills FactKind = "say.noBills"
+	SayBill    FactKind = "say.bill"
+	// SayBudget: Amount is left of the budget Name until Until. SayBudgetOver: it is over by Amount.
+	SayBudget     FactKind = "say.budget"
+	SayBudgetOver FactKind = "say.budgetOver"
+	// SayGoal: the goal Name has Amount of Than. SayGoalBy: at this pace it is reached on Day.
+	SayGoal   FactKind = "say.goal"
+	SayGoalBy FactKind = "say.goalBy"
+	// SaySubscriptions: Count subscriptions cost Amount a month.
+	SaySubscriptions FactKind = "say.subscriptions"
+	// SayAfford: after spending Amount in the month of Day, Than is still there on the lowest day of
+	// the forecast. SayNotAfford: Than is missing on that day, which is Until.
+	SayAfford    FactKind = "say.afford"
+	SayNotAfford FactKind = "say.notAfford"
+	// SayFindings: Count things look unusual. SayTasks: Count to-dos are open.
+	SayFindings FactKind = "say.findings"
+	SayTasks    FactKind = "say.tasks"
+	// SayMissing: amounts in Currencies are left out, for want of an exchange rate. SayUnknown: the
+	// figure cannot be worked out at all because of them.
+	SayMissing FactKind = "say.missing"
+	SayUnknown FactKind = "say.unknown"
+	// CannotSay: the device has no answer to this question.
+	CannotSay FactKind = "say.cannot"
+)
+
+// Changes the service can propose. Amounts are in the currency of the account.
+const (
+	// ChangeTask adds the to-do Name, due on Day when that is not zero.
+	ChangeTask FactKind = "change.task"
+	// ChangePayment adds a payment of Amount to Name on Day from the account Other.
+	ChangePayment FactKind = "change.payment"
+	// ChangeIncome adds an income of Amount from Name on Day to the account Other.
+	ChangeIncome FactKind = "change.income"
+	// ChangeCategory puts the payment of Amount to Name on Day into the category Other instead of
+	// Was, which is empty when it has none.
+	ChangeCategory FactKind = "change.category"
+	// ChangeMerge keeps one of Count entries of Amount to Name on Day.
+	ChangeMerge FactKind = "change.merge"
+	// ChangeRule puts payments whose shop contains Name into the category Other from now on.
+	ChangeRule FactKind = "change.rule"
+	// ChangeTransfer moves Amount from the own account Name to the own account Other on Day.
+	ChangeTransfer FactKind = "change.transfer"
+	// ChangeBalance sets the balance of the account Name from Than to Amount.
+	ChangeBalance FactKind = "change.balance"
+	// ChangeGoal sets Amount aside for the goal Name in the account Other.
+	ChangeGoal FactKind = "change.goal"
+)
+
+// Figures behind an answer that no answer above says the same way.
+const (
+	FigureSpent   FactKind = "figure.spent"   // spending on Name, on everything without one
+	FigureIncome  FactKind = "figure.income"  // income
+	FigureCash    FactKind = "figure.cash"    // cash and savings
+	FigureBills   FactKind = "figure.bills"   // Count bills
+	FigureGoals   FactKind = "figure.goals"   // what goals ask for this month
+	FigureWorth   FactKind = "figure.worth"   // net worth
+	FigureAccount FactKind = "figure.account" // the balance of the account Name
+	FigureBudget  FactKind = "figure.budget"  // what is left of the budget Name
+	FigureGoal    FactKind = "figure.goal"    // what the goal Name has
+	FigurePayment FactKind = "figure.payment" // the payment to Name on Day
+)
+
+// Habits. A habit is said when it held in each of the last three whole months.
+const (
+	// HabitWeekend: Amount more is spent on a day of the weekend than on another day.
+	HabitWeekend FactKind = "habit.weekend"
+	// HabitPayday: Amount more a day is spent in the three days after an income.
+	HabitPayday FactKind = "habit.payday"
+)
+
+// Owner is the page a figure or a check belongs to.
+type Owner string
+
+// The owners.
+const (
+	OfHome         Owner = "home"
+	OfTransactions Owner = "transactions"
+	OfAccounts     Owner = "accounts"
+	OfBills        Owner = "recurring"
+	OfBudgets      Owner = "budgets"
+	OfGoals        Owner = "goals"
+	OfWorth        Owner = "networth"
+	OfPlanning     Owner = "planning"
+	OfTasks        Owner = "todo"
+)
