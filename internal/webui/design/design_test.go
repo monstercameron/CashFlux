@@ -7,6 +7,7 @@ package design_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,6 +36,25 @@ func draw(t *testing.T, app *webuitest.App, view func(context.Context) h.Node) *
 
 func text(node func(context.Context) h.Node) func(t *testing.T) string {
 	return func(t *testing.T) string { return draw(t, webuitest.New(t), node).Text() }
+}
+
+// query is a kernel query whose answer a test changes. Pages load on goroutines of their own.
+type query[T any] struct {
+	mu     sync.Mutex
+	answer T
+	err    error
+}
+
+func (q *query[T]) set(answer T, err error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.answer, q.err = answer, err
+}
+
+func (q *query[T]) run(context.Context) (T, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.answer, q.err
 }
 
 func TestAmounts(t *testing.T) {
@@ -90,11 +110,12 @@ func TestPageOpening(t *testing.T) {
 // Loading again must not redraw what is on screen: a half-filled form would be lost.
 func TestLoadKeepsWhatIsThere(t *testing.T) {
 	app := webuitest.New(t)
-	answer, fail := "first", error(nil)
+	var source query[string]
+	source.set("first", nil)
 	drawn := 0
 	var data *design.Data[string]
 	s := draw(t, app, func(ctx context.Context) h.Node {
-		data = design.Read(ctx, func(context.Context) (string, error) { return answer, fail })
+		data = design.Read(ctx, source.run)
 		return design.Load(ctx, design.LoadOpts[string]{Data: data, View: func(_ context.Context, v rx.Getter[string]) h.Node {
 			drawn++
 			return h.P(h.Text(v))
@@ -104,13 +125,13 @@ func TestLoadKeepsWhatIsThere(t *testing.T) {
 		return func() bool { p := s.QueryAll("p"); return len(p) > 0 && p[0].Text() == want }
 	}
 	s.WaitFor("the data", says("first"))
-	answer = "second"
+	source.set("second", nil)
 	data.Reload()
 	s.WaitFor("the new data", says("second"))
-	fail = kernel.ErrBusy
+	source.set("", kernel.ErrBusy)
 	data.Reload()
 	s.WaitFor("the failure", func() bool { return len(s.QueryAll(`[role="alert"]`)) == 1 })
-	fail, answer = nil, "third"
+	source.set("third", nil)
 	s.Press("button", "Try again")
 	s.WaitFor("the data after trying again", func() bool { return says("third")() && len(s.QueryAll(`[role="alert"]`)) == 0 })
 	if drawn != 1 {
@@ -119,16 +140,17 @@ func TestLoadKeepsWhatIsThere(t *testing.T) {
 }
 
 func TestLoadFailsAndRecovers(t *testing.T) {
-	fail := errors.New("disk")
+	var source query[int]
+	source.set(0, errors.New("disk"))
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return design.Load(ctx, design.LoadOpts[int]{
-			Data:  design.Read(ctx, func(context.Context) (int, error) { return 0, fail }),
+			Data:  design.Read(ctx, source.run),
 			Empty: func(n int) bool { return n == 0 }, EmptyView: &widgets.EmptyOpts{Title: kit.Lit("Nothing here yet")},
 			View: func(context.Context, rx.Getter[int]) h.Node { return h.T("full") },
 		})
 	})
 	s.Find("button", "Try again")
-	fail = nil
+	source.set(0, nil)
 	s.Press("button", "Try again")
 	s.WaitFor("the empty view", func() bool { return len(s.QueryAll("h3")) == 1 })
 }
