@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+
+package assistant
+
+import "github.com/monstercameron/GoWebFrameWerks/i18n"
+
+// shareText is what a person reads before something is sent.
+var shareText = map[string]string{
+	"web.assistant.share.none":   "Stays on this device",
+	"web.assistant.share.totals": "Sends totals to {service}",
+	"web.assistant.share.detail": "Sends payments and shops to {service}",
+	"web.assistant.share.change": "Change",
+
+	"web.assistant.send":        "Send to {service}",
+	"web.assistant.send.title":  "What is sent",
+	"web.assistant.send.says":   "This cannot be answered on this device. {service} can, with your own key.",
+	"web.assistant.send.server": "This cannot be answered on this device. Your CashFlux server can ask {service}.",
+	"web.assistant.send.helper": "This runs by itself. Each time it sends this to {service}.",
+	"web.assistant.send.lasts":  "This holds for this conversation until you change it. Nothing is sent before your next question.",
+	"web.assistant.send.see":    "What it may see",
+	"web.assistant.send.totals": "Totals only",
+	"web.assistant.send.detail": "Payments and shops too",
+	"web.assistant.send.goes":   "Goes along",
+	"web.assistant.send.stays":  "Stays here",
+	"web.assistant.send.cost":   "Costs {amount} at most.",
+	"web.assistant.send.cent":   "Costs less than a cent.",
+	"web.assistant.send.price":  "The price of this model is not known.",
+	"web.assistant.send.not":    "Not now",
+	"web.assistant.send.save":   "Save changes",
+	"web.assistant.send.saved":  "Changes saved",
+	"web.assistant.send.keep":   "Keep everything here",
+
+	"web.assistant.item.question": "Your question",
+	"web.assistant.item.own":      "Your instructions and what you asked it to remember",
+	"web.assistant.item.private":  "Notes, files and account numbers",
+}
+
+var shareCounts = map[string]i18n.PluralForms{
+	"web.assistant.item.talk":       {One: "{count} earlier message", Other: "{count} earlier messages"},
+	"web.assistant.item.totals":     {One: "Totals of {count} month", Other: "Totals of {count} months"},
+	"web.assistant.item.categories": {One: "{count} category name", Other: "{count} category names"},
+	"web.assistant.item.budgets":    {One: "{count} budget", Other: "{count} budgets"},
+	"web.assistant.item.goals":      {One: "{count} goal", Other: "{count} goals"},
+	"web.assistant.item.accounts":   {One: "{count} account with name and balance", Other: "{count} accounts with name and balance"},
+	"web.assistant.item.payments":   {One: "{count} payment with shop, day and amount", Other: "Up to {count} payments with shop, day and amount"},
+	"web.assistant.item.bills":      {One: "{count} bill", Other: "{count} bills"},
+
+	"web.assistant.changed.by":   {One: "{count} purchase explains most of it.", Other: "{count} purchases explain most of it."},
+	"web.assistant.auto.some":    {One: "{count} helper sends data to {service} by itself.", Other: "{count} helpers send data to {service} by themselves."},
+	"web.assistant.checks.count": {One: "{on} of {count} on", Other: "{on} of {count} on"},
+	"web.assistant.use.count":    {One: "{count} request", Other: "{count} requests"},
+	"web.assistant.cost.unknown": {One: "{count} request without a known price is not in the total.", Other: "{count} requests without a known price are not in the total."},
+}
+
+// factText has the words for every assistant.FactKind.
+var factText = map[string]string{
+	factCopy + "start.spendable":     "What can we spend?",
+	factCopy + "start.bills":         "Which bills are due?",
+	factCopy + "start.afford":        "Can we afford {amount} in {month}?",
+	factCopy + "start.category":      "What did we spend on {name} last month?",
+	factCopy + "start.subscriptions": "What do our subscriptions cost?",
+	factCopy + "start.budget":        "How can we keep to the budget {name}?",
+	factCopy + "start.finding":       "What should I do about {name}?",
+	factCopy + "start.credit":        "How can we lower what our cards cost?",
+	factCopy + "start.rules":         "Which rules would save me the most work?",
+	factCopy + "start.health":        "What would help our finances the most?",
+	factCopy + "start.report":        "What stands out in our reports?",
+
+	factCopy + "found.unpaid":  "{name}, {amount}, was due {day} and has not come out of any account.",
+	factCopy + "found.dearer":  "{name} went up from {than} to {amount}.",
+	factCopy + "found.large":   "{amount} at {name} on {day} is far more than usual.",
+	factCopy + "found.new":     "{name} looks like a new subscription, {amount} on {day}.",
+	factCopy + "found.fee":     "{name} was charged {amount} in fees and interest this month.",
+	factCopy + "found.moved":   "The balance of {name} moved by {amount} since {day}, which is unusual.",
+	factCopy + "found.balance": "The balance of {name} was last confirmed {day}.",
+	factCopy + "found.short":   "{name} is expected to be {amount} short on {day}.",
+
+	factCopy + "say.spendable":        "You can spend {amount} until {until}.",
+	factCopy + "say.short":            "You are {amount} short until {until}.",
+	factCopy + "say.cash":             "You have {amount} in cash and savings.",
+	factCopy + "say.worth":            "Your net worth is {amount}.",
+	factCopy + "say.owed":             "You owe {amount} more than you own.",
+	factCopy + "say.account":          "{name} holds {amount}.",
+	factCopy + "say.debt":             "You owe {amount} on {name}.",
+	factCopy + "say.spent":            "You spent {amount} on {name} from {day} to {until}.",
+	factCopy + "say.spent.all":        "You spent {amount} from {day} to {until}.",
+	factCopy + "say.spentNothing":     "You spent nothing on {name} from {day} to {until}.",
+	factCopy + "say.spentNothing.all": "You spent nothing from {day} to {until}.",
+	factCopy + "say.more":             "That is {amount} more than from {day} to {until}.",
+	factCopy + "say.less":             "That is {amount} less than from {day} to {until}.",
+	factCopy + "say.same":             "That is the same as from {day} to {until}.",
+	factCopy + "say.noBills":          "No bill is due until {until}.",
+	factCopy + "say.bill":             "The next one is {name}, {amount}, {day}.",
+	factCopy + "say.budget":           "{amount} is left of the budget {name} until {until}.",
+	factCopy + "say.budgetOver":       "The budget {name} is {amount} over.",
+	factCopy + "say.goal":             "{name} has {amount} of {than}.",
+	factCopy + "say.goalBy":           "At this pace it is reached by {day}.",
+	factCopy + "say.afford":           "Yes. After spending {amount} in {month} you would still have {than} on the lowest day.",
+	factCopy + "say.notAfford":        "No. After spending {amount} in {month} you would be {than} short by {until}.",
+	factCopy + "say.missing":          "That leaves out amounts in {currencies}, which have no exchange rate.",
+	factCopy + "say.unknown":          "I cannot work this out. Amounts in {currencies} have no exchange rate, so the figure is unknown and not zero.",
+	factCopy + "say.cannot":           "I cannot work that out on this device. With an AI service I could.",
+
+	factCopy + "change.task":           "New to-do, due {day}",
+	factCopy + "change.task.open":      "New to-do",
+	factCopy + "change.payment":        "New payment of {day} from {other}",
+	factCopy + "change.income":         "New income of {day} to {other}",
+	factCopy + "change.category":       "{other} instead of {was}, {day}",
+	factCopy + "change.category.first": "{other} instead of no category, {day}",
+	factCopy + "change.rule":           "From now on payments to this shop go to {other}",
+	factCopy + "change.transfer":       "Move it to {other}, {day}",
+	factCopy + "change.balance":        "New balance instead of {than}",
+	factCopy + "change.goal":           "Set aside in {other}",
+
+	factCopy + "figure.spent":     "Spent on {name}",
+	factCopy + "figure.spent.all": "Spent",
+	factCopy + "figure.income":    "Income",
+	factCopy + "figure.cash":      "Cash and savings",
+	factCopy + "figure.goals":     "For goals this month",
+	factCopy + "figure.worth":     "Net worth",
+	factCopy + "figure.account":   "{name}",
+	factCopy + "figure.budget":    "Left of the budget {name}",
+	factCopy + "figure.goal":      "Set aside for {name}",
+	factCopy + "figure.payment":   "{name}, {day}",
+
+	factCopy + "habit.weekend": "You spend {amount} more a day on weekends.",
+	factCopy + "habit.payday":  "In the three days after an income you spend {amount} more a day.",
+}
+
+// factCounts has the words that depend on a number, also for several findings of one kind.
+var factCounts = map[string]i18n.PluralForms{
+	factCopy + "found.duplicate":         {One: "{name} was charged {count} time, {amount}.", Other: "{name} was charged {count} times, {amount} each time."},
+	factCopy + "found.unsorted":          {One: "{count} payment has no category, {amount}.", Other: "{count} payments have no category, {amount} together."},
+	factCopy + "found.duplicate.several": {One: "{count} payment may be booked twice.", Other: "{count} payments may be booked twice."},
+	factCopy + "found.unpaid.several":    {One: "{count} bill has not come out of any account.", Other: "{count} bills have not come out of any account."},
+	factCopy + "found.dearer.several":    {One: "{count} bill went up.", Other: "{count} bills went up."},
+	factCopy + "found.large.several":     {One: "{count} payment is far larger than usual.", Other: "{count} payments are far larger than usual."},
+	factCopy + "found.new.several":       {One: "{count} payment looks like a new subscription.", Other: "{count} payments look like new subscriptions."},
+	factCopy + "found.fee.several":       {One: "{count} account was charged fees or interest.", Other: "{count} accounts were charged fees or interest."},
+	factCopy + "found.moved.several":     {One: "{count} balance moved unusually.", Other: "{count} balances moved unusually."},
+	factCopy + "found.balance.several":   {One: "{count} balance needs confirming.", Other: "{count} balances need confirming."},
+	factCopy + "found.short.several":     {One: "{count} account is expected to run short.", Other: "{count} accounts are expected to run short."},
+
+	factCopy + "say.bills":         {One: "{count} bill of {amount} is due until {until}.", Other: "{count} bills are due until {until}, {amount} together."},
+	factCopy + "say.subscriptions": {One: "Your {count} subscription costs {amount} a month.", Other: "Your {count} subscriptions cost {amount} a month."},
+	factCopy + "say.findings":      {One: "{count} thing looks unusual.", Other: "{count} things look unusual."},
+	factCopy + "say.tasks":         {One: "{count} to-do is open.", Other: "{count} to-dos are open."},
+	factCopy + "change.merge":      {One: "Keep one of {count} entry, {day}", Other: "Keep one of {count} entries, {day}"},
+	factCopy + "figure.bills":      {One: "{count} bill", Other: "{count} bills"},
+}

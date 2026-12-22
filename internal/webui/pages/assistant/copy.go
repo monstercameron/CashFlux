@@ -2,7 +2,214 @@
 
 package assistant
 
-import "github.com/monstercameron/GoWebFrameWerks/i18n"
+import (
+	"maps"
 
-// Copy is the wording of the page.
-var Copy = i18n.Catalog{}
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+)
+
+// Copy is the wording of the page. What the kernel says is in factText and factCounts, what is sent
+// in shareText and shareCounts.
+var Copy = i18n.Catalog{
+	Messages: joined(pageText, viewText, shareText, factText),
+	Plurals:  joined(pageCounts, shareCounts, factCounts),
+}
+
+func joined[V any](parts ...map[string]V) map[string]V {
+	out := make(map[string]V)
+	for _, part := range parts {
+		maps.Copy(out, part)
+	}
+	return out
+}
+
+var pageText = map[string]string{
+	"web.assistant.title":            "Assistant",
+	"web.assistant.view":             "View",
+	"web.assistant.view.ask":         "Ask",
+	"web.assistant.view.insights":    "Insights",
+	"web.assistant.view.automations": "Automations",
+	"web.assistant.new":              "New conversation",
+	"web.assistant.all":              "All conversations",
+	"web.assistant.rename":           "Rename",
+	"web.assistant.name":             "Name",
+	"web.assistant.renamed":          "Conversation renamed",
+	"web.assistant.download":         "Download",
+	"web.assistant.download.failed":  "The file could not be saved.",
+	"web.assistant.remove":           "Delete",
+	"web.assistant.removed":          "Conversation deleted",
+	"web.assistant.days":             "{from} to {to}",
+	"web.assistant.empty.title":      "Ask about your money",
+	"web.assistant.empty.text":       "Add an account first. Then you can ask what you can spend, what is due and where it went.",
+	"web.assistant.empty.add":        "Add account",
+
+	"web.assistant.answer.see":      "See it",
+	"web.assistant.answer.none":     "Nothing looks unusual in your accounts right now.",
+	"web.assistant.answer.partial":  "Nothing looks unusual in what could be checked. Amounts in {currencies} have no exchange rate.",
+	"web.assistant.answer.rate":     "Add rate for {currencies}",
+	"web.assistant.month.more":      "You have spent {amount} this month, {change} more than by {before}.",
+	"web.assistant.month.less":      "You have spent {amount} this month, {change} less than by {before}.",
+	"web.assistant.month.same":      "You have spent {amount} this month, the same as by {before}.",
+	"web.assistant.month.first":     "You have spent {amount} this month. There is no earlier month to compare it with yet.",
+	"web.assistant.month.none":      "Nothing is spent yet this month.",
+	"web.assistant.month.rose":      "{category} rose most.",
+	"web.assistant.month.fell":      "{category} fell most.",
+	"web.assistant.month.missing":   "That leaves out amounts in {currencies}, which have no exchange rate.",
+	"web.assistant.limit.reached":   "You have used what you allow for AI this month. Questions that can be answered here still work.",
+	"web.assistant.limit.reachedOf": "You have used the {amount} you allow for AI this month. Questions that can be answered here still work.",
+	"web.assistant.limit.here":      "What you allow for AI this month is used up.",
+	"web.assistant.limit.change":    "Change limit",
+	"web.assistant.key.refused":     "{service} did not accept your key.",
+	"web.assistant.key.check":       "Check key",
+
+	"web.assistant.ask.label":       "Your question",
+	"web.assistant.ask.placeholder": "Can we afford a new sofa in May?",
+	"web.assistant.ask":             "Ask",
+	"web.assistant.ask.send":        "Send",
+	"web.assistant.ask.stop":        "Stop",
+	"web.assistant.ask.latest":      "Newest message",
+	"web.assistant.edit.says":       "This takes the place of your earlier question and the answers after it.",
+	"web.assistant.edit.stop":       "Keep the earlier one",
+
+	"web.assistant.by.you":         "You asked",
+	"web.assistant.by.device":      "Worked out on this device",
+	"web.assistant.by.totals":      "From {service}, which saw totals",
+	"web.assistant.by.detail":      "From {service}, which saw payments and shops",
+	"web.assistant.why":            "How I got this",
+	"web.assistant.copy":           "Copy",
+	"web.assistant.copied":         "Copied",
+	"web.assistant.question.more":  "More for this question",
+	"web.assistant.again":          "Ask again",
+	"web.assistant.edit":           "Edit question",
+	"web.assistant.needs":          "To say more I would need to see single payments.",
+	"web.assistant.needs.decide":   "Decide",
+	"web.assistant.unknown.ask":    "Ask {service}",
+	"web.assistant.setup":          "Set up an AI service",
+	"web.assistant.offline":        "You are offline. I can still answer questions about balances, spending, bills, budgets and goals.",
+	"web.assistant.reason.setup":   "No AI service is set up.",
+	"web.assistant.reason.offline": "You are offline.",
+	"web.assistant.reason.answer":  "{service} did not answer. Your question is kept.",
+	"web.assistant.reason.cost":    "This could cost {amount}, more than the {left} left this month.",
+	"web.assistant.reason.gone":    "It was deleted meanwhile.",
+	"web.assistant.reason.changed": "It was changed meanwhile.",
+	"web.assistant.reason.done":    "It is already so.",
+
+	"web.assistant.list":        "Conversations",
+	"web.assistant.list.search": "Search conversations",
+	"web.assistant.list.none":   "Nothing found for “{words}”.",
+	"web.assistant.list.shared": "Everybody in the household can read these.",
+
+	"web.assistant.plan.title":     "Changes to check",
+	"web.assistant.plan.says":      "Nothing is changed yet.",
+	"web.assistant.plan.include":   "Include the change to {name}",
+	"web.assistant.plan.gone":      "Not possible any more",
+	"web.assistant.plan.make.none": "Make changes",
+	"web.assistant.plan.none":      "Choose at least one change.",
+	"web.assistant.plan.no":        "Change nothing",
+	"web.assistant.plan.declined":  "Nothing was changed",
+	"web.assistant.plan.see":       "See them",
+	"web.assistant.plan.done":      "Made",
+	"web.assistant.plan.moved":     "Your data changed meanwhile. Look at the changes again.",
+
+	"web.assistant.why.figures": "From your books",
+	"web.assistant.why.sent":    "What was sent",
+	"web.assistant.why.nothing": "Nothing left this device.",
+	"web.assistant.why.to":      "Asked {service}: {moment}.",
+	"web.assistant.why.cost":    "Cost",
+}
+
+var pageCounts = map[string]i18n.PluralForms{
+	"web.assistant.answer.findings": {One: "One thing is worth a look: {finding}", Other: "{count} things are worth a look. First: {finding}"},
+	"web.assistant.answer.seeAll":   {One: "See it", Other: "See all {count}"},
+	"web.assistant.list.more":       {One: "Show {count} more", Other: "Show {count} more"},
+	"web.assistant.plan":            {One: "{count} change to check", Other: "{count} changes to check"},
+	"web.assistant.plan.check":      {One: "Check it", Other: "Check them"},
+	"web.assistant.plan.make":       {One: "Make {count} change", Other: "Make {count} changes"},
+	"web.assistant.plan.made":       {One: "{count} change made", Other: "{count} changes made"},
+	"web.assistant.plan.madeOf":     {One: "{made} of {count} change made", Other: "{made} of {count} changes made"},
+}
+
+// viewText is the wording of Insights and Automations.
+var viewText = map[string]string{
+	"web.assistant.look":           "Worth a look",
+	"web.assistant.look.none":      "Nothing to look at.",
+	"web.assistant.look.each":      "Show each",
+	"web.assistant.look.fewer":     "Show fewer",
+	"web.assistant.look.compare":   "Compare them",
+	"web.assistant.look.pay":       "Mark as paid",
+	"web.assistant.look.balance":   "Confirm balance",
+	"web.assistant.look.payment":   "See the payment",
+	"web.assistant.look.bill":      "See the bill",
+	"web.assistant.look.sort":      "Choose categories",
+	"web.assistant.look.dismiss":   "Dismiss",
+	"web.assistant.look.dismissed": "Finding dismissed",
+
+	"web.assistant.changed":        "What changed",
+	"web.assistant.changed.more":   "{amount} more than usual.",
+	"web.assistant.changed.less":   "{amount} less than usual.",
+	"web.assistant.changed.none":   "Every category is close to its usual amount.",
+	"web.assistant.changed.once":   "It was a one-time thing",
+	"web.assistant.changed.expect": "Expect this from now on",
+	"web.assistant.changed.judged": "Changes saved",
+	"web.assistant.habits":         "Habits",
+
+	"web.assistant.auto.none":       "Nothing here sends anything by itself.",
+	"web.assistant.auto.cost":       "AI has cost {amount} this month.",
+	"web.assistant.auto.costOf":     "AI has cost {amount} this month, of the {limit} you allow.",
+	"web.assistant.off":             "Off",
+	"web.assistant.switch.on":       "Switch on",
+	"web.assistant.switch.off":      "Switch off",
+	"web.assistant.switch.on.name":  "Switch on: {name}",
+	"web.assistant.switch.off.name": "Switch off: {name}",
+
+	"web.assistant.helper.week":          "Look back at the week",
+	"web.assistant.helper.week.says":     "Sums up the last seven days and leaves it as a conversation.",
+	"web.assistant.helper.month":         "Look back at the month",
+	"web.assistant.helper.month.says":    "Compares the last month with the ones before it.",
+	"web.assistant.helper.bills":         "Look for cheaper bills",
+	"web.assistant.helper.bills.says":    "Goes through what repeats and says where a better price is likely.",
+	"web.assistant.helper.workflow":      "{name}",
+	"web.assistant.helper.workflow.says": "A question that a workflow in Studio asks.",
+
+	"web.assistant.checks":          "Checks on this device",
+	"web.assistant.checks.tell":     "Tell me about new findings",
+	"web.assistant.checks.saved":    "Changes saved",
+	"web.assistant.check.duplicate": "Payments that may be booked twice",
+	"web.assistant.check.unpaid":    "Bills that did not come out",
+	"web.assistant.check.dearer":    "Bills that went up",
+	"web.assistant.check.large":     "Unusually large payments",
+	"web.assistant.check.new":       "New subscriptions",
+	"web.assistant.check.fee":       "Fees and interest",
+	"web.assistant.check.moved":     "Balances that moved unusually",
+	"web.assistant.check.balance":   "Balances that need confirming",
+	"web.assistant.check.short":     "Accounts that will run short",
+	"web.assistant.check.unsorted":  "Payments without a category",
+	"web.assistant.of.home":         "Home",
+	"web.assistant.of.transactions": "Transactions",
+	"web.assistant.of.accounts":     "Accounts",
+	"web.assistant.of.bills":        "Bills",
+	"web.assistant.of.budgets":      "Budgets",
+	"web.assistant.of.goals":        "Goals",
+	"web.assistant.of.worth":        "Net worth",
+	"web.assistant.of.planning":     "Planning",
+	"web.assistant.of.tasks":        "To-do",
+	"web.assistant.cost":            "What AI cost this month",
+	"web.assistant.cost.open":       "not known",
+	"web.assistant.cost.cent":       "less than a cent",
+	"web.assistant.cost.settings":   "Key, service and limit",
+	"web.assistant.use.questions":   "Questions here",
+	"web.assistant.use.helpers":     "Helpers that run by themselves",
+	"web.assistant.use.imports":     "Reading files and receipts",
+	"web.assistant.use.other":       "Buttons on other pages",
+	"web.assistant.often.never":     "Never",
+	"web.assistant.often.now":       "At once",
+	"web.assistant.often.daily":     "Every day",
+	"web.assistant.often.weekly":    "Every week",
+	"web.assistant.often.monthly":   "Every month",
+	"web.assistant.sends":           "Sends by itself",
+	"web.assistant.sends.totals":    "{often} it sends totals to {service}, for {amount} at most each time.",
+	"web.assistant.sends.detail":    "{often} it sends payments and shops to {service}, for {amount} at most each time.",
+	"web.assistant.sends.allow":     "Allow and switch on",
+	"web.assistant.sends.on":        "Helper switched on",
+	"web.assistant.sends.off":       "Helper switched off",
+}
