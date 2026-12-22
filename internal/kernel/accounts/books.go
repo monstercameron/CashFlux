@@ -157,7 +157,7 @@ func (b *books) checked(account domain.Account) time.Time {
 }
 
 func (b *books) old(account domain.Account) bool {
-	return accountkind.Of(account, b.today) != accountkind.Bills && freshness.IsStale(account, b.windows, b.now)
+	return accountkind.Confirmable(account) && freshness.IsStale(account, b.windows, b.now)
 }
 
 // valued reports whether somebody has to say what an account is worth, because nothing is paid in

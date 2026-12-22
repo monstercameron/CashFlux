@@ -16,21 +16,19 @@ import (
 // Kind is a rough kind of account.
 type Kind string
 
-// The kinds. Locked is cash that cannot be used before a day, Loans includes mortgages, and Bills is
-// what a utility company is owed.
+// The kinds. Locked is cash that cannot be used before a day, and Loans includes mortgages.
 const (
 	Cash     Kind = "cash"
 	Locked   Kind = "locked"
-	Cards    Kind = "cards"
-	Loans    Kind = "loans"
 	Invested Kind = "invested"
 	Property Kind = "property"
 	Other    Kind = "other"
-	Bills    Kind = "bills"
+	Cards    Kind = "cards"
+	Loans    Kind = "loans"
 )
 
-// All returns the kinds in the order lists show them.
-func All() []Kind { return []Kind{Cash, Locked, Cards, Loans, Invested, Property, Other, Bills} }
+// All returns the kinds in the order every page shows them: what people own, then what they owe.
+func All() []Kind { return []Kind{Cash, Locked, Invested, Property, Other, Cards, Loans} }
 
 // OfType returns the kind of a type of account. It is never Locked, which depends on the account and
 // the day. A type that is not known is Other.
@@ -46,8 +44,6 @@ func OfType(t domain.AccountType) Kind {
 		return Invested
 	case domain.TypeProperty, domain.TypeVehicle:
 		return Property
-	case domain.TypeUtilities:
-		return Bills
 	default:
 		return Other
 	}
@@ -73,3 +69,7 @@ func Counts(a domain.Account) bool { return a.CountsInNetWorth() }
 func Spendable(a domain.Account, stated int64, day time.Time) bool {
 	return Counts(a) && Of(a, day) == Cash && stated >= 0
 }
+
+// Confirmable reports whether somebody can look up an account's balance and confirm it. A utilities
+// account cannot be: it stands for a bill, and has no balance at a bank.
+func Confirmable(a domain.Account) bool { return a.Type != domain.TypeUtilities }

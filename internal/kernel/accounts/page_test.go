@@ -86,8 +86,8 @@ func TestPageByKind(t *testing.T) {
 	_, api := wealthy(t)
 	got := page(t, api, accounts.View{By: accounts.ByKind, Archived: true})
 	wantOutline(t, got,
-		"own:cash: euro held savings spare checking isk", "own:locked: locked", "own:cards: visa", "own:invested: fund",
-		"owe:cards: card", "owe:bills: power")
+		"own:cash: euro held savings spare checking isk", "own:locked: locked", "own:invested: fund", "own:cards: visa",
+		"owe:other: power", "owe:cards: card")
 	if got.Accounts != 11 || !got.CanSearch || !got.CanEdit || !got.CanTransfer || !got.HasGroups || !got.Today.Equal(day(18)) {
 		t.Errorf("page = %+v", got)
 	}
@@ -109,7 +109,7 @@ func TestPageByKind(t *testing.T) {
 	if owe.Kind != accounts.YouOwe || owe.Total.Amount != usd(140_00) {
 		t.Errorf("owed %+v", owe.Total)
 	}
-	euro, visa := cash.Rows[0], own.Groups[2].Rows[0]
+	euro, visa := cash.Rows[0], own.Groups[3].Rows[0]
 	if *euro.Amount != money.New(90_00, "EUR") || *euro.InBase != usd(135_00) || !euro.Old || !euro.Checked.IsZero() {
 		t.Errorf("euro row %+v", euro)
 	}

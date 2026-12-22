@@ -21,7 +21,7 @@ func TestEveryTypeHasAKind(t *testing.T) {
 		domain.TypeLoan: accountkind.Loans, domain.TypePersonalLoan: accountkind.Loans, domain.TypeMortgage: accountkind.Loans,
 		domain.TypeInvestment: accountkind.Invested, domain.TypeRetirement: accountkind.Invested, domain.TypeCrypto: accountkind.Invested,
 		domain.TypeProperty: accountkind.Property, domain.TypeVehicle: accountkind.Property,
-		domain.TypeUtilities: accountkind.Bills, domain.TypeOther: accountkind.Other, "barter": accountkind.Other,
+		domain.TypeUtilities: accountkind.Other, domain.TypeOther: accountkind.Other, "barter": accountkind.Other,
 	}
 	for accountType, kind := range want {
 		if got := accountkind.OfType(accountType); got != kind {
@@ -30,6 +30,21 @@ func TestEveryTypeHasAKind(t *testing.T) {
 		if !slices.Contains(accountkind.All(), kind) {
 			t.Errorf("%s has no place in the order", kind)
 		}
+	}
+}
+
+// What people own comes before what they owe, on every page.
+func TestTheOrderFollowsTheTwoSides(t *testing.T) {
+	want := []accountkind.Kind{accountkind.Cash, accountkind.Locked, accountkind.Invested, accountkind.Property,
+		accountkind.Other, accountkind.Cards, accountkind.Loans}
+	if got := accountkind.All(); !slices.Equal(got, want) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestABillHasNoBalanceToConfirm(t *testing.T) {
+	if accountkind.Confirmable(domain.Account{Type: domain.TypeUtilities}) || !accountkind.Confirmable(domain.Account{Type: domain.TypeSavings}) {
+		t.Error("only a utilities account stands for a bill")
 	}
 }
 

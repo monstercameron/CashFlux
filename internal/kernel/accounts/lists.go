@@ -303,8 +303,7 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 	var out Opening
 	var cash, cards, owned, owes tally
 	for _, account := range inUse {
-		kind := accountkind.Of(account, b.today)
-		if kind != accountkind.Bills {
+		if accountkind.Confirmable(account) {
 			out.Counted++
 			if b.old(account) {
 				out.Old++
@@ -326,7 +325,7 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 			}
 		} else {
 			owes = append(owes, amount.Neg())
-			if kind == accountkind.Cards {
+			if accountkind.Of(account, b.today) == accountkind.Cards {
 				cards = append(cards, amount.Neg())
 			}
 		}

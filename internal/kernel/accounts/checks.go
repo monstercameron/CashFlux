@@ -61,10 +61,10 @@ func (s service) Checks(ctx context.Context) (Checks, error) {
 		for _, group := range b.byBank(b.rows(b.inUse, nil)) {
 			bank := Bank{Name: group.Name}
 			for _, row := range group.Rows {
-				if row.Kind == accountkind.Bills || row.Amount == nil {
+				account := b.accounts[row.AccountID]
+				if !accountkind.Confirmable(account) || row.Amount == nil {
 					continue
 				}
-				account := b.accounts[row.AccountID]
 				owned, _ := balancesheet.SideOf(account, row.Amount.Amount)
 				check := Check{AccountID: row.AccountID, Name: row.Name, Checked: row.Checked, Old: row.Old,
 					CheckedToday: row.Checked.Equal(b.today), Debt: account.IsLiability(), Owed: !owned,
