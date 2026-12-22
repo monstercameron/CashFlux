@@ -14,7 +14,7 @@ Every week: add a photo, say what it belongs to. A few times a year: find one an
 | Does not | keep or delete files | read amounts out of a file, or make transactions |
 | Link | its copy of a statement is a file here, and it says so | "Import as transactions" goes to `/documents?file=<id>`; a saved statement links to `/documents?open=<import id>` |
 
-Proposal: the menu says "Import" for Documents, or "Import" becomes a button on Transactions and leaves the menu (#483 asks the same). Accounts, Transactions, Goals and custom pages add and show their own files where they are used; Files is the one place that shows all of them.
+Both designs ask for the same: the menu calls Documents "Imports", and both entries stay. Accounts, Transactions, Goals and custom pages add and show their own files where they are used; Files is the one place that shows all of them.
 
 ## 2. The answer
 From `Page.Opening`. The size is of the files alone, never of the app (#603).
@@ -76,7 +76,7 @@ A wide window adds: facts beside the name, the search field on the page, the dra
 | List | `design.Rows` with `Groups` from `Page.Groups`: a month when newest first, otherwise one group titled by its order. 20 rows, then `More` "Show 20 more". `Selection` | `Row` | title → `?open=<id>` |
 | A row | `Picture: FileID` (new, 9a); `Title` name; `Facts`: first use, or "Not used yet"; "and 2 more"; "Runs out Jan 14" (Watch when `Soon`, Bad when `Over`); size; "Missing" or "Damaged" (Bad). `Reading`: the day it was added. `Actions`: "Attach" when it is not used, "Choose again" when it is missing. `Menu`: Download, Rename, Attach, Delete (only when not used) | | below |
 | Several at once | `design.SelectionBar`: "Download", "Delete" | `Page.IDs` | `Remove`, refused as a whole when one is in use |
-| Space | panel below the list: `kit.Meter` (`Max` 100) and its sentence, `widgets.Descriptions` with one line for each kind that has files, link "Save a backup" to `/settings?view=backup` | `Page.Space` | |
+| Space | panel below the list: `kit.Meter` (`Max` 100) and its sentence, `widgets.Descriptions` with one line for each kind that has files, link "Save a backup" to `/settings?view=data&open=backup` | `Page.Space` | |
 | A file, `?open=<id>` | `design.Drawer` with `design.Record`, inside an `h.Key` on state and uses, since its buttons depend on them | `File` | below |
 | Adding, `?open=new` | `design.Drawer` with `design.PickFiles{Multiple: true}` (new, 9a). Each added file becomes a line with a link "Say what it is for" (`?attach=<id>`). "Done" closes | | `Add` |
 | Attaching, `?attach=<id>` | `design.Editor`: `ChoiceInput` "It belongs to" (A transaction, An account), `PickInput` "Which one" by that choice | `Targets` | `Attach` |
@@ -178,7 +178,7 @@ Page(view View) Page                       // View{Search string; Show Show; By 
 File(fileID string) File
 Contents(fileID string) Contents           // Name with its ending, MIME, Data; for Download and pictures
 Targets(fileID string) Targets             // Transactions of the last 12 months, newest first, and Accounts in use; Choice{ID, Name string; Amount *money.Money; Day time.Time}
-Add(draft Draft); Restore(fileID string, u Upload)  // Draft{FileID string; Upload}; Upload{Name, MIME string; Data []byte}. Contents first, record second
+Add(draft Draft); Restore(fileID string, u Upload)  // Draft{FileID, ImportID string; Upload}; Upload{Name, MIME string; Data []byte}. Contents first, record second
 Rename(fileID, name string, stamp kernel.Stamp)
 Attach(fileID string, to Target); Detach(fileID string, from Target)  // Target{Kind UseKind; RecordID string}
 Remove(fileIDs []string)                   // ProblemInUse with the name of the first record that uses one
@@ -194,7 +194,7 @@ type Space struct { Used, Allowed int64; Percent int; Nearly bool; Kinds []KindS
 ```
 
 - One function lists the uses, for `Page`, `File`, `Remove` and `accounts`' `filesInUse` (#605); it belongs in `internal/artifactref`. An amount is the transaction's own, with its sign, never converted. A table keeps its file (#606), and its size is measured, not read from the record. `accounts.AttachDocument`, the receipts of Transactions and the photo of Goals should take the port instead of `Kept bool`, so that the page never handles where contents are.
-- Documents: `domain.Document` needs the id of its saved file, or an imported statement always looks unused.
-- **Other pages**: `/documents?file=<id>` and `?open=<import id>`; `/transactions?open=<id>`, `/accounts?open=<id>`, `/goals?open=<id>`, `/p/<slug>`; `/settings?view=backup`.
+- Documents keeps a statement through `Add` with `Draft.ImportID`, which is saved with the file; without it an imported statement always looks unused.
+- **Other pages**: `/documents?file=<id>` and `?open=<import id>`; `/transactions?open=<id>`, `/accounts?open=<id>`, `/goals?open=<id>`, `/p/<slug>`; `/settings?view=data&open=backup`.
 
 **9d. Libraries.** Filed: [Werks#218](https://github.com/monstercameron/GoWebFrameWerks/issues/218) show or open a file held as bytes: **without it, or a stand-in in `stopgap`, no stored picture can be drawn**; [Werks#219](https://github.com/monstercameron/GoWebFrameWerks/issues/219) make a photo smaller before reading it; [Widgets#217](https://github.com/monstercameron/GoWebFrameWidgets/issues/217) `Image` and `Lightbox` for pictures from the device: until then the drawer shows the picture without a viewer. **Sample data** for `cmd/cashflux-web`: a drawable receipt, a PDF, one file without contents, one that nothing uses. The sample's charts are SVG, which may not be added any more; they should become tables or PNG.
