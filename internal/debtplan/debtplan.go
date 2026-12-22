@@ -14,10 +14,10 @@
 package debtplan
 
 import (
-	"math"
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 )
 
@@ -51,54 +51,42 @@ type Biweekly struct {
 	HalfPaymentMinor int64
 }
 
-// SimulateBiweekly compares a monthly schedule against a fortnightly one.
+// SimulateBiweekly compares a monthly schedule against a fortnightly one, with the first payment on
+// start.
 //
-// Reports ok=false rather than a zero result when the loan cannot be modelled —
-// no balance, no term, or a payment too small to cover the interest. That last
-// case is the important one: a loan whose payment never touches the principal
-// does not "take a long time", it never ends, and reporting a large number of
-// months would dress an impossibility as a plan.
+// The fortnightly schedule is modelled as the monthly one plus a twelfth of a payment every month,
+// to the nearest minor unit. Lenders credit biweekly payments in different ways; what they have in
+// common is a thirteenth payment each year.
+//
+// Reports ok=false rather than a zero result when the loan cannot be modelled: no balance, no term,
+// or a rate or an amount that cannot be calculated with.
 func SimulateBiweekly(balanceMinor int64, aprPct float64, termMonths int, start time.Time) (Biweekly, bool) {
 	if balanceMinor <= 0 || termMonths <= 0 || aprPct < 0 {
 		return Biweekly{}, false
 	}
-	base := payoff.AmortizeFixed(balanceMinor, aprPct, termMonths, start)
-	if len(base) == 0 {
+	loan := payoff.Loan{Balance: balanceMinor, APRPercent: aprPct, Term: termMonths, First: start}
+	monthly, err := payoff.Amortize(loan)
+	if err != nil || !monthly.Clears {
 		return Biweekly{}, false
 	}
-	payment := base[0].PaymentMinor
-	monthlyInterest, _, _ := payoff.AmortSummary(base)
-
-	// The fortnightly schedule is modelled as the monthly one plus one extra
-	// payment a year, spread evenly. Simulating 26 actual fortnights would be
-	// more literal and LESS accurate about the thing being asked: lenders credit
-	// biweekly payments in different ways, and the honest common denominator is
-	// "you pay a thirteenth payment each year".
-	extraPerMonth := payment / 12
-	if extraPerMonth <= 0 {
+	loan.Extra, err = money.MulDiv(monthly.Payment, 1, 12, money.RoundHalfAwayFromZero)
+	if err != nil || loan.Extra <= 0 {
 		return Biweekly{}, false
 	}
-	fast := payoff.AmortizeWithExtra(balanceMinor, aprPct, termMonths, extraPerMonth, start)
-	if len(fast) == 0 {
+	fast, err := payoff.Amortize(loan)
+	if err != nil || !fast.Clears {
 		return Biweekly{}, false
 	}
-	fastInterest, _, _ := payoff.AmortSummary(fast)
-
-	b := Biweekly{
-		MonthlyMonths:         len(base),
-		BiweeklyMonths:        len(fast),
-		MonthlyInterestMinor:  monthlyInterest,
-		BiweeklyInterestMinor: fastInterest,
-		ExtraPerYearMinor:     payment,
-		HalfPaymentMinor:      (payment + 1) / 2,
-	}
-	if b.MonthsSaved = b.MonthlyMonths - b.BiweeklyMonths; b.MonthsSaved < 0 {
-		b.MonthsSaved = 0
-	}
-	if b.InterestSavedMinor = monthlyInterest - fastInterest; b.InterestSavedMinor < 0 {
-		b.InterestSavedMinor = 0
-	}
-	return b, true
+	return Biweekly{
+		MonthlyMonths:         len(monthly.Rows),
+		BiweeklyMonths:        len(fast.Rows),
+		MonthsSaved:           len(monthly.Rows) - len(fast.Rows),
+		MonthlyInterestMinor:  monthly.Interest,
+		BiweeklyInterestMinor: fast.Interest,
+		InterestSavedMinor:    monthly.Interest - fast.Interest,
+		ExtraPerYearMinor:     monthly.Payment,
+		HalfPaymentMinor:      monthly.Payment/2 + monthly.Payment%2,
+	}, true
 }
 
 // Debt is one balance being considered for consolidation.
@@ -114,6 +102,9 @@ type Debt struct {
 }
 
 // Consolidation compares keeping several debts separate against combining them.
+//
+// Both sides are about the same debts: the ones that can be paid off at their current payment. The
+// new loan pays off exactly those, so the two totals can be compared.
 type Consolidation struct {
 	// KeepMonths and KeepInterestMinor describe paying each debt off separately
 	// at its current payment.
@@ -125,26 +116,29 @@ type Consolidation struct {
 	NewInterestMinor int64
 	NewTotalMinor    int64
 	NewPaymentMinor  int64
-	// InterestDeltaMinor is the new plan's interest minus the current one:
-	// NEGATIVE means consolidating saves money.
+	// CostDeltaMinor is what the new plan costs more than the current one, in interest and
+	// fee together: NEGATIVE means consolidating saves money. It is also the difference
+	// between the two totals.
 	//
 	// The sign is this way round deliberately. The question is "what does
 	// switching do to me", and a saving is a reduction — presenting it as a
 	// positive "benefit" invites the reader to add it to something.
+	CostDeltaMinor int64
+	// InterestDeltaMinor is the interest part of CostDeltaMinor.
 	InterestDeltaMinor int64
 	// PaymentDeltaMinor is the change in what leaves the account each month.
 	// Positive means the new plan costs more per month.
 	PaymentDeltaMinor int64
 	// FeeMinor is the origination fee folded into the new loan.
 	FeeMinor int64
-	// Unmodelled names debts that had to be left out because they carry no
-	// payment, so a reader can see the comparison is incomplete rather than
+	// Unmodelled names debts that are on neither side, because they carry no payment or one
+	// that never pays them off, so a reader can see the comparison is incomplete rather than
 	// trusting a total that quietly excluded something.
 	Unmodelled []string
 }
 
-// Saves reports whether consolidating costs less interest overall.
-func (c Consolidation) Saves() bool { return c.InterestDeltaMinor < 0 }
+// Saves reports whether consolidating costs less overall, the fee included.
+func (c Consolidation) Saves() bool { return c.CostDeltaMinor < 0 }
 
 // TermShortenFactor is how much shorter a new term has to be before the saving
 // is mostly about the term rather than the rate.
@@ -172,69 +166,82 @@ func (c Consolidation) TermDriven() bool {
 
 // Consolidate compares keeping debts separate against one new loan.
 //
-// feePct is an origination fee as a percentage of the amount borrowed, added to
+// feePct is an origination fee as a percentage of the debts that are paid off, added to
 // the new balance — the fee is almost always financed rather than paid up front,
 // and a comparison that ignores it flatters every consolidation offer ever made.
 //
 // Reports ok=false when there is nothing to compare: fewer than two debts with a
-// balance, or a new term of zero.
+// balance, none that can be paid off at its current payment, a new term of zero, or
+// a rate or an amount that cannot be calculated with. Unmodelled is filled in either way.
 func Consolidate(debts []Debt, newAPRPct float64, newTermMonths int, feePct float64, start time.Time) (Consolidation, bool) {
 	var c Consolidation
 	usable := make([]Debt, 0, len(debts))
-	var total int64
 	for _, d := range debts {
-		if d.BalanceMinor <= 0 {
-			continue
+		if d.BalanceMinor > 0 {
+			usable = append(usable, d)
 		}
-		usable = append(usable, d)
-		total += d.BalanceMinor
 	}
-	if len(usable) < 2 || newTermMonths <= 0 || newAPRPct < 0 || total <= 0 {
+	if len(usable) < 2 || newTermMonths <= 0 || newAPRPct < 0 || feePct < 0 {
 		return c, false
 	}
 	// Deterministic order so the unmodelled list and every derived figure come
 	// out the same way twice.
 	sort.SliceStable(usable, func(i, j int) bool { return usable[i].ID < usable[j].ID })
 
-	for _, d := range usable {
-		if d.MinPaymentMinor <= 0 {
-			c.Unmodelled = append(c.Unmodelled, d.Name)
-			continue
-		}
-		rows := payoff.AmortizeAtPayment(d.BalanceMinor, d.APRPct, d.MinPaymentMinor, start)
-		if len(rows) == 0 {
-			// A payment that never touches the principal. Named rather than
-			// silently dropped: it is the single most important fact about that debt.
-			c.Unmodelled = append(c.Unmodelled, d.Name)
-			continue
-		}
-		interest, paid, _ := payoff.AmortSummary(rows)
-		c.KeepInterestMinor += interest
-		c.KeepTotalMinor += paid
-		if len(rows) > c.KeepMonths {
-			// The current plan is finished when the LAST debt is, not the first.
-			c.KeepMonths = len(rows)
+	var err error
+	add := func(total *int64, amount int64) {
+		if err == nil {
+			*total, err = money.Add(*total, amount)
 		}
 	}
-
-	fee := int64(math.Round(float64(total) * feePct / 100))
-	borrowed := total + fee
-	newRows := payoff.AmortizeFixed(borrowed, newAPRPct, newTermMonths, start)
-	if len(newRows) == 0 {
+	var owed, currentPayment int64
+	for _, d := range usable {
+		keep := payoff.Schedule{}
+		if d.MinPaymentMinor > 0 {
+			keep, err = payoff.Amortize(payoff.Loan{Balance: d.BalanceMinor, APRPercent: d.APRPct, Payment: d.MinPaymentMinor, First: start})
+			if err != nil {
+				return Consolidation{}, false
+			}
+		}
+		if !keep.Clears {
+			// Named rather than silently dropped: that it is never paid off is the
+			// single most important fact about that debt.
+			c.Unmodelled = append(c.Unmodelled, d.Name)
+			continue
+		}
+		add(&owed, d.BalanceMinor)
+		add(&currentPayment, d.MinPaymentMinor)
+		add(&c.KeepInterestMinor, keep.Interest)
+		add(&c.KeepTotalMinor, keep.Paid)
+		// The current plan is finished when the LAST debt is, not the first.
+		c.KeepMonths = max(c.KeepMonths, len(keep.Rows))
+	}
+	if err != nil || owed == 0 {
 		return c, false
 	}
-	newInterest, newPaid, _ := payoff.AmortSummary(newRows)
-	c.FeeMinor = fee
-	c.NewMonths = len(newRows)
-	c.NewInterestMinor = newInterest
-	c.NewTotalMinor = newPaid
-	c.NewPaymentMinor = newRows[0].PaymentMinor
-	c.InterestDeltaMinor = newInterest - c.KeepInterestMinor
 
-	var currentPayment int64
-	for _, d := range usable {
-		currentPayment += d.MinPaymentMinor
+	fee, err := money.Percent(feePct)
+	if err != nil {
+		return c, false
 	}
+	if c.FeeMinor, err = fee.Of(owed, money.RoundHalfAwayFromZero); err != nil {
+		return c, false
+	}
+	borrowed := owed
+	add(&borrowed, c.FeeMinor)
+	if err != nil {
+		return c, false
+	}
+	loan, err := payoff.Amortize(payoff.Loan{Balance: borrowed, APRPercent: newAPRPct, Term: newTermMonths, First: start})
+	if err != nil || !loan.Clears {
+		return c, false
+	}
+	c.NewMonths = len(loan.Rows)
+	c.NewInterestMinor = loan.Interest
+	c.NewTotalMinor = loan.Paid
+	c.NewPaymentMinor = loan.Payment
+	c.InterestDeltaMinor = c.NewInterestMinor - c.KeepInterestMinor
+	c.CostDeltaMinor = c.NewTotalMinor - c.KeepTotalMinor
 	c.PaymentDeltaMinor = c.NewPaymentMinor - currentPayment
 	return c, true
 }

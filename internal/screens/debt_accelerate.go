@@ -10,10 +10,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
-	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/debtplan"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -40,17 +39,24 @@ func debtAccelerateWidget(props debtPanelProps) ui.Node {
 	if app == nil {
 		return Fragment()
 	}
-	base := app.Settings().BaseCurrency
+	settings := app.Settings()
+	base := settings.BaseCurrency
 	if base == "" {
 		base = "USD"
 	}
 	fmtM := func(v int64) string { return fmtMoney(money.New(v, base)) }
 
-	debts, debtAccounts := accelerateDebts(app)
+	debts, debtAccounts, missing := debtplan.Owed(app.Accounts(), app.Transactions(), currency.Rates{Base: base, Rates: settings.FXRates})
+	var leftOut ui.Node = Fragment()
+	if len(missing) > 0 {
+		leftOut = P(ClassStr("t-caption "+tw.ColorClass("text-warn")), Attr("data-testid", "accel-left-out"),
+			uistate.T("accel.leftOut", strings.Join(missing, ", ")))
+	}
 
 	body := debtSection("sec-accelerate", uistate.T("accel.title"), Fragment(),
 		Fragment(
 			P(css.Class("muted"), uistate.T("accel.sub")),
+			leftOut,
 			ui.CreateElement(biweeklyPanel, acceleratePanelProps{Debts: debts, DebtAccounts: debtAccounts, Base: base, FmtM: fmtM}),
 			ui.CreateElement(consolidatePanel, acceleratePanelProps{Debts: debts, Base: base, FmtM: fmtM}),
 		))
@@ -67,38 +73,6 @@ type acceleratePanelProps struct {
 	DebtAccounts []domain.Account
 	Base         string
 	FmtM         func(int64) string
-}
-
-// accelerateDebts reads the household's liabilities that carry a balance into
-// the engine's shape, with the accounts they come from.
-func accelerateDebts(app *appstate.App) ([]debtplan.Debt, []domain.Account) {
-	txns := app.Transactions()
-	out := make([]debtplan.Debt, 0, 4)
-	var accounts []domain.Account
-	for _, a := range app.Accounts() {
-		if a.Archived || !a.Type.IsLiability() {
-			continue
-		}
-		bal, err := ledger.Balance(a, txns)
-		if err != nil {
-			continue
-		}
-		owed := bal.Amount
-		if owed < 0 {
-			// Liabilities carry negative balances in the ledger; the models take a
-			// positive amount owed.
-			owed = -owed
-		}
-		if owed == 0 {
-			continue
-		}
-		out = append(out, debtplan.Debt{
-			ID: a.ID, Name: a.Name, BalanceMinor: owed,
-			APRPct: a.RateAPROrZero(), MinPaymentMinor: a.MinPayment.Amount,
-		})
-		accounts = append(accounts, a)
-	}
-	return out, accounts
 }
 
 // biweeklyPanel compares monthly against fortnightly payments on one debt.
@@ -209,9 +183,9 @@ func consolidatePanel(props acceleratePanelProps) ui.Node {
 			uistate.T("accel.cannotModel"))
 	} else {
 		key, tone := "accel.consolCosts", "text-down"
-		amount := c.InterestDeltaMinor
+		amount := c.CostDeltaMinor
 		if c.Saves() {
-			key, tone, amount = "accel.consolSaves", "text-up", -c.InterestDeltaMinor
+			key, tone, amount = "accel.consolSaves", "text-up", -c.CostDeltaMinor
 		}
 		var payLine ui.Node = Fragment()
 		if c.PaymentDeltaMinor != 0 {

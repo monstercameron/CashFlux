@@ -3,6 +3,7 @@
 package debtplan
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -125,6 +126,39 @@ func TestTheFeeIsFinancedAndCounted(t *testing.T) {
 	}
 	if withFee.NewTotalMinor <= free.NewTotalMinor {
 		t.Error("the financed fee must show up in what is repaid")
+	}
+}
+
+func TestTheFeeDecidesTheVerdictToo(t *testing.T) {
+	// 10% against 12% saves $270.99 of interest, and the 8% fee costs $960.00: a loss of $689.01.
+	debts := twoCards()
+	debts[0].APRPct, debts[1].APRPct = 12, 12
+	c, ok := Consolidate(debts, 10, 36, 8, start)
+	if !ok || c.InterestDeltaMinor != -27_099 || c.FeeMinor != 96_000 || c.CostDeltaMinor != 68_901 || c.Saves() {
+		t.Errorf("saves %v: interest %d, fee %d, in all %d (%v)", c.Saves(), c.InterestDeltaMinor, c.FeeMinor, c.CostDeltaMinor, ok)
+	}
+	if c.NewTotalMinor-c.KeepTotalMinor != c.CostDeltaMinor {
+		t.Errorf("the totals differ by %d, the verdict says %d", c.NewTotalMinor-c.KeepTotalMinor, c.CostDeltaMinor)
+	}
+}
+
+func TestBothSidesAreAboutTheSameDebts(t *testing.T) {
+	// A debt whose current plan is unknown cannot make the new loan look dearer.
+	without, _ := Consolidate(twoCards(), 9, 48, 0, start)
+	with, ok := Consolidate(append(twoCards(), Debt{ID: "c", Name: "Old loan", BalanceMinor: 1_000_000, APRPct: 12}), 9, 48, 0, start)
+	if !ok || len(with.Unmodelled) != 1 {
+		t.Fatalf("unmodelled = %v, %v", with.Unmodelled, ok)
+	}
+	with.Unmodelled = nil
+	if !reflect.DeepEqual(with, without) {
+		t.Errorf("with the unknown debt %+v, without it %+v", with, without)
+	}
+}
+
+func TestNothingThatCanBePaidOffIsNamedAndNotCompared(t *testing.T) {
+	debts := []Debt{{ID: "a", Name: "A", BalanceMinor: 100_000, APRPct: 20}, {ID: "b", Name: "B", BalanceMinor: 100_000, APRPct: 20, MinPaymentMinor: 100}}
+	if c, ok := Consolidate(debts, 9, 48, 0, start); ok || len(c.Unmodelled) != 2 {
+		t.Errorf("compared %v, unmodelled %v", ok, c.Unmodelled)
 	}
 }
 

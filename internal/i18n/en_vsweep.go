@@ -694,14 +694,15 @@ var vSweepKeys = Catalog{
 	"accel.newApr":         "New rate (%)",
 	"accel.newTerm":        "New term (months)",
 	"accel.feeLabel":       "Origination fee (%)",
-	"accel.consolSaves":    "Saves about %s in interest.",
-	"accel.consolCosts":    "Costs about %s MORE in interest.",
+	"accel.consolSaves":    "Saves about %s in interest and fees.",
+	"accel.consolCosts":    "Costs about %s MORE in interest and fees.",
 	"accel.payMore":        "But %s more each month — %s instead of what you pay now.",
 	"accel.payLess":        "And %s less each month — %s instead of what you pay now.",
 	"accel.feeFinanced":    "Includes a %s fee added to what you borrow, which is how these are normally charged.",
 	"accel.consolBasis":    "Compared against clearing them separately, which takes %d months; the new loan takes %d.",
 	"accel.termDriven":     "Most of that comes from the shorter term, not the rate — %d months instead of %d. You would save something similar by paying your current debts down that fast, and the higher monthly payment is what buys it.",
-	"accel.unmodelled":     "Left out because they have no monthly payment recorded, or a payment that never clears the balance: %s. The comparison above is incomplete without them.",
+	"accel.unmodelled":     "Left out because they have no monthly payment recorded, or a payment that never clears the balance: %s. Neither side of the comparison includes them.",
+	"accel.leftOut":        "Left out because their amounts cannot be worked out in your base currency: %s. Check the exchange rates in Settings.",
 
 	// FP-T3a — a plan that is more than a straight line.
 	"plans.growthLabel": "Monthly amount grows each year (%)",
