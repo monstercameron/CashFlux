@@ -155,3 +155,39 @@ func TestWhatImportsFromBeforeStillSay(t *testing.T) {
 	}
 	says(t, d.Row, "Nobu", 240_00)
 }
+
+// The list does not call an import ready while its review still asks something about the file.
+func TestTheListSaysWhenTheFileIsAskedAbout(t *testing.T) {
+	h := newHome(t)
+	asks := func(id string, want bool) {
+		t.Helper()
+		p, r := h.page(View{}), h.review(id)
+		if len(p.Open) != 1 || p.Open[0].Asks != want || p.Answer.Asks != want || r.Asks != want {
+			t.Errorf("%s: got %+v and %+v, want %v", id, p.Answer, p.Open, want)
+		}
+		if _, err := h.s.Add(t.Context(), id, r.Stamp); want {
+			refused(t, err, ProblemOpen)
+		} else if err != nil {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	h.read("june", "", "06/13/2026,SHOP,-5.00\n06/14/2026,CAFE,-3.00\n")
+	if a := h.page(View{}).Answer; a.Need != 0 || a.Account != "" {
+		t.Errorf("no single line is open: %+v", a)
+	}
+	asks("june", true)
+	h.ok(h.s.Answer(t.Context(), "june", QuestionAccount, "checking"))
+	asks("june", false)
+
+	h.receipt("odd", "When,Who,Plus,Minus,Note\n06/15/2026,SHOP,,6.00,x\n", File{Name: "odd.csv", AccountID: "savings"})
+	asks("odd", true)
+	h.ok(h.s.SetColumns(t.Context(), "odd", map[Column]int{ColumnDay: 0, ColumnText: 1, ColumnIn: 2, ColumnOut: 3}))
+	asks("odd", false)
+
+	// With two of them each row says it for itself.
+	h.read("one", "", "06/16/2026,SHOP,-7.00\n")
+	h.read("two", "checking", "06/17/2026,SHOP,-8.00\n")
+	if p := h.page(View{}); p.Answer.Asks || len(p.Open) != 2 || p.Open[0].Asks == p.Open[1].Asks {
+		t.Errorf("got %+v and %+v", p.Answer, p.Open)
+	}
+}

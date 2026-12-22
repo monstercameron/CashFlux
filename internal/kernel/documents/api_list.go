@@ -67,6 +67,8 @@ type Answer struct {
 	AccountID          string
 	Through, Others    time.Time
 	Count, Lines, Need int
+	// Asks: the only unfinished import asks something about its whole file, as Row.Asks says.
+	Asks bool
 	// Last is the day of the newest import that was not taken back, zero without one. Neither Last nor
 	// anything else here depends on the view.
 	Last time.Time
@@ -130,6 +132,9 @@ type Row struct {
 	Off *money.Money
 	// Unread: only a service can read the file, and nobody has agreed to that yet.
 	Unread bool
+	// Asks: something about the whole file is open, such as its account or its columns, and Add waits.
+	// What is open about single lines is in Counts.Need.
+	Asks bool
 	// Waits: a receipt that waits for its payment.
 	Waits     bool
 	TakenBack bool

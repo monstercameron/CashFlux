@@ -158,6 +158,8 @@ File, Accountstring
 AccountIDstring
 Through, Otherstime.Time
 Count, Lines, Needint
+// Asks: the only unfinished import asks something about its whole file, as Row.Asks says.
+Asksbool
 // Last is the day of the newest import that was not taken back, zero without one. Neither Last nor
 // anything else here depends on the view.
 Lasttime.Time
@@ -415,6 +417,9 @@ CountsCounts
 Off*money.Money
 // Unread: only a service can read the file, and nobody has agreed to that yet.
 Unreadbool
+// Asks: something about the whole file is open, such as its account or its columns, and Add waits.
+// What is open about single lines is in Counts.Need.
+Asksbool
 // Waits: a receipt that waits for its payment.
 Waitsbool
 TakenBackbool

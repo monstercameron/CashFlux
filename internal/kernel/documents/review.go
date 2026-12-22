@@ -74,8 +74,11 @@ func (c compared) counts() Counts {
 }
 
 // open is how many lines and questions wait for an answer.
-func (c compared) open() int {
-	n := c.counts().Need
+func (c compared) open() int { return c.counts().Need + c.asks() }
+
+// asks is how many questions about the whole file wait for an answer.
+func (c compared) asks() int {
+	n := 0
 	for _, q := range c.questions {
 		if q.Open {
 			n++
@@ -145,7 +148,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 // row is an unfinished import as the list shows it.
 func (c compared) row(in *imported) Row {
 	out := in.row(c.account)
-	out.Counts = c.counts()
+	out.Counts, out.Asks = c.counts(), c.asks() > 0
 	out.From, out.To = c.period(in)
 	if check := c.balances(in).check(c.account); check != nil && check.Off != nil && !check.Off.IsZero() {
 		out.Off = check.Off

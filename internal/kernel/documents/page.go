@@ -191,7 +191,8 @@ func (w *world) answer(open []Row, old int) Answer {
 	if len(open) > 0 {
 		out := Answer{Case: Waiting, Count: len(open)}
 		if len(open) == 1 {
-			out.File, out.Account, out.Lines, out.Need = open[0].File, open[0].Account, open[0].Counts.Lines, open[0].Counts.Need
+			one := open[0]
+			out.File, out.Account, out.Lines, out.Need, out.Asks = one.File, one.Account, one.Counts.Lines, one.Counts.Need, one.Asks
 		}
 		return out
 	}
