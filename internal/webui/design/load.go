@@ -34,7 +34,7 @@ func Read[T any](ctx context.Context, query func(context.Context) (T, error)) *D
 // ReadBy loads data with a query that depends on a value, such as the period or the open record.
 // It loads again when the value changes.
 func ReadBy[K comparable, T any](ctx context.Context, by rx.Getter[K], query func(context.Context, K) (T, error)) *Data[T] {
-	commits := Use(ctx).Commits
+	commits := Use(ctx).refresh.version
 	source := func(t *rx.Track) loadKey[K] { return loadKey[K]{commits.Get(t), by(t)} }
 	d := &Data[T]{last: rx.New[*T](nil)}
 	d.resource = rx.NewResourceSource(ctx, source, func(ctx context.Context, k loadKey[K]) (T, error) {

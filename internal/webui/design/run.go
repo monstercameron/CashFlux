@@ -48,7 +48,8 @@ type RunOpts struct {
 	Do func(context.Context) (kernel.Receipt, error)
 	// Done says what happened, in the words of the button: "Budget added".
 	Done kit.Text
-	// Then runs after success, for example to close the drawer.
+	// Then runs after success, for example to close the drawer. The data is read again after it, so a
+	// record that was deleted is left before the page finds out that it is gone.
 	Then func(kernel.Receipt)
 	// Invalid receives rejected inputs, for the form to show at its fields. Without it they are
 	// shown in a message.
@@ -74,10 +75,12 @@ func (c *Command) start(o RunOpts, waits bool) {
 	c.busy.Set(true) // outside the lock, because what this draws anew may start a command
 	app.Go(c.runtime.app, func(ctx context.Context) {
 		for more := true; more; {
+			release := c.runtime.refresh.hold()
 			receipt, err := o.Do(ctx)
 			var next RunOpts
 			next, more = c.next()
 			c.report(o, receipt, err)
+			release()
 			o = next
 		}
 	})
@@ -127,6 +130,7 @@ func (c *Command) report(o RunOpts, receipt kernel.Receipt, err error) {
 // Submit runs a command for widgets.Form, which waits for it, keeps the person's input when it
 // fails and shows rejected inputs at their fields. Use it as the form's OnSubmit.
 func (c *Command) Submit(ctx context.Context, o RunOpts) error {
+	defer c.runtime.refresh.hold()()
 	receipt, err := o.Do(ctx)
 	if err != nil {
 		var invalid *kernel.InvalidError

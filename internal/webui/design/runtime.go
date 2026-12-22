@@ -15,7 +15,8 @@ import (
 // Runtime is what the shared parts need from the running app. The shell provides it once.
 type Runtime struct {
 	Kernel *kernel.Kernel
-	// Commits goes up after every commit, whoever made it. Loaded data refreshes when it does.
+	// Commits goes up after every commit, whoever made it. Loaded data is read again when
+	// it does, once the command that made it is through.
 	Commits *rx.Signal[uint64]
 	Toasts  *widgets.Toaster
 	// Problem returns the wording for an error from the kernel.
@@ -23,14 +24,15 @@ type Runtime struct {
 	// Notices returns the wording for what a command set off, such as a task that closed itself.
 	Notices func([]kernel.Notice) string
 	// app lives as long as the app, so that saving does not stop when a drawer closes.
-	app context.Context
+	app     context.Context
+	refresh *refresh
 }
 
 var runtimeKey = rx.NewKey[*Runtime]()
 
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
-	r.app = ctx
+	r.app, r.refresh = ctx, newRefresh(ctx, r.Commits)
 	return rx.Provide(ctx, runtimeKey, r)
 }
 

@@ -5,9 +5,11 @@ package design
 import (
 	"context"
 
+	"github.com/monstercameron/GoWebFrameWerks/anim"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
@@ -63,6 +65,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	}
 	open := rx.New(false)
 	shown := rx.New("") // stays while the drawer slides out
+	leaving := holdWhileLeaving(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		key := o.Key(t)
 		if o.Ready != nil && !o.Ready(t) || drawerFor(key) != o.id {
@@ -70,6 +73,8 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		}
 		if key != "" {
 			shown.Set(key)
+		} else if open.Peek() {
+			leaving()
 		}
 		open.Set(key != "")
 	})
@@ -84,6 +89,20 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 			},
 		},
 	})
+}
+
+// holdWhileLeaving returns what a drawer calls when it closes. Until it is out of sight it keeps what
+// it shows, or a record that was just deleted would say on its way out that it no longer exists.
+func holdWhileLeaving(ctx context.Context) func() {
+	still, refresh := anim.MotionPreference(ctx), Use(ctx).refresh
+	return func() {
+		if still(rx.Untracked()) {
+			return
+		}
+		release := refresh.hold()
+		rx.OnCleanup(ctx, release)
+		rx.After(ctx, ds.Duration("--fw-duration-slow"), release)
+	}
 }
 
 // startInFirstField moves the caret from the close button, where the widget puts it, to the first
