@@ -37,8 +37,8 @@ type Selection struct {
 func NewSelection(ctx context.Context, all rx.Getter[[]string]) *Selection {
 	s := &Selection{ctx: ctx, all: all, ids: rx.NewEqual([]string(nil), slices.Equal[[]string]), on: rx.New(false), button: &h.ElRef{}}
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		matching := all(t)
-		s.ids.Set(slices.DeleteFunc(slices.Clone(s.ids.Peek()), func(id string) bool { return !slices.Contains(matching, id) }))
+		matching := setOf(all(t))
+		s.ids.Set(slices.DeleteFunc(slices.Clone(s.ids.Peek()), func(id string) bool { return !matching[id] }))
 	})
 	return s
 }
@@ -97,7 +97,8 @@ func (s *Selection) End() {
 
 // put adds records to the selection or takes them out.
 func (s *Selection) put(ids []string, chosen bool) {
-	now := slices.DeleteFunc(slices.Clone(s.ids.Peek()), func(id string) bool { return slices.Contains(ids, id) })
+	these := setOf(ids)
+	now := slices.DeleteFunc(slices.Clone(s.ids.Peek()), func(id string) bool { return these[id] })
 	if chosen {
 		now = append(now, ids...)
 	}
@@ -129,13 +130,26 @@ func (s *Selection) stretch(from, to string) {
 
 func (s *Selection) index(id string) int { return slices.Index(s.all(rx.Untracked()), id) }
 
+// setOf makes looking for one of many ids quick. A list can match thousands of records.
+func setOf(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
+}
+
 func abs(n int) int { return max(n, -n) }
 
 // chosen says whether all of ids, or only some, are in the selection.
 func (s *Selection) chosen(t *rx.Track, ids []string) (all, some bool) {
 	now, count := s.ids.Get(t), 0
+	if len(ids) == 1 {
+		return slices.Contains(now, ids[0]), false
+	}
+	in := setOf(now)
 	for _, id := range ids {
-		if slices.Contains(now, id) {
+		if in[id] {
 			count++
 		}
 	}

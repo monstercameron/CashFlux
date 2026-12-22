@@ -42,6 +42,11 @@ type Row struct {
 	Facts    []Fact
 	Note     string
 	NoteTone Tone
+	// Brief is for a journal, whose rows are read one after the other: the detail follows the title,
+	// and the facts stand at the right edge. That is one line in a wide list, and two in a narrow one
+	// with the facts and the buttons on the second. Leave out Total, Reading and Course,
+	// which have that place.
+	Brief bool
 	// Total is the amount at the right edge. Reading is words there instead, such as "$38 over".
 	Total   *kernel.Total
 	Reading string
@@ -108,6 +113,11 @@ type RowsOpts struct {
 	// pointer or the focus is on a row, and rows of that part stand out quietly. Give the picture
 	// the same signal.
 	Pointed *rx.Signal[string]
+	// Abreast is for a long list to look things up in, such as payments. In a wide list the facts of a
+	// row stand beside its title, each in a column of its own, and the amounts at the edge, so that a
+	// record takes one line and people compare down the columns. All rows have the same facts in the
+	// same order then. One without Text keeps its column empty. A narrow list leaves it out.
+	Abreast bool
 	// Plain leaves out the panel around the list, for one inside a tile or a drawer.
 	Plain bool
 }
@@ -133,7 +143,7 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
 	limit := newRowLimit(o)
-	grid := []h.Item{gridStyle.Sheet(), h.Ref(limit.list)}
+	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Ref(limit.list)}
 	if !o.Title.Zero() {
 		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
 	}

@@ -95,6 +95,25 @@ func TestRowTexts(t *testing.T) {
 	}
 }
 
+// A brief row says the same with the detail in the line of the title, and draws no lines below it.
+func TestBriefRow(t *testing.T) {
+	row := design.Row{ID: "e", Title: "Event added: Wedding", Detail: "Mar 22, 2027", Facts: []design.Fact{{Text: "Alex"}, {Text: "2:05 PM"}}, Brief: true,
+		Href: "?open=e", Actions: []widgets.Action{action("undo", "Undo", func() {})}}
+	s, rows, _ := drawRows(t, "/t", row)
+	if got := s.Text(); !strings.Contains(got, "Event added: Wedding Mar 22, 2027") || strings.Count(got, "Mar 22") != 1 || strings.Count(got, "2:05 PM") != 1 {
+		t.Errorf("got %q", got)
+	}
+	if s.Find("link", "Event added: Wedding") == nil || s.Find("button", "Undo") == nil {
+		t.Error("the link or the button is gone")
+	}
+	row.Detail, row.Facts = "Mar 23, 2027", nil
+	rows.Set([]design.Row{row})
+	s.Flush()
+	if got := s.Text(); !strings.Contains(got, "Wedding Mar 23, 2027") || strings.Contains(got, "Alex") {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestRowMeter(t *testing.T) {
 	meter := func(percent, marker int) design.Row {
 		return design.Row{ID: "food", Title: "Groceries", Meter: &design.Meter{Percent: percent, Marker: marker, MarkerText: "Day 22 of 31"}}
@@ -172,4 +191,19 @@ func TestTheOpenMenuOfARowStaysAsItIs(t *testing.T) {
 	}
 	s.Press("button", "More for Rent")
 	s.Press("menuitem", "Do pay")
+}
+
+// Facts abreast are said once, and one without words keeps its column.
+func TestRowFactsAbreast(t *testing.T) {
+	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Payments"), Abreast: true, Rows: rx.Const([]design.Row{
+			{ID: "a", Title: "Corner shop", Note: "To check", Facts: []design.Fact{{Text: "Groceries"}, {}, {Text: "Dec 3"}}},
+		})})
+	}, copyText)
+	if got := s.Text(); strings.Count(got, "Groceries") != 1 || !strings.Contains(got, "To check") || !strings.Contains(got, "Dec 3") {
+		t.Errorf("got %q", got)
+	}
+	if empty := s.QueryAll(`[data-none="true"]`); len(empty) != 1 {
+		t.Errorf("%d facts have no words", len(empty))
+	}
 }

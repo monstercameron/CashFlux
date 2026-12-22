@@ -19,8 +19,9 @@ var (
 	}}
 	groupRowsStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Container(wideList, css.Decls(inListGrid))) }}
 	groupHeadStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; "+rowColumns+"; align-items: baseline; padding: var(--fw-space-md) var(--row-inset) var(--fw-space-2xs); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal)"),
+		return css.Style(css.Decls("display: grid; "+rowColumns+"; align-items: baseline; padding: var(--head-pad, var(--fw-space-md)) var(--row-inset) var(--fw-space-2xs); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal)"),
 			css.AttrSel(`[data-alone="true"]`, css.Decls("padding-block-end: var(--fw-space-md)")),
+			css.Container(slimList, css.Decls("--moved: 1")),
 			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid")))
 	}}
 	// The type of the answer and the page title, so that a heading is not taken for a record.
@@ -52,8 +53,9 @@ var (
 			css.AttrSel(`[data-beside="true"]`, css.Container(wideList, css.Decls("grid-column-end: -1"))))
 	}}
 	groupActionStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / -1; grid-row: 3; justify-self: end; flex: none; "+onFirstLine), wordsAtEdge,
-			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 4 / -1; grid-row: 1")),
+		return css.Style(css.Decls("grid-column: 1 / -1; grid-row: calc(3 + var(--moved, 0)); justify-self: end; flex: none; "+onFirstLine), wordsAtEdge,
+			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 4 / -1; grid-row: 1"),
+				css.Container(slimList, css.Decls("grid-column: 1 / -1; grid-row: 4"))),
 			// Below the sum of a narrow list it needs room of its own.
 			css.AttrSel(`[data-beside="false"]`, css.Decls("margin-block: var(--fw-space-2xs) 0"),
 				css.Container(wideList, css.Decls("margin-inline-end: 0; "+onFirstLine))))

@@ -24,7 +24,7 @@ const (
 
 // The line stands below the amount where the list is narrow, and before it where that is wide.
 var courseStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("grid-column: 4; grid-row: 2; justify-self: end; align-self: start; width: 4rem; height: var(--fw-space-md); fill: none; stroke: var(--fw-muted); stroke-width: var(--fw-border-width-strong); stroke-linecap: round; stroke-linejoin: round"),
+	return css.Style(css.Decls("grid-column: 4; grid-row: calc(2 + var(--moved, 0)); justify-self: end; align-self: start; width: 4rem; height: var(--fw-space-md); fill: none; stroke: var(--fw-muted); stroke-width: var(--fw-border-width-strong); stroke-linecap: round; stroke-linejoin: round"),
 		css.Container(wideList, css.Decls("grid-column: 3; grid-row: 1 / 3; align-self: center; width: 5rem; height: var(--fw-space-lg); margin-inline-start: var(--fw-space-lg)")))
 }}
 

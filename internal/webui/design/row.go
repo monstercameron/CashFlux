@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -35,15 +36,20 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		}
 		return h.Div(tickStyle.Sheet(), tick(ctx, item))
 	}
-	title := func(ctx context.Context) h.Node { return rowTitle(ctx, o, item, id) }
+	title := func(ctx context.Context) h.Node { return h.Fragment(rowTitle(ctx, o, item, id), briefDetail(item)) }
 	if selection == nil {
 		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), title(ctx)))
 	} else {
 		parts = append(parts, h.IfElse(selection.active, func(ctx context.Context) h.Node { return selection.rowBox(ctx, item, id) }, left),
 			h.Div(rowTitleStyle.Sheet(), h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
 	}
-	if details := rowDetails(ctx, item); len(details) > 0 {
+	if details := rowDetails(ctx, item, o.Abreast); len(details) > 0 {
 		parts = append(parts, h.Div(append(details, rowDetailsStyle.Sheet(), h.Data("beside", strconv.FormatBool(row.hasCourse())))...))
+	}
+	if row.Brief && len(row.Facts) > 0 {
+		parts = append(parts, h.Div(briefFactsStyle.Sheet(), facts(item)))
+	} else if o.Abreast && len(row.Facts) > 0 {
+		parts = append(parts, factsAbreast(item))
 	}
 	if row.Meter != nil {
 		parts = append(parts, h.Div(rowMeterStyle.Sheet(), meter(func(t *rx.Track) Meter { return newest(item.Get(t).Meter) }, id+"-meter", id)))
@@ -59,7 +65,7 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	}
 	if len(row.Actions) > 0 {
 		last := row.Actions[min(maxActions, len(row.Actions))-1]
-		parts = append(parts, h.Div(rowActionsStyle.Sheet(), bare(last), h.Data("compact", strconv.FormatBool(row.compact)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item)))
+		parts = append(parts, h.Div(rowActionsStyle.Sheet(), bare(last), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item)))
 	}
 	if row.Switch != nil {
 		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), rowSwitch(ctx, item)))
@@ -86,13 +92,13 @@ func rowTitle(ctx context.Context, o RowsOpts, item rx.Read[Row], id string) h.N
 }
 
 // rowDetails are the quieter lines under the title.
-func rowDetails(ctx context.Context, item rx.Read[Row]) []h.Item {
+func rowDetails(ctx context.Context, item rx.Read[Row], abreast bool) []h.Item {
 	var lines []h.Item
 	row := item.Peek()
-	if row.Detail != "" {
+	if row.Detail != "" && !row.Brief {
 		lines = append(lines, h.Span(detailStyle.Sheet(), rowText(item, func(r Row) string { return r.Detail })))
 	}
-	if len(row.Facts) > 0 {
+	if len(row.Facts) > 0 && !row.Brief && !abreast {
 		lines = append(lines, facts(item))
 	}
 	if row.Reading == "" && row.Total != nil && len(row.Total.Missing) > 0 {
@@ -105,6 +111,14 @@ func rowDetails(ctx context.Context, item rx.Read[Row]) []h.Item {
 	return lines
 }
 
+// briefDetail is the detail of a brief row, which follows the title on its line.
+func briefDetail(item rx.Read[Row]) h.Node {
+	if row := item.Peek(); !row.Brief || row.Detail == "" {
+		return h.Fragment()
+	}
+	return h.Fragment(h.T(" "), h.Span(detailStyle.Sheet(), rowText(item, func(r Row) string { return r.Detail })))
+}
+
 func rowText(item rx.Read[Row], pick func(Row) string) h.Node {
 	return h.Text(func(t *rx.Track) string { return pick(item.Get(t)) })
 }
@@ -114,6 +128,17 @@ func facts(item rx.Read[Row]) h.Node {
 	for i := range item.Peek().Facts {
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
 		line = append(line, h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text })))
+	}
+	return h.Div(line...)
+}
+
+// factsAbreast are the facts of a row in columns of their own where the list is wide.
+func factsAbreast(item rx.Read[Row]) h.Node {
+	line := []h.Item{abreastStyle.Sheet(), css.BindProp("--facts", func(t *rx.Track) string { return strconv.Itoa(len(item.Get(t).Facts)) })}
+	for i := range item.Peek().Facts {
+		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
+		line = append(line, h.Span(abreastFact.Sheet(), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }),
+			toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text })))
 	}
 	return h.Div(line...)
 }
@@ -211,7 +236,7 @@ func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
 // shapeOf says which parts a row has. A row is drawn again when it changes.
 func shapeOf(r Row) string {
 	missing := r.Total != nil && len(r.Total.Missing) > 0
-	shape := fmt.Sprint(r.Href != "", r.Tick != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0)
+	shape := fmt.Sprint(r.Brief, r.Href != "", r.Tick != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0)
 	for _, a := range r.Actions {
 		shape += " " + actionShape(a)
 	}
