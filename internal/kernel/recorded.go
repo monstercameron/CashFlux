@@ -48,7 +48,7 @@ var recorded = map[string]parts{
 	"goals":              {name: "name", kept: "id scope ownerId targetAmount currentAmount targetDate accountId createdAt kind doneAt habitCadence habitTarget checkIns archived priority fundingOrder isSinkingFund categoryId custom varName contributions contributionHistory monthlyContribution expectedReturnBips accountIds budgetIds allocations spent moves finishedOn idea reviewCadence lastReviewedAt goalImageArtifactId pausedUntil pauses pledges essentialBasisMinor notes"},
 	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount currency createdAt fromId arrives"},
 	"allocprofiles":      {name: "name", kept: "id returns stability liquidity debtReduction goalProgress"},
-	"plans":              {name: "name", kept: "id horizonMonths startBalance items annualReturnPct"},
+	"plans":              {name: "name", kept: "id horizonMonths startBalance items annualReturnPct from household"},
 	"events":             {name: "name", kept: "id start end note icon createdAt"},
 	"sweeprules":         {kept: "id sourceAccountId destAccountId keepMinor cadence lastProposed enabled minSweepMinor"},
 	"debt_payment_links": {kept: "id transactionIds debtAccountId currency principalMinor interestMinor feesMinor escrowMinor estimated method source createdRevision createdAt"},
@@ -96,6 +96,8 @@ var recordedValues = map[string]parts{
 	"cashflux:report-snapshots":      allKept,
 	"cashflux:bills:smartconfig":     allKept,
 	"cashflux:planning:config":       allKept,
+	"cashflux:retirement-plan":       allKept,
+	"cashflux:inflation-pct":         allKept, // how fast prices rise, for every estimate
 	"cashflux:billmatch:refused":     allKept,
 	"cashflux:budgets:":              allKept,
 	"cashflux:budgets:sweepprompt":   allView,

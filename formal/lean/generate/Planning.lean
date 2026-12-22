@@ -56,7 +56,20 @@ def prices : List String :=
     let years := next (s + 2) / 2 ^ 20 % 60
     s!"{amount}\t{(rate : Int) - 10000}\t{years}\t{Retirement.inToday rate 10000 amount years}"
 
+/-- the amount to keep, for how many days money is spent, the balance of each day; what can be spent a
+day -/
+def dailies : List String :=
+  (randoms 73 1500).map fun s =>
+    let keep : Int := if s % 3 = 0 then 0 else (draw (next s) 18 : Nat)
+    let days := next (s + 1) / 2 ^ 20 % 20 + 1
+    let last := next (s + 2) / 2 ^ 20 % 30
+    let start : Int := (draw (next (s + 3)) 24 : Nat) + if s % 5 = 0 then 0 else 4500000
+    let balances := (List.range (last + 1)).map fun i => start - (draw (next (s + 4 + i)) 22 : Nat)
+    let free := fun i => balances.getD i 0 - keep
+    s!"{keep}\t{days}\t{signed balances}\t{daily free days last}"
+
 def main (args : List String) : IO Unit := do
   write args "plan.tsv" plans
   write args "purchase.tsv" purchases
   write args "prices.tsv" prices
+  write args "daily.tsv" dailies

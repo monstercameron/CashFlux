@@ -5,6 +5,10 @@ const CashLasts
 const CashNoAccount
 const CashNothingDue
 const CashRunsOut
+const DailyFree
+const DailyGoals
+const DailyNone
+const DailyShort
 const Less
 const LineFree
 const LineGoals
@@ -18,6 +22,7 @@ const More
 const PlanDips
 const PlanLasts
 const PlanShort
+const PlanUnknown
 const ProblemAmount
 const ProblemCurrency
 const ProblemEmpty
@@ -61,7 +66,7 @@ const YearNoPace
 const YearSame
 const YearUp
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
 // Cash plays what is due against the cash there is, from today until so many days from now. It
@@ -108,10 +113,15 @@ CanEditbool
 StateCashState
 // To is the last day.
 Totime.Time
-// Start and what comes In, less what goes Out, is End. In and Out are not below zero.
+// Start is what there is now. Start and what comes In, less what goes Out, is End. In and Out are
+// not below zero.
 Start, In, Outkernel.Total
 Endmoney.Money
-// Days start with today and end with To.
+// Tonight is what there is at the end of today, after DueToday: everything that is due by today and
+// not settled yet, late items included, below zero when more goes out. Start and DueToday add up to
+// Tonight, which is the first of Days.
+DueToday, Tonightmoney.Money
+// Days are the ends of the days, from today to To.
 Days[]DayAmount
 // Low is the first of the days with the lowest amount.
 LowDayAmount
@@ -121,10 +131,9 @@ TroubleDayAmount
 // Largest are the up to five largest amounts of In and Out, largest first whatever their direction.
 Largest[]CashMove
 // Payday is the next day that income is expected on, and what there is at the end of the day before.
-// Nil without one in reach. PerDay is that amount less the amount to keep, divided by the days from
-// today until then and rounded down; nil without Payday and when nothing is left.
+// Nil without one in reach. Daily is there exactly when Payday is.
 Payday*DayAmount
-PerDay*money.Money
+Daily*Daily
 // Keep is the amount to keep, nil when it is zero or was never set.
 Keep*money.Money
 // Everyday is the spending of the usual month that was not for something on the list of dues. Nil
@@ -134,7 +143,8 @@ Everyday*money.Money
 Missing[]string
 }
 type CashMove struct {
-// ItemID is what recurring.API.Form takes. It is empty for a transaction entered for a later day.
+// ItemID is what recurring.API.Item takes: an item, or the debt whose minimum payment it is. It is
+// empty for a transaction entered for a later day.
 ItemID, TransactionID, Namestring
 // Day is when it is due. Overdue means before today.
 Daytime.Time
@@ -146,6 +156,20 @@ type Compared struct {
 WayWay
 Bymoney.Money
 }
+type Daily struct {
+StateDailyState
+// Amount is rounded down and never below zero.
+Amountmoney.Money
+// Day is the first day that allows no more than Amount.
+Daytime.Time
+// Short is what is missing on Day to the amount to keep. Nil in the other states.
+Short*money.Money
+// Goals is left alone: what is set aside for goals in the cash, what they still ask for this month,
+// and what was shared out and still has to be transferred. It is never below zero. saving.ToSpend
+// leaves the same out of what can be spent this month.
+Goalsmoney.Money
+}
+type DailyState string
 type DayAmount struct {
 Daytime.Time
 Amountmoney.Money

@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT
 
 What a plan comes to, and when a purchase fits.
-Go: planning.ProjectChecked, internal/afford and internal/inflation.
+Go: planning.ProjectChecked, planning.Daily, internal/afford and internal/inflation.
 -/
 import CashFlux.Conversion
 import CashFlux.Retirement
@@ -179,5 +179,73 @@ theorem there_and_back (num den : Nat) (hd : 0 < den) (rise : den ≤ num) (amou
   have hi : (back - amount) * (num : Int) ≤ 1 * num := by omega
   have lo : (-1) * (num : Int) ≤ (back - amount) * num := by omega
   exact ⟨Int.le_of_mul_le_mul_right hi (by omega), Int.le_of_mul_le_mul_right lo (by omega)⟩
+
+/-- On how many days money was spent at the end of a day, when spending goes on for `days` days. -/
+def spent (days day : Nat) : Int := (min (day + 1) days : Nat)
+
+/-- The least value of `f` from 0 to `last`. -/
+def least (f : Nat → Int) : Nat → Int
+  | 0 => f 0
+  | last + 1 => min (least f last) (f (last + 1))
+
+theorem least_le (f : Nat → Int) (last i : Nat) (h : i ≤ last) : least f last ≤ f i := by
+  induction last with
+  | zero => obtain rfl : i = 0 := by omega
+            exact Int.le_refl _
+  | succ n ih =>
+    unfold least
+    rcases Nat.lt_or_ge n i with l | g
+    · obtain rfl : i = n + 1 := by omega
+      omega
+    · have := ih g; omega
+
+theorem least_there (f : Nat → Int) (last : Nat) : ∃ i, i ≤ last ∧ f i = least f last := by
+  induction last with
+  | zero => exact ⟨0, by omega, rfl⟩
+  | succ n ih =>
+    obtain ⟨i, hi, e⟩ := ih
+    unfold least
+    by_cases c : least f n ≤ f (n + 1)
+    · exact ⟨i, by omega, by omega⟩
+    · exact ⟨n + 1, by omega, by omega⟩
+
+/-- What can be spent on each of the first `days` days, when `free` is what each day up to `last` has
+above the amount to keep. It is rounded down and never below zero. -/
+def daily (free : Nat → Int) (days last : Nat) : Int := max 0 (least (fun i => free i / spent days i) last)
+
+theorem spent_pos (days day : Nat) (h : 0 < days) : 0 < spent days day := by unfold spent; omega
+
+/-- **No day falls below the amount to keep** when that is spent every day, unless one was short
+without it. -/
+theorem daily_keeps (free : Nat → Int) (days last : Nat) (h : 0 < days) (enough : ∀ i, i ≤ last → 0 ≤ free i)
+    (i : Nat) (hi : i ≤ last) : 0 ≤ free i - daily free days last * spent days i := by
+  have pos := spent_pos days i h
+  have low : daily free days last ≤ free i / spent days i := by
+    have a := least_le (fun i => free i / spent days i) last i hi
+    have b := Int.ediv_nonneg (enough i hi) (Int.le_of_lt pos)
+    unfold daily
+    omega
+  have := Int.mul_le_mul_of_nonneg_right low (Int.le_of_lt pos)
+  have := Int.ediv_mul_le (free i) (Int.ne_of_gt pos)
+  omega
+
+/-- **It is the most**: one cent more a day is too much for some day. -/
+theorem daily_most (free : Nat → Int) (days last : Nat) (h : 0 < days) :
+    ∃ i, i ≤ last ∧ free i < (daily free days last + 1) * spent days i := by
+  obtain ⟨i, hi, e⟩ := least_there (fun i => free i / spent days i) last
+  refine ⟨i, hi, ?_⟩
+  have pos := spent_pos days i h
+  have more : free i / spent days i + 1 ≤ daily free days last + 1 := by unfold daily; omega
+  have := Int.mul_le_mul_of_nonneg_right more (Int.le_of_lt pos)
+  have := Int.lt_ediv_add_one_mul_self (free i) pos
+  omega
+
+/-- **Nothing extra** when a day is short already. -/
+theorem daily_short (free : Nat → Int) (days last i : Nat) (h : 0 < days) (hi : i ≤ last) (short : free i < 0) :
+    daily free days last = 0 := by
+  have a := least_le (fun i => free i / spent days i) last i hi
+  have b := Int.ediv_neg_of_neg_of_pos short (spent_pos days i h)
+  unfold daily
+  omega
 
 end CashFlux.Planning

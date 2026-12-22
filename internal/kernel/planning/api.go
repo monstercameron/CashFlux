@@ -103,10 +103,15 @@ type Cash struct {
 	State   CashState
 	// To is the last day.
 	To time.Time
-	// Start and what comes In, less what goes Out, is End. In and Out are not below zero.
+	// Start is what there is now. Start and what comes In, less what goes Out, is End. In and Out are
+	// not below zero.
 	Start, In, Out kernel.Total
 	End            money.Money
-	// Days start with today and end with To.
+	// Tonight is what there is at the end of today, after DueToday: everything that is due by today and
+	// not settled yet, late items included, below zero when more goes out. Start and DueToday add up to
+	// Tonight, which is the first of Days.
+	DueToday, Tonight money.Money
+	// Days are the ends of the days, from today to To.
 	Days []DayAmount
 	// Low is the first of the days with the lowest amount.
 	Low DayAmount
@@ -116,10 +121,9 @@ type Cash struct {
 	// Largest are the up to five largest amounts of In and Out, largest first whatever their direction.
 	Largest []CashMove
 	// Payday is the next day that income is expected on, and what there is at the end of the day before.
-	// Nil without one in reach. PerDay is that amount less the amount to keep, divided by the days from
-	// today until then and rounded down; nil without Payday and when nothing is left.
+	// Nil without one in reach. Daily is there exactly when Payday is.
 	Payday *DayAmount
-	PerDay *money.Money
+	Daily  *Daily
 	// Keep is the amount to keep, nil when it is zero or was never set.
 	Keep *money.Money
 	// Everyday is the spending of the usual month that was not for something on the list of dues. Nil
@@ -129,9 +133,43 @@ type Cash struct {
 	Missing []string
 }
 
+// DailyState says what holds back spending until the next income.
+type DailyState string
+
+const (
+	// DailyFree means that something can be spent every day. Amount is above zero.
+	DailyFree DailyState = "free"
+	// DailyShort means that a day ends below the amount to keep already, or below zero where nobody set
+	// one. Day is the one of Cash.Trouble, and Short is what is missing on it. Amount is zero.
+	DailyShort DailyState = "short"
+	// DailyGoals means that some day needs all there is once Goals is left alone. Amount is zero.
+	DailyGoals DailyState = "goals"
+	// DailyNone means that some day leaves nothing above the amount to keep, or less than a cent for
+	// every day, though none is short and no goal wants anything. Amount is zero.
+	DailyNone DailyState = "none"
+)
+
+// Daily is what can be spent every day from today to the day before Cash.Payday, besides what is due.
+// Whoever does so ends no day of Cash.Days with less than the amount to keep and Goals together, not
+// even those after the next income. CashFlux.Planning.daily_keeps proves it.
+type Daily struct {
+	State DailyState
+	// Amount is rounded down and never below zero.
+	Amount money.Money
+	// Day is the first day that allows no more than Amount.
+	Day time.Time
+	// Short is what is missing on Day to the amount to keep. Nil in the other states.
+	Short *money.Money
+	// Goals is left alone: what is set aside for goals in the cash, what they still ask for this month,
+	// and what was shared out and still has to be transferred. It is never below zero. saving.ToSpend
+	// leaves the same out of what can be spent this month.
+	Goals money.Money
+}
+
 // CashMove is money that comes in, above zero, or goes out, below zero.
 type CashMove struct {
-	// ItemID is what recurring.API.Form takes. It is empty for a transaction entered for a later day.
+	// ItemID is what recurring.API.Item takes: an item, or the debt whose minimum payment it is. It is
+	// empty for a transaction entered for a later day.
 	ItemID, TransactionID, Name string
 	// Day is when it is due. Overdue means before today.
 	Day     time.Time
@@ -178,7 +216,7 @@ const (
 	StuckOverspent Stuck = "overspent"
 	// StuckEven means that as much goes out as comes in.
 	StuckEven Stuck = "even"
-	// StuckGoals means that the goals ask for everything that is kept, or more.
+	// StuckGoals means that it would fit in time if the goals did not ask for a part of what is kept.
 	StuckGoals Stuck = "goals"
 	// StuckLong means that it would take more than fifty years.
 	StuckLong Stuck = "long"
@@ -335,6 +373,8 @@ const (
 	PlanShort PlanState = "short"
 	// PlanDips means that some month ends below zero, and the last one does not. RunsOut is there.
 	PlanDips PlanState = "dips"
+	// PlanUnknown means that the amounts or percentages cannot be worked with, so only its form helps.
+	PlanUnknown PlanState = "unknown"
 )
 
 // PlanRow is a saved plan and how it goes.
@@ -354,7 +394,8 @@ type PlanRow struct {
 // what gives the yearly Return when it is earned twelve times. Then the monthly amount is added, and then what happens
 // once in that month. The monthly amount changes by Growth each time a year of the plan has passed. Each
 // month is rounded once. A plan of the Household starts with net worth today and gets what a usual month
-// keeps as well, in every month after this one.
+// keeps as well, in every month after this one. Months of it that are over are as they really were, and
+// what happens once on a day that has passed is in net worth already.
 type Plan struct {
 	PlanRow
 	Today   time.Time
@@ -463,94 +504,6 @@ type Start struct {
 	Balance money.Money
 }
 
-// Assumptions are what an estimate of retirement rests on. Nil means that nobody has said; zero is an
-// answer.
-type Assumptions struct {
-	Stamp kernel.Stamp
-	// Year is the calendar year in which work ends, from this one to 100 years ahead.
-	Year *int
-	// Added is saved each year until then and stays the same amount. Spent is a year's spending
-	// afterwards in today's money, and rises with prices. Neither is below zero.
-	Added, Spent *money.Money
-	// Return is the yearly growth of the savings, and Inflation that of prices, both above -100% and up to 100%.
-	Return, Inflation *int
-}
-
-// RetirementState says how much there is to say.
-type RetirementState string
-
-const (
-	// RetirementNoAccount means that no account in use is for retirement. Then only Today and CanEdit are filled in.
-	RetirementNoAccount RetirementState = "noAccount"
-	// RetirementNoRate means that a retirement account has no exchange rate. Now is there, and nothing
-	// that lies ahead is worked out, because it would look like the whole.
-	RetirementNoRate RetirementState = "noRate"
-	// RetirementNoYear means that nobody said when work ends. Now and Used are there.
-	RetirementNoYear RetirementState = "noYear"
-	// RetirementNoSpending means that nobody said what is spent afterwards. Everything about the time
-	// before is there.
-	RetirementNoSpending RetirementState = "noSpending"
-	// RetirementShort means that the money ends before Horizon years have passed.
-	RetirementShort RetirementState = "short"
-	// RetirementLasts means that it does not.
-	RetirementLasts RetirementState = "lasts"
-)
-
-// Retirement is what the savings for retirement become and how long they last.
-//
-// Until work ends the savings grow by Return each year, and then Added is put in. Afterwards a year's
-// spending, at the prices of that year, is taken out first and the rest grows. Each year is rounded once.
-// Today's money is an amount divided by what prices have risen until then.
-type Retirement struct {
-	Today   time.Time
-	CanEdit bool
-	State   RetirementState
-	// Now is what the retirement accounts in use hold today.
-	Now kernel.Total
-	// Used are the assumptions of this answer, with the ones nobody has given filled in: Added nothing,
-	// Return 7% and Inflation 3%. Year and Spent stay nil. Saved are the saved ones, filled in alike,
-	// and Differs says that Used are others.
-	Used, Saved Assumptions
-	Differs     bool
-	// CountsFromToday means that the saved plan is from before plans had a year. It says how many years
-	// are left, and Year is counted from the current one, so it keeps moving until somebody saves a year.
-	CountsFromToday bool
-	// End is what there is when work ends, in today's money.
-	End money.Money
-	// LastsYears is how many whole years of spending are paid for in full, at most Horizon.
-	LastsYears, Horizon int
-	// Years are the ends of all years from today until the money ends or Horizon years after work ends,
-	// in today's money, starting with today. WorkEnds is the day of End among them.
-	Years    []DayAmount
-	WorkEnds time.Time
-	// Needed is Spent divided by NeededShare, in today's money. Reach says when the savings get there,
-	// and ReachYear the calendar year of ReachLater.
-	Needed      *money.Money
-	NeededShare int
-	Reach       Reach
-	ReachYear   int
-	// Futures is in how many of 100 simulated futures the money lasts for Horizon years, rounded down,
-	// and Simulated how many were worked out. The same input gives the same answer. Nil without Spent.
-	Futures   *int
-	Simulated int
-	// Then is End in the money of the year work ends.
-	Then *Then
-}
-
-// Reach says when the savings are enough to stop working.
-type Reach string
-
-// The answers to when the savings are enough.
-const (
-	ReachNow   Reach = "now"
-	ReachLater Reach = "later"
-	ReachNever Reach = "never"
-)
-
-// Then is what the savings are made of when work ends. Now, Added and Growth add up to Total. Growth is
-// below zero when the savings lose.
-type Then struct{ Total, Now, Added, Growth money.Money }
-
 // The problems of the commands, and of Retirement when it tries something. The field is the name of the
 // draft's field with a small first letter; those of Once are "once.<ID>.<field>".
 const (
@@ -564,7 +517,7 @@ const (
 	ProblemLong     = "planning.problem.long"     // args: the most months a plan can have
 	ProblemOutside  = "planning.problem.outside"  // the day is not in the months of the plan
 	ProblemEmpty    = "planning.problem.empty"    // neither a monthly nor a single amount
-	ProblemPercent  = "planning.problem.percent"  // args: the lowest and the highest percentage
+	ProblemPercent  = "planning.problem.percent"  // args: the lowest and the highest percentage, as people write them
 	ProblemYear     = "planning.problem.year"     // args: the first and the last year
 	ProblemTooLarge = "planning.problem.tooLarge" // the amounts cannot be worked with
 )

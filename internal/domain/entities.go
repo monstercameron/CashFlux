@@ -610,6 +610,9 @@ type PlanItem struct {
 	Kind   PlanItemKind `json:"kind"`
 	Amount int64        `json:"amount"`
 	Month  int          `json:"month,omitempty"` // one-time only: 1-based month within the horizon
+	// Day is the day of a one-time amount, within the month that Month names. Plans of older versions
+	// only have the month.
+	Day time.Time `json:"day,omitzero"`
 	// AnnualGrowthPct makes a RECURRING item change every year — a raise, or an
 	// expense that tracks inflation (FP-T3a). Zero means flat, which is what
 	// every plan did before this existed.
@@ -634,6 +637,12 @@ type Plan struct {
 	HorizonMonths int        `json:"horizonMonths"`
 	StartBalance  int64      `json:"startBalance"`
 	Items         []PlanItem `json:"items,omitempty"`
+	// From is the first day of its first month. Plans of older versions have none, so they start in the
+	// month in which somebody looks.
+	From time.Time `json:"from,omitzero"`
+	// Household plans start with what the household has, and go on with what it usually keeps.
+	// StartBalance means nothing for them.
+	Household bool `json:"household,omitempty"`
 	// AnnualReturnPct makes the projected balance EARN a return each month
 	// (FP-T3a). Zero means the balance only moves by the plan's items, which is
 	// what every plan did before this existed.

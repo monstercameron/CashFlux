@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: MIT
+
+package planning
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// told writes a sum down, in dollars, and checks that it adds up.
+func told(t *testing.T, p Purchase) string {
+	t.Helper()
+	out, sum := "", int64(0)
+	for _, line := range p.Lines {
+		out += fmt.Sprintf("%s %d ", line.Kind, line.Amount.Amount/100)
+		switch line.Kind {
+		case LineHave, LineLeft:
+			if line.Amount.Amount != sum {
+				t.Errorf("%s %v after %d", line.Kind, line.Amount, sum)
+			}
+		case LineMissing:
+			if line.Amount.Amount != -sum {
+				t.Errorf("%s %v after %d", line.Kind, line.Amount, sum)
+			}
+		default:
+			sum += line.Amount.Amount
+		}
+	}
+	return out
+}
+
+func TestPurchase(t *testing.T) {
+	far := domain.Goal{ID: "house", Name: "House", TargetAmount: usd(200000000), CurrentAmount: usd(0), TargetDate: time.Date(2076, 1, 1, 0, 0, 0, 0, time.UTC),
+		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}
+	for name, c := range map[string]struct {
+		in, out, keep int64
+		goals         []domain.Goal
+		try           PurchaseTry
+		state         PurchaseState
+		by            time.Time
+		stuck         Stuck
+		sum           string
+	}{
+		"no price":        {in: 3000, out: 2000, try: PurchaseTry{Price: "-4"}, state: PurchaseNoPrice},
+		"now":             {in: 3000, out: 2000, try: PurchaseTry{Price: "1500"}, state: PurchaseFits, sum: "free 4000 price -1500 left 2500 "},
+		"to the cent":     {in: 3000, out: 2000, try: PurchaseTry{Price: "4000.00"}, state: PurchaseFits, sum: "free 4000 price -4000 left 0 "},
+		"next month":      {in: 3000, out: 2000, try: PurchaseTry{Price: "4500"}, state: PurchaseLater, by: day(4, 1), sum: "free 4000 price -4500 missing 500 "},
+		"with a reserve":  {in: 3000, out: 2000, keep: 1000, try: PurchaseTry{Price: "4500"}, state: PurchaseLater, by: day(5, 1), sum: "free 4000 keep -1000 price -4500 missing 1500 "},
+		"in June":         {in: 3000, out: 2000, try: PurchaseTry{Price: "6500", Month: day(6, 20)}, state: PurchaseFits, sum: "free 4000 usual 3000 have 7000 price -6500 left 500 "},
+		"after June":      {in: 3000, out: 2000, try: PurchaseTry{Price: "7500", Month: day(6, 1)}, state: PurchaseLater, by: day(7, 1), sum: "free 4000 usual 3000 have 7000 price -7500 missing 500 "},
+		"a month too far": {in: 3000, out: 2000, try: PurchaseTry{Price: "1500", Month: day(3, 1)}, state: PurchaseFits, sum: "free 4000 price -1500 left 2500 "},
+		"a castle":        {in: 3000, out: 2000, try: PurchaseTry{Price: "9000000"}, state: PurchaseNever, stuck: StuckLong, sum: "free 4000 price -9000000 missing 8996000 "},
+		"overspending":    {in: 3000, out: 3100, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckOverspent, sum: "free 700 price -4500 missing 3800 "},
+		"even":            {in: 3000, out: 3000, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckEven, sum: "free 1000 price -4500 missing 3500 "},
+		"goals first":     {in: 3000, out: 2000, goals: []domain.Goal{far}, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckGoals},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := months(t, 100000, c.in*100, c.out*100)
+			if c.keep > 0 {
+				keep(t, f, c.keep*100)
+			}
+			kerneltest.Seed(t, f, kernel.Goals, c.goals...)
+			got := must(api.Purchase(t.Context(), c.try))(t)
+			sum := told(t, got)
+			if got.State != c.state || !got.By.Equal(c.by) || got.Stuck != c.stuck || c.goals == nil && sum != c.sum {
+				t.Errorf("got %s by %s, %q, %q", got.State, got.By, got.Stuck, sum)
+			}
+			if !got.Until.Equal(day(3, 31)) || len(got.Months) != 24 || !got.Months[0].Equal(day(4, 1)) || got.Pace == nil || got.Pace.Kept != usd((c.in-c.out)*100) || len(got.Pace.Months) != 3 {
+				t.Errorf("%+v", got)
+			}
+			if (got.Pace.Goals != nil) != (c.goals != nil) {
+				t.Errorf("goals ask for %v", got.Pace.Goals)
+			}
+		})
+	}
+}
+
+// A loan that is paid by a transfer takes money that cannot be spent, and net worth does not notice.
+func TestLoanPaymentsCannotBeSpent(t *testing.T) {
+	f, api := usual(t, account("car", domain.TypeLoan, usd(-900000)))
+	pay := row("car", day(2, 5), -30000)
+	pay.TransferAccountID = "car"
+	back := row("car-in", day(2, 5), 30000)
+	back.AccountID, back.TransferAccountID = "car", "chk"
+	kerneltest.Seed(t, f, kernel.Transactions, pay, back)
+	if got := must(api.Purchase(t.Context(), PurchaseTry{}))(t); got.Pace.Kept != usd(90000) || got.Pace.Months[2].Amount != usd(70000) {
+		t.Errorf("pace %+v", got.Pace)
+	}
+	if got := must(api.Year(t.Context(), ""))(t); got.Pace.Kept != usd(100000) || got.Pace.Months[2].Amount != usd(100000) {
+		t.Errorf("pace %+v", got.Pace)
+	}
+}
+
+func TestPurchaseWithoutAUsualMonth(t *testing.T) {
+	f, api := setup(t, account("chk", domain.TypeChecking, usd(100000)))
+	got := must(api.Purchase(t.Context(), PurchaseTry{Price: "1500"}))(t)
+	if got.State != PurchaseNotNow || got.Short != usd(50000) || !got.Ready.Equal(day(5, 1)) || got.Pace != nil {
+		t.Errorf("%+v", got)
+	}
+	got = must(api.Purchase(t.Context(), PurchaseTry{Price: "500", Month: day(7, 1)}))(t)
+	if got.State != PurchaseNoPace || got.Lines != nil || !got.Month.Equal(day(7, 1)) {
+		t.Errorf("%+v", got)
+	}
+	kerneltest.Seed(t, f, kernel.Recurring, item("rent", -150000, day(3, 25)))
+	if got = must(api.Purchase(t.Context(), PurchaseTry{}))(t); got.Overspent == nil || *got.Overspent != usd(50000) || got.Free.Amount != usd(-50000) {
+		t.Errorf("%+v", got)
+	}
+	_, err := api.Purchase(t.Context(), PurchaseTry{Price: "92233720368547758.07"})
+	refused(t, err, "price", ProblemTooLarge)
+}
+
+// A goal that waits asks for nothing until it starts again, and one that is done or put away never does.
+func TestGoalsThatWaitCountFromTheirMonthOn(t *testing.T) {
+	goal := func(id string, change func(*domain.Goal)) domain.Goal {
+		g := domain.Goal{ID: id, Name: id, TargetAmount: usd(140000), CurrentAmount: usd(0), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}
+		change(&g)
+		return g
+	}
+	quiet := []domain.Goal{
+		goal("done", func(g *domain.Goal) { g.CurrentAmount, g.TargetDate = g.TargetAmount, day(12, 31) }),
+		goal("away", func(g *domain.Goal) { g.Archived, g.TargetDate = true, day(12, 31) }),
+		goal("someday", func(*domain.Goal) {}),
+	}
+	// $1,400 from June to December are $200 a month.
+	waits := goal("roof", func(g *domain.Goal) { g.PausedUntil, g.TargetDate = day(6, 1), day(12, 31) })
+	abroad := goal("trip", func(g *domain.Goal) {
+		g.TargetAmount, g.CurrentAmount, g.TargetDate = money.New(100000, "GBP"), money.New(0, "GBP"), day(12, 31)
+	})
+	for name, c := range map[string]struct {
+		goals   []domain.Goal
+		by      time.Time
+		missing []string
+	}{
+		"nothing asked":  {goals: quiet, by: day(8, 1)},
+		"from June on":   {goals: append(slices.Clone(quiet), waits), by: day(9, 1)},
+		"without a rate": {goals: append(slices.Clone(quiet), abroad), by: day(8, 1), missing: []string{"GBP"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := usual(t)
+			kerneltest.Seed(t, f, kernel.Goals, c.goals...)
+			got := must(api.Purchase(t.Context(), PurchaseTry{Price: "8500"}))(t)
+			if got.State != PurchaseLater || !got.By.Equal(c.by) || got.Pace.Goals != nil || !slices.Equal(got.Pace.Missing, c.missing) {
+				t.Errorf("by %s, free %v, %+v", got.By, got.Free, got.Pace)
+			}
+		})
+	}
+}
+
+// Every answer needs its records. What cannot be read is an error and never a zero.
+func TestARecordThatCannotBeReadIsNoAnswer(t *testing.T) {
+	calls := map[string]func(context.Context, API) error{
+		"cash":       func(ctx context.Context, api API) error { return second(api.Cash(ctx, 30)) },
+		"purchase":   func(ctx context.Context, api API) error { return second(api.Purchase(ctx, PurchaseTry{Price: "5"})) },
+		"year":       func(ctx context.Context, api API) error { return second(api.Year(ctx, "")) },
+		"plan":       func(ctx context.Context, api API) error { return second(api.Plan(ctx, "trip")) },
+		"form":       func(ctx context.Context, api API) error { return second(api.PlanForm(ctx, "trip")) },
+		"retirement": func(ctx context.Context, api API) error { return second(api.Retirement(ctx, nil)) },
+		"edit": func(ctx context.Context, api API) error {
+			return second(api.EditPlan(ctx, PlanEdit{PlanDraft: draft("trip", nil)}))
+		},
+	}
+	all := []string{"cash", "purchase", "year", "plan"}
+	for table, wanted := range map[string][]string{
+		kernel.Accounts.Table():     append([]string{"retirement"}, all...),
+		kernel.Transactions.Table(): append([]string{"retirement"}, all...),
+		kernel.Recurring.Table():    all,
+		kernel.Goals.Table():        all,
+		kernel.Plans.Table():        {"year"},
+	} {
+		t.Run(table, func(t *testing.T) {
+			f, api := usual(t, pension(100))
+			must(api.AddPlan(t.Context(), draft("trip", nil)))(t)
+			f.Unreadable("every kind of record in turn cannot be read")
+			f.Store.Write(t, table, "zz-broken", "not a record")
+			for name, call := range calls {
+				if err := call(t.Context(), api); err == nil && slices.Contains(wanted, name) {
+					t.Errorf("%s ignored it", name)
+				}
+			}
+		})
+	}
+}
