@@ -1,6 +1,593 @@
 The exported API of internal/kernel/goals. Written by: go run ./tools/kernelgate -update
 
+const AllPaused
+const AllReached
+const Behind
+const Checks
+const ConcernBehind
+const ConcernLate
+const ConcernOverbooked
+const ConcernUnrated
+const Done
+const EntryAside
+const EntryBack
+const EntryBefore
+const EntryOut
+const EntryRoundUp
+const EntrySpent
+const EveryTwoWeeks
+const Finished
+const FinishedGroup
+const Household
+const IdeaBaby
+const IdeaBill
+const IdeaCar
+const IdeaEmergency
+const IdeaHome
+const IdeaMoving
+const IdeaRepairs
+const IdeaTrip
+const IdeaWedding
+const InAccount
+const Lacking
+const Late
+const Later
+const LookGroup
+const Money
+const Monthly
+const Never
+const NoDay
+const NoDayGroup
+const NoOutcome
+const NoPlan
+const NoRate
+const OnTrack
+const Once
+const Open
+const OtherKinds
+const OverAccount
+const Partly
+const Paused
+const PausedGroup
+const ProblemAccount
+const ProblemBill
+const ProblemCategory
+const ProblemCount
+const ProblemCurrency
+const ProblemCustom
+const ProblemEmpty
+const ProblemFinished
+const ProblemFuture
+const ProblemGrowth
+const ProblemHasLess
+const ProblemKind
+const ProblemMeasure
+const ProblemMonthly
+const ProblemName
+const ProblemOwner
+const ProblemPast
+const ProblemPause
+const ProblemRate
+const ProblemRhythm
+const ProblemRoundUpGoal
+const ProblemRoundUpTwice
+const ProblemSame
+const ProblemTarget
+const ProblemTooMuch
+const ProblemUsed
+const ProposalFree
+const ProposalLacking
+const ProposalNoAccount
+const ProposalNoneFree
+const ProposalNothing
+const Quarterly
+const Reached
+const ReachedGroup
+const ReachedIn
+const ReadsDone
+const ReadsFinished
+const ReadsLacks
+const ReadsMonth
+const ReadsOpen
+const ReadsReached
+const ReadsShort
+const ReadsStreak
+const ReadsToGo
+const ReadsUntil
+const Same
+const Shared
+const Sooner
+const Steps
+const TrackGroup
+const Unknown
+const Weekly
+const Yearly
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns the goals of a view.
+Page(ctx context.Context, view View) (Page, error)
+// Goal returns one goal, also a finished one.
+Goal(ctx context.Context, goalID string) (Goal, error)
+
+// Proposal works out what to set aside now: for each active goal what it still needs this month,
+// in the order of the goals. It never takes more from an account than is free there, and never
+// more than a goal lacks, unless the person typed the amount.
+Proposal(ctx context.Context, ask ProposalAsk) (Proposal, error)
+// SetAsideAll sets aside everything in a plan, or nothing. It fails with kernel.ErrConflict when
+// a goal, an account or the round-ups in it changed since the proposal.
+SetAsideAll(ctx context.Context, plan Plan) (kernel.Receipt, error)
+// SetAside sets money aside for one goal. With FromID it books a transfer first, in the same
+// commit, which moves money between accounts and leaves net worth as it is.
+SetAside(ctx context.Context, aside SetAside) (Aside, error)
+// PreviewSetAside returns the balances of the two accounts before and after a transfer, the one
+// that gives first. Nil without FromID, while a field is empty, or without an exchange rate.
+PreviewSetAside(ctx context.Context, aside SetAside) ([]AccountAfter, error)
+// TakeOut makes money of a goal free again. No transaction is booked.
+TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, error)
+// Locate says in which account money is that was not tied to one. The goal keeps what it has.
+Locate(ctx context.Context, where Locate) (kernel.Receipt, error)
+// TakeBack takes back one entry of a goal, with the transfer that was booked for it. It is
+// refused with ProblemUsed when less than the entry is still set aside in that place.
+TakeBack(ctx context.Context, goalID, entryID string) (kernel.Receipt, error)
+
+// Choices returns what the form for a goal offers.
+Choices(ctx context.Context) (Choices, error)
+// Outcome works out what a change would do, without making it.
+Outcome(ctx context.Context, ask OutcomeAsk) (Outcome, error)
+// Add creates a goal. It has nothing set aside yet, and comes last in the order.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Edit replaces what the form shows. What is set aside, the order and the photo stay. The goal of
+// a bill is refused with ProblemBill.
+Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// Remove deletes a goal and frees its money. Transactions, to-dos and budgets stay and no longer
+// name it. The goal of a bill is refused with ProblemBill.
+Remove(ctx context.Context, goalID string) (Freed, error)
+
+// SetPlan sets what a goal gets each month, in its currency. Nil goes back to what its day asks
+// for. Refused for the goal of a bill, and for one that is not about money.
+SetPlan(ctx context.Context, goalID string, monthly *money.Money) (kernel.Receipt, error)
+// SetDay moves the day of a goal, to today or later. The zero time takes the day away. The goal
+// of a bill is refused with ProblemBill.
+SetDay(ctx context.Context, goalID string, day time.Time) (kernel.Receipt, error)
+// Pause lets a goal wait until a day after today, the first on which it asks for money again.
+Pause(ctx context.Context, goalID string, until time.Time) (kernel.Receipt, error)
+// Resume ends a pause today.
+Resume(ctx context.Context, goalID string) (kernel.Receipt, error)
+// Finish puts a goal away, reached or not, and frees its money.
+Finish(ctx context.Context, goalID string) (Freed, error)
+// Reopen brings a finished goal back. Money that became free is not set aside again.
+Reopen(ctx context.Context, goalID string) (kernel.Receipt, error)
+// SetDone marks a goal that is measured Once as done or not.
+SetDone(ctx context.Context, goalID string, done bool) (kernel.Receipt, error)
+// CheckIn records a check-in today for a goal measured by Checks. A second one on the same day
+// changes nothing.
+CheckIn(ctx context.Context, goalID string) (kernel.Receipt, error)
+// SetPhoto shows a file of the household with a goal. An empty id takes the photo off; the file
+// itself stays.
+SetPhoto(ctx context.Context, goalID, fileID string) (kernel.Receipt, error)
+
+// Order returns the active goals in an order with what each means for the others. Nil is the
+// order of today. Ids that are not active goals are left out, active goals that are not named
+// follow in the order of today.
+Order(ctx context.Context, goalIDs []string) ([]Ordered, error)
+// SetOrder saves an order. Goals that are not named follow in the order they had.
+SetOrder(ctx context.Context, goalIDs []string) (kernel.Receipt, error)
+
+// RoundUps returns the rule for rounding up and what came together.
+RoundUps(ctx context.Context) (RoundUps, error)
+// SetRoundUps changes the rule. Turning it on starts with the purchases of today. Turning it off
+// drops what came together.
+SetRoundUps(ctx context.Context, rule RoundUpRule) (kernel.Receipt, error)
+}
+type AccountAfter struct {
+Namestring
+Before, Aftermoney.Money
+}
+type Aside struct {
+kernel.Receipt
+// Reached reports that this reached the goal.
+Reachedbool
+}
+type Basics struct{ Month, Three, Six money.Money }
+type Case string
+type Choice struct{ ID, Name string }
+type Choices struct {
+Todaytime.Time
+// Currency is the household's, for a new goal. Currencies are that one and those with a rate.
+Currencystring
+Currencies[]string
+// Members, Accounts and Categories are by name. Accounts are those that can hold money for
+// goals; Categories are for spending, a subcategory named with its parent.
+Members, Accounts, Categories[]Choice
+Fields[]customfields.Def
+// Ideas fill in a new goal.
+Ideas[]Idea
+}
+type Concern struct {
+KindConcernKind
+// GoalID and Goal belong to ConcernLate and ConcernBehind, AccountID and Account to
+// ConcernOverbooked.
+GoalID, Goalstring
+AccountID, Accountstring
+Amount, Freemoney.Money
+// Day is the goal's day.
+Daytime.Time
+// NewDay belongs to ConcernLate: the last day of the month in which the goal is reached with what it
+// gets now. Zero when it gets nothing, and for the goal of a bill.
+NewDaytime.Time
+// BillID is the recurring payment that made the goal, whose day and amount only change there.
+BillIDstring
+Currencies[]string
+Countint
+}
+type ConcernKind string
+type DayAmount struct {
+Daytime.Time
+Amountmoney.Money
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+Namestring
+MeasureMeasure
+// Currency is that of the amounts. It cannot change later.
+Currencystring
+// Target and Monthly belong to Money. A nil Monthly means what the day asks for.
+Target, Monthly*money.Money
+// Count and Rhythm belong to Checks.
+Count*int
+RhythmRhythm
+// Day is the last day it can be reached in time. Zero is a goal without one.
+Daytime.Time
+// AccountID is where its money usually goes, or empty.
+AccountIDstring
+// OwnerID is a member's id or Shared.
+OwnerIDstring
+// Growth is what the money earns a year, in hundredths of a percent. Nil counts none.
+Growth*int
+// CategoryID is a spending category whose purchases are paid with the money of the goal, as for
+// car repairs. The goal then asks for that money again. Empty is none.
+CategoryIDstring
+Notestring
+// Custom holds the values of the household's own fields, by key.
+Custommap[string]any
+// Idea is the idea the goal began with. Only IdeaEmergency is kept, to go on offering Basics.
+IdeaIdeaKind
+}
+type Edit struct {
+Draft
+Stampkernel.Stamp
+}
+type Entry struct {
+// ID is there for old entries too.
+IDstring
+KindEntryKind
+Daytime.Time
+// Account is empty when it was not tied to one. Payee belongs to EntrySpent and EntryBack.
+Account, Payeestring
+// Amount is negative when it left the goal.
+Amountmoney.Money
+// CanTakeBack is true for EntryAside, EntryRoundUp and EntryBefore while all of the amount is
+// still set aside in its place.
+CanTakeBackbool
+}
+type EntryKind string
+type Form struct {
+Draft
+Stampkernel.Stamp
+}
+type Freed struct {
+kernel.Receipt
+// Amount is what is free again in accounts, or nil when nothing was set aside in one.
+Amount*kernel.Total
+}
+type Goal struct {
+Row
+// Today is the household's day, and CanEdit is false for a member who may only look.
+Todaytime.Time
+CanEditbool
+FormForm
+// Owner, Account and Category are the names of what Form has the ids of. Owner is empty for a
+// shared goal.
+Owner, Account, Categorystring
+// Bill is the recurring payment that made the goal. Its form is over there.
+Bill*Choice
+
+// Monthly is the month's part, or for a paused goal the one after the pause. Nil without one.
+Monthly*money.Money
+// Left is what is missing to the target, Over what it has beyond it. One of them is nil, both
+// when that is Unknown.
+Left, Over*money.Money
+// Free is what is left of a month for a goal that is behind.
+Free*money.Money
+// Finish is the first day of the month in which it is reached with Monthly, the first payment
+// being that of this month, or of the month the pause ends in. It counts the growth the goal
+// names. Zero when that is never.
+Finishtime.Time
+// PausedUntil is zero when it is not paused, FinishedOn when it is not finished or not known.
+PausedUntil, FinishedOntime.Time
+// Concern is its own ConcernLate or ConcernBehind, or nil.
+Concern*Concern
+
+// Places is where the money is, accounts by name and what is not tied to one last.
+Places[]Held
+// Holders are the accounts that can hold money for it: its usual one, then the one with most of
+// it, then by what is free, most first.
+Holders[]Holder
+// Loose is what is not tied to an account, or nil.
+Loose*money.Money
+// Entries are the last twelve, latest first.
+Entries[]Entry
+// MonthsMet of the last Months whole months, at most six and none from before it was added, had
+// at least the month's part they had then. A month in which it was paused does not count.
+MonthsMet, Monthsint
+
+// Past is what the goal had at the end of each month since its first entry, 24 at most, and
+// today. Ahead goes on from today to the end of each month until Finish, 120 at most. Needed is
+// the same with the amounts that reach the target by its day, and nil unless it is behind.
+Past, Ahead, Needed[]DayAmount
+
+// Steps are the to-dos of a goal measured by steps, open ones first, in the order of To-do.
+Steps[]Step
+// OpenSteps is how many open to-dos name the goal, whatever it is measured by.
+OpenStepsint
+// Budgets are those that save for it, by name.
+Budgets[]Choice
+// PhotoID is the file shown with it, or empty.
+PhotoIDstring
+}
+type Group struct {
+KindGroupKind
+Rows[]Row
+}
+type GroupKind string
+type Held struct {
+AccountID, Accountstring
+Amountmoney.Money
+}
+type Holder struct {
+AccountID, Accountstring
+Freemoney.Money
+// Month is what the goal still needs this month and Left what it lacks in all. Nil when that is
+// nothing, or without an exchange rate.
+Month, Left*money.Money
+}
+type Idea struct {
+KindIdeaKind
+// Day is a usual day for it, the last of a month; zero when it has none.
+Daytime.Time
+// CategoryID is the household's category for it, if it has one.
+CategoryIDstring
+}
+type IdeaKind string
+type Locate struct {
+ID, GoalID, AccountIDstring
+// Amount is in the goal's currency, and not more than Goal.Loose. The account has to hold as
+// much beyond what is set aside there.
+Amount*money.Money
+}
+type Measure string
+type Opening struct {
+CaseCase
+Amount, Targetkernel.Total
+Free, Balancemoney.Money
+// Member is the name of the member of the view; empty for everyone and for Household.
+Memberstring
+// Account is the name of the account of the view.
+Accountstring
+Done, Countint
+}
+type Ordered struct {
+GoalID, Goalstring
+// ToGo is what it lacks, Monthly its part a month; nil when that is not known or it has none.
+ToGo, Monthly*money.Money
+// Finish is the first day of the month it is reached in when what is left in a month goes to the
+// goals in this order, each up to its part, and what one no longer needs goes to the next. Zero
+// when that is never or not known.
+Finishtime.Time
+// Changed reports that Finish is another month than in the order of today, which is Was. Was is
+// zero when that was never.
+Changedbool
+Wastime.Time
+}
+type Outcome struct {
+KindOutcomeKind
+// Monthly is the part a month of a draft with a target and a day, or nil.
+Monthly*money.Money
+// Finish and Before are the first days of the months it is reached in with the change and now.
+Finish, Beforetime.Time
+// Months is how many months lie between them, never negative.
+Monthsint
+// TooMuch is how much more the amount is than what is left in a month after the goals before it.
+// Nil when it fits or there is no usual month.
+TooMuch*money.Money
+// Basics is there for a draft whose Idea is IdeaEmergency, when the household has a usual month.
+Basics*Basics
+}
+type OutcomeAsk struct {
+// Draft is a form as it stands, also for a goal that is there already.
+Draft*Draft
+// GoalID is an active goal, tried with an amount a month, in its currency, or with a pause.
+GoalIDstring
+Monthly*money.Money
+// PausedUntil is the first day it asks for money again.
+PausedUntiltime.Time
+}
+type OutcomeKind string
+type Page struct {
+// Today is the household's day.
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// CanSetAside reports that a goal about money is there that is not finished, in any view.
+CanSetAsidebool
+// HasFinished reports that the view has finished goals, shown or not.
+HasFinishedbool
+// CanOrder reports two active goals or more, in any view.
+CanOrderbool
+// Members are those who own a goal, by name. A shared goal adds nobody.
+Members[]Choice
+// Opening is nil when the view has no goal that is not finished.
+Opening*Opening
+// Concerns are the three worst, worst first.
+Concerns[]Concern
+// Groups are in the order of the GroupKind constants, without empty ones. Within Look the late
+// ones come first, then by day; without a day in the order of the goals.
+Groups[]Group
+// Places are the accounts with money for the goals of the view, by name, then the money that is
+// not tied to one.
+Places[]Place
+}
+type Place struct {
+// AccountID and Account are empty for money that is not tied to an account.
+AccountID, Accountstring
+// Amount is what the goals of the view have there; its parts are Goals.
+Amountkernel.Total
+// Free is what is free there, or nil when the money is not tied to an account.
+Free*money.Money
+// Over is how much more than the balance all goals have there, or nil.
+Over*money.Money
+Goals[]Share
+}
+type Plan struct {
+// ID names the plan. The ids of its entries come from it and the goals' ids.
+IDstring
+Parts[]PlanPart
+// RoundUp is what came together, or nil when it stays where it is.
+RoundUp*money.Money
+// Stamps are those of the goals and accounts it counts on, by id.
+Stampsmap[string]kernel.Stamp
+}
+type PlanPart struct {
+GoalID, AccountIDstring
+Amountmoney.Money
+}
+type Proposal struct {
+CaseProposalCase
+// Free is what is free in all accounts, Lacking what the goals need beyond it, and Total what
+// the plan sets aside, round-ups included.
+Free, Lacking, Totalkernel.Total
+// Rows are the active goals of the view in their order.
+Rows[]Proposed
+// RoundUp is what came together, or nil when there is nothing or it is not free.
+RoundUp*RoundUp
+// Plan is ready for SetAsideAll. Problems says why it would be refused, with the goal's id as the
+// field.
+PlanPlan
+Problems[]kernel.Problem
+}
+type ProposalAsk struct {
+// ID comes from kernel.NewID when the drawer opens and becomes the id of the plan.
+IDstring
+// MemberID is that of View.
+MemberIDstring
+// Amounts are the ones that were typed, by goal and in the currency of the row. Nil is an empty
+// field and sets nothing aside. A typed amount stays as it is; what is left goes to the others.
+Amountsmap[string]*money.Money
+// WithoutRoundUps leaves the round-ups where they are.
+WithoutRoundUpsbool
+}
+type ProposalCase string
+type Proposed struct {
+GoalID, Goalstring
+AccountID, Accountstring
+// Currency is the one of the account, and of Amount.
+Currencystring
+// Amount is nil when nothing is proposed or the field was emptied.
+Amount*money.Money
+// ToGo is what the goal lacks in all, in its own currency.
+ToGo*money.Money
+// Less reports that it gets less than it needs this month, because nothing more is free there.
+// Never for an amount that was typed.
+Lessbool
+}
+type Reading struct {
+KindReadingKind
+Amountmoney.Money
+Daytime.Time
+Countint
+}
+type ReadingKind string
+type Rhythm string
+type RoundUp struct {
+GoalID, Goalstring
+Amountmoney.Money
+// Included reports that it is in the plan.
+Includedbool
+}
+type RoundUpRule struct {
+Onbool
+GoalIDstring
+// AccountIDs are the accounts whose purchases count; none means all.
+AccountIDs[]string
+}
+type RoundUps struct {
+RuleRoundUpRule
+// Amount is what is waiting, from the day Since on, both it and today included.
+Amountkernel.Total
+Sincetime.Time
+// Goals are the active ones in their order, Accounts those that are in use, by name.
+Goals, Accounts[]Choice
+}
+type Row struct {
+ID, Namestring
+MeasureMeasure
+StandingStanding
+// Have and Target are in the goal's currency, and nil for goals that are not about money. Have
+// is also nil when it is Unknown.
+Have, Target*money.Money
+ReadingReading
+// Day is zero for a goal without one.
+Daytime.Time
+// Percent is how much of the target is reached, rounded down, from 0 to 100.
+Percentint
+// Expected is where a goal about money with a day should be today to get there in equal steps
+// since it was added, from 1 to 100. Zero without a day, and when it is late, paused or reached.
+Expectedint
+// Done of Count steps or check-ins. Once has a Count of 1.
+Done, Countint
+// Missing are the currencies without a rate, sorted.
+Missing[]string
+}
+type SetAside struct {
+// ID comes from kernel.NewID when the form opens.
+ID, GoalIDstring
+// AccountID is where the money is, one of Goal.Holders. Empty means that it is not in CashFlux.
+AccountIDstring
+// Amount is in the currency of that account, or without one in the goal's. It may be more than
+// the goal lacks and more than is free after bills, but with ProblemTooMuch never more than the
+// account holds beyond what is set aside there, after the transfer.
+Amount*money.Money
+// FromID is an account the money is still in. What leaves it is worked out at today's rate, and
+// may not be more than it holds beyond what is set aside there.
+FromIDstring
+// Day is today or before.
+Daytime.Time
+}
+type Share struct {
+GoalID, Goalstring
+Amountmoney.Money
+}
+type Standing string
+type Step struct {
+TaskID, Titlestring
+Donebool
+}
+type TakeOut struct {
+ID, GoalIDstring
+// AccountID is one of Goal.Places; empty is what is not tied to an account.
+AccountIDstring
+// Amount is in the currency of that place, and not more than the goal has there.
+Amount*money.Money
+}
+type View struct {
+// MemberID keeps the goals of one member, without the shared ones, or with Household only the
+// shared ones. What is free always counts the goals of everybody.
+MemberIDstring
+// AccountID keeps the goals that have money set aside in an account.
+AccountIDstring
+// Finished adds the finished goals.
+Finishedbool
+}
