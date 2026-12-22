@@ -102,8 +102,9 @@ type Cash struct {
 	Today   time.Time
 	CanEdit bool
 	State   CashState
-	// To is the last day.
-	To time.Time
+	// Span is how many days after today are looked at, 30, 60 or 90, and To is the last of them.
+	Span int
+	To   time.Time
 	// Start is what there is now. Start and what comes In, less what goes Out, is End. In and Out are
 	// not below zero.
 	Start, In, Out kernel.Total
@@ -119,7 +120,9 @@ type Cash struct {
 	// Trouble is the first day in the state CashRunsOut or CashBelowKeep. Its amount is what is missing,
 	// above zero, or what is left. It is empty in the other states.
 	Trouble DayAmount
-	// Largest are the up to five largest amounts of In and Out, largest first whatever their direction.
+	// Moves are all amounts of In and Out in the order in which they count: what is overdue first, and
+	// then day by day. Largest are the up to five largest of them, largest first whatever their direction.
+	Moves   []CashMove
 	Largest []CashMove
 	// Payday is the next day that income is expected on, and what there is at the end of the day before.
 	// Nil without one in reach. Daily is there exactly when Payday is.
@@ -130,6 +133,10 @@ type Cash struct {
 	// Everyday is the spending of the usual month that was not for something on the list of dues. Nil
 	// without a usual month.
 	Everyday *money.Money
+	// WithEveryday is what is left at the end of To when Everyday is spent as well, on each of the Span
+	// days alike. Twelve usual months are 365 days for that, so 30 days are a little less than a month. It
+	// may be below zero, and is nil without Everyday or Days.
+	WithEveryday *money.Money
 	// Missing are all currencies left out, sorted and without repeats.
 	Missing []string
 }

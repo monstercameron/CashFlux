@@ -31,3 +31,16 @@ func Daily(balances []int64, stays int64, days int) (int64, error) {
 	}
 	return most, nil
 }
+
+// daysOfYear is what twelve usual months take.
+const daysOfYear = 365
+
+// Share returns what an amount for a usual month comes to in some days, rounded once, half away from
+// zero. Twelve months are 365 days, so every month counts the same: 30 days are a little less than a
+// month. CashFlux.Planning.share_year proves that a year of days is twelve months.
+func Share(month int64, days int) (int64, error) {
+	if days < 0 {
+		return 0, fmt.Errorf("%w: a share of %d days", ErrInvalidAssumption, days)
+	}
+	return money.MulDiv(month, 12*int64(days), daysOfYear, money.RoundHalfAwayFromZero)
+}

@@ -68,8 +68,16 @@ def dailies : List String :=
     let free := fun i => balances.getD i 0 - keep
     s!"{keep}\t{days}\t{signed balances}\t{daily free days last}"
 
+/-- a usual month, days; what it comes to in them -/
+def shares : List String :=
+  (randoms 79 1500).map fun s =>
+    let month : Int := (draw (next s) 40 : Nat) - (draw (next (s + 1)) 34 : Nat)
+    let days := next (s + 2) / 2 ^ 20 % 400
+    s!"{month}\t{days}\t{share month days}"
+
 def main (args : List String) : IO Unit := do
   write args "plan.tsv" plans
   write args "purchase.tsv" purchases
   write args "prices.tsv" prices
   write args "daily.tsv" dailies
+  write args "share.tsv" shares

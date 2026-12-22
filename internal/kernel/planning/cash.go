@@ -12,6 +12,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/planning"
 )
 
 // mostMoves is how many of the largest amounts Cash lists.
@@ -40,7 +42,7 @@ func cash(b saving.Book, days int, canEdit bool) (Cash, error) {
 	if err != nil {
 		return out, err
 	}
-	out.To, out.Start, out.State = f.To, kernel.Total{Amount: start, Missing: out.Missing}, CashNothingDue
+	out.Span, out.To, out.Start, out.State = days, f.To, kernel.Total{Amount: start, Missing: out.Missing}, CashNothingDue
 	if b.Keep.IsPositive() {
 		out.Keep = &b.Keep
 	}
@@ -59,7 +61,19 @@ func cash(b saving.Book, days int, canEdit bool) (Cash, error) {
 	if out.DueToday, err = out.Tonight.Sub(start); err != nil {
 		return out, err
 	}
-	out.Largest = largest(f.Events, b)
+	if out.Everyday != nil {
+		spent, err := planning.Share(out.Everyday.Amount, days)
+		if err != nil {
+			return out, err
+		}
+		left, err := out.End.Sub(money.New(spent, out.End.Currency))
+		if err != nil {
+			return out, err
+		}
+		out.WithEveryday = &left
+	}
+	out.Moves = moves(f.Events, b)
+	out.Largest = largest(out.Moves)
 	if err := out.trouble(b.Trouble(f)); err != nil {
 		return out, err
 	}
@@ -80,17 +94,13 @@ func (c *Cash) trouble(at int) (err error) {
 	return err
 }
 
-func largest(events []dues.Due, b saving.Book) []CashMove {
-	counted := slices.DeleteFunc(slices.Clone(events), func(d dues.Due) bool { return d.Value == nil || d.Value.IsZero() })
-	size := func(d dues.Due) uint64 {
-		if d.Value.IsNegative() {
-			return uint64(-(d.Value.Amount + 1)) + 1 // #nosec G115 -- works for the lowest amount as well
-		}
-		return uint64(d.Value.Amount) // #nosec G115 -- it is not negative
-	}
-	slices.SortStableFunc(counted, func(x, y dues.Due) int { return cmp.Compare(size(y), size(x)) })
+// moves are the events that change the amount, in the order in which they count.
+func moves(events []dues.Due, b saving.Book) []CashMove {
 	var out []CashMove
-	for _, d := range counted[:min(len(counted), mostMoves)] {
+	for _, d := range events {
+		if d.Value == nil || d.Value.IsZero() {
+			continue
+		}
 		move := CashMove{ItemID: cmp.Or(d.ItemID, d.BillID), Name: d.Name, Day: d.Day, Overdue: d.Day.Before(b.Today), Amount: *d.Value}
 		if d.State == dues.Entered {
 			move.ItemID, move.TransactionID = "", d.TransactionID
@@ -98,6 +108,18 @@ func largest(events []dues.Due, b saving.Book) []CashMove {
 		out = append(out, move)
 	}
 	return out
+}
+
+func largest(all []CashMove) []CashMove {
+	size := func(m CashMove) uint64 {
+		if m.Amount.IsNegative() {
+			return uint64(-(m.Amount.Amount + 1)) + 1 // #nosec G115 -- works for the lowest amount as well
+		}
+		return uint64(m.Amount.Amount) // #nosec G115 -- it is not negative
+	}
+	out := slices.Clone(all)
+	slices.SortStableFunc(out, func(x, y CashMove) int { return cmp.Compare(size(y), size(x)) })
+	return out[:min(len(out), mostMoves)]
 }
 
 // payday says what there is on the evening before the next income, and what can be spent until then.

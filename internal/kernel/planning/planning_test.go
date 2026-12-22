@@ -182,6 +182,16 @@ func TestCashHasEverythingThatIsKnown(t *testing.T) {
 	if len(got.Largest) != 5 || first.ItemID != "pay" || first.Amount != usd(9000) || got.Largest[2].ItemID != "rent" || !got.Largest[2].Overdue || gift.Amount != usd(-5000) {
 		t.Errorf("largest %+v", got.Largest)
 	}
+	sum := got.Start.Amount
+	for i, move := range got.Moves {
+		sum = usd(sum.Amount + move.Amount.Amount)
+		if i > 0 && move.Day.Before(got.Moves[i-1].Day) {
+			t.Errorf("move %d is %+v", i, move)
+		}
+	}
+	if sum != got.End || !got.Moves[0].Overdue || slices.ContainsFunc(got.Largest, func(m CashMove) bool { return !slices.Contains(got.Moves, m) }) {
+		t.Errorf("the moves lead to %v: %+v", sum, got.Moves)
+	}
 	if got.DueToday != usd(-5000) || got.Tonight != usd(396250) {
 		t.Errorf("%v due today, %v tonight", got.DueToday, got.Tonight)
 	}
@@ -192,9 +202,18 @@ func TestCashHasEverythingThatIsKnown(t *testing.T) {
 	if got.Everyday == nil || *got.Everyday != usd(200000) {
 		t.Errorf("everyday %v", got.Everyday)
 	}
+	// $2,000 a month are $24,000 in 365 days, and $3,945.21 in 60.
+	if got.Span != 60 || got.WithEveryday == nil || *got.WithEveryday != usd(got.End.Amount-394521) || got.Daily.Tight {
+		t.Errorf("%d days, with everyday spending %v of %v", got.Span, got.WithEveryday, got.End)
+	}
 	got = must(api.Cash(t.Context(), 30))(t)
 	if len(got.Largest) != 4 || got.Largest[3].TransactionID != "gift" || got.Largest[3].ItemID != "" {
 		t.Errorf("largest %+v", got.Largest)
+	}
+	// Less than $3 a day is less than the $65.75 that spending as usual takes.
+	keep(t, f, 395000)
+	if got = must(api.Cash(t.Context(), 30))(t); got.Span != 30 || got.Daily.State != DailyFree || !got.Daily.Tight {
+		t.Errorf("with more to keep: %+v", got.Daily)
 	}
 	f.Identity.Become(domain.RoleViewer)
 	if got = must(api.Cash(t.Context(), 90))(t); got.CanEdit || !got.To.Equal(day(6, 16)) {

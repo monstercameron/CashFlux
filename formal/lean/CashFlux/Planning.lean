@@ -248,4 +248,19 @@ theorem daily_short (free : Nat → Int) (days last i : Nat) (h : 0 < days) (hi 
   unfold daily
   omega
 
+/-- What a usual month comes to in some days: twelve months are 365 days, whatever the month. -/
+def share (month : Int) (days : Nat) : Int := convert (12 * days : Nat) 365 month
+
+/-- **A year of days is twelve months**, to the cent. -/
+theorem share_year (month : Int) : share month 365 = 12 * month := by
+  have := round_exact (month * 12) 365 (by omega)
+  unfold share convert
+  rw [show month * ((12 * 365 : Nat) : Int) = month * 12 * ((365 : Nat) : Int) by omega, this]
+  omega
+
+/-- **No days cost nothing.** -/
+theorem share_none (month : Int) : share month 0 = 0 := by
+  have := round_exact 0 365 (by omega)
+  simpa [share, convert] using this
+
 end CashFlux.Planning

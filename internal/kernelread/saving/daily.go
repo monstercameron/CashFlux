@@ -39,6 +39,9 @@ type Daily struct {
 	Day time.Time
 	// Short is what is missing on Day to the amount to keep. Nil in the other states.
 	Short *money.Money
+	// Tight says, in the state DailyFree, that Amount is less than what Everyday comes to on a day, so
+	// that spending as usual would be too much. It is false without a usual month.
+	Tight bool
 	// Goals is left alone: what is set aside for goals in the cash, what they still ask for this month,
 	// and what was shared out and still has to be transferred. It is never below zero. ToSpend leaves the
 	// same out of what can be spent this month.
@@ -83,7 +86,16 @@ func (b Book) Daily(f dues.Forecast) (*Daily, error) {
 		out.State, out.Day, out.Short = DailyShort, f.Days[at].Day, &missing
 		return out, err
 	}
-	return out, out.most(f, b.Keep, dateutil.DaysBetween(b.Today, payday))
+	if err := out.most(f, b.Keep, dateutil.DaysBetween(b.Today, payday)); err != nil || out.State != DailyFree {
+		return out, err
+	}
+	usual, err := b.Everyday()
+	if err != nil || usual == nil {
+		return out, err
+	}
+	each, err := planning.Share(usual.Amount, 1)
+	out.Tight = out.Amount.Amount < each
+	return out, err
 }
 
 // most works out the amount for each of some days.
