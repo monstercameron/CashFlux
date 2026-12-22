@@ -164,14 +164,12 @@ type flow struct {
 	count int
 }
 
-// flows returns one result for each period. The figures are those of the reports.
-func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
+// counting returns the transactions with what they count for, and whom each of their lines belongs
+// to: the ids of people in the household, and "" for nobody.
+func (f *facts) counting() (*lookback.Book, lookback.By, error) {
 	book, err := kernelread.Lookback(f.r, f.today, lookback.Asked{})
-	if err != nil {
-		return nil, err
-	}
 	people := lookback.ByPerson(nil)
-	by := func(t domain.Transaction, line counted.Line) []lookback.Part {
+	return book, func(t domain.Transaction, line counted.Line) []lookback.Part {
 		parts := slices.Clone(people(t, line))
 		for i := range parts {
 			if !f.has(parts[i].Key) {
@@ -179,6 +177,14 @@ func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
 			}
 		}
 		return parts
+	}, err
+}
+
+// flows returns one result for each period. The figures are those of the reports.
+func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
+	book, by, err := f.counting()
+	if err != nil {
+		return nil, err
 	}
 	var out []flows
 	for _, period := range periods {

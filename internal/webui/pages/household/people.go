@@ -39,10 +39,11 @@ func (p *page) people(ctx context.Context, now rx.Getter[household.Page]) h.Node
 		all := design.Group{ID: "people", Title: i18n.T(ctx, "web.household.people"), Total: &now.Worth}
 		if now.CanManage {
 			add := p.addAction()
-			all.Action = &add
+			all.More = &add
 		}
+		showRoles := slices.ContainsFunc(now.People, func(p household.Person) bool { return string(p.Role) != owner })
 		for _, person := range now.People {
-			all.Rows = append(all.Rows, personRow(ctx, person))
+			all.Rows = append(all.Rows, personRow(ctx, person, showRoles))
 		}
 		all.Rows = append(all.Rows, design.Row{
 			ID: "shared", Title: i18n.T(ctx, "web.household.shared"), Note: i18n.T(ctx, "web.household.shared.note"), Total: &now.Shared,
@@ -54,13 +55,17 @@ func (p *page) people(ctx context.Context, now rx.Getter[household.Page]) h.Node
 	}})
 }
 
-func personRow(ctx context.Context, person household.Person) design.Row {
+// personRow says what a person has. Their role says nothing while everybody may do everything.
+func personRow(ctx context.Context, person household.Person, showRole bool) design.Row {
 	row := design.Row{
 		ID: person.ID, Title: person.Name, Href: "?open=" + url.QueryEscape(person.ID), Total: &person.Worth,
-		Facts: []design.Fact{{Text: i18n.T(ctx, "web.household.role."+string(person.Role))}}, Note: month(ctx, person.Month),
+		Note: month(ctx, person.Month),
+	}
+	if showRole {
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.role."+string(person.Role))})
 	}
 	if person.Default {
-		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.default")})
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.default", i18n.Str("name", person.Name))})
 	}
 	return row
 }

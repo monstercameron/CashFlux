@@ -22,15 +22,9 @@ import (
 func (p *page) shared(ctx context.Context, now rx.Getter[household.Page]) h.Node {
 	settled := func(t *rx.Track) bool { return len(now(t).Balances)+len(now(t).Unclear) == 0 }
 	return h.IfElse(settled, func(ctx context.Context) h.Node { return p.nothingSplit(ctx, now) }, func(ctx context.Context) h.Node {
-		return widgets.Grid(ctx, widgets.GridOpts{Columns: 2, Items: []widgets.GridItem{
-			{Body: func(ctx context.Context) h.Node {
-				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-					func(ctx context.Context) h.Node { return p.toSettle(ctx, now) },
-					func(ctx context.Context) h.Node { return addsUp(ctx, now) },
-				}})
-			}},
-			{Body: func(ctx context.Context) h.Node { return p.entries(ctx, now) }},
-		}})
+		return design.Beside(ctx,
+			func(ctx context.Context) h.Node { return h.Fragment(p.toSettle(ctx, now), addsUp(ctx, now)) },
+			func(ctx context.Context) h.Node { return p.entries(ctx, now) })
 	})
 }
 

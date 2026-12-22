@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -143,6 +144,9 @@ func (f *facts) opening(s settled) (Opening, error) {
 			return Opening{}, err
 		}
 		out.Case, out.Largest = Several, largest
+		if out.Costs, out.Since, err = f.owedFor(); err != nil {
+			return Opening{}, err
+		}
 		if len(s.debts) == 1 {
 			out.Case = One
 		}
@@ -154,6 +158,50 @@ func (f *facts) opening(s settled) (Opening, error) {
 		out.Case = NoCosts
 	}
 	return out, nil
+}
+
+// owedFor returns how many costs there were since everyone was last even, and the day of the first of
+// them. Each currency is looked at on its own, as it is settled on its own.
+func (f *facts) owedFor() (int, time.Time, error) {
+	costs, since := 0, time.Time{}
+	for _, currency := range f.currencies() {
+		count, first := 0, time.Time{}
+		nets := map[string]money.Money{}
+		add := func(personID string, amount money.Money) error {
+			net, err := cmp.Or(nets[personID], money.Zero(currency)).Add(amount)
+			nets[personID] = net
+			if net.IsZero() {
+				delete(nets, personID)
+			}
+			return err
+		}
+		for _, d := range slices.Backward(f.deals) {
+			if d.Amount.Currency != currency {
+				continue
+			}
+			if d.Kind == Cost {
+				if count == 0 {
+					first = d.Day
+				}
+				count++
+			}
+			err := add(d.From.ID, d.Amount)
+			for _, part := range d.parts {
+				err = errors.Join(err, add(part.Person, money.New(-part.Amount, currency)))
+			}
+			if err != nil {
+				return 0, time.Time{}, fmt.Errorf("household: what is owed for: %w", err)
+			}
+			if len(nets) == 0 {
+				count = 0
+			}
+		}
+		if count > 0 && (costs == 0 || first.Before(since)) {
+			since = first
+		}
+		costs += count
+	}
+	return costs, since, nil
 }
 
 // largest compares debts at today's rates. Without a rate for one of them it is the first.

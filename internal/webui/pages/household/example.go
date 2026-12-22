@@ -208,6 +208,54 @@ func (e *example) settle() (balances []household.Balance, debts []household.Debt
 	return balances, debts
 }
 
+// course is a month whose last day has the figures of the people: money in on the first and the
+// fifth, and spending spread over the days.
+func (e *example) course() *household.Course {
+	days := exampleToday.Day()
+	c := &household.Course{Kept: make([]money.Money, days), Missing: []string{"ISK"}}
+	kept := make([]int64, days)
+	add := func(who household.Who, income, spent int64) {
+		part := household.CoursePart{Who: who, In: make([]money.Money, days), Out: make([]money.Money, days)}
+		for i := range days {
+			in, out := int64(0), spent*int64(i+1)/int64(days)
+			if i >= len(c.Parts)*4 {
+				in = income
+			}
+			part.In[i], part.Out[i] = money.New(in, "USD"), money.New(out, "USD")
+			kept[i] += in - out
+		}
+		c.Parts = append(c.Parts, part)
+	}
+	amount := func(total *kernel.Total) int64 {
+		if total == nil {
+			return 0
+		}
+		return total.Amount.Amount
+	}
+	for _, p := range e.people {
+		if p.Month.Spent != nil || p.Month.Income != nil {
+			add(household.Who{ID: p.ID, Name: p.Name}, amount(p.Month.Income), amount(p.Month.Spent))
+		}
+	}
+	add(household.Who{}, 0, 21_265)
+	for i := range days {
+		c.Days, c.Kept[i] = append(c.Days, exampleToday.AddDate(0, 0, i+1-days)), money.New(kept[i], "USD")
+	}
+	return c
+}
+
+// costs are how many there are, and the day of the first.
+func (e *example) costs() (count int, since time.Time) {
+	for _, x := range e.entries {
+		if x.to == "" {
+			if count++; count == 1 {
+				since = x.Day
+			}
+		}
+	}
+	return count, since
+}
+
 func (e *example) Page(ctx context.Context, view household.View) (household.Page, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -225,8 +273,12 @@ func (e *example) Page(ctx context.Context, view household.View) (household.Page
 	}
 	unset := usd(21_265)
 	page.Unassigned = &household.Unassigned{Count: 6, From: exampleToday.AddDate(0, 0, -7), To: exampleToday, Flow: household.Flow{Spent: &unset}}
+	page.Course = e.course()
 	page.Balances, page.Payments = e.settle()
 	page.Opening = household.Opening{Case: household.Even, Count: len(page.Payments), LastSplit: exampleToday}
+	if len(page.Payments) > 0 {
+		page.Opening.Costs, page.Opening.Since = e.costs()
+	}
 	switch {
 	case len(page.Payments) == 1:
 		page.Opening.Case, page.Opening.Largest = household.One, page.Payments[0]

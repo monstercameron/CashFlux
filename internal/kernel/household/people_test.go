@@ -96,6 +96,57 @@ func TestMonth(t *testing.T) {
 	same(t, "ben last month", ben.Person.LastMonth.Spent, total(40))
 }
 
+// The course of the month ends with the figures of the month, and the parts leave what is kept on
+// every day, also while more came back than was spent.
+func TestTheCourseOfTheMonth(t *testing.T) {
+	h := open(t)
+	same(t, "nothing yet", h.page(t).Course, nil)
+	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}, domain.Category{ID: "pay", Name: "Pay", Kind: domain.KindIncome})
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", "ana", usd(0)), asset("francs", "ana", money.New(0, "CHF")))
+	pay := spend("salary", day(time.March, 5), 0, "ana")
+	pay.Amount, pay.CategoryID = usd(5000), "pay"
+	// A bill with a deposit for Ben on it: he got 2.00 more back than he spent.
+	deposit := spend("deposit", day(time.March, 2), 100, "ana")
+	deposit.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-300)}, {CategoryID: "food", Amount: usd(200), MemberID: "ben"}}
+	franc := spend("fondue", day(time.March, 2), 0, "cleo")
+	franc.AccountID, franc.Amount = "francs", money.New(-40, "CHF")
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay, deposit, franc,
+		spend("both", day(time.March, 4), 101, "ana", "ben"),
+		spend("shoes", day(time.March, 9), 1300, "ben"), spend("nobody", day(time.March, 5), 70), spend("later", day(time.March, 19), 9999, "ana"))
+	page := h.page(t)
+	c := page.Course
+	if c == nil || len(c.Days) != 18 || !c.Days[0].Equal(day(time.March, 1)) || !c.Days[17].Equal(day(time.March, 18)) || len(c.Parts) != 3 {
+		t.Fatalf("course %+v", c)
+	}
+	same(t, "whose", []household.Who{c.Parts[0].Who, c.Parts[1].Who, c.Parts[2].Who}, []household.Who{{ID: "ana", Name: "Ana"}, {ID: "ben", Name: "Ben"}, {}})
+	same(t, "left out", c.Missing, []string{"CHF"})
+	for i := range c.Days {
+		var kept int64
+		for _, part := range c.Parts {
+			if part.In[i].IsNegative() || part.Out[i].IsNegative() {
+				t.Errorf("%v: below zero: %+v", c.Days[i], part)
+			}
+			kept += part.In[i].Amount - part.Out[i].Amount
+		}
+		same(t, c.Days[i].String(), c.Kept[i], usd(kept))
+	}
+	ben := c.Parts[1]
+	same(t, "what came back", [2]money.Money{ben.In[1], ben.Out[1]}, [2]money.Money{usd(200), usd(0)})
+	last := len(c.Days) - 1
+	net := func(flow household.Flow) (sum int64) {
+		if flow.Income != nil {
+			sum += flow.Income.Amount.Amount
+		}
+		if flow.Spent != nil {
+			sum -= flow.Spent.Amount.Amount
+		}
+		return sum
+	}
+	for i, flow := range []household.Flow{page.People[0].Month, page.People[1].Month, page.Unassigned.Flow} {
+		same(t, "the last day is the month", c.Parts[i].In[last].Amount-c.Parts[i].Out[last].Amount, net(flow))
+	}
+}
+
 func TestAPersonsDetails(t *testing.T) {
 	h := open(t)
 	old := asset("old", "ben", usd(0))

@@ -58,8 +58,11 @@ func Page(area household.API) router.PageFunc {
 				MainWhen: design.Field(p.data, func(now household.Page) bool { return now.CanSplit }),
 				MoreFn:   design.Field(p.data, p.more),
 				ViewOnly: func(t *rx.Track) bool { now, ok := p.data.Get(t); return ok && !now.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { now, _ := p.data.Get(t); return opening(ctx, now) },
-				Body:     p.body,
+				Opening: func(t *rx.Track) *design.Opening {
+					now, _ := p.data.Get(t)
+					return opening(ctx, now, rc.Query(t, viewKey) != splitView)
+				},
+				Body: p.body,
 			}),
 			p.drawer(ctx),
 		)
@@ -96,20 +99,26 @@ func (p *page) download() {
 	}})
 }
 
-func opening(ctx context.Context, now household.Page) *design.Opening {
+// opening says who owes whom and what for. toSettle leads to the payments, for whom they are not
+// there to see already.
+func opening(ctx context.Context, now household.Page, toSettle bool) *design.Opening {
 	o := now.Opening
 	debt := []design.Part{
 		design.Word("from", name(ctx, o.Largest.From)), design.Word("to", name(ctx, o.Largest.To)),
 		design.Figure("amount", design.AmountText(o.Largest.Amount), design.Plain),
+	}
+	var links []widgets.Action
+	if toSettle && now.CanEdit {
+		links = []widgets.Action{{ID: "settle", Label: kit.Msg("web.household.settleUp"), Href: "?view=split"}}
 	}
 	nobodyOwes := design.Say("web.household.answer.even")
 	switch o.Case {
 	case household.Unclear:
 		return &design.Opening{Answer: []design.Sentence{design.SayCount("web.household.answer.unclear", len(now.Unclear))}}
 	case household.One:
-		return &design.Opening{Answer: []design.Sentence{design.Say("web.household.answer.one", debt...)}}
+		return &design.Opening{Answer: append([]design.Sentence{design.Say("web.household.answer.one", debt...)}, owedFor(ctx, now)...), Links: links}
 	case household.Several:
-		return &design.Opening{Answer: []design.Sentence{design.SayCount("web.household.answer.many", o.Count), design.Say("web.household.answer.largest", debt...)}}
+		return &design.Opening{Answer: append([]design.Sentence{design.SayCount("web.household.answer.many", o.Count), design.Say("web.household.answer.largest", debt...)}, owedFor(ctx, now)...), Links: links}
 	case household.Alone:
 		return &design.Opening{Answer: []design.Sentence{design.Say("web.household.answer.alone", design.Word("name", o.Name))}}
 	case household.Even:
@@ -118,6 +127,18 @@ func opening(ctx context.Context, now household.Page) *design.Opening {
 		return &design.Opening{Answer: []design.Sentence{nobodyOwes, design.Say("web.household.answer.none")}}
 	}
 	return nil
+}
+
+// owedFor says what the payments are for. There may be no cost behind them, only a payment too many.
+func owedFor(ctx context.Context, now household.Page) []design.Sentence {
+	o := now.Opening
+	switch {
+	case o.Costs == 0:
+		return nil
+	case o.Since.IsZero():
+		return []design.Sentence{design.SayCount("web.household.answer.for", o.Costs)}
+	}
+	return []design.Sentence{design.SayCount("web.household.answer.since", o.Costs, design.Word("day", design.Day(ctx, o.Since, now.Today)))}
 }
 
 func (p *page) body(ctx context.Context) h.Node {
@@ -143,7 +164,7 @@ func (p *page) tabs(ctx context.Context, now rx.Getter[household.Page]) h.Node {
 	return widgets.Tabs(ctx, widgets.TabsOpts{
 		Label: kit.Msg("web.household.tabs"), Value: tab,
 		Tabs: []widgets.Tab{
-			{ID: "people", Label: kit.Msg("web.household.tab.people"), Body: func(ctx context.Context) h.Node { return p.people(ctx, now) }},
+			{ID: "people", Label: kit.Msg("web.household.tab.people"), Body: func(ctx context.Context) h.Node { return p.peopleAndMonth(ctx, now) }},
 			{ID: splitView, Label: kit.Msg("web.household.tab.split"), Body: func(ctx context.Context) h.Node { return p.shared(ctx, now) }},
 		},
 		OnChange: func(id string) {

@@ -385,6 +385,47 @@ func TestOpenings(t *testing.T) {
 	same(t, "even", opening(), household.Opening{Case: household.Even, LastSplit: h.Today()})
 }
 
+// The opening says what the payments are for: the costs since everyone was last even, each currency on
+// its own.
+func TestWhatIsOwedFor(t *testing.T) {
+	h := open(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("euro", "ana", eur(0)))
+	on := func(draft household.CostDraft, day time.Time) household.CostDraft {
+		draft.Day = day
+		return draft
+	}
+	is := func(name string, costs int, since time.Time) {
+		t.Helper()
+		if got := h.page(t).Opening; got.Costs != costs || !got.Since.Equal(since) {
+			t.Errorf("%s: %d since %v, want %d since %v", name, got.Costs, got.Since, costs, since)
+		}
+	}
+	payAll := func() {
+		t.Helper()
+		for _, debt := range h.page(t).Payments {
+			if _, err := h.Pay(t.Context(), household.PaymentDraft{DebtID: debt.ID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	is("nothing yet", 0, time.Time{})
+	h.split(t, on(cost("rent", usd(900), "ana", "ana", "ben"), day(time.February, 1)))
+	h.split(t, on(cost("food", usd(300), "ben", "ana", "ben"), day(time.February, 9)))
+	is("two costs", 2, day(time.February, 1))
+	h.split(t, on(cost("train", eur(500), "ben", "ana", "ben"), day(time.January, 20)))
+	is("two currencies", 3, day(time.January, 20))
+	payAll()
+	is("even", 0, time.Time{})
+	h.Clock.Set(h.Clock.Now().Add(time.Minute)) // Entries of one day are in the order they were made.
+	h.split(t, on(cost("lunch", usd(80), "ben", "ana", "ben"), h.Today()))
+	h.split(t, on(cost("taxi", usd(60), "cleo", "ana", "cleo"), h.Today()))
+	is("after the payments", 2, h.Today())
+	kerneltest.Seed(t, h.Fixture, kernel.SharedExpenses, domain.SharedExpense{ID: "old", PayerID: "ana", Shares: []domain.SharedExpenseShare{{MemberID: "ben", Amount: eur(100)}}})
+	if got := h.page(t).Opening; !got.Since.IsZero() || got.Costs < 3 {
+		t.Errorf("a cost without a day: %+v", got)
+	}
+}
+
 // Parts nobody can add up are shown, and nobody owes anything until they are gone (#611).
 func TestUnclearCosts(t *testing.T) {
 	share := func(id string, amount money.Money) domain.SharedExpenseShare {

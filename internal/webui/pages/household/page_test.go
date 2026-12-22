@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
@@ -53,8 +54,10 @@ func TestAnswers(t *testing.T) {
 		opening household.Opening
 		want    string
 	}{
-		"one":      {household.Opening{Case: household.One, Count: 1, Largest: debt}, "Sam owes Somebody who left $120.50."},
-		"several":  {household.Opening{Case: household.Several, Count: 3, Largest: debt}, "3 payments would make everyone even. The largest: Sam pays Somebody who left $120.50."},
+		"one":      {household.Opening{Case: household.One, Count: 1, Largest: debt, Costs: 1, Since: day(time.May, 4)}, "Sam owes Somebody who left $120.50. That is for one shared cost, May 4."},
+		"several":  {household.Opening{Case: household.Several, Count: 3, Largest: debt, Costs: 7, Since: day(time.May, 4)}, "The largest: Sam pays Somebody who left $120.50. That is for 7 shared costs since May 4."},
+		"no day":   {household.Opening{Case: household.One, Count: 1, Largest: debt, Costs: 2}, "$120.50. That is for 2 shared costs."},
+		"no cost":  {household.Opening{Case: household.One, Count: 1, Largest: debt}, "Sam owes Somebody who left $120.50."},
 		"no costs": {household.Opening{Case: household.NoCosts}, "Nobody owes anybody. No cost has been split yet."},
 		"alone":    {household.Opening{Case: household.Alone, Name: "Marcus"}, "Only Marcus is here so far."},
 		"unclear":  {household.Opening{Case: household.Unclear}, "2 costs cannot be read, so nobody can say who owes whom."},
@@ -63,6 +66,9 @@ func TestAnswers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := open(t, fixed{page.Example(), func(now *household.Page) { now.Opening, now.Unclear = c.opening, make([]household.Entry, 2) }}, "/household")
 			s.WaitFor("the answer", has(s, c.want))
+			if owed := c.opening.Count > 0; owed != has(s, "Settle up")() {
+				t.Errorf("a way to settle up: %v", !owed)
+			}
 		})
 	}
 	t.Run("even", func(t *testing.T) {
@@ -71,14 +77,62 @@ func TestAnswers(t *testing.T) {
 	})
 }
 
+func day(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
+
+func TestSettleUpFromTheAnswer(t *testing.T) {
+	s := open(t, page.Example(), "/household")
+	s.Press("link", "Settle up")
+	s.WaitFor("the payments", has(s, "To settle", "Mark as paid"))
+	s.WaitFor("no way to where one is", hasNot(s, "Settle up"))
+}
+
+// While everybody may do everything, nothing is said about it.
+func TestRolesOnlyWhereTheyDiffer(t *testing.T) {
+	owners := fixed{page.Example(), func(now *household.Page) {
+		for i := range now.People {
+			now.People[i].Role = "owner"
+		}
+	}}
+	s := open(t, owners, "/household")
+	s.WaitFor("the people", has(s, "Marcus", "Priya"))
+	if has(s, "Owner")() {
+		t.Error("the list says that everybody is an owner")
+	}
+	s.Press("link", "Marcus")
+	s.WaitFor("the person", has(s, "Spent last month"))
+	if has(s, "What they can do")() {
+		t.Error("the drawer says what everybody can do")
+	}
+	s = open(t, page.Example(), "/household?open=priya")
+	s.WaitFor("what the role and the PIN are not", has(s, "Change everything but the people. This prevents mistakes. It does not hide anything.", "It counts on this device only and does not protect the data"))
+}
+
+// The picture says what the month leaves, and names everybody on both sides of the line.
+func TestHowTheMonthWent(t *testing.T) {
+	s := open(t, page.Example(), "/household")
+	s.WaitFor("the picture", has(s, "$3,006.85 is left of what came in this month so far", "Marcus got", "Priya spent", "Spent, without a person", "Amounts in ISK are left out"))
+	last := func(kept int64) household.API {
+		return fixed{page.Example(), func(now *household.Page) { now.Course.Kept[len(now.Course.Kept)-1] = money.New(kept, "USD") }}
+	}
+	s = open(t, last(-31_000), "/household")
+	s.WaitFor("too much spent", has(s, "$310 more went out than came in this month so far"))
+	s = open(t, last(0), "/household")
+	s.WaitFor("even", has(s, "As much went out as came in this month so far"))
+	s = open(t, fixed{page.Example(), func(now *household.Page) { now.Course = nil }}, "/household")
+	s.WaitFor("only the list", has(s, "Marcus"))
+	if has(s, "this month so far")() {
+		t.Error("a picture of nothing")
+	}
+}
+
 func TestPeople(t *testing.T) {
 	s := open(t, page.Example(), "/household")
-	s.WaitFor("the figures", has(s, "$1,467,000.35", "ithout ISK", "Spent $2,010.40 and got $4,250 this month", "Used for new entries", "6 transactions this month"))
+	s.WaitFor("the figures", has(s, "$1,467,000.35", "ithout ISK", "Spent $2,010.40 and got $4,250 this month", "New entries go to Marcus", "Can edit", "6 transactions this month"))
 	if href, _ := s.Find("link", "Choose").Attr("href"); href != "/transactions?from=2026-06-01&member=none&to=2026-06-08" {
 		t.Errorf("the transactions without a person are at %q", href)
 	}
 	s.Press("link", "Priya")
-	s.WaitFor("the person", has(s, "Priya has $61,200 and is owed", "Spent last month", "3 accounts", "A PIN is set."))
+	s.WaitFor("the person", has(s, "Priya has $61,200 and is owed", "Spent last month", "3 accounts", "A PIN is set. "))
 }
 
 func TestSplitACost(t *testing.T) {

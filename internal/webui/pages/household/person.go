@@ -87,7 +87,9 @@ func personFields(ctx context.Context, form household.PersonForm) func(*validate
 
 // canDo says what the chosen role allows.
 func canDo(ctx context.Context, m *validate.TypedForm[personDraft]) kit.Text {
-	return kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.household.can."+string(m.Value(t).Role)) })
+	return kit.Fn(func(t *rx.Track) string {
+		return i18n.T(ctx, "web.household.can."+string(m.Value(t).Role)) + " " + i18n.T(ctx, "web.household.can.limits")
+	})
 }
 
 // pins is what the form for a PIN holds.

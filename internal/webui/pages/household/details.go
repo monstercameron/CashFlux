@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -130,7 +131,7 @@ func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDet
 				return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.household.theirs"), Rows: func(t *rx.Track) []design.Row { return theirs(ctx, now(t)) }})
 			}},
 			{Title: kit.Msg("web.household.fields"), When: func(t *rx.Track) bool { return len(fields(t)) > 0 }, Body: again(fields, pairs)},
-			{Title: kit.Msg("web.household.person.role"), Body: func(ctx context.Context) h.Node {
+			{Title: kit.Msg("web.household.person.role"), When: func(t *rx.Track) bool { return p.rolesMatter(t) || now(t).HasPIN }, Body: func(ctx context.Context) h.Node {
 				return h.Text(func(t *rx.Track) string { return may(ctx, now(t), page.CanManage) })
 			}},
 		},
@@ -158,8 +159,15 @@ func personSays(d household.PersonDetails) []design.Sentence {
 	return out
 }
 
+// rolesMatter reports whether somebody may do less than everything.
+func (p *page) rolesMatter(t *rx.Track) bool {
+	now, _ := p.data.Get(t)
+	return slices.ContainsFunc(now.People, func(person household.Person) bool { return string(person.Role) != owner })
+}
+
+// may says what a person can do, and what that does not mean.
 func may(ctx context.Context, d household.PersonDetails, canManage bool) string {
-	text := i18n.T(ctx, "web.household.can."+string(d.Role))
+	text := i18n.T(ctx, "web.household.can."+string(d.Role)) + " " + i18n.T(ctx, "web.household.can.limits")
 	if d.HasPIN {
 		text += " " + i18n.T(ctx, "web.household.can.pin")
 	}

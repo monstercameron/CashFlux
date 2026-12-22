@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -126,6 +127,56 @@ func TestPINs(t *testing.T) {
 	same(t, "ana has none", details("ana").HasPIN, false)
 	if err := h.SetPIN(ctx, "eve", "", "4711"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a stranger: %v", err)
+	}
+}
+
+// Five wrong tries are free. After that each one costs time, whichever way it was made.
+func TestTooManyWrongPINs(t *testing.T) {
+	h := open(t)
+	ctx := t.Context()
+	h.must(t, h.Use(ctx, "ana", ""))
+	h.must(t, h.SetPIN(ctx, "ana", "", "4711"))
+	h.must(t, h.SetPIN(ctx, "ben", "", "9034"))
+	h.must(t, h.Use(ctx, "ben", ""))
+	waits := func(err error, minutes int) {
+		t.Helper()
+		var invalid *kernel.InvalidError
+		if !errors.As(err, &invalid) || invalid.Problems[0].Code != household.ProblemPINWait || invalid.Problems[0].Args[0] != minutes {
+			t.Fatalf("got %v, want %d minutes", err, minutes)
+		}
+	}
+	wrong := func() { t.Helper(); refused(t, h.Use(ctx, "ana", "0815"), "pin pinWrong") }
+	later := func(d time.Duration) { h.Clock.Set(h.Clock.Now().Add(d)) }
+	for range 5 {
+		refused(t, h.Use(ctx, "ana", ""), "pin pinWrong")
+		wrong()
+	}
+	waits(h.Use(ctx, "ana", "4711"), 1)
+	h.must(t, h.SetPIN(ctx, "ben", "9034", "5820")) // Another PIN has tries of its own.
+	later(59 * time.Second)
+	waits(h.Use(ctx, "ana", "4711"), 1)
+	later(time.Second)
+	for _, minutes := range []int{2, 4, 8, 16, 32, 60, 60} {
+		wrong()
+		waits(h.Use(ctx, "ana", "4711"), minutes)
+		later(time.Duration(minutes) * time.Minute)
+	}
+	h.must(t, h.Use(ctx, "ana", "4711"))
+	pins, _ := h.device.PINs()
+	if kept := pins["ana"]; kept.Wrong != 0 || !kept.LastWrong.IsZero() {
+		t.Errorf("the right PIN starts anew: %+v", kept)
+	}
+
+	for range 5 {
+		refused(t, h.ClearPIN(ctx, "ana", "0815"), "present pinWrong")
+	}
+	waits(h.SetPIN(ctx, "ana", "4711", "2580"), 1)
+	h.Clock.Set(h.Clock.Now().AddDate(-1, 0, 0)) // The clock was wrong before.
+	h.must(t, h.ClearPIN(ctx, "ana", "4711"))
+	h.must(t, h.SetPIN(ctx, "ana", "", "4711"))
+	h.device.keep = errors.New("full")
+	if err := h.ClearPIN(ctx, "ana", "0815"); !errors.Is(err, h.device.keep) {
+		t.Errorf("a try that cannot be counted: %v", err)
 	}
 }
 

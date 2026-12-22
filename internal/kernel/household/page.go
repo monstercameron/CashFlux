@@ -42,6 +42,9 @@ func (f *facts) page(view View) (Page, error) {
 	if none, ok := flows[0].of[""]; ok {
 		out.Unassigned = &Unassigned{Count: none.count, From: month.From, To: month.To, Flow: none.Flow}
 	}
+	if out.Course, err = f.course(month); err != nil {
+		return Page{}, err
+	}
 	out.History, out.Older = f.history(view.History)
 	return out, nil
 }

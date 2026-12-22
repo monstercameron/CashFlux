@@ -81,8 +81,10 @@ type API interface {
 	Using(ctx context.Context) (Using, error)
 	// Use makes a person the one who uses the app on this device, until somebody else is chosen, also
 	// after a restart. pin is needed when User.AsksPIN, and refused with ProblemPINWrong in "pin" when it
-	// is not theirs; nothing changes then. Anybody may call it. Nothing in the household changes, so
-	// there is no receipt and nothing to undo.
+	// is not theirs; nothing changes then. After five wrong ones in a row it is refused with
+	// ProblemPINWait for a while, one minute at first and twice as long after each further one, up to an
+	// hour. SetPIN and ClearPIN count the same tries. Anybody may call it. Nothing in the household
+	// changes, so there is no receipt and nothing to undo.
 	Use(ctx context.Context, personID, pin string) error
 
 	// SetPIN sets or replaces the PIN asked for before somebody uses the app as this person on this
@@ -116,6 +118,8 @@ type Page struct {
 	Shared, Worth kernel.Total
 	// Unassigned is nil when every transaction of this month that counts names a person.
 	Unassigned *Unassigned
+	// Course is how this month went so far, and nil when nothing came in or went out.
+	Course *Course
 	// Payments are the payments that bring everyone to even: in the order of currencies with the
 	// household's first, and the largest first in each. There are fewer of them in a currency than
 	// people with a balance in it.
@@ -140,6 +144,11 @@ type Opening struct {
 	// Largest is the first of Page.Payments.
 	Count   int
 	Largest Debt
+	// Costs is how many costs these payments are for, and Since the day of the first of them: in each
+	// currency those since everyone was last even in it. Since is zero when one of them has no day. For
+	// One and Several.
+	Costs int
+	Since time.Time
 	// Name is the one person there is, for Alone.
 	Name string
 	// LastSplit is the day of the newest cost, for Even.
@@ -188,6 +197,27 @@ type Flow struct {
 	// Spent and Income are nil when nothing counts as such. Spent is positive for money that was
 	// spent, and negative when more came back.
 	Spent, Income *kernel.Total
+}
+
+// Course is what came in and went out since the first of a month, added up day by day by the rule of
+// Flow, in the household's currency.
+type Course struct {
+	// Days are all days up to and including today. Every list of amounts below has one for each.
+	Days []time.Time
+	// Parts are the people who got or spent something, in the order of the page, and last, with an
+	// empty Who, what counts for nobody.
+	Parts []CoursePart
+	// Kept is what came in less what went out. The parts leave exactly that, each day.
+	Kept []money.Money
+	// Missing are the currencies without an exchange rate, whose amounts are left out.
+	Missing []string
+}
+
+// CoursePart is the part of one person in a Course. No amount is below zero: when more came back than
+// was spent so far, the difference is in In.
+type CoursePart struct {
+	Who     Who
+	In, Out []money.Money
 }
 
 // Unassigned is what counts for no person, because nobody is set on the transactions.
@@ -524,4 +554,5 @@ const (
 	ProblemPINShort  = "household.problem.pinShort"
 	ProblemPINSimple = "household.problem.pinSimple"
 	ProblemPINWrong  = "household.problem.pinWrong" // of "present"
+	ProblemPINWait   = "household.problem.pinWait"  // the minutes until the next try
 )

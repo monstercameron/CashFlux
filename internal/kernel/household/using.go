@@ -5,6 +5,7 @@ package household
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -17,6 +18,28 @@ import (
 type PIN struct {
 	Hash string `json:"hash"`
 	Salt string `json:"salt"`
+	// Wrong is how many tries in a row were not the PIN, and LastWrong when the last of them was.
+	Wrong     int       `json:"wrong,omitempty"`
+	LastWrong time.Time `json:"lastWrong,omitzero"`
+}
+
+// freeTries is how many wrong tries in a row need no waiting, and longestWait the most there is.
+const (
+	freeTries   = 5
+	longestWait = time.Hour
+)
+
+// wait returns how long it is until the PIN can be tried again. When the clock was set back since, it
+// is not at all: nobody should wait for a day far ahead.
+func (p PIN) wait(now time.Time) time.Duration {
+	if p.Wrong < freeTries || now.Before(p.LastWrong) {
+		return 0
+	}
+	length := longestWait
+	if more := p.Wrong - freeTries; more < 6 {
+		length = time.Minute << more
+	}
+	return max(p.LastWrong.Add(length).Sub(now), 0)
 }
 
 // Device is what this device remembers about the people who use the app on it. None of it is part of
@@ -174,24 +197,42 @@ func (s service) changePIN(ctx context.Context, command, personID, present strin
 	return nil
 }
 
-// verify compares a PIN with the one that is kept. After the right one, a PIN from an older version is
-// kept the way it is done today.
+// verify compares a PIN with the one that is kept, and counts wrong tries. After the right one, a PIN
+// from an older version is kept the way it is done today.
 func (s service) verify(a acting, personID, pin, field string) error {
-	kept := a.pins[personID]
+	kept, now := a.pins[personID], s.k.Now()
+	refuse := func(code string, args ...any) error {
+		var problems kernel.Problems
+		problems.Add(field, code, args...)
+		return problems.Err()
+	}
+	if pin == "" {
+		return refuse(ProblemPINWrong) // No try: the form was sent before anything was typed.
+	}
+	if wait := kept.wait(now); wait > 0 {
+		return refuse(ProblemPINWait, int((wait+time.Minute-1)/time.Minute))
+	}
 	ok, old, err := applock.VerifyPasscode(pin, kept.Salt, kept.Hash)
 	if err != nil {
 		return fmt.Errorf("household: check a PIN: %w", err)
 	}
-	if !ok || pin == "" {
-		var problems kernel.Problems
-		problems.Add(field, ProblemPINWrong)
-		return problems.Err()
+	before := kept
+	switch {
+	case !ok:
+		kept.Wrong, kept.LastWrong = kept.Wrong+1, now
+	case old:
+		kept = PIN{Hash: applock.HashPasscodeArgon2id(pin, kept.Salt), Salt: kept.Salt}
+	default:
+		kept = PIN{Hash: kept.Hash, Salt: kept.Salt}
 	}
-	if old {
-		a.pins[personID] = PIN{Hash: applock.HashPasscodeArgon2id(pin, kept.Salt), Salt: kept.Salt}
+	if kept != before {
+		a.pins[personID] = kept
 		if err := s.device.KeepPINs(a.pins); err != nil {
 			return fmt.Errorf("household: keep PINs: %w", err)
 		}
+	}
+	if !ok {
+		return refuse(ProblemPINWrong)
 	}
 	return nil
 }

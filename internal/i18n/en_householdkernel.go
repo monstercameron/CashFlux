@@ -37,6 +37,7 @@ var householdKernelKeys = Catalog{
 	"household.problem.pinShort":  "Use at least %d characters.",
 	"household.problem.pinSimple": "This PIN is easy to guess. Do not repeat a character or count up or down.",
 	"household.problem.pinWrong":  "This is not the right PIN.",
+	"household.problem.pinWait":   "Too many wrong tries. You can try again in %d min.",
 }
 
 func init() {
