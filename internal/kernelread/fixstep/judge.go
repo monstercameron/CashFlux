@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package fixplan
+package fixstep
 
 import (
 	"fmt"
@@ -20,9 +20,9 @@ const reserveMonths = 3
 // starterDollars is what Starter asks for, in US cents.
 const starterDollars = 1000_00
 
-// fill judges the steps of both plans, for the plan that is not chosen says what it would begin with.
-func (h *household) fill(page *Page) error {
-	page.Plan = h.plan
+// fill judges the steps of both plans, for the plan that is not Chosen says what it would begin with.
+func (h *household) fill(book *Book) error {
+	book.Plan = h.plan
 	for _, plan := range []PlanKind{OrderOfOperations, BabySteps} {
 		steps, err := h.judge(plan)
 		if err != nil {
@@ -35,21 +35,21 @@ func (h *household) fill(page *Page) error {
 			first := steps[now]
 			choice.First = &first
 		}
-		page.Plans = append(page.Plans, choice)
+		book.Plans = append(book.Plans, choice)
 		if plan != h.plan {
 			continue
 		}
-		page.Steps, page.Now = steps, now
+		book.Steps, book.Now = steps, now
 		for i, step := range steps {
 			if step.State == Done {
-				page.Done++
+				book.Done++
 			}
-			if step.State == Ask && i == now+page.Questions {
-				page.Questions++
+			if step.State == Ask && i == now+book.Questions {
+				book.Questions++
 			}
 		}
 		if choice.First != nil {
-			page.Old = h.old(*choice.First)
+			book.Old = h.old(*choice.First)
 		}
 	}
 	return nil
@@ -57,8 +57,8 @@ func (h *household) fill(page *Page) error {
 
 func (h *household) judge(plan PlanKind) ([]Step, error) {
 	var steps []Step
-	for i, kind := range stepsOf(plan) {
-		step := Step{Kind: kind, Number: i + 1, Answers: offers(kind)}
+	for i, kind := range StepsOf(plan) {
+		step := Step{Kind: kind, Number: i + 1, Answers: Offers(kind)}
 		var err error
 		switch kind {
 		case ExpensiveDebt, AllDebts, CheapDebt, Home:
@@ -71,7 +71,7 @@ func (h *household) judge(plan PlanKind) ([]Step, error) {
 			err = h.ask(&step)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("fixplan: step %s: %w", kind, err)
+			return nil, fmt.Errorf("fixstep: step %s: %w", kind, err)
 		}
 		steps = append(steps, step)
 	}

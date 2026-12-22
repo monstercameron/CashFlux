@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package fixplan
+package fixstep
 
 import (
 	"cmp"

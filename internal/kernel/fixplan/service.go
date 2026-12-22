@@ -4,10 +4,12 @@ package fixplan
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
 )
 
 type service struct{ k *kernel.Kernel }
@@ -20,23 +22,19 @@ func New(k *kernel.Kernel) API { return service{k} }
 func (s service) Page(ctx context.Context) (Page, error) {
 	now := s.k.Now()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		h, err := read(r, now)
+		book, err := fixstep.Read(r, now)
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{Today: h.today, CanEdit: s.k.Allows(kernel.EditRecords)}
-		if page.Empty = h.empty; page.Empty {
-			return page, nil
-		}
-		err = h.fill(&page)
-		return page, err
+		return Page{Today: book.Today, Empty: book.Empty, CanEdit: s.k.Allows(kernel.EditRecords), Plan: book.Plan, Plans: book.Plans,
+			Steps: book.Steps, Now: book.Now, Done: book.Done, Questions: book.Questions, Old: book.Old}, nil
 	})
 }
 
 func (s service) Answer(ctx context.Context, step StepKind, answer Answer) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "fixplan.answer", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		var problems kernel.Problems
-		offered := offers(step)
+		offered := fixstep.Offers(step)
 		if len(offered) == 0 {
 			problems.Add("step", ProblemStep)
 			return problems.Err()
@@ -45,34 +43,30 @@ func (s service) Answer(ctx context.Context, step StepKind, answer Answer) (kern
 			problems.Add("answer", ProblemAnswer)
 			return problems.Err()
 		}
-		before, err := saved(tx, step)
-		if err != nil || before.answer == answer {
+		before, err := fixstep.Said(tx, step)
+		if err != nil || before == answer {
 			return err
 		}
 		if answer == Open {
-			if err := kernel.ClearValue(tx, kernel.Values, answerKey(step)); err != nil {
-				return err
-			}
-			return kernel.ClearValue(tx, kernel.Values, dayKey(step))
+			return errors.Join(kernel.ClearValue(tx, kernel.Values, fixstep.AnswerKey(step)),
+				kernel.ClearValue(tx, kernel.Values, fixstep.DayKey(step)))
 		}
-		if err := kernel.SetValue(tx, kernel.Values, answerKey(step), string(answer)); err != nil {
-			return err
-		}
-		return kernel.SetValue(tx, kernel.Values, dayKey(step), tx.Today().Format(time.DateOnly))
+		return errors.Join(kernel.SetValue(tx, kernel.Values, fixstep.AnswerKey(step), string(answer)),
+			kernel.SetValue(tx, kernel.Values, fixstep.DayKey(step), tx.Today().Format(time.DateOnly)))
 	}})
 }
 
 func (s service) Choose(ctx context.Context, plan PlanKind) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "fixplan.choose", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		if len(stepsOf(plan)) == 0 {
+		if len(fixstep.StepsOf(plan)) == 0 {
 			var problems kernel.Problems
 			problems.Add("plan", ProblemPlan)
 			return problems.Err()
 		}
-		before, err := chosen(tx)
+		before, err := fixstep.Chosen(tx)
 		if err != nil || before == plan {
 			return err
 		}
-		return kernel.SetValue(tx, kernel.Values, planKey, string(plan))
+		return kernel.SetValue(tx, kernel.Values, fixstep.PlanKey, string(plan))
 	}})
 }

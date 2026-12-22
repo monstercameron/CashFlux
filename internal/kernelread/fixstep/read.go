@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package fixplan
+package fixstep
 
 import (
 	"slices"
@@ -50,6 +50,37 @@ type household struct {
 	unpriced []string
 	// whole is the first day after a whole month of records.
 	whole time.Time
+}
+
+// Read judges the plan of the household. now is the kernel's clock.
+func Read(r kernel.Reader, now time.Time) (Book, error) {
+	h, err := read(r, now)
+	if err != nil {
+		return Book{}, err
+	}
+	book := Book{Today: h.today, Empty: h.empty}
+	if book.Empty {
+		return book, nil
+	}
+	return book, h.fill(&book)
+}
+
+// ToDo returns the step that money which is left over goes to: the first one from Now on that is not
+// done. Its State is ToDo, or Ask or FindOut when somebody has to answer it before anybody can say what
+// comes first. ok is false when there is no such step, and at Give.
+//
+// It passes over Match, which is paid from wages and not from what is left, over Deductibles while
+// nobody answered it, and over steps that the records cannot judge. It passes over no other question: the
+// debts that the plan puts last would come before saving for retirement then.
+func (b Book) ToDo() (step Step, ok bool) {
+	for _, step := range b.Steps[b.Now:] {
+		switch {
+		case step.State == Done, step.State == Unknown, step.Kind == Match, step.Kind == Deductibles && step.State != ToDo:
+		default:
+			return step, step.State != NoEnd
+		}
+	}
+	return Step{}, false
 }
 
 func read(r kernel.Reader, now time.Time) (*household, error) {
@@ -129,14 +160,14 @@ func (h *household) readBalances(r kernel.Reader, transactions []domain.Transact
 
 func (h *household) readChoices(r kernel.Reader) error {
 	var err error
-	if h.plan, err = chosen(r); err != nil {
+	if h.plan, err = Chosen(r); err != nil {
 		return err
 	}
 	if h.order, h.picked, err = kernelread.DebtOrder(r); err != nil {
 		return err
 	}
 	for _, plan := range []PlanKind{OrderOfOperations, BabySteps} {
-		for _, step := range stepsOf(plan) {
+		for _, step := range StepsOf(plan) {
 			if h.answers[step], err = saved(r, step); err != nil {
 				return err
 			}

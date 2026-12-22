@@ -5,6 +5,7 @@ package fixplan_test
 import (
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -215,6 +216,54 @@ func TestAnswersKeepTheirDay(t *testing.T) {
 	h.choose(t, fixplan.OrderOfOperations)
 	if h.step(t, fixplan.Match).Answer != fixplan.Yes {
 		t.Error("an answer was lost with the change of plan")
+	}
+}
+
+// Undo has to bring back the day of an answer and the older kind without a day, not only the word.
+func TestUndoBringsBackWhatWasSaved(t *testing.T) {
+	for name, change := range map[string]func(home) (kernel.Receipt, error){
+		"another answer":     func(h home) (kernel.Receipt, error) { return h.Answer(t.Context(), fixplan.Match, fixplan.Yes) },
+		"no answer any more": func(h home) (kernel.Receipt, error) { return h.Answer(t.Context(), fixplan.Match, fixplan.Open) },
+		"instead of an old one": func(h home) (kernel.Receipt, error) {
+			return h.Answer(t.Context(), fixplan.Deductibles, fixplan.No)
+		},
+		"a first answer": func(h home) (kernel.Receipt, error) { return h.Answer(t.Context(), fixplan.Quarter, fixplan.Yes) },
+		"another plan":   func(h home) (kernel.Receipt, error) { return h.Choose(t.Context(), fixplan.BabySteps) },
+	} {
+		h := household(t, "USD", []domain.Account{holds("checking", domain.TypeChecking, usd(100))})
+		h.Store.Write(t, "appkv", "plan.q.deductible", "yes")
+		h.say(t, fixplan.Match, fixplan.Unsure)
+		h.Clock.Set(kerneltest.Now.AddDate(0, 0, 3))
+		values, page := h.Store.Dump()["appkv"], h.page(t)
+		receipt, err := change(h)
+		if err != nil || reflect.DeepEqual(h.Store.Dump()["appkv"], values) {
+			t.Fatalf("%s: nothing changed, %v", name, err)
+		}
+		if _, err := h.Kernel.Undo(t.Context(), receipt); err != nil {
+			t.Fatalf("%s: undo: %v", name, err)
+		}
+		if got := h.Store.Dump()["appkv"]; !reflect.DeepEqual(got, values) || !reflect.DeepEqual(h.page(t), page) {
+			t.Errorf("%s: after undo %v is saved, before it was %v", name, got, values)
+		}
+	}
+}
+
+// An answer that cannot be read may be a real one, so nothing is written over it.
+func TestADamagedAnswerIsNotReplaced(t *testing.T) {
+	for key, change := range map[string]func(home) error{
+		"plan.q.match":   func(h home) error { _, err := h.Answer(t.Context(), fixplan.Match, fixplan.No); return err },
+		"plan.framework": func(h home) error { _, err := h.Choose(t.Context(), fixplan.BabySteps); return err },
+	} {
+		h := household(t, "USD", []domain.Account{holds("checking", domain.TypeChecking, usd(100))})
+		h.Unreadable("a damaged answer must not be written over")
+		h.Store.Write(t, "appkv", key, []int{1})
+		before := h.Store.Dump()
+		if err := change(h); err == nil {
+			t.Errorf("%s: the damaged value was passed over", key)
+		}
+		if !reflect.DeepEqual(h.Store.Dump(), before) {
+			t.Errorf("%s: something was saved", key)
+		}
 	}
 }
 
