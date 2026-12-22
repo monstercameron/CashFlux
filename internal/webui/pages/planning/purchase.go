@@ -8,13 +8,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -45,9 +45,7 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 			}
 			return columns(ctx, panel("wish", "", func(ctx context.Context) h.Node { return p.wish(ctx, buy(rx.Untracked())) }),
 				func(context.Context) h.Node {
-					return h.If(func(t *rx.Track) bool { return len(buy(t).Lines) > 0 }, panel("sum", "web.planning.sum", func(ctx context.Context) h.Node {
-						return sum(func(t *rx.Track) []entry { return purchaseSum(ctx, buy(t)) })
-					}))
+					return h.If(func(t *rx.Track) bool { return len(buy(t).Lines) > 0 }, purchaseSum(buy))
 				})
 		},
 	}), p.basis(ctx, func(ctx context.Context) []design.Section {
@@ -140,16 +138,39 @@ func freeNow(b planning.Purchase, until design.Part) []design.Sentence {
 	return []design.Sentence{answer, say("buy.pace", amount("amount", b.Pace.Kept))}
 }
 
-func purchaseSum(ctx context.Context, b planning.Purchase) []entry {
-	out := make([]entry, len(b.Lines))
-	for i, line := range b.Lines {
+// purchaseSum shows how the answer adds up. Its last line is the result.
+func purchaseSum(buy rx.Getter[planning.Purchase]) func(context.Context) h.Node {
+	result := func(t *rx.Track) planning.Line {
+		if lines := buy(t).Lines; len(lines) > 0 {
+			return lines[len(lines)-1]
+		}
+		return planning.Line{}
+	}
+	return func(ctx context.Context) h.Node {
+		return design.KeyFigure(ctx, design.KeyFigureOpts{
+			Title: kit.Msg("web.planning.sum"), Said: true,
+			Figure: func(t *rx.Track) kernel.Total { return kernel.Total{Amount: result(t).Amount, Missing: buy(t).Missing} },
+			Sum: kit.Fn(func(t *rx.Track) string {
+				if kind := result(t).Kind; kind != "" {
+					return msg(ctx, "sum."+string(kind))
+				}
+				return ""
+			}),
+			Rows: func(t *rx.Track) []design.Row { return purchaseRows(ctx, buy(t).Lines) },
+		})
+	}
+}
+
+// purchaseRows are the lines before the result. The subtotal is left out: it is not added.
+func purchaseRows(ctx context.Context, lines []planning.Line) []design.Row {
+	var out []design.Row
+	for _, line := range lines[:max(len(lines)-1, 0)] {
 		switch line.Kind {
-		case planning.LineUsual:
-			out[i] = signed(plural(ctx, "sum.usual", line.Months), line.Amount)
 		case planning.LineHave:
-			out[i] = plain(msg(ctx, "sum.have", i18n.Str("month", design.Month(b.Month))), line.Amount)
+		case planning.LineUsual:
+			out = append(out, term(string(line.Kind), plural(ctx, "sum.usual", line.Months), line.Amount, true))
 		default:
-			out[i] = plain(msg(ctx, "sum."+string(line.Kind)), line.Amount)
+			out = append(out, term(string(line.Kind), msg(ctx, "sum."+string(line.Kind)), line.Amount, line.Kind != planning.LineFree))
 		}
 	}
 	return out

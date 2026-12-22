@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -102,19 +103,21 @@ func withoutRate(ctx context.Context, canEdit bool, missing []string) *design.Op
 	return o
 }
 
-// entry is a line of a sum: what it is, and an amount or words.
+// term is a line of a sum that adds up to its last one.
+func term(id, title string, m money.Money, signed bool) design.Row {
+	return design.Row{ID: id, Title: title, Total: &kernel.Total{Amount: m}, Signed: signed}
+}
+
+// entry is a line of a list in a drawer: what it is, and an amount.
 type entry struct {
 	term   string
-	amount *money.Money
-	text   string
+	amount money.Money
 	signed bool
 }
 
-func plain(term string, m money.Money) entry { return entry{term: term, amount: &m} }
+func plain(term string, m money.Money) entry { return entry{term: term, amount: m} }
 
-func signed(term string, m money.Money) entry { return entry{term: term, amount: &m, signed: true} }
-
-func worded(term, text string) entry { return entry{term: term, text: text} }
+func signed(term string, m money.Money) entry { return entry{term: term, amount: m, signed: true} }
 
 // sum lists entries with their amounts under one another. Nothing in it can hold the focus, so it is
 // drawn again when it changes.
@@ -122,10 +125,7 @@ func sum(entries rx.Getter[[]entry]) h.Node {
 	return h.Key(func(t *rx.Track) string {
 		var shape strings.Builder
 		for _, e := range entries(t) {
-			fmt.Fprint(&shape, e.term, "\x00", e.text, "\x00", e.signed)
-			if e.amount != nil {
-				fmt.Fprint(&shape, *e.amount)
-			}
+			fmt.Fprint(&shape, e.term, "\x00", e.signed, e.amount)
 		}
 		return shape.String()
 	}, func(ctx context.Context, shape string) h.Node {
@@ -134,13 +134,9 @@ func sum(entries rx.Getter[[]entry]) h.Node {
 		}
 		var items []widgets.Description
 		for _, e := range entries(rx.Untracked()) {
-			item := widgets.Description{Term: kit.Lit(e.term), Value: kit.Lit(e.text)}
-			if e.amount != nil {
-				item.Content = func(ctx context.Context) h.Node {
-					return design.Amount(ctx, design.AmountOpts{Value: *e.amount, Signed: e.signed})
-				}
-			}
-			items = append(items, item)
+			items = append(items, widgets.Description{Term: kit.Lit(e.term), Content: func(ctx context.Context) h.Node {
+				return design.Amount(ctx, design.AmountOpts{Value: e.amount, Signed: e.signed})
+			}})
 		}
 		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: items, Inline: true})
 	})
@@ -163,15 +159,9 @@ func days(points []planning.DayAmount) []design.DayAmount {
 
 // firstDay is what is known about a line ahead, and laterDays what is expected.
 func firstDay(points []planning.DayAmount) []design.DayAmount {
-	if len(points) == 0 {
-		return nil
-	}
-	return days(points[:1])
+	return days(points[:min(1, len(points))])
 }
 
 func laterDays(points []planning.DayAmount) []design.DayAmount {
-	if len(points) == 0 {
-		return nil
-	}
-	return days(points[1:])
+	return days(points[min(1, len(points)):])
 }

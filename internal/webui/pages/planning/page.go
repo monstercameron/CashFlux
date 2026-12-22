@@ -71,7 +71,7 @@ func (p *planner) view(ctx context.Context, name string) h.Node {
 
 // views chooses the question.
 func (p *planner) views(ctx context.Context) h.Node {
-	return p.segmented(ctx, viewKey, "web.planning.view", viewCash, viewPurchase, viewYear, viewRetirement)
+	return p.segmented(ctx, viewKey, "web.planning.view", viewCash, viewCash, viewPurchase, viewYear, viewRetirement)
 }
 
 // scene is one view: what it reads, what it says first and what it shows.

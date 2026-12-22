@@ -40,6 +40,9 @@ func (p *planner) plans(ctx context.Context, year rx.Getter[planning.Year]) h.No
 }
 
 func planRow(ctx context.Context, plan planning.PlanRow) design.Row {
+	if plan.State == planning.PlanUnknown {
+		return design.Row{ID: plan.ID, Title: plan.Name, Href: openHref(plan.ID), Facts: []design.Fact{{Text: msg(ctx, "plan.unknown"), Tone: design.Watch}}}
+	}
 	row := design.Row{
 		ID: plan.ID, Title: plan.Name, Href: openHref(plan.ID), Total: &kernel.Total{Amount: plan.End.Amount},
 		Facts: []design.Fact{{Text: msg(ctx, "plan.until", i18n.Str("month", design.Month(plan.End.Day)))}},
@@ -157,15 +160,21 @@ func (p *planner) record(ctx context.Context, data *design.Data[opened], first p
 		}
 		return first
 	}
+	known := func(t *rx.Track) bool { return plan(t).State != planning.PlanUnknown }
 	o := design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return planAnswer(plan(t)) },
 		Close:  close,
 		Sections: []design.Section{
-			{Title: kit.Msg("web.planning.plan.course"), Body: func(ctx context.Context) h.Node { return planCourse(ctx, plan) }},
-			{Title: kit.Msg("web.planning.plan.happens"), Body: func(ctx context.Context) h.Node {
+			{Title: kit.Msg("web.planning.plan.course"), When: known, Body: func(ctx context.Context) h.Node { return planCourse(ctx, plan) }},
+			{Title: kit.Msg("web.planning.plan.happens"), When: known, Body: func(ctx context.Context) h.Node {
 				return sum(func(t *rx.Track) []entry { return planMoves(ctx, plan(t)) })
 			}},
-			told("plan.assumes", func(t *rx.Track) string { return planAssumes(ctx, plan(t)) }),
+			told("plan.assumes", func(t *rx.Track) string {
+				if !known(t) {
+					return ""
+				}
+				return planAssumes(ctx, plan(t))
+			}),
 		},
 	}
 	if first.CanEdit {
@@ -191,6 +200,9 @@ func (p *planner) record(ctx context.Context, data *design.Data[opened], first p
 }
 
 func planAnswer(plan planning.Plan) []design.Sentence {
+	if plan.State == planning.PlanUnknown {
+		return []design.Sentence{say("plan.unknownWhy")}
+	}
 	end, when := figure("amount", plan.End.Amount, design.Plain), month("month", plan.End.Day)
 	out := design.Figure("month", design.Month(plan.RunsOut), design.Bad)
 	var answer []design.Sentence

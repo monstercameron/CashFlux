@@ -68,10 +68,14 @@ func (p *planner) retirement(ctx context.Context) h.Node {
 			case nothing:
 				return h.Fragment()
 			}
-			return columns(ctx, panel("assumptions", "", func(ctx context.Context) h.Node { return r.sheet(ctx, value) }), func(ctx context.Context) h.Node {
-				return h.If(func(t *rx.Track) bool { return len(value(t).Years) > 0 }, func(ctx context.Context) h.Node {
-					return column(ctx, savings(value), takes(value), then(value))
-				})
+			known := func(draw func(context.Context) h.Node) func(context.Context) h.Node {
+				return func(context.Context) h.Node {
+					return h.If(func(t *rx.Track) bool { return len(value(t).Years) > 0 }, draw)
+				}
+			}
+			return column(ctx, known(savings(value)), func(ctx context.Context) h.Node {
+				return columns(ctx, panel("assumptions", "", func(ctx context.Context) h.Node { return r.sheet(ctx, value) }),
+					known(func(ctx context.Context) h.Node { return column(ctx, takes(value), then(value)) }))
 			})
 		},
 	}), p.basis(ctx, func(ctx context.Context) []design.Section {
@@ -88,16 +92,7 @@ func (r *retiring) answer(ctx context.Context, v planning.Retirement) *design.Op
 	case planning.RetirementNoYear:
 		return &design.Opening{Answer: partial([]design.Sentence{say("old.noYear", figure("amount", v.Now.Amount, design.Plain))}, v.Now.Missing)}
 	}
-	answer := []design.Sentence{say("old", design.Word("year", strconv.Itoa(*v.Used.Year)), figure("amount", v.End, design.Plain))}
-	switch v.State {
-	case planning.RetirementNoSpending:
-		answer = append(answer, say("old.noSpending"))
-	case planning.RetirementLasts:
-		answer = append(answer, sayCount("old.lasts", v.Horizon, amount("spending", *v.Used.Spent)))
-	default:
-		answer = append(answer, sayCount("old.short", v.LastsYears, amount("spending", *v.Used.Spent)))
-	}
-	o := &design.Opening{Answer: partial(answer, v.Now.Missing), Links: links(ctx, v.CanEdit, v.Now.Missing)}
+	o := &design.Opening{Answer: partial(lasting(v), v.Now.Missing), Links: links(ctx, v.CanEdit, v.Now.Missing)}
 	if v.CountsFromToday && v.CanEdit && !v.Differs {
 		year := strconv.Itoa(*v.Saved.Year)
 		o.Attention = []design.Attention{{ID: "moving", Tone: design.Watch, Text: say("old.moving"), Action: widgets.Action{
@@ -108,6 +103,22 @@ func (r *retiring) answer(ctx context.Context, v planning.Retirement) *design.Op
 		}}}
 	}
 	return o
+}
+
+// lasting says how long the savings last, or what they become while nobody has said what is spent.
+func lasting(v planning.Retirement) []design.Sentence {
+	year := design.Word("year", strconv.Itoa(*v.Used.Year))
+	if v.State == planning.RetirementNoSpending {
+		return []design.Sentence{say("old", year, figure("amount", v.End, design.Plain)), say("old.noSpending")}
+	}
+	lead := sayCount("old.lasts", v.Horizon, design.Figure("years", strconv.Itoa(v.Horizon), design.Plain), year)
+	if v.State == planning.RetirementShort {
+		lead = sayCount("old.short", v.LastsYears, design.Figure("years", strconv.Itoa(v.LastsYears), design.Plain), year)
+		if v.LastsYears == 0 {
+			lead = say("old.none", year)
+		}
+	}
+	return []design.Sentence{lead, say("old.then", amount("amount", v.End), amount("spending", *v.Used.Spent))}
 }
 
 func (r *retiring) saving(a assumed) func(context.Context) (kernel.Receipt, error) {
@@ -163,24 +174,50 @@ func assumptionFields(model *validate.TypedForm[assumed], currency string) []wid
 
 // savings is the line of the savings, up to the end of work and after it.
 func savings(value rx.Getter[planning.Retirement]) func(context.Context) h.Node {
-	return panel("savings", "", func(ctx context.Context) h.Node {
-		return design.Trend(ctx, design.TrendOpts{
-			Title: kit.Msg("web.planning.old.chart"), Name: kit.Msg("web.planning.cash.now"),
-			Past:     func(t *rx.Track) []design.DayAmount { return firstDay(value(t).Years) },
-			Expected: func(t *rx.Track) []design.DayAmount { return laterDays(value(t).Years) },
+	return func(ctx context.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{
+			ID: "savings", Title: kit.Fn(func(t *rx.Track) string { return savingsTitle(ctx, value(t)) }),
+			Picture: design.LinePicture(design.LineOpts{
+				Line:     func(t *rx.Track) []design.DayAmount { return firstDay(value(t).Years) },
+				Expected: func(t *rx.Track) []design.DayAmount { return laterDays(value(t).Years) },
+				Mark:     func(t *rx.Track) *design.LineMark { return stopMark(ctx, value(t)) },
+			}),
+			Note: rx.Const([]design.Sentence{say("old.chart")}),
 		})
-	})
+	}
+}
+
+// savingsTitle says whether the savings become what it takes.
+func savingsTitle(ctx context.Context, v planning.Retirement) string {
+	switch {
+	case v.Needed == nil:
+		return msg(ctx, "old.growing")
+	case v.Reach == planning.ReachLater:
+		return msg(ctx, "old.reach.later", i18n.Str("amount", whole(*v.Needed)), i18n.Str("year", strconv.Itoa(v.ReachYear)))
+	}
+	return msg(ctx, "old.reach."+string(v.Reach), i18n.Str("amount", whole(*v.Needed)))
+}
+
+// stopMark is the end of work on the line.
+func stopMark(ctx context.Context, v planning.Retirement) *design.LineMark {
+	if v.Used.Year == nil || v.WorkEnds.IsZero() {
+		return nil
+	}
+	return &design.LineMark{Day: v.WorkEnds, Text: msg(ctx, "old.mark", i18n.Str("amount", whole(v.End)), i18n.Str("year", strconv.Itoa(*v.Used.Year)))}
 }
 
 func takes(value rx.Getter[planning.Retirement]) func(context.Context) h.Node {
 	return func(context.Context) h.Node {
-		return h.If(func(t *rx.Track) bool { return value(t).Needed != nil }, panel("takes", "web.planning.takes", func(ctx context.Context) h.Node {
-			return sum(func(t *rx.Track) []entry { return takesSum(ctx, value(t)) })
-		}))
+		return h.If(func(t *rx.Track) bool { return value(t).Needed != nil }, func(ctx context.Context) h.Node {
+			return design.KeyFigure(ctx, design.KeyFigureOpts{
+				Title: kit.Msg("web.planning.takes"), Said: true, Figure: func(t *rx.Track) kernel.Total { return kernel.Total{Amount: value(t).End} },
+				Rows: func(t *rx.Track) []design.Row { return takesRows(ctx, value(t)) },
+			})
+		})
 	}
 }
 
-func takesSum(ctx context.Context, v planning.Retirement) []entry {
+func takesRows(ctx context.Context, v planning.Retirement) []design.Row {
 	if v.Needed == nil {
 		return nil
 	}
@@ -188,9 +225,12 @@ func takesSum(ctx context.Context, v planning.Retirement) []entry {
 	if v.Reach != planning.ReachLater {
 		reached = msg(ctx, "takes."+string(v.Reach))
 	}
-	out := []entry{worded(msg(ctx, "takes.need"), msg(ctx, "about", i18n.Str("amount", whole(*v.Needed)))), worded(msg(ctx, "takes.there"), reached)}
+	out := []design.Row{
+		{ID: "need", Title: msg(ctx, "takes.need"), Reading: msg(ctx, "about", i18n.Str("amount", whole(*v.Needed)))},
+		{ID: "there", Title: msg(ctx, "takes.there"), Reading: reached},
+	}
 	if v.Futures != nil {
-		out = append(out, worded(plural(ctx, "takes.futures", v.Horizon), msg(ctx, "takes.of", i18n.Int("count", *v.Futures))))
+		out = append(out, design.Row{ID: "futures", Title: plural(ctx, "takes.futures", v.Horizon), Detail: msg(ctx, "takes.simulated"), Reading: msg(ctx, "takes.of", i18n.Int("count", *v.Futures))})
 	}
 	return out
 }
@@ -198,18 +238,33 @@ func takesSum(ctx context.Context, v planning.Retirement) []entry {
 // then is the end of work in the money of that year, and what it is made of.
 func then(value rx.Getter[planning.Retirement]) func(context.Context) h.Node {
 	return func(context.Context) h.Node {
-		return h.If(func(t *rx.Track) bool { return value(t).Then != nil }, panel("then", "web.planning.then", func(ctx context.Context) h.Node {
-			return h.Fragment(sum(func(t *rx.Track) []entry { return thenSum(ctx, value(t)) }), note(func(*rx.Track) string { return msg(ctx, "then.why") }))
-		}))
+		return h.If(func(t *rx.Track) bool { return value(t).Then != nil }, func(ctx context.Context) h.Node {
+			return design.KeyFigure(ctx, design.KeyFigureOpts{
+				Title: kit.Msg("web.planning.then"), Said: true, Note: rx.Const([]design.Sentence{say("then.why")}),
+				Figure: func(t *rx.Track) kernel.Total {
+					if then := value(t).Then; then != nil {
+						return kernel.Total{Amount: then.Total}
+					}
+					return kernel.Total{}
+				},
+				Sum: kit.Fn(func(t *rx.Track) string {
+					if year := value(t).Used.Year; year != nil {
+						return msg(ctx, "then.total", i18n.Str("year", strconv.Itoa(*year)))
+					}
+					return ""
+				}),
+				Rows: func(t *rx.Track) []design.Row { return thenRows(ctx, value(t).Then) },
+			})
+		})
 	}
 }
 
-func thenSum(ctx context.Context, v planning.Retirement) []entry {
-	if v.Then == nil {
+func thenRows(ctx context.Context, then *planning.Then) []design.Row {
+	if then == nil {
 		return nil
 	}
-	return []entry{
-		plain(msg(ctx, "then.now"), v.Then.Now), signed(msg(ctx, "then.added"), v.Then.Added), signed(msg(ctx, "then.growth"), v.Then.Growth),
-		plain(msg(ctx, "then.total", i18n.Str("year", strconv.Itoa(*v.Used.Year))), v.Then.Total),
+	return []design.Row{
+		term("now", msg(ctx, "then.now"), then.Now, false), term("added", msg(ctx, "then.added"), then.Added, true),
+		term("growth", msg(ctx, "then.growth"), then.Growth, true),
 	}
 }

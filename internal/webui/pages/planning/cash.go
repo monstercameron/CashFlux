@@ -5,6 +5,7 @@ package planning
 import (
 	"context"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -35,7 +37,8 @@ func (p *planner) cash(ctx context.Context) h.Node {
 			case nothing:
 				return h.Fragment()
 			}
-			return columns(ctx, p.cashAhead(cash), p.moves(cash))
+			return column(ctx, func(ctx context.Context) h.Node { return p.cashAhead(ctx, cash) },
+				func(ctx context.Context) h.Node { return columns(ctx, moves(cash), cashSum(cash)) })
 		},
 	}), p.basis(ctx, func(ctx context.Context) []design.Section {
 		return []design.Section{told("basis.cash.title", func(*rx.Track) string { return msg(ctx, "basis.cash") })}
@@ -72,96 +75,169 @@ func cashOpening(ctx context.Context, c planning.Cash) *design.Opening {
 	case planning.CashRunsOut:
 		answer = append(answer, say("cash.out", figure("amount", c.Trouble.Amount, design.Bad), design.Word("day", on(ctx, c.Trouble.Day, c.Today))))
 	case planning.CashBelowKeep:
-		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", on(ctx, c.Trouble.Day, c.Today)), amount("keep", *c.Keep)))
+		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", on(ctx, c.Trouble.Day, c.Today))))
 	default:
-		answer = append(answer, say("cash.lasts", design.Word("day", design.Day(ctx, c.To, c.Today)),
-			figure("amount", c.Low.Amount, design.Plain), design.Word("low", on(ctx, c.Low.Day, c.Today))))
+		answer = append(answer, say("cash.lasts", design.Word("day", design.Day(ctx, c.To, c.Today)), figure("amount", c.Low.Amount, design.Plain)))
 	}
 	if c.Everyday != nil {
 		answer = append(answer, say("cash.everyday", amount("amount", *c.Everyday)))
 	} else {
 		answer = append(answer, say("cash.everydayUnknown"))
 	}
-	var due []widgets.Action
-	if c.State != planning.CashLasts {
-		due = append(due, widgets.Action{ID: "due", Label: kit.Msg("web.planning.cash.due"), Href: billsPage})
+	if c.Daily != nil && c.Payday != nil {
+		answer = append(answer, daily(ctx, c))
 	}
-	return &design.Opening{Answer: partial(answer, c.Missing), Links: links(ctx, c.CanEdit, c.Missing, due...)}
+	return &design.Opening{Answer: partial(answer, c.Missing), Links: links(ctx, c.CanEdit, c.Missing, cashLinks(ctx, c)...)}
 }
 
-// cashAhead is the line of the cash, with the amount to keep.
-func (p *planner) cashAhead(cash rx.Getter[planning.Cash]) func(context.Context) h.Node {
-	return panel("ahead", "", func(ctx context.Context) h.Node {
-		return h.Fragment(
-			p.segmented(ctx, daysKey, "web.planning.days", "60", "30", "90"),
-			design.Trend(ctx, design.TrendOpts{
-				Title: kit.Msg("web.planning.cash.chart"), Name: kit.Msg("web.planning.cash.now"),
-				Past:      func(t *rx.Track) []design.DayAmount { return firstDay(cash(t).Days) },
-				Expected:  func(t *rx.Track) []design.DayAmount { return laterDays(cash(t).Days) },
-				OtherName: kit.Msg("web.planning.cash.floor"),
-				Other:     func(t *rx.Track) []design.DayAmount { return floor(cash(t)) },
-			}),
-			h.Key(func(t *rx.Track) string { c := cash(t); return keepText(ctx, c) }, func(ctx context.Context, text string) h.Node {
-				c := cash(rx.Untracked())
-				label := "cash.change"
-				if c.Keep == nil {
-					label = "cash.set"
-				}
-				items := []func(context.Context) h.Node{}
-				if text != "" {
-					items = append(items, func(ctx context.Context) h.Node { return paragraph(ctx, text) })
-				}
-				if c.CanEdit {
-					items = append(items, func(ctx context.Context) h.Node {
-						return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep", Size: kit.SizeSm}, Label: kit.Msg("web.planning." + label), Variant: kit.Ghost, Href: setKeep})
-					})
-				}
-				return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, AlignItems: widgets.AlignItemsCenter, Items: items})
-			}),
-		)
+// daily says what can be spent until the next income, or what holds it back.
+func daily(ctx context.Context, c planning.Cash) design.Sentence {
+	payday := design.Word("day", design.Day(ctx, c.Payday.Day, c.Today))
+	switch c.Daily.State {
+	case planning.DailyFree:
+		return say("cash.daily", amount("amount", c.Daily.Amount), payday)
+	case planning.DailyGoals:
+		return say("cash.daily.goals", amount("amount", c.Daily.Goals), payday)
+	}
+	return say("cash.daily.none", payday)
+}
+
+func cashLinks(ctx context.Context, c planning.Cash) []widgets.Action {
+	var out []widgets.Action
+	if c.State != planning.CashLasts {
+		out = append(out, widgets.Action{ID: "due", Label: kit.Msg("web.planning.cash.due"), Href: billsPage})
+	}
+	if !c.CanEdit {
+		return out
+	}
+	label := "cash.change"
+	if c.Keep == nil {
+		label = "cash.set"
+	}
+	return append(out, widgets.Action{ID: "keep", Label: kit.Lit(msg(ctx, label)), Href: setKeep})
+}
+
+// cashAhead is the picture of the view: the cash day by day, the payments that make it fall, and
+// what should always be there.
+func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) h.Node {
+	return design.Showpiece(ctx, design.ShowpieceOpts{
+		ID:    "cash",
+		Title: kit.Fn(func(t *rx.Track) string { return cashTitle(ctx, cash(t)) }),
+		Control: func(ctx context.Context) h.Node {
+			return p.segmented(ctx, daysKey, "web.planning.days", "60", "30", "60", "90")
+		},
+		Picture: design.LinePicture(design.LineOpts{
+			Start: func(t *rx.Track) money.Money { return cash(t).Start.Amount },
+			Line:  func(t *rx.Track) []design.DayAmount { return days(cash(t).Days) },
+			Keep:  func(t *rx.Track) money.Money { return kept(cash(t)) },
+			Mark:  func(t *rx.Track) *design.LineMark { return cashMark(ctx, cash(t)) },
+			Drops: func(t *rx.Track) []design.LineDrop { return drops(ctx, cash(t)) },
+			Says:  func(t *rx.Track, day time.Time) string { return happens(ctx, cash(t), day) },
+			Today: cash(rx.Untracked()).Today,
+		}),
+		ChooseLabel: kit.Msg("web.planning.cash.open"),
+		CanChoose:   func(id string) bool { return !dueOn(cash(rx.Untracked()), id).IsZero() },
+		Choose: func(id string) {
+			p.rc.Navigate(billsPage + "?view=calendar&day=" + dueOn(cash(rx.Untracked()), id).Format(time.DateOnly))
+		},
+		Note: func(t *rx.Track) []design.Sentence {
+			if keep := cash(t).Keep; keep != nil {
+				return []design.Sentence{say("cash.kept", design.Word("amount", design.AmountText(*keep)))}
+			}
+			return nil
+		},
 	})
 }
 
-// floor is a line at the amount to keep, from the first day to the last.
-func floor(c planning.Cash) []design.DayAmount {
-	if c.Keep == nil || len(c.Days) == 0 {
-		return nil
+func cashTitle(ctx context.Context, c planning.Cash) string {
+	if c.State == planning.CashRunsOut {
+		return msg(ctx, "cash.runsOut", i18n.Str("day", on(ctx, c.Trouble.Day, c.Today)))
 	}
-	return []design.DayAmount{{Day: c.Days[0].Day, Amount: *c.Keep}, {Day: c.To, Amount: *c.Keep}}
+	return msg(ctx, "cash.ends", i18n.Str("day", design.Day(ctx, c.To, c.Today)), i18n.Str("amount", whole(c.End)))
 }
 
-func keepText(ctx context.Context, c planning.Cash) string {
+// kept is the amount to keep, zero without one.
+func kept(c planning.Cash) money.Money {
 	if c.Keep == nil {
+		return money.Zero(c.Start.Amount.Currency)
+	}
+	return *c.Keep
+}
+
+// cashMark is the day the answer is about.
+func cashMark(ctx context.Context, c planning.Cash) *design.LineMark {
+	key, at, tone := "cash.mark", c.Trouble, design.Watch
+	switch c.State {
+	case planning.CashRunsOut:
+		key, tone = "cash.mark.short", design.Bad
+	case planning.CashLasts:
+		key, at, tone = "cash.mark.low", c.Low, design.Plain
+	}
+	return &design.LineMark{Day: at.Day, Tone: tone, Text: msg(ctx, key, i18n.Str("amount", whole(at.Amount)), i18n.Str("day", on(ctx, at.Day, c.Today)))}
+}
+
+// drops are the largest payments. What is overdue counts today.
+func drops(ctx context.Context, c planning.Cash) []design.LineDrop {
+	var out []design.LineDrop
+	for _, move := range c.Largest {
+		if !move.Amount.IsNegative() {
+			continue
+		}
+		drop := design.LineDrop{Day: move.Day, Name: move.Name, Amount: move.Amount}
+		if move.Overdue {
+			drop.Day, drop.Name = c.Today, msg(ctx, "cash.late", i18n.Str("name", move.Name))
+		}
+		out = append(out, drop)
+	}
+	return out
+}
+
+// happens names what comes in on a day. The first one ends tonight, which is not what there is now.
+func happens(ctx context.Context, c planning.Cash, day time.Time) string {
+	if day.Equal(c.Today) {
+		return msg(ctx, "cash.tonight")
+	}
+	i := slices.IndexFunc(c.Largest, func(move planning.CashMove) bool { return move.Amount.IsPositive() && move.Day.Equal(day) })
+	if i < 0 {
 		return ""
 	}
-	return msg(ctx, "cash.kept", i18n.Str("amount", design.AmountText(*c.Keep)))
+	return msg(ctx, "cash.comesIn", i18n.Str("name", c.Largest[i].Name), i18n.Str("amount", design.FullAmount(c.Largest[i].Amount)))
 }
 
-// moves are the largest amounts ahead, and the sum that leads to the last day.
-func (p *planner) moves(cash rx.Getter[planning.Cash]) func(context.Context) h.Node {
+// dueOn returns the day a part of the picture stands for when one of the largest amounts is due on
+// it, else zero.
+func dueOn(c planning.Cash, part string) time.Time {
+	i := slices.IndexFunc(c.Largest, func(move planning.CashMove) bool {
+		return move.ItemID != "" && !move.Overdue && move.Day.Format("20060102") == part
+	})
+	if i < 0 {
+		return time.Time{}
+	}
+	return c.Largest[i].Day
+}
+
+// moves are the largest amounts ahead.
+func moves(cash rx.Getter[planning.Cash]) func(context.Context) h.Node {
 	return panel("moves", "web.planning.cash.moves", func(ctx context.Context) h.Node {
-		return h.Fragment(
-			design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.planning.cash.moves"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-				c := cash(t)
-				rows := make([]design.Row, len(c.Largest))
-				for i, move := range c.Largest {
-					rows[i] = moveRow(ctx, c, move)
-				}
-				return rows
-			}}),
-			sum(func(t *rx.Track) []entry { return cashSum(ctx, cash(t)) }),
-		)
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.planning.cash.moves"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+			c := cash(t)
+			rows := make([]design.Row, len(c.Largest))
+			for i, move := range c.Largest {
+				rows[i] = moveRow(ctx, c, move)
+			}
+			return rows
+		}})
 	}, widgets.Action{ID: "bills", Label: kit.Msg("web.planning.cash.bills"), Href: billsPage, Variant: kit.Ghost})
 }
 
 func moveRow(ctx context.Context, c planning.Cash, move planning.CashMove) design.Row {
-	day := i18n.Str("day", design.Day(ctx, move.Day, c.Today))
+	day := design.Day(ctx, move.Day, c.Today)
 	row := design.Row{
 		ID: move.ItemID + move.TransactionID + move.Day.Format(time.DateOnly), Title: move.Name, Total: &kernel.Total{Amount: move.Amount}, Signed: true,
-		Facts: []design.Fact{{Text: msg(ctx, "cash.dueDay", day)}},
+		Facts: []design.Fact{{Text: day}},
 	}
 	if move.Overdue {
-		row.Facts = []design.Fact{{Text: msg(ctx, "cash.overdue", day), Tone: design.Bad}}
+		row.Facts = []design.Fact{{Text: msg(ctx, "cash.overdue", i18n.Str("day", day)), Tone: design.Bad}}
 	}
 	switch {
 	case move.ItemID != "":
@@ -175,17 +251,24 @@ func moveRow(ctx context.Context, c planning.Cash, move planning.CashMove) desig
 	return row
 }
 
-func cashSum(ctx context.Context, c planning.Cash) []entry {
-	out := c.Out.Amount
-	out.Amount = -out.Amount
-	entries := []entry{
-		plain(msg(ctx, "cash.start"), c.Start.Amount),
-		signed(msg(ctx, "cash.in"), c.In.Amount),
-		signed(msg(ctx, "cash.outgo"), out),
-		plain(msg(ctx, "cash.end", i18n.Str("day", design.Day(ctx, c.To, c.Today))), c.End),
+// cashSum shows how what there is now becomes what is left on the last day.
+func cashSum(cash rx.Getter[planning.Cash]) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
+		return design.KeyFigure(ctx, design.KeyFigureOpts{
+			Title: kit.Msg("web.planning.sum"), Said: true,
+			Figure: func(t *rx.Track) kernel.Total { c := cash(t); return kernel.Total{Amount: c.End, Missing: c.Missing} },
+			Sum: kit.Fn(func(t *rx.Track) string {
+				c := cash(t)
+				return msg(ctx, "cash.end", i18n.Str("day", design.Day(ctx, c.To, c.Today)))
+			}),
+			Rows: func(t *rx.Track) []design.Row {
+				c := cash(t)
+				now := term("now", msg(ctx, "cash.start"), c.Start.Amount, false)
+				if !c.DueToday.IsZero() {
+					now.Detail = msg(ctx, "cash.start.tonight", i18n.Str("amount", design.FullAmount(c.Tonight)))
+				}
+				return []design.Row{now, term("in", msg(ctx, "cash.in"), c.In.Amount, true), term("out", msg(ctx, "cash.outgo"), c.Out.Amount.Neg(), true)}
+			},
+		})
 	}
-	if c.Payday != nil {
-		entries = append(entries, plain(msg(ctx, "cash.payday", i18n.Str("day", design.Day(ctx, c.Payday.Day, c.Today))), c.Payday.Amount))
-	}
-	return entries
 }

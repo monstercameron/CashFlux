@@ -51,11 +51,9 @@ func (p *planner) year(ctx context.Context) h.Node {
 			case nothing, plansOnly:
 				return plans(ctx)
 			case noPace:
-				return column(ctx, yearAhead(year), plans)
+				return column(ctx, yearAhead(year, nil), plans)
 			}
-			return column(ctx, yearAhead(year), func(ctx context.Context) h.Node {
-				return columns(ctx, panel("trim", "", func(ctx context.Context) h.Node { return p.trim(ctx, year) }), plans)
-			})
+			return column(ctx, yearAhead(year, func(ctx context.Context) h.Node { return p.trim(ctx, year) }), plans)
 		},
 	}), p.planDrawer(ctx, data))
 }
@@ -70,54 +68,93 @@ func yearOpening(ctx context.Context, y planning.Year) *design.Opening {
 			Links:  links(ctx, y.CanEdit, y.Missing)[1:], // there is no usual month to explain
 		}
 	}
-	return &design.Opening{Answer: partial([]design.Sentence{yearAnswer(y)}, y.Missing), Links: links(ctx, y.CanEdit, y.Missing)}
+	return &design.Opening{Answer: partial(yearAnswer(y), y.Missing), Links: links(ctx, y.CanEdit, y.Missing)}
 }
 
-func yearAnswer(y planning.Year) design.Sentence {
+func yearAnswer(y planning.Year) []design.Sentence {
 	if y.Tried != nil {
-		return say("year.tried", amount("less", y.Tried.Less), figure("amount", y.Tried.End.Amount, design.Plain),
-			month("month", y.Tried.End.Day), amount("change", y.Tried.More))
+		return []design.Sentence{
+			say("year.end", figure("amount", y.Tried.End.Amount, design.Plain), month("month", y.Tried.End.Day)),
+			say("year.tried", amount("change", y.Tried.More), amount("less", y.Tried.Less)),
+		}
 	}
-	end, when := figure("amount", y.End.Amount, design.Plain), month("month", y.End.Day)
+	end := figure("amount", y.End.Amount, design.Plain)
 	switch y.State {
 	case planning.YearBelowZero:
-		return say("year.below", design.Figure("month", design.Month(y.BelowFrom), design.Watch))
+		return []design.Sentence{say("year.below", design.Figure("month", design.Month(y.BelowFrom), design.Watch))}
 	case planning.YearSame:
-		return say("year.same", end)
+		return []design.Sentence{say("year.same", end)}
 	}
-	return say("year."+string(y.State), end, when, amount("change", y.Change))
+	return []design.Sentence{say("year.end", end, month("month", y.End.Day)), say("year."+string(y.State), amount("change", y.Change))}
 }
 
-// yearAhead is net worth behind and ahead, with what is tried beside it.
-func yearAhead(year rx.Getter[planning.Year]) func(context.Context) h.Node {
-	return panel("ahead", "", func(ctx context.Context) h.Node {
-		return h.Fragment(
-			design.Trend(ctx, design.TrendOpts{
-				Title: kit.Fn(func(t *rx.Track) string {
-					if len(year(t).Usual) == 0 {
-						return msg(ctx, "year.sofar")
+// yearAhead is net worth behind and ahead. The line shows what is tried, and the usual pace behind it.
+func yearAhead(year rx.Getter[planning.Year], control func(context.Context) h.Node) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{
+			ID:      "year",
+			Title:   kit.Fn(func(t *rx.Track) string { return yearTitle(ctx, year(t)) }),
+			Control: control,
+			Picture: design.LinePicture(design.LineOpts{
+				Line: func(t *rx.Track) []design.DayAmount { return days(year(t).Past) },
+				Expected: func(t *rx.Track) []design.DayAmount {
+					if y := year(t); y.Tried != nil {
+						return days(y.Tried.Days)
 					}
-					return msg(ctx, "year.chart")
-				}),
-				OtherName: kit.Msg("web.planning.year.changed"),
-				Past:      func(t *rx.Track) []design.DayAmount { return days(year(t).Past) },
-				Expected:  func(t *rx.Track) []design.DayAmount { return days(year(t).Usual) },
+					return days(year(t).Usual)
+				},
 				Other: func(t *rx.Track) []design.DayAmount {
-					if tried := year(t).Tried; tried != nil {
-						return days(tried.Days)
+					if y := year(t); y.Tried != nil {
+						return days(y.Usual)
 					}
 					return nil
 				},
+				OtherName: kit.Fn(func(t *rx.Track) string {
+					if year(t).Tried == nil {
+						return ""
+					}
+					return msg(ctx, "year.usual")
+				}),
+				Mark: func(t *rx.Track) *design.LineMark { return yearMark(ctx, year(t)) },
 			}),
-			note(func(t *rx.Track) string {
+			Note: func(t *rx.Track) []design.Sentence {
 				y := year(t)
 				if y.Real == nil {
-					return ""
+					return nil
 				}
-				return msg(ctx, "year.real", i18n.Str("amount", whole(*y.Real)), i18n.Str("percent", design.Percent(y.Inflation)))
-			}),
-		)
-	})
+				return []design.Sentence{say("year.real", amount("amount", *y.Real), design.Word("percent", design.Percent(y.Inflation)))}
+			},
+		})
+	}
+}
+
+// yearTitle says what moves the line.
+func yearTitle(ctx context.Context, y planning.Year) string {
+	switch {
+	case y.Pace == nil:
+		return msg(ctx, "year.sofar")
+	case y.Tried != nil:
+		return msg(ctx, "year.with", i18n.Str("less", whole(y.Tried.Less)))
+	case y.Pace.Kept.IsNegative():
+		return msg(ctx, "year.spends", i18n.Str("amount", whole(y.Pace.Kept.Abs())))
+	case y.Pace.Kept.IsZero():
+		return msg(ctx, "year.even")
+	}
+	return msg(ctx, "year.keeps", i18n.Str("amount", whole(y.Pace.Kept)))
+}
+
+// yearMark is where the line ends. Without anything ahead that is today.
+func yearMark(ctx context.Context, y planning.Year) *design.LineMark {
+	end, tone := y.End, design.Plain
+	switch {
+	case len(y.Usual) == 0:
+		return nil
+	case y.Tried != nil:
+		end = y.Tried.End
+	case y.State == planning.YearBelowZero:
+		tone = design.Watch
+	}
+	return &design.LineMark{Day: end.Day, Tone: tone, Text: msg(ctx, "year.mark", i18n.Str("amount", whole(end.Amount)), i18n.Str("month", design.Month(end.Day)))}
 }
 
 // trim tries spending less.
@@ -128,7 +165,7 @@ func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Nod
 		start.Less = &first.Tried.Less
 	}
 	o := design.WorksheetOpts[trim]{
-		Title: kit.Msg("web.planning.try"), Start: start,
+		Start: start,
 		Fields: func(model *validate.TypedForm[trim]) []widgets.FormField[trim] {
 			return []widgets.FormField[trim]{design.AmountInput(model, widgets.Field{Name: "less", Label: kit.Msg("web.planning.year.less")},
 				func(v trim) *money.Money { return v.Less }, func(v *trim, less *money.Money) { v.Less = less }, func(trim) string { return first.Now.Amount.Currency })}

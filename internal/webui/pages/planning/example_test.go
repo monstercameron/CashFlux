@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+//go:build !js || !wasm
+
 package planning
 
 import (
@@ -18,11 +20,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Example answers with made-up records, so that the page can be built and looked at before the
-// kernel has the area. Only the preview shows it, and it goes away with the first real answer.
+// MadeUp answers with made-up records, so that a test can put the page into every state.
 //
 // 30 days of cash last, 60 go below the amount to keep, and 90 run out and leave a currency out.
-func Example() planning.API {
+func MadeUp() planning.API {
 	return &example{undated: "house", plans: []planning.PlanDraft{
 		{ID: "leave", Name: "A year of parental leave, with half of one salary and no savings", StartsWith: planning.StartHousehold, From: date(2027, 2, 1), To: date(2028, 1, 1),
 			Monthly: usd(1_900_00), Spends: true, Once: []planning.Once{{ID: "pram", Name: "Pram, cot and car seat", Amount: usd(1_450_00), GoesOut: true, Day: date(2027, 3, 12)}}},
@@ -131,6 +132,11 @@ func (e *example) Cash(ctx context.Context, days int) (planning.Cash, error) {
 		}
 	}
 	c.End = *usd(cents)
+	c.DueToday, c.Tonight = *usd(-142_30), c.Days[0].Amount
+	c.Daily = &planning.Daily{State: planning.DailyFree, Amount: *usd(149_40), Day: date(2027, 1, 4), Goals: *usd(740_00)}
+	if c.State != planning.CashLasts {
+		c.Daily = &planning.Daily{State: planning.DailyShort, Amount: *usd(0), Day: c.Trouble.Day, Short: usd(246_00), Goals: *usd(740_00)}
+	}
 	slices.SortStableFunc(moves, func(a, b planning.CashMove) int { return cmp.Compare(b.Amount.Abs().Amount, a.Amount.Abs().Amount) })
 	c.Largest = moves[:min(5, len(moves))]
 	return c, nil
