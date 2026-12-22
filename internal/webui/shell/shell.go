@@ -171,7 +171,7 @@ func Soon(title kit.Text) router.PageFunc {
 func Example(page router.PageFunc) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		return h.Div(exampleStyle.Sheet(),
-			widgets.Banner(ctx, widgets.BannerOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.example.text")}),
+			design.Banner(ctx, widgets.BannerOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.example.text")}),
 			page(ctx, rc),
 		)
 	}
