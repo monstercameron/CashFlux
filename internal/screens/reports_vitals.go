@@ -6,6 +6,7 @@ package screens
 
 import (
 	"fmt"
+	"strings"
 
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -107,9 +108,9 @@ func rptaVitalsSection(vt vitals.Result, monthsAvgd int, fixedMinor, essSpendMin
 		if vt.WeightedAprTone != vitals.ToneNone {
 			debtRows = append(debtRows,
 				rptaVital("apr", uistate.T("rpta.standAprK"), fmt.Sprintf("%.1f%%", vt.WeightedAprPercent), vt.WeightedAprTone,
-					uistate.T("rpta.standAprR", fmtMinor(vt.InterestDragMonthlyMinor)), nil))
+					uistate.T("rpta.standAprR", fmtMinor(vt.InterestDragMonthlyMinor))+rptaLeftOut("rpta.standAprLeft", vt.RateLeftOut), nil))
 		}
-		if vt.PayoffApplicable {
+		if vt.PayoffApplicable || len(vt.PayoffLeftOut) > 0 {
 			val, reading := rptaPayoffReadout(vt)
 			debtRows = append(debtRows, rptaVital("payoff", uistate.T("rpta.standPayoffK"), val, vt.PayoffTone, reading, nil))
 		}
@@ -207,8 +208,12 @@ func rptaFundGapReading(gapMinor int64, fmtMinor func(int64) string) string {
 // rptaPayoffReadout renders the debt-free horizon: "N yr M mo" at minimums, or
 // the honest never-clears verdict.
 func rptaPayoffReadout(vt vitals.Result) (value, reading string) {
+	left := rptaLeftOut("rpta.standPayoffLeft", vt.PayoffLeftOut)
+	if !vt.PayoffApplicable {
+		return uistate.T("rpta.standPayoffOpen"), strings.TrimSpace(left)
+	}
 	if vt.PayoffNeverClears {
-		return uistate.T("rpta.standPayoffNever"), uistate.T("rpta.standPayoffBadR")
+		return uistate.T("rpta.standPayoffNever"), uistate.T("rpta.standPayoffBadR") + left
 	}
 	m := vt.PayoffMonths
 	if m >= 24 {
@@ -220,7 +225,15 @@ func rptaPayoffReadout(vt vitals.Result) (value, reading string) {
 	if vt.HasMortgage {
 		reading += uistate.T("rpta.standPayoffXMort")
 	}
-	return value, reading
+	return value, reading + left
+}
+
+// rptaLeftOut names the debts that a figure does not count, or says nothing.
+func rptaLeftOut(key string, names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return uistate.T(key, strings.Join(names, ", "))
 }
 
 // rptaVitalsAsk composes the section's assistant seed from the live figures.
@@ -241,6 +254,9 @@ func rptaVitalsAsk(vt vitals.Result, fmtMinor func(int64) string) string {
 			ask += "minimum payments never clear the debt; "
 		} else if vt.PayoffApplicable {
 			ask += fmt.Sprintf("debt-free in ~%d months at minimums; ", vt.PayoffMonths)
+		}
+		if len(vt.PayoffLeftOut) > 0 {
+			ask += "the payoff time leaves out debts with no rate or minimum payment: " + strings.Join(vt.PayoffLeftOut, ", ") + "; "
 		}
 	}
 	if vt.HasUtilization {

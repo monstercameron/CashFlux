@@ -36,9 +36,12 @@ const (
 
 // Debt is one liability's position inputs. Balance is the positive amount owed.
 type Debt struct {
-	Name            string
-	BalanceMinor    int64
-	AprPercent      float64
+	Name         string
+	BalanceMinor int64
+	AprPercent   float64
+	// RateUnknown marks a debt with no rate entered, which is not a rate of 0%:
+	// it stays out of the average rate and out of the payoff horizon.
+	RateUnknown     bool
 	MinPaymentMinor int64
 	// IsMortgage marks a mortgage balance, split out of the ex-mortgage total.
 	IsMortgage bool
@@ -132,6 +135,8 @@ type Result struct {
 	// (zero-rate balances count — they genuinely dilute the blended cost).
 	WeightedAprPercent float64
 	WeightedAprTone    Tone
+	// RateLeftOut names the debts whose rate is not known.
+	RateLeftOut []string
 	// InterestDragMonthlyMinor is Σ balance × APR ÷ 12 — the monthly cost of
 	// standing still.
 	InterestDragMonthlyMinor int64
@@ -142,6 +147,9 @@ type Result struct {
 	PayoffMonths      int
 	PayoffNeverClears bool
 	PayoffTone        Tone
+	// PayoffLeftOut names the debts of the plan that the horizon cannot count,
+	// because their rate or their minimum payment is not known.
+	PayoffLeftOut []string
 
 	// ── Revolving credit ──
 	HasCards           bool
@@ -216,7 +224,7 @@ func EvaluateChecked(in Inputs) (Result, error) {
 	}
 
 	// ── Debts ──
-	var minPayments, total, exMortgage, drag int64
+	var minPayments, total, rated, exMortgage, drag int64
 	var weighted float64
 	var payoffDebts []payoff.Debt
 	for _, d := range in.Debts {
@@ -235,7 +243,16 @@ func EvaluateChecked(in Inputs) (Result, error) {
 			interest := calc.roundedInterest(float64(bal) * d.AprPercent / 1200.0)
 			drag = calc.add("monthly interest", drag, interest)
 		}
-		if d.InPayoff && bal > 0 {
+		if bal > 0 && d.RateUnknown {
+			r.RateLeftOut = append(r.RateLeftOut, d.Name)
+		} else {
+			rated = calc.add("debt balances with a rate", rated, bal)
+		}
+		switch {
+		case !d.InPayoff || bal == 0:
+		case d.RateUnknown || d.MinPaymentMinor <= 0:
+			r.PayoffLeftOut = append(r.PayoffLeftOut, d.Name)
+		default:
 			payoffDebts = append(payoffDebts, payoff.Debt{
 				Name: d.Name, Balance: bal, AprPercent: d.AprPercent, MinPayment: d.MinPaymentMinor,
 			})
@@ -247,8 +264,8 @@ func EvaluateChecked(in Inputs) (Result, error) {
 	r.MinPaymentsMinor = minPayments
 	r.AnnualDebtServiceMinor = calc.mul("annual debt service", minPayments, 12)
 	r.InterestDragMonthlyMinor = drag
-	if total > 0 {
-		r.WeightedAprPercent = weighted / float64(total)
+	if rated > 0 {
+		r.WeightedAprPercent = weighted / float64(rated)
 		switch {
 		case r.WeightedAprPercent < aprLowPercent:
 			r.WeightedAprTone = ToneUp

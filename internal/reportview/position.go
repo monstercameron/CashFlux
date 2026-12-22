@@ -106,7 +106,8 @@ func BuildPosition(accounts []domain.Account, txns []domain.Transaction, flows [
 			}
 		}
 		if mag != 0 || a.MinPayment.Amount != 0 {
-			debts = append(debts, vitals.Debt{Name: a.Name, BalanceMinor: mag, AprPercent: a.RateAPROrZero(),
+			apr, known := a.RateAPR()
+			debts = append(debts, vitals.Debt{Name: a.Name, BalanceMinor: mag, AprPercent: apr, RateUnknown: !known,
 				MinPaymentMinor: minimum,
 				IsMortgage:      a.Type == domain.TypeMortgage, InPayoff: a.IncludedInPayoff()})
 		}
