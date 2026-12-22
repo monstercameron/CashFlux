@@ -31,7 +31,8 @@ jobs:
         id: can-break
         run: |
           if [[ "$GITHUB_REF" == refs/heads/port/check/* ]]; then
-            scripts/port-changed.sh HEAD | tee -a "$GITHUB_OUTPUT"
+            git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
+            scripts/port-changed.sh FETCH_HEAD HEAD | tee -a "$GITHUB_OUTPUT"
           else
             printf 'app=true\nproofs=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
@@ -91,7 +92,8 @@ jobs:
         id: can-break
         run: |
           if [[ "$GITHUB_REF" == refs/heads/port/check/* ]]; then
-            scripts/port-changed.sh HEAD | tee -a "$GITHUB_OUTPUT"
+            git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
+            scripts/port-changed.sh FETCH_HEAD HEAD | tee -a "$GITHUB_OUTPUT"
           else
             printf 'app=true\nproofs=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
