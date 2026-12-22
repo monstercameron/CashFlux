@@ -1,13 +1,152 @@
 // SPDX-License-Identifier: MIT
 
-// Package categories is the page that keeps the categories.
+// Package categories is the page that keeps the categories tidy. page.go holds the page and what it
+// says first, list.go the two lists, look.go what the address asks for, drawer.go what opens beside
+// them, record.go one category, form.go and merge.go the forms, and copy.go the wording.
 package categories
 
 import (
+	"context"
+	"strconv"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Page returns the page. A nil page has not been rebuilt yet.
-func Page(_ categories.API) router.PageFunc { return nil }
+// page is the page while it is open.
+type page struct {
+	area   categories.API
+	rc     *router.Context
+	data   *design.Data[categories.Page]
+	opened *design.Data[record]
+	do     *design.Command
+}
+
+// Page returns the page on the categories area.
+func Page(area categories.API) router.PageFunc {
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx)}
+		p.data = design.Read(ctx, func(ctx context.Context) (categories.Page, error) { return area.Page(ctx, categories.View{}) })
+		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
+		add := widgets.Action{ID: "add", Label: kit.Msg("web.categories.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()}
+		return h.Fragment(
+			h.Shortcut("n", func(h.Event) {
+				if p.canEdit(rx.Untracked()) && !panelAt(rc)(rx.Untracked()).open() {
+					p.open(panel{verb: openVerb, id: design.OpenNew})
+				}
+			}, h.SkipEditable()),
+			design.Page(ctx, design.PageOpts{
+				Title:    kit.Msg("web.categories.title"),
+				Main:     &add,
+				MainWhen: func(t *rx.Track) bool { now, _ := p.data.Get(t); return now.CanEdit && now.Count > 0 },
+				MoreFn:   p.more,
+				ViewOnly: func(t *rx.Track) bool { now, ok := p.data.Get(t); return ok && !now.CanEdit },
+				Opening:  func(t *rx.Track) *design.Opening { now, _ := p.data.Get(t); return opening(ctx, now) },
+				Body: func(ctx context.Context) h.Node {
+					return design.Load(ctx, design.LoadOpts[categories.Page]{
+						Data: p.data, Lines: 8,
+						Empty:     func(now categories.Page) bool { return now.Standing.Case == categories.NoCategories },
+						EmptyView: p.empty(add),
+						View:      p.sides,
+					})
+				},
+			}),
+			p.drawer(ctx),
+		)
+	}
+}
+
+func (p *page) canEdit(t *rx.Track) bool {
+	now, _ := p.data.Get(t)
+	return now.CanEdit
+}
+
+// empty has the button only once somebody is known to be allowed to use it.
+func (p *page) empty(add widgets.Action) *widgets.EmptyOpts {
+	add.Href = ""
+	add.OnClick = func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }
+	add.Disabled = func(t *rx.Track) bool { return !p.canEdit(t) }
+	return &widgets.EmptyOpts{
+		Title: kit.Msg("web.categories.empty.title"), Text: kit.Msg("web.categories.empty.text"), HeadingLevel: 2,
+		Actions: []widgets.Action{add},
+	}
+}
+
+// more are the things people do here a few times a year.
+func (p *page) more(t *rx.Track) []widgets.MenuEntry {
+	now, _ := p.data.Get(t)
+	if !now.CanEdit || now.Unused == 0 {
+		return nil
+	}
+	return []widgets.MenuEntry{{ID: unusedID, Label: kit.Msg("web.categories.more.unused"), OnSelect: func() { p.open(panel{verb: openVerb, id: unusedID}) }}}
+}
+
+// opening says whether everything is in a category. Without categories the empty view speaks for it.
+func opening(ctx context.Context, now categories.Page) *design.Opening {
+	out := &design.Opening{}
+	link := func(id, href string) {
+		out.Links = append(out.Links, widgets.Action{ID: id, Label: kit.Msg("web.categories.answer." + id), Href: href})
+	}
+	switch now.Standing.Case {
+	case categories.SomeWithout:
+		out.Answer = append(out.Answer, counted("web.categories.answer.some", now.Standing.Without))
+		link("sort", pageOf("/transactions", "category", "none", "from", now.Since.Format(dayWord), "to", now.Today.Format(dayWord)))
+	case categories.AllFiled:
+		out.Answer = append(out.Answer, design.Say("web.categories.answer.every"))
+	case categories.Waiting:
+		out.Answer = append(out.Answer, counted("web.categories.answer.waiting", now.Standing.Categories))
+	default:
+		return nil
+	}
+	if len(now.Missing) > 0 {
+		out.Answer = append(out.Answer, design.Say("web.categories.answer.rate", design.Word("currencies", listed(ctx, now.Missing))))
+	}
+	if now.Standing.Case != categories.Waiting {
+		link("reports", "/reports")
+	}
+	if len(now.Missing) > 0 {
+		link("addRate", "/settings?view=currencies")
+	}
+	for _, twin := range now.Twins {
+		out.Attention = append(out.Attention, attention(twin, now.CanEdit))
+	}
+	return out
+}
+
+func counted(key string, count int) design.Sentence {
+	return design.SayCount(key, count, design.Figure("count", strconv.Itoa(count), design.Plain))
+}
+
+// attention is about two categories with one name. Whoever may not merge them can look at one.
+func attention(twin categories.Twin, canEdit bool) design.Attention {
+	text := design.Say("web.categories.twin.top", design.Word("name", twin.Name))
+	if twin.Parent != "" {
+		text = design.Say("web.categories.twin.in", design.Word("name", twin.Name), design.Word("parent", twin.Parent))
+	}
+	action := widgets.Action{ID: "merge", Label: kit.Msg("web.categories.twin.merge"), Href: panel{verb: mergeVerb, id: twin.ID, into: twin.IntoID}.href()}
+	if !canEdit {
+		action = widgets.Action{ID: "look", Label: kit.Msg("web.categories.twin.look"), Href: panel{verb: openVerb, id: twin.ID}.href()}
+	}
+	return design.Attention{ID: twin.ID, Tone: design.Watch, Text: text, Action: action}
+}
+
+// choices reads the categories to pick from for a purpose.
+func (p *page) choices(ctx context.Context, ask categories.Ask) ([]kit.Option, error) {
+	found, err := p.area.Choices(ctx, ask)
+	return asOptions(ctx, found), err
+}
+
+func asOptions(ctx context.Context, choices []categories.Choice) []kit.Option {
+	out := make([]kit.Option, len(choices))
+	for i, choice := range choices {
+		out[i] = kit.Option{Value: choice.ID, Label: kit.Lit(placed(ctx, choice))}
+	}
+	return out
+}

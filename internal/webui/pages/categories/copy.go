@@ -2,7 +2,152 @@
 
 package categories
 
-import "github.com/monstercameron/GoWebFrameWerks/i18n"
+import (
+	"maps"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+)
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{}
+var Copy = merged(pageCopy, answerCopy, listCopy, recordCopy, formCopy, taxCopy)
+
+func merged(parts ...i18n.Catalog) i18n.Catalog {
+	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
+	for _, part := range parts {
+		maps.Copy(out.Messages, part.Messages)
+		maps.Copy(out.Plurals, part.Plurals)
+	}
+	return out
+}
+
+var pageCopy = i18n.Catalog{Messages: map[string]string{
+	"web.categories.title":       "Categories",
+	"web.categories.add":         "Add category",
+	"web.categories.more.unused": "Delete unused categories",
+	"web.categories.spending":    "Spending",
+	"web.categories.income":      "Income",
+	"web.categories.since":       "Last 12 months",
+	"web.categories.empty.title": "Name what your money is for",
+	"web.categories.empty.text":  "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
+	"web.categories.parts.two":   "{first} and {second}",
+	"web.categories.parts.in":    "{name} in {parent}",
+}}
+
+var answerCopy = i18n.Catalog{Messages: map[string]string{
+	"web.categories.answer.every":   "Every transaction of the last 12 months has a category.",
+	"web.categories.answer.rate":    "Amounts in {currencies} are left out, because they have no exchange rate.",
+	"web.categories.answer.sort":    "Sort them",
+	"web.categories.answer.reports": "See spending by category",
+	"web.categories.answer.addRate": "Add rate",
+	"web.categories.twin.top":       "“{name}” is there twice.",
+	"web.categories.twin.in":        "“{name}” is there twice in {parent}.",
+	"web.categories.twin.merge":     "Merge them",
+	"web.categories.twin.look":      "Look at one",
+}, Plurals: map[string]i18n.PluralForms{
+	"web.categories.answer.some": {
+		One:   "{count} transaction of the last 12 months has no category yet.",
+		Other: "{count} transactions of the last 12 months have no category yet.",
+	},
+	"web.categories.answer.waiting": {
+		One:   "Your category is ready for the first transactions.",
+		Other: "Your {count} categories are ready for the first transactions.",
+	},
+}}
+
+var listCopy = i18n.Catalog{Messages: map[string]string{
+	"web.categories.row.own":                "{amount} in {name} itself",
+	"web.categories.row.tax":                "Tax-deductible",
+	"web.categories.row.back":               "{amount} came back",
+	"web.categories.row.last":               "Last used {month}",
+	"web.categories.row.noRate":             "No exchange rate for {currencies}",
+	"web.categories.row.never":              "Nothing in it",
+	"web.categories.row.none":               "Without a category",
+	"web.categories.row.elsewhere.spending": "Spent from income categories",
+	"web.categories.row.elsewhere.income":   "Received in spending categories",
+	"web.categories.do.edit":                "Edit",
+	"web.categories.do.merge":               "Merge into another",
+	"web.categories.do.addIn":               "Add a category in it",
+	"web.categories.do.delete":              "Delete",
+	"web.categories.do.transactions":        "Transactions",
+	"web.categories.did.add":                "Category added",
+	"web.categories.did.save":               "Changes saved",
+	"web.categories.did.merge":              "Merged into {into}",
+	"web.categories.did.delete":             "Category deleted",
+	"web.categories.did.deleteUp":           "Category deleted. {names} moved up.",
+	"web.categories.did.unused":             "Unused categories deleted",
+}}
+
+var recordCopy = i18n.Catalog{Messages: map[string]string{
+	"web.categories.one":            "Category",
+	"web.categories.one.in":         "In it",
+	"web.categories.one.used":       "Used by",
+	"web.categories.one.about":      "In it and used by",
+	"web.categories.one.taxes":      "Taxes",
+	"web.categories.use.budget":     "Budget",
+	"web.categories.use.goal":       "Goal",
+	"web.categories.use.bill":       "Bill or repeating payment",
+	"web.categories.use.favorite":   "Favorite transaction",
+	"web.categories.use.workflow":   "Workflow",
+	"web.categories.use.filter":     "Saved filter",
+	"web.categories.use.tile":       "Tile",
+	"web.categories.use.income":     "Income for your budgets",
+	"web.categories.use.essentials": "Essential in a usual month",
+	"web.categories.use.ignored":    "Left out when looking for subscriptions",
+}, Plurals: map[string]i18n.PluralForms{
+	"web.categories.use.rules": {
+		One:   "{count} rule",
+		Other: "{count} rules",
+	},
+}}
+
+var formCopy = i18n.Catalog{Messages: map[string]string{
+	"web.categories.form.add":       "Add category",
+	"web.categories.edit.title":     "Edit {name}",
+	"web.categories.form.save":      "Save changes",
+	"web.categories.form.name":      "Name",
+	"web.categories.form.kind":      "Kind",
+	"web.categories.form.part":      "Part of",
+	"web.categories.form.partHelp":  "Leave empty to keep it on its own.",
+	"web.categories.merge.title":    "Merge {name}",
+	"web.categories.merge.text":     "Everything in {name} moves to the category you choose, and {name} is deleted.",
+	"web.categories.merge.into":     "Move everything to",
+	"web.categories.merge.intoHelp": "Type a new name to add a category.",
+	"web.categories.merge.save":     "Merge",
+	"web.categories.unused.text":    "No transaction, budget, rule or anything else uses these.",
+	"web.categories.unused.list":    "Categories",
+	"web.categories.unused.save":    "Delete",
+}}
+
+// taxCopy names the lines of Schedule C close to the wording of the form.
+var taxCopy = i18n.Catalog{Messages: map[string]string{
+	"web.categories.tax.is":          "Tax-deductible",
+	"web.categories.tax.yes":         "Yes",
+	"web.categories.tax.no":          "No",
+	"web.categories.tax.line":        "Line on Schedule C",
+	"web.categories.tax.lineHelp":    "For the US tax return of a business.",
+	"web.categories.tax.noLine":      "Not chosen yet",
+	"web.categories.tax.sum":         "This year so far",
+	"web.categories.line.8":          "Advertising",
+	"web.categories.line.9":          "Car and truck expenses",
+	"web.categories.line.10":         "Commissions and fees",
+	"web.categories.line.11":         "Contract labor",
+	"web.categories.line.14":         "Employee benefit programs",
+	"web.categories.line.15":         "Insurance (other than health)",
+	"web.categories.line.16a":        "Interest on a mortgage",
+	"web.categories.line.16-vehicle": "Interest on a vehicle loan",
+	"web.categories.line.16b":        "Other interest",
+	"web.categories.line.17":         "Legal and professional services",
+	"web.categories.line.18":         "Office expense",
+	"web.categories.line.19":         "Pension and profit-sharing plans",
+	"web.categories.line.20a":        "Rent for vehicles, machinery and equipment",
+	"web.categories.line.20b":        "Rent for other business property",
+	"web.categories.line.21":         "Repairs and maintenance",
+	"web.categories.line.22":         "Supplies",
+	"web.categories.line.23":         "Taxes and licenses",
+	"web.categories.line.24a":        "Travel",
+	"web.categories.line.24b":        "Deductible meals",
+	"web.categories.line.25":         "Utilities",
+	"web.categories.line.26":         "Wages",
+	"web.categories.line.27a":        "Other expenses",
+	"web.categories.line.30":         "Business use of your home",
+}}
