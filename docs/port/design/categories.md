@@ -169,13 +169,12 @@ Problem codes, worded in `internal/i18n`, start with `categories.problem.`: `nam
 
 The interface is `internal/kernel/categories/api.go`, which wins over 10b. The first version of the page leaves out, until the shared part or the interface has it:
 
-- **The bars with the shares.** The kernel gives them (`Percent`, `Color`, `Parts`); `design.Row` has no part for them yet.
 - In the drawer of a category the sentence about it and the menu More. They come with `design.Record`.
 - **The live lines** of a merge and of a new kind. The merge says in words that everything moves and that the category is deleted.
 - **Merge categories** in More. A merge starts at a row, a drawer or the attention line, because a category that is picked in the form comes without its stamp.
 - **The numbers of the lines of Schedule C.** They change from year to year while the saved key stays, so only their names are shown.
 
-Added: a last row for what is filed in a category of the other kind, so that the rows add up to the total. A viewer gets "Look at one" for two of the same name.
+Added: a last row for what is filed in a category of the other kind, so that the rows add up to the total. A viewer gets "Look at one" for two of the same name. The bars with the shares, the search and the order are built; on a phone the order is in the page's More, so that the search has the whole width.
 
 ## 10. Missing
 
