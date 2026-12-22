@@ -69,7 +69,7 @@ func (a *area) last(t *testing.T) duplicates.Merge {
 	return a.merged[len(a.merged)-1]
 }
 
-func example() *area { return &area{API: page.Example()} }
+func example() *area { return &area{API: &madeUp{groups: made()}} }
 
 func open(t *testing.T, a duplicates.API, address string) *webuitest.Screen {
 	t.Helper()
@@ -118,10 +118,10 @@ func TestAnswers(t *testing.T) {
 	}{
 		"one likely":    {only(duplicates.Likely, func(p duplicates.Page) duplicates.Group { return p.Likely[3] }, duplicates.TooLow), "DoorDash Wingstop was probably entered twice."},
 		"too high":      {several(duplicates.TooHigh), "4 probable duplicates make your balances $12,518.49 too high."},
-		"even":          {several(duplicates.Even), "4 payments were probably entered more than once. Transactions"},
+		"even":          {several(duplicates.Even), "4 payments were probably entered more than once. Back to transactions"},
 		"no rate":       {several(duplicates.Unknown, "JPY"), "4 payments were probably entered more than once. How much that changes your balances is not known, because JPY has no exchange rate."},
-		"twice":         {only(duplicates.Unclear, unclear(1), ""), "Blue Bottle Coffee is there twice. Both may be real."},
-		"three times":   {only(duplicates.Unclear, unclear(3), ""), "Corner Market is there 3 times. All of them may be real."},
+		"twice":         {only(duplicates.Unclear, unclear(1), ""), "Blue Bottle Coffee may have been entered twice."},
+		"three times":   {only(duplicates.Unclear, unclear(3), ""), "Corner Market may have been entered 3 times."},
 		"only settled":  {only(duplicates.Settled, nil, ""), "Nothing looks entered twice."},
 		"nothing there": {only(duplicates.None, nil, ""), "Two entries count as copies when"},
 	} {
@@ -169,7 +169,7 @@ func TestMergeTwo(t *testing.T) {
 	for _, text := range []string{
 		"4 of 9", "Same account, amount and name, on the same day. One was typed in, the other came from June.csv.",
 		"You owe $1,848.20 on Rewards Card now, and $1,809.71 after merging.",
-		"What only some of them know is kept as well: tag work, 1 receipt, ticked as cleared.",
+		"What only one of them has is kept as well: tag work, 1 receipt, ticked as cleared.",
 	} {
 		s.WaitFor(text, has(s, text))
 	}
@@ -211,13 +211,13 @@ func TestMergeSome(t *testing.T) {
 
 func TestEffects(t *testing.T) {
 	for id, wants := range map[string][]string{
-		"rent-1": {"New roof gets $12,480 back.", "You set this balance yourself on Jul 2.", "Split: Home repair, Insurance", "Counts in budgets and reports", "a note, paid Roof repair."},
+		"rent-1": {"New roof gets $12,480 back.", "The balance of Everyday Checking was typed in on Jul 2. Check it after merging.", "Split: Home repair, Insurance", "Counts in budgets and reports", "a note, paid Roof repair."},
 		"pay-1":  {"The balance of Everyday Checking stays as it is today. On Friday it will be $2,940 lower than planned now."},
 		"moved-1": {"Same two accounts and same amount, on the same day.", "Everyday Checking holds $18,431.18 now, and $18,681.18 after merging.",
 			"Rainy Day Savings holds $9,120 now, and $8,870 after merging."},
-		"parking-1": {"Merging opens that match again.", "On the statement of"},
+		"parking-1": {"The match of Rewards Card with your Jun 30 statement counts these entries. Merging opens that match again.", "On the statement of"},
 		"pasta-1":   {"on Jun 30 and on Jul 3.", "Where they differ, the marked value stays."},
-		"coffee-1":  {"No entry knows more than the others."},
+		"coffee-1":  {"Both entries say the same, so nothing is lost."},
 	} {
 		t.Run(id, func(t *testing.T) {
 			s := open(t, example(), "/duplicates?open="+id)
@@ -406,11 +406,11 @@ func TestEveryKindHasWords(t *testing.T) {
 		"effect": {string(duplicates.Unworkable), string(duplicates.Unworkable) + "Low", string(duplicates.Planned), string(duplicates.Planned) + "Low",
 			string(duplicates.Holds), string(duplicates.Owes), string(duplicates.Turns)},
 		"field": {string(duplicates.FieldDay), string(duplicates.FieldDescription), string(duplicates.FieldCategory), string(duplicates.FieldMembers),
-			string(duplicates.FieldGoal), string(duplicates.FieldHolding), string(duplicates.FieldBill), string(duplicates.FieldReports)},
+			string(duplicates.FieldGoal), string(duplicates.FieldHolding), string(duplicates.FieldBill), string(duplicates.FieldReports), string(duplicates.FieldNote), string(duplicates.FieldTags), string(duplicates.FieldReceipts)},
 		"kept": {string(duplicates.CarriedValue), string(duplicates.CarriedNote), string(duplicates.CarriedTag), string(duplicates.CarriedReceipts), string(duplicates.CarriedCleared),
-			string(duplicates.CarriedEvent), string(duplicates.CarriedBill), string(duplicates.CarriedDebt), string(duplicates.CarriedRefund), string(duplicates.CarriedOrder)},
-		"line": {string(duplicates.CarriedNote), string(duplicates.CarriedTag), string(duplicates.CarriedReceipts), string(duplicates.CarriedCleared), string(duplicates.CarriedEvent),
-			string(duplicates.CarriedBill), string(duplicates.CarriedDebt), string(duplicates.CarriedRefund), string(duplicates.CarriedOrder)},
+			string(duplicates.CarriedEvent), string(duplicates.CarriedBill), string(duplicates.CarriedDebt), string(duplicates.CarriedRefund), string(duplicates.CarriedOrder),
+			string(duplicates.CarriedStatement)},
+		"line": {string(duplicates.CarriedCleared), string(duplicates.CarriedEvent), string(duplicates.CarriedRefund), string(duplicates.CarriedOrder)},
 	}
 	for _, key := range []string{duplicates.ProblemFew, duplicates.ProblemRight} {
 		if page.Copy.Messages[key] == "" {

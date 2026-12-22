@@ -62,9 +62,9 @@ On a phone the card comes first and the list below it; the table keeps its colum
 | Part | Component | Data and action |
 | --- | --- | --- |
 | Card | `widgets.Panel`, raised, with `Motion` left or right; "4 of 9" as its badge | `Compare`; `Page.Likely` and `Page.Unclear` in their order |
-| Comparison | `widgets.Table`, ruled. Cells: `widgets.Badge`, `kit.Button` with `Pressed`, `kit.Link` to the entry | `Copies`, `Questions`, `Carried` |
-| Warnings | `widgets.Alert` | `Reopens` → `/accounts?match=<account id>`; `SetByHand` → `/accounts?confirm=<account id>`; a conflict |
-| After merging | sentences, read out when ticks change them | `Effects`, `Funds`, `Carried` |
+| Comparison | `widgets.Table`, ruled. Cells: `widgets.Badge`, `kit.Button` with `Pressed`, `kit.Link` to the entry | `Copies`, `Lines`, `Questions`, `Carried`, `Shared` |
+| After merging | sentences, read out when ticks change them: the balances, then what is kept | `Effects`, `Funds`, `Carried`, `Shared` |
+| To check afterwards, under them | `widgets.Alert`, each with its account | `Reopens` → `/accounts?match=<account id>`; `SetByHand` → `/accounts?confirm=<account id>` |
 | Buttons | the first is primary in a `Likely` group, the second in an `Unclear` one. In a kept group "Ask again" | `Merge`, `KeepApart`, `AskAgain` |
 | List | `design.Rows` in groups, 20 at a time ("Show 20 more of 25"); the last group starts folded | `Page` |
 
@@ -86,7 +86,7 @@ On a phone the card comes first and the list below it; the table keeps its colum
 | Real look-alikes come back for ever | "Keep both" settles it; "Kept as separate" shows them and can ask again. A further copy brings the group back |
 | "Keep this one", "First entry is kept" | Dropped: which record survives means nothing to a person. They choose the category or description that is right |
 | "Differs on: category, note" | A choice for each field that differs, now also split, whom it was for, goal, holding, left out of reports and own fields |
-| "Merge also keeps: …" | "What only some of them know is kept as well: …", now also links to an event, a bill, a refund, an order or a debt payment |
+| "Merge also keeps: …" | "What only one of them has is kept as well: …" and "What both have stays: …", now also a match with a statement and links to an event, a bill, a refund, an order or a debt payment |
 | "Delete duplicate", and a question before it and before merging | Deleting is dropped: it is a merge that loses the receipt. To delete an entry with all it has, open it in Transactions. In place of the question: the card says beforehand what happens, and Undo |
 | Dialog on Transactions, and one limited to a statement | This page with `?open=` or `?document=`; it survives a reload |
 | Line for each entry with account, date, category, tags, note, receipts | The entries side by side, with what differs lit. All of an entry is one press away |
@@ -103,7 +103,7 @@ On a phone the card comes first and the list below it; the table keeps its colum
 
 ## 9. Missing
 
-**Kernel J**, asked for on Dec 22: `Comparison.Lines`, each detail of every entry with whether it is the same, so that the table also shows the category or the tags that both share; and that a match with a statement stays, so that the card can promise it. Until then the card only warns when a match opens again.
+**Kernel J**, asked on Dec 22: may a bill and the bank's entry a day later count as probably one payment? They are "may both be real" today, so the page offers "Keep both" first.
 
 **Shared parts**: `design.Swipe` (`figure_pairs.go`) is written here and waits for their review. To the right merges, to the left keeps the entries apart; 96 pixels decide, less puts the card back (#490).
 

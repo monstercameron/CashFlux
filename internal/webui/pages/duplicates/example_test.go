@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-package duplicates
+//go:build !js || !wasm
+
+package duplicates_test
 
 import (
 	"context"
@@ -13,13 +15,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// Example answers with made-up records, so that the page can be built and looked at before the
-// kernel has the area. Only the preview shows it, and it goes away with the first real answer.
-func Example() duplicates.API { return &example{groups: made()} }
-
-// example keeps the made-up groups in memory. It knows just enough to show every state of the page:
-// what is a duplicate, and what merging does to real records, is the kernel's to say.
-type example struct {
+// madeUp keeps made-up groups in memory. It knows just enough to show every state of the page: what
+// is a duplicate, and what merging does to real records, is the kernel's to say.
+type madeUp struct {
 	lock   sync.Mutex
 	groups []*sample
 }
@@ -44,7 +42,7 @@ var today = day(7, 6)
 
 func day(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
 
-func (e *example) Page(_ context.Context, view duplicates.View) (duplicates.Page, error) {
+func (e *madeUp) Page(_ context.Context, view duplicates.View) (duplicates.Page, error) {
 	e.lock.Lock()
 	defer e.lock.Unlock()
 	page := duplicates.Page{Today: today, CanEdit: true}
@@ -103,7 +101,7 @@ func extraOf(groups []duplicates.Group) duplicates.Extra {
 	return extra
 }
 
-func (e *example) find(id string) (*sample, error) {
+func (e *madeUp) find(id string) (*sample, error) {
 	for _, s := range e.groups {
 		if slices.ContainsFunc(s.Entries, func(entry duplicates.Entry) bool { return entry.TransactionID == id }) {
 			return s, nil
@@ -112,7 +110,7 @@ func (e *example) find(id string) (*sample, error) {
 	return nil, kernel.ErrNotFound
 }
 
-func (e *example) Compare(_ context.Context, id string, ticked []string) (duplicates.Comparison, error) {
+func (e *madeUp) Compare(_ context.Context, id string, ticked []string) (duplicates.Comparison, error) {
 	e.lock.Lock()
 	defer e.lock.Unlock()
 	s, err := e.find(id)
@@ -123,7 +121,7 @@ func (e *example) Compare(_ context.Context, id string, ticked []string) (duplic
 		ticked = s.first
 	}
 	out := s.Comparison
-	out.Today, out.CanEdit, out.Ticked = today, true, nil
+	out.Today, out.CanEdit, out.Ticked, out.Lines = today, true, nil, s.lines()
 	for _, entry := range out.Entries {
 		if ticked == nil || slices.Contains(ticked, entry.TransactionID) {
 			out.Ticked = append(out.Ticked, entry.TransactionID)
@@ -138,6 +136,47 @@ func (e *example) Compare(_ context.Context, id string, ticked []string) (duplic
 		out.Effects = append(out.Effects, account.effect(s.Group, extra))
 	}
 	return out, nil
+}
+
+// lines lays out what the questions and the things that are kept say about each entry.
+func (s *sample) lines() []duplicates.Line {
+	values := func(on func(id string) duplicates.Value) []duplicates.Value {
+		var out []duplicates.Value
+		for _, c := range s.Copies {
+			out = append(out, on(c.TransactionID))
+		}
+		return out
+	}
+	var out []duplicates.Line
+	if s.LastDay.Equal(s.Day) {
+		out = append(out, duplicates.Line{Field: duplicates.FieldDay, Match: duplicates.MatchSame, Values: values(func(string) duplicates.Value { return duplicates.Value{Day: s.Day} })})
+	}
+	for _, q := range s.Questions {
+		out = append(out, duplicates.Line{Field: q.Field, Match: duplicates.MatchDiffers, Values: values(func(id string) duplicates.Value {
+			for _, o := range q.Options {
+				if slices.Contains(o.TransactionIDs, id) {
+					return o.Value
+				}
+			}
+			return duplicates.Value{}
+		})})
+	}
+	fields := map[duplicates.CarriedKind]duplicates.Field{
+		duplicates.CarriedNote: duplicates.FieldNote, duplicates.CarriedTag: duplicates.FieldTags,
+		duplicates.CarriedReceipts: duplicates.FieldReceipts, duplicates.CarriedBill: duplicates.FieldBill,
+	}
+	for _, k := range s.Carried {
+		if fields[k.Kind] == "" {
+			continue
+		}
+		out = append(out, duplicates.Line{Field: fields[k.Kind], Match: duplicates.MatchSome, Values: values(func(id string) duplicates.Value {
+			if slices.Contains(k.TransactionIDs, id) {
+				return duplicates.Value{Text: k.Value.Text, Count: k.Count}
+			}
+			return duplicates.Value{}
+		})})
+	}
+	return out
 }
 
 // effect is what taking a number of entries away does.
@@ -160,7 +199,7 @@ func (a sampleAccount) effect(g duplicates.Group, extra int64) duplicates.Effect
 	return out
 }
 
-func (e *example) Merge(_ context.Context, m duplicates.Merge) (kernel.Receipt, error) {
+func (e *madeUp) Merge(_ context.Context, m duplicates.Merge) (kernel.Receipt, error) {
 	if len(m.TickedIDs) < 2 {
 		var problems kernel.Problems
 		problems.Add("", duplicates.ProblemFew)
@@ -174,16 +213,16 @@ func (e *example) Merge(_ context.Context, m duplicates.Merge) (kernel.Receipt, 
 	})
 }
 
-func (e *example) KeepApart(_ context.Context, group []duplicates.Entry) (kernel.Receipt, error) {
+func (e *madeUp) KeepApart(_ context.Context, group []duplicates.Entry) (kernel.Receipt, error) {
 	return e.change(group[0].TransactionID, func(s *sample) { s.Kept = true })
 }
 
-func (e *example) AskAgain(_ context.Context, id string) (kernel.Receipt, error) {
+func (e *madeUp) AskAgain(_ context.Context, id string) (kernel.Receipt, error) {
 	return e.change(id, func(s *sample) { s.Kept = false })
 }
 
 // change returns an empty receipt: there is nothing a kernel could undo.
-func (e *example) change(id string, do func(*sample)) (kernel.Receipt, error) {
+func (e *madeUp) change(id string, do func(*sample)) (kernel.Receipt, error) {
 	e.lock.Lock()
 	defer e.lock.Unlock()
 	s, err := e.find(id)

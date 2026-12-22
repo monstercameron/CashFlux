@@ -4,6 +4,7 @@ package duplicates
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,8 +28,10 @@ func answer(ctx context.Context, page duplicates.Page, oneFile bool) []design.Se
 		out = append(out, several(a))
 	case a.Case == duplicates.Unclear && a.Count == 1:
 		out = append(out, times("web.duplicates.answer.unclear.one", a.First, name))
-	case a.Case == duplicates.Unclear:
+	case a.Case == duplicates.Unclear && slices.ContainsFunc(page.Unclear, func(g duplicates.Group) bool { return len(g.Entries) > 2 }):
 		out = append(out, design.Say("web.duplicates.answer.unclear", count))
+	case a.Case == duplicates.Unclear:
+		out = append(out, design.Say("web.duplicates.answer.unclear.two", count))
 	default:
 		out = append(out, design.Say("web.duplicates.answer.settled"))
 	}
@@ -128,14 +131,39 @@ func outcomes(ctx context.Context, g duplicates.Comparison) []design.Sentence {
 	for _, fund := range g.Funds {
 		out = append(out, design.Say("web.duplicates.effect.fund", design.Word("fund", fund.Name), design.Figure("amount", design.AmountText(fund.Back), design.Plain)))
 	}
-	if len(g.Carried) == 0 {
-		return append(out, design.Say("web.duplicates.kept.same"))
+	return append(out, kept(ctx, g)...)
+}
+
+// kept says what the entry that stays has: what only some of them know, what all of them have, and
+// the matches with a statement.
+func kept(ctx context.Context, g duplicates.Comparison) []design.Sentence {
+	key := func(id string) string {
+		if len(g.Ticked) == 2 {
+			return "web.duplicates." + id + ".two"
+		}
+		return "web.duplicates." + id
 	}
-	kept := make([]string, len(g.Carried))
-	for i, c := range g.Carried {
-		kept[i] = keptText(ctx, c, g.Today)
+	var out, matches []design.Sentence
+	things := func(id string, list []duplicates.Carried) {
+		var texts []string
+		for _, k := range list {
+			if k.Kind == duplicates.CarriedStatement {
+				matches = append(matches, design.Say("web.duplicates.kept.statement", design.Word("day", design.Day(ctx, k.Value.Day, g.Today))))
+				continue
+			}
+			texts = append(texts, keptText(ctx, k, g.Today))
+		}
+		if len(texts) > 0 {
+			out = append(out, design.Say(key(id), design.Word("things", strings.Join(texts, ", "))))
+		}
 	}
-	return append(out, design.Say("web.duplicates.kept", design.Word("things", strings.Join(kept, ", "))))
+	things("kept", g.Carried)
+	things("stays", g.Shared)
+	loses := slices.ContainsFunc(g.Effects, func(e duplicates.Effect) bool { return !e.Reopens.IsZero() })
+	if len(g.Questions) == 0 && len(g.Carried) == 0 && !loses {
+		out = append(out, design.Say(key("kept.same")))
+	}
+	return append(out, matches...)
 }
 
 // effect says what merging does to one account.
@@ -176,8 +204,14 @@ func valueText(ctx context.Context, v duplicates.Value, today time.Time) string 
 		return i18n.T(ctx, "web.duplicates.value.split", i18n.Str("names", names))
 	case names != "":
 		return names
+	case v.Count > 0:
+		return receipts(ctx, v.Count)
 	}
 	return v.Text
+}
+
+func receipts(ctx context.Context, count int) string {
+	return i18n.Plural(ctx, "web.duplicates.kept.receipts", float64(count), i18n.Int("count", count))
 }
 
 func yesNo(ctx context.Context, on bool) string {
@@ -187,19 +221,11 @@ func yesNo(ctx context.Context, on bool) string {
 	return i18n.T(ctx, "web.duplicates.value.no")
 }
 
-// carriedName and carriedText are one thing that only some entries know, as a line of the
-// comparison.
-func carriedName(ctx context.Context, c duplicates.Carried) string {
-	if c.Kind == duplicates.CarriedValue {
-		return fieldName(ctx, c.Field, c.Label)
-	}
-	return i18n.T(ctx, "web.duplicates.line."+string(c.Kind))
-}
-
+// carriedText is one thing that is kept, as a cell of the comparison.
 func carriedText(ctx context.Context, c duplicates.Carried, today time.Time) string {
 	switch c.Kind {
 	case duplicates.CarriedReceipts:
-		return i18n.Plural(ctx, "web.duplicates.kept.receipts", float64(c.Count), i18n.Int("count", c.Count))
+		return receipts(ctx, c.Count)
 	case duplicates.CarriedRefund:
 		return design.AmountText(c.Amount)
 	case duplicates.CarriedCleared, duplicates.CarriedOrder:

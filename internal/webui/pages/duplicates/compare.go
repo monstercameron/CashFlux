@@ -36,6 +36,20 @@ type cell struct {
 	lit        bool
 }
 
+// inLines are the kinds of things that the details of the kernel show by themselves, by their field.
+// CarriedValue names its field, and a match with a statement has a line of its own.
+var inLines = map[duplicates.CarriedKind]duplicates.Field{
+	duplicates.CarriedNote: duplicates.FieldNote, duplicates.CarriedTag: duplicates.FieldTags, duplicates.CarriedReceipts: duplicates.FieldReceipts,
+	duplicates.CarriedBill: duplicates.FieldBill, duplicates.CarriedDebt: duplicates.FieldBill,
+}
+
+func fieldOf(k duplicates.Carried) duplicates.Field {
+	if k.Kind == duplicates.CarriedValue {
+		return k.Field
+	}
+	return inLines[k.Kind]
+}
+
 // linesOf lays the ticked entries side by side: what they share, what differs, and what only some
 // of them know.
 func linesOf(ctx context.Context, g duplicates.Comparison) []line {
@@ -61,33 +75,23 @@ func linesOf(ctx context.Context, g duplicates.Comparison) []line {
 		each("amount", func(duplicates.Copy) string { return design.AmountText(g.Amount) }),
 		each("account", func(duplicates.Copy) string { return accountOf(ctx, g.Group) }),
 	}
-	if !slices.ContainsFunc(g.Questions, func(q duplicates.Question) bool { return q.Field == duplicates.FieldDay }) {
-		lines = append(lines, each("day", func(c duplicates.Copy) string { return design.Day(ctx, c.Day, g.Today) }))
-	}
 	if g.To == "" && slices.ContainsFunc(entries, func(c duplicates.Copy) bool { return c.Transfer }) {
 		lines = append(lines, each("transfer", func(c duplicates.Copy) string { return yesNo(ctx, c.Transfer) }))
 	}
 	if slices.ContainsFunc(entries, func(c duplicates.Copy) bool { return !c.Statement.IsZero() }) {
 		lines = append(lines, each("statement", func(c duplicates.Copy) string { return dayOrNone(ctx, c.Statement, g.Today) }))
 	}
-	for i, q := range g.Questions {
-		out := line{id: "field-" + string(q.Field), label: fieldName(ctx, q.Field, q.Label), question: &g.Questions[i]}
-		for _, c := range entries {
-			at := slices.IndexFunc(q.Options, func(o duplicates.Option) bool { return slices.Contains(o.TransactionIDs, c.TransactionID) })
-			if at < 0 {
-				out.cells = append(out.cells, cell{})
-				continue
-			}
-			out.cells = append(out.cells, cell{text: valueText(ctx, q.Options[at].Value, g.Today), lit: true})
+	for _, l := range g.Lines {
+		if out := detail(ctx, g, l); slices.ContainsFunc(out.cells, func(c cell) bool { return c.text != "" }) {
+			lines = append(lines, out)
 		}
-		lines = append(lines, out)
 	}
-	for i, k := range g.Carried {
-		out := line{id: "carried-" + strconv.Itoa(i), label: carriedName(ctx, k)}
+	link := func(id string, k duplicates.Carried, lit bool) {
+		out := line{id: id, label: i18n.T(ctx, "web.duplicates.line."+string(k.Kind))}
 		for _, c := range entries {
 			switch {
 			case slices.Contains(k.TransactionIDs, c.TransactionID):
-				out.cells = append(out.cells, cell{text: carriedText(ctx, k, g.Today), lit: true})
+				out.cells = append(out.cells, cell{text: carriedText(ctx, k, g.Today), lit: lit})
 			case k.Kind == duplicates.CarriedCleared, k.Kind == duplicates.CarriedOrder:
 				out.cells = append(out.cells, cell{text: yesNo(ctx, false)})
 			default:
@@ -96,11 +100,39 @@ func linesOf(ctx context.Context, g duplicates.Comparison) []line {
 		}
 		lines = append(lines, out)
 	}
+	for i, list := range [][]duplicates.Carried{g.Carried, g.Shared} {
+		for j, k := range list {
+			if fieldOf(k) == "" && k.Kind != duplicates.CarriedStatement {
+				link(fmt.Sprint("link-", i, "-", j), k, i == 0)
+			}
+		}
+	}
 	open := each("open", func(duplicates.Copy) string { return "" })
 	for i, c := range entries {
 		open.cells[i] = cell{text: i18n.T(ctx, "web.duplicates.line.open.do"), href: "/transactions?open=" + url.QueryEscape(c.TransactionID)}
 	}
 	return append(lines, open)
+}
+
+// detail is one detail as the kernel read it from every entry. What it says about all of them may not
+// hold for the ticked ones, so a cell is lit when its value is asked about or is taken over.
+func detail(ctx context.Context, g duplicates.Comparison, l duplicates.Line) line {
+	out := line{id: "field-" + string(l.Field), label: fieldName(ctx, l.Field, l.Label)}
+	if at := slices.IndexFunc(g.Questions, func(q duplicates.Question) bool { return q.Field == l.Field }); at >= 0 {
+		out.question = &g.Questions[at]
+	}
+	for i, c := range g.Copies {
+		if !slices.Contains(g.Ticked, c.TransactionID) {
+			continue
+		}
+		taken := slices.ContainsFunc(g.Carried, func(k duplicates.Carried) bool {
+			return fieldOf(k) == l.Field && slices.Contains(k.TransactionIDs, c.TransactionID)
+		})
+		says := cell{text: valueText(ctx, l.Values[i], g.Today)}
+		says.lit = says.text != "" && l.Match != duplicates.MatchSame && (out.question != nil || taken)
+		out.cells = append(out.cells, says)
+	}
+	return out
 }
 
 func dayOrNone(ctx context.Context, day, today time.Time) string {
@@ -122,7 +154,7 @@ func sideBySide(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		for _, q := range g.Questions {
 			out += fmt.Sprint(q)
 		}
-		return out + fmt.Sprint(g.Carried)
+		return out + fmt.Sprint(g.Carried, g.Shared, lineTexts(g))
 	}
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		g := now(rx.Untracked())
@@ -152,6 +184,17 @@ func sideBySide(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: items})
 	})
+}
+
+// lineTexts are the values of the details, to tell when they change.
+func lineTexts(g duplicates.Comparison) []string {
+	var out []string
+	for _, l := range g.Lines {
+		for _, v := range l.Values {
+			out = append(out, fmt.Sprint(l.Field, l.Match, v.Text, v.Names, v.Split, v.Day, v.On != nil && *v.On, v.Count))
+		}
+	}
+	return out
 }
 
 func drawCell(ctx context.Context, g duplicates.Comparison, l line, at, number int, c *choice) h.Node {

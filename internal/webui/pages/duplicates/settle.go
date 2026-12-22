@@ -100,7 +100,7 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 				func(ctx context.Context) h.Node {
 					return sentences(func(t *rx.Track) []design.Sentence { g := now(t); return reasons(ctx, g.Group, g.Today) })
 				},
-				func(ctx context.Context) h.Node { return warnings(ctx, now, c.changed) },
+				func(context.Context) h.Node { return changedNote(c.changed) },
 				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
 				func(context.Context) h.Node { return sideBySide(now, c) },
 				func(ctx context.Context) h.Node { return outcome(ctx, now) },
@@ -125,40 +125,41 @@ func sentences(get rx.Getter[[]design.Sentence]) h.Node {
 		}))
 }
 
-// warning is one thing to know before merging.
-type warning struct{ key, day, href string }
+// changedNote says that somebody else changed the group meanwhile.
+func changedNote(changed *rx.Signal[bool]) h.Node {
+	return h.If(changed.Get, func(ctx context.Context) h.Node {
+		return widgets.Alert(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates.changed"), Live: true})
+	})
+}
 
-// warnings are what merging sets off at the accounts, and that the group changed meanwhile.
-func warnings(ctx context.Context, now rx.Getter[duplicates.Comparison], changed *rx.Signal[bool]) h.Node {
-	list := func(t *rx.Track) []warning {
-		var out []warning
-		if changed.Get(t) {
-			out = append(out, warning{key: "changed"})
+// warning is one thing that merging sets off at an account.
+type warning struct{ key, account, day, href string }
+
+func warningsOf(ctx context.Context, g duplicates.Comparison) []warning {
+	var out []warning
+	for _, e := range g.Effects {
+		id := url.QueryEscape(e.AccountID)
+		if !e.Reopens.IsZero() {
+			out = append(out, warning{"reopens", e.Account, design.Day(ctx, e.Reopens, g.Today), "/accounts?match=" + id})
 		}
-		g := now(t)
-		if !g.CanEdit {
-			return out
+		if !e.SetByHand.IsZero() {
+			out = append(out, warning{"byHand", e.Account, design.Day(ctx, e.SetByHand, g.Today), "/accounts?confirm=" + id})
 		}
-		for _, e := range g.Effects {
-			account := url.QueryEscape(e.AccountID)
-			if !e.Reopens.IsZero() {
-				out = append(out, warning{"reopens", design.Day(ctx, e.Reopens, g.Today), "/accounts?match=" + account})
-			}
-			if !e.SetByHand.IsZero() {
-				out = append(out, warning{"byHand", design.Day(ctx, e.SetByHand, g.Today), "/accounts?confirm=" + account})
-			}
-		}
-		return out
 	}
-	shape := func(t *rx.Track) string { return fmt.Sprint(list(t)) }
+	return out
+}
+
+func warnings(ctx context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
+	shape := func(t *rx.Track) string { return fmt.Sprint(warningsOf(ctx, now(t))) }
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		var items []func(context.Context) h.Node
-		for _, w := range list(rx.Untracked()) {
-			o := widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates."+w.key, i18n.Str("day", w.day)), Live: w.href == ""}
-			if w.href != "" {
-				o.Actions = []widgets.Action{{ID: w.key, Label: kit.Msg("web.duplicates." + w.key + ".do"), Variant: kit.Secondary, Href: w.href}}
-			}
-			items = append(items, func(ctx context.Context) h.Node { return widgets.Alert(ctx, o) })
+		for _, w := range warningsOf(ctx, now(rx.Untracked())) {
+			items = append(items, func(ctx context.Context) h.Node {
+				return widgets.Alert(ctx, widgets.AlertOpts{
+					Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates."+w.key, i18n.Str("account", w.account), i18n.Str("day", w.day)),
+					Actions: []widgets.Action{{ID: w.key, Label: kit.Msg("web.duplicates." + w.key + ".do"), Variant: kit.Secondary, Href: w.href}},
+				})
+			})
 		}
 		if len(items) == 0 {
 			return h.Fragment()
@@ -167,15 +168,19 @@ func warnings(ctx context.Context, now rx.Getter[duplicates.Comparison], changed
 	})
 }
 
-// outcome says before merging what it does to the balances and what the entry that stays has.
+// outcome says before merging what it does to the balances, what the entry that stays has, and what
+// to check at the accounts afterwards.
 func outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
 	merging := func(t *rx.Track) bool { g := now(t); return g.CanEdit && len(g.Ticked) > 1 }
 	return h.If(merging, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node { return h.H3(ds.Strong, kit.Msg("web.duplicates.outcome").Node(ctx)) },
+			func(ctx context.Context) h.Node {
+				return h.H3(ds.PlateTitle, kit.Msg("web.duplicates.outcome").Node(ctx))
+			},
 			func(ctx context.Context) h.Node {
 				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) })
 			},
+			func(ctx context.Context) h.Node { return warnings(ctx, now) },
 		}})
 	})
 }
