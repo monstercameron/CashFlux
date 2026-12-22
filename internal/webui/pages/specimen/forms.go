@@ -4,6 +4,7 @@ package specimen
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -20,9 +21,41 @@ import (
 
 func formParts() []part {
 	return []part{
+		{"scope", "The month and the member a page is about", scopePart},
+		{"filters", "Search, filters and saved views", filtersPart},
 		{"form", "A form with every kind of field", func(ctx context.Context, rc *router.Context) h.Node { return formPart(ctx, rc, plan{Currency: "USD"}) }},
 		{"form-filled", "A form that is filled in", func(ctx context.Context, rc *router.Context) h.Node { return formPart(ctx, rc, holiday()) }},
 	}
+}
+
+func scopePart(ctx context.Context, rc *router.Context) h.Node {
+	return design.Page(ctx, design.PageOpts{
+		Title: kit.Msg("web.specimen.title"), Main: &widgets.Action{ID: "add", Label: kit.Lit("Add budget")},
+		Scope: func(ctx context.Context) h.Node {
+			return h.Fragment(
+				design.Period(ctx, rc, design.PeriodOpts{Today: rx.Const(time.Date(2026, time.September, 14, 0, 0, 0, 0, time.UTC))}),
+				design.MemberFilter(ctx, rc, rx.Const([]design.MemberChoice{{ID: "ana", Name: "Ana"}, {ID: "ben", Name: "Ben"}})),
+			)
+		},
+	})
+}
+
+func filtersPart(ctx context.Context, rc *router.Context) h.Node {
+	names := map[string]string{"": "Any", "high": "Important", "low": "Low", "accounts": "Accounts", "goals": "Goals", "day": "Day", "mine": "My order"}
+	views := rx.NewEqual([]string{"This week", "House"}, nil)
+	filter := func(id, label string, order ...string) design.Filter {
+		return design.Filter{ID: id, Label: kit.Lit(label), Options: rx.Const(choices(names, order...))}
+	}
+	return design.Page(ctx, design.PageOpts{Title: kit.Msg("web.specimen.title"), Body: func(ctx context.Context) h.Node {
+		return design.Filters(ctx, rc, design.FiltersOpts{
+			Search: kit.Lit("Search to-dos"), Matches: rx.Const("Show 14 to-dos"),
+			Filters: []design.Filter{filter("by", "Arrange by", "day", "mine"), filter("priority", "Priority", "", "high", "low"), filter("about", "About", "", "accounts", "goals")},
+			Views: &design.ViewsOpts{
+				Names: views.Get, Active: rx.Const(""), Choose: func(string) {}, Forget: func(string) {},
+				Save: func(name string) { views.Set(append([]string{name}, views.Peek()...)) },
+			},
+		})
+	}})
 }
 
 type plan struct {
