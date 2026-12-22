@@ -24,11 +24,12 @@ type dayLabel struct {
 // apart is the room a day needs under the drawing on a phone, as a share of its width.
 const apart = 0.16
 
-// days writes the days worth a name under a drawing.
+// days writes the days worth a name under a drawing. Large text on a phone has room for fewer.
 func days(labels rx.Getter[[]dayLabel]) h.Node {
+	stays := func(t *rx.Track, d dayLabel) string { return boolText(slices.Contains(thinnedFor(labels(t), 2), d)) }
 	return h.Div(daysStyle.Sheet(), h.Aria("hidden", "true"), h.ForSlice(labels,
 		func(d dayLabel) string { return dayID(d.day) + d.text }, func(a, b dayLabel) bool { return a == b }, func(_ context.Context, item rx.Read[dayLabel], _ rx.Read[int]) h.Node {
-			return h.Span(dayStyle.Sheet(), css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }),
+			return h.Span(dayStyle.Sheet(), h.BindAttr("data-slim", func(t *rx.Track) string { return stays(t, item.Get(t)) }), css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }),
 				css.BindProp("--back", func(t *rx.Track) string { return "-" + percent(item.Get(t).at) }), h.Text(func(t *rx.Track) string { return item.Get(t).text }))
 		}))
 }
@@ -126,21 +127,24 @@ func monthsOf(first, last time.Time, months, by int, place func(time.Time) float
 	return out
 }
 
-// near reports that two labels would touch in a narrow window, or stand closer than looks tidy.
-func (d dayLabel) near(o dayLabel) bool {
-	if math.Abs(o.at-d.at) < apart {
+// near reports that two labels would touch in a narrow window, or stand closer than looks tidy. size
+// is how many times as large as usual the text is.
+func (d dayLabel) near(o dayLabel, size float64) bool {
+	if math.Abs(o.at-d.at) < apart*size {
 		return true
 	}
 	if o.at < d.at {
 		d, o = o, d
 	}
 	// Each reaches back by its own place, so that the first and the last stay on the drawing.
-	width := func(l dayLabel) float64 { return 7 * float64(len([]rune(l.text))) }
+	width := func(l dayLabel) float64 { return 7 * size * float64(len([]rune(l.text))) }
 	return o.at*(smallPrint.width-width(o))-d.at*(smallPrint.width-width(d))-width(d) < 6
 }
 
 // thinned leaves out the days that have no room beside a more important one.
-func thinned(all []dayLabel) []dayLabel {
+func thinned(all []dayLabel) []dayLabel { return thinnedFor(all, 1) }
+
+func thinnedFor(all []dayLabel, size float64) []dayLabel {
 	ranked := slices.Clone(all)
 	slices.SortStableFunc(ranked, func(a, b dayLabel) int {
 		switch {
@@ -153,7 +157,7 @@ func thinned(all []dayLabel) []dayLabel {
 	})
 	var out []dayLabel
 	for _, d := range ranked {
-		if !slices.ContainsFunc(out, d.near) {
+		if !slices.ContainsFunc(out, func(o dayLabel) bool { return d.near(o, size) }) {
 			out = append(out, d)
 		}
 	}

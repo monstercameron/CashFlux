@@ -102,7 +102,8 @@ var (
 		return css.Style(css.Decls("position: relative; height: 1.5rem; margin-inline: calc(-1 * var(--piece-inset, 0px)) var(--piece-end, 0px); padding-block-start: var(--fw-space-2xs); border-block-start: var(--fw-border-width) solid var(--fw-border-strong); font-size: var(--fw-text-xs); font-variant-numeric: lining-nums; color: var(--fw-muted)"))
 	}}
 	dayStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--at); translate: var(--back) 0; padding-inline: var(--fw-space-xs); white-space: nowrap"))
+		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--at); translate: var(--back) 0; padding-inline: var(--fw-space-xs); white-space: nowrap"),
+			css.AttrSel(`[data-slim="false"]`, css.Container(slimList, css.Decls("display: none"))))
 	}}
 )
 
@@ -145,7 +146,7 @@ type fall struct {
 }
 
 // drops hang where the line lands on their day, each as large as its payment. When the page is
-// opened they fall there as the line passes them.
+// opened they fall there as the line passes them, the last one as the line arrives.
 func (l *linePicture) drops() h.Node {
 	if l.Drops == nil {
 		return h.Fragment()
@@ -161,7 +162,7 @@ func (l *linePicture) drops() h.Node {
 				}
 				f := item.Peek()
 				x := percent(f.x)
-				newMover(ctx, el).play(movement{wait: drawWait + time.Duration(float64(drawTime)*f.x), time: dropTime, ease: easeIn, frames: []graphics.Keyframe{
+				newMover(ctx, el).play(movement{wait: drawWait + time.Duration(float64(drawTime-dropTime)*f.x), time: dropTime, ease: easeIn, frames: []graphics.Keyframe{
 					{"translate": x + " " + percent(f.from), "opacity": "0"}, {"translate": x + " " + percent(f.to), "opacity": "1"},
 				}}, nil)
 			}),
