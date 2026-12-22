@@ -26,7 +26,7 @@ From `Overview`. Counts have thousands separators.
 |---|---|
 | Nobody waits | Nobody is waiting for access. Your server has **42 users**. |
 | Somebody waits | **2 devices** are waiting for access. Your server has **42 users**. |
-| New server | Nobody is waiting for access. You are the only user of your server. |
+| No users yet | Nobody is waiting for access. Your server has no users yet. (No list of users then.) |
 | `Waiting` is nil: the server does not say, or that request failed | Your server has **42 users**. Who is waiting could not be checked. |
 | Not `Granted` | No answer; the body says why (section 5). |
 
@@ -93,9 +93,7 @@ From 56.25 rem: waiting requests over the full width; below them Users at the le
 | **Access lost later** | what was loaded **goes away**. Access is a value of the answer and not an error, because `design.Load` keeps old data when an error comes. Users answers with `Access` too; when it is not `Granted` the page reloads the overview once, which then says why |
 | No user matches; partial | "No user matches", **Clear search**; a figure the server does not send is left out, never 0 |
 
-**The server decides.** Each request carries the person's own credential and the server checks it each time. The page holds no permission of its own; hiding the menu entry or a part is only tidiness and protects nothing. What came from the server stays in memory, belongs to one server and one sign-in, and is forgotten on `Forget`, on another sign-in and when access is lost. It is never written into the household's data, a backup or a log, and the assistant does not see it.
-
-A household role changes nothing here: a member who may only look at the budget can be the owner of the server, and the owner of a household is usually not.
+**The server decides.** Each request carries the person's own credential and the server checks it each time. The page holds no permission of its own; hiding the menu entry or a part is only tidiness and protects nothing. A role in the household changes nothing either: somebody who may only look at the budget can be the owner of the server. What came from the server stays in memory, belongs to one server and one sign-in, and is forgotten on `Forget`, on another sign-in and when access is lost. It is never written into the household's data, a backup or a log, and the assistant does not see it.
 
 ## 6. What changed
 
@@ -109,15 +107,11 @@ A household role changes nothing here: a member who may only look at the budget 
 | The first 50 users | Search, and 50 more at a time |
 | "Sign in" and "not allowed" for the same answer | Two states |
 
-New: who is waiting for access, because a request ends after ten minutes and nobody sees it unless the console is open; suspended, last sync, devices and role, which the server already sends.
-
-Not here, and still in the console: approving and rejecting, one user in detail, usage per user with the estimated cost, all changes, moving data, the audit log, the first owner.
+New: who is waiting for access, because a request ends after ten minutes and nobody sees it unless the console is open; suspended, last sync, devices and role, which the server already sends. Not here, and still in the console: approving and rejecting, one user in detail, usage per user with the estimated cost, all changes, moving data, the audit log, the first owner.
 
 ## 7. Addresses and keys
 
-`/admin`, `?q=<text>`. The search also finds usernames, emails, workspaces and devices, so a workspace id from an error message leads to its user. How many rows are shown is not in the address. `/` goes to the search; arrows move between titles as in every list. There is no `n`: nothing is added here.
-
-The page does not ask again by itself. The server notes every look in its audit log, and a page left open would fill it. Requests show the time they end, so an old list is never wrong about them.
+`/admin`, `?q=<text>`. The search also finds usernames, emails, workspaces and devices, so a workspace id from an error message leads to its user. How many rows are shown is not in the address. `/` goes to the search; arrows move between titles as in every list. There is no `n`: nothing is added here. The page does not ask again by itself. The server notes every look in its audit log, and a page left open would fill it. Requests show the time they end, so an old list is never wrong about them.
 
 ## 8. Copy
 
@@ -126,7 +120,7 @@ Keys start with `web.admin.`. Plural forms are written one / other.
 | About | Key and text |
 |---|---|
 | page | `title` Server admin<br>`console` Open the console<br>`again` Check again |
-| answer | `answer.none` Nobody is waiting for access.<br>`answer.waiting` {count} device is waiting for access. / {count} devices are waiting for access.<br>`answer.users` You are the only user of your server. / Your server has {count} users.<br>`answer.unchecked` Who is waiting could not be checked. |
+| answer | `answer.none` Nobody is waiting for access.<br>`answer.waiting` {count} device is waiting for access. / {count} devices are waiting for access.<br>`answer.noUsers` Your server has no users yet.<br>`answer.users` Your server has {count} user. / Your server has {count} users.<br>`answer.unchecked` Who is waiting could not be checked. |
 | waiting | `waiting` Waiting for access<br>`waiting.note` These are the names the devices give themselves. Approve a device in the console only if you know whose it is.<br>`waiting.asked` Asked at {time}<br>`waiting.ends` Ends at {time}<br>`waiting.unnamed` Device without a name |
 | users | `users` Users<br>`users.search` Search users<br>`users.more` Show 50 more<br>`users.none` No user matches<br>`users.clear` Clear search<br>`user.device` Device user, ends in {end}<br>`user.unnamed` User, ends in {end} |
 | a row | `status.suspended` Suspended<br>`status.late` Payment late<br>`status.never` Never synced<br>`status.synced` Synced {day}<br>`role.owner` Owner<br>`role.viewer` Can only look<br>`plan.monthly` Pays monthly<br>`plan.yearly` Pays yearly<br>`plan.other` Plan: {name}<br>`plan.trial` On trial<br>`plan.canceled` Canceled<br>`devices` {count} device / {count} devices<br>`joined` Joined {day} |
@@ -138,7 +132,7 @@ Problem codes, worded in `internal/i18n`: `admin.unreachable` The server does no
 
 ## 9. Missing
 
-**9a. `admin.API`**
+**9a.** `admin.API`:
 
 ```go
 type API interface {
@@ -159,7 +153,7 @@ type Overview struct {
 }
 type Waiting struct { Count int; Requests []Request } // the ones that end first, at most 10
 type Request struct { ID, Name string; Asked, Ends time.Time }
-type AIUse struct { Requests, Tokens int64 } // since midnight UTC
+type AIUse struct { Requests, Tokens int64 }          // since midnight UTC
 // Income is nil when the server sends no figure that can be trusted. Unpriced are active subscriptions not in it.
 type Billing struct { Active, Trial, Late, Canceled, Unpriced int; Income *money.Money }
 type View struct { Search string; Count int } // Count is how many to return, 50 when 0
@@ -167,7 +161,7 @@ type Users struct { Access Access; Today time.Time; Rows []User; More bool }
 type User struct {
 	ID, Name, End string // Name is the username, else the email, else empty; End is the last four characters of ID
 	Device   bool        // made by approving a device
-	Role     Role        // Owner, Member, Viewer
+	Role     Role        // RoleOwner, RoleMember, RoleViewer
 	Status   Status      // Suspended, PaymentLate, NeverSynced, Synced, Unknown: the first that applies
 	Synced, Joined time.Time // days in the household's time zone
 	Plan     Plan        // PlanNone, PlanMonthly, PlanYearly, PlanTrial, PlanCanceled, PlanOther
@@ -182,7 +176,6 @@ func New(k *kernel.Kernel, server Server) API
 Rules for the area: 401 is `SignedOut`, 403 `Refused`, 404 on the overview `Unsupported`; the first two also call `Forget`. The 30 seconds of keeping stay, because `design.Read` asks again after every change in the household. An answer for an earlier server or sign-in is thrown away. `View.Count` over 200 takes several requests, and a user that comes twice is listed once. A field that is missing is nil or `Unknown`; `workspaces` tells a server that sends `lastSyncAt` from one that does not. `estimatedMrrCents` is never read. Names from devices are cut at 80 characters and are always text.
 
 **9b. The coordinator**
-
 - A `Server` for the admin area in `apphost.Options`, and a pretend one in `cmd/cashflux-web`, so that the page can be looked at: 2 waiting, 60 users, with billing.
 - A kind of error for the world outside: `kernel.ErrUnavailable`. Sync and the assistant need it too.
 - The menu entry "Server admin" under "Set up", there only while `Access` is `Granted`, taken away when it is not. Something like `shell.Options.ServerAdmin rx.Getter[bool]`. The shell does not list the page at all today.
@@ -198,9 +191,8 @@ const IconLeave Icon                                         // an arrow out of 
 ```
 
 **9d. The server** (`internal/server`, nobody's lane so far)
-
 - Income from subscriptions, right and with its currency (#542). Until then `Income` stays nil.
 - `operator bool` in `GET /v1/me`, for the menu entry. Today the app finds out by asking for the overview, which the server notes as a refused attempt for everybody who is not an owner.
-- Later: an address for one user in the console, such as `/console/?user=<id>`. Then titles in the list become links.
+- Later, an address for one user in the console, such as `/console/?user=<id>`. Then titles in the list become links.
 
 **9e.** Settings owns connecting and signing in: this design uses `/settings?view=cloud` and follows if Settings names it otherwise. Nothing is missing in Werks and Widgets.
