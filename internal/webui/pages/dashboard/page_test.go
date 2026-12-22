@@ -77,6 +77,36 @@ func TestHowItAddsUp(t *testing.T) {
 	s.WaitFor("the drawer to close", lacks(s, "Left to spend"))
 }
 
+// A late bill has a line of its own, and is part of the bills that are more than there is.
+func TestLateBillsInTheSum(t *testing.T) {
+	h := household(t)
+	rent := bill(120050)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 10)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s := h.open(t, "/?open=sum")
+	for _, line := range []string{"1 late bill", "−$1,200.50", "1 bill still to come", "−$96", "$1,165.50"} {
+		s.WaitFor(line, has(s, line))
+	}
+	rent.Amount = usd(-300000)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s = h.open(t, "/")
+	s.WaitFor("the bills in all", has(s, "You are $534 short until Mar 31. Bills come to $3,096 and you have $2,562."))
+}
+
+// A budget for saving that is behind needs money; it is not over.
+func TestABudgetForSavingThatIsBehind(t *testing.T) {
+	h := household(t)
+	save := func(id, name string, target int64) domain.Budget {
+		return domain.Budget{ID: id, Name: name, CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(target), Direction: domain.DirectionSave}
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets, save("groceries", "Rainy days", 100000))
+	s := h.open(t, "/")
+	s.WaitFor("one", has(s, "Rainy days still needs $1,000."))
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets, save("holidays", "Holidays", 90000))
+	s = h.open(t, "/")
+	s.WaitFor("two", has(s, "2 budgets for saving still need money."))
+}
+
 func TestWhatNeedsAttention(t *testing.T) {
 	h := household(t)
 	s := h.open(t, "/")

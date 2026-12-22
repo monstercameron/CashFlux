@@ -86,39 +86,50 @@ func billRow(bill bills.Bill) Bill {
 	return row
 }
 
-// monthBills are the payments that Spendable takes off.
-func (f *facts) monthBills() []bills.Bill {
-	return safespend.Bills(f.accounts, f.recurringInView(), f.today, safespend.Until(f.today).AddDate(0, 0, 1))
+// owed are the payments that Spendable takes off.
+func (f *facts) owed() (safespend.Owed, error) {
+	settled, err := kernelread.Settled(f.r)
+	if err != nil {
+		return safespend.Owed{}, err
+	}
+	return safespend.Owe(f.accounts, f.recurringInView(), f.all, settled, f.today)
 }
 
-// billList returns those of the month's payments that nobody has dealt with yet.
 func (f *facts) billList(limit int) (*Bills, error) {
-	settled, err := kernelread.Settled(f.r)
+	owed, err := f.owed()
 	if err != nil {
 		return nil, err
 	}
-	out := &Bills{Until: safespend.Until(f.today)}
+	out := &Bills{Until: safespend.Until(f.today), Total: len(owed.Open)}
+	for _, bill := range firstOf(owed.Open, limit) {
+		out.Rows = append(out.Rows, billRow(bill))
+	}
+	out.Due, err = f.sum(amountsOf(owed.Open))
+	return out, err
+}
+
+func amountsOf(list []bills.Bill) []money.Money {
+	out := make([]money.Money, len(list))
+	for i, bill := range list {
+		out[i] = bill.Amount
+	}
+	return out
+}
+
+// late adds up everything that is late, also what is charged to a card.
+func (f *facts) late() (Late, error) {
+	due, err := f.outstanding(f.today)
+	if err != nil {
+		return Late{}, err
+	}
 	var amounts []money.Money
-	for _, bill := range bills.FilterPaid(f.monthBills(), nil, f.all) {
-		done := false
-		for _, id := range bill.Identities() {
-			paid, err := settled(id, bill.DueDate)
-			if err != nil {
-				return nil, err
-			}
-			done = done || paid
-		}
-		if done {
-			continue
-		}
-		amounts = append(amounts, bill.Amount)
-		if len(out.Rows) < limit {
-			out.Rows = append(out.Rows, billRow(bill))
+	for _, bill := range due {
+		if bill.Days < 0 {
+			amounts = append(amounts, bill.Amount)
 		}
 	}
-	out.Total = len(amounts)
-	out.Due, err = f.sum(amounts)
-	return out, err
+	total, err := f.sum(amounts)
+	return Late{Total: total, Count: len(amounts)}, err
 }
 
 // setAsides returns what the goals in view ask for this month, and the currencies without a rate
@@ -147,15 +158,14 @@ func (f *facts) setAsides() (amounts []money.Money, unrated []string, err error)
 
 // spendable answers what can be spent until the end of the month.
 func (f *facts) spendable() (Spendable, error) {
-	due := f.monthBills()
-	out := Spendable{State: Unknown, Until: safespend.Until(f.today), BillCount: len(due), Lacking: money.Zero(f.rates.Base)}
-	accounts, balances, err := f.cashAccounts()
+	owed, err := f.owed()
 	if err != nil {
 		return Spendable{}, err
 	}
-	amounts := make([]money.Money, len(due))
-	for i, bill := range due {
-		amounts[i] = bill.Amount
+	out := Spendable{State: Unknown, Until: safespend.Until(f.today), LateCount: len(owed.Late), BillCount: len(owed.Open), Lacking: money.Zero(f.rates.Base)}
+	accounts, balances, err := f.cashAccounts()
+	if err != nil {
+		return Spendable{}, err
 	}
 	setAside, unrated, err := f.setAsides()
 	if err != nil {
@@ -164,19 +174,21 @@ func (f *facts) spendable() (Spendable, error) {
 	for _, part := range []struct {
 		total   *kernel.Total
 		amounts []money.Money
-	}{{&out.Cash, balances}, {&out.Bills, amounts}, {&out.Goals, setAside}} {
+	}{{&out.Cash, balances}, {&out.Late, amountsOf(owed.Late)}, {&out.Bills, amountsOf(owed.Open)}, {&out.Goals, setAside}} {
 		if *part.total, err = f.sum(part.amounts); err != nil {
 			return Spendable{}, err
 		}
 	}
 	out.Goals.Missing = union(out.Goals.Missing, unrated)
-	verdict, left, lacking, err := safespend.Judge(out.Cash.Amount.Amount, out.Bills.Amount.Amount, out.Goals.Amount.Amount)
+	verdict, left, lacking, err := safespend.Parts{
+		Cash: out.Cash.Amount.Amount, Late: out.Late.Amount.Amount, Bills: out.Bills.Amount.Amount, Goals: out.Goals.Amount.Amount,
+	}.Judge()
 	if err != nil {
 		return Spendable{}, err
 	}
 	out.Left = kernel.Total{
 		Amount:  money.New(left, f.rates.Base),
-		Missing: union(union(out.Cash.Missing, out.Bills.Missing), out.Goals.Missing),
+		Missing: union(union(out.Cash.Missing, union(out.Late.Missing, out.Bills.Missing)), out.Goals.Missing),
 	}
 	if len(accounts) == 0 {
 		return out, nil

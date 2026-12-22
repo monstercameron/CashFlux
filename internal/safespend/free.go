@@ -4,10 +4,8 @@ package safespend
 
 import (
 	"fmt"
-	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
@@ -19,14 +17,6 @@ import (
 func Until(today time.Time) time.Time {
 	_, next := dateutil.MonthRange(today)
 	return next.AddDate(0, 0, -1)
-}
-
-// Bills returns the payments due from today until before cutoff, soonest first, each repeating one
-// once.
-func Bills(accounts []domain.Account, recurring []domain.Recurring, now, cutoff time.Time) []bills.Bill {
-	return slices.DeleteFunc(bills.UpcomingAll(accounts, recurring, now), func(bill bills.Bill) bool {
-		return !bill.DueDate.Before(cutoff)
-	})
 }
 
 // SetAsides returns what goals with a target day ask for this month, each in its own currency.

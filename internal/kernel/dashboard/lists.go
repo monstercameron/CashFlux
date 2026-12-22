@@ -79,13 +79,17 @@ func budgetRow(status budgeting.Status) (BudgetRow, error) {
 	row := BudgetRow{
 		ID: status.Budget.ID, Name: status.Budget.Name, State: status.State, Percent: status.Percent,
 		Spent: status.Spent, Limit: status.Limit, Lacking: money.Zero(status.Spent.Currency),
+		Saving: status.Budget.IsSaving(), Short: money.Zero(status.Spent.Currency),
 	}
 	way, difference, err := compare(status.Limit, status.Spent)
 	if err != nil {
 		return BudgetRow{}, err
 	}
-	if way == More && !status.Budget.IsSaving() {
+	switch {
+	case way == More && !row.Saving:
 		row.Lacking = difference
+	case way == Less && row.Saving:
+		row.Short = difference
 	}
 	return row, nil
 }
@@ -94,14 +98,19 @@ func budgetRow(status budgeting.Status) (BudgetRow, error) {
 func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 	statuses, unavailable := f.budgetStatuses(f.today, f.end)
 	budgeting.SortViewStatuses(statuses, nil)
+	// To save too little is not to spend too much, so what is overspent goes before it.
+	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int { return overspent(b) - overspent(a) })
 	out := &Budgets{Total: len(f.budgets), Unavailable: unavailable, Missing: f.budgetsWithoutRate()}
 	for _, status := range statuses {
-		switch status.State {
-		case budgeting.StateOver:
+		saving := status.Budget.IsSaving()
+		switch {
+		case overspent(status) == 1:
 			out.Over++
-		case budgeting.StateNear:
+		case saving && status.State == budgeting.StateOver:
+			out.Behind++
+		case !saving && status.State == budgeting.StateNear:
 			out.Near++
-		default:
+		default: // a budget for saving that has nearly got its money is on track
 			out.Fine++
 			if atRisk {
 				continue
@@ -122,6 +131,14 @@ func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 		out.Rows = append(out.Rows, row)
 	}
 	return out, nil
+}
+
+// overspent is 1 for a budget whose limit is spent and more, and 0 for others.
+func overspent(status budgeting.Status) int {
+	if status.State == budgeting.StateOver && !status.Budget.IsSaving() {
+		return 1
+	}
+	return 0
 }
 
 // budgetsWithoutRate lists the currencies of budgets that have no exchange rate.

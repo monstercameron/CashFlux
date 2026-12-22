@@ -4,6 +4,7 @@ package dashboard_test
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"testing"
@@ -11,11 +12,16 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/idlecash"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/planningmodel"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
 
@@ -64,6 +70,81 @@ func TestSpendable(t *testing.T) {
 		if s := home(t, api, "").Spendable; s.State != c.state || s.Lacking != usd(c.lacking) {
 			t.Errorf("rent of %d: %s, %v missing", c.rent, s.State, s.Lacking)
 		}
+	}
+}
+
+// What is late is taken off, and what is paid or charged to a card is not (#537).
+func TestSpendableTakesOffWhatIsStillOwed(t *testing.T) {
+	f, api := sample(t)
+	late, paid, onCard := repeating("late", 30000, on(3, 10)), repeating("paid", 7000, on(3, 25)), repeating("on card", 900, on(3, 12))
+	card := account("visa", "USD", 0)
+	card.Type, card.Class, onCard.AccountID = domain.TypeCreditCard, domain.ClassLiability, "visa"
+	kerneltest.Seed(t, f, kernel.Accounts, card)
+	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)), late, paid, onCard)
+	f.Store.Write(t, "appkv", bills.PaidKey, `{"recurring:paid|2026-03-25":1}`)
+	page := home(t, api, "", dashboard.TileBills)
+	s := page.Spendable
+	if s.Late.Amount != usd(30000) || s.LateCount != 1 || s.Bills.Amount != usd(40000) || s.BillCount != 1 || s.Left.Amount != usd(208000-70000) {
+		t.Errorf("%+v", s)
+	}
+	if page.Late.Total.Amount != usd(30900) || page.Late.Count != 2 {
+		t.Errorf("late in all: %+v", page.Late)
+	}
+	if b := page.Tiles.Bills; b.Total != 1 || b.Due.Amount != usd(40000) || b.Rows[0].Name != "rent" {
+		t.Errorf("tile: %+v", b)
+	}
+}
+
+// Every page that says what can be spent says the same (#537).
+func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
+	f, api := sample(t)
+	card, locked, broke, hidden := account("visa", "USD", 0), account("locked", "USD", 900), account("broke", "USD", -700), account("hidden", "USD", 5000)
+	card.Type, card.Class, card.DueDayOfMonth, card.MinPayment = domain.TypeCreditCard, domain.ClassLiability, 25, usd(3500)
+	locked.LockUntil, hidden.ExcludeFromNetWorth = on(6, 1), true
+	kerneltest.Seed(t, f, kernel.Accounts, card, locked, broke, hidden)
+	onCard, weekly := repeating("on card", 900, on(3, 22)), repeating("weekly", 250, on(3, 6))
+	onCard.AccountID, weekly.Cadence = "visa", domain.CadenceWeekly
+	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)), repeating("late", 30000, on(3, 10)), repeating("paid", 7000, on(3, 25)), onCard, weekly)
+	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 60000, on(9, 18)))
+	f.Store.Write(t, "appkv", bills.PaidKey, `{"recurring:paid|2026-03-25":1}`)
+
+	s := home(t, api, "").Spendable
+	// 208000 in cash; 30000 and 250 are late, 40000, 3500 and twice 250 are open, 10000 is for the trip.
+	if s.Left.Amount != usd(208000-30250-44000-10000) {
+		t.Fatalf("%+v", s)
+	}
+	at, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (safespend.Household, error) {
+		settings, failed := kernel.Settings(r)
+		out := safespend.Household{Rates: kernelread.Rates(settings), Today: f.Kernel.Now()}
+		var errs [5]error
+		out.Accounts, errs[0] = kernel.List(r, kernel.Accounts)
+		out.Transactions, errs[1] = kernel.List(r, kernel.Transactions)
+		out.Goals, errs[2] = kernel.List(r, kernel.Goals)
+		out.Recurring, errs[3] = kernelread.Recurring(r)
+		out.Settled, errs[4] = kernelread.Settled(r)
+		return out, errors.Join(append(errs[:], failed)...)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := s.Left.Amount.Amount
+	if answer, err := at.Answer(); err != nil || answer.Left != want {
+		t.Errorf("the shared function: %+v, %v", answer, err)
+	}
+	vars := engineenv.Vars(engineenv.Data{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring,
+		Settled: at.Settled, Rates: at.Rates, Now: at.Today})
+	if got := vars["safe_to_spend"]; got != float64(want)/100 {
+		t.Errorf("safe_to_spend is %v", got)
+	}
+	idle, err := idlecash.FromLedger(idlecash.LedgerInputs{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring,
+		Settled: at.Settled, Rates: at.Rates, Now: at.Today, BenchmarkAPRPercent: 4})
+	if err != nil || idle.IdleMinor != want {
+		t.Errorf("idle cash: %+v, %v", idle, err)
+	}
+	plan := planningmodel.Prepare(planningmodel.Snapshot{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring,
+		Settled: at.Settled}, planningmodel.Inputs{Now: at.Today, Base: at.Rates.Base, FXRates: at.Rates.Rates}).SafeToSpend
+	if !plan.Available || plan.Value.SafeToSpend != want {
+		t.Errorf("planning: %+v", plan)
 	}
 }
 
@@ -267,12 +348,15 @@ func TestAnOverpaidCardIsNotADebt(t *testing.T) {
 // One tile that cannot be worked out leaves the page and the other tiles alone.
 func TestATileFailsAlone(t *testing.T) {
 	f, api := sample(t)
-	damaged(f, "only the tile that needs the damaged list fails")
-	f.Store.Write(t, "appkv", bills.PaidKey, "{")
-	kerneltest.Seed(t, f, kernel.Accounts, account("broke", "USD", -1))
+	damaged(f, "debts too large to add up, and a list that cannot be read")
+	huge := func(id string) domain.Account {
+		loan := account(id, "USD", math.MinInt64/2-1)
+		loan.Class, loan.Type = domain.ClassLiability, domain.TypeLoan
+		return loan
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, account("broke", "USD", -1), huge("a"), huge("b"))
 	page := home(t, api, "", dashboard.TileBills, dashboard.TileMonth, dashboard.TileWorth)
-	if len(page.Tiles.Failed) != 2 || page.Tiles.Failed[dashboard.TileBills] == nil || page.Tiles.Failed[dashboard.TileAttention] == nil ||
-		page.Tiles.Month == nil || page.Tiles.Worth == nil {
+	if len(page.Tiles.Failed) != 1 || page.Tiles.Failed[dashboard.TileWorth] == nil || page.Tiles.Bills == nil || page.Tiles.Month == nil {
 		t.Errorf("got %+v", page.Tiles)
 	}
 	if len(page.Needs) == 0 || page.Needs[0].Kind != dashboard.NeedOverdrawn {
@@ -280,6 +364,42 @@ func TestATileFailsAlone(t *testing.T) {
 	}
 	if page.Spendable.State != dashboard.Fine {
 		t.Errorf("the answer is gone: %+v", page.Spendable)
+	}
+	// Without knowing what is paid, nobody can say what is left to spend.
+	f.Store.Write(t, "appkv", bills.PaidKey, "{")
+	if _, err := api.Page(t.Context(), dashboard.View{}); err == nil {
+		t.Error("an answer although the list of paid bills cannot be read")
+	}
+}
+
+// A budget for saving that is behind is short of money and not over its limit.
+func TestABudgetForSavingIsShortAndNotOver(t *testing.T) {
+	f, api := sample(t)
+	save := func(id string, target int64) domain.Budget {
+		return domain.Budget{ID: id, Name: id, CategoryID: "home", Period: domain.PeriodMonthly, Limit: usd(target), Direction: domain.DirectionSave}
+	}
+	kerneltest.Seed(t, f, kernel.Budgets, save("behind", 200000), domain.Budget{ID: "fine", Name: "fine", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(90000)})
+	page := home(t, api, "", dashboard.TileBudgets)
+	b := page.Tiles.Budgets
+	if b.Over != 0 || b.Behind != 1 || b.Near != 0 || b.Fine != 1 {
+		t.Fatalf("%+v", b)
+	}
+	row := b.Rows[0]
+	missing, err := row.Limit.Sub(row.Spent)
+	if err != nil || row.ID != "behind" || !row.Saving || !row.Lacking.IsZero() || !row.Short.IsPositive() || row.Short != missing {
+		t.Errorf("%+v, %v missing, %v", row, missing, err)
+	}
+	if other := b.Rows[1]; other.Saving || !other.Short.IsZero() {
+		t.Errorf("a budget for spending: %+v", other)
+	}
+	if over := kinds(page.Needs, dashboard.Wrong); len(over) != 0 {
+		t.Errorf("needs: %v", over)
+	}
+
+	// With one that is overspent, that one comes first.
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "over", Name: "over", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(1)})
+	if b := home(t, api, "", dashboard.TileBudgets).Tiles.Budgets; b.Over != 1 || b.Behind != 1 || b.Rows[0].ID != "over" || !b.Rows[0].Lacking.IsPositive() {
+		t.Errorf("%+v", b)
 	}
 }
 

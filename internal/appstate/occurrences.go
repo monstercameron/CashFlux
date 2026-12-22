@@ -48,6 +48,20 @@ func (a *App) cachedPaidMap() map[string]int64 {
 	return m
 }
 
+// BillSettled returns the question whether a due date of a bill is dealt with, the same that the
+// kernel asks with kernelread.Settled.
+func (a *App) BillSettled() bills.Settled {
+	raw, _ := a.GetKV(occurrencesPaidKVKey)
+	marked, err := bills.Paid(raw)
+	if err != nil {
+		return func(string, time.Time) (bool, error) { return false, err }
+	}
+	return bills.SettledBy(marked, a.TxnLinks(), func(key string) (bool, error) {
+		_, booked := a.GetKV(key)
+		return booked, nil
+	})
+}
+
 // OccurrencePaid reports whether billID/due has been marked paid. It is safe
 // to call from render functions; the underlying KV read is O(1) per call.
 func (a *App) OccurrencePaid(billID string, due time.Time) bool {

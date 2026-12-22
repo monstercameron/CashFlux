@@ -95,7 +95,8 @@ type AccountRow struct {
 	Balance  money.Money
 }
 
-// Bills are the payments that Spendable counts and that nobody has dealt with yet, soonest first.
+// Bills are the payments still to come that Spendable takes off, soonest first. Late ones are in
+// Page.Late and Needs.
 type Bills struct {
 	Rows []Bill
 	// Total is how many there are, shown or not, and Due what they come to.
@@ -140,9 +141,10 @@ type Slice struct {
 // Budgets are the budgets today, each measured over its own period, worst first.
 type Budgets struct {
 	Rows []BudgetRow
-	// Total is how many budgets there are, shown or not. Over, Near and Fine count those that could
-	// be worked out.
-	Total, Over, Near, Fine int
+	// Total is how many budgets there are, shown or not. Over, Behind, Near and Fine count those that
+	// could be worked out. Over are those whose limit is spent and more, and they are listed first.
+	// Behind are those for saving that are short of what they are to get.
+	Total, Over, Behind, Near, Fine int
 	// Unavailable names the budgets that cannot be worked out, and Missing the currencies without
 	// an exchange rate that keep them from it.
 	Unavailable, Missing []string
@@ -156,6 +158,9 @@ type BudgetRow struct {
 	Percent      int
 	// Lacking is how far the spending is above the limit, zero below it.
 	Lacking money.Money
+	// Saving is a budget to put money into, and Short how much it still has to get, zero for others.
+	Saving bool
+	Short  money.Money
 	// Pace is where Percent would be by today if the spending were even.
 	Pace int
 }

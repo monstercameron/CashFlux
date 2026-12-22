@@ -114,12 +114,12 @@ func (s *insightsQASource) LiquidBalanceMinor() int64 {
 		s.fail(err)
 		return 0
 	}
-	liq, err := ledger.LiquidBalance(accounts, txns, s.rates)
+	cash, err := safespend.Household{Accounts: accounts, Transactions: txns, Rates: s.rates, Today: s.now}.CashTotal()
 	if err != nil {
 		s.fail(err)
 		return 0
 	}
-	return liq.Amount
+	return cash
 }
 
 func (s *insightsQASource) NetWorthMinor() (int64, int64) {
@@ -170,32 +170,15 @@ func (s *insightsQASource) SafeToSpendMinor() int64 {
 		s.fail(err)
 		return 0
 	}
-	liq, err := ledger.LiquidBalance(accounts, txns, s.rates)
+	answer, err := safespend.Household{
+		Accounts: accounts, Transactions: txns, Recurring: recurring, Goals: goals,
+		Settled: s.app.BillSettled(), Rates: s.rates, Today: s.now,
+	}.Answer()
 	if err != nil {
 		s.fail(err)
 		return 0
 	}
-	_, monthEnd := dateutil.MonthRange(s.now)
-	billsDue, err := safespend.BillsDueBeforeChecked(accounts, recurring, s.now, monthEnd, s.rates)
-	if err != nil {
-		s.fail(err)
-		return 0
-	}
-	goalNeeds, err := safespend.GoalContributionsProratedChecked(goals, s.now, s.rates)
-	if err != nil {
-		s.fail(err)
-		return 0
-	}
-	partial, err := money.Sub(liq.Amount, max64(billsDue, 0))
-	if err != nil {
-		s.fail(err)
-		return 0
-	}
-	if _, err = money.Sub(partial, max64(goalNeeds, 0)); err != nil {
-		s.fail(err)
-		return 0
-	}
-	return safespend.Compute(liq.Amount, billsDue, goalNeeds, 0, s.base).SafeToSpend
+	return answer.Left
 }
 
 func (s *insightsQASource) SpendingOnCategoryMinor(category string) int64 {
@@ -731,11 +714,4 @@ func budgetDisplayName(st budgeting.Status, catName map[string]string) string {
 		return name
 	}
 	return "a budget"
-}
-
-func max64(v, floor int64) int64 {
-	if v < floor {
-		return floor
-	}
-	return v
 }

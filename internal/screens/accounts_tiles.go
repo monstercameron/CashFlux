@@ -630,9 +630,10 @@ func acctIdleCashLine(app *appstate.App, rates currency.Rates, onAllocate ui.Han
 		res idlecash.Result
 		err error
 	} {
+		records := app.EngineRecords()
 		res, err := idlecash.FromLedger(idlecash.LedgerInputs{
-			Accounts: app.Accounts(), Balances: accountSnapshot(app).Balances,
-			Recurring: app.Recurring(), Goals: app.Goals(),
+			Accounts: records.Accounts, Balances: accountSnapshot(app).Balances, Transactions: records.Transactions,
+			Settled: records.Settled, Recurring: records.Recurring, Goals: records.Goals,
 			Rates: rates, Now: now, BenchmarkAPRPercent: benchmark,
 		})
 		return struct {

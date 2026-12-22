@@ -74,6 +74,8 @@ type Page struct {
 	CanEdit   bool
 	Members   []Member
 	Spendable Spendable
+	// Late is every payment that is late, whatever Needs lists.
+	Late Late
 	// Needs is everything that deserves a look, worst first.
 	Needs []Need
 	Setup Setup
@@ -95,21 +97,32 @@ const (
 	Spent SpendState = "spent"
 	// GoalsShort means that the bills are covered and the goals are not.
 	GoalsShort SpendState = "goalsShort"
-	// Short means that the bills come to more than there is.
+	// Short means that the bills, late ones included, come to more than there is.
 	Short SpendState = "short"
 )
 
-// Spendable is what can be spent this month: Left is Cash without Bills and Goals. It adds up what
-// the variable safe_to_spend adds up.
+// Late are the payments whose day has passed and that nobody has dealt with. An item that is behind
+// counts once. Total has also those charged to a card, which Spendable.Late leaves out.
+type Late struct {
+	Total kernel.Total
+	Count int
+}
+
+// Spendable is what can be spent this month: Left is Cash without Late, Bills and Goals. It is the
+// same figure as the variable safe_to_spend.
 type Spendable struct {
 	State SpendState
 	// Until is the last day whose bills count, the last of the month.
 	Until time.Time
 	// Cash is what the cash and savings accounts hold at the end of today.
 	Cash kernel.Total
-	// Bills are the BillCount payments due from today until then, a repeating one once. For one
-	// member they are the bills of the accounts they own or share, and the repeating payments that
-	// name no account. A shared bill counts in full, not divided between the members.
+	// Late are the LateCount payments whose day has passed, an item that is behind once. Bills are the
+	// BillCount payments due from today until then. In both, what somebody has dealt with does not
+	// count, nor what is charged to a card: it takes cash when the card is paid. For one member they
+	// are the bills of the accounts they own or share, and the repeating payments that name no
+	// account. A shared bill counts in full, not divided between the members.
+	Late      kernel.Total
+	LateCount int
 	Bills     kernel.Total
 	BillCount int
 	// Goals is what goals with a target day ask for this month. A shared goal counts in full.

@@ -64,10 +64,14 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	if money.State == dashboard.Fine {
 		amount = money.Left.Amount
 	}
+	owed := money.Bills.Amount
+	if all, err := owed.Add(money.Late.Amount); err == nil {
+		owed = all
+	}
 	out := []design.Sentence{design.Say(key,
 		design.Figure("amount", design.AmountText(amount), verdict.tone),
 		design.Word("day", lastDay(ctx, money.Until, s.Today)), design.Word("member", name),
-		design.Word("bills", design.AmountText(money.Bills.Amount)), design.Word("cash", design.AmountText(money.Cash.Amount)))}
+		design.Word("bills", design.AmountText(owed)), design.Word("cash", design.AmountText(money.Cash.Amount)))}
 	switch len(money.Old) {
 	case 0:
 	case 1:

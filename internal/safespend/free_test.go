@@ -17,8 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// The page and the formula "safe_to_spend" add up the same bills and goals.
-func TestTheSameBillsAndGoalsAsTheFormula(t *testing.T) {
+func TestUntilAndSetAsides(t *testing.T) {
 	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
 	for today, want := range map[time.Time]time.Time{
 		day(3, 18).Add(22 * time.Hour): day(3, 31), day(3, 31): day(3, 31), day(2, 1): day(2, 28), day(12, 31): day(12, 31),
@@ -27,24 +26,13 @@ func TestTheSameBillsAndGoalsAsTheFormula(t *testing.T) {
 			t.Errorf("%s: %s", today, got)
 		}
 	}
-	repeating := func(id, code string, due time.Time) domain.Recurring {
-		return domain.Recurring{ID: id, Label: id, Amount: money.New(-1000, code), Cadence: domain.CadenceWeekly, NextDue: due}
-	}
-	recurring := []domain.Recurring{repeating("weekly", "USD", day(3, 20)), repeating("euro", "EUR", day(3, 31)), repeating("april", "USD", day(4, 1))}
-	var due int64
-	for _, bill := range Bills(nil, recurring, day(3, 18), day(4, 1)) {
-		due += map[string]int64{"USD": 1, "EUR": 2}[bill.Amount.Currency] * bill.Amount.Amount
-	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
-	if total, err := BillsDueBeforeChecked(nil, recurring, day(3, 18), day(4, 1), rates); err != nil || total != due || due != 3000 {
-		t.Errorf("bills: %d and %d, %v", due, total, err)
-	}
 	goals := []domain.Goal{
 		{ID: "plain", TargetAmount: money.New(12000, "USD"), CurrentAmount: money.New(0, "USD"), TargetDate: day(9, 18)},
 		{ID: "euro", TargetAmount: money.New(12000, "EUR"), CurrentAmount: money.New(0, "EUR"), TargetDate: day(9, 18)},
 		{ID: "archived", Archived: true, TargetAmount: money.New(12000, "USD"), CurrentAmount: money.New(0, "USD"), TargetDate: day(9, 18)},
 		{ID: "no day", TargetAmount: money.New(12000, "USD"), CurrentAmount: money.New(0, "USD")},
 	}
+	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
 	amounts, err := SetAsides(goals, day(3, 18))
 	if err != nil || !reflect.DeepEqual(amounts, []money.Money{money.New(2000, "USD"), money.New(2000, "EUR")}) {
 		t.Errorf("goals: %v, %v", amounts, err)

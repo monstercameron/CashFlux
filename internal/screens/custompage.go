@@ -607,14 +607,10 @@ func cpDataCtx(ctx pageCtx) widgetengine.DataCtx {
 		// store revision alone identifies the data.
 		MonthVars: func(s, e time.Time) map[string]float64 {
 			return memoMonthVars(revKey(app)+"|custompage", s, e, func() map[string]float64 {
-				return engineenv.Vars(engineenv.Data{
-					Ledger:   budgetLedgerForTransactions(ctx.App, app.Transactions()),
-					Accounts: app.Accounts(), Transactions: app.Transactions(),
-					Members: app.Members(), Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(),
-					Recurring: app.Recurring(), Categories: app.Categories(), Rates: ctx.Rates,
-					Now: now, PeriodStart: s, PeriodEnd: e,
-					CustomDefs: app.CustomFieldDefs(), Molecules: app.Molecules(),
-				})
+				data := app.EngineRecords()
+				data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(ctx.App, data.Transactions), ctx.Rates, now
+				data.PeriodStart, data.PeriodEnd = s, e
+				return engineenv.Vars(data)
 			})
 		},
 	}

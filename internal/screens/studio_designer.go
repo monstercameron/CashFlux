@@ -42,15 +42,11 @@ func studioPreviewCtx(app *appstate.App) widgetrender.RenderCtx {
 		base = "USD"
 	}
 	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-	accounts := app.Accounts()
-	txns := app.Transactions()
-	vars := engineenv.Vars(engineenv.Data{
-		Ledger:   budgetLedgerForTransactions(app, txns),
-		Accounts: accounts, Transactions: txns, Members: app.Members(),
-		Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(), Recurring: app.Recurring(),
-		Rates: rates, Now: now, PeriodStart: start, PeriodEnd: end,
-		CustomDefs: app.CustomFieldDefs(), Molecules: app.Molecules(),
-	})
+	data := app.EngineRecords()
+	accounts, txns := data.Accounts, data.Transactions
+	data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(app, txns), rates, now
+	data.PeriodStart, data.PeriodEnd = start, end
+	vars := engineenv.Vars(data)
 	return widgetrender.RenderCtx{
 		App: app, Accounts: accounts, Txns: txns,
 		ScopedAccounts: accounts, ScopedTxns: txns,

@@ -91,10 +91,13 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 	less := func(total kernel.Total) string {
 		return i18n.T(ctx, "web.dashboard.sum.minus", i18n.Str("amount", design.AmountText(total.Amount)))
 	}
-	return []design.Row{
-		{ID: "cash", Title: i18n.T(ctx, "web.dashboard.sum.cash"), Reading: design.AmountText(money.Cash.Amount)},
+	rows := []design.Row{{ID: "cash", Title: i18n.T(ctx, "web.dashboard.sum.cash"), Reading: design.AmountText(money.Cash.Amount)}}
+	if money.LateCount > 0 {
+		rows = append(rows, design.Row{ID: "late", Title: plural(ctx, "web.dashboard.sum.late", money.LateCount), Reading: less(money.Late)})
+	}
+	return append(rows, []design.Row{
 		{ID: "bills", Title: plural(ctx, "web.dashboard.sum.bills", money.BillCount), Reading: less(money.Bills)},
 		{ID: "goals", Title: i18n.T(ctx, "web.dashboard.sum.goals"), Reading: less(money.Goals)},
 		{ID: "left", Title: i18n.T(ctx, "web.dashboard.sum.left"), Reading: design.AmountText(money.Left.Amount)},
-	}
+	}...)
 }

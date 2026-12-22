@@ -28,7 +28,7 @@ func preparePlanning(app *appstate.App, now time.Time, trimText, compareID, amou
 	accounts, accountsErr := app.AccountsChecked()
 	txns, txnsErr := app.TransactionsChecked()
 	goals, goalsErr := app.GoalsChecked()
-	recurring := app.Recurring()
+	records := app.EngineRecords()
 	var recurringErr error
 	plans, plansErr := app.Store().ListPlans()
 	var comparePlan *domain.Plan
@@ -94,7 +94,8 @@ func preparePlanning(app *appstate.App, now time.Time, trimText, compareID, amou
 	}
 	return planningmodel.Prepare(planningmodel.Snapshot{
 		Accounts: accounts, AccountsErr: accountsErr, Transactions: txns, TransactionsErr: txnsErr,
-		Recurring: recurring, RecurringErr: recurringErr, Goals: goals, GoalsErr: goalsErr,
+		Recurring: records.Recurring, RecurringErr: recurringErr, Goals: goals, GoalsErr: goalsErr,
+		Settled: records.Settled,
 	}, planningmodel.Inputs{
 		Now: now, Base: base, FXRates: settings.FXRates, SettingsErr: settingsErr,
 		TrimMinor: trim, TrimErr: trimErr, ComparePlan: comparePlan, ComparePlanErr: comparePlanErr,

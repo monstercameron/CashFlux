@@ -1980,14 +1980,10 @@ func (a *App) engineVars() map[string]float64 {
 	if base == "" {
 		base = "USD"
 	}
-	return engineenv.Vars(engineenv.Data{
-		Ledger:   budgeting.NewNettedLedger(a.Transactions(), a.TxnLinks()),
-		Accounts: a.Accounts(), Transactions: a.Transactions(), Members: a.Members(),
-		Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(),
-		Recurring: a.Recurring(), Categories: a.Categories(),
-		CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
-		Rates: currency.Rates{Base: base, Rates: a.Settings().FXRates}, Now: a.clock(),
-	})
+	data := a.EngineRecords()
+	data.Ledger = budgeting.NewNettedLedger(data.Transactions, a.TxnLinks())
+	data.Rates, data.Now = currency.Rates{Base: base, Rates: a.Settings().FXRates}, a.clock()
+	return engineenv.Vars(data)
 }
 
 // WorkflowVariableNames lists the sorted discovery union across all triggers.

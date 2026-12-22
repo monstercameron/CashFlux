@@ -109,12 +109,16 @@ func sayBudgets(b dashboard.Budgets) *design.Sentence {
 		says := design.Say("web.dashboard.budgets.only", name, amount)
 		if b.Near > 0 {
 			says = design.SayCount("web.dashboard.budgets.oneNear", b.Near, name, amount)
-		} else if b.Fine > 0 {
+		} else if b.Fine > 0 && b.Behind == 0 {
 			says = design.SayCount("web.dashboard.budgets.one", b.Fine, name, amount)
 		}
 		return &says
 	case b.Over > 0:
 		return counted("web.dashboard.budgets.over", b.Over, design.Bad)
+	case b.Behind > 0 && len(b.Rows) > 0:
+		says := design.SayCount("web.dashboard.budgets.behind", b.Behind, design.Word("number", strconv.Itoa(b.Behind)),
+			design.Word("budget", b.Rows[0].Name), design.Figure("amount", design.AmountText(b.Rows[0].Short), design.Watch))
+		return &says
 	case b.Near > 0:
 		return counted("web.dashboard.budgets.near", b.Near, design.Watch)
 	case b.Fine > 0:

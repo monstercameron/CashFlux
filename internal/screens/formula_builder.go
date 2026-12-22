@@ -124,21 +124,16 @@ func liveEngineVarsRaw(app *appstate.App, in liveEngineVarInputs) map[string]flo
 		base = "USD"
 	}
 	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-	return engineenv.Vars(engineenv.Data{
-		Ledger:   budgetLedgerForApp(app),
-		Accounts: app.Accounts(), Transactions: app.Transactions(), Members: app.Members(),
-		Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(), Recurring: app.Recurring(),
-		Categories: app.Categories(), WeekStart: in.WeekStart,
-		Rates: rates, Now: now, PeriodStart: start, PeriodEnd: end,
-		CustomDefs: app.CustomFieldDefs(), Molecules: app.Molecules(), Pools: in.Pools,
-		Groups: liveGroupDefs(app),
-		Alloc:  in.Alloc, Plans: app.Plans(), Planning: in.Planning,
-		BillsSmart: liveBillsSmartDataAt(app, in.BillsConfig, in.PayCycleAnchor, now), Smart: in.Smart,
-		Events: liveEventDefs(app),
-		// AC15: the user-entered idle-cash benchmark rate (a Settings preference, not
-		// a live feed). Zero disables idle_cash_forgone_annual — nothing to compare to.
-		IdleBenchmarkAPRPercent: in.IdleBenchmark,
-	})
+	data := app.EngineRecords()
+	data.Ledger, data.Rates, data.Now = budgetLedgerForApp(app), rates, now
+	data.PeriodStart, data.PeriodEnd, data.WeekStart = start, end, in.WeekStart
+	data.Pools, data.Groups, data.Events, data.Plans = in.Pools, liveGroupDefs(app), liveEventDefs(app), app.Plans()
+	data.Alloc, data.Planning, data.Smart = in.Alloc, in.Planning, in.Smart
+	data.BillsSmart = liveBillsSmartDataAt(app, in.BillsConfig, in.PayCycleAnchor, now)
+	// AC15: the user-entered idle-cash benchmark rate (a Settings preference, not
+	// a live feed). Zero disables idle_cash_forgone_annual — nothing to compare to.
+	data.IdleBenchmarkAPRPercent = in.IdleBenchmark
+	return engineenv.Vars(data)
 }
 
 // liveEventDefs converts the persisted events + their transaction membership into

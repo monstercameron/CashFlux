@@ -48,12 +48,11 @@ func TestGoalContributionsProratedCheckedRejectsUnknownFXAndOverflow(t *testing.
 	})
 }
 
-func TestBillsDueBeforeCheckedRejectsUnknownFXAndOverflow(t *testing.T) {
+func TestHouseholdRejectsUnknownFXAndOverflow(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	cutoff := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	t.Run("unknown FX", func(t *testing.T) {
 		rows := []domain.Recurring{{ID: "eur", Label: "Euro bill", Amount: money.New(-10000, "EUR"), Cadence: domain.CadenceMonthly, NextDue: now.AddDate(0, 0, 2)}}
-		if _, err := BillsDueBeforeChecked(nil, rows, now, cutoff, currency.Rates{Base: "USD"}); err == nil {
+		if _, err := (Household{Recurring: rows, Today: now, Rates: currency.Rates{Base: "USD"}}).Answer(); err == nil {
 			t.Fatal("unknown EUR rate should make due-bill total unavailable")
 		}
 	})
@@ -62,8 +61,24 @@ func TestBillsDueBeforeCheckedRejectsUnknownFXAndOverflow(t *testing.T) {
 			{ID: "one", Class: domain.ClassLiability, Currency: "USD", DueDayOfMonth: 15, MinPayment: money.New(math.MaxInt64, "USD")},
 			{ID: "two", Class: domain.ClassLiability, Currency: "USD", DueDayOfMonth: 16, MinPayment: money.New(1, "USD")},
 		}
-		if _, err := BillsDueBeforeChecked(accounts, nil, now, cutoff, currency.Rates{Base: "USD"}); err == nil {
+		if _, err := (Household{Accounts: accounts, Today: now, Rates: currency.Rates{Base: "USD"}}).Answer(); err == nil {
 			t.Fatal("overflowing bill total should fail")
+		}
+	})
+	t.Run("no opposite", func(t *testing.T) {
+		for _, h := range []Household{
+			{Accounts: []domain.Account{{ID: "a", MinPayment: money.New(math.MinInt64, "USD")}}},
+			{Recurring: []domain.Recurring{{ID: "r", Amount: money.New(math.MinInt64, "USD")}}},
+		} {
+			if _, _, err := h.BillTotals(); err == nil {
+				t.Errorf("%+v was not refused", h)
+			}
+		}
+	})
+	t.Run("a cash account without a balance", func(t *testing.T) {
+		h := Household{Accounts: []domain.Account{{ID: "checking", Type: domain.TypeChecking}}, Today: now, Balances: map[string]money.Money{}, Rates: currency.Rates{Base: "USD"}}
+		if _, err := h.Answer(); err == nil {
+			t.Error("the missing balance was counted as zero")
 		}
 	})
 }

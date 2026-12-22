@@ -122,6 +122,7 @@ var pageMessages = map[string]string{
 
 var pagePlurals = map[string]i18n.PluralForms{
 	"web.dashboard.answer.old":    {One: "{count} balance has not been confirmed for a while, so this may be off.", Other: "{count} balances have not been confirmed for a while, so this may be off."},
+	"web.dashboard.sum.late":      {One: "{count} late bill", Other: "{count} late bills"},
 	"web.dashboard.sum.bills":     {One: "{count} bill still to come", Other: "{count} bills still to come"},
 	"web.dashboard.look.more":     {One: "{count} more thing to look at", Other: "{count} more things to look at"},
 	"web.dashboard.look.only":     {One: "{count} thing to look at", Other: "{count} things to look at"},

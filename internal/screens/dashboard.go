@@ -180,17 +180,13 @@ func withStudioData(ctx widgetrender.RenderCtx, accounts scope.ReportScope) widg
 	ctx.ScopedAccounts, ctx.ScopedTxns = scope.ApplyScopeToAccounts(ctx.Accounts, ids), scope.ApplyScopeToTxns(ctx.Txns, ids)
 	view := fmt.Sprintf("%#v", accounts)
 	vars := memoEngineVars(fmt.Sprintf("%s|%v|%v|%s", revKey(app), ctx.Start, ctx.End, view), func() map[string]float64 {
-		return engineenv.Vars(engineenv.Data{
-			Ledger:   budgetLedgerForTransactions(app, ctx.ScopedTxns),
-			Accounts: ctx.ScopedAccounts, Transactions: ctx.ScopedTxns,
-			Members: app.Members(), Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(),
-			Recurring: app.Recurring(), Rates: ctx.Rates, Now: now,
-			PeriodStart: ctx.Start, PeriodEnd: ctx.End,
-			CustomDefs: app.CustomFieldDefs(),
-			Molecules:  app.Molecules(),
-			// AC15: the interest rate people compare idle cash with, from their preferences.
-			IdleBenchmarkAPRPercent: uistate.LoadPrefs().IdleCashBenchmarkAPR,
-		})
+		data := app.EngineRecords()
+		data.Accounts, data.Transactions = ctx.ScopedAccounts, ctx.ScopedTxns
+		data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(app, ctx.ScopedTxns), ctx.Rates, now
+		data.PeriodStart, data.PeriodEnd = ctx.Start, ctx.End
+		// AC15: the interest rate people compare idle cash with, from their preferences.
+		data.IdleBenchmarkAPRPercent = uistate.LoadPrefs().IdleCashBenchmarkAPR
+		return engineenv.Vars(data)
 	})
 	ctx.Vars = withPageFigures(vars, ctx.Page)
 	ctx.Frames = prepareDashboardFrames(ctx, view, now)
@@ -241,14 +237,11 @@ func frameDataCtxAt(ctx widgetrender.RenderCtx, now time.Time) widgetengine.Data
 		MonthVars: func(s, e time.Time) map[string]float64 {
 			key := revKey(ctx.App) + "|" + acctSig(ctx.ScopedAccounts)
 			return memoMonthVars(key, s, e, func() map[string]float64 {
-				return engineenv.Vars(engineenv.Data{
-					Ledger:   scopedLedger,
-					Accounts: ctx.ScopedAccounts, Transactions: ctx.ScopedTxns,
-					Members: ctx.App.Members(), Budgets: ctx.App.Budgets(), Goals: ctx.App.Goals(), Tasks: ctx.App.Tasks(),
-					Recurring: ctx.App.Recurring(), Categories: ctx.App.Categories(), Rates: ctx.Rates,
-					Now: now, PeriodStart: s, PeriodEnd: e,
-					CustomDefs: ctx.App.CustomFieldDefs(), Molecules: ctx.App.Molecules(),
-				})
+				data := ctx.App.EngineRecords()
+				data.Accounts, data.Transactions = ctx.ScopedAccounts, ctx.ScopedTxns
+				data.Ledger, data.Rates, data.Now = scopedLedger, ctx.Rates, now
+				data.PeriodStart, data.PeriodEnd = s, e
+				return engineenv.Vars(data)
 			})
 		},
 	}

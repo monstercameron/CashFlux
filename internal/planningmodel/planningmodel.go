@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/afford"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -40,6 +41,8 @@ type Snapshot struct {
 	RecurringErr    error
 	Goals           []domain.Goal
 	GoalsErr        error
+	// Settled knows which bills are dealt with. Without it none is.
+	Settled bills.Settled
 }
 
 // Inputs are the settings and user-entered values used for one preparation.
@@ -115,8 +118,8 @@ func Prepare(snapshot Snapshot, in Inputs) Prepared {
 		NetWorth:           unavailable[ledger.NetWorthResult]("ledger.NetWorthExplained", "net-worth inputs are unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr)),
 		TrailingMonthlyNet: unavailable[int64]("reports.TrailingMonthlyNetChecked", "transaction history is unavailable", errors.Join(configErr, snapshot.TransactionsErr, validNow(in.Now))),
 		CurrentMonthNet:    unavailable[int64]("ledger.PeriodTotals", "current-month cash flow is unavailable", errors.Join(configErr, snapshot.TransactionsErr, validNow(in.Now))),
-		LiquidBalance:      unavailable[money.Money]("ledger.LiquidBalance", "liquid balance is unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr)),
-		BillsDue:           unavailable[int64]("safespend.BillsDueBeforeChecked", "bill totals are unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.RecurringErr, validNow(in.Now))),
+		LiquidBalance:      unavailable[money.Money]("safespend.Household.CashTotal", "liquid balance is unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr, validNow(in.Now))),
+		BillsDue:           unavailable[int64]("safespend.Household.BillTotals", "bill totals are unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr, snapshot.RecurringErr, validNow(in.Now))),
 		GoalContributions:  unavailable[int64]("safespend.GoalContributionsProratedChecked", "goal contributions are unavailable", errors.Join(configErr, snapshot.GoalsErr, validNow(in.Now))),
 		Runway:             unavailable[cashflow.Projection]("runway.ProjectChecked", "runway is unavailable", errors.Join(configErr, snapshot.RecurringErr, in.RunwayBufferErr, validNow(in.Now))),
 		CoverSuggestion:    unavailable[runway.CoverSuggestion]("runway.SuggestCoverChecked", "cover suggestion is unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr)),
@@ -241,17 +244,24 @@ func (p *Prepared) forecasts(in Inputs) {
 }
 
 func (p *Prepared) safeSpend(snapshot Snapshot, in Inputs, rates currency.Rates, base string) {
+	household := safespend.Household{
+		Accounts: snapshot.Accounts, Transactions: snapshot.Transactions, Recurring: snapshot.Recurring,
+		Settled: snapshot.Settled, Rates: rates, Today: in.Now,
+	}
 	if p.LiquidBalance.Err == nil {
-		value, err := ledger.LiquidBalance(snapshot.Accounts, snapshot.Transactions, rates)
+		value, err := household.CashTotal()
 		if err != nil {
 			p.LiquidBalance = unavailableFact(p.LiquidBalance, "liquid balance could not be calculated", err)
 		} else {
-			p.LiquidBalance = available(p.LiquidBalance.Source, value)
+			p.LiquidBalance = available(p.LiquidBalance.Source, money.New(value, base))
 		}
 	}
-	_, monthEnd := dateutil.MonthRange(in.Now)
 	if p.BillsDue.Err == nil {
-		value, err := safespend.BillsDueBeforeChecked(snapshot.Accounts, snapshot.Recurring, in.Now, monthEnd, rates)
+		late, open, err := household.BillTotals()
+		value := int64(0)
+		if err == nil {
+			value, err = money.Add(late, open)
+		}
 		if err != nil {
 			p.BillsDue = unavailableFact(p.BillsDue, "bill totals could not be calculated", err)
 		} else {

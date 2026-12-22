@@ -15,33 +15,6 @@ func identity(amount int64, _ string) int64 { return amount }
 
 var testRates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
 
-func TestBillsDueBefore(t *testing.T) {
-	now := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
-	cutoff := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-
-	accounts := []domain.Account{
-		{ID: "a1", Name: "Card", Class: domain.ClassLiability, Currency: "USD",
-			DueDayOfMonth: 15, MinPayment: money.New(5000, "USD")},
-		{ID: "a2", Name: "Late", Class: domain.ClassLiability, Currency: "USD",
-			DueDayOfMonth: 5, MinPayment: money.New(3000, "USD")}, // due Feb 5 — after cutoff
-	}
-
-	got := BillsDueBefore(accounts, nil, now, cutoff, identity)
-	// Only a1 (due Jan 15) should be included; a2 is due Feb 5.
-	if got != 5000 {
-		t.Errorf("BillsDueBefore = %d, want 5000", got)
-	}
-}
-
-func TestBillsDueBefore_NoBills(t *testing.T) {
-	now := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
-	cutoff := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	got := BillsDueBefore(nil, nil, now, cutoff, identity)
-	if got != 0 {
-		t.Errorf("BillsDueBefore empty = %d, want 0", got)
-	}
-}
-
 func TestGoalContributionsProrated(t *testing.T) {
 	target := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

@@ -63,6 +63,9 @@ type Data struct {
 	Goals        []domain.Goal
 	Tasks        []domain.Task
 	Recurring    []domain.Recurring
+	// Settled knows which bills are dealt with, so that bills_due and safe_to_spend leave them out.
+	// Without it none is.
+	Settled bills.Settled
 	// Categories are the household's category tree — needed by variables that
 	// evaluate budgets with sub-category rollup (the health_* factor atoms).
 	Categories  []domain.Category
@@ -178,7 +181,7 @@ var atomNames = []string{
 	"expense",                  // Σ |negative non-transfer transactions| in the period (positive)
 	"income_count",             // count of income (positive non-transfer) transactions in the period
 	"expense_count",            // count of expense (negative non-transfer) transactions in the period
-	"bills_due",                // Σ bills due before this calendar month-end
+	"bills_due",                // Σ bills to pay from cash until this month's end, late ones included
 	"goal_needs",               // Σ prorated monthly goal contributions
 	"essential_monthly",        // derived ESSENTIAL month: fixed recurring commitments + trailing essential (non-flex) spend (GL3)
 	"earmarked_total",          // Σ virtual goal earmarks across all goals (reserved-in-place, uncommitted)
@@ -496,21 +499,23 @@ func computeAtoms(d Data) map[string]float64 {
 	// this-calendar-month commitment, independent of the dashboard's period.
 	// Computed once (from the shared balance map) and threaded into
 	// addBillsSmartVars/addReportsVars below.
-	liquid, liquidErr := ledger.LiquidFromBalances(d.Accounts, bals, d.Rates)
+	household := safespend.Household{
+		Accounts: d.Accounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled,
+		Rates: checkedRates, Today: d.Now, Balances: bals,
+	}
+	cash, liquidErr := household.CashTotal()
+	liquid := money.New(cash, base)
 	if balancesErr != nil {
 		liquidErr = errors.Join(liquidErr, balancesErr)
 	}
-	_, monthEnd := dateutil.MonthRange(d.Now)
 	toBase := safespend.ToBaseFunc(d.Rates)
-	billCommitmentErr := scheduledBillMagnitudeError(d.Accounts, d.Recurring)
-	var billsDue int64
+	// A late bill is due too: it takes the same cash.
+	lateBills, billsDue, billCommitmentErr := household.BillTotals()
+	if billCommitmentErr == nil {
+		billsDue, billCommitmentErr = money.Add(billsDue, lateBills)
+	}
 	if billCommitmentErr != nil {
 		d.BillsSmart.Unavailable = true
-	} else {
-		billsDue, billCommitmentErr = safespend.BillsDueBeforeChecked(d.Accounts, d.Recurring, d.Now, monthEnd, checkedRates)
-		if billCommitmentErr != nil {
-			d.BillsSmart.Unavailable = true
-		}
 	}
 	goalNeeds, goalNeedsErr := safespend.GoalContributionsProratedChecked(d.Goals, d.Now, checkedRates)
 	// LF-6: how long the liquid balance lasts at the current burn.
@@ -1854,7 +1859,7 @@ var atomSources = map[string]string{
 	"cash_runway_days":         "How many days liquid cash lasts at the trailing 3-month burn (0 = not applicable: no burn, or already overdrawn)",
 	"income_count":             "count of income transactions in the period",
 	"expense_count":            "count of expense transactions in the period",
-	"bills_due":                "Σ bills due before this calendar month-end",
+	"bills_due":                "Σ bills that still have to be paid from cash until the end of this month, late ones included",
 	"goal_needs":               "Σ prorated monthly goal contributions",
 	"earmarked_total":          "Σ virtual goal earmarks (reserved-in-place, uncommitted)",
 	"accounts":                 "count of non-archived accounts",

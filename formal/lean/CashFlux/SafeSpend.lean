@@ -29,6 +29,11 @@ def lacking (cash bills goals : Int) : Int :=
 theorem left_keeps_the_rest (cash bills goals : Int) :
     cash - left cash bills goals = bills + goals := by unfold left; omega
 
+/-- **The lines of the explanation add up to the cash.** Late bills are bills with a line of their
+own. Go: safespend.Parts. -/
+theorem lines_add_up (cash late bills goals : Int) :
+    left cash (late + bills) goals + late + bills + goals = cash := by unfold left; omega
+
 /-- **The app never says that there is money to spend while bills or goals are uncovered.** -/
 theorem free_covers_everything (cash bills goals : Int) (h : verdict cash bills goals = .free) :
     bills + goals < cash := by

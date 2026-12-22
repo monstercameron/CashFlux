@@ -169,14 +169,18 @@ Spent, Limitmoney.Money
 Percentint
 // Lacking is how far the spending is above the limit, zero below it.
 Lackingmoney.Money
+// Saving is a budget to put money into, and Short how much it still has to get, zero for others.
+Savingbool
+Shortmoney.Money
 // Pace is where Percent would be by today if the spending were even.
 Paceint
 }
 type Budgets struct {
 Rows[]BudgetRow
-// Total is how many budgets there are, shown or not. Over, Near and Fine count those that could
-// be worked out.
-Total, Over, Near, Fineint
+// Total is how many budgets there are, shown or not. Over, Behind, Near and Fine count those that
+// could be worked out. Over are those whose limit is spent and more, and they are listed first.
+// Behind are those for saving that are short of what they are to get.
+Total, Over, Behind, Near, Fineint
 // Unavailable names the budgets that cannot be worked out, and Missing the currencies without
 // an exchange rate that keep them from it.
 Unavailable, Missing[]string
@@ -256,6 +260,10 @@ Rows[]GoalRow
 Total, OnTrackint
 }
 type Importance int
+type Late struct {
+Totalkernel.Total
+Countint
+}
 type Member struct{ ID, Name string }
 type Month struct {
 Flow
@@ -432,6 +440,8 @@ Emptybool
 CanEditbool
 Members[]Member
 SpendableSpendable
+// Late is every payment that is late, whatever Needs lists.
+LateLate
 // Needs is everything that deserves a look, worst first.
 Needs[]Need
 SetupSetup
@@ -480,9 +490,13 @@ StateSpendState
 Untiltime.Time
 // Cash is what the cash and savings accounts hold at the end of today.
 Cashkernel.Total
-// Bills are the BillCount payments due from today until then, a repeating one once. For one
-// member they are the bills of the accounts they own or share, and the repeating payments that
-// name no account. A shared bill counts in full, not divided between the members.
+// Late are the LateCount payments whose day has passed, an item that is behind once. Bills are the
+// BillCount payments due from today until then. In both, what somebody has dealt with does not
+// count, nor what is charged to a card: it takes cash when the card is paid. For one member they
+// are the bills of the accounts they own or share, and the repeating payments that name no
+// account. A shared bill counts in full, not divided between the members.
+Latekernel.Total
+LateCountint
 Billskernel.Total
 BillCountint
 // Goals is what goals with a target day ask for this month. A shared goal counts in full.

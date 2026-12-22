@@ -552,7 +552,7 @@ func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutoma
 	c.vars = engineenv.Vars(engineenv.Data{
 		Ledger: budgeting.NewNettedLedger(all, a.TxnLinks()), Accounts: accounts,
 		Transactions: all, Members: a.Members(), Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(),
-		Recurring: a.Recurring(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
+		Recurring: a.Recurring(), Settled: a.BillSettled(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
 		Rates: currency.Rates{Base: base, Rates: a.Settings().FXRates}, Now: a.clock(),
 	})
 	for _, account := range accounts {

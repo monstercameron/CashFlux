@@ -524,15 +524,11 @@ func buildCoverContext(app *appstate.App, weekStart time.Weekday, payCycleAnchor
 	}
 	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
 	ms, me := dateutil.MonthRange(now)
-	surface := engineenv.Vars(engineenv.Data{
-		Ledger:   budgetLedgerForApp(app),
-		Accounts: app.Accounts(), Transactions: app.Transactions(), Members: app.Members(),
-		Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(), Recurring: app.Recurring(),
-		Rates: rates, Now: now, PeriodStart: ms, PeriodEnd: me, WeekStart: weekStart,
-		CustomDefs: app.CustomFieldDefs(), Molecules: app.Molecules(),
-	})
+	data := app.EngineRecords()
+	data.Ledger, data.Rates, data.Now = budgetLedgerForApp(app), rates, now
+	data.PeriodStart, data.PeriodEnd, data.WeekStart = ms, me, weekStart
 	return coverformula.Context{
-		Base: surface, Txns: budgetLedgerForApp(app), Rates: rates, Now: now,
+		Base: engineenv.Vars(data), Txns: budgetLedgerForApp(app), Rates: rates, Now: now,
 		WeekStart: weekStart, PayCycleAnchor: payCycleAnchor, Defs: app.CustomFieldDefs(),
 		Categories: app.Categories(), Recurring: app.Recurring(), PoolRollover: uistate.CurrentPrefs().BudgetRolloverLeftover,
 	}
