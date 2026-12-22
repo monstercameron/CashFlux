@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/taskbulk"
 	"github.com/monstercameron/CashFlux/internal/taskchecklist"
 	"github.com/monstercameron/CashFlux/internal/tasksort"
-	"github.com/monstercameron/CashFlux/internal/tasksuggest"
 	"github.com/monstercameron/CashFlux/internal/tasktree"
 )
 
@@ -64,7 +63,7 @@ func create(tx *kernel.Tx, task domain.Task) error {
 			task.Order = max(task.Order, other.Order+1)
 		}
 	}
-	return kernel.Create(tx, kernel.Tasks, task, func(t *domain.Task) { t.Order, t.Status = 0, "" })
+	return kernel.Create(tx, kernel.Tasks, task, func(t *domain.Task) { t.Order, t.Status, t.DoneAt = 0, "", time.Time{} })
 }
 
 func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
@@ -128,7 +127,7 @@ func (f Fields) onto(tx *kernel.Tx, task *domain.Task) (kernel.Problems, error) 
 	if task.RelatedType == "" || task.RelatedType == Unlinked {
 		task.RelatedType, task.RelatedID = Unlinked, ""
 	} else if task.RelatedType != before.RelatedType || task.RelatedID != before.RelatedID {
-		if ok, err := targetExists(tx, task.RelatedType, task.RelatedID); err != nil {
+		if _, ok, err := recordName(tx, task.RelatedType, task.RelatedID); err != nil {
 			return problems, err
 		} else if !ok {
 			problems.Add("linkId", ProblemLink)
@@ -156,22 +155,6 @@ func memberExists(tx *kernel.Tx, id string) (bool, error) {
 		return true, nil
 	}
 	_, ok, err := kernel.Get(tx, kernel.Members, id)
-	return ok, err
-}
-
-func targetExists(r kernel.Reader, kind LinkKind, id string) (ok bool, err error) {
-	switch kind {
-	case ToAccount:
-		_, ok, err = kernel.Get(r, kernel.Accounts, id)
-	case ToBudget:
-		_, ok, err = kernel.Get(r, kernel.Budgets, id)
-	case ToGoal:
-		_, ok, err = kernel.Get(r, kernel.Goals, id)
-	case ToTransaction:
-		_, ok, err = kernel.Get(r, kernel.Transactions, id)
-	case ToReview:
-		ok = id == tasksuggest.ReviewInboxRelatedID
-	}
 	return ok, err
 }
 
@@ -232,7 +215,18 @@ func unique(ids []string) []string {
 }
 
 func (s service) Complete(ctx context.Context, ids ...string) (Outcome, error) {
-	return s.each(ctx, "tasks.complete", ids, complete)
+	var next time.Time
+	out, err := s.each(ctx, "tasks.complete", ids, func(tx *kernel.Tx, task *domain.Task) (bool, error) {
+		due, changed, err := complete(tx, task)
+		if changed {
+			next = due
+		}
+		return changed, err
+	})
+	if out.Tasks == 1 {
+		out.Next = next
+	}
+	return out, err
 }
 
 func (s service) Reopen(ctx context.Context, ids ...string) (Outcome, error) {
@@ -275,6 +269,19 @@ func (s service) Reschedule(ctx context.Context, to When, ids ...string) (Outcom
 		before := task.Due
 		due, _ := taskbulk.DueAfter(*task, to, tx.Now())
 		setDue(task, due)
+		return !task.Due.Equal(before), nil
+	})
+}
+
+func (s service) RescheduleTo(ctx context.Context, day time.Time, ids ...string) (Outcome, error) {
+	return s.each(ctx, "tasks.reschedule", ids, func(_ *kernel.Tx, task *domain.Task) (bool, error) {
+		var problems kernel.Problems
+		if day.IsZero() {
+			problems.Add("day", ProblemWhen)
+			return false, problems.Err()
+		}
+		before := task.Due
+		setDue(task, day)
 		return !task.Due.Equal(before), nil
 	})
 }

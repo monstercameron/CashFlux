@@ -29,6 +29,9 @@ type API interface {
 	Page(ctx context.Context, view View) (Page, error)
 	// Open returns one task for its form.
 	Open(ctx context.Context, id string) (Details, error)
+	// Read takes the day and the repeat out of a line a person typed, for the household's today.
+	// Words it does not know stay in the title.
+	Read(ctx context.Context, line string) (Reading, error)
 	// Targets returns the records of a kind that a task can be linked to.
 	Targets(ctx context.Context, kind LinkKind) ([]Target, error)
 	// Suggestions returns tasks worth adding, apart from dismissed ones and ones already on the list.
@@ -44,7 +47,8 @@ type API interface {
 	AddChecklist(ctx context.Context, draft ChecklistDraft) (Outcome, error)
 	// Edit replaces a task's details.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
-	// Complete marks tasks done and creates the next one of each repeating task.
+	// Complete marks tasks done and creates the next one of each repeating task, due on the
+	// first day of its rhythm that is not past.
 	Complete(ctx context.Context, ids ...string) (Outcome, error)
 	// Reopen marks tasks as not done. The next task that Complete created is removed again,
 	// unless it was changed or given steps since.
@@ -57,6 +61,8 @@ type API interface {
 	Assign(ctx context.Context, memberID string, ids ...string) (Outcome, error)
 	// Reschedule moves the due day of tasks. A task without a due day no longer repeats.
 	Reschedule(ctx context.Context, to When, ids ...string) (Outcome, error)
+	// RescheduleTo moves tasks to one day.
+	RescheduleTo(ctx context.Context, day time.Time, ids ...string) (Outcome, error)
 	// Move puts a task in the place another one has in the household's own order.
 	Move(ctx context.Context, id, targetID string) (kernel.Receipt, error)
 
@@ -150,13 +156,28 @@ const (
 	Calendar Layout = "calendar"
 )
 
-// Group is what the columns of a board stand for.
+// Group is what the sections of the list and the columns of a board stand for.
 type Group string
 
-// The groups. An empty Group is ByStatus.
+// The groups. ByDay is the list's own and InOrder the order Move changes; a board is always by
+// level. ByStatus is for Columns only, where it is what an empty Group means.
 const (
+	ByDay    Group = "day"
+	InOrder  Group = "order"
 	ByStatus Group = "status"
 	ByLevel  Group = "priority"
+)
+
+// The sections. A list by level has the priorities for keys instead. SectionSoon is tomorrow to
+// seven days ahead. Every list ends with SectionDone.
+const (
+	SectionLate    = "overdue"
+	SectionToday   = "today"
+	SectionSoon    = "soon"
+	SectionLater   = "later"
+	SectionSomeday = "someday"
+	SectionOpen    = "open"
+	SectionDone    = "done"
 )
 
 // View is what the page is asked to show. The zero View is the whole list in smart order.
@@ -166,6 +187,11 @@ type View struct {
 	Priority Priority // empty for any
 	Link     LinkKind // empty for any
 	LinkID   string   // empty for any
+	// MemberID keeps that member's tasks and nobody's, in Counts, Standing and Next too. Empty
+	// keeps all.
+	MemberID string
+	// Done is how many finished tasks Sections returns, the latest first.
+	Done     int
 	HideDone bool
 	Search   string
 	Sort     Sort
@@ -173,7 +199,7 @@ type View struct {
 	Page, PageSize int
 	// Collapsed holds the ids of tasks whose steps are hidden. List only.
 	Collapsed []string
-	// Group is for the board only.
+	// Group is how Sections and Columns divide the tasks.
 	Group Group
 	// Month is any day of the month the calendar shows; zero is the current one.
 	Month time.Time
@@ -186,6 +212,16 @@ type Page struct {
 	CanEdit  bool
 	Counts   Counts
 	Standing Standing
+	// WeekStart is the first day of the household's week.
+	WeekStart time.Weekday
+	// Next is the open task that is due first, whatever the filters. It is nil when none has a day.
+	Next *Row
+	// About is the record the view's LinkID names, or nil.
+	About *Link
+	// Sections hold every matching task once, empty sections included. A step stands on its own
+	// when it has a day, when the task it belongs to is not in the list, or when it was searched
+	// for; in the household's own order its day does not count. The calendar has none.
+	Sections []Section
 	// Matching is how many tasks the view's filters let through.
 	Matching int
 	// Rows is one page of the list, each task followed by its steps.
@@ -205,7 +241,14 @@ type Page struct {
 	ActiveView string
 }
 
-// Counts are about every task, whatever the view.
+// Section is one part of the list. Count includes finished tasks that View.Done leaves out.
+type Section struct {
+	Key   string
+	Count int
+	Rows  []Row
+}
+
+// Counts are about every task of the view's member, whatever its other filters.
 type Counts struct {
 	Open, Overdue, DueToday, Done, Total, DonePercent int
 }
@@ -250,6 +293,8 @@ type Row struct {
 	Steps, StepsDone int
 	Collapsed        bool
 	Link             Link
+	// Parent is the task this one is a step of, or nil.
+	Parent *Parent
 	// AssigneeID is empty when the task is nobody's. Assignee is empty when they left.
 	AssigneeID, Assignee string
 	// ClosesItself is set for a task that waits for something to happen in the household's data.
@@ -262,6 +307,12 @@ type Wording struct {
 	Title     string
 	TitleKey  string
 	TitleArgs []any
+}
+
+// Parent is the task a step belongs to.
+type Parent struct {
+	ID string
+	Wording
 }
 
 // Link is the record a task is about. Missing is set when that record is gone.
@@ -285,7 +336,8 @@ type Day struct {
 	Rows []Row
 }
 
-// SavedView is a View the household gave a name.
+// SavedView is a View the household gave a name. When the View asked for has no Sort, views the
+// old page saved are translated into sections.
 type SavedView struct {
 	Name string
 	View View
@@ -314,6 +366,13 @@ type Fields struct {
 	RemindDays int
 }
 
+// Reading is what Read made of a line. Matched holds the words that became the day and the
+// repeat; it is empty when there were none.
+type Reading struct {
+	Fields  Fields
+	Matched string
+}
+
 // Draft is a new task as filled in on a form.
 type Draft struct {
 	// ID comes from kernel.NewID when the form opens.
@@ -340,6 +399,10 @@ type Details struct {
 	DueStatus DueStatus
 	// Steps is how many tasks would be removed along with it.
 	Steps int
+	// Row is the task as a list shows it, StepRows the steps directly below it in the
+	// household's own order.
+	Row      Row
+	StepRows []Row
 }
 
 // Checklist is a ready-made list of steps. Key and the keys of its steps are copy keys.
@@ -393,6 +456,8 @@ type Outcome struct {
 	kernel.Receipt
 	// Tasks is how many tasks changed, steps included, not counting next tasks that were created.
 	Tasks int
+	// Next is the day the next task is due when Complete finished exactly one repeating task.
+	Next time.Time
 }
 
 // The problems commands report.

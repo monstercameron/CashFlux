@@ -27,7 +27,7 @@ The household's list of money chores: what needs doing, by when, by whom, and wh
 | Add | Title is required. Notes, due day (with today, in a week, none), priority (medium unless chosen), who, and one record it is about. With a due day also: repeat (weekly, monthly, quarterly, yearly) and remind (on the day, 1, 3 or 7 days before). Other pages open the form filled in. When a search finds nothing, its text can become a to-do. |
 | Add a step | The same form, below a chosen to-do. Steps can have steps. |
 | Edit | The same fields, in a dialog. Mark done, reopen and delete are there too. |
-| Mark done, reopen | A repeating to-do gets its next one when it is marked done. The next one is due one step after the last due day, even when it was done late, and does not copy the steps. Marking a to-do done leaves its steps as they are. |
+| Mark done, reopen | A repeating to-do gets its next one when it is marked done. The next one is due on the first day of the rhythm after the last due day that is not past, and does not copy the steps. Marking a to-do done leaves its steps as they are. |
 | Delete | Asks first. Steps go with it. |
 | Own order | In the sort "custom order", drag a to-do onto another one of the same level to take its place. |
 | Select several | Assign, move the due day (today, tomorrow, next week, next month, push a week, none), mark done, delete. Shift-click selects a range. One click takes the last of these back. |
@@ -57,7 +57,6 @@ Saved views and dismissed suggestions are kept with the household's data. Layout
 
 ## Worth knowing before the redesign
 
-- A repeating to-do done very late creates a next one that is already overdue.
 - "Custom order" can be chosen but only then does dragging work, and nothing says so elsewhere.
 - The two filters "today" and "overdue" leave out to-dos without a due day without saying so.
 - The dashboard shows and completes to-dos with its own code (issue linked from the port tracker).

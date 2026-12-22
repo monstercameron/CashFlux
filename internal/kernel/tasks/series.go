@@ -4,6 +4,7 @@ package tasks
 
 import (
 	"reflect"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -11,20 +12,25 @@ import (
 )
 
 // complete finishes a task and creates the next one of its series, unless that one already
-// exists. It reports whether the task was open.
-func complete(tx *kernel.Tx, task *domain.Task) (bool, error) {
+// exists. It reports whether the task was open and the day the next one is due.
+func complete(tx *kernel.Tx, task *domain.Task) (time.Time, bool, error) {
 	if task.Status == domain.StatusDone {
-		return false, nil
+		return time.Time{}, false, nil
 	}
-	task.Status = domain.StatusDone
-	next, ok := taskrecur.NextOccurrence(*task, taskrecur.NextID(task.ID), tx.Now())
+	task.Status, task.DoneAt = domain.StatusDone, tx.Now()
+	next, ok := taskrecur.NextOccurrence(*task, taskrecur.NextID(task.ID), task.DoneAt)
 	if !ok {
-		return true, nil
+		return time.Time{}, true, nil
 	}
-	if _, exists, err := kernel.Get(tx, kernel.Tasks, next.ID); err != nil || exists {
-		return true, err
+	if existing, exists, err := kernel.Get(tx, kernel.Tasks, next.ID); err != nil {
+		return time.Time{}, false, err
+	} else if exists {
+		if existing.Status == domain.StatusDone {
+			existing.Due = time.Time{}
+		}
+		return calendarDay(existing.Due), true, nil
 	}
-	return true, kernel.Put(tx, kernel.Tasks, next)
+	return next.Due, true, kernel.Put(tx, kernel.Tasks, next)
 }
 
 // reopen makes a task open again and takes back the next one of its series, unless a person has
@@ -33,9 +39,10 @@ func reopen(tx *kernel.Tx, task *domain.Task) (bool, error) {
 	if task.Status == domain.StatusOpen {
 		return false, nil
 	}
-	task.Status = domain.StatusOpen
-	created, ok := taskrecur.NextOccurrence(*task, taskrecur.NextID(task.ID), tx.Now())
-	if !ok {
+	created, repeats := taskrecur.NextOccurrence(*task, taskrecur.NextID(task.ID), finishedAt(tx, *task))
+	counted := task.DoneAt.IsZero() && task.Due.IsZero()
+	task.Status, task.DoneAt = domain.StatusOpen, time.Time{}
+	if !repeats {
 		return true, nil
 	}
 	next, exists, err := kernel.Get(tx, kernel.Tasks, created.ID)
@@ -46,7 +53,10 @@ func reopen(tx *kernel.Tx, task *domain.Task) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if len(steps) > 1 || !untouched(*task, created, next) {
+	if counted {
+		created.Due = next.Due // it counted from a day nobody wrote down
+	}
+	if len(steps) > 1 || !untouched(created, next) {
 		tx.Notify(NoticeNextKept, next.Title)
 		return true, nil
 	}
@@ -54,10 +64,20 @@ func reopen(tx *kernel.Tx, task *domain.Task) (bool, error) {
 	return true, err
 }
 
-func untouched(from, created, next domain.Task) bool {
-	if from.Due.IsZero() {
-		next.Due = created.Due // it counted from the day the task was completed
+// finishedAt is when a task was finished. Before that was recorded, the next task was always one
+// step after the due day, which is what a task finished on its due day gets.
+func finishedAt(tx *kernel.Tx, task domain.Task) time.Time {
+	switch {
+	case !task.DoneAt.IsZero():
+		return task.DoneAt
+	case !task.Due.IsZero():
+		return task.Due
+	default:
+		return tx.Now()
 	}
+}
+
+func untouched(created, next domain.Task) bool {
 	created.Order = next.Order // moving it is not a change to its contents
 	next.Due, created.Due = next.Due.UTC(), created.Due.UTC()
 	return reflect.DeepEqual(created, next)

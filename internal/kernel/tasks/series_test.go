@@ -18,14 +18,68 @@ func TestCompletingARepeatingTaskCreatesTheNextOne(t *testing.T) {
 	f, api := household(t, task("rent", due(day(time.January, 31)), every(tasks.Monthly), placed(3)))
 	want := []time.Time{day(time.February, 28), day(time.March, 31), day(time.April, 30)}
 	for i, id := range []string{"rent", "rent~2", "rent~3"} {
+		f.Clock.Set(stored(t, f, id).Due.Add(18 * time.Hour))
 		out, err := api.Complete(t.Context(), id)
-		if err != nil || out.Tasks != 1 {
-			t.Fatalf("%s: %d, %v", id, out.Tasks, err)
+		if err != nil || out.Tasks != 1 || !out.Next.Equal(want[i]) {
+			t.Fatalf("%s: %d, next %v, %v", id, out.Tasks, out.Next, err)
 		}
 		next := stored(t, f, []string{"rent~2", "rent~3", "rent~4"}[i])
 		if !next.Due.Equal(want[i]) || next.Status != domain.StatusOpen || next.Order != 3 {
 			t.Errorf("after %s: %+v, want due %v", id, next, want[i])
 		}
+	}
+}
+
+// A task finished late does not come back overdue, and Reopen still finds exactly the task that
+// Complete made, however much later it is.
+func TestCompletingLateSkipsDaysThatArePast(t *testing.T) {
+	for _, tc := range []struct {
+		every     tasks.Repeat
+		due, next time.Time
+	}{
+		{tasks.Weekly, day(time.March, 4), today}, // the day itself is not past
+		{tasks.Weekly, day(time.March, 3), day(time.March, 24)},
+		{tasks.Weekly, day(time.March, 20), day(time.March, 27)}, // finished early
+		{domain.CadenceDaily, day(time.March, 1), today},
+		{tasks.Monthly, day(time.January, 31), day(time.March, 31)},
+		{tasks.Yearly, day(time.March, 17), time.Date(2027, time.March, 17, 0, 0, 0, 0, time.UTC)},
+	} {
+		f, api := household(t, task("rent", due(tc.due), every(tc.every)))
+		out, err := api.Complete(t.Context(), "rent")
+		if err != nil || !out.Next.Equal(tc.next) || !stored(t, f, "rent~2").Due.Equal(tc.next) {
+			t.Fatalf("%s due %v: next %v, want %v (%v)", tc.every, tc.due, out.Next, tc.next, err)
+		}
+		if at := stored(t, f, "rent").DoneAt; !at.Equal(kerneltest.Now) {
+			t.Errorf("finished at %v", at)
+		}
+		f.Clock.Set(kerneltest.Now.AddDate(0, 2, 0))
+		if out, err := api.Reopen(t.Context(), "rent"); err != nil || len(out.Notices) != 0 || slices.Contains(ids(t, f), "rent~2") {
+			t.Errorf("%s due %v: reopening left the next task: %+v, %v", tc.every, tc.due, out.Notices, err)
+		}
+		if got := stored(t, f, "rent"); !got.DoneAt.IsZero() || !got.Due.Equal(tc.due) {
+			t.Errorf("reopened as %+v", got)
+		}
+	}
+}
+
+// Older versions did not write down when a task was finished and never skipped a day.
+func TestReopenATaskAnOlderVersionFinished(t *testing.T) {
+	f, api := household(t, task("rent", due(day(time.January, 5)), every(tasks.Monthly), done), task("rent~2", due(day(time.February, 5)), every(tasks.Monthly), func(t *domain.Task) { t.Title = "rent" }))
+	if out, err := api.Reopen(t.Context(), "rent"); err != nil || len(out.Notices) != 0 || slices.Contains(ids(t, f), "rent~2") {
+		t.Errorf("%+v, %v", out.Notices, err)
+	}
+}
+
+func TestOutcomeNextIsForOneTaskOnly(t *testing.T) {
+	_, api := household(t, task("a", due(today), every(tasks.Weekly)), task("b", due(today), every(tasks.Weekly)), task("c", due(today), every(tasks.Weekly)))
+	if out, err := api.Complete(t.Context(), "a", "boxes"); err != nil || !out.Next.Equal(day(time.March, 25)) {
+		t.Errorf("one open and one finished task: %v, %v", out.Next, err)
+	}
+	if out, err := api.Complete(t.Context(), "b", "c"); err != nil || !out.Next.IsZero() {
+		t.Errorf("two tasks: %v, %v", out.Next, err)
+	}
+	if out, err := api.Complete(t.Context(), "van"); err != nil || !out.Next.IsZero() {
+		t.Errorf("a task that does not repeat: %v, %v", out.Next, err)
 	}
 }
 

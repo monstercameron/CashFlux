@@ -23,12 +23,10 @@ import (
 // newID (keeping ID generation outside pure logic so the package stays testable
 // and deterministic).
 //
-// Due advancement base: if done.Due is set the next Due is one cadence step after it,
-// preserving the original calendar anchor even when the task is completed late. A series on
-// the 31st uses the last day of a shorter month and returns to the 31st afterwards.
-// If done.Due is zero (no due date was ever set) now is used as the base instead,
-// so the next occurrence gets a sensible near-future anchor rather than the zero
-// time.
+// The next Due is the first day of the rhythm after done.Due that is not past on now's calendar
+// day, so a task finished late does not come back overdue. A series on the 31st uses the last
+// day of a shorter month and returns to the 31st afterwards. If done.Due is zero (no due date
+// was ever set) the rhythm counts from now.
 func NextOccurrence(done domain.Task, newID string, now time.Time) (domain.Task, bool) {
 	if done.Recurrence == "" {
 		return domain.Task{}, false
@@ -39,6 +37,9 @@ func NextOccurrence(done domain.Task, newID string, now time.Time) (domain.Task,
 		base = now
 	}
 	due, anchorDay := step(done.Recurrence, dateutil.DayStart(base), done.AnchorDay)
+	for today := dateutil.DayStart(now); due.Before(today); {
+		due, anchorDay = step(done.Recurrence, due, anchorDay)
+	}
 
 	next := domain.Task{
 		ID:          newID,

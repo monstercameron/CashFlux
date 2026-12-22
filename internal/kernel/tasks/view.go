@@ -10,7 +10,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/duedate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/taskboard"
 	"github.com/monstercameron/CashFlux/internal/taskchecklist"
 	"github.com/monstercameron/CashFlux/internal/tasksort"
@@ -35,16 +37,26 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{Today: today, CanEdit: s.k.Allows(kernel.EditRecords), Members: members}
-		count := rows.names.Counts
+		household, err := kernelread.Preferences(r)
+		if err != nil {
+			return Page{}, err
+		}
+		page := Page{Today: today, CanEdit: s.k.Allows(kernel.EditRecords), Members: members, WeekStart: household.WeekStartWeekday()}
+		if page.About, err = about(r, view); err != nil {
+			return Page{}, err
+		}
+		mine := ofMember(all, view.MemberID)
+		page.Next = rows.next(mine)
+		count := taskview.Count(mine, dateutil.FormatDate(today))
 		page.Counts = Counts{Open: count.Open, Overdue: count.Overdue, DueToday: count.Today, Done: count.Done,
 			Total: count.Total, DonePercent: count.DonePct}
 		page.Standing = standing(page.Counts)
-		shown := taskview.Select(all, taskview.Filter{
+		shown := taskview.Select(mine, taskview.Filter{
 			HideDone: view.HideDone, Priority: view.Priority, Search: view.Search,
 			Link: string(view.Link), LinkID: view.LinkID, Quick: view.Lens, TodayISO: dateutil.FormatDate(today),
 		})
 		page.Matching = len(shown)
+		page.Sections = rows.sections(all, shown, view)
 		switch view.Layout {
 		case Board:
 			page.Columns = rows.board(shown, view.Group)
@@ -57,12 +69,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		for _, v := range saved.Views {
-			page.SavedViews = append(page.SavedViews, fromStored(v))
-		}
-		if view.LinkID == "" {
-			page.ActiveView = saved.ActiveName(view.stored())
-		}
+		page.views(saved, view)
 		return page, nil
 	})
 }
@@ -147,6 +154,9 @@ func (r rows) row(task domain.Task) Row {
 		AssigneeID: task.MemberID, Assignee: r.names.MemberNames[task.MemberID],
 		ClosesItself: task.Resolve != nil && !task.Resolve.IsEmpty(),
 	}
+	if parent, ok := r.names.ByID[task.ParentID]; ok && task.ParentID != "" {
+		row.Parent = &Parent{ID: parent.ID, Wording: wording(parent)}
+	}
 	if task.RelatedID != "" && task.RelatedType != Unlinked && task.RelatedType != "" {
 		name, found := r.names.EntityName(task.RelatedType, task.RelatedID)
 		row.Link = Link{Kind: task.RelatedType, ID: task.RelatedID, Name: name, Missing: !found}
@@ -230,10 +240,15 @@ func (s service) Open(ctx context.Context, id string) (Details, error) {
 		if err != nil {
 			return Details{}, err
 		}
-		family, err := withSteps(r, []string{id})
+		all, err := kernel.List(r, kernel.Tasks)
 		if err != nil {
 			return Details{}, err
 		}
+		rows, _, err := newRows(r, all, s.k.Today())
+		if err != nil {
+			return Details{}, err
+		}
+		steps := slices.DeleteFunc(slices.Clone(all), func(t domain.Task) bool { return t.ParentID != id || t.ID == id })
 		words := wording(task)
 		return Details{
 			Edit: Edit{ID: id, Stamp: stamp, Fields: Fields{
@@ -242,8 +257,17 @@ func (s service) Open(ctx context.Context, id string) (Details, error) {
 				Repeat: task.Recurrence, RemindDays: task.ReminderLeadDays,
 			}},
 			TitleKey: words.TitleKey, TitleArgs: words.TitleArgs,
-			Done: task.Status == domain.StatusDone, DueStatus: dueStatus(task, s.k.Today()), Steps: len(family) - 1,
+			Done: task.Status == domain.StatusDone, DueStatus: dueStatus(task, s.k.Today()),
+			Steps: len(tasktree.Descendants(all, id)),
+			Row:   rows.row(task), StepRows: rows.all(tasksort.OrderBy(steps, tasksort.ModeManual)),
 		}, nil
+	})
+}
+
+func (s service) Read(ctx context.Context, line string) (Reading, error) {
+	return kernel.Query(ctx, s.k, func(kernel.Reader) (Reading, error) {
+		read := duedate.Parse(line, s.k.Today())
+		return Reading{Fields: Fields{Title: read.Title, Due: read.Due, Repeat: read.Cadence}, Matched: read.Matched}, nil
 	})
 }
 

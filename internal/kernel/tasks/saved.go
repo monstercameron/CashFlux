@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -62,21 +63,50 @@ func savedViews(r kernel.Reader) (todoview.Store, error) {
 // stored turns the lasting part of a view into the form it is saved in. Which page is open,
 // which tasks are collapsed and which month is shown are not part of a saved view.
 func (v View) stored() todoview.View {
+	sort, group := cmp.Or(v.Sort, Smart), cmp.Or(v.Group, ByStatus)
+	if v.Sort == "" {
+		v = v.translated()
+		switch group = ByStatus; v.Group {
+		case ByLevel:
+			sort, group = ByPriority, ByLevel
+		case InOrder:
+			sort = ByHand
+		}
+	}
 	return todoview.View{
 		Display:    string(cmp.Or(v.Layout, List)),
 		Quick:      string(cmp.Or(v.Lens, All)),
-		Sort:       string(cmp.Or(v.Sort, Smart)),
+		Sort:       string(sort),
 		Priority:   string(v.Priority),
 		Link:       string(v.Link),
-		BoardGroup: string(cmp.Or(v.Group, ByStatus)),
+		BoardGroup: string(group),
 		HideDone:   v.HideDone,
 		Search:     v.Search,
+		Member:     v.MemberID,
 	}
 }
 
 func fromStored(v todoview.View) SavedView {
 	return SavedView{Name: v.Name, View: View{
 		Layout: Layout(v.Display), Lens: Lens(v.Quick), Sort: Sort(v.Sort), Priority: Priority(v.Priority),
-		Link: LinkKind(v.Link), Group: Group(v.BoardGroup), HideDone: v.HideDone, Search: v.Search,
+		Link: LinkKind(v.Link), Group: Group(v.BoardGroup), HideDone: v.HideDone, Search: v.Search, MemberID: v.Member,
 	}}
+}
+
+// views lists the saved views and says which of them is on screen. A request without a Sort
+// comes from the new page and gets every view translated.
+func (p *Page) views(saved todoview.Store, view View) {
+	for _, v := range saved.Views {
+		kept := fromStored(v)
+		if view.Sort == "" {
+			kept.View = kept.View.translated()
+			if p.ActiveView == "" && view.LinkID == "" && reflect.DeepEqual(kept.View, view.translated()) {
+				p.ActiveView = kept.Name
+			}
+		}
+		p.SavedViews = append(p.SavedViews, kept)
+	}
+	if view.Sort != "" && view.LinkID == "" {
+		p.ActiveView = saved.ActiveName(view.stored())
+	}
 }

@@ -50,6 +50,8 @@ type View struct {
 	// 'insurance'" is a real saved view; it is the one field most likely to be
 	// deliberately left blank, which the zero value already handles.
 	Search string `json:"search,omitempty"`
+	// Member keeps the tasks of one member and those that are nobody's.
+	Member string `json:"member,omitempty"`
 }
 
 // ErrNameRequired is returned when a view is saved without a name.

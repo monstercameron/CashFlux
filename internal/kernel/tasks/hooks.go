@@ -113,7 +113,7 @@ func resolve(tx *kernel.Tx) error {
 		if !over {
 			continue
 		}
-		if _, err := complete(tx, &task); err != nil {
+		if _, _, err := complete(tx, &task); err != nil {
 			return err
 		}
 		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
