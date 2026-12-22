@@ -86,11 +86,6 @@ type Dataset struct {
 	Settings   Settings          `json:"settings"`
 }
 
-// AuditLogCap is the maximum number of audit entries persisted to the dataset.
-// Older entries are dropped when the cap is exceeded so the JSON blob does not
-// grow unbounded across many sessions.
-const AuditLogCap = 200
-
 // Export serializes the dataset to indented JSON, stamping the current schema
 // version.
 func Export(ds Dataset) ([]byte, error) {

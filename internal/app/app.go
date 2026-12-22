@@ -486,6 +486,7 @@ func Run() {
 	bootTiming.EndPhase("postMountTailWiringMs")
 	bootTiming.BeginPhase("postMountNotificationScheduleMs")
 	runNotifyCatchUp()
+	scheduleHistoryTidy()
 	bootTiming.EndPhase("postMountNotificationScheduleMs")
 	bootTiming.BeginPhase("postMountTailWiringMs")
 

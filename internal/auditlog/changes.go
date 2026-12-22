@@ -75,6 +75,7 @@ func (c *Changes) UnmarshalJSON(raw []byte) error {
 // WithoutValues returns the entry as it is kept once its values are too old to undo it: what
 // changed, and no longer from what to what. It is the same on every device.
 func (e Entry) WithoutValues() Entry {
+	e.Size = e.ValuesSize()
 	e.Changes = slices.Clone(e.Changes)
 	for i := range e.Changes {
 		change := &e.Changes[i]
@@ -86,6 +87,22 @@ func (e Entry) WithoutValues() Entry {
 	}
 	e.Dropped = true
 	return e
+}
+
+// ValuesSize returns how large the values are that the undo of the entry needs, whether or not they are
+// still kept.
+func (e Entry) ValuesSize() int {
+	if e.Dropped {
+		return max(0, e.Size) // an entry from elsewhere can say anything
+	}
+	size := 0
+	for _, change := range e.Changes {
+		size += len(change.Record)
+		for _, field := range change.Fields {
+			size += len(field.Before) + len(field.After)
+		}
+	}
+	return size
 }
 
 // IsUndo reports whether the entry took others back. Putting something back is a change of its own.

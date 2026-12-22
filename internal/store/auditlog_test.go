@@ -113,48 +113,10 @@ func TestAuditLogRoundTrip(t *testing.T) {
 			}
 		}
 	})
-
-	t.Run("CapDrop", func(t *testing.T) {
-		// Build a dataset with AuditLogCap+5 entries; after Load→Snapshot only
-		// AuditLogCap entries should survive (oldest are dropped).
-		total := store.AuditLogCap + 5
-		big := make([]auditlog.Entry, total)
-		for i := range big {
-			big[i] = auditlog.Entry{
-				ID:      "ae-cap-" + padInt(i),
-				Actor:   "user",
-				Action:  "added",
-				Summary: "entry",
-			}
-		}
-
-		st, err := store.NewMemory()
-		if err != nil {
-			t.Fatalf("NewMemory: %v", err)
-		}
-		defer st.Close()
-
-		ds := store.EmptyDataset()
-		ds.AuditEntries = big
-		if err := st.Load(ds); err != nil {
-			t.Fatalf("Load: %v", err)
-		}
-
-		snap, err := st.Snapshot()
-		if err != nil {
-			t.Fatalf("Snapshot: %v", err)
-		}
-		if len(snap.AuditEntries) != store.AuditLogCap {
-			t.Fatalf("cap: want %d entries, got %d", store.AuditLogCap, len(snap.AuditEntries))
-		}
-		// The 5 oldest entries should have been dropped.
-		if snap.AuditEntries[0].ID != "ae-cap-"+padInt(5) {
-			t.Fatalf("cap: oldest surviving entry should be index 5, got %s", snap.AuditEntries[0].ID)
-		}
-	})
 }
 
-// The limit drops the oldest entries, and the list goes by time: ids are not in that order (#595).
+// Loading keeps the whole history: how long an entry stays is decided by its age, not by how many
+// there are. The list goes by time, and ids are not in that order (#595).
 func TestTheHistoryGoesByTime(t *testing.T) {
 	t.Parallel()
 	st, err := store.NewMemory()
@@ -164,7 +126,7 @@ func TestTheHistoryGoesByTime(t *testing.T) {
 	defer st.Close()
 	start := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 	ds := store.EmptyDataset()
-	total := store.AuditLogCap + 5
+	const total = 1005
 	for i := range total {
 		// "ae-10" comes before "ae-2" as text.
 		ds.AuditEntries = append(ds.AuditEntries, auditlog.Entry{ID: "ae-" + strconv.Itoa(i+1), At: start.Add(time.Duration(i) * time.Minute)})
@@ -173,7 +135,7 @@ func TestTheHistoryGoesByTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, err := st.AuditTrail()
-	if err != nil || len(entries) != store.AuditLogCap {
+	if err != nil || len(entries) != total {
 		t.Fatalf("%d entries, %v", len(entries), err)
 	}
 	for i, e := range entries {
@@ -181,22 +143,4 @@ func TestTheHistoryGoesByTime(t *testing.T) {
 			t.Fatalf("entry %d is %s, want %s", i, e.ID, want)
 		}
 	}
-}
-
-// padInt formats i as a zero-padded 4-digit string for deterministic id ordering.
-func padInt(i int) string {
-	s := "0000" + intToStr(i)
-	return s[len(s)-4:]
-}
-
-func intToStr(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	digits := []byte{}
-	for n > 0 {
-		digits = append([]byte{byte('0' + n%10)}, digits...)
-		n /= 10
-	}
-	return string(digits)
 }

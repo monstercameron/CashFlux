@@ -28,6 +28,9 @@ const (
 	// maxValues is how large the values of one entry may be. The history goes into every backup and
 	// to every device. A command that changed more is undone from its message only.
 	maxValues = 2 << 20
+	// allValues is how large the values of all entries may be together. Those of the newest entries
+	// stay. formal/activity/HistorySize.tla shows that every device comes to the same.
+	allValues = 20 << 20
 )
 
 // Cause is what started a command when it was not a person.
@@ -112,15 +115,9 @@ func (k *Kernel) entry(tx *Tx, cmd Command, draft entryDraft, changes []Change) 
 		return auditlog.Entry{}, false, err
 	}
 	e.MemberName = member.Name
-	size := 0
-	for _, change := range described {
-		size += len(change.Record)
-		for _, field := range change.Fields {
-			size += len(field.Before) + len(field.After)
-		}
-	}
-	if size > maxValues {
+	if e.ValuesSize() > maxValues {
 		e = e.WithoutValues()
+		e.Size = 0 // they were never part of the history
 	}
 	return e, true, nil
 }
@@ -224,21 +221,28 @@ func check(raw json.RawMessage, as recordedAs, table string) string {
 }
 
 // TrimHistory drops entries that are older than twelve months, and the values of those older than
-// the days an undo is possible. The app runs it once a day.
+// the days an undo is possible. When the values that are left are too large together, those of the
+// oldest entries go too. The app runs it once a day. What it does depends only on the entries and the
+// day, so every device that has the same ones comes to the same.
 func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error) {
 	return k.Do(ctx, Command{Name: "history.trim", Needs: Automatic, Plan: func(tx *Tx) error {
 		entries, err := List(tx, History)
 		if err != nil {
 			return err
 		}
+		auditlog.Sort(entries) // newest first
+		total := 0
 		for _, e := range entries {
+			if !tooOld(e, tx.now) {
+				total += e.ValuesSize()
+			}
 			switch {
 			case e.At.IsZero(): // an earlier version did not say when
 			case e.At.Before(tx.now.AddDate(0, -historyMonths, 0)):
 				if _, err := Delete(tx, History, e.ID); err != nil {
 					return err
 				}
-			case !e.Dropped && len(e.Changes) > 0 && tooOld(e, tx.now):
+			case !e.Dropped && len(e.Changes) > 0 && (tooOld(e, tx.now) || total > allValues):
 				if err := Put(tx, History, e.WithoutValues()); err != nil {
 					return err
 				}

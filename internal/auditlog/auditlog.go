@@ -76,6 +76,8 @@ type Entry struct {
 	Final string `json:",omitempty"`
 	// Dropped says that the values needed for an undo are no longer kept, or were too large to keep.
 	Dropped bool `json:",omitempty"`
+	// Size is how large the values were that were dropped to clear up, and 0 when they are still here.
+	Size int `json:",omitempty"`
 }
 
 // The actions of an entry about other entries.
