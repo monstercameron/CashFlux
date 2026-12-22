@@ -73,8 +73,8 @@ local estimate based on your data — not a FICO score or credit bureau report."
 
 ## Expected results
 
-Worked out by hand from the code. The tests of `internal/credithealth` (31), `internal/creditview` (3) and
-`internal/engineenv/creditvars*` (7) cover the same rules with fixed data and a fixed date.
+Worked out by hand from the code. The tests of `internal/credithealth`, `internal/creditview` and
+`internal/engineenv/creditvars*` cover the same rules with fixed data and a fixed date.
 
 | Case | Shown today | Right |
 | --- | --- | --- |
