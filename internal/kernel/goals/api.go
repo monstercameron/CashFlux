@@ -86,6 +86,9 @@ type API interface {
 	Choices(ctx context.Context) (Choices, error)
 	// Outcome works out what a change would do, without making it.
 	Outcome(ctx context.Context, ask OutcomeAsk) (Outcome, error)
+	// Trial works out what each amount a month would do for one active goal, and for the others that
+	// share what is left in a month with it. Nothing is saved.
+	Trial(ctx context.Context, goalID string) (Trial, error)
 	// Add creates a goal. It has nothing set aside yet, and comes last in the order.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// Edit replaces what the form shows. What is set aside, the order and the photo stay. The goal of
@@ -407,7 +410,9 @@ type Outcome struct {
 	Kind OutcomeKind
 	// Monthly is the part a month of a draft with a target and a day, or nil.
 	Monthly *money.Money
-	// Finish and Before are the first days of the months it is reached in with the change and now.
+	// Finish and Before are the first days of the months it is reached in with the change and now, as
+	// in Row.Finish. With TooMuch, and for a goal that would be paused, both say when it would be
+	// reached if it got all of its part each month.
 	Finish, Before time.Time
 	// Months is how many months lie between them, never negative.
 	Months int
@@ -416,6 +421,39 @@ type Outcome struct {
 	TooMuch *money.Money
 	// Basics is there for a draft whose Idea is IdeaEmergency, when the household has a usual month.
 	Basics *Basics
+}
+
+// Trial is what amounts a month would do for a goal.
+type Trial struct {
+	GoalID string
+	// Stops go from nothing to twice what the goal needs, or to all it lacks when that is less, in
+	// round steps of its currency. Today's part is one of them. There are 60 at most, and none when
+	// nothing can be tried: the goal is finished, reached or paused, belongs to a bill, is not about
+	// money, or has an amount without an exchange rate.
+	Stops []Stop
+	// Now is the index of the stop of today's part; zero for a goal without one.
+	Now int
+}
+
+// Stop is one amount a month.
+type Stop struct {
+	Monthly money.Money
+	// Outcome is what API.Outcome says about the amount.
+	Outcome Outcome
+	// Ends is Row.Finish of every active goal with that amount, by id. One that is never reached is
+	// missing. A picture uses this for all goals; when Outcome has TooMuch, Outcome.Finish is earlier,
+	// because it takes for granted that the money is found.
+	Ends map[string]time.Time
+	// Moved are the other active goals that would be reached in another month than with today's part,
+	// in the order of the goals.
+	Moved []Moved
+}
+
+// Moved is a goal that another one takes money from or leaves money to. Was and Finish are Row.Finish
+// today and with the change, zero when it is never reached.
+type Moved struct {
+	GoalID, Goal string
+	Was, Finish  time.Time
 }
 
 // Basics is what a household spends on bills and food in a usual month, and that times three and

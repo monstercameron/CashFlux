@@ -152,6 +152,9 @@ func TestTheOpeningAnswersThePage(t *testing.T) {
 		if page.Opening.Case != c.want || page.Opening.Amount.Amount.Amount != c.amount {
 			t.Errorf("%s: got %+v", name, page.Opening)
 		}
+		if free := map[Case]int64{Open: 1000000, Partly: 990000, Lacking: 1000000}[c.want]; page.Opening.Free.Amount != free {
+			t.Errorf("%s: %v is free, want %d", name, page.Opening.Free, free)
+		}
 	}
 	_, area := household(t)
 	page, err := area.Page(t.Context(), View{})

@@ -28,6 +28,9 @@ type look struct {
 	// month: nothing is behind then.
 	gets   map[string]money.Money
 	judged bool
+	// ways is how the active goals go on when they share what is left in a month, by goal. It is the
+	// one answer to when a goal is reached.
+	ways map[string]path
 }
 
 func (s service) read(r kernel.Reader) (look, error) {
@@ -39,7 +42,16 @@ func (s service) read(r kernel.Reader) (look, error) {
 	if in.tasks, err = kernel.List(r, kernel.Tasks); err != nil {
 		return in, err
 	}
-	in.gets, in.judged, err = in.Shares()
+	return in.shared()
+}
+
+// shared returns the look with what the active goals get of what is left in a month.
+func (in look) shared() (look, error) {
+	var err error
+	if in.gets, in.judged, err = in.Shares(); err != nil {
+		return in, err
+	}
+	in.ways, err = in.together(in.Goals)
 	return in, err
 }
 
@@ -67,8 +79,7 @@ func (in look) with(goal domain.Goal) (look, error) {
 	if in.Book, err = in.Book.With(all); err != nil {
 		return in, err
 	}
-	in.gets, in.judged, err = in.Shares()
-	return in, err
+	return in.shared()
 }
 
 var measures = map[domain.GoalKind]Measure{domain.GoalKindFinancial: Money, domain.GoalKindChecklist: Steps,
@@ -151,7 +162,7 @@ func (in look) behind(g goalplan.Goal) (bool, error) {
 	if g.Part == nil {
 		return false, nil
 	}
-	if in.judged && in.gets[g.ID].Amount < g.Part.Amount {
+	if in.short(g.ID) {
 		return true, nil
 	}
 	if g.ByDay == nil || g.Part.Amount >= g.ByDay.Amount {
@@ -201,18 +212,16 @@ func (p path) month() time.Time {
 
 func monthEnd(day time.Time) time.Time { return dateutil.MonthStart(day).AddDate(0, 1, -1) }
 
-// going is the path of a goal with what it gets each month: its part, or less when it is behind.
-// It has no balances when it gets nothing.
-func (in look) going(g goalplan.Goal, standing Standing) (path, error) {
-	if g.Part == nil || !g.Known() || g.Reached() || g.Archived {
+// going is the path of a goal with what it gets each month. An active one shares what is left with
+// the others, a paused one gets its part. It has no balances when the target is never reached.
+func (in look) going(g goalplan.Goal) (path, error) {
+	switch {
+	case g.Active():
+		return in.ways[g.ID], nil
+	case g.Part == nil || !g.Known() || g.Reached() || g.Archived:
 		return path{}, nil
 	}
-	monthly := g.Part.Amount
-	if standing == Behind || standing == Late {
-		_, gets := in.needs(g)
-		monthly = min(monthly, gets.Amount)
-	}
-	return in.pathOf(g, monthly)
+	return in.pathOf(g, g.Part.Amount)
 }
 
 // sum adds up amounts in the household's currency.

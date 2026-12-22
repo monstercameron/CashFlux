@@ -88,6 +88,10 @@ func (in look) try(goal domain.Goal) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	return in.compare(after, goal)
+}
+
+func (in look) compare(after look, goal domain.Goal) (Outcome, error) {
 	g, _ := after.Goal(goal.ID)
 	if !g.Known() || g.Archived || g.Reached() || g.Part == nil {
 		return Outcome{}, nil
@@ -96,12 +100,23 @@ func (in look) try(goal domain.Goal) (Outcome, error) {
 	if !g.TargetDate.IsZero() {
 		out.Monthly = g.ByDay
 	}
+	if after.judged && g.Active() {
+		if over := g.Part.Amount - after.gets[g.ID].Amount; over > 0 { // neither is below zero
+			out.TooMuch = ptr(money.New(over, g.Part.Currency))
+		}
+	}
+	// Both months are found the same way, so that the same amount is never sooner or later than itself.
+	month := look.planned
+	if g.Active() && out.TooMuch == nil {
+		month = look.finish
+	}
+	var err error
 	if now, ok := in.Goal(goal.ID); ok {
-		if out.Before, err = in.planned(now); err != nil {
+		if out.Before, err = month(in, now); err != nil {
 			return out, err
 		}
 	}
-	if out.Finish, err = after.planned(g); err != nil {
+	if out.Finish, err = month(after, g); err != nil {
 		return out, err
 	}
 	switch months := monthsBetween(out.Before, out.Finish); {
@@ -116,15 +131,16 @@ func (in look) try(goal domain.Goal) (Outcome, error) {
 	default:
 		out.Kind = Same
 	}
-	if after.judged && g.Active() {
-		if over := g.Part.Amount - after.gets[g.ID].Amount; over > 0 { // neither is below zero
-			out.TooMuch = ptr(money.New(over, g.Part.Currency))
-		}
-	}
 	return out, nil
 }
 
-// planned is the first day of the month a goal is reached in with its part, or zero.
+// finish is the first day of the month a goal is reached in with what it gets, or zero.
+func (in look) finish(g goalplan.Goal) (time.Time, error) {
+	p, err := in.going(g)
+	return p.month(), err
+}
+
+// planned is the first day of the month a goal is reached in with all of its part, or zero.
 func (in look) planned(g goalplan.Goal) (time.Time, error) {
 	if !g.Known() || g.Part == nil || g.Reached() || g.Archived {
 		return time.Time{}, nil

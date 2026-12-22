@@ -7,6 +7,7 @@ const Checks
 const ConcernBehind
 const ConcernLate
 const ConcernOverbooked
+const ConcernShared
 const ConcernUnrated
 const Done
 const EntryAside
@@ -139,6 +140,9 @@ TakeBack(ctx context.Context, goalID, entryID string) (kernel.Receipt, error)
 Choices(ctx context.Context) (Choices, error)
 // Outcome works out what a change would do, without making it.
 Outcome(ctx context.Context, ask OutcomeAsk) (Outcome, error)
+// Trial works out what each amount a month would do for one active goal, and for the others that
+// share what is left in a month with it. Nothing is saved.
+Trial(ctx context.Context, goalID string) (Trial, error)
 // Add creates a goal. It has nothing set aside yet, and comes last in the order.
 Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 // Edit replaces what the form shows. What is set aside, the order and the photo stay. The goal of
@@ -217,8 +221,7 @@ AccountID, Accountstring
 Amount, Freemoney.Money
 // Day is the goal's day.
 Daytime.Time
-// NewDay belongs to ConcernLate: the last day of the month in which the goal is reached with what it
-// gets now. Zero when it gets nothing, and for the goal of a bill.
+// NewDay belongs to ConcernLate: the last day of the month of Row.Finish. Zero when it gets nothing, and for the goal of a bill.
 NewDaytime.Time
 // BillID is the recurring payment that made the goal, whose day and amount only change there.
 BillIDstring
@@ -298,17 +301,11 @@ Owner, Account, Categorystring
 // Bill is the recurring payment that made the goal. Its form is over there.
 Bill*Choice
 
-// Monthly is the month's part, or for a paused goal the one after the pause. Nil without one.
-Monthly*money.Money
 // Left is what is missing to the target, Over what it has beyond it. One of them is nil, both
 // when that is Unknown.
 Left, Over*money.Money
 // Free is what is left of a month for a goal that is behind.
 Free*money.Money
-// Finish is the first day of the month in which it is reached with Monthly, the first payment
-// being that of this month, or of the month the pause ends in. It counts the growth the goal
-// names. Zero when that is never.
-Finishtime.Time
 // PausedUntil is zero when it is not paused, FinishedOn when it is not finished or not known.
 PausedUntil, FinishedOntime.Time
 // Concern is its own ConcernLate or ConcernBehind, or nil.
@@ -372,6 +369,10 @@ ID, GoalID, AccountIDstring
 Amount*money.Money
 }
 type Measure string
+type Moved struct {
+GoalID, Goalstring
+Was, Finishtime.Time
+}
 type OldAPI interface {
 // Save is API.SetAside, and tells which part of the way was passed.
 Save(ctx context.Context, aside SetAside) (Saved, error)
@@ -406,7 +407,9 @@ type Outcome struct {
 KindOutcomeKind
 // Monthly is the part a month of a draft with a target and a day, or nil.
 Monthly*money.Money
-// Finish and Before are the first days of the months it is reached in with the change and now.
+// Finish and Before are the first days of the months it is reached in with the change and now, as
+// in Row.Finish. With TooMuch, and for a goal that would be paused, both say when it would be
+// reached if it got all of its part each month.
 Finish, Beforetime.Time
 // Months is how many months lie between them, never negative.
 Monthsint
@@ -551,6 +554,17 @@ Have, Target*money.Money
 ReadingReading
 // Day is zero for a goal without one.
 Daytime.Time
+// Since is the day it was added, or that of its first entry. Zero when that is not known, and for
+// goals that are not about money.
+Sincetime.Time
+// Monthly is the month's part, and for a paused goal the one after the pause. Nil without one.
+Monthly*money.Money
+// Finish is the first day of the month in which a goal about money is reached. An active one gets
+// its part of what is left in a month, after the goals before it, and what one of those no longer
+// needs goes to the next; the first payment is that of this month. A paused one gets its part from
+// the month in which the pause ends. It counts the growth the goal names. Zero when that is never.
+// Order and Trial mean the same by it.
+Finishtime.Time
 // Percent is how much of the target is reached, rounded down, from 0 to 100.
 Percentint
 // Expected is where a goal about money with a day should be today to get there in equal steps
@@ -591,6 +605,18 @@ type Step struct {
 TaskID, Titlestring
 Donebool
 }
+type Stop struct {
+Monthlymoney.Money
+// Outcome is what API.Outcome says about the amount.
+OutcomeOutcome
+// Ends is Row.Finish of every active goal with that amount, by id. One that is never reached is
+// missing. A picture uses this for all goals; when Outcome has TooMuch, Outcome.Finish is earlier,
+// because it takes for granted that the money is found.
+Endsmap[string]time.Time
+// Moved are the other active goals that would be reached in another month than with today's part,
+// in the order of the goals.
+Moved[]Moved
+}
 type TakeOut struct {
 ID, GoalIDstring
 // AccountID is one of Goal.Places; empty is what is not tied to an account.
@@ -602,6 +628,16 @@ type TakenBack struct {
 kernel.Receipt
 // Amount is nil when there was nothing to take back.
 Amount*money.Money
+}
+type Trial struct {
+GoalIDstring
+// Stops go from nothing to twice what the goal needs, or to all it lacks when that is less, in
+// round steps of its currency. Today's part is one of them. There are 60 at most, and none when
+// nothing can be tried: the goal is finished, reached or paused, belongs to a bill, is not about
+// money, or has an amount without an exchange rate.
+Stops[]Stop
+// Now is the index of the stop of today's part; zero for a goal without one.
+Nowint
 }
 type View struct {
 // MemberID keeps the goals of one member, without the shared ones, or with Household only the

@@ -125,6 +125,12 @@ func (in look) row(goal domain.Goal) (Row, error) {
 	}
 	g, _ := in.Goal(goal.ID)
 	row.Target, row.Missing = ptr(goal.TargetAmount), g.Missing
+	row.Since, row.Monthly = addedOn(goal), g.Part
+	way, err := in.going(g)
+	if err != nil {
+		return row, err
+	}
+	row.Finish = way.month()
 	if g.Known() {
 		row.Have = ptr(g.Have)
 		if row.Percent, err = percent(g.Have.Amount, goal.TargetAmount.Amount); err != nil {
@@ -302,9 +308,14 @@ func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error
 	if err != nil {
 		return err
 	}
-	switch out.Amount = need; {
-	case need.Amount.IsZero():
+	if need.Amount.IsZero() {
 		out.Case, out.Amount = Done, done
+		return nil
+	}
+	need.Missing = append(need.Missing, there.Missing...)
+	slices.Sort(need.Missing)
+	need.Missing = slices.Compact(need.Missing)
+	switch out.Amount, out.Free = need, there.Amount; {
 	case need.Amount.Amount > there.Amount.Amount:
 		out.Case = Lacking
 		out.Amount.Amount, err = need.Amount.Sub(there.Amount)
@@ -332,7 +343,7 @@ func (in look) inAccount(id string, out *Opening) (*Opening, error) {
 
 // concerns finds what needs a decision about goals, worst first.
 func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
-	var late, over, behind []Concern
+	var late, over, behind, short []Concern
 	unrated := Concern{Kind: ConcernUnrated}
 	asked := map[string]bool{}
 	for _, goal := range shown {
@@ -344,6 +355,8 @@ func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
 		case concern == nil:
 		case concern.Kind == ConcernLate:
 			late = append(late, *concern)
+		case in.short(goal.ID):
+			short = append(short, *concern)
 		default:
 			behind = append(behind, *concern)
 		}
@@ -369,13 +382,38 @@ func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
 	slices.SortFunc(over, func(a, b Concern) int {
 		return cmp.Or(cmp.Compare(a.Account, b.Account), cmp.Compare(a.AccountID, b.AccountID))
 	})
-	out := slices.Concat(late, over, behind)
+	if len(short) > 1 {
+		together, err := in.wanting(len(short))
+		if err != nil {
+			return nil, err
+		}
+		short = []Concern{together}
+	}
+	out := slices.Concat(late, over, short, behind)
 	if unrated.Count > 0 {
 		slices.Sort(unrated.Currencies)
 		unrated.Currencies = slices.Compact(unrated.Currencies)
 		out = append(out, unrated)
 	}
 	return out[:min(len(out), mostConcerns)], nil
+}
+
+// short reports whether what is left in a month does not reach the part of an active goal.
+func (in look) short(id string) bool {
+	g, _ := in.Goal(id)
+	return in.judged && g.Active() && g.Part != nil && in.gets[id].Amount < g.Part.Amount
+}
+
+// wanting says that several goals want the same money.
+func (in look) wanting(count int) (Concern, error) {
+	var parts []money.Money
+	for _, g := range in.Goals {
+		if g.Active() && g.Part != nil {
+			parts = append(parts, *g.Part)
+		}
+	}
+	total, err := in.sum(parts...)
+	return Concern{Kind: ConcernShared, Count: count, Amount: total.Amount, Free: money.New(max(in.Left.Amount, 0), in.Left.Currency)}, err
 }
 
 // concern is what is wrong with one goal, or nil.
@@ -395,7 +433,7 @@ func (in look) concern(goal domain.Goal) (*Concern, error) {
 		if out.BillID != "" {
 			return out, nil
 		}
-		path, err := in.going(g, standing)
+		path, err := in.going(g)
 		if reached := path.month(); err == nil && !reached.IsZero() {
 			out.NewDay = monthEnd(reached)
 		}

@@ -75,7 +75,8 @@ const (
 	// the first of the month, for the goals of the view, less what was taken out.
 	Done Case = "done"
 	// Lacking means that the goals still need more this month than is free in all accounts. Amount
-	// is the difference.
+	// is the difference. In this case and the next two Free is what is free in all accounts that can
+	// hold money for goals, in the household's currency; Amount.Missing names what it leaves out.
 	Lacking Case = "lacking"
 	// Open means that nothing was set aside yet this month. Amount is what the goals still need.
 	Open Case = "open"
@@ -107,6 +108,10 @@ const (
 	ConcernOverbooked ConcernKind = "overbooked"
 	// ConcernBehind means that the goal's part is Amount and only Free of what is left in a month reaches it.
 	ConcernBehind ConcernKind = "behind"
+	// ConcernShared stands in place of several ConcernBehind. It means that Count goals of the view get
+	// less than their part, because all active goals of the household together ask for Amount a month
+	// and only Free is left. Both are in the household's currency. Goal.Concern stays ConcernBehind.
+	ConcernShared ConcernKind = "shared"
 	// ConcernUnrated means that Count goals are in no sum, for want of a rate for Currencies.
 	ConcernUnrated ConcernKind = "unrated"
 )
@@ -121,8 +126,7 @@ type Concern struct {
 	Amount, Free       money.Money
 	// Day is the goal's day.
 	Day time.Time
-	// NewDay belongs to ConcernLate: the last day of the month in which the goal is reached with what it
-	// gets now. Zero when it gets nothing, and for the goal of a bill.
+	// NewDay belongs to ConcernLate: the last day of the month of Row.Finish. Zero when it gets nothing, and for the goal of a bill.
 	NewDay time.Time
 	// BillID is the recurring payment that made the goal, whose day and amount only change there.
 	BillID     string
@@ -236,6 +240,17 @@ type Row struct {
 	Reading      Reading
 	// Day is zero for a goal without one.
 	Day time.Time
+	// Since is the day it was added, or that of its first entry. Zero when that is not known, and for
+	// goals that are not about money.
+	Since time.Time
+	// Monthly is the month's part, and for a paused goal the one after the pause. Nil without one.
+	Monthly *money.Money
+	// Finish is the first day of the month in which a goal about money is reached. An active one gets
+	// its part of what is left in a month, after the goals before it, and what one of those no longer
+	// needs goes to the next; the first payment is that of this month. A paused one gets its part from
+	// the month in which the pause ends. It counts the growth the goal names. Zero when that is never.
+	// Order and Trial mean the same by it.
+	Finish time.Time
 	// Percent is how much of the target is reached, rounded down, from 0 to 100.
 	Percent int
 	// Expected is where a goal about money with a day should be today to get there in equal steps
@@ -260,17 +275,11 @@ type Goal struct {
 	// Bill is the recurring payment that made the goal. Its form is over there.
 	Bill *Choice
 
-	// Monthly is the month's part, or for a paused goal the one after the pause. Nil without one.
-	Monthly *money.Money
 	// Left is what is missing to the target, Over what it has beyond it. One of them is nil, both
 	// when that is Unknown.
 	Left, Over *money.Money
 	// Free is what is left of a month for a goal that is behind.
 	Free *money.Money
-	// Finish is the first day of the month in which it is reached with Monthly, the first payment
-	// being that of this month, or of the month the pause ends in. It counts the growth the goal
-	// names. Zero when that is never.
-	Finish time.Time
 	// PausedUntil is zero when it is not paused, FinishedOn when it is not finished or not known.
 	PausedUntil, FinishedOn time.Time
 	// Concern is its own ConcernLate or ConcernBehind, or nil.

@@ -42,6 +42,17 @@ func (s service) Order(ctx context.Context, goalIDs []string) ([]Ordered, error)
 // finishes returns the first day of the month each active goal is reached in, when what is left in
 // a month goes to them in an order. Goals that never are do not appear.
 func (in look) finishes(order []goalplan.Goal) (map[string]time.Time, error) {
+	ways, err := in.together(order)
+	out := make(map[string]time.Time, len(ways))
+	for id, way := range ways {
+		out[id] = way.month()
+	}
+	return out, err
+}
+
+// together returns the paths of the active goals when what is left in a month goes to them in an
+// order. Goals that are never reached do not appear.
+func (in look) together(order []goalplan.Goal) (map[string]path, error) {
 	var going []goalplan.Goal
 	var savers []goalplan.Saver
 	for _, g := range order {
@@ -58,10 +69,10 @@ func (in look) finishes(order []goalplan.Goal) (map[string]time.Time, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]time.Time{}
+	out := map[string]path{}
 	for i, balances := range paths {
 		if balances != nil {
-			out[going[i].ID] = dateutil.AddMonths(dateutil.MonthStart(in.Today), len(balances)-1)
+			out[going[i].ID] = path{from: dateutil.MonthStart(in.Today), balances: balances, reached: true}
 		}
 	}
 	return out, nil

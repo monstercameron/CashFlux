@@ -40,7 +40,9 @@ type Book struct {
 	Left  *money.Money
 
 	netted budgeting.NettedLedger
-	free   map[string]Account
+	// balances are those of today, and leaving is what goes out of each account by the end of the month.
+	balances, leaving map[string]money.Money
+	free              map[string]Account
 }
 
 // Account is an account that can hold money for goals.
@@ -88,6 +90,12 @@ func (b *Book) work(links []domain.TxnLink) error {
 		}
 		b.Left = &left
 	}
+	if b.leaving, err = b.going(); err != nil {
+		return err
+	}
+	if b.balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
+		return err
+	}
 	return b.goals()
 }
 
@@ -98,25 +106,17 @@ func (b *Book) goals() error {
 	if b.Goals, err = goalplan.All(b.All, b.Rates, b.Today); err != nil {
 		return err
 	}
-	going, err := b.going()
-	if err != nil {
-		return err
-	}
-	balances, err := ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today)
-	if err != nil {
-		return err
-	}
 	b.free = map[string]Account{}
 	for _, a := range b.Accounts {
 		if !goalplan.Holds(a) {
 			continue
 		}
-		balance := balances[a.ID]
+		balance := b.balances[a.ID]
 		if balance.Currency == "" {
 			balance = money.Zero(a.Currency)
 		}
 		out := Account{Account: a}
-		if out.Room, err = goalplan.NewRoom(a, balance, going[a.ID], b.All, b.Rates); err != nil {
+		if out.Room, err = goalplan.NewRoom(a, balance, b.leaving[a.ID], b.All, b.Rates); err != nil {
 			return err
 		}
 		if out.Free, err = out.Room.Free(); err != nil {

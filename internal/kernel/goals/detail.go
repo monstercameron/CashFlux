@@ -201,7 +201,6 @@ func (in look) likeliest(g goalplan.Goal) ([]saving.Account, error) {
 
 // outlook fills in what a goal gets, when it is reached, and how it came to where it is.
 func (in look) outlook(g goalplan.Goal, out *Goal) error {
-	out.Monthly = g.Part
 	if left, err := g.TargetAmount.Sub(g.Have); err != nil {
 		return err
 	} else if left.IsPositive() {
@@ -220,11 +219,10 @@ func (in look) outlook(g goalplan.Goal, out *Goal) error {
 	if out.MonthsMet, out.Months, err = in.monthsMet(g); err != nil {
 		return err
 	}
-	path, err := in.going(g, out.Standing)
+	path, err := in.going(g)
 	if err != nil {
 		return err
 	}
-	out.Finish = path.month()
 	out.Ahead = in.days(g, path)
 	if out.Standing != Behind {
 		return nil
