@@ -2802,34 +2802,14 @@ func (s *Store) IsUserSuspended(userID string) (bool, error) {
 
 // AdminOverviewStats holds cross-tenant aggregate counts for the admin overview endpoint.
 type AdminOverviewStats struct {
-	TotalUsers        int64 `json:"totalUsers"`
-	SubsActive        int64 `json:"subsActive"`
-	SubsTrialing      int64 `json:"subsTrialing"`
-	SubsPastDue       int64 `json:"subsPastDue"`
-	SubsCanceled      int64 `json:"subsCanceled"`
-	EstimatedMRRCents int64 `json:"estimatedMrrCents"`
-	TotalBlobBytes    int64 `json:"totalBlobBytes"`
-	TodayRequests     int64 `json:"todayRequests"`
-	TodayTokens       int64 `json:"todayTokens"`
-}
-
-// planMonthlyCents maps known Stripe plan slugs to their monthly-equivalent
-// price in cents (USD). Definitions are documented here so operators know
-// exactly what feeds the MRR estimate.
-//
-//	"monthly"  — $9.99 / month
-//	"annual"   — $99.00 / year  →  $8.25 / month (÷12, rounded)
-//
-// Unknown plan names contribute $0 to avoid silently inflating MRR.
-func planMonthlyCents(plan string) int64 {
-	switch strings.ToLower(strings.TrimSpace(plan)) {
-	case "monthly":
-		return 999
-	case "annual":
-		return 825
-	default:
-		return 0
-	}
+	TotalUsers     int64 `json:"totalUsers"`
+	SubsActive     int64 `json:"subsActive"`
+	SubsTrialing   int64 `json:"subsTrialing"`
+	SubsPastDue    int64 `json:"subsPastDue"`
+	SubsCanceled   int64 `json:"subsCanceled"`
+	TotalBlobBytes int64 `json:"totalBlobBytes"`
+	TodayRequests  int64 `json:"todayRequests"`
+	TodayTokens    int64 `json:"todayTokens"`
 }
 
 // AdminOverview returns cross-tenant aggregate statistics. Blob bytes uses a
@@ -2842,23 +2822,21 @@ func (s *Store) AdminOverview(today time.Time) (AdminOverviewStats, error) {
 		return AdminOverviewStats{}, fmt.Errorf("server store: admin overview user count: %w", err)
 	}
 
-	subRows, err := s.db.Query(`SELECT status, plan FROM subscriptions`)
+	subRows, err := s.db.Query(`SELECT status FROM subscriptions`)
 	if err != nil {
 		return AdminOverviewStats{}, fmt.Errorf("server store: admin overview subscriptions: %w", err)
 	}
 	defer subRows.Close()
 	for subRows.Next() {
-		var status, plan string
-		if err := subRows.Scan(&status, &plan); err != nil {
+		var status string
+		if err := subRows.Scan(&status); err != nil {
 			return AdminOverviewStats{}, fmt.Errorf("server store: admin overview scan subscription: %w", err)
 		}
 		switch strings.ToLower(strings.TrimSpace(status)) {
 		case "active":
 			stats.SubsActive++
-			stats.EstimatedMRRCents += planMonthlyCents(plan)
 		case "trialing":
 			stats.SubsTrialing++
-			stats.EstimatedMRRCents += planMonthlyCents(plan)
 		case "past_due":
 			stats.SubsPastDue++
 		case "canceled":

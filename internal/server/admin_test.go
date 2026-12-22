@@ -53,32 +53,6 @@ func TestFromEnvLoadsAdminUserIDs(t *testing.T) {
 	}
 }
 
-// ---- planMonthlyCents ------------------------------------------------------
-
-func TestPlanMonthlyCents(t *testing.T) {
-	cases := []struct {
-		plan string
-		want int64
-	}{
-		{"monthly", 999},
-		{"MONTHLY", 999},
-		{"annual", 825},
-		{"Annual", 825},
-		{"unknown", 0},
-		{"", 0},
-		{"enterprise", 0},
-	}
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.plan, func(t *testing.T) {
-			got := planMonthlyCents(tc.plan)
-			if got != tc.want {
-				t.Fatalf("planMonthlyCents(%q) = %d, want %d", tc.plan, got, tc.want)
-			}
-		})
-	}
-}
-
 // ---- AdminOverview (aggregate correctness) ---------------------------------
 
 func seedAdminFixture(t *testing.T, store *Store) {
@@ -96,10 +70,10 @@ func seedAdminFixture(t *testing.T, store *Store) {
 		}
 	}
 	subs := []Subscription{
-		{UserID: "ua", ProviderCustomer: "cus_1", ProviderSubscription: "sub_1", Status: "active", Plan: "monthly", UpdatedAt: now},
-		{UserID: "ub", ProviderCustomer: "cus_2", ProviderSubscription: "sub_2", Status: "trialing", Plan: "annual", UpdatedAt: now},
-		{UserID: "uc", ProviderCustomer: "cus_3", ProviderSubscription: "sub_3", Status: "past_due", Plan: "monthly", UpdatedAt: now},
-		{UserID: "ud", ProviderCustomer: "cus_4", ProviderSubscription: "sub_4", Status: "canceled", Plan: "monthly", UpdatedAt: now},
+		{UserID: "ua", ProviderCustomer: "cus_1", ProviderSubscription: "sub_1", Status: "active", Plan: planMonthly, UpdatedAt: now},
+		{UserID: "ub", ProviderCustomer: "cus_2", ProviderSubscription: "sub_2", Status: "trialing", Plan: planAnnual, UpdatedAt: now},
+		{UserID: "uc", ProviderCustomer: "cus_3", ProviderSubscription: "sub_3", Status: "past_due", Plan: planMonthly, UpdatedAt: now},
+		{UserID: "ud", ProviderCustomer: "cus_4", ProviderSubscription: "sub_4", Status: "canceled", Plan: planMonthly, UpdatedAt: now},
 	}
 	for _, sub := range subs {
 		if err := store.PutSubscription(sub); err != nil {
@@ -139,11 +113,6 @@ func TestAdminOverviewAggregates(t *testing.T) {
 	}
 	if stats.SubsCanceled != 1 {
 		t.Errorf("SubsCanceled = %d, want 1", stats.SubsCanceled)
-	}
-	// active=monthly(999) + trialing=annual(825) = 1824
-	wantMRR := int64(999 + 825)
-	if stats.EstimatedMRRCents != wantMRR {
-		t.Errorf("EstimatedMRRCents = %d, want %d", stats.EstimatedMRRCents, wantMRR)
 	}
 	if stats.TodayRequests != 8 {
 		t.Errorf("TodayRequests = %d, want 8", stats.TodayRequests)
@@ -327,7 +296,7 @@ func TestListUsersSubscriptionStatus(t *testing.T) {
 	if alice.SubscriptionStatus != "active" {
 		t.Errorf("alice status = %q, want active", alice.SubscriptionStatus)
 	}
-	if alice.SubscriptionPlan != "monthly" {
+	if alice.SubscriptionPlan != planMonthly {
 		t.Errorf("alice plan = %q, want monthly", alice.SubscriptionPlan)
 	}
 }

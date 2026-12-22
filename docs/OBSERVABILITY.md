@@ -34,7 +34,8 @@ the server falls back to the standard `OTEL_EXPORTER_OTLP_ENDPOINT`. The exporte
 - AI proxy usage: `rate(cashflux_ai_proxy_requests_total[5m])` and `rate(cashflux_ai_proxy_tokens_total[5m])`
 - DB operation rate/latency: `sum by (operation) (rate(cashflux_db_queries_total[5m]))`
 - Billing funnel: `increase(cashflux_billing_events_total[24h])` by event/plan/status, plus
-  `cashflux_billing_mrr_cents` for estimated active MRR without user labels.
+  `cashflux_billing_mrr_cents` for the monthly income from active, paid subscriptions, worked out from the stored ones, and
+  `cashflux_billing_unpriced_subscriptions` for those it leaves out because their price is not known.
 
 ## Alerts And Routing
 

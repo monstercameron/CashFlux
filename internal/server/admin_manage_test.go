@@ -140,7 +140,7 @@ func TestAdminUserDetail(t *testing.T) {
 	if resp.ID != "ua" || resp.Email != "alice@example.com" {
 		t.Errorf("identity = %+v", resp)
 	}
-	if resp.SubscriptionPlan != "monthly" || resp.SubscriptionStatus != "active" {
+	if resp.SubscriptionPlan != planMonthly || resp.SubscriptionStatus != "active" {
 		t.Errorf("subscription = %q/%q, want monthly/active", resp.SubscriptionPlan, resp.SubscriptionStatus)
 	}
 	if resp.UsageTodayRequests != 5 || resp.UsageTodayTokens != 105 {

@@ -95,6 +95,8 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	}
 	if store != nil {
 		store.SetMetrics(cfg.Metrics)
+		pricing := cfg
+		cfg.Metrics.MeasureIncome(func() (SubscriptionIncome, error) { return store.SubscriptionIncome(pricing) })
 	}
 	mux := http.NewServeMux()
 	var app http.Handler

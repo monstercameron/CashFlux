@@ -311,14 +311,14 @@ func seedDemoData(store *Store, now time.Time) (int, error) {
 		reqs, toks                        int64
 	}
 	demos := []demo{
-		{"demo-alice", "github", "alice@demo.dev", "monthly", "active", 42, 18400},
-		{"demo-bob", "google", "bob@demo.dev", "annual", "active", 17, 9100},
-		{"demo-carol", "github", "carol@demo.dev", "monthly", "trialing", 88, 31200},
-		{"demo-dave", "google", "dave@demo.dev", "monthly", "past_due", 4, 1200},
-		{"demo-erin", "github", "erin@demo.dev", "annual", "canceled", 0, 0},
-		{"demo-frank", "google", "frank@demo.dev", "monthly", "active", 61, 24800},
-		{"demo-grace", "github", "grace@demo.dev", "annual", "active", 9, 5300},
-		{"demo-heidi", "google", "heidi@demo.dev", "monthly", "trialing", 130, 47600},
+		{"demo-alice", "github", "alice@demo.dev", planMonthly, "active", 42, 18400},
+		{"demo-bob", "google", "bob@demo.dev", planAnnual, "active", 17, 9100},
+		{"demo-carol", "github", "carol@demo.dev", planMonthly, "trialing", 88, 31200},
+		{"demo-dave", "google", "dave@demo.dev", planMonthly, "past_due", 4, 1200},
+		{"demo-erin", "github", "erin@demo.dev", planAnnual, "canceled", 0, 0},
+		{"demo-frank", "google", "frank@demo.dev", planMonthly, "active", 61, 24800},
+		{"demo-grace", "github", "grace@demo.dev", planAnnual, "active", 9, 5300},
+		{"demo-heidi", "google", "heidi@demo.dev", planMonthly, "trialing", 130, 47600},
 	}
 	count := 0
 	for i, d := range demos {
@@ -471,7 +471,7 @@ func handleAdminUserSetPlan(cfg Config, store *Store) http.HandlerFunc {
 			// defaults (perpetual active with no period end) when only one field is given.
 			sub = Subscription{
 				UserID:               target,
-				Provider:             "manual",
+				Provider:             manualProvider,
 				ProviderCustomer:     "manual:" + target,
 				ProviderSubscription: "manual:" + target,
 				Status:               "active",

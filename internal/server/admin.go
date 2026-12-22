@@ -13,16 +13,19 @@ import (
 
 // AdminOverviewResponse is the JSON body returned by GET /v1/admin/overview.
 type AdminOverviewResponse struct {
-	TotalUsers        int64  `json:"totalUsers"`
-	SubsActive        int64  `json:"subsActive"`
-	SubsTrialing      int64  `json:"subsTrialing"`
-	SubsPastDue       int64  `json:"subsPastDue"`
-	SubsCanceled      int64  `json:"subsCanceled"`
-	EstimatedMRRCents int64  `json:"estimatedMrrCents"`
-	TotalBlobBytes    int64  `json:"totalBlobBytes"`
-	TodayRequests     int64  `json:"todayRequests"`
-	TodayTokens       int64  `json:"todayTokens"`
-	Day               string `json:"day"`
+	TotalUsers   int64 `json:"totalUsers"`
+	SubsActive   int64 `json:"subsActive"`
+	SubsTrialing int64 `json:"subsTrialing"`
+	SubsPastDue  int64 `json:"subsPastDue"`
+	SubsCanceled int64 `json:"subsCanceled"`
+	// EstimatedMRRCents is Income.Cents for consoles that do not know Income yet.
+	EstimatedMRRCents int64 `json:"estimatedMrrCents"`
+	// Income is left out when the server takes no payments.
+	Income         *SubscriptionIncome `json:"income,omitempty"`
+	TotalBlobBytes int64               `json:"totalBlobBytes"`
+	TodayRequests  int64               `json:"todayRequests"`
+	TodayTokens    int64               `json:"todayTokens"`
+	Day            string              `json:"day"`
 }
 
 // AdminUsersResponse is the JSON body returned by GET /v1/admin/users.
@@ -47,19 +50,28 @@ func handleAdminOverview(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInternal, "overview lookup failed")
 			return
 		}
+		income, err := store.SubscriptionIncome(cfg)
+		if err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "income lookup failed")
+			return
+		}
 		auditFromRequest(r, store, user, "admin.overview.read", "admin", "overview")
-		writeJSON(w, AdminOverviewResponse{
+		response := AdminOverviewResponse{
 			TotalUsers:        stats.TotalUsers,
 			SubsActive:        stats.SubsActive,
 			SubsTrialing:      stats.SubsTrialing,
 			SubsPastDue:       stats.SubsPastDue,
 			SubsCanceled:      stats.SubsCanceled,
-			EstimatedMRRCents: stats.EstimatedMRRCents,
+			EstimatedMRRCents: income.Cents,
 			TotalBlobBytes:    stats.TotalBlobBytes,
 			TodayRequests:     stats.TodayRequests,
 			TodayTokens:       stats.TodayTokens,
 			Day:               today.Format("2006-01-02"),
-		})
+		}
+		if cfg.Billing {
+			response.Income = &income
+		}
+		writeJSON(w, response)
 	}
 }
 

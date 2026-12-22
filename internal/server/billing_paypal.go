@@ -84,12 +84,12 @@ func paypalPlanForInterval(cfg Config, interval string) (planID, plan string, er
 	switch strings.ToLower(strings.TrimSpace(interval)) {
 	case "", "annual", "yearly":
 		if id := strings.TrimSpace(cfg.PayPalPlanAnnual); id != "" {
-			return id, "personal_annual", nil
+			return id, planAnnual, nil
 		}
 		return "", "", fmt.Errorf("annual paypal plan is not configured")
 	case "monthly":
 		if id := strings.TrimSpace(cfg.PayPalPlanMonthly); id != "" {
-			return id, "personal_monthly", nil
+			return id, planMonthly, nil
 		}
 		return "", "", fmt.Errorf("monthly paypal plan is not configured")
 	default:

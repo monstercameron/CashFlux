@@ -167,13 +167,13 @@ func stripePriceForIntervalValue(cfg Config, interval string) (string, string, e
 		if price == "" {
 			return "", "", fmt.Errorf("annual stripe price is not configured")
 		}
-		return price, "personal_annual", nil
+		return price, planAnnual, nil
 	case "monthly":
 		price := strings.TrimSpace(cfg.StripePriceMonthly)
 		if price == "" {
 			return "", "", fmt.Errorf("monthly stripe price is not configured")
 		}
-		return price, "personal_monthly", nil
+		return price, planMonthly, nil
 	default:
 		return "", "", fmt.Errorf("billing interval is invalid")
 	}

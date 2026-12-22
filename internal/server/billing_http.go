@@ -767,21 +767,6 @@ func observeBillingTransition(metrics *Metrics, eventType string, previous, next
 	case "invoice.payment_failed":
 		metrics.ObserveBillingEvent("payment_failed", plan, status)
 	}
-	metrics.ObserveBillingMRRDelta(subscriptionMRRCents(next) - subscriptionMRRCents(previous))
-}
-
-func subscriptionMRRCents(sub Subscription) int64 {
-	if !billableSubscriptionStatus(sub.Status) {
-		return 0
-	}
-	switch strings.TrimSpace(sub.Plan) {
-	case "personal_monthly":
-		return 399
-	case "personal_annual":
-		return 292
-	default:
-		return 0
-	}
 }
 
 func billableSubscriptionStatus(status string) bool {
