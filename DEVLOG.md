@@ -1,3 +1,26 @@
+## 2026-12-22 — A test that never ended, and what it hid
+
+About eighty commits landed between a quarter past four and a quarter past six. The longest stop came
+from one test:
+
+- A new browser test of the Admin page asked a server for its users, and the server of the test always
+  said that there are more. The kernel asked for ever. The run was ended after twenty minutes, and we had
+  read "no failure" where nothing had run. A run that was ended is not a run. The list now ends when a page
+  brings nobody new, and a new browser test has to run by name once before its commit may land.
+- With that repaired, all browser tests ran to their end for the first time today. Nine are red, each with
+  an owner and a reason in docs/port/RED_TESTS.md. The list may only get shorter.
+- The amount a goal asks for and the month it is reached in came from two rules, and only one of them
+  counted growth. The first is worked out with the function of the second now, and a proof shows that no
+  smaller amount is enough. The late date of the house goal in the example had another cause: a usual
+  month leaves less for it than it asks for.
+- Allocate and Home each forgot what the other counted, so Allocate offered money that Home kept back.
+  Tests now make households with every mixture of bills, goals and an amount to keep, and compare the pages.
+- The check of one commit did not build the old app and the commands that use what it changes, so a changed
+  function was first noticed on a train and stopped it for everybody. The single check is about to build them
+  as well.
+- Somebody took pictures of a commit that had been replaced hours before. The script for pictures names the
+  newer one and stops.
+
 ## 2026-12-22 — Setup, Help, Health and Planning, and a check that never ended
 
 More than fifty commits landed between three and a quarter past four, and with them kernel areas that

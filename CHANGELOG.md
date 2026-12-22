@@ -7,6 +7,18 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- One payment can move to another day or be left out once, and Planning shows first what that does to the cash.
+- One month can have another amount for everyday spending, and the other months keep theirs.
+- Allocate and Files work on the household's real figures. Allocate shows where the money goes, and Files says what each file belongs to.
+- Goals shows every goal as a way towards its day, and dragging the amount a month moves the end.
+- Loans show the way out of each loan with an extra amount, and Cards show what was owed month by month.
+- Net worth begins with one line that shows how it moved and says which round figure comes next.
+- Investments say the gain at every point of their history and why two results differ.
+- Transactions can be found, selected and filed with fewer steps. Categories say where they come from and which transactions a rule files.
+- A household can choose the look of CashFlux and the pages of its menu in Settings. The name and the sentence of an own page change where they stand.
+- Studio shows its ready tiles whole. Files can be dropped anywhere on a page that takes them, and a picture opens on the whole screen.
+- Setup says what can be spent after one question.
+- Transactions and Categories say when a receipt counts whole because its parts do not add up.
 - Planning works on the household's real figures: how the cash goes from day to day, the day it gets tight, each payment by name, and what everyday spending leaves.
 - An amount to keep at all times is no longer part of "You can spend" on Home. It has a line of its own, and Home says when less than that is left.
 - The kernel asks the first questions of a new household, answers common ones on Help and counts the first steps. Help opens with those questions.
@@ -62,6 +74,8 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- A goal that counts on growth asks for less each month, because the growth counts for the amount as well as for the date. An expected growth of 6% is what a whole year brings: $10,000.00 become $10,600.00 and not $10,616.79. Goals without growth ask for the same as before.
+- Goals and Allocate offer what Home says is free to spend.
 - Allocate shares out money without giving a debt or a goal more than it needs. It sets the money aside where it is, and Undo takes back only that.
 - Files are on the disk of the browser before a record names them.
 - The history keeps changes by age and size, not the newest 200, and one press of the undo key takes back one command (#594, #595, #597, #683).
@@ -89,6 +103,18 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- A line of a file that was imported once is not booked again after its payment was renamed, moved or deleted. The new import also knows the lines that the old page brought in.
+- A weekly budget plans each week with the limit it has in that week.
+- Gains of sold investments are added up in the currency of the sale, and sales without a known cost are named instead of counted as nothing.
+- A statement that is matched again replaces a correction made by hand in between.
+- What was paid off a loan is no longer listed as money without an account.
+- Budgets opens when a coming payment has no exchange rate.
+- Charts of income and lists limited to a tag show their entries again on pages made in earlier versions.
+- Paused bills are left out of repeating totals, and refunds do not shorten the days the cash lasts.
+- A snooze and a hidden payment end when the chosen day begins, also where the clocks change at midnight.
+- When a file cannot be read by the AI service, the import names the reason: no credit, a busy service, settings that do not fit, or the file itself.
+- The keys n and / work on every page that names them.
+- On phones long titles, large text and buttons have the room they need, the sum and the button of a long page stay in sight, and messages no longer cover buttons.
 - Undo takes back the change you just made, and no longer a setting instead of it.
 - No money is set aside for a goal that cannot count it. The reason is shown and nothing is booked.
 - The payment of a loan is worked out to the cent as the lender does it, and the page says why the last one differs.
