@@ -113,13 +113,13 @@ func TestBudgetIncomeSourcesNativeHostKeepsSelectionAndLastMonthOrderAcrossAvera
 	assertSources("$100.00", "$200.00", "$100.00")
 	byTestID(f, "input", "budgets-zbb-average").Change("true")
 	f.Stabilize()
-	assertSources("$200.00", "$66.66", "$200.00")
+	assertSources("$200.00", "$66.67", "$200.00")
 	if !reflect.DeepEqual(controls.Draft.Get().Cats, []string{"a"}) {
 		t.Fatal("averaging discarded selection", controls.Draft.Get())
 	}
 	byTestID(f, "label", "budgets-zbb-source-b").Children()[0].Change("true")
 	f.Stabilize()
-	assertSources("$200.00", "$66.66", "$266.66")
+	assertSources("$200.00", "$66.67", "$266.67")
 	byTestID(f, "input", "budgets-zbb-average").Change("false")
 	f.Stabilize()
 	assertSources("$100.00", "$200.00", "$300.00")

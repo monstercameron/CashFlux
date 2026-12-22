@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ func TestBudgetBC4InlineLimitWritesHistory(t *testing.T) {
 			f := render.New(t)
 			defer f.Cleanup()
 			f.Render(ui.CreateElement(BudgetRow, budgetRowProps{Status: budgeting.Status{Budget: b, Limit: b.Limit, Spent: money.Zero("USD"), Remaining: b.Limit}, Category: "Transportation", OnDelete: func(string) {}}))
+			before := a.Budgets()[0].LimitHistory
 			open := byTestID(f, "button", "budget-limit-btn-"+b.ID)
 			if open == nil {
 				t.Fatal("missing inline editor trigger")
@@ -67,7 +69,7 @@ func TestBudgetBC4InlineLimitWritesHistory(t *testing.T) {
 				}
 				form.Submit()
 			}
-			f.Stabilize()
+			awaitSave(t, f, func() bool { return !reflect.DeepEqual(a.Budgets()[0].LimitHistory, before) })
 			for _, date := range []time.Time{sep, oct, oct.AddDate(0, 4, 0)} {
 				in, err := a.BudgetViewInput(date)
 				if err != nil {

@@ -40,15 +40,16 @@ func TestAutoBudgetSaveIsAtomicWhenOneSelectedBudgetIsInvalid(t *testing.T) {
 	app := guardTestApp(t)
 	for _, category := range []domain.Category{
 		{ID: "valid", Name: "Valid", Kind: domain.KindExpense},
-		{ID: "invalid", Name: "Invalid", Kind: domain.KindExpense},
 	} {
 		if err := app.PutCategory(category); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// A budget without a name takes that of its category since the kernel saves budgets, so what cannot be
+	// saved here is a budget for a category that is gone.
 	rows := []budgeting.BudgetSuggestion{
 		{CategoryID: "valid", CategoryName: "Valid", MonthlyMinor: 5_000},
-		{CategoryID: "invalid", CategoryName: "", MonthlyMinor: 5_000},
+		{CategoryID: "invalid", CategoryName: "Invalid", MonthlyMinor: 5_000},
 	}
 	closed := false
 	tuning := budgeting.PrepareAutoBudgetTuning(rows, nil, map[string]bool{"valid": true, "invalid": true})
@@ -59,13 +60,17 @@ func TestAutoBudgetSaveIsAtomicWhenOneSelectedBudgetIsInvalid(t *testing.T) {
 	if closed {
 		t.Fatal("AutoBudget closed after a rejected atomic batch")
 	}
+	tuning = budgeting.PrepareAutoBudgetTuning(rows[:1], nil, map[string]bool{"valid": true})
+	saveAutoBudget(tuning, nil, "USD", ratesUSD(), time.Date(2026, time.July, 15, 0, 0, 0, 0, time.UTC), nil, nil, nil, func() { closed = true })
+	if got := app.Budgets(); len(got) != 1 || got[0].Name != "Valid" || !closed {
+		t.Fatalf("the valid row alone: closed=%v budgets=%+v", closed, got)
+	}
 }
 
 func TestBudgetTemplateBatchPreservesSavingDirectionAndRollsBackInvalidRow(t *testing.T) {
 	app := guardTestApp(t)
 	for _, category := range []domain.Category{
 		{ID: "retirement", Name: "Retirement", Kind: domain.KindExpense},
-		{ID: "invalid", Name: "Invalid", Kind: domain.KindExpense},
 	} {
 		if err := app.PutCategory(category); err != nil {
 			t.Fatal(err)
@@ -74,7 +79,7 @@ func TestBudgetTemplateBatchPreservesSavingDirectionAndRollsBackInvalidRow(t *te
 	now := time.Date(2026, time.July, 15, 0, 0, 0, 0, time.UTC)
 	proposals := []budgeting.BudgetProposal{
 		{Category: domain.Category{ID: "retirement", Name: "Retirement"}, Bucket: budgeting.BucketSavings, LimitMinor: 10_000},
-		{Category: domain.Category{ID: "invalid", Name: ""}, Bucket: budgeting.BucketNeeds, LimitMinor: 5_000},
+		{Category: domain.Category{ID: "invalid", Name: "Invalid"}, Bucket: budgeting.BucketNeeds, LimitMinor: 5_000},
 	}
 	cp := budgetAddFormComponentProps{App: app}
 	budgetAddApplyTemplate(cp, proposals, nil, "USD", now)

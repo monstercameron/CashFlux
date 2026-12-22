@@ -15,7 +15,7 @@ import (
 )
 
 // IncomeSource is a selectable income-category fact. Minor is an independently
-// truncated monthly average in the input rate table's base currency. It is only
+// rounded monthly average in the input rate table's base currency. It is only
 // available when Known is true; known zero and unknown income remain distinct.
 type IncomeSource struct {
 	CategoryID string

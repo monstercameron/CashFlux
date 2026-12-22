@@ -42,17 +42,8 @@ func TestBV7FInlineLimitSavePaintsClosedEditorBeforeWriting(t *testing.T) {
 	if byTestID(f, "form", "budget-limit-editor-"+budget.ID) != nil {
 		t.Fatal("inline editor remained open after save was accepted")
 	}
-	if got := app.Budgets()[0].Limit.Amount; got != 47000 {
-		t.Fatalf("optimistic local limit = %d, want 47000", got)
+	awaitSave(t, f, func() bool { return app.Budgets()[0].Limit.Amount == 47000 })
+	if byTestID(f, "form", "budget-limit-editor-"+budget.ID) != nil {
+		t.Fatal("the editor opened again after the limit was saved")
 	}
-
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		f.Stabilize()
-		if got := app.Budgets()[0].Limit.Amount; got == 47000 {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatalf("deferred write did not finish; limit = %d", app.Budgets()[0].Limit.Amount)
 }

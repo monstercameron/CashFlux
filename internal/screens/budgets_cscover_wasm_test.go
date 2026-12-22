@@ -285,7 +285,7 @@ func TestCSCOVERApplyValidationAndWriteFailureKeepModalOpen(t *testing.T) {
 		t.Fatal("empty cover completed")
 	}
 	completeCoverAll(a, m, nil, []budgeting.CoverRequest{{DestinationID: "missing"}}, vw, actions)
-	if message != uistate.T("budgets.writeFailed") || done {
+	if message != uistate.T("kernel.notFound") || done {
 		t.Fatal("rejected write completed")
 	}
 	message = ""

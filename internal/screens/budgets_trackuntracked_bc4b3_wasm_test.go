@@ -66,6 +66,10 @@ func TestUntrackedApplyPlanRejectsStaleDestinationBeforeWriting(t *testing.T) {
 
 func TestUntrackedApplyWritesNewAndRaisedBudgetsWithHistory(t *testing.T) {
 	app := guardTestApp(t)
+	// The new budget belongs to the person whose view is open, so that person has to exist.
+	if err := app.PutMember(domain.Member{ID: "member-1", Name: "Ann"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, category := range []domain.Category{
 		{ID: "bc4b3-new", Name: "Annual bill", Kind: domain.KindExpense},
 		{ID: "bc4b3-extra", Name: "Other", Kind: domain.KindExpense},
