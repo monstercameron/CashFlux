@@ -310,6 +310,46 @@ func TestWithLeavesTheBookAsItWas(t *testing.T) {
 	}
 }
 
+// TestDecidedTransfersAreNotFree keeps money that was given away on Allocate from being given to a goal
+// as well, until the transfer is made (#570).
+func TestDecidedTransfersAreNotFree(t *testing.T) {
+	card := account("visa", domain.TypeCreditCard, usd(-90000))
+	card.MinPayment, card.DueDayOfMonth = usd(10000), 28
+	decided := func(id, from, to string, cents int64) domain.Earmark {
+		return domain.Earmark{ID: id, FromID: from, DestinationID: to, DestinationKind: domain.EarmarkKindAccount, Amount: usd(cents), Currency: "USD", CreatedAt: day(3, 17)}
+	}
+	pays := bill("visa-bill", usd(-10000), day(3, 28))
+	for name, c := range map[string]struct {
+		all   []domain.Earmark
+		items []domain.Recurring
+		want  int64
+	}{
+		"to savings":                     {all: []domain.Earmark{decided("a", "chk", "sav", 30000)}, want: 170000},
+		"two of them":                    {all: []domain.Earmark{decided("a", "chk", "sav", 30000), decided("b", "chk", "visa", 5000)}, want: 165000},
+		"it also pays the bill":          {all: []domain.Earmark{decided("b", "chk", "visa", 15000)}, items: []domain.Recurring{pays}, want: 185000},
+		"the bill is more":               {all: []domain.Earmark{decided("b", "chk", "visa", 4000)}, items: []domain.Recurring{pays}, want: 190000},
+		"from another account":           {all: []domain.Earmark{decided("a", "sav", "chk", 30000)}, want: 200000},
+		"nobody said where the money is": {all: []domain.Earmark{decided("a", "", "sav", 30000)}, want: 200000},
+		"from an account that is gone":   {all: []domain.Earmark{decided("a", "old", "sav", 30000)}, want: 200000},
+		"more than there is":             {all: []domain.Earmark{decided("a", "chk", "sav", 300000)}, want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := home(t, account("chk", domain.TypeChecking, usd(200000)), account("sav", domain.TypeSavings, usd(0)), card)
+			kerneltest.Seed(t, f, kernel.Earmarks, c.all...)
+			kerneltest.Seed(t, f, kernel.Recurring, c.items...)
+			b := read(t, f)
+			for i := range c.items {
+				if list, err := b.Ahead(day(3, 31)); err != nil || list[len(list)-1].DebtID != "visa" {
+					t.Fatalf("item %d pays %+v, %v", i, list, err)
+				}
+			}
+			if a, ok := b.Holder("chk"); !ok || a.Free != usd(c.want) {
+				t.Errorf("%v is free, want %d", a.Free, c.want)
+			}
+		})
+	}
+}
+
 // TestAmountsThatDoNotFitAreAnError keeps a sum that is too large from turning into free money.
 func TestAmountsThatDoNotFitAreAnError(t *testing.T) {
 	f := home(t, account("chk", domain.TypeChecking, usd(200000)))

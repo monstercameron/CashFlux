@@ -9,6 +9,8 @@ Accountsaccounts.API
 Activityactivity.API
 Adminadmin.API
 Allocationallocation.API
+// OldAllocation serves the screen that the new page replaces, and goes away with it.
+OldAllocationallocation.OldAPI
 Artifactsartifacts.API
 Assistantassistant.API
 Budgetsbudgets.API

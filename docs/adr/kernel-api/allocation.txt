@@ -50,7 +50,8 @@ const SetAside
 const Stay
 const Transfer
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
+func NewOld(k *kernel.Kernel) OldAPI
 func Reactions() []kernel.Hook
 type API interface {
 // Sources returns the accounts money can be shared out from: cash and savings accounts in use
@@ -72,8 +73,9 @@ Rules(ctx context.Context) (RulesForm, error)
 // with ProblemAmount, ProblemFrom, ProblemFree, ProblemFixed or ProblemNothing.
 Share(ctx context.Context, share Share) (kernel.Receipt, error)
 // Transferred takes a transfer off the list because it was made. It adds no transaction. A
-// transfer to the same place, dated on or after Waiting.Since and of at least Waiting.Arrives,
-// does the same by itself when it is added, for the oldest waiting transfer it covers.
+// transfer to the same place, dated on or after Waiting.Since, does the same by itself when it is
+// added: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
+// long as its money lasts.
 Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 // Forget takes a transfer off the list because it will not be made. The money is free again.
 Forget(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
@@ -148,6 +150,46 @@ Namestring
 Stampkernel.Stamp
 WeightsWeights
 }
+type Old struct {
+// Plan has no Places when no weight counts.
+Plan
+// Unreadable says that a field is no amount, and nothing is split then.
+Unreadablebool
+// Amount, Reserve, Most and Shared are in minor units of the main currency. Shared is Amount less
+// Reserve, and Kept is what no place gets of Amount.
+Amount, Reserve, Most, Shared, Keptint64
+// Goals and Transfers count the places that get something, and ToGoals and ToMove add it up.
+// What stays where it is counts in neither.
+Goals, Transfersint
+ToGoals, ToMovemoney.Money
+// Refused says why Carry would refuse; nil when it would not.
+Refusederror
+// Yearly has the lines of Plan.Compare, and debts without interest after them.
+Yearly[]OldYearly
+// Apart is the difference between the first two lines of Yearly, nil without two amounts. Near
+// says that it is so small that either is fine.
+Apart*money.Money
+Nearbool
+}
+type OldAPI interface {
+// Look is API.Plan with the weights, the split and the limit that are on the screen in place of
+// the household's rules. It saves nothing.
+Look(ctx context.Context, ask OldAsk) (Old, error)
+// Carry is API.Share for what Look showed.
+Carry(ctx context.Context, id string, ask OldAsk, seen kernel.Stamp) (kernel.Receipt, error)
+}
+type OldAsk struct {
+MemberIDstring
+// Amount, Reserve and Most are as typed. Reserve is taken off Amount.
+Amount, Reserve, Moststring
+Weightsdomain.AllocationProfile
+Fillbool
+}
+type OldYearly struct {
+Yearly
+// Takes is what the place can take when that is less than Shared.
+Takes*money.Money
+}
 type Opening struct {
 CaseCase
 First, Second*Place
@@ -213,6 +255,9 @@ Restmoney.Money
 // Over is how much more the Fixed amounts are than Amount. Nil when they fit.
 Over*money.Money
 OpeningOpening
+// Step is the step of Fix my finances that money goes to first. It is nil with every mix but
+// MixPlan, and when all steps are done.
+Step*Step
 // Concern is the one thing to know before sharing out; nil when there is none.
 Concern*Concern
 // Places are the ones that can take money, first the one that comes first.
@@ -285,6 +330,13 @@ AccountID, Namestring
 Freemoney.Money
 }
 type Split string
+type Step struct {
+// Kind is a fixplan.StepKind. It stands in the addresses of that page.
+Kindstring
+// Ask says that nobody knows yet whether the step is done, because its question has no answer. No
+// place is InPlan then, and the page can offer to answer it.
+Askbool
+}
 type Waiting struct {
 IDstring
 Stampkernel.Stamp

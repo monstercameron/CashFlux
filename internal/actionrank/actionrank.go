@@ -3,7 +3,7 @@
 // Package actionrank orders the things a household could do next, and says why
 // one comes above another (WF-SM3).
 //
-// It is not internal/allocate. That answers "where should this dollar go" and
+// It is not internal/kernel/allocation. That answers "where should this dollar go" and
 // ranks money destinations; this answers "which of these jobs should I do
 // first", and the jobs are not all about moving money — cancelling a
 // subscription, calling a lender, fixing a category.

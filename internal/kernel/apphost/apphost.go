@@ -60,12 +60,14 @@ type Host struct {
 	Activity   activity.API
 	Admin      admin.API
 	Allocation allocation.API
-	Artifacts  artifacts.API
-	Assistant  assistant.API
-	Budgets    budgets.API
-	Categories categories.API
-	Credit     credit.API
-	Dashboard  dashboard.API
+	// OldAllocation serves the screen that the new page replaces, and goes away with it.
+	OldAllocation allocation.OldAPI
+	Artifacts     artifacts.API
+	Assistant     assistant.API
+	Budgets       budgets.API
+	Categories    categories.API
+	Credit        credit.API
+	Dashboard     dashboard.API
 	// OldDashboard serves the screen that the new dashboard replaces, and goes away with it.
 	OldDashboard dashboard.OldAPI
 	Debt         debt.API
@@ -143,6 +145,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Activity:      activity.New(k),
 		Admin:         admin.New(k),
 		Allocation:    allocation.New(k),
+		OldAllocation: allocation.NewOld(k),
 		Artifacts:     artifacts.New(k),
 		Assistant:     assistant.New(k),
 		Budgets:       budgets.New(k),

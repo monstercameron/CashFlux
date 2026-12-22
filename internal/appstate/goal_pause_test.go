@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestPauseGoalSetsPausedUntil(t *testing.T) {
@@ -81,4 +82,30 @@ func TestSweepEndedGoalPausesResumesAndNudgesOnce(t *testing.T) {
 	if n != 0 {
 		t.Errorf("second sweep swept %d, want 0 (once-guard)", n)
 	}
+}
+
+func newAllocApp(t *testing.T) *App {
+	t.Helper()
+	app, err := New(nil, false)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return app
+}
+
+// allocSeedGoal adds a goal to the store and returns it.
+func allocSeedGoal(t *testing.T, app *App, id, name string, target, current int64) domain.Goal {
+	t.Helper()
+	g := domain.Goal{
+		ID:            id,
+		Name:          name,
+		Scope:         domain.ScopeShared,
+		OwnerID:       domain.GroupOwnerID,
+		TargetAmount:  money.New(target, "USD"),
+		CurrentAmount: money.New(current, "USD"),
+	}
+	if err := app.PutGoal(g); err != nil {
+		t.Fatalf("PutGoal: %v", err)
+	}
+	return g
 }

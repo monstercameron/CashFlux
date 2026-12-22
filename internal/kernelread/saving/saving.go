@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 // usualMonths is how many whole months the usual month is made of.
@@ -133,7 +134,8 @@ func (b *Book) goals() error {
 }
 
 // going adds up what the household's list of dues takes out of each account until the end of the
-// month, with what is overdue. A due in a currency without a
+// month, with what is overdue, and what the transfers take that were decided on Allocate. A transfer
+// that pays a debt pays the bill for it too, so that is counted once. A due in a currency without a
 // rate is not known in the currency of the account; nobody can say then what is free, so it counts as
 // everything there is.
 func (b *Book) going() (map[string]money.Money, error) {
@@ -141,7 +143,7 @@ func (b *Book) going() (map[string]money.Money, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]money.Money{}
+	out, forDebt := map[string]money.Money{}, map[[2]string]money.Money{}
 	for _, a := range b.Accounts {
 		out[a.ID] = money.Zero(a.Currency)
 	}
@@ -161,6 +163,29 @@ func (b *Book) going() (map[string]money.Money, error) {
 			return nil, err
 		}
 		if out[account.ID], err = out[account.ID].Add(amount); err != nil {
+			return nil, err
+		}
+		if due.DebtID == "" {
+			continue
+		}
+		way := [2]string{account.ID, due.DebtID}
+		if forDebt[way].Currency == "" {
+			forDebt[way] = money.Zero(account.Currency)
+		}
+		if forDebt[way], err = forDebt[way].Add(amount); err != nil {
+			return nil, err
+		}
+	}
+	decided, err := waiting.Leaving(b.decided, func(fromID, toID string) money.Money { return forDebt[[2]string{fromID, toID}] })
+	if err != nil {
+		return nil, err
+	}
+	for id, amount := range decided {
+		so, ok := out[id]
+		if !ok {
+			continue // The account is gone.
+		}
+		if out[id], err = so.Add(amount); err != nil {
 			return nil, err
 		}
 	}

@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
-	"github.com/monstercameron/CashFlux/internal/allocate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -702,13 +701,6 @@ func withoutServices(recs []domain.Recurring) []domain.Recurring {
 		}
 	}
 	return out
-}
-
-// AllocProfiles returns every saved capital-allocation weight profile.
-func (a *App) AllocProfiles() []domain.AllocationProfile {
-	v, err := a.store.ListAllocProfiles()
-	a.logErr("alloc profiles", err)
-	return v
 }
 
 // Formulas returns every saved custom formula.
@@ -1632,32 +1624,6 @@ func (a *App) PutRecurring(r domain.Recurring) error {
 // changes transaction history.
 func (a *App) RecurringPaymentSuggestions() []txnclassify.PaymentSuggestion {
 	return txnclassify.FindRecurringPaymentSuggestions(a.Transactions(), a.Accounts(), a.Recurring())
-}
-
-// PutAllocProfile saves a capital-allocation weight profile (needs an ID and a name).
-func (a *App) PutAllocProfile(p domain.AllocationProfile) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	if p.ID == "" {
-		return fmt.Errorf("appstate: allocation profile needs an id")
-	}
-	if strings.TrimSpace(p.Name) == "" {
-		return fmt.Errorf("appstate: allocation profile needs a name")
-	}
-	if err := a.store.PutAllocProfile(p); err != nil {
-		return err
-	}
-	a.log.Info("allocation profile saved", "id", p.ID)
-	return nil
-}
-
-// DeleteAllocProfile removes a saved allocation profile.
-func (a *App) DeleteAllocProfile(id string) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	return a.del("alloc profile", id, a.store.DeleteAllocProfile)
 }
 
 // PutFormula saves a custom formula (needs an ID, a name, and an expression).
@@ -3738,127 +3704,6 @@ func (a *App) PutSettings(s store.Settings) error {
 		return err
 	}
 	a.log.Info("settings saved")
-	return nil
-}
-
-// --- allocation application (L17) ---
-
-// AllocationResult summarises the outcome of ApplyAllocation so the UI can
-// show exactly what happened.
-type AllocationResult struct {
-	GoalsFunded    int   // number of goals that received a contribution
-	GoalDollars    int64 // total minor units added to goals
-	EarmarksMade   int   // number of earmarks created
-	EarmarkDollars int64 // total minor units earmarked
-	Overflow       int64 // minor units that could not be added to goals because they are already complete
-}
-
-// undoSnapshot holds the pre-apply dataset for single-step undo.
-var undoSnapshot *store.Dataset
-
-// ApplyAllocation commits a set of Actions returned by allocate.PlanActions.
-// Goals receive contributions (CurrentAmount is bumped, capped at TargetAmount;
-// any excess is reported in AllocationResult.Overflow but never silently lost).
-// Account and debt earmarks are persisted as domain.Earmark records.
-//
-// The operation is atomic: the full dataset is snapshotted before any writes,
-// and on any error the snapshot is restored so the store is left unchanged.
-// On success the pre-apply snapshot is stored for UndoLastAllocation.
-func (a *App) ApplyAllocation(actions []allocate.Action) (AllocationResult, error) {
-	snap, err := a.store.Snapshot()
-	if err != nil {
-		return AllocationResult{}, fmt.Errorf("appstate: apply allocation: snapshot: %w", err)
-	}
-
-	var result AllocationResult
-	for _, act := range actions {
-		if err := a.applyAllocationAction(act, &result); err != nil {
-			// Atomically roll back to the pre-apply snapshot.
-			if loadErr := a.store.Load(snap); loadErr != nil {
-				a.log.Error("apply allocation rollback failed", "rollbackErr", loadErr, "originalErr", err)
-			}
-			return AllocationResult{}, fmt.Errorf("appstate: apply allocation: %w", err)
-		}
-	}
-
-	undoSnapshot = &snap
-	a.log.Info("allocation applied",
-		"goals", result.GoalsFunded, "goalDollars", result.GoalDollars,
-		"earmarks", result.EarmarksMade, "earmarkDollars", result.EarmarkDollars,
-		"overflow", result.Overflow)
-	return result, nil
-}
-
-func (a *App) applyAllocationAction(act allocate.Action, result *AllocationResult) error {
-	switch act.Kind {
-	case allocate.GoalContribution:
-		g, ok, err := a.store.GetGoal(act.DestinationID)
-		if err != nil {
-			return fmt.Errorf("load goal %q: %w", act.DestinationID, err)
-		}
-		if !ok {
-			return fmt.Errorf("goal %q not found", act.DestinationID)
-		}
-		if !goals.AcceptsMoney(g) {
-			return fmt.Errorf("goal %q does not accept monetary contributions", act.DestinationID)
-		}
-		headroom := g.TargetAmount.Amount - g.CurrentAmount.Amount
-		if headroom < 0 {
-			headroom = 0
-		}
-		credit := act.Amount
-		if credit > headroom {
-			result.Overflow += credit - headroom
-			credit = headroom
-		}
-		if credit > 0 {
-			g.CurrentAmount.Amount += credit
-			if err := a.PutGoal(g); err != nil {
-				return fmt.Errorf("save goal %q: %w", act.DestinationID, err)
-			}
-		}
-		result.GoalsFunded++
-		result.GoalDollars += credit
-
-	case allocate.AccountEarmark, allocate.DebtPaydownEarmark:
-		kind := domain.EarmarkKindAccount
-		if act.Kind == allocate.DebtPaydownEarmark {
-			kind = domain.EarmarkKindDebt
-		}
-		cur := a.Settings().BaseCurrency
-		if cur == "" {
-			cur = "USD"
-		}
-		em := domain.Earmark{
-			ID:              id.New(),
-			DestinationID:   act.DestinationID,
-			DestinationKind: kind,
-			Amount:          money.New(act.Amount, cur),
-			Currency:        cur,
-			CreatedAt:       a.clock(),
-		}
-		if err := a.store.PutEarmark(em); err != nil {
-			return fmt.Errorf("save earmark for %q: %w", act.DestinationID, err)
-		}
-		result.EarmarksMade++
-		result.EarmarkDollars += act.Amount
-	}
-	return nil
-}
-
-// UndoLastAllocation restores the dataset to the state before the last
-// ApplyAllocation call. It is a no-op (returns an error) when there is no
-// snapshot to restore.
-func (a *App) UndoLastAllocation() error {
-	if undoSnapshot == nil {
-		return fmt.Errorf("appstate: no allocation to undo")
-	}
-	snap := *undoSnapshot
-	undoSnapshot = nil
-	if err := a.store.Load(snap); err != nil {
-		return fmt.Errorf("appstate: undo allocation: %w", err)
-	}
-	a.log.Info("allocation undone")
 	return nil
 }
 

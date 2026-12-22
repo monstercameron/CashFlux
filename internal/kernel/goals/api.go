@@ -20,8 +20,10 @@
 // Free. What an account can still give goals: its balance from the transactions up to and including
 // today, less everything set aside there for any goal of anybody, less what the household's one list
 // of dues takes out of it from now until the last day of this month, both included, with what is
-// overdue. Income that is still to come does not count. It is never below zero. Accounts that can
-// hold money for goals are checking, debit, savings and cash accounts that are in use.
+// overdue, less the transfers that were decided on Allocate and are still to be made. A transfer that
+// pays a debt and the bill for the same debt count once. Income that is still to come does not count.
+// It is never below zero. Accounts that can hold money for goals are checking, debit, savings and cash
+// accounts that are in use.
 //
 // The month's part. With an amount a month of its own a goal gets that. Otherwise, with a day, it is
 // what was missing at the start of the month divided by the months left and rounded up to the

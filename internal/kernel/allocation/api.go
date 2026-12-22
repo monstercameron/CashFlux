@@ -39,8 +39,9 @@ type API interface {
 	// with ProblemAmount, ProblemFrom, ProblemFree, ProblemFixed or ProblemNothing.
 	Share(ctx context.Context, share Share) (kernel.Receipt, error)
 	// Transferred takes a transfer off the list because it was made. It adds no transaction. A
-	// transfer to the same place, dated on or after Waiting.Since and of at least Waiting.Arrives,
-	// does the same by itself when it is added, for the oldest waiting transfer it covers.
+	// transfer to the same place, dated on or after Waiting.Since, does the same by itself when it is
+	// added: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
+	// long as its money lasts.
 	Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 	// Forget takes a transfer off the list because it will not be made. The money is free again.
 	Forget(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
@@ -115,6 +116,9 @@ type Plan struct {
 	// Over is how much more the Fixed amounts are than Amount. Nil when they fit.
 	Over    *money.Money
 	Opening Opening
+	// Step is the step of Fix my finances that money goes to first. It is nil with every mix but
+	// MixPlan, and when all steps are done.
+	Step *Step
 	// Concern is the one thing to know before sharing out; nil when there is none.
 	Concern *Concern
 	// Places are the ones that can take money, first the one that comes first.
@@ -137,6 +141,15 @@ type Plan struct {
 	// MixName is the name of a mix of the household's own; empty for a built-in one.
 	MixName string
 	Keep    *money.Money
+}
+
+// Step is a step of Fix my finances.
+type Step struct {
+	// Kind is a fixplan.StepKind. It stands in the addresses of that page.
+	Kind string
+	// Ask says that nobody knows yet whether the step is done, because its question has no answer. No
+	// place is InPlan then, and the page can offer to answer it.
+	Ask bool
 }
 
 // Choice is somebody to filter by.

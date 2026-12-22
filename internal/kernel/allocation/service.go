@@ -4,5 +4,7 @@ package allocation
 
 import "github.com/monstercameron/CashFlux/internal/kernel"
 
-// New returns the allocation area on k, or nil while its logic has not been moved here.
-func New(*kernel.Kernel) API { return nil }
+type service struct{ k *kernel.Kernel }
+
+// New returns the allocation area on k.
+func New(k *kernel.Kernel) API { return service{k} }
