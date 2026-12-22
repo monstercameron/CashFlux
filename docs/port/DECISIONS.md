@@ -33,6 +33,7 @@ A figure that stands on two pages comes from one function. The owner writes it, 
 - **Formula names** (`alloc_*`, `pool_*` and others) keep their meaning. A new meaning gets a new name.
 - **One amount to keep** replaces the three of today. It starts with the largest one already set and is changed in the Bills form.
 - **Alerts on saved views** of Transactions keep working until their owner has turned them into a budget or removed them.
+- **Saving** (#695): the whole household is written after each command that changed something, a moment later, several commands together and one save at a time. It is saved when the device's transaction has completed, and the state before stays readable until then. Storage, format and encryption are those of the current app (`internal/saved`), so each app opens what the other has saved. The app says nothing while this works. When it does not, one message on every page says why, offers a copy and stays until it works again. What cannot be opened is never written over: saving stays off until the person decides, and a copy of the original is kept. Two windows: one without changes of its own follows the other, one with changes stops saving and lets the person download a copy before it opens what is saved. Nothing is merged silently. `formal/saved/Windows.tla` is the model, `internal/keep` the code (Kernel A).
 
 ## 3. Addresses
 
