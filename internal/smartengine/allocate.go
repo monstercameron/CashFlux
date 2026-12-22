@@ -81,7 +81,7 @@ func al1SuggestedProfile(in Input) []smart.Insight {
 // SMART-AL3 — Smart reserve suggestion. Pre-fills the emergency-buffer reserve
 // from real essential monthly spend × the target months.
 func al3SmartReserve(in Input) []smart.Insight {
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials < reserveMinMonthly {
 		return nil
 	}
@@ -147,7 +147,7 @@ func emergencyMonths(in Input) (months float64, known bool) {
 	if !ok {
 		return 0, false
 	}
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials <= 0 {
 		return 0, false
 	}

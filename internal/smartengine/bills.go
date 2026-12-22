@@ -429,7 +429,7 @@ func bl13StatementClarity(in Input) []smart.Insight {
 		if !ok || owed <= minPay { // not revolving — the minimum clears it
 			continue
 		}
-		monthlyInterest := pctOf(owed, rate) / 12
+		monthlyInterest := interest(owed, rate, 12)
 		out = append(out, smart.Insight{
 			Feature:  "SMART-BL13",
 			Page:     smart.PageBills,
@@ -477,7 +477,7 @@ func bl6LateFeeRisk(in Input) []smart.Insight {
 		}
 		owed, _ := in.inBase(abs64(bal.Amount), a.Currency) // 0 without a rate, and then nothing is said
 		// A week of interest at the card's APR ≈ balance × APR/52.
-		weekInterest := pctOf(owed, rate) / 52
+		weekInterest := interest(owed, rate, 52)
 		if weekInterest < lateFeeMinCost {
 			continue
 		}

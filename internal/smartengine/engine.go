@@ -321,6 +321,15 @@ func (in Input) toBaseMinor(amt int64, from string) int64 {
 	return v
 }
 
+// fromBase converts an amount of the base currency to another one. It is false without a rate.
+func (in Input) fromBase(minor int64, to string) (money.Money, bool) {
+	if to == "" || to == in.Base {
+		return mny(minor, to), true
+	}
+	m, err := in.Rates.Convert(in.baseMoney(minor), to)
+	return m, err == nil
+}
+
 // baseMoney wraps a base-currency minor amount as money.Money.
 func (in Input) baseMoney(minor int64) money.Money { return money.New(minor, in.Base) }
 

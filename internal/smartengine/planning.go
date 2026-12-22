@@ -6,8 +6,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/debtplan"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
@@ -151,7 +150,7 @@ const p4MinEssentials = 50_00 // need this much essential spend to suggest a buf
 // buffer from real essential monthly spend, so the runway floor and the "Can I
 // afford it?" reserve aren't guesses.
 func p4Affordability(in Input) []smart.Insight {
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials < p4MinEssentials {
 		return nil
 	}
@@ -244,28 +243,21 @@ func p8ExtraDebt(in Input) []smart.Insight {
 	return []smart.Insight{ins}
 }
 
-// buildDebts assembles payoff.Debt records from non-archived liability accounts
-// with a balance owed, in base-currency minor units.
+// buildDebts lists what is owed, in the base currency. It is empty when a debt has no recorded rate
+// or no exchange rate: how long a debt takes, and which one costs the most, is then not known.
 func buildDebts(in Input) []payoff.Debt {
-	var out []payoff.Debt
-	for _, a := range in.Accounts {
-		if a.Archived || a.Class != domain.ClassLiability {
-			continue
+	rates := in.Rates
+	rates.Base = in.Base
+	owed, from, missing := debtplan.Owed(in.Accounts, in.Transactions, rates)
+	if len(missing) > 0 {
+		return nil
+	}
+	out := make([]payoff.Debt, len(owed))
+	for i, d := range owed {
+		if !from[i].HasRateAPR() {
+			return nil
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
-		if err != nil {
-			continue
-		}
-		owed := abs64(in.toBaseMinor(bal.Amount, a.Currency))
-		if owed <= 0 {
-			continue
-		}
-		out = append(out, payoff.Debt{
-			Name:       a.Name,
-			Balance:    owed,
-			AprPercent: a.RateAPROrZero(),
-			MinPayment: abs64(in.toBaseMinor(a.MinPayment.Amount, a.Currency)),
-		})
+		out[i] = payoff.Debt{ID: d.ID, Name: d.Name, Balance: d.BalanceMinor, AprPercent: d.APRPct, MinPayment: d.MinPaymentMinor}
 	}
 	return out
 }

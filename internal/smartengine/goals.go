@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -48,8 +49,12 @@ func g2Forecast(in Input) []smart.Insight {
 		if c, err := goals.IsComplete(g); err != nil || c {
 			continue
 		}
-		finish, ok, err := goals.Project(g, mny(surplus, g.TargetAmount.Currency), in.Now)
-		if err != nil || !ok || !finish.After(g.TargetDate) {
+		monthly, ok := in.fromBase(surplus, g.TargetAmount.Currency)
+		if !ok {
+			continue
+		}
+		finish, ok, err := goals.Project(g, monthly, in.Now)
+		if err != nil || !ok || !dateutil.DayStart(finish).After(dateutil.DayStart(g.TargetDate)) {
 			continue // on track or ahead at this pace — no warning
 		}
 		out = append(out, smart.Insight{
@@ -80,9 +85,16 @@ func g10WhatIf(in Input) []smart.Insight {
 		if err != nil || !ok {
 			continue
 		}
-		cur := needed.Amount
-		base, ok1, _ := goals.Project(g, mny(cur, needed.Currency), in.Now)
-		faster, ok2, _ := goals.Project(g, mny(cur+g10ExtraStep, needed.Currency), in.Now)
+		extra, ok := in.fromBase(g10ExtraStep, needed.Currency)
+		if !ok {
+			continue
+		}
+		more, err := needed.Add(extra)
+		if err != nil {
+			continue
+		}
+		base, ok1, _ := goals.Project(g, needed, in.Now)
+		faster, ok2, _ := goals.Project(g, more, in.Now)
 		if !ok1 || !ok2 {
 			continue
 		}
@@ -404,7 +416,7 @@ func g12SuggestGoals(in Input) []smart.Insight {
 	if _, ok := emergencyGoal(in.Goals); ok {
 		return nil // already has one — G11 tracks its adequacy instead
 	}
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials < emergencyMinMonthly {
 		return nil
 	}
@@ -686,13 +698,13 @@ func g6MilestoneNudge(in Input) []smart.Insight {
 }
 
 // SMART-G11 — Emergency-fund adequacy check. Measures a named emergency-fund goal
-// against actual monthly essential spending and flags the gap.
+// against what an essential month costs and flags the gap.
 func g11EmergencyFund(in Input) []smart.Insight {
 	g, ok := emergencyGoal(in.Goals)
 	if !ok {
 		return nil
 	}
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials < emergencyMinMonthly {
 		return nil // too little spend history to judge adequacy
 	}
@@ -745,6 +757,18 @@ func (in Input) trailingMonthly() (income, expense int64) {
 func (in Input) monthlySurplusBase() int64 {
 	inc, exp := in.trailingMonthly()
 	return inc - exp
+}
+
+// essentialMonth is what an essential month costs: the figure of the Goals page, which goes by the
+// categories marked as fixed or not monthly. While none is marked, nobody has said what the household
+// could do without, and all of its spending counts.
+func (in Input) essentialMonth() int64 {
+	for _, c := range in.Categories {
+		if c.ClassOf() != domain.ClassFlex {
+			return in.EssentialBasis().EssentialMonthlyMinor()
+		}
+	}
+	return in.avgMonthlyExpenseBase()
 }
 
 // avgMonthlyExpenseBase is average monthly expense magnitude over the baseline.
