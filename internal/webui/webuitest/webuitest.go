@@ -107,6 +107,7 @@ func (s *Screen) Field(label string) *testkit.TestEl {
 	s.tb.Helper()
 	var field *testkit.TestEl
 	find := func() bool {
+		field = nil
 		for _, l := range s.QueryAll("label") {
 			// A required field says so after its name.
 			if name, _, _ := strings.Cut(l.Text(), " *"); strings.TrimSpace(name) != label {
@@ -114,14 +115,15 @@ func (s *Screen) Field(label string) *testkit.TestEl {
 			}
 			id, _ := l.Attr("for")
 			if found := s.QueryAll("#" + id); id != "" && len(found) > 0 {
-				field = found[0]
-				return true
+				field = found[0] // a drawer comes after the page behind it
 			}
 		}
-		return false
+		return field != nil
 	}
 	s.WaitFor("the field "+label, find)
-	find() // it may have been drawn anew since
+	if last := field; !find() { // it may have been drawn anew since
+		return last
+	}
 	return field
 }
 
