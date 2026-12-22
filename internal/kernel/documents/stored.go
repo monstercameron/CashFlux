@@ -50,6 +50,8 @@ type head struct {
 	Taken time.Time `json:"taken,omitzero"`
 	// Old: it was added by a version that did not keep its lines.
 	Old bool `json:"old,omitempty"`
+	// Only is the one payment such an import brought in.
+	Only *purchase `json:"only,omitempty"`
 	// Unread: only a service can read the file, which is kept until then.
 	Unread bool `json:"unread,omitempty"`
 	// Text is there when it can be read as a list and as one receipt, and only until that is settled.

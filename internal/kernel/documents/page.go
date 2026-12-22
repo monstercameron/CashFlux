@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -33,7 +34,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: w.today, CanEdit: s.k.Allows(kernel.EditRecords), Accounts: w.usable(), Limits: limits}
+		out := Page{Today: w.today, CanEdit: s.k.Allows(kernel.EditRecords), Accounts: w.usable(), Limits: limits, Reaches: w.ends()}
 		var open []Row
 		var done []Row
 		for _, h := range w.heads {
@@ -53,6 +54,8 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		}
 		old := w.oldRows()
 		out.Answer, out.Concerns = w.answer(open, len(old)), w.concerns()
+		out.Answer.Last = w.last(s.k.Now())
+		out.Kinds = kinds(open, done, old)
 		latest := func(a, b Row) int { return cmp.Or(b.At.Compare(a.At), cmp.Compare(a.ID, b.ID)) }
 		out.Open = slices.DeleteFunc(open, func(row Row) bool { return !w.matches(row, view) })
 		out.Done = slices.DeleteFunc(append(done, old...), func(row Row) bool { return !w.matches(row, view) })
@@ -70,6 +73,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 func (w *world) finishedRow(h head) Row {
 	account := w.account[h.AccountID]
 	out := h.row(account.Name)
+	out.tell(w.memory.brought[h.ID], account.Currency)
 	if h.live() && h.Check != nil && h.Check.Off != nil && *h.Check.Off != 0 {
 		off := money.New(*h.Check.Off, account.Currency)
 		out.Off = &off
@@ -79,14 +83,41 @@ func (w *world) finishedRow(h head) Row {
 
 func (w *world) oldRows() []Row {
 	var out []Row
+	booked := bookedBy(w.all)
 	for _, d := range w.old {
-		out = append(out, oldRow(d, w.account[d.AccountID].Name))
+		out = append(out, before{d, w.account[d.AccountID], w.base, booked[d.ID]}.row())
 	}
 	return out
 }
 
+// last is the day of the newest import that was not taken back.
+func (w *world) last(now time.Time) time.Time {
+	var out time.Time
+	for _, h := range w.heads {
+		if day := dateutil.RecordedDay(h.Added, now); h.live() && day.After(out) {
+			out = day
+		}
+	}
+	for _, d := range w.old {
+		if day := dateutil.RecordedDay(d.UploadedAt, now); day.After(out) {
+			out = day
+		}
+	}
+	return out
+}
+
+func kinds(lists ...[]Row) []Kind {
+	rows := slices.Concat(lists...)
+	return slices.DeleteFunc([]Kind{Statement, Receipt, Orders}, func(kind Kind) bool {
+		return !slices.ContainsFunc(rows, func(row Row) bool { return row.Kind == kind })
+	})
+}
+
 func (w *world) matches(row Row, view View) bool {
 	if view.AccountID != "" && w.accountOf(row.ID) != view.AccountID {
+		return false
+	}
+	if view.Kind != "" && row.Kind != view.Kind {
 		return false
 	}
 	search := words(view.Search)
@@ -142,6 +173,20 @@ func (w *world) reaches() []reach {
 	return list(time.Time{})
 }
 
+// isBehind reports whether the first of them ends well before every other one.
+func isBehind(r []reach) bool {
+	return len(r) > 1 && daysApart(r[0].through, r[1].through) >= behindDays
+}
+
+func (w *world) ends() []Reach {
+	r := w.reaches()
+	var out []Reach
+	for i, x := range r {
+		out = append(out, Reach{AccountID: x.account.ID, Account: x.account.Name, Through: x.through, Behind: i == 0 && isBehind(r)})
+	}
+	return out
+}
+
 func (w *world) answer(open []Row, old int) Answer {
 	if len(open) > 0 {
 		out := Answer{Case: Waiting, Count: len(open)}
@@ -151,7 +196,7 @@ func (w *world) answer(open []Row, old int) Answer {
 		return out
 	}
 	if r := w.reaches(); len(r) > 0 {
-		if len(r) > 1 && daysApart(r[0].through, r[1].through) >= behindDays {
+		if isBehind(r) {
 			return Answer{Case: Behind, Account: r[0].account.Name, AccountID: r[0].account.ID, Through: r[0].through, Others: r[1].through, Count: len(r)}
 		}
 		out := Answer{Case: Current, Through: r[0].through, Count: len(r)}

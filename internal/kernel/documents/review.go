@@ -144,7 +144,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 
 // row is an unfinished import as the list shows it.
 func (c compared) row(in *imported) Row {
-	out := in.row(c.account.Name)
+	out := in.row(c.account)
 	out.Counts = c.counts()
 	out.From, out.To = c.period(in)
 	if check := c.balances(in).check(c.account); check != nil && check.Off != nil && !check.Off.IsZero() {
@@ -154,6 +154,12 @@ func (c compared) row(in *imported) Row {
 }
 
 // row is an import as the list shows it.
+func (in *imported) row(account domain.Account) Row {
+	out := in.head.row(account.Name)
+	out.tell(in.brought(), account.Currency)
+	return out
+}
+
 func (h head) row(account string) Row {
 	out := Row{
 		ID: h.ID, File: h.File, Account: account, Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
@@ -285,7 +291,7 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 		return Details{}, err
 	}
 	out := Details{
-		Row: in.row(account.Name), CanEdit: canEdit, AccountID: in.AccountID, FileID: in.FileID, Check: in.Check.check(account),
+		Row: in.row(account), CanEdit: canEdit, AccountID: in.AccountID, FileID: in.FileID, Check: in.Check.check(account),
 		Changed: len(since.changed) + since.deleted, Ticked: since.ticked, CanTakeBack: canEdit && in.live(), TakenBackAt: in.Taken,
 	}
 	if !in.live() {

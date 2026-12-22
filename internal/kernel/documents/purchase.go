@@ -76,6 +76,38 @@ func (in *imported) bought(l line) purchase {
 	return p
 }
 
+// brought returns the purchase of a receipt, or the one payment that another import brought in.
+func (in *imported) brought() *purchase {
+	if in.Kind == Receipt && len(in.lines) == 1 {
+		p := in.bought(in.lines[0])
+		return &p
+	}
+	out := in.Only
+	for _, l := range in.lines {
+		if l.Done == nil || l.Done.State != StateNew || l.Done.Amount == nil {
+			continue
+		}
+		if out != nil {
+			return nil
+		}
+		out = &purchase{Shop: l.Done.Text, Day: l.Done.Day, Total: -*l.Done.Amount, Currency: l.Done.Currency}
+	}
+	return out
+}
+
+// tell adds the one payment of the import, or nil. Its currency is only kept when it is not the given one,
+// that of the account.
+func (r *Row) tell(p *purchase, currency string) {
+	if p == nil {
+		return
+	}
+	r.Shop = p.name()
+	if code := cmp.Or(p.Currency, currency); p.Total != 0 && code != "" {
+		total := money.New(p.Total, code)
+		r.Total = &total
+	}
+}
+
 // sayPurchases is say for receipts and orders. Money that was spent leaves an account.
 func (in *imported) sayPurchases() said {
 	out := said{code: in.Currency}

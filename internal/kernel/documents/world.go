@@ -37,11 +37,12 @@ type world struct {
 
 // memory is what earlier imports made of their lines.
 type memory struct {
-	became map[string][]string // key of a line -> the transactions it was found to be
-	left   map[string]bool     // key of a line -> a person left it out
-	banks  map[string][]string // transaction -> the bank's own numbers for it
-	lines  map[string]bool     // transactions that are known from a line of a bank's file
-	known  map[string]bool     // transactions that any line stands for
+	became  map[string][]string  // key of a line -> the transactions it was found to be
+	left    map[string]bool      // key of a line -> a person left it out
+	banks   map[string][]string  // transaction -> the bank's own numbers for it
+	lines   map[string]bool      // transactions that are known from a line of a bank's file
+	known   map[string]bool      // transactions that any line stands for
+	brought map[string]*purchase // import -> its one payment, or nil
 	// What still waits for its payment, and the keys of it.
 	waiting []waiting
 	waits   map[string]bool
@@ -88,7 +89,7 @@ func readWorld(r kernel.Reader, now time.Time) (*world, error) {
 func remember(r kernel.Reader, heads []head) (memory, error) {
 	m := memory{
 		became: map[string][]string{}, left: map[string]bool{}, banks: map[string][]string{}, lines: map[string]bool{},
-		known: map[string]bool{}, waits: map[string]bool{},
+		known: map[string]bool{}, waits: map[string]bool{}, brought: map[string]*purchase{},
 	}
 	for _, h := range heads {
 		if !h.finished() {
@@ -98,6 +99,7 @@ func remember(r kernel.Reader, heads []head) (memory, error) {
 		if err != nil {
 			return m, err
 		}
+		m.brought[h.ID] = in.brought()
 		for _, l := range in.lines {
 			done := l.Done
 			switch {

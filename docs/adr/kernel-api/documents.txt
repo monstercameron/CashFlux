@@ -159,6 +159,9 @@ File, Accountstring
 AccountIDstring
 Through, Otherstime.Time
 Count, Lines, Needint
+// Last is the day of the newest import that was not taken back, zero without one. Neither Last nor
+// anything else here depends on the view.
+Lasttime.Time
 }
 type Ask string
 type Blocked string
@@ -309,6 +312,10 @@ CanEditbool
 Accounts[]Choice
 LimitsLimits
 AnswerAnswer
+// Reaches are the accounts that a file filled, the one that ends first in front.
+Reaches[]Reach
+// Kinds are the kinds of file the household has imported, whatever the view leaves out.
+Kinds[]Kind
 // Concerns are what a person should look at, the most pressing first, three at most.
 Concerns[]Concern
 // Open are the unfinished imports, Done the finished ones. DoneCount counts all finished ones
@@ -327,6 +334,12 @@ Chosenstring
 Openbool
 }
 type QuestionKind string
+type Reach struct {
+AccountID, Accountstring
+Throughtime.Time
+// Behind: it ends 14 days or more before every other one, as in Answer.
+Behindbool
+}
 type Reader interface {
 // Terms says who would get a request, what that costs, and why it cannot be sent now. It sends
 // nothing.
@@ -389,6 +402,10 @@ Filestring
 // Account is empty while it is not known.
 Accountstring
 KindKind
+// Shop and Total are for a receipt, and for any import that brought in one payment. Total is what
+// it came to: above zero for money spent, below for money that came in. Nil when it is not known.
+Shopstring
+Total*money.Money
 // From and To are the days the file covers, zero when it does not say and has no lines.
 From, Totime.Time
 // At is when it was finished, or begun while it is not.
@@ -421,6 +438,8 @@ type Through string
 type Unreadable string
 type View struct {
 Search, AccountIDstring
+// Kind leaves out what other kinds of file brought. Empty shows all.
+KindKind
 // Done is how many finished imports to return at most. 0 returns 25.
 Doneint
 }
