@@ -230,6 +230,25 @@ func TestFlex(t *testing.T) {
 	s.WaitFor("the amount to go", func() bool { return current(t, api).Pool.Target.IsZero() })
 }
 
+func TestAnEverydayAmountForOneMonth(t *testing.T) {
+	app, api := household(t)
+	if _, err := api.SetMethod(t.Context(), budgets.Flex); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: usd(50000), ForGood: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/budgets?open=everyday")
+	s.WaitFor("the usual amount", func() bool { return s.Field("Amount").Value() == "500.00" })
+	s.Press("radio", "Only March 2026")
+	s.Fill("Amount", "650")
+	s.Press("button", "Save amount")
+	s.WaitFor("what is usual", has(s, "Only for March 2026, usually $500"))
+	if pool := current(t, api).Pool; pool.Monthly != usd(65000) || pool.Usual != usd(50000) {
+		t.Errorf("this month allows %v, others %v", pool.Monthly, pool.Usual)
+	}
+}
+
 func closed(s *webuitest.Screen) func() bool {
 	return func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 }
 }

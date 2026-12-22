@@ -58,6 +58,18 @@ func TestWhyALimitIsNotTheSetAmount(t *testing.T) {
 	s.WaitFor("the reason", has(s, "$172.00 of $650.00", "$600 plus $50 added"))
 }
 
+func TestForgetWhatWasCarriedIn(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "car", Name: "Car", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000), Rollover: true, RolloverStart: date(1, 1)})
+	s := open(t, app, api, "/budgets?open=car")
+	s.WaitFor("what it carries", has(s, "From the period before", "Since Jan 1"))
+	inDrawer(s, "More")
+	s.Press("menuitem", "Forget what was carried in")
+	s.WaitFor("the message", has(s, "It carries over from this period on."))
+	s.WaitFor("a fresh start", has(s, "Since Mar 1"))
+}
+
 func TestALimitNamesTheMonthItCarriesFrom(t *testing.T) {
 	app, api := household(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Budgets,

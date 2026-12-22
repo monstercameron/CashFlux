@@ -45,7 +45,11 @@ func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool) design.Gro
 		Elapsed: pool.Elapsed, Day: pool.Day, Days: pool.Days, DaysLeft: pool.DaysLeft, Period: budgets.Monthly}
 	if pool.Standing != budgets.Unknown {
 		text, tone := reading(ctx, line)
-		group.Rows = append(group.Rows, design.Row{ID: "pool", Title: progress(ctx, line), Reading: text, Tone: tone, Meter: meter(ctx, line, tone)})
+		row := design.Row{ID: "pool", Title: progress(ctx, line), Reading: text, Tone: tone, Meter: meter(ctx, line, tone)}
+		if pool.OnlyNow {
+			row.Detail = p.exception(ctx, *pool)
+		}
+		group.Rows = append(group.Rows, row)
 	}
 	for _, spending := range pool.Everyday {
 		row := design.Row{ID: "at-" + spending.CategoryID, Title: spending.Name, Total: &kernel.Total{Amount: spending.Spent}}
@@ -99,29 +103,52 @@ func irregularRow(ctx context.Context, cost budgets.Irregular) design.Row {
 	return row
 }
 
-// everydayDraft is the form for the one amount.
-type everydayDraft struct{ Amount *money.Money }
+// exception says that the amount is for one month, and what is usual.
+func (p *plan) exception(ctx context.Context, pool budgets.Pool) string {
+	month := i18n.Str("month", design.Month(p.view(rx.Untracked()).From))
+	if pool.Usual.IsZero() {
+		return i18n.T(ctx, "web.budgets.flex.onlyNow", month)
+	}
+	return i18n.T(ctx, "web.budgets.flex.usually", month, i18n.Str("amount", design.AmountText(pool.Usual)))
+}
+
+// everydayDraft is the form for the one amount, and for how long it counts.
+type everydayDraft struct {
+	Amount *money.Money
+	For    string
+}
 
 func (p *plan) everyday(ctx context.Context) h.Node {
 	page := p.data.Peek()
-	draft := everydayDraft{}
-	if page.Pool != nil && !page.Pool.Target.IsZero() {
-		draft.Amount = &page.Pool.Target
+	draft := everydayDraft{For: always}
+	if pool := page.Pool; pool != nil {
+		// Monthly, not Target: that is only the part of the days in view.
+		if !pool.Monthly.IsZero() {
+			draft.Amount = &pool.Monthly
+		}
+		if pool.OnlyNow {
+			draft.For = once
+		}
 	}
+	month := i18n.Str("month", design.Month(page.From))
+	length := []kit.Option{{Value: once, Label: kit.Msg("web.budgets.all.once", month)}, {Value: always, Label: kit.Msg("web.budgets.all.always", month)}}
 	return design.Editor(ctx, design.EditorOpts[everydayDraft]{
 		Initial: draft, Close: p.close,
 		Fields: func(model *validate.TypedForm[everydayDraft]) []widgets.FormField[everydayDraft] {
 			return []widgets.FormField[everydayDraft]{design.AmountInput(model,
 				widgets.Field{Name: "amount", Label: kit.Msg("web.budgets.flex.amount"), Help: kit.Msg("web.budgets.flex.help")},
 				func(d everydayDraft) *money.Money { return d.Amount }, func(d *everydayDraft, v *money.Money) { d.Amount = v },
-				func(everydayDraft) string { return page.Base })}
+				func(everydayDraft) string { return page.Base }),
+				design.ChoiceInput(model, widgets.Field{Name: "for", Label: kit.Msg("web.budgets.move.for"), Help: kit.Msg("web.budgets.flex.earlier")},
+					func(d everydayDraft) string { return d.For }, func(d *everydayDraft, v string) { d.For = v }, length)}
 		},
 		SaveLabel: kit.Msg("web.budgets.flex.save"), Saved: kit.Msg("web.budgets.flex.saved"),
 		Save: func(ctx context.Context, d everydayDraft) (kernel.Receipt, error) {
-			if d.Amount == nil {
-				return p.area.SetFlexAmount(ctx, budgets.FlexAmount{Day: page.From, Amount: money.Zero(page.Base), ForGood: true})
+			amount := budgets.FlexAmount{Day: page.From, Amount: money.Zero(page.Base), ForGood: d.For == always}
+			if d.Amount != nil {
+				amount.Amount = *d.Amount
 			}
-			return p.area.SetFlexAmount(ctx, budgets.FlexAmount{Day: page.From, Amount: *d.Amount, ForGood: true})
+			return p.area.SetFlexAmount(ctx, amount)
 		},
 	})
 }

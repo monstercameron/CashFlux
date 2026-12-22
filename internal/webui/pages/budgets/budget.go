@@ -28,6 +28,7 @@ type buttons struct {
 	stamp                              kernel.Stamp
 	edit, move, release                bool
 	target, paused, repeats, saves, on bool
+	carried                            bool
 }
 
 func (p *plan) buttons(why budgets.Why) buttons {
@@ -36,7 +37,7 @@ func (p *plan) buttons(why budgets.Why) buttons {
 		id: line.ID, stamp: line.Stamp, edit: edit, saves: line.Saving, release: why.CanRelease,
 		move:   edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills),
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
-		on: line.Standing != budgets.Unknown,
+		on: line.Standing != budgets.Unknown, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
 	}
 }
 

@@ -47,7 +47,11 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []widgets.Descr
 		add("open.spending", i18n.T(ctx, "web.budgets.open.onlyOwner", i18n.Str("name", owner)))
 	}
 	if form.CarryOver {
-		add("form.carry", i18n.T(ctx, "web.form.yes"))
+		since := i18n.T(ctx, "web.form.yes")
+		if !form.CarriesFrom.IsZero() {
+			since = i18n.T(ctx, "web.budgets.open.since", i18n.Str("day", design.Day(ctx, form.CarriesFrom, today)))
+		}
+		add("form.carry", since)
 	}
 	if form.StandingCover {
 		add("open.topUp", i18n.T(ctx, "web.budgets.open.standing"))
@@ -88,6 +92,7 @@ func (p *plan) rarer(can buttons) []widgets.MenuEntry {
 	add(can.release, "release", func(ctx context.Context) (kernel.Receipt, error) { return p.area.Release(ctx, can.id, can.stamp, day) }, "released", nil)
 	add(can.target && !can.paused, "pause", func(ctx context.Context) (kernel.Receipt, error) { return p.area.PauseTarget(ctx, can.id, true) }, "pausedNow", nil)
 	add(can.target && can.paused, "resume", func(ctx context.Context) (kernel.Receipt, error) { return p.area.PauseTarget(ctx, can.id, false) }, "resumed", nil)
+	add(can.carried, "forget", func(ctx context.Context) (kernel.Receipt, error) { return p.area.StartCarryOver(ctx, can.id, day) }, "forgot", nil)
 	add(can.repeats, "stop", func(ctx context.Context) (kernel.Receipt, error) { return p.area.StopStandingCover(ctx, can.id) }, "stopped", nil)
 	out = append(out, widgets.MenuEntry{ID: "ask", Label: kit.Msg("web.budgets.open.ask"), OnSelect: func() { p.rc.Navigate(pageOf("/assistant", "about", "budget:"+can.id)) }})
 	add(true, "remove", func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id, can.stamp) }, "removed", func(kernel.Receipt) { p.close() })

@@ -120,6 +120,9 @@ func standing(ctx context.Context, page budgets.Page) []design.Sentence {
 	case budgets.FlexOver:
 		return []design.Sentence{say("flex.over", bad)}
 	case budgets.FlexUnset:
+		if page.Pool != nil && page.Pool.NoRate != "" {
+			return []design.Sentence{say("flex.noRate", design.Word("currency", page.Pool.NoRate))}
+		}
 		return []design.Sentence{say("flex.none")}
 	case budgets.NoRates:
 		return []design.Sentence{say("unknown", design.Word("currencies", strings.Join(o.Left.Missing, ", ")))}

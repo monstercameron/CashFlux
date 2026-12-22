@@ -39,6 +39,7 @@ var answerCopy = i18n.Catalog{
 		"web.budgets.answer.allPlanned":        "All your income is planned.",
 		"web.budgets.answer.flex.left":         "You have {amount} left for everyday spending until {day}.",
 		"web.budgets.answer.flex.over":         "Everyday spending is {amount} over.",
+		"web.budgets.answer.flex.noRate":       "The amount for everyday spending is in {currency}, which has no exchange rate.",
 		"web.budgets.answer.flex.none":         "Set an amount for everyday spending to see what is left.",
 		"web.budgets.answer.partial":           "That leaves out amounts in {currencies}, which have no exchange rate.",
 		"web.budgets.answer.unknown":           "Add an exchange rate for {currencies} to see what is left.",
