@@ -386,6 +386,31 @@ func TestAmountsWithoutARateAreNamed(t *testing.T) {
 	}
 }
 
+// What goes wrong says which money it leaves out, and only where that money plays a part.
+func TestShocksNameWhatTheyLeaveOut(t *testing.T) {
+	checking := holds("checking", domain.TypeChecking, usd(100))
+	yen, visa := holds("yen", domain.TypeSavings, money.New(5000, "JPY")), owes("visa", domain.TypeCreditCard, 100, 10, 1000)
+	foreign := owes("jcb", domain.TypeCreditCard, 0, 0, 0)
+	foreign.Currency, foreign.OpeningBalance, foreign.MinPayment, foreign.CreditLimit = "JPY", money.New(-9000, "JPY"), money.Money{}, money.New(90000, "JPY")
+	for name, c := range map[string]struct {
+		accounts []domain.Account
+		want     map[health.ShockKind][]string
+	}{
+		"cash": {[]domain.Account{checking, yen, visa}, map[health.ShockKind][]string{health.PayCut: {"JPY"}, health.Bill: {"JPY"}, health.Rates: nil}},
+		"card": {[]domain.Account{checking, visa, foreign}, map[health.ShockKind][]string{health.PayCut: nil, health.Bill: nil, health.Rates: {"JPY"}}},
+	} {
+		page := household(t, c.accounts, months(2, 2, 100, 50)...).page(t)
+		if len(page.Shocks) != 3 {
+			t.Errorf("%s: %+v", name, page.Shocks)
+		}
+		for _, shock := range page.Shocks {
+			if !slices.Equal(shock.Missing, c.want[shock.Kind]) {
+				t.Errorf("%s: %s leaves out %v", name, shock.Kind, shock.Missing)
+			}
+		}
+	}
+}
+
 func TestBillsAreThoseOfBills(t *testing.T) {
 	card := owes("visa", domain.TypeCreditCard, 1000, 50, 2000)
 	card.DueDayOfMonth = 25

@@ -7,6 +7,7 @@ package screens
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/kernel/health"
@@ -101,6 +102,11 @@ func healthStressTile(props healthStressProps) ui.Node {
 	runway := uistate.T("healthx.stressUnavailable")
 	if reserve := props.Page.Reserve; reserve != nil {
 		runway = uistate.T("healthx.runwayLead", fmtMoney(reserve.Cash), uistate.T("health.value.months", healthMonths(reserve.Tenths)))
+		for _, factor := range props.Page.Factors {
+			if factor.Kind == health.ReserveFactor {
+				runway = healthWithout(runway, factor.Missing)
+			}
+		}
 	}
 	row := func(shock health.Shock, picked int, pick func(int), label, testid string) ui.Node {
 		if picked < 0 || picked >= len(shock.Sizes) {
@@ -112,7 +118,7 @@ func healthStressTile(props healthStressProps) ui.Node {
 			chip.Label, chip.Aria, chip.Key = healthShockSize(shock.Kind, size)
 			chips = append(chips, ui.CreateElement(healthStressChip, chip))
 			if chip.Active {
-				out = healthOutcome(size)
+				out = healthWithout(healthOutcome(size), shock.Missing)
 			}
 		}
 		return Div(css.Class("hlt-stress-row"),
@@ -127,6 +133,14 @@ func healthStressTile(props healthStressProps) ui.Node {
 		row(shocks[health.Bill], bill.Get(), func(i int) { bill.Set(i) }, "healthx.surpriseLabel", "stress-surprise"),
 		row(shocks[health.Rates], rates.Get(), func(i int) { rates.Set(i) }, "healthx.rateLabel", "stress-rate"),
 	)))
+}
+
+// healthWithout adds to a sentence which currencies its figures leave out.
+func healthWithout(text string, missing []string) string {
+	if len(missing) == 0 {
+		return text
+	}
+	return text + " " + uistate.T("health.missing", strings.Join(missing, ", "))
 }
 
 // healthShockSize names one size of a shock, briefly, in full, and for tests.

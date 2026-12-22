@@ -432,6 +432,10 @@ type Shock struct {
 	Sizes []Outcome
 	// Standard is the place in Sizes of the one to show first.
 	Standard int
+	// Missing are the currencies left out of what the outcomes start from, sorted: without the cash in
+	// them a household lasts longer and has to owe less than the outcomes say, and with the cards in them
+	// more interest is added.
+	Missing []string
 }
 
 // OutcomeCase says what would happen.

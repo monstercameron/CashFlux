@@ -35,6 +35,10 @@ func (h *household) shocks() ([]Shock, Basis) {
 	var out []Shock
 	add := func(shock Shock, err error) {
 		if err == nil && len(shock.Sizes) > 0 {
+			shock.Missing = h.now.Reserve.Missing // has those of an average month too
+			if shock.Kind == Rates {
+				shock.Missing = h.now.Cards.Missing
+			}
 			out = append(out, shock)
 		}
 	}
