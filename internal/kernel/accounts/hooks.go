@@ -8,6 +8,7 @@ import "github.com/monstercameron/CashFlux/internal/kernel"
 func Reactions() []kernel.Hook {
 	return []kernel.Hook{
 		{Name: "accounts.markEntries", Tables: []string{kernel.Transactions.Table(), kernel.BalanceSnapshots.Table()}, Run: markEntries},
+		{Name: "accounts.reopen", Tables: []string{kernel.Transactions.Table()}, Run: reopen},
 	}
 }
 

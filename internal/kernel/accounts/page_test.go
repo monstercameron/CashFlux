@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -252,7 +254,10 @@ func TestOpeningPicksWhatToSay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := kerneltest.New(t)
 			kerneltest.Seed(t, f, kernel.Accounts, tt.accounts...)
-			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "more", AccountID: "huge", Date: day(2), Amount: usd(1), Desc: "More"})
+			if slices.Contains(tt.want.Unknown, "Huge") {
+				f.Broken("a balance beyond counting", integrity.CheckBalance)
+				kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "more", AccountID: "huge", Date: day(2), Amount: usd(1), Desc: "More"})
+			}
 			if got := page(t, accounts.New(f.Kernel), accounts.View{}).Opening; !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
@@ -389,6 +394,7 @@ func TestChecksGoBankByBank(t *testing.T) {
 	if now, err := api.Balance(t.Context(), "card"); err != nil || now.Now != usd(-70_00) {
 		t.Errorf("the card is at %v, %v", now.Now, err)
 	}
+	f.Unreadable("the list of paid bills is damaged at the end")
 	f.Store.Write(t, "appkv", "cashflux:occurrences:paid", "{")
 	if _, err := api.TransferForm(t.Context(), "", "card"); err == nil {
 		t.Error("an unreadable list of paid bills was hidden")
@@ -423,6 +429,26 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 	}
 	if again := form("checking", "card"); again.Bill != nil {
 		t.Errorf("a paid bill is offered again: %+v", again.Bill)
+	}
+	// The item that a household keeps for a debt stands for its minimum payment, and what it cancelled
+	// does not.
+	loan := debt("loan", "Loan", domain.TypeLoan, domain.LiabilityNegativeOwed)
+	loan.DueDayOfMonth, loan.MinPayment = 21, usd(50_00)
+	kerneltest.Seed(t, f, kernel.Accounts, loan)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "old", Label: "Old", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: day(21), AccountID: "checking"},
+		domain.Recurring{ID: "rate", Label: "Rate", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: day(21), AccountID: "checking"})
+	kerneltest.Seed(t, f, kernel.Cancellations, domain.SubscriptionCancellation{ID: "gone", SubName: "Old", CancelledOn: day(2)})
+	got = form("checking", "loan")
+	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:rate", Day: day(21)}, Amount: usd(50_00)}); got.Bill == nil || *got.Bill != want {
+		t.Fatalf("the bill of the loan is %+v", got.Bill)
+	}
+	pay.ID, pay.Bill, pay.ToAccountID = "pay-loan", &got.Bill.BillDue, "loan"
+	if _, err := api.Transfer(t.Context(), pay); err != nil {
+		t.Fatal(err)
+	}
+	if again := form("checking", "loan"); again.Bill != nil {
+		t.Errorf("a paid item is offered again: %+v", again.Bill)
 	}
 	if !form("checking", "euro").Rated || form("checking", "isk").Rated || !form("", "").Rated {
 		t.Error("the form does not know which amounts it can convert")

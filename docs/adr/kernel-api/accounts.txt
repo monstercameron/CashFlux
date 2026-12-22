@@ -15,6 +15,7 @@ const Everything
 const NoAccounts
 const NoRate
 const NoRates
+const NoticeReopened
 const OneOverdrawn
 const OnlyOwed
 const OnlyOwned

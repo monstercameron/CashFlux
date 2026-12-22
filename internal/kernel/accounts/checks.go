@@ -10,7 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
-	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -138,20 +138,19 @@ func (s service) TransferForm(ctx context.Context, fromID, toID string) (Transfe
 	})
 }
 
-// nextBill is the first bill of a debt that nobody paid yet.
+// nextBill is the first bill of a debt within a month that nobody paid yet: its minimum payment, or the
+// item that stands for it. After one is paid the next month's is not offered at once.
 func (b *books) nextBill(debt domain.Account) (*TransferBill, error) {
-	raw, _, err := kernel.Value(b.r, kernel.Values, bills.PaidKey)
+	coming, err := b.dues.Ahead(dateutil.AddMonthsClamped(b.today, 1).AddDate(0, 0, -1))
 	if err != nil {
 		return nil, err
 	}
-	paid, err := bills.IsPaid(raw)
-	if err != nil {
-		return nil, err
+	for _, d := range coming {
+		if d.DebtID != debt.ID || d.BillID == "" {
+			continue
+		}
+		size, err := d.Amount.AbsChecked()
+		return &TransferBill{BillDue: BillDue{ID: d.BillID, Day: d.Day}, Amount: size}, err
 	}
-	isPaid := func(bill bills.Bill) bool { return paid(bill.AccountID, bill.DueDate) }
-	open := bills.FilterPaid(bills.Upcoming([]domain.Account{debt}, b.today), isPaid, b.transactions)
-	if len(open) == 0 {
-		return nil, nil
-	}
-	return &TransferBill{BillDue: BillDue{ID: open[0].AccountID, Day: open[0].DueDate}, Amount: open[0].Amount}, nil
+	return nil, nil
 }

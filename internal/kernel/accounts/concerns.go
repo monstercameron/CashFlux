@@ -4,12 +4,13 @@ package accounts
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
-	"github.com/monstercameron/CashFlux/internal/acctproject"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
@@ -106,7 +107,9 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 		case accountkind.Of(account, b.today) == accountkind.Cards && limit.IsPositive() && limit.Currency == account.Currency && -balance.Amount > limit.Amount:
 			add(Concern{Kind: OverLimit, Amount: money.New(-balance.Amount-limit.Amount, account.Currency), Limit: limit})
 		case cash:
-			if short, ok := b.runsShort(account); ok {
+			if short, ok, err := b.runsShort(account); err != nil {
+				return nil, err
+			} else if ok {
 				add(short)
 			}
 		}
@@ -148,53 +151,21 @@ func (b *books) withoutRate(list []domain.Account) Concern {
 	return out
 }
 
+// ahead plays what is known to move an account in the coming days. It is false when nothing is known,
+// or when the balance grows beyond counting.
+func (b *books) ahead(account domain.Account, days int) (dues.Forecast, bool, error) {
+	expected, known, err := b.dues.AccountForecast(account.ID, b.today.AddDate(0, 0, days))
+	if errors.Is(err, money.ErrOverflow) {
+		return dues.Forecast{}, false, nil
+	}
+	return expected, known, err
+}
+
 // runsShort says when an account is expected to go below zero for the first time.
-func (b *books) runsShort(account domain.Account) (Concern, bool) {
-	expected, ok := b.expected(account, warnDays)
-	if !ok {
-		return Concern{}, false
+func (b *books) runsShort(account domain.Account) (Concern, bool, error) {
+	short, ok, err := b.dues.RunsShort(account.ID, b.today.AddDate(0, 0, warnDays))
+	if errors.Is(err, money.ErrOverflow) {
+		return Concern{}, false, nil
 	}
-	day, short, err := expected.FirstNegative(b.today)
-	if err != nil || !short {
-		return Concern{}, false
-	}
-	closing := expected.Start
-	for _, d := range expected.Drivers {
-		if !d.Date.After(day) {
-			closing += d.Amount
-		}
-	}
-	return Concern{Kind: WillRunShort, Amount: money.New(-closing, account.Currency), Day: day, Cause: largestPayment(expected, day)}, true
-}
-
-// largestPayment names the largest amount that leaves on a day.
-func largestPayment(expected acctproject.Projection, day time.Time) string {
-	cause, most := "", int64(0)
-	for _, d := range expected.Drivers {
-		if d.Date.Equal(day) && d.Amount < most {
-			cause, most = d.Label, d.Amount
-		}
-	}
-	return cause
-}
-
-// expected works out the balance of the coming days from what repeats on the account and from the
-// transactions that are booked for later. It is false when nothing is known about them.
-func (b *books) expected(account domain.Account, days int) (acctproject.Projection, bool) {
-	stored, ok := b.stored[account.ID]
-	if !ok {
-		return acctproject.Projection{}, false
-	}
-	known, err := b.planned.ProjectFor(account, stored, b.today, days)
-	if err != nil {
-		return acctproject.Projection{}, false
-	}
-	drivers := slices.Clone(known.Drivers)
-	for _, t := range b.transactions {
-		if t.AccountID == account.ID && t.Date.After(b.today) {
-			drivers = append(drivers, acctproject.Driver{Label: t.Desc, Date: t.Date, Amount: b.read(account, t.Amount.Amount)})
-		}
-	}
-	all, err := acctproject.Project(known.Start, b.today, drivers, days)
-	return all, err == nil && all.Known()
+	return Concern{Kind: WillRunShort, Amount: short.Amount, Day: short.Day, Cause: short.Cause}, ok, err
 }

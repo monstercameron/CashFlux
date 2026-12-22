@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -36,8 +36,9 @@ type books struct {
 	banks   map[string]domain.Institution
 	members []domain.Member
 	windows freshness.Windows
-	planned accountview.ProjectionInputs
-	sweeps  Sweeps
+	// dues is everything that is to come.
+	dues   dues.Book
+	sweeps Sweeps
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -68,12 +69,10 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 		}
 	}
 	var banks []domain.Institution
-	var recurring []domain.Recurring
 	for _, read := range []func() error{
 		func() error { return load(r, kernel.AccountGroups, &b.groups) },
 		func() error { return load(r, kernel.Institutions, &banks) },
 		func() error { return load(r, kernel.Members, &b.members) },
-		func() error { return load(r, kernel.Recurring, &recurring) },
 	} {
 		if err := read(); err != nil {
 			return nil, err
@@ -83,7 +82,9 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 		return cmp.Or(cmp.Compare(x.Order, y.Order), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
 	})
 	b.banks = domain.InstitutionByID(banks)
-	b.planned = accountview.PrepareProjectionInputs(recurring)
+	if b.dues, err = dues.Read(r, now); err != nil {
+		return nil, err
+	}
 	rules, err := kernel.List(r, kernel.SweepRules)
 	if err == nil {
 		b.sweeps = suggest(rules, b.holdings, b.today)

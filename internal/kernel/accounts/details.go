@@ -142,7 +142,9 @@ func (b *books) details(account domain.Account, days int) (Details, error) {
 		out.Matched = through
 	}
 	if out.Row.Amount != nil {
-		b.course(account, days, &out)
+		if err := b.course(account, days, &out); err != nil {
+			return Details{}, err
+		}
 	}
 	if limit := account.CreditLimit; out.Debt && out.Row.Amount != nil && limit.Currency == account.Currency {
 		if percent, ok := ledger.Utilization(max(0, out.Row.Amount.Amount), limit.Amount); ok {
@@ -156,7 +158,7 @@ func (b *books) details(account domain.Account, days int) (Details, error) {
 }
 
 // course fills in how the balance came about and where it goes.
-func (b *books) course(account domain.Account, days int, out *Details) {
+func (b *books) course(account domain.Account, days int, out *Details) error {
 	history := accountview.PrepareHistory(account, b.transactions)
 	if days <= 0 {
 		days = 1
@@ -172,28 +174,28 @@ func (b *books) course(account domain.Account, days int, out *Details) {
 		}
 	}
 	if !transfer.CanSend(account) {
-		return
+		return nil
 	}
-	expected, ok := b.expected(account, expectDays)
-	if !ok {
-		return
+	expected, known, err := b.ahead(account, expectDays)
+	if err != nil || !known {
+		return err
 	}
-	points, err := expected.Series(b.today, expectDays)
-	if err != nil {
-		return
+	for _, day := range expected.Days {
+		out.Ahead = append(out.Ahead, DayBalance(day))
 	}
-	for _, point := range points {
-		out.Ahead = append(out.Ahead, DayBalance{Day: point.Date, Amount: money.New(point.Balance, account.Currency)})
+	if start, err := expected.Low.Amount.Cmp(expected.Days[0].Amount); err != nil {
+		return err
+	} else if start < 0 {
+		out.Low = &LowPoint{DayBalance: DayBalance(expected.Low), Cause: expected.Largest(expected.Low.Day)}
 	}
-	if expected.HasLowDip() {
-		out.Low = &LowPoint{
-			DayBalance: DayBalance{Day: expected.LowDate, Amount: money.New(expected.Low, account.Currency)},
-			Cause:      largestPayment(expected, expected.LowDate),
+	for _, d := range expected.Events[:min(soonest, len(expected.Events))] {
+		coming := Coming{Name: d.Name, Day: d.Day, Amount: d.Amount}
+		if d.Value != nil {
+			coming.Amount = *d.Value
 		}
+		out.Soon = append(out.Soon, coming)
 	}
-	for _, d := range expected.Drivers[:min(soonest, len(expected.Drivers))] {
-		out.Soon = append(out.Soon, Coming{Name: d.Label, Day: d.Date, Amount: money.New(d.Amount, account.Currency)})
-	}
+	return nil
 }
 
 // month fills in what happened since the end of last month.

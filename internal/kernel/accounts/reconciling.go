@@ -167,9 +167,9 @@ func (s service) AdjustToStatement(ctx context.Context, accountID string, adjust
 		}
 		entry := domain.Transaction{
 			ID: entryID, AccountID: account.ID, Date: now.Statement.Day, Desc: description,
-			Amount: money.New(amount, account.Currency), Cleared: true, Reviewed: true, Source: domain.TxnSourceManual,
+			Amount: money.New(amount, account.Currency), Reviewed: true, Source: domain.TxnSourceManual,
 		}
-		if err := kernel.Create(tx, kernel.Transactions, entry); err != nil {
+		if err := kernel.Create(tx, kernel.Transactions, entry.MarkCleared(true, tx.Now())); err != nil {
 			return err
 		}
 		return noteMatch(tx, account, func(m *match) { m.BookedIDs = with(m.BookedIDs, entry.ID) })
