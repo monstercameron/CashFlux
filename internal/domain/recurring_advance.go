@@ -7,29 +7,57 @@ import (
 	"time"
 )
 
+// Two cadences besides those of RecurringCadence in entities.go.
+const (
+	CadenceFourWeeks  RecurringCadence = "every-4-weeks" // 13 times a year, on the same day of the week
+	CadenceTwiceAYear RecurringCadence = "twice-a-year"
+)
+
+// Cadences returns every cadence, the most frequent first.
+func Cadences() []RecurringCadence {
+	return []RecurringCadence{CadenceDaily, CadenceWeekly, CadenceBiweekly, CadenceFourWeeks, CadenceSemimonthly,
+		CadenceMonthly, CadenceQuarterly, CadenceTwiceAYear, CadenceYearly}
+}
+
+// Known reports whether c is one of Cadences.
+func (c RecurringCadence) Known() bool { return slices.Contains(Cadences(), c) }
+
+// Months returns how many months lie between two due dates of a cadence that keeps its day of the
+// month: 1, 3, 6 or 12. It is zero for the others, and 1 for one it does not know.
+func (c RecurringCadence) Months() int {
+	switch c {
+	case CadenceDaily, CadenceWeekly, CadenceBiweekly, CadenceFourWeeks, CadenceSemimonthly:
+		return 0
+	case CadenceQuarterly:
+		return 3
+	case CadenceTwiceAYear:
+		return 6
+	case CadenceYearly:
+		return 12
+	default:
+		return 1
+	}
+}
+
+// Days returns how many days lie between two due dates, or zero for a cadence that follows the months.
+func (c RecurringCadence) Days() int {
+	return map[RecurringCadence]int{CadenceDaily: 1, CadenceWeekly: 7, CadenceBiweekly: 14, CadenceFourWeeks: 28}[c]
+}
+
 // Next returns the date one cadence step after from. Month-based cadences
 // clamp to the same day where possible; weekly adds seven days. An unknown
 // cadence is treated as monthly.
 func (c RecurringCadence) Next(from time.Time) time.Time {
-	switch c {
-	case CadenceDaily:
-		return from.AddDate(0, 0, 1)
-	case CadenceWeekly:
-		return from.AddDate(0, 0, 7)
-	case CadenceBiweekly:
-		return from.AddDate(0, 0, 14)
-	case CadenceSemimonthly:
-		if from.Day() < 15 {
-			return time.Date(from.Year(), from.Month(), 15, from.Hour(), from.Minute(), from.Second(), from.Nanosecond(), from.Location())
-		}
-		return monthDate(from, 1, 1)
-	case CadenceQuarterly:
-		return monthDate(from, 3, from.Day())
-	case CadenceYearly:
-		return monthDate(from, 12, from.Day())
-	default:
-		return monthDate(from, 1, from.Day())
+	if days := c.Days(); days > 0 {
+		return from.AddDate(0, 0, days)
 	}
+	if months := c.Months(); months > 0 {
+		return monthDate(from, months, from.Day())
+	}
+	if from.Day() < 15 {
+		return time.Date(from.Year(), from.Month(), 15, from.Hour(), from.Minute(), from.Second(), from.Nanosecond(), from.Location())
+	}
+	return monthDate(from, 1, 1)
 }
 
 // TimesAYear returns how often a cadence comes in a year. Like Next, it takes one it does not know
@@ -42,10 +70,14 @@ func (c RecurringCadence) TimesAYear() int64 {
 		return 52
 	case CadenceBiweekly:
 		return 26
+	case CadenceFourWeeks:
+		return 13
 	case CadenceSemimonthly:
 		return 24
 	case CadenceQuarterly:
 		return 4
+	case CadenceTwiceAYear:
+		return 2
 	case CadenceYearly:
 		return 1
 	default:
@@ -56,25 +88,16 @@ func (c RecurringCadence) TimesAYear() int64 {
 // Prev returns the date one cadence step before from. It mirrors Next's
 // calendar arithmetic and clamps to the same day where possible.
 func (c RecurringCadence) Prev(from time.Time) time.Time {
-	switch c {
-	case CadenceDaily:
-		return from.AddDate(0, 0, -1)
-	case CadenceWeekly:
-		return from.AddDate(0, 0, -7)
-	case CadenceBiweekly:
-		return from.AddDate(0, 0, -14)
-	case CadenceSemimonthly:
-		if from.Day() >= 15 {
-			return time.Date(from.Year(), from.Month(), 1, from.Hour(), from.Minute(), from.Second(), from.Nanosecond(), from.Location())
-		}
-		return monthDate(from, -1, 15)
-	case CadenceQuarterly:
-		return monthDate(from, -3, from.Day())
-	case CadenceYearly:
-		return monthDate(from, -12, from.Day())
-	default:
-		return monthDate(from, -1, from.Day())
+	if days := c.Days(); days > 0 {
+		return from.AddDate(0, 0, -days)
 	}
+	if months := c.Months(); months > 0 {
+		return monthDate(from, -months, from.Day())
+	}
+	if from.Day() >= 15 {
+		return time.Date(from.Year(), from.Month(), 1, from.Hour(), from.Minute(), from.Second(), from.Nanosecond(), from.Location())
+	}
+	return monthDate(from, -1, 15)
 }
 
 // monthDate advances or retreats by calendar months and clamps the requested
@@ -89,16 +112,6 @@ func monthDate(from time.Time, months, anchorDay int) time.Time {
 
 func daysInMonth(year int, month time.Month) int {
 	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
-}
-
-// monthly reports whether the cadence keeps a day of the month.
-func (c RecurringCadence) monthly() bool {
-	switch c {
-	case CadenceDaily, CadenceWeekly, CadenceBiweekly, CadenceSemimonthly:
-		return false
-	default:
-		return true
-	}
 }
 
 // dayOfMonth is the day the item falls on when the month is long enough. DueDay only counts while
@@ -119,7 +132,7 @@ func (r Recurring) DueAfter(due time.Time) time.Time { return r.step(due, r.Cade
 func (r Recurring) DueBefore(due time.Time) time.Time { return r.step(due, r.Cadence.Prev(due)) }
 
 func (r Recurring) step(from, to time.Time) time.Time {
-	if !r.Cadence.monthly() {
+	if r.Cadence.Months() == 0 {
 		return to
 	}
 	first := time.Date(to.Year(), to.Month(), 1, from.Hour(), from.Minute(), from.Second(), from.Nanosecond(), from.Location())
@@ -131,10 +144,14 @@ func (r Recurring) step(from, to time.Time) time.Time {
 const maxDueDates = 2000
 
 // DueDates returns the due dates from from to until, both included, before and after NextDue. An
-// item without a cadence or a next due date has none.
+// item without a cadence or a next due date has none, and a cancelled one none after the day it was
+// cancelled.
 func (r Recurring) DueDates(from, until time.Time) []time.Time {
 	if r.Cadence == "" || r.NextDue.IsZero() {
 		return nil
+	}
+	if !r.CancelledOn.IsZero() && until.After(r.lastDay()) {
+		until = r.lastDay()
 	}
 	var out []time.Time
 	for i, due := 0, r.DueBefore(r.NextDue); i < maxDueDates && !due.Before(from); i, due = i+1, r.DueBefore(due) {
@@ -151,6 +168,15 @@ func (r Recurring) DueDates(from, until time.Time) []time.Time {
 	return out
 }
 
+// Ended reports whether the item was cancelled before a day, so that nothing is due on it any more.
+func (r Recurring) Ended(day time.Time) bool { return !r.CancelledOn.IsZero() && day.After(r.lastDay()) }
+
+// lastDay is the day the item was cancelled, up to its last moment, in the time zone of NextDue.
+func (r Recurring) lastDay() time.Time {
+	year, month, day := r.CancelledOn.Date()
+	return time.Date(year, month, day, 23, 59, 59, 0, r.NextDue.Location())
+}
+
 // Advance returns a copy with NextDue moved one cadence forward, as used after
 // a due occurrence is posted.
 func (r Recurring) Advance() Recurring { return r.DueOn(r.DueAfter(r.NextDue)) }
@@ -163,7 +189,7 @@ func (r Recurring) DueOn(due time.Time) Recurring {
 
 // dayToKeep is the day of the month to remember, or 0 when every month has that day.
 func (r Recurring) dayToKeep() int {
-	if day := r.dayOfMonth(); r.Cadence.monthly() && day > 28 {
+	if day := r.dayOfMonth(); r.Cadence.Months() > 0 && day > 28 {
 		return day
 	}
 	return 0

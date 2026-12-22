@@ -3,6 +3,7 @@
 package domain
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -92,6 +93,8 @@ func TestDueDates(t *testing.T) {
 		{CadenceSemimonthly, utcDay(2026, 4, 5), 0, utcDay(2026, 3, 10), utcDay(2026, 5, 1), "2026-03-15 2026-04-05 2026-04-15 2026-05-01"},
 		{CadenceBiweekly, utcDay(2026, 3, 13), 0, utcDay(2026, 2, 13), utcDay(2026, 3, 27), "2026-02-13 2026-02-27 2026-03-13 2026-03-27"},
 		{CadenceWeekly, utcDay(2026, 3, 13), 0, utcDay(2026, 3, 14), utcDay(2026, 3, 19), ""},
+		{CadenceTwiceAYear, utcDay(2026, 8, 31), 0, utcDay(2026, 1, 1), utcDay(2027, 3, 1), "2026-02-28 2026-08-31 2027-02-28"},
+		{CadenceFourWeeks, utcDay(2026, 3, 13), 0, utcDay(2026, 2, 13), utcDay(2026, 5, 8), "2026-02-13 2026-03-13 2026-04-10 2026-05-08"},
 		{"", utcDay(2026, 3, 13), 0, utcDay(2026, 3, 1), utcDay(2026, 3, 19), ""},
 		{CadenceWeekly, time.Time{}, 0, utcDay(2026, 3, 1), utcDay(2026, 3, 19), ""},
 	} {
@@ -106,7 +109,7 @@ func TestDueDates(t *testing.T) {
 // forward, and a monthly item has exactly one date in every month, as late as its day allows.
 func TestDueDatesKeepTheirRhythm(t *testing.T) {
 	for start := utcDay(2025, 1, 1); start.Year() < 2029; start = start.AddDate(0, 0, 1) {
-		for _, c := range []RecurringCadence{CadenceDaily, CadenceWeekly, CadenceBiweekly, CadenceMonthly, CadenceQuarterly, CadenceYearly} {
+		for _, c := range slices.DeleteFunc(Cadences(), func(c RecurringCadence) bool { return c == CadenceSemimonthly }) {
 			r := Recurring{Cadence: c, NextDue: start}
 			if back := r.DueBefore(r.DueAfter(start)); !back.Equal(start) {
 				t.Fatalf("%s: %s came back as %s", c, start, back)
@@ -127,5 +130,44 @@ func TestDueDatesKeepTheirRhythm(t *testing.T) {
 				t.Fatalf("%s: due on %s", start, d)
 			}
 		}
+	}
+}
+
+// What is paid twice a year used to be kept as quarterly, and what comes every four weeks as monthly.
+func TestCadences(t *testing.T) {
+	for _, c := range Cadences() {
+		if !c.Known() || (c.Days() == 0) != (c.Months() > 0 || c == CadenceSemimonthly) {
+			t.Errorf("%s: known %v, %d days, %d months", c, c.Known(), c.Days(), c.Months())
+		}
+		if months := c.Months(); months > 0 && int64(months)*c.TimesAYear() != 12 {
+			t.Errorf("%s comes %d times a year, every %d months", c, c.TimesAYear(), months)
+		}
+		if days := c.Days(); days > 0 && int64(365/days) != c.TimesAYear() {
+			t.Errorf("%s comes %d times a year, every %d days", c, c.TimesAYear(), days)
+		}
+	}
+	if odd := RecurringCadence("sometimes"); odd.Known() || odd.Months() != 1 || odd.TimesAYear() != 12 {
+		t.Error("one that nobody knows counts as monthly")
+	}
+	for c, want := range map[RecurringCadence]bool{CadenceFourWeeks: false, CadenceMonthly: false, CadenceQuarterly: true, CadenceTwiceAYear: true, CadenceYearly: true} {
+		if (Recurring{Cadence: c, SmoothIntoBudgets: true}).Smooths() != want {
+			t.Errorf("money is set aside for %s: %v", c, !want)
+		}
+	}
+}
+
+func TestCancelledItemsHaveNoLaterDates(t *testing.T) {
+	item := Recurring{Cadence: CadenceWeekly, NextDue: utcDay(2026, 3, 13)}
+	if !item.Active() {
+		t.Error("an item is in use")
+	}
+	// In the evening of the 20th, in a time zone where it is the 21st elsewhere.
+	item.CancelledOn = time.Date(2026, 3, 20, 22, 0, 0, 0, time.FixedZone("", -5*60*60))
+	if item.Active() {
+		t.Error("a cancelled item is not in use")
+	}
+	got := item.DueDates(utcDay(2026, 3, 1), utcDay(2026, 4, 30))
+	if want := []time.Time{utcDay(2026, 3, 6), utcDay(2026, 3, 13), utcDay(2026, 3, 20)}; !slices.Equal(got, want) {
+		t.Errorf("due on %v, want %v", got, want)
 	}
 }

@@ -30,8 +30,8 @@ const GoalCustomKey = "smoothingRecurringID"
 // to the cent. It is zero for a cadence without months in between. See CashFlux.Budgets.saved in
 // formal/lean.
 func SetAside(amount money.Money, c domain.RecurringCadence, start, end time.Time) (money.Money, error) {
-	months := map[domain.RecurringCadence]int{domain.CadenceQuarterly: 3, domain.CadenceYearly: 12}[c]
-	if months == 0 || !end.After(start) {
+	months := c.Months()
+	if months < 2 || !end.After(start) {
 		return money.Zero(amount.Currency), nil
 	}
 	from, before, err := saved(amount.Amount, months, start)
@@ -66,6 +66,14 @@ func OccurrencesIn(r domain.Recurring, start, end time.Time) []time.Time {
 		return nil
 	}
 	return r.DueDates(start, end.Add(-1))
+}
+
+// NextFrom returns the first due date on or after a day, or the zero time when the recurring has none.
+func NextFrom(r domain.Recurring, day time.Time) time.Time {
+	if days := OccurrencesIn(r, day, day.AddDate(1, 0, 1)); len(days) > 0 {
+		return days[0]
+	}
+	return time.Time{}
 }
 
 // LandsIn reports whether a smoothed recurring's bill lands within [start, end) —

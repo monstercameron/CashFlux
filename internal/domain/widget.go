@@ -23,6 +23,13 @@ type Molecule struct {
 	Name    string `json:"name"`
 	Formula string `json:"formula"`
 	Doc     string `json:"doc,omitempty"`
+	// Title is what people call it. It is empty for one from before figures had titles.
+	Title string `json:"title,omitempty"`
+	// Shown is "percent" or "number", for a value that is no amount.
+	Shown string `json:"shown,omitempty"`
+	// Replaced is the built-in variable a household had defined differently, of which this is its
+	// own version under a name of its own.
+	Replaced string `json:"replaced,omitempty"`
 }
 
 // WidgetSpecVersion is the current schema version stamped on new WidgetSpec and
