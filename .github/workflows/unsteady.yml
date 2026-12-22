@@ -1,0 +1,66 @@
+name: Unsteady tests
+
+# Runs the tests that once failed and passed later thirty times each. For one look; it does not land.
+on:
+  push:
+    branches: ["port/steady"]
+
+permissions:
+  contents: read
+
+jobs:
+  steady:
+    name: Thirty times ${{ matrix.race }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        race: ["", "-race"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: go-gates-
+      - name: Run them
+        run: |
+          mkdir out
+          run() {
+            f=out/$(echo "$1-$2" | tr '/|' '__')
+            go test ${{ matrix.race }} -v -count=30 -timeout 40m -run "^($2)\$" "./internal/$1" > "$f" 2>&1
+            code=$?
+            for t in ${2//|/ }; do
+              echo "RESULT $1 $t passed $(grep -c "^--- PASS: $t " "$f") failed $(grep -c "^--- FAIL: $t " "$f") exit $code races $(grep -c 'WARNING: DATA RACE' "$f")"
+            done
+          }
+          export -f run
+          xargs -P 4 -L 1 bash -c 'run "$0" "$1"' <<'LIST' | tee results.txt
+          categoryview TestPreparePeriodUsesCanonicalRefundSplitAndIncomePolicies
+          webui/pages/networth TestTimeShown
+          webui/pages/setup TestFromNothingToSetUp
+          webui/pages/categories TestMergeOffersTheOneThereIs
+          kernel TestEveryNamedValueIsOnAList|TestEveryPartIsOnAList
+          webui/pages/rules TestSuggestions
+          webui/pages/todo TestSelecting|TestAddWithDetails|TestSuggestions|TestEditAndConflict
+          webui/pages/goals TestAddRefused
+          webui/pages/accounts TestUpdateRefusesADayToCome|TestSpareMoney|TestLists
+          webui/pages/events TestEditAndRemove
+          webui/pages/investments TestEveryAnswer|TestOnAPhone|TestAnExpiredOption
+          webui/pages/allocate TestTypingAnAmount
+          webui/pages/budgets TestSavingAccounts
+          webui/pages/planning TestRetirement|TestAddAPlan|TestEditAPlan
+          webui/pages/transactions TestAddOnRealRecords
+          webui/pages/documents TestAFileIsReadAnsweredAddedAndTakenBackInTheBooks
+          webui/design TestRefusalEndsWithAnyChange|TestConflictCanBeLeftAndComesBack
+          LIST
+          cat results.txt >> "$GITHUB_STEP_SUMMARY"
+          grep -hE -A12 '^ *--- FAIL|_test.go:[0-9]+:|DATA RACE|^panic' out/* | cut -c1-300 | head -400 || true
+          ! grep -vE 'passed 30 failed 0 exit 0 races 0$' results.txt
