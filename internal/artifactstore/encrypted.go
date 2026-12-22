@@ -28,21 +28,48 @@ type EncryptedStore struct {
 }
 
 func (s EncryptedStore) Put(id, mime string, data []byte) error {
-	if s.Raw == nil || s.Cipher == nil {
+	if s.Raw == nil {
 		return ErrUnavailable
 	}
+	sealed, err := seal(s.Cipher, id, mime, data)
+	if err != nil {
+		return err
+	}
+	return s.Raw.Put(id, EncryptedMIME, sealed)
+}
+
+// seal encrypts a file together with its MIME type.
+func seal(cipher Cipher, id, mime string, data []byte) ([]byte, error) {
+	if cipher == nil {
+		return nil, ErrUnavailable
+	}
 	if strings.ContainsRune(mime, '\x00') {
-		return errors.New("artifactstore: MIME contains a zero byte")
+		return nil, errors.New("artifactstore: MIME contains a zero byte")
 	}
 	plain := make([]byte, len(mime)+1+len(data))
 	copy(plain, mime)
-	plain[len(mime)] = 0
 	copy(plain[len(mime)+1:], data)
-	sealed, err := s.Cipher.SealArtifact(id, plain)
+	sealed, err := cipher.SealArtifact(id, plain)
 	if err != nil {
-		return fmt.Errorf("artifactstore: encrypt %s: %w", id, err)
+		return nil, fmt.Errorf("artifactstore: encrypt %s: %w", id, err)
 	}
-	return s.Raw.Put(id, EncryptedMIME, sealed)
+	return sealed, nil
+}
+
+// unseal is the opposite of seal.
+func unseal(cipher Cipher, id string, sealed []byte) (mime string, data []byte, err error) {
+	if cipher == nil {
+		return "", nil, ErrUnavailable
+	}
+	plain, err := cipher.OpenArtifact(id, sealed)
+	if err != nil {
+		return "", nil, fmt.Errorf("artifactstore: decrypt %s: %w", id, err)
+	}
+	n := bytes.IndexByte(plain, 0)
+	if n < 0 {
+		return "", nil, errors.New("artifactstore: encrypted MIME separator is missing")
+	}
+	return string(plain[:n]), plain[n+1:], nil
 }
 
 func (s EncryptedStore) Get(id string) (mime string, data []byte, ok bool, err error) {
@@ -59,15 +86,10 @@ func (s EncryptedStore) Get(id string) (mime string, data []byte, ok bool, err e
 		}
 		return mime, data, true, nil
 	}
-	plain, err := s.Cipher.OpenArtifact(id, data)
-	if err != nil {
-		return "", nil, false, fmt.Errorf("artifactstore: decrypt %s: %w", id, err)
+	if mime, data, err = unseal(s.Cipher, id, data); err != nil {
+		return "", nil, false, err
 	}
-	n := bytes.IndexByte(plain, 0)
-	if n < 0 {
-		return "", nil, false, errors.New("artifactstore: encrypted MIME separator is missing")
-	}
-	return string(plain[:n]), plain[n+1:], true, nil
+	return mime, data, true, nil
 }
 
 func (s EncryptedStore) Delete(id string) error {
