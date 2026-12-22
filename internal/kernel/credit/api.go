@@ -157,6 +157,14 @@ type Card struct {
 	Pay money.Money
 	// Closes is the next statement day, today included. Zero when it is not known.
 	Closes time.Time
+	// Due is the next payment day, today included. It is zero when nothing is owed or nobody said on
+	// which day the card is paid. DuePaid says that a payment for it was found, by the rule of
+	// Payments.
+	Due     time.Time
+	DuePaid bool
+	// DueLeast is the smallest payment that is saved for the card, or Owed when that is less. It is nil
+	// without a Due or when nobody said.
+	DueLeast *money.Money
 	// Missing are the currencies without an exchange rate, for NoRate.
 	Missing []string
 }

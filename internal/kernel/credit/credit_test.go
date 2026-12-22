@@ -219,6 +219,33 @@ func TestPayments(t *testing.T) {
 	}
 }
 
+func TestWhatIsDueNext(t *testing.T) {
+	due := func(id string, owed int64, day int, least int64) domain.Account {
+		return with(card(id, owed, 5000_00), func(a *domain.Account) { a.DueDayOfMonth, a.MinPayment = day, usd(least) })
+	}
+	f, api := household(t, due("today", 500_00, 20, 25_00), due("paid", 500_00, 25, 25_00), due("small", 10_00, 19, 25_00), due("open", 500_00, 31, 0),
+		due("dayless", 500_00, 0, 25_00), due("nothing", 0, 25, 25_00), due("wrong", 500_00, 25, 25_00))
+	pay(t, f, "p", "paid", on(2026, 6, 18), 30_00)
+	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "wrong", Date: on(2026, 5, 1), Amount: money.New(-5, "EUR")})
+	got := make(map[string]string)
+	for _, c := range page(t, api, "").Cards {
+		least := "-"
+		if c.DueLeast != nil {
+			least = c.DueLeast.String()
+		}
+		if !c.Due.IsZero() {
+			got[c.AccountID] = fmt.Sprint(c.Due.Format(time.DateOnly), " ", c.DuePaid, " ", least)
+		}
+	}
+	full, small := usd(25_00), usd(10_00)
+	want := map[string]string{"today": "2026-06-20 false " + full.String(), "paid": "2026-06-25 true " + full.String(), "small": "2026-07-19 false " + small.String(),
+		"open": "2026-06-30 false -", "wrong": "2026-06-25 false " + full.String()}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got\n%v\nwant\n%v", got, want)
+	}
+}
+
 func TestConcernsAreInOrder(t *testing.T) {
 	unpaid := func(id string, day int) domain.Account {
 		return with(card(id, 100_00, 1000_00), func(a *domain.Account) { a.DueDayOfMonth = day })

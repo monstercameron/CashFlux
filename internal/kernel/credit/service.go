@@ -44,8 +44,11 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil || len(cards) == 0 {
 			return out, err
 		}
-		for _, c := range cards {
-			out.Cards = append(out.Cards, c.Card)
+		for i := range cards {
+			if err := cards[i].due(debts); err != nil {
+				return Page{}, err
+			}
+			out.Cards = append(out.Cards, cards[i].Card)
 		}
 		if out.Answer, err = answer(debts, cards); err != nil {
 			return Page{}, err
@@ -164,6 +167,31 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 		*part.to = converted.Amount
 	}
 	return c, nil
+}
+
+// due fills in what is to be paid next. A balance that is not known may still be owed.
+func (c *card) due(debts *kernelread.Debts) error {
+	if c.account.DueDayOfMonth <= 0 || c.State != Unbalanced && !c.Owed.IsPositive() {
+		return nil
+	}
+	c.Due = bills.NextDue(c.account.DueDayOfMonth, debts.Today)
+	payments, err := debts.Payments(c.account)
+	if err != nil {
+		return err
+	}
+	found, err := payments.On(c.Due)
+	if err != nil {
+		return err
+	}
+	c.DuePaid = found.Verdict == repay.Paid
+	if least := c.account.MinPayment.Amount; least > 0 {
+		if c.State != Unbalanced {
+			least = min(least, c.Owed.Amount)
+		}
+		amount := money.New(least, c.account.Currency)
+		c.DueLeast = &amount
+	}
+	return nil
 }
 
 // sum adds up a part of the cards that are counted.
