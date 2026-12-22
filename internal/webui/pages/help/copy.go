@@ -49,6 +49,7 @@ var copyPage = map[string]string{
 	"web.help.step.goal":               "Set a goal",
 	"web.help.step.done":               "Done",
 
+	"web.help.instead":    "Showing results for \"{text}\"",
 	"web.help.none":       "Nothing here about \"{text}\"",
 	"web.help.none.text":  "Check the spelling, or try a single word, such as \"budget\" or \"import\".",
 	"web.help.none.clear": "Clear search",

@@ -12,7 +12,7 @@ import "context"
 type API interface {
 	// Page returns the first steps of the household, whoever is using the app.
 	Page(ctx context.Context) (Page, error)
-	// Find returns the IDs of the entries that fit line, best first, each at most once.
+	// Find returns the entries that fit line, best first, each at most once.
 	//
 	// An entry fits when every word of line is the beginning of a word in its question, its words to
 	// search by or its answer; the words may be found in different ones of the three. Words are runs
@@ -22,9 +22,24 @@ type API interface {
 	// where it counts most, and the rank is the sum over the words of line. Entries that rank the same
 	// keep the order they came in.
 	//
+	// A word of line that begins no word of any entry may be misspelled. It is then read as the word of
+	// the entries that differs from it by one slip: a letter that is wrong, missing or too many, or two
+	// neighbours that changed places. Of several such words it is the one the entries use most, and of
+	// those used as often the first. That is so for words of four letters or more, without digits. The
+	// page has to say so when Found.Instead is set.
+	//
 	// A line without a letter or digit finds nothing. Finding nothing is an empty answer, not an
 	// error. The order of the words of line does not matter.
-	Find(ctx context.Context, line string, entries []Entry) ([]string, error)
+	Find(ctx context.Context, line string, entries []Entry) (Found, error)
+}
+
+// Found is what fits a line.
+type Found struct {
+	// IDs are those of the entries.
+	IDs []string
+	// Instead is the line that was searched for in place of the one typed, with the misspelled words put
+	// right. It is empty when the line was taken as it was typed, and when nothing fits.
+	Instead string
 }
 
 // Entry is a question the page answers, in the language of the reader.

@@ -20,7 +20,9 @@ import (
 
 // found is what a search came to. It keeps the line, because typing may be ahead of it.
 type found struct {
-	line      string
+	line string
+	// instead is the line that was searched for, when a word of the one typed was misspelled.
+	instead   string
 	questions []question
 }
 
@@ -29,6 +31,9 @@ func (f found) says(ctx context.Context) string {
 	line := i18n.Str("text", f.line)
 	if len(f.questions) == 0 {
 		return i18n.T(ctx, "web.help.none", line)
+	}
+	if f.instead != "" {
+		return i18n.T(ctx, "web.help.instead", i18n.Str("text", f.instead))
 	}
 	return i18n.Plural(ctx, "web.help.found", float64(len(f.questions)), i18n.Int("count", len(f.questions)), line)
 }
@@ -111,8 +116,8 @@ func (g *guide) find(ctx context.Context, line string) (found, error) {
 		add(keysFound)
 	}
 	matches, err := g.area.Find(ctx, line, entries)
-	f := found{line: line}
-	for _, id := range matches {
+	f := found{line: line, instead: matches.Instead}
+	for _, id := range matches.IDs {
 		f.questions = append(f.questions, byID[id])
 	}
 	return f, err

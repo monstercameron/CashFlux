@@ -112,13 +112,13 @@ func TestPageSaysWhenItCannotRead(t *testing.T) {
 	}
 }
 
-func find(t *testing.T, line string, entries ...help.Entry) []string {
+func find(t *testing.T, line string, entries ...help.Entry) help.Found {
 	t.Helper()
-	ids, err := help.New(kerneltest.New(t).Kernel).Find(t.Context(), line, entries)
+	found, err := help.New(kerneltest.New(t).Kernel).Find(t.Context(), line, entries)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ids
+	return found
 }
 
 func TestFind(t *testing.T) {
@@ -135,7 +135,7 @@ func TestFind(t *testing.T) {
 	}{
 		{"where it was found decides", "backup", []string{"question", "words", "answer"}},
 		{"beginnings count", "BACK", []string{"question", "words", "answer"}},
-		{"middles do not", "ackup", nil},
+		{"middles do not", "ckup", nil},
 		{"every word is needed", "backup export", []string{"question", "words"}},
 		{"in any order", "export  backup", []string{"question", "words"}},
 		{"words in different places", "data storage file", []string{"answer"}},
@@ -148,15 +148,50 @@ func TestFind(t *testing.T) {
 		{"nothing typed", "", nil},
 		{"nothing to look for", " …? ", nil},
 	} {
-		if got := find(t, tt.line, entries...); !slices.Equal(got, tt.want) {
-			t.Errorf("%s: %q finds %v, want %v", tt.name, tt.line, got, tt.want)
+		if got := find(t, tt.line, entries...); !slices.Equal(got.IDs, tt.want) || got.Instead != "" {
+			t.Errorf("%s: %q finds %+v, want %v", tt.name, tt.line, got, tt.want)
+		}
+	}
+}
+
+func TestFindForgivesOneSlip(t *testing.T) {
+	entries := []help.Entry{
+		{ID: "budget", Question: "How do I set a budget?", Answer: "Pick a category, such as card fees."},
+		{ID: "budgets", Question: "Can two budgets share a category?", Answer: "No. In 2026 neither."},
+		{ID: "backup", Question: "How do I make a backup?", Words: "ledger"},
+		{ID: "leger", Question: "What does leger mean?"},
+		{ID: "Übertrag", Question: "Was ist ein Übertrag?", Words: "cards, cards, carts, cafe\u0301s"},
+	}
+	for _, tt := range []struct {
+		name, line string
+		want       []string
+		instead    string
+	}{
+		{"two letters changed places", "budgte", []string{"budget", "budgets"}, "budget"},
+		{"a letter is missing", "bckup", []string{"backup"}, "backup"},
+		{"a letter is too many", "backkup", []string{"backup"}, "backup"},
+		{"a letter is wrong", "bavkup", []string{"backup"}, "backup"},
+		{"the first letter is wrong", "vackup", []string{"backup"}, "backup"},
+		{"the last letter is wrong", "backuo", []string{"backup"}, "backup"},
+		{"beside a word that is right, and ranked as if it were spelled right", " categry, Budget?", []string{"budgets", "budget"}, "category, Budget?"},
+		{"beside a word that is nowhere", "budgte unicorn", nil, ""},
+		{"two slips are too many", "bcakpu", nil, ""},
+		{"a word that is there is meant as it is", "leger", []string{"leger"}, ""},
+		{"a short word is not guessed", "crd", nil, ""},
+		{"nor a number", "2025", nil, ""},
+		{"the word that is used most is meant", "carfs", []string{"Übertrag"}, "cards"},
+		{"accents are written as they are in the texts", "ubertrga", []string{"Übertrag"}, "übertrag"},
+		{"also those on their own", "cavés", []string{"Übertrag"}, "cafe\u0301s"},
+	} {
+		if got := find(t, tt.line, entries...); !slices.Equal(got.IDs, tt.want) || got.Instead != tt.instead {
+			t.Errorf("%s: %q finds %+v, want %v for %q", tt.name, tt.line, got, tt.want, tt.instead)
 		}
 	}
 }
 
 func TestFindKeepsTheOrderOfEquals(t *testing.T) {
 	entry := func(id string) help.Entry { return help.Entry{ID: id, Question: "Budget"} }
-	if got := find(t, "budget", entry("c"), entry("a"), entry("b")); !slices.Equal(got, []string{"c", "a", "b"}) {
+	if got := find(t, "budget", entry("c"), entry("a"), entry("b")); !slices.Equal(got.IDs, []string{"c", "a", "b"}) {
 		t.Errorf("got %v", got)
 	}
 }
@@ -175,10 +210,12 @@ func FuzzFind(f *testing.F) {
 	f.Add("backup export", "How do I make a backup?", "Export it.")
 	f.Add("Über ß", "uber", "STRASSE")
 	f.Add("\xff 1", "İ1", "ı")
+	f.Add("budgte", "What is a budget?", "bugdet")
 	f.Fuzz(func(t *testing.T, line, question, answer string) {
 		area := help.New(nil)
 		entries := []help.Entry{{ID: "a", Question: question, Answer: answer}, {ID: "b", Question: answer, Words: question}, {ID: "a", Question: question}}
-		got, err := area.Find(t.Context(), line, entries)
+		found, err := area.Find(t.Context(), line, entries)
+		got := found.IDs
 		if err != nil || len(got) > 2 || len(got) == 2 && got[0] == got[1] {
 			t.Fatalf("%v, %v", got, err)
 		}
@@ -186,11 +223,17 @@ func FuzzFind(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) > 0 && len(itself) == 0 {
+		if len(got) > 0 && len(itself.IDs) == 0 {
 			t.Errorf("%q does not find itself but finds %v", line, got)
 		}
+		if found.Instead != "" {
+			right, err := area.Find(t.Context(), found.Instead, entries)
+			if err != nil || right.Instead != "" || !slices.Equal(right.IDs, got) {
+				t.Errorf("%q finds %+v, but what it stands for finds %+v", line, found, right)
+			}
+		}
 		twice, err := area.Find(t.Context(), line+" "+line, entries)
-		if err != nil || !slices.Equal(slices.Sorted(slices.Values(twice)), slices.Sorted(slices.Values(got))) {
+		if err != nil || !slices.Equal(slices.Sorted(slices.Values(twice.IDs)), slices.Sorted(slices.Values(got))) {
 			t.Errorf("%q finds %v, twice %v", line, got, twice)
 		}
 	})

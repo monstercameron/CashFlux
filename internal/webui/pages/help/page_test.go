@@ -241,6 +241,14 @@ func TestTypingSearches(t *testing.T) {
 	s.WaitFor("the topic from before", has(s, "The same payment is there twice."))
 }
 
+func TestAMisspelledWord(t *testing.T) {
+	s := open(t, answers(t), "/help?q=pascode")
+	s.WaitFor("what was searched for instead", has(s, `Showing results for "passcode"`))
+	if has(s, "pascode\"")() {
+		t.Errorf("the slip is shown as if it had been found: %s", s.Text())
+	}
+}
+
 func TestNothingFound(t *testing.T) {
 	s := open(t, answers(t), "/help?q=giraffe")
 	s.WaitFor("the message", has(s, `Nothing here about "giraffe"`))
