@@ -36,8 +36,6 @@ screens/dataedit_forms.go:ArtifactRenameForm
 screens/dataedit_forms.go:CategoryEditForm
 screens/dataedit_forms.go:MemberEditForm
 screens/dataedit_forms.go:RuleEditForm
-screens/debt.go:DebtStrategyPanel
-screens/debt_accelerate.go:biweeklyPanel
 screens/debt_accelerate.go:consolidatePanel
 screens/debt_row.go:DebtRow
 screens/debt_widget.go:DebtPlanner

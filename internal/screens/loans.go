@@ -279,7 +279,7 @@ func loanSchedule(l loans.Loan, open bool, toggle ui.Handler) ui.Node {
 	}
 	return Div(css.Class(tw.Mt3),
 		Button(css.Class("btn", "btn-quiet"), Type("button"), Attr("data-testid", "loan-sched-toggle-"+l.AccountID),
-			Attr("aria-expanded", boolAttr(open)), OnClick(toggle), label),
+			Attr("aria-expanded", boolAttr(open)), OnClick(ui.Handler(toggle)), label),
 		table)
 }
 
