@@ -12,7 +12,9 @@ One thing should be remembered: **every page opens with an answer in a sentence*
 > Groceries is **$38 over**. The other 11 budgets are on track.
 > The car loan is paid off in **March 2029**.
 
-It is not a big number under a small label. A sentence says what the number means, what period it covers and what it is compared with. Everything around it stays quiet.
+It is not a big number under a small label. A sentence says what the number means, what period it covers and what it is compared with.
+
+Under the answer stands the second thing to remember: **the page's showpiece**, one living picture of the household's own money, that draws itself, can be touched and answers. Calm is how the pages read, not how they look: a page without a showpiece is unfinished. Everything around the two stays quiet.
 
 ## Colour
 
@@ -63,8 +65,9 @@ Top to bottom, and in this order in the markup:
 1. **Head.** Title, at most one filter that rules the whole page (usually the period), one main action. Everything else goes in a "More" menu.
 2. **Answer.** One or two sentences, from the kernel's view model. It states the result, never a tip or a greeting. When it cannot be known, it says what is missing: "Add an account to see what you can spend."
 3. **Attention.** Up to three things that need a decision, worst first, each with the action that fixes it. Absent when there are none. No "all good" box.
-4. **Evidence.** What backs up the answer. One main view, not a wall of cards.
-5. **Everything else**, in panels, collapsed if few people need it.
+4. **Showpiece.** See below. It is the page's main evidence, wide, and never decoration.
+5. **The list or table** behind it.
+6. **Everything else**, in panels, collapsed if few people need it.
 
 Left aligned. Panels sit directly on the paper. **No panel inside a panel.** A group inside a panel gets a heading and space, not another box. Do not chop a list into cards: rows are for things you compare, cards only for things you browse by picture.
 
@@ -93,6 +96,54 @@ Design the phone layout first, at 360 px wide. Then say what a wide screen adds.
 - Filters fold into one "Filters" button that shows how many are on.
 - Respect safe areas and the on-screen keyboard: the field being typed in and the Save button stay visible.
 - At 200% zoom and at 320 px nothing is cut off or overlaps.
+
+## Showpieces and motion
+
+The current app had good ideas; the new one keeps them and goes further: tiles a person arranges, a tile that turns over to show its settings, figures that count to their value, small trend lines beside names, charts that open what is under a part.
+
+### One showpiece on each page
+
+It shows this household's own figures from the kernel, answers the page's question at a glance, and **does something**: pointing or tapping reads out a part, choosing a part filters the list below or opens its records. It has the sentence and the table every chart needs, and works at 360 px in a form made for a phone, not a shrunken one.
+
+| Page | Showpiece |
+|---|---|
+| Home | the board: arrange tiles by dragging, turn a tile over for its settings; first tile is the month as a line of cash from today to the last day, with each bill as a drop |
+| Transactions | the month as a calendar strip, days inked by what was spent; choosing days filters the list |
+| Accounts | what you own against what you owe as two stacked bars; each account with its trend line |
+| Bills & recurring | the cash line of the coming weeks with every due bill on it; dragging along it reads the day |
+| Budgets | all budgets as filling bars with today's pace mark; moving money pours from one bar into the other |
+| Goals | each goal as a ring that fills, on a line of dates |
+| Allocate | one bar of the free money, split by dragging its borders; every goal and debt shows at once what its part does |
+| Debt, Loans | what is owed melting away over the years; a slider for more a month redraws it and shows the months and interest saved |
+| Planning | the coming years as a line with the likely range around it; a choice moves the line |
+| Reports | money flowing from income through categories to what was kept (`charts` Sankey), and a treemap that opens a category |
+| Net worth | the line over time, and the reasons for the change as a waterfall |
+| Investments | holdings as a treemap, size by value and tone by gain |
+| Health | the score as a dial built from its parts; choosing a part tells what would raise it |
+| Fix my finances | the steps as a path with the present place on it |
+| Events, Activity | a time line that can be scrubbed |
+| Household | who pays and who owes what, as flows between members |
+| Studio | the canvas itself |
+| Categories, Rules, Files, Duplicates, Imports | a small one in proportion: a share bar, a before and after |
+| Settings, Help, About, Plans, Admin, Setup | none; motion only |
+
+### Five moves
+
+Nothing else moves. Durations and curves are motion tokens and Widgets presets, never numbers in a page.
+
+| Move | When | What |
+|---|---|---|
+| **Write** | once, when a page is opened | the answer's figure counts to its value, then the showpiece draws itself in the direction of time. One movement of at most 900 ms. Lists do not fade in. |
+| **Change** | a period, filter or amount changes | figures roll from the old value to the new one, bars and lines move to their new shape, rows glide to their new place |
+| **Connect** | going from one thing to another | a row grows into its drawer, a tile turns over, a chosen part of a chart becomes the heading of what it opens, the current mark in the menu slides |
+| **Answer** | a person presses, drags, saves, undoes | a press gives way, a dragged thing lifts and its neighbours make room, a saved row is marked in pencil for a moment |
+| **Celebrate** | a goal is reached, a debt is paid off, a month ends within its budgets | one stamp in ink, once for each event, at most 1.2 s, with a sentence that says what was achieved. The only show without a press. |
+
+1. The page can be used from the first frame. Motion never holds back a click, a key or a figure, and a new press overtakes a running one.
+2. Only place, size as a transform, turn and opacity move, so that it stays at 60 frames a second on a cheap phone. Nothing loops and nothing moves by itself afterwards.
+3. A figure that counts is never read as true on the way: assistive technology gets the final value at once, copying gives the final value, and the last frame is the exact text of `design.Amount`. It does not count on Back, on a refresh, or for a changed cent.
+4. With reduced motion everything is at its end at once, and nothing is lost.
+5. The parts are shared: a page takes them from `internal/webui/design`, which builds them from Widgets and Werks `anim`. A page writes no animation of its own. What Widgets cannot do gets an issue there.
 
 ## Which component
 
@@ -159,7 +210,7 @@ Opening adds to the history, so Back closes. One drawer is open at a time.
 
 **Keyboard.** Tab order follows the page. `/` goes to search, `n` starts the main action, `Esc` closes the top layer and returns focus. In a register, the arrow keys move, Enter opens, Space selects.
 
-**Motion** only answers an action: a drawer sliding in, a row settling after a move. Nothing moves on page load. Reduced motion turns it off.
+**Motion** follows the five moves under "Showpieces and motion".
 
 **Screen readers.** One `h1`, headings without gaps, landmarks from the shell. A chart has a sentence with its message and a table with its numbers. Changes are announced once.
 
@@ -174,7 +225,7 @@ Opening adds to the history, so Back closes. One drawer is open at a time.
 
 ## Charts
 
-One message each, stated in the title: "Spending is down 8% since January". Label lines directly when there are up to four. Axes start at zero for bars. No 3D, no gradients, no dual axes. Interactive details must also be reachable by keyboard and touch.
+One message each, stated in the title: "Spending is down 8% since January". Label lines directly when there are up to four. Axes start at zero for bars. No 3D, no dual axes. The area under a line may fade out towards the axis; other gradients have no place in a chart. Interactive details must also be reachable by keyboard and touch.
 
 ## The design of a page
 
@@ -197,5 +248,5 @@ A design uses only what exists. If it needs a new shared part, it asks the coord
 1. One package per page: `internal/webui/pages/<page>`, exporting `Page(area.API) router.PageFunc` and `Copy`, and named on its line in `internal/webui/pages.go`. Pages do not import each other. **`internal/webui/pages/events` is the reference: copy its structure.**
 2. Imports: Werks, Widgets, `internal/webui/design`, the page's kernel area, `internal/kernel`, `internal/money`, `internal/currency`, `internal/stopgap`. `kernelgate` enforces it. No `syscall/js`, no `h.Raw`, no CSS beyond layout with tokens.
 3. No arithmetic on money, no comparing of dates, no sorting or filtering of records. If the page needs it, the area's API is missing something: ask its owner.
-4. A page is tested natively with `internal/webui/webuitest`: each state, each action, names of controls. Then run `go run ./tools/webpreview -shots <dir> /events "/events?open=new"` and **look at the pictures**: 360, 768 and 1280 px, light and dark. It also fails on sideways scrolling, axe violations and console errors. If the sample household has nothing to show, add examples in `cmd/cashflux-web`.
+4. A page is tested natively with `internal/webui/webuitest`: each state, each action, names of controls. Then run `go run ./tools/webpreview -shots <dir> /events "/events?open=new"` and **look at the pictures and at the page moving**: 360, 768 and 1280 px, light and dark. It also fails on sideways scrolling, axe violations and console errors. If the sample household has nothing to show, add examples in `cmd/cashflux-web`.
 5. A missing or rough part of Werks or Widgets gets an issue there first. Then the coordinator adds a stand-in to `internal/stopgap`. Never build one inside a page.
