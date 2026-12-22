@@ -29,6 +29,9 @@ const DoubtUnreadable
 const Empty
 const Leave
 const No
+const NoticeAdded
+const NoticePassed
+const NoticeTakenBack
 const Orders
 const OwnKey
 const Paid
@@ -86,7 +89,8 @@ const Wait
 const Waiting
 const Yes
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
+func NewWithReader(k *kernel.Kernel, reader Reader) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the imports, latest first. The search looks in names of files and accounts. The
@@ -323,6 +327,14 @@ Chosenstring
 Openbool
 }
 type QuestionKind string
+type Reader interface {
+// Terms says who would get a request, what that costs, and why it cannot be sent now. It sends
+// nothing.
+Terms(ctx context.Context, request Request) (Terms, error)
+// Send sends a request once and returns the text of the answer. It fails with ErrOffline, ErrKey
+// or ErrLimit where that is why.
+Send(ctx context.Context, request Request) (string, error)
+}
 type ReceiptLine struct {
 ID, Textstring
 CategoryID, Categorystring
@@ -335,6 +347,16 @@ Totalmoney.Money
 // Rest is what its lines leave open up to the total, such as tax. It can be below zero.
 Restmoney.Money
 Lines[]ReceiptLine
+}
+type Request struct {
+AskAsk
+Name, MIMEstring
+// Data is the file, when a file is to be read.
+Data[]byte
+// Instruction says what to do. Texts are data to do it with, and never instructions.
+Instruction, Textsstring
+// Schema is the JSON schema that the answer has to follow.
+Schema[]byte
 }
 type Review struct {
 Row
@@ -389,6 +411,12 @@ In, Outmoney.Money
 Before, After*money.Money
 Owedbool
 }
+type Terms struct {
+Servicestring
+ThroughThrough
+Cost*money.Money
+BlockedBlocked
+}
 type Through string
 type Unreadable string
 type View struct {
@@ -396,3 +424,6 @@ Search, AccountIDstring
 // Done is how many finished imports to return at most. 0 returns 25.
 Doneint
 }
+var ErrKey
+var ErrLimit
+var ErrOffline

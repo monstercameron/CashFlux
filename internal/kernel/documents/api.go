@@ -256,7 +256,8 @@ const (
 	AskCategories Ask = "categories" // suggest a category for the new lines that have none
 )
 
-// Agreed stands for what one Offer named. It is good for that once, for an hour.
+// Agreed stands for what one Offer named: the file, what is asked, and the service that gets it. It is
+// good for that once, for an hour.
 type Agreed string
 
 // Through says how a service is reached.

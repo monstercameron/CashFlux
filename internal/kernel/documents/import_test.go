@@ -1,0 +1,397 @@
+// SPDX-License-Identifier: MIT
+
+package documents
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+func on(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
+
+func account(id, name string, kind domain.AccountType, opening int64) domain.Account {
+	a := domain.Account{
+		ID: id, Name: name, Type: kind, Class: domain.ClassAsset, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		Currency: "USD", OpeningBalance: money.New(opening, "USD"),
+	}
+	if kind == domain.TypeCreditCard {
+		a.Class, a.LiabilitySign = domain.ClassLiability, domain.LiabilityNegativeOwed
+	}
+	return a
+}
+
+// home is a household with a checking account, savings and a card, in July 2026.
+type home struct {
+	*testing.T
+	*kerneltest.Fixture
+	s service
+}
+
+func newHome(t *testing.T) home {
+	t.Helper()
+	f := kerneltest.New(t, func(c *kernel.Config) { c.Reactions, c.Invariants = Reactions(), Invariants() })
+	f.Clock.Set(on(time.July, 1).Add(10 * time.Hour))
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "Checking", domain.TypeChecking, 1000_00),
+		account("savings", "Savings", domain.TypeSavings, 0), account("card", "Card", domain.TypeCreditCard, 0))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense})
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD"})
+	return home{t, f, newService(f.Kernel, nil)}
+}
+
+func (h home) ok(_ kernel.Receipt, err error) {
+	h.Helper()
+	if err != nil {
+		h.Fatal(err)
+	}
+}
+
+func (h home) read(id, account, text string) Review {
+	h.Helper()
+	out, err := h.s.Read(h.Context(), id, File{Name: id + ".csv", Data: []byte("Date,Description,Amount\n" + text), AccountID: account})
+	if err != nil {
+		h.Fatal(err)
+	}
+	if out.ImportID != id || !out.Known.IsZero() {
+		h.Fatalf("%s: got %+v", id, out)
+	}
+	return h.review(id)
+}
+
+func (h home) review(id string) Review {
+	h.Helper()
+	r, err := h.s.Review(h.Context(), id)
+	if err != nil {
+		h.Fatal(err)
+	}
+	if c := r.Counts; c.New+c.Here+c.Left+c.Need != c.Lines || c.Lines != len(r.Lines.New)+len(r.Lines.Here)+len(r.Lines.Left)+len(r.Lines.Need) {
+		h.Fatalf("the counts do not add up: %+v", c)
+	}
+	return r
+}
+
+func (h home) add(id string) {
+	h.Helper()
+	h.ok(h.s.Add(h.Context(), id, h.review(id).Stamp))
+}
+
+func (h home) decide(id string, d Decision, lines ...string) Review {
+	h.Helper()
+	h.ok(h.s.Decide(h.Context(), id, d, lines...))
+	return h.review(id)
+}
+
+// change stores a transaction as another page would, or deletes it.
+func (h home) change(id string, edit func(*domain.Transaction)) {
+	h.Helper()
+	h.ok(h.Kernel.Do(h.Context(), kernel.Command{Name: "test.change", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		if edit == nil {
+			_, err := kernel.Delete(tx, kernel.Transactions, id)
+			return err
+		}
+		t, _, err := kernel.Get(tx, kernel.Transactions, id)
+		if err != nil {
+			return err
+		}
+		t.ID = id
+		edit(&t)
+		return kernel.Put(tx, kernel.Transactions, t)
+	}}))
+}
+
+func (h home) typed(id string, date time.Time, name string, amount int64) {
+	h.Helper()
+	h.change(id, func(t *domain.Transaction) {
+		t.AccountID, t.Date, t.Desc, t.Amount, t.Source = "checking", date, name, money.New(amount, "USD"), domain.TxnSourceManual
+	})
+}
+
+// ledger lists what is booked, as "account day text amount", in a fixed order.
+func (h home) ledger() []string {
+	h.Helper()
+	out := []string{}
+	for _, t := range kerneltest.All(h, h.Fixture, kernel.Transactions) {
+		out = append(out, strings.Join([]string{t.AccountID, t.Date.Format("01-02"), t.Desc, money.FormatMinor(t.Amount.Amount, 2)}, " "))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (h home) want(lines ...string) {
+	h.Helper()
+	slices.Sort(lines)
+	if got := h.ledger(); !slices.Equal(got, lines) && len(got)+len(lines) > 0 {
+		h.Errorf("booked\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(lines, "\n  "))
+	}
+}
+
+func refused(t *testing.T, err error, code string) {
+	t.Helper()
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || invalid.Problems[0].Code != code {
+		t.Errorf("got %v, want %s", err, code)
+	}
+}
+
+const june = "06/15/2026,RENT,-900.00\n06/16/2026,SQ *COFFEE,-5.50\n06/16/2026,SQ *COFFEE,-5.50\n06/30/2026,PAY,2000.00\n"
+
+var juneBooked = []string{
+	"checking 06-15 RENT -900.00", "checking 06-16 SQ *COFFEE -5.50", "checking 06-16 SQ *COFFEE -5.50", "checking 06-30 PAY 2000.00",
+}
+
+func TestAFileIsAddedOnce(t *testing.T) {
+	h := newHome(t)
+	r := h.read("june", "checking", june)
+	if r.Counts != (Counts{Lines: 4, New: 4}) || r.Sums.In.Amount != 2000_00 || r.Sums.Out.Amount != 911_00 ||
+		r.Sums.Before.Amount != 1000_00 || r.Sums.After.Amount != 2089_00 {
+		t.Fatalf("got %+v, %+v", r.Counts, r.Sums)
+	}
+	h.add("june")
+	h.want(juneBooked...)
+	_, err := h.s.Add(t.Context(), "june", r.Stamp)
+	refused(t, err, ProblemFinished)
+
+	again, err := h.s.Read(t.Context(), "other", File{Name: "copy.csv", Data: []byte("Date,Description,Amount\n" + june)})
+	if err != nil || again.ImportID != "june" || !again.Finished || again.Known.IsZero() {
+		t.Errorf("the same file: %+v, %v", again, err)
+	}
+	// The same lines in another file, with two more.
+	longer := h.read("longer", "checking", june+"06/16/2026,SQ *COFFEE,-5.50\n07/01/2026,GYM,-30.00\n")
+	if longer.Counts != (Counts{Lines: 6, New: 2, Here: 4}) {
+		t.Fatalf("got %+v", longer.Counts)
+	}
+	h.add("longer")
+	h.want(append(slices.Clone(juneBooked), "checking 06-16 SQ *COFFEE -5.50", "checking 07-01 GYM -30.00")...)
+}
+
+// Renaming, moving and changing an entry leaves it the entry of its line (#617).
+func TestAChangedTransactionIsStillItsLine(t *testing.T) {
+	h := newHome(t)
+	h.read("june", "checking", june)
+	h.add("june")
+	rent := h.details("june").Lines.New[0].TransactionID
+	h.change(rent, func(x *domain.Transaction) {
+		x.Payee, x.Desc, x.AccountID, x.Amount, x.Date = "Landlord", "Our flat", "savings", money.New(-1, "USD"), on(time.May, 1)
+	})
+	r := h.read("again", "checking", june+"07/01/2026,GYM,-30.00\n")
+	if r.Counts != (Counts{Lines: 5, New: 1, Here: 4}) {
+		t.Errorf("got %+v", r.Counts)
+	}
+}
+
+func (h home) details(id string) Details {
+	h.Helper()
+	d, err := h.s.Details(h.Context(), id)
+	if err != nil {
+		h.Fatal(err)
+	}
+	if c := d.Counts; c.New != len(d.Lines.New) || c.Here != len(d.Lines.Here) || c.Left != len(d.Lines.Left) {
+		h.Fatalf("the counts do not fit the lines: %+v", c)
+	}
+	return d
+}
+
+func TestADeletedTransactionIsAskedAbout(t *testing.T) {
+	h := newHome(t)
+	h.read("june", "checking", "06/15/2026,RENT,-900.00\n")
+	h.add("june")
+	h.Clock.Set(on(time.July, 2))
+	h.change(h.details("june").Lines.New[0].TransactionID, nil)
+	r := h.read("again", "checking", "06/15/2026,RENT,-900.00\n07/01/2026,GYM,-30.00\n")
+	if r.Counts.Need != 1 || r.Lines.Need[0].Doubt != DoubtDeleted || !r.Lines.Need[0].Deleted.Equal(on(time.July, 2)) {
+		t.Fatalf("got %+v", r.Lines.Need)
+	}
+	_, err := h.s.Add(t.Context(), "again", r.Stamp)
+	refused(t, err, ProblemOpen)
+	id := r.Lines.Need[0].ID
+	if r = h.decide("again", Decision{Kind: Leave}, id); r.Counts != (Counts{Lines: 2, New: 1, Left: 1}) {
+		t.Errorf("left out: %+v", r.Counts)
+	}
+	if r = h.decide("again", Decision{Kind: Separate}, id); r.Counts.New != 2 {
+		t.Errorf("added again: %+v", r.Counts)
+	}
+	h.add("again")
+	h.want("checking 06-15 RENT -900.00", "checking 07-01 GYM -30.00")
+}
+
+// The trace that the model checker found: an entry of a file is deleted, the payment is typed in again,
+// and "add it again" must not bring it a second time.
+func TestWhatWasTypedInAgainIsNotAddedAgain(t *testing.T) {
+	h := newHome(t)
+	h.read("june", "checking", "06/15/2026,RENT,-900.00\n")
+	h.add("june")
+	h.change(h.details("june").Lines.New[0].TransactionID, nil)
+	r := h.read("again", "checking", "06/15/2026,RENT,-900.00\n07/01/2026,GYM,-30.00\n")
+	r = h.decide("again", Decision{Kind: Separate}, r.Lines.Need[0].ID)
+	h.typed("hand", on(time.June, 15), "Rent", -900_00)
+	_, err := h.s.Add(t.Context(), "again", r.Stamp)
+	if !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("got %v, want a conflict", err)
+	}
+	if r = h.review("again"); r.Counts != (Counts{Lines: 2, New: 1, Here: 1}) {
+		t.Errorf("got %+v", r.Counts)
+	}
+	h.add("again")
+	h.want("checking 06-15 Rent -900.00", "checking 07-01 GYM -30.00")
+}
+
+func TestATypedPaymentWithAnotherNameOrDayIsAskedAbout(t *testing.T) {
+	h := newHome(t)
+	h.typed("hand", on(time.June, 13), "Blue Bottle", -5_50)
+	r := h.read("june", "checking", "06/15/2026,SQ *BLUE BTL,-5.50\n06/16/2026,SQ *BLUE BTL,-5.50\n")
+	if r.Counts != (Counts{Lines: 2, New: 1, Need: 1}) || r.Lines.Need[0].Doubt != DoubtSame || r.Lines.Need[0].Others[0].TransactionID != "hand" {
+		t.Fatalf("got %+v", r.Lines)
+	}
+	first := r.Lines.Need[0].ID
+	// When it is another payment, the other line is asked about it.
+	if r = h.decide("june", Decision{Kind: Separate}, first); r.Counts.Need != 1 || r.Lines.Need[0].ID == first {
+		t.Fatalf("got %+v", r.Lines)
+	}
+	if r = h.decide("june", Decision{Kind: Again}, first); r.Lines.Need[0].ID != first {
+		t.Fatalf("taking the answer back: %+v", r.Lines)
+	}
+	if r = h.decide("june", Decision{Kind: Same}, first); r.Counts != (Counts{Lines: 2, New: 1, Here: 1}) {
+		t.Fatalf("got %+v", r.Counts)
+	}
+	h.add("june")
+	h.want("checking 06-13 Blue Bottle -5.50", "checking 06-16 SQ *BLUE BTL -5.50")
+	// The answer is remembered.
+	if r = h.read("again", "checking", "06/15/2026,SQ *BLUE BTL,-5.50\n"); r.Counts != (Counts{Lines: 1, Here: 1}) {
+		t.Errorf("got %+v", r.Counts)
+	}
+}
+
+func TestTwoFilesInReviewAtOnce(t *testing.T) {
+	h := newHome(t)
+	h.read("first", "checking", june)
+	stale := h.read("second", "checking", june+"07/01/2026,GYM,-30.00\n")
+	h.add("first")
+	if _, err := h.s.Add(t.Context(), "second", stale.Stamp); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("got %v, want a conflict", err)
+	}
+	h.add("second")
+	h.want(append(slices.Clone(juneBooked), "checking 07-01 GYM -30.00")...)
+
+	// Taking the first one back leaves what the second one has as well.
+	h.ok(h.s.TakeBack(t.Context(), "first", ChangedAsk))
+	h.want(append(slices.Clone(juneBooked), "checking 07-01 GYM -30.00")...)
+	if d := h.details("second"); d.Counts != (Counts{Lines: 5, New: 5}) {
+		t.Errorf("got %+v", d.Counts)
+	}
+	h.ok(h.s.TakeBack(t.Context(), "second", ChangedAsk))
+	h.want()
+}
+
+func TestTakingBackTouchesNothingElse(t *testing.T) {
+	h := newHome(t)
+	h.typed("before", on(time.June, 1), "Market", -10_00)
+	h.read("june", "checking", june)
+	h.add("june")
+	h.typed("after", on(time.June, 20), "Cinema", -12_00)
+	h.ok(h.s.TakeBack(t.Context(), "june", ChangedAsk))
+	h.want("checking 06-01 Market -10.00", "checking 06-20 Cinema -12.00")
+	if d := h.details("june"); d.CanTakeBack || !d.TakenBack || d.TakenBackAt.IsZero() || len(d.Lines.New) != 4 {
+		t.Errorf("got %+v", d)
+	}
+	h.ok(h.s.TakeBack(t.Context(), "june", ChangedAsk)) // sent twice
+
+	// After that it can be imported anew.
+	if r := h.read("anew", "checking", june); r.Counts != (Counts{Lines: 4, New: 4}) {
+		t.Errorf("got %+v", r.Counts)
+	}
+}
+
+func TestTakingBackAsksAboutChangedOnes(t *testing.T) {
+	for how, want := range map[Changed][]string{ChangedKeep: {"checking 06-15 Our flat -900.00"}, ChangedRemove: nil} {
+		h := newHome(t)
+		h.read("june", "checking", june)
+		h.add("june")
+		id := h.details("june").Lines.New[0].TransactionID
+		h.change(id, func(x *domain.Transaction) { x.Desc = "Our flat" })
+		if d := h.details("june"); d.Changed != 1 {
+			t.Errorf("changed: %d", d.Changed)
+		}
+		_, err := h.s.TakeBack(t.Context(), "june", ChangedAsk)
+		refused(t, err, ProblemChanged)
+		h.ok(h.s.TakeBack(t.Context(), "june", how))
+		h.want(want...)
+		// A transaction that was kept is still the line of the file.
+		if r := h.read("anew", "checking", june); r.Counts.Here != len(want) || r.Counts.New != 4-len(want) {
+			t.Errorf("%s: got %+v", how, r.Counts)
+		}
+	}
+}
+
+func TestUndoPutsTheReviewBack(t *testing.T) {
+	h := newHome(t)
+	h.read("june", "checking", june)
+	receipt, err := h.s.Add(t.Context(), "june", h.review("june").Stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	h.want()
+	h.add("june")
+	h.want(juneBooked...)
+}
+
+func TestATransferIsBookedOrLinkedOnBothSides(t *testing.T) {
+	h := newHome(t)
+	h.change("arrived", func(x *domain.Transaction) {
+		x.AccountID, x.Date, x.Desc, x.Amount, x.CategoryID = "savings", on(time.June, 16), "DEPOSIT", money.New(200_00, "USD"), ""
+	})
+	r := h.read("june", "checking", "06/15/2026,TO SAVINGS,-200.00\n06/20/2026,TO SAVINGS,-50.00\n")
+	if r.Counts != (Counts{Lines: 2, New: 1, Need: 1}) || r.Lines.Need[0].Doubt != DoubtTransfer {
+		t.Fatalf("got %+v", r.Lines)
+	}
+	h.decide("june", Decision{Kind: Transfer}, r.Lines.Need[0].ID)
+	h.decide("june", Decision{Kind: Transfer, AccountID: "savings"}, r.Lines.New[0].ID)
+	h.add("june")
+	h.want("checking 06-15 TO SAVINGS -200.00", "savings 06-16 DEPOSIT 200.00", "checking 06-20 TO SAVINGS -50.00", "savings 06-20 TO SAVINGS 50.00")
+	for _, x := range kerneltest.All(t, h.Fixture, kernel.Transactions) {
+		if !x.IsTransfer() || x.TransferGroupID == "" {
+			t.Errorf("%s is no transfer", x.Desc)
+		}
+	}
+	// The file of the other account finds its side.
+	if r := h.read("savings", "savings", "06/16/2026,DEPOSIT,200.00\n06/21/2026,FROM CHECKING,50.00\n"); r.Counts.Here != 1 || r.Counts.Need != 1 ||
+		r.Lines.Need[0].Doubt != DoubtSame {
+		t.Errorf("got %+v", r.Lines)
+	}
+	h.ok(h.s.TakeBack(t.Context(), "june", ChangedAsk))
+	h.want("savings 06-16 DEPOSIT 200.00")
+	if x := kerneltest.All(t, h.Fixture, kernel.Transactions)[0]; x.IsTransfer() || x.TransferGroupID != "" {
+		t.Errorf("still a transfer: %+v", x)
+	}
+}
+
+func TestALineThatCannotBeReadIsAnswered(t *testing.T) {
+	h := newHome(t)
+	r := h.read("june", "checking", "06/15/2026,RENT,-900.00\nsoon,GYM,-30.00\n06/17/2026,TAXI,about 9\n")
+	if r.Counts != (Counts{Lines: 3, New: 1, Need: 2}) || r.Lines.Need[0].Problem != UnreadableDay || r.Lines.Need[1].Problem != UnreadableAmount {
+		t.Fatalf("got %+v", r.Lines.Need)
+	}
+	_, err := h.s.Decide(t.Context(), "june", Decision{Kind: Separate}, r.Lines.Need[0].ID)
+	refused(t, err, ProblemDecision)
+	amount := money.New(-30_00, "USD")
+	edit := LineEdit{ID: r.Lines.Need[0].ID, Day: on(time.June, 20), Text: "Gym", Amount: &amount, CategoryID: "food"}
+	h.ok(h.s.EditLine(t.Context(), "june", edit))
+	h.decide("june", Decision{Kind: Leave}, r.Lines.Need[1].ID)
+	h.add("june")
+	h.want("checking 06-15 RENT -900.00", "checking 06-20 Gym -30.00")
+	// The corrected line is known by what the file says.
+	if r = h.read("again", "checking", "06/14/2026,OTHER,-1.00\nsoon,GYM,-30.00\n06/17/2026,TAXI,about 9\n"); r.Counts != (Counts{Lines: 3, New: 1, Here: 1, Left: 1}) {
+		t.Errorf("got %+v", r.Counts)
+	}
+}

@@ -109,6 +109,10 @@ var recordedValues = map[string]parts{
 	"cashflux:debt:config":           allKept,
 	"cashflux:goals:roundupconfig":   allKept,
 	"cashflux:txntemplates":          allKept,
+	"cashflux:import:":               allKept, // a finished import, what became of its lines, and how files are read
+	"cashflux:import-lines:":         allKept,
+	"cashflux:import-format:":        allKept,
+	"cashflux:import-account:":       allKept,
 	"cashflux:apart:":                allKept, // entries that somebody said are different payments
 	"cashflux:gone:":                 allKept,
 	"cashflux:notify:routes":         allKept,
@@ -136,6 +140,8 @@ var recordedValues = map[string]parts{
 	"cashflux:freshness-dismissals": allView,
 	"cashflux:visit:":               allView,
 	"cashflux:onboard-dismissed":    allView,
+	"cashflux:import-draft:":        allView, // a review that is not finished
+	"cashflux:import-file:":         allView, // a picture that waits to be read
 	"cashflux:import-wip":           allView,
 	"cashflux:networth:config":      allView,
 	"cashflux:networth-view":        allView,

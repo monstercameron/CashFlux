@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+
+package documents
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/statement"
+)
+
+// balances is a check of the lines against the statement, as it is kept. Amounts are money in the
+// account, so a debt is below zero.
+type balances struct {
+	Start *int64    `json:"start,omitempty"`
+	End   *int64    `json:"end,omitempty"`
+	Off   *int64    `json:"off,omitempty"`
+	From  time.Time `json:"from,omitzero"`
+	To    time.Time `json:"to,omitzero"`
+	Line  int       `json:"line,omitempty"`
+}
+
+// step is a line with the balance written beside it.
+type step struct {
+	number int
+	statement.Step
+}
+
+// firstBreak returns the number of the first line that does not follow from the one before, and how many
+// such lines there are. 0 means that the balances add up.
+func firstBreak(steps []step) (number, breaks int) {
+	plain := make([]statement.Step, len(steps))
+	for i, s := range steps {
+		plain[i] = s.Step
+	}
+	first, breaks := statement.Breaks(plain)
+	if first == 0 {
+		return 0, 0
+	}
+	return steps[first-1].number, breaks
+}
+
+// running finds the balances a file writes beside its lines. A file may begin with its newest line,
+// and one of a debt may write what is owed without a minus, so of the ways to read it the one that
+// adds up best is taken.
+func running(verdicts []verdict, debt bool) (steps []step, line int) {
+	var plain []step
+	for _, v := range verdicts {
+		if v.line.Number > 0 && v.said.HasAmount && v.said.HasBalance {
+			plain = append(plain, step{v.line.Number, statement.Step{Amount: v.said.Amount, Balance: v.said.Balance}})
+		}
+	}
+	if len(plain) == 0 {
+		return nil, 0
+	}
+	reversed := slices.Clone(plain)
+	slices.Reverse(reversed)
+	ways := [][]step{plain, reversed}
+	if debt {
+		ways = append(ways, owed(plain), owed(reversed))
+	}
+	fewest := -1
+	for _, way := range ways {
+		if number, breaks := firstBreak(way); fewest < 0 || breaks < fewest {
+			steps, line, fewest = way, number, breaks
+		}
+	}
+	return steps, line
+}
+
+func owed(steps []step) []step {
+	out := slices.Clone(steps)
+	for i := range out {
+		out[i].Balance = -out[i].Balance
+	}
+	return out
+}
+
+// balances compares the lines that belong to the account with what the statement says. It is nil when
+// no balance is known.
+func (c compared) balances(in *imported) *balances {
+	if in.Kind != Statement {
+		return nil
+	}
+	out := balances{Start: in.stated(in.Start, c.account), End: in.stated(in.End, c.account)}
+	steps, line := running(c.verdicts, c.account.IsLiability())
+	out.Line = line
+	if len(steps) > 0 {
+		if start, err := money.Sub(steps[0].Balance, steps[0].Amount); err == nil && out.Start == nil {
+			out.Start = &start
+		}
+		if out.End == nil {
+			out.End = &steps[len(steps)-1].Balance
+		}
+	}
+	if out.Start == nil && out.End == nil {
+		return nil
+	}
+	out.From, out.To = c.period(in)
+	if out.Start != nil && out.End != nil {
+		var amounts []int64
+		for _, v := range c.verdicts {
+			if v.state == StateNew || v.state == StateHere {
+				amounts = append(amounts, v.said.Amount)
+			}
+		}
+		if miss, err := statement.Off(*out.Start, *out.End, amounts); err == nil {
+			out.Off = &miss
+		}
+	}
+	return &out
+}
+
+// stated returns a balance of the statement as money in the account.
+func (in *imported) stated(minor *int64, account domain.Account) *int64 {
+	if minor == nil || !in.Printed || !account.IsLiability() {
+		return minor
+	}
+	owed := -*minor
+	return &owed
+}
+
+// check returns the check for a page. For a debt the balances are what is owed.
+func (b *balances) check(account domain.Account) *Check {
+	if b == nil {
+		return nil
+	}
+	out := &Check{From: b.From, To: b.To, Line: b.Line}
+	shown := func(minor *int64, turn bool) *money.Money {
+		if minor == nil {
+			return nil
+		}
+		m := money.New(*minor, account.Currency)
+		if turn {
+			m = m.Neg()
+		}
+		return &m
+	}
+	out.Start, out.End = shown(b.Start, account.IsLiability()), shown(b.End, account.IsLiability())
+	out.Off = shown(b.Off, false)
+	return out
+}
+
+// period returns the days a file covers: those of the statement, else of its first and last line.
+func (c compared) period(in *imported) (from, to time.Time) {
+	from, to = in.Begin, in.Until
+	for _, v := range c.verdicts {
+		if d := v.said.Day; !d.IsZero() && v.state != StateNeed {
+			if in.Begin.IsZero() && (from.IsZero() || d.Before(from)) {
+				from = d
+			}
+			if in.Until.IsZero() && d.After(to) {
+				to = d
+			}
+		}
+	}
+	return from, to
+}
+
+// sums says what adding would do to the account.
+func (c compared) sums() Sums {
+	code := cmp.Or(c.account.Currency, c.said.code, c.world.base)
+	out := Sums{In: money.Zero(code), Out: money.Zero(code)}
+	rows := slices.Clone(c.world.all)
+	var amounts []int64
+	for _, v := range c.verdicts {
+		if v.state == StateNew {
+			amounts = append(amounts, v.said.Amount)
+			rows = append(rows, v.plan)
+		}
+	}
+	in, spent, err := statement.Flows(amounts)
+	if err != nil {
+		return out
+	}
+	out.In, out.Out = money.New(in, code), money.New(spent, code)
+	if !c.known {
+		return out
+	}
+	before, errBefore := ledger.BalanceThrough(c.account, c.world.all, c.world.today)
+	after, errAfter := ledger.BalanceThrough(c.account, rows, c.world.today)
+	if errBefore != nil || errAfter != nil {
+		return out
+	}
+	if sign := c.account.InflowSign(); c.account.IsLiability() {
+		owedBefore, errBefore := before.Mul(-sign)
+		owedAfter, errAfter := after.Mul(-sign)
+		if out.Owed = errBefore == nil && errAfter == nil && !owedBefore.IsNegative() && !owedAfter.IsNegative(); out.Owed {
+			before, after = owedBefore, owedAfter
+		} else if sign < 0 {
+			before, after = before.Neg(), after.Neg()
+		}
+	}
+	out.Before, out.After = &before, &after
+	return out
+}

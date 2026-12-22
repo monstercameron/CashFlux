@@ -77,6 +77,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Files:** a member sees a file when they may see what it belongs to.
 - **Fix my finances:** an order picked on Debt wins. Texts on tax, limits and credit reports are checked against official sources before they are shown.
 - **Imports:** one way to import for the whole app, at `/documents?open=new`.
+- **Imports, the old screens:** an exception to rule 1. `internal/screens/documents*.go`, `import_*.go` and `receipt_split_flow.go`, with `appstate.StageCSV`, `Stage` and their commits, still import on their own. The kernel works on a review that is saved, which these screens do not have, so switching them would mean rebuilding pages that go away. They are deleted in the same commit that puts the new page in their place. Until then `internal/kernel/apphost/oldimport_test.go` checks that a file that went through one of them is not booked again by the other.
 - **Investments:** custom charts belong to Studio, index and targets to the household's data.
 - **Loans:** an account can say which part of a payment is taxes and insurance; that part never lowers the debt.
 - **Notifications:** no selection of several, no line about members who only look.

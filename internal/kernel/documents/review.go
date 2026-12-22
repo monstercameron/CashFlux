@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: MIT
+
+package documents
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// compared is an import compared with everything there is.
+type compared struct {
+	world     *world
+	said      said
+	account   domain.Account
+	known     bool // the account
+	verdicts  []verdict
+	questions []Question
+}
+
+func (s service) compare(r kernel.Reader, in *imported, now time.Time) (compared, error) {
+	w, err := readWorld(r, now)
+	if err != nil {
+		return compared{}, err
+	}
+	return w.compare(in)
+}
+
+func (w *world) compare(in *imported) (compared, error) {
+	c := compared{world: w}
+	c.account, c.known = w.account[in.AccountID]
+	c.known = c.known && !c.account.Archived
+	if in.Unread {
+		return c, nil
+	}
+	c.said = in.say(c.account, c.known, w.base)
+	code := c.said.code
+	if c.known {
+		code = c.account.Currency
+	}
+	c.questions = in.questions(c.said, code, w.usable())
+	var err error
+	if c.verdicts, err = w.judge(in, c.said); err != nil {
+		return c, err
+	}
+	w.plan(in, c.verdicts)
+	if in.Kind == Receipt && len(c.verdicts) == 1 && c.verdicts[0].payer != nil {
+		c.account, c.known = *c.verdicts[0].payer, true
+	}
+	return c, nil
+}
+
+func (c compared) counts() Counts {
+	out := Counts{Lines: len(c.verdicts)}
+	for _, v := range c.verdicts {
+		switch v.state {
+		case StateNew:
+			out.New++
+		case StateHere:
+			out.Here++
+		case StateLeft:
+			out.Left++
+		default:
+			out.Need++
+		}
+	}
+	return out
+}
+
+// open is how many lines and questions wait for an answer.
+func (c compared) open() int {
+	n := c.counts().Need
+	for _, q := range c.questions {
+		if q.Open {
+			n++
+		}
+	}
+	if c.columnsOpen() {
+		n++
+	}
+	return n
+}
+
+func (c compared) columnsOpen() bool {
+	return len(c.said.source.Lines) > 0 && !c.said.reading.Layout.Usable()
+}
+
+func (s service) Review(ctx context.Context, importID string) (Review, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Review, error) {
+		in, err := open(r, importID)
+		if err != nil {
+			return Review{}, err
+		}
+		if in.finished() {
+			return Review{}, notFound(importID)
+		}
+		c, err := s.compare(r, in, s.k.Now())
+		if err != nil {
+			return Review{}, err
+		}
+		return c.review(in, s.k.Allows(kernel.EditRecords)), nil
+	})
+}
+
+func (c compared) review(in *imported, canEdit bool) Review {
+	out := Review{
+		Row: c.row(in), Today: c.world.today, Stamp: kernel.Stamp(stamp(in, c.verdicts)), CanEdit: canEdit,
+		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(),
+		Check: c.balances(in).check(c.account), Columns: c.columns(),
+	}
+	if c.known {
+		out.AccountID, out.Currency = c.account.ID, c.account.Currency
+	}
+	out.Sums, out.Receipt = c.sums(), c.sheet(in)
+	for _, v := range c.verdicts {
+		l := c.line(v)
+		switch v.state {
+		case StateNew:
+			out.Lines.New = append(out.Lines.New, l)
+			if v.plan.CategoryID == "" && !v.plan.HasSplits() && !v.plan.IsTransfer() {
+				out.NoCategory++
+			}
+		case StateHere:
+			out.Lines.Here = append(out.Lines.Here, l)
+		case StateLeft:
+			out.Lines.Left = append(out.Lines.Left, l)
+		default:
+			out.Lines.Need = append(out.Lines.Need, l)
+			if v.doubt == DoubtSame || v.doubt == DoubtReceipt || v.doubt == DoubtPayment && len(v.others) > 0 {
+				out.SameIDs = append(out.SameIDs, l.ID)
+			}
+		}
+	}
+	order := []Doubt{DoubtUnreadable, DoubtSame, DoubtDeleted, DoubtTransfer, DoubtReceipt, DoubtPayment}
+	slices.SortStableFunc(out.Lines.Need, func(a, b Line) int { return slices.Index(order, a.Doubt) - slices.Index(order, b.Doubt) })
+	return out
+}
+
+// row is an unfinished import as the list shows it.
+func (c compared) row(in *imported) Row {
+	out := in.row(c.account.Name)
+	out.Counts = c.counts()
+	out.From, out.To = c.period(in)
+	if check := c.balances(in).check(c.account); check != nil && check.Off != nil && !check.Off.IsZero() {
+		out.Off = check.Off
+	}
+	return out
+}
+
+// row is an import as the list shows it.
+func (h head) row(account string) Row {
+	out := Row{
+		ID: h.ID, File: h.File, Account: account, Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
+		Unread: h.Unread, Waits: h.live() && h.Waiting > 0, TakenBack: !h.Taken.IsZero(),
+	}
+	if h.finished() {
+		out.At = h.Added
+	}
+	return out
+}
+
+func (w *world) categories() []Choice {
+	var out []Choice
+	for _, c := range w.category {
+		out = append(out, Choice{ID: c.ID, Name: c.Name})
+	}
+	slices.SortFunc(out, func(a, b Choice) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+// columns lists the columns of a table with what they are read as.
+func (c compared) columns() []FileColumn {
+	if c.said.source.Separator == 0 || len(c.said.source.Lines) == 0 {
+		return nil
+	}
+	width := len(c.said.source.Header)
+	for _, l := range c.said.source.Lines {
+		width = max(width, len(l.Cells))
+	}
+	out := make([]FileColumn, width)
+	for i := range out {
+		if i < len(c.said.source.Header) {
+			out[i].Name = c.said.source.Header[i]
+		} else if cells := c.said.source.Lines[0].Cells; i < len(cells) {
+			out[i].Name = cells[i]
+		}
+	}
+	l := c.said.reading.Layout
+	for column, at := range map[Column]int{ColumnDay: l.Day, ColumnText: l.Text, ColumnAmount: l.Amount, ColumnOut: l.Out, ColumnIn: l.In} {
+		if at >= 0 && at < width {
+			out[at].Is = column
+		}
+	}
+	return out
+}
+
+// line is a line as a page shows it.
+func (c compared) line(v verdict) Line {
+	out := Line{
+		ID: v.line.ID, Number: v.line.Number, Raw: v.line.Raw, Day: v.said.Day, Text: v.said.Text, State: v.state, Doubt: v.doubt,
+		Problem: v.problem, Deleted: v.deleted, FromAccountID: v.line.FromID,
+	}
+	if v.said.HasAmount {
+		amount := money.New(v.said.Amount, cmp.Or(v.bought.Currency, c.said.code))
+		out.Amount = &amount
+	}
+	if v.said.Flaw == badCurrency {
+		out.Currency = v.said.Currency
+	}
+	switch v.state {
+	case StateNew:
+		out.CategoryID = v.plan.CategoryID
+	case StateHere:
+		out.TransactionID, out.CategoryID = v.id, c.world.byID[v.id].CategoryID
+	}
+	out.Category = c.world.category[out.CategoryID].Name
+	for _, t := range v.others {
+		out.Others = append(out.Others, c.world.other(t))
+	}
+	for _, r := range v.receipts {
+		out.Others = append(out.Others, Other{
+			Name: r.bought.name(), Day: r.bought.Day, Amount: money.New(-r.bought.Total, r.bought.Currency), Source: domain.TxnSourceScanned,
+			ImportID: r.importID, File: r.file, Shop: r.bought.name(), WaitingFrom: r.importID,
+		})
+	}
+	return out
+}
+
+func (w *world) other(t domain.Transaction) Other {
+	name := t.Payee
+	if strings.TrimSpace(name) == "" {
+		name = t.Desc
+	}
+	account := w.account[t.AccountID]
+	amount := t.Amount
+	if account.InflowSign() < 0 {
+		amount = amount.Neg()
+	}
+	return Other{
+		TransactionID: t.ID, Name: name, Account: account.Name, AccountID: t.AccountID, Category: w.category[t.CategoryID].Name,
+		Day: t.Date, Amount: amount, Source: t.Source, ImportID: t.SourceDocID, File: w.files[t.SourceDocID],
+	}
+}
+
+func (s service) Details(ctx context.Context, importID string) (Details, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Details, error) {
+		canEdit := s.k.Allows(kernel.EditRecords)
+		_, ok, err := readHead(r, importID)
+		if err != nil {
+			return Details{}, err
+		}
+		if !ok {
+			return oldDetails(r, importID, canEdit)
+		}
+		in, err := open(r, importID)
+		if err != nil {
+			return Details{}, err
+		}
+		if !in.finished() {
+			return Details{}, notFound(importID)
+		}
+		return in.details(r, canEdit)
+	})
+}
+
+func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
+	account, _, err := kernel.Get(r, kernel.Accounts, in.AccountID)
+	if err != nil {
+		return Details{}, err
+	}
+	categories, err := kernel.ByID(r, kernel.Categories)
+	if err != nil {
+		return Details{}, err
+	}
+	since, err := in.since(r)
+	if err != nil {
+		return Details{}, err
+	}
+	out := Details{
+		Row: in.row(account.Name), CanEdit: canEdit, AccountID: in.AccountID, FileID: in.FileID, Check: in.Check.check(account),
+		Changed: len(since.changed) + since.deleted, Ticked: since.ticked, CanTakeBack: canEdit && in.live(), TakenBackAt: in.Taken,
+	}
+	if !in.live() {
+		out.Changed, out.Ticked = 0, 0
+	}
+	if out.Check != nil && out.Check.Off != nil && !out.Check.Off.IsZero() {
+		out.Off = out.Check.Off
+	}
+	for _, l := range in.lines {
+		done := l.Done
+		if done == nil {
+			continue
+		}
+		shown := Line{ID: l.ID, Number: l.Number, Raw: l.Raw, Day: done.Day, Text: done.Text, State: done.State, FromAccountID: l.FromID}
+		if done.Amount != nil {
+			amount := money.New(*done.Amount, in.currencyOf(done, account))
+			shown.Amount = &amount
+		}
+		if done.TransactionID != "" {
+			t, there, err := kernel.Get(r, kernel.Transactions, done.TransactionID)
+			if err != nil {
+				return Details{}, err
+			}
+			if there {
+				shown.TransactionID, shown.CategoryID = t.ID, t.CategoryID
+				shown.Category = categories[t.CategoryID].Name
+			}
+		}
+		switch done.State {
+		case StateNew:
+			out.Lines.New = append(out.Lines.New, shown)
+		case StateHere:
+			out.Lines.Here = append(out.Lines.Here, shown)
+		default:
+			out.Lines.Left = append(out.Lines.Left, shown)
+		}
+	}
+	return out, nil
+}
+
+// currencyOf is the currency of a line: that of the account, or of the receipt or order.
+func (in *imported) currencyOf(done *outcome, account domain.Account) string {
+	if in.Kind == Statement {
+		return account.Currency
+	}
+	return cmp.Or(done.Currency, account.Currency)
+}

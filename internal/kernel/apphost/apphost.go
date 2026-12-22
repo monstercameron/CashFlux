@@ -103,6 +103,8 @@ type Host struct {
 type Options struct {
 	// MemberID returns the id of the member using the app, or "" when none is chosen.
 	MemberID func() string
+	// FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
+	FileReader documents.Reader
 	// Observers are told about each commit after the App itself.
 	Observers []kernel.Observer
 }
@@ -138,7 +140,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Dashboard:     dashboard.New(k),
 		OldDashboard:  dashboard.NewOld(k),
 		Debt:          debt.New(k),
-		Documents:     documents.New(k),
+		Documents:     documents.NewWithReader(k, options.FileReader),
 		Duplicates:    duplicates.New(k),
 		Events:        events.New(k),
 		FixPlan:       fixplan.New(k),

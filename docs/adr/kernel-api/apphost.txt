@@ -51,6 +51,8 @@ OldInvestmentsinvestments.OldAPI
 type Options struct {
 // MemberID returns the id of the member using the app, or "" when none is chosen.
 MemberIDfunc() string
+// FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
+FileReaderdocuments.Reader
 // Observers are told about each commit after the App itself.
 Observers[]kernel.Observer
 }

@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: MIT
+
+package documents
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/orderimport"
+	"github.com/monstercameron/CashFlux/internal/pdftext"
+	"github.com/monstercameron/CashFlux/internal/receipttext"
+	"github.com/monstercameron/CashFlux/internal/statement"
+	"github.com/monstercameron/CashFlux/internal/textdecode"
+)
+
+// receiptLines is how long a text can be and still be one receipt.
+const receiptLines = 100
+
+// split reads a file into imports, one for each account it is about. code is the currency of a
+// receipt that names none. unread says that only a service can read the file.
+func split(f File, code string) (parts []*imported, unread bool, err error) {
+	sum := sha256.Sum256(f.Data)
+	base := head{Kind: Statement, Sum: hex.EncodeToString(sum[:]), PaymentID: f.TransactionID}
+	pdf := bytes.HasPrefix(f.Data, []byte("%PDF"))
+	text := plainText(f.Data, pdf)
+	source, err := statement.Open(f.Data)
+	if orders := ordersFrom(base, text, code); orders != nil && !pdf && f.TransactionID == "" {
+		if len(orders.lines) > limits.Lines {
+			return nil, false, refuse("file", ProblemLines, f.Name, limits.Lines)
+		}
+		return []*imported{orders}, false, nil
+	}
+	receipt := receiptFrom(base, text, code)
+	unclear := errors.Is(err, statement.ErrPicture) || errors.Is(err, statement.ErrKind)
+	switch {
+	case receipt != nil && (f.TransactionID != "" || unclear):
+		return []*imported{receipt}, false, nil
+	case errors.Is(err, statement.ErrPicture):
+		base.Kind, base.Unread, base.Currency = Receipt, true, code
+		return []*imported{{head: base, data: f.Data}}, true, nil
+	case err != nil:
+		return nil, false, refuse("file", problemOf(err), f.Name)
+	case f.TransactionID != "":
+		return nil, false, refuse("file", ProblemKind, f.Name) // It is no receipt.
+	}
+	total := len(source.Lines)
+	for _, account := range source.Accounts {
+		total += len(account.Transactions)
+		parts = append(parts, fromBank(base, account))
+	}
+	if total > limits.Lines {
+		return nil, false, refuse("file", ProblemLines, f.Name, limits.Lines)
+	}
+	if total == 0 {
+		return nil, false, refuse("file", ProblemEmpty, f.Name)
+	}
+	if len(source.Accounts) > 0 {
+		return slices.DeleteFunc(parts, func(in *imported) bool { return len(in.lines) == 0 }), false, nil
+	}
+	parts = byAccount(base, source)
+	if receipt != nil && source.Separator == 0 && len(parts) == 1 {
+		parts[0].Text = text
+	}
+	return parts, false, nil
+}
+
+// plainText returns the text of a file, or nothing when it has none.
+func plainText(data []byte, pdf bool) string {
+	if pdf {
+		text, err := pdftext.ExtractText(data)
+		if err != nil {
+			return ""
+		}
+		return text
+	}
+	text, err := textdecode.Decode(data)
+	if err != nil || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+		return ""
+	}
+	return text
+}
+
+// receiptFrom reads a text as one receipt, or returns nil when it is none.
+func receiptFrom(base head, text, code string) *imported {
+	if strings.Count(text, "\n") > receiptLines {
+		return nil
+	}
+	r, ok := receipttext.Read(text, currency.Decimals(code))
+	if !ok {
+		return nil
+	}
+	p := purchase{Shop: r.Shop, Day: r.Day, Total: r.Total, Currency: code}
+	for i, l := range r.Lines {
+		p.Parts = append(p.Parts, part{ID: "1." + strconv.Itoa(i+1), Text: l.Text, Amount: l.Amount})
+	}
+	in := &imported{head: base}
+	in.Kind, in.Currency, in.lines = Receipt, code, []line{{ID: "1", Number: 1, Raw: r.Shop, Purchase: &p}}
+	return in
+}
+
+// ordersFrom reads the list of orders of a shop, or returns nil when a text is none. A line that
+// cannot be read is kept as one, so that it is asked about.
+func ordersFrom(base head, text, code string) *imported {
+	orders, unread, err := orderimport.ParseRetailCSV(text, code)
+	named := func(o orderimport.Order) bool { return len(o.Items) > 0 }
+	if err != nil || !slices.ContainsFunc(orders, named) {
+		if orders, unread = orderimport.ParseOrdersPaste(text, code); len(orders) == 0 {
+			return nil
+		}
+	}
+	in := &imported{head: base}
+	in.Kind, in.Currency = Orders, code
+	add := func(l line) {
+		l.Number = len(in.lines) + 1
+		l.ID = strconv.Itoa(l.Number)
+		if l.Purchase != nil {
+			for i := range l.Purchase.Parts {
+				l.Purchase.Parts[i].ID = l.ID + "." + strconv.Itoa(i+1)
+			}
+		}
+		in.lines = append(in.lines, l)
+	}
+	for _, o := range orders {
+		p := purchase{Number: o.ID, Day: o.Date, Total: o.TotalMinor, Currency: cmp.Or(o.Currency, code)}
+		var names []string
+		for _, item := range o.Items {
+			names = append(names, item.Name)
+			p.Parts = append(p.Parts, part{Text: item.Name, Amount: item.LineTotalMinor()})
+		}
+		p.Goods = cmp.Or(strings.Join(names[:min(len(names), 3)], ", "), o.ID)
+		add(line{Raw: strings.TrimSpace(o.ID + " " + p.Goods), Purchase: &p})
+	}
+	for _, u := range unread {
+		flaw := statement.BadAmount
+		if u.Why == orderimport.NoOrderNumber {
+			flaw = statement.NoText
+		}
+		add(line{Raw: u.Raw, Bad: flaw})
+	}
+	return in
+}
+
+// readAs reads the text of an import anew, as one receipt or as a list.
+func (in *imported) readAs(r kernel.Reader, receipt bool, base string) error {
+	if receipt == (in.Kind == Receipt) {
+		return nil
+	}
+	var read *imported
+	if receipt {
+		read = receiptFrom(head{}, in.Text, base)
+	} else if source, err := statement.OpenText(in.Text); err == nil {
+		read = byAccount(head{Kind: Statement}, source)[0]
+	}
+	if read == nil {
+		return refuse(string(QuestionReceipt), ProblemChoice)
+	}
+	in.Kind, in.lines, in.layout = read.Kind, read.lines, read.layout
+	return in.useFormat(r)
+}
