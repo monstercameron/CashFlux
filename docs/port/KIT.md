@@ -51,6 +51,7 @@ type RowsOpts struct {
 	OnFold    func(groupID string, folded bool) // nil: groups do not fold
 	Plain     bool       // no panel around it: inside a tile or a drawer
 	Selection *Selection // nil: rows cannot be selected
+	Total     rx.Getter[*kernel.Total] // the sum of the list, beside its title
 }
 func Rows(ctx context.Context, o RowsOpts) h.Node
 func RowBody(ctx context.Context, row Row) h.Node // the row's contents for a card on a board
@@ -129,12 +130,13 @@ func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node
 // Trend is an amount over time, with the expected part drawn lighter. For Accounts, Net worth, Debt and Goals.
 type DayAmount struct { Day time.Time; Amount money.Money }
 // The scale follows the data, with a line at zero when the amounts cross it. Other is a second line, told
-// apart by a dash and not only by its colour; Name and OtherName name the two.
+// apart by a dash and not only by its colour; Name and OtherName name the two. "Show data" opens a table
+// with the same numbers.
 type TrendOpts struct { Title, Name, OtherName kit.Text; Past, Expected, Other rx.Getter[[]DayAmount] }
 func Trend(ctx context.Context, o TrendOpts) h.Node
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, its buttons, then sections.
-type Section struct { Title kit.Text; Body func(context.Context) h.Node }
+type Section struct { Title kit.Text; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there
 type RecordOpts struct {
 	Answer    rx.Getter[[]Sentence]
 	Attention rx.Getter[[]Attention]
@@ -157,9 +159,9 @@ Pages show the same figure only when the kernel has one definition of it, in a p
 | Word | Definition |
 | --- | --- |
 | cash and savings | what can be spent now: checking, debit, savings and cash accounts that are in use |
-| you own, you owe | by balance, not by kind: an overpaid card is money owned, an overdrawn account money owed |
+| you own, you owe | by balance, not by kind: an overpaid card is money owned, an overdrawn account money owed. The kernel's `balancesheet` decides it, for every area |
 | kinds of account | one set, in one order, for Accounts, Net worth and every picker |
-| left out | accounts excluded by choice, and accounts without an exchange rate. They are named, never silently missing |
+| left out | accounts excluded by choice, and accounts without an exchange rate. They are named, never silently missing, and count in no total: not in net worth, not in cash and savings, not in a list of what changed |
 | overdue, due today | compared with the household's day, `Kernel.Today` |
 
 ## Forms (there, extended next)
@@ -173,7 +175,7 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 | `PercentInput` | `*int`, hundredths of a percent | "4.25" is 425 |
 | `SwitchInput` | `bool` | |
 | `ChoiceInput` | `string` | takes `[]kit.Option`; radio up to four, else a list |
-| `PickInput` | `string` | searchable; its options depend on the form: `func(context.Context, T) ([]kit.Option, error)` |
+| `PickInput` | `string` | searchable; its options depend on the form: `func(context.Context, T) ([]kit.Option, error)`. With `Free`, words that are not in the list may stand as they are, such as the name of a new bank |
 | `ListInput` | `[]string` | several of the options |
 | `CustomInputs` | `map[string]any` | the household's own fields |
 

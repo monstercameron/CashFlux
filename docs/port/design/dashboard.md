@@ -24,7 +24,7 @@ With a member chosen, "You can spend" becomes "Sam can spend" (own keys, section
 
 **Attention** has only what must be decided now, at most three, worst first: an overdrawn account (red, "Move money" → `/accounts?open=transfer&to=<id>`); a budget that is over (red, "Move money" → `/budgets?cover=<id>`); a bill that is late (red) or due by tomorrow (amber, both "Record payment" → `/recurring?pay=<bill id>`); a late to-do (red, "Mark as done", a command with Undo). The texts are in section 8, "needs".
 
-Everything else that deserves a look sits behind one link, **3 more things to look at**: bills due soon ("Record payment"), budgets nearly used up ("Open" → `/budgets?open=<id>`), old balances ("Update balances" → `/accounts?update=due`, and "Not now"), important to-dos ("Mark as done"), a missing exchange rate ("Add rate" → `/settings?section=currencies`), and unfinished work: a statement ("Continue" → `/accounts?match=<id>`), an import ("Continue" → `/documents`), transactions to review ("Review" → `/transactions?review=waiting`), budgets that give out too much ("Open budgets" → `/budgets`).
+Everything else that deserves a look sits behind one link, **3 more things to look at**: bills due soon ("Record payment"), budgets nearly used up ("Open" → `/budgets?open=<id>`), old balances ("Update balances" → `/accounts?open=confirm`, and "Not now"), important to-dos ("Mark as done"), a missing exchange rate ("Add rate" → `/settings?view=currencies`), and unfinished work: a statement ("Continue" → `/accounts?match=<id>`), an import ("Continue" → `/documents`), transactions to review ("Review" → `/transactions?review=waiting`), budgets that give out too much ("Open budgets" → `/budgets`).
 
 ## 3. Wireframes
 ```

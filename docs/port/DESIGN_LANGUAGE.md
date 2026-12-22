@@ -147,9 +147,11 @@ One primary button on a page or drawer. The rest are secondary or ghost. Icon-on
 | `?open=new` | the form for a new record. Other parameters fill it in, for example `&account=<id>` |
 | `?open=<word>` | a drawer that is not about one record, such as `?open=tiles` |
 | `?<verb>=<id>` | a drawer for one action on a record: `edit`, `pay`, `cover`, `confirm` |
-| `view` | which tab or layout; left out for the standard one |
+| `view` | which tab, section or layout; left out for the standard one. `/settings?view=currencies` is a section of Settings |
+| `by` | how a list is grouped or sorted; left out for the standard way |
 | `from`, `to` | first and last day, both included, as `2026-12-01` |
 | `month` | one month, as `2026-12` |
+| `months`, `days` | how far back a chart or report goes, as a number or `all`. Months are offered as 1, 6, 12, 24, 60 and `all`; a page may offer fewer, and reads the others too, because pages link to each other |
 | `member`, `account`, `category`, `budget`, `goal`, `event`, `transaction` | filters, by id |
 | `q` | what was searched for |
 
