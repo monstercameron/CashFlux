@@ -20,9 +20,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -56,11 +58,25 @@ type Summary struct {
 	Gaps         []Gap
 }
 
-// donationKeywords / interestKeywords match a category name or tag (case-insensitive
-// substring) when a category isn't explicitly flagged deductible. Kept small and
-// obvious so the classification is explainable.
-var donationKeywords = []string{"charit", "donat", "tithe", "giving"}
-var interestKeywords = []string{"interest"}
+// isDonation reports whether a category name or tag speaks of donations. It goes by whole words, so
+// that Thanksgiving is not giving, and by few of them, so that the choice can be explained.
+func isDonation(name string) bool {
+	return slices.ContainsFunc(words(name), func(w string) bool {
+		return w == "giving" || strings.HasPrefix(w, "charit") || strings.HasPrefix(w, "donat") || strings.HasPrefix(w, "tith")
+	})
+}
+
+// isInterest reports whether a category name or tag speaks of interest that is paid: neither of
+// interests nor of something that is free of interest.
+func isInterest(name string) bool {
+	all := words(name)
+	i := slices.Index(all, "interest")
+	return i >= 0 && !(i+1 < len(all) && all[i+1] == "free")
+}
+
+func words(name string) []string {
+	return strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) })
+}
 
 // Gather sweeps txns dated in [start, end) into a tax-year Summary: deductible
 // totals (via the shared report), charitable donations and interest paid (matched
@@ -96,12 +112,12 @@ func gatherLedger(all budgeting.NettedLedger, cats []domain.Category, year int, 
 		if err != nil {
 			return Summary{}, fmt.Errorf("transaction %q tax records unavailable: %w", t.ID, err)
 		}
-		donationTagged := containsAny(strings.ToLower(strings.Join(t.Tags, " ")), donationKeywords)
-		interestTagged := containsAny(strings.ToLower(strings.Join(t.Tags, " ")), interestKeywords)
+		donationTagged := slices.ContainsFunc(t.Tags, isDonation)
+		interestTagged := slices.ContainsFunc(t.Tags, isInterest)
 		var donation, interest, gap int64
 		for _, row := range rows {
-			isDonation := donationTagged || containsAny(strings.ToLower(catName[row.CategoryID]), donationKeywords)
-			isInterest := interestTagged || containsAny(strings.ToLower(catName[row.CategoryID]), interestKeywords)
+			forDonation := donationTagged || isDonation(catName[row.CategoryID])
+			forInterest := interestTagged || isInterest(catName[row.CategoryID])
 			if deductible[row.CategoryID] {
 				totals[row.CategoryID], err = money.Add(totals[row.CategoryID], row.Amount)
 				if err != nil {
@@ -112,19 +128,19 @@ func gatherLedger(all budgeting.NettedLedger, cats []domain.Category, year int, 
 					return Summary{}, fmt.Errorf("deductible spending: %w", err)
 				}
 			}
-			if isDonation {
+			if forDonation {
 				donation, err = money.Add(donation, row.Amount)
 				if err != nil {
 					return Summary{}, fmt.Errorf("donation transaction %q: %w", t.ID, err)
 				}
 			}
-			if isInterest {
+			if forInterest {
 				interest, err = money.Add(interest, row.Amount)
 				if err != nil {
 					return Summary{}, fmt.Errorf("interest transaction %q: %w", t.ID, err)
 				}
 			}
-			if deductible[row.CategoryID] || isDonation {
+			if deductible[row.CategoryID] || forDonation {
 				gap, err = money.Add(gap, row.Amount)
 				if err != nil {
 					return Summary{}, fmt.Errorf("receipt gap %q: %w", t.ID, err)
@@ -179,16 +195,6 @@ func GatherCSV(s Summary, name func(id string) string, amount func(int64) string
 		}
 	}
 	return []byte(b.String())
-}
-
-// containsAny reports whether hay contains any of the (lowercase) needles.
-func containsAny(hay string, needles []string) bool {
-	for _, n := range needles {
-		if strings.Contains(hay, n) {
-			return true
-		}
-	}
-	return false
 }
 
 // txnLabel picks the best human label for a transaction.
