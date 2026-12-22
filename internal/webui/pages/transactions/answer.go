@@ -104,16 +104,31 @@ func span(ctx context.Context, a transactions.Answer, today time.Time) (string, 
 		if to.IsZero() {
 			to = today
 		}
-		last := design.Word("to", design.Day(ctx, to, today))
+		from, until := ends(ctx, a.From, to, today)
+		last := design.Word("to", until)
 		if a.From.Equal(to) {
 			return ".day", []design.Part{design.Word("day", capital(onDay(ctx, to, today)))}
 		}
 		if a.From.IsZero() {
 			return ".until", []design.Part{last}
 		}
-		return ".range", []design.Part{design.Word("from", design.Day(ctx, a.From, today)), last}
+		return ".range", []design.Part{design.Word("from", from), last}
 	}
 	return ".all", nil
+}
+
+// ends are the first and the last day of a span. In two different years both say theirs: "Jan 12,
+// 2022 to Dec 4" would read as the December of 2022.
+func ends(ctx context.Context, from, to, today time.Time) (first, last string) {
+	apart := !from.IsZero() && !to.IsZero() && from.Year() != to.Year()
+	name := func(day time.Time) string {
+		text := design.Day(ctx, day, today)
+		if apart && text == day.Format("Jan 2") {
+			return day.Format("Jan 2, 2006")
+		}
+		return text
+	}
+	return name(from), name(to)
 }
 
 // monthName leaves out the year while there is no doubt about it.

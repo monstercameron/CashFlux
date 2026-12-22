@@ -108,7 +108,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 var filingCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.file.out":     "You spent {amount} {day} with {account}.",
 	"web.transactions.file.in":      "{amount} came in {day} to {account}.",
-	"web.transactions.file.bank":    "The bank wrote “{text}”.",
+	"web.transactions.file.bank":    "Its description is “{text}”.",
 	"web.transactions.file.place":   "This is {number} of {count}.",
 	"web.transactions.file.save":    "Save category",
 	"web.transactions.file.later":   "Not now",

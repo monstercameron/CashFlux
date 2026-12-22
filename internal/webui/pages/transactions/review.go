@@ -99,7 +99,8 @@ func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKi
 	}
 	days := capital(design.Day(ctx, m.To, s.Today))
 	if !m.From.Equal(m.To) {
-		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", design.Day(ctx, m.From, s.Today)), i18n.Str("to", design.Day(ctx, m.To, s.Today))))
+		from, to := ends(ctx, m.From, m.To, s.Today)
+		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to)))
 	}
 	out.Facts = append(out.Facts, design.Fact{Text: days})
 	if s.CanEdit {

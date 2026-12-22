@@ -197,7 +197,11 @@ func details(ctx context.Context, d transactions.Details) []widgets.Description 
 	add("member", listOf(d.Members))
 	add("form.tags", listOf(d.Tags))
 	add("form.note", d.Note)
-	add("d.bank", d.BankText)
+	if d.ImportID != "" || d.Source == transactions.SourceImported {
+		add("d.bank", d.BankText)
+	} else {
+		add("d.text", d.BankText)
+	}
 	if d.ImportID != "" {
 		link("source", i18n.T(ctx, "web.transactions.d.file", i18n.Str("file", d.ImportName)), "/documents?open="+url.QueryEscape(d.ImportID))
 	} else if d.Source != "" {

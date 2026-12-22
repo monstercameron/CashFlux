@@ -36,7 +36,8 @@ func (p *ledger) scope(ctx context.Context) h.Node {
 
 func (p *ledger) days(ctx context.Context, t *rx.Track) string {
 	asked, today := p.look(t).view().Time, p.today(t)
-	from, to := i18n.Str("from", design.Day(ctx, asked.From, today)), i18n.Str("to", design.Day(ctx, asked.To, today))
+	first, last := ends(ctx, asked.From, asked.To, today)
+	from, to := i18n.Str("from", first), i18n.Str("to", last)
 	switch {
 	case asked.From.Equal(asked.To):
 		return capital(design.Day(ctx, asked.From, today))

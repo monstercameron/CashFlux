@@ -240,6 +240,8 @@ func TestAddresses(t *testing.T) {
 		"/transactions?month=2027-01":                                {"Nothing is booked in January 2027 yet"},
 		"/transactions?months=all&category=home":                     {"3 transactions match.", "Lakeside Title and Escrow Company"},
 		"/transactions?from=2026-12-01&to=2026-12-05":                {"to", "Northgate Property Management"},
+		"/transactions?from=2022-01-12&to=2026-12-04":                {"Jan 12, 2022", "Dec 4, 2026"},
+		"/transactions?from=2022-01-12&to=2026-12-22":                {"Jan 12, 2022 to today"},
 		"/transactions?account=savings&months=all":                   {"1 transaction matches."},
 		"/transactions?q=nobody":                                     {"No transaction matches", "Clear"},
 		"/transactions?q=lakeside":                                   {"Search all dates (1)"},
@@ -301,6 +303,21 @@ func TestEmpty(t *testing.T) {
 	s.WaitFor("the invitation", has(s, "Add what you paid last", "Import from your bank"))
 	s.Press("button", "Add transaction")
 	s.Field("Amount")
+}
+
+// Only what came from a file is what the bank wrote.
+func TestTheBankWroteOnlyWhatCameFromAFile(t *testing.T) {
+	s := open(t, page.Example(), "/transactions?open=foods")
+	s.WaitFor("the bank's text", has(s, "What the bank wrote", "GREENLEAF FOODS 0412"))
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.Source, d.ImportID, d.BankText = transactions.SourceManual, "", "Fruit for the party"
+	}
+	s = open(t, f, "/transactions?open=foods")
+	s.WaitFor("the description", has(s, "Description", "Fruit for the party", "Added by hand"))
+	if strings.Contains(s.Text(), "What the bank wrote") {
+		t.Error("the bank is said to have written what a person typed")
+	}
 }
 
 func TestViewer(t *testing.T) {
