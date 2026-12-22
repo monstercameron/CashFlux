@@ -1,4 +1,7 @@
-// Takes pictures of pages for "go run ./tools/webpreview -shots". Needs the packages of e2e.
+// SPDX-License-Identifier: MIT
+//
+// Takes pictures of pages for scripts/port-look.sh and "go run ./tools/webpreview -shots", and looks for
+// what is wrong on them. Needs the packages of e2e.
 //
 //   node tools/webpreview/shots.mjs <url> <dir> [--twice] <address>...
 //

@@ -1,0 +1,114 @@
+name: Port look
+
+# Builds the new interface once, serves it on the runner with the sample household, and takes the
+# pictures and runs the page scripts that the commit asks for in look.json. scripts/port-look.sh makes
+# such commits and pushes them to port/look. They never land. All share one branch because a cache of
+# Actions belongs to one.
+#
+# Two artifacts come out of it:
+#   app    app.wasm, wasm_exec.js, index.html and fonts/, ready to serve; index.html is the answer to
+#          every address without a file
+#   look   the pictures, output.txt with what every check said, build.txt, look.json
+on:
+  push:
+    branches: ["port/look"]
+
+# The message names the agent and nothing else, so a new run of an agent replaces its older one.
+concurrency:
+  group: port-look-${{ github.event.head_commit.message }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    name: Look
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the request
+        id: request
+        run: |
+          mkdir -p look app
+          cp look.json look/
+          echo "app=$(jq -r .app look.json)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      # look.json carries a hash of what the app is built from. The same app is not built twice.
+      - name: Take the app if it was built before
+        id: app
+        uses: actions/cache/restore@v6
+        with:
+          path: app
+          key: look-app-${{ steps.request.outputs.app }}
+
+      - uses: actions/setup-go@v7
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # Only what a build for the browser needs, saved once a day, so that the caches of the gates keep
+      # their place.
+      - name: Take what was compiled before
+        id: compiled
+        if: steps.app.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: look-go-${{ hashFiles('go.sum') }}-${{ steps.request.outputs.day }}
+          restore-keys: |
+            look-go-${{ hashFiles('go.sum') }}-
+            look-go-
+
+      # The tag brings what only a preview may do, such as a start without the sample household.
+      - name: Build the app and fetch the browser
+        env:
+          BUILT: ${{ steps.app.outputs.cache-hit }}
+        run: |
+          set -o pipefail
+          (cd e2e && npm ci --no-audit --no-fund && npx playwright install --only-shell chromium) > browser.txt 2>&1 &
+          if [ "$BUILT" != true ]; then
+            GOOS=js GOARCH=wasm go build -buildvcs=false -tags preview -ldflags="-s -w" -o app/app.wasm ./cmd/cashflux-web 2>&1 | tee look/build.txt
+            cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html app/
+            cp -r web/fonts app/
+          fi
+          wait $! || { tee -a look/build.txt < browser.txt; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app
+          retention-days: 3
+          compression-level: 1
+
+      - name: Look
+        run: node tools/webpreview/look.mjs app look look.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look
+          path: look
+          retention-days: 3
+
+      - name: Keep the app
+        if: always() && steps.app.outputs.cache-hit != 'true' && hashFiles('app/app.wasm') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: app
+          key: look-app-${{ steps.request.outputs.app }}
+
+      - name: Keep what was compiled
+        if: always() && steps.app.outputs.cache-hit != 'true' && steps.compiled.outputs.cache-hit != 'true' && hashFiles('app/app.wasm') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: look-go-${{ hashFiles('go.sum') }}-${{ steps.request.outputs.day }}
