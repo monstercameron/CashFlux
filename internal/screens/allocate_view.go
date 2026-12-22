@@ -59,7 +59,7 @@ func computeAllocView(app *appstate.App, in computeAllocInput) allocView {
 		Accounts: accounts, Transactions: transactions, Goals: goals,
 		Now: in.Now, ActiveMember: in.ActiveMember, Mode: in.Mode, Weights: in.Weights,
 		Excluded: in.Excluded, Decimals: in.Dec, Amount: in.AmountStr, Reserve: in.ReserveStr,
-		MaxPer: in.MaxPerStr, StandingFloor: in.StandingFloor,
+		MaxPer: in.MaxPerStr, StandingFloor: in.StandingFloor, Rates: in.Rates,
 	})
 	if err != nil {
 		return v

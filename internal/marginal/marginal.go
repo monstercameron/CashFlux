@@ -23,8 +23,9 @@
 package marginal
 
 import (
-	"math"
 	"sort"
+
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Kind is what sort of destination a dollar is going to.
@@ -50,8 +51,10 @@ type Destination struct {
 	// benefit — "we do not know what this card charges" and "this card charges
 	// nothing" are different facts and only one of them is ever true.
 	AnnualRatePct float64
-	// CapacityMinor is how much this destination can absorb: the balance owed, the
-	// room left in a goal, the shortfall in a budget. Zero means no limit.
+	// CapacityMinor is how much this destination can absorb, in the currency of the
+	// amount: the balance owed, the room left in a goal, the shortfall in a budget.
+	// Zero means no limit, except on a debt, which always has one: there it means
+	// that what is owed is not known, and the debt gets no figure.
 	CapacityMinor int64
 }
 
@@ -90,12 +93,18 @@ func Compute(d Destination, amountMinor int64) Benefit {
 	if d.CapacityMinor > 0 && d.CapacityMinor < amountMinor {
 		b.Capped = true
 	}
-	if d.Kind == KindOther || d.AnnualRatePct <= 0 {
+	if d.Kind == KindOther || d.AnnualRatePct <= 0 || (d.Kind == KindDebt && d.CapacityMinor <= 0) {
 		return b
 	}
-	eff := b.EffectiveMinor()
-	b.AnnualMinor = int64(math.Round(float64(eff) * d.AnnualRatePct / 100))
-	b.Known = true
+	rate, err := money.Percent(d.AnnualRatePct)
+	if err != nil {
+		return b
+	}
+	annual, err := rate.Of(b.EffectiveMinor(), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return b
+	}
+	b.AnnualMinor, b.Known = annual, true
 	return b
 }
 

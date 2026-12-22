@@ -2,7 +2,10 @@
 
 package marginal
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func debt(id string, apr float64, owed int64) Destination {
 	return Destination{ID: id, Name: id, Kind: KindDebt, AnnualRatePct: apr, CapacityMinor: owed}
@@ -172,5 +175,25 @@ func TestZeroAmountProducesNoBenefit(t *testing.T) {
 	b := Compute(debt("card", 22, 500_000), 0)
 	if b.Known || b.AnnualMinor != 0 {
 		t.Errorf("allocating nothing produced a benefit: %+v", b)
+	}
+}
+
+// Half a cent goes up. As a float, 0.57% of $50.00 comes out just below 28.5 cents.
+func TestAYearIsExactToTheCent(t *testing.T) {
+	for _, c := range []struct {
+		rate         float64
+		amount, want int64
+	}{{0.57, 5_000, 29}, {0.35, 1_391_000, 4_869}, {0.7, 351_500, 2_461}} {
+		if b := Compute(savings("s", c.rate), c.amount); b.AnnualMinor != c.want {
+			t.Errorf("%v%% of %d = %d, want %d", c.rate, c.amount, b.AnnualMinor, c.want)
+		}
+	}
+}
+
+func TestWhatCannotBeWorkedOutHasNoFigure(t *testing.T) {
+	for _, d := range []Destination{debt("nothing known to be owed", 22, 0), savings("no number", math.NaN()), savings("too much", 1e12)} {
+		if b := Compute(d, math.MaxInt64); b.Known || b.AnnualMinor != 0 {
+			t.Errorf("%s: %+v", d.ID, b)
+		}
 	}
 }

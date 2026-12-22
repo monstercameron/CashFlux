@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/allocate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -36,6 +37,8 @@ type Input struct {
 	Reserve       string
 	MaxPer        string
 	StandingFloor int64
+	// Rates turn what is owed into the currency of Amount.
+	Rates currency.Rates
 }
 
 // GoalFacts reports whether goal progress and the remaining target are
@@ -104,19 +107,13 @@ func Prepare(in Input) (Result, error) {
 			if rate, ok := a.RateAPR(); ok && rate > 0 {
 				res.Candidates = append(res.Candidates, allocate.Candidate{ID: a.ID, Name: a.Name, ExpectedReturnAPR: rate, StabilityScore: 100, DebtReduction: true})
 			}
-			bal, ok := balances[a.ID]
-			capacity := int64(0)
-			if ok {
-				capacity = bal.Amount
-				if capacity < 0 {
-					if capacity == math.MinInt64 {
-						capacity = math.MaxInt64
-					} else {
-						capacity = -capacity
-					}
-				}
+			// A debt with nothing owed on it saves no interest, so it is no place for money. One whose
+			// balance cannot be told in the currency of the amount stays, without a figure.
+			if bal, ok := balances[a.ID]; !ok || bal.Amount < 0 {
+				res.Marginal = append(res.Marginal, marginal.Destination{
+					ID: a.ID, Name: a.Name, Kind: marginal.KindDebt, AnnualRatePct: a.RateAPROrZero(), CapacityMinor: owed(bal, in.Rates),
+				})
 			}
-			res.Marginal = append(res.Marginal, marginal.Destination{ID: a.ID, Name: a.Name, Kind: marginal.KindDebt, AnnualRatePct: a.RateAPROrZero(), CapacityMinor: capacity})
 			continue
 		}
 		if !a.LockUntil.IsZero() && a.LockUntil.After(now) {
@@ -210,4 +207,17 @@ func parse(s string, decimals int) (int64, error) {
 		return 0, fmt.Errorf("invalid amount %q: amount cannot be negative", s)
 	}
 	return amount, nil
+}
+
+// owed is what a debt with this balance comes to in the base currency, or 0 when that is not known.
+func owed(balance money.Money, rates currency.Rates) int64 {
+	amount := int64(math.MaxInt64) // the one balance whose opposite does not fit
+	if balance.Amount != math.MinInt64 {
+		amount = -balance.Amount
+	}
+	converted, err := rates.Convert(money.New(amount, balance.Currency), rates.Base)
+	if err != nil {
+		return 0
+	}
+	return converted.Amount
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/allocate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -20,7 +21,7 @@ func TestPrepareEligibilityAndSharedFacts(t *testing.T) {
 	lockedAccount := domain.Account{ID: "locked", OwnerID: "m1", Class: domain.ClassAsset, LockUntil: locked}
 	debt := domain.Account{ID: "debt", Name: "Card", OwnerID: "m1", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: money.New(-50000, "USD")}.WithRateAPR(20)
 	goal := domain.Goal{ID: "g", Name: "Trip", OwnerID: "m1", TargetAmount: money.New(10000, "USD"), CurrentAmount: money.New(2500, "USD")}
-	got, err := Prepare(Input{Accounts: []domain.Account{open, lockedAccount, debt}, Transactions: []domain.Transaction{{AccountID: "debt", Amount: money.New(10000, "USD")}}, Goals: []domain.Goal{goal}, Now: now, ActiveMember: "m1", Mode: "fill", Weights: allocate.Weights{Returns: 1, GoalProgress: 1}, Amount: "100.00", Decimals: 2})
+	got, err := Prepare(Input{Accounts: []domain.Account{open, lockedAccount, debt}, Transactions: []domain.Transaction{{AccountID: "debt", Amount: money.New(10000, "USD")}}, Goals: []domain.Goal{goal}, Rates: currency.Rates{Base: "USD"}, Now: now, ActiveMember: "m1", Mode: "fill", Weights: allocate.Weights{Returns: 1, GoalProgress: 1}, Amount: "100.00", Decimals: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestPrepareBalanceErrorIsRecorded(t *testing.T) {
 
 func TestPrepareDebtCapacityHandlesMinimumInt64(t *testing.T) {
 	a := domain.Account{ID: "debt", Name: "Debt", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: money.New(math.MinInt64, "USD")}.WithRateAPR(1)
-	got, err := Prepare(Input{Accounts: []domain.Account{a}})
+	got, err := Prepare(Input{Accounts: []domain.Account{a}, Rates: currency.Rates{Base: "USD"}})
 	if err != nil {
 		t.Fatal(err)
 	}
