@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+
+package dashboard
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// maxPressing is how many needs stand on the page itself. The rest is one press away.
+const maxPressing = 3
+
+// pressing returns the needs that must be decided now, and how many others there are. The kernel
+// lists the worst first.
+func pressing(needs []dashboard.Need) (urgent []dashboard.Need, rest int) {
+	for _, need := range needs[:min(maxPressing, len(needs))] {
+		if need.Level != dashboard.Soon {
+			urgent = append(urgent, need)
+		}
+	}
+	return urgent, len(needs) - len(urgent)
+}
+
+// way is how a need is settled: the label of its button and the address that opens the form for
+// it. read is where somebody who may not settle it can look. The id of the record follows both.
+type way struct{ label, settle, read string }
+
+const readTodo = "/todo?open="
+
+var ways = map[dashboard.NeedKind]way{
+	dashboard.NeedOverdrawn: {"web.dashboard.act.move", "/accounts?open=transfer&to=", "/accounts?open="},
+	dashboard.NeedOver:      {"web.dashboard.act.move", "/budgets?cover=", "/budgets?open="},
+	dashboard.NeedBillLate:  {"web.dashboard.act.pay", "/recurring?pay=", "/recurring?open="},
+	dashboard.NeedBill:      {"web.dashboard.act.pay", "/recurring?pay=", "/recurring?open="},
+	dashboard.NeedNear:      {"web.dashboard.act.open", "/budgets?open=", "/budgets?open="},
+	dashboard.NeedTaskLate:  {read: readTodo},
+	dashboard.NeedTaskDue:   {read: readTodo},
+	dashboard.NeedTask:      {read: readTodo},
+	dashboard.NeedBalances:  {"web.dashboard.act.balances", "/accounts?open=confirm", "/accounts"},
+	dashboard.NeedRate:      {"web.dashboard.act.rate", "/settings?view=currencies", "/settings?view=currencies"},
+	dashboard.NeedStatement: {"web.dashboard.act.continue", "/accounts?match=", "/accounts?open="},
+	dashboard.NeedImport:    {"web.dashboard.act.continue", "/documents", "/documents"},
+	dashboard.NeedReview:    {"web.dashboard.act.review", "/transactions?review=waiting", "/transactions?review=waiting"},
+}
+
+// settle returns the button that settles a need, or that shows it where it cannot be settled here.
+func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
+	way := ways[need.Kind]
+	if !s.CanEdit || way.settle == "" && p.others.CompleteTask == nil {
+		return widgets.Action{ID: "open", Label: kit.Msg("web.dashboard.act.open"), Href: s.address(way.read, need.RecordID)}
+	}
+	if way.settle == "" {
+		return widgets.Action{ID: "done", Label: kit.Msg("web.dashboard.act.done"), OnClick: func() { p.completeTask(need.RecordID) }}
+	}
+	return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, need.RecordID)}
+}
+
+func (p *home) attention(ctx context.Context, s sheet, need dashboard.Need) design.Attention {
+	tone := design.Watch
+	if need.Level == dashboard.Wrong {
+		tone = design.Bad
+	}
+	return design.Attention{ID: needID(need), Tone: tone, Text: wordNeed(ctx, s, need), Action: p.settle(s, need)}
+}
+
+// needRow is a need in the drawer that lists them all. With so many of them the buttons are quiet.
+func (p *home) needRow(ctx context.Context, s sheet, need dashboard.Need) design.Row {
+	action := p.settle(s, need)
+	action.Variant = kit.Ghost
+	row := design.Row{ID: needID(need), Title: wordNeed(ctx, s, need).String(ctx), Actions: []widgets.Action{action}}
+	if need.Kind == dashboard.NeedBalances {
+		row.Actions = append(row.Actions, widgets.Action{ID: "later", Label: kit.Msg("web.dashboard.act.later"), Variant: kit.Ghost,
+			OnClick: func() { p.change("web.dashboard.done.later", p.area.DismissUnconfirmed) }})
+	}
+	return row
+}
+
+// needID tells needs apart. A currency has no id besides its name.
+func needID(need dashboard.Need) string {
+	id := need.RecordID
+	if id == "" {
+		id = need.Name
+	}
+	return "need-" + string(need.Kind) + "-" + id
+}
+
+func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence {
+	name, amount := design.Word("name", need.Name), design.Word("amount", design.AmountText(need.Amount))
+	day := design.Word("day", "")
+	if !need.Day.IsZero() {
+		day.Text = design.Day(ctx, need.Day, s.Today)
+	}
+	switch need.Kind {
+	case dashboard.NeedOverdrawn:
+		return design.Say("web.dashboard.need.overdrawn", name, amount)
+	case dashboard.NeedOver:
+		if need.DaysLeft == 0 {
+			return design.Say("web.dashboard.need.over.last", name, amount)
+		}
+		return design.SayCount("web.dashboard.need.over", need.DaysLeft, name, amount)
+	case dashboard.NeedNear:
+		return design.SayCount("web.dashboard.need.near", need.DaysLeft, name, amount)
+	case dashboard.NeedBillLate:
+		return design.Say("web.dashboard.need.billLate", name, amount, day)
+	case dashboard.NeedBill:
+		return design.Say("web.dashboard.need.bill", name, amount, day)
+	case dashboard.NeedTaskLate:
+		return design.Say("web.dashboard.need.taskLate", name, day)
+	case dashboard.NeedTaskDue:
+		return design.Say("web.dashboard.need.taskDue", name, day)
+	case dashboard.NeedTask:
+		return design.Say("web.dashboard.need.task", name)
+	case dashboard.NeedBalances:
+		return design.SayCount("web.dashboard.need.balances", need.Count)
+	case dashboard.NeedRate:
+		return design.Say("web.dashboard.need.rate", name)
+	case dashboard.NeedStatement:
+		return design.Say("web.dashboard.need.statement", name)
+	case dashboard.NeedImport:
+		return design.SayCount("web.dashboard.need.import", need.Count)
+	}
+	return design.SayCount("web.dashboard.need.review", need.Count)
+}

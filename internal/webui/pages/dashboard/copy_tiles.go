@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+
+package dashboard
+
+import "github.com/monstercameron/GoWebFrameWerks/i18n"
+
+var tileMessages = map[string]string{
+	"web.dashboard.changes.name":     "Since your last visit",
+	"web.dashboard.changes.title":    "Since {day}",
+	"web.dashboard.changes.up":       "Your net worth is up {amount}.",
+	"web.dashboard.changes.down":     "Your net worth is down {amount}.",
+	"web.dashboard.changes.same":     "Your net worth is the same.",
+	"web.dashboard.changes.account":  "{account} moved the most",
+	"web.dashboard.changes.more":     "{amount} more",
+	"web.dashboard.changes.less":     "{amount} less",
+	"web.dashboard.changes.category": "Most went to {category}",
+	"web.dashboard.changes.income":   "Money came in",
+	"web.dashboard.changes.large":    "Large payment to {payee}",
+	"web.dashboard.changes.payee":    "First payment to {payee}",
+	"web.dashboard.changes.why":      "{flow} from money in and out, {balances} from balance updates",
+	"web.dashboard.changes.gotIt":    "Got it",
+
+	"web.dashboard.bills.title": "Coming up",
+	"web.dashboard.bills.none":  "No bills until {day}.",
+	"web.dashboard.bills.add":   "Add bill",
+	"web.dashboard.bills.all":   "All bills",
+
+	"web.dashboard.budgets.title": "Budgets",
+	"web.dashboard.budgets.only":  "{budget} is {amount} over.",
+	"web.dashboard.budgets.used":  "{spent} of {limit}",
+	"web.dashboard.budgets.pace":  "Where it should be by today",
+	"web.dashboard.budgets.lost":  "{budgets} cannot be worked out without an exchange rate for {currencies}.",
+	"web.dashboard.budgets.none":  "Decide what a month may cost, and see here how it goes.",
+	"web.dashboard.budgets.add":   "Add budget",
+	"web.dashboard.budgets.all":   "All budgets",
+	"web.dashboard.budgets.risk":  "Only budgets near or over their limit",
+
+	"web.dashboard.month.name":      "This month so far",
+	"web.dashboard.month.title":     "{month} so far",
+	"web.dashboard.month.less":      "You have spent {amount}, {difference} less than by this day in {month}.",
+	"web.dashboard.month.more":      "You have spent {amount}, {difference} more than by this day in {month}.",
+	"web.dashboard.month.same":      "You have spent {amount}, the same as by this day in {month}.",
+	"web.dashboard.month.only":      "You have spent {amount}.",
+	"web.dashboard.month.in":        "Came in",
+	"web.dashboard.month.out":       "Went out",
+	"web.dashboard.month.kept":      "Kept",
+	"web.dashboard.month.keptOf":    "{percent}% of what came in",
+	"web.dashboard.month.moverUp":   "{category} changed the most: {amount} more than in {month}.",
+	"web.dashboard.month.moverDown": "{category} changed the most: {amount} less than in {month}.",
+	"web.dashboard.month.none":      "Nothing has come in or gone out yet.",
+
+	"web.dashboard.recent.title": "Recent transactions",
+	"web.dashboard.recent.all":   "All transactions",
+	"web.dashboard.recent.none":  "No transactions yet.",
+
+	"web.dashboard.todo.title": "To-do",
+	"web.dashboard.todo.late":  "{late} late, {open} open.",
+	"web.dashboard.todo.was":   "was due {day}",
+	"web.dashboard.todo.tick":  "Mark {task} as done",
+	"web.dashboard.todo.none":  "Nothing to do.",
+	"web.dashboard.todo.add":   "Add to-do",
+	"web.dashboard.todo.all":   "All to-dos",
+
+	"web.dashboard.worth.title":     "Net worth",
+	"web.dashboard.worth.up":        "Your net worth is {amount}, {change} more than at the start of {month}.",
+	"web.dashboard.worth.down":      "Your net worth is {amount}, {change} less than at the start of {month}.",
+	"web.dashboard.worth.same":      "Your net worth is {amount}, the same as at the start of {month}.",
+	"web.dashboard.worth.own":       "You own",
+	"web.dashboard.worth.owe":       "You owe",
+	"web.dashboard.worth.household": "The whole household has {amount}.",
+	"web.dashboard.worth.chart":     "Net worth over {count} months",
+	"web.dashboard.worth.6":         "6 months",
+	"web.dashboard.worth.12":        "1 year",
+	"web.dashboard.worth.60":        "5 years",
+
+	"web.dashboard.accounts.title":   "Accounts",
+	"web.dashboard.accounts.all":     "All accounts",
+	"web.dashboard.accounts.cleared": "Count only cleared transactions",
+	"web.dashboard.accounts.none":    "Add an account to see it here.",
+
+	"web.dashboard.breakdown.title": "Where it went",
+	"web.dashboard.breakdown.other": "Other",
+	"web.dashboard.breakdown.says":  "{category} took {percent} of what you spent in {month}.",
+	"web.dashboard.breakdown.none":  "Nothing has been spent yet this month.",
+
+	"web.dashboard.goals.title":   "Goals",
+	"web.dashboard.goals.of":      "{saved} of {target}",
+	"web.dashboard.goals.by":      "by {month}",
+	"web.dashboard.goals.reached": "Reached",
+	"web.dashboard.goals.unknown": "This cannot be worked out without an exchange rate.",
+	"web.dashboard.goals.none":    "Save for something, and see here how close you are.",
+	"web.dashboard.goals.add":     "Add goal",
+	"web.dashboard.goals.all":     "All goals",
+
+	"web.dashboard.forecast.title": "Cash ahead",
+	"web.dashboard.forecast.says":  "You will have about {amount} in {count} days.",
+	"web.dashboard.forecast.today": "Today",
+	"web.dashboard.forecast.in":    "In {count} days",
+	"web.dashboard.forecast.link":  "Planning",
+}
+
+var tilePlurals = map[string]i18n.PluralForms{
+	"web.dashboard.bills.says":      {One: "{count} bill, {amount}, until {day}.", Other: "{count} bills, {amount} in all, until {day}."},
+	"web.dashboard.budgets.one":     {One: "{budget} is {amount} over. The other one is on track.", Other: "{budget} is {amount} over. The other {count} are on track."},
+	"web.dashboard.budgets.oneNear": {One: "{budget} is {amount} over, and {count} more is nearly used up.", Other: "{budget} is {amount} over, and {count} more are nearly used up."},
+	"web.dashboard.budgets.over":    {One: "{number} budget is over.", Other: "{number} budgets are over."},
+	"web.dashboard.budgets.near":    {One: "{number} budget is nearly used up.", Other: "{number} budgets are nearly used up."},
+	"web.dashboard.budgets.fine":    {One: "Your budget is on track.", Other: "All {number} budgets are on track."},
+	"web.dashboard.todo.open":       {One: "{open} is open.", Other: "{open} are open."},
+	"web.dashboard.worth.without":   {One: "{accounts} is left out, because it has no exchange rate.", Other: "{accounts} are left out, because they have no exchange rate."},
+	"web.dashboard.goals.says":      {One: "{good} of {count} goal is on track.", Other: "{good} of {count} goals are on track."},
+}

@@ -11,17 +11,16 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // starting reports that the first steps are worth showing. Somebody who may only look cannot take
 // them.
-func starting(s dashboard.Page) bool { return s.CanEdit && !s.Setup.Dismissed && !s.Setup.Done() }
+func (s sheet) starting() bool { return s.CanEdit && !s.Setup.Dismissed && !s.Setup.Done() }
 
 // welcome says what will be here once there is an account.
 func (p *home) welcome(context.Context) h.Node {
-	return h.Key(design.Field(p.data, func(s dashboard.Page) bool { return s.CanEdit }), func(ctx context.Context, canEdit bool) h.Node {
+	return h.Key(design.Field(p.data, func(s sheet) bool { return s.CanEdit }), func(ctx context.Context, canEdit bool) h.Node {
 		o := widgets.EmptyOpts{Title: kit.Msg("web.dashboard.empty.title"), Text: kit.Msg("web.dashboard.empty.text"), HeadingLevel: 2}
 		if canEdit {
 			o.Actions = []widgets.Action{{ID: "first", Label: kit.Msg("web.dashboard.empty.add"), Href: "/accounts?open=new"}}
@@ -35,16 +34,16 @@ func (p *home) setup(ctx context.Context) h.Node {
 	return widgets.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.dashboard.setup.title"), HeadingLevel: 2,
 		HeaderActions: []widgets.Action{{ID: "hide", Label: kit.Msg("web.dashboard.setup.hide"), Variant: kit.Ghost, OnClick: func() {
-			p.do.Run(design.RunOpts{Do: p.area.DismissSetup, Done: kit.Msg("web.dashboard.done.setup")})
+			p.change("web.dashboard.done.setup", p.area.DismissSetup)
 		}}},
 		Actions: []widgets.Action{{ID: "help", Label: kit.Msg("web.dashboard.setup.help"), Variant: kit.Ghost, Href: "/help"}},
 		Body: func(ctx context.Context) h.Node {
-			return p.rows(ctx, "web.dashboard.setup.title", steps)
+			return list(ctx, "web.dashboard.setup.title", design.Field(p.data, func(s sheet) []design.Row { return steps(ctx, s) }))
 		},
 	})
 }
 
-func steps(ctx context.Context, s dashboard.Page) []design.Row {
+func steps(ctx context.Context, s sheet) []design.Row {
 	step := func(id, label, href string, done bool) design.Row {
 		if done {
 			return design.Row{ID: id, Title: i18n.T(ctx, label), Reading: i18n.T(ctx, "web.dashboard.setup.done"), Tone: design.Good}

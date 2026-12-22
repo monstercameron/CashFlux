@@ -2,21 +2,110 @@
 
 package dashboard
 
-import "github.com/monstercameron/GoWebFrameWerks/i18n"
+import (
+	"maps"
 
-// Copy is the wording of the page.
-var Copy = i18n.Catalog{Messages: map[string]string{
-	"web.dashboard.title":          "Home",
-	"web.dashboard.add":            "Add transaction",
-	"web.dashboard.endOfToday":     "the end of today",
-	"web.dashboard.answer.fine":    "You can spend {amount} until {day}.",
-	"web.dashboard.answer.spent":   "Everything you have is spoken for until {day}.",
-	"web.dashboard.answer.goals":   "Your bills are covered until {day}, but your goals ask for {amount} more than you have.",
-	"web.dashboard.answer.short":   "You are {amount} short until {day}. Bills come to {bills} and you have {cash}.",
-	"web.dashboard.answer.unknown": "Add a checking, savings or cash account to see what you can spend.",
-	"web.dashboard.answer.oldOne":  "{account} was last confirmed {day}, so this may be off.",
-	"web.dashboard.answer.never":   "{account} was never confirmed, so this may be off.",
-	"web.dashboard.missing":        "That leaves out amounts in {currencies}, which have no exchange rate.",
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+)
+
+// Copy is the wording of the page. That of the tiles is in copy_tiles.go.
+var Copy = i18n.Catalog{Messages: messages(), Plurals: plurals()}
+
+func messages() map[string]string {
+	out := maps.Clone(tileMessages)
+	maps.Copy(out, pageMessages)
+	return out
+}
+
+func plurals() map[string]i18n.PluralForms {
+	out := maps.Clone(tilePlurals)
+	maps.Copy(out, pagePlurals)
+	return out
+}
+
+var pageMessages = map[string]string{
+	"web.dashboard.title":      "Home",
+	"web.dashboard.add":        "Add transaction",
+	"web.dashboard.arrange":    "Arrange tiles",
+	"web.dashboard.board":      "Tiles",
+	"web.dashboard.failed":     "This tile could not be worked out",
+	"web.dashboard.retry":      "Try again",
+	"web.dashboard.reports":    "Reports",
+	"web.dashboard.noCategory": "Without a category",
+	"web.dashboard.percent":    "{percent}%",
+	"web.dashboard.missing":    "That leaves out amounts in {currencies}, which have no exchange rate.",
+	"web.dashboard.endOfToday": "the end of today",
+
+	"web.dashboard.options.rows":   "Rows",
+	"web.dashboard.options.3":      "3 rows",
+	"web.dashboard.options.5":      "5 rows",
+	"web.dashboard.options.10":     "10 rows",
+	"web.dashboard.options.months": "Time shown",
+
+	"web.dashboard.set.default":  "Standard",
+	"web.dashboard.set.payday":   "Payday",
+	"web.dashboard.set.monthend": "Month end",
+	"web.dashboard.set.debt":     "Paying off debt",
+	"web.dashboard.set.goals":    "Goals",
+
+	"web.dashboard.answer.fine":         "You can spend {amount} until {day}.",
+	"web.dashboard.answer.spent":        "Everything you have is spoken for until {day}.",
+	"web.dashboard.answer.goals":        "Your bills are covered until {day}, but your goals ask for {amount} more than you have.",
+	"web.dashboard.answer.short":        "You are {amount} short until {day}. Bills come to {bills} and you have {cash}.",
+	"web.dashboard.answer.unknown":      "Add a checking, savings or cash account to see what you can spend.",
+	"web.dashboard.answer.oldOne":       "{account} was last confirmed {day}, so this may be off.",
+	"web.dashboard.answer.never":        "{account} was never confirmed, so this may be off.",
+	"web.dashboard.answer.unchecked":    "Not everything that may need you could be checked.",
+	"web.dashboard.answer.fine.member":  "{member} can spend {amount} until {day}.",
+	"web.dashboard.answer.spent.member": "Everything {member} has is spoken for until {day}.",
+	"web.dashboard.answer.goals.member": "{member}’s bills are covered until {day}, but the goals ask for {amount} more than there is.",
+	"web.dashboard.answer.short.member": "{member} is {amount} short until {day}. Bills come to {bills} and there is {cash}.",
+
+	"web.dashboard.sum":       "How this adds up",
+	"web.dashboard.sum.cash":  "In your accounts",
+	"web.dashboard.sum.goals": "Set aside for goals",
+	"web.dashboard.sum.left":  "Left to spend",
+	"web.dashboard.sum.minus": "−{amount}",
+
+	"web.dashboard.look.title":      "Worth a look",
+	"web.dashboard.look.money":      "Money",
+	"web.dashboard.look.house":      "Around the house",
+	"web.dashboard.look.none":       "Nothing right now",
+	"web.dashboard.look.choose":     "What shows up here",
+	"web.dashboard.look.bills":      "Bills",
+	"web.dashboard.look.budgets":    "Budgets nearly used up or over",
+	"web.dashboard.look.balances":   "Balances not confirmed for a while",
+	"web.dashboard.look.tasks":      "Late and important to-dos",
+	"web.dashboard.look.unfinished": "Work you have not finished",
+	"web.dashboard.look.within":     "Bills due within",
+	"web.dashboard.look.3":          "3 days",
+	"web.dashboard.look.7":          "1 week",
+	"web.dashboard.look.14":         "2 weeks",
+	"web.dashboard.look.saved":      "List changed",
+
+	"web.dashboard.need.overdrawn": "{name} is {amount} overdrawn.",
+	"web.dashboard.need.over.last": "{name} is {amount} over. Its last day is today.",
+	"web.dashboard.need.billLate":  "{name} of {amount} was due {day}.",
+	"web.dashboard.need.bill":      "{name} of {amount} is due {day}.",
+	"web.dashboard.need.taskLate":  "“{name}” was due {day}.",
+	"web.dashboard.need.taskDue":   "“{name}” is due {day}.",
+	"web.dashboard.need.task":      "“{name}” is marked as important.",
+	"web.dashboard.need.rate":      "{name} has no exchange rate, so totals leave it out.",
+	"web.dashboard.need.statement": "{name} is not fully checked against its statement.",
+
+	"web.dashboard.act.move":     "Move money",
+	"web.dashboard.act.pay":      "Record payment",
+	"web.dashboard.act.done":     "Mark as done",
+	"web.dashboard.act.balances": "Update balances",
+	"web.dashboard.act.later":    "Not now",
+	"web.dashboard.act.rate":     "Add rate",
+	"web.dashboard.act.continue": "Continue",
+	"web.dashboard.act.review":   "Review",
+	"web.dashboard.act.open":     "Open",
+	"web.dashboard.done.task":    "To-do done",
+	"web.dashboard.done.later":   "Hidden until those balances are old again",
+	"web.dashboard.done.caught":  "Changes marked as seen",
+	"web.dashboard.done.setup":   "Steps hidden",
 
 	"web.dashboard.empty.title":       "See what you can spend",
 	"web.dashboard.empty.text":        "Add the account you pay from. CashFlux takes off your bills and goals and tells you what is left.",
@@ -29,39 +118,16 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.dashboard.setup.done":        "Done",
 	"web.dashboard.setup.hide":        "Hide",
 	"web.dashboard.setup.help":        "How CashFlux works",
-	"web.dashboard.done.setup":        "Steps hidden",
+}
 
-	"web.dashboard.bills.title":    "Coming up",
-	"web.dashboard.bills.all":      "All bills",
-	"web.dashboard.bills.none":     "No bills are coming up.",
-	"web.dashboard.budgets.title":  "Budgets",
-	"web.dashboard.budgets.all":    "All budgets",
-	"web.dashboard.budgets.none":   "Decide what a month may cost, and see here how it goes.",
-	"web.dashboard.budgets.pace":   "Where it should be by today",
-	"web.dashboard.budgets.used":   "{spent} of {limit}",
-	"web.dashboard.recent.title":   "Recent transactions",
-	"web.dashboard.recent.all":     "All transactions",
-	"web.dashboard.recent.none":    "No transactions yet.",
-	"web.dashboard.recent.unnamed": "Without a name",
-	"web.dashboard.todo.title":     "To-do",
-	"web.dashboard.todo.all":       "All to-dos",
-	"web.dashboard.todo.none":      "Nothing to do.",
-	"web.dashboard.todo.was":       "was due {day}",
-	"web.dashboard.accounts.title": "Accounts",
-	"web.dashboard.accounts.all":   "All accounts",
-	"web.dashboard.accounts.none":  "Add an account to see it here.",
-	"web.dashboard.forecast.title": "Cash ahead",
-	"web.dashboard.forecast.all":   "Planning",
-	"web.dashboard.forecast.none":  "Add an account to see it here.",
-	"web.dashboard.forecast.today": "Today",
-	"web.dashboard.forecast.30":    "In 30 days",
-	"web.dashboard.forecast.60":    "In 60 days",
-	"web.dashboard.forecast.90":    "In 90 days",
-	"web.dashboard.worth.title":    "Net worth",
-	"web.dashboard.worth.all":      "Net worth in detail",
-	"web.dashboard.worth.own":      "You own",
-	"web.dashboard.worth.owe":      "You owe",
-	"web.dashboard.worth.none":     "Add an account to see it here.",
-}, Plurals: map[string]i18n.PluralForms{
-	"web.dashboard.answer.old": {One: "{count} balance has not been confirmed for a while, so this may be off.", Other: "{count} balances have not been confirmed for a while, so this may be off."},
-}}
+var pagePlurals = map[string]i18n.PluralForms{
+	"web.dashboard.answer.old":    {One: "{count} balance has not been confirmed for a while, so this may be off.", Other: "{count} balances have not been confirmed for a while, so this may be off."},
+	"web.dashboard.sum.bills":     {One: "{count} bill still to come", Other: "{count} bills still to come"},
+	"web.dashboard.look.more":     {One: "{count} more thing to look at", Other: "{count} more things to look at"},
+	"web.dashboard.look.only":     {One: "{count} thing to look at", Other: "{count} things to look at"},
+	"web.dashboard.need.over":     {One: "{name} is {amount} over, with {count} day left.", Other: "{name} is {amount} over, with {count} days left."},
+	"web.dashboard.need.near":     {One: "{name} has {amount} left for {count} day.", Other: "{name} has {amount} left for {count} days."},
+	"web.dashboard.need.balances": {One: "{count} balance has not been confirmed for a while.", Other: "{count} balances have not been confirmed for a while."},
+	"web.dashboard.need.import":   {One: "{count} imported transaction is waiting to be checked.", Other: "{count} imported transactions are waiting to be checked."},
+	"web.dashboard.need.review":   {One: "{count} transaction is waiting for a review.", Other: "{count} transactions are waiting for a review."},
+}

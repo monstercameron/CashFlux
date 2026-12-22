@@ -5,6 +5,7 @@
 package dashboard_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -13,85 +14,174 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/dashboard"
-	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
-// The household's day in every test is Wednesday, 18 March 2026.
-func on(month time.Month, day int) time.Time {
-	return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC)
+func TestAnswers(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		prepare func(*testing.T, home)
+		want    string
+	}{
+		{"fine", func(*testing.T, home) {}, "You can spend $2,366 until Mar 31."},
+		{"spent", func(t *testing.T, h home) { kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(246200)) },
+			"Everything you have is spoken for until Mar 31."},
+		{"the goals fall short", func(t *testing.T, h home) { kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(250000)) },
+			"Your bills are covered until Mar 31, but your goals ask for $38 more than you have."},
+		{"the bills fall short", func(t *testing.T, h home) { kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(260050)) },
+			"You are $38.50 short until Mar 31. Bills come to $2,600.50 and you have $2,562."},
+		{"one old balance", func(t *testing.T, h home) {
+			old := checking(200000)
+			old.BalanceAsOf = on(1, 5)
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, old)
+		}, "Everyday checking was last confirmed Jan 5, so this may be off."},
+		{"nothing to spend from", func(t *testing.T, h home) {
+			house := checking(200000)
+			house.Type = domain.TypeProperty
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, house)
+		}, "Add a checking, savings or cash account to see what you can spend."},
+		{"the last day", func(_ *testing.T, h home) { h.Clock.Set(on(3, 31).Add(20 * time.Hour)) }, "until the end of today."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := household(t)
+			c.prepare(t, h)
+			s := h.open(t, "/")
+			s.WaitFor("the answer", has(s, c.want))
+		})
+	}
 }
 
-func usd(cents int64) money.Money { return money.New(cents, "USD") }
+func TestOneMember(t *testing.T) {
+	h := household(t)
+	own := checking(200000)
+	own.OwnerID = "ana"
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, own)
+	s := h.open(t, "/?member=ana")
+	s.WaitFor("the answer", has(s, "Ana can spend $2,366 until Mar 31."))
+	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower&member=ana")
+	leads(t, s, "All budgets", "/budgets?member=ana")
 
-func open(t *testing.T, app *webuitest.App) *webuitest.Screen {
-	t.Helper()
-	return app.Open(t, "/", "/", page.Page(dashboard.New(app.Kernel)), page.Copy)
+	s = h.open(t, "/?member=gone")
+	s.WaitFor("everyone's answer", has(s, "You can spend $2,366 until Mar 31."))
 }
 
-// household has $2,562 in its account on 18 March, after a pay of $1,000 and $438 for groceries on
-// a budget of $400.
-func household(t *testing.T) *webuitest.App {
-	t.Helper()
-	app := webuitest.New(t)
-	f := app.Fixture
-	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "checking", Name: "Everyday checking", Class: domain.ClassAsset,
-		Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(200000), BalanceAsOf: on(3, 17)})
-	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
-	kerneltest.Seed(t, f, kernel.Transactions,
-		domain.Transaction{ID: "pay", AccountID: "checking", Date: on(3, 1), Payee: "Acme", Amount: usd(100000)},
-		domain.Transaction{ID: "shop", AccountID: "checking", Date: on(3, 17), Payee: "Trader Joe’s", Amount: usd(-43800), CategoryID: "food"})
-	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "groceries", Name: "Groceries", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(40000)})
-	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "power", Label: "Electricity", AccountID: "checking", Amount: usd(-9600), Cadence: domain.CadenceMonthly, NextDue: on(3, 19)})
-	kerneltest.Seed(t, f, kernel.Tasks, domain.Task{ID: "insurer", Title: "Call the insurer", Status: domain.StatusOpen, Priority: domain.PriorityMedium, Due: on(3, 16)})
-	return app
+func TestHowItAddsUp(t *testing.T) {
+	s := household(t).open(t, "/")
+	s.Press("link", "How this adds up")
+	for _, line := range []string{"In your accounts", "$2,562", "1 bill still to come", "−$96", "Set aside for goals", "−$100", "Left to spend"} {
+		s.WaitFor(line, has(s, line))
+	}
+	s.Press("button", "Close")
+	s.WaitFor("the drawer to close", lacks(s, "Left to spend"))
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+func TestWhatNeedsAttention(t *testing.T) {
+	h := household(t)
+	s := h.open(t, "/")
+	s.WaitFor("the budget", has(s, "Groceries is $38 over, with 13 days left."))
+	s.WaitFor("the bill", has(s, "Electricity of $96 is due tomorrow."))
+	s.WaitFor("the to-do", has(s, "“Call the insurer” was due Mar 16."))
+	leads(t, s, "Move money", "/budgets?cover=groceries")
+	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower")
+	s.Press("button", "Mark as done")
+	s.WaitFor("the to-do to go", lacks(s, "“Call the insurer”"))
+	s.WaitFor("the message", has(s, "To-do done"))
+	s.Press("button", "Undo")
+	s.WaitFor("the to-do to return", has(s, "“Call the insurer” was due Mar 16."))
 }
 
-func TestWhereThingsStand(t *testing.T) {
-	s := open(t, household(t))
+func TestWorthALook(t *testing.T) {
+	h := household(t)
+	old := checking(200000)
+	old.BalanceAsOf = on(1, 5)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, old)
+	s := h.open(t, "/")
+	s.Press("link", "3 more things to look at")
+	s.WaitFor("the chores", has(s, "“Buy paint” is marked as important."))
+	s.WaitFor("the balances", has(s, "1 balance has not been confirmed for a while."))
+	s.Press("button", "Not now")
+	s.WaitFor("the balances to go", lacks(s, "1 balance has not been confirmed"))
+
+	s.Press("switch", "Late and important to-dos")
+	s.WaitFor("the chores to go", lacks(s, "“Buy paint”"))
+	s.WaitFor("the message", has(s, "List changed"))
+	s.Press("button", "Undo")
+	s.WaitFor("the chores to return", has(s, "“Buy paint” is marked as important."))
+}
+
+func TestTiles(t *testing.T) {
+	h := household(t)
+	s := h.open(t, "/")
 	for _, text := range []string{
-		"You can spend $2,466 until Mar 31.",
-		"Coming up", "Electricity", "tomorrow", "$96.00",
-		"Budgets", "$438 of $400", "Trader Joe’s", "−$438.00", "Call the insurer", "was due Mar 16", "You own", "$2,562.00",
+		"1 bill, $96, until Mar 31.",
+		"Groceries is $38 over.", "$438 of $400",
+		"March so far", "You have spent $438.", "56% of what came in",
+		"Trader Joe’s", "−$438.00", "+$1,000.00", "Without a category",
+		"1 late, 2 open.", "was due Mar 16",
+		"Your net worth is $2,562, $562 more than at the start of March.",
 	} {
 		s.WaitFor(text, has(s, text))
 	}
-	for name, want := range map[string]string{
-		"Electricity": "/recurring?open=recurring%3Apower", "Trader Joe’s": "/transactions?open=shop", "Groceries": "/budgets?open=groceries",
-		"All to-dos": "/todo", "Add transaction": "/transactions?open=new",
+	leads(t, s, "Electricity", "/recurring?open=recurring%3Apower")
+	leads(t, s, "Went out", "/transactions?flow=out&from=2026-03-01&to=2026-03-18")
+	leads(t, s, "Trader Joe’s", "/transactions?open=shop")
+}
+
+func TestTilesToAdd(t *testing.T) {
+	h := household(t)
+	if _, err := h.api.SetHidden(t.Context(), []string{dashboard.TileAccounts, dashboard.TileBreakdown, dashboard.TileGoals, dashboard.TileForecast}, false); err != nil {
+		t.Fatal(err)
+	}
+	s := h.open(t, "/")
+	for _, text := range []string{
+		"Everyday checking", "Groceries took 100% of what you spent in March.", "1 of 1 goal is on track.", "$0 of $600", "by September 2026",
+		"You will have about $2,466 in 30 days.",
 	} {
-		if href, _ := s.Find("link", name).Attr("href"); href != want {
-			t.Errorf("%q leads to %q, not %q", name, href, want)
-		}
+		s.WaitFor(text, has(s, text))
 	}
 }
 
-func TestAMissingRate(t *testing.T) {
-	app := household(t)
-	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "swiss", Name: "Swiss savings", Class: domain.ClassAsset,
-		Type: domain.TypeSavings, Currency: "CHF", OpeningBalance: money.New(50000, "CHF"), BalanceAsOf: on(3, 17)})
-	s := open(t, app)
-	s.WaitFor("the answer", has(s, "You can spend $2,466 until Mar 31. That leaves out amounts in CHF, which have no exchange rate."))
+func TestTickingAToDo(t *testing.T) {
+	s := household(t).open(t, "/")
+	s.Press("checkbox", "Mark Buy paint as done")
+	s.WaitFor("one to-do less", has(s, "1 late, 1 open."))
+}
+
+func TestWhatChanged(t *testing.T) {
+	h := household(t)
+	if _, err := h.api.Visit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.Clock.Set(kerneltest.Now.AddDate(0, 0, 2))
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "bonus", AccountID: "checking", Date: on(3, 20), Payee: "Acme", Amount: usd(64000)})
+	s := h.open(t, "/")
+	s.WaitFor("the title", has(s, "Since Mar 18"))
+	s.WaitFor("net worth", has(s, "Your net worth is up $640."))
+	s.WaitFor("the account", has(s, "Everyday checking moved the most"))
+	s.WaitFor("the reasons", has(s, "$640 from money in and out, $0 from balance updates"))
+	s.Press("button", "Got it")
+	s.WaitFor("the tile to go", lacks(s, "Your net worth is up $640."))
+	s.WaitFor("the message", has(s, "Changes marked as seen"))
+	s.Press("button", "Undo")
+	s.WaitFor("the tile to return", has(s, "Your net worth is up $640."))
 }
 
 func TestStart(t *testing.T) {
-	app := webuitest.New(t)
-	s := open(t, app)
+	h := empty(t)
+	s := h.open(t, "/")
 	s.WaitFor("the welcome", has(s, "See what you can spend"))
-	s.WaitFor("the steps", has(s, "Getting started"))
+	leads(t, s, "Add your first account", "/accounts?open=new")
+	leads(t, s, "Set a budget", "/budgets?open=new")
 	s.Press("button", "Hide")
-	s.WaitFor("the message", has(s, "Steps hidden"))
-	s.WaitFor("the steps to go", func() bool { return !strings.Contains(s.Text(), "Getting started") })
+	s.WaitFor("the steps to go", lacks(s, "Getting started"))
 	s.Press("button", "Undo")
 	s.WaitFor("the steps to return", has(s, "Getting started"))
 
-	app.Identity.Become(domain.RoleViewer)
-	s = open(t, app)
+	h.Identity.Become(domain.RoleViewer)
+	s = h.open(t, "/")
 	s.WaitFor("the welcome", has(s, "See what you can spend"))
 	if text := s.Text(); strings.Contains(text, "Add your first account") || strings.Contains(text, "Getting started") {
 		t.Errorf("a viewer is asked to add something:\n%s", text)
@@ -99,11 +189,45 @@ func TestStart(t *testing.T) {
 }
 
 func TestViewersOnlyLook(t *testing.T) {
-	app := household(t)
-	app.Identity.Become(domain.RoleViewer)
-	s := open(t, app)
+	h := household(t)
+	h.Identity.Become(domain.RoleViewer)
+	s := h.open(t, "/")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
-	if strings.Contains(s.Text(), "Add transaction") {
-		t.Error("a viewer is offered to add a transaction")
+	s.WaitFor("the bill", has(s, "Electricity of $96 is due tomorrow."))
+	for _, text := range []string{"Record payment", "Move money", "Mark as done", "Add transaction"} {
+		if strings.Contains(s.Text(), text) {
+			t.Errorf("a viewer is offered %q", text)
+		}
+	}
+	if boxes := s.QueryAll(`[role="checkbox"], input[type="checkbox"]`); len(boxes) > 0 {
+		t.Errorf("a viewer can tick %d to-dos", len(boxes))
+	}
+}
+
+// A to-do can be deleted by somebody else between reading and pressing.
+func TestARefusedChange(t *testing.T) {
+	h := household(t)
+	refuse := func(context.Context, ...string) (tasks.Outcome, error) { return tasks.Outcome{}, kernel.ErrConflict }
+	s := h.Open(t, "/", "/", page.New(h.api, page.Commands{CompleteTask: refuse}), page.Copy)
+	s.Press("button", "Mark as done")
+	s.WaitFor("the reason", has(s, "Someone changed this while you were editing."))
+	s.WaitFor("the to-do to stay", has(s, "“Call the insurer” was due Mar 16."))
+}
+
+func TestAMissingRate(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{ID: "swiss", Name: "Swiss savings", Class: domain.ClassAsset,
+		Type: domain.TypeSavings, Currency: "CHF", OpeningBalance: money.New(50000, "CHF"), BalanceAsOf: on(3, 17)})
+	s := h.open(t, "/")
+	s.WaitFor("the answer", has(s, "You can spend $2,366 until Mar 31. That leaves out amounts in CHF, which have no exchange rate."))
+	s.WaitFor("net worth", has(s, "Swiss savings is left out, because it has no exchange rate."))
+}
+
+func TestAddressesOfNothing(t *testing.T) {
+	for _, address := range []string{"/?open=nothing", "/?edit=nothing"} {
+		s := household(t).open(t, address)
+		s.WaitFor("the explanation", has(s, "This no longer exists"))
+		s.Press("button", "Close")
+		s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
 	}
 }

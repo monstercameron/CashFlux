@@ -9,42 +9,64 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// verdict is how the answer is worded.
+// verdict is how the answer is worded, for everyone and for one member.
 type verdict struct {
-	key  string
-	tone design.Tone
+	everyone, member string
+	tone             design.Tone
 }
 
 var verdicts = map[dashboard.SpendState]verdict{
-	dashboard.Fine:       {"web.dashboard.answer.fine", design.Plain},
-	dashboard.Spent:      {"web.dashboard.answer.spent", design.Plain},
-	dashboard.GoalsShort: {"web.dashboard.answer.goals", design.Watch},
-	dashboard.Short:      {"web.dashboard.answer.short", design.Bad},
-	dashboard.Unknown:    {"web.dashboard.answer.unknown", design.Plain},
+	dashboard.Fine:       {"web.dashboard.answer.fine", "web.dashboard.answer.fine.member", design.Plain},
+	dashboard.Spent:      {"web.dashboard.answer.spent", "web.dashboard.answer.spent.member", design.Plain},
+	dashboard.GoalsShort: {"web.dashboard.answer.goals", "web.dashboard.answer.goals.member", design.Watch},
+	dashboard.Short:      {"web.dashboard.answer.short", "web.dashboard.answer.short.member", design.Bad},
+	dashboard.Unknown:    {"web.dashboard.answer.unknown", "web.dashboard.answer.unknown", design.Plain},
 }
 
-// opening says what can be spent.
-func opening(ctx context.Context, s dashboard.Page) *design.Opening {
+// opening says what can be spent and what needs somebody now.
+func (p *home) opening(ctx context.Context, s sheet) *design.Opening {
 	if s.Empty || s.Spendable.State == "" {
 		return nil
 	}
-	return &design.Opening{Answer: answer(ctx, s)}
+	urgent, rest := pressing(s.Needs)
+	out := &design.Opening{Answer: answer(ctx, s)}
+	for _, need := range urgent {
+		out.Attention = append(out.Attention, p.attention(ctx, s, need))
+	}
+	if s.Spendable.State != dashboard.Unknown {
+		out.Links = append(out.Links, widgets.Action{ID: "sum", Label: kit.Msg("web.dashboard.sum"), Href: "?open=" + openSum})
+	}
+	if rest > 0 {
+		key := "web.dashboard.look.more"
+		if len(urgent) == 0 {
+			key = "web.dashboard.look.only"
+		}
+		label := i18n.Plural(ctx, key, float64(rest), i18n.Int("count", rest))
+		out.Links = append(out.Links, widgets.Action{ID: "look", Label: kit.Lit(label), Href: "?open=" + openLook})
+	}
+	return out
 }
 
-func answer(ctx context.Context, s dashboard.Page) []design.Sentence {
-	money := s.Spendable
+func answer(ctx context.Context, s sheet) []design.Sentence {
+	money, name := s.Spendable, s.name()
 	verdict := verdicts[money.State]
-	amount := money.Lacking
+	key, amount := verdict.everyone, money.Lacking
+	if name != "" {
+		key = verdict.member
+	}
 	if money.State == dashboard.Fine {
 		amount = money.Left.Amount
 	}
-	out := []design.Sentence{design.Say(verdict.key,
+	out := []design.Sentence{design.Say(key,
 		design.Figure("amount", design.AmountText(amount), verdict.tone),
-		design.Word("day", lastDay(ctx, money.Until, s.Today)),
+		design.Word("day", lastDay(ctx, money.Until, s.Today)), design.Word("member", name),
 		design.Word("bills", design.AmountText(money.Bills.Amount)), design.Word("cash", design.AmountText(money.Cash.Amount)))}
 	switch len(money.Old) {
 	case 0:
@@ -55,6 +77,9 @@ func answer(ctx context.Context, s dashboard.Page) []design.Sentence {
 	}
 	if missing := leftOut(money.Left.Missing); missing != nil {
 		out = append(out, *missing)
+	}
+	if s.Tiles.Failed[dashboard.TileAttention] != nil {
+		out = append(out, design.Say("web.dashboard.answer.unchecked"))
 	}
 	return out
 }

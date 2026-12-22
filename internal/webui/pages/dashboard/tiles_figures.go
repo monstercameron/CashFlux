@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+
+package dashboard
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+func monthName(day time.Time) string { return day.Format("January") }
+
+func (p *home) monthTile(ctx context.Context) tile {
+	month := figures(p, func(tiles dashboard.Tiles) *dashboard.Month { return tiles.Month })
+	return tile{
+		Title: kit.Fn(design.Field(p.data, func(s sheet) string {
+			return i18n.T(ctx, "web.dashboard.month.title", i18n.Str("month", monthName(s.Today)))
+		})),
+		Link: p.leadsTo("web.dashboard.reports", "/reports"),
+		Empty: p.empty(emptyTile{
+			when: func(s sheet) bool { return s.Tiles.Month != nil && quiet(s.Tiles.Month.Flow) }, text: always("web.dashboard.month.none"),
+		}),
+		Says: func(t *rx.Track) *design.Sentence { return sayMonth(month(t)) },
+		Body: func(ctx context.Context) h.Node {
+			return h.Fragment(p.rows(ctx, "web.dashboard.month.name", flowRows),
+				line(ctx, func(t *rx.Track) *design.Sentence { return sayMover(ctx, month(t)) }),
+				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(month(t).Net.Missing) }))
+		},
+	}
+}
+
+// quiet reports that nothing came in or went out.
+func quiet(flow dashboard.Flow) bool { return flow.IncomeCount+flow.SpendingCount == 0 }
+
+func sayMonth(m dashboard.Month) *design.Sentence {
+	key := map[dashboard.Comparison]string{
+		dashboard.Less: "web.dashboard.month.less", dashboard.More: "web.dashboard.month.more",
+		dashboard.Same: "web.dashboard.month.same", dashboard.NotCompared: "web.dashboard.month.only",
+	}[m.Compared]
+	says := design.Say(key, design.Figure("amount", design.AmountText(m.Spending.Amount), design.Plain),
+		design.Word("difference", design.AmountText(m.Difference)), design.Word("month", monthName(m.Before)))
+	return &says
+}
+
+func sayMover(ctx context.Context, m dashboard.Month) *design.Sentence {
+	if m.MoverChange.IsZero() {
+		return nil
+	}
+	key := "web.dashboard.month.moverDown"
+	if m.MoverUp {
+		key = "web.dashboard.month.moverUp"
+	}
+	says := design.Say(key, design.Word("category", named(ctx, m.Mover)),
+		design.Word("amount", design.AmountText(m.MoverChange)), design.Word("month", monthName(m.Before)))
+	return &says
+}
+
+// named returns the name of a category, and words for spending without one.
+func named(ctx context.Context, category string) string {
+	if category == "" {
+		return i18n.T(ctx, "web.dashboard.noCategory")
+	}
+	return category
+}
+
+func flowRows(ctx context.Context, s sheet) []design.Row {
+	m := s.Tiles.Month
+	if m == nil {
+		return nil
+	}
+	kept := design.Row{ID: "kept", Title: i18n.T(ctx, "web.dashboard.month.kept"), Total: total(m.Net.Amount)}
+	if m.SavedKnown {
+		kept.Facts = []design.Fact{{Text: i18n.T(ctx, "web.dashboard.month.keptOf", i18n.Int("percent", int(m.SavedPercent)))}}
+	}
+	return []design.Row{
+		{ID: "in", Title: i18n.T(ctx, "web.dashboard.month.in"), Total: total(m.Income.Amount), Href: s.transactionsOf(url.Values{"flow": {"in"}})},
+		{ID: "out", Title: i18n.T(ctx, "web.dashboard.month.out"), Total: total(m.Spending.Amount), Href: s.transactionsOf(url.Values{"flow": {"out"}})},
+		kept,
+	}
+}
+
+func (p *home) worthTile(ctx context.Context) tile {
+	worth := figures(p, func(tiles dashboard.Tiles) *dashboard.Worth { return tiles.Worth })
+	return tile{
+		Title: kit.Msg("web.dashboard.worth.title"), Link: p.leadsTo("web.dashboard.worth.title", "/networth"),
+		Empty: p.empty(emptyTile{
+			when: func(s sheet) bool { return !s.Setup.Account }, text: always("web.dashboard.accounts.none"),
+			add: "web.dashboard.setup.account", href: "/accounts?open=new",
+		}),
+		Says: func(t *rx.Track) *design.Sentence { return sayWorth(worth(t)) },
+		Body: func(ctx context.Context) h.Node {
+			return h.Fragment(
+				p.rows(ctx, "web.dashboard.worth.title", sideRows),
+				line(ctx, func(t *rx.Track) *design.Sentence { return sayHousehold(worth(t)) }),
+				line(ctx, func(t *rx.Track) *design.Sentence {
+					without := worth(t).NoRate
+					if len(without) == 0 {
+						return nil
+					}
+					says := design.SayCount("web.dashboard.worth.without", len(without), design.Word("accounts", strings.Join(without, ", ")))
+					return &says
+				}))
+		},
+	}
+}
+
+func sayWorth(w dashboard.Worth) *design.Sentence {
+	key := map[dashboard.Comparison]string{
+		dashboard.Less: "web.dashboard.worth.down", dashboard.More: "web.dashboard.worth.up", dashboard.Same: "web.dashboard.worth.same",
+	}[w.Compared]
+	if key == "" {
+		return nil
+	}
+	says := design.Say(key, design.Figure("amount", design.AmountText(w.Net.Amount), design.Plain),
+		design.Word("change", design.AmountText(w.Difference)), design.Word("month", monthName(w.Since)))
+	return &says
+}
+
+func sayHousehold(w dashboard.Worth) *design.Sentence {
+	if w.Household == nil {
+		return nil
+	}
+	says := design.Say("web.dashboard.worth.household", design.Word("amount", design.AmountText(w.Household.Amount)))
+	return &says
+}
+
+func sideRows(ctx context.Context, s sheet) []design.Row {
+	if s.Tiles.Worth == nil {
+		return nil
+	}
+	return []design.Row{
+		{ID: "own", Title: i18n.T(ctx, "web.dashboard.worth.own"), Total: total(s.Tiles.Worth.Own.Amount)},
+		{ID: "owe", Title: i18n.T(ctx, "web.dashboard.worth.owe"), Total: total(s.Tiles.Worth.Owe.Amount)},
+	}
+}
+
+func (p *home) forecastTile(context.Context) tile {
+	forecast := figures(p, func(tiles dashboard.Tiles) *dashboard.Forecast { return tiles.Forecast })
+	return tile{
+		Title: kit.Msg("web.dashboard.forecast.title"), Link: p.leadsTo("web.dashboard.forecast.link", "/planning"),
+		Empty: p.empty(emptyTile{
+			when: func(s sheet) bool { return s.Tiles.Forecast != nil && s.Tiles.Forecast.Accounts == 0 }, text: always("web.dashboard.answer.unknown"),
+			add: "web.dashboard.setup.account", href: "/accounts?open=new",
+		}),
+		Says: func(t *rx.Track) *design.Sentence {
+			says := design.Say("web.dashboard.forecast.says", design.Figure("amount", design.AmountText(forecast(t).In30.Amount), design.Plain), design.Word("count", "30"))
+			return &says
+		},
+		Body: func(ctx context.Context) h.Node {
+			return h.Fragment(p.rows(ctx, "web.dashboard.forecast.title", forecastRows),
+				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(forecast(t).Today.Missing) }))
+		},
+	}
+}
+
+func forecastRows(ctx context.Context, s sheet) []design.Row {
+	f := s.Tiles.Forecast
+	if f == nil {
+		return nil
+	}
+	rows := []design.Row{{ID: "today", Title: i18n.T(ctx, "web.dashboard.forecast.today"), Total: total(f.Today.Amount)}}
+	for _, step := range []struct {
+		days  int
+		total kernel.Total
+	}{{30, f.In30}, {60, f.In60}, {90, f.In90}} {
+		rows = append(rows, design.Row{ID: strconv.Itoa(step.days), Title: i18n.T(ctx, "web.dashboard.forecast.in", i18n.Int("count", step.days)), Total: total(step.total.Amount)})
+	}
+	return rows
+}
