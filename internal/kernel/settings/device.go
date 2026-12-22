@@ -280,6 +280,9 @@ type AIDevice interface {
 type Service struct {
 	CanEdit bool
 	Mode    AIMode
+	// CanReach: this version of the app can reach an AI service. Without it AI stays off, and only
+	// OldWebKey counts.
+	CanReach bool
 	// ServerReady: sync is on, so AIServer can be chosen.
 	ServerReady bool
 	// KeyEnd is the last four characters of the key, or empty without one.

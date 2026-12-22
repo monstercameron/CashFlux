@@ -66,7 +66,7 @@ func (d *Device) Service(ctx context.Context) (settings.Service, error) {
 		return settings.Service{}, err
 	}
 	out := settings.Service{
-		Mode: possible(now.AI.Mode, sync), ServerReady: ready(sync.State), KeyEnd: end(now.AI.Key), Untested: now.AI.Untested, Address: now.AI.Address,
+		Mode: possible(now.AI.Mode, sync), CanReach: d.options.AI != nil, ServerReady: ready(sync.State), KeyEnd: end(now.AI.Key), Untested: now.AI.Untested, Address: now.AI.Address,
 		Model: now.AI.Model, Models: slices.Clone(now.AI.Models), OldWebKey: old,
 	}
 	return out, nil

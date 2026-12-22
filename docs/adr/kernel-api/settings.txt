@@ -798,6 +798,9 @@ type ServerHousehold struct{ ID, Name string }
 type Service struct {
 CanEditbool
 ModeAIMode
+// CanReach: this version of the app can reach an AI service. Without it AI stays off, and only
+// OldWebKey counts.
+CanReachbool
 // ServerReady: sync is on, so AIServer can be chosen.
 ServerReadybool
 // KeyEnd is the last four characters of the key, or empty without one.

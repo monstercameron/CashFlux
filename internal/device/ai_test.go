@@ -39,7 +39,7 @@ func TestAIService(t *testing.T) {
 	f.ai.fails = nil
 	ok(t, f.SetAIMode(ctx, settings.AIKey))
 	s := must(t, f.Service)
-	if s.Untested || s.KeyEnd != "1234" || s.Mode != settings.AIKey || s.Model != "small" || len(s.Models) != 2 || s.Address != "" || s.ServerReady {
+	if s.Untested || s.KeyEnd != "1234" || s.Mode != settings.AIKey || s.Model != "small" || len(s.Models) != 2 || s.Address != "" || s.ServerReady || !s.CanReach {
 		t.Errorf("service %+v", s)
 	}
 	if to := must(t, f.Access); to != (device.Access{Mode: settings.AIKey, Address: "https://api.openai.com/v1", Key: rightKey, Model: "small"}) {
@@ -170,6 +170,9 @@ func TestWithoutAnything(t *testing.T) {
 	}
 	if state := must(t, with(d.SetOutside, true)); state != settings.PermissionNone || must(t, d.Outside) != state {
 		t.Errorf("messages %s", state)
+	}
+	if must(t, d.Service).CanReach {
+		t.Error("there is an AI service")
 	}
 	if update := must(t, d.LookForUpdate); update != (settings.Update{Version: "1.2.0"}) {
 		t.Errorf("update %+v", update)
