@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"path"
@@ -48,13 +49,23 @@ func tail(text string, lines int) []string {
 }
 
 // failure returns the part of a test run that says what went wrong: a data race from its start,
-// because its cause stands first, and otherwise the end.
+// because its cause stands first, and otherwise all but the packages that passed or have no tests.
+// Of a long output it returns the start and the end.
 func failure(out string) []string {
 	if i := strings.Index(out, "WARNING: DATA RACE"); i >= 0 {
 		race := strings.Split(strings.ReplaceAll(out[i:], "\r\n", "\n"), "\n")
 		return append(race[:min(len(race), 80)], tail(out, 15)...)
 	}
-	return tail(out, 60)
+	var lines []string
+	for _, line := range tail(out, math.MaxInt) {
+		if !strings.HasPrefix(line, "ok  \t") && !strings.HasPrefix(line, "?   \t") && !strings.HasSuffix(line, "\t\tcoverage: 0.0% of statements") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > 160 {
+		return append(append(lines[:100:100], "..."), lines[len(lines)-60:]...)
+	}
+	return lines
 }
 
 func checkVet(bool) (string, []string) {
