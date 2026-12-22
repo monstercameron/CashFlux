@@ -1,13 +1,145 @@
 // SPDX-License-Identifier: MIT
 
-// Package custom is the page that shows a page that a person made.
+// Package custom shows the pages that people build in Studio. page.go holds the page, answer.go the
+// sentence at its top, arrange.go which tiles stand on it, and copy.go the wording. Tiles are drawn
+// by Studio.
 package custom
 
 import (
-	"github.com/monstercameron/GoWebFrameWerks/router"
+	"context"
+	"errors"
+	"net/url"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/head"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Page returns the page. A nil page has not been rebuilt yet.
-func Page(_ pages.API) router.PageFunc { return nil }
+// Commands are what the page takes from other pages.
+type Commands struct {
+	// CustomTile draws a tile that was made in Studio.
+	CustomTile func(ctx context.Context, id string) design.Tile
+}
+
+// Page shows the examples, which bring drawings of their own tiles. It is nil on real records until
+// Studio can draw theirs; New is the page.
+func Page(area pages.API) router.PageFunc {
+	if made, ok := area.(*example); ok {
+		return New(area, Commands{CustomTile: made.draw})
+	}
+	return nil
+}
+
+// custom is the page while it is open.
+type custom struct {
+	area   pages.API
+	others Commands
+	rc     *router.Context
+	data   *design.Data[sheet]
+	do     *design.Command
+}
+
+// sheet is what was found at an address.
+type sheet struct {
+	pages.Page
+	// missing is true when no page has or had the address.
+	missing bool
+}
+
+// New returns the page on the pages area.
+func New(area pages.API, others Commands) router.PageFunc {
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		// One page never shows the tiles of another while its own are read.
+		return h.Key(func(t *rx.Track) string { return rc.PathValue(t, "slug") }, func(ctx context.Context, slug string) h.Node {
+			p := &custom{area: area, others: others, rc: rc, do: design.NewCommand(ctx)}
+			p.data = design.ReadBy(ctx, rx.Const(slug), p.read)
+			p.forward(ctx, slug)
+			return h.IfElse(design.Field(p.data, func(s sheet) bool { return s.missing }), nowhere, p.page)
+		})
+	}
+}
+
+func (p *custom) read(ctx context.Context, slug string) (sheet, error) {
+	page, err := p.area.Page(ctx, slug)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return sheet{missing: true}, nil
+	}
+	return sheet{Page: page}, err
+}
+
+// forward replaces a former address with the present one.
+func (p *custom) forward(ctx context.Context, slug string) {
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := design.Field(p.data, func(s sheet) string { return s.Slug })(t)
+		if now == "" || now == slug {
+			return
+		}
+		at := p.rc.Location(rx.Untracked())
+		at.Path = "/p/" + now
+		rx.AfterCommit(ctx, func() { p.rc.Navigate((&url.URL{Path: at.Path, RawQuery: at.RawQuery}).String(), router.WithReplace()) })
+	})
+}
+
+// nowhere stands at an address without a page.
+func nowhere(ctx context.Context) h.Node {
+	return h.Div(head.Title(i18n.T(ctx, "web.custom.none.title")), widgets.EmptyState(ctx, widgets.EmptyOpts{
+		Title: kit.Msg("web.custom.none.title"), Text: kit.Msg("web.custom.none.text"), HeadingLevel: 1,
+		Actions: []widgets.Action{
+			{ID: "home", Label: kit.Msg("web.custom.none.home"), Href: "/"},
+			{ID: "pages", Label: kit.Msg("web.custom.none.pages"), Href: "/studio?view=pages", Variant: kit.Secondary},
+		},
+	}))
+}
+
+func (p *custom) page(ctx context.Context) h.Node {
+	return h.Fragment(design.Page(ctx, design.PageOpts{
+		Title:    kit.Fn(design.Field(p.data, func(s sheet) string { return s.Name })),
+		MoreFn:   design.Field(p.data, p.more),
+		ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
+		Opening:  design.Field(p.data, func(s sheet) *design.Opening { return opening(s.Page) }),
+		Body:     p.body,
+	}), p.drawer(ctx))
+}
+
+func (p *custom) more(s sheet) []widgets.MenuEntry {
+	if !s.CanEdit {
+		return nil
+	}
+	return []widgets.MenuEntry{
+		{ID: "arrange", Label: kit.Msg("web.custom.arrange"), OnSelect: func() { p.open(openTiles) }},
+		{ID: "settings", Label: kit.Msg("web.custom.settings"), OnSelect: func() { p.rc.Navigate(settingsOf(s.ID)) }},
+	}
+}
+
+// settingsOf is where Studio changes the name and the first sentence of a page.
+func settingsOf(id string) string { return "/studio?view=pages&open=" + url.QueryEscape(id) }
+
+func (p *custom) body(ctx context.Context) h.Node {
+	return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {
+		return design.Board(ctx, design.BoardOpts{
+			Label: kit.Fn(func(t *rx.Track) string {
+				return i18n.T(ctx, "web.custom.board", i18n.Str("page", page(t).Name))
+			}),
+			Tiles: func(t *rx.Track) []design.Placed { return placed(page(t).Tiles) },
+			Tile:  p.others.CustomTile,
+			OnAdd: p.adding(),
+		})
+	}})
+}
+
+// adding opens the drawer from an empty board, for those who may.
+func (p *custom) adding() func() {
+	if !p.data.Peek().CanEdit {
+		return nil
+	}
+	return func() { p.open(openTiles) }
+}

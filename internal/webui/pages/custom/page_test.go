@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package custom_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/custom"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// changed answers like the examples, with something different about each page.
+type changed struct {
+	pages.API
+	with func(*pages.Page) error
+}
+
+func (c changed) Page(ctx context.Context, slug string) (pages.Page, error) {
+	out, err := c.API.Page(ctx, slug)
+	if err != nil {
+		return out, err
+	}
+	return out, c.with(&out)
+}
+
+func viewer(p *pages.Page) error { p.CanEdit = false; return nil }
+
+func open(t *testing.T, area pages.API, address string) *webuitest.Screen {
+	t.Helper()
+	draw := page.Commands{CustomTile: func(_ context.Context, id string) design.Tile { return design.Tile{Title: kit.Lit("Tile " + id)} }}
+	return webuitest.New(t).Open(t, "/p/{slug}", address, page.New(area, draw), page.Copy)
+}
+
+func has(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return strings.Contains(s.Text(), text) }
+}
+
+func TestSentenceAndTiles(t *testing.T) {
+	s := open(t, page.Example(), "/p/side-hustle")
+	s.WaitFor("the sentence", has(s, "The shop kept $718 in December so far, 57.9% of what it sold."))
+	s.WaitFor("the last tile", has(s, "Tile note"))
+	if s.Title() != "Side hustle" {
+		t.Errorf("title %q", s.Title())
+	}
+	if got := order(s); got != "kept share orders business months note" {
+		t.Errorf("the tiles stand as %s", got)
+	}
+}
+
+func TestSentenceWithoutARate(t *testing.T) {
+	s := open(t, page.Example(), "/p/trip")
+	s.WaitFor("what is left out", has(s, "That leaves out amounts in CHF, ISK, which have no exchange rate."))
+}
+
+func TestSentenceThatCannotBeShown(t *testing.T) {
+	for state, text := range map[pages.OpeningState]string{
+		pages.Gone: "The sentence at the top uses a figure that is gone.", pages.Failed: "The sentence at the top cannot be worked out.",
+	} {
+		t.Run(string(state), func(t *testing.T) {
+			with := func(p *pages.Page) error { p.Opening = pages.Opening{State: state}; return nil }
+			s := open(t, changed{page.Example(), with}, "/p/garden")
+			s.WaitFor("the reason", has(s, text))
+			href, _ := s.Find("link", "Change it").Attr("href")
+			if href != "/studio?view=pages&open=garden" {
+				t.Errorf("it is changed at %q", href)
+			}
+			s = open(t, changed{page.Example(), func(p *pages.Page) error { return errors.Join(with(p), viewer(p)) }}, "/p/garden")
+			s.WaitFor("the reason", has(s, text))
+			if strings.Contains(s.Text(), "Change it") {
+				t.Error("a viewer is asked to change it")
+			}
+		})
+	}
+}
+
+func TestPageWithoutSentenceOrTiles(t *testing.T) {
+	s := open(t, page.Example(), "/p/new")
+	s.WaitFor("the empty board", has(s, "There are no tiles on this page"))
+	if len(s.QueryAll("[data-answer]")) > 0 {
+		t.Error("there is an answer nobody wrote")
+	}
+}
+
+func TestNoSuchPage(t *testing.T) {
+	s := open(t, page.Example(), "/p/nothing")
+	s.WaitFor("the explanation", has(s, "This page does not exist"))
+	if got := len(s.QueryAll("h1")); got != 1 {
+		t.Errorf("%d main headings", got)
+	}
+	s.Find("link", "Go to Home")
+	s.Find("link", "All your pages")
+}
+
+func TestFormerAddress(t *testing.T) {
+	var at *router.Context
+	follow := func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
+		return page.Page(page.Example())(ctx, rc)
+	}
+	s := webuitest.New(t).Open(t, "/p/{slug}", "/p/etsy?open=tiles", follow, page.Copy)
+	s.WaitFor("the present address", func() bool {
+		now := at.Location(rx.Untracked())
+		return now.Path == "/p/side-hustle" && now.RawQuery == "open=tiles"
+	})
+	s.WaitFor("the page", has(s, "The shop kept"))
+}
+
+func TestPageThatCannotBeRead(t *testing.T) {
+	fails := func(*pages.Page) error { return errors.New("broken") }
+	s := open(t, changed{page.Example(), fails}, "/p/side-hustle")
+	s.Find("button", "Try again")
+}
+
+func TestViewersOnlyLook(t *testing.T) {
+	s := open(t, changed{page.Example(), viewer}, "/p/side-hustle")
+	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
+	for _, button := range s.QueryAll("button") {
+		t.Errorf("a viewer is offered %q", button.Text())
+	}
+}
+
+func order(s *webuitest.Screen) string {
+	var ids []string
+	for _, tile := range s.QueryAll("[data-tile]") {
+		id, _ := tile.Attr("data-tile")
+		ids = append(ids, id)
+	}
+	return strings.Join(ids, " ")
+}
+
+// menu is "More" in the head of the page.
+const menu = `header [aria-haspopup="menu"]`
+
+func TestArrange(t *testing.T) {
+	s := open(t, page.Example(), "/p/side-hustle")
+	s.WaitFor("the menu", func() bool { return len(s.QueryAll(menu)) == 1 })
+	s.User.Click(s.QueryAll(menu)[0])
+	s.Press("menuitem", "Arrange tiles")
+	s.Press("button", "Move Kept this month down")
+	s.WaitFor("the new order", func() bool { return order(s) == "share kept orders business months note" })
+	s.Press("button", "Add Paid so far")
+	s.WaitFor("the new tile", func() bool { return order(s) == "share kept orders business months note flights" })
+}
+
+func TestTileMenu(t *testing.T) {
+	s := open(t, changed{page.Example(), func(p *pages.Page) error { p.Tiles = p.Tiles[1:2]; return nil }}, "/p/side-hustle?open=tiles")
+	dialog := func() bool { return len(s.QueryAll(`[role="dialog"]`)) > 0 }
+	s.WaitFor("the drawer", dialog)
+	s.Press("button", "More for Kept of sales")
+	s.Find("menuitem", "Change it everywhere, in Studio")
+	s.Press("menuitemradio", "Full")
+	s.WaitFor("the width", func() bool { return len(s.QueryAll(`[data-size="full"]`)) == 1 })
+}
+
+func TestTakeOff(t *testing.T) {
+	s := open(t, page.Example(), "/p/garden?open=tiles")
+	s.Press("button", "More for What we agreed")
+	s.Find("menuitem", "Change in Studio")
+	s.Press("menuitem", "Take off")
+	s.WaitFor("the empty board", func() bool { return order(s) == "" })
+	s.Find("button", "Add What we agreed")
+}
+
+func TestArrangeFromAnEmptyBoard(t *testing.T) {
+	s := open(t, page.Example(), "/p/new")
+	s.Press("button", "Add tiles")
+	s.Press("button", "Add Restaurants")
+	s.WaitFor("the tile", func() bool { return order(s) == "nothing" })
+	s = open(t, changed{page.Example(), viewer}, "/p/new?open=tiles")
+	s.WaitFor("the refusal", has(s, "This no longer exists"))
+	if strings.Contains(s.Text(), "Add tiles") {
+		t.Error("a viewer is asked to add tiles")
+	}
+}
+
+func TestStepThatFails(t *testing.T) {
+	s := open(t, refusing{page.Example()}, "/p/side-hustle?open=tiles")
+	s.Press("button", "Move Kept this month down")
+	s.WaitFor("the message", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+	if got := order(s); got != "kept share orders business months note" {
+		t.Errorf("the tiles stand as %s", got)
+	}
+}
+
+type refusing struct{ pages.API }
+
+func (refusing) PlaceTile(context.Context, string, string, string) (kernel.Receipt, error) {
+	return kernel.Receipt{}, kernel.ErrForbidden
+}
