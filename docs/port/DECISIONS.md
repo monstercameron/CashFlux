@@ -16,6 +16,7 @@ A figure that stands on two pages comes from one function. The owner writes it, 
 | The order of debts, months left and interest | Fix my finances, Allocate and Loans call Debt. | Kernel F |
 | Free to share out, and the month's part of a goal (#570) | Goals gives each goal its part of the month, Allocate the money beyond it. | Kernel E |
 | You can spend (#537) | Cash, less late items, less bills still open, less the goals' part, until the last day of the month. Every item counts once: a paid bill is not taken off again, and a bill charged to a card is not taken off, because the card's own payment is. Late items, and money shared out that still has to be transferred, each have a line of their own. The lines add up to the cash exactly, and Home, Planning, idle cash, the assistant and `safe_to_spend` show the same number. | Kernel C |
+| Money set aside for goals (#584) | What is already set aside for goals in the accounts that count comes off "You can spend", as a line of its own, next to what goals still ask for this month. `goals.BuildAccountReservations` says how much it is, for each account at most what the account holds. Setting money aside therefore does not change the result. When the bills need some of it, the app says how much. | Kernel B |
 | Figures written by a household | One package for Studio, custom pages and Home. | Kernel K |
 | Contents of files | One `kernel.Files` for every page. | Kernel L |
 | First steps | Home's four. Help and Setup read the same list. | Kernel L |
