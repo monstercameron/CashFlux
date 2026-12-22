@@ -29,7 +29,12 @@ type Row struct {
 	Actions []widgets.Action    // two at most
 	Menu    []widgets.MenuEntry // the rest, behind one button
 	OnMenu  func(id string)
+	Switch  *Switch // instead of Actions, for a record that is on or off
+	Rows      []Row // records below this one, such as subcategories
+	Folded    bool  // hides them, when RowsOpts.OnFold is there
+	FoldLabel string // names the arrow, such as "Subcategories of Food"
 }
+type Switch struct { On bool; Label string; Set func(on bool) } // shows On, like a Tick
 type Fact struct { Text string; Tone Tone }
 type Tick struct { Done bool; Label string; Set func(done bool) }
 // Meter is a bar under the row. Marker, from 1 to 100, is where it should be by now; 0 draws none.
@@ -48,13 +53,15 @@ type RowsOpts struct {
 	Label, Title kit.Text
 	Rows      rx.Getter[[]Row]
 	Groups    rx.Getter[[]Group] // instead of Rows
-	OnFold    func(groupID string, folded bool) // nil: groups do not fold
+	OnFold    func(id string, folded bool) // the id of a group or of a row with rows; nil: nothing folds
 	Plain     bool       // no panel around it: inside a tile or a drawer
 	Selection *Selection // nil: rows cannot be selected
 	Total     rx.Getter[*kernel.Total] // the sum of the list, beside its title
+	Keys      map[string]func(id string) // letters that act on the record whose title has the focus
 }
 func Rows(ctx context.Context, o RowsOpts) h.Node
 func RowBody(ctx context.Context, row Row) h.Node // the row's contents for a card on a board
+func RowKeys(ctx context.Context, id string, keys map[string]func(id string)) h.Item // the same letters for a title in a DataTable
 ```
 
 - A register can be walked with the arrow keys from title to title. When a row goes away, the focus moves to the same control of the next row, else the one before, else the group's heading.
@@ -67,12 +74,13 @@ func NewSelection(ctx context.Context, all rx.Getter[[]string]) *Selection
 func (s *Selection) IDs(t *rx.Track) []string
 func (s *Selection) Signal() *rx.Signal[[]string] // for a wide DataTable, which then uses the same bar
 func (s *Selection) Button(ctx context.Context) h.Node
+func (s *Selection) End() // after a drawer that BulkAction.Open opened has done its work
 func SelectionBar(ctx context.Context, s *Selection, actions []BulkAction) h.Node
-type BulkAction struct { ID string; Label kit.Text; Run func(ids []string) error; Choices []BulkChoice }
+type BulkAction struct { ID string; Label kit.Text; Run func(ids []string) error; Open func(ids []string); Choices []BulkChoice } // Open asks for more first, instead of Run
 type BulkChoice struct { ID string; Label kit.Text; Heading bool; Run func(ids []string) error }
 ```
 
-## Boards (next)
+## Boards (there)
 
 For Home, custom pages and Studio.
 
@@ -99,6 +107,7 @@ type ArrangerOpts struct {
 	Move    func(id, neighbourID string)
 	Resize  func(id string, size TileSize)
 	Add, Remove, Options func(id string)
+	More    func(id string) []widgets.Action // further entries for the menu of a tile
 }
 func Arranger(ctx context.Context, o ArrangerOpts) h.Node
 ```
@@ -122,10 +131,22 @@ type Days struct { From, To time.Time }
 func PeriodDays(rc *router.Context, o PeriodOpts) rx.Getter[Days]
 
 // Filters is one button with the number of filters that are on, and its drawer. q and each ID are in the address.
-type Filter struct { ID string; Label kit.Text; Options rx.Getter[[]kit.Option] } // the first option is the default
+// The first option is the default, except with Several, whose word holds the chosen ones for SplitWord. Range asks for two
+// amounts instead, and AmountRange.Of reads them from the address.
+type Filter struct { ID string; Label kit.Text; Options rx.Getter[[]kit.Option]; Several bool; Range *AmountRange }
+type AmountRange struct { Min, Max string; Currency rx.Getter[string] }
 type FiltersOpts struct { Search kit.Text; KeepSearch bool; Filters []Filter; Matches rx.Getter[string]; Views *ViewsOpts }
 type ViewsOpts struct { Names rx.Getter[[]string]; Active rx.Getter[string]; Choose, Save, Forget func(name string) }
 func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node
+func ClearFilters(rc *router.Context, all []Filter) // for the page on which nothing matches
+
+// TimeShown is for a page that shows more than a month or a year at a time: a button that names the time, and a drawer,
+// ?open=time. The address holds month=, year=, months=1|12|all or from= and to=, and against=before|year|none. RangeOf reads
+// it; a time nobody can read counts as none. Shown is for a page that then falls back to another time than everything.
+type RangeOpts struct { Today, First rx.Getter[time.Time]; Shown rx.Getter[Range]; Choose func(Range); Against bool }
+type Range struct { Month, Year string; Months int; All bool; From, To time.Time; Against string }
+func RangeOf(rc *router.Context) rx.Getter[Range]
+func TimeShown(ctx context.Context, rc *router.Context, o RangeOpts) h.Node
 
 // Trend is an amount over time, with the expected part drawn lighter. For Accounts, Net worth, Debt and Goals.
 type DayAmount struct { Day time.Time; Amount money.Money }
@@ -152,6 +173,75 @@ func Record(ctx context.Context, o RecordOpts) h.Node
 
 **Figures in sentences.** `AmountText` writes "$182,400.37", for amounts a person compares with a bill. `Whole(m money.Money) string` leaves out the cents, for totals: "$182,400". `PlotValue(m money.Money) float64` is for charts and bars only, never for a text or a sum. The answer of a page is announced when it changes after the first load.
 
+## Words, frames, settings and files (there)
+
+All of them write exact numbers and never go through a float.
+
+| Function | Writes |
+| --- | --- |
+| `Decimal(value int64, places int) string` | "19.6": a number with that many decimals, grouped, without zeros at the end. `Decimal(n, 0)` is a whole number |
+| `Percent(hundredths int) string` | "4.25%" |
+| `RateText(r money.Rate) string` | a share or an interest rate as percent: "6.875%" |
+| `ExchangeText(r money.Rate) string` | an exchange rate as a number: "1.08", "0.006711" |
+| `Months(ctx, tenths int64) string` | "2.3 months", "less than a month" |
+| `Bytes(ctx, n int64) string` | "3.2 GB" |
+| `Clock(ctx, at time.Time) string`, `Moment(ctx, at, today time.Time) string` | "2:24 PM"; "yesterday, 2:24 PM" |
+| `ShortMonth(day time.Time) string` | "Dec" |
+| `ValueText(ctx, value any) string` | any field of a record, for a list of what changed; "empty" when there is none |
+| `Written(parts ...Part) Sentence` | a sentence a person wrote, from `Word` and `Figure`, without a message in the catalogue |
+
+```go
+// OpeningPart is an answer inside the body, for a page whose views each have one.
+func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node
+// Beside is two columns, 3 to 2, where the list of pages is always there, and one below the other elsewhere.
+func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Node
+// PageOpts.Step names the step of a page of several steps. When it changes, the focus goes to the answer.
+
+// PageOpts.Topics takes the place of Body: an index beside the topic in ?view=<id>. On phones the two are
+// two screens, with a way back. Choosing puts the focus on the topic's title. At is the topic when the address
+// has no view, for example that of ?open=. Above stands over both, such as a search. While Instead is true,
+// Other takes the place of the topic.
+type TopicsOpts struct {
+	Label   kit.Text
+	Groups  []TopicGroup
+	At      rx.Getter[string]
+	Above   func(context.Context) h.Node
+	Instead rx.Getter[bool]
+	Other   func(context.Context) h.Node
+}
+type TopicGroup struct { Title kit.Text; Topics []Topic }
+type Topic struct { ID string; Title, For kit.Text; Summary rx.Getter[string]; Tone rx.Getter[Tone]; Unlisted rx.Getter[bool]; Body func(context.Context) h.Node }
+
+// Setting is one line: its Control, which names itself with AriaLabel, or a Reading with an Action.
+type Setting struct { ID string; Label, Help kit.Text; Control func(context.Context) h.Node; Reading rx.Getter[string]; Action *widgets.Action; When rx.Getter[bool] }
+func SettingList(ctx context.Context, title kit.Text, settings ...Setting) h.Node
+// NewSaved ties a control to a saved value: Signal() to show, Change(T) as its OnChange, IsBusy. It saves at
+// once, and goes back and says why when that fails. Leave Done out where there is nothing to undo.
+type SavedOpts[T comparable] struct { Value rx.Getter[T]; Save func(context.Context, T) (kernel.Receipt, error); Done kit.Text }
+func NewSaved[T comparable](ctx context.Context, o SavedOpts[T]) *Saved[T]
+// ConfirmName is for what cannot be taken back: the button works once the name is typed.
+type ConfirmNameOpts struct { Open *rx.Signal[bool]; Title, Text, Button kit.Text; Name rx.Getter[string]; Other *widgets.Action; Do func() }
+func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node
+// Shortcuts are the keys that mean the same on every page: KeySearch, KeyAdd, KeyClose.
+type Shortcut struct { Keys string; Does kit.Text }
+func Shortcuts() []Shortcut
+
+// PickFiles adds files one after the other, each with a line. A failed one stays with "Try again". Up to 20 MB each.
+type PickedFile struct { Name, MIME string; Data []byte }
+type PickFilesOpts struct { Label kit.Text; Accept string; Multiple bool; Add func(ctx context.Context, id string, file PickedFile) (kernel.Receipt, error); Done kit.Text; Line func(id string) *widgets.Action }
+func PickFiles(ctx context.Context, o PickFilesOpts) h.Node
+// FileView shows a picture the app keeps itself, or says why it cannot.
+type FileViewOpts struct { ID string; Name kit.Text; Load func(ctx context.Context, id string) (PickedFile, error) }
+func FileView(ctx context.Context, o FileViewOpts) h.Node
+func DownloadFile(ctx context.Context, file PickedFile) error
+func Print(ctx context.Context) error // it blocks: call it in app.Go. Navigation and the page's buttons are left out on paper
+
+// Workbench is a list, the open thing and its settings: beside each other, below 56.25rem without the list
+// while something is open, on a phone one at a time. Inspector may be left out.
+type WorkbenchOpts struct { List, Canvas, Inspector func(context.Context) h.Node; CanvasLabel, InspectorLabel kit.Text; Open rx.Getter[bool]; Back kit.Text; Close func() }
+func Workbench(ctx context.Context, o WorkbenchOpts) h.Node
+```
+
 ## One meaning on every page
 
 Pages show the same figure only when the kernel has one definition of it, in a pure package that every area uses.
@@ -173,6 +263,10 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 | `AmountInput` | `*money.Money` | takes `currency func(T) string`; nil is an empty field; never through a float. Reads sums such as "12+8.50" |
 | `NumberInput` | `*int` | |
 | `PercentInput` | `*int`, hundredths of a percent | "4.25" is 425 |
+| `RateInput` | `*money.Rate` | a yearly rate with up to four decimals of a percent: 6.875% |
+| `DecimalInput` | `*int64`, the smallest steps | takes the number of decimals: with 8, "0.00012" is 12,000. For shares |
+| `EntriesInput` | `[]E` | a list of small records, each with fields of its own, such as the parts of a split. Takes `one func() E` and `fields func(*validate.TypedForm[E]) []widgets.FormField[E]`, and as a last argument `EntriesOpts{Add, Status, Min, Max}` |
+| `FormulaInput` | `string` | a formula with a search for figures; takes `figures` and `check func(context.Context, T) (FormulaCheck, error)` |
 | `SwitchInput` | `bool` | |
 | `ChoiceInput` | `string` | takes `[]kit.Option`; radio up to four, else a list |
 | `PickInput` | `string` | searchable; its options depend on the form: `func(context.Context, T) ([]kit.Option, error)`. With `Free` as a last argument, words that are not in the list may stand as they are, such as the name of a new bank |
@@ -181,7 +275,10 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 
 - `Fold(label, fields...)` puts fields behind a heading that opens by itself when one of them has a value or an error.
 - `EditorOpts.Equal func(a, b T) bool`: for drafts with slices or maps. Without it the editor compares with `reflect.DeepEqual`; it must never panic.
-- A conflict offers "Use mine" and "Use theirs", as the design language says. `EditorOpts.Reload func(context.Context) (T, func(context.Context, T) (kernel.Receipt, error), error)` reads the newest draft and how to save on top of it.
+- A conflict offers "Use mine" and "Use theirs", as the design language says. `EditorOpts.Reload func(context.Context) (T, func(context.Context, T) (kernel.Receipt, error), error)` reads the newest draft and how to save on top of it. The editor asks only when the other person changed something that the form shows. What they changed elsewhere always stays, and "Use theirs" saves nothing.
+- `EditorOpts.Says func(context.Context, T) ([]Sentence, error)` is what saving would do, in words under the fields, asked again when the draft has rested. With `SaysFirst` nobody can save before it has answered.
+- `EditorOpts` also has `Links`, quiet links above the fields; `Actions`, more buttons under the form; `History`, Undo and Redo for each field that was left; `Final`, for a change without Undo; `GiveUp` and `GiveUpLabel` instead of "Cancel". A form that is the page itself leaves `Close` out. There is no `InPage`: `widgets.Form` cannot keep its buttons at the lower edge yet.
+- `EvaluateAmount(currency)` reads sums for a `kit.CurrencyField` outside a form. `KindOptions(ctx, types)` names kinds of account in the one order.
 - `Command.Queue` runs a change after the ones before it, for ticking quickly down a list. `Command.Run` ignores a press while it is busy.
 
 ```go
@@ -197,6 +294,28 @@ func QuickAdd(ctx context.Context, o QuickAddOpts) h.Node
 
 // Wording translates a copy key the kernel returned, with its arguments.
 func Wording(ctx context.Context, key string, args ...any) string
+
+// Worksheet is for trying something out: the result follows the fields and nothing is saved. Tried hears of every draft
+// that has rested, for the address. With Save and Saved it offers to keep a draft or to go back to what is saved.
+type WorksheetOpts[T any] struct {
+	Title  kit.Text
+	Start  T
+	Fields func(*validate.TypedForm[T]) []widgets.FormField[T]
+	Result func(context.Context, T) ([]Sentence, error)
+	Notes  func(context.Context, T) []string
+	Tried  func(T)
+	Link   *widgets.Action
+	Save            func(context.Context, T) (kernel.Receipt, error)
+	Saved           rx.Getter[T]
+	CanSave         rx.Getter[bool]
+	SaveLabel, Done kit.Text
+}
+func Worksheet[T any](ctx context.Context, o WorksheetOpts[T]) h.Node
+
+// AmountRows is a list in which every line has an amount to change. The page answers with new notes.
+type AmountRow struct { ID, Title, Detail, Note string; NoteTone Tone; Currency string; Amount *money.Money }
+type AmountRowsOpts struct { Label kit.Text; Field func(AmountRow) kit.Text; Rows rx.Getter[[]AmountRow]; OnChange func(id string, amount *money.Money) }
+func AmountRows(ctx context.Context, o AmountRowsOpts) h.Node
 ```
 
 ## Asked for, and not made

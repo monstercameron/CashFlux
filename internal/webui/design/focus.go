@@ -28,8 +28,12 @@ func (p place) sameRow(q place) bool { return p.group == q.group && p.row == q.r
 // focusKeeper keeps the keyboard focus in a list whose rows come, go and move. The browser drops
 // the focus when the element that has it leaves the page, or only changes its position.
 type focusKeeper struct {
+	ctx  context.Context
 	list *h.ElRef
 	held guarded[*holding] // nil while the focus is elsewhere
+	// selection is nil for a list without one.
+	selection *Selection
+	keys      map[string]func(id string)
 }
 
 // holding is the control that has the focus.
@@ -40,8 +44,8 @@ type holding struct {
 
 // keepFocus returns what a list's element needs. rows are the places of its rows and headings from
 // top to bottom; a folded group has only its heading.
-func keepFocus(ctx context.Context, rows rx.Getter[[]place]) h.Item {
-	k := &focusKeeper{list: &h.ElRef{}}
+func keepFocus(ctx context.Context, rows rx.Getter[[]place], selection *Selection, keys map[string]func(id string)) h.Item {
+	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys}
 	var shown guarded[[]place]
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := rows(t)
@@ -97,15 +101,24 @@ func (k *focusKeeper) restore(from *h.ElRef, candidates []place, moved bool) {
 		return
 	}
 	for _, p := range candidates {
-		if el := k.find(p); el != nil {
-			el.Focus()
-			k.hold(p, el)
+		if k.focus(p) {
 			return
 		}
 	}
 }
 
-// find returns the control at a place, or the first one of its row when it lacks that one.
+// focus moves the focus to a place, and reports whether that is there.
+func (k *focusKeeper) focus(p place) bool {
+	el := k.find(p)
+	if el == nil {
+		return false
+	}
+	el.Focus()
+	k.hold(p, el)
+	return true
+}
+
+// find returns the control at a place, or the first one of its row when that one is not there or disabled.
 func (k *focusKeeper) find(p place) *h.ElRef {
 	var first *h.ElRef
 	for _, el := range k.list.FindAll("[data-" + controlKey + "]") {
@@ -113,10 +126,10 @@ func (k *focusKeeper) find(p place) *h.ElRef {
 		if !at.sameRow(p) {
 			continue
 		}
-		if at.control == p.control {
+		if at.control == p.control && !el.Closest("[disabled]").IsConnected() {
 			return focusable(el)
 		}
-		if first == nil {
+		if first == nil && !el.Closest("[disabled]").IsConnected() {
 			first = focusable(el)
 		}
 	}
@@ -133,7 +146,10 @@ func focusable(el *h.ElRef) *h.ElRef {
 
 // walk moves the focus with the arrow keys, Home and End.
 func (k *focusKeeper) walk(e h.Event) {
-	if e.CtrlKey() || e.MetaKey() || e.AltKey() || e.ShiftKey() {
+	if row := placeOf(e.MatchedEl()).row; row != "" && pressKey(e, row, k.keys) {
+		return
+	}
+	if e.CtrlKey() || e.MetaKey() || e.AltKey() || k.selectKey(e) || e.ShiftKey() {
 		return
 	}
 	stops := k.list.FindAll("[data-" + walkKey + "]")

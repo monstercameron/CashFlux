@@ -19,11 +19,26 @@ const (
 	OpenNew = "new"
 )
 
-// openFilters is the word for the drawer that Filters brings along. The page's own Drawer ignores it.
+// The words for the drawers that Filters and TimeShown bring along, and the ids of those. The
+// page's own Drawer ignores them.
 const (
 	openFilters = "filters"
 	filtersID   = "filters"
+	openTime    = "time"
+	timeID      = "time"
+	recordID    = "record"
 )
+
+// drawerFor returns the id of the drawer that a word of the address opens.
+func drawerFor(key string) string {
+	switch key {
+	case openFilters:
+		return filtersID
+	case openTime:
+		return timeID
+	}
+	return recordID
+}
 
 // DrawerOpts parameterises Drawer.
 type DrawerOpts struct {
@@ -36,7 +51,7 @@ type DrawerOpts struct {
 	Close func()
 	Title func(key string) kit.Text
 	Body  func(ctx context.Context, key string, close func()) h.Node
-	// id sets the drawer with the filters apart from the one with a record.
+	// id sets the drawers with the filters and the time apart from the one with a record.
 	id string
 }
 
@@ -44,13 +59,13 @@ type DrawerOpts struct {
 // to close it goes through Close, so that a form with unsaved changes can ask first and stay.
 func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	if o.id == "" {
-		o.id = "record"
+		o.id = recordID
 	}
 	open := rx.New(false)
 	shown := rx.New("") // stays while the drawer slides out
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		key := o.Key(t)
-		if o.Ready != nil && !o.Ready(t) || (key == openFilters) != (o.id == filtersID) {
+		if o.Ready != nil && !o.Ready(t) || drawerFor(key) != o.id {
 			key = ""
 		}
 		if key != "" {

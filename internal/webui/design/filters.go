@@ -5,8 +5,6 @@ package design
 import (
 	"context"
 	"net/url"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -32,6 +30,11 @@ type Filter struct {
 	Label kit.Text
 	// Options are the choices. The first one is the default and is not in the address.
 	Options rx.Getter[[]kit.Option]
+	// Several lets people choose more than one. Its word holds them with commas, for SplitWord, and
+	// no option stands for all of them: that is none chosen.
+	Several bool
+	// Range asks for two amounts instead of an option.
+	Range *AmountRange
 }
 
 // FiltersOpts parameterises Filters.
@@ -180,7 +183,7 @@ func (f *filters) opener(ctx context.Context) h.Node {
 	})
 }
 
-// chip is a filter that is on, by its word in the address.
+// chip is a filter that is on, by its ID.
 type chip struct{ key, text string }
 
 // on returns the filters that are on. A search that is out of sight in the drawer counts as one.
@@ -190,18 +193,24 @@ func (f *filters) on(ctx context.Context, t *rx.Track) []chip {
 		out = append(out, chip{SearchKey, i18n.T(ctx, "web.filter.searched", i18n.Str("text", asked))})
 	}
 	for _, filter := range f.Filters {
-		value := f.rc.Query(t, filter.ID)
-		if value == "" {
-			continue
+		if text, on := filter.says(ctx, t, f.rc); on {
+			out = append(out, chip{filter.ID, text})
 		}
-		text := filter.Label.Getter(ctx)(t)
-		options := filter.Options(t)
-		if i := slices.IndexFunc(options, func(o kit.Option) bool { return o.Value == value }); i >= 0 {
-			text = i18n.T(ctx, "web.filter.chip", i18n.Str("filter", text), i18n.Str("value", options[i].Label.Getter(ctx)(t)))
-		}
-		out = append(out, chip{filter.ID, text})
 	}
 	return out
+}
+
+func (f *filters) takeOff(id string) {
+	rewrite(f.rc, func(words url.Values) {
+		words.Del(id)
+		for _, filter := range f.Filters {
+			if filter.ID == id {
+				for _, word := range filter.words() {
+					words.Del(word)
+				}
+			}
+		}
+	})
 }
 
 func (f *filters) chips(ctx context.Context) h.Node {
@@ -212,7 +221,7 @@ func (f *filters) chips(ctx context.Context) h.Node {
 				func(ctx context.Context, item rx.Read[chip], _ rx.Read[int]) h.Node {
 					c := item.Peek()
 					return kit.Chip(ctx, kit.ChipOpts{Label: kit.Lit(c.text), Removable: true, OnRemove: func() {
-						setWord(f.rc, c.key, "")
+						f.takeOff(c.key)
 						f.button.Focus() // the button that had the focus is gone
 					}})
 				}),
@@ -225,11 +234,12 @@ func (f *filters) chips(ctx context.Context) h.Node {
 
 // ClearFilters takes all filters off and empties the search, for a page on which nothing matches.
 func ClearFilters(rc *router.Context, all []Filter) {
-	at := rc.Location(rx.Untracked())
-	query, _ := url.ParseQuery(at.RawQuery)
-	query.Del(SearchKey)
-	for _, filter := range all {
-		query.Del(filter.ID)
-	}
-	rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
+	rewrite(rc, func(words url.Values) {
+		words.Del(SearchKey)
+		for _, filter := range all {
+			for _, word := range filter.words() {
+				words.Del(word)
+			}
+		}
+	})
 }

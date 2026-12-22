@@ -39,16 +39,19 @@ var groups = []struct {
 
 // Copy is the wording of the shell.
 var Copy = i18n.Catalog{Messages: map[string]string{
-	"web.brand":             "CashFlux",
-	"web.nav":               "Pages",
-	"web.nav.open":          "All pages",
-	"web.nav.add":           "Add",
-	"web.nav.daily":         "Every day",
-	"web.nav.plan.group":    "Plan",
-	"web.nav.understand":    "Understand",
-	"web.nav.setup":         "Set up",
-	"web.nav.dashboard":     "Home",
-	"web.nav.transactions":  "Transactions",
+	"web.brand":            "CashFlux",
+	"web.nav":              "Pages",
+	"web.nav.open":         "All pages",
+	"web.nav.add":          "Add",
+	"web.nav.daily":        "Every day",
+	"web.nav.plan.group":   "Plan",
+	"web.nav.understand":   "Understand",
+	"web.nav.setup":        "Set up",
+	"web.nav.dashboard":    "Home",
+	"web.nav.transactions": "Transactions",
+	// The bottom bar of a phone has room for eight or nine letters.
+	"web.nav.transactions.short": "Payments",
+
 	"web.nav.accounts":      "Accounts",
 	"web.nav.recurring":     "Bills & recurring",
 	"web.nav.todo":          "To-do",

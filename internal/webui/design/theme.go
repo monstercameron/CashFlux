@@ -60,7 +60,7 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 			Weight: weights, Style: "normal", Display: "swap", UnicodeRange: letters,
 		})
 	}
-	return append([]css.GlobalRule{
+	return append(append([]css.GlobalRule{
 		face("Besley", "besley-latin", "400 900", latin),
 		face("Besley", "besley-latin-ext", "400 900", latinExt),
 		face("Libre Franklin", "libre-franklin-latin", "100 900", latin),
@@ -68,5 +68,5 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerBase, "body", css.Decls("margin: 0; background: var(--fw-bg); color-scheme: var(--fw-color-scheme)"),
 			// Messages sit above the phone's bottom bar.
 			css.Media(ds.BelowMD, css.Decls("--fw-inset-toast: calc(var(--fw-touch-target) + var(--fw-space-md))"))),
-	}, theme.Globals()...)
+	}, theme.Globals()...), paperCSS(theme)...)
 }

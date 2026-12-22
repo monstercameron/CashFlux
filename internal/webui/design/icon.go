@@ -25,6 +25,15 @@ const (
 
 	// IconChevron points at what is folded. It is turned when that opens.
 	IconChevron Icon = "m9 5 7 7-7 7"
+	// IconBack leads to the list this came from.
+	IconBack Icon = "m15 5-7 7 7 7"
+	// IconUp and IconDown move something by one place.
+	IconUp   Icon = "M12 19V5M6 11l6-6 6 6"
+	IconDown Icon = "M12 5v14M6 13l6 6 6-6"
+	// IconWarning marks what needs a decision.
+	IconWarning Icon = "M12 4 2.5 20h19zM12 10v4.5M12 17.2v.1"
+	// IconClose ends something that is under way.
+	IconClose Icon = "m6 6 12 12M18 6 6 18"
 	// IconDots opens the menu of one record.
 	IconDots Icon = "M6 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0M20 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"
 )

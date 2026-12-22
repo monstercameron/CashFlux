@@ -46,13 +46,17 @@ func link(ctx context.Context, href rx.Getter[string], items ...h.Item) h.Node {
 		h.BindAttr("href", func(t *rx.Track) string { return addressOf(rc.Location(t), href(t)) }),
 		h.OnClick(func(e h.Event) {
 			to := href(rx.Untracked())
-			plain := e.Button() == 0 && !e.CtrlKey() && !e.MetaKey() && !e.ShiftKey() && !e.AltKey()
-			if e.DefaultPrevented() || !plain || !(staysHere(to) || strings.HasPrefix(to, "/")) {
+			if e.DefaultPrevented() || !plainPress(e) || !(staysHere(to) || strings.HasPrefix(to, "/")) {
 				return
 			}
 			e.PreventDefault()
 			goTo(rc, to)
 		}))...)
+}
+
+// plainPress reports that a link was pressed to follow it here, and not in a new tab.
+func plainPress(e h.Event) bool {
+	return e.Button() == 0 && !e.CtrlKey() && !e.MetaKey() && !e.ShiftKey() && !e.AltKey()
 }
 
 // opens turns an action whose href stays on the page into one that works: kit.Button would load

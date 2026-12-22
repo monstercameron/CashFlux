@@ -20,12 +20,12 @@ import (
 )
 
 func formParts() []part {
-	return []part{
+	return append([]part{
 		{"scope", "The month and the member a page is about", scopePart},
 		{"filters", "Search, filters and saved views", filtersPart},
 		{"form", "A form with every kind of field", func(ctx context.Context, rc *router.Context) h.Node { return formPart(ctx, rc, plan{Currency: "USD"}) }},
 		{"form-filled", "A form that is filled in", func(ctx context.Context, rc *router.Context) h.Node { return formPart(ctx, rc, holiday()) }},
-	}
+	}, answerParts()...)
 }
 
 func scopePart(ctx context.Context, rc *router.Context) h.Node {

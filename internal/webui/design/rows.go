@@ -27,6 +27,11 @@ type Row struct {
 	Href  string
 	// Tick is a checkbox at the left, for things that get done.
 	Tick *Tick
+	// Rows are records below this one, such as its subcategories. Folded hides them, when
+	// RowsOpts.OnFold lets people fold; FoldLabel says what the arrow before the title does.
+	Rows      []Row
+	Folded    bool
+	FoldLabel string
 	// Detail is one quiet sentence. Facts are short facts side by side, used instead of a sentence
 	// joined with commas. Note is a last line of its own.
 	Detail   string
@@ -43,7 +48,10 @@ type Row struct {
 	// Menu, behind one button, or in the record's drawer.
 	Actions []widgets.Action
 	Menu    []widgets.MenuEntry
+	Switch  *Switch
 	OnMenu  func(id string)
+	// compact keeps the buttons beside the title on a phone too. Those with an icon show only that.
+	compact bool
 }
 
 // Fact is a short fact about a record, such as "Every month".
@@ -70,9 +78,14 @@ type RowsOpts struct {
 	Total rx.Getter[*kernel.Total]
 	Rows  rx.Getter[[]Row]
 	// Groups are used instead of Rows when the list has parts. OnFold lets people fold them; the
-	// page keeps which ones are. Nil: groups do not fold.
+	// page keeps which ones are. It gets the id of a row when that has rows of its own. Nil:
+	// nothing folds.
 	Groups rx.Getter[[]Group]
-	OnFold func(groupID string, folded bool)
+	OnFold func(id string, folded bool)
+	// Selection lets people choose several rows. Nil: rows cannot be selected.
+	Selection *Selection
+	// Keys are letters that do something to the record whose title has the focus.
+	Keys map[string]func(id string)
 	// Plain leaves out the panel around the list, for one inside a tile or a drawer.
 	Plain bool
 }
@@ -104,9 +117,13 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	if o.Groups != nil {
 		grid = append(grid, groupItems(o))
 	} else {
-		grid = append(grid, h.Ul(rowsStyle.Sheet(), o.Label.Attr(ctx, "aria-label"), rowItems(o.Rows)))
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), o.Label.Attr(ctx, "aria-label"), rowItems(o, o.Rows)))
 	}
-	return h.Div(listStyle.Sheet(), plain, keepFocus(ctx, places(o)), h.Div(grid...))
+	root := []h.Item{listStyle.Sheet(), plain, keepFocus(ctx, places(o), o.Selection, o.Keys), h.Div(grid...)}
+	if o.Selection != nil {
+		root = append(root, o.Selection.watchShift())
+	}
+	return h.Div(root...)
 }
 
 // places are the rows and headings a list shows, from top to bottom.
@@ -114,7 +131,7 @@ func places(o RowsOpts) rx.Getter[[]place] {
 	return func(t *rx.Track) []place {
 		var out []place
 		add := func(group string, rows []Row) {
-			for _, row := range rows {
+			for _, row := range flatten(o, rows, false) {
 				out = append(out, place{group: group, row: row.ID})
 			}
 		}
@@ -143,21 +160,25 @@ func listHead(ctx context.Context, o RowsOpts, id string, plain h.Item) h.Node {
 	if o.Total == nil {
 		return title
 	}
-	return h.Fragment(title, h.Key(func(t *rx.Track) string { return totalKey(o.Total(t)) }, func(ctx context.Context, _ string) h.Node {
-		return headTotal(ctx, o.Total(rx.Untracked()))
-	}))
+	return h.Fragment(title, headTotal(o.Total, rx.Const("")))
 }
 
-// headTotal is an amount in a heading, with a line that says which currencies it leaves out.
-func headTotal(ctx context.Context, total *kernel.Total) h.Node {
-	if total == nil {
-		return h.Fragment()
-	}
-	amount := h.Div(rowEndStyle.Sheet(), Amount(ctx, AmountOpts{Value: total.Amount}))
-	if len(total.Missing) == 0 {
-		return amount
-	}
-	return h.Fragment(amount, h.Span(factStyle.Sheet(), headNoteStyle.Sheet(), h.T(missingText(ctx, total))))
+// headTotal is the amount of a heading, and under the heading its note and which currencies the
+// amount leaves out.
+func headTotal(total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
+	return h.Key(func(t *rx.Track) string { return totalKey(total(t)) }, func(ctx context.Context, _ string) h.Node {
+		lines := []h.Item{headLines.Sheet(), h.Data("lines", ""), h.If(func(t *rx.Track) bool { return note(t) != "" }, func(context.Context) h.Node {
+			return h.Span(factStyle.Sheet(), h.Text(note))
+		})}
+		now := total(rx.Untracked())
+		if now == nil {
+			return h.Div(lines...)
+		}
+		if len(now.Missing) > 0 {
+			lines = append(lines, h.Span(factStyle.Sheet(), h.T(missingText(ctx, now))))
+		}
+		return h.Fragment(h.Div(rowEndStyle.Sheet(), Amount(ctx, AmountOpts{Value: now.Amount})), h.Div(lines...))
+	})
 }
 
 // totalKey tells totals apart that look different.
@@ -165,18 +186,20 @@ func totalKey(total *kernel.Total) string {
 	if total == nil {
 		return ""
 	}
-	return fullAmount(total.Amount) + " " + strings.Join(total.Missing, " ")
+	return FullAmount(total.Amount) + " " + strings.Join(total.Missing, " ")
 }
 
-func rowItems(rows rx.Getter[[]Row]) h.Node {
+func rowItems(o RowsOpts, rows rx.Getter[[]Row]) h.Node {
+	tree := func(t *rx.Track) bool { return branches(o, rows(t)) }
 	return h.ForSlice(rows, func(r Row) string { return r.ID }, sameRow,
 		func(_ context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
-			return h.Li(rowStyle.Sheet(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first),
+			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
+			return h.Li(rowStyle.Sheet(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID),
 				// Parts that come or go redraw the row; new texts do not.
-				h.Key(func(t *rx.Track) string { return shapeOf(item.Get(t)) }, func(ctx context.Context, _ string) h.Node {
-					return drawRow(ctx, item)
-				}))
+				h.Key(menu.get, func(ctx context.Context, _ string) h.Node {
+					return drawRow(ctx, o, item, tree, menu.open.Set)
+				}), rowsBelow(o, item))
 		})
 }
 

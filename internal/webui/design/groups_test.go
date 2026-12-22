@@ -53,7 +53,7 @@ func (l *groupedList) change(id string, edit func(*design.Group)) {
 // focused is the text or the name of the element with the focus.
 func focused(s *webuitest.Screen) string {
 	id := s.FocusedID()
-	if id == "" {
+	if id == "" || len(s.QueryAll("#"+id)) == 0 {
 		return ""
 	}
 	el := s.QueryAll("#" + id)[0]
@@ -89,6 +89,25 @@ func TestGroupHeading(t *testing.T) {
 	l.change("cash", func(g *design.Group) { g.Count, g.Total, g.Action, g.Note = 0, nil, nil, "" })
 	if text := l.Text(); !strings.HasPrefix(text, "CashChecking") {
 		t.Errorf("parts that are gone are still there: %q", text)
+	}
+}
+
+// The line for the time a sum covers and the one for a missing rate stand under each other.
+func TestGroupHeadingWithTwoLines(t *testing.T) {
+	l := drawGroups(t, design.Group{ID: "out", Title: "Spending", Note: "Last 12 months", Total: &kernel.Total{Amount: money.New(500, "USD"), Missing: []string{"CHF"}}})
+	lines := func() []string {
+		var out []string
+		for _, el := range l.QueryAll(`[data-group="out"] [data-lines] span`) {
+			out = append(out, el.Text())
+		}
+		return out
+	}
+	if got := lines(); len(got) != 2 || got[0] != "Last 12 months" || !strings.HasPrefix(got[1], "Without CHF") {
+		t.Errorf("the lines are %q", got)
+	}
+	l.change("out", func(g *design.Group) { g.Note, g.Total = "This month", nil })
+	if got := lines(); len(got) != 1 || got[0] != "This month" {
+		t.Errorf("without a sum the lines are %q", got)
 	}
 }
 

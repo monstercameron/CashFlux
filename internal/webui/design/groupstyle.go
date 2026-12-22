@@ -25,7 +25,7 @@ var (
 	}}
 	// The type of the answer and the page title, so that a heading is not taken for a record.
 	groupTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft); outline: none"),
+		return css.Style(css.Decls("grid-column: var(--title-column, 1) / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft); outline: none"),
 			css.FocusVisible(css.Decls("outline: var(--fw-line-focus)")))
 	}}
 	groupCountStyle = ds.Lazy{Build: func() css.Sheet {

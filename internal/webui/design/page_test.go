@@ -95,3 +95,28 @@ func TestMainActionFollowsItsAddress(t *testing.T) {
 		t.Errorf("went to %+v", got)
 	}
 }
+
+// A menu that is open stays as it is while the data changes, and is drawn anew once it is closed.
+func TestAnOpenMenuStaysAsItIs(t *testing.T) {
+	var did []string
+	entry := func(id string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Lit("Do " + id), OnSelect: func() { did = append(did, id) }}
+	}
+	entries := rx.NewEqual([]widgets.MenuEntry{entry("all"), entry("old")}, func(_, _ []widgets.MenuEntry) bool { return false })
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), MoreFn: entries.Get, OnMore: func(id string) { did = append(did, id+"!") }})
+	})
+	menu := func() { s.User.Click(s.QueryAll("[data-menu]")[0]) }
+	menu()
+	entries.Set([]widgets.MenuEntry{entry("new"), entry("all")})
+	s.Flush()
+	if items := s.QueryAll(`[role="menuitem"]`); len(items) != 2 || items[0].Text() != "Do all" || items[1].Text() != "Do old" {
+		t.Fatalf("the open menu has changed to %d entries", len(items))
+	}
+	s.Press("menuitem", "Do all")
+	menu()
+	s.Press("menuitem", "Do new")
+	if got := strings.Join(did, " "); got != "all all! new new!" {
+		t.Errorf("did %q", got)
+	}
+}

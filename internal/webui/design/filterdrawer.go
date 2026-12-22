@@ -30,6 +30,12 @@ func (f *filters) drawer(ctx context.Context, _ string, close func()) h.Node {
 }
 
 func (f *filters) choice(ctx context.Context, filter Filter) h.Node {
+	switch {
+	case filter.Range != nil:
+		return f.amounts(ctx, filter)
+	case filter.Several:
+		return f.several(ctx, filter)
+	}
 	usual := func(t *rx.Track) string {
 		if options := filter.Options(t); len(options) > 0 {
 			return options[0].Value

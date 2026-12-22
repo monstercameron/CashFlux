@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+)
+
+// TileSize is how much of a wide board a tile takes. On a phone every tile takes all of it.
+type TileSize string
+
+// The sizes: a quarter of a wide board, half of it, or all of it.
+const (
+	TileSmall TileSize = "small"
+	TileHalf  TileSize = "half"
+	TileFull  TileSize = "full"
+)
+
+// Placed is a tile in its place on the board.
+type Placed struct {
+	ID   string
+	Size TileSize
+}
+
+// Tile is one view on a board: a title, one sentence that says what it means, and the evidence.
+type Tile struct {
+	Title kit.Text
+	// Link leads to the page behind the tile, or is one command.
+	Link *widgets.Action
+	// Says returns nil when the evidence speaks for itself.
+	Says rx.Getter[*Sentence]
+	Body func(context.Context) h.Node
+	// Empty is shown instead of Says and Body while it is not nil. It is always compact.
+	Empty rx.Getter[*widgets.EmptyOpts]
+	// Failed says why the tile could not be worked out. The tiles around it do not care.
+	Failed rx.Getter[error]
+	Retry  func()
+}
+
+// BoardOpts parameterises Board.
+type BoardOpts struct {
+	Label kit.Text
+	Tiles rx.Getter[[]Placed]
+	// Tile describes a tile. It is asked once for each id, so a tile keeps its state when it
+	// moves or changes its size.
+	Tile func(ctx context.Context, id string) Tile
+	// OnAdd starts adding tiles to an empty board. Nil offers nothing.
+	OnAdd func()
+}
+
+// Board shows tiles in their order, which is also the order on a phone, in the markup and for the
+// Tab key. The last tile of a line fills it, and a tile stands right under the one above it, however
+// tall its neighbours are, so that a board has no holes.
+func Board(ctx context.Context, o BoardOpts) h.Node {
+	return h.IfElse(func(t *rx.Track) bool { return len(o.Tiles(t)) == 0 },
+		func(ctx context.Context) h.Node { return emptyBoard(ctx, o.OnAdd) },
+		func(ctx context.Context) h.Node {
+			return h.Div(boardStyle.Sheet(), h.Ul(boardGrid.Sheet(), o.Label.Attr(ctx, "aria-label"), keepTileFocus(ctx, o.Tiles),
+				h.ForSlice(o.Tiles, func(p Placed) string { return p.ID }, func(a, b Placed) bool { return a == b },
+					func(ctx context.Context, item rx.Read[Placed], index rx.Read[int]) h.Node {
+						columns := func(of int) rx.Getter[string] {
+							return func(t *rx.Track) string { return at(columnsOf(o.Tiles(t), of), index.Get(t)) }
+						}
+						height, measured := tileHeight()
+						return h.Li(boardItem.Sheet(), h.Data("tile", item.Peek().ID),
+							css.BindProp("--of-2", columns(2)), css.BindProp("--of-4", columns(4)), css.BindProp("--height", height),
+							h.Div(tileSpace.Sheet(), measured, safely(func(ctx context.Context) h.Node {
+								return tile(ctx, o.Tile(ctx, item.Peek().ID), func(t *rx.Track) TileSize { return item.Get(t).Size })
+							})))
+					})))
+		})
+}
+
+func emptyBoard(ctx context.Context, add func()) h.Node {
+	o := widgets.EmptyOpts{Title: kit.Msg("web.board.empty"), HeadingLevel: 2}
+	if add != nil {
+		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.board.fill"), OnClick: add}}
+	}
+	return widgets.EmptyState(ctx, o)
+}
+
+// tileHeight measures a tile in rows of a pixel. The board then knows where the next one can start.
+// Until the browser has measured it, and without a browser, it is one row that grows.
+func tileHeight() (rx.Getter[string], h.Item) {
+	rows := rx.New("1")
+	return rows.Get, h.OnMount(func(ctx context.Context, el *h.ElRef) {
+		size := observers.ElementSize(ctx, el)
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			height := size(t).Height
+			whole := int(height)
+			if float64(whole) < height {
+				whole++ // or the next tile would cover the last bit
+			}
+			if whole > 0 {
+				rows.Set(strconv.Itoa(whole))
+			}
+		})
+	})
+}
+
+// columnsOf says which of the columns each tile takes, in the words of CSS: "3 / span 2".
+func columnsOf(tiles []Placed, columns int) []string {
+	out, start := make([]string, len(tiles)), 1
+	for i, span := range spans(tiles, columns) {
+		out[i] = fmt.Sprintf("%d / span %d", start, span)
+		if start += span; start > columns {
+			start = 1
+		}
+	}
+	return out
+}
+
+// spans says how many of the columns each tile takes.
+func spans(tiles []Placed, columns int) []int {
+	out, free := make([]int, len(tiles)), columns
+	for i, tile := range tiles {
+		out[i] = map[TileSize]int{TileSmall: max(columns/4, 1), TileHalf: columns / 2}[tile.Size]
+		if out[i] == 0 {
+			out[i] = columns
+		}
+		if out[i] > free {
+			out[i-1] += free
+			free = columns
+		}
+		if free -= out[i]; free == 0 {
+			free = columns
+		}
+	}
+	if free < columns {
+		out[len(out)-1] += free
+	}
+	return out
+}
+
+// safely draws a tile so that a fault in it stays in it.
+func safely(draw func(context.Context) h.Node) h.Node {
+	return h.ErrorBoundary(func(_ error, reset func()) h.Node {
+		return withContext(func(ctx context.Context) h.Node { return tileFrame(ctx, "", tileFailed(ctx, nil, reset)) })
+	}, draw)
+}
+
+// withContext draws where a callback has no context of its own.
+func withContext(draw func(context.Context) h.Node) h.Node { return h.If(rx.Const(true), draw) }
+
+type tileState int
+
+const (
+	tileReady tileState = iota
+	tileEmpty
+	tileBroken
+)
+
+func tile(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
+	id := a11y.UseID(ctx, "tile")
+	state := func(t *rx.Track) tileState {
+		switch {
+		case o.Failed != nil && o.Failed(t) != nil:
+			return tileBroken
+		case o.Empty != nil && o.Empty(t) != nil:
+			return tileEmpty
+		}
+		return tileReady
+	}
+	parts := []h.Item{h.BindAttr("data-size", func(t *rx.Track) string { return string(size(t)) }),
+		h.H2(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}
+	if o.Link != nil {
+		parts = append(parts, h.Div(tileLink.Sheet(), textLink(ctx, func(*rx.Track) widgets.Action { return *o.Link })))
+	}
+	return tileFrame(ctx, id, append(parts, h.Key(state, func(ctx context.Context, now tileState) h.Node {
+		switch now {
+		case tileBroken:
+			return tileFailed(ctx, o.Failed(rx.Untracked()), o.Retry)
+		case tileEmpty:
+			return h.Key(func(t *rx.Track) string { return emptyShape(ctx, o.Empty(t)) }, func(ctx context.Context, _ string) h.Node {
+				return emptyTile(ctx, newest(o.Empty(rx.Untracked())))
+			})
+		}
+		return tileContent(ctx, o)
+	}))...)
+}
+
+// tileFrame is the panel of a tile. Its heading is drawn here, because the sentence of a small tile
+// stands beside it.
+func tileFrame(ctx context.Context, titleID string, parts ...h.Item) h.Node {
+	var attrs []h.Item
+	if titleID != "" {
+		attrs = append(attrs, h.Aria("labelledby", titleID))
+	}
+	return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{Attrs: attrs}, Body: func(context.Context) h.Node {
+		return h.Div(append(parts, tileStyle.Sheet())...)
+	}})
+}
+
+func tileContent(ctx context.Context, o Tile) h.Node {
+	var parts []h.Item
+	if o.Says != nil {
+		parts = append(parts, h.Key(func(t *rx.Track) string { return fmt.Sprint(newest(o.Says(t))) }, func(ctx context.Context, _ string) h.Node {
+			if says := o.Says(rx.Untracked()); says != nil {
+				return h.P(tileSays.Sheet(), says.Nodes(ctx))
+			}
+			return h.Fragment()
+		}))
+	}
+	if o.Body != nil {
+		parts = append(parts, h.Div(tileBody.Sheet(), o.Body(ctx)))
+	}
+	return h.Fragment(parts...)
+}
+
+// emptyShape changes when an empty view has to be drawn again.
+func emptyShape(ctx context.Context, o *widgets.EmptyOpts) string {
+	if o == nil {
+		return ""
+	}
+	shape := o.Title.Resolve(ctx) + o.Text.Resolve(ctx)
+	for _, a := range o.Actions {
+		shape += actionShape(a)
+	}
+	return shape
+}
+
+// emptyTile is drawn here, because widgets.EmptyState centres its text and gives it a title larger
+// than the one of the tile.
+func emptyTile(ctx context.Context, o widgets.EmptyOpts) h.Node {
+	parts := []h.Item{tileBody.Sheet(), h.P(tileText.Sheet(), o.Title.Node(ctx))}
+	if !o.Text.Zero() {
+		parts = append(parts, h.P(tileText.Sheet(), factStyle.Sheet(), o.Text.Node(ctx)))
+	}
+	if len(o.Actions) > 0 {
+		buttons := []h.Item{tileButtons.Sheet()}
+		for _, a := range o.Actions {
+			a.Variant = kit.Outline
+			buttons = append(buttons, actionButton(ctx, a, rx.Const(a)))
+		}
+		parts = append(parts, h.Div(buttons...))
+	}
+	return h.Div(parts...)
+}
+
+func tileFailed(ctx context.Context, err error, retry func()) h.Node {
+	parts := []h.Item{tileBody.Sheet(), h.Role("status"), h.P(tileText.Sheet(), kit.Msg("web.board.failed").Node(ctx))}
+	if err != nil {
+		parts = append(parts, h.P(tileText.Sheet(), factStyle.Sheet(), h.T(Use(ctx).Problem(err))))
+	}
+	if retry != nil {
+		parts = append(parts, h.Div(tileButtons.Sheet(), kit.Button(ctx, kit.ButtonOpts{
+			Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.load.retry"), Variant: kit.Outline, OnClick: retry})))
+	}
+	return h.Div(parts...)
+}
+
+// keepTileFocus keeps the focus inside a tile while the board puts the tiles in another order.
+func keepTileFocus(ctx context.Context, tiles rx.Getter[[]Placed]) h.Item {
+	const controls = "a, button, input, select, textarea, [tabindex]"
+	var held guarded[*h.ElRef]
+	var shown guarded[[]Placed]
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := tiles(t)
+		sameOrder := slices.EqualFunc(shown.swap(now), now, func(a, b Placed) bool { return a.ID == b.ID })
+		if el := held.get(); el != nil && !sameOrder {
+			rx.AfterCommit(ctx, func() {
+				if el.IsConnected() {
+					el.Focus()
+				}
+			})
+		}
+	})
+	return h.Group(
+		h.Delegate("focusin", controls, func(e h.Event) { held.set(e.MatchedEl()) }),
+		h.Delegate("focusout", controls, func(h.Event) { held.set(nil) }))
+}

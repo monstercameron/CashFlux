@@ -10,6 +10,6 @@
 // without an issue, and do not add one that Widgets already covers:
 // docs/port/COMPONENT_MAP.md lists what replaces what.
 //
-// The package has no syscall/js of its own apart from the element handle in
-// handle_wasm.go, so it renders on the server and is tested with native Go.
+// The package has no syscall/js of its own apart from the files ending in _wasm.go, so it renders on
+// the server and is tested with native Go.
 package stopgap

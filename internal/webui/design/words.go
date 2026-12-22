@@ -163,12 +163,12 @@ func ValueText(ctx context.Context, value any) string {
 	case int64:
 		return Decimal(v, 0)
 	case money.Money:
-		return fullAmount(v)
+		return FullAmount(v)
 	case kernel.Total:
 		if len(v.Missing) == 0 {
-			return fullAmount(v.Amount)
+			return FullAmount(v.Amount)
 		}
-		return fullAmount(v.Amount) + " " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", strings.Join(v.Missing, ", ")))
+		return FullAmount(v.Amount) + " " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", strings.Join(v.Missing, ", ")))
 	case money.Rate:
 		return RateText(v)
 	case time.Time:

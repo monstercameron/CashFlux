@@ -52,7 +52,7 @@ func TestFiltersAreTakenOffByTheirChips(t *testing.T) {
 	s := openFilters(t, "?month=2026-02&priority=high&by=mine", nil)
 	s.Find("button", "Filters, 2 filters on")
 	s.Press("button", "Remove Priority: Important")
-	s.WaitFor("the filter to go", func() bool { return address(s) == "month=2026-02&by=mine" })
+	s.WaitFor("the filter to go", func() bool { return address(s) == "by=mine&month=2026-02" })
 	s.WaitFor("the caret", func() bool { return s.FocusedID() == "filters-open" })
 
 	s = openFilters(t, "?month=2026-02&priority=high&by=mine&q=gym", nil)

@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/head"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -37,6 +38,8 @@ type PageOpts struct {
 	// answer.
 	Step rx.Getter[string]
 	Body func(context.Context) h.Node
+	// Topics makes the page an index beside one of its topics. It takes the place of Body.
+	Topics *TopicsOpts
 }
 
 var (
@@ -48,7 +51,7 @@ var (
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md)"))
 	}}
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; margin-inline-end: auto; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), ds.FocusRing)
+		return css.Style(css.Decls("flex: 1 1 0; min-width: min-content; margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), ds.FocusRing)
 	}}
 	noteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; color: var(--fw-muted)"))
@@ -59,7 +62,21 @@ var (
 // attention, then the body.
 func Page(ctx context.Context, o PageOpts) h.Node {
 	title := o.Title.Getter(ctx)
-	items := []h.Item{pageStyle.Sheet(), head.BindTitle(title), h.Data("page", ""), pageHead(ctx, o, title)}
+	items := []h.Item{pageStyle.Sheet(), h.Data("page", "")}
+	if o.Topics != nil {
+		topics := newTopics(ctx, *o.Topics, title)
+		title, o.Body = topics.title(ctx), topics.draw
+		items = append(items, topics.back(ctx))
+		if get := o.Opening; get != nil {
+			o.Opening = func(t *rx.Track) *Opening {
+				if topics.alone(t) {
+					return nil
+				}
+				return get(t)
+			}
+		}
+	}
+	items = append(items, head.BindTitle(title), pageHead(ctx, o, title))
 	if o.Step != nil {
 		items = append(items, leadToStep(ctx, o.Step))
 	}
@@ -79,8 +96,11 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1), h.Text(title))}
+	// On a phone the title shares its line with the buttons, and the scope comes below them.
+	below := rx.Getter[bool](rx.Const(false))
 	if o.Scope != nil {
-		items = append(items, o.Scope(ctx))
+		below = observers.MatchMedia(ctx, ds.BelowMD)
+		items = append(items, h.If(func(t *rx.Track) bool { return !below(t) }, o.Scope))
 	}
 	if o.MoreFn != nil {
 		items = append(items, moreMenu(o.MoreFn, o.OnMore))
@@ -95,6 +115,9 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 			items = append(items, button(ctx))
 		}
 	}
+	if o.Scope != nil {
+		items = append(items, h.If(below, o.Scope))
+	}
 	return h.Header(items...)
 }
 
@@ -102,18 +125,20 @@ func mainButton(ctx context.Context, action widgets.Action) h.Node {
 	action = opens(ctx, action)
 	return kit.Button(ctx, kit.ButtonOpts{
 		Label: action.Label, Icon: action.Icon, Leading: action.Leading, Variant: action.Variant, Href: action.Href, Busy: action.Busy, OnClick: action.OnClick,
-		Common: kit.Common{ID: action.ID, Disabled: action.Disabled, Attrs: action.Attrs},
+		Common: kit.Common{ID: action.ID, Disabled: action.Disabled, Attrs: append([]h.Item{onScreen()}, action.Attrs...)},
 	})
 }
 
 // moreMenu is there while it has entries.
 func moreMenu(entries rx.Getter[[]widgets.MenuEntry], choose func(id string)) h.Node {
-	return h.Key(func(t *rx.Track) string { return entriesShape(entries(t)) }, func(ctx context.Context, shape string) h.Node {
+	menu := holdShape(func(t *rx.Track) string { return entriesShape(entries(t)) })
+	return h.Key(menu.get, func(ctx context.Context, shape string) h.Node {
 		if shape == "" {
 			return h.Fragment()
 		}
 		return widgets.Menu(ctx, widgets.MenuOpts{
-			Label: kit.Msg("web.more"), Items: liveEntries(ctx, entries), OnSelect: choose, Variant: kit.Ghost,
+			Common: kit.Common{Attrs: []h.Item{onScreen()}}, Label: kit.Msg("web.more"), Items: liveEntries(ctx, entries), OnSelect: choose, Variant: kit.Ghost,
+			OnOpenChange: menu.open.Set,
 		})
 	})
 }

@@ -46,7 +46,7 @@ func groupItems(o RowsOpts) h.Node {
 				groupHead(ctx, o, group, id),
 				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), h.If(open, func(ctx context.Context) h.Node {
 					return h.Fragment(
-						h.Ul(rowsStyle.Sheet(), h.Aria("labelledby", id), rowItems(func(t *rx.Track) []Row { return group.Get(t).Rows })),
+						h.Ul(rowsStyle.Sheet(), h.Aria("labelledby", id), rowItems(o, func(t *rx.Track) []Row { return group.Get(t).Rows })),
 						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, groupMoreStyle.Sheet()))
 				})))
 		})
@@ -72,13 +72,12 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 	alone := func(t *rx.Track) string {
 		return strconv.FormatBool(folded(o, group.Get(t)) || len(group.Get(t).Rows) == 0)
 	}
-	return h.Div(groupHeadStyle.Sheet(), h.BindAttr("data-alone", alone), groupLevel(o)(heading...),
-		h.Key(func(t *rx.Track) string { return totalKey(group.Get(t).Total) }, func(ctx context.Context, _ string) h.Node {
-			return headTotal(ctx, group.Peek().Total)
-		}),
-		h.If(func(t *rx.Track) bool { return group.Get(t).Note != "" }, func(context.Context) h.Node {
-			return h.Span(factStyle.Sheet(), headNoteStyle.Sheet(), h.Text(func(t *rx.Track) string { return group.Get(t).Note }))
-		}),
+	box := h.Fragment()
+	if o.Selection != nil {
+		box = o.Selection.groupBox(ctx, o, group)
+	}
+	return h.Div(groupHeadStyle.Sheet(), h.BindAttr("data-alone", alone), box, groupLevel(o)(heading...),
+		headTotal(func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }),
 		// Beside the title there is room for a sum or for a button, not for both.
 		optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).Action }, h.Group(groupActionStyle.Sheet(),
 			h.BindAttr("data-beside", func(t *rx.Track) string { return strconv.FormatBool(group.Get(t).Total == nil) }))))
@@ -104,14 +103,7 @@ func foldButton(o RowsOpts, group rx.Read[Group], id string, items []h.Item) h.N
 	return h.Button(append(items, foldButtonLook.Sheet(), h.ID(id+"-fold"), h.Type("button"), h.Aria("controls", id+"-rows"),
 		h.BindAttr("aria-expanded", func(t *rx.Track) string { return strconv.FormatBool(!group.Get(t).Folded) }),
 		h.OnClick(func(h.Event) { fold(!group.Peek().Folded) }),
-		h.OnKeyDown(func(e h.Event) {
-			switch e.Key() {
-			case "ArrowLeft":
-				fold(true)
-			case "ArrowRight":
-				fold(false)
-			}
-		}))...)
+		arrowKeys(func() bool { return group.Peek().Folded }, fold))...)
 }
 
 // optionalAction is a button that is there only while the data has one. It is drawn again when it

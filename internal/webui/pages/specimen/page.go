@@ -10,6 +10,7 @@ package specimen
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -33,6 +34,7 @@ func parts() []part {
 	return slices.Concat(
 		pageParts(),
 		frameParts(),
+		toolParts(),
 		formParts(),
 		rowParts(),
 	)
@@ -40,13 +42,23 @@ func parts() []part {
 
 // Page shows the part the address names, or links to all of them.
 func Page(ctx context.Context, rc *router.Context) h.Node {
-	return h.Key(func(t *rx.Track) string { return rc.Query(t, "view") }, func(ctx context.Context, id string) h.Node {
-		all := parts()
-		if i := slices.IndexFunc(all, func(p part) bool { return p.id == id }); i >= 0 {
-			return all[i].show(ctx, rc)
+	return h.Key(func(t *rx.Track) int { return find(parts(), rc.Query(t, "view")) }, func(ctx context.Context, i int) h.Node {
+		if i >= 0 {
+			return parts()[i].show(ctx, rc)
 		}
-		return index(ctx, all)
+		return index(ctx, parts())
 	})
+}
+
+// find returns where the part for a word of the address is, or -1. A part with topics uses the same
+// word for them: ?view=topics-money.
+func find(all []part, view string) int {
+	is := func(id string) int { return slices.IndexFunc(all, func(p part) bool { return p.id == id }) }
+	if i := is(view); i >= 0 {
+		return i
+	}
+	before, _, _ := strings.Cut(view, "-")
+	return is(before)
 }
 
 func index(ctx context.Context, all []part) h.Node {

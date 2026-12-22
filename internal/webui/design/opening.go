@@ -52,7 +52,19 @@ var (
 			css.Media("(hover: hover)", css.Hover(css.Decls("color: var(--fw-blue); text-decoration-color: currentColor"))), ds.FocusRing, ds.Touch())
 	}}
 	attentionStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; gap: var(--fw-space-xs); margin: 0; padding: 0; list-style: none"))
+		return css.Style(css.Decls("overflow: hidden; margin: 0; padding: 0; list-style: none; background: var(--fw-surface); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md)"))
+	}}
+	// The button goes below the text only where the two do not fit on a line. The list cuts off the
+	// line above the first one.
+	attentionLineStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--fw-space-2xs) var(--fw-space-sm); margin-block-start: calc(-1 * var(--fw-border-width)); padding: var(--fw-space-xs) var(--fw-space-md); border-block-start: var(--fw-line-subtle); border-inline-start: var(--fw-border-width-accent) solid var(--fw-amber)"),
+			css.AttrSel(`[data-tone="bad"]`, css.Decls("border-inline-start-color: var(--fw-signal)")))
+	}}
+	attentionMarkStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(append(toneRules(), css.Decls("display: inline-flex; flex: none"))...)
+	}}
+	attentionTextStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere"))
 	}}
 )
 
@@ -66,7 +78,7 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 				return answer(ctx, func(t *rx.Track) []Sentence { return now(t).Answer })
 			}),
 			h.If(func(t *rx.Track) bool { return len(now(t).Links) > 0 }, func(context.Context) h.Node {
-				return h.Div(linksStyle.Sheet(), textLinks(func(t *rx.Track) []widgets.Action { return now(t).Links }))
+				return h.Div(linksStyle.Sheet(), onScreen(), textLinks(func(t *rx.Track) []widgets.Action { return now(t).Links }))
 			}),
 			h.If(func(t *rx.Track) bool { return len(now(t).Attention) > 0 }, func(ctx context.Context) h.Node {
 				return h.Ul(attentionStyle.Sheet(), kit.Msg("web.attention").Attr(ctx, "aria-label"), attentions(func(t *rx.Track) []Attention {
@@ -137,12 +149,9 @@ func attentions(entries rx.Getter[[]Attention]) h.Node {
 		})
 }
 
+// attention is one line: what is the matter, and at its end the button that settles it.
 func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 	first := item.Peek()
-	tone := widgets.ToneWarning
-	if first.Tone == Bad {
-		tone = widgets.ToneDanger
-	}
 	action := first.Action
 	action.Variant = kit.Secondary
 	action.Label = kit.Fn(func(t *rx.Track) string { return item.Get(t).Action.Label.Getter(ctx)(t) })
@@ -152,8 +161,8 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 			click()
 		}
 	}
-	return widgets.Alert(ctx, widgets.AlertOpts{
-		Common: kit.Common{ID: first.ID}, Tone: tone, Actions: []widgets.Action{action},
-		Text: kit.Fn(func(t *rx.Track) string { return item.Get(t).Text.String(ctx) }),
-	})
+	return h.Div(attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
+		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
+		h.Span(attentionTextStyle.Sheet(), h.Text(func(t *rx.Track) string { return item.Get(t).Text.String(ctx) })),
+		smallButton(ctx, action))
 }

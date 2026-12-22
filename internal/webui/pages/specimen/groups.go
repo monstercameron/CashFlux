@@ -40,7 +40,7 @@ func groupsView(ctx context.Context, _ *router.Context) h.Node {
 	groups := func(t *rx.Track) []design.Group {
 		out := []design.Group{
 			{ID: "cash", Title: "Cash and savings", Note: "$11,741.18 and €1,100.00", Total: usd(1292918), Rows: rows[:2]},
-			{ID: "property", Title: "Property and other things of value", Total: usd(1123448000, "CHF"), Rows: rows[2:4],
+			{ID: "property", Title: "Property and other things of value", Note: "Last 12 months", Total: usd(1123448000, "CHF"), Rows: rows[2:4],
 				Action: &widgets.Action{ID: "add", Label: kit.Lit("Add property"), Variant: kit.Ghost}},
 			{ID: "owe", Title: "Cards and loans", Count: 1, Total: usd(-184820), Rows: rows[4:5]},
 		}

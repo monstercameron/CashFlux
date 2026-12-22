@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func over(_ context.Context, r record) ([]design.Sentence, error) {
+	return []design.Sentence{design.Say("t.over", design.Figure("name", r.Name, design.Plain))}, nil
+}
+
+func TestWorksheetFollowsTheFields(t *testing.T) {
+	var mu sync.Mutex
+	var tried []string
+	last := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return tried[len(tried)-1]
+	}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Worksheet(ctx, design.WorksheetOpts[record]{
+			Title: kit.Lit("Try something"), Start: savings(), Fields: recordFields, Result: over,
+			Notes: func(_ context.Context, r record) []string { return []string{"In " + r.Currency} },
+			Link:  &widgets.Action{ID: "how", Label: kit.Lit("How this is worked out"), Href: "/help"},
+			Tried: func(r record) {
+				mu.Lock()
+				defer mu.Unlock()
+				tried = append(tried, r.Name)
+			},
+		})
+	})
+	s.WaitFor("the result", func() bool {
+		return strings.Contains(s.Text(), "Savings is over.") && strings.Contains(s.Text(), "In USD")
+	})
+	s.Fill("Name", "Holiday")
+	s.WaitFor("the next result", func() bool { return strings.Contains(s.Text(), "Holiday is over.") })
+	if got := last(); got != "Holiday" {
+		t.Errorf("the page heard of %q", got)
+	}
+	s.Find("link", "How this is worked out")
+	if len(s.QueryAll("form")) != 0 || strings.Contains(s.Text(), "Back to saved") {
+		t.Error("it offers to save")
+	}
+}
+
+func TestWorksheetCanBeKept(t *testing.T) {
+	store, now := &saver{}, rx.New(0)
+	versions := []record{savings(), {Name: "Holiday", Currency: "USD"}, {Name: "Trip", Currency: "USD"}}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Worksheet(ctx, design.WorksheetOpts[record]{
+			Fields: recordFields, Result: over, SaveLabel: kit.Lit("Use this"), Done: kit.Lit("Changed"),
+			Saved: func(t *rx.Track) record { return versions[now.Get(t)] },
+			Save:  func(ctx context.Context, r record) (kernel.Receipt, error) { return store.save(ctx, r) },
+		})
+	})
+	s.WaitFor("what is saved", func() bool { return s.Field("Name").Value() == "Savings" })
+	if strings.Contains(s.Text(), "Use this") {
+		t.Error("there is nothing to save yet")
+	}
+	s.Fill("Name", "Holiday")
+	s.Press("button", "Back to saved")
+	s.WaitFor("what was saved", func() bool { return s.Field("Name").Value() == "Savings" && !strings.Contains(s.Text(), "Use this") })
+
+	s.Fill("Name", "Holiday")
+	s.Press("button", "Use this")
+	s.WaitFor("saving", func() bool { return store.count() == 1 })
+	if got := store.last(t).Name; got != "Holiday" {
+		t.Errorf("saved %q", got)
+	}
+}
+
+// Somebody else changes what is saved: an untouched sheet follows, a draft stays.
+func TestWorksheetFollowsWhatIsSaved(t *testing.T) {
+	now := rx.New(0)
+	versions := []record{{Name: "Savings"}, {Name: "Rainy day"}, {Name: "Trip"}}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Worksheet(ctx, design.WorksheetOpts[record]{
+			Fields: recordFields, SaveLabel: kit.Lit("Use this"),
+			Saved: func(t *rx.Track) record { return versions[now.Get(t)] },
+			Save:  func(context.Context, record) (kernel.Receipt, error) { return kernel.Receipt{}, nil },
+		})
+	})
+	s.WaitFor("what is saved", func() bool { return s.Field("Name").Value() == "Savings" })
+	now.Set(1)
+	s.WaitFor("what the other person saved", func() bool { return s.Field("Name").Value() == "Rainy day" })
+	s.Fill("Name", "Mine")
+	now.Set(2)
+	s.Flush()
+	if got := s.Field("Name").Value(); got != "Mine" {
+		t.Errorf("the draft became %q", got)
+	}
+}

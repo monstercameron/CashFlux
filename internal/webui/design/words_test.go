@@ -33,10 +33,10 @@ func rate(t *testing.T, num, den int64) money.Rate {
 	return r
 }
 
-func expect(t *testing.T, got, want string) {
+func expect[T comparable](t *testing.T, got, want T) {
 	t.Helper()
 	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+		t.Errorf("got %#v, want %#v", got, want)
 	}
 }
 

@@ -28,6 +28,10 @@ var (
 	barEndStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs)"))
 	}}
+	// The strip that marks an example keeps the distance the parts of a page have.
+	exampleStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg)"))
+	}}
 )
 
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
@@ -88,7 +92,7 @@ func bottomBar(ctx context.Context, side *rx.Signal[bool]) h.Node {
 		Label: kit.Msg("web.nav"),
 		Items: []widgets.BottomBarItem{
 			{ID: "home", Label: kit.Msg("web.nav.dashboard"), Leading: design.IconHome.Draw, Href: "/"},
-			{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
+			{ID: "transactions", Label: kit.Msg("web.nav.transactions.short"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
 			{ID: "add", Label: kit.Msg("web.nav.add"), Leading: design.IconAdd.Draw, Href: "/transactions?open=new"},
 			{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
 			{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
@@ -116,7 +120,7 @@ func Soon(title kit.Text) router.PageFunc {
 // Example marks a page that shows made-up records.
 func Example(page router.PageFunc) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		return h.Fragment(
+		return h.Div(exampleStyle.Sheet(),
 			widgets.Banner(ctx, widgets.BannerOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.example.text")}),
 			page(ctx, rc),
 		)

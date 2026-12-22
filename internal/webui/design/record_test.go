@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func TestRecord(t *testing.T) {
+	left, bills, closed := rx.New("$38"), rx.New(false), rx.New(false)
+	copy := i18n.Catalog{Messages: map[string]string{"part.left": "{amount} left.", "part.late": "One bill is late."}}
+	s := webuitest.New(t).Open(t, "/part", "/part?month=2026-02", func(ctx context.Context, rc *router.Context) h.Node {
+		body := func(text string) func(context.Context) h.Node {
+			return func(context.Context) h.Node { return h.P(h.T(text)) }
+		}
+		return h.Div(h.P(h.ID("address"), h.Text(func(t *rx.Track) string { return rc.Location(t).RawQuery })), design.Record(ctx, design.RecordOpts{
+			Answer: func(t *rx.Track) []design.Sentence {
+				return []design.Sentence{design.Say("part.left", design.Figure("amount", left.Get(t), design.Plain))}
+			},
+			Attention: func(t *rx.Track) []design.Attention {
+				if !bills.Get(t) {
+					return nil
+				}
+				return []design.Attention{{ID: "late", Tone: design.Bad, Text: design.Say("part.late"), Action: widgets.Action{ID: "pay", Label: kit.Lit("Pay it"), Href: "?open=pay"}}}
+			},
+			Main:    &widgets.Action{ID: "edit", Label: kit.Lit("Edit"), Href: "?open=edit"},
+			Actions: []widgets.Action{{ID: "all", Label: kit.Lit("All transactions"), Href: "/transactions"}},
+			Sections: []design.Section{
+				{Title: kit.Lit("Note"), Body: body("Blue folder")},
+				{Title: kit.Lit("Still to pay"), When: bills.Get, Body: body("Rent")},
+			},
+			Close: func() { closed.Set(true) },
+		}))
+	}, copy)
+	s.WaitFor("the answer", func() bool { return strings.Contains(s.Text(), "$38 left.") })
+	if strings.Contains(s.Text(), "Still to pay") {
+		t.Error("a heading stands over nothing")
+	}
+
+	left.Set("$12")
+	bills.Set(true)
+	s.WaitFor("the new facts", func() bool {
+		text := s.Text()
+		return strings.Contains(text, "$12 left.") && strings.Contains(text, "Rent") && strings.Contains(text, "One bill is late.")
+	})
+	s.Press("button", "Pay it")
+	s.WaitFor("the address of the bill", func() bool { return address(s) == "month=2026-02&open=pay" })
+	s.Press("button", "Edit")
+	s.WaitFor("the address of the form", func() bool { return address(s) == "month=2026-02&open=edit" })
+	s.Press("button", "Close")
+	if !closed.Peek() {
+		t.Error("the record did not close")
+	}
+}

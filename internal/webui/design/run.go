@@ -68,16 +68,10 @@ func (c *Command) Run(o RunOpts) { c.start(o, false) }
 func (c *Command) Queue(o RunOpts) { c.start(o, true) }
 
 func (c *Command) start(o RunOpts, waits bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.running {
-		if waits {
-			c.waiting = append(c.waiting, o)
-		}
+	if !c.begin(o, waits) {
 		return
 	}
-	c.running = true
-	c.busy.Set(true)
+	c.busy.Set(true) // outside the lock, because what this draws anew may start a command
 	app.Go(c.runtime.app, func(ctx context.Context) {
 		for more := true; more; {
 			receipt, err := o.Do(ctx)
@@ -89,17 +83,30 @@ func (c *Command) start(o RunOpts, waits bool) {
 	})
 }
 
+// begin reports whether the caller is to run the command. Otherwise it is dropped, or it waits.
+func (c *Command) begin(o RunOpts, waits bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.running && waits {
+		c.waiting = append(c.waiting, o)
+	}
+	free := !c.running
+	c.running = true
+	return free
+}
+
 // next returns the command that waits, or ends the run. It comes before the report, so that what
 // follows a success may start a command of its own.
 func (c *Command) next() (RunOpts, bool) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if len(c.waiting) > 0 {
+		defer c.mu.Unlock()
 		next := c.waiting[0]
 		c.waiting = c.waiting[1:]
 		return next, true
 	}
 	c.running = false
+	c.mu.Unlock()
 	c.busy.Set(false)
 	return RunOpts{}, false
 }

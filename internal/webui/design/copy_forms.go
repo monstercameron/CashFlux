@@ -83,6 +83,7 @@ var copyForms = i18n.Catalog{
 		"web.time.to":             "To",
 		"web.time.range":          "{from} to {to}",
 		"web.time.order":          "This is before the first day",
+		"web.time.shows":          "This shows {days}.",
 		"web.time.show":           "Show",
 		"web.time.against":        "Compare with",
 		"web.time.against.auto":   "The usual time",
@@ -95,6 +96,9 @@ var copyForms = i18n.Catalog{
 		"web.filter.between": "{from} to {to}",
 		"web.filter.least":   "{amount} or more",
 		"web.filter.most":    "{amount} or less",
+
+		"web.formula.add":    "Add a figure",
+		"web.formula.search": "Search by name",
 
 		"web.form.undo": "Undo",
 		"web.form.redo": "Redo",

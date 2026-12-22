@@ -167,11 +167,8 @@ var buttonsStyle = ds.Lazy{Build: func() css.Sheet {
 func (o EditorOpts[T]) below(ctx context.Context, command *Command, done func(kernel.Receipt)) []h.Item {
 	buttons := []h.Item{buttonsStyle.Sheet()}
 	for _, action := range o.Actions {
-		action = opens(ctx, action)
-		buttons = append(buttons, kit.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{ID: action.ID, Disabled: eitherOf(command.IsBusy, action.Disabled), Attrs: action.Attrs},
-			Label:  action.Label, Icon: action.Icon, Href: action.Href, Variant: cmp.Or(action.Variant, kit.Outline), OnClick: action.OnClick,
-		}))
+		action.Disabled = eitherOf(command.IsBusy, action.Disabled)
+		buttons = append(buttons, recordButton(ctx, action, cmp.Or(action.Variant, kit.Outline)))
 	}
 	if o.Remove != nil {
 		buttons = append(buttons, kit.Button(ctx, kit.ButtonOpts{

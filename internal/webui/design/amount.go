@@ -5,6 +5,8 @@ package design
 import (
 	"context"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -21,15 +23,27 @@ import (
 // AmountText returns an amount in full, for sentences: "$1,204.50", or "$1,204" when there are no
 // cents.
 func AmountText(m money.Money) string {
-	text := fullAmount(m)
+	text := FullAmount(m)
 	if digits := currency.Decimals(m.Currency); digits > 0 {
 		text = strings.TrimSuffix(text, "."+strings.Repeat("0", digits))
 	}
 	return text
 }
 
-func fullAmount(m money.Money) string {
-	return withMinus(money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency)))
+// FullAmount returns an amount as people read it, always with its cents: "$630.00". Use it for amounts
+// in a list, a column or a chart, where they stand under each other. AmountText is for sentences.
+func FullAmount(m money.Money) string {
+	return withMinus(money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), symbolOf(m.Currency)))
+}
+
+// symbolOf returns what stands before an amount. Letters keep a space to the number, which never
+// breaks: "CHF 18.50", but "$18.50" and "CA$18.50".
+func symbolOf(code string) string {
+	symbol := currency.Symbol(code)
+	if last, _ := utf8.DecodeLastRuneInString(symbol); unicode.IsLetter(last) {
+		return symbol + "\u00a0"
+	}
+	return symbol
 }
 
 // withMinus writes money going out with a minus sign, where accountants use brackets.
@@ -54,7 +68,7 @@ func Whole(m money.Money) string {
 	case -rest >= unit+rest && rest < 0:
 		units--
 	}
-	return withMinus(money.FormatAccounting(units, 0, currency.Symbol(m.Currency)))
+	return withMinus(money.FormatAccounting(units, 0, symbolOf(m.Currency)))
 }
 
 // PlotValue returns an amount as a number for the length of a bar or the height of a line. It is
@@ -79,7 +93,7 @@ var amountStyle = ds.Lazy{Build: func() css.Sheet {
 
 // Amount shows an amount with all its decimals, so that a column of them lines up.
 func Amount(_ context.Context, o AmountOpts) h.Node {
-	text := fullAmount(o.Value)
+	text := FullAmount(o.Value)
 	if o.Signed && o.Value.Amount > 0 {
 		text = "+" + text
 	}

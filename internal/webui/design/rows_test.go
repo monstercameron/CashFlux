@@ -152,3 +152,24 @@ func TestRowsTotal(t *testing.T) {
 		t.Errorf("got %q", text)
 	}
 }
+
+func TestTheOpenMenuOfARowStaysAsItIs(t *testing.T) {
+	chosen := ""
+	row := func(ids ...string) design.Row {
+		r := design.Row{ID: "rent", Title: "Rent", OnMenu: func(id string) { chosen = id }}
+		for _, id := range ids {
+			r.Menu = append(r.Menu, widgets.MenuEntry{ID: id, Label: kit.Lit("Do " + id)})
+		}
+		return r
+	}
+	s, rows, _ := drawRows(t, "/t", row("edit"))
+	s.Press("button", "More for Rent")
+	rows.Set([]design.Row{row("pay", "edit")})
+	s.Flush()
+	s.Press("menuitem", "Do edit")
+	if chosen != "edit" {
+		t.Errorf("chose %q", chosen)
+	}
+	s.Press("button", "More for Rent")
+	s.Press("menuitem", "Do pay")
+}

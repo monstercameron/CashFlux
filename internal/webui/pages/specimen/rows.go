@@ -23,7 +23,8 @@ func rowParts() []part {
 	return slices.Concat([]part{
 		{"rows", "Rows: amounts, facts, ticks, meters", rowsView},
 		{"rows-plain", "Rows without a panel", plainRowsView},
-	}, groupParts())
+		{"rows-nested", "Rows below rows, switches and a card", nestedView},
+	}, groupParts(), boardParts(), selectionParts())
 }
 
 // show puts parts below each other on a page.
