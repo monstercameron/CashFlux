@@ -2,8 +2,8 @@
 SPDX-License-Identifier: MIT
 
 The arithmetic of budgets: changing every limit by a percentage, taking what one budget is short
-from others, and carrying what is left into the next period.
-Go: budgeting.AdjustedLimitBPS, budgeting.CoverSplit, budgeting.BuildRolloverChain.
+from others, carrying what is left into the next period, and setting money aside for a yearly bill.
+Go: budgeting.AdjustedLimitBPS, budgeting.CoverSplit, budgeting.BuildRolloverChain, smoothing.SetAside.
 -/
 import CashFlux.Rounding
 
@@ -310,5 +310,52 @@ theorem carriedIn_bounds (n base carry : Int) :
   constructor
   · split <;> omega
   · intro h; rw [ite_eq_right (by omega)]
+
+/-! ### Setting money aside for a bill that comes once in many months -/
+
+/-- What is set aside at a point in time: the amount for every whole cycle, and for the current one
+its part, `x` of `w` equal steps. A period sets aside the difference between its two ends. -/
+def saved (amount cycle x w : Nat) : Nat := amount * cycle + roundNat (amount * x) w
+
+/-- **A cycle puts aside exactly the bill**, wherever it starts. -/
+theorem saved_cycle (amount cycle x w : Nat) :
+    saved amount (cycle + 1) x w = saved amount cycle x w + amount := by
+  unfold saved; rw [Nat.mul_add]; omega
+
+/-- Going through a cycle ends where the next one starts, so nothing is lost in between. -/
+theorem saved_end (amount cycle w : Nat) (h : 0 < w) :
+    saved amount cycle w w = saved amount (cycle + 1) 0 w := by
+  have full : roundNat (amount * w) w = amount := by
+    unfold roundNat
+    rw [show 2 * (amount * w) + w = w + amount * (2 * w) by
+      rw [Nat.mul_left_comm]; omega, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt (by omega)]
+    omega
+  have none : roundNat (amount * 0) w = 0 := by
+    unfold roundNat; exact Nat.div_eq_of_lt (by omega)
+  unfold saved; rw [full, none, Nat.mul_add]; omega
+
+/-- Time never takes back what is set aside. -/
+theorem saved_mono (amount cycle x y w : Nat) (h : x ≤ y) :
+    saved amount cycle x w ≤ saved amount cycle y w := by
+  have : amount * x ≤ amount * y := Nat.mul_le_mul_left amount h
+  have : roundNat (amount * x) w ≤ roundNat (amount * y) w := Nat.div_le_div_right (by omega)
+  unfold saved; omega
+
+/-- **Every month sets aside nearly the same**: less than a unit from the exact part. -/
+theorem saved_even (amount cycle x w : Nat) (h : 0 < w) :
+    let part := saved amount cycle (x + 1) w - saved amount cycle x w
+    w * part ≤ amount + w ∧ amount ≤ w * part + w := by
+  have mono := saved_mono amount cycle x (x + 1) w (by omega)
+  obtain ⟨a, b⟩ := roundNat_bounds (amount * x) w h
+  obtain ⟨c, d⟩ := roundNat_bounds (amount * (x + 1)) w h
+  simp only [saved] at mono ⊢
+  rw [Nat.mul_add, Nat.mul_one] at c d
+  rw [Nat.mul_add, Nat.mul_one] at mono ⊢
+  have e : amount * cycle + roundNat (amount * x + amount) w - (amount * cycle + roundNat (amount * x) w)
+      = roundNat (amount * x + amount) w - roundNat (amount * x) w := by omega
+  rw [e, Nat.mul_sub]
+  rw [Nat.mul_assoc] at a b c d
+  have : w * roundNat (amount * x) w ≤ w * roundNat (amount * x + amount) w := Nat.mul_le_mul_left w (by omega)
+  constructor <;> omega
 
 end CashFlux.Budgets

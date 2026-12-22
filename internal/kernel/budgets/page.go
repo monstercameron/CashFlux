@@ -197,13 +197,14 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 		if !bill.Active() || !bill.Amount.IsNegative() || !v.Covers[bill.CategoryID] {
 			continue
 		}
-		due := len(smoothing.OccurrencesIn(bill, v.Start, v.End)) > 0
-		if due == bill.Smooths() {
-			continue // paid from what was set aside, or not due in this period
-		}
 		amount := bill.Amount.Abs()
 		if bill.Smooths() {
-			amount.Amount = smoothing.MonthlyAccrual(bill)
+			part, err := smoothing.SetAside(amount, bill.Cadence, v.Start, v.End)
+			if err == nil {
+				amount = part
+			} // else more than an amount can hold: the whole bill is named, and the total stays incomplete
+		} else if len(smoothing.OccurrencesIn(bill, v.Start, v.End)) == 0 {
+			continue
 		}
 		line.Bills = append(line.Bills, Bill{RecurringID: bill.ID, Name: bill.Label, Amount: amount, SetAside: bill.Smooths()})
 		codes = append(codes, bill.Amount.Currency)

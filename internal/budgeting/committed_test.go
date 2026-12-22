@@ -36,17 +36,18 @@ func TestCommittedWithRatesScalesSmoothedAccrualToBudgetCadence(t *testing.T) {
 	annual := cmtRec("insurance", -60000, domain.CadenceYearly, cmtDate(2026, 12, 15), true)
 	for _, tc := range []struct {
 		period domain.Period
+		end    time.Time
 		want   int64
 	}{
-		{domain.PeriodWeekly, 1154},
-		{domain.PeriodMonthly, 5000},
-		{domain.PeriodQuarterly, 15000},
-		{domain.PeriodYearly, 60000},
+		{domain.PeriodWeekly, cmtDate(2026, 6, 8), 1167}, // seven of the thirty days of June
+		{domain.PeriodMonthly, cmtDate(2026, 7, 1), 5000},
+		{domain.PeriodQuarterly, cmtDate(2026, 9, 1), 15000},
+		{domain.PeriodYearly, cmtDate(2027, 6, 1), 60000},
 	} {
 		t.Run(string(tc.period), func(t *testing.T) {
 			budget := cmtBudget(tc.period, 100_000)
 			got, err := CommittedWithRates(budget, []domain.Recurring{annual}, nil,
-				money.New(100_000, "USD"), cmtDate(2026, 6, 1), cmtDate(2026, 7, 1), currency.Rates{Base: "USD"})
+				money.New(100_000, "USD"), cmtDate(2026, 6, 1), tc.end, currency.Rates{Base: "USD"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,12 +127,12 @@ func TestCommitted(t *testing.T) {
 			wantFree:      5000,
 		},
 		{
-			name:          "smoothed annual landing-month: no committed set-aside",
+			name:          "the month a yearly bill lands in sets its part aside too",
 			budget:        cmtBudget(domain.PeriodMonthly, 10000),
 			recurrings:    []domain.Recurring{cmtRec("ins", -60000, domain.CadenceYearly, cmtDate(2026, 6, 15), true)},
 			remaining:     10000,
-			wantCommitted: 0,
-			wantFree:      10000,
+			wantCommitted: 5000,
+			wantFree:      5000,
 		},
 		{
 			name:          "committed capped at remaining",
@@ -153,7 +154,10 @@ func TestCommitted(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Committed(tt.budget, tt.recurrings, tt.posted, money.New(tt.remaining, "USD"), start, end)
+			got, err := CommittedWithRates(tt.budget, tt.recurrings, tt.posted, money.New(tt.remaining, "USD"), start, end, currency.Rates{Base: "USD"})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got.Committed.Amount != tt.wantCommitted {
 				t.Errorf("Committed = %d, want %d", got.Committed.Amount, tt.wantCommitted)
 			}
@@ -174,7 +178,10 @@ func TestCommittedWeeklyBudget(t *testing.T) {
 	end := cmtDate(2026, 6, 8)
 	budget := cmtBudget(domain.PeriodWeekly, 5000)
 	rs := []domain.Recurring{cmtRec("gym", -2000, domain.CadenceWeekly, cmtDate(2026, 6, 4), false)}
-	got := Committed(budget, rs, nil, money.New(5000, "USD"), start, end)
+	got, err := CommittedWithRates(budget, rs, nil, money.New(5000, "USD"), start, end, currency.Rates{Base: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Committed.Amount != 2000 {
 		t.Errorf("weekly committed = %d, want 2000", got.Committed.Amount)
 	}

@@ -48,7 +48,14 @@ def carries : List String :=
     let after := (List.range count).map fun i => roll n 0 (periods.take (i + 1))
     s!"{n}\t{signed (periods.map Prod.fst)}\t{signed (periods.map Prod.snd)}\t{signed after}"
 
+/-- amount, what each month of its cycle sets aside -/
+def setAsides : List String :=
+  let amounts := [0, 1, 2, 5, 6, 7, 100, 10001, 2 ^ 63 - 1] ++ (randoms 14 700).map fun s => draw s 62
+  [3, 12].flatMap fun n => amounts.map fun a =>
+    s!"{a}\t{row ((List.range n).map fun x => saved a 0 (x + 1) n - saved a 0 x n)}"
+
 def main (args : List String) : IO Unit := do
   write args "adjust.tsv" adjustments
   write args "cover.tsv" covers
   write args "carry.tsv" carries
+  write args "set-aside.tsv" setAsides

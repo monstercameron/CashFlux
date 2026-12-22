@@ -271,10 +271,9 @@ func flexRecurringAmounts(categories flexCategoryIndex, recurrings []domain.Recu
 			}
 		case domain.ClassNonMonthly:
 			if r.Smooths() {
-				accrual := money.New(smoothing.MonthlyAccrual(r), r.Amount.Currency)
-				accrual, err = rates.Convert(accrual, base)
+				accrual, err := smoothing.SetAside(mag, r.Cadence, start, end)
 				if err != nil {
-					return flexRecurringTotals{}, fmt.Errorf("convert recurring accrual %q: %w", r.ID, err)
+					return flexRecurringTotals{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
 				}
 				accrualByCat[owner.id], err = money.Add(accrualByCat[owner.id], accrual.Amount)
 				if err != nil {
