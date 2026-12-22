@@ -138,4 +138,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: bash tools/wasm-test.sh "${{ matrix.package }}"
+      # One test of app hangs until its time is up and would keep all after it from running. It has a step
+      # of its own and stays red until it is repaired (#295).
+      - name: Run them
+        env:
+          APART: TestBV7FRepeatedBudgetUndoIsIncrementalAndReliable
+        run: bash tools/wasm-test.sh "${{ matrix.package }}" -skip "^$APART\$"
+      - name: Run the one that hangs
+        if: ${{ !cancelled() && matrix.package == './internal/app' }}
+        run: bash tools/wasm-test.sh ./internal/app -timeout 5m -run '^TestBV7FRepeatedBudgetUndoIsIncrementalAndReliable$'
