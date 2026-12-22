@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -115,15 +113,6 @@ func setPreferences(tx *kernel.Tx, values map[string]any) error {
 		}
 	}
 	return saveJSON(tx, kernel.SettingValues, kernelread.PreferencesKey, stored)
-}
-
-// dayOf returns the household's day of a stored time. A day is stored as its midnight in UTC, and a
-// moment with the clock time.
-func dayOf(at, now time.Time) time.Time {
-	if at.IsZero() || at.Equal(dateutil.DayStart(at.UTC())) {
-		return at.UTC()
-	}
-	return dateutil.DayStart(at.In(now.Location()))
 }
 
 // accountsInUse returns the accounts that are not archived by their currency.

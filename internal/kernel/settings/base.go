@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -67,7 +68,7 @@ func planBase(r kernel.Reader, now time.Time, draft BaseDraft) (baseMove, error)
 		if !ok {
 			return baseMove{}, invalid("worth", ProblemRate)
 		}
-		worth, move.day = &typed, dayOf(now, now)
+		worth, move.day = &typed, dateutil.RecordedDay(now, now)
 	}
 	if move.Rates, err = rebase(b.base, b.rates, move.code, *worth); err != nil {
 		return baseMove{}, err

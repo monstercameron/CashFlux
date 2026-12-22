@@ -62,7 +62,9 @@ func (b book) rate(code string) *money.Rate {
 	return nil
 }
 
-func (b book) day(code string) time.Time { return dayOf(b.settings.FXUpdatedAt[code], b.now) }
+func (b book) day(code string) time.Time {
+	return dateutil.RecordedDay(b.settings.FXUpdatedAt[code], b.now)
+}
 
 // stamp covers the main currency, the rate and its day.
 func (b book) stamp(code string) kernel.Stamp {

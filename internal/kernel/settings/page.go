@@ -103,7 +103,7 @@ func (s service) Page(ctx context.Context) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	taken := dayOf(here.backup, now)
+	taken := dateutil.RecordedDay(here.backup, now)
 	out := Page{
 		Today:   dateutil.DayStart(now),
 		CanEdit: s.canEdit(),
@@ -157,7 +157,7 @@ func (n known) alerts(sync SyncState, now time.Time) []Alert {
 			out = append(out, Alert{Kind: AboutBackup})
 		}
 	case n.due:
-		out = append(out, Alert{Kind: AboutBackup, Count: dateutil.DaysBetween(dayOf(n.backup, now), dateutil.DayStart(now))})
+		out = append(out, Alert{Kind: AboutBackup, Count: dateutil.DaysBetween(dateutil.RecordedDay(n.backup, now), dateutil.DayStart(now))})
 	}
 	if old > 0 {
 		out = append(out, Alert{Kind: AboutOldRates, Count: old})
