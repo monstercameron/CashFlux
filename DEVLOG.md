@@ -1,3 +1,28 @@
+## 2026-12-22 — A narrow door, and what stood in it
+
+About a hundred commits landed between eleven and three. GitHub runs twenty jobs at once for us, and
+that is the limit now. What we learned about it:
+
+- GitHub takes checks in the order they come. Thirty open checks meant that the commit everybody
+  waited for stood behind twenty-nine others, whatever our own list said. At most sixteen are open at
+  once now, and the first of the order pass them.
+- Two pages that land on the same day change neighbouring lines of `pages.go`, and one of them had to
+  be made again. Setup was made again three times that way. The queue now puts such lines together
+  when each side only adds or replaces its own entry, and the result gets the whole check.
+- A failed test run printed its last sixty lines. When a package early in the alphabet broke, those
+  were all packages that had passed, and three commits went back without a reason. The gate prints
+  what failed.
+- One commit on the list of those that travel alone was waiting for others, and no train left for
+  five minutes. A list that lets one commit go first must not stop the rest.
+
+The browser tests of the old screens had not run for the branch at all: 42 failed. Most held rules
+that had changed for good reasons. A few were faults, among them amounts in another currency counted
+as if they were the account's own (#702, #703), an import that did not say why nothing was sent (#701)
+and settings of one household that could come back in another (#710, older than the port).
+
+A test of setup looked for commands with a field called `Whole` and found a bar of the Budgets page
+that has one too. A test that reads source has to say which type it means.
+
 ## 2026-12-22 — Failures that were not about the commit
 
 Pages land in number now: Household, Activity, Files, Loans, Credit, Rules, Plans, Fix my finances and

@@ -7,6 +7,13 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- The kernel answers and saves goals (#327, #587), categories (#417, #646), budgets as every page counts them (#607, #608), duplicates and files with imports (#481, #620), the Reports page (#359), financial health (#375, #376), Planning (#345, #598), loans and credit (#475, #559, #541), what the members owe each other (#611, #612), pages people make and the studio (#609, #631), Allocate (#339, #566) and the settings of a household (#441).
+- New pages: Imports (#483), Help (#449), Planning (#347) and Settings (#443). Transactions can be listed, added, split and reviewed, with the days of the month above them (#303, #305).
+- Pictures that answer the page's question: the cash of the coming weeks with every bill on it (#317), the way of the money from where it came to where it went (#359), the way out of debt (#335), goals on the way to their day (#329), net worth over time (#371), the plan as a path (#401) and the health score as a dial made of its parts (#377).
+- Home shows day by day how the cash comes to what can be spent (#299, #300), and Budgets says whether the month lasts (#323, #324).
+- A pair of duplicates is decided side by side, or with one swipe (#489, #490).
+- The menu says who is using CashFlux and lists the pages people made (#414, #499).
+- Investments shows what is gain and what is new money, and keeps options as holdings of their own (#365, #366, #689).
 - Rebuilt pages: Household (#414), Activity (#437, #438), Files (#218, #219), Loans (#559, #560, #561), Credit (#471, #472), Rules (#562, #563, #564), Plans (#493), Fix my finances (#401), the studio for own pages (#221) and the pages people made with it (#499, #500).
 - Net worth explains any stretch of its curve and marks what stands out (#368), and every part of a report can be opened (#357).
 - The kernel merges duplicates and says first what that changes (#487, #579, #583), says why a transaction needs a look (#303), and works out what planned transfers still take from each account (#570).
@@ -45,6 +52,10 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- The history keeps changes by age and size, not the newest 200, and one press of the undo key takes back one command (#594, #595, #597, #683).
+- There is one plan for the debts on every page (#642, #644).
+- The standard accent is violet, and a chosen green stays apart from it (#441).
+- A commit of the port that only adds its own entry to a list all pages or areas share is put together with its neighbours by the queue. Browser tests, other orders of the tests and a search for data races run once a day (#295).
 - Commits of the port wait in one queue. Each is checked alone by what it touches, and trains of them get every check, up to three trains on top of each other (`scripts/port-train.py`).
 - Commits to the port branch are checked by GitHub and not on the computer they are written on. `scripts/port-commit.sh` puts them in a queue, checks what waits together, and moves the branch only to the exact tree that passed. A check runs only what the change can break; the port branch itself always gets every check.
 - The rebuilt interface uses GoWebFrameWidgets v0.19.0, so most of our own stand-ins are gone. Fields that suggest names no longer lose letters while somebody types.
@@ -66,6 +77,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Money set aside for goals no longer counts as money to spend (#584).
+- A refund counts with its purchase in every report and formula (#549).
+- Credit makes up no score any more, and each due date is judged once (#541).
+- The day a balance was confirmed is right west of UTC too (#309), and is read where the household is (#583).
+- Alerts have a limit that fits the main currency (#649).
 - Fields that suggest names no longer lose what you type.
 - Debts added earlier that were stored as positive are converted exactly once, and a first card or loan gets the one sign from the start (#530).
 - What can be spent takes late bills off and leaves paid ones alone, and formulas about covered budgets do too (#537, #682).
