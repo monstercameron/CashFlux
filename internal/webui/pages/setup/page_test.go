@@ -12,9 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -63,59 +66,138 @@ func has(s *webuitest.Screen, text string) func() bool {
 	return func() bool { return strings.Contains(s.Text(), text) }
 }
 
+// focused is the text of what has the focus.
+func focused(s *webuitest.Screen) string {
+	if id := s.FocusedID(); id != "" && len(s.QueryAll("#"+id)) > 0 {
+		return s.QueryAll("#" + id)[0].Text()
+	}
+	return ""
+}
+
 func hasNot(s *webuitest.Screen, text string) func() bool {
 	return func() bool { return !strings.Contains(s.Text(), text) }
 }
 
-// The whole way: each answer leads on, and nothing jumps ahead before it was seen.
+// The whole way: one amount gives the first answer, each answer leads on, and nothing jumps ahead
+// before it was seen.
 func TestFromNothingToSetUp(t *testing.T) {
 	app, e := webuitest.New(t), fresh()
 	s := open(t, app, e, "/setup")
-	s.WaitFor("the first question", has(s, "Choose the currency you count in."))
-	s.WaitFor("the place", has(s, "Step 1 of 5"))
-	if got := s.Field("Currency").Value(); got != "" {
+	s.WaitFor("the first question", has(s, "What is in the account you pay from?"))
+	s.WaitFor("the place", has(s, "Step 1 of 4"))
+	s.WaitFor("what is kept", has(s, "This version does not save yet"))
+	if got := s.Field("Currency").Value(); got != "" || !hasNot(s, "A guess")() {
 		t.Errorf("without a region %q was guessed", got)
 	}
-	s.Field("Currency").Change("GBP")
-	s.Press("button", "Use this currency")
-
-	s.WaitFor("the accounts", has(s, "Add the account you pay from, to see what you have."))
-	s.Fill("Name", "Everyday Checking")
 	s.Fill("How much is in it now?", "2,431.18")
 	s.Press("button", "Add account")
-	s.WaitFor("what there is", has(s, "You have £2,431.18 in cash and savings."))
-	s.WaitFor("the same step", has(s, "Step 2 of 5"))
-	s.Press("button", "Next")
+	s.WaitFor("the currency is asked for", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.Field("Currency").Change("GBP")
+	s.Press("button", "Add account")
+	s.WaitFor("the first answer", has(s, "Before your bills, you can spend £2,431.18 until Mar 31."))
+	s.WaitFor("the same step", has(s, "Step 1 of 4"))
+	if strings.Count(s.Text(), "Checking") != 1 {
+		t.Errorf("the account is called by its kind, and the kind is said again: %s", s.Text())
+	}
+	s.Press("button", "Next: your bills")
+
+	s.WaitFor("the bills", has(s, "Add your largest bills, to see what is really left."))
+	s.Fill("What is it?", "Rent")
+	s.Fill("How much is it?", "1400")
+	s.Fill("When is it due next?", app.Today().AddDate(0, 0, 9).Format(time.DateOnly))
+	s.Press("button", "Add bill")
+	s.WaitFor("what is really left", has(s, "You can spend £1,031.18 until Mar 31."))
+	s.WaitFor("the bill to be known", has(s, "You have added 1 bill. Rent is next: £1,400, due Mar 27."))
+	s.Press("button", "Next: your pay")
 
 	s.WaitFor("the pay", has(s, "Say when you are paid next, to see what comes in."))
 	s.Fill("How much do you get?", "2150")
 	s.Fill("When is the next one?", app.Today().AddDate(0, 0, 2).Format(time.DateOnly))
 	s.Press("button", "Add pay")
 	s.WaitFor("the pay to be known", has(s, "The next £2,150 arrives Friday."))
-	s.Press("button", "Next")
-
-	s.WaitFor("the bills", has(s, "Add your largest bills"))
-	s.Fill("What is it?", "Rent")
-	s.Fill("How much is it?", "1400")
-	s.Fill("When is it due next?", app.Today().AddDate(0, 0, 14).Format(time.DateOnly))
-	s.Press("button", "Add bill")
-	s.WaitFor("the bill to be known", has(s, "You have added 1 bill. Rent is next: £1,400, due Apr 1."))
-	s.Press("button", "Next")
+	s.Press("button", "Next: who shares it")
 
 	s.WaitFor("the people", has(s, "Start with your own name."))
 	s.Fill("Your name", "Maya")
 	s.Press("button", "Add person")
 	s.WaitFor("the first person", has(s, "So far it is only Maya."))
+	s.WaitFor("the focus on the answer, not lost with the form", func() bool { return strings.HasPrefix(focused(s), "So far it is only Maya.") })
 	s.Fill("Name", "Ben")
 	s.Press("button", "Add person")
 	s.WaitFor("the second person", has(s, "2 people share this household."))
 	s.Find("button", "Go to Home")
 
+	if e.currency != "GBP" || len(e.accounts) != 1 || e.accounts[0].Name != "Checking" || !e.accounts[0].Start.Amount.Equal(money.New(243118, "GBP")) {
+		t.Errorf("%s, accounts %+v", e.currency, e.accounts)
+	}
 	if len(e.pay) != 1 || e.pay[0].Cadence != "biweekly" || e.pay[0].AccountID != e.accounts[0].ID || !e.pay[0].Amount.Equal(money.New(215000, "GBP")) {
 		t.Errorf("pay %+v", e.pay)
 	}
 	if len(e.bills) != 1 || e.bills[0].Cadence != "monthly" || !e.bills[0].Amount.Equal(money.New(140000, "GBP")) {
 		t.Errorf("bills %+v", e.bills)
+	}
+}
+
+// inRegion is a household whose browser names a region.
+type inRegion struct{ *example }
+
+func (r inRegion) Page(ctx context.Context, _ setup.View) (setup.Page, error) {
+	return r.example.Page(ctx, setup.View{Languages: []string{"de-CH"}})
+}
+
+// The currency of the region is chosen already and called a guess. Another one reads the amount again.
+func TestTheCurrencyIsAGuess(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	s := open(t, app, inRegion{e}, "/setup")
+	s.WaitFor("the guess", has(s, "A guess from your region: choose another one here. Weeks start on Monday"))
+	if got := s.Field("Currency").Value(); got != "CHF" {
+		t.Errorf("the field has %q", got)
+	}
+	s.Fill("How much is in it now?", "5000")
+	s.Field("Currency").Change("JPY")
+	s.Press("button", "Add account")
+	s.WaitFor("the answer", has(s, "you can spend ¥5,000 until"))
+	if e.currency != "JPY" || e.week != "monday" || !e.accounts[0].Start.Amount.Equal(money.New(5000, "JPY")) {
+		t.Errorf("%s, %s, %+v", e.currency, e.week, e.accounts[0].Start)
+	}
+}
+
+// The page says what Home says, in every state, and does not call the first figure the truth.
+func TestWhatCanBeSpent(t *testing.T) {
+	app := webuitest.New(t)
+	total := func(minor int64, missing ...string) kernel.Total {
+		return kernel.Total{Amount: money.New(minor, "USD"), Missing: missing}
+	}
+	for state, want := range map[dashboard.SpendState]string{
+		dashboard.Fine:       "You can spend $412.50 until Mar 31.",
+		dashboard.Spent:      "Everything you have is spoken for until Mar 31.",
+		"keepShort":          "but $86.20 is missing from what you want to keep.",
+		dashboard.GoalsShort: "but $86.20 is missing for goals and planned transfers.",
+		dashboard.AsideShort: "Your bills until Mar 31 need $86.20 of the money you set aside for goals.",
+		dashboard.Short:      "You are $86.20 short until Mar 31.",
+	} {
+		e := started(app)
+		e.spend = &dashboard.Spendable{State: state, Until: app.Today().AddDate(0, 0, 13), Cash: total(100000), Left: total(41250, "CHF"), Lacking: money.New(8620, "USD")}
+		for _, address := range []string{"/setup", "/setup?view=accounts", "/setup?view=bills"} {
+			s := open(t, app, e, address)
+			s.WaitFor(address+" "+string(state), has(s, want))
+			s.WaitFor("what is left out", has(s, "That leaves out amounts in CHF"))
+		}
+	}
+	e := started(app)
+	e.spend = &dashboard.Spendable{State: dashboard.Spent, Until: app.Today(), Cash: total(0), Left: total(0)}
+	s := open(t, app, e, "/setup")
+	s.WaitFor("the last day", has(s, "until the end of today."))
+}
+
+// Once the household is saved, the page stops saying that it is not.
+func TestWhatIsKept(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	e.saves = true
+	s := open(t, app, e, "/setup")
+	s.WaitFor("the question", has(s, "That is enough for a first answer."))
+	if !hasNot(s, "does not save")() {
+		t.Error("the page says that nothing is kept")
 	}
 }
 
@@ -126,8 +208,8 @@ func TestWhichSideABalanceIsOn(t *testing.T) {
 		owed                       bool
 		answer                     string
 	}{
-		{"checking", "checking", "How much is in it now?", "", false, "You have $612.40 in cash and savings."},
-		{"overdrawn", "checking", "How much is in it now?", "It is overdrawn", true, "Mine is overdrawn by $612.40."},
+		{"checking", "checking", "How much is in it now?", "", false, "Before your bills, you can spend $612.40 until Mar 31."},
+		{"overdrawn", "checking", "How much is in it now?", "It is overdrawn", true, "Checking is overdrawn by $612.40."},
 		{"card", "credit_card", "How much do you owe now?", "", true, "You owe $612.40."},
 		{"overpaid card", "credit_card", "How much do you owe now?", "It is in my favor", false, "Your accounts hold $612.40."},
 		{"house", "property", "What is it worth now?", "", false, "Your accounts hold $612.40."},
@@ -136,7 +218,7 @@ func TestWhichSideABalanceIsOn(t *testing.T) {
 			app, e := webuitest.New(t), fresh()
 			s := open(t, app, e, "/setup?view=accounts")
 			s.Field("Kind").Change(tt.kind)
-			s.Fill("Name", "Mine")
+			s.Field("Currency").Change("USD")
 			s.Fill(tt.question, "612.40")
 			if tt.turn != "" {
 				s.Press("switch", tt.turn)
@@ -172,12 +254,12 @@ func TestAccountRefusals(t *testing.T) {
 	app, e := webuitest.New(t), fresh()
 	s := open(t, app, e, "/setup?view=accounts")
 	s.Press("button", "Add account")
-	s.WaitFor("the empty name and amount", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 2 })
-	s.Fill("Name", "Mine")
+	s.WaitFor("the empty amount and currency", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 2 })
+	s.Field("Currency").Change("USD")
 	s.Fill("How much is in it now?", "-612.40")
 	s.Press("button", "Add account")
 	s.WaitFor("the refused minus", has(s, "This cannot be less than zero."))
-	if got := s.Field("Name").Value(); got != "Mine" || len(e.accounts) != 0 {
+	if got := s.Field("Currency").Value(); got != "USD" || len(e.accounts) != 0 {
 		t.Errorf("the form has %q, %d accounts were added", got, len(e.accounts))
 	}
 }
@@ -185,11 +267,11 @@ func TestAccountRefusals(t *testing.T) {
 // Skipping goes on and saves nothing of what stands in the form (#622).
 func TestSkipSavesNothing(t *testing.T) {
 	app, e := webuitest.New(t), fresh()
-	s := open(t, app, e, "/setup?view=pay")
-	s.Press("button", "Skip this step")
-	s.WaitFor("the next step", has(s, "Step 4 of 5"))
-	s.Press("button", "Skip this step")
-	s.WaitFor("the last step", has(s, "Step 5 of 5"))
+	s := open(t, app, e, "/setup?view=bills")
+	s.Press("button", "Skip")
+	s.WaitFor("the next step", has(s, "Step 3 of 4"))
+	s.Press("button", "Skip")
+	s.WaitFor("the last step", has(s, "Step 4 of 4"))
 	if len(e.pay)+len(e.bills) != 0 || !e.skipped[setup.Pay] || !e.skipped[setup.Bills] {
 		t.Errorf("pay %v, bills %v, skipped %v", e.pay, e.bills, e.skipped)
 	}
@@ -200,12 +282,12 @@ func TestEveryAddress(t *testing.T) {
 	for address, want := range map[string][]string{
 		"/setup":                        {"Everything is set up.", "US Dollar", "4 accounts", "1 income", "2 bills", "2 people", "Set a budget"},
 		"/setup?view=nonsense":          {"Everything is set up."},
-		"/setup?view=currency":          {"You count in US Dollar.", "Change it in Settings", "Next"},
-		"/setup?view=accounts":          {"You have $12,847,431.18 in cash and savings and owe $612.40 on cards.", "That leaves out amounts in CHF", "Import a file from your bank", "CHF", "$612.40"},
-		"/setup?view=accounts&open=new": {"How much is in it now?", "Add account"},
+		"/setup?view=currency":          {"Step 1 of 4", "in cash and savings"},
+		"/setup?view=accounts":          {"You can spend $12,845,551.18 until Mar 31.", "You have $12,847,431.18 in cash and savings and owe $612.40 on cards.", "That leaves out amounts in CHF", "Import a file from your bank", "CHF", "$612.40", "Next: your bills"},
+		"/setup?view=accounts&open=new": {"Name", "How much is in it now?", "Add account", "Cancel"},
 		"/setup?view=pay":               {"The next $2,150 arrives Friday.", "Every two weeks", "Add other income"},
 		"/setup?view=pay&open=new":      {"How much do you get?", "Into which account?"},
-		"/setup?view=bills":             {"You have added 2 bills. Rent is next: $1,400, due Apr 1.", "Car insurance", "Every quarter"},
+		"/setup?view=bills":             {"You can spend $12,845,551.18 until Mar 31.", "You have added 2 bills. Rent is next: $1,400, due Apr 1.", "Car insurance", "Every quarter"},
 		"/setup?view=bills&open=new":    {"When is it due next?", "Paid from"},
 		"/setup?view=people":            {"2 people share this household.", "Maya", "Ben"},
 		"/setup?view=people&open=new":   {"Add person"},
@@ -227,6 +309,15 @@ func TestOneMoreGivenUp(t *testing.T) {
 	s.WaitFor("the list", has(s, "Car insurance"))
 }
 
+// "n" does what the button for another one does, and nothing while something is being typed.
+func TestKeyForOneMore(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, started(app), "/setup?view=bills")
+	s.WaitFor("the list", has(s, "Car insurance"))
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "n"})
+	s.WaitFor("the form", has(s, "When is it due next?"))
+}
+
 func TestSampleComesFirst(t *testing.T) {
 	app, e := webuitest.New(t), fresh()
 	e.sample, e.currency = true, "USD"
@@ -235,11 +326,11 @@ func TestSampleComesFirst(t *testing.T) {
 	if len(s.QueryAll("input")) != 0 {
 		t.Error("something can be typed into the sample")
 	}
-	if len(s.QueryAll(`a[href*="backup"]`)) != 0 {
+	if has(s, "Save a backup first")() {
 		t.Error("a backup of nothing is offered")
 	}
 	s.Press("button", "Start with your own")
-	s.WaitFor("the first step", has(s, "Step 1 of 5"))
+	s.WaitFor("the first step", has(s, "Step 1 of 4"))
 }
 
 // What goes with the sample is said before the press, with a number only when it is the whole of it.
@@ -358,6 +449,10 @@ func (b *books) AddAccount(ctx context.Context, draft accounts.Draft) (kernel.Re
 	return b.kept.Add(ctx, draft)
 }
 
+func (b *books) AddFirstAccount(ctx context.Context, _ setup.WeekStart, draft accounts.Draft) (kernel.Receipt, error) {
+	return b.AddAccount(ctx, draft)
+}
+
 // With the kernel behind it, a card is a debt that is stored below zero, adding it can be undone, and
 // a failure costs nobody what they typed.
 func TestAgainstTheKernelsAccounts(t *testing.T) {
@@ -365,7 +460,7 @@ func TestAgainstTheKernelsAccounts(t *testing.T) {
 	b := &books{example: fresh(), kept: accounts.New(app.Kernel), broken: true}
 	s := open(t, app, b, "/setup?view=accounts")
 	s.Field("Kind").Change("credit_card")
-	s.Fill("Name", "Sapphire Card")
+	s.Field("Currency").Change("USD")
 	s.Fill("How much do you owe now?", "612.40")
 	s.Press("button", "Add account")
 	s.WaitFor("the failure", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
@@ -387,5 +482,5 @@ func TestAgainstTheKernelsAccounts(t *testing.T) {
 		t.Errorf("stored %v, %v", stored, err)
 	}
 	s.Press("button", "Undo")
-	s.WaitFor("the question again", has(s, "Add the account you pay from"))
+	s.WaitFor("the question again", has(s, "What is in the account you pay from?"))
 }

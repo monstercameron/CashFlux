@@ -6,7 +6,9 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -26,38 +29,40 @@ func (g *guide) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	}
 	step := g.step(t)
 	if step == "" {
-		key := "web.setup.all"
-		if slices.ContainsFunc(page.Steps, func(s setup.StepState) bool { return s.Skipped }) {
-			key = "web.setup.all.later"
-		}
-		return &design.Opening{Answer: []design.Sentence{design.Say(key)}}
+		return &design.Opening{Answer: g.withoutLoss(append(g.spending(ctx, t, page), nothingLeft(page)...))}
 	}
 	out := &design.Opening{Answer: g.answer(ctx, t, page, step)}
-	done := stateOf(page, step).Done
-	if step == setup.Accounts && done {
+	if step == setup.Accounts && stateOf(page, step).Done {
 		out.Links = append(out.Links, widgets.Action{ID: "file", Label: kit.Msg("web.setup.accounts.file"), Href: "/documents?open=new"})
-	}
-	if !done {
-		label := kit.Msg("web.setup.skip")
-		if step == setup.People && len(page.People) > 0 {
-			label = kit.Msg("web.setup.people.alone")
-		}
-		out.Links = append(out.Links, widgets.Action{ID: "skip", Label: label, OnClick: g.skip(step)})
 	}
 	return out
 }
 
+func nothingLeft(page setup.Page) []design.Sentence {
+	if slices.ContainsFunc(page.Steps, func(s setup.StepState) bool { return s.Skipped }) {
+		return say("web.setup.all.later")
+	}
+	return say("web.setup.all")
+}
+
+// withoutLoss adds that nothing is kept, for as long as that is so. Nobody should type in a household
+// and find it gone.
+func (g *guide) withoutLoss(said []design.Sentence) []design.Sentence {
+	if g.area.Kept() {
+		return said
+	}
+	return append(said, design.Say("web.setup.notKept"))
+}
+
 func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step setup.Step) []design.Sentence {
 	known := stateOf(page, step).Done
+	ask := say("web.setup." + string(step) + ".ask")
 	switch step {
-	case setup.Currency:
-		if known {
-			return say("web.setup.currency.known", design.Figure("currency", currencyName(page.Currency), design.Plain))
-		}
 	case setup.Accounts:
 		if books, ok := g.accounts.Get(t); ok && known && books.Opening.Case != accounts.NoAccounts {
-			return accountsAnswer(books.Opening)
+			return g.accountsKnown(ctx, t, page, books.Opening)
 		}
+		return g.withoutLoss(ask)
 	case setup.People:
 		if len(page.People) == 1 {
 			return say("web.setup.people.one", design.Word("name", page.People[0].Name))
@@ -65,14 +70,60 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 		if known {
 			return []design.Sentence{design.SayCount("web.setup.people.known", len(page.People))}
 		}
-	default:
-		if items := regulars(page, step); len(items) > 0 {
-			next := items[0]
-			return []design.Sentence{design.SayCount("web.setup."+string(step)+".known", len(items), design.Word("name", next.Name),
-				design.Figure("amount", design.AmountText(next.Amount), design.Plain), design.Word("day", design.Day(ctx, next.Next, page.Today)))}
-		}
+		return ask
 	}
-	return say("web.setup." + string(step) + ".ask")
+	items := regulars(page, step)
+	if len(items) == 0 {
+		return ask
+	}
+	next := items[0]
+	due := design.SayCount("web.setup."+string(step)+".known", len(items), design.Word("name", next.Name),
+		design.Figure("amount", design.AmountText(next.Amount), design.Plain), design.Word("day", design.Day(ctx, next.Next, page.Today)))
+	if step == setup.Bills {
+		return append(g.spending(ctx, t, page), due)
+	}
+	return []design.Sentence{due}
+}
+
+// spending is the figure of Home with what it means here: while there are no bills it is more than
+// the truth, and says so. It is empty while no account holds money to spend.
+func (g *guide) spending(ctx context.Context, t *rx.Track, page setup.Page) []design.Sentence {
+	s, ok := g.spend.Get(t)
+	if !ok || s.State == dashboard.Unknown || s.Cash.Amount.IsZero() && len(s.Cash.Missing) > 0 {
+		return nil
+	}
+	key, amount, tone := "web.setup.spend."+string(s.State), s.Lacking, design.Watch
+	switch s.State {
+	case dashboard.Fine:
+		amount, tone = s.Left.Amount, design.Plain
+		if len(page.Bills) == 0 {
+			key += ".beforeBills"
+		}
+	case dashboard.Short:
+		tone = design.Bad
+	}
+	out := say(key, design.Figure("amount", design.AmountText(amount), tone), design.Word("day", lastDay(ctx, s.Until, page.Today)))
+	return append(out, leavesOut(s.Left.Missing)...)
+}
+
+// lastDay writes the last day that counts, to follow the word "until".
+func lastDay(ctx context.Context, day, today time.Time) string {
+	if day.Equal(today) {
+		return i18n.T(ctx, "web.setup.spend.today")
+	}
+	return design.Day(ctx, day, today)
+}
+
+// accountsKnown says what can be spent, and what there is where that is something else.
+func (g *guide) accountsKnown(ctx context.Context, t *rx.Track, page setup.Page, o accounts.Opening) []design.Sentence {
+	spending, there := g.spending(ctx, t, page), accountsAnswer(o)
+	switch {
+	case len(spending) == 0:
+		return there
+	case o.Case == accounts.CashOnly && len(page.Bills) == 0:
+		return spending
+	}
+	return append(spending, there[0])
 }
 
 func say(key string, parts ...design.Part) []design.Sentence {
@@ -101,9 +152,14 @@ func accountsAnswer(o accounts.Opening) []design.Sentence {
 	default:
 		return say("web.setup.accounts.is.noRates")
 	}
+	return append(out, leavesOut(missing)...)
+}
+
+// leavesOut names the currencies that a figure lacks.
+func leavesOut(missing []string) []design.Sentence {
 	if len(missing) == 0 {
-		return out
+		return nil
 	}
-	slices.Sort(missing)
-	return append(out, design.Say("web.setup.accounts.partial", design.Word("currencies", strings.Join(slices.Compact(missing), ", "))))
+	codes := slices.Compact(slices.Sorted(slices.Values(missing)))
+	return say("web.setup.accounts.partial", design.Word("currencies", strings.Join(codes, ", ")))
 }

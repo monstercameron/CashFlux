@@ -18,8 +18,8 @@ EXTENDS Integers, FiniteSets, Sequences
 
 CONSTANTS Records, CheckFixed, CheckEmpty, CheckTold, NeedAccount
 
-\* The questions in their order, without People: it is asked like Bills.
-Steps == <<"currency", "accounts", "pay", "bills">>
+\* The questions in their order, without People: it is asked like Pay.
+Steps == <<"currency", "accounts", "bills", "pay">>
 Money == {"home", "other"}
 
 VARIABLES

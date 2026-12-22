@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
@@ -21,14 +22,15 @@ type setupArea struct {
 	accounts  accounts.API
 	recurring recurring.API
 	household household.API
+	home      dashboard.API
 }
 
 // newSetupArea is nil until the areas the page cannot do without are there.
 func newSetupArea(host *apphost.Host) setup.API {
-	if host.Setup == nil || host.Accounts == nil || host.Recurring == nil {
+	if host.Setup == nil || host.Accounts == nil || host.Recurring == nil || host.Dashboard == nil {
 		return nil
 	}
-	return setupArea{API: host.Setup, accounts: host.Accounts, recurring: host.Recurring, household: host.Household}
+	return setupArea{API: host.Setup, accounts: host.Accounts, recurring: host.Recurring, household: host.Household, home: host.Dashboard}
 }
 
 // Page leaves out the question about people for as long as nothing can add one.
@@ -44,6 +46,16 @@ func (a setupArea) Page(ctx context.Context, view setup.View) (setup.Page, error
 	return page, nil
 }
 
+// Kept is false until something saves the household (#695). Whoever makes it saved changes this line,
+// and the page stops saying that everything goes when it is closed.
+func (a setupArea) Kept() bool { return false }
+
+// Spendable is the figure of Home, asked for the way Home asks.
+func (a setupArea) Spendable(ctx context.Context) (dashboard.Spendable, error) {
+	page, err := a.home.Page(ctx, dashboard.View{})
+	return page.Spendable, err
+}
+
 func (a setupArea) Accounts(ctx context.Context) (accounts.Page, error) {
 	return a.accounts.Page(ctx, accounts.View{By: accounts.ByKind})
 }
@@ -56,6 +68,18 @@ func (a setupArea) AccountForm(ctx context.Context) (accounts.Form, error) {
 func (a setupArea) AddAccount(ctx context.Context, draft accounts.Draft) (kernel.Receipt, error) {
 	if draft.Start != nil && draft.Start.Amount.IsNegative() {
 		return kernel.Receipt{}, refused("opening", accounts.ProblemNegative)
+	}
+	return a.accounts.Add(ctx, draft)
+}
+
+// AddFirstAccount settles the currency before the account, because the account fixes it. When the
+// account is refused, the currency stays chosen, and trying again chooses it again.
+func (a setupArea) AddFirstAccount(ctx context.Context, week setup.WeekStart, draft accounts.Draft) (kernel.Receipt, error) {
+	if draft.Start != nil && draft.Start.Amount.IsNegative() {
+		return kernel.Receipt{}, refused("opening", accounts.ProblemNegative)
+	}
+	if _, err := a.SetCurrency(ctx, draft.Currency, week); err != nil {
+		return kernel.Receipt{}, err
 	}
 	return a.accounts.Add(ctx, draft)
 }

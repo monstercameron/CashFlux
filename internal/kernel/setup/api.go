@@ -134,18 +134,19 @@ type Rhythm = domain.RecurringCadence
 // Step is one question of the setup.
 type Step string
 
-// The steps, in the order they are asked. A step is done when the household has answered it here or
-// anywhere else in the app.
+// The steps, in the order they are asked. Bills come before pay, because they change what can be spent
+// this month and pay does not. A step is done when the household has answered it here or anywhere else
+// in the app.
 const (
 	// Currency is done when somebody confirmed the currency, or when it is fixed: then there is nothing
 	// left to choose here.
 	Currency Step = "currency"
 	// Accounts is done when there is an account that is not archived.
 	Accounts Step = "accounts"
-	// Pay is done when Page.Pay has an item.
-	Pay Step = "pay"
 	// Bills is done when Page.Bills has an item.
 	Bills Step = "bills"
+	// Pay is done when Page.Pay has an item.
+	Pay Step = "pay"
 	// People is done with the second member. Somebody who lives alone skips it.
 	People Step = "people"
 )

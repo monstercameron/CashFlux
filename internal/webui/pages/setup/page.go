@@ -3,13 +3,17 @@
 // Package setup is the page that helps a new household start: one question at a time, each of which
 // can be left for later.
 //
+// The first question is the account people pay from, together with the currency. One amount is enough
+// for an answer: what can be spent, which every bill after it makes more true.
+//
 // page.go holds the frame and which step is open, answer.go what the page says first, steps.go what a
-// step shows and form.go what the forms share. currency.go, accounts.go, regular.go and people.go are
-// the steps themselves, and overview.go the page once nothing is left to ask.
+// step shows and form.go what the forms share. accounts.go, regular.go and people.go are the steps
+// themselves, and overview.go the page once nothing is left to ask.
 package setup
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -22,6 +26,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -39,6 +44,7 @@ type guide struct {
 	rc       *router.Context
 	data     *design.Data[setup.Page]
 	accounts *design.Data[accounts.Page]
+	spend    *design.Data[dashboard.Spendable]
 	change   *design.Command
 	// first is the step the page opened with. An answer changes Page.Next, and the page must not jump
 	// to the next question before the person has seen what became of this one.
@@ -60,6 +66,7 @@ func Page(steps setup.API) router.PageFunc {
 			area: area, rc: rc, change: design.NewCommand(ctx), first: rx.New[*setup.Step](nil), saved: rx.New(0),
 			data:     design.Read(ctx, func(ctx context.Context) (setup.Page, error) { return area.Page(ctx, view) }),
 			accounts: design.Read(ctx, area.Accounts),
+			spend:    design.Read(ctx, area.Spendable),
 		}
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			if page, ok := g.data.Get(t); ok && g.first.Peek() == nil {
@@ -67,8 +74,10 @@ func Page(steps setup.API) router.PageFunc {
 			}
 		})
 		return design.Page(ctx, design.PageOpts{
+			Keys:    map[string]func(){design.KeyAdd: g.moreHere},
 			Title:   kit.Msg("web.setup.title"),
 			Scope:   g.menu,
+			Step:    g.place,
 			Opening: func(t *rx.Track) *design.Opening { return g.opening(ctx, t) },
 			Body: func(ctx context.Context) h.Node {
 				return design.Load(ctx, design.LoadOpts[setup.Page]{Data: g.data, Lines: 4, View: g.body})
@@ -80,22 +89,47 @@ func Page(steps setup.API) router.PageFunc {
 // step is the one that is open, or empty for the overview.
 func (g *guide) step(t *rx.Track) setup.Step {
 	page, _ := g.data.Get(t)
-	if asked := setup.Step(g.rc.Query(t, viewKey)); indexOf(page, asked) >= 0 {
+	if asked := askedWith(setup.Step(g.rc.Query(t, viewKey))); indexOf(page, asked) >= 0 {
 		return asked
 	}
 	if first := g.first.Get(t); first != nil {
-		return *first
+		return askedWith(*first)
 	}
 	return ""
 }
 
+// askedWith is the step whose form asks for something. The currency is a field of the first account
+// and no question of its own.
+func askedWith(step setup.Step) setup.Step {
+	if step == setup.Currency {
+		return setup.Accounts
+	}
+	return step
+}
+
+// questions are the steps with a form of their own.
+func questions(page setup.Page) []setup.StepState {
+	return slices.DeleteFunc(slices.Clone(page.Steps), func(s setup.StepState) bool { return askedWith(s.Step) != s.Step })
+}
+
+// place names what is on the page, down to which form it is: the form for the next person takes the
+// place of the one before. When it changes, the focus goes to the answer. It is empty until
+// the steps are known, and on arrival nothing takes the focus.
+func (g *guide) place(t *rx.Track) string {
+	if !g.data.Ready(t) || g.first.Get(t) == nil {
+		return ""
+	}
+	s := g.shape(t)
+	return fmt.Sprint(s.step, s.kind, s.form)
+}
+
 func indexOf(page setup.Page, step setup.Step) int {
-	return slices.IndexFunc(page.Steps, func(s setup.StepState) bool { return s.Step == step })
+	return slices.IndexFunc(questions(page), func(s setup.StepState) bool { return s.Step == step })
 }
 
 func stateOf(page setup.Page, step setup.Step) setup.StepState {
 	if i := indexOf(page, step); i >= 0 {
-		return page.Steps[i]
+		return questions(page)[i]
 	}
 	return setup.StepState{Step: step}
 }
@@ -104,10 +138,17 @@ func address(step setup.Step) string { return path + "?" + viewKey + "=" + strin
 
 // after is where "Next" and "Skip" lead: the step that follows, or Home after the last one.
 func after(page setup.Page, step setup.Step) string {
-	if i := indexOf(page, step) + 1; i > 0 && i < len(page.Steps) {
-		return address(page.Steps[i].Step)
+	if next := following(page, step); next != "" {
+		return address(next)
 	}
 	return home
+}
+
+func following(page setup.Page, step setup.Step) setup.Step {
+	if all, i := questions(page), indexOf(page, step)+1; i > 0 && i < len(all) {
+		return all[i].Step
+	}
+	return ""
 }
 
 // asking reports that the steps can be shown at all: they are the person's own, and theirs to take.
@@ -117,7 +158,7 @@ func asking(page setup.Page) bool { return page.CanEdit && !page.Sample && len(p
 func (g *guide) menu(context.Context) h.Node {
 	shown := func(t *rx.Track) int {
 		if page, _ := g.data.Get(t); asking(page) {
-			return len(page.Steps)
+			return len(questions(page))
 		}
 		return 0
 	}
@@ -133,7 +174,7 @@ func (g *guide) menu(context.Context) h.Node {
 			return i18n.T(ctx, "web.setup.step.none")
 		}
 		var entries []widgets.MenuEntry
-		for _, state := range g.data.Peek().Steps {
+		for _, state := range questions(g.data.Peek()) {
 			entries = append(entries, g.entry(ctx, state.Step))
 		}
 		entries = append(entries, widgets.MenuEntry{ID: "end", Separator: true},

@@ -91,7 +91,7 @@ func TestANewHousehold(t *testing.T) {
 	if !slices.IsSorted(page.Currencies[1:]) {
 		t.Errorf("not by code: %q", page.Currencies)
 	}
-	want := []setup.StepState{{Step: setup.Currency}, {Step: setup.Accounts}, {Step: setup.Pay}, {Step: setup.Bills}, {Step: setup.People}}
+	want := []setup.StepState{{Step: setup.Currency}, {Step: setup.Accounts}, {Step: setup.Bills}, {Step: setup.Pay}, {Step: setup.People}}
 	if !slices.Equal(page.Steps, want) || page.Next != setup.Currency {
 		t.Errorf("steps = %+v, next %q", page.Steps, page.Next)
 	}
@@ -124,8 +124,8 @@ func TestStepsAreDoneWhereverTheyWereAnswered(t *testing.T) {
 	want := []setup.StepState{
 		{Step: setup.Currency, Done: true},
 		{Step: setup.Accounts}, // an archived account pays nothing
-		{Step: setup.Pay, Done: true, Count: 1},
 		{Step: setup.Bills, Done: true, Count: 3},
+		{Step: setup.Pay, Done: true, Count: 1},
 		{Step: setup.People, Done: true, Count: 2},
 	}
 	if !slices.Equal(page.Steps, want) || page.Next != setup.Accounts {
@@ -225,18 +225,18 @@ func TestSkip(t *testing.T) {
 			t.Errorf("after %q comes %q, want %q", step, got, want)
 		}
 	}
-	next(setup.Pay, setup.Currency)
+	next(setup.Bills, setup.Currency)
 	next(setup.Currency, setup.Accounts)
 	next(setup.Accounts, setup.Accounts) // without an account Home has nothing to say
-	if receipt, err := area.Skip(t.Context(), setup.Pay); err != nil || receipt.Changed() {
+	if receipt, err := area.Skip(t.Context(), setup.Bills); err != nil || receipt.Changed() {
 		t.Errorf("twice: %+v, %v", receipt, err)
 	}
 	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "Checking", domain.TypeChecking))
 	page := read(t, area)
-	if page.Next != setup.Bills || !page.Steps[2].Skipped || page.Steps[1].Skipped || !page.Steps[0].Done {
+	if page.Next != setup.Pay || !page.Steps[2].Skipped || page.Steps[1].Skipped || !page.Steps[0].Done {
 		t.Errorf("steps = %+v, next %q", page.Steps, page.Next)
 	}
-	next(setup.Bills, setup.People)
+	next(setup.Pay, setup.People)
 	next(setup.People, "")
 	if receipt, err := area.Skip(t.Context(), setup.Accounts); err != nil || receipt.Changed() {
 		t.Errorf("a step that is done: %+v, %v", receipt, err)
@@ -263,7 +263,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 	}
 	f.Identity.Become(domain.RoleAdmin)
 	page = read(t, area)
-	if !page.CanEdit || len(page.Steps) != 4 || page.Steps[3].Step != setup.Bills {
+	if !page.CanEdit || len(page.Steps) != 4 || page.Steps[3].Step != setup.Pay {
 		t.Errorf("somebody who may not add people: %+v", page.Steps)
 	}
 	_, err := area.Skip(t.Context(), setup.People)

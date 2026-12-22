@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
@@ -79,6 +81,51 @@ func TestSetupOnRealAnswers(t *testing.T) {
 	if books, err := area.Accounts(ctx); err != nil || books.Accounts != 1 || books.Opening.Cash.Amount.Amount != 243118 {
 		t.Errorf("accounts = %+v, %v", books.Opening, err)
 	}
+}
+
+// The first account settles the currency, and what can be spent is what Home says, before and after a
+// bill.
+func TestTheFirstAccountAnswers(t *testing.T) {
+	area := emptyHousehold(t)
+	ctx := t.Context()
+	form, err := area.AccountForm(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := form.Edit.Draft
+	draft.ID, draft.Name, draft.Currency = "first", "Checking", "CHF"
+	draft.Start = &accounts.Start{Amount: money.New(-1, "CHF")}
+	if _, err := area.AddFirstAccount(ctx, "monday", draft); !errors.As(err, new(*kernel.InvalidError)) {
+		t.Errorf("a minus: %v", err)
+	}
+	draft.Start.Amount = money.New(243118, "CHF")
+	if _, err := area.AddFirstAccount(ctx, "monday", withCurrency(draft, "nonsense")); !errors.As(err, new(*kernel.InvalidError)) {
+		t.Errorf("no such currency: %v", err)
+	}
+	do(t)(area.AddFirstAccount(ctx, "monday", draft))
+	page, err := area.Page(ctx, setup.View{})
+	if err != nil || page.Currency != "CHF" || !page.CurrencyFixed || page.WeekStart != "monday" || page.Next != setup.Bills {
+		t.Errorf("%+v, %v", page, err)
+	}
+	home := func(want int64) {
+		t.Helper()
+		got, err := area.Spendable(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, err := area.home.Page(ctx, dashboard.View{})
+		if err != nil || !got.Left.Amount.Equal(money.New(want, "CHF")) || !reflect.DeepEqual(got, all.Spendable) {
+			t.Errorf("setup says %+v, Home %+v, %v", got.Left, all.Spendable.Left, err)
+		}
+	}
+	home(243118)
+	do(t)(area.AddBill(ctx, recurring.Draft{ID: "rent", Name: "Rent", Amount: money.New(140000, "CHF"), Cadence: "monthly", NextDue: page.Today, AccountID: "first"}))
+	home(103118)
+}
+
+func withCurrency(draft accounts.Draft, code string) accounts.Draft {
+	draft.Currency = code
+	return draft
 }
 
 func TestSetupRefusesASign(t *testing.T) {

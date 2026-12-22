@@ -16,7 +16,7 @@ import (
 )
 
 // steps are the questions in the order to ask them.
-var steps = []Step{Currency, Accounts, Pay, Bills, People}
+var steps = []Step{Currency, Accounts, Bills, Pay, People}
 
 func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) (Page, error) {
 	f, err := read(r)
@@ -88,8 +88,8 @@ func (f facts) steps(canManage bool, p Page) (list []StepState, next Step) {
 	list = []StepState{
 		{Step: Currency, Done: f.confirmed || f.fixed},
 		{Step: Accounts, Done: inUse > 0, Count: inUse},
-		{Step: Pay, Done: len(p.Pay) > 0, Count: len(p.Pay)},
 		{Step: Bills, Done: len(p.Bills) > 0, Count: len(p.Bills)},
+		{Step: Pay, Done: len(p.Pay) > 0, Count: len(p.Pay)},
 	}
 	if canManage {
 		list = append(list, StepState{Step: People, Done: len(p.People) > 1, Count: len(p.People)})

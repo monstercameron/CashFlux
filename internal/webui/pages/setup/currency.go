@@ -3,9 +3,6 @@
 package setup
 
 import (
-	"context"
-
-	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -13,31 +10,35 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// currencyForm asks for the currency alone. The first day of the week comes with it: the form says
-// which one it is, and the settings change it.
-func (g *guide) currencyForm(ctx context.Context) h.Node {
-	page := g.data.Peek()
+// currencyField asks which currency the household counts in, as a part of its first account. The one
+// of the region is chosen already and is called a guess. The first day of the week comes with it: the
+// field says which one it is, and the settings change it.
+func currencyField(m *validate.TypedForm[accountDraft], page setup.Page) widgets.FormField[accountDraft] {
 	options := make([]kit.Option, len(page.Currencies))
 	for i, code := range page.Currencies {
 		options[i] = kit.Option{Value: code, Label: kit.Msg("web.setup.currency.option", i18n.Str("name", currencyName(code)), i18n.Str("code", code))}
 	}
-	return ask(ctx, g, asked[string]{
-		step: setup.Currency, initial: page.Currency, next: after(page, setup.Currency),
-		fields: func(m *validate.TypedForm[string]) []widgets.FormField[string] {
-			return []widgets.FormField[string]{design.ChoiceInput(m, widgets.Field{
-				Name: "currency", Label: kit.Msg("web.setup.currency"), Required: true,
-				Help: kit.Msg("web.setup.currency." + string(page.WeekStart)),
-			}, func(code string) string { return code }, func(code *string, v string) { *code = v }, options)}
-		},
-		save: func(ctx context.Context, code string) (kernel.Receipt, error) {
-			return g.area.SetCurrency(ctx, code, page.WeekStart)
-		},
-	})
+	help := "web.setup.currency."
+	if page.Currency != "" && !confirmed(page) {
+		help += "guess."
+	}
+	return design.ChoiceInput(m, widgets.Field{
+		Name: "currency", Label: kit.Msg("web.setup.currency"), Help: kit.Msg(help + string(page.WeekStart)), Required: true,
+	}, func(d accountDraft) string { return d.Currency }, func(d *accountDraft, v string) { d.Currency = v }, options)
+}
+
+// confirmed reports that somebody has chosen the currency before, here or in the settings.
+func confirmed(page setup.Page) bool {
+	for _, s := range page.Steps {
+		if s.Step == setup.Currency {
+			return s.Done
+		}
+	}
+	return true
 }
 
 func currencyName(code string) string {

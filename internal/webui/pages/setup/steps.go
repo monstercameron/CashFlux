@@ -47,7 +47,7 @@ func (g *guide) shape(t *rx.Track) shape {
 		return shape{kind: viewer}
 	case step == "":
 		return shape{kind: overview}
-	case g.adding(t) || unanswered(page, step):
+	case g.adding(t) || !stateOf(page, step).Done:
 		return shape{step: step, kind: question, form: g.saved.Get(t)}
 	}
 	return shape{step: step, kind: answered}
@@ -55,16 +55,7 @@ func (g *guide) shape(t *rx.Track) shape {
 
 // adding reports that somebody asked for the form of one more.
 func (g *guide) adding(t *rx.Track) bool {
-	return g.step(t) != setup.Currency && g.rc.Query(t, design.OpenKey) == design.OpenNew
-}
-
-// unanswered reports that a step shows its form by itself. The currency can be chosen again for as
-// long as nothing is counted in it.
-func unanswered(page setup.Page, step setup.Step) bool {
-	if step == setup.Currency {
-		return !page.CurrencyFixed
-	}
-	return !stateOf(page, step).Done
+	return g.rc.Query(t, design.OpenKey) == design.OpenNew
 }
 
 func (g *guide) body(ctx context.Context, _ rx.Getter[setup.Page]) h.Node {
@@ -97,8 +88,6 @@ func column(ctx context.Context, body func(context.Context) h.Node) h.Node {
 
 func (g *guide) form(ctx context.Context, step setup.Step) h.Node {
 	switch step {
-	case setup.Currency:
-		return g.currencyForm(ctx)
 	case setup.Accounts:
 		return g.accountForm(ctx)
 	case setup.People:
@@ -107,27 +96,31 @@ func (g *guide) form(ctx context.Context, step setup.Step) h.Node {
 	return g.regularForm(ctx, step)
 }
 
-// added shows what a step has brought so far, and the way on.
+// added shows what a step has brought so far, and the way on, which says what is asked next.
 func (g *guide) added(ctx context.Context, step setup.Step) h.Node {
-	to := after(g.data.Peek(), step)
-	next := widgets.Action{ID: "next", Label: kit.Msg("web.setup.next"), OnClick: func() { g.rc.Navigate(to) }}
-	if to == home {
-		next.Label = kit.Msg("web.setup.home")
-	}
-	if step == setup.Currency {
-		return buttons(ctx, next, widgets.Action{
-			ID: "change", Label: kit.Msg("web.setup.currency.change"), Variant: kit.Outline,
-			OnClick: func() { g.rc.Navigate("/settings?view=currencies") },
-		})
-	}
-	more := widgets.Action{
-		ID: "more", Label: kit.Msg("web.setup." + string(step) + ".more"), Variant: kit.Outline,
-		OnClick: func() { g.rc.Navigate(address(step) + "&" + design.OpenKey + "=" + design.OpenNew) },
+	to, label := home, "web.setup.home"
+	if next := following(g.data.Peek(), step); next != "" {
+		to, label = address(next), "web.setup.next."+string(next)
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return g.list(ctx, step) },
-		func(ctx context.Context) h.Node { return buttons(ctx, next, more) },
+		func(ctx context.Context) h.Node {
+			return buttons(ctx, widgets.Action{ID: "next", Label: kit.Msg(label), OnClick: func() { g.rc.Navigate(to) }},
+				widgets.Action{ID: "more", Label: kit.Msg("web.setup." + string(step) + ".more"), Variant: kit.Outline, OnClick: func() { g.more(step) }})
+		},
 	}})
+}
+
+// moreHere does what the button for another one does, where there is one.
+func (g *guide) moreHere() {
+	if s := g.shape(rx.Untracked()); s.kind == answered {
+		g.more(s.step)
+	}
+}
+
+// more opens the form for another one.
+func (g *guide) more(step setup.Step) {
+	g.rc.Navigate(address(step) + "&" + design.OpenKey + "=" + design.OpenNew)
 }
 
 func (g *guide) list(ctx context.Context, step setup.Step) h.Node {
@@ -168,7 +161,7 @@ func (g *guide) sample(ctx context.Context, own bool) h.Node {
 			}),
 			Then: func(receipt kernel.Receipt) {
 				onlyNow = receipt.OnlyNow
-				g.rc.Navigate(address(setup.Currency))
+				g.rc.Navigate(address(setup.Accounts))
 			},
 		})
 	}}}

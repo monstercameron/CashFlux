@@ -38,7 +38,7 @@ func groups(ctx context.Context, page setup.Page) []design.Group {
 	known := design.Group{ID: "known", Title: i18n.T(ctx, "web.setup.all.known")}
 	for _, state := range page.Steps {
 		known.Rows = append(known.Rows, design.Row{
-			ID: string(state.Step), Title: i18n.T(ctx, "web.setup."+string(state.Step)), Href: address(state.Step), Reading: reading(ctx, page, state),
+			ID: string(state.Step), Title: i18n.T(ctx, "web.setup."+string(state.Step)), Href: whereItIs(state.Step), Reading: reading(ctx, page, state),
 		})
 	}
 	ahead := design.Group{ID: "ahead", Title: i18n.T(ctx, "web.setup.all.ahead")}
@@ -49,6 +49,15 @@ func groups(ctx context.Context, page setup.Page) []design.Group {
 		return []design.Group{known}
 	}
 	return []design.Group{known, ahead}
+}
+
+// whereItIs is where an answer can be seen and changed. Once amounts are recorded, another currency needs
+// an exchange rate, which the settings ask for.
+func whereItIs(step setup.Step) string {
+	if step == setup.Currency {
+		return "/settings?view=currencies"
+	}
+	return address(step)
 }
 
 func reading(ctx context.Context, page setup.Page, state setup.StepState) string {

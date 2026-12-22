@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -23,44 +24,52 @@ type asked[T any] struct {
 	initial T
 	fields  func(*validate.TypedForm[T]) []widgets.FormField[T]
 	save    func(context.Context, T) (kernel.Receipt, error)
-	// next is where a saved form leads. Empty stays on the step, which then shows what was added.
-	next string
 }
 
-// ask draws the form. Giving it up leads back to what was added, or out of the setup when there is
-// nothing yet; "Skip" is the way to the next question.
+// ask draws the form. Beside the button that saves is the way on without it: "Skip" while the step
+// has nothing yet, and "Cancel" for one more, which leads back to what was added.
 func ask[T any](ctx context.Context, g *guide, a asked[T]) h.Node {
-	copy, saved := "web.setup."+string(a.step), false
+	copy := "web.setup." + string(a.step)
 	return design.Editor(ctx, design.EditorOpts[T]{
 		Initial: a.initial, Fields: a.fields, SaveLabel: kit.Msg(copy + ".save"), Saved: kit.Msg(copy + ".saved"),
-		Save: func(ctx context.Context, draft T) (kernel.Receipt, error) {
-			receipt, err := a.save(ctx, draft)
-			saved = err == nil
-			return receipt, err
-		},
+		Save: a.save,
 		Close: func() {
-			if saved {
-				g.saved.Update(func(n int) int { return n + 1 })
-			}
-			switch {
-			case saved && a.next != "":
-				g.rc.Navigate(a.next)
-			case g.adding(rx.Untracked()):
+			g.saved.Update(func(n int) int { return n + 1 })
+			if g.adding(rx.Untracked()) {
 				g.rc.SetQuery(design.OpenKey, "")
-			case !saved:
-				g.rc.Navigate(home)
 			}
 		},
+		GiveUp: func() {
+			if g.oneMore(rx.Untracked(), a.step) {
+				g.rc.SetQuery(design.OpenKey, "")
+				return
+			}
+			g.skip(a.step)
+		},
+		GiveUpLabel: kit.Fn(func(t *rx.Track) string {
+			page, _ := g.data.Get(t)
+			switch {
+			case g.oneMore(t, a.step):
+				return i18n.T(ctx, "web.setup.cancel")
+			case a.step == setup.People && len(page.People) > 0:
+				return i18n.T(ctx, "web.setup.people.alone")
+			}
+			return i18n.T(ctx, "web.setup.skip")
+		}),
 	})
 }
 
+// oneMore reports that the form is for another one, with something to go back to.
+func (g *guide) oneMore(t *rx.Track, step setup.Step) bool {
+	page, _ := g.data.Get(t)
+	return g.adding(t) && stateOf(page, step).Done
+}
+
 // skip leaves a step for later. Nothing of what stands in its form is saved.
-func (g *guide) skip(step setup.Step) func() {
-	return func() {
-		to := after(g.data.Peek(), step)
-		g.change.Run(design.RunOpts{
-			Do:   func(ctx context.Context) (kernel.Receipt, error) { return g.area.Skip(ctx, step) },
-			Then: func(kernel.Receipt) { g.rc.Navigate(to) },
-		})
-	}
+func (g *guide) skip(step setup.Step) {
+	to := after(g.data.Peek(), step)
+	g.change.Run(design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return g.area.Skip(ctx, step) },
+		Then: func(kernel.Receipt) { g.rc.Navigate(to) },
+	})
 }

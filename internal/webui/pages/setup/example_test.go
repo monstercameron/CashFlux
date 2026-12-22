@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -41,6 +42,9 @@ type example struct {
 	accounts   []accounts.Draft
 	pay, bills []recurring.Draft
 	people     []setup.Person
+	saves      bool
+	// spend takes the place of the simple sum of Spendable.
+	spend *dashboard.Spendable
 }
 
 var (
@@ -107,8 +111,8 @@ func (e *example) steps() ([]setup.StepState, setup.Step) {
 	steps := []setup.StepState{
 		{Step: setup.Currency, Done: e.currency != "" || len(e.accounts) > 0},
 		{Step: setup.Accounts, Done: len(e.accounts) > 0, Count: len(e.accounts)},
-		{Step: setup.Pay, Done: len(e.pay) > 0, Count: len(e.pay)},
 		{Step: setup.Bills, Done: len(e.bills) > 0, Count: len(e.bills)},
+		{Step: setup.Pay, Done: len(e.pay) > 0, Count: len(e.pay)},
 		{Step: setup.People, Done: len(e.people) > 1, Count: len(e.people)},
 	}
 	var next setup.Step
@@ -180,6 +184,36 @@ func (e *example) Accounts(context.Context) (accounts.Page, error) {
 	return page, nil
 }
 
+func (e *example) Kept() bool { return e.saves }
+
+// Spendable takes all bills off the cash. What really counts is the business of the kernel.
+func (e *example) Spendable(ctx context.Context) (dashboard.Spendable, error) {
+	books, err := e.Accounts(ctx)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err != nil {
+		return dashboard.Spendable{}, err
+	}
+	if e.spend != nil {
+		return *e.spend, nil
+	}
+	// Page may not have been read yet, so the day is not taken from there.
+	today := design.Use(ctx).Kernel.Today()
+	out := dashboard.Spendable{State: dashboard.Unknown, Until: today.AddDate(0, 1, -today.Day()), Cash: books.Opening.Cash, Left: books.Opening.Cash, Lacking: money.Zero(books.Opening.Cash.Amount.Currency)}
+	for _, a := range e.accounts {
+		if a.Type == "checking" || a.Type == "savings" {
+			out.State = dashboard.Fine
+		}
+	}
+	for _, bill := range e.bills {
+		out.Left.Amount, _ = out.Left.Amount.Add(bill.Amount.Neg())
+	}
+	if out.State == dashboard.Fine && !out.Left.Amount.IsPositive() {
+		out.State, out.Lacking = dashboard.Short, out.Left.Amount.Neg()
+	}
+	return out, nil
+}
+
 func sum(base string, amounts []money.Money) kernel.Total {
 	total := kernel.Total{Amount: money.Zero(base)}
 	for _, amount := range amounts {
@@ -247,6 +281,16 @@ func (e *example) AddAccount(_ context.Context, draft accounts.Draft) (kernel.Re
 		problems = append(problems, kernel.Problem{Field: "opening", Code: accounts.ProblemNegative})
 	}
 	return e.do(problems, func() { e.accounts = append(e.accounts, draft) })
+}
+
+func (e *example) AddFirstAccount(ctx context.Context, week setup.WeekStart, draft accounts.Draft) (kernel.Receipt, error) {
+	if draft.Start == nil || draft.Start.Amount.IsNegative() {
+		return e.AddAccount(ctx, draft)
+	}
+	e.mu.Lock()
+	e.currency, e.week = draft.Currency, week
+	e.mu.Unlock()
+	return e.AddAccount(ctx, draft)
 }
 
 func (e *example) AddPay(_ context.Context, draft recurring.Draft) (kernel.Receipt, error) {
