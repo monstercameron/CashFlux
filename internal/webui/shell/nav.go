@@ -20,7 +20,7 @@ var groups = []struct {
 }{
 	{"daily", []destination{
 		{"dashboard", "/"}, {"transactions", "/transactions"}, {"accounts", "/accounts"},
-		{"recurring", "/recurring"}, {"todo", "/todo"},
+		{"recurring", "/recurring"}, {"todo", "/todo"}, {"household", "/household"},
 	}},
 	{"plan", []destination{
 		{"budgets", "/budgets"}, {"goals", "/goals"}, {"allocate", "/allocate"}, {"debt", "/debt"},
@@ -32,8 +32,8 @@ var groups = []struct {
 	}},
 	{"setup", []destination{
 		{"categories", "/categories"}, {"rules", "/rules"}, {"documents", "/documents"},
-		{"artifacts", "/artifacts"}, {"household", "/household"}, {"studio", "/studio"},
-		{"activity", "/activity"}, {"settings", "/settings"}, {"help", "/help"}, {"about", "/about"},
+		{"artifacts", "/artifacts"}, {"studio", "/studio"}, {"activity", "/activity"},
+		{"settings", "/settings"}, {"help", "/help"}, {"about", "/about"},
 	}},
 }
 
@@ -66,7 +66,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.nav.assistant":     "Assistant",
 	"web.nav.categories":    "Categories",
 	"web.nav.rules":         "Rules",
-	"web.nav.documents":     "Documents",
+	"web.nav.documents":     "Imports",
 	"web.nav.artifacts":     "Files",
 	"web.nav.household":     "Household",
 	"web.nav.studio":        "Studio",
