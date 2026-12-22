@@ -1344,28 +1344,15 @@ type dashTaskRowProps struct {
 
 // dashTaskRow renders one dashboard To-do row with an inline complete checkbox and
 // a title that drills into /todo. Its own component so the toggle/nav hooks stay
-// at stable positions across the list (the On* loop gotcha). Toggling completion
-// writes the task and bumps the data revision (content change, not layout — the
-// bento FLIP signature is undisturbed).
+// at stable positions across the list (the On* loop gotcha).
 func dashTaskRow(props dashTaskRowProps) ui.Node {
 	t := props.Task
 	nav := router.UseNavigate()
-	app := appstate.Default
-	rev := uistate.UseDataRevision()
 	done := t.Status == domain.StatusDone
 
 	toggle := ui.UseEvent(func() {
-		if app == nil {
-			return
-		}
-		nt := t
-		if done {
-			nt.Status = domain.StatusOpen
-		} else {
-			nt.Status = domain.StatusDone
-		}
-		if err := app.PutTask(nt); err == nil {
-			rev.Set(rev.Get() + 1)
+		if problem := setTaskDone(t.ID, !done); problem != "" {
+			uistate.PostNotice(problem, true)
 		}
 	})
 	// QA CF-28: drilling from a dashboard row scrolls to and pulses THAT task on

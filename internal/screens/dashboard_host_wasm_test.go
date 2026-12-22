@@ -178,6 +178,41 @@ func TestOpeningTheDashboardChangesNoRecords(t *testing.T) {
 	}
 }
 
+// Ticking a repeating to-do on the dashboard creates the next one, as on the to-do page.
+func TestTickingARepeatingTaskOnTheDashboardKeepsItsSeries(t *testing.T) {
+	app := agrApp(t)
+	defer app.Store().Close()
+	due := time.Now().AddDate(0, 0, -1)
+	if err := app.PutTask(domain.Task{
+		ID: "filter", Title: "Clean the filter", Status: domain.StatusOpen, Priority: domain.PriorityHigh,
+		Due: time.Date(due.Year(), due.Month(), due.Day(), 0, 0, 0, 0, time.UTC), Recurrence: domain.CadenceMonthly,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := mountDashboard(t, agrDay)
+	h.wants(t, "todo", "Clean the filter")
+	for _, button := range h.AllByTag("button") {
+		if button.Attr("aria-label") == uistate.T("dashboard.todoComplete", "Clean the filter") {
+			button.Click()
+			break
+		}
+	}
+	h.Stabilize()
+	var open, done int
+	for _, task := range app.Tasks() {
+		switch {
+		case task.Title != "Clean the filter":
+		case task.Status == domain.StatusDone:
+			done++
+		case task.Due.After(due):
+			open++
+		}
+	}
+	if done != 1 || open != 1 {
+		t.Fatalf("%d done and %d coming, want one of each", done, open)
+	}
+}
+
 func TestDashboardReadsAgainOnlyAfterAChange(t *testing.T) {
 	app := agrApp(t)
 	defer app.Store().Close()
