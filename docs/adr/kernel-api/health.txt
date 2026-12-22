@@ -1,6 +1,278 @@
 The exported API of internal/kernel/health. Written by: go run ./tools/kernelgate -update
 
+const Below
+const Bill
+const BudgetsFactor
+const CardsFactor
+const CostsMore
+const Critical
+const Down
+const Excellent
+const Fair
+const Good
+const Keeps
+const KeptFactor
+const Lasts
+const Leaves
+const NoBudgets
+const NoCards
+const NoCash
+const NoDebts
+const NoLimits
+const NoMonth
+const NoPayments
+const NoPoints
+const NoRate
+const NoSpending
+const NoStart
+const NotCompared
+const NothingIn
+const NothingMoved
+const OnTarget
+const Overspends
+const Owes
+const OwesNothing
+const PayCut
+const PaymentsFactor
+const Pays
+const PaysFromNothing
+const Rates
+const ReserveFactor
+const Same
+const Short
+const Spares
+const Unread
+const Up
+const Weak
+const WorthFactor
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns the judgement and everything it rests on, for the whole household at the end of
+// today. A part that cannot be read or worked out is in NotCounted and is no error.
+Page(ctx context.Context) (Page, error)
+}
+type Band string
+type BandRange struct {
+BandBand
+From, Toint
+}
+type Basis struct {
+// Income is Kept.In, Spending is Reserve.Month and Cash is Reserve.Cash.
+Income, Spending, Cashmoney.Money
+// Owed is what is owed on all cards, with those that have no limit.
+Owedmoney.Money
+}
+type Budgets struct {
+// Kept of Count budgets have spent no more than there is.
+Kept, Countint
+// Last means that they are judged for the period in which last month ended, because less than a
+// tenth of this month is over. Otherwise it is the period that runs now.
+Lastbool
+// Month is the first day of the month that Budgets shows for it.
+Monthtime.Time
+// Over are the budgets that went over, largest first, with how much too much was spent.
+Over[]Item
+}
+type Card struct {
+Item
+Limit*money.Money
+}
+type Cards struct {
+// Owed and Limits are the sums of the cards with a limit. A card that was overpaid counts as zero.
+Owed, Limitsmoney.Money
+// Percent is Owed as a part of Limits, in hundredths of a percent.
+Percentint
+// Short is how much less owed would be good, nil when it is good.
+Short*money.Money
+// Cards are the cards in use, the one with the largest part of its limit in use first and those
+// without a limit last.
+Cards[]Card
+}
+type Change struct {
+WayWay
+Pointsint
+}
+type Debt struct {
+Item
+Knownbool
+}
+type Factor struct {
+KindFactorKind
+// Points are the ones it has out of Of. The Of of all Factors add up to 100.
+Points, Ofint
+// Percent is the part of its points it has, and GoodFrom the part it has where it begins to be
+// good, both from 0 to 100.
+Percent, GoodFromint
+RatingRating
+// Missing are the currencies left out of its evidence, sorted.
+Missing[]string
+}
+type FactorKind string
+type Habit struct {
+CategoryID, Namestring
+Recent, Usualmoney.Money
+From, Totime.Time
+}
+type Item struct {
+ID, Namestring
+Amountmoney.Money
+}
+type Kept struct {
+CaseKeptCase
+// In and Out follow the rules of Month. Left is their difference and never negative: Case says
+// which of them is larger.
+In, Out, Leftmoney.Money
+// Percent is Left as a part of In, in hundredths of a percent, for Keeps.
+Percentint
+// Short is how much more would have to be kept a month to be good, nil when it is good.
+Short*money.Money
+// Higher are at most three categories that cost more than usual, largest difference first.
+Higher[]Habit
+// Bills is what the active repeating payments cost a month, as on Bills.
+Billskernel.Total
+}
+type KeptCase string
+type Month struct {
+From, Totime.Time
+In, Out, Keptmoney.Money
+}
+type NotCounted struct {
+KindFactorKind
+ReasonReason
+// Day is what Worth.Day would be, for WorthFactor. Zero for the others.
+Daytime.Time
+// Missing are the currencies without a rate, for NoRate.
+Missing[]string
+// AccountID is the only card there is, for NoLimits. It is empty when there are several.
+AccountIDstring
+}
+type Outcome struct {
+// Percent is how much less comes in, 10, 20, 30 and 50, for PayCut, and how many points higher the
+// rates are, 3, 5 and 10, for Rates. The second size is the standard one.
+Percentint
+// Bill is the size of a Bill: four round amounts near a quarter, a half, one and two months of
+// Basis.Spending. The second is the standard one.
+Billmoney.Money
+CaseOutcomeCase
+// Amount is never negative.
+Amountmoney.Money
+// Tenths is in tenths of a month, rounded down.
+Tenthsint64
+// Interest is what Amount would cost in the first month at the average rate of the cards, for Owes.
+// It is nil when no card has a rate.
+Interest*money.Money
+// Year is twelve times the exact interest behind Amount, for CostsMore, and rounded by itself.
+Yearmoney.Money
+}
+type OutcomeCase string
+type Page struct {
+Todaytime.Time
+// Empty means that there is no account in use. Then only Today and CanEdit are filled in.
+Emptybool
+// CanEdit is false for a member who may only look.
+CanEditbool
+
+// Score is nil while there is too little to judge: no whole month, or fewer than two Factors.
+Score*Score
+// Ready is the day after the first whole month will be over, when that brings the first score.
+// It is zero when there is a score, and when waiting alone does not help.
+Readytime.Time
+// Bands are the ranges of the score, best first. They cover 0 to 100 without gaps.
+Bands[]BandRange
+
+// Factors are the ones that count, in the order of the points they lost, most first, and in the
+// order of the FactorKind constants when they lost the same. What Score.Deducted took off counts
+// as lost by Kept. Without a Score they are the ones that are known, with Points and Of zero.
+Factors[]Factor
+// NotCounted are the other factors, in the order of the constants. Factors and NotCounted
+// together name every kind once.
+NotCounted[]NotCounted
+
+// The evidence for Factors. Each is there exactly when its kind is in Factors, and nil otherwise.
+Kept*Kept
+Reserve*Reserve
+Payments*Payments
+Budgets*Budgets
+Cards*Cards
+Worth*Worth
+// Months are the whole months the averages are from, oldest first, one to three. Without a whole
+// month there are none.
+Months[]Month
+
+// History is the score at the end of each of the last eleven months and now, oldest first. Earlier
+// scores are worked out again from the records, with the budgets, limits and payments of today. A
+// month without a score is left out. With fewer than two scores to compare it is empty.
+History[]Reading
+ChangeChange
+
+// Shocks are what would happen if something went wrong, in the order of the ShockKind constants.
+// One that cannot be worked out is left out.
+Shocks[]Shock
+BasisBasis
+
+// Missing are all currencies left out of a figure of this page, sorted and without repeats.
+Missing[]string
+}
+type Payments struct {
+CasePaymentsCase
+// Month is the sum of the smallest payments that debts ask for, and Income is Kept.In.
+Month, Incomemoney.Money
+// Percent is Month as a part of Income, in hundredths of a percent, for Pays.
+Percentint
+// Short is how much less a month would be good, nil when it is good and without income.
+Short*money.Money
+// Debts are the accounts in use on which something is owed, largest payment first.
+Debts[]Debt
+}
+type PaymentsCase string
+type Rating string
+type Reading struct {
+Daytime.Time
+Pointsint
+}
+type Reason string
+type Reserve struct {
+// Cash is what can be spent now: checking, debit, savings and cash accounts in use, unless they are
+// left out by choice. It is negative when they are overdrawn.
+Cashmoney.Money
+// Month is what has to be paid in an average month: spending as in Month, and loan payments, also
+// when they are booked as transfers.
+Monthmoney.Money
+// Tenths is how long Cash lasts, in tenths of a month, and 0 without cash.
+Tenthsint64
+// Short is how much more cash would be good, nil when it is good.
+Short*money.Money
+// Accounts add up to Cash, largest first.
+Accounts[]Item
+}
+type Score struct {
+// Points is the sum of the points of Factors less Deducted, from 0 to 100.
+Pointsint
+BandBand
+// Gap is the first of Factors, the one that cost most. It is empty exactly when Points is 100.
+GapFactorKind
+// Deducted is what was taken off on top because more goes out than comes in: 15, or less when
+// there were fewer points to take. It is zero otherwise.
+Deductedint
+}
+type Shock struct {
+KindShockKind
+Sizes[]Outcome
+// Standard is the place in Sizes of the one to show first.
+Standardint
+}
+type ShockKind string
+type Way string
+type Worth struct {
+// Day is the first day of the month five months before this one, the day on which Net worth opens
+// its window of six months, and Before the net worth when that day began.
+Daytime.Time
+Before, Nowmoney.Money
+WayWay
+// Percent is the change as a part of Before, in hundredths of a percent and never negative.
+Percentint
+// Short is how much more net worth now would be good, nil when it is good.
+Short*money.Money
+}
