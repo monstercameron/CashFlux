@@ -28,6 +28,7 @@ type watched struct {
 	preview func(*assistant.Preview)
 	month   func(*assistant.Insights)
 	refuse  error
+	hold    bool // an answer stays at its first word until it is stopped
 
 	mu   sync.Mutex
 	sent []assistant.Sending
@@ -77,7 +78,12 @@ func (w *watched) Send(ctx context.Context, s assistant.Sending, words func(stri
 	w.mu.Lock()
 	w.sent = append(w.sent, s)
 	w.mu.Unlock()
-	return w.API.Send(ctx, s, words)
+	return w.API.Send(ctx, s, func(text string) {
+		words(text)
+		if w.hold {
+			<-ctx.Done()
+		}
+	})
 }
 
 func (w *watched) Approve(ctx context.Context, a assistant.Approval) (kernel.Receipt, error) {
@@ -200,7 +206,7 @@ func TestTooDear(t *testing.T) {
 }
 
 func TestStopAndAskAgain(t *testing.T) {
-	s := open(t, page.Example(), "/assistant?open=failed")
+	s := open(t, &watched{API: page.Example(), hold: true}, "/assistant?open=failed")
 	s.WaitFor("the reason", has(s, "OpenAI did not answer. Your question is kept."))
 	s.Press("button", "Ask again")
 	s.Press("button", "Stop")

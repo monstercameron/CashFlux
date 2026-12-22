@@ -82,9 +82,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		rx.WatchSync(ctx, func(t *rx.Track) { model.Value(t); saved.Set(false) })
 	}
 	command, versions := NewCommand(ctx), newConflict(o)
-	removed := func(kernel.Receipt) { saved.Set(true); o.Close() }
-	// A form taken away in the moment it ends stops the whole page: GoWebFrameWidgets#236.
-	done := func(kernel.Receipt) { saved.Set(true); rx.After(ctx, untilUnlocked, o.Close) }
+	done := func(kernel.Receipt) { saved.Set(true); o.Close() }
 	leaving := func(t *rx.Track) bool { return closes && saved.Get(t) }
 	undecidedText := kit.Msg("web.conflict.undecided").Getter(ctx)
 	area, fields := &h.ElRef{}, o.Fields(model)
@@ -96,6 +94,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 			switch {
 			case errors.Is(refused, errTheirs):
 				done(receipt)
+				awaitRemoval(saving)
 				return nil
 			case errors.Is(refused, errUndecided):
 				leadToProblem(ctx, area, fields, refused)
@@ -105,6 +104,10 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 				Do:   func(context.Context) (kernel.Receipt, error) { return receipt, refused },
 				Done: o.Saved, Then: done, Final: o.Final,
 			})
+			if err == nil {
+				awaitRemoval(saving)
+				return nil
+			}
 			model.ApplyRPCError(err) // opens a Fold with a refused field, or the form overlooks it
 			leadToProblem(ctx, area, fields, err)
 			return err
@@ -121,7 +124,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, o.above(ctx, model)...)
 	// The question is put up only when it is asked, or it would open under the drawer.
 	items = append(items, widgets.Form(ctx, opts), h.If(versions.open.Get, versions.dialog))
-	return h.Div(append(items, o.below(ctx, command, removed)...)...)
+	return h.Div(append(items, o.below(ctx, command, done)...)...)
 }
 
 // complete fills in what a page left out.
@@ -187,13 +190,19 @@ func saysField[T any](sentences rx.Getter[[]Sentence]) widgets.FormField[T] {
 	}}}
 }
 
+// awaitRemoval gives a saved form the time to be taken away before its task ends. Taken away in the
+// moment the task ends it stops the whole page: GoWebFrameWidgets#236.
+func awaitRemoval(saving context.Context) {
+	select {
+	case <-saving.Done():
+	case <-time.After(untilUnlocked):
+	}
+}
+
 // leadToProblem puts the caret in the first refused field. Without one it brings the message into
 // view and leaves the caret on the button, for trying again. The form is locked while it saves,
 // which loses the caret, so this waits until the form is open again.
 func leadToProblem[T any](ctx context.Context, area *h.ElRef, fields []widgets.FormField[T], err error) {
-	if err == nil {
-		return
-	}
 	refused := map[string]string{}
 	var provider interface{ FieldErrors() map[string]string }
 	if errors.As(err, &provider) {

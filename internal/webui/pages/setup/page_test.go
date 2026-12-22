@@ -104,6 +104,7 @@ func TestFromNothingToSetUp(t *testing.T) {
 	s.Fill("Your name", "Maya")
 	s.Press("button", "Add person")
 	s.WaitFor("the first person", has(s, "So far it is only Maya."))
+	s.WaitFor("the empty form", func() bool { return s.Field("Name").Value() == "" })
 	s.Fill("Name", "Ben")
 	s.Press("button", "Add person")
 	s.WaitFor("the second person", has(s, "2 people share this household."))
