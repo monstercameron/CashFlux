@@ -593,10 +593,10 @@ func computeAtoms(d Data) map[string]float64 {
 					creditLimitTotal, creditLimitErr = money.Add(creditLimitTotal, converted.Amount)
 				}
 				if bal, ok := bals[a.ID]; ok {
-					mag, err := (money.Money{Amount: bal.Amount, Currency: bal.Currency}).AbsChecked()
+					owed, err := owedOn(a, bal)
 					if err == nil {
 						var converted money.Money
-						converted, err = checkedRates.ToBase(mag)
+						converted, err = checkedRates.ToBase(owed)
 						if err == nil && revolvingErr == nil {
 							revolvingBal, err = money.Add(revolvingBal, converted.Amount)
 						}
@@ -717,32 +717,29 @@ func computeAtoms(d Data) map[string]float64 {
 // ticket specifies when flex-mode (BG2) isn't driving the figure. Money is major
 // units of the base currency; the daily_allowance molecule divides the two.
 func addDailyAllowanceVars(out map[string]float64, d Data, major func(int64) float64, start, end time.Time) {
-	// Days left: ceil of the hours from Now to the period end, floored at 0 once the
-	// period has ended (a spent period yields a $0/day allowance via safediv).
-	daysLeft := 0
-	if end.After(d.Now) {
-		hours := end.Sub(d.Now).Hours()
-		daysLeft = int(hours / 24)
-		if hours > float64(daysLeft)*24 {
-			daysLeft++ // ceil so a partial final day still counts as a day to spread over
-		}
-		if daysLeft < 1 {
-			daysLeft = 1
-		}
-	}
+	// Today is a day where the person is, and a period ends at midnight UTC: count days on the
+	// calendar and not hours, or an evening west of Greenwich loses one.
+	daysLeft := max(dateutil.DaysBetween(d.Now, end), 0)
 	out["days_left"] = float64(daysLeft)
 
-	// Remaining discretionary: Σ max(0, limit − spent) over each budget's own period.
+	// Remaining discretionary: Σ max(0, limit − spent) over each budget's own period, in the base
+	// currency. One budget that cannot be worked out leaves no sum to state.
 	var remaining int64
 	for _, b := range d.Budgets {
 		bs, be := budgeting.PeriodRange(b.Period, d.Now, d.WeekStart)
 		spent, err := budgeting.Spent(b, d.budgetLedger(), bs, be, d.Rates)
 		if err != nil {
-			continue
+			return
 		}
-		left := b.Limit.Amount - spent.Amount
-		if left > 0 {
-			remaining += left
+		left, err := money.Sub(b.Limit.Amount, spent.Amount)
+		if err != nil {
+			return
+		}
+		if left, err = checkedToBase(left, spent.Currency, d.Rates); err != nil {
+			return
+		}
+		if remaining, err = money.Add(remaining, max(left, 0)); err != nil {
+			return
 		}
 	}
 	out["remaining_discretionary"] = major(remaining)
@@ -976,6 +973,19 @@ func checkedToBase(amount int64, from string, rates currency.Rates) (int64, erro
 		return 0, err
 	}
 	return converted.Amount, nil
+}
+
+// owedOn returns what is owed on a debt with this balance, whichever sign it is stored with. An
+// overpaid debt owes nothing.
+func owedOn(a domain.Account, balance money.Money) (money.Money, error) {
+	if a.InflowSign() > 0 {
+		var err error
+		if balance, err = balance.NegChecked(); err != nil {
+			return money.Money{}, err
+		}
+	}
+	balance.Amount = max(balance.Amount, 0)
+	return balance, nil
 }
 
 // essentialMonthlyTrailingMonths is how many prior whole months of essential
@@ -1442,13 +1452,13 @@ func addGroupVars(out map[string]float64, d Data, major func(int64) float64, rat
 				break
 			}
 			if a.Class == domain.ClassLiability {
-				v, err = money.Abs(v)
-				if err == nil {
-					v, err = money.Neg(v)
-				}
+				opposite, err := money.Neg(v)
 				if err != nil {
 					known = false
 					break
+				}
+				if a.InflowSign() < 0 { // stored as a positive amount owed
+					v = opposite
 				}
 			}
 			total, err = money.Add(total, v)
@@ -1747,10 +1757,10 @@ func addDebtVars(out map[string]float64, d Data, major func(int64) float64, rate
 		a := base.Account
 		balanceMinor, balanceErr := int64(0), error(nil)
 		if bal, ok := bals[a.ID]; ok {
-			mag, err := bal.AbsChecked()
+			owed, err := owedOn(a, bal)
 			if err == nil {
 				var converted money.Money
-				converted, err = rates.ToBase(mag)
+				converted, err = rates.ToBase(owed)
 				balanceMinor = converted.Amount
 			}
 			balanceErr = err
