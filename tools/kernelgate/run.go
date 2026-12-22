@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -95,6 +96,48 @@ func changedPackages(packages []string) ([]string, error) {
 	return slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !changed[p] }), nil
 }
 
+// oldScreenTests lint the screens of the current app and have been red for long; the job "The current
+// app" of CI skips them too.
+const oldScreenTests = "^(TestHooksKeepStableOrder|TestScreensUseCanonicalFontTokens|TestNoNewHardcodedEnglish|TestScreensUseCanonicalLayoutTokens)$"
+
+// affected returns what a commit since -since can break: the packages it changed and those that import
+// one of them, themselves or in their tests. The core of the kernel is always there, because its tests
+// hold lists of what every area stores. gated are the packages of goPackages, others those of the
+// current app.
+func affected(gated []string) (packages, others []string, err error) {
+	const format = `{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}`
+	out, err := command("", nil, "go", "list", "-f", format, "./internal/...")
+	if err != nil {
+		return nil, nil, fmt.Errorf("go list: %w: %s", err, strings.Join(tail(out, 5), "\n"))
+	}
+	imports := make(map[string][]string)
+	for line := range strings.Lines(strings.ReplaceAll(out, module, "./")) {
+		if names := strings.Fields(line); len(names) > 0 {
+			imports[names[0]] = names[1:]
+		}
+	}
+	all := slices.Sorted(maps.Keys(imports))
+	changed, err := changedPackages(all)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(changed) == len(all) { // the train runs the current app
+		return gated, nil, nil
+	}
+	for _, name := range all {
+		isChanged := func(p string) bool { return slices.Contains(changed, p) }
+		if name != "./"+kernelDir && !isChanged(name) && !slices.ContainsFunc(imports[name], isChanged) {
+			continue
+		}
+		if slices.Contains(gated, name) {
+			packages = append(packages, name)
+		} else {
+			others = append(others, name)
+		}
+	}
+	return packages, others, nil
+}
+
 func checkTests(bool) (string, []string) {
 	profile := filepath.Join(os.TempDir(), fmt.Sprintf("kernelgate-%d.out", os.Getpid()))
 	defer os.Remove(profile)
@@ -103,11 +146,14 @@ func checkTests(bool) (string, []string) {
 		return "", []string{err.Error()}
 	}
 	if since != "" {
-		if packages, err = changedPackages(packages); err != nil {
+		var others []string
+		if packages, others, err = affected(packages); err != nil {
 			return "", []string{err.Error()}
 		}
-		if len(packages) == 0 {
-			return "no package changed", nil
+		if len(others) > 0 {
+			if out, err := command("", nil, "go", append([]string{"test", "-skip", oldScreenTests}, others...)...); err != nil {
+				return "", failure(out)
+			}
 		}
 	}
 	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
