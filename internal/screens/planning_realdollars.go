@@ -38,16 +38,13 @@ import (
 // the reader to skip the ones that do.
 func forecastRealLine(nominalMinor int64, base string) ui.Node {
 	pct := uistate.LoadInflationPct()
-	realMinor, ok := inflation.RealMinor(nominalMinor, pct, forecastHorizonYears)
-	if !ok || realMinor == nominalMinor {
+	realMinor, err := inflation.InToday(nominalMinor, pct, forecastHorizonMonths)
+	if err != nil || realMinor == nominalMinor {
 		return Fragment()
 	}
 	return P(css.Class("muted", tw.FontXS), Attr("data-testid", "forecast-real"),
 		uistate.T("planning.forecastReal", fmtMoney(money.New(realMinor, base)), pct))
 }
 
-// forecastHorizonYears is how far ahead the planning forecast projects, in
-// years, matching the twelve months it charts. It is stated here rather than
-// derived from the series length so the deflation and the chart cannot drift
-// apart silently if the horizon changes.
-const forecastHorizonYears = 1.0
+// forecastHorizonMonths is how far ahead the planning forecast looks: the twelve months it charts.
+const forecastHorizonMonths = 12
