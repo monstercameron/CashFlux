@@ -1,0 +1,67 @@
+name: Page races
+
+# Page tests run on one processor, like a browser (internal/webui/webuitest). That hides races between
+# two threads, so once a day they run here on all processors. Only a data race makes this run fail. A
+# test that fails without one does not, and nothing waits for this run.
+#
+# GitHub starts scheduled runs only from the default branch. Until the port is there, the first push
+# of a day to its branch starts the run.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  push:
+    branches: ["port/gowebframewerks"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  due:
+    name: First run today
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs: ${{ steps.count.outputs.runs }}
+    steps:
+      - id: count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/page-races.yml/runs" \
+            -f "created=>=$(date -u +%F)" -f branch="$GITHUB_REF_NAME" \
+            --jq "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER)] | length")
+          echo "runs=$runs" >> "$GITHUB_OUTPUT"
+
+  races:
+    name: Data races
+    needs: due
+    if: needs.due.outputs.runs == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: go-gates-
+      - name: Take the limit of one processor away
+        run: |
+          grep -qP '^\toneThread\(\)$' internal/webui/webuitest/webuitest.go
+          sed -i '/^\toneThread()$/d' internal/webui/webuitest/webuitest.go
+      - name: Build the tests
+        run: go test -race -count=1 -run '^$' ./internal/webui/...
+      - name: Look for data races
+        run: |
+          go test -race -count=3 -shuffle=on -timeout 40m ./internal/webui/... > races.txt 2>&1 || true
+          races=$(grep -c 'WARNING: DATA RACE' races.txt || true)
+          echo "$races data races" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -A60 'WARNING: DATA RACE' races.txt | head -600 || true
+          [ "$races" = 0 ]
