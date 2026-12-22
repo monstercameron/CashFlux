@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/customfields"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Details is everything about one transaction.
+type Details struct {
+	Row
+	Today   time.Time
+	CanEdit bool
+	// Twice says that it was probably entered more than once, and Unpaired that it is a transfer
+	// without its other side.
+	Twice, Unpaired bool
+	// BankText is what the bank wrote, when it differs from the payee.
+	BankText string
+	Note     string
+	Tags     []string
+	Source   domain.TxnSource
+	// ImportID and ImportName are the import it came with, RuleID the rule that chose its category.
+	ImportID, ImportName string
+	RuleID               string
+	// MatchedOn is the day of the statement it was matched with, or zero.
+	MatchedOn time.Time
+	// Lines are the parts of a split.
+	Lines     []Line
+	OtherSide *Row
+	Belongs   []Belongs
+	Receipts  []Receipt
+	Fields    []customfields.Def
+	Custom    map[string]any
+	Usual     *Usual
+	// CanCategorize and CanSplit are not set for transfers and corrections. CanTransfer is set for
+	// what Counterparts can be asked about.
+	CanCategorize, CanSplit, CanTransfer bool
+}
+
+// Line is a part of a split.
+type Line struct {
+	// ID is unique within the split.
+	ID                   string
+	CategoryID, Category string
+	// MemberID is empty when the part is for the same people as the transaction.
+	MemberID, Member string
+	Amount           money.Money
+}
+
+// LinkKind is what a transaction can belong to.
+type LinkKind string
+
+// The kinds. A purchase and the money back for it are linked from either end.
+const (
+	LinkBill   LinkKind = "bill"
+	LinkRefund LinkKind = "refund"
+	LinkDebt   LinkKind = "debt"
+	// LinkOrder is a purchase made of several transactions, LinkGoal the goal that paid for it,
+	// LinkEvent an event and LinkHolding the investment that paid it out. LinkOffer and Link do not
+	// take these four; Unlink takes LinkOrder and LinkEvent.
+	LinkOrder   LinkKind = "order"
+	LinkGoal    LinkKind = "goal"
+	LinkEvent   LinkKind = "event"
+	LinkHolding LinkKind = "holding"
+)
+
+// Belongs is one thing a transaction belongs to.
+type Belongs struct {
+	Kind LinkKind
+	// RecordID is the bill, the debt's account, the other transaction, or the group, goal, event or
+	// holding, and Due the due date of a bill.
+	RecordID  string
+	Name      string
+	Due       time.Time
+	Amount    *money.Money
+	CanUnlink bool
+}
+
+// Receipt is a file with a transaction.
+type Receipt struct {
+	FileID string
+	Name   string
+	MIME   string
+}
+
+// Usual is what a payee costs, from what was spent there in the twelve months up to today, in the
+// currency of the transaction. It is nil with fewer than three payments.
+type Usual struct {
+	// Low and High hold the middle half of the payments. Both are above zero.
+	Low, High money.Money
+	Count     int
+	Total     money.Money
+}
+
+// Seed is what a link fills into the form for a new transaction. What does not exist is ignored.
+type Seed struct {
+	AccountID, CategoryID, EventID, TemplateID string
+
+	MemberIDs []string
+	Payee     string
+	// Line is read as in Read, and fills in what the others leave empty.
+	Line   string
+	Amount *money.Money
+	Day    time.Time
+}
+
+// Draft is a transaction as filled in on a form.
+type Draft struct {
+	// ID comes from kernel.NewID when the form opens.
+	ID string
+	// Amount is above zero, in the currency of the account. ComesIn says which way it goes. Nil is
+	// an empty field.
+	Amount  *money.Money
+	ComesIn bool
+	// Received is what arrives on the other side of a transfer between two currencies.
+	Received   *money.Money
+	Payee      string
+	CategoryID string
+	AccountID  string
+	Day        time.Time
+	Note       string
+	Tags       []string
+	// MemberIDs are the people it is for; none is everyone.
+	MemberIDs []string
+	EventID   string
+	Cleared   bool
+	LeftOut   bool
+	// Custom holds the values of the household's own fields by key.
+	Custom map[string]any
+}
+
+// Edit is a changed transaction. Stamp is the one the form was opened with.
+type Edit struct {
+	Draft
+	Stamp kernel.Stamp
+}
+
+// Form is what the form for a transaction shows.
+type Form struct {
+	// Edit is filled in: for a new transaction the day is today, and the account the one of the
+	// seed, else the member's default, else the household's, else the first one in use.
+	Edit
+	// Transfer says that it is one, between AccountID and OtherAccount. Between two currencies
+	// Received is asked for.
+	Transfer     bool
+	OtherAccount string
+	TwoCurrency  bool
+	// Split says that the category is chosen by its parts and cannot be set here.
+	Split bool
+	// MatchedOn is the day of the statement it was matched with, or zero.
+	MatchedOn time.Time
+	// Payees are the last 50, the latest first.
+	Payees []Payee
+	// Accounts are those in use. For an existing transaction only those in its currency.
+	Accounts []AccountChoice
+	// Spending and Income are the categories for each direction, in the order of their tree.
+	Spending, Income []Choice
+	Members, Events  []Choice
+	Tags             []string
+	Fields           []customfields.Def
+	HasTemplates     bool
+}
+
+// Payee is somebody the household paid or was paid by, with how the last transaction was filed. Its
+// category and account are empty when they are not in use any more.
+type Payee struct {
+	Name                  string
+	CategoryID, AccountID string
+	ComesIn               bool
+}
+
+// AccountChoice is an account for a transaction.
+type AccountChoice struct {
+	ID, Name string
+	Currency string
+}
+
+// Reading is what was understood of a line. Amount is nil when there is none in it, above zero
+// otherwise. Category is empty when none is suggested.
+type Reading struct {
+	Amount   *money.Money
+	ComesIn  bool
+	Payee    string
+	Day      time.Time
+	Category string
+	Account  string
+}
+
+// Filing is what the drawer to choose a category shows.
+type Filing struct {
+	Row
+	CanEdit  bool
+	BankText string
+	// Same are the other transactions of this payee and direction without a category, up to today.
+	Same []Ref
+	// CanRule says that a rule for this payee can be added: it has a name, and no rule decides on it.
+	CanRule bool
+	// Categories are those for the direction, in the order of their tree. For money back also those
+	// for spending.
+	Categories []Choice
+	// Place, Of and NextID are its place in the review of the view, from 1. Place is 0 outside a
+	// review; NextID is empty for the last one.
+	Place, Of int
+	NextID    string
+}
+
+// Categorized is a category for one transaction or several. RuleID comes from kernel.NewID when the
+// payee should always be filed like this, and is empty otherwise.
+type Categorized struct {
+	Transactions []Ref
+	CategoryID   string
+	RuleID       string
+}
+
+// SplitLine is a part of a split as filled in on a form.
+type SplitLine struct {
+	// ID is unique within the split.
+	ID         string
+	CategoryID string
+	MemberID   string
+	// Amount is above zero in the direction of the transaction, and Share in hundredths of a percent.
+	// Only the one that Split.ByShare asks for is read. Nil in one line is the rest.
+	Amount *money.Money
+	Share  *int
+}
+
+// Split is the parts of a transaction as filled in on a form.
+type Split struct {
+	Ref
+	ByShare bool
+	Lines   []SplitLine
+}
+
+// SplitForm is what the form for a split shows.
+type SplitForm struct {
+	Split
+	CanEdit bool
+	// Amount is the whole, above zero, and Payee who was paid.
+	Amount money.Money
+	Payee  string
+	// AsBefore says that the lines are suggested from the last split with this payee.
+	AsBefore   bool
+	IsSplit    bool
+	Categories []Choice
+	Members    []Choice
+}
+
+// SplitCheck is what a split would save. Amounts has one for each line, in its order; shares are
+// divided so that they add up to the transaction. Rest is what the empty line gets or, without one,
+// what is missing, and Over what is too much. Neither is negative. Balanced says that Split accepts
+// the amounts.
+type SplitCheck struct {
+	Amounts    []money.Money
+	Rest, Over money.Money
+	Balanced   bool
+}
+
+// Counterparts is where the money of a transaction may have gone or come from.
+type Counterparts struct {
+	Row
+	CanEdit bool
+	ComesIn bool
+	// Likely are unpaired transactions of other accounts in the other direction, at most four days
+	// apart (transferpair.Window), of exactly the same amount. Between currencies they are within 3%
+	// of the saved rate; that is only an offer, and a person decides. Those whose text names the
+	// other account come first, then the nearest day.
+	Likely []Likely
+	// Accounts are the other accounts in use, for a side that is not booked yet.
+	Accounts []AccountChoice
+}
+
+// Likely is a transaction that may be the other side, Days from this one. SameAmount is not set
+// between two currencies.
+type Likely struct {
+	Row
+	Days       int
+	SameAmount bool
+}
+
+// Pairing makes a transfer. Other is the transaction on the other side. Without it, NewID and
+// AccountID say which one to create, on the same day; Received is what arrived there, above zero, and
+// is required between currencies.
+type Pairing struct {
+	Transaction Ref
+	Other       *Ref
+	NewID       string
+	AccountID   string
+	Received    *money.Money
+}
+
+// LinkGroup is what a transaction can belong to, of one kind. A group without choices is left out.
+type LinkGroup struct {
+	Kind    LinkKind
+	Choices []LinkChoice
+}
+
+// LinkChoice is one of them. Day is the due date of a bill or the day of a transaction.
+type LinkChoice struct {
+	RecordID string
+	Name     string
+	Day      time.Time
+	Amount   *money.Money
+	Likely   bool
+}
+
+// Link says that a transaction belongs to a record. RecordID and Due are those of LinkChoice or
+// Belongs. Money back of another currency than the purchase is refused with ProblemLinkCurrency.
+type Link struct {
+	Transaction Ref
+	Kind        LinkKind
+	RecordID    string
+	Due         time.Time
+}
+
+// Change is what to set on several transactions. Nil leaves a detail as it is. The other side of a
+// transfer gets the same Cleared, LeftOut and members.
+type Change struct {
+	Transactions []Ref
+	// CategoryID replaces the parts of splits. Empty takes the category away. Transfers and
+	// corrections keep having none, and a category for the other direction is not set, except on money
+	// back that is linked to a purchase. NoticeSkipped counts both.
+	CategoryID *string
+	// MemberIDs that are empty and not nil stand for everyone.
+	MemberIDs []string
+	AddTags   []string
+	Cleared   *bool
+	LeftOut   *bool
+}
+
+// ChangePreview is what a change would do. Of is how many transactions were chosen and Changed how
+// many would be different.
+type ChangePreview struct {
+	Of, Changed int
+	// Transfers and Direction would not get the category, because they are transfers or go the other
+	// way. Splits would lose their parts, and Matched would open a match with a statement again.
+	Transfers, Direction, Splits, Matched int
+	// Categories and Members are what the form offers.
+	Categories, Members []Choice
+}
+
+// Template is a transaction to start from. Amount is above zero, or nil when it has none.
+type Template struct {
+	ID, Name string
+	Amount   *money.Money
+	ComesIn  bool
+	Category string
+}

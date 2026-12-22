@@ -1,6 +1,733 @@
 The exported API of internal/kernel/transactions. Written by: go run ./tools/kernelgate -update
 
+const AboutAccount
+const AboutBudget
+const AboutEvent
+const AllDays
+const AllWaiting
+const AlsoLater
+const AlsoLeftOut
+const AlsoNoRate
+const AlsoNothing
+const AlsoParts
+const Always
+const Between
+const ByAccount
+const ByAmount
+const ByCategory
+const ByDay
+const ByShop
+const CameBack
+const Cleared
+const ConcernLimit
+const ConcernNoRate
+const ConcernTwice
+const ConcernWaiting
+const Correction
+const Days
+const Found
+const FoundBack
+const FoundBoth
+const FoundIn
+const FoundSpent
+const GroupAll
+const GroupLater
+const In
+const LeftOut
+const LinkBill
+const LinkDebt
+const LinkEvent
+const LinkGoal
+const LinkHolding
+const LinkOrder
+const LinkRefund
+const MarkBack
+const MarkFound
+const MarkHigh
+const MarkLater
+const MarkLeftOut
+const MarkPart
+const MarkTwice
+const MarkUnpaired
+const Month
+const Months
+const Moved
+const NoMark
+const None
+const NotWaiting
+const NothingListed
+const NoticeReopened
+const NoticeSkipped
+const OneAccount
+const OneBudget
+const OneEvent
+const OneMonth
+const OnlyIn
+const OnlyMoved
+const OnlySpent
+const Out
+const ProblemAccount
+const ProblemAmount
+const ProblemCategory
+const ProblemCurrency
+const ProblemCustom
+const ProblemDay
+const ProblemDirection
+const ProblemEvent
+const ProblemGroupFew
+const ProblemGroupTransfer
+const ProblemGrouped
+const ProblemLinkCurrency
+const ProblemLinkTaken
+const ProblemLinkWay
+const ProblemMember
+const ProblemNoAmount
+const ProblemNothingChosen
+const ProblemPairAmount
+const ProblemPairSame
+const ProblemPairTaken
+const ProblemPairWay
+const ProblemPayee
+const ProblemReceived
+const ProblemSplitBalance
+const ProblemSplitLines
+const ProblemSplitOver
+const ProblemSplitRest
+const ProblemSplitShort
+const ProblemSplitZero
+const ProblemTemplateTransfer
+const ProblemTransferCategory
+const ProblemViewName
+const SoFar
+const SpentAndIn
+const ThisMonth
+const TierBroken
+const TierOpen
+const TierSure
+const TierTransfer
+const TierUnsure
+const TransfersOnly
+const Uncleared
+const Uncounted
+const Unpaired
+const WhyBefore
+const WhyKnown
+const WhyRule
+const WithReceipt
+const Year
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns the transactions of a view and what they come to. View.Review is ignored.
+Page(ctx context.Context, view View) (Page, error)
+// Review returns what still needs a decision, over the days of the view. View.By, Day and
+// Limit are ignored.
+Review(ctx context.Context, view View) (Review, error)
+// Calendar returns what each day and week of the view's last month came to, and the
+// transactions of View.Day.
+Calendar(ctx context.Context, view View) (Calendar, error)
+// Export returns the chosen transactions as a CSV file, or all matches of the view when there
+// are no ids. Amounts are as booked, with their currency.
+Export(ctx context.Context, view View, transactionIDs []string) (File, error)
+
+// Transaction returns everything about one transaction. Either side of a transfer can be asked
+// for; the row then is that side.
+Transaction(ctx context.Context, transactionID string) (Details, error)
+// Form returns what the form for a transaction shows. An empty id is a new one, filled in from
+// the seed; for an existing one the seed is ignored.
+Form(ctx context.Context, transactionID string, seed Seed) (Form, error)
+// Read says what AddLine would make of a line such as "42 Whole Foods yesterday". It works on
+// the device and saves nothing.
+Read(ctx context.Context, line string) (Reading, error)
+
+// Add creates a transaction. The household's rules fill in what the draft leaves empty; what a
+// person chose is never replaced.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// AddLine creates a transaction from a line, under the given id. With asTyped the words become
+// the payee and only the amount is read. A line without an amount is refused with
+// ProblemNoAmount.
+AddLine(ctx context.Context, transactionID, line string, asTyped bool) (kernel.Receipt, error)
+// Edit replaces the details of a transaction. For a transfer, amount, day, note and cleared
+// change on both sides in one commit, and payee, category and ComesIn are ignored. The parts of
+// a split keep their shares when the amount changes, and add up to the new amount. When the
+// transaction was matched with a statement and its amount, day or account changes, the match is
+// opened again and NoticeReopened says so.
+Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// Remove deletes transactions with everything that refers to them. The other side of a transfer
+// goes along. Files stay among the household's files. NoticeReopened as in Edit.
+Remove(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
+
+// Filing returns what the drawer to choose a category shows. In a review, the view says which
+// transactions come before and after; otherwise it is ignored.
+Filing(ctx context.Context, transactionID string, view View) (Filing, error)
+// Categorize files transactions under one category and marks them as looked at. The parts of a
+// split are replaced by it. With a rule id it also adds the rule that files this payee the same
+// way from now on. Transfers are refused with ProblemTransferCategory.
+Categorize(ctx context.Context, choice Categorized) (kernel.Receipt, error)
+// Accept marks transactions as looked at, with nothing else changed. They leave the review,
+// also without a category or as a payment that looked like a transfer.
+Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
+// Snooze takes transactions out of the review for seven days, counted from today.
+Snooze(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
+
+// SplitForm returns the parts of a split. For a transaction without parts it suggests those of
+// the last split with the same payee, scaled to this amount, or two empty lines.
+SplitForm(ctx context.Context, transactionID string) (SplitForm, error)
+// CheckSplit says what Split would save, without saving it.
+CheckSplit(ctx context.Context, split Split) (SplitCheck, error)
+// Split saves the parts of a transaction. They have to add up to it, after one empty line got
+// the rest. No lines at all takes the parts away; the category of the first one stays.
+Split(ctx context.Context, split Split) (kernel.Receipt, error)
+
+// Counterparts returns where the money of a transaction may have gone or come from.
+Counterparts(ctx context.Context, transactionID string) (Counterparts, error)
+// MakeTransfer joins a transaction with its other side, which it creates when there is none.
+// Categories, parts and links to a purchase or bill are taken off both.
+MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Receipt, error)
+// EndTransfer turns both sides of a transfer into payments of their own, without a category.
+// No balance changes.
+EndTransfer(ctx context.Context, transaction Ref) (kernel.Receipt, error)
+
+// LinkOffer returns what a transaction can belong to, likely ones first in each group. search
+// looks in names and amounts of everything that could be linked; empty, only likely ones come.
+LinkOffer(ctx context.Context, transactionID, search string) ([]LinkGroup, error)
+// Link says what a transaction belongs to. A link that is there already is no error.
+Link(ctx context.Context, link Link) (kernel.Receipt, error)
+// Unlink takes such a link away. For a purchase group only this transaction leaves it, and a
+// group of one is dissolved.
+Unlink(ctx context.Context, link Link) (kernel.Receipt, error)
+// Group counts two or more transactions as one purchase, under the given id. Transfers are
+// refused with ProblemGroupTransfer, and transactions of another group with ProblemGrouped.
+Group(ctx context.Context, groupID string, transactions []Ref) (kernel.Receipt, error)
+
+// PreviewChange says what Change would do.
+PreviewChange(ctx context.Context, change Change) (ChangePreview, error)
+// Change sets the same details on several transactions.
+Change(ctx context.Context, change Change) (kernel.Receipt, error)
+// SetLeftOut leaves a transaction out of budgets and reports, or counts it again. Balances do
+// not change. Both sides of a transfer change.
+SetLeftOut(ctx context.Context, transaction Ref, leftOut bool) (kernel.Receipt, error)
+
+// AttachReceipt adds a file that is kept already to a transaction. Twice the same is no error.
+AttachReceipt(ctx context.Context, transactionID string, receipt Receipt) (kernel.Receipt, error)
+// TakeOffReceipt takes a file off a transaction. The file stays.
+TakeOffReceipt(ctx context.Context, transactionID, fileID string) (kernel.Receipt, error)
+
+// Templates returns the saved templates by name.
+Templates(ctx context.Context) ([]Template, error)
+// SaveTemplate makes a template of a transaction, named after its payee. Transfers are refused
+// with ProblemTemplateTransfer.
+SaveTemplate(ctx context.Context, templateID, transactionID string) (kernel.Receipt, error)
+// RemoveTemplate deletes a template. Transactions made from it stay.
+RemoveTemplate(ctx context.Context, templateID string) (kernel.Receipt, error)
+
+// SaveView keeps the filters, order and time of a view under a name. A view that has the name
+// already, without regard to case, is replaced and keeps its id.
+SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, error)
+// ForgetView deletes a saved view, and its limit.
+ForgetView(ctx context.Context, viewID string) (kernel.Receipt, error)
+// RemoveLimit takes the limit of a saved view away. No new ones are made; a budget does that.
+RemoveLimit(ctx context.Context, viewID string) (kernel.Receipt, error)
+}
+type About struct {
+KindAboutKind
+IDstring
+Namestring
+}
+type AboutKind string
+type AccountChoice struct {
+ID, Namestring
+Currencystring
+}
+type Also string
+type Answer struct {
+CaseCase
+SpanSpan
+From, Totime.Time
+Countint
+// Spent is what was spent less the money that came back for it, In what came in, Moved what was
+// moved between own accounts, each transfer once, and Back by how much more came back than was
+// spent. None is negative. Transfers count in Moved alone.
+//
+// For OneAccount, In and Out are everything that entered and left the account, transfers and
+// what is left out of reports included and balance corrections not, in the account's currency.
+//
+// For OneBudget and OneEvent, Spent is the figure that budgets and events give for the same days.
+Spent, In, Out, Moved, Backkernel.Total
+// Balance is what the account holds today, for OneAccount, or nil when it cannot be worked out.
+// It is above zero for a debt too; Owed then says that it is owed.
+Balance*money.Money
+Owedbool
+// Also is the one more thing worth saying, the first that applies in the order of its kinds.
+// AlsoCount goes with AlsoLeftOut and AlsoLater, Missing with AlsoNoRate.
+AlsoAlso
+AlsoCountint
+Missing[]string
+}
+type Belongs struct {
+KindLinkKind
+// RecordID is the bill, the debt's account, the other transaction, or the group, goal, event or
+// holding, and Due the due date of a bill.
+RecordIDstring
+Namestring
+Duetime.Time
+Amount*money.Money
+CanUnlinkbool
+}
+type By string
+type Calendar struct {
+// Month is its first day. Days and Weeks are those of the month with transactions; a week starts
+// on the household's first day of the week and has only days of the month in it.
+Monthtime.Time
+Mondaybool
+Days, Weeks[]DaySum
+// Chosen are the transactions of View.Day.
+Chosen[]Row
+}
+type Case string
+type Categorized struct {
+Transactions[]Ref
+CategoryIDstring
+RuleIDstring
+}
+type Change struct {
+Transactions[]Ref
+// CategoryID replaces the parts of splits. Empty takes the category away. Transfers and
+// corrections keep having none, and a category for the other direction is not set, except on money
+// back that is linked to a purchase. NoticeSkipped counts both.
+CategoryID*string
+// MemberIDs that are empty and not nil stand for everyone.
+MemberIDs[]string
+AddTags[]string
+Cleared*bool
+LeftOut*bool
+}
+type ChangePreview struct {
+Of, Changedint
+// Transfers and Direction would not get the category, because they are transfers or go the other
+// way. Splits would lose their parts, and Matched would open a match with a statement again.
+Transfers, Direction, Splits, Matchedint
+// Categories and Members are what the form offers.
+Categories, Members[]Choice
+}
+type Choice struct{ ID, Name string }
+type Choices struct {
+Accounts, Banks, Categories, Members, Budgets, Events[]Choice
+
+Kinds[]domain.AccountType
+Tags[]string
+Sources[]domain.TxnSource
+}
+type Concern struct {
+KindConcernKind
+Countint
+Missing[]string
+ViewSavedView
+Spentkernel.Total
+}
+type ConcernKind string
+type Counterparts struct {
+Row
+CanEditbool
+ComesInbool
+// Likely are unpaired transactions of other accounts in the other direction, at most four days
+// apart (transferpair.Window), of exactly the same amount. Between currencies they are within 3%
+// of the saved rate; that is only an offer, and a person decides. Those whose text names the
+// other account come first, then the nearest day.
+Likely[]Likely
+// Accounts are the other accounts in use, for a side that is not booked yet.
+Accounts[]AccountChoice
+}
+type DaySum struct {
+Daytime.Time
+Countint
+Totalkernel.Total
+}
+type Details struct {
+Row
+Todaytime.Time
+CanEditbool
+// Twice says that it was probably entered more than once, and Unpaired that it is a transfer
+// without its other side.
+Twice, Unpairedbool
+// BankText is what the bank wrote, when it differs from the payee.
+BankTextstring
+Notestring
+Tags[]string
+Sourcedomain.TxnSource
+// ImportID and ImportName are the import it came with, RuleID the rule that chose its category.
+ImportID, ImportNamestring
+RuleIDstring
+// MatchedOn is the day of the statement it was matched with, or zero.
+MatchedOntime.Time
+// Lines are the parts of a split.
+Lines[]Line
+OtherSide*Row
+Belongs[]Belongs
+Receipts[]Receipt
+Fields[]customfields.Def
+Custommap[string]any
+Usual*Usual
+// CanCategorize and CanSplit are not set for transfers and corrections. CanTransfer is set for
+// what Counterparts can be asked about.
+CanCategorize, CanSplit, CanTransferbool
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+// Amount is above zero, in the currency of the account. ComesIn says which way it goes. Nil is
+// an empty field.
+Amount*money.Money
+ComesInbool
+// Received is what arrives on the other side of a transfer between two currencies.
+Received*money.Money
+Payeestring
+CategoryIDstring
+AccountIDstring
+Daytime.Time
+Notestring
+Tags[]string
+// MemberIDs are the people it is for; none is everyone.
+MemberIDs[]string
+EventIDstring
+Clearedbool
+LeftOutbool
+// Custom holds the values of the household's own fields by key.
+Custommap[string]any
+}
+type Edit struct {
+Draft
+Stampkernel.Stamp
+}
+type File struct {
+Namestring
+MIMEstring
+Data[]byte
+}
+type Filing struct {
+Row
+CanEditbool
+BankTextstring
+// Same are the other transactions of this payee and direction without a category, up to today.
+Same[]Ref
+// CanRule says that a rule for this payee can be added: it has a name, and no rule decides on it.
+CanRulebool
+// Categories are those for the direction, in the order of their tree. For money back also those
+// for spending.
+Categories[]Choice
+// Place, Of and NextID are its place in the review of the view, from 1. Place is 0 outside a
+// review; NextID is empty for the last one.
+Place, Ofint
+NextIDstring
+}
+type Flow string
+type Form struct {
+// Edit is filled in: for a new transaction the day is today, and the account the one of the
+// seed, else the member's default, else the household's, else the first one in use.
+Edit
+// Transfer says that it is one, between AccountID and OtherAccount. Between two currencies
+// Received is asked for.
+Transferbool
+OtherAccountstring
+TwoCurrencybool
+// Split says that the category is chosen by its parts and cannot be set here.
+Splitbool
+// MatchedOn is the day of the statement it was matched with, or zero.
+MatchedOntime.Time
+// Payees are the last 50, the latest first.
+Payees[]Payee
+// Accounts are those in use. For an existing transaction only those in its currency.
+Accounts[]AccountChoice
+// Spending and Income are the categories for each direction, in the order of their tree.
+Spending, Income[]Choice
+Members, Events[]Choice
+Tags[]string
+Fields[]customfields.Def
+HasTemplatesbool
+}
+type Group struct {
+// ID is the day as 2026-12-22, or the id of the category or account, the name of the shop, or
+// None. GroupLater holds what is dated after today and comes first; ByAmount has GroupAll.
+IDstring
+// Name is empty for a day, for None, GroupLater and GroupAll.
+Namestring
+Daytime.Time
+// Count is how many transactions the group has, Left how many of them were not returned.
+Count, Leftint
+// Total is what the group comes to, negative when more was spent. Transfers and everything else
+// that does not count are not in it.
+Totalkernel.Total
+Rows[]Row
+}
+type Likely struct {
+Row
+Daysint
+SameAmountbool
+}
+type Line struct {
+// ID is unique within the split.
+IDstring
+CategoryID, Categorystring
+// MemberID is empty when the part is for the same people as the transaction.
+MemberID, Memberstring
+Amountmoney.Money
+}
+type Link struct {
+TransactionRef
+KindLinkKind
+RecordIDstring
+Duetime.Time
+}
+type LinkChoice struct {
+RecordIDstring
+Namestring
+Daytime.Time
+Amount*money.Money
+Likelybool
+}
+type LinkGroup struct {
+KindLinkKind
+Choices[]LinkChoice
+}
+type LinkKind string
+type Mark string
+type Merchant struct {
+// ID is unique within the review.
+IDstring
+Payeestring
+Transactions[]Ref
+From, Totime.Time
+// Total is what they come to, negative for money out.
+Totalkernel.Total
+Suggested*Suggestion
+// Account is where the money of TierTransfer may have gone. Unpaired and Unbalanced say what is
+// wrong in TierBroken.
+Accountstring
+Unpairedbool
+Unbalancedbool
+}
+type Page struct {
+// Today is the household's day, From and To the first and last day of the view; zero when open.
+Todaytime.Time
+From, Totime.Time
+Currencystring
+// CanEdit says whether the member may change anything. Members is set when there are two or
+// more, so that a page only then says whom a transaction is for.
+CanEditbool
+Membersbool
+// Empty means that the household has no transaction at all.
+Emptybool
+AnswerAnswer
+Concerns[]Concern
+// About is the one account, budget or event the view is about, or nil.
+About*About
+Groups[]Group
+// IDs are all matches in the order of the list, also those that were not returned.
+IDs[]string
+// Count is how many match, a transfer once. Left is how many of them were not returned.
+Count, Leftint
+// Elsewhere is how many match a search on other days than those of the view; 0 without a search.
+Elsewhereint
+// Balances says that each row has the balance after it: one account, no other filter, by day.
+Balancesbool
+ChoicesChoices
+Views[]SavedView
+// ActiveViewID is the saved view with exactly these filters, order and time, or empty.
+ActiveViewIDstring
+}
+type Pairing struct {
+TransactionRef
+Other*Ref
+NewIDstring
+AccountIDstring
+Received*money.Money
+}
+type Payee struct {
+Namestring
+CategoryID, AccountIDstring
+ComesInbool
+}
+type Reading struct {
+Amount*money.Money
+ComesInbool
+Payeestring
+Daytime.Time
+Categorystring
+Accountstring
+}
+type Receipt struct {
+FileIDstring
+Namestring
+MIMEstring
+}
+type Ref struct {
+IDstring
+Stampkernel.Stamp
+}
+type Review struct {
+CanEditbool
+// Count is how many transactions there are and Ready how many of them have a suggestion.
+Count, Readyint
+// FirstID is where to start going through them one at a time, in the order of the tiers.
+FirstIDstring
+Tiers[]Tier
+ChoicesChoices
+}
+type Row struct {
+Ref
+// Payee is who was paid or paid, as the household names it; empty when nobody is named. For a
+// transfer it is empty, and Other is the account on the other side.
+Payeestring
+Daytime.Time
+// Amount is as booked, in the account's currency, or what the matching parts of a split come to;
+// Of is then the whole transaction. Rows of one currency and nothing that came back add up to
+// the answer. A transfer has no sign unless the view is about one account.
+Amountmoney.Money
+Of*money.Money
+// Back is how much came back for this purchase, or how much of this money back belongs to a
+// purchase. It counts there and not here. Above zero.
+Back*money.Money
+FlowFlow
+// CategoryID and Category are empty without one and for a split; Parts then counts its lines.
+CategoryID, Categorystring
+Partsint
+AccountID, Accountstring
+Otherstring
+// Members are the names of the people it is for; empty is everyone.
+Members[]string
+MarkMark
+Timesint
+Matchedstring
+Clearedbool
+LeftOutbool
+// Waiting says that Review has it. Suggested is the category it would get, or nil.
+Waitingbool
+Suggested*Suggestion
+// Balance is what the account held after it, with Page.Balances; nil when it is not known.
+Balance*money.Money
+}
+type SavedView struct {
+ID, Namestring
+ViewView
+// Limit is the amount from which its owner wanted to be told, above zero in the household's
+// currency, or nil.
+Limit*money.Money
+}
+type Seed struct {
+AccountID, CategoryID, EventID, TemplateIDstring
+
+MemberIDs[]string
+Payeestring
+// Line is read as in Read, and fills in what the others leave empty.
+Linestring
+Amount*money.Money
+Daytime.Time
+}
+type Span string
+type Split struct {
+Ref
+BySharebool
+Lines[]SplitLine
+}
+type SplitCheck struct {
+Amounts[]money.Money
+Rest, Overmoney.Money
+Balancedbool
+}
+type SplitForm struct {
+Split
+CanEditbool
+// Amount is the whole, above zero, and Payee who was paid.
+Amountmoney.Money
+Payeestring
+// AsBefore says that the lines are suggested from the last split with this payee.
+AsBeforebool
+IsSplitbool
+Categories[]Choice
+Members[]Choice
+}
+type SplitLine struct {
+// ID is unique within the split.
+IDstring
+CategoryIDstring
+MemberIDstring
+// Amount is above zero in the direction of the transaction, and Share in hundredths of a percent.
+// Only the one that Split.ByShare asks for is read. Nil in one line is the rest.
+Amount*money.Money
+Share*int
+}
+type State string
+type Suggestion struct {
+CategoryID, Categorystring
+WhyWhy
+Countint
+Textstring
+// Sure is set for a rule, and for three or more transactions of the payee that are all filed
+// there.
+Surebool
+}
+type Template struct {
+ID, Namestring
+Amount*money.Money
+ComesInbool
+Categorystring
+}
+type Tier struct {
+KindTierKind
+Countint
+// Merchants are sorted by how many transactions they have, then by name.
+Merchants[]Merchant
+}
+type TierKind string
+type Time struct {
+KindTimeKind
+Monthsint
+From, Totime.Time
+}
+type TimeKind string
+type Usual struct {
+// Low and High hold the middle half of the payments. Both are above zero.
+Low, Highmoney.Money
+Countint
+Totalmoney.Money
+}
+type View struct {
+TimeTime
+// Search looks for the text, without regard to case, in the payee, what the bank wrote, the
+// note, tags and the household's own text fields, and for an amount that is written the same.
+Searchstring
+// Shop is a payee as the household names it, with the household's rules for names applied.
+Shopstring
+// AccountIDs also match payments that are linked to an account that is a debt.
+AccountIDs[]string
+// BankID and Kind are the bank and the kind of the account.
+BankIDstring
+Kinddomain.AccountType
+// CategoryIDs include their subcategories. None matches what Row.Category is empty for, which
+// transfers and corrections never are asked about.
+CategoryIDs[]string
+MemberIDs[]string
+Tags[]string
+// BudgetID matches what counts toward the budget: its categories and tags, for its owner.
+BudgetIDstring
+EventIDstring
+// ImportID matches what one import brought in.
+ImportIDstring
+FlowFlow
+StateState
+Sourcedomain.TxnSource
+// Min and Max are in the household's currency, without a sign, and both included. An amount
+// without an exchange rate does not match either.
+Min, Max*money.Money
+ReviewWaiting
+
+ByBy
+// Day is the day whose transactions Calendar returns.
+Daytime.Time
+// Limit is how many transactions to return; 0 is 50. In groups other than days it is ignored,
+// and each group has at most ten.
+Limitint
+}
+type Waiting string
+type Why string

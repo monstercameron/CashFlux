@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Page is what the page of transactions shows.
+type Page struct {
+	// Today is the household's day, From and To the first and last day of the view; zero when open.
+	Today    time.Time
+	From, To time.Time
+	Currency string
+	// CanEdit says whether the member may change anything. Members is set when there are two or
+	// more, so that a page only then says whom a transaction is for.
+	CanEdit bool
+	Members bool
+	// Empty means that the household has no transaction at all.
+	Empty    bool
+	Answer   Answer
+	Concerns []Concern
+	// About is the one account, budget or event the view is about, or nil.
+	About  *About
+	Groups []Group
+	// IDs are all matches in the order of the list, also those that were not returned.
+	IDs []string
+	// Count is how many match, a transfer once. Left is how many of them were not returned.
+	Count, Left int
+	// Elsewhere is how many match a search on other days than those of the view; 0 without a search.
+	Elsewhere int
+	// Balances says that each row has the balance after it: one account, no other filter, by day.
+	Balances bool
+	Choices  Choices
+	Views    []SavedView
+	// ActiveViewID is the saved view with exactly these filters, order and time, or empty.
+	ActiveViewID string
+}
+
+// AboutKind is what a view can be about.
+type AboutKind string
+
+// The kinds.
+const (
+	AboutAccount AboutKind = "account"
+	AboutBudget  AboutKind = "budget"
+	AboutEvent   AboutKind = "event"
+)
+
+// About names the record a view is about.
+type About struct {
+	Kind AboutKind
+	ID   string
+	Name string
+}
+
+// Case is which sentence says what the transactions come to.
+type Case string
+
+// The cases. The kernel picks one; a page does not compare amounts to choose its words.
+const (
+	// NothingListed has no answer: nothing matches.
+	NothingListed Case = "nothing"
+	// Without a filter, over the days of the view.
+	SpentAndIn Case = "both"
+	OnlySpent  Case = "out"
+	OnlyIn     Case = "in"
+	// CameBack means that more came back for purchases than was spent, and nothing else came in.
+	CameBack Case = "back"
+	// OnlyMoved means that there were transfers and nothing else that counts.
+	OnlyMoved Case = "moved"
+	// Uncounted means that transactions are listed but none counts.
+	Uncounted Case = "uncounted"
+	// OneAccount is one account and no other filter: Balance, In and Out.
+	OneAccount Case = "account"
+	// OneBudget and OneEvent are one of them and no other filter but the time.
+	OneBudget Case = "budget"
+	OneEvent  Case = "event"
+	// Found is any other filter or a search. Found.. says what came of it.
+	Found      Case = "found"
+	FoundBoth  Case = "found-both"
+	FoundSpent Case = "found-out"
+	FoundIn    Case = "found-in"
+	FoundBack  Case = "found-back"
+)
+
+// Span says how to name the days of an answer.
+type Span string
+
+// The spans.
+const (
+	// SoFar is the current calendar month, OneMonth any other.
+	SoFar    Span = "now"
+	OneMonth Span = "month"
+	// Between is From to To, a year included.
+	Between Span = "range"
+	Always  Span = "all"
+)
+
+// Answer is what all matches come to, also those that were not returned.
+type Answer struct {
+	Case     Case
+	Span     Span
+	From, To time.Time
+	Count    int
+	// Spent is what was spent less the money that came back for it, In what came in, Moved what was
+	// moved between own accounts, each transfer once, and Back by how much more came back than was
+	// spent. None is negative. Transfers count in Moved alone.
+	//
+	// For OneAccount, In and Out are everything that entered and left the account, transfers and
+	// what is left out of reports included and balance corrections not, in the account's currency.
+	//
+	// For OneBudget and OneEvent, Spent is the figure that budgets and events give for the same days.
+	Spent, In, Out, Moved, Back kernel.Total
+	// Balance is what the account holds today, for OneAccount, or nil when it cannot be worked out.
+	// It is above zero for a debt too; Owed then says that it is owed.
+	Balance *money.Money
+	Owed    bool
+	// Also is the one more thing worth saying, the first that applies in the order of its kinds.
+	// AlsoCount goes with AlsoLeftOut and AlsoLater, Missing with AlsoNoRate.
+	Also      Also
+	AlsoCount int
+	Missing   []string
+}
+
+// Also is something to add to an answer.
+type Also string
+
+// The kinds, in the order they are picked.
+const (
+	AlsoNothing Also = ""
+	// AlsoNoRate means that amounts in the Missing currencies are not in the answer.
+	AlsoNoRate Also = "rate"
+	// AlsoParts means that only parts of some split transactions count.
+	AlsoParts Also = "parts"
+	// AlsoLeftOut and AlsoLater count what is listed and not in the answer.
+	AlsoLeftOut Also = "left"
+	AlsoLater   Also = "later"
+)
+
+// ConcernKind is something that needs a decision.
+type ConcernKind string
+
+// The kinds, in the order they are returned.
+const (
+	// ConcernLimit means that the spending of a saved view passed the limit that was set for it: View
+	// has it, with its limit, and Spent is what was spent on its days. It comes once for each.
+	ConcernLimit ConcernKind = "limit"
+	// ConcernWaiting counts the transactions of Review for all days and the same account and member.
+	ConcernWaiting ConcernKind = "waiting"
+	// ConcernTwice counts the groups that were probably entered more than once, for all days.
+	ConcernTwice ConcernKind = "twice"
+	// ConcernNoRate counts the listed transactions that have no exchange rate.
+	ConcernNoRate ConcernKind = "rate"
+)
+
+// Concern is one such thing. There are none during a search.
+type Concern struct {
+	Kind    ConcernKind
+	Count   int
+	Missing []string
+	View    SavedView
+	Spent   kernel.Total
+}
+
+// Group is a part of the list.
+type Group struct {
+	// ID is the day as 2026-12-22, or the id of the category or account, the name of the shop, or
+	// None. GroupLater holds what is dated after today and comes first; ByAmount has GroupAll.
+	ID string
+	// Name is empty for a day, for None, GroupLater and GroupAll.
+	Name string
+	Day  time.Time
+	// Count is how many transactions the group has, Left how many of them were not returned.
+	Count, Left int
+	// Total is what the group comes to, negative when more was spent. Transfers and everything else
+	// that does not count are not in it.
+	Total kernel.Total
+	Rows  []Row
+}
+
+// The groups that are not about a record.
+const (
+	GroupLater = "later"
+	GroupAll   = "all"
+)
+
+// Mark is what a row says about itself, the first that applies in this order.
+type Mark string
+
+// The marks.
+const (
+	NoMark Mark = ""
+	// MarkLater is dated after today, MarkPart is one or more parts of Row.Of.
+	MarkLater Mark = "later"
+	MarkPart  Mark = "part"
+	// MarkBack means that Row.Back came back for this purchase, or that this is money back for one.
+	MarkBack Mark = "back"
+	// MarkTwice was probably entered more than once.
+	MarkTwice    Mark = "twice"
+	MarkUnpaired Mark = "unpaired"
+	// MarkHigh is Row.Times what this payee usually costs, a whole number of 2 or more.
+	MarkHigh    Mark = "high"
+	MarkLeftOut Mark = "left"
+	// MarkFound says that the search matched in the note, Row.Matched.
+	MarkFound Mark = "found"
+)
+
+// Row is a transaction in a list. A transfer is one row, the side the money left, unless the view is
+// about one account; then it is the side of that account.
+type Row struct {
+	Ref
+	// Payee is who was paid or paid, as the household names it; empty when nobody is named. For a
+	// transfer it is empty, and Other is the account on the other side.
+	Payee string
+	Day   time.Time
+	// Amount is as booked, in the account's currency, or what the matching parts of a split come to;
+	// Of is then the whole transaction. Rows of one currency and nothing that came back add up to
+	// the answer. A transfer has no sign unless the view is about one account.
+	Amount money.Money
+	Of     *money.Money
+	// Back is how much came back for this purchase, or how much of this money back belongs to a
+	// purchase. It counts there and not here. Above zero.
+	Back *money.Money
+	Flow Flow
+	// CategoryID and Category are empty without one and for a split; Parts then counts its lines.
+	CategoryID, Category string
+	Parts                int
+	AccountID, Account   string
+	Other                string
+	// Members are the names of the people it is for; empty is everyone.
+	Members []string
+	Mark    Mark
+	Times   int
+	Matched string
+	Cleared bool
+	LeftOut bool
+	// Waiting says that Review has it. Suggested is the category it would get, or nil.
+	Waiting   bool
+	Suggested *Suggestion
+	// Balance is what the account held after it, with Page.Balances; nil when it is not known.
+	Balance *money.Money
+}
+
+// Why says where a suggestion comes from.
+type Why string
+
+// The reasons.
+const (
+	// WhyBefore means that Count transactions of this payee are filed there.
+	WhyBefore Why = "before"
+	// WhyRule means that the rule for Text says so.
+	WhyRule Why = "rule"
+	// WhyKnown means that the payee is on the app's own list of shops.
+	WhyKnown Why = "known"
+)
+
+// Suggestion is a category for a transaction, found on the device.
+type Suggestion struct {
+	CategoryID, Category string
+	Why                  Why
+	Count                int
+	Text                 string
+	// Sure is set for a rule, and for three or more transactions of the payee that are all filed
+	// there.
+	Sure bool
+}
+
+// Choices are what the filters offer: only what transactions of the household use, by name.
+// Categories are in the order of their tree.
+type Choices struct {
+	Accounts, Banks, Categories, Members, Budgets, Events []Choice
+
+	Kinds   []domain.AccountType
+	Tags    []string
+	Sources []domain.TxnSource
+}
+
+// SavedView is a view with a name. A saved ThisMonth is the month in which it is used. From and To
+// of its time are filled in.
+type SavedView struct {
+	ID, Name string
+	View     View
+	// Limit is the amount from which its owner wanted to be told, above zero in the household's
+	// currency, or nil.
+	Limit *money.Money
+}
+
+// Review is what needs a decision: transactions up to today that have no category or were marked for
+// a second look, payments that may be transfers, splits that do not add up, and transfers without
+// their other side. Not in it are those that were looked at or put off, transfers that are complete,
+// and balance corrections.
+type Review struct {
+	CanEdit bool
+	// Count is how many transactions there are and Ready how many of them have a suggestion.
+	Count, Ready int
+	// FirstID is where to start going through them one at a time, in the order of the tiers.
+	FirstID string
+	Tiers   []Tier
+	Choices Choices
+}
+
+// TierKind is how far the app can help.
+type TierKind string
+
+// The tiers, in the order they are returned. An empty one is left out.
+const (
+	TierSure     TierKind = "sure"
+	TierUnsure   TierKind = "unsure"
+	TierOpen     TierKind = "open"
+	TierTransfer TierKind = "transfer"
+	TierBroken   TierKind = "broken"
+)
+
+// Tier is a part of the review.
+type Tier struct {
+	Kind  TierKind
+	Count int
+	// Merchants are sorted by how many transactions they have, then by name.
+	Merchants []Merchant
+}
+
+// Merchant is one payee with everything of it that waits in a tier.
+type Merchant struct {
+	// ID is unique within the review.
+	ID           string
+	Payee        string
+	Transactions []Ref
+	From, To     time.Time
+	// Total is what they come to, negative for money out.
+	Total     kernel.Total
+	Suggested *Suggestion
+	// Account is where the money of TierTransfer may have gone. Unpaired and Unbalanced say what is
+	// wrong in TierBroken.
+	Account    string
+	Unpaired   bool
+	Unbalanced bool
+}
+
+// Calendar is a month by days.
+type Calendar struct {
+	// Month is its first day. Days and Weeks are those of the month with transactions; a week starts
+	// on the household's first day of the week and has only days of the month in it.
+	Month       time.Time
+	Monday      bool
+	Days, Weeks []DaySum
+	// Chosen are the transactions of View.Day.
+	Chosen []Row
+}
+
+// DaySum is what a day or a week came to: money in less money spent. Transfers are not in it.
+type DaySum struct {
+	Day   time.Time
+	Count int
+	Total kernel.Total
+}
+
+// File is a file to download.
+type File struct {
+	Name string
+	MIME string
+	Data []byte
+}
