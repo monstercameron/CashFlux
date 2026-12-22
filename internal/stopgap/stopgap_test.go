@@ -12,8 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
-
-	"github.com/monstercameron/GoWebFrameWidgets/kit"
 )
 
 // one returns the only element a selector matches.
@@ -30,30 +28,6 @@ func attr(t *testing.T, el *testkit.TestEl, name, want string) {
 	t.Helper()
 	if got, _ := el.Attr(name); got != want {
 		t.Errorf("%s is %q, want %q", name, got, want)
-	}
-}
-
-func TestBottomBarHasLinksAndASheetButton(t *testing.T) {
-	open, pressed := rx.New(false), 0
-	dom := testkit.Mount(t, func(ctx context.Context) h.Node {
-		return BottomBar(ctx, BottomBarOpts{Common: kit.Common{ID: "bar"}, Label: kit.Lit("Main"), Items: []BottomBarItem{
-			{ID: "home", Label: kit.Lit("Home"), Href: "/"},
-			{ID: "txns", Label: kit.Lit("Transactions"), Href: "/transactions", Badge: kit.Lit("3")},
-			{ID: "more", Label: kit.Lit("More"), Open: open.Get, OnClick: func() { pressed++; open.Set(!open.Peek()) }},
-		}})
-	})
-	attr(t, one(t, dom, "#bar"), "aria-label", "Main")
-	attr(t, one(t, dom, "#bar-txns"), "href", "/transactions")
-	if got := one(t, dom, "#bar-txns").Text(); !strings.Contains(got, "3") {
-		t.Errorf("badge missing from %q", got)
-	}
-	more := one(t, dom, "#bar-more")
-	attr(t, more, "aria-expanded", "false")
-	more.Click()
-	dom.Flush()
-	attr(t, more, "aria-expanded", "true")
-	if pressed != 1 {
-		t.Errorf("pressed %d times, want 1", pressed)
 	}
 }
 

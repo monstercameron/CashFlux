@@ -5,12 +5,17 @@
 package webui
 
 import (
+	"context"
 	"io"
 	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -35,7 +40,7 @@ func sample(t *testing.T, o Options) *app.App {
 
 func TestEveryAddressRenders(t *testing.T) {
 	a := sample(t, Options{})
-	for _, p := range pages(&apphost.Host{}) {
+	for _, p := range pages(&apphost.Host{}, false) {
 		res := testkit.RenderSSR(t, a, p.path)
 		if res.Status != 200 || strings.Count(res.HTML, "<h1") != 1 || strings.Contains(res.HTML, "web.nav.") {
 			t.Errorf("%s: status %d, %d h1, missing copy: %v", p.path, res.Status, strings.Count(res.HTML, "<h1"), strings.Contains(res.HTML, "web."))
@@ -55,3 +60,29 @@ func TestEveryAddressRenders(t *testing.T) {
 		t.Error("an unknown address has no page of its own")
 	}
 }
+
+func TestExamplesAreMarkedAndOnlyInThePreview(t *testing.T) {
+	type area interface{ Name() string }
+	build := func(area) router.PageFunc {
+		return func(ctx context.Context, _ *router.Context) h.Node { return h.H1(kit.Lit("Goals").Node(ctx)) }
+	}
+	example := func() area { return named("example") }
+	if on(nil, example, build, false) != nil {
+		t.Error("made-up records outside the preview")
+	}
+	if on(nil, func() area { return nil }, build, true) != nil {
+		t.Error("a page without an area")
+	}
+	marked := func(real area) bool {
+		page := on(real, example, build, true)
+		dom := testkit.Mount(t, func(ctx context.Context) h.Node { return page(ctx, nil) })
+		return strings.Contains(dom.HTML(), "web.example.text")
+	}
+	if !marked(nil) || marked(named("real")) {
+		t.Error("examples have to say so, and real records must not")
+	}
+}
+
+type named string
+
+func (n named) Name() string { return string(n) }

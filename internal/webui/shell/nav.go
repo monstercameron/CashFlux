@@ -82,6 +82,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.missing.title":     "There is no page here",
 	"web.missing.text":      "The address may be old or mistyped.",
 	"web.missing.home":      "Go to Home",
+	"web.example.text":      "Example: these records are made up. The page is ready before its figures are.",
 	"web.soon.title":        "This page is being rebuilt",
 	"web.soon.text":         "It is still in the current version of CashFlux.",
 }}

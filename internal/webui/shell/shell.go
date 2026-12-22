@@ -18,7 +18,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -41,17 +40,15 @@ func Frame() router.LayoutFunc {
 		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, func() { side.Set(false) }) }
 		return h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
-				Fit:    widgets.FitWide,
-				Header: func(ctx context.Context) h.Node { return bar(ctx, side, wide) },
-				Side:   func(ctx context.Context) h.Node { return h.If(wide, rail) },
-				Main:   func(ctx context.Context) h.Node { return h.Div(stopgap.BottomBarSpace(), outlet) },
+				Fit:       widgets.FitWide,
+				Header:    func(ctx context.Context) h.Node { return bar(ctx, side, wide) },
+				Side:      func(ctx context.Context) h.Node { return h.If(wide, rail) },
+				Main:      func(context.Context) h.Node { return outlet },
+				BottomBar: func(ctx context.Context) h.Node { return bottomBar(ctx, side) },
 			}),
-			// AppShell's own drawer has the pages in the document twice while it is open, and with
-			// them the ID of the colour mode: monstercameron/GoWebFrameWidgets#211.
 			widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeStart, SurfaceOpts: widgets.SurfaceOpts{
 				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: rail,
 			}}),
-			bottomBar(ctx, side),
 			design.Use(ctx).Toasts.Node(ctx),
 		)
 	}
@@ -87,14 +84,14 @@ func bar(ctx context.Context, side *rx.Signal[bool], wide rx.Getter[bool]) h.Nod
 }
 
 func bottomBar(ctx context.Context, side *rx.Signal[bool]) h.Node {
-	return stopgap.BottomBar(ctx, stopgap.BottomBarOpts{
+	return widgets.BottomBar(ctx, widgets.BottomBarOpts{
 		Label: kit.Msg("web.nav"),
-		Items: []stopgap.BottomBarItem{
-			{ID: "home", Label: kit.Msg("web.nav.dashboard"), Icon: design.IconHome.Draw, Href: "/"},
-			{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Icon: design.IconTransactions.Draw, Href: "/transactions"},
-			{ID: "add", Label: kit.Msg("web.nav.add"), Icon: design.IconAdd.Draw, Href: "/transactions?open=new"},
-			{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Icon: design.IconBudgets.Draw, Href: "/budgets"},
-			{ID: "more", Label: kit.Msg("web.more"), Icon: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
+		Items: []widgets.BottomBarItem{
+			{ID: "home", Label: kit.Msg("web.nav.dashboard"), Leading: design.IconHome.Draw, Href: "/"},
+			{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
+			{ID: "add", Label: kit.Msg("web.nav.add"), Leading: design.IconAdd.Draw, Href: "/transactions?open=new"},
+			{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
+			{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
 		},
 	})
 }
@@ -113,5 +110,15 @@ func Soon(title kit.Text) router.PageFunc {
 		return design.Page(ctx, design.PageOpts{Title: title, Body: func(ctx context.Context) h.Node {
 			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.soon.title"), Text: kit.Msg("web.soon.text"), HeadingLevel: 2})
 		}})
+	}
+}
+
+// Example marks a page that shows made-up records.
+func Example(page router.PageFunc) router.PageFunc {
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		return h.Fragment(
+			widgets.Banner(ctx, widgets.BannerOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.example.text")}),
+			page(ctx, rc),
+		)
 	}
 }

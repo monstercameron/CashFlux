@@ -20,7 +20,6 @@ Treat the "from parts" rows as a starting point: the page redesign may choose a 
 
 | Ours for now | Used for | Issue |
 |---|---|---|
-| `stopgap.BottomBar` | Phone navigation at the bottom edge | [Widgets#210](https://github.com/monstercameron/GoWebFrameWidgets/issues/210), icons as drawings |
 | `stopgap.Markdown` | Assistant answers and custom page text | [Werks#197](https://github.com/monstercameron/GoWebFrameWerks/issues/197) |
 
 When an issue ships, move the callers to the real widget and delete our version.
@@ -208,7 +207,7 @@ When an issue ships, move the callers to the real widget and delete our version.
 | globalSettingsForm | settings.go | `widgets.Tabs` |  |
 | settingsTabBody | settings.go | `widgets.Tabs` + `widgets.List` |  |
 | memberChip | settings.go | `kit.Chip` |  |
-| mobileTabItem | shell.go | `stopgap.BottomBar` |  |
+| mobileTabItem | shell.go | `widgets.BottomBar` |  |
 | ScrollToTopButton | shell.go | `widgets.NewBackToTop` |  |
 | Sidebar | shell.go | `widgets.NavRail` |  |
 | navItem | shell.go | `widgets.NavRail` |  |

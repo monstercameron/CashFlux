@@ -1,6 +1,6 @@
 The exported API of internal/kernel/credit. Written by: go run ./tools/kernelgate -update
 
 func Invariants() []kernel.Hook
-func New(k *kernel.Kernel) API
+func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface{}

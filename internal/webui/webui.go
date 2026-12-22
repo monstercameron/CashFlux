@@ -26,13 +26,14 @@ import (
 type Options struct {
 	// Translate looks up the wording of the kernel's problems and notices.
 	Translate func(key string, args ...any) string
-	// Specimen adds /specimen, a page for looking at the shared parts. For development only.
+	// Specimen adds /specimen, a page for looking at the shared parts, and shows pages whose area is
+	// not in the kernel yet on made-up records. For development only.
 	Specimen bool
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
 func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
-	pages := pages(host)
+	pages := pages(host, o.Specimen)
 	if o.Specimen {
 		pages = append(pages, page{id: "specimen", path: "/specimen", page: specimen.Page, copy: specimen.Copy})
 	}

@@ -1689,7 +1689,7 @@ app,settingsCloudPane,settings_section.go,3,no,layout only,-,"Text and layout: w
 app,settingsDataPane,settings_section.go,180,no,from parts,kit.Button + widgets.Callout + widgets.Card + widgets.Badge + widgets.List + widgets.RecordRow + widgets.StatGrid + kit.Select,
 app,settingsAdvancedPane,settings_section.go,51,no,from parts,kit.Button + widgets.Card + widgets.Badge + widgets.List + widgets.RecordRow + kit.Select,
 app,monthlyIncomeInput,settings_section.go,23,yes,from parts,kit.TextField,
-app,mobileTabItem,shell.go,31,yes,reviewed,stopgap.BottomBar,
+app,mobileTabItem,shell.go,31,yes,reviewed,widgets.BottomBar,
 app,MobileTabBar,shell.go,70,yes,from parts,widgets.Icon + kit.Button + widgets.NavRail,
 app,ScrollToTopButton,shell.go,37,yes,reviewed,widgets.NewBackToTop,
 app,Shell,shell.go,141,yes,from parts,kit.Link,

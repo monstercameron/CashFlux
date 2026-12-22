@@ -41,6 +41,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/pages/setup"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/studio"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
 
 // page is one address of the app. A nil page has not been rebuilt yet.
@@ -51,43 +52,55 @@ type page struct {
 	copy i18n.Catalog
 }
 
-// pages lists every address.
-func pages(host *apphost.Host) []page {
+// pages lists every address. With examples, a page whose area is not in the kernel yet is shown on
+// made-up records and says so.
+func pages(host *apphost.Host, examples bool) []page {
 	return []page{
 		{id: "dashboard", path: "/", page: dashboard.Page(host.Dashboard), copy: dashboard.Copy},
-		{id: "transactions", path: "/transactions", page: transactions.Page(host.Transactions), copy: transactions.Copy},
+		{id: "transactions", path: "/transactions", page: on(host.Transactions, transactions.Example, transactions.Page, examples), copy: transactions.Copy},
 		{id: "accounts", path: "/accounts", page: accounts.Page(host.Accounts), copy: accounts.Copy},
 		{id: "recurring", path: "/recurring", page: recurring.Page(host.Recurring), copy: recurring.Copy},
 		{id: "todo", path: "/todo"},
 		{id: "budgets", path: "/budgets", page: budgets.Page(host.Budgets), copy: budgets.Copy},
-		{id: "goals", path: "/goals", page: goals.Page(host.Goals), copy: goals.Copy},
-		{id: "allocate", path: "/allocate", page: allocate.Page(host.Allocation), copy: allocate.Copy},
-		{id: "debt", path: "/debt", page: debt.Page(host.Debt), copy: debt.Copy},
-		{id: "planning", path: "/planning", page: planning.Page(host.Planning), copy: planning.Copy},
+		{id: "goals", path: "/goals", page: on(host.Goals, goals.Example, goals.Page, examples), copy: goals.Copy},
+		{id: "allocate", path: "/allocate", page: on(host.Allocation, allocate.Example, allocate.Page, examples), copy: allocate.Copy},
+		{id: "debt", path: "/debt", page: on(host.Debt, debt.Example, debt.Page, examples), copy: debt.Copy},
+		{id: "planning", path: "/planning", page: on(host.Planning, planning.Example, planning.Page, examples), copy: planning.Copy},
 		{id: "events", path: "/events", page: events.Page(host.Events), copy: events.Copy},
-		{id: "reports", path: "/reports", page: reports.Page(host.Reports), copy: reports.Copy},
+		{id: "reports", path: "/reports", page: on(host.Reports, reports.Example, reports.Page, examples), copy: reports.Copy},
 		{id: "networth", path: "/networth", page: networth.Page(host.NetWorth), copy: networth.Copy},
-		{id: "investments", path: "/investments", page: investments.Page(host.Investments), copy: investments.Copy},
-		{id: "health", path: "/health", page: health.Page(host.Health), copy: health.Copy},
-		{id: "plan", path: "/plan", page: fixplan.Page(host.FixPlan), copy: fixplan.Copy},
-		{id: "assistant", path: "/assistant", page: assistant.Page(host.Assistant), copy: assistant.Copy},
-		{id: "categories", path: "/categories", page: categories.Page(host.Categories), copy: categories.Copy},
-		{id: "rules", path: "/rules", page: rules.Page(host.Rules), copy: rules.Copy},
-		{id: "documents", path: "/documents", page: documents.Page(host.Documents), copy: documents.Copy},
-		{id: "artifacts", path: "/artifacts", page: artifacts.Page(host.Artifacts), copy: artifacts.Copy},
-		{id: "household", path: "/household", page: household.Page(host.Household), copy: household.Copy},
-		{id: "studio", path: "/studio", page: studio.Page(host.Studio), copy: studio.Copy},
-		{id: "activity", path: "/activity", page: activity.Page(host.Activity), copy: activity.Copy},
-		{id: "settings", path: "/settings", page: settings.Page(host.Settings), copy: settings.Copy},
-		{id: "help", path: "/help", page: help.Page(host.Help), copy: help.Copy},
+		{id: "investments", path: "/investments", page: on(host.Investments, investments.Example, investments.Page, examples), copy: investments.Copy},
+		{id: "health", path: "/health", page: on(host.Health, health.Example, health.Page, examples), copy: health.Copy},
+		{id: "plan", path: "/plan", page: on(host.FixPlan, fixplan.Example, fixplan.Page, examples), copy: fixplan.Copy},
+		{id: "assistant", path: "/assistant", page: on(host.Assistant, assistant.Example, assistant.Page, examples), copy: assistant.Copy},
+		{id: "categories", path: "/categories", page: on(host.Categories, categories.Example, categories.Page, examples), copy: categories.Copy},
+		{id: "rules", path: "/rules", page: on(host.Rules, rules.Example, rules.Page, examples), copy: rules.Copy},
+		{id: "documents", path: "/documents", page: on(host.Documents, documents.Example, documents.Page, examples), copy: documents.Copy},
+		{id: "artifacts", path: "/artifacts", page: on(host.Artifacts, artifacts.Example, artifacts.Page, examples), copy: artifacts.Copy},
+		{id: "household", path: "/household", page: on(host.Household, household.Example, household.Page, examples), copy: household.Copy},
+		{id: "studio", path: "/studio", page: on(host.Studio, studio.Example, studio.Page, examples), copy: studio.Copy},
+		{id: "activity", path: "/activity", page: on(host.Activity, activity.Example, activity.Page, examples), copy: activity.Copy},
+		{id: "settings", path: "/settings", page: on(host.Settings, settings.Example, settings.Page, examples), copy: settings.Copy},
+		{id: "help", path: "/help", page: on(host.Help, help.Example, help.Page, examples), copy: help.Copy},
 		{id: "about", path: "/about", page: about.Page(), copy: about.Copy},
 		{id: "notifications", path: "/notifications", page: notifications.Page(host.Notifications), copy: notifications.Copy},
-		{id: "duplicates", path: "/duplicates", page: duplicates.Page(host.Duplicates), copy: duplicates.Copy},
-		{id: "setup", path: "/setup", page: setup.Page(host.Setup), copy: setup.Copy},
+		{id: "duplicates", path: "/duplicates", page: on(host.Duplicates, duplicates.Example, duplicates.Page, examples), copy: duplicates.Copy},
+		{id: "setup", path: "/setup", page: on(host.Setup, setup.Example, setup.Page, examples), copy: setup.Copy},
 		{id: "plans", path: "/plans", page: plans.Page(), copy: plans.Copy},
-		{id: "admin", path: "/admin", page: admin.Page(host.Admin), copy: admin.Copy},
-		{id: "custom", path: "/p/{slug}", page: custom.Page(host.Pages), copy: custom.Copy},
+		{id: "admin", path: "/admin", page: on(host.Admin, admin.Example, admin.Page, examples), copy: admin.Copy},
+		{id: "custom", path: "/p/{slug}", page: on(host.Pages, custom.Example, custom.Page, examples), copy: custom.Copy},
 	}
+}
+
+// on returns the page on its area. Without the area there is no page, or one on examples.
+func on[API any](area API, example func() API, build func(API) router.PageFunc, examples bool) router.PageFunc {
+	if any(area) != nil {
+		return build(area)
+	}
+	if area = example(); !examples || any(area) == nil {
+		return nil
+	}
+	return shell.Example(build(area))
 }
 
 // moved maps the addresses of earlier versions to the page that took over.
