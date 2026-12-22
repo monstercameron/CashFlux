@@ -299,6 +299,7 @@ func (a *App) CreateTransferPair(p TransferParams) (outID, inID string, err erro
 	}
 	if committed {
 		a.log.Info("transfer committed", "operation_id", p.OperationID, "ids", []string{outID, inID})
+		a.settleLoans(inID)
 		a.fireTxnMutated()
 	}
 	return outID, inID, nil

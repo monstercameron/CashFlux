@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: MIT
+
+package loans_test
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func usd(amount int64) money.Money { return money.New(amount, "USD") }
+
+func on(month time.Month, day int) time.Time {
+	return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// carLoan is the loan of #561: $16,200.00 at 7.4%, $620.00 a month.
+func carLoan() domain.Account {
+	return domain.Account{ID: "car", Name: "Car loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+		OpeningBalance: usd(-16200_00), InterestRateAPR: ptr(7.4), MinPayment: usd(620_00), DueDayOfMonth: 5}
+}
+
+func household(t *testing.T, accounts ...domain.Account) *kerneltest.Fixture {
+	t.Helper()
+	f := kerneltest.New(t, func(cfg *kernel.Config) { cfg.Reactions = loans.Reactions() })
+	f.Clock.Set(time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(90000_00)})
+	kerneltest.Seed(t, f, kernel.Accounts, accounts...)
+	return f
+}
+
+// pays are the two rows of a transfer into a debt.
+func pays(id, to string, day time.Time, amount int64) []domain.Transaction {
+	return []domain.Transaction{
+		{ID: id + "-out", AccountID: "checking", Date: day, Desc: "Payment", Amount: usd(-amount), TransferAccountID: to, TransferGroupID: id},
+		{ID: id, AccountID: to, Date: day, Desc: "Payment", Amount: usd(amount), TransferAccountID: "checking", TransferGroupID: id},
+	}
+}
+
+func change(t *testing.T, f *kerneltest.Fixture, put []domain.Transaction, remove ...string) kernel.Receipt {
+	t.Helper()
+	receipt, err := f.Do(t.Context(), kernel.Command{Name: "test.change", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		for _, row := range put {
+			if err := kernel.Put(tx, kernel.Transactions, row); err != nil {
+				return err
+			}
+		}
+		for _, id := range remove {
+			if _, err := kernel.Delete(tx, kernel.Transactions, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return receipt
+}
+
+// extras are the entries on a loan that are no payments, by id.
+func extras(t *testing.T, f *kerneltest.Fixture, loan string) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+		if row.AccountID == loan && !row.IsTransfer() {
+			out[row.ID] = row.Amount.Amount
+		}
+	}
+	return out
+}
+
+func expect(t *testing.T, f *kerneltest.Fixture, why string, want map[string]int64) {
+	t.Helper()
+	if got := extras(t, f, "car"); !reflect.DeepEqual(got, want) {
+		t.Errorf("%s: %v, want %v", why, got, want)
+	}
+}
+
+const may, june = "loan-interest-car-2026-05", "loan-interest-car-2026-06"
+
+func TestAPaymentBooksItsInterest(t *testing.T) {
+	f := household(t, carLoan())
+	receipt := change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	expect(t, f, "first payment", map[string]int64{may: -99_90})
+	if len(receipt.Notices) != 1 || receipt.Notices[0].Code != loans.NoticeInterest || !reflect.DeepEqual(receipt.Notices[0].Args, []any{"Car loan", usd(99_90)}) {
+		t.Errorf("notices %+v", receipt.Notices)
+	}
+	// The lender says $15,679.90 now, and a month's interest on that is $96.69.
+	change(t, f, pays("p2", "car", on(6, 5), 620_00))
+	expect(t, f, "second payment", map[string]int64{may: -99_90, june: -96_69})
+	change(t, f, pays("p2", "car", on(6, 5), 620_00))
+	expect(t, f, "the same again", map[string]int64{may: -99_90, june: -96_69})
+	change(t, f, pays("more", "car", on(6, 19), 100_00))
+	expect(t, f, "more in the same month", map[string]int64{may: -99_90, june: -96_69})
+}
+
+func TestAMissedMonthCostsInterestToo(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("p1", "car", on(4, 5), 620_00))
+	change(t, f, pays("p2", "car", on(6, 5), 620_00))
+	expect(t, f, "two months later", map[string]int64{"loan-interest-car-2026-04": -99_90, june: -193_39})
+}
+
+func TestInterestFollowsItsPayment(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	change(t, f, pays("p2", "car", on(5, 25), 100_00))
+	change(t, f, nil, "p1", "p1-out")
+	expect(t, f, "another payment is left", map[string]int64{may: -99_90})
+	change(t, f, pays("p2", "car", on(6, 2), 100_00))
+	expect(t, f, "moved to another month", map[string]int64{june: -99_90})
+	change(t, f, nil, "p2", "p2-out")
+	expect(t, f, "the last payment is gone", map[string]int64{})
+}
+
+func TestThePersonsChoicesStay(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	entry := kerneltest.All(t, f, kernel.Transactions)
+	for _, row := range entry {
+		if row.ID == may {
+			row.CategoryID, row.Amount = "interest", usd(-98_00)
+			kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "interest", Name: "Interest", Kind: domain.KindExpense})
+			change(t, f, []domain.Transaction{row})
+		}
+	}
+	change(t, f, pays("p2", "car", on(6, 5), 620_00))
+	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+		if (row.ID == may || row.ID == june) && row.CategoryID != "interest" {
+			t.Errorf("%s has category %q", row.ID, row.CategoryID)
+		}
+	}
+	change(t, f, nil, june)
+	change(t, f, pays("p3", "car", on(6, 15), 50_00))
+	expect(t, f, "deleted by hand", map[string]int64{may: -98_00})
+}
+
+func TestWhatWasSavedBeforeStays(t *testing.T) {
+	f := household(t, carLoan())
+	kerneltest.Seed(t, f, kernel.Transactions, pays("old", "car", on(5, 5), 620_00)...)
+	change(t, f, pays("old", "car", on(5, 6), 630_00))
+	change(t, f, pays("extra", "car", on(5, 20), 100_00))
+	change(t, f, pays("old", "car", on(4, 6), 620_00))
+	expect(t, f, "an old payment that was changed", map[string]int64{})
+}
+
+func TestTheLendersChargeWins(t *testing.T) {
+	charge := domain.Transaction{ID: "bank", AccountID: "car", Date: on(5, 7), Desc: "Interest charged", Amount: usd(-99_12)}
+	f := household(t, carLoan())
+	change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	change(t, f, []domain.Transaction{charge})
+	expect(t, f, "charge after the payment", map[string]int64{"bank": -99_12})
+
+	f = household(t, carLoan())
+	change(t, f, []domain.Transaction{charge})
+	change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	expect(t, f, "charge before the payment", map[string]int64{"bank": -99_12})
+
+	f = household(t, carLoan())
+	charge.Amount = usd(-25_00) // a late fee is no interest
+	change(t, f, append(pays("p1", "car", on(5, 5), 620_00), charge))
+	expect(t, f, "a fee", map[string]int64{"bank": -25_00, may: -99_90})
+}
+
+func TestNoInterestIsBooked(t *testing.T) {
+	with := func(edit func(*domain.Account)) domain.Account {
+		loan := carLoan()
+		edit(&loan)
+		return loan
+	}
+	for why, loan := range map[string]domain.Account{
+		"no rate":       with(func(a *domain.Account) { a.InterestRateAPR = nil }),
+		"no interest":   with(func(a *domain.Account) { a.InterestRateAPR = ptr(0.0) }),
+		"nothing owed":  with(func(a *domain.Account) { a.OpeningBalance, a.LiabilitySign = usd(0), domain.LiabilityNegativeOwed }),
+		"a card":        with(func(a *domain.Account) { a.Type = domain.TypeCreditCard }),
+		"checked since": with(func(a *domain.Account) { a.BalanceAsOf = on(5, 20) }),
+		"matched since": with(func(a *domain.Account) {
+			a.Reconciliations = []domain.Reconciliation{{At: on(5, 20), StatementDate: on(5, 10), StatementBalance: usd(-16200_00)}}
+		}),
+	} {
+		f := household(t, loan)
+		change(t, f, pays("p1", "car", on(5, 5), 620_00))
+		expect(t, f, why, map[string]int64{})
+	}
+	f := household(t, carLoan())
+	change(t, f, []domain.Transaction{{ID: "refund", AccountID: "car", Date: on(5, 5), Desc: "Credit", Amount: usd(620_00)}})
+	expect(t, f, "money that is no transfer", map[string]int64{"refund": 620_00})
+}
+
+func TestADebtStoredAsPositiveBooksTheSame(t *testing.T) {
+	loan := carLoan()
+	loan.OpeningBalance, loan.LiabilitySign = usd(16200_00), domain.LiabilityPositiveOwed
+	f := household(t, loan)
+	rows := pays("p1", "car", on(5, 5), 620_00)
+	rows[1].Amount = usd(-620_00)
+	change(t, f, rows)
+	expect(t, f, "stored as positive", map[string]int64{may: 99_90})
+}
+
+func TestTaxesAndInsuranceNeverLowerTheDebt(t *testing.T) {
+	loan := carLoan()
+	loan.Type, loan.PaymentIncludes = domain.TypeMortgage, ptr(usd(120_00))
+	f := household(t, loan)
+	receipt := change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	expect(t, f, "regular payment", map[string]int64{may: -99_90, "loan-included-car-2026-05": -120_00})
+	if len(receipt.Notices) != 2 || receipt.Notices[1].Code != loans.NoticeIncluded {
+		t.Errorf("notices %+v", receipt.Notices)
+	}
+	change(t, f, pays("p2", "car", on(6, 5), 100_00))
+	got := extras(t, f, "car")
+	if _, booked := got["loan-included-car-2026-06"]; booked || got[june] == 0 {
+		t.Errorf("a small extra payment: %v", got)
+	}
+	change(t, f, nil, "p1", "p1-out")
+	if got := extras(t, f, "car"); len(got) != 1 {
+		t.Errorf("the payment is gone: %v", got)
+	}
+}
+
+func TestOneCommandWithManyPayments(t *testing.T) {
+	f := household(t, carLoan())
+	var rows []domain.Transaction
+	for _, month := range []time.Month{6, 4, 5} {
+		rows = append(rows, pays("p"+month.String(), "car", on(month, 5), 620_00)...)
+	}
+	change(t, f, rows)
+	expect(t, f, "three months at once", map[string]int64{"loan-interest-car-2026-04": -99_90, may: -96_69, june: -93_47})
+}
+
+func TestUndoAndFailureLeaveNothingBehind(t *testing.T) {
+	f := household(t, carLoan())
+	before := f.Store.Dump()
+	receipt := change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if after := f.Store.Dump(); !reflect.DeepEqual(before, after) {
+		t.Errorf("after undo: %v", after)
+	}
+	broken := errors.New("disk is full")
+	f.Store.FailCommits(broken)
+	_, err := f.Do(t.Context(), kernel.Command{Name: "test.change", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, pays("p2", "car", on(5, 5), 620_00)[1])
+	}})
+	if after := f.Store.Dump(); !errors.Is(err, broken) || !reflect.DeepEqual(before, after) {
+		t.Errorf("after a failure: %v, %v", err, after)
+	}
+	f.Store.FailCommits(nil)
+}
+
+func TestAPaymentThatWasOnTheWrongLoan(t *testing.T) {
+	other := carLoan()
+	other.ID, other.Name = "boat", "Boat loan"
+	f := household(t, carLoan(), other)
+	change(t, f, pays("p1", "boat", on(5, 5), 620_00))
+	change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	expect(t, f, "moved to this loan", map[string]int64{may: -99_90})
+	if got := extras(t, f, "boat"); len(got) != 0 {
+		t.Errorf("left on the other loan: %v", got)
+	}
+}
+
+// What an imported statement brings in one command: the payments of a month, and often the interest.
+func TestAStatementBringsPaymentsAndInterest(t *testing.T) {
+	charge := domain.Transaction{ID: "bank", AccountID: "car", Date: on(5, 31), Desc: "Interest charged", Amount: usd(-99_12)}
+	rows := append(pays("p1", "car", on(5, 5), 400_00), pays("p2", "car", on(5, 19), 220_00)...)
+	f := household(t, carLoan())
+	change(t, f, rows)
+	expect(t, f, "two payments of a month", map[string]int64{may: -99_90})
+	change(t, f, []domain.Transaction{charge})
+	expect(t, f, "the interest later", map[string]int64{"bank": -99_12})
+
+	f = household(t, carLoan())
+	change(t, f, append(rows, charge))
+	expect(t, f, "all at once", map[string]int64{"bank": -99_12})
+}
+
+// Settle does for the old parts of the App what the reaction does for commands.
+func TestSettle(t *testing.T) {
+	f := household(t, carLoan())
+	old := loans.NewOld(f.Kernel)
+	settle := func(why string, want map[string]int64, payments ...string) {
+		t.Helper()
+		if _, err := old.Settle(t.Context(), payments); err != nil {
+			t.Fatal(err)
+		}
+		expect(t, f, why, want)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, pays("p1", "car", on(5, 5), 620_00)...)
+	settle("a payment from before", map[string]int64{})
+	settle("a new payment", map[string]int64{may: -99_90}, "p1")
+	settle("the same again", map[string]int64{may: -99_90}, "p1")
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bank", AccountID: "car", Date: on(5, 7), Desc: "Interest", Amount: usd(-99_12)})
+	settle("the lender's charge", map[string]int64{"bank": -99_12})
+	f.Store.FailCommits(errors.New("disk is full"))
+	if _, err := old.Settle(t.Context(), nil); err != nil {
+		t.Errorf("nothing to do, and still a commit: %v", err)
+	}
+}

@@ -112,6 +112,8 @@ type App struct {
 	activeRoleFn func() domain.MemberRole
 	// upkeep is made the first time it is needed. See Upkeep.
 	upkeep Upkeep
+	// settling is true while settleLoans runs, whose own changes need no settling.
+	settling bool
 }
 
 // Default is the process-wide App, set by Init and read by screens.
@@ -2721,6 +2723,7 @@ func (a *App) fireTxnMutated() {
 	if a.suppressTxnObservers {
 		return
 	}
+	a.settleLoans()
 	for _, fn := range a.txnMutatedFns {
 		fn()
 	}

@@ -12,6 +12,8 @@ const NeedsPayment
 const NeedsRate
 const NeverEnds
 const NoneEnd
+const NoticeIncluded
+const NoticeInterest
 const OldBalance
 const PaidOff
 const ProblemCount
@@ -27,7 +29,8 @@ const Still
 const Unknown
 const WrongBalance
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
+func NewOld(k *kernel.Kernel) OldAPI
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the loans, and one of them in full. It changes nothing: an extra amount is only
@@ -145,6 +148,12 @@ Years[]Year
 type Month struct {
 Daytime.Time
 Payment, Interest, Principal, Leftmoney.Money
+}
+type OldAPI interface {
+// Settle brings the entries that belong to the payments of loans up to date after such a change:
+// they go when their payment is gone, and make way for the lender's own charge. payments are the
+// ids of transfers that were just made, and get their entries. It needs kernel.EditRecords.
+Settle(ctx context.Context, payments []string) (kernel.Receipt, error)
 }
 type Page struct {
 // Today is the household's day.
