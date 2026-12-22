@@ -932,7 +932,8 @@ var english = Catalog{
 	"goals.deletedToast":       "Deleted “%s”.",
 	"goals.targetChangedToast": "Target set to %s.",
 	"goals.targetEditTitle":    "Change the target",
-	"goals.contribFromLabel":   "Debit which account?",
+	"goals.contribFromLabel":   "From which account?",
+	"goals.contribToLabel":     "To which account?",
 	"goals.earmarksStartHint":  "Goals with nothing set aside yet:",
 	"goals.earmarksStartChip":  "Set aside for %s",
 	"goals.missedSection":      "Missed deadline",
@@ -3378,8 +3379,8 @@ var english = Catalog{
 	// C621: deletion strands any follow-up task pointing at this charge, so the
 	// effect on other work is stated before the click, not discovered later.
 	"transactions.deleteConfirmTasks": "%d open follow-up task(s) link to it and will lose that link.",
-	"goals.contributePostLedger":      "Also debit %s (move money from this account)",
-	"goals.contributedLedger":         "Transaction posted to linked account.",
+	"goals.contributePostLedger":      "Also move the money to another account",
+	"goals.contributedLedger":         "The transfer is booked.",
 	"goals.completionPrompt":          "Goal funded! Move it to Achieved when you're ready.",
 	// C189/C192/C194 — sinking-fund concept (F25)
 	"goals.sinkingFund":                "Sinking fund",

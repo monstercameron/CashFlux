@@ -37,18 +37,6 @@ func runDueScheduledWorkflowsOnBoot() {
 		}
 	}
 
-	nf, err := app.RunDueFundAccruals(now)
-	if err != nil {
-		app.Log().Error("boot run of sinking-fund accruals failed", "err", err)
-		return
-	}
-	if nf > 0 {
-		app.Log().Info("auto-accrued sinking funds on boot", "count", nf)
-		if resaveDataset != nil {
-			resaveDataset()
-		}
-	}
-
 	runMonthlyTransfers()
 }
 

@@ -6,6 +6,7 @@ package screens
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,7 +19,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	kernelgoals "github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
 
@@ -255,8 +259,12 @@ func agToolsGoalWrites(app *appstate.App, _ string, _ currency.Rates) []chatTool
 			if _, err := goals.EvaluateCoverage(current, rates); err != nil {
 				return "Goal coverage is unavailable: " + err.Error()
 			}
-			if _, err := app.ContributeToGoal(current, p.amount, false); err != nil {
-				return "Couldn't record the contribution: " + err.Error()
+			host, err := uistate.Kernel()
+			if err == nil {
+				_, err = host.OldGoals.Save(context.Background(), kernelgoals.SetAside{ID: kernel.NewID(), GoalID: current.ID, Amount: &p.amount})
+			}
+			if err != nil {
+				return "Couldn't record the contribution: " + uistate.KernelProblem(err)
 			}
 			p.completed = true
 			p.result = fmt.Sprintf("Recorded a memo-only contribution of %s toward %q (ID %s), with contribution history for undo.%s", assistantContributionMoney(p.amount), current.Name, current.ID, openLink("/goals", current.ID))

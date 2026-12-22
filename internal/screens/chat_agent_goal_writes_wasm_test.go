@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 func assistantGoalWriteFixture(t *testing.T, code string) (*appstate.App, domain.Goal, chatTool) {
@@ -84,9 +85,13 @@ func TestAssistantGoalContributionCanonicalHistoryUndoAndRetry(t *testing.T) {
 	if out := tool.run(raw); !strings.Contains(out, "already recorded") || app.Rev() != revision {
 		t.Fatalf("same approval duplicated contribution: %s", out)
 	}
-	undone, ok, err := app.UndoLastContribution(updated)
-	if err != nil || !ok || undone != money.New(1234, "EUR") {
-		t.Fatalf("canonical undo failed: %v %v %v", undone, ok, err)
+	host, err := uistate.Kernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	undone, err := host.OldGoals.TakeBackLast(t.Context(), updated.ID)
+	if err != nil || undone.Amount == nil || *undone.Amount != money.New(1234, "EUR") {
+		t.Fatalf("canonical undo failed: %v %v", undone, err)
 	}
 	if after := assistantStoredGoal(t, app, g.ID); after.CurrentAmount != g.CurrentAmount || len(after.Contributions) != 0 {
 		t.Fatalf("undo did not restore savings/history: %+v", after)

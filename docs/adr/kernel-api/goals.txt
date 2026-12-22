@@ -41,6 +41,8 @@ const NoDayGroup
 const NoOutcome
 const NoPlan
 const NoRate
+const NoticeSpendingRate
+const NoticeSpendingUnrecorded
 const OnTrack
 const Once
 const Open
@@ -104,6 +106,7 @@ const Weekly
 const Yearly
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
+func NewOld(k *kernel.Kernel) OldAPI
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the goals of a view.
@@ -369,6 +372,13 @@ ID, GoalID, AccountIDstring
 Amount*money.Money
 }
 type Measure string
+type OldAPI interface {
+// Save is API.SetAside, and tells which part of the way was passed.
+Save(ctx context.Context, aside SetAside) (Saved, error)
+// TakeBackLast is API.TakeBack for what was set aside last. An opening amount is never taken
+// back. Nothing changes when there is nothing to take back.
+TakeBackLast(ctx context.Context, goalID string) (TakenBack, error)
+}
 type Opening struct {
 CaseCase
 Amount, Targetkernel.Total
@@ -551,6 +561,12 @@ Done, Countint
 // Missing are the currencies without a rate, sorted.
 Missing[]string
 }
+type Saved struct {
+Aside
+// Milestone is the highest of 25, 50, 75 and 100 percent that was passed, or zero. It is also
+// zero when a missing exchange rate leaves the share unknown.
+Milestoneint
+}
 type SetAside struct {
 // ID comes from kernel.NewID when the form opens.
 ID, GoalIDstring
@@ -580,6 +596,11 @@ ID, GoalIDstring
 // AccountID is one of Goal.Places; empty is what is not tied to an account.
 AccountIDstring
 // Amount is in the currency of that place, and not more than the goal has there.
+Amount*money.Money
+}
+type TakenBack struct {
+kernel.Receipt
+// Amount is nil when there was nothing to take back.
 Amount*money.Money
 }
 type View struct {

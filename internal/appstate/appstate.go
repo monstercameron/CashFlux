@@ -62,8 +62,10 @@ type App struct {
 	// transactionDeletes retains relationship before-images for the legacy row restore API.
 	// The durable undo journal captures these same records independently.
 	transactionDeletes map[string][]store.RecordChange
-	log                *slog.Logger
-	ring               *logging.Ring
+	// fundPurchases are the deleted transactions that gave money back to a sinking fund.
+	fundPurchases map[string]bool
+	log           *slog.Logger
+	ring          *logging.Ring
 	// blobs is the optional IndexedDB-backed binary artifact store. When non-nil,
 	// artifact image bytes are kept here instead of in the main dataset JSON blob,
 	// which prevents large uploads from blowing the localStorage quota. Wired in by
@@ -2246,49 +2248,6 @@ func (a *App) RunDueScheduledWorkflows(now time.Time) (int, error) {
 	return ran, nil
 }
 
-// RunDueFundAccruals auto-credits each sinking-fund goal that is due for its
-// monthly contribution as of now. It iterates all goals, calls
-// goals.FundAccrualDue to determine eligibility and the credit amount, credits
-// the goal's CurrentAmount (capped so it never exceeds TargetAmount), records
-// the current UTC year-month in Goal.Custom["fundAccrualPeriod"] as the
-// once-per-month guard, and persists the updated goal. Errors on individual
-// goals are logged and skipped; a store write error aborts and is returned.
-// Returns how many goals were credited.
-func (a *App) RunDueFundAccruals(now time.Time) (int, error) {
-	credited := 0
-	periodKey := now.UTC().Format("2006-01")
-	for _, g := range a.Goals() {
-		due, amountMinor := goals.FundAccrualDue(g, now)
-		if !due {
-			continue
-		}
-		credit := money.New(amountMinor, g.CurrentAmount.Currency)
-		updated, err := g.CurrentAmount.Add(credit)
-		if err != nil {
-			a.logErr("fundAccrual: add credit", err)
-			continue
-		}
-		// Final cap: never exceed TargetAmount (FundAccrualDue already constrains
-		// amountMinor, but guard here too in case of a currency mismatch edge case).
-		if updated.Amount > g.TargetAmount.Amount && g.TargetAmount.Amount > 0 {
-			updated = g.TargetAmount
-		}
-		g.CurrentAmount = updated
-		if g.Custom == nil {
-			g.Custom = make(map[string]any)
-		}
-		g.Custom["fundAccrualPeriod"] = periodKey
-		if err := a.PutGoal(g); err != nil {
-			return credited, fmt.Errorf("appstate: fund accrual put goal %q: %w", g.ID, err)
-		}
-		credited++
-	}
-	if credited > 0 {
-		a.log.Info("auto-accrued sinking funds", "count", credited)
-	}
-	return credited, nil
-}
-
 // isBudgetOver returns true when the given budget is currently in the StateOver
 // state according to the same evaluated carry/boost model as the budget cards.
 func (a *App) isBudgetOver(b domain.Budget) bool {
@@ -2794,7 +2753,7 @@ func (a *App) PutTransaction(t domain.Transaction) error {
 	// Detect whether this is a brand-new transaction (vs. an edit) so the
 	// "transaction added" trigger fires only on real additions, from every add
 	// path (quick-add, inline add, transfer, duplicate, import), not on edits.
-	_, existed, err := a.store.GetTransaction(t.ID)
+	previous, existed, err := a.store.GetTransaction(t.ID)
 	if err != nil {
 		return err
 	}
@@ -2809,6 +2768,9 @@ func (a *App) PutTransaction(t domain.Transaction) error {
 	if err := a.store.PutTransaction(t); err != nil {
 		return err
 	}
+	if existed {
+		a.spendFunds(goals.TransactionChange{Before: &previous, After: &t})
+	}
 	a.afterTransactionSaved(t, existed, overBefore)
 	return nil
 }
@@ -2818,9 +2780,7 @@ func (a *App) PutTransaction(t domain.Transaction) error {
 func (a *App) afterTransactionSaved(t domain.Transaction, existed bool, overBefore map[string]bool) {
 	a.log.Info("transaction saved", "id", t.ID)
 	if !existed && !a.triggersSuspended {
-		// C192: spending against a sinking fund's linked category draws the fund
-		// down. New transactions only (so editing doesn't re-draw).
-		a.applySinkingFundDrawdown(t)
+		a.spendFunds(goals.TransactionChange{After: &t})
 	}
 	if !existed && !a.triggersSuspended {
 		a.RunTriggered(workflow.TriggerTxnAdded, &t)
@@ -2863,55 +2823,6 @@ func (a *App) overBudgetIDs() map[string]bool {
 		}
 	}
 	return out
-}
-
-// applySinkingFundDrawdown decrements any non-archived sinking-fund goal linked
-// (by CategoryID) to the transaction's category when the transaction is an
-// expense, so real spending against the linked category draws the fund down
-// (C192, R20-drawdown-wire). Income and transfers are ignored. The spend is
-// converted to each fund's currency; a fund is skipped (with a warning) when no
-// FX rate is available. Persists via the store directly — it's an automatic
-// internal balance update, not a user edit, so it bypasses role/validation and
-// the milestone-toast side effects of PutGoal.
-func (a *App) applySinkingFundDrawdown(t domain.Transaction) {
-	if t.IsTransfer() || !t.Amount.IsNegative() || t.CategoryID == "" {
-		return
-	}
-	base := a.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
-	spendAbs, err := t.Amount.AbsChecked()
-	if err != nil {
-		a.log.Warn("sinking-fund drawdown skipped: amount overflow", "txn", t.ID, "err", err)
-		return
-	}
-	for _, g := range a.Goals() {
-		if !g.IsSinkingFund || g.Archived || g.CategoryID != t.CategoryID {
-			continue
-		}
-		amt := spendAbs
-		if spendAbs.Currency != g.CurrentAmount.Currency {
-			conv, err := rates.Convert(spendAbs, g.CurrentAmount.Currency)
-			if err != nil {
-				a.log.Warn("sinking-fund drawdown skipped: no FX rate",
-					"goal", g.ID, "from", spendAbs.Currency, "to", g.CurrentAmount.Currency)
-				continue
-			}
-			amt = conv
-		}
-		updated, err := goals.DrawDownFund(g, amt.Amount)
-		if err != nil {
-			a.log.Warn("sinking-fund drawdown failed", "goal", g.ID, "err", err)
-			continue
-		}
-		if err := a.store.PutGoal(updated); err != nil {
-			a.log.Error("sinking-fund drawdown persist failed", "goal", g.ID, "err", err)
-			continue
-		}
-		a.log.Info("sinking-fund drawn down", "goal", g.ID, "by", amt.Amount, "now", updated.CurrentAmount.Amount)
-	}
 }
 
 // WithoutTriggers runs fn with automatic transaction-added workflow firing paused
@@ -2989,9 +2900,19 @@ func (a *App) PutTransactionsAtomic(txns []domain.Transaction) error {
 		}
 		writes[i] = t
 	}
+	spent := make([]goals.TransactionChange, len(writes))
+	for i := range writes {
+		spent[i].After = &writes[i]
+		if before, ok, err := a.store.GetTransaction(writes[i].ID); err != nil {
+			return fmt.Errorf("save transactions: %w", err)
+		} else if ok {
+			spent[i].Before = &before
+		}
+	}
 	if err := a.store.PutTransactionsAtomic(writes); err != nil {
 		return fmt.Errorf("save transactions: %w", err)
 	}
+	a.spendFunds(spent...)
 	a.fireTxnMutated()
 	return nil
 }
@@ -3115,6 +3036,9 @@ func (a *App) editTransaction(prior, draft domain.Transaction, removePartner boo
 				return fmt.Errorf("encode edited transaction: %w", err)
 			}
 			changes = append(changes, store.RecordChange{Table: "transactions", ID: draft.ID, Before: before, After: after})
+			if changes, err = a.withFunds(changes); err != nil {
+				return err
+			}
 			if err := a.store.ReplayChangesExpected(changes); err != nil {
 				return fmt.Errorf("remove transfer partner: %w", err)
 			}
@@ -3227,8 +3151,8 @@ func (a *App) transactionDeleteChanges(ids []string) ([]store.RecordChange, []st
 }
 
 // RestoreTransactions restores the rows and relationships carried by preceding
-// deletes on this App. It never runs addition triggers or draws sinking funds
-// again. Relationships with intervening edits are refused, never overwritten.
+// deletes on this App. It never runs addition triggers, and takes from sinking funds
+// what the deletes gave back. Relationships with intervening edits are refused, never overwritten.
 func (a *App) RestoreTransactions(txns []domain.Transaction) error {
 	if len(txns) == 0 {
 		return nil
@@ -3301,10 +3225,15 @@ func (a *App) RestoreTransactions(txns []domain.Transaction) error {
 			changes = append(changes, store.RecordChange{Table: c.Table, ID: c.ID, Before: c.After, After: c.Before})
 		}
 	}
+	changes, err := a.withFundsOf(changes, func(id string) bool { return a.fundPurchases[id] })
+	if err != nil {
+		return err
+	}
 	if err := a.store.ReplayChangesExpected(changes); err != nil {
 		return fmt.Errorf("restore transactions: %w", err)
 	}
 	for id := range restored {
+		delete(a.fundPurchases, id)
 		delete(a.transactionDeletes, id)
 	}
 	a.SyncTxnLinkNetting()
@@ -3426,6 +3355,9 @@ func (a *App) deleteTransactionsAtomic(ids []string) ([]string, error) {
 	if len(deleted) == 0 {
 		return nil, nil
 	}
+	if changes, err = a.withFunds(changes); err != nil {
+		return nil, fmt.Errorf("delete transactions: %w", err)
+	}
 	if err := a.store.ReplayChangesExpected(changes); err != nil {
 		return nil, fmt.Errorf("delete transactions: %w", err)
 	}
@@ -3438,6 +3370,7 @@ func (a *App) deleteTransactionsAtomic(ids []string) ([]string, error) {
 // transaction-link and debt-payment-link changes are restorable relations; other changes in the
 // same commit, such as a reconciliation's account update, are not undone by restoring a row.
 func (a *App) afterTransactionsDeleted(changes []store.RecordChange, deleted []string) {
+	a.rememberPurchases(changes, deleted)
 	var relations []store.RecordChange
 	for _, c := range changes {
 		if c.Table == "txnlinks" || c.Table == "debt_payment_links" {

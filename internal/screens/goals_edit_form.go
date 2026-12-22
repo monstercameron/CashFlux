@@ -5,7 +5,9 @@
 package screens
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	kernelgoals "github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -108,9 +112,10 @@ func GoalEditForm(props GoalEditFormProps) ui.Node {
 	ownerS := ui.UseState(g.OwnerID)
 	contribS := ui.UseState("")
 	postLedgerS := ui.UseState(false)
-	// Which linked account a ledger-posted contribution debits (a goal linked to
-	// several accounts gets a picker; defaults to the primary).
-	ledgerAcctS := ui.UseState(g.AccountID)
+	// The accounts moved money comes from and goes to; empty picks a default.
+	moveFromS := ui.UseState("")
+	moveToS := ui.UseState("")
+	contribID := ui.UseState(kernel.NewID())
 	notesS := ui.UseState(g.Notes)
 	priorityS := ui.UseState(strconv.Itoa(g.Priority))
 	onNotes := func(v string) { notesS.Set(v) }
@@ -275,43 +280,41 @@ func GoalEditForm(props GoalEditFormProps) ui.Node {
 			errS.Set(uistate.T("common.notReady"))
 			return
 		}
-		c := g.CurrentAmount.Currency
-		if c == "" {
-			c = g.TargetAmount.Currency
-		}
-		if c == "" {
-			c = base
-		}
+		c := contributionCurrency(g, base)
 		amt, err := money.ParseMinor(strings.TrimSpace(contribS.Get()), currency.Decimals(c))
 		if err != nil || amt <= 0 {
 			errS.Set(uistate.T("goals.targetRequired"))
 			return
 		}
-		// Debit the account the user picked (multi-linked goals choose; defaults to the
-		// first ELIGIBLE link) — without altering the goal's stored link. Resolved through
-		// the same liquid-only filter the picker uses, so an ineligible stored primary
-		// (e.g. a grandfathered 401(k) link) can never become a ledger-debit source.
-		fromAcct := ""
-		for _, a := range goalEligibleDebitAccounts(app.Accounts(), latest) {
-			if fromAcct == "" || a.ID == ledgerAcctS.Get() {
-				fromAcct = a.ID
-			}
-		}
-		res, cerr := app.ContributeToGoalFrom(latest, money.New(amt, c), postLedgerS.Get(), fromAcct)
-		if cerr != nil {
-			errS.Set(cerr.Error())
+		host, err := uistate.Kernel()
+		if err != nil {
+			errS.Set(uistate.KernelProblem(err))
 			return
 		}
-		uistate.BumpDataRevision()
-		notice := uistate.T("goals.contributedToast", fmtMoney(money.New(amt, c)))
-		if postLedgerS.Get() && res.TransactionID != "" {
+		amount := money.New(amt, c)
+		aside := kernelgoals.SetAside{ID: contribID.Get(), GoalID: latest.ID, Amount: &amount}
+		if postLedgerS.Get() {
+			from, to := goalMoveAccounts(app.Accounts(), latest, c, moveFromS.Get(), moveToS.Get())
+			if from.ID == "" { // the accounts changed since the form was drawn
+				errS.Set(uistate.T("common.notReady"))
+				return
+			}
+			aside.FromID, aside.AccountID = from.ID, to.ID
+		}
+		saved, err := host.OldGoals.Save(context.Background(), aside)
+		if err != nil {
+			errS.Set(uistate.KernelProblem(err))
+			return
+		}
+		notice := uistate.T("goals.contributedToast", fmtMoney(amount))
+		if aside.FromID != "" {
 			notice += " " + uistate.T("goals.contributedLedger")
 		}
-		uistate.PostUndoable(notice) // money-state change → one-click reversible
-		if res.Milestone > 0 {
-			uistate.PostNotice(uistate.T(fmt.Sprintf("goals.milestone%d", res.Milestone)), false)
+		uistate.PostKernelUndo(notice, saved.Receipt)
+		if saved.Milestone > 0 {
+			uistate.PostNotice(uistate.T(fmt.Sprintf("goals.milestone%d", saved.Milestone)), false)
 		}
-		if res.BecameComplete {
+		if saved.Reached {
 			uistate.PostNotice(uistate.T("goals.completionPrompt"), false)
 		}
 		done()
@@ -328,46 +331,26 @@ func GoalEditForm(props GoalEditFormProps) ui.Node {
 
 	// --- Contribute: a single amount toward the goal (optionally posted to the ledger). ---
 	if props.Mode == uistate.GoalEditModeContribute {
-		// Ledger-post source: ONLY liquid, unarchived linked accounts may be debited (C7:
-		// a manual expense against a 401(k)/mortgage is a data-integrity hazard, the same
-		// reasoning as the earmark picker). The effective account is the picker's choice
-		// when it's still eligible, else the first eligible link; none → memo-only (no row).
-		debitable := goalEligibleDebitAccounts(app.Accounts(), g)
-		effLedgerAcct := ""
-		for _, a := range debitable {
-			if a.ID == ledgerAcctS.Get() {
-				effLedgerAcct = a.ID
-				break
-			}
-		}
-		if effLedgerAcct == "" && len(debitable) > 0 {
-			effLedgerAcct = debitable[0].ID
-		}
-		linkedName := accountName(app.Accounts(), effLedgerAcct)
+		// Moving money books a transfer between two cash accounts of the goal's currency, so it takes
+		// two of them.
 		var ledgerRow ui.Node = Fragment()
-		if linkedName != "" {
-			// G7: a goal linked to several (eligible) accounts picks WHICH one the debit
-			// posts against, instead of being locked to the primary.
-			var acctPicker ui.Node = Fragment()
-			if len(debitable) > 1 {
-				acctPicker = Div(css.Class("goal-contrib-acct"),
-					labeledField(uistate.T("goals.contribFromLabel"),
-						accountpicker.Picker(accountpicker.Props{
-							ID:       "goal-contrib-acct-" + g.ID,
-							Label:    uistate.T("goals.contribFromLabel"),
-							Accounts: debitable,
-							Selected: effLedgerAcct,
-							OnChange: func(id string) { ledgerAcctS.Set(id) },
-							TestID:   "goal-contrib-acct",
-						})))
+		if from, to := goalMoveAccounts(app.Accounts(), g, contributionCurrency(g, base), moveFromS.Get(), moveToS.Get()); from.ID != "" {
+			accounts := goalMoneyAccounts(app.Accounts(), from.Currency)
+			picker := func(side, label, selected string, set func(string)) ui.Node {
+				return labeledField(label, accountpicker.Picker(accountpicker.Props{
+					ID: "goal-contrib-" + side + "-" + g.ID, Label: label, Accounts: accounts,
+					Selected: selected, OnChange: set, TestID: "goal-contrib-" + side,
+				}))
 			}
 			ledgerRow = Fragment(
 				Label(css.Class("goal-check-row"), Attr("data-testid", "goal-contrib-ledger-row"),
 					Input(Type("checkbox"), Attr("id", "goal-contrib-ledger-"+g.ID), OnChange(onPostLedger), Checked(postLedgerS.Get())),
-					Span(uistate.T("goals.contributePostLedger", linkedName)),
+					Span(uistate.T("goals.contributePostLedger")),
 				),
-				If(postLedgerS.Get(), P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "goal-contrib-ledger-hint"), uistate.T("goalsFixes.contribLedgerHint", linkedName))),
-				If(postLedgerS.Get(), acctPicker),
+				If(postLedgerS.Get(), P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "goal-contrib-ledger-hint"), uistate.T("goalsFixes.contribLedgerHint", from.Name, to.Name))),
+				If(postLedgerS.Get(), Div(css.Class("goal-contrib-acct"),
+					picker("from", uistate.T("goals.contribFromLabel"), from.ID, func(id string) { moveFromS.Set(id) }),
+					picker("to", uistate.T("goals.contribToLabel"), to.ID, func(id string) { moveToS.Set(id) }))),
 			)
 		}
 		// Progress context: a compact bar (saved of target) and the amount left to go.
@@ -660,16 +643,46 @@ func goalLinkableAccounts(accounts []domain.Account, linked map[string]bool) []d
 	return out
 }
 
-// goalEligibleDebitAccounts returns the goal's linked accounts that may serve as a
-// ledger-debit source for a contribution: liquid, unarchived cash only. A grandfathered
-// ineligible link (e.g. an old 401(k)) is excluded — posting a manual expense against a
-// retirement account is a data-integrity hazard, the same reasoning as earmark eligibility.
-func goalEligibleDebitAccounts(accounts []domain.Account, g domain.Goal) []domain.Account {
+// goalMoneyAccounts returns the cash accounts in use that hold a currency.
+func goalMoneyAccounts(accounts []domain.Account, code string) []domain.Account {
 	var out []domain.Account
-	for _, aid := range g.LinkedAccountIDs() {
-		if a, ok := domain.AccountByID(accounts, aid); ok && !a.Archived && earmarkEligibleType(a.Type) {
+	for _, a := range accounts {
+		if !a.Archived && a.Currency == code && earmarkEligibleType(a.Type) {
 			out = append(out, a)
 		}
 	}
 	return out
+}
+
+// goalMoveAccounts returns the accounts that money for a goal comes from and goes to: the picked
+// ones, else into the first account linked to the goal and out of the first other one. Both are
+// empty when there are not two.
+func goalMoveAccounts(accounts []domain.Account, g domain.Goal, code, fromID, toID string) (from, to domain.Account) {
+	usable := goalMoneyAccounts(accounts, code)
+	if len(usable) < 2 {
+		return from, to
+	}
+	for _, id := range slices.Concat([]string{toID}, g.LinkedAccountIDs(), []string{usable[0].ID}) {
+		if a, ok := domain.AccountByID(usable, id); ok {
+			to = a
+			break
+		}
+	}
+	for _, a := range usable {
+		if a.ID == fromID || (from.ID == "" && a.ID != to.ID) {
+			from = a
+		}
+	}
+	return from, to
+}
+
+// contributionCurrency is the currency an amount for a goal is typed in.
+func contributionCurrency(g domain.Goal, base string) string {
+	switch {
+	case g.CurrentAmount.Currency != "":
+		return g.CurrentAmount.Currency
+	case g.TargetAmount.Currency != "":
+		return g.TargetAmount.Currency
+	}
+	return base
 }

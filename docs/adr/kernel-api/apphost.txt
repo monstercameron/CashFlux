@@ -22,6 +22,8 @@ Duplicatesduplicates.API
 Eventsevents.API
 FixPlanfixplan.API
 Goalsgoals.API
+// OldGoals serves the screen that the new page replaces, and goes away with it.
+OldGoalsgoals.OldAPI
 Healthhealth.API
 Helphelp.API
 Householdhousehold.API

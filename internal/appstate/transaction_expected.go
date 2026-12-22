@@ -362,7 +362,11 @@ func (a *App) UpdateTransactionExpected(p TransactionUpdatePreview) error {
 	if sameTransactionSet(p.before, p.after) {
 		return nil
 	}
-	if err := a.store.ReplayChangesExpected(p.changes); err != nil {
+	changes, err := a.withFunds(p.changes)
+	if err != nil {
+		return fmt.Errorf("update transaction: %w", err)
+	}
+	if err := a.store.ReplayChangesExpected(changes); err != nil {
 		return fmt.Errorf("update transaction: %w", err)
 	}
 	a.fireTxnMutated()
@@ -402,6 +406,9 @@ func (a *App) DeleteTransactionExpected(targetID string, expected []domain.Trans
 		return fmt.Errorf("delete transaction: plan deletion: %w", err)
 	}
 	if err := setExpectedTransactionBefores(changes, byID); err != nil {
+		return fmt.Errorf("delete transaction: %w", err)
+	}
+	if changes, err = a.withFunds(changes); err != nil {
 		return fmt.Errorf("delete transaction: %w", err)
 	}
 	if err := a.store.ReplayChangesExpected(changes); err != nil {
@@ -485,6 +492,9 @@ func (a *App) MergeDuplicateTransactionsExpected(expected []domain.Transaction, 
 		return fmt.Errorf("merge duplicates: encode merged survivor: %w", err)
 	}
 	changes = append(changes, store.RecordChange{Table: "transactions", ID: survivorID, Before: before, After: after})
+	if changes, err = a.withFunds(changes); err != nil {
+		return fmt.Errorf("merge duplicates: %w", err)
+	}
 	if err := a.store.ReplayChangesExpected(changes); err != nil {
 		return fmt.Errorf("merge duplicates: %w", err)
 	}

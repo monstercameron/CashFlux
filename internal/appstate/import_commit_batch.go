@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/formula"
@@ -346,41 +345,23 @@ func (a *App) planImportEffects(txns []domain.Transaction, ruleHits map[string]i
 			sliceStart = time.Now()
 		}
 	}
-	// Drawdown uses the staged category, before transaction-added workflows,
-	// matching the ordinary transaction write path. Aggregate each goal once.
-	base := a.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
+	// Funds pay for the staged category, before transaction-added workflows, as in the ordinary
+	// transaction write path.
+	spent := make([]goals.TransactionChange, len(originalTxns))
+	for i := range originalTxns {
+		spent[i].After = &originalTxns[i]
 	}
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	funds, err := a.spending(spent)
+	if err != nil {
+		return plan, fmt.Errorf("plan imported purchases: %w", err)
+	}
+	before := map[string]domain.Goal{}
 	for _, goal := range a.Goals() {
-		if !goal.IsSinkingFund || goal.Archived {
-			continue
-		}
-		updated := goal
-		for _, txn := range originalTxns {
-			if txn.IsTransfer() || !txn.Amount.IsNegative() || txn.CategoryID != goal.CategoryID || txn.CategoryID == "" {
-				continue
-			}
-			amount := txn.Amount.Abs()
-			if amount.Currency != updated.CurrentAmount.Currency {
-				converted, err := rates.Convert(amount, updated.CurrentAmount.Currency)
-				if err != nil {
-					a.log.Warn("sinking-fund drawdown skipped: no FX rate", "goal", goal.ID, "err", err)
-					continue
-				}
-				amount = converted
-			}
-			var err error
-			updated, err = goals.DrawDownFund(updated, amount.Amount)
-			if err != nil {
-				return plan, fmt.Errorf("plan imported sinking-fund drawdown: %w", err)
-			}
-		}
-		if updated.CurrentAmount != goal.CurrentAmount {
-			if err := appendChange("goals", goal.ID, goal, updated); err != nil {
-				return plan, err
-			}
+		before[goal.ID] = goal
+	}
+	for _, goal := range funds {
+		if err := appendChange("goals", goal.ID, before[goal.ID], goal); err != nil {
+			return plan, err
 		}
 	}
 	if len(ruleHits) > 0 {

@@ -72,12 +72,14 @@ type Host struct {
 	Events       events.API
 	FixPlan      fixplan.API
 	Goals        goals.API
-	Health       health.API
-	Help         help.API
-	Household    household.API
-	Investments  investments.API
-	Loans        loans.API
-	NetWorth     networth.API
+	// OldGoals serves the screen that the new page replaces, and goes away with it.
+	OldGoals    goals.OldAPI
+	Health      health.API
+	Help        help.API
+	Household   household.API
+	Investments investments.API
+	Loans       loans.API
+	NetWorth    networth.API
 	// OldNetWorth serves the screen that the new page replaces, and goes away with it.
 	OldNetWorth   networth.OldAPI
 	Notifications notifications.API
@@ -141,6 +143,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Events:        events.New(k),
 		FixPlan:       fixplan.New(k),
 		Goals:         goals.New(k),
+		OldGoals:      goals.NewOld(k),
 		Health:        health.New(k),
 		Help:          help.New(k),
 		Household:     household.New(k),

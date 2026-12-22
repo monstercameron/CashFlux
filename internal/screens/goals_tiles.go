@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -349,21 +350,18 @@ func goalListWidget(props goalListProps) ui.Node {
 		}
 	}
 	undoContribution := func(goalID string) {
-		for _, g := range app.Goals() {
-			if g.ID != goalID {
-				continue
-			}
-			undone, ok, err := app.UndoLastContribution(g)
-			if err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-			if !ok {
-				return // nothing to undo
-			}
-			uistate.BumpDataRevision()
-			uistate.PostNotice(uistate.T("goals.undoneToast", fmtMoney(undone)), false)
+		host, err := uistate.Kernel()
+		if err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
 			return
+		}
+		back, err := host.OldGoals.TakeBackLast(context.Background(), goalID)
+		if err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
+			return
+		}
+		if back.Amount != nil {
+			uistate.PostNotice(uistate.T("goals.undoneToast", fmtMoney(*back.Amount)), false)
 		}
 	}
 	resetGoal := func(goalID string) {

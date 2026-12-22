@@ -13,7 +13,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	kernelgoals "github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 func TestAssistantGoalCoachUsesCanonicalCoverageFreshFXAndTargetCurrency(t *testing.T) {
@@ -103,7 +105,12 @@ func TestAssistantGoalCoachReadsCanonicalContributionHistoryAndQuietTransitions(
 			t.Fatalf("history was doubled or used as a monthly plan (%q): %s", want, before)
 		}
 	}
-	if _, err := app.ContributeToGoal(g, money.New(1000, "EUR"), false); err != nil {
+	host, err := uistate.Kernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	amount := money.New(1000, "EUR")
+	if _, err := host.OldGoals.Save(t.Context(), kernelgoals.SetAside{ID: "more", GoalID: g.ID, Amount: &amount}); err != nil {
 		t.Fatal(err)
 	}
 	updated := assistantStoredGoal(t, app, g.ID)

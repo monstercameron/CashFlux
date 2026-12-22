@@ -64,9 +64,6 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 	if len(added) == 0 || a.triggersSuspended {
 		return errors.Join(failures...)
 	}
-	for _, txn := range added {
-		a.applySinkingFundDrawdown(txn)
-	}
 	if len(added) == 1 {
 		a.RunTriggered(workflow.TriggerTxnAdded, &added[0])
 	} else {
