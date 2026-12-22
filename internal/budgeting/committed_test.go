@@ -32,6 +32,26 @@ func TestCommittedWithRatesConvertsRecurringToBudgetCurrency(t *testing.T) {
 	}
 }
 
+// A payment in yen says nothing about a bill in dollars as long as nobody knows what a yen is worth.
+func TestAPaymentWithoutARatePaysNoBill(t *testing.T) {
+	b, start, end := cmtBudget(domain.PeriodMonthly, 10000), cmtDate(2026, 6, 1), cmtDate(2026, 7, 1)
+	bill := cmtRec("rent", -1000, domain.CadenceMonthly, cmtDate(2026, 6, 15), false)
+	paid := domain.Transaction{ID: "yen", CategoryID: bill.CategoryID, Date: cmtDate(2026, 6, 20), Amount: money.New(-1000, "JPY")}
+	rates := currency.Rates{Base: "USD"}
+	got, err := CommittedWithRates(b, []domain.Recurring{bill}, []domain.Transaction{paid}, money.New(9000, "USD"), start, end, rates)
+	if err != nil || got.Committed != money.New(1000, "USD") {
+		t.Errorf("still to pay: %+v, %v", got, err)
+	}
+	posted, err := PostedRecurring(b, []domain.Recurring{bill}, []domain.Transaction{paid}, start, end, "USD", rates)
+	if err != nil || !posted.IsZero() {
+		t.Errorf("already paid: %v, %v", posted, err)
+	}
+	paid.Amount.Currency = "USD"
+	if got, err = CommittedWithRates(b, []domain.Recurring{bill}, []domain.Transaction{paid}, money.New(9000, "USD"), start, end, rates); err != nil || !got.Committed.IsZero() {
+		t.Errorf("paid in dollars: %+v, %v", got, err)
+	}
+}
+
 func TestCommittedWithRatesScalesSmoothedAccrualToBudgetCadence(t *testing.T) {
 	annual := cmtRec("insurance", -60000, domain.CadenceYearly, cmtDate(2026, 12, 15), true)
 	for _, tc := range []struct {

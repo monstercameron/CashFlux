@@ -3,6 +3,7 @@
 package budgeting
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -193,9 +194,12 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 		if !ok {
 			continue
 		}
-		converted, err := rates.Convert(full, r.Amount.Currency)
+		converted, known, err := inCurrencyOf(r, full, rates)
 		if err != nil {
 			return 0, fmt.Errorf("match recurring %q contribution: %w", r.ID, err)
+		}
+		if !known {
+			continue
 		}
 		delta, err := money.Sub(converted.Amount, mag)
 		if err != nil {
@@ -228,6 +232,16 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 	return count, nil
 }
 
+// inCurrencyOf converts a posted payment into the currency of a bill. known is false without an exchange
+// rate: then nobody can say whether it paid the bill, so the bill still counts as open.
+func inCurrencyOf(bill domain.Recurring, paid money.Money, rates currency.Rates) (converted money.Money, known bool, err error) {
+	converted, err = rates.Convert(paid, bill.Amount.Currency)
+	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		return money.Money{}, false, nil
+	}
+	return converted, err == nil, err
+}
+
 func postedContributions(budget domain.Budget, posted []domain.Transaction, r domain.Recurring, mag int64, start, end time.Time, rates currency.Rates) ([]money.Money, error) {
 	tol := amountTolerance(mag)
 	var out []money.Money
@@ -252,9 +266,12 @@ func postedContributions(budget domain.Budget, posted []domain.Transaction, r do
 		if !ok {
 			continue
 		}
-		converted, err := rates.Convert(full, r.Amount.Currency)
+		converted, known, err := inCurrencyOf(r, full, rates)
 		if err != nil {
 			return nil, fmt.Errorf("match recurring %q contribution: %w", r.ID, err)
+		}
+		if !known {
+			continue
 		}
 		delta, err := money.Sub(converted.Amount, mag)
 		if err != nil {
