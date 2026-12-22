@@ -61,16 +61,6 @@ func SignClass(minor int64) string {
 	return ""
 }
 
-// MagnitudeText displays the unsigned magnitude even at the int64 lower bound.
-// Accounting formatting handles the magnitude without negating MinInt64.
-func MagnitudeText(minor int64, cur string) string {
-	text := money.FormatAccounting(minor, currency.Decimals(cur), currency.Symbol(cur))
-	if minor < 0 {
-		return strings.TrimSuffix(strings.TrimPrefix(text, "("), ")")
-	}
-	return text
-}
-
 // ReceiptReview contains the checked reconciliation facts for a reviewed receipt.
 type ReceiptReview struct {
 	Currency                         string

@@ -33,7 +33,7 @@ type orderImportCardProps struct{}
 //     shipped split editor pre-filled from the order's line items);
 //   - a multi-charge match proposes an XC1 order group over the matched charges.
 //
-// Unmatched orders and gift-card/promo drift are stated plainly on the row, never
+// Unmatched orders and lines that could not be read are stated plainly, never
 // hidden. All parsing is local — the copy says so.
 func OrderImportCard(_ orderImportCardProps) ui.Node {
 	app := appstate.Default
@@ -46,18 +46,22 @@ func OrderImportCard(_ orderImportCardProps) ui.Node {
 		base = app.Settings().BaseCurrency
 	}
 
-	runMatch := func(orders []orderimport.Order) {
+	runMatch := func(orders []orderimport.Order, unread []orderimport.Unread) {
 		if app == nil {
 			return
 		}
+		left := ""
+		if len(unread) > 0 {
+			left = " " + uistate.T("orderimport.unread", len(unread))
+		}
 		if len(orders) == 0 {
 			matches.Set(nil)
-			msg.Set(uistate.T("orderimport.noneParsed"))
+			msg.Set(uistate.T("orderimport.noneParsed") + left)
 			return
 		}
 		ms := orderimport.MatchOrders(orders, orderChargesFromLedger(app))
 		matches.Set(ordermatch.ForReview(ms, app.Transactions()))
-		msg.Set(uistate.T("orderimport.parsed", len(orders)))
+		msg.Set(uistate.T("orderimport.parsed", len(orders)) + left)
 	}
 
 	onFindPaste := func() {
@@ -77,12 +81,12 @@ func OrderImportCard(_ orderImportCardProps) ui.Node {
 				msg.Set(uistate.T("impc.tooManyRows", maxImportRows))
 				return
 			}
-			orders, err := orderimport.ParseRetailCSV(string(data), base)
+			orders, unread, err := orderimport.ParseRetailCSV(string(data), base)
 			if err != nil {
 				msg.Set(err.Error())
 				return
 			}
-			runMatch(orders)
+			runMatch(orders, unread)
 		})
 	}
 
@@ -176,7 +180,7 @@ type orderImportRowProps struct {
 }
 
 // orderImportRow renders one parsed order: its id, total, the match verdict
-// (single / multi-shipment / unmatched), any amount difference stated without guessing,
+// (single / multi-shipment / unmatched),
 // and an Apply button (enabled only when a match exists).
 func orderImportRow(props orderImportRowProps) ui.Node {
 	review := props.Review
@@ -198,8 +202,6 @@ func orderImportRow(props orderImportRowProps) ui.Node {
 			Div(Strong(m.Order.ID), Span(css.Class("muted"), " "+fmtMoney(money.New(m.Order.TotalMinor, cur)))),
 			Div(css.Class("muted", tw.FontXS),
 				Span(verdict),
-				If(m.Kind != orderimport.MatchNone && m.DriftMinor != 0,
-					Span(". "+uistate.T("orderimport.amountDifference", importdraft.MagnitudeText(m.DriftMinor, cur)))),
 			),
 			If(len(review.MissingTxnIDs) > 0,
 				P(css.Class("muted", tw.FontXS), uistate.T("orderimport.chargeMissing"))),

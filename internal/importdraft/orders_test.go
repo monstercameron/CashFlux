@@ -92,7 +92,7 @@ func TestOrderItemAndSplitArithmetic(t *testing.T) {
 	}
 }
 
-func TestOrderTextAndMagnitude(t *testing.T) {
+func TestOrderText(t *testing.T) {
 	for _, tc := range []struct {
 		review      ordermatch.ReviewMatch
 		key, charge string
@@ -105,14 +105,6 @@ func TestOrderTextAndMagnitude(t *testing.T) {
 		verdict, charge, apply := OrderText(tc.review, translation)
 		if verdict != tc.key || charge != tc.charge || apply != tc.apply {
 			t.Fatal(verdict, charge, apply)
-		}
-	}
-	for _, tc := range []struct {
-		amount int64
-		want   string
-	}{{100, "$1.00"}, {-100, "$1.00"}, {0, "$0.00"}, {math.MinInt64, "$92,233,720,368,547,758.08"}} {
-		if got := MagnitudeText(tc.amount, "USD"); got != tc.want {
-			t.Fatal(got)
 		}
 	}
 }

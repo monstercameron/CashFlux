@@ -3,6 +3,7 @@
 package orderimport
 
 import (
+	"strconv"
 	"strings"
 )
 
@@ -13,20 +14,25 @@ import (
 // repeated per item), so this parser is deliberately lenient: it starts a new
 // order on an "order placed" line, captures the first total/order-number/date it
 // sees for that order, and treats other non-empty lines as item titles. Anything
-// it cannot classify is ignored. Orders with neither a total nor items are
-// dropped. defaultCurrency labels the parsed amounts.
-func ParseOrdersPaste(text string, defaultCurrency string) []Order {
+// it cannot classify is ignored. An order without a total that can be read is
+// returned as unread, with the line it starts on. defaultCurrency is that of the amounts.
+func ParseOrdersPaste(text string, defaultCurrency string) ([]Order, []Unread) {
 	lines := strings.Split(text, "\n")
 	var orders []Order
+	var unread []Unread
 	var cur *Order
+	var from Unread
 	flush := func() {
-		if cur != nil && (cur.TotalMinor > 0 || len(cur.Items) > 0) {
+		switch {
+		case cur == nil:
+		case cur.TotalMinor > 0:
 			orders = append(orders, *cur)
+		default:
+			unread = append(unread, from)
 		}
 		cur = nil
 	}
-	seq := 0
-	for _, raw := range lines {
+	for i, raw := range lines {
 		line := strings.TrimSpace(raw)
 		if line == "" {
 			continue
@@ -36,7 +42,7 @@ func ParseOrdersPaste(text string, defaultCurrency string) []Order {
 		switch {
 		case strings.Contains(low, "order placed"):
 			flush()
-			seq++
+			from = Unread{Line: i + 1, Raw: line, Why: BadAmount}
 			o := Order{Currency: defaultCurrency}
 			if d := parseDate(afterLabel(line, "order placed")); !d.IsZero() {
 				o.Date = d
@@ -51,14 +57,14 @@ func ParseOrdersPaste(text string, defaultCurrency string) []Order {
 			}
 		case strings.HasPrefix(low, "total") || strings.Contains(low, "grand total"):
 			if cur.TotalMinor == 0 {
-				if v, ok := parseMoneyMinor(line); ok {
+				if v, ok := readAmount(line, defaultCurrency); ok {
 					cur.TotalMinor = absMinor(v)
 				}
 			}
 		case isItemLine(line):
 			// A product title line, optionally with a trailing price. Split a trailing
 			// price off the name when present.
-			name, unit := splitNamePrice(line)
+			name, unit := splitNamePrice(line, defaultCurrency)
 			if name != "" {
 				cur.Items = append(cur.Items, Item{Name: name, UnitMinor: absMinor(unit), Qty: 1})
 			}
@@ -70,10 +76,10 @@ func ParseOrdersPaste(text string, defaultCurrency string) []Order {
 	// review card and any created links have something to key on.
 	for i := range orders {
 		if strings.TrimSpace(orders[i].ID) == "" {
-			orders[i].ID = "paste-" + itoa(i+1)
+			orders[i].ID = "paste-" + strconv.Itoa(i+1)
 		}
 	}
-	return orders
+	return orders, unread
 }
 
 // afterLabel returns the text after a case-insensitive label occurrence.
@@ -111,25 +117,11 @@ func isItemLine(line string) bool {
 
 // splitNamePrice separates a trailing "$x.xx" price off a product-title line.
 // When no price is present the whole line is the name and unit is 0.
-func splitNamePrice(line string) (name string, unit int64) {
+func splitNamePrice(line, code string) (name string, unit int64) {
 	if i := strings.LastIndex(line, "$"); i > 0 {
-		if v, ok := parseMoneyMinor(line[i:]); ok {
+		if v, ok := readAmount(line[i:], code); ok {
 			return strings.TrimSpace(strings.TrimRight(line[:i], " -\t")), v
 		}
 	}
 	return strings.TrimSpace(line), 0
-}
-
-// itoa renders a small non-negative int without importing strconv into this
-// synthetic-id path.
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	return string(b)
 }

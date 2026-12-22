@@ -50,7 +50,6 @@ func TestImportCopyUsesClearCountAndActionWording(t *testing.T) {
 		"documents.rollbackConfirm":               "Roll back this import? Your data returns to the moment before it ran — the imported rows and anything you changed since will be lost.",
 		"documents.wizardOrAI":                    "Not sure? Map the columns below, or choose \"Extract with AI\" above.",
 		"orderimport.parsed":                      "Orders found: %d. Matches appear below.",
-		"orderimport.drift":                       "Amounts differ by %s. Could a gift card, promo, or partial charge explain the gap?",
 		"documents.csvEmpty":                      "No transaction rows found. Add rows below the header or choose another file.",
 		"documents.csvHeaderOnly":                 "Only a header row was found. Add transaction rows below it.",
 		"documents.csvNotRecognized":              "These columns weren't recognized. Choose Statement text to map them.",
