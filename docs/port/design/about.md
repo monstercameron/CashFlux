@@ -102,7 +102,7 @@ The license is not a message, because a translation of it would not be the licen
 | Subtitle; "local-first budgeting · built in the open"; the three chips | The answer. "Tracking: None" is the third paragraph on privacy, "built in the open" the paragraph on the license |
 | Tile "CashFlux" with the tagline | First paragraph of "This app" |
 | Version, shown twice | Once, in "This app" |
-| Privacy, cloud sync, AI: nine paragraphs | The same nine, in the same order. Only dashes and arrows became words, see section 8 |
+| Privacy, cloud sync, AI: nine paragraphs | The same nine subjects in the same order, corrected where the code does something else, and one on what the assistant keeps back, see section 8 |
 | "Settings → Data", "Settings → Cloud" as words | Still named in the text, and a link below it |
 | "Add or remove your key in Settings → AI." | A link |
 | Changelog, source | Links in the facts |
@@ -120,7 +120,7 @@ New: the license can be read offline. Nothing is dropped.
 
 ## 8. Copy
 
-Keys start with `web.about.`. No plural forms. The meaning is unchanged; the last column says what differs from the old wording.
+Keys start with `web.about.`. No plural forms. The last column says what differs from the old wording. "Corrected" sentences were changed because the code does something else (#614).
 
 | Key | Text | Changed |
 | --- | --- | --- |
@@ -128,19 +128,20 @@ Keys start with `web.about.`. No plural forms. The meaning is unchanged; the las
 | `answer` | CashFlux is a budgeting app that keeps your data {place}. Cloud sync is off by default. | new sentence, old facts |
 | `answer.place` | on this device | |
 | `privacy` | Privacy and your data | "&" |
-| `privacy.local` | CashFlux is local-first. Your financial data is stored on this device only. No account is required, and nothing is uploaded anywhere by default. | dash |
-| `privacy.export` | You can export a full backup of your data at any time from Settings, under Data. The app works offline. Nothing reaches the network unless you explicitly turn on a feature that does. | arrow, semicolon |
-| `privacy.tracking` | CashFlux collects no analytics, no crash reports, and has no ads. There is no user account and no server that sees your transactions. | |
+| `privacy.local` | CashFlux is local-first. Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first. | corrected |
+| `privacy.export` | You can export a full backup of your data at any time from Settings, under Data. The app works offline. It asks its own site for new versions. Nothing about you or your money is sent unless you turn on a feature that does. | corrected |
+| `privacy.tracking` | CashFlux collects no analytics and no crash reports, and has no ads. | corrected |
 | `privacy.link` | Back up your data | new |
 | `sync` | Cloud sync | |
-| `sync.off` | Cloud sync is off by default. When it is turned off, no financial data ever leaves your device. | |
-| `sync.on` | When cloud sync is on (Settings, under Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you set up. Your server and credentials are yours. CashFlux runs no shared sync server. | arrow, dash |
+| `sync.off` | Cloud sync is off by default. While it is off, only AI features can send financial data. | corrected |
+| `sync.on` | When cloud sync is on (Settings, under Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync. | corrected |
 | `sync.control` | You can turn sync off at any time and delete data from your backend independently of the app. | |
 | `sync.link` | Set up or turn off sync | new |
 | `ai` | AI features | |
-| `ai.key` | AI features use OpenAI's API with your own API key (bring-your-own-key). CashFlux does not provide or proxy an API key. | |
-| `ai.storage` | Your key is stored only on this device (in the browser's local storage). It is never sent to a CashFlux server. | |
-| `ai.usage` | Your key and only the relevant summary (not raw transactions) are sent directly from your browser to OpenAI, and only when you trigger an AI feature. | |
+| `ai.key` | AI features use the provider you choose, such as OpenAI, with your own API key. | corrected |
+| `ai.storage` | Your key is stored on this device. If you save it on your server instead, the server sends the requests for you and can read them. | corrected |
+| `ai.usage` | An AI request carries what it needs for the answer. That can include single transactions, documents, and the photo of a receipt you want read. | corrected |
+| `ai.limits` | In the assistant, “Totals only” keeps single payments and shops on this device. Helpers you let run by themselves send without asking each time. | new, in the words of the assistant's own design |
 | `ai.link` | Add or remove your key | shorter |
 | `app` | This app | was "Version & changelog" |
 | `app.tagline` | A local-first, household-aware budgeting app. Track spending, set budgets and goals, and see where your money goes, entirely on your device. | dash |
@@ -152,23 +153,11 @@ Keys start with `web.about.`. No plural forms. The meaning is unchanged; the las
 
 ## 9. Missing
 
-**9a. A decision for the owner, before the page takes over.** Several statements above do not match the code. The baseline lists each with its place, and #614 tracks them. The page is built with the wording as it is. These sentences would be true today. They are a proposal and are **not** used until the owner says so:
-
-| Key | Proposal |
-| --- | --- |
-| `answer` | unchanged on a normal install. On a hosted server "off by default" is wrong |
-| `privacy.local` | CashFlux is local-first. Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first. |
-| `privacy.export` | … The app works offline. It asks its own site for new versions; nothing about you or your money is sent unless you turn on a feature that does. |
-| `privacy.tracking` | CashFlux collects no analytics and no crash reports, and has no ads. |
-| `sync.off` | Cloud sync is off by default. While it is off, only AI features can send financial data. |
-| `sync.on` | When cloud sync is on (Settings, under Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync. |
-| `ai.key` | AI features use the provider you choose, such as OpenAI, with your own API key. |
-| `ai.storage` | Your key is stored on this device. If you save it on your server instead, the server sends the requests for you and can read them. |
-| `ai.usage` | An AI request carries what it needs for the answer. That can include single transactions, documents, and the photo of a receipt you want read. Set the assistant to "Aggregates only" and it sends totals, without single transactions or payees. Features you put on a schedule send by themselves. |
+**9a. Decided** ([DECISIONS.md](../DECISIONS.md), section 5): the page never promises what the code does not do, so the statements that #614 lists are corrected in section 8. "Totals only" and helpers that run by themselves are the words of the new Assistant; its page has to keep them true. "Off by default" in the answer stays: on a hosted server, too, nothing is sent before the person has set a passcode. Settings has to keep it so.
 
 **9b. From the coordinator**
 
-- `"internal/version"` in `webAllowed` (`tools/kernelgate/source.go`), so that the page may call `version.Label() string`. The package has no imports and exists for this. The other way is `func Page(version string) router.PageFunc` with a new `webui.Options.Version`, which passes a constant through three files.
+- `"internal/version"` in `webAllowed` (`tools/kernelgate/source.go`), so that the page may call `version.Label() string`. Agreed.
 - #643: when the new interface gets the sign-in screen of hosted servers, `/about` and `/privacy` stay outside it. People should be able to read the privacy text before they make an account.
 - Settings needs the sections `data`, `cloud` and `ai` under these names.
 
