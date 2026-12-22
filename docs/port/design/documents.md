@@ -1,4 +1,4 @@
-# Documents
+# Imports
 
 Baseline: [pages/documents.md](../pages/documents.md). Issues: #483 (page), #484 (phone).
 
@@ -6,7 +6,7 @@ Baseline: [pages/documents.md](../pages/documents.md). Issues: #483 (page), #484
 
 **Is everything from the bank in here, and only once?** A **register** of imports. On an ordinary day, once or twice a month, somebody has downloaded a file and wants it in within a minute. On a bad day the balance is off, or the wrong file went in, and they want to see which line did what, and take it back.
 
-**One import for the whole app (#483 asks).** This page is it. Transactions, Accounts, Home and the Add menu link to `/documents?open=new`, with the account filled in, and Back returns to where one was. The dialog on other pages goes away: a review takes minutes and has to survive a reload and a change of device. The page stays in the menu. **I suggest the name "Imports"**: "Documents" beside "Files" sends people to the wrong one, and Accounts calls the files of an account "Documents". The address stays. Three promises shape everything below: a line never becomes two transactions, no line disappears without a word, and one press takes an import back.
+**One import for the whole app (#483 asks).** This page is it. Transactions, Accounts, Home and the Add menu link to `/documents?open=new`, with the account filled in, and Back returns to where one was. The dialog on other pages goes away: a review takes minutes and has to survive a reload and a change of device. The page is called **Imports** in the menu; its address stays `/documents`. Three promises shape everything below: a line never becomes two transactions, no line disappears without a word, and one press takes an import back.
 
 ## 2. The answer
 
@@ -99,6 +99,8 @@ Below 56.25 rem "How it was read" and the sums are folded under the answer, and 
 
 **Adding** is one command. It saves the transactions, their links and what became of every line, says "38 transactions added" with Undo, and leads to `?open=<id>`. Undo puts the review back as it was. **Taking back** removes what this import added, undoes its splits and links, and touches nothing else. It runs at once, with Undo. When some were changed since, or ticked on a statement, `?takeback=<id>` names them first: "Take back all 38", "Keep the 3 that changed". **Focus**: after an answer it goes to the next question, after the last one to the main button. A closed drawer gives it back to its row.
 
+**Found while building.** *For* and *Keep a copy* stand above the field for files, because reading begins as soon as there is a file. What the file leaves open is asked in a panel of its own at the top; the sums and "How it was read" stand between the answer and the lines at every width, so nothing jumps between two columns. The buttons of a question are at the top of its drawer until `RecordOpts.ActionsLast` is there. The rows of questions have no buttons of their own on a wide window either: the drawer shows what is compared, and leads from one to the next.
+
 ## 5. States
 
 - **Loading**: eight lines. Reading: the button is busy, "Reading June.csv"; with the AI service also "Stop". **Failed**: what was chosen or pasted stays, and the message says why (`bad.*`), with "Try again" where that can help.
@@ -156,37 +158,7 @@ Keys start with `web.documents.`. Plural forms are written one / other.
 
 ## 9. Missing
 
-**Kernel, `documents.API`** (#481), all of it. The page passes on bytes and answers; every reading, comparison, sum and count is the kernel's.
-
-```go
-type API interface {
-	Page(ctx context.Context, view View) (Page, error)
-	Review(ctx context.Context, importID string) (Review, error); Details(ctx context.Context, importID string) (Details, error) // unfinished; finished
-	Read(ctx context.Context, importID string, file File) (Outcome, error) // on the device; saves an unfinished import
-	Offer(ctx context.Context, importID string, ask Ask) (Offer, error) // Ask: file or categories; sends nothing
-	ReadWithService(ctx context.Context, importID string, offer Agreed) (Outcome, error) // sends exactly what the offer named; an offer works once
-	Answer(ctx context.Context, importID string, question QuestionKind, choice string) (kernel.Receipt, error)
-	SetColumns(ctx context.Context, importID string, columns map[Column]int) (kernel.Receipt, error); SetStatement(ctx context.Context, importID string, start, end *money.Money) (kernel.Receipt, error)
-	Decide(ctx context.Context, importID string, d Decision, lineIDs ...string) (kernel.Receipt, error)
-	EditLine(ctx context.Context, importID string, line LineEdit) (kernel.Receipt, error) // a new ID adds one
-	Categorize(ctx context.Context, importID, categoryID string, lineIDs ...string) (kernel.Receipt, error)
-	Add(ctx context.Context, importID string, seen kernel.Stamp) (kernel.Receipt, error)
-	TakeBack(ctx context.Context, importID string, keepChanged bool) (kernel.Receipt, error); Discard(ctx context.Context, importID string) (kernel.Receipt, error)
-}
-type View struct { Search, AccountID string; Done int }; type Page struct { Today time.Time; CanEdit bool; Accounts []Choice; Limits Limits; Answer Answer; Concerns []Concern; Open, Done []Row; DoneCount int }
-type Answer struct { Case Case; File, Account string; Through, Others time.Time; Count, Lines, Need int }; type Concern struct { Kind ConcernKind; ImportID, File, AccountID, Name string; Amount money.Money; From, To time.Time }
-type Row struct { ID, File, Account string; Kind Kind; From, To, At time.Time; Counts Counts; Off *money.Money; Unread, Waits, TakenBack bool }; type Counts struct { Lines, New, Here, Left, Need int } // New+Here+Left+Need == Lines, always
-type File struct { Name, MIME string; Data []byte; FileID, AccountID, TransactionID string; Keep bool } // FileID instead of Data: one from Files
-type Outcome struct { kernel.Receipt; ImportID string; NeedsService bool; Known time.Time } // Known: already imported then, as ImportID
-type Offer struct { Agreed Agreed; Service string; Through Through; Size int64; Cost *money.Money; Lines int; Blocked Blocked } // Blocked: noKey limit offline
-type Review struct { Row; Stamp kernel.Stamp; CanEdit bool; AccountID string; Questions []Question; Columns []FileColumn; Categories []Choice; Sums Sums; Check *Check; Lines []Line; Receipt *Receipt }
-type Question struct { Kind QuestionKind; Example string; Options []Choice; Chosen string; Open bool } // account order decimal sign receipt
-type Sums struct { In, Out money.Money; Before, After *money.Money; Owed bool }; type Check struct { Start, End, Off money.Money; From, To time.Time; Line int } // Line: where a running balance stops adding up
-type Line struct { ID string; Number int; Raw string; Day time.Time; Text, CategoryID, Category string; Amount *money.Money; State State; Ask AskKind; Problem ProblemKind; Others []Other; FromAccountID, TransactionID string }; type LineEdit struct { ID string; Day time.Time; Text, CategoryID, FromAccountID string; Amount *money.Money }
-type Other struct { TransactionID, Name, Account, Category, File string; Day time.Time; Amount money.Money; Source domain.TxnSource }
-type Details struct { Row; AccountID, FileID string; Check *Check; Lines []Line; Changed, Ticked int; CanTakeBack bool; TakenBackAt time.Time }
-type Decision struct { Kind DecisionKind; TransactionID, AccountID string }; type Receipt struct { Shop string; Total, Rest money.Money; Lines []ReceiptLine; Fits []Other } // Kind: same other transfer again leave wait cash split; ReceiptLine{Text, CategoryID, Category; Amount}
-```
+**Kernel.** The interface is written: [api.go](../../../internal/kernel/documents/api.go) (#481) says what each query and command means and refuses. The page passes on bytes and answers; every reading, comparison, sum and count is the kernel's.
 
 What it must hold, best specified in `formal/documents`, as for reconciling. It fixes #617, #618, #620 and #621:
 
