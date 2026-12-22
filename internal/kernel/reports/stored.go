@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MIT
+
+package reports
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// keyReports is where, in Values, it is stored what every member chose and saved.
+const keyReports = "cashflux:reports"
+
+// kept is what one member chose and saved.
+type kept struct {
+	Time    keptTime   `json:"time"`
+	Against Against    `json:"against,omitempty"`
+	Views   []keptView `json:"views,omitempty"`
+}
+
+type keptTime struct {
+	Kind   TimeKind `json:"kind,omitempty"`
+	Months int      `json:"months,omitempty"`
+	From   string   `json:"from,omitempty"`
+	To     string   `json:"to,omitempty"`
+}
+
+type keptView struct {
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	Time        keptTime    `json:"time"`
+	Against     Against     `json:"against,omitempty"`
+	AccountIDs  []string    `json:"accountIds,omitempty"`
+	BankID      string      `json:"bankId,omitempty"`
+	Kind        AccountKind `json:"kind,omitempty"`
+	MemberIDs   []string    `json:"memberIds,omitempty"`
+	By          By          `json:"by,omitempty"`
+	MostChanged bool        `json:"mostChanged,omitempty"`
+}
+
+func keep(t Time) keptTime {
+	return keptTime{Kind: t.Kind, Months: t.Months, From: keepDay(t.From), To: keepDay(t.To)}
+}
+
+func keepDay(day time.Time) string {
+	if day.IsZero() {
+		return ""
+	}
+	return day.Format(time.DateOnly)
+}
+
+func (t keptTime) time() (Time, error) {
+	from, err := keptDay(t.From)
+	if err != nil {
+		return Time{}, err
+	}
+	to, err := keptDay(t.To)
+	return Time{Kind: t.Kind, Months: t.Months, From: from, To: to}, err
+}
+
+func keptDay(written string) (time.Time, error) {
+	if written == "" {
+		return time.Time{}, nil
+	}
+	day, err := time.Parse(time.DateOnly, written)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("reports: a saved day: %w", err)
+	}
+	return day, nil
+}
+
+func (v keptView) saved() (SavedView, error) {
+	t, err := v.Time.time()
+	return SavedView{ID: v.ID, Name: v.Name, View: View{
+		Time: t, Against: v.Against, AccountIDs: v.AccountIDs, BankID: v.BankID, Kind: v.Kind,
+		MemberIDs: v.MemberIDs, By: v.By, MostChanged: v.MostChanged,
+	}}, err
+}
+
+func keepView(viewID, name string, view View) keptView {
+	return keptView{
+		ID: viewID, Name: strings.TrimSpace(name), Time: keep(view.Time), Against: view.Against,
+		AccountIDs: view.AccountIDs, BankID: view.BankID, Kind: view.Kind,
+		MemberIDs: view.MemberIDs, By: view.By, MostChanged: view.MostChanged,
+	}
+}
+
+// stored reads a value that is saved as JSON, and the zero value when there is none.
+func stored[T any](r kernel.Reader, space kernel.Keyspace, key string) (T, error) {
+	var out T
+	raw, ok, err := kernel.Value(r, space, key)
+	if err != nil || !ok || strings.TrimSpace(raw) == "" {
+		return out, err
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return out, fmt.Errorf("reports: read %s: %w", key, err)
+	}
+	return out, nil
+}
+
+func store(tx *kernel.Tx, space kernel.Keyspace, key string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("reports: save %s: %w", key, err)
+	}
+	return kernel.SetValue(tx, space, key, string(raw))
+}
+
+// kept returns what the member chose. Somebody who never chose anything here has what the household
+// had in earlier versions.
+func (f *facts) kept() (kept, error) {
+	all, err := stored[map[string]kept](f.r, kernel.Values, keyReports)
+	if err != nil {
+		return kept{}, err
+	}
+	if own, ok := all[f.memberID]; ok {
+		return own, nil
+	}
+	return f.old()
+}
+
+// save saves what the member chose.
+func (f *facts) save(tx *kernel.Tx, own kept) error {
+	all, err := stored[map[string]kept](tx, kernel.Values, keyReports)
+	if err != nil {
+		return err
+	}
+	if all == nil {
+		all = map[string]kept{}
+	}
+	all[f.memberID] = own
+	return store(tx, kernel.Values, keyReports, all)
+}
+
+// with returns k with a view in it. A view that has the name already gives way and leaves its id.
+func (k kept) with(viewID, name string, view View) (kept, error) {
+	next := keepView(viewID, name, view)
+	k.Views = slices.Clone(k.Views)
+	if at := slices.IndexFunc(k.Views, func(v keptView) bool { return strings.EqualFold(strings.TrimSpace(v.Name), next.Name) }); at >= 0 {
+		next.ID = k.Views[at].ID
+		k.Views[at] = next
+		return k, nil
+	}
+	if viewID == "" || slices.ContainsFunc(k.Views, func(v keptView) bool { return v.ID == viewID }) {
+		return k, fmt.Errorf("%w (saved view %q)", kernel.ErrExists, viewID)
+	}
+	k.Views = append(k.Views, next)
+	return k, nil
+}
+
+// without returns k without a view.
+func (k kept) without(viewID string) (kept, error) {
+	at := slices.IndexFunc(k.Views, func(v keptView) bool { return v.ID == viewID })
+	if at < 0 {
+		return k, fmt.Errorf("%w (saved view %q)", kernel.ErrNotFound, viewID)
+	}
+	k.Views = slices.Delete(slices.Clone(k.Views), at, at+1)
+	return k, nil
+}
+
+// views returns the saved views by name.
+func (k kept) views() ([]SavedView, error) {
+	var out []SavedView
+	for _, view := range k.Views {
+		saved, err := view.saved()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, saved)
+	}
+	return byName(out, func(v SavedView) (string, string) { return v.Name, v.ID }), nil
+}
+
+// about is the days, the comparison and the filters of a report, but not how it is listed.
+type about struct {
+	from, to          time.Time
+	against           Against
+	accounts, members string
+	bankID            string
+	kind              AccountKind
+}
+
+func (f *facts) about(view View) about {
+	ids := func(ids []string) string {
+		return strings.Join(slices.Compact(slices.Sorted(slices.Values(ids))), "\n")
+	}
+	span := spanOf(view.Time, f.today, f.first)
+	return about{
+		from: span.From, to: span.To, against: span.comparison(view.Against),
+		accounts: ids(view.AccountIDs), members: ids(view.MemberIDs), bankID: view.BankID, kind: view.Kind,
+	}
+}
+
+// active returns the id of the saved view that shows what the report shows.
+func (r *report) active(views []SavedView) (string, error) {
+	mine := r.about(r.view)
+	for _, saved := range views {
+		view, err := r.settle(saved.View)
+		if err != nil {
+			return "", err
+		}
+		if r.about(view) == mine {
+			return saved.ID, nil
+		}
+	}
+	return "", nil
+}

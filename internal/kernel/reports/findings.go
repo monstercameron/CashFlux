@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+
+package reports
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+)
+
+const (
+	mostFindings = 6
+	mostEvents   = 2
+	leastSteps   = 3  // that something can be the dearest of
+	billsPercent = 25 // from which the part of the bills is worth a word
+	daysOfWeek   = 7
+)
+
+// rhythm says when money is spent.
+func (r *report) rhythm(p *Page) error {
+	habits, err := r.book.Habits(r.span.period(), r.first)
+	if err != nil {
+		return err
+	}
+	preferences, err := kernelread.Preferences(r.r)
+	if err != nil {
+		return err
+	}
+	p.Rhythm = Rhythm{Payments: habits.Count, Average: habits.Average, Middle: habits.Middle, FreeDays: habits.Free}
+	start := preferences.WeekStartWeekday()
+	for i := range daysOfWeek {
+		on := (start + time.Weekday(i)) % daysOfWeek
+		p.Rhythm.Weekdays = append(p.Rhythm.Weekdays, Weekday{Day: on, Amount: habits.Weekdays[on]})
+	}
+	p.Rhythm.Busiest = slices.MaxFunc(p.Rhythm.Weekdays, func(a, b Weekday) int { return cmp.Compare(a.Amount.Amount, b.Amount.Amount) }).Day
+	return nil
+}
+
+// charges tells bank fees and interest from everything else.
+func (f *facts) charges() splitter {
+	return splitter{
+		by: lookback.Whole(func(t domain.Transaction, line counted.Line) string {
+			if lookback.ChargeOf(t.Desc, t.Payee, f.category[line.CategoryID].Name) == lookback.NoCharge {
+				return ""
+			}
+			return FeesID
+		}),
+		line: func(key string) Line { return Line{ID: key} },
+	}
+}
+
+// rowOf returns the row of a key.
+func (r *report) rowOf(by lookback.By, key string) (lookback.Row, error) {
+	rows, err := r.book.Rows(r.span.period(), lookback.Out, by)
+	if err != nil {
+		return lookback.Row{}, err
+	}
+	at := slices.IndexFunc(rows, func(row lookback.Row) bool { return row.Key == key && row.NoRate == "" })
+	if at < 0 {
+		return lookback.Row{Amount: r.zero()}, nil
+	}
+	return rows[at], nil
+}
+
+// findings are the things worth knowing, the most important first.
+func (r *report) findings(p *Page) error {
+	fees, err := r.rowOf(r.charges().by, FeesID)
+	if err != nil {
+		return err
+	}
+	if fees.Amount.IsPositive() {
+		p.Findings = append(p.Findings, Finding{Kind: Fees, Amount: &fees.Amount})
+	}
+	if err := r.biggest(p); err != nil {
+		return err
+	}
+	if p.Finished >= leastSteps && r.dearest != nil {
+		p.Findings = append(p.Findings, Finding{Kind: Dearest, Step: *r.dearest, Amount: &r.dearest.Out})
+	}
+	if err := r.events(p); err != nil {
+		return err
+	}
+	if p.Rhythm.FreeDays > 0 && p.Rhythm.Payments > 0 {
+		p.Findings = append(p.Findings, Finding{Kind: FreeDays, Count: p.Rhythm.FreeDays})
+	}
+	if p.Out.Amount.IsPositive() {
+		bills, err := r.rowOf(r.byClass().by, string(domain.ClassFixed))
+		if err != nil {
+			return err
+		}
+		part, err := percent(bills.Amount, p.Out.Amount)
+		if err != nil {
+			return err
+		}
+		if *part >= billsPercent {
+			p.Findings = append(p.Findings, Finding{Kind: BillShare, Percent: *part})
+		}
+	}
+	if len(p.Findings) < mostFindings {
+		year := r.span.To.Year()
+		_, sum, err := r.deductible(year)
+		if err != nil {
+			return err
+		}
+		if sum.Amount.IsPositive() {
+			p.Findings = append(p.Findings, Finding{Kind: Deductible, Amount: &sum.Amount, Year: year})
+		}
+	}
+	p.Findings = p.Findings[:min(len(p.Findings), mostFindings)]
+	return nil
+}
+
+// biggest finds the largest payment, when there are several to choose from.
+func (r *report) biggest(p *Page) error {
+	payments := r.byPayment()
+	rows, err := r.book.Rows(r.span.period(), lookback.Out, payments.by)
+	if err != nil {
+		return err
+	}
+	if len(rows) < 2 || rows[0].NoRate != "" || !rows[0].Amount.IsPositive() {
+		return nil
+	}
+	line := payments.line(rows[0].Key)
+	p.Findings = append(p.Findings, Finding{
+		Kind: Biggest, Name: line.Name, Day: line.Day, Amount: &rows[0].Amount, TransactionID: line.TransactionID,
+	})
+	return nil
+}
+
+// events adds the latest things the household noted in this time. One without a last day belongs to
+// its first one only.
+func (r *report) events(p *Page) error {
+	noted, err := kernel.List(r.r, kernel.Events)
+	if err != nil {
+		return err
+	}
+	noted = slices.DeleteFunc(noted, func(e domain.Event) bool {
+		end := e.End
+		if end.IsZero() {
+			end = e.Start
+		}
+		return keepDay(e.Start) > keepDay(r.span.To) || keepDay(end) < keepDay(r.span.From)
+	})
+	noted = byName(noted, func(e domain.Event) (string, string) { return e.Name, e.ID })
+	slices.SortStableFunc(noted, func(a, b domain.Event) int { return b.Start.Compare(a.Start) })
+	for _, event := range noted[:min(len(noted), mostEvents)] {
+		p.Findings = append(p.Findings, Finding{Kind: Event, Name: event.Name, Day: event.Start, EventID: event.ID})
+	}
+	return nil
+}
+
+func (r *report) choices(p *Page) error {
+	used := map[string]bool{}
+	for _, t := range r.all {
+		used[t.AccountID] = true
+	}
+	kinds, banks := map[AccountKind]bool{}, map[string]bool{}
+	for _, account := range r.accounts {
+		if account.Archived && !used[account.ID] {
+			continue
+		}
+		p.Choices.Accounts = append(p.Choices.Accounts, Choice{ID: account.ID, Name: account.Name})
+		kinds[account.Type], banks[account.InstitutionID] = true, true
+	}
+	for _, member := range r.members {
+		p.Choices.Members = append(p.Choices.Members, Choice{ID: member.ID, Name: member.Name})
+	}
+	for _, bank := range r.banks {
+		if banks[bank.ID] {
+			p.Choices.Banks = append(p.Choices.Banks, Choice{ID: bank.ID, Name: bank.Name})
+		}
+	}
+	for _, kind := range domain.AllAccountTypes {
+		if kinds[kind] {
+			p.Choices.Kinds = append(p.Choices.Kinds, kind)
+		}
+	}
+	p.Choices.Accounts, p.Choices.Members = several(p.Choices.Accounts), several(p.Choices.Members)
+	p.Choices.Banks, p.Choices.Kinds = several(p.Choices.Banks), several(p.Choices.Kinds)
+	return nil
+}
+
+// several returns a list that there is something to choose in.
+func several[T any](list []T) []T {
+	if len(list) < 2 {
+		return nil
+	}
+	return list
+}
+
+// saved adds what the member saved and what earlier versions kept.
+func (r *report) saved(p *Page) error {
+	kept, err := r.kept()
+	if err != nil {
+		return err
+	}
+	if p.Views, err = kept.views(); err != nil {
+		return err
+	}
+	if p.ActiveViewID, err = r.active(p.Views); err != nil {
+		return err
+	}
+	copies, err := r.copies()
+	p.Copies = len(copies)
+	return err
+}

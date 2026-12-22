@@ -59,8 +59,8 @@ type Tax struct {
 	Sales *Sales
 	// Estimate is nil until the household has said which income has no tax taken out, and its rate.
 	Estimate *Estimate
-	// NoRules means that the app does not know the rules of this year. There is no Estimate then, and
-	// nothing to enter for one.
+	// NoRules means that the app does not know the rules of this year, or that the household counts in
+	// another currency than the dollar. There is no Estimate then, and nothing to enter for one.
 	NoRules bool
 	Draft   TaxDraft
 	Stamp   kernel.Stamp

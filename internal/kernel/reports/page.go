@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: MIT
+
+package reports
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/reviewqueue"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
+)
+
+const (
+	mostShares = 10
+	// doubtPercent is from which part of the spending on it matters that something has no category.
+	doubtPercent = 5
+	hundred      = 100
+)
+
+// keyAsides is where it is stored what somebody put off in the review of Transactions.
+const keyAsides = "cashflux:review-resolutions"
+
+func (f *facts) page(view View, canEdit bool) (Page, error) {
+	out := Page{Today: f.today, CanEdit: canEdit}
+	if len(f.all) == 0 {
+		out.Empty = true
+		return out, nil
+	}
+	r, err := f.reportOf(view)
+	if err != nil {
+		return Page{}, err
+	}
+	flow, err := r.book.Flow(r.span.period())
+	if err != nil {
+		return Page{}, err
+	}
+	categories, err := r.list(lookback.Out, ByCategory, false)
+	if err != nil {
+		return Page{}, err
+	}
+	out.Span, out.Before, out.Against, out.Ways = r.span, r.before, r.against, r.ways()
+	out.In, out.Out, out.Kept = total(flow.In), total(flow.Out), flow.Kept.Amount
+	if out.In.Amount.IsPositive() {
+		if out.KeptPercent, err = percent(out.Kept, out.In.Amount); err != nil {
+			return Page{}, err
+		}
+	}
+	for _, fill := range []func(*Page) error{
+		func(p *Page) (err error) { p.Went, err = r.went(); return err },
+		func(p *Page) (err error) {
+			p.Came, err = r.list(lookback.In, ByCategory, r.view.MostChanged)
+			return err
+		},
+		func(p *Page) (err error) { p.Shares, err = r.shares(*p, categories.Lines); return err },
+		func(p *Page) (err error) { return r.answer(p, flow, categories.Lines) },
+		r.steps, r.checks, r.basis, r.rhythm, r.findings, r.choices, r.saved,
+	} {
+		if err := fill(&out); err != nil {
+			return Page{}, err
+		}
+	}
+	return out, nil
+}
+
+func total(sum lookback.Sum) kernel.Total {
+	return kernel.Total{Amount: sum.Amount, Missing: sum.NoRate}
+}
+
+// percent returns how many hundredths of whole a part is, rounded.
+func percent(part, whole money.Money) (*int, error) {
+	of, err := money.MulDiv(part.Amount, hundred, whole.Amount, money.RoundHalfAwayFromZero)
+	if err != nil {
+		return nil, fmt.Errorf("reports: percent: %w", err)
+	}
+	out := int(of)
+	return &out, nil
+}
+
+// answer says in short where the money went.
+func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
+	a := Answer{Case: Alone, Amount: now.Out.Amount}
+	spent := r.book.Entries(r.span.period(), lookback.Out)
+	missing := len(p.In.Missing)+len(p.Out.Missing) > 0
+	switch {
+	case len(spent) > 0 && !slices.ContainsFunc(spent, func(e lookback.Entry) bool { return !e.NoRate }):
+		p.Answer = Answer{Case: NoRates, Amount: a.Amount}
+		return nil
+	case !a.Amount.IsPositive():
+		a.Case = NothingSpent
+	case r.before != nil:
+		before, err := r.book.Flow(r.before.period())
+		if err != nil {
+			return err
+		}
+		change, err := r.change(before.Out.Amount, a.Amount, before.Out.Count == 0)
+		if err != nil {
+			return err
+		}
+		a.Case, a.Change, p.BeforeMissing = Compared, *change, before.Out.NoRate
+		missing = missing || len(p.BeforeMissing) > 0
+	}
+	switch {
+	case missing:
+		a.Because = LeavesOut
+	case now.In.Count == 0:
+		a.Because = NothingCameIn
+	case a.Case == NothingSpent:
+	case p.Kept.IsNegative():
+		a.Because = Overspent
+		var err error
+		if a.Difference, err = p.Kept.NegChecked(); err != nil {
+			return fmt.Errorf("reports: overspent: %w", err)
+		}
+	default:
+		a.Because, a.Line = reason(a.Change.Way, categories)
+	}
+	p.Answer = a
+	return nil
+}
+
+// reason names the category that explains a change, or else the largest one.
+func reason(way ChangeWay, categories []Line) (Because, Line) {
+	named := slices.DeleteFunc(slices.Clone(categories), func(l Line) bool { return l.Kind != Named })
+	if way == More || way == Less {
+		moved := slices.DeleteFunc(slices.Clone(named), func(l Line) bool {
+			grew := l.Change.Way == More || l.Change.Way == Fresh && l.Change.By.Amount >= unit(l.Change.By.Currency)
+			return !(way == More && grew || way == Less && l.Change.Way == Less)
+		})
+		if len(moved) > 0 {
+			most := slices.MaxFunc(moved, func(a, b Line) int { return cmp.Compare(a.Change.By.Amount, b.Change.By.Amount) })
+			return map[ChangeWay]Because{More: Grew, Less: Fell}[way], most
+		}
+	}
+	if len(named) == 0 || !named[0].Amount.IsPositive() {
+		return "", Line{}
+	}
+	return Largest, named[0]
+}
+
+// shares says where a hundred of what came in went.
+func (r *report) shares(p Page, categories []Line) ([]Share, error) {
+	if !p.In.Amount.IsPositive() || p.Out.Amount.IsNegative() {
+		return nil, nil
+	}
+	lines := slices.DeleteFunc(slices.Clone(categories), func(l Line) bool { return l.Kind == NoRate || l.Amount.IsZero() })
+	lines, err := r.largest(lines, mostShares)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case p.Kept.IsPositive():
+		lines = append(lines, Line{Kind: KeptMoney, Amount: p.Kept})
+	case p.Kept.IsNegative():
+		lines = append(lines, Line{Kind: FromSavings, Amount: p.Kept})
+	}
+	parts := make([]int64, len(lines))
+	for i, line := range lines {
+		parts[i] = line.Amount.Amount
+	}
+	whole, err := lookback.OutOf(hundred, p.In.Amount.Amount, parts)
+	if err != nil {
+		return nil, err
+	}
+	var out []Share
+	for i, line := range lines {
+		of, err := money.New(whole[i], p.In.Amount.Currency).Mul(unit(p.In.Amount.Currency))
+		if err != nil {
+			return nil, fmt.Errorf("reports: shares: %w", err)
+		}
+		line.Percent, line.Change = nil, nil
+		out = append(out, Share{Line: line, OfHundred: of})
+	}
+	return out, nil
+}
+
+// step works out one part of the time.
+func (r *report) step(days lookback.Period, unit lookback.Unit) (Step, error) {
+	flow, err := r.book.Flow(days)
+	if err != nil {
+		return Step{}, err
+	}
+	layout, whole := time.DateOnly, lookback.Period{From: days.From, To: days.From}
+	switch unit {
+	case lookback.ByMonth:
+		layout, whole = "2006-01", lookback.Month(days.From)
+	case lookback.ByYear:
+		layout, whole = "2006", lookback.Year(days.From.Year())
+	}
+	return Step{
+		ID: days.From.Format(layout), From: days.From, To: days.To, Running: whole.Has(r.today),
+		In: flow.In.Amount, Out: flow.Out.Amount, Kept: flow.Kept.Amount,
+	}, nil
+}
+
+func (r *report) steps(p *Page) error {
+	unit := lookback.UnitFor(r.span.period())
+	p.StepKind = map[lookback.Unit]StepKind{lookback.ByDay: Daily, lookback.ByMonth: Monthly, lookback.ByYear: Yearly}[unit]
+	for _, part := range r.span.period().Steps(unit) {
+		step, err := r.step(part.Period, unit)
+		if err != nil {
+			return err
+		}
+		p.Steps = append(p.Steps, step)
+		if part.Finished(r.today, r.first) {
+			p.Finished++
+			if step.Kept.IsPositive() {
+				p.KeptIn++
+			}
+			if step.Out.IsPositive() && (r.dearest == nil || step.Out.Amount > r.dearest.Out.Amount) {
+				r.dearest = &step
+			}
+		}
+	}
+	return nil
+}
+
+func (r *report) checks(p *Page) error {
+	twins, err := r.likelyTransfers()
+	if err != nil {
+		return err
+	}
+	if twins.Count > 0 {
+		p.Checks = append(p.Checks, twins)
+	}
+	rows, err := r.book.Rows(r.span.period(), lookback.Out, lookback.ByCategory(r.root))
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.Key != "" || row.NoRate != "" || !row.Amount.IsPositive() || !p.Out.Amount.IsPositive() {
+			continue
+		}
+		part, err := percent(row.Amount, p.Out.Amount)
+		if err != nil {
+			return err
+		}
+		if *part >= doubtPercent {
+			p.Checks = append(p.Checks, Check{Kind: Uncategorized, Count: row.Count, Amount: row.Amount, Percent: *part})
+		}
+	}
+	return nil
+}
+
+// likelyTransfers finds the payments that Transactions shows in its review as one side of a transfer.
+func (r *report) likelyTransfers() (Check, error) {
+	out := Check{Kind: Transfers, Amount: r.zero()}
+	aside, err := stored[reviewqueue.Resolutions](r.r, kernel.SettingValues, keyAsides)
+	if err != nil {
+		return out, err
+	}
+	maybe := transferpair.FindUnlinked(r.all, transferpair.NewSides(r.all, r.rates, r.accounts...), r.accounts).Maybe
+	for _, entry := range r.book.Entries(r.span.period(), lookback.Out) {
+		t := entry.Transaction
+		_, filed := r.category[t.CategoryID]
+		if _, twin := maybe[t.ID]; !twin || filed || t.HasSplits() || t.Reviewed || aside.Suppressed(t.ID, r.now) {
+			continue
+		}
+		out.Count++
+		if entry.NoRate {
+			continue
+		}
+		amount, err := entry.Amount()
+		if err == nil {
+			out.Amount, err = out.Amount.Add(amount)
+		}
+		if err != nil {
+			return out, fmt.Errorf("reports: likely transfers: %w", err)
+		}
+	}
+	return out, nil
+}
+
+func (r *report) basis(p *Page) error {
+	scope, err := r.book.Scope(r.span.period())
+	if err != nil {
+		return err
+	}
+	p.Basis = Basis{
+		Transactions: scope.Counted, Accounts: scope.Accounts, Transfers: scope.Transfers,
+		LeftOut: scope.LeftOut, LeftOutAmount: total(scope.LeftOutSum), Later: scope.Later,
+		Converted: scope.Converted, CheckedThrough: r.checkedThrough(),
+	}
+	return nil
+}
+
+// checkedThrough returns the last day up to which every account that counts was compared with a
+// statement.
+func (r *report) checkedThrough() time.Time {
+	var out time.Time
+	seen := map[string]bool{}
+	for _, side := range []lookback.Side{lookback.Out, lookback.In} {
+		for _, entry := range r.book.Entries(r.span.period(), side) {
+			id := entry.Transaction.AccountID
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			through, ok := reconcile.Through(r.account[id].Reconciliations)
+			if !ok {
+				return time.Time{}
+			}
+			if out.IsZero() || through.Before(out) {
+				out = through
+			}
+		}
+	}
+	return out
+}

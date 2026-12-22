@@ -4,23 +4,19 @@ package reports
 
 import (
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"unicode"
-
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // This file finds the year's "money that bought nothing": bank/card fees and
 // interest charges, surfaced by the Annual Review's problem-spots section.
-// Classification is deliberately word-based (whole tokens, not substrings) so
-// "Late payment fee" and an "Interest charge" match while "Coffee shop" and
-// "Pinterest" never do.
+// What counts as one is decided by lookback.ChargeOf.
 
 // CostCharge is one fee or interest charge found in the ledger.
 type CostCharge struct {
@@ -37,28 +33,6 @@ type MoneyCosts struct {
 	InterestTotal int64
 	InterestCount int
 	Items         []CostCharge // every matched charge, largest first
-}
-
-var feeTokens = map[string]struct{}{
-	"fee": {}, "fees": {}, "nsf": {}, "overdraft": {}, "penalty": {}, "surcharge": {},
-}
-
-var interestTokens = map[string]struct{}{
-	"interest": {}, "apr": {},
-}
-
-// hasToken reports whether s contains any of the given words as whole
-// lowercase tokens (split on any non-letter/digit).
-func hasToken(s string, words map[string]struct{}) bool {
-	fields := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	for _, f := range fields {
-		if _, ok := words[f]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 // CostOfMoney scans expense transactions in [start, end) for fee and interest
@@ -87,10 +61,9 @@ func costOfMoney(txns []domain.Transaction, cats []domain.Category, start, end t
 		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
-		hay := t.Desc + " " + t.Payee + " " + catName[t.CategoryID]
-		interest := hasToken(hay, interestTokens)
-		fee := !interest && hasToken(hay, feeTokens)
-		if !interest && !fee {
+		charge := lookback.ChargeOf(t.Desc, t.Payee, catName[t.CategoryID])
+		interest := charge == lookback.Interest
+		if charge == lookback.NoCharge {
 			continue
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
