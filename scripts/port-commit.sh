@@ -71,7 +71,7 @@ checked() {
       *" completed success") return 0 ;;
       *" completed "*)
         echo "https://github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner)/actions/runs/$run"
-        gh run view "$run" --log-failed | cut -f3- | cut -d' ' -f2- | grep -vE 'no test files|^ok ' | tail -90
+        gh run view "$run" --log-failed | cut -f3- | cut -d' ' -f2- | grep -vE 'no test files|^\s*ok\s|coverage: ' | tail -90
         result=$(gh run list --branch "$branch" --workflow "Kernel gates" --status completed --limit 1 --json conclusion,url -q '.[] | "\(.conclusion) \(.url)"' 2>/dev/null)
         case "$result" in failure*) echo "The branch itself fails too, so this may not be your doing: ${result#* }" ;; esac
         return 1 ;;

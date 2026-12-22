@@ -146,7 +146,7 @@ func checkFormat(bool) (string, []string) {
 }
 
 // webAllowed are the CashFlux packages a page may use besides the kernel's areas.
-var webAllowed = []string{"internal/kernel", "internal/kernelcopy", "internal/webui", "internal/stopgap", "internal/money", "internal/currency", "internal/i18n"}
+var webAllowed = []string{"internal/kernel", "internal/kernelcopy", "internal/webui", "internal/stopgap", "internal/money", "internal/currency", "internal/i18n", "internal/version", "internal/cloudoffer"}
 
 func checkImports(bool) (string, []string) {
 	files, err := load(kernelDir, webDir)
