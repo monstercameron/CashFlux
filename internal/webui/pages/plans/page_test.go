@@ -5,6 +5,7 @@
 package plans_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -52,6 +53,24 @@ func TestPromisesOnlyWhatIsThere(t *testing.T) {
 	for _, promise := range []string{"trial", "backup", "bundled", "cancel anytime", "end-to-end"} {
 		if strings.Contains(page, promise) {
 			t.Errorf("the page promises %q", promise)
+		}
+	}
+}
+
+// What a plan includes is a promise too, so no line of the wording may go missing on the page (#492).
+func TestEveryMessageIsShown(t *testing.T) {
+	s := open(t)
+	shown := s.Text()
+	for _, named := range s.QueryAll("[aria-label]") {
+		label, _ := named.Attr("aria-label")
+		shown += "\n" + label
+	}
+	prices := regexp.MustCompile(`\{[^}]*\}`)
+	for key, message := range plans.Copy.Messages {
+		for _, part := range prices.Split(message, -1) {
+			if !strings.Contains(shown, strings.TrimSpace(part)) {
+				t.Errorf("%s is not on the page: %q", key, part)
+			}
 		}
 	}
 }
