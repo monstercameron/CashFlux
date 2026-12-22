@@ -28,14 +28,15 @@ func (h *household) full(e entry) (Change, []Field, int, error) {
 	if out.State, out.Undone = h.state(e); out.State == Fixed {
 		out.Final = e.Final
 	}
-	records := 0
+	origin := h.origin(e)
+	records, main := 0, about(origin)
 	for _, change := range e.Changes {
-		if kindOf(change.Table, change.ID) == out.Kind {
+		// What the app remembers about a record, such as the lines of an import, is no record of its own.
+		if kindOf(change.Table, change.ID) == out.Kind && isValue(change.Table) == isValue(main.Table) {
 			records++
 		}
 	}
 	out.Records = max(out.Records, records)
-	origin := h.origin(e)
 	out.Name = h.title(origin)
 	if isReversal(e) {
 		return out, nil, 0, nil
@@ -87,7 +88,7 @@ func (h *household) details(e entry) (Details, error) {
 	if len(origin.Changes) == 0 {
 		return out, nil
 	}
-	if kind := kindOf(main.Table, main.ID); kind != Setting && kind != Other && main.Table != valuesTable && main.Table != settingValuesTable {
+	if kind := kindOf(main.Table, main.ID); kind != Setting && kind != Other && !isValue(main.Table) {
 		raw, _, err := kernel.Recorded(h.r, main)
 		if err != nil {
 			return Details{}, err

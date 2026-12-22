@@ -34,8 +34,10 @@ var valueKinds = []struct {
 	{"cashflux:budgets:", Budget}, {"cashflux:goals:", Goal}, {"cashflux:import", File},
 }
 
+func isValue(table string) bool { return table == valuesTable || table == settingValuesTable }
+
 func kindOf(table, id string) Kind {
-	if table != valuesTable && table != settingValuesTable {
+	if !isValue(table) {
 		if kind, ok := kinds[table]; ok {
 			return kind
 		}
@@ -71,8 +73,16 @@ func groupOf(kind Kind) Group {
 }
 
 // about returns the record a change was about: the first one written that a person knows by name. A
-// setting or a link that a command wrote on the way does not count when there is another.
+// setting or a link that a command wrote on the way does not count when there is another. What a file
+// brought in is about the file.
 func about(e entry) auditlog.RecordChange {
+	if source(e) == ByImport {
+		for _, change := range e.Changes {
+			if change.Table == kernel.Documents.Table() {
+				return change
+			}
+		}
+	}
 	for _, change := range e.Changes {
 		if kind := kindOf(change.Table, change.ID); kind != Setting && kind != Other {
 			return change

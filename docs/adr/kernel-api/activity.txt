@@ -162,6 +162,10 @@ type Day struct {
 Daytime.Time
 Changes[]Change
 }
+type DayCount struct {
+Daytime.Time
+Count, Mineint
+}
 type Details struct {
 ChangeChange
 // Today is the household's day.
@@ -224,6 +228,9 @@ Days[]Day
 Matchingint
 // HasOlder reports that a larger Limit would return more.
 HasOlderbool
+// Lately counts the changes of each of the last 28 days, oldest first, today last. They match the
+// view except its Day, Days and Limit, so a day has as many changes here as in Days for that View.Day.
+Lately[]DayCount
 }
 type Person struct {
 ID, Namestring
@@ -292,6 +299,9 @@ GroupGroup
 SourceSourceGroup
 // Days keeps the last days of the household's calendar, today included: 1 is today. 0 keeps all.
 Daysint
+// Day keeps the changes of one day of the household's calendar, and zero keeps all. Nothing matches a
+// day on which nobody changed anything.
+Daytime.Time
 // Limit is how many changes to return at least, when there are that many. The last day is never
 // cut in half, so there can be more. 0 means 50.
 Limitint

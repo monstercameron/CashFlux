@@ -75,12 +75,12 @@ func (f *finder) concerns(e entry) bool {
 	return false
 }
 
-// matches reports whether an entry that concerns the view matches the rest of it.
-func (f *finder) matches(e entry) bool {
-	if !f.since.IsZero() && f.h.day(e).Before(f.since) {
-		return false
-	}
-	return f.inSource(e) && f.inGroup(e) && f.hasWords(e)
+// matches reports whether an entry that concerns the view matches the rest of it, whenever it was made.
+func (f *finder) matches(e entry) bool { return f.inSource(e) && f.inGroup(e) && f.hasWords(e) }
+
+// inTime reports whether the view has a day.
+func (f *finder) inTime(day time.Time) bool {
+	return !day.Before(f.since) && (f.view.Day.IsZero() || day.Equal(f.view.Day))
 }
 
 func (f *finder) inSource(e entry) bool {

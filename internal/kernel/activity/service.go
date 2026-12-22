@@ -26,6 +26,7 @@ func New(k *kernel.Kernel) API { return service{k} }
 const (
 	usualLimit = 50 // changes on a page
 	mostItems  = 20 // other records and later changes in the details
+	latelyDays = 28
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -40,7 +41,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		limit := cmp.Or(view.Limit, usualLimit)
-		opening := counter{h: h}
+		opening, lately := counter{h: h}, make([]tally, latelyDays)
 		for _, e := range h.entries {
 			if !find.concerns(e) {
 				continue
@@ -50,6 +51,12 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 				continue
 			}
 			day, last := h.day(e), len(out.Days)-1
+			if ago := int(h.today.Sub(day) / (24 * time.Hour)); ago >= 0 && ago < latelyDays {
+				lately[latelyDays-1-ago].add(h, e)
+			}
+			if !find.inTime(day) {
+				continue
+			}
 			out.Matching++
 			switch {
 			case last >= 0 && out.Days[last].Day.Equal(day):
@@ -67,17 +74,50 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			out.Days[last].Changes = append(out.Days[last].Changes, change)
 		}
 		out.Opening = opening.opening(view, find.name)
+		out.Lately = make([]DayCount, latelyDays)
+		for i, t := range lately {
+			out.Lately[i] = DayCount{Day: h.today.AddDate(0, 0, i+1-latelyDays), Count: t.count, Mine: t.sureMine()}
+		}
 		return out, nil
 	})
 }
 
+// tally counts the changes of one day.
+type tally struct {
+	count, mine int
+	unsigned    int // those that may or may not be the active member's
+	makers      map[Person]bool
+}
+
+func (t *tally) add(h *household, e entry) {
+	t.count++
+	by := h.by(e)
+	if by.You {
+		t.mine++
+	}
+	if byPerson(source(e)) && (by == Person{} || h.who.MemberID == "") {
+		t.unsigned++
+	}
+	if t.makers == nil {
+		t.makers = make(map[Person]bool)
+	}
+	t.makers[by] = true
+}
+
+// sureMine is how many the active member made, or zero when nobody can tell.
+func (t *tally) sureMine() int {
+	if t.unsigned > 0 {
+		return 0
+	}
+	return t.mine
+}
+
 // counter counts the changes for the opening.
 type counter struct {
-	h                *household
-	all, today, mine int
-	unsigned         int // the changes of today that may or may not be the active member's
-	lastDay          time.Time
-	makers           map[Person]bool
+	h       *household
+	all     int
+	today   tally
+	lastDay time.Time
 }
 
 func (c *counter) add(e entry) {
@@ -85,25 +125,14 @@ func (c *counter) add(e entry) {
 	if c.all++; c.all == 1 {
 		c.lastDay = day
 	}
-	if !day.Equal(c.h.today) {
-		return
+	if day.Equal(c.h.today) {
+		c.today.add(c.h, e)
 	}
-	c.today++
-	by := c.h.by(e)
-	if by.You {
-		c.mine++
-	}
-	if byPerson(source(e)) && (by == Person{} || c.h.who.MemberID == "") {
-		c.unsigned++
-	}
-	if c.makers == nil {
-		c.makers = make(map[Person]bool)
-	}
-	c.makers[by] = true
 }
 
 func (c *counter) opening(view View, record string) Opening {
-	out := Opening{Count: c.today, Mine: c.mine, LastDay: c.lastDay, Record: record, Person: c.h.person(view.MemberID, "")}
+	today := c.today
+	out := Opening{Count: today.count, Mine: today.mine, LastDay: c.lastDay, Record: record, Person: c.h.person(view.MemberID, "")}
 	switch {
 	case len(c.h.entries) == 0:
 		return Opening{}
@@ -111,17 +140,17 @@ func (c *counter) opening(view View, record string) Opening {
 		out.Case = Never
 	case view.Record.ID != "":
 		out.Case, out.Count = OneRecord, c.all
-	case c.today == 0:
+	case today.count == 0:
 		out.Case = Quiet
-	case c.mine == c.today:
+	case today.mine == today.count:
 		out.Case = OnlyYou
-	case len(c.makers) == 1 && !c.makers[Person{}]:
+	case len(today.makers) == 1 && !today.makers[Person{}]:
 		out.Case = OnlyOne
-		for out.Person = range c.makers {
+		for out.Person = range today.makers {
 		}
-	case c.unsigned > 0:
+	case today.unsigned > 0:
 		out.Case, out.Mine = Unsigned, 0
-	case c.mine > 0:
+	case today.mine > 0:
 		out.Case = Mixed
 	default:
 		out.Case = Others

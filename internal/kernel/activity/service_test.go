@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -344,6 +345,143 @@ func TestFilters(t *testing.T) {
 		if got := ids(page); !slices.Equal(got, tt.want) || page.Matching != len(tt.want) {
 			t.Errorf("%s: got %v, want %v", name, got, tt.want)
 		}
+	}
+}
+
+// Every group finds the changes to its kinds of records and no others (#434).
+func TestGroups(t *testing.T) {
+	f := newFixture(t)
+	want := map[activity.Group]string{
+		activity.Transactions: write(f, "transactions.add", kernel.Transactions, shopping("t", "Whole Foods", -100)),
+		activity.Accounts:     write(f, "accounts.add", kernel.Accounts, domain.Account{ID: "savings", Name: "Savings", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(0), OwnerID: domain.GroupOwnerID}),
+		activity.Bills:        write(f, "recurring.add", kernel.Recurring, domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-1000), Cadence: "monthly", NextDue: on(25)}),
+		activity.Budgets:      write(f, "budgets.add", kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(50000), OwnerID: domain.GroupOwnerID}),
+		activity.Goals:        write(f, "goals.add", kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(100000), OwnerID: domain.GroupOwnerID}),
+		activity.ToDos:        write(f, "tasks.add", kernel.Tasks, domain.Task{ID: "call", Title: "Call the bank", Status: domain.StatusOpen}),
+		activity.Categories:   write(f, "categories.add", kernel.Categories, domain.Category{ID: "pets", Name: "Pets", Kind: domain.KindExpense}),
+		activity.Files:        write(f, "artifacts.add", kernel.Artifacts, domain.Artifact{ID: "receipt", Name: "Receipt.pdf"}),
+		activity.Household:    write(f, "members.add", kernel.Members, domain.Member{ID: "sam", Name: "Sam", Role: domain.RoleViewer}),
+	}
+	for group, id := range want {
+		if got := ids(f.page(activity.View{Group: group})); !slices.Equal(got, []string{id}) {
+			t.Errorf("the group %q gives %v, want %s", group, got, id)
+		}
+	}
+	if got := ids(f.page(activity.View{Group: activity.AnythingElse})); len(got) != 0 {
+		t.Errorf("anything else: %v", got)
+	}
+}
+
+// addFile books two transactions as an import does, which writes its own notes first and the file last.
+func addFile(f fixture, name string) string {
+	return f.do(kernel.Command{Name: "documents.add", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return errors.Join(
+			kernel.SetValue(tx, kernel.Values, "cashflux:import-format:bank", "1"),
+			kernel.Put(tx, kernel.Transactions, shopping("a", "Whole Foods", -100)),
+			kernel.Put(tx, kernel.Transactions, shopping("b", "Rent", -200)),
+			kernel.SetValue(tx, kernel.Values, "cashflux:import:march", "{}"),
+			kernel.Put(tx, kernel.Documents, domain.Document{ID: "march", Filename: name}))
+	}})
+}
+
+// An import is about its file, and an undo of it too (#434).
+func TestAnImportHasTheNameOfItsFile(t *testing.T) {
+	f := newFixture(t)
+	id := addFile(f, "March statement.csv")
+	got := f.change(id)
+	if got.Change.Name != "March statement.csv" || got.Change.Kind != activity.File || got.Change.Action != activity.Added || got.Change.Records != 1 {
+		t.Errorf("got %+v", got.Change)
+	}
+	if got.Change.Source != activity.ByImport || !got.Change.By.You {
+		t.Errorf("it came from %q by %+v", got.Change.Source, got.Change.By)
+	}
+	if found := ids(f.page(activity.View{Source: activity.Import, Search: "march"})); !slices.Equal(found, []string{id}) {
+		t.Errorf("the imports are %v", found)
+	}
+	undone := f.change(f.undo(id)).Change
+	if undone.Name != "March statement.csv" || undone.Action != activity.Undid || undone.Source != activity.ByHand || undone.Records != 1 {
+		t.Errorf("undone: %+v", undone)
+	}
+}
+
+// A change from another device keeps who made it and when, and stands under this household's day,
+// here the evening before (#434, #594).
+func TestAChangeFromAnotherDevice(t *testing.T) {
+	f := newFixture(t)
+	mine := write(f, "transactions.add", kernel.Transactions, shopping("t", "Whole Foods", -100))
+	at := time.Date(2026, time.March, 18, 4, 30, 0, 0, time.UTC)
+	kerneltest.Seed(t, f.Fixture, kernel.History, auditlog.Entry{
+		ID: "phone", At: at, Command: "transactions.edit", Actor: "Alex", MemberID: "member-admin", MemberName: "Alex", Needs: string(kernel.EditRecords),
+		Changes: []auditlog.RecordChange{{Table: kernel.Transactions.Table(), ID: "u", Name: "Rent"}},
+	})
+	got := f.change("phone").Change
+	if got.Name != "Rent" || got.By != (activity.Person{ID: "member-admin", Name: "Alex"}) || got.Source != activity.ByHand || !got.At.Equal(at) || !got.Day.Equal(on(17)) {
+		t.Errorf("got %+v", got)
+	}
+	if all := ids(f.page(activity.View{})); !slices.Equal(all, []string{mine, "phone"}) {
+		t.Errorf("the list is %v", all)
+	}
+	if alex := ids(f.page(activity.View{MemberID: "member-admin"})); !slices.Equal(alex, []string{"phone"}) {
+		t.Errorf("what Alex did is %v", alex)
+	}
+}
+
+// What is counted for a day is what the list shows for it, whatever else the view asks for.
+func TestLately(t *testing.T) {
+	f := newFixture(t)
+	f.Clock.Set(kerneltest.Now.AddDate(0, 0, -30))
+	for day := range 31 {
+		if day%3 == 0 {
+			write(f, "transactions.edit", kernel.Transactions, shopping("t", "Whole Foods", -int64(day)-1))
+			write(f, "categories.edit", kernel.Categories, domain.Category{ID: "cafe", Name: strings.Repeat("Cafe", day+1), ParentID: "food", Kind: domain.KindExpense})
+		}
+		if day == 27 {
+			f.undo(write(f, "transactions.edit", kernel.Transactions, shopping("t", "Rent", -5000)))
+		}
+		if day < 30 {
+			f.Clock.Set(f.Now().AddDate(0, 0, 1))
+		}
+	}
+	f.Identity.Become(domain.RoleAdmin)
+	write(f, "transactions.edit", kernel.Transactions, shopping("t", "Whole Foods", -7000))
+	for name, view := range map[string]activity.View{
+		"everything": {}, "categories": {Group: activity.Categories}, "words": {Search: "foods"}, "a member": {MemberID: "member-owner"},
+		"by hand": {Source: activity.Hand}, "nobody": {MemberID: "nobody"}, "one record": {Record: activity.Ref{Kind: activity.Transaction, ID: "t"}},
+	} {
+		page := f.page(view)
+		if len(page.Lately) != 28 || !page.Lately[27].Day.Equal(on(18)) || !page.Lately[0].Day.Equal(on(18).AddDate(0, 0, -27)) {
+			t.Fatalf("%s: the days are %+v", name, page.Lately)
+		}
+		view.Days, view.Limit = 2, 1
+		if again := f.page(view); !slices.Equal(again.Lately, page.Lately) {
+			t.Errorf("%s: a shorter list changes the counts", name)
+		}
+		view.Days, view.Limit = 0, 0
+		for _, day := range page.Lately {
+			view.Day = day.Day
+			got, mine := f.page(view), 0
+			for _, shown := range got.Days {
+				for _, change := range shown.Changes {
+					if !change.Day.Equal(day.Day) {
+						t.Errorf("%s: %s shows a change of %s", name, day.Day, change.Day)
+					}
+					if change.By.You {
+						mine++
+					}
+				}
+			}
+			if len(ids(got)) != day.Count || got.Matching != day.Count || mine != day.Mine {
+				t.Errorf("%s: %s counts %d, %d mine, and shows %d, %d mine", name, day.Day, day.Count, day.Mine, len(ids(got)), mine)
+			}
+		}
+	}
+	today := f.page(activity.View{}).Lately[27]
+	if today.Count != 3 || today.Mine != 1 {
+		t.Errorf("today has %+v", today)
+	}
+	kerneltest.Seed(t, f.Fixture, kernel.History, auditlog.Entry{ID: "user", At: f.Now(), Actor: "user", Action: "added", EntityType: "budget", Summary: "Added a budget"})
+	if today = f.page(activity.View{}).Lately[27]; today.Count != 4 || today.Mine != 0 {
+		t.Errorf("with a change nobody signed, today has %+v", today)
 	}
 }
 

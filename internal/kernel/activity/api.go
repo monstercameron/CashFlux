@@ -55,6 +55,9 @@ type View struct {
 	Source SourceGroup
 	// Days keeps the last days of the household's calendar, today included: 1 is today. 0 keeps all.
 	Days int
+	// Day keeps the changes of one day of the household's calendar, and zero keeps all. Nothing matches a
+	// day on which nobody changed anything.
+	Day time.Time
 	// Limit is how many changes to return at least, when there are that many. The last day is never
 	// cut in half, so there can be more. 0 means 50.
 	Limit int
@@ -76,6 +79,16 @@ type Page struct {
 	Matching int
 	// HasOlder reports that a larger Limit would return more.
 	HasOlder bool
+	// Lately counts the changes of each of the last 28 days, oldest first, today last. They match the
+	// view except its Day, Days and Limit, so a day has as many changes here as in Days for that View.Day.
+	Lately []DayCount
+}
+
+// DayCount is how many changes were made on a day, as many of them undoing others. Mine is how many
+// the active member made, or zero when that is not known, as for the case Unsigned.
+type DayCount struct {
+	Day         time.Time
+	Count, Mine int
 }
 
 // Day is the changes of one day of the household's calendar.

@@ -169,6 +169,9 @@ func (h *household) signed(actor string) Person {
 	return out
 }
 
+// importCommand books a file that a person looked through.
+const importCommand = "documents.add"
+
 // source says how a change came about. Earlier versions wrote it where the member's name goes.
 func source(e entry) Source {
 	switch kernel.CauseKind(e.Cause) {
@@ -183,6 +186,9 @@ func source(e entry) Source {
 	}
 	if isReversal(e) {
 		return ByHand // whatever it takes back, a person pressed the button
+	}
+	if e.Command == importCommand {
+		return ByImport
 	}
 	if kernel.AccessOf(e, kernel.Actor{}) == kernel.Automatic {
 		return ByItself
