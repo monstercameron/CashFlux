@@ -53,7 +53,7 @@ func (g *guide) results(ctx context.Context) h.Node {
 					g.search("")
 					g.field.Focus()
 				}},
-				{ID: "report", Label: kit.Msg("web.help.report"), Variant: kit.Ghost, Href: address("report", "")},
+				{ID: "report", Label: kit.Msg("web.help.report"), Variant: kit.Ghost, Href: address(topicReport, "")},
 			},
 		},
 		View: g.matches,
@@ -67,7 +67,7 @@ func (g *guide) matches(ctx context.Context, get rx.Getter[found]) h.Node {
 			// Drawn again only when other questions are found, so that typing on closes nothing.
 			return h.Key(func(t *rx.Track) string { return strings.Join(ids(get(t).questions), " ") }, func(ctx context.Context, _ string) h.Node {
 				questions := get(rx.Untracked()).questions
-				o := widgets.AccordionOpts{Sections: g.answers(questions, topicName)}
+				o := widgets.AccordionOpts{HeadingLevel: 3, Sections: g.answers(questions, topicName)}
 				if len(questions) == 1 {
 					o.Open = []int{0}
 				}
@@ -107,7 +107,9 @@ func (g *guide) find(ctx context.Context, line string) (found, error) {
 			add(question)
 		}
 	}
-	add(keysFound)
+	if g.keyboard(rx.Untracked()) {
+		add(keysFound)
+	}
 	matches, err := g.area.Find(ctx, line, entries)
 	f := found{line: line}
 	for _, id := range matches {

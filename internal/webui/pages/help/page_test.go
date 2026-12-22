@@ -11,6 +11,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
 	"github.com/monstercameron/CashFlux/internal/kernel/help"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/help"
@@ -50,9 +56,26 @@ func steps(done ...help.StepID) help.Page {
 	return p
 }
 
+// open opens the page in a wide window, and onPhone in a narrow one without a keyboard.
 func open(t *testing.T, api help.API, address string) *webuitest.Screen {
 	t.Helper()
-	return webuitest.New(t).Open(t, "/help", address, page.Page(api), page.Copy)
+	return openAt(t, false, api, address)
+}
+
+func onPhone(t *testing.T, api help.API, address string) *webuitest.Screen {
+	t.Helper()
+	return openAt(t, true, api, address)
+}
+
+func openAt(t *testing.T, phone bool, api help.API, address string) *webuitest.Screen {
+	t.Helper()
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, phone)
+	window.SetMediaQuery("(any-pointer: fine)", !phone)
+	draw := page.Page(api)
+	return webuitest.New(t).Open(t, "/help", address, func(ctx context.Context, rc *router.Context) h.Node {
+		return draw(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
 }
 
 func has(s *webuitest.Screen, text string) func() bool {
@@ -67,7 +90,7 @@ func lacks(s *webuitest.Screen, text string) func() bool {
 // of it: monstercameron/GoWebFrameWerks#220.
 func ask(t *testing.T, s *webuitest.Screen, question string) {
 	t.Helper()
-	for _, button := range s.QueryAll("h3 button") {
+	for _, button := range s.QueryAll("button") {
 		if strings.HasPrefix(button.Text(), question) {
 			s.User.Click(button)
 			return
@@ -80,61 +103,83 @@ func TestAnswer(t *testing.T) {
 	hidden := steps(help.StepAccount)
 	hidden.Hidden = true
 	for name, c := range map[string]struct {
-		page               help.Page
-		says, link, target string
+		page help.Page
+		says string
 	}{
-		"nothing done": {steps(), "Add an account to see what you can spend.", "Set up CashFlux", "/setup"},
-		"one done":     {steps(help.StepAccount), "1 of 4 steps is done. Next, add a transaction.", "Add a transaction", "/transactions?open=new"},
-		"two done":     {steps(help.StepAccount, help.StepTransaction), "2 of 4 steps are done. Next, set a budget.", "Set a budget", "/budgets?open=new"},
-		"one missing":  {steps(help.StepAccount, help.StepTransaction, help.StepBudget), "3 of 4 steps are done. Next, set a goal.", "Set a goal", "/goals?open=new"},
-		"all done":     {help.Page{}, "What do you need help with?", "", ""},
-		"put away":     {hidden, "What do you need help with?", "", ""},
+		"nothing done": {steps(), "Add an account to see what you can spend."},
+		"one done":     {steps(help.StepAccount), "1 of 4 steps is done. Next, add a transaction."},
+		"two done":     {steps(help.StepAccount, help.StepTransaction), "2 of 4 steps are done. Next, set a budget."},
+		"one missing":  {steps(help.StepAccount, help.StepTransaction, help.StepBudget), "3 of 4 steps are done. Next, set a goal."},
+		"all done":     {help.Page{}, "What do you need help with?"},
+		"put away":     {hidden, "What do you need help with?"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := open(t, area{API: answers(t), page: c.page}, "/help")
-			s.WaitFor("the topics", has(s, "Accounts and transactions"))
 			s.WaitFor("the answer", has(s, c.says))
-			if c.link == "" {
-				if !lacks(s, "steps are done")() || !lacks(s, "step is done")() {
-					t.Errorf("the page still counts: %s", s.Text())
-				}
-				return
-			}
-			if got, _ := s.Find("link", c.link).Attr("href"); got != c.target {
-				t.Errorf("%s leads to %q, want %q", c.link, got, c.target)
+			if c.says == "What do you need help with?" && (has(s, "steps are done")() || has(s, "step is done")()) {
+				t.Errorf("the page still counts: %s", s.Text())
 			}
 		})
 	}
 }
 
-// The common questions can be read without a press, and each topic says what is in it.
-func TestIndex(t *testing.T) {
-	s := open(t, answers(t), "/help")
-	s.WaitFor("the questions", has(s, "Common questions"))
-	for _, text := range []string{
-		"In this browser, on this device.", "take OFX or QFX if you can", "the categories it covers and an amount",
-		"fix a balance, move money between accounts", "undo a mistake",
-	} {
-		if !has(s, text)() {
-			t.Errorf("%q is missing: %s", text, s.Text())
-		}
+// The search comes first, then the first steps that are open, then the topics.
+func TestOrderOnAPhone(t *testing.T) {
+	s := onPhone(t, area{API: answers(t), page: steps(help.StepAccount)}, "/help")
+	s.WaitFor("the steps", has(s, "First steps"))
+	if got, _ := s.Find("link", "Set a budget").Attr("href"); got != "/budgets?open=new" {
+		t.Errorf("the step leads to %q", got)
 	}
-	if opened := s.QueryAll(`h3 button[aria-expanded="true"]`); len(opened) != 3 {
-		t.Errorf("%d questions are open", len(opened))
+	if text := s.Text(); strings.Index(text, "First steps") > strings.Index(text, "Accounts and transactions") {
+		t.Errorf("the topics come before the steps: %s", text)
 	}
-	ask(t, s, "Where is my data?")
-	s.WaitFor("the answer closed", func() bool { return len(s.QueryAll(`h3 button[aria-expanded="true"]`)) == 2 })
+	if len(s.QueryAll("#search")) != 1 {
+		t.Error("there is no search")
+	}
+
+	hidden := steps(help.StepAccount)
+	hidden.Hidden = true
+	s = onPhone(t, area{API: answers(t), page: hidden}, "/help")
+	s.WaitFor("the topics", has(s, "What do you need help with?"))
+	if has(s, "First steps")() {
+		t.Error("the steps were put away and are there again")
+	}
 }
 
 func TestTopicsAndBack(t *testing.T) {
-	s := open(t, answers(t), "/help")
+	s := onPhone(t, answers(t), "/help")
+	if has(s, "Keyboard")() {
+		t.Error("a phone is told about keys")
+	}
 	s.Press("link", "Accounts and transactions")
 	s.WaitFor("the questions", has(s, "The same payment is there twice."))
-	if has(s, "steps are done")() {
-		t.Error("the answer is about something else than the topic")
-	}
-	s.Press("link", "All topics")
+	s.Press("link", "Back to Help")
 	s.WaitFor("the topics", has(s, "Report a problem"))
+
+	s = open(t, answers(t), "/help")
+	s.WaitFor("the first topic beside the others", has(s, "Where do I begin?"))
+	s.Press("link", "Keyboard")
+	s.WaitFor("the keys", has(s, "On a page with a month"))
+}
+
+// An answer that comes in with a movement while its part of the page is swapped can stay unseen for good
+// (monstercameron/GoWebFrameWerks#238), so what is open from the start has to be there at once. The
+// attribute belongs to the box that moves.
+func TestAnswersAreSeenAfterATopic(t *testing.T) {
+	atOnce := func(s *webuitest.Screen, when string) {
+		t.Helper()
+		if moving := s.QueryAll("[data-clipped]"); len(moving) > 0 {
+			t.Errorf("%s, %d answers come in with a movement", when, len(moving))
+		}
+	}
+	s := open(t, answers(t), "/help?open=where")
+	s.WaitFor("the answer", has(s, "on this device, and nowhere else"))
+	atOnce(s, "with an address that names it")
+
+	s = open(t, answers(t), "/help?view=money")
+	s.User.Type(s.QueryAll("#search")[0], "reconcile")
+	s.WaitFor("the single answer", has(s, "type what your bank says"))
+	atOnce(s, "with one result")
 }
 
 func TestStepsStandInGettingStarted(t *testing.T) {
@@ -174,13 +219,13 @@ func TestSeveralAnswersStayOpen(t *testing.T) {
 }
 
 func TestUnknownAddressShowsTheTopics(t *testing.T) {
-	s := open(t, answers(t), "/help?view=nothing&open=nothing")
+	s := onPhone(t, answers(t), "/help?view=nothing&open=nothing")
 	s.WaitFor("the topics", has(s, "Report a problem"))
 }
 
 func TestSearch(t *testing.T) {
 	s := open(t, answers(t), "/help?q=passcode")
-	s.WaitFor("the count", has(s, `answers for "passcode"`))
+	s.WaitFor("the count", has(s, `for "passcode"`))
 	s = open(t, answers(t), "/help?q=reconcile")
 	s.WaitFor("a single answer, already open", has(s, "type what your bank says"))
 	if !has(s, `1 answer for "reconcile"`)() || !has(s, "Accounts and transactions")() {
@@ -225,4 +270,12 @@ func TestKeysHaveNames(t *testing.T) {
 	if !has(s, "Opening square bracket")() {
 		t.Errorf("a sign has no name: %s", s.Text())
 	}
+}
+
+// Whoever cannot press keys is not sent to a list of them.
+func TestKeysAreNotFoundOnAPhone(t *testing.T) {
+	s := onPhone(t, answers(t), "/help?q=shortcut")
+	s.WaitFor("no answer", has(s, `Nothing here about "shortcut"`))
+	s = open(t, answers(t), "/help?q=shortcut")
+	s.WaitFor("the answer", has(s, "Which keys can I use?"))
 }

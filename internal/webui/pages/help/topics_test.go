@@ -20,7 +20,7 @@ func TestEveryTextIsThereAndUsed(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, topic := range topics {
-		need(topic.title(), topic.about())
+		need(topic.title())
 		for _, question := range append([]question{keysFound}, topic.questions...) {
 			need(question.title(), question.text(), question.words())
 			for _, link := range question.links {
@@ -37,16 +37,15 @@ func TestEveryTextIsThereAndUsed(t *testing.T) {
 			seen[question.id] = true
 		}
 	}
+	need("web.help.keys.page")
 	for _, group := range shortcuts {
 		need("web.help.keys." + group.where)
 		for _, shortcut := range group.keys {
 			need("web.help.key." + shortcut.does)
-			for _, key := range shortcut.keys {
-				if key.name != "" {
-					need("web.help.name." + key.name)
-				}
-			}
 		}
+	}
+	for _, name := range spoken {
+		need("web.help.name." + name)
 	}
 	for key := range copyAnswers {
 		if !used[key] {
@@ -54,16 +53,8 @@ func TestEveryTextIsThereAndUsed(t *testing.T) {
 		}
 	}
 	for key := range Copy.Messages {
-		if strings.HasPrefix(key, "web.help.to.") && !used[key] {
-			t.Errorf("no answer links with %s", key)
-		}
-	}
-}
-
-func TestCommonQuestionsAreThere(t *testing.T) {
-	for _, id := range common {
-		if topicOf(id) == nil {
-			t.Errorf("no topic has the question %q", id)
+		if !used[key] && (strings.HasPrefix(key, "web.help.to.") || strings.HasPrefix(key, "web.help.key") || strings.HasPrefix(key, "web.help.name.")) {
+			t.Errorf("nothing shows %s", key)
 		}
 	}
 }

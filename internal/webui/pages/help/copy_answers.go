@@ -5,13 +5,16 @@ package help
 // copyAnswers are the questions, their answers, and further words people may search for. An answer has
 // at most three sentences. It puts the name of a button in quotes and spells it as the page with the
 // button does, which TestHelpNamesWhatIsThere compares.
+//
+// An answer says what the app does today. where, backup, passcode, device, assistant, offline and
+// security speak of something that is not there yet: change them in the commit that adds it.
 var copyAnswers = map[string]string{
 	"web.help.begin.q":     "Where do I begin?",
 	"web.help.begin.a":     "Add the account you pay from, with today's balance. Then add what you spend, or bring in a file from your bank. A budget and a goal can wait until you have seen a month.",
 	"web.help.begin.words": "start, first, new, setup",
 
 	"web.help.spend.q":     "How does CashFlux know what I can spend?",
-	"web.help.spend.a":     "It takes the money in your checking, savings and cash accounts, and subtracts the bills still to come and what your goals ask for. Home shows the sum.",
+	"web.help.spend.a":     "It takes the money in your checking, savings and cash accounts. It subtracts the bills you still have to pay, the money for your goals, and what you want to keep back. Home shows the sum.",
 	"web.help.spend.words": "safe, left, available, how much",
 
 	"web.help.pages.q":     "Which page shows what?",
@@ -19,8 +22,8 @@ var copyAnswers = map[string]string{
 	"web.help.pages.words": "where, find, overview",
 
 	"web.help.sample.q":     "How do I get rid of the sample data?",
-	"web.help.sample.a":     "Choose \"Start with your own\". The sample household goes away, with anything you added to it.",
-	"web.help.sample.words": "demo, example, test data, remove",
+	"web.help.sample.a":     "Under \"Set up CashFlux\", choose \"Start with your own\". The sample household goes away, with anything you added to it.",
+	"web.help.sample.words": "demo, example, test data, remove, delete",
 
 	"web.help.import.q":     "How do I bring in transactions from my bank?",
 	"web.help.import.a":     "On your bank's website, look for \"Download\" or \"Export\" and take OFX or QFX if you can, else CSV. Then choose \"Import a file\" here. What is already here is not added again, and you are asked about lines that are not clear.",
@@ -71,48 +74,40 @@ var copyAnswers = map[string]string{
 	"web.help.role.words": "read-only, permission, viewer",
 
 	"web.help.device.q":     "Can I use CashFlux on my phone and my computer?",
-	"web.help.device.a":     "Yes, with sync. It needs a passcode and a server you run yourself, because CashFlux Cloud is not available yet. Your records are encrypted before they are sent.",
-	"web.help.device.words": "sync, cloud, phone, tablet",
+	"web.help.device.a":     "You can open it on both, but they do not share your data yet. That will need CashFlux Cloud, which is not available yet.",
+	"web.help.device.words": "sync, cloud, phone, tablet, server",
 
 	"web.help.where.q":     "Where is my data?",
-	"web.help.where.a":     "In this browser, on this device. It leaves the device only if you turn on sync or let an AI service answer.",
-	"web.help.where.words": "privacy, private, storage, server, upload",
+	"web.help.where.a":     "In this browser, on this device, and nowhere else. This version does not save it yet: what you enter is gone when you reload or close the page.",
+	"web.help.where.words": "privacy, private, storage, server, upload, save, lost, gone, reload, delete, erase, reset, everything",
 
 	"web.help.backup.q":     "How do I make a backup?",
-	"web.help.backup.a":     "Choose \"Back up now\" in Settings, and keep the file somewhere else than on this device. Clearing the browser's data deletes your household, and a backup is the way back.",
-	"web.help.backup.words": "export, save, restore",
+	"web.help.backup.a":     "You cannot make one yet. You can take your transactions with you: choose \"Download\" in the menu of Transactions. That is a list for a spreadsheet, and it does not replace a backup.",
+	"web.help.backup.words": "export, save, restore, csv, excel",
 
 	"web.help.undo.q":     "I did something by mistake. Can I take it back?",
 	"web.help.undo.a":     "Choose \"Undo\" in the message right after it. Later, find the change under Activity, which shows what will go back before you undo it.",
 	"web.help.undo.words": "delete, restore, mistake, history",
 
-	"web.help.passcode.q":     "What if I forget my passcode?",
-	"web.help.passcode.a":     "Nobody can recover it, because it is what your data is locked with. You can only start again and bring back a backup, so keep a recent one.",
-	"web.help.passcode.words": "password, lock, forgot, pin",
+	"web.help.passcode.q":     "Can I lock CashFlux with a passcode?",
+	"web.help.passcode.a":     "Not yet. Anybody who can use this device can open it. You can set a PIN for each person under Household, so that nobody picks the wrong name, but it does not protect the data.",
+	"web.help.passcode.words": "password, lock, forgot, pin, security",
 
 	"web.help.assistant.q":     "What does the assistant get to see?",
-	"web.help.assistant.a":     "Nothing leaves this device until you agree. If a question cannot be answered here, you see first what would be sent, to whom, and the most it can cost. You agree for one conversation, to totals only or to payments and shops too.",
-	"web.help.assistant.words": "ai, openai, key, privacy",
-
-	"web.help.changes.q":     "What can the assistant change?",
-	"web.help.changes.a":     "It can suggest to add a transaction, a to-do or a rule, set categories, merge duplicates, record money moved between your accounts, update a balance or set money aside for a goal. Nothing changes until you say yes, and you can undo it.",
-	"web.help.changes.words": "ai, approve",
+	"web.help.assistant.a":     "It works out its answers on this device, and nothing is sent to anybody. You cannot connect an AI service yet, so it answers only what it can work out itself, such as what you can spend and which bills are due.",
+	"web.help.assistant.words": "ai, openai, key, privacy, chat",
 
 	"web.help.offline.q":     "Does it work without the internet?",
-	"web.help.offline.a":     "Yes, once it has loaded on this device. Sync, the assistant with a key and links to other websites need a connection.",
-	"web.help.offline.words": "internet, connection, airplane",
-
-	"web.help.erase.q":     "How do I delete everything?",
-	"web.help.erase.a":     "Choose \"Erase\" in Settings. This cannot be undone. What you synced stays on the server until you delete it there.",
-	"web.help.erase.words": "wipe, reset, start over, delete",
+	"web.help.offline.a":     "Once it is open, yes. Opening it needs a connection, and so do links to other websites.",
+	"web.help.offline.words": "internet, connection, airplane, wifi",
 
 	"web.help.bug.q":     "Something is broken, or I have an idea.",
 	"web.help.bug.a":     "Tell us on GitHub. You need an account there, a connection, and everybody can read it, so leave out names and amounts.",
 	"web.help.bug.words": "contact, support, feedback, feature",
 
 	"web.help.security.q":     "I found a security problem.",
-	"web.help.security.a":     "Report it privately, so that it can be fixed before others know of it. This needs a GitHub account and a connection.",
-	"web.help.security.words": "vulnerability, leak, exploit",
+	"web.help.security.a":     "Please do not describe it where everybody can read it. Report on GitHub only that you found one, and leave out what it is. This needs an account there and a connection.",
+	"web.help.security.words": "vulnerability, leak, exploit, hack",
 
 	"web.help.keys.q":     "Which keys can I use?",
 	"web.help.keys.a":     "There are keys to search, to add something and to move through a list.",

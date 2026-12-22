@@ -10,11 +10,11 @@ import (
 	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -30,13 +30,12 @@ type guide struct {
 	area help.API
 	rc   *router.Context
 	data *design.Data[help.Page]
+	// phone is true where the topics and one of them are two screens.
+	phone rx.Getter[bool]
 	// keyboard is true where keys can be pressed.
 	keyboard rx.Getter[bool]
-	// asked is the question a link from elsewhere leads to. It is scrolled to once.
+	// asked is the question a link from elsewhere leads to. It is brought into view once.
 	asked string
-	// box is the part of the page that changes with the address. The focus goes there when a topic
-	// was chosen, because the link that had it is gone.
-	box *h.ElRef
 	// field is the search field.
 	field *h.ElRef
 }
@@ -45,75 +44,47 @@ type guide struct {
 func Page(area help.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		g := &guide{
-			area: area, rc: rc, data: design.Read(ctx, area.Page), box: &h.ElRef{}, field: &h.ElRef{},
-			keyboard: observers.MatchMedia(ctx, "(any-pointer: fine)"), asked: rc.PeekQuery(design.OpenKey),
+			area: area, rc: rc, data: design.Read(ctx, area.Page), field: &h.ElRef{}, asked: rc.PeekQuery(design.OpenKey),
+			phone: observers.MatchMedia(ctx, ds.BelowMD), keyboard: observers.MatchMedia(ctx, "(any-pointer: fine)"),
 		}
-		return design.Page(ctx, design.PageOpts{Title: kit.Msg("web.help.title"), Opening: g.opening, Body: g.body})
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("web.help.title"), Opening: g.opening, Topics: &design.TopicsOpts{
+			Label: kit.Msg("web.help.topics"), Groups: []design.TopicGroup{{Topics: g.topics()}}, At: g.topicAsked,
+			Above: g.above, Instead: g.searching, Other: g.results,
+		}})
 	}
 }
 
-// topic is the open topic, or nil for the list of topics. A question finds its topic by itself.
-func (g *guide) topic(t *rx.Track) *topic {
-	if chosen := topicByID(g.rc.Query(t, viewKey)); chosen != nil {
-		return chosen
+// topicAsked is the topic of the question in the address, so that a question finds its topic by itself.
+func (g *guide) topicAsked(t *rx.Track) string {
+	if topic := topicOf(g.rc.Query(t, design.OpenKey)); topic != nil {
+		return topic.id
 	}
-	return topicOf(g.rc.Query(t, design.OpenKey))
+	return ""
 }
 
 func (g *guide) searching(t *rx.Track) bool { return g.rc.Query(t, searchKey) != "" }
 
-func (g *guide) body(ctx context.Context) h.Node {
-	first := true
-	shown := func(t *rx.Track) string {
-		if topic := g.topic(t); topic != nil {
-			return topic.id
-		}
-		return ""
+// above is the search. On a phone the first steps follow it, before the topics; elsewhere they are
+// beside the topics in "Getting started", which is open from the start.
+func (g *guide) above(ctx context.Context) h.Node {
+	waiting := func(t *rx.Track) bool {
+		page, known := g.data.Get(t)
+		return known && g.phone(t) && !g.searching(t) && len(page.Steps) > 0 && !page.Hidden
 	}
-	return h.Fragment(
-		g.searchField(ctx),
-		h.Div(h.Ref(g.box), h.TabIndex(-1),
-			h.IfElse(g.searching, g.results, func(context.Context) h.Node {
-				return h.Key(shown, func(ctx context.Context, id string) h.Node {
-					if !first {
-						rx.AfterCommit(ctx, g.box.Focus)
-					}
-					first = false
-					if id == "" {
-						return g.index(ctx)
-					}
-					return g.section(ctx, *topicByID(id))
-				})
-			}),
-		),
-	)
-}
-
-// index has the common questions, already open, and the topics.
-func (g *guide) index(ctx context.Context) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{g.common, g.topics}})
-}
-
-func (g *guide) common(ctx context.Context) h.Node {
-	questions, open := make([]question, len(common)), make([]int, len(common))
-	for i, id := range common {
-		questions[i], open[i] = questionByID(id), i
-	}
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.help.common"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
-		return accordion(ctx, widgets.AccordionOpts{Sections: g.answers(questions, nil), Open: open})
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		g.searchField, func(context.Context) h.Node { return h.If(waiting, g.steps) },
 	}})
 }
 
-func (g *guide) topics(ctx context.Context) h.Node {
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.help.topics"), Rows: func(t *rx.Track) []design.Row {
-		var rows []design.Row
-		for _, topic := range topics {
-			if topic.id != topicKeys || g.keyboard(t) {
-				rows = append(rows, design.Row{ID: topic.id, Title: i18n.T(ctx, topic.title()), Detail: i18n.T(ctx, topic.about()), Href: address(topic.id, "")})
-			}
+func (g *guide) topics() []design.Topic {
+	out := make([]design.Topic, len(topics))
+	for i, topic := range topics {
+		out[i] = design.Topic{ID: topic.id, Title: kit.Msg(topic.title()), Body: func(ctx context.Context) h.Node { return g.section(ctx, topic) }}
+		if topic.id == topicKeys {
+			out[i].Unlisted = func(t *rx.Track) bool { return !g.keyboard(t) }
 		}
-		return rows
-	}})
+	}
+	return out
 }
 
 // address is where a topic is, with one of its questions open.

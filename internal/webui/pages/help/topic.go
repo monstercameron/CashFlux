@@ -18,26 +18,26 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// section is one topic, with the way back to all of them.
+// section is what stands under the title of a topic.
 func (g *guide) section(ctx context.Context, topic topic) h.Node {
-	parts := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-		return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.help.back"), Href: "/help"}))
-	}}
+	// On a phone the title of the topic is that of the page.
+	level := 3
+	if g.phone(rx.Untracked()) {
+		level = 2
+	}
+	var parts []func(context.Context) h.Node
 	if topic.id == topicStart {
 		parts = append(parts, g.steps)
 	}
 	parts = append(parts, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{
-			Title: kit.Msg(topic.title()), HeadingLevel: 2,
-			Body: func(ctx context.Context) h.Node {
-				if topic.id == topicKeys {
-					return keys(ctx)
-				}
-				return g.questions(ctx, topic)
-			},
-		})
+		return widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
+			if topic.id == topicKeys {
+				return keys(ctx, level)
+			}
+			return g.questions(ctx, topic, level)
+		}})
 	})
-	if topic.id == "report" {
+	if topic.id == topicReport {
 		parts = append(parts, func(ctx context.Context) h.Node {
 			return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.help.version"), Href: "/about"}))
 		})
@@ -47,24 +47,28 @@ func (g *guide) section(ctx context.Context, topic topic) h.Node {
 
 // questions are those of a topic. The address holds the one that was opened last, so that it can be
 // shared; opening one does not close the others.
-func (g *guide) questions(ctx context.Context, topic topic) h.Node {
-	expanded := rx.NewEqual([]int(nil), slices.Equal[[]int])
-	var last []int
+func (g *guide) questions(ctx context.Context, topic topic, level int) h.Node {
+	expanded, ref := kit.NewList(), &widgets.AccordionRef{}
+	asked := func(t *rx.Track) string { return g.rc.Query(t, design.OpenKey) }
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		if place := topic.place(g.rc.Query(t, design.OpenKey)); place >= 0 && !slices.Contains(last, place) {
-			last = append(slices.Clone(last), place)
-			expanded.Set(last)
+		if id := asked(t); topic.place(id) >= 0 && !slices.Contains(expanded.Peek(), elementID(id)) {
+			expanded.Set(append(slices.Clone(expanded.Peek()), elementID(id)))
 		}
 	})
+	if topic.place(g.asked) >= 0 {
+		ref.Reveal(elementID(g.asked))
+		g.asked = ""
+	}
+	before := expanded.Peek()
 	return accordion(ctx, widgets.AccordionOpts{
-		Sections: g.answers(topic.questions, nil), Expanded: expanded,
-		OnChange: func(open []int) {
-			opened := slices.IndexFunc(open, func(place int) bool { return !slices.Contains(last, place) })
-			last = slices.Clone(open)
-			switch asked := topic.place(g.rc.PeekQuery(design.OpenKey)); {
+		HeadingLevel: level, Sections: g.answers(topic.questions, nil), ExpandedIDs: expanded, Ref: ref,
+		OnChangeIDs: func(open []string) {
+			opened := slices.IndexFunc(open, func(id string) bool { return !slices.Contains(before, id) })
+			before = slices.Clone(open)
+			switch id := asked(rx.Untracked()); {
 			case opened >= 0:
-				g.goTo(address(topic.id, topic.questions[open[opened]].id))
-			case asked >= 0 && !slices.Contains(open, asked):
+				g.goTo(address(topic.id, questionID(open[opened])))
+			case topic.place(id) >= 0 && !slices.Contains(open, elementID(id)):
 				g.goTo(address(topic.id, ""))
 			}
 		},
@@ -77,16 +81,22 @@ func (g *guide) goTo(address string) {
 	g.rc.Navigate(address, router.WithReplace(), router.WithScroll(false))
 }
 
+// accordion opens and closes at once. With a movement, an answer that is open from the start can stay
+// unseen: monstercameron/GoWebFrameWerks#238.
 func accordion(ctx context.Context, o widgets.AccordionOpts) h.Node {
-	o.Flush, o.Multiple, o.HeadingLevel, o.Marker = true, true, 3, widgets.MarkerChevron
+	o.Flush, o.Multiple, o.Marker, o.Motion.Preset = true, true, widgets.MarkerChevron, kit.MotionNone
 	return widgets.Accordion(ctx, o)
 }
+
+// elementID is the id of a question in the page, and questionID the way back.
+func elementID(question string) string { return "question-" + question }
+func questionID(element string) string { return strings.TrimPrefix(element, "question-") }
 
 // answers makes a section of every question. badge says which topic it is from; nil says nothing.
 func (g *guide) answers(questions []question, badge func(question) kit.Text) []widgets.Section {
 	sections := make([]widgets.Section, len(questions))
 	for i, question := range questions {
-		sections[i] = widgets.Section{Title: kit.Msg(question.title()), Body: func(ctx context.Context) h.Node { return g.answer(ctx, question) }}
+		sections[i] = widgets.Section{ID: elementID(question.id), Title: kit.Msg(question.title()), Body: func(ctx context.Context) h.Node { return answer(ctx, question) }}
 		if badge != nil {
 			sections[i].Badge = badge(question)
 		}
@@ -94,17 +104,10 @@ func (g *guide) answers(questions []question, badge func(question) kit.Text) []w
 	return sections
 }
 
-func (g *guide) answer(ctx context.Context, question question) h.Node {
-	text := []h.Item{ds.Prose, kit.Msg(question.text()).Node(ctx)}
-	if question.id == g.asked {
-		// An accordion section has no id to scroll to: monstercameron/GoWebFrameWidgets#216.
-		text = append(text, h.OnMount(func(_ context.Context, el *h.ElRef) {
-			g.asked = ""
-			el.ScrollIntoView(h.ScrollOpts{Block: "center"})
-		}))
-	}
+func answer(ctx context.Context, question question) h.Node {
+	text := h.P(ds.Prose, kit.Msg(question.text()).Node(ctx))
 	if len(question.links) == 0 {
-		return h.P(text...)
+		return text
 	}
 	links := make([]func(context.Context) h.Node, len(question.links))
 	for i, link := range question.links {
@@ -115,7 +118,7 @@ func (g *guide) answer(ctx context.Context, question question) h.Node {
 		}
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return h.P(text...) },
+		func(context.Context) h.Node { return text },
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, FillNarrow: true, Gap: widgets.GapLinks, Items: links})
 		},

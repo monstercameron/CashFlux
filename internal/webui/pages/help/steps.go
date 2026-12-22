@@ -28,28 +28,24 @@ var stepAddress = map[help.StepID]string{
 func stepTitle(id help.StepID) string { return "web.help.step." + string(id) }
 
 // opening says how far the first steps are, or asks what somebody needs once they are out of the way.
-// It stands above the list of topics only. Somebody who has opened a topic is after something else.
+// The steps themselves lead on, so it has no link.
 func (g *guide) opening(t *rx.Track) *design.Opening {
 	page, known := g.data.Get(t)
-	if !known || g.searching(t) || g.topic(t) != nil {
+	if !known {
 		return nil
 	}
-	if len(page.Steps) == 0 || page.Hidden {
-		return &design.Opening{Answer: []design.Sentence{design.Say("web.help.answer.ask")}}
-	}
-	if page.Taken == 0 {
-		return &design.Opening{
-			Answer: []design.Sentence{design.Say("web.help.answer.none")},
-			Links:  []widgets.Action{{ID: "setup", Label: kit.Msg("web.help.to.setup"), Href: "/setup"}},
-		}
-	}
-	return &design.Opening{
-		Answer: []design.Sentence{
+	answer := []design.Sentence{design.Say("web.help.answer.ask")}
+	switch {
+	case len(page.Steps) == 0 || page.Hidden:
+	case page.Taken == 0:
+		answer = []design.Sentence{design.Say("web.help.answer.none")}
+	default:
+		answer = []design.Sentence{
 			design.SayCount("web.help.answer.taken", page.Taken, design.Word("all", strconv.Itoa(len(page.Steps)))),
 			design.Say("web.help.answer.next." + string(page.Next)),
-		},
-		Links: []widgets.Action{{ID: "next", Label: kit.Msg(stepTitle(page.Next)), Href: stepAddress[page.Next]}},
+		}
 	}
+	return &design.Opening{Answer: answer}
 }
 
 // steps lists the first steps, the ones already taken included. When they cannot be read only this
