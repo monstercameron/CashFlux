@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -155,8 +156,8 @@ func (r *recorder) Committed(_ context.Context, receipt kernel.Receipt) {
 
 func TestIdentityObserversAndAreas(t *testing.T) {
 	seen := &recorder{}
-	app, h := newHost(t, Options{MemberID: func() string { return "m1" }, Observers: []kernel.Observer{seen}})
-	if got := h.Kernel.Actor(); got != (kernel.Actor{MemberID: "m1", Role: domain.RoleOwner}) {
+	app, h := newHost(t, Options{Observers: []kernel.Observer{seen}})
+	if got := h.Kernel.Actor(); got != (kernel.Actor{Role: domain.RoleOwner}) {
 		t.Fatalf("got %+v", got)
 	}
 	draft := events.Draft{ID: "e", Name: "All of it", FirstDay: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}
@@ -186,6 +187,61 @@ func TestIdentityObserversAndAreas(t *testing.T) {
 	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleViewer })
 	if _, err := h.Events.Remove(t.Context(), "e"); !errors.Is(err, kernel.ErrForbidden) {
 		t.Fatalf("got %v, want ErrForbidden", err)
+	}
+}
+
+// brokenDevice cannot be read.
+type brokenDevice struct {
+	household.Memory
+	pins, chosen error
+}
+
+func (d *brokenDevice) PINs() (map[string]household.PIN, error) { return nil, d.pins }
+func (d *brokenDevice) Chosen() (string, error)                 { return "", d.chosen }
+
+// The kernel asks the device who is using the app each time, and a role allows no more than the App's.
+func TestWhoIsUsingTheApp(t *testing.T) {
+	seen := &recorder{}
+	device := new(household.Memory)
+	app, h := newHost(t, Options{Device: device, Observers: []kernel.Observer{seen}})
+	for _, m := range []domain.Member{{ID: "ana", Name: "Ana", Role: domain.RoleOwner}, {ID: "ben", Name: "Ben", Role: domain.RoleViewer}} {
+		if err := app.PutMember(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.Household.SetPIN(t.Context(), "ana", "", "4711"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Kernel.Actor(); got != (kernel.Actor{Role: domain.RoleViewer}) {
+		t.Errorf("nobody chosen: %+v", got)
+	}
+	if err := h.Household.Use(t.Context(), "ana", "4711"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Kernel.Actor(); got != (kernel.Actor{MemberID: "ana", Role: domain.RoleOwner}) {
+		t.Errorf("ana: %+v", got)
+	}
+	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleAdmin })
+	if got := h.Kernel.Actor().Role; got != domain.RoleAdmin {
+		t.Errorf("the App allows less: %s", got)
+	}
+	app.SetActiveRoleFunc(nil)
+	if err := h.Household.Use(t.Context(), "ben", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Kernel.Actor(); got != (kernel.Actor{MemberID: "ben", Role: domain.RoleViewer}) {
+		t.Errorf("ben: %+v", got)
+	}
+	if want := []string{"household.setPIN", "household.use", "household.use"}; !reflect.DeepEqual(seen.commands, want) {
+		t.Errorf("observers were told %v, want %v", seen.commands, want)
+	}
+	for _, device := range []household.Device{&brokenDevice{pins: errors.New("locked")}, &brokenDevice{chosen: errors.New("locked")}} {
+		if got := Acting(app, device); got != (kernel.Actor{Role: domain.RoleViewer}) {
+			t.Errorf("a device that cannot be read: %+v", got)
+		}
+	}
+	if got := Acting(nil, device); got.Role != domain.RoleViewer {
+		t.Errorf("no app: %+v", got)
 	}
 }
 

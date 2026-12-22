@@ -1,5 +1,6 @@
 The exported API of internal/kernel/apphost. Written by: go run ./tools/kernelgate -update
 
+func Acting(app *appstate.App, device household.Device) kernel.Actor
 func New(app *appstate.App, options Options) (*Host, error)
 type Host struct {
 Kernel*kernel.Kernel
@@ -49,10 +50,11 @@ Workflowsworkflows.API
 OldInvestmentsinvestments.OldAPI
 }
 type Options struct {
-// MemberID returns the id of the member using the app, or "" when none is chosen.
-MemberIDfunc() string
 // FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
 FileReaderdocuments.Reader
+// Device is where PINs and the person using the app are kept. Without one they are forgotten when
+// the app ends.
+Devicehousehold.Device
 // Observers are told about each commit after the App itself.
 Observers[]kernel.Observer
 }

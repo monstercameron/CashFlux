@@ -79,10 +79,8 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 	defAcctS := ui.UseState(m.Prefs.DefaultAccountID)
 	roleS := ui.UseState(string(memberrole.Resolve(m)))
 	customS := ui.UseState(customMapToStrings(m.Custom))
-	pinS := ui.UseState("")
 	onName := ui.UseEvent(func(v string) { nameS.Set(v) })
 	onColor := ui.UseEvent(func(v string) { colorS.Set(v) })
-	onPIN := ui.UseEvent(func(v string) { pinS.Set(v) })
 	setCustom := func(key, value string) {
 		cur := customS.Get()
 		next := make(map[string]string, len(cur)+1)
@@ -126,18 +124,6 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 		dataEditSaved()
 		done()
 	}))
-	savePIN := ui.UseEvent(Prevent(func() {
-		if app == nil || !found {
-			done()
-			return
-		}
-		if err := app.SetMemberPIN(m.ID, pinS.Get()); err != nil {
-			errS.Set(uistate.T("profileSwitch.pinTooWeak"))
-			return
-		}
-		dataEditSaved()
-		done()
-	}))
 	cancel := ui.UseEvent(Prevent(func() { done() }))
 
 	// Land the cursor in the first field when the modal opens (§6.7).
@@ -155,25 +141,7 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 	}
 
 	if props.Mode == uistate.MemberEditModePIN {
-		pinLbl := uistate.T("profileSwitch.setPIN")
-		if app.MemberHasPIN(m.ID) {
-			pinLbl = uistate.T("profileSwitch.changePIN")
-		}
-		return Form(css.Class("form-grid"),
-			Attr("data-testid", "member-pin-form-"+m.ID),
-			OnSubmit(savePIN),
-			uiw.FormField(uistate.T("profileSwitch.pinNew"),
-				Input(css.Class("field"), Attr("id", "member-pin-"+m.ID), Type("password"),
-					Attr("autocomplete", "off"),
-					Attr("data-testid", "member-pin-input-"+m.ID),
-					OnInput(onPIN), uiw.FieldValue(pinS.Get())),
-			),
-			If(errS.Get() != "", P(css.Class("notice-danger"), errS.Get())),
-			Div(css.Class("modal-sticky-foot"),
-				Button(css.Class("btn btn-primary"), Type("submit"), pinLbl),
-				Button(css.Class("btn"), Type("button"), OnClick(cancel), uistate.T("profileSwitch.pinFormCancel")),
-			),
-		)
+		return ui.CreateElement(memberPINForm, memberPINFormProps{MemberID: m.ID, OnDone: done})
 	}
 
 	// Custom-field inputs (member-scoped defs), keyed so each owns its hook.
@@ -563,21 +531,30 @@ func RuleEditForm(props RuleEditFormProps) ui.Node {
 			condSlotRow(
 				uistate.T("rulecond.slot1"),
 				cond1Enabled.Get(), onCond1Enable,
-				cond1Field.Get(), func(v string) { cond1Field.Set(v); cond1Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
+				cond1Field.Get(), func(v string) {
+					cond1Field.Set(v)
+					cond1Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v))))
+				},
 				cond1Op.Get(), func(v string) { cond1Op.Set(v) },
 				cond1Value.Get(), onCond1Value, func(v string) { cond1Value.Set(v) },
 			),
 			condSlotRow(
 				uistate.T("rulecond.slot2"),
 				cond2Enabled.Get(), onCond2Enable,
-				cond2Field.Get(), func(v string) { cond2Field.Set(v); cond2Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
+				cond2Field.Get(), func(v string) {
+					cond2Field.Set(v)
+					cond2Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v))))
+				},
 				cond2Op.Get(), func(v string) { cond2Op.Set(v) },
 				cond2Value.Get(), onCond2Value, func(v string) { cond2Value.Set(v) },
 			),
 			condSlotRow(
 				uistate.T("rulecond.slot3"),
 				cond3Enabled.Get(), onCond3Enable,
-				cond3Field.Get(), func(v string) { cond3Field.Set(v); cond3Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
+				cond3Field.Get(), func(v string) {
+					cond3Field.Set(v)
+					cond3Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v))))
+				},
 				cond3Op.Get(), func(v string) { cond3Op.Set(v) },
 				cond3Value.Get(), onCond3Value, func(v string) { cond3Value.Set(v) },
 			),

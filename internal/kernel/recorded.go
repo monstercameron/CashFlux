@@ -30,7 +30,7 @@ var allView = parts{view: "*"}
 
 // recorded holds the parts of every kind of record, by table. The names are those of the stored form.
 var recorded = map[string]parts{
-	"members":            {name: "name", kept: "id color isDefault role prefs custom"},
+	"members":            {name: "name", kept: "id color isDefault role prefs custom order"},
 	"accounts":           {name: "name", kept: "id ownerId ownershipShares scope class type institution mask institutionId docRefs beneficiaryNote currency openingBalance liabilitySign debtRepair balanceAsOf varName creditLimit interestRateApr minPayment paymentIncludes dueDayOfMonth termMonths originationDate statementDay lender includeInPayoff apy expectedReturnApr liquidityScore stabilityScore lockUntil monthlySavings revalueDays reconciliations freshnessExempt freshnessSnoozeUntil excludeFromNetWorth archived custom notes"},
 	"accountgroups":      {name: "name", kept: "id accountIds order varName"},
 	"institutions":       {name: "name", kept: "id color icon supportPhone supportUrl note"},
@@ -55,8 +55,8 @@ var recorded = map[string]parts{
 	"debt_payee_rules":   {name: "payee", kept: "id workspaceId debtAccountId sourceAccountId createdAt"},
 	"holdings":           {name: "name ticker", kept: "id accountId shares costBasisMinor currentPriceMinorPerShare assetClass securityType sector region lots priceAsOf expenseRatioBps currency price costKnown yearlyFee expires"},
 	"realizedsales":      {name: "name ticker", kept: "id accountId holdingId date shares proceedsMinor basisMinor gainMinor shortTermGainMinor longTermGainMinor method currency costUnknown used undatedGainMinor closed"},
-	"sharedexpenses":     {name: "desc", kept: "id date payerId shares custom"},
-	"settlements":        {kept: "id fromId toId amount date"},
+	"sharedexpenses":     {name: "desc", kept: "id date payerId shares parts createdAt custom"},
+	"settlements":        {kept: "id fromId toId amount date createdAt"},
 	"tasks":              {name: "title", kept: "id notes due status priority parentId relatedType relatedId memberId source custom recurrence anchorDay doneAt reminderLeadDays order resolve"},
 	"customfielddefs":    {name: "label", kept: "id entityType key type options required"},
 	"savedinsights":      {kept: "id text createdAt"},
@@ -126,6 +126,7 @@ var recordedValues = map[string]parts{
 	"cashflux:wb-cards":              allKept,
 	"plan.framework":                 allKept,
 	"plan.q.":                        allKept,
+	"cashflux:household:left:":       allKept, // the names of people who left, for old costs
 	"cashflux:import-trail:":         allKept, // which lines of a file became which transactions
 
 	"cashflux:accounts-grouping":    allView,

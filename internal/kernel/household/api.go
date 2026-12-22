@@ -438,6 +438,9 @@ type Using struct {
 	// there is only one person, it is that person.
 	PersonID string
 	People   []User
+	// Locked means that nothing can be changed until somebody is chosen, because nobody is and an owner
+	// has a PIN on this device.
+	Locked bool
 }
 
 // User is somebody who can use the app on this device.

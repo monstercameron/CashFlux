@@ -26,6 +26,11 @@ type SharedExpense struct {
 	PayerID string               `json:"payerId"`
 	Shares  []SharedExpenseShare `json:"shares"`
 	Custom  map[string]any       `json:"custom,omitempty"`
+	// Parts is how the cost was divided when it was divided by parts: how many each person has. It is
+	// empty when it was divided equally, or before CashFlux kept it.
+	Parts map[string]int `json:"parts,omitempty"`
+	// CreatedAt is zero for costs from before CashFlux kept it.
+	CreatedAt time.Time `json:"createdAt,omitzero"`
 }
 
 // Total returns the sum of the expense's shares (the amount the payer fronted),
@@ -62,4 +67,6 @@ type Settlement struct {
 	ToID   string      `json:"toId"`
 	Amount money.Money `json:"amount"`
 	Date   time.Time   `json:"date,omitempty"`
+	// CreatedAt is zero for payments from before CashFlux kept it.
+	CreatedAt time.Time `json:"createdAt,omitzero"`
 }

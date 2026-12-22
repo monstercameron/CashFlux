@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bootready"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/pages"
 	"github.com/monstercameron/CashFlux/internal/rpcworker"
 	"github.com/monstercameron/CashFlux/internal/screens"
@@ -494,23 +493,9 @@ func Run() {
 	// without one count as well (C122).
 	if appstate.Default != nil {
 		appstate.Default.OnTxnMutated(func() { runNotifyCatchUp() })
-		// Wire the household role guard (R29 / C273): resolve the acting identity's
-		// role on every mutation so a member operating the app as a Viewer is held
-		// read-only. No selected identity — or an unknown/Owner/Admin one — resolves
-		// to RoleOwner (fully permissive), so the default single-user experience is
-		// unchanged; only an explicit Viewer identity is restricted.
-		appstate.Default.SetActiveRoleFunc(func() domain.MemberRole {
-			id := uistate.ActiveIdentityID()
-			if id == "" {
-				return domain.RoleOwner
-			}
-			for _, m := range appstate.Default.Members() {
-				if m.ID == id {
-					return memberrole.Resolve(m)
-				}
-			}
-			return domain.RoleOwner // no match → permissive
-		})
+		// What the person using the app may do holds for the screens that do not use the kernel yet, too.
+		appstate.Default.SetActiveRoleFunc(func() domain.MemberRole { return uistate.Actor().Role })
+		askWhoIsUsing()
 		// Persist the Free-feature defaults on first run (C254 / R26). This call
 		// is placed here — in the same block where appstate.Default is confirmed
 		// non-nil and the store is proven ready — so boot ordering is statically

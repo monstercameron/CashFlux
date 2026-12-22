@@ -52,6 +52,9 @@ type Member struct {
 	Role   MemberRole     `json:"role,omitempty"`
 	Prefs  MemberPrefs    `json:"prefs,omitempty"`
 	Custom map[string]any `json:"custom,omitempty"`
+	// Order is the place in the list: higher than that of everybody who was there before. It is 0
+	// for people added before CashFlux kept it. See memberrole.Ordered.
+	Order int `json:"order,omitempty"`
 }
 
 // MemberPrefs holds a member's personal overrides layered over the household

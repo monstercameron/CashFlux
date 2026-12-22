@@ -180,12 +180,7 @@ func membersBody(prepared *householdPrepared) ui.Node {
 			OnDelete:     deleteMember,
 			OnSetDefault: setDefault,
 			OnView:       viewTransactions,
-			// C274: per-member PIN management (set/change opens the flip modal).
-			MemberHasPIN: app.MemberHasPIN(mID),
-			OnClearPIN: func(id string) {
-				app.ClearMemberPIN(id)
-				bump()
-			},
+			PIN:          memberPINState(mID),
 		})
 	}
 	keyOf := func(m domain.Member) any { return m.ID }
@@ -339,10 +334,8 @@ type memberRowProps struct {
 	OnDelete     func(string)
 	OnSetDefault func(string)
 	OnView       func(string)
-	// C274: per-member PIN management (device-level access control). Set/change
-	// opens the shell-root flip modal; remove clears immediately.
-	MemberHasPIN bool
-	OnClearPIN   func(id string) // nil → PIN management unavailable
+	// PIN says whether a PIN is set on this device and may be changed.
+	PIN pinState
 }
 
 // MemberRow is one person's ledger row: the oversized avatar + name + role
@@ -368,11 +361,6 @@ func MemberRow(props memberRowProps) ui.Node {
 	onShowPINForm := ui.UseEvent(Prevent(func() {
 		uistate.SetMemberEdit(uistate.MemberEdit{ID: m.ID, Mode: uistate.MemberEditModePIN})
 	}))
-	onRemovePIN := ui.UseEvent(Prevent(func() {
-		if props.OnClearPIN != nil {
-			props.OnClearPIN(m.ID)
-		}
-	}))
 
 	// C276: show the member's real role (Owner/Admin/Viewer) as a chip,
 	// with the "default" quick-add-seed chip kept separately and visually distinct.
@@ -388,12 +376,11 @@ func MemberRow(props memberRowProps) ui.Node {
 	if !m.IsDefault {
 		items = append(items, menuItem("member-make-default-"+m.ID, uistate.T("members.makeDefault"), mkDefault, Title(uistate.T("members.makeDefaultTitle"))))
 	}
-	if props.MemberHasPIN {
-		items = append(items,
-			menuItem("member-change-pin-"+m.ID, uistate.T("profileSwitch.changePIN"), onShowPINForm),
-			menuItem("member-remove-pin-"+m.ID, uistate.T("profileSwitch.removePIN"), onRemovePIN),
-		)
-	} else {
+	switch {
+	case !props.PIN.CanSet:
+	case props.PIN.Has:
+		items = append(items, menuItem("member-change-pin-"+m.ID, uistate.T("profileSwitch.changePIN"), onShowPINForm))
+	default:
 		items = append(items, menuItem("member-set-pin-"+m.ID, uistate.T("profileSwitch.setPIN"), onShowPINForm))
 	}
 	items = append(items, menuItem("member-delete-"+m.ID, uistate.T("members.deleteTitle"), del,
@@ -405,7 +392,7 @@ func MemberRow(props memberRowProps) ui.Node {
 	if m.IsDefault {
 		chips = append(chips, Span(css.Class("badge badge-muted"), Attr("data-testid", "member-default-chip-"+m.ID), uistate.T("members.defaultBadge")))
 	}
-	if props.MemberHasPIN {
+	if props.PIN.Has {
 		chips = append(chips, Span(css.Class("badge badge-muted"), uistate.T("members.pinBadge")))
 	}
 

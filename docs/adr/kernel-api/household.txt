@@ -46,8 +46,12 @@ const ProblemTooMuch
 const ProblemUnclear
 const Several
 const Unclear
+func (m *Memory) Choose(personID string) error
+func (m *Memory) Chosen() (string, error)
+func (m *Memory) KeepPINs(pins map[string]PIN) error
+func (m *Memory) PINs() (map[string]PIN, error)
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel, device Device, changed func(ctx context.Context, command string)) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the people with their figures, and who owes whom.
@@ -181,6 +185,15 @@ Person*PersonDetails
 Cost*CostDetails
 Payment*Entry
 }
+type Device interface {
+// Chosen returns the id of the person who was chosen last, and "" when nobody was.
+Chosen() (string, error)
+Choose(personID string) error
+// PINs returns the PINs by person. It has to fail when they cannot be read: a PIN that is there and
+// not seen would let everybody in.
+PINs() (map[string]PIN, error)
+KeepPINs(pins map[string]PIN) error
+}
 type Division string
 type Entry struct {
 IDstring
@@ -230,6 +243,11 @@ KindLineKind
 Amountmoney.Money
 }
 type LineKind string
+type Memory struct {
+musync.Mutex
+chosenstring
+pinsmap[string]PIN
+}
 type Month struct {
 Firsttime.Time
 Entries[]Entry
@@ -245,6 +263,10 @@ LargestDebt
 Namestring
 // LastSplit is the day of the newest cost, for Even.
 LastSplittime.Time
+}
+type PIN struct {
+Hashstring`json:"hash"`
+Saltstring`json:"salt"`
 }
 type Page struct {
 // Today is the household's day.
@@ -365,6 +387,9 @@ type Using struct {
 // there is only one person, it is that person.
 PersonIDstring
 People[]User
+// Locked means that nothing can be changed until somebody is chosen, because nobody is and an owner
+// has a PIN on this device.
+Lockedbool
 }
 type View struct {
 // History is how many costs and payments. 0 is 20.

@@ -30,7 +30,7 @@ func Kernel() (*apphost.Host, error) {
 		return kernelHost, nil
 	}
 	host, err := apphost.New(app, apphost.Options{
-		MemberID:   ActiveIdentityID,
+		Device:     memberDevice{},
 		FileReader: fileReader{app},
 		Observers:  []kernel.Observer{redraw{}},
 	})

@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MIT
+
+package household
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// worths are the household's net worth and what belongs to whom. A person without an entry has none.
+type worths struct {
+	shared, all kernel.Total
+	people      map[string]kernel.Total
+	zero        money.Money
+}
+
+func (w worths) of(personID string) kernel.Total {
+	if total, ok := w.people[personID]; ok {
+		return total
+	}
+	return kernel.Total{Amount: w.zero}
+}
+
+// worths converts every account once and then divides it, so that the parts add up to what the
+// account adds to the household's net worth.
+func (f *facts) worths() (worths, error) {
+	accounts, err := kernel.List(f.r, kernel.Accounts)
+	if err != nil {
+		return worths{}, err
+	}
+	transactions, err := kernel.List(f.r, kernel.Transactions)
+	if err != nil {
+		return worths{}, err
+	}
+	settings, err := kernel.Settings(f.r)
+	if err != nil {
+		return worths{}, err
+	}
+	rates := kernelread.Rates(settings)
+	accounts = slices.DeleteFunc(slices.Clone(accounts), func(a domain.Account) bool { return !accountkind.Counts(a) })
+	balances, err := ledger.BalancesThrough(accounts, transactions, f.today)
+	if err != nil {
+		return worths{}, fmt.Errorf("household: balances: %w", err)
+	}
+	sums := map[string]*sum{}
+	of := func(id string) *sum {
+		if sums[id] == nil {
+			sums[id] = &sum{amount: money.Zero(rates.Base), missing: map[string]bool{}}
+		}
+		return sums[id]
+	}
+	all := &sum{amount: money.Zero(rates.Base), missing: map[string]bool{}}
+	for _, account := range accounts {
+		parts := f.owned(account)
+		if !rates.Has(account.Currency) {
+			all.missing[account.Currency] = true
+			for _, part := range parts {
+				of(part.Person).missing[account.Currency] = true
+			}
+			continue
+		}
+		stated, err := balances[account.ID].Mul(account.InflowSign())
+		if err != nil {
+			return worths{}, err
+		}
+		worth, err := rates.Convert(stated, rates.Base)
+		if err != nil {
+			return worths{}, err
+		}
+		if err := all.add(worth.Amount); err != nil {
+			return worths{}, err
+		}
+		weights := make([]int64, len(parts))
+		for i, part := range parts {
+			weights[i] = part.Amount
+		}
+		amounts, err := money.Allocate(worth.Amount, weights)
+		if err != nil {
+			return worths{}, err
+		}
+		for i, part := range parts {
+			if err := of(part.Person).add(amounts[i]); err != nil {
+				return worths{}, err
+			}
+		}
+	}
+	out := worths{shared: of("").total(), all: all.total(), people: map[string]kernel.Total{}, zero: money.Zero(rates.Base)}
+	for id, s := range sums {
+		if id != "" {
+			out.people[id] = s.total()
+		}
+	}
+	return out, nil
+}
+
+// sum is an amount in the household's currency, and the currencies that could not be added to it.
+type sum struct {
+	amount  money.Money
+	missing map[string]bool
+}
+
+func (s *sum) add(minor int64) (err error) {
+	s.amount, err = s.amount.Add(money.New(minor, s.amount.Currency))
+	return err
+}
+
+func (s *sum) total() kernel.Total {
+	return kernel.Total{Amount: s.amount, Missing: slices.Sorted(maps.Keys(s.missing))}
+}
+
+// owned returns whose an account is, as weights that are above zero, in a fixed order. What belongs
+// to nobody in the household has the id "" and is shared: the rest of percentages that do not reach
+// 100, and the part of somebody who is gone.
+func (f *facts) owned(account domain.Account) []share {
+	if len(account.OwnershipShares) == 0 {
+		if f.has(account.OwnerID) {
+			return []share{{Person: account.OwnerID, Amount: 100}}
+		}
+		return []share{{Amount: 100}}
+	}
+	var out []share
+	var given int64
+	rest := share{}
+	for _, id := range slices.Sorted(maps.Keys(account.OwnershipShares)) {
+		percent := int64(account.OwnershipShares[id])
+		if percent <= 0 {
+			continue
+		}
+		given += percent
+		if f.has(id) {
+			out = append(out, share{Person: id, Amount: percent})
+		} else {
+			rest.Amount += percent
+		}
+	}
+	if rest.Amount += max(100-given, 0); rest.Amount > 0 {
+		out = append(out, rest)
+	}
+	return out
+}
+
+// share is how much of something belongs to a person.
+type share struct {
+	Person string
+	Amount int64
+}
+
+// flows are what came in and went out in one period, by person. What counts for nobody in the
+// household is under "".
+type flows struct{ of map[string]flow }
+
+type flow struct {
+	Flow
+	count int
+}
+
+// flows returns one result for each period. The figures are those of the reports.
+func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
+	book, err := kernelread.Lookback(f.r, f.today, lookback.Asked{})
+	if err != nil {
+		return nil, err
+	}
+	people := lookback.ByPerson(nil)
+	by := func(t domain.Transaction, line counted.Line) []lookback.Part {
+		parts := slices.Clone(people(t, line))
+		for i := range parts {
+			if !f.has(parts[i].Key) {
+				parts[i].Key = ""
+			}
+		}
+		return parts
+	}
+	var out []flows
+	for _, period := range periods {
+		one := flows{of: map[string]flow{}}
+		for _, side := range []lookback.Side{lookback.Out, lookback.In} {
+			if err := one.read(book, period, side, by, f.zero); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, one)
+	}
+	return out, nil
+}
+
+func (fs *flows) read(book *lookback.Book, period lookback.Period, side lookback.Side, by lookback.By, zero money.Money) error {
+	rows, err := book.Rows(period, side, by)
+	if err != nil {
+		return err
+	}
+	amounts := map[string]money.Money{}
+	for _, row := range rows {
+		if row.NoRate == "" {
+			amounts[row.Key] = row.Amount
+		}
+	}
+	missing, counts := map[string]map[string]bool{}, map[string]int{}
+	for _, entry := range book.Entries(period, side) {
+		in := map[string]bool{}
+		for _, line := range entry.Lines {
+			for _, part := range by(entry.Transaction, line) {
+				in[part.Key] = in[part.Key] || !line.Own.IsZero()
+			}
+		}
+		for key, any := range in {
+			if !any {
+				continue
+			}
+			counts[key]++
+			if missing[key] == nil {
+				missing[key] = map[string]bool{}
+			}
+			if entry.NoRate {
+				missing[key][entry.Own.Currency] = true
+			}
+		}
+	}
+	for key, count := range counts {
+		amount, ok := amounts[key]
+		if !ok {
+			amount = zero
+		}
+		total := &kernel.Total{Amount: amount, Missing: slices.Sorted(maps.Keys(missing[key]))}
+		one := fs.of[key]
+		one.count += count
+		if side == lookback.Out {
+			one.Spent = total
+		} else {
+			one.Income = total
+		}
+		fs.of[key] = one
+	}
+	return nil
+}

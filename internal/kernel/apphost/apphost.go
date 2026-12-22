@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
@@ -46,6 +47,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -101,10 +103,11 @@ type Host struct {
 
 // Options are the parts of the host that depend on the platform.
 type Options struct {
-	// MemberID returns the id of the member using the app, or "" when none is chosen.
-	MemberID func() string
 	// FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
 	FileReader documents.Reader
+	// Device is where PINs and the person using the app are kept. Without one they are forgotten when
+	// the app ends.
+	Device household.Device
 	// Observers are told about each commit after the App itself.
 	Observers []kernel.Observer
 }
@@ -114,14 +117,19 @@ func New(app *appstate.App, options Options) (*Host, error) {
 	if app == nil || app.Store() == nil {
 		return nil, errors.New("apphost: there is no dataset to run on")
 	}
+	device := options.Device
+	if device == nil {
+		device = new(household.Memory)
+	}
+	observers := append([]kernel.Observer{follower{app}}, options.Observers...)
 	k, err := kernel.New(kernel.Config{
 		Storage:    storage{app.Store()},
 		Clock:      clock{app},
-		Identity:   identity{app: app, memberID: options.MemberID},
+		Identity:   identity{app: app, device: device},
 		Log:        app.Log(),
 		Reactions:  reactions(),
 		Invariants: invariants(),
-		Observers:  append([]kernel.Observer{follower{app}}, options.Observers...),
+		Observers:  observers,
 	})
 	if err != nil {
 		return nil, err
@@ -148,7 +156,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		OldGoals:      goals.NewOld(k),
 		Health:        health.New(k),
 		Help:          help.New(k),
-		Household:     household.New(k),
+		Household:     household.New(k, device, tell(options.Observers)),
 		Investments:   investments.New(k),
 		Loans:         loans.New(k),
 		NetWorth:      networth.New(k),
@@ -175,16 +183,53 @@ type clock struct{ app *appstate.App }
 func (c clock) Now() time.Time { return c.app.ClockNow() }
 
 type identity struct {
-	app      *appstate.App
-	memberID func() string
+	app    *appstate.App
+	device household.Device
 }
 
+// Actor is who was chosen on this device. A role set on the App counts as well when it allows less.
 func (i identity) Actor() kernel.Actor {
-	actor := kernel.Actor{Role: i.app.ActiveRole()}
-	if i.memberID != nil {
-		actor.MemberID = i.memberID()
+	actor := Acting(i.app, i.device)
+	if role := i.app.ActiveRole(); !memberrole.CanEditEntities(role) || memberrole.CanManageMembers(actor.Role) && !memberrole.CanManageMembers(role) {
+		actor.Role = role
 	}
 	return actor
+}
+
+// Acting returns who is using app on a device and what they may do. When that cannot be read, nothing
+// can be changed.
+func Acting(app *appstate.App, device household.Device) kernel.Actor {
+	nobody := kernel.Actor{Role: domain.RoleViewer}
+	if app == nil || app.Store() == nil {
+		return nobody
+	}
+	members, err := app.Store().ListMembers()
+	if err != nil {
+		app.Log().Error("who is using the app cannot be read", "err", err)
+		return nobody
+	}
+	pins, err := device.PINs()
+	if err != nil {
+		app.Log().Error("PINs cannot be read", "err", err)
+		return nobody
+	}
+	chosen, err := device.Chosen()
+	if err != nil {
+		app.Log().Error("who is using the app cannot be read", "err", err)
+		return nobody
+	}
+	id, role := memberrole.Acting(members, chosen, func(id string) bool { _, ok := pins[id]; return ok })
+	return kernel.Actor{MemberID: id, Role: role}
+}
+
+// tell returns a function that tells observers of a change that is not a record, such as who is using
+// the app.
+func tell(observers []kernel.Observer) func(context.Context, string) {
+	return func(ctx context.Context, command string) {
+		for _, observer := range observers {
+			observer.Committed(ctx, kernel.Receipt{Command: command})
+		}
+	}
 }
 
 // follower keeps the App's remaining caches and follow-up work in step with kernel commits.

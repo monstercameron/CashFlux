@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: MIT
+
+package household
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rules"
+)
+
+// theirs is everything that names one person, apart from costs and payments, which stay.
+type theirs struct {
+	personID     string
+	accounts     []domain.Account
+	budgets      []domain.Budget
+	goals        []domain.Goal
+	transactions []domain.Transaction
+	tasks        []domain.Task
+	rules        []rules.Rule
+	documents    []domain.Document
+	// members are other people whose new entries go to this one.
+	members []domain.Member
+}
+
+func (f *facts) theirs(personID string) (theirs, error) {
+	out := theirs{personID: personID}
+	for _, load := range []func() error{
+		those(f.r, kernel.Accounts, &out.accounts, func(a domain.Account) bool {
+			_, part := a.OwnershipShares[personID]
+			return a.OwnerID == personID || part
+		}),
+		those(f.r, kernel.Budgets, &out.budgets, func(b domain.Budget) bool { return b.OwnerID == personID }),
+		those(f.r, kernel.Goals, &out.goals, func(g domain.Goal) bool {
+			_, pledged := g.Pledges[personID]
+			return g.OwnerID == personID || pledged ||
+				slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.MemberID == personID })
+		}),
+		those(f.r, kernel.Transactions, &out.transactions, func(t domain.Transaction) bool {
+			return t.HasOwner(personID) || slices.ContainsFunc(t.Splits, func(s domain.CategorySplit) bool { return s.MemberID == personID })
+		}),
+		those(f.r, kernel.Tasks, &out.tasks, func(t domain.Task) bool { return t.MemberID == personID }),
+		those(f.r, kernel.Rules, &out.rules, func(r rules.Rule) bool { return r.SetMemberID == personID }),
+		those(f.r, kernel.Documents, &out.documents, func(d domain.Document) bool { return d.MemberID == personID }),
+		those(f.r, kernel.Members, &out.members, func(m domain.Member) bool {
+			return m.ID != personID && m.Prefs.DefaultMemberID == personID
+		}),
+	} {
+		if err := load(); err != nil {
+			return theirs{}, err
+		}
+	}
+	return out, nil
+}
+
+func those[T any](r kernel.Reader, from kernel.Collection[T], into *[]T, match func(T) bool) func() error {
+	return func() error {
+		all, err := kernel.List(r, from)
+		*into = slices.DeleteFunc(slices.Clone(all), func(v T) bool { return !match(v) })
+		return err
+	}
+}
+
+// percent returns how much of an account is theirs.
+func (t theirs) percent(a domain.Account) int {
+	if len(a.OwnershipShares) > 0 {
+		return a.OwnershipShares[t.personID]
+	}
+	return 100
+}
+
+// openTasks counts the to-dos that are still to be done.
+func (t theirs) openTasks() int {
+	n := 0
+	for _, task := range t.tasks {
+		if task.Status != domain.StatusDone {
+			n++
+		}
+	}
+	return n
+}
+
+// inUse counts what is not archived.
+func (t theirs) inUse() (accounts, budgets, goals, tasks int) {
+	for _, a := range t.accounts {
+		if !a.Archived && t.percent(a) > 0 {
+			accounts++
+		}
+	}
+	for _, g := range t.goals {
+		if !g.Archived && g.OwnerID == t.personID {
+			goals++
+		}
+	}
+	return accounts, len(t.budgets), goals, t.openTasks()
+}
+
+func (f *facts) leaving(personID string) (Leaving, error) {
+	i, ok := f.place[personID]
+	if !ok {
+		return Leaving{}, kernel.ErrNotFound
+	}
+	out := Leaving{ID: personID, Name: f.people[i].Name, LastOwner: !f.anotherOwner(personID)}
+	t, err := f.theirs(personID)
+	if err != nil {
+		return Leaving{}, err
+	}
+	for _, a := range t.accounts {
+		if percent := t.percent(a); percent > 0 {
+			out.Accounts = append(out.Accounts, Holding{Name: a.Name, Percent: percent})
+		}
+	}
+	slices.SortStableFunc(out.Accounts, func(a, b Holding) int { return named(a.Name, b.Name) })
+	for _, b := range t.budgets {
+		out.Budgets = append(out.Budgets, b.Name)
+	}
+	for _, g := range t.goals {
+		if g.OwnerID == personID {
+			out.Goals = append(out.Goals, g.Name)
+		}
+	}
+	slices.SortStableFunc(out.Budgets, named)
+	slices.SortStableFunc(out.Goals, named)
+	out.Transactions, out.Tasks = len(t.transactions), t.openTasks()
+	out.Nothing = len(out.Accounts)+len(out.Budgets)+len(out.Goals)+out.Transactions+out.Tasks == 0
+	for _, m := range f.people {
+		if m.ID != personID {
+			out.Heirs = append(out.Heirs, Choice{ID: m.ID, Name: m.Name})
+		}
+	}
+	s, err := f.settle()
+	out.Debts, out.Unclear = debtsOf(s.debts, personID), len(f.unclear()) > 0
+	return out, err
+}
+
+func named(a, b string) int {
+	return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
+}
+
+// remove takes a person out of the household and hands what is theirs on.
+func (f *facts) remove(tx *kernel.Tx, personID, heirID string) error {
+	l, err := f.leaving(personID)
+	if err != nil {
+		return err
+	}
+	var problems kernel.Problems
+	if heirID == personID || heirID != "" && !f.has(heirID) {
+		problems.Add("heirId", ProblemPersonGone)
+	}
+	switch {
+	case l.LastOwner:
+		problems.Add("personId", ProblemLastOwner, l.Name)
+	case l.Unclear:
+		problems.Add("personId", ProblemUnclear)
+	case len(l.Debts) > 0:
+		problems.Add("personId", ProblemOpenDebts, l.Name)
+	}
+	if err := problems.Err(); err != nil {
+		return err
+	}
+	t, err := f.theirs(personID)
+	if err != nil {
+		return err
+	}
+	if err := t.pass(tx, heirID); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(f.deals, func(d deal) bool { return d.names(personID) || d.To.ID == personID }) {
+		if err := kernel.SetValue(tx, kernel.Values, leftKey+personID, l.Name); err != nil {
+			return err
+		}
+	}
+	if _, err := kernel.Delete(tx, kernel.Members, personID); err != nil {
+		return err
+	}
+	if personID != f.defaultID {
+		return f.keepRoles(tx, "")
+	}
+	for _, m := range f.people {
+		if m.ID == personID || f.roles[m.ID] != domain.RoleOwner {
+			continue
+		}
+		if m, err = kernel.Require(tx, kernel.Members, m.ID); err != nil {
+			return err
+		}
+		m.IsDefault = true
+		if err := kernel.Put(tx, kernel.Members, m); err != nil {
+			return err
+		}
+		break
+	}
+	return f.keepRoles(tx, "")
+}
+
+// pass gives everything to the heir, or to the household when heirID is empty.
+func (t theirs) pass(tx *kernel.Tx, heirID string) error {
+	owner, scope := heirID, domain.ScopeIndividual
+	if heirID == "" {
+		owner, scope = domain.GroupOwnerID, domain.ScopeShared
+	}
+	for _, a := range t.accounts {
+		if a.OwnerID == t.personID {
+			a.OwnerID, a.Scope = owner, scope
+		}
+		shares, err := moveKey(a.OwnershipShares, t.personID, owner, func(a, b int) (int, error) { return a + b, nil })
+		if err != nil {
+			return err
+		}
+		if a.OwnershipShares = shares; len(shares) == 1 && shares[owner] == 100 {
+			// All of it belongs to one now.
+			a.OwnerID, a.Scope, a.OwnershipShares = owner, scope, nil
+		}
+		if err := kernel.Put(tx, kernel.Accounts, a); err != nil {
+			return err
+		}
+	}
+	for _, b := range t.budgets {
+		b.OwnerID, b.Scope = owner, scope
+		if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
+			return err
+		}
+	}
+	for _, g := range t.goals {
+		if g.OwnerID == t.personID {
+			g.OwnerID, g.Scope = owner, scope
+		}
+		// What somebody promised to put in each month goes to the heir. The household promises nothing.
+		pledges, err := moveKey(g.Pledges, t.personID, heirID, money.Money.Add)
+		if err != nil {
+			return err
+		}
+		g.Pledges, g.Contributions = pledges, slices.Clone(g.Contributions)
+		for i := range g.Contributions {
+			if g.Contributions[i].MemberID == t.personID {
+				g.Contributions[i].MemberID = heirID
+			}
+		}
+		if err := kernel.Put(tx, kernel.Goals, g); err != nil {
+			return err
+		}
+	}
+	return t.passEntries(tx, heirID)
+}
+
+func (t theirs) passEntries(tx *kernel.Tx, heirID string) error {
+	for _, transaction := range t.transactions {
+		if err := kernel.Put(tx, kernel.Transactions, t.handOver(transaction, heirID)); err != nil {
+			return err
+		}
+	}
+	for _, task := range t.tasks {
+		task.MemberID = heirID
+		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
+			return err
+		}
+	}
+	for _, rule := range t.rules {
+		rule.SetMemberID = heirID
+		if err := kernel.Put(tx, kernel.Rules, rule); err != nil {
+			return err
+		}
+	}
+	for _, document := range t.documents {
+		document.MemberID = heirID
+		if err := kernel.Put(tx, kernel.Documents, document); err != nil {
+			return err
+		}
+	}
+	for _, m := range t.members {
+		m.Prefs.DefaultMemberID = heirID
+		if err := kernel.Put(tx, kernel.Members, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// handOver gives a person's share of a transaction to the heir or the household. Without an heir the
+// share stays apart as long as others are named on the transaction, or it would count for them.
+func (t theirs) handOver(transaction domain.Transaction, heirID string) domain.Transaction {
+	owners := transaction.Owners()
+	named := false
+	for i, id := range owners {
+		if id == t.personID {
+			owners[i], named = heirID, true
+		}
+	}
+	others := slices.ContainsFunc(owners, func(id string) bool { return id != "" && id != heirID })
+	if named && heirID == "" && others {
+		owners[slices.Index(owners, "")] = domain.GroupOwnerID
+	}
+	if named {
+		transaction.SetOwners(owners)
+	}
+	transaction.Splits = slices.Clone(transaction.Splits)
+	for i := range transaction.Splits {
+		if transaction.Splits[i].MemberID != t.personID {
+			continue
+		}
+		transaction.Splits[i].MemberID = heirID
+		if heirID == "" && !transaction.IsUnassigned() {
+			transaction.Splits[i].MemberID = domain.GroupOwnerID
+		}
+	}
+	return transaction
+}

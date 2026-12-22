@@ -15,12 +15,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/memberrole"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -50,12 +51,11 @@ func openProfileSwitch() {
 // OnSelect is a plain func (not an On* hook) so the caller can build it in a
 // loop without violating the GWC On*-hooks-in-loops rule.
 type profileCardItemProps struct {
-	MemberID    string // "" means Everyone (household view)
-	MemberName  string
-	MemberColor string
-	IsActive    bool
-	HasPIN      bool
-	OnSelect    func()
+	MemberID   string // "" means Everyone (household view)
+	MemberName string
+	IsActive   bool
+	HasPIN     bool
+	OnSelect   func()
 }
 
 // profileCardItem is a stable per-card sub-component. Each instance owns its
@@ -89,8 +89,7 @@ func profileCardItem(props profileCardItemProps) uic.Node {
 //
 // Two-step flow:
 //  1. Member-picker: lists Everyone + each household member (with 🔒 badge if
-//     PIN-protected). Tapping a card with no PIN (or as an Owner) switches
-//     immediately. Tapping a PIN-protected card advances to step 2.
+//     a PIN is needed). A card without one switches immediately, the others go to step 2.
 //  2. PIN challenge: prompts for the target member's PIN. Correct → switch;
 //     incorrect → error message, clear input, stay on challenge step.
 //
@@ -135,33 +134,28 @@ func ProfileSwitchHost() uic.Node {
 	// hook 10: Switch — switch to the picked member, or ask for its PIN first
 	onSwitch := uic.UseEvent(func() {
 		target := profileSwitchTarget(pick.Get(), scopeAtom.Get())
-		if target == "" || profileCallerIsOwner() || !MemberHasPIN(target) {
-			switchToMember(target)
-			open.Set(false)
-			pendingID.Set("")
-			pinInput.Set("")
-			pinErr.Set("")
-			pick.Set("")
-			return
-		}
-		pendingID.Set(target)
 		pinInput.Set("")
 		pinErr.Set("")
+		if user, ok := profileUser(target); ok && user.AsksPIN {
+			pendingID.Set(target)
+			return
+		}
+		if err := switchToMember(target, ""); err != nil {
+			pinErr.Set(uistate.KernelProblem(err))
+			return
+		}
+		closeAll()
 	})
 
 	// hook 8: PIN submit — verify then switch or show error
 	onPinSubmit := uic.UseEvent(func() {
 		target := pendingID.Get()
-		if VerifyMemberPIN(target, pinInput.Get()) {
-			switchToMember(target)
-			open.Set(false)
-			pendingID.Set("")
+		if err := switchToMember(target, pinInput.Get()); err != nil {
+			pinErr.Set(uistate.KernelProblem(err))
 			pinInput.Set("")
-			pinErr.Set("")
-		} else {
-			pinErr.Set(uistate.T("profileSwitch.pinWrong"))
-			pinInput.Set("")
+			return
 		}
+		closeAll()
 	})
 
 	// ── stable anchor when closed ─────────────────────────────────────────
@@ -170,28 +164,15 @@ func ProfileSwitchHost() uic.Node {
 	}
 
 	// ── caller-is-owner check (owner override) ────────────────────────────
-	app := appstate.Default
-	callerIsOwner := false
-	if app != nil {
-		callerID := uistate.ActiveIdentityID()
-		for _, m := range app.Members() {
-			if m.ID == callerID && memberrole.Resolve(m) == domain.RoleOwner {
-				callerIsOwner = true
-				break
-			}
-		}
-	}
+	using := profileUsing()
+	actor := uistate.Actor()
+	callerIsOwner := actor.MemberID != "" && actor.Role == domain.RoleOwner
 
 	// ── PIN challenge step ────────────────────────────────────────────────
 	if pid := pendingID.Get(); pid != "" {
 		targetName := pid
-		if app != nil {
-			for _, m := range app.Members() {
-				if m.ID == pid {
-					targetName = m.Name
-					break
-				}
-			}
+		if user, ok := profileUser(pid); ok {
+			targetName = user.Name
 		}
 		prompt := fmt.Sprintf(uistate.T("profileSwitch.pinPrompt"), targetName)
 		return Div(css.Class("cf-ps-root"),
@@ -244,18 +225,14 @@ func ProfileSwitchHost() uic.Node {
 		HasPIN:     false,
 		OnSelect:   selectCard("everyone"),
 	}))
-	if app != nil {
-		for _, m := range app.Members() {
-			m := m // capture loop var
-			cards = append(cards, uic.CreateElement(profileCardItem, profileCardItemProps{
-				MemberID:    m.ID,
-				MemberName:  m.Name,
-				MemberColor: m.Color,
-				IsActive:    selected == m.ID,
-				HasPIN:      MemberHasPIN(m.ID),
-				OnSelect:    selectCard(m.ID),
-			}))
-		}
+	for _, user := range using.People {
+		cards = append(cards, uic.CreateElement(profileCardItem, profileCardItemProps{
+			MemberID:   user.ID,
+			MemberName: user.Name,
+			IsActive:   selected == user.ID,
+			HasPIN:     user.AsksPIN,
+			OnSelect:   selectCard(user.ID),
+		}))
 	}
 	// Owner override disclosure — shown only to the current owner.
 	if callerIsOwner {
@@ -271,7 +248,10 @@ func ProfileSwitchHost() uic.Node {
 			FlushBody: true,
 			OnClose:   closeAll,
 			Back: Fragment(
-				Div(css.Class("modal-scroll"), Div(append([]any{css.Class("cf-ps-cards")}, cards...)...)),
+				Div(css.Class("modal-scroll"),
+					If(using.Locked, P(css.Class("cf-dialog-msg"), uistate.T("profileSwitch.locked"))),
+					Div(append([]any{css.Class("cf-ps-cards")}, cards...)...),
+					If(pinErr.Get() != "", P(css.Class("notice-danger"), pinErr.Get()))),
 				Div(css.Class("modal-foot"),
 					Button(css.Class("btn"), Type("button"), OnClick(doClose),
 						uistate.T("profileSwitch.cancel")),
@@ -303,32 +283,51 @@ func profileSwitchTarget(picked string, cur scope.ReportScope) string {
 	return ""
 }
 
-// profileCallerIsOwner reports whether the signed-in identity is an Owner, who may switch
-// without a member's PIN.
-func profileCallerIsOwner() bool {
-	app := appstate.Default
-	if app == nil {
-		return false
+// profileUsing returns who can use the app here, or nobody when it cannot be read.
+func profileUsing() household.Using {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return household.Using{}
 	}
-	callerID := uistate.ActiveIdentityID()
-	for _, m := range app.Members() {
-		if m.ID == callerID && memberrole.Resolve(m) == domain.RoleOwner {
-			return true
-		}
+	using, err := host.Household.Using(context.Background())
+	if err != nil {
+		slog.Error("who can use the app cannot be read", "err", err)
 	}
-	return false
+	return using
 }
 
-// switchToMember changes the active scope to the given member (or the Everyone
-// household view when memberID is ""). Sets only the Owners dimension so other
-// scope dimensions (Institutions, Types, AccountIDs) are reset to "all" —
-// profile-switching is an identity operation, not an incremental scope filter.
-func switchToMember(memberID string) {
+func profileUser(memberID string) (household.User, bool) {
+	for _, user := range profileUsing().People {
+		if user.ID == memberID {
+			return user, true
+		}
+	}
+	return household.User{}, false
+}
+
+// askWhoIsUsing opens the switcher when nothing can be changed until somebody is chosen.
+func askWhoIsUsing() {
+	if profileUsing().Locked {
+		openProfileSwitch()
+	}
+}
+
+// switchToMember makes a person the one who uses the app and shows what is theirs. An empty id shows
+// the whole household and leaves who is using the app alone. The other parts of the view are reset.
+func switchToMember(memberID, pin string) error {
 	var owners []string
 	if memberID != "" {
+		host, err := uistate.Kernel()
+		if err != nil {
+			return err
+		}
+		if err := host.Household.Use(context.Background(), memberID, pin); err != nil {
+			return err
+		}
 		owners = []string{memberID}
 	}
 	uistate.SetActiveScope(scope.ReportScope{Owners: owners})
+	return nil
 }
 
 // ProfileSwitchButton opens the "Who's using CashFlux?" modal. It sits in the top bar's actions,
