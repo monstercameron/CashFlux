@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
 
@@ -127,6 +128,7 @@ func TestEveryPartIsOnAList(t *testing.T) {
 		}
 		checkLists(t, table, p, of)
 	}
+	checkLists(t, Placements.table, madeTiles, reflect.TypeFor[domain.Placement]())
 	checkLists(t, prefs.StorageKey, recordedValues[prefs.StorageKey], reflect.TypeFor[prefs.Prefs]())
 }
 
@@ -177,6 +179,9 @@ func TestNamedValuesHaveOneRule(t *testing.T) {
 	}
 	if recordedOf(SettingValues.table, "cashflux:brand-new").known || recordedOf("nonsense", "1").known {
 		t.Error("something nobody decided about counts as decided")
+	}
+	if recordedOf(Placements.table, "studio/tile").skip || !recordedOf(Placements.table, "dashboard/tile").skip {
+		t.Error("what a tile shows belongs in the history, and where it is does not")
 	}
 	if !recordedOf(historyTable, "e").skip {
 		t.Error("the history records itself")

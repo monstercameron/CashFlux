@@ -48,10 +48,14 @@ var (
 	number  = kind{unit: Number}
 	percent = kind{unit: Number, percent: true}
 	yesOrNo = kind{unit: YesNo}
+	month   = kind{unit: Month}
 	// typed is a number a person typed in a field of their own. Nobody says what it counts, so it
 	// takes the unit of what it stands beside, as a number in a formula does.
 	typed = kind{unit: Typed}
 )
+
+// ThisMonth is the name of the calendar month that figures are about, for sentences like "in {{month}}".
+const ThisMonth = "month"
 
 // fixed are the figures that every household has. A test checks that the list is complete.
 var fixed = map[Subject]map[string]kind{
@@ -108,7 +112,7 @@ var fixed = map[Subject]map[string]kind{
 		"health_debt_weight": number, "health_budget": number, "health_budget_weight": number,
 		"health_utilization": number, "health_utilization_weight": number, "health_trend": number,
 		"health_trend_weight": number, "health_penalty": number, "health_emergency_months": number,
-		"health_obligation_pct": percent,
+		"health_obligation_pct": percent, ThisMonth: month,
 	},
 }
 
@@ -124,6 +128,15 @@ var (
 	groupFields     = map[string]kind{"total": amount}
 	eventFields     = map[string]kind{"total": amount, "spend": amount, "count": number}
 )
+
+// Described returns every built-in figure of a household by name.
+func Described(d engineenv.Data) map[string]About {
+	out := map[string]About{}
+	for _, about := range describe(d) {
+		out[about.Name] = about
+	}
+	return out
+}
 
 // describe lists every built-in figure of a household, whether it has a value today or not.
 func describe(d engineenv.Data) []About {

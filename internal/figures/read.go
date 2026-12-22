@@ -108,8 +108,11 @@ func (h *Household) Vars(engine map[string]float64) map[string]float64 {
 		case err != nil, len(v.Missing) > 0:
 			delete(engine, name)
 		default:
-			engine[name], _ = v.rat().Float64()
+			engine[name] = v.Float()
 		}
+	}
+	if v, err := h.Value(ThisMonth); err == nil && v.Unit == Month {
+		engine[ThisMonth] = v.Float()
 	}
 	return engine
 }
@@ -221,6 +224,11 @@ func flows(values map[string]Value, r Records, d engineenv.Data, w Window) error
 	} {
 		values[name] = Money(sum.Amount.Amount, decimals, sum.NoRate...)
 	}
+	last := w.To
+	if last.After(w.Today) {
+		last = w.Today
+	}
+	values[ThisMonth] = InMonth(last)
 	values["income_count"], values["expense_count"] = Count(flow.In.Count), Count(flow.Out.Count)
 	return nil
 }

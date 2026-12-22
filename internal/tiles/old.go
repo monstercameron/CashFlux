@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: MIT
+
+package tiles
+
+import (
+	"cmp"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/cardgraph"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/widgetcfg"
+	"github.com/monstercameron/CashFlux/internal/widgetdata"
+	"github.com/monstercameron/CashFlux/internal/widgetspec"
+)
+
+// Names finds the records that earlier versions named by what they are called.
+type Names struct {
+	Categories []domain.Category
+	Artifacts  []domain.Artifact
+}
+
+// category returns the id of a category given by its id or its name. Without one it is what was
+// given, so that the tile says its category is gone instead of counting everything.
+func (n Names) category(idOrName string) string {
+	for _, c := range n.Categories {
+		if c.ID == idOrName {
+			return c.ID
+		}
+	}
+	for _, c := range n.Categories {
+		if strings.EqualFold(c.Name, idOrName) {
+			return c.ID
+		}
+	}
+	return idOrName
+}
+
+// FromSpec turns a tile of the designer into a tile. It is false for one that shows nothing.
+func FromSpec(id, title string, spec domain.WidgetSpec, columns int, names Names) (Tile, bool) {
+	t := Tile{ID: id, Title: cmp.Or(title, spec.Title), Time: oldTime(spec.Settings)}
+	switch {
+	case spec.Kind == domain.KindBuilder:
+		var graph cardgraph.Graph
+		if json.Unmarshal(spec.Graph, &graph) != nil {
+			return Tile{}, false
+		}
+		t = FromCard(id, t.Title, graph)
+	case len(spec.Content.Blocks) > 0:
+		t.fromBlocks(spec)
+	case spec.Kind == domain.KindKPI && spec.Scalar != nil:
+		t.Kind = Figure
+		t.Lines = []Line{{Formula: spec.Scalar.Expr, Shown: shownAs(spec.Scalar.Format), Below: oldText(spec.Scalar.Sub)}}
+	case spec.Kind == domain.KindChart && spec.Pipeline != nil && spec.Pipeline.Source.Collection == "spending-breakdown":
+		t.Kind, t.Chart = Charted, Chart{Over: OverShares, Months: 6}
+	case spec.Pipeline != nil:
+		t.fromPipeline(*spec.Pipeline, names)
+	case spec.Kind == domain.KindText:
+		t.Kind, t.Text = Note, oldText(spec.Settings["text"])
+	case spec.Kind == domain.KindImage:
+		t.Kind, t.File = Picture, File{ID: spec.Settings["artifactId"]}
+	default:
+		return Tile{}, false
+	}
+	if t.Kind == Records {
+		t.List.AccountID = spec.Settings[widgetdata.AccountScopeKey]
+	}
+	if t.Title == "" && len(t.Lines) > 0 {
+		t.Title = t.Lines[0].Formula
+	}
+	t.Width = t.fit(columns)
+	return t, true
+}
+
+// oldTime is the time a tile was set to, whatever the page shows.
+func oldTime(settings widgetcfg.Config) Time {
+	switch settings[widgetdata.PeriodOverrideKey] {
+	case widgetdata.PeriodThisMonth:
+		return ThisMonth
+	case widgetdata.PeriodLastMonth:
+		return LastMonth
+	case widgetdata.PeriodThisYear:
+		return ThisYear
+	}
+	return OnPage
+}
+
+// fit returns the width that a number of columns stands for and that suits the tile.
+func (t Tile) fit(columns int) int {
+	widths := t.Widths()
+	for _, width := range slices.Backward(widths) {
+		if columns >= width {
+			return width
+		}
+	}
+	return widths[0]
+}
+
+func shownAs(format string) string {
+	if format == widgetspec.FormatPercent {
+		return AsPercent
+	}
+	return AsNumber
+}
+
+// oldText takes the formats out of the formulas in a text: "{{ accounts | number }}". A value now
+// knows itself how it is shown.
+func oldText(text string) string {
+	pieces := Pieces(text)
+	for i, piece := range pieces {
+		if formula, _, found := cutLast(piece.Text, "|"); piece.Formula && found {
+			pieces[i].Text = strings.TrimSpace(formula)
+		}
+	}
+	return JoinPieces(pieces)
+}
+
+func cutLast(s, sep string) (before, after string, found bool) {
+	if i := strings.LastIndex(s, sep); i >= 0 {
+		return s[:i], s[i+len(sep):], true
+	}
+	return s, "", false
+}
+
+// fromBlocks takes over a tile that was put together from texts and figures. With one to four
+// figures it is a tile of figures with the texts between them, otherwise a note.
+func (t *Tile) fromBlocks(spec domain.WidgetSpec) {
+	var above, paragraphs []string
+	for _, block := range spec.Content.Blocks {
+		switch block.Kind {
+		case domain.BlockText:
+			text := oldText(block.Text)
+			paragraphs = append(paragraphs, text)
+			if n := len(t.Lines); n > 0 && t.Lines[n-1].Below == "" {
+				t.Lines[n-1].Below = text
+			} else {
+				above = append(above, text)
+			}
+		case domain.BlockFigure:
+			formula, format, _ := cutLast(block.Bind, "|")
+			if formula = strings.TrimSpace(formula); formula == "" {
+				continue
+			}
+			t.Lines = append(t.Lines, Line{Formula: formula, Shown: shownAs(strings.TrimSpace(format))})
+			paragraphs = append(paragraphs, "{{"+formula+"}}")
+		}
+	}
+	if n := len(t.Lines); n >= 1 && n <= 4 && len(above) == 0 {
+		t.Kind = Figure
+		return
+	}
+	t.Kind, t.Lines, t.Text = Note, nil, strings.Join(paragraphs, "\n\n")
+}
+
+// fromPipeline takes over a list, a table or a chart.
+func (t *Tile) fromPipeline(p domain.Pipeline, names Names) {
+	if p.Source.Kind == domain.SourceSeries {
+		t.Kind, t.Chart = Charted, seriesChart(p.Source.Series, names)
+		return
+	}
+	of, known := map[string]string{
+		"transactions": Transactions, "transactions-full": Transactions, "accounts": Accounts, "budgets": Budgets,
+		"bills": Bills, "spending-breakdown": Categories, "goals": Goals, "tasks": Tasks,
+	}[p.Source.Collection]
+	if !known {
+		of = Transactions
+	}
+	t.Kind, t.List = Records, List{Of: of, Rows: 5}
+	for _, transform := range p.Transform {
+		switch transform.Kind {
+		case domain.TransformLimit:
+			t.List.Rows = rows(transform.N)
+		case domain.TransformSort:
+			t.List.Order = oldOrder(of, transform.Arg)
+		case domain.TransformFilter:
+			if step, ok := oldFilter(transform.Arg); ok {
+				t.Steps = append(t.Steps, step)
+			}
+		}
+	}
+	if len(t.Steps) == 0 {
+		return
+	}
+	// A list has no such condition, so it is worked out in steps.
+	steps := append([]Step{{ID: "s0", Kind: Take, Of: of}}, t.Steps...)
+	t.Steps = append(steps, Step{ID: "s", Kind: Show, As: Records})
+	t.Kind, t.List = Stepped, List{}
+}
+
+func rows(n int) int {
+	switch {
+	case n <= 0:
+		return 5
+	case n <= 3:
+		return 3
+	case n <= 7:
+		return 5
+	}
+	return 10
+}
+
+func oldOrder(of, column string) string {
+	switch strings.TrimPrefix(column, "-") {
+	case "amount", "balance":
+		return "largest"
+	case "name", "desc", "payee":
+		if of != Transactions {
+			return "name"
+		}
+	case "date":
+		if of == Transactions && !strings.HasPrefix(column, "-") {
+			return "oldest"
+		}
+	}
+	return ""
+}
+
+// oldFilter turns a condition like "category=Food" into a step. "atrisk" kept the budgets near or
+// over their limit, which begins at 80 percent.
+func oldFilter(arg string) (Step, bool) {
+	if arg == "atrisk" {
+		return Step{ID: "k", Kind: Keep, Column: "used", Test: "more", Value: "79"}, true
+	}
+	test, sep := "is", "="
+	if strings.Contains(arg, "!=") {
+		test, sep = "isNot", "!="
+	}
+	column, value, ok := strings.Cut(arg, sep)
+	column = OldColumn(strings.TrimSpace(column))
+	return Step{ID: "k", Kind: Keep, Column: column, Test: test, Value: oldValue(column, strings.TrimSpace(value))}, ok
+}
+
+// oldValue is today's word for what a column was compared with.
+func oldValue(column, value string) string {
+	if column == "kind" && strings.EqualFold(strings.TrimSpace(value), "expense") {
+		return "spending"
+	}
+	return value
+}
+
+// OldColumn returns today's name of a column that a card of an earlier version names.
+func OldColumn(name string) string {
+	switch name {
+	case "desc", "title", "payee":
+		return "name"
+	case "date", "due":
+		return "day"
+	case "spent", "balance", "value", "saved":
+		return "amount"
+	case "target":
+		return "limit"
+	case "percent":
+		return "used"
+	case "type":
+		return "kind"
+	}
+	return name
+}
+
+func seriesChart(s domain.SeriesSpec, names Names) Chart {
+	c := Chart{Months: months(s.Months)}
+	switch s.Metric {
+	case "cashflow":
+		c.Over = OverFlow
+	case "formula":
+		c.Over, c.Formula = OverFigure, s.Expr
+	case "flow":
+		c.Over = OverSpending
+		kind, arg, _ := strings.Cut(strings.TrimSpace(s.Filter), ":")
+		arg = strings.TrimSpace(arg)
+		switch strings.ToLower(kind) {
+		case "tag":
+			c.Tag = arg
+		case "cat":
+			c.CategoryID = names.category(arg)
+		case "cf":
+			key, value, _ := strings.Cut(arg, "=")
+			c.FieldKey, c.FieldValue = strings.TrimSpace(key), strings.TrimSpace(value)
+		}
+	default:
+		c.Over = OverWorth
+	}
+	return c
+}
+
+// months returns the choice for a number of months: the next larger one.
+func months(n int) int {
+	switch {
+	case n <= 6:
+		return 6
+	case n <= 12:
+		return 12
+	}
+	return 24
+}
+
+// FromWidget turns a widget of a custom page into a tile.
+func FromWidget(id string, w domain.PageWidget, columns int, names Names) (Tile, bool) {
+	if w.Spec != nil {
+		return FromSpec(id, w.Title, *w.Spec, columns, names)
+	}
+	t := Tile{ID: id, Title: w.Title, Time: oldTime(w.Config)}
+	switch w.Type {
+	case widgetspec.TypeComponent:
+		part, ok := fromPart(id, w)
+		if ok {
+			part.Width = part.fit(columns)
+		}
+		return part, ok
+	case widgetspec.TypeKPI:
+		t.Kind = Figure
+		t.Lines = []Line{{Formula: w.Binding.Expr, Shown: shownAs(w.Config["format"])}}
+	case widgetspec.TypeList:
+		t.Kind = Records
+		t.List = List{Of: w.Binding.Source, Rows: 5, AccountID: w.Config[widgetdata.AccountScopeKey]}
+		if tag, ok := strings.CutPrefix(strings.TrimSpace(w.Binding.Filter), "tag:"); ok {
+			t.List.Tag = strings.TrimSpace(tag)
+		}
+	case widgetspec.TypeChart:
+		t.Kind, t.Chart = Charted, Chart{Over: OverWorth, Months: 6}
+	case widgetspec.TypeText:
+		t.Kind, t.Text = Note, w.Config["text"]
+	case widgetspec.TypeImage, widgetspec.TypeTable:
+		t.Kind, t.File = Picture, File{ID: w.Binding.ArtifactID}
+		if w.Type == widgetspec.TypeTable {
+			t.Kind = Table
+		}
+		for _, artifact := range names.Artifacts {
+			if artifact.ID == t.File.ID && w.Type == widgetspec.TypeImage {
+				t.File.Describe = artifact.Name
+			}
+		}
+	default:
+		return Tile{}, false
+	}
+	t.Title = cmp.Or(t.Title, firstWords(t))
+	t.Width = t.fit(columns)
+	return t, true
+}
+
+// firstWords is a title for a widget without one.
+func firstWords(t Tile) string {
+	switch t.Kind {
+	case Figure:
+		return t.Lines[0].Formula
+	case Note:
+		line, _, _ := strings.Cut(strings.TrimLeft(t.Text, "# \n"), "\n")
+		if letters := []rune(line); len(letters) > 60 {
+			return string(letters[:60])
+		}
+		return line
+	}
+	return t.File.Describe
+}

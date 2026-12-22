@@ -18,7 +18,7 @@ const ProblemWidth
 const Ready
 const Small
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the page at an address, the part after /p/. Capital and small letters are the

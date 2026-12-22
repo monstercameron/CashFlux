@@ -1902,14 +1902,6 @@ func (a *App) DeleteMolecule(name string) (bool, error) {
 	return a.store.DeleteMolecule(name)
 }
 
-// DeleteCustomPage removes a user-authored page.
-func (a *App) DeleteCustomPage(id string) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	return a.del("customPage", id, a.store.DeleteCustomPage)
-}
-
 // PutArtifact saves a user artifact (needs an ID, a name, and a kind).
 func (a *App) PutArtifact(art domain.Artifact) error {
 	if err := a.roleGuard(); err != nil {

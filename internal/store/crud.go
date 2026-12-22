@@ -504,9 +504,6 @@ func (s *SQLiteStore) PutCustomPage(p domain.CustomPage) error {
 func (s *SQLiteStore) GetCustomPage(id string) (domain.CustomPage, bool, error) {
 	return getJSON[domain.CustomPage](s.db, "custompages", id)
 }
-func (s *SQLiteStore) DeleteCustomPage(id string) (bool, error) {
-	return deleteRow(s, "custompages", id)
-}
 func (s *SQLiteStore) ListCustomPages() ([]domain.CustomPage, error) {
 	return loadRows[domain.CustomPage](s.db, "custompages")
 }

@@ -425,3 +425,37 @@ func TestModel(t *testing.T) {
 		}
 	}
 }
+
+// TestValue_Together checks what tiles do with values outside a formula: the units have to fit there
+// too, and nothing is rounded.
+func TestValue_Together(t *testing.T) {
+	usd := Money(1001, 2, "CHF")
+	sum, err := usd.Plus(Money(-3002, 2, "EUR"))
+	if err != nil || sum.String() != "-2001/100" || sum.Unit != Amount || !slices.Equal(sum.Missing, []string{"CHF", "EUR"}) {
+		t.Errorf("the sum is %v %v, %v", sum, sum.Missing, err)
+	}
+	if size := sum.Size(); size.String() != "2001/100" || size.Unit != Amount || len(size.Missing) != 2 {
+		t.Errorf("its size is %+v", size)
+	}
+	if _, err := usd.Plus(Count(1)); ProblemOf(err) == nil || ProblemOf(err).Reason != Mixed {
+		t.Errorf("an amount and a count make %v", err)
+	}
+	if part, err := usd.Over(3); err != nil || part.String() != "1001/300" || part.Unit != Amount {
+		t.Errorf("a third is %v, %v", part, err)
+	}
+	if _, err := usd.Over(0); ProblemOf(err) == nil || ProblemOf(err).Reason != Zero {
+		t.Errorf("a part of none is %v", err)
+	}
+	if usd.Compare(sum) != 1 || sum.Compare(usd) != -1 || usd.Compare(usd) != 0 {
+		t.Error("the order is wrong")
+	}
+	typed := Value{Unit: Typed}
+	if typed.As(Amount).Unit != Amount || typed.As(Number).Unit != Number || typed.As(Words).Unit != Typed || Count(1).As(Amount).Unit != Number {
+		t.Error("only a typed number takes another unit, and only one that numbers can have")
+	}
+	for source, want := range map[string]bool{" income ": true, "(income)": true, "income + 1": false, "5": false, "income +": false} {
+		if IsName(source) != want {
+			t.Errorf("%q is a name: %v", source, !want)
+		}
+	}
+}

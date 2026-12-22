@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -82,45 +83,31 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 }
 
 // Conditions returns everything a condition may refer to at now, apart from a transaction's own
-// names, which txncontext.New adds.
+// names, which txncontext.New adds. They are the names Figures knows, with the same values.
 func Conditions(r kernel.Reader, now time.Time) (txncontext.Dataset, error) {
 	var none txncontext.Dataset
-	household, err := kernel.Settings(r)
+	records, err := Records(r, now)
 	if err != nil {
 		return none, err
 	}
-	p, err := Preferences(r)
+	data := records.Data
+	worked, err := figures.Of(records, figures.MonthOf(now))
 	if err != nil {
 		return none, err
 	}
-	data := engineenv.Data{Now: now, Rates: Rates(household)}.WithPreferences(p)
-	links, err := kernel.List(r, kernel.TxnLinks)
-	if err != nil {
-		return none, err
-	}
-	molecules, err := kernel.List(r, kernel.Molecules)
-	if err != nil {
-		return none, err
-	}
-	for _, load := range []func() error{
-		into(r, kernel.Accounts, &data.Accounts),
-		into(r, kernel.Transactions, &data.Transactions),
-		into(r, kernel.Members, &data.Members),
-		into(r, kernel.Budgets, &data.Budgets),
-		into(r, kernel.Goals, &data.Goals),
-		into(r, kernel.Tasks, &data.Tasks),
-		into(r, kernel.Recurring, &data.Recurring),
-		into(r, kernel.Categories, &data.Categories),
-		into(r, kernel.CustomFields, &data.CustomDefs),
-	} {
-		if err := load(); err != nil {
-			return none, err
+	theirs := Replacing(data.Molecules)
+	data.Molecules = engineenv.WithDefaultMolecules(data.Molecules)
+	vars := worked.Vars(engineenv.Vars(data))
+	for name, own := range theirs {
+		// A condition from before means the household's own definition.
+		if v, err := worked.Value(own); err == nil && len(v.Missing) == 0 {
+			vars[name] = v.Float()
+		} else {
+			delete(vars, name)
 		}
 	}
-	data.Molecules = engineenv.WithDefaultMolecules(molecules)
-	data.Ledger = budgeting.NewNettedLedger(data.Transactions, links)
 	return txncontext.Dataset{
-		Vars:         engineenv.Vars(data),
+		Vars:         vars,
 		Transactions: data.Transactions,
 		Accounts:     data.Accounts,
 		Categories:   data.Categories,

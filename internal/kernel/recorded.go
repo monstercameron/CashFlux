@@ -63,7 +63,7 @@ var recorded = map[string]parts{
 	"conversations":      allView, // the assistant keeps its own
 	"formulas":           {name: "name", kept: "id expr enabled"},
 	"custompages":        {name: "name", kept: "id slug icon order hidden layout widgets createdAt former opening"},
-	"placements":         allView,
+	"placements":         allView, // where tiles are on a board; for what a tile shows see madeTiles
 	"molecules":          {name: "name", kept: "formula doc title shown replaced"},
 	"artifacts":          {name: "name", kept: "id kind mime bytes blobRef columns rows size createdAt"},
 	"workflows":          {name: "name", kept: "id enabled trigger condition actions"},
@@ -116,6 +116,7 @@ var recordedValues = map[string]parts{
 	"cashflux:backupCadence":         allKept,
 	"recurring-occurrence:":          allKept,
 	"regularSpendOverrides.v1":       allKept,
+	"cashflux:wb-cards":              allKept,
 	"plan.framework":                 allKept,
 	"plan.q.":                        allKept,
 	"cashflux:import-trail:":         allKept, // which lines of a file became which transactions
@@ -147,6 +148,7 @@ var recordedValues = map[string]parts{
 	"cashflux:lastBackupAt":         allView,
 	"cashflux:todo-views":           allView,
 	"cashflux:saved-txn-views":      allView,
+	"cashflux:studio:before":        allView, // the app's own copy of what an earlier version stored
 }
 
 // allKept marks a named value that is recorded as a whole.
@@ -176,6 +178,15 @@ func (p parts) read() recordedAs {
 	return r
 }
 
+// madeTiles are the placements that hold what the tiles somebody made show. They are content, while
+// all other placements only say where something is on a board.
+var madeTiles = parts{kept: "schemaVersion id surface spec layout hidden sourceLibKey libLink access"}
+
+// madeSurface is how the ids of madeTiles begin.
+const madeSurface = "studio/"
+
+var recordedMade = madeTiles.read()
+
 var recordedTables = func() map[string]recordedAs {
 	out := make(map[string]recordedAs, len(recorded))
 	for table, p := range recorded {
@@ -188,6 +199,9 @@ var recordedTables = func() map[string]recordedAs {
 func recordedOf(table, id string) recordedAs {
 	if table == historyTable {
 		return allView.read()
+	}
+	if table == Placements.table && strings.HasPrefix(id, madeSurface) {
+		return recordedMade
 	}
 	if table != Values.table && table != SettingValues.table {
 		return recordedTables[table]

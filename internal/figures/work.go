@@ -67,6 +67,16 @@ func (f Formula) Names() []string {
 	return names
 }
 
+// IsName reports whether a formula is nothing but the name of a figure.
+func IsName(source string) bool {
+	f, err := Read(source)
+	if err != nil {
+		return false
+	}
+	_, ok := f.root.(formula.Ident)
+	return ok
+}
+
 // Unit returns what the formula's value counts, and a *Problem when it names a figure that does not
 // exist or puts together what does not fit. It does not depend on the values of today.
 func (f Formula) Unit(book Book) (Unit, error) {

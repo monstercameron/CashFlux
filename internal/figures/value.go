@@ -111,6 +111,13 @@ func (v Value) String() string {
 	return v.rat().RatString()
 }
 
+// Float returns the nearest plain number, an amount in major units, for conditions, which compare
+// such numbers. Nothing that is shown or stored comes from it.
+func (v Value) Float() float64 {
+	f, _ := v.rat().Float64()
+	return f
+}
+
 // Minor returns an amount in minor units of a currency with that many decimals, rounded half away
 // from zero.
 func (v Value) Minor(decimals int) (int64, error) { return v.rounded(powerOfTen(decimals)) }
@@ -152,6 +159,40 @@ func (v Value) Minus(w Value) (Value, error) {
 	}
 	return Value{Unit: unit, exact: new(big.Rat).Sub(v.rat(), w.rat()), Missing: union(v.Missing, w.Missing)}, nil
 }
+
+// As returns a number that was typed as the unit of what it stands beside. Any other value stays as it
+// is.
+func (v Value) As(unit Unit) Value {
+	if v.Unit == Typed && (unit == Amount || unit == Number) {
+		v.Unit = unit
+	}
+	return v
+}
+
+// Plus returns v+w, which have to be of units that fit.
+func (v Value) Plus(w Value) (Value, error) {
+	unit, ok := calculate(v.Unit, w.Unit)
+	if !ok {
+		return Value{}, &Problem{Reason: Mixed}
+	}
+	return Value{Unit: unit, exact: new(big.Rat).Add(v.rat(), w.rat()), Missing: union(v.Missing, w.Missing)}, nil
+}
+
+// Over returns a part of n equal ones, exactly.
+func (v Value) Over(n int) (Value, error) {
+	if n == 0 {
+		return Value{}, &Problem{Reason: Zero}
+	}
+	return Value{Unit: v.Unit, exact: new(big.Rat).Quo(v.rat(), new(big.Rat).SetInt64(int64(n))), Missing: v.Missing}, nil
+}
+
+// Size returns the value without its sign.
+func (v Value) Size() Value {
+	return Value{Unit: v.Unit, exact: new(big.Rat).Abs(v.rat()), Missing: v.Missing}
+}
+
+// Compare returns -1, 0 or 1 as v is less than, equal to or more than w. Their units have to fit.
+func (v Value) Compare(w Value) int { return v.rat().Cmp(w.rat()) }
 
 func (v Value) rat() *big.Rat {
 	if v.exact == nil {

@@ -239,7 +239,7 @@ func TestVars(t *testing.T) {
 	h := read(t, r, MonthOf(on(time.December, 22)))
 	h.Without("goals", Number)
 	got := h.Vars(map[string]float64{"goals": 9, "income": 1, "expense": 2, "odd": 3, "unheard": 4, "days_left": 5})
-	if want := map[string]float64{"income": 3000, "odd": 3, "unheard": 4, "days_left": 10}; !maps.Equal(got, want) {
+	if want := map[string]float64{"income": 3000, "odd": 3, "unheard": 4, "days_left": 10, "month": 2026*12 + 11}; !maps.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
@@ -269,5 +269,22 @@ func TestRead_TooLarge(t *testing.T) {
 	h = &Household{Decimals: 2}
 	if _, ok := h.value(About{Name: "x"}, reading{values: map[string]float64{"x": math.NaN()}}); ok {
 		t.Error("not a number is a value")
+	}
+}
+
+// TestThisMonth checks that the month is the one figures are about, not always the present one.
+func TestThisMonth(t *testing.T) {
+	r := records()
+	for w, want := range map[Window]time.Time{
+		MonthOf(on(time.December, 22)): on(time.December, 1),
+		{Today: on(time.November, 30), From: on(time.November, 1), To: on(time.November, 30)}: on(time.November, 1),
+	} {
+		v, err := read(t, r, w).Value(ThisMonth)
+		if err != nil || v.Unit != Month || !v.FirstDay(time.UTC).Equal(want) {
+			t.Errorf("got %v, %v, want %v", v, err, want)
+		}
+	}
+	if about := Described(r.Data)[ThisMonth]; about.Unit != Month || about.Subject != OfOthers {
+		t.Errorf("it is described as %+v", about)
 	}
 }
