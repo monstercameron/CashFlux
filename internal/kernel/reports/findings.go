@@ -133,8 +133,8 @@ func (r *report) biggest(p *Page) error {
 	return nil
 }
 
-// events adds the latest things the household noted in this time. One without a last day belongs to
-// its first one only.
+// events adds the latest things the household noted in this time and spent money on. One without a
+// last day belongs to its first one only.
 func (r *report) events(p *Page) error {
 	noted, err := kernel.List(r.r, kernel.Events)
 	if err != nil {
@@ -149,10 +149,38 @@ func (r *report) events(p *Page) error {
 	})
 	noted = byName(noted, func(e domain.Event) (string, string) { return e.Name, e.ID })
 	slices.SortStableFunc(noted, func(a, b domain.Event) int { return b.Start.Compare(a.Start) })
-	for _, event := range noted[:min(len(noted), mostEvents)] {
-		p.Findings = append(p.Findings, Finding{Kind: Event, Name: event.Name, Day: event.Start, EventID: event.ID})
+	found := 0
+	for _, event := range noted {
+		if found == mostEvents {
+			break
+		}
+		cost, err := r.rowOf(r.ofEvent(event.ID), event.ID)
+		if err != nil {
+			return err
+		}
+		if !cost.Amount.IsPositive() {
+			continue
+		}
+		p.Findings = append(p.Findings, Finding{Kind: Event, Name: event.Name, Day: event.Start, Amount: &cost.Amount, EventID: event.ID})
+		found++
 	}
 	return nil
+}
+
+// ofEvent tells the transactions that belong to an event from all others.
+func (f *facts) ofEvent(eventID string) lookback.By {
+	belongs := map[string]bool{}
+	for _, link := range f.links {
+		if link.Kind == domain.TxnLinkEventTxn && link.EventID == eventID {
+			belongs[link.Primary()] = true
+		}
+	}
+	return lookback.Whole(func(t domain.Transaction, _ counted.Line) string {
+		if belongs[t.ID] {
+			return eventID
+		}
+		return ""
+	})
 }
 
 func (r *report) choices(p *Page) error {

@@ -468,7 +468,9 @@ const (
 	// Deductible is what can be deducted from the taxes of the year in which the time ends: Amount
 	// and Year.
 	Deductible FindingKind = "deductible"
-	// Event is something the household noted in this time: Name, Day and EventID.
+	// Event is something the household noted in this time and spent money on: Name, Day, EventID, and
+	// in Amount what went out in this time on its transactions. Those without an exchange rate are not
+	// in it; Out names their currencies.
 	Event FindingKind = "event"
 )
 

@@ -359,15 +359,21 @@ func TestFindings(t *testing.T) {
 		domain.Event{ID: "trip", Name: "Trip", Start: on(2, 20), End: on(3, 4)}, domain.Event{ID: "move", Name: "Move", Start: on(3, 7)},
 		domain.Event{ID: "party", Name: "Party", Start: on(3, 7)}, domain.Event{ID: "past", Name: "Past", Start: on(2, 1)},
 		domain.Event{ID: "next", Name: "Next", Start: on(3, 19)})
+	// The party cost nothing. What the trip cost in February belongs to February, and the shoes cost 60
+	// after 40 came back.
+	for transaction, event := range map[string]string{"shoes": "move", "mart": "move", "lunch": "move", "move-from": "move", "hidden": "party", "tonight": "trip", "feb-late": "trip", "rent": "past"} {
+		kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "in-" + transaction, Kind: domain.TxnLinkEventTxn, EventID: event, TxnIDs: []string{transaction}})
+	}
 	p := page(t, api, march)
 	kinds := []string{}
 	for _, finding := range p.Findings {
 		kinds = append(kinds, string(finding.Kind)+finding.EventID+finding.TransactionID+finding.Step.ID)
 	}
-	if !slices.Equal(kinds, []string{"fees", "biggestrent", "dearest2026-03-02", "eventmove", "eventparty", "freeDays"}) {
+	if !slices.Equal(kinds, []string{"fees", "biggestrent", "dearest2026-03-02", "eventmove", "eventtrip", "freeDays"}) {
 		t.Errorf("findings: %q", kinds)
 	}
-	if *p.Findings[0].Amount != usd(500) || *p.Findings[1].Amount != usd(100000) || p.Findings[5].Count != 12 {
+	if *p.Findings[0].Amount != usd(500) || *p.Findings[1].Amount != usd(100000) || p.Findings[5].Count != 12 ||
+		*p.Findings[3].Amount != usd(6000+5000+2000) || *p.Findings[4].Amount != usd(1000) {
 		t.Errorf("findings: %+v", p.Findings)
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, paid("Overdraft fee", on(3, 11), -500, "gifts"))
