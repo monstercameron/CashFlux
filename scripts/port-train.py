@@ -44,9 +44,9 @@ LOOKS = 4  # how often a commit is checked again for a failure that is not its o
 DOCUMENTS = re.compile(r'^(docs/port/.*|docs/.*\.md|[^/]*\.md)$')
 # Failures that are no chance: a second look would show the same.
 HARD = re.compile(r'^\s*FAIL  (?!tests)|\.go:\d+:\d+: |budget is|calls business|covered, the|out of date|DATA RACE')
-TELLING = re.compile(r'##\[error|--- FAIL|^\s*FAIL\t|waited in vain|timed out after|_test\.go:\d|^FAIL  |only$|\.go:\d+:|panic:|differ|API listing is|' + HARD.pattern)
-# A test that waited too long, which happens by chance on a slow machine.
-VAIN = re.compile(r'waited in vain|timed out after')
+TELLING = re.compile(r'##\[error|--- FAIL|^\s*FAIL\t|waited in vain|timed out after|letters were lost|_test\.go:\d|^FAIL  |only$|\.go:\d+:|panic:|differ|API listing is|' + HARD.pattern)
+# What happens by chance on a slow machine: a test waited too long, or the test kit lost a letter.
+VAIN = re.compile(r'waited in vain|timed out after|letters were lost')
 NOISE = re.compile(r'build failed|no test files|downloading|Process completed|go/pkg/mod|hostedtoolcache|Received|Image Release|port-changed|^ok ')
 
 
@@ -95,7 +95,15 @@ class Locked:
         shutil.rmtree(self.path, ignore_errors=True)
 
 
-known = {}  # commit: (parent, tree, message)
+class Commits(dict):
+    """Parent, tree and message by commit. One that is not here yet is looked up."""
+
+    def __missing__(self, commit):
+        learn([commit])
+        return self[commit] if commit in self else ('', '', '')
+
+
+known = Commits()
 
 
 def learn(commits):
@@ -123,6 +131,8 @@ def changed(before, after):
 
 
 def full(name):
+    if re.fullmatch('[0-9a-f]{40}', name):
+        return name  # a process for each of them takes a minute on a busy computer
     commit = git('rev-parse', '--verify', name + '^{commit}')[1].strip()
     learn([commit])
     return commit
@@ -211,8 +221,9 @@ def needs():
     for line in listing('needs'):
         direct.setdefault(full(line[0]), []).extend(full(name) for name in line[1:])
     queued = {c for _, c in tickets()}
+    learn([*queued, *direct, *(c for needed in direct.values() for c in needed)])
     for commit in queued:  # one made on top of another that waits needs it
-        parent = git('rev-parse', commit + '^')[1].strip()
+        parent = known[commit][0]
         if parent in queued and parent not in direct.get(commit, []):
             direct.setdefault(commit, []).append(parent)
 
@@ -453,12 +464,12 @@ class Conductor:
             guilty = blamed(text, [c for _, c in aboard])
             say('TRAIN RED', train['sha'][:8], [c[:8] for c in guilty])
             print('      ' + '\n      '.join(line[:200] for line in text[:14]), flush=True)
-            if len(aboard) == 1:
-                self.refuse(*aboard[0], number, text)
-            elif attempt == 1 and any(map(VAIN.search, text)) and not any(map(HARD.search, text)):
+            if attempt == 1 and any(map(VAIN.search, text)) and not any(map(HARD.search, text)):
                 run('gh', 'run', 'rerun', number, '--failed')
                 train['attempt'] = 2
                 return False
+            if len(aboard) == 1:
+                self.refuse(*aboard[0], number, text)
             elif guilty and len(guilty) < len(aboard):
                 for ticket, commit in aboard:
                     if commit in guilty:
@@ -517,6 +528,13 @@ class Conductor:
                         self.answer(ticket, 0, 'committed ' + subject(commit))
                 os.remove(QUEUE + '/land')
         self.look(seen, need)
+        for last in range(len(self.trains) - 1, 0, -1):
+            if seen.get(self.trains[last]['sha'], ' ' * 4)[2] == 'success':
+                # It holds everything of those before it, so what failed in them was chance.
+                together = self.trains[:last + 1]
+                whole = {**together[-1], 'base': together[0]['base'], 'on': [seat for train in together for seat in train['on']]}
+                self.trains = [whole, *self.trains[last + 1:]]
+                break
         while self.trains and self.arrive(seen):
             pass
         if len(self.trains) < TRAINS:
