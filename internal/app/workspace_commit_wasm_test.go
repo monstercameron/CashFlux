@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: MIT
+
+//go:build js && wasm
+
+package app
+
+import (
+	"encoding/json"
+	"maps"
+	"strings"
+	"syscall/js"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/backup"
+	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/uistate"
+)
+
+// replacing are the actions that put another household in the place of the open one. each starts from
+// two workspaces: "solp22-workspace", which is open, and "other".
+func replacing(t *testing.T) map[string]func() {
+	t.Helper()
+	empty, err := store.Export(store.EmptyDataset())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := json.Marshal(wsExport{Version: wsExportVersion, Name: "Imported", Bundle: map[string]string{datasetStoreKey: string(empty)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]func(){
+		"switch":    func() { switchWorkspace("other") },
+		"create":    func() { createWorkspace("New") },
+		"duplicate": func() { duplicateWorkspace("Copy") },
+		"import": func() {
+			if !importWorkspace(file) {
+				t.Error("a good file was refused")
+			}
+		},
+		"delete": func() { deleteWorkspace("solp22-workspace") },
+		"restore": func() {
+			applyBackup(backup.Envelope{Datasets: []string{string(empty)}, WorkspaceRegistry: browserstore.GetString(workspacesKey)})
+		},
+	}
+}
+
+func withOtherWorkspace(t *testing.T) {
+	t.Helper()
+	other, err := store.Export(store.EmptyDataset())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, _ := json.Marshal(map[string]string{datasetStoreKey: string(other)})
+	registry, _ := json.Marshal(loadRegistry().Add("other", "Other").SetActive("solp22-workspace"))
+	solp22Batch(t, map[string]string{workspacesKey: string(registry), wsBlobKey("other"): string(bundle)}, nil)
+	t.Cleanup(func() {
+		blobs := map[string]string{}
+		for _, key := range browserstore.Keys() {
+			if strings.HasPrefix(key, wsBlobPrefix) {
+				blobs[key] = ""
+			}
+		}
+		solp22Batch(t, blobs, nil)
+	})
+}
+
+func savedRecords() map[string]string {
+	browserstore.Barrier()
+	out := map[string]string{}
+	for _, key := range browserstore.Keys() {
+		if value := browserstore.GetString(key); value != "" {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+// onReload counts the reloads that end such an action, and reports each on the channel.
+func onReload(t *testing.T) <-chan struct{} {
+	t.Helper()
+	old, done := js.Global().Get("location"), make(chan struct{}, 8)
+	reload := js.FuncOf(func(js.Value, []js.Value) any {
+		done <- struct{}{}
+		return nil
+	})
+	location := js.Global().Get("Object").New()
+	location.Set("reload", reload)
+	js.Global().Set("location", location)
+	t.Cleanup(func() { js.Global().Set("location", old); reload.Release() })
+	return done
+}
+
+// When the browser cannot save, nothing has changed and the open household is saved as before (#651).
+func TestAFailedReplacementLeavesTheHouseholdSaving(t *testing.T) {
+	isolateDurableGlobals(t)
+	for name := range replacing(t) {
+		t.Run(name, func(t *testing.T) {
+			fixture := solp22Journal(t)
+			withOtherWorkspace(t)
+			reloads := onReload(t)
+			before := savedRecords()
+			js.Global().Get("__fakeIDB").Call("failNextWrite", "QuotaExceededError")
+			replacing(t)[name]()
+			browserstore.Barrier()
+			time.Sleep(50 * time.Millisecond) // the answer to the page comes after the write
+			if after := savedRecords(); !maps.Equal(after, before) {
+				t.Error("a part of it was saved")
+			}
+			if got := fixture.notice.Get(); !got.Err || got.Text != uistate.T("bv6d1.replaceFailed") {
+				t.Errorf("the person is told %+v", got)
+			}
+			if suspendAutosave {
+				t.Fatal("nothing is saved any more")
+			}
+			row := fixture.row
+			row.Desc = "Typed after the failure"
+			if err := fixture.app.PutTransaction(row); err != nil {
+				t.Fatal(err)
+			}
+			if err := enc31Wait(t, func(done func(error)) {
+				fixture.app.RequestDurable(func(result appstate.DurableResult) { done(result.Err) })
+			}); err != nil {
+				t.Fatal(err)
+			}
+			solp22Reload(t, row)
+			if len(reloads) != 0 {
+				t.Error("the page was reloaded")
+			}
+		})
+	}
+}
+
+// The page reloads once, after everything was saved, and the household that was open is kept whole.
+func TestAReplacementIsSavedBeforeTheReload(t *testing.T) {
+	isolateDurableGlobals(t)
+	for name := range replacing(t) {
+		t.Run(name, func(t *testing.T) {
+			fixture := solp22Journal(t)
+			withOtherWorkspace(t)
+			reloads := onReload(t)
+			generation := datasetMyGen
+			fixture.row.Desc = "Typed just before"
+			if err := fixture.app.PutTransaction(fixture.row); err != nil {
+				t.Fatal(err)
+			}
+			replacing(t)[name]()
+			select {
+			case <-reloads:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the page was not reloaded")
+			}
+			browserstore.Barrier()
+			if datasetMyGen == generation || readDatasetGen() != datasetMyGen || !suspendAutosave || len(reloads) != 0 {
+				t.Error("this page could still save the old household over the new one")
+			}
+			open, _, err := materializeLocalDataset()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "duplicate" {
+				solp22AssertRow(t, open, fixture.row)
+			} else if ds, err := store.Import([]byte(open)); err != nil || len(ds.Transactions) != 0 {
+				t.Errorf("the open household has %d transactions, %v", len(ds.Transactions), err)
+			}
+			active := loadRegistry().ActiveID
+			switch name {
+			case "restore", "delete":
+				if name == "delete" && (active != "other" || loadRegistry().Has("solp22-workspace")) {
+					t.Errorf("%q is open after deleting", active)
+				}
+				return
+			case "switch":
+				if active != "other" {
+					t.Errorf("%q is open", active)
+				}
+			default:
+				if active == "other" || active == "solp22-workspace" || len(loadRegistry().Workspaces) != 3 {
+					t.Errorf("%q is open among %+v", active, loadRegistry())
+				}
+			}
+			solp22AssertRow(t, loadBlob("solp22-workspace")[datasetStoreKey], fixture.row)
+		})
+	}
+}

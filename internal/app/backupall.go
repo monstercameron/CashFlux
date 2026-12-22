@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/restorepreview"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -140,60 +139,39 @@ func restoreFromBackup() {
 	restoreFromBackupEncrypted()
 }
 
-// applyBackup writes every restored key durably before reloading. The dataset
-// generation is adopted only after the active dataset has committed.
+// applyBackup saves everything in a backup at once and reloads the page with it.
 func applyBackup(env backup.Envelope) {
 	if datasetQuarantined {
 		paletteNotify("This data is quarantined. Download or recover it before restoring a backup.", true)
 		return
 	}
-	suspendAutosave = true
-	var writes []workspaceKeyValue
-	if env.WorkspaceRegistry != "" {
-		writes = append(writes, workspaceKeyValue{workspacesKey, env.WorkspaceRegistry})
-	}
-	for _, pair := range []struct{ key, value string }{
-		{themeKey, env.Appearance.Theme}, {fontsKey, env.Appearance.Fonts},
-		{bannerKey, env.Appearance.Banner}, {prefsKey, stripConnectionPrefsJSON(env.Appearance.Prefs)},
-	} {
-		writes = append(writes, workspaceKeyValue{pair.key, pair.value})
+	values := map[string]string{
+		themeKey: env.Appearance.Theme, fontsKey: env.Appearance.Fonts,
+		bannerKey: env.Appearance.Banner, prefsKey: stripConnectionPrefsJSON(env.Appearance.Prefs),
 	}
 	r := loadRegistry()
 	if env.WorkspaceRegistry != "" {
+		values[workspacesKey] = env.WorkspaceRegistry
 		var restored workspace.Registry
 		if json.Unmarshal([]byte(env.WorkspaceRegistry), &restored) == nil {
 			r = restored
 		}
 	}
-	activeDataset := ""
-	if len(r.Workspaces) == 0 {
-		if len(env.Datasets) > 0 {
-			activeDataset = env.Datasets[0]
-			writes = append(writes, workspaceKeyValue{datasetStoreKey, activeDataset})
-		}
-	} else {
-		for i, w := range r.Workspaces {
-			if i >= len(env.Datasets) {
-				break
-			}
-			if w.ID == r.ActiveID {
-				activeDataset = env.Datasets[i]
-				writes = append(writes, workspaceKeyValue{datasetStoreKey, activeDataset})
-			} else {
-				b, _ := json.Marshal(map[string]string{datasetStoreKey: env.Datasets[i]})
-				writes = append(writes, workspaceKeyValue{wsBlobKey(w.ID), string(b)})
-			}
-		}
+	if len(r.Workspaces) == 0 && len(env.Datasets) > 0 {
+		values[datasetStoreKey] = env.Datasets[0]
 	}
-	generation := id.New()
-	if activeDataset != "" {
-		writes = append(writes, workspaceKeyValue{datasetGenKey, generation})
-	}
-	reloadAfterDurableWrites(func(done func()) { writeKeyValuesThen(writes, done) }, func() {
-		if activeDataset != "" {
-			datasetMyGen = generation
+	for i, w := range r.Workspaces {
+		if i >= len(env.Datasets) {
+			break
 		}
-	}, reloadPage)
+		if w.ID == r.ActiveID {
+			values[datasetStoreKey] = env.Datasets[i]
+			continue
+		}
+		b, _ := json.Marshal(map[string]string{datasetStoreKey: env.Datasets[i]})
+		values[wsBlobKey(w.ID)] = string(b)
+	}
+	commitThenReload(values)
 }
 
 // strippedPrefsForBackup reads this device's prefs with the connection fields
