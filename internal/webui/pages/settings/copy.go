@@ -42,8 +42,8 @@ var pageCopy = i18n.Catalog{
 		"web.settings.erase.title":      "Start over or erase",
 
 		// What this version cannot do says so in one sentence.
-		"web.settings.notYet":            "Not yet",
-		"web.settings.appearance.notYet": "You cannot change how CashFlux looks here yet.",
+		"web.settings.later.title":       "Coming later",
+		"web.settings.appearance.notYet": "Light or dark is at the end of the list of pages. You cannot change anything else about the look yet.",
 		"web.settings.ai.notYet":         "You cannot choose an AI service here yet.",
 		"web.settings.data.notYet":       "You cannot save a backup or bring one back here yet.",
 		"web.settings.cloud.notYet":      "Cloud is not available yet. Your records are not synced with other devices.",
@@ -51,6 +51,7 @@ var pageCopy = i18n.Catalog{
 		"web.settings.workspaces.notYet": "You cannot keep more than one workspace here yet.",
 		"web.settings.erase.notYet":      "You cannot start over or erase this device here yet.",
 
+		"web.settings.answer.notKept":     "Nothing you change here is kept after a reload yet.",
 		"web.settings.answer.synced":      "Your data is synced. Your last backup is from {day}.",
 		"web.settings.answer.local":       "Your data is only on this device. Your last backup is from {day}.",
 		"web.settings.answer.synced.none": "Your data is synced, but there is {none} yet.",

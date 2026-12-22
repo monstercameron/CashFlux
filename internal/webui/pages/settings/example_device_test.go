@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/router"
+
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -37,6 +39,9 @@ func WholeExample() settings.API {
 	e.onDevice()
 	return e
 }
+
+// SavingPage is the page of an app that saves the household.
+func SavingPage(area settings.API) router.PageFunc { return on(area, true) }
 
 func (e *whole) Page(ctx context.Context) (settings.Page, error) {
 	out, err := e.example.Page(ctx)

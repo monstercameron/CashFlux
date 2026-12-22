@@ -9,7 +9,6 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -40,20 +39,25 @@ const (
 	vault      = "vault"
 	workspaces = "workspaces"
 	erase      = "erase"
+	later      = "later" // those that are not there yet
 )
 
 // page is the page while it is open.
 type page struct {
 	area settings.API
-	rc   *router.Context
-	run  *design.Command
-	app  *design.Runtime
+	// saves means that the household is still there after a reload.
+	saves bool
+	rc    *router.Context
+	run   *design.Command
+	app   *design.Runtime
 }
 
 // Page returns the page on the settings area.
-func Page(area settings.API) router.PageFunc {
+func Page(area settings.API) router.PageFunc { return on(area, saves) }
+
+func on(area settings.API, saves bool) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx)}
+		p := &page{area: area, saves: saves, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx)}
 		// The sections do not wait for this: people come here when something is broken.
 		data := design.Read(ctx, area.Page)
 		missing := design.Read(ctx, p.missing)
@@ -65,7 +69,7 @@ func Page(area settings.API) router.PageFunc {
 				if !ok || !asked {
 					return nil
 				}
-				return &design.Opening{Answer: answer(ctx, now), Attention: attention(now, gone)}
+				return &design.Opening{Answer: p.answer(ctx, now), Attention: attention(now, gone)}
 			},
 			Topics: &design.TopicsOpts{
 				Label: kit.Msg("web.settings.title"), Groups: p.topics(ctx, data, missing),
@@ -81,40 +85,41 @@ func Page(area settings.API) router.PageFunc {
 	}
 }
 
-// topics are the sections in the order of the index.
+// topics are the sections in the order of the index. Those that are not there yet stand together in one
+// entry at its end.
 func (p *page) topics(ctx context.Context, data *design.Data[settings.Page], missing *design.Data[absent]) []design.TopicGroup {
 	topic := func(id, whom string, body func(context.Context) h.Node) design.Topic {
 		return design.Topic{
-			ID: id, Title: title(id), For: kit.Msg("web.settings.for." + whom), Body: orNotYet(id, missing, body),
+			ID: id, Title: title(id), For: kit.Msg("web.settings.for." + whom), Body: body,
 			Summary: func(t *rx.Track) string {
-				if gone, _ := missing.Get(t); gone[id] {
-					return i18n.T(ctx, "web.settings.notYet")
-				}
 				if now, ok := data.Get(t); ok {
 					return summary(ctx, id, now)
 				}
 				return ""
 			},
-			Tone: func(t *rx.Track) design.Tone {
-				if gone, _ := missing.Get(t); gone[id] {
-					return design.Plain
-				}
-				now, _ := data.Get(t)
-				return toneOf(id, now)
-			},
+			Tone: func(t *rx.Track) design.Tone { now, _ := data.Get(t); return toneOf(id, now) },
 		}
+	}
+	perhaps := func(id, whom string, body func(context.Context) h.Node) design.Topic {
+		out := topic(id, whom, orNotYet(id, missing, body))
+		out.Unlisted = func(t *rx.Track) bool { gone, asked := missing.Get(t); return !asked || gone[id] }
+		return out
 	}
 	return []design.TopicGroup{
 		{Title: kit.Msg("web.settings.group.count"), Topics: []design.Topic{
 			topic(currencies, "all", p.currencies), topic(calendar, "all", p.calendar), topic(fields, "all", p.fields),
 		}},
 		{Title: kit.Msg("web.settings.group.you"), Topics: []design.Topic{
-			topic(appearance, "all", nil), topic(alerts, "all", p.alerts), topic(service, "device", p.service),
+			perhaps(appearance, "all", nil), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
 		}},
 		{Title: kit.Msg("web.settings.group.data"), Topics: []design.Topic{
-			topic(files, "device", p.files), topic(cloud, "device", p.cloud), topic(vault, "device", p.vault),
-			topic(workspaces, "device", p.workspaces), topic(erase, "device", p.erase),
+			perhaps(files, "device", p.files), perhaps(cloud, "device", p.cloud), perhaps(vault, "device", p.vault),
+			perhaps(workspaces, "device", p.workspaces), perhaps(erase, "device", p.erase),
 		}},
+		{Topics: []design.Topic{{
+			ID: later, Title: title(later), Body: func(ctx context.Context) h.Node { return allNotYet(ctx, missing) },
+			Unlisted: func(t *rx.Track) bool { gone, _ := missing.Get(t); return len(gone.sections()) == 0 },
+		}}},
 	}
 }
 

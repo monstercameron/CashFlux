@@ -30,6 +30,8 @@ type fake struct {
 	mu     sync.Mutex
 	index  *settings.Page
 	status *settings.SyncStatus
+	// forgets shows the page as people have it, without saving.
+	forgets bool
 	// calls are the commands that arrived, in order.
 	calls []string
 }
@@ -107,7 +109,10 @@ func openAt(t *testing.T, phone bool, address string, change ...func(*fake)) (*w
 	}
 	window := observers.NewMocks()
 	window.SetMediaQuery(ds.BelowMD, phone)
-	draw := page.Page(api)
+	draw := page.SavingPage(api)
+	if api.forgets {
+		draw = page.Page(api)
+	}
 	return webuitest.New(t).Open(t, "/settings", address, func(ctx context.Context, rc *router.Context) h.Node {
 		return draw(observers.WithMocks(ctx, window), rc)
 	}, page.Copy), api
@@ -170,7 +175,7 @@ func TestEveryAddress(t *testing.T) {
 		"?view=currencies":           "2 accounts are not counted",
 		"?view=calendar":             "Weeks start on",
 		"?view=fields":               "Tax year",
-		"?view=appearance":           "You cannot change how CashFlux looks here yet.",
+		"?view=appearance":           "Light or dark is at the end of the list of pages.",
 		"?view=alerts":               "Quiet hours",
 		"?view=ai":                   "Saved, ends in 4f2a",
 		"?view=data":                 "Before importing 214 transactions",
@@ -429,9 +434,9 @@ func TestViewOnly(t *testing.T) {
 
 // What this version of the app cannot do says so, and offers nothing to press.
 func TestNotYet(t *testing.T) {
-	first := func(f *fake) { f.API = page.Example() }
+	first := func(f *fake) { f.API, f.forgets = page.Example(), true }
 	for view, want := range map[string]string{
-		"appearance": "You cannot change how CashFlux looks here yet.",
+		"appearance": "Light or dark is at the end of the list of pages.",
 		"ai":         "You cannot choose an AI service here yet.",
 		"data":       "You cannot save a backup or bring one back here yet.",
 		"cloud":      "Cloud is not available yet.",
@@ -446,13 +451,37 @@ func TestNotYet(t *testing.T) {
 		}
 	}
 	s, _ := openAt(t, true, "/settings", first)
-	s.WaitFor("the index", func() bool { return strings.Count(s.Text(), "Not yet") == 7 })
+	s.WaitFor("the index", has(s, "Coming later"))
+	if has(s, "Lock and sign-ins")() || has(s, "Your data")() {
+		t.Errorf("the index names what is not there:\n%s", s.Text())
+	}
+	s.Press("link", "Coming later")
+	s.WaitFor("all of it", func() bool {
+		return has(s, "Lock and sign-ins")() && has(s, "You cannot keep more than one workspace here yet.")() && has(s, "Look")()
+	})
 	s, _ = open(t, "/settings?account=everyday", first)
 	s.WaitFor("no sign-ins", has(s, "You cannot lock CashFlux with a passcode yet."))
 	s, _ = open(t, "/settings?view=alerts", first)
 	s.WaitFor("the alerts", has(s, "Quiet hours"))
 	if has(s, "Show alerts outside CashFlux")() || has(s, "A reminder to back up")() {
 		t.Error("an alert is offered that cannot come")
+	}
+}
+
+// As long as nothing is saved, the page says so, and offers nothing that a reload would undo.
+func TestNothingIsKeptYet(t *testing.T) {
+	forgets := func(f *fake) { f.forgets = true }
+	for view, want := range map[string]string{
+		"data":       "You cannot save a backup or bring one back here yet.",
+		"workspaces": "You cannot keep more than one workspace here yet.",
+		"erase":      "You cannot start over or erase this device here yet.",
+	} {
+		s, _ := open(t, "/settings?view="+view, forgets)
+		s.WaitFor(want, has(s, want))
+		s.WaitFor("the answer", has(s, "Nothing you change here is kept after a reload yet."))
+		if has(s, "only on this device,")() || has(s, "Your data is")() {
+			t.Errorf("the page claims to keep something:\n%s", s.Text())
+		}
 	}
 }
 

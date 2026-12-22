@@ -29,7 +29,10 @@ func toneOf(id string, now settings.Page) design.Tone {
 	return tone
 }
 
-func answer(ctx context.Context, now settings.Page) []design.Sentence {
+func (p *page) answer(ctx context.Context, now settings.Page) []design.Sentence {
+	if !p.saves {
+		return []design.Sentence{design.Say("web.settings.answer.notKept")}
+	}
 	opening := now.Opening
 	where := "local"
 	if opening.Synced {

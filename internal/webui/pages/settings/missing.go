@@ -4,8 +4,10 @@ package settings
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -17,8 +19,18 @@ import (
 // notHere is the answer about something that this version of the app cannot do yet.
 const notHere = "settings.problem.notHere"
 
+// saves is false as long as a reload brings back what was there before. Restoring a backup, another
+// workspace and starting over would not last, so they are not offered.
+const saves = false
+
 // absent are the sections that this version of the app cannot do yet.
 type absent map[string]bool
+
+// sections are those in the order of the index.
+func (a absent) sections() []string {
+	all := []string{appearance, service, files, cloud, vault, workspaces, erase}
+	return slices.DeleteFunc(all, func(id string) bool { return !a[id] })
+}
 
 // missing asks each part of the app that may not be there. Another failure is shown by the section
 // itself.
@@ -40,6 +52,9 @@ func (p *page) missing(ctx context.Context) (absent, error) {
 	ask(err, vault)
 	_, err = p.area.Books(ctx)
 	ask(err, workspaces)
+	if !p.saves {
+		out[files], out[workspaces], out[erase] = true, true, true
+	}
 	return out, nil
 }
 
@@ -53,4 +68,16 @@ func orNotYet(id string, missing *design.Data[absent], body func(context.Context
 			}, body)
 		}})
 	}
+}
+
+// allNotYet lists the sections that are not there yet, each with its sentence.
+func allNotYet(ctx context.Context, missing *design.Data[absent]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: title(later), Rows: func(t *rx.Track) []design.Row {
+		gone, _ := missing.Get(t)
+		var rows []design.Row
+		for _, id := range gone.sections() {
+			rows = append(rows, design.Row{ID: id, Title: i18n.T(ctx, "web.settings."+id+".title"), Detail: i18n.T(ctx, "web.settings."+id+".notYet")})
+		}
+		return rows
+	}})
 }
