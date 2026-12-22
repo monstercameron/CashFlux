@@ -263,7 +263,7 @@ func nextRecurringDue(r domain.Recurring, now time.Time) (time.Time, bool) {
 	due := dateOnly(r.NextDue)
 	ref := dateOnly(now)
 	for i := 0; due.Before(ref) && i < 240; i++ {
-		due = dateOnly(r.Cadence.Next(due))
+		due = dateOnly(r.DueAfter(due))
 	}
 	if due.Before(ref) {
 		return time.Time{}, false

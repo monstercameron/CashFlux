@@ -639,7 +639,7 @@ func bl9SinkingFund(in Input) []smart.Insight {
 		monthly := abs64(in.toBaseMinor(r.MonthlyEquivalent(), r.Amount.Currency))
 		due := r.NextDue
 		if due.Before(in.Now) {
-			due = r.Cadence.Next(due)
+			due = r.DueAfter(due)
 		}
 		out = append(out, smart.Insight{
 			Feature:  "SMART-BL9",

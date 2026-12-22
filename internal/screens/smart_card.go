@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strings"
 	"syscall/js"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -172,14 +175,18 @@ func smartInsightCard(props smartCardProps) ui.Node {
 				return
 			}
 			cur := smartCurrencyOr(ins.Action.RecurringCurrency, app.Settings().BaseCurrency)
-			r := domain.Recurring{
-				ID:      id.New(),
-				Label:   ins.Action.RecurringLabel,
-				Amount:  money.Money{Amount: ins.Action.RecurringAmount, Currency: cur},
-				Cadence: domain.RecurringCadence(ins.Action.RecurringCadence),
-			}
-			if err := app.PutRecurring(r); err != nil {
-				uistate.PostNotice(err.Error(), true)
+			// The suggestion is about something that was paid lately, so the next one is a period ahead.
+			first := domain.Recurring{Cadence: domain.RecurringCadence(ins.Action.RecurringCadence)}
+			if !doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+				_, err := api.Add(ctx, recurringkernel.Draft{
+					ID:      kernel.NewID(),
+					Name:    ins.Action.RecurringLabel,
+					Amount:  money.New(ins.Action.RecurringAmount, cur),
+					Cadence: first.Cadence,
+					NextDue: first.DueAfter(app.ClockNow()),
+				})
+				return err
+			}) {
 				return
 			}
 			uistate.PostNotice(uistate.T("smart.recurringCreated"), false)
@@ -187,12 +194,8 @@ func smartInsightCard(props smartCardProps) ui.Node {
 			nav.Navigate(uistate.RoutePath("/planning"))
 
 		case smart.ActionCancelSubscription:
-			app := appstate.Default
-			if app == nil {
-				return
-			}
-			if err := app.MarkSubscriptionCancelled(ins.Action.SubscriptionName, time.Now()); err != nil {
-				uistate.PostNotice(err.Error(), true)
+			if problem := cancelSubscriptions(ins.Action.SubscriptionName); problem != "" {
+				uistate.PostNotice(problem, true)
 				return
 			}
 			uistate.PostNotice(uistate.T("smart.subscriptionCancelled"), false)

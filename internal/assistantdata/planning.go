@@ -282,7 +282,7 @@ func projectionSchedule(r domain.Recurring, asOf time.Time, days int) error {
 	}
 	due, end := r.NextDue, asOf.AddDate(0, 0, days)
 	for i := 0; i < 400 && !due.After(end); i++ {
-		next := r.Cadence.Next(due)
+		next := r.DueAfter(due)
 		if !next.After(due) {
 			return fmt.Errorf("account projection: recurring %q does not advance", r.ID)
 		}
@@ -592,7 +592,7 @@ func recurringDates(r domain.Recurring, from, before time.Time) ([]time.Time, er
 		if !due.Before(from) {
 			out = append(out, due)
 		}
-		next := dateutil.CalendarDayUTC(r.Cadence.Next(due))
+		next := dateutil.CalendarDayUTC(r.DueAfter(due))
 		if !next.After(due) {
 			return nil, fmt.Errorf("The recurring schedule is unavailable: its cadence does not advance.")
 		}

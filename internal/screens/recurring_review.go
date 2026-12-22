@@ -353,7 +353,7 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 	// and the bills surface reports every past cycle as missed — so it lives in one
 	// place rather than in two that stay identical only until one is edited.
 	onConfirm := func(c recurdiscover.Candidate) {
-		ConfirmRecurCandidate(app, c, now, base)
+		ConfirmRecurCandidate(c, base)
 	}
 	onReject := func(c recurdiscover.Candidate) {
 		// The display name rides along so Detection preferences can offer the way
@@ -657,16 +657,6 @@ func rhyLeftoverPayload(leftovers []recurdiscover.Candidate, base string) string
 			c.Evidence.Count, c.Evidence.LastSeen.Format("Jan 2"))
 	}
 	return b.String()
-}
-
-// rhyNextDue steps a domain cadence forward from lastSeen to the first occurrence
-// strictly after now.
-func rhyNextDue(cad domain.RecurringCadence, lastSeen, now time.Time) time.Time {
-	d := cad.Next(lastSeen)
-	for i := 0; i < 400 && !d.After(now); i++ {
-		d = cad.Next(d)
-	}
-	return d
 }
 
 // rhyReviewCandProps drives one review candidate.

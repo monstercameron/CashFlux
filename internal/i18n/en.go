@@ -1412,7 +1412,6 @@ var english = Catalog{
 	"recurring.postDue":            "Post due now",
 	"recurring.postDueTitle":       "Create transactions for any auto-post items that are due",
 	"recurring.posted":             "Posted %s.",
-	"recurring.labelRequired":      "Enter a label.",
 	"recurring.amountRequired":     "Enter a non-zero amount.",
 	"recurring.deleteTitle":        "Delete recurring",
 	"recurring.editTitle":          "Edit recurring",
@@ -2625,12 +2624,12 @@ var english = Catalog{
 	"reports.deductibleTotal":          "Total deductible: %s",
 	"reports.new":                      "new", // C238: shown on delta badge when prior period is zero and current > 0
 	// C243: report-type selector tab labels.
-	"reports.viewOverview":        "Overview",
-	"reports.viewCategories":      "Categories",
-	"reports.viewNetWorth":        "Net worth",
-	"reports.viewAccounts":        "View accounts",         // R52(b): drill from net-worth composition to /accounts
-	"reports.viewTransactions":    "View transactions",     // R52(b): drill from payees/expenses cards to /transactions
-	"reports.viewAdvanced":        "Advanced",
+	"reports.viewOverview":     "Overview",
+	"reports.viewCategories":   "Categories",
+	"reports.viewNetWorth":     "Net worth",
+	"reports.viewAccounts":     "View accounts",     // R52(b): drill from net-worth composition to /accounts
+	"reports.viewTransactions": "View transactions", // R52(b): drill from payees/expenses cards to /transactions
+	"reports.viewAdvanced":     "Advanced",
 	// Per-tab empty states: shown when a selected report tab has no data to display,
 	// so the area below the tabs never goes silently blank.
 	"reports.emptyNetWorth": "Add an account to see your net worth and how it's trending over time.",
@@ -3750,21 +3749,21 @@ var english = Catalog{
 	"investments.secOther":      "Other",
 
 	// Duplicates review screen (C89 / F11)
-	"nav.duplicates":        "Duplicates",
-	"screen.duplicatesSub":  "Review and remove accidental double entries",
-	"duplicates.headline":   "%d possible duplicate entries across %d groups",
-	"duplicates.hint":       "Each group shares the same date, amount, and description. Keep one — delete the rest.",
-	"duplicates.groupCount": "%d entries",
+	"nav.duplicates":            "Duplicates",
+	"screen.duplicatesSub":      "Review and remove accidental double entries",
+	"duplicates.headline":       "%d possible duplicate entries across %d groups",
+	"duplicates.hint":           "Each group shares the same date, amount, and description. Keep one — delete the rest.",
+	"duplicates.groupCount":     "%d entries",
 	"duplicates.keepNote":       "First entry is kept",
 	"duplicates.keepNoteSecond": "Second entry is kept",
 	"duplicates.keepNoteNth":    "Entry #%d is kept",
-	"duplicates.keepLabel":  "Keep this one",
-	"duplicates.keepBadge":  "Keep",
-	"duplicates.deleteBtn":  "Delete duplicate",
-	"duplicates.deleteAria": "Delete duplicate transaction %s",
-	"duplicates.deleted":    "Duplicate deleted.",
-	"duplicates.emptyTitle": "No duplicate transactions found",
-	"duplicates.emptyBody":  "Your ledger looks clean — no accidental double entries detected.",
+	"duplicates.keepLabel":      "Keep this one",
+	"duplicates.keepBadge":      "Keep",
+	"duplicates.deleteBtn":      "Delete duplicate",
+	"duplicates.deleteAria":     "Delete duplicate transaction %s",
+	"duplicates.deleted":        "Duplicate deleted.",
+	"duplicates.emptyTitle":     "No duplicate transactions found",
+	"duplicates.emptyBody":      "Your ledger looks clean — no accidental double entries detected.",
 	// C87: per-group merge action
 	"duplicates.mergeBtn":     "Merge (keep one)",
 	"duplicates.mergeAria":    "Merge this duplicate group — keep one entry, union tags, remove the rest",

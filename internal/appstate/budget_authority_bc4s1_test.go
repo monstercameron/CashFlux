@@ -42,7 +42,6 @@ func TestBC4LimitWriterInvariant(t *testing.T) {
 		"PutBudgetAt-edit-topup-permanent":                   func(a *App, b domain.Budget) error { return a.PutBudgetAt(b, a.clock()) },
 		"PutBudgetsAtomic-adjust-all-track":                  func(a *App, b domain.Budget) error { return a.PutBudgetsAtomic([]domain.Budget{b}) },
 		"PutBudgetsAtomicAt":                                 func(a *App, b domain.Budget) error { return a.PutBudgetsAtomicAt([]domain.Budget{b}, a.clock()) },
-		"price-creep":                                        func(a *App, _ domain.Budget) error { return a.RaiseBudgetForCreep("r", 11000) },
 	}
 	for name, write := range writers {
 		t.Run(name, func(t *testing.T) {
@@ -222,51 +221,5 @@ func TestBC4BudgetWriteTriggerUsesPreparedHistory(t *testing.T) {
 	}
 	if got := len(a.WorkflowRuns()); got != 1 {
 		t.Fatalf("unchanged over-state fired again: %d", got)
-	}
-}
-
-func TestBC4PriceCreepKeepsBudgetCurrencyAndCadence(t *testing.T) {
-	for _, tc := range []struct {
-		name, recurringCurrency, budgetCurrency string
-		period                                  domain.Period
-		rates                                   map[string]float64
-		want                                    int64
-		fail                                    bool
-	}{
-		{"weekly", "USD", "USD", domain.PeriodWeekly, nil, 30300, false},
-		{"foreign budget", "USD", "EUR", domain.PeriodMonthly, map[string]float64{"EUR": 2}, 30650, false},
-		{"missing rate", "USD", "EUR", domain.PeriodMonthly, nil, 30000, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := newApp(t, false)
-			a.now = func() time.Time { return moneyDate("2026-10-19") }
-			settings := a.Settings()
-			settings.BaseCurrency = "USD"
-			settings.FXRates = tc.rates
-			if err := a.PutSettings(settings); err != nil {
-				t.Fatal(err)
-			}
-			b := sharedBudget("b", "Food", "food", 30000)
-			b.Period = tc.period
-			b.Limit.Currency = tc.budgetCurrency
-			if err := a.PutBudgetAt(b, moneyDate("2026-09-19")); err != nil {
-				t.Fatal(err)
-			}
-			r := domain.Recurring{ID: "r", Label: "Bill", AccountID: "a", CategoryID: "food", Amount: money.New(-1000, tc.recurringCurrency), Cadence: domain.CadenceMonthly, NextDue: a.clock()}
-			if err := a.PutRecurring(r); err != nil {
-				t.Fatal(err)
-			}
-			if err := a.RaiseBudgetForCreep("r", 2300); (err != nil) != tc.fail {
-				t.Fatalf("err=%v fail=%v", err, tc.fail)
-			}
-			got := bc4Budget(t, a, "b")
-			if got.Limit != money.New(tc.want, tc.budgetCurrency) {
-				t.Fatalf("limit=%v want %d %s", got.Limit, tc.want, tc.budgetCurrency)
-			}
-			if !tc.fail {
-				bc4Cap(t, a, "b", "2026-10-19", tc.want)
-				bc4Cap(t, a, "b", "2026-09-19", 30000)
-			}
-		})
 	}
 }

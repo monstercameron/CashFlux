@@ -651,14 +651,17 @@ const (
 // its currency, mirroring Transaction; Autopost (later) turns due ones into real
 // transactions. The forecast/planning features read these.
 type Recurring struct {
-	ID         string           `json:"id"`
-	Label      string           `json:"label"`
-	Amount     money.Money      `json:"amount"`
-	Cadence    RecurringCadence `json:"cadence"`
-	NextDue    time.Time        `json:"nextDue"`
-	AccountID  string           `json:"accountId,omitempty"`
-	CategoryID string           `json:"categoryId,omitempty"`
-	Autopost   bool             `json:"autopost,omitempty"`
+	ID      string           `json:"id"`
+	Label   string           `json:"label"`
+	Amount  money.Money      `json:"amount"`
+	Cadence RecurringCadence `json:"cadence"`
+	NextDue time.Time        `json:"nextDue"`
+	// DueDay is the day of the month the item falls on when NextDue had to move to the end of a
+	// shorter month: 31 while NextDue is February 28. Zero means the day of NextDue.
+	DueDay     int    `json:"dueDay,omitempty"`
+	AccountID  string `json:"accountId,omitempty"`
+	CategoryID string `json:"categoryId,omitempty"`
+	Autopost   bool   `json:"autopost,omitempty"`
 	// Autopay marks a bill the biller charges automatically (the user doesn't pay it
 	// by hand). Distinct from Autopost (which posts the due occurrence into the
 	// ledger): Autopay is informational — it relaxes "you need to pay this" framing
@@ -1712,6 +1715,9 @@ type Task struct {
 	// made this occurrence earlier: 31 on the 28 February occurrence of a task due on the
 	// last day of each month. 0 means Due itself is the anchor. Additive.
 	AnchorDay int `json:"anchorDay,omitempty"`
+	// DoneAt is when the task was finished, in the household's time zone. It is zero for an
+	// open task and for one finished before this was recorded. Additive.
+	DoneAt time.Time `json:"doneAt,omitzero"`
 	// ReminderLeadDays is how many days before Due the task should start surfacing
 	// in the in-app needs-attention digest. 0 (the zero value) means remind on the
 	// due date itself; a positive value opens the reminder window that many days

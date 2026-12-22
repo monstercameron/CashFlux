@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
@@ -472,12 +474,9 @@ func rhyAgendaRow(props rhyAgendaRowProps) ui.Node {
 				return
 			}
 		}
-		if err := app.RecordBillPaymentForOccurrence(it.AccountID, it.Name, pay, it.Date); err != nil {
-			uistate.PostNotice(err.Error(), true)
-			return
+		if payRecurring(recurringkernel.Payment{ID: strings.TrimPrefix(it.AccountID, "recurring:"), Due: it.Date}) {
+			uistate.PostNotice("Marked "+it.Name+" ("+uistate.CurrentPrefs().FormatDate(it.Date)+") paid.", false)
 		}
-		uistate.BumpDataRevision()
-		uistate.PostNotice("Marked "+it.Name+" ("+uistate.CurrentPrefs().FormatDate(it.Date)+") paid.", false)
 	}))
 	// The budget-fit chip is a CONTROL, not a caption: "this fits Groceries" is a
 	// claim about another screen, and the chip is one click from the card that

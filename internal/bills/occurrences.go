@@ -75,7 +75,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 				DaysUntil: daysBetween(now, due),
 				Autopay:   r.Autopay,
 			})
-			next := dateOnly(r.Cadence.Next(due))
+			next := dateOnly(r.DueAfter(due))
 			if !next.After(due) {
 				break
 			}

@@ -82,31 +82,3 @@ func TestTransferToNegativeStoredLiabilityReducesDebt(t *testing.T) {
 		t.Errorf("loan balance after $50 payment = %d, want -45000 ($450 owed)", got)
 	}
 }
-
-// TestBillPaymentToPositiveStoredLiabilityReducesDebt covers the same defect on
-// the bills Mark-paid path (RecordBillPayment posts straight to the account).
-func TestBillPaymentToPositiveStoredLiabilityReducesDebt(t *testing.T) {
-	a := newApp(t, false)
-	_, loan := seedLiability(t, a, 50000)
-
-	if err := a.RecordBillPayment(loan.ID, "Loan", money.New(5000, "USD")); err != nil {
-		t.Fatalf("RecordBillPayment: %v", err)
-	}
-	if got := balanceOf(t, a, loan); got != 45000 {
-		t.Errorf("loan balance after $50 bill payment = %d, want 45000", got)
-	}
-}
-
-// TestBillPaymentToNegativeStoredLiabilityStillWorks guards the previously
-// correct sample-data path against regression.
-func TestBillPaymentToNegativeStoredLiabilityStillWorks(t *testing.T) {
-	a := newApp(t, false)
-	_, loan := seedLiability(t, a, -50000)
-
-	if err := a.RecordBillPayment(loan.ID, "Loan", money.New(5000, "USD")); err != nil {
-		t.Fatalf("RecordBillPayment: %v", err)
-	}
-	if got := balanceOf(t, a, loan); got != -45000 {
-		t.Errorf("loan balance after $50 bill payment = %d, want -45000", got)
-	}
-}

@@ -157,7 +157,7 @@ func BuildAgendaSpan(in AgendaSpanInput) AgendaSpan {
 				}
 				span.Occurrences = append(span.Occurrences, fact)
 			}
-			next := recurring.Cadence.Next(date)
+			next := recurring.DueAfter(date)
 			if !next.After(date) {
 				break
 			}
@@ -279,13 +279,13 @@ func rewindAgendaSchedules(recurring []domain.Recurring, from time.Time) []domai
 		}
 		date := out[i].NextDue
 		for step := 0; step < agendaRewindCap && date.After(from); step++ {
-			previous := out[i].Cadence.Prev(date)
+			previous := out[i].DueBefore(date)
 			if !previous.Before(date) {
 				break
 			}
 			date = previous
 		}
-		out[i].NextDue = date
+		out[i] = out[i].DueOn(date)
 	}
 	return out
 }

@@ -72,6 +72,5 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 	} else {
 		a.RunTriggered(workflow.TriggerTxnAdded, nil)
 	}
-	a.autoMatchBills(a.clock())
 	return errors.Join(failures...)
 }

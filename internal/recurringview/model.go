@@ -277,7 +277,7 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 				}
 			}
 			model.Occurrences = append(model.Occurrences, fact)
-			date = flow.Cadence.Next(date)
+			date = flow.DueAfter(date)
 		}
 	}
 	sort.SliceStable(model.Flows, func(i, j int) bool {

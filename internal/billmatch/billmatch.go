@@ -28,6 +28,7 @@ package billmatch
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -56,6 +57,8 @@ type Occurrence struct {
 	CategoryID  string
 	AmountMinor int64
 	Currency    string
+	// NotTxnIDs are transactions somebody said are not the payment.
+	NotTxnIDs []string
 }
 
 // Txn is one candidate transaction from the ledger. AmountMinor is signed as it
@@ -161,7 +164,7 @@ func payeeMatch(a, b string) bool {
 // amount), same normalized currency, amount within tolerance, date within the
 // window, and identity established by payee OR category.
 func isCandidate(occ Occurrence, t Txn) bool {
-	if t.AmountMinor >= 0 || occ.AmountMinor == 0 {
+	if t.AmountMinor >= 0 || occ.AmountMinor == 0 || slices.Contains(occ.NotTxnIDs, t.ID) {
 		return false
 	}
 	oc, tc := strings.TrimSpace(occ.Currency), strings.TrimSpace(t.Currency)

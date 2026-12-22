@@ -5,11 +5,13 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/id"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/notificationview"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -550,8 +552,10 @@ func resolveNotification(feedID string, r uistate.Resolution) {
 	}
 	switch r.Kind {
 	case uistate.ResolveBillPaid:
-		if err := app.MarkOccurrencePaid(r.EntityID, r.Occurrence); err != nil {
-			uistate.PostNotice(err.Error(), true)
+		if !doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.MarkPaid(ctx, r.EntityID, r.Occurrence)
+			return err
+		}) {
 			return
 		}
 		uistate.PostNotice(uistate.T("notifications.resolvedPaid"), false)

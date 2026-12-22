@@ -1,6 +1,135 @@
 The exported API of internal/kernel/recurring. Written by: go run ./tools/kernelgate -update
 
+const NoticeNotPosted
+const NoticeQuestionDone
+const ProblemAccount
+const ProblemAmount
+const ProblemBudget
+const ProblemCadence
+const ProblemCategory
+const ProblemCurrency
+const ProblemItemCurrency
+const ProblemMatched
+const ProblemName
+const ProblemNeedsAccount
+const ProblemNoDate
+const ProblemNotDue
+const ProblemPaused
+const ProblemRate
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Form returns an item as its form shows it.
+Form(ctx context.Context, id string) (Form, error)
+
+// Add creates an item.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Edit replaces the details of an item. Whether it is paused stays as it is.
+Edit(ctx context.Context, form Form) (kernel.Receipt, error)
+// Remove deletes an item and what the app keeps for it: matches, the goal that saves for it
+// and price reminders. Booked transactions stay.
+Remove(ctx context.Context, id string) (kernel.Receipt, error)
+// Pause suspends an item, or resumes it.
+Pause(ctx context.Context, id string, paused bool) (kernel.Receipt, error)
+
+// Pay books the payment of one due date. A due date that is already dealt with is left alone,
+// so asking twice books once.
+Pay(ctx context.Context, payment Payment) (Paid, error)
+// MarkPaid records that one due date of a bill is paid, without booking anything. The bill is
+// "recurring:" and the id of an item, or the id of an account with a minimum payment.
+MarkPaid(ctx context.Context, bill string, due time.Time) (kernel.Receipt, error)
+// PostDue books everything that is due by today for the items that post themselves. An item
+// that cannot be booked is reported as a notice and stays due; the others go on.
+PostDue(ctx context.Context) (Posted, error)
+// Match looks for transactions that pay a due date, as it happens after every command that
+// changes transactions.
+Match(ctx context.Context) (kernel.Receipt, error)
+// Unmatch says that a transaction is not the payment of the bill it was matched to. The due
+// date is open again and the two are not matched a second time.
+Unmatch(ctx context.Context, transactionID string) (kernel.Receipt, error)
+
+// AcceptPrice makes a new price the expected amount, and optionally raises a budget by the
+// difference.
+AcceptPrice(ctx context.Context, change PriceChange) (kernel.Receipt, error)
+// QuestionPrice creates a task to cancel or downgrade. It is done by itself when the old price
+// is charged again or the item is deleted.
+QuestionPrice(ctx context.Context, question PriceQuestion) (kernel.Receipt, error)
+
+// Track turns a detected charge into an item and matches the charges it was detected from.
+Track(ctx context.Context, charge Charge) (kernel.Receipt, error)
+// Cancel records that subscriptions were cancelled today. Known ones get the new date.
+Cancel(ctx context.Context, names ...string) (kernel.Receipt, error)
+// Uncancel takes that back.
+Uncancel(ctx context.Context, name string) (kernel.Receipt, error)
+// Ignore stops showing a detected charge as a subscription.
+Ignore(ctx context.Context, name string) (kernel.Receipt, error)
+// Unignore takes that back.
+Unignore(ctx context.Context, name string) (kernel.Receipt, error)
+}
+type Charge struct {
+// ID is that of the item to create. It comes from kernel.NewID.
+IDstring
+Namestring
+// Amount is negative for a bill. It is converted when the account has another currency.
+Amountmoney.Money
+Cadencedomain.RecurringCadence
+LastSeentime.Time
+AccountIDstring
+// TransactionIDs are the charges it was detected from.
+TransactionIDs[]string
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+Namestring
+// Amount is negative for a bill and positive for income.
+Amountmoney.Money
+Cadencedomain.RecurringCadence
+// NextDue is zero for today.
+NextDuetime.Time
+AccountIDstring
+CategoryIDstring
+// PostsItself books the item on its due date. It needs an account.
+PostsItselfbool
+// PaidByBiller means that the biller collects the money, so nobody has to pay by hand.
+PaidByBillerbool
+// SetAside saves for a bill that comes four times a year or yearly with a goal of its own.
+SetAsidebool
+// Service lists the item on the accounts page as a service of Provider.
+Servicebool
+Providerstring
+}
+type Form struct {
+Draft
+Stampkernel.Stamp
+Pausedbool
+}
+type Paid struct {
+kernel.Receipt
+// Already is set when the due date was dealt with before, so nothing was booked.
+Alreadybool
+}
+type Payment struct {
+IDstring
+Duetime.Time
+}
+type Posted struct {
+kernel.Receipt
+// Count is the number of due dates that were booked.
+Countint
+}
+type PriceChange struct {
+IDstring
+// Price is what is charged now, above zero and in the currency of the item.
+Pricemoney.Money
+// BudgetID names the budget to raise by the difference, as shown to the person. Empty raises
+// none. The command is refused when the item now counts towards another budget.
+BudgetIDstring
+}
+type PriceQuestion struct {
+TaskIDstring
+IDstring
+// OldPrice is what was charged before, above zero and in the currency of the item.
+OldPricemoney.Money
+}

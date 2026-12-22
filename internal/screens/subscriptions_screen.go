@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -128,7 +130,7 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 			cancelMap[strings.ToLower(strings.TrimSpace(c.SubName))] = c.CancelledOn
 		}
 		sel := selectedState.Get()
-		now := time.Now()
+		var names []string
 		for name, isSelected := range sel {
 			if !isSelected {
 				continue
@@ -137,10 +139,11 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 			if _, alreadyCancelled := cancelMap[key]; alreadyCancelled {
 				continue
 			}
-			if err := a.MarkSubscriptionCancelled(name, now); err != nil {
-				notice.Set(notice.Get().With(err.Error(), true))
-				return
-			}
+			names = append(names, name)
+		}
+		if problem := cancelSubscriptions(names...); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
+			return
 		}
 		selectedState.Set(map[string]bool{})
 	}
@@ -418,12 +421,8 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	}
 
 	doCancel := func(name string) {
-		app := appstate.Default
-		if app == nil {
-			return
-		}
-		if err := app.MarkSubscriptionCancelled(name, time.Now()); err != nil {
-			notice.Set(notice.Get().With(err.Error(), true))
+		if problem := cancelSubscriptions(name); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
 			return
 		}
 		// Success notice triggers a re-render so the row immediately shows its
@@ -431,12 +430,11 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 		notice.Set(notice.Get().With(uistate.T("subs.cancelledConfirm", name), false))
 	}
 	doUncancel := func(name string) {
-		app := appstate.Default
-		if app == nil {
-			return
-		}
-		if err := app.UnmarkSubscriptionCancelled(name); err != nil {
-			notice.Set(notice.Get().With(err.Error(), true))
+		if problem := withRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Uncancel(ctx, name)
+			return err
+		}); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
 			return
 		}
 		// Success notice triggers a re-render so the row immediately shows its
@@ -454,12 +452,11 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	}
 
 	doIgnore := func(name string) {
-		app := appstate.Default
-		if app == nil {
-			return
-		}
-		if err := app.IgnoreSubscription(name); err != nil {
-			notice.Set(notice.Get().With(err.Error(), true))
+		if problem := withRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Ignore(ctx, name)
+			return err
+		}); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
 			return
 		}
 		// Success notice triggers a re-render so the row immediately disappears from
@@ -467,12 +464,11 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 		notice.Set(notice.Get().With(uistate.T("subs.ignoredConfirm", name), false))
 	}
 	doUnignore := func(name string) {
-		app := appstate.Default
-		if app == nil {
-			return
-		}
-		if err := app.UnignoreSubscription(name); err != nil {
-			notice.Set(notice.Get().With(err.Error(), true))
+		if problem := withRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Unignore(ctx, name)
+			return err
+		}); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
 			return
 		}
 		// Success notice triggers a re-render so the subscription reappears in the

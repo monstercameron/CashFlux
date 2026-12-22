@@ -2304,7 +2304,9 @@ func vbRunAction(action string) {
 	}
 	switch action {
 	case "postRecurring":
-		_, _ = app.PostDueRecurring(time.Now())
+		if _, problem := postDueRecurring(); problem != "" {
+			uistate.PostNotice(problem, true)
+		}
 	case "applyRules":
 		_, _ = app.ApplyRules()
 	case "addTask":

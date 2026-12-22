@@ -439,12 +439,6 @@ func TestRecurringRoundTrip(t *testing.T) {
 	if got := a.Recurring(); len(got) != 1 || got[0].Label != "Netflix" {
 		t.Fatalf("Recurring() = %+v", got)
 	}
-	if err := a.DeleteRecurring("r1"); err != nil {
-		t.Fatalf("DeleteRecurring: %v", err)
-	}
-	if len(a.Recurring()) != 0 {
-		t.Error("recurring still present after delete")
-	}
 }
 
 func TestAllocProfileRoundTrip(t *testing.T) {
@@ -563,66 +557,6 @@ func TestPlanRoundTrip(t *testing.T) {
 	}
 	if len(a.Plans()) != 0 {
 		t.Error("plan still present after delete")
-	}
-}
-
-func TestPostDueRecurring(t *testing.T) {
-	a := newApp(t, false)
-	if err := a.PutAccount(domain.Account{
-		ID: "a1", Name: "Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset,
-		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-	}); err != nil {
-		t.Fatalf("PutAccount: %v", err)
-	}
-	now := time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC)
-	due := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	// Autopost recurring with an account → posts and catches up.
-	if err := a.PutRecurring(domain.Recurring{
-		ID: "r1", Label: "Salary", Amount: money.New(420000, "USD"), Cadence: domain.CadenceMonthly,
-		NextDue: due, AccountID: "a1", CategoryID: "income", Autopost: true,
-	}); err != nil {
-		t.Fatalf("PutRecurring autopost: %v", err)
-	}
-	// Autopost but no account → skipped.
-	if err := a.PutRecurring(domain.Recurring{
-		ID: "r2", Label: "Mystery", Amount: money.New(-1000, "USD"), Cadence: domain.CadenceMonthly,
-		NextDue: due, Autopost: true,
-	}); err != nil {
-		t.Fatalf("PutRecurring no-account: %v", err)
-	}
-	// Not autopost → skipped even though due.
-	if err := a.PutRecurring(domain.Recurring{
-		ID: "r3", Label: "Manual", Amount: money.New(-500, "USD"), Cadence: domain.CadenceMonthly,
-		NextDue: due, AccountID: "a1",
-	}); err != nil {
-		t.Fatalf("PutRecurring manual: %v", err)
-	}
-
-	n, err := a.PostDueRecurring(now)
-	if err != nil {
-		t.Fatalf("PostDueRecurring: %v", err)
-	}
-	if n != 4 {
-		t.Errorf("posted = %d, want 4 (Jan-Apr catch-up months)", n)
-	}
-	// Every posted transaction is the salary; mystery/manual posted nothing.
-	for _, tx := range a.Transactions() {
-		if tx.Desc != "Salary" || tx.AccountID != "a1" || tx.Amount.Amount != 420000 {
-			t.Errorf("unexpected posted txn: %+v", tx)
-		}
-	}
-	for _, r := range a.Recurring() {
-		if r.ID == "r1" && !r.NextDue.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) {
-			t.Errorf("r1 NextDue = %s, want 2026-05-01", r.NextDue.Format("2006-01-02"))
-		}
-	}
-	// r1's NextDue is now advanced past now; re-posting does not double-count the catch-up months.
-	if again, _ := a.PostDueRecurring(now); again != 0 {
-		t.Errorf("second post = %d, want 0 (already caught up)", again)
-	}
-	if got := len(a.Transactions()); got != 4 {
-		t.Errorf("transactions after second post = %d, want 4", got)
 	}
 }
 

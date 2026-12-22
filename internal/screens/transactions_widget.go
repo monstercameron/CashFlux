@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/debounce"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -635,12 +637,12 @@ func useTxnTableLinks(c *txnTableController) {
 		}
 	}
 	unlinkBillRow := func(id string) {
-		if err := c.props.App.UnlinkBill(id); err != nil {
-			uistate.PostNotice(err.Error(), true)
-			return
+		if doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Unmatch(ctx, id)
+			return err
+		}) {
+			uistate.PostNotice(uistate.T("billmatch.unlinkLogged"), false)
 		}
-		uistate.PostNotice(uistate.T("billmatch.unlinkLogged"), false)
-		uistate.BumpDataRevision()
 	}
 	c.actions.pairRefund = ui.UseCallback(pairRefundRow, c.props.App)
 	c.actions.ungroup = ui.UseCallback(ungroupRow, c.props.App)

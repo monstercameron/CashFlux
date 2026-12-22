@@ -182,18 +182,18 @@ func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, b
 // cycles can be bucketed as [bounds[k], bounds[k-1]). It anchors on NextDue (or
 // now when unset) and steps back one cadence at a time.
 func recentCycleBoundaries(r domain.Recurring, now time.Time, count int) []time.Time {
-	anchor := r.NextDue
-	if anchor.IsZero() {
-		anchor = now
+	if r.NextDue.IsZero() {
+		r.NextDue = now
 	}
+	anchor := r.NextDue
 	// Walk the anchor down to the most recent boundary on-or-before now.
 	b := anchor
 	for b.After(now) {
-		b = cadenceBack(r.Cadence, b)
+		b = r.DueBefore(b)
 	}
 	// If the anchor was already far in the past, walk it up to just-before now.
 	for {
-		nxt := r.Cadence.Next(b)
+		nxt := r.DueAfter(b)
 		if nxt.After(now) {
 			break
 		}
@@ -201,27 +201,8 @@ func recentCycleBoundaries(r domain.Recurring, now time.Time, count int) []time.
 	}
 	out := []time.Time{b}
 	for i := 0; i < count; i++ {
-		b = cadenceBack(r.Cadence, b)
+		b = r.DueBefore(b)
 		out = append(out, b)
 	}
 	return out
-}
-
-// cadenceBack steps a date back one cadence period — the inverse of
-// RecurringCadence.Next, close enough for bucketing charges into cycle windows.
-func cadenceBack(c domain.RecurringCadence, t time.Time) time.Time {
-	switch c {
-	case domain.CadenceWeekly:
-		return t.AddDate(0, 0, -7)
-	case domain.CadenceBiweekly:
-		return t.AddDate(0, 0, -14)
-	case domain.CadenceSemimonthly:
-		return t.AddDate(0, 0, -15)
-	case domain.CadenceQuarterly:
-		return t.AddDate(0, -3, 0)
-	case domain.CadenceYearly:
-		return t.AddDate(-1, 0, 0)
-	default: // monthly
-		return t.AddDate(0, -1, 0)
-	}
 }

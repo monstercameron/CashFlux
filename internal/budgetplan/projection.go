@@ -121,7 +121,7 @@ func project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, bas
 					}
 				}
 			}
-			next := r.Cadence.Next(d)
+			next := r.DueAfter(d)
 			if !next.After(d) { // guard: a cadence that fails to advance would loop
 				break
 			}

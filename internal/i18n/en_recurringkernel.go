@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+
+package i18n
+
+// recurringKernelKeys holds the wording for the codes internal/kernel/recurring reports.
+var recurringKernelKeys = Catalog{
+	"recurring.problem.name":   "Give it a name.",
+	"recurring.problem.amount": "Enter an amount above zero.",
+	// %s = account name, %s = currency code.
+	"recurring.problem.currency": "To post by itself, the amount has to be in the currency of “%s”: %s.",
+	// %s = currency code.
+	"recurring.problem.itemCurrency": "Enter the price in %s.",
+	"recurring.problem.cadence":      "Choose how often it repeats.",
+	"recurring.problem.account":      "Choose an account that still exists.",
+	"recurring.problem.category":     "Choose a category that still exists.",
+	"recurring.problem.needsAccount": "Choose the account it is paid from first.",
+	// %s = name.
+	"recurring.problem.paused": "“%s” is paused. Resume it before you pay it.",
+	// %s = name.
+	"recurring.problem.noDate": "“%s” has no due date yet. Edit it and choose one.",
+	// %s = name, %s = date.
+	"recurring.problem.notDue": "“%s” is not due on %s.",
+	// %s = currency code.
+	"recurring.problem.rate":    "There is no exchange rate for %s. Add it in Settings and try again.",
+	"recurring.problem.matched": "This transaction is not matched to a bill.",
+	"recurring.problem.budget":  "This item counts towards another budget now. Open the price change again.",
+	// Read from the form before the kernel is asked.
+	"recurring.problem.date": "Choose a date from the calendar.",
+	// %s = name, %s = date.
+	"recurring.notice.notPosted": "Could not post “%s”, due %s. It is still due.",
+	// %s = name.
+	"recurring.notice.questionDone": "The price review for “%s” is done.",
+}
+
+func init() {
+	for key, text := range recurringKernelKeys {
+		english[key] = text
+	}
+}

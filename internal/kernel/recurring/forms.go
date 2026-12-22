@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import (
+	"context"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+func (s service) Form(ctx context.Context, id string) (Form, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Form, error) {
+		item, err := kernel.Require(r, kernel.Recurring, id)
+		if err != nil {
+			return Form{}, err
+		}
+		stamp, err := kernel.StampOf(r, kernel.Recurring, id)
+		return Form{Stamp: stamp, Paused: item.Paused, Draft: Draft{
+			ID: item.ID, Name: item.Label, Amount: item.Amount, Cadence: item.Cadence, NextDue: item.NextDue,
+			AccountID: item.AccountID, CategoryID: item.CategoryID, PostsItself: item.Autopost,
+			PaidByBiller: item.Autopay, SetAside: item.SmoothIntoBudgets, Service: item.Service, Provider: item.Provider,
+		}}, err
+	})
+}
+
+func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
+	return s.do(ctx, "add", func(tx *kernel.Tx) error {
+		item, err := record(tx, draft, domain.Recurring{ID: draft.ID})
+		if err != nil {
+			return err
+		}
+		return kernel.Create(tx, kernel.Recurring, item)
+	})
+}
+
+func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
+	return s.do(ctx, "edit", func(tx *kernel.Tx) error {
+		before, err := kernel.RequireStamp(tx, kernel.Recurring, form.ID, form.Stamp)
+		if err != nil {
+			return err
+		}
+		item, err := record(tx, form.Draft, before)
+		if err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Recurring, item)
+	})
+}
+
+// record checks a draft and lays it over before. A reference that has gone stale is only refused
+// when it is new, so that an unrelated edit does not fail.
+func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, error) {
+	var problems kernel.Problems
+	item := before
+	item.Label, item.Amount, item.Cadence = strings.TrimSpace(d.Name), d.Amount, d.Cadence
+	item.AccountID, item.CategoryID = d.AccountID, d.CategoryID
+	item.Autopost, item.Autopay = d.PostsItself, d.PaidByBiller
+	item.Service, item.Provider = d.Service, strings.TrimSpace(d.Provider)
+	if item.Label == "" {
+		problems.Add("name", ProblemName)
+	}
+	if _, err := d.Amount.AbsChecked(); err != nil || d.Amount.IsZero() || d.Amount.Currency == "" {
+		problems.Add("amount", ProblemAmount)
+	}
+	if !known(d.Cadence) && (d.Cadence == "" || d.Cadence != before.Cadence) {
+		problems.Add("cadence", ProblemCadence)
+	}
+	item.SmoothIntoBudgets = d.SetAside
+	item.SmoothIntoBudgets = item.Smooths()
+	if d.NextDue.IsZero() {
+		d.NextDue = tx.Now()
+	}
+	// The day of the month is only kept while the date is.
+	if next := dateutil.CalendarDayUTC(d.NextDue); !next.Equal(dateutil.CalendarDayUTC(before.NextDue)) {
+		item.NextDue, item.DueDay = next, 0
+	}
+	account, exists, err := kernel.Get(tx, kernel.Accounts, d.AccountID)
+	switch {
+	case err != nil:
+		return item, err
+	case d.AccountID == "":
+		if d.PostsItself {
+			problems.Add("account", ProblemNeedsAccount)
+		}
+	case !exists:
+		if d.AccountID != before.AccountID || d.PostsItself {
+			problems.Add("account", ProblemAccount)
+		}
+	case d.PostsItself && account.Currency != d.Amount.Currency:
+		// It could never be booked.
+		problems.Add("amount", ProblemCurrency, account.Name, account.Currency)
+	}
+	_, exists, err = kernel.Get(tx, kernel.Categories, d.CategoryID)
+	if err == nil && !exists && d.CategoryID != "" && d.CategoryID != before.CategoryID {
+		problems.Add("category", ProblemCategory)
+	}
+	if err != nil {
+		return item, err
+	}
+	return item, problems.Err()
+}
+
+func known(c domain.RecurringCadence) bool {
+	switch c {
+	case domain.CadenceDaily, domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceSemimonthly,
+		domain.CadenceMonthly, domain.CadenceQuarterly, domain.CadenceYearly:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Receipt, error) {
+	return s.do(ctx, "pause", func(tx *kernel.Tx) error {
+		item, err := kernel.Require(tx, kernel.Recurring, id)
+		if err != nil {
+			return err
+		}
+		item.Paused = paused
+		return kernel.Put(tx, kernel.Recurring, item)
+	})
+}
+
+func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) {
+	return s.do(ctx, "remove", func(tx *kernel.Tx) error {
+		if _, err := kernel.Require(tx, kernel.Recurring, id); err != nil {
+			return err
+		}
+		_, err := kernel.Delete(tx, kernel.Recurring, id)
+		return err
+	})
+}

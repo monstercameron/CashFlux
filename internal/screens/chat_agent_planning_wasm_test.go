@@ -14,6 +14,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/aicontext"
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -253,7 +254,11 @@ func TestAssistantPlanningRecurringReadsPaidFlagsAndPaginates(t *testing.T) {
 	if result.Schedules.Total != 3 || len(result.Schedules.Occurrences) != 1 || result.Schedules.NextOffset == nil || result.Schedules.DefinitionCount != 2 || result.Next == nil || result.Schedules.Occurrences[0].Paid {
 		t.Fatalf("page metadata mismatch: %+v", result)
 	}
-	if err := app.MarkOccurrencePaid("recurring:daily", due); err != nil {
+	paid, err := bills.MarkPaid("", "recurring:daily", due, due)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SetSettingKV(bills.PaidKey, paid); err != nil {
 		t.Fatal(err)
 	}
 	result = assistantPlanningRead[struct {
@@ -263,7 +268,7 @@ func TestAssistantPlanningRecurringReadsPaidFlagsAndPaginates(t *testing.T) {
 	if !result.Schedules.Occurrences[0].Paid {
 		t.Fatal("manual paid status stale")
 	}
-	if err := app.UnmarkOccurrencePaid("recurring:daily", due); err != nil {
+	if err := app.SetSettingKV(bills.PaidKey, "{}"); err != nil {
 		t.Fatal(err)
 	}
 	result = assistantPlanningRead[struct {

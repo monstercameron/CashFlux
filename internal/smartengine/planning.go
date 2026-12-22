@@ -310,7 +310,7 @@ func p10BillShock(in Input) []smart.Insight {
 		}
 		due := r.NextDue
 		for due.Before(in.Now) {
-			due = r.Cadence.Next(due)
+			due = r.DueAfter(due)
 		}
 		if due.After(horizonEnd) {
 			continue // not imminent enough to warn about yet

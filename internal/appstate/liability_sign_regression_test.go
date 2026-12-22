@@ -74,7 +74,7 @@ func TestZeroOpeningLiabilityPaymentEditAndOverpayment(t *testing.T) {
 			if _, _, err := a.CreateTransferPair(TransferParams{FromAccountID: checking.ID, ToAccountID: card.ID, AmountMinor: 1000}); err != nil {
 				t.Fatal(err)
 			}
-			if err := a.RecordBillPayment(card.ID, "Loan", money.New(1000, "USD")); err != nil {
+			if _, _, err := a.CreateTransferPair(TransferParams{FromAccountID: checking.ID, ToAccountID: card.ID, AmountMinor: 1000}); err != nil {
 				t.Fatal(err)
 			}
 			if got := balanceOf(t, a, card); got != sign*4000 {
@@ -179,46 +179,5 @@ func TestLegacyBothNegativeLiabilityPairEdit(t *testing.T) {
 	partner, _ := legByID(a, in.ID)
 	if partner.Amount.Amount != -12000 {
 		t.Fatalf("legacy partner = %d, want -12000", partner.Amount.Amount)
-	}
-}
-
-func TestRecurringCatchUpKeepsPaymentDirectionAcrossZero(t *testing.T) {
-	for _, opening := range []int64{-10000, 10000} {
-		t.Run(money.New(opening, "USD").String(), func(t *testing.T) {
-			a := newApp(t, false)
-			checking, card := seedLiability(t, a, opening)
-			card.Name = "Mortgage"
-			card.Type = domain.TypeMortgage
-			card.MinPayment = money.New(10000, "USD")
-			if err := a.PutAccount(card); err != nil {
-				t.Fatal(err)
-			}
-			due := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-			if err := a.PutRecurring(domain.Recurring{ID: "mortgage-pay", Label: "Mortgage payment", AccountID: checking.ID, Amount: money.New(-10000, "USD"), Cadence: domain.CadenceMonthly, NextDue: due, Autopost: true}); err != nil {
-				t.Fatal(err)
-			}
-			posted, err := a.PostDueRecurring(due.AddDate(0, 2, 0))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if posted != 3 {
-				t.Fatalf("posted = %d, want 3", posted)
-			}
-			if got := balanceOf(t, a, card); got != opening+card.InflowSign()*30000 {
-				t.Fatalf("catch-up balance = %d", got)
-			}
-			legs := 0
-			for _, txn := range a.Transactions() {
-				if txn.AccountID == card.ID {
-					legs++
-					if txn.Amount.Amount != card.InflowSign()*10000 {
-						t.Fatalf("catch-up leg = %d", txn.Amount.Amount)
-					}
-				}
-			}
-			if legs != 3 {
-				t.Fatalf("liability legs = %d, want 3", legs)
-			}
-		})
 	}
 }

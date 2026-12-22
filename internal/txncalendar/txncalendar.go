@@ -461,6 +461,10 @@ func Ghosts(recurring []domain.Recurring, from, to time.Time) []Ghost {
 			continue
 		}
 		due := jumpToRange(r.Cadence, r.NextDue, from)
+		if r.DueDay > 0 && !due.IsZero() {
+			// The jump keeps the day of NextDue, which can be the end of a shorter month.
+			due = r.DueBefore(r.DueAfter(due))
+		}
 		for due.Before(to) {
 			out = append(out, Ghost{
 				RecurringID: r.ID,
@@ -469,7 +473,7 @@ func Ghosts(recurring []domain.Recurring, from, to time.Time) []Ghost {
 				Currency:    r.Amount.Currency,
 				Date:        due,
 			})
-			next := r.Cadence.Next(due)
+			next := r.DueAfter(due)
 			if !next.After(due) {
 				break
 			}

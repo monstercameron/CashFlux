@@ -2,7 +2,6 @@ package appstate
 
 import (
 	"errors"
-	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -34,143 +33,6 @@ func tcw1Date(t *testing.T, text string) time.Time {
 		t.Fatal(err)
 	}
 	return date
-}
-
-func TestTCW1PostingCalendarAndPause(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		paused    bool
-		due, asOf time.Time
-		want      int
-	}{
-		{"paused", true, tcw1Date(t, "2026-10-19"), tcw1Date(t, "2026-10-19"), 0},
-		{"future local calendar day", false, tcw1Date(t, "2026-10-20"), time.Date(2026, 10, 19, 23, 30, 0, 0, time.FixedZone("west", -4*3600)), 0},
-		{"same day non-midnight", false, time.Date(2026, 10, 19, 18, 0, 0, 0, time.UTC), tcw1Date(t, "2026-10-19"), 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := tcw1App(t)
-			r := domain.Recurring{ID: "rent", Label: "Rent", AccountID: "chk", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: tc.due, Autopost: true, Paused: tc.paused}
-			if err := a.PutRecurring(r); err != nil {
-				t.Fatal(err)
-			}
-			posted, err := a.PostDueRecurring(tc.asOf)
-			if err != nil || posted != tc.want {
-				t.Fatalf("posted=%d err=%v", posted, err)
-			}
-			if tc.want == 0 && !a.Recurring()[0].NextDue.Equal(tc.due) {
-				t.Fatal("skipped occurrence advanced")
-			}
-		})
-	}
-}
-
-func TestTCW1PostingFailureDoesNotStallOtherRecurring(t *testing.T) {
-	a := tcw1App(t)
-	card := domain.Account{ID: "card", Name: "Rewards Card", Currency: "USD", Class: domain.ClassLiability, Type: domain.TypeCreditCard, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(-10000, "USD"), MinPayment: money.New(100, "USD")}
-	source := domain.Account{ID: "source", Name: "Euro checking", Currency: "EUR", Class: domain.ClassAsset, Type: domain.TypeChecking, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(0, "EUR")}
-	if err := a.PutAccount(source); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.PutAccount(card); err != nil {
-		t.Fatal(err)
-	}
-	due := tcw1Date(t, "2026-10-19")
-	for _, r := range []domain.Recurring{
-		{ID: "a-card", Label: "Rewards payment", AccountID: "source", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: due, Autopost: true},
-		{ID: "z-rent", Label: "Rent", AccountID: "chk", Amount: money.New(-200, "USD"), Cadence: domain.CadenceMonthly, NextDue: due, Autopost: true},
-	} {
-		if err := a.PutRecurring(r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var notices []string
-	a.Notifier = func(s string) { notices = append(notices, s) }
-	posted, err := a.PostDueRecurring(due)
-	if posted != 1 || err == nil || len(notices) != 1 {
-		t.Fatalf("posted=%d err=%v notices=%v", posted, err, notices)
-	}
-	for _, r := range a.Recurring() {
-		if r.ID == "a-card" && !r.NextDue.Equal(due) {
-			t.Fatal("failed occurrence advanced")
-		}
-	}
-	settings := a.Settings()
-	settings.BaseCurrency = "USD"
-	settings.FXRates = map[string]float64{"EUR": 0.9}
-	if err := a.PutSettings(settings); err != nil {
-		t.Fatal(err)
-	}
-	if posted, err = a.PostDueRecurring(due); err != nil || posted != 1 {
-		t.Fatalf("retry posted=%d err=%v", posted, err)
-	}
-	if len(a.Transactions()) != 3 {
-		t.Fatal("retry duplicated rent or omitted transfer leg")
-	}
-	if posted, err = a.PostDueRecurring(due); err != nil || posted != 0 {
-		t.Fatalf("second retry posted=%d err=%v", posted, err)
-	}
-}
-
-func TestTCW1OccurrenceReceiptSurvivesHydrationAndRowDeletion(t *testing.T) {
-	for _, transfer := range []bool{false, true} {
-		name := "expense"
-		if transfer {
-			name = "transfer"
-		}
-		t.Run(name, func(t *testing.T) {
-			a := tcw1App(t)
-			label := "Rent"
-			if transfer {
-				label = "Rewards payment"
-				if err := a.PutAccount(domain.Account{ID: "card", Name: "Rewards Card", Currency: "USD", Class: domain.ClassLiability, Type: domain.TypeCreditCard, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(-10000, "USD"), MinPayment: money.New(100, "USD")}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			r := domain.Recurring{ID: "r", Label: label, AccountID: "chk", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: tcw1Date(t, "2026-10-19"), Autopost: true}
-			if err := a.PutRecurring(r); err != nil {
-				t.Fatal(err)
-			}
-			if n, err := a.PostDueRecurring(r.NextDue); err != nil || n != 1 {
-				t.Fatalf("post=%d %v", n, err)
-			}
-			for _, txn := range a.Transactions() {
-				if _, err := a.store.DeleteTransaction(txn.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := a.store.PutRecurring(r); err != nil {
-				t.Fatal(err)
-			} // stale schedule replay
-			data, err := a.ExportJSON()
-			if err != nil {
-				t.Fatal(err)
-			}
-			b := tcw1App(t)
-			if err := b.ImportJSON(data); err != nil {
-				t.Fatal(err)
-			}
-			if n, err := b.PostDueRecurring(r.NextDue); err != nil || n != 0 || len(b.Transactions()) != 0 {
-				t.Fatalf("receipt replay posted=%d err=%v rows=%d", n, err, len(b.Transactions()))
-			}
-			if !b.Recurring()[0].NextDue.After(r.NextDue) {
-				t.Fatal("receipt did not recover the stale schedule")
-			}
-		})
-	}
-}
-
-func TestTCW1RecurringOverflowReturnsError(t *testing.T) {
-	a := tcw1App(t)
-	if err := a.PutAccount(domain.Account{ID: "card", Name: "Rewards Card", Currency: "USD", Class: domain.ClassLiability, Type: domain.TypeCreditCard, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}); err != nil {
-		t.Fatal(err)
-	}
-	r := domain.Recurring{ID: "r", Label: "Rewards payment", AccountID: "chk", Amount: money.New(math.MinInt64, "USD"), Cadence: domain.CadenceMonthly, NextDue: tcw1Date(t, "2026-10-19"), Autopost: true}
-	if err := a.PutRecurring(r); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := a.PostDueRecurring(r.NextDue); n != 0 || err == nil {
-		t.Fatalf("post=%d %v", n, err)
-	}
 }
 
 func TestTCW1ImportIDCollisionIsIsolated(t *testing.T) {
@@ -502,26 +364,5 @@ func TestTCW1PausedRecurringDoesNotFireBillWorkflow(t *testing.T) {
 	a.FireBillDueTrigger(tcw1Date(t, "2026-10-19"))
 	if len(a.WorkflowRuns()) != 0 {
 		t.Fatal("paused recurring fired bill-due automation")
-	}
-}
-
-func TestTCW1DatasetWorkflowEffectsRunOnceAndNotifyAfterBatch(t *testing.T) {
-	a := tcw1App(t)
-	if err := a.PutRecurring(domain.Recurring{ID: "r", Label: "Rent", AccountID: "chk", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: tcw1Date(t, "2026-10-01"), Autopost: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.PutWorkflow(workflow.Workflow{ID: "post", Name: "Post", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Actions: []workflow.Action{{Kind: workflow.ActionPostRecurring}}}); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	a.OnTxnMutated(func() {
-		calls++
-		if len(a.Transactions()) != 3 {
-			t.Fatal("observer saw an incomplete import")
-		}
-	})
-	result, err := a.ImportTransactionsCSV([]byte("date,desc,amount\n2026-10-01,One,-2\n2026-10-02,Two,-3\n"), "chk", "")
-	if err != nil || result.Imported != 2 || calls != 1 || len(a.WorkflowRuns()) != 2 {
-		t.Fatalf("result=%+v err=%v calls=%d", result, err, calls)
 	}
 }

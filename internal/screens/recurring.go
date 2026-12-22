@@ -14,6 +14,7 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
@@ -352,13 +354,12 @@ func RhythmSurface(props rhythmSurfaceProps) ui.Node {
 	toggleMetrics := ui.UseEvent(Prevent(func() { showMetrics.Set(!showMetrics.Get()) }))
 	postMsg := ui.UseState("")
 	postDue := ui.UseEvent(Prevent(func() {
-		n, err := app.PostDueRecurring(time.Now())
-		if err != nil {
-			postMsg.Set(err.Error())
+		n, problem := postDueRecurring()
+		if problem != "" {
+			postMsg.Set(problem)
 			return
 		}
 		postMsg.Set(uistate.T("recurring.posted", plural(n, "transaction")))
-		uistate.BumpDataRevision()
 	}))
 
 	// The page's reason to exist — the tideline hero, the overdue strip and the
@@ -380,20 +381,22 @@ func RhythmSurface(props rhythmSurfaceProps) ui.Node {
 			}
 			uistate.ConfirmModal(uistate.T("recurring.deleteConfirm", name), true, func(ok bool) {
 				if ok {
-					_ = app.DeleteRecurring(rid)
-					uistate.BumpDataRevision()
+					doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+						_, err := api.Remove(ctx, rid)
+						return err
+					})
 				}
 			})
 		},
 		OnPauseToggle: func(r domain.Recurring) {
-			r.Paused = !r.Paused
-			if err := app.PutRecurring(r); err == nil {
-				uistate.BumpDataRevision()
-			}
+			doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+				_, err := api.Pause(ctx, r.ID, !r.Paused)
+				return err
+			})
 		},
 		OnCancelWatch: func(r domain.Recurring) {
-			if err := app.MarkSubscriptionCancelled(r.Label, time.Now()); err == nil {
-				uistate.BumpDataRevision()
+			if problem := cancelSubscriptions(r.Label); problem != "" {
+				uistate.PostNotice(problem, true)
 			}
 		},
 		OnCopyVar: func(v string) {
@@ -412,16 +415,7 @@ func RhythmSurface(props rhythmSurfaceProps) ui.Node {
 		},
 		OnViewBudget: func(domain.Recurring) { nav.Navigate(uistate.RoutePath("/budgets")) },
 		OnMarkPaid: func(occ recurOccurrence) {
-			b := occ.R
-			billID := "recurring:" + b.ID
-			if err := app.RecordBillPayment(billID, b.Label, b.Amount); err != nil {
-				postMsg.Set(err.Error())
-				return
-			}
-			if err := app.MarkOccurrencePaid(billID, occ.Date); err != nil {
-				app.Log().Error("mark occurrence paid", "billID", billID, "err", err)
-			}
-			uistate.BumpDataRevision()
+			payRecurring(recurringkernel.Payment{ID: occ.R.ID, Due: occ.Date})
 		},
 	}
 

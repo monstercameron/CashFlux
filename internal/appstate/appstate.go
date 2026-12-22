@@ -47,7 +47,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/services"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
-	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/txnmove"
@@ -108,6 +107,8 @@ type App struct {
 	// permits the action. Injected via SetActiveRoleFunc; nil ⇒ permissive
 	// (RoleOwner). See readonly.go for the seam design.
 	activeRoleFn func() domain.MemberRole
+	// upkeep is made the first time it is needed. See Upkeep.
+	upkeep Upkeep
 }
 
 // Default is the process-wide App, set by Init and read by screens.
@@ -1601,8 +1602,8 @@ func (a *App) DeleteConversation(id string) error {
 	return a.del("conversation", id, a.store.DeleteConversation)
 }
 
-// PutRecurring saves a recurring cash flow. It needs an ID, a label, a currency
-// on the amount, and a cadence.
+// PutRecurring stores a recurring cash flow and nothing else. It needs an ID, a label, a currency
+// on the amount, and a cadence. Only tests use it: the app saves through internal/kernel/recurring.
 func (a *App) PutRecurring(r domain.Recurring) error {
 	if err := a.roleGuard(); err != nil {
 		return err
@@ -1623,109 +1624,7 @@ func (a *App) PutRecurring(r domain.Recurring) error {
 		return err
 	}
 	a.log.Info("recurring saved", "id", r.ID)
-	// XC3: keep the system-managed sinking-fund goal in sync with the smoothing flag
-	// (create/maintain when smoothing is on, dissolve when it is off).
-	if err := a.syncSmoothingGoal(r); err != nil {
-		a.log.Warn("smoothing goal sync failed", "recurring", r.ID, "err", err)
-	}
 	return nil
-}
-
-// RecordBillPayment logs a payment for an upcoming bill (C57), dated today. For a
-// liability-account bill (accountID is a real account), it posts a positive
-// transaction that reduces the owed balance. For a recurring bill (accountID is
-// "recurring:<id>"), it posts the recurring's amount to its account/category and
-// advances the recurring's NextDue so it's no longer shown as due.
-// RecordBillPaymentForOccurrence records a payment for a specific bill
-// occurrence date. When paying a future recurring occurrence while an earlier
-// occurrence is still unpaid (e.g. marking January paid while December is
-// overdue, #185), it posts the transaction and marks the chosen occurrence paid
-// without silently advancing NextDue past the earlier unpaid bill.
-func (a *App) RecordBillPaymentForOccurrence(accountID, name string, amount money.Money, dueDate time.Time) error {
-	now := a.clock()
-	if rid, ok := strings.CutPrefix(accountID, "recurring:"); ok {
-		for _, r := range a.Recurring() {
-			if r.ID != rid {
-				continue
-			}
-			if r.AccountID == "" {
-				return fmt.Errorf("appstate: recurring %q has no account to post to", r.Label)
-			}
-			dueDay := time.Date(dueDate.Year(), dueDate.Month(), dueDate.Day(), 0, 0, 0, 0, time.UTC)
-			nextDay := time.Date(r.NextDue.Year(), r.NextDue.Month(), r.NextDue.Day(), 0, 0, 0, 0, time.UTC)
-			if !dueDate.IsZero() && !r.NextDue.IsZero() && dueDay.After(nextDay) {
-				// Early payment for a future occurrence: post the transaction and
-				// mark that specific occurrence paid without clearing the earlier one.
-				t := domain.Transaction{
-					ID:         id.New(),
-					AccountID:  r.AccountID,
-					CategoryID: r.CategoryID,
-					Amount:     r.Amount,
-					Date:       now,
-					Payee:      r.Label,
-					Desc:       r.Label,
-					Note:       "Payment for " + dueDate.Format("2006-01-02"),
-					Source:     domain.TxnSourceRecurring,
-				}
-				if err := a.PutTransaction(t); err != nil {
-					return err
-				}
-				return a.MarkOccurrencePaid(accountID, dueDate)
-			}
-			posted, err := a.postRecurringOccurrence(r, now)
-			if err == nil && posted {
-				a.fireTxnMutated()
-			}
-			if err != nil {
-				return err
-			}
-			if !dueDate.IsZero() {
-				_ = a.MarkOccurrencePaid(accountID, dueDate)
-			}
-			return nil
-		}
-		return fmt.Errorf("appstate: recurring bill not found")
-	}
-	return a.RecordBillPayment(accountID, name, amount)
-}
-
-func (a *App) RecordBillPayment(accountID, name string, amount money.Money) error {
-	now := a.clock()
-	if rid, ok := strings.CutPrefix(accountID, "recurring:"); ok {
-		for _, r := range a.Recurring() {
-			if r.ID != rid {
-				continue
-			}
-			if r.AccountID == "" {
-				return fmt.Errorf("appstate: recurring %q has no account to post to", r.Label)
-			}
-			posted, err := a.postRecurringOccurrence(r, now)
-			if err == nil && posted {
-				a.fireTxnMutated()
-			}
-			return err
-		}
-		return fmt.Errorf("appstate: recurring bill not found")
-	}
-	// A bill payment posted straight to a liability account must reduce the debt
-	// under that account's at-rest sign convention (see transfer.Arriving) —
-	// the raw bill amount only did so for negative-stored debts.
-	for _, ac := range a.Accounts() {
-		if ac.ID == accountID && ac.Class == domain.ClassLiability {
-			paid, err := amount.AbsChecked()
-			if err != nil {
-				return fmt.Errorf("appstate: bill amount: %w", err)
-			}
-			amount.Amount = transfer.Arriving(ac, paid.Amount)
-			break
-		}
-	}
-	t := domain.Transaction{
-		ID: id.New(), AccountID: accountID, Amount: amount, Date: now,
-		Payee: name, Desc: "Bill payment: " + name,
-		Source: domain.TxnSourceRecurring,
-	}
-	return a.PutTransaction(t)
 }
 
 // RecurringPaymentSuggestions returns review-only suggestions for expense rows
@@ -1733,22 +1632,6 @@ func (a *App) RecordBillPayment(accountID, name string, amount money.Money) erro
 // changes transaction history.
 func (a *App) RecurringPaymentSuggestions() []txnclassify.PaymentSuggestion {
 	return txnclassify.FindRecurringPaymentSuggestions(a.Transactions(), a.Accounts(), a.Recurring())
-}
-
-// DeleteRecurring removes a recurring cash flow.
-func (a *App) DeleteRecurring(id string) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	// XC3: dissolve the system-managed sinking fund (releasing its earmarks) before
-	// the recurring itself is removed.
-	if err := a.dissolveSmoothingGoal(id); err != nil {
-		a.log.Warn("smoothing goal dissolve failed", "recurring", id, "err", err)
-	}
-	// XC5→XC8: deleting a crept recurring satisfies the "cancel" intent, so
-	// auto-resolve any price-creep task watching it.
-	a.resolvePriceCreepTasksForDeletedRecurring(id)
-	return a.del("recurring", id, a.store.DeleteRecurring)
 }
 
 // PutAllocProfile saves a capital-allocation weight profile (needs an ID and a name).
@@ -2232,9 +2115,7 @@ func (a *App) applyEffect(e workflow.Effect) {
 			a.Notifier(e.Message)
 		}
 	case workflow.ActionPostRecurring:
-		if _, err := a.PostDueRecurring(a.clock()); err != nil {
-			a.logErr("workflowPostRecurring", err)
-		}
+		a.postDueBills()
 	case workflow.ActionFlagBudgetOver:
 		a.applyFlagBudgetOver()
 	case workflow.ActionAgentRun:
@@ -2340,101 +2221,6 @@ func (a *App) DatasetBytes() int {
 		return 0
 	}
 	return len(b)
-}
-
-// PostDueRecurring posts a transaction for each autopost recurring whose NextDue
-// is on or before asOf, advancing NextDue past asOf — catching up any missed
-// periods (bounded). A recurring needs an account to post into; ones without one,
-// or without autopost, are skipped. Returns the number of posted occurrences.
-// Each occurrence commits its receipt, ledger rows and schedule advance together.
-// Failed occurrences remain due; independent recurring items continue posting.
-func (a *App) PostDueRecurring(asOf time.Time) (int, error) {
-	if err := a.roleGuard(); err != nil {
-		return 0, err
-	}
-	posted := 0
-	var failures []error
-	through := dateutil.CalendarDayUTC(asOf)
-	for _, r := range a.Recurring() {
-		if !r.Active() || !r.Autopost || r.AccountID == "" {
-			continue
-		}
-		for guard := 0; !dateutil.CalendarDayUTC(r.NextDue).After(through) && guard < 600; guard++ {
-			created, err := a.postRecurringOccurrence(r, r.NextDue)
-			if err != nil {
-				failure := fmt.Errorf("auto-post recurring %q: %w", r.Label, err)
-				failures = append(failures, failure)
-				a.log.Error("recurring occurrence was not posted", "recurring", r.ID, "due", dateutil.FormatDate(r.NextDue), "err", err)
-				if a.Notifier != nil {
-					a.Notifier("Could not post " + r.Label + ": " + err.Error())
-				}
-				break
-			}
-			if created {
-				posted++
-			}
-			r = r.Advance()
-		}
-	}
-	if posted > 0 {
-		a.fireTxnMutated()
-		a.log.Info("posted due recurring", "count", posted)
-	}
-	return posted, errors.Join(failures...)
-}
-
-// postRecurringOccurrence shares one durable identity between manual bill
-// payment and automatic posting. Calendar dates, rather than clock instants,
-// identify scheduled occurrences and determine when they become due.
-func (a *App) postRecurringOccurrence(r domain.Recurring, when time.Time) (bool, error) {
-	if err := a.roleGuard(); err != nil {
-		return false, err
-	}
-	if !r.Active() {
-		return false, fmt.Errorf("this recurring item is paused")
-	}
-	if r.NextDue.IsZero() {
-		return false, fmt.Errorf("the next due date is missing")
-	}
-	if _, err := r.Amount.AbsChecked(); err != nil {
-		return false, fmt.Errorf("recurring amount: %w", err)
-	}
-	operationID := fmt.Sprintf("recurring:%q:%s", r.ID, dateutil.FormatDate(r.NextDue))
-	when = dateutil.CalendarDayUTC(when)
-	txns := []domain.Transaction{{ID: transfer.RowID(operationID, "transaction"), AccountID: r.AccountID,
-		CategoryID: r.CategoryID, Date: when, Amount: r.Amount, Desc: r.Label, Source: domain.TxnSourceRecurring}}
-	accounts := a.Accounts()
-	if destination, ok := txnclassify.RecurringLiabilityDestination(r, accounts); ok {
-		magnitude, err := r.Amount.AbsChecked()
-		if err != nil {
-			return false, fmt.Errorf("recurring payment amount: %w", err)
-		}
-		from, to, err := a.transferAccounts(r.AccountID, destination.ID)
-		if err != nil {
-			return false, err
-		}
-		outAmount, inAmount, err := transfer.Amounts(from, to, magnitude.Amount, 0, a.transactionPairRates())
-		if err != nil {
-			return false, err
-		}
-		group := transfer.RowID(operationID, "group")
-		txns = []domain.Transaction{
-			{ID: transfer.RowID(operationID, "out"), AccountID: from.ID, TransferAccountID: to.ID, TransferGroupID: group, Amount: outAmount, Date: when, Desc: r.Label, Payee: to.Name, Reviewed: true, Source: domain.TxnSourceRecurring},
-			{ID: transfer.RowID(operationID, "in"), AccountID: to.ID, TransferAccountID: from.ID, TransferGroupID: group, Amount: inAmount, Date: when, Desc: r.Label, Payee: from.Name, Reviewed: true, Source: domain.TxnSourceRecurring},
-		}
-	}
-	for _, txn := range txns {
-		if _, ok := domain.AccountByID(accounts, txn.AccountID); !ok {
-			return false, fmt.Errorf("choose an existing account")
-		}
-		if issues := validate.ValidateTransaction(txn, accounts...); !issues.OK() {
-			return false, issues
-		}
-		if err := a.validateCustom("transaction", txn.Custom); err != nil {
-			return false, err
-		}
-	}
-	return a.store.PutRecurringOccurrenceAtomic(operationID, r, r.Advance(), txns)
 }
 
 // RunDueScheduledWorkflows finds every enabled scheduled workflow whose NextRun
@@ -3057,7 +2843,7 @@ func (a *App) afterTransactionSaved(t domain.Transaction, existed bool, overBefo
 		// TX9: a posting transaction may settle an expected recurring occurrence —
 		// auto-create bill-match links for unambiguous 1:1 pairs (a data event,
 		// never a timer). Ambiguous occurrences are left for a manual match.
-		a.autoMatchBills(a.clock())
+		a.matchBills()
 	}
 }
 
@@ -4178,63 +3964,6 @@ func (a *App) Cancellations() []domain.SubscriptionCancellation {
 		a.logErr("subscription cancellations", err)
 		return v
 	})
-}
-
-// MarkSubscriptionCancelled records that the subscription identified by subName
-// was cancelled on the given date. If a cancellation record already exists for
-// this subscription name, it is updated rather than duplicated (dedupe by
-// SubName). subName must not be empty.
-func (a *App) MarkSubscriptionCancelled(subName string, on time.Time) error {
-	subName = strings.TrimSpace(subName)
-	if subName == "" {
-		return fmt.Errorf("appstate: subscription name is required")
-	}
-	// Dedupe: look for an existing record with the same SubName.
-	existing, err := a.store.ListSubscriptionCancellations()
-	if err != nil {
-		return err
-	}
-	for _, c := range existing {
-		if strings.EqualFold(strings.TrimSpace(c.SubName), subName) {
-			// Update the existing record in place.
-			c.CancelledOn = on
-			if err := a.store.PutSubscriptionCancellation(c); err != nil {
-				return err
-			}
-			a.log.Info("subscription cancellation updated", "subName", subName, "cancelledOn", on)
-			return nil
-		}
-	}
-	sc := domain.SubscriptionCancellation{
-		ID:          id.New(),
-		SubName:     subName,
-		CancelledOn: on,
-	}
-	if err := a.store.PutSubscriptionCancellation(sc); err != nil {
-		return err
-	}
-	a.log.Info("subscription marked cancelled", "subName", subName, "cancelledOn", on)
-	return nil
-}
-
-// UnmarkSubscriptionCancelled removes the cancellation record for subName. It
-// is a no-op (and returns nil) if no record exists for that name.
-func (a *App) UnmarkSubscriptionCancelled(subName string) error {
-	subName = strings.TrimSpace(subName)
-	existing, err := a.store.ListSubscriptionCancellations()
-	if err != nil {
-		return err
-	}
-	for _, c := range existing {
-		if strings.EqualFold(strings.TrimSpace(c.SubName), subName) {
-			if _, err := a.store.DeleteSubscriptionCancellation(c.ID); err != nil {
-				return err
-			}
-			a.log.Info("subscription cancellation removed", "subName", subName)
-			return nil
-		}
-	}
-	return nil
 }
 
 func (a *App) del(entity, id string, fn func(string) (bool, error)) error {

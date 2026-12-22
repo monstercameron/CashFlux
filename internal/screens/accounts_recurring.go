@@ -140,8 +140,8 @@ type accountRecurRowProps struct {
 func accountRecurRow(props accountRecurRowProps) ui.Node {
 	c := props.Candidate
 	track := ui.UseEvent(Prevent(func() {
-		if r, ok := ConfirmRecurCandidate(props.App, c, time.Now(), props.Base); ok {
-			uistate.PostUndoable(uistate.T("sm6.trackedUndo", r.Label))
+		if ConfirmRecurCandidate(c, props.Base) {
+			uistate.PostUndoable(uistate.T("sm6.trackedUndo", c.Payee))
 		}
 	}))
 

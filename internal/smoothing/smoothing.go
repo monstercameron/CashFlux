@@ -15,7 +15,6 @@ package smoothing
 import (
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -39,53 +38,14 @@ func MonthlyAccrual(r domain.Recurring) int64 {
 	return eq
 }
 
-// prevDue returns the due date one cadence step BEFORE from — the inverse of
-// domain.RecurringCadence.Next, used to walk a schedule backwards to the start of
-// a period window.
-func prevDue(c domain.RecurringCadence, from time.Time) time.Time {
-	switch c {
-	case domain.CadenceDaily:
-		return from.AddDate(0, 0, -1)
-	case domain.CadenceWeekly:
-		return from.AddDate(0, 0, -7)
-	case domain.CadenceBiweekly:
-		return from.AddDate(0, 0, -14)
-	case domain.CadenceSemimonthly:
-		return dateutil.AddMonths(from, -1)
-	case domain.CadenceQuarterly:
-		return dateutil.AddMonths(from, -3)
-	case domain.CadenceYearly:
-		return dateutil.AddMonths(from, -12)
-	default: // monthly and unknown
-		return dateutil.AddMonths(from, -1)
-	}
-}
-
 // OccurrencesIn returns the recurring's due dates that fall within the half-open
-// window [start, end), ordered ascending. It walks the schedule backward from
-// NextDue to the window start, then forward, so occurrences on either side of
-// NextDue are found. A degenerate or empty window returns nil.
+// window [start, end), ordered ascending, on either side of NextDue. A degenerate
+// or empty window returns nil.
 func OccurrencesIn(r domain.Recurring, start, end time.Time) []time.Time {
-	if !end.After(start) || r.NextDue.IsZero() || r.Cadence == "" {
+	if !end.After(start) {
 		return nil
 	}
-	d := r.NextDue
-	// Walk back until strictly before the window start.
-	for guard := 0; !d.Before(start) && guard < 4000; guard++ {
-		p := prevDue(r.Cadence, d)
-		if !p.Before(d) {
-			break // no progress — avoid an infinite loop
-		}
-		d = p
-	}
-	var out []time.Time
-	for guard := 0; d.Before(end) && guard < 4000; guard++ {
-		if !d.Before(start) {
-			out = append(out, d)
-		}
-		d = r.Cadence.Next(d)
-	}
-	return out
+	return r.DueDates(start, end.Add(-1))
 }
 
 // LandsIn reports whether a smoothed recurring's bill lands within [start, end) —

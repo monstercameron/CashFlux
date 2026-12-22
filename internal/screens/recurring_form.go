@@ -5,9 +5,10 @@
 package screens
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/amountmath"
@@ -15,8 +16,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/recurringview"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -43,21 +46,14 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 			base = b
 		}
 	}
-	dec := currency.Decimals(base)
 
 	isNew := props.ID == "" || props.ID == "new"
-	var existing domain.Recurring
-	if !isNew && app != nil {
-		for _, r := range app.Recurring() {
-			if r.ID == props.ID {
-				existing = r
-				break
-			}
-		}
-	}
+	// What the form was opened with. Saving checks that nobody changed the item since.
+	openedS := ui.UseState(recurFormSeed(props.ID, isNew))
+	existing, openProblem := openedS.Get().Form, openedS.Get().Problem
 
 	seedAmount, seedDir, seedDue := "", "out", ""
-	if !isNew {
+	if !isNew && openProblem == "" {
 		seedAmount = money.FormatMinor(existing.Amount.Abs().Amount, currency.Decimals(existing.Amount.Currency))
 		if !existing.Amount.IsNegative() {
 			seedDir = "in"
@@ -65,17 +61,23 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 		seedDue = existing.NextDue.Format("2006-01-02")
 	}
 
-	labelS := ui.UseState(existing.Label)
+	labelS := ui.UseState(existing.Name)
 	amountS := ui.UseState(seedAmount)
 	dirS := ui.UseState(seedDir)
-	cadenceS := ui.UseState(recurSeedCadence(existing))
+	cadenceS := ui.UseState(string(cmp.Or(existing.Cadence, domain.CadenceMonthly)))
 	accountS := ui.UseState(existing.AccountID)
 	categoryS := ui.UseState(existing.CategoryID)
-	autopostS := ui.UseState(existing.Autopost)
-	autopayS := ui.UseState(existing.Autopay)
-	smoothS := ui.UseState(existing.SmoothIntoBudgets)
+	autopostS := ui.UseState(existing.PostsItself)
+	autopayS := ui.UseState(existing.PaidByBiller)
+	smoothS := ui.UseState(existing.SetAside)
 	dueS := ui.UseState(seedDue)
-	errS := ui.UseState("")
+	errS := ui.UseState(openProblem)
+
+	var accounts []domain.Account
+	if app != nil {
+		accounts = app.Accounts()
+	}
+	cur := recurringview.AmountCurrency(existing.Amount.Currency, existing.AccountID, accountS.Get(), accounts, base)
 
 	onLabel := ui.UseEvent(func(v string) { labelS.Set(v) })
 	onAmount := ui.UseEvent(func(v string) { amountS.Set(v) })
@@ -84,19 +86,14 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 	onDue := ui.UseEvent(func(v string) { dueS.Set(v) })
 
 	save := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			return
-		}
-		label := strings.TrimSpace(labelS.Get())
-		if label == "" {
-			errS.Set(uistate.T("recurring.labelRequired"))
+		if app == nil || openProblem != "" {
 			return
 		}
 		// C561: this form's field became text (so a typed minus is not blocked by
 		// HTML range validation), which also means junk now reaches the validator.
 		// Route through the shared resolver so the sign rule and the two distinct
 		// error cases are the same here as everywhere else.
-		amt, _, err := amountmath.ParseSigned(amountS.Get(), dec, amountmath.DirectionFrom(dirS.Get()))
+		amt, _, err := amountmath.ParseSigned(amountS.Get(), currency.Decimals(cur), amountmath.DirectionFrom(dirS.Get()))
 		if err != nil {
 			if errors.Is(err, amountmath.ErrZeroAmount) {
 				errS.Set(uistate.T("recurring.amountRequired"))
@@ -105,39 +102,31 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 			}
 			return
 		}
-		nextDue := time.Now()
-		if !isNew {
-			nextDue = existing.NextDue
-		}
+		form := existing
+		form.Name, form.Amount = labelS.Get(), money.New(amt, cur)
+		form.Cadence = domain.RecurringCadence(cadenceS.Get())
 		if s := strings.TrimSpace(dueS.Get()); s != "" {
-			if d, derr := dateutil.ParseDate(s); derr == nil {
-				nextDue = d
+			if form.NextDue, err = dateutil.ParseDate(s); err != nil {
+				errS.Set(uistate.T("recurring.problem.date"))
+				return
 			}
 		}
-		rid := props.ID
-		if isNew {
-			rid = id.New()
-		}
-		// Auto-post needs an account to post into; without one the toggle is inert
-		// (and shown disabled), so never persist it on.
-		autopost := autopostS.Get() && accountS.Get() != ""
-		// XC3: smoothing only applies to annual/quarterly bills; never persist it on for
-		// a monthly-or-shorter cadence even if the toggle was left on after a cadence change.
-		cadence := domain.RecurringCadence(cadenceS.Get())
-		smooth := smoothS.Get() && (cadence == domain.CadenceYearly || cadence == domain.CadenceQuarterly)
-		r := domain.Recurring{
-			ID: rid, Label: label, Amount: money.New(amt, base),
-			Cadence: cadence, NextDue: nextDue,
-			AccountID: accountS.Get(), CategoryID: categoryS.Get(),
-			Autopost: autopost, Autopay: autopayS.Get(),
-			SmoothIntoBudgets: smooth,
-		}
-		if perr := app.PutRecurring(r); perr != nil {
-			errS.Set(perr.Error())
+		form.AccountID, form.CategoryID = accountS.Get(), categoryS.Get()
+		// Without an account the toggle is shown as off, so it is saved as off.
+		form.PostsItself, form.PaidByBiller = autopostS.Get() && accountS.Get() != "", autopayS.Get()
+		form.SetAside = smoothS.Get()
+		if problem := withRecurring(func(ctx context.Context, api recurringkernel.API) (err error) {
+			if isNew {
+				_, err = api.Add(ctx, form.Draft)
+			} else {
+				_, err = api.Edit(ctx, form)
+			}
+			return err
+		}); problem != "" {
+			errS.Set(problem)
 			return
 		}
 		errS.Set("")
-		uistate.BumpDataRevision()
 		if props.OnDone != nil {
 			props.OnDone()
 		}
@@ -151,9 +140,7 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 		cadenceOpts = append(cadenceOpts, Option(Value(string(c)), SelectedIf(cadenceS.Get() == string(c)), recurCadence(c)))
 	}
 	catOpts := []ui.Node{Option(Value(""), SelectedIf(categoryS.Get() == ""), uistate.T("recurring.noCategory"))}
-	var accounts []domain.Account
 	if app != nil {
-		accounts = app.Accounts()
 		for _, c := range app.Categories() {
 			catOpts = append(catOpts, Option(Value(c.ID), SelectedIf(categoryS.Get() == c.ID), c.Name))
 		}
@@ -174,7 +161,7 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 						{Value: "in", Label: uistate.T("recurring.dirIn"), TestID: "rec-dir-in"},
 					},
 				})),
-			labeledField(uistate.T("recurring.amountLabel", base),
+			labeledField(uistate.T("recurring.amountLabel", cur),
 				// C561: text + inputmode=decimal, not number + min=0. This form's save
 				// normalizes a typed sign to a magnitude and lets the direction toggle
 				// own it (`if amt < 0 { amt = -amt }` below), but min="0" made a typed
@@ -222,13 +209,19 @@ func RecurringForm(props RecurringFormProps) ui.Node {
 	)
 }
 
-// recurSeedCadence returns the cadence to seed the form's select with: the
-// existing flow's cadence when editing, else monthly.
-func recurSeedCadence(existing domain.Recurring) string {
-	if existing.ID != "" {
-		return string(existing.Cadence)
+// recurOpened is what a form was opened with.
+type recurOpened struct {
+	Form    recurringkernel.Form
+	Problem string
+}
+
+// recurFormSeed returns the item to edit, or an empty form with the id of a new one.
+func recurFormSeed(itemID string, isNew bool) recurOpened {
+	if isNew {
+		return recurOpened{Form: recurringkernel.Form{Draft: recurringkernel.Draft{ID: kernel.NewID()}}}
 	}
-	return string(domain.CadenceMonthly)
+	form, problem := openRecurring(itemID)
+	return recurOpened{Form: form, Problem: problem}
 }
 
 // recurAutopostWrapClass dims the auto-post toggle while no account is linked (the
