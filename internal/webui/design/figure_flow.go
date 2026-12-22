@@ -168,9 +168,10 @@ var (
 		return css.Style(css.Decls("position: relative; display: grid; margin: 0; padding: 0; list-style: none; min-width: 0"),
 			css.Container(wideFlow, css.Decls("display: block")))
 	}}
+	// The names, the ribbons and the bar in the middle glide by the same clock and arrive together. A
+	// transition would also carry the names from the list of a phone to their ribbons.
 	flowItem = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Container(wideFlow, css.Decls("position: absolute; inset: 0; pointer-events: none; translate: 0 var(--side)")),
-			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("translate var(--fw-duration-long) var(--fw-ease-out)")))
+		return css.Style(css.Container(wideFlow, css.Decls("position: absolute; inset: 0; pointer-events: none; translate: 0 var(--side)")))
 	}}
 	flowEnd = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
@@ -221,8 +222,7 @@ var (
 			css.Container(wideFlow, css.Decls("border: none; padding: 0")))
 	}}
 	flowBar = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: none"), css.Container(wideFlow, css.Decls("display: block; position: absolute; inset: 0; translate: 0 6%; scale: 1 var(--tall); background: var(--fw-fg)")),
-			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("scale var(--fw-duration-long) var(--fw-ease-out)")))
+		return css.Style(css.Decls("display: none"), css.Container(wideFlow, css.Decls("display: block; position: absolute; inset: 0; translate: 0 6%; scale: 1 var(--tall); background: var(--fw-fg)")))
 	}}
 	// What is read out on a wide drawing: the whole, or the end somebody points at.
 	flowSays = ds.Lazy{Build: func() css.Sheet {
@@ -263,15 +263,17 @@ func (o FlowOpts) draw(ctx context.Context, s *stage) h.Node {
 				return strconv.FormatFloat(flowLines(len(o.From(t)), len(o.To(t))), 'f', 0, 64)
 			}),
 			h.If(func(t *rx.Track) bool { return len(o.From(t)) > 0 }, func(ctx context.Context) h.Node {
-				return h.Fragment(flowEnds(s, from, true), flowRibbons(ctx, s, plot, from, true))
+				return h.Fragment(flowEnds(ctx, s, plot, from, true), flowRibbons(ctx, s, plot, from, true))
 			}),
-			o.middle(s, begins),
-			flowRibbons(ctx, s, plot, to, false), flowEnds(s, to, false)))
+			o.middle(ctx, s, plot, begins),
+			flowRibbons(ctx, s, plot, to, false), flowEnds(ctx, s, plot, to, false)))
 	})
 }
 
 // middle is the bar everything passes, with what is read out above it.
-func (o FlowOpts) middle(s *stage, begins rx.Getter[string]) h.Node {
+func (o FlowOpts) middle(ctx context.Context, s *stage, plot *h.ElRef, begins rx.Getter[string]) h.Node {
+	v := visitOf(ctx)
+	tall := v.glide(ctx, func() bool { return v.moves(plot) }, func(t *rx.Track) []float64 { _, _, tall := o.plan(t); return []float64{tall} })
 	whole := func(t *rx.Track) PicturePart {
 		end := o.Through(t)
 		return PicturePart{ID: end.ID, Name: end.Name, Value: FullAmount(end.Amount), Note: end.Note}
@@ -284,7 +286,7 @@ func (o FlowOpts) middle(s *stage, begins rx.Getter[string]) h.Node {
 	}
 	return h.Div(flowThrough.Sheet(),
 		h.P(plainStyle.Sheet(), flowSum.Sheet(), h.Span(h.Text(func(t *rx.Track) string { return whole(t).Name })), h.T(" "), h.Span(h.Text(func(t *rx.Track) string { return whole(t).Value }))),
-		h.Div(flowBar.Sheet(), h.Aria("hidden", "true"), css.BindProp("--tall", func(t *rx.Track) string { _, _, tall := o.plan(t); return percent(tall) })),
+		h.Div(flowBar.Sheet(), h.Aria("hidden", "true"), css.BindProp("--tall", func(t *rx.Track) string { return percent(tall(t)[0]) })),
 		h.Div(flowSays.Sheet(), h.Aria("hidden", "true"), h.Data("reads", ""), h.BindAttr("data-begins", begins),
 			h.Span(readName.Sheet(), h.Text(func(t *rx.Track) string { return now(t).Name })),
 			h.Span(readValue.Sheet(), h.Text(func(t *rx.Track) string { return now(t).Value })),
@@ -355,9 +357,11 @@ func flowMark(at []float64, mirrored bool) string {
 	return "M" + x + " " + n(at[0]-half) + "h14V" + n(at[0]+half) + "h-14Z"
 }
 
-func flowEnds(s *stage, side rx.Getter[[]ribbon], from bool) h.Node {
-	return h.Ul(flowSide.Sheet(), h.Role("list"), h.ForSlice(side, ribbonID, sameRibbon, func(_ context.Context, item rx.Read[ribbon], _ rx.Read[int]) h.Node {
-		return h.Li(flowItem.Sheet(), css.BindProp("--side", func(t *rx.Track) string { return percent(item.Get(t).side) }), s.flowEnd(item, from))
+func flowEnds(ctx context.Context, s *stage, plot *h.ElRef, side rx.Getter[[]ribbon], from bool) h.Node {
+	v := visitOf(ctx)
+	return h.Ul(flowSide.Sheet(), h.Role("list"), h.ForSlice(side, ribbonID, sameRibbon, func(ctx context.Context, item rx.Read[ribbon], _ rx.Read[int]) h.Node {
+		at := v.glide(ctx, func() bool { return v.moves(plot) }, func(t *rx.Track) []float64 { return []float64{item.Get(t).side} })
+		return h.Li(flowItem.Sheet(), css.BindProp("--side", func(t *rx.Track) string { return percent(at(t)[0]) }), s.flowEnd(item, from))
 	}))
 }
 

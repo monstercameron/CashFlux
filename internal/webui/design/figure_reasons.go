@@ -127,6 +127,8 @@ var (
 			css.Container(wideReasons, css.Decls("order: 1; padding-block-end: var(--fw-space-sm)")))...)
 	}}
 	// The bar lies on its side on a phone and stands on a wide screen. Both take the same two shares.
+	// They glide by themselves: a transition would also carry the bar from one arrangement to the other
+	// when the screen is turned, bent on its way.
 	reasonTrack = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 1 / -1; position: relative; width: 100%; height: 0.875rem; overflow: clip"),
 			css.Container(wideReasons, css.Decls("order: 2; height: 13rem")))
@@ -136,8 +138,7 @@ var (
 			css.AttrSel(`[data-kind="down"]`, css.Decls("background: var(--fw-chart-3)")),
 			css.AttrSel(`[data-kind="level"]`, css.Decls("scale: none; border-inline-start: 0.1875rem solid var(--fw-fg); background: none")),
 			css.Container(wideReasons, css.Decls("inset: 0 22%; transform-origin: 50% 100%; translate: 0 var(--up); scale: 1 var(--size)"),
-				css.AttrSel(`[data-kind="level"]`, css.Decls("inset: 0; border-inline-start: none; border-block-end: 0.1875rem solid var(--fw-fg)"))),
-			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("translate var(--fw-duration-long) var(--fw-ease-out), scale var(--fw-duration-long) var(--fw-ease-out)")))
+				css.AttrSel(`[data-kind="level"]`, css.Decls("inset: 0; border-inline-start: none; border-block-end: 0.1875rem solid var(--fw-fg)"))))
 	}}
 	// A thin line carries the level over to the next reason.
 	reasonLink = ds.Lazy{Build: func() css.Sheet {
@@ -148,23 +149,27 @@ var (
 
 func (o ReasonsOpts) draw(ctx context.Context, s *stage) h.Node {
 	return opened(ctx, s.name+" ink", h.Ol(reasonsStyle.Sheet(), h.Role("list"), h.ForSlice(o.steps, func(st step) string { return st.part.ID }, func(a, b step) bool { return a == b },
-		func(_ context.Context, item rx.Read[step], _ rx.Read[int]) h.Node {
-			return h.Li(reasonItem.Sheet(), o.reason(s, item))
+		func(ctx context.Context, item rx.Read[step], _ rx.Read[int]) h.Node {
+			return h.Li(reasonItem.Sheet(), o.reason(ctx, s, item))
 		})))
 }
 
 // reason is one column or row. It is a button when it leads somewhere.
-func (o ReasonsOpts) reason(s *stage, item rx.Read[step]) h.Node {
+func (o ReasonsOpts) reason(ctx context.Context, s *stage, item rx.Read[step]) h.Node {
+	v, track := visitOf(ctx), &h.ElRef{}
 	part := func(t *rx.Track) PicturePart { return item.Get(t).part }
 	kind := h.BindAttr("data-kind", func(t *rx.Track) string { return item.Get(t).kind })
-	share := func(name string, pick func(step) float64) h.Item {
-		return css.BindProp(name, func(t *rx.Track) string { return percent(pick(item.Get(t))) })
+	at := v.glide(ctx, func() bool { return v.moves(track) }, func(t *rx.Track) []float64 {
+		now := item.Get(t)
+		return []float64{now.low, now.size, now.level}
+	})
+	share := func(name string, which int, sign float64) h.Item {
+		return css.BindProp(name, func(t *rx.Track) string { return percent(sign * at(t)[which]) })
 	}
 	items := []h.Item{reasonBox.Sheet(),
 		h.Span(reasonName.Sheet(), h.Text(func(t *rx.Track) string { return part(t).Name })), h.T(" "),
 		h.Span(reasonAmount.Sheet(), toneAttr(func(t *rx.Track) Tone { return part(t).Tone }), h.Text(func(t *rx.Track) string { return part(t).Value })),
-		h.Span(reasonTrack.Sheet(), h.Aria("hidden", "true"), share("--low", func(s step) float64 { return s.low }), share("--up", func(s step) float64 { return -s.low }),
-			share("--level", func(s step) float64 { return -s.level }), css.BindProp("--size", func(t *rx.Track) string { return percent(item.Get(t).size) }),
+		h.Span(reasonTrack.Sheet(), h.Ref(track), h.Aria("hidden", "true"), share("--low", 0, 1), share("--up", 0, -1), share("--size", 1, 1), share("--level", 2, -1),
 			h.Span(reasonLink.Sheet()), h.Span(reasonBar.Sheet(), kind))}
 	id := item.Peek().part.ID
 	if s.choose == nil || id == fromID || id == toID {

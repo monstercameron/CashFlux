@@ -21,11 +21,12 @@ import (
 )
 
 // The clock of the app. Every movement takes its time from here, so that the page writes itself in
-// one go: the figure of the answer counts, and before it stands the picture below begins.
+// one go: the figure of the answer counts, and before it stands the picture below begins. Everything
+// stands after 600 ms.
 var (
 	countTime  = ds.Duration("--fw-duration-glyph-brisk")
 	drawWait   = ds.Duration("--fw-duration-fast")
-	drawTime   = ds.Duration("--fw-duration-glyph-steady")
+	drawTime   = ds.Duration("--fw-duration-glyph-brisk")
 	changeTime = ds.Duration("--fw-duration-long")
 	dropTime   = ds.Duration("--fw-duration-slow")
 

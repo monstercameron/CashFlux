@@ -51,7 +51,9 @@ func opened(ctx context.Context, name string, items ...h.Item) h.Node {
 }
 
 // glide returns numbers that go from their old values to the new ones in the time a change takes.
-// moves says whether they may; numbers of another count jump, because there is nothing between.
+// moves says whether they may; numbers of another count jump, because there is nothing between. They
+// arrive in time also when the browser drops frames, or draws none because the page is hidden: a frame
+// counts for 50 ms at most, so a clock of its own ends the movement.
 func (m *motions) glide(ctx context.Context, moves func() bool, target rx.Getter[[]float64]) rx.Getter[[]float64] {
 	shown := rx.NewEqual(target(rx.Untracked()), slices.Equal[[]float64])
 	var stop guarded[func()]
@@ -73,7 +75,7 @@ func (m *motions) glide(ctx context.Context, moves func() bool, target rx.Getter
 			return
 		}
 		passed := 0.0
-		stop.set(m.frames.Subscribe(func(dt float64) bool {
+		leave := m.frames.Subscribe(func(dt float64) bool {
 			passed += dt / float64(changeTime.Milliseconds())
 			if passed >= 1 {
 				shown.Set(to)
@@ -86,7 +88,12 @@ func (m *motions) glide(ctx context.Context, moves func() bool, target rx.Getter
 			}
 			shown.Set(now)
 			return true
-		}))
+		})
+		end := rx.After(ctx, changeTime, func() {
+			leave()
+			shown.Set(to)
+		})
+		stop.set(func() { leave(); end() })
 	})
 	return shown.Get
 }
