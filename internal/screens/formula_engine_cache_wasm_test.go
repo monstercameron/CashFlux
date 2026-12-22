@@ -93,13 +93,23 @@ func TestLiveEngineVarsCacheTracksPersistedInputsWithoutRevisionBump(t *testing.
 		t.Fatal("date-sensitive inputs must have distinct cache identities across days")
 	}
 
+	// Today is a day where the person is (#672): a month ends at their midnight and not at that of
+	// Greenwich, which is at 20:00 in New York.
+	newYork := time.FixedZone("EDT", -4*60*60)
+	evening := changedPlanning
+	for _, minute := range []time.Time{time.Date(2026, 10, 31, 19, 59, 0, 0, newYork), time.Date(2026, 10, 31, 20, 1, 0, 0, newYork)} {
+		evening.Now = minute
+		if raw, cached := liveEngineVarsRaw(app, evening), liveEngineVarsWithInputs(app, evening); raw["days_left"] != 1 || cached["days_left"] != 1 {
+			t.Fatalf("%s: days_left=%v, cached %v, want 1", minute, raw["days_left"], cached["days_left"])
+		}
+	}
 	beforeIntradayBoundary := changedPlanning
-	beforeIntradayBoundary.Now = time.Date(2026, 10, 31, 19, 59, 0, 0, time.FixedZone("EDT", -4*60*60))
+	beforeIntradayBoundary.Now = time.Date(2026, 10, 31, 23, 59, 0, 0, newYork)
 	afterIntradayBoundary := beforeIntradayBoundary
-	afterIntradayBoundary.Now = time.Date(2026, 10, 31, 20, 1, 0, 0, time.FixedZone("EDT", -4*60*60))
+	afterIntradayBoundary.Now = time.Date(2026, 11, 1, 0, 1, 0, 0, newYork)
 	beforeRaw := liveEngineVarsRaw(app, beforeIntradayBoundary)
 	afterRaw := liveEngineVarsRaw(app, afterIntradayBoundary)
-	if beforeRaw["days_left"] != 1 || afterRaw["days_left"] != 0 {
+	if beforeRaw["days_left"] != 1 || afterRaw["days_left"] != 30 {
 		t.Fatalf("fixture missed the exact month-end boundary: raw before=%v after=%v", beforeRaw["days_left"], afterRaw["days_left"])
 	}
 	beforeVars := liveEngineVarsWithInputs(app, beforeIntradayBoundary)

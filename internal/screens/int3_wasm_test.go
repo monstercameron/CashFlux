@@ -69,12 +69,19 @@ func TestINT3HistoricalPlanAndEditorUsePeriodBase(t *testing.T) {
 		t.Fatalf("January plan=%d", plan.normalizedBudgetTotal)
 	}
 	var draft budgetRowLimitDraftResult
+	var viewed state.Atom[period.Window]
 	f := render.New(t)
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(func() ui.Node {
+		viewed = uistate.UsePeriod()
 		draft = useBudgetRowLimitDraft(v.Statuses[0])
 		return Button(Attr("id", "edit-int3"), OnClick(draft.startLimitEdit), "Edit")
 	}))
+	// The editor opens with the amount in force in the period on screen (#321).
+	before := viewed.Get()
+	defer func() { viewed.Set(before) }()
+	viewed.Set(window)
+	f.Stabilize()
 	f.ByID("edit-int3").Click()
 	if draft.limitDraft.Get() != "500.00" {
 		t.Fatalf("historical draft=%q", draft.limitDraft.Get())
