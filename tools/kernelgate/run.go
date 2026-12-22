@@ -90,7 +90,96 @@ func checkVet(bool) (string, []string) {
 	if err != nil {
 		return "", []string{err.Error()}
 	}
+	if since != "" {
+		if failed := vetUsers(); failed != nil {
+			return "", failed
+		}
+	}
 	return "native and wasm", nil
+}
+
+// browserUsers are the packages outside the new app that are built for the browser.
+var browserUsers = []string{".", "./cmd/cashflux-web", "./internal/ai", "./internal/app", "./internal/screens", "./internal/uistate"}
+
+// altered matches a line of git diff -U0 that takes away or changes something other packages may use.
+var altered = regexp.MustCompile(`(?m)^-(func |type |var |const |\t[A-Z]\w*[ (])`)
+
+// vetUsers builds what imports a changed package and is on no other list: the current app for the
+// browser, and the commands. The tests of a commit do not reach them, so a changed function would
+// first fail on a train. A commit that only adds something breaks none of them, unless it changes
+// what all packages are built with.
+func vetUsers() []string {
+	out, err := command("", nil, "git", "diff", "-U0", "--no-renames", "--no-color", since, "HEAD", "--", "*.go", ":!*_test.go")
+	if err != nil {
+		return []string{"git diff: " + err.Error(), out}
+	}
+	breaks := altered.MatchString(out)
+	for _, target := range []struct {
+		env  []string
+		here func(string) bool
+	}{
+		{[]string{"GOOS=js", "GOARCH=wasm"}, func(p string) bool { return slices.Contains(browserUsers, p) }},
+		{nil, func(p string) bool { return strings.HasPrefix(p, "./cmd/") }},
+	} {
+		imports, err := importsOf(target.env, ".", "./cmd/...", "./internal/...")
+		if err != nil {
+			return []string{err.Error()}
+		}
+		all := slices.Sorted(maps.Keys(imports))
+		changed, err := changedPackages(all)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		if !breaks && len(changed) < len(all) {
+			return nil
+		}
+		users := usersOf(changed, imports)
+		users = slices.DeleteFunc(users, func(p string) bool { return !target.here(p) })
+		if len(users) == 0 {
+			continue
+		}
+		if out, err := build(target.env, append([]string{"vet"}, users...)...); err != nil {
+			return append([]string{"go vet of what uses the changed packages, " + strings.Join(target.env, " ")}, tail(out, 20)...)
+		}
+	}
+	return nil
+}
+
+// importsOf returns what each package of the patterns imports, with its tests. A package without a
+// file for this target is left out.
+func importsOf(env []string, patterns ...string) (map[string][]string, error) {
+	const format = `{{if or .GoFiles .TestGoFiles .XTestGoFiles}}{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}{{end}}`
+	out, err := command("", env, "go", append([]string{"list", "-e", "-f", format}, patterns...)...)
+	if err != nil {
+		return nil, fmt.Errorf("go list: %w: %s", err, strings.Join(tail(out, 5), "\n"))
+	}
+	imports := make(map[string][]string)
+	for line := range strings.Lines(out) {
+		names := strings.Fields(line)
+		for i, name := range names {
+			if name+"/" == module {
+				names[i] = "."
+			} else if local, ok := strings.CutPrefix(name, module); ok {
+				names[i] = "./" + local
+			}
+		}
+		if len(names) > 0 {
+			imports[names[0]] = names[1:]
+		}
+	}
+	return imports, nil
+}
+
+// usersOf returns the changed packages and those that import one of them.
+func usersOf(changed []string, imports map[string][]string) []string {
+	isChanged := func(p string) bool { return slices.Contains(changed, p) }
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(imports)) {
+		if isChanged(name) || slices.ContainsFunc(imports[name], isChanged) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // since is the commit of -since. Empty means that all packages are tested.
@@ -128,16 +217,9 @@ const oldScreenTests = "^(TestHooksKeepStableOrder|TestScreensUseCanonicalFontTo
 // hold lists of what every area stores. gated are the packages of goPackages, others those of the
 // current app.
 func affected(gated []string) (packages, others []string, err error) {
-	const format = `{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}`
-	out, err := command("", nil, "go", "list", "-f", format, "./internal/...")
+	imports, err := importsOf(nil, "./internal/...")
 	if err != nil {
-		return nil, nil, fmt.Errorf("go list: %w: %s", err, strings.Join(tail(out, 5), "\n"))
-	}
-	imports := make(map[string][]string)
-	for line := range strings.Lines(strings.ReplaceAll(out, module, "./")) {
-		if names := strings.Fields(line); len(names) > 0 {
-			imports[names[0]] = names[1:]
-		}
+		return nil, nil, err
 	}
 	all := slices.Sorted(maps.Keys(imports))
 	changed, err := changedPackages(all)
@@ -147,9 +229,9 @@ func affected(gated []string) (packages, others []string, err error) {
 	if len(changed) == len(all) { // the train runs the current app
 		return gated, nil, nil
 	}
+	reached := usersOf(changed, imports)
 	for _, name := range all {
-		isChanged := func(p string) bool { return slices.Contains(changed, p) }
-		if name != "./"+kernelDir && !isChanged(name) && !slices.ContainsFunc(imports[name], isChanged) {
+		if name != "./"+kernelDir && !slices.Contains(reached, name) {
 			continue
 		}
 		if slices.Contains(gated, name) {

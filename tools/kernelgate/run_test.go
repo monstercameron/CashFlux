@@ -18,3 +18,27 @@ func TestAFailureIsNotHiddenByThePackagesAfterIt(t *testing.T) {
 		t.Errorf("%d lines, from %q to %q", len(long), long[0], long[len(long)-1])
 	}
 }
+
+func TestWhoUsesAChangedPackage(t *testing.T) {
+	imports := map[string][]string{
+		".": {"./internal/app"}, "./internal/app": {"./internal/screens"}, "./internal/screens": {"fmt", "./internal/ai"},
+		"./internal/ai": {"fmt"}, "./cmd/server": {"./internal/ai"},
+	}
+	got := strings.Join(usersOf([]string{"./internal/ai"}, imports), " ")
+	if want := "./cmd/server ./internal/ai ./internal/screens"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}
+
+func TestWhatCanBreakOthers(t *testing.T) {
+	for diff, want := range map[string]bool{
+		"@@ -1 +1 @@\n-func ErrorMessage(status int) string {\n+func ErrorMessage(status int, body string) string {\n": true,
+		"@@ -9 +9 @@\n-\tTrial(ctx context.Context) error\n":                                                           true,
+		"@@ -9,0 +10 @@\n+func New() int {\n":                                                                          false,
+		"@@ -9 +9 @@\n-\t\treturn nil\n+\t\treturn err\n":                                                              false,
+	} {
+		if altered.MatchString(diff) != want {
+			t.Errorf("%q: want %v", diff, want)
+		}
+	}
+}
