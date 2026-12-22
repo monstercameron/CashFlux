@@ -183,8 +183,9 @@ The page in `internal/webui/pages/transactions` has everything of sections 1 to 
 - **On a phone the tools take one line**: "Search and filter" and "Select". The ways to arrange the page, with the calendar, are in the menu of the page there.
 - **A payment that is unusually high** is said in the color of things to watch, like one that was entered twice.
 
+- **For whom** shows in the list only when that is not simply the owner of the account, and **"need a look"** says why.
+
 Not in it yet:
 
-- **For whom** should show in the list only when that is not simply the owner of the account, and **"need a look"** should say why. Both wait for a field of the kernel.
 - **Add receipt** on one transaction. `AttachReceipt` takes a file that is already kept, and the kernel does not keep one from here yet. Receipts that are there are shown, open their file and can be taken off.
-- **The showpiece** (DESIGN_LANGUAGE.md): the month as a strip of its days above the list, each day inked by what was spent on it. Pointing or tapping reads out a day; choosing a day, or dragging over several, writes `from` and `to` into the address, so the list, the answer and the headings follow. The strip gives its days from `Calendar(view)` without `from` and `to`, so that it keeps showing the whole month while a part of it is chosen. On a phone it is two weeks to a row. A day without an exchange rate has no ink and says why. The sentence is the page's answer, the table is the calendar view. The strip is there for one month only, and not in a search or in the review.
+- **The showpiece** (DESIGN_LANGUAGE.md): the month as a strip of its days above the list, each day inked by what was spent on it. Pointing or tapping reads out a day; choosing a day writes it as `from` and `to` into the address, and choosing it again takes that back, so the list, the answer and the headings follow. The strip gives its days from `Calendar(view)` without `from` and `to`, so that it keeps showing the whole month while one of them is chosen. On a phone it is two weeks to a row. A day without an exchange rate has no ink and says why. The sentence is the page's answer, the table is the calendar view. The strip is there for one month only, and not in a search or in the review.

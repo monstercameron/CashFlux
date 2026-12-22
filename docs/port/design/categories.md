@@ -16,13 +16,13 @@ From `Page.Standing`: transactions of the last 12 months without transfers, coun
 
 | State | Sentence |
 | --- | --- |
-| `Some` | **18** transactions of the last 12 months have no category yet. |
+| `Some` | **18** transactions have no category yet. This is about the last 12 months. |
 | `Every` | Every transaction of the last 12 months has a category. |
 | `Waiting`, no transactions | Your 24 categories are ready for the first transactions. |
 | `NoCategories` | No answer; the empty view speaks. |
-| An exchange rate is missing, added to any | Amounts in CHF are left out, because they have no exchange rate. |
+| An exchange rate is missing | A line of attention, not part of the answer: Amounts in CHF are left out, because they have no exchange rate. **Add rate** |
 
-**Links**: "Sort them" → `/transactions?category=none&from=…&to=…` (with `Some`), "See spending by category" → `/reports` (not with `Waiting`), "Add rate" → `/settings?view=currencies` (rate missing).
+**Links**: "Sort them" → `/transactions?category=none&from=…&to=…` (with `Some`), "See spending by category" → `/reports` (not with `Waiting`).
 
 **Attention**, from `Page.Twins`, three at most: “Gas” is there twice. **Merge them** → `?merge=<id>&into=<id>`. Inside another category: “Gas” is there twice in Getting around.
 
@@ -81,9 +81,10 @@ WIDE, from 56.25 rem
 | --- | --- | --- | --- |
 | Head | `design.Page`; `Main` "Add category", `MainWhen` `CanEdit` and not empty; `MoreFn`: Merge categories (from two), Delete unused categories (when `Unused` is not 0); `ViewOnly` | `CanEdit`, `Unused` | `?open=new`, `?open=merge`, `?open=unused` |
 | Search | `design.Filters`, only `Search`, `KeepSearch` | `Matching` | `?q=` |
-| Lists | Two `design.Rows`, each with one `Group`: `Title` Spending or Income, `Note` "Last 12 months", `Total`. In the order of the kernel: by name, "Without a category" last | `Spending`, `Income` | |
+| Order | A menu beside the search with the order in use as its name: "Largest first", as the page opens, or "By name" | `View.By` | `?by=name` |
+| Lists | Two `design.Rows`, each with one `Group`: `Title` Spending or Income, `Note` "Last 12 months", `Total`. In the order of the kernel, "Without a category" last | `Spending`, `Income` | |
 | A row | `Title`, `Href` `?open=<id>`; `Total` with everything in it. `Detail` while closed: names of its subcategories. `Facts`: "$120 in Food itself" when both have something, "Tax-deductible". `Reading` in place of a zero: "Last used Mar 2024", "Nothing in it", and "$40 came back" when refunds are larger | `Category` | |
-| Subcategories | `Row.Rows`, `Row.Folded` (section 10a), at any depth. All closed at first; the page keeps which are open. While searching, all that match are open, with the categories they are in | `Category.In` | |
+| Subcategories | `Row.Rows`, `Row.Folded` (section 10a), at any depth. All closed at first; the address keeps which are open. A closed category in which a name stands twice says so. While searching, all that match are open, with the categories they are in | `Category.In` | |
 | Without a category | A last row without ⋯; `Href` as "Sort them". Absent at none | `Side.Without` | |
 | Row menu ⋯ | Edit, Merge into another, Add a category in it, Delete | `CanEdit` | `?edit=<id>`, `?merge=<id>`, `?open=new&category=<id>`, below |
 | **Delete** | Nothing uses it: at once, with Undo; what is in it moves up, and the message says so. Something uses it: opens `?merge=<id>`, which moves and deletes | `Category.Used` | `Remove(id, stamp)` |
@@ -122,21 +123,22 @@ WIDE, from 56.25 rem
 | Period of the top bar | Always the last 12 months, and it says so: long enough to tell what is in use. Months are in Reports |
 | Map and list, each with every category | One list that is both |
 | Amounts without subcategories; numbers of all time without splits | A category contains what is in it, rows add up to the total, and number and amount are about the same transactions (#648) |
-| Bars against the largest category | **Dropped**: nobody compares categories here, Reports does |
+| Bars against the largest category | A bar shows the share of all spending or income, not of the largest one. Months and comparisons are in Reports |
+| Order by name only | The largest first, by name as the other choice |
 | Sort by usage | **Merged** into "Delete unused categories", which is what it was for, and "Last used" in the rows |
 | Merge, and "Reassign before deleting" | One drawer that shows what moves, for both. "Merge into a new category" is typing a name; the new one takes over the marks for tax and the class for budgets (#646) |
 | No Undo | Undo for all of them |
 | Deleting an unused one without a word | A message with Undo |
-| Colour of a category | **Dropped**: no new page draws it, charts take their colours in order. What is saved stays saved. `kit.ColorField` is not needed |
+| Colour of a category | Kept for one thing: the bar under a category that shows its share of all spending, with its subcategories as parts of it. The names stand beside it, so that the colour never speaks alone. A form for choosing it is still to come |
 | Suggest categories (Smart+) | **Moved** to Transactions, where they are applied. "Sort them" leads there |
 | Error in a box on the page | At its field, or as the message of the action |
 | Tax-deductible, Schedule C line, subcategories at any depth, links to transactions and Reports | Kept |
 
-`widgets.Tree`, `TreeSelect` and `SortableList`, named in #419: a tree cannot show amounts and actions (Widgets #229), "Part of" is found by typing (#420), and the order is by name.
+`widgets.Tree`, `TreeSelect` and `SortableList`, named in #419: a tree cannot show amounts and actions (Widgets #229), "Part of" is found by typing (#420), and the order follows the amounts or the names.
 
 ## 7. Addresses and keys
 
-`/categories` with `q`. Drawers: `open=<id>`, `open=new` (with `category=<id>`, the one it is part of), `edit=<id>`, `merge=<id>` (with `into=<id>`), `open=merge`, `open=unused`.
+`/categories` with `q`, `by=name`, and `in=<id>` for each category that shows what is in it. Drawers: `open=<id>`, `open=new` (with `category=<id>`, the one it is part of), `edit=<id>`, `merge=<id>` (with `into=<id>`), `open=merge`, `open=unused`.
 
 `n` opens the form, `/` the search. Up and Down move between titles, Right opens a category and Left closes it, Enter opens its drawer. On a phone the arrow is a button of its own, 44 px, before the name.
 
@@ -167,8 +169,8 @@ Problem codes, worded in `internal/i18n`, start with `categories.problem.`: `nam
 
 The interface is `internal/kernel/categories/api.go`, which wins over 10b. The first version of the page leaves out, until the shared part or the interface has it:
 
-- **Search**, and in the drawer of a category the sentence about it and the menu More. They come with `design.Filters` and `design.Record`.
-- **Rows below rows.** A row names its subcategories, and its drawer lists them with their figures.
+- **The bars with the shares.** The kernel gives them (`Percent`, `Color`, `Parts`); `design.Row` has no part for them yet.
+- In the drawer of a category the sentence about it and the menu More. They come with `design.Record`.
 - **The live lines** of a merge and of a new kind. The merge says in words that everything moves and that the category is deleted.
 - **Merge categories** in More. A merge starts at a row, a drawer or the attention line, because a category that is picked in the form comes without its stamp.
 - **The numbers of the lines of Schedule C.** They change from year to year while the saved key stays, so only their names are shown.
