@@ -84,6 +84,8 @@ type Device struct {
 	// webKeyLeft says whether something else than the open household holds webKey. Nil means that nobody
 	// has looked since a workspace or a copy was saved.
 	webKeyLeft *bool
+	// savedThrough is the place among the changes that Save has reached.
+	savedThrough uint64
 }
 
 var _ settings.Host = (*Device)(nil)
@@ -159,13 +161,18 @@ func (d *Device) save(values map[string]string) error {
 			d.webKeyLeft = nil
 		}
 	}
-	if err := d.options.Drawer.Set(values); err != nil {
-		if errors.Is(err, ErrNoRoom) {
-			return invalid("", settings.ProblemNoRoom)
-		}
+	switch err := d.options.Drawer.Set(values); {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrNoRoom):
+		return invalid("", settings.ProblemNoRoom)
+	case errors.Is(err, ErrRefused):
+		return invalid("", ProblemRefused)
+	case errors.Is(err, ErrElsewhere):
+		return invalid("", ProblemElsewhere)
+	default:
 		return fmt.Errorf("save on the device: %w", err)
 	}
-	return nil
 }
 
 func (d *Device) state() (state, error) {
