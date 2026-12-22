@@ -19,7 +19,14 @@
 // when the arithmetic would not mean anything.
 package realizedrate
 
-import "time"
+import (
+	"math/big"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 // MinPostings is how many interest payments are needed before a rate can be
 // worked out.
@@ -69,33 +76,47 @@ type Result struct {
 	Days     int
 }
 
-// Measure works out the realized annual rate from interest postings against the
-// balance the money actually sat at.
+// Change is one movement of the account's balance: money in, money out, or interest.
+type Change struct {
+	Date  time.Time
+	Minor int64
+}
+
+// Measure works out the realized annual rate: the interest paid, over the average daily balance it
+// was paid on, for a year of 365 days. This is the relation Regulation DD uses for the yield earned
+// (12 CFR 1030, appendix A, part II), without its compounding, because the rate on an account is
+// the rate before compounding.
 //
-// avgBalanceMinor is the average balance over the span — the caller's figure,
-// because only it knows how the balance moved. A zero or negative average
-// balance yields Known=false: there is no rate on money that was not there.
-func Measure(postings []Posting, avgBalanceMinor int64, now time.Time) Result {
+// openingMinor is the balance before the first of changes, and changes is everything that moved the
+// balance since, the interest included, in any order. Payments and changes after now are ignored.
+// Known is false when the account was empty all the time: there is no rate on money that was not
+// there.
+func Measure(postings []Posting, openingMinor int64, changes []Change, now time.Time) Result {
 	var r Result
-	if len(postings) < MinPostings || avgBalanceMinor <= 0 {
-		return r
-	}
-	first, last := postings[0].Date, postings[0].Date
+	today := dateutil.CalendarDayUTC(now)
+	var first, last time.Time
 	for _, p := range postings {
-		if p.Date.Before(first) {
-			first = p.Date
+		day := dateutil.CalendarDayUTC(p.Date)
+		if day.After(today) {
+			continue
 		}
-		if p.Date.After(last) {
-			last = p.Date
+		if r.Postings == 0 || day.Before(first) {
+			first = day
 		}
-		r.TotalMinor += abs64(p.Minor)
+		if r.Postings == 0 || day.After(last) {
+			last = day
+		}
+		r.Postings++
+		amount, err := money.Abs(p.Minor)
+		if err != nil {
+			return Result{}
+		}
+		if r.TotalMinor, err = money.Add(r.TotalMinor, amount); err != nil {
+			return Result{}
+		}
 	}
-	// The span runs from the first posting to NOW rather than to the last one:
-	// interest that stopped three months ago is part of the story, and measuring
-	// only up to the final payment would quietly hide an account that went quiet.
-	end := now
-	if end.Before(last) {
-		end = last
+	if r.Postings < MinPostings {
+		return Result{}
 	}
 	// A payment covers the period BEFORE it, so the span has to include the first
 	// payment's own accrual period. Without it, twelve monthly payments look like
@@ -104,17 +125,55 @@ func Measure(postings []Posting, avgBalanceMinor int64, now time.Time) Result {
 	//
 	// The accrual period is taken as the average gap between postings, which is
 	// what the account's own rhythm says it is.
-	observed := end.Sub(first)
-	gap := last.Sub(first) / time.Duration(len(postings)-1)
-	days := int((observed + gap).Hours() / 24)
-	if days < MinDays {
+	gaps := r.Postings - 1
+	gap := (2*dateutil.DaysBetween(first, last) + gaps) / (2 * gaps)
+	from := first.AddDate(0, 0, -gap)
+	// The span ends with the last payment while the next one is not due: interest that is earned but
+	// not yet paid is no shortfall. Interest that stopped is part of the story, so once a payment is
+	// late by half its usual gap, the silence counts up to today.
+	end := last
+	if 2*dateutil.DaysBetween(last, today) > 3*gap {
+		end = today
+	}
+	r.Days = dateutil.DaysBetween(from, end)
+	if r.Days < MinDays {
+		return Result{}
+	}
+	balances := dayBalances(openingMinor, changes, from, end)
+	if balances.Sign() <= 0 {
 		return Result{}
 	}
 	r.Known = true
-	r.Postings = len(postings)
-	r.Days = days
-	r.AnnualPct = float64(r.TotalMinor) / float64(avgBalanceMinor) * (365.0 / float64(days)) * 100
+	rate := new(big.Rat).SetFrac(new(big.Int).Mul(big.NewInt(r.TotalMinor), big.NewInt(365*100)), balances)
+	r.AnnualPct, _ = rate.Float64()
 	return r
+}
+
+// dayBalances adds up the balance at the end of every day from the day from up to, but without, the
+// day end. A day below zero counts as zero, as in Regulation DD.
+func dayBalances(openingMinor int64, changes []Change, from, end time.Time) *big.Int {
+	changes = slices.Clone(changes)
+	slices.SortStableFunc(changes, func(a, b Change) int { return a.Date.Compare(b.Date) })
+	total, balance := new(big.Int), big.NewInt(openingMinor)
+	day := from
+	hold := func(until time.Time) {
+		if days := dateutil.DaysBetween(day, until); days > 0 {
+			if balance.Sign() > 0 {
+				total.Add(total, new(big.Int).Mul(balance, big.NewInt(int64(days))))
+			}
+			day = until
+		}
+	}
+	for _, c := range changes {
+		when := dateutil.CalendarDayUTC(c.Date)
+		if !when.Before(end) {
+			break
+		}
+		hold(when)
+		balance.Add(balance, big.NewInt(c.Minor))
+	}
+	hold(end)
+	return total
 }
 
 // Shortfall compares what an account paid against what it was supposed to.
@@ -134,11 +193,4 @@ func Shortfall(r Result, statedPct float64) (shortPct float64, under bool) {
 		return 0, false // within the noise of when interest posts
 	}
 	return gap, true
-}
-
-func abs64(v int64) int64 {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
