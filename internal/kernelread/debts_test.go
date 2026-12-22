@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: MIT
+
+package kernelread_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payoff"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+func june(day int) time.Time { return time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC) }
+
+func debtHousehold(t *testing.T, accounts ...domain.Account) *kerneltest.Fixture {
+	t.Helper()
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f, kernel.Accounts, accounts...)
+	saveDebts(t, f, func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2, "COP": 0.0001}})
+	})
+	return f
+}
+
+func saveDebts(t *testing.T, f *kerneltest.Fixture, plan func(tx *kernel.Tx) error) {
+	t.Helper()
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.change", Needs: kernel.EditRecords, Plan: plan}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readDebts(t *testing.T, f *kerneltest.Fixture) *kernelread.Debts {
+	t.Helper()
+	return read(t, f, func(r kernel.Reader) (*kernelread.Debts, error) { return kernelread.ReadDebts(r, f.Now()) })
+}
+
+func card(id string, owed int64) domain.Account {
+	apr := 24.0
+	return domain.Account{ID: id, Name: id, Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+		OpeningBalance: money.New(-owed, "USD"), InterestRateAPR: &apr, MinPayment: money.New(50_00, "USD"), DueDayOfMonth: 25}
+}
+
+func TestPlannedDebts(t *testing.T) {
+	no, yes := false, true
+	accounts := []domain.Account{}
+	want := map[string]kernelread.Outside{}
+	add := func(id string, reason kernelread.Outside, change func(a *domain.Account)) {
+		a := card(id, 100_00)
+		change(&a)
+		accounts, want[id] = append(accounts, a), reason
+	}
+	add("in", kernelread.InPlan, func(*domain.Account) {})
+	add("hidden", kernelread.LeftOut, func(a *domain.Account) { a.ExcludeFromNetWorth, a.IncludeInPayoff = true, &yes })
+	add("checking", kernelread.Overdrawn, func(a *domain.Account) { a.Class, a.Type = domain.ClassAsset, domain.TypeChecking })
+	add("out", kernelread.Chosen, func(a *domain.Account) { a.IncludeInPayoff, a.InterestRateAPR = &no, nil })
+	add("house", kernelread.Mortgage, func(a *domain.Account) { a.Type = domain.TypeMortgage })
+	add("house in", kernelread.InPlan, func(a *domain.Account) { a.Type, a.IncludeInPayoff = domain.TypeMortgage, &yes })
+	add("both", kernelread.NoRateNorLeast, func(a *domain.Account) { a.InterestRateAPR, a.MinPayment = nil, money.Money{} })
+	add("rate", kernelread.NoRate, func(a *domain.Account) { a.InterestRateAPR = nil })
+	add("least", kernelread.NoLeast, func(a *domain.Account) { a.MinPayment = money.Money{} })
+	add("yen", kernelread.NoExchange, func(a *domain.Account) {
+		a.Currency, a.OpeningBalance, a.MinPayment = "JPY", money.New(-9000, "JPY"), money.New(500, "JPY")
+	})
+	add("peso", kernelread.InPlan, func(a *domain.Account) {
+		a.Currency, a.OpeningBalance, a.MinPayment = "COP", money.New(-10, "COP"), money.New(5, "COP")
+	})
+	gone := card("gone", 0)
+	archived := card("archived", 100_00)
+	archived.Archived = true
+	debts := readDebts(t, debtHousehold(t, append(accounts, gone, archived)...))
+	got, err := debts.PlannedDebts()
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("%d debts, %v", len(got), err)
+	}
+	for _, d := range got {
+		if d.Outside != want[d.Account.ID] || !d.Known {
+			t.Errorf("%s: %q, want %q", d.Account.ID, d.Outside, want[d.Account.ID])
+		}
+		if (d.Outside == kernelread.InPlan) != (d.InBase.Balance > 0 && d.InBase.MinPayment > 0) {
+			t.Errorf("%s: %+v", d.Account.ID, d.InBase)
+		}
+	}
+}
+
+func TestPaymentsOfADebt(t *testing.T) {
+	plain, linked := card("plain", 500_00), card("linked", 500_00)
+	quarterly := card("quarterly", 500_00)
+	quarterly.MinPayment = money.New(70_00, "USD")
+	checking := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(900_00, "USD")}
+	linked.MinPayment = money.New(60_00, "USD")
+	f := debtHousehold(t, plain, linked, quarterly, checking)
+	item := func(id string, amount int64, cadence domain.RecurringCadence, next time.Time) domain.Recurring {
+		return domain.Recurring{ID: id, Label: id, AccountID: "checking", Amount: money.New(amount, "USD"), Cadence: cadence, NextDue: next}
+	}
+	kerneltest.Seed(t, f, kernel.Recurring, item("same", -60_00, domain.CadenceMonthly, june(25)),
+		item("another day", -50_00, domain.CadenceMonthly, june(24)), item("yearly", -70_00, domain.CadenceYearly, june(25)))
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "bill", AccountID: "checking", BillAccountID: "plain", Date: june(18), Amount: money.New(-20_00, "USD")})
+	debts := readDebts(t, f)
+	if rows := debts.Rows("plain"); len(rows) != 1 || rows[0].ID != "bill" {
+		t.Errorf("rows %+v", rows)
+	}
+	for _, account := range []domain.Account{plain, linked, quarterly} {
+		if !debts.HasBill(account) {
+			t.Errorf("%s has no bill", account.ID)
+		}
+		payments, err := debts.Payments(account)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := payments.On(june(25))
+		if err != nil || (next.Amount == 20_00) != (account.ID == "plain") {
+			t.Errorf("%s: %+v, %v", account.ID, next, err)
+		}
+	}
+	if never := (domain.Account{ID: "x"}); debts.HasBill(never) {
+		t.Error("an account without a payment has a bill")
+	}
+}
+
+func TestCheckedAndIncludes(t *testing.T) {
+	a := card("card", 100_00)
+	a.BalanceAsOf = june(1).AddDate(-1, 0, 0)
+	debts := readDebts(t, debtHousehold(t, a))
+	if day, old := debts.Checked(a); !day.Equal(a.BalanceAsOf) || !old {
+		t.Errorf("a year ago: %v, %v", day, old)
+	}
+	a.BalanceAsOf = june(19)
+	if day, old := debts.Checked(a); !day.Equal(june(19)) || old {
+		t.Errorf("yesterday: %v, %v", day, old)
+	}
+	a.BalanceAsOf = time.Time{}
+	if day, _ := debts.Checked(a); !day.IsZero() {
+		t.Errorf("never: %v", day)
+	}
+	if kernelread.Includes(a) != 0 {
+		t.Error("nothing is included")
+	}
+	part := money.New(12_00, "USD")
+	if a.PaymentIncludes = &part; kernelread.Includes(a) != 12_00 {
+		t.Error("the part is not included")
+	}
+}
+
+func TestDebtPlan(t *testing.T) {
+	for raw, want := range map[string]kernelread.DebtPlan{
+		"": {Strategy: payoff.Avalanche},
+		`{"defaultStrategy":"snowball","defaultExtraMinor":5000}`:                      {Extra: 5000, Strategy: payoff.Snowball},
+		`{"defaultStrategy":"avalanche","defaultExtraMinor":-5}`:                       {Strategy: payoff.Avalanche},
+		`{"defaultStrategy":"avalanche","defaultExtraMinor":5,"extraCurrency":"EUR"}`:  {Extra: 10, Strategy: payoff.Avalanche},
+		`{"defaultStrategy":"avalanche","defaultExtraMinor":5,"extraCurrency":"JPY"}`:  {Strategy: payoff.Avalanche},
+		`{"defaultStrategy":"avalanche","defaultExtraMinor":55,"extraCurrency":"USD"}`: {Extra: 55, Strategy: payoff.Avalanche},
+	} {
+		f := debtHousehold(t)
+		if raw != "" {
+			f.Store.Write(t, "appkv", kernelread.DebtPlanKey, raw)
+		}
+		if got := read(t, f, kernelread.ReadDebtPlan); got != want {
+			t.Errorf("%s: %+v, want %+v", raw, got, want)
+		}
+		next := kernelread.DebtPlan{Extra: 1234, Strategy: payoff.Snowball}
+		saveDebts(t, f, func(tx *kernel.Tx) error { return kernelread.SaveDebtPlan(tx, next) })
+		if got := read(t, f, kernelread.ReadDebtPlan); got != next {
+			t.Errorf("after %s: %+v", raw, got)
+		}
+	}
+	f := debtHousehold(t)
+	f.Store.Write(t, "appkv", kernelread.DebtPlanKey, `{"defaultExtraMinor":[]}`)
+	if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.ReadDebtPlan); err == nil {
+		t.Error("a damaged plan was read")
+	}
+	f.Store.Write(t, "appkv", kernelread.DebtPlanKey, "[]")
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.save", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernelread.SaveDebtPlan(tx, kernelread.DebtPlan{Extra: 1})
+	}}); err == nil {
+		t.Error("a damaged plan was written over")
+	}
+}

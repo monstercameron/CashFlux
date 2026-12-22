@@ -97,6 +97,9 @@ type Host struct {
 	Transactions  transactions.API
 	Workflows     workflows.API
 
+	// OldDebt serves the screen that the new page replaces, and goes away with it.
+	OldDebt debt.OldAPI
+
 	// OldInvestments serves the screen that the new page replaces, and goes away with it.
 	OldInvestments investments.OldAPI
 }
@@ -173,6 +176,8 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Tasks:         tasks.New(k),
 		Transactions:  transactions.New(k),
 		Workflows:     workflows.New(k),
+
+		OldDebt: debt.NewOld(k),
 
 		OldInvestments: investments.NewOld(k),
 	}, nil

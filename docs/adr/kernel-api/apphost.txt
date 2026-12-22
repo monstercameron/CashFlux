@@ -46,6 +46,9 @@ Taskstasks.API
 Transactionstransactions.API
 Workflowsworkflows.API
 
+// OldDebt serves the screen that the new page replaces, and goes away with it.
+OldDebtdebt.OldAPI
+
 // OldInvestments serves the screen that the new page replaces, and goes away with it.
 OldInvestmentsinvestments.OldAPI
 }

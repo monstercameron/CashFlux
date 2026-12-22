@@ -58,7 +58,7 @@ var reportsVitalsKeys = Catalog{
 	"rpta.standPayoffYrMo":  "%d yr %d mo",
 	"rpta.standPayoffMo":    "%d mo",
 	"rpta.standPayoffNever": "Never at minimums",
-	"rpta.standPayoffR":     "Paying minimums only, highest rate first.",
+	"rpta.standPayoffR":     "Paying today's minimums, highest rate first. When a debt is gone, its payment goes to the next one.",
 	"rpta.standPayoffXMort": " The mortgage isn't included.",
 	"rpta.standPayoffBadR":  "The minimums don't outpace the interest — only extra payments clear this.",
 	"rpta.standUtilK":       "Card utilization",

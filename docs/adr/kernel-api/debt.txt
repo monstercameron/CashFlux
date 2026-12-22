@@ -47,8 +47,10 @@ const Same
 const Sooner
 const Still
 const Unknown
+const WrongBalance
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
+func NewOld(k *kernel.Kernel) OldAPI
 func Reactions() []kernel.Hook
 type API interface {
 // Frame returns what the page needs around whichever of its views is open.
@@ -87,8 +89,11 @@ Owedkernel.Total
 Monthlymoney.Money
 // Needed is the highest amount a month that still never clears the debts, for Never.
 Neededmoney.Money
-// Done is a day in the month of the last payment.
+// Done is a day in the month of the last payment when Monthly is paid until the end: what a debt that
+// is gone no longer takes goes to the next one. It is zero for Never.
 Donetime.Time
+// MinimumsOnly is the other way: each debt gets its own minimum until it is gone, and nothing else.
+MinimumsOnlyEnd
 // Count is how many debts are in the plan, and Others whether something is owed outside it.
 Countint
 Othersbool
@@ -123,6 +128,8 @@ AccountID, Debtstring
 Currencystring
 // Minimum and Interest are a month's, in the currency of the debt, for Grows.
 Minimum, Interestmoney.Money
+// Amount is about how much more is owed, in the currency of the debt, for WrongBalance.
+Amountmoney.Money
 }
 type ConcernKind string
 type DayAmount struct {
@@ -159,6 +166,10 @@ Concerns[]Concern
 Years[]Year
 }
 type Effect string
+type End struct {
+Endsbool
+Donetime.Time
+}
 type Estimate struct {
 // Ready is false until all three fields are filled in.
 Readybool
@@ -167,6 +178,8 @@ Endsbool
 Neededmoney.Money
 Donetime.Time
 Interestmoney.Money
+// Count is how many payments it takes, the last one included.
+Countint
 }
 type Frame struct {
 // CanEdit is false for a member who may only look.
@@ -206,6 +219,80 @@ Rate*money.Rate
 Count*int
 // Fee is borrowed on top, in the base currency. Nil counts as none.
 Fee*money.Money
+}
+type OldAPI interface {
+// OldPage returns everything that screen shows about the saved plan.
+OldPage(ctx context.Context) (OldPage, error)
+}
+type OldBetter struct {
+SoonerOrder
+BySpan
+// Cheaper is the order that costs Saves less.
+CheaperOrder
+Savesmoney.Money
+}
+type OldCleared struct {
+Namestring
+Daytime.Time
+}
+type OldDebt struct {
+Accountdomain.Account
+// Owed is in the currency of the account, like the other amounts here. It is nil when the balance
+// cannot be worked out.
+Owed*money.Money
+// Rank is its place in the plan from 1 on, and zero outside it. Reason is then why.
+Rankint
+ReasonReason
+// Minimum is its payment of a month, also one that follows from the term of a loan.
+Minimummoney.Money
+// Interest is what one month adds to it, and zero without a rate.
+Interestmoney.Money
+// Unbooked is the interest of WrongBalance.
+Unbookedmoney.Money
+// Used is how much of a card's limit is owed, in percent, and Free what is left of it. Free is nil
+// for an account without a limit, or without an exchange rate for it.
+Usedint
+Free*money.Money
+}
+type OldOrder struct {
+OrderResult
+// Months is how many payments the last debt takes.
+Monthsint
+// Left is what is owed after each month, as in Trend.
+Left[]DayAmount
+// Cleared are the debts in the order in which they are gone.
+Cleared[]OldCleared
+}
+type OldPage struct {
+Todaytime.Time
+// Debts are those in the plan in its order, then the others something is owed on, largest first,
+// and then the cards and loans nothing is owed on, by name.
+Debts[]OldDebt
+// Count is how many debts are in the plan. Without any, nothing about a plan is filled in.
+Countint
+// Owed is all that is owed, and Planned and Outside its two parts. Assets is all that is owned.
+// An account whose balance cannot be worked out is in none of them, and Unknown names it.
+Owed, Planned, Outside, Assetskernel.Total
+Unknown[]string
+// Share is Owed in percent of Assets, or zero without any.
+Shareint64
+// Minimums are the payments of a month of all debts, also of those outside the plan.
+Minimumskernel.Total
+
+// Edit is the saved plan, ready for SetPlan, also when no debt is in it.
+EditPlanEdit
+// Plan is the saved plan as on the new page, or nil.
+Plan*Plan
+// Suggested is an extra to try.
+Suggestedmoney.Money
+// Alone is how many months each debt by itself takes at its minimum, for the slowest one, or zero
+// when one never ends.
+Aloneint
+// Rate and Balance are the two orders at the saved extra.
+Rate, BalanceOldOrder
+// Better compares the two orders. It says nothing when one of them never ends.
+BetterOldBetter
+TrendTrend
 }
 type Order string
 type OrderResult struct {
@@ -265,6 +352,23 @@ AccountID, Namestring
 Cardbool
 }
 type Reason string
+type Road struct {
+// Days are today and then the last payment day of each month of the plan. Beyond about 60 only some
+// months are given, but always those in which a debt is gone. Of a plan that never ends they are the
+// first ten years, so that a debt can be seen to grow.
+Days[]time.Time
+// Left is what is left of all debts together on each of Days.
+Left[]money.Money
+// Debts are in the order in which they are gone, and those that are not gone within Days last.
+Debts[]RoadDebt
+}
+type RoadDebt struct {
+AccountID, Namestring
+// Left is what is owed on each of Days.
+Left[]money.Money
+// Done is the day of its last payment, or zero when it is not gone within Days.
+Donetime.Time
+}
 type Row struct {
 AccountID, Namestring
 // Owed is in the currency of the account. It is nil when the balance cannot be worked out.
@@ -297,6 +401,15 @@ Donetime.Time
 BySpan
 // Saves is the interest it saves; zero for Same, Ends and Still, and when no debt has interest.
 Savesmoney.Money
+// Sooner and Less compare with the same plan without any extra, where the payment of a debt that is
+// gone goes to the next one: the months and the interest that the extra itself saves. Both are zero
+// without an extra. Rescues says that the plan ends with the extra and would not without it; they are
+// zero then too.
+SoonerSpan
+Lessmoney.Money
+Rescuesbool
+// Road is how the debts melt away with this extra, in the order that is shown.
+RoadRoad
 }
 type Trend struct {
 // Past is what was owed on them at the end of each of the last twelve months and today, at

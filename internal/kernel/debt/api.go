@@ -175,11 +175,20 @@ type Answer struct {
 	Monthly money.Money
 	// Needed is the highest amount a month that still never clears the debts, for Never.
 	Needed money.Money
-	// Done is a day in the month of the last payment.
+	// Done is a day in the month of the last payment when Monthly is paid until the end: what a debt that
+	// is gone no longer takes goes to the next one. It is zero for Never.
 	Done time.Time
+	// MinimumsOnly is the other way: each debt gets its own minimum until it is gone, and nothing else.
+	MinimumsOnly End
 	// Count is how many debts are in the plan, and Others whether something is owed outside it.
 	Count  int
 	Others bool
+}
+
+// End is whether a way of paying clears the debts, and a day in the month of its last payment.
+type End struct {
+	Ends bool
+	Done time.Time
 }
 
 // Next is the next payment on a debt.
@@ -198,6 +207,9 @@ type ConcernKind string
 const (
 	// Grows is a debt in the plan whose minimum is not above its interest of a month.
 	Grows ConcernKind = "grows"
+	// WrongBalance: payments on a loan since its balance was last confirmed lowered it by their
+	// interest too, so more is owed than it says. Only what the lender says puts it right.
+	WrongBalance ConcernKind = "wrongBalance"
 	// NoRate, NoMinimum and NoExchange keep a debt out of the plan that nobody took out.
 	NoRate     ConcernKind = "noRate"
 	NoMinimum  ConcernKind = "noMinimum"
@@ -212,6 +224,8 @@ type Concern struct {
 	Currency string
 	// Minimum and Interest are a month's, in the currency of the debt, for Grows.
 	Minimum, Interest money.Money
+	// Amount is about how much more is owed, in the currency of the debt, for WrongBalance.
+	Amount money.Money
 }
 
 // Plan is one way to pay the debts off.
@@ -255,6 +269,36 @@ type Stop struct {
 	By Span
 	// Saves is the interest it saves; zero for Same, Ends and Still, and when no debt has interest.
 	Saves money.Money
+	// Sooner and Less compare with the same plan without any extra, where the payment of a debt that is
+	// gone goes to the next one: the months and the interest that the extra itself saves. Both are zero
+	// without an extra. Rescues says that the plan ends with the extra and would not without it; they are
+	// zero then too.
+	Sooner  Span
+	Less    money.Money
+	Rescues bool
+	// Road is how the debts melt away with this extra, in the order that is shown.
+	Road Road
+}
+
+// Road is what is left of each debt over time, in the base currency.
+type Road struct {
+	// Days are today and then the last payment day of each month of the plan. Beyond about 60 only some
+	// months are given, but always those in which a debt is gone. Of a plan that never ends they are the
+	// first ten years, so that a debt can be seen to grow.
+	Days []time.Time
+	// Left is what is left of all debts together on each of Days.
+	Left []money.Money
+	// Debts are in the order in which they are gone, and those that are not gone within Days last.
+	Debts []RoadDebt
+}
+
+// RoadDebt is one debt on a Road.
+type RoadDebt struct {
+	AccountID, Name string
+	// Left is what is owed on each of Days.
+	Left []money.Money
+	// Done is the day of its last payment, or zero when it is not gone within Days.
+	Done time.Time
 }
 
 // Span is a length of time in whole years and the months beyond them.
@@ -462,4 +506,6 @@ type Estimate struct {
 	Needed   money.Money
 	Done     time.Time
 	Interest money.Money
+	// Count is how many payments it takes, the last one included.
+	Count int
 }

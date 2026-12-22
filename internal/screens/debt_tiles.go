@@ -5,21 +5,22 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"math"
+	"slices"
+	"strconv"
+	"strings"
 	"syscall/js"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
-	"github.com/monstercameron/CashFlux/internal/debtview"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payoff"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -95,159 +96,70 @@ type debtPanelProps struct{ App *appstate.App }
 
 // --- shared debt view -----------------------------------------------------------
 
-// debtView is the derived render model the debt tiles share: the liability accounts in
-// payoff order, each debt's owed/utilization/rank, the engine variable surface, and the
-// persisted DebtConfig. Every figure is either read from the engine (Vars) or banded by
-// the config — nothing the tiles render is a hardcoded threshold or inline computation.
+// debtView is what the debt tiles share: the kernel's figures about the debts and the saved plan, the
+// bands that tint a card, and the engine variables that the formulas are built on.
 type debtView struct {
-	Base          string
-	Cfg           uistate.DebtConfig
-	Vars          map[string]float64
-	Liabs         []domain.Account
-	OwedByID      map[string]money.Money
-	UtilByID      map[string]float64 // -1 = not a line of credit
-	AvailByID     map[string]money.Money
-	RankByID      map[string]int
-	InPayByID     map[string]bool
-	OwedKnownByID map[string]bool
-	OwedErrByID   map[string]error
-	Defs          []customfields.Def
-	TotalOwed     money.Money // every non-archived liability (base)
-	PlanOwed      money.Money // only the debts included in the payoff plan (base)
-	DebtFree      string      // projection date ("January 2026"), or ""
-	HasCC         bool
-	HasLoans      bool
-	TotalKnown    bool
-	TotalErr      error
-	PlanKnown     bool
-	Prepared      debtview.Result
+	debt.OldPage
+	Cfg  uistate.DebtConfig
+	Vars map[string]float64
+	Defs []customfields.Def
+	// HasCC and HasLoans say which of the other panels have something to show.
+	HasCC, HasLoans bool
+	// Problem is why there are no figures, in words, or empty.
+	Problem string
 }
 
-// strategyFromConfig maps the config's default-strategy string to a payoff.Strategy.
-func strategyFromConfig(cfg uistate.DebtConfig) payoff.Strategy {
-	if cfg.DefaultStrategy == "snowball" {
-		return payoff.Snowball
+// Currency is the household's base currency.
+func (v debtView) Currency() string { return v.Edit.Extra.Currency }
+
+// saved is what the saved order leads to.
+func (v debtView) saved() debt.OldOrder {
+	if v.Edit.By == debt.ByBalance {
+		return v.Balance
 	}
-	return payoff.Avalanche
+	return v.Rate
 }
 
-func debtSourceError(err error) string {
-	if err == nil {
+// debtFree is the month in which the saved plan ends, or empty.
+func (v debtView) debtFree() string {
+	if v.Plan == nil || v.Plan.Chosen.Done.IsZero() {
 		return ""
 	}
-	return err.Error()
+	return v.Plan.Chosen.Done.Format("January 2006")
 }
 
-// majorMoney converts a base-currency major-unit engine value into a money.Money, rounding
-// to the currency's minor unit. Lets a tile render an engine figure (e.g. the "liabilities"
-// atom) as currency without re-summing the ledger.
-func majorMoney(v float64, base string) money.Money {
-	dec := currency.Decimals(base)
-	mult := 1.0
-	for i := 0; i < dec; i++ {
-		mult *= 10
-	}
-	return money.New(int64(math.Round(v*mult)), base)
+// notCounted names what the totals leave out: currencies without an exchange rate and accounts whose
+// balance cannot be worked out.
+func (v debtView) notCounted() string {
+	return strings.Join(append(slices.Clone(v.Owed.Missing), v.Unknown...), ", ")
 }
 
-// debtViewCache memoizes computeDebtView. Keyed on the store revision AND the debt
-// config (payoff strategy/extra/thresholds), which lives in uistate and can change
-// without a store mutation.
+// debtViewCache keeps the last figures read, so that the tiles of one page do not each read them.
 var debtViewCache = newViewCache[debtView]()
 
-// computeDebtView returns the shared debt model, memoized so the debt surface's tiles
-// don't each re-aggregate the ledger (and re-run the payoff engine) per render.
+// computeDebtView returns them, read again only after something changed. The saved plan is one of the
+// values of the household, and saving one does not raise the revision of the data by itself.
 func computeDebtView(app *appstate.App) debtView {
-	key := revKey(app) + "|" + fmt.Sprintf("%v", uistate.DebtConfigGet())
-	return memoByRev(debtViewCache, key, func() debtView { return computeDebtViewRaw(app) })
-}
-
-// computeDebtViewRaw builds the shared model over the live store. Pure (no hooks) so any tile
-// can call it after subscribing to the data revision.
-func computeDebtViewRaw(app *appstate.App) debtView {
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
+	host, err := uistate.Kernel()
+	if err != nil {
+		return debtView{Problem: uistate.T("debt.unavailable")}
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
 	cfg := uistate.DebtConfigGet()
-	vars := liveEngineVars(app)
-	txns := app.Transactions()
-
-	// Map each debt account to its engine variable prefix (debt_<slug>_) so the card figures
-	// come from the same formula surface the "Debt metrics" builder computes over — the
-	// widgets read the engine, not a parallel inline calc.
-	prefixByID := map[string]string{}
-	for _, dvb := range engineenv.DebtVarBases(app.Accounts()) {
-		prefixByID[dvb.Account.ID] = dvb.Prefix
+	key := revKey(app) + "|" + host.Kernel.Today().Format("2006-01-02") + "|" + fmt.Sprintf("%v", cfg)
+	if view, ok := debtViewCache.Get(key); ok {
+		return view
 	}
-
-	v := debtView{
-		Base: base, Cfg: cfg, Vars: vars,
-		OwedByID: map[string]money.Money{}, OwedKnownByID: map[string]bool{}, OwedErrByID: map[string]error{}, UtilByID: map[string]float64{},
-		AvailByID: map[string]money.Money{}, RankByID: map[string]int{}, InPayByID: map[string]bool{},
-		Defs: app.CustomFieldDefsFor("account"),
+	page, err := host.OldDebt.OldPage(context.Background())
+	if err != nil {
+		return debtView{Problem: uistate.T("debt.unavailable")}
 	}
-	prepared := debtview.Prepare(app.Accounts(), txns, rates, base, debtview.Config{
-		ExtraMinor: cfg.DefaultExtraMinor, Strategy: strategyFromConfig(cfg),
-		CompareMinimumOnly: true, CompareStrategies: true,
-	}, time.Now())
-	v.Prepared = prepared
-	v.TotalOwed, v.TotalKnown, v.TotalErr = prepared.TotalOwed, prepared.TotalKnown, prepared.TotalErr
-	v.PlanOwed, v.PlanKnown = prepared.PlanOwed, prepared.PlanKnown
-	for _, fact := range prepared.Accounts {
-		ac, owed := fact.Account, fact.Owed
-		v.OwedErrByID[ac.ID] = fact.BalanceErr
-		if fact.OwedKnown {
-			v.OwedByID[ac.ID] = owed
-			v.OwedKnownByID[ac.ID] = true
-		}
-		v.InPayByID[ac.ID] = fact.Included
-		util := -1.0
-		if ac.Type == domain.TypeCreditCard {
-			v.HasCC = true
-		}
-		if ac.Type == domain.TypeCreditCard && ac.CreditLimit.Amount > 0 && fact.OwedKnown {
-			// Utilization comes from the engine's debt_<slug>_utilization variable (a
-			// currency-independent %, so it matches the owed/limit ratio exactly) — the meter
-			// is formula-driven. Fall back to the direct ratio if the account has no slug.
-			if pfx, ok := prefixByID[ac.ID]; ok {
-				util = vars[pfx+"utilization"]
-			} else {
-				util = float64(owed.Amount) / float64(ac.CreditLimit.Amount) * 100
-			}
-			avail := ac.CreditLimit.Amount - owed.Amount
-			if avail < 0 {
-				avail = 0
-			}
-			v.AvailByID[ac.ID] = money.New(avail, ac.Currency)
-		}
-		v.UtilByID[ac.ID] = util
-		if isInstallmentLoan(ac.Type) {
-			v.HasLoans = true
-		}
-		v.Liabs = append(v.Liabs, ac)
+	view := debtView{OldPage: page, Cfg: cfg, Vars: liveEngineVars(app), Defs: app.CustomFieldDefsFor("account")}
+	for _, d := range page.Debts {
+		view.HasCC = view.HasCC || d.Account.Type == domain.TypeCreditCard
+		view.HasLoans = view.HasLoans || isInstallmentLoan(d.Account.Type)
 	}
-
-	// Payoff order = the strategy's ATTACK order (avalanche = highest APR first,
-	// snowball = smallest balance first), so the ladder answers "pay this first"
-	// honestly — NOT the order debts happen to clear (a tiny low-rate debt clears
-	// first on its minimum alone, which made an avalanche ladder look unsorted).
-	// AggregateDebts already filters to the debts the user includes in the plan, so
-	// their sum is the plan's scope (distinct from TotalOwed, which counts every
-	// liability including an excluded mortgage).
-	for _, fact := range prepared.Accounts {
-		if fact.Rank > 0 {
-			v.RankByID[fact.Account.ID] = fact.Rank
-		}
-	}
-	if prepared.PlanKnown && prepared.PlanValid && !prepared.DebtFree.IsZero() {
-		v.DebtFree = prepared.DebtFree.Format("January 2006")
-	}
-
-	// Order the ladder: in-plan debts by ascending payoff rank, then everything else by
-	// amount owed descending (heaviest first) — the same convention as /accounts.
-	return v
+	debtViewCache.Set(key, view)
+	return view
 }
 
 // --- debt-summary ---------------------------------------------------------------
@@ -259,7 +171,10 @@ func computeDebtViewRaw(app *appstate.App) debtView {
 func debtSummaryWidget(props debtSummaryProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	v := computeDebtView(props.App)
-	if len(v.Liabs) == 0 {
+	if v.Problem != "" {
+		return debtTile("debt-summary", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "debt-problem"), v.Problem))
+	}
+	if len(v.Debts) == 0 {
 		return Fragment()
 	}
 
@@ -268,31 +183,21 @@ func debtSummaryWidget(props debtSummaryProps) ui.Node {
 	// total with that date reads as "all of it clears by then" — so say the scope
 	// out loud: what the plan clears, and how much sits outside it.
 	var freeLine ui.Node = Fragment()
-	if v.DebtFree != "" {
-		if !v.TotalKnown {
+	if free := v.debtFree(); free != "" {
+		if v.Count < v.owing() {
 			freeLine = Fragment(
 				P(css.Class("debt-hero-sub", tw.FontDisplay), Attr("data-testid", "debt-plan-scope"),
-					uistate.T("debt.planClearsBy", fmtMoney(v.PlanOwed), v.DebtFree)),
-				P(css.Class("debt-hero-note", tw.TextDim),
-					uistate.T("debt.planExcludes", uistate.T("calculation.unavailable"))),
-			)
-		} else if excluded := v.TotalOwed.Amount - v.PlanOwed.Amount; excluded > 0 {
-			freeLine = Fragment(
-				P(css.Class("debt-hero-sub", tw.FontDisplay), Attr("data-testid", "debt-plan-scope"),
-					uistate.T("debt.planClearsBy", fmtMoney(v.PlanOwed), v.DebtFree)),
-				P(css.Class("debt-hero-note", tw.TextDim),
-					uistate.T("debt.planExcludes", fmtMoney(money.New(excluded, v.Base)))),
+					uistate.T("debt.planClearsBy", fmtMoney(v.Planned.Amount), free)),
+				If(v.Outside.Amount.IsPositive(), P(css.Class("debt-hero-note", tw.TextDim), uistate.T("debt.planExcludes", fmtMoney(v.Outside.Amount)))),
 			)
 		} else {
 			freeLine = P(css.Class("debt-hero-sub", tw.FontDisplay), Attr("data-testid", "debt-plan-scope"),
-				uistate.T("debt.debtFreeBy", v.DebtFree))
+				uistate.T("debt.debtFreeBy", free))
 		}
 	}
 
-	// Ratio chips read straight off the engine surface (credit_utilization &
-	// debt_to_asset_pct are formula molecules; min_payments_total & debt_count are atoms).
+	// How much of the cards is used still comes from the formula variables; the rest is the kernel's.
 	util := v.Vars["credit_utilization"]
-	utilBand := v.Cfg.UtilizationBand(util)
 	debtHeroStat := func(label, value, extraCls string) ui.Node {
 		cls := "debt-stat"
 		if extraCls != "" {
@@ -308,26 +213,44 @@ func debtSummaryWidget(props debtSummaryProps) ui.Node {
 	}
 	chips := Div(css.Class("debt-chips"),
 		If(v.Vars["credit_limit_total"] > 0,
-			debtHeroStat(uistate.T("debt.creditUtilization"), fmt.Sprintf("%.0f%%", util), "debt-band-"+utilBand)),
-		debtHeroStat(uistate.T("debt.minPaymentsMonthly"), fmtMoney(majorMoney(v.Vars["min_payments_total"], v.Base)), ""),
-		debtHeroStat(uistate.T("debt.debtToAsset"), fmt.Sprintf("%.0f%%", v.Vars["debt_to_asset_pct"]), ""),
-		debtHeroStat(uistate.T("debt.debtsCount"), fmt.Sprintf("%.0f", v.Vars["debt_count"]), ""),
+			debtHeroStat(uistate.T("debt.creditUtilization"), fmt.Sprintf("%.0f%%", util), "debt-band-"+v.Cfg.UtilizationBand(util))),
+		debtHeroStat(uistate.T("debt.minPaymentsMonthly"), fmtMoney(v.Minimums.Amount), ""),
+		If(v.Assets.Amount.IsPositive(), debtHeroStat(uistate.T("debt.debtToAsset"), fmt.Sprintf("%d%%", v.Share), "")),
+		debtHeroStat(uistate.T("debt.debtsCount"), strconv.Itoa(v.owing()), ""),
 	)
-
-	body := Div(css.Class("debt-hero"), Attr("id", "sec-overview"),
+	missing, owed := v.notCounted(), fmtMoney(v.Owed.Amount)
+	if missing != "" && v.Owed.Amount.IsZero() {
+		owed = "—" // nothing could be counted, which is not the same as owing nothing
+	}
+	return debtTile("debt-summary", Div(css.Class("debt-hero"), Attr("id", "sec-overview"),
 		Div(css.Class("debt-hero-main"),
 			Div(css.Class("debt-hero-label", tw.TextDim), uistate.T("debt.totalOwed")),
-			Div(css.Class("debt-hero-value neg", tw.FontDisplay), Attr("data-testid", "debt-total-owed"), Attr("title", debtSourceError(v.TotalErr)), IfElse(v.TotalKnown, Text(fmtMoney(v.TotalOwed)), Text("—"))),
+			Div(css.Class("debt-hero-value neg", tw.FontDisplay), Attr("data-testid", "debt-total-owed"), owed),
+			If(missing != "", P(css.Class("debt-hero-note", tw.TextDim), Attr("data-testid", "debt-not-counted"), uistate.T("debt.notCounted", missing))),
 			freeLine,
 			// The Net worth page owns the assets-vs-liabilities picture the debt-to-asset
 			// chip summarizes — link there.
 			debtOwnerLink("/networth", uistate.T("debt.linkNetWorth")),
 		),
 		chips,
-	)
+	))
+}
+
+// owing is how many debts something is owed on.
+func (v debtView) owing() int {
+	count := 0
+	for _, d := range v.Debts {
+		if d.Owed == nil || d.Owed.IsPositive() {
+			count++
+		}
+	}
+	return count
+}
+
+// debtTile is the frame of a tile over the whole width of the page.
+func debtTile(id string, body ui.Node) ui.Node {
 	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-summary", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
+		ID: id, Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true, Body: body,
 	})
 }
 
@@ -354,30 +277,18 @@ func debtToolbarWidget(props debtToolbarProps) ui.Node {
 	// Jump-nav: a row of section links so a user can skip straight to the widget they want
 	// (only the sections that actually render are listed). Each link scrolls its anchor into
 	// view. Built as a variable-length list, so each link is its own hook-owning component.
-	var hasCC, hasLoans, hasDebts bool
-	for _, ac := range props.App.Accounts() {
-		if ac.Archived || ac.Class != domain.ClassLiability {
-			continue
-		}
-		hasDebts = true
-		if ac.Type == domain.TypeCreditCard {
-			hasCC = true
-		}
-		if isInstallmentLoan(ac.Type) {
-			hasLoans = true
-		}
-	}
+	view := computeDebtView(props.App)
 	jumps := []debtJumpProps{{uistate.T("debt.jumpOverview"), "sec-overview"}}
-	if hasDebts {
+	if len(view.Debts) > 0 {
 		jumps = append(jumps,
 			debtJumpProps{uistate.T("debt.jumpWatchouts"), "sec-watchouts"},
 			debtJumpProps{uistate.T("debt.jumpLadder"), "sec-ladder"},
 			debtJumpProps{uistate.T("debt.jumpTune"), "sec-tuner"},
 			debtJumpProps{uistate.T("debt.jumpStrategy"), "sec-strategy"})
-		if hasCC {
+		if view.HasCC {
 			jumps = append(jumps, debtJumpProps{uistate.T("debt.jumpCredit"), "sec-credit"})
 		}
-		if hasLoans {
+		if view.HasLoans {
 			jumps = append(jumps, debtJumpProps{uistate.T("debt.jumpLoans"), "sec-loans"})
 		}
 		jumps = append(jumps, debtJumpProps{uistate.T("debt.jumpCalculator"), "sec-calculator"})
@@ -407,10 +318,7 @@ func debtToolbarWidget(props debtToolbarProps) ui.Node {
 			uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
 			Span(uistate.T("debt.addDebt"))),
 	)
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-toolbar", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: Fragment(jumpNav, toolbar),
-	})
+	return debtTile("debt-toolbar", Fragment(jumpNav, toolbar))
 }
 
 // --- debt-list ------------------------------------------------------------------
@@ -425,15 +333,15 @@ func debtListWidget(props debtListProps) ui.Node {
 	txFilter := uistate.UseTxFilter()
 	acctEditAtom := uistate.UseAccountEdit()
 	v := computeDebtView(app)
+	if v.Problem != "" {
+		return Fragment() // the summary says why
+	}
 
-	if len(v.Liabs) == 0 {
+	if len(v.Debts) == 0 {
 		body := debtSection("sec-ladder", uistate.T("debt.whatYouOwe"),
 			debtOwnerLink("/accounts", uistate.T("debt.linkAccounts")),
 			P(css.Class("empty"), Attr("data-testid", "debt-empty"), uistate.T("debt.noDebts")))
-		return uiw.Widget(uiw.WidgetProps{
-			ID: "debt-list", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-			Body: body,
-		})
+		return debtTile("debt-list", body)
 	}
 
 	txns := app.Transactions()
@@ -455,49 +363,40 @@ func debtListWidget(props debtListProps) ui.Node {
 	onEdit := func(accountID string) {
 		acctEditAtom.Set(uistate.AccountEdit{ID: accountID, Mode: uistate.AcctEditModeEdit})
 	}
-	onTogglePay := func(ac domain.Account, include bool) {
-		next := ac
-		val := include
-		next.IncludeInPayoff = &val
-		if err := app.PutAccount(next); err != nil {
-			uistate.PostNotice(err.Error(), true)
-			return
+	onTogglePay := func(accountID string, include bool) {
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Debt.SetInPlan(context.Background(), accountID, include)
 		}
-		uistate.BumpDataRevision()
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+		}
 	}
 
-	rows := MapKeyed(v.Liabs, func(ac domain.Account) any { return ac.ID }, func(ac domain.Account) ui.Node {
-		avail := v.AvailByID[ac.ID]
+	rows := MapKeyed(v.Debts, func(d debt.OldDebt) any { return d.Account.ID }, func(d debt.OldDebt) ui.Node {
 		return ui.CreateElement(DebtRow, debtRowProps{
-			Account: ac, Owed: v.OwedByID[ac.ID], OwedKnown: v.OwedKnownByID[ac.ID], OwedErr: v.OwedErrByID[ac.ID], Rank: v.RankByID[ac.ID],
-			Utilization: v.UtilByID[ac.ID], Available: avail,
-			Band:     v.Cfg.UtilizationBand(v.UtilByID[ac.ID]),
-			InPayoff: v.InPayByID[ac.ID], Defs: v.Defs,
+			Debt: d, Band: v.Cfg.UtilizationBand(float64(d.Used)), Defs: v.Defs,
 			OnEdit: onEdit, OnView: onView, OnTogglePay: onTogglePay,
-			BillPayment: ledger.BillPaymentForAccount(ac.ID, txns), OnViewBills: onViewBills,
+			BillPayment: ledger.BillPaymentForAccount(d.Account.ID, txns), OnViewBills: onViewBills,
 		})
 	})
 
 	body := debtSection("sec-ladder", uistate.T("debt.payoffLadder"),
 		debtOwnerLink("/accounts", uistate.T("debt.linkAccounts")),
 		Div(css.Class("debt-list"), rows))
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-list", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+	return debtTile("debt-list", body)
 }
 
 // --- panel-wrapping tiles -------------------------------------------------------
 
 // debtStrategyWidget hosts the shared snowball-vs-avalanche planner as a surface tile.
 func debtStrategyWidget(props debtPanelProps) ui.Node {
+	_ = uistate.UseDataRevision().Get()
 	view := computeDebtView(props.App)
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-strategy", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: Div(Attr("id", "sec-strategy"), ui.CreateElement(DebtStrategyPanel, DebtStrategyPanelProps{
-			HideExtraInput: true, App: props.App, Base: view.Base, Prepared: &view.Prepared,
-		})),
-	})
+	if view.Problem != "" {
+		return Fragment() // the summary says why
+	}
+	return debtTile("debt-strategy", Div(Attr("id", "sec-strategy"), debtStrategyPanel(view)))
 }
 
 // debtCreditWidget hosts the credit-card health panel (shown only when a card exists).
@@ -511,10 +410,7 @@ func debtCreditWidget(props debtPanelProps) ui.Node {
 		P(css.Class("muted"), uistate.T("debt.creditSummarySub")),
 		ui.CreateElement(CreditHealthPanel, CreditHealthPanelProps{Summary: true}),
 	))
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-credit", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+	return debtTile("debt-credit", body)
 }
 
 // debtLoansWidget hosts the installment-loans panel (shown only when a loan exists).
@@ -523,18 +419,12 @@ func debtLoansWidget(props debtPanelProps) ui.Node {
 		P(css.Class("muted"), uistate.T("screen.loansSub")),
 		ui.CreateElement(LoansPanel, LoansPanelProps{}),
 	))
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-loans", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+	return debtTile("debt-loans", body)
 }
 
 // debtPayoffWidget hosts the manual single-debt payoff what-if calculator.
 func debtPayoffWidget(props debtPanelProps) ui.Node {
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-payoff", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: Div(Attr("id", "sec-calculator"), ui.CreateElement(PayoffCalculatorPanel, PayoffCalculatorPanelProps{})),
-	})
+	return debtTile("debt-payoff", Div(Attr("id", "sec-calculator"), ui.CreateElement(PayoffCalculatorPanel, props)))
 }
 
 // debtFormulaWidget is the opt-in "Debt metrics" tile (revealed by the toolbar toggle):
@@ -546,8 +436,24 @@ func debtFormulaWidget(props debtPanelProps) ui.Node {
 		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("debt.formulaHint")),
 		ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("debt.metricsTitle"), ShowSaved: true}),
 	)
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-formula", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+	return debtTile("debt-formula", body)
+}
+
+// debtSourceError is an error as the title of the figure that it left empty.
+func debtSourceError(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// majorMoney converts a base-currency major-unit engine value into a money.Money, rounding
+// to the currency's minor unit. The health analysis still reads its income that way.
+func majorMoney(v float64, base string) money.Money {
+	dec := currency.Decimals(base)
+	mult := 1.0
+	for i := 0; i < dec; i++ {
+		mult *= 10
+	}
+	return money.New(int64(math.Round(v*mult)), base)
 }

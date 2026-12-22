@@ -100,17 +100,19 @@ var debtCoachKeys = Catalog{
 	"debt.tuner.title": "Tune your plan",
 	"debt.tuner.hint": "Choose how to attack your debts and how much extra you can spare each month. " +
 		"The ladder, debt-free date, and comparison below all update to match.",
-	"debt.tuner.methodLabel":  "Payoff method",
-	"debt.tuner.snowballSub":  "Smallest balance first — quick wins",
-	"debt.tuner.avalancheSub": "Highest rate first — least interest",
-	"debt.tuner.extraLabel":   "Extra per month (%s)", // %s = base currency code
-	"debt.tuner.decrease":     "Less extra",
-	"debt.tuner.increase":     "More extra",
-	"debt.tuner.suggest":      "Suggest an amount",
-	"debt.tuner.clear":        "Clear",
-	"debt.tuner.timeToFree":   "Time to clear",
-	"debt.tuner.impact":       "That's %s sooner and saves %s in interest versus paying only the minimums.",
-	"debt.tuner.addExtraHint": "Add even a small extra payment to see how much time and interest it saves.",
+	"debt.tuner.methodLabel":   "Payoff method",
+	"debt.tuner.snowballSub":   "Smallest balance first — quick wins",
+	"debt.tuner.avalancheSub":  "Highest rate first — least interest",
+	"debt.tuner.extraLabel":    "Extra per month (%s)", // %s = base currency code
+	"debt.tuner.decrease":      "Less extra",
+	"debt.tuner.increase":      "More extra",
+	"debt.tuner.suggest":       "Suggest an amount",
+	"debt.tuner.clear":         "Clear",
+	"debt.tuner.timeToFree":    "Time to clear",
+	"debt.tuner.impact":        "That's %s sooner and saves %s in interest versus paying only the minimums.",
+	"debt.tuner.impactCheaper": "That saves %s in interest versus paying only the minimums.",
+	"debt.tuner.impactEnds":    "Paying only the minimums, your debts would never be gone.",
+	"debt.tuner.addExtraHint":  "Add even a small extra payment to see how much time and interest it saves.",
 
 	// Per-row accessible names — so a screen reader hears "Edit Rewards Card", not
 	// one of eight identical "Edit" buttons. %s = account name.
@@ -134,6 +136,36 @@ var debtCoachKeys = Catalog{
 	// Shown in the strategy comparison on /debt in place of its own extra-payment
 	// field (the tuner owns that control). %s = the current extra amount.
 	"debt.compareAtNote": "Comparing both methods at %s extra per month — set it in Tune your plan above.",
+
+	// What the kernel area debt reports, for the screens that call it.
+	"debt.unavailable":      "Your debts could not be worked out. Check the balances and currencies of your accounts.",
+	"debt.problem.extra":    "Enter an extra payment of zero or more.",
+	"debt.problem.notDebt":  "Only a card or a loan can be in the plan.",
+	"debt.problem.leftOut":  "This account is left out of your totals, so it cannot be in the plan.",
+	"debt.problem.rate":     "Enter a rate between 0% and 1,000%.",
+	"debt.problem.count":    "Enter between 1 and 600 payments.",
+	"debt.problem.fee":      "Enter a fee of zero or more.",
+	"debt.problem.owed":     "Enter a balance above zero.",
+	"debt.problem.payment":  "Enter a payment above zero.",
+	"debt.neverPaidOff":     "Never paid off",
+	"debt.nothingPlanned":   "None of your debts is in the plan, so there is no date to show.",
+	"debt.notCounted":       "Not counted: %s. An exchange rate is missing, or a balance cannot be worked out.",
+	"debt.strategyCheaper":  "%s costs %s less interest.",
+	"debt.tooLow":           "About %s too low: earlier payments took off their interest too. Enter the balance your lender gives.",
+	"debt.leftOut.rate":     "%s is not in the plan, because its interest rate is missing.",
+	"debt.leftOut.minimum":  "%s is not in the plan, because its minimum payment is missing.",
+	"debt.leftOut.both":     "%s is not in the plan, because its interest rate and its minimum payment are missing.",
+	"debt.leftOut.exchange": "%s is not in the plan, because its currency has no exchange rate.",
+	"debt.leftOut.damaged":  "%s is not in the plan, because its balance cannot be worked out.",
+	"debt.trend.less":       "You owe %s less on the debts in your plan than on %s.",
+	"debt.trend.more":       "You owe %s more on the debts in your plan than on %s.",
+	"debt.trend.equal":      "You owe as much on the debts in your plan as on %s.",
+	// The payment has to be above the interest of the first month. %s = that interest.
+	"planning.paymentNotAbove": "That payment never clears the debt. Pay more than %s a month, which is its interest.",
+
+	"debt.alert.wrongBalance.title": "A loan balance is too low",
+	"debt.alert.wrongBalance.body": "Payments on %s took off their interest too, about %s, so you owe more than it says " +
+		"here. Enter the balance your lender gives.",
 
 	// --- Teaching accordion ---
 	"debt.learn.title": "Understand debt",

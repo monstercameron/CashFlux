@@ -11,10 +11,7 @@
 // Amounts are integer minor units (e.g. cents); rates are annual percents.
 package debtcoach
 
-import (
-	"math"
-	"sort"
-)
+import "sort"
 
 // Severity ranks how loudly an alert should read. Higher is more urgent.
 type Severity int
@@ -63,6 +60,8 @@ type DebtLine struct {
 	Name       string
 	Balance    int64   // amount owed, positive, minor units of this debt's currency
 	AprPercent float64 // annual interest rate, e.g. 19.99
+	Interest   int64   // what one month adds to it at that rate, minor units
+	Unbooked   int64   // interest its balance lacks, minor units; more is owed than it says
 	MinPayment int64   // required monthly minimum, minor units
 	Limit      int64   // credit limit, minor units; 0 when not a line of credit
 	Revolving  bool    // true for credit cards / lines of credit
@@ -78,8 +77,8 @@ type Input struct {
 	// Base-currency aggregates (minor units unless noted).
 	Assets               int64
 	Liabilities          int64
-	MinPaymentsTotal     int64   // required minimums per month
-	MonthlyInterestTotal int64   // interest accruing per month at current balances
+	MinPaymentsTotal     int64   // required minimums per month of the debts in the plan
+	MonthlyInterestTotal int64   // interest in the next payment of those same debts
 	CreditUtilPct        float64 // aggregate credit-card utilization, 0–100
 
 	// Minimums-only projection for the whole plan (from payoff.BuildPlan at $0 extra).
@@ -107,7 +106,7 @@ const (
 // Evaluate applies every rule to the snapshot and returns the alerts that fire,
 // most urgent first (ties broken by a stable rule order). It emits at most one
 // alert per concern so the list stays glanceable — a portfolio with one flaw
-// shows one line, not a wall of red.
+// shows one line, not a wall of red. Only a balance that is too low is said for each loan.
 func Evaluate(in Input) []Alert {
 	var out []Alert
 
@@ -128,8 +127,7 @@ func Evaluate(in Input) []Alert {
 	// payment when the truth is missing data). Report it as missing, with the monthly
 	// interest to beat, in the debt's own currency.
 	if worst := worstMissingMin(in.Debts); worst != nil && !hasSubject(out, worst.Name) {
-		mi := int64(math.Round(float64(worst.Balance) * worst.AprPercent / 1200.0))
-		out = append(out, Alert{Kind: "min-missing", Severity: Critical, Subject: worst.Name, Amount: mi, Currency: worst.Currency})
+		out = append(out, Alert{Kind: "min-missing", Severity: Critical, Subject: worst.Name, Amount: worst.Interest, Currency: worst.Currency})
 	}
 
 	// A minimum payment that can't outrun the interest — the balance grows every
@@ -138,6 +136,14 @@ func Evaluate(in Input) []Alert {
 	// minimum (that's the louder concern — one critical per debt keeps the list clean).
 	if worst, n := worstUnderwater(in.Debts); worst != nil && !hasSubject(out, worst.Name) {
 		out = append(out, Alert{Kind: "min-underwater", Severity: Critical, Subject: worst.Name, Pct: worst.AprPercent, Count: n})
+	}
+
+	// A loan whose payments took off their interest too: the balance here is lower than what the lender
+	// says. Every such loan is named, because each one needs its own figure from the lender.
+	for _, d := range in.Debts {
+		if d.Unbooked > 0 {
+			out = append(out, Alert{Kind: "wrong-balance", Severity: Watch, Subject: d.Name, Amount: d.Unbooked, Currency: d.Currency})
+		}
 	}
 
 	// --- Portfolio utilization: emit only the highest band that applies. ---
@@ -228,8 +234,7 @@ func worstUnderwater(debts []DebtLine) (*DebtLine, int) {
 		if d.Balance <= 0 || d.AprPercent <= 0 || d.MinPayment <= 0 {
 			continue
 		}
-		monthlyInterest := int64(math.Round(float64(d.Balance) * d.AprPercent / 1200.0))
-		if d.MinPayment > monthlyInterest {
+		if d.MinPayment > d.Interest {
 			continue
 		}
 		count++
@@ -285,11 +290,12 @@ var ruleOrder = map[string]int{
 	"min-missing":      1,
 	"min-underwater":   2,
 	"utilization-high": 3,
-	"utilization-warn": 4,
-	"debt-over-assets": 5,
-	"high-apr":         6,
-	"interest-heavy":   7,
-	"slow-payoff":      8,
+	"wrong-balance":    4,
+	"utilization-warn": 5,
+	"debt-over-assets": 6,
+	"high-apr":         7,
+	"interest-heavy":   8,
+	"slow-payoff":      9,
 }
 
 // sortAlerts orders alerts by descending severity, then by the stable rule order.

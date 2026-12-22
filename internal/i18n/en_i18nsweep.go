@@ -83,13 +83,9 @@ var i18nSweepKeys = Catalog{
 	"help.worksOfflineBody": "Everything here works offline — CashFlux runs entirely in your browser.",
 
 	// /debt payoff tools.
-	"debt.paidOffSince":       "Paid off %s of %s (%d%%) since %s.",
-	"debt.resetProgress":      "Reset progress",
-	"debt.startTracking":      "Start tracking progress",
 	"debt.strategiesMatch":    "Snowball and avalanche match here — add an extra monthly amount above to see them diverge.",
 	"debt.burnDownHeading":    "Balance burn-down to zero:",
 	"debt.burnDownChartLabel": "Debt balance falling to zero — avalanche vs snowball over %d months",
-	"debt.tryExtra":           "Try %s/mo",
 
 	// /documents receipt-draft review.
 	"documents.linesReconciled":     "Lines add up to the total — ready to import as one transaction.",

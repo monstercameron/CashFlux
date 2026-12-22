@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/debtplan"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -58,7 +60,7 @@ func debtAccelerateWidget(props debtPanelProps) ui.Node {
 			P(css.Class("muted"), uistate.T("accel.sub")),
 			leftOut,
 			ui.CreateElement(biweeklyPanel, acceleratePanelProps{Debts: debts, DebtAccounts: debtAccounts, Base: base, FmtM: fmtM}),
-			ui.CreateElement(consolidatePanel, acceleratePanelProps{Debts: debts, Base: base, FmtM: fmtM}),
+			ui.CreateElement(consolidatePanel, consolidatePanelProps{View: computeDebtView(app)}),
 		))
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "debt-accelerate", Title: "", GridColumn: "1 / span 4",
@@ -151,8 +153,12 @@ func termOrDefault(typed string, inUse int) string {
 	return strconv.Itoa(inUse)
 }
 
-// consolidatePanel compares keeping debts separate against one new loan.
-func consolidatePanel(props acceleratePanelProps) ui.Node {
+// consolidatePanelProps carries the household's debts and its plan.
+type consolidatePanelProps struct{ View debtView }
+
+// consolidatePanel compares the saved plan with the same plan after one new loan takes the place of
+// the debts in it.
+func consolidatePanel(props consolidatePanelProps) ui.Node {
 	aprS := ui.UseState("")
 	termS := ui.UseState("")
 	feeS := ui.UseState("")
@@ -160,85 +166,26 @@ func consolidatePanel(props acceleratePanelProps) ui.Node {
 	onTerm := ui.UseEvent(func(v string) { termS.Set(v) })
 	onFee := ui.UseEvent(func(v string) { feeS.Set(v) })
 
-	if len(props.Debts) < 2 {
+	v := props.View
+	if v.Problem != "" {
+		return Fragment() // the summary says why
+	}
+	if v.Count < 2 {
 		return P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-consol-empty"),
 			uistate.T("accel.needTwo"))
 	}
 	apr := parsePctOr(aprS.Get(), 9)
 	term := parseIntOr(termS.Get(), 48, 1, 600)
-	fee := parsePctOr(feeS.Get(), 0)
-
-	// The number an offer has to beat, and the one people compare against the
-	// wrong thing — against their worst rate, which almost anything beats.
-	var blended ui.Node = Fragment()
-	if w, ok := debtplan.WeightedAPRPct(props.Debts); ok {
-		blended = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-blended"),
-			uistate.T("accel.blended", w))
-	}
-
+	combined, err := combineDebts(v, apr, term, feeS.Get())
 	var reading ui.Node
-	c, ok := debtplan.Consolidate(props.Debts, apr, term, fee, time.Now())
-	if !ok {
-		reading = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-consol-none"),
-			uistate.T("accel.cannotModel"))
+	if err != nil {
+		reading = P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "accel-consol-none"), uistate.KernelProblem(err))
 	} else {
-		key, tone := "accel.consolCosts", "text-down"
-		amount := c.CostDeltaMinor
-		if c.Saves() {
-			key, tone, amount = "accel.consolSaves", "text-up", -c.CostDeltaMinor
-		}
-		var payLine ui.Node = Fragment()
-		if c.PaymentDeltaMinor != 0 {
-			// Consolidating usually SAVES interest and RAISES the monthly payment.
-			// Someone deciding this month needs the second fact as much as the first.
-			pk := "accel.payMore"
-			d := c.PaymentDeltaMinor
-			if d < 0 {
-				pk, d = "accel.payLess", -d
-			}
-			payLine = P(css.Class("t-body"), Attr("data-testid", "accel-consol-payment"),
-				uistate.T(pk, props.FmtM(d), props.FmtM(c.NewPaymentMinor)))
-		}
-		var unmodelled ui.Node = Fragment()
-		if len(c.Unmodelled) > 0 {
-			// Named, so a reader can see the comparison is incomplete rather than
-			// trusting a total that quietly excluded something.
-			unmodelled = P(ClassStr("t-caption "+tw.ColorClass("text-down")),
-				Attr("data-testid", "accel-consol-unmodelled"),
-				uistate.T("accel.unmodelled", strings.Join(c.Unmodelled, ", ")))
-		}
-		var feeLine ui.Node = Fragment()
-		if c.FeeMinor > 0 {
-			feeLine = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-consol-fee"),
-				uistate.T("accel.feeFinanced", props.FmtM(c.FeeMinor)))
-		}
-		// If the saving is really about a shorter term, say so. Rolling a long debt
-		// into a short loan "saves" enormous interest at almost any rate, and
-		// letting that read as the benefit of consolidating would tell someone a
-		// 12% loan beat their 6% mortgage.
-		var termNote ui.Node = Fragment()
-		if c.TermDriven() {
-			termNote = P(ClassStr("t-caption "+tw.ColorClass("text-warn")),
-				Attr("data-testid", "accel-consol-termdriven"),
-				uistate.T("accel.termDriven", c.NewMonths, c.KeepMonths))
-		}
-		reading = Fragment(
-			P(ClassStr("t-figure "+tw.Fold(tw.FontDisplay)+" "+tw.ColorClass(tone)),
-				Attr("data-testid", "accel-consol-verdict"),
-				uistate.T(key, props.FmtM(amount))),
-			termNote,
-			payLine,
-			feeLine,
-			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-consol-basis"),
-				uistate.T("accel.consolBasis", c.KeepMonths, c.NewMonths)),
-			unmodelled,
-		)
+		reading = combinedReading(combined)
 	}
-
 	return Div(css.Class("accel-block"),
 		Div(css.Class("accel-head"), Attr("data-testid", "accel-consol"),
 			Span(css.Class("t-body", tw.FontMedium), uistate.T("accel.consolTitle"))),
-		blended,
 		Div(css.Class("accel-inputs"),
 			labeledField(uistate.T("accel.newApr"),
 				Input(css.Class("field"), Type("number"), Step("0.1"), Attr("min", "0"),
@@ -248,12 +195,77 @@ func consolidatePanel(props acceleratePanelProps) ui.Node {
 				Input(css.Class("field"), Type("number"), Attr("min", "1"), Attr("max", "600"),
 					Attr("data-testid", "accel-consol-term"),
 					uiw.FieldValue(termOrDefault(termS.Get(), term)), OnInput(onTerm))),
-			labeledField(uistate.T("accel.feeLabel"),
-				Input(css.Class("field"), Type("number"), Step("0.1"), Attr("min", "0"),
-					Attr("data-testid", "accel-fee"),
-					uiw.FieldValue(pctOrDefault(feeS.Get(), fee)), OnInput(onFee))),
+			labeledField(uistate.T("accel.feeLabel", v.Currency()),
+				Input(css.Class("field"), Type("number"), Step("0.01"), Attr("min", "0"),
+					Attr("data-testid", "accel-fee"), uiw.FieldValue(feeS.Get()), OnInput(onFee))),
 		),
 		reading,
+	)
+}
+
+// combineDebts asks the kernel what one loan for every debt in the plan would change.
+func combineDebts(v debtView, apr float64, term int, fee string) (debt.Combined, error) {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return debt.Combined{}, err
+	}
+	rate, err := money.Percent(apr)
+	if err != nil {
+		return debt.Combined{}, err
+	}
+	offer := debt.Offer{Rate: &rate, Count: &term}
+	if minor, err := money.ParseMinor(strings.TrimSpace(fee), currency.Decimals(v.Currency())); err == nil {
+		amount := v.Edit.Extra
+		amount.Amount = minor
+		offer.Fee = &amount
+	}
+	for _, d := range v.Debts {
+		if d.Rank > 0 {
+			offer.AccountIDs = append(offer.AccountIDs, d.Account.ID)
+		}
+	}
+	return host.Debt.Combine(context.Background(), offer)
+}
+
+// combinedReading says what the new loan costs or saves, what it takes each month and when all is paid.
+func combinedReading(c debt.Combined) ui.Node {
+	if !c.Ends {
+		return P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-consol-none"), uistate.T("accel.consolNeverEnds"))
+	}
+	line := func(id, text string) ui.Node {
+		return P(css.Class("t-body"), Attr("data-testid", id), text)
+	}
+	verdict := func(tone, text string) ui.Node {
+		return P(ClassStr("t-figure "+tw.Fold(tw.FontDisplay)+" "+tw.ColorClass(tone)), Attr("data-testid", "accel-consol-verdict"), text)
+	}
+	var says, when ui.Node
+	done := c.Done.Format("Jan 2006")
+	switch {
+	case !c.SavedEnds:
+		says = verdict("text-up", uistate.T("accel.consolEnds"))
+	case c.Cost == debt.Less:
+		says = verdict("text-up", uistate.T("accel.consolSaves", fmtMoney(c.Difference)))
+	case c.Cost == debt.More:
+		says = verdict("text-down", uistate.T("accel.consolCosts", fmtMoney(c.Difference)))
+	default:
+		says = verdict("text-dim", uistate.T("accel.consolSame"))
+	}
+	switch {
+	case !c.SavedEnds || c.Time == debt.Equal:
+		when = line("accel-consol-basis", uistate.T("accel.doneSame", done))
+	case c.Time == debt.Less:
+		when = line("accel-consol-basis", uistate.T("accel.doneSooner", done, fmtSpan(c.By)))
+	default:
+		when = line("accel-consol-basis", uistate.T("accel.doneLater", done, fmtSpan(c.By)))
+	}
+	above := uistate.T("accel.sameMoney")
+	if c.Above.IsPositive() {
+		above = uistate.T("accel.moreMoney", fmtMoney(c.Above))
+	}
+	return Fragment(says,
+		line("accel-consol-payment", uistate.T("accel.newPayment", fmtMoney(c.Borrowed), fmtMoney(c.Payment), fmtMoney(c.Now))),
+		when,
+		P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-consol-above"), above),
 	)
 }
 

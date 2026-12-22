@@ -10,10 +10,9 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -26,19 +25,12 @@ import (
 // wires. The row owns its own On* hooks (wrapping the plain funcs), so the parent can
 // MapKeyed over a variable-length debt slice without calling hooks in a loop.
 type debtRowProps struct {
-	Account     domain.Account
-	Owed        money.Money // absolute amount owed, in the account's currency
-	OwedKnown   bool        // false when the ledger balance could not be prepared
-	OwedErr     error
-	Rank        int                // 1-based position in the payoff order; 0 = not in the plan
-	Utilization float64            // credit utilization %, or -1 when N/A (not a line of credit)
-	Available   money.Money        // remaining credit (credit lines only)
+	Debt        debt.OldDebt       // the kernel's figures about it, in the account's currency
 	Band        string             // "good" | "warn" | "high" — from DebtConfig.UtilizationBand
-	InPayoff    bool               // whether this debt is included in the payoff plan
 	Defs        []customfields.Def // account custom-field definitions (for the value summary)
 	OnEdit      func(string)       // open the account editor
 	OnView      func(string)       // drill to this account's transactions
-	OnTogglePay func(domain.Account, bool)
+	OnTogglePay func(string, bool)
 	// BillPayment is this account's actual recurring payment, read from the most
 	// recent transaction the user marked as a bill payment toward it (distinct from
 	// the minimum). OnViewBills drills to those linked payments.
@@ -53,7 +45,8 @@ type debtRowProps struct {
 // amount owed on the right in the display serif. Actions: view transactions, edit, and an
 // include-in-payoff toggle.
 func DebtRow(props debtRowProps) ui.Node {
-	a := props.Account
+	a, d := props.Debt.Account, props.Debt
+	inPlan := a.IncludedInPayoff()
 	band := props.Band
 	if band == "" {
 		band = "good"
@@ -71,7 +64,7 @@ func DebtRow(props debtRowProps) ui.Node {
 	}))
 	togglePay := ui.UseEvent(Prevent(func() {
 		if props.OnTogglePay != nil {
-			props.OnTogglePay(a, !props.InPayoff)
+			props.OnTogglePay(a.ID, !inPlan)
 		}
 	}))
 	viewBills := ui.UseEvent(Prevent(func() {
@@ -81,12 +74,12 @@ func DebtRow(props debtRowProps) ui.Node {
 	}))
 
 	cardCls := "debt-card debt-band-" + band
-	if !props.InPayoff {
+	if d.Rank == 0 {
 		cardCls += " is-excluded"
 	}
 	// The #1 debt in the payoff order is the one to attack first — give the whole card a
 	// focus treatment so the order reads at a glance.
-	focus := props.InPayoff && props.Rank == 1
+	focus := d.Rank == 1
 	if focus {
 		cardCls += " is-focus"
 	}
@@ -94,8 +87,8 @@ func DebtRow(props debtRowProps) ui.Node {
 	// Payoff-rank medallion — the ladder position (avalanche/snowball order). Excluded
 	// debts show a dash instead of a number so the ladder reads only the debts in the plan.
 	rankText := "—"
-	if props.InPayoff && props.Rank > 0 {
-		rankText = strconv.Itoa(props.Rank)
+	if d.Rank > 0 {
+		rankText = strconv.Itoa(d.Rank)
 	}
 
 	// APR chip.
@@ -115,11 +108,7 @@ func DebtRow(props debtRowProps) ui.Node {
 	// Utilization meter (revolving credit only). Fill width + band color come from the
 	// config-classified band, so the "how full is this card" read has no baked-in cutoff.
 	var utilMeter ui.Node = Fragment()
-	if props.Utilization >= 0 {
-		w := props.Utilization
-		if w > 100 {
-			w = 100
-		}
+	if d.Free != nil {
 		barTone := "bg-up"
 		switch band {
 		case "warn":
@@ -129,31 +118,28 @@ func DebtRow(props debtRowProps) ui.Node {
 		}
 		utilMeter = Div(css.Class("debt-util"),
 			uiw.ProgressBar(uiw.ProgressBarProps{
-				Percent: int(w + 0.5),
+				Percent: min(100, d.Used),
 				Tone:    barTone,
 				Label:   uistate.T("debt.utilizationAria", a.Name),
 				Class:   "debt-util-track",
 			}),
 			Span(css.Class("debt-util-label", tw.TextDim),
-				uistate.T("debt.utilizationLabel", fmt.Sprintf("%.0f", props.Utilization), fmtMoney(props.Available))),
+				uistate.T("debt.utilizationLabel", strconv.Itoa(d.Used), fmtMoney(*d.Free))),
 		)
 	}
 
 	// Meta line: minimum payment + due day, middot-separated.
 	var metaParts []string
-	if a.MinPayment.Amount > 0 {
-		metaParts = append(metaParts, uistate.T("debt.minPaymentMeta", fmtMoney(a.MinPayment)))
+	if d.Minimum.IsPositive() {
+		metaParts = append(metaParts, uistate.T("debt.minPaymentMeta", fmtMoney(d.Minimum)))
 	}
 	if a.DueDayOfMonth > 0 {
 		metaParts = append(metaParts, uistate.T("debt.dueDayMeta", ordinalDay(a.DueDayOfMonth)))
 	}
-	// AC4: carrying cost — the monthly interest to hold this debt (owed × APR/100 ÷ 12),
-	// a concrete dollar figure that competes with the discretionary spend it finances.
-	if r, ok := a.RateAPR(); ok && r > 0 && props.Owed.Amount > 0 {
-		carryMinor := int64(float64(props.Owed.Amount) * r / 100 / 12)
-		if carryMinor > 0 {
-			metaParts = append(metaParts, uistate.T("accountsstmt.carryingCost", fmtMoney(money.New(carryMinor, props.Owed.Currency))))
-		}
+	// AC4: carrying cost — the monthly interest to hold this debt, a concrete figure that competes
+	// with the discretionary spend it finances.
+	if d.Interest.IsPositive() {
+		metaParts = append(metaParts, uistate.T("accountsstmt.carryingCost", fmtMoney(d.Interest)))
 	}
 	var metaNode ui.Node = Fragment()
 	if len(metaParts) > 0 {
@@ -178,9 +164,21 @@ func DebtRow(props debtRowProps) ui.Node {
 		customNode = Span(css.Class("debt-meta", tw.TextDim), Attr("data-testid", "debt-custom-"+a.ID), s)
 	}
 
+	// The balance lacks the interest of earlier payments: what is owed is more than it says.
+	var tooLow ui.Node = Fragment()
+	if d.Unbooked.IsPositive() {
+		tooLow = Span(ClassStr("debt-meta "+tw.ColorClass("text-warn")), Attr("data-testid", "debt-too-low-"+a.ID),
+			uistate.T("debt.tooLow", fmtMoney(d.Unbooked)))
+	}
+
 	payoffLabel := uistate.T("debt.excludeFromPlan")
-	if !props.InPayoff {
+	if !inPlan {
 		payoffLabel = uistate.T("debt.includeInPlan")
+	}
+
+	owed := "—"
+	if d.Owed != nil {
+		owed = fmtMoney(*d.Owed)
 	}
 
 	return Div(ClassStr(cardCls), Attr("data-testid", "debt-card-"+a.ID), Attr("role", "listitem"),
@@ -198,11 +196,12 @@ func DebtRow(props debtRowProps) ui.Node {
 			),
 			utilMeter,
 			If(len(metaParts) > 0, metaNode),
+			tooLow,
 			billNode,
 			customNode,
 		),
 		Div(css.Class("debt-side"),
-			Span(css.Class("debt-owed", tw.FontDisplay), Attr("aria-label", uistate.T("debt.owedAria", a.Name)), Attr("title", debtSourceError(props.OwedErr)), IfElse(props.OwedKnown, Text(fmtMoney(props.Owed)), Text("—"))),
+			Span(css.Class("debt-owed", tw.FontDisplay), Attr("aria-label", uistate.T("debt.owedAria", a.Name)), owed),
 			Div(css.Class("debt-actions"),
 				Button(css.Class("btn btn-sm", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
 					Attr("data-testid", "debt-view-"+a.ID), Attr("aria-label", uistate.T("debt.viewAria", a.Name)),
@@ -212,9 +211,11 @@ func DebtRow(props debtRowProps) ui.Node {
 					Attr("data-testid", "debt-edit-"+a.ID), Attr("aria-label", uistate.T("debt.editAria", a.Name)),
 					Title(uistate.T("accounts.editTitle")), OnClick(edit),
 					uiw.Icon(icon.Pencil, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("action.edit"))),
-				Button(css.Class("btn btn-sm btn-ghost"), Type("button"), Attr("aria-pressed", ariaBool(props.InPayoff)),
-					Attr("data-testid", "debt-payoff-toggle-"+a.ID), Attr("aria-label", uistate.T("debt.payoffToggleAria", a.Name)),
-					Title(payoffLabel), OnClick(togglePay), Text(payoffLabel)),
+				// An overdrawn account and one left out of the household's totals cannot be planned.
+				If(d.Reason != debt.Overdrawn && d.Reason != debt.LeftOut,
+					Button(css.Class("btn btn-sm btn-ghost"), Type("button"), Attr("aria-pressed", ariaBool(inPlan)),
+						Attr("data-testid", "debt-payoff-toggle-"+a.ID), Attr("aria-label", uistate.T("debt.payoffToggleAria", a.Name)),
+						Title(payoffLabel), OnClick(togglePay), Text(payoffLabel))),
 			),
 		),
 	)

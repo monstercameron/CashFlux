@@ -1,0 +1,491 @@
+// SPDX-License-Identifier: MIT
+
+package debt
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payoff"
+	"github.com/monstercameron/CashFlux/internal/repay"
+)
+
+const (
+	mostConcerns = 3
+	mostPoints   = 60
+	pastMonths   = 12
+)
+
+func (b *books) frame(members []domain.Member) Frame {
+	out := Frame{CanEdit: b.canEdit, Currency: b.base}
+	for _, account := range b.InUse {
+		stated, known := b.Stated(account)
+		out.HasDebts = out.HasDebts || isDebt(account) || known && stated < 0
+		out.HasLoans = out.HasLoans || account.IsInstallment()
+		out.HasCards = out.HasCards || account.Type == domain.TypeCreditCard
+	}
+	for _, d := range b.ordered(b.saved.Strategy) {
+		out.Planned = append(out.Planned, Planned{AccountID: d.Account.ID, Name: d.Account.Name, Card: isCard(d.Account)})
+	}
+	for _, m := range members {
+		out.Members = append(out.Members, Member{ID: m.ID, Name: m.Name})
+	}
+	return out
+}
+
+// ordered are the debts in the plan in the order in which money beyond the minimums reaches them.
+func (b *books) ordered(by payoff.Strategy) []kernelread.PlannedDebt {
+	out := make([]kernelread.PlannedDebt, 0, len(b.planned))
+	for _, d := range payoff.Focus(b.debts(), by) {
+		i := slices.IndexFunc(b.planned, func(p kernelread.PlannedDebt) bool { return p.Account.ID == d.ID })
+		out = append(out, b.planned[i])
+	}
+	return out
+}
+
+// shown is the plan a view names: an extra and an order, and what comes of them.
+type shown struct {
+	extra int64
+	by    payoff.Strategy
+	ending
+	// rows are the months of each planned debt in its own currency; the first two when it never ends.
+	rows map[string][]payoff.DebtMonth
+	// base are the same in the base currency.
+	base map[string][]payoff.DebtMonth
+}
+
+func (b *books) show(extra int64, by payoff.Strategy) (shown, error) {
+	out := shown{extra: extra, by: by, rows: map[string][]payoff.DebtMonth{}, base: map[string][]payoff.DebtMonth{}}
+	var err error
+	if out.ending, err = b.run(extra, by); err != nil {
+		return shown{}, err
+	}
+	parts := out.plan.Debts
+	if !out.ends {
+		if parts, err = payoff.Months(b.debts(), extra, by, 2); err != nil {
+			return shown{}, err
+		}
+	}
+	for i, part := range parts {
+		out.base[part.ID] = part.Rows
+		if out.rows[part.ID], err = b.own(b.planned[i], part.Rows); err != nil {
+			return shown{}, err
+		}
+	}
+	return out, nil
+}
+
+// view returns the extra and the order that a view asks for. What it does not name is as saved.
+func (b *books) view(view View) (extra int64, by payoff.Strategy) {
+	extra = b.saved.Extra
+	if view.Extra != "" {
+		if asked, err := money.ParseMinor(view.Extra, currency.Decimals(b.base)); err == nil && asked >= 0 && asked <= mostExtra {
+			extra = asked
+		}
+	}
+	return extra, strategy(view.By, b.saved.Strategy)
+}
+
+func (b *books) page(view View) (Page, error) {
+	out := Page{Today: b.Today, CanEdit: b.canEdit}
+	extra, by := b.view(view)
+	out.Trying = extra != b.saved.Extra || by != b.saved.Strategy
+	saved, err := b.show(b.saved.Extra, b.saved.Strategy)
+	if err != nil {
+		return Page{}, err
+	}
+	now := saved
+	if out.Trying {
+		if now, err = b.show(extra, by); err != nil {
+			return Page{}, err
+		}
+	}
+	if len(b.planned) > 0 {
+		if b.alone, err = b.byThemselves(); err != nil {
+			return Page{}, err
+		}
+	}
+	if out.Answer, err = b.answer(saved); err != nil {
+		return Page{}, err
+	}
+	concerns, err := b.concerns(b.all)
+	if err != nil {
+		return Page{}, err
+	}
+	out.Concerns = concerns[:min(len(concerns), mostConcerns)]
+	if len(b.planned) > 0 {
+		if out.Plan, err = b.plan(now); err != nil {
+			return Page{}, err
+		}
+		if out.Trend, err = b.trend(now); err != nil {
+			return Page{}, err
+		}
+	}
+	if out.Planned, err = b.group(b.ordered(by), now); err != nil {
+		return Page{}, err
+	}
+	out.Outside, err = b.group(b.outside(), now)
+	return out, err
+}
+
+// outside are the debts that are not in the plan, largest first and those without a known size last.
+func (b *books) outside() []kernelread.PlannedDebt {
+	type sized struct {
+		kernelread.PlannedDebt
+		size int64
+	}
+	var all []sized
+	for _, d := range b.all {
+		if d.Outside == kernelread.InPlan {
+			continue
+		}
+		size := int64(-1)
+		if converted, err := b.Rates.Convert(money.New(d.Terms.Owed, d.Account.Currency), b.base); err == nil && d.Known {
+			size = converted.Amount
+		}
+		all = append(all, sized{d, size})
+	}
+	slices.SortStableFunc(all, func(x, y sized) int { return cmp.Compare(y.size, x.size) })
+	out := make([]kernelread.PlannedDebt, len(all))
+	for i, d := range all {
+		out[i] = d.PlannedDebt
+	}
+	return out
+}
+
+func (b *books) group(debts []kernelread.PlannedDebt, now shown) (Group, error) {
+	out := Group{}
+	var err error
+	if out.Total, err = b.total(debts); err != nil {
+		return Group{}, err
+	}
+	for _, d := range debts {
+		row, err := b.row(d, now)
+		if err != nil {
+			return Group{}, err
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	return out, nil
+}
+
+// total is what is owed on debts, without those left out of the household's totals.
+func (b *books) total(debts []kernelread.PlannedDebt) (kernel.Total, error) {
+	out := kernel.Total{Amount: money.Zero(b.base)}
+	for _, d := range debts {
+		if d.Outside == kernelread.LeftOut || !d.Known {
+			continue
+		}
+		if err := b.AddTo(&out, money.New(d.Terms.Owed, d.Account.Currency)); err != nil {
+			return kernel.Total{}, err
+		}
+	}
+	return out, nil
+}
+
+func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
+	out := Row{AccountID: d.Account.ID, Name: d.Account.Name, Reason: Reason(d.Outside)}
+	if d.Known {
+		owed := money.New(d.Terms.Owed, d.Account.Currency)
+		out.Owed = &owed
+	}
+	if apr, known := d.Account.RateAPR(); known {
+		rate, err := money.Percent(apr)
+		if err != nil {
+			return Row{}, err
+		}
+		out.Rate = &rate
+	}
+	if d.Outside == kernelread.NoExchange {
+		out.Currency = d.Account.Currency
+	}
+	if d.Outside != kernelread.InPlan {
+		return out, nil
+	}
+	out.Next, _ = b.next(d, now)
+	if now.ends {
+		out.Done = clockOf(d).at(len(now.rows[d.Account.ID]))
+	}
+	return out, nil
+}
+
+// next is the next payment of a debt in the plan, and its month in the plan from 1 on. A month whose
+// payment was made already is passed over.
+func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
+	out := Next{AccountID: d.Account.ID, Name: d.Account.Name, Amount: money.Zero(d.Account.Currency)}
+	for i, row := range now.rows[d.Account.ID] {
+		if row.Paid > 0 {
+			out.Amount.Amount = row.Paid
+			if d.Account.DueDayOfMonth > 0 {
+				out.Day = clockOf(d).at(i + 1)
+			}
+			return out, i + 1
+		}
+	}
+	return out, 0
+}
+
+func (b *books) answer(saved shown) (Answer, error) {
+	out := Answer{Count: len(b.planned)}
+	for _, d := range b.all {
+		out.Others = out.Others || d.Outside != kernelread.InPlan
+	}
+	least, err := b.minimums()
+	if err != nil {
+		return Answer{}, err
+	}
+	monthly, err := money.Add(least, b.saved.Extra)
+	if err != nil {
+		return Answer{}, err
+	}
+	damaged := slices.IndexFunc(b.all, func(d kernelread.PlannedDebt) bool { return d.Outside == kernelread.Damaged })
+	switch {
+	case damaged >= 0:
+		out.Case, out.Debt = Unknown, b.all[damaged].Account.Name
+	case len(b.all) == 0:
+		out.Case = Nothing
+	case len(b.planned) == 0:
+		return b.unplanned(out)
+	case !saved.ends:
+		out.Case, out.Monthly = Never, b.amount(monthly)
+		if len(b.planned) == 1 {
+			out.Debt = b.planned[0].Account.Name
+		}
+		needed, err := b.needed(b.saved.Extra, b.saved.Strategy)
+		if err != nil {
+			return Answer{}, err
+		}
+		out.Needed = b.amount(needed)
+	default:
+		out.Monthly, out.Done = b.amount(monthly), saved.Last
+		out.MinimumsOnly = End{Ends: b.alone.ends, Done: b.alone.Last}
+		out.Case, out.Next = b.first(saved)
+	}
+	return out, nil
+}
+
+// unplanned is the answer when no debt can be planned.
+func (b *books) unplanned(out Answer) (Answer, error) {
+	var waiting []kernelread.PlannedDebt
+	for _, d := range b.all {
+		switch d.Outside {
+		case kernelread.NoRate, kernelread.NoLeast, kernelread.NoRateNorLeast, kernelread.NoExchange:
+			waiting = append(waiting, d)
+		}
+	}
+	switch {
+	case len(waiting) == 0:
+		out.Case = NonePlanned
+		var err error
+		out.Owed, err = b.total(b.all)
+		return out, err
+	case len(waiting) == 1 && waiting[0].Outside == kernelread.NoRate:
+		out.Case, out.Debt = NeedsRate, waiting[0].Account.Name
+	case len(waiting) == 1 && waiting[0].Outside == kernelread.NoLeast:
+		out.Case, out.Debt = NeedsMinimum, waiting[0].Account.Name
+	default:
+		out.Case = NeedsDetails
+	}
+	return out, nil
+}
+
+// first is the payment to name: the one that goes beyond the minimum of a debt, in the first month that
+// has one still to make. With a single debt it is its next payment.
+func (b *books) first(saved shown) (Case, Next) {
+	if len(b.planned) == 1 {
+		next, _ := b.next(b.planned[0], saved)
+		return One, next
+	}
+	for month := range 2 {
+		for _, d := range b.ordered(b.saved.Strategy) {
+			rows := saved.base[d.Account.ID]
+			if month >= len(rows) || rows[month].Paid == 0 {
+				continue
+			}
+			paid := rows[month].Paid
+			if month == 0 {
+				paid += d.InBase.Ahead
+			}
+			if paid <= d.InBase.MinPayment {
+				continue
+			}
+			next, k := b.next(d, saved)
+			if k != month+1 {
+				continue // its minimum of the month before comes first
+			}
+			if rows[month].Left == 0 {
+				return PayOff, next
+			}
+			return Pay, next
+		}
+	}
+	return Minimums, Next{}
+}
+
+// concerns are what is wrong with debts, worst first.
+func (b *books) concerns(debts []kernelread.PlannedDebt) ([]Concern, error) {
+	var grows, wrong, rate, minimum, exchange []Concern
+	for _, d := range debts {
+		c := Concern{AccountID: d.Account.ID, Debt: d.Account.Name}
+		missing, err := b.Unbooked(d.Account)
+		if err != nil {
+			return nil, err
+		}
+		if missing > 0 {
+			c := c
+			c.Kind, c.Amount = WrongBalance, money.New(missing, d.Account.Currency)
+			wrong = append(wrong, c)
+		}
+		switch d.Outside {
+		case kernelread.InPlan:
+			interest, err := repay.Interest(d.Terms.Owed, d.Terms.APR, 1)
+			if err != nil {
+				return nil, err
+			}
+			if d.Terms.Payment <= interest {
+				c.Kind = Grows
+				c.Minimum, c.Interest = money.New(d.Terms.Payment, d.Account.Currency), money.New(interest, d.Account.Currency)
+				grows = append(grows, c)
+			}
+		case kernelread.NoRate, kernelread.NoRateNorLeast:
+			c.Kind = NoRate
+			rate = append(rate, c)
+		case kernelread.NoLeast:
+			c.Kind = NoMinimum
+			minimum = append(minimum, c)
+		case kernelread.NoExchange:
+			c.Kind, c.Currency = NoExchange, d.Account.Currency
+			exchange = append(exchange, c)
+		}
+	}
+	return slices.Concat(grows, wrong, rate, minimum, exchange), nil
+}
+
+func (b *books) plan(now shown) (*Plan, error) {
+	least, err := b.minimums()
+	if err != nil {
+		return nil, err
+	}
+	monthly, err := money.Add(least, now.extra)
+	if err != nil {
+		return nil, err
+	}
+	out := &Plan{Minimums: b.amount(least), Monthly: b.amount(monthly),
+		Edit: PlanEdit{Extra: b.amount(now.extra), By: orderOf(now.by), Stamp: b.stamp}}
+	interest := int64(0)
+	for _, rows := range now.base {
+		if interest, err = money.Add(interest, rows[0].Interest); err != nil {
+			return nil, err
+		}
+	}
+	out.Interest = b.amount(interest)
+	handed, err := b.run(0, now.by)
+	if err != nil {
+		return nil, err
+	}
+	for _, extra := range repay.Stops(least/2, currency.Decimals(b.base), b.saved.Extra) {
+		if extra <= now.extra {
+			out.At = len(out.Stops)
+		}
+		after, err := b.run(extra, now.by)
+		if err != nil {
+			return nil, err
+		}
+		stop, err := b.stop(extra, now.by, after, handed)
+		if err != nil {
+			return nil, err
+		}
+		out.Stops = append(out.Stops, stop)
+	}
+	if out.Chosen, err = b.stop(now.extra, now.by, now.ending, handed); err != nil {
+		return nil, err
+	}
+	if len(b.planned) < 2 {
+		return out, nil
+	}
+	for _, by := range []payoff.Strategy{payoff.Avalanche, payoff.Snowball} {
+		result := now.ending
+		if by != now.by {
+			if result, err = b.run(now.extra, by); err != nil {
+				return nil, err
+			}
+		}
+		out.Orders = append(out.Orders, OrderResult{By: orderOf(by), Ends: result.ends, Done: result.Last,
+			Interest: b.amount(result.Interest), Chosen: by == now.by})
+	}
+	return out, nil
+}
+
+// stop is what an extra does. handed is the same plan without it.
+func (b *books) stop(extra int64, by payoff.Strategy, after, handed ending) (Stop, error) {
+	out := Stop{Extra: b.amount(extra), Done: after.Last, Saves: money.Zero(b.base), Less: money.Zero(b.base)}
+	effect, sooner, saves, err := repay.Compare(b.alone.Outcome, after.Outcome)
+	if err != nil {
+		return Stop{}, err
+	}
+	switch effect {
+	case repay.Sooner:
+		out.Effect, out.By, out.Saves.Amount = Sooner, Span(sooner), max(0, saves)
+	case repay.Cheaper:
+		out.Effect, out.Saves.Amount = Cheaper, saves
+	case repay.EndsNow:
+		out.Effect = Ends
+	case repay.Still:
+		out.Effect = Still
+	default:
+		out.Effect = Same
+	}
+	effect, sooner, saves, err = repay.Compare(handed.Outcome, after.Outcome)
+	if err != nil {
+		return Stop{}, err
+	}
+	switch effect {
+	case repay.Sooner, repay.Cheaper:
+		out.Sooner, out.Less.Amount = Span(sooner), max(0, saves)
+	case repay.EndsNow:
+		out.Rescues = true
+	}
+	out.Road, err = b.road(extra, by, after)
+	return out, err
+}
+
+func (b *books) trend(now shown) (Trend, error) {
+	accounts := make([]domain.Account, len(b.planned))
+	for i, d := range b.planned {
+		accounts[i] = d.Account
+	}
+	owed, err := b.Past(accounts, pastMonths)
+	if err != nil {
+		return Trend{}, err
+	}
+	past := make([]DayAmount, len(owed))
+	for i, d := range owed {
+		past[i] = DayAmount{Day: d.Day, Amount: d.Owed}
+	}
+	out := Trend{Past: past, Way: Equal, Amount: money.Zero(b.base)}
+	if out.Ahead, err = b.ahead(now.ending); err != nil {
+		return Trend{}, err
+	}
+	if out.Minimum, err = b.ahead(b.alone); err != nil {
+		return Trend{}, err
+	}
+	if len(past) < 2 {
+		return out, nil
+	}
+	out.Since = past[0].Day
+	if out.Amount, err = past[len(past)-1].Amount.Sub(past[0].Amount); err != nil {
+		return Trend{}, err
+	}
+	switch {
+	case out.Amount.IsNegative():
+		out.Way, out.Amount = Less, out.Amount.Neg()
+	case out.Amount.IsPositive():
+		out.Way = More
+	}
+	return out, nil
+}
