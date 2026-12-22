@@ -4,6 +4,7 @@ package goals
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -34,6 +35,27 @@ func (p *page) places(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				return out
 			}})
 		},
+	}})
+}
+
+// money says which accounts hold what is set aside, and what is free beside it. An account leads to
+// its goals.
+func (p *page) money(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.goals.money"), Title: kit.Msg("web.goals.money"), Limit: 5, Rows: func(t *rx.Track) []design.Row {
+		places := s(t).Places
+		out := make([]design.Row, len(places))
+		for i, place := range places {
+			held := i18n.Plural(ctx, "web.goals.money.goals", float64(len(place.Goals)), i18n.Int("count", len(place.Goals)))
+			row := design.Row{ID: place.AccountID, Title: place.Account, Href: "?" + url.Values{accountKey: {place.AccountID}}.Encode(), Detail: held, Total: &place.Amount}
+			if beside := standing(ctx, place); beside != "" {
+				row.Detail = held + ", " + beside
+			}
+			if place.AccountID == "" {
+				row.ID, row.Title, row.Href = loose, i18n.T(ctx, "web.goals.place.loose"), "?"+url.Values{groupKey: {byAccount}}.Encode()
+			}
+			out[i] = row
+		}
+		return out
 	}})
 }
 

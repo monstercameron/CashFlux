@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func onMonth(year int, month time.Month) time.Time {
+	return time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
+}
+
+// ways draws ways on a day halfway between January and December 2026.
+func ways(t *testing.T, choose func(string), get rx.Getter[[]design.Way]) *webuitest.Screen {
+	return showpiece(t, design.ShowpieceOpts{Picture: design.WaysPicture(design.WaysOpts{Today: onMonth(2026, time.July), Ways: get}), Choose: choose})
+}
+
+// share reads a share out of the style of a part of a way.
+func share(t *testing.T, s *webuitest.Screen, selector, name string) float64 {
+	t.Helper()
+	text, _ := s.QueryAll(selector)[0].CSSVar(name)
+	value, err := strconv.ParseFloat(strings.TrimSuffix(text, "%"), 64)
+	if err != nil {
+		t.Fatalf("%s has %s: %q", selector, name, text)
+	}
+	return value
+}
+
+func TestInkInEqualStepsReachesToday(t *testing.T) {
+	from, to, today := onMonth(2026, time.January), onMonth(2027, time.January), onMonth(2026, time.July)
+	steps := int(math.Round(today.Sub(from).Hours() / to.Sub(from).Hours() * 100))
+	way := func(id string, percent int) design.Way {
+		return design.Way{ID: id, Name: id, From: from, Day: to, End: to, Percent: percent}
+	}
+	s := ways(t, nil, rx.Const([]design.Way{way("even", steps), way("behind", steps-20), way("ahead", steps+20)}))
+	line := share(t, s, `[data-way="even"] [data-lane]`, "--today")
+	ink := func(id string) float64 { return share(t, s, `[data-way="`+id+`"] [data-part="ink"]`, "--stop") }
+	if got := ink("even"); math.Abs(got-line) > 1 {
+		t.Errorf("equal steps reach %.1f%%, and today is at %.1f%%", got, line)
+	}
+	if ink("behind") >= line || ink("ahead") <= line {
+		t.Errorf("behind reaches %.1f%%, ahead %.1f%%, and today is at %.1f%%", ink("behind"), ink("ahead"), line)
+	}
+}
+
+// TestAnUnknownBeginningClaimsNothing checks that such a way starts at today's line, not before it.
+func TestAnUnknownBeginningClaimsNothing(t *testing.T) {
+	s := ways(t, nil, rx.Const([]design.Way{
+		{ID: "old", Name: "Old", From: onMonth(2026, time.January), Day: onMonth(2027, time.January)}, {ID: "loan", Name: "Loan", Day: onMonth(2027, time.January), Percent: 50},
+	}))
+	line := share(t, s, `[data-way="loan"] [data-lane]`, "--today")
+	if from := share(t, s, `[data-way="loan"] [data-part="road"]`, "--start"); from != line || from == 0 {
+		t.Errorf("the way starts at %.1f%%, and today is at %.1f%%", from, line)
+	}
+}
+
+func TestTryingMovesOnlyTheEnd(t *testing.T) {
+	end := rx.New(onMonth(2027, time.March))
+	s := ways(t, nil, func(t *rx.Track) []design.Way {
+		return []design.Way{
+			{ID: "trip", Name: "Trip", From: onMonth(2026, time.January), Day: onMonth(2027, time.January), Tried: true, Was: onMonth(2027, time.March), End: end.Get(t), EndText: end.Get(t).Format("Jan 2006"), Ends: "Reached in " + end.Get(t).Format("January 2006")},
+			{ID: "roof", Name: "Roof", From: onMonth(2026, time.January), Day: onMonth(2027, time.June), End: onMonth(2027, time.May)},
+		}
+	})
+	const late = `[data-way="trip"] [data-part="late"]`
+	flag := share(t, s, late, "--start")
+	if share(t, s, late, "--stop") <= flag {
+		t.Error("an end after the day has no stretch behind the flag")
+	}
+	end.Set(onMonth(2040, time.March))
+	s.Flush()
+	if got := share(t, s, late, "--start"); got != flag {
+		t.Errorf("trying a late end moved the flag from %.2f%% to %.2f%%", flag, got)
+	}
+	if text := s.Text(); !strings.Contains(text, "Mar 2040 \u2192") || !strings.Contains(text, "Reached in March 2040") {
+		t.Errorf("an end beyond the paper is not told: %q", text)
+	}
+	end.Set(onMonth(2026, time.December))
+	s.Flush()
+	if share(t, s, late, "--start") != share(t, s, late, "--stop") {
+		t.Error("an end before the day still has a stretch behind the flag")
+	}
+}
+
+func TestOneFarDayDoesNotSqueezeTheOthers(t *testing.T) {
+	from := onMonth(2026, time.January)
+	s := ways(t, nil, rx.Const([]design.Way{
+		{ID: "trip", Name: "Trip", From: from, Day: onMonth(2027, time.January)}, {ID: "car", Name: "Car", From: from, Day: onMonth(2027, time.June)},
+		{ID: "home", Name: "Home", From: from, End: onMonth(2041, time.January), EndText: "Jan 2041"},
+	}))
+	if got := share(t, s, `[data-way="car"] [data-part="road"]`, "--stop"); got < 70 {
+		t.Errorf("June 2027 stands at %.0f%% of the paper", got)
+	}
+}
+
+func TestAWayCanBeChosen(t *testing.T) {
+	chosen := rx.New("")
+	s := ways(t, chosen.Set, func(t *rx.Track) []design.Way {
+		return []design.Way{{ID: "trip", Name: "Trip", Note: "$10 of $20", Says: "$5 short", Chosen: chosen.Get(t) == "trip"}}
+	})
+	button := s.QueryAll(`[data-way="trip"] button`)[0]
+	s.User.Click(button)
+	s.Flush()
+	if current, _ := s.QueryAll(`[data-way="trip"] button`)[0].Attr("aria-current"); chosen.Peek() != "trip" || current != "true" {
+		t.Errorf("chose %q, marked %q", chosen.Peek(), current)
+	}
+	for _, want := range []string{"Trip", "$10 of $20", "$5 short"} {
+		if !strings.Contains(button.Text(), want) {
+			t.Errorf("the button does not say %q", want)
+		}
+	}
+}

@@ -209,12 +209,12 @@ func TestPauseAndResume(t *testing.T) {
 
 func TestAnotherAmount(t *testing.T) {
 	for want, o := range map[string]goals.Outcome{
-		"Reached in April 2027, 1 month sooner.":          {Kind: goals.Sooner, Finish: day(2027, 4, 1), Months: 1},
-		"Reached in April 2028, 11 months later.":         {Kind: goals.Later, Finish: day(2028, 4, 1), Months: 11},
-		"Reached in May 2027, as now.":                    {Kind: goals.Same, Finish: day(2027, 5, 1)},
-		"Reached in May 2027.":                            {Kind: goals.ReachedIn, Finish: day(2027, 5, 1)},
-		"That is not enough to get there.":                {Kind: goals.Never},
-		"That is $40 more than you have left in a month.": {Kind: goals.Same, Finish: day(2027, 5, 1), TooMuch: pointer(usd(40_00))},
+		"Reached in April 2027, 1 month sooner.":             {Kind: goals.Sooner, Finish: day(2027, 4, 1), Months: 1},
+		"Reached in April 2028, 11 months later.":            {Kind: goals.Later, Finish: day(2028, 4, 1), Months: 11},
+		"Reached in May 2027, as now.":                       {Kind: goals.Same, Finish: day(2027, 5, 1)},
+		"Reached in May 2027.":                               {Kind: goals.ReachedIn, Finish: day(2027, 5, 1)},
+		"That is not enough to get there.":                   {Kind: goals.Never},
+		"That is $40 more than a usual month leaves for it.": {Kind: goals.Same, Finish: day(2027, 5, 1), TooMuch: pointer(usd(40_00))},
 	} {
 		open(t, "/goals?open=japan", func(f *fake) { f.outcome = func(out *goals.Outcome) { *out = o } }).drawerSays(want)
 	}

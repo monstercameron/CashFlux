@@ -27,6 +27,7 @@ type page struct {
 	data   *design.Data[sheet]
 	opened *design.Data[record]
 	do     *design.Command
+	trial  *trial
 	// folded holds the parts of the list that were folded or unfolded by hand.
 	folded *rx.Signal[map[string]bool]
 }
@@ -46,6 +47,7 @@ func Page(area goals.API) router.PageFunc {
 			out, err := area.Page(ctx, asked.view)
 			return sheet{asked, out}, err
 		})
+		p.trial = p.tries(ctx)
 		p.opened = design.ReadBy(ctx, func(t *rx.Track) panel { return panelAt(rc, t) }, p.record)
 		aside := panel{verb: design.OpenKey, id: asideID}
 		return h.Fragment(

@@ -5,6 +5,7 @@ package goals
 import (
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,11 +48,23 @@ func (p *page) evidence(_ context.Context, s rx.Getter[sheet]) h.Node {
 		case now.places:
 			return p.places(ctx, s)
 		}
-		return design.Rows(ctx, design.RowsOpts{
-			Label: kit.Msg("web.goals.title"), OnFold: p.fold,
-			Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.folded.Get(t)) },
-		})
+		return p.register(ctx, s)
 	})
+}
+
+// register is the picture, then the goals that are not in it, then where the money is.
+func (p *page) register(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	rest := func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.folded.Get(t)) }
+	part := func(when rx.Getter[bool], view func(context.Context) h.Node) func(context.Context) h.Node {
+		return func(context.Context) h.Node { return h.If(when, view) }
+	}
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+		part(func(t *rx.Track) bool { return len(s(t).drawn()) > 0 }, func(ctx context.Context) h.Node { return p.picture(ctx, s) }),
+		part(func(t *rx.Track) bool { return len(rest(t)) > 0 }, func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.goals.title"), OnFold: p.fold, Groups: rest})
+		}),
+		part(func(t *rx.Track) bool { return len(s(t).Places) > 0 }, func(ctx context.Context) h.Node { return p.money(ctx, s) }),
+	}})
 }
 
 func (p *page) fold(id string, folded bool) {
@@ -69,8 +82,16 @@ func isFolded(folds map[string]bool, kind goals.GroupKind) bool {
 }
 
 func (p *page) groups(ctx context.Context, s sheet, folds map[string]bool) []design.Group {
-	out := make([]design.Group, len(s.Groups))
-	for i, group := range s.Groups {
+	var out []design.Group
+	drawn := map[string]bool{}
+	for _, row := range s.drawn() {
+		drawn[row.ID] = true
+	}
+	for _, group := range s.Groups {
+		group.Rows = slices.DeleteFunc(slices.Clone(group.Rows), func(row goals.Row) bool { return drawn[row.ID] })
+		if len(group.Rows) == 0 {
+			continue
+		}
 		item := design.Group{ID: string(group.Kind), Title: i18n.T(ctx, "web.goals.group."+string(group.Kind)), Folded: isFolded(folds, group.Kind)}
 		if item.Folded {
 			item.Count = len(group.Rows)
@@ -78,7 +99,7 @@ func (p *page) groups(ctx context.Context, s sheet, folds map[string]bool) []des
 		for _, row := range group.Rows {
 			item.Rows = append(item.Rows, p.row(ctx, s.Page, row))
 		}
-		out[i] = item
+		out = append(out, item)
 	}
 	return out
 }

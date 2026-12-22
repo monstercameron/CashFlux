@@ -45,7 +45,7 @@ func (p *page) goal(ctx context.Context) h.Node {
 				if g.Concern == nil {
 					return nil
 				}
-				return []design.Attention{p.concern(ctx, goals.Page{Today: g.Today, CanEdit: g.CanEdit}, *g.Concern, false)}
+				return []design.Attention{p.concern(ctx, goals.Page{Today: g.Today, CanEdit: g.CanEdit}, *g.Concern)}
 			},
 			Sections: p.sections(ctx, now), Close: p.close,
 		}

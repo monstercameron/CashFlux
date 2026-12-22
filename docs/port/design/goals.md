@@ -169,6 +169,13 @@ Where this differs from the sections above, this holds. The interface is `intern
 | Accounts grouped by kind in "Where is it?" | The usual account first, then the ones with most free | The likely answer is on top |
 | Photo | To follow | Needs `kernel.Files` and the shared file picker. The interface has `SetPhoto` |
 | "Something changed meanwhile" of its own | The sentence every form has for that | |
+| The list of all goals comes first | A picture comes first: every goal about money as a way on one line of time, eight at most. The list holds the others | One look says who is behind |
+| One notice for each goal that is behind | One notice when several goals want the same money; the row of a goal says the rest | The same thing stood there twice |
+| The answer says what to set aside | It also says what the accounts have free. A notice calls the other amount "what a usual month leaves" | Money there now and money that comes in are two things, and Home shows only one |
+
+**The picture** (`design.WaysPicture`). A way runs from the day a goal was added to its day and is inked as far as it is. In equal steps the ink reaches the line of today, so one line shows for all goals who is behind and who is ahead. The knob is the month it is reached in as things go; the stretch beyond its day is red. A goal without a day leads to its knob and is inked up to today. One whose beginning is not known starts at the line of today, and the words below the picture speak of equal steps only when a goal has them.
+
+Pressing a goal opens its amount a month below it. The kernel has worked out up to 60 amounts (`Trial`), so while one is dragged the knob follows, and so do those of the goals that share the money. "Use this amount" saves it. The address keeps both: `try=<goal>&with=<amount in the smallest unit>`. A reached goal is stamped once on each device.
 
 ## 10. Rules
 Each needs a test and, where amounts are worked out, a proof. The interface says them in full.

@@ -21,6 +21,8 @@ const (
 	titleKey    = "title"
 	amountKey   = "amount"
 	placeKey    = "in"
+	tryKey      = "try"
+	withKey     = "with"
 	byAccount   = "account"
 )
 

@@ -9,7 +9,7 @@ import (
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, listCopy, placeCopy, goalCopy, sectionCopy, asideCopy, formCopy, changeCopy)
+var Copy = merged(pageCopy, answerCopy, listCopy, placeCopy, goalCopy, sectionCopy, waysCopy, asideCopy, formCopy, changeCopy)
 
 func merged(parts ...i18n.Catalog) i18n.Catalog {
 	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
@@ -59,14 +59,14 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 
 var answerCopy = i18n.Catalog{
 	Messages: map[string]string{
-		"web.goals.answer.open":           "Set aside {amount} this month to keep to your plan.",
-		"web.goals.answer.open.member":    "Set aside {amount} this month to keep to {member}'s plan.",
-		"web.goals.answer.partly":         "Set aside {amount} more this month to keep to your plan.",
-		"web.goals.answer.partly.member":  "Set aside {amount} more this month to keep to {member}'s plan.",
+		"web.goals.answer.open":           "Set aside {amount} this month. Your accounts have {free} free for it.",
+		"web.goals.answer.open.member":    "Set aside {amount} this month for {member}'s goals. Your accounts have {free} free.",
+		"web.goals.answer.partly":         "Set aside {amount} more this month. Your accounts have {free} free for it.",
+		"web.goals.answer.partly.member":  "Set aside {amount} more this month for {member}'s goals. Your accounts have {free} free.",
 		"web.goals.answer.done":           "Your goals have what they need this month. You have set aside {amount}.",
 		"web.goals.answer.done.member":    "{member}'s goals have what they need this month, with {amount} set aside.",
-		"web.goals.answer.lacking":        "Your goals need {amount} more this month than you have free.",
-		"web.goals.answer.lacking.member": "{member}'s goals need {amount} more this month than is free.",
+		"web.goals.answer.lacking":        "Your goals need {amount} more this month than the {free} your accounts have free.",
+		"web.goals.answer.lacking.member": "{member}'s goals need {amount} more this month than the {free} your accounts have free.",
 		"web.goals.answer.noPlan":         "You have set aside {amount} of the {target} your goals need.",
 		"web.goals.answer.noPlan.member":  "{member} has set aside {amount} of {target}.",
 		"web.goals.answer.paused":         "All your goals are paused.",
@@ -83,19 +83,23 @@ var answerCopy = i18n.Catalog{
 
 		"web.goals.need.late":       "{goal} was meant for {day} and is {amount} short.",
 		"web.goals.need.overbooked": "Your goals have set aside {amount} in {account}, which holds {free}.",
-		"web.goals.need.behind":     "{goal} needs {amount} a month, and {free} is left for it.",
+		"web.goals.need.behind":     "{goal} needs {amount} a month, and a usual month leaves {free} for it.",
 
 		"web.goals.act.move":   "Move to {day}",
 		"web.goals.act.moved":  "{goal} moved to {day}",
 		"web.goals.act.day":    "Choose a new day",
 		"web.goals.act.right":  "Put it right",
-		"web.goals.act.see":    "See choices",
+		"web.goals.act.order":  "Change the order",
 		"web.goals.act.change": "Change goal",
 		"web.goals.act.rate":   "Add rate",
 		"web.goals.act.bill":   "See the bill",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.goals.answer.others": {One: "{done} of {count} goal is done.", Other: "{done} of {count} goals are done."},
+		"web.goals.need.shared": {
+			One:   "Your goals ask for {amount} a month, and a usual month leaves {free}. {count} of them comes up short.",
+			Other: "Your goals ask for {amount} a month, and a usual month leaves {free}. {count} of them come up short.",
+		},
 		"web.goals.need.unrated": {
 			One:   "There is no exchange rate for {currencies}, so {count} goal is not counted.",
 			Other: "There is no exchange rate for {currencies}, so {count} goals are not counted.",

@@ -47,16 +47,18 @@ func answer(o goals.Opening) []design.Sentence {
 }
 
 func (p *page) attention(ctx context.Context, s sheet) []design.Attention {
-	out := make([]design.Attention, len(s.Concerns))
-	for i, c := range s.Concerns {
-		out[i] = p.concern(ctx, s.Page, c, true)
+	var out []design.Attention
+	for _, c := range s.Concerns {
+		// The picture and the list say already which goal is behind and by how much.
+		if c.Kind != goals.ConcernBehind {
+			out = append(out, p.concern(ctx, s.Page, c))
+		}
 	}
 	return out
 }
 
-// concern words what is wrong and what can be done about it. In the list a goal that is behind leads
-// to its drawer; in the drawer it leads to the form.
-func (p *page) concern(ctx context.Context, s goals.Page, c goals.Concern, listed bool) design.Attention {
+// concern words what is wrong and what can be done about it.
+func (p *page) concern(ctx context.Context, s goals.Page, c goals.Concern) design.Attention {
 	out := design.Attention{ID: "need-" + string(c.Kind) + c.GoalID + c.AccountID, Tone: design.Bad}
 	currencies := design.Word("currencies", strings.Join(c.Currencies, ", "))
 	out.Text = design.Say("web.goals.need."+string(c.Kind),
@@ -79,9 +81,11 @@ func (p *page) concern(ctx context.Context, s goals.Page, c goals.Concern, liste
 		act("right", "?"+accountKey+"="+c.AccountID)
 	case goals.ConcernBehind:
 		out.Tone = design.Watch
-		if act("see", panel{verb: design.OpenKey, id: c.GoalID}.href()); !listed {
-			act("change", panel{verb: editVerb, id: c.GoalID}.href())
-		}
+		act("change", panel{verb: editVerb, id: c.GoalID}.href())
+	case goals.ConcernShared:
+		out.Tone = design.Watch
+		out.Text.Count, out.Text.Plural = c.Count, true
+		act("order", panel{verb: design.OpenKey, id: orderID}.href())
 	case goals.ConcernUnrated:
 		out.Tone, out.Text = design.Watch, design.Sentence{Key: "web.goals.need.unrated", Count: c.Count, Plural: true, Parts: []design.Part{currencies}}
 		act("rate", "/settings?view=currencies")
@@ -89,7 +93,7 @@ func (p *page) concern(ctx context.Context, s goals.Page, c goals.Concern, liste
 	if c.BillID != "" {
 		act("bill", billHref(c.BillID))
 	}
-	if !s.CanEdit && c.Kind != goals.ConcernBehind {
+	if !s.CanEdit {
 		out.Action = widgets.Action{}
 	}
 	return out

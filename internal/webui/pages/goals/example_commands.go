@@ -60,14 +60,9 @@ func (e *example) Goal(_ context.Context, id string) (goals.Goal, error) {
 	} else if known && left < 0 {
 		out.Over = amountOf(-left, g.Currency)
 	}
-	if monthly > 0 {
-		out.Monthly = amountOf(monthly, g.Currency)
-		out.Finish = finishIn(out.Left, monthly, exampleToday)
-	}
 	if out.Standing == goals.Behind {
 		out.Free = usd(exampleKitchenFree)
 		out.Needed = line(have, monthly, g.Target.Amount, g.Currency)
-		out.Finish = finishIn(out.Left, exampleKitchenFree, exampleToday)
 		monthly = exampleKitchenFree
 	}
 	for i := range int64(5) {

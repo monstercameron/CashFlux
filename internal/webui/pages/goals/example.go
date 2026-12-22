@@ -144,7 +144,11 @@ func (e *example) row(g *exampleGoal) goals.Row {
 			row.Missing = []string{g.Currency}
 		}
 		if row.Standing == goals.OnTrack || row.Standing == goals.Behind {
-			row.Expected = min(row.Percent+4, 100)
+			row.Expected = expected(g)
+		}
+		row.Since = exampleSince[g.ID]
+		if monthly, _ := e.part(g); monthly > 0 && row.Standing != goals.Reached && row.Standing != goals.Finished {
+			row.Monthly, row.Finish = amountOf(monthly, g.Currency), e.ends(g, monthly)
 		}
 	}
 	if g.Measure == goals.Steps {
@@ -253,6 +257,11 @@ func (e *example) opening(shown []*exampleGoal, view goals.View) *goals.Opening 
 			out.Member = m.Name
 		}
 	}
+	for _, a := range e.accounts {
+		inBase, _ := convert(e.free(a), a.currency, "USD")
+		out.Free.Amount += inBase
+	}
+	out.Free.Currency = "USD"
 	var since int64
 	for _, g := range shown {
 		_, open := e.part(g)
