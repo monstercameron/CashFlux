@@ -1,6 +1,50 @@
 The exported API of internal/kernel/help. Written by: go run ./tools/kernelgate -update
 
+const StepAccount
+const StepBudget
+const StepGoal
+const StepTransaction
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns the first steps of the household, whoever is using the app.
+Page(ctx context.Context) (Page, error)
+// Find returns the IDs of the entries that fit line, best first, each at most once.
+//
+// An entry fits when every word of line is the beginning of a word in its question, its words to
+// search by or its answer; the words may be found in different ones of the three. Words are runs
+// of letters and digits. Capitals and accents do not matter, so "uber" finds "Über". An entry
+// ranks by where the words of line were found: a word in the question counts more than one in the
+// words to search by, and that more than one in the answer. A word found in several places counts
+// where it counts most. Entries that rank the same keep the order they came in.
+//
+// A line without a letter or digit finds nothing. Finding nothing is an empty answer, not an
+// error. The order of the words of line does not matter.
+Find(ctx context.Context, line string, entries []Entry) ([]string, error)
+}
+type Entry struct {
+IDstring
+Questionstring
+Answerstring
+// Words are further words people may type for it, separated by commas or spaces. The page does not
+// show them.
+Wordsstring
+}
+type Page struct {
+// Steps are the first steps in the order StepAccount, StepTransaction, StepBudget, StepGoal. All
+// four are there, the ones already taken included, or none: when all are taken, when the person may
+// only look, and while the sample household is loaded, whose records nobody here added.
+Steps[]Step
+// Taken is how many of Steps are done.
+Takenint
+// Next is the first of Steps that is not done. It is empty when there are no Steps.
+NextStepID
+// Hidden is true once somebody has put the steps away on Home. The steps are here all the same.
+Hiddenbool
+}
+type Step struct {
+IDStepID
+Donebool
+}
+type StepID string
