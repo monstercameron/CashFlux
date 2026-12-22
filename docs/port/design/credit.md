@@ -110,6 +110,11 @@ How a card reads, by `Card.State`:
 
 A card in another currency shows its own amounts. The payment is always in the currency of the card.
 
+### The picture
+"Over time" stands first, between the answer and the list, as a `design.Showpiece` with `design.LinePicture`: what the cards owed together at the end of each month, and a second line at 30% of today's limits. Its title says how far that has moved since the first day. With fewer than two points it says that there is nothing to compare yet. The note about the credit score is the last sentence of the answer.
+
+A card also says when it is paid next: "At least $35 due Jan 8", "Next payment due Jan 8" without a saved minimum, or "Payment found for Jan 8" (`Card.Due`, `DueLeast`, `DuePaid`).
+
 ## 5. States
 - **Loading**: `design.Load`, `Lines` 6: two for the answer, four for the cards. Another member keeps what is there until the new figures are in; the new answer is announced once. **Failed**: `design.Load`, "Try again"; the head and the switch of Debt keep working.
 - **Empty**: `widgets.EmptyState` "No credit cards yet", "Add a card to see how much of its limit you use.", "Add account" → `/accounts?open=new`; no note, no panels. A member without cards: "Jonas has no credit cards", "Show everyone".

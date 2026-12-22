@@ -124,6 +124,8 @@ func With(area debt.API, views Views) router.PageFunc // Page(area) is the plan 
 `internal/webui/pages/debt/copy.go` and `copy_drawer.go` are the wording; keys start with `web.debt.`, and problems of the kernel have the keys of the kernel. Sentences name the end by its month, amounts of a whole plan without cents, and payments exactly.
 
 ## 9. Built and missing
+**In the picture** at most two days have words, the first debt that is gone and the end. Debts that are gone in the same month are named together. A dotted line shows the way without the extra. "Pay" in the drawer is there only for the plan the household keeps, not for one that is tried.
+
 **Built**: the answer, the way out of debt with the slider, keeping and Undo, the list with its reasons, the two orders, one debt with its years in the drawer, one new loan, another debt, the switch and the place for the two views, the empty view, the line for viewers.
 **To come**: the way without extra as a lighter line behind the bands (`BandsOpts.Other`).
 

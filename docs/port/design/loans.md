@@ -109,6 +109,13 @@ From 56.25 rem one loan has two columns: at the left what to play with and what 
 
 **The form**, "Loan details": Interest per year, help "Enter 0 if there is none."; What you pay each month; Taxes and insurance in it (mortgages; help "They do not pay off the loan."); Payment day; First payment; Number of payments, help "A 30-year mortgage has 360." Everything may stay empty. Saving says "Loan details saved", with Undo.
 
+### The pictures
+They take the place of the panels "Pay more each month" and "What you still owe" and of the two columns above.
+
+- **All loans**: `design.Showpiece` with `design.WaysPicture` between the answer and the list: each loan on its way to the day it is gone, on one line of time. The title names the one that is gone first. "Never paid off" is red and has no end. At most eight are drawn; the note counts the others, and those whose end cannot be worked out. Pressing a loan opens it.
+- **One loan**: `design.Showpiece` with `design.WhatIf`, the field and "Pay extra" above `design.BandsPicture`: what is left until the end, from `Stop.Balances`, so that it follows the thumb. A dotted line, "As now", keeps the way without the extra. The title is the interest in the next payment (`Loan.Next`), which is the reason why the balance falls slowly. A loan that never ends says so in the title, and an empty view asks for a larger amount.
+- **Details** stand in a sheet, `details=<id>`, opened by a link under the answer; "Edit" puts the form in its place. A loan that has nothing to draw shows them on the page.
+
 ## 5. States
 - **Loading**: `design.Load`, `Lines` 6. Another loan, member or amount keeps what is there until the new figures are in; a new answer is announced once. **Failed**: "Try again"; the head and the switch of Debt keep working.
 - **Empty**: `widgets.EmptyState` "No loans yet", "Add account" → `/accounts?open=new`. A member without loans: "Jonas has no loans", "Show everyone".
