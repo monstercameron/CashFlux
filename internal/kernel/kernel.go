@@ -74,6 +74,8 @@ type Receipt struct {
 	needs Access
 	// takesBack says that the command was an undo, so that undoing it puts something back.
 	takesBack bool
+	// part says that the command was one of a Together, which is what can be undone.
+	part bool
 }
 
 // Changed reports whether anything was written.
@@ -142,8 +144,12 @@ func (k *Kernel) Allows(needs Access) bool { return needs.permits(k.identity.Act
 type insideKey struct{}
 
 // Do runs a command and returns what it changed. On any error nothing was written. A command that
-// ends up changing nothing succeeds with an empty Receipt.
+// ends up changing nothing succeeds with an empty Receipt. With the context of a Together the command
+// becomes a part of it.
 func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error) {
+	if s := seriesOf(ctx, k); s != nil {
+		return s.run(cmd)
+	}
 	if cmd.Name == "" || cmd.Plan == nil {
 		return Receipt{}, fmt.Errorf("%w: command %q needs a name and a plan", ErrInternal, cmd.Name)
 	}
@@ -208,6 +214,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 	if err := view.checkUnchanged(); err != nil {
 		return Receipt{}, err
 	}
+	cmd.Needs = stricter(cmd.Needs, tx.needs)
 	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs, Final: cmd.Final,
 		takesBack: len(cmd.undoes) > 0 && !cmd.putsBack}
 	if !receipt.Changed() {

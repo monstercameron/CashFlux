@@ -23,6 +23,7 @@ type Tx struct {
 	byKey     map[recordKey]*staged
 	order     []*staged
 	notices   []Notice
+	needs     Access // the strictest of the commands of a Together, unset without one
 }
 
 type recordKey struct{ table, id string }

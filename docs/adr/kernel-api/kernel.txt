@@ -25,6 +25,7 @@ func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error)
 func (k *Kernel) Now() time.Time
 func (k *Kernel) Reverse(ctx context.Context, entryID string, agree func(tx *Tx, reversal Reversal) error) (Receipt, error)
 func (k *Kernel) Today() time.Time
+func (k *Kernel) Together(ctx context.Context, cmd Command, do func(ctx context.Context, tx *Tx) error) (Receipt, error)
 func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
 func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
 func (p *Problems) Add(field, code string, args ...any)
@@ -194,6 +195,8 @@ OnlyNowbool
 needsAccess
 // takesBack says that the command was an undo, so that undoing it puts something back.
 takesBackbool
+// part says that the command was one of a Together, which is what can be undone.
+partbool
 }
 type Record struct {
 IDstring
@@ -246,6 +249,7 @@ reversingbool// the command is an undo: reactions stay out of it
 byKeymap[recordKey]*staged
 order[]*staged
 notices[]Notice
+needsAccess// the strictest of the commands of a Together, unset without one
 }
 type Version uint64
 type View struct {
