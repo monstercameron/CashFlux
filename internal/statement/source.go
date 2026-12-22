@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: MIT
+
+package statement
+
+import (
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/monstercameron/CashFlux/internal/docx"
+	"github.com/monstercameron/CashFlux/internal/ofx"
+	"github.com/monstercameron/CashFlux/internal/pdftext"
+	"github.com/monstercameron/CashFlux/internal/textdecode"
+	"github.com/monstercameron/CashFlux/internal/xlsx"
+)
+
+// Why a file cannot be opened. ErrPicture is one that only shows its content, like a photo or a scan.
+var (
+	ErrEmpty    = errors.New("statement: there is nothing in the file")
+	ErrKind     = errors.New("statement: not a kind of file that can be read")
+	ErrDamaged  = errors.New("statement: the file is damaged")
+	ErrLocked   = errors.New("statement: the file is protected by a password")
+	ErrPicture  = errors.New("statement: the file is a picture")
+	ErrHoldings = errors.New("statement: the file lists holdings")
+	ErrBackup   = errors.New("statement: the file is a backup")
+)
+
+// Source is a file split into its lines, before anything in them is read. Every line that is not
+// blank is there.
+type Source struct {
+	// Accounts are the statements of an OFX file. A table has none.
+	Accounts []ofx.Statement
+	// Header are the names of the columns, or nil when the file has none.
+	Header []string
+	Lines  []SourceLine
+	// Separator is the character between the cells. It is 0 for a text without columns, whose lines
+	// begin with a day and end with an amount.
+	Separator rune
+	// Last is the latest day written with its year in a text without columns, or zero.
+	Last time.Time
+	// Spreadsheet says that days may be written as the number of a day.
+	Spreadsheet bool
+}
+
+// SourceLine is one line of a table.
+type SourceLine struct {
+	// Number is where it stands in the file, from 1.
+	Number int
+	Raw    string
+	Cells  []string
+}
+
+// Open splits a file into lines. It recognizes OFX and QFX, tables of text with commas, semicolons,
+// tabs or bars, Excel and Word tables, and PDFs that contain text.
+func Open(data []byte) (Source, error) {
+	switch {
+	case len(bytes.TrimSpace(data)) == 0:
+		return Source{}, ErrEmpty
+	case isPicture(data):
+		return Source{}, ErrPicture
+	case bytes.HasPrefix(data, []byte("%PDF")):
+		return openPDF(data)
+	case bytes.HasPrefix(data, []byte("PK\x03\x04")):
+		return openArchive(data)
+	case bytes.HasPrefix(data, []byte{0xD0, 0xCF, 0x11, 0xE0}):
+		// Excel before 2007, and any Excel file with a password.
+		return Source{}, ErrLocked
+	}
+	text, err := textdecode.Decode(data)
+	if err != nil || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+		return Source{}, ErrKind
+	}
+	return OpenText(text)
+}
+
+// OpenText is Open for a text that was pasted.
+func OpenText(text string) (Source, error) {
+	text = strings.TrimPrefix(text, "\ufeff")
+	trimmed := strings.TrimSpace(text)
+	switch {
+	case trimmed == "":
+		return Source{}, ErrEmpty
+	case ofx.IsOFX(trimmed):
+		statements, err := ofx.Read(trimmed)
+		if err != nil {
+			return Source{}, ErrDamaged
+		}
+		if len(statements) == 0 {
+			return Source{}, ErrEmpty
+		}
+		return Source{Accounts: statements}, nil
+	case trimmed[0] == '{' || trimmed[0] == '[':
+		return Source{}, jsonKind(trimmed)
+	}
+	lines := splitLines(text)
+	separator, header := findHeader(lines)
+	if separator == 0 {
+		return listing(lines)
+	}
+	records := splitRecords(lines, separator)
+	if header >= 0 {
+		// A text in quotes over several lines may stand above the header.
+		number := lines[header].number
+		header = slices.IndexFunc(records, func(r SourceLine) bool { return r.Number == number })
+	}
+	s, err := table(records, header)
+	s.Separator = separator
+	return s, err
+}
+
+func jsonKind(text string) error {
+	var backup struct {
+		Accounts     []json.RawMessage `json:"accounts"`
+		Transactions []json.RawMessage `json:"transactions"`
+	}
+	if json.Unmarshal([]byte(text), &backup) == nil && (backup.Accounts != nil || backup.Transactions != nil) {
+		return ErrBackup
+	}
+	return ErrKind
+}
+
+func isPicture(data []byte) bool {
+	for _, start := range []string{"\x89PNG", "\xff\xd8\xff", "GIF8", "II*\x00", "MM\x00*"} {
+		if bytes.HasPrefix(data, []byte(start)) {
+			return true
+		}
+	}
+	return len(data) > 12 && (string(data[8:12]) == "WEBP" || string(data[4:8]) == "ftyp")
+}
+
+func openPDF(data []byte) (Source, error) {
+	text, err := pdftext.ExtractText(data)
+	switch {
+	case errors.Is(err, pdftext.ErrEncrypted):
+		return Source{}, ErrLocked
+	case errors.Is(err, pdftext.ErrNoText) && bytes.Contains(data, []byte("%%EOF")):
+		return Source{}, ErrPicture
+	case err != nil:
+		return Source{}, ErrDamaged
+	}
+	s, err := OpenText(text)
+	if err != nil {
+		// The text is there, but not in lines that say day, text and amount.
+		return Source{}, ErrPicture
+	}
+	return s, nil
+}
+
+func openArchive(data []byte) (Source, error) {
+	isXLSX, isDocx := sniffZip(data)
+	var grid [][]string
+	var err error
+	switch {
+	case isXLSX:
+		grid, err = xlsx.Parse(data)
+	case isDocx:
+		grid, err = docx.ParseTables(data)
+	default:
+		// The entries come in any order, so ask the readers before giving up.
+		isXLSX = true
+		if grid, err = xlsx.Parse(data); err != nil {
+			isXLSX = false
+			if grid, err = docx.ParseTables(data); err != nil {
+				return Source{}, ErrKind
+			}
+		}
+	}
+	if err != nil {
+		return Source{}, fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	records := make([]SourceLine, 0, len(grid))
+	for i, cells := range grid {
+		for j := range cells {
+			cells[j] = strings.Join(strings.Fields(cells[j]), " ")
+		}
+		raw := strings.Join(cells, "\t")
+		if strings.TrimSpace(raw) != "" {
+			records = append(records, SourceLine{Number: i + 1, Raw: raw, Cells: cells})
+		}
+	}
+	header := slices.IndexFunc(records[:min(len(records), headerDepth)], func(r SourceLine) bool { return isHeader(r.Cells) })
+	s, err := table(records, header)
+	s.Separator, s.Spreadsheet = '\t', isXLSX
+	return s, err
+}
+
+// headerDepth is how many lines may come before the names of the columns. Banks put the account and
+// the period there.
+const headerDepth = 25
+
+func isHeader(cells []string) bool { return LayoutOf(cells).Usable() && !anyValue(cells) }
+
+func table(records []SourceLine, header int) (Source, error) {
+	var s Source
+	switch {
+	case header >= 0:
+		s.Header, s.Lines = records[header].Cells, records[header+1:]
+	case len(records) > 0 && !anyValue(records[0].Cells):
+		s.Header, s.Lines = records[0].Cells, records[1:]
+	default:
+		s.Lines = records
+	}
+	if isHoldings(s.Header) {
+		return Source{}, ErrHoldings
+	}
+	if len(s.Lines) == 0 {
+		return Source{}, ErrEmpty
+	}
+	return s, nil
+}
+
+// anyValue reports whether a line holds a day or an amount, so that it is no list of names.
+func anyValue(cells []string) bool {
+	return slices.ContainsFunc(cells, func(cell string) bool {
+		_, monthFirst := readDay(cell, MonthDay, dayOptions{})
+		_, dayFirst := readDay(cell, DayMonth, dayOptions{})
+		return monthFirst == nil || dayFirst == nil || looksLikeAmount(cell)
+	})
+}
+
+func isHoldings(header []string) bool {
+	security, amount := false, false
+	for _, name := range header {
+		n := normalizeHeader(name)
+		security = security || hasHeaderTerm(n, "symbol") || hasHeaderTerm(n, "ticker") || hasHeaderTerm(n, "isin") || hasHeaderTerm(n, "cusip")
+		amount = amount || hasHeaderTerm(n, "shares") || hasHeaderTerm(n, "quantity") || hasHeaderTerm(n, "units")
+	}
+	return security && amount && LayoutOf(header).Day < 0
+}
+
+type textLine struct {
+	number int
+	text   string
+}
+
+func splitLines(text string) []textLine {
+	var out []textLine
+	for i, line := range strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), "\n") {
+		if strings.TrimSpace(line) != "" {
+			out = append(out, textLine{i + 1, line})
+		}
+	}
+	return out
+}
+
+var separators = []rune{',', ';', '\t', '|'}
+
+// findHeader returns the character between the columns and the line with their names, or -1. The
+// separator is 0 for a text that has no columns.
+func findHeader(lines []textLine) (separator rune, header int) {
+	for i, line := range lines[:min(len(lines), headerDepth)] {
+		best := 0
+		for _, candidate := range separators {
+			if cells := splitCells(line.text, candidate); len(cells) > best && isHeader(cells) {
+				separator, best = candidate, len(cells)
+			}
+		}
+		if best > 0 {
+			return separator, i
+		}
+	}
+	// Without names, the one that divides most lines into the same number of parts.
+	most := 0
+	for _, candidate := range separators {
+		counts := map[int]int{}
+		for _, line := range lines {
+			counts[len(splitCells(line.text, candidate))]++
+		}
+		for parts, n := range counts {
+			if parts >= 3 && n*4 >= len(lines)*3 && n > most {
+				separator, most = candidate, n
+			}
+		}
+	}
+	return separator, -1
+}
+
+// maxRecordLines is how many lines a text in quotes may go over. More than that is a quote that was
+// never closed, which must not swallow the rest of the file.
+const maxRecordLines = 10
+
+// splitRecords splits lines into cells. A text in quotes may contain line breaks.
+func splitRecords(lines []textLine, separator rune) []SourceLine {
+	var out []SourceLine
+	for i := 0; i < len(lines); {
+		used, raw := 1, lines[i].text
+		if strings.Count(raw, `"`)%2 == 1 {
+			joined := raw
+			for n := 1; n < maxRecordLines && i+n < len(lines); n++ {
+				joined += "\n" + lines[i+n].text
+				if strings.Count(joined, `"`)%2 == 0 {
+					used, raw = n+1, joined
+					break
+				}
+			}
+		}
+		out = append(out, SourceLine{Number: lines[i].number, Raw: raw, Cells: splitCells(raw, separator)})
+		i += used
+	}
+	return out
+}
+
+// splitCells splits one line. What is not proper CSV is split at every separator.
+func splitCells(raw string, separator rune) []string {
+	r := csv.NewReader(strings.NewReader(raw))
+	r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.TrimLeadingSpace = separator, -1, true, separator != '\t'
+	cells, err := r.Read()
+	if rest, _ := r.Read(); err != nil || rest != nil {
+		cells = strings.Split(raw, string(separator))
+	}
+	for i := range cells {
+		cells[i] = strings.TrimSpace(cells[i])
+	}
+	return cells
+}
+
+// Cut returns the cells of a line that was kept as it stood in the file.
+func (s Source) Cut(raw string) []string {
+	switch {
+	case s.Spreadsheet:
+		return strings.Split(raw, "\t")
+	case s.Separator == 0:
+		return listed(raw)
+	}
+	return splitCells(raw, s.Separator)
+}
