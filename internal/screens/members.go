@@ -131,7 +131,7 @@ func membersBody(page *household.Page, readProblem string) ui.Node {
 			P(css.Class("muted"), uistate.T("members.reassignDesc", leaving.Name)),
 			leavingList(leaving),
 			householdProblem("member-leave-problem", problem),
-			Form(css.Class("form-grid"), OnSubmit(confirmLeaving),
+			Form(css.Class("form-grid"), Attr("data-testid", "member-leave-form"), OnSubmit(confirmLeaving),
 				Select(css.Class("field"), Attr("id", "member-reassign"), Attr("aria-label", uistate.T("members.reassignTitle")), OnChange(onHeir), opts),
 				Button(css.Class("btn btn-primary"), Type("submit"), uistate.T("members.moveAndDelete")),
 				Button(css.Class("btn"), Type("button"), OnClick(cancelLeaving), uistate.T("action.cancel")),

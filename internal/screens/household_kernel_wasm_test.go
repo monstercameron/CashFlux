@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,7 +96,7 @@ func TestRemovingAMemberAsksWhoGetsTheirThings(t *testing.T) {
 	}
 	f.ByID("member-reassign").Change("alice")
 	f.Stabilize()
-	f.ByText(uistate.T("members.moveAndDelete")).Click()
+	byTestID(f, "form", "member-leave-form").Submit()
 	f.Stabilize()
 	if members := app.Members(); len(members) != 1 || members[0].ID != "alice" {
 		t.Fatalf("the household is %v", members)
@@ -132,7 +133,13 @@ func TestASharedCostIsSavedAndPaid(t *testing.T) {
 		t.Fatalf("saved %v, %v", costs, err)
 	}
 	householdSays(t, f, "div", "split-net-bob", "5.00")
-	f.ByText(uistate.T("split.record", "Bob", "Alice", fmtMoney(money.New(500, "USD")))).Click()
+	pay := slices.IndexFunc(f.AllByTag("button"), func(n *render.QueryNode) bool {
+		return n.Text() == uistate.T("split.record", "Bob", "Alice", fmtMoney(money.New(500, "USD")))
+	})
+	if pay < 0 {
+		t.Fatalf("no payment to record: %s", f.Text())
+	}
+	f.AllByTag("button")[pay].Click()
 	f.Stabilize()
 	paid, err := app.Store().ListSettlements()
 	if err != nil || len(paid) != 1 || paid[0].FromID != "bob" || paid[0].Amount != money.New(500, "USD") {
