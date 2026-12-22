@@ -85,6 +85,25 @@ const (
 // call site that only displayed a count; the next one might not be.
 type AdjustOverlays map[string]int64
 
+// AdjustOverlaysAt returns the overlays of budgets from AdjustBasesAt. A budget that cannot be
+// evaluated has one only when nothing is carried into it.
+func AdjustOverlaysAt(budgets []domain.Budget, in ViewInput) AdjustOverlays {
+	out := make(AdjustOverlays, len(budgets))
+	for _, b := range budgets {
+		if v := EvaluateViewBudget(b, in); v.Valid {
+			if overlay, err := money.Sub(v.Status.Limit.Amount, b.Limit.Amount); err == nil {
+				out[b.ID] = overlay
+			}
+			continue
+		}
+		if !b.Rollover && !in.PoolRollover {
+			start, _ := PeriodRangeAnchored(b.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			out[b.ID] = b.PeriodBoost(start)
+		}
+	}
+	return out
+}
+
 // AdjustSkip is one budget the adjustment leaves alone, and why.
 //
 // Skipping used to be silent: a budget with nothing to scale simply did not
@@ -251,48 +270,6 @@ func AdjustNeedsAck(pct float64, scope AdjustScope) bool {
 	return scope.IsPermanent() || IsLargeAdjust(pct)
 }
 
-// ApplyAdjustChecked returns each affected budget as the adjustment would store it,
-// leaving the caller only the persistence.
-//
-// The two scopes are two different writes, not one write with a flag: a permanent
-// adjustment rewrites the base limit, while a this-period one records a one-time
-// boost of the delta, so it lapses at the next period boundary. periodStart
-// resolves a budget's current period start (cadences differ, and the household's
-// week-start and pay-cycle anchor live in the view layer); it is required for
-// AdjustThisPeriod and unused otherwise.
-//
-// p MUST have been built by AdjustAllPreviewFor under the same scope — the
-// delta a this-period write records is only correct if the preview measured it
-// against the effective cap the boost lands on.
-// It builds every write before returning any, checking boost
-// accumulation as well as the preview. No partial write set escapes on failure.
-func ApplyAdjustChecked(p AdjustPreview, scope AdjustScope, periodStart func(domain.Budget) time.Time) ([]domain.Budget, error) {
-	if p.Error != nil {
-		return nil, p.Error
-	}
-	if !scope.Valid() {
-		return nil, fmt.Errorf("invalid adjustment scope")
-	}
-	out := make([]domain.Budget, 0, len(p.Lines))
-	for _, line := range p.Lines {
-		b := line.Budget
-		if scope == AdjustThisPeriod {
-			if periodStart == nil {
-				return nil, fmt.Errorf("adjustment period is required")
-			}
-			var err error
-			b, err = b.WithPeriodBoostChecked(periodStart(b), line.Delta())
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			b.Limit = money.New(line.After, b.Limit.Currency)
-		}
-		out = append(out, b)
-	}
-	return out, nil
-}
-
 // AdjustAllPreviewFor computes the before/after for an adjustment under a given
 // scope, on the figure that scope will actually write.
 //
@@ -331,6 +308,19 @@ func ApplyAdjustChecked(p AdjustPreview, scope AdjustScope, periodStart func(dom
 // scale — and a reduction floors at one minor unit, so a bulk lower may shrink a
 // budget but never drive its plan to zero or below.
 func AdjustAllPreviewFor(budgets []domain.Budget, pct float64, scope AdjustScope, overlays AdjustOverlays) AdjustPreview {
+	basisPoints, err := PercentHundredths(pct)
+	if err != nil {
+		p := AdjustPreview{Error: err}
+		for _, b := range budgets {
+			p.Skipped = append(p.Skipped, AdjustSkip{Budget: b, Reason: SkipInvalidArithmetic})
+		}
+		return p
+	}
+	return AdjustAllPreviewBPS(budgets, basisPoints, scope, overlays)
+}
+
+// AdjustAllPreviewBPS is AdjustAllPreviewFor with the change in hundredths of a percent.
+func AdjustAllPreviewBPS(budgets []domain.Budget, basisPoints int64, scope AdjustScope, overlays AdjustOverlays) AdjustPreview {
 	var p AdjustPreview
 	for _, b := range budgets {
 		reject := func(err error) {
@@ -355,7 +345,7 @@ func AdjustAllPreviewFor(budgets []domain.Budget, pct float64, scope AdjustScope
 			p.Skipped = append(p.Skipped, AdjustSkip{Budget: b, Reason: SkipNothingToScale})
 			continue
 		}
-		after, err := adjustedLimitChecked(before, pct)
+		after, err := AdjustedLimitBPS(before, basisPoints)
 		if err != nil {
 			reject(err)
 			continue
@@ -409,10 +399,24 @@ func AdjustedLimit(limit int64, pct float64) int64 {
 }
 
 func adjustedLimitChecked(limit int64, pct float64) (int64, error) {
+	basisPoints, err := PercentHundredths(pct)
+	if err != nil {
+		return 0, err
+	}
+	return AdjustedLimitBPS(limit, basisPoints)
+}
+
+// PercentHundredths returns a typed percentage in hundredths of a percent, reading it as the decimal
+// number the person entered.
+func PercentHundredths(pct float64) (int64, error) {
 	if math.IsNaN(pct) || math.IsInf(pct, 0) || pct < AdjustMinPct || pct > AdjustMaxPct {
 		return 0, fmt.Errorf("invalid adjustment percentage")
 	}
-	return AdjustedLimitBPS(limit, int64(math.Round(pct*100)))
+	rate, err := money.RateOf(pct)
+	if err != nil {
+		return 0, err
+	}
+	return rate.Of(100, money.RoundHalfAwayFromZero)
 }
 
 // AdjustedLimitBPS scales a limit by integer hundredths of one percent, checking

@@ -75,15 +75,3 @@ func TestBudgetErrorTextNamesTheReadOnlyCase(t *testing.T) {
 		t.Errorf("a wrapped read-only error was classified differently:\n got  %q\n want %q", w, got)
 	}
 }
-
-// budgetWriteFailed is the guard callers branch on, so its BOOLEAN is the part
-// that must be right: a nil error has to be silent and false, or every write on
-// the surface would report a failure that did not happen.
-func TestBudgetWriteFailedIsSilentOnSuccess(t *testing.T) {
-	if budgetWriteFailed("save budget", nil) {
-		t.Error("a successful write was reported as a failure")
-	}
-	if !budgetWriteFailed("save budget", errors.New("sql: database is closed")) {
-		t.Error("a rejected write was reported as success — the caller would carry on")
-	}
-}

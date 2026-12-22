@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"log/slog"
 	"reflect"
 	"strconv"
@@ -18,7 +19,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -125,6 +127,7 @@ func budgetAddFormReady(cp budgetAddFormComponentProps) ui.Node {
 	initial := budgetform.Initial(cp.Props.Seed.Name, cp.Props.Seed.LimitMajor, cp.Props.Seed.CategoryID, cp.Props.Seed.Period, base)
 	draft := ui.UseState(initial)
 	errorState := ui.UseState("")
+	draftID := ui.UseState(kernel.NewID())
 	d := draft.Get()
 	dirty := !reflect.DeepEqual(initial, d)
 	ui.UseEffect(func() func() {
@@ -152,7 +155,7 @@ func budgetAddFormReady(cp budgetAddFormComponentProps) ui.Node {
 		slog.Error("calculate budget limit suggestion", "error", suggestion.Err)
 	}
 	p := budgetAddViewProps{Draft: d, Preview: preview, Base: base, GlobalMethod: app.Settings().BudgetMethodology, Error: errorState.Get(), Categories: categories, Budgets: budgets, Members: app.Members(), Defs: app.CustomFieldDefsFor("budget"), Template: template, Suggestion: suggestion}
-	p.Actions = budgetAddHandlers(draft, errorState, cp, base, template.Proposals, suggestion, now)
+	p.Actions = budgetAddHandlers(draft, errorState, draftID, cp, base, template.Proposals, suggestion, now)
 	p = budgetAddMessages(p)
 	if d.Template {
 		return ui.CreateElement(budgetAddTemplateReview, p)
@@ -160,7 +163,7 @@ func budgetAddFormReady(cp budgetAddFormComponentProps) ui.Node {
 	return ui.CreateElement(budgetAddContent, p)
 }
 
-func budgetAddHandlers(state ui.State[budgetform.Draft], errors ui.State[string], cp budgetAddFormComponentProps, base string, proposals []budgeting.BudgetProposal, suggestion budgetform.Suggestion, now time.Time) budgetAddActions {
+func budgetAddHandlers(state ui.State[budgetform.Draft], errors, id ui.State[string], cp budgetAddFormComponentProps, base string, proposals []budgeting.BudgetProposal, suggestion budgetform.Suggestion, now time.Time) budgetAddActions {
 	change := func(action budgetform.Action, value string) { state.Set(budgetform.Change(state.Get(), action, value)) }
 	return budgetAddActions{
 		Name:        func(v string) { state.Set(budgetform.ChangeName(state.Get(), v)) },
@@ -192,7 +195,7 @@ func budgetAddHandlers(state ui.State[budgetform.Draft], errors ui.State[string]
 				cp.Props.OnDone()
 			}
 		},
-		Submit:  func() { budgetAddSubmit(state, errors, cp, base) },
+		Submit:  func() { budgetAddSubmit(state, errors, id, cp, base) },
 		Apply:   func() { budgetAddApplyTemplate(cp, proposals, state.Get().Excluded, base, now) },
 		Suggest: func() { change(budgetform.EditLimit, budgetform.FormatLimit(suggestion.Amount)) },
 		Also:    func(id string) { d := state.Get(); d.Also = budgetform.Toggle(d.Also, id); state.Set(d) },
@@ -210,37 +213,57 @@ func budgetAddHandlers(state ui.State[budgetform.Draft], errors ui.State[string]
 	}
 }
 
-func budgetAddSubmit(state ui.State[budgetform.Draft], errors ui.State[string], cp budgetAddFormComponentProps, base string) {
-	app := cp.App
-	p := budgetform.Prepare(state.Get(), app.Categories(), app.Budgets(), app.CustomFieldDefsFor("budget"), id.New(), id.New())
-	if len(p.CustomIssues) > 0 {
-		errors.Set(strings.Join(p.CustomIssues, " "))
-		return
+// budgetAddDraft reads the form, or returns the wording for something it cannot read.
+func budgetAddDraft(d budgetform.Draft, app *appstate.App, id string, day time.Time) (budgetkernel.Draft, string) {
+	custom, issues := customValuesToMap(app.CustomFieldDefsFor("budget"), d.Custom)
+	if len(issues) > 0 {
+		return budgetkernel.Draft{}, strings.Join(issues, " ")
 	}
-	if p.ProblemKey != "" {
-		if p.ProblemKey == "budgets.varNameTaken" {
-			errors.Set(uistate.T(p.ProblemKey, p.CollisionName))
-		} else {
-			errors.Set(uistate.T(p.ProblemKey))
+	amount, problem := budgeting.ParseLimitMajor(d.Limit, currency.Decimals(d.Currency))
+	if !problem.OK() {
+		return budgetkernel.Draft{}, budgetLimitError(problem, d.Currency)
+	}
+	draft := budgetkernel.Draft{
+		ID: id, Name: d.Name, FormulaName: d.VarName, Owner: d.Owner, Tags: budgetform.ParseTags(d.Tags),
+		Period: budgetkernel.Period(d.Period), Amount: money.New(amount, d.Currency), Day: day,
+		Saving: d.Direction == string(domain.DirectionSave), Method: budgetkernel.Method(d.Methodology), CarryOver: d.Rollover, Custom: custom,
+	}
+	preview := budgetform.Inspect(d, app.Categories(), nil, nil, "", "")
+	if preview.WantNew || d.CategoryID == budgetform.NewCategory {
+		draft.NewCategory = preview.TypedCategory
+	} else if d.CategoryID == "" {
+		return budgetkernel.Draft{}, uistate.T("budgets.categoryRequired")
+	} else {
+		draft.Categories = []string{d.CategoryID}
+	}
+	for _, c := range preview.Categories {
+		if d.Also[c.ID] && c.ID != d.CategoryID {
+			draft.Categories = append(draft.Categories, c.ID)
 		}
+	}
+	return draft, ""
+}
+
+func budgetAddSubmit(state ui.State[budgetform.Draft], errors, id ui.State[string], cp budgetAddFormComponentProps, base string) {
+	draft, problem := budgetAddDraft(state.Get(), cp.App, id.Get(), budgetViewAnchor(uistate.CurrentPeriod(), budgetNow()))
+	if problem != "" {
+		errors.Set(problem)
 		return
 	}
-	if !p.LimitProblem.OK() {
-		errors.Set(budgetLimitError(p.LimitProblem, state.Get().Currency))
+	created := ""
+	if _, err := runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+		added, err := api.Add(ctx, draft)
+		created = added.Category
+		return added.Receipt, err
+	}); err != nil {
+		errors.Set(uistate.KernelProblem(err))
 		return
 	}
-	viewedAnchor := budgetViewAnchor(uistate.CurrentPeriod(), time.Now())
-	if err := app.CreateBudgetWithCategoryAt(p.Category, p.Budget, viewedAnchor); err != nil {
-		slog.Error("create budget with category", "error", err)
-		errors.Set(budgetErrorText(err))
-		return
-	}
-	uistate.BumpDataRevision()
-	uistate.RequestPersist()
+	id.Set(kernel.NewID())
 	state.Set(budgetform.Reset(state.Get(), base, cp.Props.Seed.CategoryID))
 	errors.Set("")
-	if p.CreatedName != "" {
-		uistate.PostNotice(uistate.T("budgets.addedWithCatToast", p.CreatedName), false)
+	if created != "" {
+		uistate.PostNotice(uistate.T("budgets.addedWithCatToast", created), false)
 	} else {
 		uistate.PostNotice(uistate.T("budgets.addedToast"), false)
 	}
@@ -250,18 +273,19 @@ func budgetAddSubmit(state ui.State[budgetform.Draft], errors ui.State[string], 
 }
 
 func budgetAddApplyTemplate(cp budgetAddFormComponentProps, proposals []budgeting.BudgetProposal, excluded map[string]bool, base string, now time.Time) {
-	n, err := applyBudgetTemplate(cp.App, proposals, excluded, base, now)
-	if err != nil {
-		uistate.PostNotice(budgetErrorText(err), true)
-		return
-	}
+	plan := budgetTemplatePlan(proposals, excluded, base, now)
+	n := len(plan.New)
 	if n == 0 {
 		uistate.PostNotice(uistate.T("budgets.tmplNothingToAdd"), false)
 		return
 	}
-	uistate.BumpDataRevision()
-	uistate.RequestPersist()
-	uistate.PostUndoable(uistate.T("budgets.tmplApplied", uistate.T(budgetCountKey("budgets.addedCount", n), n)))
+	receipt, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+		return api.SavePlan(ctx, plan)
+	})
+	if !done {
+		return
+	}
+	uistate.PostKernelUndo(uistate.T("budgets.tmplApplied", uistate.T(budgetCountKey("budgets.addedCount", n), n)), receipt)
 	if cp.Props.OnDone != nil {
 		cp.Props.OnDone()
 	}
@@ -602,15 +626,12 @@ func budgetAddTemplateReview(p budgetAddViewProps) ui.Node {
 	)
 }
 
-func applyBudgetTemplate(app *appstate.App, proposals []budgeting.BudgetProposal, excluded map[string]bool, base string, now time.Time) (int, error) {
-	writes := budgetform.TemplateBudgets(proposals, excluded, base, id.New)
-	if len(writes) == 0 {
-		return 0, nil
+func budgetTemplatePlan(proposals []budgeting.BudgetProposal, excluded map[string]bool, base string, day time.Time) budgetkernel.Plan {
+	plan := budgetkernel.Plan{Day: day}
+	for _, b := range budgetform.TemplateBudgets(proposals, excluded, base, kernel.NewID) {
+		plan.New = append(plan.New, proposedBudget(b))
 	}
-	if err := app.PutBudgetsAtomicAt(writes, now); err != nil {
-		return 0, err
-	}
-	return len(writes), nil
+	return plan
 }
 
 type budgetAddTemplateMemo struct {

@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -62,13 +65,11 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 			uistate.PostNotice(uistate.T("budgets.flexTargetUnreadable"), true)
 			return
 		}
-		s := app.Settings()
-		s.FlexBudget = amt
-		if budgetWriteFailed("save flex target", app.PutSettings(s)) {
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.SetFlexAmount(ctx, money.New(amt, base))
+		}); !done {
 			return // the editor stays open, holding what was typed
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 		editing.Set(false)
 	})
 	// The flex-sheet atom is a hook, so it must be resolved during render and only
@@ -434,23 +435,19 @@ func flexAssignFormReady(ready flexAssignFormReadyProps) ui.Node {
 	}
 
 	onSave := ui.UseEvent(func() {
-		writes := make([]domain.Category, 0, len(cats))
+		classes := make(map[string]budgetkernel.Class, len(cats))
 		for _, c := range cats {
-			cl := chosen.Get()[c.ID]
-			if !cl.Valid() {
-				cl = domain.ClassFlex
+			class := chosen.Get()[c.ID]
+			if class == "" {
+				class = domain.ClassFlex
 			}
-			if c.CategoryClass == cl {
-				continue
-			}
-			c.CategoryClass = cl
-			writes = append(writes, c)
+			classes[c.ID] = budgetkernel.Class(class)
 		}
-		if budgetWriteFailed("save category classes", app.PutCategoriesAtomic(writes)) {
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.Classify(ctx, classes)
+		}); !done {
 			return
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 		if props.OnDone != nil {
 			props.OnDone()
 		}

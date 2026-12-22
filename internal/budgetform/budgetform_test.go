@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -172,107 +171,6 @@ func TestInspect(t *testing.T) {
 		t.Fatal("nil options")
 	}
 }
-func TestPrepareValidation(t *testing.T) {
-	for _, tc := range []struct {
-		raw     string
-		problem budgeting.LimitProblem
-	}{{"", budgeting.LimitBlank}, {"0", budgeting.LimitNotPositive}, {"-1", budgeting.LimitNotPositive}, {"wat", budgeting.LimitMalformed}, {"9223372036854775808", budgeting.LimitMalformed}, {"1.001", budgeting.LimitMalformed}} {
-		d := valid()
-		d.Limit = tc.raw
-		p := Prepare(d, categories(), nil, nil, "b", "c")
-		if p.LimitProblem != tc.problem || p.Budget.ID != "" {
-			t.Fatal(tc, p)
-		}
-	}
-	for _, tc := range []struct {
-		name    string
-		change  func(*Draft)
-		budgets []domain.Budget
-		key     string
-	}{
-		{"name", func(d *Draft) { d.Name = "" }, nil, "budgets.nameRequired"},
-		{"category", func(d *Draft) { d.CategoryID = "" }, nil, "budgets.categoryRequired"},
-		{"duplicate", func(d *Draft) { d.Name = "Different" }, []domain.Budget{{ID: "b0", Name: "Other", CategoryID: "food", Period: domain.PeriodMonthly, OwnerID: domain.GroupOwnerID}}, "budgets.duplicateBudget"},
-		{"var collision", func(d *Draft) { d.VarName = "other" }, []domain.Budget{{ID: "b0", Name: "Other"}}, "budgets.varNameTaken"},
-		{"explicit collision", func(d *Draft) { d.VarName = "shared" }, []domain.Budget{{ID: "b0", Name: "Other", VarName: "shared"}}, "budgets.varNameTaken"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			d := valid()
-			tc.change(&d)
-			p := Prepare(d, categories(), tc.budgets, nil, "b", "c")
-			if p.ProblemKey != tc.key {
-				t.Fatal(p)
-			}
-		})
-	}
-}
-func TestPrepareBuild(t *testing.T) {
-	defs := []customfields.Def{{Key: "number", Type: customfields.TypeNumber}, {Key: "invalid", Type: customfields.TypeNumber}, {Key: "flag", Type: customfields.TypeBool}, {Key: "text", Type: customfields.TypeText}, {Key: "empty", Type: customfields.TypeText}}
-	d := valid()
-	d.CreateCategory = true
-	d.NewCategoryName = " New "
-	d.Name = " Name "
-	d.Owner = "m"
-	d.Methodology = "invalid"
-	d.Direction = "save"
-	d.Also = map[string]bool{"food": true, "pay": true, "child": true}
-	d.Tags = "#A, a, B"
-	d.VarName = " handle "
-	d.Custom = map[string]string{"number": "2.5", "invalid": "3.75", "flag": "true", "text": " text "}
-	p := Prepare(d, categories(), nil, defs, "b", "new")
-	if p.ProblemKey != "" || len(p.CustomIssues) > 0 || p.Category == nil || p.CreatedName != "New" || p.Budget.Name != "Name" || p.Budget.Scope != domain.ScopeIndividual || p.Budget.Methodology != "" || p.Budget.VarName != "handle" || p.Budget.Direction != domain.DirectionSave || len(p.Budget.CategoryIDs) != 4 || len(p.Budget.TrackedTags) != 2 || p.Budget.Custom["number"] != 2.5 || p.Budget.Custom["invalid"] != 3.75 || p.Budget.Custom["flag"] != true || p.Budget.Custom["text"] != "text" {
-		t.Fatal(p, p.Budget)
-	}
-	for _, tc := range []struct {
-		cats     []domain.Category
-		create   bool
-		name, id string
-	}{{categories(), true, "Food", "food"}, {nil, false, "New", "new"}, {categories(), false, "New", NewCategory}} {
-		d := valid()
-		d.CreateCategory = tc.create
-		d.NewCategoryName = tc.name
-		if tc.id == NewCategory {
-			d.CategoryID = NewCategory
-		}
-		p := Prepare(d, tc.cats, nil, nil, "b", "new")
-		if p.ProblemKey != "" || p.Budget.ID != "b" {
-			t.Fatal(p)
-		}
-	}
-	d = valid()
-	d.Direction = "invalid"
-	d.Also = map[string]bool{"pay": true, "child": true, "food": true}
-	d.Custom = map[string]string{}
-	p = Prepare(d, append(categories(), categories()...), nil, defs, "b", "c")
-	if p.Budget.Direction != "" || len(p.Budget.CategoryIDs) != 2 || p.Budget.Custom != nil {
-		t.Fatal(p)
-	}
-	d = valid()
-	d.Methodology = string(budgeting.MethodZeroBased)
-	p = Prepare(d, categories(), nil, nil, "b", "c")
-	if p.Budget.Methodology != d.Methodology || p.Budget.CategoryIDs != nil || p.Budget.Scope != domain.ScopeShared {
-		t.Fatal(p)
-	}
-}
-
-func TestPrepareRejectsMalformedCustomValuesWithoutPartialPlan(t *testing.T) {
-	defs := []customfields.Def{
-		{Key: "amount", Label: "Amount", Type: customfields.TypeNumber},
-		{Key: "enabled", Label: "Enabled", Type: customfields.TypeBool},
-	}
-	for _, values := range []map[string]string{
-		{"amount": "NaN", "enabled": "true"},
-		{"amount": "12.5", "enabled": "yes"},
-	} {
-		d := valid()
-		d.CreateCategory = true
-		d.Custom = values
-		p := Prepare(d, categories(), nil, defs, "budget", "category")
-		if p.Budget.ID != "" || p.Category != nil || len(p.CustomIssues) == 0 {
-			t.Fatalf("malformed custom values produced partial plan: %+v", p)
-		}
-	}
-}
 func TestCopyAndFormat(t *testing.T) {
 	for _, tc := range []money.Money{money.New(0, "USD"), money.New(-123, "USD"), money.New(math.MaxInt64, "JPY"), money.New(math.MinInt64, "USD")} {
 		raw := FormatLimit(tc)
@@ -396,10 +294,6 @@ func TestHugeSelections(t *testing.T) {
 	d := valid()
 	d.CategoryID = "0"
 	d.Also = selected
-	p := Prepare(d, cats, nil, nil, "b", "c")
-	if len(p.Budget.CategoryIDs) != len(cats) {
-		t.Fatal(len(p.Budget.CategoryIDs))
-	}
 	if len(Inspect(d, cats, nil, nil, "", "").Categories) != len(cats) {
 		t.Fatal("lost categories")
 	}
@@ -507,15 +401,6 @@ func TestChange(t *testing.T) {
 	}
 	if got := Change(valid(), Action(255), "ignored"); !reflect.DeepEqual(got, valid()) {
 		t.Fatal(got)
-	}
-}
-
-func TestPreparationUsesBudgetNameWhenNewCategoryNameIsBlank(t *testing.T) {
-	d := valid()
-	d.CreateCategory = true
-	p := Prepare(d, categories(), nil, nil, "b", "new")
-	if p.Category != nil || p.Budget.CategoryID != "food" || p.CreatedName != "" {
-		t.Fatal(p)
 	}
 }
 

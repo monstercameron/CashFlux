@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/catname"
+	"github.com/monstercameron/CashFlux/internal/customfields"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func (s service) Forms(ctx context.Context, day time.Time) ([]Form, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Form, error) {
+		in, err := s.view(r, day)
+		if err != nil {
+			return nil, err
+		}
+		budgets, err := kernel.List(r, kernel.Budgets)
+		if err != nil {
+			return nil, err
+		}
+		forms := make([]Form, len(budgets))
+		for i, b := range budgets {
+			if forms[i], err = form(r, b, in); err != nil {
+				return nil, err
+			}
+		}
+		return forms, nil
+	})
+}
+
+func (s service) Form(ctx context.Context, id string, day time.Time) (Form, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Form, error) {
+		in, err := s.view(r, day)
+		if err != nil {
+			return Form{}, err
+		}
+		b, err := kernel.Require(r, kernel.Budgets, id)
+		if err != nil {
+			return Form{}, err
+		}
+		return form(r, b, in)
+	})
+}
+
+func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
+	stamp, err := kernel.StampOf(r, kernel.Budgets, b.ID)
+	if err != nil {
+		return Form{}, err
+	}
+	b = b.WithBaseCurrency(in.base)
+	amount, err := budgeting.BudgetBaseAt(b, in.start(b.Period))
+	if err != nil {
+		return Form{}, err
+	}
+	out := Form{
+		Draft: Draft{
+			ID: b.ID, Name: b.Name, FormulaName: b.VarName, Owner: b.OwnerID,
+			Categories: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
+			Period: Period(b.Period), Amount: amount, Day: in.day, Saving: b.IsSaving(), Method: Method(b.Methodology),
+			CarryOver: b.Rollover, CarryPeriods: b.RolloverCapPeriods, Note: b.Notes, Custom: cloneMap(b.Custom),
+			Target: Target{Kind: TargetKind(b.TargetKind), Amount: b.TargetAmount, Date: b.TargetDate, GoalID: b.LinkedGoalID},
+		},
+		Stamp: stamp, StandingCover: b.RecurringCover != nil,
+	}
+	if b.TargetSnoozed(in.now) {
+		out.PausedUntil = b.TargetSnoozedUntil
+	}
+	return out, nil
+}
+
+// saved is what a draft is checked against and turned into a record with.
+type saved struct {
+	calendar
+	budgets    []domain.Budget
+	categories []domain.Category
+	fields     []customfields.Def
+	// lenient accepts a formula name that another budget has, for budgets the app proposed itself.
+	lenient bool
+}
+
+func (s service) saved(tx *kernel.Tx, day time.Time) (saved, error) {
+	in, err := s.view(tx, day)
+	if err != nil {
+		return saved{}, err
+	}
+	out := saved{calendar: in}
+	if out.budgets, err = kernel.List(tx, kernel.Budgets); err != nil {
+		return saved{}, err
+	}
+	if out.categories, err = kernel.List(tx, kernel.Categories); err != nil {
+		return saved{}, err
+	}
+	out.fields, err = kernel.List(tx, kernel.CustomFields)
+	out.fields = slices.DeleteFunc(out.fields, func(d customfields.Def) bool { return d.EntityType != "budget" })
+	return out, err
+}
+
+// record checks a draft and lays it over before, which is empty for a new budget. The amount and
+// what depends on its history are left to the caller. The result names a category to create.
+func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Budget, *domain.Category, error) {
+	var problems kernel.Problems
+	b := before
+	b.ID, b.Name, b.VarName = d.ID, strings.TrimSpace(d.Name), strings.TrimSpace(d.FormulaName)
+	b.Notes = strings.TrimSpace(d.Note)
+	if b.Name == "" {
+		problems.Add("name", ProblemName)
+	} else if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
+		problems.Add("formulaName", ProblemFormulaName, other)
+	}
+	if err := setOwner(tx, &problems, &b, d.Owner); err != nil {
+		return b, nil, err
+	}
+	b.Direction = domain.DirectionSpend
+	if d.Saving {
+		b.Direction = domain.DirectionSave
+	}
+	category := in.setCounted(&problems, &b, d, before)
+	if !domain.Period(d.Period).Valid() {
+		problems.Add("period", ProblemPeriod)
+	}
+	if string(d.Method) != before.Methodology && d.Method != "" && (d.Method == Flex || !budgeting.Methodology(d.Method).Valid()) {
+		problems.Add("method", ProblemMethod)
+	}
+	b.Methodology = string(d.Method)
+	b.Rollover, b.RolloverCapPeriods = d.CarryOver, d.CarryPeriods
+	if d.CarryPeriods < 0 {
+		problems.Add("carryPeriods", ProblemCarryPeriods)
+	}
+	if err := in.setTarget(tx, &problems, &b, d, before); err != nil {
+		return b, nil, err
+	}
+	if b.Custom = cloneMap(d.Custom); len(in.fields) > 0 {
+		if issues := customfields.Validate(in.fields, b.Custom); len(issues) > 0 {
+			problems.Add("custom", ProblemCustom, strings.Join(issues, " "))
+		}
+	}
+	return b, category, problems.Err()
+}
+
+func (in saved) formulaNameTaken(b domain.Budget) (string, bool) {
+	slug := func(b domain.Budget) string {
+		if b.VarName != "" {
+			return engineenv.BudgetVarSlug(b.VarName)
+		}
+		return engineenv.BudgetVarSlug(b.Name)
+	}
+	own := slug(b)
+	for _, other := range in.budgets {
+		if own != "" && other.ID != b.ID && slug(other) == own {
+			return other.Name, true
+		}
+	}
+	return "", false
+}
+
+func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner string) error {
+	unchanged := b.OwnerID != "" && b.OwnerID == owner
+	b.OwnerID, b.Scope = owner, domain.ScopeIndividual
+	if owner == Shared {
+		b.Scope = domain.ScopeShared
+		return nil
+	}
+	_, exists, err := kernel.Get(tx, kernel.Members, owner)
+	if err == nil && !exists && !unchanged {
+		problems.Add("owner", ProblemOwner)
+	}
+	return err
+}
+
+// setCounted sets the categories and tags. What the budget counted before is kept even when the
+// category is gone, so an unrelated edit does not fail.
+func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) *domain.Category {
+	var create *domain.Category
+	ids := slices.Clone(d.Categories)
+	if name := strings.TrimSpace(d.NewCategory); name != "" {
+		found, ok := existingCategory(in.categories, name)
+		if !ok {
+			found = domain.Category{ID: d.ID + "-category", Name: name, Kind: domain.KindExpense}
+			create = &found
+		}
+		ids = append([]string{found.ID}, ids...)
+	}
+	var counted []string
+	for _, id := range ids {
+		if id == "" || slices.Contains(counted, id) {
+			continue
+		}
+		counted = append(counted, id)
+		if before.TracksCategory(id) || create != nil && create.ID == id {
+			continue
+		}
+		i := slices.IndexFunc(in.categories, func(c domain.Category) bool { return c.ID == id })
+		if i < 0 || !d.Saving && in.categories[i].Kind != domain.KindExpense {
+			problems.Add("categories", ProblemCategory)
+			break
+		}
+	}
+	b.CategoryID, b.CategoryIDs = "", nil
+	if len(counted) > 0 {
+		b.CategoryID = counted[0]
+	}
+	if len(counted) > 1 {
+		b.CategoryIDs = counted
+	}
+	b.TrackedTags = cleanTags(d.Tags)
+	if len(counted) == 0 && len(b.TrackedTags) == 0 {
+		problems.Add("categories", ProblemCounts)
+	}
+	return create
+}
+
+// existingCategory finds the category a typed name means: a top-level one first, then the only one
+// of that name anywhere.
+func existingCategory(categories []domain.Category, name string) (domain.Category, bool) {
+	spending := slices.DeleteFunc(slices.Clone(categories), func(c domain.Category) bool { return c.Kind != domain.KindExpense })
+	if c, ok := catname.FindSibling(spending, "", name); ok {
+		return c, true
+	}
+	if all := catname.FindByName(spending, name); len(all) == 1 {
+		return all[0], true
+	}
+	return domain.Category{}, false
+}
+
+func cleanTags(tags []string) []string {
+	var out []string
+	for _, tag := range tags {
+		if tag = strings.TrimSpace(tag); tag != "" && !slices.Contains(out, tag) {
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
+func (in saved) setTarget(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) error {
+	t := d.Target
+	b.TargetKind, b.TargetAmount, b.TargetDate, b.LinkedGoalID = domain.TargetNone, money.Zero(d.Amount.Currency), time.Time{}, ""
+	if t.Kind == NoTarget {
+		if !before.HasTarget() {
+			b.TargetKind, b.TargetAmount = before.TargetKind, before.TargetAmount
+		}
+		return nil
+	}
+	if !domain.TargetKind(t.Kind).Valid() {
+		problems.Add("target", ProblemTarget)
+		return nil
+	}
+	b.TargetKind, b.TargetAmount = domain.TargetKind(t.Kind), t.Amount
+	if t.Kind == ByDate {
+		b.LinkedGoalID = t.GoalID
+		if !t.Date.IsZero() {
+			b.TargetDate = dateutil.DayStart(t.Date)
+		}
+	}
+	if before.TargetKind == b.TargetKind && before.TargetAmount == b.TargetAmount && before.LinkedGoalID == b.LinkedGoalID && before.TargetDate.Equal(b.TargetDate) {
+		return nil
+	}
+	if b.LinkedGoalID != "" {
+		_, exists, err := kernel.Get(tx, kernel.Goals, b.LinkedGoalID)
+		if err == nil && !exists {
+			problems.Add("goal", ProblemGoal)
+		}
+		return err
+	}
+	if t.Amount.Amount <= 0 || t.Amount.Currency != d.Amount.Currency {
+		problems.Add("targetAmount", ProblemTargetAmount)
+	}
+	if t.Kind == ByDate && b.TargetDate.IsZero() {
+		problems.Add("targetDate", ProblemTargetDate)
+	}
+	return nil
+}
+
+func cloneMap(values map[string]any) map[string]any {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(values))
+	for key, value := range values {
+		out[key] = value
+	}
+	return out
+}

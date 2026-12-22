@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -20,6 +21,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalfunded"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -410,15 +413,11 @@ func budgetRolloverStartPicker(props budgetRolloverStartPickerProps) ui.Node {
 			errText.Set(uistate.T("bc4b2.chooseStartError"))
 			return
 		}
-		app := appstate.Default
-		if app == nil {
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.StartCarryOver(ctx, props.BudgetID, selected)
+		}); !done {
 			return
 		}
-		if err := app.SetRolloverStart(props.BudgetID, selected); err != nil {
-			uistate.PostNotice(budgetErrorText(err), true)
-			return
-		}
-		uistate.BumpDataRevision()
 		uistate.PostNotice(uistate.T("bc4b2.startSaved", props.BudgetName), false)
 		open.Set(false)
 	}))

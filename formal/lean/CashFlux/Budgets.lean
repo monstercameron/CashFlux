@@ -1,0 +1,314 @@
+/-
+SPDX-License-Identifier: MIT
+
+The arithmetic of budgets: changing every limit by a percentage, taking what one budget is short
+from others, and carrying what is left into the next period.
+Go: budgeting.AdjustedLimitBPS, budgeting.CoverSplit, budgeting.BuildRolloverChain.
+-/
+import CashFlux.Rounding
+
+namespace CashFlux.Budgets
+
+/-! ### Changing a limit by hundredths of a percent -/
+
+/-- A limit after a change of `h` hundredths of a percent. A limit never falls below one unit. -/
+def adjusted (limit h : Int) : Int := max (limit + round (limit * h) 10000) 1
+
+theorem adjusted_positive (limit h : Int) : 0 < adjusted limit h := by unfold adjusted; omega
+
+/-- A change of nothing changes nothing. -/
+theorem adjusted_zero (limit : Int) (h : 1 ≤ limit) : adjusted limit 0 = limit := by
+  have := round_exact 0 10000 (by omega)
+  simp at this
+  simp [adjusted, this]; omega
+
+/-- **A raise never lowers a limit and a cut never raises one.** -/
+theorem adjusted_direction (limit h : Int) (hl : 1 ≤ limit) :
+    (0 ≤ h → limit ≤ adjusted limit h) ∧ (h ≤ 0 → adjusted limit h ≤ limit) := by
+  have zero := round_exact 0 10000 (by omega)
+  simp only [Int.zero_mul] at zero
+  unfold adjusted
+  constructor <;> intro hh
+  · have := round_mono 10000 (Int.mul_nonneg (by omega : 0 ≤ limit) hh)
+    omega
+  · have := round_mono 10000 (Int.mul_nonpos_of_nonneg_of_nonpos (by omega : 0 ≤ limit) hh)
+    omega
+
+/-! ### Taking what one budget is short from others -/
+
+/-- A budget that can give: its weight, the most it can give, and what it gives so far. -/
+structure Source where
+  weight : Nat
+  cap : Nat
+  given : Nat
+
+def Source.isOpen (s : Source) : Bool := s.given < s.cap
+
+def given (l : List Source) : Nat := (l.map Source.given).sum
+def caps (l : List Source) : Nat := (l.map Source.cap).sum
+def openCount (l : List Source) : Nat := l.countP Source.isOpen
+def openWeight (l : List Source) : Nat := ((l.filter Source.isOpen).map Source.weight).sum
+
+/-- What a source is asked for: its part of `r` rounded down, or all that is `left` when nobody
+after it can give. -/
+def ask (r w left : Nat) (s : Source) (rest : List Source) : Nat :=
+  if openCount rest = 0 then left else min (r * s.weight / w) left
+
+def Source.give (s : Source) (want : Nat) : Source :=
+  { s with given := s.given + min want (s.cap - s.given) }
+
+/-- One round: everyone who can still give is asked, and gives what they can. `left` is what has
+not been asked for yet. -/
+def spread (r w : Nat) : Nat → List Source → List Source
+  | _, [] => []
+  | left, s :: rest =>
+    if s.isOpen then s.give (ask r w left s rest) :: spread r w (left - ask r w left s rest) rest
+    else s :: spread r w left rest
+
+/-- Rounds until everything is found or nobody can give more. -/
+def rounds : Nat → Nat → List Source → List Source
+  | 0, _, l => l
+  | n + 1, r, l =>
+    if r = 0 ∨ openCount l = 0 then l else
+      let next := spread r (openWeight l) r l
+      rounds n (r - (given next - given l)) next
+
+def Within (l : List Source) : Prop := ∀ s ∈ l, s.given ≤ s.cap
+
+theorem ask_le (r w left : Nat) (s : Source) (rest : List Source) : ask r w left s rest ≤ left := by
+  unfold ask; split <;> omega
+
+theorem count_cons (s : Source) (rest : List Source) :
+    openCount (s :: rest) = openCount rest + if s.isOpen then 1 else 0 := by
+  simp [openCount, List.countP_cons]
+
+theorem given_cons (s : Source) (rest : List Source) : given (s :: rest) = s.given + given rest := by
+  simp [given]
+
+theorem caps_cons (s : Source) (rest : List Source) : caps (s :: rest) = s.cap + caps rest := by
+  simp [caps]
+
+theorem spread_within (r w : Nat) (l : List Source) : ∀ left, Within l → Within (spread r w left l) := by
+  induction l with
+  | nil => intro left h; exact h
+  | cons s rest ih =>
+    intro left h
+    have hs := h s List.mem_cons_self
+    have hr : Within rest := fun x hx => h x (List.mem_cons_of_mem _ hx)
+    unfold spread
+    split
+    · intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · simp only [Source.give]; omega
+      · exact ih _ hr x hx
+    · intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact hs
+      · exact ih _ hr x hx
+
+theorem spread_caps (r w : Nat) (l : List Source) : ∀ left, caps (spread r w left l) = caps l := by
+  induction l with
+  | nil => intro left; rfl
+  | cons s rest ih =>
+    intro left
+    unfold spread
+    split <;> simp only [caps_cons, ih, Source.give]
+
+/-- A round takes no more than was asked for, and takes nothing back. -/
+theorem spread_given (r w : Nat) (l : List Source) :
+    ∀ left, given l ≤ given (spread r w left l) ∧ given (spread r w left l) ≤ given l + left := by
+  induction l with
+  | nil => intro left; simp [spread, given]
+  | cons s rest ih =>
+    intro left
+    unfold spread
+    have := ask_le r w left s rest
+    split
+    · have := ih (left - ask r w left s rest)
+      simp only [given_cons, Source.give]
+      omega
+    · have := ih left
+      simp only [given_cons]
+      omega
+
+theorem spread_count (r w : Nat) (l : List Source) :
+    ∀ left, openCount (spread r w left l) ≤ openCount l := by
+  induction l with
+  | nil => intro left; simp [spread]
+  | cons s rest ih =>
+    intro left
+    unfold spread
+    split
+    · rename_i o
+      have := ih (left - ask r w left s rest)
+      rw [count_cons, count_cons, ite_eq_left o]
+      split <;> omega
+    · have := ih left
+      rw [count_cons, count_cons]
+      omega
+
+theorem spread_closed (r w : Nat) (l : List Source) (h : openCount l = 0) :
+    ∀ left, spread r w left l = l := by
+  induction l with
+  | nil => intro left; rfl
+  | cons s rest ih =>
+    intro left
+    rw [count_cons] at h
+    have hs : ¬ s.isOpen = true := by intro c; rw [ite_eq_left c] at h; omega
+    unfold spread
+    rw [ite_eq_right hs, ih (by omega)]
+
+/-- A round finds everything, or leaves fewer who can still give. -/
+theorem spread_progress (r w : Nat) (l : List Source) : ∀ left, 0 < openCount l →
+    given (spread r w left l) = given l + left ∨ openCount (spread r w left l) < openCount l := by
+  induction l with
+  | nil => intro left h; simp [openCount] at h
+  | cons s rest ih =>
+    intro left h
+    have wl := ask_le r w left s rest
+    unfold spread
+    split
+    · rename_i o
+      have o' : s.given < s.cap := by simpa [Source.isOpen] using o
+      by_cases clip : s.cap - s.given ≤ ask r w left s rest
+      · right
+        have := spread_count r w rest (left - ask r w left s rest)
+        have full : ¬ (s.give (ask r w left s rest)).isOpen = true := by
+          simp only [Source.isOpen, Source.give]
+          exact fun c => absurd (of_decide_eq_true c) (by omega)
+        rw [count_cons, count_cons, ite_eq_right full, ite_eq_left o]
+        omega
+      · by_cases none : openCount rest = 0
+        · left
+          rw [spread_closed r w rest none, given_cons, given_cons]
+          have : ask r w left s rest = left := by unfold ask; rw [ite_eq_left none]
+          simp only [Source.give]
+          omega
+        · rcases ih (left - ask r w left s rest) (by omega) with a | b
+          · left
+            rw [given_cons, given_cons, a]
+            simp only [Source.give]
+            omega
+          · right
+            rw [count_cons, count_cons, ite_eq_left o]
+            split <;> omega
+    · rename_i o
+      rw [count_cons, ite_eq_right o] at h
+      rcases ih left (by omega) with a | b
+      · left
+        rw [given_cons, given_cons, a]
+        omega
+      · right
+        rw [count_cons, count_cons]
+        omega
+
+theorem closed_given (l : List Source) (h : Within l) (none : openCount l = 0) : given l = caps l := by
+  induction l with
+  | nil => rfl
+  | cons s rest ih =>
+    rw [count_cons] at none
+    have hs : ¬ s.isOpen = true := by intro c; rw [ite_eq_left c] at none; omega
+    have := h s List.mem_cons_self
+    have := ih (fun x hx => h x (List.mem_cons_of_mem _ hx)) (by omega)
+    simp only [Source.isOpen, decide_eq_true_eq] at hs
+    rw [given_cons, caps_cons]
+    omega
+
+theorem within_given (l : List Source) (h : Within l) : given l ≤ caps l := by
+  induction l with
+  | nil => simp [given, caps]
+  | cons s rest ih =>
+    have := h s List.mem_cons_self
+    have := ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+    rw [given_cons, caps_cons]
+    omega
+
+/-- **Nobody gives more than they can.** -/
+theorem rounds_within (n : Nat) : ∀ (r : Nat) (l : List Source), Within l → Within (rounds n r l) := by
+  induction n with
+  | zero => intro r l h; exact h
+  | succ n ih =>
+    intro r l h
+    unfold rounds
+    split
+    · exact h
+    · exact ih _ _ (spread_within _ _ _ _ h)
+
+/-- **Everything that can be found is found, and not a unit more**: the sources together give what
+is needed, or all they have. -/
+theorem rounds_given (n : Nat) : ∀ (r : Nat) (l : List Source), Within l → openCount l < n →
+    given (rounds n r l) = min (given l + r) (caps l) := by
+  induction n with
+  | zero => intro r l _ h; omega
+  | succ n ih =>
+    intro r l h hn
+    have le := within_given l h
+    unfold rounds
+    split
+    · rename_i c
+      rcases c with rfl | c
+      · omega
+      · have := closed_given l h c; omega
+    · rename_i c
+      have some : 0 < openCount l := by omega
+      have within := spread_within r (openWeight l) l r h
+      have bound := spread_given r (openWeight l) l r
+      have cap := spread_caps r (openWeight l) l r
+      have count := spread_count r (openWeight l) l r
+      simp only
+      rcases spread_progress r (openWeight l) l r some with all | fewer
+      · have most := within_given _ within
+        rw [all, show r - (given l + r - given l) = 0 by omega]
+        have stop : rounds n 0 (spread r (openWeight l) r l) = spread r (openWeight l) r l := by
+          cases n <;> simp [rounds]
+        rw [stop, all]; omega
+      · rw [ih _ _ within (by omega), cap]
+        omega
+
+/-- Sources that give everything they have before the others are asked. -/
+def pinned : Nat → List Nat → List Nat
+  | _, [] => []
+  | r, cap :: rest => min cap r :: pinned (r - min cap r) rest
+
+theorem pinned_total (l : List Nat) : ∀ r, (pinned r l).sum = min r l.sum := by
+  induction l with
+  | nil => intro r; simp [pinned]
+  | cons c rest ih => intro r; simp only [pinned, List.sum_cons, ih]; omega
+
+/-! ### Carrying what is left into the next period -/
+
+/-- What may be carried into a period: with a limit on it, at most `n` times the plan. An overspent
+period is carried in full. -/
+def carriedIn (n base carry : Int) : Int := if 0 < n ∧ 0 < carry then min carry (base * n) else carry
+
+/-- What is left at the end of a period with a plan, a spending and what came in. -/
+def left (base spent carry : Int) : Int := base + carry - spent
+
+/-- The end of the last period, going through them one by one. -/
+def roll (n : Int) (start : Int) (periods : List (Int × Int)) : Int :=
+  periods.foldl (fun carry p => left p.1 p.2 (carriedIn n p.1 carry)) start
+
+/-- **Rolling in two steps is the same as rolling in one.** -/
+theorem roll_append (n start : Int) (a b : List (Int × Int)) :
+    roll n start (a ++ b) = roll n (roll n start a) b := by simp [roll, List.foldl_append]
+
+/-- **Period by period is the same as the whole range at once**: all plans less all spending. -/
+theorem roll_total (start : Int) (periods : List (Int × Int)) :
+    roll 0 start periods = start + (periods.map Prod.fst).sum - (periods.map Prod.snd).sum := by
+  induction periods generalizing start with
+  | nil => simp [roll]
+  | cons p rest ih =>
+    have : roll 0 start (p :: rest) = roll 0 (left p.1 p.2 start) rest := by simp [roll, carriedIn]
+    rw [this, ih]
+    simp only [left, List.map_cons, List.sum_cons]
+    omega
+
+/-- **Overspending is never forgiven**, and a limit on carrying never adds money. -/
+theorem carriedIn_bounds (n base carry : Int) :
+    carriedIn n base carry ≤ carry ∧ (carry ≤ 0 → carriedIn n base carry = carry) := by
+  unfold carriedIn
+  constructor
+  · split <;> omega
+  · intro h; rw [ite_eq_right (by omega)]
+
+end CashFlux.Budgets

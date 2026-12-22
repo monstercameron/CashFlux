@@ -259,7 +259,7 @@ func (a *App) AcceptPriceAndRaiseBudgetForCreep(recurringID, budgetID string, ne
 		return fmt.Errorf("load budget preferences: %w", err)
 	}
 	previous := storedBudget.WithBaseCurrency(base)
-	prepared, err := prepareBudgetWrite(b, &previous, a.clock(), prefs.WeekStartWeekday(), anchor)
+	prepared, err := budgeting.PrepareBudgetWrite(b, &previous, a.clock(), prefs.WeekStartWeekday(), anchor)
 	if err != nil {
 		return fmt.Errorf("prepare raised budget: %w", err)
 	}

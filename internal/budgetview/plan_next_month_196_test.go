@@ -49,7 +49,7 @@ func TestPlanNextMonthIncludesUnbudgetedWithoutDoubleCounting196(t *testing.T) {
 		t.Fatalf("after skip UncoveredActualMinor = %d, want 0", skipped.UncoveredActualMinor())
 	}
 
-	// NewBudgetsToCreate creates a December-effective budget for Car insurance only.
+	// NewBudgetsToCreate creates a budget for Car insurance only.
 	seq := 0
 	created := skipped.NewBudgetsToCreate(func() string { seq++; return "new-b1" })
 	if len(created) != 1 {
@@ -57,8 +57,5 @@ func TestPlanNextMonthIncludesUnbudgetedWithoutDoubleCounting196(t *testing.T) {
 	}
 	if created[0].CategoryID != "cat-ins" || created[0].Limit.Amount != 46000 {
 		t.Fatalf("unexpected created budget: %+v", created[0])
-	}
-	if !created[0].EffectiveFrom.Equal(dest) {
-		t.Fatalf("EffectiveFrom = %v, want %v", created[0].EffectiveFrom, dest)
 	}
 }

@@ -5,14 +5,17 @@
 package screens
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -173,6 +176,15 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 
 	initialPlan := seedPlan()
 	planS := ui.UseState(initialPlan)
+	// The plan was made with these versions of the budgets; a budget changed since is a conflict.
+	seenStamps := func() map[string]kernel.Stamp {
+		stamps, err := budgetStamps(destStart)
+		if err != nil {
+			slog.Error("plan next month: read budgets", "err", err)
+		}
+		return stamps
+	}
+	stampsS := ui.UseState(seenStamps())
 	draftsS := ui.UseState(formatDrafts(initialPlan))
 	rowErrsS := ui.UseState(map[string]string{})
 	syncGen := ui.UseState(0)
@@ -187,6 +199,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		destSeen.Set(props.DestKey)
 		fresh := seedPlan()
 		planS.Set(fresh)
+		stampsS.Set(seenStamps())
 		draftsS.Set(formatDrafts(fresh))
 		rowErrsS.Set(map[string]string{})
 		ceilingDraft.Set(money.FormatMinor(fresh.CeilingMinor, dec))
@@ -236,22 +249,25 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			return
 		}
 		curPlan := planS.Get()
-		changed := curPlan.ApplyToBudgets(app.Budgets())
-		newBudgets := curPlan.NewBudgetsToCreate(id.New)
-		writes := make([]domain.Budget, 0, len(changed)+len(newBudgets))
-		writes = append(writes, changed...)
-		writes = append(writes, newBudgets...)
-		if len(writes) > 0 {
-			// Anchor all destination-month writes at curPlan.DestMonth so the
-			// source month's historical plan is never overwritten (#222, #223, #225).
-			if err := app.PutBudgetsAtomicAt(writes, curPlan.DestMonth); err != nil {
-				uistate.PostNotice(budgetErrorText(err), true)
-				return
-			}
+		amounts, err := curPlan.Amounts(app.Budgets(), currency.Rates{Base: base, Rates: app.Settings().FXRates})
+		if err != nil {
+			uistate.PostNotice(uistate.T("budgets.incomplete"), true)
+			return
 		}
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		uistate.PostNotice(uistate.T("budgetsGlance.planNextApplied", len(changed)+len(newBudgets), dest.Label()), false)
+		// The amounts count from the month that is planned, so this month's plan stays (#222, #223, #225).
+		save := budgetkernel.Plan{Day: curPlan.DestMonth}
+		for id, amount := range amounts {
+			save.Changes = append(save.Changes, budgetkernel.Change{ID: id, Stamp: stampsS.Get()[id], Amount: amount})
+		}
+		for _, b := range curPlan.NewBudgetsToCreate(kernel.NewID) {
+			save.New = append(save.New, proposedBudget(b))
+		}
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.SavePlan(ctx, save)
+		}); !done {
+			return
+		}
+		uistate.PostNotice(uistate.T("budgetsGlance.planNextApplied", len(save.Changes)+len(save.New), dest.Label()), false)
 		closeDialog()
 	}
 

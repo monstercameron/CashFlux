@@ -6,12 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/validate"
@@ -206,13 +204,13 @@ func RekeyBudgetPeriodData(budgets []domain.Budget, old, next prefs.Prefs) ([]do
 			return budgeting.PeriodKeyWithWeekStart(b.Period, middle, nextAnchor, next.WeekStartWeekday()), nil
 		}
 		updated := b
-		if updated.PeriodBoosts, err = rekeyBudgetAmounts(b.PeriodBoosts, keyOf, false); err != nil {
+		if updated.PeriodBoosts, err = budgeting.RekeyAmounts(b.PeriodBoosts, keyOf, false); err != nil {
 			return nil, err
 		}
-		if updated.PeriodTopups, err = rekeyBudgetAmounts(b.PeriodTopups, keyOf, false); err != nil {
+		if updated.PeriodTopups, err = budgeting.RekeyAmounts(b.PeriodTopups, keyOf, false); err != nil {
 			return nil, err
 		}
-		if updated.LimitHistory, err = rekeyBudgetAmounts(b.LimitHistory, keyOf, false); err != nil {
+		if updated.LimitHistory, err = budgeting.RekeyAmounts(b.LimitHistory, keyOf, false); err != nil {
 			return nil, err
 		}
 		if b.PeriodNotes != nil {
@@ -244,32 +242,6 @@ func RekeyBudgetPeriodData(budgets []domain.Budget, old, next prefs.Prefs) ([]do
 			updated.RecurringCover = &rc
 		}
 		out = append(out, updated)
-	}
-	return out, nil
-}
-
-func rekeyBudgetAmounts(values map[string]int64, keyOf func(string) (string, error), sumCollisions bool) (map[string]int64, error) {
-	if values == nil {
-		return nil, nil
-	}
-	out := make(map[string]int64, len(values))
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		next, err := keyOf(key)
-		if err != nil {
-			return nil, err
-		}
-		if _, exists := out[next]; exists && !sumCollisions {
-			return nil, fmt.Errorf("budget periods collide at %s", next)
-		}
-		out[next], err = money.Add(out[next], values[key])
-		if err != nil {
-			return nil, fmt.Errorf("re-key budget amount: %w", err)
-		}
 	}
 	return out, nil
 }

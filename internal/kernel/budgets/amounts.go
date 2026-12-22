@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/monthclose"
+)
+
+func (s service) SavePlan(ctx context.Context, plan Plan) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.savePlan", func(tx *kernel.Tx) error {
+		in, err := s.saved(tx, plan.Day)
+		if err != nil {
+			return err
+		}
+		in.lenient = true
+		for _, change := range plan.Changes {
+			if err := in.changeAmount(tx, change); err != nil {
+				return err
+			}
+		}
+		for _, draft := range plan.New {
+			if _, err := in.add(tx, draft); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
+	b, err := kernel.RequireStamp(tx, kernel.Budgets, change.ID, change.Stamp)
+	if err != nil {
+		return err
+	}
+	b = b.WithBaseCurrency(in.base)
+	var problems kernel.Problems
+	if change.Amount.Currency != b.Limit.Currency {
+		problems.Add("amount", ProblemCurrency, b.Limit.Currency)
+	} else if change.Amount.IsNegative() {
+		problems.Add("amount", ProblemAmount)
+	}
+	if len(change.AlsoCount) > 0 {
+		in.setCounted(&problems, &b, Draft{
+			Categories: slices.Concat(b.TrackedCategoryIDs(), change.AlsoCount), Tags: b.TrackedTags, Saving: b.IsSaving(),
+		}, b)
+	}
+	if err := problems.Err(); err != nil {
+		return err
+	}
+	current, err := budgeting.BudgetBaseAt(b, in.start(b.Period))
+	if err != nil {
+		return err
+	}
+	if change.Amount != current {
+		if b, err = budgeting.LimitFrom(b, change.Amount.Amount, in.day, in.weekStart, in.payday); err != nil {
+			return err
+		}
+	}
+	return kernel.Put(tx, kernel.Budgets, b)
+}
+
+func (s service) AdjustAll(ctx context.Context, adjustment Adjustment) (Adjusted, error) {
+	var count int
+	receipt, err := s.do(ctx, "budgets.adjustAll", func(tx *kernel.Tx) error {
+		preview, in, err := s.adjusted(tx, adjustment)
+		if err != nil {
+			return err
+		}
+		count = len(preview.Lines)
+		for _, line := range preview.Lines {
+			b, err := kernel.RequireStamp(tx, kernel.Budgets, line.Budget.ID, adjustment.Stamps[line.Budget.ID])
+			if err != nil {
+				return err
+			}
+			b = b.WithBaseCurrency(in.base)
+			if adjustment.ForGood {
+				b, err = budgeting.LimitFrom(b, line.After, in.day, in.weekStart, in.payday)
+			} else {
+				b, err = b.WithPeriodBoostChecked(in.start(b.Period), line.Delta())
+			}
+			if err != nil {
+				return err
+			}
+			if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Adjusted{}, err
+	}
+	return Adjusted{Receipt: receipt, Budgets: count}, nil
+}
+
+func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.AdjustPreview, calendar, error) {
+	fail := func(err error) (budgeting.AdjustPreview, calendar, error) {
+		return budgeting.AdjustPreview{}, calendar{}, err
+	}
+	var problems kernel.Problems
+	if h := adjustment.Hundredths; h == 0 || h < budgeting.AdjustMinPct*100 || h > budgeting.AdjustMaxPct*100 {
+		problems.Add("percent", ProblemPercent)
+		return fail(problems.Err())
+	}
+	in, err := s.view(r, adjustment.Day)
+	if err != nil {
+		return fail(err)
+	}
+	figures, err := in.figures(r)
+	if err != nil {
+		return fail(err)
+	}
+	all, err := kernel.List(r, kernel.Budgets)
+	if err != nil {
+		return fail(err)
+	}
+	budgets := budgeting.ViewBudgets(all, adjustment.Member)
+	for i := range budgets {
+		budgets[i] = budgets[i].WithBaseCurrency(in.base)
+	}
+	budgets, err = budgeting.AdjustBasesAt(budgets, func(b domain.Budget) time.Time { return in.start(b.Period) })
+	if err != nil {
+		return fail(err)
+	}
+	scope := budgeting.AdjustThisPeriod
+	if adjustment.ForGood {
+		scope = budgeting.AdjustEveryPeriod
+	}
+	preview := budgeting.AdjustAllPreviewBPS(budgets, int64(adjustment.Hundredths), scope, budgeting.AdjustOverlaysAt(budgets, figures))
+	if preview.Error != nil {
+		return fail(preview.Error)
+	}
+	if len(preview.Lines) == 0 {
+		problems.Add("percent", ProblemNothingLeft)
+	}
+	return preview, in, problems.Err()
+}
+
+func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.raise", func(tx *kernel.Tx) error {
+		b, in, err := s.open(tx, raise.ID, raise.Stamp, raise.Day)
+		if err != nil {
+			return err
+		}
+		var problems kernel.Problems
+		if raise.Amount.Currency != b.Limit.Currency {
+			problems.Add("amount", ProblemCurrency, b.Limit.Currency)
+		} else if !raise.Amount.IsPositive() {
+			problems.Add("amount", ProblemAmount)
+		}
+		if err := problems.Err(); err != nil {
+			return err
+		}
+		if !raise.ForGood {
+			b, err = b.WithPeriodBoostChecked(in.start(b.Period), raise.Amount.Amount)
+		} else {
+			b, err = in.raisedForGood(b, raise.Amount.Amount)
+		}
+		if err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Budgets, b)
+	})
+}
+
+func (in calendar) raisedForGood(b domain.Budget, by int64) (domain.Budget, error) {
+	base, err := budgeting.BudgetBaseAt(b, in.start(b.Period))
+	if err != nil {
+		return b, err
+	}
+	amount, err := money.Add(base.Amount, by)
+	if err != nil {
+		return b, err
+	}
+	return budgeting.LimitFrom(b, amount, in.day, in.weekStart, in.payday)
+}
+
+func (s service) open(tx *kernel.Tx, id string, stamp kernel.Stamp, day time.Time) (domain.Budget, calendar, error) {
+	b, err := kernel.RequireStamp(tx, kernel.Budgets, id, stamp)
+	if err != nil {
+		return b, calendar{}, err
+	}
+	in, err := s.view(tx, day)
+	return b.WithBaseCurrency(in.base), in, err
+}
+
+func (s service) Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.release", func(tx *kernel.Tx) error {
+		b, in, err := s.open(tx, id, stamp, day)
+		if err != nil {
+			return err
+		}
+		figures, err := in.figures(tx)
+		if err != nil {
+			return err
+		}
+		var problems kernel.Problems
+		view := budgeting.EvaluateViewBudget(b, figures)
+		switch {
+		case !view.Valid:
+			problems.Add("", ProblemUnavailable, b.Name)
+		case b.IsSaving() || !view.Status.Remaining.IsPositive():
+			problems.Add("", ProblemNothingLeft)
+		}
+		if err := problems.Err(); err != nil {
+			return err
+		}
+		b, err = b.WithPeriodBoostChecked(in.start(b.Period), -view.Status.Remaining.Amount)
+		if err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Budgets, b)
+	})
+}
+
+func (s service) CopyRaises(ctx context.Context, day time.Time, except []string) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.copyRaises", func(tx *kernel.Tx) error {
+		in, err := s.view(tx, day)
+		if err != nil {
+			return err
+		}
+		budgets, err := kernel.List(tx, kernel.Budgets)
+		if err != nil {
+			return err
+		}
+		skip := make(map[string]bool, len(except))
+		for _, id := range except {
+			skip[id] = true
+		}
+		writes, err := monthclose.ApplyCopyBoosts(budgets, func(b domain.Budget) (from, to time.Time) {
+			return monthclose.CarryTargetsAnchored(b.Period, in.day, in.weekStart, in.payday)
+		}, skip)
+		if err != nil {
+			return err
+		}
+		for _, b := range writes {
+			if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

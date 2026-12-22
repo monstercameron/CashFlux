@@ -7,9 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/validate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -59,7 +57,7 @@ func (a *App) putBudgetsAt(writes []domain.Budget, ref time.Time) error {
 			old = old.WithBaseCurrency(base)
 			previous = &old
 		}
-		prepared[i], err = prepareBudgetWrite(budget, previous, ref, p.WeekStartWeekday(), anchor)
+		prepared[i], err = budgeting.PrepareBudgetWrite(budget, previous, ref, p.WeekStartWeekday(), anchor)
 		if err != nil {
 			return err
 		}
@@ -74,17 +72,8 @@ func (a *App) putBudgetsAt(writes []domain.Budget, ref time.Time) error {
 	// Most writes cannot fire an automation. When one is configured, net the
 	// ledger once for the whole batch and evaluate each new state only once.
 	// Only a newly-over state needs the corresponding old-state evaluation.
-	trigger := false
-	if !a.triggersSuspended {
-		for _, w := range a.Workflows() {
-			if w.Enabled && w.Trigger.Kind == workflow.TriggerBudgetExceeded {
-				trigger = true
-				break
-			}
-		}
-	}
 	fire := false
-	if trigger {
+	if !a.triggersSuspended && a.watchesBudgetExceeded() {
 		in := a.budgetViewInput(a.clock(), p, anchor)
 		for _, budget := range prepared {
 			next := budgeting.EvaluateViewBudget(budget, in)
@@ -117,85 +106,4 @@ func (a *App) putBudgetsAt(writes []domain.Budget, ref time.Time) error {
 		a.RunTriggered(workflow.TriggerBudgetExceeded, nil)
 	}
 	return nil
-}
-
-// ApplyRecurringBudgetCoverAt applies a resolved standing cover once for the
-// destination period containing ref. All debits, the credit and the replay stamp
-// commit together. Insufficient sources fail the whole cover, allowing a safe
-// retry; neither a failed write nor another boot can compound a partial cover.
-func (a *App) ApplyRecurringBudgetCoverAt(destinationID string, shares map[string]money.Money, ref time.Time) error {
-	return a.coverBudgetsAt(destinationID, shares, ref, true)
-}
-
-func (a *App) coverBudgetsAt(destinationID string, shares map[string]money.Money, ref time.Time, recurring bool) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	if ref.IsZero() {
-		return fmt.Errorf("cover effective date is required")
-	}
-	ref = dateutil.WallClockUTC(ref)
-	current := make(map[string]domain.Budget)
-	for _, b := range a.Budgets() {
-		current[b.ID] = b
-	}
-	to, ok := current[destinationID]
-	if !ok {
-		return fmt.Errorf("appstate: destination budget %q not found", destinationID)
-	}
-	in, err := a.BudgetViewInput(ref)
-	if err != nil {
-		return err
-	}
-	to = to.WithBaseCurrency(in.Base)
-	p := in.Period
-	key := budgeting.PeriodKeyWithWeekStart(to.Period, ref, p.PayCycleAnchor, p.WeekStart)
-	if recurring {
-		if to.RecurringCover == nil {
-			return fmt.Errorf("budget %q has no recurring cover", destinationID)
-		}
-		if to.RecurringCover.LastAppliedPeriod == key {
-			return nil
-		}
-		rc := *to.RecurringCover
-		rc.LastAppliedPeriod = key
-		to.RecurringCover = &rc
-	}
-	writes, err := budgeting.PlanCover(a.Budgets(), []budgeting.CoverRequest{{DestinationID: destinationID, Shares: shares}}, in)
-	if err != nil {
-		return err
-	}
-	if recurring {
-		found := false
-		for i := range writes {
-			if writes[i].ID == destinationID {
-				writes[i].RecurringCover = to.RecurringCover
-				found = true
-			}
-		}
-		if !found {
-			writes = append(writes, to)
-		}
-	}
-	if len(writes) == 0 {
-		return nil
-	}
-	return a.PutBudgetsAtomicAt(writes, ref)
-}
-
-// CoverBudgetsAt plans and saves a complete reviewed cover operation. The same
-// pure planner is used for individual, bulk and recurring covers.
-func (a *App) CoverBudgetsAt(requests []budgeting.CoverRequest, ref time.Time) error {
-	in, err := a.BudgetViewInput(dateutil.WallClockUTC(ref))
-	if err != nil {
-		return err
-	}
-	writes, err := budgeting.PlanCover(a.Budgets(), requests, in)
-	if err != nil {
-		return err
-	}
-	if len(writes) == 0 {
-		return nil
-	}
-	return a.PutBudgetsAtomicAt(writes, ref)
 }

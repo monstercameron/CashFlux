@@ -7,6 +7,8 @@
 package prefs
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -370,4 +372,28 @@ func (p Prefs) WeekStartOf(t time.Time) time.Time {
 	day := time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 	offset := (int(day.Weekday()) - int(p.WeekStartWeekday()) + 7) % 7
 	return day.AddDate(0, 0, -offset)
+}
+
+// StorageKey is the setting the preferences are stored under in the dataset.
+const StorageKey = "cashflux:prefs"
+
+// Parse reads stored preferences. Empty text gives the defaults.
+func Parse(raw string) (Prefs, error) {
+	p := Default()
+	if strings.TrimSpace(raw) == "" {
+		return p, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return Default(), fmt.Errorf("read preferences: %w", err)
+	}
+	return p.Normalize(), nil
+}
+
+// PayAnchor returns the known payday that two-week periods are counted from, or the zero time.
+func (p Prefs) PayAnchor() time.Time {
+	day, err := time.Parse(time.DateOnly, p.PayCycleAnchor)
+	if err != nil {
+		return time.Time{}
+	}
+	return day
 }

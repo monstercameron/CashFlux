@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -286,106 +285,6 @@ func Copy(d Draft, budgets []domain.Budget, id string) (Draft, string, bool) {
 // FormatLimit formats an integer amount for a major-unit form input.
 func FormatLimit(value money.Money) string {
 	return money.FormatMinor(value.Amount, currency.Decimals(value.Currency))
-}
-
-// Prepared is an atomic category-and-budget write ready for persistence.
-type Prepared struct {
-	Budget                    domain.Budget
-	Category                  *domain.Category
-	CreatedName               string
-	ProblemKey, CollisionName string
-	CustomIssues              []string
-	LimitProblem              budgeting.LimitProblem
-}
-
-// Prepare validates and builds a draft against fresh records. IDs are supplied by the caller.
-func Prepare(d Draft, cats []domain.Category, budgets []domain.Budget, defs []customfields.Def, budgetID, categoryID string) Prepared {
-	p := Prepared{}
-	if strings.TrimSpace(d.Name) == "" {
-		p.ProblemKey = "budgets.nameRequired"
-		return p
-	}
-	custom, customIssues := customfields.ParseFormValues(defs, d.Custom)
-	if len(customIssues) > 0 {
-		p.CustomIssues = customIssues
-		return p
-	}
-	amount, problem := budgeting.ParseLimitMajor(d.Limit, currency.Decimals(d.Currency))
-	p.LimitProblem = problem
-	if !problem.OK() {
-		return p
-	}
-	src := d.VarName
-	if src == "" {
-		src = d.Name
-	}
-	slug := engineenv.BudgetVarSlug(src)
-	for _, b := range budgets {
-		other := b.VarName
-		if other == "" {
-			other = b.Name
-		}
-		if b.ID != "" && slug != "" && engineenv.BudgetVarSlug(other) == slug {
-			p.ProblemKey = "budgets.varNameTaken"
-			p.CollisionName = b.Name
-			return p
-		}
-	}
-	expense := 0
-	for _, c := range cats {
-		if c.Kind == domain.KindExpense {
-			expense++
-		}
-	}
-	final := d.CategoryID
-	if d.CreateCategory || expense == 0 || final == NewCategory {
-		name := strings.TrimSpace(d.NewCategoryName)
-		if name == "" {
-			name = strings.TrimSpace(d.Name)
-		}
-		if c, ok := MatchCategory(cats, name); ok {
-			final = c.ID
-		} else {
-			p.Category = &domain.Category{ID: categoryID, Name: name, Kind: domain.KindExpense}
-			final = categoryID
-			p.CreatedName = name
-		}
-	}
-	if final == "" {
-		p.ProblemKey = "budgets.categoryRequired"
-		return p
-	}
-	if p.CreatedName == "" && budgeting.IsDuplicateBudget(budgets, final, d.Period, d.Owner, "") {
-		p.ProblemKey = "budgets.duplicateBudget"
-		return p
-	}
-	scope := domain.ScopeIndividual
-	if d.Owner == domain.GroupOwnerID {
-		scope = domain.ScopeShared
-	}
-	method := d.Methodology
-	if method != "" && !budgeting.Methodology(method).Valid() {
-		method = ""
-	}
-	b := domain.Budget{ID: budgetID, Name: strings.TrimSpace(d.Name), Scope: scope, OwnerID: d.Owner, CategoryID: final, Period: domain.Period(d.Period), Limit: money.New(amount, d.Currency), Rollover: d.Rollover, Methodology: method, Custom: custom, VarName: strings.TrimSpace(d.VarName)}
-	direction := domain.BudgetDirection(d.Direction)
-	if direction.Valid() {
-		b.Direction = direction
-	}
-	ids := []string{final}
-	seen := map[string]bool{final: true}
-	for _, c := range cats {
-		if (direction.IsSaving() || c.Kind == domain.KindExpense) && d.Also[c.ID] && !seen[c.ID] {
-			seen[c.ID] = true
-			ids = append(ids, c.ID)
-		}
-	}
-	if len(ids) > 1 {
-		b.CategoryIDs = ids
-	}
-	b.TrackedTags = ParseTags(d.Tags)
-	p.Budget = b
-	return p
 }
 
 // Template proposes positive limits only for categories not tracked by an existing budget.

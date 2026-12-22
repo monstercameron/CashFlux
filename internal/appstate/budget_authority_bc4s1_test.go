@@ -3,7 +3,6 @@
 package appstate
 
 import (
-	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -40,7 +39,6 @@ func bc4Cap(t *testing.T, a *App, id, date string, want int64) {
 func TestBC4LimitWriterInvariant(t *testing.T) {
 	writers := map[string]func(*App, domain.Budget) error{
 		"PutBudget-inline-enter-save-suggestion-track-raise": (*App).PutBudget,
-		"PutBudgetWithHistory":                               (*App).PutBudgetWithHistory,
 		"PutBudgetAt-edit-topup-permanent":                   func(a *App, b domain.Budget) error { return a.PutBudgetAt(b, a.clock()) },
 		"PutBudgetsAtomic-adjust-all-track":                  func(a *App, b domain.Budget) error { return a.PutBudgetsAtomic([]domain.Budget{b}) },
 		"PutBudgetsAtomicAt":                                 func(a *App, b domain.Budget) error { return a.PutBudgetsAtomicAt([]domain.Budget{b}, a.clock()) },
@@ -51,7 +49,7 @@ func TestBC4LimitWriterInvariant(t *testing.T) {
 			a := newApp(t, false)
 			a.now = func() time.Time { return moneyDate("2026-09-19") }
 			b := sharedBudget("b", "Food", "food", 30000)
-			if err := a.PutBudgetWithHistory(b); err != nil {
+			if err := a.PutBudget(b); err != nil {
 				t.Fatal(err)
 			}
 			if err := a.PutRecurring(domain.Recurring{ID: "r", Label: "Food bill", CategoryID: "food", AccountID: "a", Amount: money.New(-1000, "USD"), Cadence: domain.CadenceMonthly, NextDue: moneyDate("2026-10-20")}); err != nil {
@@ -133,134 +131,6 @@ func TestBC4PeriodChangeResetsBaseGridAndRetainsMoney(t *testing.T) {
 				})
 			}
 		}
-	}
-}
-
-func TestBC4CoverUsesAtomicPeriodBoosts(t *testing.T) {
-	a := newApp(t, false)
-	a.now = func() time.Time { return moneyDate("2026-09-19") }
-	for _, b := range []domain.Budget{sharedBudget("from", "Food", "food", 30000), sharedBudget("to", "Dining", "dining", 10000)} {
-		if err := a.PutBudget(b); err != nil {
-			t.Fatal(err)
-		}
-	}
-	a.now = func() time.Time { return moneyDate("2026-10-19") }
-	if err := a.CoverBudget("from", "to", money.New(5000, "USD")); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		id        string
-		base, cap int64
-	}{{"from", 30000, 25000}, {"to", 10000, 15000}} {
-		if got := bc4Budget(t, a, c.id).Limit.Amount; got != c.base {
-			t.Errorf("%s standing limit=%d", c.id, got)
-		}
-		bc4Cap(t, a, c.id, "2026-09-19", c.base)
-		bc4Cap(t, a, c.id, "2026-10-19", c.cap)
-		bc4Cap(t, a, c.id, "2026-11-19", c.base)
-	}
-	if got := bc4Budget(t, a, "to").CoveredAt; !got.Equal(a.clock()) {
-		t.Fatalf("covered at %v", got)
-	}
-}
-
-func TestBC4RecurringCoverDoesNotCompound(t *testing.T) {
-	a := newApp(t, false)
-	a.now = func() time.Time { return moneyDate("2026-10-19") }
-	from := sharedBudget("from", "Food", "food", 30000)
-	to := sharedBudget("to", "Dining", "dining", 10000)
-	to.RecurringCover = &domain.RecurringCover{AmountMinor: 5000, Sources: []domain.CoverShare{{BudgetID: "from", Weight: 1}}}
-	for _, b := range []domain.Budget{from, to} {
-		if err := a.PutBudget(b); err != nil {
-			t.Fatal(err)
-		}
-	}
-	shares := map[string]money.Money{"from": money.New(5000, "USD")}
-	for _, date := range []string{"2026-10-19", "2026-10-20", "2026-11-19", "2026-11-20"} {
-		if err := a.ApplyRecurringBudgetCoverAt("to", shares, moneyDate(date)); err != nil {
-			t.Fatal(err)
-		}
-		bc4Cap(t, a, "from", date, 25000)
-		bc4Cap(t, a, "to", date, 15000)
-	}
-	bc4Cap(t, a, "from", "2026-12-19", 30000)
-	bc4Cap(t, a, "to", "2026-12-19", 10000)
-	if got := bc4Budget(t, a, "to"); got.Limit.Amount != 10000 || got.RecurringCover.LastAppliedPeriod != "2026-11-01" {
-		t.Fatalf("destination=%+v", got)
-	}
-}
-
-func TestBC4RecurringCoverFailureLeavesAllLegsAndStampUnchanged(t *testing.T) {
-	for _, failure := range []string{"room", "currency", "missing", "self", "overflow", "validation"} {
-		t.Run(failure, func(t *testing.T) {
-			a := newApp(t, false)
-			a.now = func() time.Time { return moneyDate("2026-10-19") }
-			from := sharedBudget("from", "Food", "food", 30000)
-			other := sharedBudget("other", "Other", "other", 1000)
-			to := sharedBudget("to", "Dining", "dining", 10000)
-			to.RecurringCover = &domain.RecurringCover{AmountMinor: 5000}
-			if failure == "validation" {
-				to.Name = ""
-			}
-			if failure == "overflow" {
-				to.PeriodBoosts = map[string]int64{"2026-10-01": math.MaxInt64}
-			}
-			for _, b := range []domain.Budget{from, other, to} {
-				if err := a.store.PutBudget(b); err != nil {
-					t.Fatal(err)
-				}
-			}
-			before := a.Budgets()
-			shares := map[string]money.Money{"from": money.New(5000, "USD")}
-			switch failure {
-			case "room":
-				shares["other"] = money.New(1000, "USD")
-			case "currency":
-				shares["other"] = money.New(100, "EUR")
-			case "missing":
-				shares["missing"] = money.New(100, "USD")
-			case "self":
-				shares["to"] = money.New(100, "USD")
-			}
-			if err := a.ApplyRecurringBudgetCoverAt("to", shares, a.clock()); err == nil {
-				t.Fatal("failed cover accepted")
-			}
-			if after := a.Budgets(); !reflect.DeepEqual(after, before) {
-				t.Fatalf("partial write: before=%+v after=%+v", before, after)
-			}
-		})
-	}
-}
-
-func TestBC4CoverUsesEachBudgetGridAndSourceRoom(t *testing.T) {
-	a := newApp(t, false)
-	if err := a.SetSettingKV("cashflux:prefs", `{"weekStart":"monday"}`); err != nil {
-		t.Fatal(err)
-	}
-	a.now = func() time.Time { return moneyDate("2026-10-19") }
-	from := sharedBudget("from", "Food", "food", 30000)
-	from.Period = domain.PeriodWeekly
-	to := sharedBudget("to", "Holidays", "holiday", 10000)
-	to.Period = domain.PeriodYearly
-	for _, b := range []domain.Budget{from, to} {
-		if err := a.PutBudget(b); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := a.CoverBudget("from", "to", money.New(5000, "USD")); err != nil {
-		t.Fatal(err)
-	}
-	if got := bc4Budget(t, a, "from").PeriodBoosts; got["2026-10-19"] != -5000 || len(got) != 1 {
-		t.Fatal(got)
-	}
-	if got := bc4Budget(t, a, "to").PeriodBoosts; got["2026-01-01"] != 5000 || len(got) != 1 {
-		t.Fatal(got)
-	}
-	if err := a.store.PutTransaction(domain.Transaction{ID: "t", CategoryID: "food", Amount: money.New(-24000, "USD"), Date: a.clock()}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.CoverBudget("from", "to", money.New(1000, "USD")); err != nil {
-		t.Fatalf("last uncommitted room should be movable while the cap remains positive: %v", err)
 	}
 }
 
@@ -398,44 +268,5 @@ func TestBC4PriceCreepKeepsBudgetCurrencyAndCadence(t *testing.T) {
 				bc4Cap(t, a, "b", "2026-09-19", 30000)
 			}
 		})
-	}
-}
-
-func TestBC4RecurringZeroCoverStampsWithoutChangingLimits(t *testing.T) {
-	a := newApp(t, false)
-	a.now = func() time.Time { return moneyDate("2026-10-19") }
-	b := sharedBudget("b", "Food", "food", 30000)
-	b.RecurringCover = &domain.RecurringCover{}
-	if err := a.PutBudget(b); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.ApplyRecurringBudgetCoverAt("b", nil, a.clock()); err != nil {
-		t.Fatal(err)
-	}
-	got := bc4Budget(t, a, "b")
-	if got.RecurringCover.LastAppliedPeriod != "2026-10-01" || got.Limit.Amount != 30000 || len(got.PeriodBoosts) != 0 {
-		t.Fatalf("zero cover=%+v", got)
-	}
-}
-
-func TestBC4CoverStampUsesLocalCalendarPeriod(t *testing.T) {
-	a := newApp(t, false)
-	now := time.Date(2026, 10, 31, 23, 30, 0, 0, time.FixedZone("Pacific", -7*60*60))
-	a.now = func() time.Time { return now }
-	for _, b := range []domain.Budget{sharedBudget("from", "Food", "food", 30000), sharedBudget("to", "Dining", "dining", 10000)} {
-		if err := a.PutBudget(b); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := a.CoverBudget("from", "to", money.New(5000, "USD")); err != nil {
-		t.Fatal(err)
-	}
-	in, err := a.BudgetViewInput(now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := budgeting.EvaluateViewBudget(bc4Budget(t, a, "to"), in)
-	if !v.Valid || !v.Covered || v.Status.Limit.Amount != 15000 {
-		t.Fatalf("local October cover: covered=%v cap=%v err=%v", v.Covered, v.Status.Limit, v.Error)
 	}
 }

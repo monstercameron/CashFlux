@@ -196,7 +196,7 @@ func Run() {
 	bootTiming.EndPhase("preMountPreparationMs")
 	// Re-apply any standing recurring budget covers whose period has rolled over.
 	bootTiming.BeginPhase("recurringCoversMs")
-	applyRecurringCovers()
+	applyStandingCovers()
 	bootTiming.EndPhase("recurringCoversMs")
 
 	// Apply saved appearance preferences (theme/accent/density) before mounting,

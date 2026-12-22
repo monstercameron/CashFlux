@@ -47,6 +47,13 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 	if links {
 		a.SyncTxnLinkNetting()
 	}
+	overspent, err := a.budgetsNewlyOver(changes)
+	if err != nil {
+		failures = append(failures, err)
+	}
+	if overspent {
+		defer a.RunTriggered(workflow.TriggerBudgetExceeded, nil)
+	}
 	if !transactions {
 		return errors.Join(failures...)
 	}

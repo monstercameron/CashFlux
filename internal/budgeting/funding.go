@@ -2,7 +2,7 @@
 
 package budgeting
 
-import "math"
+import "github.com/monstercameron/CashFlux/internal/money"
 
 // FundingRead separates two things a zero-based plan constantly conflates: how
 // much income the plan is BUILT on, and how much has actually arrived (C587).
@@ -88,9 +88,9 @@ func (f FundingRead) ReceivedPct() int {
 // to the money actually received — the number the "bring the plan down to what
 // has arrived" action hands to the bulk adjuster.
 //
-// It is negative (a reduction), rounded to one decimal place so the control it
-// feeds shows a number a person would type, and clamped to the adjuster's own
-// bounds. It returns 0 when nothing needs reducing, when there is nothing
+// It is negative (a reduction) with one decimal place, so the control it feeds
+// shows a number a person would type. It is rounded towards the larger cut: the
+// other way would leave the plan above the money received. It returns 0 when nothing needs reducing, when there is nothing
 // assigned to scale, or when the required cut is deeper than a single bulk
 // adjustment can express — in which case the UI must not offer a one-click fix
 // that would quietly do something else.
@@ -107,10 +107,9 @@ func (f FundingRead) ReduceToFitPct() float64 {
 	if target <= 0 {
 		return 0
 	}
-	raw := (float64(target)/float64(adj) - 1) * 100
-	pct := math.Round(raw*10) / 10
-	if pct >= 0 || pct < AdjustMinPct {
+	tenths, err := money.MulDiv(adj-target, 1000, adj, money.RoundCeiling)
+	if err != nil || tenths > -AdjustMinPct*10 {
 		return 0
 	}
-	return pct
+	return -float64(tenths) / 10
 }

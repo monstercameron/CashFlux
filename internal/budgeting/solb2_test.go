@@ -296,17 +296,6 @@ func TestSOLB2TrueUpRoundingOverflow(t *testing.T) {
 		t.Fatal("unrepresentable rounded value accepted")
 	}
 }
-func TestSOLB2ApplyAdjustChecksBoost(t *testing.T) {
-	b := domain.Budget{ID: "b", Limit: usd(100), Period: domain.PeriodMonthly, PeriodBoosts: map[string]int64{"2026-10-01": math.MaxInt64}}
-	p := AdjustPreview{Lines: []AdjustLine{{Budget: b, Before: 100, After: 200}}}
-	if _, err := ApplyAdjustChecked(p, AdjustThisPeriod, func(domain.Budget) time.Time { return mustDate("2026-10-01") }); err == nil {
-		t.Fatal("boost overflow hidden")
-	}
-	if b.PeriodBoosts["2026-10-01"] != math.MaxInt64 {
-		t.Fatal("mutated input boost")
-	}
-}
-
 func TestSOLB2HistoricalBaseBeforeFirstChange(t *testing.T) {
 	b := domain.Budget{Limit: usd(20000), LimitHistory: map[string]int64{"2026-09-01": 10000, "2026-11-01": 20000}}
 	got, err := BudgetBaseAt(b, mustDate("2026-08-01"))

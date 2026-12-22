@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,6 +17,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/monthclose"
 	"github.com/monstercameron/CashFlux/internal/reports"
@@ -321,23 +324,18 @@ func monthCloseCopyBody(budgets []domain.Budget, catNames map[string]string, cop
 	}
 }
 
-func applyMonthCloseCopy(app *appstate.App, budgets []domain.Budget, anchor time.Time, weekStart time.Weekday, payAnchor time.Time, excluded func() string) error {
-	writes, err := monthclose.ApplyCopyBoosts(budgets, func(b domain.Budget) (time.Time, time.Time) {
-		return monthclose.CarryTargetsAnchored(b.Period, anchor, weekStart, payAnchor)
-	}, monthCloseExcludeSet(excluded()))
-	if err != nil {
-		return err
+func applyMonthCloseCopy(day time.Time, skipped map[string]bool, count int) error {
+	except := make([]string, 0, len(skipped))
+	for id := range skipped {
+		except = append(except, id)
 	}
-	if len(writes) == 0 {
-		return nil
+	receipt, err := runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+		return api.CopyRaises(ctx, day, except)
+	})
+	if err == nil && receipt.Changed() {
+		uistate.PostKernelUndo(uistate.T("bcs2.copy.applied", budgetCountPhrase(count)), receipt)
 	}
-	if err := app.PutBudgetsAtomicAt(writes, anchor); err != nil {
-		return fmt.Errorf("save month-close top-ups: %w", err)
-	}
-	uistate.BumpDataRevision()
-	uistate.RequestPersist()
-	uistate.PostUndoable(uistate.T("bcs2.copy.applied", budgetCountPhrase(len(writes))))
-	return nil
+	return err
 }
 
 // monthCloseBody is the modal's content: the five ordered sections. Its own
@@ -444,8 +442,15 @@ func monthCloseBody(_ monthCloseBodyProps) ui.Node {
 	copyAll := monthclose.CopyBoosts(visibleBudgets, periodStarts, nil)
 	copyPlan := monthclose.CopyBoosts(visibleBudgets, periodStarts, monthCloseExcludeSet(excluded.Get()))
 	applyCopy := ui.UseEvent(Prevent(func() {
-		if err := applyMonthCloseCopy(app, visibleBudgets, anchor, ws, budgetPayCycleAnchor(pr.PayCycleAnchor), excluded.Get); err != nil {
-			uistate.PostNotice(budgetErrorText(err), true)
+		// Budgets of other members are not in the list the person sees, so they keep theirs.
+		skipped := monthCloseExcludeSet(excluded.Get())
+		for _, b := range app.Budgets() {
+			if _, shown := copyPlan[b.ID]; !shown {
+				skipped[b.ID] = true
+			}
+		}
+		if err := applyMonthCloseCopy(anchor, skipped, len(copyPlan)); err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 		}
 	}))
 	coverOnClick := OnClick(openCoverAll)

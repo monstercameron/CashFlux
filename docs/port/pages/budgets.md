@@ -45,7 +45,7 @@ With the flex method, sections 3 to 10 are replaced by one flexible amount for t
 | Release unused money | Lowers this period's amount to what is spent. |
 | Standing cover | Older data may take money from other budgets every period, by amount or formula. It runs once per period when the app opens. It can only be removed. |
 | Pause and resume target | For one month. |
-| Notes | A note on the budget, and one per period. |
+| Notes | A note on the budget. Notes per period exist in older data but nothing shows them. |
 | Set the first carry-over period | When it is only assumed. |
 | Adjust all | A percentage from -90 to +500 for the period or for good, with a preview; larger or permanent changes must be confirmed. |
 | Build from past spending | Proposals per category from recent months, a level from lean to generous, each adjustable; updates matching budgets and creates the rest. |

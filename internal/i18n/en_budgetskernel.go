@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+
+package i18n
+
+// budgetsKernelKeys holds the wording for the codes internal/kernel/budgets reports.
+var budgetsKernelKeys = Catalog{
+	"budgets.problem.name":      "Give the budget a name.",
+	"budgets.problem.owner":     "Choose who the budget belongs to.",
+	"budgets.problem.counts":    "Choose at least one category or tag for the budget to count.",
+	"budgets.problem.category":  "Choose a spending category that still exists.",
+	"budgets.problem.duplicate": "There is already a budget for this category with the same owner and period.",
+	// %s = the name of the other budget.
+	"budgets.problem.formulaName": "Formulas already use this name for “%s”. Choose another formula name.",
+	"budgets.problem.period":      "Choose how often the budget starts again.",
+	"budgets.problem.method":      "Choose a budgeting method from the list.",
+	"budgets.problem.class":       "Choose flexible, fixed or non-monthly for every category.",
+	"budgets.problem.amount":      "Enter an amount above zero.",
+	// %s = currency code.
+	"budgets.problem.currency":     "Enter the amount in %s.",
+	"budgets.problem.carryPeriods": "The number of periods to carry over cannot be negative.",
+	"budgets.problem.target":       "Choose a kind of target from the list.",
+	"budgets.problem.targetAmount": "Enter a target amount above zero.",
+	"budgets.problem.targetDate":   "Choose the date by which the target should be reached.",
+	"budgets.problem.goal":         "Choose a savings goal that is still open.",
+	// %s = what the household's own fields need, already in words.
+	"budgets.problem.custom":      "%s",
+	"budgets.problem.percent":     "Enter a percentage other than zero, between -90 and 500.",
+	"budgets.problem.nothingLeft": "There is nothing left to change here.",
+	"budgets.problem.source":      "Choose another spending budget to take the money from.",
+	// %s = budget name, %s = the amount it can still give.
+	"budgets.problem.sourceShort": "“%s” can only give %s without touching money it still needs.",
+	// %s = budget name.
+	"budgets.problem.nextShort":   "“%s” does not have that much next period.",
+	"budgets.problem.fromNext":    "“%s” carries money over, so it cannot borrow from its next period.",
+	"budgets.problem.unavailable": "“%s” cannot be calculated right now, usually because an exchange rate is missing.",
+	// %s = currency code.
+	"budgets.problem.rate": "Add an exchange rate for %s first.",
+	// %s = budget name.
+	"budgets.notice.standingCover": "The repeating cover for “%s” could not be done. It will be tried again.",
+	// %s = account name, %s = currency code.
+	"budgets.notice.leftOut": "%s got nothing because there is no exchange rate for %s.",
+}
+
+func init() {
+	for k, v := range budgetsKernelKeys {
+		english[k] = v
+	}
+}

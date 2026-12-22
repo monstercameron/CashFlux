@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -14,7 +15,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -147,7 +149,7 @@ func AutoBudgetBody(_ struct{}) ui.Node {
 	}
 
 	apply := ui.UseEvent(Prevent(func() {
-		saveAutoBudget(app, tuning, existing, base, rates, anchor, suggestionErr, impactErr, incomeErr, func() { openAtom.Set(false) })
+		saveAutoBudget(tuning, existing, base, rates, anchor, suggestionErr, impactErr, incomeErr, func() { openAtom.Set(false) })
 	}))
 	onCancel := ui.UseEvent(Prevent(func() { openAtom.Set(false) }))
 	cancelOnClick := OnClick(onCancel)
@@ -282,56 +284,57 @@ func autoBudgetErrorNode(err error, testID string) ui.Node {
 	return P(css.Class("form-err autobudget-error"), Attr("role", "status"), Attr("data-testid", testID), uistate.T("budgets.autoErrorGeneric"))
 }
 
-func saveAutoBudget(app *appstate.App, tuning budgeting.AutoBudgetTuning, existing map[string]domain.Budget, base string, rates currency.Rates, anchor time.Time,
+func saveAutoBudget(tuning budgeting.AutoBudgetTuning, existing map[string]domain.Budget, base string, rates currency.Rates, anchor time.Time,
 	suggestionErr, impactErr, incomeErr error, close func()) {
 	if tuning.Err != nil || suggestionErr != nil || impactErr != nil || incomeErr != nil {
 		return
 	}
-	var writes []domain.Budget
-	matchedAmounts := make(map[string]int64)
-	matchedBudgets := make(map[string]domain.Budget)
+	stamps, err := budgetStamps(anchor)
+	if err != nil {
+		uistate.PostNotice(uistate.KernelProblem(err), true)
+		return
+	}
+	plan := budgetkernel.Plan{Day: anchor}
+	matched := make(map[string]int64)
 	for _, row := range tuning.Rows {
-		if !row.Selected {
+		if !row.Selected || row.MonthlyMinor <= 0 {
 			continue
 		}
 		s := row.Suggestion
-		amt := row.MonthlyMinor
-		if amt <= 0 {
+		b, ok := existing[s.CategoryID]
+		if !ok {
+			plan.New = append(plan.New, budgetkernel.Draft{ID: kernel.NewID(), Name: s.CategoryName, Owner: budgetkernel.Shared,
+				Categories: []string{s.CategoryID}, Period: budgetkernel.Monthly, Amount: money.New(row.MonthlyMinor, base)})
 			continue
 		}
-		if b, ok := existing[s.CategoryID]; ok {
-			nextAmount, err := money.Add(matchedAmounts[b.ID], amt)
-			if err != nil {
-				uistate.PostNotice(budgetErrorText(err), true)
-				return
-			}
-			matchedAmounts[b.ID] = nextAmount
-			matchedBudgets[b.ID] = b
-		} else {
-			nb := domain.Budget{ID: id.New(), Name: s.CategoryName, CategoryID: s.CategoryID,
-				Period: domain.PeriodMonthly, Limit: money.New(amt, base), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}
-			writes = append(writes, nb)
+		if matched[b.ID], err = money.Add(matched[b.ID], row.MonthlyMinor); err != nil {
+			uistate.PostNotice(budgetErrorText(err), true)
+			return
 		}
 	}
-	for budgetID, monthlyAmount := range matchedAmounts {
-		b := matchedBudgets[budgetID]
-		converted, err := budgeting.LimitForPeriod(money.New(monthlyAmount, base), domain.PeriodMonthly, b.Period, b.WithBaseCurrency(base).Limit.Currency, rates)
+	for _, b := range existing {
+		monthly, ok := matched[b.ID]
+		if !ok {
+			continue
+		}
+		delete(matched, b.ID) // one budget can stand behind several categories
+		amount, err := budgeting.LimitForPeriod(money.New(monthly, base), domain.PeriodMonthly, b.Period, b.WithBaseCurrency(base).Limit.Currency, rates)
 		if err != nil {
 			uistate.PostNotice(budgetErrorText(err), true)
 			return
 		}
-		b.Limit = converted
-		writes = append(writes, b)
+		plan.Changes = append(plan.Changes, budgetkernel.Change{ID: b.ID, Stamp: stamps[b.ID], Amount: amount})
 	}
-	if len(writes) == 0 {
+	n := len(plan.New) + len(plan.Changes)
+	if n == 0 {
 		return
 	}
-	if err := app.PutBudgetsAtomicAt(writes, anchor); err != nil {
-		uistate.PostNotice(budgetErrorText(err), true)
+	if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+		return api.SavePlan(ctx, plan)
+	}); !done {
 		return
 	}
-	uistate.PostNotice(uistate.T("budgets.autoSavedToast", uistate.T(budgetCountKey("bc4b4.budgetCount", len(writes)), len(writes))), false)
-	uistate.BumpDataRevision()
+	uistate.PostNotice(uistate.T("budgets.autoSavedToast", uistate.T(budgetCountKey("bc4b4.budgetCount", n), n)), false)
 	close()
 }
 

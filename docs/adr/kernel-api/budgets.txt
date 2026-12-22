@@ -1,6 +1,222 @@
 The exported API of internal/kernel/budgets. Written by: go run ./tools/kernelgate -update
 
+const ByDate
+const Envelope
+const EveryTwoWeeks
+const Fixed
+const Flex
+const Flexible
+const Monthly
+const NoTarget
+const NonMonthly
+const NoticeLeftOut
+const NoticeStandingCover
+const ProblemAmount
+const ProblemCarryPeriods
+const ProblemCategory
+const ProblemClass
+const ProblemCounts
+const ProblemCurrency
+const ProblemCustom
+const ProblemDuplicate
+const ProblemFormulaName
+const ProblemFromNext
+const ProblemGoal
+const ProblemMethod
+const ProblemName
+const ProblemNextShort
+const ProblemNothingLeft
+const ProblemOwner
+const ProblemPercent
+const ProblemPeriod
+const ProblemRate
+const ProblemSource
+const ProblemSourceShort
+const ProblemTarget
+const ProblemTargetAmount
+const ProblemTargetDate
+const ProblemUnavailable
+const Quarterly
+const RefillTo
+const SetAside
+const Shared
+const Simple
+const TwiceAMonth
+const Weekly
+const Yearly
+const ZeroBased
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Forms returns every budget as its form shows it, with the amounts of the period of day.
+Forms(ctx context.Context, day time.Time) ([]Form, error)
+// Form returns one budget the same way.
+Form(ctx context.Context, id string, day time.Time) (Form, error)
+
+// Add creates a budget, and its category when the draft names a new one.
+Add(ctx context.Context, draft Draft) (Added, error)
+// Edit replaces a budget's details. A changed amount counts from the draft's day on; earlier
+// periods keep theirs and amounts planned for later periods are replaced.
+Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// Remove deletes a budget. Transactions stay.
+Remove(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
+
+// SavePlan creates and changes several budgets at once, all or none: a plan for next month,
+// budgets built from past spending, a starter plan.
+SavePlan(ctx context.Context, plan Plan) (kernel.Receipt, error)
+// AdjustAll changes every budget of a member by a percentage.
+AdjustAll(ctx context.Context, adjustment Adjustment) (Adjusted, error)
+// Raise gives a budget more money that does not come from another budget.
+Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
+// Release lowers a period's amount to what is already spent.
+Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error)
+// CopyRaises repeats this period's raises in the next period, except for the given budgets and
+// for those that already have one there.
+CopyRaises(ctx context.Context, day time.Time, except []string) (kernel.Receipt, error)
+
+// Cover moves money between budgets, or from a budget's own next period. All moves happen or
+// none does.
+Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
+// ApplyStandingCovers does the covers that repeat every period and have not been done in the
+// current one. One that cannot be done is reported as a notice and tried again next time.
+ApplyStandingCovers(ctx context.Context) (kernel.Receipt, error)
+// StopStandingCover ends a cover that repeats every period. Money already moved stays.
+StopStandingCover(ctx context.Context, id string) (kernel.Receipt, error)
+
+// PauseTarget stops asking for a budget's target for one month, or resumes it.
+PauseTarget(ctx context.Context, id string, paused bool) (kernel.Receipt, error)
+// StartCarryOver sets the first period from which a budget carries money over.
+StartCarryOver(ctx context.Context, id string, day time.Time) (kernel.Receipt, error)
+
+// SetMethod changes the household's budgeting method.
+SetMethod(ctx context.Context, method Method) (kernel.Receipt, error)
+// SetFlexAmount sets the one monthly amount of the flex method. Zero clears it.
+SetFlexAmount(ctx context.Context, amount money.Money) (kernel.Receipt, error)
+// Classify sorts categories for the flex method.
+Classify(ctx context.Context, classes map[string]Class) (kernel.Receipt, error)
+// SetMonthlySavings sets what the household plans to put into an account each month.
+SetMonthlySavings(ctx context.Context, accountID string, amount money.Money) (kernel.Receipt, error)
+// SpreadSavings divides an amount equally over accounts, on top of what they already get.
+SpreadSavings(ctx context.Context, spread Spread) (kernel.Receipt, error)
+// MatchGoal sets a goal's planned monthly contribution to what its account gets.
+MatchGoal(ctx context.Context, goalID string, amount money.Money) (kernel.Receipt, error)
+}
+type Added struct {
+kernel.Receipt
+// Category is the name of the category that was created, if any.
+Categorystring
+}
+type Adjusted struct {
+kernel.Receipt
+Budgetsint
+}
+type Adjustment struct {
+Daytime.Time
+// Member limits it to one member's budgets and the shared ones.
+Memberstring
+// Hundredths of a percent: -1000 lowers by 10%.
+Hundredthsint
+// ForGood changes the amounts from now on, otherwise only those of this period.
+ForGoodbool
+// Stamps are those of the budgets the person was shown, by id. Any other budget that would
+// change, and any that changed since, is a conflict.
+Stampsmap[string]kernel.Stamp
+}
+type Change struct {
+IDstring
+Stampkernel.Stamp
+Amountmoney.Money
+// AlsoCount are ids of categories the budget will count as well.
+AlsoCount[]string
+}
+type Class string
+type Cover struct {
+Daytime.Time
+Moves[]Move
+// ForGood changes the amounts of every period from this one on.
+ForGoodbool
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+Namestring
+// FormulaName is what formulas call the budget. Empty means that they use Name.
+FormulaNamestring
+// Owner is a member's id or Shared.
+Ownerstring
+// Categories are the ids of what the budget counts, the main one first.
+Categories[]string
+// NewCategory names a main category to create with the budget. An existing spending category
+// with that name is used instead. Edit ignores it.
+NewCategorystring
+Tags[]string
+PeriodPeriod
+// Amount applies from the period of Day on. Its currency cannot change later.
+Amountmoney.Money
+Daytime.Time
+// Saving makes the amount something to reach instead of a limit.
+Savingbool
+MethodMethod
+// CarryOver takes what is left, or overspent, into the next period. CarryPeriods limits what
+// is left over to that many periods' amounts; zero means no limit.
+CarryOverbool
+CarryPeriodsint
+TargetTarget
+Notestring
+// Custom holds the values of the household's own fields, by key.
+Custommap[string]any
+}
+type Edit struct {
+Draft
+Stampkernel.Stamp
+}
+type Form struct {
+Draft
+Stampkernel.Stamp
+// PausedUntil is when a paused target resumes; zero when it is not paused.
+PausedUntiltime.Time
+// StandingCover reports that other budgets give money to this one every period.
+StandingCoverbool
+}
+type Method string
+type MonthlySavings struct {
+AccountIDstring
+Amountmoney.Money
+}
+type Move struct {
+Tostring
+Stampkernel.Stamp
+// From is what each budget gives, by id. Bills it still has to pay are kept back.
+Frommap[string]money.Money
+// FromNext takes the money from the budget's own next period instead.
+FromNextmoney.Money
+}
+type Period string
+type Plan struct {
+Daytime.Time
+// New budgets take their day from the plan. Their formula names need not be unique.
+New[]Draft
+Changes[]Change
+}
+type Raise struct {
+IDstring
+Stampkernel.Stamp
+Daytime.Time
+Amountmoney.Money
+// ForGood raises every period from this one on.
+ForGoodbool
+}
+type Spread struct {
+Amountmoney.Money
+// Accounts are the accounts with what each gets now, as shown to the person.
+Accounts[]MonthlySavings
+}
+type Target struct {
+KindTargetKind
+Amountmoney.Money
+// Date and GoalID belong to ByDate. A goal decides the pace by itself.
+Datetime.Time
+GoalIDstring
+}
+type TargetKind string

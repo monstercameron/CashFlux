@@ -3858,13 +3858,6 @@ func (a *App) DeleteBudget(id string) error {
 	return a.del("budget", id, a.store.DeleteBudget)
 }
 
-// CoverBudget moves amt between the budgets' current-period boosts atomically.
-// Standing limits and their history are unchanged. Each leg uses its own grid;
-// the source must retain positive available room after the cover.
-func (a *App) CoverBudget(fromID, toID string, amt money.Money) error {
-	return a.coverBudgetsAt(toID, map[string]money.Money{fromID: amt}, a.clock(), false)
-}
-
 func (a *App) PutGoal(g domain.Goal) error {
 	if err := a.roleGuard(); err != nil {
 		return err

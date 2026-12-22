@@ -204,15 +204,12 @@ func completeCoverAll(app *appstate.App, model coverplan.Model, chosen map[strin
 		actions.SetError(completion.Text)
 		return
 	}
-	// The existing application boundary re-evaluates room and commits every
-	// debit/credit atomically through budgeting.PlanCover after the checkpoint.
-	if err := app.CoverBudgetsAt(requests, budgetViewAnchor(vw, budgetNow())); err != nil {
+	// The kernel looks at the room again and does every move or none.
+	if _, err := coverBudgets(requests, budgetViewAnchor(vw, budgetNow())); err != nil {
 		slog.Error("budgets: cover-all write rejected", "err", err)
-		actions.SetError(budgetErrorText(err))
+		actions.SetError(uistate.KernelProblem(err))
 		return
 	}
-	uistate.RequestPersist()
-	uistate.BumpDataRevision()
 	uistate.PostNotice(completion.Text, false)
 	if actions.OnDone != nil {
 		actions.OnDone()

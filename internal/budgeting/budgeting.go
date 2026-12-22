@@ -9,6 +9,8 @@ package budgeting
 
 import (
 	"fmt"
+	"math"
+	"math/bits"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -227,7 +229,7 @@ func classifyDirected(dir domain.BudgetDirection, contributed, target money.Mone
 	switch {
 	case contributed.Amount >= target.Amount:
 		return StateOK // funded — the goal, not a breach
-	case float64(contributed.Amount) >= nearThreshold*float64(target.Amount):
+	case reaches(contributed.Amount, target.Amount, nearThreshold):
 		return StateNear // nearly there
 	}
 	// Short of the target with the period's money already committed elsewhere is
@@ -358,7 +360,33 @@ func percent(spent, limit money.Money) int {
 		}
 		return 0
 	}
-	return int(spent.Amount * 100 / limit.Amount)
+	negative := spent.Amount < 0
+	part := uint64(spent.Amount)
+	if negative {
+		part = -part
+	}
+	high, low := bits.Mul64(part, 100)
+	if high >= uint64(limit.Amount) {
+		return math.MaxInt32 // more than any percentage worth showing
+	}
+	whole, _ := bits.Div64(high, low, uint64(limit.Amount))
+	pct := int(min(whole, math.MaxInt32))
+	if negative {
+		return -pct
+	}
+	return pct
+}
+
+// reaches reports whether part is at least the given fraction of a positive whole. The fraction
+// counts in hundredths of a percent and the products are compared in full, so nothing is rounded.
+func reaches(part, whole int64, fraction float64) bool {
+	const parts = 10000
+	if part <= 0 {
+		return fraction <= 0
+	}
+	partHigh, partLow := bits.Mul64(uint64(part), parts)
+	wholeHigh, wholeLow := bits.Mul64(uint64(whole), uint64(math.Round(fraction*parts)))
+	return partHigh > wholeHigh || partHigh == wholeHigh && partLow >= wholeLow
 }
 
 func classify(spent, limit money.Money, nearThreshold float64) State {
@@ -370,7 +398,7 @@ func classify(spent, limit money.Money, nearThreshold float64) State {
 	if limit.Amount <= 0 {
 		return StateOK
 	}
-	if float64(spent.Amount) >= nearThreshold*float64(limit.Amount) {
+	if reaches(spent.Amount, limit.Amount, nearThreshold) {
 		return StateNear
 	}
 	return StateOK
