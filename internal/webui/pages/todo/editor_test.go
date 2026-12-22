@@ -15,11 +15,14 @@ import (
 func TestAddWithDetails(t *testing.T) {
 	app, api := household(t, task("Buy filters"))
 	s := open(t, app, api, "/todo?member=ana&priority=high&account=checking")
+	s.WaitFor("the page's menu", func() bool { return len(s.QueryAll("[data-menu]")) > 0 })
+	s.User.Click(s.QueryAll("[data-menu]")[0])
+	s.Press("menuitem", "Add with details")
 	s.Press("button", "Add to-do")
+	s.WaitFor("the missing title", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
 	s.Fill("What needs doing", "Call the bank")
 	s.Fill("Day", today.AddDate(0, 0, 2).Format(time.DateOnly))
-	buttons := s.QueryAll(`[role="dialog"] button`)
-	s.User.Click(buttons[len(buttons)-1])
+	s.Press("button", "Add to-do")
 	s.WaitFor("the message", has(s, "To-do added"))
 	s.WaitFor("the drawer to close", closed(s))
 	// It has what the page showed, so it is in sight.
@@ -62,10 +65,8 @@ func TestEditAndConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Press("button", "Save to-do")
-	s.WaitFor("the explanation", has(s, "Someone changed this while you were editing"))
-	if got := s.Field("What needs doing").Value(); got != "Pay for water" {
-		t.Errorf("the form lost what was typed and has %q", got)
-	}
+	s.Press("button", "Use mine")
+	s.WaitFor("my version", has(s, "Pay for water is due today."))
 }
 
 func TestDeleteInTheForm(t *testing.T) {

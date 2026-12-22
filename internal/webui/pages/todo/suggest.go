@@ -31,11 +31,7 @@ func (p *todo) withSuggestions(ctx context.Context, list func(context.Context) h
 		if !some {
 			return list(ctx)
 		}
-		// A grid stretches what is in it, and a stack does not.
-		beside := func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{p.suggestions}})
-		}
-		return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{{Span: 2, Body: list}, {Body: beside}}})
+		return design.Beside(ctx, list, p.suggestions)
 	})
 }
 

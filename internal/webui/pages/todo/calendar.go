@@ -56,7 +56,7 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	now := s(rx.Untracked())
 	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
-		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.view.calendar")}, Value: chosen, Month: shown, Today: &today,
+		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.calendar.label")}, Value: chosen, Month: shown, Today: &today,
 		Monday: now.WeekStart == time.Monday, OnChange: func(day string) { p.put(dayKey, day) },
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
@@ -74,7 +74,8 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				return 0
 			}
 			return h.If(func(t *rx.Track) bool { return count(t) > 0 }, func(ctx context.Context) h.Node {
-				return widgets.Badge(ctx, widgets.BadgeOpts{Count: count})
+				// On a line of its own: beside the day, 1 and 1 would read as 11.
+				return h.Div(widgets.Badge(ctx, widgets.BadgeOpts{Count: count}))
 			})
 		},
 	})
@@ -119,9 +120,7 @@ func (p *todo) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		return i18n.T(ctx, "web.todo.add.day", i18n.Str("day", design.Day(ctx, p.chosenDay(t, s(t)), s(t).Today)))
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: label, Variant: kit.Secondary, OnClick: p.addNew}))
-		},
+		func(ctx context.Context) h.Node { return p.adder(ctx, label, label, "") },
 		func(context.Context) h.Node { return list },
 	}})
 }

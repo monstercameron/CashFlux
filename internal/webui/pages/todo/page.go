@@ -31,6 +31,8 @@ type todo struct {
 	suggested *design.Data[[]tasks.Suggestion]
 	// fewer is whether a person folded the suggestions, once they did either.
 	fewer *rx.Signal[*bool]
+	// chosen are the rows a person selected. Each time the list opens it begins with none.
+	chosen *design.Selection
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the
@@ -52,9 +54,11 @@ func Page(area tasks.API) router.PageFunc {
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
-				Title:    kit.Msg("web.todo.title"),
-				Main:     &widgets.Action{ID: "add", Label: kit.Msg("web.todo.form.add"), OnClick: p.addNew},
-				MainWhen: design.Field(p.data, func(s sheet) bool { return s.CanEdit }),
+				Title: kit.Msg("web.todo.title"),
+				Scope: func(ctx context.Context) h.Node {
+					return design.MemberFilter(ctx, rc, design.Field(p.data, members))
+				},
+				MoreFn:   design.Field(p.data, p.more),
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return opening(ctx, s.Page) },
 				Body:     p.body,
@@ -64,8 +68,30 @@ func Page(area tasks.API) router.PageFunc {
 	}
 }
 
-func (p *todo) addNew() { p.open(panel{openVerb, design.OpenNew}) }
+func members(s sheet) []design.MemberChoice {
+	out := make([]design.MemberChoice, len(s.Members))
+	for i, member := range s.Members {
+		out[i] = design.MemberChoice{ID: member.ID, Name: member.Name}
+	}
+	return out
+}
+
+// more are the two ways to add that need more than one line.
+func (p *todo) more(s sheet) []widgets.MenuEntry {
+	if !s.CanEdit {
+		return nil
+	}
+	return []widgets.MenuEntry{
+		{ID: "details", Label: kit.Msg("web.todo.more.details"), OnSelect: func() { p.open(panel{openVerb, design.OpenNew}) }},
+		{ID: "checklist", Label: kit.Msg("web.todo.list.title"), OnSelect: func() { p.open(panel{openVerb, openChecklists}) }},
+	}
+}
 
 func (p *todo) body(ctx context.Context) h.Node {
-	return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence})
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		p.quickAdd,
+		func(ctx context.Context) h.Node {
+			return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence})
+		},
+	}})
 }

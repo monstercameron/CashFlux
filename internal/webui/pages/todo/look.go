@@ -10,13 +10,12 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // The words of the address besides the shared ones.
 const (
 	viewKey     = "view"
-	memberKey   = "member"
-	searchKey   = "q"
 	byKey       = "by"
 	priorityKey = "priority"
 	aboutKey    = "about"
@@ -63,7 +62,7 @@ type look struct {
 func lookAt(rc *router.Context) rx.Getter[look] {
 	return func(t *rx.Track) look {
 		out := look{
-			layout: tasks.List, by: tasks.ByDay, member: rc.Query(t, memberKey), search: rc.Query(t, searchKey),
+			layout: tasks.List, by: tasks.ByDay, member: rc.Query(t, design.MemberKey), search: rc.Query(t, design.SearchKey),
 			link: abouts[rc.Query(t, aboutKey)], month: rc.Query(t, monthKey),
 			priority: levels[rc.Query(t, priorityKey)],
 		}
@@ -95,6 +94,26 @@ func (l look) view() tasks.View {
 		Layout: l.layout, Group: l.by, MemberID: l.member, Search: l.search, Priority: l.priority,
 		Link: l.link, LinkID: l.linkID, Done: l.done * donePage, Month: month,
 	}
+}
+
+// words puts a saved view into the words of the address, the ones it leaves out included.
+func words(view tasks.View) map[string]string {
+	out := without(append(recordKeys(), dayKey, monthKey, doneKey)...)
+	out[viewKey], out[design.MemberKey], out[design.SearchKey] = wordFor(layouts, view.Layout), view.MemberID, view.Search
+	out[priorityKey], out[aboutKey], out[byKey] = wordFor(levels, view.Priority), wordFor(abouts, view.Link), ""
+	if view.Layout != tasks.Board {
+		out[byKey] = wordFor(arrangements, view.Group)
+	}
+	return out
+}
+
+func wordFor[V comparable](words map[string]V, value V) string {
+	for word, meant := range words {
+		if meant == value {
+			return word
+		}
+	}
+	return ""
 }
 
 // without takes words out of the address.

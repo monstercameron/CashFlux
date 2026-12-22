@@ -71,7 +71,7 @@ func (p *todo) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).found() == nothingYet }, below, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-			p.views,
+			func(ctx context.Context) h.Node { return p.tools(ctx, s) },
 			func(ctx context.Context) h.Node { return p.subject(ctx, s) }, below,
 		}})
 	})
@@ -88,10 +88,15 @@ func (p *todo) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node 
 	case now.layout == tasks.Calendar:
 		return p.calendar(ctx, s)
 	}
-	return design.Rows(ctx, design.RowsOpts{
-		Label: kit.Msg("web.todo.title"), OnFold: p.fold,
-		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.folded.Get(t)) },
-	})
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{
+				Label: kit.Msg("web.todo.title"), OnFold: p.fold, Selection: p.chosen,
+				Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.folded.Get(t)) },
+			})
+		},
+		func(ctx context.Context) h.Node { return design.SelectionBar(ctx, p.chosen, p.bulk(ctx)) },
+	}})
 }
 
 func (p *todo) empty(ctx context.Context) h.Node {
@@ -99,7 +104,7 @@ func (p *todo) empty(ctx context.Context) h.Node {
 		return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.todo.empty.look"), HeadingLevel: 2})
 	}
 	return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.todo.empty.title"), Text: kit.Msg("web.todo.empty.text"), HeadingLevel: 2, Actions: []widgets.Action{
-		{ID: "first", Label: kit.Msg("web.todo.form.add"), Variant: kit.Secondary, OnClick: p.addNew},
+		{ID: "checklist", Label: kit.Msg("web.todo.list.title"), Variant: kit.Secondary, OnClick: func() { p.open(panel{openVerb, openChecklists}) }},
 	}})
 }
 
@@ -169,5 +174,5 @@ func (p *todo) put(key, value string) {
 
 // clearFilters shows everything again, arranged as it was.
 func (p *todo) clearFilters() {
-	p.show(without(append(recordKeys(), memberKey, searchKey, priorityKey, aboutKey)...))
+	p.show(without(append(recordKeys(), design.MemberKey, design.SearchKey, priorityKey, aboutKey)...))
 }

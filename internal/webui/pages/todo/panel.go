@@ -28,8 +28,10 @@ const (
 	stepVerb = "step"
 )
 
-// Words that fill in a new to-do.
+// Words that fill in a new to-do. lineKey holds what was typed into the add field, which is read
+// again for its day; titleKey is taken as it is.
 const (
+	lineKey  = "line"
 	titleKey = "title"
 	noteKey  = "note"
 )
@@ -62,14 +64,24 @@ func panelAt(rc *router.Context) rx.Getter[panel] {
 type record struct {
 	panel panel
 	tasks.Details
+	// reading is what the add field understood, for a new to-do that began there.
+	reading tasks.Reading
+	lists   []tasks.Checklist
 	// err says why there is nothing to show.
 	err error
 }
 
 func (p *todo) record(ctx context.Context, at panel) (record, error) {
 	out := record{panel: at}
-	if at.id != "" && at != (panel{openVerb, design.OpenNew}) {
+	switch {
+	case at.id == "" || at == panel{openVerb, design.OpenNew}:
+	case at == panel{openVerb, openChecklists}:
+		out.lists, out.err = p.area.Checklists(ctx)
+	default:
 		out.Details, out.err = p.area.Open(ctx, at.id)
+	}
+	if line := p.rc.PeekQuery(lineKey); line != "" && at.adds() && out.err == nil {
+		out.reading, out.err = p.area.Read(ctx, line)
 	}
 	return out, nil
 }
@@ -86,7 +98,7 @@ func (p *todo) close() { p.open(panel{}) }
 func (p *todo) addressWith(open panel, more ...string) string {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range []string{openVerb, editVerb, stepVerb, titleKey, noteKey} {
+	for _, key := range []string{openVerb, editVerb, stepVerb, lineKey, titleKey, noteKey} {
 		query.Del(key)
 	}
 	if open.id != "" {
@@ -104,7 +116,7 @@ func (p *todo) drawer(ctx context.Context) h.Node {
 	asked := panelAt(p.rc)
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: func(t *rx.Track) string {
-			if s, _ := p.data.Get(t); asked(t) == (panel{}) || !s.CanEdit {
+			if asked(t) == (panel{}) {
 				return ""
 			}
 			loaded, _ := p.opened.Get(t)
@@ -120,6 +132,10 @@ func (p *todo) drawer(ctx context.Context) h.Node {
 				return design.Gone(ctx, p.close)
 			case loaded.err != nil:
 				return p.failed(ctx, loaded.err)
+			case loaded.panel == panel{openVerb, openChecklists}:
+				return p.checklists(ctx, loaded.lists)
+			case loaded.panel.verb == openVerb && !loaded.panel.adds():
+				return p.following(ctx, loaded)
 			}
 			return p.form(ctx, loaded)
 		},
@@ -131,13 +147,35 @@ func (p *todo) drawerTitle(ctx context.Context) kit.Text {
 		loaded, _ := p.opened.Get(t)
 		key := "web.todo.form.add"
 		switch at := loaded.panel; {
+		case at.verb == editVerb:
+			key = "web.todo.form.edit"
 		case at.verb == stepVerb:
 			key = "web.todo.form.step"
+		case at.id == openChecklists:
+			key = "web.todo.list.title"
 		case loaded.ID != "":
-			key = "web.todo.form.edit"
+			return titleOf(ctx, loaded.Row.Wording)
 		}
 		return i18n.T(ctx, key)
 	})
+}
+
+// following shows the open to-do and keeps up with its changes, until somebody deletes it. While
+// the drawer closes it still shows the to-do.
+func (p *todo) following(ctx context.Context, first record) h.Node {
+	now, gone := rx.NewEqual(first, func(_, _ record) bool { return false }), rx.New(false)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		loaded, _ := p.opened.Get(t)
+		switch {
+		case loaded.panel != first.panel:
+		case loaded.err == nil:
+			now.Set(loaded)
+			gone.Set(false)
+		default:
+			gone.Set(errors.Is(loaded.err, kernel.ErrNotFound))
+		}
+	})
+	return h.IfElse(gone.Get, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) }, func(ctx context.Context) h.Node { return p.read(ctx, now.Get) })
 }
 
 func (p *todo) failed(ctx context.Context, err error) h.Node {

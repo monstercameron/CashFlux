@@ -41,13 +41,14 @@ func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
 	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
 }
 
-// tick marks a to-do as done or opens it again.
+// tick marks a to-do as done or opens it again. Ticks wait for each other, so that going quickly
+// down the list misses none.
 func (p *todo) tick(ctx context.Context, id string, done bool) {
 	if done {
-		p.do.Run(told(func(ctx context.Context) (tasks.Outcome, error) { return p.area.Complete(ctx, id) }, p.completed(ctx)))
+		p.do.Queue(told(func(ctx context.Context) (tasks.Outcome, error) { return p.area.Complete(ctx, id) }, p.completed(ctx)))
 		return
 	}
-	p.do.Run(told(func(ctx context.Context) (tasks.Outcome, error) { return p.area.Reopen(ctx, id) }, func(tasks.Outcome) string {
+	p.do.Queue(told(func(ctx context.Context) (tasks.Outcome, error) { return p.area.Reopen(ctx, id) }, func(tasks.Outcome) string {
 		return i18n.T(ctx, "web.todo.did.reopened")
 	}))
 }

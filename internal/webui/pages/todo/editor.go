@@ -32,6 +32,11 @@ func (p *todo) form(ctx context.Context, open record) h.Node {
 	return design.Editor(ctx, design.EditorOpts[tasks.Fields]{
 		Initial: before, Fields: p.fields(ctx, before), Close: p.close, Save: save,
 		SaveLabel: kit.Msg("web.todo.form.save"), Saved: kit.Msg("web.todo.did.saved"),
+		Reload: func(ctx context.Context) (tasks.Fields, func(context.Context, tasks.Fields) (kernel.Receipt, error), error) {
+			newest, err := p.area.Open(ctx, id)
+			fields, save := p.editing(ctx, newest)
+			return fields, save, err
+		},
 		RemoveLabel: kit.Msg("web.todo.do.delete"), Removed: kit.Fn(func(*rx.Track) string { return plural(ctx, "web.todo.did.deleted", removed.Tasks) }),
 		Remove: func(ctx context.Context) (receipt kernel.Receipt, err error) {
 			removed, err = p.area.Remove(ctx, id)
@@ -68,6 +73,9 @@ func (p *todo) adding(ctx context.Context, open record) h.Node {
 		o.SaveLabel, o.Saved = kit.Msg("web.todo.form.step"), kit.Msg("web.todo.did.step")
 	} else {
 		draft.Title, draft.Notes = p.rc.PeekQuery(titleKey), p.rc.PeekQuery(noteKey)
+	}
+	if open.reading.Fields.Title != "" {
+		draft.Fields = understood(draft.Fields, open.reading)
 	}
 	o.Initial, o.Fields = draft.Fields, p.fields(ctx, draft.Fields)
 	return design.Editor(ctx, o)

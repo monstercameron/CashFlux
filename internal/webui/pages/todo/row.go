@@ -8,7 +8,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -18,7 +17,7 @@ func titleOf(ctx context.Context, w tasks.Wording) string {
 	if w.TitleKey == "" {
 		return w.Title
 	}
-	return design.Use(ctx).Notices([]kernel.Notice{{Code: w.TitleKey, Args: w.TitleArgs}})
+	return design.Wording(ctx, w.TitleKey, w.TitleArgs...)
 }
 
 // spot is where a row stands: the group it is in and the rows around it.
@@ -46,9 +45,8 @@ func (p *todo) rows(ctx context.Context, in spot) []design.Row {
 func (p *todo) row(ctx context.Context, in spot) design.Row {
 	task := in.rows[in.at]
 	title := titleOf(ctx, task.Wording)
-	out := design.Row{ID: task.ID, Title: title, Facts: facts(ctx, in), Menu: p.menu(ctx, in)}
+	out := design.Row{ID: task.ID, Title: title, Href: "?" + design.OpenKey + "=" + url.QueryEscape(task.ID), Facts: facts(ctx, in), Menu: p.menu(ctx, in)}
 	if in.CanEdit {
-		out.Href = "?" + design.OpenKey + "=" + url.QueryEscape(task.ID)
 		key := "web.todo.tick"
 		if task.Done {
 			key = "web.todo.untick"

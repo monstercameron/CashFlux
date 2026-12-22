@@ -48,6 +48,29 @@ func TestCalendar(t *testing.T) {
 	s.WaitFor("a free month", has(s, "Nothing is due in this month"))
 }
 
+func TestSavedViews(t *testing.T) {
+	app, api := household(t, task("Pay the bill", important), task("Buy filters"))
+	s := open(t, app, api, "/todo?priority=high")
+	s.WaitFor("the filter to be named", has(s, "Priority: Important"))
+	s.WaitFor("the other one to go", lacks(s, "Buy filters"))
+	s.Press("button", "Filters, 1 filter on")
+	s.WaitFor("the number", has(s, "Show 1 to-do"))
+	s.Press("button", "Save this view")
+	s.Fill("Name", "What matters")
+	s.Press("button", "Save")
+	s.WaitFor("the message", has(s, "View saved"))
+	s.WaitFor("the view to be the active one", has(s, "Forget this view"))
+
+	s = open(t, app, api, "/todo?open=filters")
+	s.Field("Saved views").Change("What matters")
+	s.WaitFor("its filter", has(s, "Priority: Important"))
+	s.WaitFor("the drawer to stay", has(s, "Show 1 to-do"))
+	s.Press("button", "Forget this view")
+	s.WaitFor("the message", has(s, "View forgotten"))
+	s.Press("button", "Undo")
+	s.WaitFor("the view to return", has(s, "Forget this view"))
+}
+
 func TestAddWhatWasSearched(t *testing.T) {
 	app, api := household(t, task("Buy filters"))
 	s := open(t, app, api, "/todo?q=Renew+the+pass")
