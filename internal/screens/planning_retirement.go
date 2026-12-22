@@ -45,9 +45,7 @@ func retirementTile(base string) ui.Node {
 
 	onYears := ui.UseEvent(func(v string) {
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= retirement.MaxYears {
-			cur := uistate.LoadRetirementPlan()
-			cur.YearsToRetirement = n
-			uistate.SaveRetirementPlan(cur)
+			uistate.SaveRetirementPlan(uistate.LoadRetirementPlan().InYears(n))
 		}
 	})
 	onReturn := ui.UseEvent(func(v string) { saveRetirementFloat(v, func(c *uistate.RetirementPlan, f float64) { c.ReturnPct = f }) })

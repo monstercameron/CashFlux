@@ -5,62 +5,54 @@
 package uistate
 
 import (
-	"encoding/json"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/retirement"
 )
 
-// retirementPlanKey is the SettingKV key for the household's retirement
-// assumptions (FP-T1a/FP-T1b).
-//
-// PRESERVED settings, not dataset: these are statements of intent and belief —
-// when someone plans to stop working, what return they expect — not financial
-// records. Losing them on a dataset wipe would cost the user thinking the app
-// cannot reconstruct.
-const retirementPlanKey = "cashflux:retirement-plan"
-
-// LoadRetirementPlan reads the household's assumptions, filling an unset return
-// rate with the stated default and taking inflation from the household setting.
-//
-// Defaults are applied for the RATES only. The horizon and the amounts are left
-// at zero deliberately: a default retirement age or contribution would be the
-// app inventing a plan and then projecting from it, which is a confident number
-// about a life nobody described.
+// LoadRetirementPlan reads the household's assumptions. The year and the amounts stay empty until
+// somebody gives them, because the app must not make up a plan.
 func LoadRetirementPlan() RetirementPlan {
-	p, err := ParseRetirementPlan(SettingKVGet(retirementPlanKey))
+	p, err := ReadRetirementPlan(SettingKVGet(retirement.PlanKey))
 	if err != nil {
-		p, _ = ParseRetirementPlan("")
+		p, _ = ReadRetirementPlan("")
 	}
 	p.InflationPct = LoadInflationPct()
 	return p
 }
 
-// SaveRetirementPlan persists the assumptions, clamped to what the engine can
-// use so a stored value can never make the projection refuse on reload.
+// ReadRetirementPlan is ParseRetirementPlan in the current year.
+func ReadRetirementPlan(raw string) (RetirementPlan, error) {
+	return ParseRetirementPlan(raw, time.Now().Year())
+}
+
+// InYears returns the plan with work ending in so many years. The year is stored, so that it comes
+// closer as time passes.
+func (p RetirementPlan) InYears(n int) RetirementPlan {
+	p.YearsToRetirement, p.EndYear = n, 0
+	if n > 0 {
+		p.EndYear = time.Now().Year() + n
+	}
+	return p
+}
+
+// SaveRetirementPlan stores the assumptions, within what a projection can use. A plan without an end
+// year keeps its number of years as it is.
 func SaveRetirementPlan(p RetirementPlan) {
-	if p.YearsToRetirement < 0 {
-		p.YearsToRetirement = 0
+	growth := p.ReturnPct
+	stored := retirement.Plan{Year: p.EndYear, ContributionMinor: max(p.AnnualContributionMinor, 0), SpendMinor: max(p.AnnualSpendMinor, 0), ReturnPct: &growth}
+	if stored.Year == 0 {
+		stored.Years = min(max(p.YearsToRetirement, 0), retirement.MaxYears)
 	}
-	if p.YearsToRetirement > retirement.MaxYears {
-		p.YearsToRetirement = retirement.MaxYears
+	if growth <= -100 {
+		stored.ReturnPct = nil
 	}
-	if p.AnnualContributionMinor < 0 {
-		p.AnnualContributionMinor = 0
-	}
-	if p.AnnualSpendMinor < 0 {
-		p.AnnualSpendMinor = 0
-	}
-	// Inflation is household-level: route it to the shared setting rather than
-	// storing a second copy that can drift from the forecast's.
 	SaveInflationPct(p.InflationPct)
-	if p.ReturnPct <= -100 {
-		p.ReturnPct = DefaultReturnPct
-	}
-	b, err := json.Marshal(p)
+	raw, err := stored.Encode()
 	if err != nil {
 		return
 	}
-	SettingKVSet(retirementPlanKey, string(b))
+	SettingKVSet(retirement.PlanKey, raw)
 	RequestPersist()
 	BumpDataRevision()
 }

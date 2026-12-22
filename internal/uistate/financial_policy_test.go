@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/inflation"
+	"github.com/monstercameron/CashFlux/internal/retirement"
 )
 
 func TestFinancialPolicyParsersPreserveDefaultsAndStoredIntent(t *testing.T) {
@@ -33,9 +34,9 @@ func TestFinancialPolicyParsersPreserveDefaultsAndStoredIntent(t *testing.T) {
 	if err != nil || tax.PriorYearTaxMinor != math.MaxInt64 || tax.EffectiveRatePct != 0 {
 		t.Fatal("unset rate was invented or exact monetary integer lost", tax, err)
 	}
-	retirement, err := ParseRetirementPlan(`{"contribution":9223372036854775807,"inflationPct":99}`)
-	if err != nil || retirement.AnnualContributionMinor != math.MaxInt64 || retirement.YearsToRetirement != 0 || retirement.ReturnPct != DefaultReturnPct || retirement.InflationPct != 0 {
-		t.Fatal("invented horizon or duplicate inflation assumption", retirement, err)
+	plan, err := ParseRetirementPlan(`{"contribution":9223372036854775807,"inflationPct":99}`, 2026)
+	if err != nil || plan.AnnualContributionMinor != math.MaxInt64 || plan.YearsToRetirement != 0 || plan.ReturnPct != retirement.DefaultReturnPct || plan.InflationPct != 0 {
+		t.Fatal("invented horizon or duplicate inflation assumption", plan, err)
 	}
 	if pct, err := ParseInflationPct(""); err != nil || pct != inflation.DefaultRatePct {
 		t.Fatal(pct, err)
@@ -51,7 +52,7 @@ func TestFinancialPolicyParsersRejectCorruptSourcesWithoutInventingDefaults(t *t
 		"sweep":      func(s string) error { _, e := ParseSweepConfig(s); return e },
 		"roundup":    func(s string) error { _, e := ParseRoundUpConfig(s); return e },
 		"tax":        func(s string) error { _, e := ParseTaxPlan(s); return e },
-		"retirement": func(s string) error { _, e := ParseRetirementPlan(s); return e },
+		"retirement": func(s string) error { _, e := ParseRetirementPlan(s, 2026); return e },
 	}
 	for name, parse := range parsers {
 		for _, raw := range []string{"{broken", " ", "null", "[]", "true", `"{}"`} {

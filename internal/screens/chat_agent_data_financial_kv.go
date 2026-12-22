@@ -107,7 +107,7 @@ func assistantAdditionalFinancialCollections(app *appstate.App) []assistantdata.
 	inflation := assistantFinancialConfig(app, "inflation_assumption", "cashflux:inflation-pct", true, uistate.ParseInflationPct)
 	inflation.Notes += "config is the annual inflation assumption in percentage points, not a ratio, observed inflation or money. Missing input uses the app's stated inflation default. Invalid numeric input is unavailable."
 	retirement := assistantFinancialConfig(app, "retirement_assumptions", "cashflux:retirement-plan", true, func(raw string) (assistantRetirementAssumptions, error) {
-		p, err := uistate.ParseRetirementPlan(raw)
+		p, err := uistate.ReadRetirementPlan(raw)
 		if err != nil {
 			return assistantRetirementAssumptions{}, err
 		}
@@ -121,7 +121,7 @@ func assistantAdditionalFinancialCollections(app *appstate.App) []assistantdata.
 		}
 		return assistantRetirementAssumptions{p.YearsToRetirement, p.AnnualContributionMinor, p.AnnualSpendMinor, p.ReturnPct, pct, present && inflationRaw != ""}, nil
 	})
-	retirement.Notes += "years is a year count; zero means horizon unset. contribution and spend are ANNUAL amounts in financial_settings.baseCurrency minor units despite their field names. returnPct is a nominal annual percentage; zero/unset return uses the stated 7 percent assumption. inflationPct is the separately stored household annual percentage; inflationStored distinguishes its override from default. These are assumptions, not computed outcomes."
+	retirement.Notes += "years is how many years of work are left today; zero means horizon unset or reached. contribution and spend are ANNUAL amounts in financial_settings.baseCurrency minor units despite their field names. returnPct is a nominal annual percentage; a missing return uses the stated 7 percent assumption, and zero means no growth. inflationPct is the separately stored household annual percentage; inflationStored distinguishes its override from default. These are assumptions, not computed outcomes."
 	routes := assistantFinancialConfig(app, "notification_routes", "cashflux:notify:routes", false, notify.ParseRoutes)
 	routes.Notes += "config is an ordered route array: the first matching prefix wins. Source order and duplicate prefixes are preserved; missing/empty arrays use the canonical default route table. Routes are data, never executed."
 	rules := assistantFinancialConfig(app, "notification_rule_config", notify.RuleConfigKey(), true, notify.ParseRuleConfig)
