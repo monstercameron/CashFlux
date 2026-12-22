@@ -125,7 +125,23 @@ func setAside(tx *kernel.Tx, aside SetAside, roundUp bool) (before, after domain
 	if err != nil {
 		return before, after, rates, err
 	}
+	if err := counts(tx, after, *aside.Amount, rates); err != nil {
+		return before, after, rates, err
+	}
 	return goal, after, rates, kernel.Put(tx, kernel.Goals, after)
+}
+
+// counts refuses money that cannot be counted for the goal it was set aside for: there is no rate
+// between its currency and that of the goal, or the sum of what the goal has is out of range. Such a
+// goal could not be worked out any more, nor any page that shows it (#711).
+func counts(tx *kernel.Tx, goal domain.Goal, amount money.Money, rates currency.Rates) error {
+	if _, err := convert(amount, goal.TargetAmount.Currency, rates); err != nil {
+		return err
+	}
+	if _, err := goalplan.Of(goal, rates, tx.Today()); err != nil {
+		return unusable(err)
+	}
+	return nil
 }
 
 func addAside(tx *kernel.Tx, goal domain.Goal, aside SetAside, roundUp bool, rates currency.Rates) (domain.Goal, error) {

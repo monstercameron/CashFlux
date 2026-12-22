@@ -180,6 +180,39 @@ func TestMovingBetweenCurrencies(t *testing.T) {
 	}
 }
 
+// Money that cannot be counted for a goal is not set aside for it, and no transfer is booked: the
+// household would see neither the goal nor any total with it (#711).
+func TestMoneyThatCannotBeCountedIsRefused(t *testing.T) {
+	full := trip(math.MaxInt64)
+	full.TargetAmount = usd(math.MaxInt64)
+	foreign := trip(0)
+	foreign.CurrentAmount, foreign.TargetAmount = money.New(100, "EUR"), money.New(1000, "EUR")
+	for name, tt := range map[string]struct {
+		goal domain.Goal
+		want string
+	}{
+		"more than can be counted": {full, "amount " + ProblemEmpty},
+		"no rate for the goal":     {foreign, "amount " + ProblemRate},
+	} {
+		for way, fromID := range map[string]string{"moved": "checking", "already there": ""} {
+			t.Run(name+", "+way, func(t *testing.T) {
+				f := fixture(t, tt.goal)
+				before := f.Store.Dump()
+				aside := move(1)
+				aside.FromID = fromID
+				_, err := service{f.Kernel}.Save(t.Context(), aside)
+				refused(t, err, tt.want)
+				if !reflect.DeepEqual(f.Store.Dump(), before) {
+					t.Error("a refused command changed something")
+				}
+				if _, err := (service{f.Kernel}).Page(t.Context(), View{}); err != nil {
+					t.Errorf("the page afterwards: %v", err)
+				}
+			})
+		}
+	}
+}
+
 // Both accounts keep what is set aside in them for other goals.
 func TestMovingLeavesOtherGoalsAlone(t *testing.T) {
 	f := fixture(t, trip(0), repairs(0, at("checking", 190000)))
