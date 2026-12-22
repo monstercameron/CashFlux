@@ -97,9 +97,10 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 		if !tx.IsTransfer() {
 			ruleIDs[rowID] = a.autoRuleForTransaction(tx)
 		}
-		description := tx.Desc
+		description, key := tx.Desc, dedupe.Key(tx)
 		tx = a.AutoCategorizeTransaction(tx)
 		input := importInput(tx, rowID, line)
+		input.Key = key
 		input.Description = description
 		input.Error = a.importRowError(tx, accounts)
 		inputs = append(inputs, input)
@@ -142,6 +143,12 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 	resolve := idResolver(accountPairs(accounts))
 	inputs := make([]staging.Input, 0, len(rows))
 	ruleIDs := map[string]string{}
+	pick := func(stated string) (domain.Account, bool) {
+		if strings.TrimSpace(stated) == "" {
+			stated = accountID
+		}
+		return domain.AccountByID(accounts, resolve(strings.TrimSpace(stated)))
+	}
 	for i, row := range rows {
 		rowID := row.ID
 		if rowID == "" {
@@ -165,6 +172,7 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 			} else {
 				ruleIDs[rowID] = a.autoRuleForTransaction(domain.Transaction{Payee: "", Desc: strings.TrimSpace(row.Description), AccountID: tx.AccountID, Date: tx.Date, Amount: tx.Amount})
 				input = importInput(tx, rowID, i+1)
+				input.Key = lineKey(row, pick)
 				input.InflowSign = ac.InflowSign()
 				input.Description = row.Description
 				input.RawDate, input.RawAmount, input.RawCurrency, input.RawAccount = row.Date, row.Amount, row.Currency, row.AccountID
@@ -237,7 +245,11 @@ func (a *App) stageImport(kind domain.DocumentKind, accountID string, inputs []s
 		}
 		transactionIDs[transactionID] = true
 	}
-	batch := StagedImport{Batch: staging.Stage(inputs, existing, accountID, ""), Kind: kind, AccountID: accountID, owner: a, ruleHits: map[string]int{}}
+	trails, err := a.importTrails(existing)
+	if err != nil {
+		return StagedImport{}, fmt.Errorf("stage import: %w", err)
+	}
+	batch := StagedImport{Batch: staging.Stage(inputs, existing, accountID, "", trails...), Kind: kind, AccountID: accountID, owner: a, ruleHits: map[string]int{}}
 	ids := map[string]bool{}
 	for i := range batch.Rows {
 		row := &batch.Rows[i]
@@ -266,14 +278,7 @@ func (a *App) importContext() ([32]byte, error) {
 	if err != nil {
 		return [32]byte{}, fmt.Errorf("stage import: read ledger: %w", err)
 	}
-	data, err := json.Marshal(struct {
-		Accounts     []domain.Account
-		Transactions []domain.Transaction
-	}{accounts, txns})
-	if err != nil {
-		return [32]byte{}, fmt.Errorf("stage import: encode context: %w", err)
-	}
-	return sha256.Sum256(data), nil
+	return a.importContextOf(accounts, txns)
 }
 
 func importSeal(batch StagedImport) ([32]byte, error) {
@@ -319,7 +324,7 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 			outcome.Status, outcome.Reason = "failed", row.Reason
 			result.Failed = append(result.Failed, store.CSVRowError{Line: row.Line, Reason: row.Reason})
 		case staging.Duplicate:
-			outcome.Status, outcome.Reason = "duplicate", "already in the ledger"
+			outcome.Status, outcome.Reason = "duplicate", duplicateReason(row)
 			result.Duplicates++
 		default:
 			if !row.Approved() {
@@ -355,9 +360,13 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 	if err != nil {
 		return CSVImportResult{}, err
 	}
+	trail, err := importTrailChange(batch, documentID)
+	if err != nil {
+		return CSVImportResult{}, err
+	}
 	auditview.SetSessionActor(auditview.ActorImport)
 	defer func() { auditview.CaptureNow(); auditview.SetSessionActor("") }()
-	if err := a.store.PutImportBatchWithChanges(prepared, doc, plan.changes); err != nil {
+	if err := a.store.PutImportBatchWithChanges(prepared, doc, append(plan.changes, trail...)); err != nil {
 		for _, i := range preparedOutcomes {
 			outcome := &result.Outcomes[i]
 			outcome.Status, outcome.Reason = "failed", "import batch was not saved: "+err.Error()

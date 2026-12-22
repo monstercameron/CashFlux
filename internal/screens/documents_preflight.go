@@ -94,6 +94,10 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 		extra = append(extra, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-repeated"),
 			uistate.T("documents.preflightRepeated", c.RepeatedInFile)))
 	}
+	if c.Deleted > 0 {
+		extra = append(extra, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-deleted"),
+			uistate.TN("ima.deletedOne", "ima.deletedMany", c.Deleted)))
+	}
 	if c.Unusable > 0 {
 		extra = append(extra, P(css.Class("t-caption"), Attr("data-testid", "csv-preflight-unusable"),
 			Attr("role", "alert"), uistate.T("documents.preflightUnusable", c.Unusable)))

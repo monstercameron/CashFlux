@@ -7,6 +7,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/staging"
 )
 
 func writeImportChanges(tx *sql.Tx, changes []RecordChange) error {
@@ -20,6 +23,16 @@ func writeImportChanges(tx *sql.Tx, changes []RecordChange) error {
 		}
 	}()
 	for _, change := range CoalesceChanges(changes) {
+		if change.Table == "appkv" && strings.HasPrefix(change.ID, staging.TrailPrefix) && change.Before == nil {
+			var text string
+			if err := json.Unmarshal(change.After, &text); err != nil {
+				return fmt.Errorf("store: invalid import trail: %w", err)
+			}
+			if _, err := tx.Exec("INSERT INTO appkv(k, v) VALUES(?, ?)", change.ID, text); err != nil {
+				return fmt.Errorf("store: write import trail: %w", err)
+			}
+			continue
+		}
 		if !allowed[change.Table] || change.ID == "" || change.After == nil || !json.Valid(change.After) {
 			return fmt.Errorf("store: invalid import effect %q/%q", change.Table, change.ID)
 		}

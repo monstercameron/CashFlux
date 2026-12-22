@@ -5,6 +5,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 )
 
 // The appkv table holds app/UI key-value state (dashboard layout, widget config,
@@ -71,6 +72,24 @@ func (s *SQLiteStore) GetKV(key string) (string, bool, error) {
 		return "", false, err
 	}
 	return v, true, nil
+}
+
+// KVWithPrefix returns the values whose key starts with prefix.
+func (s *SQLiteStore) KVWithPrefix(prefix string) (map[string]string, error) {
+	rows, err := s.db.Query("SELECT k, v FROM appkv WHERE substr(k, 1, length(?1)) = ?1", prefix)
+	if err != nil {
+		return nil, fmt.Errorf("store: read values: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, fmt.Errorf("store: read values: %w", err)
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
 }
 
 // SetKV upserts a key-value pair and advances the mutation revision so memoized

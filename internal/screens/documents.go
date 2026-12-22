@@ -202,7 +202,7 @@ func paginatedDraftReview(props draftReviewProps) ui.Node {
 		index := summary.Indices[row.ID]
 		return ui.CreateElement(DraftRow, draftRowProps{
 			Index: index, Row: row, Currency: props.ReviewCur, Accounts: props.Accounts, ImportAcctID: props.ImportAcctID, Categories: props.Categories,
-			IsDuplicate: summary.DuplicateIDs[row.ID], PossibleDuplicate: summary.RepeatedIDs[row.ID],
+			IsDuplicate: summary.DuplicateIDs[row.ID], WasDeleted: summary.DeletedIDs[row.ID], PossibleDuplicate: summary.RepeatedIDs[row.ID],
 			PossibleDuplicateNote: formatPossibleDuplicateNote(summary.RepeatedDetail[row.ID]),
 			CategoryBasisNote:     formatSuggestionNote(props.SuggestionNotes[row.ID]),
 			Error:                 importdraft.RowErrorForReview(row, props.ImportAcctID, summary.Errors, props.Errors), Disabled: props.SavingCheckpoint,
@@ -306,6 +306,7 @@ type draftRowProps struct {
 	PossibleDuplicateNote string
 	CategoryBasisNote     string
 	IsDuplicate           bool // G14 §4: row matches an existing transaction — show badge
+	WasDeleted            bool // the row was imported before and deleted since (#617)
 	ColorBySign           bool // statement mode: tint the amount by direction (money in/out); off for receipts (all positive line prices)
 	OnRemove              func(int)
 	OnUpdate              func(int, extract.Row)
@@ -476,7 +477,8 @@ func draftRowDisplay(v draftRowView) ui.Node {
 					Select(css.Class("field"), Attr("aria-label", "Credit-card payment handling"), Disabled(props.Disabled), OnChange(onRepaymentMode), uiw.FieldValue(repaymentVal), repaymentOpts))),
 				If(props.Error != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "draft-row-error"), Style(map[string]string{"margin": "var(--space-2) 0 0"}), props.Error)),
 				If(props.PossibleDuplicate, P(css.Class(importMuted), Attr("data-testid", "draft-possible-duplicate-note"), textutil.FirstNonEmpty(props.PossibleDuplicateNote, uistate.T("imb.possibleDuplicate")))),
-				If(props.IsDuplicate, P(css.Class(importMuted), uistate.T("documents.alreadyImported")))),
+				If(props.IsDuplicate && !props.WasDeleted, P(css.Class(importMuted), uistate.T("documents.alreadyImported"))),
+				If(props.WasDeleted, P(css.Class(importMuted), Attr("data-testid", "draft-deleted-before"), uistate.T("ima.deletedBefore")))),
 			Div(Attr("role", "cell"),
 				Button(css.Class("btn-link", importFocus), Type("button"), Attr("aria-label", uistate.T("documents.categoryPlaceholder")), OnClick(v.OpenPicker), Disabled(props.Disabled),
 					IfElse(row.Category != "", Text(row.Category), Text("+ "+uistate.T("documents.category")))),

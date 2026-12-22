@@ -3,7 +3,6 @@
 package appstate
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -105,14 +104,10 @@ func (a *App) checkImportBatch(batch StagedImport) error {
 	if err != nil {
 		return fmt.Errorf("read import accounts: %w", err)
 	}
-	data, err := json.Marshal(struct {
-		Accounts     []domain.Account
-		Transactions []domain.Transaction
-	}{accounts, ledger.rows})
+	context, err := a.importContextOf(accounts, ledger.rows)
 	if err != nil {
-		return fmt.Errorf("encode import context: %w", err)
+		return err
 	}
-	context := sha256.Sum256(data)
 	if batch.owner != a || seal != batch.seal || context != batch.context {
 		return ErrStaleImport
 	}
@@ -158,7 +153,7 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 			outcome.Status, outcome.Reason = "failed", row.Reason
 			result.Failed = append(result.Failed, store.CSVRowError{Line: row.Line, Reason: row.Reason})
 		case staging.Duplicate:
-			outcome.Status, outcome.Reason = "duplicate", "already in the ledger"
+			outcome.Status, outcome.Reason = "duplicate", duplicateReason(row)
 			result.Duplicates++
 		default:
 			if !row.Approved() {
@@ -217,10 +212,14 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 	if seal != batch.seal {
 		return CSVImportResult{}, ErrStaleImport
 	}
+	trail, err := importTrailChange(batch, documentID)
+	if err != nil {
+		return CSVImportResult{}, err
+	}
 	beforeRev := a.store.Rev()
 	auditview.SetSessionActor(auditview.ActorImport)
 	defer func() { auditview.CaptureNow(); auditview.SetSessionActor("") }()
-	if err := a.store.PutImportBatchWithChanges(prepared, doc, plan.changes); err != nil {
+	if err := a.store.PutImportBatchWithChanges(prepared, doc, append(plan.changes, trail...)); err != nil {
 		for _, index := range outcomeIndexes {
 			outcome := &result.Outcomes[index]
 			outcome.Status, outcome.Reason = "failed", "import batch was not saved: "+err.Error()

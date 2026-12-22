@@ -127,8 +127,13 @@ type Row struct {
 	Verdict Verdict
 	// Reason explains an Unusable row in the file's own terms.
 	Reason string
-	// MatchID is the existing transaction this row duplicates, when it does.
+	// MatchID is the transaction this row duplicates, when it does. It keeps the id the transaction was
+	// imported with when that was merged into another one since.
 	MatchID string
+	// Key is the dedupe.Key of the line as the file has it, for the trail of the import.
+	Key string
+	// Deleted says that MatchID was imported before and is no longer there.
+	Deleted bool
 }
 
 // Approved reports whether this row will be written.
@@ -146,6 +151,8 @@ type Batch struct {
 // Counts is the summary a person reads before approving.
 type Counts struct {
 	Total, New, Duplicate, RepeatedInFile, Unusable int
+	// Deleted are the duplicates that were imported before and deleted since.
+	Deleted int
 }
 
 // Input is one line as read from a statement, before staging.
@@ -160,6 +167,9 @@ type Input struct {
 	Currency string
 	// Error is a parse or validation failure retained in the batch.
 	Error string
+
+	// Key is the dedupe.Key of the line as the file has it. Empty means that Transaction is it.
+	Key string
 
 	// Transaction is the parsed row when available. It preserves payee, status,
 	// and the row's actual currency for the shared dedupe key.
@@ -185,15 +195,10 @@ type Input struct {
 // fallbackAccountID is the account the user picked for rows the file does not
 // assign. A row with neither is Unusable rather than guessed at: writing a
 // transaction to the wrong account is not recoverable by looking at it later.
-func Stage(inputs []Input, existing []domain.Transaction, fallbackAccountID, currency string) Batch {
-	remaining := make(map[string]int, len(existing))
-	matchIDs := make(map[string][]string, len(existing))
-	for _, t := range existing {
-		key := dedupe.Key(t)
-		remaining[key]++
-		matchIDs[key] = append(matchIDs[key], t.ID)
-	}
-
+//
+// A line counts as already here when an earlier file had it, whatever became of its transaction, or
+// when the ledger has a transaction like it. Trails are what earlier imports left behind.
+func Stage(inputs []Input, existing []domain.Transaction, fallbackAccountID, currency string, trails ...Trail) Batch {
 	occurrences := map[string]int{}
 	firstOccurrenceLine := map[string]int{}
 	ledgerAmbiguous := map[string]string{}
@@ -300,14 +305,31 @@ func Stage(inputs []Input, existing []domain.Transaction, fallbackAccountID, cur
 		if _, seen := stmtAmbiguous[ambKey]; !seen {
 			stmtAmbiguous[ambKey] = r.Line
 		}
-		if dedupe.ConsumeExisting(remaining, key) {
-			r.Verdict = Duplicate
-			matched := len(matchIDs[key]) - remaining[key] - 1
-			r.MatchID = matchIDs[key][matched]
-		} else {
-			r.Verdict = New
+		r.Verdict = New
+		if r.Key = in.Key; r.Key == "" {
+			r.Key = key
 		}
 		b.Rows = append(b.Rows, r)
+	}
+
+	// The lines that an earlier file had come first, so that none of their transactions stands for
+	// another line that only looks like it now.
+	known := newBooked(existing, trails, dedupe.Key)
+	for _, match := range []func(Row) string{
+		func(r Row) string { return known.line(r.Key) },
+		func(r Row) string { return known.entry(dedupe.Key(r.Transaction)) },
+	} {
+		for i := range b.Rows {
+			r := &b.Rows[i]
+			if r.Verdict != New {
+				continue
+			}
+			if id := match(*r); id != "" {
+				r.Verdict, r.MatchID = Duplicate, id
+				now, fromFile := known.now[id]
+				r.Deleted = fromFile && now == ""
+			}
+		}
 	}
 
 	b.Counts = count(b.Rows)
@@ -321,6 +343,9 @@ func count(rows []Row) Counts {
 		switch r.Verdict {
 		case Duplicate:
 			c.Duplicate++
+			if r.Deleted {
+				c.Deleted++
+			}
 		case RepeatedInFile:
 			c.RepeatedInFile++
 		case Unusable:

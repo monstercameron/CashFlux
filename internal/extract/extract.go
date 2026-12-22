@@ -44,6 +44,17 @@ type Row struct {
 	// TransferAccountID optionally names the paying/counterpart account for a
 	// reviewed card repayment row (#276).
 	TransferAccountID string
+	// File is the line as the file has it. It stays when the row is edited in the review, so that the
+	// next file with the same line is recognized (#617).
+	File Line
+}
+
+// Line is what identifies a line of a file.
+type Line struct{ Date, Description, Amount, Currency, AccountID string }
+
+// Line returns what identifies the row as it is now.
+func (r Row) Line() Line {
+	return Line{Date: r.Date, Description: r.Description, Amount: r.Amount, Currency: r.Currency, AccountID: r.AccountID}
 }
 
 // ParseRows reads a model reply and returns the extracted rows. It accepts a bare
