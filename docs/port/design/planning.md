@@ -7,6 +7,8 @@ Baseline: [pages/planning.md](../pages/planning.md). Issues: #347 (page), #348 (
 
 One page with four views, one at a time: **Cash** (standard), **Purchase**, **Year ahead**, **Retirement**. Each answers one question. Trying something never saves it, so a view-only member can try too. Saving is a button.
 
+The wording below is the one in `copy.go`; the types are the ones in `internal/kernel/planning/api.go`. Both count where this page is behind.
+
 **Every answer here is an estimate and reads like one**: "about", "would", a chart whose expected part is drawn lighter, and a link under the answer, "How this is estimated". Estimates never enter a figure of another page.
 
 What belongs elsewhere: what is due and paying it is Bills & recurring; saving for something is Goals; paying debt faster is Debt; how things came to be is Net worth.
@@ -14,32 +16,33 @@ What belongs elsewhere: what is due and paying it is Bills & recurring; saving f
 ## 2. The answer
 `State` of each query picks the sentences; the page compares nothing. Figures in sentences are `design.Whole`.
 
-| View, `State` | Sentences |
-|---|---|
-| Cash, `Lasts` | Your cash lasts until Feb 20. The lowest it gets is about **$1,240**, on Jan 2. |
-| `BelowKeep` (amber) | On Jan 2 you would be down to **$340**, less than the $500 you want to keep. |
-| `RunsOut` (red) | On Jan 2 your bills would come to **$300** more than you have. |
-| each of the three, then | That counts bills and income you entered, not everyday spending, which is about $1,150 a month. |
-| `NothingDue` / `NoAccount` | Add your bills and income to see how long your cash lasts. / Add a checking, savings or cash account to see how long your cash lasts. |
-| Purchase, no price | You can spend **$1,412** until Dec 31. You usually keep about $900 a month. |
-| `Fits`, now | Yes. You would still have **$812** to spend until Dec 31. |
-| `Fits`, later | Yes, at your usual pace. By March 2027 you would have about **$4,112** to spend. |
-| `Later` (amber) | Not by March 2027. You would be about **$1,888** short, and there by June 2027. |
-| `Never` (amber) | Not at your usual pace: you spend about **$150** more than comes in each month. |
-| `NoPace`, also of Year ahead | A whole month of records is needed to look ahead. That is on Feb 1. In Purchase: Until then, choose "Now". |
-| Year ahead, `Up` | At your usual pace your net worth would be about **$193,200** in December 2027, $10,800 more than today. |
-| `Down` / `BelowZero` (amber) | …, $6,000 less than today. / At your usual pace you would owe more than you own from **May 2027**. |
-| with an amount to try | Spending $200 less a month, your net worth would be about **$195,600** in December 2027, $2,400 more than at your usual pace. |
-| Retirement (`NoAccount`: the empty view), `Short` (amber) / `Lasts` | If you stop working in 2056, you would have about **$1,016,396** in today's money. At $60,000 a year that lasts about 26 years. / … lasts more than 40 years. |
-| `NoSpending` / `NoYear` | … in today's money. Add what you would spend each year to see how long it lasts. / You have **$200,000** saved for retirement. Say when you want to stop working to see what it becomes. |
-| any, when a rate is missing | That leaves out amounts in CHF, which have no exchange rate. |
+The first sentence is large and has one figure. The rest is text under it.
 
-Links under the answer: **How this is estimated** (`?open=basis`); with a missing rate **Add rate for CHF** (`/settings?view=currencies`); in Purchase, when it does not fit, **Save up for it** (`/goals?open=new&amount=6000`).
+| View, `State` | Large | Under it |
+|---|---|---|
+| Cash, `Lasts` | Your cash lasts the next 60 days, and never falls below about **$1,240**. | With your usual $1,150 a month, about $900 would be left on Feb 20. / … you would be about $300 short on Feb 20. Without a usual month: That counts bills and income you entered, not everyday spending. |
+| `BelowKeep` (amber) | You would be down to **$340** on Jan 2, less than you want to keep. | the same |
+| `RunsOut` (red) | You would be **$300** short on Jan 2. | the same |
+| any of the three, `Daily`, only when it is `Tight` or not `DailyFree` | | Besides what is due, you can spend about $149 a day until your next income, Jan 5. / Nothing extra is left to spend before your next income, Jan 5: $740 is for your goals. / Nothing extra is left to spend before your next income, Jan 5. |
+| `NothingDue`, `NoAccount` | the empty view | |
+| Purchase, no price | You can spend **$1,412** until Dec 31. | You usually keep about $900 a month, and about $400 of debt payments go out of that. The second half only with such payments. |
+| `Fits` | Yes. You would still have **$812** to spend until Dec 31. / Yes, at your usual pace. In March 2027 you would have about **$4,112** left to spend. | |
+| `Fits`, `Ahead.Touches` (amber) | Yes, but on Apr 3 you would be **$120** short for Car insurance. / … the money for Car repair would be **$120** short. / … you would have **$120** less than the amount you keep. / Yes, but it costs **$120** more than you have today. With `Already`: Yes, but on Apr 3 you are short for Rent already, and would then be **$120** short. | |
+| `Later`, `Never`, `NotNow` (amber) | Not now. You are **$1,888** short. | At your usual pace it fits in **June 2027**. / why it never does. With `Touches`, unless it is `Already` short without the purchase: If you buy it now, on Apr 3 the money for Car repair would be $400 short. |
+| `NoPace`, also of Year ahead | A whole month of records is needed to look ahead. You have one on Feb 1. | in Purchase: Until then, choose "Now". |
+| Year ahead, `Up`, `Down` | Your net worth would be about **$193,200** in December 2027. | That is $10,800 more than today, at your usual pace. |
+| with an amount to try | the same sentence with the new figure | That is $2,400 more than at your usual pace, by spending $200 less a month. |
+| `BelowZero` (amber) | At your usual pace you would owe more than you own from **May 2027**. | |
+| Retirement, `Short`, `Lasts` | Your savings would last about **26** years after you stop working in 2056. | You would have about $1,016,396 then, in today's money, and spend $60,000 a year. |
+| `NoSpending`, `NoYear` | If you stop working in 2056, you would have about **$1,016,396** in today's money. / You have **$200,000** saved for retirement. Say when you want to stop working to see what it becomes. | Say under More what you would spend each year to see how long it lasts. |
+| any, when a rate is missing | | That leaves out amounts in CHF, which have no exchange rate. |
 
-**Attention**, in Cash only: `RunsOut` and `BelowKeep` offer **See what is due** (`/recurring`). There is no advice on moving money: all cash accounts are in the figure already (#598). A single account that runs thin is shown by Bills.
+Links under the answer: **How this is estimated** (`?open=basis`); with a missing rate **Add rate for CHF** (`/settings?view=currencies`); in Purchase, when it does not fit, **Save up for it** (`/goals?open=new&amount=6000`); in Retirement, while nothing is added, **Add $6,200 a year, what you kept in the last 12 months**, which fills the field and saves nothing.
+
+In Cash also **See what is due** (`/recurring`) for `RunsOut` and `BelowKeep`, and **Change what you keep** or **Set an amount to keep** (`/recurring?open=keep`): the form is the one of Bills. There is no advice on moving money: all cash accounts are in the figure already (#598). A single account that runs thin is shown by Bills.
 
 ## 3. Wireframes
-360 px: Cash, Purchase, Retirement. The figures are examples.
+360 px: Cash, Purchase, Retirement. The figures are examples. **Changed since:** the picture of a view stands first, over the full width, with its message as the heading; the sum of Cash is a part of its own; the field of Year ahead stands in its picture; Purchase has a picture above its sum; Retirement asks only for the year at first, with the rest under "More", and its picture stands beside the fields as an empty frame until there is a year.
 
 ```
 ┌────────────────────────────────┐ ┌────────────────────────────────┐ ┌────────────────────────────────┐
@@ -93,34 +96,36 @@ From 56.25 rem, here the year ahead: the chart takes the full width, below it tw
 | Frame | `design.Page`, `ViewOnly`; `Main` "Add plan" with `MainWhen`: Year ahead, may edit | `CanEdit` | `?open=new` |
 | Views | `kit.Segmented` with `Wrap` in `Scope`, name "What to plan" | | `?view=`, replaces |
 | Answer, links, attention | `design.Opening` | `State` and the figures | section 2 |
-| Cash: chart | `widgets.Panel`, `kit.Segmented` 30, 60 (standard), 90 days; `design.Trend`: `Past` is today, `Expected` the days, `Floor` the amount to keep (asked for by Bills). Below it that amount with "Change", or "Set an amount to keep": the form is the one of Bills | `Cash.Days`, `Keep` | `?days=`, replaces; `/recurring?open=keep` |
-| Cash: what moves it | `widgets.Panel`, link "All bills" (`/recurring`); `design.Rows` `Plain`, `Signed`: the five largest, title → `/recurring?open=<id>`, `Detail` the day; an overdue one "Overdue since Dec 19" in red. Then `widgets.Descriptions` `Inline`: today, comes in, goes out, on Feb 20 (these add up), on your next payday, a day until then | `Cash.Largest`, `Start`, `In`, `Out`, `End`, `Payday`, `PerDay` | |
-| Purchase: fields | `design.Tryout` (section 9) without `Save`: `AmountInput` price; `ChoiceInput` when: "Now" and the next 24 months | `Purchase.Months` | `?amount=`, `?month=`, replaces |
-| Purchase: how it adds up | `widgets.Panel`, `widgets.Descriptions` `Inline`, in the order of the kernel | `Purchase.Lines` | |
-| Year: chart | `widgets.Panel`, `design.Trend` with `Past`, `Expected`, `Other`; below it the line in today's money, not at 0% | `Year.Past`, `Usual`, `Tried`, `Today` | |
-| Year: try | `design.Tryout` without `Save`: `AmountInput` "Spend less each month"; link "Save as a plan" | | `?amount=`; `?open=new&amount=200` |
-| Plans | `design.Rows`, title "Plans": name → `?open=<id>`, `Detail` "Until December 2029", `Reading` from `End`, `Short` or `RunsOut`; red only when the money runs out | `Year.Plans` | |
-| Plan drawer | `design.Record`. Answer (section 8, `plan.*`); `Trend`, with the usual pace as `Other` for a plan that changes the household; section "What happens" with `Rows` of its amounts; section "What this assumes". Actions "Edit", More: "Delete plan" | `Plan(id)` | `?edit=<id>`, `RemovePlan` |
-| Plan form | `design.Editor`: name; "Starts with" `PickInput`: What we have today, a cash account by name and balance, Another amount; that amount; first and last month as `DayInput`; "Each month" `ChoiceInput` Keep more, Spend more, with `AmountInput`; "Once" `design.EntriesInput` (section 9) with name, comes in or goes out, amount, day; `Fold` "Growth": yearly change of the monthly amount, yearly return, both `PercentInput` | `PlanForm(id)`, `Starts` | `AddPlan`, `EditPlan` |
-| Retirement: fields | `design.Tryout` with `Save`: `NumberInput` the year; two `AmountInput`; `Fold` "Growth and prices" with two `PercentInput`, the second with a help text that Year ahead uses it too | `Retirement.Saved` | `SetRetirement` |
-| Retirement: chart | `widgets.Panel`, `design.Trend`: `Past` is today, `Expected` every year until the money ends or 40 years of retirement have passed, in today's money | `Retirement.Years` | |
-| Retirement: what it takes | `widgets.Panel`, `widgets.Descriptions`: what you need to stop working and when you get there; simulated futures; savings in the money of 2056 and its three parts, which add up | `Needed`, `Futures`, `Then` | |
-| How this is estimated | `design.Drawer`, `design.Record`, one per view (`?open=basis`). Cash: what counts and what does not. Purchase, year: `Rows` of the months behind the pace with what was kept in each; goals. Retirement: growth, prices, that the yearly amount does not grow, the 4% rule and its source, how the futures were simulated | `Basis` | |
+| Cash: picture | `design.Showpiece` with `design.LinePicture`, a line of steps. `Start` is what there is now, `Line` the ends of the days, the first of them tonight. `Keep` shades what is below the amount to keep. `Mark` is the day of the answer: `Trouble`, or `Low` when the cash lasts. `Drops` are all payments, what is overdue today, and `Says` names what comes in. A day with one opens it in Bills. Above it 30, 60 (standard) and 90 days | `Cash.Start`, `Days`, `Keep`, `Trouble`, `Low`, `Moves` | `?days=`, replaces; `/recurring?view=calendar&day=` |
+| Cash: what moves it most | `widgets.Panel`, link "All bills" (`/recurring`); `design.Rows` `Plain`, `Signed`: the five largest, title → `/recurring?open=<id>`; an overdue one "Overdue since Dec 19" in red | `Cash.Largest` | |
+| Cash: how it adds up | `design.KeyFigure`, `Said`: in your accounts now (and what is left tonight), comes in, goes out, and what is left on the last day | `Start`, `Tonight`, `In`, `Out`, `End` | |
+| Purchase: fields | `design.Worksheet` without `Save`: `AmountInput` price; `ChoiceInput` when: "Now" and the next 24 months | `Purchase.Months` | `?amount=`, `?month=`, replaces |
+| Purchase: picture | `design.Showpiece` with `design.LinePicture`, for "Now" with a price: the cash of the next 60 days with the purchase, lighter without it, `Mark` on the lowest day with it. The note says that everyday spending does not count | `Purchase.Ahead` | |
+| Purchase: how it adds up | `design.KeyFigure`, `Said`, in the order of the kernel, without the subtotal | `Purchase.Lines` | |
+| Year: picture | `design.Showpiece` with `design.LinePicture`: `Line` is the past, `Expected` the year ahead or what is tried, then with the usual pace as `Other`. `Mark` is the end. The message is what a usual month keeps. Below it the end in today's money, not at 0% | `Year.Past`, `Usual`, `Tried`, `Pace`, `Real` | |
+| Year: try | in the picture, so that the line moves beside the field: `design.Worksheet` with `AmountInput` "Spend less each month"; link "Save as a plan" | | `?amount=`; `?open=new&amount=200` |
+| Plans | `design.Rows`, title "Plans": name → `?open=<id>`, "Until December 2029", `Reading` "$11,800 left" or, in red, "$25,100 short", and "Runs out in May 2027" | `Year.Plans` | |
+| Plan drawer | `design.Record`. Answer (`plan.*`); `Trend`, with the usual pace as `Other` for a plan that changes the household; section "What happens" with `Rows` of its amounts; section "What this assumes". Actions "Edit", More: "Delete plan" | `Plan(id)` | `?edit=<id>`, `RemovePlan` |
+| Plan form | `design.Editor`: name; "Starts with" `PickInput`: What we have today, a cash account by name and balance, Another amount; that amount; first and last month as `DayInput`; "Each month" `ChoiceInput` Keep more, Spend more, with `AmountInput`; "Once" `design.EntriesInput` with name, comes in or goes out, amount, day; `Fold` "Growth": yearly change of the monthly amount, yearly return, both `PercentInput` | `PlanForm(id)`, `Starts` | `AddPlan`, `EditPlan` |
+| Retirement: fields | `design.Worksheet` with `Save`: `NumberInput` the year; `FoldOpen` "More", closed at first, with two `AmountInput` and two `PercentInput`. The growth says that it is an assumption and no promise, the prices that Year ahead uses them too. An added amount of zero is an empty field | `Retirement.Saved` | `SetRetirement` |
+| Retirement: picture | `design.Showpiece` with `design.LinePicture`: every year until the money ends or 30 years of retirement have passed, in today's money. `Mark` is the end of work. The message says whether the savings become what it takes. `Other` is the same with 4% growth, and the note says what that comes to. `Empty` without a year | `Retirement.Years`, `WorkEnds`, `Needed`, `Reach`, `Lower` | |
+| Retirement: what it takes, and in the money of that year | two `design.KeyFigure`, `Said`: what you need, when you get there, simulated futures; the savings of now, what is added and the growth, which add up | `Needed`, `Futures`, `Then` | |
+| How this is estimated | `design.Drawer`, `design.Record`, one per view (`?open=basis`). Cash: what counts and what does not. Purchase, year: `Rows` of the months behind the pace with what was kept in each; goals; debt payments, which go out of the usual month in Purchase and change nothing in Year ahead. Retirement: growth, prices, that the yearly amount does not grow, the 4% rule and its source, how the futures were simulated | `Basis` | |
 
 ## 5. States
 - **Loading**: head and views at once; two lines for the answer, a block for the chart, five lines. While one types, the old result stays until the new one is there; it is worked out 300 ms after the last key and announced once.
 - **Empty**: Cash without items: the answer, and "Add a bill or income" (`/recurring?open=new`). Year without plans: "No plans yet. A plan shows where a change would take you." Retirement without an account: `widgets.EmptyState` "See if your savings last", "Add retirement account" → `/accounts?open=new`. Not one account: `EmptyState` for the whole page, "Add account".
 - **Failed**: `design.Load` for the open view only. **Refused**: at the field, in the kernel's words. **Partial**: the last sentence of the answer, never a figure that looks complete.
 - **View-only**: the line in the head; no "Add plan", "Change", "Save" or "Edit". Trying works.
-- **Conflict**: the forms keep what was typed, `design.Editor` offers "Use mine" and "Use theirs". `Tryout` does the same on "Save".
-- **Old plan without a first month**: attention in its drawer, "This plan does not say when it starts, so its end keeps moving." with "Set the first month". A plan that is gone: `design.Gone`.
+- **Conflict**: the forms keep what was typed, `design.Editor` offers "Use mine" and "Use theirs". `design.Worksheet` keeps them too.
+- **Old plan without a first month**: attention in its drawer, "This plan does not say when it starts, so its end keeps moving." with "Set the first month". A plan whose amounts cannot be worked with (`PlanUnknown`): the row says "Cannot be worked out", the drawer offers only its form. A plan that is gone: `design.Gone`.
 
 ## 6. What moved, merged or went away
 | Baseline | Now |
 |---|---|
 | Five tools under one another | Four views, one at a time |
 | Safe to spend as the main figure of the runway | The answer in Purchase without a price. Home has the same figure, from the same function |
-| A day until next income, balance on payday | Under "What moves it", until the real next income; left out without one |
+| A day until next income, balance on payday | `Cash.Daily` under the answer, until the real next income; it says so when a later day, the goals or nothing at all holds it back. Left out without an income |
 | "Warn me below", the reserve of a purchase, and the "minimum to keep" of Bills | **Merged** into one amount to keep, set on Bills |
 | "Move $300 from Savings", link to Transactions | **Dropped**: it could not help (#598). "See what is due" |
 | Net worth in 12 months, average, today's money, trim | "Year ahead"; the average is in "How this is estimated" |
@@ -137,64 +142,9 @@ From 56.25 rem, here the year ahead: the chart takes the full width, below it tw
 `n` adds a plan in Year ahead. Focus stays in the field while results change; a drawer starts at its title, a form at its first field, and both return to what opened them. The chart reads its points with the arrow keys and has "Show data".
 
 ## 8. Copy
-Keys start with `web.planning.`; plural forms are written one / other. Months are `design.Month`, days `design.Day`.
+All of it is in `internal/webui/pages/planning/copy.go`, with keys that start with `web.planning.`. Problems of the commands are worded in `internal/i18n/en_planningkernel.go`. Months are `design.Month`, days `design.Day`.
 
-| About | Key and text |
-|---|---|
-| page | `title` Planning<br>`views` What to plan<br>`view.cash` Cash<br>`view.purchase` Purchase<br>`view.year` Year ahead<br>`view.retirement` Retirement<br>`basis` How this is estimated<br>`empty.title` Try a decision before you make it<br>`empty.text` Add an account, and CashFlux shows how long your cash lasts and what a change would do.<br>`empty.add` Add account<br>`partial` That leaves out amounts in {currencies}, which have no exchange rate.<br>`rate` Add rate for {currencies} |
-| cash, answer | `cash.lasts` Your cash lasts until {day}. The lowest it gets is about {amount}, on {low}.<br>`cash.keep` On {day} you would be down to {amount}, less than the {keep} you want to keep.<br>`cash.out` On {day} your bills would come to {amount} more than you have.<br>`cash.everyday` That counts bills and income you entered, not everyday spending, which is about {amount} a month.<br>`cash.everydayUnknown` That counts bills and income you entered, not everyday spending.<br>`cash.nothing` Add your bills and income to see how long your cash lasts.<br>`cash.noAccount` Add a checking, savings or cash account to see how long your cash lasts.<br>`cash.add` Add a bill or income<br>`cash.due` See what is due |
-| cash, evidence | `cash.chart` Cash, estimated<br>`cash.range` How far ahead<br>`cash.days` {count} day / {count} days<br>`cash.floor` Amount to keep<br>`cash.kept` Keep at least {amount}<br>`cash.change` Change<br>`cash.set` Set an amount to keep<br>`cash.moves` What moves it<br>`cash.bills` All bills<br>`cash.overdue` Overdue since {day}<br>`cash.today` Today<br>`cash.in` Comes in<br>`cash.outgo` Goes out<br>`cash.end` On {day}<br>`cash.payday` On your next payday, {day}<br>`cash.perDay` A day until then, about |
-| purchase | `buy.none` You can spend {amount} until {day}. You usually keep about {kept} a month.<br>`buy.noneNew` You can spend {amount} until {day}.<br>`buy.noneLeft` You have nothing left to spend until {day}.<br>`buy.now` Yes. You would still have {amount} to spend until {day}.<br>`buy.fits` Yes, at your usual pace. By {month} you would have about {amount} to spend.<br>`buy.later` Not by {month}. You would be about {amount} short, and there by {then}.<br>`buy.laterNow` Not now. You are {amount} short, and at your usual pace there by {then}.<br>`buy.never` Not at your usual pace: you spend about {amount} more than comes in each month.<br>`buy.neverEven` Not at your usual pace: about as much goes out as comes in each month.<br>`noPace` A whole month of records is needed to look ahead. That is on {day}.<br>`noPace.now` A whole month of records is needed to look ahead. That is on {day}. Until then, choose "Now".<br>`buy.fields` What would you buy?<br>`buy.price` Price<br>`buy.when` When<br>`buy.whenNow` Now<br>`buy.goal` Save up for it<br>`sum` How it adds up<br>`sum.free` To spend now<br>`sum.usual` {count} usual month / {count} usual months<br>`sum.goals` Set aside for goals until then<br>`sum.keep` Amount you keep<br>`sum.have` In {month}<br>`sum.price` Price<br>`sum.left` Left<br>`sum.missing` Missing |
-| year | `year.up` At your usual pace your net worth would be about {amount} in {month}, {change} more than today.<br>`year.down` At your usual pace your net worth would be about {amount} in {month}, {change} less than today.<br>`year.same` At your usual pace your net worth would stay at about {amount}.<br>`year.below` At your usual pace you would owe more than you own from {month}.<br>`year.tried` Spending {less} less a month, your net worth would be about {amount} in {month}, {change} more than at your usual pace.<br>`year.chart` Net worth, estimated for a year<br>`year.usual` Usual pace<br>`year.changed` With the change<br>`year.real` In today's money that is about {amount}, with prices rising {percent} a year.<br>`try` Try something<br>`year.less` Spend less each month<br>`year.save` Save as a plan |
-| plans | `plans` Plans<br>`plans.none` No plans yet. A plan shows where a change would take you.<br>`plan.until` Until {month}<br>`plan.end` {amount} in {month}<br>`plan.short` {amount} short in {month}<br>`plan.out` Runs out in {month}<br>`plan.answer` You would have about {amount} in {month}.<br>`plan.answerOut` The money would run out in {month}, and be {amount} short in {end}.<br>`plan.household` Your net worth would be about {amount} in {month}, {change} more than at your usual pace.<br>`plan.householdLess` Your net worth would be about {amount} in {month}, {change} less than at your usual pace.<br>`plan.happens` What happens<br>`plan.start` Starts with, in {month}<br>`plan.monthly` Each month<br>`plan.assumes` What this assumes<br>`plan.growth` The monthly amount changes by {percent} once a year.<br>`plan.return` The money earns {percent} a year while there is some.<br>`plan.undated` This plan does not say when it starts, so its end keeps moving.<br>`plan.date` Set the first month<br>`plan.edit` Edit<br>`plan.delete` Delete plan<br>`plan.deleted` Plan deleted |
-| plan form | `form.add` Add plan, for the main button, title and "Save"<br>`form.added` Plan added<br>`form.edit` Edit plan<br>`form.save` Save changes<br>`form.saved` Changes saved<br>`form.name` Name<br>`form.starts` Starts with<br>`form.household` What we have today<br>`form.account` {account}, {amount}<br>`form.other` Another amount<br>`form.amount` Amount<br>`form.from` First month<br>`form.to` Last month<br>`form.monthly` Each month<br>`form.more` Keep more<br>`form.less` Spend more<br>`form.by` By how much<br>`form.once` Once<br>`form.once.add` Add an amount<br>`form.once.name` What for<br>`form.once.in` Comes in<br>`form.once.out` Goes out<br>`form.once.day` When<br>`form.growth` Growth<br>`form.change` The monthly amount changes each year by<br>`form.return` The money earns each year |
-| retirement | `old` If you stop working in {year}, you would have about {amount} in today's money.<br>`old.short` At {spending} a year that lasts about {count} year. / At {spending} a year that lasts about {count} years.<br>`old.lasts` At {spending} a year that lasts more than {count} years.<br>`old.noSpending` Add what you would spend each year to see how long it lasts.<br>`old.noYear` You have {amount} saved for retirement. Say when you want to stop working to see what it becomes.<br>`old.empty` See if your savings last<br>`old.emptyText` Add the account you save for retirement in. CashFlux estimates what it becomes and how long it lasts.<br>`old.add` Add retirement account<br>`old.year` Stop working in<br>`old.added` Added each year<br>`old.spent` Spent each year after that, in today's money<br>`old.rates` Growth and prices<br>`old.return` Savings grow each year by<br>`old.inflation` Prices rise each year by<br>`old.inflationHelp` Year ahead uses this too.<br>`old.save` Save<br>`old.saved` Retirement plan saved<br>`old.back` Back to saved<br>`old.chart` Savings in today's money, estimated<br>`takes` What it takes<br>`takes.need` You need, in today's money<br>`takes.there` You get there in<br>`takes.never` Not with these amounts<br>`takes.already` You are there<br>`takes.futures` Lasts {years} years in<br>`takes.futuresOf` {count} of 100 simulated futures<br>`takes.then` In the money of {year}<br>`takes.have` You have now<br>`takes.add` You add<br>`takes.growth` Growth |
-| how this is estimated | `basis.cash` It starts with the cash and savings you have today. Every bill and income you entered counts on its day, and what is overdue counts today. Everyday spending does not.<br>`basis.pace` Your usual month is the last whole month. / Your usual month is the average of the last {count} whole months.<br>`basis.months` Kept in each month<br>`basis.breakEven` You usually have {amount} coming in a month. Nothing is left when you spend that much.<br>`basis.goals` Your goals ask for {amount} a month, which is part of what you keep.<br>`basis.flat` It assumes that every month stays like that and that prices and investments do not move.<br>`basis.return` Savings grow by {percent} a year and prices by {inflation}. Real years go up and down.<br>`basis.added` What you add stays the same each year. What you spend rises with prices.<br>`basis.need` What you need is a year's spending divided by 4%. That is a rule of thumb from studies of past US markets, not a promise.<br>`basis.futures` The futures are {count} simulations in which each year's growth is drawn at random around {percent}. Real markets have more extreme years. |
+## 9. The kernel and other pages
+`internal/kernel/planning/api.go` is the contract. The parts of section 9 of the first design are in it: one forecast of cash, one usual month, one amount to keep and one amount free to spend for every page, a first month for plans, and the proofs of the sums.
 
-## 9. Missing
-**`internal/kernel/planning`** has nothing yet. Every method takes a `context.Context` first and returns an `error` too; commands return a `kernel.Receipt`.
-
-```go
-Cash(days int) Cash; Purchase(try PurchaseTry) Purchase // days: 30, 60 or 90
-Year(less *money.Money) Year; Retirement(try *Assumptions) Retirement // less spent each month; nil: nothing to try, and the saved assumptions
-Plan(id string) Plan; PlanForm(id string) PlanForm // "" gives an empty form with Starts
-AddPlan(PlanDraft); EditPlan(PlanForm); RemovePlan(id string); SetRetirement(Assumptions) // inflation goes to the household's one setting
-type DayAmount struct { Day time.Time; Amount money.Money }; type Move struct { ItemID, Name string; Day time.Time; Amount money.Money; Overdue bool }
-type Cash struct { State CashState; CanEdit bool; To time.Time // Lasts, BelowKeep, RunsOut, NothingDue, NoAccount
-	Start, In, Out kernel.Total; End money.Money // Start + In - Out = End
-	Days []DayAmount; Low, Trouble DayAmount // Trouble: first day in that state, with what is missing (RunsOut) or left (BelowKeep)
-	Largest []Move; Payday *DayAmount; PerDay, Keep, Everyday *money.Money; Missing []string } // until the next real income; PerDay is after the bills until then and Keep
-type PurchaseTry struct { Price *money.Money; Month time.Time }; type Line struct { Kind LineKind; Count int; Amount money.Money } // zero Month: now
-type Purchase struct { State PurchaseState; Until time.Time; Free, Left, Short money.Money // NoPrice, Fits, Later, Never, NoPace
-	By, Ready time.Time; Months []time.Time; Lines []Line; Basis Basis } // By: first month it fits; Ready: when there is a whole month
-type Basis struct { Kept, Income money.Money; Months []DayAmount; Goals *money.Money; Missing []string } // at most three whole months
-type Year struct { State YearState; CanEdit bool; End DayAmount; Change money.Money; BelowFrom, Ready time.Time // Up, Down, Same, BelowZero, NoPace
-	Tried *Tried; Past, Usual []DayAmount; Today *money.Money; Inflation int; Plans []PlanRow; Basis Basis } // percentages in hundredths
-type Tried struct { Less, End, More money.Money; Days []DayAmount }; type PlanRow struct { ID, Name string; End DayAmount; Short *money.Money; RunsOut time.Time }
-type Plan struct { PlanRow; Household, Undated, CanEdit bool; Difference money.Money; Start DayAmount; Days, Usual []DayAmount; Monthly money.Money; Moves []Move; Growth, Return int; Missing []string }
-type PlanDraft struct { ID, Name, StartsWith string; Amount *money.Money; From, To time.Time // StartsWith: Household, Own or an account id
-	Monthly *money.Money; Once []Once; Growth, Return *int } // Monthly and Once are signed
-type Once struct { ID, Name string; Amount *money.Money; Day time.Time }; type Start struct { AccountID, Name string; Balance money.Money }
-type PlanForm struct { PlanDraft; Stamp kernel.Stamp; Starts []Start }; type Assumptions struct { Stamp kernel.Stamp; Year *int; Added, Spent *money.Money; Return, Inflation *int } // 0 is not nil
-type Retirement struct { State RetirementState; CanEdit bool; Now kernel.Total; Saved Assumptions // NoAccount, NoYear, NoSpending, Short, Lasts
-	End money.Money; LastsYears int; Years []DayAmount // today's money
-	Needed *money.Money; NeededIn int; Futures *int; Then *Then } // Futures of 100. Then{Total, Now, Added, Growth money.Money}: the parts add up to Total
-```
-- **One forecast of cash** in a pure package for Home (`Tiles.Forecast`), Bills (`Page.Forecast`) and `Cash`. There are three today, with different accounts and bills. It counts what is entered for a later day (#578).
-- **One usual month** for Home, Net worth and this page: at most three whole months, `cashflow.Typical` with income as well; Money health reads what a month costs from it. A first month that began in the middle is not whole. **One amount free to spend** (#537) for `Free` and Home. `Purchase` takes off what goals ask for in the months until then.
-- **One amount to keep** in place of `runwayBufferMinor`, `affordReserveMinor` and `bills.Plan.MinKeepMinor`: start with the largest that is set and feed `runway_buffer` from it. The form and `SetKeep` are those of Bills. For the coordinator to decide, because it changes when Bills warns.
-- `domain.Plan` needs a first day, and whether it starts from the household. Existing plans have neither: they are `Undated` and start from their own amount.
-- Lean: `Start + In - Out = End`; `Lines` and `Then` add up; a larger price never fits earlier; a plan ends with its start and everything that moved.
-
-**Shared parts**, for the coordinator, with `TrendOpts.Floor` that Bills asks for:
-```go
-// Tryout is a form on the page itself. draft is the last one without errors, 300 ms after typing stops. With Save it offers
-// "Save" and "Back to saved" while the two differ. Debt, Loans and Goals try amounts too.
-type TryoutOpts[T any] struct { Title kit.Text; Saved rx.Getter[T]; Fields func(*validate.TypedForm[T]) []widgets.FormField[T]
-	Link *widgets.Action; CanSave rx.Getter[bool]; Save func(context.Context, T) (kernel.Receipt, error); SaveLabel, Done kit.Text }
-func Tryout[T any](ctx context.Context, o TryoutOpts[T]) (node h.Node, draft rx.Getter[T])
-// EntriesInput is a list of small records inside a form, with widgets.Repeater. A split transaction has the same.
-func EntriesInput[T, E any](model *validate.TypedForm[T], field widgets.Field, get func(T) []E, set func(*T, []E), one func() E, fields func(*validate.TypedForm[E]) []widgets.FormField[E]) widgets.FormField[T]
-```
-
-**Other pages**: Bills reads `?open=new` and `?open=<item id>`; Goals reads `?open=new&amount=`; Home's "Cash ahead" keeps its link, because Cash is the standard view. **Widgets, Werks**: nothing filed. `charts.RangeBand`, named in #347, has no data yet: the simulation returns only how often the money lasts.
+**Other pages**: Bills reads `?open=new`, `?open=keep`, `?open=<item id>` and `?view=calendar&day=`; Goals reads `?open=new&amount=`; Home's "Cash ahead" keeps its link, because Cash is the standard view. The likely range around the line, named in #347 and in the design language, has no data yet (#693). Until then the page shows no range and hints at none.
