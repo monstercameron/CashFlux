@@ -291,6 +291,10 @@ func sourceProblems(f source) []string {
 			if name == "panic" {
 				problems = append(problems, f.at(n.Pos())+": return an error instead of panicking")
 			}
+		case *ast.ValueSpec:
+			if area := areaOf(f.path); area != "" {
+				problems = append(problems, codeProblems(f, area, n)...)
+			}
 		case *ast.Ident:
 			if kernelFile && (n.Name == "float64" || n.Name == "float32") && !marked(n.Pos()) {
 				problems = append(problems, fmt.Sprintf("%s: %s: amounts are integers and rates are money.Rate; for a figure that is not money, end the line with %q and why", f.at(n.Pos()), n.Name, exactMarker))
@@ -300,6 +304,35 @@ func sourceProblems(f source) []string {
 	})
 	return problems
 }
+
+// codeProblems checks that the constants Problem… and Notice… of an area are copy keys of that area,
+// such as "budgets.problem.name", so that a page can translate whatever it is told.
+func codeProblems(f source, area string, spec *ast.ValueSpec) []string {
+	var problems []string
+	for i, name := range spec.Names {
+		kind := ""
+		for _, prefix := range []string{"Problem", "Notice"} {
+			if strings.HasPrefix(name.Name, prefix) {
+				kind = strings.ToLower(prefix)
+			}
+		}
+		if kind == "" || i >= len(spec.Values) {
+			continue
+		}
+		literal, ok := spec.Values[i].(*ast.BasicLit)
+		if !ok || literal.Kind != token.STRING {
+			continue
+		}
+		code, err := strconv.Unquote(literal.Value)
+		if word, found := strings.CutPrefix(code, area+"."+kind+"."); err != nil || !found || !codeWord.MatchString(word) {
+			problems = append(problems, fmt.Sprintf("%s: %s is %s: write \"%s.%s.<word>\"", f.at(name.Pos()), name.Name, literal.Value, area, kind))
+		}
+	}
+	return problems
+}
+
+// codeWord is the last part of a code, written like a Go name.
+var codeWord = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*$`)
 
 func callName(call *ast.CallExpr) string {
 	switch fn := call.Fun.(type) {
