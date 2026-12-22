@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package documents_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/documents"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// household has a checking account in which one payment was typed in by hand.
+func household(t *testing.T) *webuitest.App {
+	t.Helper()
+	app := webuitest.New(t)
+	f := app.Fixture
+	f.Clock.Set(time.Date(2026, 7, 10, 10, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		Currency: "USD", OpeningBalance: money.New(1000_00, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "typed", AccountID: "checking", Date: time.Date(2026, 7, 3, 0, 0, 0, 0, time.UTC), Payee: "Blue Bottle", Desc: "Blue Bottle",
+		Amount: money.New(-5_50, "USD"), Source: domain.TxnSourceManual,
+	})
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD"})
+	return app
+}
+
+const bankFile = "Date,Description,Amount\n2026-07-03,SQ *BLUE BOTTLE 123,-5.50\n2026-07-04,Corner Market,-42.10\n2026-07-05,City Power,-84.18\n"
+
+func booked(t *testing.T, f *webuitest.App) int {
+	t.Helper()
+	return len(kerneltest.All(t, f.Fixture, kernel.Transactions))
+}
+
+func TestAFileIsReadAnsweredAddedAndTakenBackInTheBooks(t *testing.T) {
+	f := household(t)
+	s := f.Open(t, "/documents", "/documents?open=new&account=checking", page.Page(documents.New(f.Kernel)), page.Copy)
+	s.Fill("Lines from your bank, a receipt or an order", bankFile)
+	s.Press("button", "Read this text")
+	shows(s, "What becomes of the 3 lines in the file", "1 line needs an answer.")
+	if got := booked(t, f); got != 1 {
+		t.Fatalf("reading alone left %d transactions, not 1", got)
+	}
+	s.Press("button", "Next question")
+	shows(s, "Is it the same payment?")
+	s.Press("button", "Same payment")
+	hides(s, "1 line needs an answer.")
+	s.Press("button", "Add 2 transactions")
+	shows(s, "2 transactions added")
+	if got := booked(t, f); got != 3 {
+		t.Fatalf("%d transactions after adding, not 3", got)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the books as they were", func() bool { return booked(t, f) == 1 })
+	shows(s, "Undone", "Add 2 transactions")
+}
+
+func TestTheSameFileIsNotAddedTwice(t *testing.T) {
+	f := household(t)
+	area := documents.New(f.Kernel)
+	file := documents.File{Name: "July.csv", Data: []byte(bankFile), AccountID: "checking"}
+	if _, err := area.Read(t.Context(), "first", file); err != nil {
+		t.Fatal(err)
+	}
+	read, err := area.Review(t.Context(), "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range read.Lines.Need {
+		if _, err := area.Decide(t.Context(), "first", documents.Decision{Kind: documents.Same}, line.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if read, err = area.Review(t.Context(), "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := area.Add(t.Context(), "first", read.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	s := f.Open(t, "/documents", "/documents?open=new&account=checking", page.Page(area), page.Copy)
+	s.Fill("Lines from your bank, a receipt or an order", bankFile)
+	s.Press("button", "Read this text")
+	shows(s, "This file was imported today")
+	if got := booked(t, f); got != 3 {
+		t.Errorf("%d transactions, not 3", got)
+	}
+}

@@ -12,7 +12,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/device"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -24,11 +26,13 @@ import (
 // accepted are the kinds of file the picker offers. The kernel says what it can read.
 const accepted = ".csv,.txt,.ofx,.qfx,.xlsx,.pdf,image/*"
 
-// adding is the drawer that takes files.
+// adding takes files, in the drawer or in the field on the page.
 type adding struct {
 	*list
-	// ctx lasts as long as the drawer.
-	ctx     context.Context
+	// ctx lasts as long as the drawer or the field.
+	ctx context.Context
+	// onPage: it is the field on the page, so that Back returns to the list.
+	onPage  bool
 	page    documents.Page
 	account *rx.Signal[string]
 	keep    *rx.Signal[bool]
@@ -60,30 +64,69 @@ func (l *list) adding(ctx context.Context, fileID string) h.Node {
 			{ID: "account", Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
 		}})
 	}
-	a := &adding{
-		list: l, ctx: ctx, page: page, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""), reading: rx.New(""), busy: rx.New(false),
-		wrong: rx.NewEqual([]string(nil), nil),
-	}
+	a := l.newAdding(ctx, page)
 	if fileID != "" {
 		rx.After(ctx, 0, func() { a.read([]chosen{{id: kernel.NewID(), fileID: fileID}}) })
 	}
 	return stack(ctx, "", a.message, a.where, a.drop, a.photo, a.paste, help)
 }
 
+func (l *list) newAdding(ctx context.Context, page documents.Page) *adding {
+	return &adding{
+		list: l, ctx: ctx, page: page, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""), reading: rx.New(""), busy: rx.New(false),
+		wrong: rx.NewEqual([]string(nil), nil),
+	}
+}
+
+// field takes files on the page itself, where there is room to drop one. The file says which account
+// it is for, or that becomes a question.
+func (l *list) field(ctx context.Context) h.Node {
+	phone := observers.MatchMedia(ctx, ds.BelowMD)
+	return h.If(func(t *rx.Track) bool {
+		page, ok := l.data.Get(t)
+		return ok && !phone(t) && page.CanEdit && len(page.Accounts) > 0
+	}, func(ctx context.Context) h.Node {
+		a := l.newAdding(ctx, l.data.Peek())
+		a.onPage = true
+		a.account.Set("")
+		return stack(ctx, widgets.GapSM, a.message, func(ctx context.Context) h.Node { return a.target(ctx, "drop-here") })
+	})
+}
+
+// step changes the address: from the page as a step for Back, from the drawer in its place.
+func (a *adding) step(words ...string) {
+	if a.onPage {
+		a.open(words...)
+		return
+	}
+	a.replace(words...)
+}
+
 // message says what is being read and what could not be. What a person chose stays either way.
 func (a *adding) message(context.Context) h.Node {
 	return h.Fragment(
 		h.If(a.busy.Get, func(ctx context.Context) h.Node {
-			return widgets.Alert(ctx, widgets.AlertOpts{Live: true, Text: kit.Fn(func(t *rx.Track) string {
+			return design.Notice(ctx, widgets.AlertOpts{Live: true, Text: kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.documents.reading", i18n.Str("file", fileName(ctx, a.reading.Get(t))))
 			})})
 		}),
-		h.If(func(t *rx.Track) bool { return !a.busy.Get(t) && len(a.wrong.Get(t)) > 0 }, func(ctx context.Context) h.Node {
-			return widgets.Alert(ctx, widgets.AlertOpts{
-				Common: kit.Common{ID: "wrong"}, Tone: widgets.ToneDanger, Live: true,
-				Text:    kit.Fn(func(t *rx.Track) string { return strings.Join(a.wrong.Get(t), " ") }),
-				Actions: []widgets.Action{{ID: "again", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: func() { a.read(a.again) }}},
-			})
+		h.Key(func(t *rx.Track) string {
+			switch {
+			case a.busy.Get(t) || len(a.wrong.Get(t)) == 0:
+				return ""
+			case len(a.again) == 0:
+				return "refused"
+			}
+			return "failed"
+		}, func(ctx context.Context, state string) h.Node {
+			if state == "" {
+				return h.Fragment()
+			}
+			o := widgets.AlertOpts{Common: kit.Common{ID: "wrong"}, Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(func(t *rx.Track) string { return strings.Join(a.wrong.Get(t), " ") })}
+			if state == "failed" {
+				o.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: func() { a.read(a.again) }}}
+			}
+			return design.Notice(ctx, o)
 		}),
 	)
 }
@@ -99,12 +142,14 @@ func (a *adding) where(ctx context.Context) h.Node {
 func (a *adding) drop(ctx context.Context) h.Node {
 	return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node {
 		return kit.Switch(ctx, kit.SwitchOpts{Common: kit.Common{ID: "keep", Disabled: a.busy.Get}, Label: kit.Msg("web.documents.keep"), On: a.keep})
-	}, func(ctx context.Context) h.Node {
-		return widgets.FileDrop(ctx, widgets.FileDropOpts{
-			Common: kit.Common{ID: "drop", Disabled: a.busy.Get}, Title: kit.Msg("web.documents.drop"), Prompt: kit.Msg("web.documents.drop.kinds"), Accept: accepted, Compact: true,
-			Multiple: true, MaxFiles: a.page.Limits.Files, MaxFileBytes: a.page.Limits.Bytes,
-			OnFiles: func(files []device.File) { a.take(files) }, OnReject: func(refused []kit.FileRejection) { a.refused(ctx, refused) },
-		})
+	}, func(ctx context.Context) h.Node { return a.target(ctx, "drop") })
+}
+
+func (a *adding) target(ctx context.Context, id string) h.Node {
+	return widgets.FileDrop(ctx, widgets.FileDropOpts{
+		Common: kit.Common{ID: id, Disabled: a.busy.Get}, Title: kit.Msg("web.documents.drop"), Prompt: kit.Msg("web.documents.drop.kinds"), Accept: accepted, Compact: true,
+		Multiple: true, MaxFiles: a.page.Limits.Files, MaxFileBytes: a.page.Limits.Bytes,
+		OnFiles: func(files []device.File) { a.take(files) }, OnReject: func(refused []kit.FileRejection) { a.refused(ctx, refused) },
 	})
 }
 
@@ -215,11 +260,13 @@ func (a *adding) lead(ctx context.Context, outcome documents.Outcome, files int)
 	}
 	switch {
 	case files > 1:
-		a.close()
+		if !a.onPage {
+			a.close()
+		}
 	case outcome.NeedsService:
-		a.replace(design.OpenKey, "", fileKey, "", accountKey, "", paymentKey, "", sendKey, outcome.ImportID)
+		a.step(design.OpenKey, "", fileKey, "", accountKey, "", paymentKey, "", sendKey, outcome.ImportID)
 	case outcome.Finished:
-		a.replace(fileKey, "", accountKey, "", paymentKey, "", design.OpenKey, outcome.ImportID)
+		a.step(fileKey, "", accountKey, "", paymentKey, "", design.OpenKey, outcome.ImportID)
 	default:
 		a.goTo(reviewKey, outcome.ImportID)
 	}

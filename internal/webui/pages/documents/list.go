@@ -45,6 +45,7 @@ func (l *list) draw(ctx context.Context) h.Node {
 	l.ctx = ctx
 	l.data = design.ReadBy(ctx, l.view, l.area.Page)
 	l.refresh = l.data.Reload
+	rx.WatchSync(ctx, l.toReview)
 	add := widgets.Action{ID: "add", Label: kit.Msg("web.documents.new"), OnClick: func() { l.open(design.OpenKey, design.OpenNew) }}
 	canAdd := design.Field(l.data, func(page documents.Page) bool { return page.CanEdit && page.Answer.Case != documents.Empty })
 	return h.Fragment(
@@ -64,10 +65,12 @@ func (l *list) draw(ctx context.Context) h.Node {
 			ViewOnly: func(t *rx.Track) bool { page, ok := l.data.Get(t); return ok && !page.CanEdit },
 			Opening:  func(t *rx.Track) *design.Opening { page, _ := l.data.Get(t); return l.opening(ctx, page) },
 			Body: func(ctx context.Context) h.Node {
-				return design.Load(ctx, design.LoadOpts[documents.Page]{
-					Data: l.data, Lines: 8, View: l.evidence,
-					Empty:     func(page documents.Page) bool { return page.Answer.Case == documents.Empty },
-					EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.documents.empty.title"), Text: kit.Msg("web.documents.empty.text"), HeadingLevel: 2, Actions: l.first(add)},
+				return stack(ctx, "", l.field, func(ctx context.Context) h.Node {
+					return design.Load(ctx, design.LoadOpts[documents.Page]{
+						Data: l.data, Lines: 8, View: l.evidence,
+						Empty:     func(page documents.Page) bool { return page.Answer.Case == documents.Empty },
+						EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.documents.empty.title"), Text: kit.Msg("web.documents.empty.text"), HeadingLevel: 2, Actions: l.first(add)},
+					})
 				})
 			},
 		}),
@@ -79,6 +82,22 @@ func (l *list) draw(ctx context.Context) h.Node {
 func (l *list) first(add widgets.Action) []widgets.Action {
 	add.Disabled = func(t *rx.Track) bool { page, ok := l.data.Get(t); return ok && !page.CanEdit }
 	return []widgets.Action{add}
+}
+
+// toReview leads on from the address of a finished import that is not finished, such as after Undo.
+func (l *list) toReview(t *rx.Track) {
+	page, _ := l.data.Get(t)
+	id := l.rc.Query(t, design.OpenKey)
+	for _, row := range page.Open {
+		if row.ID != id {
+			continue
+		}
+		word := reviewKey
+		if row.Unread {
+			word = sendKey
+		}
+		rx.After(l.ctx, 0, func() { l.replace(design.OpenKey, "", word, id) })
+	}
 }
 
 func (l *list) evidence(ctx context.Context, page rx.Getter[documents.Page]) h.Node {
@@ -134,7 +153,7 @@ func (l *list) groups(ctx context.Context, page documents.Page) []design.Group {
 
 func (l *list) openRow(ctx context.Context, page documents.Page, row documents.Row) design.Row {
 	href := "?" + reviewKey + "=" + url.QueryEscape(row.ID)
-	out := design.Row{ID: row.ID, Title: fileName(ctx, row.File), Href: href, Facts: plainFacts(row.Account)}
+	out := design.Row{ID: row.ID, Title: fileName(ctx, row.File), Href: href, Facts: plainFacts(kindName(ctx, row.Kind), row.Account)}
 	switch {
 	case row.Unread:
 		out.Href = "?" + sendKey + "=" + url.QueryEscape(row.ID)
@@ -162,7 +181,8 @@ func (l *list) doneRow(ctx context.Context, page documents.Page, row documents.R
 		return i18n.Plural(ctx, "web.documents.fact."+key, float64(count), i18n.Int("count", count))
 	}
 	out := design.Row{ID: row.ID, Title: fileName(ctx, row.File), Href: "?" + design.OpenKey + "=" + url.QueryEscape(row.ID)}
-	out.Facts = plainFacts(row.Account, days(ctx, row, page), counted("added", row.Counts.New), counted("here", row.Counts.Here), counted("left", row.Counts.Left))
+	out.Facts = plainFacts(kindName(ctx, row.Kind), row.Account, days(ctx, row, page), counted("added", row.Counts.New), counted("here", row.Counts.Here), counted("left", row.Counts.Left),
+		i18n.T(ctx, "web.documents.fact.at", i18n.Str("day", design.Day(ctx, row.At, page.Today))))
 	if row.Off != nil {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.off", i18n.Str("amount", design.AmountText(row.Off.Abs()))), Tone: design.Watch})
 	}
@@ -178,6 +198,14 @@ func (l *list) doneRow(ctx context.Context, page documents.Page, row documents.R
 		out.Menu = append(out.Menu, widgets.MenuEntry{ID: "takeBack", Label: kit.Msg("web.documents.do.takeBack"), Tone: widgets.ToneDanger, OnSelect: func() { l.takeBack(ctx, row.ID, documents.ChangedAsk) }})
 	}
 	return out
+}
+
+// kindName says what a file is, so that a receipt is not taken for a statement.
+func kindName(ctx context.Context, kind documents.Kind) string {
+	if kind == "" {
+		return ""
+	}
+	return i18n.T(ctx, "web.documents.kind."+string(kind))
 }
 
 func transactionsOf(importID string) string {

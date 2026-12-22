@@ -28,7 +28,7 @@ func number(n int) string { return strconv.Itoa(n) }
 // need lists the lines with a question.
 func (r *review) need(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(r.now(t).Lines.Need) > 0 }, func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.lines.need"), Groups: func(t *rx.Track) []design.Group {
+		return h.Div(h.Ref(r.places["need"]), design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.lines.need"), Groups: func(t *rx.Track) []design.Group {
 			now := r.now(t)
 			group := r.group(ctx, now, "need", now.Lines.Need, r.shown.Get(t))
 			if len(now.SameIDs) > 1 && now.CanEdit {
@@ -37,7 +37,7 @@ func (r *review) need(context.Context) h.Node {
 				}}
 			}
 			return []design.Group{group}
-		}})
+		}}))
 	})
 }
 
@@ -49,7 +49,7 @@ func (r *review) fresh(context.Context) h.Node {
 			return []design.Group{r.group(ctx, now, "new", now.Lines.New, r.shown.Get(t))}
 		}}
 		if now := r.now(rx.Untracked()); !now.CanEdit || now.Kind != documents.Statement {
-			return design.Rows(ctx, o)
+			return h.Div(h.Ref(r.places["new"]), design.Rows(ctx, o))
 		}
 		o.Selection = design.NewSelection(ctx, func(t *rx.Track) []string {
 			lines := r.now(t).Lines.New
@@ -59,11 +59,11 @@ func (r *review) fresh(context.Context) h.Node {
 			}
 			return ids
 		})
-		return stack(ctx, widgets.GapSM,
+		return h.Div(h.Ref(r.places["new"]), stack(ctx, widgets.GapSM,
 			o.Selection.Button,
 			func(ctx context.Context) h.Node { return design.Rows(ctx, o) },
 			func(ctx context.Context) h.Node { return design.SelectionBar(ctx, o.Selection, r.bulk(ctx)) },
-		)
+		))
 	})
 }
 
@@ -95,7 +95,7 @@ func (r *review) bulk(ctx context.Context) []design.BulkAction {
 // rest lists what was there already and what was left out, folded until somebody wants to see it.
 func (r *review) rest(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { lines := r.now(t).Lines; return len(lines.Here)+len(lines.Left) > 0 }, func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{
+		return h.Div(h.Ref(r.places["rest"]), design.Rows(ctx, design.RowsOpts{
 			Label: kit.Msg("web.documents.lines.rest"),
 			OnFold: func(id string, folded bool) {
 				next := maps.Clone(r.folded.Peek())
@@ -119,7 +119,7 @@ func (r *review) rest(context.Context) h.Node {
 				}
 				return out
 			},
-		})
+		}))
 	})
 }
 

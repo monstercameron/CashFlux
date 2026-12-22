@@ -22,9 +22,9 @@ var lineCopy = i18n.Catalog{
 
 		"web.documents.ask.count":      "Question {number} of {total}",
 		"web.documents.ask.unreadable": "{why} Correct it, or leave the line out.",
-		"web.documents.ask.same":       "{name}, {amount} on {day}, is already here. Is it the same payment?",
-		"web.documents.ask.deleted":    "You had this transaction and deleted it on {day}. Add it again?",
-		"web.documents.ask.transfer":   "{amount} moved in {account} on {day}. Is this one transfer?",
+		"web.documents.ask.same":       "{name}, {amount}, {day}, is already here. Is it the same payment?",
+		"web.documents.ask.deleted":    "You had this transaction and deleted it {day}. Add it again?",
+		"web.documents.ask.transfer":   "{amount} moved in {account} {day}. Is this one transfer?",
 		"web.documents.ask.receipt":    "A receipt of {shop} waits for this payment. Do they belong together?",
 		"web.documents.ask.payment":    "Which payment is this receipt for?",
 		"web.documents.ask.order":      "Is this the payment for the order?",

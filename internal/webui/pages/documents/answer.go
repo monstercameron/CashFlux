@@ -50,11 +50,19 @@ func answer(ctx context.Context, page documents.Page) []design.Sentence {
 		}
 		return []design.Sentence{design.SayCount("web.documents.answer.all", a.Count, day)}
 	case documents.Receipts:
-		return []design.Sentence{design.SayCount("web.documents.answer.receipts", a.Count)}
+		return []design.Sentence{countWithLast(ctx, page, "web.documents.answer.receipts")}
 	case documents.Unknown:
-		return []design.Sentence{design.SayCount("web.documents.answer.unknown", a.Count)}
+		return []design.Sentence{countWithLast(ctx, page, "web.documents.answer.unknown")}
 	}
 	return nil
+}
+
+// countWithLast says how many files are in and, when the newest is on the page, on which day it came.
+func countWithLast(ctx context.Context, page documents.Page, key string) design.Sentence {
+	if len(page.Done) == 0 || page.DoneCount != page.Answer.Count {
+		return design.SayCount(key, page.Answer.Count)
+	}
+	return design.SayCount(key+"Last", page.Answer.Count, design.Figure("day", design.Day(ctx, page.Done[0].At, page.Today), design.Plain))
 }
 
 func (l *list) concern(ctx context.Context, page documents.Page, c documents.Concern) design.Attention {

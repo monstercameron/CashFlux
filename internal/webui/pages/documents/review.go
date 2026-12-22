@@ -27,10 +27,13 @@ type review struct {
 	shown  *rx.Signal[map[string]int]
 	// reading is the panel with the questions about the file.
 	reading *h.ElRef
+	// places are the lists of lines, by the words of their titles.
+	places map[string]*h.ElRef
 }
 
 func (r *review) draw(ctx context.Context) h.Node {
 	r.folded, r.shown, r.reading = rx.NewEqual(map[string]bool{}, nil), rx.NewEqual(map[string]int{}, nil), &h.ElRef{}
+	r.places = map[string]*h.ElRef{"need": {}, "new": {}, "rest": {}}
 	r.data = design.ReadBy(ctx, rx.Const(r.id), look(r.area.Review))
 	r.refresh = r.data.Reload
 	main := widgets.Action{ID: "main", Label: kit.Fn(func(t *rx.Track) string { return r.mainLabel(ctx, r.now(t)) }), OnClick: func() { r.main(ctx) }, Busy: r.do.IsBusy}
@@ -214,14 +217,6 @@ func (r *review) opening(ctx context.Context, now documents.Review) *design.Open
 
 func (r *review) body(ctx context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return !r.now(t).Unread }, func(ctx context.Context) h.Node {
-		return stack(ctx, "", r.questions, r.sums, r.read, r.receipt, r.need, r.fresh, r.rest, r.total)
+		return stack(ctx, "", r.questions, r.shares, r.sums, r.read, r.receipt, r.need, r.fresh, r.rest)
 	})
-}
-
-// total adds the four groups up to the lines of the file, so that a person sees that none is missing.
-func (r *review) total(ctx context.Context) h.Node {
-	return h.P(h.Text(func(t *rx.Track) string {
-		counts := r.now(t).Counts
-		return i18n.T(ctx, "web.documents.review.sum", i18n.Int("total", counts.Lines), i18n.Int("new", counts.New), i18n.Int("here", counts.Here), i18n.Int("left", counts.Left), i18n.Int("need", counts.Need))
-	}))
 }

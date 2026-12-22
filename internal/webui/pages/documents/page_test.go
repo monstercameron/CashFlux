@@ -112,6 +112,14 @@ func TestAnAccountThatIsBehindIsNamed(t *testing.T) {
 	shows(s, "Sapphire Card is filled in through", "Your other accounts reach at least")
 }
 
+func TestOlderImportsSayWhenTheLastOneCame(t *testing.T) {
+	s := open(t, &fake{page: func(p documents.Page) documents.Page {
+		p.Open, p.DoneCount, p.Answer = nil, len(p.Done), documents.Answer{Case: documents.Unknown, Count: len(p.Done)}
+		return p
+	}}, "/documents")
+	shows(s, "files are imported. The last one came in Dec 1.", "Receipt", "Statement", "Imported May 6")
+}
+
 func TestAnEmptyPageLeadsToTheFirstFile(t *testing.T) {
 	s := open(t, &fake{page: func(p documents.Page) documents.Page {
 		p.Open, p.Done, p.Concerns, p.Answer = nil, nil, nil, documents.Answer{Case: documents.Empty}
@@ -126,7 +134,7 @@ func TestPastedTextLeadsToItsReviewAndNothingIsAddedYet(t *testing.T) {
 	s := open(t, &fake{}, "/documents?open=new&account=checking")
 	s.Fill("Lines from your bank, a receipt or an order", "12/03 Coffee 5.50")
 	s.Press("button", "Read this text")
-	shows(s, "Pasted text has 5 new transactions for Everyday Checking.", "5 lines need an answer.", "11 lines in the file: 5 new, 1 already here, 0 left out, 5 without an answer.")
+	shows(s, "Pasted text has 5 new transactions for Everyday Checking.", "5 lines need an answer.", "What becomes of the 11 lines in the file")
 }
 
 func TestAFileThatCannotBeReadKeepsWhatWasTyped(t *testing.T) {
@@ -156,12 +164,12 @@ func TestAnAnswerLeadsToTheNextQuestion(t *testing.T) {
 	s.Press("button", "Next question")
 	shows(s, "Question 1 of 5", "The amount cannot be read. Correct it, or leave the line out.", "1.200,00")
 	s.Press("button", "Leave it out")
-	shows(s, "Question 1 of 4", "Blue Bottle, −$5.50 on Dec 3, is already here. Is it the same payment?")
+	shows(s, "Question 1 of 4", "Blue Bottle, −$5.50, Dec 3, is already here. Is it the same payment?")
 	s.Press("button", "Same payment")
 	shows(s, "Question 1 of 3", "City Power")
 	s.WaitFor("the answered question to leave", func() bool { return strings.Count(s.Text(), "Skip") == 1 })
 	s.Press("button", "Skip")
-	shows(s, "Question 2 of 3", "You had this transaction and deleted it on Dec 11. Add it again?")
+	shows(s, "Question 2 of 3", "You had this transaction and deleted it Dec 11. Add it again?")
 	if api.answers.Load() != 2 {
 		t.Errorf("%d answers were saved, not 2", api.answers.Load())
 	}
@@ -196,7 +204,7 @@ func TestNothingIsAddedWhileALineHasNoAnswer(t *testing.T) {
 
 func TestAFinishedImportSaysWhatItDidAndIsTakenBack(t *testing.T) {
 	s := open(t, &fake{}, "/documents?open=may")
-	shows(s, "5 transactions were added on May 6.", "3 were changed or deleted since.", "Its lines are $12.40 short of the statement.", "The balance in the file stops adding up at line 4.")
+	shows(s, "5 transactions were added May 6.", "3 were changed or deleted since.", "Its lines are $12.40 short of the statement.", "The balance in the file stops adding up at line 4.")
 	for _, button := range s.QueryAll(`[role="dialog"] button`) {
 		if strings.HasPrefix(button.Text(), "More") {
 			s.User.Click(button)
