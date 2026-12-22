@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,10 @@ type FlowOpts struct {
 	From, To rx.Getter[[]FlowEnd]
 	// Through is what everything passes: "Came in", $70,560.00.
 	Through rx.Getter[FlowEnd]
+	// Moved is asked once when the picture has become that of another Through. True says that the
+	// person asked for it, and then the focus goes along: to the end they come from, or else to the
+	// first one. May be nil.
+	Moved func() bool
 }
 
 // FlowPicture draws money going from where it came to where it went, each ribbon as thick as its
@@ -66,7 +71,9 @@ func (o FlowOpts) parts(t *rx.Track) []PicturePart {
 		}
 	}
 	add(o.From(t)...)
-	add(o.Through(t))
+	whole := o.Through(t)
+	whole.ID = "through " + whole.ID // an end can have its id in the picture before this one
+	add(whole)
 	add(o.To(t)...)
 	return out
 }
@@ -161,7 +168,7 @@ const wideFlow = "(min-width: 46rem)"
 var (
 	flowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"),
-			css.Container(wideFlow, css.Decls("grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 0.75rem minmax(0, 1fr) minmax(0, 17rem); gap: 0; height: calc(var(--lines) * 2rem)"),
+			css.Container(wideFlow, css.Decls("grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 0.75rem minmax(0, 1fr) minmax(0, 17rem); gap: 0; height: calc(var(--lines) * 2rem)"),
 				css.AttrSel(`[data-begins="true"]`, css.Decls("grid-template-columns: 0.75rem minmax(0, 1fr) minmax(0, 20rem)"))))
 	}}
 	flowSide = ds.Lazy{Build: func() css.Sheet {
@@ -174,26 +181,26 @@ var (
 		return css.Style(css.Container(wideFlow, css.Decls("position: absolute; inset: 0; pointer-events: none; translate: 0 var(--side)")))
 	}}
 	flowEnd = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
 			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt)")))),
-			css.Container(wideFlow, css.Decls("position: absolute; inset-block-start: 0; height: 1.75rem; margin-block-start: -0.875rem; align-content: center; padding: 0 var(--fw-space-sm); pointer-events: auto"),
+			css.Container(wideFlow, css.Decls("position: absolute; inset-block-start: 0; height: 1.75rem; margin-block-start: -0.875rem; flex-wrap: nowrap; align-items: center; padding: 0 var(--fw-space-sm); pointer-events: auto"),
 				css.AttrSel(`[data-on="dim"]`, css.Decls("opacity: 0.55"))), ds.FocusRing)
 	}}
 	flowName = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("min-width: 0; overflow-wrap: anywhere; color: var(--fw-fg-soft)"),
+		return css.Style(css.Decls("flex: 1 1 6rem; min-width: 0; overflow-wrap: break-word; color: var(--fw-fg-soft)"),
 			css.Container(wideFlow, css.Decls("overflow: hidden; text-overflow: ellipsis; white-space: nowrap")))
 	}}
 	flowAmount = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; text-align: end"),
+		return css.Style(css.Decls("margin-inline-start: auto; font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; text-align: end"),
 			css.AttrSel(`[data-kind="kept"]`, css.Decls("color: var(--fw-emerald)")), css.AttrSel(`[data-kind="drawn"]`, css.Decls("color: var(--fw-amber)")))
 	}}
 	// On a wide drawing the note is read out above the bar, and stays there for a screen reader.
 	flowNote = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / -1; font-size: var(--fw-text-sm); color: var(--fw-muted)"),
+		return css.Style(css.Decls("flex: 1 0 100%; font-size: var(--fw-text-sm); color: var(--fw-muted)"),
 			css.Container(wideFlow, css.Decls("position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap")))
 	}}
 	flowTrack = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / -1; position: relative; height: 0.625rem; overflow: clip; background: var(--fw-surface-alt)"), css.Container(wideFlow, css.Decls("display: none")))
+		return css.Style(css.Decls("flex: 1 0 100%; position: relative; height: 0.625rem; overflow: clip; background: var(--fw-surface-alt)"), css.Container(wideFlow, css.Decls("display: none")))
 	}}
 	flowInk = `--flow: var(--fw-chart-8)`
 	inks    = func() []css.Rule {
@@ -252,13 +259,15 @@ func flowPath(at []float64, mirrored bool) string {
 }
 
 func (o FlowOpts) draw(ctx context.Context, s *stage) h.Node {
+	before := ""
 	// Another whole is another picture. It is drawn anew, instead of bending into something else.
 	return h.Key(func(t *rx.Track) string { return o.Through(t).ID }, func(ctx context.Context, whole string) h.Node {
 		begins := func(t *rx.Track) string { return boolText(len(o.From(t)) == 0) }
 		from := func(t *rx.Track) []ribbon { left, _, _ := o.plan(t); return left }
 		to := func(t *rx.Track) []ribbon { _, right, _ := o.plan(t); return right }
-		plot := &h.ElRef{}
-		return opened(ctx, s.name+" ink "+whole, h.Div(flowStyle.Sheet(), h.Ref(plot), h.BindAttr("data-begins", begins),
+		plot, last := &h.ElRef{}, before
+		before = whole
+		return opened(ctx, s.name+" ink "+whole, h.Div(flowStyle.Sheet(), h.Ref(plot), h.BindAttr("data-begins", begins), h.OnMount(func(_ context.Context, el *h.ElRef) { o.arrive(s, el, last) }),
 			css.BindProp("--lines", func(t *rx.Track) string {
 				return strconv.FormatFloat(flowLines(len(o.From(t)), len(o.To(t))), 'f', 0, 64)
 			}),
@@ -268,6 +277,22 @@ func (o FlowOpts) draw(ctx context.Context, s *stage) h.Node {
 			o.middle(ctx, s, plot, begins),
 			flowRibbons(ctx, s, plot, to, false), flowEnds(ctx, s, plot, to, false)))
 	})
+}
+
+// arrive forgets what was pointed at in the picture before, and takes the focus along. It does not ink
+// the end that gets it, because nobody has pointed there yet.
+func (o FlowOpts) arrive(s *stage, plot *h.ElRef, last string) {
+	s.pointed.Set("")
+	if o.Moved == nil || !o.Moved() {
+		return
+	}
+	ends := plot.FindAll("button[data-end]")
+	if len(ends) == 0 {
+		return
+	}
+	at := max(slices.IndexFunc(ends, func(el *h.ElRef) bool { return el.Data("end") == last }), 0)
+	ends[at].Focus()
+	s.pointed.Set("")
 }
 
 // middle is the bar everything passes, with what is read out above it.
@@ -386,7 +411,7 @@ func (s *stage) flowEnd(item rx.Read[ribbon], from bool) h.Node {
 		}
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s.choose != nil && end(t).Opens }, func(context.Context) h.Node {
-		return h.Button(append(items(), h.Type("button"), h.OnClick(func(h.Event) { s.choose(id) }),
+		return h.Button(append(items(), h.Type("button"), h.Data("end", id), h.OnClick(func(h.Event) { s.choose(id) }),
 			h.OnFocus(func(h.Event) { s.pointed.Set(id) }), h.OnBlur(func(h.Event) { s.pointed.Set("") }))...)
 	}, func(context.Context) h.Node { return h.Div(items()...) })
 }
