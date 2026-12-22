@@ -21,16 +21,25 @@ import (
 // openTiles is the word in ?open= for the drawer that arranges the tiles.
 const openTiles = "tiles"
 
-// drawer says which tiles stand on the page, in which order and how wide.
+// drawer holds what can be changed about the page: its tiles, or its name and its sentence.
 func (p *custom) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key: func(t *rx.Track) string { return p.rc.Query(t, design.OpenKey) }, Ready: p.data.Ready, Close: func() { p.open("") },
-		Title: func(string) kit.Text { return kit.Msg("web.board.arrange") },
-		Body: func(ctx context.Context, key string, close func()) h.Node {
-			if key != openTiles || !p.data.Peek().CanEdit {
-				return design.Gone(ctx, close)
+		Key:   func(t *rx.Track) string { return p.rc.Query(t, design.OpenKey) },
+		Ready: func(t *rx.Track) bool { return p.data.Ready(t) && p.list.Ready(t) }, Close: func() { p.open("") },
+		Title: func(key string) kit.Text {
+			if key == openSettings {
+				return kit.Msg("web.custom.settings")
 			}
-			return p.arranger(ctx)
+			return kit.Msg("web.board.arrange")
+		},
+		Body: func(ctx context.Context, key string, close func()) h.Node {
+			switch {
+			case key == openTiles && p.data.Peek().CanEdit:
+				return p.arranger(ctx)
+			case key == openSettings && p.data.Peek().CanEdit:
+				return p.settings(ctx, close)
+			}
+			return design.Gone(ctx, close)
 		},
 	})
 }
@@ -42,28 +51,28 @@ func (p *custom) arranger(ctx context.Context) h.Node {
 		On:  design.Field(p.data, func(s sheet) []design.BoardChoice { return choices(s.Tiles) }),
 		Off: design.Field(p.data, func(s sheet) []design.BoardChoice { return choices(s.Others) }),
 		Move: func(id, neighbourID string) {
-			p.change("web.board.moved", func(ctx context.Context, page string) (kernel.Receipt, error) {
+			p.step("web.board.moved", func(ctx context.Context, page string) (kernel.Receipt, error) {
 				return p.area.PlaceTile(ctx, page, id, neighbourID)
 			})
 		},
 		Resize: func(id string, size design.TileSize) {
-			p.change("web.board.sized", func(ctx context.Context, page string) (kernel.Receipt, error) {
+			p.step("web.board.sized", func(ctx context.Context, page string) (kernel.Receipt, error) {
 				return p.area.ResizeTile(ctx, page, id, widthOf(size))
 			})
 		},
 		Add: func(id string) {
-			p.change("web.board.added", func(ctx context.Context, page string) (kernel.Receipt, error) { return p.area.PutTile(ctx, page, id) })
+			p.step("web.board.added", func(ctx context.Context, page string) (kernel.Receipt, error) { return p.area.PutTile(ctx, page, id) })
 		},
 		Remove: func(id string) {
-			p.change("web.board.removed", func(ctx context.Context, page string) (kernel.Receipt, error) { return p.area.TakeOff(ctx, page, id) })
+			p.step("web.board.removed", func(ctx context.Context, page string) (kernel.Receipt, error) { return p.area.TakeOff(ctx, page, id) })
 		},
 		More: p.changeTile,
 	})
 }
 
-// change saves one step of arranging. Reading again shows the step on examples too, which do not
+// step saves one step of arranging. Reading again shows the step on examples too, which do not
 // go through the kernel, and what is saved when the step fails.
-func (p *custom) change(done string, do func(ctx context.Context, pageID string) (kernel.Receipt, error)) {
+func (p *custom) step(done string, do func(ctx context.Context, pageID string) (kernel.Receipt, error)) {
 	page := p.data.Peek().ID
 	p.do.Queue(design.RunOpts{Done: kit.Msg(done), Do: func(ctx context.Context) (kernel.Receipt, error) {
 		defer p.data.Reload()

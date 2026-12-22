@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 // Package custom shows the pages that people build in Studio. page.go holds the page, answer.go the
-// sentence at its top, arrange.go which tiles stand on it, and copy.go the wording. Tiles are drawn
-// by Studio.
+// sentence at its top, arrange.go which tiles stand on it, settings.go the form of its name and
+// sentence, and copy.go the wording. Tiles are drawn by Studio.
 package custom
 
 import (
@@ -45,7 +45,9 @@ type custom struct {
 	others Commands
 	rc     *router.Context
 	data   *design.Data[sheet]
-	do     *design.Command
+	// list has every page as its form fills it in. It is read before the form opens.
+	list *design.Data[pages.List]
+	do   *design.Command
 }
 
 // sheet is what was found at an address.
@@ -62,6 +64,7 @@ func New(area pages.API, others Commands) router.PageFunc {
 		return h.Key(func(t *rx.Track) string { return rc.PathValue(t, "slug") }, func(ctx context.Context, slug string) h.Node {
 			p := &custom{area: area, others: others, rc: rc, do: design.NewCommand(ctx)}
 			p.data = design.ReadBy(ctx, rx.Const(slug), p.read)
+			p.list = design.Read(ctx, area.List)
 			p.forward(ctx, slug)
 			return h.IfElse(design.Field(p.data, func(s sheet) bool { return s.missing }), nowhere, p.page)
 		})
@@ -105,7 +108,7 @@ func (p *custom) page(ctx context.Context) h.Node {
 		Title:    kit.Fn(design.Field(p.data, func(s sheet) string { return s.Name })),
 		MoreFn:   design.Field(p.data, p.more),
 		ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
-		Opening:  design.Field(p.data, func(s sheet) *design.Opening { return opening(s.Page) }),
+		Opening:  design.Field(p.data, func(s sheet) *design.Opening { return p.opening(s.Page) }),
 		Body:     p.body,
 	}), p.drawer(ctx))
 }
@@ -116,12 +119,9 @@ func (p *custom) more(s sheet) []widgets.MenuEntry {
 	}
 	return []widgets.MenuEntry{
 		{ID: "arrange", Label: kit.Msg("web.custom.arrange"), OnSelect: func() { p.open(openTiles) }},
-		{ID: "settings", Label: kit.Msg("web.custom.settings"), OnSelect: func() { p.rc.Navigate(settingsOf(s.ID)) }},
+		{ID: "settings", Label: kit.Msg("web.custom.settings"), OnSelect: func() { p.open(openSettings) }},
 	}
 }
-
-// settingsOf is where Studio changes the name and the first sentence of a page.
-func settingsOf(id string) string { return "/studio?view=pages&open=" + url.QueryEscape(id) }
 
 func (p *custom) body(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {

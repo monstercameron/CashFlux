@@ -12,8 +12,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// opening is the sentence the household wrote for the top of its page, nil when there is none.
-func opening(page pages.Page) *design.Opening {
+// opening is the sentence the household wrote for the top of its page. Without one those who may
+// write it are led to the form.
+func (p *custom) opening(page pages.Page) *design.Opening {
 	switch page.Opening.State {
 	case pages.Ready:
 		answer := []design.Sentence{written(page.Opening.Words)}
@@ -22,23 +23,29 @@ func opening(page pages.Page) *design.Opening {
 		}
 		return &design.Opening{Answer: answer}
 	case pages.Gone:
-		return broken(page, "web.custom.answer.gone")
+		return p.broken(page, "web.custom.answer.gone")
 	case pages.Failed:
-		return broken(page, "web.custom.answer.failed")
+		return p.broken(page, "web.custom.answer.failed")
 	}
-	return nil
+	if !page.CanEdit {
+		return nil
+	}
+	return &design.Opening{Links: []widgets.Action{{ID: "write", Label: kit.Msg("web.custom.answer.write"), OnClick: p.change}}}
 }
 
 // broken says why the sentence is not there, and leads those who may to where it is changed.
-func broken(page pages.Page, why string) *design.Opening {
+func (p *custom) broken(page pages.Page, why string) *design.Opening {
 	if !page.CanEdit {
 		return &design.Opening{Answer: []design.Sentence{design.Say(why)}}
 	}
 	return &design.Opening{Attention: []design.Attention{{
 		ID: "opening", Tone: design.Watch, Text: design.Say(why),
-		Action: widgets.Action{ID: "change", Label: kit.Msg("web.custom.answer.change"), Href: settingsOf(page.ID)},
+		Action: widgets.Action{ID: "change", Label: kit.Msg("web.custom.answer.change"), OnClick: p.change},
 	}}}
 }
+
+// change opens the form with the sentence.
+func (p *custom) change() { p.open(openSettings) }
 
 // written puts the pieces of the sentence together, with its figures set in bold.
 func written(words []pages.Words) design.Sentence {

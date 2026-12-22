@@ -104,6 +104,16 @@ func (e *example) change(pageID string, do func(*examplePage)) (kernel.Receipt, 
 	return kernel.Receipt{}, nil
 }
 
+func (e *example) List(context.Context) (pages.List, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := pages.List{CanEdit: true}
+	for _, made := range e.pages {
+		out.Pages = append(out.Pages, pages.Row{Draft: pages.Draft{ID: made.ID, Name: made.Name}, Slug: made.Slug, Tiles: len(made.tiles)})
+	}
+	return out, nil
+}
+
 func (e *example) PutTile(_ context.Context, pageID, tileID string) (kernel.Receipt, error) {
 	return e.change(pageID, func(p *examplePage) { p.tiles = append(p.tiles, tileID) })
 }

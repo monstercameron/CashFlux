@@ -75,10 +75,8 @@ func TestSentenceThatCannotBeShown(t *testing.T) {
 			with := func(p *pages.Page) error { p.Opening = pages.Opening{State: state}; return nil }
 			s := open(t, changed{page.Example(), with}, "/p/garden")
 			s.WaitFor("the reason", has(s, text))
-			href, _ := s.Find("link", "Change it").Attr("href")
-			if href != "/studio?view=pages&open=garden" {
-				t.Errorf("it is changed at %q", href)
-			}
+			s.Press("button", "Change it")
+			s.WaitFor("the form", func() bool { return s.Field("Sentence at the top") != nil })
 			s = open(t, changed{page.Example(), func(p *pages.Page) error { return errors.Join(with(p), viewer(p)) }}, "/p/garden")
 			s.WaitFor("the reason", has(s, text))
 			if strings.Contains(s.Text(), "Change it") {
@@ -94,6 +92,81 @@ func TestPageWithoutSentenceOrTiles(t *testing.T) {
 	if len(s.QueryAll("[data-answer]")) > 0 {
 		t.Error("there is an answer nobody wrote")
 	}
+	s.Press("button", "Write a sentence for the top")
+	s.WaitFor("the form", func() bool { return s.Field("Sentence at the top") != nil })
+	s = open(t, changed{page.Example(), viewer}, "/p/new")
+	s.WaitFor("the empty board", has(s, "There are no tiles on this page"))
+	if strings.Contains(s.Text(), "Write a sentence") {
+		t.Error("a viewer is asked to write")
+	}
+}
+
+// household has two pages on the real kernel.
+func household(t *testing.T) (*webuitest.App, pages.API) {
+	t.Helper()
+	app := webuitest.New(t)
+	api := pages.New(app.Kernel)
+	for _, name := range []string{"Shop", "Trip"} {
+		if _, err := api.Add(t.Context(), pages.Draft{ID: strings.ToLower(name), Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return app, api
+}
+
+func openOn(t *testing.T, app *webuitest.App, api pages.API, address string) *webuitest.Screen {
+	t.Helper()
+	draw := page.Commands{CustomTile: func(_ context.Context, id string) design.Tile { return design.Tile{Title: kit.Lit(id)} }}
+	return app.Open(t, "/p/{slug}", address, page.New(api, draw), page.Copy)
+}
+
+func TestSettings(t *testing.T) {
+	app, api := household(t)
+	s := openOn(t, app, api, "/p/shop")
+	s.WaitFor("the menu", func() bool { return len(s.QueryAll(menu)) == 1 })
+	s.User.Click(s.QueryAll(menu)[0])
+	s.Press("menuitem", "Page settings")
+	s.Fill("Name", "Trip")
+	s.Press("button", "Save changes")
+	s.WaitFor("the refusal", has(s, "Another page has this name."))
+	s.Fill("Name", "Candle shop")
+	s.WaitFor("the new address", has(s, "Its address becomes /p/candle-shop."))
+	s.Fill("Sentence at the top", "We sold candles.")
+	s.Press("button", "Save changes")
+	s.WaitFor("the sentence", has(s, "We sold candles."))
+	s.WaitFor("the new name", func() bool { return s.Title() == "Candle shop" })
+	got, err := api.Page(t.Context(), "candle-shop")
+	if err != nil || got.ID != "shop" {
+		t.Errorf("the page has the address of %q: %v", got.ID, err)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	app, api := household(t)
+	s := openOn(t, app, api, "/p/shop?open=settings")
+	s.Press("button", "Delete page")
+	s.WaitFor("the explanation", has(s, "This page does not exist"))
+	s.WaitFor("the message", has(s, "Page deleted"))
+	s.Press("button", "Undo")
+	s.WaitFor("the page", func() bool { return s.Title() == "Shop" })
+}
+
+func TestSomebodyElseSavedFirst(t *testing.T) {
+	app, api := household(t)
+	s := openOn(t, app, api, "/p/shop?open=settings")
+	s.Fill("Sentence at the top", "Mine.")
+	list, err := api.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := list.Pages[0]
+	theirs.Opening = "Theirs."
+	if _, err := api.Edit(t.Context(), pages.Edit{Draft: theirs.Draft, Stamp: theirs.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	s.Press("button", "Save changes")
+	s.Press("button", "Use mine")
+	s.WaitFor("my sentence", has(s, "Mine."))
 }
 
 func TestNoSuchPage(t *testing.T) {
