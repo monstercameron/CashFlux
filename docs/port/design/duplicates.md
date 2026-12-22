@@ -105,6 +105,6 @@ On a phone the card comes first and the list below it; the table keeps its colum
 
 **Kernel J**, asked for on Dec 22: `Comparison.Lines`, each detail of every entry with whether it is the same, so that the table also shows the category or the tags that both share; and that a match with a statement stays, so that the card can promise it. Until then the card only warns when a match opens again.
 
-**Shared parts**, asked for on Dec 22: a deck, in which a swipe decides and the card follows the finger, and a part for records side by side. Until then there are keys and buttons, and no swipe (#490).
+**Shared parts**: `design.Swipe` (`figure_pairs.go`) is written here and waits for their review. To the right merges, to the left keeps the entries apart; 96 pixels decide, less puts the card back (#490).
 
 **Other pages:** `/transactions?open=<id>`, `/documents?open=<id>`, `/accounts?match=<account id>` and `/accounts?confirm=<account id>`.

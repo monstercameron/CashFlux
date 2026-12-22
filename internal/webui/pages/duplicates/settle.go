@@ -78,9 +78,23 @@ func (d *deck) pair(ctx context.Context, common kit.Common) h.Node {
 		}
 	})
 	now := func(t *rx.Track) duplicates.Comparison { return *shown.Get(t) }
+	swipes := design.SwipeOpts{Busy: d.busy, Body: func(ctx context.Context) h.Node { return d.panel(ctx, common, now, c) }}
+	if first.CanEdit && !first.Kept {
+		swipes.Right = &design.SwipeSide{Word: kit.Msg("web.duplicates.do.merge"), Do: func() { d.merge(now(rx.Untracked()), c) }, Off: func(t *rx.Track) bool { return len(now(t).Ticked) < 2 }}
+		swipes.Left = &design.SwipeSide{Word: keepLabel(first.Group), Do: func() { d.keep(now(rx.Untracked()).Group, c) }}
+		swipes.Hint = kit.Msg("web.duplicates.swipe")
+		if len(first.Entries) > 2 {
+			swipes.Hint = kit.Msg("web.duplicates.swipe.some")
+		}
+	}
+	return design.Swipe(ctx, swipes)
+}
+
+func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[duplicates.Comparison], c *choice) h.Node {
+	group := now(rx.Untracked()).Group
 	return widgets.Panel(ctx, widgets.PanelOpts{
 		Common: common, Variant: widgets.PanelRaised, Padding: widgets.PaddingLg, HeadingLevel: 2,
-		Title: kit.Lit(cardTitle(ctx, first.Group)), Badge: kit.Fn(d.place(ctx, id)),
+		Title: kit.Lit(cardTitle(ctx, group)), Badge: kit.Fn(d.place(ctx, group.ID)),
 		Body: func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {

@@ -246,6 +246,24 @@ func TestOneKeyDecides(t *testing.T) {
 	s.WaitFor("the answer to follow", has(s, "2 probable duplicates"))
 }
 
+func TestOneSwipeDecides(t *testing.T) {
+	a := example()
+	s := open(t, a, "/duplicates")
+	card(s, "Halden Design payroll")
+	swipeCard(s, 60) // not far enough
+	swipeCard(s, -140)
+	card(s, "Northwestern Regional")
+	if len(a.merged) != 0 {
+		t.Errorf("merged %+v before anybody did", a.merged)
+	}
+	swipeCard(s, 140)
+	card(s, "Hotel Kawabata Kyoto")
+	if len(a.merged) != 1 {
+		t.Errorf("merged %+v, want one", a.merged)
+	}
+	s.WaitFor("the answer to follow", has(s, "2 probable duplicates"))
+}
+
 // TestTakenBack has a decision taken back elsewhere, which is what Undo does: the group waits again.
 func TestTakenBack(t *testing.T) {
 	s := open(t, example(), "/duplicates?open=coffee-1")
@@ -314,6 +332,7 @@ func TestViewersOnlyLook(t *testing.T) {
 		t.Errorf("a viewer is offered %d inputs", len(inputs))
 	}
 	press(s, "m")
+	swipeCard(s, 140)
 	decide(s, "skip")
 	card(s, "Osteria Lucia")
 	if len(a.merged) > 0 {
@@ -406,4 +425,15 @@ func TestEveryKindHasWords(t *testing.T) {
 			}
 		}
 	}
+}
+
+// swipeCard moves a finger over the card, to the right above zero.
+func swipeCard(s *webuitest.Screen, far float64) {
+	at := func(x float64) testkit.EventData {
+		return testkit.EventData{PointerID: 1, PointerType: "touch", ClientX: x}
+	}
+	pair := s.QueryAll("#pair")[0]
+	pair.DispatchEventData("pointerdown", at(0))
+	pair.DispatchEventData("pointermove", at(far))
+	pair.DispatchEventData("pointerup", at(far))
 }

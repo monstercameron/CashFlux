@@ -148,6 +148,8 @@ var Copy = i18n.Catalog{
 		"web.duplicates.value.no":          "No",
 
 		"web.duplicates.do.merge":      "Merge into one",
+		"web.duplicates.swipe":         "Swipe right to merge them, or left to keep both.",
+		"web.duplicates.swipe.some":    "Swipe right to merge the ones you ticked, or left to keep all of them.",
 		"web.duplicates.do.mergeSome":  "Merge {count} into one",
 		"web.duplicates.do.mergeFew":   "Tick at least two entries to merge them.",
 		"web.duplicates.did.merge":     "Merged into one entry",
