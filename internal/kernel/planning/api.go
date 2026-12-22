@@ -152,7 +152,7 @@ type PurchaseTry struct {
 type PurchaseState string
 
 const (
-	// PurchaseNoAccount is CashNoAccount. Only Today, Price and Missing are filled in.
+	// PurchaseNoAccount is CashNoAccount. Only Today, CanEdit, Price and Missing are filled in.
 	PurchaseNoAccount PurchaseState = "noAccount"
 	// PurchaseNoPrice means that there is no price yet. Free and Pace are there.
 	PurchaseNoPrice PurchaseState = "noPrice"
@@ -190,8 +190,9 @@ const (
 // one, up to and including that month, what a usual month keeps, less what the goals ask for in it.
 // What must be left is the amount to keep.
 type Purchase struct {
-	Today time.Time
-	State PurchaseState
+	Today   time.Time
+	CanEdit bool
+	State   PurchaseState
 	// Price is nil while nobody has said one.
 	Price *money.Money
 	// Month is the first day of the month asked for, zero for now.

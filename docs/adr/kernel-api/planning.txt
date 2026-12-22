@@ -249,6 +249,7 @@ RunsOuttime.Time
 type PlanState string
 type Purchase struct {
 Todaytime.Time
+CanEditbool
 StatePurchaseState
 // Price is nil while nobody has said one.
 Price*money.Money
