@@ -127,14 +127,14 @@ func TestReceiptCandidates(t *testing.T) {
 	date := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 	txns := []domain.Transaction{{ID: "a", Date: date, Desc: "Shop", Amount: money.New(-100, "USD")}}
 	for _, total := range []string{"bad", "0", "-1"} {
-		if got := ReceiptCandidates(nil, "Shop", total, 2, txns, date); got != nil {
+		if got := ReceiptCandidates(nil, "Shop", total, "USD", txns, date); got != nil {
 			t.Fatal(got)
 		}
 	}
-	if got := ReceiptCandidates([]extract.Row{{Date: "2026-01-31"}}, "Shop", "1.00", 2, txns, time.Time{}); len(got) != 1 || got[0].Txn.ID != "a" {
+	if got := ReceiptCandidates([]extract.Row{{Date: "2026-01-31"}}, "Shop", "1.00", "USD", txns, time.Time{}); len(got) != 1 || got[0].Txn.ID != "a" {
 		t.Fatal(got)
 	}
-	if got := ReceiptCandidates(nil, "Shop", "1.00", 2, nil, date); len(got) != 0 {
+	if got := ReceiptCandidates(nil, "Shop", "1.00", "USD", nil, date); len(got) != 0 {
 		t.Fatal(got)
 	}
 }
@@ -148,10 +148,10 @@ func TestReceiptMatchDateChangesFallbackCandidatesByCalendarDay(t *testing.T) {
 		t.Fatalf("effective fallback dates = %s and %s", jan31, feb6)
 	}
 	txn := []domain.Transaction{{ID: "candidate", Date: jan31, Desc: "Shop", Amount: money.New(-100, "USD")}}
-	if got := ReceiptCandidates(rows, "Shop", "1.00", 2, txn, jan31); len(got) != 1 {
+	if got := ReceiptCandidates(rows, "Shop", "1.00", "USD", txn, jan31); len(got) != 1 {
 		t.Fatalf("same-day fallback candidates = %v", got)
 	}
-	if got := ReceiptCandidates(rows, "Shop", "1.00", 2, txn, feb6); len(got) != 0 {
+	if got := ReceiptCandidates(rows, "Shop", "1.00", "USD", txn, feb6); len(got) != 0 {
 		t.Fatalf("six-day-old transaction remained a candidate after fallback-date change: %v", got)
 	}
 	parsedRows := []extract.Row{{Date: "2026-01-31"}}

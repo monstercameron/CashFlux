@@ -26,11 +26,11 @@ type Preview struct {
 	// IsLiability is true when Account is a debt account; OwedBefore, OwedDelta,
 	// and OwedAfter express the balance as positive-when-owed regardless of
 	// whether the account books debt positive or negative.
-	IsLiability                    bool
+	IsLiability                      bool
 	OwedBefore, OwedDelta, OwedAfter int64
-	HasBalance, Jump               bool
-	Failures                       []store.CSVRowError
-	Pairs                          []importsafe.Pair
+	HasBalance, Jump                 bool
+	Failures                         []store.CSVRowError
+	Pairs                            []importsafe.Pair
 }
 
 // ApprovedTransactions selects the exact transactions the staged batch may commit.
@@ -127,13 +127,13 @@ func SignedMinor(amount int64, decimals int) string {
 }
 
 // ReceiptCandidates matches a positive, readable receipt against the live ledger.
-func ReceiptCandidates(rows []extract.Row, merchant, total string, decimals int, txns []domain.Transaction, fallback time.Time) []receiptmatch.Candidate {
+func ReceiptCandidates(rows []extract.Row, merchant, total, code string, txns []domain.Transaction, fallback time.Time) []receiptmatch.Candidate {
 	receipt := Receipt(rows, merchant, total)
-	minor, err := receipt.TotalMinor(decimals)
+	minor, err := receipt.TotalMinor(currency.Decimals(code))
 	if err != nil || minor <= 0 {
 		return nil
 	}
-	return receiptmatch.Match(minor, receipt.Merchant, ReceiptDate(rows, fallback), txns, receiptmatch.DefaultWindowDays)
+	return receiptmatch.Match(money.New(minor, code), receipt.Merchant, ReceiptDate(rows, fallback), txns, receiptmatch.DefaultWindowDays)
 }
 
 // ReceiptMatchDate returns the effective date used by candidate matching. A

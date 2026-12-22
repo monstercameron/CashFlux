@@ -24,7 +24,7 @@ func TestMatchAmountIsTheEntryBar(t *testing.T) {
 		txn("t3", "income", 8742, "2026-07-10"),      // income, not an expense
 		txn("t4", "far away", -8742, "2026-06-01"),   // outside the window
 	}
-	got := Match(8742, "Costco", day("2026-07-11"), txns, 5)
+	got := Match(money.New(8742, "USD"), "Costco", day("2026-07-11"), txns, 5)
 	if len(got) != 1 || got[0].Txn.ID != "t1" {
 		t.Fatalf("Match = %+v, want just t1", got)
 	}
@@ -39,7 +39,7 @@ func TestMatchOrdersByDateProximityAndMerchant(t *testing.T) {
 		txn("near", "TRADER JOE'S #55", -2500, "2026-07-09"),
 		txn("noname", "CARD PURCHASE", -2500, "2026-07-09"),
 	}
-	got := Match(2500, "Trader Joes", day("2026-07-09"), txns, 5)
+	got := Match(money.New(2500, "USD"), "Trader Joes", day("2026-07-09"), txns, 5)
 	if len(got) != 3 {
 		t.Fatalf("want 3 candidates, got %d", len(got))
 	}
@@ -57,10 +57,10 @@ func TestMatchSkipsTransfersSplitsAndZero(t *testing.T) {
 	sp := txn("sp", "already split", -1000, "2026-07-10")
 	sp.Splits = []domain.CategorySplit{{CategoryID: "c1", Amount: money.New(-1000, "USD")}}
 	txns := []domain.Transaction{tr, sp}
-	if got := Match(1000, "shop", day("2026-07-10"), txns, 5); len(got) != 0 {
+	if got := Match(money.New(1000, "USD"), "shop", day("2026-07-10"), txns, 5); len(got) != 0 {
 		t.Errorf("transfers/split rows must not match: %+v", got)
 	}
-	if got := Match(0, "shop", day("2026-07-10"), txns, 5); got != nil {
+	if got := Match(money.New(0, "USD"), "shop", day("2026-07-10"), txns, 5); got != nil {
 		t.Errorf("zero total must return nil, got %+v", got)
 	}
 }
@@ -70,7 +70,7 @@ func TestMatchCapsAtThree(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		txns = append(txns, txn(string(rune('a'+i)), "Shop", -999, "2026-07-10"))
 	}
-	if got := Match(999, "Shop", day("2026-07-10"), txns, 5); len(got) != 3 {
+	if got := Match(money.New(999, "USD"), "Shop", day("2026-07-10"), txns, 5); len(got) != 3 {
 		t.Errorf("want cap of 3, got %d", len(got))
 	}
 }
@@ -86,5 +86,13 @@ func TestTokensIgnoreShortFragments(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Errorf("missing tokens: %v", want)
+	}
+}
+
+// $25.00 on paper is not a payment of 25.00 euros.
+func TestAnotherCurrencyIsNotAMatch(t *testing.T) {
+	txns := []domain.Transaction{txn("t1", "Shop", -2500, "2026-07-10")}
+	if got := Match(money.New(2500, "EUR"), "Shop", day("2026-07-10"), txns, 5); len(got) != 0 {
+		t.Errorf("a receipt in euros matched %+v", got)
 	}
 }
