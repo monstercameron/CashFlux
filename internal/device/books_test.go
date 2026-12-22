@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: MIT
+
+package device_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+)
+
+func TestWorkspaces(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	ok(t, f.AddBook(ctx, "boat", " Boat "))
+	fill(t, f.app, "boat-loan")
+	if got := f.names(t); got != "Boat, Household" {
+		t.Errorf("workspaces %s", got)
+	}
+	const badName = "name: " + settings.ProblemName
+	refused(t, f.AddBook(ctx, "b2", "boat"), badName)
+	refused(t, f.AddBook(ctx, "b2", " "), badName)
+	refused(t, f.RenameBook(ctx, "boat", "HOUSEHOLD"), badName)
+	ok(t, f.RenameBook(ctx, "boat", "Sailing boat"))
+	ok(t, f.OpenBook(ctx, "default"))
+	ok(t, f.OpenBook(ctx, "default"))
+	if f.accounts() != "checking savings" {
+		t.Errorf("open %s", f.accounts())
+	}
+	f.keepsSecrets(t)
+	if safety := must(t, f.Safety); safety.Here != (settings.Amounts{Workspaces: 2, Accounts: 3, Transactions: 2}) || safety.Household != "Household" {
+		t.Errorf("safety %+v", safety)
+	}
+	ok(t, f.StartWith(ctx, "boat"))
+	if books := must(t, f.Books); books.StartWith != "boat" {
+		t.Errorf("starts with %q", books.StartWith)
+	}
+
+	refused(t, failed(f.RemoveBook(ctx, "default")), ": "+settings.ProblemOpen)
+	file := must(t, with(f.BookFile, "boat"))
+	kept := must(t, with(f.RemoveBook, "boat"))
+	if kept.Why != settings.CopyRemoved || kept.Workspace != "Sailing boat" || f.names(t) != "Household" {
+		t.Errorf("removed %+v, left %s", kept, f.names(t))
+	}
+	if back := must(t, with(f.GoBack, kept.ID)); back != (settings.Copy{}) || f.names(t) != "Household, Sailing boat" {
+		t.Errorf("back %+v, %s", back, f.names(t))
+	}
+	in := f.read(t, file.Data, "")
+	if in.Kind != settings.IncomingWorkspace || len(in.Added) != 1 {
+		t.Errorf("read %+v", in)
+	}
+	if copied := must(t, with(f.Accept, in.ID)); copied != nil || f.names(t) != "Sailing boat 2, Household, Sailing boat" || f.accounts() != "boat-loan" {
+		t.Errorf("%+v, %s, %s", copied, f.names(t), f.accounts())
+	}
+
+	for name, err := range map[string]error{
+		"open": f.OpenBook(ctx, "x"), "rename": f.RenameBook(ctx, "x", "y"), "start": f.StartWith(ctx, "x"), "remove copy": f.RemoveCopy(ctx, "x"),
+		"remove": failed(f.RemoveBook(ctx, "x")), "file": failed(f.BookFile(ctx, "x")), "back": failed(f.GoBack(ctx, "x")), "copy": failed(f.CopyFile(ctx, "x")),
+		"accept": failed(f.Accept(ctx, "x")), "handed": f.Handed(ctx, "x"),
+	} {
+		if !errors.Is(err, kernel.ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := f.AddBook(ctx, "boat", "Another"); !errors.Is(err, kernel.ErrExists) {
+		t.Errorf("added twice: %v", err)
+	}
+}
+
+func TestCopies(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	// An earlier version wrote the first one.
+	f.drawer.values["cashflux:checkpoints"] = `[{"id":"old","at":"2026-01-02T03:04:05Z","label":"Import","size":2}]`
+	f.drawer.values["cashflux:checkpoint-data:old"] = `{`
+	var ids []string
+	for range 4 {
+		ids = append(ids, must(t, f.StartSample).ID)
+	}
+	safety := must(t, f.Safety)
+	copies := safety.Copies
+	if len(copies) != 5 || copies[4].ID != "old" || copies[4].Why != settings.CopyBulk || copies[4].Workspace != "Household" || copies[3].ID != ids[0] || !safety.Sample {
+		t.Fatalf("copies %+v", copies)
+	}
+	refused(t, failed(f.GoBack(ctx, "old")), ": "+settings.ProblemDamaged)
+	must(t, f.StartSample)
+	if err := failed(f.GoBack(ctx, "old")); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("the oldest copy is still there: %v", err)
+	}
+	for _, each := range must(t, f.Safety).Copies {
+		ok(t, f.RemoveCopy(ctx, each.ID))
+	}
+	for name := range f.drawer.values {
+		if strings.HasPrefix(name, "cashflux:checkpoint") {
+			t.Errorf("%s is left", name)
+		}
+	}
+}
+
+func TestNothingHappensWhenSavingFails(t *testing.T) {
+	f := home(t)
+	ok(t, f.AddBook(t.Context(), "boat", "Boat"))
+	ok(t, f.OpenBook(t.Context(), "default"))
+	kept := must(t, f.StartSample)
+	must(t, with(f.GoBack, kept.ID))
+	ok(t, f.SetKey(t.Context(), settings.KeyDraft{Key: rightKey}))
+	file := must(t, with(f.Backup, ""))
+	in := f.read(t, file.Data, "")
+	before, told := fmt.Sprint(f.drawer.values), len(f.told.receipts)
+	commands := map[string]func(context.Context) error{
+		"accept": func(ctx context.Context) error { return failed(f.Accept(ctx, in.ID)) },
+		"back":   func(ctx context.Context) error { return failed(f.GoBack(ctx, kept.ID)) },
+		"sample": func(ctx context.Context) error { return failed(f.StartSample(ctx)) },
+		"open":   func(ctx context.Context) error { return f.OpenBook(ctx, "boat") },
+		"add":    func(ctx context.Context) error { return f.AddBook(ctx, "new", "New") },
+		"rename": func(ctx context.Context) error { return f.RenameBook(ctx, "boat", "New") },
+		"remove": func(ctx context.Context) error { return failed(f.RemoveBook(ctx, "boat")) },
+		"handed": func(ctx context.Context) error { return f.Handed(ctx, file.ID) },
+		"erase":  func(ctx context.Context) error { return failed(f.Erase(ctx, "household")) },
+		"key":    func(ctx context.Context) error { return f.SetKey(ctx, settings.KeyDraft{Key: rightKey}) },
+		"on":     func(ctx context.Context) error { return f.SetAIMode(ctx, settings.AIKey) },
+	}
+	broken := errors.New("broken")
+	for name, command := range commands {
+		t.Run(name, func(t *testing.T) {
+			f.drawer.fails = device.ErrNoRoom
+			refused(t, command(t.Context()), ": "+settings.ProblemNoRoom)
+			f.drawer.fails = broken
+			if err := command(t.Context()); !errors.Is(err, broken) {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
+	if f.accounts() != "checking savings" || fmt.Sprint(f.drawer.values) != before || len(f.told.receipts) != told {
+		t.Errorf("something changed: %s, %d receipts", f.accounts(), len(f.told.receipts)-told)
+	}
+}
+
+func TestLastBackup(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	refused(t, failed(f.Backup(ctx, "short")), "passphrase: "+settings.ProblemPassphrase)
+	ok(t, f.app.SetSettingKV("cashflux:lastBackupAt", "2020-01-02T03:04:05Z"))
+	if s := must(t, f.Safety); s.Backup.At.Year() != 2020 || s.Synced {
+		t.Errorf("backup %+v", s.Backup)
+	}
+	file := must(t, with(f.Backup, "correct horse battery"))
+	if s := must(t, f.Safety); s.Backup.At.Year() != 2020 {
+		t.Error("it counts before the browser took it")
+	}
+	ok(t, f.Handed(ctx, file.ID))
+	s := must(t, f.Safety)
+	raw, _ := f.app.GetSettingKV("cashflux:lastBackupAt")
+	if at, err := time.Parse(time.RFC3339, raw); err != nil || !s.Backup.Encrypted || s.Backup.At.Year() == 2020 || at.Unix() != s.Backup.At.Unix() {
+		t.Errorf("backup %+v, in the household %q", s.Backup, raw)
+	}
+	if last := f.told.receipts[len(f.told.receipts)-1]; last.Command != "device.handed" {
+		t.Errorf("told %+v", last)
+	}
+}
+
+func TestErase(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	ok(t, f.AddBook(ctx, "boat", "Boat"))
+	fill(t, f.app, "boat-loan")
+	must(t, f.StartSample)
+	refused(t, failed(f.Erase(ctx, "")), "name: "+settings.ProblemOtherName)
+	refused(t, failed(f.Erase(ctx, "Household")), "name: "+settings.ProblemOtherName)
+	gone := must(t, with(f.Erase, "  BOAT "))
+	if gone.Leave != "/" || len(f.drawer.values) != 0 || f.accounts() != "" || f.app.Settings().OpenAIKey != "" {
+		t.Errorf("%+v, %d values and %q are left", gone, len(f.drawer.values), f.accounts())
+	}
+	if _, there := f.app.GetSettingKV("cashflux:websearch-key"); there {
+		t.Error("a key is left")
+	}
+}

@@ -256,19 +256,24 @@ type AIDevice interface {
 	// they belong to the household.
 	Service(ctx context.Context) (Service, error)
 	// SetAIMode is refused with ProblemNoKey for AIKey without a key, and with ProblemNoServer for
-	// AIServer while sync is not on.
+	// AIServer while sync is not on. Turning AIKey on tests the key first: it goes to Service.Address,
+	// and AI stays off with ProblemKeyRefused at "key" or with ProblemUnreachable. While AI is off
+	// nothing here makes a request.
 	SetAIMode(ctx context.Context, mode AIMode) error
-	// SetKey tests a key and saves it on this device when the service takes it, and turns AI on. The
-	// key goes only to the address in the draft. It is refused with ProblemAddress at "address" unless
-	// that starts with https or is this device, with ProblemKeyRefused at "key", and with
-	// ProblemUnreachable.
+	// SetKey saves a key on this device. While AI is off it is saved as Untested and sent nowhere. While
+	// AI is on it is tested first, at the address in the draft and nowhere else, and is then in use. It
+	// is refused with ProblemAddress at "address" unless that starts with https or is this device, with
+	// ProblemNoKey at "key" without one, with ProblemKeyRefused at "key", and with ProblemUnreachable;
+	// the key before it then stays.
 	SetKey(ctx context.Context, draft KeyDraft) error
 	// RemoveKey forgets the key and turns AI off when it was in use.
 	RemoveKey(ctx context.Context) error
 	// SetModel takes one of Service.Models or the name of another, for an own service.
 	SetModel(ctx context.Context, model string) error
-	// SetWebKey saves the key for searching the web. An empty one forgets it.
-	SetWebKey(ctx context.Context, key string) error
+	// RemoveOldWebKey deletes the key for searching the web that an earlier version kept, everywhere on
+	// this device, also in workspaces that are not open and in copies. Nothing uses it any more. It is
+	// refused with ProblemDamaged, and nothing is changed, when a copy that may hold it cannot be read.
+	RemoveOldWebKey(ctx context.Context) error
 }
 
 // Service is the section about AI.
@@ -279,13 +284,16 @@ type Service struct {
 	ServerReady bool
 	// KeyEnd is the last four characters of the key, or empty without one.
 	KeyEnd string
+	// Untested: there is a key that no service was asked about yet.
+	Untested bool
 	// Address is that of an own service, or empty for OpenAI.
 	Address string
 	Model   string
-	// Models are those the service offers, as last asked. It is asked again when AI is on.
+	// Models are those the service offers, as last asked. There are none while the key is Untested.
 	Models []string
-	// WebKeyEnd is as KeyEnd, for searching the web.
-	WebKeyEnd string
+	// OldWebKey says that a key for searching the web is left from an earlier version. It is in no
+	// file, and stays until RemoveOldWebKey.
+	OldWebKey bool
 	// Limit and Spent are of the calendar month, in US dollars.
 	Limit *money.Money
 	Spent money.Money
