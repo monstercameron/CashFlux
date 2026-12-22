@@ -16,6 +16,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -223,14 +225,7 @@ func cellString(c wsCell, shared []string) string {
 	switch c.Type {
 	case "s":
 		// Shared string: V is the 0-based index.
-		idx := 0
-		for _, ch := range c.V {
-			if ch < '0' || ch > '9' {
-				break
-			}
-			idx = idx*10 + int(ch-'0')
-		}
-		if idx < len(shared) {
+		if idx, err := strconv.Atoi(strings.TrimSpace(c.V)); err == nil && idx >= 0 && idx < len(shared) {
 			return shared[idx]
 		}
 		return c.V
@@ -244,6 +239,43 @@ func cellString(c wsCell, shared []string) string {
 		}
 		return "FALSE"
 	default:
-		return c.V // numeric, date serial, etc.
+		return number(c.V)
 	}
+}
+
+// number returns a number, or the number of a day, as Excel shows it. A file holds the binary number
+// closest to what was typed, so 42.37 is stored as 42.369999999999997; only 15 digits of it mean
+// something (https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result).
+func number(stored string) string {
+	stored = strings.TrimSpace(stored)
+	n, _, err := big.ParseFloat(stored, 10, 256, big.ToNearestEven)
+	if err != nil || n.IsInf() {
+		return stored
+	}
+	if size := n.MantExp(nil); size > 256 || size < -256 {
+		return stored // no amount and no day is that large or small
+	}
+	return plain(n.Text('e', 14))
+}
+
+// plain writes a number like -4.23700000000000e+01 without an exponent: -42.37.
+func plain(scientific string) string {
+	mantissa, exponent, _ := strings.Cut(scientific, "e")
+	sign := ""
+	if strings.HasPrefix(mantissa, "-") {
+		sign, mantissa = "-", mantissa[1:]
+	}
+	digits := strings.TrimRight(strings.Replace(mantissa, ".", "", 1), "0")
+	if digits == "" {
+		return "0"
+	}
+	point, _ := strconv.Atoi(exponent)
+	point++
+	switch {
+	case point <= 0:
+		return sign + "0." + strings.Repeat("0", -point) + digits
+	case point >= len(digits):
+		return sign + digits + strings.Repeat("0", point-len(digits))
+	}
+	return sign + digits[:point] + "." + digits[point:]
 }
