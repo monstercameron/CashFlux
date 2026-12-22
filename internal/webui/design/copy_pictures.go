@@ -16,6 +16,7 @@ var copyPictures = i18n.Catalog{Messages: map[string]string{
 	"web.picture.numbers":      "Show the numbers",
 	"web.picture.what":         "What",
 	"web.picture.amount":       "Amount",
+	"web.picture.count":        "How many",
 	"web.picture.note":         "Note",
 	"web.picture.stop":         "Step {n} of {all}",
 	"web.picture.bands":        "What lies on each other",
