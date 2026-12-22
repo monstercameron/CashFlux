@@ -57,6 +57,8 @@ func TestWordStartMatchingHandlesLeftBoundaryAndCJK(t *testing.T) {
 		{"CHASE CREDIT CRD AUTOPAY", "auto", true},
 		{"上海星巴克咖啡", "星巴克", true},
 		{"渋谷のセブンイレブン", "セブンイレブン", true},
+		{"СУПЕР 12", "супер", true},
+		{"МОСУПЕР", "супер", false},
 		{"AMAZON.COM", ".com", true},
 		{"STORE#47", "#47", true},
 		{"POS1234NETFLIX", "netflix", false},
