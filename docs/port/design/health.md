@@ -157,44 +157,19 @@ Keys start with `web.health.`; plural forms are one / other. Amounts in sentence
 | how the score works; buttons | `score.says` Six things together make 100 points. What does not apply to you is left out, and the others count for more.<br>`score.bands` What the score means<br>`band.excellent` Excellent<br>`band.good` Good<br>`band.fair` Fair<br>`band.weak` Needs work<br>`band.critical` Needs attention<br>`band.range` {from} to {to}<br>`score.past` Earlier months are worked out again from your records, with today's budgets, limits and payments.<br>`score.private` It is about this household and is worked out on this device. It is not a credit score.<br>`open.accounts` Accounts<br>`open.transactions` Transactions<br>`open.bills` Bills<br>`open.debts` Debts<br>`open.credit` Card habits<br>`open.budgets` Budgets<br>`open.worth` Net worth |
 
 ## 9. Missing
-**`internal/kernel/health`** (#375), all in one query. The wrong figures of #557 are fixed on the way.
-
-```go
-type API interface { Page(ctx context.Context) (Page, error) }
-type Page struct {
-	Today time.Time; CanEdit, Empty bool
-	Score *Score; Ready time.Time     // no score: the day the first whole month is complete, zero when time does not help
-	Factors, NotCounted []Factor      // most points lost first; what is not counted has a Reason
-	History []Reading; Change int     // at most 11 month ends and today, none before the first whole month; against the one before
-	Shocks []Shock; Missing []string  // Missing: every currency left out of a figure here
-	Months []MonthFlow                // the whole months the averages are from, 1 to 3
-	Kept *Kept; Reserve *Reserve; Payments *Payments; Budgets *Budgets; Cards *Cards; Worth *Worth // evidence; nil when unknown
-}
-type Score struct { Points int; Band Band; Gap FactorKind; Deducted int } // Gap "" when no points are lost. Page.Bands []BandRange{Band; From, To int}
-type Factor struct { Kind FactorKind; Points, Of int; Rating Rating // Good, Short, NoPoints
-	Value int                        // hundredths of a percent; tenths of a month for reserve; budgets kept for budgets
-	GoodFrom int                     // percent of its points at the target, for the mark on the bar
-	Short *money.Money               // what is missing to the target; nil when met or not an amount
-	Reason Reason; Day time.Time; Missing []string; AccountID string } // of NotCounted. AccountID: the only card without a limit
-type Reading struct { Day time.Time; Points int; Band Band }; type Shock struct { Kind ShockKind; Standard int; Sizes []Outcome } // Standard: index of the size on the page
-type Outcome struct { Percent int; Bill money.Money; State OutcomeState // Spare, Lasts, NoCash, Left, Debt, More, NoCards, Unknown
-	Amount money.Money; Tenths int64; Interest, Yearly *money.Money }
-type MonthFlow struct { From, To time.Time; In, Out, Kept money.Money }; type Kept struct { In, Out, Left money.Money; Higher []Habit; Bills kernel.Total } // Habit{CategoryID, Name; Recent, Usual money.Money; From, To}
-type Reserve struct { Cash, Month money.Money; Accounts []Item }    // Item{ID, Name string; Amount money.Money}
-type Payments struct { Month, Income money.Money; Debts []Debt }    // Debt{Item; Known bool}
-type Budgets struct { Kept, Count int; Last bool; Over []Item; Month time.Time } // Last: last month, because this one has just started
-type Cards struct { Owed, Limits money.Money; Cards []Card }        // Card{Item; Limit *money.Money}
-type Worth struct { Before, Now money.Money; Day time.Time }
-```
-
-- **Points add up**: `Of` to 100, and `Points` less `Deducted` to the score, which is the one of today's rules. Share out the points *lost*, largest remainder first, so that a perfect factor shows all of its points. Weights, scales, bands and the deduction stay as they are, except that without income `kept` counts as 0, and `payments` too when there are debts.
-- `Value` is rounded to what is shown (whole percent, one decimal for `worth`), but never across the target: 4.96% is not shown as "5%" and short.
-- **Net worth over 6 months** starts on the same day as `/networth?months=6` (Jul 1), not a month earlier as today. Sizes of a bill: round amounts near a quarter, half, one and two months of spending, the second one standard.
+**`internal/kernel/health`** (#375): the interface is written, `internal/kernel/health/api.go`. It has the rules of the score, what every figure counts, how it is rounded and why a factor is left out, and it settles the wrong figures of #557. Nothing in this document adds to it.
 
 **One function for several areas**, in pure packages, because pages must agree:
-- **Months covered**, for Health, Net worth (`Reserve`), Fix my finances and Home. To decide: Net worth leaves out loan payments booked as transfers. Without income they still have to be paid, so this design includes them, and Net worth should too. A first month that is not complete must not count.
+- **Months covered**, for Health, Net worth (`Reserve`), Fix my finances and Home. Loan payments count, also those booked as transfers (DECISIONS.md). A first month that is not complete must not count.
 - The **score with its factors**, for Home: "Your money health is 66 out of 100" and the three lines that cost most, each to `/health?open=<word>`. Fix my finances needs the inputs.
 - What bills and subscriptions cost a month, as on Bills; card limits in use, as in `/debt?view=credit`.
 
-**Shared parts** in `internal/webui/design`: `func Months(ctx context.Context, tenths int64) string` ("2.3 months", "1 month", "14 months" from 10 on, "less than a month" below 1), `func Percent(hundredths int) string` ("12%", "3.1%"), `func ShortMonth(day time.Time) string` ("Jan", for charts), and panels beside a list, as on Net worth. **Address table**: nothing new; words after `open` are the page's own.
+**Shared parts** in `internal/webui/design`: `Months`, `Percent`, `ShortMonth`, `Record`, `Whole`, and `Beside` for the panels beside the list. **Address table**: nothing new; words after `open` are the page's own.
 **Other pages**: Transactions must read `category`, `from`, `to`; Debt `open` and `view=credit`; Budgets `open` with `month`. **Widgets, Werks**: nothing.
+
+## 10. What building showed
+- "What counts" and "Not counted" are two panels with a title of their own, not two groups: the title of a group is smaller than that of the panels beside it. The note about shared points is in "How this is worked out".
+- Budgets say "2 went over" in their row, because "8 of 10" stood there twice. Without debts the row names no target.
+- The distance to a good figure stands under the points, as "To reach 3 months: $2,464" or "Above 30%: $600".
+- The month by month list names what came in and went out, and opens the transactions of that month.
+- With a rate missing, the second sentence is "Amounts in CHF are not part of that, because they have no exchange rate."
