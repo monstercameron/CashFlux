@@ -64,9 +64,10 @@ Top to bottom, and in this order in the markup:
 
 1. **Head.** Title, at most one filter that rules the whole page (usually the period), one main action. Everything else goes in a "More" menu.
 2. **Answer.** One or two sentences, from the kernel's view model. It states the result, never a tip or a greeting. When it cannot be known, it says what is missing: "Add an account to see what you can spend."
-3. **Attention.** Up to three things that need a decision, worst first, each with the action that fixes it. Absent when there are none. No "all good" box.
+   The answer is **one large sentence with one figure**, at most three lines on a phone. Everything else is a note under it, set as text.
+3. **Attention.** Up to three things that need a decision, worst first, each with the action that fixes it. Absent when there are none. No "all good" box. When a notice offers the main action of the page, the main button is left out or quiet; it comes back when the notice is dismissed.
 4. **Showpiece.** See below. It is the page's main evidence, wide, and never decoration.
-5. **The list or table** behind it.
+5. **The list or table** behind it. A shortened list says how many more there are.
 6. **Everything else**, in panels, collapsed if few people need it.
 
 Left aligned. Panels sit directly on the paper. **No panel inside a panel.** A group inside a panel gets a heading and space, not another box. Do not chop a list into cards: rows are for things you compare, cards only for things you browse by picture.
@@ -218,7 +219,7 @@ Opening adds to the history, so Back closes. One drawer is open at a time.
 
 - Say what it is or does. "Save changes", then "Changes saved". A button and its message use the same verb.
 - Short, plain, second person. No jargon: "money left", not "remaining allocation". No exclamation marks, no praise, no blame.
-- Money: `$1,204.50`; whole units in sentences and charts when cents do not matter. A minus sign for money out in registers; none where the column already says so.
+- Money: `$1,204.50`; whole units in sentences and charts when cents do not matter. A minus sign for money out in registers; none where the column already says so. In code: `AmountText` in sentences, `FullAmount` with its cents in lists, columns and cards. A currency code stands with a no-break space, so that no line ends between the two.
 - Dates: "today", "Friday" within a week, "3 Apr" this year, "3 Apr 2027" otherwise, in the person's own format.
 - Every string is a message in the page's own `copy.go`, a Werks `i18n.Catalog` named `Copy`, key `web.<page>.<what>`. Problem codes of the kernel keep their wording in `internal/i18n`. Never join sentences from parts; use one message with arguments, and plural forms.
 - No middle dots or dashes between facts on a line. Put them in columns or on separate lines.
