@@ -45,13 +45,17 @@ var (
 	keyAmount = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: clamp(2rem, 11cqi, 3.25rem); font-weight: var(--fw-weight-semibold); font-variant-numeric: lining-nums; line-height: 1.1; letter-spacing: -0.01em; white-space: nowrap"))...)
 	}}
+	// Beside an amount in large text a name would have room for one letter. There the amount goes below it.
 	sumList = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--fw-space-md); margin: 0; padding: var(--fw-space-sm) 0 0; list-style: none"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--fw-space-md); margin: 0; padding: var(--fw-space-sm) 0 0; list-style: none"),
+			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")))
 	}}
 	sumRow = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding-block: var(--fw-space-xs); border-block-start: var(--fw-line-subtle); line-height: var(--fw-leading-normal)"))
 	}}
-	sumWords  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: grid; min-width: 0; overflow-wrap: anywhere")) }}
+	sumWords = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; min-width: 0; overflow-wrap: break-word"))
+	}}
 	sumDetail = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("font-size: var(--fw-text-sm); color: var(--fw-muted)"))
 	}}

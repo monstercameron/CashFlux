@@ -86,6 +86,15 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		// The buttons in the head of a panel go below its title before the title breaks inside a word. The
 		// widget lets the title shrink to nothing: monstercameron/GoWebFrameWidgets#267.
 		css.Global(css.LayerWhen, "[data-open] > :is(h2, h3, h4, h5, h6):first-child", css.Decls("flex-basis: min-content")),
+		// Widgets leaves these narrower than a finger needs: the button that closes a drawer, the one that
+		// takes a chip off, the one that opens a list, and the links in the bar of the app
+		// (monstercameron/GoWebFrameWidgets#265 and #270).
+		css.GlobalMedia(css.LayerWhen, ds.Coarse, `[role="dialog"] h2 + button`, css.Decls("min-inline-size: var(--fw-touch-target)")),
+		css.GlobalMedia(css.LayerWhen, ds.Coarse, `button[id$="-remove"]`, css.Decls("min-inline-size: var(--fw-touch-target); min-block-size: var(--fw-touch-target)")),
+		css.GlobalMedia(css.LayerWhen, ds.Coarse, "input ~ button[aria-controls]::after", css.Decls(`content: ""; position: absolute; inset: -0.375rem`)),
+		css.GlobalMedia(css.LayerWhen, ds.Coarse, "header[data-sticky] a[href]", css.Decls("min-block-size: var(--fw-touch-target)")),
+		// With large text on a phone the title of a drawer breaks between words, not inside them.
+		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
 		// Without a title there is nothing for the first setting to be kept apart from.
 		css.Global(css.LayerWhen, "ul[data-untitled] > li:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
 	}, theme.Globals()...), paperCSS(theme)...)

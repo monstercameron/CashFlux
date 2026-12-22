@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -56,8 +57,10 @@ var (
 	headStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md)"))
 	}}
+	// A title asks for as much room as two lines of it take. On a phone the buttons go below it when they
+	// would leave it less.
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 0; min-width: min-content; margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), ds.FocusRing)
+		return css.Style(css.Decls("flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), ds.FocusRing)
 	}}
 	noteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; color: var(--fw-muted)"))
@@ -105,7 +108,8 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 }
 
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
-	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1), h.Text(title))}
+	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1),
+		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(len([]rune(title(t)))) }), h.Text(title))}
 	// On a phone the title shares its line with the buttons, and the scope comes below them.
 	below := rx.Getter[bool](rx.Const(false))
 	if o.Scope != nil {

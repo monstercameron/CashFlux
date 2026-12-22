@@ -54,7 +54,7 @@ var (
 			css.Media(ds.AtMD, css.Decls("--piece-inset: var(--fw-space-lg)")))
 	}}
 	quietStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: 0px; --piece-end: 0.5rem; --piece-height: clamp(9rem, 32cqi, 15rem); --piece-title: var(--fw-text-base); container-type: inline-size; min-width: 0"))
+		return css.Style(css.Decls("--piece-inset: 0px; --piece-end: 0.5rem; --piece-read: 1.375rem; --piece-height: clamp(9rem, 32cqi, 15rem); --piece-title: var(--fw-text-base); container-type: inline-size; min-width: 0"))
 	}}
 	pieceBody = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md); padding: var(--fw-space-md) var(--piece-inset)"))
@@ -67,7 +67,7 @@ var (
 	}}
 	// The line that reads out has its place from the start, so that nothing jumps when it speaks.
 	readStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-start; align-content: flex-start; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-sm); min-height: 2.75rem; line-height: var(--fw-leading-tight)"),
+		return css.Style(css.Decls("flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-start; align-content: flex-start; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-sm); min-height: var(--piece-read, 2.75rem); line-height: var(--fw-leading-tight)"),
 			css.Container("(min-width: 40rem)", css.Decls("flex: 0 0 54%; justify-content: flex-end; text-align: end")))
 	}}
 	readName  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("color: var(--fw-muted)")) }}
