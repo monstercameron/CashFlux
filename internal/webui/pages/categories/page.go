@@ -2,8 +2,8 @@
 
 // Package categories is the page that keeps the categories tidy. page.go holds the page and what it
 // says first, list.go the two lists, tools.go what finds and orders them, look.go what the address
-// asks for, drawer.go what opens beside them, record.go one category, form.go and merge.go the
-// forms, and copy.go the wording.
+// asks for, drawer.go what opens beside them, uneven.go the receipts whose parts do not add up,
+// record.go one category, form.go and merge.go the forms, and copy.go the wording.
 package categories
 
 import (
@@ -130,6 +130,9 @@ func opening(ctx context.Context, now categories.Page) *design.Opening {
 			ID: "rate", Tone: design.Watch, Text: design.Say("web.categories.answer.rate", design.Word("currencies", listed(ctx, now.Missing))),
 			Action: widgets.Action{ID: "addRate", Label: kit.Msg("web.categories.answer.addRate"), Href: "/settings?view=currencies"},
 		})
+	}
+	if now.Uneven.Count > 0 {
+		out.Attention = append(out.Attention, uneven(ctx, now.Uneven))
 	}
 	for _, twin := range now.Twins {
 		out.Attention = append(out.Attention, attention(twin, now.CanEdit))

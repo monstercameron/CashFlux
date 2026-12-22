@@ -50,6 +50,19 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.twin.in":        "“{name}” is there twice in {parent}.",
 	"web.categories.twin.merge":     "Merge them",
 	"web.categories.twin.look":      "Look at one",
+
+	"web.categories.uneven.out":              "A receipt of {amount} from {payee} counts whole under “{category}”: its parts are {gap} short.",
+	"web.categories.uneven.out.over":         "A receipt of {amount} from {payee} counts whole under “{category}”: its parts are {gap} more than that.",
+	"web.categories.uneven.out.unnamed":      "A receipt of {amount} counts whole under “{category}”: its parts are {gap} short.",
+	"web.categories.uneven.out.unnamed.over": "A receipt of {amount} counts whole under “{category}”: its parts are {gap} more than that.",
+	"web.categories.uneven.in":               "Income of {amount} from {payee} counts whole under “{category}”: its parts are {gap} short.",
+	"web.categories.uneven.in.over":          "Income of {amount} from {payee} counts whole under “{category}”: its parts are {gap} more than that.",
+	"web.categories.uneven.in.unnamed":       "Income of {amount} counts whole under “{category}”: its parts are {gap} short.",
+	"web.categories.uneven.in.unnamed.over":  "Income of {amount} counts whole under “{category}”: its parts are {gap} more than that.",
+	"web.categories.uneven.several":          "{count} transactions each count whole in one category: their parts do not add up.",
+	"web.categories.uneven.several.total":    "{count} transactions each count whole in one category, {amount} together: their parts do not add up.",
+	"web.categories.uneven.open":             "Open it",
+	"web.categories.uneven.review":           "Review them",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.categories.answer.some": {
 		One:   "{count} transaction has no category yet.",
