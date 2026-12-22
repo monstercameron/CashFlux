@@ -226,6 +226,7 @@ func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
 		func() (err error) { data.CustomDefs, err = kernel.List(r, kernel.CustomFields); return },
 		func() (err error) { data.Molecules, err = kernel.List(r, kernel.Molecules); return },
 		func() (err error) { data.Settled, err = kernelread.Settled(r); return },
+		func() (err error) { data.Keep, err = kernelread.AmountToKeep(r, c.rates); return },
 	} {
 		if err := load(); err != nil {
 			return coverformula.Context{}, err

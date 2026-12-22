@@ -65,6 +65,8 @@ type Data struct {
 	Recurring    []domain.Recurring
 	// Earmarks are the transfers that somebody decided on and has not made. They leave safe_to_spend.
 	Earmarks []domain.Earmark
+	// Keep is the cash that the household wants to have at all times. It leaves safe_to_spend.
+	Keep money.Money
 	// Settled knows which bills are dealt with, so that bills_due and safe_to_spend leave them out.
 	// Without it none is.
 	Settled bills.Settled
@@ -188,6 +190,7 @@ var atomNames = []string{
 	"essential_monthly",        // derived ESSENTIAL month: fixed recurring commitments + trailing essential (non-flex) spend (GL3)
 	"aside_in_cash",            // Σ set aside for goals in the accounts of liquid_cash, at most what each holds
 	"planned_transfers",        // Σ shared out and still to be transferred out of liquid_cash
+	"kept_back",                // what stays of liquid_cash because the household wants an amount at all times
 	"earmarked_total",          // Σ virtual goal earmarks across all goals (reserved-in-place, uncommitted)
 	"accounts",                 // count of non-archived accounts
 	"asset_accounts",           // count of non-archived asset-class accounts
@@ -197,7 +200,7 @@ var atomNames = []string{
 	"credit_limit_total",       // Σ credit limits of non-archived credit-card accounts
 	"min_payments_total",       // Σ minimum monthly payments across non-archived liabilities
 	"interest_drag_monthly",    // Σ monthly interest cost to hold every liability at its APR (AC4)
-	"idle_cash",                // liquid cash beyond this month's bills + goal set-asides (AC15)
+	"idle_cash",                // liquid cash beyond everything safe_to_spend takes off (AC15)
 	"cash_runway_days",         // how long liquid cash lasts at the TRAILING burn (LF-6)
 	"idle_cash_forgone_annual", // yearly yield left on the table on idle_cash at the benchmark (AC15)
 	"idle_cash_benchmark",      // the user-entered benchmark APR% the forgone figure uses (AC15)
@@ -240,7 +243,7 @@ func DefaultMolecules() []domain.Molecule {
 		{Name: "net_worth", Formula: "assets - liabilities", Doc: "Everything you own minus everything you owe."},
 		{Name: "cashflow_net", Formula: "income - expense", Doc: "Net cash flow for the period (income minus spending)."},
 		{Name: "savings_rate", Formula: "clamp(safediv(income - expense, income, 0) * 100, -100, 100)", Doc: "Percent of income kept this period."},
-		{Name: "safe_to_spend", Formula: "liquid_cash - max(bills_due, 0) - max(aside_in_cash, 0) - max(goal_needs, 0) - max(planned_transfers, 0)", Doc: "Liquid cash less this month's bills, less what is set aside for goals in it, less what goals still need this month, less what is still to be transferred."},
+		{Name: "safe_to_spend", Formula: "liquid_cash - max(bills_due, 0) - max(aside_in_cash, 0) - max(goal_needs, 0) - max(planned_transfers, 0) - max(kept_back, 0)", Doc: "Liquid cash less this month's bills, less what is set aside for goals in it, less what goals still need this month, less what is still to be transferred, less what you want to keep at all times."},
 		{Name: "unreserved_cash", Formula: "liquid_cash - max(aside_in_cash, 0)", Doc: "Liquid cash that is not set aside for a goal."},
 		// BG8: one behavioral number, recomputed daily — the discretionary money still
 		// available divided by the days left in the period ("$23/day until the 1st").
@@ -505,7 +508,7 @@ func computeAtoms(d Data) map[string]float64 {
 	// addBillsSmartVars/addReportsVars below.
 	household := safespend.Household{
 		Accounts: d.Accounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled,
-		Goals: d.Goals, Earmarks: d.Earmarks, Rates: checkedRates, Today: d.Now, Balances: bals,
+		Goals: d.Goals, Earmarks: d.Earmarks, Keep: d.Keep, Rates: checkedRates, Today: d.Now, Balances: bals,
 	}
 	spendable := spendableOf(household, balancesErr)
 	liquid, liquidErr := money.New(spendable.cash, base), spendable.cashErr
@@ -538,11 +541,11 @@ func computeAtoms(d Data) map[string]float64 {
 	// idle-cash figure (AC15): liquid cash beyond everything that safe_to_spend takes off, priced at the
 	// user's benchmark yield, so the two figures reconcile.
 	var idle idlecash.Result
-	committed, idleErr := spendable.committed()
+	idleErr := spendable.allErr
 	if idleErr == nil {
 		idle = idlecash.Evaluate(idlecash.Inputs{
 			LiquidMinor:         liquid.Amount,
-			CommittedMinor:      committed,
+			CommittedMinor:      spendable.committed,
 			BenchmarkAPRPercent: d.IdleBenchmarkAPRPercent,
 		})
 	}
@@ -618,6 +621,7 @@ func computeAtoms(d Data) map[string]float64 {
 		"goal_needs":               major(goalNeeds),
 		"aside_in_cash":            major(spendable.aside),
 		"planned_transfers":        major(spendable.planned),
+		"kept_back":                major(spendable.kept),
 		"essential_monthly":        major(0), // filled below only when all required inputs are known
 		"earmarked_total":          major(earmarkedTotal),
 		"accounts":                 float64(active),
@@ -665,6 +669,7 @@ func computeAtoms(d Data) map[string]float64 {
 		delete(out, "earmarked_total")
 	}
 	if idleErr != nil {
+		delete(out, "kept_back")
 		delete(out, "idle_cash")
 		delete(out, "idle_cash_forgone_annual")
 	}
@@ -1858,6 +1863,7 @@ var atomSources = map[string]string{
 	"goal_needs":               "Σ prorated monthly goal contributions",
 	"aside_in_cash":            "Σ set aside for goals in the accounts that hold your liquid cash, for each account at most what it holds",
 	"planned_transfers":        "Σ shared out and still to be transferred out of your liquid cash",
+	"kept_back":                "What stays of your liquid cash because you want to have an amount at all times",
 	"earmarked_total":          "Σ virtual goal earmarks (reserved-in-place, uncommitted)",
 	"accounts":                 "count of non-archived accounts",
 	"asset_accounts":           "count of non-archived asset-class accounts",
@@ -1867,7 +1873,7 @@ var atomSources = map[string]string{
 	"credit_limit_total":       "Σ credit limits of non-archived credit-card accounts",
 	"min_payments_total":       "Σ minimum monthly payments across non-archived liabilities",
 	"interest_drag_monthly":    "Σ per-debt monthly interest cost (balance × APR/100 ÷ 12)",
-	"idle_cash":                "liquid cash beyond this month's bills + goal set-asides",
+	"idle_cash":                "liquid cash beyond this month's bills, goal set-asides and what you want to keep",
 	"idle_cash_forgone_annual": "idle_cash × the user's benchmark APR (yearly forgone yield)",
 	"idle_cash_benchmark":      "the user-entered benchmark yield the forgone figure uses",
 	"transactions":             "count of transactions",

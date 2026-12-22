@@ -605,7 +605,7 @@ func assistantFormulaUnit(metric widgetcatalog.Metric, defaults map[string]domai
 		return "custom_number"
 	}
 	switch metric.Name {
-	case "assets", "liabilities", "liquid_cash", "income", "expense", "bills_due", "goal_needs", "aside_in_cash", "planned_transfers", "earmarked_total", "net_worth", "cashflow_net",
+	case "assets", "liabilities", "liquid_cash", "income", "expense", "bills_due", "goal_needs", "aside_in_cash", "planned_transfers", "kept_back", "earmarked_total", "net_worth", "cashflow_net",
 		"safe_to_spend", "unreserved_cash", "daily_allowance", "remaining_discretionary", "revolving_balance", "credit_limit_total", "min_payments_total", "interest_drag_monthly":
 		return "base_currency_major"
 	case "savings_rate", "credit_utilization", "debt_to_asset_pct", "idle_cash_benchmark":

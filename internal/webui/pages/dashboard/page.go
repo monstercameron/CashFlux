@@ -138,7 +138,7 @@ func (p *home) body(ctx context.Context) h.Node {
 		return h.Fragment(
 			h.If(empty, p.welcome),
 			p.cash(ctx),
-			p.needsNow(ctx),
+			p.latePayments(ctx),
 			h.If(func(t *rx.Track) bool { return page(t).starting() }, p.setup),
 			h.If(func(t *rx.Track) bool { return !empty(t) }, p.tiles))
 	}})

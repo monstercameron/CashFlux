@@ -6,6 +6,7 @@ package dashboard_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/dashboard"
 )
 
@@ -47,13 +50,58 @@ func TestWhatIsSetAsideInTheSum(t *testing.T) {
 	s := h.open(t, "/")
 	for _, line := range []string{"You can spend $1,826 until Mar 31.", "Set aside for goals", "−$500.00", "−$100.00", "Still to transfer", "−$40.00", "$1,826.00",
 		"$300 for goals has no account yet, so it isn’t taken off.",
-		"$640 for goals and planned transfers is not taken off here."} {
+		"The amount at the top also takes off $640 for goals and planned transfers."} {
 		s.WaitFor(line, has(s, line))
 	}
 	leads(t, s, "Choose its account on Goals", "/goals")
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(210000))
 	s = h.open(t, "/")
 	s.WaitFor("the bills need it", has(s, "Your bills until Mar 31 need $38 of the money you set aside for goals."))
+}
+
+// Whatever the kernel takes off is on the page, also what it learns to take off later. Otherwise the
+// sum would not add up.
+func TestEveryPartOfTheSumIsShown(t *testing.T) {
+	h := household(t)
+	rent, car, fund := bill(20050), trip(90000), checking(0)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 10)
+	car.ID, car.Name, car.TargetDate, car.AccountID, car.CurrentAmount = "car", "Car", time.Time{}, "checking", usd(30000)
+	car.Allocations = []domain.GoalAllocation{{AccountID: "checking", Amount: usd(50000)}}
+	fund.ID, fund.Type = "fund", domain.TypeInvestment
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, car)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, fund)
+	kerneltest.Seed(t, h.Fixture, kernel.Earmarks, domain.Earmark{ID: "later", FromID: "checking", DestinationID: "fund", DestinationKind: domain.EarmarkKindAccount, Amount: usd(4000), Currency: "USD"})
+	if _, err := recurring.New(h.Kernel).SetKeep(t.Context(), usd(15000)); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := h.api.Page(t.Context(), dashboard.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := h.open(t, "/")
+	s.WaitFor("the sum", has(s, "How this adds up"))
+	parts, shown := reflect.ValueOf(answer.Spendable), 0
+	for i := range parts.NumField() {
+		var amount money.Money
+		switch part := parts.Field(i).Interface().(type) {
+		case kernel.Total:
+			amount = part.Amount
+		case money.Money:
+			amount = part
+		}
+		if amount.IsZero() {
+			continue
+		}
+		shown++
+		if text := s.Text(); !strings.Contains(text, design.FullAmount(amount)) && !strings.Contains(text, design.AmountText(amount)) {
+			t.Errorf("%s of %s is not on the page:\n%s", parts.Type().Field(i).Name, design.FullAmount(amount), text)
+		}
+	}
+	if shown < 9 {
+		t.Errorf("the household has only %d of the parts", shown)
+	}
+	s.WaitFor("what is kept back", has(s, "Kept back, as you asked"))
 }
 
 // The picture says in words what it shows, reads out its lowest day at rest, and names each payment
@@ -68,7 +116,7 @@ func TestTheCashDayByDay(t *testing.T) {
 	s.WaitFor("the end", has(s, "With every bill until Mar 31 paid, $2,466 is left."))
 	s.WaitFor("the lowest day", has(s, "Lowest: $2,466"))
 	s.WaitFor("the bill of that day", has(s, "Electricity −$96.00"))
-	s.WaitFor("what is not in it", has(s, "$100 for goals and planned transfers is not taken off here."))
+	s.WaitFor("what is not in it", has(s, "This line takes off bills only. The amount at the top also takes off $100 for goals and planned transfers."))
 	line := s.QueryAll(`[role="slider"]`)[0]
 	line.KeyDown("Home")
 	s.WaitFor("the first of the month", has(s, "Sun, Mar 1$3,000.00"))
@@ -92,6 +140,7 @@ func TestTheCashDayByDay(t *testing.T) {
 	rent.Amount = usd(-10000)
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
 	s = h.open(t, "/")
+	s.WaitFor("what is missing", has(s, "Your bills and goals are covered until Mar 31, but $134 is missing from what you want to keep."))
 	s.WaitFor("too little to keep", has(s, "The bills leave less than the $2,400 you want to keep, from Tuesday on."))
 	s.WaitFor("the amount on the picture", has(s, "Keep $2,400"))
 

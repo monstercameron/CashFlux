@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
@@ -98,6 +99,9 @@ const (
 	Fine SpendState = "fine"
 	// Spent means that nothing is left and nothing is missing.
 	Spent SpendState = "spent"
+	// KeepShort means that bills and goals are covered, nothing is left, and less stays than the household
+	// wants to have at all times.
+	KeepShort SpendState = "keepShort"
 	// GoalsShort means that the bills are covered and what is set aside can stay, but there is less than
 	// goals still ask for and than was shared out.
 	GoalsShort SpendState = "goalsShort"
@@ -114,8 +118,8 @@ type Late struct {
 	Count int
 }
 
-// Spendable is what can be spent this month: Left is Cash without Late, Bills, Aside, Goals and
-// Planned. It is the same figure as the variable safe_to_spend.
+// Spendable is what can be spent this month: Left is Cash without Late, Bills, Aside, Goals, Planned and
+// Keep. It is the same figure as the variable safe_to_spend.
 type Spendable struct {
 	State SpendState
 	// Until is the last day whose bills count, the last of the month.
@@ -139,20 +143,30 @@ type Spendable struct {
 	Goals kernel.Total
 	// Planned was shared out on Allocate and still has to be transferred out of Cash.
 	Planned kernel.Total
-	Left    kernel.Total
+	// Keep is what stays because the household wants to have an amount at all times, and at most what the
+	// other lines leave, so Left is never below zero because of it. KeepLacking is what is missing of
+	// that amount. Both are zero when nobody set one, and on the page of one member, whose cash is only a
+	// part of it.
+	Keep, KeepLacking money.Money
+	Left              kernel.Total
 	// Loose is what goals are said to have in these accounts without saying in which one. It may be
 	// anywhere, so it is not taken off.
 	Loose kernel.Total
-	// Lacking is how much is missing: in GoalsShort for the goals and what was shared out, in
-	// AsideShort of what is set aside, and in Short for the bills. It is zero in the other states.
+	// Lacking is how much is missing: in KeepShort of the amount to keep, in GoalsShort for the goals and
+	// what was shared out, in AsideShort of what is set aside, and in Short for the bills. It is zero in
+	// the other states.
 	Lacking money.Money
+	// Daily is what can be spent every day until the next income, over the next saving.DaysAhead days.
+	// It is planning.Cash.Daily, which has the same: DailyShort says that a later day ends below the
+	// amount to keep. Nil without an income in reach, without anything due, and for one member.
+	Daily *saving.Daily
 	// Old are the accounts behind Cash whose balance nobody has confirmed for too long.
 	Old []UnconfirmedRow
 }
 
 // CashLine plays the bills that Spendable takes off against the cash, up to Spendable.Until. It has no
-// income, so that nobody spends what has not arrived: the last day is Left, Aside, Goals and Planned
-// together.
+// income, so that nobody spends what has not arrived: the last day is Left, Aside, Goals, Planned and
+// Spendable.Keep together.
 type CashLine struct {
 	// Start is Spendable.Cash, before anything of the line is paid.
 	Start kernel.Total

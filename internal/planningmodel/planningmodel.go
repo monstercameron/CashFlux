@@ -43,6 +43,8 @@ type Snapshot struct {
 	GoalsErr        error
 	// Earmarks are the transfers that somebody decided on and has not made.
 	Earmarks []domain.Earmark
+	// Keep is the cash that the household wants to have at all times. The zero value is none.
+	Keep money.Money
 	// Settled knows which bills are dealt with. Without it none is.
 	Settled bills.Settled
 }
@@ -248,7 +250,7 @@ func (p *Prepared) forecasts(in Inputs) {
 func (p *Prepared) safeSpend(snapshot Snapshot, in Inputs, rates currency.Rates, base string) {
 	household := safespend.Household{
 		Accounts: snapshot.Accounts, Transactions: snapshot.Transactions, Recurring: snapshot.Recurring,
-		Goals: snapshot.Goals, Earmarks: snapshot.Earmarks, Settled: snapshot.Settled, Rates: rates, Today: in.Now,
+		Goals: snapshot.Goals, Earmarks: snapshot.Earmarks, Keep: snapshot.Keep, Settled: snapshot.Settled, Rates: rates, Today: in.Now,
 	}
 	if p.LiquidBalance.Err == nil {
 		value, err := household.CashTotal()
@@ -310,6 +312,8 @@ func (p *Prepared) affordability(in Inputs) {
 	if input.ReserveMinor < 0 {
 		input.ReserveMinor = 0 // preserve the Planning input's existing floor.
 	}
+	// What stays because of the amount to keep is not in what is left, so it is not reserved again.
+	input.ReserveMinor = max(input.ReserveMinor-p.SafeToSpend.Value.Kept, 0)
 	value, err := afford.CanAffordChecked(input.AmountMinor, p.SafeToSpend.Value.Left, p.CurrentMonthNet.Value, input.Months, input.ReserveMinor)
 	if err != nil {
 		p.Affordability = unavailableFact(p.Affordability, "purchase projection could not be calculated", err)

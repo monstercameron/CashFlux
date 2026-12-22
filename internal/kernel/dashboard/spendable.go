@@ -100,7 +100,7 @@ func (f *facts) late() (Late, error) {
 }
 
 var states = map[safespend.Verdict]SpendState{
-	safespend.Free: Fine, safespend.Spent: Spent, safespend.GoalsShort: GoalsShort, safespend.AsideShort: AsideShort, safespend.Short: Short,
+	safespend.Free: Fine, safespend.Spent: Spent, safespend.KeepShort: KeepShort, safespend.GoalsShort: GoalsShort, safespend.AsideShort: AsideShort, safespend.Short: Short,
 }
 
 // spendable answers what can be spent until the end of the month.
@@ -112,13 +112,46 @@ func (f *facts) spendable() (Spendable, error) {
 	out := Spendable{
 		State: Unknown, Until: spend.Until, Cash: spend.Cash, Late: spend.Late, LateCount: len(spend.Owed.Late), Bills: spend.Bills, BillCount: len(spend.Owed.Open),
 		Aside: spend.Aside, Goals: spend.Goals, Planned: spend.Planned, Left: spend.Left, Loose: spend.Loose, Lacking: money.Zero(f.rates.Base),
+		Keep: spend.Keep, KeepLacking: spend.KeepLacking,
 	}
 	if len(spend.Accounts) == 0 {
 		return out, nil
 	}
 	out.State, out.Lacking = states[spend.Verdict], spend.Lacking
+	if out.Daily, err = f.daily(); err != nil {
+		return Spendable{}, err
+	}
 	out.Old, err = f.oldBalances(spend.Accounts)
 	return out, err
+}
+
+// daily is what Planning says about the days until the next income. The forecast is about the cash of the
+// whole household, so there is none for one member.
+func (f *facts) daily() (*saving.Daily, error) {
+	if f.limited {
+		return nil, nil
+	}
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
+	}
+	ahead, err := book.Forecast(f.today.AddDate(0, 0, saving.DaysAhead))
+	if err != nil {
+		return nil, err
+	}
+	return book.Daily(ahead)
+}
+
+// savings reads what is saved for and what is due, once.
+func (f *facts) savings() (*saving.Book, error) {
+	if f.saved == nil {
+		book, err := saving.Read(f.r, f.now)
+		if err != nil {
+			return nil, err
+		}
+		f.saved = &book
+	}
+	return f.saved, nil
 }
 
 // toSpend is what every page says about the money there is, for the accounts and goals in view.
@@ -126,11 +159,12 @@ func (f *facts) toSpend() (saving.ToSpend, error) {
 	if f.spend != nil {
 		return *f.spend, nil
 	}
-	book, err := saving.Read(f.r, f.now)
+	book, err := f.savings()
 	if err != nil {
 		return saving.ToSpend{}, err
 	}
 	spend, err := book.ToSpend(saving.View{
+		Member: f.limited,
 		Account: func(id string) bool {
 			return slices.ContainsFunc(f.accounts, func(a domain.Account) bool { return a.ID == id })
 		},

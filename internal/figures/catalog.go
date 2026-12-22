@@ -83,7 +83,7 @@ var fixed = map[Subject]map[string]kind{
 		"budgets": number, "days_left": number, "remaining_discretionary": amount, "daily_allowance": amount,
 	},
 	OfGoals: {
-		"goals": number, "goal_needs": amount, "aside_in_cash": amount, "planned_transfers": amount, "earmarked_total": amount,
+		"goals": number, "goal_needs": amount, "aside_in_cash": amount, "planned_transfers": amount, "kept_back": amount, "earmarked_total": amount,
 	},
 	OfDebts: {
 		"debt_count": number, "revolving_balance": amount, "credit_limit_total": amount,

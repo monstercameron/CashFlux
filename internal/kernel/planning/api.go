@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -133,38 +134,20 @@ type Cash struct {
 	Missing []string
 }
 
-// DailyState says what holds back spending until the next income.
-type DailyState string
-
-const (
-	// DailyFree means that something can be spent every day. Amount is above zero.
-	DailyFree DailyState = "free"
-	// DailyShort means that a day ends below the amount to keep already, or below zero where nobody set
-	// one. Day is the one of Cash.Trouble, and Short is what is missing on it. Amount is zero.
-	DailyShort DailyState = "short"
-	// DailyGoals means that some day needs all there is once Goals is left alone. Amount is zero.
-	DailyGoals DailyState = "goals"
-	// DailyNone means that some day leaves nothing above the amount to keep, or less than a cent for
-	// every day, though none is short and no goal wants anything. Amount is zero.
-	DailyNone DailyState = "none"
+// Daily is what can be spent every day until Cash.Payday, besides what is due. Home says the same, by the
+// same function.
+type (
+	Daily      = saving.Daily
+	DailyState = saving.DailyState
 )
 
-// Daily is what can be spent every day from today to the day before Cash.Payday, besides what is due.
-// Whoever does so ends no day of Cash.Days with less than the amount to keep and Goals together, not
-// even those after the next income. CashFlux.Planning.daily_keeps proves it.
-type Daily struct {
-	State DailyState
-	// Amount is rounded down and never below zero.
-	Amount money.Money
-	// Day is the first day that allows no more than Amount.
-	Day time.Time
-	// Short is what is missing on Day to the amount to keep. Nil in the other states.
-	Short *money.Money
-	// Goals is left alone: what is set aside for goals in the cash, what they still ask for this month,
-	// and what was shared out and still has to be transferred. It is never below zero. saving.ToSpend
-	// leaves the same out of what can be spent this month.
-	Goals money.Money
-}
+// The states of Daily.
+const (
+	DailyFree  = saving.DailyFree
+	DailyShort = saving.DailyShort
+	DailyGoals = saving.DailyGoals
+	DailyNone  = saving.DailyNone
+)
 
 // CashMove is money that comes in, above zero, or goes out, below zero.
 type CashMove struct {
@@ -226,7 +209,7 @@ const (
 //
 // What there is to spend in a later month is what there is now, and for every whole month after this
 // one, up to and including that month, what a usual month keeps, less what the goals ask for in it.
-// What must be left is the amount to keep.
+// What is missing of the amount to keep comes first.
 type Purchase struct {
 	Today   time.Time
 	CanEdit bool
@@ -236,7 +219,8 @@ type Purchase struct {
 	// Month is the first day of the month asked for, zero for now.
 	Month time.Time
 	// Until is the last day of this month, until which Free has to do. Free is what Home says can be
-	// spent, by the same function. It may be below zero; Overspent is then what is missing, above zero.
+	// spent, by the same function: the amount to keep is off it already. It may be below zero; Overspent
+	// is then what is missing, above zero.
 	Until     time.Time
 	Free      kernel.Total
 	Overspent *money.Money
@@ -275,9 +259,10 @@ type LineKind string
 // The lines, in their order. One whose amount is zero is left out, except LineFree, LinePrice and the
 // result. LineHave is only there for a later month.
 const (
-	LineFree    LineKind = "free"
-	LineUsual   LineKind = "usual"
-	LineGoals   LineKind = "goals"
+	LineFree  LineKind = "free"
+	LineUsual LineKind = "usual"
+	LineGoals LineKind = "goals"
+	// LineKeep is what is missing of the amount to keep. What stays of it is not in LineFree.
 	LineKeep    LineKind = "keep"
 	LineHave    LineKind = "have"
 	LinePrice   LineKind = "price"

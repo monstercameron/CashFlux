@@ -32,8 +32,11 @@ type Household struct {
 	Earmarks []domain.Earmark
 	// Settled knows which bills are dealt with. Without it none is.
 	Settled bills.Settled
-	Rates   currency.Rates
-	Today   time.Time
+	// Keep is the cash that the household wants to have at all times. The zero value is none. One without a
+	// currency was saved before the household chose its own, and is in that of Rates.
+	Keep  money.Money
+	Rates currency.Rates
+	Today time.Time
 	// Balances are those at the end of today, by account, for a caller that has them already.
 	Balances map[string]money.Money
 }
@@ -202,9 +205,7 @@ func paidInto(place string, shared []domain.Earmark, owed Owed) (money.Money, er
 // Answer says what is left to spend, and why.
 type Answer struct {
 	Parts
-	Verdict Verdict
-	// Left and all the parts that are taken off add up to Cash.
-	Left, Lacking int64
+	Judgement
 }
 
 // Answer works out what is left to spend until the end of the month, in the base currency of Rates. A
@@ -229,6 +230,9 @@ func (h Household) Answer() (out Answer, err error) {
 	if err != nil {
 		return Answer{}, err
 	}
+	if out.Keep, err = h.Wanted(); err != nil {
+		return Answer{}, err
+	}
 	for _, part := range []struct {
 		total *int64
 		what  string
@@ -241,8 +245,19 @@ func (h Household) Answer() (out Answer, err error) {
 			return Answer{}, err
 		}
 	}
-	out.Verdict, out.Left, out.Lacking, err = out.Judge()
+	out.Judgement, err = out.Judge()
 	return out, err
+}
+
+// Wanted is Keep in the base currency of Rates, and zero when there is none.
+func (h Household) Wanted() (int64, error) {
+	if !h.Keep.IsPositive() {
+		return 0, nil
+	}
+	if h.Keep.Currency == "" {
+		return h.Keep.Amount, nil
+	}
+	return h.Total("the amount to keep", Part{Amounts: []money.Money{h.Keep}})
 }
 
 // CashTotal adds up Cash.

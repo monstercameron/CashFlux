@@ -27,6 +27,7 @@ var verdicts = map[dashboard.SpendState]verdict{
 	dashboard.Spent:      {"web.dashboard.answer.spent", "web.dashboard.answer.spent.member", design.Plain},
 	dashboard.GoalsShort: {"web.dashboard.answer.goals", "web.dashboard.answer.goals.member", design.Watch},
 	dashboard.AsideShort: {"web.dashboard.answer.aside", "web.dashboard.answer.aside.member", design.Watch},
+	dashboard.KeepShort:  {"web.dashboard.answer.keep", "web.dashboard.answer.keep", design.Watch},
 	dashboard.Short:      {"web.dashboard.answer.short", "web.dashboard.answer.short.member", design.Bad},
 	dashboard.Unknown:    {"web.dashboard.answer.unknown", "web.dashboard.answer.unknown", design.Plain},
 }

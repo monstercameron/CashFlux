@@ -26,6 +26,9 @@ const (
 	Free Verdict = "free"
 	// Spent means that everything has a purpose and nothing is left.
 	Spent Verdict = "spent"
+	// KeepShort means that bills and goals are covered and less stays than the household wants to have at
+	// all times. Nothing is left to spend then.
+	KeepShort Verdict = "keep-short"
 	// GoalsShort means that the bills are covered and what is set aside can stay, but there is less than
 	// goals still ask for and than was shared out.
 	GoalsShort Verdict = "goals-short"
@@ -41,12 +44,26 @@ type Parts struct {
 	// Aside is set aside for goals in the cash, Goals is what goals still ask for this month, and
 	// Planned what was shared out and still has to be transferred out of the cash.
 	Aside, Goals, Planned int64
+	// Keep is what the household wants to have at all times, zero when it did not say.
+	Keep int64
 }
 
-// Judge returns what is left, so that Left and all the parts that are taken off add up to Cash, and
-// how much is missing by the verdict: for the goals and what was shared out, or of what is set aside,
-// or for the bills. A late bill is a bill.
-func (p Parts) Judge() (verdict Verdict, left, lacking int64, err error) {
+// Judgement is what comes of Parts.
+type Judgement struct {
+	Verdict Verdict
+	// Left, Kept and all the parts but Keep add up to Cash. Left is below zero only when bills or goals
+	// are short.
+	Left int64
+	// Kept is what stays because of Keep: no more than bills and goals leave.
+	Kept int64
+	// Lacking is how much is missing by the verdict: of Keep, for the goals and what was shared out, of
+	// what is set aside, or for the bills. It is never below zero.
+	Lacking int64
+}
+
+// Judge works out what is left, and what is missing first. A late bill is a bill.
+// CashFlux.SafeSpend.each_cent_once proves that no cent counts for both a goal and Keep.
+func (p Parts) Judge() (out Judgement, err error) {
 	after := func(from int64, amounts ...int64) int64 {
 		for _, amount := range amounts {
 			if err == nil {
@@ -57,22 +74,30 @@ func (p Parts) Judge() (verdict Verdict, left, lacking int64, err error) {
 	}
 	bills := after(p.Cash, p.Late, p.Bills)
 	aside := after(bills, p.Aside)
-	left = after(aside, p.Goals, p.Planned)
+	rest := after(aside, p.Goals, p.Planned)
 	if err != nil {
-		return "", 0, 0, err
+		return Judgement{}, err
 	}
+	out.Kept = min(max(rest, 0), p.Keep)
+	out.Left = rest - out.Kept
 	switch {
-	case left > 0:
-		return Free, left, 0, nil
-	case left == 0:
-		return Spent, left, 0, nil
+	case out.Left > 0:
+		out.Verdict = Free
+	case rest >= 0 && out.Kept < p.Keep:
+		out.Verdict, out.Lacking = KeepShort, p.Keep-out.Kept
+	case out.Left == 0:
+		out.Verdict = Spent
 	case bills < 0:
-		verdict, lacking = Short, bills
+		out.Verdict, out.Lacking, err = missing(Short, bills)
 	case aside < 0:
-		verdict, lacking = AsideShort, aside
+		out.Verdict, out.Lacking, err = missing(AsideShort, aside)
 	default:
-		verdict, lacking = GoalsShort, left
+		out.Verdict, out.Lacking, err = missing(GoalsShort, rest)
 	}
-	lacking, err = money.Neg(lacking)
-	return verdict, left, lacking, err
+	return out, err
+}
+
+func missing(verdict Verdict, below int64) (Verdict, int64, error) {
+	lacking, err := money.Neg(below)
+	return verdict, lacking, err
 }

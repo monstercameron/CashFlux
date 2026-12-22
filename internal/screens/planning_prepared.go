@@ -95,7 +95,7 @@ func preparePlanning(app *appstate.App, now time.Time, trimText, compareID, amou
 	return planningmodel.Prepare(planningmodel.Snapshot{
 		Accounts: accounts, AccountsErr: accountsErr, Transactions: txns, TransactionsErr: txnsErr,
 		Recurring: records.Recurring, RecurringErr: recurringErr, Goals: goals, GoalsErr: goalsErr,
-		Earmarks: records.Earmarks, Settled: records.Settled,
+		Earmarks: records.Earmarks, Settled: records.Settled, Keep: records.Keep,
 	}, planningmodel.Inputs{
 		Now: now, Base: base, FXRates: settings.FXRates, SettingsErr: settingsErr,
 		TrimMinor: trim, TrimErr: trimErr, ComparePlan: comparePlan, ComparePlanErr: comparePlanErr,

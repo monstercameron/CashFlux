@@ -4,6 +4,7 @@ package dashboard_test
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	saved "github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/planningmodel"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -138,8 +140,11 @@ func TestTheCashDayByDay(t *testing.T) {
 	if line.Start.Amount != usd(208000) || line.Low.Amount != usd(135000) || !line.Low.Day.Equal(on(3, 25)) || line.Keep != usd(150000) || line.Tight != dues.BelowKeep {
 		t.Errorf("%+v", line)
 	}
-	if s.Aside.Amount != usd(12000) || s.Planned.Amount != usd(700) || line.Days[13].Amount != usd(s.Left.Amount.Amount+s.Aside.Amount.Amount+s.Goals.Amount.Amount+s.Planned.Amount.Amount) {
+	if s.Aside.Amount != usd(12000) || s.Planned.Amount != usd(700) || line.Days[13].Amount != usd(s.Left.Amount.Amount+s.Aside.Amount.Amount+s.Goals.Amount.Amount+s.Planned.Amount.Amount+s.Keep.Amount) {
 		t.Errorf("it ends at %v, and of that is left %+v", line.Days[13].Amount, s)
+	}
+	if s.State != dashboard.KeepShort || s.Keep != usd(113728) || s.KeepLacking != usd(36272) || s.Lacking != usd(36272) || s.Left.Amount != usd(0) {
+		t.Errorf("what stays: %+v", s)
 	}
 	if len(line.Moves) != s.LateCount+s.BillCount {
 		t.Fatalf("%d moves, %d late and %d open", len(line.Moves), s.LateCount, s.BillCount)
@@ -250,17 +255,19 @@ func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 70000, on(9, 18)), setAside("car", 12000))
 	kerneltest.Seed(t, f, kernel.Earmarks, transfer("later", 700))
 	f.Store.Write(t, "appkv", bills.PaidKey, `{"recurring:paid|2026-03-25":1}`)
+	f.Store.Write(t, "appkv", bills.KeepKey, `{"Amount":20000,"Currency":"USD"}`)
 
 	s := home(t, api, "").Spendable
 	// 208000 in cash; 30000 and 250 are late, 40000, 3500 and twice 250 are open, 10000 is for the trip,
-	// 12000 is set aside for the car, and 700 is still to go to the fund.
-	if s.Left.Amount != usd(208000-30250-44000-10000-12000-700) {
+	// 12000 is set aside for the car, 700 is still to go to the fund, and 20000 stay.
+	if s.Left.Amount != usd(208000-30250-44000-10000-12000-700-20000) {
 		t.Fatalf("%+v", s)
 	}
 	at, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (safespend.Household, error) {
 		settings, failed := kernel.Settings(r)
 		out := safespend.Household{Rates: kernelread.Rates(settings), Today: f.Kernel.Now()}
-		var errs [6]error
+		var errs [7]error
+		out.Keep, errs[6] = kernelread.AmountToKeep(r, out.Rates)
 		out.Accounts, errs[0] = kernel.List(r, kernel.Accounts)
 		out.Transactions, errs[1] = kernel.List(r, kernel.Transactions)
 		out.Goals, errs[2] = kernel.List(r, kernel.Goals)
@@ -277,19 +284,79 @@ func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 		t.Errorf("the shared function: %+v, %v", answer, err)
 	}
 	vars := engineenv.Vars(engineenv.Data{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring, Earmarks: at.Earmarks,
-		Settled: at.Settled, Rates: at.Rates, Now: at.Today})
+		Keep: at.Keep, Settled: at.Settled, Rates: at.Rates, Now: at.Today})
 	if got := vars["safe_to_spend"]; got != float64(want)/100 {
 		t.Errorf("safe_to_spend is %v", got)
 	}
 	idle, err := idlecash.FromLedger(idlecash.LedgerInputs{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring, Earmarks: at.Earmarks,
-		Settled: at.Settled, Rates: at.Rates, Now: at.Today, BenchmarkAPRPercent: 4})
+		Keep: at.Keep, Settled: at.Settled, Rates: at.Rates, Now: at.Today, BenchmarkAPRPercent: 4})
 	if err != nil || idle.IdleMinor != want {
 		t.Errorf("idle cash: %+v, %v", idle, err)
 	}
 	plan := planningmodel.Prepare(planningmodel.Snapshot{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring, Earmarks: at.Earmarks,
-		Settled: at.Settled}, planningmodel.Inputs{Now: at.Today, Base: at.Rates.Base, FXRates: at.Rates.Rates}).SafeToSpend
+		Keep: at.Keep, Settled: at.Settled}, planningmodel.Inputs{Now: at.Today, Base: at.Rates.Base, FXRates: at.Rates.Rates}).SafeToSpend
 	if !plan.Available || plan.Value.Left != want {
 		t.Errorf("planning: %+v", plan)
+	}
+}
+
+// Whatever the household has, wants and owes: the lines of the answer add up to it, and each one that can
+// be below zero has a state that says so.
+func TestTheLinesOfTheAnswerAddUp(t *testing.T) {
+	random := uint64(342)
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Accounts, fund())
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ann", Name: "Ann"})
+	seen := map[dashboard.SpendState]int{}
+	for range 400 {
+		some := func(most int64) int64 {
+			random ^= random << 13
+			random ^= random >> 7
+			random ^= random << 17
+			return int64(random>>63) * int64(random%uint64(most))
+		}
+		kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 1+some(150000), on(3, 31)), repeating("late", 1+some(90000), on(3, 10)))
+		kerneltest.Seed(t, f, kernel.Goals, saving("trip", 7+some(300000), on(9, 18)), setAside("car", 1+some(90000)))
+		kerneltest.Seed(t, f, kernel.Earmarks, transfer("later", 1+some(20000)))
+		f.Store.Write(t, "appkv", bills.KeepKey, fmt.Sprintf(`{"Amount":%d,"Currency":"USD"}`, some(120000)))
+		for _, member := range []string{"", "ann"} {
+			s := home(t, api, member).Spendable
+			sum := s.Late.Amount.Amount + s.Bills.Amount.Amount + s.Aside.Amount.Amount + s.Goals.Amount.Amount + s.Planned.Amount.Amount + s.Keep.Amount + s.Left.Amount.Amount
+			if sum != s.Cash.Amount.Amount {
+				t.Fatalf("%q: the lines come to %d: %+v", member, sum, s)
+			}
+			fine := s.State == dashboard.Fine || s.State == dashboard.Spent
+			if s.State != dashboard.Unknown && (fine != s.Lacking.IsZero() || (s.State == dashboard.Fine) != s.Left.Amount.IsPositive() || s.State == dashboard.KeepShort && !s.Left.Amount.IsZero()) {
+				t.Fatalf("%q: %+v", member, s)
+			}
+			seen[s.State]++
+		}
+	}
+	for _, state := range []dashboard.SpendState{dashboard.Fine, dashboard.KeepShort, dashboard.GoalsShort, dashboard.AsideShort, dashboard.Short} {
+		if seen[state] == 0 {
+			t.Errorf("%s never came: %v", state, seen)
+		}
+	}
+}
+
+// Home knows what a later day leaves, as Planning does, and says nothing about it for one member.
+func TestALaterDayBelowTheAmountToKeep(t *testing.T) {
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ann", Name: "Ann"})
+	if s := home(t, api, "").Spendable; s.Daily != nil {
+		t.Errorf("without income: %+v", s.Daily)
+	}
+	tax := repeating("tax", 280000, on(4, 9))
+	tax.Cadence = domain.CadenceYearly
+	kerneltest.Seed(t, f, kernel.Recurring, repeating("pay", -100000, on(3, 28)), tax)
+	f.Store.Write(t, "appkv", bills.KeepKey, `{"Amount":50000,"Currency":"USD"}`)
+	s := home(t, api, "").Spendable
+	// $2,080 and $1,000, less $2,800 and $70 that the sample owes by then, are $210, and $500 should stay.
+	if s.State != dashboard.Fine || s.Daily == nil || s.Daily.State != saved.DailyShort || !s.Daily.Day.Equal(on(4, 9)) || *s.Daily.Short != usd(29000) {
+		t.Errorf("%+v, a day %+v", s, s.Daily)
+	}
+	if s = home(t, api, "ann").Spendable; s.Daily != nil {
+		t.Errorf("for Ann: %+v", s.Daily)
 	}
 }
 

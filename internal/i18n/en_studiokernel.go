@@ -62,7 +62,7 @@ var studioFigureKeys = [][3]string{
 	{"savings_rate", "Share of income kept", "The part of the income that was not spent, in percent."},
 	{"income_count", "Number of deposits", "How many times money came in."},
 	{"expense_count", "Number of expenses", "How many times money went out."},
-	{"safe_to_spend", "Safe to spend", "Cash that is left after this month's bills, what is set aside for goals, what they still need and what you still have to transfer."},
+	{"safe_to_spend", "Safe to spend", "Cash that is left after this month's bills, what is set aside for goals, what they still need, what you still have to transfer and the amount to keep."},
 	{"unreserved_cash", "Cash not set aside", "Cash that is not set aside for a goal."},
 	{"essential_monthly", "Essentials in a month", "What a month costs when you pay only for what you need."},
 	{"idle_cash", "Cash that could earn interest", "Cash beyond this month's bills and what your goals need."},
@@ -108,6 +108,7 @@ var studioFigureKeys = [][3]string{
 	{"goal_needs", "What goals need this month", "What to set aside this month to reach your goals in time."},
 	{"aside_in_cash", "Set aside for goals in your cash", "What is set aside for goals in the accounts whose money you can spend, for each at most what it holds."},
 	{"planned_transfers", "Still to transfer", "What you shared out on Allocate and still have to transfer out of your cash."},
+	{"kept_back", "Amount to keep", "What stays in your cash because you want to have that much at all times. It is not counted as safe to spend."},
 	{"earmarked_total", "Set aside for goals", "All money in accounts that is set aside for goals."},
 
 	{"debt_count", "Number of debts", "How many cards and loans you have."},

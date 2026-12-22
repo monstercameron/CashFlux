@@ -104,10 +104,13 @@ func TestEarmarkSurface(t *testing.T) {
 		{ID: "g1", Name: "Trip", TargetAmount: usd(200000), CurrentAmount: usd(50000),
 			Allocations: []domain.GoalAllocation{{AccountID: "acc-check", Amount: usd(30000)}}},
 	}
-	vars := Vars(Data{Accounts: accounts, Transactions: txns, Goals: goals,
+	vars := Vars(Data{Accounts: accounts, Transactions: txns, Goals: goals, Keep: usd(20000),
 		Rates: currency.Rates{Base: "USD"}, Now: now})
 
 	want := map[string]float64{
+		"kept_back":                  200,
+		"safe_to_spend":              500, // 1000 − 300 − 200
+		"idle_cash":                  500,
 		"goal_trip_earmarked":        300,
 		"goal_trip_coverage":         800, // saved 500 + earmarked 300
 		"goal_trip_covered_pct":      40,  // 800 / 2000 * 100

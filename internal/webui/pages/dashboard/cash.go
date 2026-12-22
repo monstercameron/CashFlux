@@ -22,10 +22,11 @@ import (
 
 // cash draws how the answer comes about: the cash of the month up to today and how it goes down from
 // there bill by bill, and beside it the same as a sum. It is there when an account holds cash.
+// What needs somebody now stands under the sum, where a wide window has room, and else below both.
 func (p *home) cash(context.Context) h.Node {
-	return h.If(design.Field(p.data, func(s sheet) bool { return s.Cash != nil }), func(ctx context.Context) h.Node {
-		return design.Beside(ctx, p.cashPicture, p.sum)
-	})
+	return h.IfElse(design.Field(p.data, func(s sheet) bool { return s.Cash != nil }), func(ctx context.Context) h.Node {
+		return design.Beside(ctx, p.cashPicture, func(ctx context.Context) h.Node { return h.Fragment(p.sum(ctx), p.needsNow(ctx)) })
+	}, p.needsNow)
 }
 
 func (p *home) cashPicture(ctx context.Context) h.Node {
@@ -147,7 +148,11 @@ func cashNotes(s sheet) []design.Sentence {
 	}
 	var out []design.Sentence
 	if spoken := spokenFor(s.Spendable); spoken.IsPositive() {
-		out = append(out, design.Say("web.dashboard.cash.goals", design.Word("amount", design.AmountText(spoken))))
+		key := "web.dashboard.cash.goals"
+		if s.Spendable.Keep.IsPositive() {
+			key = "web.dashboard.cash.keep"
+		}
+		out = append(out, design.Say(key, design.Word("amount", design.AmountText(spoken))))
 	}
 	out = append(out, design.Say("web.dashboard.cash.income"))
 	if missing := leftOut(s.Cash.Missing); missing != nil {
@@ -159,8 +164,8 @@ func cashNotes(s sheet) []design.Sentence {
 // spokenFor is what the last day of the line has beyond what is left to spend.
 func spokenFor(m dashboard.Spendable) money.Money {
 	all := m.Goals.Amount
-	for _, part := range []kernel.Total{m.Aside, m.Planned} {
-		if more, err := all.Add(part.Amount); err == nil {
+	for _, part := range []money.Money{m.Aside.Amount, m.Planned.Amount, m.Keep} {
+		if more, err := all.Add(part); err == nil {
 			all = more
 		}
 	}
@@ -205,7 +210,7 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 	for _, part := range []struct {
 		id, href string
 		kernel.Total
-	}{{"aside", "/goals", m.Aside}, {"goals", "/goals", m.Goals}, {"moves", "/allocate", m.Planned}} {
+	}{{"aside", "/goals", m.Aside}, {"goals", "/goals", m.Goals}, {"moves", "/allocate", m.Planned}, {"keep", "/recurring?open=keep", kernel.Total{Amount: m.Keep}}} {
 		if !part.Amount.IsZero() || len(part.Missing) > 0 {
 			rows = append(rows, design.Row{ID: part.id, Title: i18n.T(ctx, "web.dashboard.sum."+part.id), Total: less(part.Total), Href: s.address(part.href, "")})
 		}

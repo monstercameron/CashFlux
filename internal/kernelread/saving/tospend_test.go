@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -59,6 +60,36 @@ func TestToSpendNamesEveryPart(t *testing.T) {
 	}
 	if s.Verdict != safespend.Free || s.Lacking != usd(0) || !s.Until.Equal(day(3, 31)) || len(s.Accounts) != 2 || len(s.Owed.All()) != 2 {
 		t.Errorf("%+v", s)
+	}
+}
+
+// The amount to keep stays once every other part has its own. It never makes the answer negative, and
+// what is missing of it is named.
+func TestToSpendLeavesTheAmountToKeep(t *testing.T) {
+	for name, c := range map[string]struct {
+		stored                    string
+		keep, lacking, left, need int64
+		verdict                   safespend.Verdict
+	}{
+		"nobody set one": {"", 0, 0, 381800, 0, safespend.Free},
+		"none":           {`{"Amount":0,"Currency":"USD"}`, 0, 0, 381800, 0, safespend.Free},
+		"some":           {`{"Amount":100000,"Currency":"USD"}`, 100000, 0, 281800, 0, safespend.Free},
+		"in euros":       {`{"Amount":100000,"Currency":"EUR"}`, 125000, 0, 256800, 0, safespend.Free},
+		"to the cent":    {`{"Amount":381800,"Currency":"USD"}`, 381800, 0, 0, 0, safespend.Spent},
+		"not enough":     {`{"Amount":400000,"Currency":"USD"}`, 381800, 18200, 0, 18200, safespend.KeepShort},
+	} {
+		f := household(t)
+		if c.stored != "" {
+			f.Store.Write(t, "appkv", bills.KeepKey, c.stored)
+		}
+		b := read(t, f)
+		s := toSpend(t, b, saving.View{})
+		if s.Keep != usd(c.keep) || s.KeepLacking != usd(c.lacking) || s.Left.Amount != usd(c.left) || s.Lacking != usd(c.need) || s.Verdict != c.verdict || s.Aside.Amount != usd(50000) {
+			t.Errorf("%s: %+v", name, s)
+		}
+		if s = toSpend(t, b, saving.View{Member: true}); s.Keep != usd(0) || s.KeepLacking != usd(0) || s.Left.Amount != usd(381800) || s.Verdict != safespend.Free {
+			t.Errorf("%s, for a member: %+v", name, s)
+		}
 	}
 }
 

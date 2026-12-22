@@ -70,12 +70,13 @@ func purchase(b saving.Book, try PurchaseTry, canEdit bool) (Purchase, error) {
 		out.State = PurchaseNoPace
 		return out, nil
 	}
-	return out, tooLarge("price", out.answer(b, months))
+	return out, tooLarge("price", out.answer(b, free.KeepLacking.Amount, months))
 }
 
-// answer works out whether the price fits.
-func (p *Purchase) answer(b saving.Book, months int) error {
-	question := afford.Question{Price: p.Price.Amount, Now: p.Free.Amount.Amount, Keep: max(b.Keep.Amount, 0), Months: months}
+// answer works out whether the price fits. lacking is what is missing of the amount to keep, all of which
+// Free leaves alone already.
+func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
+	question := afford.Question{Price: p.Price.Amount, Now: p.Free.Amount.Amount, Keep: lacking, Months: months}
 	if p.Pace != nil {
 		question.Usual = p.Pace.Kept.Amount
 		var err error

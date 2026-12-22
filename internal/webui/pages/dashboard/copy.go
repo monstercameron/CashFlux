@@ -50,6 +50,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.answer.fine":         "You can spend {amount} until {day}.",
 	"web.dashboard.answer.spent":        "Everything you have is spoken for until {day}.",
 	"web.dashboard.answer.goals":        "Your bills are covered until {day}, but {amount} is missing for goals and planned transfers.",
+	"web.dashboard.answer.keep":         "Your bills and goals are covered until {day}, but {amount} is missing from what you want to keep.",
 	"web.dashboard.answer.aside":        "Your bills until {day} need {amount} of the money you set aside for goals.",
 	"web.dashboard.answer.short":        "You are {amount} short until {day}. Bills come to {bills} and you have {cash}.",
 	"web.dashboard.answer.unknown":      "Add a checking, savings or cash account to see what you can spend.",
@@ -69,6 +70,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.sum.moves":  "Still to transfer",
 	"web.dashboard.sum.loose":  "{amount} for goals has no account yet, so it isn’t taken off.",
 	"web.dashboard.sum.choose": "Choose its account on Goals",
+	"web.dashboard.sum.keep":   "Kept back, as you asked",
 	"web.dashboard.sum.left":   "Left to spend",
 
 	"web.dashboard.cash.fine":   "With every bill until {day} paid, {amount} is left.",
@@ -77,7 +79,8 @@ var pageMessages = map[string]string{
 	"web.dashboard.cash.out":    "The money runs out {day}.",
 	"web.dashboard.cash.lowest": "Lowest: {amount}",
 	"web.dashboard.cash.late":   "{name} (late)",
-	"web.dashboard.cash.goals":  "{amount} for goals and planned transfers is not taken off here.",
+	"web.dashboard.cash.goals":  "This line takes off bills only. The amount at the top also takes off {amount} for goals and planned transfers.",
+	"web.dashboard.cash.keep":   "This line takes off bills only. The amount at the top also takes off {amount} for goals, planned transfers and what you keep back.",
 	"web.dashboard.cash.income": "Income counts once it has arrived.",
 	"web.dashboard.cash.open":   "Open this day",
 

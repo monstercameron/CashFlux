@@ -186,7 +186,7 @@ func TestCashHasEverythingThatIsKnown(t *testing.T) {
 		t.Errorf("%v due today, %v tonight", got.DueToday, got.Tonight)
 	}
 	// $3,969.50 on the evening before, less $10, for seven days. No later day has less.
-	if got.Payday == nil || *got.Payday != (DayAmount{day(3, 25), usd(396950)}) || got.Daily == nil || *got.Daily != (Daily{State: DailyFree, Amount: usd(56564), Day: day(3, 24), Goals: usd(0)}) {
+	if got.Payday == nil || *got.Payday != (DayAmount{day(3, 25), usd(396950)}) || !reflect.DeepEqual(got.Daily, &Daily{State: DailyFree, Amount: usd(56564), Day: day(3, 24), Goals: usd(0)}) {
 		t.Errorf("payday %v, a day %+v", got.Payday, got.Daily)
 	}
 	if got.Everyday == nil || *got.Everyday != usd(200000) {

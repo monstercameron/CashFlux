@@ -46,7 +46,7 @@ func answer(t *testing.T, h Household) Answer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Left+a.Late+a.Bills+a.Aside+a.Goals+a.Planned != a.Cash {
+	if a.Left+a.Kept+a.Late+a.Bills+a.Aside+a.Goals+a.Planned != a.Cash {
 		t.Errorf("%+v does not add up", a)
 	}
 	return a
@@ -125,6 +125,33 @@ func TestBillsThatNeedWhatIsSetAside(t *testing.T) {
 	h.Recurring = []domain.Recurring{{ID: "roof", Label: "Roof", Amount: usd(-300000), Cadence: domain.CadenceMonthly, NextDue: march(25), AccountID: "checking"}}
 	if a := answer(t, h); a.Verdict != AsideShort || a.Lacking != 50000 || a.Left != -50000 {
 		t.Errorf("%+v", a)
+	}
+}
+
+// The amount to keep stays once bills and goals have theirs, in the household's currency.
+func TestWhatStays(t *testing.T) {
+	for name, c := range map[string]struct {
+		keep, left, kept, lacking int64
+		verdict                   Verdict
+	}{
+		"none":         {0, 250000, 0, 0, Free},
+		"some":         {160000, 50000, 200000, 0, Free},
+		"to the cent":  {200000, 0, 250000, 0, Spent},
+		"not enough":   {200008, 0, 250000, 10, KeepShort},
+		"a wrong sign": {-5, 250000, 0, 0, Free},
+	} {
+		h := household()
+		h.Goals = []domain.Goal{aim("trip", 1e9, time.Time{}, there("savings", usd(450000)))}
+		h.Keep = in("EUR", c.keep)
+		if a := answer(t, h); a.Left != c.left || a.Kept != c.kept || a.Lacking != c.lacking || a.Verdict != c.verdict || a.Aside != 450000 {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+	// Households that never chose a currency have amounts without one.
+	h := household()
+	h.Keep = in("", 60000)
+	if a := answer(t, h); a.Kept != 60000 || a.Left != 640000 {
+		t.Errorf("without a currency: %+v", a)
 	}
 }
 
@@ -213,14 +240,15 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 	mixed := aim("mixed", 100, march(30))
 	mixed.MonthlyContribution = in("EUR", 5)
 	for name, change := range map[string]func(h *Household){
-		"a bill without a rate":      func(h *Household) { h.Recurring = item(in("CHF", -100)) },
-		"bills that do not fit":      func(h *Household) { h.Accounts = append(h.Accounts, pays("a", usd(math.MaxInt64)), pays("b", usd(1))) },
-		"a minimum without opposite": func(h *Household) { h.Accounts = append(h.Accounts, pays("a", usd(math.MinInt64))) },
-		"an item without opposite":   func(h *Household) { h.Recurring = item(usd(math.MinInt64)) },
-		"goals that do not fit":      func(h *Household) { h.Goals = []domain.Goal{many, many} },
-		"a goal in two currencies":   func(h *Household) { h.Goals = []domain.Goal{mixed} },
-		"cash without a balance":     func(h *Household) { h.Balances = map[string]money.Money{} },
-		"cash without a rate":        func(h *Household) { h.Accounts = append(h.Accounts, holds("chf", domain.TypeSavings, in("CHF", 5))) },
+		"a bill without a rate":            func(h *Household) { h.Recurring = item(in("CHF", -100)) },
+		"bills that do not fit":            func(h *Household) { h.Accounts = append(h.Accounts, pays("a", usd(math.MaxInt64)), pays("b", usd(1))) },
+		"a minimum without opposite":       func(h *Household) { h.Accounts = append(h.Accounts, pays("a", usd(math.MinInt64))) },
+		"an item without opposite":         func(h *Household) { h.Recurring = item(usd(math.MinInt64)) },
+		"goals that do not fit":            func(h *Household) { h.Goals = []domain.Goal{many, many} },
+		"a goal in two currencies":         func(h *Household) { h.Goals = []domain.Goal{mixed} },
+		"cash without a balance":           func(h *Household) { h.Balances = map[string]money.Money{} },
+		"cash without a rate":              func(h *Household) { h.Accounts = append(h.Accounts, holds("chf", domain.TypeSavings, in("CHF", 5))) },
+		"an amount to keep without a rate": func(h *Household) { h.Keep = in("CHF", 5) },
 		"transfers that do not fit": func(h *Household) {
 			h.Earmarks = []domain.Earmark{entry("a", "checking", "fund", math.MaxInt64), entry("b", "checking", "fund", 1)}
 		},

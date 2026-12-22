@@ -156,20 +156,8 @@ type Compared struct {
 WayWay
 Bymoney.Money
 }
-type Daily struct {
-StateDailyState
-// Amount is rounded down and never below zero.
-Amountmoney.Money
-// Day is the first day that allows no more than Amount.
-Daytime.Time
-// Short is what is missing on Day to the amount to keep. Nil in the other states.
-Short*money.Money
-// Goals is left alone: what is set aside for goals in the cash, what they still ask for this month,
-// and what was shared out and still has to be transferred. It is never below zero. saving.ToSpend
-// leaves the same out of what can be spent this month.
-Goalsmoney.Money
-}
-type DailyState string
+type Daily = saving.Daily
+type DailyState = saving.DailyState
 type DayAmount struct {
 Daytime.Time
 Amountmoney.Money
@@ -280,7 +268,8 @@ Price*money.Money
 // Month is the first day of the month asked for, zero for now.
 Monthtime.Time
 // Until is the last day of this month, until which Free has to do. Free is what Home says can be
-// spent, by the same function. It may be below zero; Overspent is then what is missing, above zero.
+// spent, by the same function: the amount to keep is off it already. It may be below zero; Overspent
+// is then what is missing, above zero.
 Untiltime.Time
 Freekernel.Total
 Overspent*money.Money

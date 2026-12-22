@@ -18,6 +18,7 @@ const GoalsShort
 const Half
 const High
 const Highest
+const KeepShort
 const Less
 const Low
 const More
@@ -548,13 +549,23 @@ Asidekernel.Total
 Goalskernel.Total
 // Planned was shared out on Allocate and still has to be transferred out of Cash.
 Plannedkernel.Total
+// Keep is what stays because the household wants to have an amount at all times, and at most what the
+// other lines leave, so Left is never below zero because of it. KeepLacking is what is missing of
+// that amount. Both are zero when nobody set one, and on the page of one member, whose cash is only a
+// part of it.
+Keep, KeepLackingmoney.Money
 Leftkernel.Total
 // Loose is what goals are said to have in these accounts without saying in which one. It may be
 // anywhere, so it is not taken off.
 Loosekernel.Total
-// Lacking is how much is missing: in GoalsShort for the goals and what was shared out, in
-// AsideShort of what is set aside, and in Short for the bills. It is zero in the other states.
+// Lacking is how much is missing: in KeepShort of the amount to keep, in GoalsShort for the goals and
+// what was shared out, in AsideShort of what is set aside, and in Short for the bills. It is zero in
+// the other states.
 Lackingmoney.Money
+// Daily is what can be spent every day until the next income, over the next saving.DaysAhead days.
+// It is planning.Cash.Daily, which has the same: DailyShort says that a later day ends below the
+// amount to keep. Nil without an income in reach, without anything due, and for one member.
+Daily*saving.Daily
 // Old are the accounts behind Cash whose balance nobody has confirmed for too long.
 Old[]UnconfirmedRow
 }

@@ -26,6 +26,8 @@ type LedgerInputs struct {
 	Goals        []domain.Goal
 	// Earmarks are the transfers that somebody decided on and has not made.
 	Earmarks []domain.Earmark
+	// Keep is the cash that the household wants to have at all times. The zero value is none.
+	Keep money.Money
 	// Rates converts every figure to Rates.Base.
 	Rates currency.Rates
 	// Now fixes the month whose bills and goal set-asides are committed.
@@ -34,17 +36,16 @@ type LedgerInputs struct {
 	BenchmarkAPRPercent float64
 }
 
-// FromLedger derives the idle-cash breakdown from household records. Liquid cash is
-// cash and savings. Committed is every bill that is late or still open until the end of
-// this month, what is set aside for goals in that cash, what goals still ask for this month
-// and what is still to be transferred. All come from the function that answers what can be
-// spent, so the two reconcile. All amounts are in Rates.Base
-// minor units. An error means a figure could not be computed exactly, and no
-// breakdown is returned.
+// FromLedger derives the idle-cash breakdown from household records. Liquid cash is cash and
+// savings. Committed is every bill that is late or still open until the end of this month, what is
+// set aside for goals in that cash, what goals still ask for this month, what is still to be
+// transferred and what the household wants to keep. All come from the function that answers what
+// can be spent, so the two reconcile. All amounts are in Rates.Base minor units. An error means a
+// figure could not be computed exactly, and no breakdown is returned.
 func FromLedger(in LedgerInputs) (Result, error) {
 	answer, err := safespend.Household{
 		Accounts: in.Accounts, Balances: in.Balances, Transactions: in.Transactions, Recurring: in.Recurring,
-		Goals: in.Goals, Earmarks: in.Earmarks, Settled: in.Settled, Rates: in.Rates, Today: in.Now,
+		Goals: in.Goals, Earmarks: in.Earmarks, Keep: in.Keep, Settled: in.Settled, Rates: in.Rates, Today: in.Now,
 	}.Answer()
 	if err != nil {
 		return Result{}, fmt.Errorf("idlecash: %w", err)

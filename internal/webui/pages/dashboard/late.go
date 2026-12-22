@@ -44,8 +44,8 @@ func pressing(needs []dashboard.Need) (urgent []dashboard.Need, rest int) {
 	return urgent, len(needs) - len(urgent) - listed
 }
 
-// needsNow is what needs somebody now: the late payments, the worst of the rest, and the way to
-// everything else.
+// needsNow is the worst of what needs somebody now, and the way to everything else. Several late
+// payments have a list of their own below it.
 func (p *home) needsNow(ctx context.Context) h.Node {
 	part := func(of func(sheet, *design.Opening)) h.Node {
 		return design.OpeningPart(ctx, design.Field(p.data, func(s sheet) *design.Opening {
@@ -57,7 +57,6 @@ func (p *home) needsNow(ctx context.Context) h.Node {
 		}))
 	}
 	return h.Fragment(
-		p.latePayments(ctx),
 		part(func(s sheet, out *design.Opening) {
 			urgent, _ := pressing(s.Needs)
 			for _, need := range urgent {

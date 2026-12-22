@@ -52,7 +52,8 @@ type facts struct {
 	tasks      []domain.Task
 
 	setup Setup
-	// spend is what toSpend returned, once somebody asked.
+	// saved is what savings read and spend what toSpend returned, once somebody asked.
+	saved *saving.Book
 	spend *saving.ToSpend
 }
 

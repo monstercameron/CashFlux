@@ -49,18 +49,19 @@ func TestPurchase(t *testing.T) {
 		stuck         Stuck
 		sum           string
 	}{
-		"no price":        {in: 3000, out: 2000, try: PurchaseTry{Price: "-4"}, state: PurchaseNoPrice},
-		"now":             {in: 3000, out: 2000, try: PurchaseTry{Price: "1500"}, state: PurchaseFits, sum: "free 4000 price -1500 left 2500 "},
-		"to the cent":     {in: 3000, out: 2000, try: PurchaseTry{Price: "4000.00"}, state: PurchaseFits, sum: "free 4000 price -4000 left 0 "},
-		"next month":      {in: 3000, out: 2000, try: PurchaseTry{Price: "4500"}, state: PurchaseLater, by: day(4, 1), sum: "free 4000 price -4500 missing 500 "},
-		"with a reserve":  {in: 3000, out: 2000, keep: 1000, try: PurchaseTry{Price: "4500"}, state: PurchaseLater, by: day(5, 1), sum: "free 4000 keep -1000 price -4500 missing 1500 "},
-		"in June":         {in: 3000, out: 2000, try: PurchaseTry{Price: "6500", Month: day(6, 20)}, state: PurchaseFits, sum: "free 4000 usual 3000 have 7000 price -6500 left 500 "},
-		"after June":      {in: 3000, out: 2000, try: PurchaseTry{Price: "7500", Month: day(6, 1)}, state: PurchaseLater, by: day(7, 1), sum: "free 4000 usual 3000 have 7000 price -7500 missing 500 "},
-		"a month too far": {in: 3000, out: 2000, try: PurchaseTry{Price: "1500", Month: day(3, 1)}, state: PurchaseFits, sum: "free 4000 price -1500 left 2500 "},
-		"a castle":        {in: 3000, out: 2000, try: PurchaseTry{Price: "9000000"}, state: PurchaseNever, stuck: StuckLong, sum: "free 4000 price -9000000 missing 8996000 "},
-		"overspending":    {in: 3000, out: 3100, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckOverspent, sum: "free 700 price -4500 missing 3800 "},
-		"even":            {in: 3000, out: 3000, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckEven, sum: "free 1000 price -4500 missing 3500 "},
-		"goals first":     {in: 3000, out: 2000, goals: []domain.Goal{far}, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckGoals},
+		"no price":              {in: 3000, out: 2000, try: PurchaseTry{Price: "-4"}, state: PurchaseNoPrice},
+		"now":                   {in: 3000, out: 2000, try: PurchaseTry{Price: "1500"}, state: PurchaseFits, sum: "free 4000 price -1500 left 2500 "},
+		"to the cent":           {in: 3000, out: 2000, try: PurchaseTry{Price: "4000.00"}, state: PurchaseFits, sum: "free 4000 price -4000 left 0 "},
+		"next month":            {in: 3000, out: 2000, try: PurchaseTry{Price: "4500"}, state: PurchaseLater, by: day(4, 1), sum: "free 4000 price -4500 missing 500 "},
+		"with a reserve":        {in: 3000, out: 2000, keep: 1000, try: PurchaseTry{Price: "4500"}, state: PurchaseLater, by: day(5, 1), sum: "free 3000 price -4500 missing 1500 "},
+		"less than the reserve": {in: 3000, out: 2000, keep: 5000, try: PurchaseTry{Price: "500"}, state: PurchaseLater, by: day(5, 1), sum: "free 0 keep -1000 price -500 missing 1500 "},
+		"in June":               {in: 3000, out: 2000, try: PurchaseTry{Price: "6500", Month: day(6, 20)}, state: PurchaseFits, sum: "free 4000 usual 3000 have 7000 price -6500 left 500 "},
+		"after June":            {in: 3000, out: 2000, try: PurchaseTry{Price: "7500", Month: day(6, 1)}, state: PurchaseLater, by: day(7, 1), sum: "free 4000 usual 3000 have 7000 price -7500 missing 500 "},
+		"a month too far":       {in: 3000, out: 2000, try: PurchaseTry{Price: "1500", Month: day(3, 1)}, state: PurchaseFits, sum: "free 4000 price -1500 left 2500 "},
+		"a castle":              {in: 3000, out: 2000, try: PurchaseTry{Price: "9000000"}, state: PurchaseNever, stuck: StuckLong, sum: "free 4000 price -9000000 missing 8996000 "},
+		"overspending":          {in: 3000, out: 3100, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckOverspent, sum: "free 700 price -4500 missing 3800 "},
+		"even":                  {in: 3000, out: 3000, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckEven, sum: "free 1000 price -4500 missing 3500 "},
+		"goals first":           {in: 3000, out: 2000, goals: []domain.Goal{far}, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckGoals},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, api := months(t, 100000, c.in*100, c.out*100)

@@ -15,6 +15,10 @@ import (
 type spendable struct {
 	cash, bills, aside, goals, planned                int64
 	cashErr, billsErr, asideErr, goalsErr, plannedErr error
+	// kept is what stays because the household wants an amount at all times, and committed everything that
+	// safe_to_spend takes off. Both need all the others.
+	kept, committed int64
+	allErr          error
 }
 
 // spendableOf asks safespend for each part. A late bill is due too: it takes the same cash.
@@ -42,24 +46,26 @@ func spendableOf(household safespend.Household, balancesErr error) spendable {
 			out.planned, out.plannedErr = household.Total("planned transfers", planned)
 		}
 	}
+	out.allErr = out.judge(household)
 	return out
 }
 
-// committed is everything that safe_to_spend takes off. It fails when the cash that is left would not
-// be a number that can be told.
-func (s spendable) committed() (int64, error) {
+// judge works out what stays, and what is taken off with it.
+func (s *spendable) judge(household safespend.Household) error {
 	if err := errors.Join(s.cashErr, s.billsErr, s.asideErr, s.goalsErr, s.plannedErr); err != nil {
-		return 0, err
+		return err
 	}
-	total := s.bills
-	var err error
-	for _, amount := range []int64{s.aside, s.goals, s.planned} {
-		if total, err = money.Add(total, amount); err != nil {
-			return 0, err
-		}
+	keep, err := household.Wanted()
+	if err != nil {
+		return err
 	}
-	_, err = money.Sub(s.cash, total)
-	return total, err
+	got, err := safespend.Parts{Cash: s.cash, Bills: s.bills, Aside: s.aside, Goals: s.goals, Planned: s.planned, Keep: keep}.Judge()
+	if err != nil {
+		return err
+	}
+	s.kept = got.Kept
+	s.committed, err = money.Sub(s.cash, got.Left)
+	return err
 }
 
 // toBaseFunc returns a function that converts to the base currency of rates, and to zero without a rate.

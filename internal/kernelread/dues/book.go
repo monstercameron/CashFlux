@@ -84,14 +84,7 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 
 // Keep reads the cash that the household wants to have at all times, in its currency.
 func Keep(r kernel.Reader, rates currency.Rates) (money.Money, error) {
-	var raw [3]string
-	for i, key := range []string{bills.KeepKey, bills.PlanKey, bills.PlanningKey} {
-		var err error
-		if raw[i], _, err = kernel.Value(r, kernel.Values, key); err != nil {
-			return money.Money{}, err
-		}
-	}
-	amount, err := bills.Keep(raw[0], raw[1], raw[2], rates.Base)
+	amount, err := kernelread.AmountToKeep(r, rates)
 	if err != nil {
 		return money.Money{}, err
 	}

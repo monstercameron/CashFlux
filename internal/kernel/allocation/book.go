@@ -60,7 +60,10 @@ func (b *book) readCash() error {
 	if err != nil {
 		return err
 	}
-	b.cash, b.left = spend.Cash.Amount.Amount, spend.Left.Amount.Amount
+	b.cash = spend.Cash.Amount.Amount
+	if b.left, err = money.Add(spend.Left.Amount.Amount, spend.Keep.Amount); err != nil {
+		return err
+	}
 	all, err := waiting.TakenOff(b.waiting, b.isCash, func(string) money.Money { return money.Money{} })
 	if err != nil {
 		return err

@@ -12,8 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/planning"
 )
 
 // mostMoves is how many of the largest amounts Cash lists.
@@ -21,7 +19,7 @@ const mostMoves = 5
 
 func (s service) Cash(ctx context.Context, days int) (Cash, error) {
 	if days != 30 && days != 90 {
-		days = 60
+		days = saving.DaysAhead
 	}
 	return ask(ctx, s, func(b saving.Book, _ kernel.Reader) (Cash, error) {
 		return cash(b, days, s.k.Allows(kernel.EditRecords))
@@ -62,26 +60,24 @@ func cash(b saving.Book, days int, canEdit bool) (Cash, error) {
 		return out, err
 	}
 	out.Largest = largest(f.Events, b)
-	if err := out.trouble(b.Keep.Amount); err != nil {
+	if err := out.trouble(b.Trouble(f)); err != nil {
 		return out, err
 	}
-	return out, out.payday(b, days)
+	return out, out.payday(b, f)
 }
 
-// trouble finds the first day that is short.
-func (c *Cash) trouble(keep int64) error {
+// trouble says what is wrong with a day, if there is one.
+func (c *Cash) trouble(at int) (err error) {
 	c.State = CashLasts
-	for _, day := range c.Days {
-		if day.Amount.IsNegative() {
-			missing, err := day.Amount.NegChecked()
-			c.State, c.Trouble = CashRunsOut, DayAmount{Day: day.Day, Amount: missing}
-			return err
-		}
-		if c.State == CashLasts && day.Amount.Amount < keep {
-			c.State, c.Trouble = CashBelowKeep, day
-		}
+	if at < 0 {
+		return nil
 	}
-	return nil
+	c.State, c.Trouble = CashBelowKeep, c.Days[at]
+	if c.Trouble.Amount.IsNegative() {
+		c.State = CashRunsOut
+		c.Trouble.Amount, err = c.Trouble.Amount.NegChecked()
+	}
+	return err
 }
 
 func largest(events []dues.Due, b saving.Book) []CashMove {
@@ -105,8 +101,8 @@ func largest(events []dues.Due, b saving.Book) []CashMove {
 }
 
 // payday says what there is on the evening before the next income, and what can be spent until then.
-func (c *Cash) payday(b saving.Book, days int) error {
-	day, err := b.Payday(days)
+func (c *Cash) payday(b saving.Book, f dues.Forecast) error {
+	day, err := b.Payday(dateutil.DaysBetween(b.Today, f.To))
 	if err != nil || day.IsZero() {
 		return err
 	}
@@ -117,58 +113,8 @@ func (c *Cash) payday(b saving.Book, days int) error {
 		}
 	}
 	c.Payday = &DayAmount{Day: day, Amount: before.Amount}
-	c.Daily, err = c.daily(b, dateutil.DaysBetween(b.Today, day))
-	return err
-}
-
-// daily says what can be spent on each of some days so that no day until To ends short.
-func (c *Cash) daily(b saving.Book, days int) (*Daily, error) {
-	free, err := b.ToSpend(saving.View{})
-	if err != nil {
-		return nil, err
+	if c.Daily, err = b.Daily(f); err == nil && c.Daily != nil {
+		c.Missing = together(c.Missing, c.Daily.Missing)
 	}
-	c.Missing = together(c.Missing, free.Aside.Missing, free.Goals.Missing, free.Planned.Missing)
-	out := &Daily{State: DailyFree, Amount: money.Zero(b.Rates.Base), Goals: free.Aside.Amount}
-	for _, more := range []money.Money{free.Goals.Amount, free.Planned.Amount} {
-		if out.Goals, err = out.Goals.Add(more); err != nil {
-			return nil, err
-		}
-	}
-	if c.State != CashLasts {
-		return out, out.short(c, b.Keep)
-	}
-	stays, err := out.Goals.Add(b.Keep)
-	if err != nil {
-		return nil, err
-	}
-	ends := make([]int64, len(c.Days))
-	for i, day := range c.Days {
-		ends[i] = day.Amount.Amount
-	}
-	if out.Amount.Amount, err = planning.Daily(ends, stays.Amount, days); err != nil {
-		return nil, err
-	}
-	for i, end := range ends {
-		if (end-stays.Amount)/int64(min(i+1, days)) <= out.Amount.Amount {
-			out.Day = c.Days[i].Day
-			break
-		}
-	}
-	switch {
-	case out.Amount.IsPositive():
-	case out.Goals.IsPositive():
-		out.State = DailyGoals
-	default:
-		out.State = DailyNone
-	}
-	return out, nil
-}
-
-// short says how much is missing on the day of Trouble.
-func (d *Daily) short(c *Cash, keep money.Money) error {
-	d.State, d.Day = DailyShort, c.Trouble.Day
-	at := slices.IndexFunc(c.Days, func(day DayAmount) bool { return day.Day.Equal(d.Day) })
-	missing, err := keep.Sub(c.Days[at].Amount)
-	d.Short = &missing
 	return err
 }

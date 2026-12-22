@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
 func TestUntil(t *testing.T) {
@@ -52,20 +54,20 @@ func vectors(t *testing.T, file string, word int, check func(line, word string, 
 // proved that nothing is free to spend while bills or goals are uncovered.
 func TestJudgeMatchesTheProvedModel(t *testing.T) {
 	seen := map[Verdict]int{}
-	vectors(t, "verdicts.tsv", 4, func(line, word string, n []int64) {
-		verdict, left, lacking, err := Parts{Cash: n[0], Bills: n[1], Aside: n[2], Goals: n[3]}.Judge()
-		if err != nil || string(verdict) != word || left != n[4] || lacking != n[5] {
-			t.Fatalf("%q: %s, %d, %d, %v", line, verdict, left, lacking, err)
+	vectors(t, "verdicts.tsv", 5, func(line, word string, n []int64) {
+		got, err := Parts{Cash: n[0], Bills: n[1], Aside: n[2], Goals: n[3], Keep: n[4]}.Judge()
+		if want := (Judgement{Verdict: Verdict(word), Left: n[5], Kept: n[6], Lacking: n[7]}); err != nil || got != want {
+			t.Fatalf("%q: %+v, %v", line, got, err)
 		}
-		seen[verdict]++
+		seen[got.Verdict]++
 	})
-	for _, verdict := range []Verdict{Free, Spent, GoalsShort, AsideShort, Short} {
+	for _, verdict := range []Verdict{Free, Spent, KeepShort, GoalsShort, AsideShort, Short} {
 		if seen[verdict] < 20 {
 			t.Errorf("%s was compared only %d times", verdict, seen[verdict])
 		}
 	}
 	for _, p := range []Parts{{Cash: math.MinInt64, Bills: 1}, {Cash: math.MinInt64 + 1, Bills: 1, Goals: 1}, {Cash: math.MinInt64}, {Cash: -5, Aside: math.MaxInt64}} {
-		if _, _, _, err := p.Judge(); err == nil {
+		if _, err := p.Judge(); err == nil {
 			t.Errorf("%+v does not fit and was not refused", p)
 		}
 	}
@@ -79,21 +81,48 @@ func TestWhatAnAccountKeepsMatchesTheProvedModel(t *testing.T) {
 	})
 }
 
+// An account of the cash holds money for a goal and the household keeps an amount as well: both are taken
+// off, and no cent twice.
+func TestNoCentIsTakenOffTwice(t *testing.T) {
+	short := 0
+	vectors(t, "each-cent-once.tsv", -1, func(line, _ string, n []int64) {
+		h := household()
+		h.Accounts = []domain.Account{holds("elsewhere", domain.TypeChecking, usd(n[0])), holds("savings", domain.TypeSavings, usd(n[1]))}
+		h.Goals = []domain.Goal{aim("trip", 1e9, time.Time{}, there("savings", usd(n[2])))}
+		if n[3] > 0 {
+			h.Recurring = []domain.Recurring{{ID: "rent", Label: "Rent", Amount: usd(-n[3]), Cadence: domain.CadenceMonthly, NextDue: march(25), AccountID: "elsewhere"}}
+		}
+		h.Keep = usd(n[4])
+		got := answer(t, h)
+		if got.Aside != n[5] || got.Kept != n[6] || got.Left != n[7] || got.Lacking != n[8] {
+			t.Fatalf("%q: %+v", line, got)
+		}
+		if got.Verdict == KeepShort {
+			short++
+		}
+	})
+	if short < 20 {
+		t.Errorf("only %d times less stays than was asked for", short)
+	}
+}
+
 // The lines on Home add up to the cash, and say how much is missing for what.
 func TestTheLinesAddUpToTheCash(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 37))
 	for range 3000 {
-		p := Parts{Cash: random.Int64N(1e9) - 1e8, Late: random.Int64N(1e8), Bills: random.Int64N(5e8), Aside: random.Int64N(3e8), Goals: random.Int64N(1e8), Planned: random.Int64N(1e8)}
+		p := Parts{Cash: random.Int64N(1e9) - 1e8, Late: random.Int64N(1e8), Bills: random.Int64N(5e8), Aside: random.Int64N(3e8), Goals: random.Int64N(1e8), Planned: random.Int64N(1e8), Keep: random.Int64N(2) * random.Int64N(2e8)}
 		if random.IntN(4) == 0 {
-			p.Cash = p.Late + p.Bills + p.Aside + p.Goals + p.Planned
+			p.Cash = p.Late + p.Bills + p.Aside + p.Goals + p.Planned + p.Keep
 		}
-		verdict, left, lacking, err := p.Judge()
-		if err != nil || left+p.Late+p.Bills+p.Aside+p.Goals+p.Planned != p.Cash {
-			t.Fatalf("%+v: %d is left, %v", p, left, err)
+		got, err := p.Judge()
+		if err != nil || got.Left+got.Kept+p.Late+p.Bills+p.Aside+p.Goals+p.Planned != p.Cash {
+			t.Fatalf("%+v: %+v, %v", p, got, err)
 		}
 		bills := p.Late + p.Bills
-		if (verdict == Free) != (left > 0) || (verdict == Short) != (bills > p.Cash) || (verdict == AsideShort) != (bills <= p.Cash && p.Cash < bills+p.Aside) || (lacking == 0) != (left >= 0) {
-			t.Fatalf("%+v: %s, %d is left, %d is missing", p, verdict, left, lacking)
+		all := bills + p.Aside + p.Goals + p.Planned
+		if (got.Verdict == Free) != (got.Left > 0) || (got.Verdict == Short) != (bills > p.Cash) || (got.Verdict == AsideShort) != (bills <= p.Cash && p.Cash < bills+p.Aside) ||
+			(got.Verdict == KeepShort) != (all <= p.Cash && p.Cash < all+p.Keep) || (got.Lacking == 0) != (all+p.Keep <= p.Cash) || got.Left < 0 && all <= p.Cash {
+			t.Fatalf("%+v: %+v", p, got)
 		}
 	}
 }

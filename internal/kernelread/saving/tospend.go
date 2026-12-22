@@ -29,8 +29,12 @@ type ToSpend struct {
 	Aside, Goals kernel.Total
 	// Planned was shared out on Allocate and still has to be transferred out of the cash.
 	Planned kernel.Total
-	Left    kernel.Total
-	Verdict safespend.Verdict
+	// Keep is what stays because the household wants to have an amount at all times: that amount, and at
+	// most what all the others leave, so Left is never below zero because of it. KeepLacking is what is
+	// missing of the amount. Both are zero when nobody set one, and in the View of a member.
+	Keep, KeepLacking money.Money
+	Left              kernel.Total
+	Verdict           safespend.Verdict
 	// Lacking is how much is missing by the verdict, and never below zero.
 	Lacking money.Money
 	// Accounts hold the cash. Without any there is no answer.
@@ -45,6 +49,9 @@ type ToSpend struct {
 type View struct {
 	Account func(id string) bool
 	Goal    func(domain.Goal) bool
+	// Member says that it is what one member can spend. The amount to keep is about the cash of the
+	// whole household, so it does not count then.
+	Member bool
 }
 
 // ToSpend works out what can be spent. Home, Planning and Allocate show the same figure because all
@@ -92,20 +99,26 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 			return out, err
 		}
 	}
-	return out, out.judge()
+	keep := b.Keep
+	if view.Member {
+		keep.Amount = 0
+	}
+	return out, out.judge(keep)
 }
 
 // judge works out what is left.
-func (s *ToSpend) judge() error {
-	verdict, left, lacking, err := safespend.Parts{
+func (s *ToSpend) judge(keep money.Money) error {
+	got, err := safespend.Parts{
 		Cash: s.Cash.Amount.Amount, Late: s.Late.Amount.Amount, Bills: s.Bills.Amount.Amount,
-		Aside: s.Aside.Amount.Amount, Goals: s.Goals.Amount.Amount, Planned: s.Planned.Amount.Amount,
+		Aside: s.Aside.Amount.Amount, Goals: s.Goals.Amount.Amount, Planned: s.Planned.Amount.Amount, Keep: max(keep.Amount, 0),
 	}.Judge()
 	if err != nil {
 		return err
 	}
-	s.Verdict, s.Lacking.Amount = verdict, lacking
-	s.Left = kernel.Total{Amount: money.New(left, s.Lacking.Currency),
+	base := s.Lacking.Currency
+	s.Verdict, s.Lacking.Amount = got.Verdict, got.Lacking
+	s.Keep, s.KeepLacking = money.New(got.Kept, base), money.New(max(keep.Amount, 0)-got.Kept, base)
+	s.Left = kernel.Total{Amount: money.New(got.Left, base),
 		Missing: together(s.Cash.Missing, s.Late.Missing, s.Bills.Missing, s.Aside.Missing, s.Goals.Missing, s.Planned.Missing)}
 	return nil
 }
