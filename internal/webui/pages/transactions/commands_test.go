@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package transactions_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// typeInto types into a field that offers names, which is drawn again as the names follow the text.
+func typeInto(s *webuitest.Screen, label, text string) {
+	for _, letter := range text {
+		s.User.Type(s.Field(label), string(letter))
+	}
+}
+
+func TestAdd(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/transactions?open=new")
+	s.Fill("Amount", "12.50")
+	typeInto(s, "Where", "Greenleaf Foods")
+	press(t, s, "Add transaction")
+	s.WaitFor("the new one", func() bool { return len(told(f, &f.drafts)) == 1 })
+	d := told(f, &f.drafts)[0]
+	if d.ID == "" || d.Amount == nil || d.Amount.Amount != 1250 || d.Payee != "Greenleaf Foods" || d.ComesIn {
+		t.Errorf("saved %+v", d)
+	}
+	if d.CategoryID != "groceries" || d.AccountID != "card" {
+		t.Errorf("a known payee did not bring its category and account: %+v", d)
+	}
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll("form")) == 0 })
+}
+
+func TestAddNeedsAnAmount(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/transactions?open=new")
+	s.WaitFor("the form", has(s, "Moved between your own accounts?"))
+	press(t, s, "Add transaction")
+	s.WaitFor("the reason", func() bool { return len(s.QueryAll("[aria-invalid=true]")) > 0 })
+	if len(told(f, &f.drafts)) > 0 {
+		t.Error("it was saved without an amount")
+	}
+}
+
+func TestEdit(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/transactions?edit=foods")
+	s.WaitFor("the form", has(s, "Edit transaction"))
+	s.Fill("Amount", "44")
+	press(t, s, "Save changes")
+	s.WaitFor("the change", func() bool { return len(told(f, &f.drafts)) == 1 })
+	if d := told(f, &f.drafts)[0]; d.ID != "foods" || d.Amount.Amount != 4400 || d.CategoryID != "groceries" {
+		t.Errorf("saved %+v", d)
+	}
+}
+
+func TestRefusedStaysOpen(t *testing.T) {
+	f := examples()
+	f.refuse = kernel.ErrBusy
+	s := open(t, f, "/transactions?edit=foods")
+	s.WaitFor("the form", has(s, "Edit transaction"))
+	s.Fill("Amount", "44")
+	press(t, s, "Save changes")
+	s.WaitFor("the reason", func() bool { return len(s.QueryAll("[role=alert]")) > 0 })
+	if len(s.QueryAll("form")) == 0 || s.Field("Amount").Value() != "44" {
+		t.Error("the input is gone")
+	}
+}
+
+func TestUseSuggestion(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/transactions")
+	s.WaitFor("the suggestion", has(s, "Use Groceries"))
+	s.Press("button", "Use Groceries")
+	s.WaitFor("the category", func() bool { return len(told(f, &f.chosen)) == 1 })
+	if c := told(f, &f.chosen)[0]; c.CategoryID != "groceries" || c.Transactions[0].ID != "corner" || c.Transactions[0].Stamp == "" {
+		t.Errorf("filed %+v", c)
+	}
+	s.WaitFor("the message", has(s, "Filed under Groceries"))
+}
+
+func TestReviewGoesOn(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/transactions?review=waiting&categorize=corner")
+	s.WaitFor("the first", has(s, "This is 1 of 2."))
+	press(t, s, "Save category")
+	s.WaitFor("the category", func() bool { return len(told(f, &f.chosen)) == 1 })
+	s.WaitFor("the next one", has(s, "SQ KIOSK 4471", "$12.90"))
+}
+
+func TestDelete(t *testing.T) {
+	s := open(t, page.Example(), "/transactions")
+	s.WaitFor("the list", has(s, "Corner Market"))
+	s.Press("button", "More for Corner Market")
+	s.Press("menuitem", "Delete")
+	s.WaitFor("it to go", without(s, "Corner Market"))
+	s.WaitFor("the message", has(s, "1 transaction deleted"))
+}
+
+func TestChangeSeveral(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/transactions?account=checking")
+	s.Press("button", "Select")
+	s.Press("button", "Select all")
+	s.Press("button", "Change")
+	s.WaitFor("the form", has(s, "Change 6 transactions"))
+	s.Press("radio", "Yes")
+	// The form is locked until it has said what the new choice would do.
+	s.WaitFor("the preview", func() bool {
+		return slices.ContainsFunc(told(f, &f.previewed), func(c transactions.Change) bool { return c.Cleared != nil })
+	})
+	press(t, s, "Save changes")
+	s.WaitFor("the change", func() bool { return len(told(f, &f.change)) == 1 })
+	if c := told(f, &f.change)[0]; len(c.Transactions) != 6 || c.Cleared == nil || !*c.Cleared || c.CategoryID != nil || c.LeftOut != nil {
+		t.Errorf("changed %+v", c)
+	}
+}
+
+func TestAddLine(t *testing.T) {
+	s := open(t, page.Example(), "/transactions?open=line")
+	s.User.Type(s.Find("textbox", "What did you pay?"), "42 Tea House yesterday")
+	s.WaitFor("how it is read", has(s, "Adds $42 at Tea House, yesterday"))
+	press(t, s, "Add")
+	s.WaitFor("the new one", has(s, "Added just now"))
+}
+
+func TestAsksForWhatTheAddressSays(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/transactions?month=2026-11&category=home,travel&member=maya&state=left-out&source=imported&by=shop&show=100")
+	s.WaitFor("an answer", func() bool { return len(told(f, &f.asked)) > 0 })
+	v := told(f, &f.asked)[0]
+	if v.Time.Kind != transactions.Month || v.Time.From.Format("2006-01") != "2026-11" || len(v.CategoryIDs) != 2 || v.MemberIDs[0] != "maya" ||
+		v.State != transactions.LeftOut || v.Source != "imported" || v.By != transactions.ByShop || v.Limit != 100 {
+		t.Errorf("asked for %+v", v)
+	}
+}
+
+func TestFollowsTheAddress(t *testing.T) {
+	s := open(t, page.Example(), "/transactions")
+	s.WaitFor("this month", has(s, "Greenleaf Foods"))
+	s.Press("button", "Previous month")
+	s.WaitFor("the month before", has(s, "Lakeside Title and Escrow Company"))
+	s.Press("button", "Previous month")
+	s.WaitFor("an empty month", has(s, "Nothing in October"))
+	s.Press("button", "Show all dates")
+	s.WaitFor("everything", has(s, "Greenleaf Foods", "Lakeside Title and Escrow Company"))
+	s.User.Click(s.QueryAll("#order button")[0])
+	s.Press("menuitemradio", "Calendar")
+	s.WaitFor("the calendar", has(s, "Choose a day to see what is on it"))
+}
+
+func TestUseAll(t *testing.T) {
+	f := examples()
+	f.review = func(r *transactions.Review) {
+		if len(r.Tiers) == 0 || r.Tiers[0].Kind != transactions.TierSure {
+			return
+		}
+		twice := r.Tiers[0].Merchants[0]
+		twice.ID, twice.Payee = "other", "Hillside Market"
+		twice.Transactions = []transactions.Ref{{ID: "foods", Stamp: "1"}, {ID: "power", Stamp: "1"}}
+		r.Tiers[0].Merchants = append(r.Tiers[0].Merchants, twice)
+	}
+	s := open(t, f, "/transactions?review=waiting")
+	s.WaitFor("the suggestions", has(s, "Suggestions we are sure of", "Hillside Market"))
+	s.Press("button", "Use all 3")
+	s.WaitFor("the categories", func() bool { return len(told(f, &f.chosen)) == 2 })
+	if c := told(f, &f.chosen); c[0].CategoryID != "groceries" || len(c[1].Transactions) != 2 {
+		t.Errorf("filed %+v", c)
+	}
+	s.WaitFor("the message", has(s, "3 transactions filed"))
+}
+
+func TestSplit(t *testing.T) {
+	s := open(t, page.Example(), "/transactions?open=boots")
+	press(t, s, "Split")
+	s.WaitFor("the whole", has(s, "Split $89.90", "$89.90 in all at Summit Outfitters.", "The rest: $89.90"))
+	s = open(t, page.Example(), "/transactions?split=warehouse")
+	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club.", "The rest: $20"))
+	press(t, s, "Do not split")
+	s.WaitFor("the message", has(s, "No longer split"))
+	s.WaitFor("the list without it", without(s, "3 categories"))
+}
+
+func TestDownload(t *testing.T) {
+	s := open(t, page.Example(), "/transactions?account=card")
+	s.WaitFor("the list", has(s, "Greenleaf Foods"))
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
+	s.Press("menuitem", "Download")
+	// Outside a browser there is nowhere to put a file, and the page says so.
+	s.WaitFor("an answer", func() bool { return len(s.QueryAll("[role=alert]")) > 0 })
+}

@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// following shows the open transaction and keeps up with its changes, until somebody deletes it.
+// While the drawer closes it still shows the transaction.
+func (p *ledger) following(ctx context.Context, first record) h.Node {
+	now, gone := rx.NewEqual(first, func(_, _ record) bool { return false }), rx.New(false)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		loaded, _ := p.opened.Get(t)
+		switch {
+		case loaded.panel != first.panel:
+		case loaded.err == nil:
+			now.Set(loaded)
+			gone.Set(false)
+		default:
+			gone.Set(errors.Is(loaded.err, kernel.ErrNotFound))
+		}
+	})
+	shown := func(t *rx.Track) transactions.Details { return now.Get(t).Details }
+	return h.IfElse(gone.Get, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) }, func(ctx context.Context) h.Node {
+		// What can be done depends on what it is: a transfer has other buttons than a payment.
+		return h.Key(func(t *rx.Track) string {
+			d := shown(t)
+			return fmt.Sprint(d.Row, d.Note, d.Tags, d.Belongs, d.Receipts, d.Lines, d.Unpaired, d.CanTransfer)
+		}, func(ctx context.Context, _ string) h.Node { return p.reading(ctx, shown) })
+	})
+}
+
+func (p *ledger) reading(ctx context.Context, now rx.Getter[transactions.Details]) h.Node {
+	d := now(rx.Untracked())
+	section := func(title string, there bool, body func(context.Context) h.Node) design.Section {
+		return design.Section{Title: kit.Msg("web.transactions.sec." + title), When: rx.Const(there), Body: body}
+	}
+	o := design.RecordOpts{
+		Answer:    func(t *rx.Track) []design.Sentence { return p.standing(ctx, now(t)) },
+		Attention: func(t *rx.Track) []design.Attention { return p.troubles(now(t)) },
+		Close:     p.close,
+		Sections: []design.Section{
+			section("details", true, func(ctx context.Context) h.Node {
+				return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: details(ctx, d)})
+			}),
+			section("parts", len(d.Lines) > 0, func(ctx context.Context) h.Node { return parts(ctx, d) }),
+			section("other", d.OtherSide != nil, func(ctx context.Context) h.Node { return p.otherSide(ctx, d) }),
+			section("belongs", len(d.Belongs) > 0, func(ctx context.Context) h.Node { return p.belongs(ctx, d) }),
+			section("receipts", len(d.Receipts) > 0, func(ctx context.Context) h.Node { return p.receipts(ctx, d) }),
+			section("shop", d.Usual != nil, func(ctx context.Context) h.Node { return p.usual(ctx, d) }),
+		},
+	}
+	if d.CanEdit {
+		o.Main = &widgets.Action{ID: "record-edit", Label: kit.Msg("web.transactions.do.edit"), OnClick: func() { p.open(panel{editVerb, d.ID}) }}
+		if d.CanCategorize {
+			o.Actions = append(o.Actions, widgets.Action{ID: "record-category", Label: kit.Msg("web.transactions.do.category"), OnClick: func() { p.open(panel{fileVerb, d.ID}) }})
+		}
+		if d.CanSplit {
+			o.Actions = append(o.Actions, widgets.Action{ID: "record-split", Label: kit.Msg("web.transactions.do.split"), OnClick: func() { p.open(panel{splitVerb, d.ID}) }})
+		}
+		o.More = p.rarely(ctx, d)
+	}
+	return design.Record(ctx, o)
+}
+
+// onDay writes a day for the middle of a sentence: "yesterday", "on Friday", "on Dec 5".
+func onDay(ctx context.Context, day, today time.Time) string {
+	text := design.Day(ctx, day, today)
+	if day.Sub(today).Abs() <= 24*time.Hour {
+		return text
+	}
+	return i18n.T(ctx, "web.transactions.on", i18n.Str("day", text))
+}
+
+// standing says what happened, in one sentence, and what came back of it.
+func (p *ledger) standing(ctx context.Context, d transactions.Details) []design.Sentence {
+	amount := design.Figure("amount", design.AmountText(d.Amount.Abs()), design.Plain)
+	day := design.Word("day", onDay(ctx, d.Day, d.Today))
+	payee, account := design.Word("payee", titleOf(ctx, d.Row, false)), design.Word("account", d.Account)
+	var out []design.Sentence
+	switch {
+	case d.Flow == transactions.Moved && arrived(d):
+		out = append(out, design.Say("web.transactions.is.moved", amount, design.Word("account", d.Other), design.Word("other", d.Account), day))
+	case d.Flow == transactions.Moved && d.Other != "":
+		out = append(out, design.Say("web.transactions.is.moved", amount, account, design.Word("other", d.Other), day))
+	case d.Flow == transactions.Moved:
+		out = append(out, design.Say("web.transactions.is.unmatched", amount, account, day))
+	case d.Flow == transactions.Correction:
+		out = append(out, design.Say("web.transactions.is.correction", amount, account, day))
+	case d.Flow == transactions.In:
+		amount.Tone = design.Good
+		out = append(out, design.Say("web.transactions.is.in", amount, payee, day))
+	default:
+		out = append(out, design.Say("web.transactions.is.out", amount, payee, day))
+	}
+	if d.Back != nil {
+		out = append(out, design.Say("web.transactions.is.back."+string(d.Flow), design.Figure("back", design.AmountText(*d.Back), design.Good)))
+	}
+	if d.LeftOut {
+		out = append(out, design.Say("web.transactions.is.left"))
+	}
+	return out
+}
+
+func (p *ledger) troubles(d transactions.Details) []design.Attention {
+	var out []design.Attention
+	add := func(id string, do widgets.Action) {
+		do.ID, do.Label = id, kit.Msg("web.transactions.is."+id+".do")
+		out = append(out, design.Attention{ID: id, Tone: design.Watch, Text: design.Say("web.transactions.is." + id), Action: do})
+	}
+	if d.CanEdit && d.CanCategorize && needsCategory(d.Row) {
+		add("waiting", widgets.Action{OnClick: func() { p.open(panel{fileVerb, d.ID}) }})
+	}
+	if d.CanEdit && d.Unpaired {
+		add("unpaired", widgets.Action{OnClick: func() { p.open(panel{transferVerb, d.ID}) }})
+	}
+	if d.Twice {
+		add("twice", widgets.Action{Href: "/duplicates?open=" + url.QueryEscape(d.ID)})
+	}
+	return out
+}
+
+// rarely are the things people seldom do with a transaction.
+func (p *ledger) rarely(ctx context.Context, d transactions.Details) []widgets.MenuEntry {
+	entry := func(id string, do func()) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id), OnSelect: do}
+	}
+	leave := func(id, href string) widgets.MenuEntry { return entry(id, func() { p.rc.Navigate(href) }) }
+	at := url.QueryEscape(d.ID)
+	var out []widgets.MenuEntry
+	if d.Waiting {
+		out = append(out, entry("right", func() { p.accept(ctx, d.Ref) }))
+	}
+	switch {
+	case d.CanTransfer:
+		out = append(out, entry("transfer", func() { p.open(panel{transferVerb, d.ID}) }))
+	case d.Flow == transactions.Moved:
+		out = append(out, entry("payment", func() {
+			p.run(ctx, "web.transactions.did.payment", func(ctx context.Context) (kernel.Receipt, error) { return p.area.EndTransfer(ctx, d.Ref) })
+		}))
+	}
+	out = append(out, entry("link", func() { p.open(panel{linkVerb, d.ID}) }),
+		widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
+	if d.CanCategorize {
+		out = append(out, leave("rule", "/rules?open=new&transaction="+at))
+	}
+	if d.BankText != "" {
+		out = append(out, leave("rename", "/rules?view=names&open=new&text="+url.QueryEscape(d.BankText)))
+	}
+	out = append(out, leave("todo", "/todo?open=new&transaction="+at))
+	if payment(d.Row) {
+		out = append(out, entry("template", func() {
+			id := kernel.NewID()
+			p.run(ctx, "web.transactions.did.template", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveTemplate(ctx, id, d.ID) })
+		}))
+	}
+	return append(out, leave("history", "/activity?transaction="+at),
+		widgets.MenuEntry{Separator: true}, entry("delete", func() { p.removeOpen(ctx, d.Ref) }))
+}
+
+// details are the facts that are set.
+func details(ctx context.Context, d transactions.Details) []widgets.Description {
+	var out []widgets.Description
+	add := func(term, value string) {
+		if value != "" {
+			out = append(out, widgets.Description{Term: kit.Msg("web.transactions." + term), Value: kit.Lit(value)})
+		}
+	}
+	link := func(term, text, href string) {
+		out = append(out, widgets.Description{Term: kit.Msg("web.transactions." + term), Content: func(ctx context.Context) h.Node {
+			return kit.Link(ctx, kit.LinkOpts{Label: kit.Lit(text), Href: href})
+		}})
+	}
+	if d.Flow != transactions.Moved {
+		add("category", categoryOf(ctx, d.Row))
+	}
+	if d.RuleID != "" {
+		link("d.rule", i18n.T(ctx, "web.transactions.d.rule.show"), "/rules?open="+url.QueryEscape(d.RuleID))
+	}
+	link("account", d.Account, "/accounts?open="+url.QueryEscape(d.AccountID))
+	add("member", listOf(d.Members))
+	add("form.tags", listOf(d.Tags))
+	add("form.note", d.Note)
+	add("d.bank", d.BankText)
+	if d.ImportID != "" {
+		link("source", i18n.T(ctx, "web.transactions.d.file", i18n.Str("file", d.ImportName)), "/documents?open="+url.QueryEscape(d.ImportID))
+	} else if d.Source != "" {
+		add("source", i18n.T(ctx, "web.transactions.source."+string(d.Source)))
+	}
+	if d.Cleared {
+		add("form.cleared", i18n.T(ctx, "web.transactions.yes"))
+	}
+	if !d.MatchedOn.IsZero() {
+		add("d.statement", i18n.T(ctx, "web.transactions.d.matched", i18n.Str("day", design.Day(ctx, d.MatchedOn, d.Today))))
+	}
+	for _, field := range d.Fields {
+		if value, ok := d.Custom[field.Key]; ok {
+			out = append(out, widgets.Description{Term: kit.Lit(field.Label), Value: kit.Lit(ownValue(ctx, value))})
+		}
+	}
+	return out
+}

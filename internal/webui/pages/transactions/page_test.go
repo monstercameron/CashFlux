@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package transactions_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// fake answers like the examples, with something different about the page or a record, and
+// remembers what it was asked and told to change.
+type fake struct {
+	transactions.API
+	page   func(*transactions.Page)
+	review func(*transactions.Review)
+	record func(*transactions.Details)
+
+	mu        sync.Mutex
+	asked     []transactions.View
+	drafts    []transactions.Draft
+	gone      []transactions.Ref
+	chosen    []transactions.Categorized
+	previewed []transactions.Change
+	change    []transactions.Change
+	refuse    error
+}
+
+func examples() *fake { return &fake{API: page.Example()} }
+
+func (f *fake) Page(ctx context.Context, view transactions.View) (transactions.Page, error) {
+	f.mu.Lock()
+	f.asked = append(f.asked, view)
+	f.mu.Unlock()
+	out, err := f.API.Page(ctx, view)
+	if f.page != nil {
+		f.page(&out)
+	}
+	return out, err
+}
+
+func (f *fake) Review(ctx context.Context, view transactions.View) (transactions.Review, error) {
+	out, err := f.API.Review(ctx, view)
+	if f.review != nil {
+		f.review(&out)
+	}
+	return out, err
+}
+
+func (f *fake) Transaction(ctx context.Context, id string) (transactions.Details, error) {
+	out, err := f.API.Transaction(ctx, id)
+	if f.record != nil {
+		f.record(&out)
+	}
+	return out, err
+}
+
+// remember keeps what a command was told, or refuses it.
+func remember[T any](f *fake, list *[]T, told ...T) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refuse == nil {
+		*list = append(*list, told...)
+	}
+	return f.refuse
+}
+
+func (f *fake) Add(ctx context.Context, d transactions.Draft) (kernel.Receipt, error) {
+	if err := remember(f, &f.drafts, d); err != nil {
+		return kernel.Receipt{}, err
+	}
+	return f.API.Add(ctx, d)
+}
+
+func (f *fake) Edit(ctx context.Context, e transactions.Edit) (kernel.Receipt, error) {
+	if err := remember(f, &f.drafts, e.Draft); err != nil {
+		return kernel.Receipt{}, err
+	}
+	return f.API.Edit(ctx, e)
+}
+
+func (f *fake) Remove(ctx context.Context, refs []transactions.Ref) (kernel.Receipt, error) {
+	if err := remember(f, &f.gone, refs...); err != nil {
+		return kernel.Receipt{}, err
+	}
+	return f.API.Remove(ctx, refs)
+}
+
+func (f *fake) Categorize(ctx context.Context, c transactions.Categorized) (kernel.Receipt, error) {
+	if err := remember(f, &f.chosen, c); err != nil {
+		return kernel.Receipt{}, err
+	}
+	return f.API.Categorize(ctx, c)
+}
+
+func (f *fake) CategorizeAll(ctx context.Context, all []transactions.Categorized) (kernel.Receipt, error) {
+	if err := remember(f, &f.chosen, all...); err != nil {
+		return kernel.Receipt{}, err
+	}
+	return f.API.CategorizeAll(ctx, all)
+}
+
+func (f *fake) PreviewChange(ctx context.Context, change transactions.Change) (transactions.ChangePreview, error) {
+	f.mu.Lock()
+	f.previewed = append(f.previewed, change)
+	f.mu.Unlock()
+	return f.API.PreviewChange(ctx, change)
+}
+
+func (f *fake) Change(ctx context.Context, c transactions.Change) (kernel.Receipt, error) {
+	if err := remember(f, &f.change, c); err != nil {
+		return kernel.Receipt{}, err
+	}
+	return f.API.Change(ctx, c)
+}
+
+// told reads what the fake remembers.
+func told[T any](f *fake, list *[]T) []T {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(*list)
+}
+
+func open(t *testing.T, area transactions.API, address string) *webuitest.Screen {
+	t.Helper()
+	return webuitest.New(t).Open(t, "/transactions", address, page.Page(area), page.Copy)
+}
+
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(s.Text(), text) })
+	}
+}
+
+func without(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		return !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(s.Text(), text) })
+	}
+}
+
+// press presses a button of the drawer as soon as it can be pressed. The page below may have one with the same name.
+func press(t *testing.T, s *webuitest.Screen, name string) {
+	t.Helper()
+	find := func() *testkit.TestEl {
+		for _, button := range s.QueryAll("[role=dialog] button") {
+			_, off := button.Attr("disabled")
+			disabled, _ := button.Attr("aria-disabled")
+			busy, _ := button.Attr("aria-busy")
+			if strings.TrimSpace(button.Text()) == name && !off && disabled != "true" && busy != "true" {
+				return button
+			}
+		}
+		return nil
+	}
+	s.WaitFor("the button "+name, func() bool { return find() != nil })
+	s.User.Click(find())
+}
+
+func total(cents int64) kernel.Total { return kernel.Total{Amount: money.New(cents, "USD")} }
+
+func TestAnswer(t *testing.T) {
+	balance := money.New(120000, "USD")
+	about := func(kind transactions.AboutKind) *transactions.About {
+		return &transactions.About{Kind: kind, ID: "one", Name: "Lisbon"}
+	}
+	for name, c := range map[string]struct {
+		answer transactions.Answer
+		about  *transactions.About
+		says   []string
+	}{
+		"both":      {transactions.Answer{Case: transactions.SpentAndIn, Spent: total(5000), In: total(9000)}, nil, []string{"So far in December, you spent $50 and $90 came in."}},
+		"out":       {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000)}, nil, []string{"you spent $50."}},
+		"in":        {transactions.Answer{Case: transactions.OnlyIn, In: total(9000)}, nil, []string{"$90 came in, and you spent nothing."}},
+		"back":      {transactions.Answer{Case: transactions.CameBack, Back: total(700)}, nil, []string{"more came back than you spent, $7 in all."}},
+		"moved":     {transactions.Answer{Case: transactions.OnlyMoved, Moved: total(700)}, nil, []string{"you only moved money between your own accounts, $7 in all."}},
+		"all dates": {transactions.Answer{Case: transactions.OnlySpent, Span: transactions.Always, Spent: total(5000)}, nil, []string{"In all, you spent $50."}},
+		"account":   {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"Lisbon holds $1,200. In this time $7 went in and $3 went out.", "About this account"}},
+		"debt":      {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Owed: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You owe $1,200 on Lisbon."}},
+		"budget":    {transactions.Answer{Case: transactions.OneBudget, Count: 1, Spent: total(300)}, about(transactions.AboutBudget), []string{"1 transaction counts toward Lisbon, $3 in all.", "About this budget"}},
+		"event":     {transactions.Answer{Case: transactions.OneEvent, Count: 2, Spent: total(300)}, about(transactions.AboutEvent), []string{"2 transactions belong to Lisbon, $3 in all."}},
+		"found one": {transactions.Answer{Case: transactions.FoundSpent, Count: 1, Spent: total(300)}, nil, []string{"1 transaction matches.", "You spent $3 on it."}},
+		"found":     {transactions.Answer{Case: transactions.FoundBoth, Count: 4, Spent: total(300), In: total(100)}, nil, []string{"4 transactions match.", "$3 went out and $1 came in."}},
+		"no rate":   {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoNoRate, Missing: []string{"CHF", "SEK"}}, nil, []string{"That leaves out amounts in CHF, SEK, which have no exchange rate."}},
+		"later":     {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoLater, AlsoCount: 2}, nil, []string{"2 more are dated later and not counted yet."}},
+		"left out":  {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoLeftOut, AlsoCount: 1}, nil, []string{"1 more is listed but left out of your reports."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := examples()
+			f.page = func(p *transactions.Page) {
+				p.Concerns = nil
+				answer := c.answer // the page may ask twice at the same time
+				answer.From, answer.To = p.Answer.From, p.Answer.To
+				if answer.Span == "" {
+					answer.Span = transactions.SoFar
+				}
+				p.Answer, p.About = answer, c.about
+			}
+			s := open(t, f, "/transactions")
+			s.WaitFor("the answer", has(s, c.says...))
+		})
+	}
+}
+
+func TestList(t *testing.T) {
+	s := open(t, page.Example(), "/transactions")
+	s.WaitFor("the days", has(s, "Today", "Yesterday", "Later", "Greenleaf Foods", "−$42.10", "Everyday Checking to Rainy Day Savings", "Moved $500.00", "3 categories", "Left out of reports", "$30 of it came back"))
+	s.WaitFor("what needs a person", has(s, "1 transaction can be filed now.", "1 transaction was probably entered more than once.", "Use Groceries"))
+}
+
+// Whom a payment is for is said only where it says something.
+func TestForWhomOnlyWhenItSaysSomething(t *testing.T) {
+	s := open(t, page.Example(), "/transactions")
+	s.WaitFor("the list", has(s, "Hotel Praça do Comércio", "For Maya"))
+	if strings.Contains(s.Text(), "For Maya, Theo") {
+		t.Error("a payment for the owners of the account says whom it is for")
+	}
+}
+
+func TestAddresses(t *testing.T) {
+	for address, says := range map[string][]string{
+		"/transactions?month=2026-11":                                {"In November, you spent $184,250."},
+		"/transactions?month=2026-10":                                {"Nothing in October"},
+		"/transactions?month=2027-01":                                {"Nothing is booked in January 2027 yet"},
+		"/transactions?months=all&category=home":                     {"3 transactions match.", "Lakeside Title and Escrow Company"},
+		"/transactions?from=2026-12-01&to=2026-12-05":                {"to", "Northgate Property Management"},
+		"/transactions?account=savings&months=all":                   {"1 transaction matches."},
+		"/transactions?q=nobody":                                     {"No transaction matches", "Clear"},
+		"/transactions?q=lakeside":                                   {"Search all dates (1)"},
+		"/transactions?by=category":                                  {"Eating out", "−$11.50"},
+		"/transactions?by=amount":                                    {"Largest first"},
+		"/transactions?view=calendar":                                {"Choose a day to see what is on it"},
+		"/transactions?view=calendar&day=2026-12-22":                 {"Corner Market"},
+		"/transactions?review=waiting":                               {"3 transactions of any date need a look.", "Suggestions we are sure of", "Groceries, because you filed it there 6 times", "One at a time"},
+		"/transactions?open=foods":                                   {"You spent $42.10 at Greenleaf Foods today.", "For the party on Saturday", "You usually pay $38 to $55 here."},
+		"/transactions?open=rainy":                                   {"You moved $500 from Everyday Checking to Rainy Day Savings yesterday."},
+		"/transactions?open=nothing-like-it":                         {"This no longer exists"},
+		"/transactions?categorize=corner&review=waiting":             {"You spent $31.75", "Save category", "Not now"},
+		"/transactions?transfer=lost":                                {"Likely the same money", "Same amount, 1 day apart"},
+		"/transactions?link=power":                                   {"What does it belong to?", "Pays a bill"},
+		"/transactions?open=templates":                               {"Lunch at work"},
+		"/transactions?open=line":                                    {"Add several in a row"},
+		"/transactions?month=nonsense&flow=sideways&state=x&show=-3": {"So far in December"},
+	} {
+		t.Run(address, func(t *testing.T) {
+			s := open(t, page.Example(), address)
+			s.WaitFor(strings.Join(says, ", "), has(s, says...))
+		})
+	}
+}
+
+func TestEmpty(t *testing.T) {
+	f := examples()
+	f.page = func(p *transactions.Page) { *p = transactions.Page{Today: p.Today, CanEdit: true, Empty: true} }
+	s := open(t, f, "/transactions")
+	s.WaitFor("the invitation", has(s, "Add what you paid last", "Import from your bank"))
+	s.Press("button", "Add transaction")
+	s.Field("Amount")
+}
+
+func TestViewer(t *testing.T) {
+	f := examples()
+	f.page = func(p *transactions.Page) { p.CanEdit = false }
+	f.record = func(d *transactions.Details) { d.CanEdit = false }
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("the transaction", has(s, "You spent $42.10"))
+	for _, button := range s.QueryAll("button") {
+		if name := strings.TrimSpace(button.Text()); slices.Contains([]string{"Edit", "Add transaction", "Choose category", "Use Groceries", "Select"}, name) {
+			t.Errorf("a viewer is offered %q", name)
+		}
+	}
+	for _, address := range []string{"/transactions?edit=foods", "/transactions?open=new", "/transactions?categorize=corner"} {
+		s = open(t, f, address)
+		s.WaitFor("the list", has(s, "Greenleaf Foods"))
+		if len(s.QueryAll("form")) > 0 {
+			t.Errorf("a viewer gets the form of %s", address)
+		}
+	}
+}
+
+// On a phone the tools take one line, and the menu of the page has the ways to arrange it.
+func TestOnAPhone(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(page.Example())
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("the list", has(s, "Corner Market"))
+	if len(s.QueryAll("#order")) > 0 {
+		t.Error("the menu of the ways to arrange the page stands beside the filters")
+	}
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
+	s.Press("menuitemradio", "By shop")
+	s.WaitFor("the shops", has(s, "$11.50"))
+}

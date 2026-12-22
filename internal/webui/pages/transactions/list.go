@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// found says what there is to show.
+type found int
+
+const (
+	something found = iota
+	// nothingYet is a household without a transaction, nothingThen a time without one, notYet such a
+	// time that has not begun, and noMatch filters that leave none.
+	nothingYet
+	nothingThen
+	notYet
+	noMatch
+)
+
+func (s sheet) found() found {
+	switch {
+	case s.Empty:
+		return nothingYet
+	case s.look.layout != listing || s.Count > 0:
+		return something
+	case s.look.filtered():
+		return noMatch
+	case s.From.After(s.Today):
+		return notYet
+	}
+	return nothingThen
+}
+
+// shape is what decides which view stands on the page. While it stays the same, the view is only
+// updated.
+type shape struct {
+	found  found
+	layout layout
+	by     transactions.By
+}
+
+// evidence is the tools and below them the list, or why there is nothing in it.
+func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	now := func(t *rx.Track) shape {
+		s := s(t)
+		return shape{s.found(), s.look.layout, s.look.view().By}
+	}
+	return h.IfElse(func(t *rx.Track) bool { return s(t).found() == nothingYet }, p.empty, func(ctx context.Context) h.Node {
+		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+			func(ctx context.Context) h.Node { return p.tools(ctx, s) },
+			func(context.Context) h.Node {
+				return h.Key(now, func(ctx context.Context, now shape) h.Node { return p.shown(ctx, now, s) })
+			},
+		}})
+	})
+}
+
+func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node {
+	switch {
+	case now.found == nothingYet:
+		return h.Fragment()
+	case now.found != something:
+		return p.nothing(ctx, now.found, s)
+	case now.layout == reviewing:
+		return p.waiting(ctx, s)
+	case now.layout == calendar:
+		return p.calendar(ctx, s)
+	}
+	o := design.RowsOpts{
+		Label: kit.Msg("web.transactions.title"), Selection: p.chosen, Keys: p.keys(),
+		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.unfolded.Get(t)) },
+	}
+	if grouped(now.by) {
+		o.OnFold = p.fold
+	}
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node { return design.Rows(ctx, o) },
+		func(ctx context.Context) h.Node { return p.elsewhere(ctx, s) },
+		func(ctx context.Context) h.Node {
+			if p.chosen == nil {
+				return h.Fragment()
+			}
+			return design.SelectionBar(ctx, p.chosen, p.bulk(ctx))
+		},
+	}})
+}
+
+// grouped reports that the groups are sums a person compares, and not days to read through.
+func grouped(by transactions.By) bool {
+	return by == transactions.ByCategory || by == transactions.ByShop || by == transactions.ByAccount
+}
+
+// groups are the days, or the categories, shops or accounts.
+func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []design.Group {
+	by := s.look.view().By
+	out := make([]design.Group, len(s.Groups))
+	for i, group := range s.Groups {
+		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rows(ctx, s, group.Rows)}
+		if grouped(by) {
+			shown.Total, shown.Count = &s.Groups[i].Total, group.Count
+			// The largest stands open until a person chooses.
+			shown.Folded = !slices.Contains(unfolded, group.ID) && (unfolded != nil || i > 0)
+			if group.Left > 0 {
+				shown.More = p.whole(by, group)
+			}
+		} else if i == len(s.Groups)-1 && s.Left > 0 {
+			shown.More = &widgets.Action{
+				ID: "more", Label: kit.Lit(plural(ctx, "web.transactions.more", min(s.Left, step))), Variant: kit.Ghost,
+				OnClick: func() { p.put(showKey, strconv.Itoa(max(s.look.view().Limit, step)+step)) },
+			}
+		}
+		out[i] = shown
+	}
+	return out
+}
+
+func groupTitle(ctx context.Context, group transactions.Group, s sheet) string {
+	switch {
+	case !group.Day.IsZero():
+		return capital(design.Day(ctx, group.Day, s.Today))
+	case group.Name != "":
+		return group.Name
+	case group.ID == transactions.GroupLater:
+		return i18n.T(ctx, "web.transactions.group.later")
+	case group.ID == transactions.GroupAll:
+		return i18n.T(ctx, "web.transactions.by.amount")
+	case s.look.view().By == transactions.ByShop:
+		return i18n.T(ctx, "web.transactions.unnamed")
+	}
+	return i18n.T(ctx, "web.transactions.category.none")
+}
+
+// capital starts a day that stands on its own, such as "Today", with a capital letter.
+func capital(text string) string {
+	if text == "" {
+		return ""
+	}
+	return strings.ToUpper(text[:1]) + text[1:]
+}
+
+// whole shows all of a group, by the filter that means the same.
+func (p *ledger) whole(by transactions.By, group transactions.Group) *widgets.Action {
+	key := map[transactions.By]string{transactions.ByCategory: categoryKey, transactions.ByShop: shopKey, transactions.ByAccount: accountKey}[by]
+	if by == transactions.ByShop && group.Name == "" {
+		return nil
+	}
+	return &widgets.Action{
+		ID: "all", Label: kit.Msg("web.transactions.group.all", i18n.Int("count", group.Count)), Variant: kit.Ghost,
+		OnClick: func() { p.show(map[string]string{key: group.ID, byKey: ""}) },
+	}
+}
+
+func (p *ledger) fold(id string, folded bool) {
+	ids := p.unfolded.Peek()
+	if s := p.data.Peek(); ids == nil && len(s.Groups) > 0 {
+		ids = []string{s.Groups[0].ID}
+	}
+	ids = slices.DeleteFunc(slices.Clone(ids), func(other string) bool { return other == id })
+	if !folded {
+		ids = append(ids, id)
+	}
+	p.unfolded.Set(ids)
+}
+
+// elsewhere offers what a search would find on other days.
+func (p *ledger) elsewhere(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	return h.If(func(t *rx.Track) bool { return s(t).Elsewhere > 0 }, func(ctx context.Context) h.Node {
+		return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "everywhere"}, Label: p.everywhere(ctx, s), Variant: kit.Outline, OnClick: p.allDates}))
+	})
+}
+
+func (p *ledger) everywhere(ctx context.Context, s rx.Getter[sheet]) kit.Text {
+	return kit.Fn(func(t *rx.Track) string {
+		return i18n.T(ctx, "web.transactions.everywhere", i18n.Int("count", s(t).Elsewhere))
+	})
+}
+
+func (p *ledger) allDates() {
+	words := without(append(timeKeys, dayKey, showKey)...)
+	words[monthsKey] = allMonths
+	p.show(words)
+}
+
+// review shows what needs a look, for the same account and person.
+func (p *ledger) review() {
+	words := without(append(timeKeys, viewKey, byKey, dayKey, showKey)...)
+	words[reviewKey] = string(transactions.AllWaiting)
+	p.show(words)
+}
+
+// put changes one word of what the page shows.
+func (p *ledger) put(key, value string) { p.show(map[string]string{key: value}) }
+
+// show changes what the page shows: an empty value takes a word out of the address. The new address
+// takes the place of the one before, so that Back leaves the page instead of walking through every
+// change.
+func (p *ledger) show(words map[string]string) {
+	at := p.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	for key, value := range words {
+		if value == "" {
+			query.Del(key)
+		} else {
+			query.Set(key, value)
+		}
+	}
+	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
+}
+
+func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
+	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
+}

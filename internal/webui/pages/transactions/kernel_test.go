@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package transactions_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func usd(cents int64) money.Money { return money.New(cents, "USD") }
+
+func march(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, time.UTC) }
+
+// household has a few real records of March 2026.
+func household(t *testing.T) *webuitest.App {
+	t.Helper()
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)},
+		domain.Account{ID: "savings", Name: "Rainy Day", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(500_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+		domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense},
+		domain.Category{ID: "pay", Name: "Salary", Kind: domain.KindIncome})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "shop", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market", Amount: usd(-40_00), CategoryID: "food"},
+		domain.Transaction{ID: "paint", AccountID: "checking", Date: march(12), Payee: "Paint Barn", Desc: "Paint Barn", Amount: usd(-25_50)},
+		domain.Transaction{ID: "wage", AccountID: "checking", Date: march(13), Payee: "Employer", Desc: "Employer", Amount: usd(2_000_00), CategoryID: "pay"})
+	return app
+}
+
+func real(t *testing.T, app *webuitest.App, address string) *webuitest.Screen {
+	t.Helper()
+	return app.Open(t, "/transactions", address, page.Page(transactions.New(app.Kernel)), page.Copy)
+}
+
+// choose picks from a field that offers a list while somebody types.
+func choose(s *webuitest.Screen, field, name string) {
+	// The field is drawn anew when its choices arrive, which closes a list that was open before.
+	s.WaitFor("the choices", func() bool {
+		if len(s.QueryAll(`[role="option"]`)) > 0 {
+			return true
+		}
+		s.User.Press(s.Field(field), "ArrowDown")
+		return false
+	})
+	s.Fill(field, name)
+	s.Press("option", name)
+}
+
+func stored(t *testing.T, app *webuitest.App, id string) domain.Transaction {
+	t.Helper()
+	for _, one := range kerneltest.All(t, app.Fixture, kernel.Transactions) {
+		if one.ID == id {
+			return one
+		}
+	}
+	t.Fatalf("no transaction %q", id)
+	return domain.Transaction{}
+}
+
+func TestOnRealRecords(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions")
+	s.WaitFor("the answer and the list", has(s, "you spent $65.50 and $2,000 came in", "Corner Market", "Paint Barn", "Employer"))
+	s = real(t, app, "/transactions?category=food")
+	s.WaitFor("the one that matches", has(s, "Corner Market"))
+	s.WaitFor("nothing else", without(s, "Paint Barn"))
+	s = real(t, app, "/transactions?view=calendar")
+	s.WaitFor("the calendar", func() bool { return len(s.QueryAll("table")) > 0 })
+}
+
+func TestAddOnRealRecords(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions?open=new")
+	s.WaitFor("the form", func() bool { return len(s.QueryAll("[role=dialog] input")) > 1 })
+	s.Fill("Amount", "12.34")
+	s.Fill("Where", "Tea House")
+	press(t, s, "Add transaction")
+	s.WaitFor("the message", has(s, "Transaction added"))
+	all := kerneltest.All(t, app.Fixture, kernel.Transactions)
+	if len(all) != 4 {
+		t.Fatalf("%d transactions", len(all))
+	}
+	for _, one := range all {
+		if one.Payee == "Tea House" && one.Amount != usd(-12_34) {
+			t.Errorf("stored %+v", one)
+		}
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("it to go again", without(s, "Tea House"))
+}
+
+func TestDeleteOnRealRecords(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions")
+	s.WaitFor("the list", has(s, "Corner Market"))
+	s.Press("button", "More for Corner Market")
+	s.Press("menuitem", "Delete")
+	s.WaitFor("the new answer", has(s, "you spent $25.50"))
+	s.Press("button", "Undo")
+	s.WaitFor("the old answer", has(s, "you spent $65.50"))
+	stored(t, app, "shop")
+}
+
+func TestReadOnRealRecords(t *testing.T) {
+	app := household(t)
+	for _, address := range []string{"open=shop", "edit=shop", "categorize=paint", "split=shop", "transfer=shop", "link=shop", "review=waiting", "open=templates", "open=filters", "by=shop", "months=all"} {
+		t.Run(address, func(t *testing.T) {
+			s := real(t, app, "/transactions?"+address)
+			s.WaitFor("the page", func() bool { return len(s.QueryAll("h1")) > 0 && has(s, "$")() })
+			if n := len(s.QueryAll("[role=alert]")); n > 0 {
+				t.Errorf("%d alerts: %s", n, s.Text())
+			}
+		})
+	}
+}
+
+func TestFileOnRealRecords(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions?categorize=paint")
+	s.WaitFor("the payment", has(s, "Paint Barn"))
+	choose(s, "Category", "Home")
+	press(t, s, "Save category")
+	s.WaitFor("the message", has(s, "Category saved"))
+	if got := stored(t, app, "paint").CategoryID; got != "home" {
+		t.Errorf("filed under %q", got)
+	}
+}
+
+func TestEditOnRealRecords(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions?edit=shop")
+	s.WaitFor("the form", has(s, "Edit transaction"))
+	s.Fill("Amount", "44")
+	press(t, s, "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
+	if got := stored(t, app, "shop"); got.Amount != usd(-44_00) || got.CategoryID != "food" {
+		t.Errorf("stored %+v", got)
+	}
+}
+
+func TestChangeSeveralOnRealRecords(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions")
+	s.WaitFor("the list", has(s, "Corner Market"))
+	s.Press("button", "Select")
+	s.Press("button", "Select all")
+	s.Press("button", "Change")
+	s.WaitFor("the form", has(s, "Change 3 transactions"))
+	s.Press("radio", "Yes")
+	press(t, s, "Save changes")
+	s.WaitFor("the message", has(s, "3 transactions changed"))
+	if !stored(t, app, "wage").Cleared {
+		t.Error("not cleared")
+	}
+}
+
+func TestTransferOnRealRecords(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions?transfer=paint")
+	s.WaitFor("the question", has(s, "Where did it go?"))
+	s.Press("radio", "Rainy Day")
+	press(t, s, "Make it a transfer")
+	s.WaitFor("the message", has(s, "Made a transfer"))
+	if got := stored(t, app, "paint"); got.TransferAccountID != "savings" {
+		t.Errorf("stored %+v", got)
+	}
+}

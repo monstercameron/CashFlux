@@ -1,13 +1,132 @@
 // SPDX-License-Identifier: MIT
 
-// Package transactions is the page that lists what came in and what went out.
+// Package transactions is the page that lists what came in and what went out. page.go holds the
+// page, look.go what its address asks for, answer.go what it says first, list.go and row.go the list,
+// panel.go the drawers with a file for each, commands.go what a press does, and the copy files the
+// wording.
 package transactions
 
 import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Page returns the page. A nil page has not been rebuilt yet.
-func Page(_ transactions.API) router.PageFunc { return nil }
+// ledger is the page while it is open.
+type ledger struct {
+	area   transactions.API
+	rc     *router.Context
+	look   rx.Getter[look]
+	data   *design.Data[sheet]
+	opened *design.Data[record]
+	do     *design.Command
+	phone  rx.Getter[bool]
+	// first is the household's day until the kernel has answered.
+	first time.Time
+	// unfolded holds the groups a person opened, when the list is not by day.
+	unfolded *rx.Signal[[]string]
+	// chosen are the rows a person selected. Each time the list opens it begins with none.
+	chosen *design.Selection
+}
+
+// sheet is what the kernel returned, with what it was asked for. While another view loads, the page
+// keeps showing the one before in its own shape.
+type sheet struct {
+	look look
+	transactions.Page
+	review   transactions.Review
+	calendar transactions.Calendar
+}
+
+// Page returns the page on the transactions area.
+func Page(area transactions.API) router.PageFunc {
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		if made, ok := area.(*example); ok {
+			made.commits = design.Use(ctx).Commits
+		}
+		p := &ledger{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs)}
+		p.data = design.ReadBy(ctx, p.look, p.read)
+		p.opened = design.ReadBy(ctx, p.asked, p.record)
+		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
+		return h.Fragment(
+			design.Page(ctx, design.PageOpts{
+				Title: kit.Msg("web.transactions.title"),
+				Scope: p.scope,
+				Main:  p.adding(),
+				MainWhen: func(t *rx.Track) bool {
+					s, _ := p.data.Get(t)
+					// On a phone the bar at the bottom has this button.
+					return s.CanEdit && s.found() != nothingYet && !p.phone(t)
+				},
+				MoreFn: func(t *rx.Track) []widgets.MenuEntry {
+					s, _ := p.data.Get(t)
+					out := p.more(ctx, s)
+					if p.phone(t) && s.look.layout != reviewing && s.found() != nothingYet {
+						out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements()...)
+					}
+					return out
+				},
+				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
+				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s) },
+				Body: func(ctx context.Context) h.Node {
+					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence})
+				},
+			}),
+			p.drawer(ctx),
+		)
+	}
+}
+
+// read asks the kernel for what the address shows.
+func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
+	out, view := sheet{look: asked}, asked.view()
+	var err error
+	if out.Page, err = p.area.Page(ctx, view); err != nil {
+		return out, err
+	}
+	switch asked.layout {
+	case reviewing:
+		out.review, err = p.area.Review(ctx, view)
+	case calendar:
+		out.calendar, err = p.area.Calendar(ctx, view)
+	}
+	return out, err
+}
+
+func (p *ledger) today(t *rx.Track) time.Time {
+	if s, ok := p.data.Get(t); ok {
+		return s.Today
+	}
+	return p.first
+}
+
+func (p *ledger) adding() *widgets.Action {
+	return &widgets.Action{ID: "add", Label: kit.Msg("web.transactions.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}
+}
+
+// more are the rarer things to do, and the pages about transactions as a whole.
+func (p *ledger) more(ctx context.Context, s sheet) []widgets.MenuEntry {
+	open := func(id string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions." + id), OnSelect: func() { p.open(panel{openVerb, id}) }}
+	}
+	leave := func(id, href string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions." + id), OnSelect: func() { p.rc.Navigate(href) }}
+	}
+	var out []widgets.MenuEntry
+	if s.CanEdit {
+		out = append(out, open(lineID), leave("move", "/accounts?open=transfer"), leave("import", "/documents?open=new"), open(templatesID), leave("duplicates", "/duplicates"))
+	}
+	return append(out, leave("rules", "/rules"), leave("bills", "/recurring"),
+		widgets.MenuEntry{ID: "download", Label: kit.Msg("web.transactions.download"), OnSelect: p.download(ctx)})
+}

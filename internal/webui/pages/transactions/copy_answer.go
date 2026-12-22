@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import "github.com/monstercameron/GoWebFrameWerks/i18n"
+
+// answerCopy says each answer once for every kind of time, because the days do not stand in the
+// same place in every language.
+var answerCopy = i18n.Catalog{Messages: map[string]string{
+	"web.transactions.answer.both.now":   "So far in {month}, you spent {spent} and {in} came in.",
+	"web.transactions.answer.both.month": "In {month}, you spent {spent} and {in} came in.",
+	"web.transactions.answer.both.range": "From {from} to {to}, you spent {spent} and {in} came in.",
+	"web.transactions.answer.both.until": "Until {to}, you spent {spent} and {in} came in.",
+	"web.transactions.answer.both.all":   "In all, you spent {spent} and {in} came in.",
+
+	"web.transactions.answer.out.now":   "So far in {month}, you spent {spent}.",
+	"web.transactions.answer.out.month": "In {month}, you spent {spent}.",
+	"web.transactions.answer.out.range": "From {from} to {to}, you spent {spent}.",
+	"web.transactions.answer.out.until": "Until {to}, you spent {spent}.",
+	"web.transactions.answer.out.all":   "In all, you spent {spent}.",
+
+	"web.transactions.answer.in.now":   "So far in {month}, {in} came in, and you spent nothing.",
+	"web.transactions.answer.in.month": "In {month}, {in} came in, and you spent nothing.",
+	"web.transactions.answer.in.range": "From {from} to {to}, {in} came in, and you spent nothing.",
+	"web.transactions.answer.in.until": "Until {to}, {in} came in, and you spent nothing.",
+	"web.transactions.answer.in.all":   "In all, {in} came in, and you spent nothing.",
+
+	"web.transactions.answer.back.now":   "So far in {month}, more came back than you spent, {back} in all.",
+	"web.transactions.answer.back.month": "In {month}, more came back than you spent, {back} in all.",
+	"web.transactions.answer.back.range": "From {from} to {to}, more came back than you spent, {back} in all.",
+	"web.transactions.answer.back.until": "Until {to}, more came back than you spent, {back} in all.",
+	"web.transactions.answer.back.all":   "In all, more came back than you spent, {back} in all.",
+
+	"web.transactions.answer.moved.now":   "So far in {month}, you only moved money between your own accounts, {moved} in all.",
+	"web.transactions.answer.moved.month": "In {month}, you only moved money between your own accounts, {moved} in all.",
+	"web.transactions.answer.moved.range": "From {from} to {to}, you only moved money between your own accounts, {moved} in all.",
+	"web.transactions.answer.moved.until": "Until {to}, you only moved money between your own accounts, {moved} in all.",
+	"web.transactions.answer.moved.all":   "In all, you only moved money between your own accounts, {moved} in all.",
+
+	"web.transactions.answer.holds": "{name} holds {balance}. In this time {in} went in and {out} went out.",
+	"web.transactions.answer.owes":  "You owe {balance} on {name}. In this time {in} went in and {out} went out.",
+	"web.transactions.answer.flow":  "In this time {in} went in and {out} went out of {name}.",
+	"web.transactions.also.rate":    "That leaves out amounts in {currencies}, which have no exchange rate.",
+	"web.transactions.also.parts":   "Of split payments, only the matching parts are counted.",
+}, Plurals: map[string]i18n.PluralForms{
+	"web.transactions.found":      {One: "{count} transaction matches.", Other: "{count} transactions match."},
+	"web.transactions.found-out":  {One: "You spent {spent} on it.", Other: "You spent {spent} on them."},
+	"web.transactions.found-in":   {One: "{in} came in.", Other: "{in} came in."},
+	"web.transactions.found-both": {One: "{spent} went out and {in} came in.", Other: "{spent} went out and {in} came in."},
+	"web.transactions.found-back": {
+		One:   "More came back than you spent, {back} in all.",
+		Other: "More came back than you spent, {back} in all.",
+	},
+	"web.transactions.answer.budget": {
+		One:   "{count} transaction counts toward {name}, {spent} in all.",
+		Other: "{count} transactions count toward {name}, {spent} in all.",
+	},
+	"web.transactions.answer.event": {
+		One:   "{count} transaction belongs to {name}, {spent} in all.",
+		Other: "{count} transactions belong to {name}, {spent} in all.",
+	},
+	"web.transactions.also.left": {
+		One:   "{count} more is listed but left out of your reports.",
+		Other: "{count} more are listed but left out of your reports.",
+	},
+	"web.transactions.also.later": {
+		One:   "{count} more is dated later and not counted yet.",
+		Other: "{count} more are dated later and not counted yet.",
+	},
+}}
