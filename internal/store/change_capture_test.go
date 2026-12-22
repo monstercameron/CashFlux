@@ -5,6 +5,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -35,6 +36,24 @@ func cursor(t *testing.T, s *SQLiteStore) uint64 {
 		t.Fatal(err)
 	}
 	return n
+}
+
+func TestChangesSinceReadsEveryPage(t *testing.T) {
+	s := newStore(t)
+	from := cursor(t, s)
+	for i := range 300 {
+		if err := s.PutMember(domain.Member{ID: fmt.Sprintf("m%03d", i), Name: "Ana"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := cursor(t, s)
+	through, changes, err := s.ChangesSince(from)
+	if err != nil || through != target || !reflect.DeepEqual(changes, captureAll(t, s, from, target, 7)) || len(changes) < 300 {
+		t.Fatalf("read %d changes through %d of %d: %v", len(changes), through, target, err)
+	}
+	if through, changes, err = s.ChangesSince(target); err != nil || through != target || len(changes) != 0 {
+		t.Fatalf("nothing new gave %d changes through %d: %v", len(changes), through, err)
+	}
 }
 
 func TestChangeCaptureEveryMutationPathAndReplay(t *testing.T) {

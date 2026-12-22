@@ -129,7 +129,7 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 		var details []ui.Node
 		for _, d := range e.Details {
 			details = append(details, P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-history-diff"),
-				d.Field+": "+d.Before+" → "+d.After))
+				txnHistoryChange(d)))
 		}
 		who := e.Actor
 		if who == "user" {
@@ -149,6 +149,15 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 		P(css.Class("muted", tw.FontXS), uistate.T("txnhistory.scopeNote")),
 		Div(css.Class("rows", "txn-history-timeline"), rows),
 	)
+}
+
+// txnHistoryChange writes one changed field, with amounts as money.
+func txnHistoryChange(d auditlog.FieldChange) string {
+	before, after, readable := d.Values()
+	if !readable {
+		return actFieldLabel(d.Field) + ": " + uistate.T("activity.valueChanged")
+	}
+	return actFieldLabel(d.Field) + ": " + activityValue(before) + " → " + activityValue(after)
 }
 
 // txnHistTfProps configures one timeframe-filter option in the history popover.

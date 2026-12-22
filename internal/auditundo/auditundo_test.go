@@ -68,18 +68,21 @@ func TestNoCheckpointsMeansNothingCanBeDone(t *testing.T) {
 	}
 }
 
-// The figure that decides whether a coarse undo is acceptable: "also reverses 2"
+// The snapshot takes back everything since it was made, also what came between it and the change
+// (#596). It is the figure that decides whether a coarse undo is acceptable: "also reverses 2"
 // and "also reverses 340" are the same mechanism and different decisions.
 func TestItCountsWhatElseTheRestoreWouldReverse(t *testing.T) {
 	target := entry("e2", 12)
 	all := []auditlog.Entry{
-		entry("e1", 11), // before — untouched by the restore
+		entry("e0", 9),  // before the snapshot — untouched by the restore
+		entry("e1", 11), // between the snapshot and the change
 		target,
-		entry("e3", 13), entry("e4", 14), // after — collateral
+		entry("e3", 13), entry("e4", 14), // after the change
+		{ID: "undated"},
 	}
 	a := Assess(target, all, []checkpoint.Checkpoint{cp("c1", 10)})
-	if a.AlsoReverses != 2 {
-		t.Errorf("also reverses = %d, want 2", a.AlsoReverses)
+	if a.AlsoReverses != 3 {
+		t.Errorf("also reverses = %d, want 3", a.AlsoReverses)
 	}
 }
 

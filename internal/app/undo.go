@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/history"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -62,7 +63,7 @@ func captureUndoPoint() {
 			return
 		}
 		if err := captureIncrementalUndo(app); err != nil {
-			app.Log().Error("capture undo changes failed", "err", err)
+			captureFailed(app, "changes", err)
 		}
 	}
 }
@@ -149,21 +150,7 @@ func derivedKVOnly(cs history.ChangeSet) bool {
 	return true
 }
 
-// undoLastChange pops the most recent change from the stack, applies its
-// inverse to the dataset, and bumps the UI revision so screens re-render.
-// Returns true when an undo request was accepted; completion is asynchronous.
-func undoLastChange() bool {
-	if applyingUndo || (!undoPersistencePending && !undoStack.CanUndo()) {
-		return false
-	}
-	undoLastChangeThen(false, func(err error) {
-		if err != nil {
-			uistate.PostNotice(uistate.T("bv6d1.undoTheSaveFailed"), true)
-		}
-	})
-	return true
-}
-
+// undoLastChangeThen takes back the newest change, whatever it is, or puts the last undone one back.
 func undoLastChangeThen(redo bool, done func(error)) {
 	undoChangeThen(redo, "", done)
 }
@@ -260,6 +247,20 @@ func undoChangeThen(redo bool, expectedID string, done func(error)) {
 		done(err)
 		return
 	}
+	// The history hears about it in the same commit: an entry of its own, which names the change.
+	entry, err := app.UndoEntry(cs.UndoID, uistate.ActiveIdentityID(), redo)
+	if err != nil {
+		restoreCursor()
+		done(err)
+		return
+	}
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		restoreCursor()
+		done(err)
+		return
+	}
+	records = append(records, store.RecordChange{Table: "audit_log", ID: entry.ID, After: raw})
 	applyingUndo = true
 	undoPersistencePending = true
 	if err = app.Store().ReplayChangesExpected(records); err != nil {
@@ -274,9 +275,10 @@ func undoChangeThen(redo bool, expectedID string, done func(error)) {
 		done(err)
 		return
 	}
-	undoCaptureCursor, _ = app.Store().ChangeCursor()
-	undoDurableCursor = undoCaptureCursor
-	lastUndoCaptureApp, lastUndoCaptureRev = app, app.Rev()
+	auditview.Feed.Append(entry)
+	through, _ := app.Store().ChangeCursor()
+	followed(app, through)
+	undoDurableCursor = through
 	uistate.BumpDataRevision()
 	app.SyncTxnLinkNetting()
 	runNotifyCatchUp()

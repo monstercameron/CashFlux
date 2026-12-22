@@ -3,6 +3,7 @@
 package store_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -151,6 +152,35 @@ func TestAuditLogRoundTrip(t *testing.T) {
 			t.Fatalf("cap: oldest surviving entry should be index 5, got %s", snap.AuditEntries[0].ID)
 		}
 	})
+}
+
+// The limit drops the oldest entries, and the list goes by time: ids are not in that order (#595).
+func TestTheHistoryGoesByTime(t *testing.T) {
+	t.Parallel()
+	st, err := store.NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	start := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	ds := store.EmptyDataset()
+	total := store.AuditLogCap + 5
+	for i := range total {
+		// "ae-10" comes before "ae-2" as text.
+		ds.AuditEntries = append(ds.AuditEntries, auditlog.Entry{ID: "ae-" + strconv.Itoa(i+1), At: start.Add(time.Duration(i) * time.Minute)})
+	}
+	if err := st.Load(ds); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := st.AuditTrail()
+	if err != nil || len(entries) != store.AuditLogCap {
+		t.Fatalf("%d entries, %v", len(entries), err)
+	}
+	for i, e := range entries {
+		if want := "ae-" + strconv.Itoa(total-i); e.ID != want {
+			t.Fatalf("entry %d is %s, want %s", i, e.ID, want)
+		}
+	}
 }
 
 // padInt formats i as a zero-padded 4-digit string for deterministic id ordering.

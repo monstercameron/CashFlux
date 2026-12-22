@@ -4,40 +4,11 @@
 
 package screens
 
-// Activity is the Activity / History timeline screen (C78 phase 4).
-// It renders a reverse-chronological list of recent dataset changes drawn from
-// two sources:
+// Activity lists the recorded changes to the household's data, newest first: what, when and by whom.
+// internal/activityview decides the order, the days, who made each change and which one can be
+// undone. Each row is its own component, so its button keeps a stable place among the hooks.
 //
-//  1. The in-memory audit feed (auditview.Feed) — populated by
-//     internal/app.RecordAuditPoint once the Phase-2 commit seam
-//     (appstate.App.commit) is built and calls it from captureUndoPoint.
-//     Until then the feed is empty and the screen falls back to source 2.
-//
-//  2. A synthesised feed derived from live appstate data: recent transactions by
-//     date, recent tasks by due-date.  This provides a useful timeline today
-//     without requiring Phase-2 work.
-//
-// Each row is its own component (activityRow) so the OnClick handler for the
-// inline "Undo" button is registered at a stable call-site — never inside a
-// variable-length loop (CLAUDE.md §"CRITICAL gotchas").
-//
-// Route: /activity  (GroupTools / SubGroupData — audit & data-provenance tools).
-// Route registration: the Route entry must be appended to screens.All() in
-// screens.go (cannot be done here without editing that existing file).
-//
-// i18n keys needed (not yet in internal/i18n/en.go — add when screens.go is
-// updated to register the route):
-//
-//	nav.activity          "Activity"
-//	screen.activitySub    "Recent changes and history"
-//	activity.empty        "No changes recorded yet — start by adding a transaction."
-//	activity.undoBtn      "Undo this change"
-//	activity.user         "You"
-//	activity.system       "System"
-//	activity.labelAdded   "Added"
-//	activity.labelUpdated "Updated"
-//	activity.labelDeleted "Deleted"
-//	activity.labelChanged "Changed"
+// Route: /activity.
 import (
 	"fmt"
 	"strings"
@@ -46,9 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditimpact"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
-	"github.com/monstercameron/CashFlux/internal/auditundo"
 	"github.com/monstercameron/CashFlux/internal/auditview"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -58,17 +27,11 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// activityRowProps are the props passed to each timeline row component.
-type activityRowProps struct {
-	Entry   auditlog.Entry
-	IsFirst bool // first (newest) entry — may have an inline Undo affordance
-	Undo    auditundo.Assessment
-}
+type activityRowProps struct{ Row activityview.Row }
 
 type activityDayProps struct {
-	Group   activityview.Day
-	Label   string
-	FirstID string
+	Group activityview.Day
+	Label string
 }
 
 func activityDay(props activityDayProps) ui.Node {
@@ -77,28 +40,61 @@ func activityDay(props activityDayProps) ui.Node {
 		MapKeyed(props.Group.Rows,
 			func(row activityview.Row) any { return row.Entry.ID },
 			func(row activityview.Row) ui.Node {
-				return ui.CreateElement(activityRow, activityRowProps{
-					Entry: row.Entry, Undo: row.Undo, IsFirst: row.Entry.ID == props.FirstID,
-				})
+				return ui.CreateElement(activityRow, activityRowProps{Row: row})
 			},
 		),
 	)
 }
 
-// activityRow renders a single audit timeline row with an optional inline Undo
-// affordance for the most-recent entry.  It is a dedicated component so that
-// ui.UseEvent is registered at a stable, fixed call-site — never inside a
-// variable-length loop.
-func activityRow(props activityRowProps) ui.Node {
-	e := props.Entry
-
-	// The inline Undo button appears only for the first (newest) row when the
-	// undo stack is non-empty.  Clicking it calls the same path as Ctrl+Z.
-	doUndo := ui.UseEvent(func() {
-		auditview.UndoFunc()
+// activityUndo takes back one change: the one with this id and no other. When it is no longer the
+// newest, or its records have changed since, nothing happens and the notice says so.
+func activityUndo(entryID string) {
+	accepted := auditview.UndoExpected(entryID, func(err error) {
+		if err != nil {
+			uistate.PostNotice(uistate.T("activity.undoRefused"), true)
+			return
+		}
+		uistate.PostNotice(uistate.T("activity.undoSavedNow"), false)
 	})
+	if !accepted {
+		uistate.PostNotice(uistate.T("activity.undoRefused"), true)
+	}
+}
 
-	showUndo := props.IsFirst && auditview.CanUndoFunc()
+// activityWho names who made a change.
+func activityWho(row activityview.Row) string {
+	switch row.By {
+	case activityview.Named:
+		return row.Name
+	case activityview.Unknown:
+		return uistate.T("activity.someone")
+	case activityview.Rule:
+		return uistate.T("activity.causeRule")
+	case activityview.Import:
+		return uistate.T("activity.causeImport")
+	case activityview.Assistant:
+		return uistate.T("activity.causeAI")
+	case activityview.App:
+		return uistate.T("activity.system")
+	}
+	return uistate.T("activity.user")
+}
+
+// activityValue writes a recorded value: amounts as money, and a dash for nothing.
+func activityValue(value auditlog.Value) string {
+	if value.Amount != nil {
+		return fmtMoney(*value.Amount)
+	}
+	if value.Text == "" {
+		return "—"
+	}
+	return value.Text
+}
+
+// activityRow renders one entry, with Undo on the one entry it takes back.
+func activityRow(props activityRowProps) ui.Node {
+	e := props.Row.Entry
+	doUndo := ui.UseEvent(func() { activityUndo(e.ID) })
 
 	actionLabel := uistate.T("activity.label" + actCapitalize(e.Action))
 	if actionLabel == "activity.label"+actCapitalize(e.Action) {
@@ -108,29 +104,9 @@ func activityRow(props activityRowProps) ui.Node {
 
 	// #54: the actor doubles as the CAUSE — manual edit, rules engine, file
 	// import, or the AI assistant — so every row answers "who or what did this".
-	actorLabel := e.Actor
 	causeCls := ""
-	switch actorLabel {
-	case "user":
-		if v := uistate.T("activity.user"); v != "activity.user" {
-			actorLabel = v
-		} else {
-			actorLabel = "You"
-		}
-	case "system":
-		if v := uistate.T("activity.system"); v != "activity.system" {
-			actorLabel = v
-		} else {
-			actorLabel = "System"
-		}
-	case auditview.ActorAssistant:
-		actorLabel = uistate.T("activity.causeAI")
-		causeCls = "act-cause"
-	case auditview.ActorRule:
-		actorLabel = uistate.T("activity.causeRule")
-		causeCls = "act-cause"
-	case auditview.ActorImport:
-		actorLabel = uistate.T("activity.causeImport")
+	switch props.Row.By {
+	case activityview.Rule, activityview.Import, activityview.Assistant:
 		causeCls = "act-cause"
 	}
 
@@ -161,19 +137,19 @@ func activityRow(props activityRowProps) ui.Node {
 		shown = shown[:maxDiffLines]
 	}
 	for _, d := range shown {
-		before := d.Before
-		if before == "" {
-			before = "—"
-		}
-		after := d.After
-		if after == "" {
-			after = "—"
+		before, after, readable := d.Values()
+		if !readable {
+			detailNodes = append(detailNodes, Div(css.Class("act-diff-line"),
+				Span(css.Class("act-diff-field"), actFieldLabel(d.Field)),
+				Span(css.Class("act-diff-after"), uistate.T("activity.valueChanged")),
+			))
+			continue
 		}
 		detailNodes = append(detailNodes, Div(css.Class("act-diff-line"),
 			Span(css.Class("act-diff-field"), actFieldLabel(d.Field)),
-			Span(css.Class("act-diff-before"), before),
+			Span(css.Class("act-diff-before"), activityValue(before)),
 			Span(css.Class("act-diff-arrow"), Attr("aria-hidden", "true"), "→"),
-			Span(css.Class("act-diff-after"), after),
+			Span(css.Class("act-diff-after"), activityValue(after)),
 		))
 	}
 	if extra > 0 {
@@ -193,19 +169,19 @@ func activityRow(props activityRowProps) ui.Node {
 			uistate.T("activity.recalc", strings.Join(imp, " · ")))
 	}
 
-	// WF-AUDIT: "undo where safe" — say what, if anything, could take this back.
-	//
-	// The log records DISPLAY TEXT, not values, so it cannot revert a field on its
-	// own; a checkpoint from before the change can roll the whole dataset back to
-	// that moment. Both facts are stated rather than hidden behind a disabled
-	// button, because a control that does nothing and says nothing is read as a
-	// broken feature rather than an honest limit.
+	// What, if anything, could take this back: a change of this visit by itself, an older one only
+	// with a snapshot from before it. Entries of this kind keep text and no values.
 	var undoLine ui.Node = Fragment()
-	if props.Undo.Possible() {
+	switch {
+	case props.Row.Undone:
+		undoLine = Div(css.Class("act-undo", tw.TextFaint), Attr("data-testid", "act-undone-"+e.ID),
+			uistate.T("activity.wasUndone"))
+	case props.Row.CanUndo:
+	case props.Row.Snapshot.Possible():
 		undoLine = Div(css.Class("act-undo", tw.TextFaint), Attr("data-testid", "act-undo-"+e.ID),
 			uistate.T("activity.undoCheckpoint",
-				uistate.LoadPrefs().FormatDate(props.Undo.CheckpointAt), props.Undo.AlsoReverses))
-	} else if len(e.Details) > 0 {
+				uistate.LoadPrefs().FormatDate(props.Row.Snapshot.CheckpointAt.In(e.At.Location())), props.Row.Snapshot.AlsoReverses))
+	case len(e.Details) > 0:
 		undoLine = Div(css.Class("act-undo", tw.TextFaint), Attr("data-testid", "act-undo-"+e.ID),
 			uistate.T("activity.undoNone"))
 	}
@@ -227,8 +203,9 @@ func activityRow(props activityRowProps) ui.Node {
 			recalcLine,
 		),
 		Div(css.Class("row-aside"),
-			If(e.Actor != "", Span(actorCls, Attr("data-testid", "act-actor"), actorLabel)),
-			If(showUndo,
+			Span(actorCls, Attr("data-testid", "act-actor"), activityWho(props.Row)),
+			If(!e.At.IsZero(), Span(css.Class("row-meta", tw.TextFaint), e.At.Format("3:04 PM"))),
+			If(props.Row.CanUndo,
 				Button(
 					css.Class("btn btn-xs"),
 					Type("button"),
@@ -278,16 +255,7 @@ func activityEntityOptions() []uiw.SelectOption {
 	}
 }
 
-// Activity is the Activity / History timeline screen.
-//
-// Entity-type filter: a SelectInput above the timeline narrows the feed to one
-// entity type, using the audit feed's per-entity data when available. This
-// delivers the C78 "per-entity Recent changes" requirement at the Activity-screen
-// level.
-//
-// Follow-up (noted): per-entity Recent changes embedded inline on entity detail
-// screens (e.g. the transaction inline-editor) is a separate sub-task; it would
-// call auditlog.ByEntity(entityType, entityID) and render a compact feed inline.
+// Activity is the Activity screen: the history of changes, with a filter by kind of record.
 func Activity() ui.Node {
 	app := appstate.Default
 	if app == nil {
@@ -299,27 +267,25 @@ func Activity() ui.Node {
 	filterAtom := state.UseAtom(activityFilterAtomID, "")
 	selectedFilter := filterAtom.Get()
 
-	auditEntries := auditview.Feed.Recent(activityFeedMax)
-	var transactions []domain.Transaction
-	var tasks []domain.Task
-	if len(auditEntries) == 0 {
-		transactions = app.Transactions()
-		tasks = app.Tasks()
+	entries, err := app.AuditTrail()
+	if err != nil {
+		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), Attr("role", "alert"), uistate.T("activity.unreadable"))})
 	}
+	undoID := auditview.NewestUndoID()
 	prepared := activityview.Build(activityview.Input{
-		AuditEntries:      auditEntries,
-		AuditAvailable:    true,
-		Transactions:      transactions,
-		Tasks:             tasks,
-		SnapshotAvailable: true,
-		Limit:             activityFeedMax,
-		Filter:            selectedFilter,
-		Checkpoints:       uistate.Checkpoints(),
+		Entries:     entries,
+		Filter:      selectedFilter,
+		Limit:       activityFeedMax,
+		UndoID:      undoID,
+		Checkpoints: uistate.Checkpoints(),
+		MemberID:    uistate.ActiveIdentityID(),
+		Members:     len(app.Members()),
+		Zone:        app.ClockNow().Location(),
 	})
 
 	emptyMsg := uistate.T("activity.empty")
-	if emptyMsg == "activity.empty" {
-		emptyMsg = "No changes recorded yet — start by adding a transaction."
+	if selectedFilter != "" && prepared.Hero.Count > 0 {
+		emptyMsg = uistate.T("activity.noneMatch")
 	}
 	filterLabel := uistate.T("activity.filterLabel")
 	if filterLabel == "activity.filterLabel" {
@@ -344,20 +310,14 @@ func Activity() ui.Node {
 			rptChip(uistate.T("activity.chipYou"), fmt.Sprintf("%d", prepared.Hero.YouCount), ""),
 			rptChip(uistate.T("activity.chipOthers"), fmt.Sprintf("%d", prepared.Hero.OtherCount), ""))
 	}
-	if auditview.CanUndoFunc() {
+	if undoID != "" {
 		chips = append(chips, rptChip(uistate.T("activity.chipUndo"), uistate.T("activity.chipUndoYes"), rptToneCls("pos")))
 	}
 
 	takeaway := uistate.T("act.takeEmpty")
 	if prepared.Hero.HasLatest {
-		latest := prepared.Hero.Latest
-		who := latest.Actor
-		switch who {
-		case "user", "":
-			who = uistate.T("activity.user")
-		case "system":
-			who = uistate.T("activity.system")
-		}
+		latest := prepared.Hero.Latest.Entry
+		who := activityWho(prepared.Hero.Latest)
 		when := ""
 		if !latest.At.IsZero() {
 			when = who + ", " + pr.FormatDate(latest.At)
@@ -386,13 +346,12 @@ func Activity() ui.Node {
 		timeline = P(css.Class("empty"), emptyMsg)
 	} else {
 		dayProps := make([]activityDayProps, 0, len(prepared.Days))
-		firstID := prepared.Rows[0].Entry.ID
 		for _, dayGroup := range prepared.Days {
 			day := uistate.T("activity.dayUndated")
 			if len(dayGroup.Rows) > 0 && !dayGroup.Rows[0].Entry.At.IsZero() {
 				day = pr.FormatDate(dayGroup.Rows[0].Entry.At)
 			}
-			dayProps = append(dayProps, activityDayProps{Group: dayGroup, Label: day, FirstID: firstID})
+			dayProps = append(dayProps, activityDayProps{Group: dayGroup, Label: day})
 		}
 		timeline = hhRowsList(MapKeyed(dayProps,
 			func(day activityDayProps) any {
@@ -403,6 +362,13 @@ func Activity() ui.Node {
 			},
 			func(day activityDayProps) ui.Node { return ui.CreateElement(activityDay, day) },
 		))
+		if prepared.More > 0 {
+			older := uistate.T("activity.older", prepared.More)
+			if prepared.More == 1 {
+				older = uistate.T("activity.olderOne")
+			}
+			timeline = Fragment(timeline, P(css.Class("row-meta", tw.TextFaint), Attr("data-testid", "activity-older"), older))
+		}
 	}
 
 	return Div(css.Class("bento bento-record"),

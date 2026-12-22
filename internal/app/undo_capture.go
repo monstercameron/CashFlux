@@ -118,6 +118,55 @@ func applyCapturedRecords(snapshot history.Snapshot, records []store.RecordChang
 	return history.Diff(before, after), nil
 }
 
+// newestUndoID returns the id of the newest change that can be undone, whether it is on disk yet or
+// not, or "" when there is none.
+func newestUndoID() string {
+	if n := len(undoPending); n > 0 {
+		return undoPending[n-1].change.UndoID
+	}
+	return undoStack.UndoID()
+}
+
+// applyOthersChanges writes changes that were made elsewhere. What this device changed before is
+// recorded first and stays its own step; the others' changes become part of the state it starts
+// from, so undoing here never takes back what somebody else did (#594).
+func applyOthersChanges(app *appstate.App, write func() error) error {
+	ours := lastUndoCaptureApp == app && lastUndoSnap != nil
+	if ours && !applyingUndo {
+		if err := captureIncrementalUndo(app); err != nil {
+			return fmt.Errorf("record this device's changes: %w", err)
+		}
+	}
+	if err := write(); err != nil {
+		return err
+	}
+	if !ours {
+		return nil
+	}
+	target, records, err := app.Store().ChangesSince(undoCaptureCursor)
+	if err == nil {
+		_, err = applyCapturedRecords(lastUndoSnap, records)
+	}
+	if err != nil {
+		// The changes are in. Start from the state as it is now instead of half of them.
+		captureFailed(app, "changes from elsewhere", err)
+		initUndo()
+		return nil
+	}
+	followed(app, target)
+	return nil
+}
+
+func captureFailed(app *appstate.App, what string, err error) {
+	app.Log().Error("capture for undo failed", "of", what, "err", err)
+}
+
+// followed notes that the baseline holds everything up to this place among the changes.
+func followed(app *appstate.App, through uint64) {
+	undoCaptureCursor = through
+	lastUndoCaptureApp, lastUndoCaptureRev = app, app.Rev()
+}
+
 func captureIncrementalUndo(app *appstate.App) error {
 	_, err := captureIncrementalUndoReceipt(app)
 	return err
@@ -126,24 +175,14 @@ func captureIncrementalUndo(app *appstate.App) error {
 // captureIncrementalUndoReceipt uses the same canonical filtered capture as the
 // autosave path and returns the audit/undo ID only when it stages a real point.
 func captureIncrementalUndoReceipt(app *appstate.App) (string, error) {
-	target, err := app.Store().ChangeCursor()
+	target, records, err := app.Store().ChangesSince(undoCaptureCursor)
 	if err != nil {
 		return "", err
-	}
-	var records []store.RecordChange
-	for from := undoCaptureCursor; from < target; {
-		page, err := app.Store().CaptureChanges(from, target, 128)
-		if err != nil {
-			return "", err
-		}
-		records = append(records, page.Changes...)
-		from = page.Through
 	}
 	cs, err := applyCapturedRecords(lastUndoSnap, records)
 	if err != nil {
 		return "", err
 	}
-	undoCaptureCursor = target
 	cs = filterCapturedChanges(cs)
 	undoID := ""
 	if !cs.IsEmpty() {
@@ -151,7 +190,7 @@ func captureIncrementalUndoReceipt(app *appstate.App) (string, error) {
 		cs.UndoID = undoID
 		undoPending = append(undoPending, pendingUndoCapture{through: target, change: cs})
 	}
-	lastUndoCaptureApp, lastUndoCaptureRev = app, app.Rev()
+	followed(app, target)
 	return undoID, nil
 }
 
@@ -178,7 +217,7 @@ func captureAssistantBaselineChecked() error {
 		return nil
 	}
 	if _, err := captureIncrementalUndoReceipt(app); err != nil {
-		app.Log().Error("capture assistant baseline failed", "err", err)
+		captureFailed(app, "before an assistant change", err)
 		return err
 	}
 	return nil
@@ -206,7 +245,7 @@ func captureAssistantReceiptChecked() (string, bool, error) {
 	}
 	undoID, err := captureIncrementalUndoReceipt(app)
 	if err != nil {
-		app.Log().Error("capture assistant change failed", "err", err)
+		captureFailed(app, "assistant change", err)
 		return "", false, err
 	}
 	return undoID, undoID != "", nil

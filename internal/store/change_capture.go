@@ -145,6 +145,25 @@ func (s *SQLiteStore) ChangeCursor() (uint64, error) {
 	return changeCursor(s.db)
 }
 
+// ChangesSince returns every change after the given place, oldest first, and the place up to which it
+// read. Later writes belong to the next call.
+func (s *SQLiteStore) ChangesSince(after uint64) (uint64, []RecordChange, error) {
+	target, err := s.ChangeCursor()
+	if err != nil {
+		return 0, nil, err
+	}
+	var changes []RecordChange
+	for after < target {
+		page, err := s.CaptureChanges(after, target, 128)
+		if err != nil {
+			return 0, nil, err
+		}
+		changes = append(changes, page.Changes...)
+		after = page.Through
+	}
+	return target, changes, nil
+}
+
 // CaptureChanges reads at most limit transitions after after, never beyond the
 // caller's fixed target. Writes arriving between pages belong to a later capture.
 // Triggers participate in the originating SQL transaction, so rolled-back rows

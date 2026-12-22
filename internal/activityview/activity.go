@@ -1,158 +1,162 @@
 // SPDX-License-Identifier: MIT
 
-// Package activityview prepares the bounded Activity timeline for rendering.
+// Package activityview prepares the Activity timeline for rendering.
 package activityview
 
 import (
-	"fmt"
-	"sort"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/auditundo"
 	"github.com/monstercameron/CashFlux/internal/checkpoint"
-	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// Source identifies the data source selected for the prepared timeline.
-type Source string
-
-const (
-	// SourceAuditFeed means the in-session audit feed supplied the entries.
-	SourceAuditFeed Source = "auditFeed"
-	// SourceEntitySnapshot means transactions and tasks supplied fallback entries.
-	SourceEntitySnapshot Source = "entitySnapshot"
-)
-
-// Input contains independent availability for the audit feed and entity snapshot.
-// AuditEntries should be the already-bounded feed snapshot returned by Feed.Recent.
+// Input is the recorded history and what decides how it is shown.
 type Input struct {
-	AuditEntries      []auditlog.Entry
-	AuditAvailable    bool
-	Transactions      []domain.Transaction
-	Tasks             []domain.Task
-	SnapshotAvailable bool
-	Limit             int
-	Filter            string
-	Checkpoints       []checkpoint.Checkpoint
+	// Entries is the whole history, in any order.
+	Entries []auditlog.Entry
+	// Filter keeps entries about one kind of record; "" keeps all.
+	Filter string
+	// Limit is how many rows to show at most, after the filter. 0 is 50.
+	Limit int
+	// UndoID is the entry that can be undone now, "" when there is none.
+	UndoID      string
+	Checkpoints []checkpoint.Checkpoint
+	// MemberID is who uses the app, "" when nobody has said so. Members is how many there are.
+	MemberID string
+	Members  int
+	// Zone is the household's time zone, which decides the day an entry belongs to.
+	Zone *time.Location
 }
 
-// Row pairs a displayed entry with its undo assessment, prepared once for this view.
+// Maker says who made a change.
+type Maker int
+
+// The makers of a change.
+const (
+	// You means the member who uses the app now.
+	You Maker = iota
+	// Named means the member in Row.Name.
+	Named
+	// Unknown means somebody in the household; the entry does not say who.
+	Unknown
+	// Rule, Import, Assistant and App are not people.
+	Rule
+	Import
+	Assistant
+	App
+)
+
+// Row is one entry as it is shown. Its time is in the household's time zone.
 type Row struct {
 	Entry auditlog.Entry
-	Undo  auditundo.Assessment
+	By    Maker
+	// Name is the member's name when By is Named.
+	Name string
+	// CanUndo is true for the one entry that Undo takes back now.
+	CanUndo bool
+	// Undone is true when the change has been taken back and not put back since.
+	Undone bool
+	// Snapshot says whether an older snapshot could be restored instead.
+	Snapshot auditundo.Assessment
 }
 
-// Day groups contiguous visible rows by their local date key. Undated entries use
-// an empty key and remain at the end in the order prepared by Build.
+// Day groups rows by the household's calendar date. Undated entries have an empty key and come last.
 type Day struct {
 	Key  string
 	Rows []Row
 }
 
-// Hero contains facts for the unfiltered bounded feed.
+// Hero contains facts about the whole history, whatever the filter.
 type Hero struct {
 	Count      int
 	YouCount   int
 	OtherCount int
-	Latest     auditlog.Entry
+	Latest     Row
 	HasLatest  bool
 }
 
-// Model is an immutable, bounded view of the activity feed.
+// Model is what the page shows.
 type Model struct {
-	Source            Source
-	AuditAvailable    bool
-	SnapshotAvailable bool
-	Available         bool
-	Entries           []auditlog.Entry
-	Rows              []Row
-	Days              []Day
-	Hero              Hero
+	Rows []Row
+	Days []Day
+	Hero Hero
+	// More is how many entries match beyond the rows shown.
+	More int
 }
 
-// Build selects, orders, redacts and caps a source feed, then prepares the filter,
-// hero facts, day groups and per-row undo assessments. It never mutates inputs.
+// Build orders, filters and only then cuts the history, and works out who made each change, on which
+// day, and whether it can be undone. It never changes its input.
 func Build(in Input) Model {
 	limit := in.Limit
 	if limit <= 0 {
 		limit = 50
 	}
-	model := Model{AuditAvailable: in.AuditAvailable, SnapshotAvailable: in.SnapshotAvailable}
-	if len(in.AuditEntries) > 0 {
-		model.Source = SourceAuditFeed
-		model.Available = in.AuditAvailable
-		model.Entries = append([]auditlog.Entry(nil), in.AuditEntries...)
-		sort.SliceStable(model.Entries, func(i, j int) bool {
-			zi, zj := model.Entries[i].At.IsZero(), model.Entries[j].At.IsZero()
-			if zi != zj {
-				return zj
-			}
-			return model.Entries[i].At.After(model.Entries[j].At)
-		})
-		for i := range model.Entries {
-			model.Entries[i].EntityType = EntityLabel(model.Entries[i].EntityType)
-			model.Entries[i].Summary = HumanizeSummary(model.Entries[i].Summary)
+	entries := slices.Clone(in.Entries)
+	auditlog.Sort(entries)
+	undone := auditlog.Undone(entries)
+	var model Model
+	for i, e := range entries {
+		row := Row{Entry: readable(e, in.Zone), CanUndo: e.ID != "" && e.ID == in.UndoID}
+		row.By, row.Name = maker(e, in)
+		_, row.Undone = undone[e.ID]
+		model.Hero.Count++
+		if row.By == You {
+			model.Hero.YouCount++
+		} else {
+			model.Hero.OtherCount++
 		}
-	} else {
-		model.Source = SourceEntitySnapshot
-		model.Available = in.SnapshotAvailable
-		model.Entries = fallbackEntries(in.Transactions, in.Tasks)
-		if len(model.Entries) > limit {
-			model.Entries = model.Entries[:limit]
+		if i == 0 {
+			model.Hero.Latest, model.Hero.HasLatest = row, true
 		}
-	}
-	model.Hero = heroFor(model.Entries)
-	filtered := model.Entries
-	if in.Filter != "" {
-		filtered = make([]auditlog.Entry, 0, len(model.Entries))
-		for _, e := range model.Entries {
-			if e.EntityType == in.Filter {
-				filtered = append(filtered, e)
-			}
+		if in.Filter != "" && row.Entry.EntityType != in.Filter {
+			continue
 		}
-	}
-	model.Rows = make([]Row, len(filtered))
-	for i, e := range filtered {
-		model.Rows[i] = Row{Entry: e, Undo: auditundo.Assess(e, model.Entries, in.Checkpoints)}
+		if len(model.Rows) == limit {
+			model.More++
+			continue
+		}
+		row.Snapshot = auditundo.Assess(e, entries, in.Checkpoints)
+		model.Rows = append(model.Rows, row)
 	}
 	model.Days = groupDays(model.Rows)
 	return model
 }
 
-func fallbackEntries(transactions []domain.Transaction, tasks []domain.Task) []auditlog.Entry {
-	entries := make([]auditlog.Entry, 0, len(transactions)+len(tasks))
-	for _, t := range transactions {
-		desc := t.Desc
-		if desc == "" {
-			desc = t.Payee
-		}
-		entries = append(entries, auditlog.Entry{ID: "txn-" + t.ID, At: t.Date, Actor: "user", Action: "added",
-			EntityType: "transaction", EntityID: t.ID,
-			Summary: auditlog.Redact(fmt.Sprintf("Transaction: %s", truncate(desc, 60)))})
+func readable(e auditlog.Entry, zone *time.Location) auditlog.Entry {
+	if zone != nil && !e.At.IsZero() {
+		e.At = e.At.In(zone)
 	}
-	for _, t := range tasks {
-		entries = append(entries, auditlog.Entry{ID: "task-" + t.ID, At: t.Due, Actor: "user", Action: "added",
-			EntityType: "task", EntityID: t.ID,
-			Summary: auditlog.Redact(fmt.Sprintf("Task: %s", truncate(t.Title, 60)))})
-	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].At.After(entries[j].At) })
-	return entries
+	e.EntityType = EntityLabel(e.EntityType)
+	e.Summary = HumanizeSummary(e.Summary)
+	return e
 }
 
-func heroFor(entries []auditlog.Entry) Hero {
-	h := Hero{Count: len(entries)}
-	if len(entries) > 0 {
-		h.Latest, h.HasLatest = entries[0], true
+// maker reads who made a change. Earlier versions recorded "user" for every member, so for those
+// entries it is only known who it was in a household of one.
+func maker(e auditlog.Entry, in Input) (Maker, string) {
+	switch e.Actor {
+	case "rule":
+		return Rule, ""
+	case "import":
+		return Import, ""
+	case "assistant":
+		return Assistant, ""
+	case "system":
+		return App, ""
+	case "user", "":
+	default:
+		return Named, e.Actor
 	}
-	for _, e := range entries {
-		if e.Actor == "user" || e.Actor == "" {
-			h.YouCount++
-		} else {
-			h.OtherCount++
-		}
+	switch {
+	case e.MemberID != "" && e.MemberID == in.MemberID, in.Members <= 1 && e.MemberID == "":
+		return You, ""
+	case e.MemberName != "":
+		return Named, e.MemberName
 	}
-	return h
+	return Unknown, ""
 }
 
 func groupDays(rows []Row) []Day {
@@ -209,11 +213,4 @@ func HumanizeSummary(s string) string {
 		}
 	}
 	return s
-}
-
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return s[:max] + "…"
 }

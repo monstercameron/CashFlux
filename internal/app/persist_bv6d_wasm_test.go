@@ -427,13 +427,18 @@ func TestBV6DBudgetUndoTouchesOnlyBudgetRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	entries := 0
 	for _, record := range page.Changes {
+		if record.Table == "audit_log" {
+			entries++
+			continue
+		}
 		if record.Table != "budgets" || record.ID != before.ID {
 			t.Fatalf("Undo touched unrelated record %s:%s", record.Table, record.ID)
 		}
 	}
-	if len(page.Changes) != 1 {
-		t.Fatalf("Undo changed %d records", len(page.Changes))
+	if len(page.Changes) != 2 || entries != 1 {
+		t.Fatalf("Undo changed %d records, %d of them history entries; want the budget and its one entry", len(page.Changes), entries)
 	}
 	select {
 	case <-completed:

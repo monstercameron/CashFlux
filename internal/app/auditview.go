@@ -9,8 +9,8 @@
 // screens package cannot import internal/app without creating a cycle. The shared
 // bridge lives in internal/auditview: both app and screens import it.
 //
-//	internal/app     → internal/auditview  (writes Feed, wires UndoFunc/CanUndoFunc)
-//	internal/screens → internal/auditview  (reads  Feed, calls UndoFunc/CanUndoFunc)
+//	internal/app     → internal/auditview  (writes Feed, wires the function slots)
+//	internal/screens → internal/auditview  (reads  Feed, calls the function slots)
 //
 // init() in this file wires the func slots after package initialisation, which
 // runs before any user interaction; by the time a user navigates to /activity the
@@ -30,21 +30,20 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/auditview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/history"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 func init() {
 	// Wire the undo affordance slots so the Activity screen can trigger undo
 	// without importing the app package directly.
-	auditview.UndoFunc = func() bool { return undoLastChange() }
 	auditview.CanUndoFunc = func() bool { return undoStack.CanUndo() }
 	auditview.CaptureNow = func() { captureUndoPoint() }
 	auditview.CaptureAssistantBaseline = captureAssistantBaseline
 	auditview.CaptureAssistantBaselineChecked = captureAssistantBaselineChecked
 	auditview.CaptureAssistantReceipt = captureAssistantReceipt
 	auditview.CaptureAssistantReceiptChecked = captureAssistantReceiptChecked
+	auditview.NewestUndoID = newestUndoID
 	auditview.TopUndoID = func() string { return undoStack.UndoID() }
 	auditview.UndoExpected = undoExpected
 }
@@ -99,34 +98,25 @@ func RecordAuditPoint(cs history.ChangeSet) string {
 			summary += " · from an import"
 		}
 	}
-	undoID := auditEntryID()
-	e := auditlog.Entry{
-		ID:         undoID,
-		At:         time.Now().UTC(),
+	app := appstate.Default
+	if app == nil {
+		return ""
+	}
+	e := app.RecordAudit(auditlog.Entry{
 		Actor:      actor,
 		Action:     action,
 		EntityType: entityType,
 		EntityID:   entityID,
-		Summary:    auditlog.Redact(summary),
+		Summary:    summary,
 		Details:    buildAuditDetails(cs),
-	}
-	// Append to the in-memory feed for the Activity screen.
+		MemberID:   uistate.ActiveIdentityID(),
+	})
+	// The Activity screen reads the feed.
 	auditview.Feed.Append(e)
-	// Persist to SQLite so the entry survives a page reload (C78 phase 3).
-	if appstate.Default != nil {
-		appstate.Default.RecordAudit(e)
-	}
-	return undoID
+	return e.ID
 }
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
-
-var auditSeq int
-
-func auditEntryID() string {
-	auditSeq++
-	return fmt.Sprintf("ae-%d", auditSeq)
-}
 
 // inferEntryFields derives (action, entityType, entityID) from a ChangeSet.
 func inferEntryFields(cs history.ChangeSet) (action, entityType, entityID string) {
@@ -354,18 +344,12 @@ func buildAuditDetails(cs history.ChangeSet) []auditlog.FieldChange {
 }
 
 // fmtAuditValue renders one decoded JSON value for the activity feed with
-// domain awareness: money shapes as formatted amounts, RFC3339 timestamps as
-// dates, and *_Id references resolved to their display names (resolved at
+// domain awareness: RFC3339 timestamps as dates, and *_Id references resolved to their display names (resolved at
 // record time, so history stays accurate even if the target is later renamed).
+// Amounts keep their exact recorded form, which auditlog.ReadAmount reads back;
+// the page writes them as money (#593).
 func fmtAuditValue(key string, v any) string {
 	switch t := v.(type) {
-	case map[string]any:
-		// money.Money marshals as {"amount": minor, "currency": "USD"}.
-		if amt, ok := t["amount"].(float64); ok {
-			if cur, ok2 := t["currency"].(string); ok2 && len(t) == 2 {
-				return money.FormatMinor(int64(amt), currency.Decimals(cur)) + " " + cur
-			}
-		}
 	case string:
 		if ts, err := time.Parse(time.RFC3339, t); err == nil {
 			return ts.Format("Jan 2, 2006")

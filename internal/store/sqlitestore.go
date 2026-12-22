@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -304,12 +305,10 @@ func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
 	if err := replaceRows(tx, "institutions", ds.Institutions, func(in domain.Institution) string { return in.ID }); err != nil {
 		return err
 	}
-	// Audit log: persist at most AuditLogCap entries (drop-oldest) so the table
-	// never grows unbounded.
-	auditEntries := ds.AuditEntries
-	if len(auditEntries) > AuditLogCap {
-		auditEntries = auditEntries[len(auditEntries)-AuditLogCap:]
-	}
+	// The history keeps its newest AuditLogCap entries, so the table never grows without bound.
+	auditEntries := slices.Clone(ds.AuditEntries)
+	auditlog.Sort(auditEntries)
+	auditEntries = auditEntries[:min(len(auditEntries), AuditLogCap)]
 	if err := replaceRows(tx, "audit_log", auditEntries, func(e auditlog.Entry) string { return e.ID }); err != nil {
 		return err
 	}

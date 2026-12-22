@@ -75,7 +75,8 @@ type Assessment struct {
 	// when Route is RouteCheckpoint.
 	CheckpointID string
 	CheckpointAt time.Time
-	// AlsoReverses is how many LATER audit entries the same restore would undo.
+	// AlsoReverses is how many OTHER audit entries the same restore would undo: all
+	// that were made after the snapshot, before the change as well as after it (#596).
 	//
 	// The number that decides whether a coarse undo is acceptable. "This also
 	// reverses 2 later changes" and "this also reverses 340" are the same
@@ -107,7 +108,7 @@ func Assess(e auditlog.Entry, entries []auditlog.Entry, cps []checkpoint.Checkpo
 	}
 	a.Route = RouteCheckpoint
 	a.CheckpointID, a.CheckpointAt = cp.ID, cp.At
-	a.AlsoReverses = countAfter(entries, e.At, e.ID)
+	a.AlsoReverses = countSince(entries, cp.At, e)
 	a.Reasons = []Reason{ReasonCoarse, ReasonValuesNotStored}
 	return a
 }
@@ -131,20 +132,19 @@ func newestBefore(cps []checkpoint.Checkpoint, t time.Time) (checkpoint.Checkpoi
 	return best, found
 }
 
-// countAfter counts entries recorded strictly after t, excluding the entry
-// itself.
+// countSince counts the entries recorded after the snapshot, except self.
 //
-// Strictly after, so an entry sharing a timestamp with the one being assessed is
-// not counted as collateral — same-instant writes are usually one action the
-// recorder split into several rows, and reporting them as extra losses would
-// make every undo look more destructive than it is.
-func countAfter(entries []auditlog.Entry, t time.Time, selfID string) int {
+// An entry sharing a timestamp with self is not counted as collateral either —
+// same-instant writes are usually one action the recorder split into several
+// rows, and reporting them as extra losses would make every undo look more
+// destructive than it is.
+func countSince(entries []auditlog.Entry, snapshot time.Time, self auditlog.Entry) int {
 	n := 0
 	for _, e := range entries {
-		if e.ID == selfID || e.At.IsZero() {
+		if e.ID == self.ID || e.At.Equal(self.At) {
 			continue
 		}
-		if e.At.After(t) {
+		if e.At.After(snapshot) {
 			n++
 		}
 	}

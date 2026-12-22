@@ -32,19 +32,11 @@ func activityHostApp(t *testing.T) *appstate.App {
 	return app
 }
 
-func setActivityHostFeed(t *testing.T, entries []auditlog.Entry) {
+func setActivityHostHistory(t *testing.T, app *appstate.App, entries []auditlog.Entry) {
 	t.Helper()
-	saved := auditview.Feed.Recent(0)
-	auditview.Feed.Clear()
 	for _, entry := range entries {
-		auditview.Feed.Append(entry)
+		app.RecordAudit(entry)
 	}
-	t.Cleanup(func() {
-		auditview.Feed.Clear()
-		for i := len(saved) - 1; i >= 0; i-- {
-			auditview.Feed.Append(saved[i])
-		}
-	})
 }
 
 func activityHostNode(f *render.Fixture, tag, testID string) *render.QueryNode {
@@ -67,28 +59,26 @@ func activityHostRows(f *render.Fixture) []string {
 	return ids
 }
 
-func TestActivityHostFilterPreservesPreparedOrderAndUndoClickUsesLivePreflight(t *testing.T) {
-	activityHostApp(t)
+// Undo stands on the change it takes back and on no other row, whatever the filter (#594).
+func TestActivityHostUndoStandsOnTheChangeItTakesBack(t *testing.T) {
+	app := activityHostApp(t)
 	day := time.Date(2026, time.October, 21, 0, 0, 0, 0, time.UTC)
-	setActivityHostFeed(t, []auditlog.Entry{
+	setActivityHostHistory(t, app, []auditlog.Entry{
 		{ID: "txn-old", At: day.Add(-24 * time.Hour), Actor: "user", Action: "added", EntityType: "transaction", Summary: "Older transaction"},
-		{ID: "txn-new", At: day.Add(12 * time.Hour), Actor: "user", Action: "added", EntityType: "transaction", Summary: "Newest transaction"},
+		{ID: "txn-new", At: day.Add(12 * time.Hour), Actor: "user", Action: "updated", EntityType: "transaction", Summary: "Newest transaction",
+			Details: []auditlog.FieldChange{{Field: "amount", Before: `{"Amount":-4000,"Currency":"USD"}`, After: `{"Amount":-6000,"Currency":"USD"}`}}},
 		{ID: "acct-newest", At: day.Add(14 * time.Hour), Actor: "system", Action: "updated", EntityType: "account", Summary: "Newest account"},
 	})
 
-	previousCanUndo, previousUndo := auditview.CanUndoFunc, auditview.UndoFunc
-	liveUndoAllowed := false
-	undoCalls, appliedUndos := 0, 0
-	auditview.CanUndoFunc = func() bool { return true }
-	auditview.UndoFunc = func() bool {
-		undoCalls++
-		if !liveUndoAllowed { // models the authoritative click-time preflight refusing stale render facts.
-			return false
-		}
-		appliedUndos++
-		return true
+	previousNewest, previousUndo := auditview.NewestUndoID, auditview.UndoExpected
+	newest := "acct-newest"
+	var asked []string
+	auditview.NewestUndoID = func() string { return newest }
+	auditview.UndoExpected = func(id string, done func(error)) bool {
+		asked = append(asked, id)
+		return false
 	}
-	t.Cleanup(func() { auditview.CanUndoFunc, auditview.UndoFunc = previousCanUndo, previousUndo })
+	t.Cleanup(func() { auditview.NewestUndoID, auditview.UndoExpected = previousNewest, previousUndo })
 
 	f := render.New(t)
 	defer f.Cleanup()
@@ -96,6 +86,18 @@ func TestActivityHostFilterPreservesPreparedOrderAndUndoClickUsesLivePreflight(t
 	f.Stabilize()
 	if got := strings.Join(activityHostRows(f), ","); got != "acct-newest,txn-new,txn-old" {
 		t.Fatalf("initial activity row order = %q", got)
+	}
+	if text := f.Text(); !strings.Contains(text, "($40.00)") || !strings.Contains(text, "($60.00)") || strings.Contains(text, "Currency") {
+		t.Errorf("the amounts are not shown as money (#593): %s", text)
+	}
+	undo := activityHostNode(f, "button", "activity-undo-acct-newest")
+	if undo == nil {
+		t.Fatal("the newest change has no Undo")
+	}
+	undo.Click()
+	f.Stabilize()
+	if got := strings.Join(asked, ","); got != "acct-newest" {
+		t.Fatalf("Undo was asked for %q", got)
 	}
 
 	filter := activityHostNode(f, "select", "activity-entity-filter")
@@ -107,14 +109,10 @@ func TestActivityHostFilterPreservesPreparedOrderAndUndoClickUsesLivePreflight(t
 	if got := strings.Join(activityHostRows(f), ","); got != "txn-new,txn-old" {
 		t.Fatalf("filtered activity rows = %q", got)
 	}
-	undo := activityHostNode(f, "button", "activity-undo-txn-new")
-	if undo == nil {
-		t.Fatal("newest filtered row does not own the undo affordance")
-	}
-	undo.Click()
-	f.Stabilize()
-	if undoCalls != 1 || appliedUndos != 0 {
-		t.Fatalf("undo must reach live preflight and honor its refusal: calls=%d applied=%d", undoCalls, appliedUndos)
+	for _, id := range []string{"txn-new", "txn-old"} {
+		if activityHostNode(f, "button", "activity-undo-"+id) != nil {
+			t.Errorf("%s offers to undo a change that is not shown", id)
+		}
 	}
 }
 

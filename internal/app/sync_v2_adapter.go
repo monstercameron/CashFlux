@@ -275,7 +275,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
 
-	if err := app.Store().ReplayChanges(changes); err != nil {
+	if err := applyOthersChanges(app, func() error { return app.Store().ReplayChanges(changes) }); err != nil {
 		return err
 	}
 	if err := commitLiveAppliedCheckpoint(app, a.scope); err != nil {
@@ -313,6 +313,13 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 // cryptobox.Envelope) so subsequent incremental record autosaves chain cleanly
 // without requiring a page reload.
 func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Scope) error {
+	// Taken before the export: what is written while this saves is not part of it, and has to be
+	// saved again.
+	cursor, err := app.Store().ChangeCursor()
+	if err != nil {
+		return err
+	}
+	revision := app.Rev()
 	data, err := localDatasetExport(app)
 	if err != nil {
 		return err
@@ -345,8 +352,8 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 			datasetMyGen = nextGen
 			hadLocalDataset = true
 			hydratedRecordApp = app
-			hydratedRecordCursor, _ = app.Store().ChangeCursor()
-			hydratedRecordRevision = app.Rev()
+			hydratedRecordCursor, hydratedRecordRevision = cursor, revision
+			publishDurableUndo(cursor)
 			if ownerRaw != "" {
 				lastAcceptedOwnerClaim = acceptedOwnerClaim{app: app, workspace: scope.WorkspaceID, value: ownerRaw}
 			}

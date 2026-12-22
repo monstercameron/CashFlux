@@ -48,7 +48,7 @@ import (
 func importRemoteDataset(app *appstate.App, dataset []byte) ([]byte, error) {
 	keep := strings.TrimSpace(app.Settings().OpenAIKey)
 	connection := uistate.LoadPrefs().Normalize()
-	if err := app.ImportJSONWithBlobs(dataset); err != nil {
+	if err := applyOthersChanges(app, func() error { return app.ImportJSONWithBlobs(dataset) }); err != nil {
 		return nil, err
 	}
 	// A server dataset can contain older/default connection preferences. Keep
