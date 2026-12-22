@@ -7,6 +7,10 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- `docs/adr/0002-money.md`: the standard every figure has to meet, in twelve rules, with where each one is checked.
+- Every page of the rebuilt interface has its own address and package. The addresses of earlier versions, such as `/bills`, `/loans` and `/members`, lead to the page that took over.
+- The shared parts of rebuilt pages can group and fold rows, tick them, show a meter and a menu, and have every kind of form field.
+- Home knows which bills are not paid yet and what is free to spend (`internal/kernel/dashboard`).
 - `docs/port/KIT.md`: the parts all rebuilt pages share, and one set of address words (`?open=`, `?month=`, `?member=` and so on) in `docs/port/DESIGN_LANGUAGE.md`. Designs for the dashboard and Budgets are in `docs/port/design`.
 - `tools/kernelgate -area` checks one area while others are being changed, and pages may no longer have raw HTML, hand-made controls, colours or sizes.
 - `docs/port/DESIGN_LANGUAGE.md`: how every rebuilt page looks, reads and behaves.
@@ -28,6 +32,8 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- The rebuilt interface uses GoWebFrameWidgets v0.16.0, so most of our own stand-ins are gone.
+- Bills, notifications and the whole Accounts page are answered by the kernel. Kinds of accounts come in one order on every page.
 - Money moved by rules, round-ups and transfers, and the net worth report, now come from the kernel (`internal/kernel/accounts`, `internal/kernel/networth`).
 - The household settings type moved from `internal/store` to `internal/settings`, so code above the store can use it without SQLite.
 - Updated the Go toolchain to 1.27.5 and golang.org/x/net to v0.64.0 following the dependency scan on #285.
@@ -44,6 +50,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- A purchase typed on a new card or loan raises what is owed and counts as spending. It used to lower the debt (#530). Cards and loans added earlier are not changed yet.
+- An overdrawn account counts as money owed on every page, and accounts left out of net worth no longer appear among the reasons it changed (#531, #532).
+- Each due date of a bill is booked, matched or marked at most once.
+- A document that renews reminds of every renewal and not only of the first (#523).
+- Alerts are raised once, stay dismissed, and come back from a snooze at the start of the chosen day.
+- A to-do that is finished late plans the next one on the right day (#528), and Accounts shows the same figures everywhere on the page (#529).
 - A transfer between accounts is saved with its fee and the bill it pays in one step, so it cannot happen twice or leave the bill unpaid (#517).
 - Net worth: an overpaid card or a missing exchange rate no longer takes most of the page away. Figures agree with each other, and accounts that are left out are named (#518).
 - Extra money swept from an account is moved at most once, also with several tabs or devices, and a rule that cannot work says why. Round-ups cover the whole month before (#519).

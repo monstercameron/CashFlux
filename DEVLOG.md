@@ -1,3 +1,27 @@
+## 2026-12-22 — A standard for money, and one agent for each page
+
+The kernel agents kept finding wrong figures, and each was judged on its own. `docs/adr/0002-money.md`
+now says what right means: one sign for every account, exact amounts, rounding once, books that tie
+out, nothing hidden, and history that does not change by itself. A money bug comes before all other
+work.
+
+The worst one was the sign of debts (#530). Cards kept what is owed as a positive amount while the
+transaction form wrote purchases as negative ones, so buying something made the debt smaller. New
+cards have one sign now. Cards that exist need a repair, which may only run with a copy to go back
+to, says what it changes, and is the same on two devices. It is being built and is not in yet.
+
+Every page has its own agent now. To keep about thirty of them out of one file, each page got an
+empty package and its line in `pages.go` first. An agent studies the old page, designs the new one,
+waits for a review, and builds it once the kernel has what the page needs.
+
+CI failed twice in the test of the Events page. One was a data race in our own code that keeps the
+focus in a changing list. The gate had printed only the end of the report, where the cause is not; it
+prints the start now, and `scripts/port-race.sh` runs the race detector in WSL, because Go has none
+for Windows on ARM.
+
+Next: the repair of old cards, the first pages after Events, and a second look at every calculation
+of interest, investments and tax.
+
 ## 2026-12-21 — One kit for many builders
 
 Reviewed the to-do list, the dashboard, Budgets and net worth in the kernel. The logic holds up; what had started to drift was the interfaces: ids in fields that do not say so, a page that passes in a saved preference the kernel could read, a page query with a name of its own. The ADR now decides these.
