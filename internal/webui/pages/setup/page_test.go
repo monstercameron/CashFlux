@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package setup
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/setup"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func fresh() *example { return Example().(*example) }
+
+// started is a household with something of everything: a large amount, a long name, a debt, and an
+// account in a currency without an exchange rate.
+func started(app *webuitest.App) *example {
+	e := fresh()
+	account := func(id, name, kind string, amount int64, code string, owed bool) accounts.Draft {
+		out := accounts.Draft{ID: id, Start: &accounts.Start{Amount: money.New(amount, code), Owed: owed}}
+		out.Name = name
+		for _, k := range kinds {
+			if string(k.Type) == kind {
+				out.Type = k.Type
+			}
+		}
+		return out
+	}
+	e.currency, e.week = "USD", "sunday"
+	e.accounts = []accounts.Draft{
+		account("everyday", "Everyday Checking", "checking", 243118, "USD", false),
+		account("rainy", "Emergency savings for the house in the mountains", "savings", 1284500000, "USD", false),
+		account("chalet", "Chalet account", "savings", 90000, "CHF", false),
+		account("sapphire", "Sapphire Card", "credit_card", 61240, "USD", true),
+	}
+	e.pay = []recurring.Draft{{ID: "job", Name: "Paycheck", Amount: money.New(215000, "USD"), Cadence: "biweekly", NextDue: app.Today().AddDate(0, 0, 2)}}
+	e.bills = []recurring.Draft{
+		{ID: "car", Name: "Car insurance", Amount: money.New(48000, "USD"), Cadence: "quarterly", NextDue: app.Today().AddDate(0, 0, 40)},
+		{ID: "rent", Name: "Rent", Amount: money.New(140000, "USD"), Cadence: "monthly", NextDue: app.Today().AddDate(0, 0, 14)},
+	}
+	e.people = []setup.Person{{ID: "maya", Name: "Maya"}, {ID: "ben", Name: "Ben"}}
+	return e
+}
+
+func open(t *testing.T, app *webuitest.App, area Area, address string) *webuitest.Screen {
+	t.Helper()
+	return app.Open(t, "/setup", address, Page(area), Copy)
+}
+
+func has(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return strings.Contains(s.Text(), text) }
+}
+
+func hasNot(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return !strings.Contains(s.Text(), text) }
+}
+
+// The whole way: each answer leads on, and nothing jumps ahead before it was seen.
+func TestFromNothingToSetUp(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	s := open(t, app, e, "/setup")
+	s.WaitFor("the first question", has(s, "Choose the currency you count in."))
+	s.WaitFor("the place", has(s, "Step 1 of 5"))
+	if got := s.Field("Currency").Value(); got != "" {
+		t.Errorf("without a region %q was guessed", got)
+	}
+	s.Field("Currency").Change("GBP")
+	s.Press("button", "Use this currency")
+
+	s.WaitFor("the accounts", has(s, "Add the account you pay from, to see what you have."))
+	s.Fill("Name", "Everyday Checking")
+	s.Fill("How much is in it now?", "2,431.18")
+	s.Press("button", "Add account")
+	s.WaitFor("what there is", has(s, "You have £2,431.18 in cash and savings."))
+	s.WaitFor("the same step", has(s, "Step 2 of 5"))
+	s.Press("button", "Next")
+
+	s.WaitFor("the pay", has(s, "Say when you are paid next, to see what comes in."))
+	s.Fill("How much do you get?", "2150")
+	s.Fill("When is the next one?", app.Today().AddDate(0, 0, 2).Format(time.DateOnly))
+	s.Press("button", "Add pay")
+	s.WaitFor("the pay to be known", has(s, "The next £2,150 comes in Friday."))
+	s.Press("button", "Next")
+
+	s.WaitFor("the bills", has(s, "Add your largest bills"))
+	s.Fill("What is it?", "Rent")
+	s.Fill("How much is it?", "1400")
+	s.Fill("When is it due next?", app.Today().AddDate(0, 0, 14).Format(time.DateOnly))
+	s.Press("button", "Add bill")
+	s.WaitFor("the bill to be known", has(s, "You have added 1 bill. Rent is next: £1,400, due Apr 1."))
+	s.Press("button", "Next")
+
+	s.WaitFor("the people", has(s, "Start with your own name."))
+	s.Fill("Your name", "Maya")
+	s.Press("button", "Add person")
+	s.WaitFor("the first person", has(s, "So far it is only Maya."))
+	s.Fill("Name", "Ben")
+	s.Press("button", "Add person")
+	s.WaitFor("the second person", has(s, "2 people share this household."))
+	s.Find("button", "Go to Home")
+
+	if len(e.pay) != 1 || e.pay[0].Cadence != "biweekly" || e.pay[0].AccountID != e.accounts[0].ID || !e.pay[0].Amount.Equal(money.New(215000, "GBP")) {
+		t.Errorf("pay %+v", e.pay)
+	}
+	if len(e.bills) != 1 || e.bills[0].Cadence != "monthly" || !e.bills[0].Amount.Equal(money.New(140000, "GBP")) {
+		t.Errorf("bills %+v", e.bills)
+	}
+}
+
+// What is typed never has a sign; the kind and the switch say which side it is on (#530).
+func TestWhichSideABalanceIsOn(t *testing.T) {
+	for _, tt := range []struct {
+		name, kind, question, turn string
+		owed                       bool
+		answer                     string
+	}{
+		{"checking", "checking", "How much is in it now?", "", false, "You have $612.40 in cash and savings."},
+		{"overdrawn", "checking", "How much is in it now?", "It is overdrawn", true, "Mine is overdrawn by $612.40."},
+		{"card", "credit_card", "How much do you owe now?", "", true, "You owe $612.40."},
+		{"overpaid card", "credit_card", "How much do you owe now?", "It is in my favor", false, "Your accounts hold $612.40."},
+		{"house", "property", "What is it worth now?", "", false, "Your accounts hold $612.40."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app, e := webuitest.New(t), fresh()
+			s := open(t, app, e, "/setup?view=accounts")
+			s.Field("Kind").Change(tt.kind)
+			s.Fill("Name", "Mine")
+			s.Fill(tt.question, "612.40")
+			if tt.turn != "" {
+				s.Press("switch", tt.turn)
+			}
+			s.Press("button", "Add account")
+			s.WaitFor("the answer", has(s, tt.answer))
+			side := "You own"
+			if tt.owed {
+				side = "You owe"
+			}
+			s.Find("heading", side)
+			if start := e.accounts[0].Start; start.Owed != tt.owed || !start.Amount.Equal(money.New(61240, "USD")) {
+				t.Errorf("saved %+v", start)
+			}
+		})
+	}
+}
+
+// A switch that is no longer there does not count.
+func TestTurnedForgottenWithTheKind(t *testing.T) {
+	kinds := []setup.Kind{{Type: "property", Asks: setup.AsksWorth}, {Type: "loan", Asks: setup.AsksOwed, Turns: true}}
+	draft := accountDraft{Kind: "property", Amount: new(money.New(1, "USD")), Turned: true}
+	if draft.account(accounts.Form{}, "a", kinds).Start.Owed {
+		t.Error("a house is owed because the kind before it was turned round")
+	}
+	draft.Kind = "loan"
+	if draft.account(accounts.Form{}, "a", kinds).Start.Owed {
+		t.Error("a loan in the person's favor is owed")
+	}
+}
+
+func TestAccountRefusals(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	s := open(t, app, e, "/setup?view=accounts")
+	s.Press("button", "Add account")
+	s.WaitFor("the empty name and amount", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 2 })
+	s.Fill("Name", "Mine")
+	s.Fill("How much is in it now?", "-612.40")
+	s.Press("button", "Add account")
+	s.WaitFor("the refused minus", has(s, "This cannot be less than zero."))
+	if got := s.Field("Name").Value(); got != "Mine" || len(e.accounts) != 0 {
+		t.Errorf("the form has %q, %d accounts were added", got, len(e.accounts))
+	}
+}
+
+// Skipping goes on and saves nothing of what stands in the form (#622).
+func TestSkipSavesNothing(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	s := open(t, app, e, "/setup?view=pay")
+	s.Press("button", "Skip this step")
+	s.WaitFor("the next step", has(s, "Step 4 of 5"))
+	s.Press("button", "Skip this step")
+	s.WaitFor("the last step", has(s, "Step 5 of 5"))
+	if len(e.pay)+len(e.bills) != 0 || !e.skipped[setup.Pay] || !e.skipped[setup.Bills] {
+		t.Errorf("pay %v, bills %v, skipped %v", e.pay, e.bills, e.skipped)
+	}
+}
+
+func TestEveryAddress(t *testing.T) {
+	app := webuitest.New(t)
+	for address, want := range map[string][]string{
+		"/setup":                        {"Everything is set up.", "US Dollar", "4 accounts", "1 income", "2 bills", "2 people", "Set a budget"},
+		"/setup?view=nonsense":          {"Everything is set up."},
+		"/setup?view=currency":          {"You count in US Dollar.", "Change it in Settings", "Next"},
+		"/setup?view=accounts":          {"You have $12,847,431.18 in cash and savings and owe $612.40 on cards.", "That leaves out amounts in CHF", "Import a file from your bank", "CHF", "$612.40"},
+		"/setup?view=accounts&open=new": {"How much is in it now?", "Add account"},
+		"/setup?view=pay":               {"The next $2,150 comes in Friday.", "Every two weeks", "Add other income"},
+		"/setup?view=pay&open=new":      {"How much do you get?", "Into which account?"},
+		"/setup?view=bills":             {"You have added 2 bills. Rent is next: $1,400, due Apr 1.", "Car insurance", "Every quarter"},
+		"/setup?view=bills&open=new":    {"When is it due next?", "Paid from"},
+		"/setup?view=people":            {"2 people share this household.", "Maya", "Ben"},
+		"/setup?view=people&open=new":   {"Add person"},
+	} {
+		s := open(t, app, started(app), address)
+		for _, text := range want {
+			s.WaitFor(address+" to say "+text, has(s, text))
+		}
+	}
+}
+
+// A form for one more goes back to the list when it is given up.
+func TestOneMoreGivenUp(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, started(app), "/setup?view=bills")
+	s.Press("button", "Add another bill")
+	s.WaitFor("the form", has(s, "When is it due next?"))
+	s.Press("button", "Cancel")
+	s.WaitFor("the list", has(s, "Car insurance"))
+}
+
+func TestSampleComesFirst(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	e.sample, e.currency = true, "USD"
+	s := open(t, app, e, "/setup?view=accounts")
+	s.WaitFor("the notice", has(s, "You are looking at sample data"))
+	if len(s.QueryAll("input")) != 0 {
+		t.Error("something can be typed into the sample")
+	}
+	s.Press("button", "Start with your own")
+	s.WaitFor("the first step", has(s, "Step 1 of 5"))
+}
+
+func TestViewersAreNotAsked(t *testing.T) {
+	app, e := webuitest.New(t), started(webuitest.New(t))
+	e.viewer = true
+	s := open(t, app, e, "/setup")
+	s.WaitFor("the explanation", has(s, "Somebody else sets this up"))
+	if len(s.QueryAll("input, select")) != 0 || !hasNot(s, "Step")() {
+		t.Error("a viewer is asked")
+	}
+}
+
+func TestWhatWasSkippedIsNotCalledDone(t *testing.T) {
+	app := webuitest.New(t)
+	e := started(app)
+	e.people, e.skipped[setup.People] = e.people[:1], true
+	s := open(t, app, e, "/setup")
+	s.WaitFor("the answer", has(s, "That is enough to start. What you skipped can wait."))
+	s.WaitFor("the reading", has(s, "Skipped"))
+}
+
+// books is the example with accounts that are really kept by the kernel.
+type books struct {
+	*example
+	kept   accounts.API
+	broken bool
+}
+
+func (b *books) Page(ctx context.Context, view setup.View) (setup.Page, error) {
+	page, err := b.example.Page(ctx, view)
+	known, failed := b.kept.Page(ctx, accounts.View{By: accounts.ByKind})
+	page.Steps[1].Done, page.Steps[1].Count = known.Accounts > 0, known.Accounts
+	return page, errors.Join(err, failed)
+}
+
+func (b *books) Accounts(ctx context.Context) (accounts.Page, error) {
+	return b.kept.Page(ctx, accounts.View{By: accounts.ByKind})
+}
+
+func (b *books) AccountForm(ctx context.Context) (accounts.Form, error) { return b.kept.Form(ctx, "") }
+
+func (b *books) AddAccount(ctx context.Context, draft accounts.Draft) (kernel.Receipt, error) {
+	if b.broken {
+		b.broken = false
+		return kernel.Receipt{}, errors.New("the disk is full")
+	}
+	return b.kept.Add(ctx, draft)
+}
+
+// With the kernel behind it, a card is a debt that is stored below zero, adding it can be undone, and
+// a failure costs nobody what they typed.
+func TestAgainstTheKernelsAccounts(t *testing.T) {
+	app := webuitest.New(t)
+	b := &books{example: fresh(), kept: accounts.New(app.Kernel), broken: true}
+	s := open(t, app, b, "/setup?view=accounts")
+	s.Field("Kind").Change("credit_card")
+	s.Fill("Name", "Sapphire Card")
+	s.Fill("How much do you owe now?", "612.40")
+	s.Press("button", "Add account")
+	s.WaitFor("the failure", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+	if got := s.Field("How much do you owe now?").Value(); got != "612.40" {
+		t.Errorf("the form lost the amount: %q", got)
+	}
+	s.Press("button", "Add account")
+	s.WaitFor("the answer", has(s, "You owe $612.40."))
+	s.WaitFor("the message", has(s, "Account added"))
+	stored, err := kernel.Query(t.Context(), app.Kernel, func(r kernel.Reader) ([]int64, error) {
+		list, err := kernel.List(r, kernel.Accounts)
+		var amounts []int64
+		for _, a := range list {
+			amounts = append(amounts, a.OpeningBalance.Amount)
+		}
+		return amounts, err
+	})
+	if err != nil || !slices.Equal(stored, []int64{-61240}) {
+		t.Errorf("stored %v, %v", stored, err)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the question again", has(s, "Add the account you pay from"))
+}

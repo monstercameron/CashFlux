@@ -29,7 +29,7 @@ It says what is known by now, or what is missing. `design.Opening` of the curren
 | Pay | Say when you are paid next, to see what comes in. | The next **$2,150.00** comes in Friday. |
 | Bills | Add your largest bills, so that CashFlux keeps money back for them. | You have added 2 bills. Rent is next: **$1,400.00**, due Jan 1. |
 | People | Start with your own name. / So far it is only Maya. Add who shares the money with you. | 2 people share this household. |
-| all done, no `view` | | Everything is set up. Home says what you can spend. |
+| all done, no `view` | | Everything is set up. Home says what you can spend. / That is enough to start. What you skipped can wait. |
 
 After the first account a link stands under the answer: "Import a file from your bank" → `/documents?open=new`.
 
@@ -69,7 +69,7 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 
 ## 4. Parts
 
-`Page(area setup.API, do Commands) router.PageFunc`; `Commands` is in section 9. `design.Read` on `area.Page`, `design.Read` on `do.Accounts` for step 2.
+`Page(area Area) router.PageFunc`; `Area` is in section 9. `design.Read` on `area.Page`, `design.Read` on `area.Accounts` for step 2.
 
 | Part | Component and options | Data | Action |
 |---|---|---|---|
@@ -80,20 +80,20 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 
 **1 Currency.** One `design.ChoiceInput`, a list, from `Page.Currencies`, names from `currency.Lookup`, as "US Dollar (USD)". It starts at `Page.Currency`: the saved one, else the one of the region in the browser's languages; without a region nothing is chosen, never USD as a guess. Help: "Weeks start on Sunday. You can change both in Settings." with `Page.WeekStart`. "Use this currency" runs `SetCurrency` and goes to step 2. With `CurrencyFixed` there is no field, only the answer, "Change it in Settings" (`/settings?view=currencies`) and "Next": once amounts are saved another currency needs exchange rates (#619), and Settings asks for them.
 
-**2 Accounts.** A `design.Editor` on `accounts.Draft`, from `do.NewAccount` with an id from `kernel.NewID`.
+**2 Accounts.** A `design.Editor` on `accounts.Draft`, from `area.AccountForm` with an id from `kernel.NewID`.
 - Kind: `ChoiceInput`, a list, from `Page.Kinds`, all kinds in the one order of KIT, checking first. Name: `TextInput`, required, "Everyday Checking".
 - Amount: `AmountInput` named `opening`, **required**. An empty field is not zero; who has nothing types 0. Its label follows the kind: "How much is in it now?", "What is it worth now?", "How much do you owe now?".
 - One `SwitchInput`, off: "It is overdrawn" for cash and savings, "It is in my favor" for debts, `Hidden` for the rest.
 - **The sign is never typed.** `Draft.Start` is the amount with `Owed`: `Kind.Owed`, turned round by the switch. `accounts.Add` stores a debt as negative, so a purchase raises it (#530). $612.40 owed on a card is stored as −612.40, a $50 purchase makes it −662.40. A minus is refused at the field (section 9), because "−612.40" on a card would else mean the opposite.
 - After saving, the list repeats it in words that show the sign: groups "You own" and "You owe" from `accounts.Page` with `View{By: ByKind}`, `design.Rows`, `Total` at the edge, `Href` `/accounts?open=<id>`, and the answer says "owe". A wrong choice is seen at once, and Undo is there.
 
-**3 Pay.** A `design.Editor` on `recurring.Draft`: "How much do you get?" (`AmountInput`, "What arrives in your account, after tax"), "When is the next one?" (`DayInput`, starts empty), "How often?" (`ChoiceInput`, `Page.PayRhythms`, every two weeks first), "Into which account?" (`ChoiceInput`, `Page.PaidInto`, `Hidden` with fewer than two), "What is it?" (`TextInput`, starts as "Paycheck"). Saves with `do.AddRecurring`. Rows: name, `Facts` day and rhythm, amount; `Href` `/recurring?open=<id>`.
+**3 Pay.** A `design.Editor` on `recurring.Draft`: "How much do you get?" (`AmountInput`, "What arrives in your account, after tax"), "When is the next one?" (`DayInput`, starts empty), "How often?" (`ChoiceInput`, `Page.PayRhythms`, every two weeks first), "Into which account?" (`ChoiceInput`, `Page.PaidInto`, `Hidden` with fewer than two), "What is it?" (`TextInput`, starts as "Paycheck"). Saves with `area.AddPay`, bills with `area.AddBill`. Rows: name, `Facts` day and rhythm, amount; `Href` `/recurring?open=<id>`.
 
 **4 Bills.** The same with "What is it?" first ("Rent"), "How much is it?", "When is it due next?", "How often?" (`Page.BillRhythms`, every month first), "Paid from" (`Page.PaidFrom`, cards too, `Hidden` with fewer than two). The amount is typed without a sign and saved without `ComesIn`; step 3 sets it.
 
-**5 People.** `TextInput` "Your name", from the second person on "Name", and "Add person" with `do.AddPerson`. While there is only one person the other button reads "It is just me" and does what "Skip" does. Rows: name → `/household?open=<id>`. The main button of this step is "Go to Home". The step is left out for a member who may not add people.
+**5 People.** `TextInput` "Your name", from the second person on "Name", and "Add person" with `area.AddPerson`. While there is only one person the other button reads "It is just me" and does what "Skip" does. Rows: name → `/household?open=<id>`. The main button of this step is "Go to Home". The step is left out for a member who may not add people.
 
-**No step left**, `/setup` without `view`: `design.Rows`, one for each step, `Reading` what is known ("US Dollar", "3 accounts", "Skipped"), `Href` the step; main button "Go to Home". A household that has been here for years sees this and not a wizard.
+**No step left**, `/setup` without `view`: `design.Rows` in two groups. "What CashFlux knows" has one row for each step, `Reading` what is known ("US Dollar", "3 accounts", "Skipped"), `Href` the step; "Good to do next" has the first steps of Home that are still open (`Page.Ahead`). Main button "Go to Home". A household that has been here for years sees this and not a wizard.
 
 **Skip** runs `Skip(step)` and opens the next step. It saves nothing of what stands in the fields (#622); if something was typed, the form asks first, like every form. A skipped step stays in the menu and can be done later. No message: nothing happened that needs one.
 
@@ -120,7 +120,7 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 | New: bills | Without them Home says that the rent can be spent |
 | Setting `wizardDone` | Dropped, nothing reads it. `currencyConfirmed` keeps its key and meaning |
 
-**The steps here are questions, not a score.** The four first steps that count (account, transaction, budget, goal) have one definition, on Home and Help (#615). This page never says "3 of 5 done": currency, pay, bills and people are choices, and somebody who lives alone is not behind.
+**The steps here are questions, not a score.** The four first steps that count (account, transaction, budget, goal) have one definition, on Home and Help (#615). This page lists the open ones at its end and never says "3 of 5 done": currency, pay, bills and people are choices, and somebody who lives alone is not behind.
 
 ## 7. Addresses and keys
 
@@ -146,43 +146,14 @@ Keys start with `web.setup.`. Plural forms are written one / other. The kinds of
 
 ## 9. Missing
 
-**Kernel, `internal/kernel/setup`** (#463), most needed first. It knows the steps and the currency; adding things is left to their own areas, so that an account is added in one way only.
-```go
-type API interface {
-	Page(ctx context.Context, view View) (Page, error)
-	// SetCurrency sets the currency and the first day of the week of a household without amounts, in one commit.
-	SetCurrency(ctx context.Context, code string, weekStart prefs.WeekStart) (kernel.Receipt, error)
-	Skip(ctx context.Context, step Step) (kernel.Receipt, error)
-	// StartOwn removes the sample household. LoadSample brings it, and refuses when there are records. Home needs it too.
-	StartOwn(ctx context.Context) (kernel.Receipt, error)
-	LoadSample(ctx context.Context) (kernel.Receipt, error)
-}
-type View struct{ Languages []string } // of the browser, from device.PreferredLanguages
-type Page struct {
-	Today time.Time; CanEdit, Sample bool
-	Steps []StepState // those this member can do, in order: Step Step; Done, Skipped bool; Count int
-	Next  Step        // the first that is neither done nor skipped; Accounts while there is none, even if skipped; "" when nothing is left
-	Currency string; CurrencyFixed bool; Currencies []string; WeekStart prefs.WeekStart // saved, else by region; Currency "" when unknown
-	People []Person; Kinds []Kind // Person: ID, Name string; Kind: Type domain.AccountType; Kind accountkind.Kind; Owed, CanTurn bool
-	PayRhythms, BillRhythms []domain.RecurringCadence; PaidInto, PaidFrom []Choice // AccountID, Name, Currency string
-	Pay, Bills []Regular // soonest first: ID, Name string; Amount money.Money (above zero); Next time.Time; Every domain.RecurringCadence
-}
-```
-- **Done** here means answered: currency confirmed, or any account; an account in use; any income; any bill; two people. The skipped steps go into one setting, `cashflux:setup:skipped`, which needs its line in `internal/atrest/catalogue.go`. The sample household needs a port, since it lives in `internal/store`. `StartOwn` is also the "Start with an empty household" of Settings while the sample is loaded.
+**Kernel, `internal/kernel/setup`** (#463): the interface is [api.go](../../../internal/kernel/setup/api.go). It knows the steps and the currency; adding things is left to their own areas, so that an account is added in one way only.
+- The skipped steps go into one setting, `cashflux:setup:skipped`, which needs its line in `internal/atrest/catalogue.go`. The sample household needs a port, since it lives in `internal/store`. `StartOwn` is also the "Start with an empty household" of Settings while the sample is loaded.
 
 **Other areas**
-```go
-type Commands struct { // wired in pages.go
-	Accounts     func(context.Context) (accounts.Page, error)
-	NewAccount   func(ctx context.Context, accountID string) (accounts.Form, error)
-	AddAccount   func(context.Context, accounts.Draft) (kernel.Receipt, error)
-	AddRecurring func(context.Context, recurring.Draft) (kernel.Receipt, error)
-	AddPerson    func(context.Context, household.PersonDraft) (kernel.Receipt, error) // the first person is an owner
-}
-```
+The page works on `setup.Area` in its own package: the interface above with `Accounts`, `AccountForm`, `AddAccount`, `AddPay`, `AddBill` and `AddPerson`. `internal/webui/pages.go` puts it together from the areas once #463 is done.
 - **`accounts.Add`, money:** refuse a `Start.Amount` below zero, with `ProblemNegative` at `opening`. `Start` is "typed without a sign", but today −612.40 with `Owed` on a card is stored as +612.40: the bank owes the person, $1,224.80 from the truth. The form of Accounts has the same field.
 - **`recurring.Draft`, money:** `Amount` above zero with `ComesIn bool`, as the design of Bills & recurring asks, and a minus is refused. Otherwise each page turns the sign itself, and a typed "−1400" becomes income.
-- **Budgets:** income from recurring items when no other basis is chosen and nothing came in last month. Until then a new household has to say its income in "How you budget" as well. Setup should not write both: they would disagree after the first raise. **Settings:** the command for another base currency (#619). **Currencies:** the app knows 10. Somebody paid in Swedish kronor or złoty cannot start.
+- **Budgets:** income from recurring items when no other basis is chosen and nothing came in last month. Until then a new household has to say its income in "How you budget" as well. Setup should not write both: they would disagree after the first raise. **Settings:** the command for another base currency (#619). **Currencies:** all of ISO 4217 are coming (DECISIONS, section 5).
 
 **Home**, for its agent: `empty.add` "Add your first account" becomes `empty.setup` "Set up CashFlux" → `/setup`; "Getting started" waits until `Page.Empty` is false, since its first step says the same as the button. **Help**: "Go through them one by one" should read "Set up CashFlux", since these are other steps.
 
