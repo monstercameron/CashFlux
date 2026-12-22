@@ -50,6 +50,11 @@ type Command struct {
 	// Final says that the command cannot be undone, not from its message either, because the way back
 	// is another one. It is the copy key of the sentence that says so, and which way that is.
 	Final string
+	// Whole says that the command puts another household in place of the present one, such as the sample
+	// or a backup. Reactions stay out, because nothing of what it writes has just happened: rules do not
+	// sort it, bills are not matched and workflows do not start. Invariants run. Only the commands on the
+	// list of TestOnlyWholeHouseholdsKeepReactionsOut set it.
+	Whole bool
 
 	// undoes are the entries that an undo takes back, or the undo that is reversed when putsBack.
 	undoes   []string
@@ -73,6 +78,9 @@ type Receipt struct {
 	// OnlyNow says that the command changed too much to keep the values. It can be undone with this
 	// receipt and not from the history later, and its message has to say so.
 	OnlyNow bool
+	// Whole is the command's Whole, also in the receipt of its undo. Work outside the kernel that follows
+	// from single records, such as starting workflows, stays out too.
+	Whole bool
 
 	needs Access
 	// takesBack says that the command was an undo, so that undoing it puts something back.
@@ -218,7 +226,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		return Receipt{}, err
 	}
 	cmd.Needs = stricter(cmd.Needs, tx.needs)
-	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs, Final: cmd.Final,
+	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs, Final: cmd.Final, Whole: cmd.Whole,
 		takesBack: len(cmd.undoes) > 0 && !cmd.putsBack}
 	if !receipt.Changed() {
 		return receipt, nil
@@ -257,7 +265,7 @@ func (k *Kernel) plan(tx *Tx, cmd Command) error {
 	if err := k.runStep(tx, cmd.Name, cmd.Plan); err != nil {
 		return err
 	}
-	if !tx.reversing {
+	if !tx.reversing && !cmd.Whole {
 		for _, hook := range k.reactions {
 			if err := k.runHook(tx, hook); err != nil {
 				return err

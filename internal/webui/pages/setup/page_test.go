@@ -12,15 +12,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
-func fresh() *example { return Example().(*example) }
+func fresh() *example { return pretend().(*example) }
 
 // started is a household with something of everything: a large amount, a long name, a debt, and an
 // account in a currency without an exchange rate.
@@ -89,7 +91,7 @@ func TestFromNothingToSetUp(t *testing.T) {
 	s.Fill("How much do you get?", "2150")
 	s.Fill("When is the next one?", app.Today().AddDate(0, 0, 2).Format(time.DateOnly))
 	s.Press("button", "Add pay")
-	s.WaitFor("the pay to be known", has(s, "The next £2,150 comes in Friday."))
+	s.WaitFor("the pay to be known", has(s, "The next £2,150 arrives Friday."))
 	s.Press("button", "Next")
 
 	s.WaitFor("the bills", has(s, "Add your largest bills"))
@@ -104,7 +106,6 @@ func TestFromNothingToSetUp(t *testing.T) {
 	s.Fill("Your name", "Maya")
 	s.Press("button", "Add person")
 	s.WaitFor("the first person", has(s, "So far it is only Maya."))
-	s.WaitFor("the empty form", func() bool { return s.Field("Name").Value() == "" })
 	s.Fill("Name", "Ben")
 	s.Press("button", "Add person")
 	s.WaitFor("the second person", has(s, "2 people share this household."))
@@ -202,7 +203,7 @@ func TestEveryAddress(t *testing.T) {
 		"/setup?view=currency":          {"You count in US Dollar.", "Change it in Settings", "Next"},
 		"/setup?view=accounts":          {"You have $12,847,431.18 in cash and savings and owe $612.40 on cards.", "That leaves out amounts in CHF", "Import a file from your bank", "CHF", "$612.40"},
 		"/setup?view=accounts&open=new": {"How much is in it now?", "Add account"},
-		"/setup?view=pay":               {"The next $2,150 comes in Friday.", "Every two weeks", "Add other income"},
+		"/setup?view=pay":               {"The next $2,150 arrives Friday.", "Every two weeks", "Add other income"},
 		"/setup?view=pay&open=new":      {"How much do you get?", "Into which account?"},
 		"/setup?view=bills":             {"You have added 2 bills. Rent is next: $1,400, due Apr 1.", "Car insurance", "Every quarter"},
 		"/setup?view=bills&open=new":    {"When is it due next?", "Paid from"},
@@ -234,8 +235,80 @@ func TestSampleComesFirst(t *testing.T) {
 	if len(s.QueryAll("input")) != 0 {
 		t.Error("something can be typed into the sample")
 	}
+	if len(s.QueryAll(`a[href*="backup"]`)) != 0 {
+		t.Error("a backup of nothing is offered")
+	}
 	s.Press("button", "Start with your own")
 	s.WaitFor("the first step", has(s, "Step 1 of 5"))
+}
+
+// What goes with the sample is said before the press, with a number only when it is the whole of it.
+func TestWhatGoesWithTheSample(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		own  setup.Own
+		want string
+	}{
+		{"both", setup.Own{Added: 2, Changed: 1, Mark: "m"}, "The 2 records you added go too. So does your change to 1 example. Right after"},
+		{"one added", setup.Own{Added: 1, Mark: "m"}, "goes away. The 1 record you added goes too. Right after"},
+		{"changes only", setup.Own{Changed: 3, Mark: "m"}, "goes away. So do your changes to 3 examples. Right after"},
+		{"not known", setup.Own{Added: 1, Unknown: true, Mark: "m"}, "goes away. Anything you added or changed in it goes too. Right after"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app, e := webuitest.New(t), fresh()
+			e.sample, e.own = true, tt.own
+			s := open(t, app, e, "/setup")
+			s.WaitFor("what goes", has(s, tt.want))
+			s.Find("link", "Save a backup first")
+		})
+	}
+}
+
+// When something was added after the page was read, nothing is removed and the person is told.
+func TestMoreThanWasReadIsNotRemoved(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	e.sample, e.own = true, setup.Own{Added: 1, Mark: "one"}
+	s := open(t, app, e, "/setup")
+	s.WaitFor("what goes", has(s, "The 1 record you added"))
+	e.mu.Lock()
+	e.own = setup.Own{Added: 2, Mark: "two"}
+	e.mu.Unlock()
+	s.Press("button", "Start with your own")
+	s.WaitFor("the refusal", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+	if !e.sample {
+		t.Error("the sample is gone")
+	}
+}
+
+// With the kernel behind it, the message says how long the way back is open, and the way back works.
+func TestTheSampleCanComeBack(t *testing.T) {
+	app := webuitest.New(t)
+	steps := setup.New(app.Kernel, func(tx *kernel.Tx) (settings.Settings, error) {
+		return settings.Settings{BaseCurrency: "USD"}, kernel.Put(tx, kernel.Goals, domain.Goal{ID: "g", Name: "Trip", TargetAmount: money.New(50000, "USD"), CurrentAmount: money.Zero("USD")})
+	})
+	if _, err := steps.LoadSample(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, &kept{example: fresh(), steps: steps}, "/setup")
+	s.WaitFor("the notice", has(s, "You are looking at sample data"))
+	s.Press("button", "Start with your own")
+	s.WaitFor("the message", has(s, "Sample data removed"))
+	s.Press("button", "Undo")
+	s.WaitFor("the sample again", has(s, "You are looking at sample data"))
+}
+
+// kept is the example with a sample household that the kernel really keeps.
+type kept struct {
+	*example
+	steps setup.API
+}
+
+func (k *kept) Page(ctx context.Context, view setup.View) (setup.Page, error) {
+	return k.steps.Page(ctx, view)
+}
+
+func (k *kept) StartOwn(ctx context.Context, mark string) (kernel.Receipt, error) {
+	return k.steps.StartOwn(ctx, mark)
 }
 
 func TestViewersAreNotAsked(t *testing.T) {

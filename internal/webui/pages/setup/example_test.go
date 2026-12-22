@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+//go:build !js || !wasm
+
 package setup
 
 import (
@@ -21,10 +23,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Example answers with a made-up household, so that the page can be built and looked at before the
-// kernel has the area. It starts empty, as every household does, and keeps what is added until the
-// page is loaded again. Only the preview shows it, and it goes away with the first real answer.
-func Example() setup.API { return &example{skipped: map[setup.Step]bool{}} }
+// pretend answers with a made-up household for the tests of the page. It starts empty, as every
+// household does.
+func pretend() setup.API { return &example{skipped: map[setup.Step]bool{}} }
 
 type example struct {
 	mu      sync.Mutex
@@ -34,6 +35,7 @@ type example struct {
 	currency   string
 	week       setup.WeekStart
 	sample     bool
+	own        setup.Own
 	viewer     bool
 	skipped    map[setup.Step]bool
 	accounts   []accounts.Draft
@@ -59,7 +61,7 @@ func (e *example) Page(ctx context.Context, view setup.View) (setup.Page, error)
 	runtime := design.Use(ctx)
 	e.commits, e.today = runtime.Commits, runtime.Kernel.Today()
 	page := setup.Page{
-		Today: e.today, CanEdit: !e.viewer, Sample: e.sample, Currency: e.currency, WeekStart: e.week, Kinds: kinds,
+		Today: e.today, CanEdit: !e.viewer, Sample: e.sample, Own: e.own, Currency: e.currency, WeekStart: e.week, Kinds: kinds,
 		CurrencyFixed: len(e.accounts)+len(e.pay)+len(e.bills) > 0,
 		PayRhythms:    []setup.Rhythm{"biweekly", "weekly", "semimonthly", "monthly"},
 		BillRhythms:   []setup.Rhythm{"monthly", "weekly", "quarterly", "yearly"},
@@ -222,8 +224,12 @@ func (e *example) Skip(_ context.Context, step setup.Step) (kernel.Receipt, erro
 	return e.do(nil, func() { e.skipped[step] = true })
 }
 
-func (e *example) StartOwn(context.Context) (kernel.Receipt, error) {
+func (e *example) StartOwn(_ context.Context, mark string) (kernel.Receipt, error) {
+	if mark != e.own.Mark {
+		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Code: setup.ProblemOwn}}}
+	}
 	return e.do(nil, func() {
+		e.own = setup.Own{}
 		e.sample, e.currency, e.skipped = false, "", map[setup.Step]bool{}
 		e.accounts, e.pay, e.bills, e.people = nil, nil, nil, nil
 	})

@@ -30,6 +30,7 @@ const (
 	viewKey = "view"
 	path    = "/setup"
 	home    = "/"
+	backup  = "/settings?view=data&open=backup"
 )
 
 // guide is the open page.

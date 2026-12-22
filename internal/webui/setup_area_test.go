@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package webui
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/setup"
+	"github.com/monstercameron/CashFlux/internal/money"
+	setuppage "github.com/monstercameron/CashFlux/internal/webui/pages/setup"
+)
+
+func emptyHousehold(t *testing.T) setupArea {
+	t.Helper()
+	state, err := appstate.New(io.Discard, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := apphost.New(state, apphost.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	area, ok := newSetupArea(host).(setupArea)
+	if !ok {
+		t.Fatal("the page has no answers")
+	}
+	var _ setuppage.Area = area
+	return area
+}
+
+func do(t *testing.T) func(kernel.Receipt, error) {
+	return func(_ kernel.Receipt, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Everything the page asks for ends up where the other pages look for it, and the setup sees it.
+func TestSetupOnRealAnswers(t *testing.T) {
+	area := emptyHousehold(t)
+	ctx := t.Context()
+	form, err := area.AccountForm(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := form.Edit.Draft
+	draft.ID, draft.Name = "everyday", "Everyday Checking"
+	draft.Start = &accounts.Start{Amount: money.New(243118, form.Currency)}
+	do(t)(area.AddAccount(ctx, draft))
+	before, err := area.Page(ctx, setup.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := before.Today.AddDate(0, 0, 2)
+	do(t)(area.AddPay(ctx, recurring.Draft{ID: "job", Name: "Paycheck", Amount: money.New(215000, "USD"), Cadence: "biweekly", NextDue: day, AccountID: "everyday"}))
+	do(t)(area.AddBill(ctx, recurring.Draft{ID: "rent", Name: "Rent", Amount: money.New(140000, "USD"), Cadence: "monthly", NextDue: day, AccountID: "everyday"}))
+	got, err := area.Page(ctx, setup.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Pay) != 1 || !got.Pay[0].Amount.Equal(money.New(215000, "USD")) || len(got.Bills) != 1 || !got.Bills[0].Amount.Equal(money.New(140000, "USD")) {
+		t.Errorf("pay %+v, bills %+v", got.Pay, got.Bills)
+	}
+	if books, err := area.Accounts(ctx); err != nil || books.Accounts != 1 || books.Opening.Cash.Amount.Amount != 243118 {
+		t.Errorf("accounts = %+v, %v", books.Opening, err)
+	}
+}
+
+func TestSetupRefusesASign(t *testing.T) {
+	area := emptyHousehold(t)
+	minus := money.New(-140000, "USD")
+	for name, call := range map[string]func(context.Context) (kernel.Receipt, error){
+		"account": func(ctx context.Context) (kernel.Receipt, error) {
+			return area.AddAccount(ctx, accounts.Draft{ID: "a", Start: &accounts.Start{Amount: minus, Owed: true}})
+		},
+		"pay": func(ctx context.Context) (kernel.Receipt, error) {
+			return area.AddPay(ctx, recurring.Draft{ID: "p", Name: "Pay", Amount: minus})
+		},
+		"bill": func(ctx context.Context) (kernel.Receipt, error) {
+			return area.AddBill(ctx, recurring.Draft{ID: "b", Name: "Rent", Amount: minus})
+		},
+	} {
+		if _, err := call(t.Context()); !errors.As(err, new(*kernel.InvalidError)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// people stands in for the household area and writes down what it is asked.
+type people struct {
+	household.API
+	added  []household.PersonDraft
+	edited []household.PersonEdit
+}
+
+func (p *people) PersonForm(_ context.Context, id string) (household.PersonForm, error) {
+	var form household.PersonForm
+	form.Edit.ID, form.Edit.Role = id, domain.RoleAdmin
+	if id != "" {
+		form.Edit.Name, form.Edit.Stamp = "You", "stamp"
+	}
+	return form, nil
+}
+
+func (p *people) AddPerson(_ context.Context, draft household.PersonDraft) (kernel.Receipt, error) {
+	p.added = append(p.added, draft)
+	return kernel.Receipt{}, nil
+}
+
+func (p *people) EditPerson(_ context.Context, edit household.PersonEdit) (kernel.Receipt, error) {
+	p.edited = append(p.edited, edit)
+	return kernel.Receipt{}, nil
+}
+
+// unnamed is a household that still has the member it started with.
+type unnamed struct {
+	setup.API
+	id string
+}
+
+func (u unnamed) Page(context.Context, setup.View) (setup.Page, error) {
+	return setup.Page{Unnamed: u.id, Steps: []setup.StepState{{Step: setup.Bills}, {Step: setup.People}}, Next: setup.People}, nil
+}
+
+func TestTheFirstNameIsForWhoIsThereAlready(t *testing.T) {
+	p := &people{}
+	do(t)(setupArea{API: unnamed{id: "m-you"}, household: p}.AddPerson(t.Context(), "new", "Maya"))
+	if len(p.added) != 0 || len(p.edited) != 1 || p.edited[0].ID != "m-you" || p.edited[0].Name != "Maya" || p.edited[0].Stamp != "stamp" {
+		t.Errorf("added %+v, edited %+v", p.added, p.edited)
+	}
+	do(t)(setupArea{API: unnamed{}, household: p}.AddPerson(t.Context(), "new", "Ben"))
+	if len(p.edited) != 1 || len(p.added) != 1 || p.added[0].ID != "new" || p.added[0].Name != "Ben" || p.added[0].Role != domain.RoleAdmin {
+		t.Errorf("added %+v, edited %+v", p.added, p.edited)
+	}
+}
+
+func TestNobodyIsAskedForPeopleWhileNothingAddsThem(t *testing.T) {
+	asked := func(area setupArea) bool {
+		got, err := area.Page(t.Context(), setup.View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Next == setup.People || slices.ContainsFunc(got.Steps, func(s setup.StepState) bool { return s.Step == setup.People })
+	}
+	if asked(setupArea{API: unnamed{}}) || !asked(setupArea{API: unnamed{}, household: &people{}}) {
+		t.Error("the question about people is there without the area, or missing with it")
+	}
+}

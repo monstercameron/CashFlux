@@ -42,7 +42,7 @@ func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error) {
 	if receipt.part {
 		return Receipt{}, fmt.Errorf("%w: %s was made together with others and is undone with them", ErrInternal, receipt.Command)
 	}
-	cmd := Command{Name: receipt.Command + ".undo", Needs: receipt.needs, putsBack: receipt.takesBack}
+	cmd := Command{Name: receipt.Command + ".undo", Needs: receipt.needs, putsBack: receipt.takesBack, Whole: receipt.Whole}
 	if receipt.EntryID != "" {
 		cmd.undoes = []string{receipt.EntryID}
 	}

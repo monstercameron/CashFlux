@@ -174,7 +174,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Reports:       reports.New(k),
 		Rules:         rules.New(k),
 		Settings:      settings.New(k),
-		Setup:         setup.New(k),
+		Setup:         setup.New(k, sampleHousehold),
 		Studio:        studio.New(k, studioDeeds(k)),
 		Tasks:         tasks.New(k),
 		Transactions:  transactions.New(k),
@@ -245,7 +245,7 @@ type follower struct{ app *appstate.App }
 
 func (f follower) Committed(ctx context.Context, receipt kernel.Receipt) {
 	follow := func() error { return f.app.AfterKernelCommit(recordChanges(receipt.Changes)) }
-	if receipt.Reverses {
+	if receipt.Reverses || receipt.Whole { // nothing of what is in another household has just happened
 		follow = f.app.AfterReversal
 	}
 	if err := follow(); err != nil {

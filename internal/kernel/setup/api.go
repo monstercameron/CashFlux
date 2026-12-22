@@ -23,7 +23,8 @@ type API interface {
 	// Page returns the steps and what the forms of the setup offer. Anybody may read it.
 	Page(ctx context.Context, view View) (Page, error)
 	// SetCurrency saves the household's currency together with the first day of its week, in one
-	// commit, and confirms the currency. Saving the same ones again only confirms. It is refused with
+	// commit, and confirms the currency. Saving the same ones again only confirms. Another currency
+	// takes the exchange rates with it, because they say what a unit is worth in the old one. It is refused with
 	// ProblemCurrency at "currency" for a code that is not in Page.Currencies, with ProblemWeekStart at
 	// "weekStart" for another day than the three there are, and with ProblemCurrencyFixed at "currency"
 	// when Page.CurrencyFixed is set and the code is not the one saved: that needs an exchange rate and
@@ -34,12 +35,15 @@ type API interface {
 	// Page.Steps. It needs the right to edit records.
 	Skip(ctx context.Context, step Step) (kernel.Receipt, error)
 	// StartOwn removes the sample household with everything that was added to it, in one commit that can
-	// be undone, and leaves an empty household. The preferences of the device stay. It is refused with
+	// be undone, and leaves an empty household without a member. The preferences of the device stay.
+	// mark is the Mark of Page.Own as the person was told: when something else is theirs by now, it is
+	// refused with ProblemOwn, so that nobody loses something they were not told about. The household is
+	// large, so the receipt is likely to say OnlyNow: the page says so before. It is refused with
 	// ProblemNoSample when Page.Sample is not set. It needs the right to change the household's settings.
-	StartOwn(ctx context.Context) (kernel.Receipt, error)
+	StartOwn(ctx context.Context, mark string) (kernel.Receipt, error)
 	// LoadSample puts the sample household into an empty one, in one commit that can be undone. It is
-	// refused with ProblemNotEmpty when there is an account, a transaction or a recurring item. It needs
-	// the right to change the household's settings.
+	// refused with ProblemNotEmpty when anything was recorded or anybody has a name, so it never takes
+	// the place of what somebody entered. It needs the right to change the household's settings.
 	LoadSample(ctx context.Context) (kernel.Receipt, error)
 }
 
@@ -60,6 +64,8 @@ type Page struct {
 	// Sample is set while the household is the sample one, whatever was added to it since. Its steps
 	// are not to be shown: the records are not the person's own.
 	Sample bool
+	// Own is what people have made of the sample household. It goes when the sample goes.
+	Own Own
 	// Steps are those this member may do, in the order to ask them. A member who may not change the
 	// settings has no Currency, and one who may not manage members no People.
 	Steps []StepState
@@ -71,8 +77,9 @@ type Page struct {
 	// the one those two use; adding an account is left out, since Steps has it.
 	Ahead []FirstStep
 
-	// Currency is the one saved. Before it is confirmed it is the one of the region, or empty when the
-	// languages name no region. It is never a guess: a new household's preset does not count.
+	// Currency is the one saved, once it is confirmed or fixed. Before that it is the one of the region,
+	// or empty when the languages name no region. It is never a guess: a new household's preset does not
+	// count.
 	Currency string
 	// CurrencyFixed is set once an amount is recorded anywhere in the household, in any currency.
 	CurrencyFixed bool
@@ -98,8 +105,24 @@ type Page struct {
 	// entered elsewhere, the soonest due first. Paused ones are left out.
 	Pay   []Regular
 	Bills []Regular
-	// People are the members, in the order they were added.
+	// People are the members, in the order of the household page. The one that every new household
+	// starts with is not among them until somebody has given them a name.
 	People []Person
+	// Unnamed is the id of that member, and empty when there is none. The first name typed is theirs.
+	Unnamed string
+}
+
+// Own is what people have entered in the sample household and that is still there. What the app did by
+// itself does not count, nor does what was undone.
+type Own struct {
+	// Added is how many records they added, and Changed how many of the sample they changed, those that
+	// were changed along with another included.
+	Added, Changed int
+	// Unknown is set when the history does not go back to the day the sample was loaded. Then there can
+	// be more than Added and Changed say, and a page names no number.
+	Unknown bool
+	// Mark stands for exactly these records. It is empty outside the sample household.
+	Mark string
 }
 
 // WeekStart is the first day of a week: "sunday", "monday" or "saturday".
@@ -114,7 +137,8 @@ type Step string
 // The steps, in the order they are asked. A step is done when the household has answered it here or
 // anywhere else in the app.
 const (
-	// Currency is done when somebody confirmed the currency, or when there is an account.
+	// Currency is done when somebody confirmed the currency, or when it is fixed: then there is nothing
+	// left to choose here.
 	Currency Step = "currency"
 	// Accounts is done when there is an account that is not archived.
 	Accounts Step = "accounts"
@@ -201,6 +225,7 @@ const (
 	ProblemCurrencyFixed = "setup.problem.currencyFixed"
 	ProblemWeekStart     = "setup.problem.weekStart"
 	ProblemStep          = "setup.problem.step"
+	ProblemOwn           = "setup.problem.own"
 	ProblemNoSample      = "setup.problem.noSample"
 	ProblemNotEmpty      = "setup.problem.notEmpty"
 )

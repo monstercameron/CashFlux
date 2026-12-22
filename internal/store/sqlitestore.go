@@ -147,15 +147,20 @@ func loadRows[T any](db *sql.DB, table string) ([]T, error) {
 
 // Load replaces all stored data with the given dataset (clean ingress).
 func (s *SQLiteStore) Load(ds Dataset) error {
-	var err error
-	ds = migrateLegacyRuleSemantics(ds)
-	ds, err = backfillLiabilitySigns(ds)
+	ds, err := normalized(ds)
 	if err != nil {
 		return err
 	}
-	ds = backfillLegacyTransferGroups(ds)
-	ds = backfillBudgetCurrencies(ds)
 	return s.loadPreparedRows(ds)
+}
+
+// normalized brings what earlier versions wrote differently into the form of this one.
+func normalized(ds Dataset) (Dataset, error) {
+	ds, err := backfillLiabilitySigns(migrateLegacyRuleSemantics(ds))
+	if err != nil {
+		return Dataset{}, err
+	}
+	return backfillBudgetCurrencies(backfillLegacyTransferGroups(ds)), nil
 }
 
 // LoadPrepared persists a dataset returned by PrepareDataset without repeating

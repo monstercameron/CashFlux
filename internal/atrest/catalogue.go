@@ -130,6 +130,7 @@ var catalogue = []Entry{
 	{"muzak-noticed", MayStayPlain, "Music onboarding dismissal is low-sensitivity state."},
 	{"onboard-dismissed", MayStayPlain, "Onboarding dismissal is low-sensitivity UI state."},
 	{"setup:currencyConfirmed", MayStayPlain, "Setup confirmation is a low-sensitivity UI flag."},
+	{"setup:skipped", MayStayPlain, "Which questions of the setup were passed over is a low-sensitivity UI flag."},
 	{"setup:wizardDone", MayStayPlain, "Setup completion is a low-sensitivity UI flag."},
 	{"wb-canvas-pos", MayStayPlain, "Canvas position is presentation-only."},
 	{"wb-canvas-view", MayStayPlain, "Canvas viewport is presentation-only."},

@@ -49,6 +49,7 @@ func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error)
 func Describe(changes []Change) auditlog.Changes
 func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func List[T any](r Reader, c Collection[T]) ([]T, error)
+func Names(r Reader, space Keyspace) ([]string, error)
 func New(cfg Config) (*Kernel, error)
 func NewID() string
 func NewSummer(r Reader) (*Summer, error)
@@ -99,6 +100,11 @@ Planfunc(tx *Tx) error
 // Final says that the command cannot be undone, not from its message either, because the way back
 // is another one. It is the copy key of the sentence that says so, and which way that is.
 Finalstring
+// Whole says that the command puts another household in place of the present one, such as the sample
+// or a backup. Reactions stay out, because nothing of what it writes has just happened: rules do not
+// sort it, bills are not matched and workflows do not start. Invariants run. Only the commands on the
+// list of TestOnlyWholeHouseholdsKeepReactionsOut set it.
+Wholebool
 
 // undoes are the entries that an undo takes back, or the undo that is reversed when putsBack.
 undoes[]string
@@ -195,6 +201,9 @@ Finalstring
 // OnlyNow says that the command changed too much to keep the values. It can be undone with this
 // receipt and not from the history later, and its message has to say so.
 OnlyNowbool
+// Whole is the command's Whole, also in the receipt of its undo. Work outside the kernel that follows
+// from single records, such as starting workflows, stays out too.
+Wholebool
 
 needsAccess
 // takesBack says that the command was an undo, so that undoing it puts something back.

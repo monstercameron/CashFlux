@@ -129,6 +129,10 @@ var sampleAuthoredNow = time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)
 // SampleDataset returns the starter dataset positioned at the current date.
 func SampleDataset() Dataset { return SampleDatasetAt(time.Now()) }
 
+// SampleHousehold returns the starter dataset of a day in the form Load would store it, for code that
+// writes the records itself.
+func SampleHousehold(now time.Time) (Dataset, error) { return normalized(SampleDatasetAt(now)) }
+
 // shiftMonths moves an authored date forward by n whole months, clamping the
 // day to the target month's length so a 31st never spills into the next month.
 func shiftMonths(t time.Time, n int) time.Time {

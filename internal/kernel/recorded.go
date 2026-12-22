@@ -154,6 +154,7 @@ var recordedValues = map[string]parts{
 	"cashflux:freshness-dismissals": allView,
 	"cashflux:visit:":               allView,
 	"cashflux:onboard-dismissed":    allView,
+	"cashflux:setup:":               allView, // which questions of the setup somebody has seen
 	"cashflux:import-draft:":        allView, // a review that is not finished
 	"cashflux:import-file:":         allView, // a picture that waits to be read
 	"cashflux:import-wip":           allView,

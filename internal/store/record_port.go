@@ -134,3 +134,13 @@ func scanRecord(table string, row interface{ Scan(...any) error }) (RawRecord, e
 	}
 	return record, nil
 }
+
+// RecordTables returns the names of the tables that hold records and named values.
+func RecordTables() []string {
+	tables := recordTables()
+	names := make([]string, len(tables))
+	for i, table := range tables {
+		names[i] = table.name
+	}
+	return names
+}

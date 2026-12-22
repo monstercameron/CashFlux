@@ -4,8 +4,10 @@ package setup
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -21,7 +23,8 @@ import (
 type shape struct {
 	step setup.Step
 	kind shapeKind
-	form int // which form it is, counted in guide.saved
+	form int  // which form it is, counted in guide.saved
+	own  bool // whether something of the person's own goes with the sample
 }
 
 type shapeKind string
@@ -39,13 +42,13 @@ func (g *guide) shape(t *rx.Track) shape {
 	step := g.step(t)
 	switch {
 	case page.Sample && page.CanEdit:
-		return shape{kind: sample}
+		return shape{kind: sample, own: loses(page.Own)}
 	case !asking(page):
 		return shape{kind: viewer}
 	case step == "":
 		return shape{kind: overview}
 	case g.adding(t) || unanswered(page, step):
-		return shape{step, question, g.saved.Get(t)}
+		return shape{step: step, kind: question, form: g.saved.Get(t)}
 	}
 	return shape{step: step, kind: answered}
 }
@@ -69,7 +72,7 @@ func (g *guide) body(ctx context.Context, _ rx.Getter[setup.Page]) h.Node {
 		return h.Key(g.shape, func(ctx context.Context, s shape) h.Node {
 			switch s.kind {
 			case sample:
-				return g.sample(ctx)
+				return g.sample(ctx, s.own)
 			case viewer:
 				return widgets.EmptyState(ctx, widgets.EmptyOpts{
 					Title: kit.Msg("web.setup.viewer.title"), Text: kit.Msg("web.setup.viewer.text"), HeadingLevel: 2,
@@ -149,15 +152,54 @@ func buttons(ctx context.Context, actions ...widgets.Action) h.Node {
 }
 
 // sample asks to leave the sample household first. An account added to it would go away with it.
-func (g *guide) sample(ctx context.Context) h.Node {
-	start := widgets.Action{ID: "own", Label: kit.Msg("web.setup.sample.own"), Disabled: g.change.IsBusy, OnClick: func() {
+// Whoever has something of their own in there can save it before.
+func (g *guide) sample(ctx context.Context, own bool) h.Node {
+	onlyNow := false
+	actions := []widgets.Action{{ID: "own", Label: kit.Msg("web.setup.sample.own"), Disabled: g.change.IsBusy, OnClick: func() {
+		// What the person has read, and not what is there when the command runs.
+		mark := g.data.Peek().Own.Mark
 		g.change.Run(design.RunOpts{
-			Do: g.area.StartOwn, Done: kit.Msg("web.setup.sample.gone"),
-			Then: func(kernel.Receipt) { g.rc.Navigate(address(setup.Currency)) },
+			Do: func(ctx context.Context) (kernel.Receipt, error) { return g.area.StartOwn(ctx, mark) },
+			Done: kit.Fn(func(*rx.Track) string {
+				if onlyNow {
+					return i18n.T(ctx, "web.setup.sample.gone.onlyNow")
+				}
+				return i18n.T(ctx, "web.setup.sample.gone")
+			}),
+			Then: func(receipt kernel.Receipt) {
+				onlyNow = receipt.OnlyNow
+				g.rc.Navigate(address(setup.Currency))
+			},
 		})
-	}}
+	}}}
+	if own {
+		actions = append(actions, widgets.Action{ID: "backup", Label: kit.Msg("web.setup.sample.backup"), Variant: kit.Outline, Href: backup})
+	}
 	return widgets.EmptyState(ctx, widgets.EmptyOpts{
-		Title: kit.Msg("web.setup.sample.title"), Text: kit.Msg("web.setup.sample.text"), HeadingLevel: 2,
-		Actions: []widgets.Action{start, {ID: "stay", Label: kit.Msg("web.setup.sample.stay"), Variant: kit.Outline, Href: home}},
+		Title: kit.Msg("web.setup.sample.title"), HeadingLevel: 2,
+		Text: kit.Fn(func(t *rx.Track) string {
+			page, _ := g.data.Get(t)
+			return whatGoes(ctx, page.Own)
+		}),
+		Actions: append(actions, widgets.Action{ID: "stay", Label: kit.Msg("web.setup.sample.stay"), Variant: kit.Outline, Href: home}),
 	})
+}
+
+// loses reports that something of the person's own goes with the sample, or may go.
+func loses(own setup.Own) bool { return own.Unknown || own.Added > 0 || own.Changed > 0 }
+
+// whatGoes says what goes away with the sample. It names a number only when that is all there is.
+func whatGoes(ctx context.Context, own setup.Own) string {
+	said := []string{i18n.T(ctx, "web.setup.sample.text")}
+	if own.Unknown {
+		said = append(said, i18n.T(ctx, "web.setup.sample.unknown"))
+	} else {
+		if own.Added > 0 {
+			said = append(said, i18n.Plural(ctx, "web.setup.sample.added", float64(own.Added)))
+		}
+		if own.Changed > 0 {
+			said = append(said, i18n.Plural(ctx, "web.setup.sample.changed", float64(own.Changed)))
+		}
+	}
+	return strings.Join(append(said, i18n.T(ctx, "web.setup.sample.undo")), " ")
 }

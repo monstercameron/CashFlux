@@ -132,6 +132,26 @@ func Value(r Reader, space Keyspace, name string) (string, bool, error) {
 	return value, err == nil, err
 }
 
+// Names returns the names of the text values that are set, in order.
+func Names(r Reader, space Keyspace) ([]string, error) {
+	data, err := r.table(space.table)
+	if err != nil {
+		return nil, err
+	}
+	set := make(map[string]bool, len(data.ids))
+	for _, name := range data.ids {
+		set[name] = true
+	}
+	for _, s := range r.stagedIn(space.table) {
+		if s.after == nil {
+			delete(set, s.id)
+		} else {
+			set[s.id] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(set)), nil
+}
+
 // Stamp identifies one record's exact contents. A form keeps the stamp of the record it was
 // opened with and passes it back when saving, so it cannot overwrite a change it never saw.
 type Stamp string
