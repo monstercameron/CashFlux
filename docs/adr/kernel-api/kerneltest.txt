@@ -2,6 +2,8 @@ The exported API of internal/kernel/kerneltest. Written by: go run ./tools/kerne
 
 func (c *Clock) Now() time.Time
 func (c *Clock) Set(now time.Time)
+func (f *Fixture) Broken(why string, checks ...integrity.Check)
+func (f *Fixture) Unreadable(why string)
 func (i *Identity) Actor() kernel.Actor
 func (i *Identity) Become(role domain.MemberRole)
 func (s *Store) BeforeCommit(fn func())
@@ -25,6 +27,10 @@ type Fixture struct {
 Store*Store
 Clock*Clock
 Identity*Identity
+
+brokenmap[integrity.Check]string
+unreadstring
+areastring
 }
 type Identity struct {
 musync.Mutex

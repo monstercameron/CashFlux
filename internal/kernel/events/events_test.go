@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -20,22 +21,27 @@ import (
 func day(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
 
 func spend(id string, d int, amount int64, currency string) domain.Transaction {
-	return domain.Transaction{ID: id, Date: day(d), Amount: money.New(-amount, currency)}
+	return domain.Transaction{ID: id, AccountID: currency, Date: day(d), Amount: money.New(-amount, currency)}
 }
 
 func trip() events.Draft {
 	return events.Draft{ID: "trip", Name: " Portugal ", FirstDay: day(5), LastDay: day(10), Note: " beach "}
 }
 
-// household has five transactions around a trip from the 5th to the 10th.
+// household has five transactions and the other side of a transfer around a trip from the 5th to the 10th.
 func household(t *testing.T) (*kerneltest.Fixture, events.API) {
 	f := kerneltest.New(t)
+	for _, currency := range []string{"USD", "EUR", "JPY"} {
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: currency, Name: currency, Currency: currency})
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "savings", Name: "Savings", Currency: "USD"})
 	kerneltest.Seed(t, f, kernel.Transactions,
 		spend("before", 4, 100, "USD"),
 		spend("first-day", 5, 1000, "USD"),
 		spend("last-day", 10, 2000, "USD"),
 		spend("after", 11, 400, "USD"),
-		domain.Transaction{ID: "transfer", Date: day(6), Amount: money.New(-500, "USD"), TransferAccountID: "savings"},
+		domain.Transaction{ID: "transfer", AccountID: "USD", Date: day(6), Amount: money.New(-500, "USD"), TransferAccountID: "savings"},
+		domain.Transaction{ID: "arrived", AccountID: "savings", Date: day(6), Amount: money.New(500, "USD"), TransferAccountID: "USD"},
 	)
 	return f, events.New(f.Kernel)
 }
@@ -213,8 +219,8 @@ func TestRemoveKeepsTransactionsAndUndoes(t *testing.T) {
 	if len(p.Events) != 1 || p.Events[0].ID != "other" || p.Events[0].Transactions != 2 {
 		t.Errorf("got %+v", p.Events)
 	}
-	if n := len(kerneltest.All(t, f, kernel.Transactions)); n != 5 {
-		t.Errorf("%d transactions are left, want 5", n)
+	if n := len(kerneltest.All(t, f, kernel.Transactions)); n != 6 {
+		t.Errorf("%d transactions are left, want 6", n)
 	}
 	if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
 		t.Errorf("undo did not restore the event and its tags: %v", err)
@@ -243,6 +249,7 @@ func TestNetConvertsAndReportsMissingRates(t *testing.T) {
 
 func TestOverflowIsAnError(t *testing.T) {
 	f, api := household(t)
+	f.Broken("amounts too large to add up", integrity.CheckBalance)
 	kerneltest.Seed(t, f, kernel.Transactions, spend("huge", 6, math.MaxInt64, "USD"), spend("huge-too", 6, math.MaxInt64, "USD"))
 	if _, err := api.Add(t.Context(), trip()); err != nil {
 		t.Fatal(err)
@@ -308,8 +315,8 @@ func TestIncomeIsNotPartOfTheCost(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Categories,
 		domain.Category{ID: "salary", Kind: domain.KindIncome}, domain.Category{ID: "travel", Kind: domain.KindExpense})
 	kerneltest.Seed(t, f, kernel.Transactions,
-		domain.Transaction{ID: "pay", Date: day(6), Amount: money.New(300000, "USD"), CategoryID: "salary"},
-		domain.Transaction{ID: "refund", Date: day(7), Amount: money.New(500, "USD"), CategoryID: "travel"})
+		domain.Transaction{ID: "pay", AccountID: "USD", Date: day(6), Amount: money.New(300000, "USD"), CategoryID: "salary"},
+		domain.Transaction{ID: "refund", AccountID: "USD", Date: day(7), Amount: money.New(500, "USD"), CategoryID: "travel"})
 	tagged, err := api.Add(t.Context(), trip())
 	if err != nil || tagged.Transactions != 3 {
 		t.Fatalf("tagged %d, %v; want both purchases and the refund", tagged.Transactions, err)
@@ -371,7 +378,8 @@ func TestFocus(t *testing.T) {
 
 func TestCostThatCannotBeWritten(t *testing.T) {
 	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "huge", Date: day(20), Amount: money.New(math.MinInt64, "USD")})
+	f.Broken("an amount too large to turn around", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "huge", AccountID: "USD", Date: day(20), Amount: money.New(math.MinInt64, "USD")})
 	if _, err := api.Add(t.Context(), events.Draft{ID: "huge", Name: "Huge", FirstDay: day(20), LastDay: day(20)}); err != nil {
 		t.Fatal(err)
 	}

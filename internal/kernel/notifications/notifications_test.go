@@ -526,6 +526,7 @@ func TestOldAndDamagedData(t *testing.T) {
 	if got := p.Entries[0].Alerts[0]; got.Action != (notifications.Action{Kind: notifications.ConfirmBalance, ID: "checking"}) || got.Link != "/accounts" {
 		t.Errorf("got %+v", got)
 	}
+	f.Unreadable("a damaged list keeps no alert away")
 	for _, name := range []string{"cashflux:notify:feed", "cashflux:notify:delivered", "cashflux:notifhistory", "cashflux:occurrences:paid"} {
 		f.Store.Write(t, "appkv", name, `{"`)
 	}
@@ -552,6 +553,7 @@ func TestUnreadableRecords(t *testing.T) {
 		if table == "settings" {
 			id = "app"
 		}
+		f.Unreadable("checking fails as a whole when a record cannot be read")
 		f.Store.Write(t, table, id, "not a record")
 		failed := 0
 		for _, run := range []func() error{

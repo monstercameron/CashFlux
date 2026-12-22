@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -98,6 +99,7 @@ func TestMonthlyTransferSaysWhyItDidNotRun(t *testing.T) {
 	euro.Currency, euro.OpeningBalance = "EUR", money.New(90_00, "EUR")
 	broken := asset("broken", "Broken", domain.TypeChecking)
 	broken.OpeningBalance = money.New(5_00, "EUR")
+	noBalance := "nobody can say what is in an account whose balance is in another currency"
 	for name, c := range map[string]struct{ from, to, want string }{
 		"an account is gone": {"gone", "savings", accounts.ProblemAutomaticAccount},
 		"an account is away": {"checking", "old", accounts.ProblemAutomaticAccount},
@@ -108,6 +110,7 @@ func TestMonthlyTransferSaysWhyItDidNotRun(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, api := automatic(t, `{"sweepEnabled":true,"sweepBufferMinor":100,"sweepFromAccountId":"`+c.from+`","sweepToAccountId":"`+c.to+`"}`)
+			f.Broken(noBalance, integrity.CheckBalance)
 			kerneltest.Seed(t, f, kernel.Accounts, euro, broken)
 			_, err := api.RunMonthlySweep(t.Context(), "")
 			wantProblems(t, err, c.want)

@@ -188,6 +188,7 @@ func TestTransferRefusals(t *testing.T) {
 		}
 	}
 	kerneltest.Seed(t, f, kernel.Accounts)
+	f.Unreadable("nothing is paid without knowing what is paid")
 	f.Store.Write(t, "appkv", bills.PaidKey, "not a list")
 	ask := payCard()
 	ask.Bill = &accounts.BillDue{ID: "card", Day: day(9)}

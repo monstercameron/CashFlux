@@ -193,7 +193,7 @@ func TestOpen(t *testing.T) {
 func TestTargets(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "old", Name: "Old", Archived: true}, domain.Account{ID: "b", Name: "Brokerage"})
-	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "met", Name: "Met", Archived: true})
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "met", Name: "Met", TargetAmount: money.New(1000, "USD"), Archived: true})
 	early, late := txn("1", "Shop", -100), txn("2", "", -200)
 	early.Date, late.Desc = day(time.January, 2), "Shop"
 	kerneltest.Seed(t, f, kernel.Transactions, early, late)

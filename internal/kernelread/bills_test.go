@@ -40,6 +40,7 @@ func TestSettled(t *testing.T) {
 			t.Errorf("%s: settled is %t", id, settled)
 		}
 	}
+	f.Unreadable("a damaged list is not the same as nothing paid")
 	f.Store.Write(t, "appkv", bills.PaidKey, "{")
 	if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.Settled); err == nil {
 		t.Error("a damaged list was read as if nothing was paid")

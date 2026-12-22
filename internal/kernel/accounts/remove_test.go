@@ -59,11 +59,11 @@ func seedReferences(t *testing.T, f *kerneltest.Fixture) {
 		kerneltest.Seed(t, f, kernel.Tasks,
 			domain.Task{ID: id, RelatedType: domain.RelatedAccount, RelatedID: id},
 			domain.Task{ID: id + "-renew", RelatedType: domain.RelatedAccount, RelatedID: id, Custom: map[string]any{docexpiry.TaskField: "k"}})
-		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bill-" + id, AccountID: "checking", BillAccountID: id})
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bill-" + id, AccountID: "checking", BillAccountID: id, Amount: usd(-1_00)})
 	}
 	kerneltest.Seed(t, f, kernel.Goals,
-		domain.Goal{ID: "g", AccountID: "spare", AccountIDs: []string{"savings", "spare"}, Allocations: []domain.GoalAllocation{{AccountID: "spare"}, {AccountID: "savings"}}},
-		domain.Goal{ID: "other", AccountID: "savings"})
+		domain.Goal{ID: "g", TargetAmount: usd(500_00), AccountID: "spare", AccountIDs: []string{"savings", "spare"}, Allocations: []domain.GoalAllocation{{AccountID: "spare"}, {AccountID: "savings"}}},
+		domain.Goal{ID: "other", TargetAmount: usd(500_00), AccountID: "savings"})
 	kerneltest.Seed(t, f, kernel.AccountGroups, domain.AccountGroup{ID: "g", Name: "G", AccountIDs: []string{"spare", "savings"}})
 	f.Store.Write(t, "appkv", reconcile.DraftKey("spare"), "12.00|2026-03-01")
 	raw, err := txntemplate.Marshal(txntemplate.Store{Items: []domain.TxnTemplate{{ID: "a", AccountID: "spare"}, {ID: "b", AccountID: "savings"}}})
@@ -185,6 +185,7 @@ func TestAnUnreadableRecordStopsRemoval(t *testing.T) {
 		t.Run(table, func(t *testing.T) {
 			f, api := household(t)
 			seedReferences(t, f)
+			f.Unreadable("every kind of record in turn cannot be read")
 			f.Store.Write(t, table, "zz-broken", "not a record")
 			before := f.Store.Dump()
 			if _, err := api.Remove(t.Context(), "spare"); err == nil {

@@ -5,11 +5,16 @@
 package app
 
 import (
+	"context"
+	"log/slog"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/integrity"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -27,23 +32,27 @@ func dataHealthSection() uic.Node {
 	return uic.CreateElement(dataHealthCard)
 }
 
-// dataHealthChecksCount is how many distinct cross-check families run — stated
-// in the healthy line so "all clear" names what was actually checked.
-const dataHealthChecksCount = 9
+// unreadable stands for all checks when the records could not be read. "All clear" would be untrue.
+const unreadable integrity.Check = "unreadable"
 
-// localIntegrityFindings evaluates the pure integrity checks against the live
-// appstate dataset. Shared by the Data tab hero and the Data health card.
+// localIntegrityFindings checks that the books of the open dataset tie out. Shared by the Data tab
+// hero and the Data health card.
 func localIntegrityFindings() []integrity.Finding {
-	app := appstate.Default
-	if app == nil {
+	if appstate.Default == nil {
 		return nil
 	}
-	return integrity.Run(integrity.Input{
-		Accounts:     app.Accounts(),
-		Transactions: app.Transactions(),
-		Budgets:      app.Budgets(),
-		Goals:        app.Goals(),
-	})
+	host, err := uistate.Kernel()
+	if err == nil {
+		var books integrity.Input
+		books, err = kernel.Query(context.Background(), host.Kernel, func(r kernel.Reader) (integrity.Input, error) {
+			return kernelread.Books(r, dateutil.CalendarDayUTC(time.Now()))
+		})
+		if err == nil {
+			return integrity.Run(books)
+		}
+	}
+	slog.Error("data health: read the books", "err", err)
+	return []integrity.Finding{{ID: string(unreadable), Check: unreadable, Severity: integrity.SevWarning, EntityType: "household"}}
 }
 
 func dataHealthCard() uic.Node {
@@ -69,6 +78,10 @@ func dataHealthCard() uic.Node {
 			nav.Navigate(uistate.RoutePath("/budgets"))
 		case "goal":
 			nav.Navigate(uistate.RoutePath("/goals"))
+		case "recurring":
+			nav.Navigate(uistate.RoutePath("/bills"))
+		case "household":
+			nav.Navigate(uistate.RoutePath("/accounts"))
 		}
 	}
 
@@ -128,7 +141,7 @@ func dataHealthCard() uic.Node {
 			hygieneLine,
 			If(len(findings) == 0, uiw.Callout(uiw.CalloutProps{
 				Tone:   uiw.CalloutOK,
-				Body:   Span(uistate.T("health.allClear", dataHealthChecksCount)),
+				Body:   Span(uistate.T("health.allClear", len(integrity.Checks))),
 				TestID: "data-health-clean",
 			})),
 			If(len(findings) > 0, Fragment(
@@ -174,6 +187,29 @@ func dataHealthRow(p dataHealthRowProps) uic.Node {
 		line = uistate.T("health.goalArithmetic", f.Name)
 	case integrity.CheckGoalOverfunded:
 		line = uistate.T("health.goalOverfunded", f.Name, amt(f.AmountMinor), amt(f.OtherMinor))
+	case integrity.CheckTransferMismatch:
+		line = uistate.T("health.transferMismatch", f.Name)
+	case integrity.CheckTransferUnlinked:
+		line = uistate.T("health.transferUnlinked", f.Name, amt(f.AmountMinor))
+	case integrity.CheckSplitCurrency:
+		line = uistate.T("health.splitCurrency", f.Name)
+	case integrity.CheckOwnership:
+		line = uistate.T("health.ownership", f.Name)
+	case integrity.CheckBalance:
+		line = uistate.T("health.balance", f.Name, amt(f.AmountMinor), amt(f.OtherMinor))
+	case integrity.CheckNetWorth:
+		line = uistate.T("health.netWorth", amt(f.AmountMinor), amt(f.OtherMinor))
+	case integrity.CheckPaidTwice:
+		line = uistate.T("health.paidTwice", f.Name, f.AmountMinor)
+	case integrity.CheckPaysTwoDates:
+		line = uistate.T("health.paysTwoDates", f.Name, f.AmountMinor)
+	case integrity.CheckReserved:
+		line = uistate.T("health.reserved", f.Name, amt(f.AmountMinor), amt(f.OtherMinor))
+		if f.Severity == integrity.SevWarning {
+			line = uistate.T("health.reservedAccount")
+		}
+	case unreadable:
+		line = uistate.T("health.unreadable")
 	default:
 		line = f.Name
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -135,8 +136,9 @@ func TestSweepRulesThatCannotWorkSayWhy(t *testing.T) {
 	broken := asset("broken", "Broken", domain.TypeChecking)
 	broken.OpeningBalance = money.New(5_00, "EUR")
 	house, pension := asset("house", "House", domain.TypeProperty), asset("pension", "Pension", domain.TypeRetirement)
+	f.Broken("a rule says when nobody can tell what is in the account", integrity.CheckBalance)
 	kerneltest.Seed(t, f, kernel.Accounts, euro, broken, house, pension)
-	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", Name: "G", Allocations: []domain.GoalAllocation{{AccountID: "spare", Amount: money.New(1, "JPY")}}})
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", Name: "G", TargetAmount: usd(500_00), Allocations: []domain.GoalAllocation{{AccountID: "spare", Amount: money.New(1, "JPY")}}})
 	for _, c := range []struct{ id, from, to, want string }{
 		{"1", "gone", "savings", accounts.ProblemAccountGone},
 		{"2", "savings", "savings", accounts.ProblemSameAccount},

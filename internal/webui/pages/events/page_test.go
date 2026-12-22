@@ -23,8 +23,9 @@ func household(t *testing.T) (*webuitest.App, events.API) {
 	t.Helper()
 	app := webuitest.New(t)
 	api := events.New(app.Kernel)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "card", Name: "Card", Currency: "USD"})
 	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
-		domain.Transaction{ID: "hotel", Date: app.Today(), Amount: money.New(-12550, "USD")})
+		domain.Transaction{ID: "hotel", AccountID: "card", Date: app.Today(), Amount: money.New(-12550, "USD")})
 	draft := events.Draft{ID: "trip", Name: "Portugal", FirstDay: app.Today().AddDate(0, 0, -1), LastDay: app.Today().AddDate(0, 0, 1)}
 	if _, err := api.Add(t.Context(), draft); err != nil {
 		t.Fatal(err)

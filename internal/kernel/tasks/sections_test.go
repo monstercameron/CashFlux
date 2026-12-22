@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func of(member string) func(*domain.Task) { return func(t *domain.Task) { t.MemberID = member } }
@@ -125,7 +126,7 @@ func TestPageOfAMember(t *testing.T) {
 
 func TestPageAboutARecord(t *testing.T) {
 	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "t1", AccountID: "checking", Desc: "Shop", Date: today})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "t1", AccountID: "checking", Desc: "Shop", Date: today, Amount: money.New(-500, "USD")})
 	for _, tc := range []struct {
 		kind tasks.LinkKind
 		id   string

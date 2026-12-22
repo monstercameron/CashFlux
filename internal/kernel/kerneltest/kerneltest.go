@@ -7,13 +7,18 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"path"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // Now is the time every test kernel starts at: a Wednesday, late in the evening in a zone west of
@@ -199,9 +204,18 @@ type Fixture struct {
 	Store    *Store
 	Clock    *Clock
 	Identity *Identity
+
+	broken map[integrity.Check]string
+	unread string
+	area   string
 }
 
 // New returns a Fixture for the household's owner at Now. Options add hooks and observers.
+//
+// When the test ends the books of the household are checked, as docs/adr/0002-money.md asks, and what
+// does not tie out fails the test, whatever it was looking for. What a household can bring about by
+// itself, such as paying a card too much, does not. A test that breaks them on purpose
+// says so with Broken or Unreadable.
 func New(tb testing.TB, options ...func(*kernel.Config)) *Fixture {
 	tb.Helper()
 	f := &Fixture{Store: NewStore(), Clock: &Clock{now: Now}, Identity: &Identity{}}
@@ -215,7 +229,81 @@ func New(tb testing.TB, options ...func(*kernel.Config)) *Fixture {
 		tb.Fatalf("new kernel: %v", err)
 	}
 	f.Kernel = k
+	if _, file, _, ok := runtime.Caller(1); ok {
+		folder := path.Dir(file)
+		f.area = path.Join(path.Base(path.Dir(folder)), path.Base(folder))
+	}
+	tb.Cleanup(func() { f.checkBooks(tb) })
 	return f
+}
+
+// Broken says that the household of this test does not tie out, on purpose, in the given ways. Why
+// says what the test shows with that. A check that finds nothing in the end fails the test too, so
+// that no exception outlives its reason.
+func (f *Fixture) Broken(why string, checks ...integrity.Check) {
+	if f.broken == nil {
+		f.broken = make(map[integrity.Check]string)
+	}
+	for _, check := range checks {
+		f.broken[check] = why
+	}
+}
+
+// Unreadable says that this test may leave a record behind that cannot be read, on purpose, so that
+// the books cannot be checked. Why says what for.
+func (f *Fixture) Unreadable(why string) { f.unread = why }
+
+// waiting are tests with a household that is broken on purpose and that do not say so with Broken or
+// Unreadable yet, because their files were being changed when this check came. Their findings are
+// logged. Whoever changes one of these files next marks its tests and takes them off this list (#539).
+var waiting = map[string]bool{
+	"TestOpeningPicksWhatToSay":          true, // accounts/page_test.go
+	"TestChecksGoBankByBank":             true, // accounts/page_test.go
+	"TestWhatChanged":                    true, // dashboard: a yen row on a dollar account
+	"TestUnreadableRecordsAreAnError":    true, // dashboard
+	"TestAmountsTooLargeToAddAreAnError": true, // dashboard
+	"TestWhatCannotBeAddedUpIsAnError":   true, // networth
+	"TestDamagedListsStopPayments":       true, // recurring/pay_test.go
+	"TestQueriesReportBrokenRecords":     true, // recurring/page_test.go
+	"TestTotalsNeverWrapAround":          true, // recurring/page_test.go
+}
+
+// waitingAreas are the folders in which every test waits like that.
+var waitingAreas = map[string]bool{
+	"kernel/budgets": true, // its household has transactions and no accounts
+}
+
+func (f *Fixture) checkBooks(tb testing.TB) {
+	tb.Helper()
+	if tb.Skipped() {
+		return
+	}
+	report := tb.Errorf
+	if name, _, _ := strings.Cut(tb.Name(), "/"); waiting[name] || waitingAreas[f.area] {
+		report = tb.Logf
+	}
+	// The context of the test has ended.
+	books, err := kernel.Query(context.Background(), f.Kernel, func(r kernel.Reader) (integrity.Input, error) {
+		return kernelread.Books(r, f.Today())
+	})
+	if err != nil {
+		if f.unread == "" {
+			report("the books cannot be checked: %v", err)
+		}
+		return
+	}
+	found := make(map[integrity.Check]bool)
+	for _, finding := range integrity.Run(books) {
+		found[finding.Check] = true
+		if finding.Severity == integrity.SevWarning && f.broken[finding.Check] == "" {
+			report("the books do not tie out: %v", finding)
+		}
+	}
+	for check, why := range f.broken {
+		if !found[check] {
+			report("nothing is wrong with %s, while the test says so: %s", check, why)
+		}
+	}
 }
 
 // Seed stores records as if they had always been there.

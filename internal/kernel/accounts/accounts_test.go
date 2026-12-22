@@ -38,9 +38,11 @@ func household(t *testing.T, options ...func(*kernel.Config)) (*kerneltest.Fixtu
 	f := kerneltest.New(t, options...)
 	old := asset("old", "Old savings", domain.TypeSavings)
 	old.Archived = true
+	savings := asset("savings", "savings", domain.TypeSavings)
+	savings.OpeningBalance = money.New(90_00, "USD") // 100.00 with what arrives from checking
 	kerneltest.Seed(t, f, kernel.Accounts,
 		asset("checking", "Checking", domain.TypeChecking),
-		asset("savings", "savings", domain.TypeSavings),
+		savings,
 		asset("spare", "Spare", domain.TypeChecking),
 		debt("card", "Card", domain.TypeCreditCard, domain.LiabilityPositiveOwed),
 		old,
@@ -49,6 +51,7 @@ func household(t *testing.T, options ...func(*kernel.Config)) (*kerneltest.Fixtu
 	kerneltest.Seed(t, f, kernel.Transactions,
 		domain.Transaction{ID: "coffee", AccountID: "checking", Date: day(3), Amount: money.New(-4_00, "USD"), Desc: "Coffee"},
 		domain.Transaction{ID: "out", AccountID: "checking", TransferAccountID: "savings", Date: day(4), Amount: money.New(-10_00, "USD"), Desc: "Save"},
+		domain.Transaction{ID: "arrived", AccountID: "savings", TransferAccountID: "checking", Date: day(4), Amount: money.New(10_00, "USD"), Desc: "Save"},
 	)
 	return f, accounts.New(f.Kernel)
 }

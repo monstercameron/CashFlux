@@ -514,6 +514,7 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 			f, api := setup(t, gym)
 			kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "tv", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
 				CategoryID: "tv", Period: domain.PeriodMonthly, Limit: usd(5000)})
+			f.Unreadable("a command stops at a record it cannot read")
 			f.Store.Write(t, table, "damaged", "not a record")
 			before := fmt.Sprint(f.Store.Dump())
 			if err := commands[name](t, api); err == nil {

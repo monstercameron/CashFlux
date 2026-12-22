@@ -1,24 +1,30 @@
 // SPDX-License-Identifier: MIT
 
-// Package integrity is the local data-health checker (#53): pure,
-// deterministic cross-checks over the dataset that surface quiet
-// inconsistencies before they corrupt totals — an orphaned transfer leg, a
-// split that no longer sums to its transaction, a transaction denominated in
-// a currency its account doesn't use, a liability that flipped sign, cleared
-// history drifting from a recorded reconciliation, and impossible budget /
-// goal arithmetic. Everything is computed from the same domain values the
-// reports read, so a clean bill of health means the numbers agree with
-// themselves.
+// Package integrity checks that a household's books tie out: rules 1, 4, 5, 7 and 9 of
+// docs/adr/0002-money.md, on the records themselves and in exact whole numbers.
+//
+//   - An account's opening balance plus its entries is its balance, in the currency of the account.
+//   - Both sides of a transfer exist, point at each other, go in opposite directions and, in one
+//     currency, have the same size. The lines of a split add up to it. Ownership adds up to 100.
+//   - The accounts add up to net worth, and the balance sheet shows the same.
+//   - Each due date is paid by one transaction, and a transaction pays one due date.
+//   - What was matched with a statement still adds up to it.
+//   - Goals and reserved money are possible amounts, and not more than there is.
+//
+// The app runs it for the person, and kerneltest runs it on the household every test leaves behind.
 package integrity
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"math"
+	"math/big"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 // Check identifies which cross-check produced a finding.
@@ -27,29 +33,56 @@ type Check string
 const (
 	// CheckTransferOrphan: a transfer leg with no counterpart in the other account.
 	CheckTransferOrphan Check = "transfer-orphan"
-	// CheckTransferLegsDisagree: a transfer whose two legs exist but do not cancel,
-	// so the pair moved money into existence or out of it. Distinct from an orphan
-	// on purpose — the far side IS there, and telling someone to go looking for a
-	// missing transaction that is sitting in front of them wastes the trip.
+	// CheckTransferUnlinked: a transfer leg whose counterpart is probably there, but was never marked
+	// as a transfer, so it counts as income or spending.
+	CheckTransferUnlinked Check = "transfer-unlinked"
+	// CheckTransferMismatch: rows that say they are one transfer but do not point at each other, or
+	// are more than two.
+	CheckTransferMismatch Check = "transfer-mismatch"
+	// CheckTransferLegsDisagree: a transfer whose two legs exist but do not cancel, so the pair moved
+	// money into existence or out of it. Distinct from an orphan on purpose: the far side IS there,
+	// and telling someone to go looking for a missing transaction wastes the trip.
 	CheckTransferLegsDisagree Check = "transfer-legs-disagree"
 	// CheckSplitSum: a split transaction whose lines don't sum to its amount.
 	CheckSplitSum Check = "split-sum"
+	// CheckSplitCurrency: a split line in another currency than its transaction.
+	CheckSplitCurrency Check = "split-currency"
+	// CheckOwnership: an account whose shares do not add up to 100 percent.
+	CheckOwnership Check = "ownership-shares"
 	// CheckCurrencyMismatch: a transaction denominated differently from its account.
 	CheckCurrencyMismatch Check = "currency-mismatch"
 	// CheckOrphanAccount: a transaction pointing at an account that doesn't exist.
 	CheckOrphanAccount Check = "orphan-account"
-	// CheckLiabilitySign: a liability account whose balance is positive (credit).
+	// CheckBalance: an account whose balance is not its opening balance plus its entries.
+	CheckBalance Check = "balance"
+	// CheckNetWorth: accounts that do not add up to net worth.
+	CheckNetWorth Check = "net-worth"
+	// CheckLiabilitySign: a debt whose balance says that money is owned.
 	CheckLiabilitySign Check = "liability-sign"
-	// CheckReconcileDrift: cleared history no longer matches the recorded
-	// statement balance of the newest (unforced) reconciliation.
+	// CheckReconcileDrift: cleared history no longer matches a balance that was matched with a
+	// statement.
 	CheckReconcileDrift Check = "reconcile-drift"
+	// CheckPaidTwice: a due date with more than one payment.
+	CheckPaidTwice Check = "paid-twice"
+	// CheckPaysTwoDates: a transaction that counts as the payment of more than one due date.
+	CheckPaysTwoDates Check = "pays-two-dates"
 	// CheckBudgetLimit: a budget with a zero or negative limit.
 	CheckBudgetLimit Check = "budget-limit"
 	// CheckGoalArithmetic: a goal with a non-positive target or negative progress.
 	CheckGoalArithmetic Check = "goal-arithmetic"
 	// CheckGoalOverfunded: a goal whose progress exceeds its target.
 	CheckGoalOverfunded Check = "goal-overfunded"
+	// CheckReserved: more is set aside for goals in an account than it holds.
+	CheckReserved Check = "reserved"
 )
+
+// Checks lists every check.
+var Checks = []Check{
+	CheckBalance, CheckBudgetLimit, CheckCurrencyMismatch, CheckGoalArithmetic, CheckGoalOverfunded,
+	CheckLiabilitySign, CheckNetWorth, CheckOrphanAccount, CheckOwnership, CheckPaidTwice,
+	CheckPaysTwoDates, CheckReconcileDrift, CheckReserved, CheckSplitCurrency, CheckSplitSum,
+	CheckTransferLegsDisagree, CheckTransferMismatch, CheckTransferOrphan, CheckTransferUnlinked,
+}
 
 // Severity ranks a finding. Warnings distort money math; infos are worth a
 // look but may be intentional.
@@ -67,181 +100,130 @@ type Finding struct {
 	ID         string
 	Check      Check
 	Severity   Severity
-	EntityType string // "transaction" | "account" | "budget" | "goal"
+	EntityType string // "transaction" | "account" | "budget" | "goal" | "recurring" | "household"
 	EntityID   string
 	Name       string // display name: txn description, account/budget/goal name
 	Currency   string
-	// AmountMinor / OtherMinor are check-specific figures (e.g. the split sum
-	// vs the transaction amount; the expected vs recorded statement balance).
+	// AmountMinor is what the records come to and OtherMinor what it has to be. A figure that does
+	// not fit is cut off at the largest one there is.
 	AmountMinor int64
 	OtherMinor  int64
+	// Records are the ids of all records involved, EntityID first.
+	Records []string
+	// Detail says in a few words for a developer what the two figures are.
+	Detail string
 }
 
-// Input carries the dataset slices the checks read.
+// String describes a finding for a log or a failed test. It has ids and amounts, and no names.
+func (f Finding) String() string {
+	return fmt.Sprintf("%s: %s %s: %s: %d, want %d %s", f.Check, f.EntityType, strings.Join(f.Records, ", "), f.Detail, f.AmountMinor, f.OtherMinor, f.Currency)
+}
+
+// Input carries the records the checks read.
 type Input struct {
 	Accounts     []domain.Account
 	Transactions []domain.Transaction
 	Budgets      []domain.Budget
 	Goals        []domain.Goal
+	Recurring    []domain.Recurring
+	Links        []domain.TxnLink
+	// Paid is what bills.Paid reads: the due dates that were marked as paid.
+	Paid map[string]int64
+	// Rates convert to the household's currency. Without a base, net worth is not checked.
+	Rates currency.Rates
+	// Today is the last day whose entries are in a balance that money is set aside from. A zero day
+	// means all entries.
+	Today time.Time
+}
+
+// books is an Input prepared for the checks.
+type books struct {
+	Input
+	account map[string]domain.Account
+	rows    map[string][]domain.Transaction // by account
 }
 
 // Run executes every check and returns findings in a deterministic order
 // (check, then entity id). A healthy dataset returns an empty slice.
 func Run(in Input) []Finding {
-	var out []Finding
-	acctByID := make(map[string]domain.Account, len(in.Accounts))
+	b := books{Input: in, account: make(map[string]domain.Account, len(in.Accounts)), rows: map[string][]domain.Transaction{}}
 	for _, a := range in.Accounts {
-		acctByID[a.ID] = a
+		b.account[a.ID] = a
 	}
-
-	out = append(out, checkTransfers(in.Transactions, in.Accounts)...)
-	out = append(out, checkTransactions(in.Transactions, acctByID)...)
-	out = append(out, checkAccounts(in.Accounts, in.Transactions)...)
-	out = append(out, checkBudgets(in.Budgets)...)
-	out = append(out, checkGoals(in.Goals)...)
-
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Check != out[j].Check {
-			return out[i].Check < out[j].Check
+	for _, t := range in.Transactions {
+		b.rows[t.AccountID] = append(b.rows[t.AccountID], t)
+	}
+	out := slices.Concat(
+		b.checkTransfers(), b.checkTransactions(), b.checkBalances(), b.checkNetWorth(), b.checkStatements(),
+		b.checkDueDates(), b.checkReserved(), checkBudgets(in.Budgets), checkGoals(in.Goals),
+	)
+	for i := range out {
+		f := &out[i]
+		f.ID = fmt.Sprintf("%s:%s", f.Check, f.EntityID)
+		if len(f.Records) == 0 {
+			f.Records = []string{f.EntityID}
 		}
-		return out[i].EntityID < out[j].EntityID
+	}
+	slices.SortStableFunc(out, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(a.Check, b.Check), cmp.Compare(a.EntityID, b.EntityID))
 	})
 	return out
 }
 
-// checkTransfers pairs transfer legs: a leg in account A pointing at account B
-// must have a counterpart in B pointing back at A with the opposite amount.
-// Unpaired legs are orphans — the classic half-deleted transfer that makes one
-// account lie by exactly the moved amount.
-func checkTransfers(txns []domain.Transaction, accounts []domain.Account) []Finding {
-	// C686: this used to greedily match legs on an exactly opposite amount with no
-	// date check, while internal/contradict matched on the same calendar day with
-	// no amount check. The two disagreed about the same rows on two different
-	// screens, and this one had a second problem of its own: it required the same
-	// CURRENCY and an exactly opposite AMOUNT, so a correct cross-currency transfer
-	// and a correct payment into a positive-owed card — whose legs are both
-	// negative — were each reported as two orphans. The check meant to catch the
-	// orphan bug fired hardest on the healthy version of it.
-	//
-	// Both screens now ask internal/transferpair, which honours a declared pair
-	// before it matches anything.
-	var out []Finding
-	for _, t := range txns {
-		if !t.IsTransfer() {
-			continue
-		}
-		if partner, ok := transferpair.Declared(t, txns); ok {
-			// Report each declared pair once, from the leg with the lower id, so a
-			// disagreement is one finding rather than two saying the same thing.
-			if net, balanced, known := transferpair.NetStated(t, partner, accounts); known && !balanced && t.ID < partner.ID {
-				out = append(out, Finding{
-					ID: fmt.Sprintf("%s:%s", CheckTransferLegsDisagree, t.ID), Check: CheckTransferLegsDisagree,
-					Severity: SevWarning, EntityType: "transaction", EntityID: t.ID,
-					Name: t.Desc, Currency: t.Amount.Currency, AmountMinor: net,
-				})
-			}
-			continue
-		}
-		if transferpair.For(t, txns, accounts).Confidence != transferpair.Unmatched {
-			continue
-		}
-		out = append(out, Finding{
-			ID: fmt.Sprintf("%s:%s", CheckTransferOrphan, t.ID), Check: CheckTransferOrphan,
-			Severity: SevWarning, EntityType: "transaction", EntityID: t.ID,
-			Name: t.Desc, Currency: t.Amount.Currency, AmountMinor: t.Amount.Amount,
-		})
+// total adds amounts without a limit on their size.
+type total struct{ sum big.Int }
+
+func (t *total) add(amount int64) { t.sum.Add(&t.sum, big.NewInt(amount)) }
+
+func (t *total) is(amount int64) bool { return t.sum.IsInt64() && t.sum.Int64() == amount }
+
+// minor returns the total, cut off at the largest amount there is.
+func (t *total) minor() int64 {
+	switch {
+	case t.sum.IsInt64():
+		return t.sum.Int64()
+	case t.sum.Sign() < 0:
+		return math.MinInt64
+	default:
+		return math.MaxInt64
 	}
-	return out
 }
 
-// checkTransactions validates per-row arithmetic and referential integrity.
-func checkTransactions(txns []domain.Transaction, acctByID map[string]domain.Account) []Finding {
+// checkTransactions looks at every row on its own: its account, its currency and its split.
+func (b books) checkTransactions() []Finding {
 	var out []Finding
-	for _, t := range txns {
-		if t.HasSplits() && !t.SplitsReconcile() {
-			var sum int64
+	for _, t := range b.Transactions {
+		found := Finding{Severity: SevWarning, EntityType: "transaction", EntityID: t.ID, Name: t.Desc, Currency: t.Amount.Currency}
+		if t.HasSplits() {
+			var lines total
+			foreign := false
 			for _, s := range t.Splits {
-				sum += s.Amount.Amount
+				lines.add(s.Amount.Amount)
+				foreign = foreign || s.Amount.Currency != "" && s.Amount.Currency != t.Amount.Currency
 			}
-			out = append(out, Finding{
-				ID: fmt.Sprintf("%s:%s", CheckSplitSum, t.ID), Check: CheckSplitSum,
-				Severity: SevWarning, EntityType: "transaction", EntityID: t.ID,
-				Name: t.Desc, Currency: t.Amount.Currency,
-				AmountMinor: sum, OtherMinor: t.Amount.Amount,
-			})
+			f := found
+			f.AmountMinor, f.OtherMinor = lines.minor(), t.Amount.Amount
+			if !lines.is(t.Amount.Amount) {
+				f.Check, f.Detail = CheckSplitSum, "the lines of the split add up to"
+				out = append(out, f)
+			}
+			if foreign {
+				f.Check, f.Detail = CheckSplitCurrency, "a line of the split is in another currency; the lines add up to"
+				out = append(out, f)
+			}
 		}
-		acc, known := acctByID[t.AccountID]
-		if !known {
-			out = append(out, Finding{
-				ID: fmt.Sprintf("%s:%s", CheckOrphanAccount, t.ID), Check: CheckOrphanAccount,
-				Severity: SevWarning, EntityType: "transaction", EntityID: t.ID,
-				Name: t.Desc, Currency: t.Amount.Currency, AmountMinor: t.Amount.Amount,
-			})
-			continue
-		}
-		if acc.Currency != "" && t.Amount.Currency != "" && t.Amount.Currency != acc.Currency {
-			out = append(out, Finding{
-				ID: fmt.Sprintf("%s:%s", CheckCurrencyMismatch, t.ID), Check: CheckCurrencyMismatch,
-				Severity: SevWarning, EntityType: "transaction", EntityID: t.ID,
-				Name: t.Desc, Currency: t.Amount.Currency, AmountMinor: t.Amount.Amount,
-			})
+		found.AmountMinor = t.Amount.Amount
+		account, known := b.account[t.AccountID]
+		switch {
+		case !known:
+			found.Check, found.Detail = CheckOrphanAccount, fmt.Sprintf("there is no account %q, so nothing counts", t.AccountID)
+			out = append(out, found)
+		case account.Currency != "" && t.Amount.Currency != account.Currency:
+			found.Check, found.Detail = CheckCurrencyMismatch, fmt.Sprintf("the account is in %q, so nothing counts", account.Currency)
+			out = append(out, found)
 		}
 	}
 	return out
-}
-
-// checkAccounts validates liability sign conventions and reconciliation drift.
-func checkAccounts(accounts []domain.Account, txns []domain.Transaction) []Finding {
-	var out []Finding
-	for _, a := range accounts {
-		if a.Archived {
-			continue
-		}
-		bal, err := ledger.Balance(a, txns)
-		if err == nil && a.Class == domain.ClassLiability && bal.Amount > 0 {
-			out = append(out, Finding{
-				ID: fmt.Sprintf("%s:%s", CheckLiabilitySign, a.ID), Check: CheckLiabilitySign,
-				Severity: SevInfo, EntityType: "account", EntityID: a.ID,
-				Name: a.Name, Currency: a.Currency, AmountMinor: bal.Amount,
-			})
-		}
-		// Reconciliation drift: the newest UNFORCED reconciliation vouched that
-		// cleared history through its date summed to the statement balance. If
-		// cleared rows at or before that date were later edited, the recorded
-		// statement no longer holds — the strongest balances-vs-transactions
-		// cross-check available locally. Forced events recorded a known gap, so
-		// they are exempt.
-		if n := len(a.Reconciliations); n > 0 {
-			r := a.Reconciliations[n-1]
-			if !r.Forced {
-				through := dayKey(r.Through())
-				var cleared int64
-				for _, t := range txns {
-					if t.AccountID == a.ID && t.Cleared && dayKey(t.Date) <= through {
-						cleared += t.Amount.Amount
-					}
-				}
-				expect := a.OpeningBalance.Amount + cleared
-				if expect != r.StatementBalance.Amount {
-					out = append(out, Finding{
-						ID: fmt.Sprintf("%s:%s", CheckReconcileDrift, a.ID), Check: CheckReconcileDrift,
-						Severity: SevWarning, EntityType: "account", EntityID: a.ID,
-						Name: a.Name, Currency: a.Currency,
-						AmountMinor: expect, OtherMinor: r.StatementBalance.Amount,
-					})
-				}
-			}
-		}
-	}
-	return out
-}
-
-// dayKey collapses a timestamp to its calendar day (in its own location) so a
-// reconciliation's date-only "through" boundary never excludes a same-day
-// transaction that happens to carry a time of day.
-func dayKey(t time.Time) int {
-	y, m, d := t.Date()
-	return y*10000 + int(m)*100 + d
 }
 
 // checkBudgets flags limits that make the arithmetic meaningless.
@@ -250,9 +232,10 @@ func checkBudgets(budgets []domain.Budget) []Finding {
 	for _, b := range budgets {
 		if b.Limit.Amount <= 0 {
 			out = append(out, Finding{
-				ID: fmt.Sprintf("%s:%s", CheckBudgetLimit, b.ID), Check: CheckBudgetLimit,
+				Check:    CheckBudgetLimit,
 				Severity: SevWarning, EntityType: "budget", EntityID: b.ID,
-				Name: b.Name, Currency: b.Limit.Currency, AmountMinor: b.Limit.Amount,
+				Name: b.Name, Currency: b.Limit.Currency, AmountMinor: b.Limit.Amount, OtherMinor: 1,
+				Detail: "the limit has to be at least the second figure",
 			})
 		}
 	}
@@ -271,17 +254,19 @@ func checkGoals(goals []domain.Goal) []Finding {
 		switch {
 		case g.TargetAmount.Amount <= 0 || g.CurrentAmount.Amount < 0:
 			out = append(out, Finding{
-				ID: fmt.Sprintf("%s:%s", CheckGoalArithmetic, g.ID), Check: CheckGoalArithmetic,
+				Check:    CheckGoalArithmetic,
 				Severity: SevWarning, EntityType: "goal", EntityID: g.ID,
 				Name: g.Name, Currency: g.TargetAmount.Currency,
 				AmountMinor: g.CurrentAmount.Amount, OtherMinor: g.TargetAmount.Amount,
+				Detail: "saved, against the target",
 			})
 		case g.CurrentAmount.Amount > g.TargetAmount.Amount:
 			out = append(out, Finding{
-				ID: fmt.Sprintf("%s:%s", CheckGoalOverfunded, g.ID), Check: CheckGoalOverfunded,
+				Check:    CheckGoalOverfunded,
 				Severity: SevInfo, EntityType: "goal", EntityID: g.ID,
 				Name: g.Name, Currency: g.TargetAmount.Currency,
 				AmountMinor: g.CurrentAmount.Amount, OtherMinor: g.TargetAmount.Amount,
+				Detail: "saved, against the target",
 			})
 		}
 	}

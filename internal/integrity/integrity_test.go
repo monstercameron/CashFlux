@@ -81,8 +81,8 @@ func TestSeededCorruptions(t *testing.T) {
 		{"transaction on a deleted account", func(in *Input) {
 			in.Transactions[0].AccountID = "gone"
 		}, CheckOrphanAccount, "t1"},
-		{"liability holding a positive balance", func(in *Input) {
-			in.Accounts[1].OpeningBalance = money.New(9000, "USD")
+		{"debt on which more was paid than owed", func(in *Input) {
+			in.Transactions[1].Amount, in.Transactions[2].Amount = money.New(-6000, "USD"), money.New(6000, "USD")
 		}, CheckLiabilitySign, "card"},
 		{"cleared history drifted from the reconciliation", func(in *Input) {
 			in.Transactions[0].Amount = money.New(-9900, "USD") // edited after reconciling
@@ -135,18 +135,18 @@ func TestExemptions(t *testing.T) {
 	in := cleanInput()
 	// A checklist goal with zero amounts is fine.
 	in.Goals = append(in.Goals, domain.Goal{ID: "g2", Name: "Read more", Kind: domain.GoalKindChecklist})
-	// A FORCED reconciliation recorded a known gap — no drift finding.
+	// A FORCED reconciliation recorded a known gap of 999 less 7500 — no drift finding while it stays
+	// that gap.
 	in.Accounts[0].Reconciliations = []domain.Reconciliation{{
 		At: d("2026-07-10"), StatementDate: d("2026-07-10"),
-		StatementBalance: money.New(999, "USD"), Forced: true, DifferenceMinor: 123,
+		StatementBalance: money.New(999, "USD"), Forced: true, DifferenceMinor: 999 - 7500,
 	}}
-	// An archived liability with a positive balance stays quiet. Flipping the
+	// A liability that stores what is owed as a positive number stays quiet. Flipping the
 	// card to the positive-owed convention flips what a PAYMENT into it looks
 	// like too, so the transfer leg moves with it — otherwise the fixture is
 	// asserting that inconsistent data is exempt, which is not the exemption
 	// under test.
 	in.Accounts[1].OpeningBalance = money.New(9000, "USD")
-	in.Accounts[1].Archived = true
 	in.Transactions[2].Amount = money.New(-1000, "USD")
 	if fs := Run(in); len(fs) != 0 {
 		t.Fatalf("exempt cases produced findings: %+v", fs)

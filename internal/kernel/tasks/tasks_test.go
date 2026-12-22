@@ -49,7 +49,7 @@ func household(t *testing.T, more ...domain.Task) (*kerneltest.Fixture, tasks.AP
 	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ana", Name: "Ana"}, domain.Member{ID: "ben", Name: "Ben"})
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "checking", Name: "Checking", Currency: "USD"})
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "groceries", Period: domain.PeriodMonthly, Limit: money.New(10000, "USD")})
-	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "roof", Name: "New roof"})
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "roof", Name: "New roof", TargetAmount: money.New(900000, "USD"), CurrentAmount: money.Zero("USD")})
 	kerneltest.Seed(t, f, kernel.Tasks,
 		task("move", due(day(time.March, 20))), task("boxes", under("move"), done), task("van", under("move"), due(day(time.March, 10))),
 		task("fuel", under("van")))

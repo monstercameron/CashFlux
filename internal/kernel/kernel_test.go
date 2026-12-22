@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -393,7 +394,8 @@ func TestACommandInsideAPlanIsRefused(t *testing.T) {
 
 func TestChangingARecordInPlaceIsCaught(t *testing.T) {
 	f := kerneltest.New(t)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "t", Tags: []string{"food"}})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "checking", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "t", AccountID: "checking", Amount: money.New(-100, "USD"), Tags: []string{"food"}})
 	_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (int, error) {
 		all, err := kernel.List(r, kernel.Transactions)
 		all[0].Tags[0] = "changed"
