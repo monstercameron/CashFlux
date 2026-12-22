@@ -29,6 +29,7 @@ type link struct{ label, href string }
 const github = "https://github.com/monstercameron/CashFlux"
 
 func (t topic) title() string    { return "web.help." + t.id }
+func (t topic) about() string    { return "web.help." + t.id + ".in" }
 func (q question) title() string { return "web.help." + q.id + ".q" }
 func (q question) text() string  { return "web.help." + q.id + ".a" }
 func (q question) words() string { return "web.help." + q.id + ".words" }
@@ -63,11 +64,11 @@ var topics = []topic{
 		{"where", []link{{"about", "/about"}}},
 		{"backup", []link{{"backup", "/settings?view=data"}}},
 		{"undo", []link{{"activity", "/activity"}}},
-		{"passcode", []link{{"data", "/settings?view=data"}}},
+		{"passcode", []link{{"files", "/settings?view=data"}}},
 		{"assistant", []link{{"assistant", "/assistant"}, {"automations", "/assistant?view=automations"}}},
 		{"changes", []link{{"assistant", "/assistant"}}},
 		{"offline", nil},
-		{"erase", []link{{"data", "/settings?view=data"}}},
+		{"erase", []link{{"erase", "/settings?view=erase"}}},
 	}},
 	{topicKeys, nil},
 	{"report", []question{
@@ -75,6 +76,10 @@ var topics = []topic{
 		{"security", []link{{"private", github + "/security/advisories/new"}}},
 	}},
 }
+
+// common are the questions that stand open above the topics: the first three subjects of the list
+// that earlier versions of the app had.
+var common = []string{"where", "import", "budget"}
 
 // keysFound is what a search for the keys finds. The topic itself has a list instead.
 var keysFound = question{topicKeys, []link{{"keys", "/help?view=keys"}}}
@@ -95,6 +100,12 @@ func topicOf(questionID string) *topic {
 		}
 	}
 	return nil
+}
+
+// questionByID returns a question that is there.
+func questionByID(id string) question {
+	topic := topicOf(id)
+	return topic.questions[topic.place(id)]
 }
 
 // place is where a question stands in its topic, or -1.

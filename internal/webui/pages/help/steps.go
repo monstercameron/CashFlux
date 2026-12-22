@@ -27,12 +27,15 @@ var stepAddress = map[help.StepID]string{
 
 func stepTitle(id help.StepID) string { return "web.help.step." + string(id) }
 
-// opening says how far the first steps are, above the list of topics only. Somebody who has opened a
-// topic is after something else.
+// opening says how far the first steps are, or asks what somebody needs once they are out of the way.
+// It stands above the list of topics only. Somebody who has opened a topic is after something else.
 func (g *guide) opening(t *rx.Track) *design.Opening {
-	page, _ := g.data.Get(t)
-	if len(page.Steps) == 0 || page.Hidden || g.searching(t) || g.topic(t) != nil {
+	page, known := g.data.Get(t)
+	if !known || g.searching(t) || g.topic(t) != nil {
 		return nil
+	}
+	if len(page.Steps) == 0 || page.Hidden {
+		return &design.Opening{Answer: []design.Sentence{design.Say("web.help.answer.ask")}}
 	}
 	if page.Taken == 0 {
 		return &design.Opening{

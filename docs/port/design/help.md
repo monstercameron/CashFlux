@@ -16,9 +16,10 @@ Help knows one thing about the household: whether its first steps are done. The 
 |---|---|---|
 | Nothing done | Add an account to see what you can spend. | Set up CashFlux → `/setup`, as on an empty Home |
 | Some steps open | 2 of 4 steps are done. Next, set a budget. | Set a budget |
-| All done; hidden on Home; view-only; sample data; not known yet | No sentence. The page starts with the search field. | |
+| All done; hidden on Home; view-only; sample data | What do you need help with? | |
+| Not known yet, or not readable | No sentence. The page starts with the search field. | |
 
-"Everything is set up" would be an answer nobody asked for, so it is left out. Nothing here needs attention.
+"Everything is set up" would be an answer nobody asked for, so the page asks instead. Nothing here needs attention.
 
 ## 3. Wireframes
 ```
@@ -71,6 +72,8 @@ While searching, the results take the place of the section, on every width; on a
 | Answer | `design.Opening`, `Links` with the next open step | `Page.Steps`, `Page.Next` | section 2 |
 | Search | `design.Filters` with `Search` "Search help", `KeepSearch`, no filters | | `?q=`, 250 ms after typing rests |
 | Index and section | shared part, 9a | | `?view=` |
+| Common questions, above the index and nowhere else | `widgets.Panel` "Common questions" with `widgets.Accordion`, all open: `where`, `import`, `budget`, the first three subjects of the list that earlier versions had. Nobody counts what people ask, so the page does not say "asked most often" | `topics.go` | |
+| Under each entry of the index | one line with what is in it, in the words people look for | `web.help.<topic>.in` | |
 | Questions | `widgets.Panel` without a title, in it `widgets.Accordion`: `Flush`, `Multiple`, `HeadingLevel: 3`, `Marker: MarkerChevron`, `Expanded` from the address | `topics.go` | opening sets `?open=<question>`, closing takes it out |
 | An answer | `h.P(ds.Prose, kit.Msg(key).Node(ctx))` as on About, then its links as `kit.Link`, one below the other on a phone. To GitHub with `External` | | the page it is about |
 | First steps, above the questions of "Getting started" | `design.Rows`, title "First steps", four rows: an open step has `Href`, a done one `Reading` "Done", the same words as on Home. Left out in the states without a sentence, but shown when they are only hidden on Home. Below it, while there is no account, a link "Set up CashFlux" → `/setup` | `Page.Steps` | the addresses in section 7 |
@@ -137,27 +140,27 @@ Keys start with `web.help.`. A question is `<id>.q`, its answer `<id>.a`, words 
 | `spend` | How does CashFlux know what I can spend? | It takes the money in your checking, savings and cash accounts, and subtracts the bills still to come and what your goals ask for. Home shows the sum. → How this adds up `/?open=sum` | Home ok |
 | `pages` | Which page shows what? | Home is about today. Budgets is about this month, Reports about where the money went, Net worth about what you own and owe, and Planning about what comes next. → Home, Budgets, Reports, Net worth, Planning | Home, Budgets, Net worth, Planning ok; Reports ? |
 | `sample` | How do I get rid of the sample data? | Choose "Start with your own". The sample household goes away, with anything you added to it. → Set up CashFlux `/setup` | Setup ok |
-| **money** `import` | How do I bring in transactions from my bank? | On your bank's website, look for "Download" or "Export" and take OFX or QFX if you can, else CSV. Open the file under Imports. What is already here is not added again, and you are asked about lines that are not clear. → Import a file `/documents?open=new` | Imports ok |
-| `balance` | An account shows the wrong balance. What now? | Open Accounts, choose "Update balances" and type what your bank says. If you want to find the difference, open the account and match it with a statement. → Update balances `/accounts?open=confirm` | Accounts ok |
-| `move` | How do I record a card payment, or money moved between my accounts? | Record both as money moved, not as spending. Otherwise a card payment counts twice: once when you bought something and once when you paid the card. → Move money `/accounts?open=transfer` | Accounts ok |
-| `twice` | The same payment is there twice. | Open it under Duplicates. You see where each entry came from and what merging does to your balance. Then merge them, or keep both if you really paid twice. → Duplicates | Duplicates ok |
+| **money** `import` | How do I bring in transactions from my bank? | On your bank's website, look for "Download" or "Export" and take OFX or QFX if you can, else CSV. Then choose "Import a file" here. What is already here is not added again, and you are asked about lines that are not clear. → Import a file `/documents?open=new` | Imports ok |
+| `balance` | An account shows the wrong balance. What now? | Open Accounts, choose "Update balances" and type what your bank says. If you want to find the difference, open the account and choose "Match with a statement". → Update balances `/accounts?open=confirm` | Accounts ok |
+| `move` | How do I record a card payment, or money moved between my accounts? | Choose "Move money" for both, so that neither counts as spending. Otherwise a card payment counts twice: once when you bought something and once when you paid the card. → Move money `/accounts?open=transfer` | Accounts ok |
+| `twice` | The same payment is there twice. | Open it under Duplicates. You see where each entry came from and what merging does to your balance. Then choose "Merge into one", or "Keep both" if you really paid twice. → Duplicates | Duplicates ok |
 | `currency` | Why does a total leave something out? | An amount in another currency needs an exchange rate before it can be added up. The page names what it left out. Add the rate once and it counts everywhere. → Exchange rates `/settings?view=currencies` | Settings ? |
-| **plan** `budget` | How do I set a budget? | Choose the categories it covers and an amount. Budgets shows what is left, and a mark on the bar shows where you should be by now. → Add budget `/budgets?open=new` | Budgets ok |
+| **plan** `budget` | How do I set a budget? | Choose "Add budget", then the categories it covers and an amount. Budgets shows what is left, and a mark on the bar shows where you should be by now. → Add budget `/budgets?open=new` | Budgets ok |
 | `over` | I am over a budget. What can I do? | Choose "Move money" on that budget and take the amount from another one. This changes your plan only. No money moves at your bank. → Budgets | Budgets ok |
 | `bill` | Does CashFlux pay my bills? | No. It reminds you and keeps track, but it cannot move money at your bank. Pay there, then choose "Mark as paid" here. → Bills & recurring | Bills & recurring ok |
-| `goal` | How do I save for something? | Give the goal an amount and, if you like, a day. Goals tells you what to set aside each month. Money you set aside can stay in its account, but no longer counts as free to spend. → Add goal `/goals?open=new` | Goals ok |
-| **household** `someone` | How do I add somebody to the household? | Add them under Household, and choose whether they can edit or only look. You can then split costs and see what each person has. → Add person `/household?open=new` | Household ok |
+| `goal` | How do I save for something? | Choose "Add goal", then an amount and, if you like, a day. Goals tells you what to set aside each month. Money you set aside can stay in its account, but no longer counts as free to spend. → Add goal `/goals?open=new` | Goals ok |
+| **household** `someone` | How do I add somebody to the household? | Choose "Add person" under Household, and say whether they can edit or only look. You can then split costs and see what each person has. → Add person `/household?open=new` | Household ok |
 | `whose` | What does it change whose account it is? | An account belongs to one person, to several in shares, or to everyone. Household and Net worth use this to show what each person has. It hides nothing: everybody in the household sees every account. → Accounts; Household | Accounts, Household, Net worth ok |
 | `role` | Why can I look but not change anything? | You are set to "Can look". Only an owner of the household can change that. → Household | Household ok |
-| `device` | Can I use CashFlux on my phone and my computer? | Yes, with sync. It needs a passcode and a server: CashFlux Cloud, which costs money, or one you run yourself. Your records are encrypted before they are sent. → Sync `/settings?view=cloud`; What it costs `/plans` | Plans ok; Settings ? |
-| **data** `where` | Where is my data? | In this browser, on this device. It leaves the device only if you turn on sync or let an AI service answer. → What happens to your data `/about` | About ok, once #614 is decided |
-| `backup` | How do I make a backup? | Download everything as one file in Settings, and keep it somewhere else than on this device. Clearing the browser's data deletes your household, and a backup is the way back. → Make a backup `/settings?view=data` | Settings ? |
-| `undo` | I did something by mistake. Can I take it back? | Choose Undo in the message right after it. Later, find the change under Activity, which shows what will go back before you undo it. → Activity | Activity ok |
-| `passcode` | What if I forget my passcode? | Nobody can recover it, because it is what your data is locked with. You can only start again and bring back a backup, so keep a recent one. → Your data in Settings `/settings?view=data` | Settings ? |
-| `assistant` | What does the assistant get to see? | Nothing leaves this device until you agree. If a question cannot be answered here, you see first what would be sent, to whom, and the most it can cost. You agree for one conversation, to totals only or to payments and shops too. → Assistant; What runs by itself `/assistant?view=automations` | Assistant ok |
+| `device` | Can I use CashFlux on my phone and my computer? | Yes, with sync. It needs a passcode and a server: CashFlux Cloud, which costs money, or one you run yourself. Your records are encrypted before they are sent. → Sync `/settings?view=cloud`; Plans `/plans` | Plans ok; Settings ? |
+| **data** `where` | Where is my data? | In this browser, on this device. It leaves the device only if you turn on sync or let an AI service answer. → Privacy and your data `/about` | About ok, once #614 is decided |
+| `backup` | How do I make a backup? | Choose "Back up now" in Settings, and keep the file somewhere else than on this device. Clearing the browser's data deletes your household, and a backup is the way back. → Back up now `/settings?view=data` | Settings ? |
+| `undo` | I did something by mistake. Can I take it back? | Choose "Undo" in the message right after it. Later, find the change under Activity, which shows what will go back before you undo it. → Activity | Activity ok |
+| `passcode` | What if I forget my passcode? | Nobody can recover it, because it is what your data is locked with. You can only start again and bring back a backup, so keep a recent one. → Backup and files `/settings?view=data` | Settings ? |
+| `assistant` | What does the assistant get to see? | Nothing leaves this device until you agree. If a question cannot be answered here, you see first what would be sent, to whom, and the most it can cost. You agree for one conversation, to totals only or to payments and shops too. → Assistant; Automations `/assistant?view=automations` | Assistant ok |
 | `changes` | What can the assistant change? | It can suggest to add a transaction, a to-do or a rule, set categories, merge duplicates, record money moved between your accounts, update a balance or set money aside for a goal. Nothing changes until you say yes, and you can undo it. → Assistant | Assistant ok |
 | `offline` | Does it work without the internet? | Yes, once it has loaded on this device. Sync, the assistant with a key and links to other websites need a connection. | new app ? |
-| `erase` | How do I delete everything? | Settings can erase CashFlux from this device. This cannot be undone. What you synced stays on the server until you delete it there. → Your data in Settings `/settings?view=data` | Settings ? |
+| `erase` | How do I delete everything? | Choose "Erase" in Settings. This cannot be undone. What you synced stays on the server until you delete it there. → Start over or erase `/settings?view=erase` | Settings ? |
 | **report** `bug` | Something is broken, or I have an idea. | Tell us on GitHub. You need an account there, a connection, and everybody can read it, so leave out names and amounts. → Report a problem `…/issues/new/choose`; See what others reported `…/issues` | ok |
 | `security` | I found a security problem. | Report it privately, so that it can be fixed before others know of it. This needs a GitHub account and a connection. → Report it privately `…/security/advisories/new` | ok |
 
@@ -194,6 +197,6 @@ type Step struct { ID StepID; Done bool }
 
 **9c. A check over all pages**: a test in `internal/webui` that every address in `help.Links()` is a page of `pages.go`. The page exports `Links` for it if the coordinator agrees.
 
-**9d. Texts that wait.** The rows marked ? wait for Settings and Reports. `import` follows the name "Imports", which that design proposes. All rows are read again when a design changes, and quoted button names are compared with that page's `copy.go` when it is built. Every page can help: name the questions people will have in its report.
+**9d. Texts that wait.** The rows marked ? wait for Settings and Reports. `import` follows the name "Imports", which that design proposes. All rows are read again when a design changes, and `TestHelpNamesWhatIsThere` in `internal/webui` compares the quoted names of buttons and the labels of links with the words of the pages. Every page can help: name the questions people will have in its report.
 
 **9e. Widgets**: [#216](https://github.com/monstercameron/GoWebFrameWidgets/issues/216) a section of an `Accordion` has no ID of its own to link to, scroll to or focus. Until then a ref in the answer is scrolled to. Werks: nothing.

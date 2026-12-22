@@ -3,7 +3,8 @@
 package help
 
 // copyAnswers are the questions, their answers, and further words people may search for. An answer has
-// at most three sentences, and names a button as the page it is on does.
+// at most three sentences. It puts the name of a button in quotes and spells it as the page with the
+// button does, which TestHelpNamesWhatIsThere compares.
 var copyAnswers = map[string]string{
 	"web.help.begin.q":     "Where do I begin?",
 	"web.help.begin.a":     "Add the account you pay from, with today's balance. Then add what you spend, or bring in a file from your bank. A budget and a goal can wait until you have seen a month.",
@@ -22,19 +23,19 @@ var copyAnswers = map[string]string{
 	"web.help.sample.words": "demo, example, test data, remove",
 
 	"web.help.import.q":     "How do I bring in transactions from my bank?",
-	"web.help.import.a":     "On your bank's website, look for \"Download\" or \"Export\" and take OFX or QFX if you can, else CSV. Open the file under Imports. What is already here is not added again, and you are asked about lines that are not clear.",
+	"web.help.import.a":     "On your bank's website, look for \"Download\" or \"Export\" and take OFX or QFX if you can, else CSV. Then choose \"Import a file\" here. What is already here is not added again, and you are asked about lines that are not clear.",
 	"web.help.import.words": "csv, bank, statement, upload, download, file",
 
 	"web.help.balance.q":     "An account shows the wrong balance. What now?",
-	"web.help.balance.a":     "Open Accounts, choose \"Update balances\" and type what your bank says. If you want to find the difference, open the account and match it with a statement.",
+	"web.help.balance.a":     "Open Accounts, choose \"Update balances\" and type what your bank says. If you want to find the difference, open the account and choose \"Match with a statement\".",
 	"web.help.balance.words": "wrong, correct, reconcile",
 
 	"web.help.move.q":     "How do I record a card payment, or money moved between my accounts?",
-	"web.help.move.a":     "Record both as money moved, not as spending. Otherwise a card payment counts twice: once when you bought something and once when you paid the card.",
+	"web.help.move.a":     "Choose \"Move money\" for both, so that neither counts as spending. Otherwise a card payment counts twice: once when you bought something and once when you paid the card.",
 	"web.help.move.words": "transfer, credit card",
 
 	"web.help.twice.q":     "The same payment is there twice.",
-	"web.help.twice.a":     "Open it under Duplicates. You see where each entry came from and what merging does to your balance. Then merge them, or keep both if you really paid twice.",
+	"web.help.twice.a":     "Open it under Duplicates. You see where each entry came from and what merging does to your balance. Then choose \"Merge into one\", or \"Keep both\" if you really paid twice.",
 	"web.help.twice.words": "duplicate, double",
 
 	"web.help.currency.q":     "Why does a total leave something out?",
@@ -42,7 +43,7 @@ var copyAnswers = map[string]string{
 	"web.help.currency.words": "exchange rate, foreign, missing",
 
 	"web.help.budget.q":     "How do I set a budget?",
-	"web.help.budget.a":     "Choose the categories it covers and an amount. Budgets shows what is left, and a mark on the bar shows where you should be by now.",
+	"web.help.budget.a":     "Choose \"Add budget\", then the categories it covers and an amount. Budgets shows what is left, and a mark on the bar shows where you should be by now.",
 	"web.help.budget.words": "limit, plan, category, create",
 
 	"web.help.over.q":     "I am over a budget. What can I do?",
@@ -54,11 +55,11 @@ var copyAnswers = map[string]string{
 	"web.help.bill.words": "pay, due, subscription",
 
 	"web.help.goal.q":     "How do I save for something?",
-	"web.help.goal.a":     "Give the goal an amount and, if you like, a day. Goals tells you what to set aside each month. Money you set aside can stay in its account, but no longer counts as free to spend.",
+	"web.help.goal.a":     "Choose \"Add goal\", then an amount and, if you like, a day. Goals tells you what to set aside each month. Money you set aside can stay in its account, but no longer counts as free to spend.",
 	"web.help.goal.words": "saving, target, emergency fund",
 
 	"web.help.someone.q":     "How do I add somebody to the household?",
-	"web.help.someone.a":     "Add them under Household, and choose whether they can edit or only look. You can then split costs and see what each person has.",
+	"web.help.someone.a":     "Choose \"Add person\" under Household, and say whether they can edit or only look. You can then split costs and see what each person has.",
 	"web.help.someone.words": "partner, family, member, share",
 
 	"web.help.whose.q":     "What does it change whose account it is?",
@@ -78,11 +79,11 @@ var copyAnswers = map[string]string{
 	"web.help.where.words": "privacy, private, storage, server, upload",
 
 	"web.help.backup.q":     "How do I make a backup?",
-	"web.help.backup.a":     "Download everything as one file in Settings, and keep it somewhere else than on this device. Clearing the browser's data deletes your household, and a backup is the way back.",
+	"web.help.backup.a":     "Choose \"Back up now\" in Settings, and keep the file somewhere else than on this device. Clearing the browser's data deletes your household, and a backup is the way back.",
 	"web.help.backup.words": "export, save, restore",
 
 	"web.help.undo.q":     "I did something by mistake. Can I take it back?",
-	"web.help.undo.a":     "Choose Undo in the message right after it. Later, find the change under Activity, which shows what will go back before you undo it.",
+	"web.help.undo.a":     "Choose \"Undo\" in the message right after it. Later, find the change under Activity, which shows what will go back before you undo it.",
 	"web.help.undo.words": "delete, restore, mistake, history",
 
 	"web.help.passcode.q":     "What if I forget my passcode?",
@@ -102,7 +103,7 @@ var copyAnswers = map[string]string{
 	"web.help.offline.words": "internet, connection, airplane",
 
 	"web.help.erase.q":     "How do I delete everything?",
-	"web.help.erase.a":     "Settings can erase CashFlux from this device. This cannot be undone. What you synced stays on the server until you delete it there.",
+	"web.help.erase.a":     "Choose \"Erase\" in Settings. This cannot be undone. What you synced stays on the server until you delete it there.",
 	"web.help.erase.words": "wipe, reset, start over, delete",
 
 	"web.help.bug.q":     "Something is broken, or I have an idea.",

@@ -87,24 +87,43 @@ func TestAnswer(t *testing.T) {
 		"one done":     {steps(help.StepAccount), "1 of 4 steps is done. Next, add a transaction.", "Add a transaction", "/transactions?open=new"},
 		"two done":     {steps(help.StepAccount, help.StepTransaction), "2 of 4 steps are done. Next, set a budget.", "Set a budget", "/budgets?open=new"},
 		"one missing":  {steps(help.StepAccount, help.StepTransaction, help.StepBudget), "3 of 4 steps are done. Next, set a goal.", "Set a goal", "/goals?open=new"},
-		"all done":     {help.Page{}, "", "", ""},
-		"put away":     {hidden, "", "", ""},
+		"all done":     {help.Page{}, "What do you need help with?", "", ""},
+		"put away":     {hidden, "What do you need help with?", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := open(t, area{API: answers(t), page: c.page}, "/help")
 			s.WaitFor("the topics", has(s, "Accounts and transactions"))
-			if c.says == "" {
-				if len(s.QueryAll("[data-answer]")) > 0 {
-					t.Errorf("the page has an answer: %s", s.Text())
+			s.WaitFor("the answer", has(s, c.says))
+			if c.link == "" {
+				if !lacks(s, "steps are done")() || !lacks(s, "step is done")() {
+					t.Errorf("the page still counts: %s", s.Text())
 				}
 				return
 			}
-			s.WaitFor("the answer", has(s, c.says))
 			if got, _ := s.Find("link", c.link).Attr("href"); got != c.target {
 				t.Errorf("%s leads to %q, want %q", c.link, got, c.target)
 			}
 		})
 	}
+}
+
+// The common questions can be read without a press, and each topic says what is in it.
+func TestIndex(t *testing.T) {
+	s := open(t, answers(t), "/help")
+	s.WaitFor("the questions", has(s, "Common questions"))
+	for _, text := range []string{
+		"In this browser, on this device.", "take OFX or QFX if you can", "the categories it covers and an amount",
+		"fix a balance, move money between accounts", "undo a mistake",
+	} {
+		if !has(s, text)() {
+			t.Errorf("%q is missing: %s", text, s.Text())
+		}
+	}
+	if opened := s.QueryAll(`h3 button[aria-expanded="true"]`); len(opened) != 3 {
+		t.Errorf("%d questions are open", len(opened))
+	}
+	ask(t, s, "Where is my data?")
+	s.WaitFor("the answer closed", func() bool { return len(s.QueryAll(`h3 button[aria-expanded="true"]`)) == 2 })
 }
 
 func TestTopicsAndBack(t *testing.T) {

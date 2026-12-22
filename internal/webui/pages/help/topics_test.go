@@ -20,7 +20,7 @@ func TestEveryTextIsThereAndUsed(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, topic := range topics {
-		need(topic.title())
+		need(topic.title(), topic.about())
 		for _, question := range append([]question{keysFound}, topic.questions...) {
 			need(question.title(), question.text(), question.words())
 			for _, link := range question.links {
@@ -56,6 +56,14 @@ func TestEveryTextIsThereAndUsed(t *testing.T) {
 	for key := range Copy.Messages {
 		if strings.HasPrefix(key, "web.help.to.") && !used[key] {
 			t.Errorf("no answer links with %s", key)
+		}
+	}
+}
+
+func TestCommonQuestionsAreThere(t *testing.T) {
+	for _, id := range common {
+		if topicOf(id) == nil {
+			t.Errorf("no topic has the question %q", id)
 		}
 	}
 }

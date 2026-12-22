@@ -10,11 +10,13 @@ import (
 	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/help"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -87,13 +89,27 @@ func (g *guide) body(ctx context.Context) h.Node {
 	)
 }
 
-// index lists the topics.
+// index has the common questions, already open, and the topics.
 func (g *guide) index(ctx context.Context) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{g.common, g.topics}})
+}
+
+func (g *guide) common(ctx context.Context) h.Node {
+	questions, open := make([]question, len(common)), make([]int, len(common))
+	for i, id := range common {
+		questions[i], open[i] = questionByID(id), i
+	}
+	return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.help.common"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+		return accordion(ctx, widgets.AccordionOpts{Sections: g.answers(questions, nil), Open: open})
+	}})
+}
+
+func (g *guide) topics(ctx context.Context) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.help.topics"), Rows: func(t *rx.Track) []design.Row {
 		var rows []design.Row
 		for _, topic := range topics {
 			if topic.id != topicKeys || g.keyboard(t) {
-				rows = append(rows, design.Row{ID: topic.id, Title: kit.Msg(topic.title()).Getter(ctx)(t), Href: address(topic.id, "")})
+				rows = append(rows, design.Row{ID: topic.id, Title: i18n.T(ctx, topic.title()), Detail: i18n.T(ctx, topic.about()), Href: address(topic.id, "")})
 			}
 		}
 		return rows
