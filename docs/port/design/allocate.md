@@ -17,15 +17,16 @@ From `Plan.Opening`. Keys start with `web.allocate.answer.` and are not repeated
 | Case | Key | Sentence |
 |---|---|---|
 | No amount yet; first comes a debt | `next.debt` | Your next money does most on Sapphire Card, which costs you **22%** a year. |
-| … an account | `next.save` | Your next money does most in Rainy Day, where it earns **4%** a year. |
+| … an account, with or without a rate | `next.save`, `next.plain` | Your next money does most in Rainy Day, where it earns **4%** a year. / … in Rainy Day. |
 | … a goal, with or without a day | `next.goal`, `next.goalOpen` | Your next money does most for Trip, which needs **$900** more by Jun 30. / …, which needs **$900** more. |
 | One place gets all | `one.debt`, `one.save`, `one.goal` | Put all **$500** towards Sapphire Card. / Put all **$500** into Rainy Day. / Set all **$500** aside for Trip. |
-| The best place is where it is | `one.stay` | Leave the **$500** in Rainy Day, where it earns 4% a year. |
+| The best place is where it is, with or without a rate | `one.stay`, `one.stayPlain` | Leave the **$500** in Rainy Day, where it earns 4% a year. / … in Rainy Day. |
 | Two places | `two` | Sapphire Card comes first with **$310** of $500, then Trip with $190. |
 | Three or more | `many` | Sapphire Card comes first with **$310** of $500. {count} more places share the rest. |
 | Something is left, second sentence | `rest` | $120 stays where it is. |
 | Nothing can take it | `none` | Nothing needs the **$500** right now. Leave it where it is. |
 | A rate is missing, second sentence | `partial` | That leaves out places in CHF, which have no exchange rate. |
+| Every place is left out | `leftOut` | You left out every place. |
 | No account, debt or goal | none | The empty view speaks (section 5). |
 
 With a member chosen the `next` cases end in `.member`: "Sam's next money does most on …". Quiet link under the answer: "Ask the assistant" → `/assistant?about=allocate`.
@@ -103,18 +104,18 @@ From 56.25 rem in two columns; from 48 to 56.25 rem in one, with amount and acco
 | Still to transfer | `design.Rows`, `Title`, left out when empty, newest first | `Plan.Waiting` | "Enter transfer" → `/accounts?open=transfer&account=<from>&to=<id>&amount=<in the currency of to>`. `Menu`: "It is done" `Transferred`, "Take it off the list" `Forget`. A transfer entered in the app takes the row away by itself |
 | Left out | `kit.Disclosure` with the number, `design.Rows`, `Plain`, `Detail` the reason | `Plan.LeftOut` | "Bring back" `LeaveOut(false)`; "Add its interest rate" `/accounts?edit=<id>`; "Add the exchange rate" `/settings?view=currencies` |
 | How it is shared | `widgets.Panel` with `widgets.Descriptions`, `Inline`; rules that are not set are left out. On phones only its title and "Change" | `Plan.Rules` | `?open=rules` |
-| `?open=rules` | `design.Drawer`: `kit.RadioGroup` "What comes first": five mixes, then saved ones, the one that fits says why in its `Description`; `kit.RadioGroup` "How to split it"; `kit.CurrencyField` "No place gets more than"; `kit.MultiSelect` "Never take money from"; the cash to keep with "Change" → `/recurring?open=keep`; `kit.Disclosure` "Fine-tune": per criterion a `kit.Slider` (0 to 10, `Step` 0.5) and a `kit.NumberField` on the same signal, then a name with "Save as my own", and "Remove" for a saved one | `Rules` | `SetRules` through `Command.Queue`: a slider on `OnChange`, a field when it is left. Each says "Changes saved" with Undo, but not the sliders, which have "Back to {mix}". `SaveMix`, `RemoveMix` |
+| `?open=rules` | `design.Editor`, one form with "Save changes", so that several answers are one change and one Undo: "What comes first" (`design.ChoiceInput`): the six mixes, then saved ones, with the one that fits and why in its `Help`; "How to split it"; "No place gets more than" (`design.AmountInput`); "Never take money from" (`design.ListInput`); `design.Fold` "Fine-tune": per criterion how much it counts, and per kind of place how safe it is and how easy to get back; "Save as my own" and "Remove" for a mix. Under the form the cash to keep, with "Change the cash to keep" → `/recurring?open=keep` | `Rules` | `SetRules`, `AddMix`, `RemoveMix` |
 
-Slider thumbs, rows and buttons are 44 px under a coarse pointer (`ds.Touch()`). The answer stands above the field, so it is seen while the keyboard is open.
+Rows, fields and buttons are 44 px under a coarse pointer (`ds.Touch()`). The answer stands above the field, so it is seen while the keyboard is open.
 
 ## 5. States
 
 - **Loading**: `design.Load`, `Lines` 5. The amount can be typed at once.
-- **Empty**: "Add a place for your money" with "Add account" (`/accounts?open=new`) and "Add goal" (`/goals?open=new`). With a member: "Sam has no accounts or goals here", "Show everyone". All left out: "You left out every place.", and "Left out" is open.
+- **Empty**: "Add a place for your money" with "Add account" (`/accounts?open=new`) and "Add goal" (`/goals?open=new`). With a member: "Sam has no accounts or goals here", "Show everyone". All left out: "You left out every place.", and "Left out" is open. Nothing to share out from: "Add a cash or savings account to share out money from it." in place of the amount.
 - **No amount**: the list in its order, with reasons, without amounts. **Not an amount, or below zero**: message at the field, the last list stays.
 - **Failed**: the list says so, with "Try again". The amount stays.
 - **Read-only**: amounts can be tried out; no buttons that change anything. `?open=rules` and `?open=share` open the page.
-- **Conflict**: `Share` finds another split than the one that was seen: "Something changed. Check the amounts again.", with typed amounts kept. The rules are read again, the field with the caret keeps its value. **Gone**: `design.Gone`.
+- **Conflict**: `Share` finds another split than the one that was seen: "Something changed. Check the amounts again.", with typed amounts kept. The rules keep what was typed and say that somebody else changed them. **Gone**: `design.Gone`.
 - **Partial**: a place without an exchange rate is under "Left out", and the answer names the currency.
 
 ## 6. What moved, merged or went away
@@ -159,39 +160,22 @@ Slider thumbs, rows and buttons are 44 px under a coarse pointer (`ds.Touch()`).
 | One place | `place.debt` It costs you {rate} a year.<br>`place.debtMost` It costs you {rate} a year, more than any other place earns.<br>`place.save` Money here earns {rate} a year.<br>`place.goal` It needs {amount} more by {day}, {monthly} a month.<br>`place.goalOpen` It needs {amount} more.<br>`place.plain` CashFlux does not know what money here earns.<br>`place.account` Open the account<br>`place.toGoal` Open the goal<br>`place.toDebt` Open the debt<br>`place.score` What decides: {points} of 100<br>`place.points` {points} of 100<br>`place.counts` Counts once / Counts {weight} times<br>`place.countsNot` Does not count<br>`place.compare` If all {amount} went there<br>`place.yearly` {amount} a year<br>`place.noInterest` No interest |
 | Still to transfer | `wait` Still to transfer<br>`wait.from` from {account}, since {day}<br>`wait.since` since {day}<br>`wait.enter` Enter transfer<br>`wait.done` It is done<br>`wait.doneSaid` Transfer to {place} done<br>`wait.drop` Take it off the list<br>`wait.dropped` {place} taken off the list |
 | Left out | `out` Left out ({count})<br>`out.chosen` You left it out<br>`out.locked` Locked until {day}<br>`out.noInterest` It has no interest rate yet<br>`out.noRate` No exchange rate for {currency}<br>`out.back` Bring back<br>`out.addInterest` Add its interest rate<br>`out.addRate` Add the exchange rate<br>`out.done` {place} left out<br>`out.backDone` {place} is back |
-| How it is shared | `rules` How it is shared<br>`rules.change` Change<br>`rules.saved` Changes saved<br>`rules.first` What comes first<br>`mix.balanced` A bit of everything; `.returns` The most interest; `.safety` Safe and easy to get back; `.debt` Paying off debt; `.goals` Finishing goals; `.own` Your own mix<br>`fits.debt` Fits you: you owe money at {rate} a year<br>`fits.cash` Fits you: your cash covers less than {count} month / … {count} months<br>`fits.goals` Fits you: a goal is nearly reached / {count} goals are nearly reached<br>`rules.split` How to split it<br>`split.each` A bit to each<br>`split.eachHelp` What comes first gets the most.<br>`split.order` One after the other<br>`split.orderHelp` Each gets all it can take before the next.<br>`rules.most` No place gets more than<br>`rules.mostHelp` Leave it empty for no limit.<br>`rules.never` Never take money from<br>`rules.keep` Cash to keep |
+| How it is shared | `rules` How it is shared<br>`rules.change` Change<br>`rules.saved` Changes saved<br>`rules.first` What comes first<br>`mix.plan` Your next step in Fix my finances; `.balanced` A bit of everything; `.returns` The most interest; `.safety` Safe and easy to get back; `.debt` Paying off debt; `.goals` Finishing goals; `.own` Your own mix<br>`fits.debt` “{mix}” fits you: you owe money at {rate} a year.<br>`fits.cash` “{mix}” fits you: your cash covers less than {count} month. / … {count} months.<br>`fits.goals` “{mix}” fits you: a goal is nearly reached. / … {count} goals are nearly reached.<br>`rules.split` How to split it<br>`split.each` A bit to each<br>`split.eachHelp` What comes first gets the most.<br>`split.order` One after the other<br>`split.orderHelp` Each gets all it can take before the next.<br>`rules.most` No place gets more than<br>`rules.mostHelp` Leave it empty for no limit.<br>`rules.never` Never take money from<br>`rules.keep` Cash to keep |
 | Fine-tune | `fine` Fine-tune<br>`fine.help` The higher, the more it counts.<br>`by.interest` Interest; `.safe` Safe; `.access` Easy to get back; `.debt` Clears a debt; `.goal` Close to a goal<br>`fine.back` Back to {mix}<br>`fine.name` Name<br>`fine.save` Save as my own<br>`fine.nameMissing` Give it a name.<br>`fine.saved` {mix} saved<br>`fine.remove` Remove {mix}<br>`fine.removed` {mix} removed |
 
 ## 9. Missing
 
 **Shared parts**, most needed first: `design.AmountRows` (asked for by Goals) and `design.Record` (in KIT); `func EvaluateAmount(currency string) func(string) (int64, bool)`, the sums of `AmountInput` for a `kit.CurrencyField` outside a form. **Widgets, Werks**: nothing found that is missing. Not tried in code.
 
-**Kernel**, `internal/kernel/allocation`. All take a `context.Context` first and return an `error` last; commands return a `kernel.Receipt`.
-
-```go
-Plan(Ask) Plan; Rules() RulesForm                                  // RulesForm: Rules, Mixes, Sources, Fits (mix and reason), Keep
-Share(Share); LeaveOut(placeID string, out bool); SetRules(Rules)  // Share: ErrConflict when the split is no longer the one that was seen
-SaveMix(Mix); RemoveMix(id string, seen kernel.Stamp); Transferred(id string, seen kernel.Stamp); Forget(id string, seen kernel.Stamp)
-
-type Ask struct { Amount *money.Money; FromID, MemberID string; Fixed map[string]money.Money }
-type Share struct { ID string; Ask Ask; Seen kernel.Stamp } // the question and the stamp, never the split
-type Plan struct {
-	CanEdit, CanShare, Close bool; Stamp kernel.Stamp; Members []Choice; Sources []Source; FromID string // Source: ID, Name, Free
-	Amount, Free, Rest money.Money; Gap, Over *money.Money // Gap: a year's interest between the first two. Over: Fixed is more than Amount
-	Opening Opening; Concern *Concern; Places []Place; Compare []Yearly; LeftOut []LeftOut; Waiting []Waiting; Rules Rules
-}
-type Place struct { ID, RecordID, Name string; Kind Kind; Does Does; Reason Reason; Effect Effect; Fixed bool // Does: SetAside, Transfer, Stay
-	RateHundredths, Score int; Lines []Line; Lacks, Monthly, Gets, Arrives, Most, Yearly *money.Money; Day time.Time } // Line: Criterion, Points, WeightTenths
-type Waiting struct { ID, PlaceID, Name, FromID, FromName string; Amount, Arrives money.Money; Since time.Time; Stamp kernel.Stamp }
-type Rules struct { MixID string; Weights Weights; Split Split; Most *money.Money; NeverFromIDs []string; Stamp kernel.Stamp }
-```
+**Kernel**: the interface is [api.go](../../../internal/kernel/allocation/api.go). It has `Sources` beside `Plan`, because the address holds the amount as text and only the account says in which currency it is.
 
 Rules it has to hold, for Lean and tests (#339, #340):
 
 - All shares and `Rest` add up to the amount, to the cent. No share is below zero, above what the place can take, or above "No place gets more than". What a full place cannot take goes to the others.
-- A debt can take what is owed, a goal its target less all that is set aside. A higher rate never comes after a lower one when all else is equal: no cap at 15%. Savings use their yield (APY), else the expected return. Safe and easy to get back by kind, proposed: cash and savings 100, 100; investments 40, 70; debts 100, 0; goals 80, 60.
+- A debt can take what is owed, a goal its target less all that is set aside. A higher rate never comes after a lower one when all else is equal: no cap at 15%. Savings use their yield (APY), else the expected return. Safe and easy to get back by kind, at first: cash and savings 100, 100; investments 40, 70; debts 100, 0; goals 80, 60. They are shown and can be changed.
 - Free in an account, a goal's part of the month and entries with day and account are those of Goals; `Plan.Free` is no more than Home's "You can spend". What still has to be transferred is not free, also for Home.
 - `Share` sets money aside as Goals does, and writes a waiting record (`domain.Earmark` with `FromID`) for the rest. A reaction closes it when a transfer to that place of at least that amount is added. TLA+: the same `Share` twice changes nothing, Undo gives back exactly what it changed.
-- `alloc_amount` is what was last shared out, `alloc_reserve` the cash to keep, `alloc_allocatable` what is free, `alloc_max_per` the limit, `alloc_destination_count` the places in the list.
+- The `alloc_*` figures of Studio keep the meaning they have. A figure with a new meaning gets a new name.
+- Until a household chooses its own order, the step Fix my finances stands on comes first (`MixPlan`), and `Place.InPlan` says so.
 
 **Other pages**: Accounts reads `amount` in `?open=transfer` (also asked for by Credit); `/assistant` reads `about=allocate`. The cash floor of `internal/standing` joins the one amount to keep of Bills and Planning; protected accounts stay there for "What to do next", and only this page changes them.
