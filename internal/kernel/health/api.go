@@ -164,7 +164,13 @@ type Factor struct {
 	// Percent is the part of its points it has, and GoodFrom the part it has where it begins to be
 	// good, both from 0 to 100.
 	Percent, GoodFrom int
-	Rating            Rating
+	// Level is where the thing itself stands on a bar from 0 to 100, and GoodLevel where it begins to be
+	// good there. Kept, Payments and Cards are percentages of what comes in and of the limits, Budgets how
+	// many of a hundred are kept, Reserve a part of six months, and Worth a part of a rise by 10%. More than
+	// the bar can show is its end. Up to GoodLevel is the good side for Payments and Cards, and from
+	// GoodLevel on for the others.
+	Level, GoodLevel int
+	Rating           Rating
 	// Missing are the currencies left out of its evidence, sorted.
 	Missing []string
 }
@@ -273,6 +279,9 @@ type Kept struct {
 	// In and Out follow the rules of Month. Left is their difference and never negative: Case says
 	// which of them is larger.
 	In, Out, Left money.Money
+	// Loans is what went to loans in an average month and is not in Out, because it was booked as
+	// transfers. Out and Loans together are Reserve.Month. Nil when nothing did.
+	Loans *money.Money
 	// Percent is Left as a part of In, in hundredths of a percent, for Keeps.
 	Percent int
 	// Short is how much more would have to be kept a month to be good, nil when it is good.

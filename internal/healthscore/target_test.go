@@ -41,3 +41,31 @@ func TestWhatIsMissingMatchesTheProvedModel(t *testing.T) {
 		t.Error("more than there can be")
 	}
 }
+
+func TestLevelsStayOnTheirScale(t *testing.T) {
+	paid := Measures{Debts: []Amount{{ID: "car"}}}
+	paid.Payments.Value, paid.Typical.Income = 45, usd(1)
+	for name, tc := range map[string]struct {
+		key      string
+		m        Measures
+		at, good int
+	}{
+		"kept":                      {"savings", Measures{Kept: Measure{Value: 32}}, 32, 20},
+		"spent more":                {"savings", Measures{Kept: Measure{Value: -8}}, 0, 20},
+		"almost six months":         {"emergency", Measures{Reserve: Measure{Value: 59}}, 98, 50},
+		"almost three":              {"emergency", Measures{Reserve: Measure{Value: 29}}, 48, 50},
+		"for ever":                  {"emergency", Measures{Reserve: Measure{Value: math.MaxInt}}, 100, 50},
+		"to debts":                  {"debt", paid, 45, 36},
+		"to debts and nothing in":   {"debt", Measures{Debts: paid.Debts}, 100, 36},
+		"no debts":                  {"debt", Measures{}, 0, 36},
+		"all but one budget":        {"budget", Measures{Held: 199, Limited: 200}, 99, 100},
+		"over the limits":           {"utilization", Measures{Cards: Measure{Value: 120}}, 100, 30},
+		"net worth up by 4.9%":      {"nw-trend", Measures{Worth: Measure{Value: 49}}, 49, 50},
+		"net worth down":            {"nw-trend", Measures{Worth: Measure{Value: -20}}, 0, 50},
+		"something nobody measures": {"other", Measures{}, 0, 0},
+	} {
+		if at, good := Level(tc.key, tc.m); at != tc.at || good != tc.good {
+			t.Errorf("%s: %d, good from %d", name, at, good)
+		}
+	}
+}

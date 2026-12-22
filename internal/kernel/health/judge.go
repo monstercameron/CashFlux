@@ -52,6 +52,7 @@ func (h *household) judge(page *Page) {
 			continue
 		}
 		factor := Factor{Kind: part.kind, Percent: result.Factors[i].Score, GoodFrom: healthscore.GoodFrom(part.key), Missing: h.missing[part.kind]}
+		factor.Level, factor.GoodLevel = healthscore.Level(part.key, h.now)
 		has := factor.Percent
 		if at := slices.IndexFunc(shares, func(s healthscore.Share) bool { return s.Key == part.key }); at >= 0 {
 			factor.Points, factor.Of = shares[at].Points, shares[at].Of
@@ -147,6 +148,10 @@ func (h *household) explain(page *Page) {
 func (h *household) kept() *Kept {
 	month := h.now.Typical
 	out := &Kept{Case: Keeps, In: month.Income, Out: month.Spending, Left: h.now.Left, Short: short(h.now.Kept)}
+	// The payments of loans are the only thing that Cost has and Spending has not.
+	if loans := money.New(month.Cost.Amount-month.Spending.Amount, month.Cost.Currency); loans.IsPositive() {
+		out.Loans = &loans
+	}
 	switch {
 	case month.Income.IsZero():
 		out.Case = NothingIn

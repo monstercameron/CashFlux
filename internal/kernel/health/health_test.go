@@ -161,7 +161,7 @@ func TestTheWholePage(t *testing.T) {
 	if len(page.Months) != 3 || !page.Months[0].From.Equal(on(0, 1)) || !page.Months[2].To.Equal(on(2, 28)) || page.Months[1].Kept != usd(1000) {
 		t.Errorf("months %+v", page.Months)
 	}
-	if k := page.Kept; k.Case != health.Keeps || k.In != usd(5000) || k.Out != usd(4000) || k.Left != usd(1000) || k.Percent != 2000 || k.Short != nil || k.Higher != nil {
+	if k := page.Kept; k.Case != health.Keeps || k.In != usd(5000) || k.Out != usd(4000) || k.Left != usd(1000) || k.Percent != 2000 || k.Short != nil || k.Higher != nil || k.Loans != nil {
 		t.Errorf("kept %+v", k)
 	}
 	// 3,000 at the start and 3,000 kept, less what March cost.
@@ -184,7 +184,11 @@ func TestTheWholePage(t *testing.T) {
 	if n := page.NotCounted; len(n) != 1 || n[0].Kind != health.WorthFactor || n[0].Reason != health.NoStart || !n[0].Day.Equal(on(-2, 1)) {
 		t.Errorf("not counted %+v", n)
 	}
+	levels := map[health.FactorKind][2]int{health.KeptFactor: {20, 20}, health.ReserveFactor: {21, 50}, health.PaymentsFactor: {9, 36}, health.BudgetsFactor: {50, 100}, health.CardsFactor: {36, 30}}
 	for _, factor := range page.Factors {
+		if got := [2]int{factor.Level, factor.GoodLevel}; got != levels[factor.Kind] {
+			t.Errorf("%s stands at %v, want %v", factor.Kind, got, levels[factor.Kind])
+		}
 		want := health.Short
 		if factor.Kind == health.KeptFactor || factor.Kind == health.PaymentsFactor {
 			want = health.OnTarget
@@ -195,6 +199,22 @@ func TestTheWholePage(t *testing.T) {
 	}
 	if page.Missing != nil || !page.CanEdit || page.Empty {
 		t.Errorf("missing %v, %t, %t", page.Missing, page.CanEdit, page.Empty)
+	}
+}
+
+// A loan that is paid with transfers is not spending, but it has to be paid.
+func TestPaymentsOfLoansAreNamed(t *testing.T) {
+	list := months(0, 2, 4000, 2500)
+	for month := time.Month(0); month <= 2; month++ {
+		out := paid(fmt.Sprint("loan", int(month)), on(month, 3), usd(-1500), "")
+		out.TransferAccountID = "home"
+		in := out
+		in.ID, in.AccountID, in.TransferAccountID = out.ID+"-in", "home", "checking" // What is owed falls by it.
+		list = append(list, out, in)
+	}
+	page := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(12000)), owes("home", domain.TypeMortgage, 300000, 1500, 0)}, list...).page(t)
+	if k := page.Kept; k.Loans == nil || *k.Loans != usd(1500) || k.Out != usd(2500) || k.Left != usd(1500) || page.Reserve.Month != usd(4000) {
+		t.Errorf("%+v", page.Kept)
 	}
 }
 
