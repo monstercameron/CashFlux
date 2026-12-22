@@ -207,3 +207,26 @@ func TestRowFactsAbreast(t *testing.T) {
 		t.Errorf("%d facts have no words", len(empty))
 	}
 }
+
+// On a phone the button of a short row stands beside its only line of details, so that the row takes
+// two lines and not three.
+func TestButtonsShareTheLineOfAShortRow(t *testing.T) {
+	pay := []widgets.Action{action("pay", "Pay", nil)}
+	rate := []design.Fact{{Text: "24.99% a year"}}
+	for _, c := range []struct {
+		name   string
+		row    design.Row
+		beside bool
+	}{
+		{"one line", design.Row{Facts: rate, Actions: pay}, true},
+		{"two lines", design.Row{Facts: rate, Note: "Due Friday", Actions: pay}, false},
+		{"nothing below the title", design.Row{Actions: pay}, false},
+		{"a meter between them", design.Row{Facts: rate, Meter: &design.Meter{Percent: 5}, Actions: pay}, false},
+	} {
+		c.row.ID, c.row.Title = "card", "Travel card"
+		s, _, _ := drawRows(t, "/t", c.row)
+		if got := len(s.QueryAll("[data-row] div > [role=group]")) == 1; got != c.beside {
+			t.Errorf("%s: the button is beside the details: %t, want %t", c.name, got, c.beside)
+		}
+	}
+}

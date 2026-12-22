@@ -108,10 +108,16 @@ var (
 			css.Container(slimList, css.Decls("grid-column: 2 / -1; hyphens: auto")))
 	}}
 	rowDetailsStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; overflow-wrap: anywhere"),
+		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); flex: 1 1 auto; display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; overflow-wrap: anywhere"),
 			// The course of the row stands beside them, below the amount.
 			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2 / 4"), css.Container(slimList, css.Decls("grid-column: 2 / -1"))),
 			css.Container(wideList, css.Decls("grid-column: 2; grid-row: 2"), css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2"))))
+	}}
+	// In a narrow list the details of a short row share their line with its buttons, which go below them
+	// when the words do not fit beside each other.
+	shortLineStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: var(--fw-space-2xs) var(--fw-space-sm); min-width: 0"),
+			css.Container(wideList, css.Decls("display: contents")))
 	}}
 	// Under a finger the whole row opens the record. The other controls lie above that.
 	titleLink = ds.Lazy{Build: func() css.Sheet {

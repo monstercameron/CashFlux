@@ -43,8 +43,14 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		parts = append(parts, h.IfElse(selection.active, func(ctx context.Context) h.Node { return selection.rowBox(ctx, item, id) }, left),
 			h.Div(rowTitleStyle.Sheet(), h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
 	}
-	if details := rowDetails(ctx, item, o.Abreast); len(details) > 0 {
-		parts = append(parts, h.Div(append(details, rowDetailsStyle.Sheet(), h.Data("beside", strconv.FormatBool(row.hasCourse())))...))
+	details := rowDetails(ctx, item, o.Abreast)
+	short := row.short() && len(details) == 1
+	below := h.Fragment()
+	if len(details) > 0 {
+		below = h.Div(append(details, rowDetailsStyle.Sheet(), h.Data("beside", strconv.FormatBool(row.hasCourse())))...)
+	}
+	if !short {
+		parts = append(parts, below)
 	}
 	if row.Brief && len(row.Facts) > 0 {
 		parts = append(parts, h.Div(briefFactsStyle.Sheet(), facts(item)))
@@ -65,7 +71,11 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	}
 	if len(row.Actions) > 0 {
 		last := row.Actions[min(maxActions, len(row.Actions))-1]
-		parts = append(parts, h.Div(rowActionsStyle.Sheet(), bare(last), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item)))
+		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
+		if short {
+			buttons = h.Div(shortLineStyle.Sheet(), below, buttons)
+		}
+		parts = append(parts, buttons)
 	}
 	if row.Switch != nil {
 		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), rowSwitch(ctx, item)))
@@ -74,6 +84,12 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		parts = append(parts, h.Div(rowMenuStyle.Sheet(), h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
 	}
 	return h.Fragment(parts...)
+}
+
+// short reports that nothing but a line of details is between the title and the buttons, so that in a
+// narrow list they can share a line.
+func (r Row) short() bool {
+	return len(r.Actions) > 0 && !r.compact && !r.Brief && r.Meter == nil && len(r.Shares) == 0 && !r.hasCourse()
 }
 
 // menuControl is on the element around the menu's button, which also holds the popup.
