@@ -37,10 +37,9 @@ func TestOwnedScreenTranslationsRenderWithoutFormattingErrors(t *testing.T) {
 	}{
 		"credit": {
 			{key: "credit.balanceOfLimit", args: []any{"$500", "$1,000"}},
-			{key: "credit.aggUtil", args: []any{"50%"}},
-			{key: "credit.missingLimitNote", args: []any{2}},
-			{key: "credit.utilTarget"},
-			{key: "credit.f.util.curve"},
+			{key: "credit.uses", args: []any{50}},
+			{key: "credit.someNoLimit", args: []any{2}},
+			{key: "credit.within"},
 		},
 		"duplicates": {
 			{key: "duplicates.groupCount", args: []any{3}},

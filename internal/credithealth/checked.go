@@ -14,6 +14,9 @@ import (
 // ErrMissingBalance distinguishes an unavailable card balance from a known zero.
 var ErrMissingBalance = errors.New("credit health: card balance unavailable")
 
+// ErrUnsupportedCurrency means that a currency is not one whose decimals are known.
+var ErrUnsupportedCurrency = errors.New("credit health: unsupported currency")
+
 // CardSnapshot retains each card's recorded balance and limit currencies.
 // Targets are in the account currency. Err means its monetary facts cannot be
 // computed; UtilErr applies only to the displayed native utilization ratio.

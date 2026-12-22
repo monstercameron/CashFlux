@@ -96,12 +96,11 @@ type debtPanelProps struct{ App *appstate.App }
 
 // --- shared debt view -----------------------------------------------------------
 
-// debtView is what the debt tiles share: the kernel's figures about the debts and the saved plan, the
-// bands that tint a card, and the engine variables that the formulas are built on.
+// debtView is what the debt tiles share: the kernel's figures about the debts and the saved plan, and the
+// bands that tint a card.
 type debtView struct {
 	debt.OldPage
 	Cfg  uistate.DebtConfig
-	Vars map[string]float64
 	Defs []customfields.Def
 	// HasCC and HasLoans say which of the other panels have something to show.
 	HasCC, HasLoans bool
@@ -153,7 +152,7 @@ func computeDebtView(app *appstate.App) debtView {
 	if err != nil {
 		return debtView{Problem: uistate.T("debt.unavailable")}
 	}
-	view := debtView{OldPage: page, Cfg: cfg, Vars: liveEngineVars(app), Defs: app.CustomFieldDefsFor("account")}
+	view := debtView{OldPage: page, Cfg: cfg, Defs: app.CustomFieldDefsFor("account")}
 	for _, d := range page.Debts {
 		view.HasCC = view.HasCC || d.Account.Type == domain.TypeCreditCard
 		view.HasLoans = view.HasLoans || d.Account.IsInstallment()
@@ -196,8 +195,7 @@ func debtSummaryWidget(props debtSummaryProps) ui.Node {
 		}
 	}
 
-	// How much of the cards is used still comes from the formula variables; the rest is the kernel's.
-	util := v.Vars["credit_utilization"]
+	util := creditUse()
 	debtHeroStat := func(label, value, extraCls string) ui.Node {
 		cls := "debt-stat"
 		if extraCls != "" {
@@ -212,8 +210,8 @@ func debtSummaryWidget(props debtSummaryProps) ui.Node {
 		})
 	}
 	chips := Div(css.Class("debt-chips"),
-		If(v.Vars["credit_limit_total"] > 0,
-			debtHeroStat(uistate.T("debt.creditUtilization"), fmt.Sprintf("%.0f%%", util), "debt-band-"+v.Cfg.UtilizationBand(util))),
+		If(util >= 0,
+			debtHeroStat(uistate.T("debt.creditUtilization"), fmt.Sprintf("%d%%", util), "debt-band-"+v.Cfg.UtilizationBand(float64(util)))),
 		debtHeroStat(uistate.T("debt.minPaymentsMonthly"), fmtMoney(v.Minimums.Amount), ""),
 		If(v.Assets.Amount.IsPositive(), debtHeroStat(uistate.T("debt.debtToAsset"), fmt.Sprintf("%d%%", v.Share), "")),
 		debtHeroStat(uistate.T("debt.debtsCount"), strconv.Itoa(v.owing()), ""),

@@ -30,7 +30,7 @@ import (
 func coachAlerts(v debtView) []debtcoach.Alert {
 	in := debtcoach.Input{
 		Assets: v.Assets.Amount.Amount, Liabilities: v.Owed.Amount.Amount,
-		CreditUtilPct: v.Vars["credit_utilization"],
+		CreditUtilPct: float64(max(0, creditUse())),
 		MinOnlyMonths: v.Alone, MinOnlyOK: v.Alone > 0,
 		WarnUtilPct: v.Cfg.WarnUtilizationPct, HighUtilPct: v.Cfg.HighUtilizationPct,
 	}

@@ -83,13 +83,9 @@ var vSweepKeys = Catalog{
 
 	// ── C354: two 0–100 scores must not share a name ────────────────────────
 	// /health showed 73 "Good" with a green ring and /credit showed 55 "Good"
-	// with a green ring, both labelled "…health". A reader comparing them had no
-	// way to tell they were different scales measuring different things. The
-	// credit proxy is about HABITS — utilization, payment history, age — so it
-	// says so, and "Financial health" keeps the name it earned.
+	// with a green ring, both labelled "…health". The Credit screen gives no score
+	// any more. Reports and formulas still have the estimate, under this name.
 	"nav.credit":               "Credit habits",
-	"credit.pageTitle":         "Credit habits",
-	"credit.ringLabel":         "Credit-habits score: %d out of 100 — %s",
 	"detail6.creditScoreLabel": "Credit-habits score (CashFlux estimate — not a bureau score)",
 
 	// ── C348: name the overlap between the page's three lists ───────────────
@@ -110,14 +106,13 @@ var vSweepKeys = Catalog{
 	// ── C359: each page states its own question ─────────────────────────────
 	// /debt showed /credit's whole panel verbatim. It carries the headline as
 	// context for the payoff plan now, and hands off for the rest.
-	"credit.seeFullPanel":   "See what's driving this score, card by card →",
-	"debt.creditSummarySub": "How your card habits are scoring — the detail lives on Credit habits",
+	"debt.creditSummarySub": "How much of your limits you use. Each card is on Credit habits.",
 	// A page's subtitle is where it declares its own question (R58). These three
 	// described their CONTENTS, which is how three surfaces came to look like
 	// they were doing each other's jobs.
 	"screen.netWorthSub": "What moved your net worth, and what it means",
 	"screen.insightsSub": "The assistant's read on your spending — a tab of the assistant hub",
-	"screen.creditSub":   "What your card habits are doing to your score — local, private, no bureau",
+	"screen.creditSub":   "How much of your credit limits you use, and which payments were found",
 
 	// ── C360: sweep polish ──────────────────────────────────────────────────
 	// /split's running-balance rows printed the amount in the label AND in the
