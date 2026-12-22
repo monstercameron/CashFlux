@@ -282,8 +282,13 @@ func (s screen) enter(label, text string) { s.Field(label).Input(text) }
 // them match, so each letter goes to the one that is there.
 func (s screen) names(name string) {
 	const field = "What is it for?"
-	s.User.Press(s.Field(field), "ArrowDown")
-	s.WaitFor("the ideas", func() bool { return len(s.QueryAll(`[role="option"]`)) > 0 })
+	s.WaitFor("the ideas", func() bool {
+		if len(s.QueryAll(`[role="option"]`)) > 0 {
+			return true
+		}
+		s.User.Press(s.Field(field), "ArrowDown") // again when the field was drawn anew meanwhile
+		return false
+	})
 	for _, letter := range name {
 		s.User.Type(s.Field(field), string(letter))
 	}

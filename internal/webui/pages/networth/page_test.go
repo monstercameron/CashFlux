@@ -221,6 +221,7 @@ func TestTimeShown(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth?months=7")
 	sees(t, s, "more than on Oct 1, 2025.")
+	s.WaitFor("the picker", func() bool { return len(s.QueryAll("select")) > 0 })
 	picker := s.QueryAll("select")[0]
 	if picker.Value() != "6" {
 		t.Errorf("an unknown number of months shows %q", picker.Value())

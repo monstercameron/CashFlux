@@ -77,6 +77,7 @@ func TestSuggestions(t *testing.T) {
 	s.User.Click(add[0])
 	s.WaitFor("the message", has(s, "To-do added"))
 	s.WaitFor("the rest", has(s, "Suggested for you 1"))
+	s.WaitFor("the added one to go", func() bool { return len(s.QueryAll(`[data-group="suggested"] [role="group"] button`)) == 2 })
 	s.Press("button", "Not now")
 	s.WaitFor("the message", has(s, "Hidden for 30 days"))
 	s.WaitFor("the list to stand alone", lacks(s, "Suggested for you"))

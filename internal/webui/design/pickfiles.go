@@ -100,9 +100,13 @@ func (p *filePicker) take(ctx context.Context, reset *rx.Signal[uint64]) func([]
 		if len(files) == 0 {
 			return
 		}
-		for _, file := range files {
-			line := picked{id: kernel.NewID(), file: file}
-			p.files.Update(func(all []picked) []picked { return append(slices.Clone(all), line) })
+		// All lines are there before the first file is read, so that none misses how a file went.
+		lines := make([]picked, len(files))
+		for i, file := range files {
+			lines[i] = picked{id: kernel.NewID(), file: file}
+		}
+		p.files.Update(func(all []picked) []picked { return append(slices.Clone(all), lines...) })
+		for _, line := range lines {
 			p.add(line)
 		}
 		rx.AfterCommit(ctx, func() { reset.Update(func(n uint64) uint64 { return n + 1 }) })
