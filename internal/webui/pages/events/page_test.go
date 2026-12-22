@@ -85,6 +85,7 @@ func TestEditAndRemove(t *testing.T) {
 	s.Press("button", "Edit")
 	s.Press("button", "Remove event")
 	s.WaitFor("the event to go", has(s, "Find out what a trip or a project costs"))
+	s.WaitFor("the message", has(s, "Event removed")) // the one before it offers Undo as well
 	s.Press("button", "Undo")
 	s.WaitFor("the event to return", has(s, "Lisbon has cost $125.50 so far."))
 }
