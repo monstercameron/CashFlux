@@ -95,7 +95,7 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 			problems.Add("id", ProblemMissing)
 			return problems.Err()
 		}
-		plan, err := planTransfer(tx, t, dateutil.DayStart(tx.Now()))
+		plan, err := planTransfer(tx, t, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -113,10 +113,8 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 		if t.Shown != nil && *t.Shown != plan.TransferPreview {
 			return kernel.ErrConflict
 		}
-		for _, row := range plan.rows.All() {
-			if err := kernel.Create(tx, kernel.Transactions, row); err != nil {
-				return err
-			}
+		if err := createRows(tx, plan.rows); err != nil {
+			return err
 		}
 		return payBill(tx, t.Bill)
 	})
@@ -125,6 +123,24 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 	}
 	out.Receipt = receipt
 	return out, nil
+}
+
+// book makes a transfer that another command decided on.
+func book(tx *kernel.Tx, t Transfer, today time.Time) error {
+	plan, err := planTransfer(tx, t, today)
+	if err != nil {
+		return err
+	}
+	return createRows(tx, plan.rows)
+}
+
+func createRows(tx *kernel.Tx, rows transfer.Rows) error {
+	for _, row := range rows.All() {
+		if err := kernel.Create(tx, kernel.Transactions, row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // payBill records that a due date of a bill has been paid.

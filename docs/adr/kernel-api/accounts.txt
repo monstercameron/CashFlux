@@ -1,6 +1,10 @@
 The exported API of internal/kernel/accounts. Written by: go run ./tools/kernelgate -update
 
+const ProblemAccountGone
 const ProblemArchived
+const ProblemAutomaticAccount
+const ProblemAutomaticRate
+const ProblemBalanceUnknown
 const ProblemCurrencyFixed
 const ProblemCustom
 const ProblemDefaultArchived
@@ -18,7 +22,10 @@ const ProblemNoCash
 const ProblemNoRate
 const ProblemNotOnStatement
 const ProblemNotPositive
+const ProblemNotSpendable
+const ProblemOtherCurrency
 const ProblemRange
+const ProblemReservedUnknown
 const ProblemSameAccount
 const ProblemShares
 const ProblemUnusable
@@ -79,6 +86,25 @@ PreviewTransfer(ctx context.Context, t Transfer) (TransferPreview, error)
 // Transfer moves money between two accounts, books the fee, and marks the bill it pays.
 Transfer(ctx context.Context, t Transfer) (Transferred, error)
 
+// Sweeps returns the rules that keep an amount in an account and move the rest, with the
+// transfers they suggest today.
+Sweeps(ctx context.Context) (Sweeps, error)
+// AddSweepRule creates a rule.
+AddSweepRule(ctx context.Context, draft SweepDraft) (kernel.Receipt, error)
+// RemoveSweepRule deletes a rule. What it moved before stays.
+RemoveSweepRule(ctx context.Context, ruleID string) (kernel.Receipt, error)
+// ApproveSweep makes the suggested transfer. It is refused when the rule suggests something
+// else by now. The rule then waits until its next turn.
+ApproveSweep(ctx context.Context, suggestion SweepSuggestion, description string) (Transferred, error)
+// DismissSweep makes a rule wait until its next turn without moving anything.
+DismissSweep(ctx context.Context, suggestion SweepSuggestion) (kernel.Receipt, error)
+// RunMonthlySweep moves what the account chosen in the preferences holds above the amount to
+// keep, once a month. The app calls it when it starts.
+RunMonthlySweep(ctx context.Context, description string) (AutomaticMove, error)
+// RunMonthlyRoundUp moves the spare change of last month's expenses, once a month. The app calls
+// it when it starts.
+RunMonthlyRoundUp(ctx context.Context, description string) (AutomaticMove, error)
+
 // GroupForm returns what the form for a group shows. An empty id is a new group.
 GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 // AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -104,6 +130,12 @@ StatementStatement
 // Difference is the one the person saw. The command is refused when it is another one now.
 Differencemoney.Money
 Descriptionstring
+}
+type AutomaticMove struct {
+kernel.Receipt
+Fromstring
+Tostring
+Amountmoney.Money
 }
 type Balance struct {
 AccountIDstring
@@ -297,6 +329,47 @@ Descriptionstring
 Payeestring
 // Amount is what it does to the balance as a person reads it.
 Amountmoney.Money
+}
+type SweepDraft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+FromAccountIDstring
+ToAccountIDstring
+// Keep is what stays in the first account, in its currency.
+Keepmoney.Money
+// Cadence is monthly when it is left out.
+Cadencedomain.SweepCadence
+}
+type SweepRule struct {
+IDstring
+// From and To are the names of the accounts, or "" for one that is gone.
+Fromstring
+Tostring
+Keepmoney.Money
+Cadencedomain.SweepCadence
+Pausedbool
+// Problem says why the rule cannot suggest anything as it is. It is nil for a working rule.
+Problem*kernel.Problem
+}
+type SweepSuggestion struct {
+// ID names this one occasion. Approving it twice moves the money once.
+IDstring
+RuleIDstring
+FromAccountIDstring
+Fromstring
+ToAccountIDstring
+Tostring
+Amountmoney.Money
+// Balance is what the account holds today, after the suggestions before this one.
+Balancemoney.Money
+Keepmoney.Money
+// Reserved is what is set aside for goals and other plans.
+Reservedmoney.Money
+}
+type Sweeps struct {
+Suggestions[]SweepSuggestion
+Rules[]SweepRule
+CanEditbool
 }
 type Transfer struct {
 // ID comes from kernel.NewID when the form opens. Sending the form twice moves the money once.

@@ -3,8 +3,8 @@
 package accountselect
 
 import (
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/sweep"
 )
 
 // Active returns the accounts that are not archived, in their given order.
@@ -19,8 +19,8 @@ func Active(accounts []domain.Account) []domain.Account {
 }
 
 // SweepPairAccounts narrows the sweep pickers to pairs a rule can hold, using
-// the rule PutSweepRule applies (appstate.SweepPairError): distinct, active
-// accounts in one currency, with a source that is not a liability. from and to
+// sweep.Fits: distinct, active
+// accounts in one currency, with a source that holds cash. from and to
 // are the accounts each side may offer (see TransferAccounts). With a source
 // chosen, the destinations are the accounts it can sweep into. With a
 // destination chosen, the sources are the accounts that can sweep into it. With
@@ -36,7 +36,7 @@ func SweepPairAccounts(from, to []domain.Account, srcID, dstID string) (fromOut,
 	pairOK := func(srcAcct, dstAcct string) bool {
 		s, sok := byID[srcAcct]
 		d, dok := byID[dstAcct]
-		return sok && dok && appstate.SweepPairError(s, d) == nil
+		return sok && dok && sweep.Fits(s, d)
 	}
 	hasPartner := func(id string) bool {
 		for _, d := range to {

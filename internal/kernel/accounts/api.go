@@ -66,6 +66,25 @@ type API interface {
 	// Transfer moves money between two accounts, books the fee, and marks the bill it pays.
 	Transfer(ctx context.Context, t Transfer) (Transferred, error)
 
+	// Sweeps returns the rules that keep an amount in an account and move the rest, with the
+	// transfers they suggest today.
+	Sweeps(ctx context.Context) (Sweeps, error)
+	// AddSweepRule creates a rule.
+	AddSweepRule(ctx context.Context, draft SweepDraft) (kernel.Receipt, error)
+	// RemoveSweepRule deletes a rule. What it moved before stays.
+	RemoveSweepRule(ctx context.Context, ruleID string) (kernel.Receipt, error)
+	// ApproveSweep makes the suggested transfer. It is refused when the rule suggests something
+	// else by now. The rule then waits until its next turn.
+	ApproveSweep(ctx context.Context, suggestion SweepSuggestion, description string) (Transferred, error)
+	// DismissSweep makes a rule wait until its next turn without moving anything.
+	DismissSweep(ctx context.Context, suggestion SweepSuggestion) (kernel.Receipt, error)
+	// RunMonthlySweep moves what the account chosen in the preferences holds above the amount to
+	// keep, once a month. The app calls it when it starts.
+	RunMonthlySweep(ctx context.Context, description string) (AutomaticMove, error)
+	// RunMonthlyRoundUp moves the spare change of last month's expenses, once a month. The app calls
+	// it when it starts.
+	RunMonthlyRoundUp(ctx context.Context, description string) (AutomaticMove, error)
+
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
 	GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 	// AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -197,4 +216,13 @@ const (
 	ProblemNoCash      = "accounts.problem.noCash"
 	ProblemNoRate      = "accounts.problem.noRate"
 	ProblemNotPositive = "accounts.problem.notPositive"
+
+	ProblemAccountGone     = "accounts.problem.accountGone"
+	ProblemNotSpendable    = "accounts.problem.notSpendable"
+	ProblemOtherCurrency   = "accounts.problem.otherCurrency"
+	ProblemBalanceUnknown  = "accounts.problem.balanceUnknown"
+	ProblemReservedUnknown = "accounts.problem.reservedUnknown"
+
+	ProblemAutomaticAccount = "accounts.problem.automaticAccount"
+	ProblemAutomaticRate    = "accounts.problem.automaticRate"
 )

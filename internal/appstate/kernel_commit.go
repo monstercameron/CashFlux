@@ -38,8 +38,8 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 				failures = append(failures, err)
 				continue
 			}
-			// A balance correction is not something that happened, so nothing follows from it.
-			if !txn.IsBalanceCheckpoint() {
+			// Nothing follows from a balance correction, or from the household moving its own money.
+			if !txn.IsBalanceCheckpoint() && !txn.IsTransfer() {
 				added = append(added, txn)
 			}
 		}

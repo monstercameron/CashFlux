@@ -26,6 +26,15 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.noCash":           "%s only has a value. Money cannot be moved into it or out of it.",
 	"accounts.problem.noRate":           "There is no exchange rate from %s to %s. Enter the amount that arrived.",
 	"accounts.problem.notPositive":      "Enter an amount of more than zero.",
+	"workflows.sweepTransfer":          "Surplus sweep",
+	"workflows.roundUpTransfer":        "Round-up savings",
+	"accounts.problem.accountGone":      "One of its accounts is gone. Remove this rule.",
+	"accounts.problem.notSpendable":     "%s does not hold cash, so nothing can be moved out of it like this.",
+	"accounts.problem.otherCurrency":    "Choose two accounts with the same currency.",
+	"accounts.problem.balanceUnknown":   "The balance of %s cannot be worked out, so nothing is suggested.",
+	"accounts.problem.reservedUnknown":  "It is not clear how much of %s is set aside for goals, so nothing is suggested. Check the exchange rates.",
+	"accounts.problem.automaticAccount": "The monthly transfer did not run, because one of its accounts cannot be used. Choose another one under Workflows.",
+	"accounts.problem.automaticRate":    "The monthly transfer did not run, because there is no exchange rate from %s to %s.",
 }
 
 func init() {

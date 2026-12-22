@@ -39,11 +39,8 @@ var accountsViewFixKeys = Catalog{
 
 	// An institution that was removed while its editor was open.
 
-	// A sweep whose money moved but whose suggestion could not be marked as handled.
-	"acctSweep.postedUnmarked": "The money was moved, but this suggestion could not be marked as done. Check your transfers before approving it again.",
-
-	// A sweep approved for a different amount than the one this rule already moved in this period.
-	"acctSweep.alreadyPosted": "This rule already moved money in this period, so nothing new was moved.",
+	// A suggestion approved a second time.
+	"acctSweep.alreadyPosted": "This was already moved, so nothing new was moved.",
 
 	// Sweep rule removal. %s = the rule, written out as a sentence.
 	"acctSweepCfg.removeAria":    "Remove this rule: %s",

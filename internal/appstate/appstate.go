@@ -489,7 +489,6 @@ type appReadCaches struct {
 	earmarks        revCache[domain.Earmark]
 	cancellations   revCache[domain.SubscriptionCancellation]
 	artifacts       revCache[domain.Artifact]
-	sweepRules      revCache[domain.SweepRule]
 	paidMapRev      uint64
 	paidMapLoaded   bool
 	paidMap         map[string]int64

@@ -3,6 +3,8 @@ SPDX-License-Identifier: MIT
 
 Correcting the balance of an account. Go: reconcile.Correction, reconcile.Stated.
 Moving money between two accounts. Go: transfer.Leaving, transfer.Arriving.
+Moving what an account holds beyond what it should keep. Go: sweep.Excess.
+Rounding expenses up. Go: savings.RoundUpDelta, sweep.RoundUps.
 
 An account that is a debt may store what is owed as a positive number (`owed = true`). People always
 read and type money owed as a negative number.
@@ -65,5 +67,46 @@ theorem transfer_keeps_worth (fromOwed toOwed : Bool) (fromBooked toBooked amoun
       = flip fromOwed fromBooked + flip toOwed toBooked - fee := by
   rw [flip_add, flip_add, flip_add, leaving_shows, leaving_shows, arriving_shows]
   omega
+
+/-- What has to stay in an account: the amount to keep and what is reserved. -/
+def floor (keep reserved : Int) : Int := keep + max 0 reserved
+
+/-- What can leave an account. -/
+def excess (balance keep reserved : Int) : Int :=
+  if balance ≤ floor keep reserved then 0 else balance - floor keep reserved
+
+theorem excess_nonneg (balance keep reserved : Int) : 0 ≤ excess balance keep reserved := by
+  unfold excess; split <;> omega
+
+/-- **A sweep never touches the amount to keep or the reserved money.** -/
+theorem excess_leaves_floor (balance keep reserved amount : Int)
+    (some : 0 < amount) (within : amount ≤ excess balance keep reserved) :
+    floor keep reserved ≤ balance - amount := by
+  unfold excess at within; split at within <;> omega
+
+/-- It moves everything else, so a second sweep right after it finds nothing. -/
+theorem excess_once (balance keep reserved : Int) :
+    excess (balance - excess balance keep reserved) keep reserved = 0 := by
+  unfold excess; repeat' split
+  all_goals omega
+
+/-- What rounding an amount up to a multiple of `step` adds. -/
+def roundUp (spent step : Nat) : Nat := if spent % step = 0 then 0 else step - spent % step
+
+/-- **The rounded amount is a multiple of the step.** -/
+theorem roundUp_reaches (spent step : Nat) (positive : 0 < step) :
+    (spent + roundUp spent step) % step = 0 := by
+  unfold roundUp
+  split
+  · simpa
+  · have small := Nat.mod_lt spent positive
+    have whole : spent + (step - spent % step) = step * (spent / step + 1) := by
+      have := Nat.div_add_mod spent step
+      rw [Nat.mul_add, Nat.mul_one]; omega
+    rw [whole, Nat.mul_mod_right]
+
+/-- It is the nearest one: less than a whole step is added. -/
+theorem roundUp_lt (spent step : Nat) (positive : 0 < step) : roundUp spent step < step := by
+  unfold roundUp; split <;> omega
 
 end CashFlux.Accounts

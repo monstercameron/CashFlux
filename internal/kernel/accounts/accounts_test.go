@@ -114,6 +114,7 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 	}
 	bank := directory.Rows[0].InstitutionEdit
 	bank.Note = "Ask for Sam"
+	extra := sweeps(t, api).Suggestions[0]
 	return map[string]command{
 		"archive": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			return a.SetArchived(ctx, "spare", true)
@@ -138,6 +139,17 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 			done, err := a.Transfer(ctx, moved)
 			return done.Receipt, err
 		}},
+		"add sweep rule": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.AddSweepRule(ctx, accounts.SweepDraft{ID: "more", FromAccountID: "spare", ToAccountID: "savings", Keep: money.New(5_00, "USD"), Cadence: domain.SweepWeekly})
+		}},
+		"remove sweep rule": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.RemoveSweepRule(ctx, "rest")
+		}},
+		"approve sweep": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			done, err := a.ApproveSweep(ctx, extra, "Extra")
+			return done.Receipt, err
+		}},
+		"dismiss sweep": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) { return a.DismissSweep(ctx, extra) }},
 		"add group": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			return a.AddGroup(ctx, accounts.GroupDraft{ID: "new", Name: "New", AccountIDs: []string{"card", "checking"}})
 		}},
@@ -162,6 +174,7 @@ func organised(t *testing.T) (*kerneltest.Fixture, accounts.API) {
 		domain.AccountGroup{ID: "daily", Name: "Daily", Order: 1, AccountIDs: []string{"checking", "old"}, VarName: "day"},
 		domain.AccountGroup{ID: "rest", Name: "Rest", Order: 4, AccountIDs: []string{"savings", "card"}},
 	)
+	kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 50_00, Enabled: true})
 	kerneltest.Seed(t, f, kernel.Institutions, domain.Institution{ID: "bank", Name: "Bank", Icon: "b"})
 	held := asset("held", "Held", domain.TypeSavings)
 	held.InstitutionID = "bank"

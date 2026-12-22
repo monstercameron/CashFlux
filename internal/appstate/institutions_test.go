@@ -176,12 +176,6 @@ func TestProjectAccountStatesALiabilityFromItsOwnSign(t *testing.T) {
 
 func TestReadersOnAnAppWithoutAStoreReturnNothing(t *testing.T) {
 	var app *App
-	if got := app.SweepRules(); got != nil {
-		t.Errorf("SweepRules = %v, want nil", got)
-	}
-	if got := app.SweepProposals(time.Now()); got != nil {
-		t.Errorf("SweepProposals = %v, want nil", got)
-	}
 	if got := app.Institutions(); got != nil {
 		t.Errorf("Institutions = %v, want nil", got)
 	}

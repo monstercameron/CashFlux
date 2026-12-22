@@ -5,9 +5,14 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
@@ -44,38 +49,31 @@ func runDueScheduledWorkflowsOnBoot() {
 		}
 	}
 
-	// C184: monthly surplus sweep — move leftover balance above the configured
-	// buffer from the source account to the savings destination, once per month.
-	p := uistate.LoadPrefs()
-	cfg := appstate.SweepConfigFromPrefs(p)
-	ns, updatedPrefs, err := app.RunDueSweeps(now, cfg, p)
-	if err != nil {
-		app.Log().Error("boot run of surplus sweep failed", "err", err)
-		return
-	}
-	if ns > 0 {
-		app.Log().Info("surplus sweep executed on boot", "count", ns)
-		// Persist the updated SweepLastPeriod guard so the sweep doesn't repeat
-		// in this calendar month even after a reload.
-		uistate.PersistPrefs(updatedPrefs)
-		if resaveDataset != nil {
-			resaveDataset()
-		}
-	}
+	runMonthlyTransfers()
+}
 
-	// C183: monthly round-up batch — sum each expense's round-up delta over
-	// the calendar month and move the total to savings in one transfer, once
-	// per month.
-	nr, updatedPrefs2, err := app.RunDueRoundUps(now, updatedPrefs)
+// runMonthlyTransfers moves the surplus and last month's round-ups, each at most once a month. A
+// person who may not change records starts no transfer. Any other reason why one did not run is shown.
+func runMonthlyTransfers() {
+	host, err := uistate.Kernel()
 	if err != nil {
-		app.Log().Error("boot run of round-up batch failed", "err", err)
+		slog.Error("boot: monthly transfers", "err", err)
 		return
 	}
-	if nr > 0 {
-		app.Log().Info("round-up batch executed on boot", "count", nr)
-		// Persist the updated RoundUpLastPeriod guard.
-		uistate.PersistPrefs(updatedPrefs2)
-		if resaveDataset != nil {
+	for _, run := range []struct {
+		move        func(context.Context, string) (accounts.AutomaticMove, error)
+		description string
+	}{
+		{host.Accounts.RunMonthlySweep, "workflows.sweepTransfer"},
+		{host.Accounts.RunMonthlyRoundUp, "workflows.roundUpTransfer"},
+	} {
+		moved, err := run.move(context.Background(), uistate.T(run.description))
+		switch {
+		case errors.Is(err, kernel.ErrForbidden):
+		case err != nil:
+			slog.Error("boot: monthly transfer", "err", err)
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+		case moved.Changed() && resaveDataset != nil:
 			resaveDataset()
 		}
 	}

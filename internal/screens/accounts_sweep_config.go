@@ -5,7 +5,7 @@
 package screens
 
 import (
-	"log/slog"
+	"context"
 	"strconv"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
@@ -14,6 +14,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -46,25 +48,13 @@ func SweepRulesForm(props SweepRulesFormProps) ui.Node {
 	cadence := ui.UseState(string(domain.SweepMonthly))
 	errMsg := ui.UseState("")
 
-	accounts := app.Accounts()
-	names := map[string]string{}
-	curOf := map[string]string{}
-	for _, a := range accounts {
-		names[a.ID] = a.Name
-		curOf[a.ID] = a.Currency
-	}
-	// nameOf is the account's name, or a localized "Unknown account" for a rule whose account no
-	// longer exists, so its row never renders blank.
-	nameOf := func(accountID string) string {
-		if n := names[accountID]; n != "" {
-			return n
-		}
-		return uistate.T("acctSweepCfg.unknownAccount")
-	}
-	// keepCurrency is the currency a rule's keep amount is shown in: its source account's, or the
-	// base currency when that account no longer exists.
+	ruleID, renewRule := useNewID()
+
+	all := app.Accounts()
+	// keepCurrency is the currency the amount to keep is typed in: the source account's, or the base
+	// currency until one is chosen.
 	keepCurrency := func(accountID string) string {
-		if c := curOf[accountID]; c != "" {
+		if c := accountselect.CurrencyOf(all, accountID); c != "" {
 			return c
 		}
 		return accountedit.BaseCurrencyOrDefault(app.Settings().BaseCurrency)
@@ -76,41 +66,36 @@ func SweepRulesForm(props SweepRulesFormProps) ui.Node {
 			errMsg.Set(uistate.T("acctSweepCfg.pickTwo"))
 			return
 		}
-		keepMinor, err := money.ParseMinor(keep.Get(), currency.Decimals(curOf[source]))
+		keepMinor, err := money.ParseMinor(keep.Get(), currency.Decimals(keepCurrency(source)))
 		if err != nil || keepMinor < 0 {
 			errMsg.Set(uistate.T("acctSweepCfg.keepInvalid"))
 			return
 		}
-		if _, err := app.PutSweepRule(domain.SweepRule{
-			SourceAccountID: source, DestAccountID: dest, KeepMinor: keepMinor,
-			Cadence: domain.SweepCadence(cadence.Get()), Enabled: true,
+		if err := runAccounts(func(ctx context.Context, api accounts.API) error {
+			_, err := api.AddSweepRule(ctx, accounts.SweepDraft{ID: ruleID, FromAccountID: source, ToAccountID: dest,
+				Keep: money.New(keepMinor, keepCurrency(source)), Cadence: domain.SweepCadence(cadence.Get())})
+			return err
 		}); err != nil {
-			slog.Error("sweep rules: save rule", "error", err)
-			errMsg.Set(acctWriteErrorText(err))
+			errMsg.Set(uistate.KernelProblem(err))
 			return
 		}
+		renewRule()
 		src.Set("")
 		dst.Set("")
 		keep.Set("")
 		errMsg.Set("")
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 	}))
 
-	rules := app.SweepRules()
 	var ruleNodes []ui.Node
-	for _, r := range rules {
-		ruleNodes = append(ruleNodes, WithKey(ui.CreateElement(sweepRuleRow, sweepRuleRowProps{
-			Rule: r, FromName: nameOf(r.SourceAccountID), ToName: nameOf(r.DestAccountID),
-			KeepStr: fmtMoney(money.New(r.KeepMinor, keepCurrency(r.SourceAccountID))),
-		}), r.ID))
+	for _, r := range loadSweeps(app).Rules {
+		ruleNodes = append(ruleNodes, WithKey(ui.CreateElement(sweepRuleRow, r), r.ID))
 	}
 
 	// The pickers list only accounts that can take part in a sweep. A sweep is a cash
 	// transfer, so it uses the transfer eligibility rule (accountselect.TransferAccounts):
 	// liquid cash sources only, no valuation-only destinations, liabilities labelled as
 	// payments, and each side excludes the other's selection.
-	transferFrom, transferTo := accountselect.TransferAccounts(accounts, src.Get(), dst.Get())
+	transferFrom, transferTo := accountselect.TransferAccounts(all, src.Get(), dst.Get())
 	sweepFrom, sweepTo := accountselect.SweepPairAccounts(transferFrom, transferTo, src.Get(), dst.Get())
 	cadenceOpts := sweepCadenceOptions()
 
@@ -200,39 +185,35 @@ func sweepCadenceOptions() []uiw.SelectOption {
 	return opts
 }
 
-type sweepRuleRowProps struct {
-	Rule     domain.SweepRule
-	FromName string
-	ToName   string
-	KeepStr  string
-}
-
-// sweepRuleRow renders one saved sweep rule with a delete button. It is its own
-// component so the delete hook stays stable across the rules loop.
-func sweepRuleRow(props sweepRuleRowProps) ui.Node {
-	app := appstate.Default
-	ruleText := uistate.T("acctSweepCfg.ruleLine", props.KeepStr, props.FromName, props.ToName,
-		sweepCadenceLabel(props.Rule.Cadence))
+// sweepRuleRow renders one saved sweep rule with a delete button, and why it cannot work if it
+// cannot. It is its own component so the delete hook stays stable across the rules loop.
+func sweepRuleRow(rule accounts.SweepRule) ui.Node {
+	// An account that no longer exists reads "Unknown account", so the row never renders blank.
+	name := func(account string) string {
+		return ifStr(account != "", account, uistate.T("acctSweepCfg.unknownAccount"))
+	}
+	ruleText := uistate.T("acctSweepCfg.ruleLine", fmtMoney(rule.Keep), name(rule.From), name(rule.To), sweepCadenceLabel(rule.Cadence))
+	var problem []string
+	if rule.Problem != nil {
+		problem = append(problem, uistate.KernelProblem(&kernel.InvalidError{Problems: []kernel.Problem{*rule.Problem}}))
+	}
 	del := ui.UseEvent(Prevent(func() {
 		uistate.ConfirmModal(uistate.T("acctSweepCfg.removeConfirm", ruleText), true, func(ok bool) {
-			if !ok {
-				return
+			if ok {
+				changeAccounts(func(ctx context.Context, api accounts.API) error {
+					_, err := api.RemoveSweepRule(ctx, rule.ID)
+					return err
+				})
 			}
-			if err := app.DeleteSweepRule(props.Rule.ID); err != nil {
-				postAcctWriteError("delete sweep rule", err)
-				return
-			}
-			uistate.RequestPersist()
-			uistate.BumpDataRevision()
 		})
 	}))
 	// The wrapper carries the row's test id: EntityRow renders the row itself.
-	return Div(css.Class("acct-s3-item"), Attr("data-testid", "sweep-rule-row-"+props.Rule.ID),
+	return Div(css.Class("acct-s3-item"), Attr("data-testid", "sweep-rule-row-"+rule.ID),
 		uiw.EntityRow(uiw.EntityRowProps{
-			Title: ruleText,
+			Title: ruleText, Meta: problem,
 			Actions: []ui.Node{uiw.ToolButton(uiw.ToolButtonProps{
 				Label: uistate.T("acctSweepCfg.remove"), AriaLabel: uistate.T("acctSweepCfg.removeAria", ruleText),
-				TestID: "sweep-rule-del-" + props.Rule.ID}, OnClick(del))},
+				TestID: "sweep-rule-del-" + rule.ID}, OnClick(del))},
 		}),
 	)
 }

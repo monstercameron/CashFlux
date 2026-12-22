@@ -11,8 +11,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/sweep"
 )
 
 func hardeningCard(id string, sign domain.LiabilitySign) domain.Account {
@@ -31,170 +29,6 @@ func bookedBalance(t *testing.T, app *App, id string) int64 {
 		t.Fatal(err)
 	}
 	return bal.Amount
-}
-
-func TestSweepApprovalIsIdempotentAndChecksBeforeMovingMoney(t *testing.T) {
-	now := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
-	newRule := func(t *testing.T) (*App, sweep.Proposal) {
-		app := sweepFixture(t)
-		if _, err := app.PutSweepRule(domain.SweepRule{ID: "r1", SourceAccountID: "chk", DestAccountID: "sav", KeepMinor: 300000, Enabled: true}); err != nil {
-			t.Fatal(err)
-		}
-		props := app.SweepProposals(now)
-		if len(props) != 1 {
-			t.Fatalf("proposals = %+v, want one", props)
-		}
-		return app, props[0]
-	}
-
-	t.Run("a repeated approval posts once", func(t *testing.T) {
-		app, p := newRule(t)
-		if err := app.ApproveSweepProposal(p, "Surplus sweep", now); err != nil {
-			t.Fatalf("approval 1: %v", err)
-		}
-		for i := 1; i < 3; i++ {
-			if err := app.ApproveSweepProposal(p, "Surplus sweep", now); !errors.Is(err, ErrSweepAlreadyPosted) {
-				t.Fatalf("approval %d = %v, want ErrSweepAlreadyPosted", i+1, err)
-			}
-		}
-		if n := len(app.Transactions()); n != 2 {
-			t.Fatalf("%d transactions after three approvals, want the two legs of one transfer", n)
-		}
-		if got := bookedBalance(t, app, "chk"); got != 300000 {
-			t.Fatalf("checking = %d, want 300000", got)
-		}
-	})
-
-	t.Run("an amount above the current surplus is refused", func(t *testing.T) {
-		app, p := newRule(t)
-		p.AmountMinor += 1
-		if err := app.ApproveSweepProposal(p, "Sweep", now); !errors.Is(err, ErrSweepProposalStale) {
-			t.Fatalf("ApproveSweepProposal = %v, want ErrSweepProposalStale", err)
-		}
-		if n := len(app.Transactions()); n != 0 {
-			t.Fatalf("%d transactions posted for a stale proposal", n)
-		}
-	})
-
-	t.Run("a rule that changed since the proposal is refused", func(t *testing.T) {
-		app, p := newRule(t)
-		if _, err := app.PutSweepRule(domain.SweepRule{ID: "r1", SourceAccountID: "chk", DestAccountID: "bro", KeepMinor: 300000, Enabled: true}); err != nil {
-			t.Fatal(err)
-		}
-		if err := app.ApproveSweepProposal(p, "Sweep", now); !errors.Is(err, ErrSweepProposalStale) {
-			t.Fatalf("ApproveSweepProposal = %v, want ErrSweepProposalStale", err)
-		}
-		if n := len(app.Transactions()); n != 0 {
-			t.Fatalf("%d transactions posted", n)
-		}
-	})
-
-	t.Run("an archived destination is refused", func(t *testing.T) {
-		app, p := newRule(t)
-		sav, _ := app.findAccount("sav")
-		sav.Archived = true
-		if err := app.PutAccount(sav); err != nil {
-			t.Fatal(err)
-		}
-		if err := app.ApproveSweepProposal(p, "Sweep", now); err == nil {
-			t.Fatal("a sweep into an archived account was approved")
-		}
-		if n := len(app.Transactions()); n != 0 {
-			t.Fatalf("%d transactions posted", n)
-		}
-	})
-
-	t.Run("a viewer cannot approve", func(t *testing.T) {
-		app, p := newRule(t)
-		asViewer(app)
-		if err := app.ApproveSweepProposal(p, "Sweep", now); !errors.Is(err, ErrReadOnly) {
-			t.Fatalf("ApproveSweepProposal = %v, want ErrReadOnly", err)
-		}
-	})
-}
-
-func TestSweepProposalsShareOneSourceBalance(t *testing.T) {
-	now := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
-	app := sweepFixture(t)
-	for _, r := range []domain.SweepRule{
-		{ID: "a", SourceAccountID: "chk", DestAccountID: "sav", KeepMinor: 300000, Enabled: true},
-		{ID: "b", SourceAccountID: "chk", DestAccountID: "bro", KeepMinor: 300000, Enabled: true},
-	} {
-		if _, err := app.PutSweepRule(r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	props := app.SweepProposals(now)
-	if len(props) != 1 || props[0].RuleID != "a" || props[0].AmountMinor != 200000 {
-		t.Fatalf("proposals = %+v, want the whole 2,000.00 surplus proposed once, by rule a", props)
-	}
-
-	// A second rule with a lower floor takes only what the first left.
-	if _, err := app.PutSweepRule(domain.SweepRule{ID: "b", SourceAccountID: "chk", DestAccountID: "bro", KeepMinor: 100000, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	props = app.SweepProposals(now)
-	var total int64
-	for _, p := range props {
-		total += p.AmountMinor
-	}
-	if len(props) != 2 || total > 500000-100000 || props[1].AmountMinor != 200000 {
-		t.Fatalf("proposals = %+v, want 2,000.00 then the remaining 2,000.00 above the lower floor", props)
-	}
-}
-
-func TestSweepProposalsRespectEarmarksArchivedAccountsAndLiabilities(t *testing.T) {
-	now := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
-	app := sweepFixture(t)
-	if _, err := app.PutSweepRule(domain.SweepRule{ID: "r1", SourceAccountID: "chk", DestAccountID: "sav", KeepMinor: 300000, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Store().PutEarmark(domain.Earmark{ID: "em", DestinationID: "chk", DestinationKind: domain.EarmarkKindAccount,
-		Amount: money.New(50000, "USD"), Currency: "USD"}); err != nil {
-		t.Fatal(err)
-	}
-	props := app.SweepProposals(now)
-	if len(props) != 1 || props[0].AmountMinor != 150000 || props[0].EarmarkedMinor != 50000 {
-		t.Fatalf("proposals = %+v, want an earmark to reduce the sweep to 1,500.00", props)
-	}
-
-	sav, _ := app.findAccount("sav")
-	sav.Archived = true
-	if err := app.PutAccount(sav); err != nil {
-		t.Fatal(err)
-	}
-	if props := app.SweepProposals(now); len(props) != 0 {
-		t.Fatalf("proposals = %+v, want none into an archived destination", props)
-	}
-
-	if err := app.PutAccount(hardeningCard("card", domain.LiabilityPositiveOwed)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.PutSweepRule(domain.SweepRule{SourceAccountID: "card", DestAccountID: "bro"}); err == nil {
-		t.Fatal("a liability was accepted as a sweep source")
-	}
-}
-
-func TestSweepRuleWritesNeedEditRights(t *testing.T) {
-	now := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
-	app := sweepFixture(t)
-	if _, err := app.PutSweepRule(domain.SweepRule{ID: "r1", SourceAccountID: "chk", DestAccountID: "sav", Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	asViewer(app)
-	if _, err := app.PutSweepRule(domain.SweepRule{ID: "r2", SourceAccountID: "chk", DestAccountID: "sav"}); !errors.Is(err, ErrReadOnly) {
-		t.Errorf("viewer PutSweepRule = %v, want ErrReadOnly", err)
-	}
-	if err := app.DeleteSweepRule("r1"); !errors.Is(err, ErrReadOnly) {
-		t.Errorf("viewer DeleteSweepRule = %v, want ErrReadOnly", err)
-	}
-	if err := app.MarkSweepProposed("r1", now); !errors.Is(err, ErrReadOnly) {
-		t.Errorf("viewer MarkSweepProposed = %v, want ErrReadOnly", err)
-	}
-	rules, _ := app.Store().ListSweepRules()
-	if len(rules) != 1 || rules[0].LastProposed != "" {
-		t.Fatalf("rules = %+v, want the one original rule untouched", rules)
-	}
 }
 
 func TestTransfersRefuseArchivedAccounts(t *testing.T) {
@@ -299,7 +133,6 @@ func acceptedDocBytes(name string) []byte {
 
 func TestAccountMethodsOnAMissingAppReturnAnError(t *testing.T) {
 	var app *App
-	now := time.Now()
 	calls := map[string]func() error{
 		"PutAccount":       func() error { return app.PutAccount(refsAccount("a")) },
 		"SetDefaultMember": func() error { return app.SetDefaultMember("m") },
@@ -307,8 +140,6 @@ func TestAccountMethodsOnAMissingAppReturnAnError(t *testing.T) {
 			_, _, err := app.CreateTransferPair(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
 			return err
 		},
-		"PutSweepRule": func() error { _, err := app.PutSweepRule(domain.SweepRule{}); return err },
-		"Approve":      func() error { return app.ApproveSweepProposal(sweep.Proposal{}, "x", now) },
 		"Attach": func() error {
 			return app.AttachAccountDocument("a", AccountDocumentInput{Name: "a.pdf", MIME: "application/pdf", Data: []byte("x")})
 		},

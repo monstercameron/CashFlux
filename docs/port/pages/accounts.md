@@ -40,8 +40,9 @@ A **row** shows icon, name, type, owner, institution, balance, how old the balan
 | Reconcile | Statement date and balance, tick what the statement shows, see what is left to explain. Can be left and continued. Finish when nothing is left, or book the rest as an adjustment, or finish anyway with the difference recorded. |
 | Undo the last reconciliation | Reopens it. The last 36 are kept as a history. |
 | Transfer | From, to, amount, date, optional fee, the amount received when the currencies differ, repeat. Shows both balances before and after. A payment to a card can mark its bill as paid. |
-| Sweep rules | When the source holds more than an amount to keep, move the rest to another account, once per week, month or quarter. Money set aside for goals is kept too. Pause, edit, delete. |
+| Sweep rules | When the source holds more than an amount to keep, move the rest to another account, once per week, month or quarter. Money set aside for goals is kept too. Add and remove; a rule cannot be changed or paused. |
 | Make it the default | For the household, or for one member. Used when a form does not say which account. |
+| Monthly transfers | Set up on `/workflows`: once a month, move what is above an amount to keep, and the round-ups of last month's expenses. They run when the app starts. |
 | Archive, restore | Archived accounts keep their history and leave the lists and totals. |
 | Delete | Only without transactions; otherwise archiving is offered. Everything that names the account goes with it. |
 | Groups | Name and members. An account is in one group at most; adding it to another moves it. |
@@ -76,8 +77,8 @@ Escape clears the search and closes dialogs. The page has no shortcuts of its ow
 - Fixed, #506: a corrected balance could come out wrong next to future transactions; details and balance were saved in two steps; a form overwrote changes made elsewhere.
 - Fixed, #513: ticking and leaving a reconciliation wrote row by row; a finished one could stop matching; reopening twice took off two; a statement from the future was accepted.
 - Fixed, #517: a double click could move money twice; the bill of a transfer was marked in a second write; the transfer preview showed debts with their stored sign.
-- An automatic sweep remembers that it ran after it moved the money. Two open tabs, or a crash in between, can move it twice.
+- Fixed, #519: automatic sweeps could run twice, took money set aside for goals, and counted future income; round-ups covered only the first days of a month; rules that cannot work said nothing.
 - Document reminders are created one by one, always in English.
-- Balances "today" include future transactions in some places (sweeps) and not in others.
-- When the idle cash or the sweep suggestions cannot be calculated, they are simply missing.
+- Balances "today" can differ from the balance on other pages, where future transactions count.
+- When the idle cash cannot be calculated, it is simply missing.
 - Viewers are offered actions that are then refused.

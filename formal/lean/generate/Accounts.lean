@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT
 
 Writes the inputs and results that internal/reconcile compares its corrections with, and
-internal/transfer its transfers.
+internal/transfer its transfers, and internal/sweep what it moves.
 -/
 import CashFlux.Accounts
 import CashFlux.Testing
@@ -34,6 +34,26 @@ def transfers : List String :=
       let bit (b : Bool) := if b then 1 else 0
       s!"{bit f}\t{bit t}\t{amount}\t{fee}\t{Accounts.leaving f amount}\t{Accounts.arriving t amount}\t{Accounts.leaving f fee}"
 
+/-- balance, amount to keep, reserved, what can leave -/
+def excesses : List String :=
+  let small := edges.flatMap fun b => [0, 1, 500].flatMap fun k => [-3, 0, 1, 7].map fun r => ((b, k, r) : Int × Int × Int)
+  let random := (randoms 17 800).map fun seed =>
+    let one := next seed
+    let two := next one
+    let balance : Int := draw one 40
+    ((if seed % 5 == 0 then -balance else balance, (draw two 39 : Int), (draw (next two) 38 : Int)) : Int × Int × Int)
+  (small ++ random).filterMap fun (balance, keep, reserved) =>
+    let r := Accounts.excess balance keep reserved
+    if fits r then some s!"{balance}\t{keep}\t{reserved}\t{r}" else none
+
+/-- spent, step, what rounding up adds -/
+def roundUps : List String :=
+  [1, 5, 100, 500, 1000].flatMap fun step =>
+    ([0, 1, 99, 100, 101, 499, 500, 501, 999, 1000] ++ (randoms 23 60).map fun seed => draw (next seed) 60).map fun spent =>
+      s!"{spent}\t{step}\t{Accounts.roundUp spent step}"
+
 def main (args : List String) : IO Unit := do
   write args "correction.tsv" corrections
   write args "transfer.tsv" transfers
+  write args "sweep.tsv" excesses
+  write args "round-up.tsv" roundUps

@@ -81,7 +81,7 @@ func receiptAmounts(r extract.Receipt) []string {
 }
 
 func accountReceiptCurrency(a *App, accountID string) (string, error) {
-	account, ok := findAccount(a, accountID)
+	account, ok := a.findAccount(accountID)
 	if !ok {
 		return "", fmt.Errorf("appstate: account %q not found", accountID)
 	}

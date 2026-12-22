@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: MIT
+
+package accounts
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/sweep"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+)
+
+// Sweeps are the rules that keep an amount in an account and move the rest, with the transfers they
+// suggest today.
+type Sweeps struct {
+	Suggestions []SweepSuggestion
+	Rules       []SweepRule
+	CanEdit     bool
+}
+
+// SweepRule is one rule as a list shows it.
+type SweepRule struct {
+	ID string
+	// From and To are the names of the accounts, or "" for one that is gone.
+	From    string
+	To      string
+	Keep    money.Money
+	Cadence domain.SweepCadence
+	Paused  bool
+	// Problem says why the rule cannot suggest anything as it is. It is nil for a working rule.
+	Problem *kernel.Problem
+}
+
+// SweepSuggestion is a transfer a rule suggests: Balance less Keep less Reserved.
+type SweepSuggestion struct {
+	// ID names this one occasion. Approving it twice moves the money once.
+	ID            string
+	RuleID        string
+	FromAccountID string
+	From          string
+	ToAccountID   string
+	To            string
+	Amount        money.Money
+	// Balance is what the account holds today, after the suggestions before this one.
+	Balance money.Money
+	Keep    money.Money
+	// Reserved is what is set aside for goals and other plans.
+	Reserved money.Money
+}
+
+// SweepDraft is a new rule as filled in on a form.
+type SweepDraft struct {
+	// ID comes from kernel.NewID when the form opens.
+	ID            string
+	FromAccountID string
+	ToAccountID   string
+	// Keep is what stays in the first account, in its currency.
+	Keep money.Money
+	// Cadence is monthly when it is left out.
+	Cadence domain.SweepCadence
+}
+
+func (s service) Sweeps(ctx context.Context) (Sweeps, error) {
+	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Sweeps, error) { return readSweeps(r, s.k.Today()) })
+	out.CanEdit = s.k.Allows(kernel.EditRecords)
+	return out, err
+}
+
+func (s service) AddSweepRule(ctx context.Context, draft SweepDraft) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.add-sweep-rule", func(tx *kernel.Tx) error {
+		if draft.Cadence == "" {
+			draft.Cadence = domain.SweepMonthly
+		}
+		from, err := kernel.Require(tx, kernel.Accounts, draft.FromAccountID)
+		if err != nil {
+			return err
+		}
+		to, err := kernel.Require(tx, kernel.Accounts, draft.ToAccountID)
+		if err != nil {
+			return err
+		}
+		var problems kernel.Problems
+		if draft.ID == "" {
+			problems.Add("id", ProblemMissing)
+		}
+		if p := sweepProblem(from, to); p != nil {
+			problems.Add(p.Field, p.Code, p.Args...)
+		}
+		switch {
+		case draft.Keep.Currency != from.Currency:
+			problems.Add("keep", ProblemUnusable)
+		case draft.Keep.IsNegative():
+			problems.Add("keep", ProblemNegative)
+		}
+		if !draft.Cadence.Valid() {
+			problems.Add("cadence", ProblemUnusable)
+		}
+		if err := problems.Err(); err != nil {
+			return err
+		}
+		return kernel.Create(tx, kernel.SweepRules, domain.SweepRule{ID: draft.ID, SourceAccountID: from.ID,
+			DestAccountID: to.ID, KeepMinor: draft.Keep.Amount, Cadence: draft.Cadence, Enabled: true})
+	})
+}
+
+func (s service) RemoveSweepRule(ctx context.Context, ruleID string) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.remove-sweep-rule", func(tx *kernel.Tx) error {
+		_, err := kernel.Delete(tx, kernel.SweepRules, ruleID)
+		return err
+	})
+}
+
+func (s service) ApproveSweep(ctx context.Context, suggestion SweepSuggestion, description string) (Transferred, error) {
+	out := Transferred{OutID: transfer.RowID(suggestion.ID, "out"), InID: transfer.RowID(suggestion.ID, "in")}
+	receipt, err := s.do(ctx, "accounts.approve-sweep", func(tx *kernel.Tx) error {
+		if _, done, err := kernel.Get(tx, kernel.Transactions, out.OutID); err != nil || done {
+			return err
+		}
+		today := tx.Today()
+		now, err := readSweeps(tx, today)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(now.Suggestions, suggestion) {
+			return kernel.ErrConflict
+		}
+		move := Transfer{ID: suggestion.ID, FromAccountID: suggestion.FromAccountID, ToAccountID: suggestion.ToAccountID,
+			Amount: suggestion.Amount, Description: description}
+		if err := book(tx, move, today); err != nil {
+			return err
+		}
+		return markSwept(tx, suggestion.RuleID, today)
+	})
+	if err != nil {
+		return Transferred{}, err
+	}
+	out.Receipt = receipt
+	return out, nil
+}
+
+func (s service) DismissSweep(ctx context.Context, suggestion SweepSuggestion) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.dismiss-sweep", func(tx *kernel.Tx) error {
+		rule, found, err := kernel.Get(tx, kernel.SweepRules, suggestion.RuleID)
+		// Another occasion means this one was approved or dismissed elsewhere.
+		if err != nil || !found || occasion(rule) != suggestion.ID {
+			return err
+		}
+		return markSwept(tx, rule.ID, tx.Today())
+	})
+}
+
+// occasion names the one transfer a rule may make until it is approved or dismissed. Two devices
+// that approve the same suggestion make the same transactions.
+func occasion(rule domain.SweepRule) string { return "sweep|" + rule.ID + "|" + rule.LastProposed }
+
+func markSwept(tx *kernel.Tx, ruleID string, day time.Time) error {
+	rule, err := kernel.Require(tx, kernel.SweepRules, ruleID)
+	if err != nil {
+		return err
+	}
+	rule.LastProposed = day.Format(time.RFC3339)
+	return kernel.Put(tx, kernel.SweepRules, rule)
+}
+
+// readSweeps works out what every rule suggests. Rules that share an account draw on one balance, so
+// together they never move more than it holds.
+func readSweeps(r kernel.Reader, today time.Time) (Sweeps, error) {
+	rules, err := kernel.List(r, kernel.SweepRules)
+	if err != nil || len(rules) == 0 {
+		return Sweeps{}, err
+	}
+	slices.SortFunc(rules, func(a, b domain.SweepRule) int {
+		return cmp.Or(cmp.Compare(a.SourceAccountID, b.SourceAccountID), cmp.Compare(a.ID, b.ID))
+	})
+	holdings, err := readHoldings(r, today)
+	if err != nil {
+		return Sweeps{}, err
+	}
+	var out Sweeps
+	for _, rule := range rules {
+		from, to := holdings.accounts[rule.SourceAccountID], holdings.accounts[rule.DestAccountID]
+		code := from.Currency
+		if code == "" {
+			code = holdings.rates.Base
+		}
+		row := SweepRule{ID: rule.ID, From: from.Name, To: to.Name, Keep: money.New(rule.KeepMinor, code), Cadence: rule.Cadence, Paused: !rule.Enabled}
+		if row.Problem = sweepProblem(from, to); row.Problem == nil {
+			var held holding
+			held, row.Problem = holdings.of(from)
+			if row.Problem == nil && sweep.Due(rule, today) {
+				if amount, err := sweep.Excess(held.balance, rule.KeepMinor, held.reserved); err == nil && amount >= max(1, rule.MinSweepMinor) {
+					out.Suggestions = append(out.Suggestions, SweepSuggestion{ID: occasion(rule), RuleID: rule.ID,
+						FromAccountID: from.ID, From: from.Name, ToAccountID: to.ID, To: to.Name, Amount: money.New(amount, code),
+						Balance: money.New(held.balance, code), Keep: row.Keep, Reserved: money.New(held.reserved, code)})
+					holdings.take(from.ID, amount)
+				}
+			}
+		}
+		out.Rules = append(out.Rules, row)
+	}
+	return out, nil
+}
+
+// sweepProblem says why money cannot be swept from one account to another. An account that is gone
+// has no id.
+func sweepProblem(from, to domain.Account) *kernel.Problem {
+	switch {
+	case from.ID == "" || to.ID == "":
+		return &kernel.Problem{Field: "from", Code: ProblemAccountGone}
+	case sweep.Fits(from, to):
+		return nil
+	case from.ID == to.ID:
+		return &kernel.Problem{Field: "to", Code: ProblemSameAccount}
+	case from.Archived:
+		return &kernel.Problem{Field: "from", Code: ProblemArchived, Args: []any{from.Name}}
+	case to.Archived:
+		return &kernel.Problem{Field: "to", Code: ProblemArchived, Args: []any{to.Name}}
+	case !transfer.CanSend(from):
+		return &kernel.Problem{Field: "from", Code: ProblemNotSpendable, Args: []any{from.Name}}
+	case !transfer.CanReceive(to):
+		return &kernel.Problem{Field: "to", Code: ProblemNoCash, Args: []any{to.Name}}
+	default:
+		return &kernel.Problem{Field: "to", Code: ProblemOtherCurrency}
+	}
+}
+
+// holdings are the balances of accounts and what is reserved in them, worked out when asked for.
+type holdings struct {
+	accounts     map[string]domain.Account
+	rates        currency.Rates
+	transactions []domain.Transaction
+	goals        []domain.Goal
+	earmarks     []domain.Earmark
+	through      time.Time
+	known        map[string]holding
+}
+
+type holding struct{ balance, reserved int64 }
+
+func readHoldings(r kernel.Reader, today time.Time) (holdings, error) {
+	h := holdings{accounts: map[string]domain.Account{}, known: map[string]holding{}, through: dateutil.CalendarDayUTC(today)}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return h, err
+	}
+	h.rates = currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}
+	list, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return h, err
+	}
+	for _, account := range list {
+		h.accounts[account.ID] = account
+	}
+	if h.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
+		return h, err
+	}
+	if h.goals, err = kernel.List(r, kernel.Goals); err != nil {
+		return h, err
+	}
+	h.earmarks, err = kernel.List(r, kernel.Earmarks)
+	return h, err
+}
+
+func (h holdings) of(account domain.Account) (holding, *kernel.Problem) {
+	if held, ok := h.known[account.ID]; ok {
+		return held, nil
+	}
+	balance, err := ledger.BalanceThrough(account, h.transactions, h.through)
+	if err != nil {
+		return holding{}, &kernel.Problem{Field: "from", Code: ProblemBalanceUnknown, Args: []any{account.Name}}
+	}
+	reserved, err := sweep.Reserved(account, h.goals, h.earmarks, h.rates)
+	if err != nil {
+		return holding{}, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}
+	}
+	held := holding{balance: balance.Amount, reserved: reserved.Amount}
+	h.known[account.ID] = held
+	return held, nil
+}
+
+// take notes that an amount is spoken for by a suggestion.
+func (h holdings) take(accountID string, amount int64) {
+	held := h.known[accountID]
+	held.balance -= amount
+	h.known[accountID] = held
+}

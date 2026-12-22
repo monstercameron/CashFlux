@@ -8,13 +8,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
+
+func storedSweepRules(t *testing.T, app *appstate.App) []domain.SweepRule {
+	t.Helper()
+	rules, err := app.Store().ListSweepRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rules
+}
 
 // TestSweepRulesFormAddsARuleFromItsPickers checks the add form end to end: the source and
 // destination pickers, the keep amount and the cadence are read, and the saved rule carries them.
@@ -43,7 +52,7 @@ func TestSweepRulesFormAddsARuleFromItsPickers(t *testing.T) {
 	byTestID(f, "form", "sweep-rules-form").Submit()
 	f.Stabilize()
 
-	rules := app.SweepRules()
+	rules := storedSweepRules(t, app)
 	if len(rules) != 1 {
 		t.Fatalf("sweep rules = %d, want 1: %s", len(rules), f.Text())
 	}
@@ -71,7 +80,7 @@ func TestSweepRulesFormRefusesTheSameAccountTwice(t *testing.T) {
 	byTestID(f, "form", "sweep-rules-form").Submit()
 	f.Stabilize()
 
-	if len(app.SweepRules()) != 0 {
+	if len(storedSweepRules(t, app)) != 0 {
 		t.Fatal("a rule with no accounts was saved")
 	}
 	if got := f.Text(); !strings.Contains(got, uistate.T("acctSweepCfg.pickTwo")) {
@@ -92,19 +101,15 @@ func TestAccountsSweepCardIsALiveCalloutWithItsButtonsOutside(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rule, err := app.PutSweepRule(domain.SweepRule{SourceAccountID: checking.ID, DestAccountID: savings.ID,
-		KeepMinor: 300000, Cadence: domain.SweepMonthly, Enabled: true})
-	if err != nil {
+	rule := domain.SweepRule{ID: "rest", SourceAccountID: checking.ID, DestAccountID: savings.ID,
+		KeepMinor: 300000, Cadence: domain.SweepMonthly, Enabled: true}
+	if err := app.Store().PutSweepRule(rule); err != nil {
 		t.Fatal(err)
 	}
 
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(accountsSweepCard, accountsSweepCardProps{
-		Proposal: sweep.Proposal{RuleID: rule.ID, SourceAccountID: checking.ID, DestAccountID: savings.ID,
-			AmountMinor: 200000, Currency: checking.Currency, KeepMinor: 300000, BalanceMinor: 500000},
-		FromName: "Checking", ToName: "Savings",
-	}))
+	f.Render(Body(ui.CreateElement(accountsSweepCards)))
 	f.Stabilize()
 
 	group := byTestID(f, "div", "acct-sweep-card-"+rule.ID)
@@ -146,9 +151,9 @@ func TestSweepRulesFormListsARuleAsAnEntityRowWithARemoveButton(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rule, err := app.PutSweepRule(domain.SweepRule{SourceAccountID: checking.ID, DestAccountID: savings.ID,
-		KeepMinor: 300000, Cadence: domain.SweepMonthly, Enabled: true})
-	if err != nil {
+	rule := domain.SweepRule{ID: "rest", SourceAccountID: checking.ID, DestAccountID: savings.ID,
+		KeepMinor: 300000, Cadence: domain.SweepMonthly, Enabled: true}
+	if err := app.Store().PutSweepRule(rule); err != nil {
 		t.Fatal(err)
 	}
 	f := render.New(t, render.WithQueuedScheduler())
@@ -163,5 +168,36 @@ func TestSweepRulesFormListsARuleAsAnEntityRowWithARemoveButton(t *testing.T) {
 	del := byTestID(f, "button", "sweep-rule-del-"+rule.ID)
 	if del == nil || !strings.Contains(del.Attr("aria-label"), "Checking") {
 		t.Fatalf("the remove button is missing or unnamed: %s", f.Text())
+	}
+}
+
+// TestApprovingASweepMovesTheMoneyOnce checks that approving the suggestion books the transfer and
+// that the card goes away.
+func TestApprovingASweepMovesTheMoneyOnce(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	checking := checkingFixture("checking", "Checking", 500000)
+	savings := checkingFixture("savings", "Savings", 0)
+	savings.Type = domain.TypeSavings
+	for _, a := range []domain.Account{checking, savings} {
+		if err := app.PutAccount(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := app.Store().PutSweepRule(domain.SweepRule{ID: "rest", SourceAccountID: checking.ID, DestAccountID: savings.ID,
+		KeepMinor: 300000, Cadence: domain.SweepMonthly, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	f := render.New(t, render.WithQueuedScheduler())
+	defer f.Cleanup()
+	f.Render(Body(ui.CreateElement(accountsSweepCards)))
+	f.Stabilize()
+	approve := byTestID(f, "button", "acct-sweep-approve-rest")
+	if approve == nil {
+		t.Fatalf("no suggestion: %s", f.Text())
+	}
+	approve.Click()
+	f.Stabilize()
+	if len(app.Transactions()) != 2 || byTestID(f, "button", "acct-sweep-approve-rest") != nil {
+		t.Fatalf("after approving: %d transactions, %s", len(app.Transactions()), f.Text())
 	}
 }

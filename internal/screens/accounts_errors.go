@@ -34,10 +34,6 @@ func acctWriteErrorText(err error) string {
 		return uistate.T("accounts.writeStale")
 	case errors.Is(err, appstate.ErrDurabilityUnavailable):
 		return uistate.T("accounts.writeNotReady")
-	case errors.Is(err, appstate.ErrSweepProposalStale):
-		return uistate.T("acctSweep.stale")
-	case errors.Is(err, appstate.ErrSweepPostedUnmarked):
-		return uistate.T("acctSweep.postedUnmarked")
 	default:
 		return uistate.T("accounts.writeFailed")
 	}

@@ -33,7 +33,7 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 			return problems.Err()
 		}
 		for _, step := range []func(*kernel.Tx, string) error{
-			forgetDefaults, removeOwnRecords, detachGoals, detachRecords, detachAutomation, forgetValues,
+			forgetDefaults, removeOwnRecords, detachGoals, detachRecords, detachAutomation, stopAutomatic, forgetValues,
 		} {
 			if err := step(tx, accountID); err != nil {
 				return err
