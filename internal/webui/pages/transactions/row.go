@@ -25,7 +25,7 @@ func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []d
 
 func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.Row {
 	out := design.Row{
-		ID: row.ID, Title: titleOf(ctx, row, s.aboutAccount()), Href: p.addressWith(panel{openVerb, row.ID}),
+		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row, s.aboutAccount()), Href: p.addressWith(panel{openVerb, row.ID}),
 		Facts: facts(ctx, s, row), Note: note(ctx, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()

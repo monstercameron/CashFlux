@@ -89,10 +89,14 @@ type look struct {
 
 func lookAt(rc *router.Context) rx.Getter[look] {
 	return func(t *rx.Track) look {
+		// Location is not followed from here (monstercameron/GoWebFrameWerks#224), and the words change
+		// one after the other: between "from" and "to" they ask for days nobody chose. So the page
+		// follows the words and reads all of them from the address.
+		asked, _ := url.ParseQuery(rc.Location(rx.Untracked()).RawQuery)
 		words := url.Values{}
-		// Location would not be followed from here: monstercameron/GoWebFrameWerks#224.
 		for _, key := range lookKeys {
-			if values := rc.QueryAll(t, key); len(values) > 0 {
+			rc.QueryAll(t, key)
+			if values := asked[key]; len(values) > 0 {
 				words[key] = values
 			}
 		}
@@ -129,8 +133,7 @@ func (l look) view() transactions.View {
 		BudgetID: words.Get(budgetKey), EventID: words.Get(eventKey), ImportID: words.Get(documentKey),
 		Flow: known(flows, words.Get(flowKey)), State: known(states, words.Get(stateKey)), By: known(orders, words.Get(byKey)),
 	}
-	read(&out.Kind, words.Get(kindKey))
-	read(&out.Source, words.Get(sourceKey))
+	out.Kind, out.Source = transactions.AccountKind(words.Get(kindKey)), transactions.Source(words.Get(sourceKey))
 	if l.layout == reviewing {
 		out.Review = transactions.AllWaiting
 		if words.Get(reviewKey) == string(transactions.TransfersOnly) {
@@ -143,9 +146,6 @@ func (l look) view() transactions.View {
 	}
 	return out
 }
-
-// read puts a word of the address into one of the kernel's own kinds of word.
-func read[T ~string](into *T, word string) { *into = T(word) }
 
 // timeIn reads the days. What is about one event, one import or the review is asked for whole when
 // nothing says which days.

@@ -36,6 +36,8 @@ type ledger struct {
 	first time.Time
 	// unfolded holds the groups a person opened, when the list is not by day.
 	unfolded *rx.Signal[[]string]
+	// pointed is the day somebody points at in the strip or in the list.
+	pointed *rx.Signal[string]
 	// chosen are the rows a person selected. Each time the list opens it begins with none.
 	chosen *design.Selection
 }
@@ -55,7 +57,7 @@ func Page(area transactions.API) router.PageFunc {
 		if made, ok := area.(*example); ok {
 			made.commits = design.Use(ctx).Commits
 		}
-		p := &ledger{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs)}
+		p := &ledger{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
@@ -73,6 +75,9 @@ func Page(area transactions.API) router.PageFunc {
 					s, _ := p.data.Get(t)
 					out := p.more(ctx, s)
 					if p.phone(t) && s.look.layout != reviewing && s.found() != nothingYet {
+						if s.look.layout == listing && s.CanEdit && s.Count > 0 {
+							out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.chosen.Start() }})
+						}
 						out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements()...)
 					}
 					return out
@@ -93,6 +98,10 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 	out, view := sheet{look: asked}, asked.view()
 	var err error
 	if out.Page, err = p.area.Page(ctx, view); err != nil {
+		return out, err
+	}
+	if month, _, there := asked.strip(); there {
+		out.calendar, err = p.area.Calendar(ctx, month)
 		return out, err
 	}
 	switch asked.layout {

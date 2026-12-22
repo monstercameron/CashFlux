@@ -61,7 +61,7 @@ func (e *example) Calendar(ctx context.Context, view transactions.View) (transac
 	}
 	for _, group := range page.Groups {
 		if !group.Day.IsZero() {
-			out.Days = append(out.Days, transactions.DaySum{Day: group.Day, Count: group.Count, Total: group.Total})
+			out.Days = append(out.Days, e.daySum(group))
 			week := group.Day.AddDate(0, 0, -int(group.Day.Weekday()))
 			if i := len(out.Weeks) - 1; i < 0 || !out.Weeks[i].Day.Equal(week) {
 				out.Weeks = append(out.Weeks, transactions.DaySum{Day: week, Total: kernel.Total{Amount: money.Zero("USD")}})
@@ -76,6 +76,23 @@ func (e *example) Calendar(ctx context.Context, view transactions.View) (transac
 	return out, err
 }
 
+// daySum tells what was spent on a day from what came in.
+func (e *example) daySum(group transactions.Group) transactions.DaySum {
+	out := transactions.DaySum{Day: group.Day, Count: group.Count, Total: group.Total, Spent: kernel.Total{Amount: money.Zero("USD")}, In: kernel.Total{Amount: money.Zero("USD")}}
+	for _, r := range group.Rows {
+		amount, counts := e.counted(r)
+		switch {
+		case r.Amount.Currency == "CHF":
+			out.Spent.Missing = []string{"CHF"}
+		case counts && amount.IsNegative():
+			out.Spent.Amount.Amount -= amount.Amount
+		case counts:
+			out.In.Amount.Amount += amount.Amount
+		}
+	}
+	return out
+}
+
 func (e *example) Refs(_ context.Context, ids []string) ([]transactions.Ref, error) {
 	var out []transactions.Ref
 	for _, id := range ids {
@@ -88,7 +105,7 @@ func (e *example) Refs(_ context.Context, ids []string) ([]transactions.Ref, err
 
 func (e *example) Transaction(_ context.Context, id string) (transactions.Details, error) {
 	r, err := e.find(id)
-	out := transactions.Details{Row: r, Today: e.today, CanEdit: true, Source: "imported", ImportID: "june", ImportName: "December.csv", BankText: strings.ToUpper(r.Payee) + " 0412"}
+	out := transactions.Details{Row: r, Today: e.today, CanEdit: true, Source: transactions.SourceImported, ImportID: "june", ImportName: "December.csv", BankText: strings.ToUpper(r.Payee) + " 0412"}
 	out.CanCategorize, out.CanSplit, out.CanTransfer = payment(r), payment(r), payment(r)
 	out.Twice, out.Unpaired = r.Mark == transactions.MarkTwice, r.Mark == transactions.MarkUnpaired
 	switch id {

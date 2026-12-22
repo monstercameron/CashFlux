@@ -265,6 +265,35 @@ func TestAddresses(t *testing.T) {
 	}
 }
 
+// The strip has every day of the month. A press on one shows that day, and a press on it again the
+// month.
+func TestStrip(t *testing.T) {
+	s := open(t, page.Example(), "/transactions")
+	s.WaitFor("the strip", func() bool { return len(s.QueryAll("[data-day]")) == 31 })
+	s.Find("slider", "What you spent on each day").KeyDown("End")
+	for range 9 { // from Dec 31 to Dec 22
+		s.Flush()
+		s.Find("slider", "What you spent on each day").KeyDown("ArrowLeft")
+	}
+	s.Press("button", "Show only this day")
+	s.WaitFor("that day alone", has(s, "Today, you spent"))
+	if n := len(s.QueryAll("[data-day]")); n != 31 {
+		t.Errorf("the strip has %d days left", n)
+	}
+	if strings.Contains(s.Text(), "Everyday Checking to Rainy Day Savings") {
+		t.Error("the list still has the other days")
+	}
+	s.Press("button", "Show the whole month")
+	s.WaitFor("the month", has(s, "So far in December", "Everyday Checking to Rainy Day Savings"))
+	for _, address := range []string{"/transactions?q=foods", "/transactions?months=all", "/transactions?from=2026-12-01&to=2026-12-05", "/transactions?review=waiting"} {
+		s = open(t, page.Example(), address)
+		s.WaitFor("the page", func() bool { return len(s.QueryAll("[data-answer]")) > 0 })
+		if len(s.QueryAll("[data-day]")) > 0 {
+			t.Errorf("%s has a strip", address)
+		}
+	}
+}
+
 func TestEmpty(t *testing.T) {
 	f := examples()
 	f.page = func(p *transactions.Page) { *p = transactions.Page{Today: p.Today, CanEdit: true, Empty: true} }
@@ -294,7 +323,8 @@ func TestViewer(t *testing.T) {
 	}
 }
 
-// On a phone the tools take one line, and the menu of the page has the ways to arrange it.
+// On a phone the search and the filters take one line, and the menu of the page has the ways to
+// arrange it and to select.
 func TestOnAPhone(t *testing.T) {
 	window := observers.NewMocks()
 	window.SetMediaQuery(ds.BelowMD, true)
@@ -306,6 +336,10 @@ func TestOnAPhone(t *testing.T) {
 	if len(s.QueryAll("#order")) > 0 {
 		t.Error("the menu of the ways to arrange the page stands beside the filters")
 	}
+	s.Find("searchbox", "Search transactions")
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
+	s.Press("menuitem", "Select")
+	s.WaitFor("the boxes", func() bool { return len(s.QueryAll("[role=checkbox], input[type=checkbox]")) > 0 })
 	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
 	s.Press("menuitemradio", "By shop")
 	s.WaitFor("the shops", has(s, "$11.50"))

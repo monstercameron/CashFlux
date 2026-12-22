@@ -64,6 +64,7 @@ func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).found() == nothingYet }, p.empty, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+			func(ctx context.Context) h.Node { return p.stripOf(ctx, s) },
 			func(ctx context.Context) h.Node { return p.tools(ctx, s) },
 			func(context.Context) h.Node {
 				return h.Key(now, func(ctx context.Context, now shape) h.Node { return p.shown(ctx, now, s) })
@@ -84,7 +85,7 @@ func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 		return p.calendar(ctx, s)
 	}
 	o := design.RowsOpts{
-		Label: kit.Msg("web.transactions.title"), Selection: p.chosen, Keys: p.keys(),
+		Label: kit.Msg("web.transactions.title"), Selection: p.chosen, Keys: p.keys(), Pointed: p.pointed,
 		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.unfolded.Get(t)) },
 	}
 	if grouped(now.by) {

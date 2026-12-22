@@ -38,6 +38,8 @@ func (p *ledger) days(ctx context.Context, t *rx.Track) string {
 	asked, today := p.look(t).view().Time, p.today(t)
 	from, to := i18n.Str("from", design.Day(ctx, asked.From, today)), i18n.Str("to", design.Day(ctx, asked.To, today))
 	switch {
+	case asked.From.Equal(asked.To):
+		return capital(design.Day(ctx, asked.From, today))
 	case asked.To.IsZero():
 		return i18n.T(ctx, "web.transactions.days.since", from)
 	case asked.From.IsZero():
@@ -51,7 +53,7 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Filters(ctx, p.rc, design.FiltersOpts{
-				Search: kit.Msg("web.transactions.search"), Filters: p.filters(), Views: p.saved(ctx),
+				Search: kit.Msg("web.transactions.search"), KeepSearch: true, Filters: p.filters(), Views: p.saved(ctx),
 				Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "web.transactions.matches", s.Count) }),
 			})
 		},
@@ -64,7 +66,8 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					return h.Fragment()
 				}
 				p.chosen = design.NewSelection(ctx, func(t *rx.Track) []string { return listed(s(t)) })
-				return p.chosen.Button(ctx)
+				// On a phone the menu of the page has it, so that the search has room.
+				return h.If(func(t *rx.Track) bool { return !p.phone(t) }, p.chosen.Button)
 			})
 		},
 	}})
