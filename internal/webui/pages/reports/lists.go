@@ -5,6 +5,8 @@ package reports
 import (
 	"cmp"
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -122,10 +124,10 @@ func lineRows(ctx context.Context, p reports.Page, list reports.List, by reports
 		}
 		if line.Percent != nil {
 			rows[i].Meter = &design.Meter{Percent: *line.Percent}
-			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: percent(*line.Percent)})
+			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: percent(ctx, line)})
 		}
-		if line.Change != nil {
-			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: i18n.T(ctx, "web.reports.change."+string(line.Change.Way), i18n.Str("amount", whole(line.Change.By)))})
+		if text := changeText(ctx, line); text != "" {
+			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: text})
 		}
 	}
 	return rows
@@ -164,6 +166,11 @@ func shortList(ctx context.Context, label kit.Text, few int, rows rx.Getter[[]de
 	)
 }
 
+// findings are those that say something: an event does when it says what it cost.
+func findings(p reports.Page) []reports.Finding {
+	return slices.DeleteFunc(slices.Clone(p.Findings), func(f reports.Finding) bool { return f.Kind == reports.Event && f.Amount == nil })
+}
+
 // worthKnowing is what one would not see in the figures at once.
 func worthKnowing(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	return widgets.Panel(ctx, widgets.PanelOpts{
@@ -171,9 +178,9 @@ func worthKnowing(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 		Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.know"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 				p := page(t)
-				rows := make([]design.Row, len(p.Findings))
-				for i, finding := range p.Findings {
-					rows[i] = findingRow(ctx, p, finding)
+				var rows []design.Row
+				for _, finding := range findings(p) {
+					rows = append(rows, findingRow(ctx, p, finding))
 				}
 				return rows
 			}})
@@ -202,8 +209,8 @@ func findingRow(ctx context.Context, p reports.Page, f reports.Finding) design.R
 		row.Title, row.Detail, row.Href = f.Name, design.Day(ctx, f.Day, p.Today), eventsPage+openAddress(f.EventID)
 	case reports.Fees:
 		row.Title, row.Href = i18n.T(ctx, key), openAddress(reports.FeesID)
-	default:
-		row.Title = i18n.T(ctx, key, i18n.Int("year", f.Year))
+	case reports.Deductible:
+		row.Title, row.Href = i18n.T(ctx, key, i18n.Int("year", f.Year)), taxAddress+"&"+yearKey+"="+strconv.Itoa(f.Year)
 	}
 	return row
 }

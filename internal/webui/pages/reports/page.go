@@ -2,8 +2,9 @@
 
 // Package reports is the page that says where the money went, and whether that is more than before.
 // page.go holds the page, look.go what its address asks for, answer.go the sentences at the top,
-// chart.go, table.go and lists.go the evidence, drawer.go, line.go and basis.go what opens over it,
-// words.go the phrases they share, and the copy files the wording.
+// flow.go the picture, chart.go, table.go and lists.go the rest of the evidence, drawer.go, line.go and basis.go what opens over it,
+// words.go the phrases they share, and the copy files the wording. tax.go and taxform.go are the page
+// as a help for the taxes, paper.go the version to print, files.go the tables to download, and copies.go the snapshots of earlier versions of the app.
 package reports
 
 import (
@@ -35,22 +36,54 @@ type report struct {
 // Page returns the page on the reports area.
 func Page(area reports.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		r := &report{area: area, rc: rc, shown: rx.New(somePayments), change: design.NewCommand(ctx), remember: design.NewCommand(ctx)}
-		r.data = design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (reports.Page, error) { return area.Page(ctx, a.view()) })
-		r.line = design.ReadBy(ctx, r.askedLine, r.readLine)
-		return h.Fragment(
-			design.Page(ctx, design.PageOpts{
-				Title:    kit.Msg("web.reports.title"),
-				Scope:    r.scope,
-				ViewOnly: func(t *rx.Track) bool { p, ok := r.data.Get(t); return ok && !p.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { p, ok := r.data.Get(t); return opening(ctx, p, ok) },
-				Body: func(ctx context.Context) h.Node {
-					return design.Load(ctx, design.LoadOpts[reports.Page]{Data: r.data, Lines: 10, View: r.body})
-				},
-			}),
-			r.drawer(ctx),
-		)
+		return h.Key(rx.At(rc.Query, viewKey), func(ctx context.Context, view string) h.Node {
+			switch view {
+			case taxView:
+				return taxPage(ctx, rc, area)
+			case paperView:
+				return paperPage(ctx, rc, area)
+			}
+			return reportPage(ctx, rc, area)
+		})
 	}
+}
+
+func reportPage(ctx context.Context, rc *router.Context, area reports.API) h.Node {
+	r := &report{area: area, rc: rc, shown: rx.New(somePayments), change: design.NewCommand(ctx), remember: design.NewCommand(ctx)}
+	r.data = design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (reports.Page, error) { return area.Page(ctx, a.view()) })
+	r.line = design.ReadBy(ctx, r.askedLine, r.readLine)
+	return h.Fragment(
+		design.Page(ctx, design.PageOpts{
+			Title:    kit.Msg("web.reports.title"),
+			Scope:    r.scope,
+			MoreFn:   r.menu,
+			ViewOnly: func(t *rx.Track) bool { p, ok := r.data.Get(t); return ok && !p.CanEdit },
+			Opening:  func(t *rx.Track) *design.Opening { p, ok := r.data.Get(t); return opening(ctx, p, ok) },
+			Body: func(ctx context.Context) h.Node {
+				return design.Load(ctx, design.LoadOpts[reports.Page]{Data: r.data, Lines: 10, View: r.body})
+			},
+		}),
+		r.drawer(ctx),
+	)
+}
+
+// menu has what one needs a few times a year.
+func (r *report) menu(t *rx.Track) []widgets.MenuEntry {
+	p, _ := r.data.Get(t)
+	to := func(id, address string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.reports." + id), OnSelect: func() { r.rc.Navigate(address) }}
+	}
+	drawer := func(id, word string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.reports." + id), OnSelect: func() { r.open(word) }}
+	}
+	entries := []widgets.MenuEntry{
+		{ID: "full", Label: kit.Msg("web.reports.full"), OnSelect: func() { r.set(viewKey, paperView) }},
+		drawer("files", openFiles), to("tax", taxAddress), to("ask", "/assistant?about=report"),
+	}
+	if p.Copies > 0 {
+		entries = append(entries, drawer("copies", openCopies))
+	}
+	return entries
 }
 
 // contents says which parts there are to draw.
@@ -60,15 +93,16 @@ type contents struct{ empty, canEdit, quiet, findings bool }
 func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		p := page(t)
-		return contents{empty: p.Empty, canEdit: p.CanEdit, quiet: len(p.Went.Lines)+len(p.Came.Lines) == 0, findings: len(p.Findings) > 0}
+		return contents{empty: p.Empty, canEdit: p.CanEdit, quiet: len(p.Went.Lines)+len(p.Came.Lines) == 0, findings: len(findings(p)) > 0}
 	}, func(ctx context.Context, c contents) h.Node {
 		if c.empty {
 			return nothingYet(ctx, c.canEdit)
 		}
 		parts := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return r.filters(ctx, page) }}
 		if !c.quiet {
-			parts = append(parts, func(ctx context.Context) h.Node { return r.chart(ctx, page) },
-				func(ctx context.Context) h.Node { return r.reasons(ctx, page, c.findings) })
+			parts = append(parts, func(ctx context.Context) h.Node { return r.flow(ctx, page) },
+				func(ctx context.Context) h.Node { return r.reasons(ctx, page, c.findings) },
+				func(ctx context.Context) h.Node { return r.chart(ctx, page) })
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Items: parts})
 	})
@@ -76,10 +110,11 @@ func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 
 // reasons are the lists: where the money went beside where it came from, where there is room.
 func (r *report) reasons(ctx context.Context, page rx.Getter[reports.Page], findings bool) h.Node {
-	beside := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return came(ctx, page) }}
+	var beside []func(context.Context) h.Node
 	if findings {
 		beside = append(beside, func(ctx context.Context) h.Node { return worthKnowing(ctx, page) })
 	}
+	beside = append(beside, func(ctx context.Context) h.Node { return came(ctx, page) })
 	return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return r.went(ctx, page) },
 		func(ctx context.Context) h.Node { return widgets.Stack(ctx, widgets.StackOpts{Items: beside}) },

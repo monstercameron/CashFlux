@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -41,7 +42,7 @@ func stepOf(word string) (from time.Time, kind reports.StepKind, ok bool) {
 
 func isLine(word string) bool {
 	_, _, step := stepOf(word)
-	return !step && !slices.Contains([]string{"", openBasis, openDays, "filters", "time"}, word) // the last two are the shared drawers
+	return !step && !slices.Contains([]string{"", openBasis, openDays, openCopies, openFiles, openAllOut, openAllIn, "filters", "time"}, word) // the last two are the shared drawers
 }
 
 func (r *report) opens(t *rx.Track) string { return r.rc.Query(t, design.OpenKey) }
@@ -66,6 +67,12 @@ func (r *report) drawer(ctx context.Context) h.Node {
 				return basis(ctx, page, close)
 			case word == openDays:
 				return days(ctx, page, close)
+			case word == openCopies:
+				return r.copies(ctx, page)
+			case word == openFiles:
+				return r.files(ctx, page)
+			case word == openAllOut, word == openAllIn:
+				return r.allLines(ctx, word == openAllIn)
 			case step:
 				return r.step(ctx, word, close)
 			}
@@ -81,13 +88,28 @@ func (r *report) drawerTitle(ctx context.Context, t *rx.Track, word string) stri
 		return i18n.T(ctx, "web.reports.basis")
 	case word == openDays:
 		return i18n.T(ctx, "web.reports.days")
+	case word == openCopies:
+		return i18n.T(ctx, "web.reports.copies")
+	case word == openFiles:
+		return i18n.T(ctx, "web.reports.files")
+	case word == openAllOut:
+		return i18n.T(ctx, "web.reports.went")
+	case word == openAllIn:
+		return i18n.T(ctx, "web.reports.came")
 	case step:
 		return stepName(ctx, reports.Step{From: from}, kind, p.Today)
 	case word == reports.FeesID:
 		return i18n.T(ctx, "web.reports.know.fees")
 	}
 	if line, _ := r.line.Get(t); line.err == nil {
-		return lineName(ctx, line.detail.Line, wayOfID(word))
+		name := lineName(ctx, line.detail.Line, wayOfID(word))
+		if strings.HasSuffix(line.id, itself) {
+			return name // it says what it is a part of
+		}
+		for _, of := range slices.Backward(line.detail.PartOf) {
+			name = pair(ctx, name, lineName(ctx, of, wayOfID(of.ID)))
+		}
+		return name
 	}
 	return i18n.T(ctx, "web.reports.title")
 }

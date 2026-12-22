@@ -3,7 +3,6 @@
 package reports
 
 import (
-	"cmp"
 	"context"
 	"net/url"
 	"strconv"
@@ -11,11 +10,8 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-
-	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
@@ -160,47 +156,39 @@ func (r *report) set(key, value string) {
 	r.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
 }
 
-// scope chooses the time. It stands in for design.TimeShown, which will have every month and any
-// two days as well; a time that only the address can ask for is among the choices while it is shown.
+// scope chooses the time and what it is compared with, and remembers both for the next visit.
 func (r *report) scope(ctx context.Context) h.Node {
 	return h.If(design.Field(r.data, func(p reports.Page) bool { return !p.Empty }), func(ctx context.Context) h.Node {
 		page := design.Field(r.data, func(p reports.Page) reports.Page { return p })
-		chosen := rx.New("")
-		rx.WatchSync(ctx, func(t *rx.Track) {
-			chosen.Set(cmp.Or(timeWords(r.asked(t).time()).Encode(), timeWords(page(t).Span.Time).Encode()))
-		})
-		return kit.Select(ctx, kit.SelectOpts{
-			Common: kit.Common{ID: "time", AriaLabel: kit.Msg("web.reports.time")}, Value: chosen, OnChange: r.choose,
-			OptionsFn: func(t *rx.Track) []kit.Option { return times(ctx, page(t), chosen.Get(t)) },
+		asked := design.RangeOf(r.rc)
+		return design.TimeShown(ctx, r.rc, design.RangeOpts{
+			Today: func(t *rx.Track) time.Time { return page(t).Today }, Against: true,
+			Shown: func(t *rx.Track) design.Range {
+				shown := rangeOf(page(t).Span.Time)
+				shown.Against = asked(t).Against
+				return shown
+			},
+			Choose: func(design.Range) {
+				view := r.asked(rx.Untracked()).view()
+				r.remember.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return r.area.Choose(ctx, view.Time, view.Against) }})
+			},
 		})
 	})
 }
 
-func times(ctx context.Context, p reports.Page, chosen string) []kit.Option {
-	option := func(time reports.Time, label string) kit.Option {
-		return kit.Option{Value: timeWords(time).Encode(), Label: kit.Lit(label)}
+// rangeOf is a time of the kernel as the control for it wants it.
+func rangeOf(shown reports.Time) design.Range {
+	switch shown.Kind {
+	case reports.Month:
+		return design.Range{Month: shown.From.Format(monthLayout)}
+	case reports.Year:
+		return design.Range{Year: shown.From.Format(yearLayout)}
+	case reports.Months:
+		return design.Range{Months: shown.Months}
+	case reports.AllDays:
+		return design.Range{All: true}
 	}
-	options := []kit.Option{option(reports.Time{Kind: reports.Months, Months: 1}, i18n.T(ctx, "web.reports.time.now"))}
-	for _, months := range []int{3, 6, 12, 24} {
-		options = append(options, option(reports.Time{Kind: reports.Months, Months: months}, plural(ctx, "web.reports.time.last", months)))
-	}
-	options = append(options,
-		option(reports.Time{Kind: reports.Year, From: p.Today}, i18n.T(ctx, "web.reports.time.thisYear")),
-		option(reports.Time{Kind: reports.AllDays}, i18n.T(ctx, "web.reports.time.all")))
-	for _, known := range options {
-		if known.Value == chosen {
-			return options
-		}
-	}
-	return append(options, kit.Option{Value: chosen, Label: kit.Lit(timeName(ctx, p))})
-}
-
-// choose shows another time and remembers it for the next visit.
-func (r *report) choose(words string) {
-	chosen, _ := url.ParseQuery(words)
-	r.show(timeKeys, chosen)
-	view := r.asked(rx.Untracked()).view()
-	r.remember.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return r.area.Choose(ctx, view.Time, view.Against) }})
+	return design.Range{From: shown.From, To: shown.To}
 }
 
 func openAddress(id string) string { return "?" + design.OpenKey + "=" + url.QueryEscape(id) }

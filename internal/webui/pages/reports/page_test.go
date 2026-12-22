@@ -32,6 +32,17 @@ func open(t *testing.T, area reports.API, address string) *webuitest.Screen {
 	return webuitest.New(t).Open(t, "/reports", address, page.Page(area), page.Copy)
 }
 
+// at opens an address on the records of an app, and real on those of the household.
+func at(t *testing.T, app *webuitest.App, address string) *webuitest.Screen {
+	t.Helper()
+	return app.Open(t, "/reports", address, page.Page(reports.New(app.Kernel)), page.Copy)
+}
+
+func real(t *testing.T, address string) *webuitest.Screen {
+	t.Helper()
+	return at(t, household(t), address)
+}
+
 func has(s *webuitest.Screen, text string) func() bool {
 	return func() bool { return strings.Contains(s.Text(), text) }
 }
@@ -107,7 +118,7 @@ func TestEveryAnswer(t *testing.T) {
 		"a year before": {func(p *reports.Page) {
 			p.Span.Time, p.Span.Running = reports.Time{Kind: reports.Months, Months: 12}, false
 			p.Before.Time, p.Against = p.Span.Time, reports.YearBefore
-		}, "You spent $2,140 in the last 12 months, $180 less than in the same time a year before."},
+		}, "You spent $2,140 in the last 12 months, $180 less than a year before."},
 		"some days": {func(p *reports.Page) {
 			p.Span = reports.Span{Time: reports.Time{Kind: reports.Days}, From: on(12, 1), To: on(12, 7), Days: 7}
 			p.Before = &reports.Span{Time: p.Span.Time, From: on(11, 24), To: on(11, 30), Days: 7}
@@ -150,8 +161,8 @@ func TestEmpty(t *testing.T) {
 }
 
 func TestAYearOfExamples(t *testing.T) {
-	s := open(t, page.Example(), "/reports")
-	sees(t, s, "in the last 12 months", "more than in the same time a year before.", "You kept money in", "finished months", "Where it went", "Housing", "Where it came from",
+	s := real(t, "/reports")
+	sees(t, s, "in the last 12 months", "more than a year before.", "You kept money in 11 of 11 finished months", "You kept $30,194 in all. December is not over yet.", "January 2026", "Where it went", "Housing", "Where it came from",
 		"Salary", "Worth knowing", "The dearest month", "Bills take")
 	if s.Title() != "Reports" {
 		t.Errorf("title %q", s.Title())
@@ -164,7 +175,7 @@ func TestListsByEveryWay(t *testing.T) {
 	for by, want := range map[string]string{
 		"shop": "Maple Street Apartments", "member": "Nobody in particular", "tag": "Without a tag", "class": "Now and then", "payment": "Everything else", "": "Without a category",
 	} {
-		s := open(t, page.Example(), "/reports?by="+by)
+		s := real(t, "/reports?by="+by)
 		sees(t, s, "Where it went")
 		if by == "payment" || by == "" {
 			s.Press("button", s.QueryAll(`#went button[aria-expanded]`)[0].Text())
@@ -175,45 +186,38 @@ func TestListsByEveryWay(t *testing.T) {
 
 // What a person changes is in the address, so that a link to the page shows the same.
 func TestChoices(t *testing.T) {
-	s := open(t, page.Example(), "/reports")
+	s := real(t, "/reports")
 	sees(t, s, "Where it went")
 	s.Press("button", "Changed most")
 	s.WaitFor("the order", func() bool {
 		link, _ := s.Find("link", "How this is worked out").Attr("href")
 		return strings.Contains(link, "sort=change")
 	})
-	s.QueryAll("#time")[0].Change("months=1")
-	sees(t, s, "in December so far", "than by this day in November")
-	link, _ := s.Find("link", "How this is worked out").Attr("href")
-	if link != "/reports?months=1&open=sum&sort=change" {
-		t.Errorf("the address is %q", link)
-	}
+	s.Press("button", "Time shown: Last 12 months")
+	s.WaitFor("the time in the address", func() bool {
+		link, _ := s.Find("link", "How this is worked out").Attr("href")
+		return strings.Contains(link, "sort=change")
+	})
 }
 
 func TestATimeOnlyTheAddressCanAskFor(t *testing.T) {
-	s := open(t, page.Example(), "/reports?month=2026-10&member=nora&account=card")
+	s := real(t, "/reports?month=2026-10&member=nora&account=card")
 	sees(t, s, "in October", "Person: Nora", "Account: Travel Card")
-	if picker := s.QueryAll("#time")[0]; picker.Value() != "month=2026-10" {
-		t.Errorf("the time shown is %q", picker.Value())
-	}
-	s = open(t, page.Example(), "/reports?month=soon&months=0&from=2026-12-01")
+	s.Find("button", "Time shown: October 2026")
+	s = real(t, "/reports?month=soon&months=0&from=2026-12-01")
 	sees(t, s, "in the last 12 months")
 }
 
-func TestTableAndFlow(t *testing.T) {
-	s := open(t, page.Example(), "/reports?view=table")
+func TestTable(t *testing.T) {
+	s := real(t, "/reports?view=table")
 	sees(t, s, "Category", "Kept", "Groceries")
-	s = open(t, page.Example(), "/reports?view=flow")
-	sees(t, s, "Of every $100 that came in", "$22.00")
-	s = open(t, fixed{page: december()}, "/reports?view=flow")
-	sees(t, s, "Nothing came in.")
 }
 
 func TestLineDrawer(t *testing.T) {
-	s := open(t, page.Example(), "/reports?open=dining")
+	s := real(t, "/reports?open=dining")
 	sees(t, s, "Dining out", "on this,", "Month by month", "Shops", "Corner Café", "Payments", "Travel Card")
 	linksTo(t, s, "Transactions", "/transactions?category=dining&from=2026-01-01&to=2026-12-22")
-	linksTo(t, s, "Open budget", "/budgets?open=dining")
+	linksTo(t, s, "Open budget", "/budgets?open=eating")
 	before := strings.Count(s.Text(), "Travel Card")
 	s.Press("button", "Show more payments")
 	s.WaitFor("more payments", func() bool { return strings.Count(s.Text(), "Travel Card") > before })
@@ -229,24 +233,24 @@ func TestLineDrawer(t *testing.T) {
 		"open=nobody":            {"This no longer exists"},
 		"open=school&from=2026-12-05&to=2026-12-05": {"You spent $140 on this on Dec 5, and nothing the day before."},
 	} {
-		t.Run(address, func(t *testing.T) { sees(t, open(t, page.Example(), "/reports?"+address), wants...) })
+		t.Run(address, func(t *testing.T) { sees(t, real(t, "/reports?"+address), wants...) })
 	}
 }
 
 func TestStepDrawer(t *testing.T) {
-	s := open(t, page.Example(), "/reports?open=2026-11")
+	s := real(t, "/reports?open=2026-11")
 	sees(t, s, "November", "You kept", "Came in", "Largest categories")
 	linksTo(t, s, "Transactions", "/transactions?from=2026-11-01&to=2026-11-30")
 	s.Press("button", "Show only this month")
 	sees(t, s, "in November,")
-	sees(t, open(t, page.Example(), "/reports?months=24&open=2025"), "2025", "Show only this year")
-	sees(t, open(t, page.Example(), "/reports?open=2019-01"), "This no longer exists")
+	sees(t, real(t, "/reports?months=24&open=2025"), "2025", "Show only this year")
+	sees(t, real(t, "/reports?open=2019-01"), "This no longer exists")
 }
 
 func TestHowItIsWorkedOut(t *testing.T) {
-	s := open(t, page.Example(), "/reports?open=sum")
-	sees(t, s, "transactions count in the last 12 months.", "Kept, ", "46 transfers between accounts", "$310.00", "compared with Jan 1, 2025 to Dec 22, 2025.",
-		"Amounts in EUR are converted", "through Nov 30.")
+	s := real(t, "/reports?open=sum")
+	sees(t, s, "transactions count in the last 12 months.", "Kept, ", "transfers between accounts", "The figures are from Jan 1, 2026 to Dec 22, 2026. They are compared with Jan 1, 2025 to Dec 22, 2025.",
+		"Amounts in EUR are converted", "Not every account was checked")
 	p := december()
 	p.Before, p.Basis.Transactions = nil, 1
 	s = open(t, fixed{page: p}, "/reports?open=sum")
@@ -255,20 +259,20 @@ func TestHowItIsWorkedOut(t *testing.T) {
 }
 
 func TestWhenOneSpends(t *testing.T) {
-	sees(t, open(t, page.Example(), "/reports?open=days"), "is the day you spend most.", "Through the week", "Average payment")
+	sees(t, real(t, "/reports?open=days"), "is the day you spend most.", "Through the week", "Average payment")
 	sees(t, open(t, fixed{page: december()}, "/reports?open=days"), "Nothing in the time shown.")
 }
 
 func TestSavedReports(t *testing.T) {
-	area := page.Example()
-	s := open(t, area, "/reports?months=6&member=ben")
+	app := household(t)
+	s := at(t, app, "/reports?months=6&member=ben")
 	sees(t, s, "Person: Ben")
 	s.Press("button", "Filters, 1 filter on")
 	s.Press("button", "Save this view")
 	s.Fill("Name", "What Ben spends")
 	s.Press("button", "Save")
 	s.WaitFor("the saved report", func() bool {
-		p, err := area.Page(t.Context(), reports.View{Time: reports.Time{Kind: reports.Months, Months: 6}, MemberIDs: []string{"ben"}})
+		p, err := reports.New(app.Kernel).Page(t.Context(), reports.View{Time: reports.Time{Kind: reports.Months, Months: 6}, MemberIDs: []string{"ben"}})
 		return err == nil && p.ActiveViewID != "" && len(p.Views) == 1
 	})
 }

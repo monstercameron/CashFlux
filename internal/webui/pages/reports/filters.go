@@ -46,13 +46,6 @@ func (r *report) filters(ctx context.Context, page rx.Getter[reports.Page]) h.No
 			return options
 		})
 		add(there.accounts, accountKey, all, func(c reports.Choices) []kit.Option { return records(c.Accounts) })
-		add(true, againstKey, "web.reports.against.usual", func(reports.Choices) []kit.Option {
-			var options []kit.Option
-			for _, against := range []reports.Against{reports.TimeBefore, reports.YearBefore, reports.Nothing} {
-				options = append(options, kit.Option{Value: string(against), Label: kit.Msg("web.reports.against." + string(against))})
-			}
-			return options
-		})
 		return design.Filters(ctx, r.rc, design.FiltersOpts{
 			Filters: filters, Views: r.views(page),
 			Matches: func(t *rx.Track) string { return plural(ctx, "web.reports.filter.matches", page(t).Basis.Transactions) },

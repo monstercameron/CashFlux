@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package reports_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// november is a finished month of the household, worked out by hand from its habits: 4,250 and 1,450
+// came in, and 1,310 for housing, 660 for groceries, 415 for dining out and 564.76 for the rest went out.
+const november = "/reports?month=2026-11"
+
+// presses an end of the flow, whose name begins with the text.
+func pressEnd(t *testing.T, s *webuitest.Screen, begins string) {
+	t.Helper()
+	s.WaitFor(begins, func() bool { return end(s, begins) != "" })
+	s.Press("button", end(s, begins))
+}
+
+func end(s *webuitest.Screen, begins string) string {
+	for _, button := range s.QueryAll("[data-showpiece] li button") {
+		if name := strings.Join(strings.Fields(button.Text()), " "); strings.HasPrefix(name, begins) {
+			return name
+		}
+	}
+	return ""
+}
+
+func TestFlowLeadsToThePayments(t *testing.T) {
+	s := real(t, november)
+	sees(t, s, "You kept $2,750 of the $5,700 that came in", "All the money")
+	for _, begins := range []string{"Salary $4,250.00", "Freelance work $1,450.00", "Housing $1,310.00", "Groceries $660.00", "Kept $2,750.24"} {
+		s.WaitFor(begins, func() bool { return end(s, begins) != "" })
+	}
+	pressEnd(t, s, "Dining out $415.00")
+	sees(t, s, "What the $415 for Dining out went to")
+	pressEnd(t, s, "Luigi's $208.00")
+	sees(t, s, "Luigi's, Dining out", "Nov 20", "Nov 6", "All of Dining out")
+	if n := strings.Count(s.Text(), "$104.00"); n != 2 {
+		t.Errorf("%d payments of $104.00, want the 2 that come to $208", n)
+	}
+	s.Press("button", "All of Dining out")
+	sees(t, s, "Corner Café")
+}
+
+func TestFlowComesBack(t *testing.T) {
+	s := real(t, november+"&into=dining")
+	sees(t, s, "What the $415 for Dining out went to")
+	s.Press("button", "Back to all the money")
+	sees(t, s, "You kept $2,750 of the $5,700 that came in")
+	s = real(t, november+"&into=dining")
+	sees(t, s, "Show the payments")
+	s.Press("button", "Show the payments")
+	sees(t, s, "Luigi's", "Payments")
+	sees(t, real(t, november+"&into=nothing-like-it"), "You kept $2,750 of the $5,700 that came in")
+}
+
+func TestFlowEndsWithoutACategory(t *testing.T) {
+	s := real(t, "/reports")
+	pressEnd(t, s, "Everything else")
+	sees(t, s, "Bank fees and interest", "Under 1%")
+	s = real(t, november)
+	pressEnd(t, s, "Kept $2,750.24")
+	sees(t, s, "transactions count in November")
+	s = real(t, november)
+	pressEnd(t, s, "Salary $4,250.00")
+	sees(t, s, "Lumen Studio")
+}
+
+func TestFlowOfHardTimes(t *testing.T) {
+	line := func(id, name string, kind reports.LineKind, cents int64) reports.Line {
+		return reports.Line{ID: id, Name: name, Kind: kind, Amount: usd(cents)}
+	}
+	p := december()
+	p.In, p.Kept = total(150000), usd(-64000)
+	p.Flow = &reports.Flow{Through: usd(214000), From: []reports.Line{line("in:salary", "Salary", reports.Named, 150000), line("", "", reports.FromSavings, 64000)},
+		To: []reports.Line{line("food", strings.Repeat("Groceries ", 12), reports.Named, 214000)}}
+	s := open(t, fixed{page: p}, "/reports")
+	sees(t, s, "You took $640 from savings", "From your savings")
+	p.In, p.Flow.From = total(0), []reports.Line{line("", "", reports.FromSavings, 214000)}
+	sees(t, open(t, fixed{page: p}, "/reports"), "Nothing came in, so all of it came from savings")
+	p.Flow, p.Out.Amount = nil, money.New(0, "USD")
+	s = open(t, fixed{page: p}, "/reports")
+	sees(t, s, "Where it went")
+	if len(s.QueryAll("[data-showpiece]")) != 0 {
+		t.Error("there is a flow without money")
+	}
+}

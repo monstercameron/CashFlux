@@ -4,6 +4,7 @@ package reports
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -18,11 +19,8 @@ import (
 // basis says how the figures of the page are worked out: from what, without what, against what.
 func basis(ctx context.Context, page rx.Getter[reports.Page], close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
-		Answer: func(t *rx.Track) []design.Sentence {
-			b := page(t).Basis
-			return []design.Sentence{design.SayCount("web.reports.basis.counted", b.Transactions, design.Word("when", when(ctx, page(t)))), design.SayCount("web.reports.basis.accounts", b.Accounts)}
-		},
-		Close: close,
+		Answer: func(t *rx.Track) []design.Sentence { return counted(ctx, page(t)) },
+		Close:  close,
 		Sections: []design.Section{
 			{Title: kit.Msg("web.reports.inOut"), Body: func(ctx context.Context) h.Node { return balance(ctx, page) }},
 			{
@@ -36,6 +34,14 @@ func basis(ctx context.Context, page rx.Getter[reports.Page], close func()) h.No
 			}},
 		},
 	})
+}
+
+// counted says how many transactions are behind the figures.
+func counted(ctx context.Context, p reports.Page) []design.Sentence {
+	return []design.Sentence{
+		design.SayCount("web.reports.basis.counted", p.Basis.Transactions, design.Word("when", when(ctx, p))),
+		design.SayCount("web.reports.basis.accounts", p.Basis.Accounts),
+	}
 }
 
 func notCounted(ctx context.Context, p reports.Page) []design.Row {
@@ -59,11 +65,15 @@ func howCounted(ctx context.Context, p reports.Page) []design.Sentence {
 	if p.Basis.CheckedThrough.IsZero() {
 		checked = design.Say("web.reports.basis.unchecked")
 	}
-	out := []design.Sentence{design.Say("web.reports.basis.returned")}
-	if p.Before != nil {
-		days := i18n.T(ctx, "web.reports.time.days", i18n.Str("from", design.Day(ctx, p.Before.From, p.Today)), i18n.Str("to", design.Day(ctx, p.Before.To, p.Today)))
-		out = append(out, design.Say("web.reports.basis.against", design.Word("days", days)))
+	days := func(span reports.Span) design.Part {
+		var never time.Time // no day is near it, so each is written with its year
+		return design.Word("days", i18n.T(ctx, "web.reports.time.days", i18n.Str("from", design.Day(ctx, span.From, never)), i18n.Str("to", design.Day(ctx, span.To, never))))
 	}
+	out := []design.Sentence{design.Say("web.reports.basis.from", days(p.Span))}
+	if p.Before != nil {
+		out = append(out, design.Say("web.reports.basis.against", days(*p.Before)))
+	}
+	out = append(out, design.Say("web.reports.basis.returned"))
 	if len(p.Basis.Converted) > 0 {
 		out = append(out, design.Say("web.reports.basis.converted", design.Word("currencies", currencies(p.Basis.Converted))))
 	}

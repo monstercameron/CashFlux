@@ -28,7 +28,13 @@ func whole(m money.Money) string {
 	return design.AmountText(m)
 }
 
-func percent(share int) string { return strconv.Itoa(share) + "%" }
+// percent is the part a line is of its list. A small one is not called nothing.
+func percent(ctx context.Context, line reports.Line) string {
+	if *line.Percent == 0 && !line.Amount.IsZero() {
+		return i18n.T(ctx, "web.reports.underOne")
+	}
+	return strconv.Itoa(*line.Percent) + "%"
+}
 
 // pair puts two facts on one line.
 func pair(ctx context.Context, first, second string) string {
@@ -78,20 +84,6 @@ func when(ctx context.Context, p reports.Page) string {
 	return i18n.T(ctx, "web.reports.when.days", from, to)
 }
 
-// timeName names the time shown as a choice.
-func timeName(ctx context.Context, p reports.Page) string {
-	if name := calendar(p.Span, p.Today); name != "" {
-		return name
-	}
-	if p.Span.Time.Kind == reports.Months {
-		return plural(ctx, "web.reports.time.last", p.Span.Time.Months)
-	}
-	if p.Span.Days == 1 {
-		return design.Day(ctx, p.Span.From, p.Today)
-	}
-	return i18n.T(ctx, "web.reports.time.days", i18n.Str("from", design.Day(ctx, p.Span.From, p.Today)), i18n.Str("to", design.Day(ctx, p.Span.To, p.Today)))
-}
-
 // than says what a figure is compared with, to go behind "more than".
 func than(ctx context.Context, p reports.Page) string {
 	if p.Before == nil {
@@ -125,10 +117,16 @@ func stepName(ctx context.Context, step reports.Step, kind reports.StepKind, tod
 	return name
 }
 
+// itself ends the id of what belongs to a category and to none of its subcategories.
+const itself = "/."
+
 // lineName names a line. What has no value is called by what it lacks.
 func lineName(ctx context.Context, line reports.Line, by reports.By) string {
 	switch line.Kind {
 	case reports.Named:
+		if strings.HasSuffix(line.ID, itself) {
+			return i18n.T(ctx, "web.reports.line.itself", i18n.Str("name", line.Name))
+		}
 		return line.Name
 	case reports.NoValue:
 		if strings.HasPrefix(string(by), reports.FieldPrefix) {
@@ -149,7 +147,7 @@ func wayKey(by reports.By) string {
 
 // wayOfID says by what a line with this id is listed.
 func wayOfID(id string) reports.By {
-	kind, _, found := strings.Cut(id, ":")
+	kind, _, found := strings.Cut(id[strings.LastIndex(id, "/")+1:], ":") // of a part, what it is itself
 	switch by := reports.By(kind); {
 	case !found || kind == "in":
 		return reports.ByCategory

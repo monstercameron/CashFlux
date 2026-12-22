@@ -4,6 +4,7 @@ package reports
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -15,7 +16,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -25,48 +25,68 @@ import (
 const (
 	asSteps = "steps"
 	asTable = "table"
-	asFlow  = "flow"
 )
 
-// chart is the time shown step by step, as a table, or as shares of what came in. Its title says
-// what there is to see in it.
+// chart is the time shown step by step, or as a table. Its title says what there is to see in it.
 func (r *report) chart(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	shown := func(t *rx.Track) string {
-		switch word := r.rc.Query(t, viewKey); word {
-		case asTable, asFlow:
-			return word
+		if r.rc.Query(t, viewKey) == asTable {
+			return asTable
 		}
 		return asSteps
 	}
 	return widgets.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "steps"}, HeadingLevel: 2, Title: kit.Fn(func(t *rx.Track) string { return takeaway(ctx, page(t)) }),
+		Subtitle: kit.Fn(func(t *rx.Track) string { return overall(ctx, page(t)) }),
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
 				switcher(ctx, viewKey, kit.Msg("web.reports.view"), shown, r.set, func(t *rx.Track) []kit.Option {
 					return []kit.Option{
 						{Value: asSteps, Label: kit.Msg("web.reports.view." + string(page(t).StepKind))},
-						{Value: asTable, Label: kit.Msg("web.reports.view.table")}, {Value: asFlow, Label: kit.Msg("web.reports.view.flow")},
+						{Value: asTable, Label: kit.Msg("web.reports.view.table")},
 					}
 				}),
 				h.Key(shown, func(ctx context.Context, shown string) h.Node {
-					switch shown {
-					case asTable:
+					if shown == asTable {
 						return r.table(ctx)
-					case asFlow:
-						return flow(ctx, page)
 					}
 					return bars(ctx, kit.Msg("web.reports.chart"), []barSeries{{"in", kit.Msg("web.reports.in"), inSlot}, {"out", kit.Msg("web.reports.out"), outSlot}},
 						func(t *rx.Track) []bar {
 							p := page(t)
 							out := make([]bar, len(p.Steps))
 							for i, step := range p.Steps {
-								out[i] = bar{key: step.ID, label: stepName(ctx, step, p.StepKind, p.Today), amounts: []money.Money{step.In, step.Out}}
+								out[i] = bar{key: step.ID, label: barName(ctx, p, i), amounts: []money.Money{step.In, step.Out}}
 							}
 							return out
 						}, r.open)
 				}))
 		},
 	})
+}
+
+// barName is a step below the chart. The first month and each January say of which year they are.
+func barName(ctx context.Context, p reports.Page, at int) string {
+	step := p.Steps[at]
+	if p.StepKind == reports.Monthly && !step.Running && (at == 0 || step.From.Month() == time.January) {
+		return design.Month(step.From)
+	}
+	return stepName(ctx, step, p.StepKind, p.Today)
+}
+
+// overall says what the months come to, and that the last one is not over.
+func overall(ctx context.Context, p reports.Page) string {
+	if p.StepKind != reports.Monthly || p.Finished == 0 {
+		return ""
+	}
+	key, amount := "web.reports.chart.all", p.Kept
+	if amount.IsNegative() {
+		key, amount = "web.reports.chart.allOver", amount.Neg()
+	}
+	text := i18n.T(ctx, key, i18n.Str("amount", whole(amount)))
+	if last := p.Steps[len(p.Steps)-1]; last.Running {
+		text += " " + i18n.T(ctx, "web.reports.chart.running", i18n.Str("name", monthName(last.From, p.Today)))
+	}
+	return text
 }
 
 func takeaway(ctx context.Context, p reports.Page) string {
@@ -115,7 +135,7 @@ type bar struct {
 // bars draws amounts side by side. A press on one opens it by its key, unless open is nil.
 func bars(ctx context.Context, title kit.Text, series []barSeries, data rx.Getter[[]bar], open func(key string)) h.Node {
 	opts := charts.BarOpts{
-		Common: kit.Common{AriaLabel: title}, DataToggle: true, // the heading above says the same
+		Common: kit.Common{AriaLabel: title}, DataToggle: open == nil, // the other chart has the table beside it, and the heading above says the same
 		Labels: func(t *rx.Track) []kit.Text {
 			var labels []kit.Text
 			for _, bar := range data(t) {
@@ -153,31 +173,4 @@ func bars(ctx context.Context, title kit.Text, series []barSeries, data rx.Gette
 		opts.OnActivate = func(at charts.Active) { open(at.Key) }
 	}
 	return charts.Bar(ctx, opts)
-}
-
-// flow says where a hundred went of what came in.
-func flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
-	return h.Key(func(t *rx.Track) bool { return len(page(t).Shares) > 0 }, func(ctx context.Context, some bool) h.Node {
-		if !some {
-			return says(rx.Const([]design.Sentence{design.Say("web.reports.because.noIncome")}))
-		}
-		hundred := kit.Fn(func(t *rx.Track) string {
-			code := page(t).Out.Amount.Currency
-			return i18n.T(ctx, "web.reports.flow", i18n.Str("hundred", design.Whole(money.New(currency.MinorFromMajor(100, code), code))))
-		})
-		return design.Rows(ctx, design.RowsOpts{Label: hundred, Title: hundred, Plain: true, Rows: func(t *rx.Track) []design.Row {
-			var rows []design.Row
-			for _, share := range page(t).Shares {
-				row := design.Row{ID: lineKey(share.Line), Title: lineName(ctx, share.Line, reports.ByCategory), Total: &kernel.Total{Amount: share.OfHundred}}
-				if share.Line.ID != "" {
-					row.Href = openAddress(share.Line.ID)
-				}
-				if share.Line.Kind == reports.KeptMoney {
-					row.Tone = design.Good
-				}
-				rows = append(rows, row)
-			}
-			return rows
-		}})
-	})
 }

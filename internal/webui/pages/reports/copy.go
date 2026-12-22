@@ -9,7 +9,7 @@ import (
 )
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{Messages: merged(copyPage, copyAnswers, copyLists, copyDrawers), Plurals: copyPlurals}
+var Copy = i18n.Catalog{Messages: merged(copyPage, copyAnswers, copyLists, copyDrawers, copyTaxes, copyFiles, copyPaper), Plurals: copyPlurals}
 
 func merged(parts ...map[string]string) map[string]string {
 	all := map[string]string{}
@@ -25,25 +25,15 @@ var copyPage = map[string]string{
 	"web.reports.empty.text":  "Add or import transactions. Then you see here what came in, what went out and what changed.",
 	"web.reports.empty.add":   "Add transaction",
 
-	"web.reports.time":          "Time shown",
-	"web.reports.time.now":      "This month",
-	"web.reports.time.thisYear": "This year",
-	"web.reports.time.all":      "All time",
-	"web.reports.time.days":     "{from} to {to}",
+	"web.reports.time.days": "{from} to {to}",
 
 	"web.reports.filter.member":  "Person",
 	"web.reports.filter.bank":    "Bank",
 	"web.reports.filter.kind":    "Kind of account",
 	"web.reports.filter.account": "Account",
-	"web.reports.filter.against": "Compare with",
 	"web.reports.filter.all":     "All",
 	"web.reports.filter.shared":  "Shared",
-	"web.reports.against.usual":  "What fits the time",
-	"web.reports.against.before": "The time just before",
-	"web.reports.against.year":   "The same time a year before",
-	"web.reports.against.none":   "Nothing",
 	"web.reports.saved":          "Report saved",
-	"reports.problem.name":       "Enter a name for the report.",
 	"web.reports.forgotten":      "Saved report deleted",
 
 	"web.reports.kind.checking":       "Checking",
@@ -63,20 +53,30 @@ var copyPage = map[string]string{
 	"web.reports.kind.vehicle":        "Vehicle",
 	"web.reports.kind.other":          "Other",
 
-	"web.reports.chart.one":   "{in} came in and {out} went out",
-	"web.reports.chart":       "In and out",
-	"web.reports.view":        "What this shows",
-	"web.reports.view.days":   "By day",
-	"web.reports.view.months": "By month",
-	"web.reports.view.years":  "By year",
-	"web.reports.view.table":  "Table",
-	"web.reports.view.flow":   "Flow",
-	"web.reports.table":       "Category",
-	"web.reports.flow":        "Of every {hundred} that came in",
-	"web.reports.in":          "In",
-	"web.reports.out":         "Out",
-	"web.reports.kept":        "Kept",
-	"web.reports.step.soFar":  "{name} so far",
+	"web.reports.chart.one":     "{in} came in and {out} went out",
+	"web.reports.chart.all":     "You kept {amount} in all.",
+	"web.reports.chart.allOver": "In all you spent {amount} more than came in.",
+	"web.reports.chart.running": "{name} is not over yet.",
+	"web.reports.chart":         "In and out",
+	"web.reports.view":          "What this shows",
+	"web.reports.view.days":     "By day",
+	"web.reports.view.months":   "By month",
+	"web.reports.view.years":    "By year",
+	"web.reports.view.table":    "Table",
+	"web.reports.table":         "Category",
+	"web.reports.flow.through":  "All the money",
+	"web.reports.flow.kept":     "You kept {amount} of the {in} that came in",
+	"web.reports.flow.over":     "You took {amount} from savings",
+	"web.reports.flow.saved":    "Nothing came in, so all of it came from savings",
+	"web.reports.flow.into":     "What the {amount} for {name} went to",
+	"web.reports.partOfLine":    "All of {name}",
+	"web.reports.flow.back":     "Back to all the money",
+	"web.reports.flow.payments": "Show the payments",
+	"web.reports.flow.all":      "Everything by category",
+	"web.reports.in":            "In",
+	"web.reports.out":           "Out",
+	"web.reports.kept":          "Kept",
+	"web.reports.step.soFar":    "{name} so far",
 }
 
 var copyAnswers = map[string]string{
@@ -102,7 +102,7 @@ var copyAnswers = map[string]string{
 	"web.reports.when.days":  "from {from} to {to}",
 	"web.reports.than.in":    "in {name}",
 	"web.reports.than.byDay": "by this day in {name}",
-	"web.reports.than.year":  "in the same time a year before",
+	"web.reports.than.year":  "a year before",
 
 	"web.reports.basis":                  "How this is worked out",
 	"web.reports.all":                    "Show all time",
@@ -130,6 +130,7 @@ var copyLists = map[string]string{
 	"web.reports.sort.size":   "Largest",
 	"web.reports.sort.change": "Changed most",
 
+	"web.reports.underOne":    "Under 1%",
 	"web.reports.change.more": "{amount} more",
 	"web.reports.change.less": "{amount} less",
 	"web.reports.change.same": "No change",
@@ -150,6 +151,7 @@ var copyLists = map[string]string{
 	"web.reports.line.non-monthly": "Now and then",
 	"web.reports.line.yes":         "Yes",
 	"web.reports.line.no":          "No",
+	"web.reports.line.itself":      "{name}, not sorted further",
 	"web.reports.line.kept":        "Kept",
 	"web.reports.line.savings":     "From your savings",
 
@@ -205,15 +207,15 @@ var copyDrawers = map[string]string{
 
 	"web.reports.basis.left":      "Not counted",
 	"web.reports.basis.how":       "How it is counted",
+	"web.reports.basis.from":      "The figures are from {days}.",
 	"web.reports.basis.returned":  "Money back is taken off its purchase, on the day of the purchase.",
-	"web.reports.basis.against":   "The figures are compared with {days}.",
+	"web.reports.basis.against":   "They are compared with {days}.",
 	"web.reports.basis.converted": "Amounts in {currencies} are converted at the rates you saved.",
 	"web.reports.basis.checked":   "The accounts were checked against statements through {day}.",
 	"web.reports.basis.unchecked": "Not every account was checked against a statement yet.",
 }
 
 var copyPlurals = map[string]i18n.PluralForms{
-	"web.reports.time.last":       {One: "Last month", Other: "Last {count} months"},
 	"web.reports.when.months":     {One: "in the last month", Other: "in the last {count} months"},
 	"web.reports.than.days":       {One: "the day before", Other: "in the {count} days before"},
 	"web.reports.filter.matches":  {One: "Show {count} transaction", Other: "Show {count} transactions"},
@@ -226,6 +228,7 @@ var copyPlurals = map[string]i18n.PluralForms{
 	"web.reports.basis.transfers": {One: "{count} transfer between accounts", Other: "{count} transfers between accounts"},
 	"web.reports.basis.leftOut":   {One: "{count} you marked to leave out", Other: "{count} you marked to leave out"},
 	"web.reports.basis.later":     {One: "{count} dated after today", Other: "{count} dated after today"},
+	"web.reports.tax.unknown":     {One: "One sale has no known cost and is not in the sums.", Other: "{count} sales have no known cost and are not in the sums."},
 	"web.reports.check.transfers": {
 		One:   "{count} payment looks like a transfer between your own accounts. It adds {amount} to what you spent.",
 		Other: "{count} payments look like transfers between your own accounts. They add {amount} to what you spent.",

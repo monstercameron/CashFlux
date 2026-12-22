@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: MIT
+
+package reports
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+const (
+	categoriesPage  = "/categories"
+	investmentsPage = "/investments"
+
+	// openTaxes is the drawer in which a person says what the estimate needs.
+	openTaxes = "taxes"
+
+	// taxView is the word of the address for the taxes.
+	taxView    = "tax"
+	taxAddress = "/reports?" + viewKey + "=" + taxView
+)
+
+// taxes is the page as a help for the taxes of a calendar year.
+type taxes struct {
+	area reports.API
+	rc   *router.Context
+	data *design.Data[reports.Tax]
+	run  *design.Command
+}
+
+func taxPage(ctx context.Context, rc *router.Context, area reports.API) h.Node {
+	x := &taxes{area: area, rc: rc, run: design.NewCommand(ctx)}
+	x.data = design.ReadBy(ctx, func(t *rx.Track) int { return yearOf(rc.Query(t, yearKey)) }, area.Tax)
+	return h.Fragment(
+		design.Page(ctx, design.PageOpts{
+			Title: kit.Msg("web.reports.tax"),
+			Scope: func(ctx context.Context) h.Node {
+				return h.If(x.data.Ready, func(ctx context.Context) h.Node {
+					return design.Period(ctx, rc, design.PeriodOpts{Years: true, Today: design.Field(x.data, func(tax reports.Tax) time.Time { return tax.Today })})
+				})
+			},
+			MoreFn:   x.menu(ctx),
+			ViewOnly: func(t *rx.Track) bool { tax, ok := x.data.Get(t); return ok && !tax.CanEdit },
+			Opening:  func(t *rx.Track) *design.Opening { tax, ok := x.data.Get(t); return taxOpening(ctx, tax, ok) },
+			Body: func(ctx context.Context) h.Node {
+				return design.Load(ctx, design.LoadOpts[reports.Tax]{Data: x.data, Lines: 8, View: x.body})
+			},
+		}),
+		x.drawer(ctx),
+	)
+}
+
+// menu has the tables for whoever does the taxes.
+func (x *taxes) menu(ctx context.Context) rx.Getter[[]widgets.MenuEntry] {
+	return func(*rx.Track) []widgets.MenuEntry {
+		var entries []widgets.MenuEntry
+		for _, kind := range []reports.FileKind{reports.DeductionsFile, reports.SalesFile} {
+			entries = append(entries, widgets.MenuEntry{ID: string(kind), Label: kit.Msg("web.reports.file." + string(kind)), OnSelect: func() {
+				download(ctx, x.run, x.area, reports.View{}, reports.FileRequest{Kind: kind, Year: yearOf(x.rc.PeekQuery(yearKey))})
+			}})
+		}
+		return entries
+	}
+}
+
+// yearOf is 0, the current year, for a word that is none.
+func yearOf(word string) int {
+	if day, err := time.Parse(yearLayout, word); err == nil {
+		return day.Year()
+	}
+	return 0
+}
+
+func taxOpening(ctx context.Context, tax reports.Tax, loaded bool) *design.Opening {
+	if !loaded {
+		return nil
+	}
+	during := design.Word("when", when(ctx, reports.Page{Today: tax.Today, Span: tax.Span}))
+	answer := []design.Sentence{design.Say("web.reports.tax.nothing", during)}
+	if !tax.Deductible.Amount.IsZero() {
+		answer[0] = design.Say("web.reports.tax.says", design.Figure("amount", whole(tax.Deductible.Amount), design.Plain), during)
+	}
+	if codes := tax.Deductible.Missing; len(codes) > 0 {
+		answer = append(answer, design.Say("web.reports.because.missing", design.Word("currencies", currencies(codes))))
+	}
+	if e := tax.Estimate; e != nil {
+		if e.Due.IsZero() {
+			answer = append(answer, design.Say("web.reports.tax.enough"))
+		} else {
+			answer = append(answer, design.Say("web.reports.tax.send", design.Figure("amount", whole(e.Due), design.Plain), design.Word("day", design.Day(ctx, e.DueDay, tax.Today))))
+		}
+	}
+	return &design.Opening{Answer: append(answer, design.Say("web.reports.tax.whole")), Links: []widgets.Action{{ID: "back", Label: kit.Msg("web.reports.back"), Href: "/reports"}}}
+}
+
+func (x *taxes) body(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node { return deductions(ctx, tax) },
+		func(ctx context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return tax(t).Sales != nil }, func(ctx context.Context) h.Node { return sales(ctx, tax) })
+		},
+		func(ctx context.Context) h.Node { return x.estimated(ctx, tax) },
+	}})
+}
+
+// deductions are the deductible categories by line of the tax form.
+func deductions(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
+	title := kit.Msg("web.reports.tax.deduct")
+	return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "deductions"}, Title: title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+		return h.IfElse(func(t *rx.Track) bool { return len(tax(t).Lines) > 0 }, func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Groups: func(t *rx.Track) []design.Group {
+				now := tax(t)
+				groups := make([]design.Group, len(now.Lines))
+				for i, line := range now.Lines {
+					groups[i] = design.Group{ID: "line-" + line.Key, Title: taxLine(ctx, line), Total: &kernel.Total{Amount: line.Total}}
+					for _, category := range line.Categories {
+						groups[i].Rows = append(groups[i].Rows, deductible(ctx, now, line.Key == "", category))
+					}
+				}
+				return groups
+			}})
+		}, func(ctx context.Context) h.Node {
+			return h.Fragment(h.P(ds.Muted, kit.Msg("web.reports.tax.how").Node(ctx)), h.Div(kit.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "categories", Size: kit.SizeSm}, Label: kit.Msg("web.reports.tax.categories"), Variant: kit.Outline, Href: categoriesPage,
+			})))
+		})
+	}})
+}
+
+func taxLine(ctx context.Context, line reports.TaxLine) string {
+	if line.Key == "" {
+		return i18n.T(ctx, "web.reports.tax.noLine")
+	}
+	return i18n.T(ctx, "web.reports.tax.onLine", i18n.Str("code", line.Code), i18n.Str("name", i18n.T(ctx, "web.reports.form."+line.Key)))
+}
+
+func deductible(ctx context.Context, tax reports.Tax, noLine bool, category reports.Line) design.Row {
+	row := design.Row{
+		ID: category.ID, Title: lineName(ctx, category, reports.ByCategory), Total: &kernel.Total{Amount: category.Amount},
+		Href: transactionsIn(tax.Span, url.Values{"category": {category.ID}}),
+	}
+	if noLine && tax.CanEdit {
+		row.Actions = []widgets.Action{{ID: "line", Label: kit.Msg("web.reports.tax.line"), Variant: kit.Ghost, Href: categoriesPage + openAddress(category.ID)}}
+	}
+	return row
+}
+
+// sales are the investments that were sold, by how long they were held.
+func sales(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
+	title := kit.Msg("web.reports.tax.sales")
+	sold := func(t *rx.Track) reports.Sales {
+		if now := tax(t).Sales; now != nil {
+			return *now
+		}
+		return reports.Sales{}
+	}
+	return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "sales"}, Title: title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+		return h.Fragment(
+			design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Groups: func(t *rx.Track) []design.Group {
+				now, today := sold(t), tax(t).Today
+				var groups []design.Group
+				add := func(id string, all []reports.Sale, gain money.Money) {
+					if len(all) == 0 {
+						return
+					}
+					group := design.Group{ID: id, Title: i18n.T(ctx, "web.reports.tax.sales."+id), Total: &kernel.Total{Amount: gain}}
+					for _, sale := range all {
+						row := design.Row{ID: sale.ID, Title: sale.Name, Detail: design.Day(ctx, sale.Day, today), Href: investmentsPage + openAddress(sale.ID), Total: &kernel.Total{Amount: sale.Gain}, Signed: true}
+						if sale.Gain.IsPositive() {
+							row.Tone = design.Good
+						}
+						group.Rows = append(group.Rows, row)
+					}
+					groups = append(groups, group)
+				}
+				add("long", now.Long, now.LongGain)
+				add("short", now.Short, now.ShortGain)
+				return groups
+			}}),
+			says(func(t *rx.Track) []design.Sentence {
+				now := sold(t)
+				var out []design.Sentence
+				if now.LossNow != nil {
+					out = append(out, design.Say("web.reports.tax.loss", design.Figure("amount", whole(*now.LossNow), design.Plain)))
+				}
+				if now.LossLater != nil && !now.LossLater.IsZero() {
+					out = append(out, design.Say("web.reports.tax.later", design.Figure("amount", whole(*now.LossLater), design.Plain)))
+				}
+				if now.Unknown > 0 {
+					out = append(out, design.SayCount("web.reports.tax.unknown", now.Unknown))
+				}
+				if len(now.Missing) > 0 {
+					out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(now.Missing))))
+				}
+				return out
+			}),
+		)
+	}})
+}
+
+// estimated is how much tax to send during the year, or the question whether one has to.
+func (x *taxes) estimated(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
+	return h.Key(func(t *rx.Track) [2]bool {
+		now := tax(t)
+		return [2]bool{now.Estimate != nil, now.CanEdit && !now.NoRules}
+	}, func(ctx context.Context, is [2]bool) h.Node {
+		known, canEdit := is[0], is[1]
+		if !known && !canEdit {
+			return h.Fragment()
+		}
+		label, content := "web.reports.tax.start", func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.reports.tax.ask").Node(ctx)) }
+		if known {
+			label, content = "web.reports.tax.edit", func(ctx context.Context) h.Node { return estimateFacts(ctx, tax) }
+		}
+		return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "estimate"}, Title: kit.Msg("web.reports.tax.estimate"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+			parts := []h.Item{content(ctx), says(func(t *rx.Track) []design.Sentence {
+				if e := tax(t).Estimate; e != nil && len(e.Missing) > 0 {
+					return []design.Sentence{design.Say("web.reports.because.missing", design.Word("currencies", currencies(e.Missing)))}
+				}
+				return nil
+			})}
+			if canEdit {
+				parts = append(parts, h.Div(kit.Button(ctx, kit.ButtonOpts{
+					Common: kit.Common{ID: "taxes"}, Label: kit.Msg(label), Variant: kit.Outline,
+					OnClick: func() { x.rc.SetQuery(design.OpenKey, openTaxes, router.WithScroll(false)) },
+				})))
+			}
+			return h.Fragment(append(parts, h.P(ds.Muted, kit.Msg("web.reports.tax.advice").Node(ctx)))...)
+		}})
+	})
+}
+
+func estimateFacts(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
+	// The amounts are few and change together, so they are drawn again as one.
+	return h.Key(func(t *rx.Track) string {
+		now, key := tax(t), ""
+		if now.Estimate != nil {
+			for _, item := range estimateItems(ctx, now) {
+				key += item.Term.Resolve(ctx) + item.Value.Resolve(ctx) + " "
+			}
+		}
+		return key
+	}, func(ctx context.Context, key string) h.Node {
+		if key == "" {
+			return h.Fragment()
+		}
+		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: estimateItems(ctx, tax(rx.Untracked()))})
+	})
+}
+
+func estimateItems(ctx context.Context, tax reports.Tax) []widgets.Description {
+	e := tax.Estimate
+	line := func(term kit.Text, amount money.Money) widgets.Description {
+		return widgets.Description{Term: term, Value: kit.Lit(design.AmountText(amount))}
+	}
+	items := []widgets.Description{
+		line(kit.Msg("web.reports.tax.income"), e.Income), line(kit.Msg("web.reports.tax.minus"), e.Deductions),
+	}
+	year := kit.Msg("web.reports.tax.year")
+	if tax.Draft.Rate != nil {
+		year = kit.Msg("web.reports.tax.yearAt", i18n.Str("rate", design.Percent(*tax.Draft.Rate)))
+	}
+	items = append(items, line(year, e.YearTax))
+	if e.Safe != nil {
+		items = append(items, line(kit.Msg("web.reports.tax.safe", i18n.Str("percent", strconv.Itoa(e.SafePercent))), *e.Safe))
+	}
+	return append(items, line(kit.Msg("web.reports.tax.sent"), e.Sent), line(kit.Msg("web.reports.tax.due", i18n.Str("day", design.Day(ctx, e.DueDay, tax.Today))), e.Due))
+}
