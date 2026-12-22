@@ -7,9 +7,9 @@
 // The proxy is built from three signals:
 //
 //  1. Credit utilization — per-card and aggregate revolving balance vs. limit.
-//  2. On-time payment proxy — did a payment arrive near each card's due date in
-//     the past three calendar months?
-//  3. Account-age proxy — months from BalanceAsOf to Now for each credit card.
+//  2. On-time payment proxy — the share of the due dates in the past three
+//     calendar months that had a payment in time.
+//  3. Account-age proxy — months since the oldest date on record for each card.
 //
 // Weights are re-normalized over only the factors that are computable from the
 // available data (a card with no DueDayOfMonth contributes zero on-time data;
@@ -275,12 +275,12 @@ type Result struct {
 	// Agg is the aggregate utilization across all cards with a limit.
 	Agg AggUtil
 
-	// OnTimeScore is the on-time payment proxy, 0–100, or -1 when no credit card
-	// has DueDayOfMonth > 0 (not enough data to compute).
+	// OnTimeScore is the on-time payment proxy, 0–100, or -1 when the records
+	// cannot show for any due date whether it was paid (see Payments).
 	OnTimeScore int
 
-	// AgeScore is the account-age proxy, 0–100, or -1 when no card has a
-	// non-zero BalanceAsOf (not enough data to compute).
+	// AgeScore is the account-age proxy, 0–100, or -1 when no card has any date
+	// on record (not enough data to compute).
 	AgeScore int
 
 	// ProxyScore is the weighted composite, 0–100. Weights are re-normalized over
@@ -486,10 +486,10 @@ func Evaluate(in Inputs) Result {
 	cardUtils, agg := computeUtilization(cards, in.Balances)
 
 	// --- On-time payment proxy ---
-	onTimeScore := computeOnTime(cards, in.Transactions, in.Now)
+	onTimeScore := onTimeScore(cards, in)
 
 	// --- Account-age proxy ---
-	ageScore := computeAge(cards, in.Now)
+	ageScore := computeAge(cards, in.Transactions, in.Now)
 
 	// --- Proxy score (weighted, re-normalized) ---
 	proxyScore := computeProxy(agg.UtilPct, onTimeScore, ageScore)
@@ -580,99 +580,31 @@ func computeUtilization(cards []domain.Account, balances map[string]int64) ([]Ca
 	return out, agg
 }
 
-// computeOnTime returns an on-time payment proxy score 0–100, or -1.
-//
-// A "payment" is any negative-amount (money-out) transaction on a credit card
-// account that falls within ±5 days of the due date in a given calendar month.
-// For each of the past 3 complete calendar months (relative to in.Now) we check
-// whether at least one qualifying payment exists. The score is (hits/3)*100.
-//
-// Returns -1 when no credit card has DueDayOfMonth > 0 (no due-date data).
-func computeOnTime(cards []domain.Account, txns []domain.Transaction, now time.Time) int {
-	// Collect card IDs and their due days.
-	type cardDue struct {
-		id  string
-		due int
-	}
-	var eligible []cardDue
-	for _, a := range cards {
-		if a.DueDayOfMonth > 0 {
-			eligible = append(eligible, cardDue{a.ID, a.DueDayOfMonth})
-		}
-	}
-	if len(eligible) == 0 {
-		return -1
-	}
-
-	// Build a set of (accountID, year, month) → true for months that had a
-	// qualifying payment.
-	type key struct {
-		id    string
-		year  int
-		month time.Month
-	}
-	paid := map[key]bool{}
-
-	for _, t := range txns {
-		// A payment on a credit card is money going out (negative amount).
-		if t.Amount.Amount >= 0 {
-			continue
-		}
-		for _, cd := range eligible {
-			if t.AccountID != cd.id {
-				continue
-			}
-			// Is the transaction within ±5 days of the due date for its month?
-			y, mo, d := t.Date.Year(), t.Date.Month(), t.Date.Day()
-			due := cd.due
-			diff := d - due
-			if diff < 0 {
-				diff = -diff
-			}
-			if diff <= 5 {
-				paid[key{cd.id, y, mo}] = true
-			}
-		}
-	}
-
-	// Evaluate the past 3 complete calendar months.
-	// "Complete" means months strictly before the current month of Now.
-	hits := 0
-	for i := 1; i <= 3; i++ {
-		// Go back i months from the first day of Now's month.
-		ref := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).
-			AddDate(0, -i, 0)
-		y, mo := ref.Year(), ref.Month()
-
-		// The month counts as on-time if at least one eligible card had a payment.
-		for _, cd := range eligible {
-			if paid[key{cd.id, y, mo}] {
-				hits++
-				break
-			}
-		}
-	}
-
-	return clamp(hits * 100 / 3)
-}
-
 // computeAge returns an account-age proxy score 0–100, or -1.
 //
-// The age is derived from BalanceAsOf → Now (months). Score is capped at 100 at
-// 84 months (7 years); linear below that. Returns -1 when no card has a non-zero
-// BalanceAsOf.
-func computeAge(cards []domain.Account, now time.Time) int {
-	var totalMonths int
-	count := 0
+// The age of a card is the time since the oldest date on record for it: when it was opened, its first
+// transaction, or the day its balance was stated. The last of these moves on whenever a balance is
+// confirmed, so on its own it would make an old card look new. The score is capped at 100 at 84
+// months (7 years) and linear below that. It is -1 when no card has any date.
+func computeAge(cards []domain.Account, rows []domain.Transaction, now time.Time) int {
+	oldest := map[string]time.Time{}
+	note := func(id string, at time.Time) {
+		if known, ok := oldest[id]; !at.IsZero() && (!ok || at.Before(known)) {
+			oldest[id] = at
+		}
+	}
+	for _, row := range rows {
+		note(row.AccountID, row.Date)
+	}
+	totalMonths, count := 0, 0
 	for _, a := range cards {
-		if a.BalanceAsOf.IsZero() {
+		note(a.ID, a.BalanceAsOf)
+		note(a.ID, a.OriginationDate)
+		since, ok := oldest[a.ID]
+		if !ok {
 			continue
 		}
-		months := monthsBetween(a.BalanceAsOf, now)
-		if months < 0 {
-			months = 0
-		}
-		totalMonths += months
+		totalMonths += max(0, monthsBetween(since, now))
 		count++
 	}
 	if count == 0 {

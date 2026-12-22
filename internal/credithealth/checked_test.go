@@ -64,7 +64,7 @@ func TestCreditCheckedDifferentMinorUnitsAndRoundedZeroLimit(t *testing.T) {
 func TestCreditCheckedMissingFXPreservesIndependentFactsAndZeroTargets(t *testing.T) {
 	a := checkedCreditCard("card", "EUR", 100000)
 	for _, amount := range []int64{-80000, 0} {
-		got := credithealth.EvaluateWithRates(credithealth.Inputs{Accounts: []domain.Account{a}, Balances: map[string]int64{a.ID: amount}, Now: baseNow}, currency.Rates{Base: "USD"})
+		got := credithealth.EvaluateWithRates(credithealth.Inputs{Accounts: []domain.Account{a}, Balances: map[string]int64{a.ID: amount}, Transactions: paymentsOnTime(a.ID, 15, baseNow), Now: baseNow}, currency.Rates{Base: "USD"})
 		if !errors.Is(got.UtilErr, currency.ErrUnknownRate) || got.ProxyKnown || got.AgeScore < 0 || got.OnTimeScore < 0 || got.Weights.Util == 0 {
 			t.Fatalf("independent factors lost: %+v", got)
 		}
