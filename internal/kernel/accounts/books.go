@@ -151,10 +151,7 @@ func (b *books) owner(account domain.Account) string {
 
 // checked is the day the balance was last confirmed, as the household's calendar has it.
 func (b *books) checked(account domain.Account) time.Time {
-	if account.BalanceAsOf.IsZero() {
-		return time.Time{}
-	}
-	return dateutil.CalendarDayUTC(account.BalanceAsOf.In(b.now.Location()))
+	return dateutil.RecordedDay(account.BalanceAsOf, b.now)
 }
 
 func (b *books) old(account domain.Account) bool {
