@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+
+// Command kernelgate runs the quality gates of docs/adr/0001-kernel.md. Run it from the module
+// root before every commit that touches internal/kernel, internal/webui, internal/money,
+// internal/currency or formal:
+//
+//	go run ./tools/kernelgate          every gate
+//	go run ./tools/kernelgate -quick   everything but the TLA+ and Lean checks
+//	go run ./tools/kernelgate -update  rewrite the API listing and the screens budget
+//
+// The TLA+ gate needs Java and tla2tools.jar, the Lean gate needs lake. They are looked for in
+// ~/tools/tla and ~/tools/lean, then on PATH; TLA_HOME and LEAN_HOME override the folders.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+type gate struct {
+	name   string
+	formal bool
+	run    func(update bool) (summary string, problems []string)
+}
+
+func main() {
+	quick := flag.Bool("quick", false, "skip the TLA+ and Lean gates")
+	update := flag.Bool("update", false, "rewrite the API listing and the screens budget")
+	flag.Parse()
+
+	gates := []gate{
+		{name: "format", run: checkFormat},
+		{name: "imports", run: checkImports},
+		{name: "source rules", run: checkSource},
+		{name: "API listing", run: checkAPI},
+		{name: "screens budget", run: checkScreens},
+		{name: "vet", run: checkVet},
+		{name: "TLA+", formal: true, run: checkTLA},
+		{name: "Lean", formal: true, run: checkLean},
+		{name: "tests and coverage", run: checkTests},
+	}
+	failed := 0
+	for _, g := range gates {
+		if g.formal && *quick {
+			fmt.Printf("SKIP  %s (-quick)\n", g.name)
+			continue
+		}
+		start := time.Now()
+		summary, problems := g.run(*update)
+		took := time.Since(start).Round(100 * time.Millisecond)
+		if len(problems) == 0 {
+			fmt.Printf("ok    %-20s %s (%s)\n", g.name, summary, took)
+			continue
+		}
+		failed++
+		fmt.Printf("FAIL  %-20s (%s)\n        %s\n", g.name, took, strings.Join(problems, "\n        "))
+	}
+	if failed > 0 {
+		fmt.Printf("%d gates failed\n", failed)
+		os.Exit(1)
+	}
+}

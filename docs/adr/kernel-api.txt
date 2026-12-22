@@ -1,0 +1,349 @@
+The kernel's exported API. Written by: go run ./tools/kernelgate -update
+
+== internal/kernel
+const Automatic
+const EditOwn
+const EditRecords
+const ManageMembers
+func (c Collection[T]) ID(value T) string
+func (c Collection[T]) Table() string
+func (e *InvalidError) Error() string
+func (e *InvalidError) Is(target error) bool
+func (k *Kernel) Actor() Actor
+func (k *Kernel) Allows(needs Access) bool
+func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error)
+func (k *Kernel) Now() time.Time
+func (k *Kernel) Today() time.Time
+func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
+func (p *Problems) Add(field, code string, args ...any)
+func (p *Problems) Err() error
+func (r Receipt) Changed() bool
+func (s *Summer) Add(amount money.Money) error
+func (s *Summer) Total() Total
+func (t Total) Complete() bool
+func (tx *Tx) Actor() Actor
+func (tx *Tx) Context() context.Context
+func (tx *Tx) Notify(code string, args ...any)
+func (tx *Tx) Now() time.Time
+func (tx *Tx) Today() time.Time
+func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
+func ClearValue(tx *Tx, space Keyspace, name string) error
+func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
+func Delete[T any](tx *Tx, c Collection[T], id string) (bool, error)
+func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error)
+func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
+func List[T any](r Reader, c Collection[T]) ([]T, error)
+func New(cfg Config) (*Kernel, error)
+func NewID() string
+func NewSummer(r Reader) (*Summer, error)
+func PutSettings(tx *Tx, value settings.Settings) error
+func Put[T any](tx *Tx, c Collection[T], value T) error
+func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
+func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error)
+func Require[T any](r Reader, c Collection[T], id string) (T, error)
+func SetValue(tx *Tx, space Keyspace, name, value string) error
+func Settings(r Reader) (settings.Settings, error)
+func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error)
+func Value(r Reader, space Keyspace, name string) (string, bool, error)
+type Access uint8
+type Actor struct {
+MemberIDstring
+Roledomain.MemberRole
+}
+type Change struct {
+Tablestring
+IDstring
+Beforejson.RawMessage
+Afterjson.RawMessage
+}
+type Clock interface {
+Now() time.Time
+}
+type Collection[T any] struct {
+tablestring
+idfunc(T) string
+}
+type Command struct {
+// Name is "area.verb", for example "accounts.archive".
+Namestring
+NeedsAccess
+// Plan stages the command's records. It may run more than once.
+Planfunc(tx *Tx) error
+}
+type Config struct {
+StorageStorage
+ClockClock
+IdentityIdentity
+Log*slog.Logger
+// Reactions run in order after the plan and may stage more records. Each runs once.
+Reactions[]Hook
+// Invariants run after the reactions and may only accept or refuse the result.
+Invariants[]Hook
+Observers[]Observer
+// VerifyReads makes every command and query check that no record was changed in place. It is
+// meant for tests.
+VerifyReadsbool
+}
+type Delta[T any] struct {
+IDstring
+Before*T
+After*T
+}
+type Hook struct {
+// Name identifies the hook in logs, for example "goals.draw-down-fund".
+Namestring
+// Tables are the tables whose changes it cares about.
+Tables[]string
+// Run reads the staged changes with Deltas. An error abandons the whole command.
+Runfunc(tx *Tx) error
+}
+type Identity interface {
+Actor() Actor
+}
+type InvalidError struct {
+Problems []Problem
+}
+type Kernel struct {
+storageStorage
+clockClock
+identityIdentity
+log*slog.Logger
+reactions[]Hook
+invariants[]Hook
+observers[]Observer
+verifybool
+cachecache
+
+commandssync.Mutex
+
+notifyMusync.Mutex
+pending[]Receipt
+notifyingbool
+}
+type Keyspace struct{ table string }
+type Notice struct {
+Codestring
+Args[]any
+}
+type Observer interface {
+Committed(ctx context.Context, receipt Receipt)
+}
+type Problem struct {
+Fieldstring
+Codestring
+Args[]any
+}
+type Problems struct {
+list []Problem
+}
+type Reader interface {
+table(name string) (*tableData, error)
+record(table, id string) (json.RawMessage, error)
+stagedIn(table string) []*staged
+}
+type Receipt struct {
+Commandstring
+Attime.Time
+Changes[]Change
+Notices[]Notice
+
+needsAccess
+}
+type Record struct {
+IDstring
+Datajson.RawMessage
+}
+type Stamp string
+type Storage interface {
+// Version returns the current version.
+Version(ctx context.Context) (Version, error)
+// List returns a table's records ordered by id. It fails with ErrStale unless the dataset is
+// still at the given version.
+List(ctx context.Context, at Version, table string) ([]Record, error)
+// Get returns one record's data, nil when it does not exist, under the same condition.
+Get(ctx context.Context, at Version, table, id string) (json.RawMessage, error)
+// Commit applies every change or none, and only while the dataset is still at base; otherwise
+// it fails with ErrStale. It returns the version after the write.
+Commit(ctx context.Context, base Version, changes []Change) (Version, error)
+}
+type Summer struct {
+ratescurrency.Rates
+tostring
+summoney.Money
+missingmap[string]bool
+}
+type Total struct {
+Amountmoney.Money
+// Missing lists the currencies, sorted and without repeats, that have no exchange rate.
+Missing[]string
+}
+type Tx struct {
+view*View
+actorActor
+nowtime.Time
+sealedbool// invariants are running: nothing more may be staged
+reversingbool// the command is an undo: reactions stay out of it
+byKeymap[recordKey]*staged
+order[]*staged
+notices[]Notice
+}
+type Version uint64
+type View struct {
+ctxcontext.Context
+k*Kernel
+baseVersion
+
+musync.Mutex
+loadedmap[string]*tableData
+}
+var AccountGroups
+var Accounts
+var AllocProfiles
+var Artifacts
+var BalanceSnapshots
+var Budgets
+var Cancellations
+var Categories
+var Conversations
+var CustomFields
+var CustomPages
+var DebtPayeeRules
+var DebtPayments
+var Documents
+var Earmarks
+var ErrBusy
+var ErrConflict
+var ErrExists
+var ErrForbidden
+var ErrInternal
+var ErrInvalid
+var ErrNotFound
+var ErrStale
+var Events
+var Formulas
+var Goals
+var Holdings
+var Ignores
+var Institutions
+var Members
+var Molecules
+var PayeeAliases
+var Placements
+var Plans
+var RealizedSales
+var Recurring
+var Rules
+var SavedInsights
+var SettingValues
+var Settlements
+var SharedExpenses
+var SweepRules
+var Tasks
+var Transactions
+var TxnLinks
+var Values
+var WorkflowRuns
+var Workflows
+
+== internal/kernel/apphost
+func New(app *appstate.App, options Options) (*Host, error)
+type Host struct {
+Kernel*kernel.Kernel
+
+Eventsevents.API
+}
+type Options struct {
+// MemberID returns the id of the member using the app, or "" when none is chosen.
+MemberIDfunc() string
+// Observers are told about each commit after the App itself.
+Observers[]kernel.Observer
+}
+
+== internal/kernel/events
+const ProblemFirstDay
+const ProblemLastDay
+const ProblemName
+func New(k *kernel.Kernel) API
+type API interface {
+// Page returns the events, latest first.
+Page(ctx context.Context) (Page, error)
+// Add creates an event and tags the transactions dated within it.
+Add(ctx context.Context, draft Draft) (Tagged, error)
+// Edit replaces an event's details. When its days change, transactions on days it did not
+// cover before are tagged; nothing is untagged.
+Edit(ctx context.Context, edit Edit) (Tagged, error)
+// Remove deletes an event and untags its transactions, which stay in the ledger.
+Remove(ctx context.Context, id string) (kernel.Receipt, error)
+// SetTagged adds one transaction to an event or takes it out.
+SetTagged(ctx context.Context, eventID, transactionID string, tagged bool) (kernel.Receipt, error)
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+Namestring
+// FirstDay and LastDay are both part of the event. A zero LastDay leaves it open-ended.
+FirstDaytime.Time
+LastDaytime.Time
+Notestring
+}
+type Edit struct {
+Draft
+Stampkernel.Stamp
+}
+type Page struct {
+Events[]Row
+// CanEdit is false for a member who may only look.
+CanEditbool
+}
+type Row struct {
+Draft
+Stampkernel.Stamp
+Transactionsint
+// Net is income minus spending in the base currency; negative for a typical trip.
+Netkernel.Total
+}
+type Tagged struct {
+kernel.Receipt
+// Transactions is how many were newly tagged.
+Transactionsint
+}
+
+== internal/kernel/kerneltest
+func (c *Clock) Now() time.Time
+func (c *Clock) Set(now time.Time)
+func (i *Identity) Actor() kernel.Actor
+func (i *Identity) Become(role domain.MemberRole)
+func (s *Store) BeforeCommit(fn func())
+func (s *Store) Commit(_ context.Context, base kernel.Version, changes []kernel.Change) (kernel.Version, error)
+func (s *Store) Dump() map[string]map[string]string
+func (s *Store) FailCommits(err error)
+func (s *Store) Get(_ context.Context, at kernel.Version, table, id string) (json.RawMessage, error)
+func (s *Store) List(_ context.Context, at kernel.Version, table string) ([]kernel.Record, error)
+func (s *Store) Version(context.Context) (kernel.Version, error)
+func (s *Store) Write(tb testing.TB, table, id string, value any)
+func All[T any](tb testing.TB, f *Fixture, c kernel.Collection[T]) []T
+func New(tb testing.TB, options ...func(*kernel.Config)) *Fixture
+func NewStore() *Store
+func Seed[T any](tb testing.TB, f *Fixture, c kernel.Collection[T], values ...T)
+type Clock struct {
+musync.Mutex
+nowtime.Time
+}
+type Fixture struct {
+*kernel.Kernel
+Store*Store
+Clock*Clock
+Identity*Identity
+}
+type Identity struct {
+musync.Mutex
+actorkernel.Actor
+}
+type Store struct {
+musync.Mutex
+versionkernel.Version
+tablesmap[string]map[string]json.RawMessage
+failureerror
+beforefunc()
+}
+var Now

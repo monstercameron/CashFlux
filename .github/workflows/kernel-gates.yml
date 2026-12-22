@@ -1,0 +1,39 @@
+name: Kernel gates
+
+# The quality gates of docs/adr/0001-kernel.md, on Linux so that the race detector runs too.
+on:
+  push:
+    branches: ["port/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Kernel gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install the TLA+ checker
+        run: |
+          mkdir -p ~/tools/tla && cd ~/tools/tla
+          curl -fsSL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c
+
+      - name: Install Lean
+        run: |
+          mkdir -p ~/tools/lean/dist && cd ~/tools/lean
+          curl -fsSL -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst" | sha256sum -c
+          tar --zstd -xf lean.tar.zst -C dist && rm lean.tar.zst
+
+      - name: Run the gates
+        run: go run ./tools/kernelgate

@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Quality gates for the kernel and new pages: `go run ./tools/kernelgate`, also run by CI, described in `docs/adr/0001-kernel.md` and required by `AGENTS.md`.
 - `internal/kernel`: the core all business logic is moving to. Commands commit in one step or not at all, check the member's role, notice conflicting edits and can be undone. The commit rules are specified in TLA+ (`formal/kernel`).
 - `money.Rate`: exact exchange, interest and share rates, with the rounding, splitting and conversion rules proved in Lean 4 (`formal/lean`) and Go tested against the proved model.
 - `docs/port/COMPONENT_MAP.md` and `component-map.csv`: the GoWebFrameWidgets replacement for each of the 1,739 CashFlux components.

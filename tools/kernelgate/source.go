@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+const (
+	module      = "github.com/monstercameron/CashFlux/"
+	kernelDir   = "internal/kernel"
+	webDir      = "internal/webui"
+	maxFile     = 600
+	maxFunction = 80
+	// exactMarker on a line, with a reason, permits floating point there.
+	exactMarker = "// float:"
+)
+
+// supportDirs are the packages under internal/kernel that are not areas.
+var supportDirs = []string{"kerneltest", "apphost"}
+
+type source struct {
+	path string // slash-separated, from the module root
+	text []byte
+	file *ast.File
+	set  *token.FileSet
+}
+
+func (s source) test() bool { return strings.HasSuffix(s.path, "_test.go") }
+
+func (s source) at(pos token.Pos) string {
+	return fmt.Sprintf("%s:%d", s.path, s.set.Position(pos).Line)
+}
+
+// load parses every Go file under the given folders. Folders that do not exist yet are empty.
+func load(roots ...string) ([]source, error) {
+	var out []source
+	for _, root := range roots {
+		err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				if os.IsNotExist(err) {
+					return nil
+				}
+				return err
+			}
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") {
+				return nil
+			}
+			text, err := os.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			text = bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n"))
+			set := token.NewFileSet()
+			file, err := parser.ParseFile(set, name, text, parser.ParseComments)
+			if err != nil {
+				return err
+			}
+			out = append(out, source{path: filepath.ToSlash(name), text: text, file: file, set: set})
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func checkFormat(bool) (string, []string) {
+	files, err := load(kernelDir, webDir, "internal/money", "internal/currency", "internal/stopgap", "tools/kernelgate")
+	if err != nil {
+		return "", []string{err.Error()}
+	}
+	var problems []string
+	for _, f := range files {
+		formatted, err := format.Source(f.text)
+		if err != nil || !bytes.Equal(formatted, f.text) {
+			problems = append(problems, f.path+": run gofmt")
+		}
+		if !bytes.HasPrefix(f.text, []byte("// SPDX-License-Identifier: MIT\n")) {
+			problems = append(problems, f.path+": the licence line is missing")
+		}
+	}
+	return fmt.Sprintf("%d files", len(files)), problems
+}
+
+// webAllowed are the CashFlux packages a page may use besides the kernel's areas.
+var webAllowed = []string{"internal/kernel", "internal/webui", "internal/stopgap", "internal/money", "internal/currency", "internal/i18n"}
+
+func checkImports(bool) (string, []string) {
+	files, err := load(kernelDir, webDir)
+	if err != nil {
+		return "", []string{err.Error()}
+	}
+	var problems []string
+	for _, f := range files {
+		for _, spec := range f.file.Imports {
+			imported, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return "", []string{err.Error()}
+			}
+			if why := importProblem(f, imported); why != "" {
+				problems = append(problems, fmt.Sprintf("%s: %s: %s", f.at(spec.Pos()), imported, why))
+			}
+		}
+	}
+	return fmt.Sprintf("%d files", len(files)), problems
+}
+
+func importProblem(f source, imported string) string {
+	local, isLocal := strings.CutPrefix(imported, module)
+	within := func(name, dir string) bool { return name == dir || strings.HasPrefix(name, dir+"/") }
+	switch {
+	case imported == "syscall/js":
+		return "browser calls go through GoWebFrameWerks"
+	case strings.Contains(imported, "/GoWebComponents"):
+		return "the old framework is not used here"
+	case strings.Contains(imported, "/GoWebFrame") && within(f.path, kernelDir):
+		return "the kernel does not know about rendering"
+	case within(f.path, webDir) && isLocal && local != kernelDir+"/apphost" && !slices.ContainsFunc(webAllowed, func(dir string) bool { return within(local, dir) }):
+		return "pages reach the app through internal/kernel only"
+	case !within(f.path, kernelDir):
+		return ""
+	}
+	area := areaOf(f.path)
+	if area == "apphost" {
+		return ""
+	}
+	if slices.Contains([]string{"os", "net", "net/http", "math/rand", "math/rand/v2", "log", "database/sql", "unsafe"}, imported) {
+		return "the kernel does no input or output of its own"
+	}
+	if isLocal && (local == "internal/store" || local == "internal/appstate") {
+		return "only internal/kernel/apphost knows the storage"
+	}
+	if other := areaOf(local + "/x.go"); isLocal && within(local, kernelDir) && other != "" && other != area && other != "kerneltest" {
+		return "areas do not import each other: share through a pure package, or react with a hook"
+	}
+	if isLocal && local == kernelDir+"/kerneltest" && !f.test() {
+		return "for tests only"
+	}
+	return ""
+}
+
+// areaOf returns the package folder directly under internal/kernel, or "" for the kernel itself.
+func areaOf(file string) string {
+	rest, ok := strings.CutPrefix(path.Dir(file), kernelDir+"/")
+	if !ok {
+		return ""
+	}
+	area, _, _ := strings.Cut(rest, "/")
+	return area
+}
+
+// bannedCalls are functions the kernel and pages must not call, and what to use instead.
+var bannedCalls = map[string]string{
+	"time.Now":     "take the time from Kernel.Now or Tx.Now",
+	"time.Since":   "take the time from Kernel.Now or Tx.Now",
+	"time.Until":   "take the time from Kernel.Now or Tx.Now",
+	"fmt.Print":    "log with slog",
+	"fmt.Println":  "log with slog",
+	"fmt.Printf":   "log with slog",
+	"math.Round":   "round money with money.Rate or money.MulDiv",
+	"math.Floor":   "round money with money.Rate or money.MulDiv",
+	"math.Ceil":    "round money with money.Rate or money.MulDiv",
+	"context.TODO": "pass the caller's context",
+}
+
+func checkSource(bool) (string, []string) {
+	files, err := load(kernelDir, webDir)
+	if err != nil {
+		return "", []string{err.Error()}
+	}
+	var problems []string
+	checked := 0
+	for _, f := range files {
+		if f.test() || areaOf(f.path) == "kerneltest" {
+			continue
+		}
+		checked++
+		problems = append(problems, sourceProblems(f)...)
+	}
+	return fmt.Sprintf("%d files", checked), problems
+}
+
+func sourceProblems(f source) []string {
+	var problems []string
+	lines := bytes.Split(f.text, []byte("\n"))
+	if len(lines) > maxFile {
+		problems = append(problems, fmt.Sprintf("%s: %d lines, the limit is %d", f.path, len(lines), maxFile))
+	}
+	marked := func(pos token.Pos) bool {
+		return bytes.Contains(lines[f.set.Position(pos).Line-1], []byte(exactMarker))
+	}
+	kernelFile := strings.HasPrefix(f.path, kernelDir)
+	ast.Inspect(f.file, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.FuncDecl:
+			if size := f.set.Position(n.End()).Line - f.set.Position(n.Pos()).Line + 1; size > maxFunction {
+				problems = append(problems, fmt.Sprintf("%s: %s is %d lines, the limit is %d", f.at(n.Pos()), n.Name.Name, size, maxFunction))
+			}
+		case *ast.CallExpr:
+			name := callName(n)
+			if fix, banned := bannedCalls[name]; banned && !marked(n.Pos()) {
+				problems = append(problems, fmt.Sprintf("%s: %s: %s", f.at(n.Pos()), name, fix))
+			}
+			if name == "panic" {
+				problems = append(problems, f.at(n.Pos())+": return an error instead of panicking")
+			}
+		case *ast.Ident:
+			if kernelFile && (n.Name == "float64" || n.Name == "float32") && !marked(n.Pos()) {
+				problems = append(problems, fmt.Sprintf("%s: %s: amounts are integers and rates are money.Rate; for a figure that is not money, end the line with %q and why", f.at(n.Pos()), n.Name, exactMarker))
+			}
+		}
+		return true
+	})
+	return problems
+}
+
+func callName(call *ast.CallExpr) string {
+	switch fn := call.Fun.(type) {
+	case *ast.Ident:
+		return fn.Name
+	case *ast.SelectorExpr:
+		if pkg, ok := fn.X.(*ast.Ident); ok {
+			return pkg.Name + "." + fn.Sel.Name
+		}
+	}
+	return ""
+}
