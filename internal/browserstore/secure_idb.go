@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"syscall/js"
 	"time"
@@ -51,47 +52,41 @@ func (idbRecords) Keys() (keys []string, err error) {
 	return
 }
 
-// ReadAll loads every string record from the object store in a single readonly
-// IndexedDB transaction (getAllKeys + getAll), avoiding thousands of per-key
-// transactions during boot migration and authenticated cache hydration.
+// ReadAll loads the active string records in a single readonly IndexedDB
+// transaction, avoiding thousands of per-key transactions during boot migration
+// and authenticated cache hydration. Recovery copies can be large and many, and
+// boot needs only their names: they come back with an empty value.
 func (idbRecords) ReadAll() (records map[string]string, err error) {
 	records = map[string]string{}
-	err = readTransaction(func(os js.Value, retain func(js.Func)) {
-		keysReq := os.Call("getAllKeys")
-		valsReq := os.Call("getAll")
-		var keysVal, valsVal js.Value
-		var haveKeys, haveVals bool
-		merge := func() {
-			if !haveKeys || !haveVals {
-				return
-			}
-			n := keysVal.Length()
-			if valsVal.Length() < n {
-				n = valsVal.Length()
-			}
-			for i := 0; i < n; i++ {
-				v := valsVal.Index(i)
-				if v.Type() == js.TypeString {
-					records[keysVal.Index(i).String()] = v.String()
+	err = recordTransaction(false, func(tx js.Value, retain func(js.Func), fail func(error)) {
+		req := tx.Call("objectStore", idbStoreName).Call("getAllKeys")
+		fn := js.FuncOf(func(js.Value, []js.Value) any {
+			defer func() {
+				if r := recover(); r != nil {
+					fail(jsPanicError("list protected records", r))
+					tx.Call("abort")
 				}
+			}()
+			names := req.Get("result")
+			var active []string
+			for i := 0; i < names.Length(); i++ {
+				key := names.Index(i).String()
+				if recoveryValueKey(strings.TrimPrefix(key, atrest.MigrationPrefix)) {
+					records[key] = ""
+					continue
+				}
+				active = append(active, key)
 			}
-		}
-		kfn := js.FuncOf(func(js.Value, []js.Value) any {
-			keysVal = keysReq.Get("result")
-			haveKeys = true
-			merge()
+			readRecordRequests(tx, active, retain, fail, func(key string, value js.Value) bool {
+				if value.Type() == js.TypeString {
+					records[key] = value.String()
+				}
+				return true
+			})
 			return nil
 		})
-		vfn := js.FuncOf(func(js.Value, []js.Value) any {
-			valsVal = valsReq.Get("result")
-			haveVals = true
-			merge()
-			return nil
-		})
-		retain(kfn)
-		retain(vfn)
-		keysReq.Set("onsuccess", kfn)
-		valsReq.Set("onsuccess", vfn)
+		retain(fn)
+		req.Set("onsuccess", fn)
 	})
 	return
 }
