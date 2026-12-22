@@ -83,6 +83,7 @@ const PlanTrial
 const PlanUnknown
 const ProblemAddress
 const ProblemAnswer
+const ProblemChoice
 const ProblemChoiceUsed
 const ProblemChoices
 const ProblemColour
@@ -107,9 +108,11 @@ const ProblemNoKey
 const ProblemNoLock
 const ProblemNoRoom
 const ProblemNoServer
+const ProblemNotHere
 const ProblemNotServer
 const ProblemOff
 const ProblemOpen
+const ProblemOtherName
 const ProblemPage
 const ProblemPasscode
 const ProblemPassphrase
@@ -121,6 +124,8 @@ const ProblemScale
 const ProblemSignIn
 const ProblemTaken
 const ProblemTooLarge
+const ProblemTooLong
+const ProblemTooMany
 const ProblemUnknown
 const ProblemUnreachable
 const ProblemWeak
@@ -156,8 +161,22 @@ func AgeChoices() []int
 func Invariants() []kernel.Hook
 func LockMinutes() []int
 func New(*kernel.Kernel) API
+func NewWithHost(k *kernel.Kernel, host Host) API
+func NotHere(err error) bool
 func Reactions() []kernel.Hook
 type AI interface {
+AIDevice
+// SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
+// refused with ProblemLimit at "limit" unless it is above zero and in US dollars.
+SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error)
+// SetAIText saves what every answer should follow, and the facts to remember, for the household.
+// It is refused at "facts" with ProblemTooLong for a fact that is longer than its argument says,
+// and with ProblemTooMany for more facts than that.
+SetAIText(ctx context.Context, text AIText) (kernel.Receipt, error)
+}
+type AIDevice interface {
+// Service returns everything about it. A Host leaves CanEdit, Limit, Spent and Text out, because
+// they belong to the household.
 Service(ctx context.Context) (Service, error)
 // SetAIMode is refused with ProblemNoKey for AIKey without a key, and with ProblemNoServer for
 // AIServer while sync is not on.
@@ -173,11 +192,6 @@ RemoveKey(ctx context.Context) error
 SetModel(ctx context.Context, model string) error
 // SetWebKey saves the key for searching the web. An empty one forgets it.
 SetWebKey(ctx context.Context, key string) error
-// SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
-// refused with ProblemLimit at "limit" unless it is above zero and in US dollars.
-SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error)
-// SetAIText saves what every answer should follow, and the facts to remember, for the household.
-SetAIText(ctx context.Context, text AIText) (kernel.Receipt, error)
 }
 type AIMode string
 type AIText struct {
@@ -202,7 +216,7 @@ SetRate(ctx context.Context, edit RateEdit) (kernel.Receipt, error)
 RemoveRate(ctx context.Context, code string, stamp kernel.Stamp) (kernel.Receipt, error)
 // LookUp asks the AI service for the rates of every currency in Currencies.Rates. Only the codes
 // and the main currency are sent. It saves nothing. It fails with ProblemOff when AI is off, with
-// ProblemUnreachable or ProblemKey when the service did not answer or refused the key, and with
+// ProblemUnreachable or ProblemKeyRefused when the service did not answer or refused the key, and with
 // ProblemAnswer when the answer cannot be read or is about another main currency.
 LookUp(ctx context.Context) ([]Proposal, error)
 // SaveProposals saves the rates of these proposals in one commit, each with its own day. It fails
@@ -212,7 +226,8 @@ SaveProposals(ctx context.Context, proposals []Proposal) (kernel.Receipt, error)
 PreviewBase(ctx context.Context, draft BaseDraft) (BaseChange, error)
 // SetBase changes the main currency in one commit: every rate is divided by the new one's, the old
 // main currency gets a rate, and the amounts in BaseChange.Amounts are converted once, half away
-// from zero. Accounts, transactions, budgets and goals stay as they are. Changing back gives the
+// from zero; what would become nothing stays one of the smallest unit, because zero says that it is
+// not set. Accounts, transactions, budgets and goals stay as they are. Changing back gives the
 // same rates, to the last digit. It is refused with ProblemCurrency at "code" for an unknown
 // currency or the present one, and with ProblemRate at "worth" when there is no rate for it yet
 // and Worth is not a number above zero. The stamp is that of the preview the person saw.
@@ -220,7 +235,8 @@ SetBase(ctx context.Context, draft BaseDraft, stamp kernel.Stamp) (kernel.Receip
 
 // Calendar returns how days are counted and written.
 Calendar(ctx context.Context) (Calendar, error)
-// SetWeekStart changes the first day of the week. Weekly budgets move with it, in one commit.
+// SetWeekStart changes the first day of the week. Weekly budgets move with it, in one commit. What
+// is not one of the choices is refused here and in SetDateStyle with ProblemChoice.
 SetWeekStart(ctx context.Context, day WeekStart) (kernel.Receipt, error)
 // SetPayday sets a day on which pay came in. Budgets of two weeks count from it, forwards and
 // backwards. Zero means none, and they count from a fixed Monday.
@@ -250,7 +266,8 @@ Appearance(ctx context.Context) (Appearance, error)
 CheckLook(ctx context.Context, look Look) ([]Contrast, error)
 // SetLook saves a look. It is refused with ProblemColour at the colour's field for what is not a
 // colour such as "#2e8b57", with ProblemFaint when a Contrast is not Enough, and with ProblemScale
-// at "scale" for a text size outside 90 to 200.
+// at "scale" for a text size outside 90 to 200. An own colour's field is "light.text" or
+// "dark.moneyIn". A colour or size that an earlier version saved is no reason to refuse others.
 SetLook(ctx context.Context, look Look) (kernel.Receipt, error)
 // SetPageHidden takes a page out of the menu or puts it back. The page keeps its address. It is
 // refused with ProblemPage for a page that is not in Appearance.Pages.
@@ -262,7 +279,8 @@ Alerts(ctx context.Context) (Alerts, error)
 SwitchAlert(ctx context.Context, kind AlertKind, on bool) (kernel.Receipt, error)
 // SetAlert changes one kind. It is refused with ProblemLimit at "limit" for an amount that is
 // missing, not above zero or not in the main currency, with ProblemDays at "days" for less than 1
-// or more than 60, and with ProblemMember at "memberID" for somebody who is not a member. Only the
+// or more than 60, with ProblemChoice at "rhythm" for another one than those below, and with
+// ProblemMember at "memberID" for somebody who is not a member. Only the
 // fields that AlertRule.Asks names are looked at. Saving settles AlertRule.Doubt.
 SetAlert(ctx context.Context, edit AlertEdit) (kernel.Receipt, error)
 // SetQuiet sets the hours without messages. It is refused with ProblemQuiet at "until" when both
@@ -342,6 +360,8 @@ CanEditbool
 LookLook
 // Standard means that Look is the zero Look with the standard Accent and a Scale of 100.
 Standardbool
+// Colours are those in use: Look.Own, or the ones of CashFlux.
+ColoursOwnColours
 // Accents are the colours to offer, the standard one first.
 Accents[]string
 // Pages are the pages that can be left out of the menu, in its order.
@@ -527,10 +547,12 @@ Read(ctx context.Context, name string, data []byte, passphrase string) (Incoming
 // workspace is kept; without room for it, it is refused with ProblemNoRoom. The keys and sign-ins
 // of this device stay, and an address for the AI service or a server is never taken from a file.
 // It needs the right to change the household's settings. It returns the copy to go back to, or
-// nil when nothing was replaced. An Incoming can be accepted once, and until another file is read.
+// nil when nothing was replaced or what was replaced was empty. An Incoming can be accepted once,
+// and until another file is read.
 Accept(ctx context.Context, incomingID string) (*Copy, error)
 // GoBack puts a copy in place of the workspace it is of, and keeps a copy of that first, which it
-// returns. It needs the right to change the household's settings.
+// returns; that is zero when there was nothing to keep. A workspace that was removed comes back
+// beside the open one. It needs the right to change the household's settings.
 GoBack(ctx context.Context, copyID string) (Copy, error)
 // CopyFile returns a copy as a file, and RemoveCopy deletes it for good.
 CopyFile(ctx context.Context, copyID string) (File, error)
@@ -544,9 +566,9 @@ Checks(ctx context.Context) ([]Finding, error)
 // LookForUpdate asks whether there is a newer version of the app.
 LookForUpdate(ctx context.Context) (Update, error)
 // Erase deletes everything CashFlux keeps on this device, and signs out. The copy on a server
-// stays. The page has to leave for Erased.Leave at once, where the rest is deleted. ProblemName
-// refuses it at "name" unless that is Safety.Household, without regard to capitals and spaces
-// around it.
+// stays. The page has to leave for Erased.Leave at once, where the rest is deleted.
+// ProblemOtherName refuses it at "name" unless that is Safety.Household, without regard to capitals
+// and spaces around it.
 Erase(ctx context.Context, name string) (Erased, error)
 }
 type Finding struct {
@@ -559,6 +581,19 @@ Countint
 Hrefstring
 }
 type FindingKind string
+type Host interface {
+Files
+Sync
+Lock
+Workspaces
+AIDevice
+// SetOutside is that of Device, and Outside returns what it set.
+SetOutside(ctx context.Context, on bool) (Permission, error)
+Outside(ctx context.Context) (Permission, error)
+// Ask sends one question to the AI service, lets it search the web, and returns the text of its
+// answer. It fails as LookUp does.
+Ask(ctx context.Context, question string) (string, error)
+}
 type Incoming struct {
 IDstring
 KindIncomingKind
@@ -825,7 +860,7 @@ SetPassword(ctx context.Context, draft PasswordDraft) error
 // StopSync turns sync off here. Both copies stay.
 StopSync(ctx context.Context) error
 // DeleteServerCopy deletes this household from the server for good and turns sync off. It is
-// refused with ProblemName at "name" as Files.Erase is. The data on this device stays.
+// refused with ProblemOtherName at "name" as Files.Erase is. The data on this device stays.
 DeleteServerCopy(ctx context.Context, name string) error
 
 // Plan returns what this device knows about the subscription to CashFlux Cloud. It never waits for

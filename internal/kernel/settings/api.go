@@ -48,7 +48,7 @@ type API interface {
 	RemoveRate(ctx context.Context, code string, stamp kernel.Stamp) (kernel.Receipt, error)
 	// LookUp asks the AI service for the rates of every currency in Currencies.Rates. Only the codes
 	// and the main currency are sent. It saves nothing. It fails with ProblemOff when AI is off, with
-	// ProblemUnreachable or ProblemKey when the service did not answer or refused the key, and with
+	// ProblemUnreachable or ProblemKeyRefused when the service did not answer or refused the key, and with
 	// ProblemAnswer when the answer cannot be read or is about another main currency.
 	LookUp(ctx context.Context) ([]Proposal, error)
 	// SaveProposals saves the rates of these proposals in one commit, each with its own day. It fails
@@ -58,7 +58,8 @@ type API interface {
 	PreviewBase(ctx context.Context, draft BaseDraft) (BaseChange, error)
 	// SetBase changes the main currency in one commit: every rate is divided by the new one's, the old
 	// main currency gets a rate, and the amounts in BaseChange.Amounts are converted once, half away
-	// from zero. Accounts, transactions, budgets and goals stay as they are. Changing back gives the
+	// from zero; what would become nothing stays one of the smallest unit, because zero says that it is
+	// not set. Accounts, transactions, budgets and goals stay as they are. Changing back gives the
 	// same rates, to the last digit. It is refused with ProblemCurrency at "code" for an unknown
 	// currency or the present one, and with ProblemRate at "worth" when there is no rate for it yet
 	// and Worth is not a number above zero. The stamp is that of the preview the person saw.
@@ -66,7 +67,8 @@ type API interface {
 
 	// Calendar returns how days are counted and written.
 	Calendar(ctx context.Context) (Calendar, error)
-	// SetWeekStart changes the first day of the week. Weekly budgets move with it, in one commit.
+	// SetWeekStart changes the first day of the week. Weekly budgets move with it, in one commit. What
+	// is not one of the choices is refused here and in SetDateStyle with ProblemChoice.
 	SetWeekStart(ctx context.Context, day WeekStart) (kernel.Receipt, error)
 	// SetPayday sets a day on which pay came in. Budgets of two weeks count from it, forwards and
 	// backwards. Zero means none, and they count from a fixed Monday.
@@ -96,7 +98,8 @@ type API interface {
 	CheckLook(ctx context.Context, look Look) ([]Contrast, error)
 	// SetLook saves a look. It is refused with ProblemColour at the colour's field for what is not a
 	// colour such as "#2e8b57", with ProblemFaint when a Contrast is not Enough, and with ProblemScale
-	// at "scale" for a text size outside 90 to 200.
+	// at "scale" for a text size outside 90 to 200. An own colour's field is "light.text" or
+	// "dark.moneyIn". A colour or size that an earlier version saved is no reason to refuse others.
 	SetLook(ctx context.Context, look Look) (kernel.Receipt, error)
 	// SetPageHidden takes a page out of the menu or puts it back. The page keeps its address. It is
 	// refused with ProblemPage for a page that is not in Appearance.Pages.
@@ -108,7 +111,8 @@ type API interface {
 	SwitchAlert(ctx context.Context, kind AlertKind, on bool) (kernel.Receipt, error)
 	// SetAlert changes one kind. It is refused with ProblemLimit at "limit" for an amount that is
 	// missing, not above zero or not in the main currency, with ProblemDays at "days" for less than 1
-	// or more than 60, and with ProblemMember at "memberID" for somebody who is not a member. Only the
+	// or more than 60, with ProblemChoice at "rhythm" for another one than those below, and with
+	// ProblemMember at "memberID" for somebody who is not a member. Only the
 	// fields that AlertRule.Asks names are looked at. Saving settles AlertRule.Doubt.
 	SetAlert(ctx context.Context, edit AlertEdit) (kernel.Receipt, error)
 	// SetQuiet sets the hours without messages. It is refused with ProblemQuiet at "until" when both

@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: MIT
+
+package settings_test
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func parse(t *testing.T, text string) money.Rate {
+	t.Helper()
+	rate, err := money.ParseRate(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rate
+}
+
+func TestCurrencies(t *testing.T) {
+	f, api, h := household(t)
+	page := must(t, api.Currencies)
+	var got []string
+	for _, rate := range page.Rates {
+		text := rate.Code + " none"
+		if rate.Worth != nil {
+			text = rate.Code + " " + rate.Worth.String() + " " + rate.Day.Format(time.DateOnly)
+		}
+		if rate.Old {
+			text += " old"
+		}
+		got = append(got, text)
+	}
+	// The stored zero for CAD says nothing, and the francs are only in an archived account.
+	if want := []string{"JPY none", "EUR 1.08 2026-03-10", "GBP 1.27 2026-01-02 old"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if page.Rates[1].Accounts != 2 || page.Rates[2].Accounts != 0 {
+		t.Errorf("accounts: %+v", page.Rates)
+	}
+	if page.Base != "USD" || !page.CanEdit || !page.CanLookUp || !page.Today.Equal(today) {
+		t.Errorf("got %+v", page)
+	}
+	if want := []string{"JPY", "EUR", "GBP", "AUD", "CAD", "CHF", "CNY", "INR", "MXN"}; !reflect.DeepEqual(page.Choices, want) {
+		t.Errorf("choices %q", page.Choices)
+	}
+	h.mode = settings.AIOff
+	if must(t, api.Currencies).CanLookUp {
+		t.Error("AI is off")
+	}
+	h.mode = settings.AIKey
+	f.Identity.Become(domain.RoleViewer)
+	if page := must(t, api.Currencies); page.CanEdit || page.CanLookUp {
+		t.Error("a viewer cannot look up")
+	}
+}
+
+func TestARateIsReadAsTyped(t *testing.T) {
+	_, api, _ := household(t)
+	for text, want := range map[string]string{
+		"1.08": "1.08", "1,08": "1.08", " 1 234 .5": "1234.5", "1\u00a0000": "1000", ".5": "0.5", "2.": "2", "0.000000000001": "0.000000000001",
+		"123456789012": "123456789012",
+		"":             "", ".": "", "0": "", "0,00": "", "-1": "", "+1": "", "1.2.3": "", "1,234.5": "", "1e5": "", "127/108": "", "1.08 USD": "", "١": "",
+		"1234567890123": "", "0.0000000000001": "", "NaN": "",
+	} {
+		effect, err := api.PreviewRate(t.Context(), settings.RateDraft{Code: "GBP", Worth: text, Day: today})
+		if want == "" {
+			expect(t, text, err, "worth: "+settings.ProblemRate)
+			continue
+		}
+		one := parse(t, "1")
+		inverse, _ := one.Div(parse(t, want))
+		if err != nil || effect.Inverse.Cmp(inverse) != 0 {
+			t.Errorf("%q: 1 of the main currency is %v, want 1/%s (%v)", text, effect.Inverse, want, err)
+		}
+	}
+}
+
+func TestPreviewRateCountsWhatIsThere(t *testing.T) {
+	_, api, _ := household(t)
+	effect, err := api.PreviewRate(t.Context(), settings.RateDraft{Code: "EUR", Worth: "1.10", Day: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1,000.00 in the account and 200.00 owed on the card.
+	if effect.Held != money.New(80000, "EUR") || effect.Counts != money.New(88000, "USD") || effect.Accounts != 2 {
+		t.Errorf("got %+v", effect)
+	}
+	effect, err = api.PreviewRate(t.Context(), settings.RateDraft{Code: "JPY", Worth: "0.0066", Day: today})
+	if err != nil || effect.Held != money.New(7000, "JPY") || effect.Counts != money.New(4620, "USD") {
+		t.Errorf("yen have no cents: got %+v, %v", effect, err)
+	}
+}
+
+func TestRateProblems(t *testing.T) {
+	_, api, _ := household(t)
+	bad := settings.RateEdit{RateDraft: settings.RateDraft{Code: "XXQ", Worth: "x", Day: day(time.March, 19)}}
+	_, err := api.SetRate(t.Context(), bad)
+	expect(t, "all wrong", err, "code: "+settings.ProblemCurrency, "worth: "+settings.ProblemRate, "day: "+settings.ProblemDay)
+	_, err = api.SetRate(t.Context(), settings.RateEdit{RateDraft: settings.RateDraft{Code: "usd", Worth: "1"}})
+	expect(t, "the main currency on no day", err, "code: "+settings.ProblemCurrency, "day: "+settings.ProblemDay)
+	_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "USD", Base: "USD"}})
+	expect(t, "a proposal that says nothing", err, "code: "+settings.ProblemCurrency, "worth: "+settings.ProblemRate, "day: "+settings.ProblemDay)
+	if rate := rateOf(t, api, "EUR"); rate.Worth.String() != "1.08" {
+		t.Error("a refused rate replaced the old one")
+	}
+}
+
+func TestACurrencyWithoutRateNeedsNoStamp(t *testing.T) {
+	_, api, _ := household(t)
+	_, err := api.SetRate(t.Context(), settings.RateEdit{RateDraft: settings.RateDraft{Code: "CHF", Worth: "1.13", Day: today}})
+	if err != nil || rateOf(t, api, "CHF").Worth.String() != "1.13" {
+		t.Errorf("got %v", err)
+	}
+	if rate := rateOf(t, api, "CHF"); !rate.Day.Equal(today) || rate.Old {
+		t.Errorf("got %+v", rate)
+	}
+}
+
+func TestLookUp(t *testing.T) {
+	_, api, h := household(t)
+	h.answer = `Here you are: {"base":"USD","asOf":"2026-03-17","rates":{"EUR":1.2,"GBP":1.3,"JPY":0.0066,"MXN":0.05}}`
+	got, err := api.LookUp(t.Context())
+	if err != nil || len(got) != 3 {
+		t.Fatalf("got %+v, %v; nobody asked for pesos", got, err)
+	}
+	for i, want := range []struct {
+		code, worth string
+		far         bool
+	}{{"EUR", "1.2", true}, {"GBP", "1.3", false}, {"JPY", "0.0066", false}} {
+		p := got[i]
+		if p.Code != want.code || p.Worth.String() != want.worth || p.Far != want.far || p.Base != "USD" || !p.Day.Equal(day(time.March, 17)) {
+			t.Errorf("got %+v, want %+v", p, want)
+		}
+	}
+	if got[2].Now != nil || got[0].Now.String() != "1.08" {
+		t.Error("the present rates are wrong")
+	}
+	for _, secret := range []string{"euros", "card", "1000", "Sam"} {
+		if strings.Contains(h.question, secret) {
+			t.Errorf("the question holds %q", secret)
+		}
+	}
+	if _, err := api.SaveProposals(t.Context(), got); err != nil {
+		t.Fatal(err)
+	}
+	if rate := rateOf(t, api, "GBP"); rate.Worth.String() != "1.3" || rate.Old {
+		t.Errorf("got %+v", rate)
+	}
+	h.answer = `{"base":"USD","asOf":"2026-04-01","rates":{"EUR":0.5}}`
+	if got, err := api.LookUp(t.Context()); err != nil || !got[0].Day.Equal(today) || !got[0].Far {
+		t.Errorf("a day to come counts as today: %+v, %v", got, err)
+	}
+}
+
+func TestLookUpFails(t *testing.T) {
+	f, api, h := household(t)
+	for answer, why := range map[string]string{
+		"no idea": "no answer",
+		`{"base":"EUR","asOf":"2026-03-17","rates":{"GBP":1.17}}`: "another main currency",
+		`{"base":"USD","asOf":"2026-03-17","rates":{"MXN":0.05}}`: "a currency nobody asked for",
+	} {
+		h.answer = answer
+		_, err := api.LookUp(t.Context())
+		expect(t, why, err, ": "+settings.ProblemAnswer)
+	}
+	h.refusal = errDevice
+	if _, err := api.LookUp(t.Context()); !errors.Is(err, errDevice) {
+		t.Errorf("got %v", err)
+	}
+	h.fails = "service"
+	if _, err := api.LookUp(t.Context()); !errors.Is(err, errDevice) {
+		t.Errorf("got %v", err)
+	}
+	h.fails, h.mode = "", settings.AIOff
+	_, err := api.LookUp(t.Context())
+	expect(t, "off", err, ": "+settings.ProblemOff)
+	f.Identity.Become(domain.RoleViewer)
+	if _, err := api.LookUp(t.Context()); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("a viewer got %v", err)
+	}
+	empty := settings.NewWithHost(kerneltest.New(t).Kernel, &host{mode: settings.AIKey})
+	if got, err := empty.LookUp(t.Context()); got != nil || err != nil {
+		t.Errorf("nothing to ask for: %v, %v", got, err)
+	}
+}
+
+func TestAnotherMainCurrency(t *testing.T) {
+	f, api, _ := household(t)
+	f.Store.Write(t, "settingskv", "cashflux:notify:ruleconfig", `{"enabled":{},"thresholds":{"default-large":60000,"default-bill-due":7}}`)
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"monthlyIncomeMinor":400000,"budgetPaycheckMinMinor":1,"sweepBufferMinor":10000,"roundUpGranularityMinor":500}`)
+	draft := settings.BaseDraft{Code: "eur", Worth: "nonsense, because there is a rate"}
+	change, err := api.PreviewBase(t.Context(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(change.Rates) != 2 || change.Rates[0].Code != "GBP" || change.Rates[0].After.String() != "127/108" || change.Rates[1].Code != "USD" || change.Rates[1].After.String() != "25/27" || change.Rates[1].Before != nil {
+		t.Errorf("rates %+v", change.Rates)
+	}
+	if !reflect.DeepEqual(change.Missing, []string{"JPY"}) {
+		t.Errorf("missing %v", change.Missing)
+	}
+	want := map[settings.AmountKind]int64{ // cents divided by 1.08
+		settings.AmountIncome: 370370, settings.AmountPaycheck: 1, settings.AmountFlexible: 83333, settings.AmountLarge: 55556,
+		settings.AmountSweepKeep: 9259, settings.AmountRoundUpStep: 463,
+	}
+	if len(change.Amounts) != len(want) {
+		t.Errorf("amounts %+v", change.Amounts)
+	}
+	for _, amount := range change.Amounts {
+		if amount.After != money.New(want[amount.Kind], "EUR") || amount.Before.Currency != "USD" {
+			t.Errorf("%s: %+v, want %d", amount.Kind, amount, want[amount.Kind])
+		}
+	}
+	accounts, budgets := kerneltest.All(t, f, kernel.Accounts), kerneltest.All(t, f, kernel.Budgets)
+	if _, err := api.SetBase(t.Context(), draft, change.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	if must(t, api.Currencies).Base != "EUR" || *alertOf(t, api, settings.AlertLarge).Limit != money.New(55556, "EUR") {
+		t.Error("the new main currency does not count")
+	}
+	if !reflect.DeepEqual(accounts, kerneltest.All(t, f, kernel.Accounts)) || !reflect.DeepEqual(budgets, kerneltest.All(t, f, kernel.Budgets)) {
+		t.Error("records changed")
+	}
+	if days := alertOf(t, api, settings.AlertBills).Days; days != 7 {
+		t.Errorf("days are no money: %d", days)
+	}
+	// £100 are €117.59, as in #619.
+	if effect, err := api.PreviewRate(t.Context(), settings.RateDraft{Code: "USD", Worth: "0.9", Day: today}); err != nil || effect.Accounts != 1 {
+		t.Errorf("dollars are a foreign currency now: %+v, %v", effect, err)
+	}
+	if rate := rateOf(t, api, "USD"); !rate.Day.Equal(day(time.March, 10)) {
+		t.Errorf("the old main currency has the day of the rate: %v", rate.Day)
+	}
+}
+
+func TestAMainCurrencyWithoutARate(t *testing.T) {
+	_, api, _ := household(t)
+	for draft, want := range map[settings.BaseDraft]string{
+		{Code: "USD"}: "code: " + settings.ProblemCurrency, {Code: "nope"}: "code: " + settings.ProblemCurrency,
+		{Code: "JPY"}: "worth: " + settings.ProblemRate, {Code: "JPY", Worth: "0"}: "worth: " + settings.ProblemRate,
+	} {
+		_, err := api.PreviewBase(t.Context(), draft)
+		expect(t, draft.Code, err, want)
+	}
+	draft := settings.BaseDraft{Code: "JPY", Worth: "0.0066"}
+	change, err := api.PreviewBase(t.Context(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// $4,000.00 are 606,061 yen, not 60,606,061.
+	if change.Amounts[0].After != money.New(606061, "JPY") || change.Missing != nil {
+		t.Errorf("got %+v", change)
+	}
+	if _, err := api.SetBase(t.Context(), draft, change.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	if limit := alertOf(t, api, settings.AlertLarge).Limit; *limit != money.New(50000, "JPY") {
+		t.Errorf("the standard limit is %v", limit)
+	}
+}

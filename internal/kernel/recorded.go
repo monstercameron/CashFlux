@@ -58,7 +58,7 @@ var recorded = map[string]parts{
 	"sharedexpenses":     {name: "desc", kept: "id date payerId shares parts createdAt custom"},
 	"settlements":        {kept: "id fromId toId amount date createdAt"},
 	"tasks":              {name: "title", kept: "id notes due status priority parentId relatedType relatedId memberId source custom recurrence anchorDay doneAt reminderLeadDays order resolve"},
-	"customfielddefs":    {name: "label", kept: "id entityType key type options required"},
+	"customfielddefs":    {name: "label", kept: "id entityType key type options required order"},
 	"savedinsights":      {kept: "id text createdAt"},
 	"conversations":      allView, // the assistant keeps its own
 	"formulas":           {name: "name", kept: "id expr enabled"},
@@ -123,6 +123,14 @@ var recordedValues = map[string]parts{
 	"cashflux:notify:routes":         allKept,
 	"cashflux:notify:ruleconfig":     allKept,
 	"cashflux:backupCadence":         allKept,
+	"cashflux:sampleActive":          allKept,
+	"cashflux:look":                  allKept, // colours, corners and letters
+	"cashflux:theme":                 allKept, // the same from an earlier version
+	"cashflux:hidden-modules":        allKept, // pages that are not in the menu
+	"cashflux:active-lang":           allKept,
+	"cashflux:languages":             allKept,
+	"cashflux:chat-system-prompt":    allKept, // what every answer of the assistant should follow
+	"cashflux:agent-memory":          allKept, // the facts it should remember
 	"recurring-occurrence:":          allKept,
 	"regularSpendOverrides.v1":       allKept,
 	"cashflux:wb-cards":              allKept,

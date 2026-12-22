@@ -52,6 +52,7 @@ type fxRatesPayload struct {
 //   - The base currency code itself is dropped (it always converts at 1.0).
 //   - Non-positive rates are dropped.
 //   - Unknown or extra keys are silently discarded.
+//   - An answer that names another base is refused, because all its rates would be wrong.
 //
 // Returns an error when no JSON object is found, the JSON cannot be parsed,
 // or no valid rates remain after filtering.
@@ -72,6 +73,9 @@ func ParseFXReply(reply, base string) (rates map[string]float64, asOf string, er
 	}
 
 	baseNorm := strings.ToUpper(strings.TrimSpace(base))
+	if about := strings.ToUpper(strings.TrimSpace(payload.Base)); about != "" && about != baseNorm {
+		return nil, "", errors.New("currency: AI reply is about another main currency")
+	}
 	clean := make(map[string]float64, len(payload.Rates))
 	for code, rate := range payload.Rates {
 		code = strings.ToUpper(strings.TrimSpace(code))

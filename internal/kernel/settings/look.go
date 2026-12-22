@@ -14,6 +14,8 @@ type Appearance struct {
 	Look    Look
 	// Standard means that Look is the zero Look with the standard Accent and a Scale of 100.
 	Standard bool
+	// Colours are those in use: Look.Own, or the ones of CashFlux.
+	Colours OwnColours
 	// Accents are the colours to offer, the standard one first.
 	Accents []string
 	// Pages are the pages that can be left out of the menu, in its order.
@@ -222,4 +224,9 @@ const (
 	ProblemDays       = "settings.problem.days"
 	ProblemMember     = "settings.problem.member"
 	ProblemQuiet      = "settings.problem.quiet"
+	// ProblemChoice refuses, at its field, a value that is not one of those there are.
+	ProblemChoice = "settings.problem.choice"
+	// ProblemTooLong and ProblemTooMany have as their argument the most there may be, an int.
+	ProblemTooLong = "settings.problem.tooLong"
+	ProblemTooMany = "settings.problem.tooMany"
 )

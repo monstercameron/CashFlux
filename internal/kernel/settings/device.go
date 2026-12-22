@@ -49,10 +49,12 @@ type Files interface {
 	// workspace is kept; without room for it, it is refused with ProblemNoRoom. The keys and sign-ins
 	// of this device stay, and an address for the AI service or a server is never taken from a file.
 	// It needs the right to change the household's settings. It returns the copy to go back to, or
-	// nil when nothing was replaced. An Incoming can be accepted once, and until another file is read.
+	// nil when nothing was replaced or what was replaced was empty. An Incoming can be accepted once,
+	// and until another file is read.
 	Accept(ctx context.Context, incomingID string) (*Copy, error)
 	// GoBack puts a copy in place of the workspace it is of, and keeps a copy of that first, which it
-	// returns. It needs the right to change the household's settings.
+	// returns; that is zero when there was nothing to keep. A workspace that was removed comes back
+	// beside the open one. It needs the right to change the household's settings.
 	GoBack(ctx context.Context, copyID string) (Copy, error)
 	// CopyFile returns a copy as a file, and RemoveCopy deletes it for good.
 	CopyFile(ctx context.Context, copyID string) (File, error)
@@ -66,9 +68,9 @@ type Files interface {
 	// LookForUpdate asks whether there is a newer version of the app.
 	LookForUpdate(ctx context.Context) (Update, error)
 	// Erase deletes everything CashFlux keeps on this device, and signs out. The copy on a server
-	// stays. The page has to leave for Erased.Leave at once, where the rest is deleted. ProblemName
-	// refuses it at "name" unless that is Safety.Household, without regard to capitals and spaces
-	// around it.
+	// stays. The page has to leave for Erased.Leave at once, where the rest is deleted.
+	// ProblemOtherName refuses it at "name" unless that is Safety.Household, without regard to capitals
+	// and spaces around it.
 	Erase(ctx context.Context, name string) (Erased, error)
 }
 
@@ -238,6 +240,20 @@ const (
 
 // AI is the service that answers questions. What is sent is up to the assistant.
 type AI interface {
+	AIDevice
+	// SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
+	// refused with ProblemLimit at "limit" unless it is above zero and in US dollars.
+	SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error)
+	// SetAIText saves what every answer should follow, and the facts to remember, for the household.
+	// It is refused at "facts" with ProblemTooLong for a fact that is longer than its argument says,
+	// and with ProblemTooMany for more facts than that.
+	SetAIText(ctx context.Context, text AIText) (kernel.Receipt, error)
+}
+
+// AIDevice is what this device keeps about the service.
+type AIDevice interface {
+	// Service returns everything about it. A Host leaves CanEdit, Limit, Spent and Text out, because
+	// they belong to the household.
 	Service(ctx context.Context) (Service, error)
 	// SetAIMode is refused with ProblemNoKey for AIKey without a key, and with ProblemNoServer for
 	// AIServer while sync is not on.
@@ -253,11 +269,6 @@ type AI interface {
 	SetModel(ctx context.Context, model string) error
 	// SetWebKey saves the key for searching the web. An empty one forgets it.
 	SetWebKey(ctx context.Context, key string) error
-	// SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
-	// refused with ProblemLimit at "limit" unless it is above zero and in US dollars.
-	SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error)
-	// SetAIText saves what every answer should follow, and the facts to remember, for the household.
-	SetAIText(ctx context.Context, text AIText) (kernel.Receipt, error)
 }
 
 // Service is the section about AI.

@@ -7,7 +7,9 @@
 package customfields
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,6 +37,16 @@ type Def struct {
 	Type       FieldType `json:"type"`
 	Options    []string  `json:"options,omitempty"` // allowed values for TypeSelect
 	Required   bool      `json:"required,omitempty"`
+	// Order is the field's place among those of its kind of record. Fields from before have none and
+	// come first, by id.
+	Order int `json:"order,omitempty"`
+}
+
+// Sorted returns the fields in the order forms show them, without changing defs.
+func Sorted(defs []Def) []Def {
+	return slices.SortedStableFunc(slices.Values(defs), func(a, b Def) int {
+		return cmp.Or(cmp.Compare(a.Order, b.Order), cmp.Compare(a.ID, b.ID))
+	})
 }
 
 // Validate reports problems with the definition itself (not its values): a Def

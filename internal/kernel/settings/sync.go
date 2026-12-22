@@ -76,7 +76,7 @@ type Sync interface {
 	// StopSync turns sync off here. Both copies stay.
 	StopSync(ctx context.Context) error
 	// DeleteServerCopy deletes this household from the server for good and turns sync off. It is
-	// refused with ProblemName at "name" as Files.Erase is. The data on this device stays.
+	// refused with ProblemOtherName at "name" as Files.Erase is. The data on this device stays.
 	DeleteServerCopy(ctx context.Context, name string) error
 
 	// Plan returns what this device knows about the subscription to CashFlux Cloud. It never waits for
@@ -269,9 +269,10 @@ const (
 	ProblemUnknown         = "settings.problem.unknown"
 	ProblemDamaged         = "settings.problem.damaged"
 	ProblemNewer           = "settings.problem.newer"
-	ProblemTooLarge        = "settings.problem.tooLarge" // its argument is the largest size in bytes, an int
+	ProblemTooLarge        = "settings.problem.tooLarge" // its argument is the largest size in MB, an int
 	ProblemNoRoom          = "settings.problem.noRoom"
 	ProblemOpen            = "settings.problem.open"
+	ProblemOtherName       = "settings.problem.otherName"
 	ProblemOff             = "settings.problem.off"
 	ProblemAnswer          = "settings.problem.answer"
 	ProblemNoKey           = "settings.problem.noKey"
@@ -289,4 +290,5 @@ const (
 	ProblemWeak            = "settings.problem.weak"
 	ProblemHint            = "settings.problem.hint"
 	ProblemDeviceUnlock    = "settings.problem.deviceUnlock"
+	ProblemNotHere         = "settings.problem.notHere" // this version of the app cannot do it yet
 )
