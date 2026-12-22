@@ -205,7 +205,7 @@ func Prepare(accounts []domain.Account, txns []domain.Transaction, rates currenc
 					}
 				}
 				if fact.BaseKnown {
-					out.Debts = append(out.Debts, payoff.Debt{Name: a.Name, Balance: converted.Amount, AprPercent: a.RateAPROrZero(), MinPayment: minBase})
+					out.Debts = append(out.Debts, payoff.Debt{ID: a.ID, Name: a.Name, Balance: converted.Amount, AprPercent: a.RateAPROrZero(), MinPayment: minBase})
 				}
 			}
 		}
@@ -240,15 +240,12 @@ func Prepare(accounts []domain.Account, txns []domain.Transaction, rates currenc
 			out.Comparison.Err = firstPlanErr
 		}
 	}
-	order := payoff.FocusOrder(out.Debts, cfg.Strategy)
 	ranks := map[string]int{}
-	for i, name := range order {
-		if _, exists := ranks[name]; !exists {
-			ranks[name] = i + 1
-		}
+	for i, debt := range payoff.Focus(out.Debts, cfg.Strategy) {
+		ranks[debt.ID] = i + 1
 	}
 	for i := range out.Accounts {
-		out.Accounts[i].Rank = ranks[out.Accounts[i].Account.Name]
+		out.Accounts[i].Rank = ranks[out.Accounts[i].Account.ID]
 	}
 	if out.PlanKnown {
 		out.Plan, out.PlanValid, out.PlanErrCalc = payoff.BuildPlanChecked(out.Debts, cfg.ExtraMinor, cfg.Strategy)

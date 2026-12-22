@@ -9,11 +9,6 @@
 // native Go. The planning UI calls into here.
 package payoff
 
-import "math"
-
-// maxMonths caps the simulation so an underpaid balance can't loop forever.
-const maxMonths = 1200 // 100 years
-
 // Result summarizes a payoff projection.
 type Result struct {
 	Months        int   // months until the balance reaches zero
@@ -21,34 +16,19 @@ type Result struct {
 	TotalPaid     int64 // principal + interest paid, in minor units
 }
 
-// MinimumViablePayment returns the smallest whole-minor-unit monthly payment that
-// will eventually clear the balance at aprPercent: one minor unit more than the
-// first month's interest. Because the balance only falls, the first month's
-// interest is the largest, so any payment above it reduces principal every month
-// and the debt clears. A non-positive balance returns 0 (nothing owed); a
-// non-positive APR returns 1 (any positive payment clears it).
+// MinimumViablePayment is MinimumPayment for callers that show nothing when it cannot be worked out;
+// it is 0 then.
 func MinimumViablePayment(balance int64, aprPercent float64) int64 {
-	if balance <= 0 {
+	payment, err := MinimumPayment(balance, aprPercent)
+	if err != nil {
 		return 0
 	}
-	if aprPercent <= 0 {
-		return 1
-	}
-	interest := int64(math.Round(float64(balance) * (aprPercent / 1200.0)))
-	if interest < 0 {
-		interest = 0
-	}
-	return interest + 1
+	return payment
 }
 
-// Project simulates paying down balance (minor units, a positive amount owed) at
-// aprPercent annual interest with a fixed payment each month (minor units).
-// Interest compounds monthly at apr/12 and is rounded to the nearest minor unit.
-//
-// It returns ok=false when the payment can never cover the monthly interest (so
-// the balance would never fall) — except a zero/negative balance is already paid
-// (ok=true, zero result). A zero or negative payment on a positive balance is not
-// viable (ok=false).
+// Project works out how long a fixed monthly payment takes to pay off a balance, and what it costs in
+// interest. It returns ok=false when the payment never pays it off, or takes more than a hundred
+// years. A balance of zero or less is already paid.
 func Project(balance int64, aprPercent float64, payment int64) (Result, bool) {
 	if balance <= 0 {
 		return Result{}, true
@@ -56,34 +36,9 @@ func Project(balance int64, aprPercent float64, payment int64) (Result, bool) {
 	if payment <= 0 {
 		return Result{}, false
 	}
-
-	monthlyRate := aprPercent / 1200.0 // percent → fraction, annual → monthly
-	orig := balance
-	var totalInterest int64
-	months := 0
-
-	for balance > 0 && months < maxMonths {
-		interest := int64(math.Round(float64(balance) * monthlyRate))
-		if interest < 0 {
-			interest = 0
-		}
-		// If the payment can't cover the interest, the balance never falls.
-		if payment <= interest {
-			return Result{}, false
-		}
-		balance += interest
-		totalInterest += interest
-
-		pay := payment
-		if pay > balance {
-			pay = balance
-		}
-		balance -= pay
-		months++
-	}
-
-	if balance > 0 {
+	out, err := Amortize(Loan{Balance: balance, APRPercent: aprPercent, Payment: payment})
+	if err != nil || !out.Clears {
 		return Result{}, false
 	}
-	return Result{Months: months, TotalInterest: totalInterest, TotalPaid: orig + totalInterest}, true
+	return Result{Months: len(out.Rows), TotalInterest: out.Interest, TotalPaid: out.Paid}, true
 }
