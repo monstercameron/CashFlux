@@ -57,6 +57,21 @@ About the view that is open. Counts and the case come from the kernel.
 │         │                   │                                         │ Show it on …  [Cancel] [Save] │
 └─────────┴───────────────────────────────────────────────────────────────────────────────────────────┘
 ```
+The wall, 1280 px, `/studio`. A phone has the same in one column.
+```
+│ Tiles   Figures   Workflows   Pages                                                          │
+│ ┌ Start from a finished tile ────────────────────────────────────────────────────────────┐   │
+│ └────────────────────────────────────────────────────────────────────────────────────────┘   │
+│ [Search tiles            ]  [Kind: all ▾]                                    [Wall │ List]   │
+│ On Side hustle  5                                                                            │
+│ ┌ Cash flow ───────────────── ⋯ ┐ ┌ Savings rate ──────────────── ⋯ ┐                        │
+│ │ You kept $40,121.54.          │ │ From 68% to 26%                 │                        │
+│ │ ▇▂ ▇▃ ▇▂ ▇▄ ▇▃ ▇▂             │ │ ▇ ▂ ▆ ▄ ▆ ▅ ▅ ▅ ▄ ▂ ▃ ▂         │                        │
+│ └───────────────────────────────┘ └─────────────────────────────────┘                        │
+│ On Priya's Business  14                                                                      │
+│ ┌ Best sellers ────────────── ⋯ ┐ ┌ Monthly surplus ⋯ ┐ ┌ Net worth ─ ⋯ ┐                    │
+│ │ three rows, "7 more"          │ │ $1,805.76         │ │ $142,116      │                    │
+```
 **48 to 56.25 rem**: preview above, settings below, the list behind "All tiles". Figures, workflows and pages never take the middle: their lists use the full width and their drawers come from the right.
 
 ## 4. Parts
@@ -80,7 +95,9 @@ Studio draws the tile for everybody: `studio.Tile(area) func(context.Context, st
 |---|---|---|---|
 | Frame | `design.Page`; `Main` "Add tile", "Add figure", "Add workflow" or "Add page"; `MainWhen` `CanEdit` and not empty; `More`: Your own fields → `/settings?view=fields`, Files → `/artifacts`, Ask the assistant → `/assistant` | `Page.CanEdit` | `?open=new`, keeps `view` |
 | Views | `widgets.Tabs`, scrolls on a phone; `design.Opening` above it | the four areas' pages | `?view=` |
-| Tiles | `design.Rows`: title → `?edit=<id>`; `Total` or `Reading` for a figure; `Facts`: kind, "On Home and Side hustle" or "Not shown"; `Note` the problem; `Menu` Make a copy, Delete | `studio.Page.Tiles` | `RemoveTile` |
+| Tiles, **Wall** (standard) | one `design.Board` for each board they stand on, with a heading and its count: Home, the pages in their order, "Not shown". A tile is drawn by the one set of 4a, `Small` or `Half`; lists and tables show three rows and "7 more". The whole tile opens it; `Menu` Make a copy, Delete. A tile on two boards stands under the first and says "Also on Portugal". A body is worked out and drawn when it comes near the window; a placeholder keeps its room | `studio.Tiles`, then `Tile` for each one near the window | `?edit=<id>`, `RemoveTile` |
+| Tiles, **List** | `design.Rows` in the same groups: title → `?edit=<id>`; `Reading` for a figure; `Facts`: kind, "Also on Portugal"; `Note` the problem; the same `Menu` | `studio.Tiles` with values | the same |
+| Above both, from 12 tiles on | `design.Filters`: search by name (`q`), kind (`kind`). Wall and List are `kit.Segmented`, because both show the same tiles, and the device remembers the choice. Tiles, Figures, Workflows and Pages are tabs, because each has its own content | | |
 | Add a tile | `design.Drawer` `?open=new`, two lists of `design.Rows`: **Ready to use** (eight, each with its figure of today) and **Start with**: the seven kinds, one line each. Below: "Net worth, budgets, bills and more are ready on Home" → `/?open=tiles` | `Ready` | → `?edit=new&from=<id or kind>` |
 | **Making a tile** | `design.Workbench` (new, section 9). List: the tiles, plain. Middle: the tile in its frame and width, redrawn 300 ms after a change and announced once; nothing is drawn over it while it waits. Right: `design.Editor` with the fields of its kind, `Says`, `History`; `ListInput` "Show it on" with Home and every page; Delete as `Remove` | `Form`, `Preview` | `AddTile`, `EditTile`, `RemoveTile` |
 | Steps | in the settings, `RepeatInput`: number, the step in words, and what comes out of it. Opening one shows its fields, one step at a time, and "Takes from" (`PickInput`, the steps before it) when it is not simply the one above. "Add a step" is a menu: Take, Keep only, Add up, Work out, Choose, Show, Put together, Button. From 56.25 rem the same steps also stand as `widgets.NodeEditor` under the preview, once it draws lines (Widgets#221); it edits the same draft and never needs dragging. "Turn into steps" in the settings of a figure, list or chart; there is no way back, but Undo | `Form.Steps`, `Preview.Steps` | `ToSteps` |
@@ -203,7 +220,9 @@ Where this disagrees with sections 2 to 8, this holds.
 
 - **Each view begins with one sentence about what can be made in it**, also when nothing has been made: "Make your own tiles, figures, workflows and pages." The counts follow. When something needs a repair, that is the first sentence.
 - **Tiles and Workflows show a finished one first**, drawn from the household's own figures, with others to look at beside it. "Change and keep it" opens its form. A finished workflow shows its steps and what it would do right now. Somebody who may only look does not see this part.
-- **The household's own tiles stand as pictures**, in the width they have on a board; on a phone they are a list.
+- **The household's own tiles are a wall of living tiles**, grouped by the board they stand on, with a list as the second way to look (sections 3 and 4b). On a phone the wall has one column, and a tall tile is cut at a whole row. A chart is never smaller than on a board.
+- **Opening a tile** lets it grow from its place on the wall into the middle of the workbench, and closing sends it back: the move "Connect", once, at most 400 ms, from the shared parts. With reduced motion it simply changes.
+- **Speed**, measured by `studio.mjs` on GitHub with the 26 tiles of the example household: the first tiles within 300 ms after the view opens, no pause over 100 ms, and nothing moves while somebody scrolls.
 - **What it counts** stands under every preview and in every figure: a sentence for each figure in the tile, what is in it and what is left out. A figure of the household's own without an explanation is explained by the figures it is made of.
 - **The form of a tile** begins with what most people change: title, figure, the line below, more figures (up to four), and where to show it. Target, comparison, time, width and how it is shown are under "More settings". A setting that changes nothing is hidden. A list of transactions can hold payments only, or income only.
 - **A tile made of steps** keeps working and is drawn on every board. There is no form for its steps here yet; `RepeatInput` for steps and the canvas (Widgets#221) are still to come.
