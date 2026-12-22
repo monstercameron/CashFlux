@@ -97,6 +97,7 @@ go run ./tools/kernelgate          everything; CI does it for scripts/port-commi
 go run ./tools/kernelgate -area x  only the core and area x, while others have unfinished work in the tree
 go run ./tools/kernelgate -quick   while working (skips TLA+ and Lean)
 go run ./tools/kernelgate -update  after a deliberate API change
+go run ./tools/kernelgate -listing only rewrites the API listings and the screens budget; enough before a commit, since CI checks it
 ```
 
 | Gate | Fails when |

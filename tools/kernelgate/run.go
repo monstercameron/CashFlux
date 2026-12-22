@@ -30,6 +30,18 @@ func command(dir string, env []string, name string, args ...string) (string, err
 	return string(out), err
 }
 
+// build runs a go command that compiles. On a computer that many agents share, it waits for one of
+// the places of ~/.cache/cf-slots/go.sh first, unless that script started this program and holds a
+// place for it. CI and computers without the script run it at once.
+func build(env []string, args ...string) (string, error) {
+	home, err := os.UserHomeDir()
+	script := filepath.ToSlash(filepath.Join(home, ".cache", "cf-slots", "go.sh"))
+	if _, missing := os.Stat(script); err != nil || missing != nil || os.Getenv("CI") != "" || os.Getenv("CF_PLACE") != "" {
+		return command("", env, "go", args...)
+	}
+	return command("", env, "bash", append([]string{script}, args...)...)
+}
+
 func tail(text string, lines int) []string {
 	all := strings.Split(strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n")), "\n")
 	return all[max(0, len(all)-lines):]
@@ -59,7 +71,7 @@ func checkVet(bool) (string, []string) {
 				break
 			}
 		}
-		out, err := command("", target.env, "go", append([]string{"vet"}, packages...)...)
+		out, err := build(target.env, append([]string{"vet"}, packages...)...)
 		if err != nil {
 			return "", append([]string{"go vet, " + target.name}, tail(out, 20)...)
 		}
@@ -151,7 +163,7 @@ func checkTests(bool) (string, []string) {
 			return "", []string{err.Error()}
 		}
 		if len(others) > 0 {
-			if out, err := command("", nil, "go", append([]string{"test", "-skip", oldScreenTests}, others...)...); err != nil {
+			if out, err := build(nil, append([]string{"test", "-skip", oldScreenTests}, others...)...); err != nil {
 				return "", failure(out)
 			}
 		}
@@ -167,7 +179,7 @@ func checkTests(bool) (string, []string) {
 	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
 		args, race = append(args, "-race"), "race detector on"
 	}
-	out, err := command("", nil, "go", append(args, packages...)...)
+	out, err := build(nil, append(args, packages...)...)
 	if err != nil {
 		return "", failure(out)
 	}
