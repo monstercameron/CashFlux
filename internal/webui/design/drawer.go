@@ -43,6 +43,9 @@ type DrawerOpts struct {
 // Drawer shows a record or a form beside the page, and from the bottom edge on a phone. Every way
 // to close it goes through Close, so that a form with unsaved changes can ask first and stay.
 func Drawer(ctx context.Context, o DrawerOpts) h.Node {
+	if o.id == "" {
+		o.id = "record"
+	}
 	open := rx.New(false)
 	shown := rx.New("") // stays while the drawer slides out
 	rx.WatchSync(ctx, func(t *rx.Track) {
@@ -55,9 +58,6 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		}
 		open.Set(key != "")
 	})
-	if o.id == "" {
-		o.id = "record"
-	}
 	return widgets.Drawer(ctx, widgets.DrawerOpts{
 		Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
 		SurfaceOpts: widgets.SurfaceOpts{
