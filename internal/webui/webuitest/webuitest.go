@@ -63,6 +63,17 @@ func (a *App) Tell(ctx context.Context, command string) {
 	a.commits.Committed(ctx, kernel.Receipt{Command: command})
 }
 
+// rest waits until answers that were on their way have ended, so that none is still drawn when the
+// test is over. before is how much ran before the page was opened.
+func rest(before int) {
+	for range 200 {
+		if runtime.NumGoroutine() <= before {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // Screen is an open page.
 type Screen struct {
 	*testkit.TestDOM
@@ -94,6 +105,8 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 			})
 		}),
 	)
+	before := runtime.NumGoroutine()
+	tb.Cleanup(func() { rest(before) }) // runs after testkit has put the page away
 	env := testkit.New(tb, testkit.WithApp(ui))
 	env.SetReducedMotion(true) // what closes is gone at once
 	dom := env.HydrateSSR(address)
