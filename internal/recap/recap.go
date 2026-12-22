@@ -168,14 +168,17 @@ func Compute(now time.Time, ledgerView budgeting.NettedLedger, txns []domain.Tra
 		complete = true
 	}
 
-	// Prior comparable window: the same number of days into the previous month,
-	// never bleeding into the current month.
+	// The comparable part of an earlier month: all of it when this month is over, however many days
+	// each has, and otherwise as many days as have passed here, within that month.
 	span := daysBetween(monthStart, curEnd)
-	prevStart := dateutil.AddMonths(monthStart, -1)
-	prevEnd := prevStart.AddDate(0, 0, span)
-	if prevEnd.After(monthStart) {
-		prevEnd = monthStart
+	comparable := func(monthsBack int) (start, end time.Time) {
+		start, end = dateutil.AddMonths(monthStart, -monthsBack), dateutil.AddMonths(monthStart, 1-monthsBack)
+		if sameDays := start.AddDate(0, 0, span); !complete && sameDays.Before(end) {
+			end = sameDays
+		}
+		return start, end
 	}
+	prevStart, prevEnd := comparable(1)
 
 	rec := MonthRecap{Month: monthStart, AsOf: curEnd, Complete: complete, Base: rates.Base}
 
@@ -200,11 +203,7 @@ func Compute(now time.Time, ledgerView budgeting.NettedLedger, txns []domain.Tra
 	// against the first N days of other months rather than against whole ones.
 	var nets []int64
 	for i := 1; i <= TypicalLookbackMonths; i++ {
-		start := dateutil.AddMonths(monthStart, -i)
-		end := start.AddDate(0, 0, span)
-		if limit := dateutil.AddMonths(start, 1); end.After(limit) {
-			end = limit
-		}
+		start, end := comparable(i)
 		past, perr := flowBetween(ledgerView, start, end, rates)
 		if perr != nil {
 			return MonthRecap{}, perr

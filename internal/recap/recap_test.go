@@ -216,3 +216,32 @@ func TestTooLittleHistoryHasNoTypical(t *testing.T) {
 		t.Error("an unknown typical reported the month as below it")
 	}
 }
+
+// A month that is over is compared with whole months, also when it is shorter than they are. Every
+// month here is the same: rent on the first, pay on the last day (#665).
+func TestAShortMonthIsComparedWithWholeMonths(t *testing.T) {
+	var txns []domain.Transaction
+	for m := time.August; m <= time.February+12; m++ {
+		txns = append(txns, exp("rent", "Rent", 120000, dtu(2025, m, 1)), exp("food", "Groceries", 30000, dtu(2025, m+1, 0)),
+			inc("Pay", 300000, dtu(2025, m+1, 0)))
+	}
+	r, err := Compute(dtu(2026, time.February, 28), txns, txns, []domain.Account{checking()}, usdRates())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Expense != 150000 || r.PrevExpense != 150000 || r.SpendDeltaPct != 0 {
+		t.Errorf("spent %d after %d (%d%%), want the same", r.Expense, r.PrevExpense, r.SpendDeltaPct)
+	}
+	if !r.TypicalKnown || r.TypicalNet != 150000 || r.NetVsTypical != 0 {
+		t.Errorf("typically %d is left, %d off, want 150000 and 0", r.TypicalNet, r.NetVsTypical)
+	}
+	if r.MoverHasData {
+		t.Errorf("%q moved by %d, and nothing did", r.MoverID, r.MoverDelta)
+	}
+
+	// The 28th of March is compared with 28 days of the longer months before it.
+	r, err = Compute(dtu(2026, time.March, 28), txns, txns, []domain.Account{checking()}, usdRates())
+	if err != nil || r.PrevExpense != 150000 || r.TypicalNet != -120000 {
+		t.Errorf("a month under way: spent %d before, typically %d, %v", r.PrevExpense, r.TypicalNet, err)
+	}
+}
