@@ -39,11 +39,12 @@ func (s sheet) found() found {
 	return something
 }
 
-// evidence is the tools, the accounts below them, and at the end those that were put away.
+// evidence is the picture, the tools, the accounts below them, and at the end those that were put away.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(context.Context) h.Node { return p.held(s) },
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
+			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 && (s(t).CanSearch || !p.phone(t)) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
 		},
 		func(context.Context) h.Node { return p.inUse(s) },
 		func(context.Context) h.Node {
@@ -61,13 +62,16 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}})
 }
 
-// tools choose how the accounts are put together, and find one of many.
+// tools choose how the accounts are put together, and find one of many. On a phone the first is in
+// the menu of the page and the second behind a button, so that the accounts come sooner.
 func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node { return p.groupings(ctx, s) },
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return !p.phone(t) }, func(ctx context.Context) h.Node { return p.groupings(ctx, s) })
+		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).CanSearch }, func(ctx context.Context) h.Node {
-				return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.accounts.find"), KeepSearch: true})
+				return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.accounts.find")})
 			})
 		},
 	}})
@@ -78,20 +82,37 @@ func (p *page) groupings(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(s(t).By)) })
 	return kit.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.accounts.view"), Value: chosen,
-		OptionsFn: func(t *rx.Track) []kit.Option {
-			words := []string{string(accounts.ByKind), string(accounts.ByBank)}
-			if now := s(t); now.HasGroups || now.By == accounts.ByGroup {
-				words = append(words, string(accounts.ByGroup))
-			}
-			return options("web.accounts.view.", words...)
-		},
-		OnChange: func(by string) {
-			p.put(viewKey, by)
-			p.folds.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
-				return p.area.SetGrouping(ctx, accounts.Grouping(by))
-			}})
-		},
+		OptionsFn: func(t *rx.Track) []kit.Option { return options("web.accounts.view.", s(t).groupings()...) },
+		OnChange:  p.groupBy,
 	})
+}
+
+// groupings are the ways this household can put its accounts together.
+func (s sheet) groupings() []string {
+	out := []string{string(accounts.ByKind), string(accounts.ByBank)}
+	if s.HasGroups || s.By == accounts.ByGroup {
+		out = append(out, string(accounts.ByGroup))
+	}
+	return out
+}
+
+func (p *page) groupBy(by string) {
+	p.put(viewKey, by)
+	p.folds.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
+		return p.area.SetGrouping(ctx, accounts.Grouping(by))
+	}})
+}
+
+// groupingEntries are the same choice in the menu of the page.
+func (p *page) groupingEntries(s sheet) []widgets.MenuEntry {
+	out := []widgets.MenuEntry{{Heading: true, Label: kit.Msg("web.accounts.view")}}
+	for _, by := range s.groupings() {
+		out = append(out, widgets.MenuEntry{
+			ID: "by-" + by, Label: kit.Msg("web.accounts.view." + by), Radio: true, Checked: rx.Const(string(s.By) == by),
+			OnSelect: func() { p.groupBy(by) },
+		})
+	}
+	return out
 }
 
 // options are choices whose value is the last word of their copy key.
@@ -167,7 +188,7 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 
 func (p *page) side(ctx context.Context, s rx.Getter[sheet], side rx.Getter[accounts.Side]) h.Node {
 	o := design.RowsOpts{
-		Label: kit.Msg("web.accounts.title"), OnFold: p.fold,
+		Label: kit.Msg("web.accounts.title"), OnFold: p.fold, Pointed: p.pointed,
 		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), side(t)) },
 	}
 	if kind := side(rx.Untracked()).Kind; kind != accounts.Everything {

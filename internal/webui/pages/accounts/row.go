@@ -21,7 +21,10 @@ import (
 func (p *page) row(ctx context.Context, s sheet, row accounts.Row) design.Row {
 	out := design.Row{
 		ID: row.AccountID, Title: row.Name, Href: panel{verb: openVerb, id: row.AccountID}.href(), Facts: facts(ctx, s, row),
-		Reading: i18n.T(ctx, "web.accounts.unknown"),
+		Reading: i18n.T(ctx, "web.accounts.unknown"), Part: row.AccountID, Course: course(row.Past),
+	}
+	if row.Old && row.Worst == "" {
+		out.Note, out.NoteTone = checked(ctx, row.Checked, true, s.Today), design.Watch
 	}
 	if row.Amount != nil {
 		out.Reading, out.Total = "", &kernel.Total{Amount: *row.Amount}
@@ -35,7 +38,8 @@ func (p *page) row(ctx context.Context, s sheet, row accounts.Row) design.Row {
 	return out
 }
 
-// facts are where an account is, whose it is, and one about trust.
+// facts are where an account is, whose it is, and one about trust. An old balance says so on a line
+// of its own, so that nobody takes it for one from yesterday.
 func facts(ctx context.Context, s sheet, row accounts.Row) []design.Fact {
 	var out []design.Fact
 	add := func(tone design.Tone, text string) {
@@ -66,12 +70,10 @@ func facts(ctx context.Context, s sheet, row accounts.Row) []design.Fact {
 		say(design.Bad, "fact.overLimit")
 	case accounts.WillRunShort:
 		say(design.Watch, "fact.short")
-	default:
-		tone := design.Plain
-		if row.Old && !s.Opening.MostlyOld {
-			tone = design.Watch
+	case "":
+		if !row.Old {
+			add(design.Plain, checked(ctx, row.Checked, false, s.Today))
 		}
-		add(tone, checked(ctx, row.Checked, row.Old, s.Today))
 	}
 	return out
 }

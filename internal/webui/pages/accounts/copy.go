@@ -9,7 +9,7 @@ import (
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, listCopy, accountCopy, updateCopy, matchCopy, transferCopy, formCopy, smallCopy)
+var Copy = merged(pageCopy, answerCopy, heldCopy, listCopy, accountCopy, updateCopy, matchCopy, transferCopy, formCopy, smallCopy)
 
 func merged(parts ...i18n.Catalog) i18n.Catalog {
 	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
@@ -48,21 +48,19 @@ var answerCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.accounts.answer.cash":             "You have {cash} in cash and savings.",
 		"web.accounts.answer.cards":            "You have {cash} in cash and savings and owe {cards} on cards.",
-		"web.accounts.answer.cash.old":         "When last confirmed, you had {cash} in cash and savings.",
-		"web.accounts.answer.cards.old":        "When last confirmed, you had {cash} in cash and savings and owed {cards} on cards.",
 		"web.accounts.answer.overdrawn":        "{account} is overdrawn by {amount}.",
 		"web.accounts.answer.elsewhere":        "You have {cash} in cash and savings elsewhere.",
 		"web.accounts.answer.elsewhere.member": "{member} has {cash} in cash and savings elsewhere.",
 		"web.accounts.answer.owned":            "Your accounts hold {amount}.",
 		"web.accounts.answer.owed":             "You owe {amount}.",
 		"web.accounts.answer.current":          "Every balance is up to date.",
+		"web.accounts.answer.doubt.only":       "The balance needs confirming, so the real amount may be different.",
+		"web.accounts.answer.confirm":          "Confirm balances",
 		"web.accounts.answer.partial":          "That leaves out amounts in {currencies}, which have no exchange rate.",
 		"web.accounts.answer.unknown":          "The balance of {accounts} cannot be worked out.",
 		"web.accounts.answer.noRate":           "Add an exchange rate for {currencies} to see what you have.",
 		"web.accounts.answer.cash.member":      "{member} has {cash} in cash and savings.",
 		"web.accounts.answer.cards.member":     "{member} has {cash} in cash and savings and owes {cards} on cards.",
-		"web.accounts.answer.cash.old.member":  "When last confirmed, {member} had {cash} in cash and savings.",
-		"web.accounts.answer.cards.old.member": "When last confirmed, {member} had {cash} in cash and savings and owed {cards} on cards.",
 		"web.accounts.answer.owned.member":     "The accounts of {member} hold {amount}.",
 		"web.accounts.answer.owed.member":      "{member} owes {amount}.",
 
@@ -81,6 +79,10 @@ var answerCopy = i18n.Catalog{
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.accounts.answer.check": {One: "{count} of {total} balances needs confirming.", Other: "{count} of {total} balances need confirming."},
+		"web.accounts.answer.doubt": {
+			One:   "{count} of {total} balances needs confirming, so the real amount may be different.",
+			Other: "{count} of {total} balances need confirming, so the real amounts may be different.",
+		},
 		"web.accounts.need.rate": {
 			One:   "There is no exchange rate for {currencies}, so {count} account is not counted.",
 			Other: "There is no exchange rate for {currencies}, so {count} accounts are not counted.",
@@ -106,7 +108,7 @@ var listCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.parts.noRate":   "{amounts}, no exchange rate",
 	"web.accounts.about":          "about {amount}",
 	"web.accounts.checked":        "Confirmed {day}",
-	"web.accounts.checked.old":    "Last confirmed {day}",
+	"web.accounts.checked.old":    "Not confirmed since {day}",
 	"web.accounts.checked.never":  "Never confirmed",
 	"web.accounts.fact.overdrawn": "Overdrawn",
 	"web.accounts.fact.overLimit": "Over its limit",

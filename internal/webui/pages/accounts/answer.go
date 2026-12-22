@@ -33,6 +33,9 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", listed(ctx, s.Opening.Unknown))))
 	}
 	out := &design.Opening{Answer: append(answer, freshness(s.Opening)...)}
+	if s.CanEdit && s.Opening.Old > 0 && s.Opening.Counted > 0 {
+		out.Links = []widgets.Action{{ID: "confirm", Label: kit.Msg("web.accounts.answer.confirm"), Href: panel{verb: openVerb, id: confirmID}.href()}}
+	}
 	for _, concern := range s.Concerns {
 		if concern.Kind == accounts.NoRate && !s.CanEdit {
 			continue // the answer has said it, and there is nothing this person can do
@@ -55,10 +58,6 @@ func standing(s sheet) (answer []design.Sentence, missing []string) {
 	figure := func(name string, amount kernel.Total) design.Part {
 		return design.Figure(name, design.AmountText(amount.Amount), design.Plain)
 	}
-	old := ""
-	if o.MostlyOld {
-		old = ".old"
-	}
 	switch o.Case {
 	case accounts.NoRates:
 		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", strings.Join(rateless(o), ", ")))}, nil
@@ -70,10 +69,10 @@ func standing(s sheet) (answer []design.Sentence, missing []string) {
 		}
 		return answer, o.Cash.Missing
 	case accounts.CashAndCards:
-		say("cards"+old, figure("cash", o.Cash), figure("cards", o.Cards))
+		say("cards", figure("cash", o.Cash), figure("cards", o.Cards))
 		return answer, together(o.Cash.Missing, o.Cards.Missing)
 	case accounts.CashOnly:
-		say("cash"+old, figure("cash", o.Cash))
+		say("cash", figure("cash", o.Cash))
 		return answer, o.Cash.Missing
 	case accounts.OnlyOwned:
 		say("owned", figure("amount", o.Owned))
@@ -113,7 +112,14 @@ func freshness(o accounts.Opening) []design.Sentence {
 	case o.Old == 0:
 		return []design.Sentence{design.Say("web.accounts.answer.current")}
 	}
-	return []design.Sentence{design.SayCount("web.accounts.answer.check", o.Old,
+	if o.Counted == 1 {
+		return []design.Sentence{design.Say("web.accounts.answer.doubt.only")}
+	}
+	key := "web.accounts.answer.check"
+	if o.MostlyOld {
+		key = "web.accounts.answer.doubt"
+	}
+	return []design.Sentence{design.SayCount(key, o.Old,
 		design.Word("count", strconv.Itoa(o.Old)), design.Word("total", strconv.Itoa(o.Counted)))}
 }
 

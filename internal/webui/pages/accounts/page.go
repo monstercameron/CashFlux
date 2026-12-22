@@ -11,7 +11,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -32,6 +34,10 @@ type page struct {
 	do     *design.Command
 	// folds keeps how the lists are shown, beside what people do with accounts.
 	folds *design.Command
+	// pointed is the account under the pointer, in the picture or in a list.
+	pointed *rx.Signal[string]
+	// phone is set where there is no room for tools beside each other.
+	phone rx.Getter[bool]
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the page
@@ -44,7 +50,8 @@ type sheet struct {
 // Page returns the page on the accounts area.
 func Page(area accounts.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), folds: design.NewCommand(ctx)}
+		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), folds: design.NewCommand(ctx),
+			pointed: rx.New(""), phone: observers.MatchMedia(ctx, ds.BelowMD)}
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			out, err := area.Page(ctx, asked.view())
 			return sheet{asked, out}, err
@@ -110,6 +117,9 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 			entry(spareID, "spare")
 		}
 		out = append(out, widgets.MenuEntry{Separator: true})
+	}
+	if s.Accounts > 0 && p.phone(t) {
+		out = append(append(out, p.groupingEntries(s)...), widgets.MenuEntry{Separator: true})
 	}
 	archived := func(t *rx.Track) bool { return p.look(t).archived }
 	return append(out, widgets.MenuEntry{

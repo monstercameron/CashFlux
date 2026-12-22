@@ -5,12 +5,18 @@
 package accounts_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -137,7 +143,7 @@ func TestAnswer(t *testing.T) {
 		{"cash", "/accounts", []domain.Account{checking()}, "You have $2,431.18 in cash and savings. Every balance is up to date."},
 		{"cash and cards", "/accounts", []domain.Account{checking(), sapphire()}, "You have $2,431.18 in cash and savings and owe $612.40 on cards."},
 		{"one is old", "/accounts", []domain.Account{checking(), sapphire(), savings()}, "1 of 3 balances needs confirming."},
-		{"all are old", "/accounts", []domain.Account{savings()}, "When last confirmed, you had $9,310 in cash and savings."},
+		{"all are old", "/accounts", []domain.Account{savings()}, "You have $9,310 in cash and savings. The balance needs confirming, so the real amount may be different."},
 		{"overdrawn", "/accounts", []domain.Account{overdrawn}, "Everyday Checking is overdrawn by $85."},
 		{"only property", "/accounts", []domain.Account{house}, "Your accounts hold $350,000."},
 		{"only debts", "/accounts", []domain.Account{sapphire()}, "You owe $612.40."},
@@ -164,7 +170,7 @@ func TestLists(t *testing.T) {
 	kerneltest.Seed(t, app.Fixture, kernel.Institutions, bank)
 	kerneltest.Seed(t, app.Fixture, kernel.AccountGroups, domain.AccountGroup{ID: "family", Name: "Family", AccountIDs: []string{"savings"}})
 	s := open(t, app, api, "/accounts?view=kind")
-	for _, want := range []string{"You own", "$11,741.18", "Cash and savings", "Northern Bank", "Last confirmed Nov 9, 2025", "You owe", "Cards", "$612.40"} {
+	for _, want := range []string{"You own", "$11,741.18", "Cash and savings", "Northern Bank", "Not confirmed since Nov 9, 2025", "You owe", "Cards", "$612.40"} {
 		s.WaitFor(want, has(s, want))
 	}
 	s.Press("button", "Bank")
@@ -172,6 +178,24 @@ func TestLists(t *testing.T) {
 	s.Press("button", "My groups")
 	s.WaitFor("the groups", has(s, "Not in a group"))
 	s.WaitFor("the group", has(s, "Family"))
+}
+
+// On a phone the ways to group are in the menu of the page, not above the accounts.
+func TestOnAPhone(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	app, api := household(t, checking(), sapphire())
+	build := page.Page(api)
+	s := app.Open(t, "/accounts", "/accounts?view=kind", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("the accounts", has(s, "You own"))
+	if len(s.QueryAll("#view")) > 0 {
+		t.Error("the ways to group stand above the accounts")
+	}
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
+	s.Press("menuitemradio", "Bank")
+	s.WaitFor("the banks", has(s, "No bank named"))
 }
 
 func TestChooseAMember(t *testing.T) {
@@ -183,18 +207,24 @@ func TestChooseAMember(t *testing.T) {
 	s.WaitFor("everybody's", has(s, "$11,741.18"))
 	s.Find("combobox", "Whose").Change("ana")
 	s.WaitFor("only hers", lacks(s, "Everyday Checking"))
-	s.WaitFor("whose they are", has(s, "Ana had"))
+	s.WaitFor("whose they are", has(s, "Ana has $9,310"))
 }
 
 func TestFoldingStays(t *testing.T) {
 	app, api := household(t, checking(), sapphire())
 	s := open(t, app, api, "/accounts?view=kind")
-	s.WaitFor("the card", has(s, "Sapphire Card"))
+	inList := func(s *webuitest.Screen, name string) func() bool {
+		return func() bool {
+			return slices.ContainsFunc(s.QueryAll("li"), func(row *testkit.TestEl) bool { return strings.Contains(row.Text(), name) })
+		}
+	}
+	card := inList(s, "Sapphire Card")
+	s.WaitFor("the card", card)
 	s.Press("button", "Cards")
-	s.WaitFor("the group to fold", lacks(s, "Sapphire Card"))
+	s.WaitFor("the group to fold", func() bool { return !card() })
 	again := open(t, app, api, "/accounts?view=kind")
-	again.WaitFor("the account", has(again, "Everyday Checking"))
-	if strings.Contains(again.Text(), "Sapphire Card") {
+	again.WaitFor("the account", inList(again, "Everyday Checking"))
+	if inList(again, "Sapphire Card")() {
 		t.Error("the group is open again")
 	}
 }

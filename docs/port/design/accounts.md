@@ -17,12 +17,12 @@ Net worth, its trend and its causes belong to `/networth`; this page never says 
 | Normal | You have **$12,929.18** in cash and savings and owe **$1,848** on cards. 3 of 9 balances need confirming. |
 | Good | You have **$12,929.18** in cash and savings. Every balance is up to date. |
 | Overdrawn | Everyday Checking is overdrawn by **$86.20**. You have $10,498 in cash and savings elsewhere. |
-| More than half are old | When last confirmed, you had **$12,929.18** in cash and savings and owed **$1,848** on cards. 7 of 9 balances need confirming. |
+| More than half are old | You have **$12,929.18** in cash and savings and owe **$1,848** on cards. 7 of 9 balances need confirming, so the real amounts may be different. |
 | No cash accounts | Your accounts hold **$48,200**. / You owe **$223,240**. |
 | Partial, cannot know | … That leaves out amounts in ISK, which have no exchange rate. / … The balance of Girokonto cannot be worked out. When nothing has a rate, only: Add an exchange rate for ISK to see what you have. |
 | Empty | No answer. The empty view starts the first account. |
 
-**Attention**, from `Page.Concerns`: the kernel picks them, worst first, three at most. Old balances are not among them, because the answer and the main button deal with them.
+**Attention**, from `Page.Concerns`: the kernel picks them, worst first, three at most. Old balances are not among them: the note under the answer counts them, and its link "Confirm balances" goes through them.
 
 | Kind | Text | Action |
 | --- | --- | --- |
@@ -85,7 +85,9 @@ Wide, from 56.25 rem: by kind, the two sides stand next to each other as in a le
 
 A row shows its own currency; `Row.InBase` adds the fact "about $1,188". Under "You owe" debts have no minus, in the other two views they do; `Row.Amount` has the right sign already. **The side follows the balance, not the kind**, as on Net worth and Home: an overpaid card is under "You own" in the group "Cards", with the fact "In your favor"; an overdrawn account is under "You owe" in the group "Cash and savings", with the fact "Overdrawn". The kinds have one order on both sides: Cash and savings, Investments, Property and vehicles, Other, Cards, Loans. An account left out by choice is not in the totals and says so: "Not in the totals".
 
-**Old balances.** Facts of a row: the bank (by bank: the kind), the owner if it is one person's, and one about trust: its worst concern ("Overdrawn", "Over its limit", "May run short"), else "Last confirmed Nov 2" or "Never confirmed" in amber, else "Confirmed today". Only an old row has a button, "Update balance". When `MostlyOld`, that fact is muted and the button is left out: the answer has said it once.
+**Old balances.** Facts of a row: the bank (by bank: the kind), the owner if it is one person's, and one about trust: its worst concern ("Overdrawn", "Over its limit", "May run short"), else "Confirmed today". An old balance says "Not confirmed since Nov 2" or "Never confirmed" on a line of its own, in amber, so that nobody takes it for one from yesterday. Only an old row has a button, "Update balance", and none has it when `MostlyOld`: the link under the answer goes through all of them.
+
+**On a phone** the ways to group are in "More" and the search is behind one button, which is there from ten accounts on. The accounts start sooner that way.
 
 ## 4. Parts
 
@@ -198,3 +200,13 @@ type TransferForm struct { From, To []TransferChoice; Bill *BillDue; Rated bool 
 **Other pages:** `account` as a filter on Transactions, Bills & recurring, Goals and Investments; `/debt?open=<account id>`; `/settings?view=currencies` and `?view=vault`.
 
 **Widgets:** filed [#203](https://github.com/monstercameron/GoWebFrameWidgets/issues/203) a tone for the metadata of a row, and [#204](https://github.com/monstercameron/GoWebFrameWidgets/issues/204) folding the optional fields of a form. Open already: #202 the title of a row as a link, #195 a drawer that can be asked before it closes. Werks: nothing.
+
+## 10. Built so far
+
+The answer, what needs a look, the picture, the accounts by kind, bank or group, one account with its balance over time and what came in and went out, its form, updating balances in a round, transfers, matching a statement, sweeping spare money, search and the accounts of one member.
+
+**The picture** (`design.HeldPicture`) shows what is owned against what is owed as two bars of one scale, each made of its accounts, from `Page.Own` and `Page.Owe`. Its title names the largest one: "The House is 71% of what you own". Pointing at a part or a row lights up both, choosing a part opens the account. Accounts without a rate, and those left out by choice, are named below it. It follows the member and not the search, and is not there for a single account.
+
+**The small line** at each account is its balance over the last half year, one a week, from `Row.Past`. The drawer has the same with days and numbers.
+
+Not yet: documents of an account and the reminder to update it, which come with the shared record; and the repair of old card balances (#530).
