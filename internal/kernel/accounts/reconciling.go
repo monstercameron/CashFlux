@@ -200,9 +200,6 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 		if err := kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(account.ID)); err != nil {
 			return err
 		}
-		if recorded(account.Reconciliations, event) {
-			return nil
-		}
 		transactions, err := kernel.List(tx, kernel.Transactions)
 		if err != nil {
 			return err
@@ -213,7 +210,11 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 			}
 			out.Replaced++
 		}
-		account.Reconciliations = reconcile.Record(account.Reconciliations, event)
+		if !recorded(account.Reconciliations, event) {
+			account.Reconciliations = reconcile.Record(account.Reconciliations, event)
+		} else if out.Replaced == 0 {
+			return nil
+		}
 		account.BalanceAsOf = tx.Now()
 		return kernel.Put(tx, kernel.Accounts, account)
 	})

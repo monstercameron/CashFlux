@@ -168,6 +168,27 @@ func TestFinishWithADifferenceNeedsTheOneThatWasShown(t *testing.T) {
 	}
 }
 
+// Somebody matches, then sets the balance by hand, and then believes the statement after all.
+func TestTheSameStatementReplacesACorrectionMadeSince(t *testing.T) {
+	f, api := household(t)
+	ticked := against(t, api, "checking", accounts.Statement{Day: day(18)}).Cleared
+	done := accounts.Finish{Statement: accounts.Statement{Balance: &ticked, Day: day(18)}}
+	if _, err := api.FinishReconciliation(t.Context(), "checking", done); err != nil {
+		t.Fatal(err)
+	}
+	matched := f.Store.Dump()
+	if _, err := api.SetBalance(t.Context(), "checking", accounts.BalanceUpdate{EntryID: "guess", Target: usd(5_00), Description: "Correction"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := api.FinishReconciliation(t.Context(), "checking", done)
+	if err != nil || got.Replaced != 1 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if now := f.Store.Dump(); !reflect.DeepEqual(now, matched) {
+		t.Errorf("the books are %v, not %v", now, matched)
+	}
+}
+
 func TestAStatementCanBeKeptAndReopened(t *testing.T) {
 	f, api := household(t)
 	ctx, s := t.Context(), statement(100_00, 2)
