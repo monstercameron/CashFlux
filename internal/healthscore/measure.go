@@ -69,11 +69,14 @@ type Measure struct {
 	Value int
 	// Met reports whether it is good.
 	Met bool
+	// Short is the least amount that would make it good: more of Left, Cash and Net, less of Payment and
+	// Owed. It is zero when the figure is good, when no amount alone would do, and for Budgets.
+	Short money.Money
 }
 
 func (m *Measure) fail(err error) {
 	if err != nil && m.Err == nil {
-		m.Why, m.Err, m.Met, m.Value = Unread, err, false, 0
+		m.Why, m.Err, m.Met, m.Value, m.Short = Unread, err, false, 0, money.Money{}
 	}
 }
 

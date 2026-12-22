@@ -60,6 +60,8 @@ func (g *gauge) measureKept() {
 		out.fail(err)
 	}
 	out.Met = out.Err == nil && out.Value >= goodKept
+	missing, err := toReach(left.Amount, goodKept, typical.Income.Amount)
+	out.short(left.Currency, missing, err)
 }
 
 // incomeUnknown reports whether there is no income apart from what may be among the amounts without an
@@ -106,6 +108,8 @@ func (g *gauge) measureReserve(held []holding) {
 	out.Value = int(tenths)
 	out.fail(err)
 	out.Met = out.Err == nil && out.Value >= goodReserve
+	short, err := toReach(g.Cash.Amount, goodReserve*10, g.Typical.Cost.Amount)
+	out.short(g.Cash.Currency, short, err)
 }
 
 // measurePayments: the share of what comes in that debts take.
@@ -155,6 +159,8 @@ func (g *gauge) measurePayments(held []holding) {
 		out.Value = value
 		out.fail(err)
 		out.Met = out.Err == nil && value <= goodPayments
+		short, err := toStay(g.Payment.Amount, goodPayments, g.Typical.Income.Amount)
+		out.short(g.Payment.Currency, short, err)
 	}
 }
 
@@ -279,6 +285,8 @@ func (g *gauge) measureCards(held []holding) {
 		out.Value = value
 		out.fail(err)
 		out.Met = out.Err == nil && value <= goodCards
+		short, err := toStay(g.Owed.Amount, goodCards, g.Limits.Amount)
+		out.short(g.Owed.Currency, short, err)
 	case len(missing) > 0:
 		out.Why = NoRate
 	default:
@@ -320,6 +328,8 @@ func (g *gauge) measureWorth(accounts []domain.Account, transactions []domain.Tr
 	}
 	out.fail(err)
 	out.Met = out.Err == nil && out.Value >= goodWorth
+	short, err := toReach(g.Net.Amount, 100+goodWorth/10, g.Before.Amount)
+	out.short(g.Net.Currency, short, err)
 }
 
 // noon keeps the time of day clear of both ends of a period.

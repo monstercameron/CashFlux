@@ -4,8 +4,8 @@
 //
 // It judges and changes nothing. What to do about the judgement is the business of fixplan.
 //
-// Rounding. A percentage is rounded to a whole percent, that of Worth to a tenth of one, and months to
-// a tenth, half away from zero. When that would put a figure on the other side of where it begins to be
+// Rounding. A percentage is rounded to a whole percent and that of Worth to a tenth of one, half away
+// from zero, and months are rounded down to a tenth. When that would put a figure on the other side of where it begins to be
 // good, or show a change as none, it is rounded the other way: 36.2% is 37% and not a good 36%.
 package health
 
@@ -20,7 +20,7 @@ import (
 // API is what pages can read. Every member may read all of it.
 type API interface {
 	// Page returns the judgement and everything it rests on, for the whole household at the end of
-	// today. A part that cannot be read or worked out is in NotCounted and is no error.
+	// today. A factor that cannot be read or worked out is in NotCounted and is no error.
 	Page(ctx context.Context) (Page, error)
 }
 
@@ -53,6 +53,10 @@ type Page struct {
 	// NotCounted are the other factors, in the order of the constants. Factors and NotCounted
 	// together name every kind once.
 	NotCounted []NotCounted
+	// Trials are what the score would be if one factor stood elsewhere and all else stayed the same, in
+	// the order of Factors. There is none without a Score, for a factor that has all its points, and for
+	// Kept and Payments without income, because no amount alone would move them.
+	Trials []Trial
 
 	// The evidence for Factors. Each is there exactly when its kind is in Factors, and nil otherwise.
 	Kept     *Kept
@@ -165,6 +169,37 @@ type Factor struct {
 	Missing []string
 }
 
+// Trial is what one change would do to the score.
+type Trial struct {
+	Kind FactorKind
+	// Stops go from today to where the factor has all its points. There are two to thirteen.
+	Stops []Stop
+	// Good is the place in Stops where the factor begins to be good, and 0 when it is good today.
+	Good int
+}
+
+// Stop is the score with the factor of a Trial at Value. The first one is Page.Score.
+type Stop struct {
+	Points, Deducted int
+	Band             Band
+	// Parts are in the order of Factors, and their points less Deducted are Points. Rounding can move a
+	// point between the other factors from one stop to the next.
+	Parts []Part
+	// Value is in tenths of a month for Reserve, in kept budgets for Budgets, and in hundredths of a
+	// percent for the others. It is below zero when more goes out than comes in, or net worth fell.
+	Value int64
+	// Amount is the least that it takes to come here, never below zero: more kept a month, more cash,
+	// less paid to debts a month, less owed on cards, or more net worth. Nil at the first stop and for
+	// Budgets.
+	Amount *money.Money
+}
+
+// Part is the points of one factor at a Stop.
+type Part struct {
+	Kind       FactorKind
+	Points, Of int
+}
+
 // Reason says why a factor does not count.
 type Reason string
 
@@ -188,7 +223,7 @@ const (
 	// Below means that no more was owned than owed on Day, so that a percentage says nothing. For
 	// worth.
 	Below Reason = "below"
-	// NoRate means that nothing is left without the amounts in Missing. For all but budgets.
+	// NoRate means that nothing is left without the amounts in Missing. For all.
 	NoRate Reason = "noRate"
 	// Unread means that the records could not be read or added up. For all.
 	Unread Reason = "unread"

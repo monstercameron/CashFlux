@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 
+// Package resilience says what a household would come to if something went wrong: less income, a bill
+// nobody expected, or dearer cards. Amounts are whole minor units of one currency, rates are exact, and
+// every formula is a proved one (formal/lean/CashFlux/Resilience.lean).
 package resilience
 
 import (

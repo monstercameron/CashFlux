@@ -46,11 +46,11 @@ const Up
 const Weak
 const WorthFactor
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the judgement and everything it rests on, for the whole household at the end of
-// today. A part that cannot be read or worked out is in NotCounted and is no error.
+// today. A factor that cannot be read or worked out is in NotCounted and is no error.
 Page(ctx context.Context) (Page, error)
 }
 type Band string
@@ -189,6 +189,10 @@ Factors[]Factor
 // NotCounted are the other factors, in the order of the constants. Factors and NotCounted
 // together name every kind once.
 NotCounted[]NotCounted
+// Trials are what the score would be if one factor stood elsewhere and all else stayed the same, in
+// the order of Factors. There is none without a Score, for a factor that has all its points, and for
+// Kept and Payments without income, because no amount alone would move them.
+Trials[]Trial
 
 // The evidence for Factors. Each is there exactly when its kind is in Factors, and nil otherwise.
 Kept*Kept
@@ -214,6 +218,10 @@ BasisBasis
 
 // Missing are all currencies left out of a figure of this page, sorted and without repeats.
 Missing[]string
+}
+type Part struct {
+KindFactorKind
+Points, Ofint
 }
 type Payments struct {
 CasePaymentsCase
@@ -264,6 +272,27 @@ Sizes[]Outcome
 Standardint
 }
 type ShockKind string
+type Stop struct {
+Points, Deductedint
+BandBand
+// Parts are in the order of Factors, and their points less Deducted are Points. Rounding can move a
+// point between the other factors from one stop to the next.
+Parts[]Part
+// Value is in tenths of a month for Reserve, in kept budgets for Budgets, and in hundredths of a
+// percent for the others. It is below zero when more goes out than comes in, or net worth fell.
+Valueint64
+// Amount is the least that it takes to come here, never below zero: more kept a month, more cash,
+// less paid to debts a month, less owed on cards, or more net worth. Nil at the first stop and for
+// Budgets.
+Amount*money.Money
+}
+type Trial struct {
+KindFactorKind
+// Stops go from today to where the factor has all its points. There are two to thirteen.
+Stops[]Stop
+// Good is the place in Stops where the factor begins to be good, and 0 when it is good today.
+Goodint
+}
 type Way string
 type Worth struct {
 // Day is the first day of the month five months before this one, the day on which Net worth opens

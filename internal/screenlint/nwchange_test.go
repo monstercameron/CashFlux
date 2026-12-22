@@ -222,10 +222,11 @@ func TestHealthFactorsRenderTheirWindow(t *testing.T) {
 	if !ok {
 		t.Fatal("screens/health.go not found")
 	}
-	if !strings.Contains(src, "healthWindowLabel(f.Window)") {
+	// healthValue returns the value and its window together, for every factor.
+	if !strings.Contains(src, "value, window := healthValue(p.Page, p.Kind)") || !strings.Contains(src, `"hf-period-"+key), window)`) {
 		t.Error("the health factor tile no longer renders its measurement window (C342)")
 	}
-	if strings.Contains(src, `f.Key == "savings"`) {
+	if strings.Contains(src, `key == "savings"`) || strings.Contains(src, `p.Kind == health.KeptFactor`) {
 		t.Error("the window caption is gated on the savings factor again — every factor " +
 			"carries a Window now, and a value shown without one is what made 31% and 60% " +
 			"read as a contradiction (C342)")

@@ -441,7 +441,7 @@
       "entry": null,
       "boundary_class": "prepared-model",
       "native_model_evidence": [
-        "healthview, healthscore, resilience, vitals"
+        "kernel/health, healthscore, resilience"
       ],
       "typed_child_evidence": [
         "healthRing",
@@ -449,7 +449,7 @@
         "healthStepRow"
       ],
       "known_exceptions_or_residuals": "",
-      "test_evidence_pointer": "See the corresponding internal native model package tests; no dedicated screen test pointer recorded in this audit.",
+      "test_evidence_pointer": "internal/kernel/health/health_test.go",
       "route_source": "internal/screens/screens.go:All"
     },
     {
