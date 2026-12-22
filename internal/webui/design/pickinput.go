@@ -72,14 +72,21 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 }
 
 // matching returns the options whose name or group contains what was typed. It passes them on only
-// when they are different ones, so that a list somebody has open is not drawn again for nothing.
+// when they are different ones, so that a list somebody has open is not drawn again for nothing. The
+// first ones wait until the field is on the page, because the widget does not take new options from
+// another goroutine while it is being built (GoWebFrameWidgets#258).
 func matching(ctx context.Context, found *rx.Resource[[]kit.Option], typed *rx.Signal[string]) rx.Getter[[]kit.Option] {
 	same := func(a, b kit.Option) bool {
 		return a.Value == b.Value && a.Disabled == b.Disabled &&
 			a.Label.Resolve(ctx) == b.Label.Resolve(ctx) && a.Group.Resolve(ctx) == b.Group.Resolve(ctx)
 	}
 	out := rx.NewEqual([]kit.Option(nil), func(a, b []kit.Option) bool { return slices.EqualFunc(a, b, same) })
+	drawn := rx.New(false)
+	rx.AfterCommit(ctx, func() { drawn.Set(true) })
 	rx.WatchSync(ctx, func(t *rx.Track) {
+		if !drawn.Get(t) {
+			return
+		}
 		all, _ := found.Data(t)
 		wanted := strings.ToLower(strings.TrimSpace(typed.Get(t)))
 		var fits []kit.Option

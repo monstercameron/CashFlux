@@ -142,20 +142,29 @@ func (s *Screen) Field(label string) *testkit.TestEl {
 	return field
 }
 
-// Fill replaces what is in a field. A field that offers choices is drawn anew when they arrive. In a
-// browser that happens between two letters, but a test would go on typing into the old one, so it
-// starts again when only the first letters are there.
+// Fill replaces what is in a field. Letters that get lost on the way fail the test: a person who types
+// loses them too.
 func (s *Screen) Fill(label, text string) {
 	s.tb.Helper()
-	for range 3 {
-		field := s.Field(label)
-		s.User.Clear(field)
-		s.User.Type(field, text)
-		s.Flush()
-		if now := s.Field(label).Value(); len(now) >= len(text) || !strings.HasPrefix(text, now) {
-			return
+	field := s.Field(label)
+	s.User.Clear(field)
+	s.User.Type(field, text)
+	s.Flush()
+	if now := s.Field(label).Value(); lost(text, now) {
+		s.tb.Fatalf("letters were lost: %q became %q in the field %s", text, now, label)
+	}
+}
+
+// lost reports whether a field has only some of the letters that were typed, in the same order. A
+// field may write a text in its own way, such as "1,200" for "1200", and that is not a loss.
+func lost(typed, now string) bool {
+	left := []rune(now)
+	for _, letter := range typed {
+		if len(left) > 0 && left[0] == letter {
+			left = left[1:]
 		}
 	}
+	return len(left) == 0 && len(now) < len(typed)
 }
 
 // WaitFor waits until the page is as expected and has drawn everything that comes with it, or what

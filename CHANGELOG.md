@@ -61,6 +61,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Fields that suggest names no longer lose what you type.
 - Debts added earlier that were stored as positive are converted exactly once, and a first card or loan gets the one sign from the start (#530).
 - What can be spent takes late bills off and leaves paid ones alone, and formulas about covered budgets do too (#537, #682).
 - All pages read what falls due from one list (#574, #576, #578, #581), and an essential month counts a bill once (#673).

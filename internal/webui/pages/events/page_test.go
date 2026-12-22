@@ -83,6 +83,7 @@ func TestEditAndRemove(t *testing.T) {
 	s.Fill("Name", "Lisbon")
 	s.Press("button", "Save event")
 	s.WaitFor("the new name", has(s, "Lisbon has cost $125.50 so far."))
+	s.WaitFor("the form to close", func() bool { return !strings.Contains(s.Text(), "Remove event") })
 	s.Press("button", "Edit")
 	s.Press("button", "Remove event")
 	s.WaitFor("the event to go", has(s, "Find out what a trip or a project costs"))
