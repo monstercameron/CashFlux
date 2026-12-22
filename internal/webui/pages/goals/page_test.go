@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package goals_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+)
+
+func TestAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		opening goals.Opening
+		want    string
+	}{
+		"open":            {goals.Opening{Case: goals.Open, Amount: total(650_00)}, "Set aside $650 this month to keep to your plan."},
+		"open, member":    {goals.Opening{Case: goals.Open, Amount: total(650_00), Member: "Maya"}, "Set aside $650 this month to keep to Maya's plan."},
+		"partly":          {goals.Opening{Case: goals.Partly, Amount: total(150_00)}, "Set aside $150 more this month to keep to your plan."},
+		"partly, member":  {goals.Opening{Case: goals.Partly, Amount: total(150_00), Member: "Maya"}, "Set aside $150 more this month to keep to Maya's plan."},
+		"done":            {goals.Opening{Case: goals.Done, Amount: total(650_00)}, "Your goals have what they need this month. You have set aside $650."},
+		"done, member":    {goals.Opening{Case: goals.Done, Amount: total(650_00), Member: "Maya"}, "Maya's goals have what they need this month, with $650 set aside."},
+		"lacking":         {goals.Opening{Case: goals.Lacking, Amount: total(80_00)}, "Your goals need $80 more this month than you have free."},
+		"lacking, member": {goals.Opening{Case: goals.Lacking, Amount: total(80_00), Member: "Sam"}, "Sam's goals need $80 more this month than is free."},
+		"no plan":         {goals.Opening{Case: goals.NoPlan, Amount: total(80_00), Target: total(900_00)}, "You have set aside $80 of the $900 your goals need."},
+		"no plan, member": {goals.Opening{Case: goals.NoPlan, Amount: total(80_00), Target: total(900_00), Member: "Sam"}, "Sam has set aside $80 of $900."},
+		"paused":          {goals.Opening{Case: goals.AllPaused}, "All your goals are paused."},
+		"paused, member":  {goals.Opening{Case: goals.AllPaused, Member: "Sam"}, "All of Sam's goals are paused."},
+		"reached":         {goals.Opening{Case: goals.AllReached}, "All your goals are reached."},
+		"reached, member": {goals.Opening{Case: goals.AllReached, Member: "Sam"}, "All of Sam's goals are reached."},
+		"others":          {goals.Opening{Case: goals.OtherKinds, Done: 1, Count: 3}, "1 of 3 goals are done."},
+		"one other":       {goals.Opening{Case: goals.OtherKinds, Done: 0, Count: 1}, "0 of 1 goal is done."},
+		"no rate":         {goals.Opening{Case: goals.NoRate, Amount: total(0, "CHF")}, "Add an exchange rate for CHF to see what your goals need."},
+		"partial":         {goals.Opening{Case: goals.Open, Amount: total(650_00, "CHF", "SEK")}, "That leaves out amounts in CHF, SEK, which have no exchange rate."},
+		"account":         {goals.Opening{Case: goals.InAccount, Amount: total(50_00), Account: "Club", Free: usd(20_00)}, "Your goals have set aside $50 in Club, and $20 is free."},
+		"too much":        {goals.Opening{Case: goals.OverAccount, Amount: total(50_00), Account: "Club", Balance: usd(20_00)}, "Your goals have set aside $50 in Club, which holds $20."},
+		"account, member": {goals.Opening{Case: goals.InAccount, Amount: total(50_00), Account: "Club", Free: usd(20_00), Member: "Sam"}, "Sam's goals have set aside $50 in Club, and $20 is free."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := open(t, "/goals", func(f *fake) { f.edit = func(p *goals.Page) { p.Opening = &tc.opening } })
+			s.sees(tc.want)
+		})
+	}
+}
+
+func TestConcerns(t *testing.T) {
+	late := goals.Concern{Kind: goals.ConcernLate, GoalID: "laptop", Goal: "New laptop", Day: day(2026, 12, 15), NewDay: day(2027, 1, 31), Amount: usd(320_00)}
+	noPlan, bill := late, late
+	noPlan.NewDay, bill.NewDay, bill.BillID = time.Time{}, time.Time{}, "insurance"
+	for name, tc := range map[string]struct {
+		concern      goals.Concern
+		text, action string
+	}{
+		"late":          {late, "New laptop was meant for Dec 15 and is $320 short.", "Move to Jan 31, 2027"},
+		"late, no plan": {noPlan, "New laptop was meant for Dec 15 and is $320 short.", "Choose a new day"},
+		"late bill":     {bill, "New laptop was meant for Dec 15 and is $320 short.", "See the bill"},
+		"overbooked":    {goals.Concern{Kind: goals.ConcernOverbooked, AccountID: "club", Account: "Holiday Club", Amount: usd(600_00), Free: usd(520_00)}, "Your goals have set aside $600 in Holiday Club, which holds $520.", "Put it right"},
+		"behind":        {goals.Concern{Kind: goals.ConcernBehind, GoalID: "kitchen", Goal: "Kitchen", Amount: usd(900_00), Free: usd(410_00)}, "Kitchen needs $900 a month, and $410 is left for it.", "See choices"},
+		"unrated":       {goals.Concern{Kind: goals.ConcernUnrated, Currencies: []string{"CHF"}, Count: 2}, "There is no exchange rate for CHF, so 2 goals are not counted.", "Add rate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := open(t, "/goals", func(f *fake) { f.edit = func(p *goals.Page) { p.Concerns = []goals.Concern{tc.concern} } })
+			s.sees(tc.text, tc.action)
+			s = open(t, "/goals", func(f *fake) {
+				f.edit = func(p *goals.Page) { p.Concerns, p.CanEdit = []goals.Concern{tc.concern}, false }
+			})
+			s.sees(tc.text)
+			if offered := strings.Contains(s.Text(), tc.action); offered != (tc.concern.Kind == goals.ConcernBehind) {
+				t.Errorf("somebody who may only look is offered %q: %v", tc.action, offered)
+			}
+		})
+	}
+}
+
+func TestList(t *testing.T) {
+	s := open(t, "/goals")
+	s.sees("Needs a look", "On track", "Without a day", "Paused", "Reached",
+		"$1,180 of $1,500 by Dec 15", "$320 short", "$3,200 of $5,000 by Jun 1, 2027", "Until Apr 1, 2027",
+		"Needs an exchange rate for CHF", "1 of 3 steps by Mar 1, 2027", "4 in a row", "$52,480.50 of $140,000")
+	s.lacks("Winter tires") // what is reached is folded
+	s.lacks("Washing machine")
+	s = open(t, "/goals?archived=1")
+	s.sees("Washing machine", "Finished Oct 3")
+}
+
+func TestMemberAndAccount(t *testing.T) {
+	s := open(t, "/goals?member=maya")
+	s.sees("New laptop")
+	s.lacks("Japan trip")
+	s = open(t, "/goals?account=club")
+	s.sees("Your goals have set aside $600 in Holiday Club, which holds $520.", "Winter tires", "$80 more than it holds", "Take out")
+	s.lacks("Japan trip")
+	s.Press("button", "Back to goals")
+	s.sees("Japan trip", "Needs a look")
+	s = open(t, "/goals?group=account")
+	s.sees("Not tied to an account", "Say where it is", "Rainy Day Savings", "Euro Savings", "€950.00")
+}
+
+func TestEmpty(t *testing.T) {
+	none := func(p *goals.Page) {
+		p.Opening, p.Concerns, p.Groups, p.Places, p.CanSetAside, p.CanOrder = nil, nil, nil, nil, false, false
+	}
+	s := open(t, "/goals", func(f *fake) { f.edit = none })
+	s.sees("What are you saving for?", "Say how much you need and by when.")
+	s.Press("button", "Trip")
+	s.drawerSays("What is it for?")
+	s.WaitFor("the idea in the form", func() bool { return s.Field("What is it for?").Value() == "Trip" })
+
+	for address, want := range map[string]string{
+		"/goals?member=maya":   "Maya has no goals",
+		"/goals?member=none":   "No goal belongs to the whole household",
+		"/goals?account=euros": "No goal has money in this account",
+		"/goals?group=account": "No goal has money set aside yet",
+	} {
+		open(t, address, func(f *fake) { f.edit = none }).sees(want)
+	}
+	look := open(t, "/goals", func(f *fake) { f.edit = func(p *goals.Page) { none(p); p.CanEdit = false } })
+	look.sees("There are no goals yet")
+	look.lacks("Add goal")
+}
+
+func TestLoadingFails(t *testing.T) {
+	asleep := &unlucky{}
+	asleep.asleep.Store(true)
+	s := open(t, "/goals", func(f *fake) { asleep.API = f.API; f.API = asleep })
+	s.Find("button", "Try again")
+	asleep.asleep.Store(false)
+	s.Press("button", "Try again")
+	s.sees("Japan trip")
+}
+
+// unlucky fails while it is asleep.
+type unlucky struct {
+	goals.API
+	asleep atomic.Bool
+}
+
+func (u *unlucky) Page(ctx context.Context, view goals.View) (goals.Page, error) {
+	if u.asleep.Load() {
+		return goals.Page{}, errors.New("the disk is asleep")
+	}
+	return u.API.Page(ctx, view)
+}
+
+func TestAddresses(t *testing.T) {
+	for address, want := range map[string][]string{
+		"/goals?open=aside":            {"Set aside this month", "is free after bills.", "Japan trip"},
+		"/goals?open=new":              {"Add goal", "What is it for?", "How much do you need?", "By when?"},
+		"/goals?open=order":            {"The first goal gets its amount for the month first", "Kitchen renovation"},
+		"/goals?open=roundups":         {"Round up what we spend", "$6.37 since Dec 1"},
+		"/goals?open=japan":            {"Japan trip has $3,200 of $5,000.", "Set aside so far", "Where it is", "Another amount each month", "3 open to-dos", "Details"},
+		"/goals?open=insurance":        {"This saves for Car insurance.", "See the bill"},
+		"/goals?open=bike":             {"It is paused until Apr 1, 2027."},
+		"/goals?open=tires":            {"It has what it needs.", "Finish goal"},
+		"/goals?open=washer":           {"It was finished Oct 3.", "Open again"},
+		"/goals?open=papers":           {"has 1 of 3 steps done.", "Renew the passports", "Add to-do"},
+		"/goals?open=pension":          {"It is not done yet.", "Mark done"},
+		"/goals?open=weekends":         {"has 7 of 12 check-ins.", "Check in"},
+		"/goals?open=ski":              {"Needs an exchange rate for CHF"},
+		"/goals?open=kitchen":          {"$410 is left for it.", "Change goal"},
+		"/goals?open=emergency":        {"This counts 4.25% growth a year."},
+		"/goals?open=gone":             {"Close"},
+		"/goals?edit=japan":            {"Edit goal", "How much do you need?"},
+		"/goals?edit=insurance":        {"See the bill"},
+		"/goals?aside=japan":           {"Set aside for Japan trip", "Where is it?"},
+		"/goals?take=japan":            {"Take money out of Japan trip", "Not tied to an account, $1,200"},
+		"/goals?take=weekends":         {"has 7 of 12 check-ins."},
+		"/goals?locate=japan":          {"Where is the money for Japan trip?", "The goal keeps the same amount."},
+		"/goals?locate=laptop":         {"New laptop has $1,180 of $1,500."},
+		"/goals?pause=japan":           {"Pause Japan trip", "Start again on"},
+		"/goals?open=japan&edit=japan": {"Edit goal"},
+	} {
+		t.Run(address, func(t *testing.T) { open(t, address).drawerSays(want...) })
+	}
+}
+
+func TestViewer(t *testing.T) {
+	looks := func(f *fake) {
+		f.edit = func(p *goals.Page) { p.CanEdit = false }
+		f.editGoal = func(g *goals.Goal) { g.CanEdit = false }
+	}
+	s := open(t, "/goals", looks)
+	s.sees("Japan trip")
+	for _, offer := range []string{"Mark done", "Check in", "Move to"} {
+		s.lacks(offer)
+	}
+	for _, address := range []string{"/goals?open=japan", "/goals?edit=japan", "/goals?aside=japan", "/goals?take=japan", "/goals?locate=japan", "/goals?pause=japan"} {
+		s := open(t, address, looks)
+		s.drawerSays("Japan trip has $3,200 of $5,000.")
+		for _, button := range s.QueryAll(`[role="dialog"] button`) {
+			if slices.Contains([]string{"Edit", "Pause", "Say where it is", "Use this amount", "Take back"}, strings.TrimSpace(button.Text())) {
+				t.Errorf("%s offers %q to somebody who may only look", address, button.Text())
+			}
+		}
+	}
+	for _, address := range []string{"/goals?open=new", "/goals?open=aside", "/goals?open=order", "/goals?open=roundups"} {
+		s := open(t, address, looks)
+		s.drawerSays("Close")
+		if len(s.QueryAll(`[role="dialog"] form`)) > 0 {
+			t.Errorf("%s shows a form to somebody who may only look", address)
+		}
+	}
+}

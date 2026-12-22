@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+
+package goals
+
+import (
+	"context"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// tones are the answers that say more than how things are.
+var tones = map[goals.Case]design.Tone{goals.Done: design.Good, goals.Lacking: design.Watch, goals.OverAccount: design.Bad}
+
+func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
+	if s.Opening == nil {
+		return nil
+	}
+	return &design.Opening{Answer: answer(*s.Opening), Attention: p.attention(ctx, s)}
+}
+
+func answer(o goals.Opening) []design.Sentence {
+	key := "web.goals.answer." + string(o.Case)
+	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds {
+		key += ".member"
+	}
+	missing := design.Word("currencies", strings.Join(o.Amount.Missing, ", "))
+	parts := []design.Part{
+		design.Figure("amount", design.AmountText(o.Amount.Amount), tones[o.Case]), design.Word("target", design.AmountText(o.Target.Amount)),
+		design.Word("free", design.AmountText(o.Free)), design.Word("balance", design.AmountText(o.Balance)),
+		design.Word("member", o.Member), design.Word("account", o.Account), missing,
+	}
+	if o.Case == goals.OtherKinds {
+		return []design.Sentence{{Key: key, Count: o.Count, Plural: true, Parts: []design.Part{count("done", o.Done)}}}
+	}
+	out := []design.Sentence{design.Say(key, parts...)}
+	if len(o.Amount.Missing) > 0 && o.Case != goals.NoRate {
+		out = append(out, design.Say("web.goals.answer.partial", missing))
+	}
+	return out
+}
+
+func (p *page) attention(ctx context.Context, s sheet) []design.Attention {
+	out := make([]design.Attention, len(s.Concerns))
+	for i, c := range s.Concerns {
+		out[i] = p.concern(ctx, s.Page, c, true)
+	}
+	return out
+}
+
+// concern words what is wrong and what can be done about it. In the list a goal that is behind leads
+// to its drawer; in the drawer it leads to the form.
+func (p *page) concern(ctx context.Context, s goals.Page, c goals.Concern, listed bool) design.Attention {
+	out := design.Attention{ID: "need-" + string(c.Kind) + c.GoalID + c.AccountID, Tone: design.Bad}
+	currencies := design.Word("currencies", strings.Join(c.Currencies, ", "))
+	out.Text = design.Say("web.goals.need."+string(c.Kind),
+		design.Word("goal", c.Goal), design.Word("account", c.Account), design.Word("amount", design.AmountText(c.Amount)),
+		design.Word("free", design.AmountText(c.Free)), design.Word("day", design.Day(ctx, c.Day, s.Today)))
+	act := func(key, href string) {
+		out.Action = widgets.Action{ID: key, Label: kit.Msg("web.goals.act." + key), Href: href}
+	}
+	switch c.Kind {
+	case goals.ConcernLate:
+		act("day", panel{verb: editVerb, id: c.GoalID}.href())
+		if !c.NewDay.IsZero() {
+			day := with("day", design.Day(ctx, c.NewDay, s.Today))
+			out.Action = widgets.Action{ID: "move", Label: kit.Msg("web.goals.act.move", day), OnClick: func() {
+				p.run(func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetDay(ctx, c.GoalID, c.NewDay) },
+					kit.Msg("web.goals.act.moved", with("goal", c.Goal), day))
+			}}
+		}
+	case goals.ConcernOverbooked:
+		act("right", "?"+accountKey+"="+c.AccountID)
+	case goals.ConcernBehind:
+		out.Tone = design.Watch
+		if act("see", panel{verb: design.OpenKey, id: c.GoalID}.href()); !listed {
+			act("change", panel{verb: editVerb, id: c.GoalID}.href())
+		}
+	case goals.ConcernUnrated:
+		out.Tone, out.Text = design.Watch, design.Sentence{Key: "web.goals.need.unrated", Count: c.Count, Plural: true, Parts: []design.Part{currencies}}
+		act("rate", "/settings?view=currencies")
+	}
+	if c.BillID != "" {
+		act("bill", billHref(c.BillID))
+	}
+	if !s.CanEdit && c.Kind != goals.ConcernBehind {
+		out.Action = widgets.Action{}
+	}
+	return out
+}
+
+func amountPart(name string, amount *money.Money) design.Part {
+	return design.Word(name, textOf(amount))
+}
+
+// textOf writes an amount that may not be known.
+func textOf(amount *money.Money) string {
+	if amount == nil {
+		return ""
+	}
+	return design.AmountText(*amount)
+}
