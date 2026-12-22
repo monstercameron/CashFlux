@@ -8,5 +8,5 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var copyScore = i18n.Catalog{Messages: map[string]string{
 	"web.picture.score.of":     "of 100",
 	"web.picture.score.today":  "{points} today",
-	"web.picture.score.months": "The score month by month",
+	"web.picture.score.months": "Your score month by month",
 }}

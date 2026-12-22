@@ -68,12 +68,16 @@ func ScorePicture(o ScoreOpts) Picture {
 const (
 	dialFrom, dialTurn             = 135.0, 270.0
 	dialMiddle, dialWide, dialHigh = 200.0, 400.0, 340.0
-	partRing, sumRing, sayRing     = 142.0, 110.0, 182.0
+	partRing, sumRing, sayRing     = 142.0, 110.0, 168.0
 	// dialHole is the part of the drawing in the middle that belongs to no part.
 	dialHole = 92.0
 	// dialGap is the room between two parts, in points.
 	dialGap = 0.9
 )
+
+// largeLetters is a frame that is narrow for the size of its letters, such as a phone at twice the
+// size of text.
+const largeLetters = "(max-width: 15rem)"
 
 // made are the parts of the score, and what is taken off.
 func (o ScoreOpts) made(t *rx.Track) []PicturePart {
@@ -195,11 +199,19 @@ var (
 		return css.Style(css.Decls("--ink: var(--fw-chart-1); --piece-inset: 0px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md) var(--fw-space-xl); align-items: center"),
 			css.Container("(min-width: 44rem)", css.Decls("grid-template-columns: minmax(0, 6fr) minmax(0, 5fr)")))
 	}}
-	scoreAside = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md); min-width: 0"))
+	// The reading of a part stands under the opening of the dial, that of a month over the months.
+	dialPlace = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--fw-space-xs); min-width: 0"))
+	}}
+	monthsHead = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--fw-space-md)"))
+	}}
+	monthsTitle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("font-weight: var(--fw-weight-semibold)"))
 	}}
 	dialStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; width: 100%; max-width: 27rem; margin-inline: auto; aspect-ratio: 400 / 340"))
+		return css.Style(css.Decls("position: relative; width: calc(100% - 1.5rem); max-width: 27rem; aspect-ratio: 400 / 340"),
+			css.Container(largeLetters, css.Decls("width: 100%")))
 	}}
 	dialSheet = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; pointer-events: none"))
@@ -218,32 +230,38 @@ var (
 	ringStyle    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("stroke-width: 8")) }}
 	notchStyle   = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("stroke: var(--fw-surface-elev); stroke-width: 3")) }}
 
+	// The points of a part begin outside of the ring, however wide they are. Where letters are large
+	// and the dial is small they give way: the reading below it has them, and so has the list.
 	dialSays = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--x); inset-block-start: var(--y); translate: -50% -50%; font-size: var(--fw-text-sm); font-variant-numeric: tabular-nums lining-nums; line-height: 1; white-space: nowrap; color: var(--fw-muted); pointer-events: none"),
-			css.AttrSel(`[data-tried="true"]`, css.Decls("font-weight: var(--fw-weight-semibold); color: var(--fw-blue)")))
+		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--x); inset-block-start: var(--y); translate: var(--back-x) var(--back-y); font-size: var(--fw-text-sm); font-variant-numeric: tabular-nums lining-nums; line-height: 1; white-space: nowrap; color: var(--fw-muted); pointer-events: none"),
+			css.AttrSel(`[data-tried="true"]`, css.Decls("font-weight: var(--fw-weight-semibold); color: var(--fw-blue)")),
+			css.Container(largeLetters, css.Decls("display: none")))
 	}}
 	dialCentre = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-inline: 25%; inset-block-start: 58.8%; translate: 0 -50%; display: grid; justify-items: center; gap: var(--fw-space-2xs); line-height: 1; text-align: center; pointer-events: none"))
 	}}
 	dialScore = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("font-family: var(--fw-font-display); font-size: clamp(3.25rem, 17cqi, 4.75rem); font-variant-numeric: lining-nums; color: var(--fw-fg)"))
+		return css.Style(css.Decls("font-family: var(--fw-font-display); font-size: min(17.5cqi, 4.75rem); font-variant-numeric: lining-nums; color: var(--fw-fg)"))
 	}}
 	dialUnder = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("font-size: var(--fw-text-sm); color: var(--fw-muted)"), css.AttrSel(`[data-tried="true"]`, css.Decls("font-weight: var(--fw-weight-semibold); color: var(--fw-blue)")))
+		return css.Style(css.Decls("font-size: var(--fw-text-sm); color: var(--fw-muted)"), css.AttrSel(`[data-tried="true"]`, css.Decls("font-weight: var(--fw-weight-semibold); color: var(--fw-blue)")),
+			css.Container(largeLetters, css.AttrSel(`[data-tried="false"]`, css.Decls("display: none"))))
 	}}
 
 	// The points at the rules stand to the left of the plot, where no line runs through them.
 	monthsStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("margin-inline-start: 1.75rem")) }}
 	monthsPlot  = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: -1.75rem; position: relative; height: 7.5rem"))
+		return css.Style(css.Decls("--piece-inset: -1.75rem; position: relative; height: 7.5rem"), css.Container("(min-width: 44rem)", css.Decls("height: 12rem")))
 	}}
-	monthName = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("--back: -50%")) }}
-	triedDot  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("--dot: var(--fw-blue)")) }}
+	monthName = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("--back: -50%"), css.Container(largeLetters, css.AttrSel(`[data-end="false"]`, css.Decls("display: none"))))
+	}}
+	triedDot = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("--dot: var(--fw-blue)")) }}
 )
 
 func (o ScoreOpts) draw(ctx context.Context, s *stage) h.Node {
-	return h.Div(scoreStyle.Sheet(), o.dial(ctx, s), h.Div(scoreAside.Sheet(), s.readout(),
-		h.If(func(t *rx.Track) bool { return len(o.Months(t)) > 1 }, func(ctx context.Context) h.Node { return o.line(ctx, s) })))
+	return h.Div(scoreStyle.Sheet(), h.Div(dialPlace.Sheet(), o.dial(ctx, s), s.readout()),
+		h.If(func(t *rx.Track) bool { return len(o.Months(t)) > 1 }, func(ctx context.Context) h.Node { return o.line(ctx, s) }))
 }
 
 // dial is the two rings with the score in the middle. When the page is opened they fill up.
@@ -288,7 +306,7 @@ func (o ScoreOpts) dial(ctx context.Context, s *stage) h.Node {
 		}),
 		h.Div(dialCentre.Sheet(),
 			h.Span(dialScore.Sheet(), Counting(ctx, s.name+" score", func(t *rx.Track) string { return strconv.Itoa(o.Score(t)) })),
-			h.Span(dialUnder.Sheet(), h.T(i18n.T(ctx, "web.picture.score.of"))),
+			h.Span(dialUnder.Sheet(), h.Data("tried", "false"), h.T(i18n.T(ctx, "web.picture.score.of"))),
 			h.If(tried, func(ctx context.Context) h.Node {
 				return h.Span(dialUnder.Sheet(), h.Data("tried", "true"), h.Text(func(t *rx.Track) string {
 					return i18n.T(ctx, "web.picture.score.today", i18n.Int("points", o.Today(t)))
@@ -327,6 +345,8 @@ func (o ScoreOpts) notches() []h.Item {
 
 // says writes the points of a part beside it.
 func (o ScoreOpts) says(item rx.Read[ScorePart], index rx.Read[int]) h.Node {
+	// The word is pushed away from the middle of the dial by half of its size: at the right it starts
+	// at its place, at the left it ends there.
 	place := func(name string, pick func(x, y float64) float64) h.Item {
 		return css.BindProp(name, func(t *rx.Track) string {
 			all, i := o.Parts(t), index.Get(t)
@@ -338,6 +358,7 @@ func (o ScoreOpts) says(item rx.Read[ScorePart], index rx.Read[int]) h.Node {
 		})
 	}
 	return h.Span(dialSays.Sheet(), h.Aria("hidden", "true"), place("--x", func(x, _ float64) float64 { return x / dialWide }), place("--y", func(_, y float64) float64 { return y / dialHigh }),
+		place("--back-x", func(x, _ float64) float64 { return (x-dialMiddle)/sayRing/2 - 0.5 }), place("--back-y", func(_, y float64) float64 { return (y-dialMiddle)/sayRing/2 - 0.5 }),
 		h.BindAttr("data-tried", func(t *rx.Track) string { p := item.Get(t); return boolText(p.Points != p.Today) }),
 		h.Text(func(t *rx.Track) string { p := item.Get(t); return strconv.Itoa(p.Points) + "/" + strconv.Itoa(p.Of) }))
 }
@@ -363,7 +384,7 @@ func (o ScoreOpts) scoreScale(t *rx.Track) scale {
 func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 	plot := &h.ElRef{}
 	v := visitOf(ctx)
-	along := &stage{name: s.name, parts: o.months, pointed: s.pointed, label: rx.Const(i18n.T(ctx, "web.picture.score.months")),
+	along := &stage{name: s.name, parts: o.months, pointed: rx.New(""), label: rx.Const(i18n.T(ctx, "web.picture.score.months")),
 		rest: func(t *rx.Track) string {
 			if all := o.months(t); len(all) > 0 {
 				return all[len(all)-1].ID
@@ -393,7 +414,8 @@ func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 		}
 		return 0, 0, false
 	}
-	return h.Div(monthsStyle.Sheet(), h.Data("months", ""),
+	head := h.Div(monthsHead.Sheet(), h.Span(monthsTitle.Sheet(), h.T(i18n.T(ctx, "web.picture.score.months"))), along.readout())
+	return h.Div(h.Data("months", ""), head, h.Div(monthsStyle.Sheet(),
 		h.Div(monthsPlot.Sheet(), h.Ref(plot),
 			h.ForSlice(func(t *rx.Track) []float64 {
 				r := o.scoreScale(t)
@@ -413,8 +435,9 @@ func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 		h.Div(daysStyle.Sheet(), h.Aria("hidden", "true"), h.ForSlice(func(t *rx.Track) []dayLabel { return thinned(o.monthLabels(t)) },
 			func(d dayLabel) string { return dayID(d.day) }, func(a, b dayLabel) bool { return a == b }, func(_ context.Context, item rx.Read[dayLabel], _ rx.Read[int]) h.Node {
 				return h.Span(dayStyle.Sheet(), css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), monthName.Sheet(),
+					h.BindAttr("data-end", func(t *rx.Track) string { return boolText(math.IsInf(item.Get(t).rank, 1)) }),
 					h.Text(func(t *rx.Track) string { return item.Get(t).text }))
-			})))
+			}))))
 }
 
 func (o ScoreOpts) monthLabels(t *rx.Track) []dayLabel {

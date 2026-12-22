@@ -45,7 +45,7 @@ func TestScoreReadsOutItsPartsAndItsMonths(t *testing.T) {
 	s := showpiece(t, design.ShowpieceOpts{Picture: score(rx.New(false)), Choose: func(id string) { chosen = append(chosen, id) }})
 	says := func(name string) string { text, _ := s.Find("slider", name).Attr("aria-valuetext"); return text }
 	press := func(name, key string) { s.Find("slider", name).KeyDown(key); s.Flush() }
-	const dial, months = "Rent takes most of it", "The score month by month"
+	const dial, months = "Rent takes most of it", "Your score month by month"
 	if got := says(dial); got != "Money you keep: 20 of 50, 8% of what comes in" {
 		t.Errorf("at rest it says %q", got)
 	}
@@ -110,7 +110,7 @@ func TestScoreOverMoreThanAYear(t *testing.T) {
 			Score: rx.Const(70), Today: rx.Const(70), Chosen: rx.Const(""), Months: rx.Const(months), Off: rx.Const(design.ScorePart{}),
 			Parts: rx.Const([]design.ScorePart{{ID: "all", Name: "Everything", Value: "70 of 100", Points: 70, Of: 100, Today: 70}}),
 		})})
-		press := s.Find("slider", "The score month by month")
+		press := s.Find("slider", "Your score month by month")
 		press.KeyDown("Home")
 		s.Flush()
 		if got, _ := press.Attr("aria-valuetext"); got != "Nov: 50" || !strings.Contains(s.Text(), "Nov") {
