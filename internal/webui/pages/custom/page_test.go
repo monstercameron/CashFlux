@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -106,14 +107,14 @@ func TestNoSuchPage(t *testing.T) {
 }
 
 func TestFormerAddress(t *testing.T) {
-	var at *router.Context
+	var at atomic.Pointer[router.Context] // forwarding draws the page from another goroutine
 	follow := func(ctx context.Context, rc *router.Context) h.Node {
-		at = rc
+		at.Store(rc)
 		return page.Page(page.Example())(ctx, rc)
 	}
 	s := webuitest.New(t).Open(t, "/p/{slug}", "/p/etsy?open=tiles", follow, page.Copy)
 	s.WaitFor("the present address", func() bool {
-		now := at.Location(rx.Untracked())
+		now := at.Load().Location(rx.Untracked())
 		return now.Path == "/p/side-hustle" && now.RawQuery == "open=tiles"
 	})
 	s.WaitFor("the page", has(s, "The shop kept"))
