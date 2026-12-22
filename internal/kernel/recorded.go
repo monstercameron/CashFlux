@@ -113,7 +113,6 @@ var recordedValues = map[string]parts{
 	"cashflux:txntemplates":          allKept,
 	"cashflux:subs-detect-prefs":     allKept, // what somebody said is not a subscription
 	"cashflux:learn-tally":           allKept, // a merge of categories changes it, and undoing has to bring it back
-	"cashflux:import":                allKept, // how a merge of categories finds what an import keeps
 	"cashflux:import:":               allKept, // a finished import, what became of its lines, and how files are read
 	"cashflux:import-lines:":         allKept,
 	"cashflux:import-format:":        allKept,

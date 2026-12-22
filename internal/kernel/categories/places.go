@@ -28,7 +28,8 @@ const (
 	taxKey        = "cashflux:taxes"
 	tallyKey      = "cashflux:learn-tally"
 	filterKey     = "cashflux:tx-filter"
-	importKey     = "cashflux:import"
+	linesKey      = "cashflux:import-lines:"
+	reviewKey     = "cashflux:import-draft:"
 )
 
 // write saves one thing that names another category now.
@@ -348,8 +349,8 @@ func (imports) moves(b *books, from, to string) ([]write, error) {
 	}
 	var out []write
 	for _, d := range documents {
-		for _, part := range []string{"-lines:", "-draft:"} {
-			writes, err := value{"", kernel.Values, importKey + part + d.ID, nil}.moves(b, from, to)
+		for _, key := range []string{linesKey, reviewKey} {
+			writes, err := value{"", kernel.Values, key + d.ID, nil}.moves(b, from, to)
 			if err != nil {
 				return nil, err
 			}
