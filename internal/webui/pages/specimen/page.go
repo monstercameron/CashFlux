@@ -32,6 +32,7 @@ type part struct {
 func parts() []part {
 	return slices.Concat(
 		pageParts(),
+		rowParts(),
 	)
 }
 

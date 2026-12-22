@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// drawRows opens a page at an address of /t with one list, whose rows the test changes.
+func drawRows(t *testing.T, address string, first ...design.Row) (*webuitest.Screen, *rx.Signal[[]design.Row], *router.Context) {
+	t.Helper()
+	rows := rx.NewEqual(first, func(_, _ []design.Row) bool { return false })
+	var at *router.Context
+	s := webuitest.New(t).Open(t, "/t", address, func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Records"), Rows: rows.Get})
+	}, copyText)
+	return s, rows, at
+}
+
+func action(id, label string, press func()) widgets.Action {
+	return widgets.Action{ID: id, Label: kit.Lit(label), OnClick: press}
+}
+
+func TestRowTitleOpensTheRecordHere(t *testing.T) {
+	s, _, at := drawRows(t, "/t?month=2026-03&open=old", design.Row{ID: "food", Title: "Groceries", Href: "?open=food"})
+	title := s.Find("link", "Groceries")
+	if href, _ := title.Attr("href"); href != "/t?month=2026-03&open=food" {
+		t.Errorf("the link goes to %q", href)
+	}
+	if _, current := title.Attr("aria-current"); current {
+		t.Error("a record says it is the current page")
+	}
+	s.User.Click(title)
+	if got := at.Location(rx.Untracked()); got.Path != "/t" || got.RawQuery != "month=2026-03&open=food" {
+		t.Errorf("went to %+v", got)
+	}
+	at.SetQuery("month", "2026-04")
+	s.Flush()
+	if href, _ := title.Attr("href"); !strings.Contains(href, "month=2026-04") {
+		t.Errorf("the link does not follow the page: %q", href)
+	}
+}
+
+func TestRowTick(t *testing.T) {
+	var asked []bool
+	row := func(done bool) design.Row {
+		return design.Row{ID: "rent", Title: "Pay the rent", Tick: &design.Tick{Done: done, Label: "Mark Pay the rent as done", Set: func(want bool) { asked = append(asked, want) }}}
+	}
+	s, rows, _ := drawRows(t, "/t", row(false))
+	box := s.Find("checkbox", "Mark Pay the rent as done")
+	checked := func() string { got, _ := box.Attr("aria-checked"); return got }
+	s.User.Click(box)
+	if len(asked) != 1 || !asked[0] || checked() != "false" {
+		t.Errorf("asked %v and shows %s before the data says so", asked, checked())
+	}
+	rows.Set([]design.Row{row(true)})
+	s.Flush()
+	if checked() != "true" {
+		t.Error("the box does not follow the data")
+	}
+}
+
+func TestRowTexts(t *testing.T) {
+	row := design.Row{ID: "fund", Title: "Swiss fund", Detail: "Two holdings", Note: "Last confirmed Nov 2", NoteTone: design.Watch,
+		Facts: []design.Fact{{Text: "Over its limit", Tone: design.Bad}, {Text: "For Maria"}},
+		Total: &kernel.Total{Amount: money.New(120050, "USD"), Missing: []string{"CHF", "JPY"}}}
+	s, rows, _ := drawRows(t, "/t", row)
+	for _, want := range []string{"Swiss fund", "Two holdings", "Last confirmed Nov 2", "Over its limit", "For Maria", "$1,200.50", "Without CHF, JPY, which have no exchange rate"} {
+		if !strings.Contains(s.Text(), want) {
+			t.Errorf("%q is missing from %q", want, s.Text())
+		}
+	}
+	row.Reading, row.Tone = "$38 over", design.Bad
+	rows.Set([]design.Row{row})
+	s.Flush()
+	if text := s.Text(); !strings.Contains(text, "$38 over") || strings.Contains(text, "$1,200.50") {
+		t.Errorf("words do not replace the amount: %q", text)
+	}
+}
+
+func TestRowMeter(t *testing.T) {
+	meter := func(percent, marker int) design.Row {
+		return design.Row{ID: "food", Title: "Groceries", Meter: &design.Meter{Percent: percent, Marker: marker, MarkerText: "Day 22 of 31"}}
+	}
+	s, rows, _ := drawRows(t, "/t", meter(106, 71))
+	bar := s.QueryAll(`[role="meter"]`)[0]
+	for name, want := range map[string]string{"aria-valuenow": "100", "aria-valuetext": "106%", "aria-description": "Day 22 of 31"} {
+		if got, _ := bar.Attr(name); got != want {
+			t.Errorf("%s is %q, want %q", name, got, want)
+		}
+	}
+	if len(s.QueryAll("[data-marker]")) != 1 {
+		t.Error("the marker is missing")
+	}
+	rows.Set([]design.Row{meter(-5, 0)})
+	s.Flush()
+	if got, _ := bar.Attr("aria-valuenow"); got != "0" || len(s.QueryAll("[data-marker]")) != 0 {
+		t.Errorf("shows %s with %d markers", got, len(s.QueryAll("[data-marker]")))
+	}
+}
+
+// The controls stay where they are when the data changes, and use the newest of it.
+func TestRowControlsUseTheNewestData(t *testing.T) {
+	var got []string
+	row := func(version string) design.Row {
+		did := func(what string) func() { return func() { got = append(got, what+version) } }
+		return design.Row{ID: "food", Title: "Groceries " + version,
+			Actions: []widgets.Action{action("move", "Move "+version, did("move")), action("b", "Second", nil), action("c", "Third", nil)},
+			Menu:    []widgets.MenuEntry{{ID: "edit", Label: kit.Lit("Edit " + version), OnSelect: did("edit")}}, OnMenu: func(id string) { got = append(got, id+"!"+version) }}
+	}
+	s, rows, _ := drawRows(t, "/t", row("1"))
+	move := s.Find("button", "Move 1")
+	rows.Set([]design.Row{row("2")})
+	s.Flush()
+	if move.Text() != "Move 2" {
+		t.Errorf("the button says %q", move.Text())
+	}
+	s.User.Click(move)
+	s.Press("button", "More for Groceries 2")
+	s.Press("menuitem", "Edit 2")
+	if want := "move2 edit2 edit!2"; strings.Join(got, " ") != want {
+		t.Errorf("got %v, want %s", got, want)
+	}
+	if strings.Contains(s.Text(), "Third") {
+		t.Error("a row shows more than two buttons")
+	}
+}
+
+func TestRowsTotal(t *testing.T) {
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Bills"), Plain: true, Rows: rx.Const([]design.Row{{ID: "a", Title: "Rent"}}),
+			Total: rx.Const(&kernel.Total{Amount: money.New(140000, "USD"), Missing: []string{"CHF"}})})
+	})
+	if text := s.Text(); !strings.HasPrefix(text, "Bills$1,400.00Without CHF, which has no exchange rate") || len(s.QueryAll("h3")) != 1 {
+		t.Errorf("got %q", text)
+	}
+}

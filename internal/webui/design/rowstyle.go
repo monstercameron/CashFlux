@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+)
+
+// The columns of a row are: tick, text, meter, figure, buttons, menu. A column nobody uses has no
+// width.
+//
+// The list decides by its own width, not the window's: the same rows stand in a page, a tile and a
+// drawer. In a wide one all rows share one grid, so that figures, meters and buttons line up
+// however long the names are. In a narrow one each row has its own, so that one large amount does
+// not squeeze every name, and the details, the meter and the buttons get lines of their own.
+const (
+	wideList   = "(min-width: 40rem)"
+	rowColumns = "grid-template-columns: auto minmax(0, 1fr) auto fit-content(60%) auto auto"
+	// onFirstLine centres something taller than a line of text on the row's first line. It reaches
+	// into the space around it instead of pushing the rows apart.
+	onFirstLine      = "align-self: start; margin-block: calc((1lh - var(--fw-control-icon-sm)) / 2)"
+	onFirstLineTouch = "margin-block: calc((1lh - var(--fw-touch-target)) / 2)"
+)
+
+var (
+	listStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("container-type: inline-size; --row-inset: var(--fw-space-md)"),
+			css.AttrSel(`[data-plain="true"]`, css.Decls("--row-inset: 0px")))
+	}}
+	gridStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Container(wideList, css.Decls("display: grid; "+rowColumns)))
+	}}
+	rowsStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0; padding: 0; list-style: none"),
+			css.Container(wideList, css.Decls("display: grid; grid-column: 1 / -1; grid-template-columns: subgrid")))
+	}}
+	rowStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: relative; display: grid; "+rowColumns+"; align-items: baseline; row-gap: var(--fw-space-2xs); padding: var(--fw-space-sm) var(--row-inset); border-block-start: var(--fw-line-subtle); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg)"),
+			css.AttrSel(`[data-first="true"]`, css.Decls("border-block-start: none")),
+			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid")))
+	}}
+	listHeadStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; "+rowColumns+"; align-items: baseline; padding: var(--fw-space-sm) var(--row-inset); border-block-end: var(--fw-line-subtle)"),
+			css.AttrSel(`[data-plain="true"]`, css.Decls("padding-block-end: 0; border-block-end: none")),
+			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid")))
+	}}
+	listTitle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-column: 1 / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight)"),
+			css.AttrSel(`[data-plain="true"]`, css.Decls("font-family: inherit; font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg-soft)")))
+	}}
+	headNoteStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("grid-column: 1 / -1; grid-row: 2")) }}
+
+	rowTitleStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-column: 2; grid-row: 1; min-width: 0; overflow-wrap: anywhere"))
+	}}
+	rowDetailsStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: 2; display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; overflow-wrap: anywhere"),
+			css.Container(wideList, css.Decls("grid-column: 2")))
+	}}
+	// Under a finger the whole row opens the record. The other controls lie above that.
+	titleLink = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("border-radius: var(--fw-radius-sm); font-weight: var(--fw-weight-semibold); color: inherit; text-decoration: none"),
+			css.Media("(hover: hover)", css.Hover(css.Decls("text-decoration: underline; text-underline-offset: var(--fw-size-underline-offset)"))),
+			ds.FocusRing, css.Media(ds.Coarse, css.After(css.Decls(`content: ""; position: absolute; inset: 0`))))
+	}}
+	detailStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("font-size: var(--fw-text-md); color: var(--fw-fg-soft)"))
+	}}
+	factsStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: 0 var(--fw-space-md)"))
+	}}
+	factStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"))...)
+	}}
+	toneText = ds.Lazy{Build: func() css.Sheet { return css.Style(toneRules()...) }}
+
+	tickStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 1; grid-row: 1; "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)))
+	}}
+	tickBox = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Media(ds.Coarse, css.Decls("min-width: var(--fw-touch-target)")))
+	}}
+	rowMeterStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: 3; padding-block: var(--fw-space-2xs)"),
+			css.Container(wideList, css.Decls("grid-column: 3; grid-row: 1; align-self: start; padding-block: 0; margin-block-start: calc((1lh - var(--fw-space-xs)) / 2); width: clamp(8rem, 24cqi, 18rem); margin-inline-start: var(--fw-space-lg)")))
+	}}
+	rowEndStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-md); text-align: end; font-weight: var(--fw-weight-medium); font-variant-numeric: tabular-nums lining-nums"))
+	}}
+	// The words of the last button end where the figures end.
+	rowActionsStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 2 / -1; grid-row: 4; justify-self: end; display: flex; flex-wrap: wrap; justify-content: end; gap: var(--fw-space-2xs); margin-block-end: calc(-1 * var(--fw-space-xs)); margin-inline-end: calc(-1 * var(--fw-space-sm))"),
+			css.Container(wideList, css.Decls("grid-column: 5; grid-row: 1; margin-inline-start: var(--fw-space-md); "+onFirstLine)))
+	}}
+	rowMenuStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: relative; z-index: 1; display: flex; grid-column: 6; grid-row: 1; margin-inline: var(--fw-space-xs) calc(-1 * var(--fw-space-xs)); "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)))
+	}}
+)
+
+// toneRules colour a text by its data-tone.
+func toneRules() []css.Rule {
+	return []css.Rule{
+		css.AttrSel(`[data-tone="good"]`, css.Decls("color: var(--fw-emerald)")),
+		css.AttrSel(`[data-tone="watch"]`, css.Decls("color: var(--fw-amber)")),
+		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-signal, var(--fw-red))")),
+	}
+}
+
+func toneAttr(tone rx.Getter[Tone]) h.Item {
+	return h.BindAttr("data-tone", func(t *rx.Track) string { return string(tone(t)) })
+}
