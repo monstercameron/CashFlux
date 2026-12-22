@@ -43,12 +43,12 @@ func TestBR2CardFiguresPrecedeBarAndPaceLegend(t *testing.T) {
 	visit(f.Container())
 	figures, bar, legend := -1, -1, -1
 	for i, class := range classes {
-		switch class {
-		case "budget-card-loader-figs":
+		switch {
+		case hasClass(class, "budget-card-loader-figs"):
 			figures = i
-		case "budget-card-loader":
+		case hasClass(class, "budget-card-loader"): // the shared bar adds classes of its own
 			bar = i
-		case "budget-pace-legend":
+		case hasClass(class, "budget-pace-legend"):
 			legend = i
 		}
 	}

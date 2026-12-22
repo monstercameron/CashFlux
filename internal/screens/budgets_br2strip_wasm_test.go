@@ -116,9 +116,16 @@ func TestBR2ProjectionCommitmentsAndPlannedChip(t *testing.T) {
 	unknown.Budget.ID = "unknown"
 	unknown.CommitmentError = &budgeting.BudgetEvaluationError{BudgetID: "unknown", Operation: "commitments", Err: money.ErrCurrencyMismatch}
 	unknownLine := budgetRowPaceNotes(false, props, unknown, prefs.Prefs{}, noop).paceLine
-	f.Render(Fragment(result.paceLine, unknownLine))
-	if projection := byTestID(f, "span", "budget-projection-future"); projection == nil || projection.Text() != "On pace to overspend by $576.00" {
+	running := status
+	running.Budget.ID, running.PeriodStatus = "running", budgeting.PeriodActive
+	runningLine := budgetRowPaceNotes(false, props, running, prefs.Prefs{}, noop).paceLine
+	f.Render(Fragment(result.paceLine, unknownLine, runningLine))
+	if projection := byTestID(f, "span", "budget-projection-running"); projection == nil || projection.Text() != "On pace to overspend by $576.00" {
 		t.Fatalf("projection copy = %v", projection)
+	}
+	// Nothing was spent yet in a month that has not started, so it has no pace (63eab900).
+	if projection := byTestID(f, "span", "budget-projection-future"); projection != nil {
+		t.Fatalf("a planned month is projected: %q", projection.Text())
 	}
 	if free := byTestID(f, "span", "budget-free-after-committed-future"); free == nil || free.Text() != "$1.99 free after $38.00 in committed bills" {
 		t.Fatalf("free-after-commitments copy = %v", free)

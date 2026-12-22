@@ -37,7 +37,7 @@ func TestR3MCalendarMoneyUsesLedgerDisplayAndAccessibleDescriptions(t *testing.T
 		}),
 	))
 
-	buttons := f.AllByTag("button")
+	buttons := calendarDays(f)
 	if len(buttons) != 2 {
 		t.Fatalf("calendar day buttons = %d, want 2", len(buttons))
 	}

@@ -51,7 +51,9 @@ func setupTxnCountCashflowFixture(t *testing.T) {
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatalf("set fixture base currency: %v", err)
 	}
-	uistate.PersistTxFilter(txnfilter.Criteria{From: "2026-10-01", To: "2026-10-31", PeriodPreset: txnfilter.PeriodThisMonth})
+	// October by name: "this month" is the month of the computer's clock, and became October only when a
+	// test before had left a filter behind.
+	uistate.PersistTxFilter(txnfilter.Criteria{From: "2026-10-01", To: "2026-10-31", PeriodPreset: txnfilter.MonthPeriodPreset(2026, time.October)})
 	t.Cleanup(func() {
 		appstate.Default = previous
 		uistate.PersistTxFilter(previousFilter)

@@ -32,7 +32,7 @@ func TestR4CalendarScheduledItemsShowAmountsAndMissedState(t *testing.T) {
 		}),
 	))
 
-	buttons := f.AllByTag("button")
+	buttons := calendarDays(f)
 	if len(buttons) != 2 {
 		t.Fatalf("calendar cells = %d, want 2", len(buttons))
 	}

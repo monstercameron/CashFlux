@@ -44,9 +44,12 @@ func TestR1HTodayCalendarCellHasCurrentDateSemantics(t *testing.T) {
 		NetStr: "$12.00", Count: 1,
 	}))
 
-	buttons := f.AllByTag("button")
+	buttons := calendarDays(f)
 	if len(buttons) != 1 {
 		t.Fatalf("today cell buttons = %d, want 1", len(buttons))
+	}
+	if preview := findByTestID(f, "button", "txn-cal-preview-btn-2026-10-18"); preview == nil || preview.Attr("aria-current") != "" {
+		t.Fatalf("preview of today = %v, want one that is not the current date itself", preview)
 	}
 	if got := buttons[0].Attr("aria-current"); got != "date" {
 		t.Fatalf("today cell aria-current = %q, want date", got)

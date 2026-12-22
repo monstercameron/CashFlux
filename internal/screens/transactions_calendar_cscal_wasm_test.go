@@ -17,6 +17,18 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+// calendarDays returns the buttons that open a day. One with transactions has a second button beside
+// it, for the preview by keyboard and touch (#122).
+func calendarDays(f *render.Fixture) []*render.QueryNode {
+	var out []*render.QueryNode
+	for _, button := range f.AllByTag("button") {
+		if button.Attr("data-date") != "" {
+			out = append(out, button)
+		}
+	}
+	return out
+}
+
 func TestCSCALWeekHeaderKeepsColumnOrderAndNames(t *testing.T) {
 	f := render.New(t)
 	headers := calendarLabels(uistate.LoadPrefs()).Headers(time.Monday)
@@ -27,25 +39,20 @@ func TestCSCALWeekHeaderKeepsColumnOrderAndNames(t *testing.T) {
 			columns = append(columns, node)
 		}
 	}
-	if len(columns) != 7 {
-		t.Fatalf("weekday columns=%d", len(columns))
+	// The week's total is a column of the grid like the days, so it has a header too (#114).
+	if len(columns) != 8 {
+		t.Fatalf("columns=%d, want seven weekdays and the total", len(columns))
 	}
-	for i, node := range columns {
+	if total := columns[7]; !hasClass(total.Attr("class"), "cal-head") || total.Text() != uistate.T("transactions.calWeekTotal") {
+		t.Fatalf("last column=%q, want the weekly total", total.Text())
+	}
+	for i, node := range columns[:7] {
 		if !hasClass(node.Attr("class"), "cal-head") || node.Attr("aria-label") != headers[i].Aria || node.Text() != headers[i].Text {
 			t.Errorf("column %d text=%q aria=%q class=%q", i, node.Text(), node.Attr("aria-label"), node.Attr("class"))
 		}
 	}
 	if len(f.AllByTag("button")) != 0 {
 		t.Fatal("static header acquired a control")
-	}
-	var total bool
-	for _, node := range f.AllByTag("div") {
-		if hasClass(node.Attr("class"), "cal-head") && node.Text() == uistate.T("transactions.calWeekTotal") {
-			total = true
-		}
-	}
-	if !total {
-		t.Fatal("weekly total heading missing")
 	}
 }
 
@@ -101,9 +108,13 @@ func TestCSCALWeekRowKeepsDayEventsStableAcrossChangingRows(t *testing.T) {
 	for _, count := range []int{2, 3, 1, 3} {
 		resize(count)
 		f.Stabilize()
-		buttons := f.AllByTag("button")
+		buttons := calendarDays(f)
 		if len(buttons) != count {
 			t.Fatalf("days=%d want %d", len(buttons), count)
+		}
+		// The second day is the only one with transactions, so the only one with a preview (#122).
+		if previews := len(f.AllByTag("button")) - count; previews != min(count-1, 1) {
+			t.Fatalf("%d days have %d previews", count, previews)
 		}
 		picked = ""
 		if buttons[0].Property("onclick") == nil {
