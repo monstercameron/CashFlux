@@ -24,17 +24,23 @@ const (
 	leastScale, mostScale = 90, prefs.ScaleMax
 	// enoughText and enoughAccent are the contrasts of WCAG AA in tenths, for texts and for controls.
 	enoughText, enoughAccent = 45, 30
+
+	// earlierAccent is what an earlier version saved for everybody who chose no colour.
+	earlierAccent = "#2e8b57"
 )
 
 // accents are the colours to offer. Each has a contrast of 3 to 1 or more on all four grounds of
 // CashFlux's own colours, which a test checks.
-var accents = []string{"#2e8b57", "#1f8a94", "#3f7fc4", "#8b6cc9", "#c45a86", "#a8732a"}
+var accents = []string{earlierAccent, "#1f8a94", "#3f7fc4", "#8b6cc9", "#c45a86", "#a8732a"}
 
 // cashflux are the colours the app brings. They are those of internal/webui/design/theme.go.
 var cashflux = OwnColours{
 	Light: Palette{Page: "#e6ede4", Panel: "#f6f9f3", Text: "#16261f", Quiet: "#4f6258", MoneyIn: "#1c6640", Wrong: "#b3261e"},
 	Dark:  Palette{Page: "#18231e", Panel: "#202d27", Text: "#e6eee6", Quiet: "#a5b7ad", MoneyIn: "#7fcf9f", Wrong: "#ff8f82"},
 }
+
+// standardAccent is the accent of CashFlux, from the same file.
+var standardAccent = AccentColours{Light: "#4a3a94", Dark: "#bcaef7"}
 
 // menuPages are the pages that can be left out, in the order of the menu. The dashboard, settings and
 // help always stay.
@@ -46,6 +52,9 @@ var menuPages = []string{
 
 // savedLook is what lookKey holds. The rest of a Look is in the preferences, where it always was.
 type savedLook struct {
+	// Accent is the one somebody chose. The one in the preferences counts, but only this says whether
+	// earlierAccent there was a choice.
+	Accent   string      `json:"accent,omitempty"`
 	Corners  Corners     `json:"corners,omitempty"`
 	Typeface Typeface    `json:"typeface,omitempty"`
 	Own      *OwnColours `json:"own,omitempty"`
@@ -58,8 +67,7 @@ func openLook(r kernel.Reader) (Look, prefs.Prefs, error) {
 	if err != nil {
 		return Look{}, p, err
 	}
-	accent, _ := colour(p.Accent)
-	look := Look{Accent: accent, Scale: p.Scale, Compact: p.Compact, Still: p.Motion == prefs.MotionOff}
+	look := Look{Scale: p.Scale, Compact: p.Compact, Still: p.Motion == prefs.MotionOff}
 	var saved savedLook
 	there, err := loadJSON(r, kernel.SettingValues, lookKey, &saved)
 	if err != nil {
@@ -69,6 +77,9 @@ func openLook(r kernel.Reader) (Look, prefs.Prefs, error) {
 		if saved, err = earlierLook(r); err != nil {
 			return Look{}, p, err
 		}
+	}
+	if accent, ok := colour(p.Accent); ok && (accent != earlierAccent || saved.Accent == earlierAccent) {
+		look.Accent = accent
 	}
 	if saved.Corners.valid() {
 		look.Corners = saved.Corners
@@ -170,9 +181,11 @@ func (o OwnColours) clean() (OwnColours, []string) {
 // choice. A size that is saved already stays allowed.
 func (l Look) clean(savedScale int) (Look, error) {
 	var problems kernel.Problems
-	var ok bool
-	if l.Accent, ok = colour(cmp.Or(l.Accent, accents[0])); !ok {
-		problems.Add("accent", ProblemColour)
+	if l.Accent != "" {
+		var ok bool
+		if l.Accent, ok = colour(l.Accent); !ok {
+			problems.Add("accent", ProblemColour)
+		}
 	}
 	if l.Scale == 0 {
 		l.Scale = prefs.ScaleDefault
@@ -217,11 +230,11 @@ func (l Look) contrasts() []Contrast {
 	var out []Contrast
 	own := l.colours()
 	for _, dark := range []bool{false, true} {
-		palette := own.Light
+		palette, accent := own.Light, cmp.Or(l.Accent, standardAccent.Light)
 		if dark {
-			palette = own.Dark
+			palette, accent = own.Dark, cmp.Or(l.Accent, standardAccent.Dark)
 		}
-		for _, each := range append(palette.parts()[2:], part{"accent", &l.Accent}) {
+		for _, each := range append(palette.parts()[2:], part{"accent", &accent}) {
 			needs := enoughText
 			if each.name == "accent" {
 				needs = enoughAccent
@@ -278,7 +291,7 @@ func (s service) Appearance(ctx context.Context) (Appearance, error) {
 		if err != nil {
 			return Appearance{}, err
 		}
-		out := Appearance{Look: look, Colours: look.colours(), Standard: look.equal(Look{Accent: accents[0], Scale: prefs.ScaleDefault}), Accents: append([]string(nil), accents...)}
+		out := Appearance{Look: look, Colours: look.colours(), Standard: look.equal(Look{Scale: prefs.ScaleDefault}), Accent: standardAccent, Accents: append([]string(nil), accents...)}
 		for _, id := range menuPages {
 			out.Pages = append(out.Pages, MenuPage{ID: id, Hidden: hidden["/"+id]})
 		}
@@ -327,10 +340,10 @@ func (s service) SetLook(ctx context.Context, look Look) (kernel.Receipt, error)
 		case saved.Still:
 			motion = prefs.MotionFull
 		}
-		if err := setPreferences(tx, map[string]any{"accent": next.Accent, "scale": next.Scale, "compact": next.Compact, "motion": motion}); err != nil {
+		if err := setPreferences(tx, map[string]any{"accent": cmp.Or(next.Accent, earlierAccent), "scale": next.Scale, "compact": next.Compact, "motion": motion}); err != nil {
 			return err
 		}
-		return saveJSON(tx, kernel.SettingValues, lookKey, savedLook{Corners: next.Corners, Typeface: next.Typeface, Own: next.Own})
+		return saveJSON(tx, kernel.SettingValues, lookKey, savedLook{Accent: next.Accent, Corners: next.Corners, Typeface: next.Typeface, Own: next.Own})
 	})
 }
 

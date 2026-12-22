@@ -12,15 +12,20 @@ import (
 type Appearance struct {
 	CanEdit bool
 	Look    Look
-	// Standard means that Look is the zero Look with the standard Accent and a Scale of 100.
+	// Standard means that Look is the zero Look with a Scale of 100.
 	Standard bool
+	// Accent is CashFlux's own, which stands where Look.Accent is empty.
+	Accent AccentColours
 	// Colours are those in use: Look.Own, or the ones of CashFlux.
 	Colours OwnColours
-	// Accents are the colours to offer, the standard one first.
+	// Accents are the colours to offer instead of Accent.
 	Accents []string
 	// Pages are the pages that can be left out of the menu, in its order.
 	Pages []MenuPage
 }
+
+// AccentColours are the standard accent for both modes.
+type AccentColours struct{ Light, Dark string }
 
 // MenuPage is a page of the menu. ID is the one it has in internal/webui/pages.go.
 type MenuPage struct {
@@ -31,7 +36,8 @@ type MenuPage struct {
 // Look is everything about the look that belongs to the household. Colours are written as "#" and six
 // hexadecimal digits.
 type Look struct {
-	// Accent is the colour of buttons and links.
+	// Accent is the colour of buttons and links in both modes, or empty for CashFlux's own. The green that
+	// an earlier version saved without anybody choosing it counts as empty.
 	Accent string
 	// Scale is the size of text in percent, 90 to 200.
 	Scale int

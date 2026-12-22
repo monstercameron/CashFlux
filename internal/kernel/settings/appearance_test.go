@@ -13,10 +13,10 @@ import (
 func TestTheStandardLook(t *testing.T) {
 	_, api, _ := household(t)
 	page := must(t, api.Appearance)
-	if !page.Standard || page.Look != (settings.Look{Accent: "#2e8b57", Scale: 100}) || page.Accents[0] != page.Look.Accent || page.Colours.Light.Page != "#e6ede4" || !page.CanEdit {
+	if !page.Standard || page.Look != (settings.Look{Scale: 100}) || page.Accent != (settings.AccentColours{Light: "#4a3a94", Dark: "#bcaef7"}) || page.Colours.Light.Page != "#e6ede4" || !page.CanEdit {
 		t.Errorf("got %+v", page)
 	}
-	for _, accent := range page.Accents {
+	for _, accent := range append(page.Accents, "") {
 		look := page.Look
 		look.Accent = accent
 		checked, err := api.CheckLook(t.Context(), look)
@@ -31,6 +31,39 @@ func TestTheStandardLook(t *testing.T) {
 	}
 	if receipt, err := api.SetLook(t.Context(), settings.Look{}); err != nil || receipt.Changed() {
 		t.Errorf("an empty look is the standard one: %v", err)
+	}
+}
+
+// An earlier version saved its green for everybody. Whoever chooses that green gets it all the same.
+func TestTheGreenOfAnEarlierVersion(t *testing.T) {
+	f, api, _ := household(t)
+	accent := func() string { return must(t, api.Appearance).Look.Accent }
+	choose := func(colour string) {
+		t.Helper()
+		look := must(t, api.Appearance).Look
+		look.Accent = colour
+		if _, err := api.SetLook(t.Context(), look); err != nil {
+			t.Fatal(err)
+		}
+		if got := accent(); got != colour {
+			t.Errorf("chose %q and got %q", colour, got)
+		}
+	}
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#2E8B57"}`)
+	if got := accent(); got != "" || !must(t, api.Appearance).Standard {
+		t.Errorf("nobody chose %q", got)
+	}
+	for _, colour := range []string{"#2e8b57", "#3f7fc4", "", "#2e8b57", ""} {
+		choose(colour)
+	}
+	choose("#3f7fc4")
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#2e8b57"}`)
+	if got := accent(); got != "" {
+		t.Errorf("the earlier version went back to its standard, and this is %q", got)
+	}
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#c45a86"}`)
+	if got := accent(); got != "#c45a86" {
+		t.Errorf("the earlier version chose another colour, and this is %q", got)
 	}
 }
 
