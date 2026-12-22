@@ -274,7 +274,9 @@ func quickAddAmount(p quickAddFieldsProps) uic.Node {
 		})
 	}
 	onAmountBlur := func(e uic.Event) {
-		p.Change(func(d txnform.QuickDraft) txnform.QuickDraft { return txnform.QuickBlurAmount(d, e.GetValue()) })
+		p.Change(func(d txnform.QuickDraft) txnform.QuickDraft {
+			return txnform.QuickBlurAmount(d, e.GetValue(), p.Source.Accounts, p.View.AccountID)
+		})
 	}
 	amountNote := Fragment()
 	if p.View.AmountNote != "" {

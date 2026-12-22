@@ -125,7 +125,7 @@ func StatementRows(rows []statement.Row, decimals int) []extract.Row {
 	for _, row := range rows {
 		out = append(out, extract.Row{
 			Date: dateutil.FormatDate(row.Date), Description: row.Description,
-			Amount: money.FormatMinor(row.Amount, decimals), Category: row.Category,
+			Amount: money.FormatMinor(row.Amount, decimals), Category: row.Category, Currency: row.Currency,
 		})
 	}
 	return out

@@ -378,7 +378,7 @@ func splitRow(props splitRowProps) ui.Node {
 	// TX16: on blur, evaluate an arithmetic entry ("12+8", "45.99*3") and replace
 	// it with the result; a plain number or a parse failure is left untouched.
 	onAmtBlur := ui.UseEvent(func(e ui.Event) {
-		if s, ok := EvalAmountField(e.GetValue()); ok {
+		if s, ok := EvalAmountField(e.GetValue(), props.Dec); ok {
 			props.OnAmt(props.Index, s)
 		}
 	})

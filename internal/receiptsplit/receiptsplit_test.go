@@ -123,6 +123,52 @@ func TestPropose(t *testing.T) {
 			wantRem:  0,
 		},
 		{
+			name: "a discount lowers its category",
+			items: []LineItem{
+				{Name: "Milk", Amount: usd(5000)},
+				{Name: "Milk coupon", Amount: usd(-500)},
+				{Name: "Nails", Amount: usd(1000)},
+			},
+			target: Target{Amount: money.New(-5500, "USD"), CategoryID: "cat-shopping"},
+			match:  keywordMatch(map[string]string{"Milk": "cat-dairy", "Milk coupon": "cat-dairy", "Nails": "cat-tools"}),
+			wantOK: true,
+			wantSplits: []domain.CategorySplit{
+				{CategoryID: "cat-dairy", Amount: money.New(-4500, "USD")},
+				{CategoryID: "cat-tools", Amount: money.New(-1000, "USD")},
+			},
+		},
+		{
+			name: "a discount of lines that read negative lowers its category",
+			items: []LineItem{
+				{Name: "Milk", Amount: usd(-5000)},
+				{Name: "Milk coupon", Amount: usd(500)},
+				{Name: "Nails", Amount: usd(-1000)},
+			},
+			target: Target{Amount: money.New(-5500, "USD"), CategoryID: "cat-shopping"},
+			match:  keywordMatch(map[string]string{"Milk": "cat-dairy", "Milk coupon": "cat-dairy", "Nails": "cat-tools"}),
+			wantOK: true,
+			wantSplits: []domain.CategorySplit{
+				{CategoryID: "cat-dairy", Amount: money.New(-4500, "USD")},
+				{CategoryID: "cat-tools", Amount: money.New(-1000, "USD")},
+			},
+		},
+		{
+			name: "a returned deposit of its own category stays on the parent",
+			items: []LineItem{
+				{Name: "Milk", Amount: usd(1000)},
+				{Name: "Bottles", Amount: usd(-200)},
+			},
+			target: Target{Amount: money.New(-800, "USD"), CategoryID: "cat-shopping"},
+			match:  keywordMatch(map[string]string{"Milk": "cat-dairy", "Bottles": "cat-deposit"}),
+			wantOK: true,
+			wantSplits: []domain.CategorySplit{
+				{CategoryID: "cat-dairy", Amount: money.New(-1000, "USD")},
+				{CategoryID: "cat-shopping", Amount: money.New(200, "USD")},
+			},
+			wantNote: true,
+			wantRem:  200,
+		},
+		{
 			name: "lines overshoot txn puts negative-magnitude remainder on parent",
 			items: []LineItem{
 				{Name: "Milk", Amount: usd(700)},

@@ -7,10 +7,12 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -490,6 +492,12 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 	descAliases := []string{"desc", "description", "memo", "narrative", "details", "reference"}
 	hasSeparateDC := hasAnyCol(debitAliases...) || hasAnyCol(creditAliases...)
 
+	// Where any amount has a minus the amounts have their own signs, and a column named "type" only
+	// names the kind of entry: a payment to a card of 500 is money in.
+	signed := slices.ContainsFunc(records[1:], func(row []string) bool {
+		return strings.HasPrefix(strings.TrimSpace(colAny(row, amountAliases...)), "-")
+	})
+
 	out := make([]domain.Transaction, 0, len(records)-1)
 	for n, row := range records[1:] {
 		line := n + 2
@@ -534,21 +542,14 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 				continue
 			}
 			// Honor explicit debit/credit type column when amounts are unsigned (#194).
-			if dirRaw := colAny(row, typeAliases...); dirRaw != "" && !nativeExport {
-				dirKind, ok := classifyCSVDirection(dirRaw)
+			if dirRaw := colAny(row, typeAliases...); dirRaw != "" && !nativeExport && !signed {
+				direction, ok := amountmath.DirectionOf(dirRaw)
 				if !ok {
 					skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("unrecognized direction/type %q (expected Debit or Credit)", dirRaw)})
 					continue
 				}
-				switch dirKind {
-				case -1:
-					if amt > 0 {
-						amt = -amt
-					}
-				case 1:
-					if amt < 0 {
-						amt = -amt
-					}
+				if direction == amountmath.Out {
+					amt = -amt
 				}
 			}
 		} else if hasSeparateDC {
@@ -689,20 +690,6 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 // whether the CSV had a "source" header at all: when it did not, the file is a
 // foreign upload whose provenance IS "imported"; when it did, an empty/unknown cell
 // is kept empty so a round-tripped untagged row stays untagged.
-// classifyCSVDirection interprets an explicit debit/credit type column value.
-// Returns (-1, true) for debit/outflow, (+1, true) for credit/inflow, or
-// (0, false) for unrecognized values (#194).
-func classifyCSVDirection(raw string) (int, bool) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "debit", "dr", "db", "out", "outflow", "withdrawal", "expense", "charge", "purchase", "payment":
-		return -1, true
-	case "credit", "cr", "in", "inflow", "deposit", "refund", "return", "income":
-		return 1, true
-	default:
-		return 0, false
-	}
-}
-
 func csvSource(raw string, columnPresent bool) domain.TxnSource {
 	if s := domain.TxnSource(strings.TrimSpace(raw)); s.Valid() {
 		return s

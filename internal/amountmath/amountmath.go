@@ -1,95 +1,121 @@
 // SPDX-License-Identifier: MIT
 
-// Package amountmath owns what text typed into a money amount field MEANS. Two
-// questions live here, and both used to be answered ad-hoc in view code:
+// Package amountmath says what the text of an amount means:
 //
-//   - "Is this arithmetic?" — EvalAmount (TX16). A user can enter "45.99*3" or
-//     "(12+8)*2" and, on blur/Enter, have it replaced by the computed result.
-//     Evaluation goes through the app's own sandboxed formula engine with an
-//     EMPTY environment — arithmetic only, no variables, no host references —
-//     so it inherits the engine's finite-result guarantee and can never reach
-//     app state.
-//   - "Which way does this money move?" — ParseSigned (C546/C547). Every add and
-//     edit form pairs a magnitude field with a separate direction control, and
-//     each one used to reconcile the two by hand. They disagreed: some rejected
-//     a typed minus, and some let it through and then flipped it, storing the
-//     exact opposite of what was typed.
-//
-// The package is pure (no syscall/js) and unit-tested on native Go.
+//   - Read reads an amount the way people and banks write it.
+//   - EvalAmount works out arithmetic in an amount field, such as 45.99*3.
+//   - ParseSigned puts an amount and its direction together. Every form pairs an amount with a
+//     control for money in or out, and a typed minus wins.
 package amountmath
 
 import (
+	"math/big"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/formula"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// EvalAmount interprets s as an amount expression and returns the numeric
-// result when s is a formula worth evaluating.
+// EvalAmount works out an amount that is written as a calculation, such as "45.99*3" or "(12+8)*2".
+// The arithmetic is exact and the result is rounded once, half away from zero, to the decimals of
+// its currency. Numbers are read as in Read, so 12,50*2 is 25.00.
 //
-// Behaviour, matching the amount-field contract:
-//
-//   - A plain number ("12", "1,234.56", " 45.99 ") is NOT a formula: ok is
-//     false and the caller leaves the field's text untouched. Commas are
-//     ignored only when deciding plain-ness; nothing is rewritten.
-//   - A string containing an arithmetic operator (+, -, *, /, parentheses) is
-//     evaluated via formula.Eval with an empty Env. On success the numeric
-//     result is returned with ok=true.
-//   - A negative result returns ok=false: an amount field holds a magnitude, so
-//     "10-20" is left untouched rather than silently producing -10.
-//   - Any parse or evaluation failure (junk, unknown names, division by zero,
-//     non-finite results) returns ok=false with NO error — the field is simply
-//     left as the user typed it (no nag).
-//
-// Commas are stripped before evaluation so "1,234*2" works like a thousands
-// grouped figure; the formula tokenizer has no comma-as-separator ambiguity
-// here because EvalAmount never passes multiple arguments.
-func EvalAmount(s string) (float64, bool) {
-	trimmed := strings.TrimSpace(s)
-	if trimmed == "" {
-		return 0, false
+// ok is false for a plain number, for anything that is not a calculation, and for a result below
+// zero, because an amount field has no sign. The field then keeps what was typed.
+func EvalAmount(s string, decimals int) (result string, ok bool) {
+	c := calculation{rest: strings.TrimSpace(s), decimals: decimals}
+	if len(c.rest) > money.MaxAmountLength || !strings.ContainsAny(strings.TrimLeft(c.rest, "+-"), "+-*/()") {
+		return "", false
 	}
-
-	// Strip thousands-group commas so "1,234.56" and "1,234*2" both work.
-	expr := strings.ReplaceAll(trimmed, ",", "")
-
-	// A plain number carries no operator: pass it through untouched (ok=false)
-	// so the caller does not rewrite what the user already typed correctly.
-	if !containsOperator(expr) {
-		return 0, false
+	v := c.sum()
+	if c.failed || c.rest != "" || v.Sign() < 0 {
+		return "", false
 	}
-
-	v, err := formula.Eval(expr, formula.Env{})
-	if err != nil {
-		return 0, false
+	v.Mul(v, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)))
+	// For v of zero or more, half away from zero is the floor of v + 1/2.
+	v.Add(v, big.NewRat(1, 2))
+	minor := new(big.Int).Quo(v.Num(), v.Denom())
+	if !minor.IsInt64() {
+		return "", false
 	}
-	f, ok := v.(float64)
-	if !ok {
-		return 0, false
-	}
-	// Amount fields hold magnitudes; a negative computed result is not a valid
-	// amount, so leave the input untouched rather than coerce it.
-	if f < 0 {
-		return 0, false
-	}
-	return f, true
+	text, err := money.FormatMinorChecked(minor.Int64(), decimals)
+	return text, err == nil
 }
 
-// containsOperator reports whether expr has an arithmetic operator that makes it
-// a formula rather than a plain number. A leading unary minus alone ("-5") is
-// not treated as a formula — that is just a negative number, which the amount
-// field rejects anyway. We look for an operator at any interior position.
-func containsOperator(expr string) bool {
-	for i := 0; i < len(expr); i++ {
-		switch expr[i] {
-		case '+', '*', '/', '(', ')', '%':
-			return true
+// calculation reads a sum of products of numbers and parentheses from left to right.
+type calculation struct {
+	rest     string
+	decimals int
+	failed   bool
+}
+
+func (c *calculation) next(operators string) byte {
+	c.rest = strings.TrimSpace(c.rest)
+	if c.rest == "" || !strings.Contains(operators, c.rest[:1]) {
+		return 0
+	}
+	operator := c.rest[0]
+	c.rest = c.rest[1:]
+	return operator
+}
+
+func (c *calculation) sum() *big.Rat {
+	total := c.product()
+	for {
+		switch c.next("+-") {
+		case '+':
+			total.Add(total, c.product())
 		case '-':
-			// Interior minus (a subtraction) counts; a single leading sign does not.
-			if i > 0 {
-				return true
-			}
+			total.Sub(total, c.product())
+		default:
+			return total
 		}
 	}
-	return false
+}
+
+func (c *calculation) product() *big.Rat {
+	total := c.factor()
+	for {
+		switch c.next("*/") {
+		case '*':
+			total.Mul(total, c.factor())
+		case '/':
+			by := c.factor()
+			if by.Sign() == 0 {
+				c.failed = true
+				return total
+			}
+			total.Quo(total, by)
+		default:
+			return total
+		}
+	}
+}
+
+func (c *calculation) factor() *big.Rat {
+	switch c.next("+-(") {
+	case '-':
+		v := c.factor()
+		return v.Neg(v)
+	case '+':
+		return c.factor()
+	case '(':
+		v := c.sum()
+		if c.next(")") == 0 {
+			c.failed = true
+		}
+		return v
+	}
+	end := strings.IndexAny(c.rest, "+-*/()")
+	if end < 0 {
+		end = len(c.rest)
+	}
+	word := strings.TrimSpace(strings.Trim(strings.TrimSpace(c.rest[:end]), symbols))
+	c.rest = c.rest[end:]
+	plain, err := Plain(word, c.decimals, Separators{})
+	v, ok := new(big.Rat).SetString(plain)
+	if err != nil || !ok {
+		c.failed = true
+		return new(big.Rat)
+	}
+	return v
 }

@@ -3,9 +3,12 @@
 package smartai
 
 import (
-	"strconv"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/amountmath"
+	"github.com/monstercameron/CashFlux/internal/currency"
 )
 
 // This file holds the SMART+ half of the item-scoped micro-features (SM-2…SM-16):
@@ -319,34 +322,14 @@ func ParseTxnDraft(answer string, catalog Catalog, fallbackDate time.Time) (TxnD
 	return TxnDraft{}, false
 }
 
-// parseAmountMajor reads the model's amount field into a clean major-unit
-// decimal string plus its sign. It tolerates a currency symbol, thousands
-// separators, and parentheses-for-negative, because models write money the way
-// people do. A zero or unreadable amount fails.
+// parseAmountMajor reads the amount that a model wrote into plain decimal text and whether it is money
+// out. Zero and anything that is not certainly an amount fail.
 func parseAmountMajor(field string) (string, bool, bool) {
-	s := strings.TrimSpace(field)
-	neg := strings.HasPrefix(s, "-")
-	if strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")") {
-		neg = true
-	}
-	var digits strings.Builder
-	dotSeen := false
-	for _, r := range s {
-		switch {
-		case r >= '0' && r <= '9':
-			digits.WriteRune(r)
-		case r == '.' && !dotSeen:
-			dotSeen = true
-			digits.WriteRune(r)
-		}
-	}
-	clean := strings.TrimSuffix(digits.String(), ".")
-	if clean == "" {
+	words := slices.DeleteFunc(strings.Fields(field), currency.Valid)
+	text := strings.TrimSuffix(strings.Join(words, " "), ".")
+	plain, out, err := amountmath.Unsigned(text, 2, amountmath.Separators{})
+	if err != nil || strings.Trim(plain, "0.") == "" {
 		return "", false, false
 	}
-	v, err := strconv.ParseFloat(clean, 64)
-	if err != nil || v == 0 {
-		return "", false, false
-	}
-	return clean, neg, true
+	return plain, out, true
 }

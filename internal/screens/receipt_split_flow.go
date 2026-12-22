@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -132,7 +133,7 @@ func proposeFromRows(app *appstate.App, txn domain.Transaction, rows []extract.R
 	items := make([]receiptsplit.LineItem, 0, len(rows))
 	for _, r := range rows {
 		name := strings.TrimSpace(r.Description)
-		minor, err := parseReceiptAmount(r.Amount, dec)
+		minor, err := amountmath.Read(r.Amount, dec, amountmath.Separators{})
 		if err != nil {
 			continue // skip an unreadable line rather than aborting the whole proposal
 		}
@@ -154,22 +155,6 @@ func proposeFromRows(app *appstate.App, txn domain.Transaction, rows []extract.R
 		return
 	}
 	uistate.SetTxnSplitProposal(txn.ID, proposal.Splits, proposal.Note)
-}
-
-// parseReceiptAmount parses a vision-emitted line amount ("$12.34", "1,234.50") to a
-// positive minor value; the sign is applied by receiptsplit from the transaction.
-func parseReceiptAmount(s string, dec int) (int64, error) {
-	s = strings.ReplaceAll(strings.TrimSpace(s), "$", "")
-	s = strings.ReplaceAll(s, ",", "")
-	s = strings.TrimPrefix(s, "-")
-	v, err := money.ParseMinor(s, dec)
-	if err != nil {
-		return 0, err
-	}
-	if v < 0 {
-		v = -v
-	}
-	return v, nil
 }
 
 // resolveExpenseCategoryName maps a free-text category name to an existing expense

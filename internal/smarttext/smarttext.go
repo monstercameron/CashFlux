@@ -8,9 +8,10 @@ package smarttext
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/monstercameron/CashFlux/internal/amountmath"
 )
 
 // ── CleanMerchant ────────────────────────────────────────────────────────────
@@ -116,9 +117,12 @@ func titleWord(w string) string {
 
 // ── ParseWish ────────────────────────────────────────────────────────────────
 
-// amountRE matches a dollar amount optionally preceded by "$" and with optional
-// commas: e.g. "$2,000", "2000", "1,500.50".
-var amountRE = regexp.MustCompile(`\$?([\d,]+(?:\.\d{1,2})?)`)
+// amountRE finds a number with its separators, such as 2000, 1,500.50 or 1.500,50. One with a currency
+// sign wins over an earlier one without: in "iPhone 15 for $800" the amount is $800.
+var (
+	amountRE = regexp.MustCompile(`[$£€¥]?\d(?:[\d.,]*\d)?`)
+	signedRE = regexp.MustCompile(`[$£€¥]\d(?:[\d.,]*\d)?`)
+)
 
 // forKW lists connecting prepositions to strip when separating amount from name.
 var forKW = []string{
@@ -133,21 +137,23 @@ var forKW = []string{
 //	"laptop 2000"                   → name="Laptop",     amountMinor=200000
 //	"$500 vacation fund"            → name="Vacation Fund", amountMinor=50000
 //
-// amountMinor is in the base currency's minor unit (e.g. cents for USD).
+// amountMinor is in minor units of a currency with the given decimals.
 // ok is false when no usable amount or name can be extracted.
-func ParseWish(text string) (name string, amountMinor int64, ok bool) {
+func ParseWish(text string, decimals int) (name string, amountMinor int64, ok bool) {
 	s := strings.TrimSpace(text)
 	if s == "" {
 		return "", 0, false
 	}
 
 	// Locate the first amount token.
-	loc := amountRE.FindStringIndex(s)
+	loc := signedRE.FindStringIndex(s)
+	if loc == nil {
+		loc = amountRE.FindStringIndex(s)
+	}
 	if loc == nil {
 		return "", 0, false
 	}
-	amtStr := amountRE.FindString(s)
-	minor, err := parseMinorAmount(amtStr)
+	minor, err := amountmath.Read(s[loc[0]:loc[1]], decimals, amountmath.Separators{})
 	if err != nil || minor <= 0 {
 		return "", 0, false
 	}
@@ -157,7 +163,7 @@ func ParseWish(text string) (name string, amountMinor int64, ok bool) {
 	after := strings.TrimSpace(s[loc[1]:])
 
 	// Strip leading save/put/set verbs that precede the amount.
-	before = stripLeadingVerbs(before)
+	before = strings.TrimSuffix(stripLeadingVerbs(before), " for")
 
 	// Strip connecting keywords (for a/toward/etc.) from the after fragment.
 	after = stripLeadingConnectors(after)
@@ -185,21 +191,6 @@ func ParseWish(text string) (name string, amountMinor int64, ok bool) {
 	// Title-case the extracted name.
 	name = titleCaseName(name)
 	return name, minor, true
-}
-
-// parseMinorAmount converts a string like "2,000" or "$1,500.50" to minor units
-// (i.e. cents for a 2-decimal currency). Only 2-decimal currencies are assumed.
-func parseMinorAmount(s string) (int64, error) {
-	// Strip leading "$".
-	s = strings.TrimPrefix(s, "$")
-	// Remove commas.
-	s = strings.ReplaceAll(s, ",", "")
-	// Parse as float then convert to minor units.
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, err
-	}
-	return int64(f * 100), nil
 }
 
 // stripLeadingVerbs removes common leading save/spend verbs from a wish phrase.

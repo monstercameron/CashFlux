@@ -244,7 +244,7 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 	decimals := currency.Decimals(base)
 	var wishSuggestion string
 	var wishMinor int64
-	if wn, wamt, wok := smarttext.ParseWish(name.Get()); wok {
+	if wn, wamt, wok := smarttext.ParseWish(name.Get(), decimals); wok {
 		// Only show when the parsed name differs from what was typed (real suggestion).
 		if wn != strings.TrimSpace(name.Get()) || target.Get() == "" || target.Get() == "0" {
 			wishSuggestion = wn
