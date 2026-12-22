@@ -145,9 +145,14 @@ func (d Draft) event() (domain.Event, error) {
 
 // tag links every untagged transaction the event covers, except on days covered says were
 // already part of it: the person has had the chance to take those out. Transfers move money
-// between the household's own accounts, so they are not part of what an event cost.
+// between the household's own accounts and income arrives whether or not there is an event, so
+// neither is part of what an event cost. A refund is: its category is one for spending.
 func tag(tx *kernel.Tx, event domain.Event, covered func(time.Time) bool) (int, error) {
 	transactions, err := kernel.List(tx, kernel.Transactions)
+	if err != nil {
+		return 0, err
+	}
+	categories, err := kernel.ByID(tx, kernel.Categories)
 	if err != nil {
 		return 0, err
 	}
@@ -158,7 +163,7 @@ func tag(tx *kernel.Tx, event domain.Event, covered func(time.Time) bool) (int, 
 	tagged := members(links)[event.ID]
 	count := 0
 	for _, txn := range transactions {
-		if txn.IsTransfer() || !event.Covers(txn.Date) || covered(txn.Date) || tagged[txn.ID] {
+		if txn.IsTransfer() || categories[txn.CategoryID].Kind == domain.KindIncome || !event.Covers(txn.Date) || covered(txn.Date) || tagged[txn.ID] {
 			continue
 		}
 		if err := kernel.Put(tx, kernel.TxnLinks, newLink(event.ID, txn.ID, tx.Now())); err != nil {

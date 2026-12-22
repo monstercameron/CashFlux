@@ -17,7 +17,7 @@ import (
 type API interface {
 	// Page returns the events, latest first.
 	Page(ctx context.Context) (Page, error)
-	// Add creates an event and tags the transactions dated within it.
+	// Add creates an event and tags the transactions dated within it, except transfers and income.
 	Add(ctx context.Context, draft Draft) (Tagged, error)
 	// Edit replaces an event's details. When its days change, transactions on days it did not
 	// cover before are tagged; nothing is untagged.
@@ -54,7 +54,12 @@ type Tagged struct {
 
 // Page is what the events page shows.
 type Page struct {
+	// Today is the household's day, for writing dates as "Friday".
+	Today  time.Time
 	Events []Row
+	// Focus is the event worth naming first: the one going on, else the next one, else the last.
+	// It is nil when there are no events.
+	Focus *Focus
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
 }
@@ -63,9 +68,30 @@ type Page struct {
 type Row struct {
 	Draft
 	Stamp        kernel.Stamp
+	Status       Status
 	Transactions int
 	// Net is income minus spending in the base currency; negative for a typical trip.
 	Net kernel.Total
+}
+
+// Status says where an event stands today.
+type Status string
+
+// The states of an event.
+const (
+	Upcoming Status = "upcoming"
+	Current  Status = "current"
+	Past     Status = "past"
+)
+
+// Focus is one event and the amount to say about it.
+type Focus struct {
+	ID, Name string
+	Status   Status
+	FirstDay time.Time
+	// Amount is never negative. It is what the event cost, or what it brought in when Gained.
+	Amount kernel.Total
+	Gained bool
 }
 
 // The problems Add and Edit report.

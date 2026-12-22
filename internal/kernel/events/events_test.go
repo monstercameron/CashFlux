@@ -302,3 +302,80 @@ func TestViewersOnlyLook(t *testing.T) {
 		t.Error("a viewer changed the dataset")
 	}
 }
+
+func TestIncomeIsNotPartOfTheCost(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "salary", Kind: domain.KindIncome}, domain.Category{ID: "travel", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "pay", Date: day(6), Amount: money.New(300000, "USD"), CategoryID: "salary"},
+		domain.Transaction{ID: "refund", Date: day(7), Amount: money.New(500, "USD"), CategoryID: "travel"})
+	tagged, err := api.Add(t.Context(), trip())
+	if err != nil || tagged.Transactions != 3 {
+		t.Fatalf("tagged %d, %v; want both purchases and the refund", tagged.Transactions, err)
+	}
+	if net := page(t, api).Events[0].Net.Amount; net != money.New(-2500, "USD") {
+		t.Errorf("got %v, want -25.00 USD", net)
+	}
+	// Tagging it by hand still works, for a side job that is the event.
+	if _, err := api.SetTagged(t.Context(), "trip", "pay", true); err != nil {
+		t.Fatal(err)
+	}
+	if focus := page(t, api).Focus; !focus.Gained || focus.Amount.Amount != money.New(297500, "USD") {
+		t.Errorf("got %+v, want a gain of 2,975.00 USD", focus)
+	}
+}
+
+func TestFocus(t *testing.T) {
+	past := events.Draft{ID: "past", Name: "Past", FirstDay: day(2), LastDay: day(4)}
+	older := events.Draft{ID: "older", Name: "Older", FirstDay: day(1), LastDay: day(3)}
+	current := events.Draft{ID: "current", Name: "Current", FirstDay: day(5), LastDay: day(10)}
+	next := events.Draft{ID: "next", Name: "Next", FirstDay: day(12), LastDay: day(12)}
+	later := events.Draft{ID: "later", Name: "Later", FirstDay: day(20)}
+	for _, c := range []struct {
+		name   string
+		drafts []events.Draft
+		focus  string
+		status events.Status
+		cost   int64
+	}{
+		{"nothing", nil, "", "", 0},
+		{"the current one before all others", []events.Draft{past, current, next, later}, "current", events.Current, 3000},
+		{"else the next to start", []events.Draft{past, later, next}, "next", events.Upcoming, 0},
+		{"else the latest", []events.Draft{older, past}, "past", events.Past, 100},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, api := household(t)
+			f.Clock.Set(day(10).Add(15 * time.Hour)) // the last day still counts
+			for _, d := range c.drafts {
+				if _, err := api.Add(t.Context(), d); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := page(t, api)
+			if !p.Today.Equal(day(10)) {
+				t.Errorf("today is %v", p.Today)
+			}
+			if c.focus == "" {
+				if p.Focus != nil {
+					t.Errorf("got %+v, want none", p.Focus)
+				}
+				return
+			}
+			if p.Focus.ID != c.focus || p.Focus.Status != c.status || p.Focus.Amount.Amount.Amount != c.cost || p.Focus.Gained {
+				t.Errorf("got %+v", p.Focus)
+			}
+		})
+	}
+}
+
+func TestCostThatCannotBeWritten(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "huge", Date: day(20), Amount: money.New(math.MinInt64, "USD")})
+	if _, err := api.Add(t.Context(), events.Draft{ID: "huge", Name: "Huge", FirstDay: day(20), LastDay: day(20)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Page(t.Context()); !errors.Is(err, money.ErrOverflow) {
+		t.Errorf("got %v, want ErrOverflow", err)
+	}
+}

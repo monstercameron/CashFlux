@@ -8,18 +8,20 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 func (s service) Page(ctx context.Context) (Page, error) {
-	page, err := kernel.Query(ctx, s.k, buildPage)
+	today := s.k.Today()
+	page, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) { return buildPage(r, today) })
 	page.CanEdit = s.k.Allows(kernel.EditRecords)
 	return page, err
 }
 
-func buildPage(r kernel.Reader) (Page, error) {
+func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 	events, err := kernel.List(r, kernel.Events)
 	if err != nil {
 		return Page{}, err
@@ -42,9 +44,48 @@ func buildPage(r kernel.Reader) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
+		row.Status = statusOf(event, today)
 		rows = append(rows, row)
 	}
-	return Page{Events: rows}, nil
+	focus, err := focusOn(rows)
+	return Page{Today: today, Events: rows, Focus: focus}, err
+}
+
+func statusOf(event domain.Event, today time.Time) Status {
+	switch {
+	case today.Before(event.Start):
+		return Upcoming
+	case event.Covers(today):
+		return Current
+	}
+	return Past
+}
+
+// focusOn picks from rows sorted latest first.
+func focusOn(rows []Row) (*Focus, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	pick := rows[0]
+	for _, row := range rows {
+		if row.Status == Current {
+			pick = row
+			break
+		}
+		// Going backwards in time, the last upcoming event met is the next one to start.
+		if row.Status == Upcoming {
+			pick = row
+		}
+	}
+	focus := Focus{ID: pick.ID, Name: pick.Name, Status: pick.Status, FirstDay: pick.FirstDay, Amount: pick.Net, Gained: pick.Net.Amount.Amount > 0}
+	if !focus.Gained {
+		cost, err := pick.Net.Amount.NegChecked()
+		if err != nil {
+			return nil, err
+		}
+		focus.Amount.Amount = cost
+	}
+	return &focus, nil
 }
 
 func buildRow(r kernel.Reader, event domain.Event, tagged map[string]bool, transactions map[string]domain.Transaction) (Row, error) {

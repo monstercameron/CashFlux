@@ -1,13 +1,16 @@
 The exported API of internal/kernel/events. Written by: go run ./tools/kernelgate -update
 
+const Current
+const Past
 const ProblemFirstDay
 const ProblemLastDay
 const ProblemName
+const Upcoming
 func New(k *kernel.Kernel) API
 type API interface {
 // Page returns the events, latest first.
 Page(ctx context.Context) (Page, error)
-// Add creates an event and tags the transactions dated within it.
+// Add creates an event and tags the transactions dated within it, except transfers and income.
 Add(ctx context.Context, draft Draft) (Tagged, error)
 // Edit replaces an event's details. When its days change, transactions on days it did not
 // cover before are tagged; nothing is untagged.
@@ -30,18 +33,33 @@ type Edit struct {
 Draft
 Stampkernel.Stamp
 }
+type Focus struct {
+ID, Namestring
+StatusStatus
+FirstDaytime.Time
+// Amount is never negative. It is what the event cost, or what it brought in when Gained.
+Amountkernel.Total
+Gainedbool
+}
 type Page struct {
+// Today is the household's day, for writing dates as "Friday".
+Todaytime.Time
 Events[]Row
+// Focus is the event worth naming first: the one going on, else the next one, else the last.
+// It is nil when there are no events.
+Focus*Focus
 // CanEdit is false for a member who may only look.
 CanEditbool
 }
 type Row struct {
 Draft
 Stampkernel.Stamp
+StatusStatus
 Transactionsint
 // Net is income minus spending in the base currency; negative for a typical trip.
 Netkernel.Total
 }
+type Status string
 type Tagged struct {
 kernel.Receipt
 // Transactions is how many were newly tagged.
