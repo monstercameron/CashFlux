@@ -1,13 +1,159 @@
 // SPDX-License-Identifier: MIT
 
-// Package settings is the page that holds the settings.
+// Package settings is the page that holds the settings: page.go has the index and its sections,
+// controls.go what the sections share, and each other file one section with its forms. The wording is
+// in the files named copy, and made-up records for the preview are in those named example.
 package settings
 
 import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Page returns the page. A nil page has not been rebuilt yet.
-func Page(_ settings.API) router.PageFunc { return nil }
+// The words of the address besides the shared ones.
+const (
+	viewKey    = "view"
+	accountKey = "account"
+)
+
+// The sections, as the address names them.
+const (
+	currencies = "currencies"
+	calendar   = "calendar"
+	fields     = "fields"
+	appearance = "appearance"
+	alerts     = "alerts"
+	service    = "ai"
+	files      = "data"
+	cloud      = "cloud"
+	vault      = "vault"
+	workspaces = "workspaces"
+	erase      = "erase"
+)
+
+// page is the page while it is open.
+type page struct {
+	area settings.API
+	rc   *router.Context
+	run  *design.Command
+	app  *design.Runtime
+}
+
+// Page returns the page on the settings area.
+func Page(area settings.API) router.PageFunc {
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		p := &page{area: area, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx)}
+		// The sections do not wait for this: people come here when something is broken.
+		data := design.Read(ctx, area.Page)
+		missing := design.Read(ctx, p.missing)
+		return design.Page(ctx, design.PageOpts{
+			Title: kit.Msg("web.settings.title"),
+			Opening: func(t *rx.Track) *design.Opening {
+				now, ok := data.Get(t)
+				gone, asked := missing.Get(t)
+				if !ok || !asked {
+					return nil
+				}
+				return &design.Opening{Answer: answer(ctx, now), Attention: attention(now, gone)}
+			},
+			Topics: &design.TopicsOpts{
+				Label: kit.Msg("web.settings.title"), Groups: p.topics(ctx, data, missing),
+				// A saved sign-in finds its section by itself.
+				At: func(t *rx.Track) string {
+					if rc.Query(t, accountKey) != "" {
+						return vault
+					}
+					return ""
+				},
+			},
+		})
+	}
+}
+
+// topics are the sections in the order of the index.
+func (p *page) topics(ctx context.Context, data *design.Data[settings.Page], missing *design.Data[absent]) []design.TopicGroup {
+	topic := func(id, whom string, body func(context.Context) h.Node) design.Topic {
+		return design.Topic{
+			ID: id, Title: title(id), For: kit.Msg("web.settings.for." + whom), Body: orNotYet(id, missing, body),
+			Summary: func(t *rx.Track) string {
+				if gone, _ := missing.Get(t); gone[id] {
+					return i18n.T(ctx, "web.settings.notYet")
+				}
+				if now, ok := data.Get(t); ok {
+					return summary(ctx, id, now)
+				}
+				return ""
+			},
+			Tone: func(t *rx.Track) design.Tone {
+				if gone, _ := missing.Get(t); gone[id] {
+					return design.Plain
+				}
+				now, _ := data.Get(t)
+				return toneOf(id, now)
+			},
+		}
+	}
+	return []design.TopicGroup{
+		{Title: kit.Msg("web.settings.group.count"), Topics: []design.Topic{
+			topic(currencies, "all", p.currencies), topic(calendar, "all", p.calendar), topic(fields, "all", p.fields),
+		}},
+		{Title: kit.Msg("web.settings.group.you"), Topics: []design.Topic{
+			topic(appearance, "all", nil), topic(alerts, "all", p.alerts), topic(service, "device", p.service),
+		}},
+		{Title: kit.Msg("web.settings.group.data"), Topics: []design.Topic{
+			topic(files, "device", p.files), topic(cloud, "device", p.cloud), topic(vault, "device", p.vault),
+			topic(workspaces, "device", p.workspaces), topic(erase, "device", p.erase),
+		}},
+	}
+}
+
+// section is what stands over the parts of a topic.
+type section struct {
+	viewOnly rx.Getter[bool]
+	opening  rx.Getter[*design.Opening]
+	// main is shown while mainWhen is true, or always without it.
+	main     *widgets.Action
+	mainWhen rx.Getter[bool]
+}
+
+// draw puts body below it.
+func (s section) draw(ctx context.Context, body h.Node) h.Node {
+	var parts []h.Item
+	if s.viewOnly != nil {
+		parts = append(parts, h.If(s.viewOnly, func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.viewOnly").Node(ctx)) }))
+	}
+	if s.opening != nil {
+		parts = append(parts, design.OpeningPart(ctx, s.opening))
+	}
+	if s.main != nil {
+		when := s.mainWhen
+		if when == nil {
+			when = always(true)
+		}
+		parts = append(parts, h.If(when, func(ctx context.Context) h.Node {
+			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: s.main.ID}, Label: s.main.Label, OnClick: s.main.OnClick}))
+		}))
+	}
+	return h.Fragment(append(parts, body)...)
+}
+
+func title(id string) kit.Text { return kit.Msg("web.settings." + id + ".title") }
+
+// at is the address of a section, with one of its drawers open.
+func at(view, open string) string {
+	if open == "" {
+		return "/settings?" + viewKey + "=" + view
+	}
+	return "/settings?" + viewKey + "=" + view + "&" + design.OpenKey + "=" + open
+}
