@@ -6,7 +6,7 @@ Baseline: [pages/custom.md](../pages/custom.md). Issues: #499 (page), #500 (phon
 **How is this one thing going?** The shop, the trip, the car. CashFlux has no page for it, so the household put its own tiles together. A **board**, like Home, with the same tiles, the same frame and the same way of arranging.
 People look once a week, see that the shop earned something, and leave. On a bad day a figure is lower than expected, and its title leads to the records behind it.
 
-**Who does what.** Studio makes, changes and draws tiles, and gives a page its name, its first sentence and its place in the menu. This page shows it and says which tiles stand here, in which order and how wide. The standard tiles of Home stay on Home ([DECISIONS.md](../DECISIONS.md) section 5: only Studio's package hands out how it draws tiles); a list, a chart or a figure from Studio says the same here.
+**Who does what.** Studio makes, changes and draws tiles, and keeps the list of pages: their order, new ones, hidden ones. This page shows one of them, says which tiles stand here, in which order and how wide, and has the form for its own name and sentence (`?open=settings`), so that people see what they change. The standard tiles of Home stay on Home ([DECISIONS.md](../DECISIONS.md) section 5: only Studio's package hands out how it draws tiles); a list, a chart or a figure from Studio says the same here.
 
 **No period, no "Whose money".** A tile names its own time and its own member; "As on the page" means this month, as on Home. The old page mixed tiles that followed the top bar with tiles that did not, and nothing said which. A page for one person is made of tiles for that person. Past months are in Reports.
 
@@ -17,8 +17,8 @@ Only the household knows what its page is about, so the answer is a sentence it 
 |---|---|
 | A sentence, all figures known | The shop kept **$718** in December so far. |
 | A figure leaves something out | … That leaves out amounts in CHF, which have no exchange rate. |
-| A figure is gone or cannot be worked out | Amber, instead of the sentence: "The sentence at the top uses a figure that is gone." → **Change it** (`/studio?view=pages&open=<page id>`; without the link for a member who may only look) |
-| No sentence | No answer. The page opens with its tiles. Most converted pages start like this, and it must look finished |
+| A figure is gone or cannot be worked out | Amber, instead of the sentence: "The sentence at the top uses a figure that is gone." → **Change it** (`?open=settings`; without the link for a member who may only look) |
+| No sentence | No answer, but a quiet link in its place: **Write a sentence for the top** (`?open=settings`). A member who may only look sees the tiles at once. Most converted pages start like this, and it must look finished |
 
 There is no attention list: a tile that has a problem says so in its place, and Studio lists all of them.
 
@@ -57,10 +57,11 @@ on a phone, from the right on a wide window:  │ This page does not exist      
 
 | Part | Component and options | Data | Action |
 |---|---|---|---|
-| Head | `design.Page`; `Title` is the page's name, `ViewOnly`, `MoreFn` only when `CanEdit`: "Arrange tiles", "Page settings". No main button: this page is for looking | `Page.Name`, `.CanEdit` | `?open=tiles`; `/studio?view=pages&open=<page id>` |
+| Head | `design.Page`; `Title` is the page's name, `ViewOnly`, `MoreFn` only when `CanEdit`: "Arrange tiles", "Page settings". No main button: this page is for looking | `Page.Name`, `.CanEdit` | `?open=tiles`; `?open=settings` |
 | Answer | `design.Opening`; the sentence is the person's own text, so it is `design.Written` | `Page.Opening` | section 2 |
 | Board | `design.Board`; `Label` "Tiles of Side hustle"; `OnAdd` only when `CanEdit` | `Page.Tiles` | `?open=tiles` |
 | A tile people made | `do.CustomTile`, drawn by Studio | the tile's id | its link |
+| Drawer "Page settings" | `design.Editor`: Name, Sentence at the top, Show in the menu; "Delete page" with Undo. A link leads to Studio's figures, whose names go into the sentence | `area.List` with the stamp of the page | `Edit`, `Remove` |
 | Drawer "Tiles" | `design.Drawer` with `design.Arranger`, without `Sets`, plus the link "Build a tile". `Own` is false for all: taking a tile off never deletes it | `Page.Tiles`, `.Others` | `PlaceTile`, `ResizeTile`, `PutTile`, `TakeOff`; `/studio?edit=new&on=<page id>` |
 
 - **Tiles on offer**: the household's own that are not here, by title. A tile stands once on a page and on any number of pages.
@@ -78,7 +79,8 @@ on a phone, from the right on a wide window:  │ This page does not exist      
 - **No such page**: `widgets.EmptyState` with heading level 1, "This page does not exist", as in section 3. The same when the page is deleted while it is open. Undo brings it back in place.
 - **Partial**: each tile names what it leaves out; the sentence does so too.
 - **View-only**: the line in the head, no "More". Unlike Home, a page belongs to the household, so arranging it needs the right to edit.
-- **Conflict**: none. Arranging has no form to lose; the newest order wins.
+- **Conflict**: arranging has no form to lose, so the newest order wins. In "Page settings" somebody else may have saved first: nothing is overwritten, and the form offers to load what they saved.
+- **An unknown figure in the sentence**: the form keeps what was typed and names the figure below the field.
 - **Offline**: everything works, pictures too, once they are on this device.
 
 ## 6. What moved, merged or went away
@@ -91,7 +93,8 @@ on a phone, from the right on a wide window:  │ This page does not exist      
 | Period of the top bar for tiles from Home | Gone; section 1 |
 | The account's name as a pill | A line under the title |
 | Chart titles that always lead to Accounts | The page behind the data, chosen by the kernel |
-| My pages in the menu: new, rename, hide, delete, order, hidden pages | Studio, Pages. The menu only leads somewhere; section 9 |
+| My pages in the menu: new, order, hidden pages | Studio, Pages. The menu only leads somewhere; section 9 |
+| Rename, hide, delete | "Page settings" on the page itself, and in Studio, Pages |
 | A new name breaks the address | Old addresses go on working and lead to the new one |
 | Icon of a page | Dropped: it was never shown |
 
@@ -109,8 +112,8 @@ on a phone, from the right on a wide window:  │ This page does not exist      
 | Order | That of `Layout`, then tiles missing in it. This is what a wide window showed; the phone now follows it |
 
 ## 7. Addresses and keys
-`/p/{slug}`, all of today's; `?open=tiles`. A former address of a page leads to the present one with everything after `?`, and replaces the entry in the history. A page in use wins over a former address of another.
-Links out: `/studio?view=pages`, `&open=<page id>`, `/studio?edit=<tile id>`, `/studio?edit=new&on=<page id>`, and those of the tiles. After saving, Studio leads back here.
+`/p/{slug}`, all of today's; `?open=tiles`, `?open=settings`. A new name gives a new address, and the page moves there after saving. A former address of a page leads to the present one with everything after `?`, and replaces the entry in the history. A page in use wins over a former address of another.
+Links out: `/studio?view=pages`, `/studio?view=figures`, `/studio?edit=<tile id>`, `/studio?edit=new&on=<page id>`, and those of the tiles. After saving, Studio leads back here.
 `Esc` closes the drawer; there is no `n`, as there is no main button. Focus and announcements in the drawer are those of Home. When the menu leads to another custom page, the focus goes to the new `h1`, as with every page.
 
 ## 8. Copy
@@ -118,13 +121,24 @@ Keys start with `web.custom.` unless they are written in full.
 
 | Key | Text |
 |---|---|
-| `arrange` | Arrange tiles |
-| `settings` | Page settings |
-| `board` | Tiles of {page} |
 | `answer.missing` | That leaves out amounts in {currencies}, which have no exchange rate. |
 | `answer.gone` | The sentence at the top uses a figure that is gone. |
 | `answer.failed` | The sentence at the top cannot be worked out. |
 | `answer.change` | Change it |
+| `answer.write` | Write a sentence for the top |
+| `board` | Tiles of {page} |
+| `arrange` | Arrange tiles |
+| `settings` | Page settings |
+| `form.name` | Name |
+| `form.opening` | Sentence at the top |
+| `form.openingHelp` | Say how it is going. A figure goes in double braces, such as {example}. You can leave this empty. |
+| `form.figures` | Find a figure in Studio |
+| `form.menu` | Show in the menu |
+| `form.address` | Its address becomes {address}. The old one keeps working. |
+| `form.save` | Save changes |
+| `form.remove` | Delete page |
+| `saved` | Changes saved |
+| `removed` | Page deleted |
 | `tile.change` | Change in Studio |
 | `tile.everywhere` | Change it everywhere, in Studio |
 | `none.title` | This page does not exist |
@@ -134,20 +148,19 @@ Keys start with `web.custom.` unless they are written in full.
 | `web.nav.yours` | Your pages |
 | from the board | `web.board.*` as in Home's design |
 
-For Studio's page form: "Sentence at the top" with the help "Say what this page is about, with figures in double braces: {example}. You can leave it empty."
-
 ## 9. Missing
 **The menu.** The rail has one more group, **"Your pages"**, between "Understand" and "Set up", in the order set in Studio, each page by its name, without icons. On a phone and a tablet it stands in the same place behind "More" and "All pages". The bottom bar stays as it is. Hidden pages are left out and still open by address. Without pages, or while they are read, there is no group and no gap; if reading fails, the rail simply lacks it. It follows every change at once, also Undo. Long names wrap to two lines. Nothing is made or changed in the menu: Studio, Pages does that, and it is in the next group.
 The shell reads `pages.API.List` and leaves out the hidden ones. `NavRailOpts.Groups` cannot follow data (Widgets#226); until then the shell draws the rail again when this list changes, and only then. Search, when the shell has one, reads the same list.
 
 **Shared parts.** `Board`, `Arranger`, `Drawer` and `Written` as they are. One wish: `ArrangerOpts.Build string`, where "Build a tile" leads, so that the new tile comes back to this page (`/studio?edit=new&on=<page id>`); until then it is `/studio`.
 
-**Studio** draws the tiles: `pages.go` hands over `Commands{CustomTile: studio.Tile(host.Studio)}`.
+**Studio** draws the tiles with `studio.Tile`; `internal/webui/custompage.go` brings the two together.
 
-**`internal/kernel/pages`**: the contract is [api.go](../../../internal/kernel/pages/api.go), for this page, Studio's "Pages" and the menu. Until the kernel answers, the preview shows the examples of `internal/webui/pages/custom`: `/p/side-hustle`, `/p/trip`, `/p/garden`, `/p/car`, `/p/new`.
+**`internal/kernel/pages`**: the contract is [api.go](../../../internal/kernel/pages/api.go), for this page, Studio's "Pages" and the menu. It answers now; the example household has `/p/side-hustle`, `/p/priya-business` and `/p/marcus-hobbies`, each with a sentence. The examples in `internal/webui/pages/custom` serve only its tests.
 - `Words`, `Value` and the calculation of a figure in a text are Studio's too. Areas do not import each other, so they belong in the pure package that studio, pages and dashboard share (Kernel K). That is also where #609 gets fixed.
 - New fields of a stored page: the first sentence, and its former slugs. Both are optional, so old exports load. A page keeps ids and widths of its tiles; the tiles themselves become Studio's records. The conversion in section 6 must be one command with Studio's own, and be tested with the three sample pages.
 - `artifacts` refuses to delete a file that a page uses; after the conversion the use is a tile's.
 
 **Pins** of the old menu that lead to `/p/{slug}` keep working through former addresses. **Other pages** link here with `/p/<slug>` only.
-**Widgets:** [#226](https://github.com/monstercameron/GoWebFrameWidgets/issues/226) `NavRail` groups that follow data; [#200](https://github.com/monstercameron/GoWebFrameWidgets/issues/200) as on Home. Werks: nothing.
+**Checks**: `scripts/port-look.sh tip --script custom.mjs` opens the three pages from the menu at 360, 768 and 1280, light and dark, at 320 px and with letters of 200 %, and uses them by touch and by keyboard.
+**Widgets:** [#277](https://github.com/monstercameron/GoWebFrameWidgets/issues/277) percent axes are cut off; [#276](https://github.com/monstercameron/GoWebFrameWidgets/issues/276) labels of charts with letters of 200 %; [#226](https://github.com/monstercameron/GoWebFrameWidgets/issues/226) `NavRail` groups that follow data; [#200](https://github.com/monstercameron/GoWebFrameWidgets/issues/200) as on Home. Werks: nothing.
