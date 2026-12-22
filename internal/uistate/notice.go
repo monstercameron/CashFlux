@@ -70,6 +70,16 @@ func (n Notice) WithUndoable(text string) Notice {
 	return Notice{Seq: n.Seq + 1, Text: text, Undoable: true}
 }
 
+// UndoOffered reports whether the toast on screen offers to undo something. News that can wait
+// must not take its place.
+func UndoOffered() bool {
+	if !noticeCaptured {
+		return false
+	}
+	n := capturedNotice.Get()
+	return n.Undoable && !n.Leaving && n.Text != ""
+}
+
 // PostUndoable shows an undoable toast from outside a component render (delete
 // handlers run inside one, but this keeps parity with PostNotice). No-op until the
 // toast surface has rendered once.

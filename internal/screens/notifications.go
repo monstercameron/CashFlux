@@ -5,16 +5,17 @@
 package screens
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"strings"
 	"syscall/js"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/notificationview"
-	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -25,12 +26,6 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
-
-// notifGroupMin is the number of same-kind, non-critical notifications above which
-// the feed collapses them into one summary row (task: "friendly, never naggy").
-// Below this, the individual cards read fine; at or above it, a wall of near-
-// identical nags (e.g. eight "needs a balance update" cards) is one tidy card.
-const notifGroupMin = 3
 
 // notifyGroupSummary renders the plain-English one-line summary shown on a
 // collapsed group ("8 accounts need a balance update"), by rule kind.
@@ -58,8 +53,8 @@ type notifGroupRowProps struct {
 	Severity     string
 	Summary      string
 	Count        int
-	Items        []uistate.FeedItem
-	RenderItem   func(uistate.FeedItem) ui.Node
+	Items        []notifications.Alert
+	RenderItem   func(notifications.Alert) ui.Node
 	OnDismissAll func()
 }
 
@@ -124,16 +119,13 @@ func notifGroupRow(props notifGroupRowProps) ui.Node {
 	var body ui.Node = Fragment()
 	if open && props.RenderItem != nil {
 		body = Div(css.Class("notif-group-list cf-reveal"), Attr("role", "list"),
-			MapKeyed(props.Items, func(item uistate.FeedItem) any { return item.ID }, props.RenderItem))
+			MapKeyed(props.Items, func(item notifications.Alert) any { return item.ID }, props.RenderItem))
 	}
 
 	return Div(ClassStr(cardCls), Attr("role", "listitem"), Attr("data-testid", "notif-group-"+props.Kind),
 		head, body,
 	)
 }
-
-// The last-seen stamp moved to uistate (UseNotifyLastSeen and friends) so the
-// shell's bell badge can share it — see QA CF-04.
 
 // UseNotifyView is the shared triage-view selector for the Notifications
 // surface. It has three values:
@@ -148,7 +140,9 @@ func notifGroupRow(props notifGroupRowProps) ui.Node {
 // Read by notifSurfaceShell and by the summary/list widgets (to partition the
 // feed). The "live" value is kept (rather than renamed to "needs") so the
 // long-standing notif-view-live testid keeps addressing the default tab.
-func UseNotifyView() state.Atom[string] { return state.UseAtom("notify:view", notificationview.ViewNeeds) }
+func UseNotifyView() state.Atom[string] {
+	return state.UseAtom("notify:view", notificationview.ViewNeeds)
+}
 
 var (
 	capturedNotifyView state.Atom[string]
@@ -230,19 +224,12 @@ func notifTabBody(props notifTabBodyProps) ui.Node {
 
 // notifSurfaceShell wraps the Notifications surface with a URL-driven sliding
 // ui.TabStrip (Needs you / Watching / History) and directional TabPanel
-// transitions. On mount it folds the current live feed into the archive so past
-// alerts accumulate — idempotent, since the seam dedupes by feed ID.
+// transitions.
 func notifSurfaceShell(props notifSurfaceShellProps) ui.Node {
 	view := UseNotifyView()
 	capturedNotifyView = view
 	notifyViewCaptured = true
 	atomVal := view.Get()
-
-	// Fill the archive from the live feed whenever the surface mounts.
-	ui.UseEffect(func() func() {
-		uistate.SyncFeedToArchive()
-		return nil
-	}, "notif-archive-sync")
 
 	// Canonicalize bare /notifications or legacy /notifications/live to
 	// /notifications/needs without clobbering a newer navigation.
@@ -313,26 +300,6 @@ func notifSurfaceShell(props notifSurfaceShellProps) ui.Node {
 	)
 }
 
-// routeForNotify resolves a notification's link from the persisted route config
-// (uistate.NotifyRoutes — a store-backed, runtime-editable table, defaults seeded on
-// first read), matched by the item's ID prefix. Empty = not clickable.
-func routeForNotify(it uistate.FeedItem) string {
-	return uistate.RouteForNotifyID(it.ID)
-}
-
-// notifySeverityRank orders severities for the prioritized feed: critical above
-// warning above everything else (info / reminders). Higher = more urgent.
-func notifySeverityRank(sev string) int {
-	switch sev {
-	case "critical":
-		return 3
-	case "warning":
-		return 2
-	default:
-		return 1
-	}
-}
-
 // notifySeverityClass maps a severity to its card modifier class.
 func notifySeverityClass(sev string) string {
 	switch sev {
@@ -391,32 +358,25 @@ func relativeTime(at, now int64) string {
 	}
 }
 
-// loadLastSeen / saveLastSeen delegate to the uistate-owned stamp (C271, moved
-// for QA CF-04 so the shell bell shares it).
-func loadLastSeen() int64   { return uistate.LoadNotifyLastSeen() }
-func saveLastSeen(ts int64) { uistate.SetNotifyLastSeen(ts) }
+// loadLastSeen returns when the alerts were last looked at, for the dashboard's catch-up card.
+func loadLastSeen() int64 { return uistate.LoadNotifyLastSeen() }
 
 // notifyRowProps are the props for one notification card. Callbacks are plain funcs
 // closed over the item ID in the parent; the row wraps them in its OWN On* hooks (at a
 // stable depth), never inside the parent's loop (CLAUDE.md "CRITICAL gotchas").
 type notifyRowProps struct {
-	Item      uistate.FeedItem
+	Item      notifications.Alert
 	TimeStr   string
 	OnRead    func()
 	OnDismiss func()
 	// OnSnoozeFor snoozes the notification for the given number of days (the
 	// row offers 1 / 7 / 30 — "until tomorrow / next week / next month").
 	OnSnoozeFor func(days int)
-	// OnResolve performs the alert's direct resolution — marking its bill paid,
-	// confirming its account balance (C409). Nil when the alert has none, which
-	// is what hides the button.
-	OnResolve func(uistate.Resolution)
+	// OnResolve does what the alert asks for, such as marking its bill paid (C409).
+	OnResolve func()
 	// Members is the household roster, used only to resolve this alert's member
-	// id into a name for the chip (C407). Passed in rather than read from
-	// appstate so the row stays a pure function of its props.
-	Members []domain.Member
-	NowUnix int64
-	Route   string
+	// id into a name for the chip (C407).
+	Members []notifications.Member
 }
 
 // notifyRow renders one notification as a card: a severity medallion (icon) on the left,
@@ -424,27 +384,9 @@ type notifyRowProps struct {
 // actions on the right (mark read/unread, snooze 1 day, dismiss) — faster than burying
 // them in a menu. Read items dim; unread items carry a vivid severity accent — the feed
 // reads like a triage log.
-// notifyTxnSearchLabel resolves the merchant/description a transaction-scoped
-// notification should pre-search the ledger by, so the click lands on that exact
-// charge rather than the full list. Empty when the transaction is gone (the caller
-// then falls back to a plain page navigation).
-func notifyTxnSearchLabel(txnID string) string {
-	app := appstate.Default
-	if app == nil {
-		return ""
-	}
-	if txn, ok := app.TransactionByID(txnID); ok {
-		if label := strings.TrimSpace(txn.Payee); label != "" {
-			return label
-		}
-		return strings.TrimSpace(txn.Desc)
-	}
-	return ""
-}
-
 func notifyRow(props notifyRowProps) ui.Node {
 	it := props.Item
-	sev := it.Severity
+	sev := string(it.Severity)
 	readLabel := uistate.T("notifications.markRead")
 	if it.Read {
 		readLabel = uistate.T("notifications.markUnread")
@@ -452,39 +394,9 @@ func notifyRow(props notifyRowProps) ui.Node {
 	// Every action's accessible name carries the notification it acts on — a
 	// keyboard/screen-reader pass otherwise hears an indistinguishable list of
 	// "Mark as read" ×N (2026-07-18 assessment).
-	// C362: read the notification's copy through the catalog. An alert fired
-	// under one language setting was previously frozen in it forever, because
-	// only the finished sentence was stored; it now carries its key and args.
-	title := strings.TrimSpace(it.ResolvedTitle())
-	// A due-date alert's body is written once, but the obligation keeps aging:
-	// re-render a past-due "due in N days" line as overdue wording instead of
-	// letting yesterday's bill claim it's still "due in 0 days".
-	body := strings.TrimSpace(it.ResolvedBody())
-	if title == "" && body != "" {
-		title = body
-		body = ""
-	}
+	title, body := uistate.ResolveText(it.Title), uistate.ResolveText(it.Body)
 	withTitle := func(action string) string { return action + " — " + title }
-	nowUnix := props.NowUnix
-	if nowUnix == 0 {
-		nowUnix = time.Now().Unix()
-	}
-	if od := uistate.OverdueDays(it.DueAt, nowUnix); od > 0 {
-		if od == 1 {
-			body = uistate.T("notifications.overdueOneDay")
-		} else {
-			body = uistate.T("notifications.overdueDays", od)
-		}
-	} else if uistate.DueToday(it.DueAt, nowUnix) {
-		// Zero days remaining but not yet past — "Due in 0 days" reads wrong; the
-		// obligation is simply due today.
-		body = uistate.T("notifications.dueToday")
-	}
-
-	route := props.Route
-	if route == "" && props.NowUnix == 0 {
-		route = routeForNotify(it)
-	}
+	route := it.Link
 	nav := router.UseNavigate()
 	txFilter := uistate.UseTxFilter()
 	// A notification isn't just about a page — it's about one specific thing on it.
@@ -497,39 +409,43 @@ func notifyRow(props notifyRowProps) ui.Node {
 		}
 		// Opening a notification resolves it — mark THIS one read (and only this
 		// one; the page no longer bulk-marks the inbox on open, QA CF-04).
-		uistate.MarkFeedItemRead(it.ID, true)
-		switch tgt := notify.ParseTarget(it.ID); tgt.Kind {
-		case notify.TargetTxn:
-			if label := notifyTxnSearchLabel(tgt.ID); label != "" {
+		notifyRun(func(ctx context.Context, host *apphost.Host) error {
+			_, err := host.Notifications.SetRead(ctx, true, it.ID)
+			return err
+		})
+		switch about := it.About; about.Kind {
+		case notifications.AboutTransaction:
+			if about.Search != "" {
 				f := txFilter.Get()
-				f.Text = label
+				f.Text = about.Search
 				f = f.Normalize()
 				txFilter.Set(f)
 				uistate.PersistTxFilter(f)
 				nav.Navigate(uistate.RoutePath("/transactions"))
 				return
 			}
-		case notify.TargetAccount:
+		case notifications.AboutAccount:
 			if route == "/accounts" {
-				uistate.SetDeepLinkFocus(`[data-testid="acct-row-` + tgt.ID + `"]`)
+				uistate.SetDeepLinkFocus(`[data-testid="acct-row-` + about.ID + `"]`)
 			}
-		case notify.TargetBudget:
+		case notifications.AboutBudget:
 			if route == "/budgets" {
-				uistate.SetDeepLinkFocus(`[data-testid="budget-card-` + tgt.ID + `"]`)
+				uistate.SetDeepLinkFocus(`[data-testid="budget-card-` + about.ID + `"]`)
+			}
+		case notifications.AboutTask:
+			if route == "/todo" {
+				uistate.SetDeepLinkFocus(`[id="` + about.ID + `"]`)
 			}
 		}
 		nav.Navigate(uistate.RoutePath(route))
 	}))
-	// C409: the alert's direct resolution, parsed from its id. Declared at a
-	// stable hook position — never inside the conditional that renders it.
-	resolution := uistate.ResolutionFor(it.ID)
 	onResolve := ui.UseEvent(Prevent(func() {
 		if props.OnResolve != nil {
-			props.OnResolve(resolution)
+			props.OnResolve()
 		}
 	}))
-	resolveLabel := notifyResolveLabel(resolution.Kind)
-	canResolve := resolution.Resolvable() && props.OnResolve != nil
+	resolveLabel := notifyResolveLabel(it.Action)
+	canResolve := it.Action.Kind != notifications.NoAction && props.OnResolve != nil
 	onRead := ui.UseEvent(func() {
 		if props.OnRead != nil {
 			props.OnRead()
@@ -672,7 +588,7 @@ func notifyRow(props notifyRowProps) ui.Node {
 			// C408: the evidence, under the claim that rests on it. Closed by default
 			// and absent entirely on alerts that carry none. Kept outside .notif-main
 			// so opening the drawer never triggers row navigation.
-			notifyWhyDrawer(it.ID, it.Reason),
+			notifyWhyDrawer(it.ID, it.Why),
 		),
 		// ONE primary action, then icon affordances, then a single ••• overflow.
 		//
@@ -758,39 +674,62 @@ func notifyRow(props notifyRowProps) ui.Node {
 	)
 }
 
-// notifyDueLabel stamps a due-dated alert with its DEADLINE rather than with
-// when the generator happened to run (C345).
-//
-// The feed is rebuilt on boot, so every row's fire time was "just now" — a
-// column of identical timestamps carrying no information, on the one surface
-// whose job is to rank things by how soon they matter. A deadline is what the
-// reader is actually deciding against.
-func notifyDueLabel(dueAt, now int64, pr prefs.Prefs) string {
-	if over := uistate.OverdueDays(dueAt, now); over > 0 {
-		return uistate.T("notifications.overdueBy", over)
-	}
-	day := func(ts int64) int64 { return ts / 86400 }
-	switch d := int(day(dueAt) - day(now)); {
-	case d <= 0:
+// notifyDueLabel says when what an alert is about is due. That is what the reader decides
+// against, not when the alert was raised.
+func notifyDueLabel(alert notifications.Alert, pr prefs.Prefs) string {
+	switch d := alert.DaysLeft; {
+	case d == -1:
+		return uistate.T("notifications.overdueByOne")
+	case d < 0:
+		return uistate.T("notifications.overdueBy", -d)
+	case d == 0:
 		return uistate.T("bills.dueToday")
 	case d == 1:
 		return uistate.T("bills.dueTomorrow")
 	case d <= 30:
 		return uistate.T("bills.dueInDays", d)
 	default:
-		return pr.FormatDate(time.Unix(dueAt, 0))
+		return pr.FormatDate(alert.Due)
 	}
 }
 
 // notifyResolveLabel names the direct action an alert offers (C409).
-func notifyResolveLabel(k uistate.ResolveKind) string {
-	switch k {
-	case uistate.ResolveBillPaid:
+func notifyResolveLabel(action notifications.Action) string {
+	switch action.Kind {
+	case notifications.PayBill:
 		return uistate.T("notifications.resolveMarkPaid")
-	case uistate.ResolveBalanceConfirmed:
+	case notifications.ConfirmBalance:
 		return uistate.T("notifications.resolveMarkUpdated")
-	case uistate.ResolveTaskDone:
+	case notifications.CompleteTask:
 		return uistate.T("notifications.resolveMarkDone")
 	}
 	return ""
+}
+
+// notifyQuery reads from the kernel. A failure is logged and leaves the zero value, which the
+// page shows as having no alerts.
+func notifyQuery[T any](read func(context.Context, notifications.API) (T, error)) T {
+	var none T
+	host, err := uistate.Kernel()
+	if err == nil {
+		var value T
+		if value, err = read(context.Background(), host.Notifications); err == nil {
+			return value
+		}
+	}
+	if app := appstate.Default; app != nil {
+		app.Log().Error("the notifications could not be read", "err", err)
+	}
+	return none
+}
+
+// notifyTxnSearchLabel returns what finds a transaction in the ledger, for the dashboard's cards.
+// It is empty when the transaction is gone.
+func notifyTxnSearchLabel(txnID string) string {
+	app := appstate.Default
+	if app == nil {
+		return ""
+	}
+	txn, _ := app.TransactionByID(txnID)
+	return cmp.Or(strings.TrimSpace(txn.Payee), strings.TrimSpace(txn.Desc))
 }

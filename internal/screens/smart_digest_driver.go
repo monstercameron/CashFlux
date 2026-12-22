@@ -9,10 +9,13 @@
 package screens
 
 import (
+	"context"
 	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartdigest"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
@@ -95,18 +98,13 @@ func SmartDigestDriver(_ struct{}) ui.Node {
 		// Persist the updated delivered log (marks this period as delivered).
 		uistate.SaveDigestDeliveredLog(deliveredLog)
 
-		// Post to the notification feed. PrependNotifyFeed's ID-based dedup
-		// provides a second line of defence against double-posting.
-		uistate.PrependNotifyFeed([]uistate.FeedItem{
-			{
-				ID:    item.ID,
-				Title: item.Title,
-				Body:  item.Body,
-				At:    item.At,
-			},
+		// The kernel ignores a digest that was posted before.
+		notifyRun(func(ctx context.Context, host *apphost.Host) error {
+			_, err := host.Notifications.Post(ctx, notifications.Note{
+				ID: item.ID, Severity: notifications.Info, Title: notifications.Text{Fallback: item.Title}, Body: notifications.Text{Fallback: item.Body},
+			})
+			return err
 		})
-		// Bump the data revision so the notification bell badge updates.
-		uistate.BumpDataRevision()
 
 		return nil
 	}, effectKey)

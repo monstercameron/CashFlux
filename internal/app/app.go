@@ -490,10 +490,8 @@ func Run() {
 	bootTiming.EndPhase("postMountNotificationScheduleMs")
 	bootTiming.BeginPhase("postMountTailWiringMs")
 
-	// Re-evaluate budget/alert conditions after every user transaction mutation
-	// (C122): register an observer so overspend notifications appear immediately
-	// after a Quick-Add or delete, not just at next reload. runNotifyCatchUp
-	// dedupes by key, so re-running never duplicates already-shown notifications.
+	// The notification bell has the alerts checked after every redraw. Transactions written
+	// without one count as well (C122).
 	if appstate.Default != nil {
 		appstate.Default.OnTxnMutated(func() { runNotifyCatchUp() })
 		// Wire the household role guard (R29 / C273): resolve the acting identity's

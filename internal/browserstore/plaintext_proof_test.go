@@ -66,7 +66,7 @@ func TestSampleHouseholdSessionLeavesZeroPlaintext(t *testing.T) {
 	// then exercise every audited side-copy family with their serialized state.
 	uistate.PersistTxFilter(uistate.TxFilter{Text: "Blue Bottle ENC3 1,850"})
 	uistate.DismissReviewItem(txn.ID)
-	uistate.PersistNotifyFeed([]uistate.FeedItem{{ID: "enc3-proof", Title: "Blue Bottle ENC3 reviewed: 1,850"}})
+	uistate.KVSet("cashflux:notify:feed", `[{"id":"enc3-proof","title":"Blue Bottle ENC3 reviewed: 1,850"}]`)
 	uistate.KVSet("cashflux:notifhistory", `[{"message":"Blue Bottle ENC3 reviewed"}]`)
 	uistate.SettingKVSet("cashflux:learn-tally", `{"Blue Bottle ENC3":"Dining"}`)
 	state := map[string]string{

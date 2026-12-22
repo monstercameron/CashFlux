@@ -5,7 +5,7 @@
 package screens
 
 import (
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -14,7 +14,7 @@ import (
 
 // notifMemberLensProps drives the Notification Center's member filter (C407).
 type notifMemberLensProps struct {
-	Members  []domain.Member
+	Members  []notifications.Member
 	Selected string
 	OnPick   func(string)
 }
@@ -22,8 +22,7 @@ type notifMemberLensProps struct {
 // notifMemberLens is the "whose alerts" filter. Its own component because it
 // owns a change hook and sits inside a summary tile that returns early.
 //
-// Picking a member does NOT hide household-wide alerts — see
-// FeedItem.MatchesMemberFilter. A lens that hid unassigned work would let an
+// Picking a member does NOT hide household-wide alerts. A lens that hid unassigned work would let an
 // overdue bill nobody claimed go permanently unseen in a household where each
 // person uses their own view.
 func notifMemberLens(props notifMemberLensProps) ui.Node {
@@ -44,7 +43,7 @@ func notifMemberLens(props notifMemberLensProps) ui.Node {
 // notifMemberChip names the member an alert belongs to, on the row (C407).
 // Household-wide alerts get no chip: "everyone" is the default, and a chip on
 // every row would be noise that makes the assigned ones harder to spot.
-func notifMemberChip(memberID string, members []domain.Member) ui.Node {
+func notifMemberChip(memberID string, members []notifications.Member) ui.Node {
 	if memberID == "" {
 		return Fragment()
 	}

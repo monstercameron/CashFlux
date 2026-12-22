@@ -14,6 +14,7 @@ const (
 	TargetTxn     TargetKind = "txn"     // a specific transaction (unusual/large charge, paycheck)
 	TargetAccount TargetKind = "account" // a specific account (stale/low balance, bill-due source)
 	TargetBudget  TargetKind = "budget"  // a specific budget (near/over threshold)
+	TargetTask    TargetKind = "task"    // a specific to-do (reminder)
 )
 
 // Target is the specific entity a notification points at.
@@ -43,10 +44,12 @@ func ParseTarget(id string) Target {
 		return Target{TargetAccount, beforeAt(strings.TrimPrefix(occ, "lowbal:"))}
 	}
 	switch rule {
-	case "default-stale", "default-bill-due":
+	case RuleTaskReminder:
+		return Target{TargetTask, beforeAt(occ)}
+	case RuleStale, RuleBillDue:
 		// occ = "<acctID>@<week|date>"
 		return Target{TargetAccount, beforeAt(occ)}
-	case "default-budget":
+	case RuleBudget:
 		// occ = "<budgetID>:<state>@<month>"
 		return Target{TargetBudget, beforeColon(beforeAt(occ))}
 	}

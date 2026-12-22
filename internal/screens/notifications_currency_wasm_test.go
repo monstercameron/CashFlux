@@ -39,7 +39,7 @@ func TestPrimaryNotificationGoalWinsRefreshWhenAllocationRatesChange(t *testing.
 	}
 	uistate.BumpDataRevision()
 	f.Stabilize()
-	if !strings.Contains(f.Text(), goal.Name) || !strings.Contains(uistate.KVGet(winsSeenKey), "goal:"+goal.Name) {
+	if !strings.Contains(f.Text(), goal.Name) || !strings.Contains(uistate.KVGet("cashflux:wins-seen"), "goal:"+goal.Name) {
 		t.Fatal("rate revision did not celebrate the known-complete goal with its original seen key")
 	}
 	settings.FXRates = nil

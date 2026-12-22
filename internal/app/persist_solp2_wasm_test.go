@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +20,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/history"
 	"github.com/monstercameron/CashFlux/internal/keyring"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/screens"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -565,44 +563,14 @@ func TestSOLP2SlicedMirrorEncodingAndCancellation(t *testing.T) {
 	}
 }
 
-func TestSOLP2NotifyJobProfile3300(t *testing.T) {
-	a := solp1App(t)
-	job := newNotifyCandidateJob(a, time.Now(), notify.RuleConfig{})
-	var longest time.Duration
-	steps := 0
-	for {
-		start := time.Now()
-		done := job.Step()
-		longest = max(longest, time.Since(start))
-		steps++
-		if done {
-			break
-		}
-	}
-	t.Logf("SOLP2 notification producers: steps=%d longest=%.3f ms", steps, float64(longest.Microseconds())/1000)
-	if longest > 50*time.Millisecond {
-		t.Fatalf("notification slice exceeded 50 ms: %s", longest)
-	}
-	if steps < 10 {
-		t.Fatal("candidate producers were not separated")
-	}
-	// No dropped or renamed candidates: the preview and scheduled runner share
-	// this exact producer list, including owner routing.
-	for _, candidate := range job.candidates {
-		if strings.TrimSpace(candidate.RuleID) == "" {
-			t.Fatal("candidate lost its rule")
-		}
-	}
-}
-
 func TestSOLP2NotificationObserverDefersAndCancelsObsoleteWork(t *testing.T) {
 	a := solp1App(t)
-	oldSuspended := suspendAutosave
-	suspendAutosave = false
+	oldSuspended, oldHydrated := suspendAutosave, hydrationSucceeded
+	suspendAutosave, hydrationSucceeded = false, true
 	_ = a.Transactions()
 	oldObserve := notifySliceObserve
 	t.Cleanup(func() {
-		suspendAutosave = oldSuspended
+		suspendAutosave, hydrationSucceeded = oldSuspended, oldHydrated
 		notifySchedule.epoch++
 		if notifySchedule.timer != nil {
 			notifySchedule.timer.Stop()
@@ -614,7 +582,7 @@ func TestSOLP2NotificationObserverDefersAndCancelsObsoleteWork(t *testing.T) {
 		notifySchedule.timer.Stop()
 	}
 	steps := make(chan uint64, 4)
-	notifySliceObserve = func(time.Duration) {
+	notifySliceObserve = func() {
 		select {
 		case steps <- notifySchedule.epoch:
 		default:
@@ -650,7 +618,7 @@ func TestSOLP2NotificationObserverDefersAndCancelsObsoleteWork(t *testing.T) {
 	}
 }
 
-func TestSOLP2NotificationHighExpenseSlices3300(t *testing.T) {
+func TestSOLP2NotificationCheckTime3300(t *testing.T) {
 	a := solp1App(t)
 	rows := a.Transactions()
 	for i := range rows {
@@ -659,18 +627,22 @@ func TestSOLP2NotificationHighExpenseSlices3300(t *testing.T) {
 	if err := a.Store().PutTransactionsAtomic(rows); err != nil {
 		t.Fatal(err)
 	}
-	job := newNotifyCandidateJob(a, time.Now(), notify.RuleConfig{})
-	var longest time.Duration
-	for {
-		start := time.Now()
-		done := job.Step()
-		longest = max(longest, time.Since(start))
-		if done {
-			break
-		}
+	var took []time.Duration
+	notifyCheckObserve = func(d time.Duration) { took = append(took, d) }
+	t.Cleanup(func() {
+		notifyCheckObserve = nil
+		notifySchedule.epoch++
+		stopNotifyTimer()
+	})
+	checkAlerts(a)
+	checkAlerts(a)
+	rows[0].Desc = "Changed"
+	if err := a.PutTransaction(rows[0]); err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("SOLP2 high-expense notifications: rows=3300 longest=%s candidates=%d", longest, len(job.candidates))
-	if longest > 50*time.Millisecond {
-		t.Fatalf("notification slice exceeded 50 ms: %s", longest)
+	checkAlerts(a)
+	t.Logf("SOLP2 notification check over %d rows: first %s, unchanged %s, after one edit %s", len(rows), took[0], took[1], took[2])
+	if took[2] > 150*time.Millisecond {
+		t.Errorf("the check after one edit took %s", took[2])
 	}
 }

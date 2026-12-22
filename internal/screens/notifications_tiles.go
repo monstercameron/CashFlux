@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/id"
-	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/notificationview"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -75,44 +75,29 @@ func notifPipelineTone(tone string) string {
 // altering individual read states.
 func notifSummaryWidget(props notifProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
-	feedAtom := uistate.UseNotifyFeed()
-	feed := feedAtom.Get()
-	now := time.Now().Unix()
-
-	view := liveNotifyTab(UseNotifyView().Get())
 	filter := uistate.UseNotifyFilter()
 	memberFilter := uistate.UseNotifyMemberFilter()
+	last := useNotifyDismissed()
+	view := liveNotifyTab(UseNotifyView().Get())
+	lens := notifyLens()
 
-	needsBucket := notificationview.Select(feed, now, notificationview.Filter{View: notificationview.ViewNeeds})
-	watchingBucket := notificationview.Select(feed, now, notificationview.Filter{View: notificationview.ViewWatching})
-	bucket := needsBucket
-	if view == notificationview.ViewWatching {
-		bucket = watchingBucket
-	}
-
-	visible := bucket
-	memberID := memberFilter.Get()
-	if memberID != "" {
-		visible = make([]uistate.FeedItem, 0, len(bucket))
-		for _, item := range bucket {
-			if item.MatchesMemberFilter(memberID) {
-				visible = append(visible, item)
-			}
-		}
-	}
-
-	// Session-stable baseline: captured once on first mount so the catch-up
-	// badge doesn't vanish when the open-effect stamps last-seen = now.
-	initialSeen := ui.UseMemo(loadLastSeen, "notif-summary-seen-init")
-	seen := ui.UseState(initialSeen)
-	counts := notificationview.Count(visible, seen.Get())
-	newCount, unread := counts.New, counts.Unread
-	crit, warn, info := counts.Critical, counts.Warning, counts.Info
-
+	// What is new stays new while the page is open, although opening it counts as the visit.
+	since := ui.UseState(time.Time{})
+	lens.Since = since.Get()
+	page := notifyPage(lens)
 	ui.UseEffect(func() func() {
-		saveLastSeen(now)
+		since.Set(page.LastVisit)
+		notifyRun(func(ctx context.Context, host *apphost.Host) error {
+			_, err := host.Notifications.Visit(ctx)
+			return err
+		})
 		return nil
 	}, "notif-open-once")
+
+	counts := page.Counts
+	crit, warn, info := counts.Critical, counts.Warning, counts.Info
+	newCount, unread, visible := counts.New, counts.Unread, crit+warn+info
+	memberID := memberFilter.Get()
 
 	f := filter.Get()
 	pick := func(sev string) func() { return func() { filter.Set(sev) } }
@@ -127,39 +112,33 @@ func notifSummaryWidget(props notifProps) ui.Node {
 	}
 
 	doMarkAllRead := func() {
-		items := feedAtom.Get()
-		next := make([]uistate.FeedItem, len(items))
-		copy(next, items)
-		for i := range next {
-			next[i].Read = true
-		}
-		feedAtom.Set(next)
-		uistate.PersistNotifyFeed(next)
+		notifyRun(func(ctx context.Context, host *apphost.Host) error {
+			_, err := host.Notifications.SetRead(ctx, true, page.Unread...)
+			return err
+		})
 	}
 	doOpenAlertSettings := func() { uistate.OpenGlobalSettingsAt("alerts") }
 	doClearAll := func() {
-		n := len(feedAtom.Get())
-		uistate.ConfirmModalLabeled(uistate.T("notifications.clearAllConfirm", n),
+		uistate.ConfirmModalLabeled(uistate.T("notifications.clearAllConfirm", page.Total),
 			uistate.T("notifications.clearAll"), true, func(ok bool) {
-				if !ok {
-					return
+				if ok {
+					dismissAlerts(last, uistate.T("notifications.clearedNotice"), func(ctx context.Context, n notifications.API) (notifications.Dismissed, error) {
+						return n.DismissAll(ctx)
+					})
 				}
-				feedAtom.Set(nil)
-				uistate.PersistNotifyFeed(nil)
-				uistate.PostNotice(uistate.T("notifications.clearedNotice"), false)
 			})
 	}
 
 	heroModel := notificationview.BuildHeroModel(notificationview.HeroInput{
 		View:          view,
-		Total:         len(visible),
-		Counts:        counts,
-		NeedsCount:    len(needsBucket),
-		WatchingCount: len(watchingBucket),
+		Total:         visible,
+		Counts:        notificationview.Counts(counts),
+		NeedsCount:    page.NeedsYou,
+		WatchingCount: page.Watching,
 	})
 
 	var heroPills []ui.Node
-	if len(visible) > 0 {
+	if visible > 0 {
 		if unread > 0 {
 			heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
 				Label: uistate.T("notifications.unreadCount", unread),
@@ -172,7 +151,7 @@ func notifSummaryWidget(props notifProps) ui.Node {
 			}))
 		}
 	}
-	if newCount > 0 && seen.Get() > 0 {
+	if newCount > 0 {
 		label := uistate.T("notifications.sinceLastVisitOne")
 		if newCount > 1 {
 			label = uistate.T("notifications.sinceLastVisit", newCount)
@@ -236,7 +215,7 @@ func notifSummaryWidget(props notifProps) ui.Node {
 	// whenever there are alerts in the bucket, keeping destructive Clear all
 	// isolated on the trailing edge.
 	var bulkBar ui.Node = Fragment()
-	if len(bucket) > 0 {
+	if page.InTab > 0 {
 		safeBtns := []ui.Node{}
 		if unread > 0 && !markAllInHero {
 			safeBtns = append(safeBtns, uiw.ActionButton(uiw.ActionButtonProps{
@@ -285,8 +264,8 @@ func notifSummaryWidget(props notifProps) ui.Node {
 	// whenever the bucket has items OR a member lens is active (so the user can
 	// always reset an empty member lens).
 	var filterBar ui.Node = Fragment()
-	members := props.App.Members()
-	if len(bucket) > 0 || memberID != "" {
+	members := page.Members
+	if page.InTab > 0 || memberID != "" {
 		chips := []ui.Node{
 			ui.CreateElement(notifSevChip, notifSevChipProps{
 				Kind: "all", Label: uistate.T("notifications.filterAll"), Count: -1,
@@ -396,28 +375,20 @@ func notifSevChip(props notifSevChipProps) ui.Node {
 // and scannable while keeping all critical alerts immediately visible.
 func notifListWidget(props notifProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
-	feedAtom := uistate.UseNotifyFeed()
-	filter := uistate.UseNotifyFilter()
-	memberFilter := uistate.UseNotifyMemberFilter()
+	last := useNotifyDismissed()
 	pr := uistate.UsePrefs().Get()
-	feed := feedAtom.Get()
 	now := time.Now().Unix()
-	view := liveNotifyTab(UseNotifyView().Get())
-
-	bucketAll := notificationview.Select(feed, now, notificationview.Filter{View: view})
-	visible := notificationview.Select(feed, now, notificationview.Filter{
-		View: view, MemberID: memberFilter.Get(), Severity: filter.Get(),
-	})
-	uistate.SortForAttention(visible, now)
+	lens := notifyLens()
+	page := notifyPage(lens)
 
 	undoNode := ui.CreateElement(notifUndoBar, struct{}{})
 
-	if len(visible) == 0 {
+	if page.Shown == 0 {
 		// When a filter (severity or member) narrowed a populated bucket to 0,
 		// show a quiet callout explaining why the list is empty. When the whole
 		// bucket is empty, the positive/neutral StatusHero above already carries
 		// the calm all-clear message, so avoid duplicating a second empty card.
-		if filter.Get() != "" || memberFilter.Get() != "" {
+		if lens.Severity != "" || lens.MemberID != "" {
 			return Div(css.Class("cf-stack"),
 				undoNode,
 				uiw.Callout(uiw.CalloutProps{
@@ -430,66 +401,75 @@ func notifListWidget(props notifProps) ui.Node {
 		return undoNode
 	}
 
-	groups := notificationview.GroupItems(visible, notifGroupMin)
-	members := props.App.Members()
-	routes := uistate.NotifyRoutes()
-
-	buildRow := func(it uistate.FeedItem) ui.Node {
-		id := it.ID
-		isRead := it.Read
-		timeStr := relativeTime(it.At, now)
+	buildRow := func(it notifications.Alert) ui.Node {
+		timeStr := relativeTime(it.RaisedAt.Unix(), now)
 		if timeStr == "" {
-			timeStr = pr.FormatDate(time.Unix(it.At, 0))
+			timeStr = pr.FormatDate(it.RaisedAt)
 		}
-		if it.DueAt > 0 {
-			timeStr = notifyDueLabel(it.DueAt, now, pr)
+		if !it.Due.IsZero() {
+			timeStr = notifyDueLabel(it, pr)
 		}
 		return ui.CreateElement(notifyRow, notifyRowProps{
-			Members: members,
-			NowUnix: now,
-			Route:   uistate.RouteForNotifyIDFrom(routes, it.ID),
+			Members: page.Members,
 			Item:    it,
 			TimeStr: timeStr,
-			OnRead:  func() { uistate.MarkFeedItemRead(id, !isRead) },
-			OnDismiss: func() {
-				uistate.DismissFeedItem(id)
-				uistate.PostNotice(uistate.T("notifications.dismissedNotice"), false)
+			OnRead: func() {
+				notifyRun(func(ctx context.Context, host *apphost.Host) error {
+					_, err := host.Notifications.SetRead(ctx, !it.Read, it.ID)
+					return err
+				})
 			},
-			OnSnoozeFor: func(days int) { uistate.SnoozeFeedItem(id, time.Now().Unix()+int64(days)*86400) },
-			OnResolve:   func(r uistate.Resolution) { resolveNotification(id, r) },
+			OnDismiss: func() {
+				dismissAlerts(last, uistate.T("notifications.dismissedNotice"), func(ctx context.Context, n notifications.API) (notifications.Dismissed, error) {
+					return n.Dismiss(ctx, it.ID)
+				})
+			},
+			OnSnoozeFor: func(days int) {
+				notifyRun(func(ctx context.Context, host *apphost.Host) error {
+					_, err := host.Notifications.Snooze(ctx, days, it.ID)
+					return err
+				})
+			},
+			OnResolve: func() { settleAlert(it) },
 		})
 	}
 
-	rows := make([]ui.Node, 0, len(groups))
-	for _, group := range groups {
-		group := group
+	rows := make([]ui.Node, 0, len(page.Entries))
+	for _, entry := range page.Entries {
 		var node ui.Node
-		if group.Kind == "" {
-			node = buildRow(group.Items[0])
+		key := "item:" + entry.Alerts[0].ID
+		if entry.RuleID == "" {
+			node = buildRow(entry.Alerts[0])
 		} else {
-			kind := group.Kind
+			key = "group:" + entry.RuleID
+			ids := make([]string, len(entry.Alerts))
+			for i, alert := range entry.Alerts {
+				ids[i] = alert.ID
+			}
 			node = ui.CreateElement(notifGroupRow, notifGroupRowProps{
-				Kind: kind, Severity: group.Items[0].Severity,
-				Summary: notifyGroupSummary(kind, len(group.Items)), Count: len(group.Items),
-				Items: group.Items, RenderItem: buildRow,
+				Kind: entry.RuleID, Severity: string(entry.Alerts[0].Severity),
+				Summary: notifyGroupSummary(entry.RuleID, len(entry.Alerts)), Count: len(entry.Alerts),
+				Items: entry.Alerts, RenderItem: buildRow,
 				OnDismissAll: func() {
-					uistate.RemoveFeedItems(func(fi uistate.FeedItem) bool { return notificationview.Kind(fi.ID) == kind })
+					dismissAlerts(last, uistate.T("notifications.dismissedMany", len(ids)), func(ctx context.Context, n notifications.API) (notifications.Dismissed, error) {
+						return n.Dismiss(ctx, ids...)
+					})
 				},
 			})
 		}
-		rows = append(rows, WithKey(node, group.Key()))
+		rows = append(rows, WithKey(node, key))
 	}
 
 	feedTitle := uistate.T("notifRedesign.feedTitleNeeds")
 	feedSub := uistate.T("notifRedesign.feedSubNeeds")
-	if view == notificationview.ViewWatching {
+	if lens.Tab == notifications.Watching {
 		feedTitle = uistate.T("notifRedesign.feedTitleWatching")
 		feedSub = uistate.T("notifRedesign.feedSubWatching")
 	}
 
-	badgeLabel := fmt.Sprintf("%d", len(visible))
-	if len(visible) != len(bucketAll) && len(bucketAll) > 0 {
-		badgeLabel = uistate.T("notifRedesign.showingCount", len(visible), len(bucketAll))
+	badgeLabel := fmt.Sprintf("%d", page.Shown)
+	if page.Shown != page.InTab {
+		badgeLabel = uistate.T("notifRedesign.showingCount", page.Shown, page.InTab)
 	}
 
 	feedCard := uiw.Card(uiw.CardProps{
@@ -515,16 +495,20 @@ func notifListWidget(props notifProps) ui.Node {
 	)
 }
 
-// notifUndoBar offers one-level undo for the most recently dismissed
-// notification inside a shared ui.Callout banner.
+// notifUndoBar offers to bring back what was dismissed last inside a shared ui.Callout banner.
 func notifUndoBar(props struct{}) ui.Node {
-	_ = uistate.UseNotifyFeed().Get()
+	last := useNotifyDismissed()
+	gone := last.Get()
 	doUndo := func() {
-		if uistate.UndoLastFeedDismiss() {
+		if notifyRun(func(ctx context.Context, host *apphost.Host) error {
+			_, err := host.Notifications.Restore(ctx, *gone)
+			return err
+		}) {
+			last.Set(nil)
 			uistate.PostNotice(uistate.T("notifications.undoRestored"), false)
 		}
 	}
-	if !uistate.HasUndoableFeedDismiss() {
+	if gone == nil {
 		return Fragment()
 	}
 	return Div(css.Class("cf-reveal"), Attr("data-testid", "notif-undo-bar"),
@@ -543,37 +527,37 @@ func notifUndoBar(props struct{}) ui.Node {
 	)
 }
 
-// resolveNotification performs an alert's direct resolution and dismisses it
-// (C409).
-func resolveNotification(feedID string, r uistate.Resolution) {
-	app := appstate.Default
-	if app == nil || !r.Resolvable() {
+// settleAlert does what an alert asks for and removes it. The area that owns the record does the
+// work.
+func settleAlert(alert notifications.Alert) {
+	act := alert.Action
+	if !notifyRun(func(ctx context.Context, host *apphost.Host) error {
+		switch act.Kind {
+		case notifications.PayBill:
+			receipt, err := host.Recurring.MarkPaid(ctx, act.ID, act.Day)
+			if err != nil {
+				return err
+			}
+			uistate.PostKernelUndo(uistate.T("notifications.resolvedPaid"), receipt)
+		case notifications.ConfirmBalance:
+			receipt, err := host.Accounts.ConfirmBalances(ctx, act.ID)
+			if err != nil {
+				return err
+			}
+			uistate.PostKernelUndo(uistate.T("notifications.resolvedUpdated"), receipt)
+		case notifications.CompleteTask:
+			outcome, err := host.Tasks.Complete(ctx, act.ID)
+			if err != nil {
+				return err
+			}
+			uistate.PostKernelUndo(uistate.T("notifications.resolvedDone"), outcome.Receipt)
+		}
+		return nil
+	}) {
 		return
 	}
-	switch r.Kind {
-	case uistate.ResolveBillPaid:
-		if !doRecurring(func(ctx context.Context, api recurringkernel.API) error {
-			_, err := api.MarkPaid(ctx, r.EntityID, r.Occurrence)
-			return err
-		}) {
-			return
-		}
-		uistate.PostNotice(uistate.T("notifications.resolvedPaid"), false)
-	case uistate.ResolveBalanceConfirmed:
-		if err := app.TouchAccountBalance(r.EntityID, time.Now()); err != nil {
-			uistate.PostNotice(err.Error(), true)
-			return
-		}
-		uistate.PostNotice(uistate.T("notifications.resolvedUpdated"), false)
-	case uistate.ResolveTaskDone:
-		if err := app.CompleteTask(r.EntityID, id.New(), time.Now()); err != nil {
-			uistate.PostNotice(err.Error(), true)
-			return
-		}
-		uistate.PostNotice(uistate.T("notifications.resolvedDone"), false)
-	default:
-		return
-	}
-	uistate.DismissFeedItem(feedID)
-	uistate.BumpDataRevision()
+	notifyRun(func(ctx context.Context, host *apphost.Host) error {
+		_, err := host.Notifications.Dismiss(ctx, alert.ID)
+		return err
+	})
 }

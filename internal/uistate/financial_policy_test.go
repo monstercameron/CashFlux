@@ -43,13 +43,6 @@ func TestFinancialPolicyParsersPreserveDefaultsAndStoredIntent(t *testing.T) {
 	if pct, err := ParseInflationPct("4.125"); err != nil || pct != 4.125 {
 		t.Fatal(pct, err)
 	}
-	routes, err := ParseNotifyRoutes(`[{"prefix":"same","route":"/first"},{"prefix":"same","route":"/second"}]`)
-	if err != nil || len(routes) != 2 || routes[0].Route != "/first" || routes[1].Route != "/second" {
-		t.Fatal("route precedence changed", routes, err)
-	}
-	if routes, err := ParseNotifyRoutes("[]"); err != nil || !reflect.DeepEqual(routes, defaultNotifyRoutes()) {
-		t.Fatal(routes, err)
-	}
 }
 
 func TestFinancialPolicyParsersRejectCorruptSourcesWithoutInventingDefaults(t *testing.T) {
@@ -65,11 +58,6 @@ func TestFinancialPolicyParsersRejectCorruptSourcesWithoutInventingDefaults(t *t
 			if err := parse(raw); err == nil {
 				t.Errorf("%s accepted %q", name, raw)
 			}
-		}
-	}
-	for _, raw := range []string{"{broken", " ", "null", "{}", "true"} {
-		if _, err := ParseNotifyRoutes(raw); err == nil {
-			t.Errorf("routes accepted %q", raw)
 		}
 	}
 	for _, raw := range []string{"NaN", "+Inf", "-100", "broken", " ", "null"} {

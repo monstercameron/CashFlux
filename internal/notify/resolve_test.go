@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: MIT
 
-package uistate_test
+package notify
 
 import (
 	"testing"
 	"time"
-
-	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 // ─── C409: an alert's id is a durable reference to what it is about ──────────
 
 func TestResolutionForBillDue(t *testing.T) {
-	got := uistate.ResolutionFor("default-bill-due@acct-card@2026-08-22")
-	if !got.Resolvable() || got.Kind != uistate.ResolveBillPaid {
+	got := ResolutionFor("default-bill-due@acct-card@2026-08-22")
+	if !got.Resolvable() || got.Kind != ResolveBillPaid {
 		t.Fatalf("got %+v, want a bill-paid resolution", got)
 	}
 	if got.EntityID != "acct-card" {
@@ -28,7 +26,7 @@ func TestResolutionForBillDue(t *testing.T) {
 // separator — splitting from the left would cut it in half and mark the wrong
 // thing paid.
 func TestResolutionForBillWithASeparatorInItsID(t *testing.T) {
-	got := uistate.ResolutionFor("default-bill-due@recurring:rec-studentloan@2026-09-05")
+	got := ResolutionFor("default-bill-due@recurring:rec-studentloan@2026-09-05")
 	if got.EntityID != "recurring:rec-studentloan" {
 		t.Errorf("EntityID = %q, want the whole recurring id", got.EntityID)
 	}
@@ -38,8 +36,8 @@ func TestResolutionForBillWithASeparatorInItsID(t *testing.T) {
 }
 
 func TestResolutionForStaleBalance(t *testing.T) {
-	got := uistate.ResolutionFor("default-stale@acct-hysa@2026-W33")
-	if got.Kind != uistate.ResolveBalanceConfirmed || got.EntityID != "acct-hysa" {
+	got := ResolutionFor("default-stale@acct-hysa@2026-W33")
+	if got.Kind != ResolveBalanceConfirmed || got.EntityID != "acct-hysa" {
 		t.Errorf("got %+v, want a balance-confirmed resolution for acct-hysa", got)
 	}
 	if !got.Occurrence.IsZero() {
@@ -61,7 +59,7 @@ func TestResolutionForRefusesToGuess(t *testing.T) {
 		"no-at-sign",
 		"default-bill-due@",
 	} {
-		if got := uistate.ResolutionFor(id); got.Resolvable() {
+		if got := ResolutionFor(id); got.Resolvable() {
 			t.Errorf("ResolutionFor(%q) = %+v, want no resolution", id, got)
 		}
 	}
@@ -69,9 +67,9 @@ func TestResolutionForRefusesToGuess(t *testing.T) {
 
 // C403: a to-do reminder resolves by completing the to-do.
 func TestResolutionForTaskReminder(t *testing.T) {
-	r := uistate.ResolutionFor("default-task-reminder@t-42@2026-08-18")
-	if r.Kind != uistate.ResolveTaskDone {
-		t.Fatalf("Kind = %q, want %q", r.Kind, uistate.ResolveTaskDone)
+	r := ResolutionFor("default-task-reminder@t-42@2026-08-18")
+	if r.Kind != ResolveTaskDone {
+		t.Fatalf("Kind = %q, want %q", r.Kind, ResolveTaskDone)
 	}
 	if r.EntityID != "t-42" {
 		t.Errorf("EntityID = %q, want %q", r.EntityID, "t-42")
@@ -81,35 +79,7 @@ func TestResolutionForTaskReminder(t *testing.T) {
 	}
 	// A malformed key resolves to nothing rather than to a task id that would
 	// complete the wrong to-do.
-	if got := uistate.ResolutionFor("default-task-reminder@2026-08-18"); got.Resolvable() {
+	if got := ResolutionFor("default-task-reminder@2026-08-18"); got.Resolvable() {
 		t.Errorf("a key with no task id resolved to %+v", got)
-	}
-}
-
-// ─── C407: the member lens ───────────────────────────────────────────────────
-
-// A member lens must NOT hide household-wide alerts. "What needs me" has to
-// include the things that need somebody and were never assigned, or an
-// unassigned overdue bill goes permanently unseen in a household where everyone
-// uses their own view.
-func TestMemberFilterKeepsHouseholdWideAlerts(t *testing.T) {
-	mine := uistate.FeedItem{ID: "a", MemberID: "m-cam"}
-	theirs := uistate.FeedItem{ID: "b", MemberID: "m-alex"}
-	everyone := uistate.FeedItem{ID: "c"}
-
-	if !mine.MatchesMemberFilter("m-cam") {
-		t.Error("my own alert was filtered out of my lens")
-	}
-	if theirs.MatchesMemberFilter("m-cam") {
-		t.Error("another member's alert passed my lens")
-	}
-	if !everyone.MatchesMemberFilter("m-cam") {
-		t.Error("an unassigned alert was hidden — this is how work nobody claimed goes unseen")
-	}
-	// No lens shows everything.
-	for _, it := range []uistate.FeedItem{mine, theirs, everyone} {
-		if !it.MatchesMemberFilter("") {
-			t.Errorf("%s was hidden with no lens set", it.ID)
-		}
 	}
 }

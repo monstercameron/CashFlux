@@ -478,15 +478,15 @@ func TestSpendReportLinkLandsOnItsSection(t *testing.T) {
 // what a shipped rule shows. This fails when a rule is added without one.
 func TestEveryAlertRuleHasALabel(t *testing.T) {
 	files := readInternal(t)
-	rules, ok := files["notify/defaults.go"]
+	rules, ok := files["notify/candidate.go"]
 	if !ok {
-		t.Fatal("notify/defaults.go not found")
+		t.Fatal("notify/candidate.go not found")
 	}
 	settings, ok := files["app/settings.go"]
 	if !ok {
 		t.Fatal("app/settings.go not found")
 	}
-	ids := regexp.MustCompile(`ID:\s*"(default-[a-z-]+)"`).FindAllStringSubmatch(rules, -1)
+	ids := regexp.MustCompile(`Rule[A-Za-z]+\s*=\s*"(default-[a-z-]+)"`).FindAllStringSubmatch(rules, -1)
 	if len(ids) == 0 {
 		t.Fatal("found no default rule ids — this guard would pass vacuously")
 	}

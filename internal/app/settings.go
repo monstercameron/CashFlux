@@ -33,6 +33,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -452,25 +453,21 @@ func alertRow(props alertRowProps) uic.Node {
 		uistate.RequestPersist() // same landmine as the toggle above
 	})
 
-	// C408: "Test this rule" runs buildNotifyCandidates against today's data
-	// without consuming occurrences.
+	// C408: "Test this rule" shows what the rule finds today without raising it.
 	preview := uic.UseState("")
 	runTest := func() {
-		app := appstate.Default
-		if app == nil {
+		host, err := uistate.Kernel()
+		var found []notifications.Alert
+		if err == nil {
+			found, err = host.Notifications.Preview(context.Background(), props.RuleID)
+		}
+		if err != nil {
+			preview.Set(uistate.KernelProblem(err))
 			return
 		}
-		cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
-		var n int
-		var first string
-		for _, c := range buildNotifyCandidates(app, time.Now(), cfg) {
-			if c.RuleID != props.RuleID {
-				continue
-			}
-			n++
-			if first == "" {
-				first = c.Title
-			}
+		n, first := len(found), ""
+		if n > 0 {
+			first = uistate.ResolveText(found[0].Title)
 		}
 		switch {
 		case n == 0:

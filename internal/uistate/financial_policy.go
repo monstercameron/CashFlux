@@ -3,10 +3,8 @@
 package uistate
 
 import (
-	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -165,30 +163,6 @@ type RetirementPlan struct {
 // than applying it invisibly.
 const DefaultReturnPct = 7.0
 
-// NotifyRoute is one entry of the notification link config: a notification ID prefix (the
-// rule that produced it, e.g. "default-bill-due") and the in-app path it links to.
-type NotifyRoute struct {
-	Prefix string `json:"prefix"`
-	Route  string `json:"route"`
-}
-
-// defaultNotifyRoutes is the seed config used until the user overrides it. It is DATA
-// (persisted + overridable at runtime via SetNotifyRoutes), not compiled-in behaviour —
-// changing where a notification links needs no code change, just a new stored config.
-func defaultNotifyRoutes() []NotifyRoute {
-	return []NotifyRoute{
-		{"default-bill-due", "/bills"},
-		{"default-budget", "/budgets"},
-		{"default-stale", "/accounts"},
-		{"default-low", "/accounts"},
-		{"default-goal", "/goals"},
-		{"default-large", "/transactions"},
-		{"default-unusual", "/transactions"},
-		{"default-paycheck", "/transactions"},
-		{"default-digest", "/reports"},
-	}
-}
-
 // ParseDebtConfig shares the debt page's partial-override defaults and bands.
 func ParseDebtConfig(raw string) (DebtConfig, error) {
 	c := defaultDebtConfig()
@@ -254,22 +228,4 @@ func ParseInflationPct(raw string) (float64, error) {
 		return 0, fmt.Errorf("inflation assumption is unavailable: invalid annual percentage")
 	}
 	return f, nil
-}
-
-// ParseNotifyRoutes preserves first-match order and the page's empty-list default.
-func ParseNotifyRoutes(raw string) ([]NotifyRoute, error) {
-	if raw == "" {
-		return defaultNotifyRoutes(), nil
-	}
-	if !strings.HasPrefix(strings.TrimSpace(raw), "[") {
-		return nil, fmt.Errorf("notification routes must be a JSON array")
-	}
-	var rs []NotifyRoute
-	if err := json.Unmarshal([]byte(raw), &rs); err != nil {
-		return nil, fmt.Errorf("notification routes are unavailable: %w", err)
-	}
-	if len(rs) == 0 {
-		return defaultNotifyRoutes(), nil
-	}
-	return rs, nil
 }

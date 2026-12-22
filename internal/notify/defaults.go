@@ -41,19 +41,19 @@ const defaultUnusualFloorMinor = 5000
 func DefaultRules() []Rule {
 	inApp := []Channel{ChannelInApp}
 	return []Rule{
-		{ID: "default-bill-due", Event: EventBillDue, Enabled: true, Channels: inApp, Threshold: defaultBillLeadDays},
-		{ID: "default-budget", Event: EventBudgetThreshold, Enabled: true, Channels: inApp},
-		{ID: "default-stale", Event: EventStaleBalance, Enabled: true, Channels: inApp},
-		{ID: "default-digest", Event: EventDigest, Enabled: true, Channels: inApp},
-		{ID: "default-backup", Event: EventBackupDue, Enabled: true, Channels: inApp},
-		{ID: "default-large", Event: EventLargeTransaction, Enabled: true, Channels: inApp, Threshold: defaultLargeTxnMinor},
-		{ID: "default-low-balance", Event: EventLowBalance, Enabled: true, Channels: inApp, Threshold: defaultLowBalanceMinor},
-		{ID: "default-paycheck", Event: EventPaycheckLanded, Enabled: true, Channels: inApp, Threshold: defaultPaycheckMinor},
-		{ID: "default-unusual", Event: EventUnusualCharge, Enabled: true, Channels: inApp, Threshold: defaultUnusualFloorMinor},
+		{ID: RuleBillDue, Event: EventBillDue, Enabled: true, Channels: inApp, Threshold: defaultBillLeadDays},
+		{ID: RuleBudget, Event: EventBudgetThreshold, Enabled: true, Channels: inApp},
+		{ID: RuleStale, Event: EventStaleBalance, Enabled: true, Channels: inApp},
+		{ID: RuleDigest, Event: EventDigest, Enabled: true, Channels: inApp},
+		{ID: RuleBackup, Event: EventBackupDue, Enabled: true, Channels: inApp},
+		{ID: RuleLarge, Event: EventLargeTransaction, Enabled: true, Channels: inApp, Threshold: defaultLargeTxnMinor},
+		{ID: RuleLowBalance, Event: EventLowBalance, Enabled: true, Channels: inApp, Threshold: defaultLowBalanceMinor},
+		{ID: RulePaycheck, Event: EventPaycheckLanded, Enabled: true, Channels: inApp, Threshold: defaultPaycheckMinor},
+		{ID: RuleUnusual, Event: EventUnusualCharge, Enabled: true, Channels: inApp, Threshold: defaultUnusualFloorMinor},
 		// C403: a to-do's own reminder offset had no delivery channel — it fed the
 		// attention digest and nothing else, so a task set to remind three days
 		// early reminded nobody. No threshold: the lead time is per-task, which is
 		// the whole point of the feature.
-		{ID: "default-task-reminder", Event: EventTaskReminder, Enabled: true, Channels: inApp},
+		{ID: RuleTaskReminder, Event: EventTaskReminder, Enabled: true, Channels: inApp},
 	}
 }

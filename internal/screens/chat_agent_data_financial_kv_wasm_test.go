@@ -245,9 +245,6 @@ func TestAssistantDataFinancialKVSharedGettersPreserveLegacyDefaults(t *testing.
 	if p := uistate.LoadTaxPlan(); p.EffectiveRatePct != 22.5 || p.PriorYearTaxMinor != math.MaxInt64 {
 		t.Fatal(p)
 	}
-	if rs := uistate.NotifyRoutes(); len(rs) != 2 || rs[0].Route != "/first" {
-		t.Fatal(rs)
-	}
 	for _, f := range assistantFinancialFixtures {
 		assistantSetFinancialRaw(t, app, f, "{broken")
 	}

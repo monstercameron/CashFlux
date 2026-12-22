@@ -93,6 +93,9 @@ var derivedKVKeys = map[string]map[string]bool{
 	"_meta:appState": {
 		"cashflux:notify:feed":      true,
 		"cashflux:notify:delivered": true,
+		"cashflux:notify:lastSeen":  true,
+		"cashflux:notifhistory":     true,
+		"cashflux:wins-seen":        true,
 		"cashflux:health:trend":     true,
 	},
 	"_meta:settingsState": {

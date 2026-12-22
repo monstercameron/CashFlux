@@ -53,7 +53,7 @@ func TestNotificationTransactionActionPreservesLiveFilterOnLedgerMount(t *testin
 	stored := (uistate.TxFilter{Text: "Old saved search", PeriodPreset: txnfilter.PeriodCustom, From: "1999-01-01", To: "1999-01-31", Sort: "date", Dir: txnfilter.Desc}).Normalize()
 	uistate.PersistTxFilter(stored)
 	item := uistate.FeedItem{ID: "default-large@txn:lazy-target", Title: "Review target charge", Severity: "warning", At: now.Unix()}
-	uistate.PersistNotifyFeed([]uistate.FeedItem{item})
+	storeAlerts(t, []uistate.FeedItem{item})
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
 	var filter state.Atom[uistate.TxFilter]

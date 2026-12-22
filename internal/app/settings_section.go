@@ -8,6 +8,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/ai"
@@ -1248,4 +1249,58 @@ func monthlyIncomeInput(props monthlyIncomeInputProps) uic.Node {
 		Attr("aria-label", uistate.T("settings.monthlyIncome")),
 		Attr("placeholder", uistate.T("settings.monthlyIncomePlaceholder")),
 		OnInput(on), ui.FieldValue(displayVal))
+}
+
+// lastBackupKey holds the timestamp (RFC3339) of the user's most recent JSON
+// export, so the backup reminder knows how long it's been (B28).
+const lastBackupKey = "cashflux:lastBackupAt"
+
+// backupCadenceKey holds the user's chosen backup-reminder cadence (B28); unset
+// defaults to the gentle monthly cadence.
+const backupCadenceKey = "cashflux:backupCadence"
+
+// loadBackupCadence reads the chosen reminder cadence, defaulting to the gentle
+// monthly cadence when unset (an explicit "off" disables reminders).
+func loadBackupCadence() backup.Cadence {
+	raw := uistate.SettingKVGet(backupCadenceKey)
+	if raw == "" {
+		return backup.DefaultCadence
+	}
+	return backup.ParseCadence(raw)
+}
+
+// saveBackupCadence persists the chosen reminder cadence (Settings → Data).
+func saveBackupCadence(c backup.Cadence) {
+	uistate.SettingKVSet(backupCadenceKey, string(c))
+}
+
+// recordBackupNow stamps the current time as the last backup — called after a
+// successful data export.
+func recordBackupNow() {
+	uistate.SettingKVSet(lastBackupKey, time.Now().Format(time.RFC3339))
+}
+
+// loadLastBackup reads the last-backup timestamp, or the zero time when never set
+// or unparseable (which reads as "never backed up").
+func loadLastBackup() time.Time {
+	raw := uistate.SettingKVGet(lastBackupKey)
+	if raw == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// lastBackupSummary is the plain-English "Last backed up <date>" line for the
+// Settings → Data section (C299), or a never-backed-up nudge. Formats with the
+// user's preferred date format (the non-hook formatter, safe anywhere).
+func lastBackupSummary() string {
+	t := loadLastBackup()
+	if t.IsZero() {
+		return uistate.T("settings.lastBackupNever")
+	}
+	return uistate.T("settings.lastBackup", uistate.LoadPrefs().FormatDate(t))
 }
