@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -187,6 +188,17 @@ func loanCard(props loanCardProps) ui.Node {
 			Attr("aria-label", uistate.T("debt.loanTermAria", a.Name)), uiw.FieldValue(termS.Get())),
 		Span(css.Class("t-caption", tw.TextDim), uistate.T("loans.termMonthsSuffix")),
 	)
+
+	// The schedule covers what is left of the term when the start date is known.
+	var leftNode ui.Node = Fragment()
+	switch {
+	case errors.Is(prepared.TermErr, loanview.ErrPastTerm):
+		leftNode = P(css.Class("t-caption", tw.TextWarn), Attr("data-testid", "loan-past-term-"+a.ID),
+			uistate.T("loans.pastTerm", fmtMonthYear(a.OriginationDate)))
+	case prepared.FromStart:
+		leftNode = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "loan-left-"+a.ID),
+			uistate.T("loans.leftOfTerm", prepared.Remaining, prepared.TermMonths, fmtMonthYear(a.OriginationDate)))
+	}
 
 	// Summary tiles: monthly payment, total interest, total paid, payoff date.
 	var summaryNode ui.Node = Fragment()
@@ -406,6 +418,7 @@ func loanCard(props loanCardProps) ui.Node {
 		Body: Div(css.Class(tw.FlexCol),
 			header,
 			termRow,
+			leftNode,
 			summaryNode,
 			trustNode,
 			extraRow,
