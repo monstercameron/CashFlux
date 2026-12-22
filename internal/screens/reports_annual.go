@@ -992,12 +992,20 @@ func reportController(p reportControllerProps) ui.Node {
 	// shows up as both spending and income, so every figure in this report built
 	// on either side is wrong — which makes the report itself the right place to
 	// say so.
-	if dc := doublecount.Find(scopedTxns); dc.Any() {
+	dc := doublecount.Find(scopedTxns)
+	if twice, err := dc.Totals(); err != nil {
+		problemBits = append(problemBits, P(css.Class("rpta-prob-line", "rpta-tone-down"), err.Error()))
+	} else if dc.Any() {
+		amounts := make([]string, len(twice))
+		for i, amount := range twice {
+			amounts[i] = fmtMoney(amount)
+		}
+		total := strings.Join(amounts, " + ")
 		// One gets its own wording. "1 movement(s)" is the third plural seam this
 		// week, and it makes a reader trust a finding less than it deserves.
-		line := uistate.T("rpta.doubleCounted", len(dc.Findings), fmtMinor(dc.MirrorMinor))
+		line := uistate.T("rpta.doubleCounted", len(dc.Findings), total)
 		if len(dc.Findings) == 1 {
-			line = uistate.T("rpta.doubleCountedOne", fmtMinor(dc.MirrorMinor))
+			line = uistate.T("rpta.doubleCountedOne", total)
 		}
 		problemBits = append(problemBits, P(css.Class("rpta-prob-line", "rpta-tone-down"),
 			Attr("data-testid", "rpta-doublecount"), line))

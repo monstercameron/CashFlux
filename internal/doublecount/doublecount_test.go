@@ -3,6 +3,8 @@
 package doublecount
 
 import (
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -37,8 +39,8 @@ func TestATransferEnteredAsTwoTransactionsIsFound(t *testing.T) {
 	if f.AmountMinor != 40_000 || f.DaysApart != 1 {
 		t.Errorf("finding = %+v, want 40000 one day apart", f)
 	}
-	if r.MirrorMinor != 40_000 {
-		t.Errorf("mirror total = %d, want 40000", r.MirrorMinor)
+	if got, err := r.Totals(); err != nil || !slices.Equal(got, []money.Money{money.New(40_000, "USD")}) {
+		t.Errorf("total = %v, %v, want 40000", got, err)
 	}
 }
 
@@ -111,8 +113,27 @@ func TestEachTransactionIsClaimedOnce(t *testing.T) {
 	if len(r.Findings) != 1 {
 		t.Errorf("findings = %d, want 1 - one pair plus a leftover", len(r.Findings))
 	}
-	if r.MirrorMinor != 5_000 {
-		t.Errorf("mirror total = %d, want a single 5000", r.MirrorMinor)
+	if got, err := r.Totals(); err != nil || !slices.Equal(got, []money.Money{money.New(5_000, "USD")}) {
+		t.Errorf("total = %v, %v, want a single 5000", got, err)
+	}
+}
+
+// TestTotalsKeepCurrenciesApart (#675) checks that euros, yen and dollars are not one number.
+func TestTotalsKeepCurrenciesApart(t *testing.T) {
+	var txns []domain.Transaction
+	for i, amount := range []money.Money{money.New(40_000, "USD"), money.New(30_000, "JPY"), money.New(10_000, "EUR"), money.New(5_000, "USD")} {
+		out := tx("out"+amount.String(), "checking", "Move", day(2026, time.August, 1+7*i), 0)
+		in := tx("in"+amount.String(), "savings", "Move", day(2026, time.August, 1+7*i), 0)
+		out.Amount, in.Amount = money.New(-amount.Amount, amount.Currency), amount
+		txns = append(txns, out, in)
+	}
+	want := []money.Money{money.New(10_000, "EUR"), money.New(30_000, "JPY"), money.New(45_000, "USD")}
+	if got, err := Find(txns).Totals(); err != nil || !slices.Equal(got, want) {
+		t.Errorf("totals = %v, %v, want %v", got, err, want)
+	}
+	huge := Finding{AmountMinor: math.MaxInt64, A: domain.Transaction{Amount: money.New(-math.MaxInt64, "USD")}}
+	if got, err := (Report{Findings: []Finding{huge, huge}}).Totals(); err == nil {
+		t.Errorf("a sum that does not fit is %v", got)
 	}
 }
 
