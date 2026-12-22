@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantGoalWriteFixture(t *testing.T, code string) (*appstate.App, domain.Goal, chatTool) {
@@ -50,7 +51,7 @@ func TestAssistantGoalContributionRegisteredOnceAndRequiresApproval(t *testing.T
 	for _, got := range buildChatTools(app, "USD", currency.Rates{Base: "USD"}, aicontext.TierFull) {
 		if got.spec.Function.Name == "add_goal_contribution" {
 			count++
-			if !got.mutates || got.preview == nil || !strings.Contains(string(got.spec.Function.Parameters), `"goal_id"`) {
+			if got.effect() != toolperm.EffectWrite || got.preview == nil || !strings.Contains(string(got.spec.Function.Parameters), `"goal_id"`) {
 				t.Fatal("contribution lost approval gating or exact goal ID")
 			}
 		}

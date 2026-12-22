@@ -18,13 +18,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantDataTool(t *testing.T, app *appstate.App, name string) chatTool {
 	t.Helper()
 	for _, tool := range agToolsData(app) {
 		if tool.spec.Function.Name == name {
-			if tool.mutates || tool.preview != nil {
+			if tool.effect() != toolperm.EffectLocalRead || tool.preview != nil {
 				t.Fatal("read tool requests mutation", name)
 			}
 			return tool

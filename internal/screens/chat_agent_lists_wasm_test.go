@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantListsFixture(t *testing.T) *appstate.App {
@@ -90,7 +91,7 @@ func TestAssistantListsRegistrationAndStrictArguments(t *testing.T) {
 	}
 	for _, name := range []string{"list_transactions", "list_uncategorized_transactions", "list_tasks", "list_members", "list_categories", "find_duplicate_transactions"} {
 		tool, ok := full[name]
-		if !ok || tool.mutates || !strings.Contains(string(tool.spec.Function.Parameters), `"snapshot"`) {
+		if !ok || tool.effect() != toolperm.EffectLocalRead || !strings.Contains(string(tool.spec.Function.Parameters), `"snapshot"`) {
 			t.Fatalf("%s registry did not wire the bounded read helper", name)
 		}
 		wantAllowed := name == "list_tasks" || name == "list_members" || name == "list_categories"

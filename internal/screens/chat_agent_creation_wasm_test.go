@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantCreationFixture(t *testing.T) (*appstate.App, []chatTool) {
@@ -58,7 +59,7 @@ func TestAssistantCreationRegisteredOnceAndApprovalRequired(t *testing.T) {
 			t.Errorf("%s registrations%d, want1", name, counts[name])
 		}
 		tool := assistantCreationTool(t, tools, name)
-		if !tool.mutates || tool.preview == nil {
+		if tool.effect() != toolperm.EffectWrite || tool.preview == nil {
 			t.Fatal("creation tool lost approval")
 		}
 		revision := app.Rev()

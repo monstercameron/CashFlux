@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
@@ -51,7 +52,7 @@ func TestAssistantFlagsRegisteredOnceWithStrictApproval(t *testing.T) {
 	for _, tool := range buildChatTools(app, "USD", currency.Rates{Base: "USD"}, aicontext.TierFull) {
 		if tool.spec.Function.Name == "dismiss_flagged_activity" {
 			count++
-			if !tool.mutates || tool.preview == nil || !strings.Contains(string(tool.spec.Function.Parameters), `"additionalProperties":false`) {
+			if tool.effect() != toolperm.EffectWrite || tool.preview == nil || !strings.Contains(string(tool.spec.Function.Parameters), `"additionalProperties":false`) {
 				t.Fatal("flag tool lost approval or strict argument schema")
 			}
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/finplan"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantFinancialPlanFixture(t *testing.T, app *appstate.App, code string) {
@@ -52,7 +53,7 @@ func TestAssistantFinancialPlanReadsBoundChoicesAndFreshNativeAssessment(t *test
 		}
 	}
 	tool := assistantFinanceTestTool(t, agToolsFinancialPlan(first), "assess_financial_plan")
-	if tool.mutates || tool.preview != nil {
+	if tool.effect() != toolperm.EffectLocalRead || tool.preview != nil {
 		t.Fatal("assessment unexpectedly writes")
 	}
 	second := primaryAccountsGoalsApp(t)

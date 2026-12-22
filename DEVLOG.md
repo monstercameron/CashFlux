@@ -1,3 +1,7 @@
+## 2026-12-22 — Safer assistant answers and web requests
+
+Assistant answers go through a tag allow-list in `web/markdown.js`, and show as plain text if a library is missing. The `mutates` flag became a declared effect in `toolperm`, where an undeclared tool asks. `webrequest` builds one request for both the approval card and the send, so what is shown is what goes out.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.

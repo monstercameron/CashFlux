@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/scope"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantFinanceTestTool(t *testing.T, tools []chatTool, name string) chatTool {
@@ -79,7 +80,7 @@ func TestAssistantFinanceToolsReadLiveRefundSplitScopeAndFX(t *testing.T) {
 		t.Fatalf("replacement tools=%d", len(tools))
 	}
 	for _, tool := range tools {
-		if !json.Valid(tool.spec.Function.Parameters) || tool.mutates {
+		if !json.Valid(tool.spec.Function.Parameters) || tool.effect() != toolperm.EffectLocalRead {
 			t.Fatalf("bad read-tool schema/mutability: %s", tool.spec.Function.Name)
 		}
 	}

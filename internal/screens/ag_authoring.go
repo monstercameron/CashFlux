@@ -283,7 +283,6 @@ func agToolsAuthoring(app *appstate.App, base string, rates currency.Rates) []ch
 			spec: ai.FunctionTool("create_rule",
 				"Save a categorization rule for future rule application. Give a payee/description match phrase, a category name, optional tags, and an optional description rewrite. Approval saves only the rule; existing transactions are not recategorized.",
 				json.RawMessage(`{"type":"object","properties":{"match":{"type":"string","description":"case-insensitive phrase in the payee/description, e.g. Trader Joe's"},"category":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"rename_desc":{"type":"string","description":"optional: rewrite the matched transaction's description"}},"required":["match"],"additionalProperties":false}`)),
-			mutates: true,
 			preview: func(raw json.RawMessage) string {
 				value := prepareRule(raw)
 				if !value.ok {
@@ -322,7 +321,6 @@ func agToolsAuthoring(app *appstate.App, base string, rates currency.Rates) []ch
 			spec: ai.FunctionTool("create_workflow",
 				"Author an automation WORKFLOW from a natural-language description. Choose a trigger (txn-added, scheduled, budget-exceeded, goal-reached, bill-due, manual), an optional condition in the formula language (e.g. txn_abs > 500 — validated before saving), and one or more actions (createTask, notify, setCategory, addTag, flagReview). Transaction-changing actions (setCategory/addTag/flagReview) require the txn-added trigger. Previews the compiled workflow before applying.",
 				json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"},"trigger":{"type":"string","enum":["txn-added","scheduled","budget-exceeded","goal-reached","bill-due","manual"]},"condition":{"type":"string","description":"optional formula over engine variables + txn_* fields, e.g. txn_abs > 500"},"actions":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["createTask","notify","setCategory","addTag","flagReview"]},"title":{"type":"string"},"message":{"type":"string"},"category":{"type":"string"},"tag":{"type":"string"}},"required":["kind"],"additionalProperties":false}}},"required":["name","trigger","actions"],"additionalProperties":false}`)),
-			mutates: true,
 			preview: func(raw json.RawMessage) string {
 				value := prepareWorkflow(raw)
 				if !value.ok {

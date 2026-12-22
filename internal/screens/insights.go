@@ -43,6 +43,7 @@ import (
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	"github.com/monstercameron/CashFlux/internal/webrequest"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/router"
@@ -735,19 +736,35 @@ func Insights() ui.Node {
 					out := "tool unavailable"
 					if aicontext.ToolAllowed(tc.Function.Name, currentTier) {
 						if tool, ok := byName[tc.Function.Name]; ok {
-							// Mutating tools pause for the user's approval in the thread.
-							if !tool.mutates {
+							// Anything but a declared local read pauses for the user's
+							// approval in the thread.
+							effect := tool.effect()
+							var sends *webrequest.Request
+							var refused error
+							if tool.request != nil {
+								req, err := tool.request(args)
+								sends, refused = &req, err
+							}
+							if refused != nil {
+								out = requestRefused(refused)
+							} else if !effect.NeedsApproval() {
 								out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
 							} else {
-								preview := tc.Function.Name
-								if tool.preview != nil {
-									preview = tool.preview(args)
+								var preview string
+								var perm toolperm.Permission
+								if sends == nil {
+									preview = tc.Function.Name
+									if tool.preview != nil {
+										preview = tool.preview(args)
+									}
+									perm = toolperm.For(tc.Function.Name, args)
 								}
 								decision := assistantloop.NewApproval()
 								pa := &approvalReq{
 									tool:     tc.Function.Name,
 									preview:  preview,
-									perm:     toolperm.For(tc.Function.Name, args),
+									perm:     perm,
+									sends:    sends,
 									resp:     make(chan bool, 1),
 									decision: decision,
 								}
@@ -763,32 +780,38 @@ func Insights() ui.Node {
 									return
 								}
 								if !approved {
-									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, "The user declined this change."))
+									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, effect.Declined()))
 									continue
 								}
-								// Recheck immediately before the write. The visible privacy
+								// Recheck immediately before running. The visible privacy
 								// toggle cancels the session, and this guard also covers a
 								// tier change delivered through another state update.
 								if privacyTier.Get() != tier {
 									return
 								}
-								// C389/AG20: an approved write runs under the assistant
-								// actor and takes its own undo point, so Activity shows
-								// who made the change and offers to take it back. Without
-								// this, a change the assistant made was indistinguishable
-								// in the log from one the household made by hand.
-								write := runAssistantWriteResult(tc.Function.Name, func() string { return tool.run(args) })
-								out = write.Text
-								if write.Changed {
-									uistate.AddAgentActions(conversationID, []string{tc.Function.Name})
-								}
-								if write.Changed || write.VerificationError != "" {
-									// A failed receipt capture makes the write outcome uncertain. Refresh
-									// handlers before another call so a possibly applied write is visible.
-									_, byName, err = buildToolSet(currentTier)
-									if err != nil {
-										errMsg.Set(uistate.T("insights.loopFailed"))
-										return
+								if effect == toolperm.EffectSends {
+									// Nothing here changes, so there is no undo point to
+									// take and no action to log.
+									out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
+								} else {
+									// C389/AG20: an approved write runs under the assistant
+									// actor and takes its own undo point, so Activity shows
+									// who made the change and offers to take it back. Without
+									// this, a change the assistant made was indistinguishable
+									// in the log from one the household made by hand.
+									write := runAssistantWriteResult(tc.Function.Name, func() string { return tool.run(args) })
+									out = write.Text
+									if write.Changed {
+										uistate.AddAgentActions(conversationID, []string{tc.Function.Name})
+									}
+									if write.Changed || write.VerificationError != "" {
+										// A failed receipt capture makes the write outcome uncertain. Refresh
+										// handlers before another call so a possibly applied write is visible.
+										_, byName, err = buildToolSet(currentTier)
+										if err != nil {
+											errMsg.Set(uistate.T("insights.loopFailed"))
+											return
+										}
 									}
 								}
 							}
@@ -1930,13 +1953,7 @@ func Insights() ui.Node {
 		)
 	}
 
-	approvalPreview := ""
-	approvalPerm := toolperm.Permission{}
 	approval := pendingApproval.Get()
-	if approval != nil {
-		approvalPreview = approval.preview
-		approvalPerm = approval.perm
-	}
 
 	noData := len(accounts) == 0 && len(txns) == 0
 
@@ -2029,11 +2046,12 @@ func Insights() ui.Node {
 				// AG1: a multi-step plan the agent proposed renders here as a
 				// reviewable changeset (per-item toggles + Apply all + undo-all).
 				PendingChangesetHost(),
-				// Approval card: a mutating tool is paused waiting for the user's yes/no.
-				ui.If(approvalPreview != "", func() ui.Node {
+				// Approval card: a tool is paused waiting for the user's yes/no.
+				ui.If(approval != nil, func() ui.Node {
 					return ui.CreateElement(ApprovalCard, approvalCardProps{
-						Preview:   approvalPreview,
-						Perm:      approvalPerm,
+						Preview:   approval.preview,
+						Perm:      approval.perm,
+						Sends:     approval.sends,
 						OnApprove: func() { respondApproval(approval, true) },
 						OnDecline: func() { respondApproval(approval, false) },
 					})
@@ -3444,7 +3462,7 @@ func PinnedInsightRow(props pinnedInsightRowProps) ui.Node {
 	)
 }
 
-// respondApproval sends the user's yes/no to a pending mutating tool (no-op if none).
+// respondApproval sends the user's yes/no to a pending tool call (no-op if none).
 func respondApproval(pa *approvalReq, ok bool) {
 	if pa == nil {
 		return
@@ -3464,11 +3482,12 @@ func respondApproval(pa *approvalReq, ok bool) {
 type approvalCardProps struct {
 	Preview   string
 	Perm      toolperm.Permission
+	Sends     *webrequest.Request // set when the call sends something instead of changing something
 	OnApprove func()
 	OnDecline func()
 }
 
-// ApprovalCard asks the user to approve or decline a pending mutating tool. Its own
+// ApprovalCard asks the user to approve or decline a pending tool call. Its own
 // component so its action hooks re-attach cleanly each time it mounts.
 //
 // The card leads with the tool's own sentence — that is what the assistant is
@@ -3481,15 +3500,39 @@ type approvalCardProps struct {
 func ApprovalCard(p approvalCardProps) ui.Node {
 	approve := ui.UseEvent(Prevent(func() { p.OnApprove() }))
 	decline := ui.UseEvent(Prevent(func() { p.OnDecline() }))
-	return Div(css.Class("asst-approve"), Attr("data-testid", "assistant-approval"),
-		Attr("role", "group"), Attr("aria-label", uistate.T("insights.approveTitle")),
-		P(css.Class("asst-approve-title"), uistate.T("insights.approveTitle")),
+	title, yes, no := "insights.approveTitle", "insights.approve", "insights.decline"
+	body := Fragment(
 		P(css.Class("asst-approve-preview"), p.Preview),
 		approvalEffects(p.Perm),
+	)
+	if p.Sends != nil {
+		title, yes, no = "webtools.approveTitle", "webtools.approve", "webtools.decline"
+		body = approvalRequest(*p.Sends)
+	}
+	return Div(css.Class("asst-approve"), Attr("data-testid", "assistant-approval"),
+		Attr("role", "group"), Attr("aria-label", uistate.T(title)),
+		P(css.Class("asst-approve-title"), uistate.T(title)),
+		body,
 		Div(css.Class("asst-approve-actions"),
-			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "assistant-approve"), OnClick(approve), uistate.T("insights.approve")),
-			Button(css.Class("btn"), Type("button"), Attr("data-testid", "assistant-decline"), OnClick(decline), uistate.T("insights.decline")),
+			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "assistant-approve"), OnClick(approve), uistate.T(yes)),
+			Button(css.Class("btn"), Type("button"), Attr("data-testid", "assistant-decline"), OnClick(decline), uistate.T(no)),
 		),
+	)
+}
+
+// approvalRequest shows a request to an outside service: who gets it, and the whole
+// of what they get. The text is never shortened, because the part left out is where
+// somebody would hide the user's data.
+func approvalRequest(req webrequest.Request) ui.Node {
+	lead := uistate.T("webtools.searchLead", req.Service, req.Host)
+	if req.Page != "" {
+		lead = uistate.T("webtools.pageLead", req.Service, req.Host, req.Page)
+	}
+	return Fragment(
+		P(css.Class("asst-approve-preview"), lead),
+		P(css.Class("asst-approve-sent"), Attr("data-testid", "assistant-approval-sent"), Attr("dir", "ltr"), webrequest.Visible(req.Sent)),
+		If(sendsSearchKey(req), P(css.Class("asst-approve-undo"), uistate.T("webtools.keySent"))),
+		P(css.Class("asst-approve-undo"), uistate.T("webtools.check")),
 	)
 }
 

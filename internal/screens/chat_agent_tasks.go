@@ -89,7 +89,6 @@ func agToolsTasks(app *appstate.App, _ string, _ currency.Rates) []chatTool {
 		spec: ai.FunctionTool("complete_task",
 			"Mark one to-do occurrence done. Prefer its exact task_id; otherwise provide an exact or uniquely matching title. Ambiguous titles require a task_id. Recurring tasks create their next open occurrence; an already completed occurrence is unchanged.",
 			json.RawMessage(`{"type":"object","properties":{"task_id":{"type":"string"},"title":{"type":"string"}},"anyOf":[{"required":["task_id"]},{"required":["title"]}]}`)),
-		mutates: true,
 		preview: func(raw json.RawMessage) string {
 			value := prepare(raw)
 			if value.err != nil {
