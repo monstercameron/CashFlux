@@ -257,7 +257,10 @@ func (s scene) fees(out *Page) error {
 			continue
 		}
 		if h.Position.Fee == nil {
-			out.Fees.Unknown++
+			if inBase[h.ID], err = s.inBase(h.value); err != nil {
+				return err
+			}
+			out.Fees.Missing = append(out.Fees.Missing, Fee{HoldingID: h.ID, Name: h.title()})
 			continue
 		}
 		fee, ok, err := h.FeeByYear()
@@ -275,7 +278,10 @@ func (s scene) fees(out *Page) error {
 		}
 		out.Fees.Rows = append(out.Fees.Rows, Fee{HoldingID: h.ID, Name: h.title(), Percent: Decimal(*h.Position.Fee), Yearly: fee})
 	}
-	slices.SortStableFunc(out.Fees.Rows, func(x, y Fee) int { return largest(inBase[x.HoldingID], inBase[y.HoldingID]) })
+	for _, list := range [][]Fee{out.Fees.Rows, out.Fees.Missing} {
+		slices.SortStableFunc(list, func(x, y Fee) int { return largest(inBase[x.HoldingID], inBase[y.HoldingID]) })
+	}
+	out.Fees.Unknown = len(out.Fees.Missing)
 	out.Fees.Yearly = sum.Total()
 	return nil
 }
@@ -334,7 +340,7 @@ func (b *books) sold(sale domain.RealizedSale) (Sold, error) {
 	out := Sold{
 		ID: sale.ID, HoldingID: sale.HoldingID, Name: cmp.Or(sale.Name, sale.Ticker),
 		AccountID: sale.AccountID, Account: b.names[sale.AccountID], Day: dayOf(sale.Date),
-		Shares: shares, Unclear: !known, Received: money.Zero(code),
+		Shares: shares, Unit: units[b.soldType(sale)], Unclear: !known, Received: money.Zero(code),
 	}
 	if known {
 		out.Received.Amount = sale.ProceedsMinor
@@ -343,6 +349,18 @@ func (b *books) sold(sale domain.RealizedSale) (Sold, error) {
 		out.Gain = amountOf(sale.GainMinor, code)
 	}
 	return out, nil
+}
+
+// soldType is the type of what was sold. While there is a holding it is asked, because a type can be
+// corrected after a sale.
+func (b *books) soldType(sale domain.RealizedSale) domain.SecurityType {
+	if i := slices.IndexFunc(b.held, func(h held) bool { return h.ID == sale.HoldingID }); i >= 0 {
+		return b.held[i].SecurityType
+	}
+	if sale.SecurityType == "" && sale.Closed != nil {
+		return sale.Closed.SecurityType
+	}
+	return sale.SecurityType
 }
 
 // currencyOf is the currency of a sale, and whether it is known. A sale whose account is gone cannot be

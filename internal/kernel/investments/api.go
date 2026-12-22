@@ -423,6 +423,8 @@ type Sold struct {
 	AccountID, Account  string
 	Day                 time.Time
 	Shares              Decimal
+	// Unit is what Shares counts.
+	Unit Unit
 	// Unclear says that nobody knows in which currency its amounts are. Received is zero then and means
 	// nothing.
 	Unclear  bool
@@ -534,7 +536,10 @@ type Fees struct {
 	Yearly kernel.Total
 	// Rows are those holdings, the dearest first.
 	Rows []Fee
-	// Unknown is how many holdings have no fee entered. A fee of zero is entered.
+	// Missing are the holdings without a fee entered, the largest value first and the ones without a value
+	// last. Only their HoldingID and Name are filled in. A fee of zero is entered.
+	Missing []Fee
+	// Unknown is how many those are.
 	Unknown int
 }
 

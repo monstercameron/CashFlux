@@ -48,6 +48,9 @@ type LotDetails struct {
 type SaleDetails struct {
 	// Currency is what the amounts are in, as in HoldingDetails.
 	Currency string `json:"currency,omitempty"`
+	// SecurityType is that of the holding, for when the holding is gone. Sales from before it was kept
+	// have none.
+	SecurityType SecurityType `json:"securityType,omitempty"`
 	// CostUnknown says that nobody has said what some of the shares cost. The cost and the gains of
 	// the sale are zero then and mean nothing.
 	CostUnknown bool `json:"costUnknown,omitempty"`

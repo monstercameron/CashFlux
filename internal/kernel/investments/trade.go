@@ -204,7 +204,7 @@ func (o Order) sale(h held, sale holdings.Sale) (domain.RealizedSale, error) {
 	out := domain.RealizedSale{
 		ID: o.ID, AccountID: h.AccountID, HoldingID: h.ID, Ticker: h.Ticker, Name: h.Name,
 		Date: dayOf(o.Day), ProceedsMinor: o.Received.Amount, Method: string(orders[o.Pick]),
-		SaleDetails: domain.SaleDetails{Currency: h.Position.Currency, CostUnknown: !sale.Known, Used: sale.Lots()},
+		SaleDetails: domain.SaleDetails{Currency: h.Position.Currency, SecurityType: h.SecurityType, CostUnknown: !sale.Known, Used: sale.Lots()},
 	}
 	var err error
 	if out.Shares, err = quantity.Decimal(o.Shares).Float(); err != nil || !sale.Known {

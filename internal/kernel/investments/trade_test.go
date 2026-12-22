@@ -133,6 +133,39 @@ func TestSellEverything(t *testing.T) {
 	}
 }
 
+// A sale says what it counts, also when the holding is gone. The type of a holding can be corrected
+// after a sale, and a sale from before the type was kept has that of the holding it used up.
+func TestUnitOfASale(t *testing.T) {
+	f, api := traded(t)
+	h := holding("coins", "broker", 4, 40000, 15000)
+	h.SecurityType = domain.SecurityCrypto
+	closed := holding("old", "broker", 1, 100, 100)
+	closed.SecurityType = domain.SecurityOption
+	kerneltest.Seed(t, f, kernel.Holdings, h)
+	kerneltest.Seed(t, f, kernel.RealizedSales,
+		domain.RealizedSale{ID: "closed", AccountID: "broker", HoldingID: "old", Name: "Old", Date: on(2025, 2, 2), Shares: 1, SaleDetails: domain.SaleDetails{Closed: &closed}},
+		domain.RealizedSale{ID: "untold", AccountID: "broker", HoldingID: "older", Name: "Older", Date: on(2025, 2, 2), Shares: 1})
+	sell := func(id string, shares investments.Decimal) {
+		t.Helper()
+		works(t)(api.Sell(t.Context(), investments.Order{ID: id, HoldingID: "coins", Day: today, Shares: shares, Received: usd(100), Pick: investments.OldestFirst, Stamp: open(t, api, "coins").Stamp}))
+	}
+	says := func(want map[string]investments.Unit) {
+		t.Helper()
+		for id, unit := range want {
+			if sale, err := api.Sale(t.Context(), id); err != nil || sale.Unit != unit {
+				t.Errorf("%s: %q, %v, not %q", id, sale.Unit, err, unit)
+			}
+		}
+	}
+	sell("some", one)
+	says(map[string]investments.Unit{"some": investments.CoinsUnit, "closed": investments.ContractsUnit, "untold": investments.NoUnit})
+	h.Shares, h.SecurityType = 3, domain.SecurityETF
+	kerneltest.Seed(t, f, kernel.Holdings, h)
+	says(map[string]investments.Unit{"some": investments.SharesUnit})
+	sell("rest", 3*one)
+	says(map[string]investments.Unit{"some": investments.CoinsUnit, "rest": investments.SharesUnit})
+}
+
 func TestSellRefuses(t *testing.T) {
 	f, api := traded(t)
 	differs := holding("differs", "broker", 2, 1000, 100)

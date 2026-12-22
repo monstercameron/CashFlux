@@ -326,6 +326,14 @@ func TestWhatIsHeld(t *testing.T) {
 	if fees := got.Fees; fees.Unknown != 4 || fees.Yearly.Amount != usd(30) || len(fees.Rows) != 1 || fees.Rows[0].Percent != 3_000_000 {
 		t.Errorf("fees %+v", fees)
 	}
+	// $500, $200, $40, and one without a price.
+	without := []string{}
+	for _, fee := range got.Fees.Missing {
+		without = append(without, fee.HoldingID)
+	}
+	if !slices.Equal(without, []string{"d", "b", "e", "c"}) {
+		t.Errorf("without a fee: %v", without)
+	}
 }
 
 func TestMix(t *testing.T) {
