@@ -102,7 +102,8 @@ var (
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); width: 100%; margin: 0; padding: var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
 			css.AttrSel(`[data-whole="true"]`, css.Decls("--pace-weight: var(--fw-weight-semibold); --pace-text: var(--fw-text-lg); --pace-gap: 0.375rem; --pace-lane: 3.75rem; --pace-lane-small: 2.25rem; margin-block-end: var(--fw-space-xs)")),
 			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt)")))),
-			css.Container("(min-width: 44rem)", css.Decls("grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr) minmax(7rem, auto); align-items: center; padding-block: 0")), ds.FocusRing)
+			css.Container("(min-width: 44rem)", css.Decls("grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr) minmax(7rem, auto); align-items: center; padding-block: 0")),
+			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
 	paceName = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-3xs, 0.125rem); min-width: 0; overflow-wrap: anywhere"))
@@ -115,7 +116,8 @@ var (
 	}}
 	paceSays = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("font-variant-numeric: tabular-nums lining-nums; text-align: end; white-space: nowrap; color: var(--fw-fg-soft)"),
-			css.AttrSel(`[data-tone="bad"]`, css.Decls("font-weight: var(--fw-weight-semibold)")), css.Container("(min-width: 44rem)", css.Decls("order: 3")))...)
+			css.AttrSel(`[data-tone="bad"]`, css.Decls("font-weight: var(--fw-weight-semibold)")), css.Container("(min-width: 44rem)", css.Decls("order: 3")),
+			css.Container(slimList, css.Decls("text-align: start; white-space: normal")))...)
 	}}
 	// The rows touch each other, so that the marks of today make one line down the picture.
 	paceLane = ds.Lazy{Build: func() css.Sheet {
