@@ -75,7 +75,7 @@ func (p picture) spending(page *Page) error {
 	}
 	page.Unbudgeted = kernel.Total{Amount: money.New(rest.Total.Amount, p.base), Missing: p.missing(unbudgetedCodes)}
 	for _, c := range rest.Categories {
-		page.Untracked = append(page.Untracked, Untracked{Category: c.CategoryID, Name: c.Name, Spent: c.Amount})
+		page.Untracked = append(page.Untracked, Untracked{CategoryID: c.CategoryID, Name: c.Name, Spent: c.Amount})
 	}
 	return nil
 }
@@ -165,7 +165,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	for _, a := range budgetview.SavingsAccounts(accounts, allGoals, p.member, p.day, p.base, p.rates) {
 		row := SavingsAccount{
 			ID: a.AccountID, Name: a.Name, Type: a.Type, Monthly: money.New(a.Monthly, a.Currency),
-			Goal: a.GoalID, GoalName: a.GoalName, GoalReached: a.GoalComplete,
+			GoalID: a.GoalID, GoalName: a.GoalName, GoalReached: a.GoalComplete,
 		}
 		if a.SyncCurrency != "" {
 			match := money.New(a.SyncMinor, a.SyncCurrency)
@@ -235,10 +235,10 @@ func (p picture) pool(page *Page) error {
 	}
 	pool := Pool{Target: flex.Target, Spent: flex.Spent, Left: flex.Remaining}
 	for _, row := range flex.Fixed {
-		pool.Fixed = append(pool.Fixed, FixedCost{Category: row.CategoryID, Name: row.CategoryName, Expected: row.Expected, Paid: row.Actual, Done: row.Paid})
+		pool.Fixed = append(pool.Fixed, FixedCost{CategoryID: row.CategoryID, Name: row.CategoryName, Expected: row.Expected, Paid: row.Actual, Done: row.Paid})
 	}
 	for _, row := range flex.NonMonthly {
-		pool.SetAside = append(pool.SetAside, Irregular{Category: row.CategoryID, Name: row.CategoryName, Monthly: row.Accrual, Spent: row.Spent})
+		pool.SetAside = append(pool.SetAside, Irregular{CategoryID: row.CategoryID, Name: row.CategoryName, Monthly: row.Accrual, Spent: row.Spent})
 	}
 	page.Pool = &pool
 	return nil

@@ -64,7 +64,7 @@ func runBudgetsNoticed(command func(context.Context, budgetkernel.API) (kernel.R
 // proposedBudget is a monthly budget of the whole household for one category.
 func proposedBudget(b domain.Budget) budgetkernel.Draft {
 	return budgetkernel.Draft{
-		ID: kernel.NewID(), Name: b.Name, Owner: b.OwnerID, Categories: b.TrackedCategoryIDs(),
+		ID: kernel.NewID(), Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: b.TrackedCategoryIDs(),
 		Period: budgetkernel.Period(b.Period), Amount: b.Limit, Saving: b.IsSaving(),
 	}
 }
@@ -79,7 +79,7 @@ func coverBudgets(requests []budgeting.CoverRequest, day time.Time) (kernel.Rece
 	for _, request := range requests {
 		cover.ForGood = cover.ForGood || request.Permanent
 		cover.Moves = append(cover.Moves, budgetkernel.Move{
-			To: request.DestinationID, Stamp: stamps[request.DestinationID], From: request.Shares, FromNext: request.BorrowNext,
+			ToID: request.DestinationID, Stamp: stamps[request.DestinationID], From: request.Shares, FromNext: request.BorrowNext,
 		})
 	}
 	return runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) { return api.Cover(ctx, cover) })
@@ -89,7 +89,7 @@ func coverBudgets(requests []budgeting.CoverRequest, day time.Time) (kernel.Rece
 // which opens on top of this form, so a change there does not make the form outdated.
 func currentBudgetForm(opened, now budgetkernel.Form) budgetkernel.Form {
 	same := now
-	same.Stamp, same.Categories, same.Tags = opened.Stamp, opened.Categories, opened.Tags
+	same.Stamp, same.CategoryIDs, same.Tags = opened.Stamp, opened.CategoryIDs, opened.Tags
 	if reflect.DeepEqual(same, opened) {
 		return now
 	}

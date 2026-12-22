@@ -80,7 +80,7 @@ func BudgetCategoriesBody(_ struct{}) ui.Node {
 			return
 		}
 		edit := budgetkernel.Edit{Draft: opened.Draft, Stamp: opened.Stamp}
-		edit.Categories, edit.Tags = b.TrackedCategoryIDs(), b.TrackedTags
+		edit.CategoryIDs, edit.Tags = b.TrackedCategoryIDs(), b.TrackedTags
 		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) { return api.Edit(ctx, edit) }); !done {
 			return
 		}

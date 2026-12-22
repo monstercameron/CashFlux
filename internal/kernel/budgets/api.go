@@ -28,7 +28,7 @@ type API interface {
 	// Why explains how a budget came to where it is.
 	Why(ctx context.Context, id string, day time.Time) (Why, error)
 	// Year returns twelve months of the budgets of a member, or of everyone.
-	Year(ctx context.Context, year int, member string) (Year, error)
+	Year(ctx context.Context, year int, memberID string) (Year, error)
 	// Forms returns every budget as its form shows it, with the amounts of the period of day.
 	Forms(ctx context.Context, day time.Time) ([]Form, error)
 	// Form returns one budget the same way.
@@ -53,7 +53,7 @@ type API interface {
 	Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error)
 	// CopyRaises repeats this period's raises in the next period, except for the given budgets and
 	// for those that already have one there.
-	CopyRaises(ctx context.Context, day time.Time, except []string) (kernel.Receipt, error)
+	CopyRaises(ctx context.Context, day time.Time, exceptIDs []string) (kernel.Receipt, error)
 
 	// Cover moves money between budgets, or from a budget's own next period. All moves happen or
 	// none does.
@@ -71,13 +71,13 @@ type API interface {
 
 	// Leftover returns what the month that ended last left in the budgets of a member, or of
 	// everyone, and where the household wants it to go.
-	Leftover(ctx context.Context, member string) (Leftover, error)
+	Leftover(ctx context.Context, memberID string) (Leftover, error)
 	// SetLeftoverRule says which budgets give their leftover to which goal.
 	SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel.Receipt, error)
 	// MoveLeftover sets the leftover aside for the goal, once per month and budget.
 	MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Receipt, error)
 	// SkipLeftover stops offering a month's leftover to a member.
-	SkipLeftover(ctx context.Context, member string, month time.Time) (kernel.Receipt, error)
+	SkipLeftover(ctx context.Context, memberID string, month time.Time) (kernel.Receipt, error)
 
 	// SetMethod changes the household's budgeting method.
 	SetMethod(ctx context.Context, method Method) (kernel.Receipt, error)
@@ -148,10 +148,10 @@ type Draft struct {
 	Name string
 	// FormulaName is what formulas call the budget. Empty means that they use Name.
 	FormulaName string
-	// Owner is a member's id or Shared.
-	Owner string
-	// Categories are the ids of what the budget counts, the main one first.
-	Categories []string
+	// OwnerID is a member's id or Shared.
+	OwnerID string
+	// CategoryIDs are the ids of what the budget counts, the main one first.
+	CategoryIDs []string
 	// NewCategory names a main category to create with the budget. An existing spending category
 	// with that name is used instead. Edit ignores it.
 	NewCategory string
@@ -218,15 +218,15 @@ type Change struct {
 	ID     string
 	Stamp  kernel.Stamp
 	Amount money.Money
-	// AlsoCount are ids of categories the budget will count as well.
-	AlsoCount []string
+	// AlsoCountIDs are ids of categories the budget will count as well.
+	AlsoCountIDs []string
 }
 
 // Adjustment is a percentage change to every budget.
 type Adjustment struct {
 	Day time.Time
-	// Member limits it to one member's budgets and the shared ones.
-	Member string
+	// MemberID limits it to one member's budgets and the shared ones.
+	MemberID string
 	// Hundredths of a percent: -1000 lowers by 10%.
 	Hundredths int
 	// ForGood changes the amounts from now on, otherwise only those of this period.
@@ -262,7 +262,7 @@ type Cover struct {
 
 // Move brings money into a budget.
 type Move struct {
-	To    string
+	ToID  string
 	Stamp kernel.Stamp
 	// From is what each budget gives, by id. Bills it still has to pay are kept back.
 	From map[string]money.Money
@@ -285,9 +285,9 @@ type MonthlySavings struct {
 
 // LeftoverRule says what happens with money that budgets have left at the end of a month.
 type LeftoverRule struct {
-	On      bool
-	Budgets []string
-	Goal    string
+	On        bool
+	BudgetIDs []string
+	GoalID    string
 }
 
 // Leftover is what a month left in the budgets.
@@ -320,9 +320,9 @@ type Choice struct{ ID, Name string }
 
 // MoveLeftover is the leftover as the person was shown it.
 type MoveLeftover struct {
-	Member string
-	Month  time.Time
-	Amount money.Money
+	MemberID string
+	Month    time.Time
+	Amount   money.Money
 }
 
 // Why a budget's leftover cannot be moved.

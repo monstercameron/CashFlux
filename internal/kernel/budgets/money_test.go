@@ -102,7 +102,7 @@ func TestSavePlanForNextYear(t *testing.T) {
 func TestSavePlanCountsMoreCategories(t *testing.T) {
 	f, api := household(t)
 	stamp := stamps(t, api)["fun-budget"]
-	change := budgets.Change{ID: "fun-budget", Stamp: stamp, Amount: usd(10000), AlsoCount: []string{"travel"}}
+	change := budgets.Change{ID: "fun-budget", Stamp: stamp, Amount: usd(10000), AlsoCountIDs: []string{"travel"}}
 	if _, err := api.SavePlan(t.Context(), budgets.Plan{Changes: []budgets.Change{change}}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSavePlanCountsMoreCategories(t *testing.T) {
 	for want, change := range map[string]budgets.Change{
 		budgets.ProblemAmount:   {Amount: usd(-1)},
 		budgets.ProblemCurrency: {Amount: money.New(1, "EUR")},
-		budgets.ProblemCategory: {Amount: usd(1), AlsoCount: []string{"gone"}},
+		budgets.ProblemCategory: {Amount: usd(1), AlsoCountIDs: []string{"gone"}},
 	} {
 		change.ID, change.Stamp = "fun-budget", stamps(t, api)["fun-budget"]
 		if _, err := api.SavePlan(t.Context(), budgets.Plan{Changes: []budgets.Change{change}}); !reflect.DeepEqual(codes(err), []string{want}) {
@@ -226,23 +226,23 @@ func TestCoverProblems(t *testing.T) {
 		move budgets.Move
 		want string
 	}{
-		"no source":            {budgets.Move{To: "dining-budget"}, budgets.ProblemSource},
-		"both kinds of source": {budgets.Move{To: "dining-budget", From: from("fun-budget", usd(1)), FromNext: usd(1)}, budgets.ProblemSource},
-		"itself":               {budgets.Move{To: "dining-budget", From: from("dining-budget", usd(1))}, budgets.ProblemSource},
-		"unknown source":       {budgets.Move{To: "dining-budget", From: from("gone", usd(1))}, budgets.ProblemSource},
-		"from savings":         {budgets.Move{To: "dining-budget", From: from("travel-budget", usd(1))}, budgets.ProblemSource},
-		"to savings":           {budgets.Move{To: "travel-budget", From: from("fun-budget", usd(1))}, budgets.ProblemSource},
-		"nothing":              {budgets.Move{To: "dining-budget", From: from("fun-budget", usd(0))}, budgets.ProblemAmount},
-		"other currency":       {budgets.Move{To: "dining-budget", From: from("fun-budget", money.New(1, "EUR"))}, budgets.ProblemCurrency},
-		"too much":             {budgets.Move{To: "dining-budget", From: from("fun-budget", usd(10001))}, budgets.ProblemSourceShort},
-		"next, carrying":       {budgets.Move{To: "fun-budget", FromNext: usd(1)}, budgets.ProblemFromNext},
-		"next, negative":       {budgets.Move{To: "dining-budget", FromNext: usd(-1)}, budgets.ProblemAmount},
-		"next, other currency": {budgets.Move{To: "dining-budget", FromNext: money.New(1, "EUR")}, budgets.ProblemCurrency},
-		"next, too much":       {budgets.Move{To: "dining-budget", FromNext: usd(20001)}, budgets.ProblemNextShort},
+		"no source":            {budgets.Move{ToID: "dining-budget"}, budgets.ProblemSource},
+		"both kinds of source": {budgets.Move{ToID: "dining-budget", From: from("fun-budget", usd(1)), FromNext: usd(1)}, budgets.ProblemSource},
+		"itself":               {budgets.Move{ToID: "dining-budget", From: from("dining-budget", usd(1))}, budgets.ProblemSource},
+		"unknown source":       {budgets.Move{ToID: "dining-budget", From: from("gone", usd(1))}, budgets.ProblemSource},
+		"from savings":         {budgets.Move{ToID: "dining-budget", From: from("travel-budget", usd(1))}, budgets.ProblemSource},
+		"to savings":           {budgets.Move{ToID: "travel-budget", From: from("fun-budget", usd(1))}, budgets.ProblemSource},
+		"nothing":              {budgets.Move{ToID: "dining-budget", From: from("fun-budget", usd(0))}, budgets.ProblemAmount},
+		"other currency":       {budgets.Move{ToID: "dining-budget", From: from("fun-budget", money.New(1, "EUR"))}, budgets.ProblemCurrency},
+		"too much":             {budgets.Move{ToID: "dining-budget", From: from("fun-budget", usd(10001))}, budgets.ProblemSourceShort},
+		"next, carrying":       {budgets.Move{ToID: "fun-budget", FromNext: usd(1)}, budgets.ProblemFromNext},
+		"next, negative":       {budgets.Move{ToID: "dining-budget", FromNext: usd(-1)}, budgets.ProblemAmount},
+		"next, other currency": {budgets.Move{ToID: "dining-budget", FromNext: money.New(1, "EUR")}, budgets.ProblemCurrency},
+		"next, too much":       {budgets.Move{ToID: "dining-budget", FromNext: usd(20001)}, budgets.ProblemNextShort},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := f.Store.Dump()
-			test.move.Stamp = stamps(t, api)[test.move.To]
+			test.move.Stamp = stamps(t, api)[test.move.ToID]
 			_, err := api.Cover(t.Context(), budgets.Cover{Moves: []budgets.Move{test.move}})
 			if !reflect.DeepEqual(codes(err), []string{test.want}) || !reflect.DeepEqual(before, f.Store.Dump()) {
 				t.Errorf("got %v, want %s and no change", err, test.want)
@@ -254,13 +254,13 @@ func TestCoverProblems(t *testing.T) {
 func TestCoverForGoodAndFromNextPeriod(t *testing.T) {
 	f, api := household(t)
 	seen := stamps(t, api)
-	next := budgets.Cover{Moves: []budgets.Move{{To: "dining-budget", Stamp: seen["dining-budget"], FromNext: usd(6000)}}}
+	next := budgets.Cover{Moves: []budgets.Move{{ToID: "dining-budget", Stamp: seen["dining-budget"], FromNext: usd(6000)}}}
 	if _, err := api.Cover(t.Context(), next); err != nil {
 		t.Fatal(err)
 	}
 	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 40000, "dining-budget": 26000, "fun-budget": 10000})
 	check(t, limits(t, f, time.April), map[string]int64{"groceries-budget": 40000, "dining-budget": 14000, "fun-budget": 10000})
-	good := budgets.Cover{ForGood: true, Moves: []budgets.Move{{To: "fun-budget", Stamp: seen["fun-budget"], From: map[string]money.Money{"groceries-budget": usd(5000)}}}}
+	good := budgets.Cover{ForGood: true, Moves: []budgets.Move{{ToID: "fun-budget", Stamp: seen["fun-budget"], From: map[string]money.Money{"groceries-budget": usd(5000)}}}}
 	if _, err := api.Cover(t.Context(), good); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestCoversKeepTheTotal(t *testing.T) {
 			if random(2) == 0 {
 				from[ids[(to+2)%3]] = usd(1 + random(6000))
 			}
-			cover.Moves = append(cover.Moves, budgets.Move{To: ids[to], Stamp: seen[ids[to]], From: from})
+			cover.Moves = append(cover.Moves, budgets.Move{ToID: ids[to], Stamp: seen[ids[to]], From: from})
 		}
 		receipt, err := api.Cover(t.Context(), cover)
 		if err != nil {
@@ -309,7 +309,7 @@ func TestCoversKeepTheTotal(t *testing.T) {
 		for _, move := range cover.Moves {
 			for id, amount := range move.From {
 				want[id] -= amount.Amount
-				want[move.To] += amount.Amount
+				want[move.ToID] += amount.Amount
 			}
 		}
 		check(t, limits(t, f, time.March), want)

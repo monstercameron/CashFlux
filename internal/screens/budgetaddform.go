@@ -224,7 +224,7 @@ func budgetAddDraft(d budgetform.Draft, app *appstate.App, id string, day time.T
 		return budgetkernel.Draft{}, budgetLimitError(problem, d.Currency)
 	}
 	draft := budgetkernel.Draft{
-		ID: id, Name: d.Name, FormulaName: d.VarName, Owner: d.Owner, Tags: budgetform.ParseTags(d.Tags),
+		ID: id, Name: d.Name, FormulaName: d.VarName, OwnerID: d.Owner, Tags: budgetform.ParseTags(d.Tags),
 		Period: budgetkernel.Period(d.Period), Amount: money.New(amount, d.Currency), Day: day,
 		Saving: d.Direction == string(domain.DirectionSave), Method: budgetkernel.Method(d.Methodology), CarryOver: d.Rollover, Custom: custom,
 	}
@@ -234,11 +234,11 @@ func budgetAddDraft(d budgetform.Draft, app *appstate.App, id string, day time.T
 	} else if d.CategoryID == "" {
 		return budgetkernel.Draft{}, uistate.T("budgets.categoryRequired")
 	} else {
-		draft.Categories = []string{d.CategoryID}
+		draft.CategoryIDs = []string{d.CategoryID}
 	}
 	for _, c := range preview.Categories {
 		if d.Also[c.ID] && c.ID != d.CategoryID {
-			draft.Categories = append(draft.Categories, c.ID)
+			draft.CategoryIDs = append(draft.CategoryIDs, c.ID)
 		}
 	}
 	return draft, ""

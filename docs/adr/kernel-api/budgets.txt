@@ -73,7 +73,7 @@ Page(ctx context.Context, view View) (Page, error)
 // Why explains how a budget came to where it is.
 Why(ctx context.Context, id string, day time.Time) (Why, error)
 // Year returns twelve months of the budgets of a member, or of everyone.
-Year(ctx context.Context, year int, member string) (Year, error)
+Year(ctx context.Context, year int, memberID string) (Year, error)
 // Forms returns every budget as its form shows it, with the amounts of the period of day.
 Forms(ctx context.Context, day time.Time) ([]Form, error)
 // Form returns one budget the same way.
@@ -98,7 +98,7 @@ Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error)
 // CopyRaises repeats this period's raises in the next period, except for the given budgets and
 // for those that already have one there.
-CopyRaises(ctx context.Context, day time.Time, except []string) (kernel.Receipt, error)
+CopyRaises(ctx context.Context, day time.Time, exceptIDs []string) (kernel.Receipt, error)
 
 // Cover moves money between budgets, or from a budget's own next period. All moves happen or
 // none does.
@@ -116,13 +116,13 @@ StartCarryOver(ctx context.Context, id string, day time.Time) (kernel.Receipt, e
 
 // Leftover returns what the month that ended last left in the budgets of a member, or of
 // everyone, and where the household wants it to go.
-Leftover(ctx context.Context, member string) (Leftover, error)
+Leftover(ctx context.Context, memberID string) (Leftover, error)
 // SetLeftoverRule says which budgets give their leftover to which goal.
 SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel.Receipt, error)
 // MoveLeftover sets the leftover aside for the goal, once per month and budget.
 MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Receipt, error)
 // SkipLeftover stops offering a month's leftover to a member.
-SkipLeftover(ctx context.Context, member string, month time.Time) (kernel.Receipt, error)
+SkipLeftover(ctx context.Context, memberID string, month time.Time) (kernel.Receipt, error)
 
 // SetMethod changes the household's budgeting method.
 SetMethod(ctx context.Context, method Method) (kernel.Receipt, error)
@@ -148,8 +148,8 @@ Budgetsint
 }
 type Adjustment struct {
 Daytime.Time
-// Member limits it to one member's budgets and the shared ones.
-Memberstring
+// MemberID limits it to one member's budgets and the shared ones.
+MemberIDstring
 // Hundredths of a percent: -1000 lowers by 10%.
 Hundredthsint
 // ForGood changes the amounts from now on, otherwise only those of this period.
@@ -159,7 +159,7 @@ ForGoodbool
 Stampsmap[string]kernel.Stamp
 }
 type Bill struct {
-Recurring, Namestring
+RecurringID, Namestring
 Amountmoney.Money
 // SetAside is a part of a bill that falls due in a later period.
 SetAsidebool
@@ -168,8 +168,8 @@ type Change struct {
 IDstring
 Stampkernel.Stamp
 Amountmoney.Money
-// AlsoCount are ids of categories the budget will count as well.
-AlsoCount[]string
+// AlsoCountIDs are ids of categories the budget will count as well.
+AlsoCountIDs[]string
 }
 type Choice struct{ ID, Name string }
 type Class string
@@ -185,10 +185,10 @@ IDstring
 Namestring
 // FormulaName is what formulas call the budget. Empty means that they use Name.
 FormulaNamestring
-// Owner is a member's id or Shared.
-Ownerstring
-// Categories are the ids of what the budget counts, the main one first.
-Categories[]string
+// OwnerID is a member's id or Shared.
+OwnerIDstring
+// CategoryIDs are the ids of what the budget counts, the main one first.
+CategoryIDs[]string
 // NewCategory names a main category to create with the budget. An existing spending category
 // with that name is used instead. Edit ignores it.
 NewCategorystring
@@ -214,7 +214,7 @@ Draft
 Stampkernel.Stamp
 }
 type FixedCost struct {
-Category, Namestring
+CategoryID, Namestring
 Expected, Paidmoney.Money
 Donebool
 }
@@ -227,7 +227,7 @@ PausedUntiltime.Time
 StandingCoverbool
 }
 type Irregular struct {
-Category, Namestring
+CategoryID, Namestring
 Monthly, Spentmoney.Money
 }
 type Leftover struct {
@@ -253,16 +253,17 @@ Excludedstring
 }
 type LeftoverRule struct {
 Onbool
-Budgets[]string
-Goalstring
+BudgetIDs[]string
+GoalIDstring
 }
 type Line struct {
-ID, Name, Ownerstring
-Categories[]string
+ID, Name, OwnerIDstring
+CategoryIDs[]string
 Tags[]string
 Savingbool
 MethodMethod
-// From and To bound the budget's own period, which may be shorter or longer than the view.
+// From and To are the first and the last day of the budget's own period, which may be shorter
+// or longer than the view.
 PeriodPeriod
 From, Totime.Time
 
@@ -299,7 +300,7 @@ AccountIDstring
 Amountmoney.Money
 }
 type Move struct {
-Tostring
+ToIDstring
 Stampkernel.Stamp
 // From is what each budget gives, by id. Bills it still has to pay are kept back.
 Frommap[string]money.Money
@@ -307,7 +308,7 @@ Frommap[string]money.Money
 FromNextmoney.Money
 }
 type MoveLeftover struct {
-Memberstring
+MemberIDstring
 Monthtime.Time
 Amountmoney.Money
 }
@@ -368,8 +369,8 @@ type Reason string
 type SavingsAccount struct {
 ID, Name, Typestring
 Monthlymoney.Money
-// Goal is the goal the account pays for, if any.
-Goal, GoalNamestring
+// GoalID is the goal the account pays for, if any.
+GoalID, GoalNamestring
 GoalReachedbool
 // Match is the goal's contribution that fits Monthly, for MatchGoal; nil when there is nothing
 // to match. Matched reports that the goal already has it.
@@ -396,12 +397,12 @@ GoalIDstring
 }
 type TargetKind string
 type Untracked struct {
-Category, Namestring
+CategoryID, Namestring
 Spentmoney.Money
 }
 type View struct {
 From, Totime.Time
-Memberstring
+MemberIDstring
 }
 type Why struct {
 LineLine
@@ -413,8 +414,8 @@ Payments, PreviousPaymentsint
 Average, PreviousAveragemoney.Money
 // Shops are where the money went, the most first.
 Shops[]Shop
-// Transactions are the ids of what the budget counted, the newest first.
-Transactions[]string
+// TransactionIDs are the ids of what the budget counted, the newest first.
+TransactionIDs[]string
 }
 type Year struct {
 Yearint

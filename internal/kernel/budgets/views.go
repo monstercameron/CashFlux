@@ -9,11 +9,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// View is what a page looks at: the days from From up to but not including To, for a member's own
-// and the shared budgets, or for all of them. Without days it is the current month.
+// View is what a page looks at: the days From to To, both included, for a member's own and the
+// shared budgets, or for all of them. Without days it is the current month.
 type View struct {
 	From, To time.Time
-	Member   string
+	MemberID string
 }
 
 // Phase says where a view lies in time.
@@ -39,7 +39,8 @@ const (
 	Unavailable State = "unavailable"
 )
 
-// Page is everything the page shows. Totals are in the household's currency, Base.
+// Page is everything the page shows. Totals are in the household's currency, Base. From is the first
+// day in view and To the last.
 type Page struct {
 	From, To time.Time
 	Base     string
@@ -74,12 +75,13 @@ type Page struct {
 
 // Line is one budget in its own period. Base + CarriedIn + Raised = Limit, and Limit - Spent = Left.
 type Line struct {
-	ID, Name, Owner string
-	Categories      []string
-	Tags            []string
-	Saving          bool
-	Method          Method
-	// From and To bound the budget's own period, which may be shorter or longer than the view.
+	ID, Name, OwnerID string
+	CategoryIDs       []string
+	Tags              []string
+	Saving            bool
+	Method            Method
+	// From and To are the first and the last day of the budget's own period, which may be shorter
+	// or longer than the view.
 	Period   Period
 	From, To time.Time
 
@@ -112,25 +114,25 @@ type Previous struct{ Limit, Spent money.Money }
 
 // Bill is a repeating payment a budget still has to make in its period.
 type Bill struct {
-	Recurring, Name string
-	Amount          money.Money
+	RecurringID, Name string
+	Amount            money.Money
 	// SetAside is a part of a bill that falls due in a later period.
 	SetAside bool
 }
 
 // Untracked is spending in a category that no budget counts.
 type Untracked struct {
-	Category, Name string
-	Spent          money.Money
+	CategoryID, Name string
+	Spent            money.Money
 }
 
 // SavingsAccount is an account the household saves into.
 type SavingsAccount struct {
 	ID, Name, Type string
 	Monthly        money.Money
-	// Goal is the goal the account pays for, if any.
-	Goal, GoalName string
-	GoalReached    bool
+	// GoalID is the goal the account pays for, if any.
+	GoalID, GoalName string
+	GoalReached      bool
 	// Match is the goal's contribution that fits Monthly, for MatchGoal; nil when there is nothing
 	// to match. Matched reports that the goal already has it.
 	Match   *money.Money
@@ -147,15 +149,15 @@ type Pool struct {
 
 // FixedCost is a category with bills that are the same every month.
 type FixedCost struct {
-	Category, Name string
-	Expected, Paid money.Money
-	Done           bool
+	CategoryID, Name string
+	Expected, Paid   money.Money
+	Done             bool
 }
 
 // Irregular is a category with costs that do not come every month.
 type Irregular struct {
-	Category, Name string
-	Monthly, Spent money.Money
+	CategoryID, Name string
+	Monthly, Spent   money.Money
 }
 
 // Reason is the main cause of a budget going over.
@@ -186,8 +188,8 @@ type Why struct {
 	Average, PreviousAverage   money.Money
 	// Shops are where the money went, the most first.
 	Shops []Shop
-	// Transactions are the ids of what the budget counted, the newest first.
-	Transactions []string
+	// TransactionIDs are the ids of what the budget counted, the newest first.
+	TransactionIDs []string
 }
 
 // Shop is what one shop or payee got.

@@ -54,7 +54,7 @@ func household(t *testing.T) (*kerneltest.Fixture, budgets.API) {
 }
 
 func draft(category string, amount int64) budgets.Draft {
-	return budgets.Draft{ID: category + "-budget", Name: category, Owner: budgets.Shared, Categories: []string{category}, Period: budgets.Monthly, Amount: usd(amount)}
+	return budgets.Draft{ID: category + "-budget", Name: category, OwnerID: budgets.Shared, CategoryIDs: []string{category}, Period: budgets.Monthly, Amount: usd(amount)}
 }
 
 func form(t *testing.T, api budgets.API, id string, day time.Time) budgets.Form {
@@ -118,7 +118,7 @@ func TestAddStartsWithTheChosenPeriod(t *testing.T) {
 func TestAddWithNewCategoryIsOneStep(t *testing.T) {
 	f, api := household(t)
 	d := draft("", 5000)
-	d.ID, d.Name, d.Categories, d.NewCategory = "pets-budget", "Pets", nil, "Pets"
+	d.ID, d.Name, d.CategoryIDs, d.NewCategory = "pets-budget", "Pets", nil, "Pets"
 	before := f.Store.Dump()
 	f.Store.FailCommits(errors.New("disk full"))
 	if _, err := api.Add(t.Context(), d); err == nil || !reflect.DeepEqual(before, f.Store.Dump()) {
@@ -152,11 +152,11 @@ func TestDraftProblems(t *testing.T) {
 		"nothing wrong":         {func(*budgets.Draft) {}, nil},
 		"no name":               {func(d *budgets.Draft) { d.Name = " " }, []string{budgets.ProblemName}},
 		"formula name taken":    {func(d *budgets.Draft) { d.FormulaName = "Dining" }, []string{budgets.ProblemFormulaName}},
-		"unknown owner":         {func(d *budgets.Draft) { d.Owner = "nobody" }, []string{budgets.ProblemOwner}},
-		"counts nothing":        {func(d *budgets.Draft) { d.Categories = nil }, []string{budgets.ProblemCounts}},
-		"unknown category":      {func(d *budgets.Draft) { d.Categories = []string{"gone"} }, []string{budgets.ProblemCategory}},
-		"income category":       {func(d *budgets.Draft) { d.Categories = []string{"salary"} }, []string{budgets.ProblemCategory}},
-		"already budgeted":      {func(d *budgets.Draft) { d.Categories = []string{"dining"} }, []string{budgets.ProblemDuplicate}},
+		"unknown owner":         {func(d *budgets.Draft) { d.OwnerID = "nobody" }, []string{budgets.ProblemOwner}},
+		"counts nothing":        {func(d *budgets.Draft) { d.CategoryIDs = nil }, []string{budgets.ProblemCounts}},
+		"unknown category":      {func(d *budgets.Draft) { d.CategoryIDs = []string{"gone"} }, []string{budgets.ProblemCategory}},
+		"income category":       {func(d *budgets.Draft) { d.CategoryIDs = []string{"salary"} }, []string{budgets.ProblemCategory}},
+		"already budgeted":      {func(d *budgets.Draft) { d.CategoryIDs = []string{"dining"} }, []string{budgets.ProblemDuplicate}},
 		"unknown period":        {func(d *budgets.Draft) { d.Period = "daily" }, []string{budgets.ProblemPeriod}},
 		"household method":      {func(d *budgets.Draft) { d.Method = budgets.Flex }, []string{budgets.ProblemMethod}},
 		"negative carry":        {func(d *budgets.Draft) { d.CarryPeriods = -1 }, []string{budgets.ProblemCarryPeriods}},
@@ -223,7 +223,7 @@ func TestEditDetailsKeepsPlannedAmounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	march := form(t, api, "groceries-budget", time.Time{})
-	march.Note, march.CarryOver, march.CarryPeriods, march.Owner = " Weekly shop ", true, 2, "ana"
+	march.Note, march.CarryOver, march.CarryPeriods, march.OwnerID = " Weekly shop ", true, 2, "ana"
 	march.Target = budgets.Target{Kind: budgets.ByDate, Amount: usd(90000), Date: date(time.December, 24)}
 	edit := budgets.Edit{Draft: march.Draft, Stamp: march.Stamp}
 	if _, err := api.Edit(t.Context(), edit); err != nil {
@@ -247,7 +247,7 @@ func TestEditDetailsKeepsPlannedAmounts(t *testing.T) {
 
 func TestEditPeriodKeepsMovedMoney(t *testing.T) {
 	f, api := household(t)
-	cover := budgets.Cover{Moves: []budgets.Move{{To: "dining-budget", Stamp: form(t, api, "dining-budget", time.Time{}).Stamp, From: map[string]money.Money{"fun-budget": usd(6000)}}}}
+	cover := budgets.Cover{Moves: []budgets.Move{{ToID: "dining-budget", Stamp: form(t, api, "dining-budget", time.Time{}).Stamp, From: map[string]money.Money{"fun-budget": usd(6000)}}}}
 	if _, err := api.Cover(t.Context(), cover); err != nil {
 		t.Fatal(err)
 	}

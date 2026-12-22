@@ -152,7 +152,7 @@ func AdjustAllBody(_ struct{}) ui.Node {
 		n := 0
 		receipt, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
 			adjusted, err := api.AdjustAll(ctx, budgetkernel.Adjustment{
-				Day: day, Member: activeMemberID, Hundredths: int(hundredths), ForGood: scope.IsPermanent(), Stamps: stamps,
+				Day: day, MemberID: activeMemberID, Hundredths: int(hundredths), ForGood: scope.IsPermanent(), Stamps: stamps,
 			})
 			n = adjusted.Budgets
 			return adjusted.Receipt, err

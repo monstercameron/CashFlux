@@ -303,8 +303,8 @@ func saveAutoBudget(tuning budgeting.AutoBudgetTuning, existing map[string]domai
 		s := row.Suggestion
 		b, ok := existing[s.CategoryID]
 		if !ok {
-			plan.New = append(plan.New, budgetkernel.Draft{ID: kernel.NewID(), Name: s.CategoryName, Owner: budgetkernel.Shared,
-				Categories: []string{s.CategoryID}, Period: budgetkernel.Monthly, Amount: money.New(row.MonthlyMinor, base)})
+			plan.New = append(plan.New, budgetkernel.Draft{ID: kernel.NewID(), Name: s.CategoryName, OwnerID: budgetkernel.Shared,
+				CategoryIDs: []string{s.CategoryID}, Period: budgetkernel.Monthly, Amount: money.New(row.MonthlyMinor, base)})
 			continue
 		}
 		if matched[b.ID], err = money.Add(matched[b.ID], row.MonthlyMinor); err != nil {

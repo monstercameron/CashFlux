@@ -55,7 +55,7 @@ func (p budgetEditSaveProps) draft() (budgetkernel.Draft, string) {
 		}
 		d.Amount = money.New(amount, p.cur)
 	}
-	d.Period, d.Owner = budgetkernel.Period(p.periodS.Get()), p.ownerS.Get()
+	d.Period, d.OwnerID = budgetkernel.Period(p.periodS.Get()), p.ownerS.Get()
 	d.CarryOver, d.Method = p.rolloverS.Get(), budgetkernel.Method(p.methodologyS.Get())
 	if n, err := strconv.Atoi(p.rolloverCapS.Get()); err == nil {
 		d.CarryPeriods = n

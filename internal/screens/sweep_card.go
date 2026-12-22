@@ -46,7 +46,7 @@ func budgetsSweepCard(_ struct{}) ui.Node {
 	})
 	onSweep := ui.UseEvent(func() {
 		receipt, ok := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
-			return api.MoveLeftover(ctx, budgetkernel.MoveLeftover{Member: memberID, Month: now.Month, Amount: now.Amount})
+			return api.MoveLeftover(ctx, budgetkernel.MoveLeftover{MemberID: memberID, Month: now.Month, Amount: now.Amount})
 		})
 		if ok {
 			uistate.PostKernelUndo(uistate.T("sweep.done", fmtMoney(now.Amount), goalName), receipt)
@@ -69,7 +69,7 @@ func budgetsSweepCard(_ struct{}) ui.Node {
 	}
 	goalName = uistate.T("sweep.fallbackGoal")
 	for _, goal := range now.Goals {
-		if goal.ID == now.Rule.Goal {
+		if goal.ID == now.Rule.GoalID {
 			goalName = goal.Name
 		}
 	}
@@ -168,10 +168,10 @@ func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 
 	enabled := ui.UseState(now.Rule.On)
-	goalID := ui.UseState(now.Rule.Goal)
+	goalID := ui.UseState(now.Rule.GoalID)
 	// Selected budgets held as a set; seed from the saved config.
 	seed := map[string]bool{}
-	for _, id := range now.Rule.Budgets {
+	for _, id := range now.Rule.BudgetIDs {
 		seed[id] = true
 	}
 	selected := ui.UseState(seed)
@@ -180,10 +180,10 @@ func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
 	errMsg := ui.UseState("")
 
 	onSave := ui.UseEvent(Prevent(func() {
-		rule := budgetkernel.LeftoverRule{On: enabled.Get(), Goal: goalID.Get()}
+		rule := budgetkernel.LeftoverRule{On: enabled.Get(), GoalID: goalID.Get()}
 		for _, b := range now.Budgets {
 			if selected.Get()[b.ID] {
-				rule.Budgets = append(rule.Budgets, b.ID)
+				rule.BudgetIDs = append(rule.BudgetIDs, b.ID)
 			}
 		}
 		if _, err := runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {

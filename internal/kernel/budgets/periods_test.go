@@ -38,7 +38,7 @@ func TestCoverUsesEachBudgetsOwnPeriod(t *testing.T) {
 	savePrefs(t, f, `{"weekStart":"monday"}`)
 	setPeriod(t, api, "groceries-budget", budgets.Weekly)
 	setPeriod(t, api, "fun-budget", budgets.Yearly)
-	move := budgets.Move{To: "fun-budget", Stamp: stamps(t, api)["fun-budget"], From: map[string]money.Money{"groceries-budget": usd(5000)}}
+	move := budgets.Move{ToID: "fun-budget", Stamp: stamps(t, api)["fun-budget"], From: map[string]money.Money{"groceries-budget": usd(5000)}}
 	if _, err := api.Cover(t.Context(), budgets.Cover{Moves: []budgets.Move{move}}); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestAmountsThatDoNotFit(t *testing.T) {
 	seen := stamps(t, api)
 	_, raise := api.Raise(t.Context(), budgets.Raise{ID: "fun-budget", Stamp: seen["fun-budget"], Amount: usd(20000)})
 	_, good := api.Raise(t.Context(), budgets.Raise{ID: "fun-budget", Stamp: seen["fun-budget"], Amount: usd(math.MaxInt64), ForGood: true})
-	_, cover := api.Cover(t.Context(), budgets.Cover{Moves: []budgets.Move{{To: "fun-budget", Stamp: seen["fun-budget"], From: map[string]money.Money{"groceries-budget": usd(20000)}}}})
+	_, cover := api.Cover(t.Context(), budgets.Cover{Moves: []budgets.Move{{ToID: "fun-budget", Stamp: seen["fun-budget"], From: map[string]money.Money{"groceries-budget": usd(20000)}}}})
 	for name, err := range map[string]error{"raise": raise, "raise for good": good, "cover": cover} {
 		if err == nil {
 			t.Errorf("%s: accepted", name)

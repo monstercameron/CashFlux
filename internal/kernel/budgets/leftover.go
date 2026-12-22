@@ -54,9 +54,9 @@ func leftoverRule(r kernel.Reader) (budgeting.SweepConfig, error) {
 	return rule, nil
 }
 
-func handledMonth(r kernel.Reader, member string) (string, error) {
-	if member != "" {
-		month, _, err := kernel.Value(r, kernel.Values, leftoverMemberKey+member)
+func handledMonth(r kernel.Reader, memberID string) (string, error) {
+	if memberID != "" {
+		month, _, err := kernel.Value(r, kernel.Values, leftoverMemberKey+memberID)
 		return month, err
 	}
 	raw, _, err := kernel.Value(r, kernel.Values, leftoverMonthKey)
@@ -70,9 +70,9 @@ func handledMonth(r kernel.Reader, member string) (string, error) {
 	return stored.HandledMonth, nil
 }
 
-func setHandledMonth(tx *kernel.Tx, member string, month time.Time) error {
-	if member != "" {
-		return kernel.SetValue(tx, kernel.Values, leftoverMemberKey+member, month.Format("2006-01"))
+func setHandledMonth(tx *kernel.Tx, memberID string, month time.Time) error {
+	if memberID != "" {
+		return kernel.SetValue(tx, kernel.Values, leftoverMemberKey+memberID, month.Format("2006-01"))
 	}
 	raw, err := json.Marshal(leftoverMonth{HandledMonth: month.Format("2006-01")})
 	if err != nil {
@@ -81,9 +81,9 @@ func setHandledMonth(tx *kernel.Tx, member string, month time.Time) error {
 	return kernel.SetValue(tx, kernel.Values, leftoverMonthKey, string(raw))
 }
 
-func (s service) Leftover(ctx context.Context, member string) (Leftover, error) {
+func (s service) Leftover(ctx context.Context, memberID string) (Leftover, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Leftover, error) {
-		out, _, err := s.leftover(r, member)
+		out, _, err := s.leftover(r, memberID)
 		return out, err
 	})
 }
@@ -95,7 +95,7 @@ type earmarking struct {
 	rates   currency.Rates
 }
 
-func (s service) leftover(r kernel.Reader, member string) (Leftover, earmarking, error) {
+func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarking, error) {
 	fail := func(err error) (Leftover, earmarking, error) { return Leftover{}, earmarking{}, err }
 	in, err := s.view(r, time.Time{})
 	if err != nil {
@@ -120,7 +120,7 @@ func (s service) leftover(r kernel.Reader, member string) (Leftover, earmarking,
 	}
 	method := budgeting.ParseMethodology(household.BudgetMethodology)
 	out := Leftover{
-		Rule: LeftoverRule{On: rule.Enabled, Budgets: rule.BudgetIDs, Goal: rule.TargetGoalID}, Month: in.day,
+		Rule: LeftoverRule{On: rule.Enabled, BudgetIDs: rule.BudgetIDs, GoalID: rule.TargetGoalID}, Month: in.day,
 		Amount: money.Zero(in.base), Found: money.Zero(in.base), CarriedAsPool: in.pooled,
 	}
 	for _, b := range budgets {
@@ -131,7 +131,7 @@ func (s service) leftover(r kernel.Reader, member string) (Leftover, earmarking,
 			out.Goals = append(out.Goals, Choice{ID: goal.ID, Name: goal.Name})
 		}
 	}
-	handled, err := handledMonth(r, member)
+	handled, err := handledMonth(r, memberID)
 	if err != nil || !rule.Enabled || in.pooled || handled == in.day.Format("2006-01") {
 		return out, earmarking{}, err
 	}
@@ -148,7 +148,7 @@ func (s service) leftover(r kernel.Reader, member string) (Leftover, earmarking,
 	if err != nil {
 		return fail(err)
 	}
-	plan, err := budgeting.EvaluateSweepWithMethodology(budgets, figures, rule, member, method, nil)
+	plan, err := budgeting.EvaluateSweepWithMethodology(budgets, figures, rule, memberID, method, nil)
 	if err != nil {
 		return fail(leftoverProblem(err))
 	}
@@ -233,10 +233,10 @@ func excluded(b domain.Budget, household budgeting.Methodology) string {
 
 func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.setLeftoverRule", func(tx *kernel.Tx) error {
-		stored := budgeting.SweepConfig{Enabled: rule.On, BudgetIDs: []string{}, TargetGoalID: rule.Goal}
+		stored := budgeting.SweepConfig{Enabled: rule.On, BudgetIDs: []string{}, TargetGoalID: rule.GoalID}
 		var problems kernel.Problems
-		if rule.Goal != "" || rule.On {
-			goal, found, err := kernel.Get(tx, kernel.Goals, rule.Goal)
+		if rule.GoalID != "" || rule.On {
+			goal, found, err := kernel.Get(tx, kernel.Goals, rule.GoalID)
 			if err != nil {
 				return err
 			}
@@ -254,7 +254,7 @@ func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel
 		}
 		method := budgeting.ParseMethodology(household.BudgetMethodology)
 		for _, b := range budgets {
-			if slices.Contains(rule.Budgets, b.ID) && excluded(b, method) == "" {
+			if slices.Contains(rule.BudgetIDs, b.ID) && excluded(b, method) == "" {
 				stored.BudgetIDs = append(stored.BudgetIDs, b.ID)
 			}
 		}
@@ -271,7 +271,7 @@ func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel
 
 func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.moveLeftover", func(tx *kernel.Tx) error {
-		now, to, err := s.leftover(tx, move.Member)
+		now, to, err := s.leftover(tx, move.MemberID)
 		if err != nil {
 			return err
 		}
@@ -297,12 +297,12 @@ func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Re
 				}
 			}
 		}
-		return setHandledMonth(tx, move.Member, now.Month)
+		return setHandledMonth(tx, move.MemberID, now.Month)
 	})
 }
 
-func (s service) SkipLeftover(ctx context.Context, member string, month time.Time) (kernel.Receipt, error) {
+func (s service) SkipLeftover(ctx context.Context, memberID string, month time.Time) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.skipLeftover", func(tx *kernel.Tx) error {
-		return setHandledMonth(tx, member, month)
+		return setHandledMonth(tx, memberID, month)
 	})
 }

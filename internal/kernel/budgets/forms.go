@@ -64,8 +64,8 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 	}
 	out := Form{
 		Draft: Draft{
-			ID: b.ID, Name: b.Name, FormulaName: b.VarName, Owner: b.OwnerID,
-			Categories: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
+			ID: b.ID, Name: b.Name, FormulaName: b.VarName, OwnerID: b.OwnerID,
+			CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
 			Period: Period(b.Period), Amount: amount, Day: in.day, Saving: b.IsSaving(), Method: Method(b.Methodology),
 			CarryOver: b.Rollover, CarryPeriods: b.RolloverCapPeriods, Note: b.Notes, Custom: cloneMap(b.Custom),
 			Target: Target{Kind: TargetKind(b.TargetKind), Amount: b.TargetAmount, Date: b.TargetDate, GoalID: b.LinkedGoalID},
@@ -117,7 +117,7 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	} else if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
 		problems.Add("formulaName", ProblemFormulaName, other)
 	}
-	if err := setOwner(tx, &problems, &b, d.Owner); err != nil {
+	if err := setOwner(tx, &problems, &b, d.OwnerID); err != nil {
 		return b, nil, err
 	}
 	b.Direction = domain.DirectionSpend
@@ -181,7 +181,7 @@ func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner 
 // category is gone, so an unrelated edit does not fail.
 func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) *domain.Category {
 	var create *domain.Category
-	ids := slices.Clone(d.Categories)
+	ids := slices.Clone(d.CategoryIDs)
 	if name := strings.TrimSpace(d.NewCategory); name != "" {
 		found, ok := existingCategory(in.categories, name)
 		if !ok {

@@ -23,6 +23,8 @@ import (
 // picture is what the page shows, worked out from one snapshot of the records.
 type picture struct {
 	calendar
+	// from is the first day in view, to the day after the last, which is how the packages behind
+	// this one bound a period.
 	from, to  time.Time
 	member    string
 	prefs     prefs.Prefs
@@ -40,7 +42,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{From: p.from, To: p.to, Base: p.base, Method: Method(p.method()), Phase: p.phase()}
+		page := Page{From: p.from, To: lastDay(p.to), Base: p.base, Method: Method(p.method()), Phase: p.phase()}
 		for _, v := range p.views {
 			page.Budgets = append(page.Budgets, p.line(v))
 		}
@@ -55,7 +57,7 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	if err != nil {
 		return picture{}, err
 	}
-	p := picture{calendar: in, from: dateutil.DayStart(view.From), to: dateutil.DayStart(view.To), member: view.Member}
+	p := picture{calendar: in, from: dateutil.DayStart(view.From), to: dateutil.DayStart(view.To).AddDate(0, 0, 1), member: view.MemberID}
 	if view.From.IsZero() || !p.to.After(p.from) {
 		p.from, p.to = budgeting.PeriodRange(domain.PeriodMonthly, in.day, in.weekStart)
 	}
@@ -79,13 +81,16 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	if err != nil {
 		return picture{}, err
 	}
-	for _, b := range budgeting.ViewBudgets(all, view.Member) {
+	for _, b := range budgeting.ViewBudgets(all, view.MemberID) {
 		if b.EffectiveFrom.IsZero() || !p.from.Before(dateutil.DayStart(b.EffectiveFrom)) {
 			p.views = append(p.views, budgeting.EvaluateViewBudget(b, p.figures))
 		}
 	}
 	return p, nil
 }
+
+// lastDay returns the last day of a period that ends before a day.
+func lastDay(before time.Time) time.Time { return before.AddDate(0, 0, -1) }
 
 // split separates what passes a test from what does not.
 func split[T any](all []T, test func(T) bool) (passed, failed []T) {
@@ -141,8 +146,8 @@ var states = map[budgeting.State]State{
 func (p picture) line(v budgeting.ViewBudget) Line {
 	b, st := v.Budget, v.Status
 	line := Line{
-		ID: b.ID, Name: b.Name, Owner: b.OwnerID, Categories: b.TrackedCategoryIDs(), Tags: b.TrackedTags,
-		Period: Period(b.Period), From: v.Start, To: v.End, Saving: b.IsSaving(), Method: Method(p.methodOf(b)),
+		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: b.TrackedCategoryIDs(), Tags: b.TrackedTags,
+		Period: Period(b.Period), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), Method: Method(p.methodOf(b)),
 		State: Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed,
 	}
 	if !v.Valid {
@@ -165,7 +170,7 @@ func (p picture) line(v budgeting.ViewBudget) Line {
 	if !b.IsSaving() && v.CommitmentError == nil {
 		line.BillsDue.Amount, line.Free = v.Committed.Required, v.FreeAfterCommitted
 		for _, bill := range v.Committed.Items {
-			line.Bills = append(line.Bills, Bill{Recurring: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, SetAside: bill.Smoothed})
+			line.Bills = append(line.Bills, Bill{RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, SetAside: bill.Smoothed})
 		}
 	}
 	p.addUnratedBills(&line, v)
@@ -200,7 +205,7 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 		if bill.Smooths() {
 			amount.Amount = smoothing.MonthlyAccrual(bill)
 		}
-		line.Bills = append(line.Bills, Bill{Recurring: bill.ID, Name: bill.Label, Amount: amount, SetAside: bill.Smooths()})
+		line.Bills = append(line.Bills, Bill{RecurringID: bill.ID, Name: bill.Label, Amount: amount, SetAside: bill.Smooths()})
 		codes = append(codes, bill.Amount.Currency)
 	}
 	line.BillsDue.Missing = p.missing(codes)

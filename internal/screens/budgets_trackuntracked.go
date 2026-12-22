@@ -296,7 +296,7 @@ func applyTrackUntracked(app *appstate.App, cands []untracked.Candidate, base st
 		plan.New = append(plan.New, proposedBudget(b))
 	}
 	for _, b := range updates {
-		plan.Changes = append(plan.Changes, budgetkernel.Change{ID: b.ID, Stamp: seen[b.ID].Stamp, Amount: b.Limit, AlsoCount: b.TrackedCategoryIDs()})
+		plan.Changes = append(plan.Changes, budgetkernel.Change{ID: b.ID, Stamp: seen[b.ID].Stamp, Amount: b.Limit, AlsoCountIDs: b.TrackedCategoryIDs()})
 	}
 	if n := len(creates) + len(updates); n > 0 {
 		receipt, err := host.Budgets.SavePlan(context.Background(), plan)

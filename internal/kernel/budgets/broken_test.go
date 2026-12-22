@@ -27,7 +27,7 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 		return err
 	}
 	cover := func(api budgets.API, seen budgets.Form) error {
-		return drop(api.Cover(ctx, budgets.Cover{Moves: []budgets.Move{{To: seen.ID, Stamp: seen.Stamp, From: map[string]money.Money{"fun-budget": usd(5)}}}}))
+		return drop(api.Cover(ctx, budgets.Cover{Moves: []budgets.Move{{ToID: seen.ID, Stamp: seen.Stamp, From: map[string]money.Money{"fun-budget": usd(5)}}}}))
 	}
 	release := func(api budgets.API, seen budgets.Form) error {
 		return drop(api.Release(ctx, seen.ID, seen.Stamp, time.Time{}))
@@ -113,7 +113,7 @@ func TestOutdatedAndMissingBudgets(t *testing.T) {
 	_, api := household(t)
 	ctx := t.Context()
 	_, release := api.Release(ctx, "dining-budget", "old", time.Time{})
-	_, cover := api.Cover(ctx, budgets.Cover{Moves: []budgets.Move{{To: "dining-budget", Stamp: "old", FromNext: usd(5)}}})
+	_, cover := api.Cover(ctx, budgets.Cover{Moves: []budgets.Move{{ToID: "dining-budget", Stamp: "old", FromNext: usd(5)}}})
 	_, raise := api.Raise(ctx, budgets.Raise{ID: "dining-budget", Stamp: "old", Amount: usd(5)})
 	for name, err := range map[string]error{"release": release, "cover": cover, "raise": raise} {
 		if !errors.Is(err, kernel.ErrConflict) {

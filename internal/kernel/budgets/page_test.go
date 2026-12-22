@@ -116,7 +116,7 @@ func page(t *testing.T, api budgets.API, view budgets.View) budgets.Page {
 }
 
 func monthView(month time.Month, member string) budgets.View {
-	return budgets.View{From: date(month, 1), To: date(month+1, 1), Member: member}
+	return budgets.View{From: date(month, 1), To: date(month+1, 0), MemberID: member}
 }
 
 func line(t *testing.T, p budgets.Page, id string) budgets.Line {
@@ -183,6 +183,30 @@ func TestPageMatchesRecordedResults(t *testing.T) {
 	}
 	if len(got) != len(expected) {
 		t.Fatalf("%d lines, %d recorded", len(got), len(expected))
+	}
+}
+
+func TestTheLastDayOfAViewCounts(t *testing.T) {
+	f, api := lived(t)
+	before, day := page(t, api, monthView(time.March, "")), date(time.March, 17)
+	if before.From != date(time.March, 1) || before.To != date(time.March, 31) || line(t, before, "food").To != date(time.March, 31) {
+		t.Fatalf("March is %v to %v", before.From, before.To)
+	}
+	if p := page(t, api, budgets.View{}); p.From != before.From || p.To != before.To {
+		t.Errorf("without days the view is %v to %v", p.From, p.To)
+	}
+	single := budgets.View{From: day, To: day}
+	spent := page(t, api, single)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("that-day", "food", day, 700), spend("next-day", "food", day.AddDate(0, 0, 1), 90))
+	after := page(t, api, single)
+	if after.From != day || after.To != day || after.Phase != budgets.Past {
+		t.Errorf("one day is %v to %v, %s", after.From, after.To, after.Phase)
+	}
+	if got := after.Spent.Amount.Amount - spent.Spent.Amount.Amount; got != 700 {
+		t.Errorf("spent %d more on that day, want 700", got)
+	}
+	if p := page(t, api, budgets.View{From: date(time.March, 18), To: date(time.March, 18)}); p.Phase != budgets.Current {
+		t.Errorf("a view that ends today is %s", p.Phase)
 	}
 }
 
@@ -302,16 +326,16 @@ func TestPageCountsSinkingFundsAndSetAsides(t *testing.T) {
 	if p.Funds.Amount != usd(10000) {
 		t.Errorf("the sinking fund asks for %v, want 600.00 over six months", p.Funds.Amount)
 	}
-	if got := p.Savings; len(got) != 1 || got[0].Goal != "trip" || got[0].Match == nil || *got[0].Match != usd(25000) || got[0].Matched {
+	if got := p.Savings; len(got) != 1 || got[0].GoalID != "trip" || got[0].Match == nil || *got[0].Match != usd(25000) || got[0].Matched {
 		t.Errorf("savings are %+v", got)
 	}
 	want := []budgets.Bill{
-		{Recurring: "water", Name: "Water", Amount: usd(4500)},
-		{Recurring: "insurance", Name: "insurance", Amount: usd(1000), SetAside: true},
-		{Recurring: "dues", Name: "dues", Amount: money.New(1000, "GBP"), SetAside: true},
+		{RecurringID: "water", Name: "Water", Amount: usd(4500)},
+		{RecurringID: "insurance", Name: "insurance", Amount: usd(1000), SetAside: true},
+		{RecurringID: "dues", Name: "dues", Amount: money.New(1000, "GBP"), SetAside: true},
 	}
 	bills := line(t, p, "home").Bills
-	slices.SortFunc(bills, func(a, b budgets.Bill) int { return -strings.Compare(a.Recurring, b.Recurring) })
+	slices.SortFunc(bills, func(a, b budgets.Bill) int { return -strings.Compare(a.RecurringID, b.RecurringID) })
 	if !slices.Equal(bills, want) {
 		t.Errorf("home has bills %+v, want %+v", bills, want)
 	}
@@ -356,8 +380,8 @@ func TestWhy(t *testing.T) {
 	if len(why.Shops) == 0 || why.Shops[0].Name != "Model Shop" || !why.Shops[0].Last.Equal(date(time.March, 17)) {
 		t.Errorf("shops are %+v", why.Shops)
 	}
-	if !slices.Equal(why.Transactions, []string{"s2", "hobby2", "s1"}) && !slices.Equal(why.Transactions, []string{"s2", "s1", "hobby2"}) {
-		t.Errorf("transactions are %v; the one of the 21st has not happened yet", why.Transactions)
+	if !slices.Equal(why.TransactionIDs, []string{"s2", "hobby2", "s1"}) && !slices.Equal(why.TransactionIDs, []string{"s2", "s1", "hobby2"}) {
+		t.Errorf("transactions are %v; the one of the 21st has not happened yet", why.TransactionIDs)
 	}
 	p := page(t, api, budgets.View{})
 	if on := line(t, p, "hobby"); on.Spent != why.Line.Spent || on.Limit != why.Line.Limit {

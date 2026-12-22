@@ -25,7 +25,7 @@ func withLeftover(t *testing.T, saved int64) (*kerneltest.Fixture, budgets.API) 
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{ID: "trip", Name: "Trip", AccountID: "savings", TargetAmount: usd(500000), CurrentAmount: usd(0)},
 		domain.Goal{ID: "old", Name: "Old", Archived: true, TargetAmount: usd(1), CurrentAmount: usd(0)})
-	rule := budgets.LeftoverRule{On: true, Goal: "trip", Budgets: []string{"groceries-budget", "fun-budget"}}
+	rule := budgets.LeftoverRule{On: true, GoalID: "trip", BudgetIDs: []string{"groceries-budget", "fun-budget"}}
 	if _, err := api.SetLeftoverRule(t.Context(), rule); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestLeftoverRule(t *testing.T) {
 		if _, err := api.SetLeftoverRule(t.Context(), now.Rule); err != nil {
 			t.Fatal(err)
 		}
-		if got := leftover(t, api, "").Rule.Budgets; !slices.Equal(got, []string{"groceries-budget"}) {
+		if got := leftover(t, api, "").Rule.BudgetIDs; !slices.Equal(got, []string{"groceries-budget"}) {
 			t.Errorf("%s: the rule keeps %v", name, got)
 		}
 		b := stored(t, f, "fun-budget")
@@ -190,7 +190,7 @@ func TestLeftoverRule(t *testing.T) {
 		kerneltest.Seed(t, f, kernel.Budgets, b)
 	}
 	for _, goal := range []string{"", "old", "gone"} {
-		if _, err := api.SetLeftoverRule(t.Context(), budgets.LeftoverRule{On: true, Goal: goal}); !slices.Equal(codes(err), []string{budgets.ProblemGoal}) {
+		if _, err := api.SetLeftoverRule(t.Context(), budgets.LeftoverRule{On: true, GoalID: goal}); !slices.Equal(codes(err), []string{budgets.ProblemGoal}) {
 			t.Errorf("goal %q: %v", goal, err)
 		}
 	}
@@ -214,7 +214,7 @@ func TestLeftoverIgnoresNewBudgets(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule := leftover(t, api, "").Rule
-	rule.Budgets = append(rule.Budgets, "travel-budget")
+	rule.BudgetIDs = append(rule.BudgetIDs, "travel-budget")
 	if _, err := api.SetLeftoverRule(t.Context(), rule); err != nil {
 		t.Fatal(err)
 	}

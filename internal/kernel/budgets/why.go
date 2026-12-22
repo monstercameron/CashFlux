@@ -38,7 +38,7 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 		}
 		in.day = in.day.UTC()
 		// The page's own picture of the budget, so that the two never disagree.
-		p, err := s.picture(r, View{From: in.day, To: in.day.AddDate(0, 0, 1)})
+		p, err := s.picture(r, View{From: in.day, To: in.day})
 		if err != nil {
 			return Why{}, err
 		}
@@ -73,7 +73,7 @@ func (p picture) why(v budgeting.ViewBudget, shopName func(string) string) (Why,
 	counted := slices.Clone(budgeting.Contributing(v.Budget, ledger, v.Start, until, covers))
 	slices.SortStableFunc(counted, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
 	for _, t := range counted {
-		out.Transactions = append(out.Transactions, t.ID)
+		out.TransactionIDs = append(out.TransactionIDs, t.ID)
 	}
 	out.Payments = len(counted)
 	var before int64
@@ -89,7 +89,7 @@ func (p picture) why(v budgeting.ViewBudget, shopName func(string) string) (Why,
 	return out, nil
 }
 
-func (s service) Year(ctx context.Context, year int, member string) (Year, error) {
+func (s service) Year(ctx context.Context, year int, memberID string) (Year, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Year, error) {
 		in, err := s.view(r, time.Time{})
 		if err != nil {
@@ -108,7 +108,7 @@ func (s service) Year(ctx context.Context, year int, member string) (Year, error
 			return Year{}, err
 		}
 		var budgets []domain.Budget
-		for _, b := range budgeting.ViewBudgets(all, member) {
+		for _, b := range budgeting.ViewBudgets(all, memberID) {
 			budgets = append(budgets, b.WithBaseCurrency(in.base))
 		}
 		return in.year(year, budgets, figures, goals)

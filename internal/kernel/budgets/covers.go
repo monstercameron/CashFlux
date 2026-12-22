@@ -34,7 +34,7 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		}
 		planned := maps.Clone(stored)
 		for _, move := range cover.Moves {
-			if _, err := kernel.RequireStamp(tx, kernel.Budgets, move.To, move.Stamp); err != nil {
+			if _, err := kernel.RequireStamp(tx, kernel.Budgets, move.ToID, move.Stamp); err != nil {
 				return err
 			}
 			if err := applyMove(planned, move, cover.ForGood, figures); err != nil {
@@ -61,12 +61,12 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 // applyMove changes the budgets a move touches in planned. Each move sees the ones before it, so
 // two cannot spend the same money.
 func applyMove(planned map[string]domain.Budget, move Move, forGood bool, in budgeting.ViewInput) error {
-	to := planned[move.To].WithBaseCurrency(in.Base)
+	to := planned[move.ToID].WithBaseCurrency(in.Base)
 	if err := checkMove(planned, to, move, forGood, in); err != nil {
 		return err
 	}
 	list := slices.Collect(maps.Values(planned))
-	request := budgeting.CoverRequest{DestinationID: move.To, Shares: move.From, BorrowNext: move.FromNext, Permanent: forGood}
+	request := budgeting.CoverRequest{DestinationID: move.ToID, Shares: move.From, BorrowNext: move.FromNext, Permanent: forGood}
 	writes, err := budgeting.PlanCover(list, []budgeting.CoverRequest{request}, in)
 	if err != nil {
 		return coverProblem(err, to.Name)
@@ -97,7 +97,7 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 		from, exists := planned[id]
 		from = from.WithBaseCurrency(in.Base)
 		switch {
-		case !exists || id == move.To || from.IsSaving():
+		case !exists || id == move.ToID || from.IsSaving():
 			problems.Add("", ProblemSource)
 			continue
 		case amount.Currency != to.Limit.Currency || from.Limit.Currency != to.Limit.Currency:

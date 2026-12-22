@@ -47,9 +47,9 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 	} else if change.Amount.IsNegative() {
 		problems.Add("amount", ProblemAmount)
 	}
-	if len(change.AlsoCount) > 0 {
+	if len(change.AlsoCountIDs) > 0 {
 		in.setCounted(&problems, &b, Draft{
-			Categories: slices.Concat(b.TrackedCategoryIDs(), change.AlsoCount), Tags: b.TrackedTags, Saving: b.IsSaving(),
+			CategoryIDs: slices.Concat(b.TrackedCategoryIDs(), change.AlsoCountIDs), Tags: b.TrackedTags, Saving: b.IsSaving(),
 		}, b)
 	}
 	if err := problems.Err(); err != nil {
@@ -122,7 +122,7 @@ func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.Adj
 	if err != nil {
 		return fail(err)
 	}
-	budgets := budgeting.ViewBudgets(all, adjustment.Member)
+	budgets := budgeting.ViewBudgets(all, adjustment.MemberID)
 	for i := range budgets {
 		budgets[i] = budgets[i].WithBaseCurrency(in.base)
 	}
@@ -221,7 +221,7 @@ func (s service) Release(ctx context.Context, id string, stamp kernel.Stamp, day
 	})
 }
 
-func (s service) CopyRaises(ctx context.Context, day time.Time, except []string) (kernel.Receipt, error) {
+func (s service) CopyRaises(ctx context.Context, day time.Time, exceptIDs []string) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.copyRaises", func(tx *kernel.Tx) error {
 		in, err := s.view(tx, day)
 		if err != nil {
@@ -231,8 +231,8 @@ func (s service) CopyRaises(ctx context.Context, day time.Time, except []string)
 		if err != nil {
 			return err
 		}
-		skip := make(map[string]bool, len(except))
-		for _, id := range except {
+		skip := make(map[string]bool, len(exceptIDs))
+		for _, id := range exceptIDs {
 			skip[id] = true
 		}
 		writes, err := monthclose.ApplyCopyBoosts(budgets, func(b domain.Budget) (from, to time.Time) {
