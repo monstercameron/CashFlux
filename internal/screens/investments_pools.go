@@ -5,9 +5,8 @@
 package screens
 
 import (
-	"fmt"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/chartspec"
@@ -16,8 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -26,23 +24,6 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/router"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
-
-// growthFigures returns the current value, the change vs the first point, and the percent
-// change, for a growth series.
-func growthFigures(series []money.Money) (cur, delta int64, pct float64) {
-	if len(series) == 0 {
-		return 0, 0, 0
-	}
-	cur = series[len(series)-1].Amount
-	delta = cur - series[0].Amount
-	if s := series[0].Amount; s != 0 {
-		if s < 0 {
-			s = -s
-		}
-		pct = float64(delta) / float64(s) * 100
-	}
-	return
-}
 
 // chartLineColor returns the color to draw growth charts in: the user's theme accent (so the
 // charts track the active theme instead of a fixed hue), falling back to the default seagreen
@@ -55,45 +36,34 @@ func chartLineColor(accent string) string {
 	return "#2e8b57"
 }
 
-// miniAreaChart renders a compact area chart for a growth series, stroked in the theme accent.
-func miniAreaChart(series []money.Money, labels []string, base, sym, accent string) ui.Node {
-	pts := make([]chartspec.Point, len(series))
-	for i, m := range series {
-		lbl := ""
-		if i < len(labels) {
-			lbl = labels[i]
-		}
-		pts[i] = chartspec.Point{X: float64(i), Y: currency.MajorFromMinor(m.Amount, base), Label: lbl}
+// growthCard renders a growth card: a header (name + any controls), what the accounts are worth, what of
+// it was earned in the window, and a mini area chart drawn in the theme accent.
+func growthCard(testid string, header ui.Node, chart investments.OldChart, months int, accent string) ui.Node {
+	if chart.Result == nil {
+		return Div(css.Class("inv-pool-card"), Attr("data-testid", testid),
+			Div(css.Class("inv-pool-card-head"), header),
+			P(css.Class("t-caption", tw.TextDim), uistate.T("investments.growthUnavailable")))
 	}
+	r := chart.Result
+	symbol := currency.Symbol(r.Now.Currency)
 	yFmt := ".2~s"
-	if sym == "$" {
+	if symbol == "$" {
 		yFmt = "$.2~s"
-	}
-	return uiw.Chart(uiw.ChartProps{
-		Spec:   chartspec.Spec{Kind: chartspec.Area, Series: []chartspec.Series{{Color: chartLineColor(accent), Points: pts}}, Y: chartspec.Axis{Format: yFmt}},
-		Height: "120px", CurrencySymbol: sym, Label: uistate.T("investments.growthChartLabel"),
-	})
-}
-
-// growthCard renders a growth card: a header (name + any controls), the current value + a
-// toned delta, and a mini area chart drawn in the theme accent.
-func growthCard(testid string, header ui.Node, series []money.Money, labels []string, sym string, dec int, base, accent string) ui.Node {
-	cur, delta, pct := growthFigures(series)
-	tone := gainToneClass(delta)
-	arrow := "▲"
-	if delta < 0 {
-		arrow = "▼"
 	}
 	return Div(css.Class("inv-pool-card"), Attr("data-testid", testid),
 		Div(css.Class("inv-pool-card-head"),
 			header,
 			Div(css.Class("inv-pool-figs"),
-				Span(css.Class("inv-pool-val", tw.FontDisplay), fmtSignedMoney(cur, sym, dec)),
-				Span(ClassStr("inv-pool-delta "+tw.ColorClass(tone)),
-					fmt.Sprintf("%s %s (%+.1f%%)", arrow, fmtSignedMoney(delta, sym, dec), pct)),
+				Span(css.Class("inv-pool-val", tw.FontDisplay), fmtSigned(r.Now)),
+				Span(ClassStr("inv-pool-delta "+tw.ColorClass(gainToneClass(r.Earned.Amount))),
+					uistate.T("investments.growthEarned", growthArrow(r.Earned)+" "+fmtSigned(r.Earned))),
 			),
 		),
-		miniAreaChart(series, labels, base, sym, accent),
+		uiw.Chart(uiw.ChartProps{
+			Spec: chartspec.Spec{Kind: chartspec.Area, Series: []chartspec.Series{{
+				Color: chartLineColor(accent), Points: growthPoints(chart.Points, months)}}, Y: chartspec.Axis{Format: yFmt}},
+			Height: "120px", CurrencySymbol: symbol, Label: uistate.T("investments.growthChartLabel"),
+		}),
 	)
 }
 
@@ -102,7 +72,7 @@ func growthCard(testid string, header ui.Node, series []money.Money, labels []st
 // The pool-edit atom drives the create/edit-chart flip modal. Its trigger buttons are
 // their OWN leaf components so that ONLY they (not the heavy pools grid or the per-chart
 // cards) subscribe to the atom. Opening/closing the modal then re-renders just these tiny
-// buttons plus the modal host — never the growth charts (each a NetWorthSeries computation).
+// buttons plus the modal host — never the growth charts.
 // Before this split, every modal open/close rebuilt the whole grid, and that expensive
 // re-render raced the host's close and left the modal intermittently open (P10 flake).
 
@@ -136,11 +106,8 @@ func poolEditButton(props poolEditButtonProps) ui.Node {
 type investPoolChipProps struct {
 	Pool    uistate.InvestPool
 	Members int // count of member accounts
-	Series  []money.Money
-	Labels  []string
-	Sym     string
-	Dec     int
-	Base    string
+	Chart   investments.OldChart
+	Months  int
 	Accent  string
 }
 
@@ -176,18 +143,15 @@ func investPoolCard(props investPoolChipProps) ui.Node {
 		Span(css.Class("inv-pool-var"), Title(uistate.T("investments.poolVarHint")), varName),
 	)
 	return Div(css.Class("inv-chart-card"),
-		growthCard("invest-pool-"+p.ID, header, props.Series, props.Labels, props.Sym, props.Dec, props.Base, props.Accent))
+		growthCard("invest-pool-"+p.ID, header, props.Chart, props.Months, props.Accent))
 }
 
 // --- per-account growth card -----------------------------------------------------
 
 type investAccountCardProps struct {
 	Account domain.Account
-	Series  []money.Money
-	Labels  []string
-	Sym     string
-	Dec     int
-	Base    string
+	Chart   investments.OldChart
+	Months  int
 	Accent  string
 	OnView  func(string)
 }
@@ -209,7 +173,7 @@ func investAccountCard(props investAccountCardProps) ui.Node {
 			Attr("aria-label", uistate.T("accounts.viewTitle")), Title(uistate.T("nav.transactions")), OnClick(view),
 			uiw.Icon(icon.List, css.Class(tw.ShrinkO, tw.W4, tw.H4))),
 	)
-	return growthCard("invest-acct-"+a.ID, header, props.Series, props.Labels, props.Sym, props.Dec, props.Base, props.Accent)
+	return growthCard("invest-acct-"+a.ID, header, props.Chart, props.Months, props.Accent)
 }
 
 // --- pool editor flip modal ------------------------------------------------------
@@ -337,17 +301,10 @@ func InvestPoolForm(props InvestPoolFormProps) ui.Node {
 // 6M / 1Y window from the growth tile.
 func investPoolsWidget(props investPanelProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
-	app := props.App
-	v := computeInvestView(app)
-	if !v.HasAny {
-		return Fragment()
-	}
-	months := uistate.UseInvestGrowthMonths().Get()
-	if months != 1 && months != 6 && months != 12 {
-		months = 12
-	}
+	months := growthWindow(uistate.UseInvestGrowthMonths().Get())
 	nav := router.UseNavigate()
 	txFilter := uistate.UseTxFilter()
+	_ = uistate.UsePrefs().Get() // re-render when the accent/theme preference changes
 	onView := func(accountID string) {
 		f := uistate.TxFilter{Account: accountID}.Normalize()
 		txFilter.Set(f)
@@ -355,51 +312,41 @@ func investPoolsWidget(props investPanelProps) ui.Node {
 		nav.Navigate(uistate.RoutePath("/transactions"))
 	}
 
-	_ = uistate.UsePrefs().Get() // re-render when the accent/theme preference changes
-	accent := chartLineColor(uistate.CurrentAccent())
-	investAccts := investAccountsOf(app)
-	pools := uistate.InvestPools()
-	now := time.Now()
-	cutoffs, labels := growthCutoffs(now, months)
-	rates := currency.Rates{Base: v.Base, Rates: app.Settings().FXRates}
-	txns := app.Transactions()
-	seriesFor := func(accts []domain.Account) []money.Money {
-		s, _ := ledger.AccountNetValueSeries(accts, txns, cutoffs, rates)
-		return s
-	}
-	acctByID := map[string]domain.Account{}
-	for _, a := range investAccts {
-		acctByID[a.ID] = a
-	}
-
 	// One card per account (its own single-account chart) followed by one card per pool (a
 	// custom chart aggregating its member accounts).
-	gridArgs := []any{css.Class("inv-pool-grid")}
-	for _, a := range investAccts {
-		ac := a
-		gridArgs = append(gridArgs, ui.CreateElement(investAccountCard, investAccountCardProps{
-			Account: ac, Series: seriesFor([]domain.Account{ac}), Labels: labels, Sym: v.Sym, Dec: v.Dec, Base: v.Base, Accent: accent, OnView: onView,
-		}))
+	accounts, pools := investAccountsOf(props.App), uistate.InvestPools()
+	var lists [][]string
+	for _, a := range accounts {
+		lists = append(lists, []string{a.ID})
 	}
 	for _, p := range pools {
-		pc := p
-		var members []domain.Account
-		for _, aid := range pc.AccountIDs {
-			if a, ok := acctByID[aid]; ok {
-				members = append(members, a)
+		lists = append(lists, p.AccountIDs)
+	}
+	if len(accounts) == 0 {
+		return Fragment()
+	}
+	charts, err := readInvestCharts(props.App, months, lists)
+	if err != nil {
+		return Fragment() // the summary says why
+	}
+	accent := chartLineColor(uistate.CurrentAccent())
+	gridArgs := []any{css.Class("inv-pool-grid")}
+	for i, a := range accounts {
+		gridArgs = append(gridArgs, ui.CreateElement(investAccountCard, investAccountCardProps{
+			Account: a, Chart: charts[i], Months: months, Accent: accent, OnView: onView}))
+	}
+	for i, p := range pools {
+		members := 0
+		for _, a := range accounts {
+			if slices.Contains(p.AccountIDs, a.ID) {
+				members++
 			}
 		}
 		gridArgs = append(gridArgs, ui.CreateElement(investPoolCard, investPoolChipProps{
-			Pool: pc, Members: len(members), Series: seriesFor(members), Labels: labels, Sym: v.Sym, Dec: v.Dec, Base: v.Base, Accent: accent,
-		}))
+			Pool: p, Members: members, Chart: charts[len(accounts)+i], Months: months, Accent: accent}))
 	}
-
-	body := investSection("sec-pools", uistate.T("investments.poolsTitle"), ui.CreateElement(newChartButton), Fragment(
+	return investWidget("invest-pools", investSection("sec-pools", uistate.T("investments.poolsTitle"), ui.CreateElement(newChartButton), Fragment(
 		P(css.Class("t-caption", tw.TextDim), Style(map[string]string{"margin": "0 0 var(--space-2)"}), uistate.T("investments.poolsHint")),
 		Div(gridArgs...),
-	))
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "invest-pools", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+	)))
 }

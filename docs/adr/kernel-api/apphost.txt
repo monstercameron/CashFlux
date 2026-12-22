@@ -42,6 +42,9 @@ Studiostudio.API
 Taskstasks.API
 Transactionstransactions.API
 Workflowsworkflows.API
+
+// OldInvestments serves the screen that the new page replaces, and goes away with it.
+OldInvestmentsinvestments.OldAPI
 }
 type Options struct {
 // MemberID returns the id of the member using the app, or "" when none is chosen.

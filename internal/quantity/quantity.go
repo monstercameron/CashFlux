@@ -62,6 +62,23 @@ func Parse(text string) (Decimal, error) {
 	return Decimal(value), nil
 }
 
+// Nearest reads a number like Parse, but rounds one with more decimals than fit to the nearest
+// hundred-millionth. It is for files of others, which write coins with eighteen decimals.
+func Nearest(text string) (Decimal, error) {
+	value, err := Parse(text)
+	if !errors.Is(err, ErrTooFine) {
+		return value, err
+	}
+	at := strings.IndexByte(text, '.') + 1 + Places
+	if value, err = Parse(text[:at]); err != nil || text[at] < '5' {
+		return value, err
+	}
+	if strings.HasPrefix(strings.TrimSpace(text), "-") {
+		return value.Sub(1)
+	}
+	return value.Add(1)
+}
+
 // FromFloat reads a stored float64 as the decimal number somebody typed, to the nearest
 // hundred-millionth. Sums that older versions worked out in binary, such as 0.30000000000000004,
 // come back as what was meant.

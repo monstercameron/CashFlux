@@ -205,3 +205,17 @@ func TestSums(t *testing.T) {
 		t.Error("a difference beyond the range is accepted")
 	}
 }
+
+func TestNearest(t *testing.T) {
+	for text, want := range map[string]string{
+		"1.5": "1.5", "0.123456784999": "0.12345678", "0.123456785": "0.12345679", "-0.123456785": "-0.12345679",
+		" 2.999999999999999999": "3", "0.000000001": "0",
+	} {
+		if got, err := Nearest(text); err != nil || got.String() != want {
+			t.Errorf("%s: %s, %v; want %s", text, got, err, want)
+		}
+	}
+	if _, err := Nearest("one"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("read a word: %v", err)
+	}
+}

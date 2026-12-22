@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+
+package holdings
+
+import (
+	"reflect"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+)
+
+// Step is what a list does to one holding. Before is nil for a new one, and After has no id and no
+// account then.
+type Step struct {
+	Row    Row
+	Before *domain.Holding
+	After  domain.Holding
+	// Same means that the list changes nothing.
+	Same bool
+}
+
+// Plan works out what a list changes in the holdings of an account, whose prices are those of a day.
+// missing are the holdings the list does not have; whether they were sold only a person can say.
+func Plan(held []domain.Holding, list List, code string, day time.Time) (steps []Step, missing []domain.Holding, leftOut []LeftOut, err error) {
+	byKey := map[string][]int{}
+	for i, h := range held {
+		byKey[keyOf(h.Ticker, h.Name)] = append(byKey[keyOf(h.Ticker, h.Name)], i)
+		if h.Ticker != "" {
+			byKey[keyOf("", h.Name)] = append(byKey[keyOf("", h.Name)], i)
+		}
+	}
+	used := map[int]bool{}
+	for _, row := range list.Rows {
+		found := byKey[row.key()]
+		if len(found) == 0 && row.Ticker != "" {
+			// It may have been added by hand, with its name only.
+			for _, i := range byKey[keyOf("", row.Name)] {
+				if held[i].Ticker == "" && row.Name != "" {
+					found = append(found, i)
+				}
+			}
+		}
+		if len(found) > 1 || len(found) == 1 && used[found[0]] {
+			for _, i := range found {
+				used[i] = true
+			}
+			leftOut = append(leftOut, LeftOut{Line: row.Lines[0], Name: cmpOr(row.Name, row.Ticker), Reason: Twice})
+			continue
+		}
+		step := Step{Row: row}
+		if len(found) == 1 {
+			used[found[0]] = true
+			step.Before = &held[found[0]]
+			if own := step.Before.Currency; own != "" && own != code {
+				leftOut = append(leftOut, LeftOut{Line: row.Lines[0], Name: cmpOr(row.Name, row.Ticker), Reason: OtherCurrency, Text: own})
+				continue
+			}
+		}
+		if step.After, err = apply(step.Before, row, code, day); err != nil {
+			return nil, nil, nil, err
+		}
+		if step.Before != nil {
+			// Compared as they would be written, so that a price kept in the old way is no change.
+			same, err := rewritten(*step.Before, code)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			after := step.After
+			same.PriceAsOf, after.PriceAsOf = dayOf(same.PriceAsOf), dayOf(after.PriceAsOf)
+			step.Same = reflect.DeepEqual(same, after)
+		}
+		steps = append(steps, step)
+	}
+	for i, h := range held {
+		if !used[i] {
+			missing = append(missing, h)
+		}
+	}
+	return steps, missing, leftOut, nil
+}
+
+func rewritten(h domain.Holding, code string) (domain.Holding, error) {
+	p, err := Read(h, code)
+	if err != nil {
+		return h, err
+	}
+	return p.Write(h)
+}
+
+// apply writes what a row says into a holding and leaves alone what it does not say. Only the cost
+// becomes unknown when the number of shares changes and the row has no cost: nobody has said what the
+// other shares cost. A price from after the day of the list is newer than the list, so it stays.
+func apply(before *domain.Holding, row Row, code string, day time.Time) (domain.Holding, error) {
+	var h domain.Holding
+	if before != nil {
+		h = *before
+	}
+	p, err := Read(h, code)
+	if err != nil {
+		return h, err
+	}
+	switch {
+	case row.Cost != nil:
+		p.Cost = row.Cost
+	case row.Shares != p.Shares:
+		p.Cost = nil
+	}
+	p.Shares = row.Shares
+	if row.Price != nil && (p.Price == nil || !dayOf(h.PriceAsOf).After(dayOf(day))) {
+		p.Price, h.PriceAsOf = row.Price, day
+	}
+	if h, err = p.Write(h); err != nil {
+		return h, err
+	}
+	for to, text := range map[*string]string{&h.Ticker: row.Ticker, &h.Name: row.Name, &h.AssetClass: row.Kind, &h.Sector: row.Sector, &h.Region: row.Region} {
+		if text != "" {
+			*to = text
+		}
+	}
+	if h.Name == "" {
+		h.Name = h.Ticker
+	}
+	if p, err = Read(h, code); err != nil {
+		return h, err
+	}
+	return p.Write(h) // the purchases have the last word on the cost
+}

@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
-	"github.com/monstercameron/CashFlux/internal/benchseries"
 	"github.com/monstercameron/CashFlux/internal/reportsnap"
 	"github.com/monstercameron/CashFlux/internal/savedreports"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -142,9 +141,9 @@ func TestAssistantDataFinancialKVRetainsAllHistoryAndLargeReferenceDetails(t *te
 	assistantSetJSONKV(t, app, "cashflux:health:trend", health)
 	assistantSetJSONKV(t, app, "cashflux:saved-reports", reports)
 	assistantSetJSONKV(t, app, "cashflux:report-snapshots", snapshots)
-	series := benchseries.Series{Name: "Complete stored reference", Points: make([]benchseries.Point, benchseries.MaxPoints+1)}
+	series := assistantSeries{Name: "Complete stored reference", Points: make([]assistantPoint, 20001)}
 	for i := range series.Points {
-		series.Points[i] = benchseries.Point{Date: now, Value: float64(i)}
+		series.Points[i] = assistantPoint{Date: now, Value: float64(i)}
 	}
 	encoded, _ := json.Marshal(series)
 	if err := app.Store().SetSettingKV("cashflux:benchmark-series", string(encoded)); err != nil {

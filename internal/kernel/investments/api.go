@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/quantity"
 )
 
 // API is what pages can read and do. Every member may read all of it. Every command needs
@@ -23,7 +24,10 @@ import (
 // or taken out change it. A purchase or a sale turns cash of the account into shares or back, so it
 // changes no balance and books no transaction.
 //
-// Amounts of a holding, a purchase or a sale are in the currency of its account. Sums over several
+// Amounts of a holding, a purchase or a sale are in the currency of its account, unless SetCurrency said
+// otherwise. Older holdings and sales in accounts of another currency than the household's do not say
+// what theirs is. They are Unclear until SetCurrency says so: they count in no gain, mix or fee, and
+// every command on such a holding but Remove is ProblemUnclear at "currency". Sums over several
 // accounts are in the base currency, at the rates of today. Transactions dated after today count in
 // none of them. A problem names the field it is about with the name in quotes beside the field.
 type API interface {
@@ -88,8 +92,14 @@ type API interface {
 	// by now it is kernel.ErrConflict, and with an Unsure column ProblemColumns at "columns".
 	Import(ctx context.Context, file Import) (kernel.Receipt, error)
 
+	// SetCurrency says in which currency the Unclear holdings and sales of an account were entered. It
+	// changes no amount, and nothing at all when none is unclear. A currency CashFlux does not know is
+	// ProblemUnknown at "currency", and one with another number of decimals than the household's, in
+	// whose cents the amounts were saved, ProblemDecimals.
+	SetCurrency(ctx context.Context, accountID, currency string) (kernel.Receipt, error)
+
 	// SetTargets saves how much of each class the household wants. Together they must be 100%, else
-	// ProblemTargets at "targets" with the sum in hundredths of a percent. None at all, or only empty
+	// ProblemTargets at "targets" with the sum. None at all, or only empty
 	// ones, removes the targets.
 	SetTargets(ctx context.Context, targets []Target) (kernel.Receipt, error)
 
@@ -120,8 +130,12 @@ const (
 	ProblemTooMany   = "investments.problem.tooMany" // the Decimal that could be sold
 	ProblemKeeps     = "investments.problem.keeps"
 	ProblemColumns   = "investments.problem.columns"
-	ProblemTargets   = "investments.problem.targets" // an int, in hundredths of a percent
+	ProblemTargets   = "investments.problem.targets" // the Decimal they add up to, in percent
 	ProblemIndex     = "investments.problem.index"
+	ProblemUnclear   = "investments.problem.unclear" // nobody has said in which currency the amounts are
+	ProblemUnknown   = "investments.problem.unknownCurrency"
+	ProblemDecimals  = "investments.problem.decimals" // the currency the amounts were entered in
+	ProblemTable     = "investments.problem.table"    // there is no table, or it is longer than 20,000 lines
 )
 
 // Decimal is an exact number in hundred-millionths: 1.5 is 150000000. It counts shares, which come in
@@ -130,6 +144,9 @@ type Decimal int64
 
 // DecimalPlaces is how many decimals a Decimal has.
 const DecimalPlaces = 8
+
+// String writes d with a point and no more decimals than it needs, such as "1.5".
+func (d Decimal) String() string { return quantity.Decimal(d).String() }
 
 // Price is what one share costs, in hundred-millionths of the main unit of a currency, so it can be
 // finer than a cent. A price of zero is known: the share is worth nothing.
@@ -157,6 +174,9 @@ type View struct {
 	// Months is the length of the window, one of Windows. It opens on the same day of the month, that
 	// many months ago, or on the last day of a shorter month.
 	Months int
+	// Adjustment is the description the app gives a corrected balance in the person's language, as in
+	// networth.View. Older corrections can only be told by it.
+	Adjustment string
 }
 
 // Page is how the accounts of the View are doing at the end of today.
@@ -176,6 +196,8 @@ type Page struct {
 	// Behind are the accounts whose holdings are worth more than their balance, at most three, the
 	// largest gap in the base currency first. An account without an exchange rate comes last.
 	Behind []Behind
+	// Unclear are the accounts shown with holdings or sales whose currency nobody knows, by name.
+	Unclear []Unclear
 
 	// From is the day whose end opens the window. It is not before the first record of the accounts
 	// shown.
@@ -275,6 +297,15 @@ type Behind struct {
 	Balance, Holdings  money.Money
 }
 
+// Unclear is an account whose older holdings and sales do not say in which currency they are.
+type Unclear struct {
+	AccountID, Account string
+	HoldingIDs         []string
+	SaleIDs            []string
+	// Entered is the household's currency, which the forms showed, and Currency that of the account.
+	Entered, Currency string
+}
+
 // Point is a day of the history, at its end.
 type Point struct {
 	Day time.Time
@@ -338,7 +369,7 @@ type Account struct {
 	Balance money.Money
 	InBase  *money.Money
 	// Cash is the balance less what the holdings are worth: money that waits, and holdings without a
-	// price. It is nil when the holdings are worth more than the balance.
+	// price, a currency or a rate. It is nil when the holdings are worth more than the balance.
 	Cash *money.Money
 	// Rows are the holdings, the largest value first, those without a price last and by name.
 	Rows []Row
@@ -349,6 +380,8 @@ type Row struct {
 	ID, Name, Ticker   string
 	AccountID, Account string
 	Shares             Decimal
+	// Unclear says that nobody knows in which currency its amounts are. All of them are nil then.
+	Unclear bool
 	// Price is nil when nobody has entered one. Priced is its day, zero when that is not known. Old is
 	// true for a price of more than 30 days ago, or of an unknown day.
 	Price  *Price
@@ -389,6 +422,8 @@ type Holding struct {
 // Bought is a purchase as it stands: without the shares that were sold since.
 type Bought struct {
 	Purchase
+	// CostUnknown says that nobody has said what it cost. Paid is zero then and means nothing.
+	CostUnknown bool
 	// Long says that the shares are held for more than a year: today is after the same day of the next
 	// year. For Feb 29 that is Mar 1 or later.
 	Long  bool
@@ -397,11 +432,12 @@ type Bought struct {
 
 // Payouts is what a holding paid out.
 type Payouts struct {
-	// Year is the income of the last 12 months, today included, in the currency of the account.
+	// Year is the income of the last 12 months, today included, in the currency of the account. What was
+	// paid into accounts of another currency is not in it.
 	Year money.Money
 	// Tenths is Year in tenths of a percent of what the shares cost that are held now. It is nil when
-	// the cost is not known or zero, and when shares were bought or sold in those 12 months, because
-	// then the two do not belong together.
+	// the cost is not known, zero or in another currency, and when shares were bought or sold in those
+	// 12 months, because then the two do not belong together.
 	Tenths *int64
 	// Rows are the latest ten, latest first.
 	Rows []Payout
@@ -420,7 +456,10 @@ type Sold struct {
 	AccountID, Account  string
 	Day                 time.Time
 	Shares              Decimal
-	Received            money.Money
+	// Unclear says that nobody knows in which currency its amounts are. Received is zero then and means
+	// nothing.
+	Unclear  bool
+	Received money.Money
 	// Gain is what was received less what the shares cost, negative for a loss, and nil when the cost
 	// is not known.
 	Gain *money.Money
@@ -465,27 +504,6 @@ type Used struct {
 	Shares   Decimal
 	Received money.Money
 	Gain     *money.Money
-}
-
-// Class is what a holding is invested in.
-type Class string
-
-// The classes, in the order pages offer them. Unsorted means nobody has said.
-const (
-	Stocks      Class = "stocks"
-	Bonds       Class = "bonds"
-	MixedFunds  Class = "mixed"
-	RealEstate  Class = "property"
-	Commodities Class = "commodities"
-	Crypto      Class = "crypto"
-	Cash        Class = "cash"
-	OtherClass  Class = "other"
-	Unsorted    Class = ""
-)
-
-// Classes returns every class but Unsorted.
-func Classes() []Class {
-	return []Class{Stocks, Bonds, MixedFunds, RealEstate, Commodities, Crypto, Cash, OtherClass}
 }
 
 // Mix says what the accounts that count are invested in.

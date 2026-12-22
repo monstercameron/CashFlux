@@ -76,8 +76,6 @@ screens/investments_import.go:holdingImportPanel
 screens/investments_lots.go:holdingIncomePanel
 screens/investments_lots.go:holdingLotsPanel
 screens/investments_lots.go:holdingSellForm
-screens/investments_pools.go:investPoolsWidget
-screens/investments_tiles.go:investGrowthWidget
 screens/loans.go:loanCard
 screens/memberaddform.go:memberAddForm
 screens/members.go:membersBody

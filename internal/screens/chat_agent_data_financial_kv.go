@@ -7,13 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
-	"github.com/monstercameron/CashFlux/internal/benchseries"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/notify"
-	"github.com/monstercameron/CashFlux/internal/portfolio"
 	"github.com/monstercameron/CashFlux/internal/reportsnap"
 	"github.com/monstercameron/CashFlux/internal/savedreports"
 	"github.com/monstercameron/CashFlux/internal/standing"
@@ -56,6 +55,22 @@ func assistantFinancialArray[T any](raw string) ([]T, error) {
 		return nil, fmt.Errorf("stored financial collection unavailable: %w", err)
 	}
 	return v, nil
+}
+
+// assistantTarget and assistantSeries are the wanted mix and the comparison series as they are stored.
+type assistantTarget struct {
+	AssetClass string
+	Pct        float64
+}
+
+type assistantSeries struct {
+	Name   string           `json:"name"`
+	Points []assistantPoint `json:"points"`
+}
+
+type assistantPoint struct {
+	Date  time.Time `json:"d"`
+	Value float64   `json:"v"`
 }
 
 func assistantFinancialConfig[T any](app *appstate.App, name, key string, settings bool, parse func(string) (T, error)) assistantdata.Collection {
@@ -126,9 +141,9 @@ func assistantAdditionalFinancialCollections(app *appstate.App) []assistantdata.
 	routes.Notes += "config is an ordered route array: the first matching prefix wins. Source order and duplicate prefixes are preserved; missing/empty arrays use the canonical default route table. Routes are data, never executed."
 	rules := assistantFinancialConfig(app, "notification_rule_config", notify.RuleConfigKey(), true, notify.ParseRuleConfig)
 	rules.Notes += "The legacy bare enabled-map is promoted exactly as in Settings. Missing rule IDs default enabled. Positive threshold overrides use the rule's units: default-bill-due uses days; default-large, default-low-balance, default-paycheck and default-unusual use base-currency minor units. A nonpositive override uses that rule's default; other rule thresholds must not be assumed to be money. Quiet times are local minutes since midnight; absent/unrecognized digestCadence is effectively weekly."
-	targets := assistantFinancialConfig(app, "portfolio_targets", "cashflux:rebalance-targets", true, assistantFinancialArray[portfolio.Target])
+	targets := assistantFinancialConfig(app, "portfolio_targets", "cashflux:rebalance-targets", true, assistantFinancialArray[assistantTarget])
 	targets.Notes += "config is the complete ordered target list with exact stored AssetClass and Pct field names. Pct is desired allocation percentage, not money. Missing targets mean no target allocation. Invalid totals or duplicate classes are retained for inspection, not silently corrected or treated as a valid recommendation."
-	benchmark := assistantFinancialConfig(app, "benchmark_series", "cashflux:benchmark-series", true, assistantFinancialObject[benchseries.Series])
+	benchmark := assistantFinancialConfig(app, "benchmark_series", "cashflux:benchmark-series", true, assistantFinancialObject[assistantSeries])
 	benchmark.Notes += "config contains name and every stored ordered point: d is an ISO datetime, v is a reference observation (index points/NAV/percentage), NOT currency or minor units. Missing points mean no comparison. Normal import caps at 20000 points; this read never recaps, sorts, deduplicates or computes returns. Use read_record continuation for long series."
 	paid := assistantdata.NewCollection("occurrence_paid", "id", func() ([]assistantPaidOccurrence, error) {
 		raw, _, err := app.Store().GetKV("cashflux:occurrences:paid")
@@ -172,7 +187,7 @@ func assistantAdditionalFinancialCollections(app *appstate.App) []assistantdata.
 		}
 		return assistantFinancialArray[uistate.HealthSnapshot](raw)
 	})
-	health.Notes = "All retained historical monthly health snapshots; exact month is YYYY-MM and identifies a stored month, not a daily timestamp. score is a historical dimensionless score and band its historical label, not a recomputed current assessment. Normal writes retain 12 months; this read does not cap or prune."
+	health.Notes = "Health scores that earlier versions of the app saved, at most one a month (YYYY-MM). Nothing adds to them any more, and they contain mistakes that are fixed since: never present them as the current score or compare them with it. The page Health works out earlier scores from the records."
 	reports := assistantdata.NewCollection("saved_reports", "id", func() ([]savedreports.Saved, error) {
 		raw, _, err := app.Store().GetKV("cashflux:saved-reports")
 		if err != nil {

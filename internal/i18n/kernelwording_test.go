@@ -12,7 +12,7 @@ import (
 // The codes a kernel area reports are copy keys. One without wording would show up raw on a page.
 func TestKernelCodesHaveWording(t *testing.T) {
 	code := regexp.MustCompile(`"([a-z]+\.(?:problem|notice)\.[a-zA-Z]+)"`)
-	for _, area := range []string{"budgets"} {
+	for _, area := range []string{"budgets", "investments"} {
 		files, err := filepath.Glob("../kernel/" + area + "/*.go")
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no files of area %s: %v", area, err)

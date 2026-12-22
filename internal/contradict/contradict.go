@@ -33,6 +33,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
@@ -254,9 +255,19 @@ func checkTransfers(d Data) []Finding {
 // entered positions yet is a blank, not a contradiction, and reporting it would
 // bury the real ones under every unfilled account.
 func checkHoldings(d Data) []Finding {
+	currencies := map[string]string{}
+	for _, a := range d.Accounts {
+		currencies[a.ID] = a.Currency
+	}
 	byAccount := map[string]int64{}
+	unreadable := map[string]bool{}
 	for _, h := range d.Holdings {
-		byAccount[h.AccountID] += marketValue(h)
+		worth, ok := marketValue(h, currencies[h.AccountID])
+		if !ok {
+			unreadable[h.AccountID] = true
+			continue
+		}
+		byAccount[h.AccountID] += worth
 	}
 	var out []Finding
 	for _, a := range d.Accounts {
@@ -264,7 +275,7 @@ func checkHoldings(d Data) []Finding {
 			continue
 		}
 		total, ok := byAccount[a.ID]
-		if !ok {
+		if !ok || unreadable[a.ID] {
 			continue
 		}
 		bal := accountBalance(a, d.Transactions)
@@ -397,9 +408,15 @@ func budgetCategories(b domain.Budget) []string {
 	return nil
 }
 
-// marketValue is a holding's current worth in minor units.
-func marketValue(h domain.Holding) int64 {
-	return int64(h.Shares * float64(h.CurrentPriceMinorPerShare))
+// marketValue is a holding's current worth in minor units, and zero without a price. It is false when
+// the record cannot be read.
+func marketValue(h domain.Holding, code string) (int64, bool) {
+	position, err := holdings.Read(h, code)
+	if err != nil {
+		return 0, false
+	}
+	worth, _, err := position.Value()
+	return worth.Amount, err == nil
 }
 
 // accountBalance is an account's opening balance plus everything posted to it.

@@ -7,9 +7,8 @@ package i18n
 var investMenuKeys = Catalog{
 	"investments.holdingMenuAria":   "Holding actions",
 	"investments.closePosition":     "Close position…",
-	"investments.closeConfirm":      "Close %s — mark the position sold and remove it from the account? To reflect the cash, record the sale as a transaction on the account.",
+	"investments.closeConfirm":      "Remove %s because you no longer have it? If you sold it, record the sale instead: that keeps the gain for your taxes. The balance of the account does not change either way.",
 	"investments.closeConfirmBtn":   "Close position",
-	"investments.closedNotice":      "Closed %s. Record the sale proceeds as a transaction if you want the cash reflected.",
 	"investments.deleteHoldingItem": "Delete record…",
 }
 

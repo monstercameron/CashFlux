@@ -24,14 +24,18 @@ func TestChoices(t *testing.T) {
 	slices.Sort(classes)
 	slices.Sort(uses)
 	slices.Sort(windows)
-	if len(slices.Compact(classes)) != 8 || len(slices.Compact(uses)) != 8 || len(slices.Compact(windows)) != 6 {
+	if len(slices.Compact(classes)) != 8 || len(slices.Compact(uses)) != 11 || len(slices.Compact(windows)) != 6 {
 		t.Error("a choice is there twice")
 	}
 }
 
-// Until the logic is here, the app shows that the page is being rebuilt.
-func TestNotMovedYet(t *testing.T) {
-	if investments.New(nil) != nil || investments.Reactions() != nil || investments.Invariants() != nil {
-		t.Error("replace this test with those of the area")
+// People read this text in the problems and on the page, so it has neither zeros nor a rounded end.
+func TestDecimalText(t *testing.T) {
+	for number, want := range map[investments.Decimal]string{
+		one: "1", 150_000_000: "1.5", 1: "0.00000001", 0: "0", -25_000_000: "-0.25",
+	} {
+		if got := number.String(); got != want {
+			t.Errorf("%d is written %q, want %q", int64(number), got, want)
+		}
 	}
 }

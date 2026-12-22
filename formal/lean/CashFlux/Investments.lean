@@ -177,11 +177,10 @@ theorem terms_total (g : List (Nat × Int)) (h : ∀ x ∈ g, x.1 < 3) :
     have : x.1 = 0 ∨ x.1 = 1 ∨ x.1 = 2 := by omega
     rcases this with e | e | e <;> simp only [e] <;> simp <;> omega
 
-/-! ### Money in an index, and the dividend rate
+/-! ### Money in an index
 
-Both are a sum of fractions `amount / divisor`, multiplied by a whole number and rounded once. For the
-index the divisors are its values on the days of the payments, and the factor is its value now. For the
-dividend rate they are what the shares had cost, and the factor is a hundred percent. -/
+A sum of fractions `payment / value of the index that day`, multiplied by its value now and rounded
+once. -/
 
 /-- A sum of fractions over the product of the divisors. -/
 def fraction : List (Int × Nat) → Int × Nat
@@ -230,9 +229,9 @@ theorem scaled_accurate (parts : List (Int × Nat)) (factor : Nat) (h : ∀ p �
 
 def percents (values : List Nat) : List Nat := Allocation.allocate 100 values
 
-/-- What has to be moved into each part to reach its target. -/
+/-- What has to be moved out of each part to reach its target, negative for in. -/
 def moves (values targets : List Nat) : List Int :=
-  List.zipWith (fun (want have_ : Nat) => (want : Int) - have_) (Allocation.allocate values.sum targets) values
+  List.zipWith (fun (have_ want : Nat) => (have_ : Int) - want) values (Allocation.allocate values.sum targets)
 
 /-- **The percentages add up to 100.** -/
 theorem percents_total (values : List Nat) (h : 0 < values.sum) : (percents values).sum = 100 :=

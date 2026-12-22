@@ -36,7 +36,7 @@ def sales : List String :=
     let g := gains ps parts
     s!"{show_ lots}\t{n}\t{received}\t{show_ parts}\t{show_ (kept n lots)}\t{",".intercalate (ps.map toString)}\t{gainOf 0 g}\t{gainOf 1 g}\t{gainOf 2 g}"
 
-/-- payments, divisors, factor; the payments in the index now, and as a part of the divisors -/
+/-- payments, values of the index on their days, its value now; what the payments are worth now -/
 def sameMoney : List String :=
   (randoms 47 500).filterMap fun seed =>
     let count := seed / 3 % 6 + 1
@@ -46,18 +46,17 @@ def sameMoney : List String :=
     let now := draw (next (seed + 3)) 45 + 1
     let parts := paid.zip values
     let worth := scaled parts now
-    let share := scaled parts 10000
     let list (l : List String) := ",".intercalate l
-    if fits worth && fits share then
-      some s!"{list (paid.map toString)}\t{list (values.map toString)}\t{now}\t{worth}\t{share}"
+    if fits worth then
+      some s!"{list (paid.map toString)}\t{list (values.map toString)}\t{now}\t{worth}"
     else none
 
-/-- values, targets; percentages, moves -/
+/-- values, targets in hundredths of a percent; percentages, moves -/
 def mix : List String :=
   (randoms 53 400).filterMap fun seed =>
     let count := seed / 3 % 6 + 1
     let values := (randoms (seed + 1) count).map fun s => if s % 7 = 0 then 0 else draw s 50
-    let targets := Allocation.allocate 100 ((randoms (seed + 2) count).map fun s => s / 512 % 10 + 1)
+    let targets := Allocation.allocate 10000 ((randoms (seed + 2) count).map fun s => s / 512 % 10 + 1)
     let list (l : List String) := ",".intercalate l
     if 0 < values.sum then
       some s!"{list (values.map toString)}\t{list (targets.map toString)}\t{list ((percents values).map toString)}\t{list ((moves values targets).map toString)}"

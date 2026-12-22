@@ -120,7 +120,8 @@ type Income struct {
 	Note        string      // "note"
 }
 
-// Prices are the prices of everything held, once for each security.
+// Prices are the prices of everything held, once for each security. Unclear holdings are not among
+// them.
 type Prices struct {
 	Today   time.Time
 	CanEdit bool
@@ -131,7 +132,8 @@ type Prices struct {
 }
 
 // Quote is the price of one security. Holdings are the same security when ticker, currency and kind of
-// account agree. A holding without a ticker is a security of its own.
+// account agree, because a coin and a fund can have the same ticker. The kinds here are accounts for
+// crypto and all others. A holding without a ticker is a security of its own.
 type Quote struct {
 	SecurityID   string
 	Name, Ticker string
@@ -206,11 +208,15 @@ const (
 	CostColumn      ColumnUse = "cost"
 	CostShareColumn ColumnUse = "costPerShare"
 	ClassColumn     ColumnUse = "class"
+	IndustryColumn  ColumnUse = "industry"
+	RegionColumn    ColumnUse = "region"
+	// CurrencyColumn has the currency of a line. Lines in another one than the account are left out.
+	CurrencyColumn ColumnUse = "currency"
 )
 
 // ColumnUses returns all of them, in the order pages offer them.
 func ColumnUses() []ColumnUse {
-	return []ColumnUse{NotUsed, TickerColumn, NameColumn, SharesColumn, PriceColumn, CostColumn, CostShareColumn, ClassColumn}
+	return []ColumnUse{NotUsed, TickerColumn, NameColumn, SharesColumn, PriceColumn, CostColumn, CostShareColumn, ClassColumn, IndustryColumn, RegionColumn, CurrencyColumn}
 }
 
 // ImportPreview is what an import would do. A row finds its holding in the account by ticker, or by
@@ -219,7 +225,8 @@ type ImportPreview struct {
 	Columns []Column
 	// Unsure means that the person has to say what a column is before there can be any rows.
 	Unsure bool
-	// New, Changed and Same are in the order of the file. A cell that is empty changes nothing.
+	// New, Changed and Same are in the order of the file. A cell that is empty changes nothing. The
+	// price on record with a later day is a change: the file says that it is still right.
 	New, Changed, Same []ImportRow
 	// Missing are the holdings of the account that are not in the file, by name.
 	Missing []ImportRow
@@ -240,8 +247,10 @@ type Column struct {
 
 // ImportRow is a holding in the preview. Before is nil for a new one, After for a missing one.
 type ImportRow struct {
-	// Line counts from 1 with the titles included. It is 0 for a missing holding.
-	Line int
+	// Line counts from 1 with the titles included. It is 0 for a missing holding. A holding can be on
+	// several lines, one for each purchase: Lines are all of them, and what they say is added up.
+	Line  int
+	Lines []int
 	// HoldingID is empty for a new one.
 	HoldingID     string
 	Name, Ticker  string
@@ -273,8 +282,12 @@ const (
 	NotANumber SkipReason = "number"
 	// SumLine is a line that adds up the others.
 	SumLine SkipReason = "total"
-	// Twice is a holding that was in an earlier line.
+	// Twice is a holding that was in an earlier line with another price, or a line that fits several
+	// holdings of the account.
 	Twice SkipReason = "twice"
+	// OtherCurrency is a line in another currency than that of the account, or one for a holding that is
+	// kept in another one. That currency is in Text.
+	OtherCurrency SkipReason = "currency"
 )
 
 // SkippedLine is a line that is left out. Name is what it is about, empty when it does not say.

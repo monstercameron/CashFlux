@@ -1,0 +1,453 @@
+// SPDX-License-Identifier: MIT
+
+package investments_test
+
+import (
+	"errors"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+)
+
+func TestAdd(t *testing.T) {
+	f, api := traded(t)
+	form, err := api.Form(t.Context(), "")
+	if err != nil || len(form.Accounts) != 2 || form.Accounts[0] != (investments.FormAccount{ID: "broker", Name: "The broker", Currency: "USD"}) || form.Edit != nil || !form.Today.Equal(today) {
+		t.Errorf("%+v, %v", form, err)
+	}
+	before := f.Store.Dump()
+	draft := investments.Draft{
+		ID: "coin", AccountID: "euros", Shares: 123_456_789, Paid: ref(eur(0)), Price: price(2300, "EUR"), Bought: on(2024, 2, 29),
+		Details: investments.Details{Ticker: " abc ", Class: investments.Crypto, Fee: ref(investments.Decimal(3_500_000)), Industry: " Web ", Region: "World"},
+	}
+	receipt, err := api.Add(t.Context(), draft)
+	done(t, receipt, err)
+	if again, err := api.Add(t.Context(), draft); err != nil || again.Changed() {
+		t.Errorf("added twice: %v", err)
+	}
+	h := open(t, api, "coin")
+	// 1.23456789 shares at EUR 0.000023 are worth nothing in cents, and were free.
+	if h.Shares != draft.Shares || *h.Price != *draft.Price || *h.Value != eur(0) || *h.Cost != eur(0) || h.Percent != nil || *h.Gain != eur(0) || !h.Priced.Equal(today) {
+		t.Errorf("%+v", h.Row)
+	}
+	if h.Details != (investments.Details{Ticker: "abc", Class: investments.Crypto, Fee: h.Details.Fee, Industry: "Web", Region: "World"}) || *h.Details.Fee != 3_500_000 {
+		t.Errorf("%+v", h.Details)
+	}
+	if len(h.Purchases) != 1 || !h.Purchases[0].Long || h.Purchases[0].CostUnknown || h.Undated != 0 {
+		t.Errorf("%+v", h.Purchases)
+	}
+	if stored := kerneltest.All(t, f, kernel.Holdings)[0]; stored.Currency != "EUR" {
+		t.Errorf("it does not say what it is in: %+v", stored)
+	}
+	undo(t, f, receipt, before)
+
+	draft = investments.Draft{ID: "plain", AccountID: "broker", Shares: 2 * one, Bought: on(2025, 1, 1), Details: investments.Details{Name: "Plain"}}
+	works(t)(api.Add(t.Context(), draft))
+	h = open(t, api, "plain")
+	if h.Cost != nil || h.Price != nil || h.Each != nil || !h.Purchases[0].CostUnknown || h.Paid.Tenths != nil {
+		t.Errorf("nobody said what it cost: %+v", h)
+	}
+	// What is not known about one purchase is not known about a sale of it.
+	order := investments.Order{ID: "s", HoldingID: "plain", Day: today, Shares: one, Received: usd(500), Stamp: h.Stamp}
+	if outcome, err := api.PreviewSell(t.Context(), order); err != nil || outcome.Gain != nil || outcome.Cost != nil || outcome.Parts != (investments.Parts{}) {
+		t.Errorf("%+v, %v", outcome, err)
+	}
+	works(t)(api.Sell(t.Context(), order))
+	if sale, err := api.Sale(t.Context(), "s"); err != nil || sale.Gain != nil || sale.Used[0].Gain != nil || !sale.CanTakeBack {
+		t.Errorf("%+v, %v", sale, err)
+	}
+	if years := page(t, api, investments.View{}).Sales; years[0].Unknown != 1 || !years[0].Gain.Amount.IsZero() {
+		t.Errorf("%+v", years)
+	}
+}
+
+func TestAddRefuses(t *testing.T) {
+	_, api := traded(t)
+	late := on(2026, 3, 19)
+	for name, c := range map[string]struct {
+		draft investments.Draft
+		want  []string
+	}{
+		"no account":   {investments.Draft{}, []string{"account missing"}},
+		"nothing":      {investments.Draft{AccountID: "broker"}, []string{"name name", "shares positive"}},
+		"all wrong":    {investments.Draft{AccountID: "broker", Shares: 1, Details: investments.Details{Name: "x", Class: "socks", Fee: ref(-one)}, Paid: ref(usd(-1)), Price: price(-1, "USD"), Priced: late, Bought: late}, []string{"class range", "fee negative", "paid negative", "price negative", "priced future", "bought future"}},
+		"currencies":   {investments.Draft{AccountID: "broker", Shares: 1, Details: investments.Details{Name: "x", Fee: ref(101 * one)}, Paid: ref(eur(1)), Price: price(1, "EUR")}, []string{"fee range", "paid currency", "price currency"}},
+		"much too big": {investments.Draft{AccountID: "broker", Shares: 1 << 60, Details: investments.Details{Name: "x"}, Price: price(1<<60, "USD")}, []string{"shares range"}},
+	} {
+		c.draft.ID = "x"
+		_, err := api.Add(t.Context(), c.draft)
+		if got := problems(t, err); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	if _, err := api.Add(t.Context(), investments.Draft{ID: "x", AccountID: "gone"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestEdit(t *testing.T) {
+	f, api := traded(t)
+	form, err := api.Form(t.Context(), "h")
+	if err != nil || form.Account.ID != "broker" || form.Edit.Shares != 10*one || *form.Edit.Paid != usd(100000) {
+		t.Fatalf("%+v, %v", form, err)
+	}
+	before := f.Store.Dump()
+	edit := *form.Edit
+	edit.Class, edit.Name, edit.Shares, edit.Paid = investments.Bonds, "Other", 12*one, ref(usd(110000))
+	receipt, err := api.Edit(t.Context(), edit)
+	done(t, receipt, err)
+	h := open(t, api, "h")
+	if h.Name != "Other" || h.Details.Class != investments.Bonds || h.Undated != 5*one || *h.UndatedCost != usd(25000) || h.Purchases[1].Paid != usd(40000) {
+		t.Errorf("%+v", h)
+	}
+	if _, err := api.Edit(t.Context(), edit); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("%v", err)
+	}
+	undo(t, f, receipt, before)
+	edit = *form.Edit
+	edit.Shares = 7*one - 1
+	_, err = api.Edit(t.Context(), edit)
+	refuses(t, err, "shares purchases")
+	edit.Shares, edit.Paid = 7*one, ref(usd(85001))
+	_, err = api.Edit(t.Context(), edit)
+	refuses(t, err, "paid purchases")
+	var invalid *kernel.InvalidError
+	if errors.As(err, &invalid); invalid.Problems[0].Args[0] != usd(85000) {
+		t.Errorf("%v", invalid.Problems[0].Args)
+	}
+	edit.Shares, edit.Paid, edit.Name, edit.Ticker = 0, ref(eur(1)), " ", ""
+	_, err = api.Edit(t.Context(), edit)
+	refuses(t, err, "name name", "shares positive", "paid currency")
+
+	// A holding that contradicts its purchases can be renamed as it is.
+	differs := holding("differs", "broker", 2, 1000, 100)
+	differs.AssetClass, differs.SecurityType = "", domain.SecurityStock
+	differs.Lots = []domain.Lot{{ID: "x", Date: on(2024, 1, 1), Shares: 5, CostBasisMinor: 500}}
+	kerneltest.Seed(t, f, kernel.Holdings, differs)
+	if form, err = api.Form(t.Context(), "differs"); err != nil || form.Edit.Class != investments.Stocks {
+		t.Fatalf("%+v, %v", form, err)
+	}
+	edit = *form.Edit
+	edit.Name, edit.Class = "Renamed", investments.Unsorted
+	works(t)(api.Edit(t.Context(), edit))
+	if h := open(t, api, "differs"); h.Name != "Renamed" || h.Details.Class != investments.Unsorted || *h.Explained != 5*one || h.Shares != 2*one {
+		t.Errorf("%+v", h)
+	}
+	if _, err := api.Remove(t.Context(), "gone"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("%v", err)
+	}
+	if _, err := api.Form(t.Context(), "gone"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestFormWords(t *testing.T) {
+	_, api := held(t)
+	if form, err := api.Form(t.Context(), ""); err != nil || !slices.Equal(form.Industries, []string{"Tech"}) || form.Regions != nil {
+		t.Errorf("%+v, %v", form, err)
+	}
+}
+
+// One price counts for every holding of a security. Newer ones are not overwritten by older ones.
+func TestPrices(t *testing.T) {
+	f, api := held(t)
+	same := holding("same", "pension", 1, 100, 5100)
+	same.Ticker, same.Currency, same.PriceAsOf = "TA ", "EUR", on(2026, 1, 1)
+	coins := account("coins", domain.TypeCrypto, usd(100000), on(2026, 1, 1))
+	kerneltest.Seed(t, f, kernel.Accounts, coins)
+	coin := holding("coin", "coins", 1, 100, 100)
+	coin.Ticker = "TA"
+	kerneltest.Seed(t, f, kernel.Holdings, same, coin)
+	got, err := api.Prices(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byTicker := map[string]investments.Quote{}
+	for _, quote := range got.Rows {
+		byTicker[quote.SecurityID] = quote
+	}
+	if got.Rows[0].Price != nil || got.Rows[0].Ticker != "Tc" || got.Rows[1].Ticker != "Te" || !got.Rows[1].Old || len(got.Rows) != 6 {
+		t.Errorf("the missing one first, then the oldest: %+v", got.Rows)
+	}
+	euro := byTicker["EUR|securities|TA"]
+	if !slices.Equal(euro.HoldingIDs, []string{"d", "same"}) || *euro.Price != *price(25*one, "EUR") || !euro.Priced.Equal(on(2026, 3, 1)) {
+		t.Errorf("%+v", euro)
+	}
+	before := f.Store.Dump()
+	next := investments.NewPrice{SecurityID: euro.SecurityID, Price: *price(2_612_345_678, "EUR"), Shown: euro.Price}
+	receipt, err := api.SetPrices(t.Context(), today, next)
+	done(t, receipt, err)
+	if again, err := api.SetPrices(t.Context(), today, next); err != nil || again.Changed() {
+		t.Errorf("sent twice: %v", err)
+	}
+	for _, id := range euro.HoldingIDs {
+		if h := open(t, api, id); *h.Price != next.Price || !h.Priced.Equal(today) {
+			t.Errorf("%s: %+v", id, h.Row)
+		}
+	}
+	if h := open(t, api, "d"); *h.Value != eur(26123) {
+		t.Errorf("ten shares at EUR 26.12345678 are worth %v", h.Value)
+	}
+	next.Price.Units++
+	if _, err := api.SetPrices(t.Context(), today, next); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("somebody else changed it: %v", err)
+	}
+	undo(t, f, receipt, before)
+	receipt, err = api.ConfirmPrices(t.Context(), on(2026, 3, 10), euro.SecurityID, "USD|securities|TE")
+	if !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("%v", err)
+	}
+	receipt, err = api.ConfirmPrices(t.Context(), on(2026, 3, 10), euro.SecurityID)
+	done(t, receipt, err)
+	if h := open(t, api, "same"); *h.Price != *euro.Price || !h.Priced.Equal(on(2026, 3, 10)) {
+		t.Errorf("%+v", h.Row)
+	}
+	_, err = api.ConfirmPrices(t.Context(), on(2026, 3, 9), euro.SecurityID, "USD|securities|TC")
+	refuses(t, err, "day older", "price noPrice")
+	_, err = api.SetPrices(t.Context(), on(2026, 3, 19), investments.NewPrice{SecurityID: euro.SecurityID, Price: *price(-1, "EUR"), Shown: euro.Price}, investments.NewPrice{SecurityID: "USD|securities|TC", Price: *price(1, "EUR")})
+	refuses(t, err, "day future", "price negative", "price currency")
+	_, err = api.SetPrices(t.Context(), on(2026, 3, 9), investments.NewPrice{SecurityID: euro.SecurityID, Price: *price(1, "EUR"), Shown: euro.Price})
+	refuses(t, err, "day older")
+	kerneltest.Seed(t, f, kernel.Holdings, holding("many", "broker", 3_000_000, 100, 100))
+	_, err = api.SetPrices(t.Context(), today, investments.NewPrice{SecurityID: "USD|securities|TMANY", Price: *price(1<<62, "USD"), Shown: price(one, "USD")})
+	refuses(t, err, "price range")
+	if _, err := api.SetPrices(t.Context(), today, investments.NewPrice{SecurityID: "gone"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("%v", err)
+	}
+	// Worth nothing is a price.
+	free := investments.NewPrice{SecurityID: "USD|securities|TC", Price: *price(0, "USD")}
+	works(t)(api.SetPrices(t.Context(), today, free))
+	if h := open(t, api, "c"); h.Price == nil || *h.Value != usd(0) || h.Old {
+		t.Errorf("%+v", h.Row)
+	}
+}
+
+// Older records in an account of another currency do not say what they are in. Nothing is made of
+// them until somebody says so, and what they say changes no amount (#625).
+func TestUnclear(t *testing.T) {
+	f, api := traded(t)
+	kerneltest.Seed(t, f, kernel.Holdings, holding("u", "euros", 10, 90000, 10000))
+	kerneltest.Seed(t, f, kernel.RealizedSales, domain.RealizedSale{ID: "us", AccountID: "euros", Name: "Old", Date: on(2025, 2, 2), Shares: 1, ProceedsMinor: 900, GainMinor: 100, BasisMinor: 800})
+	got := page(t, api, investments.View{Months: 12})
+	want := []investments.Unclear{{AccountID: "euros", Account: "The euros", HoldingIDs: []string{"u"}, SaleIDs: []string{"us"}, Entered: "USD", Currency: "EUR"}}
+	if !reflect.DeepEqual(got.Unclear, want) {
+		t.Errorf("%+v", got.Unclear)
+	}
+	if got.Total.Amount != usd(1500000) || got.Opening.Gain.Amount != usd(50000) || got.Opening.Prices != 1 || len(got.Fees.Rows) != 0 {
+		t.Errorf("total %v, %+v", got.Total, got.Opening)
+	}
+	euros := got.Accounts[0]
+	if row := euros.Rows[0]; !row.Unclear || row.Price != nil || row.Value != nil || row.Cost != nil || row.Gain != nil || *euros.Cash != eur(500000) {
+		t.Errorf("%+v", euros)
+	}
+	if sold := got.Sales[0]; sold.Unknown != 1 || !sold.Rows[0].Unclear || sold.Rows[0].Gain != nil || !sold.Rows[0].Received.IsZero() {
+		t.Errorf("%+v", sold)
+	}
+	if sale, err := api.Sale(t.Context(), "us"); err != nil || !sale.Unclear || sale.Parts != (investments.Parts{}) {
+		t.Errorf("%+v, %v", sale, err)
+	}
+	if h := open(t, api, "u"); !h.Unclear || h.UndatedCost != nil || h.Each != nil {
+		t.Errorf("%+v", h)
+	}
+	for name, try := range map[string]func() error{
+		"form": func() error { _, err := api.Form(t.Context(), "u"); return err },
+		"edit": func() error { _, err := api.Edit(t.Context(), investments.Edit{HoldingID: "u"}); return err },
+		"buy":  func() error { _, err := api.Buy(t.Context(), investments.Purchase{HoldingID: "u"}); return err },
+		"sell": func() error { _, err := api.PreviewSell(t.Context(), investments.Order{HoldingID: "u"}); return err },
+		"import": func() error {
+			_, err := api.PreviewImport(t.Context(), investments.Import{ID: "i", AccountID: "euros", Day: today, Table: "ticker,shares\nTu,3"})
+			return err
+		},
+	} {
+		if got := problems(t, try()); !slices.Equal(got, []string{"currency unclear"}) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	_, err := api.SetCurrency(t.Context(), "euros", "ABC")
+	refuses(t, err, "currency unknownCurrency")
+	_, err = api.SetCurrency(t.Context(), "euros", "JPY")
+	refuses(t, err, "currency decimals")
+	if _, err := api.SetCurrency(t.Context(), "gone", "EUR"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("%v", err)
+	}
+
+	before := f.Store.Dump()
+	receipt, err := api.SetCurrency(t.Context(), "euros", "eur")
+	done(t, receipt, err)
+	if got := page(t, api, investments.View{}); got.Unclear != nil || got.Opening.Gain.Amount != usd(50000+20000) || *got.Accounts[0].Cash != eur(400000) || got.Sales[0].Gain.Amount != usd(200) {
+		t.Errorf("%+v", got)
+	}
+	if again, err := api.SetCurrency(t.Context(), "euros", "USD"); err != nil || again.Changed() {
+		t.Errorf("an answer was given already: %v", err)
+	}
+	undo(t, f, receipt, before)
+
+	// The other answer: dollars in an account in euros. A euro is two dollars, so $1,000 are EUR 500.
+	receipt, err = api.SetCurrency(t.Context(), "euros", "USD")
+	done(t, receipt, err)
+	got = page(t, api, investments.View{})
+	if row := got.Accounts[0].Rows[0]; *row.Value != usd(100000) || *got.Accounts[0].Cash != eur(450000) || got.Opening.Gain.Amount != usd(60000) {
+		t.Errorf("%+v, cash %v", row, got.Accounts[0].Cash)
+	}
+	if part := got.Mix.By[0].Parts[0]; part.Value.Amount != usd(150000+100000) {
+		t.Errorf("%+v", part)
+	}
+	// A dividend goes to the account, so it is in the currency of that, and a rate would mix the two.
+	works(t)(api.RecordIncome(t.Context(), investments.Income{ID: "d", HoldingID: "u", Day: today, Amount: eur(300)}))
+	if paid := open(t, api, "u").Paid; paid.Year != eur(300) || paid.Tenths != nil {
+		t.Errorf("%+v", paid)
+	}
+	preview, err := api.PreviewImport(t.Context(), investments.Import{ID: "i", AccountID: "euros", Day: today, Table: "ticker,shares\nTu,3"})
+	if err != nil || len(preview.LeftOut) != 1 || preview.LeftOut[0].Reason != investments.OtherCurrency || preview.LeftOut[0].Text != "USD" || preview.Missing != nil {
+		t.Errorf("%+v, %v", preview, err)
+	}
+}
+
+// The household may change its currency. What was clear stays what it was once it was saved here.
+func TestAnotherHouseholdCurrency(t *testing.T) {
+	f, api := traded(t)
+	bought := investments.Purchase{ID: "n", HoldingID: "h", Day: today, Shares: one, Paid: usd(100)}
+	receipt, err := api.Buy(t.Context(), bought)
+	done(t, receipt, err)
+	kerneltest.Seed(t, f, kernel.Holdings, holding("never", "broker", 1, 100, 200))
+	setBase(t, f, "EUR", map[string]float64{"USD": 0.5})
+	got := page(t, api, investments.View{})
+	if len(got.Unclear) != 1 || !slices.Equal(got.Unclear[0].HoldingIDs, []string{"never"}) || got.Unclear[0].Entered != "EUR" {
+		t.Errorf("%+v", got.Unclear)
+	}
+	if h := open(t, api, "h"); h.Unclear || *h.Cost != usd(100100) {
+		t.Errorf("%+v", h.Row)
+	}
+}
+
+func TestImport(t *testing.T) {
+	f, api := traded(t)
+	keep := holding("keep", "broker", 3, 900, 400)
+	keep.Ticker, keep.AssetClass, keep.PriceAsOf = "KEEP", "stocks", on(2026, 3, 17)
+	gone := holding("gone", "broker", 1, 100, 100)
+	kerneltest.Seed(t, f, kernel.Holdings, keep, gone)
+	file := investments.Import{ID: "i", AccountID: "broker", Day: on(2026, 3, 17), Table: "Symbol,Description,Quantity,Price,Cost Basis Total,Type,Currency\n" +
+		"th,Fund h,8,151.25,900.00,Equity,USD\n" + // two fewer than on record
+		"KEEP,Fund keep,2,4.00,6.00,Equity,USD\nKEEP,Fund keep,1,4.00,3.00,Equity,USD\n" + // one line for each purchase
+		"NEW,New one,1.5,10,,ETF,USD\nCHF,Swiss,1,10,,ETF,CHF\nTotal,,12.5,,,,\n"}
+	got, err := api.PreviewImport(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Unsure || len(got.New) != 1 || len(got.Changed) != 1 || len(got.Same) != 1 || len(got.Missing) != 1 || len(got.LeftOut) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	added := got.New[0]
+	if added.Name != "New one" || added.HoldingID != "" || added.Before != nil || added.After.Shares != one+one/2 || added.After.Cost != nil || *added.After.Price != *price(10*one, "USD") {
+		t.Errorf("%+v", added)
+	}
+	changed := got.Changed[0]
+	if changed.HoldingID != "h" || changed.Fewer != 2*one || *changed.After.Cost != usd(90000) || *changed.Before.Cost != usd(100000) {
+		t.Errorf("%+v", changed)
+	}
+	if same := got.Same[0]; !slices.Equal(same.Lines, []int{3, 4}) || same.Line != 3 || same.After.Shares != 3*one {
+		t.Errorf("%+v", same)
+	}
+	if got.LeftOut[0].Reason != investments.OtherCurrency || got.LeftOut[1].Reason != investments.SumLine || got.Missing[0].HoldingID != "gone" || got.Count != 2 {
+		t.Errorf("%+v, %+v, %d", got.LeftOut, got.Missing, got.Count)
+	}
+	if len(got.Columns) != 7 || got.Columns[4].Use != investments.CostColumn || got.Columns[4].Title != "Cost Basis Total" || got.Columns[4].Sample != "900.00" {
+		t.Errorf("%+v", got.Columns)
+	}
+	if _, err := api.Import(t.Context(), file); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("nobody agreed to it: %v", err)
+	}
+	file.GoneIDs = []string{"gone", "gone"}
+	if got, err = api.PreviewImport(t.Context(), file); err != nil || got.Count != 3 {
+		t.Fatalf("%d, %v", got.Count, err)
+	}
+	file.Stamp = got.Stamp
+	before := f.Store.Dump()
+	receipt, err := api.Import(t.Context(), file)
+	done(t, receipt, err)
+	if again, err := api.Import(t.Context(), file); err != nil || again.Changed() {
+		t.Errorf("imported twice: %v", err)
+	}
+	if h := open(t, api, "i-3"); h.Name != "New one" || h.Details.Class != investments.Unsorted || !h.Priced.Equal(file.Day) || h.Account != "The broker" {
+		t.Errorf("%+v", h)
+	}
+	if _, err := api.Holding(t.Context(), "gone"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("%v", err)
+	}
+	undo(t, f, receipt, before)
+	// Meanwhile somebody changed a holding.
+	h := open(t, api, "h")
+	works(t)(api.RemovePurchase(t.Context(), "h", h.Purchases[0].ID))
+	if _, err := api.Import(t.Context(), file); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestImportAsks(t *testing.T) {
+	_, api := traded(t)
+	file := investments.Import{ID: "i", AccountID: "broker", Day: today, Table: "Symbol,Shares,Cost\nABC,2,10\n"}
+	got, err := api.PreviewImport(t.Context(), file)
+	if err != nil || !got.Unsure || !got.Columns[2].Unsure || got.New != nil {
+		t.Fatalf("a cost of one share or of all: %+v, %v", got, err)
+	}
+	file.Stamp = got.Stamp
+	_, err = api.Import(t.Context(), file)
+	refuses(t, err, "columns columns")
+	file.Columns = map[int]investments.ColumnUse{2: investments.CostShareColumn}
+	if got, err = api.PreviewImport(t.Context(), file); err != nil || *got.New[0].After.Cost != usd(2000) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	file.LeaveOut = []int{2}
+	if got, err = api.PreviewImport(t.Context(), file); err != nil || got.New != nil || got.LeftOut[0].Reason != investments.ByChoice {
+		t.Errorf("%+v, %v", got, err)
+	}
+	for _, c := range []struct {
+		change func(*investments.Import)
+		want   []string
+	}{
+		{func(i *investments.Import) { i.AccountID = "" }, []string{"account missing"}},
+		{func(i *investments.Import) { i.Day, i.Columns = on(2026, 3, 19), map[int]investments.ColumnUse{0: "x"} }, []string{"day future", "columns range"}},
+		{func(i *investments.Import) { i.Table = " \n" }, []string{"table table"}},
+	} {
+		wrong := file
+		c.change(&wrong)
+		_, err := api.PreviewImport(t.Context(), wrong)
+		refuses(t, err, c.want...)
+	}
+	file.AccountID = "gone"
+	if _, err := api.PreviewImport(t.Context(), file); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("%v", err)
+	}
+	file.AccountID, file.GoneIDs = "broker", []string{"h"}
+	file.Table, file.LeaveOut = "Symbol,Shares\nTh,2", nil
+	file.Columns = nil
+	if _, err := api.PreviewImport(t.Context(), file); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("a holding of the file cannot be gone: %v", err)
+	}
+}
+
+// Records that cannot be read are an error everywhere, and never an empty page.
+func TestUnreadable(t *testing.T) {
+	for _, table := range []string{"settings", "accounts", "transactions", "holdings", "realizedsales", "members", "accountgroups"} {
+		f, api := traded(t)
+		f.Unreadable("a damaged record")
+		id := "bad"
+		if table == "settings" {
+			id = "app"
+		}
+		f.Store.Write(t, table, id, 5)
+		if _, err := api.Page(t.Context(), investments.View{}); err == nil {
+			t.Errorf("%s: no error", table)
+		}
+	}
+	f, api := traded(t)
+	kerneltest.Seed(t, f, kernel.Holdings, holding("huge", "broker", 1e300, 1, 1))
+	if _, err := api.Prices(t.Context()); err == nil {
+		t.Error("a number that does not fit has a price")
+	}
+}
