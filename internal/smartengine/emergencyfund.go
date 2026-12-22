@@ -3,8 +3,6 @@
 package smartengine
 
 import (
-	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencyfund"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
@@ -18,62 +16,20 @@ func init() {
 // a resize.
 const essentialDriftPct = 10
 
-// EssentialBasis derives the household's ESSENTIAL month (base-currency minor
-// units) from the input: fixed recurring commitments plus the trailing average
-// of essential-classified (fixed / non-monthly, NOT flex) categorized spending.
-// It is exported so the goals surface and the essential_monthly atom size the
-// fund off exactly the same honest figure the re-suggest flag uses.
-//
-// Fixed component: every recurring EXPENSE, normalized to a monthly cost via
-// domain.Recurring.MonthlyEquivalent. Essential-spend component: a trailing
-// per-month average (over trailingMonths whole months) of spend in categories
-// classed ClassFixed or ClassNonMonthly — discretionary ClassFlex spend is
-// deliberately excluded, since a bare-bones emergency month wouldn't fund it.
+// EssentialBasis derives the household's ESSENTIAL month (base-currency minor units): its
+// commitments plus the essential spending beyond them. It is exported so that the goals surface and
+// the reports size the fund off exactly the figure the re-suggest flag uses. When a rate is missing
+// there is no figure, and the basis is empty.
 func (in Input) EssentialBasis() emergencyfund.Basis {
-	var fixed int64
-	for _, r := range in.Recurring {
-		if r.Amount.Amount >= 0 {
-			continue // income / zero — only commitments count
-		}
-		me := r.MonthlyEquivalent() // signed monthly-equivalent minor units
-		if me > 0 {
-			me = -me
-		}
-		fixed += in.toBaseMinor(-me, r.Amount.Currency)
+	rates := in.Rates
+	rates.Base = in.Base
+	basis, err := emergencyfund.Derive(emergencyfund.Records{
+		Recurring: in.Recurring, Categories: in.Categories, Ledger: in.budgetLedger(), Rates: rates, Now: in.Now,
+	})
+	if err != nil {
+		return emergencyfund.Basis{Currency: in.Base}
 	}
-
-	// Classify categories so we can pick out essential (non-flex) spend.
-	classOf := map[string]domain.CategoryClass{}
-	for _, c := range in.Categories {
-		classOf[c.ID] = c.ClassOf()
-	}
-
-	curStart := dateutil.MonthStart(in.Now)
-	var essentialSpend int64
-	for k := 1; k <= trailingMonths; k++ {
-		s := dateutil.AddMonths(curStart, -k)
-		e := dateutil.AddMonths(curStart, -k+1)
-		for _, t := range in.Transactions {
-			if t.IsTransfer() || !t.Amount.IsNegative() || t.Date.Before(s) || !t.Date.Before(e) {
-				continue
-			}
-			cls, ok := classOf[t.CategoryID]
-			if !ok {
-				cls = domain.ClassFlex // unclassified defaults to discretionary
-			}
-			if cls == domain.ClassFlex {
-				continue // discretionary is not part of a bare essential month
-			}
-			essentialSpend += in.toBaseMinor(-t.Amount.Amount, t.Amount.Currency)
-		}
-	}
-	essentialSpend /= trailingMonths
-
-	return emergencyfund.Basis{
-		FixedMonthlyMinor:          fixed,
-		EssentialSpendMonthlyMinor: essentialSpend,
-		Currency:                   in.Base,
-	}
+	return basis
 }
 
 // SMART-G21 — Emergency-fund resize (GL3 re-suggest). When the household has an

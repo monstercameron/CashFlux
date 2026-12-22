@@ -988,82 +988,17 @@ func owedOn(a domain.Account, balance money.Money) (money.Money, error) {
 	return balance, nil
 }
 
-// essentialMonthlyTrailingMonths is how many prior whole months of essential
-// spend feed the essential_monthly atom's trailing average.
-const essentialMonthlyTrailingMonths = 3
-
-// essentialMonthly derives the household's ESSENTIAL month in base-currency minor
-// units (GL3): every recurring EXPENSE normalized to a monthly cost, plus the
-// trailing average of essential-classified (ClassFixed / ClassNonMonthly, NOT
-// discretionary ClassFlex) categorized spend over the prior whole months. It is
-// the honest emergency-fund sizing figure, shared with the SMART-G21 re-suggest.
+// essentialMonthlyChecked returns the ESSENTIAL month in base-currency minor units (GL3), the honest
+// emergency-fund sizing figure. The Goals page, the reports and the SMART-G21 re-suggest show the
+// same one.
 func essentialMonthlyChecked(d Data, rates currency.Rates) (int64, error) {
-	var fixed int64
-	for _, r := range d.Recurring {
-		if r.Amount.Amount >= 0 {
-			continue
-		}
-		me, err := recurringview.MonthlyEquivalent(r)
-		if err != nil {
-			return 0, err
-		}
-		me, err = checkedToBase(me, r.Amount.Currency, rates)
-		if err != nil {
-			return 0, err
-		}
-		if me < 0 {
-			magnitude, err := money.Neg(me)
-			if err != nil {
-				return 0, err
-			}
-			fixed, err = money.Add(fixed, magnitude)
-			if err != nil {
-				return 0, err
-			}
-		}
+	basis, err := emergencyfund.Derive(emergencyfund.Records{
+		Recurring: d.Recurring, Categories: d.Categories, Ledger: d.budgetLedger(), Rates: rates, Now: d.Now,
+	})
+	if err != nil {
+		return 0, err
 	}
-
-	classOf := map[string]domain.CategoryClass{}
-	for _, c := range d.Categories {
-		classOf[c.ID] = c.ClassOf()
-	}
-
-	curStart := dateutil.MonthStart(d.Now)
-	var essentialSpend int64
-	for k := 1; k <= essentialMonthlyTrailingMonths; k++ {
-		s := dateutil.AddMonths(curStart, -k)
-		e := dateutil.AddMonths(curStart, -k+1)
-		for _, t := range d.Transactions {
-			if t.IsTransfer() || !t.Amount.IsNegative() || t.Date.Before(s) || !t.Date.Before(e) {
-				continue
-			}
-			cls, ok := classOf[t.CategoryID]
-			if !ok {
-				cls = domain.ClassFlex
-			}
-			if cls == domain.ClassFlex {
-				continue
-			}
-			magnitude, err := money.Neg(t.Amount.Amount)
-			if err != nil {
-				return 0, err
-			}
-			converted, err := checkedToBase(magnitude, t.Amount.Currency, rates)
-			if err != nil {
-				return 0, err
-			}
-			essentialSpend, err = money.Add(essentialSpend, converted)
-			if err != nil {
-				return 0, err
-			}
-		}
-	}
-	essentialSpend /= essentialMonthlyTrailingMonths
-
-	return (emergencyfund.Basis{
-		FixedMonthlyMinor:          fixed,
-		EssentialSpendMonthlyMinor: essentialSpend,
-	}).EssentialMonthlyMinorChecked()
+	return basis.EssentialMonthlyMinorChecked()
 }
 
 // PlanningVarNames are the fixed planning-policy variables addPlanningVars exposes.
