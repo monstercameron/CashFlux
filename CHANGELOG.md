@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- `docs/port/KIT.md`: the parts all rebuilt pages share, and one set of address words (`?open=`, `?month=`, `?member=` and so on) in `docs/port/DESIGN_LANGUAGE.md`. Designs for the dashboard and Budgets are in `docs/port/design`.
 - `tools/kernelgate -area` checks one area while others are being changed, and pages may no longer have raw HTML, hand-made controls, colours or sizes.
 - `docs/port/DESIGN_LANGUAGE.md`: how every rebuilt page looks, reads and behaves.
 - `internal/webui`: the new interface on GoWebFrameWerks and GoWebFrameWidgets, with its navigation, the shared parts every page is made of (`design`, `shell`) and the first rebuilt page, Events. `go run ./tools/webpreview` shows it on the sample household, and with `-shots` takes pictures at three widths in light and dark and checks them for accessibility. The current app is unchanged until every page is rebuilt.
@@ -27,6 +28,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Money moved by rules, round-ups and transfers, and the net worth report, now come from the kernel (`internal/kernel/accounts`, `internal/kernel/networth`).
 - The household settings type moved from `internal/store` to `internal/settings`, so code above the store can use it without SQLite.
 - Updated the Go toolchain to 1.27.5 and golang.org/x/net to v0.64.0 following the dependency scan on #285.
 - Every screen that picks one account now uses the shared searchable, grouped account picker instead of a plain dropdown. That covers 35 screens, including the Documents receipt and statement review: Quick add, transaction edit (account and "moved to"), payment links, transfer review, transfers and sweeps, workflows, the protected-balance panel, debt payoff, copy an existing account, settings and member defaults, recurring, plans, holdings, page scope, import, goals, rules and to-do links.
@@ -42,6 +44,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- A transfer between accounts is saved with its fee and the bill it pays in one step, so it cannot happen twice or leave the bill unpaid (#517).
+- Net worth: an overpaid card or a missing exchange rate no longer takes most of the page away. Figures agree with each other, and accounts that are left out are named (#518).
+- Extra money swept from an account is moved at most once, also with several tabs or devices, and a rule that cannot work says why. Round-ups cover the whole month before (#519).
 - Dashboard tiles agree with the pages they come from, and changing the layout keeps hidden tiles (#514).
 - To-do: repeating tasks no longer stop, double up or drift to other days, and reordering and bulk changes do what they say (#507, #508).
 - Budgets: an amount changes the month you are looking at, leftover moves once, forms keep bad input, and amounts without an exchange rate are shown as missing (#510, #511, #512, #515).

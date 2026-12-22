@@ -1,3 +1,13 @@
+## 2026-12-21 — One kit for many builders
+
+Reviewed the to-do list, the dashboard, Budgets and net worth in the kernel. The logic holds up; what had started to drift was the interfaces: ids in fields that do not say so, a page that passes in a saved preference the kernel could read, a page query with a name of its own. The ADR now decides these.
+
+The first four designs came back and asked for the same parts in different shapes: three kinds of row, two amount inputs, three spellings for "open a new record". `docs/port/KIT.md` gives each part one shape before anybody builds a page with it, and the design language lists the words pages use in addresses, because pages link into each other. Two agents build the kit; page builders start after it.
+
+CI found two problems this machine cannot show. It has no race detector, and it is fast: one test changed variables a loading goroutine could still read, and one pressed Undo in a message that was just being replaced. Both were the tests' fault.
+
+Next: finish the kit, then the dashboard, Budgets, To-do and Accounts pages.
+
 ## 2026-12-21 — The first rebuilt page, and four kernel agents at once
 
 Four agents move business logic into `internal/kernel` in one checkout. Each owns its areas, the
