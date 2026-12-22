@@ -45,4 +45,8 @@ func TestFlowNamesItsEndsAndOpensThem(t *testing.T) {
 	if got := len(s.QueryAll("li button")); got != 3 {
 		t.Errorf("%d ends can be opened, want 3", got)
 	}
+	// A ribbon that is added to a drawing later does not show, so each has a drawing of its own.
+	if got := len(s.QueryAll("[data-showpiece] svg > path[data-press]")); got != 4 {
+		t.Errorf("%d drawings with ribbons, want 4", got)
+	}
 }

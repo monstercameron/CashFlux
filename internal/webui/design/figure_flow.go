@@ -213,7 +213,7 @@ var (
 			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("translate var(--fw-duration-long) var(--fw-ease-out), scale var(--fw-duration-long) var(--fw-ease-out)")))...)
 	}}
 	flowPlot = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: none"), css.Container(wideFlow, css.Decls("display: block; position: relative")))
+		return css.Style(css.Decls("display: none"), css.Container(wideFlow, css.Decls("display: block; position: relative; pointer-events: none")))
 	}}
 	flowRibbon = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(inks(), css.Decls("fill: var(--flow); fill-opacity: 0.34; pointer-events: auto"),
@@ -349,10 +349,12 @@ func flowKind(r ribbon, from bool) string {
 	return string(r.end.Kind)
 }
 
-// flowRibbons are the ribbons of a side. They glide to the thickness and the place they get.
+// flowRibbons are the ribbons of a side. They glide to the thickness and the place they get. Each is
+// a drawing of its own, because one that is added to a drawing later does not show:
+// monstercameron/GoWebFrameWerks#234.
 func flowRibbons(ctx context.Context, s *stage, plot *h.ElRef, side rx.Getter[[]ribbon], from bool) h.Node {
 	v := visitOf(ctx)
-	return h.Div(flowPlot.Sheet(), h.Aria("hidden", "true"), svgSheet(
+	return h.Div(flowPlot.Sheet(), h.Aria("hidden", "true"),
 		h.ForSlice(side, ribbonID, sameRibbon, func(ctx context.Context, item rx.Read[ribbon], _ rx.Read[int]) h.Node {
 			id := item.Peek().end.ID
 			at := v.glide(ctx, func() bool { return v.moves(plot) }, func(t *rx.Track) []float64 {
@@ -360,7 +362,7 @@ func flowRibbons(ctx context.Context, s *stage, plot *h.ElRef, side rx.Getter[[]
 				return []float64{r.side, r.bar, r.thick}
 			})
 			kind := h.BindAttr("data-kind", func(t *rx.Track) string { return flowKind(item.Get(t), from) })
-			return h.G(
+			return svgSheet(
 				h.Path(flowRibbon.Sheet(), kind, s.inked(id), s.points(id), h.BindAttr("data-press", func(t *rx.Track) string { return boolText(s.choose != nil && item.Get(t).end.Opens) }),
 					h.BindAttr("d", func(t *rx.Track) string { return flowPath(at(t), !from) }), h.OnClick(func(h.Event) {
 						if s.choose != nil && item.Peek().end.Opens {
@@ -368,7 +370,7 @@ func flowRibbons(ctx context.Context, s *stage, plot *h.ElRef, side rx.Getter[[]
 						}
 					})),
 				h.Path(flowRoot.Sheet(), kind, h.BindAttr("d", func(t *rx.Track) string { return flowMark(at(t), !from) })))
-		})))
+		}))
 }
 
 // flowMark is the short thick end of a ribbon beside its name.
