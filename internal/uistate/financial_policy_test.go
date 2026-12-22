@@ -6,7 +6,6 @@ import (
 	"math"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/inflation"
 	"github.com/monstercameron/CashFlux/internal/retirement"
@@ -26,8 +25,7 @@ func TestFinancialPolicyParsersPreserveDefaultsAndStoredIntent(t *testing.T) {
 		t.Fatal(roundup, err)
 	}
 	roundup, err = ParseRoundUpConfig(`{"enabled":true,"cadence":"legacy","accountIds":["removed"],"lastSweepStamp":"not-a-date"}`)
-	fallback := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err != nil || roundup.Cadence != "legacy" || roundup.EffectiveCadence() != RoundUpCadenceWeekly || !roundup.ParticipatingSet()["removed"] || !roundup.SinceOr(fallback).Equal(fallback) {
+	if err != nil || roundup.Cadence != "legacy" || roundup.EffectiveCadence() != RoundUpCadenceWeekly || !roundup.ParticipatingSet()["removed"] {
 		t.Fatal(roundup, err)
 	}
 	tax, err := ParseTaxPlan(`{"priorYearTaxMinor":9223372036854775807,"effectiveRatePct":0}`)

@@ -5,7 +5,6 @@ package uistate
 import (
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/inflation"
@@ -83,6 +82,9 @@ type RoundUpConfig struct {
 	// LastSweepStamp is the RFC3339 time the jar was last swept, the exclusive
 	// lower bound of the next accrual window. Empty means never swept.
 	LastSweepStamp string `json:"lastSweepStamp"`
+	// Since and Counted are what the kernel keeps in the same place; see roundups.Rule.
+	Since   string   `json:"since,omitempty"`
+	Counted []string `json:"counted,omitempty"`
 }
 
 // EffectiveCadence returns the cadence, defaulting to weekly.
@@ -91,19 +93,6 @@ func (c RoundUpConfig) EffectiveCadence() string {
 		return RoundUpCadenceMonthly
 	}
 	return RoundUpCadenceWeekly
-}
-
-// SinceOr returns the accrual window's start: the parsed LastSweepStamp, or the
-// supplied fallback when no sweep has been recorded yet.
-func (c RoundUpConfig) SinceOr(fallback time.Time) time.Time {
-	if c.LastSweepStamp == "" {
-		return fallback
-	}
-	t, err := time.Parse(time.RFC3339, c.LastSweepStamp)
-	if err != nil {
-		return fallback
-	}
-	return t
 }
 
 // ParticipatingSet returns the account-id set (empty map when all participate).

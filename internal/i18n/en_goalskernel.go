@@ -21,6 +21,24 @@ var goalsKernelKeys = Catalog{
 	// %s = currency code.
 	"goals.problem.rate": "There is no exchange rate for %s. Add one in Settings first.",
 
+	"goals.problem.name":     "Give the goal a name.",
+	"goals.problem.target":   "Enter how much the goal is, above zero.",
+	"goals.problem.monthly":  "Enter an amount above zero, or leave it empty.",
+	"goals.problem.measure":  "Choose how the goal is measured. Once money is set aside, this cannot change.",
+	"goals.problem.count":    "Enter a number of check-ins from 1 to 1000.",
+	"goals.problem.rhythm":   "Choose how often you check in.",
+	"goals.problem.past":     "Choose today or a later day.",
+	"goals.problem.pause":    "Choose a day after today.",
+	"goals.problem.owner":    "Choose a person of this household, or everyone.",
+	"goals.problem.growth":   "Enter a growth from 0% to 30% a year.",
+	"goals.problem.category": "Choose a category for spending.",
+	// %s = name of the household's own field.
+	"goals.problem.custom": "“%s” is not filled in correctly.",
+	// %s = name of the goal.
+	"goals.problem.bill":         "“%s” saves for a bill. Change it on the bill.",
+	"goals.problem.roundUpGoal":  "Choose a goal that you are saving for now.",
+	"goals.problem.roundUpTwice": "Settings already moves round-ups every month. Turn that off first.",
+
 	// %s = name of the goal, %s = currency code.
 	"goals.notice.spendingRate": "“%s” was not changed by this purchase, because there is no exchange rate for %s.",
 	// %s = name of the goal.

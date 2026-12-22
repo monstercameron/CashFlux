@@ -5,15 +5,15 @@
 package screens
 
 import (
-	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
+	"context"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/allocate"
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	kernelgoals "github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/roundups"
 	"github.com/monstercameron/CashFlux/internal/savings"
@@ -27,23 +27,18 @@ import (
 
 // roundups_card.go is the UI shell for the virtual round-up ritual (TX11): the
 // quiet cadence-boundary card on /goals, the "Round-ups" config flip modal from
-// the goals toolbar, and the running-jar figure on the target goal's row. All
-// computation lives in the tested roundups.Accrue; this file only renders.
+// the goals toolbar, and the running-jar figure on the target goal's row. The
+// kernel says what came together and sets it aside; this file only renders.
 
-// roundUpWindow returns the accrual window (since, now] and the cadence period
-// key for the current cadence, given the config's last-sweep stamp. When no
-// sweep has run yet, the window starts at the beginning of the current cadence
-// period so the first card reflects this period's spare change.
-func roundUpWindow(cfg uistate.RoundUpConfig, now time.Time) (since, end time.Time, periodKey string) {
-	cadence := cfg.EffectiveCadence()
-	periodKey = savings.PeriodKey(now, cadence)
-	var periodStart time.Time
-	if cadence == uistate.RoundUpCadenceMonthly {
-		periodStart, _ = dateutil.MonthRange(now)
-	} else {
-		periodStart = dateutil.WeekStart(now, uistate.LoadPrefs().WeekStartWeekday())
+// roundUpsNow returns what came together by rounding up. ok is false when nothing did or it cannot
+// be read.
+func roundUpsNow() (waiting money.Money, ok bool) {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return money.Money{}, false
 	}
-	return cfg.SinceOr(periodStart), now, periodKey
+	now, err := host.Goals.RoundUps(context.Background())
+	return now.Amount.Amount, err == nil && now.Amount.Amount.IsPositive()
 }
 
 // roundUpGoalName looks up the target goal's name, falling back to a generic label.
@@ -77,9 +72,10 @@ func goalsRoundUpCard() ui.Node {
 
 	cfg := uistate.RoundUpConfigGet()
 	now := time.Now()
-	since, end, periodKey := roundUpWindow(cfg, now)
+	periodKey := savings.PeriodKey(now, cfg.EffectiveCadence())
 
 	hidden := ui.UseState(false)
+	planID := ui.UseState(kernel.NewID())
 	onDismiss := ui.UseEvent(func() {
 		uistate.MarkRoundUpPromptHandled(periodKey)
 		uistate.RequestPersist()
@@ -89,21 +85,11 @@ func goalsRoundUpCard() ui.Node {
 	eligible := cfg.Enabled && cfg.TargetGoalID != "" &&
 		uistate.RoundUpPromptHandledPeriod() != periodKey && !hidden.Get()
 
-	var acc roundups.Accrual
-	var goalName, base, totalStr, accelerator string
+	var waiting money.Money
+	var goalName, totalStr string
 	if eligible {
-		acc = roundups.Accrue(app.Transactions(), cfg.ParticipatingSet(), app.TxnLinks(), since, end)
-		goalName = roundUpGoalName(app, cfg.TargetGoalID)
-		base = app.Settings().BaseCurrency
-		if base == "" {
-			base = "USD"
-		}
-		cur := acc.Currency
-		if cur == "" {
-			cur = base
-		}
-		dec := currency.Decimals(cur)
-		totalStr = currency.Symbol(cur) + money.FormatMinor(acc.TotalCents, dec)
+		waiting, eligible = roundUpsNow()
+		goalName, totalStr = roundUpGoalName(app, cfg.TargetGoalID), fmtMoney(waiting)
 	}
 
 	onApprove := ui.UseEvent(func() {
@@ -111,32 +97,32 @@ func goalsRoundUpCard() ui.Node {
 			uistate.PostNotice(uistate.T("roundups.needGoal"), true)
 			return
 		}
-		if _, err := app.ApplyAllocation([]allocate.Action{{
-			Kind:            allocate.GoalContribution,
-			DestinationID:   cfg.TargetGoalID,
-			DestinationName: goalName,
-			Amount:          acc.TotalCents,
-		}}); err != nil {
-			uistate.PostNotice(err.Error(), true)
+		host, err := uistate.Kernel()
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
-		uistate.StampRoundUpSweep(now)
+		receipt, err := host.Goals.SetAsideAll(context.Background(), kernelgoals.Plan{ID: planID.Get(), RoundUp: &waiting})
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+			return
+		}
+		planID.Set(kernel.NewID())
 		uistate.MarkRoundUpPromptHandled(periodKey)
-		uistate.BumpDataRevision()
 		uistate.RequestPersist()
-		uistate.PostNotice(uistate.T("roundups.done", totalStr, goalName), false)
+		uistate.PostKernelUndo(uistate.T("roundups.done", totalStr, goalName), receipt)
 		hidden.Set(true)
 	})
 
 	// Gate: enabled, a goal chosen, spare change accrued, and not already handled
 	// for this cadence period, and not locally hidden this render.
-	if !eligible || !acc.HasSpareChange() {
+	if !eligible {
 		return Fragment()
 	}
 
 	// EC-13: what the round-ups are actually worth to the goal they feed, at the
 	// rate this household has really been accruing — not a theoretical one.
-	accelerator = roundUpAcceleratorLine(app, cfg.TargetGoalID, now, base)
+	accelerator := roundUpAcceleratorLine(app, cfg.TargetGoalID, now, waiting.Currency)
 
 	return Div(
 		css.Class("catchup-card"),
@@ -180,27 +166,16 @@ func goalRoundUpJar(app *appstate.App, goalID string) (ui.Node, bool) {
 	if !cfg.Enabled || cfg.TargetGoalID == "" || cfg.TargetGoalID != goalID {
 		return Fragment(), false
 	}
-	now := time.Now()
-	since, end, _ := roundUpWindow(cfg, now)
-	acc := roundups.Accrue(app.Transactions(), cfg.ParticipatingSet(), app.TxnLinks(), since, end)
-	if !acc.HasSpareChange() {
+	waiting, ok := roundUpsNow()
+	if !ok {
 		return Fragment(), false
 	}
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	cur := acc.Currency
-	if cur == "" {
-		cur = base
-	}
-	totalStr := currency.Symbol(cur) + money.FormatMinor(acc.TotalCents, currency.Decimals(cur))
 	// EC-13: the jar says what has accrued; this says what it is WORTH — the
 	// difference between a number and a reason to keep the habit.
-	accelerator := roundUpAcceleratorLine(app, goalID, now, base)
+	accelerator := roundUpAcceleratorLine(app, goalID, time.Now(), waiting.Currency)
 	return Span(css.Class("budget-sub", tw.TextDim), Attr("data-testid", "goal-roundup-jar-"+goalID),
 		uiw.Icon(icon.TrendingUp, css.Class(tw.ShrinkO, tw.W35, tw.H35)),
-		Span(uistate.T("roundups.jar", totalStr)),
+		Span(uistate.T("roundups.jar", fmtMoney(waiting))),
 		If(accelerator != "",
 			Span(Attr("data-testid", "goal-roundup-accel-"+goalID), " "+accelerator))), true
 }
@@ -297,12 +272,19 @@ func roundupConfigForm(props roundupConfigFormProps) ui.Node {
 				ids = append(ids, a.ID)
 			}
 		}
-		next := uistate.RoundUpConfigGet()
-		next.Enabled = enabled.Get()
-		next.TargetGoalID = goalID.Get()
-		next.Cadence = cadence.Get()
-		next.AccountIDs = ids
-		uistate.SetRoundUpConfig(next)
+		host, err := uistate.Kernel()
+		if err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
+			return
+		}
+		if _, err := host.Goals.SetRoundUps(context.Background(), kernelgoals.RoundUpRule{On: enabled.Get(), GoalID: goalID.Get(), AccountIDs: ids}); err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
+			return
+		}
+		if next := uistate.RoundUpConfigGet(); next.EffectiveCadence() != cadence.Get() {
+			next.Cadence = cadence.Get()
+			uistate.SetRoundUpConfig(next)
+		}
 		uistate.RequestPersist()
 		uistate.BumpDataRevision()
 		if props.OnDone != nil {

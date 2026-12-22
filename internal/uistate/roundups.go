@@ -7,7 +7,6 @@ package uistate
 import (
 	"encoding/json"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/GoWebComponents/v8/state"
 )
@@ -44,14 +43,6 @@ func SetRoundUpConfig(cfg RoundUpConfig) {
 	if data, err := json.Marshal(cfg); err == nil {
 		kvSet(roundUpConfigKey, string(data))
 	}
-}
-
-// StampRoundUpSweep records now as the last-sweep time (advancing the accrual
-// window) and persists the config. Called on approval.
-func StampRoundUpSweep(now time.Time) {
-	cfg := RoundUpConfigGet()
-	cfg.LastSweepStamp = now.Format(time.RFC3339)
-	SetRoundUpConfig(cfg)
 }
 
 // roundUpPromptState records which cadence period the round-up card was last

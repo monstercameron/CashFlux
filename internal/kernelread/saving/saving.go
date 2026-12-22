@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+
+// Package saving reads what the household saves for and what is free for it. Goals, Allocate, Home
+// and Budgets call it, so that the month's part of a goal, what is free, and what is left in a month
+// are the same amounts on all of them (#570, #584, #591).
+package saving
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// usualMonths is how many whole months the usual month is made of.
+const usualMonths = 3
+
+// Book is what is saved for and what is free for it, at one moment.
+type Book struct {
+	// Book has the accounts, the transactions, the rates and today.
+	dues.Book
+	// All are all goals, in the order the household gives to them.
+	All []domain.Goal
+	// Goals are the ones about money, worked out, in the same order.
+	Goals []goalplan.Goal
+	// Month is the usual month, and Left what is left in it. Left is nil without a usual month, and
+	// can be below zero.
+	Month cashflow.TypicalMonth
+	Left  *money.Money
+
+	netted budgeting.NettedLedger
+	free   map[string]Account
+}
+
+// Account is an account that can hold money for goals.
+type Account struct {
+	domain.Account
+	goalplan.Room
+	// Free is what it can still give goals. It is never below zero, and zero when money is set aside
+	// there in a currency without a rate.
+	Free money.Money
+}
+
+// Read loads the book. now is the kernel's clock.
+func Read(r kernel.Reader, now time.Time) (Book, error) {
+	list, err := dues.Read(r, now)
+	if err != nil {
+		return Book{}, err
+	}
+	b := Book{Book: list, free: map[string]Account{}}
+	if b.All, err = kernel.List(r, kernel.Goals); err != nil {
+		return b, err
+	}
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return b, err
+	}
+	return b, b.work(links)
+}
+
+// With returns the book as it would be with other goals. Accounts and what is left in a month stay.
+func (b Book) With(goals []domain.Goal) (Book, error) {
+	b.All = goals
+	return b, b.goals()
+}
+
+func (b *Book) work(links []domain.TxnLink) error {
+	var err error
+	b.netted = budgeting.NewNettedLedger(b.Transactions, links)
+	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths); err != nil {
+		return err
+	}
+	if b.Month.Known() {
+		left, err := b.Month.Income.Sub(b.Month.Spending)
+		if err != nil {
+			return err
+		}
+		b.Left = &left
+	}
+	return b.goals()
+}
+
+// goals works out what depends on the goals.
+func (b *Book) goals() error {
+	b.All = goalplan.Ordered(b.All)
+	var err error
+	if b.Goals, err = goalplan.All(b.All, b.Rates, b.Today); err != nil {
+		return err
+	}
+	going, err := b.going()
+	if err != nil {
+		return err
+	}
+	balances, err := ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today)
+	if err != nil {
+		return err
+	}
+	b.free = map[string]Account{}
+	for _, a := range b.Accounts {
+		if !goalplan.Holds(a) {
+			continue
+		}
+		balance := balances[a.ID]
+		if balance.Currency == "" {
+			balance = money.Zero(a.Currency)
+		}
+		out := Account{Account: a}
+		if out.Room, err = goalplan.NewRoom(a, balance, going[a.ID], b.All, b.Rates); err != nil {
+			return err
+		}
+		if out.Free, err = out.Room.Free(); err != nil {
+			return err
+		}
+		b.free[a.ID] = out
+	}
+	return nil
+}
+
+// going adds up what the household's list of dues takes out of each account until the end of the
+// month, with what is overdue. A due in a currency without a
+// rate is not known in the currency of the account; nobody can say then what is free, so it counts as
+// everything there is.
+func (b *Book) going() (map[string]money.Money, error) {
+	all, err := b.Ahead(dateutil.MonthStart(b.Today).AddDate(0, 1, -1))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]money.Money{}
+	for _, a := range b.Accounts {
+		out[a.ID] = money.Zero(a.Currency)
+	}
+	for _, due := range all {
+		account, ok := b.Account(due.AccountID)
+		if !ok || !due.Amount.IsNegative() {
+			continue
+		}
+		amount, err := due.Amount.NegChecked()
+		if err != nil {
+			return nil, err
+		}
+		amount, err = b.Rates.Convert(amount, account.Currency)
+		if noRate(err) {
+			amount = money.New(unknown, account.Currency)
+		} else if err != nil {
+			return nil, err
+		}
+		if out[account.ID], err = out[account.ID].Add(amount); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// unknown is more than any account holds, and small enough that a year of dues adds up.
+const unknown = int64(1) << 52
+
+func noRate(err error) bool {
+	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+}
+
+// Goal returns a goal about money by its id.
+func (b Book) Goal(id string) (goalplan.Goal, bool) {
+	i := slices.IndexFunc(b.Goals, func(g goalplan.Goal) bool { return g.ID == id })
+	if i < 0 {
+		return goalplan.Goal{}, false
+	}
+	return b.Goals[i], true
+}
+
+// Holder returns an account that can hold money for goals.
+func (b Book) Holder(id string) (Account, bool) { a, ok := b.free[id]; return a, ok }
+
+// Holders returns the accounts that can hold money for goals, by name.
+func (b Book) Holders() []Account {
+	out := make([]Account, 0, len(b.free))
+	for _, a := range b.free {
+		out = append(out, a)
+	}
+	slices.SortFunc(out, func(x, y Account) int { return cmp.Or(cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID)) })
+	return out
+}
+
+// Shares gives what is left in a month to the active goals in their order, each up to its part, and
+// returns what each gets, by goal and in its currency. known is false without a usual month.
+func (b Book) Shares() (gets map[string]money.Money, known bool, err error) {
+	gets = map[string]money.Money{}
+	if b.Left == nil {
+		return gets, false, nil
+	}
+	var active []goalplan.Goal
+	var wants []int64
+	for _, g := range b.Goals {
+		if g.Active() && g.Part != nil {
+			active, wants = append(active, g), append(wants, g.Part.Amount)
+		}
+	}
+	given, err := b.Sharing(active).Give(b.Left.Amount, wants)
+	if err != nil {
+		return nil, false, err
+	}
+	for i, g := range active {
+		gets[g.ID] = money.New(given[i], g.TargetAmount.Currency)
+	}
+	return gets, true, nil
+}
+
+// Sharing says what is left each month for goals whose amounts are known.
+func (b Book) Sharing(goals []goalplan.Goal) *goalplan.Left {
+	if b.Left == nil {
+		return nil
+	}
+	first := b.Left.Amount
+	for _, g := range goals {
+		// What was set aside this month came out of the same month.
+		if aside, err := b.Rates.Convert(g.Aside, b.Rates.Base); err == nil && aside.IsPositive() {
+			first -= min(aside.Amount, max(first, 0))
+		}
+	}
+	convert := func(amount money.Money, code string) (int64, error) {
+		converted, err := b.Rates.Convert(amount, code)
+		return converted.Amount, err
+	}
+	return &goalplan.Left{First: first, Amount: b.Left.Amount,
+		Value: func(i int, amount int64) (int64, error) {
+			return convert(money.New(amount, goals[i].TargetAmount.Currency), b.Rates.Base)
+		},
+		Part: func(i int, value int64) (int64, error) {
+			return convert(money.New(value, b.Rates.Base), goals[i].TargetAmount.Currency)
+		}}
+}

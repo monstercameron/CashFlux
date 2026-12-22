@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: MIT
+
+package goals
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/emergencyfund"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error) {
+	return ask(ctx, s, func(in look) (Outcome, error) {
+		if asked.Draft != nil {
+			return in.draftOutcome(*asked.Draft)
+		}
+		goal, ok := in.Goal(asked.GoalID)
+		if !ok {
+			if _, err := kernel.Require(in.r, kernel.Goals, asked.GoalID); err != nil {
+				return Outcome{}, err
+			}
+			return Outcome{}, nil
+		}
+		tried := goal.Goal
+		switch {
+		case !asked.PausedUntil.IsZero():
+			until := dateutil.CalendarDayUTC(asked.PausedUntil)
+			if !until.After(in.Today) {
+				return Outcome{}, nil
+			}
+			tried = tried.WaitUntil(in.Today, until)
+		case asked.Monthly == nil || asked.Monthly.Currency != goalCurrency(tried):
+			return Outcome{}, nil
+		case !asked.Monthly.IsPositive():
+			return Outcome{Kind: Never}, nil
+		default:
+			tried.MonthlyContribution = *asked.Monthly
+		}
+		return in.try(tried)
+	})
+}
+
+// draftOutcome tries what a form shows as far as it is filled in.
+func (in look) draftOutcome(d Draft) (Outcome, error) {
+	var out Outcome
+	var err error
+	if d.Measure != Money {
+		return out, nil
+	}
+	if d.Target != nil && d.Target.IsPositive() && d.Target.Currency == d.Currency && d.Currency != "" {
+		// A new goal comes last. Its id stands in for one that is not there yet.
+		goal := domain.Goal{ID: d.ID, FundingOrder: len(in.All) + 1, CurrentAmount: money.Zero(d.Currency)}
+		if before, ok := in.Goal(d.ID); ok {
+			goal = before.Goal
+		}
+		if goalCurrency(goal) == d.Currency {
+			var ignored kernel.Problems
+			amounts(&ignored, &goal, d)
+			goal.TargetDate = time.Time{}
+			if !d.Day.IsZero() {
+				goal.TargetDate = dateutil.CalendarDayUTC(d.Day)
+			}
+			if ignored.Err() == nil {
+				if out, err = in.try(goal); err != nil {
+					return out, err
+				}
+			}
+		}
+	}
+	if d.Idea == IdeaEmergency && in.Month.Known() {
+		out.Basics, err = in.basics(d.Currency)
+	}
+	return out, err
+}
+
+// try compares a goal as it is now with how it would be.
+func (in look) try(goal domain.Goal) (Outcome, error) {
+	after, err := in.with(goal)
+	if err != nil {
+		return Outcome{}, err
+	}
+	g, _ := after.Goal(goal.ID)
+	if !g.Known() || g.Archived || g.Reached() || g.Part == nil {
+		return Outcome{}, nil
+	}
+	out := Outcome{}
+	if !g.TargetDate.IsZero() {
+		out.Monthly = g.ByDay
+	}
+	if now, ok := in.Goal(goal.ID); ok {
+		if out.Before, err = in.planned(now); err != nil {
+			return out, err
+		}
+	}
+	if out.Finish, err = after.planned(g); err != nil {
+		return out, err
+	}
+	switch months := monthsBetween(out.Before, out.Finish); {
+	case out.Finish.IsZero():
+		out.Kind = Never
+	case out.Before.IsZero():
+		out.Kind = ReachedIn
+	case months < 0:
+		out.Kind, out.Months = Sooner, -months
+	case months > 0:
+		out.Kind, out.Months = Later, months
+	default:
+		out.Kind = Same
+	}
+	if after.judged && g.Active() {
+		if over := g.Part.Amount - after.gets[g.ID].Amount; over > 0 { // neither is below zero
+			out.TooMuch = ptr(money.New(over, g.Part.Currency))
+		}
+	}
+	return out, nil
+}
+
+// planned is the first day of the month a goal is reached in with its part, or zero.
+func (in look) planned(g goalplan.Goal) (time.Time, error) {
+	if !g.Known() || g.Part == nil || g.Reached() || g.Archived {
+		return time.Time{}, nil
+	}
+	p, err := in.pathOf(g, g.Part.Amount)
+	return p.month(), err
+}
+
+func monthsBetween(from, to time.Time) int {
+	return (to.Year()-from.Year())*12 + int(to.Month()-from.Month())
+}
+
+// basics is what the household spends on its essentials in a month: the one figure emergency funds
+// are sized by everywhere. It is nil when that is not known.
+func (in look) basics(code string) (*Basics, error) {
+	recurring, err := kernelread.Recurring(in.r)
+	if err != nil {
+		return nil, err
+	}
+	categories, err := kernel.List(in.r, kernel.Categories)
+	if err != nil {
+		return nil, err
+	}
+	links, err := kernel.List(in.r, kernel.TxnLinks)
+	if err != nil {
+		return nil, err
+	}
+	basis, err := emergencyfund.Derive(emergencyfund.Records{Recurring: recurring, Categories: categories,
+		Ledger: budgeting.NewNettedLedger(in.Transactions, links), Rates: in.Rates, Now: in.Today})
+	if noRate(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	month, err := basis.EssentialMonthlyMinorChecked()
+	if err != nil || month <= 0 {
+		return nil, err
+	}
+	var out Basics
+	for times, to := range map[int64]*money.Money{1: &out.Month, 3: &out.Three, 6: &out.Six} {
+		amount, err := money.Mul(month, times)
+		if err != nil {
+			return nil, err
+		}
+		there, err := in.Rates.Convert(money.New(amount, in.Rates.Base), code)
+		if noRate(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if *to, err = wholeUnit(there); err != nil {
+			return nil, err
+		}
+	}
+	return &out, nil
+}
+
+// wholeUnit rounds an amount up to a whole unit of its currency.
+func wholeUnit(amount money.Money) (money.Money, error) {
+	unit := int64(1)
+	for range currency.Decimals(amount.Currency) {
+		unit *= 10
+	}
+	units, err := money.CeilDiv(amount.Amount, unit)
+	if err == nil {
+		units, err = money.Mul(units, unit)
+	}
+	if err != nil {
+		return amount, fmt.Errorf("goals: round up: %w", err)
+	}
+	return money.New(units, amount.Currency), nil
+}
