@@ -94,8 +94,11 @@ func (f *facts) rateNeeds() ([]Need, error) {
 			missing[goal.TargetAmount.Currency] = true
 		}
 	}
-	_, unrated := f.between(f.ledger, dateutil.AddMonths(f.start, 1-cashFlowMonths), f.end)
-	for _, code := range unrated {
+	flow, err := f.flow(dateutil.AddMonths(f.start, 1-cashFlowMonths), f.end)
+	if err != nil {
+		return nil, err
+	}
+	for _, code := range flow.Net.Missing {
 		missing[code] = true
 	}
 	maps.DeleteFunc(missing, func(code string, _ bool) bool { return code == "" || f.rates.Has(code) })

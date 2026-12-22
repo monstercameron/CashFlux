@@ -7,52 +7,46 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reports"
 )
 
 const cashFlowMonths = 4
 
+// before returns the days from start up to, but without, end.
+func before(start, end time.Time) lookback.Period {
+	return lookback.Period{From: start, To: end.AddDate(0, 0, -1)}
+}
+
 // flow adds up income and spending in [start, end).
-func (f *facts) flow(ledger budgeting.NettedLedger, start, end time.Time) (Flow, error) {
-	income, err := kernel.NewSummer(f.r)
+func (f *facts) flow(start, end time.Time) (Flow, error) {
+	sum, err := f.book.Flow(before(start, end))
 	if err != nil {
 		return Flow{}, err
 	}
-	spending, err := kernel.NewSummer(f.r)
-	if err != nil {
-		return Flow{}, err
+	total := func(s lookback.Sum) kernel.Total { return kernel.Total{Amount: s.Amount, Missing: s.NoRate} }
+	out := Flow{
+		Start: start, End: end,
+		Income: total(sum.In), Spending: total(sum.Out), Net: total(sum.Kept),
+		IncomeCount: sum.In.Count, SpendingCount: sum.Out.Count,
 	}
-	out := Flow{Start: start, End: end}
-	for _, txn := range ledger {
-		if txn.IsTransfer() || !txn.CountsInReports() || txn.Amount.IsZero() || !dateutil.InRange(txn.Date, start, end) {
-			continue
-		}
-		side, amount := income, txn.Amount
-		if txn.IsExpense() {
-			side = spending
-			if amount, err = amount.NegChecked(); err != nil {
-				return Flow{}, err
-			}
-			out.SpendingCount++
-		} else {
-			out.IncomeCount++
-		}
-		if err := side.Add(amount); err != nil {
-			return Flow{}, err
-		}
-	}
-	out.Income, out.Spending = income.Total(), spending.Total()
-	if out.Net.Amount, err = out.Income.Amount.Sub(out.Spending.Amount); err != nil {
-		return Flow{}, err
-	}
-	out.Net.Missing = union(out.Income.Missing, out.Spending.Missing)
 	out.saved()
 	return out, nil
+}
+
+// spending returns what was spent in [start, end) by main category, largest first, and the
+// currencies without an exchange rate.
+func (f *facts) spending(start, end time.Time) (rows []lookback.Row, noRate []string, err error) {
+	roots := categorytree.Roots(f.categories)
+	all, err := f.book.Rows(before(start, end), lookback.Out, lookback.ByCategory(func(id string) string { return roots[id] }))
+	if err != nil {
+		return nil, nil, err
+	}
+	rows = slices.DeleteFunc(slices.Clone(all), func(row lookback.Row) bool { return row.NoRate != "" || row.Amount.IsZero() })
+	return rows, lookback.Currencies(all), nil
 }
 
 // saved works out the share of income that was kept.
@@ -83,7 +77,7 @@ func (f *facts) cashFlow(end time.Time) ([]Flow, error) {
 		if end.Before(next) {
 			next = end
 		}
-		month, err := f.flow(f.ledger, start, next)
+		month, err := f.flow(start, next)
 		if err != nil {
 			return nil, err
 		}
@@ -94,20 +88,16 @@ func (f *facts) cashFlow(end time.Time) ([]Flow, error) {
 
 // breakdown splits the period's spending into the largest main categories and the rest.
 func (f *facts) breakdown(largest int) (*Breakdown, error) {
-	ledger, missing := f.between(f.ledger, f.start, f.end)
-	rows, err := reports.SpendingByCategoryChecked(ledger, f.start, f.end, f.rates)
+	rows, missing, err := f.spending(f.start, f.end)
 	if err != nil {
 		return nil, err
 	}
-	if rows, err = reports.RollUpByParentChecked(rows, f.categories); err != nil {
-		return nil, err
+	out := &Breakdown{Total: kernel.Total{Amount: money.Zero(f.rates.Base), Missing: missing}}
+	for _, row := range rows {
+		if out.Total.Amount, err = out.Total.Amount.Add(row.Amount); err != nil {
+			return nil, err
+		}
 	}
-	rows = slices.DeleteFunc(rows, func(row reports.CategorySpend) bool { return row.Amount == 0 })
-	total, err := reports.TotalChecked(rows)
-	if err != nil {
-		return nil, err
-	}
-	out := &Breakdown{Total: kernel.Total{Amount: money.New(total, f.rates.Base), Missing: missing}}
 	if len(rows) == 0 {
 		return out, nil
 	}
@@ -115,28 +105,30 @@ func (f *facts) breakdown(largest int) (*Breakdown, error) {
 	for i, row := range rows {
 		if i <= largest {
 			roots = append(roots, nil)
-			out.Slices = append(out.Slices, Slice{Name: f.categoryName(row.CategoryID), Amount: money.Zero(f.rates.Base)})
+			out.Slices = append(out.Slices, Slice{Name: f.categoryName(row.Key), Amount: money.Zero(f.rates.Base)})
 		}
 		at := min(i, largest)
 		slice := &out.Slices[at]
-		if slice.Amount.Amount, err = money.Add(slice.Amount.Amount, row.Amount); err != nil {
+		if slice.Amount.Amount, err = money.Add(slice.Amount.Amount, row.Amount.Amount); err != nil {
 			return nil, err
 		}
-		roots[at] = append(roots[at], row.CategoryID)
+		roots[at] = append(roots[at], row.Key)
 	}
 	if len(rows) > largest {
 		out.Slices[largest].Name, out.Slices[largest].Rest = "", true
 	}
-	weights := make([]int64, len(out.Slices))
+	parts := make([]lookback.Row, len(out.Slices))
 	for i, slice := range out.Slices {
-		weights[i] = slice.Amount.Amount
+		parts[i].Amount = slice.Amount
 	}
-	percents, err := money.Allocate(100, weights)
+	percents, err := lookback.Shares(parts, 100)
 	if err != nil {
 		return nil, err
 	}
 	for i := range out.Slices {
-		out.Slices[i].Percent = int(percents[i])
+		if percents != nil {
+			out.Slices[i].Percent = int(percents[i])
+		}
 		out.Slices[i].CategoryIDs = f.withSubcategories(roots[i])
 	}
 	return out, nil

@@ -7,13 +7,13 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reports"
 )
 
 // month sums up this month so far and compares it with the same days of the month before.
 func (f *facts) month() (*Month, error) {
-	flow, err := f.flow(f.ledger, f.start, f.end)
+	flow, err := f.flow(f.start, f.end)
 	if err != nil {
 		return nil, err
 	}
@@ -23,7 +23,7 @@ func (f *facts) month() (*Month, error) {
 	if sameDay.After(f.start) {
 		sameDay = f.start
 	}
-	before, err := f.flow(f.ledger, out.Before, sameDay)
+	before, err := f.flow(out.Before, sameDay)
 	if err != nil {
 		return nil, err
 	}
@@ -38,50 +38,28 @@ func (f *facts) month() (*Month, error) {
 
 // mover finds the main category whose spending changed most.
 func (f *facts) mover(out *Month, sameDay time.Time) error {
-	now, err := f.byCategory(f.start, f.end)
+	now, _, err := f.spending(f.start, f.end)
 	if err != nil {
 		return err
 	}
-	before, err := f.byCategory(out.Before, sameDay)
+	before, _, err := f.spending(out.Before, sameDay)
 	if err != nil {
 		return err
 	}
-	earlier := map[string]int64{}
-	for _, row := range before {
-		earlier[row.CategoryID] = row.Amount
+	changes, err := lookback.Changes(now, before)
+	if err != nil {
+		return err
 	}
-	consider := func(categoryID string, then, now int64) error {
-		way, change, err := compare(money.New(then, f.rates.Base), money.New(now, f.rates.Base))
-		if err != nil || change.Amount <= out.MoverChange.Amount {
+	for _, change := range changes {
+		way, by, err := compare(change.Before, change.Amount)
+		if err != nil {
 			return err
 		}
-		out.Mover, out.MoverUp, out.MoverChange = f.categoryName(categoryID), way == More, change
-		return nil
-	}
-	for _, row := range now {
-		if err := consider(row.CategoryID, earlier[row.CategoryID], row.Amount); err != nil {
-			return err
-		}
-		delete(earlier, row.CategoryID)
-	}
-	for _, row := range before {
-		if _, gone := earlier[row.CategoryID]; gone {
-			if err := consider(row.CategoryID, row.Amount, 0); err != nil {
-				return err
-			}
+		if by.Amount > out.MoverChange.Amount {
+			out.Mover, out.MoverUp, out.MoverChange = f.categoryName(change.Key), way == More, by
 		}
 	}
 	return nil
-}
-
-// byCategory returns what was spent in [start, end) by main category, largest first.
-func (f *facts) byCategory(start, end time.Time) ([]reports.CategorySpend, error) {
-	ledger, _ := f.between(f.ledger, start, end)
-	rows, err := reports.SpendingByCategoryChecked(ledger, start, end, f.rates)
-	if err != nil {
-		return nil, err
-	}
-	return reports.RollUpByParentChecked(rows, f.categories)
 }
 
 // lastMonths compares what came in with what went out, month by month.

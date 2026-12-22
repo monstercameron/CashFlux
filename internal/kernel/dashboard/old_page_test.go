@@ -98,8 +98,8 @@ func TestHeadline(t *testing.T) {
 	if m := page.Worth.Month; m.Start != usd(140000) || m.End != usd(188000) || m.Change != usd(48000) {
 		t.Errorf("month %+v", m)
 	}
-	// The refund lowers spending and is not income. What is planned later this month counts.
-	if p := page.Period; p.Income.Amount != usd(100000) || p.Spending.Amount != usd(59000) || p.Net.Amount != usd(41000) || p.SavedPercent != 41 {
+	// The refund lowers spending and is not income. What is planned later this month does not count yet.
+	if p := page.Period; p.Income.Amount != usd(100000) || p.Spending.Amount != usd(52000) || p.Net.Amount != usd(48000) || p.SavedPercent != 48 {
 		t.Errorf("period %+v", p)
 	}
 	if !page.Today.Equal(on(3, 18)) || page.Empty || !page.CanEdit || page.Accounts != 3 {
@@ -201,6 +201,20 @@ func TestListTiles(t *testing.T) {
 	}
 }
 
+// Money that comes back in a later month lowers the month of the purchase, the same as in Reports.
+func TestMoneyBackCountsOnTheDayOfThePurchase(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, entry("rent-back", on(3, 15), 10000, ""))
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "rent", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"feb-rent", "rent-back"}})
+	if p := load(t, api, march()).Period; p.Income.Amount != usd(100000) || p.Spending.Amount != usd(52000) {
+		t.Errorf("march %+v", p)
+	}
+	february := dashboard.OldView{Start: on(2, 1), End: on(3, 1)}
+	if p := load(t, api, february).Period; p.Income.Amount != usd(80000) || p.Spending.Amount != usd(20000) {
+		t.Errorf("february %+v", p)
+	}
+}
+
 func TestListLengthFollowsTheSettings(t *testing.T) {
 	_, api := household(t)
 	view := march()
@@ -224,16 +238,16 @@ func TestBreakdownAddsUpAndItsLinksCoverIt(t *testing.T) {
 	if got.Total.Amount != page.Period.Spending.Amount || len(got.Slices) != 3 {
 		t.Fatalf("got %+v", got)
 	}
-	// Home: 40000 + 2000. Food: 1000 + 7000 and 3000 of snacks. The shoes have no category.
-	home, food, rest := got.Slices[0], got.Slices[1], got.Slices[2]
-	if home.Name != "Home" || home.Amount != usd(42000) || food.Amount != usd(11000) || !rest.Rest || rest.Amount != usd(6000) {
+	// Home: 40000 + 2000. The shoes have no category. Food: 1000, and 3000 of snacks.
+	home, none, rest := got.Slices[0], got.Slices[1], got.Slices[2]
+	if home.Name != "Home" || home.Amount != usd(42000) || none.Amount != usd(6000) || !rest.Rest || rest.Amount != usd(4000) {
 		t.Errorf("got %+v", got.Slices)
 	}
-	if home.Percent+food.Percent+rest.Percent != 100 {
+	if home.Percent+none.Percent+rest.Percent != 100 {
 		t.Errorf("percentages %+v", got.Slices)
 	}
-	if !slices.Equal(food.CategoryIDs, []string{"food", "snacks"}) || !slices.Equal(rest.CategoryIDs, []string{""}) {
-		t.Errorf("links to %q and %q", food.CategoryIDs, rest.CategoryIDs)
+	if !slices.Equal(rest.CategoryIDs, []string{"food", "snacks"}) || !slices.Equal(none.CategoryIDs, []string{""}) {
+		t.Errorf("links to %q and %q", none.CategoryIDs, rest.CategoryIDs)
 	}
 }
 

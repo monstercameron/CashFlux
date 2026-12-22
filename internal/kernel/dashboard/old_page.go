@@ -44,7 +44,7 @@ func (f *facts) oldPage(tiles map[string]widgetcfg.Config) (page OldPage, err er
 	if page.Worth, err = f.oldWorth(); err != nil {
 		return OldPage{}, err
 	}
-	if page.Period, err = f.flow(f.ledger, f.start, f.end); err != nil {
+	if page.Period, err = f.flow(f.start, f.end); err != nil {
 		return OldPage{}, err
 	}
 	if tiles == nil {

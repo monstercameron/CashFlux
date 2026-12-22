@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
@@ -40,6 +41,8 @@ type facts struct {
 	all, transactions []domain.Transaction
 	// everything is every transaction and ledger those in view, both after refunds.
 	everything, ledger budgeting.NettedLedger
+	// book says what was spent, earned and kept in the accounts in view.
+	book *lookback.Book
 
 	categories []domain.Category
 	budgets    []domain.Budget
@@ -113,11 +116,14 @@ func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, st
 	f.accounts = scope.ApplyScopeToAccounts(f.household, ids)
 	f.everything = budgeting.NewNettedLedger(f.all, links)
 	f.transactions, f.ledger = f.all, f.everything
+	asked := lookback.Asked{}
 	if f.limited || len(f.accounts) != len(f.household) {
 		f.transactions = scope.ApplyScopeToTxns(f.all, ids)
 		f.ledger = budgeting.NettedLedger(scope.ApplyScopeToTxns(f.everything, ids))
+		asked.Account = func(id string) bool { return slices.Contains(ids, id) }
 	}
-	return f, nil
+	f.book, err = lookback.New(f.all, links, f.rates, f.today, asked)
+	return f, err
 }
 
 func (f *facts) records() (err error) {
