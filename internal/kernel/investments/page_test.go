@@ -159,7 +159,7 @@ func TestResult(t *testing.T) {
 	if !got.From.Equal(on(2025, 3, 18)) || len(got.Points) != 14 || !got.Points[1].Day.Equal(on(2025, 3, 31)) {
 		t.Errorf("from %v, %d points", got.From, len(got.Points))
 	}
-	if last := got.Points[13]; last.Worth != usd(250700) || last.PaidIn != usd(245000) || !last.Day.Equal(today) {
+	if last := got.Points[13]; last.Worth != usd(250700) || last.PaidIn != usd(245000) || last.Gain != usd(5700) || !last.Day.Equal(today) {
 		t.Errorf("last point %+v", last)
 	}
 	if got.Total.Amount != usd(250700) || got.Opening.Way != investments.NoHoldings || *got.Opening.LastYear != usd(5700) || got.Opening.Months != 12 {
@@ -474,7 +474,7 @@ func TestIndex(t *testing.T) {
 	if c == nil || got.IndexName != "World" || !c.Until.Equal(today) || c.Worth != usd(180000+37500+6250-12500-6000) || c.Gap != usd(205250-144700) {
 		t.Fatalf("%+v", c)
 	}
-	if last := c.Points[len(c.Points)-1]; len(c.Points) != 14 || last.Worth != usd(144700) || last.PaidIn != c.Worth || c.Points[0].Worth != c.Points[0].PaidIn {
+	if last := c.Points[len(c.Points)-1]; len(c.Points) != 14 || last.Worth != usd(144700) || last.PaidIn != c.Worth || last.Gain != usd(144700-205250) || c.Points[0].Gain != usd(0) || c.Ended {
 		t.Errorf("%d points, last %+v", len(c.Points), last)
 	}
 	// An index that ends early ends the comparison.
@@ -482,7 +482,7 @@ func TestIndex(t *testing.T) {
 	if _, err := api.SetIndex(t.Context(), index); err != nil {
 		t.Fatal(err)
 	}
-	if c = page(t, api, broker).Index; !c.Until.Equal(on(2025, 12, 1)) || !c.Points[len(c.Points)-1].Day.Equal(c.Until) || len(c.Points) != 11 {
+	if c = page(t, api, broker).Index; !c.Ended || !c.Until.Equal(on(2025, 12, 1)) || !c.Points[len(c.Points)-1].Day.Equal(c.Until) || len(c.Points) != 11 {
 		t.Errorf("%+v", c)
 	}
 	// One that begins after the window says nothing about it.

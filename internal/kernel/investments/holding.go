@@ -80,7 +80,15 @@ func each(p holdings.Position) (*Price, error) {
 	if err != nil {
 		return nil, err
 	}
-	units, err := money.MulDiv(int64(cost), int64(quantity.One), int64(p.Shares), money.RoundHalfAwayFromZero)
+	if cost < p.Shares {
+		units, err := money.MulDiv(int64(cost), int64(quantity.One), int64(p.Shares), money.RoundHalfAwayFromZero)
+		return &Price{Units: Decimal(units), Currency: p.Currency}, err
+	}
+	minor, err := money.MulDiv(*p.Cost, int64(quantity.One), int64(p.Shares), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return nil, err
+	}
+	units, err := quantity.FromMinor(minor, decimals(p.Currency))
 	return &Price{Units: Decimal(units), Currency: p.Currency}, err
 }
 

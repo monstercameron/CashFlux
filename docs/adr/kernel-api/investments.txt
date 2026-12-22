@@ -206,9 +206,11 @@ type ColumnUse string
 type Comparison struct {
 // Points end on Until, the last day of the index in the window, or today when it has a value of
 // the last seven days. Worth is what the household has and PaidIn what the same money would be
-// worth in the index.
+// worth in the index, so Gain is what the household has more than the index.
 Points[]Point
 Untiltime.Time
+// Ended says that the index has no value of the last seven days, so that Until is before today.
+Endedbool
 // Worth is the last PaidIn, and Gap how far it is above what the household has on that day.
 Worth, Gapmoney.Money
 }
@@ -278,7 +280,8 @@ Row
 DetailsDetails
 Todaytime.Time
 CanEditbool
-// Each is Cost for one share, nil without a cost.
+// Each is Cost for one share, nil without a cost. It is rounded to the smallest unit of the
+// currency, and has more places when it is below one main unit.
 Each*Price
 // Purchases are those with a day, latest first.
 Purchases[]Bought
@@ -538,6 +541,8 @@ Worthmoney.Money
 // PaidIn is what they would be without gains or losses: Result.Start, plus what was paid in since,
 // less what was taken out.
 PaidInmoney.Money
+// Gain is Worth less PaidIn, negative for a loss.
+Gainmoney.Money
 }
 type Price struct {
 UnitsDecimal

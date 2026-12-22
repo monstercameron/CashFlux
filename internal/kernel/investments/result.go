@@ -61,13 +61,22 @@ func (s scene) development(out *Page) error {
 		if err != nil {
 			return err
 		}
-		out.Points = append(out.Points, Point{Day: day, Worth: s.base(state.worth), PaidIn: s.base(paid)})
+		point, err := s.point(day, state.worth, paid)
+		if err != nil {
+			return err
+		}
+		out.Points = append(out.Points, point)
 	}
 	if out.Result, err = s.result(h); err != nil || !compared {
 		return err
 	}
 	out.Index, err = s.compare(h.until(last), *index, days)
 	return err
+}
+
+func (b *books) point(day time.Time, worth, paid int64) (Point, error) {
+	gain, err := money.Sub(worth, paid)
+	return Point{Day: day, Worth: b.base(worth), PaidIn: b.base(paid), Gain: b.base(gain)}, err
 }
 
 // result says what happened over a history, and how good that was.
@@ -183,13 +192,15 @@ func (b *books) compare(h history, index holdings.Index, days []time.Time) (*Com
 		return nil, err
 	}
 	last := h[len(h)-1]
-	out := &Comparison{Until: last.day}
+	out := &Comparison{Until: last.day, Ended: last.day.Before(b.today)}
 	add := func(day time.Time) (bool, error) {
 		same, ok, err := index.SameMoney(worths[0], flows, day)
-		if ok && err == nil {
-			out.Points = append(out.Points, Point{Day: day, Worth: b.base(h.at(day).worth), PaidIn: b.base(same)})
+		if !ok || err != nil {
+			return ok, err
 		}
-		return ok, err
+		point, err := b.point(day, h.at(day).worth, same)
+		out.Points = append(out.Points, point)
+		return err == nil, err
 	}
 	for _, day := range days {
 		if day.Before(last.day) {

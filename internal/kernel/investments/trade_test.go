@@ -227,7 +227,7 @@ func TestPurchases(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	h := open(t, api, "h")
-	if h.Purchases[0].Note != "again" || h.Purchases[0].Long || !h.Purchases[2].Long || *h.Each != *price(10_190_476_190, "USD") {
+	if h.Purchases[0].Note != "again" || h.Purchases[0].Long || !h.Purchases[2].Long || *h.Each != *price(10_190_000_000, "USD") {
 		t.Errorf("%+v, each %v", h.Purchases, h.Each)
 	}
 	undo(t, f, receipt, before)
@@ -270,6 +270,17 @@ func TestPurchases(t *testing.T) {
 
 func works(t testing.TB) func(kernel.Receipt, error) {
 	return func(receipt kernel.Receipt, err error) { t.Helper(); done(t, receipt, err) }
+}
+
+// What a share cost is rounded to the cent, and only finer below one dollar.
+func TestCostOfOneShare(t *testing.T) {
+	f, api := traded(t)
+	kerneltest.Seed(t, f, kernel.Holdings, holding("fund", "broker", 19.6, 442000, 23000), holding("one", "broker", 3, 300, 100), holding("coin", "broker", 3, 100, 40))
+	for id, want := range map[string]investments.Decimal{"fund": 22_551_000_000, "one": 100_000_000, "coin": 33_333_333} {
+		if got := open(t, api, id).Each; got == nil || *got != *price(want, "USD") {
+			t.Errorf("%s: %+v", id, got)
+		}
+	}
 }
 
 func TestPurchaseThatWasSold(t *testing.T) {
