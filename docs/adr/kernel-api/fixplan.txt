@@ -1,6 +1,201 @@
 The exported API of internal/kernel/fixplan. Written by: go run ./tools/kernelgate -update
 
+const Ahead
+const AllDebts
+const Ask
+const BabySteps
+const Balance
+const CheapDebt
+const College
+const Deductibles
+const Done
+const ExchangeRate
+const ExpensiveDebt
+const Fifteen
+const FindOut
+const Give
+const Home
+const InterestRate
+const Limits
+const Match
+const Month
+const No
+const NoEnd
+const NotMine
+const Open
+const OrderOfOperations
+const ProblemAnswer
+const ProblemPlan
+const ProblemStep
+const Quarter
+const Reserve
+const RothAndHealth
+const Spending
+const Starter
+const ToDo
+const Unknown
+const Unsure
+const Yes
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns the chosen plan with every step judged. Every member may read it.
+Page(ctx context.Context) (Page, error)
+
+// Answer keeps what a person says about a step that is asked, with today as its day. Open takes
+// the answer back. The step may belong to the plan that is not chosen, because answers outlive a
+// change of plan. Giving the same answer again changes nothing, its day neither. It needs
+// kernel.EditRecords. A step that is not asked is ProblemStep, and an answer that the step does
+// not offer in Step.Answers is ProblemAnswer.
+Answer(ctx context.Context, step StepKind, answer Answer) (kernel.Receipt, error)
+// Choose sets the plan of the household. It keeps all answers. It needs kernel.EditRecords. An
+// unknown plan is ProblemPlan.
+Choose(ctx context.Context, plan PlanKind) (kernel.Receipt, error)
+}
+type Answer string
+type Debt struct {
+AccountID, Namestring
+// Owed is above zero, in the currency of the account.
+Owedmoney.Money
+// Rate is the yearly rate as a fraction: 0.2499 for 24.99%. Nil means that nobody entered one,
+// which is not the same as zero. An overdrawn account has none and does not lack it.
+Rate*money.Rate
+// Overdrawn means an account that should hold money.
+Overdrawnbool
+// Card is true for a credit card or a line of credit, which some people pay off every month.
+Cardbool
+}
+type Lack struct {
+KindLackKind
+// AccountID and Name are the account, for Balance and InterestRate.
+AccountID, Namestring
+// Currencies are the ones without an exchange rate, for ExchangeRate, sorted.
+Currencies[]string
+// From is the first day after a whole month of records, for Month.
+Fromtime.Time
+}
+type LackKind string
+type OldBalance struct {
+AccountID, Namestring
+// Checked is the day somebody last confirmed the balance, zero when nobody ever did.
+Checkedtime.Time
+}
+type Page struct {
+Todaytime.Time
+// Empty means that there is no account in use. Then only Today and CanEdit are filled in.
+Emptybool
+// CanEdit is false for a member who may only look.
+CanEditbool
+
+// Plan is the chosen plan, OrderOfOperations when nobody chose one.
+PlanPlanKind
+// Plans are all plans, in the order of the constants, each with what it would begin with.
+Plans[]PlanChoice
+
+// Steps are all steps of Plan in its order.
+Steps[]Step
+// Now is the index in Steps of the first step that is not Done. It is len(Steps) when all are.
+Nowint
+// Done is how many of Steps are Done, those after Now included.
+Doneint
+// Questions is how many steps in a row are in state Ask, counted from Now. It is zero when the
+// step at Now is not asked.
+Questionsint
+
+// Old is a balance that needs confirming, by the same rule as on Accounts, and that the step at
+// Now rests on: one of its Debts, or an account in Savings.Cash. With several it is the one checked
+// longest ago, and one that was never checked comes before all others. It is nil without one.
+Old*OldBalance
+}
+type PlanChoice struct {
+PlanPlanKind
+// First is the first step of the plan that is not Done, judged as if the plan were chosen. It is
+// nil when all are.
+First*Step
+}
+type PlanKind string
+type Savings struct {
+// Cash is what can be spent now: checking, debit, savings and cash accounts in use, by the same
+// rule as on Health and Accounts. Its Missing names the currencies without an exchange rate. They
+// decide nothing unnoticed: a step whose Cash is enough without them is Done, and one whose Cash is
+// not enough is Unknown.
+Cashkernel.Total
+// Month is what has to be paid in an average month, by the one rule for months covered: spending
+// and loan payments of the last three whole months, or as many as there are. Zero for all steps
+// but Reserve, and while Reserve lacks it.
+Monthmoney.Money
+// Tenths is how long Cash lasts in tenths of a month, rounded down so that it reaches 30 no earlier
+// than the step is Done. Zero when Month is.
+Tenthsint64
+// Target is what the step asks for: 1,000 US dollars in the base currency for Starter, three times
+// Month for Reserve. It is nil for Deductibles, and while it is not known.
+Target*money.Money
+// Short is Target less Cash, nil when Target is reached or not known.
+Short*money.Money
+// Percent is Cash as a part of Target, rounded down, from 0 to 100. Zero without Target.
+Percentint
+// GoalID is the goal in use that is the household's emergency fund, the oldest of several. It is
+// empty without one.
+GoalIDstring
+}
+type State string
+type Step struct {
+KindStepKind
+// Number is its place in the plan, from 1.
+Numberint
+StateState
+
+// Answers are the ones a person can give, in the order to show them: Yes, No, Unsure and NotMine
+// for Deductibles and Match, Yes, No and NotMine for the others that are asked. Steps judged from
+// the records and Give have none.
+Answers[]Answer
+// Answer is the one that holds today, and Answered the day it was given. Answered is zero for
+// Open, and for answers saved before days were kept.
+AnswerAnswer
+Answeredtime.Time
+
+// Lack is what is missing. It is there exactly when State is Unknown.
+Lack*Lack
+
+// Debts are what the step still has to pay off, the one to pay off first at the head. Only
+// ExpensiveDebt, AllDebts, CheapDebt and Home have any, whatever their State.
+//
+// A debt is money owed today by the balance and not by the kind of account, by the same rule as on
+// Debt: a card that is paid off is none, an overdrawn account is one. Utilities are bills and never
+// a debt. A debt that somebody took out of the plan on Debt is left out here too. A mortgage stands
+// in CheapDebt and Home until somebody takes it out, although on Debt it starts outside the plan.
+//
+// Overdrawn accounts come first, largest first. The others are in the order somebody chose on
+// Debt. Until then the highest rate is first under OrderOfOperations and the smallest debt under
+// BabySteps, with the rules of Debt for equal ones. Debts are compared in the base currency; one
+// without an exchange rate comes last, and one without an interest rate after those that have one
+// where rates decide.
+//
+// A debt without an interest rate stands in ExpensiveDebt, because it may be expensive, and not in
+// CheapDebt. When no other debt there is known to be expensive, ExpensiveDebt is Unknown and that
+// debt is the first one. CheapDebt is Unknown when only such debts are left.
+Debts[]Debt
+
+// Savings is there for Starter, Reserve and Deductibles, unless Cash cannot be worked out.
+Savings*Savings
+// Kept is how much of the income of an average month is kept, in hundredths of a percent and by
+// the rules of Health. It is a fact beside Quarter and Fifteen, and decides nothing. It is nil for
+// other steps, without a whole month or income, when more goes out than comes in, and when an amount
+// has no exchange rate.
+Kept*int
+// Limits is there for the step Limits, when this year's are known and the base currency is USD.
+Limits*YearLimits
+}
+type StepKind string
+type YearLimits struct {
+Yearint
+// Workplace is for all workplace plans such as a 401(k) together, without what an employer adds.
+Workplacemoney.Money
+// IRA is for all traditional and Roth IRAs together.
+IRAmoney.Money
+// Health and HealthFamily are for a health savings account that covers one person or a family.
+Health, HealthFamilymoney.Money
+// From these ages on, reached during the year, a person may pay in more.
+CatchUpAge, HealthCatchUpAgeint
+}
