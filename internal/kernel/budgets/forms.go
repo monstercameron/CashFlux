@@ -72,6 +72,9 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 		},
 		Stamp: stamp, StandingCover: b.RecurringCover != nil,
 	}
+	if b.Rollover {
+		out.CarriesFrom = b.RolloverStart
+	}
 	if b.TargetSnoozed(in.now) {
 		out.PausedUntil = b.TargetSnoozedUntil
 	}

@@ -40,11 +40,11 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 	app := props.App
 	_ = uistate.UsePrefs().Get()
 	vw := uistate.UsePeriod().Get()
-	var target int64
 	base := budgetBaseCurrency("")
+	var usual int64
 	if app != nil {
-		base = app.Settings().BaseCurrency
-		target = app.Settings().FlexBudget
+		settings := app.Settings()
+		base, usual = settings.BaseCurrency, settings.FlexBudget
 	}
 	if base == "" {
 		base = budgetBaseCurrency(base)
@@ -52,10 +52,19 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 	dec := currency.Decimals(base)
 	now := budgetNow()
 	start, end := vw.Range()
+	var plan budgeting.FlexPlan
+	var planErr error
+	if app != nil {
+		var raw string
+		if raw, _, planErr = app.Store().GetKV(budgeting.FlexPlanKey); planErr == nil {
+			plan, planErr = budgeting.ReadFlexPlan(raw, money.New(usual, base))
+		}
+	}
+	target := plan.In(start).Amount
 	// The flex number is edited inline (staged in local state, saved on click).
 	editing := ui.UseState(false)
 	draft := ui.UseState(money.FormatMinor(target, dec))
-	onEdit := ui.UseEvent(func() { draft.Set(money.FormatMinor(app.Settings().FlexBudget, dec)); editing.Set(true) })
+	onEdit := ui.UseEvent(func() { draft.Set(money.FormatMinor(target, dec)); editing.Set(true) })
 	onDraft := ui.UseEvent(func(e ui.Event) { draft.Set(e.GetValue()) })
 	onSaveTarget := ui.UseEvent(func() {
 		amt, err := money.ParseMinor(strings.TrimSpace(draft.Get()), dec)
@@ -66,7 +75,7 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 			return
 		}
 		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
-			return api.SetFlexAmount(ctx, money.New(amt, base))
+			return api.SetFlexAmount(ctx, budgetkernel.FlexAmount{Day: start, Amount: money.New(amt, base), ForGood: true})
 		}); !done {
 			return // the editor stays open, holding what was typed
 		}
@@ -87,7 +96,10 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 		if app == nil {
 			return flexEvaluationMemo{}
 		}
-		windowTarget, err := flexTargetForWindow(target, start, end, base)
+		if planErr != nil {
+			return flexEvaluationMemo{Err: planErr}
+		}
+		windowTarget, err := plan.Over(start, end, plan.In, rates)
 		if err != nil {
 			return flexEvaluationMemo{Err: err}
 		}
@@ -120,12 +132,6 @@ type flexEvaluationMemo struct {
 	View   budgeting.FlexView
 	Target int64
 	Err    error
-}
-
-// flexTargetForWindow scales the configured monthly target by the calendar days
-// covered in each month, using checked integer arithmetic throughout.
-func flexTargetForWindow(monthly int64, start, end time.Time, base string) (money.Money, error) {
-	return budgeting.FlexTargetForWindow(monthly, start, end, base)
 }
 
 // flexMeter is the pure, view-derived read that drives the signature meter: how

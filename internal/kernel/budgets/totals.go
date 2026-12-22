@@ -35,7 +35,7 @@ func (p picture) totals(r kernel.Reader, page *Page) error {
 		return err
 	}
 	if p.method() == budgeting.MethodFlex {
-		if err := p.pool(page); err != nil {
+		if err := p.pool(r, page); err != nil {
 			return err
 		}
 	}
@@ -269,17 +269,18 @@ func (p picture) sum(r kernel.Reader, amounts []money.Money) (kernel.Total, erro
 }
 
 // pool works out the flex method's picture.
-func (p picture) pool(page *Page) error {
-	target, err := budgeting.FlexTargetForWindow(p.household.FlexBudget, p.from, p.to, p.base)
+func (p picture) pool(r kernel.Reader, page *Page) error {
+	allowed, err := p.everydayAmount(r)
 	if err != nil {
 		return err
 	}
 	rated, _ := split(*p.figures.Ledger, func(t domain.Transaction) bool { return p.rated(t.Amount.Currency) })
-	flex, err := budgeting.EvaluateFlex(p.figures.Categories, rated, p.figures.Recurring, target.Amount, p.rates, p.from, p.to)
+	flex, err := budgeting.EvaluateFlex(p.figures.Categories, rated, p.figures.Recurring, allowed.Target.Amount, p.rates, p.from, p.to)
 	if err != nil {
 		return err
 	}
-	pool := Pool{Target: flex.Target, Spent: flex.Spent, Left: flex.Remaining}
+	pool := allowed
+	pool.Target, pool.Spent, pool.Left = flex.Target, flex.Spent, flex.Remaining
 	for _, row := range flex.Everyday {
 		pool.Everyday = append(pool.Everyday, Untracked{CategoryID: row.CategoryID, Name: row.CategoryName, Spent: row.Spent})
 	}
@@ -292,6 +293,32 @@ func (p picture) pool(page *Page) error {
 	p.standPool(&pool)
 	page.Pool = &pool
 	return nil
+}
+
+// everydayAmount reads what the flex method allows in the days in view.
+func (p picture) everydayAmount(r kernel.Reader) (Pool, error) {
+	none := money.Zero(p.base)
+	plan, err := flexPlan(r, p.household)
+	if err != nil {
+		return Pool{}, err
+	}
+	for day := dateutil.MonthStart(p.from); day.Before(p.to); day = dateutil.AddMonths(day, 1) {
+		for _, amount := range []money.Money{plan.In(day), plan.UsualIn(day)} {
+			if !p.rated(amount.Currency) {
+				return Pool{Target: none, Monthly: none, Usual: none, NoRate: amount.Currency}, nil
+			}
+		}
+	}
+	pool := Pool{}
+	if pool.Target, err = plan.Over(p.from, p.to, plan.In, p.rates); err != nil {
+		return Pool{}, err
+	}
+	if pool.Monthly, err = p.rates.ToBase(plan.In(p.from)); err != nil {
+		return Pool{}, err
+	}
+	pool.Usual, err = p.rates.ToBase(plan.UsualIn(p.from))
+	pool.OnlyNow = pool.Monthly != pool.Usual
+	return pool, err
 }
 
 // unassigned works out how much of the income has no job yet.

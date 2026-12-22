@@ -159,7 +159,7 @@ func TestEverydaySpendingStands(t *testing.T) {
 		percent    int
 		want       budgets.Standing
 	}{{0, 0, 0, budgets.Unknown}, {7000, 1000, 114, budgets.OverLimit}, {8000, 0, 100, budgets.UsedUp}, {10000, 0, 80, budgets.NearlyUsed}, {10127, 0, 78, budgets.Fine}} {
-		if _, err := api.SetFlexAmount(t.Context(), usd(tt.amount)); err != nil {
+		if _, err := api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: usd(tt.amount), ForGood: true}); err != nil {
 			t.Fatal(err)
 		}
 		pool := page(t, api, budgets.View{}).Pool

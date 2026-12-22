@@ -205,8 +205,9 @@ SetIncome(ctx context.Context, income Income) (kernel.Receipt, error)
 SetPoolLeftover(ctx context.Context, on bool) (kernel.Receipt, error)
 // SetMethod changes the household's budgeting method.
 SetMethod(ctx context.Context, method Method) (kernel.Receipt, error)
-// SetFlexAmount sets the one monthly amount of the flex method. Zero clears it.
-SetFlexAmount(ctx context.Context, amount money.Money) (kernel.Receipt, error)
+// SetFlexAmount sets what the flex method allows a month for everyday spending. Months before the
+// one of Day keep what they had.
+SetFlexAmount(ctx context.Context, amount FlexAmount) (kernel.Receipt, error)
 // Classes returns how the flex method treats each spending category.
 Classes(ctx context.Context) ([]CategoryClass, error)
 // Classify sorts categories for the flex method.
@@ -390,9 +391,20 @@ CategoryID, Namestring
 Expected, Paidmoney.Money
 Donebool
 }
+type FlexAmount struct {
+// Day is any day of the month from which it counts. A zero day means today.
+Daytime.Time
+Amountmoney.Money
+// ForGood makes it the usual amount from that month on, otherwise it is for that month only. A later
+// month with an amount of its own keeps that.
+ForGoodbool
+}
 type Form struct {
 Draft
 Stampkernel.Stamp
+// CarriesFrom is the first day from which the budget takes money over; zero when it does not, or when
+// nobody said since when.
+CarriesFromtime.Time
 // PausedUntil is when a paused target resumes; zero when it is not paused.
 PausedUntiltime.Time
 // StandingCover reports that other budgets give money to this one every period.
@@ -612,6 +624,14 @@ type PlanPart string
 type PlanStart string
 type Pool struct {
 Target, Spent, Leftmoney.Money
+// Monthly is what is set for the month of the first day in view, and Usual the same without what was
+// set for that month only. Target is the part of the days in view.
+Monthly, Usualmoney.Money
+// OnlyNow reports that the amount was set for that month only.
+OnlyNowbool
+// NoRate names the currency of an amount from before the household changed its currency, when there
+// is no exchange rate for it any more. The amounts are zero then.
+NoRatestring
 // Standing, By, Percent and the days are like those of a Line, for the days in view. Standing is
 // Unknown while no amount is set.
 StandingStanding

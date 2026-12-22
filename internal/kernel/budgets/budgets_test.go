@@ -234,6 +234,9 @@ func TestEditDetailsKeepsPlannedAmounts(t *testing.T) {
 	if b.Notes != "Weekly shop" || b.Scope != domain.ScopeIndividual || !b.RolloverStart.Equal(date(time.March, 1)) || !b.TargetDate.Equal(date(time.December, 24)) {
 		t.Errorf("got %+v", b)
 	}
+	if since := form(t, api, "groceries-budget", time.Time{}).CarriesFrom; !since.Equal(date(time.March, 1)) {
+		t.Errorf("it carries over since %s", since)
+	}
 	if amount(t, api, "groceries-budget", time.March) != 40000 || amount(t, api, "groceries-budget", time.April) != 55000 {
 		t.Error("an edit that did not touch the amount changed it")
 	}
@@ -328,7 +331,7 @@ func TestPauseCarryAndStandingCoverSettings(t *testing.T) {
 		}
 	}
 	got := form(t, api, "fun-budget", time.Time{})
-	if !got.PausedUntil.Equal(date(time.April, 18)) || got.StandingCover || !stored(t, f, "fun-budget").RolloverStart.Equal(date(time.February, 1)) {
+	if !got.PausedUntil.Equal(date(time.April, 18)) || got.StandingCover || !got.CarriesFrom.IsZero() || !stored(t, f, "fun-budget").RolloverStart.Equal(date(time.February, 1)) {
 		t.Errorf("got %+v", got)
 	}
 	if _, err := api.PauseTarget(t.Context(), "fun-budget", false); err != nil || !form(t, api, "fun-budget", time.Time{}).PausedUntil.IsZero() {
@@ -400,7 +403,7 @@ func TestViewersOnlyLook(t *testing.T) {
 	note("pause", err)
 	_, err = api.SetMethod(ctx, budgets.Flex)
 	note("method", err)
-	_, err = api.SetFlexAmount(ctx, usd(1))
+	_, err = api.SetFlexAmount(ctx, budgets.FlexAmount{Amount: usd(1), ForGood: true})
 	note("flex", err)
 	_, err = api.Classify(ctx, nil)
 	note("classify", err)

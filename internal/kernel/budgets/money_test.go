@@ -370,7 +370,9 @@ func TestMethodFlexAndClasses(t *testing.T) {
 	f, api := household(t)
 	steps := []func() (kernel.Receipt, error){
 		func() (kernel.Receipt, error) { return api.SetMethod(t.Context(), budgets.Flex) },
-		func() (kernel.Receipt, error) { return api.SetFlexAmount(t.Context(), usd(120000)) },
+		func() (kernel.Receipt, error) {
+			return api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: usd(120000), ForGood: true})
+		},
 		func() (kernel.Receipt, error) {
 			return api.Classify(t.Context(), map[string]budgets.Class{"fun": budgets.Flexible, "travel": budgets.NonMonthly})
 		},
@@ -389,8 +391,8 @@ func TestMethodFlexAndClasses(t *testing.T) {
 	}
 	before := f.Store.Dump()
 	_, method := api.SetMethod(t.Context(), "guess")
-	_, negative := api.SetFlexAmount(t.Context(), usd(-1))
-	_, euro := api.SetFlexAmount(t.Context(), money.New(1, "EUR"))
+	_, negative := api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: usd(-1), ForGood: true})
+	_, euro := api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: money.New(1, "EUR"), ForGood: true})
 	_, class := api.Classify(t.Context(), map[string]budgets.Class{"dining": budgets.Fixed, "fun": "odd"})
 	for want, err := range map[string]error{budgets.ProblemMethod: method, budgets.ProblemAmount: negative, budgets.ProblemCurrency: euro, budgets.ProblemClass: class} {
 		if !reflect.DeepEqual(codes(err), []string{want}) {

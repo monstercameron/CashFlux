@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, error) {
@@ -30,18 +31,47 @@ func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, 
 	})
 }
 
-func (s service) SetFlexAmount(ctx context.Context, amount money.Money) (kernel.Receipt, error) {
+func (s service) SetFlexAmount(ctx context.Context, change FlexAmount) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.setFlexAmount", func(tx *kernel.Tx) error {
 		household, err := kernel.Settings(tx)
 		if err != nil {
 			return err
 		}
-		if err := checkAmount(amount, household.BaseCurrency); err != nil || household.FlexBudget == amount.Amount {
+		if err := checkAmount(change.Amount, household.BaseCurrency); err != nil {
 			return err
 		}
-		household.FlexBudget = amount.Amount
-		return kernel.PutSettings(tx, household)
+		in, err := s.view(tx, change.Day)
+		if err != nil {
+			return err
+		}
+		plan, err := flexPlan(tx, household)
+		if err != nil {
+			return err
+		}
+		plan = plan.With(in.day, change.Amount, change.ForGood)
+		raw, err := plan.Stored()
+		if err != nil {
+			return err
+		}
+		if household.FlexBudget != plan.Usual.Amount {
+			household.FlexBudget = plan.Usual.Amount
+			if err := kernel.PutSettings(tx, household); err != nil {
+				return err
+			}
+		}
+		if raw == "" {
+			return kernel.ClearValue(tx, kernel.Values, budgeting.FlexPlanKey)
+		}
+		return kernel.SetValue(tx, kernel.Values, budgeting.FlexPlanKey, raw)
 	})
+}
+
+func flexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan, error) {
+	raw, _, err := kernel.Value(r, kernel.Values, budgeting.FlexPlanKey)
+	if err != nil {
+		return budgeting.FlexPlan{}, err
+	}
+	return budgeting.ReadFlexPlan(raw, money.New(household.FlexBudget, household.BaseCurrency))
 }
 
 // checkAmount accepts zero and more in the given currency.

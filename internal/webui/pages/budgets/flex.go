@@ -119,9 +119,9 @@ func (p *plan) everyday(ctx context.Context) h.Node {
 		SaveLabel: kit.Msg("web.budgets.flex.save"), Saved: kit.Msg("web.budgets.flex.saved"),
 		Save: func(ctx context.Context, d everydayDraft) (kernel.Receipt, error) {
 			if d.Amount == nil {
-				return p.area.SetFlexAmount(ctx, money.Zero(page.Base))
+				return p.area.SetFlexAmount(ctx, budgets.FlexAmount{Day: page.From, Amount: money.Zero(page.Base), ForGood: true})
 			}
-			return p.area.SetFlexAmount(ctx, *d.Amount)
+			return p.area.SetFlexAmount(ctx, budgets.FlexAmount{Day: page.From, Amount: *d.Amount, ForGood: true})
 		},
 	})
 }

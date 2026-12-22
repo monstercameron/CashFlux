@@ -230,6 +230,14 @@ type SavingsAccount struct {
 // money set aside for costs that do not come every month.
 type Pool struct {
 	Target, Spent, Left money.Money
+	// Monthly is what is set for the month of the first day in view, and Usual the same without what was
+	// set for that month only. Target is the part of the days in view.
+	Monthly, Usual money.Money
+	// OnlyNow reports that the amount was set for that month only.
+	OnlyNow bool
+	// NoRate names the currency of an amount from before the household changed its currency, when there
+	// is no exchange rate for it any more. The amounts are zero then.
+	NoRate string
 	// Standing, By, Percent and the days are like those of a Line, for the days in view. Standing is
 	// Unknown while no amount is set.
 	Standing                     Standing

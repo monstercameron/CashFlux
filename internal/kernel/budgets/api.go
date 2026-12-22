@@ -102,8 +102,9 @@ type API interface {
 	SetPoolLeftover(ctx context.Context, on bool) (kernel.Receipt, error)
 	// SetMethod changes the household's budgeting method.
 	SetMethod(ctx context.Context, method Method) (kernel.Receipt, error)
-	// SetFlexAmount sets the one monthly amount of the flex method. Zero clears it.
-	SetFlexAmount(ctx context.Context, amount money.Money) (kernel.Receipt, error)
+	// SetFlexAmount sets what the flex method allows a month for everyday spending. Months before the
+	// one of Day keep what they had.
+	SetFlexAmount(ctx context.Context, amount FlexAmount) (kernel.Receipt, error)
 	// Classes returns how the flex method treats each spending category.
 	Classes(ctx context.Context) ([]CategoryClass, error)
 	// Classify sorts categories for the flex method.
@@ -216,10 +217,23 @@ type Edit struct {
 type Form struct {
 	Draft
 	Stamp kernel.Stamp
+	// CarriesFrom is the first day from which the budget takes money over; zero when it does not, or when
+	// nobody said since when.
+	CarriesFrom time.Time
 	// PausedUntil is when a paused target resumes; zero when it is not paused.
 	PausedUntil time.Time
 	// StandingCover reports that other budgets give money to this one every period.
 	StandingCover bool
+}
+
+// FlexAmount is an amount a month for everyday spending. Zero clears it.
+type FlexAmount struct {
+	// Day is any day of the month from which it counts. A zero day means today.
+	Day    time.Time
+	Amount money.Money
+	// ForGood makes it the usual amount from that month on, otherwise it is for that month only. A later
+	// month with an amount of its own keeps that.
+	ForGood bool
 }
 
 // Added is the outcome of adding a budget.
