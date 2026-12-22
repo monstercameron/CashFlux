@@ -95,11 +95,11 @@ type Slice struct {
 	Name string
 	// Rest marks the slice that joins everything after the largest categories.
 	Rest bool
-	// Categories are the categories in the slice, subcategories included. The empty id stands for
+	// CategoryIDs are the categories in the slice, subcategories included. The empty id stands for
 	// spending without a category.
-	Categories []string
-	Amount     money.Money
-	Percent    int
+	CategoryIDs []string
+	Amount      money.Money
+	Percent     int
 }
 
 // Budgets are the budgets in the period of the view, each measured over its own period.

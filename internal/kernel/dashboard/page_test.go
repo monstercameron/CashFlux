@@ -216,8 +216,8 @@ func TestBreakdownAddsUpAndItsLinksCoverIt(t *testing.T) {
 	if home.Percent+food.Percent+rest.Percent != 100 {
 		t.Errorf("percentages %+v", got.Slices)
 	}
-	if !slices.Equal(food.Categories, []string{"food", "snacks"}) || !slices.Equal(rest.Categories, []string{""}) {
-		t.Errorf("links to %q and %q", food.Categories, rest.Categories)
+	if !slices.Equal(food.CategoryIDs, []string{"food", "snacks"}) || !slices.Equal(rest.CategoryIDs, []string{""}) {
+		t.Errorf("links to %q and %q", food.CategoryIDs, rest.CategoryIDs)
 	}
 }
 

@@ -982,7 +982,7 @@ func breakdownTile(c widgetrender.RenderCtx) ui.Node {
 			tone := tones[i%len(tones)]
 			bar = append(bar, Div(ClassStr(tone), Style(map[string]string{"width": fmt.Sprintf("%d%%", slice.Percent)})))
 			legend = append(legend, ui.CreateElement(breakdownLegendItem, breakdownLegendProps{
-				Label: fmt.Sprintf("%s %d%%", name, slice.Percent), Tone: tone, Categories: slice.Categories, From: from, To: to,
+				Label: fmt.Sprintf("%s %d%%", name, slice.Percent), Tone: tone, CategoryIDs: slice.CategoryIDs, From: from, To: to,
 			}))
 		}
 		body = Div(
@@ -1889,10 +1889,10 @@ func dashPeriodFilterRange(start, end time.Time) (from, to string) {
 type breakdownLegendProps struct {
 	Label string
 	Tone  string // dot tone class, e.g. "bg-up"
-	// Categories are what the slice adds up, subcategories included; the empty id is spending
+	// CategoryIDs are what the slice adds up, subcategories included; the empty id is spending
 	// without a category.
-	Categories []string
-	From, To   string // the period, inclusive filter dates
+	CategoryIDs []string
+	From, To    string // the period, inclusive filter dates
 }
 
 // breakdownLegendItem is one clickable legend entry on the Spending breakdown:
@@ -1907,7 +1907,7 @@ func breakdownLegendItem(p breakdownLegendProps) ui.Node {
 		f := uistate.TxFilter{From: p.From, To: p.To}
 		// The filter cannot ask for some categories and for none in one go, so the rest opens
 		// without the spending that has no category.
-		switch named := slices.DeleteFunc(slices.Clone(p.Categories), func(id string) bool { return id == "" }); len(named) {
+		switch named := slices.DeleteFunc(slices.Clone(p.CategoryIDs), func(id string) bool { return id == "" }); len(named) {
 		case 0:
 			f.Uncategorized = true
 		case 1:

@@ -223,9 +223,9 @@ type Slice struct {
 Namestring
 // Rest marks the slice that joins everything after the largest categories.
 Restbool
-// Categories are the categories in the slice, subcategories included. The empty id stands for
+// CategoryIDs are the categories in the slice, subcategories included. The empty id stands for
 // spending without a category.
-Categories[]string
+CategoryIDs[]string
 Amountmoney.Money
 Percentint
 }

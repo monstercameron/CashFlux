@@ -136,7 +136,7 @@ func (f *facts) breakdown(largest int) (*Breakdown, error) {
 	}
 	for i := range out.Slices {
 		out.Slices[i].Percent = int(percents[i])
-		out.Slices[i].Categories = f.withSubcategories(roots[i])
+		out.Slices[i].CategoryIDs = f.withSubcategories(roots[i])
 	}
 	return out, nil
 }
