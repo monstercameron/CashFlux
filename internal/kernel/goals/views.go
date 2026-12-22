@@ -89,6 +89,10 @@ type Opening struct {
 	Case           Case
 	Amount, Target kernel.Total
 	Free, Balance  money.Money
+	// Spendable is what Home says can be spent, in the four cases about this month: Free less what all
+	// goals of the household still ask for, whoever they belong to, and never below zero. A page that names
+	// Free says that the goals are not taken off yet, or people take the two for one figure.
+	Spendable money.Money
 	// Member is the name of the member of the view; empty for everyone and for Household.
 	Member string
 	// Account is the name of the account of the view.

@@ -5,6 +5,7 @@ package apphost
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -22,10 +24,10 @@ var missingFor = map[dashboard.SpendState]allocation.ShortKind{
 	dashboard.Short: allocation.ShortBills, dashboard.AsideShort: allocation.ShortAside, dashboard.GoalsShort: allocation.ShortGoals, dashboard.KeepShort: allocation.ShortKeep,
 }
 
-// TestAllocateHasTheFreeMoneyOfHome makes households with every mixture of a bill, money set aside,
-// a goal that asks for more and an amount to keep, and compares both pages (#728).
-func TestAllocateHasTheFreeMoneyOfHome(t *testing.T) {
-	seen := map[dashboard.SpendState]int{}
+// TestAllPagesHaveTheFreeMoneyOfHome makes households with every mixture of a bill, money set aside,
+// a goal that asks for more and an amount to keep, and compares Home, Goals and Allocate (#712, #728).
+func TestAllPagesHaveTheFreeMoneyOfHome(t *testing.T) {
+	seen, compared := map[dashboard.SpendState]int{}, 0
 	for i := range 2 * 3 * 3 * 3 * 3 {
 		of := func(values ...int64) int64 { n := i % len(values); i /= len(values); return values[n] }
 		cash, rent, aside, target, keep := of(500_00, 2_000_00), of(0, 450_00, 700_00), of(0, 100_00, 400_00), of(0, 600_00, 4_000_00), of(0, 50_00, 1_500_00)
@@ -64,7 +66,17 @@ func TestAllocateHasTheFreeMoneyOfHome(t *testing.T) {
 		if err != nil {
 			t.Fatal(about, err)
 		}
+		list, err := goals.New(f.Kernel).Page(t.Context(), goals.View{})
+		if err != nil {
+			t.Fatal(about, err)
+		}
 		spend := home.Spendable
+		if o := list.Opening; o != nil && slices.Contains([]goals.Case{goals.Open, goals.Partly, goals.Lacking, goals.Done}, o.Case) {
+			compared++
+			if o.Spendable.Amount != max(spend.Left.Amount.Amount, 0) {
+				t.Errorf("%s: Home has %v left, Goals %v", about, spend.Left.Amount, o.Spendable)
+			}
+		}
 		seen[spend.State]++
 		if kind, short := missingFor[spend.State]; short {
 			if plan.Short == nil || *plan.Short != (allocation.Short{Kind: kind, Amount: spend.Lacking}) || !plan.Spendable.IsZero() || !plan.Available.IsZero() {
@@ -80,5 +92,8 @@ func TestAllocateHasTheFreeMoneyOfHome(t *testing.T) {
 		if seen[state] == 0 {
 			t.Errorf("no household is %s: this tests too little", state)
 		}
+	}
+	if compared < 50 {
+		t.Errorf("Goals was compared with Home in %d households only", compared)
 	}
 }

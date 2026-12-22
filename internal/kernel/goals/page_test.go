@@ -156,6 +156,10 @@ func TestTheOpeningAnswersThePage(t *testing.T) {
 		if free := map[Case]int64{Open: 1000000, Partly: 990000, Lacking: 1000000}[c.want]; page.Opening.Free.Amount != free {
 			t.Errorf("%s: %v is free, want %d", name, page.Opening.Free, free)
 		}
+		// $10,000 less the $300 the goal asks for, whether they are set aside yet or not.
+		if left := map[Case]int64{Open: 970000, Partly: 970000, Done: 970000}[c.want]; page.Opening.Spendable.Amount != left {
+			t.Errorf("%s: %v can be spent, want %d", name, page.Opening.Spendable, left)
+		}
 	}
 	_, area := household(t)
 	page, err := area.Page(t.Context(), View{})
@@ -184,6 +188,9 @@ func TestFreeIsWhatHomeSays(t *testing.T) {
 		return b.ToSpend(saving.View{})
 	})
 	ok(t, err)
+	if page.Opening.Spendable != spend.Left.Amount || page.Opening.Spendable != usd(1000000-22000-490000-30000) {
+		t.Errorf("Goals says %v can be spent, Home %v", page.Opening.Spendable, spend.Left.Amount)
+	}
 	home := spend.Left.Amount.Amount + spend.Goals.Amount.Amount
 	if page.Opening.Case != Open || page.Opening.Free.Amount != home || home != 1000000-22000 {
 		t.Errorf("Goals says %v is free, Home %d", page.Opening.Free, home)

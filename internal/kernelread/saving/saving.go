@@ -221,19 +221,23 @@ func (b Book) Holders() []Account {
 	return out
 }
 
-// FreeForGoals is what the household can still set aside for goals this month: what ToSpend leaves, with
-// what the goals ask for, which it takes off, added again. It is never below zero. It can be less than
-// the Free of all accounts together, because a bill can be due that names none of them.
-func (b Book) FreeForGoals() (kernel.Total, error) {
+// FreeForGoals returns two figures that are never below zero. spendable is what Home says can be spent:
+// what the goals still ask for this month is taken off already. free is the same before that is taken off,
+// so it is what can still be set aside for goals. It can be less than the Free of all accounts together,
+// because a bill can be due that names none of them.
+func (b Book) FreeForGoals() (free, spendable kernel.Total, err error) {
 	spend, err := b.ToSpend(View{})
 	if err != nil {
-		return kernel.Total{}, err
+		return free, spendable, err
 	}
-	out := spend.Left
-	if out.Amount, err = spend.Left.Amount.Add(spend.Goals.Amount); err == nil && out.Amount.IsNegative() {
-		out.Amount = money.Zero(out.Amount.Currency)
+	free, spendable = spend.Left, spend.Left
+	if free.Amount, err = spend.Left.Amount.Add(spend.Goals.Amount); err != nil {
+		return free, spendable, err
 	}
-	return out, err
+	for _, total := range []*kernel.Total{&free, &spendable} {
+		total.Amount.Amount = max(total.Amount.Amount, 0)
+	}
+	return free, spendable, nil
 }
 
 // SavedSomewhere reports whether what a goal is said to have in no account is money that somebody has:

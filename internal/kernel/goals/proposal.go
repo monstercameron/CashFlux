@@ -41,7 +41,7 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 		p.left[a.ID] = a.Free.Amount
 	}
 	var err error
-	if p.out.Free, err = in.FreeForGoals(); err != nil {
+	if p.out.Free, _, err = in.FreeForGoals(); err != nil {
 		return p.out, err
 	}
 	p.free = p.out.Free.Amount.Amount

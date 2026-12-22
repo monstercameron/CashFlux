@@ -304,10 +304,11 @@ func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error
 	if err != nil {
 		return err
 	}
-	there, err := in.FreeForGoals()
+	there, after, err := in.FreeForGoals()
 	if err != nil {
 		return err
 	}
+	out.Spendable = after.Amount
 	if need.Amount.IsZero() {
 		out.Case, out.Amount = Done, done
 		return nil
