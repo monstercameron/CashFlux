@@ -1,6 +1,6 @@
 # Investments
 
-Baseline: [pages/investments.md](../pages/investments.md). Issues: #365 (page), #366 (phone). Shared parts: [KIT.md](../KIT.md). Kernel area `investments`, not moved yet; its known wrong figures are #623 to #629.
+Baseline: [pages/investments.md](../pages/investments.md). Issues: #365 (page), #366 (phone). Shared parts: [KIT.md](../KIT.md). Kernel area `internal/kernel/investments`. **Section 10 describes the page as it is now and wins over the sections before it.**
 
 ## 1. Question and kind
 **How are our investments doing, and is that still true?** A **story**: the answer, one chart, then what is held as a ranked list. On an ordinary day the two sentences are enough. On a bad day a person looks for what fell, and whether they lost money or only stopped paying in.
@@ -98,7 +98,7 @@ From 56.25 rem the chart keeps the full width; the holdings stand beside the mix
 | What it costs | `widgets.Panel`: a sentence; `design.Rows` `Plain` per fund, dearest first, `Detail` "0.12% a year"; then "3 holdings have no fee entered." | `Page.Fees` | rows → `?open=<id>` |
 | Sold | `widgets.Panel` `Collapsible`, closed at first; `design.Rows` in groups by year, `Group.Total` the gain, `Signed`. Header link "Reports" | `Page.Sales` | rows → `?open=<sale id>` |
 
-- **A holding**, `?open=<id>`: `design.Record`. Answer as in the wireframe; `Attention` when purchases and shares disagree: "You hold 19.6 shares, but the purchases add up to 21." **Main** "Update price" (`?price=<id>`). **Actions** "Buy" (`?buy=<id>`), "Sell" (`?sell=<id>`). **More**: Record dividend (`?income=<id>`), Edit details (`?edit=<id>`), Transactions (`/transactions?account=<id>`), Delete holding. **Sections**: the facts (`widgets.Descriptions`); "Bought", `design.Rows` `Plain`, each with "Held for more than a year" or "for a year or less", menu Edit (`?purchase=<id>`) and Remove; "Paid out", a sentence and its transactions; "Sold", its sales.
+- **A holding**, `?open=<id>`: `design.Record`. Answer as in the wireframe; `Attention` when purchases and shares disagree: "You hold 19.6 shares, but the purchases add up to 21." **Main** "Update price" (`?price=<id>`). **Actions** "Buy" (`?buy=<id>`), "Sell" (`?sell=<id>`). **More**: Record dividend (`?income=<id>`), Edit details (`?edit=<id>`), Transactions (`/transactions?account=<id>`), Delete holding. **Sections**: the facts (`widgets.Descriptions`); "Bought", `design.Rows` `Plain`, each with "Held for more than a year" or "for a year or less", menu Edit and Remove; "Paid out", a sentence and its transactions; "Sold", its sales.
 - **A sale**, `?open=<sale id>`: `design.Record`: "You sold 12 shares of X for **$1,800**, **$480** more than they cost." Held more than a year, a year or less, without a date; which purchases were used, with shares and gain of each; More: **Take back this sale**, which puts shares and cost back.
 - **Update prices**, `?open=prices`; `?price=<id>` for one: the same drawer and manners as "Update balances". One row per security, also when two accounts hold it: one price for both (`Prices` groups them by ticker, currency and account kind; without a ticker each holding is alone). The day stands once at the top (`kit.DateField`, today, not later). Each row is an `h.Form` with `design.DecimalInput` and one submit button: empty "Still right", with something typed "Save". It saves by itself (`SetPrices`) and the focus goes to the next open row. Old and missing prices first, the rest under `kit.Disclosure` "Newer than a month". "All are still right" confirms every old row that is still empty and has a price. After the last row, for each account that no longer agrees, its line from Attention with "Update balance".
 
@@ -139,7 +139,7 @@ From 56.25 rem the chart keeps the full width; the holdings stand beside the mix
 | Custom charts | "Show" with a group from Accounts. **No longer made here.** Those that exist and their `pool_<name>_value` keep working in formulas; they belong to Studio, which also has the **Formula builder** that is dropped here |
 
 ## 7. Addresses and keys
-- **Address**: `/investments` with one of `account`, `group`, `member`; `months`, `view=compare`, `by=gain`, `split=industry|region`, and one drawer: `open=<holding or sale id>`, `open=new|prices|import|index|targets`, `price`, `buy`, `sell`, `income`, `edit` `=<holding id>`, `purchase=<purchase id>`. Filters and views replace the entry in the history, opening adds one. After a form on a holding that holding is open again.
+- **Address**: `/investments` with one of `account`, `group`, `member`; `months`, `view=compare`, `by=gain`, `split=industry|region`, and one drawer: `open=<holding or sale id>`, `open=new|prices|import|index|targets`, `price`, `buy`, `sell`, `income`, `edit` `=<holding id>`, `currency=<account id>`, or `open=<holding id>` with `purchase=<purchase id>`. Filters and views replace the entry in the history, opening adds one. After a form on a holding that holding is open again.
 - **Keys**: `n` is the main button; arrow keys walk the holdings, ← → fold an account, Escape closes.
 - **Focus**: a form starts in its first empty field, a record at its title; both return it to what opened them. After "Take back this sale", "Delete holding" or selling everything it goes to the next row, else to the heading "What you hold". Undo stands in the toast for 8 seconds.
 - **360 px**: a figure stays on the line of its title and the facts wrap below; the two switches stand under their headings; nothing scrolls sideways.
@@ -163,38 +163,40 @@ Keys start with `web.investments.`; plural forms are written one / other. `{day}
 | targets, index | `targets.sum` These add up to {percent}%.<br>`targets.left` {percent}% is left.<br>`targets.over` That is {percent}% too much.<br>`targets.says` CashFlux buys and sells nothing. It only shows the difference.<br>`targets.save` Save targets; `.saved` Targets saved; `.clear` Remove targets<br>`index.name` Name of the index<br>`index.values` Days and values<br>`index.help` One line per day, such as 2026-12-18, 5870.20. You can copy it from a spreadsheet.<br>`index.read` {count} day, {from} to {to} / {count} days, {from} to {to}<br>`index.skipped` {count} line could not be read. / {count} lines could not be read.<br>`index.save` Save index; `.saved` Index saved; `.remove` Remove index; `.removed` Index removed |
 | import | `file.step` File; `check.step` Check<br>`file.drop` Choose the file from your broker; `.paste` or paste the table here; `.day` Prices of<br>`check.new` New; `.changed` Changed; `.same` Same; `.missing` Not in this file; `.leftOut` Left out<br>`check.becomes` {before} becomes {after}<br>`check.keep` Keep it; `.gone` I no longer have it<br>`check.fewer` If you sold {shares}, record the sale instead.; `.skip` Leave this one out<br>`check.columns` How the columns were read; `.unused` Not used; `.which` Is this the total or the amount per share?<br>`why.noShares` No number of shares; `.noName` No ticker or name; `.number` "{text}" is not a number CashFlux can read; `.total` This is a total line<br>`check.nothing` Everything in this file is already here.<br>`import.save` Import {count} holding / Import {count} holdings<br>`import.saved` {count} holding imported / {count} holdings imported |
 
-## 9. Missing
-**Shared part.** `AmountInput` stops at the cents and `PercentInput` at hundredths. Shares, prices and fees need more ("0.00012 BTC", "$0.0842", "0.015%"). The value is a whole number of the smallest step, as with `PercentInput`; its text, like the other inputs, never goes through a float:
-```go
-func DecimalInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *int64, set func(*T, *int64), places int) widgets.FormField[T]
-func Decimal(value int64, places int) string // "19.6", for lists and sentences
-```
-**Kernel, `investments.API`**, most needed first. Every query also returns an `error`, every command is `(kernel.Receipt, error)`. Edits carry a stamp, new records an id from the caller.
-```go
-type Shares int64 // hundred-millionths of a share. Price is struct { Units int64; Currency string }, hundred-millionths of the main unit
-type View struct { AccountID, GroupID, MemberID string; Months int } // Months 0 is all
-Page(ctx context.Context, view View) Page; Holding(ctx context.Context, holdingID string) Holding
-Prices(ctx context.Context) Prices // one entry per security, old ones first; Behind of each account
-Sale(ctx context.Context, saleID string) Sale; Form(ctx context.Context, holdingID string) Form // "" is new: accounts, kinds, names used for industry and region
-SellPreview(ctx context.Context, sell Sell) SalePreview; PreviewImport(ctx context.Context, file Import) ImportPreview; ReadIndex(ctx context.Context, name, table string) IndexPreview
-SetPrices(ctx, day time.Time, prices ...NewPrice) ; ConfirmPrices(ctx, day time.Time, securityIDs ...string) // NewPrice{SecurityID; Price; Shown *Price}
-Add(ctx, Draft); Edit(ctx, Edit); Remove(ctx, holdingID string); Buy(ctx, Purchase); EditPurchase(ctx, PurchaseEdit); RemovePurchase(ctx, purchaseID string); Sell(ctx, Sell); RemoveSale(ctx, saleID string); RecordIncome(ctx, Income)
-Import(ctx, Import) /* one step, all or nothing */; SetTargets(ctx, []Target); SetIndex(ctx, Index); RemoveIndex(ctx)
-type Page struct { Today time.Time; CanEdit bool; Holdings int; Scopes []Scope; Opening Opening; Concerns []Behind; Points []Point; Result *Result; Index *Comparison; Accounts []Account; ByGain []Row; Mix Mix; Fees Fees; Sales []SaleYear }
-type Opening struct { Way Way; Name string; Worth, Gain kernel.Total; Unknown, OldPrices, Prices, OldBalances int } // Up, Down, Same, NoCost, NoHoldings, NoRates, NoneCounted
-type Account struct { ID, Name string; Counted bool; Balance, Cash *money.Money; InBase *money.Money; Rows []Row }
-type Row struct { ID, Name, Ticker string; Shares Shares; Price *Price; Priced time.Time; Old bool; Value, Cost, Gain *money.Money; Percent *int } // nil is unknown
-type Behind struct { AccountID, Account string; Balance, Holdings money.Money } // and Point{Day time.Time; Worth, PaidIn money.Money}, PaidIn with the worth at the start
-type Result struct { From time.Time; Start, In, Out, Income, Prices, Fees, Now, Earned money.Money; Days int; Return, Yours *int; Yearly bool; Missing []string }
-type Comparison struct { Name string; Points []Point; Until time.Time; Worth, Gap money.Money }
-type Mix struct { By []Split; HasTargets bool }       // Split{Kind; Parts []Part{ID string; Value kernel.Total; Percent int; Off *int; Move *money.Money}}; percentages add up to 100. Fees{Yearly kernel.Total; Rows []FeeRow; Unknown int}
-type SalePreview struct { Gain, Long, Short, Undated money.Money; Left Shares; LeftCost *money.Money; Used []UsedPurchase }
-```
+## 9. What changed while building
+The interface is `internal/kernel/investments/api.go`, and it wins over the names in section 4.
+
+- **An unknown currency** (#625): older holdings and sales in an account of another currency do not say what they are in. The answer says so per account, with "Say the currency" → `?currency=<account id>`, a choice of two. Until then they show "Currency not known" instead of any amount, and can only be deleted.
+- **A purchase** is opened as `?open=<holding id>&purchase=<purchase id>`, because the kernel finds it in its holding.
+- **A price and its day** are written "$41.20, Dec 18", since the day can also be "today".
+- **Sell** starts with the switch "Sell all 19.6", which takes the place of a button "All of them".
+- **Edit holding** says what is wrong with the number of shares in the answer, not as Attention.
+- **Not built**: "Add another one after this"; value and gain while a new holding is typed, which only the kernel may work out; the sum of the targets while typing; "Add holding" in an account without one, which has the main button or the menu; a link from the sale form to a transfer.
+- **Targets** list every kind, not only those that are held.
+- **An import** marks "I no longer have it" with a switch on the row, and leaves a line out from its menu.
+
 Rules the figures rest on, for the owner of the area and its tests:
 - `Opening.Worth` is the same function as "Investments" on Accounts and Net worth. `Result.Prices` over the same days is Net worth's step "Investments gained". `Result` adds up: Start + In − Out + Income + Prices − Fees = Now.
 - A payment and a balance of the same day belong to the same point, by the household's day and never by UTC (#627). With an unconverted payment there is no `Result`, only `Missing`.
-- Money is in the currency of the account (#625). A gain is worked out there and converted at today's rate. A sale keeps which purchases it used, so that it can be taken back and explained. `RemoveSale` is refused when a later sale used the same purchases, and names that sale.
-- "More than a year" starts the day after the anniversary; bought on Feb 29, that is Mar 1 (#624). `PreviewImport` returns `NeedsAnswer` for a column it cannot place, and `Import` is refused while there is one (#623).
+- Money is in the currency of the account (#625). A gain is worked out there and converted at today's rate. A sale keeps which purchases it used, so that it can be taken back and explained. `TakeBack` is refused when a later change stands in its way.
+- "More than a year" starts the day after the anniversary; bought on Feb 29, that is Mar 1 (#624). `PreviewImport` is `Unsure` about a column it cannot place, and `Import` is refused while there is one (#623).
 
 - **Other pages.** Accounts: "Update balance" of an investment account could say "Its holdings are worth $11,131.90"; `open=new` should read `kind`. Net worth links here without a filter, which fits. Net worth says "need a check" and Accounts "need confirming"; this page follows Accounts, which owns balances. Reports keeps gains by tax year and should link each sale to `/investments?open=<sale id>`. `split` and `group` are not in the address table of the design language yet.
 - **Widgets:** nothing new. [#225](https://github.com/monstercameron/GoWebFrameWidgets/issues/225), a list of changes with before and after, would fit step 2 of the import; until then `design.Rows`. `ImportWizard` does not fit: it has nowhere to say what a line changes in a record that is already there, or what is missing from the file. Werks: nothing.
+
+## 10. The second pass
+The page runs on the kernel; the made-up records are gone. Its tests run on the kernel too, with a household whose figures were worked out by hand (`household_test.go`).
+
+**Order.** The answer, then two columns: the showpiece with "How it adds up" beside the mix, and what is held beside fees and sales. On a phone they follow each other in that order.
+
+**Showpiece.** What the investments were worth, and dotted the same start with only the money paid in and taken out since. What lies between is gain or loss, so new money never looks like a gain. The title says both with their days: "$5,800 of new money, $1,000 taken out and $4,500 of gains since Dec 22, 2025". The dotted line is called "Paid in" only over all time; in a shorter window the money at the start may hold older gains, so it is called "Without gains". Pointer and arrow keys read out a day, the lines are named at their ends, and "Show the numbers" has the table. The control is a small choice from 1 month to 5 years and all; with an index saved there is a second one for the same money in that index.
+
+**Mix.** Each kind has its share of what is held, and a mark where the person wants it to be. The words count points and money ("6 points more than you want, about $2,100") and never say to buy or sell.
+
+**Words.**
+- The answer says "since you bought it", the picture the day it starts, returns "a year since" a day.
+- A price has its day behind it. Prices without a day are explained once above the list, and the rows stay quiet; only a missing price is marked.
+- No text says "shares" where a holding may also be coins or contracts: "2 at $1,320.00", "How many", "Price of one". The kernel will say the unit from the saved type (#689), and then the page names it. The same issue brings the day an option ends.
+- "What it costs" offers the fee of the first holding without one. The button moves on to the next when the kernel lists them.
+
+**Waiting for others.** Green and red between the two lines and the gain of a day in the readout (shared parts, and `Point.Gain` from the kernel); the list of holdings without a fee; units and the end of options.

@@ -1,13 +1,171 @@
 // SPDX-License-Identifier: MIT
 
-// Package investments is the page that says how the investments are doing.
+// Package investments is the page that says how the investments are doing. page.go holds the page,
+// look.go what its address asks for, answer.go what it says first, history.go, held.go and mix.go the
+// evidence, drawer.go what opens over it, and copy.go the wording.
 package investments
 
 import (
-	"github.com/monstercameron/GoWebFrameWerks/router"
+	"context"
+	"errors"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Page returns the page. A nil page has not been rebuilt yet.
-func Page(_ investments.API) router.PageFunc { return nil }
+// page is the page while it is open.
+type page struct {
+	area   investments.API
+	rc     *router.Context
+	data   *design.Data[sheet]
+	opened *design.Data[record]
+	do     *design.Command
+	words  context.Context // of the page, because a query has none of its own
+}
+
+// sheet is what the kernel returned. The account, group or member of an old link can be gone.
+type sheet struct {
+	investments.Page
+	gone bool
+}
+
+// Page returns the page on the investments area.
+func Page(area investments.API) router.PageFunc {
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), words: ctx}
+		p.data = design.ReadBy(ctx, viewAt(rc), p.read)
+		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
+		return h.Fragment(
+			design.Page(ctx, design.PageOpts{
+				Title:    kit.Msg("web.investments.title"),
+				Scope:    p.scope,
+				Main:     p.mainAction(ctx),
+				MainWhen: p.canEdit,
+				MoreFn:   p.more,
+				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
+				Opening:  func(t *rx.Track) *design.Opening { s, ok := p.data.Get(t); return opening(ctx, s, ok) },
+				Body: func(ctx context.Context) h.Node {
+					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 9, View: p.body})
+				},
+			}),
+			p.drawer(ctx),
+		)
+	}
+}
+
+func (p *page) read(ctx context.Context, view investments.View) (sheet, error) {
+	view.Adjustment = i18n.T(p.words, "web.investments.adjustment")
+	out, err := p.area.Page(ctx, view)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return sheet{gone: true}, nil
+	}
+	return sheet{Page: out}, err
+}
+
+// more are the things people do here once in a while.
+func (p *page) more(t *rx.Track) []widgets.MenuEntry {
+	if !p.canEdit(t) {
+		return nil
+	}
+	var out []widgets.MenuEntry
+	for _, word := range []string{design.OpenNew, importWord, indexWord, targetsWord} {
+		out = append(out, widgets.MenuEntry{ID: word, Label: kit.Msg("web.investments." + titles[word]), OnSelect: func() { p.open(panel{verb: design.OpenKey, id: word}) }})
+	}
+	return out
+}
+
+// canEdit reports that there is an account, and that this person may change what is in it.
+func (p *page) canEdit(t *rx.Track) bool {
+	s, _ := p.data.Get(t)
+	return s.CanEdit && !s.Empty && !s.gone
+}
+
+// mainAction brings the prices up to date, or adds the first holding while there is nothing to price.
+func (p *page) mainAction(ctx context.Context) *widgets.Action {
+	word := func(t *rx.Track) string {
+		if s, _ := p.data.Get(t); s.Opening.Prices == 0 {
+			return design.OpenNew
+		}
+		return pricesWord
+	}
+	return &widgets.Action{
+		ID: "main", Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.investments."+titles[word(t)]) }),
+		OnClick: func() { p.open(panel{verb: design.OpenKey, id: word(rx.Untracked())}) },
+	}
+}
+
+// contents says which parts there are to draw.
+type contents struct{ gone, empty, canEdit, counted, held, sold bool }
+
+// body is the evidence. Without an account there is none, and the answer says why.
+func (p *page) body(ctx context.Context, data rx.Getter[sheet]) h.Node {
+	return h.Key(func(t *rx.Track) contents {
+		s := data(t)
+		return contents{gone: s.gone, empty: s.Empty, canEdit: s.CanEdit, counted: s.Opening.Way != investments.NoneCounted && s.Opening.Way != investments.NoRates,
+			held: len(s.Mix.By) > 0, sold: len(s.Sales) > 0}
+	}, func(ctx context.Context, c contents) h.Node {
+		switch {
+		case c.gone:
+			return p.nothingThere(ctx)
+		case c.empty:
+			return nothingYet(ctx, c.canEdit)
+		}
+		var rows []func(context.Context) h.Node
+		if c.counted {
+			rows = append(rows, func(ctx context.Context) h.Node { return p.pictures(ctx, data, c) })
+		}
+		return widgets.Stack(ctx, widgets.StackOpts{Items: append(rows, func(ctx context.Context) h.Node { return p.records(ctx, data, c) })})
+	})
+}
+
+// pictures are the value over time, and beside it what the money is in.
+func (p *page) pictures(ctx context.Context, data rx.Getter[sheet], c contents) h.Node {
+	history := func(ctx context.Context) h.Node { return h.Fragment(p.history(ctx, data), p.sum(ctx, data)) }
+	if !c.held {
+		return history(ctx)
+	}
+	return design.Beside(ctx, history, func(ctx context.Context) h.Node { return p.mix(ctx, data, c.canEdit) })
+}
+
+// records are the holdings, and beside them the quieter things: what they cost and what was sold.
+func (p *page) records(ctx context.Context, data rx.Getter[sheet], c contents) h.Node {
+	held := func(ctx context.Context) h.Node { return p.held(ctx, data) }
+	if !c.held && !c.sold {
+		return held(ctx)
+	}
+	return design.Beside(ctx, held, func(ctx context.Context) h.Node {
+		var quiet []h.Item
+		if c.held {
+			quiet = append(quiet, p.fees(ctx, data))
+		}
+		if c.sold {
+			quiet = append(quiet, p.sold(ctx, data))
+		}
+		return h.Fragment(quiet...)
+	})
+}
+
+func nothingYet(ctx context.Context, canEdit bool) h.Node {
+	o := widgets.EmptyOpts{Title: kit.Msg("web.investments.empty.title"), Text: kit.Msg("web.investments.empty.text"), HeadingLevel: 2}
+	if canEdit {
+		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.investments.empty.add"), Href: "/accounts?open=" + design.OpenNew + "&kind=investment"}}
+	}
+	return widgets.EmptyState(ctx, o)
+}
+
+// nothingThere is for a link to an account, group or person that is gone.
+func (p *page) nothingThere(ctx context.Context) h.Node {
+	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+		Title: kit.Msg("web.gone.title"), Text: kit.Msg("web.gone.text"), HeadingLevel: 2,
+		Actions: []widgets.Action{{ID: "everything", Label: kit.Msg("web.investments.show.everything"), OnClick: func() { p.choose("") }}},
+	})
+}

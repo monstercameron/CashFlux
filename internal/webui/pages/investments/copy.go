@@ -2,7 +2,170 @@
 
 package investments
 
-import "github.com/monstercameron/GoWebFrameWerks/i18n"
+import (
+	"maps"
 
-// Copy is the wording of the page.
-var Copy = i18n.Catalog{}
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+)
+
+// Copy is the wording of the page: here the page itself, in copy_records.go and copy_forms.go the drawers.
+var Copy = i18n.Catalog{Messages: joined(pageWords, recordWords, formWords), Plurals: joined(pagePlurals, formPlurals)}
+
+func joined[V any](parts ...map[string]V) map[string]V {
+	out := map[string]V{}
+	for _, part := range parts {
+		maps.Copy(out, part)
+	}
+	return out
+}
+
+var pageWords = map[string]string{
+	"web.investments.title":           "Investments",
+	"web.investments.targets":         "Targets",
+	"web.investments.update":          "Update prices",
+	"web.investments.add":             "Add holding",
+	"web.investments.import":          "Import holdings",
+	"web.investments.index":           "Compare with an index",
+	"web.investments.empty.title":     "See how your investments are doing",
+	"web.investments.empty.text":      "Add the account your shares, funds or coins are in. Then add what it holds, or import it from your broker.",
+	"web.investments.empty.add":       "Add account",
+	"web.investments.show":            "Show",
+	"web.investments.show.all":        "Everything",
+	"web.investments.show.everything": "Show everything",
+	"web.investments.show.people":     "People",
+	"web.investments.show.household":  "The household",
+	"web.investments.show.groups":     "My groups",
+	"web.investments.show.accounts":   "Accounts",
+
+	"web.investments.answer.worth":     "Your investments are worth {amount}.",
+	"web.investments.answer.worth.one": "{name}: worth {amount}.",
+	"web.investments.answer.up":        "What you hold has gained {amount} since you bought it.",
+	"web.investments.answer.down":      "What you hold has lost {amount} since you bought it.",
+	"web.investments.answer.same":      "What you hold is worth what you paid.",
+	"web.investments.answer.noCost":    "Say what you paid to see what you gained.",
+	"web.investments.answer.partial":   "That leaves out amounts in {currencies}, which have no exchange rate.",
+	"web.investments.answer.noRate":    "Add an exchange rate for {currencies} to see what your investments are worth.",
+	"web.investments.answer.noneCount": "None of these accounts count in your totals.",
+
+	"web.investments.rate":          "Add rate for {currencies}",
+	"web.investments.behind":        "{account} says {balance}, but its holdings are worth {value}.",
+	"web.investments.behind.update": "Update balance",
+
+	"web.investments.months":          "Time shown",
+	"web.investments.months.1":        "1 month",
+	"web.investments.months.6":        "6 months",
+	"web.investments.months.12":       "1 year",
+	"web.investments.months.24":       "2 years",
+	"web.investments.months.60":       "5 years",
+	"web.investments.months.all":      "All",
+	"web.investments.did.view":        "Compare with",
+	"web.investments.did.money":       "Money paid in",
+	"web.investments.did.worth":       "Worth",
+	"web.investments.did.paid":        "Paid in",
+	"web.investments.did.before":      "Without gains",
+	"web.investments.did.dots":        "The dotted line is the money paid in, less what was taken out. What lies between the two lines is gain or loss.",
+	"web.investments.did.dots.before": "The dotted line starts at what they were worth on {day} and follows only the money paid in and taken out since. What lies between the two lines is gain or loss.",
+	"web.investments.did.none":        "What they are worth, against the money paid in",
+	"web.investments.did.started":     "There is nothing to compare with yet",
+	"web.investments.did.started.by":  "The picture needs two days with a balance.",
+	"web.investments.did.noRate":      "Some of it has no exchange rate",
+	"web.investments.did.noRate.by":   "Add an exchange rate for {currencies} to see how they did.",
+	"web.investments.did.in.up":       "{in} of new money and {earned} of gains since {day}",
+	"web.investments.did.in.down":     "{in} of new money and {earned} of losses since {day}",
+	"web.investments.did.in.same":     "{in} of new money and no gain since {day}",
+	"web.investments.did.out.up":      "{out} taken out and {earned} of gains since {day}",
+	"web.investments.did.out.down":    "{out} taken out and {earned} of losses since {day}",
+	"web.investments.did.out.same":    "{out} taken out and no gain since {day}",
+	"web.investments.did.both.up":     "{in} of new money, {out} taken out and {earned} of gains since {day}",
+	"web.investments.did.both.down":   "{in} of new money, {out} taken out and {earned} of losses since {day}",
+	"web.investments.did.both.same":   "{in} of new money, {out} taken out and no gain since {day}",
+	"web.investments.did.they.up":     "{earned} of gains since {day}",
+	"web.investments.did.they.down":   "{earned} of losses since {day}",
+	"web.investments.did.they.same":   "No gain and no loss since {day}",
+	"web.investments.did.index.more":  "The same money in {index} would be worth {amount}, which is {gap} more",
+	"web.investments.did.index.less":  "The same money in {index} would be worth {amount}, which is {gap} less",
+	"web.investments.did.index.same":  "The same money in {index} would be worth the same",
+	"web.investments.did.index.dots":  "The dotted line is the same money in {index}, paid in and taken out on the same days since {day}. It goes up to {until}.",
+	"web.investments.did.index.none":  "{index} has no values for the time shown",
+	"web.investments.did.index.add":   "Add days and values that cover it.",
+
+	"web.investments.sum":                    "How it adds up",
+	"web.investments.sum.start":              "On {day}",
+	"web.investments.sum.in":                 "Paid in",
+	"web.investments.sum.out":                "Taken out",
+	"web.investments.sum.income":             "Dividends",
+	"web.investments.sum.prices":             "Price changes",
+	"web.investments.sum.fees":               "Fees taken",
+	"web.investments.sum.now":                "Now",
+	"web.investments.sum.return":             "Your investments returned {percent}% since {day}.",
+	"web.investments.sum.return.down":        "Your investments lost {percent}% since {day}.",
+	"web.investments.sum.return.yearly":      "Your investments returned {percent}% a year since {day}.",
+	"web.investments.sum.return.down.yearly": "Your investments lost {percent}% a year since {day}.",
+	"web.investments.sum.yours":              "Counting the days money came in and went out, yours returned {percent}% since {day}.",
+	"web.investments.sum.yours.down":         "Counting the days money came in and went out, yours lost {percent}% since {day}.",
+	"web.investments.sum.yours.yearly":       "Counting the days money came in and went out, yours returned {percent}% a year since {day}.",
+	"web.investments.sum.yours.down.yearly":  "Counting the days money came in and went out, yours lost {percent}% a year since {day}.",
+
+	"web.investments.held":             "What you hold",
+	"web.investments.by":               "Sort holdings",
+	"web.investments.by.account":       "By account",
+	"web.investments.by.gain":          "By gain",
+	"web.investments.byGain":           "Largest gain first",
+	"web.investments.price":            "{price}, as of {day}",
+	"web.investments.price.undated":    "{price}, no date",
+	"web.investments.price.old":        "Old price",
+	"web.investments.at":               "{shares} at {price}",
+	"web.investments.undated":          "Some prices have no date, so nobody can say how old they are. They get one when you update them.",
+	"web.investments.price.none":       "No price yet",
+	"web.investments.gain.up":          "Up {amount}, {percent}% since you bought it",
+	"web.investments.gain.up.amount":   "Up {amount} since you bought it",
+	"web.investments.gain.down":        "Down {amount}, {percent}% since you bought it",
+	"web.investments.gain.down.amount": "Down {amount} since you bought it",
+	"web.investments.gain.none":        "Worth what you paid",
+	"web.investments.gain.none.amount": "Worth what you paid",
+	"web.investments.gain.noCost":      "You have not said what you paid",
+	"web.investments.gain.free":        "Got for free",
+	"web.investments.cash":             "Cash and other",
+	"web.investments.leftOut":          "Not in the totals",
+	"web.investments.about":            "About {amount}",
+
+	"web.investments.mix":              "What the money is in",
+	"web.investments.mix.by":           "Sort by",
+	"web.investments.mix.class":        "Kind",
+	"web.investments.mix.industry":     "Industry",
+	"web.investments.mix.region":       "Region",
+	"web.investments.mix.none":         "Not sorted yet",
+	"web.investments.mix.share":        "{percent}%",
+	"web.investments.mix.want":         "You want {percent}",
+	"web.investments.mix.on":           "Just as much as you want",
+	"web.investments.mix.ask":          "Set targets",
+	"web.investments.kind.stocks":      "Stocks",
+	"web.investments.kind.bonds":       "Bonds",
+	"web.investments.kind.mixed":       "Mixed funds",
+	"web.investments.kind.property":    "Real estate",
+	"web.investments.kind.commodities": "Gold and other goods",
+	"web.investments.kind.crypto":      "Crypto",
+	"web.investments.kind.cash":        "Cash",
+	"web.investments.kind.other":       "Other",
+
+	"web.investments.fees":         "What it costs",
+	"web.investments.fees.says":    "About {amount} a year in fund fees.",
+	"web.investments.fees.none":    "No fees entered. A fund takes its fee without sending a bill, so it is easy to miss.",
+	"web.investments.fees.enter":   "Enter the fee of {name}",
+	"web.investments.fees.rate":    "{percent}% a year",
+	"web.investments.sold":         "Sold",
+	"web.investments.sold.reports": "Reports",
+}
+
+var pagePlurals = map[string]i18n.PluralForms{
+	"web.investments.answer.unknown": {One: "That leaves out {count} holding whose cost or price is missing.", Other: "That leaves out {count} holdings whose cost or price is missing."},
+	"web.investments.answer.earned":  {One: "In the last month they earned {amount}.", Other: "In the last {count} months they earned {amount}."},
+	"web.investments.answer.lost":    {One: "In the last month they lost {amount}.", Other: "In the last {count} months they lost {amount}."},
+	"web.investments.old.all":        {One: "The price needs a look", Other: "All {count} prices need a look"},
+	"web.investments.old":            {One: "{count} of {total} prices needs a look", Other: "{count} of {total} prices need a look"},
+	"web.investments.check":          {One: "{count} balance needs confirming", Other: "{count} balances need confirming"},
+	"web.investments.mix.over":       {One: "{points} point more than you want, about {amount}", Other: "{points} points more than you want, about {amount}"},
+	"web.investments.mix.under":      {One: "{points} point less than you want, about {amount}", Other: "{points} points less than you want, about {amount}"},
+	"web.investments.fees.missing":   {One: "{count} holding has no fee entered.", Other: "{count} holdings have no fee entered."},
+	"web.investments.sold.unknown":   {One: "{count} without a known cost is not in the sum", Other: "{count} without a known cost are not in the sum"},
+}

@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MIT
+
+package investments
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strconv"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// groups are what the import would do, the changes first and what stays as it is last.
+func (a *importing) groups(ctx context.Context, seen investments.ImportPreview) []design.Group {
+	var out []design.Group
+	add := func(id string, rows []design.Row) {
+		if len(rows) > 0 {
+			out = append(out, design.Group{ID: id, Title: i18n.T(ctx, "web.investments.check."+id), Rows: rows})
+		}
+	}
+	rowsOf := func(list []investments.ImportRow, row func(context.Context, investments.ImportRow) design.Row) []design.Row {
+		rows := make([]design.Row, len(list))
+		for i, item := range list {
+			rows[i] = row(ctx, item)
+		}
+		return rows
+	}
+	add("new", rowsOf(seen.New, a.comes))
+	add("changed", rowsOf(seen.Changed, a.changes))
+	add("missing", rowsOf(seen.Missing, a.lacks))
+	left := make([]design.Row, len(seen.LeftOut))
+	for i, skipped := range seen.LeftOut {
+		left[i] = a.skipped(ctx, skipped)
+	}
+	add("leftOut", left)
+	add("same", rowsOf(seen.Same, stays))
+	return out
+}
+
+func rowID(r investments.ImportRow) string {
+	return cmp.Or(r.HoldingID, "line-"+strconv.Itoa(r.Line))
+}
+
+// is writes what a file or the household says about a holding.
+func is(ctx context.Context, a investments.Amounts) []design.Fact {
+	facts := []design.Fact{{Text: many(ctx, "web.investments.check.held", a.Shares)}}
+	if a.Price != nil {
+		facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.investments.check.price", i18n.Str("price", price(*a.Price)))})
+	}
+	if a.Cost != nil {
+		facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.investments.check.cost", i18n.Str("amount", exact(*a.Cost)))})
+	}
+	return facts
+}
+
+func (a *importing) comes(ctx context.Context, r investments.ImportRow) design.Row {
+	return design.Row{ID: rowID(r), Title: cmp.Or(r.Name, r.Ticker), Facts: is(ctx, *r.After), Menu: a.leave(r)}
+}
+
+func stays(ctx context.Context, r investments.ImportRow) design.Row {
+	return design.Row{ID: rowID(r), Title: cmp.Or(r.Name, r.Ticker), Facts: is(ctx, *r.After)}
+}
+
+func (a *importing) changes(ctx context.Context, r investments.ImportRow) design.Row {
+	out := design.Row{ID: rowID(r), Title: cmp.Or(r.Name, r.Ticker), Menu: a.leave(r)}
+	becomes := func(before, after string) {
+		if before != after {
+			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.investments.check.becomes", i18n.Str("before", before), i18n.Str("after", after))})
+		}
+	}
+	becomes(many(ctx, "web.investments.check.held", r.Before.Shares), many(ctx, "web.investments.check.held", r.After.Shares))
+	unknown := i18n.T(ctx, "web.investments.fact.unknown")
+	priceOf := func(a *investments.Amounts) string {
+		if a.Price == nil {
+			return unknown
+		}
+		return price(*a.Price)
+	}
+	costOf := func(a *investments.Amounts) string {
+		if a.Cost == nil {
+			return i18n.T(ctx, "web.investments.check.cost.unknown")
+		}
+		return i18n.T(ctx, "web.investments.check.cost", i18n.Str("amount", exact(*a.Cost)))
+	}
+	becomes(priceOf(r.Before), priceOf(r.After))
+	becomes(costOf(r.Before), costOf(r.After))
+	if r.Fewer != 0 {
+		out.Note, out.NoteTone = i18n.T(ctx, "web.investments.check.fewer", i18n.Str("shares", howMany(r.Fewer))), design.Watch
+	}
+	return out
+}
+
+// lacks is a holding that is not in the file. That is no reason to delete it, so somebody has to say
+// that it is gone.
+func (a *importing) lacks(ctx context.Context, r investments.ImportRow) design.Row {
+	return design.Row{
+		ID: rowID(r), Title: cmp.Or(r.Name, r.Ticker), Facts: is(ctx, *r.Before),
+		Switch: &design.Switch{
+			On: slices.Contains(a.file.Peek().GoneIDs, r.HoldingID), Label: i18n.T(ctx, "web.investments.check.gone", nameOf(r.Name, r.Ticker)),
+			Set: func(gone bool) {
+				a.change(func(file *investments.Import) {
+					file.GoneIDs = slices.DeleteFunc(file.GoneIDs, func(id string) bool { return id == r.HoldingID })
+					if gone {
+						file.GoneIDs = append(file.GoneIDs, r.HoldingID)
+					}
+				})
+			},
+		},
+	}
+}
+
+func (a *importing) leave(r investments.ImportRow) []widgets.MenuEntry {
+	return []widgets.MenuEntry{{ID: "leave", Label: kit.Msg("web.investments.check.skip"), OnSelect: func() {
+		a.change(func(file *investments.Import) {
+			file.LeaveOut = append(file.LeaveOut, append([]int{r.Line}, r.Lines...)...)
+		})
+	}}}
+}
+
+func (a *importing) skipped(ctx context.Context, s investments.SkippedLine) design.Row {
+	number := i18n.Str("line", strconv.Itoa(s.Line))
+	out := design.Row{ID: "left-" + strconv.Itoa(s.Line), Title: cmp.Or(s.Name, i18n.T(ctx, "web.investments.check.line", number)), Detail: i18n.T(ctx, "web.investments.why."+string(s.Reason), i18n.Str("text", s.Text))}
+	if s.Reason == investments.ByChoice {
+		out.Menu = []widgets.MenuEntry{{ID: "take", Label: kit.Msg("web.investments.check.take"), OnSelect: func() {
+			a.change(func(file *investments.Import) {
+				file.LeaveOut = slices.DeleteFunc(file.LeaveOut, func(line int) bool { return line == s.Line })
+			})
+		}}}
+	}
+	return out
+}

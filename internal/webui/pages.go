@@ -70,7 +70,7 @@ func pages(host *apphost.Host, examples bool) []page {
 		{id: "events", path: "/events", page: events.Page(host.Events), copy: events.Copy},
 		{id: "reports", path: "/reports", page: on(host.Reports, reports.Example, reports.Page, examples), copy: reports.Copy},
 		{id: "networth", path: "/networth", page: networth.Page(host.NetWorth), copy: networth.Copy},
-		{id: "investments", path: "/investments", page: on(host.Investments, investments.Example, investments.Page, examples), copy: investments.Copy},
+		{id: "investments", path: "/investments", page: investments.Page(host.Investments), copy: investments.Copy},
 		{id: "health", path: "/health", page: on(host.Health, health.Example, health.Page, examples), copy: health.Copy},
 		{id: "plan", path: "/plan", page: on(host.FixPlan, fixplan.Example, fixplan.Page, examples), copy: fixplan.Copy},
 		{id: "assistant", path: "/assistant", page: on(host.Assistant, assistant.Example, assistant.Page, examples), copy: assistant.Copy},
