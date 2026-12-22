@@ -197,3 +197,17 @@ type Checked struct { Value Value; Parts []FigurePart; Problem *kernel.Problem; 
 **9e. Other pages.** Home: "Build a tile" → `/studio?open=new`. Rules: "Workflows in Studio" → `/studio?view=workflows`; To-do can use it too. Accounts: `open=transfer` and `open=spare` (designed). Custom pages: section 4a.
 
 **9f. Widgets:** [#220](https://github.com/monstercameron/GoWebFrameWidgets/issues/220) `ExpressionEditor` writes `${name}` and shows all 350 names; until then `FormulaInput` is a text field with a search for figures beside it. [#221](https://github.com/monstercameron/GoWebFrameWidgets/issues/221) `NodeEditor` draws no lines; until then steps are a list on every width. `RuleBuilder` is not used: its actions hold one text, and a transfer needs two accounts and an amount. Werks: nothing.
+
+## 10. Second pass (Dec 22): what differs from the text above
+Where this disagrees with sections 2 to 8, this holds.
+
+- **Each view begins with one sentence about what can be made in it**, also when nothing has been made: "Make your own tiles, figures, workflows and pages." The counts follow. When something needs a repair, that is the first sentence.
+- **Tiles and Workflows show a finished one first**, drawn from the household's own figures, with others to look at beside it. "Change and keep it" opens its form. A finished workflow shows its steps and what it would do right now. Somebody who may only look does not see this part.
+- **The household's own tiles stand as pictures**, in the width they have on a board; on a phone they are a list.
+- **What it counts** stands under every preview and in every figure: a sentence for each figure in the tile, what is in it and what is left out. A figure of the household's own without an explanation is explained by the figures it is made of.
+- **The form of a tile** begins with what most people change: title, figure, the line below, more figures (up to four), and where to show it. Target, comparison, time, width and how it is shown are under "More settings". A setting that changes nothing is hidden. A list of transactions can hold payments only, or income only.
+- **A tile made of steps** keeps working and is drawn on every board. There is no form for its steps here yet; `RepeatInput` for steps and the canvas (Widgets#221) are still to come.
+- **Figures**: the search stays in the address when a figure is opened and closed.
+- **Pages**: a new page opens at once with its settings. Name, sentence and address of one that exists are changed on the page itself, at `/p/<slug>?open=settings`; order, menu and deleting stay here.
+- **Workflows**: the history shows six runs and more on request. `?open=new&from=<ready id>`, `from=empty` and `from=copy:<id>` open the form filled in. The form says all the time what the workflow would do now, by the calculation of a real run. Spare money can be turned on and off and run here; it is set up on Accounts.
+- **Checks**: `tools/webpreview/pages/studio.mjs`, run on GitHub with `scripts/port-look.sh tip --script studio.mjs`.
