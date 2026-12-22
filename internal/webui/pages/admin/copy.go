@@ -5,4 +5,73 @@ package admin
 import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{}
+var Copy = i18n.Catalog{
+	Messages: map[string]string{
+		"web.admin.title":   "Server admin",
+		"web.admin.console": "Open the console",
+		"web.admin.again":   "Check again",
+
+		"web.admin.answer.none":      "Nobody is waiting for access.",
+		"web.admin.answer.noUsers":   "Your server has no users yet.",
+		"web.admin.answer.unchecked": "Who is waiting could not be checked.",
+
+		"web.admin.waiting":         "Waiting for access",
+		"web.admin.waiting.note":    "These are the names the devices give themselves. Approve a device in the console only if you know whose it is.",
+		"web.admin.waiting.asked":   "Asked at {time}",
+		"web.admin.waiting.ends":    "Ends at {time}",
+		"web.admin.waiting.unnamed": "Device without a name",
+
+		"web.admin.users":        "Users",
+		"web.admin.users.more":   "Show {count} more",
+		"web.admin.user.device":  "Device user, ends in {end}",
+		"web.admin.user.unnamed": "User, ends in {end}",
+
+		"web.admin.status.suspended": "Suspended",
+		"web.admin.status.late":      "Payment late",
+		"web.admin.status.never":     "Never synced",
+		"web.admin.status.synced":    "Synced {day}",
+		"web.admin.role.owner":       "Owner",
+		"web.admin.role.viewer":      "Can only look",
+		"web.admin.plan.monthly":     "Pays monthly",
+		"web.admin.plan.yearly":      "Pays yearly",
+		"web.admin.plan.other":       "Plan: {name}",
+		"web.admin.plan.trial":       "On trial",
+		"web.admin.plan.canceled":    "Canceled",
+		"web.admin.joined":           "Joined {day}",
+
+		"web.admin.server":          "The server",
+		"web.admin.server.files":    "Stored files",
+		"web.admin.server.requests": "AI requests today (UTC)",
+		"web.admin.server.tokens":   "AI tokens today (UTC)",
+		"web.admin.server.checked":  "Checked",
+
+		"web.admin.subs":            "Subscriptions",
+		"web.admin.subs.active":     "Active",
+		"web.admin.subs.trial":      "On trial",
+		"web.admin.subs.late":       "Payment late",
+		"web.admin.subs.canceled":   "Canceled",
+		"web.admin.subs.income":     "Income per month",
+		"web.admin.subs.incomeNote": "Active subscriptions at the price of their plan, before fees. A yearly one counts as a twelfth.",
+
+		"web.admin.noServer.title":    "This app has no server",
+		"web.admin.noServer.text":     "This page is for people who run a CashFlux server. Everything else works without one.",
+		"web.admin.noServer.do":       "Connect a server",
+		"web.admin.signedOut.title":   "Sign in to see your server",
+		"web.admin.signedOut.text":    "Use the owner's sign-in. Your budget stays on this device either way.",
+		"web.admin.signedOut.do":      "Sign in",
+		"web.admin.refused.title":     "Only for the owner of the server",
+		"web.admin.refused.text":      "The server did not accept you as an owner. Whoever runs it can change that in the console.",
+		"web.admin.refused.do":        "Go to Home",
+		"web.admin.unsupported.title": "This server has no admin page",
+		"web.admin.unsupported.text":  "It may be an older version, or part of another app.",
+	},
+	Plurals: map[string]i18n.PluralForms{
+		"web.admin.answer.waiting": {One: "{number} device is waiting for access.", Other: "{number} devices are waiting for access."},
+		"web.admin.answer.users":   {One: "Your server has {number} user.", Other: "Your server has {number} users."},
+		"web.admin.devices":        {One: "{count} device", Other: "{count} devices"},
+		"web.admin.subs.unpriced": {
+			One:   "It leaves out {count} subscription that has no known price.",
+			Other: "It leaves out {count} subscriptions that have no known price.",
+		},
+	},
+}
