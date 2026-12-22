@@ -3,6 +3,7 @@
 package design
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"slices"
@@ -22,6 +23,10 @@ type StripDay struct {
 	Day time.Time
 	// Amount is how much ink the day gets. It is not below zero.
 	Amount money.Money
+	// Count is the ink of a day without an amount, such as how many changes it had, and Value is read
+	// out instead of Amount: "6 changes".
+	Count int
+	Value string
 	// Open says why the day has no ink although something happened on it, such as "No exchange rate
 	// for CHF". It is read out instead of Amount.
 	Open string
@@ -35,6 +40,8 @@ type StripOpts struct {
 	// happened, in order. The others stay without ink.
 	Month rx.Getter[time.Time]
 	Days  rx.Getter[[]StripDay]
+	// From and To are used instead of Month for a stretch of up to five weeks.
+	From, To rx.Getter[time.Time]
 	// Today is the last day before those that are still to come.
 	Today rx.Getter[time.Time]
 	// Monday says that weeks begin on Monday and not on Sunday. On a phone the strip has two weeks
@@ -44,8 +51,8 @@ type StripOpts struct {
 	Chosen rx.Getter[time.Time]
 }
 
-// StripPicture draws the days of a month side by side, each with as much ink as was spent on it. A
-// press on a day calls ShowpieceOpts.Choose with its id, which DayOfPart reads back.
+// StripPicture draws the days of a month or of some weeks side by side, each with as much ink as was
+// spent on it or happened on it. A press on a day calls ShowpieceOpts.Choose with its id, which DayOfPart reads back.
 func StripPicture(o StripOpts) Picture {
 	s := &stripPicture{StripOpts: o, cells: map[string]*h.ElRef{}}
 	return Picture{parts: s.parts, rest: s.resting, draw: s.draw}
@@ -98,11 +105,24 @@ var (
 	}}
 )
 
-// days are all days of the month.
+// span is the first and the last day of the strip.
+func (s *stripPicture) span(t *rx.Track) (first, last time.Time) {
+	if s.From != nil && s.To != nil {
+		return s.From(t), s.To(t)
+	}
+	first = s.Month(t)
+	return first, first.AddDate(0, 1, -1)
+}
+
+// stripMost is the largest number of days a strip has.
+const stripMost = 35
+
+// days are all days of the strip.
 func (s *stripPicture) days(t *rx.Track) []StripDay {
-	first, some := s.Month(t), s.Days(t)
+	some := s.Days(t)
+	first, last := s.span(t)
 	var out []StripDay
-	for day := first; day.Month() == first.Month(); day = day.AddDate(0, 0, 1) {
+	for day := first; !day.After(last) && len(out) < stripMost; day = day.AddDate(0, 0, 1) {
 		at := slices.IndexFunc(some, func(d StripDay) bool { return dayID(d.Day) == dayID(day) })
 		if at >= 0 {
 			out = append(out, some[at])
@@ -124,6 +144,8 @@ func (s *stripPicture) parts(t *rx.Track) []PicturePart {
 		out[i] = PicturePart{ID: dayID(d.Day), Name: d.Day.Format("Mon, Jan 2"), Value: FullAmount(d.Amount), Note: d.Note}
 		if d.Open != "" {
 			out[i].Value, out[i].Tone = d.Open, Watch
+		} else if d.Value != "" {
+			out[i].Value = d.Value
 		}
 	}
 	return out
@@ -136,9 +158,10 @@ func (s *stripPicture) resting(t *rx.Track) string {
 	}
 	days := s.Days(t)
 	if len(days) == 0 {
-		return dayID(s.Month(t))
+		first, _ := s.span(t)
+		return dayID(first)
 	}
-	return dayID(slices.MaxFunc(days, func(a, b StripDay) int { return int(math.Copysign(1, PlotValue(a.Amount)-PlotValue(b.Amount))) }).Day)
+	return dayID(slices.MaxFunc(days, func(a, b StripDay) int { return cmp.Compare(a.ink(), b.ink()) }).Day)
 }
 
 func (s *stripPicture) chosen(t *rx.Track) string {
@@ -151,13 +174,21 @@ func (s *stripPicture) chosen(t *rx.Track) string {
 	return ""
 }
 
+// ink is how much the day has, in its own measure.
+func (d StripDay) ink() float64 {
+	if d.Count > 0 {
+		return float64(d.Count)
+	}
+	return PlotValue(d.Amount)
+}
+
 // share is the ink of a day against the day with the most. A little is still to be seen.
-func (s *stripPicture) share(t *rx.Track, amount money.Money) float64 {
+func (s *stripPicture) share(t *rx.Track, day StripDay) float64 {
 	most := 0.0
 	for _, d := range s.Days(t) {
-		most = max(most, PlotValue(d.Amount))
+		most = max(most, d.ink())
 	}
-	now := PlotValue(amount)
+	now := day.ink()
 	if now <= 0 || most <= 0 {
 		return 0
 	}
@@ -166,7 +197,8 @@ func (s *stripPicture) share(t *rx.Track, amount money.Money) float64 {
 
 // place is the column of a day on a phone, from 1 to 14.
 func (s *stripPicture) place(t *rx.Track, i int) int {
-	before := int(s.Month(t).Weekday())
+	first, _ := s.span(t)
+	before := int(first.Weekday())
 	if s.Monday {
 		before = (before + 6) % 7
 	}
@@ -197,9 +229,17 @@ func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDa
 		css.BindProp("--place", func(t *rx.Track) string { return writeWhole(int64(s.place(t, at.Get(t)))) }),
 		h.Div(stripWell.Sheet(), h.BindAttr("data-later", func(t *rx.Track) string { return boolText(item.Get(t).Day.After(s.Today(t))) }),
 			h.IfElse(func(t *rx.Track) bool { return item.Get(t).Open != "" }, func(context.Context) h.Node { return h.Div(stripOpen.Sheet(), h.Data("open", "")) }, func(context.Context) h.Node {
-				return h.Div(stripInk.Sheet(), css.BindPercent("--share", func(t *rx.Track) float64 { return 100 * s.share(t, item.Get(t).Amount) }))
+				return h.Div(stripInk.Sheet(), css.BindPercent("--share", func(t *rx.Track) float64 { return 100 * s.share(t, item.Get(t)) }))
 			})),
-		h.Span(h.Text(func(t *rx.Track) string { return item.Get(t).Day.Format("2") })))
+		h.Span(h.Text(func(t *rx.Track) string { return s.under(item.Get(t).Day) })))
+}
+
+// under is what stands below a day: its number, or in a stretch the name of a month that begins.
+func (s *stripPicture) under(day time.Time) string {
+	if s.From != nil && day.Day() == 1 {
+		return day.Format("Jan")
+	}
+	return day.Format("2")
 }
 
 // find is the day under the pointer, or the nearest one.

@@ -67,3 +67,28 @@ func TestStripDrawsEveryDay(t *testing.T) {
 		t.Errorf("the chosen day is not read out, but %q", got)
 	}
 }
+
+// A stretch of weeks may cross into another month, and what has no amount is counted.
+func TestStripCountsWhatHappenedInSomeWeeks(t *testing.T) {
+	first := time.Date(2026, time.November, 25, 0, 0, 0, 0, time.UTC)
+	last := first.AddDate(0, 0, 27)
+	var days []design.StripDay
+	for i := range 28 {
+		days = append(days, design.StripDay{Day: first.AddDate(0, 0, i), Value: "No changes"})
+	}
+	days[5].Count, days[5].Value, days[5].Note = 6, "6 changes", "4 by you"
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.StripPicture(design.StripOpts{From: rx.Const(first), To: rx.Const(last), Today: rx.Const(last), Days: rx.Const(days)})})
+	slider := s.Find("slider", "Rent takes most of it")
+	if got, _ := slider.Attr("aria-valuetext"); got != "Mon, Nov 30: 6 changes, 4 by you" {
+		t.Errorf("it rests on %q", got)
+	}
+	slider.KeyDown("ArrowRight")
+	s.Flush()
+	if got, _ := slider.Attr("aria-valuetext"); got != "Tue, Dec 1: No changes" {
+		t.Errorf("the next day is %q", got)
+	}
+	cells := s.QueryAll("[data-day]")
+	if len(cells) != 28 || cells[0].Text() != "25" || cells[6].Text() != "Dec" {
+		t.Errorf("%d days", len(cells))
+	}
+}

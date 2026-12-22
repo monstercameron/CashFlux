@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -21,10 +22,13 @@ import (
 //
 // Stands in for monstercameron/GoWebFrameWidgets#204.
 func Fold[T any](label kit.Text, fields ...widgets.FormField[T]) []widgets.FormField[T] {
-	open := rx.New(false)
-	for _, field := range fields {
-		open.Set(open.Peek() || filledIn(field))
-	}
+	return FoldOpen(label, slices.ContainsFunc(fields, filledIn[T]), fields...)
+}
+
+// FoldOpen is Fold for fields that the kernel fills in itself, so that a value does not say that
+// somebody chose it. The page says whether it starts open. It still opens when a field is refused.
+func FoldOpen[T any](label kit.Text, from bool, fields ...widgets.FormField[T]) []widgets.FormField[T] {
+	open := rx.New(from)
 	refused := func(t *rx.Track) bool {
 		wrong := false
 		for _, field := range fields { // all of them, so that every one is followed

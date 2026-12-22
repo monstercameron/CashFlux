@@ -30,6 +30,7 @@ func TestSettingList(t *testing.T) {
 			design.Setting{ID: "shared", Label: kit.Lit("Shared"), When: household.Get, Reading: rx.Const("Ana")})
 	})
 	expect(t, len(s.QueryAll("[data-setting]")), 2)
+	expect(t, len(s.QueryAll("ul[data-untitled]")), 0)
 	s.Press("button", "Change")
 	expect(t, pressed, 1)
 	// "Change" alone does not say what.
@@ -40,6 +41,24 @@ func TestSettingList(t *testing.T) {
 	s.Find("switch", "Show cents")
 	household.Set(true)
 	s.WaitFor("the setting for several people", func() bool { return len(s.QueryAll("[data-setting]")) == 3 })
+}
+
+// The setting that comes first loses its line, also when the one before it is not shown.
+func TestTheFirstSettingWithoutATitle(t *testing.T) {
+	household := rx.New(false)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.SettingList(ctx, kit.Text{},
+			design.Setting{ID: "shared", Label: kit.Lit("Shared"), When: household.Get, Reading: rx.Const("Ana")},
+			design.Setting{ID: "base", Label: kit.Lit("Main currency"), Reading: rx.Const("US dollar")})
+	})
+	first := func() string {
+		id, _ := s.QueryAll("[data-setting]")[0].Attr("data-setting")
+		return id
+	}
+	expect(t, len(s.QueryAll("ul[data-untitled]")), 1)
+	expect(t, first(), "base")
+	household.Set(true)
+	s.WaitFor("the setting for several people to come first", func() bool { return first() == "shared" })
 }
 
 func TestConfirmName(t *testing.T) {

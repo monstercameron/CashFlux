@@ -111,6 +111,7 @@ func comparePart(ctx context.Context, _ *router.Context) h.Node {
 			Control: func(ctx context.Context) h.Node {
 				return design.WhatIf(ctx, design.WhatIfOpts{
 					ID: "extra", Label: kit.Lit("More each month"), Value: stop, Stops: 11, Format: func(i int) string { return design.AmountText(dollarsOf(float64(i) * 50)) },
+					Marks: []kit.SliderMark{{Value: 0, Label: kit.Lit("As now")}, {Value: 4, Label: kit.Lit("What is left over")}},
 					Says: func(t *rx.Track) []design.Sentence {
 						return []design.Sentence{design.Written(design.Word("a", "Debt free in "), design.Figure("b", fmt.Sprintf("%d months", months(t)), design.Good), design.Word("c", fmt.Sprintf(", %d months sooner.", len(debt(0))-months(t))))}
 					},

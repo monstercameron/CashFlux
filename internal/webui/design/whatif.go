@@ -22,6 +22,8 @@ type WhatIfOpts struct {
 	// dragged, so the page has worked out every stop beforehand.
 	Value *rx.Signal[float64]
 	Stops int
+	// Marks name stops above the slider: "Today", "Good". Their Value is counted like Value.
+	Marks []kit.SliderMark
 	// Format writes a stop: "$150.00".
 	Format func(stop int) string
 	// Says is what this stop comes to, in one sentence: "Debt free in March 2029, and $1,204.00
@@ -57,7 +59,7 @@ func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
 		// While it is dragged only the slider speaks. The sentence is read out when it rests.
 		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(heard.Get)),
 		kit.Slider(ctx, kit.SliderOpts{
-			Common: kit.Common{ID: o.ID}, Label: o.Label, Value: o.Value, Max: float64(max(o.Stops-1, 1)), Step: 1,
+			Common: kit.Common{ID: o.ID}, Label: o.Label, Value: o.Value, Max: float64(max(o.Stops-1, 1)), Step: 1, Marks: o.Marks,
 			Format: func(v float64) string { return o.Format(min(max(int(v), 0), o.Stops-1)) },
 			OnChange: func(v float64) {
 				heard.Set(spoken(ctx, o.Says(rx.Untracked())))

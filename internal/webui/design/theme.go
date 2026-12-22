@@ -78,5 +78,12 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		// The columns of the bottom bar follow their words, so that "Transactions" fits on a small
 		// phone. The widget makes them equal: monstercameron/GoWebFrameWidgets#254.
 		css.Global(css.LayerWhen, "nav[data-fits] > ul", css.Decls("grid-auto-columns: auto")),
+		// With large text its words grow as far as all of them fit, instead of being cut off.
+		css.Global(css.LayerWhen, "nav[data-fits] :is(a, button)", css.Decls("font-size: min(var(--fw-text-xs), 3.6vw)")),
+		// What opens below a line of text is as tall as a finger needs. The widget forgets that for its
+		// quiet form: monstercameron/GoWebFrameWidgets#263.
+		css.GlobalMedia(css.LayerWhen, ds.Coarse, "summary[data-quiet]", css.Decls("min-block-size: var(--fw-touch-target)")),
+		// Without a title there is nothing for the first setting to be kept apart from.
+		css.Global(css.LayerWhen, "ul[data-untitled] > li:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
 	}, theme.Globals()...), paperCSS(theme)...)
 }
