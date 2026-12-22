@@ -9,8 +9,10 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -121,5 +123,26 @@ func TestEditorOnAPage(t *testing.T) {
 	s.WaitFor("the message", func() bool { return strings.Contains(s.Text(), "Changed") })
 	if strings.Contains(s.Text(), "Undo") {
 		t.Error("a final change can be undone")
+	}
+}
+
+// What follows a form may take its time to appear. The page must not stop when that is the moment
+// the form's task ends (GoWebFrameWidgets#236).
+func TestEditorMakesRoomSlowly(t *testing.T) {
+	for i := range 20 {
+		saved := rx.New(false)
+		s := draw(t, webuitest.New(t), func(context.Context) h.Node {
+			return h.Key(saved.Get, func(ctx context.Context, done bool) h.Node {
+				if done {
+					return h.P(h.Text(rx.Const("The record")))
+				}
+				return design.Editor(ctx, design.EditorOpts[record]{
+					Initial: savings(), Fields: recordFields, SaveLabel: kit.Lit("Save"), Save: (&saver{}).save,
+					Close: func() { time.AfterFunc(time.Duration(40+i)*time.Millisecond, func() { saved.Set(true) }) },
+				})
+			})
+		})
+		s.Press("button", "Save")
+		s.WaitFor("what follows", func() bool { return strings.Contains(s.Text(), "The record") })
 	}
 }
