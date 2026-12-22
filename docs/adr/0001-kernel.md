@@ -64,6 +64,8 @@ Every area already exists as an empty package and is registered in `internal/ker
 
 ## Money
 
+[0002](0002-money.md) is the standard for money: one sign, exact, tied out, once, and never silently wrong. In code it means:
+
 - An amount is `money.Money`: whole minor units and a currency. Never `float64`.
 - Add with `Add`, `SumMinor` or `kernel.Summer`. They report overflow and different currencies as errors.
 - **A total over several currencies is a `kernel.Total`.** It lists the currencies that had no rate, and the page has to say so. Never treat a missing rate as 1, as 0 or as a reason to leave a row out quietly.

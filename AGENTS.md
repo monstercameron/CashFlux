@@ -63,7 +63,8 @@ screens budget, vet, tests and coverage (90%), TLA+, Lean. Never weaken, skip or
    in the same commit, and the code it replaces is deleted.
 2. **Follow the reference area**, `internal/kernel/events`: one `API` interface, `New`, commands and
    queries, stamps on edits, ids from the caller, problem codes that are copy keys.
-3. **Money is exact.** `money.Money`, `money.Rate`, `money.Allocate`, `kernel.Total`. No `float64`, and no
+3. **Money is exact, and the books balance.** [`docs/adr/0002-money.md`](./docs/adr/0002-money.md) is
+   the standard; a money bug comes before all other work. `money.Money`, `money.Rate`, `money.Allocate`, `kernel.Total`. No `float64`, and no
    total that hides a missing exchange rate. Formulas that produce money are proved in Lean, and Go
    is tested against the proved model.
 4. **Sequences are specified in TLA+**, with a broken configuration for every guard.
