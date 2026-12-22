@@ -5,11 +5,13 @@ package planning
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -92,11 +94,18 @@ func TestLoanPaymentsCannotBeSpent(t *testing.T) {
 	back := row("car-in", day(2, 5), 30000)
 	back.AccountID, back.TransferAccountID = "car", "chk"
 	kerneltest.Seed(t, f, kernel.Transactions, pay, back)
-	if got := must(api.Purchase(t.Context(), PurchaseTry{}))(t); got.Pace.Kept != usd(90000) || got.Pace.Months[2].Amount != usd(70000) {
+	try := PurchaseTry{Price: "6000", Month: day(6, 1)}
+	got := must(api.Purchase(t.Context(), try))(t)
+	if p := got.Pace; p.Kept != usd(90000) || p.Before != usd(100000) || p.Debts == nil || *p.Debts != usd(10000) {
 		t.Errorf("pace %+v", got.Pace)
 	}
-	if got := must(api.Year(t.Context(), ""))(t); got.Pace.Kept != usd(100000) || got.Pace.Months[2].Amount != usd(100000) {
-		t.Errorf("pace %+v", got.Pace)
+	// Both start from the same month, and the sum shows what the debts take.
+	if sum := told(t, got); sum != "free 3700 usual 3000 debts -300 have 6400 price -6000 left 400 " {
+		t.Error(sum)
+	}
+	year := must(api.Year(t.Context(), ""))(t).Pace
+	if year.Kept != usd(100000) || year.Before != got.Pace.Before || year.Debts != nil || !slices.Equal(year.Months, got.Pace.Months) || year.Months[2].Amount != usd(100000) {
+		t.Errorf("pace %+v", year)
 	}
 }
 
@@ -157,6 +166,56 @@ func TestGoalsThatWaitCountFromTheirMonthOn(t *testing.T) {
 
 // Every answer needs its records. What cannot be read is an error and never a zero.
 func TestARecordThatCannotBeReadIsNoAnswer(t *testing.T) {
+	all := []string{"cash", "purchase", "year", "plan"}
+	for table, wanted := range map[string][]string{
+		kernel.Accounts.Table():     append([]string{"retirement"}, all...),
+		kernel.Transactions.Table(): append([]string{"retirement"}, all...),
+		kernel.TxnLinks.Table():     append([]string{"retirement"}, all...),
+		kernel.Recurring.Table():    all,
+		kernel.Goals.Table():        all,
+		kernel.Earmarks.Table():     {"cash", "purchase"},
+		kernel.Plans.Table():        {"year"},
+	} {
+		t.Run(table, func(t *testing.T) {
+			f, api := usual(t, pension(100))
+			must(api.AddPlan(t.Context(), draft("trip", nil)))(t)
+			f.Unreadable("every kind of record in turn cannot be read")
+			f.Store.Write(t, table, "zz-broken", "not a record")
+			fail(t, api, wanted)
+		})
+	}
+}
+
+// What does not fit into an amount is an error as well, and never another amount.
+func TestAmountsThatDoNotFitAreNoAnswer(t *testing.T) {
+	const most = math.MaxInt64
+	for name, c := range map[string]struct {
+		accounts []domain.Account
+		due      []domain.Recurring
+		goals    []domain.Goal
+		wanted   []string
+	}{
+		"cash":       {accounts: []domain.Account{account("more", domain.TypeSavings, usd(most))}, wanted: []string{"cash", "purchase", "year"}},
+		"bills":      {due: []domain.Recurring{item("one", -most, day(3, 20)), item("two", -most, day(3, 21))}, wanted: []string{"cash", "purchase"}},
+		"goals":      {goals: []domain.Goal{{ID: "one", Name: "One", TargetAmount: usd(most), CurrentAmount: usd(0), TargetDate: day(3, 30)}, {ID: "two", Name: "Two", TargetAmount: usd(most), CurrentAmount: usd(0), TargetDate: day(3, 30)}}, wanted: []string{"purchase"}},
+		"retirement": {accounts: []domain.Account{pension(most), account("more", domain.TypeRetirement, usd(most))}, wanted: []string{"retirement", "year"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := usual(t)
+			if len(c.accounts) > 0 {
+				f.Broken("the balances do not fit into one amount", integrity.CheckNetWorth)
+			}
+			kerneltest.Seed(t, f, kernel.Accounts, c.accounts...)
+			kerneltest.Seed(t, f, kernel.Recurring, c.due...)
+			kerneltest.Seed(t, f, kernel.Goals, c.goals...)
+			fail(t, api, c.wanted)
+		})
+	}
+}
+
+// fail checks that the calls of these names return an error.
+func fail(t *testing.T, api API, wanted []string) {
+	t.Helper()
 	calls := map[string]func(context.Context, API) error{
 		"cash":       func(ctx context.Context, api API) error { return second(api.Cash(ctx, 30)) },
 		"purchase":   func(ctx context.Context, api API) error { return second(api.Purchase(ctx, PurchaseTry{Price: "5"})) },
@@ -168,24 +227,9 @@ func TestARecordThatCannotBeReadIsNoAnswer(t *testing.T) {
 			return second(api.EditPlan(ctx, PlanEdit{PlanDraft: draft("trip", nil)}))
 		},
 	}
-	all := []string{"cash", "purchase", "year", "plan"}
-	for table, wanted := range map[string][]string{
-		kernel.Accounts.Table():     append([]string{"retirement"}, all...),
-		kernel.Transactions.Table(): append([]string{"retirement"}, all...),
-		kernel.Recurring.Table():    all,
-		kernel.Goals.Table():        all,
-		kernel.Plans.Table():        {"year"},
-	} {
-		t.Run(table, func(t *testing.T) {
-			f, api := usual(t, pension(100))
-			must(api.AddPlan(t.Context(), draft("trip", nil)))(t)
-			f.Unreadable("every kind of record in turn cannot be read")
-			f.Store.Write(t, table, "zz-broken", "not a record")
-			for name, call := range calls {
-				if err := call(t.Context(), api); err == nil && slices.Contains(wanted, name) {
-					t.Errorf("%s ignored it", name)
-				}
-			}
-		})
+	for name, call := range calls {
+		if err := call(t.Context(), api); err == nil && slices.Contains(wanted, name) {
+			t.Errorf("%s ignored it", name)
+		}
 	}
 }

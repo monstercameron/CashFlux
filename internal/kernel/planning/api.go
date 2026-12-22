@@ -246,6 +246,8 @@ type Purchase struct {
 	Lines []Line
 	// Pace is nil without a usual month.
 	Pace *Pace
+	// Ahead is what the purchase does to the next 60 days. Nil without a price and for a later month.
+	Ahead *Ahead
 	// Missing are all currencies left out, sorted and without repeats.
 	Missing []string
 }
@@ -255,7 +257,7 @@ type Purchase struct {
 // added. LineMissing is the result when it is below zero, written above zero.
 type Line struct {
 	Kind LineKind
-	// Months is how many months LineUsual and LineGoals are for.
+	// Months is how many months LineUsual, LineDebts and LineGoals are for.
 	Months int
 	Amount money.Money
 }
@@ -266,8 +268,10 @@ type LineKind string
 // The lines, in their order. One whose amount is zero is left out, except LineFree, LinePrice and the
 // result. LineHave is only there for a later month.
 const (
-	LineFree  LineKind = "free"
+	LineFree LineKind = "free"
+	// LineUsual is Pace.Before and LineDebts Pace.Debts for the months.
 	LineUsual LineKind = "usual"
+	LineDebts LineKind = "debts"
 	LineGoals LineKind = "goals"
 	// LineKeep is what is missing of the amount to keep. What stays of it is not in LineFree.
 	LineKeep    LineKind = "keep"
@@ -279,11 +283,18 @@ const (
 
 // Pace is the usual month that an estimate goes on with.
 type Pace struct {
-	// Kept is what is left of Income. Below zero, more goes out than comes in. For a purchase, payments
-	// to debts booked as transfers are taken off as well, because that money cannot be spent; for net
-	// worth they change nothing.
-	Kept, Income money.Money
-	// Months are the one to three whole months behind it, oldest first, with what each of them kept.
+	// Before is what is left of Income after spending. Below zero, more goes out than comes in. It is the
+	// same amount for a purchase and for net worth.
+	Before, Income money.Money
+	// Debts is what payments to debts take out of Before in the pace of a purchase, because that money
+	// cannot be spent. Interest that was booked as spending is off Before already and not in it, so it can
+	// be below zero when nobody paid. Nil when it is nothing, and for net worth, which payments to debts
+	// do not change.
+	Debts *money.Money
+	// Kept is Before less Debts.
+	Kept money.Money
+	// Months are the one to three whole months behind it, oldest first, with what each of them kept in the
+	// terms of Before.
 	Months []DayAmount
 	// Goals is what the goals ask for in the coming month, nil when that is nothing. It is a part of Kept.
 	Goals *money.Money

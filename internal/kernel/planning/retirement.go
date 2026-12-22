@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -28,6 +30,8 @@ const (
 	neededShare = 400
 	// farthest is how many years ahead work can end.
 	farthest = 100
+	// lowerReturn is the yearly growth of Retirement.Lower, in hundredths of a percent.
+	lowerReturn = 400
 )
 
 // assumed are the assumptions as they are calculated with.
@@ -36,6 +40,8 @@ type assumed struct {
 	added  int64
 	spent  *int64
 	growth retirement.Assumptions
+	// brief leaves out what Lower does not show.
+	brief bool
 }
 
 func (s service) Retirement(ctx context.Context, try *Assumptions) (Retirement, error) {
@@ -85,8 +91,52 @@ func (s service) Retirement(ctx context.Context, try *Assumptions) (Retirement, 
 		if err != nil {
 			return out, err
 		}
-		return out, tooLarge("spent", out.work(with, base))
+		if out.KeptYear, err = keptYear(r, transactions, accounts, out.Today); err != nil {
+			return out, err
+		}
+		if err := out.work(with, base); err != nil || out.Then == nil || *out.Used.Return <= lowerReturn {
+			return out, tooLarge("spent", err)
+		}
+		return out, tooLarge("spent", out.lower(with, base))
 	})
+}
+
+// lower works the same out with a lower return.
+func (o *Retirement) lower(with assumed, base string) error {
+	with.growth.ReturnPct, with.brief = percentage(lowerReturn, 0), true
+	less := Retirement{Today: o.Today, Now: o.Now}
+	err := less.work(with, base)
+	o.Lower = &LowerReturn{Return: lowerReturn, End: less.End, LastsYears: less.LastsYears, Years: less.Years}
+	return err
+}
+
+// keptYear adds up what was kept in the last twelve whole months.
+func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []domain.Account, today time.Time) (*money.Money, error) {
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return nil, err
+	}
+	year, err := cashflow.Typical(budgeting.NewNettedLedger(transactions, links), accounts, kernelread.Rates(household), today, yearMonths)
+	if err != nil || year.Months < yearMonths || len(year.Missing) > 0 {
+		return nil, err
+	}
+	kept := money.Zero(year.Income.Currency)
+	for _, month := range year.Flows {
+		if kept, err = kept.Add(month.Income); err != nil {
+			return nil, err
+		}
+		if kept, err = kept.Sub(month.Spending); err != nil {
+			return nil, err
+		}
+	}
+	if !kept.IsPositive() {
+		return nil, nil
+	}
+	return &kept, nil
 }
 
 // storedAssumptions are the two settings that hold them.
@@ -286,7 +336,7 @@ func (o *Retirement) work(with assumed, base string) error {
 	if with.spent == nil {
 		return nil
 	}
-	if err := o.after(with, end, years, day, amount); err != nil {
+	if err := o.after(with, end, years, day, amount); err != nil || with.brief {
 		return err
 	}
 	return o.needed(with, now, amount)
@@ -306,6 +356,9 @@ func (o *Retirement) after(with assumed, end int64, years int, day func(int) tim
 	}
 	if o.LastsYears = spent.LastsYears; !spent.Depleted {
 		o.State = RetirementLasts
+	}
+	if with.brief {
+		return nil
 	}
 	chances := montecarlo.Config{MeanReturnPct: with.growth.ReturnPct, InflationPct: with.growth.InflationPct}
 	if result, ok := montecarlo.Run(end, first, horizon, chances); ok {

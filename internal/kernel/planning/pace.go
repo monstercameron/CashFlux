@@ -12,18 +12,19 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// paceOf returns the usual month, or nil without one. spent says which of a month's costs count.
-func paceOf(b saving.Book, spent func(cashflow.MonthFlow) money.Money, all money.Money) (*Pace, error) {
+// worthPace is the usual month for net worth, which a payment to a debt does not change. It is nil
+// without one.
+func worthPace(b saving.Book) (*Pace, error) {
 	if !b.Month.Known() {
 		return nil, nil
 	}
-	kept, err := b.Month.Income.Sub(all)
+	kept, err := b.Month.Income.Sub(b.Month.Spending)
 	if err != nil {
 		return nil, err
 	}
-	out := &Pace{Kept: kept, Income: b.Month.Income, Missing: b.Month.Missing}
+	out := &Pace{Before: kept, Kept: kept, Income: b.Month.Income, Missing: b.Month.Missing}
 	for _, flow := range b.Month.Flows {
-		left, err := flow.Income.Sub(spent(flow))
+		left, err := flow.Income.Sub(flow.Spending)
 		if err != nil {
 			return nil, err
 		}
@@ -49,14 +50,19 @@ func paceOf(b saving.Book, spent func(cashflow.MonthFlow) money.Money, all money
 	return out, nil
 }
 
-// worthPace is the usual month for net worth, which a payment to a debt does not change.
-func worthPace(b saving.Book) (*Pace, error) {
-	return paceOf(b, func(m cashflow.MonthFlow) money.Money { return m.Spending }, b.Month.Spending)
-}
-
-// cashPace is the usual month for what can be spent.
+// cashPace is the usual month for what can be spent: the same, less what debts take.
 func cashPace(b saving.Book) (*Pace, error) {
-	return paceOf(b, func(m cashflow.MonthFlow) money.Money { return m.Cost }, b.Month.Cost)
+	out, err := worthPace(b)
+	if err != nil || out == nil {
+		return out, err
+	}
+	debts, err := b.Month.Cost.Sub(b.Month.Spending)
+	if err != nil || debts.IsZero() {
+		return out, err
+	}
+	out.Debts = &debts
+	out.Kept, err = out.Before.Sub(debts)
+	return out, err
 }
 
 // goalsAsk returns what the goals ask for in the months after this one, in the household's currency.

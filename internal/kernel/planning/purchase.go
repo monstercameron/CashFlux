@@ -70,7 +70,10 @@ func purchase(b saving.Book, try PurchaseTry, canEdit bool) (Purchase, error) {
 		out.State = PurchaseNoPace
 		return out, nil
 	}
-	return out, tooLarge("price", out.answer(b, free.KeepLacking.Amount, months))
+	if err := out.answer(b, free.KeepLacking.Amount, months); err != nil || months > 0 {
+		return out, tooLarge("price", err)
+	}
+	return out, tooLarge("price", out.ahead(b, free))
 }
 
 // answer works out whether the price fits. lacking is what is missing of the amount to keep, all of which
@@ -89,7 +92,9 @@ func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
 		return err
 	}
 	base := func(amount int64) money.Money { return money.New(amount, b.Rates.Base) }
-	p.lines(answer, months, base)
+	if err := p.lines(answer, months, base); err != nil {
+		return err
+	}
 	if answer.Fits {
 		p.State, p.Left = PurchaseFits, base(answer.Left)
 		return nil
@@ -126,14 +131,26 @@ func stuck(question afford.Question) (Stuck, error) {
 }
 
 // lines writes the answer down as a sum.
-func (p *Purchase) lines(a afford.Answer, months int, base func(int64) money.Money) {
+func (p *Purchase) lines(a afford.Answer, months int, base func(int64) money.Money) error {
+	debts := int64(0)
+	if p.Pace != nil && p.Pace.Debts != nil {
+		var err error
+		if debts, err = money.Mul(p.Pace.Debts.Amount, int64(months)); err != nil {
+			return err
+		}
+	}
+	usual, err := money.Add(a.Usual, debts)
+	if err != nil {
+		return err
+	}
 	add := func(kind LineKind, months int, amount int64, always bool) {
 		if always || amount != 0 {
 			p.Lines = append(p.Lines, Line{Kind: kind, Months: months, Amount: base(amount)})
 		}
 	}
 	add(LineFree, 0, a.Now, true)
-	add(LineUsual, months, a.Usual, false)
+	add(LineUsual, months, usual, false)
+	add(LineDebts, months, -debts, false)
 	add(LineGoals, months, -a.Goals, false)
 	add(LineKeep, 0, -a.Keep, false)
 	if months > 0 {
@@ -145,4 +162,5 @@ func (p *Purchase) lines(a afford.Answer, months int, base func(int64) money.Mon
 	} else {
 		add(LineMissing, 0, -a.Left, true)
 	}
+	return nil
 }

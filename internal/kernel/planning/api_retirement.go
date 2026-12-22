@@ -81,6 +81,22 @@ type Retirement struct {
 	Simulated int
 	// Then is End in the money of the year work ends.
 	Then *Then
+	// KeptYear is what the household kept of its income in the last twelve whole months. What moved to a
+	// retirement account is part of it. Nil with fewer months of records, when it is not above zero, and
+	// when part of it has no exchange rate.
+	KeptYear *money.Money
+	// Lower is the same with savings that grow less. Nil without a year, and when Used.Return is not
+	// above Lower.Return.
+	Lower *LowerReturn
+}
+
+// LowerReturn is an estimate with a Return of 4% a year, in hundredths of a percent like Assumptions.Return.
+// The other fields are as in Retirement.
+type LowerReturn struct {
+	Return     int
+	End        money.Money
+	LastsYears int
+	Years      []DayAmount
 }
 
 // Reach says when the savings are enough to stop working.

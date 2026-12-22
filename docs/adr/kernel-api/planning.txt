@@ -10,6 +10,7 @@ const DailyGoals
 const DailyNone
 const DailyShort
 const Less
+const LineDebts
 const LineFree
 const LineGoals
 const LineHave
@@ -59,6 +60,10 @@ const StuckEven
 const StuckGoals
 const StuckLong
 const StuckOverspent
+const TouchedBill
+const TouchedCash
+const TouchedGoal
+const TouchedKeep
 const YearBelowZero
 const YearDown
 const YearNoAccount
@@ -96,6 +101,18 @@ RemovePlan(ctx context.Context, planID string) (kernel.Receipt, error)
 // SetRetirement saves the assumptions. Inflation goes to the household's one setting for it, which
 // Year uses too. It fails with kernel.ErrConflict when either changed since the stamp.
 SetRetirement(ctx context.Context, assumptions Assumptions) (kernel.Receipt, error)
+}
+type Ahead struct {
+// Start is what there is now.
+Startmoney.Money
+// Days are the ends of the days without the purchase, and After those with it.
+Days, After[]DayAmount
+// Low is the first of the days of After with the lowest amount.
+LowDayAmount
+// Touches is what the purchase takes the money from, nil when no day falls short of anything. In
+// the state PurchaseFits it is about a later day: Free leaves alone what this month asks for, and
+// nothing that is due after it.
+Touches*Touched
 }
 type Assumptions struct {
 Stampkernel.Stamp
@@ -171,11 +188,17 @@ Amountmoney.Money
 }
 type Line struct {
 KindLineKind
-// Months is how many months LineUsual and LineGoals are for.
+// Months is how many months LineUsual, LineDebts and LineGoals are for.
 Monthsint
 Amountmoney.Money
 }
 type LineKind string
+type LowerReturn struct {
+Returnint
+Endmoney.Money
+LastsYearsint
+Years[]DayAmount
+}
 type Once struct {
 ID, Namestring
 // Amount is above zero, and GoesOut says that it is spent.
@@ -185,11 +208,18 @@ GoesOutbool
 Daytime.Time
 }
 type Pace struct {
-// Kept is what is left of Income. Below zero, more goes out than comes in. For a purchase, payments
-// to debts booked as transfers are taken off as well, because that money cannot be spent; for net
-// worth they change nothing.
-Kept, Incomemoney.Money
-// Months are the one to three whole months behind it, oldest first, with what each of them kept.
+// Before is what is left of Income after spending. Below zero, more goes out than comes in. It is the
+// same amount for a purchase and for net worth.
+Before, Incomemoney.Money
+// Debts is what payments to debts take out of Before in the pace of a purchase, because that money
+// cannot be spent. Interest that was booked as spending is off Before already and not in it, so it can
+// be below zero when nobody paid. Nil when it is nothing, and for net worth, which payments to debts
+// do not change.
+Debts*money.Money
+// Kept is Before less Debts.
+Keptmoney.Money
+// Months are the one to three whole months behind it, oldest first, with what each of them kept in the
+// terms of Before.
 Months[]DayAmount
 // Goals is what the goals ask for in the coming month, nil when that is nothing. It is a part of Kept.
 Goals*money.Money
@@ -295,6 +325,8 @@ Months[]time.Time
 Lines[]Line
 // Pace is nil without a usual month.
 Pace*Pace
+// Ahead is what the purchase does to the next 60 days. Nil without a price and for a later month.
+Ahead*Ahead
 // Missing are all currencies left out, sorted and without repeats.
 Missing[]string
 }
@@ -341,6 +373,13 @@ Futures*int
 Simulatedint
 // Then is End in the money of the year work ends.
 Then*Then
+// KeptYear is what the household kept of its income in the last twelve whole months. What moved to a
+// retirement account is part of it. Nil with fewer months of records, when it is not above zero, and
+// when part of it has no exchange rate.
+KeptYear*money.Money
+// Lower is the same with savings that grow less. Nil without a year, and when Used.Return is not
+// above Lower.Return.
+Lower*LowerReturn
 }
 type RetirementState string
 type Start struct {
@@ -350,6 +389,18 @@ Balancemoney.Money
 }
 type Stuck string
 type Then struct{ Total, Now, Added, Growth money.Money }
+type Touched struct {
+KindTouchedKind
+// Name is that of the largest payment due on Day, for TouchedBill, and that of the goal for
+// TouchedGoal when a single one has money there or asks for it. It is empty otherwise.
+Namestring
+// Day is the first day on which it goes short, and Short what is missing on it, above zero.
+Daytime.Time
+Shortmoney.Money
+// Already says that a day goes short of the same without the purchase too.
+Alreadybool
+}
+type TouchedKind string
 type Tried struct {
 // Less is what is not spent each month. Most is set when more was tried than a usual month spends:
 // it is that spending, and Less is the same.
