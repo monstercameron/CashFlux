@@ -1,7 +1,206 @@
 // SPDX-License-Identifier: MIT
 
-// Package setup holds the business logic of the first-run setup.
+// Package setup holds the business logic of the first-run setup: what CashFlux has to know before it
+// can say what a household can spend, and which of it is known.
+//
+// The setup asks and other areas store: an account is added with accounts.Add, pay and bills with
+// recurring.Add, people with the household's own command. This area only keeps the currency and which
+// steps somebody passed over.
 package setup
 
+import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/prefs"
+)
+
 // API is what pages can read and do.
-type API interface{}
+type API interface {
+	// Page returns the steps and what the forms of the setup offer. Anybody may read it.
+	Page(ctx context.Context, view View) (Page, error)
+	// SetCurrency saves the household's currency together with the first day of its week, in one
+	// commit, and confirms the currency. Saving the same ones again only confirms. It is refused with
+	// ProblemCurrency at "currency" for a code that is not in Page.Currencies, with ProblemWeekStart at
+	// "weekStart" for another day than the three there are, and with ProblemCurrencyFixed at "currency"
+	// when Page.CurrencyFixed is set and the code is not the one saved: that needs an exchange rate and
+	// belongs to the settings. It needs the right to change the household's settings.
+	SetCurrency(ctx context.Context, code string, weekStart WeekStart) (kernel.Receipt, error)
+	// Skip passes over a step, so that Page.Next goes on after it. Nothing else is saved. A step that is
+	// done or skipped already is left as it is. It is refused with ProblemStep for a step that is not in
+	// Page.Steps. It needs the right to edit records.
+	Skip(ctx context.Context, step Step) (kernel.Receipt, error)
+	// StartOwn removes the sample household with everything that was added to it, in one commit that can
+	// be undone, and leaves an empty household. The preferences of the device stay. It is refused with
+	// ProblemNoSample when Page.Sample is not set. It needs the right to change the household's settings.
+	StartOwn(ctx context.Context) (kernel.Receipt, error)
+	// LoadSample puts the sample household into an empty one, in one commit that can be undone. It is
+	// refused with ProblemNotEmpty when there is an account, a transaction or a recurring item. It needs
+	// the right to change the household's settings.
+	LoadSample(ctx context.Context) (kernel.Receipt, error)
+}
+
+// View is what the page knows about the person.
+type View struct {
+	// Languages are the ones the browser prefers, first choice first, such as "en-US" or "de". Only
+	// their region counts, and the first that has one decides. It suggests a currency and a first day
+	// of the week while none was confirmed.
+	Languages []string
+}
+
+// Page is everything the setup shows, read at one moment.
+type Page struct {
+	// Today is the household's day.
+	Today time.Time
+	// CanEdit is false for a member who may only look. Such a member has no steps.
+	CanEdit bool
+	// Sample is set while the household is the sample one, whatever was added to it since. Its steps
+	// are not to be shown: the records are not the person's own.
+	Sample bool
+	// Steps are those this member may do, in the order to ask them. A member who may not change the
+	// settings has no Currency, and one who may not manage members no People.
+	Steps []StepState
+	// Next is the step to open: the first that is neither done nor skipped. While there is no account
+	// it is never later than Accounts, even if that one was skipped, because without an account Home has
+	// nothing to say. It is empty when nothing is left.
+	Next Step
+	// Ahead are the first steps of Home and Help that are still open, in their order. The definition is
+	// the one those two use; adding an account is left out, since Steps has it.
+	Ahead []FirstStep
+
+	// Currency is the one saved. Before it is confirmed it is the one of the region, or empty when the
+	// languages name no region. It is never a guess: a new household's preset does not count.
+	Currency string
+	// CurrencyFixed is set once an amount is recorded anywhere in the household, in any currency.
+	CurrencyFixed bool
+	// Currencies are the codes to choose from: Currency first, then the others by code.
+	Currencies []string
+	// WeekStart is the first day of the week that is saved, or, before the currency is confirmed, that
+	// of the region. Without a region it is Sunday.
+	WeekStart WeekStart
+
+	// Kinds are the kinds of account to offer, in the order every picker has, a checking account first.
+	Kinds []Kind
+	// PayRhythms and BillRhythms are how often money can come in and go out. The first is the usual one:
+	// every two weeks for pay, every month for bills. The others go from often to rare.
+	PayRhythms  []Rhythm
+	BillRhythms []Rhythm
+	// PaidInto are the accounts pay can go to, which are those of cash and savings, and PaidFrom the ones
+	// a bill can be paid from, which adds the cards. Both are in use, by name, and the first one is the
+	// household's default account when that is among them.
+	PaidInto []Choice
+	PaidFrom []Choice
+
+	// Pay and Bills are the recurring items in use that bring money in and that cost money, also those
+	// entered elsewhere, the soonest due first. Paused ones are left out.
+	Pay   []Regular
+	Bills []Regular
+	// People are the members, in the order they were added.
+	People []Person
+}
+
+// WeekStart is the first day of a week: "sunday", "monday" or "saturday".
+type WeekStart = prefs.WeekStart
+
+// Rhythm is how often money comes in or goes out.
+type Rhythm = domain.RecurringCadence
+
+// Step is one question of the setup.
+type Step string
+
+// The steps, in the order they are asked. A step is done when the household has answered it here or
+// anywhere else in the app.
+const (
+	// Currency is done when somebody confirmed the currency, or when there is an account.
+	Currency Step = "currency"
+	// Accounts is done when there is an account that is not archived.
+	Accounts Step = "accounts"
+	// Pay is done when Page.Pay has an item.
+	Pay Step = "pay"
+	// Bills is done when Page.Bills has an item.
+	Bills Step = "bills"
+	// People is done with the second member. Somebody who lives alone skips it.
+	People Step = "people"
+)
+
+// StepState is a step and how far it is.
+type StepState struct {
+	Step Step
+	Done bool
+	// Skipped is set when somebody passed over the step and it is not done.
+	Skipped bool
+	// Count is how many there are: accounts in use, items of Page.Pay or Page.Bills, or members. It is
+	// zero for Currency.
+	Count int
+}
+
+// FirstStep is one of the things that make CashFlux useful, as Home counts them.
+type FirstStep string
+
+// The first steps besides an account. Each is done as soon as there is one record.
+const (
+	FirstTransaction FirstStep = "transaction"
+	FirstBudget      FirstStep = "budget"
+	FirstGoal        FirstStep = "goal"
+)
+
+// Kind is a kind of account to offer.
+type Kind struct {
+	Type domain.AccountType
+	Asks Asks
+	// Turns says that the balance can be on the other side: cash and savings can be overdrawn, and a
+	// debt can be in the person's favor. accounts.Start.Owed is true for AsksOwed, and the opposite
+	// when the person turns the balance round.
+	Turns bool
+}
+
+// Asks is what the form asks about the balance of a kind of account.
+type Asks string
+
+// What the form can ask. The amount is always typed without a sign.
+const (
+	// AsksHeld: how much is in it, for cash, savings and investments.
+	AsksHeld Asks = "held"
+	// AsksWorth: what it is worth, for homes, cars and everything else that is owned.
+	AsksWorth Asks = "worth"
+	// AsksOwed: how much is owed, for cards and loans.
+	AsksOwed Asks = "owed"
+)
+
+// Choice is an account to choose for pay or a bill.
+type Choice struct {
+	AccountID string
+	Name      string
+	// Currency is the one the amount is typed in.
+	Currency string
+}
+
+// Regular is money that comes in or goes out again and again.
+type Regular struct {
+	ID   string
+	Name string
+	// Amount is above zero, for pay and for bills, in the currency of the item.
+	Amount money.Money
+	// Next is the day it is due next. It is in the past for a bill nobody has paid.
+	Next  time.Time
+	Every Rhythm
+}
+
+// Person is a member of the household.
+type Person struct {
+	ID   string
+	Name string
+}
+
+// The problems commands report.
+const (
+	ProblemCurrency      = "setup.problem.currency"
+	ProblemCurrencyFixed = "setup.problem.currencyFixed"
+	ProblemWeekStart     = "setup.problem.weekStart"
+	ProblemStep          = "setup.problem.step"
+	ProblemNoSample      = "setup.problem.noSample"
+	ProblemNotEmpty      = "setup.problem.notEmpty"
+)
