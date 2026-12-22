@@ -4,8 +4,10 @@ package events_test
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -307,6 +309,23 @@ func TestViewersOnlyLook(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, f.Store.Dump()) {
 		t.Error("a viewer changed the dataset")
+	}
+}
+
+// Two events may share days. Each has all of its own transactions, so one can count in both.
+func TestEventsMayOverlap(t *testing.T) {
+	_, api := household(t)
+	for _, draft := range []events.Draft{trip(), {ID: "party", Name: "Party", FirstDay: day(10), LastDay: day(11)}} {
+		if _, err := api.Add(t.Context(), draft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for _, row := range page(t, api).Events {
+		got = append(got, fmt.Sprintf("%s %d %v", row.Name, row.Transactions, row.Net.Amount))
+	}
+	if want := []string{"Party 2 -2400 USD", "Portugal 2 -3000 USD"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
