@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
 
@@ -25,11 +26,16 @@ import (
 type Options struct {
 	// Translate looks up the wording of the kernel's problems and notices.
 	Translate func(key string, args ...any) string
+	// Specimen adds /specimen, a page for looking at the shared parts. For development only.
+	Specimen bool
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
 func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	pages := pages(host)
+	if o.Specimen {
+		pages = append(pages, page{id: "specimen", path: "/specimen", page: specimen.Page, copy: specimen.Copy})
+	}
 	mux := router.New(router.WithA11yFocus())
 	copy := []i18n.Catalog{shell.Copy}
 	mux.Layout(shell.Frame(), func(mux *router.Mux) {

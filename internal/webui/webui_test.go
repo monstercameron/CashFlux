@@ -18,7 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func sample(t *testing.T) *app.App {
+func sample(t *testing.T, o Options) *app.App {
 	t.Helper()
 	state, err := appstate.New(io.Discard, true)
 	if err != nil {
@@ -29,11 +29,12 @@ func sample(t *testing.T) *app.App {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(host, commits, Options{Translate: func(key string, _ ...any) string { return key }})
+	o.Translate = func(key string, _ ...any) string { return key }
+	return New(host, commits, o)
 }
 
 func TestEveryAddressRenders(t *testing.T) {
-	a := sample(t)
+	a := sample(t, Options{})
 	for _, p := range pages(&apphost.Host{}) {
 		res := testkit.RenderSSR(t, a, p.path)
 		if res.Status != 200 || strings.Count(res.HTML, "<h1") != 1 || strings.Contains(res.HTML, "web.nav.") {

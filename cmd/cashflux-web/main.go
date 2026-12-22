@@ -44,7 +44,7 @@ func run() error {
 		return err
 	}
 	words := i18n.DefaultBundle()
-	return webui.New(host, commits, webui.Options{Translate: func(key string, args ...any) string {
+	return webui.New(host, commits, webui.Options{Specimen: true, Translate: func(key string, args ...any) string {
 		return words.T(i18n.English, key, args...)
 	}}).Mount("#app")
 }
