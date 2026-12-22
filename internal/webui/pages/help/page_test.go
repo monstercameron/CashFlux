@@ -12,11 +12,15 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/help"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/help"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
-// area is the example with other first steps, or one that cannot be read.
+// answers are the ones of the kernel for an empty household.
+func answers(t *testing.T) help.API { return help.New(kerneltest.New(t).Kernel) }
+
+// area has other first steps, or one that cannot be read.
 type area struct {
 	help.API
 	page   help.Page
@@ -87,7 +91,7 @@ func TestAnswer(t *testing.T) {
 		"put away":     {hidden, "", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := open(t, area{API: page.Example(), page: c.page}, "/help")
+			s := open(t, area{API: answers(t), page: c.page}, "/help")
 			s.WaitFor("the topics", has(s, "Accounts and transactions"))
 			if c.says == "" {
 				if len(s.QueryAll("[data-answer]")) > 0 {
@@ -104,7 +108,7 @@ func TestAnswer(t *testing.T) {
 }
 
 func TestTopicsAndBack(t *testing.T) {
-	s := open(t, page.Example(), "/help")
+	s := open(t, answers(t), "/help")
 	s.Press("link", "Accounts and transactions")
 	s.WaitFor("the questions", has(s, "The same payment is there twice."))
 	if has(s, "steps are done")() {
@@ -117,7 +121,7 @@ func TestTopicsAndBack(t *testing.T) {
 func TestStepsStandInGettingStarted(t *testing.T) {
 	hidden := steps(help.StepAccount)
 	hidden.Hidden = true
-	s := open(t, area{API: page.Example(), page: hidden}, "/help?view=start")
+	s := open(t, area{API: answers(t), page: hidden}, "/help?view=start")
 	s.WaitFor("the steps, though put away on Home", has(s, "First steps"))
 	if got, _ := s.Find("link", "Set a goal").Attr("href"); got != "/goals?open=new" {
 		t.Errorf("the step leads to %q", got)
@@ -128,7 +132,7 @@ func TestStepsStandInGettingStarted(t *testing.T) {
 }
 
 func TestAQuestionHasAnAddress(t *testing.T) {
-	s := open(t, page.Example(), "/help?open=currency")
+	s := open(t, answers(t), "/help?open=currency")
 	s.WaitFor("the answer", has(s, "needs an exchange rate"))
 	if got, _ := s.Find("link", "Exchange rates").Attr("href"); got != "/settings?view=currencies" {
 		t.Errorf("the link leads to %q", got)
@@ -141,7 +145,7 @@ func TestAQuestionHasAnAddress(t *testing.T) {
 }
 
 func TestSeveralAnswersStayOpen(t *testing.T) {
-	s := open(t, page.Example(), "/help?view=money&open=twice")
+	s := open(t, answers(t), "/help?view=money&open=twice")
 	s.WaitFor("the first answer", has(s, "Open it under Duplicates."))
 	ask(t, s, "Why does a total leave something out?")
 	s.WaitFor("the second answer", has(s, "needs an exchange rate"))
@@ -151,14 +155,14 @@ func TestSeveralAnswersStayOpen(t *testing.T) {
 }
 
 func TestUnknownAddressShowsTheTopics(t *testing.T) {
-	s := open(t, page.Example(), "/help?view=nothing&open=nothing")
+	s := open(t, answers(t), "/help?view=nothing&open=nothing")
 	s.WaitFor("the topics", has(s, "Report a problem"))
 }
 
 func TestSearch(t *testing.T) {
-	s := open(t, page.Example(), "/help?q=passcode")
+	s := open(t, answers(t), "/help?q=passcode")
 	s.WaitFor("the count", has(s, `answers for "passcode"`))
-	s = open(t, page.Example(), "/help?q=reconcile")
+	s = open(t, answers(t), "/help?q=reconcile")
 	s.WaitFor("a single answer, already open", has(s, "type what your bank says"))
 	if !has(s, `1 answer for "reconcile"`)() || !has(s, "Accounts and transactions")() {
 		t.Errorf("the count or the topic is missing: %s", s.Text())
@@ -166,7 +170,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestTypingSearches(t *testing.T) {
-	s := open(t, page.Example(), "/help?view=money")
+	s := open(t, answers(t), "/help?view=money")
 	s.User.Type(s.QueryAll("#search")[0], "backup")
 	s.WaitFor("the results", has(s, `for "backup"`))
 	s.User.Clear(s.QueryAll("#search")[0])
@@ -174,7 +178,7 @@ func TestTypingSearches(t *testing.T) {
 }
 
 func TestNothingFound(t *testing.T) {
-	s := open(t, page.Example(), "/help?q=giraffe")
+	s := open(t, answers(t), "/help?q=giraffe")
 	s.WaitFor("the message", has(s, `Nothing here about "giraffe"`))
 	if got, _ := s.Find("link", "Report a problem").Attr("href"); got != "/help?view=report" {
 		t.Errorf("the way out leads to %q", got)
@@ -186,7 +190,7 @@ func TestNothingFound(t *testing.T) {
 func TestBrokenDataLeavesTheAnswers(t *testing.T) {
 	broken := &atomic.Bool{}
 	broken.Store(true)
-	s := open(t, area{API: page.Example(), page: steps(), broken: broken}, "/help?view=start")
+	s := open(t, area{API: answers(t), page: steps(), broken: broken}, "/help?view=start")
 	s.WaitFor("the explanation", has(s, "This could not be loaded"))
 	if !has(s, "Where do I begin?")() {
 		t.Error("the questions depend on the household")
@@ -197,7 +201,7 @@ func TestBrokenDataLeavesTheAnswers(t *testing.T) {
 }
 
 func TestKeysHaveNames(t *testing.T) {
-	s := open(t, page.Example(), "/help?view=keys")
+	s := open(t, answers(t), "/help?view=keys")
 	s.WaitFor("the keys", has(s, "On a page with a month"))
 	if !has(s, "Opening square bracket")() {
 		t.Errorf("a sign has no name: %s", s.Text())

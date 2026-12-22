@@ -5,10 +5,11 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	uiw "github.com/monstercameron/CashFlux/internal/ui"
+	"github.com/monstercameron/CashFlux/internal/kernel/help"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/version"
@@ -18,47 +19,39 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// setupSteps evaluates the first-run checklist against live data (R34-onboard /
-// C23): each step's label (possibly a link) and whether it's done. Reads counts
-// only — no mutation, safe to render anywhere.
-type setupStep struct {
-	label ui.Node
-	done  bool
+// firstSteps are the first steps of the household as Home and Setup count them, each leading to where
+// it is taken. There are none once all are taken, for somebody who may only look, and in the sample
+// household.
+func firstSteps() help.Page {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return help.Page{}
+	}
+	page, err := host.Help.Page(context.Background())
+	if err != nil {
+		appstate.Default.Log().Error("reading the first steps failed", "err", err)
+	}
+	return page
 }
 
-func setupSteps(app *appstate.App, openSettings func()) []setupStep {
-	currencyLink := uiw.ActionButton(uiw.ActionButtonProps{
-		Label:   uistate.T("help.currencyStepLabel"),
-		Kind:    uiw.ActionGhost,
-		Class:   "btn-link " + tw.Fold(tw.Underline, tw.HoverTextFg),
-		OnClick: openSettings,
-	})
-	membersLink := A(
-		Attr("href", uistate.RoutePath("/members")),
-		css.Class(tw.Underline, tw.HoverTextFg),
-		uistate.T("help.membersStepLabel"),
-	)
-	return []setupStep{
-		{currencyLink, app.Settings().BaseCurrency != ""},
-		{Span(css.Class("t-body", tw.TextDim), uistate.T("onboard.addAccount")), len(app.Accounts()) > 0},
-		{Span(css.Class("t-body", tw.TextDim), uistate.T("onboard.recordTxn")), len(app.Transactions()) > 0},
-		{Span(css.Class("t-body", tw.TextDim), uistate.T("onboard.setBudget")), len(app.Budgets()) > 0},
-		{Span(css.Class("t-body", tw.TextDim), uistate.T("onboard.setGoal")), len(app.Goals()) > 0},
-		{membersLink, len(app.Members()) >= 2},
-	}
+var firstStepLinks = map[help.StepID]struct{ label, path string }{
+	help.StepAccount:     {"onboard.addAccount", "/accounts"},
+	help.StepTransaction: {"onboard.recordTxn", "/transactions"},
+	help.StepBudget:      {"onboard.setBudget", "/budgets"},
+	help.StepGoal:        {"onboard.setGoal", "/goals"},
 }
 
 // setupChecklistBody renders the first-run steps with a live ✓/○ read.
-func setupChecklistBody(steps []setupStep) ui.Node {
+func setupChecklistBody(steps []help.Step) ui.Node {
 	rows := []any{css.Class(tw.Flex, tw.FlexCol)}
 	for _, s := range steps {
-		mark, tone := "○", "text-faint"
-		if s.done {
+		mark, tone, link := "○", "text-faint", firstStepLinks[s.ID]
+		if s.Done {
 			mark, tone = "✓", "text-up"
 		}
 		rows = append(rows, Div(css.Class("sys-step"),
 			Span(ClassStr("sys-step-mark t-body "+tw.ColorClass(tone)), mark),
-			s.label))
+			A(Attr("href", uistate.RoutePath(link.path)), css.Class(tw.Underline, tw.HoverTextFg), uistate.T(link.label))))
 	}
 	return Div(rows...)
 }
@@ -164,41 +157,28 @@ func HelpScreen() ui.Node {
 		return P(css.Class("empty"), uistate.T("common.notReady"))
 	}
 	_ = uistate.UseDataRevision().Get() // checklist reflects live data
-	openSettings := func() { uistate.OpenGlobalSettings() }
 	// The guided setup wizard came off the rail (Settings absorbed the System
 	// group's config pages); the checklist is its home now.
 	nav := router.UseNavigate()
 	openWizard := ui.UseEvent(Prevent(func() { nav.Navigate(uistate.RoutePath("/setup")) }))
 
-	steps := setupSteps(app, openSettings)
-	done := 0
-	var nextStep string
-	for _, s := range steps {
-		if s.done {
-			done++
-		}
-	}
-	switch {
-	case done == len(steps):
-		nextStep = uistate.T("help.takeAllSet")
-	default:
-		nextStep = uistate.T("help.takeRemaining", len(steps)-done)
-	}
+	first := firstSteps()
 
 	heroBody := Div(css.Class("rpt-hero"), Attr("id", "sec-help-hero"),
 		P(css.Class("rpt-hero-eyebrow", tw.TextDim), "CashFlux "+version.Label()+" · "+uistate.T("about.chipStorageVal")),
-		Div(css.Class("rpt-hero-main"),
+		If(len(first.Steps) > 0, Div(css.Class("rpt-hero-main"),
 			Div(
 				Div(css.Class("rpt-hero-label", tw.TextDim), uistate.T("help.heroLabel")),
-				Div(ClassStr("rpt-hero-value "+tw.Fold(tw.FontDisplay)), fmt.Sprintf("%d of %d", done, len(steps))),
+				Div(ClassStr("rpt-hero-value "+tw.Fold(tw.FontDisplay)), fmt.Sprintf("%d of %d", first.Taken, len(first.Steps))),
 			),
-		),
+		)),
 		Div(css.Class("debt-chips"),
 			rptChip(uistate.T("help.chipShortcut"), "?", ""),
 			rptChip(uistate.T("help.chipPalette"), "Ctrl+K", ""),
 			rptChip(uistate.T("help.chipOffline"), uistate.T("help.chipOfflineVal"), rptToneCls("pos")),
 		),
-		P(ClassStr("rpt-takeaway "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "help-takeaway"), nextStep),
+		If(first.Next != "", P(ClassStr("rpt-takeaway "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "help-takeaway"),
+			uistate.T("help.takeNext", uistate.T(firstStepLinks[first.Next].label)))),
 	)
 
 	tiles := []any{css.Class("bento bento-sys")}
@@ -206,7 +186,7 @@ func HelpScreen() ui.Node {
 	tiles = append(tiles,
 		rptTile("help-setup", "span 2", Div(Attr("data-testid", "help-tile"),
 			rptSection("sec-help-setup", "Getting set up", nil, Div(
-				setupChecklistBody(steps),
+				setupChecklistBody(first.Steps),
 				Button(Type("button"), css.Class("btn btn-sm", tw.Mt2),
 					Attr("data-testid", "help-guided-setup"),
 					OnClick(openWizard),

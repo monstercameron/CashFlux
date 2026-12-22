@@ -2,7 +2,71 @@
 
 package help
 
-import "github.com/monstercameron/CashFlux/internal/kernel"
+import (
+	"context"
 
-// New returns the help area on k, or nil while its logic has not been moved here.
-func New(*kernel.Kernel) API { return nil }
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/setup"
+)
+
+// What other areas store and this one reads: that the sample household is loaded, and that somebody
+// put the first steps away on Home.
+const (
+	keySample = "cashflux:sampleActive"
+	keyHidden = "cashflux:onboard-dismissed"
+	set       = "1"
+)
+
+type service struct{ k *kernel.Kernel }
+
+var _ API = service{}
+
+// New returns the help area on k.
+func New(k *kernel.Kernel) API { return service{k} }
+
+func (s service) Page(ctx context.Context) (Page, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+		hidden, _, err := kernel.Value(r, kernel.SettingValues, keyHidden)
+		if err != nil {
+			return Page{}, err
+		}
+		page := Page{Hidden: hidden == set}
+		sample, _, err := kernel.Value(r, kernel.Values, keySample)
+		if err != nil || sample == set || !s.k.Allows(kernel.EditRecords) {
+			return page, err
+		}
+		steps, err := firstSteps(r)
+		if err != nil {
+			return Page{}, err
+		}
+		for _, step := range steps {
+			page.Steps = append(page.Steps, Step{ID: StepID(step.ID), Done: step.Done})
+			if step.Done {
+				page.Taken++
+			} else if page.Next == "" {
+				page.Next = StepID(step.ID)
+			}
+		}
+		if page.Next == "" {
+			return Page{Hidden: page.Hidden}, nil
+		}
+		return page, nil
+	})
+}
+
+func firstSteps(r kernel.Reader) ([]setup.FirstState, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	transactions, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	budgets, err := kernel.List(r, kernel.Budgets)
+	if err != nil {
+		return nil, err
+	}
+	goals, err := kernel.List(r, kernel.Goals)
+	return setup.FirstSteps(len(accounts), len(transactions), len(budgets), len(goals)), err
+}

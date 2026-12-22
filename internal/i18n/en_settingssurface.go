@@ -37,8 +37,7 @@ var settingsSurfaceKeys = Catalog{
 	"help.chipPalette":    "Command palette",
 	"help.chipOffline":    "Works offline",
 	"help.chipOfflineVal": "Yes",
-	"help.takeAllSet":     "You're all set up — nice work. Everything below is reference when you need it.",
-	"help.takeRemaining":  "%d setup steps left — the checklist below links straight to each one.",
+	"help.takeNext":       "Next: %s",
 
 	"appearance.eyebrow":     "theme, motion, and accent — applied live, saved on this device",
 	"appearance.heroTitle":   "Make it yours",

@@ -3548,15 +3548,6 @@ var english = Catalog{
 	"workflows.roundUpNeedTo":      "Choose a savings destination.",
 	"workflows.roundUpSameAccount": "Spending account and savings account must be different.",
 
-	// Setup checklist — C23 [MAJOR F3]: surface base currency + week-start as the
-	// first first-run step so new users can find and confirm these early. The label
-	// becomes a link to /appearance where week-start lives; currency is in Settings
-	// (opened from the household card in the sidebar).
-	"help.currencyStepLabel": "Confirm your base currency and week start in Settings",
-	// C28: household-members step — optional, shown so solo users know the
-	// feature exists; marked done once a second member is added (≥2 members).
-	"help.membersStepLabel": "Add household members (optional)",
-
 	// Help / About card (C293) — plain-English identity + privacy context for the
 	// What's new card so it goes beyond a bare version + changelog link.
 	"help.aboutTagline": "CashFlux is a local-first, household-aware budgeting app. Track spending, set budgets and goals, and see where your money goes — all without sending anything to a server.",

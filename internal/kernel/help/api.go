@@ -19,7 +19,8 @@ type API interface {
 	// of letters and digits. Capitals and accents do not matter, so "uber" finds "Über". An entry
 	// ranks by where the words of line were found: a word in the question counts more than one in the
 	// words to search by, and that more than one in the answer. A word found in several places counts
-	// where it counts most. Entries that rank the same keep the order they came in.
+	// where it counts most, and the rank is the sum over the words of line. Entries that rank the same
+	// keep the order they came in.
 	//
 	// A line without a letter or digit finds nothing. Finding nothing is an empty answer, not an
 	// error. The order of the words of line does not matter.
