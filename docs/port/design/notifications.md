@@ -21,9 +21,8 @@ From `Page.Groups` and `Page.Missing` (section 9). The member in the head rules 
 | Nothing urgent, several / one | Nothing is urgent. **3** things are worth a look. / Nothing is urgent. One thing is worth a look: **Everyday Checking is running low**. |
 | Neither | Nothing needs you right now. |
 | A rate is missing, after any of these | Some alerts may be missing, because CHF has no exchange rate. |
-| History | No answer: it is a place to look something up. |
 
-No attention entries: what needs a decision is the first group of the list, right below.
+History has no answer: it is a place to look something up. No attention entries: what needs a decision is the first group of the list, right below.
 
 ## 3. Wireframes (Monday, Dec 21)
 
@@ -63,9 +62,7 @@ WIDE, from 56.25 rem
 │         │ Urgent  2                                             ┌ Going well ─────────────────┐    │
 │         │ Pay Electricity        $96.00  Record payment   ⋯     │ Emergency fund is fully     │    │
 │         │   Due tomorrow   New                                  │ saved                       │    │
-│         │ Groceries is over budget  $38 over  Move money  ⋯     │ 5 budgets were kept in      │    │
-│         │   $438.00 of $400.00 spent                            │ November                    │    │
-│         │ Worth a look  6                                       └─────────────────────────────┘    │
+│         │ Groceries is over budget  $38 over  Move money  ⋯     └─────────────────────────────┘    │
 └─────────┴──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -79,12 +76,10 @@ WIDE, from 56.25 rem
 | --- | --- | --- | --- |
 | Head | `design.Page` without `Main` and without `ViewOnly`. `Scope`: `design.MemberFilter`. `MoreFn`: Now has Dismiss all (when there are alerts), History has Clear history (when there is one); both have What raises alerts | `Members` | `Dismiss` with the ids of all groups shown, not of hidden ones; `ClearHistory`; `/settings?view=alerts` |
 | View | `kit.Segmented`: Now, History | | `?view=history` |
-| List | `design.Rows` with `Groups` Urgent, Worth a look, Good to know, Hidden for now; an empty one is left out. No `OnFold` for the first three | `Page.Groups`, `Page.Hidden` | |
-| Good to know heading | `Group.Action` "Dismiss all", from two alerts on | the group's ids | `Dismiss` |
-| Hidden for now | `Folded` until opened, until the page is left. Fact "Back tomorrow"; the button is "Show now" | `Alert.HiddenUntil` | `Wake` |
+| List | `design.Rows` with `Groups` Urgent, Worth a look, Good to know, Hidden for now; an empty one is left out. Any group folds (`OnFold`) until the page is left, as in To-do. Good to know has `Group.Action` "Dismiss all", from two alerts on. Hidden for now starts `Folded`; its rows have the fact "Back tomorrow" and the button "Show now" | `Page.Groups`, `Page.Hidden`, `Alert.HiddenUntil` | `Dismiss`, `Wake` |
 | A row | `Title` with `Href` `?open=<id>`; `Detail` the alert's `Body`, left out when it has a due day; `Facts`, in this order: due, days covered, noticed, For {name}, New | `Alert` | |
 | Facts | "Due tomorrow"; late "Was due Dec 18" (`Bad`); a summary "Dec 14 to yesterday"; without either, "Noticed Friday"; "For Sam" from two members; "New" | `Due`, `Late`, `About.From`, `About.To`, `RaisedAt`, `MemberID`, `New` | |
-| At the right edge | `Total` `Alert.Amount`: a bill, a charge, a balance, a paycheck (`Signed`, `Good`). A budget has `Reading` "$38 over" (`Bad`) or "$27 left" (`Watch`) | `Amount` | |
+| Right edge | `Total` `Alert.Amount`: a bill, a charge, a balance, a paycheck (`Signed`, `Good`). A budget has `Reading` "$38 over" (`Bad`) or "$27 left" (`Watch`) | `Amount` | |
 | The one button | the table below; always visible, on a phone below the text. A viewer who may not do it gets "Open", which leads to the record | `Kind`, `Page.CanEdit` | |
 | Row menu ⋯ | heading Remind me: Tomorrow, In a week, In a month. Then Mark as paid (bills), Open to-do (to-dos), Dismiss | | `Snooze(1, 7 or 30)`, `do.MarkPaid`, `/todo?open=<id>`, `Dismiss` |
 | Several of a kind | from three alerts of one kind on, but never among the urgent: one row "4 balances are out of date", without an amount. `Href` `?open=<kind>` opens a drawer with their rows (`Plain`), each with its own button and menu. The menu of the row acts on all: Remind me, Dismiss all {n} | `Entry` | |
@@ -115,37 +110,28 @@ What the button says and where it leads:
 ## 5. States
 
 - **Loading**: eight lines. **Failed**: `design.Load`; what was loaded stays. Going well fails by itself.
-- **Nothing now**: the answer says it. Below, a compact `EmptyState`: "No alerts", "You will read here when a bill is due, a budget runs out or a charge looks unusual.", with What raises alerts. Going well and Hidden for now still show. With a member chosen: "No alerts for Sam", "Show everyone".
-- **Empty history** and **nothing matches**: a sentence each; the second offers "Clear filters".
+- **Nothing now**: the answer says it. Below, a compact `EmptyState`: "No alerts", "You will read here when a bill is due, a budget runs out or a charge looks unusual.", with What raises alerts. Going well and Hidden for now still show. With a member chosen: "No alerts for Sam", "Show everyone". An empty history and a search without a match have a sentence each; the second offers "Clear filters".
 - **View-only**: alerts are not records, so viewers remind, dismiss and clear like everyone. They get no Record payment, Move money, Update balance, Mark as paid, Mark as done, Make a backup or Add rate. The line "You can look at this page, but not change it" would be wrong here and is left out.
-- **Conflict**: no forms, so none. Undo refuses when somebody changed the alerts since, and says so.
+- **Conflict, partial**: no forms, so no conflicts. Undo refuses when somebody changed the alerts since, and says so. The sentence about a missing rate stays when the alert about it was dismissed.
 - **Gone**: an address whose alert was settled or dismissed (often from a phone's notification) opens a drawer with "This alert is settled", "Past alerts are in the history" and the button "Open history". Not `design.Gone`, which says that something was removed.
-- **Partial**: the last sentence of section 2. It stays when the alert about the rate was dismissed.
 
 ## 6. What changed
 
 | Before | Now |
 | --- | --- |
-| Tabs Needs you, Watching, History | One list in three groups, and History. Nobody has to guess which tab holds what |
-| Critical, warning, info | Urgent, Worth a look, Good to know. As headings; no sign or badge on each row |
-| Summary with three figures and a changing main action | The sentence, and the count in each heading |
-| Filter by severity | The groups. Kept as a filter in History |
-| Read and unread, one or all; new since the last visit | One mark, "New". Two marks for one question confused more than they told, and keeping an alert for later is what "Remind me" does. `SetRead` goes |
+| Tabs Needs you, Watching, History; three figures; a changing main action | The sentence, one list in three groups with their counts, and History. Nobody has to guess which tab holds what |
+| Critical, warning, info | Urgent, Worth a look, Good to know. As headings; no sign or badge on each row, and no filter but in History |
+| Read and unread, one or all; new since the last visit | One mark, "New". Nobody can say how the two differ, and keeping an alert for later is what "Remind me" does. `SetRead` goes |
 | Snooze; a snoozed alert could not be seen or woken | Remind me; "Hidden for now" shows them, with "Show now" |
 | Dismiss; Undo in a banner | Dismiss, with Undo in the message |
-| Clear all asks first, and takes snoozed ones too | Dismiss all, without a question, with Undo. It takes what the page shows for the chosen member and leaves hidden ones |
-| Mark updated, on the spot | "Update balance" shows the balance and has "Still right" there. Confirming a figure one cannot see made old balances look checked |
-| Mark paid | In ⋯, for a payment the bank has already made. The button is "Record payment", as on Home, because it books the money |
-| Opening an alert marks it read and leaves the page | The title shows why; the button leads on. A charge opens itself, not a search for the shop |
+| Clear all asks first, and takes snoozed ones too | Dismiss all, without a question, with Undo. It takes what the page shows for the chosen member and leaves hidden ones. Search and Clear history stay, in History |
+| Mark updated, mark paid | "Update balance" shows the balance and has "Still right" there. Confirming a figure one cannot see is no check. "Mark as paid" is in ⋯, for a payment the bank has already made. The button is "Record payment", as on Home, because it books the money |
+| Opening an alert marks it read and leaves the page; "Why this fired" folds in every row | The title opens a drawer that shows why; the button leads on. A charge opens itself, not a search for the shop |
 | First 12, "show more" | All: there are at most 50, and equal ones share a row |
-| "Why this fired" folded in every row | In the drawer |
-| Recent wins above the alerts; new ones marked once | "Going well", after or beside the alerts, without praise. The mark goes: it vanished before most people saw it. Each win leads to its page |
-| Search in titles; clear history | The same, in History, with Undo |
-| Links a household could change in stored data | Dropped: there was never a screen for it, and each kind has one right place |
-| Bell with a list of five and "mark seen" | A number on the bell; a press opens this page, which shows the same at once |
-| Card on Home | Home's own attention entries, and the number on the bell |
+| Recent wins above the alerts; new ones marked once | "Going well", after or beside the alerts, without praise. The mark goes: a win is no less of one at the second look. Wins lead to their pages |
+| Bell with a list of five and "mark seen"; card on Home | A number on the bell; a press opens this page, which shows the same at once |
 
-Bulk selection, as in To-do, is left out on purpose: at most 50 alerts, equal ones in one row, and "Dismiss all" where the pile grows. Alert settings, quiet hours, "Test this rule" and the browser's permission stay with Settings.
+Links that a household could change in its stored data are dropped: there was never a screen for it, and each kind has one right place. Bulk selection, as in To-do, is left out on purpose: at most 50 alerts, equal ones in one row, and "Dismiss all" where the pile grows. Alert settings, quiet hours, "Test this rule" and the browser's permission stay with Settings.
 
 ## 7. Addresses and keys
 
@@ -164,8 +150,7 @@ Keys start with `web.notifications.`. Plural forms are written one / other.
 | groups | `group.critical` Urgent<br>`group.warning` Worth a look<br>`group.info` Good to know<br>`group.hidden` Hidden for now |
 | facts | `fact.due` Due {day}<br>`fact.late` Was due {day}<br>`fact.range` {first} to {last}<br>`fact.noticed` Noticed {day}<br>`fact.for` For {name}<br>`fact.new` New<br>`fact.back` Back {day}<br>`over` {amount} over<br>`left` {amount} left |
 | several of a kind | `many.bill` {count} bills are coming up<br>`many.near` {count} budgets are nearly used up<br>`many.old` {count} balances are out of date<br>`many.low` {count} accounts are running low<br>`many.large` {count} large payments<br>`many.unusual` {count} charges look unusual<br>`many.paycheck` {count} paychecks arrived<br>`many.task` {count} to-dos are coming up<br>`many.rate` {count} currencies have no exchange rate |
-| buttons | `do.pay` Record payment<br>`do.bills` Open bills<br>`do.move` Move money<br>`do.budget` Open budget<br>`do.budgets` Open budgets<br>`do.balance` Update balance<br>`do.balances` Update balances<br>`do.accounts` Open accounts<br>`do.transaction` See transaction<br>`do.show` Show them<br>`do.done` Mark as done<br>`do.todo` Open to-do<br>`do.todos` Open to-dos<br>`do.report` Open report<br>`do.backup` Make a backup<br>`do.rate` Add rate<br>`do.rates` Add rates<br>`do.open` Open<br>`do.paid` Mark as paid<br>`do.wake` Show now<br>`do.dismiss` Dismiss<br>`do.dismissAll` Dismiss all {count} |
-| remind me | `remind` Remind me<br>`remind.day` Tomorrow<br>`remind.week` In a week<br>`remind.month` In a month |
+| buttons | `do.pay` Record payment<br>`do.bills` Open bills<br>`do.move` Move money<br>`do.budget` Open budget<br>`do.budgets` Open budgets<br>`do.balance` Update balance<br>`do.balances` Update balances<br>`do.accounts` Open accounts<br>`do.transaction` See transaction<br>`do.show` Show them<br>`do.done` Mark as done<br>`do.todo` Open to-do<br>`do.todos` Open to-dos<br>`do.report` Open report<br>`do.backup` Make a backup<br>`do.rate` Add rate<br>`do.rates` Add rates<br>`do.open` Open<br>`do.paid` Mark as paid<br>`do.wake` Show now<br>`do.dismiss` Dismiss<br>`do.dismissAll` Dismiss all {count}<br>`remind` Remind me<br>`remind.day` Tomorrow<br>`remind.week` In a week<br>`remind.month` In a month |
 | messages | `did.hidden` Alert hidden until {day} / {count} alerts hidden until {day}<br>`did.woken` Alert is back in the list<br>`did.dismissed` Alert dismissed / {count} alerts dismissed<br>`did.paid` Marked as paid<br>`did.done` To-do done<br>`did.cleared` History cleared |
 | an alert | `body` {text}<br>`body.amount` {amount}. {text}<br>`why` Why you see this<br>`why.setting` Your setting<br>`why.usual` Normally<br>`why.seen` When noticed<br>`why.noticed` Noticed<br>`gone.title` This alert is settled<br>`gone.text` Past alerts are in the history.<br>`gone.open` Open history |
 | going well | `wins` Going well<br>`wins.all` Show all<br>`wins.goal` {goal} is fully saved<br>`wins.worth` Your net worth passed {amount}<br>`wins.days` {count} day without spending / {count} days without spending<br>`wins.kept` {count} budget was kept in {month} / {count} budgets were kept in {month} |
@@ -210,8 +195,6 @@ With the old screen go `Lens`, `Tab`, `Counts`, `Unread`, `RuleID`, `Link`, `Act
 - *Who checks.* The kernel says `Check` "can run after every change and on a timer", and nobody runs it in the new interface; without it an alert stays after "Mark as done". Asked for beside `design.Commits`: `func WatchAlerts(ctx context.Context, area notifications.API)`, called once by `webui.New`. It runs `Check` at the start, after every commit that is not its own (one at a time, the last one wins), just after midnight and when the window becomes visible.
 - *Saying so.* For `Raised.New`, one message: the title, or "{count} new alerts", with "Open" → `?open=<id>` or the page. None while a message with Undo is up, after an Undo, on `/notifications` itself, or when `Raised.Quiet`. The browser's own notifications use `web/device` and lead to `/notifications?open=<id>` (#390).
 
-**9c. Wiring** in `pages.go`: `type Commands struct { CompleteTask func(context.Context, string) (kernel.Receipt, error); MarkPaid func(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error) }`, from `host.Tasks.Complete` and `host.Recurring.MarkPaid`; and the four old addresses in `moved`.
+**9c. Wiring** in `pages.go`: `type Commands struct { CompleteTask func(context.Context, string) (kernel.Receipt, error); MarkPaid func(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error) }`, from `host.Tasks.Complete` (its `Outcome.Receipt`) and `host.Recurring.MarkPaid`; and the four old addresses in `moved`. **Other pages**: `/recurring` reads `pay=<bill id>` with `day`; a bill id is `recurring:<item>` or the id of an account with a minimum payment. `/settings` has `view=alerts`, `view=data` with the backup, and `view=currencies`. `/reports` reads `from` and `to`. `/transactions` reads `open=<id>`.
 
-**9d. Other pages**: `/recurring` reads `pay=<bill id>` with `day`; a bill id is `recurring:<item>` or the id of an account with a minimum payment. `/settings` has `view=alerts`, `view=data` with the backup, and `view=currencies`. `/reports` reads `from` and `to`. `/transactions` reads `open=<id>`.
-
-**9e. Libraries**: Widgets has all parts. Werks: [#217](https://github.com/monstercameron/GoWebFrameWerks/issues/217) a notification shown through the service worker cannot open an address, so on Android it leads to Home until that is solved.
+**9d. Libraries**: Widgets has all parts. Werks: [#217](https://github.com/monstercameron/GoWebFrameWerks/issues/217) a notification shown through the service worker cannot open an address, so on Android it leads to Home until that is solved.
