@@ -25,7 +25,7 @@ CashFlux keeps books for a household. It is not audited accounting software and 
 | --- | --- |
 | a formula is right | proved in Lean, and the Go code is tested against the proved model |
 | something happens once, in order, on two devices | TLA+, with a broken configuration for each guard |
-| the books tie out | `internal/books` checks rules 1, 4, 5, 7 and 9 on a whole household. `kerneltest` runs it after every test, so that a command which breaks the books fails its test, whatever the test was looking for |
+| the books tie out | `internal/integrity` checks rules 1, 4, 5, 7 and 9 on a whole household, in the app and in tests. `kerneltest` runs it after every test, so that a command which breaks the books fails its test, whatever the test was looking for |
 | no float decides about money | the source rules of `kernelgate`, for the kernel and for every package the kernel imports for money |
 | a defect is gone | a test that fails without the fix |
 
