@@ -271,6 +271,10 @@ func TestPickInputDependsOnTheForm(t *testing.T) {
 func TestPickInputTakesOtherWords(t *testing.T) {
 	store := &saver{}
 	s := edit(t, store, record{Currency: "USD", Kind: "cash"})
+	// The banks arrive while the page runs on, and draw the field anew. A browser does that between
+	// two events, but a test can hold the old field in its hands and type into nothing.
+	s.User.Press(s.Field("Bank"), "ArrowDown")
+	s.WaitFor("the banks", func() bool { return len(s.QueryAll(`[role="option"]`)) == 2 })
 	for _, letter := range "Harbor Credit Union" {
 		s.User.Type(s.Field("Bank"), string(letter)) // the field is drawn anew as fewer banks match
 	}
