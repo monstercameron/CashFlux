@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/notifyhistory"
@@ -142,8 +142,7 @@ func (s service) Snooze(ctx context.Context, days int, ids ...string) (kernel.Re
 		if err := problems.Err(); err != nil {
 			return nil, err
 		}
-		year, month, day := tx.Now().Date()
-		until := time.Date(year, month, day+days, 0, 0, 0, 0, tx.Now().Location()).Unix()
+		until := dateutil.DayBegins(tx.Now(), days).Unix()
 		for i := range items {
 			if slices.Contains(ids, items[i].ID) {
 				items[i].SnoozedUntil = until
