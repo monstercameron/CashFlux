@@ -72,6 +72,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Allocate:** the step Fix my finances stands on comes first, until the household chooses its own order. The proposed safety and access values are defaults that can be seen and changed.
 - **Assistant:** every member can read every conversation, and the page says so. Nothing is sent without a press.
 - **Bills:** "Mark as paid" stays one tap with Undo and books the payment. An import has to recognise that payment (Imports and Duplicates). Repeating transfers between own accounts come later, as an issue.
+- **Bills, another day:** one payment can be moved to another day or skipped. It keeps the day of its schedule as its name, so paying, skipping, matching and undoing always mean the same payment, and the payment after it stays on its own day. The new day is not before today and lies between the payments before and after it. A new amount, rhythm or start takes away a move that no longer fits, and undoing the change brings it back. The day it was moved to stays stored until the next payment is moved or the schedule goes on, so that undoing a payment finds it.
 - **Categories:** no colours. Saved ones stay in the data. Budgets says when its income names a category that is gone.
 - **Credit:** no score. "This is not a credit score" stands under the answer.
 - **Custom pages and Home:** taking a tile off a board never deletes it. Home changes its design. `studio.Tile` may be exported beside `Page` and `Copy`; it is the only page package that may.

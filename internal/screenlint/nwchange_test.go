@@ -249,7 +249,7 @@ func TestNoSurfaceProjectsRawBillOccurrences(t *testing.T) {
 	if !ok {
 		t.Fatal("bills/occurrences.go not found")
 	}
-	if !strings.Contains(src, "return DedupeObligations(occurrencesRaw(") {
+	if !strings.Contains(src, "return Within(DedupeObligations(occurrencesRaw(") {
 		t.Error("OccurrencesWithin no longer dedupes its own output (C340)")
 	}
 	if strings.Contains(src, "func OccurrencesRaw") || strings.Contains(src, "func OccurrencesWithinRaw") {

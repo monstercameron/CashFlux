@@ -84,9 +84,10 @@ func claim(tx *kernel.Tx, item domain.Recurring, transactionIDs []string) error 
 // matching allows, or the day of the charge itself.
 func nearestDue(item domain.Recurring, day time.Time) time.Time {
 	best := day
-	for i, due := range item.DueDates(day.AddDate(0, 0, -billmatch.DateWindowDays), day.AddDate(0, 0, billmatch.DateWindowDays)) {
-		if i == 0 || due.Sub(day).Abs() < best.Sub(day).Abs() {
-			best = due
+	var distance time.Duration
+	for i, p := range item.Payments(day.AddDate(0, 0, -billmatch.DateWindowDays), day.AddDate(0, 0, billmatch.DateWindowDays)) {
+		if off := p.Day.Sub(day).Abs(); i == 0 || off < distance {
+			best, distance = p.Scheduled, off
 		}
 	}
 	return best

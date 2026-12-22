@@ -41,7 +41,7 @@ func (b *books) linkBill(tx *kernel.Tx, t domain.Transaction, itemID string, due
 	if err != nil {
 		return err
 	}
-	item.NextDue = day(item.NextDue, item.NextDue)
+	item.NextDue, due = day(item.NextDue, item.NextDue), item.ScheduledOn(due)
 	if len(item.DueDates(due, due)) == 0 {
 		return fmt.Errorf("%w (due date of %q)", kernel.ErrNotFound, itemID)
 	}

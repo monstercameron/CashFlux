@@ -31,24 +31,19 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if err != nil {
 			return err
 		}
-		due := dateutil.CalendarDayUTC(payment.Due)
+		due := item.ScheduledOn(dateutil.CalendarDayUTC(payment.Due))
 		if out.Already, err = known.dealtWith(item.ID, due); err != nil || out.Already {
 			return err
 		}
-		switch {
-		case item.Paused:
-			return problem("item", ProblemPaused, item.Label)
-		case item.NextDue.IsZero():
-			return problem("due", ProblemNoDate, item.Label)
-		case due.Before(item.NextDue) || len(item.DueDates(due, due)) == 0:
-			return problem("due", ProblemNotDue, item.Label, due)
+		if err := onSchedule(item, due); err != nil {
+			return err
 		}
 		on := dateutil.CalendarDayUTC(tx.Now())
 		if !payment.On.IsZero() {
 			on = dateutil.CalendarDayUTC(payment.On)
 		}
 		note := payment.Note
-		if due.Equal(on) {
+		if on.Equal(item.DayOf(due)) {
 			note = ""
 		}
 		paid, err := payment.of(item)
@@ -130,6 +125,10 @@ func (s service) MarkPaid(ctx context.Context, billID string, due time.Time) (ke
 }
 
 func mark(tx *kernel.Tx, billID string, due time.Time) error {
+	due, err := kernelread.NamedDay(tx, billID, due)
+	if err != nil {
+		return err
+	}
 	raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
 	if err != nil {
 		return err
@@ -138,6 +137,56 @@ func mark(tx *kernel.Tx, billID string, due time.Time) error {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
+}
+
+func (s service) Skip(ctx context.Context, itemID string, due time.Time) (kernel.Receipt, error) {
+	return s.do(ctx, "skip", func(tx *kernel.Tx) error {
+		item, err := scheduled(tx, itemID)
+		if err != nil {
+			return err
+		}
+		known, err := readDates(tx)
+		if err != nil {
+			return err
+		}
+		due := item.ScheduledOn(dateutil.CalendarDayUTC(due))
+		if err := known.open(item, due); err != nil {
+			return err
+		}
+		raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+		if err != nil {
+			return err
+		}
+		if raw, err = bills.MarkSkipped(raw, bills.RecurringBill(item.ID), due, tx.Now()); err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
+	})
+}
+
+// open refuses a due date that an item does not have or that is dealt with.
+func (d dates) open(item domain.Recurring, due time.Time) error {
+	if err := onSchedule(item, due); err != nil {
+		return err
+	}
+	done, err := d.dealtWith(item.ID, due)
+	if err == nil && done {
+		err = problem("due", ProblemNotDue, item.Label, item.DayOf(due))
+	}
+	return err
+}
+
+// onSchedule refuses a day on which an item is not due.
+func onSchedule(item domain.Recurring, due time.Time) error {
+	switch {
+	case item.Paused:
+		return problem("item", ProblemPaused, item.Label)
+	case item.NextDue.IsZero():
+		return problem("due", ProblemNoDate, item.Label)
+	case due.Before(item.NextDue) || len(item.DueDates(due, due)) == 0:
+		return problem("due", ProblemNotDue, item.Label, due)
+	}
+	return nil
 }
 
 func (s service) PostDue(ctx context.Context) (Posted, error) {
@@ -171,18 +220,26 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 	return out, nil
 }
 
-// catchUp books every open due date of an item up to today and returns how many there were.
+// catchUp books every open due date of an item up to today and returns how many there were. The next due
+// date stays at one that somebody only marked as paid or skipped until something after it is dealt with, so
+// that taking it back opens it again. A match or a booking goes back by itself: see reopen.
 func catchUp(tx *kernel.Tx, known dates, item domain.Recurring) (int, error) {
-	today, count, moved := dateutil.CalendarDayUTC(tx.Now()), 0, false
-	for i := 0; i < maxDates && !item.NextDue.After(today) && !item.Ended(item.NextDue); i++ {
+	today, first, count := dateutil.CalendarDayUTC(tx.Now()), item.NextDue, 0
+	passed := item
+	for i := 0; i < maxDates && !item.DayOf(item.NextDue).After(today) && !item.Ended(item.NextDue); i++ {
 		done, err := known.dealtWith(item.ID, item.NextDue)
 		if err != nil {
 			return 0, err
 		}
+		marked, err := known.onlyMarked(item.ID, item.NextDue)
+		if err != nil {
+			return 0, err
+		}
 		if !done {
-			err := book(tx, item, item.NextDue, item.NextDue, "")
+			day := item.DayOf(item.NextDue)
+			err := book(tx, item, item.NextDue, day, "")
 			if errors.Is(err, kernel.ErrInvalid) {
-				tx.Notify(NoticeNotPosted, item.Label, item.NextDue)
+				tx.Notify(NoticeNotPosted, item.Label, day)
 				break
 			}
 			if err != nil {
@@ -190,12 +247,15 @@ func catchUp(tx *kernel.Tx, known dates, item domain.Recurring) (int, error) {
 			}
 			count++
 		}
-		item, moved = item.Advance(), true
+		item = item.Advance()
+		if !marked {
+			passed = item
+		}
 	}
-	if !moved {
+	if passed.NextDue.Equal(first) {
 		return 0, nil
 	}
-	return count, kernel.Put(tx, kernel.Recurring, item)
+	return count, kernel.Put(tx, kernel.Recurring, passed)
 }
 
 // book stages the transactions of one due date, dated when, and remembers that it was booked. It

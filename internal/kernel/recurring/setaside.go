@@ -103,7 +103,7 @@ func saving(tx *kernel.Tx, goal domain.Goal, item domain.Recurring) (domain.Goal
 		return goal, problem("amount", ProblemAmount)
 	}
 	goal.Name, goal.IsSinkingFund, goal.CategoryID = "Set aside for "+item.Label, true, item.CategoryID
-	goal.TargetAmount, goal.TargetDate = target, item.NextDue
+	goal.TargetAmount, goal.TargetDate = target, item.DayOf(item.NextDue)
 	switch {
 	case goal.CurrentAmount.Currency == target.Currency:
 	case goal.CurrentAmount.IsZero():

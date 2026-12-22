@@ -128,7 +128,7 @@ func (b Book) bill(bill bills.Bill, state State) (Due, error) {
 	if err != nil {
 		return Due{}, err
 	}
-	out := Due{BillID: bill.AccountID, DebtID: bill.AnchorAccountID, Name: bill.Name, Day: bill.DueDate, State: state,
+	out := Due{BillID: bill.AccountID, DebtID: bill.AnchorAccountID, Name: bill.Name, Day: bill.DueDate, MovedFrom: bill.Scheduled, State: state,
 		Amount: amount, Missed: bill.Missed, PaidByBiller: bill.Autopay}
 	if id, ok := bills.RecurringIDFromAccount(bill.AccountID); ok {
 		out.ItemID, out.PostsItself, out.AccountID = id, b.items[id].Autopost, b.items[id].AccountID
@@ -139,16 +139,24 @@ func (b Book) bill(bill bills.Bill, state State) (Due, error) {
 }
 
 // income describes one due date of an income.
-func (b Book) income(item domain.Recurring, day time.Time, state State) (Due, error) {
-	return b.complete(Due{ItemID: item.ID, Name: item.Label, Day: day, State: state, Amount: item.Amount,
+func (b Book) income(item domain.Recurring, p domain.Payment, state State) (Due, error) {
+	return b.complete(Due{ItemID: item.ID, Name: item.Label, Day: p.Day, MovedFrom: movedFrom(p), State: state, Amount: item.Amount,
 		AccountID: item.AccountID, PostsItself: item.Autopost, PaidByBiller: item.Autopay})
+}
+
+// movedFrom is the day in the rhythm of a payment that is due on another one.
+func movedFrom(p domain.Payment) time.Time {
+	if p.Day.Equal(p.Scheduled) {
+		return time.Time{}
+	}
+	return p.Scheduled
 }
 
 // complete adds the payment, the value and whether it moves cash. An account that is gone says
 // nothing, so what names it counts as cash like what names none.
 func (b Book) complete(d Due) (Due, error) {
 	if d.ItemID != "" {
-		if t, ok := b.paymentOf(d.ItemID, d.Day); ok {
+		if t, ok := b.paymentOf(d.ItemID, d.Named()); ok {
 			d.TransactionID, d.Paid, d.PaidOn = t.ID, &t.Amount, dateutil.CalendarDayUTC(t.Date)
 		}
 	}
@@ -180,24 +188,27 @@ func (b Book) paymentOf(itemID string, due time.Time) (domain.Transaction, bool)
 }
 
 // state works out what is known about a due date. The bill is empty for income.
-func (b Book) state(bill bills.Bill, item domain.Recurring, day time.Time) (State, error) {
+func (b Book) state(bill bills.Bill, item domain.Recurring, p domain.Payment) (State, error) {
 	ids := []string{bills.RecurringBill(item.ID)}
 	if bill.AccountID != "" {
 		ids = bill.Identities()
 	}
 	for _, id := range ids {
-		if done, err := b.Settled(id, day); err != nil || done {
+		if bills.Skipped(b.Marked[domain.OccurrenceKey(id, p.Scheduled)]) {
+			return Skipped, nil
+		}
+		if done, err := b.Settled(id, p.Scheduled); err != nil || done {
 			return Settled, err
 		}
 	}
 	switch {
-	case item.ID != "" && day.Before(item.NextDue) && !day.Before(b.Today):
+	case item.ID != "" && p.Scheduled.Before(item.NextDue) && !p.Day.Before(b.Today):
 		return Settled, nil // Somebody dealt with it early, and the schedule moved on.
 	case bill.AccountID != "" && len(bills.FilterPaid([]bills.Bill{bill}, nil, b.Transactions)) == 0:
 		return Settled, nil
-	case !day.Before(b.Today):
+	case !p.Day.Before(b.Today):
 		return Open, nil
-	case item.ID == "" || item.Autopay || day.Before(item.NextDue):
+	case item.ID == "" || item.Autopay || p.Scheduled.Before(item.NextDue):
 		return Unconfirmed, nil
 	default:
 		return Overdue, nil
@@ -213,25 +224,29 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 		if item.Paused {
 			continue
 		}
-		for _, day := range item.DueDates(from, to) {
+		payments := item.Payments(from, to)
+		if item.Amount.IsNegative() {
+			payments = append(payments, item.MovedOut(from, to)...)
+		}
+		for _, p := range payments {
 			if item.Amount.IsNegative() {
-				all = append(all, bills.Bill{AccountID: bills.RecurringBill(item.ID), Name: item.Label, Amount: item.Amount.Abs(), DueDate: day, Autopay: item.Autopay})
+				all = append(all, bills.Bill{AccountID: bills.RecurringBill(item.ID), Name: item.Label, Amount: item.Amount.Abs(), DueDate: p.Day, Scheduled: movedFrom(p), Autopay: item.Autopay})
 				continue
 			}
-			state, err := b.state(bills.Bill{}, item, day)
+			state, err := b.state(bills.Bill{}, item, p)
 			if err != nil {
 				return nil, err
 			}
-			d, err := b.income(item, day, state)
+			d, err := b.income(item, p, state)
 			if err != nil {
 				return nil, err
 			}
 			out = append(out, d)
 		}
 	}
-	for _, bill := range bills.DedupeObligations(all, b.Items) {
+	for _, bill := range bills.Within(bills.DedupeObligations(all, b.Items), from, to) {
 		itemID, _ := bills.RecurringIDFromAccount(bill.AccountID)
-		state, err := b.state(bill, b.items[itemID], bill.DueDate)
+		state, err := b.state(bill, b.items[itemID], domain.Payment{Scheduled: bill.Named(), Day: bill.DueDate})
 		if err != nil {
 			return nil, err
 		}
@@ -327,15 +342,15 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 		if item.Paused || !item.Amount.IsPositive() {
 			continue
 		}
-		for _, day := range item.DueDates(b.Today, to) {
-			state, err := b.state(bills.Bill{}, item, day)
+		for _, p := range item.Payments(b.Today, to) {
+			state, err := b.state(bills.Bill{}, item, p)
 			if err != nil {
 				return nil, err
 			}
 			if state != Open {
 				continue
 			}
-			d, err := b.income(item, day, state)
+			d, err := b.income(item, p, state)
 			if err != nil {
 				return nil, err
 			}

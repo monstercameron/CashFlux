@@ -22,6 +22,12 @@ var recurringKernelKeys = Catalog{
 	"recurring.problem.noDate": "“%s” has no due date yet. Edit it and choose one.",
 	// %s = name, %s = date.
 	"recurring.problem.notDue": "“%s” is not due on %s.",
+	// %s = name, %s = date.
+	"recurring.problem.notNext": "Only the next payment of “%s” can be moved, the one due on %s.",
+	// %s = name, %s = date, %s = date.
+	"recurring.problem.moveDay": "“%s” can be moved to a day from %s to %s.",
+	// %s = name.
+	"recurring.problem.cannotMove": "“%s” is behind: the payment after this one is due already. Say first whether this one was paid.",
 	// %s = currency code.
 	"recurring.problem.rate":    "There is no exchange rate for %s. Add it in Settings and try again.",
 	"recurring.problem.matched": "This transaction is not matched to a bill.",

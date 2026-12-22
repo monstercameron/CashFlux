@@ -109,7 +109,7 @@ func (b register) row(d dues.Due) (Due, error) {
 	item := b.items[cmp.Or(d.ItemID, d.BillID)]
 	account, known := b.Account(d.AccountID)
 	out := Due{Due: d, Account: account.Name, Dearer: item.Risen > 0}
-	out.Matched = d.TransactionID != "" && b.Matched[billmatch.Key(d.ItemID, d.Day)] == d.TransactionID
+	out.Matched = d.TransactionID != "" && b.Matched[billmatch.Key(d.ItemID, d.Named())] == d.TransactionID
 	if d.State == Open || d.State == Overdue {
 		switch {
 		case d.ItemID == "":

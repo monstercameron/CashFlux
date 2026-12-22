@@ -104,6 +104,17 @@ func ByDay(item domain.Recurring) domain.Recurring {
 	return item
 }
 
+// NamedDay returns the day that names a payment of a bill, when it is asked for the day on which the
+// payment is due. The two differ when somebody put the payment on another day.
+func NamedDay(r kernel.Reader, billID string, day time.Time) (time.Time, error) {
+	id, repeats := bills.RecurringIDFromAccount(billID)
+	if !repeats {
+		return day, nil
+	}
+	item, _, err := kernel.Get(r, kernel.Recurring, id)
+	return item.ScheduledOn(day), err
+}
+
 // Settled returns the question whether a due date of a bill is dealt with, as DueDates.Settled.
 func Settled(r kernel.Reader) (bills.Settled, error) {
 	known, err := ReadDueDates(r)

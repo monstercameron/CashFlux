@@ -109,17 +109,23 @@ func project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, bas
 		amt := p.Recurring[r.CategoryID]
 		d := r.NextDue.UTC()
 		projected := false
-		for i := 0; i < projectionSteps && d.Before(yearEnd); i++ {
-			if !d.Before(yearStart) {
-				if mi := int(d.Month()) - 1; mi >= fromMonth {
-					projected = true
-					v, err := checkedAdd(amt[mi], minor, base)
-					if err != nil {
-						p.Error = fmt.Errorf("recurring category %q: %w", r.CategoryID, err)
-					} else {
-						amt[mi] = v
-					}
+		add := func(day time.Time) {
+			if mi := int(day.Month()) - 1; mi >= fromMonth {
+				projected = true
+				v, err := checkedAdd(amt[mi], minor, base)
+				if err != nil {
+					p.Error = fmt.Errorf("recurring category %q: %w", r.CategoryID, err)
+				} else {
+					amt[mi] = v
 				}
+			}
+		}
+		for _, moved := range r.MovedIn(yearStart, yearEnd.Add(-1)) {
+			add(moved.Day)
+		}
+		for i := 0; i < projectionSteps && d.Before(yearEnd); i++ {
+			if !d.Before(yearStart) && !r.MovedAway(d) {
+				add(d)
 			}
 			next := r.DueAfter(d)
 			if !next.After(d) { // guard: a cadence that fails to advance would loop

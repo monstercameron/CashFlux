@@ -4,6 +4,7 @@ package accountview
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -191,7 +192,17 @@ func (p ProjectionInputs) occurrences(accountID string, asOf time.Time, horizonD
 // a bill overdue by any length of time still projects its future occurrences.
 // Month-based cadences step from the original day of the month, clamped per
 // month, so a bill due on the 31st returns to the 31st after a short month.
+//
+// A payment that was put on another day is listed on that one.
 func occurrenceDates(row domain.Recurring, startDay, endDay time.Time) []time.Time {
+	out := slices.DeleteFunc(rhythmDates(row, startDay, endDay), row.MovedAway)
+	for _, moved := range row.MovedIn(time.Time{}, endDay.AddDate(0, 0, 1).Add(-1)) {
+		out = append(out, moved.Day)
+	}
+	return out
+}
+
+func rhythmDates(row domain.Recurring, startDay, endDay time.Time) []time.Time {
 	due := row.NextDue
 	var out []time.Time
 	if dateutil.DayStart(due).Before(startDay) {

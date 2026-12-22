@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -152,7 +153,11 @@ func payBill(tx *kernel.Tx, bill *BillDue) error {
 	if err != nil {
 		return err
 	}
-	if raw, err = bills.MarkPaid(raw, bill.ID, bill.Day, tx.Now()); err != nil {
+	due, err := kernelread.NamedDay(tx, bill.ID, bill.Day)
+	if err != nil {
+		return err
+	}
+	if raw, err = bills.MarkPaid(raw, bill.ID, due, tx.Now()); err != nil {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)

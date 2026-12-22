@@ -30,7 +30,7 @@ func (f *facts) unpaidBills() ([]bills.Bill, error) {
 	coming := bills.UpcomingAll(f.household, f.recurring, f.today)
 	unpaid := bills.FilterPaid(coming, func(bill bills.Bill) bool {
 		return slices.ContainsFunc(bill.Identities(), func(id string) bool {
-			done, readErr := settled(id, bill.DueDate)
+			done, readErr := settled(id, bill.Named())
 			err = errors.Join(err, readErr)
 			return done
 		})

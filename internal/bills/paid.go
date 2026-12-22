@@ -10,18 +10,31 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// PaidKey is where the due dates that somebody marked as paid are stored: a JSON object from
+// PaidKey is where the due dates that somebody marked as paid or skipped are stored: a JSON object from
 // domain.OccurrenceKey to the second it was marked.
 const PaidKey = "cashflux:occurrences:paid"
 
 // MarkPaid returns the stored list with one more due date marked. Marking one again only refreshes
 // its time. raw is empty when nothing is stored yet.
 func MarkPaid(raw, billID string, due, at time.Time) (string, error) {
+	return deal(raw, billID, due, at.Unix())
+}
+
+// MarkSkipped returns the stored list with one more due date that nobody pays. Its time is stored below
+// zero, so that versions that do not know about skipping leave the due date alone too.
+func MarkSkipped(raw, billID string, due, at time.Time) (string, error) {
+	return deal(raw, billID, due, -at.Unix())
+}
+
+// Skipped reports whether an entry of the stored list says that the due date was skipped.
+func Skipped(at int64) bool { return at < 0 }
+
+func deal(raw, billID string, due time.Time, at int64) (string, error) {
 	paid, err := readPaid(raw)
 	if err != nil {
 		return "", err
 	}
-	paid[domain.OccurrenceKey(billID, due)] = at.Unix()
+	paid[domain.OccurrenceKey(billID, due)] = at
 	out, err := json.Marshal(paid)
 	if err != nil {
 		return "", fmt.Errorf("bills: write what is paid: %w", err)

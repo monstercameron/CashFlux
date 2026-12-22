@@ -26,6 +26,8 @@ const (
 	Overdue State = "overdue"
 	// Settled is paid: marked by somebody, booked by the app or matched to a transaction.
 	Settled State = "settled"
+	// Skipped is left out by somebody: nothing is paid for it, and the next one comes as always.
+	Skipped State = "skipped"
 	// Unconfirmed has passed without a payment that the app knows of, and nobody has to act: the
 	// biller collects it, it is a minimum payment that a larger one may have covered, or it is from
 	// before the first due date that somebody is asked about.
@@ -43,7 +45,9 @@ type Due struct {
 	// ItemID is empty for a minimum payment without an item, and DebtID for what pays no debt.
 	ItemID, DebtID string
 	Name           string
-	Day            time.Time
+	// Day is when it is due. MovedFrom is the day the rhythm of the item has for it, when somebody put
+	// it on another one, and zero otherwise.
+	Day, MovedFrom time.Time
 	State          State
 	// Amount is negative for what is paid. Value is the same in the household's currency; nil
 	// without an exchange rate.
@@ -63,6 +67,15 @@ type Due struct {
 	PaidOn        time.Time
 
 	PostsItself, PaidByBiller bool
+}
+
+// Named returns the day that names the payment: MovedFrom, or Day when nobody moved it. What is paid,
+// skipped or matched is stored under it.
+func (d Due) Named() time.Time {
+	if d.MovedFrom.IsZero() {
+		return d.Day
+	}
+	return d.MovedFrom
 }
 
 // Short is an account that is expected to run out.

@@ -5,6 +5,7 @@ package assistantdata
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -587,9 +588,13 @@ func recurringDates(r domain.Recurring, from, before time.Time) ([]time.Time, er
 	var out []time.Time
 	for i := 0; i < 4000; i++ {
 		if !due.Before(before) {
+			for _, moved := range r.MovedIn(from, before.Add(-1)) {
+				out = append(out, dateutil.CalendarDayUTC(moved.Day))
+			}
+			slices.SortFunc(out, time.Time.Compare)
 			return out, nil
 		}
-		if !due.Before(from) {
+		if !due.Before(from) && !r.MovedAway(due) {
 			out = append(out, due)
 		}
 		next := dateutil.CalendarDayUTC(r.DueAfter(due))

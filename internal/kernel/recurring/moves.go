@@ -28,7 +28,9 @@ func (s service) Moves(ctx context.Context, billID string, due time.Time) ([]Mov
 			return nil, err
 		}
 		due = dateutil.CalendarDayUTC(due)
-		is := func(d dues.Due) bool { return billID != "" && d.BillID == billID && d.Day.Equal(due) }
+		is := func(d dues.Due) bool {
+			return billID != "" && d.BillID == billID && (d.Day.Equal(due) || d.Named().Equal(due))
+		}
 		at := slices.IndexFunc(f.Events, is)
 		if at < 0 {
 			if slices.ContainsFunc(f.OutsideCash, is) {

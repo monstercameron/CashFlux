@@ -38,7 +38,7 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, transa
 	for _, bill := range coming {
 		done := false
 		for _, id := range bill.Identities() {
-			paid, err := settled(id, bill.DueDate)
+			paid, err := settled(id, bill.Named())
 			if err != nil {
 				return nil, err
 			}
@@ -66,23 +66,19 @@ func overdue(item domain.Recurring, settled Settled, today time.Time) (Bill, boo
 		return Bill{}, false, nil
 	}
 	first, open := Bill{}, 0
-	due := dateOnly(item.NextDue)
-	for i := 0; i < maxOverdue && due.Before(dateOnly(today)) && !item.Ended(due); i++ {
-		done, err := settled(RecurringBill(item.ID), due)
+	for i, p := range byDay(item).OpenPayments(time.Time{}, dateOnly(today).AddDate(0, 0, -1)) {
+		if i == maxOverdue {
+			break
+		}
+		done, err := settled(RecurringBill(item.ID), p.Scheduled)
 		if err != nil {
 			return Bill{}, false, err
 		}
 		if !done {
 			if open++; open == 1 {
-				first = Bill{AccountID: RecurringBill(item.ID), Name: item.Label, Amount: item.Amount.Abs(),
-					DueDate: due, DaysUntil: daysBetween(today, due)}
+				first = ofItem(item, p, today)
 			}
 		}
-		next := dateOnly(item.DueAfter(due))
-		if !next.After(due) {
-			break
-		}
-		due = next
 	}
 	first.Missed = max(open-1, 0)
 	return first, open > 0, nil

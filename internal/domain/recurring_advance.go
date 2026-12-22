@@ -143,7 +143,8 @@ func (r Recurring) step(from, to time.Time) time.Time {
 // cannot keep it busy.
 const maxDueDates = 2000
 
-// DueDates returns the due dates from from to until, both included, before and after NextDue. An
+// DueDates returns the days of the rhythm from from to until, both included, before and after NextDue.
+// They name the payments; Payments has the days on which those are due, when somebody moved one. An
 // item without a cadence or a next due date has none, and a cancelled one none after the day it was
 // cancelled.
 func (r Recurring) DueDates(from, until time.Time) []time.Time {
@@ -181,10 +182,11 @@ func (r Recurring) lastDay() time.Time {
 // a due occurrence is posted.
 func (r Recurring) Advance() Recurring { return r.DueOn(r.DueAfter(r.NextDue)) }
 
-// DueOn returns a copy whose next due date is another one of its due dates.
+// DueOn returns a copy whose next due date is another one of its due dates. Moves of the payments before
+// it are used up and dropped.
 func (r Recurring) DueOn(due time.Time) Recurring {
 	r.DueDay, r.NextDue = r.dayToKeep(), due
-	return r
+	return r.withMoves(func(move DueMove) bool { return !r.passed(move) })
 }
 
 // dayToKeep is the day of the month to remember, or 0 when every month has that day.

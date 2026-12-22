@@ -687,6 +687,10 @@ type Recurring struct {
 	// ledger): Autopay is informational — it relaxes "you need to pay this" framing
 	// and lets reminders read "Autopay — make sure funds are available" (C157).
 	Autopay bool `json:"autopay,omitempty"`
+	// Moves are the payments that somebody put on another day than the rhythm does. Most items have
+	// none. A move stays until the schedule or a later move passes its payment, so that undoing the
+	// payment finds the day again. Payments applies them.
+	Moves []DueMove `json:"moves,omitempty"`
 	// SmoothIntoBudgets opts an annual/quarterly bill into sinking-fund smoothing
 	// (XC3): instead of a single large hit landing in one budget period, the off
 	// periods accrue a virtual monthly set-aside and the landing period is offset so

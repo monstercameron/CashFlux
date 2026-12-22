@@ -31,23 +31,29 @@ func (b records) base() string { return b.Rates.Base }
 // the first one from today on when nobody has to act on those that have passed. It is zero when there
 // is none, because the item was cancelled.
 func (b records) next(item domain.Recurring) (time.Time, error) {
+	item, err := b.atNext(item)
+	if err != nil || item.Ended(item.NextDue) {
+		return time.Time{}, err
+	}
+	return item.DayOf(item.NextDue), nil
+}
+
+// atNext returns an item with its next due date on that payment.
+func (b records) atNext(item domain.Recurring) (domain.Recurring, error) {
 	item, err := b.Next(item)
 	if err != nil {
-		return time.Time{}, err
+		return item, err
 	}
 	nobodyActs := item.Autopay || !item.Amount.IsNegative()
 	for range maxDates {
-		if !nobodyActs || item.NextDue.IsZero() || !item.NextDue.Before(b.Today) {
+		if !nobodyActs || item.NextDue.IsZero() || !item.DayOf(item.NextDue).Before(b.Today) {
 			break
 		}
 		if item, err = b.Next(item.Advance()); err != nil {
-			return time.Time{}, err
+			return item, err
 		}
 	}
-	if item.Ended(item.NextDue) {
-		return time.Time{}, nil
-	}
-	return item.NextDue, nil
+	return item, nil
 }
 
 // toPost counts what PostDue would book.
@@ -57,8 +63,8 @@ func (b records) toPost() (int, error) {
 		if item.Paused || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
 			continue
 		}
-		for _, due := range item.DueDates(item.NextDue, b.Today) {
-			done, err := b.Settled(bills.RecurringBill(item.ID), due)
+		for _, p := range item.OpenPayments(time.Time{}, b.Today) {
+			done, err := b.Settled(bills.RecurringBill(item.ID), p.Scheduled)
 			if err != nil {
 				return 0, err
 			}

@@ -112,7 +112,8 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 		if err != nil || !item.Amount.IsNegative() {
 			continue
 		}
-		for _, due := range kernelread.ByDay(item).DueDates(today.AddDate(0, 0, -matchBefore), today.AddDate(0, 0, matchAhead)) {
+		for _, p := range kernelread.ByDay(item).Payments(today.AddDate(0, 0, -matchBefore), today.AddDate(0, 0, matchAhead)) {
+			due := p.Scheduled
 			booked, err := known.Booked(item.ID, due)
 			if err != nil {
 				return nil, err
@@ -120,7 +121,7 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 			if booked {
 				continue
 			}
-			occurrence := billmatch.Occurrence{RecurringID: item.ID, DueDate: due, Payee: names.Resolve(item.Label),
+			occurrence := billmatch.Occurrence{RecurringID: item.ID, DueDate: due, Day: p.Day, Payee: names.Resolve(item.Label),
 				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency}
 			for _, pair := range refused {
 				if transactionID, ok := strings.CutPrefix(pair, billmatch.Key(item.ID, due)+"|"); ok {

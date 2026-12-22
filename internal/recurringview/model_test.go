@@ -4,6 +4,7 @@ package recurringview
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -123,7 +124,7 @@ func TestBuildDoesNotMutateInputOrReorderTiedSourceRows(t *testing.T) {
 	}
 	before := append([]domain.Recurring(nil), flows...)
 	model := Build(flows, now, "USD", currency.Rates{Base: "USD"})
-	if flows[0] != before[0] || flows[1] != before[1] {
+	if !reflect.DeepEqual(flows, before) {
 		t.Fatal("Build mutated caller's schedule slice")
 	}
 	if model.Flows[0].Recurring.ID != "second" || model.Flows[1].Recurring.ID != "first" {

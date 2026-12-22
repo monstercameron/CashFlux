@@ -41,6 +41,9 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 		if err := b.around(&out); err != nil || item.Minimum {
 			return out, err
 		}
+		if out.Movable, err = b.movable(id); err != nil {
+			return out, err
+		}
 		goals, err := kernel.List(r, kernel.Goals)
 		if err != nil {
 			return out, err
@@ -105,7 +108,7 @@ func (b register) around(out *Detail) error {
 		out.Bill = &row
 	}
 	for _, d := range slices.Backward(all) {
-		if !is(d) || d.State != Settled {
+		if !is(d) || d.State != Settled && d.State != Skipped {
 			continue
 		}
 		row, err := b.row(d)

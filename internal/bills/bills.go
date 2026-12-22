@@ -28,8 +28,11 @@ type Bill struct {
 	Name      string
 	Amount    money.Money // the minimum payment due (positive)
 	DueDate   time.Time   // the next due date on or after the reference time
-	DaysUntil int         // whole days from the reference date to DueDate (0 = due today)
-	Autopay   bool        // C154/C157: biller charges this automatically (recurring-derived bills only)
+	// Scheduled is the day the rhythm of an item puts the payment on, when somebody moved it to
+	// DueDate. It is zero for all others; Named has the day under which the payment is known.
+	Scheduled time.Time
+	DaysUntil int  // whole days from the reference date to DueDate (0 = due today)
+	Autopay   bool // C154/C157: biller charges this automatically (recurring-derived bills only)
 	// TransferAccountID is the unambiguous liability destination of a recurring
 	// payment. Empty means the scheduled item remains ordinary spending.
 	TransferAccountID   string
@@ -48,6 +51,25 @@ type Bill struct {
 // recurringAccountPrefix marks a Bill derived from a recurring flow rather than
 // from a liability account's statement: its AccountID is "recurring:<id>".
 const recurringAccountPrefix = "recurring:"
+
+// Named returns the day that names the payment: what is paid, matched or skipped is stored under it,
+// also when the payment was moved to another day.
+func (b Bill) Named() time.Time {
+	if b.Scheduled.IsZero() {
+		return b.DueDate
+	}
+	return b.Scheduled
+}
+
+// ofItem is one payment of a recurring item as a bill.
+func ofItem(r domain.Recurring, p domain.Payment, now time.Time) Bill {
+	b := Bill{AccountID: RecurringBill(r.ID), Name: r.Label, Amount: r.Amount.Abs(), DueDate: dateOnly(p.Day),
+		DaysUntil: daysBetween(now, p.Day), Autopay: r.Autopay}
+	if !p.Day.Equal(p.Scheduled) {
+		b.Scheduled = dateOnly(p.Scheduled)
+	}
+	return b
+}
 
 // RecurringIDFromAccount extracts the recurring-flow id from a bill's AccountID
 // when the bill was derived from a recurring rule, reporting ok=false for a
@@ -80,7 +102,7 @@ func DedupeObligations(bs []Bill, recurring []domain.Recurring) []Bill {
 		cadence[r.ID] = r.Cadence
 	}
 	obligationKey := func(b Bill) string {
-		return b.Amount.Currency + ":" + strconv.FormatInt(b.Amount.Amount, 10) + ":" + b.DueDate.Format("2006-01-02")
+		return b.Amount.Currency + ":" + strconv.FormatInt(b.Amount.Amount, 10) + ":" + b.Named().Format("2006-01-02")
 	}
 	// Index the account-derived (statement) bills by obligation.
 	statement := make(map[string][]int, len(bs))
@@ -158,18 +180,14 @@ func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now ti
 		if r.Paused || !r.Amount.IsNegative() {
 			continue
 		}
-		due, ok := nextRecurringDue(r, now)
+		if r.ID == "" || r.Label == "" {
+			continue
+		}
+		next, ok := byDay(r).NextPayment(dateOnly(now))
 		if !ok {
 			continue
 		}
-		bill := Bill{
-			AccountID: recurringAccountPrefix + r.ID,
-			Name:      r.Label,
-			Amount:    r.Amount.Abs(),
-			DueDate:   due,
-			DaysUntil: daysBetween(now, due),
-			Autopay:   r.Autopay,
-		}
+		bill := ofItem(r, next, now)
 		if destination, ok := txnclassify.RecurringLiabilityDestination(r, accounts); ok {
 			bill.TransferAccountID = destination.ID
 			bill.TransferAccountName = destination.Name
@@ -212,19 +230,12 @@ func billLess(a, b Bill) bool {
 	return a.AccountID < b.AccountID
 }
 
-func nextRecurringDue(r domain.Recurring, now time.Time) (time.Time, bool) {
-	if r.ID == "" || r.Label == "" || r.NextDue.IsZero() {
-		return time.Time{}, false
+// byDay returns an item with its next due date as a plain day.
+func byDay(r domain.Recurring) domain.Recurring {
+	if !r.NextDue.IsZero() {
+		r.NextDue = dateOnly(r.NextDue)
 	}
-	due := dateOnly(r.NextDue)
-	ref := dateOnly(now)
-	for i := 0; due.Before(ref) && i < 2000; i++ {
-		due = dateOnly(r.DueAfter(due))
-	}
-	if due.Before(ref) || r.Ended(due) {
-		return time.Time{}, false
-	}
-	return due, true
+	return r
 }
 
 // NextDue returns the next occurrence of the given day-of-month on or after the

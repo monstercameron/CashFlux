@@ -5,6 +5,7 @@ package recurring
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -47,7 +48,7 @@ func TestAddAndEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	service.Label = "Internet"
-	if got := item(t, f, "web"); got != service {
+	if got := item(t, f, "web"); !reflect.DeepEqual(got, service) {
 		t.Errorf("an edit of the name made it\n%+v, want\n%+v", got, service)
 	}
 	if _, err := api.Edit(t.Context(), form); !errors.Is(err, kernel.ErrConflict) {
@@ -377,7 +378,7 @@ func TestAcceptPrice(t *testing.T) {
 	if _, err := api.AcceptPrice(t.Context(), PriceChange{ID: "stream", Price: usd(5000), BudgetID: "a-fun"}); !errors.Is(err, kernel.ErrConflict) {
 		t.Errorf("another budget than the one shown: %v", err)
 	}
-	if got := item(t, f, "stream"); got != before {
+	if got := item(t, f, "stream"); !reflect.DeepEqual(got, before) {
 		t.Errorf("a refused change was saved: %+v", got)
 	}
 }

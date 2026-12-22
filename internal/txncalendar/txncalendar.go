@@ -358,8 +358,18 @@ type Ghost struct {
 	Amount      int64 // signed minor units (negative = money out)
 	Currency    string
 	Date        time.Time
-	NotPosted   bool
+	// Scheduled names the payment when it is due on another day than the rhythm has, and is zero
+	// otherwise.
+	Scheduled time.Time
+	NotPosted bool
 	Liability   bool
+}
+
+func (g Ghost) named() time.Time {
+	if g.Scheduled.IsZero() {
+		return g.Date
+	}
+	return g.Scheduled
 }
 
 // FoldSettled removes scheduled markers with a durable bill-match and marks
@@ -375,7 +385,7 @@ func FoldSettled(weeks []CashflowWeek, settled map[string]bool, asOf time.Time) 
 			folded[wi].Days[di] = day
 			folded[wi].Days[di].Ghosts = make([]Ghost, 0, len(day.Ghosts))
 			for _, ghost := range day.Ghosts {
-				if settled[domain.OccurrenceKey(ghost.RecurringID, ghost.Date)] {
+				if settled[domain.OccurrenceKey(ghost.RecurringID, ghost.named())] {
 					continue
 				}
 				ghost.NotPosted = DayKey(ghost.Date) < today
@@ -465,14 +475,16 @@ func Ghosts(recurring []domain.Recurring, from, to time.Time) []Ghost {
 			// The jump keeps the day of NextDue, which can be the end of a shorter month.
 			due = r.DueBefore(r.DueAfter(due))
 		}
+		ghost := func(day, scheduled time.Time) Ghost {
+			return Ghost{RecurringID: r.ID, Label: r.Label, Amount: r.Amount.Amount, Currency: r.Amount.Currency, Date: day, Scheduled: scheduled}
+		}
+		for _, moved := range r.MovedIn(from, to.Add(-1)) {
+			out = append(out, ghost(moved.Day, moved.Scheduled))
+		}
 		for due.Before(to) {
-			out = append(out, Ghost{
-				RecurringID: r.ID,
-				Label:       r.Label,
-				Amount:      r.Amount.Amount,
-				Currency:    r.Amount.Currency,
-				Date:        due,
-			})
+			if !r.MovedAway(due) {
+				out = append(out, ghost(due, time.Time{}))
+			}
 			next := r.DueAfter(due)
 			if !next.After(due) {
 				break

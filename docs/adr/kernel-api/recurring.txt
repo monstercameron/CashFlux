@@ -31,19 +31,23 @@ const ProblemAccount
 const ProblemAmount
 const ProblemBudget
 const ProblemCadence
+const ProblemCannotMove
 const ProblemCategory
 const ProblemCurrency
 const ProblemItemCurrency
 const ProblemMatched
+const ProblemMoveDay
 const ProblemName
 const ProblemNeedsAccount
 const ProblemNoDate
 const ProblemNotDue
+const ProblemNotNext
 const ProblemPaused
 const ProblemRange
 const ProblemRate
 const RunsOut
 const Settled
+const Skipped
 const StretchAfterIncome
 const StretchLate
 const StretchPlain
@@ -100,6 +104,13 @@ Pay(ctx context.Context, payment Payment) (Paid, error)
 MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error)
 // MarkAllPaid does that for several at once, with one undo.
 MarkAllPaid(ctx context.Context, bills ...Bill) (kernel.Receipt, error)
+// Skip leaves out one due date of an item, one that is still open: nothing is booked, nobody is asked
+// about it any more, and it counts in no forecast. The next one comes as always. The receipt undoes it.
+Skip(ctx context.Context, itemID string, due time.Time) (kernel.Receipt, error)
+// Move puts the next open due date of an item on another day; its own day puts it back. The payment
+// keeps its place in the rhythm, so the one after it is due as always. Item says in Movable which
+// days are allowed: from today on, after the due date before it and before the one after it.
+Move(ctx context.Context, itemID string, due, to time.Time) (kernel.Receipt, error)
 // SetKeep says how much cash the household wants to have at all times; zero for nothing.
 SetKeep(ctx context.Context, amount money.Money) (kernel.Receipt, error)
 // PostDue books everything that is due by today for the items that post themselves. An item
@@ -186,8 +197,10 @@ type Detail struct {
 Item
 // Bill is the due date to act on: the one that is late, or else the next one. It is nil when there is none.
 Bill*Due
-// Ahead are the next three due dates from today on, and Past the last six that were paid, newest first.
+// Ahead are the next three due dates from today on, and Past the last six that were paid or skipped, newest first.
 Ahead, Past[]Due
+// Movable says on which days its next payment can be put; nil when it cannot be moved.
+Movable*Movable
 // Price, Stopped and Charging are what the app noticed about it.
 Price*PriceRise
 Stopped*Stopped
@@ -338,6 +351,7 @@ Day, Newtime.Time
 // Gain is by how much the lowest balance would be higher.
 Gainmoney.Money
 }
+type Movable struct{ Due, From, To time.Time }
 type Moved struct {
 Daytime.Time
 // Days are the same days as Forecast.Days, and Low is the first of them with the lowest balance.

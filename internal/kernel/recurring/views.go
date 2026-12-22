@@ -230,6 +230,8 @@ const (
 	Overdue = dues.Overdue
 	// Settled is paid: marked by somebody, booked by the app or matched to a transaction.
 	Settled = dues.Settled
+	// Skipped is left out by somebody: nothing is paid for it, and the next one comes as always.
+	Skipped = dues.Skipped
 	// Unconfirmed has passed without a payment that the app knows of, and nobody has to act.
 	Unconfirmed = dues.Unconfirmed
 	// Entered is a transaction that is already entered for a later day.
@@ -339,8 +341,10 @@ type Detail struct {
 	Item
 	// Bill is the due date to act on: the one that is late, or else the next one. It is nil when there is none.
 	Bill *Due
-	// Ahead are the next three due dates from today on, and Past the last six that were paid, newest first.
+	// Ahead are the next three due dates from today on, and Past the last six that were paid or skipped, newest first.
 	Ahead, Past []Due
+	// Movable says on which days its next payment can be put; nil when it cannot be moved.
+	Movable *Movable
 	// Price, Stopped and Charging are what the app noticed about it.
 	Price    *PriceRise
 	Stopped  *Stopped
@@ -351,6 +355,9 @@ type Detail struct {
 	// GoalID is the goal that saves for it.
 	GoalID, Goal string
 }
+
+// Movable are the days on which the payment that is due on Due can be put instead, both included.
+type Movable struct{ Due, From, To time.Time }
 
 // Choices are what the form and the filters offer, by name.
 type Choices struct {

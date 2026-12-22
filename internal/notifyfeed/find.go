@@ -180,7 +180,7 @@ func (f *finder) staleBalances() {
 func (f *finder) billsDue() {
 	lead := int(f.threshold(notify.RuleBillDue))
 	upcoming := bills.FilterPaid(bills.UpcomingAll(f.Accounts, f.Recurring, f.Now), func(b bills.Bill) bool {
-		return f.Paid != nil && slices.ContainsFunc(b.Identities(), func(id string) bool { return f.Paid(id, b.DueDate) })
+		return f.Paid != nil && slices.ContainsFunc(b.Identities(), func(id string) bool { return f.Paid(id, b.Named()) })
 	}, f.Transactions)
 	for _, b := range upcoming {
 		if b.DaysUntil > lead {

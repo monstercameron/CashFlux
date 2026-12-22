@@ -58,14 +58,18 @@ func saved(minor int64, months int, day time.Time) (cycle int, part int64, err e
 	return month / months, part, err
 }
 
-// OccurrencesIn returns the recurring's due dates that fall within the half-open
+// OccurrencesIn returns the days on which the recurring's payments are due within the half-open
 // window [start, end), ordered ascending, on either side of NextDue. A degenerate
 // or empty window returns nil.
 func OccurrencesIn(r domain.Recurring, start, end time.Time) []time.Time {
 	if !end.After(start) {
 		return nil
 	}
-	return r.DueDates(start, end.Add(-1))
+	var out []time.Time
+	for _, payment := range r.Payments(start, end.Add(-1)) {
+		out = append(out, payment.Day)
+	}
+	return out
 }
 
 // NextFrom returns the first due date on or after a day, or the zero time when the recurring has none.

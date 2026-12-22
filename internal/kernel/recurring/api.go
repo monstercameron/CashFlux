@@ -69,6 +69,13 @@ type API interface {
 	MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error)
 	// MarkAllPaid does that for several at once, with one undo.
 	MarkAllPaid(ctx context.Context, bills ...Bill) (kernel.Receipt, error)
+	// Skip leaves out one due date of an item, one that is still open: nothing is booked, nobody is asked
+	// about it any more, and it counts in no forecast. The next one comes as always. The receipt undoes it.
+	Skip(ctx context.Context, itemID string, due time.Time) (kernel.Receipt, error)
+	// Move puts the next open due date of an item on another day; its own day puts it back. The payment
+	// keeps its place in the rhythm, so the one after it is due as always. Item says in Movable which
+	// days are allowed: from today on, after the due date before it and before the one after it.
+	Move(ctx context.Context, itemID string, due, to time.Time) (kernel.Receipt, error)
 	// SetKeep says how much cash the household wants to have at all times; zero for nothing.
 	SetKeep(ctx context.Context, amount money.Money) (kernel.Receipt, error)
 	// PostDue books everything that is due by today for the items that post themselves. An item
@@ -214,11 +221,14 @@ const (
 	ProblemAccount      = "recurring.problem.account"
 	ProblemCategory     = "recurring.problem.category"
 	ProblemNeedsAccount = "recurring.problem.needsAccount"
-	ProblemPaused       = "recurring.problem.paused"  // args: name
-	ProblemNoDate       = "recurring.problem.noDate"  // args: name
-	ProblemNotDue       = "recurring.problem.notDue"  // args: name, date
-	ProblemRate         = "recurring.problem.rate"    // args: currency
-	ProblemMatched      = "recurring.problem.matched" // the transaction is not matched to a bill
+	ProblemPaused       = "recurring.problem.paused"     // args: name
+	ProblemNoDate       = "recurring.problem.noDate"     // args: name
+	ProblemNotDue       = "recurring.problem.notDue"     // args: name, date
+	ProblemNotNext      = "recurring.problem.notNext"    // args: name, the day of the payment that can be moved
+	ProblemMoveDay      = "recurring.problem.moveDay"    // args: name, the first and the last allowed day
+	ProblemCannotMove   = "recurring.problem.cannotMove" // args: name; the payment after it is due today or was before
+	ProblemRate         = "recurring.problem.rate"       // args: currency
+	ProblemMatched      = "recurring.problem.matched"    // the transaction is not matched to a bill
 	ProblemBudget       = "recurring.problem.budget"
 	ProblemRange        = "recurring.problem.range"
 )

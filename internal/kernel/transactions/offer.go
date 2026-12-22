@@ -106,13 +106,14 @@ func (o offer) bills() ([]LinkChoice, error) {
 		}
 		var best LinkChoice
 		item.NextDue = day(item.NextDue, item.NextDue)
-		for _, due := range item.DueDates(paid.AddDate(0, 0, -billReach), paid.AddDate(0, 0, billReach)) {
-			if done, err := settled(bills.RecurringBill(item.ID), due); err != nil {
+		for _, p := range item.Payments(paid.AddDate(0, 0, -billReach), paid.AddDate(0, 0, billReach)) {
+			due := p.Day
+			if done, err := settled(bills.RecurringBill(item.ID), p.Scheduled); err != nil {
 				return nil, err
 			} else if done || best.RecordID != "" && daysBetween(due, paid) >= daysBetween(best.Day, paid) {
 				continue
 			}
-			expected := billmatch.Occurrence{RecurringID: item.ID, DueDate: due, Payee: o.b.names.Resolve(item.Label),
+			expected := billmatch.Occurrence{RecurringID: item.ID, DueDate: p.Scheduled, Day: due, Payee: o.b.names.Resolve(item.Label),
 				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency}
 			best = LinkChoice{RecordID: item.ID, Name: item.Label, Day: due, Amount: &size, Likely: len(billmatch.Candidates(expected, payment, nil)) > 0}
 		}

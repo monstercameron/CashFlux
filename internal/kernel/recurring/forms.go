@@ -91,6 +91,8 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	if next := dateutil.CalendarDayUTC(d.NextDue); !next.Equal(dateutil.CalendarDayUTC(before.NextDue)) {
 		item.NextDue, item.DueDay = next, 0
 	}
+	// A payment that was put on another day keeps it only while the rhythm still has that payment.
+	item = item.Fitting()
 	account, exists, err := kernel.Get(tx, kernel.Accounts, d.AccountID)
 	switch {
 	case err != nil:
