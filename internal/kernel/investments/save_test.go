@@ -153,6 +153,73 @@ func TestFormWords(t *testing.T) {
 	}
 }
 
+// Two contracts at $220.00 for one contract are $440.00 (#689), until their last day is over. What comes
+// after it only a person can say.
+func TestOption(t *testing.T) {
+	f, api := traded(t)
+	shares := holding("shares", "broker", 1, 100, 15000)
+	shares.Ticker, shares.SecurityType = "ABC", domain.SecurityStock
+	kerneltest.Seed(t, f, kernel.Holdings, shares)
+	works(t)(api.Add(t.Context(), investments.Draft{
+		ID: "calls", AccountID: "broker", Shares: 2 * one, Paid: ref(usd(30000)), Price: price(220*one, "USD"),
+		Details: investments.Details{Name: "ABC calls", Ticker: "ABC", Class: investments.Stocks, Option: true, Expires: today, Fee: ref(one)},
+	}))
+	h := open(t, api, "calls")
+	if h.Unit != investments.ContractsUnit || *h.Value != usd(44000) || *h.Gain != usd(14000) || h.Expired || !h.Expires.Equal(today) || h.Details.Class != investments.Stocks {
+		t.Errorf("on its last day: %+v", h)
+	}
+	if h := open(t, api, "shares"); h.Unit != investments.SharesUnit || h.Details.Option || !h.Expires.IsZero() {
+		t.Errorf("%+v", h)
+	}
+	if h := open(t, api, "h"); h.Unit != investments.NoUnit || h.Expired {
+		t.Errorf("nobody has said its type: %+v", h.Row)
+	}
+	// The price of the shares is not that of the option on them.
+	works(t)(api.SetPrices(t.Context(), today, investments.NewPrice{SecurityID: "USD|securities|ABC", Price: *price(160*one, "USD"), Shown: price(150*one, "USD")}))
+	if h := open(t, api, "calls"); *h.Value != usd(44000) {
+		t.Errorf("%+v", h.Row)
+	}
+	set := func(change func(*investments.Edit)) investments.Holding {
+		t.Helper()
+		form, err := api.Form(t.Context(), "calls")
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(form.Edit)
+		works(t)(api.Edit(t.Context(), *form.Edit))
+		return open(t, api, "calls")
+	}
+	before := page(t, api, investments.View{})
+	h = set(func(e *investments.Edit) { e.Expires = today.AddDate(0, 0, -1) })
+	if !h.Expired || h.Price != nil || h.Value != nil || h.Gain != nil || h.Percent != nil || h.Old || !h.Priced.IsZero() || *h.Cost != usd(30000) || h.Shares != 2*one {
+		t.Errorf("the day after: %+v", h)
+	}
+	after := page(t, api, investments.View{})
+	if after.Total.Amount != before.Total.Amount || after.Opening.Unknown != before.Opening.Unknown+1 || after.Opening.Prices != before.Opening.Prices-1 || len(after.Fees.Rows) != len(before.Fees.Rows)-1 || after.Fees.Unknown != before.Fees.Unknown {
+		t.Errorf("before %+v, %+v, after %+v, %+v", before.Opening, before.Fees, after.Opening, after.Fees)
+	}
+	if _, err := api.SetPrices(t.Context(), today, investments.NewPrice{SecurityID: "calls", Price: *price(one, "USD")}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("a price for an option that is over: %v", err)
+	}
+	// Renaming it loses nothing, and somebody who entered a wrong day gets the value back.
+	set(func(e *investments.Edit) { e.Name = "Calls" })
+	if h = set(func(e *investments.Edit) { e.Expires = today.AddDate(0, 0, 1) }); h.Name != "Calls" || h.Expired || *h.Value != usd(44000) {
+		t.Errorf("%+v", h)
+	}
+	if h = set(func(e *investments.Edit) { e.Class = investments.Unsorted }); h.Unit != investments.ContractsUnit || h.Details.Class != investments.Unsorted {
+		t.Errorf("%+v", h)
+	}
+	if h = set(func(e *investments.Edit) { e.Option, e.Class = false, investments.Stocks }); h.Unit != investments.NoUnit || !h.Expires.IsZero() || h.Details.Class != investments.Stocks || h.Expired {
+		t.Errorf("no option any more: %+v", h)
+	}
+	// It ended worthless: a sale for nothing on its last day.
+	h = set(func(e *investments.Edit) { e.Option, e.Expires = true, today.AddDate(0, 0, -1) })
+	works(t)(api.Sell(t.Context(), investments.Order{ID: "over", HoldingID: "calls", Day: h.Expires, Shares: 2 * one, Received: usd(0), Stamp: h.Stamp}))
+	if sale, err := api.Sale(t.Context(), "over"); err != nil || *sale.Gain != usd(-30000) {
+		t.Errorf("%+v, %v", sale, err)
+	}
+}
+
 // One price counts for every holding of a security. Newer ones are not overwritten by older ones.
 func TestPrices(t *testing.T) {
 	f, api := held(t)

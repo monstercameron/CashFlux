@@ -37,6 +37,8 @@ var investmentsKernelKeys = Catalog{
 	"investments.problem.table":    "There is no table here, or it has more than 20,000 lines.",
 
 	// The old screen.
+	"investments.secOption": "Option",
+	"investments.expiredOn": "expired on %s",
 	// %d = number of holdings.
 	"investments.gainUnknown": "%d not counted, because the cost or the price is missing",
 	// %s = currency codes.

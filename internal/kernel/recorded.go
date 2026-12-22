@@ -53,7 +53,7 @@ var recorded = map[string]parts{
 	"sweeprules":         {kept: "id sourceAccountId destAccountId keepMinor cadence lastProposed enabled minSweepMinor"},
 	"debt_payment_links": {kept: "id transactionIds debtAccountId currency principalMinor interestMinor feesMinor escrowMinor estimated method source createdRevision createdAt"},
 	"debt_payee_rules":   {name: "payee", kept: "id workspaceId debtAccountId sourceAccountId createdAt"},
-	"holdings":           {name: "name ticker", kept: "id accountId shares costBasisMinor currentPriceMinorPerShare assetClass securityType sector region lots priceAsOf expenseRatioBps currency price costKnown yearlyFee"},
+	"holdings":           {name: "name ticker", kept: "id accountId shares costBasisMinor currentPriceMinorPerShare assetClass securityType sector region lots priceAsOf expenseRatioBps currency price costKnown yearlyFee expires"},
 	"realizedsales":      {name: "name ticker", kept: "id accountId holdingId date shares proceedsMinor basisMinor gainMinor shortTermGainMinor longTermGainMinor method currency costUnknown used undatedGainMinor closed"},
 	"sharedexpenses":     {name: "desc", kept: "id date payerId shares custom"},
 	"settlements":        {kept: "id fromId toId amount date"},

@@ -5,7 +5,9 @@ const Bonds
 const ByChoice
 const Cash
 const ClassColumn
+const CoinsUnit
 const Commodities
+const ContractsUnit
 const CostColumn
 const CostShareColumn
 const Crypto
@@ -24,6 +26,7 @@ const NoHoldings
 const NoName
 const NoRates
 const NoShares
+const NoUnit
 const NoneCounted
 const NotANumber
 const NotUsed
@@ -57,6 +60,7 @@ const RealEstate
 const RegionColumn
 const Same
 const SharesColumn
+const SharesUnit
 const SplitClass
 const SplitIndustry
 const SplitRegion
@@ -216,6 +220,11 @@ ClassClass// "class"
 Fee*Decimal
 // Industry and Region are in the household's own words. "industry", "region"
 Industry, Regionstring
+// Option says that Shares counts contracts, and that the price is that of one contract. A price
+// that is quoted for one share has to be multiplied by the shares of a contract, usually 100.
+Optionbool// "option"
+// Expires is the last day of the option, zero when nobody says it. Without Option it is left out.
+Expirestime.Time// "expires"
 }
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.
@@ -405,7 +414,8 @@ Worthkernel.Total
 // both a cost and a price. It is never negative: Way says which way it went. Its Missing are the
 // currencies left out.
 Gainkernel.Total
-// Unknown is how many of those holdings are not in Gain because cost or price is missing.
+// Unknown is how many of those holdings are not in Gain because cost or price is missing, or
+// because it is an option that has expired.
 Unknownint
 // LastYear is Result.Earned for a window of 12 months. It is only there with NoHoldings, and nil
 // when it cannot be worked out. Months is how many calendar months it covers, 1 to 12: fewer when
@@ -593,6 +603,12 @@ type Row struct {
 ID, Name, Tickerstring
 AccountID, Accountstring
 SharesDecimal
+// Unit is what Shares counts. Price is for one of them, so for an option it is that of a contract.
+UnitUnit
+// Expires is the last day of an option, zero when nobody has said it. Expired is true from the day
+// after. Price, Value and Gain are nil then: what became of it only a person can say.
+Expirestime.Time
+Expiredbool
 // Unclear says that nobody knows in which currency its amounts are. All of them are nil then.
 Unclearbool
 // Price is nil when nobody has entered one. Priced is its day, zero when that is not known. Old is
@@ -669,6 +685,7 @@ SaleIDs[]string
 // Entered is the household's currency, which the forms showed, and Currency that of the account.
 Entered, Currencystring
 }
+type Unit string
 type Used struct {
 // Bought is zero for shares without a day.
 Boughttime.Time

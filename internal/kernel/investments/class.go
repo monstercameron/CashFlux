@@ -5,6 +5,7 @@ package investments
 import (
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -70,6 +71,26 @@ var securityClasses = map[domain.SecurityType]Class{
 	domain.SecurityStock: Stocks, domain.SecurityBond: Bonds, domain.SecurityCrypto: Crypto, domain.SecurityCash: Cash,
 }
 
+var units = map[domain.SecurityType]Unit{
+	domain.SecurityStock: SharesUnit, domain.SecurityETF: SharesUnit, domain.SecurityMutualFund: SharesUnit,
+	domain.SecurityCrypto: CoinsUnit, domain.SecurityOption: ContractsUnit,
+}
+
+func (h held) option() bool { return h.SecurityType == domain.SecurityOption }
+
+// setOption says whether a holding is an option. One that is none any more has no type.
+func (h *held) setOption(option bool, expires time.Time) {
+	class := h.class()
+	h.Expires = time.Time{}
+	switch {
+	case option:
+		h.SecurityType, h.Expires = domain.SecurityOption, dayOf(expires)
+	case h.option():
+		h.SecurityType = ""
+	}
+	h.setClass(class) // the type said it until now
+}
+
 // class is what a holding is invested in. The older type of a security fills it in where nobody has
 // said, as far as it says anything: a fund can hold everything.
 func (h held) class() Class {
@@ -85,7 +106,7 @@ func (h *held) setClass(class Class) {
 		return
 	}
 	h.AssetClass = string(class)
-	if class == Unsorted {
+	if class == Unsorted && !h.option() {
 		h.SecurityType = ""
 	}
 }

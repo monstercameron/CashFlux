@@ -148,6 +148,17 @@ const DecimalPlaces = 8
 // String writes d with a point and no more decimals than it needs, such as "1.5".
 func (d Decimal) String() string { return quantity.Decimal(d).String() }
 
+// Unit is what a holding is counted in.
+type Unit string
+
+// The units. NoUnit is for bonds, cash and everything nobody has said the type of.
+const (
+	SharesUnit    Unit = "shares"
+	CoinsUnit     Unit = "coins"
+	ContractsUnit Unit = "contracts"
+	NoUnit        Unit = ""
+)
+
 // Price is what one share costs, in hundred-millionths of the main unit of a currency, so it can be
 // finer than a cent. A price of zero is known: the share is worth nothing.
 type Price struct {
@@ -276,7 +287,8 @@ type Opening struct {
 	// both a cost and a price. It is never negative: Way says which way it went. Its Missing are the
 	// currencies left out.
 	Gain kernel.Total
-	// Unknown is how many of those holdings are not in Gain because cost or price is missing.
+	// Unknown is how many of those holdings are not in Gain because cost or price is missing, or
+	// because it is an option that has expired.
 	Unknown int
 	// LastYear is Result.Earned for a window of 12 months. It is only there with NoHoldings, and nil
 	// when it cannot be worked out. Months is how many calendar months it covers, 1 to 12: fewer when
@@ -380,6 +392,12 @@ type Row struct {
 	ID, Name, Ticker   string
 	AccountID, Account string
 	Shares             Decimal
+	// Unit is what Shares counts. Price is for one of them, so for an option it is that of a contract.
+	Unit Unit
+	// Expires is the last day of an option, zero when nobody has said it. Expired is true from the day
+	// after. Price, Value and Gain are nil then: what became of it only a person can say.
+	Expires time.Time
+	Expired bool
 	// Unclear says that nobody knows in which currency its amounts are. All of them are nil then.
 	Unclear bool
 	// Price is nil when nobody has entered one. Priced is its day, zero when that is not known. Old is

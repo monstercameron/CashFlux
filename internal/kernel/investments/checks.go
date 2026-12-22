@@ -115,6 +115,7 @@ func (c *checks) details(d Details) {
 func (d Details) fill(h *held) {
 	h.Name, h.Ticker = strings.TrimSpace(d.Name), strings.TrimSpace(d.Ticker)
 	h.Sector, h.Region = strings.TrimSpace(d.Industry), strings.TrimSpace(d.Region)
+	h.setOption(d.Option, d.Expires)
 	h.setClass(d.Class)
 	h.Position.Fee = nil
 	if d.Fee != nil {

@@ -262,6 +262,9 @@ func checkHoldings(d Data) []Finding {
 	byAccount := map[string]int64{}
 	unreadable := map[string]bool{}
 	for _, h := range d.Holdings {
+		if h.Expired(d.Now) {
+			continue // its last price is none any more
+		}
 		worth, ok := marketValue(h, currencies[h.AccountID])
 		if !ok {
 			unreadable[h.AccountID] = true

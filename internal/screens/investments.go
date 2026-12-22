@@ -49,6 +49,8 @@ func securityTypeLabel(s domain.SecurityType) string {
 		return uistate.T("investments.secBond")
 	case domain.SecurityCrypto:
 		return uistate.T("investments.secCrypto")
+	case domain.SecurityOption:
+		return uistate.T("investments.secOption")
 	case domain.SecurityCash:
 		return uistate.T("investments.secCash")
 	default:

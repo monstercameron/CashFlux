@@ -8,7 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/quantity"
 )
 
-// HoldingDetails are the parts of a Holding that came with exact prices (#625, #626, #628, #630).
+// HoldingDetails are the parts of a Holding that came with exact prices (#625, #626, #628, #630, #689).
 // All of them may be missing: a holding that was saved before has none.
 type HoldingDetails struct {
 	// Currency is what the cost, the price and the purchases are in, which is the currency of the
@@ -23,6 +23,18 @@ type HoldingDetails struct {
 	// YearlyFee is what the fund takes each year, in percent. When it is there ExpenseRatioBps is
 	// the same fee in whole hundredths of a percent.
 	YearlyFee *quantity.Decimal `json:"yearlyFee,omitempty"`
+	// Expires is the last day of an option (#689). It is zero for everything else, and when nobody has
+	// said it.
+	Expires time.Time `json:"expires,omitzero"`
+}
+
+// Expired says whether the last day of an option is over on a day. On the last day itself it is not.
+func (h Holding) Expired(day time.Time) bool {
+	if h.SecurityType != SecurityOption || h.Expires.IsZero() {
+		return false
+	}
+	year, month, date := day.Date()
+	return time.Date(year, month, date, 0, 0, 0, 0, time.UTC).After(h.Expires)
 }
 
 // LotDetails are the parts of a Lot that came with purchases whose cost nobody has said (#628).

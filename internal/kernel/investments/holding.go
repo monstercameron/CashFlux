@@ -22,7 +22,7 @@ const mostPayouts = 10
 func (h held) details() Details {
 	return Details{
 		Ticker: h.Ticker, Name: h.Name, Class: h.class(), Fee: decimalOf(h.Position.Fee),
-		Industry: h.Sector, Region: h.Region,
+		Industry: h.Sector, Region: h.Region, Option: h.option(), Expires: dayOf(h.Expires),
 	}
 }
 

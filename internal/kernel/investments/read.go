@@ -52,6 +52,9 @@ type held struct {
 	// unclear says that nobody knows in which currency its amounts are. They are left out of the
 	// position then, so nothing can be worked out from them by mistake, and it must not be saved.
 	unclear bool
+	// expired says that it is an option whose last day is over. Its price stays in the record, and
+	// counts for nothing.
+	expired bool
 	// value and gain are nil when they are not known.
 	value, gain *money.Money
 }
@@ -125,6 +128,9 @@ func (b *books) readHoldings() error {
 		if _, known := holdings.Currency(holding.Currency, account.Currency, b.rates.Base); !known {
 			h.leaveOutAmounts()
 		}
+		if h.expired = h.Expired(b.today); h.expired {
+			h.value, h.gain = nil, nil
+		}
 		b.held = append(b.held, h)
 	}
 	slices.SortFunc(b.held, func(x, y held) int {
@@ -165,7 +171,9 @@ func (h held) title() string { return cmp.Or(h.Name, h.Ticker) }
 
 func (h held) priced() time.Time { return dayOf(h.PriceAsOf) }
 
-func (b *books) old(h held) bool { return h.Position.Price != nil && b.oldDay(h.priced()) }
+func (b *books) old(h held) bool {
+	return h.Position.Price != nil && !h.expired && b.oldDay(h.priced())
+}
 
 func (b *books) oldDay(day time.Time) bool {
 	return day.IsZero() || dateutil.DaysBetween(day, b.today) > oldPrice
@@ -252,6 +260,13 @@ func (b *books) row(h held) (Row, error) {
 	out := Row{
 		ID: h.ID, Name: h.Name, Ticker: h.Ticker, AccountID: h.account.ID, Account: h.account.Name,
 		Shares: Decimal(h.Position.Shares), Price: priceOf(h.Position), Old: b.old(h), Unclear: h.unclear, Value: h.value, Gain: h.gain,
+		Unit: units[h.SecurityType], Expired: h.expired,
+	}
+	if h.option() {
+		out.Expires = dayOf(h.Expires)
+	}
+	if h.expired {
+		out.Price = nil
 	}
 	if out.Price != nil {
 		out.Priced = h.priced()

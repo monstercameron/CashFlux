@@ -253,6 +253,9 @@ func (s scene) fees(out *Page) error {
 	}
 	inBase := map[string]*money.Money{}
 	for _, h := range s.held {
+		if h.expired {
+			continue
+		}
 		if h.Position.Fee == nil {
 			out.Fees.Unknown++
 			continue

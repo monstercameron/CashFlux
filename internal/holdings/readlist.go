@@ -69,10 +69,31 @@ type Row struct {
 	Shares                             quantity.Decimal
 	Cost                               *int64
 	Price                              *quantity.Decimal
+	// Option says that the list calls it an option. It has no price then, and a cost only from a column
+	// with that of all of it: lists quote options for one share or for one contract, and do not say which.
+	Option bool
+	// each says that the cost was worked out from that of one share.
+	each bool
 }
 
-// key is what makes two rows the same holding.
-func (r Row) key() string { return keyOf(r.Ticker, r.Name) }
+// key is what makes two rows the same holding. The ticker of an option is often that of the shares it
+// is about, so its name comes first.
+func (r Row) key() string {
+	if r.Option {
+		return optionKey(r.Ticker, r.Name)
+	}
+	return keyOf(r.Ticker, r.Name)
+}
+
+func optionKey(ticker, name string) string { return "option " + heading(cmpOr(name, ticker)) }
+
+// withoutQuote leaves out what may be for one share and not for one contract.
+func (r *Row) withoutQuote() {
+	r.Price = nil
+	if r.each {
+		r.Cost = nil
+	}
+}
 
 func keyOf(ticker, name string) string {
 	if ticker = strings.ToLower(strings.TrimSpace(ticker)); ticker != "" {
@@ -233,6 +254,7 @@ func (l *List) row(from line, decimal, code string) (Row, *LeftOut, error) {
 		Lines: []int{from.number}, Ticker: strings.ToUpper(l.text(from, TickerColumn)), Name: l.text(from, NameColumn),
 		Kind: l.text(from, KindColumn), Sector: l.text(from, SectorColumn), Region: l.text(from, RegionColumn),
 	}
+	row.Option = isOption(row.Kind)
 	if isBlank(row.Ticker) {
 		row.Ticker = ""
 	}
@@ -278,13 +300,24 @@ func (l *List) row(from line, decimal, code string) (Row, *LeftOut, error) {
 	case each != nil:
 		paid, err = quantity.Value(*shares, *each, currency.Decimals(code))
 	default:
+		if row.Option {
+			row.withoutQuote()
+		}
 		return row, nil, nil
 	}
-	row.Cost = &paid
+	row.Cost, row.each = &paid, cost == nil
 	if err != nil {
 		return row, nil, fmt.Errorf("line %d: %w", from.number, err)
 	}
+	if row.Option {
+		row.withoutQuote()
+	}
 	return row, nil, nil
+}
+
+// isOption reads the word a list has for what sort of thing a holding is.
+func isOption(kind string) bool {
+	return slices.ContainsFunc(strings.Fields(heading(kind)), func(word string) bool { return word == "option" || word == "options" })
 }
 
 func cmpOr(texts ...string) string {

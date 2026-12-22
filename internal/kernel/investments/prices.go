@@ -10,10 +10,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// security names what a holding is a part of. A coin and a fund can have the same ticker.
+// security names what a holding is a part of. A coin and a fund can have the same ticker,
+// and so can an option and the shares it is about.
 func (h held) security() string {
 	ticker := strings.ToUpper(strings.TrimSpace(h.Ticker))
-	if ticker == "" {
+	if ticker == "" || h.option() {
 		return h.ID
 	}
 	kind := "securities"
@@ -28,8 +29,8 @@ func (b *books) quotes(list []held) []Quote {
 	var out []Quote
 	at := map[string]int{}
 	for _, h := range list {
-		if h.unclear {
-			continue // a new price would mix two currencies
+		if h.unclear || h.expired {
+			continue // a new price would mix two currencies, or there is none any more
 		}
 		id := h.security()
 		i, ok := at[id]

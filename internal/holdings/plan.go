@@ -24,18 +24,22 @@ type Step struct {
 func Plan(held []domain.Holding, list List, code string, day time.Time) (steps []Step, missing []domain.Holding, leftOut []LeftOut, err error) {
 	byKey := map[string][]int{}
 	for i, h := range held {
-		byKey[keyOf(h.Ticker, h.Name)] = append(byKey[keyOf(h.Ticker, h.Name)], i)
-		if h.Ticker != "" {
-			byKey[keyOf("", h.Name)] = append(byKey[keyOf("", h.Name)], i)
+		key, name := keyOf(h.Ticker, h.Name), keyOf("", h.Name)
+		if isOptionHeld(h) {
+			key = optionKey(h.Ticker, h.Name)
+		}
+		byKey[key] = append(byKey[key], i)
+		if name != key {
+			byKey[name] = append(byKey[name], i)
 		}
 	}
 	used := map[int]bool{}
 	for _, row := range list.Rows {
 		found := byKey[row.key()]
-		if len(found) == 0 && row.Ticker != "" {
-			// It may have been added by hand, with its name only.
+		if len(found) == 0 && row.Name != "" {
+			// It may have been added by hand, with its name only, or be an option on one side alone.
 			for _, i := range byKey[keyOf("", row.Name)] {
-				if held[i].Ticker == "" && row.Name != "" {
+				if held[i].Ticker == "" || row.Option || isOptionHeld(held[i]) {
 					found = append(found, i)
 				}
 			}
@@ -54,6 +58,9 @@ func Plan(held []domain.Holding, list List, code string, day time.Time) (steps [
 			if own := step.Before.Currency; own != "" && own != code {
 				leftOut = append(leftOut, LeftOut{Line: row.Lines[0], Name: cmpOr(row.Name, row.Ticker), Reason: OtherCurrency, Text: own})
 				continue
+			}
+			if isOptionHeld(*step.Before) {
+				row.withoutQuote()
 			}
 		}
 		if step.After, err = apply(step.Before, row, code, day); err != nil {
@@ -79,6 +86,8 @@ func Plan(held []domain.Holding, list List, code string, day time.Time) (steps [
 	return steps, missing, leftOut, nil
 }
 
+func isOptionHeld(h domain.Holding) bool { return h.SecurityType == domain.SecurityOption }
+
 func rewritten(h domain.Holding, code string) (domain.Holding, error) {
 	p, err := Read(h, code)
 	if err != nil {
@@ -92,8 +101,11 @@ func rewritten(h domain.Holding, code string) (domain.Holding, error) {
 // other shares cost. A price from after the day of the list is newer than the list, so it stays.
 func apply(before *domain.Holding, row Row, code string, day time.Time) (domain.Holding, error) {
 	var h domain.Holding
-	if before != nil {
+	switch {
+	case before != nil:
 		h = *before
+	case row.Option:
+		h.SecurityType = domain.SecurityOption
 	}
 	p, err := Read(h, code)
 	if err != nil {

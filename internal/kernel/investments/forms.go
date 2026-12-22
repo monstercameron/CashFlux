@@ -17,6 +17,11 @@ type Details struct {
 	Fee *Decimal
 	// Industry and Region are in the household's own words. "industry", "region"
 	Industry, Region string
+	// Option says that Shares counts contracts, and that the price is that of one contract. A price
+	// that is quoted for one share has to be multiplied by the shares of a contract, usually 100.
+	Option bool // "option"
+	// Expires is the last day of the option, zero when nobody says it. Without Option it is left out.
+	Expires time.Time // "expires"
 }
 
 // Form is what the form for a holding offers.
@@ -120,8 +125,8 @@ type Income struct {
 	Note        string      // "note"
 }
 
-// Prices are the prices of everything held, once for each security. Unclear holdings are not among
-// them.
+// Prices are the prices of everything held, once for each security. Unclear holdings and expired
+// options are not among them.
 type Prices struct {
 	Today   time.Time
 	CanEdit bool
@@ -134,6 +139,7 @@ type Prices struct {
 // Quote is the price of one security. Holdings are the same security when ticker, currency and kind of
 // account agree, because a coin and a fund can have the same ticker. The kinds here are accounts for
 // crypto and all others. A holding without a ticker is a security of its own.
+// So is every option, whose ticker is often that of the shares it is about.
 type Quote struct {
 	SecurityID   string
 	Name, Ticker string
@@ -220,7 +226,9 @@ func ColumnUses() []ColumnUse {
 }
 
 // ImportPreview is what an import would do. A row finds its holding in the account by ticker, or by
-// name when it has none; case and spaces around the words do not matter.
+// name when it has none; case and spaces around the words do not matter. An option is only found by its
+// name, and never gets its price from a file: files quote options for one share or for one contract,
+// and do not say which.
 type ImportPreview struct {
 	Columns []Column
 	// Unsure means that the person has to say what a column is before there can be any rows.

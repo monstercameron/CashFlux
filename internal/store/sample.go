@@ -146,6 +146,12 @@ func shiftMonths(t time.Time, n int) time.Time {
 	return time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC)
 }
 
+// thirdFriday returns the third Friday of the month of a day.
+func thirdFriday(t time.Time) time.Time {
+	first := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return first.AddDate(0, 0, (int(time.Friday-first.Weekday())+7)%7+14)
+}
+
 // SampleDatasetAt returns the starter dataset as it would read on the given
 // day. Taking "now" as a parameter is what makes the fixture testable: the
 // alternative is a dataset whose contents depend on the wall clock, which is
@@ -194,8 +200,14 @@ func SampleDatasetAt(now time.Time) Dataset {
 	babyDue := date(2026, time.December, 1)
 	babyDueMonth := babyDue.Format("January")
 	layoffLabel := date(2023, time.January, 1).Format("January 2006")
-	// Positions in options are named after the month they end in.
-	expires := func(name string, m time.Month) string { return name + " (" + date(2026, m, 1).Format("Jan") + ")" }
+	// Options end on the third Friday of a month, and those of the household on one that is still to
+	// come. They are named after its month.
+	callsEnd := thirdFriday(today)
+	if callsEnd.Before(today) {
+		callsEnd = thirdFriday(shiftMonths(today, 1))
+	}
+	calls := "NVDA calls (" + callsEnd.Format("Jan") + ")"
+	puts := "SPY puts (" + date(2026, time.August, 1).Format("Jan") + ")"
 	// Opening balances are stated as of the eve of the modeled history (July
 	// 2021); the 60 months of transactions then carry each account to "today".
 	// BalanceAsOf is when a balance was last CONFIRMED (the freshness anchor,
@@ -901,7 +913,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 	holdings := []domain.Holding{
 		{ID: "hold-401k-tdf", AccountID: k401, Name: "Target 2055 Fund", Shares: 412.6, CostBasisMinor: 1310000, CurrentPriceMinorPerShare: 4120, AssetClass: "Stocks", SecurityType: domain.SecurityMutualFund},
 		{ID: "hold-roth-vti", AccountID: roth, Ticker: "VTI", Name: "Vanguard Total Market ETF", Shares: 19.6, CostBasisMinor: 442000, CurrentPriceMinorPerShare: 29350, AssetClass: "Stocks", SecurityType: domain.SecurityETF},
-		{ID: "hold-wsb-nvda", AccountID: wsb, Ticker: "NVDA", Name: expires("NVDA calls", time.July), Shares: 2, CostBasisMinor: 120000, CurrentPriceMinorPerShare: 132000, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
+		{ID: "hold-wsb-nvda", AccountID: wsb, Ticker: "NVDA", Name: calls, Shares: 2, CostBasisMinor: 120000, CurrentPriceMinorPerShare: 132000, AssetClass: "Stocks", SecurityType: domain.SecurityOption, HoldingDetails: domain.HoldingDetails{Expires: callsEnd}},
 		{ID: "hold-wsb-tsla", AccountID: wsb, Ticker: "TSLA", Name: "Tesla shares", Shares: 6, CostBasisMinor: 180000, CurrentPriceMinorPerShare: 25150, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
 		{ID: "hold-wsb-gme", AccountID: wsb, Ticker: "GME", Name: "GameStop shares", Shares: 15, CostBasisMinor: 64000, CurrentPriceMinorPerShare: 2770, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
 		{ID: "hold-wsb-pltr", AccountID: wsb, Ticker: "PLTR", Name: "Palantir shares", Shares: 12, CostBasisMinor: 50000, CurrentPriceMinorPerShare: 6790, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
@@ -1302,10 +1314,10 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "art-dining", Name: "pho-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.June, 5)},
 			// Marcus's WSB positions — backs the Table widget on his hobbies page.
 			{ID: "art-wsb", Name: "wsb-positions.csv", Kind: "csv", Columns: []string{"Position", "Cost basis", "Current value", "P&L"}, Rows: [][]string{
-				{expires("NVDA calls", time.July), "$1,200", "$2,640", "+$1,440"},
+				{calls, "$1,200", "$2,640", "+$1,440"},
 				{"TSLA shares", "$1,800", "$1,510", "-$290"},
 				{"GME shares", "$640", "$415", "-$225"},
-				{expires("SPY puts", time.August), "$900", "$120", "-$780"},
+				{puts, "$900", "$120", "-$780"},
 				{"PLTR shares", "$500", "$815", "+$315"},
 			}, CreatedAt: date(2026, time.June, 12)},
 

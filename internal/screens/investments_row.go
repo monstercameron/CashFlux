@@ -161,6 +161,9 @@ func holdingMeta(h investments.OldHolding) ui.Node {
 	if h.Price != nil {
 		price = fmtSharePrice(*h.Price)
 	}
+	if h.Expired {
+		price = uistate.T("investments.expiredOn", h.Expires.Format("2 Jan 2006"))
+	}
 	cost := uistate.T("investments.costUnknown")
 	if h.Cost != nil {
 		cost = uistate.T("investments.costMeta", fmtSigned(*h.Cost))
@@ -220,7 +223,7 @@ func holdingMenu(h investments.OldHolding, openPrice, openSell func()) ui.Node {
 		AriaLabel:    uistate.T("investments.holdingMenuAria"),
 		ToggleTestID: "holding-menu-btn-" + h.ID,
 		Items: []ui.Node{
-			item("holding-price-", uistate.T("investments.updatePrice"), openPrice),
+			If(!h.Expired, item("holding-price-", uistate.T("investments.updatePrice"), openPrice)),
 			item("holding-sell-", uistate.T("sell.recordSale"), openSell),
 			item("holding-close-", uistate.T("investments.closePosition"), func() {
 				removeHolding(h, uistate.T("investments.closeConfirm", name), uistate.T("investments.closeConfirmBtn"), false)

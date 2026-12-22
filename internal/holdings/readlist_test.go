@@ -40,8 +40,12 @@ func TestReadList(t *testing.T) {
 		"added up":         {text: "Symbol,Shares,Cost Basis,Price\nA,10,100,5\nB,1,1,1\na,5,60,5\n", rows: []string{"A||15|16000|5", "B||1|100|1"}},
 		"one cost missing": {text: "Symbol,Shares,Cost Basis\nA,10,100\nA,5,n/a\n", rows: []string{"A||15|?|?"}},
 		"cost missing":     {text: "Symbol,Shares,Cost Basis,Price\nA,10,n/a,100\n", rows: []string{"A||10|?|100"}},
-		"decimal commas":   {text: "Symbol;Shares;Price\nA;19,6;293,50\n", rows: []string{"A||19.6|?|293.5"}},
-		"title above":      {text: "Positions for my account\n\nSymbol,Shares\nA,1\nAccount Total,5\n", rows: []string{"A||1|?|?"}, left: "5 total "},
+		// An option may be quoted for one share, and its ticker may be that of the shares.
+		"an option": {text: "Symbol,Name,Shares,Cost Basis,Price,Type\nA,Alpha,10,100,5,Equity\nA,Alpha calls,2,440,2.2,Equity Option\n",
+			rows: []string{"A|Alpha|10|10000|5", "A|Alpha calls|2|44000|?"}},
+		"an option each": {text: "Symbol,Shares,Average Cost,Type\nA,2,2.2,Options\n", rows: []string{"A||2|?|?"}},
+		"decimal commas": {text: "Symbol;Shares;Price\nA;19,6;293,50\n", rows: []string{"A||19.6|?|293.5"}},
+		"title above":    {text: "Positions for my account\n\nSymbol,Shares\nA,1\nAccount Total,5\n", rows: []string{"A||1|?|?"}, left: "5 total "},
 		"left out": {text: "Symbol,Name,Shares,Price,Currency\nA,,,1,USD\n,,3,1,USD\nB,,x,1,USD\nC,,-4,1,USD\nD,,4,1,CAD\nE,,4,-1,USD\nF,,4,1,\n",
 			rows: []string{"F||4|?|1"}, left: "2 noShares ,3 noName ,4 number x,5 number -4,6 currency CAD,7 number -1"},
 		"by choice":         {text: "Symbol,Shares\nA,1\nB,2\n", leave: []int{3}, rows: []string{"A||1|?|?"}, left: "3 choice "},
@@ -131,6 +135,33 @@ func TestPlan(t *testing.T) {
 		if !step.Same {
 			t.Errorf("the second time changes %+v to %+v", *step.Before, step.After)
 		}
+	}
+}
+
+// A line for shares does not change the option on them, and a price that may be for one share does not
+// become that of a contract.
+func TestPlanOptions(t *testing.T) {
+	calls := domain.Holding{ID: "calls", Ticker: "A", Name: "Alpha calls", Shares: 2, CostBasisMinor: 30000, CurrentPriceMinorPerShare: 22000, SecurityType: domain.SecurityOption}
+	steps, missing, left := planned(t, []domain.Holding{calls}, "Symbol,Name,Shares,Price,Type\nA,Alpha,10,300,Stock\nA,Beta puts,1,3,Option\n")
+	if len(steps) != 2 || steps[0].Before != nil || steps[1].Before != nil || len(missing) != 1 || left != nil {
+		t.Fatalf("%+v, missing %+v, left out %+v", steps, missing, left)
+	}
+	if puts := steps[1].After; puts.SecurityType != domain.SecurityOption || puts.Price != nil || puts.CurrentPriceMinorPerShare != 0 {
+		t.Errorf("%+v", puts)
+	}
+	for name, text := range map[string]string{
+		"called an option": "Symbol,Name,Shares,Price,Average Cost,Type\nA260717C,Alpha calls,3,2.2,1.5,Option\n",
+		"by its name only": "Symbol,Name,Shares,Price,Average Cost\nA260717C,Alpha calls,3,2.2,1.5\n",
+	} {
+		steps, missing, _ := planned(t, []domain.Holding{calls}, text)
+		if after := steps[0].After; missing != nil || after.ID != "calls" || after.Shares != 3 || after.CurrentPriceMinorPerShare != 22000 || after.CostKnown {
+			t.Errorf("%s: %+v", name, after)
+		}
+	}
+	untyped := calls
+	untyped.SecurityType = domain.SecurityStock
+	if steps, _, _ := planned(t, []domain.Holding{untyped}, "Symbol,Name,Shares,Type\nA,Alpha calls,3,Option\n"); steps[0].Before == nil || steps[0].After.SecurityType != domain.SecurityStock {
+		t.Errorf("an older record becomes something else: %+v", steps[0])
 	}
 }
 

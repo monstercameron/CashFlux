@@ -197,3 +197,23 @@ func TestSampleHoldingsTyped(t *testing.T) {
 		}
 	}
 }
+
+// The calls of the household are options that have not expired, on whatever day the sample is loaded,
+// and their name says the month they end in (#689).
+func TestSampleOptions(t *testing.T) {
+	for now := sampleAuthoredNow; now.Before(sampleAuthoredNow.AddDate(1, 0, 0)); now = now.AddDate(0, 0, 1) {
+		options := 0
+		for _, h := range SampleDatasetAt(now).Holdings {
+			if h.SecurityType != domain.SecurityOption {
+				continue
+			}
+			options++
+			if h.Expired(now) || h.Expires.Weekday() != time.Friday || (h.Expires.Day()-1)/7 != 2 || !strings.Contains(h.Name, h.Expires.Format("(Jan)")) {
+				t.Errorf("%s: %q ends on %s", now.Format(time.DateOnly), h.Name, h.Expires.Format(time.DateOnly))
+			}
+		}
+		if options != 1 {
+			t.Fatalf("%d options", options)
+		}
+	}
+}
