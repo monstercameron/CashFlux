@@ -35,14 +35,15 @@ func (a absent) sections() []string {
 // missing asks each part of the app that may not be there. Another failure is shown by the section
 // itself.
 func (p *page) missing(ctx context.Context) (absent, error) {
-	// Nothing reads the look yet: a change of it would be saved and never seen.
-	out := absent{appearance: true}
+	out := absent{}
 	ask := func(err error, sections ...string) {
 		for _, id := range sections {
 			out[id] = refusedWith(err, notHere)
 		}
 	}
-	_, err := p.area.Service(ctx)
+	_, err := p.area.Appearance(ctx)
+	ask(err, appearance)
+	_, err = p.area.Service(ctx)
 	ask(err, service)
 	_, err = p.area.Safety(ctx)
 	ask(err, files, erase)

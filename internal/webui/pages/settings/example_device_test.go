@@ -21,6 +21,7 @@ import (
 // whole is the example with everything that the app will be able to do.
 type whole struct {
 	example
+	look    settings.Appearance
 	safety  settings.Safety
 	service settings.Service
 	books   settings.Books
@@ -32,7 +33,7 @@ type whole struct {
 // WholeExample is for the tests: the sections that Example leaves out are built too.
 func WholeExample() settings.API {
 	made := newExample()
-	e := &whole{example: example{cur: made.cur, cal: made.cal, fields: made.fields, rules: made.rules}}
+	e := &whole{example: example{cur: made.cur, cal: made.cal, fields: made.fields, rules: made.rules}, look: exampleLook()}
 	e.cur.CanLookUp, e.rules.Outside = true, settings.PermissionOff
 	last := len(e.rules.Rules) - 1
 	e.rules.Rules = slices.Insert(e.rules.Rules, last, settings.AlertRule{Kind: settings.AlertBackup, On: true, Asks: settings.AsksRhythm, Rhythm: settings.Monthly})

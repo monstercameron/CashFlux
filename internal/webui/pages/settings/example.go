@@ -56,6 +56,11 @@ type example struct {
 	rules  settings.Alerts
 }
 
+// Appearance is not here, because the made-up look would change nothing on the screen.
+func (e *example) Appearance(context.Context) (settings.Appearance, error) {
+	return settings.Appearance{}, refused("", notHere)
+}
+
 func (e *example) Service(context.Context) (settings.Service, error) {
 	return settings.Service{}, refused("", notHere)
 }

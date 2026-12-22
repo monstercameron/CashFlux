@@ -175,7 +175,7 @@ func TestEveryAddress(t *testing.T) {
 		"?view=currencies":           "2 accounts are not counted",
 		"?view=calendar":             "Weeks start on",
 		"?view=fields":               "Tax year",
-		"?view=appearance":           "Light or dark is at the end of the list of pages.",
+		"?view=appearance":           "Colours of pages and texts",
 		"?view=alerts":               "Quiet hours",
 		"?view=ai":                   "Saved, ends in 4f2a",
 		"?view=data":                 "Before importing 214 transactions",
@@ -381,6 +381,53 @@ func TestAlertSwitch(t *testing.T) {
 		now, err := api.Alerts(context.Background())
 		return err == nil && slices.ContainsFunc(now.Rules, func(r settings.AlertRule) bool { return r.Kind == settings.AlertUnusual && !r.On })
 	})
+}
+
+func TestMenu(t *testing.T) {
+	s, _ := open(t, "/settings?view=appearance&open=menu")
+	s.Press("switch", "Transactions")
+	s.WaitFor("one page more", has(s, "3 pages are left out"))
+}
+
+// A change of the look is saved at once, and the colour of CashFlux can be had again.
+func TestLook(t *testing.T) {
+	s, api := open(t, "/settings?view=appearance", func(f *fake) {
+		if _, err := f.API.SetLook(t.Context(), settings.Look{Accent: "#123456", Scale: 115}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	s.WaitFor("what was saved before", func() bool { return has(s, "The one you chose before")() && has(s, "115%")() })
+	s.WaitFor("the colours to choose", func() bool { return has(s, "The one of CashFlux")() && has(s, "Teal")() })
+	s.Press("switch", "Less room between lines")
+	s.WaitFor("the saved change", func() bool {
+		now, err := api.Appearance(t.Context())
+		return err == nil && now.Look == settings.Look{Accent: "#123456", Scale: 115, Compact: true}
+	})
+	s.Press("button", "Use it again")
+	s.WaitFor("the look of CashFlux", func() bool { return gone(s, "Use it again")() && gone(s, "115%")() })
+}
+
+// Own colours are measured while they are chosen. A faint one names the nearest that can be read.
+func TestOwnColours(t *testing.T) {
+	s, _ := open(t, "/settings?view=appearance")
+	s.WaitFor("the colours of CashFlux", has(s, "The ones of CashFlux"))
+	s, api := open(t, "/settings?view=appearance&open=colours")
+	s.WaitFor("both palettes", func() bool { return has(s, "When it is light")() && has(s, "When it is dark")() })
+	inputs := s.QueryAll(`input[type="color"]`)
+	if len(inputs) != 12 {
+		t.Fatalf("%d colours, want 12", len(inputs))
+	}
+	inputs[3].Input("#999999")
+	s.WaitFor("the faint colour", func() bool { return has(s, "2.3, too faint")() && has(s, "1 colour is too faint to save.")() })
+	s.Press("button", "Make the quiet text readable")
+	s.WaitFor("the readable one", func() bool { return has(s, "5.5, easy to read")() && has(s, "Every colour is easy to read.")() })
+	s.Press("button", "Save colours")
+	s.WaitFor("the colours", has(s, "Your own"))
+	if now, err := api.Appearance(t.Context()); err != nil || now.Look.Own == nil || now.Look.Own.Light.Quiet != "#616161" {
+		t.Errorf("got %+v, %v", now.Look, err)
+	}
+	s.Press("button", "Use it again")
+	s.WaitFor("the first look", func() bool { return has(s, "The ones of CashFlux")() && gone(s, "Use it again")() })
 }
 
 type viewer struct{ settings.API }
