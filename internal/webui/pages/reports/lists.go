@@ -28,10 +28,22 @@ const (
 	fewSources = 5
 )
 
+// folding is a list that is closed to its heading on a phone, where the picture above it says the
+// largest part already. It is open when there is no picture, or when somebody asked for another list.
+func (r *report) folding(ctx context.Context, page rx.Getter[reports.Page], panel widgets.PanelOpts) h.Node {
+	return h.Key(r.phone, func(ctx context.Context, phone bool) h.Node {
+		o := panel
+		if o.Collapsible = phone; phone {
+			o.Open = rx.New(page(rx.Untracked()).Flow == nil || r.rc.PeekQuery(byKey) != "" || r.rc.PeekQuery(sortKey) != "")
+		}
+		return widgets.Panel(ctx, o)
+	})
+}
+
 // went lists where the money went, by what the person asks for.
 func (r *report) went(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	by := func(t *rx.Track) reports.By { return reports.By(r.rc.Query(t, byKey)) }
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return r.folding(ctx, page, widgets.PanelOpts{
 		Common: kit.Common{ID: "went"}, Title: kit.Msg("web.reports.went"), HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string { return inAll(ctx, page(t).Went.Total) }),
 		Body: func(ctx context.Context) h.Node {
@@ -83,8 +95,8 @@ func (r *report) chooseOrder(ctx context.Context, page rx.Getter[reports.Page], 
 	})
 }
 
-func came(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
+func (r *report) came(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
+	return r.folding(ctx, page, widgets.PanelOpts{
 		Common: kit.Common{ID: "came"}, Title: kit.Msg("web.reports.came"), HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string { return inAll(ctx, page(t).Came.Total) }),
 		Body: func(ctx context.Context) h.Node {

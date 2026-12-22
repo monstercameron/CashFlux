@@ -64,7 +64,7 @@ func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 	now := func(t *rx.Track) stream {
 		line, _ := into.Get(t)
 		if line.id == "" || line.err != nil || len(line.detail.Parts) == 0 {
-			return everything(ctx, page(t))
+			return everything(ctx, page(t), r.phone(t))
 		}
 		return within(ctx, line.detail)
 	}
@@ -75,6 +75,7 @@ func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 			Picture: design.FlowPicture(design.FlowOpts{
 				From: func(t *rx.Track) []design.FlowEnd { return now(t).from }, To: func(t *rx.Track) []design.FlowEnd { return now(t).to },
 				Through: func(t *rx.Track) design.FlowEnd { return now(t).through },
+				Moved:   func() bool { moved := r.moved; r.moved = false; return moved },
 			}),
 			Choose: func(id string) { r.follow(id, inside(rx.Untracked())) },
 			Waits:  func(t *rx.Track) bool { line, ok := into.Get(t); return ok && line.id != r.rc.Query(t, intoKey) },
@@ -96,7 +97,10 @@ func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 }
 
 // into shows what a line is made of, or everything again. Back returns to the picture before.
-func (r *report) into(id string) { r.rc.SetQuery(intoKey, id, router.WithScroll(false)) }
+func (r *report) into(id string) {
+	r.moved = true
+	r.rc.SetQuery(intoKey, id, router.WithScroll(false))
+}
 
 // follow goes on from an end of the flow: from everything into a category, and from there, or from
 // where money came from, to the payments.
@@ -113,12 +117,16 @@ func (r *report) follow(id string, inside bool) {
 	r.open(id)
 }
 
-// everything is all the money of the time shown.
-func everything(ctx context.Context, p reports.Page) stream {
+// everything is all the money of the time shown. A phone has fewer categories.
+func everything(ctx context.Context, p reports.Page, phone bool) stream {
 	if p.Flow == nil {
 		return stream{}
 	}
-	out := stream{through: design.FlowEnd{ID: "all", Name: i18n.T(ctx, "web.reports.flow.through"), Amount: p.Flow.Through}, from: ends(ctx, p.Flow.From, openAllIn), to: ends(ctx, p.Flow.To, openAllOut)}
+	to := p.Flow.To
+	if phone && len(p.Flow.Few) > 0 {
+		to = p.Flow.Few
+	}
+	out := stream{through: design.FlowEnd{ID: "all", Name: i18n.T(ctx, "web.reports.flow.through"), Amount: p.Flow.Through}, from: ends(ctx, p.Flow.From, openAllIn), to: ends(ctx, to, openAllOut)}
 	switch {
 	case p.In.Amount.IsZero():
 		out.title = i18n.T(ctx, "web.reports.flow.saved")

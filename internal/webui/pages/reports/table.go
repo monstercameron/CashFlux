@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -45,7 +46,7 @@ func (r *report) matrix(ctx context.Context, table rx.Getter[reports.Table]) h.N
 		now := table(rx.Untracked())
 		periods := make([]widgets.MatrixPeriod, len(now.Columns))
 		for i, step := range now.Columns {
-			periods[i] = widgets.MatrixPeriod{ID: step.ID, Label: kit.Lit(r.columnName(step)), Current: step.Running}
+			periods[i] = widgets.MatrixPeriod{ID: step.ID, Label: kit.Lit(r.columnName(step, i == 0)), Current: step.Running}
 		}
 		newest := rx.New("")
 		if len(periods) > 0 {
@@ -64,11 +65,16 @@ func (r *report) matrix(ctx context.Context, table rx.Getter[reports.Table]) h.N
 }
 
 // columnName is short, because there are up to twelve columns. The ids say which steps are months.
-func (r *report) columnName(step reports.Step) string {
+// The first month and each January have their year with them.
+func (r *report) columnName(step reports.Step, first bool) string {
 	if len(step.ID) == len(yearLayout) {
 		return step.ID
 	}
-	return design.ShortMonth(step.From)
+	name := design.ShortMonth(step.From)
+	if first || step.From.Month() == time.January {
+		name += " " + step.From.Format(yearLayout)
+	}
+	return name
 }
 
 func matrixRows(ctx context.Context, table reports.Table) []widgets.MatrixRow {

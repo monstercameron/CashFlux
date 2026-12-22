@@ -5,11 +5,19 @@
 package reports_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/reports"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -41,6 +49,9 @@ func TestFlowLeadsToThePayments(t *testing.T) {
 	}
 	pressEnd(t, s, "Dining out $415.00")
 	sees(t, s, "What the $415 for Dining out went to")
+	if faded := s.QueryAll(`[data-showpiece] [data-on="dim"]`); len(faded) > 0 {
+		t.Errorf("%d parts of the new picture are faded, as if somebody pointed at one", len(faded))
+	}
 	pressEnd(t, s, "Luigi's $208.00")
 	sees(t, s, "Luigi's, Dining out", "Nov 20", "Nov 6", "All of Dining out")
 	if n := strings.Count(s.Text(), "$104.00"); n != 2 {
@@ -92,4 +103,26 @@ func TestFlowOfHardTimes(t *testing.T) {
 	if len(s.QueryAll("[data-showpiece]")) != 0 {
 		t.Error("there is a flow without money")
 	}
+}
+
+// A phone has the five largest categories, and the lists below the picture closed to their headings.
+func TestFlowOnAPhone(t *testing.T) {
+	app, window := household(t), observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	s := app.Open(t, "/reports", "/reports", func(ctx context.Context, rc *router.Context) h.Node {
+		return page.Page(reports.New(app.Kernel))(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	pressable := []string{"Housing $15,720.00", "Groceries $7,755.00", "Dining out $4,980.00", "Car $2,232.00", "Travel $1,924.00", "Everything else $7,755.12", "Kept $30,193.88"}
+	for _, begins := range pressable {
+		s.WaitFor(begins, func() bool { return end(s, begins) != "" })
+	}
+	if end(s, "Courses") != "" {
+		t.Error("the picture has more than five categories")
+	}
+	for _, list := range []string{"Where it went", "Where it came from"} {
+		if open, _ := s.QueryAll("#" + map[string]string{"Where it went": "went", "Where it came from": "came"}[list] + " button[aria-expanded]")[0].Attr("aria-expanded"); open != "false" {
+			t.Errorf("%s is open", list)
+		}
+	}
+	lacks(t, s, "Largest", "Show 9 more")
 }

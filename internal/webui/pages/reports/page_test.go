@@ -162,7 +162,7 @@ func TestEmpty(t *testing.T) {
 
 func TestAYearOfExamples(t *testing.T) {
 	s := real(t, "/reports")
-	sees(t, s, "in the last 12 months", "more than a year before.", "You kept money in 11 of 11 finished months", "You kept $30,194 in all. December is not over yet.", "January 2026", "Where it went", "Housing", "Where it came from",
+	sees(t, s, "in the last 12 months", "more than a year before.", "You kept money in 11 of 11 finished months", "You kept $30,194 in all, with December so far.", "January 2026", "Where it went", "Housing", "Where it came from",
 		"Salary", "Worth knowing", "The dearest month", "Bills take")
 	if s.Title() != "Reports" {
 		t.Errorf("title %q", s.Title())

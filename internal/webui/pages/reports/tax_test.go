@@ -91,7 +91,7 @@ func TestFilesHaveTheFiguresOfThePage(t *testing.T) {
 
 func TestFullReport(t *testing.T) {
 	s := real(t, "/reports?view=full")
-	sees(t, s, "Full report", "in the last 12 months", "By shop", "Maple Street Apartments", "By person", "Everyday spending and bills", "transactions count")
+	sees(t, s, "Full report", "in the last 12 months", "Every category over time", "Jan 2026", "By shop", "Maple Street Apartments", "By person", "Everyday spending and bills", "transactions count")
 	s.Find("button", "Print or save as PDF")
 	s.Press("button", "Back to the report")
 	sees(t, s, "Worth knowing")

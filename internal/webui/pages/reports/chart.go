@@ -73,20 +73,20 @@ func barName(ctx context.Context, p reports.Page, at int) string {
 	return stepName(ctx, step, p.StepKind, p.Today)
 }
 
-// overall says what the months come to, and that the last one is not over.
+// overall says what the months come to, and that the last one is in it as far as it goes.
 func overall(ctx context.Context, p reports.Page) string {
 	if p.StepKind != reports.Monthly || p.Finished == 0 {
 		return ""
 	}
 	key, amount := "web.reports.chart.all", p.Kept
 	if amount.IsNegative() {
-		key, amount = "web.reports.chart.allOver", amount.Neg()
+		key, amount = "web.reports.chart.over", amount.Neg()
 	}
-	text := i18n.T(ctx, key, i18n.Str("amount", whole(amount)))
-	if last := p.Steps[len(p.Steps)-1]; last.Running {
-		text += " " + i18n.T(ctx, "web.reports.chart.running", i18n.Str("name", monthName(last.From, p.Today)))
+	last := p.Steps[len(p.Steps)-1]
+	if last.Running {
+		key += ".soFar"
 	}
-	return text
+	return i18n.T(ctx, key, i18n.Str("amount", whole(amount)), i18n.Str("name", monthName(last.From, p.Today)))
 }
 
 func takeaway(ctx context.Context, p reports.Page) string {

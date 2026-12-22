@@ -13,7 +13,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -25,10 +27,14 @@ import (
 type report struct {
 	area reports.API
 	rc   *router.Context
-	data *design.Data[reports.Page]
+	// phone says that the screen is narrow.
+	phone rx.Getter[bool]
+	data  *design.Data[reports.Page]
 	// line is what is behind the open line, and shown how many of its payments.
 	line  *design.Data[opened]
 	shown *rx.Signal[int]
+	// moved says that the person went to another picture of the flow.
+	moved bool
 	// change saves and forgets views. remember keeps the time shown for the next visit.
 	change, remember *design.Command
 }
@@ -36,6 +42,7 @@ type report struct {
 // Page returns the page on the reports area.
 func Page(area reports.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
+		phone := observers.MatchMedia(ctx, ds.BelowMD)
 		return h.Key(rx.At(rc.Query, viewKey), func(ctx context.Context, view string) h.Node {
 			switch view {
 			case taxView:
@@ -43,13 +50,13 @@ func Page(area reports.API) router.PageFunc {
 			case paperView:
 				return paperPage(ctx, rc, area)
 			}
-			return reportPage(ctx, rc, area)
+			return reportPage(ctx, rc, area, phone)
 		})
 	}
 }
 
-func reportPage(ctx context.Context, rc *router.Context, area reports.API) h.Node {
-	r := &report{area: area, rc: rc, shown: rx.New(somePayments), change: design.NewCommand(ctx), remember: design.NewCommand(ctx)}
+func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
+	r := &report{area: area, rc: rc, phone: phone, shown: rx.New(somePayments), change: design.NewCommand(ctx), remember: design.NewCommand(ctx)}
 	r.data = design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (reports.Page, error) { return area.Page(ctx, a.view()) })
 	r.line = design.ReadBy(ctx, r.askedLine, r.readLine)
 	return h.Fragment(
@@ -114,7 +121,7 @@ func (r *report) reasons(ctx context.Context, page rx.Getter[reports.Page], find
 	if findings {
 		beside = append(beside, func(ctx context.Context) h.Node { return worthKnowing(ctx, page) })
 	}
-	beside = append(beside, func(ctx context.Context) h.Node { return came(ctx, page) })
+	beside = append(beside, func(ctx context.Context) h.Node { return r.came(ctx, page) })
 	return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return r.went(ctx, page) },
 		func(ctx context.Context) h.Node { return widgets.Stack(ctx, widgets.StackOpts{Items: beside}) },

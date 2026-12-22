@@ -53,6 +53,60 @@ func paperPage(ctx context.Context, rc *router.Context, area reports.API) h.Node
 	})
 }
 
+// paperColumns are as many months or years as fit beside the names on a sheet of paper.
+const paperColumns = 6
+
+// halves are the table in pieces that stand below each other, because paper cannot be scrolled.
+func (r *report) halves(ctx context.Context, table rx.Getter[reports.Table]) h.Node {
+	return h.Key(func(t *rx.Track) int { return len(table(t).Columns) }, func(ctx context.Context, columns int) h.Node {
+		var parts []func(context.Context) h.Node
+		for from := 0; from < columns; from += paperColumns {
+			parts = append(parts, func(ctx context.Context) h.Node {
+				return r.sheet(ctx, func(t *rx.Track) reports.Table { return piece(table(t), from, from+paperColumns) })
+			})
+		}
+		return widgets.Stack(ctx, widgets.StackOpts{Items: parts})
+	})
+}
+
+// sheet is a table with every column and every row, which widgets.MatrixTable does not print.
+func (r *report) sheet(ctx context.Context, table rx.Getter[reports.Table]) h.Node {
+	rows := rx.NewEqual([]widgets.MatrixRow(nil), nil)
+	rx.WatchSync(ctx, func(t *rx.Track) { rows.Set(matrixRows(ctx, table(t))) })
+	columns := []widgets.Column[widgets.MatrixRow]{{
+		ID: "category", Title: kit.Msg("web.reports.table"), RowHeader: true,
+		Value: func(row widgets.MatrixRow) string { return row.Label.Getter(ctx)(rx.Untracked()) },
+	}}
+	for i, step := range table(rx.Untracked()).Columns {
+		columns = append(columns, widgets.Column[widgets.MatrixRow]{
+			ID: step.ID, Title: kit.Lit(r.columnName(step, i == 0)), Numeric: true, NoWrap: true,
+			Value: func(row widgets.MatrixRow) string {
+				if i < len(row.Values) {
+					return row.Values[i]
+				}
+				return ""
+			},
+		})
+	}
+	return widgets.Table(ctx, widgets.TableOpts[widgets.MatrixRow]{
+		Common: kit.Common{AriaLabel: kit.Msg("web.reports.paper.table")}, Columns: columns, Rows: rows, Dense: true, Ruled: true,
+		Key: func(row widgets.MatrixRow) string { return row.ID },
+	})
+}
+
+// piece is the table with some of its columns.
+func piece(table reports.Table, from, to int) reports.Table {
+	to = min(to, len(table.Columns))
+	from = min(from, to)
+	cut := func(row reports.TableRow) reports.TableRow { row.Cells = row.Cells[from:to]; return row }
+	out := table
+	out.Columns, out.In, out.Out, out.Kept, out.Rows = table.Columns[from:to], cut(table.In), cut(table.Out), cut(table.Kept), make([]reports.TableRow, len(table.Rows))
+	for i, row := range table.Rows {
+		out.Rows[i] = cut(row)
+	}
+	return out
+}
+
 // paper is one column of panels. A time without a transaction has none.
 func (r *report) paper(ctx context.Context, now rx.Getter[opus]) h.Node {
 	page := func(t *rx.Track) reports.Page { return now(t).page }
@@ -77,8 +131,8 @@ func (r *report) paper(ctx context.Context, now rx.Getter[opus]) h.Node {
 		}
 		parts := []func(context.Context) h.Node{
 			panel("sum", kit.Msg("web.reports.inOut"), func(ctx context.Context) h.Node { return balance(ctx, page) }),
-			panel("table", kit.Msg("web.reports.table"), func(ctx context.Context) h.Node {
-				return r.matrix(ctx, func(t *rx.Track) reports.Table { return now(t).full.Table })
+			panel("table", kit.Msg("web.reports.paper.table"), func(ctx context.Context) h.Node {
+				return r.halves(ctx, func(t *rx.Track) reports.Table { return now(t).full.Table })
 			}),
 			list("went", kit.Msg("web.reports.went"), func(t *rx.Track) reports.By { return reports.By(r.rc.Query(t, byKey)) }, func(t *rx.Track) reports.List { return page(t).Went }),
 			list("came", kit.Msg("web.reports.came"), rx.Const(reports.ByCategory), func(t *rx.Track) reports.List { return page(t).Came }),
