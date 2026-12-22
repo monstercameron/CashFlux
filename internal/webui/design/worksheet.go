@@ -84,8 +84,10 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 	if !o.Title.Zero() {
 		items = append(items, h.H2(sectionTitleStyle.Sheet(), o.Title.Node(ctx)))
 	}
+	if o.Result != nil {
+		items = append(items, says(recordAnswerStyle.Sheet(), func(t *rx.Track) []Sentence { return answer.said.Get(t).result }))
+	}
 	items = append(items,
-		says(recordAnswerStyle.Sheet(), func(t *rx.Track) []Sentence { return answer.said.Get(t).result }),
 		h.ForSlice(func(t *rx.Track) []string { return answer.said.Get(t).notes }, func(note string) string { return note }, func(a, b string) bool { return a == b },
 			func(_ context.Context, note rx.Read[string], _ rx.Read[int]) h.Node {
 				return h.P(noteStyle.Sheet(), h.Text(note.Get))
