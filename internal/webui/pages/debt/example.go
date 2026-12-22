@@ -74,82 +74,6 @@ func (e *example) inPlan(by debt.Order) []record {
 	return in
 }
 
-// course is what paying leads to: the month each debt is gone, what the first payment on it was, and
-// all interest.
-type course struct {
-	ends     bool
-	last     int
-	done     map[string]int
-	paid     map[string]int64
-	interest int64
-	first    int64
-}
-
-// pay runs a plan. With share, what a debt no longer needs goes to the next one.
-func pay(in []record, extra int64, share bool) course {
-	c := course{done: map[string]int{}, paid: map[string]int64{}}
-	owed := make([]int64, len(in))
-	budget := extra
-	for i, r := range in {
-		owed[i], budget = r.owed, budget+r.minimum
-	}
-	for month := 1; month <= 1200 && len(c.done) < len(in); month++ {
-		left := budget
-		put := func(i int, most int64) {
-			paid := min(most, owed[i])
-			owed[i] -= paid
-			left -= paid
-			if month == 1 {
-				c.paid[in[i].id] += paid
-			}
-		}
-		for i, r := range in {
-			added := (owed[i]*r.rate + 60_000) / 120_000
-			owed[i] += added
-			c.interest += added
-			if month == 1 {
-				c.first += added
-			}
-			put(i, r.minimum)
-		}
-		for i, r := range in {
-			if share {
-				put(i, left)
-			}
-			if _, gone := c.done[r.id]; owed[i] == 0 && !gone {
-				c.done[r.id], c.last = month, month
-			}
-		}
-	}
-	c.ends = len(c.done) == len(in)
-	return c
-}
-
-// month is a day in the k-th month of payments.
-func (e *example) month(k int) time.Time { return date(e.today.Year(), int(e.today.Month())+k, 15) }
-
-// stop compares an extra amount with paying each debt by itself.
-func (e *example) stop(in []record, extra int64) debt.Stop {
-	with, alone := pay(in, extra, true), pay(in, 0, false)
-	out := debt.Stop{Extra: usd(extra), Effect: debt.Same, Saves: usd(0)}
-	if !with.ends {
-		out.Effect = debt.Still
-		return out
-	}
-	out.Done = e.month(with.last)
-	switch sooner := alone.last - with.last; {
-	case !alone.ends:
-		out.Effect = debt.Ends
-		return out
-	case sooner > 0:
-		out.Effect, out.By = debt.Sooner, debt.Span{Years: sooner / 12, Months: sooner % 12}
-	case alone.interest > with.interest:
-		out.Effect = debt.Cheaper
-	}
-	out.Saves = usd(alone.interest - with.interest)
-	return out
-}
-
 func (e *example) Frame(context.Context) (debt.Frame, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -205,14 +129,17 @@ func (e *example) Page(_ context.Context, view debt.View) (debt.Page, error) {
 	first := e.row(e.inPlan(e.by)[0], saved)
 	page.Answer = debt.Answer{Case: debt.Pay, Next: first.Next, Monthly: page.Plan.Minimums, Done: e.month(saved.last), Count: len(in), Others: true}
 	page.Answer.Monthly.Amount += e.extra
+	alone := pay(in, 0, false)
+	page.Answer.MinimumsOnly = debt.End{Ends: alone.ends, Done: e.month(alone.last)}
 	return page, nil
 }
 
 func (e *example) plan(in []record, extra int64, by debt.Order) *debt.Plan {
 	how := pay(in, extra, true)
-	plan := &debt.Plan{Minimums: usd(0), Interest: usd(how.first), Chosen: e.stop(in, extra), Edit: debt.PlanEdit{Extra: usd(extra), By: by, Stamp: kernel.Stamp(strconv.Itoa(e.stamp))}}
+	plan := &debt.Plan{Minimums: usd(0), Interest: usd(0), Chosen: e.stop(in, extra), Edit: debt.PlanEdit{Extra: usd(extra), By: by, Stamp: kernel.Stamp(strconv.Itoa(e.stamp))}}
 	for _, r := range in {
 		plan.Minimums.Amount += r.minimum
+		plan.Interest.Amount += how.added[r.id][0]
 	}
 	plan.Monthly = usd(plan.Minimums.Amount + extra)
 	offers := []int64{0, 25_00, 50_00, 100_00, 150_00, 200_00, 250_00, 300_00, 400_00, 500_00, 750_00, e.extra}
@@ -234,7 +161,7 @@ func (e *example) row(r record, how course) debt.Row {
 	owed := r.amount(r.owed)
 	row := debt.Row{AccountID: r.id, Name: r.name, Owed: &owed, Reason: r.out, Currency: r.currency}
 	if r.out == "" {
-		row.Done, row.Next = e.month(how.done[r.id]), debt.Next{AccountID: r.id, Name: r.name, Amount: r.amount(how.paid[r.id])}
+		row.Done, row.Next = e.month(how.done[r.id]), debt.Next{AccountID: r.id, Name: r.name, Amount: r.amount(how.paid[r.id][0])}
 		if r.day > 0 {
 			row.Next.Day = date(e.today.Year(), int(e.today.Month())+1, r.day)
 		}
@@ -269,10 +196,32 @@ func (e *example) SetInPlan(_ context.Context, accountID string, in bool) (kerne
 	return kernel.Receipt{}, kernel.ErrNotFound
 }
 
-// The page does not ask for these yet.
-func (e *example) Detail(context.Context, string, debt.View) (debt.Detail, error) {
+func (e *example) Detail(_ context.Context, accountID string, view debt.View) (debt.Detail, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	extra, by := e.wanted(view)
+	how := pay(e.inPlan(by), extra, true)
+	for _, r := range e.records {
+		if r.id != accountID {
+			continue
+		}
+		out := debt.Detail{Row: e.row(r, how), Today: e.today, State: debt.OutOfPlan, CanEdit: true, CanPlan: r.kind != "" && r.out != debt.LeftOut, IsLoan: r.kind == loan, IsCard: r.kind == card}
+		if r.minimum > 0 {
+			minimum := r.amount(r.minimum)
+			out.Minimum = &minimum
+		}
+		if r.out == "" {
+			out.State, out.Years, out.Interest, out.NextInterest = debt.InPlan, e.years(r, how), r.amount(0), r.amount(how.added[r.id][0])
+			for _, added := range how.added[r.id] {
+				out.Interest.Amount += added
+			}
+		}
+		return out, nil
+	}
 	return debt.Detail{Gone: true}, nil
 }
+
+// The page does not ask for these yet.
 func (e *example) Combine(context.Context, debt.Offer) (debt.Combined, error) {
 	return debt.Combined{}, nil
 }

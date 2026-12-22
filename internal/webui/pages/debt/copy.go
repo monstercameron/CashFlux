@@ -2,60 +2,89 @@
 
 package debt
 
-import "github.com/monstercameron/GoWebFrameWerks/i18n"
+import (
+	"maps"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+)
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{
-	Messages: map[string]string{
-		"web.debt.title": "Debt",
-		"web.debt.pay":   "Pay",
-		"web.debt.add":   "Add debt",
+var Copy = merged(pageCopy, drawerCopy)
 
-		"web.debt.answer.pay":          "Pay {amount} on {debt} by {day}, and the minimum on the others.",
-		"web.debt.answer.pay.month":    "Pay {amount} on {debt} this month, and the minimum on the others.",
-		"web.debt.answer.last":         "Pay {amount} on {debt} by {day}. That pays it off.",
-		"web.debt.answer.last.month":   "Pay {amount} on {debt} this month. That pays it off.",
-		"web.debt.answer.one":          "Pay {amount} on {debt} by {day}.",
-		"web.debt.answer.one.month":    "Pay {amount} on {debt} this month.",
-		"web.debt.answer.end.one":      "At {monthly} a month it is paid off in {month}.",
-		"web.debt.answer.minimums":     "Pay the minimum on each debt, {amount} a month in all.",
-		"web.debt.answer.never":        "At {monthly} a month, your debts are {never}.",
-		"web.debt.answer.never.one":    "At {monthly} a month, {debt} is {never}.",
-		"web.debt.answer.never.word":   "never paid off",
-		"web.debt.answer.needed":       "It takes more than {needed} a month.",
-		"web.debt.answer.rate":         "Add the interest rate of {debt} to see when it is paid off.",
-		"web.debt.answer.minimum":      "Add the minimum payment of {debt} to see when it is paid off.",
-		"web.debt.answer.details":      "Add what is missing to see when your debts are paid off.",
-		"web.debt.answer.none":         "You owe {amount}, and none of it is in your plan.",
-		"web.debt.answer.nothing":      "You owe {nothing}.",
-		"web.debt.answer.nothing.word": "nothing",
-		"web.debt.answer.unknown":      "The balance of {debt} cannot be worked out, so there is no plan.",
+func merged(parts ...i18n.Catalog) i18n.Catalog {
+	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
+	for _, part := range parts {
+		maps.Copy(out.Messages, part.Messages)
+		maps.Copy(out.Plurals, part.Plurals)
+	}
+	return out
+}
+
+var pageCopy = i18n.Catalog{
+	Messages: map[string]string{
+		"web.debt.title":    "Debt",
+		"web.debt.pay":      "Pay",
+		"web.debt.add":      "Add debt",
+		"web.debt.combine":  "Compare one new loan",
+		"web.debt.estimate": "Work out another debt",
+
+		"web.debt.views":      "What to show",
+		"web.debt.view.plan":  "Plan",
+		"web.debt.view.loans": "Loans",
+		"web.debt.view.cards": "Cards",
+
+		"web.debt.answer.pay":                "Next, pay {amount} on {debt} by {day}, and the minimum on the others.",
+		"web.debt.answer.pay.month":          "Next, pay {amount} on {debt} this month, and the minimum on the others.",
+		"web.debt.answer.payOff":             "Next, pay {amount} on {debt} by {day}. That pays it off.",
+		"web.debt.answer.payOff.month":       "Next, pay {amount} on {debt} this month. That pays it off.",
+		"web.debt.answer.one":                "Next, pay {amount} by {day}.",
+		"web.debt.answer.one.month":          "Next, pay {amount} this month.",
+		"web.debt.answer.end.one":            "{debt} is paid off in {month}.",
+		"web.debt.answer.keep":               "Keep paying {monthly} a month. When a debt is gone, its payment goes to the next one.",
+		"web.debt.answer.keep.one":           "Keep paying {monthly} a month.",
+		"web.debt.answer.minimums.never":     "With only the minimums they are never paid off.",
+		"web.debt.answer.minimums.never.one": "With only the minimum it is never paid off.",
+		"web.debt.answer.never":              "At {monthly} a month, your debts are {never}.",
+		"web.debt.answer.never.one":          "At {monthly} a month, {debt} is {never}.",
+		"web.debt.answer.never.word":         "never paid off",
+		"web.debt.answer.needed":             "It takes more than {needed} a month.",
+		"web.debt.answer.rate":               "Add the interest rate of {debt} to see when it is paid off.",
+		"web.debt.answer.minimum":            "Add the minimum payment of {debt} to see when it is paid off.",
+		"web.debt.answer.details":            "Add what is missing to see when your debts are paid off.",
+		"web.debt.answer.none":               "You owe {amount}, and none of it is in your plan.",
+		"web.debt.answer.nothing":            "You owe {nothing}.",
+		"web.debt.answer.nothing.word":       "nothing",
+		"web.debt.answer.unknown":            "The balance of {debt} cannot be worked out, so there is no plan.",
 
 		"web.debt.need.grows":    "{debt} grows: its minimum is {minimum}, and the interest is {interest} a month.",
-		"web.debt.need.rate":     "{debt} is not in the plan, because its interest rate is missing.",
-		"web.debt.need.minimum":  "{debt} is not in the plan, because its minimum payment is missing.",
-		"web.debt.need.exchange": "{debt} is not in the plan, because {currency} has no exchange rate.",
+		"web.debt.need.wrong":    "Payments on {debt} took off their interest too, about {amount}, so you owe more than it says here. Enter the balance your lender gives.",
 		"web.debt.act.change":    "Change minimum",
+		"web.debt.act.balance":   "Enter balance",
 		"web.debt.act.rate":      "Add rate",
 		"web.debt.act.minimum":   "Add minimum",
 		"web.debt.act.both":      "Add details",
 		"web.debt.act.exchange":  "Add exchange rate",
 		"web.debt.act.overdrawn": "Move money",
 
-		"web.debt.plan":          "Your plan",
-		"web.debt.more.none":     "Without anything extra you are done in {month}. When a debt is gone, its payment goes to the next one. That alone saves {span} and {saved} in interest.",
-		"web.debt.more.start":    "Without anything extra you are done in {month}. See what a little more each month would save.",
-		"web.debt.more.never":    "With only the minimums your debts are never paid off. See what a little more each month would do.",
-		"web.debt.more.sooner":   "With {extra} extra a month you are done in {month}, {span} sooner than with only the minimums, and pay {saved} less interest.",
-		"web.debt.more.free":     "With {extra} extra a month you are done in {month}, {span} sooner than with only the minimums.",
-		"web.debt.more.cheaper":  "With {extra} extra a month you are done in the same month as with only the minimums, and pay {saved} less interest.",
+		"web.debt.road":          "What is left of each debt",
+		"web.debt.road.without":  "Without extra",
+		"web.debt.road.gone":     "{debt}, {month}",
+		"web.debt.road.first":    "{debt} is gone first, in {month}",
+		"web.debt.road.one":      "{debt} is gone in {month}",
+		"web.debt.road.never":    "At this pace the debts are never all gone",
+		"web.debt.more.start":    "Without anything extra you are done in {month}. Move the slider to see what more a month saves.",
+		"web.debt.more.never":    "Without anything extra your debts are never paid off. Move the slider to see what more a month does.",
+		"web.debt.more.sooner":   "With {extra} extra a month you are done in {month}: {span} sooner, with {saved} less interest.",
+		"web.debt.more.free":     "With {extra} extra a month you are done in {month}: {span} sooner.",
+		"web.debt.more.cheaper":  "With {extra} extra a month you are done in the same month, with {saved} less interest.",
 		"web.debt.more.same":     "With {extra} extra a month nothing changes.",
-		"web.debt.more.ends":     "With {extra} extra a month you are done in {month}. With only the minimums you never are.",
+		"web.debt.more.rescues":  "With {extra} extra a month you are done in {month}. Without it you never are.",
 		"web.debt.more.still":    "Even with {extra} extra a month your debts are never paid off.",
 		"web.debt.more.slider":   "Extra a month, on top of {minimums}",
 		"web.debt.more.other":    "Another amount",
 		"web.debt.interest":      "{interest} of the next {monthly} is interest.",
 		"web.debt.order":         "Where the extra goes",
+		"web.debt.order.legend":  "Which debt comes first",
 		"web.debt.order.rate":    "Highest rate first",
 		"web.debt.order.balance": "Smallest debt first",
 		"web.debt.order.says":    "{month}, {interest} interest",
@@ -71,9 +100,10 @@ var Copy = i18n.Catalog{
 		"web.debt.row.pay":       "Pay {amount} by {day}",
 		"web.debt.row.pay.month": "Pay {amount} this month",
 		"web.debt.row.done":      "Done in {month}",
+		"web.debt.row.wrong":     "You owe about {amount} more than this",
 		"web.debt.row.rate":      "{rate} a year",
 		"web.debt.row.free":      "No interest",
-		"web.debt.why.mortgage":  "Mortgages start outside it",
+		"web.debt.why.mortgage":  "Mortgages start outside the plan",
 		"web.debt.why.chosen":    "You left it out",
 		"web.debt.why.rate":      "Interest rate missing",
 		"web.debt.why.minimum":   "Minimum payment missing",
@@ -84,6 +114,9 @@ var Copy = i18n.Catalog{
 		"web.debt.why.damaged":   "The balance cannot be worked out",
 		"web.debt.put":           "Add to plan",
 		"web.debt.put.done":      "{debt} is in your plan",
+
+		"web.debt.take":      "Take out of plan",
+		"web.debt.take.done": "{debt} is out of your plan",
 
 		"web.debt.how":          "How this is worked out",
 		"web.debt.how.same":     "The same amount goes to your debts every month: all minimums and the extra. When a debt is gone, its share goes to the next one.",
@@ -98,11 +131,9 @@ var Copy = i18n.Catalog{
 		"web.debt.empty.add":   "Add account",
 	},
 	Plurals: map[string]i18n.PluralForms{
-		"web.debt.answer.end":               {One: "At {monthly} a month, your {count} debt is paid off in {month}.", Other: "At {monthly} a month, your {count} debts are paid off in {month}."},
-		"web.debt.answer.end.some":          {One: "At {monthly} a month, the {count} debt in your plan is paid off in {month}.", Other: "At {monthly} a month, the {count} debts in your plan are paid off in {month}."},
-		"web.debt.answer.end.minimums":      {One: "Your {count} debt is paid off in {month}.", Other: "Your {count} debts are paid off in {month}."},
-		"web.debt.answer.end.minimums.some": {One: "The {count} debt in your plan is paid off in {month}.", Other: "The {count} debts in your plan are paid off in {month}."},
-		"web.debt.span.months":              {One: "{count} month", Other: "{count} months"},
-		"web.debt.span.years":               {One: "{count} year", Other: "{count} years"},
+		"web.debt.answer.end":      {One: "Your debt is paid off in {month}.", Other: "Your {count} debts are paid off in {month}."},
+		"web.debt.answer.end.some": {One: "The debt in your plan is paid off in {month}.", Other: "The {count} debts in your plan are paid off in {month}."},
+		"web.debt.span.months":     {One: "{count} month", Other: "{count} months"},
+		"web.debt.span.years":      {One: "{count} year", Other: "{count} years"},
 	},
 }

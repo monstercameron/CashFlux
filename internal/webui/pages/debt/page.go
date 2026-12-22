@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 
-// Package debt is the page that says what to pay next and when the debts are gone. page.go holds the
-// page, look.go what its address asks for, answer.go the sentence at the top, plan.go the plan to try
-// and keep, list.go the debts, and copy.go the wording. Loans and credit cards become views of it.
+// Package debt is the page that says when the debts are gone and what to pay next. page.go holds the
+// head and the switch between the plan, the loans and the cards; the last two are handed in, because
+// pages do not import each other. view.go is the plan, answer.go its first words, road.go the picture
+// of the way out of debt with the slider, order.go where the extra goes, list.go the debts, detail.go
+// one of them, look.go what the address asks for, and copy.go the wording.
 package debt
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -19,44 +22,100 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-const addDebt = "/accounts?open=" + design.OpenNew
+// The views, as the address names them. The plan has no name.
+const (
+	viewKey   = "view"
+	planView  = ""
+	loansView = "loans"
+	cardsView = "credit"
+)
+
+// Views are the parts of the page that other pages draw. Each has its own answer and data. A nil
+// one is not offered.
+type Views struct {
+	Loans, Cards func(ctx context.Context, rc *router.Context) h.Node
+}
 
 // debts is the page while it is open.
 type debts struct {
 	area  debt.API
+	views Views
 	rc    *router.Context
 	frame *design.Data[debt.Frame]
-	data  *design.Data[debt.Page]
-	do    *design.Command
+	// next is the payment behind the main button. The plan sets it while it is shown.
+	next *rx.Signal[string]
 }
 
-// Page returns the page on the debt area.
-func Page(area debt.API) router.PageFunc {
+// Page returns the page on the debt area, with the plan alone.
+func Page(area debt.API) router.PageFunc { return With(area, Views{}) }
+
+// With returns the page with the views of other pages.
+func With(area debt.API, views Views) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		d := &debts{area: area, rc: rc, do: design.NewCommand(ctx), frame: design.Read(ctx, area.Frame), data: design.ReadBy(ctx, asked(rc), area.Page)}
-		return design.Page(ctx, design.PageOpts{
+		d := &debts{area: area, views: views, rc: rc, frame: design.Read(ctx, area.Frame), next: rx.New("")}
+		return h.Fragment(design.Page(ctx, design.PageOpts{
 			Title:    kit.Msg("web.debt.title"),
-			Main:     &widgets.Action{ID: "pay", Label: kit.Msg("web.debt.pay"), OnClick: func() { rc.Navigate(payHref(d.data.Peek().Answer.Next)) }},
-			MainWhen: design.Field(d.data, func(p debt.Page) bool { return p.CanEdit && !p.Trying && p.Answer.Next.AccountID != "" }),
+			Scope:    d.member,
+			Main:     &widgets.Action{ID: "pay", Label: kit.Msg("web.debt.pay"), OnClick: func() { rc.Navigate(d.next.Peek()) }},
+			MainWhen: func(t *rx.Track) bool { return d.next.Get(t) != "" },
 			MoreFn:   design.Field(d.frame, more),
-			OnMore:   func(string) { rc.Navigate(addDebt) },
+			OnMore:   d.chosen,
 			ViewOnly: func(t *rx.Track) bool { f, ok := d.frame.Get(t); return ok && !f.CanEdit },
-			Opening:  func(t *rx.Track) *design.Opening { return d.opening(ctx, t) },
 			Body:     d.body,
-		})
+		}), d.drawer(ctx))
 	}
 }
 
 // more are the rarer actions. A household without debts has a button in the middle of the page.
+// Trying things out is for viewers too.
 func more(f debt.Frame) []widgets.MenuEntry {
-	if !f.CanEdit || !f.HasDebts {
+	if !f.HasDebts {
 		return nil
 	}
-	return []widgets.MenuEntry{{ID: "add", Label: kit.Msg("web.debt.add")}}
+	var out []widgets.MenuEntry
+	if f.CanEdit {
+		out = append(out, widgets.MenuEntry{ID: "add", Label: kit.Msg("web.debt.add")})
+	}
+	if len(f.Planned) > 1 {
+		out = append(out, widgets.MenuEntry{ID: openCombine, Label: kit.Msg("web.debt.combine")})
+	}
+	return append(out, widgets.MenuEntry{ID: openEstimate, Label: kit.Msg("web.debt.estimate")})
+}
+
+func (d *debts) chosen(id string) {
+	if id == "add" {
+		d.rc.Navigate(addDebt)
+		return
+	}
+	d.rc.SetQuery(openKey, id)
+}
+
+// view is the view to show. The plan is the one of the whole household, and stands in for a view
+// that does not exist.
+func (d *debts) view(t *rx.Track) string {
+	switch at := d.rc.Query(t, viewKey); {
+	case at == loansView && d.views.Loans != nil, at == cardsView && d.views.Cards != nil:
+		return at
+	}
+	return planView
+}
+
+// member chooses whose loans or cards to see.
+func (d *debts) member(context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return d.view(t) != planView }, func(ctx context.Context) h.Node {
+		return design.MemberFilter(ctx, d.rc, design.Field(d.frame, func(f debt.Frame) []design.MemberChoice {
+			out := make([]design.MemberChoice, len(f.Members))
+			for i, m := range f.Members {
+				out[i] = design.MemberChoice{ID: m.ID, Name: m.Name}
+			}
+			return out
+		}))
+	})
 }
 
 func (d *debts) body(ctx context.Context) h.Node {
-	return h.Key(design.Field(d.frame, func(f debt.Frame) bool { return f.CanEdit }), func(ctx context.Context, canEdit bool) h.Node {
+	canEdit := design.Field(d.frame, func(f debt.Frame) bool { return f.CanEdit })
+	return h.Key(canEdit, func(ctx context.Context, canEdit bool) h.Node {
 		empty := &widgets.EmptyOpts{Title: kit.Msg("web.debt.empty.title"), Text: kit.Msg("web.debt.empty.text"), HeadingLevel: 2}
 		if canEdit {
 			empty.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.debt.empty.add"), Href: addDebt}}
@@ -64,40 +123,58 @@ func (d *debts) body(ctx context.Context) h.Node {
 		return design.Load(ctx, design.LoadOpts[debt.Frame]{
 			Data: d.frame, Lines: 8, EmptyView: empty,
 			Empty: func(f debt.Frame) bool { return !f.HasDebts },
-			View: func(ctx context.Context, _ rx.Getter[debt.Frame]) h.Node {
-				return design.Load(ctx, design.LoadOpts[debt.Page]{Data: d.data, Lines: 8, View: d.view})
+			View: func(ctx context.Context, frame rx.Getter[debt.Frame]) h.Node {
+				return stack(ctx, func(context.Context) h.Node { return d.tabs(frame) }, func(context.Context) h.Node { return h.Key(d.view, d.shown) })
 			},
 		})
 	})
 }
 
-// parts says which panels there are to draw.
-type parts struct{ plan, list bool }
+func (d *debts) shown(ctx context.Context, view string) h.Node {
+	switch view {
+	case loansView:
+		return d.views.Loans(ctx, d.rc)
+	case cardsView:
+		return d.views.Cards(ctx, d.rc)
+	}
+	return d.plan(ctx)
+}
 
-// view is the plan beside the debts, or above them where there is no room.
-func (d *debts) view(_ context.Context, page rx.Getter[debt.Page]) h.Node {
-	return h.Key(func(t *rx.Track) parts {
-		p := page(t)
-		return parts{plan: p.Plan != nil, list: len(p.Planned.Rows)+len(p.Outside.Rows) > 0}
-	}, func(ctx context.Context, has parts) h.Node {
-		var main []func(context.Context) h.Node
-		if has.plan {
-			main = append(main, func(ctx context.Context) h.Node { return d.plan(ctx, page) })
+// offered says which views there are to switch between: those with such an account, and the one the
+// address asks for.
+type offered struct{ loans, cards bool }
+
+// tabs is the switch. A view starts afresh: only its name stays in the address.
+func (d *debts) tabs(frame rx.Getter[debt.Frame]) h.Node {
+	return h.Key(func(t *rx.Track) offered {
+		f, at := frame(t), d.view(t)
+		return offered{loans: d.views.Loans != nil && f.HasLoans || at == loansView, cards: d.views.Cards != nil && f.HasCards || at == cardsView}
+	}, func(ctx context.Context, has offered) h.Node {
+		options := []kit.Option{{Value: planView, Label: kit.Msg("web.debt.view.plan")}}
+		if has.loans {
+			options = append(options, kit.Option{Value: loansView, Label: kit.Msg("web.debt.view.loans")})
 		}
-		if has.list {
-			main = append(main, func(ctx context.Context) h.Node { return d.list(ctx, page) })
+		if has.cards {
+			options = append(options, kit.Option{Value: cardsView, Label: kit.Msg("web.debt.view.cards")})
 		}
-		if len(main) == 0 {
+		if len(options) == 1 {
 			return h.Fragment()
 		}
-		items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{
-				Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: len(main)}, Items: main,
-			})
-		}}
-		if has.plan {
-			items = append(items, how)
-		}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: items})
+		at := rx.New("")
+		rx.WatchSync(ctx, func(t *rx.Track) { at.Set(d.view(t)) })
+		return kit.Segmented(ctx, kit.SegmentedOpts{
+			Common: kit.Common{ID: "view"}, Label: kit.Msg("web.debt.views"), Options: options, Value: at,
+			OnChange: func(view string) {
+				to := d.rc.Location(rx.Untracked()).Path
+				if view != planView {
+					to += "?" + url.Values{viewKey: {view}}.Encode()
+				}
+				d.rc.Navigate(to, router.WithScroll(false))
+			},
+		})
 	})
+}
+
+func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: items})
 }

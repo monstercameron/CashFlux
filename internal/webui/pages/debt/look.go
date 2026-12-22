@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // The words of the address that try a plan without keeping it.
@@ -18,6 +19,15 @@ const (
 	extraKey = "extra"
 	orderKey = "by"
 )
+
+// openKey holds the account whose debt the drawer shows, or the word for a sheet to try things out.
+const (
+	openKey      = "open"
+	openCombine  = "combine"
+	openEstimate = "estimate"
+)
+
+const addDebt = "/accounts?open=" + design.OpenNew
 
 // ratesHref is where exchange rates are kept.
 const ratesHref = "/settings?view=currencies"
@@ -67,6 +77,14 @@ func moveHref(accountID string) string {
 func editHref(accountID string) string {
 	return "/accounts?" + url.Values{"edit": {accountID}}.Encode()
 }
+
+// confirmHref asks for the balance that the lender gives.
+func confirmHref(accountID string) string {
+	return "/accounts?" + url.Values{"confirm": {accountID}}.Encode()
+}
+
+// openHref shows one debt in the drawer, on the plan that is looked at.
+func openHref(accountID string) string { return "?" + url.Values{openKey: {accountID}}.Encode() }
 
 // accountHref shows the account.
 func accountHref(accountID string) string {

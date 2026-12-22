@@ -6,68 +6,45 @@ Baseline: [pages/debt.md](../pages/debt.md). Issues: #335 (page), #336 (phone). 
 **What do I pay next, and when are we done?** A **plan**: the debts in the order to pay them, one amount to change, and at once what it does. On an ordinary day the first sentence is enough: a debt, an amount and a day. On a bad day the payments do not cover the interest, or somebody has $200 to spare and wants to know if it matters. People come once a month to pay, and a few times a year to change the plan. The plan is always the whole household's, because one extra amount goes through all debts. **Looking never changes it**: trying another amount or order is in the address, and is saved only with "Keep this plan".
 
 ## 2. The answer
-From `Page.Answer`. Two sentences at most: the next payment, then the end.
+From `Page.Answer`. The end comes first, set large. What to do until then follows in smaller text.
 
 | `Case` | Sentences |
 | --- | --- |
-| `Pay`, the usual one | Pay **$290** on **Sapphire Card** by Jan 5, and the minimum on the others. At $1,555 a month, the 5 debts in your plan are paid off in **April 2030**. |
-| `PayOff`: this payment clears it | Pay **$244** on **Everyday Card** by Jan 12. That pays it off. At $1,655 a month, … |
-| `Minimums`: nothing extra | Pay the minimum on each debt, **$1,355** a month in all. The 5 debts in your plan are paid off in **November 2030**. |
-| `One`: one debt in the plan | Pay **$290** on **Sapphire Card** by Jan 5. At $290 a month it is paid off in **December 2027**. |
+| `Pay`, the usual one | The 5 debts in your plan are paid off in **April 2030**. / Next, pay $290 on Sapphire Card by Jan 5, and the minimum on the others. Keep paying $1,555 a month. When a debt is gone, its payment goes to the next one. |
+| `PayOff`: this payment clears it | … Next, pay $244 on Everyday Card by Jan 12. That pays it off. … |
+| `Minimums`: nothing extra | The 4 debts in your plan are paid off in **April 2032**. / Keep paying $1,640 a month. When a debt is gone, its payment goes to the next one. |
+| `One`: one debt in the plan | Sapphire Card is paid off in **December 2027**. / Next, pay $290 by Jan 5. Keep paying $290 a month. |
+| any of these, when the minimums alone lead nowhere (`MinimumsOnly`) | With only the minimums they are never paid off. |
 | `Never` | At $60 a month, Sapphire Card is **never paid off**. It takes more than $60.39 a month. / At $900 a month, your debts are **never paid off**. It takes more than $1,012 a month. |
 | `NeedsRate`, `NeedsMinimum`, `NeedsDetails`: no debt has all it needs | Add the interest rate of Travel Card to see when it is paid off. / Add what is missing to see when your debts are paid off. |
 | `NonePlanned`: all taken out by choice | You owe **$213,480**, and none of it is in your plan. |
 | `Nothing`: nothing owed; `Unknown`: a balance is damaged | You owe **nothing**. / The balance of Sapphire Card cannot be worked out, so there is no plan. |
 
-Without any debt there is no answer; the empty view speaks. "5 debts in your plan" becomes "your 5 debts" when no debt is outside it. A debt without a payment day has "this month" instead of "by Jan 5" (`.month`). What was already paid for a due date counts, so after paying the sentence moves to the next one. "never paid off" is Bad, "nothing" Good, the rest Plain. The answer is about the saved plan, also while another one is tried. **Attention**, from `Page.Concerns`, worst first, only with `CanEdit`:
+Without any debt there is no answer; the empty view speaks. "5 debts in your plan" becomes "your 5 debts" when no debt is outside it. A debt without a payment day has "this month" instead of "by Jan 5" (`.month`). What was already paid for a due date counts, so after paying the sentence moves to the next one. "never paid off" is Bad, "nothing" Good, the rest Plain. The answer is about the saved plan, also while another one is tried. **Attention**, from `Page.Concerns`, only with `CanEdit`, holds only debts that grow. The other concerns stand on the row of their debt, with the button that settles them, so that the plan is not three notices away:
 
 | Kind | Text | Action |
 | --- | --- | --- |
 | `Grows`, red: the minimum is not above the interest | Sapphire Card grows: its minimum is $60, and the interest is $60.39 a month. | Change minimum: `/accounts?edit=<id>` |
-| `NoRate`, `NoMinimum`, amber | Travel Card is not in the plan, because its interest rate is missing. (or "minimum payment") | Add rate, Add minimum: `/accounts?edit=<id>` |
-| `NoExchange`, amber | Swiss loan is not in the plan, because CHF has no exchange rate. | Add exchange rate: `/settings?view=currencies` |
+| `WrongBalance`, on its row, amber | You owe about $165.51 more than this | Enter balance: `/accounts?confirm=<id>` |
+| `NoRate`, `NoMinimum`, `NoExchange`, on their rows | the reasons in section 4 | Add rate, Add minimum, Add exchange rate |
 
 ## 3. Wireframes
-360 px. Second picture: further down. Third: $300 is tried.
-```
-┌────────────────────────────────┐ ┌────────────────────────────────┐ ┌────────────────────────────────┐
-│ Debt                 More ˅ [$]│ │ ┌ Pay in this order ─────────┐ │ │ Debt                    More ˅ │
-│ ( Plan | Loans | Cards )       │ │ │ In your plan    $56,090.00 │ │ │ ( Plan | Loans | Cards )       │
-│ Pay $290 on Sapphire Card by   │ │ │ Sapphire Card    $2,900.00 │ │ │ Pay $290 on Sapphire Card by … │
-│ Jan 5, and the minimum on the  │ │ │ Pay $290 by Jan 5          │ │ │ ┌ Your plan ─────────────────┐ │
-│ others. At $1,555 a month, the │ │ │ 24.99% a year              │ │ │ │ With $300 extra a month    │ │
-│ 5 debts in your plan are paid  │ │ │ Done in December 2027      │ │ │ │ you are done in February   │ │
-│ off in April 2030.             │ │ ├────────────────────────────┤ │ │ │ 2030, 4 years and 5 months │ │
-│ ▌Travel Card is not in the     │ │ │ Everyday Card      $240.00 │ │ │ │ sooner than with only the  │ │
-│ ▌plan, because its interest    │ │ │ …                          │ │ │ │ minimums, and pay $5,285   │ │
-│ ▌rate is missing.   Add rate   │ │ │ Not in the plan            │ │ │ │ less interest.             │ │
-│ ┌ Your plan ─────────────────┐ │ │ │                $213,565.00 │ │ │ │ ──────────●─────── + $300  │ │
-│ │ With $200 extra a month    │ │ │ │ Mortgage       $213,480.00 │ │ │ │ Another amount [$ 300.00 ] │ │
-│ │ you are done in April      │ │ │ │ Mortgages start outside it │ │ │ │ [Keep this plan]           │ │
-│ │ 2030, 4 years and 3 months │ │ │ │                Add to plan │ │ │ │ Back to your plan          │ │
-│ │ sooner than with only the  │ │ │ ├────────────────────────────┤ │ │ │ Where the extra goes       │ │
-│ │ minimums, and pay $4,800   │ │ │ │ Travel Card         $85.00 │ │ │ │ (●) Highest rate first     │ │
-│ │ less interest.             │ │ │ │ Interest rate missing      │ │ │ │     February 2030, $5,217  │ │
-│ │ Extra, on top of $1,355    │ │ │ │                   Add rate │ │ │ │     interest               │ │
-│ │ ───────●────────── + $200  │ │ │ └────────────────────────────┘ │ │ │ ( ) Smallest debt first    │ │
-│ │ Another amount [$ 200.00 ] │ │ │ ┌ You owe $11,940 less than ─┐ │ │ │     February 2030, $5,392  │ │
-│ │ Where the extra goes       │ │ │ │ on Dec 31, 2025            │ │ │ │     interest               │ │
-│ │ (●) Highest rate first …   │ │ │ │ (line down to 2030, and a  │ │ │ └────────────────────────────┘ │
-│ │ ( ) Smallest debt first …  │ │ │ │ dashed one: only minimums) │ │ │ ┌ In this order, with $300 ──┐ │
-│ │ $307 of the next $1,555    │ │ │ └────────────────────────────┘ │ │ │ extra                      │ │
-│ │ is interest.               │ │ │ ▸ How this is worked out       │ │ │ …                          │ │
-└────────────────────────────────┘ └────────────────────────────────┘ └────────────────────────────────┘
-```
-From 56.25 rem "Your plan" is at the left and stays in sight while the list at the right scrolls; the chart and the explanation run below both. The two orders stand side by side. Between 48 and 56.25 rem there is one column with the orders side by side.
+1280 px. At 360 px the same parts follow each other: answer, picture, list, order.
 ```
 │ Debt                                                                         More ˅     [Pay] │
 │ ( Plan | Loans | Cards )                                                                      │
-│ Pay $290 on Sapphire Card by Jan 5, and the minimum on the others. At $1,555 a month, …       │
-│ ┌ Your plan ─────────────────────────────────┐ ┌ Pay in this order ────────────────────────┐  │
-│ │ With $200 extra a month you are done in …  │ │ In your plan                   $56,090.00 │  │
-│ │ Extra, on top of $1,355  ────●──── + $200  │ │ Sapphire Card                   $2,900.00 │  │
-│ │ (●) Highest rate first  ( ) Smallest debt  │ │ Pay $290 by Jan 5   Done in December 2027 │  │
-│ └────────────────────────────────────────────┘ └───────────────────────────────────────────┘  │
+│ The 4 debts in your plan are paid off in April 2032.                                          │
+│ Keep paying $1,640 a month. When a debt is gone, its payment goes to the next one. …          │
+│ ┌ Priya's Car Loan is gone first, in February 2031 ───────────────────────────────────────┐   │
+│ │ Extra a month, on top of $1,640   ──●─────────  $200    With $200 extra a month you are │   │
+│ │ [ Another amount ]  [Keep this plan] Back to your plan  done in …: … sooner, with … less │   │
+│ │ ▓▓▓▓▓▓▓▓▒▒▒▒░░░    one band for each debt, the last to go at the bottom,                │   │
+│ │ ▓▓▓▓▓▓▓▓▓▓▓▒▒▒▒░░  each with its last day marked                                        │   │
+│ └─────────────────────────────────────────────────────────────────────────────────────────┘   │
+│ ┌ Pay in this order ───────────────────────────────┐ ┌ Where the extra goes ──────────────┐   │
+│ │ In your plan                          $77,437.35 │ │ (●) Highest rate first             │   │
+│ │ Rewards Credit Card                   $12,017.35 │ │ ( ) Smallest debt first            │   │
+│ └──────────────────────────────────────────────────┘ └────────────────────────────────────┘   │
 ```
 
 ## 4. Parts
@@ -75,7 +52,7 @@ From 56.25 rem "Your plan" is at the left and stays in sight while the list at t
 | The frame of Debt gives, in all three views | A view draws, in this order |
 | --- | --- |
 | `h1` "Debt" and the title of the tab, "More", the line for viewers | Its own answer, links and attention, with `design.OpeningPart`. The answer belongs to the view, because each has its own question. The frame leaves `PageOpts.Opening` out |
-| The switch, above the answer: `widgets.Tabs`, `Block`, "Plan", "Loans", "Cards". A tab is there when the household has such an account, or the address asks for it. No switch when neither is there | Panels with `HeadingLevel` 2. Its own loading, failed and empty states from its own `design.Read`; the frame knows nothing about them |
+| The switch, above the answer: `kit.Segmented`, "Plan", "Loans", "Cards". A tab is there when the household has such an account, or the address asks for it. No switch when neither is there | Panels with `HeadingLevel` 2. Its own loading, failed and empty states from its own `design.Read`; the frame knows nothing about them |
 | `design.MemberFilter` in `Scope`, in Loans and Cards only | It reads `member`, `account`, `extra` and its own `<verb>=<id>` from the address, and writes only those |
 | The drawer of one debt for `open=<account id>`, over any view | Links to it as `?open=<id>`, never draws it, never writes `open` or `view`. Its own drawer (`edit` in Loans) stays closed while `open` is there |
 | One primary button, "Pay", in the view Plan only | No primary button outside its drawers. Buttons are `kit.Outline` or `kit.Ghost` |
@@ -86,8 +63,8 @@ From 56.25 rem "Your plan" is at the left and stays in sight while the list at t
 No page imports another: `internal/webui/pages.go` hands the views in. The frame reads `Frame`; each view reads its own data, only while it is shown.
 ```go
 type Views struct{ Loans, Cards func(ctx context.Context, rc *router.Context) h.Node }
-func Page(area debt.API, views Views) router.PageFunc
-// pages.go: debt.Page(host.Debt, debt.Views{Loans: func(ctx, rc) h.Node { return loans.View(ctx, rc, host.Loans) }, Cards: …})
+func With(area debt.API, views Views) router.PageFunc // Page(area) is the plan alone
+// pages.go: debt.With(host.Debt, debt.Views{Loans: func(ctx, rc) h.Node { return loans.View(ctx, rc, host.Loans) }, Cards: …})
 ```
 
 ### The view Plan
@@ -96,17 +73,16 @@ func Page(area debt.API, views Views) router.PageFunc
 | Main action | `Main` "Pay"; `MainWhen`: `CanEdit`, there is a next payment and nothing is being tried | `Answer.Next` | `/accounts?open=transfer&to=<id>&amount=290.00` |
 | More | "Add debt", "Compare one new loan" (from two debts in the plan), "Work out another debt"; viewers: only the last two | `Frame` | `/accounts?open=new`; `?open=combine`; `?open=estimate` |
 | Answer | `design.OpeningPart` | `Answer`, `Concerns` | section 2 |
-| Your plan | `widgets.Panel`. First the result, `h.P`, `aria-live` polite, by `design.Say`. Then as in Loans: `kit.Slider` over the places of `Stops`, `Step` 1, and `kit.CurrencyField` "Another amount". The sentence follows the thumb without asking the kernel | `Stops`, `Chosen` | letting go or leaving the field replaces `extra` |
-| Where the extra goes | `kit.RadioGroup`, `RadioCards`, `CardColumns` 2, `OptionsFn`; `Description` "April 2030, $5,702 interest". Left out with one debt | `Orders` | replaces `by` |
-| Trying, last in the panel so that nothing moves when it comes | "Keep this plan" (primary; "Pay" is away meanwhile), "Back to your plan" (`kit.Ghost`) | `Trying`, `CanEdit` | `SetPlan`, with Undo; clears `extra` and `by` |
+| The way out of debt, the showpiece | `design.Showpiece` with `design.BandsPicture`: one band for each debt, each with a colour of its own that stays when the order changes. Its title says which debt is gone first and when. `Control` is `design.WhatIf` over the places of `Stops`, and `kit.CurrencyField` "Another amount". Bands, title and sentence follow the thumb without asking the kernel, because every stop brings its `Road`. The sentence compares with the same plan without extra (`Sooner`, `Less`, `Rescues`), so that it says what the extra itself does. Below: how much of the next payment is interest | `Stops`, `Chosen`, `Road` | letting go or leaving the field replaces `extra` |
+| Where the extra goes | A panel beside the list. `kit.RadioGroup`, `RadioCards`, `CardColumns` 1, `OptionsFn`; `Description` "April 2030, $5,702 interest". Left out with one debt | `Orders` | replaces `by` |
+| Trying, beside the field | "Keep this plan" (primary; "Pay" is away meanwhile), "Back to your plan" (`kit.Ghost`) | `Trying`, `CanEdit` | `SetPlan`, with Undo; clears `extra` and `by` |
 | The list | `design.Rows`, `Groups` with `Total`. In the plan: `Href` `?open=<id>`; `Facts` "Pay $290 by Jan 5", "24.99% a year", "Done in December 2027"; `Total` what is owed. No buttons: the next payment is the main action, the others are in the drawer | `Planned`, in the order of the plan | |
 | Not in the plan | second group: `Facts` the reason (below), one button | `Outside`, largest first | `SetInPlan`, with Undo, or the link that adds what is missing |
-| Over time | `widgets.Panel` with `design.Trend`: `Past` what was owed on these debts, 12 months; `Expected` the plan; `Other` only the minimums | `Past`, `Ahead`, `Minimum` | "Show data" |
 | How this is worked out | `kit.Disclosure`, `Quiet`, closed | | |
 
 | `Reason` | Fact | Button |
 | --- | --- | --- |
-| `Mortgage`; `Chosen` | Mortgages start outside it / You left it out | Add to plan |
+| `Mortgage`; `Chosen` | Mortgages start outside the plan / You left it out | Add to plan |
 | `RateMissing`, `MinimumMissing`, `BothMissing`, `ExchangeMissing` | Interest rate missing / Minimum payment missing / Rate and minimum payment missing / No exchange rate for CHF, Watch | Add rate, Add minimum, Add details, Add exchange rate |
 | `Overdrawn`: cash below zero | Overdrawn | Move money: `/accounts?open=transfer&to=<id>` |
 | `LeftOut` of the household's totals | Not in your totals. In no sum here either | none |
@@ -145,24 +121,11 @@ func Page(area debt.API, views Views) router.PageFunc
 `/debt` with `extra=<amount>` in the household's currency and `by=rate|balance` to try a plan, `open=<account id>|combine|estimate`, `view=loans|credit`. `extra` and `by` replace the entry in the history, the rest adds to it, so Back closes a drawer and returns to a view. `/loans` and `/credit` lead here. `n` is "Pay". The slider takes arrows, Home and End and says "$200". After keeping a plan the focus is on the slider; after a debt moves between the groups, as in every list, on the next row. Slider, field and result are about 260 px high together, so they stay in sight above the keypad. Buttons and thumb are 44 px.
 
 ## 8. Copy
-`internal/webui/pages/debt/copy.go`; keys start with `web.debt.`; plural forms are written one / other. `{span}` is made as in Loans, from `web.debt.span.*`.
-
-| About | Key and text |
-| --- | --- |
-| page | `title` Debt<br>`views` Views<br>`view.plan` Plan<br>`view.loans` Loans<br>`view.credit` Cards<br>`pay` Pay<br>`add` Add debt<br>`combine` Compare one new loan<br>`estimate` Work out another debt |
-| answer | `answer.pay` Pay {amount} on {debt} by {day}, and the minimum on the others.<br>`answer.pay.month` Pay {amount} on {debt} this month, and the minimum on the others.<br>`answer.last` Pay {amount} on {debt} by {day}. That pays it off.<br>`answer.last.month` Pay {amount} on {debt} this month. That pays it off.<br>`answer.one` Pay {amount} on {debt} by {day}.<br>`answer.one.month` Pay {amount} on {debt} this month.<br>`answer.minimums` Pay the minimum on each debt, {amount} a month in all.<br>`answer.end` At {monthly} a month, your {count} debt is paid off in {month}. / At {monthly} a month, your {count} debts are paid off in {month}.<br>`answer.end.some` At {monthly} a month, the {count} debt in your plan is paid off in {month}. / At {monthly} a month, the {count} debts in your plan are paid off in {month}.<br>`answer.end.minimums` Your {count} debt is paid off in {month}. / Your {count} debts are paid off in {month}.<br>`answer.end.minimums.some` The {count} debt in your plan is paid off in {month}. / The {count} debts in your plan are paid off in {month}.<br>`answer.end.one` At {monthly} a month it is paid off in {month}.<br>`answer.never.one` At {monthly} a month, {debt} is {never}.<br>`answer.never` At {monthly} a month, your debts are {never}.<br>`answer.never.word` never paid off<br>`answer.needed` It takes more than {needed} a month.<br>`answer.rate` Add the interest rate of {debt} to see when it is paid off.<br>`answer.minimum` Add the minimum payment of {debt} to see when it is paid off.<br>`answer.details` Add what is missing to see when your debts are paid off.<br>`answer.none` You owe {amount}, and none of it is in your plan.<br>`answer.nothing` You owe {nothing}.<br>`answer.nothing.word` nothing<br>`answer.unknown` The balance of {debt} cannot be worked out, so there is no plan. |
-| attention | `need.grows` {debt} grows: its minimum is {minimum}, and the interest is {interest} a month.<br>`need.rate` {debt} is not in the plan, because its interest rate is missing.<br>`need.minimum` {debt} is not in the plan, because its minimum payment is missing.<br>`need.exchange` {debt} is not in the plan, because {currency} has no exchange rate.<br>`act.change` Change minimum<br>`act.exchange` Add exchange rate<br>`act.overdrawn` Move money<br>`act.rate` Add rate<br>`act.minimum` Add minimum<br>`act.both` Add details |
-| your plan | `plan` Your plan<br>`more.sooner` With {extra} extra a month you are done in {month}, {span} sooner than with only the minimums, and pay {saved} less interest.<br>`more.free` With {extra} extra a month you are done in {month}, {span} sooner than with only the minimums.<br>`more.cheaper` With {extra} extra a month you are done in the same month as with only the minimums, and pay {saved} less interest.<br>`more.same` With {extra} extra a month nothing changes.<br>`more.ends` With {extra} extra a month you are done in {month}. With only the minimums you never are.<br>`more.still` Even with {extra} extra a month your debts are never paid off.<br>`more.none` Without anything extra you are done in {month}. When a debt is gone, its payment goes to the next one. That alone saves {span} and {saved} in interest.<br>`more.start` Without anything extra you are done in {month}. See what a little more each month would save.<br>`more.never` With only the minimums your debts are never paid off. See what a little more each month would do.<br>`more.slider` Extra a month, on top of {minimums}<br>`more.other` Another amount<br>`interest` {interest} of the next {monthly} is interest. |
-| order, trying | `order` Where the extra goes<br>`order.rate` Highest rate first<br>`order.balance` Smallest debt first<br>`order.says` {month}, {interest} interest<br>`order.never` Never paid off<br>`keep` Keep this plan<br>`kept` Plan saved<br>`back` Back to your plan<br>`changed` The plan changed meanwhile. Keep yours? |
-| list | `list` Pay in this order<br>`list.try` In this order, with {extra} extra<br>`in` In your plan<br>`out` Not in the plan<br>`row.pay` Pay {amount} by {day}<br>`row.pay.month` Pay {amount} this month<br>`row.rate` {rate} a year<br>`row.free` No interest<br>`row.done` Done in {month}<br>`why.mortgage` Mortgages start outside it<br>`why.chosen` You left it out<br>`why.rate` Interest rate missing<br>`why.minimum` Minimum payment missing<br>`why.both` Rate and minimum payment missing<br>`why.exchange` No exchange rate for {currency}<br>`why.overdrawn` Overdrawn<br>`why.leftOut` Not in your totals<br>`put` Add to plan<br>`why.damaged` The balance cannot be worked out<br>`put` Add to plan<br>`put.done` {debt} is in your plan<br>`take` Take out of plan<br>`take.done` {debt} is out of your plan |
-| over time, how | `trend.less` You owe {amount} less than on {day}<br>`trend.more` You owe {amount} more than on {day}<br>`trend.same` You owe as much as on {day}<br>`trend.plan` Your plan<br>`trend.minimums` Only the minimums<br>`how` How this is worked out<br>`how.same` The same amount goes to your debts every month: all minimums and the extra. When a debt is gone, its share goes to the next one.<br>`how.now` Rates and minimums stay as they are today, and nothing new is bought on the cards. New purchases make it take longer.<br>`how.order` Highest rate first costs the least interest. Smallest debt first clears single debts sooner.<br>`how.minimums` "Only the minimums" means that each debt is paid by itself, with today's minimum until it is gone. |
-| one debt | `debt.ends` {debt} is paid off in {month} with your plan.<br>`debt.costs` Until then it costs {interest} in interest.<br>`debt.free` It costs no interest.<br>`debt.out` {debt} is not in your plan.<br>`debt.done` {debt} is {done}.<br>`debt.done.word` paid off<br>`debt.favor` {debt} is {done}, with {amount} in your favor.<br>`debt.next` Next payment<br>`debt.owed` You owe<br>`debt.minimum` Minimum<br>`debt.interest` Interest in it<br>`debt.rate` Interest per year<br>`debt.own` By its own terms: {month}<br>`debt.loan` See this loan<br>`debt.card` See card use<br>`debt.years` What it still takes<br>`debt.left` {amount} left<br>`debt.paid` {payment} paid, {interest} of it interest<br>`debt.transactions` Transactions<br>`debt.edit` Edit details<br>`debt.account` Open account<br>`debt.bill` See bill |
-| one new loan, another debt | `new.which` Which debts<br>`new.rate` Interest per year (%)<br>`new.count` Number of payments<br>`new.fee` Fee<br>`new.start` Enter what the lender offers to see if it is worth it.<br>`new.less` Combining {debts} costs {amount}, the fee included. (with `new.less.word` {amount} less, `new.more.word` {amount} more)<br>`new.equal` Combining {debts} costs the same, the fee included.<br>`new.sooner` You are done in {month}, {span} sooner.<br>`new.later` You are done in {month}, {span} later.<br>`new.when` You are done in {month}, as with your plan.<br>`new.loan` The new loan is {amount} for {count} month at {payment} a month. / The new loan is {amount} for {count} months at {payment} a month.<br>`new.now` These debts take {amount} a month now.<br>`new.above` That is {amount} a month more than your plan.<br>`new.check` Check first: a fee for paying off early, a rate that can change, and whether you would use the emptied cards again.<br>`other.owed` You owe<br>`other.rate` Interest per year (%)<br>`other.payment` You pay each month<br>`other.start` Enter a debt to see when it is paid off. Nothing is saved.<br>`other.ends` At {payment} a month it is paid off in {month} and costs {interest} in interest.<br>`other.never` At {payment} a month it is {never}. |
-| spans, empty view | `span.months` {count} month / {count} months<br>`span.years` {count} year / {count} years<br>`span.both` {years} and {months}<br>`empty.title` No debts<br>`empty.text` Add a card or a loan to see in what order to pay and when you are done.<br>`empty.add` Add account |
+`internal/webui/pages/debt/copy.go` and `copy_drawer.go` are the wording; keys start with `web.debt.`, and problems of the kernel have the keys of the kernel. Sentences name the end by its month, amounts of a whole plan without cents, and payments exactly.
 
 ## 9. Built and missing
-**Built first**, on examples: the answer and attention, "Your plan" with keeping and Undo, the list with its reasons, "How this is worked out", the empty view, the line for viewers. Until the rest is there, a debt opens on Accounts (`/accounts?open=<id>`).
-**To come**, each with the shared part it waits for: the switch and the two views (`design.OpeningPart`, and `pages.go`), the chart (`design.Trend`), the drawer of one debt (`design.Record`), one new loan and another debt (`design.Worksheet`, `RateInput`), amounts without cents in sentences (`design.Whole`), "The plan changed meanwhile. Keep yours?" (now the general message).
+**Built**: the answer, the way out of debt with the slider, keeping and Undo, the list with its reasons, the two orders, one debt with its years in the drawer, one new loan, another debt, the switch and the place for the two views, the empty view, the line for viewers.
+**To come**: the way without extra as a lighter line behind the bands (`BandsOpts.Other`).
 
 **Kernel**: the contract is `internal/kernel/debt/api.go` (#333); it wins over this document. Every figure follows #642, #644 and #645.
 - **The rules.** Owed is what `balancesheet` says at the end of today. A debt needs a rate (0 is one), a minimum and an exchange rate to be in the plan; for a loan, the payment that Loans works out from its term will do. The k-th month of the plan is the k-th payment of each debt from now on, on its payment day, by the function Loans uses: until extra or freed money reaches a loan, both views name the same month. `Includes` of a mortgage (Loans) pays nothing off. The money of a month never shrinks. "Only the minimums" does not hand freed minimums on; the old page did, without saying so. Equal rates: the smaller debt first; equal debts: the higher rate; then by id. "Never" means that no order of the same money ends it.

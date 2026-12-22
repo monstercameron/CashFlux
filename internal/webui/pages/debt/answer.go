@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -16,39 +15,40 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func (d *debts) opening(ctx context.Context, t *rx.Track) *design.Opening {
-	frame, _ := d.frame.Get(t)
-	page, ok := d.data.Get(t)
-	if !ok || !frame.HasDebts {
-		return nil
-	}
+// opening says when the debts are gone, then what to pay until then. Only a debt that grows is worth
+// a word before the plan. The other concerns are said on the row of their debt.
+func opening(ctx context.Context, page debt.Page) *design.Opening {
 	out := &design.Opening{Answer: answer(ctx, page)}
 	if page.CanEdit {
 		for _, concern := range page.Concerns {
-			out.Attention = append(out.Attention, attention(concern))
+			if concern.Kind == debt.Grows {
+				out.Attention = append(out.Attention, attention(concern))
+			}
 		}
 	}
 	return out
 }
 
-// answer says what to pay next, then when it is all paid off.
 func answer(ctx context.Context, page debt.Page) []design.Sentence {
 	a := page.Answer
-	name := design.Word("debt", a.Debt)
+	name, monthly := design.Word("debt", a.Debt), design.Word("monthly", design.AmountText(a.Monthly))
 	switch a.Case {
-	case debt.Pay:
-		return []design.Sentence{payment(ctx, "web.debt.answer.pay", page), ending(a)}
-	case debt.PayOff:
-		return []design.Sentence{payment(ctx, "web.debt.answer.last", page), ending(a)}
+	case debt.Pay, debt.PayOff, debt.Minimums:
+		out := []design.Sentence{ending(a)}
+		if a.Case != debt.Minimums {
+			out = append(out, payment(ctx, "web.debt.answer."+string(a.Case), page))
+		}
+		return append(append(out, design.Say("web.debt.answer.keep", monthly)), onlyMinimums(a, "web.debt.answer.minimums.never")...)
 	case debt.One:
-		return []design.Sentence{payment(ctx, "web.debt.answer.one", page), design.Say("web.debt.answer.end.one", monthly(a), month(a.Done))}
-	case debt.Minimums:
-		return []design.Sentence{design.Say("web.debt.answer.minimums", design.Figure("amount", design.AmountText(a.Monthly), design.Plain)), ending(a)}
+		return append([]design.Sentence{
+			design.Say("web.debt.answer.end.one", design.Word("debt", a.Next.Name), month(a.Done)),
+			payment(ctx, "web.debt.answer.one", page), design.Say("web.debt.answer.keep.one", monthly),
+		}, onlyMinimums(a, "web.debt.answer.minimums.never.one")...)
 	case debt.Never:
 		never := design.Figure("never", i18n.T(ctx, "web.debt.answer.never.word"), design.Bad)
-		first := design.Say("web.debt.answer.never", monthly(a), never)
+		first := design.Say("web.debt.answer.never", monthly, never)
 		if a.Debt != "" {
-			first = design.Say("web.debt.answer.never.one", monthly(a), name, never)
+			first = design.Say("web.debt.answer.never.one", monthly, name, never)
 		}
 		return []design.Sentence{first, design.Say("web.debt.answer.needed", design.Word("needed", design.AmountText(a.Needed)))}
 	case debt.NeedsRate:
@@ -70,7 +70,7 @@ func answer(ctx context.Context, page debt.Page) []design.Sentence {
 // payment names the next payment. Without a payment day it is due some time this month.
 func payment(ctx context.Context, key string, page debt.Page) design.Sentence {
 	next := page.Answer.Next
-	parts := []design.Part{design.Figure("amount", design.AmountText(next.Amount), design.Plain), design.Figure("debt", next.Name, design.Plain)}
+	parts := []design.Part{design.Word("amount", design.AmountText(next.Amount)), design.Word("debt", next.Name)}
 	if next.Day.IsZero() {
 		return design.Say(key+".month", parts...)
 	}
@@ -80,17 +80,18 @@ func payment(ctx context.Context, key string, page debt.Page) design.Sentence {
 // ending says when the last debt is gone, and whether it speaks of some debts only.
 func ending(a debt.Answer) design.Sentence {
 	key := "web.debt.answer.end"
-	if a.Case == debt.Minimums {
-		key += ".minimums"
-	}
 	if a.Others {
 		key += ".some"
 	}
-	return design.SayCount(key, a.Count, monthly(a), month(a.Done))
+	return design.SayCount(key, a.Count, month(a.Done))
 }
 
-func monthly(a debt.Answer) design.Part {
-	return design.Word("monthly", design.AmountText(a.Monthly))
+// onlyMinimums warns that paying each debt its own minimum and nothing else leads nowhere.
+func onlyMinimums(a debt.Answer, key string) []design.Sentence {
+	if a.MinimumsOnly.Ends {
+		return nil
+	}
+	return []design.Sentence{design.Say(key)}
 }
 
 func month(day time.Time) design.Part {
@@ -107,12 +108,9 @@ func attention(c debt.Concern) design.Attention {
 	case debt.Grows:
 		out.Tone, out.Action = design.Bad, act("change", editHref(c.AccountID))
 		out.Text = design.Say("web.debt.need.grows", name, design.Word("minimum", design.AmountText(c.Minimum)), design.Word("interest", design.AmountText(c.Interest)))
-	case debt.NoRate:
-		out.Text, out.Action = design.Say("web.debt.need.rate", name), act("rate", editHref(c.AccountID))
-	case debt.NoMinimum:
-		out.Text, out.Action = design.Say("web.debt.need.minimum", name), act("minimum", editHref(c.AccountID))
-	case debt.NoExchange:
-		out.Text, out.Action = design.Say("web.debt.need.exchange", name, design.Word("currency", c.Currency)), act("exchange", ratesHref)
+	case debt.WrongBalance:
+		out.Text = design.Say("web.debt.need.wrong", name, design.Word("amount", design.AmountText(c.Amount)))
+		out.Action = act("balance", confirmHref(c.AccountID))
 	}
 	return out
 }
