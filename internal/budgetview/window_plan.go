@@ -36,8 +36,15 @@ func WindowPlan(statuses []budgeting.Status, start, end time.Time, rates currenc
 				continue
 			}
 			budget := status.Budget
-			base, err := budgeting.BudgetBaseAt(budget, monthStart)
-			if !status.Start.IsZero() && status.Start.Equal(monthStart) && status.Base.Currency != "" {
+			// A limit counts from the first day of a period of the budget. One of a month or longer
+			// has none within the month; a shorter one can have a new limit since the month began.
+			at := monthStart
+			switch budget.Period {
+			case domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodSemimonthly:
+				at = coveredStart
+			}
+			base, err := budgeting.BudgetBaseAt(budget, at)
+			if !status.Start.IsZero() && status.Start.Equal(at) && status.Base.Currency != "" {
 				base = status.Base
 			}
 			if err != nil {

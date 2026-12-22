@@ -41,6 +41,19 @@ func TestWindowPlan(t *testing.T) {
 			t.Errorf("%s to %s: got %d, %d, %v; want %d", tt.start, tt.end, got, excluded, issues, tt.want)
 		}
 	}
+	// A week with a new limit counts that one, and the week before it the old one. A new limit of a
+	// monthly budget starts with the next month.
+	weekly := []budgeting.Status{{Budget: domain.Budget{ID: "w", Period: domain.PeriodWeekly, Limit: money.New(60000, "USD"), LimitHistory: map[string]int64{"2026-01-01": 50000, "2026-10-19": 60000}}}}
+	changed := []budgeting.Status{{Budget: domain.Budget{ID: "m", Period: domain.PeriodMonthly, Limit: money.New(31000, "USD"), LimitHistory: map[string]int64{"2026-01-01": 62000, "2026-10-19": 31000}}}}
+	for _, tt := range []struct {
+		statuses []budgeting.Status
+		from     int
+		want     int64
+	}{{weekly, 19, 58710}, {weekly, 12, 48925}, {changed, 19, 14000}} {
+		if got, _, issues := WindowPlan(tt.statuses, day(time.October, tt.from), day(time.October, tt.from+7), rates); got != tt.want || len(issues) != 0 {
+			t.Errorf("%s from October %d: got %d, %v; want %d", tt.statuses[0].Budget.ID, tt.from, got, issues, tt.want)
+		}
+	}
 	got, excluded, issues := WindowPlan(append(statuses, budgeting.Status{Budget: unrated}), day(time.March, 1), day(time.April, 1), rates)
 	if got != 32000 || excluded != 1 || len(issues) != 1 {
 		t.Errorf("without a rate: got %d, %d, %v", got, excluded, issues)
