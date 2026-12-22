@@ -35,18 +35,18 @@ type adminLoaded struct {
 }
 
 // loadAdmin asks the kernel for both halves. Whoever may not look loses sight of everything.
-func loadAdmin(count int) adminLoaded {
+func loadAdmin(ctx context.Context, count int) adminLoaded {
 	host, err := uistate.Kernel()
 	if err != nil {
 		return adminLoaded{done: true, overviewProblem: uistate.KernelProblem(err)}
 	}
 	out := adminLoaded{done: true}
-	if out.overview, err = host.Admin.Overview(context.Background()); err != nil {
+	if out.overview, err = host.Admin.Overview(ctx); err != nil {
 		out.overviewProblem = uistate.KernelProblem(err)
 	} else if out.overview.Access != admin.Granted {
 		return out
 	}
-	if out.users, err = host.Admin.Users(context.Background(), admin.View{Count: count}); err != nil {
+	if out.users, err = host.Admin.Users(ctx, admin.View{Count: count}); err != nil {
 		out.usersProblem = uistate.KernelProblem(err)
 	} else if out.users.Access != admin.Granted {
 		return adminLoaded{done: true, overview: admin.Overview{Access: out.users.Access}}
@@ -63,13 +63,13 @@ func AdminConsole() ui.Node {
 	again := ui.UseState(0)
 
 	ui.UseEffect(func() func() {
-		current := true
+		ctx, leave := context.WithCancel(context.Background())
 		go func() {
-			if out := loadAdmin(count.Get()); current {
+			if out := loadAdmin(ctx, count.Get()); ctx.Err() == nil {
 				loaded.Set(out)
 			}
 		}()
-		return func() { current = false }
+		return leave
 	}, fmt.Sprintf("%s|%t|%d|%d", pr.ServerURL, pr.BackendDisabled, count.Get(), again.Get()))
 
 	retry := ui.UseEvent(func() {
@@ -185,6 +185,7 @@ func adminUsersBody(of admin.Users, more ui.Handler) ui.Node {
 	}
 	return Div(
 		uiw.DataTable(uiw.DataTableProps{Class: "admin-users-table", Columns: columns, Body: body}),
+		If(of.Incomplete, P(css.Class("muted"), Attr("data-testid", "admin-users-incomplete"), uistate.T("admin.usersIncomplete"))),
 		If(of.More, Button(css.Class("btn"), Type("button"), Attr("data-testid", "admin-users-more"),
 			OnClick(more), uistate.T("admin.more"))),
 	)

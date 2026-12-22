@@ -4,6 +4,7 @@ package admin_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -124,6 +125,66 @@ func TestManyUsersTakeSeveralRequests(t *testing.T) {
 	}
 }
 
+// endless is a server that always says there are more users, and sends what page returns.
+type endless struct {
+	server
+	page func(request int) string
+}
+
+func (s *endless) Get(_ context.Context, _ admin.Connection, path string) (int, []byte, error) {
+	s.asked = append(s.asked, path)
+	return 200, []byte(`{"users":[` + s.page(len(s.asked)) + `],"hasMore":true}`), nil
+}
+
+// The list ends whatever the server says about more, with everybody it did send.
+func TestAListOfUsersEnds(t *testing.T) {
+	f := kerneltest.New(t)
+	for name, tc := range map[string]struct {
+		page         func(request int) string
+		users, asked int
+	}{
+		"it repeats itself":               {func(int) string { return rows(0, 2) }, 2, 2},
+		"it repeats itself after a while": {func(n int) string { return rows(10*min(n, 3), 10*min(n, 3)+10) }, 30, 4},
+		"it sends nobody":                 {func(int) string { return "" }, 0, 1},
+		"it sends one user twice":         {func(int) string { return rows(1, 2) + "," + rows(1, 2) }, 1, 2},
+		"each page brings one more":       {func(n int) string { return rows(0, n) }, 50, 50},
+	} {
+		s := &endless{server: *newServer(), page: tc.page}
+		out := list(t, admin.New(f.Kernel, s), admin.View{Count: 1000})
+		if len(out.Rows) != tc.users || out.More || !out.Incomplete || len(s.asked) != tc.asked {
+			t.Errorf("%s: %d users after %d requests, more = %v, incomplete = %v", name, len(out.Rows), len(s.asked), out.More, out.Incomplete)
+		}
+		seen := map[string]bool{}
+		for _, row := range out.Rows {
+			if seen[row.ID] {
+				t.Errorf("%s: %s is there twice", name, row.ID)
+			}
+			seen[row.ID] = true
+		}
+	}
+}
+
+// Whoever leaves the page does not go on asking.
+func TestLeavingEndsTheList(t *testing.T) {
+	f := kerneltest.New(t)
+	ctx, leave := context.WithCancel(t.Context())
+	s := &endless{server: *newServer()}
+	s.page = func(n int) string {
+		if n == 2 {
+			leave()
+		}
+		return rows(n, n+1)
+	}
+	api := admin.New(f.Kernel, s)
+	if out, err := api.Users(ctx, admin.View{}); !errors.Is(err, context.Canceled) || len(s.asked) != 2 || len(out.Rows) != 0 {
+		t.Errorf("got %+v, %v after %d requests", out, err, len(s.asked))
+	}
+	// What was kept from before does not go around it either.
+	if _, err := api.Users(ctx, admin.View{}); !errors.Is(err, context.Canceled) || len(s.asked) != 2 {
+		t.Errorf("got %v after %d requests", err, len(s.asked))
+	}
+}
+
 func TestWhetherThereAreMoreUsers(t *testing.T) {
 	f := kerneltest.New(t)
 	for name, tc := range map[string]struct {
@@ -131,20 +192,21 @@ func TestWhetherThereAreMoreUsers(t *testing.T) {
 		count int
 		want  int
 		more  bool
+		short bool // the server keeps some back
 	}{
-		"the server says so":         {`{"users":[` + rows(0, 2) + `],"hasMore":true}`, 2, 2, true},
-		"the server says no":         {`{"users":[` + rows(0, 2) + `],"hasMore":false}`, 2, 2, false},
-		"an older one, full":         {`{"users":[` + rows(0, 2) + `]}`, 2, 2, true},
-		"an older one, not full":     {`{"users":[` + rows(0, 1) + `]}`, 2, 1, false},
-		"nobody":                     {`{"users":null,"hasMore":false}`, 2, 0, false},
-		"more promised, nobody sent": {`{"users":[],"hasMore":true}`, 2, 0, false},
-		"more than asked for":        {`{"users":[` + rows(0, 5) + `],"hasMore":false}`, 2, 2, true},
+		"the server says so":         {`{"users":[` + rows(0, 2) + `],"hasMore":true}`, 2, 2, true, false},
+		"the server says no":         {`{"users":[` + rows(0, 2) + `],"hasMore":false}`, 2, 2, false, false},
+		"an older one, full":         {`{"users":[` + rows(0, 2) + `]}`, 2, 2, true, false},
+		"an older one, not full":     {`{"users":[` + rows(0, 1) + `]}`, 2, 1, false, false},
+		"nobody":                     {`{"users":null,"hasMore":false}`, 2, 0, false, false},
+		"more promised, nobody sent": {`{"users":[],"hasMore":true}`, 2, 0, false, true},
+		"more than asked for":        {`{"users":[` + rows(0, 5) + `],"hasMore":false}`, 2, 2, true, false},
 	} {
 		s := newServer()
 		s.says[users("", tc.count, 0)] = said{200, tc.body, nil}
 		out := list(t, admin.New(f.Kernel, s), admin.View{Count: tc.count})
-		if len(out.Rows) != tc.want || out.More != tc.more {
-			t.Errorf("%s: %d users, more = %v; want %d, %v", name, len(out.Rows), out.More, tc.want, tc.more)
+		if len(out.Rows) != tc.want || out.More != tc.more || out.Incomplete != tc.short {
+			t.Errorf("%s: %d users, more = %v, incomplete = %v; want %d, %v, %v", name, len(out.Rows), out.More, out.Incomplete, tc.want, tc.more, tc.short)
 		}
 	}
 }

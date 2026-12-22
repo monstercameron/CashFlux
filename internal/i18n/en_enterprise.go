@@ -29,6 +29,7 @@ var adminKeys = Catalog{
 	"admin.usersTitle":         "Users",
 	"admin.noUsers":            "Your server has no users yet.",
 	"admin.more":               "Show more",
+	"admin.usersIncomplete":    "Your server did not send all of its users, so this list may not be complete.",
 	"admin.colName":            "Name",
 	"admin.colRole":            "Role",
 	"admin.colPlan":            "Plan",

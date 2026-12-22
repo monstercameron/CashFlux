@@ -130,6 +130,9 @@ Todaytime.Time
 Rows[]User
 // More is true when a larger Count would return more.
 Morebool
+// Incomplete is true when the server says that there are more users and does not send them, such as
+// one that repeats itself. Rows has the ones it did send.
+Incompletebool
 }
 type View struct {
 // Search is matched by the server: usernames, emails, workspaces and devices that contain it, in

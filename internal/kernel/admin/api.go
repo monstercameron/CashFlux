@@ -138,6 +138,9 @@ type Users struct {
 	Rows  []User
 	// More is true when a larger Count would return more.
 	More bool
+	// Incomplete is true when the server says that there are more users and does not send them, such as
+	// one that repeats itself. Rows has the ones it did send.
+	Incomplete bool
 }
 
 // User is somebody who has an account on the server.

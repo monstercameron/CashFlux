@@ -20,6 +20,8 @@ const (
 	// one answer at most.
 	firstUsers = 50
 	atATime    = 200
+	// maxPages is how many answers one list is made of at most.
+	maxPages = 50
 )
 
 func (s *service) Users(ctx context.Context, view View) (Users, error) {
@@ -40,12 +42,20 @@ func (s *service) Users(ctx context.Context, view View) (Users, error) {
 }
 
 // users asks page after page. Somebody who joins meanwhile moves everybody down, so that a user can
-// come twice.
+// come twice. It ends with the first page that brings nobody new, whatever the server says about more.
 func (s *service) users(ctx context.Context, on Connection, view View) (Users, bool, error) {
 	out := Users{Access: Granted, Today: s.k.Today(), More: true}
 	seen := make(map[string]bool)
 	joined := make(map[string]time.Time) // to the moment, for the order
-	for offset := 0; out.More && len(out.Rows) < view.Count; {
+	for offset, pages := 0, 0; out.More && len(out.Rows) < view.Count; pages++ {
+		if err := ctx.Err(); err != nil {
+			return Users{}, true, err
+		}
+		if pages == maxPages {
+			out.More, out.Incomplete = false, true
+			break
+		}
+		before := len(out.Rows)
 		limit := min(view.Count-len(out.Rows), atATime)
 		said, ok, err := s.ask(ctx, on, usersQuery(view.Search, limit, offset))
 		if !ok || err != nil {
@@ -75,7 +85,10 @@ func (s *service) users(ctx context.Context, on Connection, view View) (Users, b
 		}
 		// A server that does not say whether there are more has more when the page is full.
 		_, says := f["hasMore"]
-		out.More = len(rows) > 0 && (f.yes("hasMore") || !says && len(rows) >= limit)
+		out.More = f.yes("hasMore") || !says && len(rows) >= limit
+		if out.More && len(out.Rows) == before {
+			out.More, out.Incomplete = false, true
+		}
 		offset += len(rows)
 	}
 	slices.SortStableFunc(out.Rows, func(a, b User) int {
