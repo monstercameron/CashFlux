@@ -7,8 +7,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func (s service) Calendar(ctx context.Context, view View) (Calendar, error) {
@@ -66,13 +68,39 @@ func (b *books) daySums(hits []hit, first func(time.Time) time.Time) ([]DaySum, 
 		by[on] = append(by[on], h)
 	}
 	var out []DaySum
+	var err error
 	for on, of := range by {
-		total, err := b.summed(of)
-		if err != nil {
+		sum := DaySum{Day: on, Count: len(of)}
+		if sum.Total, err = b.summed(of); err != nil {
 			return nil, err
 		}
-		out = append(out, DaySum{Day: on, Count: len(of), Total: total})
+		if err := b.divide(&sum, of); err != nil {
+			return nil, err
+		}
+		out = append(out, sum)
 	}
 	slices.SortFunc(out, func(x, y DaySum) int { return x.Day.Compare(y.Day) })
 	return out, nil
+}
+
+// divide tells what was spent on a day from what came in.
+func (b *books) divide(sum *DaySum, hits []hit) error {
+	spent := slices.DeleteFunc(slices.Clone(hits), func(h hit) bool { return h.entry.Kind != counted.Spent })
+	came := slices.DeleteFunc(slices.Clone(hits), func(h hit) bool { return h.entry.Kind != counted.Income })
+	net, err := b.summed(spent)
+	if err != nil {
+		return err
+	}
+	if sum.In, err = b.summed(came); err != nil {
+		return err
+	}
+	if sum.Spent.Amount, err = net.Amount.NegChecked(); err != nil {
+		return err
+	}
+	sum.Spent.Missing = net.Missing
+	if net.Amount.IsPositive() {
+		sum.Spent.Amount = money.Zero(net.Amount.Currency)
+		sum.In.Amount, err = sum.In.Amount.Add(net.Amount)
+	}
+	return err
 }

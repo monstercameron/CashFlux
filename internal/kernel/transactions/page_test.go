@@ -235,7 +235,7 @@ func TestConcernsAndChoices(t *testing.T) {
 }
 
 func TestCalendar(t *testing.T) {
-	_, api := household(t)
+	f, api := household(t)
 	c, err := api.Calendar(t.Context(), transactions.View{Day: day(7)})
 	if err != nil {
 		t.Fatal(err)
@@ -250,6 +250,38 @@ func TestCalendar(t *testing.T) {
 		weeks += w.Total.Amount.Amount
 	}
 	same(t, "adds up", []int64{sum, weeks}, []int64{3060_00 - 354_00, 3060_00 - 354_00})
+	for _, d := range append(c.Days, c.Weeks...) {
+		if d.Spent.Amount.Amount < 0 || d.In.Amount.Amount-d.Spent.Amount.Amount != d.Total.Amount.Amount {
+			t.Errorf("%s: %d less %d is not %d", d.Day.Format(time.DateOnly), d.In.Amount.Amount, d.Spent.Amount.Amount, d.Total.Amount.Amount)
+		}
+	}
+	parts := map[int][]any{}
+	for _, d := range c.Days {
+		parts[d.Day.Day()] = []any{d.Spent.Amount.Amount, d.In.Amount.Amount, d.Spent.Missing}
+	}
+	same(t, "a purchase", parts[2], []any{int64(42_00), int64(0), []string(nil)})
+	same(t, "the salary", parts[1], []any{int64(0), int64(3000_00), []string(nil)})
+	same(t, "what came back is off its purchase", [][]any{parts[5], parts[12]}, [][]any{{int64(50_00), int64(0), []string(nil)}, {int64(0), int64(0), []string(nil)}})
+	same(t, "no rate", parts[11], []any{int64(0), int64(0), []string{"CHF"}})
+	swap := spent("swap", "Costco", "", day(17), 80_00)
+	swap.Splits = []domain.CategorySplit{{CategoryID: "groceries", Amount: usd(20_00)}, {CategoryID: "fun", Amount: usd(-100_00)}}
+	kerneltest.Seed(t, f, kernel.Transactions, spent("ticket", "Cinema", "fun", day(18), 5_00), spent("returned", "Cinema", "fun", day(18), -20_00), swap)
+	on := func(d int, view transactions.View) []int64 {
+		t.Helper()
+		c, err := api.Calendar(t.Context(), view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sum := range c.Days {
+			if sum.Day.Equal(day(d)) {
+				return []int64{sum.Spent.Amount.Amount, sum.In.Amount.Amount, sum.Total.Amount.Amount}
+			}
+		}
+		return nil
+	}
+	same(t, "money back that belongs to no purchase is income", on(18, transactions.View{}), []int64{5_00, 20_00, 15_00})
+	same(t, "a purchase with something brought back", on(17, transactions.View{}), []int64{80_00, 0, -80_00})
+	same(t, "only what was brought back", on(17, transactions.View{CategoryIDs: []string{"groceries"}}), []int64{0, 20_00, 20_00})
 	if c, err = api.Calendar(t.Context(), transactions.View{Time: allDays}); err != nil || !c.Month.Equal(day(1)) || c.Chosen != nil {
 		t.Errorf("%v %v", c, err)
 	}

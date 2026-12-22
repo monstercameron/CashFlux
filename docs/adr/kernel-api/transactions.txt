@@ -98,6 +98,11 @@ const ProblemTemplateTransfer
 const ProblemTransferCategory
 const ProblemViewName
 const SoFar
+const SourceAssistant
+const SourceImported
+const SourceManual
+const SourceRecurring
+const SourceScanned
 const SpentAndIn
 const ThisMonth
 const TierBroken
@@ -245,6 +250,7 @@ type AccountChoice struct {
 ID, Namestring
 Currencystring
 }
+type AccountKind = domain.AccountType
 type Also string
 type Answer struct {
 CaseCase
@@ -320,9 +326,9 @@ type Choice struct{ ID, Name string }
 type Choices struct {
 Accounts, Banks, Categories, Members, Budgets, Events[]Choice
 
-Kinds[]domain.AccountType
+Kinds[]AccountKind
 Tags[]string
-Sources[]domain.TxnSource
+Sources[]Source
 }
 type Concern struct {
 KindConcernKind
@@ -350,7 +356,11 @@ Accounts[]AccountChoice
 type DaySum struct {
 Daytime.Time
 Countint
+// Total is In less Spent.
 Totalkernel.Total
+// Spent is what was spent less what came back of it, and never below zero. In is income, and when
+// more came back than was spent, also the difference.
+Spent, Inkernel.Total
 }
 type Details struct {
 Row
@@ -363,7 +373,7 @@ Twice, Unpairedbool
 BankTextstring
 Notestring
 Tags[]string
-Sourcedomain.TxnSource
+SourceSource
 // ImportID and ImportName are the import it came with, RuleID the rule that chose its category.
 ImportID, ImportNamestring
 RuleIDstring
@@ -635,6 +645,7 @@ Linestring
 Amount*money.Money
 Daytime.Time
 }
+type Source = domain.TxnSource
 type Span string
 type Split struct {
 Ref
@@ -718,7 +729,7 @@ Shopstring
 AccountIDs[]string
 // BankID and Kind are the bank and the kind of the account.
 BankIDstring
-Kinddomain.AccountType
+KindAccountKind
 // CategoryIDs include their subcategories. None matches what Row.Category is empty for, which
 // transfers and corrections never are asked about.
 CategoryIDs[]string
@@ -731,7 +742,7 @@ EventIDstring
 ImportIDstring
 FlowFlow
 StateState
-Sourcedomain.TxnSource
+SourceSource
 // Min and Max are in the household's currency, without a sign, and both included. An amount
 // without an exchange rate does not match either.
 Min, Max*money.Money

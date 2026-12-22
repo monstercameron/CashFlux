@@ -280,10 +280,26 @@ type Suggestion struct {
 type Choices struct {
 	Accounts, Banks, Categories, Members, Budgets, Events []Choice
 
-	Kinds   []domain.AccountType
+	Kinds   []AccountKind
 	Tags    []string
-	Sources []domain.TxnSource
+	Sources []Source
 }
+
+// AccountKind is a kind of account, such as checking.
+type AccountKind = domain.AccountType
+
+// Source is where a transaction came from. It is empty when nobody noted it.
+type Source = domain.TxnSource
+
+// The sources: entered by hand, read from a file, read from a picture, made by something that
+// repeats, and entered by the assistant.
+const (
+	SourceManual    = domain.TxnSourceManual
+	SourceImported  = domain.TxnSourceImported
+	SourceScanned   = domain.TxnSourceScanned
+	SourceRecurring = domain.TxnSourceRecurring
+	SourceAssistant = domain.TxnSourceAssistant
+)
 
 // SavedView is a view with a name. A saved ThisMonth is the month in which it is used. From and To
 // of its time are filled in.
@@ -363,11 +379,15 @@ type Calendar struct {
 	Chosen []Row
 }
 
-// DaySum is what a day or a week came to: money in less money spent. Transfers are not in it.
+// DaySum is what a day or a week came to. Transfers are not in it.
 type DaySum struct {
 	Day   time.Time
 	Count int
+	// Total is In less Spent.
 	Total kernel.Total
+	// Spent is what was spent less what came back of it, and never below zero. In is income, and when
+	// more came back than was spent, also the difference.
+	Spent, In kernel.Total
 }
 
 // File is a file to download.

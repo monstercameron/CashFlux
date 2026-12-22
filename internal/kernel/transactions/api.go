@@ -27,7 +27,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -252,7 +251,7 @@ type View struct {
 	AccountIDs []string
 	// BankID and Kind are the bank and the kind of the account.
 	BankID string
-	Kind   domain.AccountType
+	Kind   AccountKind
 	// CategoryIDs include their subcategories. None matches what Row.Category is empty for, which
 	// transfers and corrections never are asked about.
 	CategoryIDs []string
@@ -265,7 +264,7 @@ type View struct {
 	ImportID string
 	Flow     Flow
 	State    State
-	Source   domain.TxnSource
+	Source   Source
 	// Min and Max are in the household's currency, without a sign, and both included. An amount
 	// without an exchange rate does not match either.
 	Min, Max *money.Money

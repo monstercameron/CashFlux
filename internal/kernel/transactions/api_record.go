@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -23,7 +22,7 @@ type Details struct {
 	BankText string
 	Note     string
 	Tags     []string
-	Source   domain.TxnSource
+	Source   Source
 	// ImportID and ImportName are the import it came with, RuleID the rule that chose its category.
 	ImportID, ImportName string
 	RuleID               string
