@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+
+package activity
+
+import (
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// kinds are the kinds of records by table. A table that is missing is Other.
+var kinds = map[string]Kind{
+	kernel.Transactions.Table(): Transaction, kernel.Accounts.Table(): Account, kernel.Recurring.Table(): Bill,
+	kernel.Cancellations.Table(): Bill, kernel.Ignores.Table(): Bill, kernel.Budgets.Table(): Budget, kernel.Goals.Table(): Goal,
+	kernel.Tasks.Table(): ToDo, kernel.Events.Table(): Event, kernel.Categories.Table(): Category, kernel.Rules.Table(): Rule,
+	kernel.Workflows.Table(): Workflow, kernel.Documents.Table(): File, kernel.Artifacts.Table(): File,
+	kernel.Members.Table(): Member, kernel.CustomPages.Table(): CustomPage, settingsTable: Setting,
+}
+
+// The tables that are no collection: the household's settings, and the two of named values.
+const (
+	settingsTable      = "settings"
+	valuesTable        = "appkv"
+	settingValuesTable = "settingskv"
+)
+
+// valueKinds are the kinds of named values, by how their names begin. All others are settings.
+var valueKinds = []struct {
+	prefix string
+	kind   Kind
+}{
+	{"recurring-occurrence:", Bill}, {"cashflux:bills:", Bill}, {"cashflux:subs:", Bill},
+	{"cashflux:budgets:", Budget}, {"cashflux:goals:", Goal}, {"cashflux:import", File},
+}
+
+func kindOf(table, id string) Kind {
+	if table != valuesTable && table != settingValuesTable {
+		if kind, ok := kinds[table]; ok {
+			return kind
+		}
+		return Other
+	}
+	for _, value := range valueKinds {
+		if strings.HasPrefix(id, value.prefix) {
+			return value.kind
+		}
+	}
+	return Setting
+}
+
+// earlierKinds are the words earlier versions of the app wrote for a kind of record.
+var earlierKinds = map[string]Kind{
+	"transaction": Transaction, "account": Account, "recurring item": Bill, "budget": Budget, "goal": Goal, "task": ToDo,
+	"category": Category, "rule": Rule, "workflow": Workflow, "document": File, "artifact": File, "member": Member,
+	"settings": Setting, "page": CustomPage, "events": Event,
+}
+
+// groups are the groups of kinds. A kind that is missing is a group of its own.
+var groups = map[Kind]Group{
+	Rule: Categories, Workflow: Categories, Member: Household, Setting: Household, Event: AnythingElse, CustomPage: AnythingElse,
+}
+
+func groupOf(kind Kind) Group {
+	if group, ok := groups[kind]; ok {
+		return group
+	}
+	return Group(kind)
+}
+
+// about returns the record a change was about: the first one written that a person knows by name. A
+// setting or a link that a command wrote on the way does not count when there is another.
+func about(e entry) auditlog.RecordChange {
+	for _, change := range e.Changes {
+		if kind := kindOf(change.Table, change.ID); kind != Setting && kind != Other {
+			return change
+		}
+	}
+	if len(e.Changes) == 0 {
+		return auditlog.RecordChange{}
+	}
+	return e.Changes[0]
+}
+
+func entryKind(e entry) Kind {
+	if len(e.Changes) == 0 {
+		if kind, ok := earlierKinds[strings.ToLower(e.EntityType)]; ok {
+			return kind
+		}
+		return Other
+	}
+	change := about(e)
+	return kindOf(change.Table, change.ID)
+}
+
+func actionOf(e entry) Action {
+	switch e.Action {
+	case auditlog.ActionUndone:
+		return Undid
+	case auditlog.ActionRedone:
+		return PutBack
+	}
+	if len(e.Changes) > 0 {
+		return recordAction(about(e))
+	}
+	switch strings.ToLower(e.Action) {
+	case "added", "create", "created":
+		return Added
+	case "deleted", "delete", "removed":
+		return Removed
+	}
+	return Changed
+}
+
+func recordAction(change auditlog.RecordChange) Action {
+	switch {
+	case change.Added():
+		return Added
+	case change.Removed():
+		return Removed
+	}
+	return Changed
+}

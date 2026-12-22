@@ -95,7 +95,7 @@ const Undone
 const UndoneForGood
 const Workflow
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the changes that match the view, newest first. A member or a record nobody
@@ -149,6 +149,9 @@ Recordsint
 Fields[]Field
 FieldCountint
 StateState
+// Final is the copy key of the sentence that says why its command has no undo and what to do
+// instead. It is empty unless State is Fixed, and also when only its values are missing.
+Finalstring
 // Undone says who undid it, and is nil unless State is Undone or UndoneForGood.
 Undone*Undoing
 }

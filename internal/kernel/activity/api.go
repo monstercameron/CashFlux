@@ -148,6 +148,9 @@ type Change struct {
 	Fields     []Field
 	FieldCount int
 	State      State
+	// Final is the copy key of the sentence that says why its command has no undo and what to do
+	// instead. It is empty unless State is Fixed, and also when only its values are missing.
+	Final string
 	// Undone says who undid it, and is nil unless State is Undone or UndoneForGood.
 	Undone *Undoing
 }
@@ -219,7 +222,8 @@ const (
 	Undone State = "undone"
 	// UndoneForGood means that it was undone and its values are no longer kept.
 	UndoneForGood State = "undoneForGood"
-	// Fixed means that its command cannot be undone, such as restoring a backup.
+	// Fixed means that its command cannot be undone, such as restoring a backup, or that it changed
+	// too much or something secret, so that its values were not kept.
 	Fixed State = "fixed"
 	// TooOld means that its values are no longer kept.
 	TooOld State = "tooOld"
