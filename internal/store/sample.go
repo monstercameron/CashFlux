@@ -45,8 +45,7 @@ func EmptyDataset() Dataset {
 // was written the demo is loaded (C349). The authored calendar below is the
 // story's own frame of reference, not the dates anyone will see.
 //
-// It carries 60 months of activity (ending with the first days of the current
-// month in flight) so every trend, chart, report, and forecast has real
+// It carries 60 months of activity, and the current month up to today (#686), so every trend, chart, report, and forecast has real
 // history — and the history tells a STORY with year-over-year growth and real
 // setbacks:
 //
@@ -167,6 +166,28 @@ func SampleDatasetAt(now time.Time) Dataset {
 	date := func(y int, m time.Month, d int) time.Time {
 		return shiftMonths(time.Date(y, m, d, 0, 0, 0, 0, time.UTC), shift)
 	}
+	// The sample ends with the day it is loaded (#686). Nothing is dated after
+	// today, and what the household needs in the ledger from the first day on
+	// (soon) is dated today until its own day of the month has come.
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	soon := func(day int) time.Time { return date(2026, time.July, min(day, today.Day())) }
+	// A payment that repeats is next due after today: the one of this month, or
+	// today's own, is in the ledger already.
+	nextMonthly := func(day int) time.Time {
+		if due := date(2026, time.July, day); due.After(today) {
+			return due
+		}
+		return date(2026, time.August, day)
+	}
+	// What comes once a year keeps its month whatever month the sample is loaded
+	// in, as it does in the ledger.
+	nextYearly := func(month time.Month, day int) time.Time {
+		due := time.Date(today.Year(), month, day, 0, 0, 0, 0, time.UTC)
+		if !due.After(today) {
+			due = due.AddDate(1, 0, 0)
+		}
+		return due
+	}
 	// Copy that names a date must name the SHIFTED one, or the demo's prose
 	// contradicts its own ledger (C349). These are the only user-facing strings
 	// in the fixture that carry a calendar reference.
@@ -180,10 +201,16 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// not a ledger cutoff — ledger.Balance sums opening + all activity), so each
 	// account carries a recent, realistic confirmation date; the 401(k)/Roth sit
 	// just past their 90-day overrides to keep the stale-balance nudge honest.
-	asOf := date(2026, time.June, 20)
-	// Activity on/before this date is reconciled; later (current-month) activity is
-	// still pending, which is what a real ledger looks like mid-month.
-	clearedAsOf := date(2026, time.June, 15)
+	// The dates are written for the first of the month and move on with the day,
+	// so a balance is as old on the 28th as it is on the 1st.
+	confirmed := func(m time.Month, d int) time.Time {
+		return date(2026, m, d).AddDate(0, 0, today.Day()-1)
+	}
+	asOf := confirmed(time.June, 20)
+	// What is older than the last few days has cleared; the rest is still pending,
+	// which is what a real ledger looks like on any day. No account of the
+	// household takes longer than these four days (see clearingDays).
+	clearedAsOf := today.AddDate(0, 0, -4)
 
 	const (
 		marcus = "m-marcus"
@@ -309,6 +336,9 @@ func SampleDatasetAt(now time.Time) Dataset {
 		card: 3, travelcard: 5,
 	}
 	add := func(t domain.Transaction) {
+		if t.Date.After(today) {
+			return // it has not happened yet
+		}
 		// Tag a plausible provenance so the ledger's Source column shows a realistic
 		// mix in the demo data (real entries get their source at their creation path).
 		if t.Source == "" {
@@ -328,14 +358,33 @@ func SampleDatasetAt(now time.Time) Dataset {
 	}
 	cleared := func(d time.Time) bool { return !d.After(clearedAsOf) }
 
+	// Entries of the current month that are written by hand, because something
+	// else in the sample points at them or counts on their amount. Each takes the
+	// place of the generated entry with the same id.
+	written := []domain.Transaction{
+		{ID: "tx-2026-07-coffee1", AccountID: checking, Date: date(2026, time.July, 2), Payee: "Blue Bottle Coffee", Desc: "Coffee", Amount: usd(-675), MemberID: marcus},
+		{ID: "tx-2026-07-grocery1", AccountID: checking, Date: date(2026, time.July, 3), Payee: "Greenfield Market", Desc: "Groceries", CategoryID: catGroceries, Amount: usd(-21400), MemberID: priya},
+		{ID: "tx-2026-07-raw0", AccountID: checking, Date: date(2026, time.July, 3), Payee: "APLPAY GREENFIELD MKT #204", Desc: "APLPAY GREENFIELD MKT #204", CategoryID: catGroceries, Amount: usd(-2850), MemberID: marcus, Source: domain.TxnSourceImported},
+		{ID: "tx-2026-07-raw1", AccountID: checking, Date: soon(4), Payee: "VENMO PAYMENT 1042778120", Desc: "VENMO PAYMENT 1042778120", Amount: usd(-3200), MemberID: marcus, Source: domain.TxnSourceImported},
+	}
+	byHand := map[string]bool{}
+	for _, t := range written {
+		byHand[t.ID] = true
+	}
+	generated := func(t domain.Transaction) {
+		if !byHand[t.ID] {
+			add(t)
+		}
+	}
+
 	// --- 60 months of activity (2021-07 .. 2026-06): five years, four arcs ---
+	// The 61st is the month the reader is in, up to today (#686).
 	// The loop walks AUTHORED months: its (y, m) drive transaction IDs and the
 	// narrative's arc indices, and date() shifts each emitted date exactly once.
 	// Deriving the loop anchor from date() instead would shift twice — and the
-	// last generated month would collide with the hand-written in-flight month's
-	// transaction IDs.
+	// months would no longer carry the ids the rest of the sample points at.
 	start := time.Date(2021, time.July, 1, 0, 0, 0, 0, time.UTC)
-	for i := range 60 {
+	for i := range 61 {
 		ym := start.AddDate(0, i, 0)
 		y, m := ym.Year(), ym.Month()
 		tag := ym.Format("2006-01")
@@ -346,19 +395,19 @@ func SampleDatasetAt(now time.Time) Dataset {
 		season := shiftMonths(ym, shift).Month()
 		v := vr("month", i, 6) // bounded, non-periodic wobble
 		gap := i >= layoffAt && i < rehiredAt
-		// Pregnancy / baby ramp: only the final three months (Apr–Jun 2026).
+		// Pregnancy / baby ramp: only the months since April 2026.
 		babyMonth := i >= 57
 
 		txn := func(slot string, d int, acct, payee, desc, cat string, amt int64) {
 			dt := date(y, m, d)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-%s", tag, slot), AccountID: acct, Date: dt,
 				Payee: payee, Desc: desc, CategoryID: cat, Amount: usd(amt), MemberID: marcus, Cleared: cleared(dt),
 			})
 		}
 		txnBy := func(member, slot string, d int, acct, payee, desc, cat string, amt int64) {
 			dt := date(y, m, d)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-%s", tag, slot), AccountID: acct, Date: dt,
 				Payee: payee, Desc: desc, CategoryID: cat, Amount: usd(amt), MemberID: member, Cleared: cleared(dt),
 			})
@@ -369,11 +418,11 @@ func SampleDatasetAt(now time.Time) Dataset {
 			if len(source) > 0 {
 				provenance = source[0]
 			}
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-%s-out", tag, slot), AccountID: from, Date: dt,
 				Payee: label, Desc: label, Amount: usd(-amt), MemberID: marcus, TransferAccountID: to, Cleared: cleared(dt), Source: provenance,
 			})
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-%s-in", tag, slot), AccountID: to, Date: dt,
 				Payee: label, Desc: label, Amount: usd(amt), MemberID: marcus, TransferAccountID: from, Cleared: cleared(dt), Source: provenance,
 			})
@@ -415,7 +464,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 				amt += 45000
 			}
 			dt := date(y, m, 23)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: "tx-" + tag + "-sideproj", AccountID: checking, Date: dt, Payee: "App Store / Gumroad",
 				Desc: "Side-project revenue", CategoryID: catSideProj, Amount: usd(amt),
 				MemberID: marcus, Cleared: cleared(dt), Tags: []string{"business", "side-hustle"},
@@ -435,12 +484,12 @@ func SampleDatasetAt(now time.Time) Dataset {
 		// credits the mortgage account, reducing the outstanding principal.
 		{
 			dt := date(y, m, 1)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-mortgage-out", tag), AccountID: checking, Date: dt,
 				Payee: "Beacon Bank Home Loans", Desc: "Mortgage payment",
 				Amount: usd(-148000), MemberID: marcus, TransferAccountID: mortgage, Cleared: cleared(dt),
 			})
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-mortgage-in", tag), AccountID: mortgage, Date: dt,
 				Payee: "Beacon Bank Home Loans", Desc: "Mortgage payment",
 				Amount: usd(148000), MemberID: marcus, TransferAccountID: checking, Cleared: cleared(dt),
@@ -456,7 +505,9 @@ func SampleDatasetAt(now time.Time) Dataset {
 		txn("electric", 8, checking, "Metro Power", "Electricity", catElectric, -(8500 + vr("elec", i, 9)*900))
 		txn("internet", 9, checking, "Fiberline", "Internet", catInternet, -7500)
 		txn("phone", 9, checking, "CellOne", "Phones (two lines)", catUtilities, -9500)
-		if !gap { // the gym membership was frozen while Marcus was out of work
+		// The gym membership was frozen while Marcus was out of work. This month's
+		// payment is missing on purpose: it is the one late bill of the sample.
+		if !gap && i < 60 {
 			txn("gym", 3, checking, "Iron Works Gym", "Gym membership", catHealth, -5000)
 		}
 		// C164: a real recurring service, not a generic "Subscriptions" lump — the old
@@ -487,12 +538,12 @@ func SampleDatasetAt(now time.Time) Dataset {
 		// The out-leg leaves checking; the in-leg credits sloan, reducing the owed balance.
 		{
 			dt := date(y, m, 5)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-studentloan-out", tag), AccountID: checking, Date: dt,
 				Payee: "EdFinance Servicing", Desc: "Student loan payment",
 				Amount: usd(-32000), MemberID: priya, TransferAccountID: sloan, Cleared: cleared(dt),
 			})
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-studentloan-in", tag), AccountID: sloan, Date: dt,
 				Payee: "EdFinance Servicing", Desc: "Student loan payment",
 				Amount: usd(32000), MemberID: priya, TransferAccountID: checking, Cleared: cleared(dt),
@@ -554,7 +605,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		// Coffee runs — feeds the rules engine ("coffee" → Dining) and "Apply rules".
 		coffee := func(slot string, d int) {
 			dt := date(y, m, d)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: "tx-" + tag + "-" + slot, AccountID: checking, Date: dt,
 				Payee: "Blue Bottle Coffee", Desc: "Coffee", Amount: usd(-(600 + v*45)), MemberID: marcus, Cleared: cleared(dt),
 			})
@@ -600,7 +651,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 				member = priya
 			}
 			dt := date(y, m, day)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-raw%d", tag, r), AccountID: checking, Date: dt,
 				Payee: row.payee, Desc: row.payee, CategoryID: row.cat,
 				Amount: usd(amt), MemberID: member, Cleared: cleared(dt),
@@ -623,7 +674,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		for s := range runs {
 			day := min(3+s*7+int(i%4), 28)
 			dt := date(y, m, day)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-smokes-%d", tag, s), AccountID: cash, Date: dt,
 				Payee: cornerShops[(i+s)%len(cornerShops)], Desc: "Coffee & snacks", CategoryID: catVices,
 				Amount: usd(-(1050 + (int64(s)+v)%4*130)), MemberID: marcus, Cleared: cleared(dt),
@@ -635,7 +686,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		for c := range cosmetics {
 			day := min(5+c*9+int(i%3), 27)
 			dt := date(y, m, day)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-cosmetics-%d", tag, c), AccountID: card, Date: dt,
 				Payee: "Amazon", Desc: "Skincare & beauty", CategoryID: catVices,
 				Amount: usd(-(800 + (int64(c)*3+v)%5*460)), MemberID: priya, Cleared: cleared(dt),
@@ -646,7 +697,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		// Not during the gap: travel was the first thing cut.
 		if i%3 == 2 && !gap {
 			dt := date(y, m, 14)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: "tx-" + tag + "-getaway", AccountID: card, Date: dt, Payee: "Airbnb",
 				Desc: "Weekend getaway", CategoryID: catTravel, Amount: usd(-(28000 + vr("trip", i, 7)*7000)),
 				MemberID: marcus, Cleared: cleared(dt), Tags: []string{"vacation"},
@@ -678,7 +729,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		case i >= 31 && i <= 34: // THE LUCKY STREAK (Feb–May 2024)
 			streak := []int64{90000, 210000, 380000, 650000}
 			dt := date(y, m, 25)
-			add(domain.Transaction{
+			generated(domain.Transaction{
 				ID: "tx-" + tag + "-wsb-win", AccountID: wsb, Date: dt, Payee: "Robinhood",
 				Desc: "Sold " + tickers[i%len(tickers)] + " — stonks only go up", CategoryID: catInvestInc,
 				Amount: usd(streak[i-31]), MemberID: marcus, Cleared: cleared(dt), Tags: []string{"wsb", "hot-streak"},
@@ -690,14 +741,14 @@ func SampleDatasetAt(now time.Time) Dataset {
 			switch i % 4 {
 			case 1: // a green day
 				dt := date(y, m, 25)
-				add(domain.Transaction{
+				generated(domain.Transaction{
 					ID: "tx-" + tag + "-wsb-win", AccountID: wsb, Date: dt, Payee: "Robinhood",
 					Desc: "Sold " + tickers[i%len(tickers)] + " — green day", CategoryID: catInvestInc,
 					Amount: usd(8000 + v*9000), MemberID: marcus, Cleared: cleared(dt), Tags: []string{"wsb", "stonks"},
 				})
 			case 3: // a loss (bigger, naturally)
 				dt := date(y, m, 27)
-				add(domain.Transaction{
+				generated(domain.Transaction{
 					ID: "tx-" + tag + "-wsb-loss", AccountID: wsb, Date: dt, Payee: "Robinhood",
 					Desc: tickers[(i+3)%len(tickers)] + " — expired out of the money", CategoryID: catInvestLoss,
 					Amount: usd(-(6000 + v*11000)), MemberID: marcus, Cleared: cleared(dt), Tags: []string{"wsb", "loss-porn"},
@@ -737,6 +788,11 @@ func SampleDatasetAt(now time.Time) Dataset {
 		}
 	}
 
+	for _, t := range written {
+		t.Cleared = cleared(t.Date)
+		add(t)
+	}
+
 	// --- one-off milestones across the five years (the arcs' anchors) ---
 
 	// Bad decision #1: crypto bought at the very top (Nov 2021) — one green sale
@@ -768,19 +824,6 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// alert — a price gouge, a fat-fingered tip, or a duplicate/fraud worth a look.
 	add(domain.Transaction{ID: "tx-coffee-anomaly-2026-06", AccountID: card, Date: date(2026, time.June, 25), Payee: "Blue Bottle Coffee", Desc: "Coffee — $68?!", CategoryID: catDining, Amount: usd(-6800), MemberID: marcus, Cleared: true, Tags: []string{"needs-review"}, Source: domain.TxnSourceImported})
 
-	// The current month (July 2026) is mid-flight: the first few days have
-	// posted — pending, uncleared — which is what a real ledger looks like on
-	// the 4th. (The matching recurring schedules' NextDue dates sit in August.)
-	add(domain.Transaction{ID: "tx-2026-07-salary", AccountID: checking, Date: date(2026, time.July, 1), Payee: "Meridian Data", Desc: "Paycheck (net)", CategoryID: catSalary, Amount: usd(470000), MemberID: marcus, Cleared: false})
-	add(domain.Transaction{ID: "tx-2026-07-parttime", AccountID: checking, Date: date(2026, time.July, 1), Payee: "Lakeside Library", Desc: "Part-time pay", CategoryID: catPartTime, Amount: usd(120000), MemberID: priya, Cleared: false})
-	add(domain.Transaction{ID: "tx-2026-07-mortgage-out", AccountID: checking, Date: date(2026, time.July, 1), Payee: "Beacon Bank Home Loans", Desc: "Mortgage payment", Amount: usd(-148000), MemberID: marcus, TransferAccountID: mortgage, Cleared: false})
-	add(domain.Transaction{ID: "tx-2026-07-mortgage-in", AccountID: mortgage, Date: date(2026, time.July, 1), Payee: "Beacon Bank Home Loans", Desc: "Mortgage payment", Amount: usd(148000), MemberID: marcus, TransferAccountID: checking, Cleared: false})
-	add(domain.Transaction{ID: "tx-2026-07-hoa", AccountID: checking, Date: date(2026, time.July, 1), Payee: "Birchwood Condo Association", Desc: "HOA dues", CategoryID: catHOA, Amount: usd(-38000), MemberID: marcus, Cleared: false})
-	add(domain.Transaction{ID: "tx-2026-07-coffee1", AccountID: checking, Date: date(2026, time.July, 2), Payee: "Blue Bottle Coffee", Desc: "Coffee", Amount: usd(-675), MemberID: marcus, Cleared: false})
-	add(domain.Transaction{ID: "tx-2026-07-grocery1", AccountID: checking, Date: date(2026, time.July, 3), Payee: "Greenfield Market", Desc: "Groceries", CategoryID: catGroceries, Amount: usd(-21400), MemberID: priya, Cleared: false})
-	add(domain.Transaction{ID: "tx-2026-07-raw0", AccountID: checking, Date: date(2026, time.July, 3), Payee: "APLPAY GREENFIELD MKT #204", Desc: "APLPAY GREENFIELD MKT #204", CategoryID: catGroceries, Amount: usd(-2850), MemberID: marcus, Cleared: false, Source: domain.TxnSourceImported})
-	add(domain.Transaction{ID: "tx-2026-07-raw1", AccountID: checking, Date: date(2026, time.July, 4), Payee: "VENMO PAYMENT 1042778120", Desc: "VENMO PAYMENT 1042778120", Amount: usd(-3200), MemberID: marcus, Cleared: false, Source: domain.TxnSourceImported})
-
 	// --- one-off events across the years (variety for reports/charts) ---
 	add(domain.Transaction{ID: "tx-bonus-2021-12", AccountID: checking, Date: date(2021, time.December, 21), Payee: "Cohere Systems", Desc: "Year-end bonus", CategoryID: catSalary, Amount: usd(80000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
 	add(domain.Transaction{ID: "tx-honeymoon-flight-2022-09", AccountID: card, Date: date(2022, time.September, 10), Payee: "SkyJet", Desc: "Honeymoon flights", CategoryID: catTravel, Amount: usd(-110000), MemberID: marcus, Cleared: true, Tags: []string{"vacation", "honeymoon"}})
@@ -804,15 +847,15 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// without a card that actually moved there is nothing to see. A hospital bag
 	// and a nursery run on the card is the most ordinary way a balance jumps.
 	add(domain.Transaction{ID: "tx-card-nursery", AccountID: card,
-		Date:  time.Date(now.Year(), now.Month(), 4, 0, 0, 0, 0, time.UTC),
+		Date:  soon(4),
 		Payee: "Babylist", Desc: "Nursery furniture and hospital bag",
-		CategoryID: catShopping, Amount: usd(-185000), MemberID: priya, Cleared: true})
+		CategoryID: catShopping, Amount: usd(-185000), MemberID: priya, Cleared: cleared(soon(4))})
 
 	add(domain.Transaction{ID: "tx-goalfunded-crib", AccountID: checking,
-		Date:  time.Date(now.Year(), now.Month(), 6, 0, 0, 0, 0, time.UTC),
+		Date:  soon(6),
 		Payee: "Northside Goods", Desc: "Crib and nursery setup — from the baby fund",
 		CategoryID: catShopping, Amount: usd(-42000), MemberID: priya,
-		Cleared: true, GoalID: "goal-baby"})
+		Cleared: cleared(soon(6)), GoalID: "goal-baby"})
 	// A returned online purchase — a positive amount on an expense category (refund),
 	// so refund/return handling and category nets have a real case to chew on.
 	add(domain.Transaction{ID: "tx-return-2026-03", AccountID: card, Date: date(2026, time.March, 20), Payee: "Amazon", Desc: "Refund — returned item", CategoryID: catShopping, Amount: usd(6500), MemberID: priya, Cleared: true, Tags: []string{"refund"}})
@@ -882,6 +925,18 @@ func SampleDatasetAt(now time.Time) Dataset {
 	snapCurve(roth, []int64{222000, 227000, 214000, 203000, 200000, 208000, 224000, 248000, 275000, 305000, 338000, 372000, 404000, 438000, 470000, 500000, 528000, 552000, 566000, 580000})
 	snapCurve(home, []int64{26600000, 26750000, 26900000, 27000000, 27050000, 27150000, 27300000, 27500000, 27750000, 28000000, 28300000, 28600000, 28900000, 29150000, 29400000, 29600000, 29800000, 30000000, 30200000, 30400000})
 
+	// What has been paid off a loan so far, so the goal to pay it off says the same
+	// as the loan on any day.
+	paidInto := func(account string) money.Money {
+		var paid int64
+		for _, t := range txns {
+			if t.AccountID == account {
+				paid += t.Amount.Amount
+			}
+		}
+		return usd(paid)
+	}
+
 	tinyPNG := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
 
 	ds := Dataset{
@@ -891,16 +946,16 @@ func SampleDatasetAt(now time.Time) Dataset {
 		},
 		Accounts: []domain.Account{
 			{ID: checking, Name: "Joint Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(650000), BalanceAsOf: asOf, LiquidityScore: 100, StabilityScore: 95, ExpectedReturnAPR: 0.1, Custom: map[string]any{"last4": "4821"}},
-			{ID: hysa, Name: "Joint Savings (HYSA)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: usd(1050000), BalanceAsOf: date(2026, time.June, 2), LiquidityScore: 90, StabilityScore: 98, ExpectedReturnAPR: 4.2},
-			{ID: k401, Name: "Marcus's 401(k)", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: usd(850000), BalanceAsOf: date(2026, time.March, 31), LiquidityScore: 40, StabilityScore: 55, ExpectedReturnAPR: 7.5},
-			{ID: roth, Name: "Roth IRA", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: usd(220000), BalanceAsOf: date(2026, time.March, 31), LiquidityScore: 45, StabilityScore: 60, ExpectedReturnAPR: 7.0},
-			{ID: bizchk, Name: "Priya's Business Checking", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(15000), BalanceAsOf: date(2026, time.June, 26), LiquidityScore: 100, StabilityScore: 80, ExpectedReturnAPR: 0.1},
-			{ID: wsb, Name: "Stonks (Fun Money)", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeInvestment, Currency: "USD", OpeningBalance: usd(40000), BalanceAsOf: date(2026, time.June, 25), LiquidityScore: 50, StabilityScore: 15, ExpectedReturnAPR: 4.0, Custom: map[string]any{}},
-			{ID: cash, Name: "Cash Wallet", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", OpeningBalance: usd(9000), BalanceAsOf: date(2026, time.June, 2), LiquidityScore: 100, StabilityScore: 80},
-			{ID: home, Name: "Condo (2 bed / 1 bath)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeProperty, Currency: "USD", OpeningBalance: usd(30400000), BalanceAsOf: date(2026, time.June, 30), LiquidityScore: 5, StabilityScore: 80, ExpectedReturnAPR: 3.5, Custom: map[string]any{}},
-			{ID: mortgage, Name: "Mortgage", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeMortgage, Currency: "USD", OpeningBalance: usd(-24400000), BalanceAsOf: date(2026, time.July, 1), InterestRateAPR: domain.APR(4.1), DueDayOfMonth: 1, MinPayment: usd(148000), Lender: "Beacon Bank Home Loans", TermMonths: 360, OriginationDate: date(2019, time.September, 1)},
-			{ID: carM, Name: "Marcus's Car Loan", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-3800000), BalanceAsOf: date(2026, time.June, 15), InterestRateAPR: domain.APR(7.4), DueDayOfMonth: 15, MinPayment: usd(62000), Lender: "Apex Auto Finance", TermMonths: 72, OriginationDate: date(2023, time.March, 15)},
-			{ID: carP, Name: "Priya's Car Loan", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-2600000), BalanceAsOf: date(2026, time.June, 17), InterestRateAPR: domain.APR(6.9), DueDayOfMonth: 17, MinPayment: usd(48000), Lender: "Apex Auto Finance", TermMonths: 60, OriginationDate: date(2024, time.January, 17)},
+			{ID: hysa, Name: "Joint Savings (HYSA)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: usd(1050000), BalanceAsOf: confirmed(time.June, 2), LiquidityScore: 90, StabilityScore: 98, ExpectedReturnAPR: 4.2},
+			{ID: k401, Name: "Marcus's 401(k)", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: usd(850000), BalanceAsOf: confirmed(time.March, 31), LiquidityScore: 40, StabilityScore: 55, ExpectedReturnAPR: 7.5},
+			{ID: roth, Name: "Roth IRA", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: usd(220000), BalanceAsOf: confirmed(time.March, 31), LiquidityScore: 45, StabilityScore: 60, ExpectedReturnAPR: 7.0},
+			{ID: bizchk, Name: "Priya's Business Checking", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(15000), BalanceAsOf: confirmed(time.June, 26), LiquidityScore: 100, StabilityScore: 80, ExpectedReturnAPR: 0.1},
+			{ID: wsb, Name: "Stonks (Fun Money)", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeInvestment, Currency: "USD", OpeningBalance: usd(40000), BalanceAsOf: confirmed(time.June, 25), LiquidityScore: 50, StabilityScore: 15, ExpectedReturnAPR: 4.0, Custom: map[string]any{}},
+			{ID: cash, Name: "Cash Wallet", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", OpeningBalance: usd(9000), BalanceAsOf: confirmed(time.June, 2), LiquidityScore: 100, StabilityScore: 80},
+			{ID: home, Name: "Condo (2 bed / 1 bath)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeProperty, Currency: "USD", OpeningBalance: usd(30400000), BalanceAsOf: confirmed(time.June, 30), LiquidityScore: 5, StabilityScore: 80, ExpectedReturnAPR: 3.5, Custom: map[string]any{}},
+			{ID: mortgage, Name: "Mortgage", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeMortgage, Currency: "USD", OpeningBalance: usd(-24400000), BalanceAsOf: confirmed(time.July, 1), InterestRateAPR: domain.APR(4.1), DueDayOfMonth: 1, MinPayment: usd(148000), Lender: "Beacon Bank Home Loans", TermMonths: 360, OriginationDate: date(2019, time.September, 1)},
+			{ID: carM, Name: "Marcus's Car Loan", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-3800000), BalanceAsOf: confirmed(time.June, 15), InterestRateAPR: domain.APR(7.4), DueDayOfMonth: 15, MinPayment: usd(62000), Lender: "Apex Auto Finance", TermMonths: 72, OriginationDate: date(2023, time.March, 15)},
+			{ID: carP, Name: "Priya's Car Loan", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-2600000), BalanceAsOf: confirmed(time.June, 17), InterestRateAPR: domain.APR(6.9), DueDayOfMonth: 17, MinPayment: usd(48000), Lender: "Apex Auto Finance", TermMonths: 60, OriginationDate: date(2024, time.January, 17)},
 			// WF4: a loan with no interest rate recorded — realistic for money
 			// borrowed from family, and exactly what the trust assessment exists to
 			// catch, because a payoff date computed from a blank APR renders
@@ -911,10 +966,10 @@ func SampleDatasetAt(now time.Time) Dataset {
 			// and TestSampleLoansCarryTheirTerms) say the sample must not look
 			// broken, and they are right — demonstrating a warning is not worth
 			// making the first run read as neglected.
-			{ID: "acct-familyloan", Name: "Loan from Priya's parents", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassLiability, Type: domain.TypePersonalLoan, Currency: "USD", OpeningBalance: usd(-800000), BalanceAsOf: date(2026, time.July, 1), DueDayOfMonth: 1, MinPayment: usd(20000), Lender: "Family", TermMonths: 48, OriginationDate: date(2025, time.March, 1)},
-			{ID: sloan, Name: "Priya's Student Loan", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-3800000), BalanceAsOf: date(2026, time.June, 5), InterestRateAPR: domain.APR(5.5), DueDayOfMonth: 5, MinPayment: usd(32000), Lender: "EdFinance Servicing", TermMonths: 120, OriginationDate: date(2018, time.June, 5)},
-			{ID: card, Name: "Rewards Credit Card", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD", OpeningBalance: usd(-380000), BalanceAsOf: date(2026, time.June, 22), CreditLimit: usd(1500000), InterestRateAPR: domain.APR(24.99), DueDayOfMonth: 22, MinPayment: usd(22000), Lender: "Beacon Bank"},
-			{ID: travelcard, Name: "Travel Card (EUR)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeCreditCard, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "EUR", OpeningBalance: eur(0), BalanceAsOf: date(2026, time.June, 20), CreditLimit: eur(300000), InterestRateAPR: domain.APR(19.9), Lender: "Wise"},
+			{ID: "acct-familyloan", Name: "Loan from Priya's parents", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassLiability, Type: domain.TypePersonalLoan, Currency: "USD", OpeningBalance: usd(-800000), BalanceAsOf: confirmed(time.July, 1), DueDayOfMonth: 1, MinPayment: usd(20000), Lender: "Family", TermMonths: 48, OriginationDate: date(2025, time.March, 1)},
+			{ID: sloan, Name: "Priya's Student Loan", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-3800000), BalanceAsOf: confirmed(time.June, 5), InterestRateAPR: domain.APR(5.5), DueDayOfMonth: 5, MinPayment: usd(32000), Lender: "EdFinance Servicing", TermMonths: 120, OriginationDate: date(2018, time.June, 5)},
+			{ID: card, Name: "Rewards Credit Card", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD", OpeningBalance: usd(-380000), BalanceAsOf: confirmed(time.June, 22), CreditLimit: usd(1500000), InterestRateAPR: domain.APR(24.99), DueDayOfMonth: 22, MinPayment: usd(22000), Lender: "Beacon Bank"},
+			{ID: travelcard, Name: "Travel Card (EUR)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeCreditCard, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "EUR", OpeningBalance: eur(0), BalanceAsOf: confirmed(time.June, 20), CreditLimit: eur(300000), InterestRateAPR: domain.APR(19.9), Lender: "Wise"},
 		},
 		Categories: []domain.Category{
 			{ID: catSalary, Name: "Salary", Kind: domain.KindIncome, Color: "#22c55e"},
@@ -993,8 +1048,8 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "goal-emergency", Name: "Emergency fund (3 months)", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1500000), CurrentAmount: usd(480000), TargetDate: date(2027, time.June, 1), AccountID: hysa,
 				Notes:       "The 2023 layoff drained us to $7,500 — never again. 3 months = ~$15k. Bump the auto-transfer to $400/mo once the car loan's gone.",
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(250000)}}},
-			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: usd(1920000), TargetDate: date(2029, time.December, 1)},
-			{ID: "goal-car", Name: "Pay off Marcus's car loan", Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: usd(1116000), TargetDate: date(2030, time.January, 1)},
+			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: paidInto(sloan), TargetDate: date(2029, time.December, 1)},
+			{ID: "goal-car", Name: "Pay off Marcus's car loan", Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: paidInto(carM), TargetDate: date(2030, time.January, 1)},
 		},
 		Tasks: []domain.Task{
 			{ID: "task-card", Title: "Pay down the credit card balance", Notes: "We're carrying a balance — pay more than the minimum this month.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.June, 22), RelatedType: domain.RelatedAccount, RelatedID: card, MemberID: marcus, Source: domain.SourceManual},
@@ -1099,20 +1154,21 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "insight-streak", Text: "The spring-2024 brokerage streak (+$13,300 over four months) worked out because you took profits — the $8,000 you moved to savings is most of what later covered the car down payments. The habit worth keeping is the cash-out, not the streak.", CreatedAt: date(2026, time.June, 14)},
 		},
 		Recurring: []domain.Recurring{
-			{ID: "rec-salary", Label: "Paycheck (net)", Amount: usd(470000), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.August, 1), AccountID: checking, CategoryID: catSalary, Autopost: true},
-			{ID: "rec-mortgage", Label: "Mortgage payment", Amount: usd(-148000), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.August, 1), AccountID: checking, CategoryID: catMortgage, Autopost: true},
-			{ID: "rec-hoa", Label: "HOA dues", Amount: usd(-38000), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.August, 1), AccountID: checking, CategoryID: catHOA, Autopost: true},
+			{ID: "rec-salary", Label: "Paycheck (net)", Amount: usd(470000), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(1), AccountID: checking, CategoryID: catSalary, Autopost: true},
+			{ID: "rec-mortgage", Label: "Mortgage payment", Amount: usd(-148000), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(1), AccountID: checking, CategoryID: catMortgage, Autopost: true},
+			{ID: "rec-hoa", Label: "HOA dues", Amount: usd(-38000), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(1), AccountID: checking, CategoryID: catHOA, Autopost: true},
 			// Property tax is billed in two installments a year; the cadence enum has no
 			// "semi-annual", so it's modeled as two yearly schedules (April & October).
-			{ID: "rec-proptax-fall", Label: "Property tax (fall installment)", Amount: usd(-150000), Cadence: domain.CadenceYearly, NextDue: date(2026, time.October, 12), AccountID: checking, CategoryID: catPropTax},
-			{ID: "rec-proptax-spring", Label: "Property tax (spring installment)", Amount: usd(-150000), Cadence: domain.CadenceYearly, NextDue: date(2027, time.April, 12), AccountID: checking, CategoryID: catPropTax},
-			{ID: "rec-homeins", Label: "Home insurance (annual)", Amount: usd(-140000), Cadence: domain.CadenceYearly, NextDue: date(2026, time.September, 7), AccountID: checking, CategoryID: catHomeInsurance},
-			{ID: "rec-carpay-m", Label: "Car payment (Marcus)", Amount: usd(-62000), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.July, 15), AccountID: checking, CategoryID: catAutoLoan, Autopost: true},
-			{ID: "rec-carpay-p", Label: "Car payment (Priya)", Amount: usd(-48000), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.July, 17), AccountID: checking, CategoryID: catAutoLoan, Autopost: true},
-			{ID: "rec-studentloan", Label: "Student loan payment", Amount: usd(-32000), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.July, 5), AccountID: checking, CategoryID: catEducation, Autopost: true},
-			{ID: "rec-insurance", Label: "Car insurance", Amount: usd(-46000), Cadence: domain.CadenceQuarterly, NextDue: date(2026, time.September, 1), AccountID: checking, CategoryID: catInsurance},
-			{ID: "rec-subs", Label: "Streaming & apps", Amount: usd(-3800), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.July, 5), AccountID: checking, CategoryID: catSubs},
-			{ID: "rec-bizsoft", Label: "Shop software", Amount: usd(-3900), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.July, 5), AccountID: bizchk, CategoryID: catBizExp},
+			{ID: "rec-proptax-fall", Label: "Property tax (fall installment)", Amount: usd(-150000), Cadence: domain.CadenceYearly, NextDue: nextYearly(time.October, 12), AccountID: checking, CategoryID: catPropTax},
+			{ID: "rec-proptax-spring", Label: "Property tax (spring installment)", Amount: usd(-150000), Cadence: domain.CadenceYearly, NextDue: nextYearly(time.April, 12), AccountID: checking, CategoryID: catPropTax},
+			{ID: "rec-homeins", Label: "Home insurance (annual)", Amount: usd(-140000), Cadence: domain.CadenceYearly, NextDue: nextYearly(time.September, 7), AccountID: checking, CategoryID: catHomeInsurance},
+			{ID: "rec-carpay-m", Label: "Car payment (Marcus)", Amount: usd(-62000), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(15), AccountID: checking, CategoryID: catAutoLoan, Autopost: true},
+			{ID: "rec-carpay-p", Label: "Car payment (Priya)", Amount: usd(-48000), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(17), AccountID: checking, CategoryID: catAutoLoan, Autopost: true},
+			{ID: "rec-studentloan", Label: "Student loan payment", Amount: usd(-32000), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(5), AccountID: checking, CategoryID: catEducation, Autopost: true},
+			{ID: "rec-insurance", Label: "Car insurance", Amount: usd(-46000), Cadence: domain.CadenceQuarterly, NextDue: date(2026, time.September, 6), AccountID: checking, CategoryID: catInsurance},
+			{ID: "rec-subs", Label: "Streaming & apps", Amount: usd(-3800), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(5), AccountID: checking, CategoryID: catSubs},
+			{ID: "rec-bizsoft", Label: "Shop software", Amount: usd(-3900), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(5), AccountID: bizchk, CategoryID: catBizExp},
+			// Not paid this month: from the 4th on it is the one late bill of the sample.
 			{ID: "rec-gym", Label: "Gym membership", Amount: usd(-5000), Cadence: domain.CadenceMonthly, NextDue: date(2026, time.July, 3), AccountID: checking, CategoryID: catHealth},
 		},
 		AllocProfiles: []domain.AllocationProfile{

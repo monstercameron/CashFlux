@@ -62,21 +62,36 @@ func TestOwe(t *testing.T) {
 	}
 }
 
-// The sample household has six late bills: 50 + 39 + 320 + 38 + 620 + 480 = 1547 dollars.
+// The sample household has not paid its gym, 50 dollars due on the 3rd, and nothing else is late.
 func TestTheLateBillsOfTheSampleHousehold(t *testing.T) {
-	sample := store.SampleDatasetAt(march(18))
+	for _, now := range []time.Time{
+		march(1), march(3), march(4), march(18), march(31),
+		time.Date(2028, time.February, 29, 0, 0, 0, 0, time.UTC), time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC),
+	} {
+		lateInTheSample(t, now)
+	}
+}
+
+func lateInTheSample(t *testing.T, today time.Time) {
+	t.Helper()
+	var want int64
+	count := 0
+	if today.Day() > 3 {
+		want, count = 5000, 1
+	}
+	sample := store.SampleDatasetAt(today)
 	h := Household{
-		Accounts: sample.Accounts, Transactions: sample.Transactions, Recurring: sample.Recurring, Goals: sample.Goals, Today: march(18),
+		Accounts: sample.Accounts, Transactions: sample.Transactions, Recurring: sample.Recurring, Goals: sample.Goals, Today: today,
 		Rates:   currency.Rates{Base: sample.Settings.BaseCurrency, Rates: sample.Settings.FXRates},
 		Settled: bills.SettledBy(nil, sample.TxnLinks, func(string) (bool, error) { return false, nil }),
 	}
 	owed, err := Owe(h.Accounts, h.Recurring, h.Transactions, h.Settled, h.Today)
-	if err != nil || len(owed.Late) != 6 {
-		t.Fatalf("%d are late, %v", len(owed.Late), err)
+	if err != nil || len(owed.Late) != count {
+		t.Fatalf("on %s: %d are late, %v", today.Format(time.DateOnly), len(owed.Late), err)
 	}
 	got, err := h.Answer()
-	if err != nil || got.Late != 154700 || got.Left != got.Cash-154700-got.Bills-got.Goals {
-		t.Errorf("%+v, %v", got, err)
+	if err != nil || got.Late != want || got.Left != got.Cash-want-got.Bills-got.Goals {
+		t.Errorf("on %s: %+v, %v", today.Format(time.DateOnly), got, err)
 	}
 }
 
