@@ -295,7 +295,7 @@
       "entry": null,
       "boundary_class": "prepared-model",
       "native_model_evidence": [
-        "finplan, planningmodel"
+        "kernel/fixplan"
       ],
       "typed_child_evidence": [
         "PlanScreen sections",

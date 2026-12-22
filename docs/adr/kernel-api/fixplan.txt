@@ -37,7 +37,7 @@ const Unknown
 const Unsure
 const Yes
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the chosen plan with every step judged. Every member may read it.

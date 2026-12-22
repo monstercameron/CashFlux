@@ -9,7 +9,7 @@ package i18n
 //
 // Kept in its own file (init()-merge, like en_a11y.go) so the surface's copy
 // lands here rather than in the user's working en.go tree. All step titles and
-// details live here — the finplan engine stays a pure logic package and the
+// details live here — the kernel area fixplan has no wording and the
 // screen renders every string through T, so the i18n ratchet holds.
 var planKeys = Catalog{
 	// Nav + route chrome.
@@ -25,8 +25,9 @@ var planKeys = Catalog{
 	// Shown when the top step is one we can't judge from your data yet — we ask
 	// instead of pretending it's advice.
 	"plan.hero.confirmLabel":  "Let's find your next move",
-	"plan.hero.confirmValue":  "Answer 2 quick questions",
-	"plan.hero.confirmDetail": "There are a couple of things I can't see in your data. Answer the two quick questions just below and your real next step shows up right here.",
+	"plan.hero.confirmOne":    "Answer %d quick question",
+	"plan.hero.confirmValue":  "Answer %d quick questions",
+	"plan.hero.confirmDetail": "Your records can't tell everything. Answer below, and your real next step shows up right here.",
 	"plan.hero.confirmCTA":    "Answer the questions",
 	"plan.chip.framework":     "Framework",
 	"plan.chip.progress":      "Progress",
@@ -46,7 +47,7 @@ var planKeys = Catalog{
 
 	// Step list.
 	"plan.steps.title": "The full ladder",
-	"plan.steps.note":  "We assess each rung from your accounts and spending. Rungs we can't measure from your data are marked “Confirm” — answer the two questions below and they resolve.",
+	"plan.steps.note":  "We assess each rung from your accounts and spending. Rungs we can't measure from your data are marked “Confirm” — answer the questions above when the plan gets there and they resolve.",
 
 	// Status pills.
 	"plan.status.done": "Done",
@@ -55,7 +56,7 @@ var planKeys = Catalog{
 	"plan.status.ask":  "Confirm",
 
 	// Questionnaire (the "on start" questions that resolve the steps data can't see).
-	"plan.q.title":          "Two quick questions",
+	"plan.q.title":          "What your records can't tell",
 	"plan.q.note":           "Your answers stay on this device and sharpen the roadmap above.",
 	"plan.q.match":          "Do you get your employer's full retirement match?",
 	"plan.q.matchHelp":      "If your job matches 401(k) contributions and you're contributing enough to capture all of it.",
@@ -64,6 +65,15 @@ var planKeys = Catalog{
 	"plan.q.yes":            "Yes",
 	"plan.q.no":             "No",
 	"plan.q.unsure":         "Not sure",
+	"plan.q.none":           "Does not apply",
+
+	// What a rung that can't be judged is waiting for.
+	"plan.empty":         "Add an account to see what comes first.",
+	"plan.lack.balance":  "The balance of %s can't be worked out. Correct it to see what comes next.",
+	"plan.lack.interest": "Add the interest rate of %s to see what comes next.",
+	"plan.lack.exchange": "Add an exchange rate for %s to see what comes next.",
+	"plan.lack.month":    "This rung needs one whole month of your spending. You can see it from %s.",
+	"plan.lack.spending": "This rung needs a month in which you spent something.",
 
 	// Free credit-score links.
 	"plan.credit.title":        "Know your credit — for free",
