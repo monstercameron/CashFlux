@@ -1,0 +1,503 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package allocate_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
+	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/allocate"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// fake is the example whose commands also commit something real, so that a test can undo them. It
+// remembers what it was asked to do.
+type fake struct {
+	allocation.API
+	events events.API
+
+	mu     sync.Mutex
+	calls  []string
+	shares []allocation.Share
+	rules  []allocation.Rules
+	mixes  []allocation.Mix
+	refuse error                  // what the next command answers
+	edit   func(*allocation.Plan) // changes what Plan returns
+}
+
+func newFake(app *webuitest.App) *fake {
+	return &fake{API: page.Example(), events: events.New(app.Kernel)}
+}
+
+func (f *fake) Plan(ctx context.Context, ask allocation.Ask) (allocation.Plan, error) {
+	plan, err := f.API.Plan(ctx, ask)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.edit != nil {
+		f.edit(&plan)
+	}
+	return plan, err
+}
+
+// command notes a call and answers with a receipt that the kernel can undo.
+func (f *fake) command(ctx context.Context, call string, do func() (kernel.Receipt, error)) (kernel.Receipt, error) {
+	f.mu.Lock()
+	refuse := f.refuse
+	f.calls, f.refuse = append(f.calls, call), nil
+	f.mu.Unlock()
+	if refuse != nil {
+		return kernel.Receipt{}, refuse
+	}
+	if _, err := do(); err != nil {
+		return kernel.Receipt{}, err
+	}
+	added, err := f.events.Add(ctx, events.Draft{ID: kernel.NewID(), Name: call, FirstDay: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)})
+	return added.Receipt, err
+}
+
+func (f *fake) Share(ctx context.Context, share allocation.Share) (kernel.Receipt, error) {
+	f.mu.Lock()
+	f.shares = append(f.shares, share)
+	f.mu.Unlock()
+	return f.command(ctx, "share", func() (kernel.Receipt, error) { return f.API.Share(ctx, share) })
+}
+
+func (f *fake) Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {
+	return f.command(ctx, "transferred "+id, func() (kernel.Receipt, error) { return f.API.Transferred(ctx, id, stamp) })
+}
+
+func (f *fake) Forget(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {
+	return f.command(ctx, "forget "+id, func() (kernel.Receipt, error) { return f.API.Forget(ctx, id, stamp) })
+}
+
+func (f *fake) LeaveOut(ctx context.Context, id string, out bool) (kernel.Receipt, error) {
+	call := "back " + id
+	if out {
+		call = "out " + id
+	}
+	return f.command(ctx, call, func() (kernel.Receipt, error) { return f.API.LeaveOut(ctx, id, out) })
+}
+
+func (f *fake) SetRules(ctx context.Context, rules allocation.Rules) (kernel.Receipt, error) {
+	f.mu.Lock()
+	f.rules = append(f.rules, rules)
+	f.mu.Unlock()
+	return f.command(ctx, "rules", func() (kernel.Receipt, error) { return f.API.SetRules(ctx, rules) })
+}
+
+func (f *fake) AddMix(ctx context.Context, mix allocation.Mix) (kernel.Receipt, error) {
+	f.mu.Lock()
+	f.mixes = append(f.mixes, mix)
+	f.mu.Unlock()
+	return f.command(ctx, "mix", func() (kernel.Receipt, error) { return f.API.AddMix(ctx, mix) })
+}
+
+func (f *fake) refuseNext(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuse = err
+}
+
+func (f *fake) called(call string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Contains(f.calls, call)
+}
+
+func open(t *testing.T, app *webuitest.App, api allocation.API, address string) *webuitest.Screen {
+	t.Helper()
+	return app.Open(t, "/allocate", address, page.Page(api), page.Copy)
+}
+
+func has(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return strings.Contains(s.Text(), text) }
+}
+
+func hasNot(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return !strings.Contains(s.Text(), text) }
+}
+
+func usd(cents int64) money.Money { return money.New(cents, "USD") }
+
+func pointer[T any](v T) *T { return &v }
+
+func TestAnswers(t *testing.T) {
+	rate, err := money.NewRate(687_5, 100_00_0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	debt := allocation.Place{ID: "account:loan", Name: "Loan", Kind: allocation.Debt, Does: allocation.Transfer, Rate: &rate, Gets: pointer(usd(500_00))}
+	bank := allocation.Place{ID: "account:bank", Name: "Bank", Kind: allocation.Cash, Does: allocation.Transfer, Rate: &rate, Gets: pointer(usd(500_00))}
+	plain := allocation.Place{ID: "account:bank", Name: "Bank", Kind: allocation.Cash, Does: allocation.Transfer, Gets: pointer(usd(500_00))}
+	goal := allocation.Place{ID: "goal:trip", Name: "Trip", Kind: allocation.Goal, Does: allocation.SetAside, Lacks: pointer(usd(900_00)), Gets: pointer(usd(190_00))}
+	dated := goal
+	dated.Day = time.Date(2026, time.June, 30, 0, 0, 0, 0, time.UTC)
+	stays := func(p allocation.Place) allocation.Place { p.Does = allocation.Stay; return p }
+	part := debt
+	part.Gets = pointer(usd(310_00))
+
+	for name, test := range map[string]struct {
+		opening allocation.Opening
+		rest    int64
+		want    string
+	}{
+		"next debt":          {allocation.Opening{Case: allocation.CaseNext, First: &debt}, 0, "Your next money does most on Loan, which costs you 6.875% a year."},
+		"next account":       {allocation.Opening{Case: allocation.CaseNext, First: &bank}, 0, "Your next money does most in Bank, where it earns 6.875% a year."},
+		"next without rate":  {allocation.Opening{Case: allocation.CaseNext, First: &plain}, 0, "Your next money does most in Bank."},
+		"next goal":          {allocation.Opening{Case: allocation.CaseNext, First: &dated}, 0, "Your next money does most for Trip, which needs $900 more by Jun 30"},
+		"next open goal":     {allocation.Opening{Case: allocation.CaseNext, First: &goal}, 0, "Your next money does most for Trip, which needs $900 more."},
+		"one debt":           {allocation.Opening{Case: allocation.CaseOne, First: &debt}, 0, "Put all $500 towards Loan."},
+		"one account":        {allocation.Opening{Case: allocation.CaseOne, First: &bank}, 0, "Put all $500 into Bank."},
+		"one goal":           {allocation.Opening{Case: allocation.CaseOne, First: &goal}, 0, "Set all $190 aside for Trip."},
+		"one stays":          {allocation.Opening{Case: allocation.CaseOne, First: pointer(stays(bank))}, 0, "Leave the $500 in Bank, where it earns 6.875% a year."},
+		"one stays, no rate": {allocation.Opening{Case: allocation.CaseOne, First: pointer(stays(plain))}, 0, "Leave the $500 in Bank."},
+		"two":                {allocation.Opening{Case: allocation.CaseTwo, First: &part, Second: &goal}, 0, "Loan comes first with $310 of $500, then Trip with $190."},
+		"many":               {allocation.Opening{Case: allocation.CaseMany, First: &part, Second: &goal, More: 3}, 0, "Loan comes first with $310 of $500. 3 more places share the rest."},
+		"rest":               {allocation.Opening{Case: allocation.CaseOne, First: &part}, 190_00, "$190 stays where it is."},
+		"none":               {allocation.Opening{Case: allocation.CaseNone}, 500_00, "Nothing needs the $500 right now. Leave it where it is."},
+		"all left out":       {allocation.Opening{Case: allocation.CaseLeftOut}, 0, "You left out every place."},
+		"no exchange rate":   {allocation.Opening{Case: allocation.CaseNext, First: &debt, Missing: []string{"CHF", "SEK"}}, 0, "That leaves out places in CHF, SEK, which have no exchange rate."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := webuitest.New(t)
+			api := newFake(app)
+			api.edit = func(p *allocation.Plan) {
+				p.Opening, p.Rest, p.Amount = test.opening, usd(test.rest), pointer(usd(500_00))
+			}
+			s := open(t, app, api, "/allocate")
+			s.WaitFor("the answer", has(s, test.want))
+		})
+	}
+}
+
+func TestConcerns(t *testing.T) {
+	for name, test := range map[string]struct {
+		concern      allocation.Concern
+		text, action string
+	}{
+		"short":  {allocation.Concern{Kind: allocation.ConcernShort, Amount: usd(120_00), Use: pointer(usd(380_00))}, "Everyday Checking has $1,980 free, $120 less than that.", "Use $380"},
+		"spoken": {allocation.Concern{Kind: allocation.ConcernSpoken, Amount: usd(140_00), Until: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Use: pointer(usd(360_00))}, "Bills and goals need $140 of this by Dec 31.", "Use $360"},
+		"keep":   {allocation.Concern{Kind: allocation.ConcernKeep, Amount: usd(410_00), Use: pointer(usd(410_00))}, "You want to keep $500 in cash. This would leave $410.", "Use $410"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := webuitest.New(t)
+			api := newFake(app)
+			api.edit = func(p *allocation.Plan) { p.Concern = &test.concern }
+			s := open(t, app, api, "/allocate?amount=500.00")
+			s.WaitFor("the concern", has(s, test.text))
+			s.Press("button", test.action)
+			used, _ := strings.CutPrefix(test.action, "Use $")
+			s.WaitFor("the amount in the field", func() bool { return s.Field("How much?").Value() == used+".00" })
+		})
+	}
+	t.Run("goals", func(t *testing.T) {
+		app := webuitest.New(t)
+		api := newFake(app)
+		api.edit = func(p *allocation.Plan) {
+			p.Concern = &allocation.Concern{Kind: allocation.ConcernGoals, Amount: usd(350_00)}
+		}
+		s := open(t, app, api, "/allocate")
+		s.WaitFor("the concern", has(s, "Your goals still need $350 this month."))
+		if href, _ := s.Find("link", "Set aside").Attr("href"); href != "/goals?open=aside" {
+			t.Errorf("the way to Goals goes to %q", href)
+		}
+	})
+}
+
+func TestEmpty(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate?member=sam")
+	s.WaitFor("the empty page", has(s, "Add a place for your money"))
+	s.Find("link", "Add account")
+	s.Find("link", "Add goal")
+}
+
+func TestNothingToShareFrom(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate?member=kim&amount=500")
+	s.WaitFor("what is missing", has(s, "Add a cash or savings account to share out money from it."))
+	if strings.Contains(s.Text(), "Check and share out") {
+		t.Error("money from nowhere can be shared out")
+	}
+}
+
+func TestTypingAnAmount(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate")
+	s.WaitFor("the order", has(s, "Your next money does most on Sapphire Card"))
+	s.Fill("How much?", "1,000")
+	s.WaitFor("the split", has(s, "of $1,000. 6 more places share the rest."))
+	if got := s.Field("How much?").Value(); got != "1,000" {
+		t.Errorf("what was typed became %q", got)
+	}
+	for _, wrong := range []string{"1,50", "-3", "0", "ten"} {
+		s.Fill("How much?", wrong)
+		s.WaitFor("the message about "+wrong, has(s, "Enter an amount above zero, such as 500."))
+		if !has(s, "of $1,000.")() {
+			t.Errorf("%q took the last split away", wrong)
+		}
+	}
+	s.User.Clear(s.Field("How much?"))
+	s.WaitFor("the order again", has(s, "Your next money does most on Sapphire Card"))
+	s.Press("button", "Use what you can spare, $1,412")
+	s.WaitFor("the split of it", has(s, "of $1,412."))
+}
+
+func TestAnotherAccount(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate?amount=100.00&account=reise")
+	s.WaitFor("euros", has(s, "of €100."))
+	s.Field("Where is it now?").Change("everyday")
+	s.WaitFor("dollars", has(s, "of $100."))
+}
+
+func TestShareOut(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?amount=500.00")
+	s.Press("button", "Check and share out")
+	s.WaitFor("what happens", has(s, "You transfer it from Everyday Checking"))
+	s.WaitFor("what is set aside", has(s, "Set aside in Everyday Checking"))
+	api.refuseNext(kernel.ErrConflict)
+	s.Press("button", "Share out $500")
+	s.WaitFor("the change", has(s, "Something changed. Check the amounts again."))
+	s.Press("button", "Share out $500")
+	s.WaitFor("the message", has(s, "Shared out $500"))
+	s.WaitFor("the order again", has(s, "Your next money does most on"))
+	s.WaitFor("the field to be empty", func() bool { return s.Field("How much?").Value() == "" })
+	s.Press("button", "Undo")
+	s.WaitFor("the message of Undo", hasNot(s, "Shared out $500"))
+
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if len(api.shares) != 2 {
+		t.Fatalf("shared out %d times", len(api.shares))
+	}
+	first, second := api.shares[0], api.shares[1]
+	if first.ID == "" || first.ID != second.ID {
+		t.Errorf("the same check has the ids %q and %q", first.ID, second.ID)
+	}
+	if second.Ask.Amount == nil || !second.Ask.Amount.Equal(usd(500_00)) || second.Ask.FromAccountID != "everyday" || second.Stamp == "" {
+		t.Errorf("asked for %+v", second)
+	}
+}
+
+func TestTooMuchCannotBeSharedOut(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate?amount=5000.00&open=share")
+	s.WaitFor("the reason", has(s, "Everyday Checking has $1,980 free, $3,020 less than that."))
+	if _, off := s.Find("button", "Check and share out").Attr("disabled"); !off {
+		t.Error("more than there is can be shared out")
+	}
+	if strings.Contains(s.Text(), "CashFlux moves no money") {
+		t.Error("the check is open")
+	}
+}
+
+func TestLeaveOutAndBringBack(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate")
+	s.Press("button", "More for Sapphire Card")
+	s.Press("menuitem", "Leave it out")
+	s.WaitFor("the message", has(s, "Sapphire Card left out"))
+	s.WaitFor("the next place", has(s, "Your next money does most for Trip to Portugal"))
+	s.WaitFor("the number", has(s, "Left out (5)"))
+	s.Press("button", "Bring back")
+	s.WaitFor("the message", has(s, "Sapphire Card is back"))
+	s.WaitFor("the place", has(s, "Your next money does most on Sapphire Card"))
+	if !api.called("out account:sapphire") || !api.called("back account:sapphire") {
+		t.Errorf("the kernel was asked for %q", api.calls)
+	}
+}
+
+func TestOnePlace(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?amount=500.00&open=account:sapphire")
+	s.WaitFor("the reason", has(s, "It costs you 22% a year, more than any other place earns."))
+	s.WaitFor("the plan", has(s, "It comes first because it is your next step in Fix my finances."))
+	s.WaitFor("the points", has(s, "What decides: 60 of 100"))
+	s.WaitFor("the comparison", has(s, "If all $500 went there"))
+	s.WaitFor("a year", has(s, "$110 a year"))
+	if href, _ := s.Find("link", "Open the debt").Attr("href"); href != "/debt?open=sapphire" {
+		t.Errorf("the debt is at %q", href)
+	}
+	s.Press("button", "Leave it out")
+	s.WaitFor("the drawer to close", hasNot(s, "What decides"))
+}
+
+func TestPlaceThatIsGone(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate?open=goal:nobody")
+	s.Press("button", "Close")
+	s.WaitFor("the page", has(s, "What comes first"))
+}
+
+func TestTransfersStillToMake(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate")
+	s.WaitFor("where it comes from", has(s, "from Everyday Checking, since Dec 12"))
+	s.WaitFor("the other currency", has(s, "Arrives as €138.89"))
+	var links []string
+	for _, link := range s.QueryAll("a") {
+		if href, _ := link.Attr("href"); strings.Contains(href, "open=transfer") {
+			links = append(links, href)
+		}
+	}
+	if want := "/accounts?account=everyday&amount=200.00&open=transfer&to=car"; !slices.Contains(links, want) {
+		t.Errorf("the transfers lead to %q, not to %q", links, want)
+	}
+}
+
+func TestTakingTransfersOffTheList(t *testing.T) {
+	for entry, want := range map[string]struct{ said, call string }{
+		"It is done":           {"Transfer to Car Loan done", "transferred w2"},
+		"Take it off the list": {"Car Loan taken off the list", "forget w2"},
+	} {
+		app := webuitest.New(t)
+		api := newFake(app)
+		s := open(t, app, api, "/allocate")
+		s.Press("button", "More for Car Loan")
+		s.Press("menuitem", entry)
+		s.WaitFor("the message", has(s, want.said))
+		s.WaitFor("the row to go", hasNot(s, "since Dec 12"))
+		if !api.called(want.call) {
+			t.Errorf("the kernel was asked for %q", api.calls)
+		}
+	}
+}
+
+func TestChangeRules(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?open=rules")
+	s.WaitFor("the advice", has(s, "“Paying off debt” fits you: you owe money at 22% a year."))
+	s.WaitFor("the cash", has(s, "You keep $500 in cash."))
+	s.Field("What comes first").Change(allocation.MixDebt)
+	s.Fill("No place gets more than", "0")
+	api.refuseNext(&kernel.InvalidError{Problems: []kernel.Problem{{Field: "most", Code: allocation.ProblemMost}}})
+	s.Press("button", "Save changes")
+	s.WaitFor("the refused limit", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) > 0 })
+	s.Fill("No place gets more than", "250")
+	s.Press("button", "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
+	s.WaitFor("the rules on the page", has(s, "Paying off debt"))
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	last := api.rules[len(api.rules)-1]
+	if last.MixID != allocation.MixDebt || last.Most == nil || !last.Most.Equal(usd(250_00)) || last.Stamp == "" || len(last.Points) != 4 {
+		t.Errorf("saved %+v", last)
+	}
+}
+
+func TestOwnMix(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?open=rules")
+	s.WaitFor("the form", has(s, "Never take money from"))
+	if strings.Contains(s.Text(), "Clears a debt") {
+		t.Error("the weights show although a mix is chosen")
+	}
+	s.Field("What comes first").Change("")
+	s.WaitFor("the weights", has(s, "Clears a debt"))
+	s.Find("combobox", "Clears a debt").Change("40")
+	s.Press("button", "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
+	s.WaitFor("the rules on the page", has(s, "Your own mix"))
+
+	s.Press("button", "Change")
+	s.Press("button", "Save as my own")
+	s.WaitFor("the missing name", has(s, "Give it a name."))
+	s.Fill("Name your mix", "Card first")
+	s.Press("button", "Save as my own")
+	s.WaitFor("the message", has(s, "Card first saved"))
+
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if got, want := api.rules[0].Weights, (allocation.Weights{Interest: 10, Safe: 10, Access: 10, Debt: 40, Goal: 10}); api.rules[0].MixID != "" || got != want {
+		t.Errorf("saved %q with %+v", api.rules[0].MixID, got)
+	}
+	if mix := api.mixes[0]; mix.ID == "" || mix.Name != "Card first" || mix.Weights.Debt != 40 {
+		t.Errorf("named %+v", mix)
+	}
+}
+
+func TestPoints(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?open=rules")
+	s.Press("button", "Change how safe places are")
+	var safe *testkit.TestEl // Screen.Field cannot find an id with points in it
+	s.WaitFor("the field", func() bool {
+		for _, input := range s.QueryAll("input") {
+			if id, _ := input.Attr("id"); strings.HasSuffix(id, "points.investment.safe") {
+				safe = input
+			}
+		}
+		return safe != nil
+	})
+	s.User.Clear(safe)
+	s.User.Type(safe, "55")
+	s.Press("button", "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if got := api.rules[0].Points; got[1] != (allocation.Points{Kind: allocation.Investment, Safe: 55, Access: 70}) || got[0].Safe != 100 {
+		t.Errorf("saved %+v", got)
+	}
+}
+
+func TestSomebodyElseChangedTheRules(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?open=rules")
+	s.Fill("No place gets more than", "250")
+	api.refuseNext(kernel.ErrConflict)
+	s.Press("button", "Save changes")
+	s.WaitFor("the explanation", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+	if got := s.Field("No place gets more than").Value(); got != "250" {
+		t.Errorf("the form lost what was typed: %q", got)
+	}
+}
+
+func TestViewersOnlyLook(t *testing.T) {
+	for _, address := range []string{"/allocate?member=maya&amount=500.00", "/allocate?member=maya&open=rules", "/allocate?member=maya&amount=500.00&open=share"} {
+		app := webuitest.New(t)
+		app.Identity.Become(domain.RoleViewer)
+		s := open(t, app, newFake(app), address)
+		s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
+		for _, word := range []string{"Check and share out", "Leave it out", "Enter transfer", "Add its interest rate", "Save changes", "CashFlux moves no money"} {
+			if strings.Contains(s.Text(), word) {
+				t.Errorf("%s offers a viewer %q", address, word)
+			}
+		}
+	}
+}
+
+func TestFailureKeepsTheAmount(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, broken{page.Example()}, "/allocate?amount=500.00")
+	s.WaitFor("a way to try again", func() bool { return strings.Contains(s.Text(), "Try again") })
+}
+
+type broken struct{ allocation.API }
+
+func (broken) Plan(context.Context, allocation.Ask) (allocation.Plan, error) {
+	return allocation.Plan{}, errors.New("the disk is gone")
+}
