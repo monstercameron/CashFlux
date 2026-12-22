@@ -10,7 +10,7 @@ Baseline: [pages/about.md](../pages/about.md). Issues #453, #454. No kernel area
 
 One state, for everybody:
 
-> CashFlux is a budgeting app that keeps your data **on this device**. Cloud sync is off by default.
+> CashFlux is a budgeting app that keeps your data on **this device**. Cloud sync is off by default.
 
 It joins the old tagline and two of the three old chips. It does not claim whether sync is on right now, because the page reads no settings. Attention: never. No main action, no "More".
 
@@ -80,11 +80,11 @@ A wide window adds only the second column. Text never gets wider than 64 charact
 | Part | Component and options | Data | Action |
 | --- | --- | --- | --- |
 | Head, answer | `design.Page` with `Title`, `Opening`: `design.Say("web.about.answer", design.Figure("place", …, design.Plain))` | fixed | |
-| Each section | `widgets.SpecSection`: `Title`, `HeadingLevel: 2`, `HeadingWidth: HeadingWidthCompact`, `RuleStyle: RuleSubtle`. No panels: this is a text, not a set of cards | | |
+| Each section | `widgets.SpecSection`: `Title`, `RuleStyle: RuleSubtle`, the standard heading width (the compact one does not stack on a phone, [GoWebFrameWidgets#235](https://github.com/monstercameron/GoWebFrameWidgets/issues/235)). No panels: this is a text, not a set of cards | | |
 | Paragraphs | `h.P(ds.Prose, kit.Msg(key).Node(ctx))`, one per message | fixed | |
 | Link at the end of a section | `kit.Link`, on a line of its own | | `/settings?view=data`, `/settings?view=cloud`, `/settings?view=ai` |
 | Version, changes, source | `widgets.Descriptions`, `Inline: true`; the links are `kit.Link` with `External: true`, which opens a new tab and says so | `version.Label()` | the three addresses of the baseline, changelog and source |
-| License | `kit.Disclosure`, `Quiet: true`, closed. Inside, the text of `LICENSE` word for word: one `h.P(ds.Prose, …)` per paragraph in a `div` with `lang="en"` | a constant in `license.go` | |
+| License | `kit.Disclosure`, `Quiet: true`, closed. Inside, the text of `LICENSE` word for word: one `h.P(ds.Prose, …)` with `lang="en"` per paragraph, in a `widgets.Stack` | a constant in `license.go` | |
 
 The license is not a message, because a translation of it would not be the license. A test compares the constant with the file `LICENSE`, and the version on the page with `version.Label()`.
 
@@ -125,8 +125,8 @@ Keys start with `web.about.`. No plural forms. The last column says what differs
 | Key | Text | Changed |
 | --- | --- | --- |
 | `title` | About | |
-| `answer` | CashFlux is a budgeting app that keeps your data {place}. Cloud sync is off by default. | new sentence, old facts |
-| `answer.place` | on this device | |
+| `answer` | CashFlux is a budgeting app that keeps your data on {place}. Cloud sync is off by default. | new sentence, old facts |
+| `answer.place` | this device | |
 | `privacy` | Privacy and your data | "&" |
 | `privacy.local` | CashFlux is local-first. Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first. | corrected |
 | `privacy.export` | You can export a full backup of your data at any time from Settings, under Data. The app works offline. It asks its own site for new versions. Nothing about you or your money is sent unless you turn on a feature that does. | corrected |
