@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+
+// Package counted decides what a transaction counts as: spending, income, money moved between the
+// household's own accounts, or nothing. Every page that adds transactions up asks it, so that the
+// same figure is the same everywhere (#554).
+//
+// The rules:
+//   - A transfer is neither spending nor income.
+//   - A transaction that is left out of reports counts as nothing.
+//   - Money back that is linked to its purchase is taken off the purchase, on the day of the
+//     purchase. It is no income.
+//   - A split counts by its lines. With a question about a category or a person only the lines that
+//     fit count.
+//   - A payment in another currency is converted and rounded once. Its lines share the converted
+//     amount, so that they always add up to it.
+package counted
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
+)
+
+// Kind is what a transaction counts as.
+type Kind int
+
+// The kinds.
+const (
+	Nothing Kind = iota // left out of reports
+	Spent
+	Income
+	Moved
+)
+
+// Entry is what one transaction counts for.
+type Entry struct {
+	Kind Kind
+	// Own is the amount in the currency of the transaction, after money back: negative for money out.
+	Own money.Money
+	// Value is the same in the household's currency. NoRate is set instead when there is no exchange
+	// rate for it.
+	Value  money.Money
+	NoRate bool
+	// Lines are the lines of a split, or one line for the whole transaction. They add up to Own and
+	// to Value.
+	Lines []Line
+}
+
+// Line is a part of a transaction that has a category of its own.
+type Line struct {
+	CategoryID string
+	Split      domain.CategorySplit // empty when the transaction is not split
+	Own        money.Money
+	Value      money.Money
+}
+
+// Counter counts transactions of one household.
+type Counter struct {
+	rates currency.Rates
+	// back is what refunds take off a purchase, and off the refund itself.
+	back map[string]money.Money
+}
+
+// New returns a Counter. It needs all transactions and links, also those outside the period that is
+// asked about: a refund in March belongs to a purchase in February. Amounts are converted to
+// rates.Base.
+func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates) Counter {
+	linked := make(map[string]bool)
+	for _, link := range links {
+		if link.Kind == domain.TxnLinkRefundPair {
+			for _, id := range link.TxnIDs {
+				linked[id] = true
+			}
+		}
+	}
+	var rows []domain.Transaction
+	if len(linked) > 0 {
+		for _, t := range all {
+			if linked[t.ID] {
+				rows = append(rows, t)
+			}
+		}
+	}
+	return Counter{rates: rates, back: txnlinks.NetAdjustments(rows, links)}
+}
+
+// Back returns how much of a purchase came back, or how much of a refund belongs to a purchase.
+func (c Counter) Back(transactionID string) (money.Money, bool) {
+	amount, ok := c.back[transactionID]
+	return amount.Abs(), ok
+}
+
+// Count returns what a transaction counts for. The error is an amount too large to work with.
+func (c Counter) Count(t domain.Transaction) (Entry, error) {
+	entry := Entry{Kind: kindOf(t), Own: t.Amount}
+	lines := t.Splits
+	if back, ok := c.back[t.ID]; ok {
+		own, err := t.Amount.Add(back)
+		if err != nil {
+			return Entry{}, fmt.Errorf("counted: money back on %s: %w", t.ID, err)
+		}
+		entry.Own = own
+		if t.HasSplits() {
+			lines = txnlinks.ScaleSplits(lines, t.Amount.Amount, own.Amount)
+		}
+	}
+	amounts := []money.Money{entry.Own}
+	entry.Lines = []Line{{CategoryID: t.CategoryID, Own: entry.Own}}
+	if t.HasSplits() && domain.SplitsReconcile(entry.Own, lines) {
+		amounts, entry.Lines = nil, nil
+		for i, line := range lines {
+			own := money.New(line.Amount.Amount, entry.Own.Currency)
+			amounts = append(amounts, own)
+			entry.Lines = append(entry.Lines, Line{CategoryID: line.CategoryID, Split: t.Splits[i], Own: own})
+		}
+	}
+	values, err := shares(amounts, c.convert)
+	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		entry.NoRate = true
+		return entry, nil
+	}
+	if err != nil {
+		return Entry{}, fmt.Errorf("counted: convert %s: %w", t.ID, err)
+	}
+	entry.Value = money.Zero(c.rates.Base)
+	for i, value := range values {
+		entry.Lines[i].Value = value
+		if entry.Value, err = entry.Value.Add(value); err != nil {
+			return Entry{}, fmt.Errorf("counted: add up %s: %w", t.ID, err)
+		}
+	}
+	return entry, nil
+}
+
+func (c Counter) convert(m money.Money) (money.Money, error) { return c.rates.Convert(m, c.rates.Base) }
+
+func kindOf(t domain.Transaction) Kind {
+	switch {
+	case !t.CountsInReports():
+		return Nothing
+	case t.IsTransfer():
+		return Moved
+	case t.Amount.IsNegative():
+		return Spent
+	default:
+		return Income
+	}
+}
+
+// Of returns the part of an entry whose lines fit. It reports false when none does. A transaction
+// that is not split has one line, whose Split is empty.
+func (e Entry) Of(fits func(Line) bool) (Entry, bool, error) {
+	part := e
+	part.Lines = nil
+	part.Own, part.Value = money.Zero(e.Own.Currency), money.Zero(e.Value.Currency)
+	var err error
+	for _, line := range e.Lines {
+		if !fits(line) {
+			continue
+		}
+		part.Lines = append(part.Lines, line)
+		if part.Own, err = part.Own.Add(line.Own); err != nil {
+			return Entry{}, false, fmt.Errorf("counted: add up lines: %w", err)
+		}
+		if e.NoRate {
+			continue
+		}
+		if part.Value, err = part.Value.Add(line.Value); err != nil {
+			return Entry{}, false, fmt.Errorf("counted: add up converted lines: %w", err)
+		}
+	}
+	return part, len(part.Lines) > 0, nil
+}
+
+// shares converts the parts of an amount so that they add up to the converted amount: each gets what
+// the converted running total gains by it. Proved in formal/lean/CashFlux/Counted.lean.
+func shares(parts []money.Money, convert func(money.Money) (money.Money, error)) ([]money.Money, error) {
+	out := make([]money.Money, 0, len(parts))
+	var total, before money.Money
+	for i, part := range parts {
+		if i == 0 {
+			total = part
+		} else {
+			var err error
+			if total, err = total.Add(part); err != nil {
+				return nil, err
+			}
+		}
+		now, err := convert(total)
+		if err != nil {
+			return nil, err
+		}
+		share := now
+		if i > 0 {
+			if share, err = now.Sub(before); err != nil {
+				return nil, err
+			}
+		}
+		out, before = append(out, share), now
+	}
+	return out, nil
+}
