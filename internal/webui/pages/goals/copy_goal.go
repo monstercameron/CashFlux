@@ -59,7 +59,8 @@ var sectionCopy = i18n.Catalog{
 		"web.goals.try.month":   "Reached in {month}.",
 		"web.goals.try.same":    "Reached in {month}, as now.",
 		"web.goals.try.never":   "That is not enough to get there.",
-		"web.goals.try.tooMuch": "That is {amount} more than a usual month leaves for it.",
+		"web.goals.try.tooMuch": "A usual month leaves {amount} less for it.",
+		"web.goals.try.wanted":  "With that, it would be reached in {month}.",
 		"web.goals.try.use":     "Use this amount",
 		"web.goals.try.used":    "{goal} has a new monthly amount",
 

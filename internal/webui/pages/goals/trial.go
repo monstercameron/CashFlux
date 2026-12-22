@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -163,29 +164,16 @@ func (p *page) trialActions(ctx context.Context, id string, name rx.Getter[strin
 	}})
 }
 
-// whatComes says when a goal is reached with an amount a month, how much of that a usual month does
-// not leave, and what it does to the first of the other goals.
+// whatComes says when a goal is reached with an amount a month and what it does to the first of the
+// other goals.
 func whatComes(name, id string, stop goals.Stop) []design.Sentence {
-	end := stop.Ends[id]
-	parts := []design.Part{design.Word("goal", name), design.Figure("month", monthOf(end), design.Plain), design.Word("amount", design.AmountText(stop.Monthly))}
 	key := "web.goals.trial."
-	var out []design.Sentence
-	switch o := stop.Outcome; {
-	case end.IsZero():
-		out = append(out, design.Say(key+"never", parts...))
-	case o.TooMuch == nil && (o.Kind == goals.Sooner || o.Kind == goals.Later):
-		out = append(out, design.Sentence{Key: key + string(o.Kind), Count: o.Months, Plural: true, Parts: parts})
-	default:
-		out = append(out, design.Say(key+"month", parts...))
-	}
-	if over := stop.Outcome.TooMuch; over != nil {
-		out = append(out, design.Say(key+"tooMuch", amountPart("amount", over)))
-	}
+	out := reached(key, name, stop, stop.Ends[id])
 	if len(stop.Moved) == 0 {
 		return out
 	}
 	other := stop.Moved[0]
-	parts = []design.Part{design.Word("goal", other.Goal), design.Word("month", monthOf(other.Finish)), design.Word("was", monthOf(other.Was))}
+	parts := []design.Part{design.Word("goal", other.Goal), design.Word("month", monthOf(other.Finish)), design.Word("was", monthOf(other.Was))}
 	switch {
 	case other.Finish.IsZero():
 		out = append(out, design.Say(key+"stops", parts...))
@@ -198,4 +186,31 @@ func whatComes(name, id string, stop goals.Stop) []design.Sentence {
 		out = append(out, design.SayCount(key+"more", more))
 	}
 	return out
+}
+
+// reached says the month a goal is reached in. When a usual month does not leave the amount, it also
+// says what the amount would do if it were found.
+func reached(key, name string, stop goals.Stop, end time.Time) []design.Sentence {
+	o, month := stop.Outcome, monthOf(end)
+	say := func(key string, month design.Part) design.Sentence {
+		return design.Say(key, design.Word("goal", name), design.Word("amount", design.AmountText(stop.Monthly)), design.Word("short", textOf(o.TooMuch)), month)
+	}
+	inBold := design.Figure("month", month, design.Plain)
+	switch found := monthOf(o.Finish); {
+	case o.TooMuch != nil && found == month && !end.IsZero():
+		return []design.Sentence{say(key+"anyway", inBold)}
+	case o.TooMuch != nil && !o.Finish.IsZero():
+		lacks := key + "lacks"
+		if end.IsZero() {
+			lacks += "All"
+		}
+		return []design.Sentence{say(key+"wanted", design.Word("month", found)), say(lacks, inBold)}
+	case end.IsZero():
+		return []design.Sentence{say(key+"never", inBold)}
+	case o.Kind == goals.Sooner || o.Kind == goals.Later:
+		out := say(key+string(o.Kind), inBold)
+		out.Count, out.Plural = o.Months, true
+		return []design.Sentence{out}
+	}
+	return []design.Sentence{say(key+"month", inBold)}
 }

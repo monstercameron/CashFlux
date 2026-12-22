@@ -26,8 +26,7 @@ type Way struct {
 	Tone       Tone
 	// From is where it began. When that is not known, zero, the way starts at the line of today.
 	From time.Time
-	// Day is the day it is meant for, drawn as a flag. Without one the way leads to End, and its ink
-	// reaches to today.
+	// Day is the day it is meant for, drawn as a flag. Without one the way leads to End.
 	Day time.Time
 	// End is where it comes to an end as things go, drawn as a knob; zero is never. EndText stands
 	// beside the knob: "Mar 2028". Ends says the same for those who do not see it.
@@ -155,7 +154,11 @@ func (o WaysOpts) laid(t *rx.Track) []drawnWay {
 		case w.Done:
 			d.to, d.ink = d.today, d.today
 		default:
-			d.to, d.ink = d.end, d.today
+			until := d.end
+			if w.Tried && !w.Was.IsZero() { // trying an amount saves nothing
+				until = d.was
+			}
+			d.to, d.ink = d.end, d.from+(until-d.from)*float64(w.Percent)/100
 		}
 		if w.Done {
 			d.ink = d.to
@@ -239,7 +242,13 @@ var (
 		return css.Style(css.Decls("height: 1.25rem; padding-inline: var(--fw-space-xs); font-size: var(--fw-text-sm); line-height: 1; color: var(--fw-muted)"),
 			css.Container(wideWays, css.Decls(wayColumns)))
 	}}
-	wayYears = ds.Lazy{Build: func() css.Sheet {
+	// On a phone the text of a row stands between its lane and what is above it, so today is named
+	// below the last lane.
+	wayTodayRow = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("order: 1"), css.Container(wideWays, css.Decls("order: -1")))
+	}}
+	wayYearRow = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("order: 2")) }}
+	wayYears   = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; height: 1.5rem; border-block-start: var(--fw-border-width) solid var(--fw-border-strong); padding-block-start: var(--fw-space-2xs); font-size: var(--fw-text-xs); font-variant-numeric: lining-nums; overflow: clip"),
 			css.Container(wideWays, css.Decls("grid-column: 2")))
 	}}
@@ -264,7 +273,7 @@ func (o WaysOpts) draw(ctx context.Context, s *stage) h.Node {
 
 // head names the line of today.
 func (o WaysOpts) head(ctx context.Context) h.Node {
-	return h.Div(wayHead.Sheet(), h.Aria("hidden", "true"), h.Div(paceHeadLane.Sheet(),
+	return h.Div(wayHead.Sheet(), wayTodayRow.Sheet(), h.Aria("hidden", "true"), h.Div(paceHeadLane.Sheet(),
 		h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(o.line(t).place(o.Today)) }), h.T(i18n.T(ctx, "web.picture.today")))))
 }
 
@@ -274,7 +283,7 @@ func (o WaysOpts) years() h.Node {
 		line := o.line(t)
 		return slices.DeleteFunc(thinned(calendar(line.first, line.last, line.place)), func(d dayLabel) bool { return d.at < 0.04 || d.at > 0.96 })
 	}
-	return h.Div(wayHead.Sheet(), h.Aria("hidden", "true"), h.Div(wayYears.Sheet(), h.ForSlice(labels, func(d dayLabel) string { return d.text + percent(d.at) }, func(a, b dayLabel) bool { return a == b },
+	return h.Div(wayHead.Sheet(), wayYearRow.Sheet(), h.Aria("hidden", "true"), h.Div(wayYears.Sheet(), h.ForSlice(labels, func(d dayLabel) string { return d.text + percent(d.at) }, func(a, b dayLabel) bool { return a == b },
 		func(_ context.Context, item rx.Read[dayLabel], _ rx.Read[int]) h.Node {
 			return h.Span(wayYear.Sheet(), css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), h.T(item.Peek().text))
 		})))

@@ -81,10 +81,12 @@ func value(amount *money.Money) money.Money {
 func outcome(o goals.Outcome) []design.Sentence {
 	var out []design.Sentence
 	month := design.Word("month", monthOf(o.Finish))
-	switch o.Kind {
-	case goals.NoOutcome:
+	switch {
+	case o.Kind == goals.NoOutcome:
 		return nil
-	case goals.Sooner, goals.Later:
+	case o.TooMuch != nil && o.Kind != goals.Never: // the month it would be, if the money were there
+		out = append(out, design.Say("web.goals.try.wanted", month))
+	case o.Kind == goals.Sooner, o.Kind == goals.Later:
 		out = append(out, design.Sentence{Key: "web.goals.try." + string(o.Kind), Count: o.Months, Plural: true, Parts: []design.Part{month}})
 	default:
 		out = append(out, design.Say("web.goals.try."+string(o.Kind), month))

@@ -65,6 +65,21 @@ func TestAnUnknownBeginningClaimsNothing(t *testing.T) {
 	}
 }
 
+func TestAWayWithoutADayIsInkedAsFarAsItIs(t *testing.T) {
+	s := ways(t, nil, rx.Const([]design.Way{
+		{ID: "bikes", Name: "Bikes", From: onMonth(2026, time.May), Waits: true}, {ID: "boat", Name: "Boat", From: onMonth(2026, time.May), End: onMonth(2027, time.May), Percent: 50},
+	}))
+	part := func(id, name, end string) float64 {
+		return share(t, s, `[data-way="`+id+`"] [data-part="`+name+`"]`, end)
+	}
+	if start, stop := part("bikes", "ink", "--start"), part("bikes", "ink", "--stop"); start != stop {
+		t.Errorf("nothing saved is inked from %.1f%% to %.1f%%", start, stop)
+	}
+	if got, want := part("boat", "ink", "--stop"), (part("boat", "road", "--start")+part("boat", "road", "--stop"))/2; math.Abs(got-want) > 0.1 {
+		t.Errorf("half of the way is inked to %.1f%% instead of %.1f%%", got, want)
+	}
+}
+
 func TestTryingMovesOnlyTheEnd(t *testing.T) {
 	end := rx.New(onMonth(2027, time.March))
 	s := ways(t, nil, func(t *rx.Track) []design.Way {

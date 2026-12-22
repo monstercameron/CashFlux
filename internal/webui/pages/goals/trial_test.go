@@ -16,7 +16,10 @@ import (
 )
 
 // share is a household with two goals that want the same money: what one gets, the other lacks.
-type share struct{ goals.API }
+type share struct {
+	goals.API
+	most time.Time // the end of the boat with the most a month
+}
 
 func (a share) Page(ctx context.Context, view goals.View) (goals.Page, error) {
 	out, err := a.API.Page(ctx, view)
@@ -39,7 +42,8 @@ func (a share) Trial(_ context.Context, id string) (goals.Trial, error) {
 	more := stop(200_00, goals.Sooner, 4, day(2027, 4, 1))
 	more.Ends["roof"] = day(2028, 1, 1)
 	more.Moved = []goals.Moved{{GoalID: "roof", Goal: "Roof", Was: day(2027, 9, 1), Finish: day(2028, 1, 1)}}
-	most := stop(300_00, goals.Sooner, 5, day(2027, 4, 1))
+	most := stop(300_00, goals.Sooner, 5, day(2027, 3, 1))
+	most.Ends["boat"] = a.most
 	over := usd(100_00)
 	most.Outcome.TooMuch = &over
 	return goals.Trial{GoalID: id, Now: 1, Stops: []goals.Stop{never, stop(100_00, goals.Same, 0, day(2027, 8, 1)), more, most}}, nil
@@ -49,7 +53,7 @@ func (a share) SetPlan(context.Context, string, *money.Money) (kernel.Receipt, e
 	return kernel.Receipt{}, nil
 }
 
-func sharing(f *fake) { f.API = share{f.API} }
+func sharing(f *fake) { f.API = share{f.API, day(2027, 6, 1)} }
 
 func (s screen) way(id string) string {
 	var out string
@@ -97,10 +101,28 @@ func TestKeepingAnAmount(t *testing.T) {
 
 func TestBackToNow(t *testing.T) {
 	s := open(t, "/goals?try=boat&with=30000", sharing)
-	s.sees("With $300 a month, Boat is reached in April 2027.", "That is $100 more than a usual month leaves for it.")
+	s.sees("With $300 a month, Boat would be reached in March 2027. A usual month leaves $100 less for it, so it becomes June 2027.")
 	s.Press("button", "Back to now")
 	s.sees("With $100 a month, Boat is reached in August 2027.")
 	s.lacks("Use this amount")
+}
+
+// TestWhatAMonthDoesNotLeave covers amounts that a usual month does not leave: the page says what they
+// would do and what becomes of the goal.
+func TestWhatAMonthDoesNotLeave(t *testing.T) {
+	for name, tc := range map[string]struct {
+		end  time.Time
+		want string
+	}{
+		"later":         {day(2027, 6, 1), "Boat would be reached in March 2027. A usual month leaves $100 less for it, so it becomes June 2027."},
+		"never":         {time.Time{}, "Boat would be reached in March 2027. A usual month leaves $100 less for it, so it is not reached as things go."},
+		"just the same": {day(2027, 3, 1), "Boat is reached in March 2027, although a usual month leaves $100 less for it."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := open(t, "/goals?try=boat&with=30000", func(f *fake) { f.API = share{f.API, tc.end} })
+			s.sees("With $300 a month, " + tc.want)
+		})
+	}
 }
 
 func TestAnotherGoalCanBeTried(t *testing.T) {
