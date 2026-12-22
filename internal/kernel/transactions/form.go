@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/accountselect"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// payeeLimit is how many payees a form offers.
+const payeeLimit = 50
+
+func (s service) Form(ctx context.Context, transactionID string, seed Seed) (Form, error) {
+	return query(ctx, s, func(b *books) (Form, error) {
+		if transactionID == "" {
+			return b.newForm(seed, s.k.Actor().MemberID)
+		}
+		return b.formOf(transactionID)
+	})
+}
+
+// blank is a form with what it offers and nothing filled in.
+func (b *books) blank() (Form, error) {
+	out := Form{Payees: b.payees(), Spending: b.tree(domain.KindExpense), Income: b.tree(domain.KindIncome),
+		Members: b.memberChoices(), Tags: b.tags(), Accounts: b.accountChoices(func(domain.Account) bool { return true })}
+	templates, err := readTemplates(b.r)
+	if err != nil {
+		return Form{}, err
+	}
+	out.HasTemplates = len(templates.Items) > 0
+	if out.Events, err = b.events(); err != nil {
+		return Form{}, err
+	}
+	out.Fields, err = ownFields(b.r)
+	return out, err
+}
+
+func (b *books) newForm(seed Seed, memberID string) (Form, error) {
+	out, err := b.blank()
+	if err != nil {
+		return Form{}, err
+	}
+	draft := &out.Draft
+	if err := b.fromTemplate(draft, seed.TemplateID); err != nil {
+		return Form{}, err
+	}
+	if a, ok := b.account[seed.AccountID]; ok && !a.Archived {
+		draft.AccountID = a.ID
+	}
+	if c, ok := b.category[seed.CategoryID]; ok {
+		draft.CategoryID, draft.ComesIn = c.ID, c.Kind == domain.KindIncome
+	}
+	if seed.EventID != "" && slices.ContainsFunc(out.Events, func(c Choice) bool { return c.ID == seed.EventID }) {
+		draft.EventID = seed.EventID
+	}
+	for _, id := range seed.MemberIDs {
+		if _, ok := b.member[id]; ok {
+			draft.MemberIDs = append(draft.MemberIDs, id)
+		}
+	}
+	draft.Payee = cmp.Or(strings.TrimSpace(seed.Payee), draft.Payee)
+	if !seed.Day.IsZero() {
+		draft.Day = dateutil.CalendarDayUTC(seed.Day)
+	}
+	if seed.Amount != nil && !seed.Amount.IsZero() {
+		size, err := seed.Amount.AbsChecked()
+		if err != nil {
+			return Form{}, err
+		}
+		draft.Amount, draft.ComesIn = &size, seed.Amount.IsPositive()
+	}
+	if seed.Line != "" {
+		if err := b.fromLine(draft, seed.Line, memberID); err != nil {
+			return Form{}, err
+		}
+	}
+	if draft.AccountID == "" {
+		if draft.AccountID, err = b.usualAccount(memberID); err != nil {
+			return Form{}, err
+		}
+	}
+	if draft.Day.IsZero() {
+		draft.Day = b.today
+	}
+	if account := b.account[draft.AccountID]; draft.Amount != nil && draft.Amount.Currency != account.Currency {
+		draft.Amount = nil
+	}
+	return out, nil
+}
+
+// formOf fills a form in with a transaction. A transfer is shown from the side the money left, so
+// that what is asked for as received is what arrived.
+func (b *books) formOf(id string) (Form, error) {
+	t, err := b.one(id)
+	if err != nil {
+		return Form{}, err
+	}
+	other, paired := b.sides.Of(id)
+	if paired && b.arrives(t) && !b.arrives(other) {
+		t, other = other, t
+	}
+	out, err := b.blank()
+	if err != nil {
+		return Form{}, err
+	}
+	out.Accounts = b.accountChoices(func(a domain.Account) bool { return a.Currency == t.Amount.Currency })
+	if out.Draft, err = b.draftOf(t); err != nil {
+		return Form{}, err
+	}
+	ref, err := b.ref(t.ID)
+	if err != nil {
+		return Form{}, err
+	}
+	out.Stamp, out.Split, out.MatchedOn = ref.Stamp, t.HasSplits(), b.matchedOn(t)
+	if t.IsTransfer() {
+		out.Transfer, out.OtherAccount = true, b.account[t.TransferAccountID].Name
+	}
+	if paired && other.Amount.Currency != t.Amount.Currency {
+		out.TwoCurrency = true
+		arrived, err := other.Amount.AbsChecked()
+		if err != nil {
+			return Form{}, err
+		}
+		out.Received = &arrived
+	}
+	return out, nil
+}
+
+// draftOf is a transaction as a form shows it.
+func (b *books) draftOf(t domain.Transaction) (Draft, error) {
+	size, err := t.Amount.AbsChecked()
+	if err != nil {
+		return Draft{}, err
+	}
+	out := Draft{ID: t.ID, Amount: &size, ComesIn: !t.Amount.IsNegative(), CategoryID: t.CategoryID, AccountID: t.AccountID,
+		Day: dateutil.CalendarDayUTC(t.Date), Note: t.Note, Tags: slices.Clone(t.Tags), MemberIDs: t.Owners(), Cleared: t.Cleared,
+		LeftOut: t.ExcludeFromReports, Custom: maps.Clone(t.Custom)}
+	if !t.IsTransfer() {
+		out.Payee = b.payee(t)
+	}
+	out.EventID = b.eventOf(t.ID).EventID
+	return out, nil
+}
+
+// usualAccount is where a new transaction goes when nobody says so.
+func (b *books) usualAccount(memberID string) (string, error) {
+	household, err := kernel.Settings(b.r)
+	if err != nil {
+		return "", err
+	}
+	for _, id := range []string{b.member[memberID].Prefs.DefaultAccountID, household.DefaultAccountID} {
+		if a, ok := b.account[id]; ok && !a.Archived {
+			return id, nil
+		}
+	}
+	if id := accountselect.DefaultIDAt(b.accounts, b.all, "", b.today); id != "" {
+		return id, nil
+	}
+	for _, a := range b.accounts {
+		if !a.Archived {
+			return a.ID, nil
+		}
+	}
+	return "", nil
+}
+
+func (b *books) accountChoices(fits func(domain.Account) bool) []AccountChoice {
+	var out []AccountChoice
+	for _, a := range b.accounts {
+		if !a.Archived && fits(a) {
+			out = append(out, AccountChoice{ID: a.ID, Name: a.Name, Currency: a.Currency})
+		}
+	}
+	return out
+}
+
+// newest returns all transactions, the newest first.
+func (b *books) newest() []domain.Transaction {
+	rows := slices.Clone(b.all)
+	slices.SortStableFunc(rows, newestFirst)
+	return rows
+}
+
+// payees returns whom the household paid or was paid by last, with how that was filed.
+func (b *books) payees() []Payee {
+	var out []Payee
+	seen := map[string]bool{}
+	for _, t := range b.newest() {
+		shop := b.shop(t)
+		if t.IsTransfer() || t.IsBalanceCheckpoint() || shop == "" || seen[shop] {
+			continue
+		}
+		seen[shop] = true
+		out = append(out, b.payeeAsIn(t))
+		if len(out) == payeeLimit {
+			break
+		}
+	}
+	return out
+}
+
+func (b *books) payeeAsIn(t domain.Transaction) Payee {
+	p := Payee{Name: b.payee(t), ComesIn: t.Amount.IsPositive()}
+	if _, ok := b.category[t.CategoryID]; ok {
+		p.CategoryID = t.CategoryID
+	}
+	if a, ok := b.account[t.AccountID]; ok && !a.Archived {
+		p.AccountID = a.ID
+	}
+	return p
+}
+
+// tags returns the tags the household uses, each once, in the way it was written first.
+func (b *books) tags() []string {
+	written := map[string]string{}
+	for _, t := range b.all {
+		for _, tag := range t.Tags {
+			tag = strings.TrimSpace(tag)
+			if key := strings.ToLower(tag); key != "" && written[key] == "" {
+				written[key] = tag
+			}
+		}
+	}
+	var out []string
+	for _, key := range slices.Sorted(maps.Keys(written)) {
+		out = append(out, written[key])
+	}
+	return out
+}
+
+// sized is an amount above zero, or nil.
+func sized(minor int64, code string) *money.Money {
+	if minor <= 0 {
+		return nil
+	}
+	out := money.New(minor, code)
+	return &out
+}

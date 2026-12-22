@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+
+package i18n
+
+// transactionsProblemKeys holds the wording of the problem and notice codes from
+// internal/kernel/transactions.
+var transactionsProblemKeys = Catalog{
+	"transactions.problem.amount":           "Enter an amount of more than zero.",
+	"transactions.problem.noAmount":         "There is no amount in this line. Start with one, such as “12.50 Coffee”.",
+	"transactions.problem.payee":            "Say who was paid, or choose a category.",
+	"transactions.problem.account":          "Choose an account that is in use.",
+	"transactions.problem.currency":         "This account keeps its money in %s. Enter the amount in that currency.",
+	"transactions.problem.received":         "The two accounts have different currencies. Enter how much arrived.",
+	"transactions.problem.category":         "Choose a category.",
+	"transactions.problem.direction":        "That category is for money going the other way. Choose another one.",
+	"transactions.problem.member":           "That person is no longer in the household. Choose again.",
+	"transactions.problem.event":            "That event is gone. Choose another one, or none.",
+	"transactions.problem.day":              "Choose a day.",
+	"transactions.problem.custom":           "Check %s. This value cannot be used.",
+	"transactions.problem.transferCategory": "Money moved between your own accounts has no category.",
+	"transactions.problem.splitLines":       "A split needs at least two parts.",
+	"transactions.problem.splitRest":        "Leave only one part empty. It gets the rest.",
+	"transactions.problem.splitShort":       "The parts do not add up yet. %s is missing.",
+	"transactions.problem.splitOver":        "The parts are %s more than the whole.",
+	"transactions.problem.splitZero":        "Every part needs an amount of more than zero.",
+	"transactions.problem.splitBalance":     "A transfer or a balance correction cannot be split.",
+	"transactions.problem.pairSame":         "Both sides are in the same account. Choose another account.",
+	"transactions.problem.pairTaken":        "One of these already belongs to another transfer.",
+	"transactions.problem.pairWay":          "Both of these go the same way. A transfer leaves one account and arrives in another.",
+	"transactions.problem.pairAmount":       "The two amounts are different, so this is not one transfer.",
+	"transactions.problem.linkCurrency":     "The money came back in another currency than the purchase, so the two cannot be linked.",
+	"transactions.problem.linkWay":          "These two do not belong together, because the money goes the wrong way for it.",
+	"transactions.problem.linkTaken":        "This is linked to something else already. Unlink that first.",
+	"transactions.problem.groupFew":         "Choose two or more transactions that make one purchase.",
+	"transactions.problem.groupTransfer":    "Money moved between your own accounts cannot be part of a purchase.",
+	"transactions.problem.grouped":          "One of these is part of another purchase already.",
+	"transactions.problem.templateTransfer": "A transfer cannot be saved as a template.",
+	"transactions.problem.viewName":         "Give the view a name.",
+	"transactions.problem.nothingChosen":    "Choose at least one transaction.",
+	"transactions.notice.skipped":           "The category of %d did not change, because the new one does not fit.",
+}
+
+func init() {
+	for k, v := range transactionsProblemKeys {
+		english[k] = v
+	}
+}

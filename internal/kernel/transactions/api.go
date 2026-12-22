@@ -49,6 +49,9 @@ type API interface {
 	// Transaction returns everything about one transaction. Either side of a transfer can be asked
 	// for; the row then is that side.
 	Transaction(ctx context.Context, transactionID string) (Details, error)
+	// Refs returns transactions as they are now, for a command on matches that the page has not
+	// shown. What is gone is left out.
+	Refs(ctx context.Context, transactionIDs []string) ([]Ref, error)
 	// Form returns what the form for a transaction shows. An empty id is a new one, filled in from
 	// the seed; for an existing one the seed is ignored.
 	Form(ctx context.Context, transactionID string, seed Seed) (Form, error)
@@ -66,11 +69,12 @@ type API interface {
 	// Edit replaces the details of a transaction. For a transfer, amount, day, note and cleared
 	// change on both sides in one commit, and payee, category and ComesIn are ignored. The parts of
 	// a split keep their shares when the amount changes, and add up to the new amount. When the
-	// transaction was matched with a statement and its amount, day or account changes, the match is
-	// opened again and NoticeReopened says so.
+	// transaction was matched with a statement and its amount, day or account changes, the area of
+	// accounts opens the match again and says so with accounts.NoticeReopened.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
 	// Remove deletes transactions with everything that refers to them. The other side of a transfer
-	// goes along. Files stay among the household's files. NoticeReopened as in Edit.
+	// goes along. Files stay among the household's files. A match with a
+	// statement is opened again as in Edit.
 	Remove(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 
 	// Filing returns what the drawer to choose a category shows. In a review, the view says which
@@ -80,6 +84,8 @@ type API interface {
 	// split are replaced by it. With a rule id it also adds the rule that files this payee the same
 	// way from now on. Transfers are refused with ProblemTransferCategory.
 	Categorize(ctx context.Context, choice Categorized) (kernel.Receipt, error)
+	// CategorizeAll does several Categorize at once, all of them or none.
+	CategorizeAll(ctx context.Context, choices []Categorized) (kernel.Receipt, error)
 	// Accept marks transactions as looked at, with nothing else changed. They leave the review,
 	// also without a category or as a payment that looked like a transfer.
 	Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
@@ -162,7 +168,8 @@ type TimeKind string
 const (
 	// ThisMonth is the calendar month of today, whenever that is. It is the zero value.
 	ThisMonth TimeKind = ""
-	// Month and Year are the calendar month and year of From.
+	// Month and Year are the calendar month and year of From. Without From they move with today: Year
+	// is this year, and Month the one that is Time.Months before this one.
 	Month TimeKind = "month"
 	Year  TimeKind = "year"
 	// Months are the current calendar month and those before it, as many as Time.Months.
@@ -314,9 +321,6 @@ const (
 
 // The notices commands give.
 const (
-	// NoticeReopened says that the match of an account with a statement was opened again. Args:
-	// account name, day of the statement.
-	NoticeReopened = "transactions.notice.reopened"
 	// NoticeSkipped says how many transactions did not get the category of a Change. Args: count.
 	NoticeSkipped = "transactions.notice.skipped"
 )

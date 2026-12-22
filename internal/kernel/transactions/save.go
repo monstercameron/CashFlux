@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/customfields"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
+)
+
+// change runs a command on the books as they are now.
+func (s service) change(ctx context.Context, name string, plan func(*kernel.Tx, *books) error) (kernel.Receipt, error) {
+	return s.k.Do(ctx, kernel.Command{Name: "transactions." + name, Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		b, err := readBooks(tx, tx.Now())
+		if err != nil {
+			return err
+		}
+		return plan(tx, b)
+	}})
+}
+
+func problem(field, code string, args ...any) error {
+	var problems kernel.Problems
+	problems.Add(field, code, args...)
+	return problems.Err()
+}
+
+func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
+	return s.change(ctx, "add", func(tx *kernel.Tx, b *books) error { return b.add(tx, draft) })
+}
+
+func (b *books) add(tx *kernel.Tx, draft Draft) error {
+	if err := b.check(draft, nil); err != nil {
+		return err
+	}
+	t, err := b.filled(draft)
+	if err != nil {
+		return err
+	}
+	t = t.MarkCleared(draft.Cleared, tx.Now())
+	if err := kernel.Create(tx, kernel.Transactions, t, func(t *domain.Transaction) { t.ClearedAt = time.Time{} }); err != nil {
+		return err
+	}
+	return b.setEvent(tx, t.ID, draft.EventID)
+}
+
+// filled is a new transaction, with what the household's rules make of it. What the person chose
+// stays. Where no rule says anything, a payee that always went to one category goes there again.
+func (b *books) filled(d Draft) (domain.Transaction, error) {
+	name := strings.TrimSpace(d.Payee)
+	t := domain.Transaction{ID: d.ID, AccountID: d.AccountID, Date: dateutil.CalendarDayUTC(d.Day), Payee: name,
+		Desc: cmp.Or(name, b.category[d.CategoryID].Name), CategoryID: d.CategoryID, Amount: d.signed(), Note: strings.TrimSpace(d.Note),
+		Tags: cleanTags(d.Tags), Custom: maps.Clone(d.Custom), Source: domain.TxnSourceManual, Reviewed: d.CategoryID != "",
+		ExcludeFromReports: d.LeftOut}
+	t.SetOwners(d.MemberIDs)
+	filer, err := b.rulesOf()
+	if err != nil {
+		return t, err
+	}
+	t, _ = filer.File(t)
+	if t.CategoryID == "" {
+		suggested, err := b.suggest(t)
+		if err != nil {
+			return t, err
+		}
+		if suggested != nil && suggested.Sure {
+			t.CategoryID = suggested.CategoryID
+		}
+	}
+	return t, nil
+}
+
+// signed is the amount of a draft as it is booked: negative for money out.
+func (d Draft) signed() money.Money {
+	if d.Amount == nil {
+		return money.Money{}
+	}
+	if d.ComesIn {
+		return *d.Amount
+	}
+	return d.Amount.Neg() // above zero, so there is always a negative
+}
+
+func cleanTags(tags []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, tag := range tags {
+		tag = strings.TrimSpace(tag)
+		if key := strings.ToLower(tag); key != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
+// check finds what is wrong with a draft. What a transaction had before is accepted again, even when
+// it could not be chosen any more.
+func (b *books) check(d Draft, before *domain.Transaction) error {
+	var problems kernel.Problems
+	prior := domain.Transaction{}
+	if before != nil {
+		prior = *before
+	}
+	if d.Amount == nil || !d.Amount.IsPositive() {
+		problems.Add("amount", ProblemAmount)
+	}
+	if d.Day.IsZero() {
+		problems.Add("day", ProblemDay)
+	}
+	account, ok := b.account[d.AccountID]
+	switch {
+	case !ok || account.Archived && account.ID != prior.AccountID:
+		problems.Add("account", ProblemAccount)
+	case d.Amount != nil && d.Amount.Currency != account.Currency:
+		problems.Add("account", ProblemCurrency, account.Currency)
+	}
+	for _, id := range d.MemberIDs {
+		if _, ok := b.member[id]; !ok && !prior.HasOwner(id) {
+			problems.Add("members", ProblemMember)
+			break
+		}
+	}
+	if err := b.checkRest(&problems, d, prior); err != nil {
+		return err
+	}
+	return problems.Err()
+}
+
+func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Transaction) error {
+	if !prior.IsTransfer() && !prior.IsBalanceCheckpoint() {
+		if strings.TrimSpace(d.Payee) == "" && d.CategoryID == "" && !prior.HasSplits() {
+			problems.Add("payee", ProblemPayee)
+		}
+		if code := b.wrongCategory(d.CategoryID, d.ComesIn, prior); code != "" {
+			problems.Add("category", code)
+		}
+	}
+	if d.EventID != "" {
+		if _, ok, err := kernel.Get(b.r, kernel.Events, d.EventID); err != nil {
+			return err
+		} else if !ok {
+			problems.Add("event", ProblemEvent)
+		}
+	}
+	fields, err := ownFields(b.r)
+	for _, field := range fields {
+		if len(customfields.Validate([]customfields.Def{field}, d.Custom)) > 0 {
+			problems.Add("custom."+field.Key, ProblemCustom, field.Label)
+		}
+	}
+	return err
+}
+
+// wrongCategory says why a category does not go with a direction, or nothing. Money back may go to
+// the category of its purchase, and a transaction may keep the category it has.
+func (b *books) wrongCategory(id string, comesIn bool, prior domain.Transaction) string {
+	if id == "" || id == prior.CategoryID && comesIn == prior.Amount.IsPositive() {
+		return ""
+	}
+	category, ok := b.category[id]
+	switch {
+	case !ok:
+		return ProblemCategory
+	case comesIn && category.Kind == domain.KindExpense && !b.isRefund(prior.ID),
+		!comesIn && category.Kind == domain.KindIncome:
+		return ProblemDirection
+	}
+	return ""
+}
+
+// isRefund reports whether a transaction is money back that is linked to its purchase.
+func (b *books) isRefund(id string) bool {
+	return id != "" && slices.ContainsFunc(b.links, func(l domain.TxnLink) bool {
+		return l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 && l.TxnIDs[1] == id
+	})
+}
+
+func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
+	return s.change(ctx, "edit", func(tx *kernel.Tx, b *books) error {
+		prior, err := kernel.RequireStamp(tx, kernel.Transactions, edit.ID, edit.Stamp)
+		if err != nil {
+			return err
+		}
+		if err := b.check(edit.Draft, &prior); err != nil {
+			return err
+		}
+		next := b.edited(tx, prior, edit.Draft)
+		if prior.IsTransfer() {
+			err = b.editTransfer(tx, prior, next, edit.Draft)
+		} else {
+			err = kernel.Put(tx, kernel.Transactions, next)
+		}
+		if err != nil {
+			return err
+		}
+		return b.setEvent(tx, edit.ID, edit.EventID)
+	})
+}
+
+// edited is a transaction with the details of a draft.
+func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) domain.Transaction {
+	next := prior
+	next.Date, next.Note, next.Tags = dateutil.CalendarDayUTC(d.Day), strings.TrimSpace(d.Note), cleanTags(d.Tags)
+	next.ExcludeFromReports = d.LeftOut
+	next.SetOwners(d.MemberIDs)
+	next.Custom = withCustom(prior.Custom, d.Custom)
+	next = cleared(next, d.Cleared, tx.Now())
+	if prior.IsTransfer() {
+		return next
+	}
+	next.AccountID, next.Amount = d.AccountID, d.signed()
+	if prior.IsBalanceCheckpoint() {
+		next.ExcludeFromReports = prior.ExcludeFromReports
+		return next
+	}
+	if prior.HasSplits() {
+		next.Splits = txnlinks.ScaleSplits(prior.Splits, prior.Amount.Amount, next.Amount.Amount)
+	} else {
+		next.CategoryID = d.CategoryID
+	}
+	return b.renamed(next, d.Payee)
+}
+
+// cleared ticks a transaction off, or takes the tick away. One that is ticked off already keeps when
+// that was, also when nobody knows: a match with a statement goes by it.
+func cleared(t domain.Transaction, on bool, now time.Time) domain.Transaction {
+	if t.Cleared == on {
+		return t
+	}
+	return t.MarkCleared(on, now)
+}
+
+// renamed gives a transaction another payee. What the bank wrote stays, so that rules still fit and
+// the next import knows the payment again.
+func (b *books) renamed(t domain.Transaction, payee string) domain.Transaction {
+	payee = strings.TrimSpace(payee)
+	if payee == b.payee(t) {
+		return t
+	}
+	written := t.Source == domain.TxnSourceImported || t.Source == domain.TxnSourceScanned
+	if !written || strings.TrimSpace(t.Desc) == "" {
+		t.Desc = cmp.Or(payee, b.category[t.CategoryID].Name, t.Desc)
+	}
+	t.Payee = payee
+	return t
+}
+
+// withCustom keeps values of fields that the form did not show.
+func withCustom(before, values map[string]any) map[string]any {
+	out := maps.Clone(before)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for key, value := range values {
+		if value == nil {
+			delete(out, key)
+			continue
+		}
+		out[key] = value
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// editTransfer changes both sides of a transfer.
+func (b *books) editTransfer(tx *kernel.Tx, prior, next domain.Transaction, d Draft) error {
+	next.Amount = b.alike(prior, *d.Amount)
+	other, paired := b.sides.Of(prior.ID)
+	if !paired {
+		return kernel.Put(tx, kernel.Transactions, next)
+	}
+	size := *d.Amount
+	if other.Amount.Currency != prior.Amount.Currency {
+		if d.Received == nil || !d.Received.IsPositive() || d.Received.Currency != other.Amount.Currency {
+			return problem("received", ProblemReceived)
+		}
+		size = *d.Received
+	}
+	other.Amount = b.alike(other, size)
+	other.Date, other.Note, other.ExcludeFromReports = next.Date, next.Note, next.ExcludeFromReports
+	other.SetOwners(next.Owners())
+	other = cleared(other, d.Cleared, tx.Now())
+	if d.AccountID != prior.AccountID {
+		if d.AccountID == other.AccountID {
+			return problem("account", ProblemPairSame)
+		}
+		size := *d.Amount
+		if b.arrives(prior) {
+			next.Amount.Amount = transfer.Arriving(b.account[d.AccountID], size.Amount)
+		} else {
+			next.Amount.Amount = transfer.Leaving(b.account[d.AccountID], size.Amount)
+		}
+		next.AccountID, other.TransferAccountID = d.AccountID, d.AccountID
+	}
+	if err := kernel.Put(tx, kernel.Transactions, next); err != nil {
+		return err
+	}
+	return kernel.Put(tx, kernel.Transactions, other)
+}
+
+// alike returns an amount with the direction that a side of a transfer has.
+func (b *books) alike(side domain.Transaction, size money.Money) money.Money {
+	negative := side.Amount.IsNegative()
+	if side.Amount.IsZero() {
+		negative = b.account[side.AccountID].InflowSign() > 0
+	}
+	if negative {
+		return size.Neg()
+	}
+	return size
+}
+
+// eventOf returns the first event a transaction is part of, or an empty link. The form shows one.
+func (b *books) eventOf(id string) domain.TxnLink {
+	at := slices.IndexFunc(b.links, func(l domain.TxnLink) bool { return l.Kind == domain.TxnLinkEventTxn && l.HasTxn(id) })
+	if at < 0 {
+		return domain.TxnLink{}
+	}
+	return b.links[at]
+}
+
+// setEvent makes a transaction part of another event, or of none.
+func (b *books) setEvent(tx *kernel.Tx, id, eventID string) error {
+	before := b.eventOf(id)
+	if before.EventID == eventID {
+		return nil
+	}
+	if before.ID != "" {
+		if _, err := kernel.Delete(tx, kernel.TxnLinks, before.ID); err != nil {
+			return err
+		}
+	}
+	if eventID == "" {
+		return nil
+	}
+	return kernel.Put(tx, kernel.TxnLinks, domain.EventLink(eventID, id, tx.Now()))
+}

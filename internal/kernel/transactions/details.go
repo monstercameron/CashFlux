@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/customfields"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
+)
+
+// one returns a transaction of the household.
+func (b *books) one(id string) (domain.Transaction, error) {
+	t, ok := b.byID[id]
+	if !ok {
+		return t, fmt.Errorf("%w (transaction %q)", kernel.ErrNotFound, id)
+	}
+	return t, nil
+}
+
+// rowOf describes a transaction by itself, outside any view.
+func (b *books) rowOf(t domain.Transaction) (Row, error) {
+	entry, err := b.count(t)
+	if err != nil {
+		return Row{}, err
+	}
+	return b.row(hit{Transaction: t, entry: entry}, nil)
+}
+
+func (s service) Transaction(ctx context.Context, transactionID string) (Details, error) {
+	return query(ctx, s, func(b *books) (Details, error) { return b.details(transactionID, s.canEdit()) })
+}
+
+func (b *books) details(id string, canEdit bool) (Details, error) {
+	t, err := b.one(id)
+	if err != nil {
+		return Details{}, err
+	}
+	out := Details{Today: b.today, CanEdit: canEdit, Twice: b.twice(id), Unpaired: b.unpaired(t), BankText: b.bankText(t),
+		Note: t.Note, Tags: slices.Clone(t.Tags), Source: t.Source, Custom: t.Custom, MatchedOn: b.matchedOn(t)}
+	out.CanCategorize = !t.IsTransfer() && !t.IsBalanceCheckpoint()
+	out.CanSplit = out.CanCategorize
+	out.CanTransfer = b.canPair(t)
+	if out.Row, err = b.rowOf(t); err != nil {
+		return Details{}, err
+	}
+	if other, ok := b.sides.Of(id); ok {
+		row, err := b.rowOf(other)
+		if err != nil {
+			return Details{}, err
+		}
+		out.OtherSide = &row
+	}
+	out.Lines = b.lines(t)
+	for _, a := range t.Attachments {
+		out.Receipts = append(out.Receipts, Receipt{FileID: a.ArtifactID, Name: a.Name, MIME: a.MIME})
+	}
+	if out.Usual, err = b.usual(t); err != nil {
+		return Details{}, err
+	}
+	if out.Belongs, err = b.belongs(t); err != nil {
+		return Details{}, err
+	}
+	if out.Fields, err = ownFields(b.r); err != nil {
+		return Details{}, err
+	}
+	if err := b.origin(&out, t); err != nil {
+		return Details{}, err
+	}
+	return out, nil
+}
+
+// origin says which import a transaction came with and which rule gives it its category.
+func (b *books) origin(out *Details, t domain.Transaction) error {
+	if t.SourceDocID != "" {
+		document, ok, err := kernel.Get(b.r, kernel.Documents, t.SourceDocID)
+		if err != nil {
+			return err
+		}
+		if ok {
+			out.ImportID, out.ImportName = document.ID, document.Filename
+		}
+	}
+	filer, err := b.rulesOf()
+	if err != nil {
+		return err
+	}
+	if rule := filer.Decide(t).By(rules.SetsCategory); rule != nil && t.CategoryID != "" && rule.SetCategoryID == t.CategoryID {
+		out.RuleID = rule.ID
+	}
+	return nil
+}
+
+func (b *books) lines(t domain.Transaction) []Line {
+	var out []Line
+	for i, s := range t.Splits {
+		out = append(out, Line{ID: lineID(i), CategoryID: s.CategoryID, Category: b.category[s.CategoryID].Name,
+			MemberID: s.MemberID, Member: b.member[s.MemberID].Name, Amount: money.New(s.Amount.Amount, t.Amount.Currency)})
+	}
+	return out
+}
+
+func lineID(at int) string { return strconv.Itoa(at + 1) }
+
+// matchedOn returns the day of the statement a transaction was matched with, or zero. For a transfer
+// it is enough that one side was matched.
+func (b *books) matchedOn(t domain.Transaction) time.Time {
+	sides := []domain.Transaction{t}
+	if other, ok := b.sides.Of(t.ID); ok {
+		sides = append(sides, other)
+	}
+	for _, side := range sides {
+		for _, match := range b.account[side.AccountID].Reconciliations { // the oldest first
+			if reconcile.Covers(match, side) && !side.ClearedAt.After(match.At) {
+				return dateutil.CalendarDayUTC(match.Through())
+			}
+		}
+	}
+	return time.Time{}
+}
+
+// ownFields returns the household's own fields for transactions.
+func ownFields(r kernel.Reader) ([]customfields.Def, error) {
+	defs, err := kernel.List(r, kernel.CustomFields)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(defs), func(d customfields.Def) bool { return d.EntityType != "transaction" }), nil
+}
+
+// belongs returns what a transaction is linked to.
+func (b *books) belongs(t domain.Transaction) ([]Belongs, error) {
+	var out []Belongs
+	for _, link := range b.links {
+		if !link.HasTxn(t.ID) {
+			continue
+		}
+		one, ok, err := b.linked(t, link)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, one)
+		}
+	}
+	debtID := t.BillAccountID
+	payments, err := kernel.List(b.r, kernel.DebtPayments)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range payments {
+		if debtID == "" && slices.Contains(p.TransactionIDs, t.ID) {
+			debtID = p.DebtAccountID
+		}
+	}
+	if debt, ok := b.account[debtID]; ok {
+		out = append(out, Belongs{Kind: LinkDebt, RecordID: debt.ID, Name: debt.Name, CanUnlink: true})
+	}
+	if holding, ok, err := kernel.Get(b.r, kernel.Holdings, t.HoldingID); err != nil {
+		return nil, err
+	} else if ok {
+		out = append(out, Belongs{Kind: LinkHolding, RecordID: holding.ID, Name: holding.Name})
+	}
+	goals, err := kernel.List(b.r, kernel.Goals)
+	if err != nil {
+		return nil, err
+	}
+	for _, goal := range goals {
+		if goal.ID == t.GoalID || slices.ContainsFunc(goal.Contributions, func(c domain.GoalContribution) bool { return c.TxnID == t.ID }) {
+			out = append(out, Belongs{Kind: LinkGoal, RecordID: goal.ID, Name: goal.Name})
+		}
+	}
+	slices.SortStableFunc(out, func(x, y Belongs) int { return slices.Index(linkOrder, x.Kind) - slices.Index(linkOrder, y.Kind) })
+	return out, nil
+}
+
+var linkOrder = []LinkKind{LinkBill, LinkRefund, LinkDebt, LinkOrder, LinkGoal, LinkEvent, LinkHolding}
+
+// linked describes one link. It reports false when the other end is gone.
+func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool, error) {
+	switch link.Kind {
+	case domain.TxnLinkBillMatch:
+		bill, ok, err := kernel.Get(b.r, kernel.Recurring, link.RecurringID)
+		return Belongs{Kind: LinkBill, RecordID: bill.ID, Name: bill.Label, Due: dateutil.CalendarDayUTC(link.OccurrenceDate), CanUnlink: true}, ok, err
+	case domain.TxnLinkEventTxn:
+		event, ok, err := kernel.Get(b.r, kernel.Events, link.EventID)
+		return Belongs{Kind: LinkEvent, RecordID: event.ID, Name: event.Name, CanUnlink: true}, ok, err
+	case domain.TxnLinkOrderGroup:
+		total, err := b.groupTotal(link)
+		if err != nil {
+			return Belongs{}, false, err
+		}
+		return Belongs{Kind: LinkOrder, RecordID: link.ID, Name: link.Note, Amount: total, CanUnlink: true}, true, nil
+	case domain.TxnLinkRefundPair:
+		if len(link.TxnIDs) != 2 {
+			return Belongs{}, false, nil
+		}
+		purchase, refund := b.byID[link.TxnIDs[0]], b.byID[link.TxnIDs[1]]
+		other := purchase
+		if t.ID == purchase.ID {
+			other = refund
+		}
+		back := txnlinks.RefundNet(link, purchase, refund)
+		return Belongs{Kind: LinkRefund, RecordID: other.ID, Name: b.payee(other), Amount: &back, CanUnlink: true}, other.ID != "", nil
+	default:
+		return Belongs{}, false, nil
+	}
+}
+
+// groupTotal adds up the transactions of one purchase. It is nil when they are in several currencies.
+func (b *books) groupTotal(link domain.TxnLink) (*money.Money, error) {
+	members := txnlinks.GroupMembers(link, b.byID)
+	if len(members) == 0 {
+		return nil, nil
+	}
+	total := money.Zero(members[0].Amount.Currency)
+	for _, m := range members {
+		if m.Amount.Currency != total.Currency {
+			return nil, nil
+		}
+		var err error
+		if total, err = total.Add(m.Amount); err != nil {
+			return nil, err
+		}
+	}
+	return &total, nil
+}

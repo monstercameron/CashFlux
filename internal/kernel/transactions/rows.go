@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/dedupe"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// row describes a hit in a list. In the list of one account a transfer has a sign, because there it
+// matters which way the money went.
+func (b *books) row(h hit, f *filter) (Row, error) {
+	ref, err := b.ref(h.ID)
+	if err != nil {
+		return Row{}, err
+	}
+	amount, err := listed(h)
+	if err != nil {
+		return Row{}, err
+	}
+	out := Row{Ref: ref, Day: h.Date, Amount: amount, Flow: flowOf(h.Transaction), Parts: len(h.Splits),
+		AccountID: h.AccountID, Account: b.account[h.AccountID].Name, Members: b.namesOf(h.Owners()),
+		Cleared: h.Cleared, LeftOut: h.ExcludeFromReports && !h.IsBalanceCheckpoint()}
+	if h.part {
+		whole := h.Amount
+		out.Of = &whole
+	}
+	if h.IsTransfer() {
+		out.Other = b.account[h.TransferAccountID].Name
+		if f == nil || len(f.view.AccountIDs) != 1 {
+			if out.Amount, err = amount.AbsChecked(); err != nil {
+				return Row{}, err
+			}
+		}
+	} else {
+		out.Payee = b.payee(h.Transaction)
+	}
+	if category, ok := b.category[h.CategoryID]; ok && !h.HasSplits() {
+		out.CategoryID, out.Category = category.ID, category.Name
+	}
+	if back, ok := b.counter.Back(h.ID); ok {
+		out.Back = &back
+	}
+	if out.Waiting, err = b.waiting(h.Transaction); err != nil {
+		return Row{}, err
+	}
+	if out.Waiting {
+		if out.Suggested, err = b.suggest(h.Transaction); err != nil {
+			return Row{}, err
+		}
+	}
+	return out, b.mark(&out, h, f)
+}
+
+func (b *books) namesOf(memberIDs []string) []string {
+	var out []string
+	for _, id := range memberIDs {
+		if m, ok := b.member[id]; ok {
+			out = append(out, m.Name)
+		}
+	}
+	return out
+}
+
+// mark says the one thing about a row that is most worth knowing.
+func (b *books) mark(out *Row, h hit, f *filter) error {
+	times, err := b.times(h.Transaction)
+	if err != nil {
+		return err
+	}
+	switch {
+	case b.later(h.Transaction):
+		out.Mark = MarkLater
+	case h.part:
+		out.Mark = MarkPart
+	case out.Back != nil:
+		out.Mark = MarkBack
+	case b.twice(h.ID):
+		out.Mark = MarkTwice
+	case b.unpaired(h.Transaction):
+		out.Mark = MarkUnpaired
+	case times >= 2:
+		out.Mark, out.Times = MarkHigh, times
+	case out.LeftOut:
+		out.Mark = MarkLeftOut
+	case f != nil && f.text != "" && !f.says(h.Transaction):
+		out.Mark, out.Matched = MarkFound, h.Note
+	}
+	return nil
+}
+
+// twice reports whether a transaction was probably entered more than once.
+func (b *books) twice(id string) bool {
+	b.findTwice()
+	return b.doubles[id]
+}
+
+// findTwice returns how many groups of transactions look the same.
+func (b *books) findTwice() int {
+	if b.doubles == nil {
+		b.doubles = make(map[string]bool)
+		for _, group := range dedupe.FindDuplicates(b.all) {
+			if b.byID[group.IDs[0]].IsBalanceCheckpoint() {
+				continue
+			}
+			b.doubleGroups++
+			for _, id := range group.IDs {
+				b.doubles[id] = true
+			}
+		}
+	}
+	return b.doubleGroups
+}
+
+// habit is a payee in one currency.
+type habit struct{ shop, currency string }
+
+// enoughPayments is how many payments it takes to say what is usual.
+const enoughPayments = 3
+
+// spentAt returns what was paid at a payee in the twelve months up to today, the smallest first. One
+// payment can be left out, so that it is not compared with itself.
+func (b *books) spentAt(shop, currency, except string) []int64 {
+	if b.paid == nil {
+		b.paid = make(map[habit][]domain.Transaction)
+		since := b.today.AddDate(-1, 0, 0)
+		for _, t := range b.all {
+			if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
+				key := habit{b.shop(t), t.Amount.Currency}
+				b.paid[key] = append(b.paid[key], t)
+			}
+		}
+		for _, rows := range b.paid {
+			slices.SortStableFunc(rows, func(x, y domain.Transaction) int {
+				c, _ := y.Amount.Cmp(x.Amount) // one currency; money out is negative
+				return c
+			})
+		}
+	}
+	var out []int64
+	for _, t := range b.paid[habit{shop, currency}] {
+		if t.ID != except {
+			out = append(out, t.Amount.Abs().Amount)
+		}
+	}
+	return out
+}
+
+// times returns how many times the usual amount a payment is, rounded down. It is 0 when nothing is
+// known to be usual.
+func (b *books) times(t domain.Transaction) (int, error) {
+	if flowOf(t) != Out || t.Date.Before(b.today.AddDate(-1, 0, 0)) || b.shop(t) == "" {
+		return 0, nil
+	}
+	others := b.spentAt(b.shop(t), t.Amount.Currency, t.ID)
+	if len(others) < enoughPayments {
+		return 0, nil
+	}
+	usual := others[len(others)/2]
+	size, err := t.Amount.AbsChecked()
+	if err != nil || usual == 0 {
+		return 0, err
+	}
+	return int(size.Amount / usual), nil
+}
+
+// usual returns what a payee costs, or nil when there are too few payments to tell.
+func (b *books) usual(t domain.Transaction) (*Usual, error) {
+	if t.IsTransfer() || b.shop(t) == "" {
+		return nil, nil
+	}
+	code := t.Amount.Currency
+	paid := b.spentAt(b.shop(t), code, "")
+	if len(paid) < enoughPayments {
+		return nil, nil
+	}
+	total, err := money.SumMinor(paid...)
+	if err != nil {
+		return nil, err
+	}
+	quarter := len(paid) / 4
+	return &Usual{Low: money.New(paid[quarter], code), High: money.New(paid[len(paid)-1-quarter], code),
+		Count: len(paid), Total: money.New(total, code)}, nil
+}
+
+// refs returns the ids with the stamps of what was read.
+func (b *books) refs(rows []domain.Transaction) ([]Ref, error) {
+	out := make([]Ref, 0, len(rows))
+	for _, t := range rows {
+		ref, err := b.ref(t.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ref)
+	}
+	return out, nil
+}
+
+// summed adds up what hits count for: money that came in, less what was spent.
+func (b *books) summed(hits []hit) (kernel.Total, error) {
+	sum, err := kernel.NewSummer(b.r)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	for _, h := range hits {
+		if err := b.addCounted(sum, h); err != nil {
+			return kernel.Total{}, err
+		}
+	}
+	return sum.Total(), nil
+}

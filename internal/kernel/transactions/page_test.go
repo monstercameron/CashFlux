@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: MIT
+
+package transactions_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+)
+
+var allDays = transactions.Time{Kind: transactions.AllDays}
+
+func TestPageOfTheMonth(t *testing.T) {
+	f, api := household(t)
+	p := page(t, api, transactions.View{})
+	same(t, "days", []time.Time{p.Today, p.From, p.To}, []time.Time{day(18), day(1), day(31)})
+	same(t, "case", []any{p.Answer.Case, p.Answer.Span, p.Count, p.Left, p.Empty, p.Members, p.CanEdit},
+		[]any{transactions.SpentAndIn, transactions.SoFar, 16, 0, false, true, true})
+	// 42 + 38 + 41 + (80 - 30) + 100 + 11 for ten euros + 12 + 60, and nothing for the francs.
+	same(t, "spent, in, moved, back", amounts(p.Answer.Spent, p.Answer.In, p.Answer.Moved, p.Answer.Back), []int64{354_00, 3060_00, 125_00, 0})
+	same(t, "missing", []any{p.Answer.Also, p.Answer.Missing, p.Answer.Spent.Missing}, []any{transactions.AlsoNoRate, []string{"CHF"}, []string{"CHF"}})
+	same(t, "rows", rowIDs(p), []string{"concert", "whole-4", "card-back", "mystery", "card-out", "shoes-back", "ski", "cafe", "whole-3",
+		"lone", "out", "split", "shoes", "lunch", "whole-2", "pay"})
+	same(t, "ids", p.IDs, rowIDs(p))
+	same(t, "first group", []any{p.Groups[0].ID, p.Groups[0].Total.Amount}, []any{transactions.GroupLater, usd(0)})
+	same(t, "second group", []any{p.Groups[1].ID, p.Groups[1].Total.Amount}, []any{"2026-03-16", usd(-41_00)})
+
+	// The page says what every other page says, and its groups add up to it.
+	flow, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (lookback.Flow, error) {
+		book, err := kernelread.Lookback(r, p.Today, lookback.Asked{})
+		if err != nil {
+			return lookback.Flow{}, err
+		}
+		return book.Flow(lookback.Period{From: p.From, To: p.To})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "the same as elsewhere", []int64{flow.Out.Amount.Amount, flow.In.Amount.Amount}, amounts(p.Answer.Spent, p.Answer.In))
+	sum := int64(0)
+	for _, g := range p.Groups {
+		sum += g.Total.Amount.Amount
+	}
+	same(t, "the groups", sum, flow.Kept.Amount.Amount)
+
+	short := page(t, api, transactions.View{Limit: 3})
+	same(t, "limited", []any{len(rowIDs(short)), short.Left, len(short.IDs)}, []any{3, 13, 16})
+}
+
+func TestPageWithoutAnything(t *testing.T) {
+	f := kerneltest.New(t)
+	p := page(t, transactions.New(f.Kernel), transactions.View{})
+	same(t, "empty", []any{p.Empty, p.Answer.Case, p.Count, len(p.Groups), len(p.Concerns)}, []any{true, transactions.NothingListed, 0, 0, 0})
+}
+
+func TestMarks(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, spent("whole-5", "Whole Foods", "groceries", day(17), 95_00),
+		spent("twice-1", "Bakery", "food", day(3), 7_00), spent("twice-2", "Bakery", "food", day(3), 7_00))
+	want := map[string]transactions.Mark{"concert": transactions.MarkLater, "shoes": transactions.MarkBack, "shoes-back": transactions.MarkBack,
+		"lone": transactions.MarkUnpaired, "out": transactions.NoMark, "whole-5": transactions.MarkHigh, "lunch": transactions.MarkLeftOut,
+		"twice-1": transactions.MarkTwice, "pay": transactions.NoMark, "split": transactions.NoMark}
+	p := page(t, api, transactions.View{})
+	for _, g := range p.Groups {
+		for _, r := range g.Rows {
+			if mark, ok := want[r.ID]; ok && mark != r.Mark {
+				t.Errorf("%s: got %q, want %q", r.ID, r.Mark, mark)
+			}
+			switch r.ID {
+			case "whole-5":
+				same(t, "times", r.Times, 2)
+			case "shoes":
+				same(t, "back", *r.Back, usd(30_00))
+			case "out":
+				same(t, "transfer", []any{r.Payee, r.Account, r.Other, r.Amount, r.Flow}, []any{"", "Checking", "Savings", usd(100_00), transactions.Moved})
+			case "split":
+				same(t, "split", []any{r.Category, r.Parts, r.Amount}, []any{"", 2, usd(-100_00)})
+			case "whole-4":
+				same(t, "suggested", []any{r.Waiting, r.Suggested.CategoryID, r.Suggested.Sure, r.Suggested.Count}, []any{true, "groceries", true, 4})
+			}
+		}
+	}
+	p = page(t, api, transactions.View{Search: "sam"})
+	same(t, "found in the note", []any{p.Groups[0].Rows[0].Mark, p.Groups[0].Rows[0].Matched}, []any{transactions.MarkFound, "birthday present for Sam"})
+}
+
+func TestFilters(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "budget", Name: "Food", CategoryID: "food", Scope: domain.ScopeShared,
+		OwnerID: domain.GroupOwnerID, Period: domain.PeriodMonthly, Limit: usd(300_00)})
+	kerneltest.Seed(t, f, kernel.Events, domain.Event{ID: "trip", Name: "Paris", Start: day(9)})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.EventLink("trip", "cafe", day(10)), domain.EventLink("trip", "shoes-back", day(10)))
+	kerneltest.Seed(t, f, kernel.DebtPayments, domain.DebtPaymentLink{ID: "p", DebtAccountID: "card", TransactionIDs: []string{"card-out"}})
+	rows := func(ids ...string) []string { return ids }
+	tests := map[string]struct {
+		view transactions.View
+		rows []string
+		c    transactions.Case
+	}{
+		"account":          {transactions.View{AccountIDs: []string{"savings"}}, rows("in"), transactions.OneAccount},
+		"debt":             {transactions.View{AccountIDs: []string{"card"}}, rows("card-back", "card-out"), transactions.OneAccount},
+		"bank":             {transactions.View{BankID: "bank", Flow: transactions.In}, rows("shoes-back", "pay"), transactions.FoundIn},
+		"kind":             {transactions.View{Kind: domain.TypeCreditCard}, rows("card-back"), transactions.FoundIn},
+		"category":         {transactions.View{CategoryIDs: []string{"food"}}, rows("whole-3", "split", "whole-2"), transactions.FoundSpent},
+		"no category":      {transactions.View{CategoryIDs: []string{transactions.None}}, rows("whole-4", "card-back", "mystery", "card-out", "shoes-back"), transactions.FoundBoth},
+		"one person":       {transactions.View{MemberIDs: []string{"ben"}}, rows("split"), transactions.FoundSpent},
+		"nobody":           {transactions.View{MemberIDs: []string{transactions.None}, CategoryIDs: []string{"fun"}}, rows("concert", "ski", "cafe", "shoes", "lunch"), transactions.FoundSpent},
+		"tag":              {transactions.View{Tags: []string{"gifts"}}, rows("mystery"), transactions.FoundSpent},
+		"shop":             {transactions.View{Shop: "whole foods"}, rows("whole-4", "whole-3", "whole-2"), transactions.FoundSpent},
+		"budget":           {transactions.View{BudgetID: "budget"}, rows("whole-3", "split", "whole-2"), transactions.OneBudget},
+		"event":            {transactions.View{EventID: "trip"}, rows("shoes-back", "cafe"), transactions.OneEvent},
+		"uncleared":        {transactions.View{State: transactions.Cleared, Time: allDays}, rows("whole-1"), transactions.FoundSpent},
+		"left out":         {transactions.View{State: transactions.LeftOut}, rows("lunch"), transactions.Found},
+		"without a side":   {transactions.View{State: transactions.Unpaired}, rows("lone"), transactions.Found},
+		"with a file":      {transactions.View{State: transactions.WithReceipt}, nil, transactions.NothingListed},
+		"imported":         {transactions.View{Source: domain.TxnSourceImported, Time: allDays}, rows("whole-1"), transactions.FoundSpent},
+		"one import":       {transactions.View{ImportID: "doc"}, nil, transactions.NothingListed},
+		"moved":            {transactions.View{Flow: transactions.Moved}, rows("lone", "out"), transactions.Found},
+		"a written amount": {transactions.View{Search: "$3,000"}, rows("pay"), transactions.FoundIn},
+		"bank text":        {transactions.View{Search: "wholefds", Time: allDays}, rows("whole-1"), transactions.FoundSpent},
+		"other account":    {transactions.View{Search: "savings"}, rows("lone", "out"), transactions.Found},
+		"size":             {transactions.View{Min: size(11_00), Max: size(12_00)}, rows("mystery", "cafe"), transactions.FoundSpent},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			p := page(t, api, test.view)
+			same(t, "rows", rowIDs(p), test.rows)
+			same(t, "case", p.Answer.Case, test.c)
+		})
+	}
+	elsewhere := page(t, api, transactions.View{Search: "wholefds"})
+	same(t, "elsewhere", []int{elsewhere.Count, elsewhere.Elsewhere}, []int{0, 1})
+}
+
+func TestAnswers(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "budget", Name: "Food", CategoryID: "food", Scope: domain.ScopeShared,
+		OwnerID: domain.GroupOwnerID, Period: domain.PeriodMonthly, Limit: usd(300_00)})
+	kerneltest.Seed(t, f, kernel.Events, domain.Event{ID: "trip", Name: "Paris", Start: day(9)})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.EventLink("trip", "cafe", day(10)), domain.EventLink("trip", "shoes", day(10)))
+
+	budget := page(t, api, transactions.View{BudgetID: "budget"})
+	same(t, "budget", budget.Answer.Spent.Amount, usd(140_00)) // 42 + 38 + 60 of the split
+	same(t, "budget is about", *budget.About, transactions.About{Kind: transactions.AboutBudget, ID: "budget", Name: "Food"})
+	same(t, "budget also", budget.Answer.Also, transactions.AlsoParts)
+	event := page(t, api, transactions.View{EventID: "trip"})
+	same(t, "event", event.Answer.Spent.Amount, usd(61_00)) // 11 + 80 - 30
+	same(t, "event is about", event.About.Name, "Paris")
+
+	checking := page(t, api, transactions.View{AccountIDs: []string{"checking"}, Time: allDays})
+	a := checking.Answer
+	same(t, "account", []any{*a.Balance, a.Owed, a.Span, a.In.Amount, a.Out.Amount}, []any{usd(3477_00), false, transactions.Always, usd(3030_00), usd(553_00)})
+	same(t, "balance on a row", *checking.Groups[1].Rows[0].Balance, *a.Balance)
+	same(t, "balances", checking.Balances, true)
+	card := page(t, api, transactions.View{AccountIDs: []string{"card"}})
+	same(t, "card", []any{*card.Answer.Balance, card.Answer.Owed}, []any{usd(60_00), false})
+
+	parts := page(t, api, transactions.View{CategoryIDs: []string{"groceries"}})
+	same(t, "part", []any{parts.Groups[1].Rows[0].Amount, *parts.Groups[1].Rows[0].Of, parts.Groups[1].Rows[0].Mark},
+		[]any{usd(-60_00), usd(-100_00), transactions.MarkPart})
+	left := page(t, api, transactions.View{CategoryIDs: []string{"fun"}, AccountIDs: []string{"checking"}, MemberIDs: []string{transactions.None}})
+	same(t, "left out", []any{left.Answer.Also, left.Answer.AlsoCount, left.Answer.Spent.Amount}, []any{transactions.AlsoLeftOut, 1, usd(50_00)})
+	later := page(t, api, transactions.View{Shop: "Concert"})
+	same(t, "later", []any{later.Answer.Case, later.Answer.Also, later.Answer.AlsoCount}, []any{transactions.Found, transactions.AlsoLater, 1})
+	feb := page(t, api, transactions.View{Time: transactions.Time{Kind: transactions.Month, Months: 1}})
+	same(t, "february", []any{feb.Answer.Case, feb.Answer.Span, feb.Answer.Spent.Amount}, []any{transactions.OnlySpent, transactions.OneMonth, usd(40_00)})
+	one := page(t, api, transactions.View{Time: transactions.Time{Kind: transactions.Days, From: day(12), To: day(12)}})
+	same(t, "one day", []any{one.Answer.Case, one.Answer.Span, one.Answer.In.Amount}, []any{transactions.Uncounted, transactions.Between, usd(0)})
+	moved := page(t, api, transactions.View{Time: transactions.Time{Kind: transactions.Days, From: day(7), To: day(8)}})
+	same(t, "moved", []any{moved.Answer.Case, moved.Answer.Moved.Amount}, []any{transactions.OnlyMoved, usd(125_00)})
+	year := page(t, api, transactions.View{Time: transactions.Time{Kind: transactions.Year}})
+	same(t, "year", []time.Time{year.From, year.To}, []time.Time{on(time.January, 1), on(time.December, 31)})
+	months := page(t, api, transactions.View{Time: transactions.Time{Kind: transactions.Months, Months: 2}})
+	same(t, "months", []time.Time{months.From, months.To}, []time.Time{on(time.February, 1), day(31)})
+}
+
+func TestGroups(t *testing.T) {
+	_, api := household(t)
+	names := func(p transactions.Page) []string {
+		var out []string
+		for _, g := range p.Groups {
+			out = append(out, g.ID)
+		}
+		return out
+	}
+	p := page(t, api, transactions.View{By: transactions.ByCategory})
+	// 3000 salary, 140 groceries, 101 fun, then what has none.
+	same(t, "categories", names(p), []string{"pay", "groceries", "fun", "none"})
+	same(t, "a split is in both", []any{p.Groups[1].Count, p.Groups[1].Total.Amount, p.Groups[2].Total.Amount, p.Count}, []any{3, usd(-140_00), usd(-101_00), 16})
+	same(t, "shops", names(page(t, api, transactions.View{By: transactions.ByShop}))[:3], []string{"employer", "whole foods", "costco"})
+	same(t, "accounts", names(page(t, api, transactions.View{By: transactions.ByAccount})), []string{"checking", "card", "euro", "swiss"})
+	sized := page(t, api, transactions.View{By: transactions.ByAmount})
+	same(t, "amounts", []any{names(sized), rowIDs(sized)[:3], rowIDs(sized)[15]}, []any{[]string{"all"}, []string{"pay", "out", "split"}, "ski"})
+}
+
+func TestConcernsAndChoices(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, spent("twice-1", "Bakery", "food", day(3), 7_00), spent("twice-2", "Bakery", "food", day(3), 7_00))
+	p := page(t, api, transactions.View{})
+	got := map[transactions.ConcernKind]int{}
+	for _, c := range p.Concerns {
+		got[c.Kind] = c.Count
+	}
+	// whole-4, mystery, shoes-back, both sides of the payment to the card, and the lone transfer.
+	same(t, "concerns", got, map[transactions.ConcernKind]int{transactions.ConcernWaiting: 6, transactions.ConcernTwice: 1, transactions.ConcernNoRate: 1})
+	same(t, "none in a search", page(t, api, transactions.View{Search: "x"}).Concerns, []transactions.Concern(nil))
+	c := p.Choices
+	same(t, "choices", []any{len(c.Accounts), c.Banks, c.Categories, c.Tags, len(c.Members), len(c.Sources)},
+		[]any{5, []transactions.Choice{{ID: "bank", Name: "First Bank"}}, []transactions.Choice{{ID: "food", Name: "Eating"}, {ID: "groceries", Name: "Groceries"},
+			{ID: "fun", Name: "Fun"}, {ID: "pay", Name: "Salary"}}, []string{"Gifts"}, 2, 2})
+	f.Identity.Become(domain.RoleViewer)
+	same(t, "a viewer", page(t, api, transactions.View{}).CanEdit, false)
+}
+
+func TestCalendar(t *testing.T) {
+	_, api := household(t)
+	c, err := api.Calendar(t.Context(), transactions.View{Day: day(7)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "month", []any{c.Month, len(c.Days), c.Monday}, []any{day(1), 15, false})
+	same(t, "chosen", []any{len(c.Chosen), c.Chosen[0].ID}, []any{1, "out"})
+	sum, weeks := int64(0), int64(0)
+	for _, d := range c.Days {
+		sum += d.Total.Amount.Amount
+	}
+	for _, w := range c.Weeks {
+		weeks += w.Total.Amount.Amount
+	}
+	same(t, "adds up", []int64{sum, weeks}, []int64{3060_00 - 354_00, 3060_00 - 354_00})
+	if c, err = api.Calendar(t.Context(), transactions.View{Time: allDays}); err != nil || !c.Month.Equal(day(1)) || c.Chosen != nil {
+		t.Errorf("%v %v", c, err)
+	}
+}

@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+
+// Package txncsv writes transactions as a CSV file that spreadsheets open and CashFlux reads back
+// without loss.
+package txncsv
+
+import (
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Marker stands in every row of a file that Write made. MarkerV1 is that of files from before splits
+// were in them.
+const (
+	Marker   = "cashflux-csv-v2"
+	MarkerV1 = "cashflux-csv-v1"
+)
+
+// columns are the columns of the file in their order. Other tools read them by position, so a new one
+// goes to the end.
+var columns = []string{
+	"id", "date", "account_id", "payee", "desc", "category_id",
+	"amount", "currency", "transfer_account_id", "cleared", "tags", "member_id", "source",
+	"transfer_group_id", "cashflux_export", "member_ids",
+	"splits", "cleared_at", "legacy_member_id", "source_doc_id", "attachments", "custom",
+	"reviewed", "exclude_from_reports", "balance_checkpoint_at", "note", "holding_id", "goal_id",
+	"bill_account_id", "subscription_name",
+}
+
+// nameColumns follow when names are given.
+var nameColumns = []string{"account_name", "category_name", "category_path", "transfer_account_name"}
+
+// plain are the columns that the app writes itself. In every other one is text, which a spreadsheet
+// must not take for a formula.
+var plain = map[string]bool{
+	"date": true, "amount": true, "cleared": true, "cleared_at": true, "reviewed": true,
+	"exclude_from_reports": true, "balance_checkpoint_at": true,
+}
+
+// Names are the names a file has next to the ids of accounts and categories.
+type Names struct {
+	Accounts      map[string]string
+	Categories    map[string]string
+	CategoryPaths map[string]string
+}
+
+// Write returns the file. The columns for names are there when any are given.
+func Write(txns []domain.Transaction, names Names) ([]byte, error) {
+	header := columns
+	named := len(names.Accounts)+len(names.Categories)+len(names.CategoryPaths) > 0
+	if named {
+		header = append(append([]string(nil), columns...), nameColumns...)
+	}
+	var out bytes.Buffer
+	w := csv.NewWriter(&out)
+	if err := w.Write(header); err != nil {
+		return nil, err
+	}
+	for _, t := range txns {
+		row, err := rowOf(t)
+		if err != nil {
+			return nil, err
+		}
+		if named {
+			row = append(row, names.Accounts[t.AccountID], names.Categories[t.CategoryID],
+				names.CategoryPaths[t.CategoryID], names.Accounts[t.TransferAccountID])
+		}
+		for i, name := range header {
+			if !plain[name] {
+				row[i] = csvsafe.Guard(row[i])
+			}
+		}
+		if err := w.Write(row); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	return out.Bytes(), w.Error()
+}
+
+// rowOf returns what stands in the columns for a transaction.
+func rowOf(t domain.Transaction) ([]string, error) {
+	lists := map[string]any{"splits": t.Splits, "owners": t.MemberIDs, "tags": t.Tags, "attachments": t.Attachments, "custom": t.Custom}
+	written := make(map[string]string, len(lists))
+	for name, value := range lists {
+		data, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("txncsv: transaction %s %s: %w", t.ID, name, err)
+		}
+		written[name] = string(data)
+	}
+	owner := "" // for programs that know one owner only
+	if owners := t.Owners(); len(owners) > 0 {
+		owner = owners[0]
+	}
+	return []string{
+		t.ID, dateutil.FormatDate(t.Date), t.AccountID, t.Payee, t.Desc, t.CategoryID,
+		money.FormatMinor(t.Amount.Amount, currency.Decimals(t.Amount.Currency)), t.Amount.Currency,
+		t.TransferAccountID, strconv.FormatBool(t.Cleared), written["tags"], owner, string(t.Source),
+		t.TransferGroupID, Marker, written["owners"],
+		written["splits"], moment(t.ClearedAt), t.MemberID, t.SourceDocID, written["attachments"], written["custom"],
+		strconv.FormatBool(t.Reviewed), strconv.FormatBool(t.ExcludeFromReports), moment(t.BalanceCheckpointAt),
+		t.Note, t.HoldingID, t.GoalID,
+		t.BillAccountID, t.SubscriptionName,
+	}, nil
+}
+
+func moment(at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	return at.Format(time.RFC3339Nano)
+}

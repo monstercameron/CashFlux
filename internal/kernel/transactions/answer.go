@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+)
+
+// addCounted adds what a hit counts for to a sum. What is dated later does not count yet, and an
+// amount without a rate is noted as missing.
+func (b *books) addCounted(sum *kernel.Summer, h hit) error {
+	if b.later(h.Transaction) || h.entry.Kind != counted.Spent && h.entry.Kind != counted.Income {
+		return nil
+	}
+	if h.entry.NoRate {
+		return sum.Add(h.entry.Own)
+	}
+	return sum.Add(h.entry.Value)
+}
+
+// answer says what all matches of a view come to.
+func (f *filter) answer(hits []hit) (Answer, error) {
+	out := Answer{From: f.days.from, To: f.days.to, Span: f.span(), Count: len(hits)}
+	if len(hits) == 0 {
+		out.Case = NothingListed
+		return out, nil
+	}
+	if err := f.sum(&out, hits); err != nil {
+		return Answer{}, err
+	}
+	var err error
+	switch only := f.only(); {
+	case only == AboutAccount && f.oneAccount(&out, hits, &err):
+	case only == AboutBudget && f.budget.ID != "":
+		out.Case = OneBudget
+		out.Spent, err = f.b.budgetSpent(f.budget, f.days)
+	case only == AboutEvent:
+		out.Case = OneEvent
+		err = f.oneEvent(&out, hits)
+	case f.filtered():
+		out.Case = pick(out, Found, FoundBoth, FoundSpent, FoundIn, FoundBack, Found)
+	default:
+		out.Case = pick(out, Uncounted, SpentAndIn, OnlySpent, OnlyIn, CameBack, OnlyMoved)
+	}
+	if err != nil {
+		return Answer{}, err
+	}
+	f.also(&out, hits)
+	return out, nil
+}
+
+// pick chooses the case for what was spent and what came in.
+func pick(a Answer, nothing, both, spent, in, back, moved Case) Case {
+	hasSpent, hasIn := !a.Spent.Amount.IsZero(), !a.In.Amount.IsZero()
+	switch {
+	case hasSpent && hasIn:
+		return both
+	case hasSpent:
+		return spent
+	case hasIn:
+		return in
+	case !a.Back.Amount.IsZero():
+		return back
+	case !a.Moved.Amount.IsZero():
+		return moved
+	default:
+		return nothing
+	}
+}
+
+// sum adds up what the hits count for. What was spent and what came in is added up where every other
+// page has it from.
+func (f *filter) sum(out *Answer, hits []hit) error {
+	b, listed := f.b, make(map[string]bool, len(hits))
+	moved, err := kernel.NewSummer(b.r)
+	if err != nil {
+		return err
+	}
+	for _, h := range hits {
+		listed[h.ID] = true
+		if h.entry.Kind != counted.Moved || b.later(h.Transaction) {
+			continue
+		}
+		size, err := h.entry.Value.AbsChecked()
+		if h.entry.NoRate {
+			size, err = h.entry.Own.AbsChecked()
+		}
+		if err == nil {
+			err = moved.Add(size)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	out.Moved = moved.Total()
+	book, err := lookback.New(b.all, b.links, b.rates, b.today, lookback.Asked{Line: func(t domain.Transaction, l counted.Line) bool {
+		return listed[t.ID] && (!f.byLine() || f.line(t, l))
+	}})
+	if err != nil {
+		return err
+	}
+	flow, err := book.Flow(lookback.Period{To: b.today})
+	if err != nil {
+		return err
+	}
+	out.In = kernel.Total{Amount: flow.In.Amount, Missing: flow.In.NoRate}
+	sum, err := flow.Out.Amount.NegChecked()
+	if err != nil {
+		return err
+	}
+	return out.spend(kernel.Total{Amount: sum, Missing: flow.Out.NoRate})
+}
+
+// spend fills in what was spent, or came back, from a sum that is negative for spending.
+func (a *Answer) spend(sum kernel.Total) error {
+	a.Spent = kernel.Total{Amount: money.Zero(sum.Amount.Currency), Missing: sum.Missing}
+	a.Back = a.Spent
+	if sum.Amount.IsPositive() {
+		a.Back.Amount = sum.Amount
+		return nil
+	}
+	var err error
+	a.Spent.Amount, err = sum.Amount.NegChecked()
+	return err
+}
+
+// only returns the one record that a view is about, when nothing else but the time is filtered.
+func (f *filter) only() AboutKind {
+	rest := f.view
+	switch {
+	case len(rest.AccountIDs) == 1:
+		rest.AccountIDs = nil
+		if (&filter{view: rest}).filtered() {
+			return ""
+		}
+		return AboutAccount
+	case rest.BudgetID != "":
+		rest.BudgetID = ""
+		if (&filter{view: rest}).filtered() {
+			return ""
+		}
+		return AboutBudget
+	case rest.EventID != "":
+		rest.EventID = ""
+		if (&filter{view: rest}).filtered() {
+			return ""
+		}
+		return AboutEvent
+	}
+	return ""
+}
+
+// filtered reports whether anything but the time is filtered.
+func (f *filter) filtered() bool {
+	v := f.view
+	return v.Search != "" || v.Shop != "" || v.BankID != "" || v.Kind != "" || v.BudgetID != "" || v.EventID != "" ||
+		v.ImportID != "" || v.Flow != "" || v.State != "" || v.Source != "" || v.Min != nil || v.Max != nil ||
+		len(v.AccountIDs)+len(v.CategoryIDs)+len(v.MemberIDs)+len(v.Tags) > 0
+}
+
+func (f *filter) span() Span {
+	d, today := f.days, f.b.today
+	switch {
+	case d.from.IsZero() && d.to.IsZero():
+		return Always
+	case d.from.IsZero() || !d.from.Equal(dateutil.MonthStart(d.from)) || !d.to.Equal(d.from.AddDate(0, 1, -1)):
+		return Between
+	case d.from.Equal(dateutil.MonthStart(today)):
+		return SoFar
+	default:
+		return OneMonth
+	}
+}
+
+// oneAccount answers what an account holds and what went in and out of it. It reports false when the
+// account is gone.
+func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
+	account, ok := f.b.account[f.view.AccountIDs[0]]
+	if !ok {
+		return false
+	}
+	out.Case = OneAccount
+	in, gone := money.Zero(account.Currency), money.Zero(account.Currency)
+	for _, h := range hits {
+		if h.AccountID != account.ID || h.IsBalanceCheckpoint() || f.b.later(h.Transaction) {
+			continue
+		}
+		size, err := h.Amount.AbsChecked()
+		if err == nil && f.b.arrives(h.Transaction) {
+			in, err = in.Add(size)
+		} else if err == nil {
+			gone, err = gone.Add(size)
+		}
+		if err != nil {
+			*failed = err
+			return true
+		}
+	}
+	out.In, out.Out = kernel.Total{Amount: in}, kernel.Total{Amount: gone}
+	stored, err := ledger.BalanceThrough(account, f.b.all, f.b.today)
+	if err != nil {
+		return true // the page says the rest without it
+	}
+	balance := money.New(reconcile.Stated(stored.Amount, reconcile.ConventionFor(account)), account.Currency)
+	if account.IsLiability() && balance.IsNegative() {
+		balance, out.Owed = balance.Abs(), true
+	}
+	out.Balance = &balance
+	return true
+}
+
+// budgetSpent returns what counts toward a budget, in the currency of its limit: the figure that the
+// page of budgets shows for the same days.
+func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, error) {
+	to := scope.Limit.Currency
+	if to == "" {
+		to = b.rates.Base
+	}
+	sum, missing := money.Zero(to), map[string]bool{}
+	for _, t := range scope.ledger {
+		if !scope.rows[t.ID] || !within.has(t.Date) {
+			continue
+		}
+		amount, ok, err := budgeting.ContributionChecked(scope.Budget, t, scope.tracks)
+		if err != nil {
+			return kernel.Total{}, err
+		}
+		if !ok {
+			continue
+		}
+		converted, err := b.rates.Convert(amount, to)
+		if missingRate(err) {
+			missing[amount.Currency] = true
+			continue
+		}
+		if err == nil {
+			sum, err = sum.Add(converted)
+		}
+		if err != nil {
+			return kernel.Total{}, err
+		}
+	}
+	return kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(missing))}, nil
+}
+
+// oneEvent answers what an event cost: spending less everything that came in for it.
+func (f *filter) oneEvent(out *Answer, hits []hit) error {
+	sum, err := kernel.NewSummer(f.b.r)
+	if err != nil {
+		return err
+	}
+	for _, h := range hits {
+		if err := f.b.addCounted(sum, h); err != nil {
+			return err
+		}
+	}
+	out.In = kernel.Total{Amount: money.Zero(f.b.rates.Base)}
+	return out.spend(sum.Total())
+}
+
+// also adds the one more thing that is most worth saying.
+func (f *filter) also(out *Answer, hits []hit) {
+	missing := map[string]bool{}
+	for _, total := range []kernel.Total{out.Spent, out.In, out.Out, out.Moved} {
+		for _, code := range total.Missing {
+			missing[code] = true
+		}
+	}
+	out.Missing = slices.Sorted(maps.Keys(missing))
+	parts, left, later := 0, 0, 0
+	for _, h := range hits {
+		switch {
+		case f.b.later(h.Transaction):
+			later++
+		case h.ExcludeFromReports && !h.IsBalanceCheckpoint():
+			left++
+		}
+		if h.part {
+			parts++
+		}
+	}
+	switch {
+	case len(missing) > 0:
+		out.Also = AlsoNoRate
+	case parts > 0:
+		out.Also = AlsoParts
+	case left > 0 && out.Case != OneAccount:
+		out.Also, out.AlsoCount = AlsoLeftOut, left
+	case later > 0:
+		out.Also, out.AlsoCount = AlsoLater, later
+	}
+}
+
+// balances returns what an account held after each of its transactions.
+func (b *books) balances(account domain.Account) (map[string]money.Money, error) {
+	held, err := ledger.Balance(account, nil)
+	if err != nil {
+		return nil, nil // the page leaves them out
+	}
+	rows := slices.DeleteFunc(slices.Clone(b.all), func(t domain.Transaction) bool { return t.AccountID != account.ID })
+	slices.SortStableFunc(rows, func(x, y domain.Transaction) int { return newestFirst(y, x) })
+	out := make(map[string]money.Money, len(rows))
+	for _, t := range rows {
+		if held, err = held.Add(t.Amount); err != nil {
+			return nil, nil
+		}
+		out[t.ID] = money.New(reconcile.Stated(held.Amount, reconcile.ConventionFor(account)), account.Currency)
+	}
+	return out, nil
+}
+
+func monthOf(t time.Time) days { return daysOf(Time{Kind: Month, From: t}, t) }

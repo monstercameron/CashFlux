@@ -161,9 +161,10 @@ type Form struct {
 	// Spending and Income are the categories for each direction, in the order of their tree.
 	Spending, Income []Choice
 	Members, Events  []Choice
-	Tags             []string
-	Fields           []customfields.Def
-	HasTemplates     bool
+	// Tags are all that the household uses. Those of the transaction are Draft.Tags.
+	Tags         []string
+	Fields       []customfields.Def
+	HasTemplates bool
 }
 
 // Payee is somebody the household paid or was paid by, with how the last transaction was filed. Its

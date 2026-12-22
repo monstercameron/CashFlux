@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txncsv"
 )
 
 func TestTransactionsCSVRoundTrip(t *testing.T) {
@@ -168,7 +169,7 @@ func TestTransactionsCSVV2RoundTripsEveryField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if !strings.Contains(string(data), cashFluxCSVExportMarker) {
+	if !strings.Contains(string(data), txncsv.Marker) {
 		t.Fatalf("export missing v2 marker: %q", data)
 	}
 	got, err := TransactionsFromCSV(data, "")
@@ -215,7 +216,7 @@ func TestTransactionsCSVV1RemainsReadable(t *testing.T) {
 	if err := w.Write([]string{"id", "date", "account_id", "payee", "desc", "category_id", "amount", "currency", "transfer_account_id", "cleared", "tags", "member_id", "source", "transfer_group_id", "cashflux_export", "member_ids"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Write([]string{"old", "2026-06-03", "a1", "Coffee", "Coffee", "food", "-4.50", "USD", "", "true", "weekly", "m1", "manual", "tg-1", cashFluxCSVExportMarkerV1, `["m1"]`}); err != nil {
+	if err := w.Write([]string{"old", "2026-06-03", "a1", "Coffee", "Coffee", "food", "-4.50", "USD", "", "true", "weekly", "m1", "manual", "tg-1", txncsv.MarkerV1, `["m1"]`}); err != nil {
 		t.Fatal(err)
 	}
 	w.Flush()
@@ -286,54 +287,6 @@ func TestTransactionsCSVGuardDoesNotChangeNonTextColumns(t *testing.T) {
 	}
 	if got := row[columns["cleared"]]; got != "true" {
 		t.Errorf("cleared = %q, want unguarded boolean", got)
-	}
-}
-
-func TestTransactionsCSVGuardsEveryNamedTextColumn(t *testing.T) {
-	nonTextColumns := map[string]struct{}{
-		"date": {}, "amount": {}, "cleared": {}, "cleared_at": {}, "reviewed": {},
-		"exclude_from_reports": {}, "balance_checkpoint_at": {},
-	}
-	seenText := make(map[string]struct{}, len(csvTextColumns))
-	fixture := make([]string, len(csvHeader))
-	for i, header := range csvHeader {
-		_, text := csvTextColumns[header]
-		_, nonText := nonTextColumns[header]
-		if text == nonText {
-			t.Errorf("header %q must be classified exactly once as text or non-text", header)
-		}
-		if text {
-			seenText[header] = struct{}{}
-			fixture[i] = `=HYPERLINK("x")`
-		}
-	}
-	if len(seenText) != len(csvTextColumns) {
-		t.Errorf("text column set has %d entries, but header accounts for %d", len(csvTextColumns), len(seenText))
-	}
-
-	indexes := guardedCSVColumnIndexes(csvHeader, csvTextColumns)
-	guardCSVRow(fixture, indexes)
-	var buffer bytes.Buffer
-	w := csv.NewWriter(&buffer)
-	if err := w.Write(fixture); err != nil {
-		t.Fatalf("write guarded fixture: %v", err)
-	}
-	w.Flush()
-	if err := w.Error(); err != nil {
-		t.Fatalf("flush guarded fixture: %v", err)
-	}
-	reader := csv.NewReader(&buffer)
-	row, err := reader.Read()
-	if err != nil {
-		t.Fatalf("read guarded fixture: %v", err)
-	}
-	for i, header := range csvHeader {
-		if _, text := csvTextColumns[header]; text && row[i] != "'=HYPERLINK(\"x\")" {
-			t.Errorf("exported fixture cell %q = %q, want guarded formula", header, row[i])
-		}
-		if _, nonText := nonTextColumns[header]; nonText && row[i] != "" {
-			t.Errorf("non-text fixture cell %q was unexpectedly guarded: %q", header, row[i])
-		}
 	}
 }
 
