@@ -200,3 +200,16 @@ SetKeep(amount money.Money) kernel.Receipt // zero keeps nothing
 - **`pages.go`:** `"/subscriptions": "/recurring?view=all&kind=subscription"` is missing in `moved`.
 - **Other pages:** Home links rows to `?open=<BillID>` and "Record payment" to `?pay=<BillID>`, as designed. Transactions reads `account` with `q`, To-do `title` with `open=new`, Debt `?open=<account id>`.
 - **Widgets:** nothing new. Open already: [#214](https://github.com/monstercameron/GoWebFrameWidgets/issues/214) day marks of `Calendar` that follow the data, [#215](https://github.com/monstercameron/GoWebFrameWidgets/issues/215) its plural forms and first day of the week. Werks: nothing.
+
+## 10. Built so far
+
+The page in `internal/webui/pages/recurring` has sections 1 to 8, on the interface of section 9 as the kernel gives it now. It calculates nothing itself. Changed while building:
+
+- **"Not this payment"** is offered for a payment that was matched, not for one the page booked itself. That one is taken back by deleting its transaction, which makes the date due again.
+- **"Record payment"** has a switch, "Add it to your transactions". Without it the date only counts as paid, for example because the bank's list brings the payment later.
+- From the first amount without an exchange rate on, no row shows what is left. The rows before it still do.
+
+Not in it yet:
+
+- **The line of the amount to keep** in the chart. It waits for `TrendOpts.Floor`; the answer says it in words.
+- **The showpiece** (DESIGN_LANGUAGE.md): the cash of the coming weeks as one line, with every due date on it as a mark, larger for a larger amount. Pointing, tapping or the arrow keys read a day: what is due, and what is left after it. Choosing a mark opens its bill. Marks for income rise, those for bills fall. The line stops at the first amount without an exchange rate and says why. The sentence is the page's answer, the table is the list below it. It takes the place of the small chart; on a phone it stands between the answer and the list.

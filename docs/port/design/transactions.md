@@ -179,6 +179,5 @@ func RowKeys(ctx context.Context, id string, keys map[string]func(id string)) h.
 
 The page in `internal/webui/pages/transactions` has everything of sections 1 to 8, on examples until the kernel answers. Not in it yet:
 
-- **Download** in More and for a selection. It waits for `design.DownloadFile`; the kernel's `Export` is there.
-- **Add receipt** on one transaction. It waits for `PickFiles`; receipts that are there are shown, open their file and can be taken off.
+- **Add receipt** on one transaction. `AttachReceipt` takes a file that is already kept, and the kernel does not keep one from here yet. Receipts that are there are shown, open their file and can be taken off.
 - **The showpiece** (DESIGN_LANGUAGE.md): the month as a strip of its days above the list, each day inked by what was spent on it. Pointing or tapping reads out a day; choosing a day, or dragging over several, writes `from` and `to` into the address, so the list, the answer and the headings follow. The strip gives its days from `Calendar(view)` without `from` and `to`, so that it keeps showing the whole month while a part of it is chosen. On a phone it is two weeks to a row. A day without an exchange rate has no ink and says why. The sentence is the page's answer, the table is the calendar view. The strip is there for one month only, and not in a search or in the review.
