@@ -170,14 +170,14 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 
 | Function | Value | Notes |
 | --- | --- | --- |
-| `AmountInput` | `*money.Money` | takes `currency func(T) string`; nil is an empty field; never through a float |
+| `AmountInput` | `*money.Money` | takes `currency func(T) string`; nil is an empty field; never through a float. Reads sums such as "12+8.50" |
 | `NumberInput` | `*int` | |
 | `PercentInput` | `*int`, hundredths of a percent | "4.25" is 425 |
 | `SwitchInput` | `bool` | |
 | `ChoiceInput` | `string` | takes `[]kit.Option`; radio up to four, else a list |
-| `PickInput` | `string` | searchable; its options depend on the form: `func(context.Context, T) ([]kit.Option, error)`. With `Free`, words that are not in the list may stand as they are, such as the name of a new bank |
+| `PickInput` | `string` | searchable; its options depend on the form: `func(context.Context, T) ([]kit.Option, error)`. With `Free` as a last argument, words that are not in the list may stand as they are, such as the name of a new bank |
 | `ListInput` | `[]string` | several of the options |
-| `CustomInputs` | `map[string]any` | the household's own fields |
+| `CustomInputs` | `map[string]any` | the household's own fields, as `[]CustomField{Key, Label, Kind, Options, Required}`; returns several fields, named `custom.<key>` |
 
 - `Fold(label, fields...)` puts fields behind a heading that opens by itself when one of them has a value or an error.
 - `EditorOpts.Equal func(a, b T) bool`: for drafts with slices or maps. Without it the editor compares with `reflect.DeepEqual`; it must never panic.

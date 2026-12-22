@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// record has one field of every kind, slices and maps among them.
+type record struct {
+	Name, Currency, Kind, Bank string
+	Amount, Limit              *money.Money
+	Days, Rate                 *int
+	Shared                     bool
+	Tags                       []string
+	Custom                     map[string]any
+}
+
+func options(names ...string) []kit.Option {
+	out := make([]kit.Option, len(names))
+	for i, name := range names {
+		out[i] = kit.Option{Value: strings.ToLower(name), Label: kit.Lit(name)}
+	}
+	return out
+}
+
+func currencyOf(r record) string { return r.Currency }
+
+func field(name, label string) widgets.Field { return widgets.Field{Name: name, Label: kit.Lit(label)} }
+
+func recordFields(m *validate.TypedForm[record]) []widgets.FormField[record] {
+	fields := []widgets.FormField[record]{
+		design.TextInput(m, field("name", "Name"), func(r record) string { return r.Name }, func(r *record, v string) { r.Name = v }),
+		design.TextInput(m, field("currency", "Currency"), currencyOf, func(r *record, v string) { r.Currency = v }),
+		design.AmountInput(m, field("amount", "Amount"), func(r record) *money.Money { return r.Amount }, func(r *record, v *money.Money) { r.Amount = v }, currencyOf),
+		design.ChoiceInput(m, field("kind", "Kind"), func(r record) string { return r.Kind }, func(r *record, v string) { r.Kind = v }, options("Cash", "Card", "Loan", "Car", "House")),
+		design.PickInput(m, field("bank", "Bank"), func(r record) string { return r.Bank }, func(r *record, v string) { r.Bank = v },
+			func(_ context.Context, r record) ([]kit.Option, error) {
+				return options("First "+r.Kind, "Second "+r.Kind), nil
+			}, design.Free),
+	}
+	fields = append(fields, design.Fold(kit.Lit("More choices"),
+		design.AmountInput(m, field("limit", "Limit"), func(r record) *money.Money { return r.Limit }, func(r *record, v *money.Money) { r.Limit = v }, currencyOf),
+		design.NumberInput(m, field("days", "Days"), func(r record) *int { return r.Days }, func(r *record, v *int) { r.Days = v }),
+		design.PercentInput(m, field("rate", "Rate"), func(r record) *int { return r.Rate }, func(r *record, v *int) { r.Rate = v }),
+		design.SwitchInput(m, field("shared", "Shared"), func(r record) bool { return r.Shared }, func(r *record, v bool) { r.Shared = v }),
+		design.ListInput(m, field("tags", "Tags"), func(r record) []string { return r.Tags }, func(r *record, v []string) { r.Tags = v }, options("Trip", "Home")),
+	)...)
+	return append(fields, design.CustomInputs(m, []design.CustomField{
+		{Key: "colour", Label: "Colour", Kind: "text"}, {Key: "size", Label: "Size", Kind: "number"},
+		{Key: "since", Label: "Since", Kind: "date"}, {Key: "big", Label: "Big", Kind: "bool"},
+	}, func(r record) map[string]any { return r.Custom }, func(r *record, v map[string]any) { r.Custom = v })...)
+}
+
+// saver keeps what an editor saved, and answers with the errors it is given, in turn.
+type saver struct {
+	mu     sync.Mutex
+	saved  []record
+	errs   []error
+	closed bool
+}
+
+func (s *saver) save(_ context.Context, r record) (kernel.Receipt, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.errs) > 0 {
+		err := s.errs[0]
+		s.errs = s.errs[1:]
+		return kernel.Receipt{}, err
+	}
+	s.saved = append(s.saved, r)
+	return kernel.Receipt{}, nil
+}
+
+func (s *saver) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+}
+
+func (s *saver) done() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
+}
+
+func (s *saver) last(t *testing.T) record {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.saved) == 0 {
+		t.Fatal("nothing was saved")
+	}
+	return s.saved[len(s.saved)-1]
+}
+
+func edit(t *testing.T, store *saver, initial record) *webuitest.Screen {
+	t.Helper()
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[record]{
+			Initial: initial, Fields: recordFields, Save: store.save, SaveLabel: kit.Lit("Save"), Saved: kit.Lit("Saved"), Close: store.close,
+		})
+	})
+	s.Find("button", "Save")
+	return s
+}
+
+func refusal(field string) error {
+	return &kernel.InvalidError{Problems: []kernel.Problem{{Field: field, Code: "kernel.notFound"}}}
+}
+
+func TestEditorSavesEveryKindOfField(t *testing.T) {
+	store := &saver{}
+	s := edit(t, store, record{Name: "Old", Currency: "USD", Kind: "cash", Custom: map[string]any{"big": true}})
+	s.Fill("Name", "Everyday")
+	s.Fill("Amount", "$1,204.5")
+	s.Field("Kind").Change("loan")
+	s.Press("button", "More choices")
+	s.Fill("Limit", "0")
+	s.Fill("Days", "30")
+	s.Fill("Rate", "4.25%")
+	s.Press("switch", "Shared")
+	s.Press("checkbox", "Trip")
+	for label, text := range map[string]string{"Colour": "Red", "Size": "1.50", "Since": "2026-03-01"} {
+		s.User.Clear(s.ByLabel(label))
+		s.User.Type(s.ByLabel(label), text)
+	}
+	s.Press("switch", "Big")
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	want := record{
+		Name: "Everyday", Currency: "USD", Kind: "loan", Amount: new(money.New(120450, "USD")), Limit: new(money.New(0, "USD")),
+		Days: new(30), Rate: new(425), Shared: true, Tags: []string{"trip"},
+		Custom: map[string]any{"colour": "Red", "size": 1.5, "since": "2026-03-01"},
+	}
+	if got := store.last(t); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestEditorKeepsWhatWasThere(t *testing.T) {
+	store := &saver{}
+	initial := record{
+		Name: "Card", Currency: "JPY", Kind: "card", Bank: "gone", Amount: new(money.New(-5000, "JPY")), Days: new(0), Rate: new(500),
+		Tags: []string{}, Custom: map[string]any{"size": 2.0, "big": false, "unknown": "kept"},
+	}
+	s := edit(t, store, initial)
+	for label, want := range map[string]string{"Amount": "-5,000", "Days": "0", "Rate": "5", "Limit": "", "Size": "2"} {
+		if got := s.ByLabel(label).Value(); got != want {
+			t.Errorf("%s shows %q, want %q", label, got, want)
+		}
+	}
+	s.Fill("Amount", "7")
+	s.Fill("Amount", "-5000")
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	if got := store.last(t); !reflect.DeepEqual(got, initial) {
+		t.Errorf("got  %+v\nwant %+v", got, initial)
+	}
+}
+
+func TestAmountFollowsItsCurrency(t *testing.T) {
+	store := &saver{}
+	s := edit(t, store, record{Currency: "USD", Amount: new(money.New(2000, "USD"))})
+	s.Fill("Currency", "JPY")
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	if got := store.last(t).Amount; *got != money.New(20, "JPY") {
+		t.Errorf("$20.00 became %v", got)
+	}
+	store = &saver{}
+	s = edit(t, store, record{Currency: "USD", Amount: new(money.New(1250, "USD"))})
+	s.Fill("Currency", "JPY")
+	s.Press("button", "Save")
+	s.WaitFor("the refused amount", func() bool { return strings.Contains(s.Text(), "Use a whole number") })
+	if got := s.Field("Amount").Value(); got != "12.50" {
+		t.Errorf("the amount became %q", got)
+	}
+	s.Fill("Amount", "13")
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+}
+
+// A refused field that is folded away has to come into view, and get the caret.
+func TestFoldOpensForWhatMatters(t *testing.T) {
+	store := &saver{errs: []error{refusal("limit")}}
+	s := edit(t, store, record{Currency: "USD"})
+	folded := func() bool { v, _ := s.Find("button", "More choices").Attr("aria-expanded"); return v == "false" }
+	if !folded() || len(s.QueryAll(`[inputmode="numeric"]`)) != 0 {
+		t.Fatal("the fold starts open although nothing in it is filled in")
+	}
+	s.Press("button", "Save")
+	s.WaitFor("the fold to open", func() bool { return !folded() })
+	s.WaitFor("the refused field", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.WaitFor("the caret", func() bool { id, _ := s.Field("Limit").Attr("id"); return s.FocusedID() == id })
+	s.Fill("Limit", "1,5")
+	s.Press("button", "More choices")
+	if folded() {
+		t.Error("an amount that cannot be read was hidden")
+	}
+	s.Fill("Limit", "15")
+	s.Press("button", "More choices")
+	if !folded() {
+		t.Error("the fold does not close")
+	}
+}
+
+// The kernel may refuse one day because of another. Changing the other one must be enough.
+func TestRefusalEndsWithAnyChange(t *testing.T) {
+	store := &saver{errs: []error{refusal("amount")}}
+	s := edit(t, store, record{Currency: "USD", Name: "A"})
+	s.Press("button", "Save")
+	s.WaitFor("the refused field", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.Fill("Name", "B")
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+}
+
+func TestRefusedNumbersAreExplainedOnLeaving(t *testing.T) {
+	s := edit(t, &saver{}, record{Currency: "USD"})
+	s.Fill("Amount", "1.234,50")
+	s.Field("Amount").Change(s.Field("Amount").Value())
+	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "Use commas between thousands") })
+	s.Fill("Amount", "1234.5")
+	s.Field("Amount").Change(s.Field("Amount").Value())
+	s.WaitFor("the amount in full", func() bool { return s.Field("Amount").Value() == "1,234.50" })
+}
+
+func TestPickInputDependsOnTheForm(t *testing.T) {
+	store := &saver{}
+	s := edit(t, store, record{Currency: "USD", Kind: "cash", Bank: "first cash"})
+	s.WaitFor("the chosen bank", func() bool { return s.Field("Bank").Value() == "First cash" })
+	s.Field("Kind").Change("loan")
+	found := func() []string {
+		var texts []string
+		for _, option := range s.QueryAll(`[role="option"]`) {
+			texts = append(texts, option.Text())
+		}
+		return texts
+	}
+	s.User.Press(s.Field("Bank"), "ArrowDown")
+	s.WaitFor("the banks for loans", func() bool { return slices.Contains(found(), "Second loan") })
+	s.Fill("Bank", "sec")
+	s.WaitFor("the one that matches", func() bool { return slices.Equal(found(), []string{"Second loan"}) })
+	s.User.Click(s.QueryAll(`[role="option"]`)[0])
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	if got := store.last(t).Bank; got != "second loan" {
+		t.Errorf("saved %q", got)
+	}
+}
+
+func TestPickInputTakesOtherWords(t *testing.T) {
+	store := &saver{}
+	s := edit(t, store, record{Currency: "USD", Kind: "cash"})
+	for _, letter := range "Harbor Credit Union" {
+		s.User.Type(s.Field("Bank"), string(letter)) // the field is drawn anew as fewer banks match
+	}
+	s.User.Press(s.Field("Bank"), "Enter")
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	if got := store.last(t).Bank; got != "Harbor Credit Union" {
+		t.Errorf("saved %q", got)
+	}
+}
