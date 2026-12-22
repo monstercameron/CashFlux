@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/capgains"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/esttax"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
@@ -120,10 +119,15 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 		}
 		sched, err := schedulec.Group(schedulec.Input{Transactions: app.Transactions(), Links: app.TxnLinks(),
 			Categories: cats, From: props.From, To: props.Until, Rates: rates})
+		accounts := map[string]string{}
+		for _, a := range app.Accounts() {
+			accounts[a.ID] = a.Currency
+		}
+		gains, gainsFailed := capgains.Gather(app.RealizedSales(), capgains.Books{Rates: rates, Accounts: accounts}, props.From, props.To)
 		return reportTaxMemo{
+			gains: gains, gainsFailed: gainsFailed,
 			sched:   sched,
 			failed:  err,
-			gains:   capgains.Gather(app.RealizedSales(), props.From, props.To),
 			catName: catName,
 		}
 	})
@@ -145,7 +149,7 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 	return rptaSection("rpta-tax", "12", uistate.T("tax.secTitleYear", props.Year), "neutral",
 		uistate.T("tax.secSub"), "", Fragment(
 			taxScheduleTable(sched, taxMemo.failed, nameOf, fmtM, exportCSV),
-			taxGainsBlock(gains, base, fmtM),
+			taxGainsBlock(gains, taxMemo.gainsFailed, base, fmtM),
 			taxEstimateBlock(taxEstimateProps{
 				cfg: cfg, prepared: prepared, year: props.Year, today: props.Today, base: base, fmtM: fmtM,
 				rate: rateS, priorTax: priorTaxS, priorIncome: priorIncomeS, paid: paidS,
@@ -227,7 +231,13 @@ func taxScheduleTable(s schedulec.Summary, failed error, nameOf func(string) str
 }
 
 // taxGainsBlock renders the year's realized capital gains.
-func taxGainsBlock(g capgains.Summary, base string, fmtM func(int64) string) ui.Node {
+func taxGainsBlock(g capgains.Summary, failed error, base string, fmtM func(int64) string) ui.Node {
+	if failed != nil {
+		return Div(css.Class("rpta-inset-card", "tax-block"),
+			rptaSubG("↕", "neutral", uistate.T("tax.gainsTitle"), nil),
+			P(css.Class("t-caption"), Attr("data-testid", "tax-gains-failed"), Attr("role", "alert"),
+				uistate.T("tax.schedFailed")))
+	}
 	if len(g.Sales) == 0 {
 		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("↕", "neutral", uistate.T("tax.gainsTitle"), nil),
@@ -272,6 +282,7 @@ func taxGainsBlock(g capgains.Summary, base string, fmtM func(int64) string) ui.
 		),
 		lossNode,
 		mixedNode,
+		taxGainsLeftOut(g),
 		// The individual sales stay visible: a total nobody can decompose is a
 		// total nobody can check.
 		Div(css.Class("rpta-table-wrap"),
@@ -280,17 +291,42 @@ func taxGainsBlock(g capgains.Summary, base string, fmtM func(int64) string) ui.
 					Th(uistate.T("tax.colProceeds")), Th(uistate.T("tax.colBasis")),
 					Th(uistate.T("tax.colGain")))),
 				Tbody(MapKeyed(g.Sales,
-					func(r domain.RealizedSale) any { return r.ID },
-					func(r domain.RealizedSale) ui.Node {
+					func(r capgains.Sale) any { return r.ID },
+					func(r capgains.Sale) ui.Node {
+						received, cost, gain := fmtMoney(r.Received), fmtMoney(r.Cost), fmtMoney(r.Gain)
+						unknown := uistate.T("tax.gainsUnknown")
+						switch r.Left {
+						case capgains.CurrencyUnclear:
+							received, cost, gain = unknown, unknown, unknown
+						case capgains.CostUnknown:
+							cost, gain = unknown, unknown
+						}
 						return Tr(Attr("data-testid", "tax-gains-row-"+r.ID),
 							Td(r.Date.Format("2 Jan 2006")),
 							Td(r.Name),
-							Td(fmtM(r.ProceedsMinor)),
-							Td(fmtM(r.BasisMinor)),
-							Td(ClassStr(tw.ColorClass(gainToneClass(r.GainMinor))), fmtM(r.GainMinor)))
+							Td(received),
+							Td(cost),
+							Td(ClassStr(tw.ColorClass(gainToneClass(r.Gain.Amount))), gain))
 					})),
 			),
 		),
+	)
+}
+
+// taxGainsLeftOut says which sales are listed but not in the sums, and why.
+func taxGainsLeftOut(g capgains.Summary) ui.Node {
+	names := map[capgains.Why][]string{}
+	for _, sale := range g.Sales {
+		names[sale.Left] = append(names[sale.Left], sale.Name)
+	}
+	line := func(why capgains.Why, key string, list []string) ui.Node {
+		return If(len(list) > 0, P(ClassStr("t-caption "+tw.ColorClass("text-down")),
+			Attr("data-testid", "tax-gains-"+string(why)), uistate.T(key, strings.Join(list, ", "))))
+	}
+	return Fragment(
+		line(capgains.NoRate, "tax.gainsNoRate", g.Missing),
+		line(capgains.CostUnknown, "tax.gainsNoCost", names[capgains.CostUnknown]),
+		line(capgains.CurrencyUnclear, "tax.gainsUnclear", names[capgains.CurrencyUnclear]),
 	)
 }
 
@@ -502,27 +538,22 @@ func saveTaxFloat(v string, set func(*uistate.TaxPlan, float64)) {
 
 // saveTaxMinor persists a money field in major units, ignoring unparseable input.
 func saveTaxMinor(v string, set func(*uistate.TaxPlan, int64)) {
-	app := appstate.Default
-	base := "USD"
-	if app != nil {
-		if code := app.Settings().BaseCurrency; code != "" {
-			base = code
-		}
-	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	if err != nil || f < 0 {
 		return
 	}
 	cur := uistate.LoadTaxPlan()
-	set(&cur, currency.MinorFromMajor(f, base))
+	set(&cur, currency.MinorFromMajor(f, baseCurrencyOrUSD()))
 	uistate.SaveTaxPlan(cur)
 }
 
 type reportTaxMemo struct {
 	sched   schedulec.Summary
 	failed  error
-	gains   capgains.Summary
 	catName map[string]string
+
+	gains       capgains.Summary
+	gainsFailed error
 }
 
 var reportTaxCache = newViewCache[reportTaxMemo](8)
