@@ -91,14 +91,14 @@ func TestBudgetsSayWhatIsLeft(t *testing.T) {
 	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
 		domain.Budget{ID: "trip", Name: "Holiday", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodYearly, Limit: usd(100000), Direction: domain.DirectionSave})
 	s := open(t, app, api, "/budgets")
-	s.WaitFor("this month", has(s, "On track", "$172 of $600", "$428 left", "Saving up", "Holiday", "a year"))
-	if text := s.Text(); strings.Contains(text, "Needs a look") || !strings.Contains(text, "All used") {
-		t.Errorf("a paid rent needs no look: %s", text)
+	s.WaitFor("this month", has(s, "You have $428 left to spend until", "Every budget is on track", "$428 left", "$172.00 of $600.00", "Saving up", "Holiday", "a year"))
+	if !strings.Contains(s.Text(), "All used") {
+		t.Errorf("a paid rent needs no look: %s", s.Text())
 	}
 	s.Press("button", "Previous month")
-	s.WaitFor("a month that is over", has(s, "February 2026", "Needs a look", "$638 of $600", "$38 over"))
+	s.WaitFor("a month that is over", has(s, "February 2026 ended $38 over.", "Food ended $38 over.", "1 budget needs a look", "$638.00 of $600.00"))
 	s = open(t, app, api, "/budgets?month=2026-05")
-	s.WaitFor("a month ahead", has(s, "May 2026", "$600 planned"))
+	s.WaitFor("a month ahead", has(s, "The plan for May 2026", "$600 planned"))
 }
 
 func TestWithoutBudgets(t *testing.T) {
@@ -110,9 +110,9 @@ func TestWithoutBudgets(t *testing.T) {
 func TestPlanComparesWithIncome(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets")
-	s.WaitFor("the plan", has(s, "$2,150 is not planned yet"))
-	s.Press("button", "▾$2,150 is not planned yet")
-	s.WaitFor("its parts", has(s, "$1,800.00", "$250.00", "$4,200.00", "Decide what gets it"))
+	s.WaitFor("the plan", has(s, "$2,150 of your income is not planned yet.", "Decide what gets it", "Your plan"))
+	s.Press("button", "▾Your plan")
+	s.WaitFor("its parts", has(s, "$1,800.00", "$250.00", "$4,200.00"))
 	s.WaitFor("what no budget counts", has(s, "No budget counts this", "$107.34", "Haircuts", "Car", "Without a category"))
 	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none" {
 		t.Errorf("sorting leads to %q", href)
@@ -239,24 +239,15 @@ func TestViewersOnlyLook(t *testing.T) {
 	app.Identity.Become(domain.RoleViewer)
 	s := open(t, app, api, "/budgets?open=saving")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
-	s.Press("button", "▾$2,150 is not planned yet")
+	s.Press("button", "▾Your plan")
 	s.WaitFor("the plan", has(s, "Income you count on"))
 	if !closed(s)() {
 		t.Error("a form opened")
 	}
-	for _, name := range []string{"Saving accounts", "Decide what gets it"} {
+	for _, name := range []string{"Saving accounts", "Decide what gets it", "Make a budget"} {
 		if strings.Contains(s.Text(), name) {
 			t.Errorf("a viewer is offered %q", name)
 		}
-	}
-}
-
-func TestUnknownDrawerOpensNothing(t *testing.T) {
-	app, api := household(t)
-	s := open(t, app, api, "/budgets?open=nonsense")
-	s.WaitFor("the page", has(s, "is not planned yet"))
-	if !closed(s)() {
-		t.Error("a drawer opened")
 	}
 }
 

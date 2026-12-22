@@ -2,29 +2,58 @@
 
 package budgets
 
-import "github.com/monstercameron/GoWebFrameWerks/i18n"
+import (
+	"maps"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+)
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{
+var Copy = merged(pageCopy, answerCopy, budgetCopy, formCopy, monthCopy)
+
+func merged(parts ...i18n.Catalog) i18n.Catalog {
+	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
+	for _, part := range parts {
+		maps.Copy(out.Messages, part.Messages)
+		maps.Copy(out.Plurals, part.Plurals)
+	}
+	return out
+}
+
+var pageCopy = i18n.Catalog{
+	Plurals: map[string]i18n.PluralForms{
+		"web.budgets.picture.look": {One: "{count} budget needs a look", Other: "{count} budgets need a look"},
+	},
 	Messages: map[string]string{
-		"web.budgets.title":       "Budgets",
-		"web.budgets.empty.title": "Decide where your money goes",
-		"web.budgets.empty.text":  "A budget says how much you want to spend on something.",
+		"web.budgets.title":        "Budgets",
+		"web.budgets.empty.title":  "Decide where your money goes",
+		"web.budgets.empty.text":   "A budget says how much you want to spend on something.",
+		"web.budgets.empty.member": "{name} has no budgets",
+		"web.budgets.everyone":     "Show everyone",
+		"web.budgets.add":          "Add budget",
+		"web.budgets.budget":       "Budget",
 
 		"web.budgets.list":               "Budgets",
-		"web.budgets.group.look":         "Needs a look",
-		"web.budgets.group.track":        "On track",
 		"web.budgets.group.saving":       "Saving up",
 		"web.budgets.group.unknown":      "No figures",
+		"web.budgets.picture.fine":       "Every budget is on track",
+		"web.budgets.picture.past":       "Where each budget ended",
+		"web.budgets.picture.future":     "What each budget will allow",
+		"web.budgets.picture.scale":      "Every bar has its own budget as its scale: the solid mark is the limit, and what is over runs past it.",
+		"web.budgets.picture.dashes":     "The dashed line is today.",
+		"web.budgets.picture.open":       "Open the budget",
 		"web.budgets.row.over":           "{amount} over",
 		"web.budgets.row.left":           "{amount} left",
 		"web.budgets.row.used":           "All used",
+		"web.budgets.row.bills":          "{amount} left for bills",
+		"web.budgets.row.billsShort":     "{amount} short for bills",
 		"web.budgets.row.toGo":           "{amount} to go",
 		"web.budgets.row.reached":        "Reached",
+		"web.budgets.row.ended":          "{amount} left over",
 		"web.budgets.row.short":          "{amount} short",
 		"web.budgets.row.planned":        "{amount} planned",
-		"web.budgets.row.near":           "Nearly used up",
-		"web.budgets.row.pace":           "About {amount} over by {day} at this pace",
+		"web.budgets.row.marker":         "Day {day} of {days}",
+		"web.budgets.row.move":           "Move money",
 		"web.budgets.row.rate":           "Needs an exchange rate for {currencies}",
 		"web.budgets.row.of.weekly":      "{spent} of {limit} a week",
 		"web.budgets.row.of.biweekly":    "{spent} of {limit} every two weeks",
@@ -33,12 +62,35 @@ var Copy = i18n.Catalog{
 		"web.budgets.row.of.quarterly":   "{spent} of {limit} a quarter",
 		"web.budgets.row.of.yearly":      "{spent} of {limit} a year",
 
-		"web.budgets.none.title":    "No budget counts this",
-		"web.budgets.none.category": "Without a category",
-		"web.budgets.none.sort":     "Sort them",
+		"web.budgets.whole.name":        "All budgets",
+		"web.budgets.every.weekly":      "each week",
+		"web.budgets.every.biweekly":    "every two weeks",
+		"web.budgets.every.semimonthly": "twice a month",
+		"web.budgets.every.quarterly":   "each quarter",
+		"web.budgets.every.yearly":      "each year",
+		"web.budgets.limit.one":         "{base} {first}",
+		"web.budgets.limit.two":         "{base} {first}, {second}",
+		"web.budgets.limit.owner":       "only what {name} spends",
+		"web.budgets.limit.monthMore":   "plus {amount} left from {month}",
+		"web.budgets.limit.monthLess":   "less {amount} overspent by the end of {month}",
+		"web.budgets.limit.carriedMore": "plus {amount} left from before",
+		"web.budgets.limit.carriedLess": "less {amount} overspent before",
+		"web.budgets.limit.raisedMore":  "plus {amount} added",
+		"web.budgets.limit.raisedLess":  "less {amount} taken out",
+
+		"web.budgets.none.title":        "No budget counts this",
+		"web.budgets.none.category":     "Without a category",
+		"web.budgets.none.sort":         "Sort them",
+		"web.budgets.none.give":         "Make a budget",
+		"web.budgets.none.everyone":     "Count everyone’s spending",
+		"web.budgets.none.counted":      "{budget} counts what everyone spends",
+		"web.budgets.none.goals":        "{amount} of it was paid from goals",
+		"web.budgets.none.owners-only":  "{budget} counts only what {owner} spends",
+		"web.budgets.none.starts-later": "{budget} starts {day}",
+		"web.budgets.none.saves-up":     "{budget} is for saving and counts no spending",
 
 		"web.budgets.plan.title":    "Your plan",
-		"web.budgets.plan.free":     "{amount} is not planned yet",
+		"web.budgets.plan.free":     "{amount} was not planned",
 		"web.budgets.plan.full":     "All your income is planned",
 		"web.budgets.plan.over":     "The plan is {amount} more than your income",
 		"web.budgets.plan.noIncome": "Say what you earn to see if the plan fits",
@@ -66,6 +118,8 @@ var Copy = i18n.Catalog{
 		"web.budgets.save.goals":    "Goals",
 		"web.budgets.save.empty":    "Add a savings account to plan what it gets",
 
+		"web.budgets.flex.everyday":  "Everyday spending",
+		"web.budgets.flex.change":    "Change the amount",
 		"web.budgets.flex.bills":     "Bills",
 		"web.budgets.flex.paid":      "Paid",
 		"web.budgets.flex.expected":  "{amount} expected",

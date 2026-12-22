@@ -207,3 +207,20 @@ Rules() Rules; SetIncome(Income) kernel.Receipt; SetPoolLeftover(on bool) kernel
 **Widgets**: `PeriodPicker` cannot be one line with the month in words (GoWebFrameWidgets#198); `design.Period` stands in. `MatrixTable` cells have no tone and no second line (GoWebFrameWidgets#199); the words "$38 over" do until v0.17.0 is in use. It also has no place for totals and sorts by text (GoWebFrameWidgets#219): sorting is off, and the sum of the year is left out until then. Its cells do not stand under their month when a budget has a long name (GoWebFrameWidgets#231).
 
 **Other pages**: `/transactions` has to read `budget` (its categories and tags) with `from` and `to`, and `category=none`; `/assistant` has to read `about=budget:<id>`. `/recurring` has to name each item's budget and the bills that have none.
+
+## 10. Built so far
+
+Everything in section 4 is built but these: "Inside another budget" when spending gets a budget (the form of that budget can count it), the choice of the first period that carries money over, and moving a month by hand between budgets of a flex plan.
+
+What differs, and why:
+
+- **The answer** of a running month is about all budgets together (`Page.Whole`): "You have **$428** left to spend until Mar 31.", then what that is a day after the bills still to come, and whether it lasts at the pace so far. What went over stands below it, with "Move money". Without `Whole` the sentences of section 2 stay.
+- **The list** is the picture of the page. Its first bar is all budgets together, then comes a bar for each spending budget: the limit and the day of its period are marked, and what goes over runs past the limit. Under the name stands what was spent of the limit, and why the limit is not the set amount ("$250 less $44.80 overspent by the end of February 2026"). Money pours over when it moves. Budgets that save up and those without figures stay rows below it.
+- **No budget counts this** has the full width, so that amounts and buttons have a column each. A row says why: a budget that counts only its owner's spending, one that starts later or saves up, or a goal that paid. Its button settles it: "Count everyone’s spending" changes that budget at once, "Open the budget" leads to one that starts later, and "Make a budget" is for the rest.
+- **Income that is not planned yet** is said with the answer for every method, with "Decide what gets it" under it. "Your plan" below holds the parts. It starts open for zero-based budgets only.
+- **A new category** is typed into "What is it for?" instead of being an option of its own. The usual amount is a sentence under the form, and is filled in when the form opens from "Make a budget".
+- **Move money** is a normal form. Sentences say what each budget gives and keeps, and exactly those are saved.
+- **Plan a month**: an amount that is typed is kept, so there is no box to tick. Lowering the total happens as soon as "Give out at most" is filled in, without "Fit the rest". "Also give a budget to" chooses the categories without one.
+- **Finish a month** is one short list instead of steps: what is decided leaves it. Its last part leads to the plan of the next month.
+- **How you budget**: the method and the leftover save at once. The income has a button, because its fields only make sense together.
+- **A whole year** is the other half of a switch beside the month, not an entry of the menu.

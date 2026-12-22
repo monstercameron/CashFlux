@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package budgets_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+)
+
+func spend(t *testing.T, f *kerneltest.Fixture, id, category, member string, amount int64) {
+	t.Helper()
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: id, Date: date(3, 6), CategoryID: category, AccountID: "checking", MemberID: member, Amount: usd(-amount)})
+}
+
+func TestTheLeadIsAboutAllBudgets(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets")
+	// Rent is paid, and $172 of the $600 for food is gone. Today and 13 days are left.
+	s.WaitFor("what is left", has(s, "You have $428 left to spend until Mar 31. That is $30.57 a day.", "At this pace it lasts, with", "All budgets", "$1,372.00 of $1,800.00"))
+	spend(t, app.Fixture, "feast", "food", "", 50000)
+	s = open(t, app, api, "/budgets")
+	s.WaitFor("what is over", has(s, "All in all you are $72 over your budgets for March 2026.", "Food is $72 over"))
+	if strings.Contains(s.Text(), "At this pace") {
+		t.Error("it is over already, so there is no pace to speak of")
+	}
+}
+
+func TestWhyMoneyIsCountedNowhere(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ana", Name: "Ana"}, domain.Member{ID: "ben", Name: "Ben"})
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "cuts", Name: "Ana’s hair", CategoryID: "hair", OwnerID: "ana", Scope: domain.ScopeIndividual, Period: domain.PeriodMonthly, Limit: usd(6000)})
+	spend(t, app.Fixture, "ben-cut", "hair", "ben", 3000)
+	s := open(t, app, api, "/budgets")
+	s.WaitFor("the reason", has(s, "Ana’s hair counts only what Ana spends"))
+	s.WaitFor("whose budget it is", has(s, "$0.00 of $60.00, only what Ana spends"))
+	s.Press("button", "Count everyone’s spending")
+	s.WaitFor("the message", has(s, "Ana’s hair counts what everyone spends"))
+	s.WaitFor("all of it", func() bool { return line(t, api, budgets.View{}, "cuts").Spent == usd(7500) })
+	s.Press("button", "Undo")
+	s.WaitFor("only hers again", func() bool { return line(t, api, budgets.View{}, "cuts").Spent.IsZero() })
+}
+
+func TestWhyALimitIsNotTheSetAmount(t *testing.T) {
+	app, api := household(t)
+	food := line(t, api, budgets.View{}, "food")
+	if _, err := api.Raise(t.Context(), budgets.Raise{ID: "food", Stamp: food.Stamp, Day: date(3, 1), Amount: usd(5000)}); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/budgets")
+	s.WaitFor("the reason", has(s, "$172.00 of $650.00", "$600 plus $50 added"))
+}
+
+func TestALimitNamesTheMonthItCarriesFrom(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "car", Name: "Car", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000), Rollover: true})
+	s := open(t, app, api, "/budgets")
+	s.WaitFor("the reason", has(s, "$40 less", "overspent by the end of February 2026"))
+}

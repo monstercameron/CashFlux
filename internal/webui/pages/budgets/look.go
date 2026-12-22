@@ -3,25 +3,104 @@
 package budgets
 
 import (
-	"context"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
-	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-
-	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// The drawers that are not about one budget.
+// The verbs of the address that open a drawer. One is open at a time.
 const (
-	openSaving   = "saving"
-	openEveryday = "everyday"
+	openVerb  = design.OpenKey
+	editVerb  = "edit"
+	coverVerb = "cover"
 )
+
+// verbs are in the order in which they win when an address has several.
+var verbs = []string{coverVerb, editVerb, openVerb}
+
+// The words of ?open= that are not the id of a budget.
+const (
+	savingID   = "saving"
+	everydayID = "everyday"
+	planID     = "plan"
+	closeID    = "close"
+	adjustID   = "adjust"
+	rulesID    = "rules"
+	classesID  = "categories"
+)
+
+// once in a while people open these, and only who may change something.
+var chores = []string{savingID, everydayID, planID, closeID, adjustID, rulesID, classesID}
+
+// everyID stands for every overspent budget in ?cover=.
+const everyID = "all"
+
+// What fills in a form that opens: what a new budget is for, how a plan starts, and by how much all
+// amounts change, in hundredths of a percent.
+const (
+	categoryKey = "category"
+	startKey    = "start"
+	byKey       = "by"
+)
+
+// panel says which drawer is open and for what.
+type panel struct{ verb, id, category string }
+
+func (p panel) open() bool { return p != panel{} }
+
+// adds reports that the drawer is the form for a new budget.
+func (p panel) adds() bool { return p.verb == openVerb && p.id == design.OpenNew }
+
+// changes reports that the drawer changes something, which a view-only member may not do.
+func (p panel) changes() bool { return p.verb != openVerb || p.adds() || slices.Contains(chores, p.id) }
+
+// plain reports that the drawer needs nothing but what the page knows already.
+func (p panel) plain() bool {
+	return p.verb == openVerb && (p.id == savingID || p.id == everydayID || p.id == adjustID)
+}
+
+// words are the panel in the address.
+func (p panel) words() url.Values {
+	out := url.Values{}
+	if p.open() {
+		out.Set(p.verb, p.id)
+	}
+	if p.category != "" {
+		out.Set(categoryKey, p.category)
+	}
+	return out
+}
+
+// key names the panel for the drawer, which only knows words.
+func (p panel) key() string { return p.words().Encode() }
+
+func (p panel) href() string { return "?" + p.key() }
+
+// panelOf reads a panel's key back.
+func panelOf(key string) panel {
+	words, _ := url.ParseQuery(key)
+	return panelIn(words.Get)
+}
+
+func panelIn(word func(string) string) panel {
+	for _, verb := range verbs {
+		if id := word(verb); id != "" {
+			out := panel{verb: verb, id: id}
+			if out.adds() {
+				out.category = word(categoryKey)
+			}
+			return out
+		}
+	}
+	return panel{}
+}
 
 func (p *plan) period() design.PeriodOpts {
 	return design.PeriodOpts{Today: func(*rx.Track) time.Time { return p.kernel.Today() }}
@@ -33,54 +112,62 @@ func (p *plan) view(t *rx.Track) budgets.View {
 	return budgets.View{From: days.From, To: days.To, MemberID: p.rc.Query(t, design.MemberKey)}
 }
 
-func (p *plan) open(word string) {
-	p.change(func(query url.Values) { query.Set(design.OpenKey, word) })
+// asked is what a drawer needs to load: its panel, and a day in the period of the budget. The
+// budgets of one page run for a week, a month or a year, so each has its own.
+type asked struct {
+	panel  panel
+	day    time.Time
+	member string
 }
 
-func (p *plan) close() {
-	p.change(func(query url.Values) { query.Del(design.OpenKey) })
+func (p *plan) asked(t *rx.Track) asked {
+	view := p.view(t)
+	out := asked{panel: panelIn(func(word string) string { return p.rc.Query(t, word) }), day: view.From, member: view.MemberID}
+	page, _ := p.data.Get(t)
+	for _, line := range page.Budgets {
+		if line.ID == out.panel.id {
+			out.day = line.From
+		}
+	}
+	return out
 }
 
-// change goes to the address with other words in it, in one step of the history.
-func (p *plan) change(edit func(url.Values)) {
+// open shows a drawer in place of the one that is open.
+func (p *plan) open(at panel) { p.leave(at.words()) }
+
+func (p *plan) close() { p.leave(nil) }
+
+// leave takes the words of the present drawer out of the address and puts others in.
+func (p *plan) leave(words url.Values) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	edit(query)
-	to := at.Path
-	if words := query.Encode(); words != "" {
-		to += "?" + words
+	for _, key := range append([]string{categoryKey, startKey, byKey}, verbs...) {
+		query.Del(key)
 	}
-	p.rc.Navigate(to, router.WithScroll(false))
+	for key, values := range words {
+		query[key] = values
+	}
+	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
 }
 
-// drawers are the drawers that change something, by their word in the address.
-var drawers = map[string]struct {
-	title string
-	body  func(*plan, context.Context) h.Node
-}{
-	openSaving:   {"web.budgets.save.title", (*plan).savings},
-	openEveryday: {"web.budgets.flex.title", (*plan).everyday},
+// planFor opens the plan of another month.
+func (p *plan) planFor(month time.Time) {
+	p.rc.Navigate(p.elsewhere("month", month.Format("2006-01"), openVerb, planID), router.WithScroll(false))
 }
 
-// drawer shows what the address opens. A word nobody knows, or that a view-only member may not
-// use, opens nothing.
-func (p *plan) drawer(ctx context.Context) h.Node {
-	return design.Drawer(ctx, design.DrawerOpts{
-		Key: func(t *rx.Track) string {
-			word := p.rc.Query(t, design.OpenKey)
-			if _, known := drawers[word]; !known || !p.canEdit() {
-				return ""
-			}
-			return word
-		},
-		Ready: p.data.Ready,
-		Close: p.close,
-		Title: func(word string) kit.Text {
-			if word == "" {
-				return kit.Text{} // no drawer has been open yet
-			}
-			return kit.Msg(drawers[word].title)
-		},
-		Body: func(ctx context.Context, word string, _ func()) h.Node { return drawers[word].body(p, ctx) },
-	})
+// elsewhere is the address of this page with other words and the same member.
+func (p *plan) elsewhere(words ...string) string {
+	if member := p.rc.Query(rx.Untracked(), design.MemberKey); member != "" {
+		words = append(words, design.MemberKey, member)
+	}
+	return pageOf(p.rc.Location(rx.Untracked()).Path, words...)
+}
+
+// pageOf is the address of another page.
+func pageOf(path string, words ...string) string {
+	query := url.Values{}
+	for i := 0; i+1 < len(words); i += 2 {
+		query.Set(words[i], words[i+1])
+	}
+	return path + "?" + query.Encode()
 }

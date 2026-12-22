@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// The view of a whole year in the address: ?view=year&year=2026. Without it the page shows a month.
+const (
+	viewKey  = "view"
+	yearView = "year"
+)
+
+// The rows of the table that are no budget.
+const (
+	totalRow    = "row-total"
+	expectedRow = "row-expected"
+)
+
+const monthLayout = "2006-01"
+
+func (p *plan) yearly(t *rx.Track) bool { return p.rc.Query(t, viewKey) == yearView }
+
+func (p *plan) years() design.PeriodOpts {
+	opts := p.period()
+	opts.Years = true
+	return opts
+}
+
+// yearAsked is which year to load. Only the page that shows one asks for it.
+type yearAsked struct {
+	on     bool
+	year   int
+	member string
+}
+
+func (p *plan) yearAsked(t *rx.Track) yearAsked {
+	return yearAsked{on: p.yearly(t), year: design.PeriodDays(p.rc, p.years())(t).From.Year(), member: p.rc.Query(t, design.MemberKey)}
+}
+
+func (p *plan) loadYear(ctx context.Context, want yearAsked) (budgets.Year, error) {
+	if !want.on {
+		return budgets.Year{}, nil
+	}
+	return p.area.Year(ctx, want.year, want.member)
+}
+
+// views changes between one month and a whole year.
+func (p *plan) views(ctx context.Context) h.Node {
+	shown := rx.New("")
+	rx.WatchSync(ctx, func(t *rx.Track) { shown.Set(p.rc.Query(t, viewKey)) })
+	return kit.Segmented(ctx, kit.SegmentedOpts{
+		Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.budgets.year.view"), Value: shown,
+		Options: []kit.Option{{Value: "", Label: kit.Msg("web.budgets.year.month")}, {Value: yearView, Label: kit.Msg("web.budgets.year.year")}},
+		OnChange: func(view string) {
+			var words []string
+			if view != "" {
+				words = []string{viewKey, view}
+			}
+			p.rc.Navigate(p.elsewhere(words...), router.WithScroll(false))
+		},
+	})
+}
+
+// yearAnswer says what the year comes to.
+func yearAnswer(year budgets.Year) *design.Opening {
+	if len(year.Budgets) == 0 {
+		return nil
+	}
+	out := &design.Opening{Answer: []design.Sentence{design.Say("web.budgets.year.answer", design.Word("year", yearName(year)),
+		design.Word("planned", design.AmountText(year.Planned)), design.Figure("spent", design.AmountText(year.Spent), design.Plain))}}
+	if len(year.LeftOut) > 0 {
+		out.Answer = append(out.Answer, design.Say("web.budgets.year.left", design.Word("budgets", strings.Join(year.LeftOut, ", "))))
+	}
+	if len(year.Missing) > 0 {
+		out.Answer = append(out.Answer, design.Say("web.budgets.year.missing", design.Word("currencies", strings.Join(year.Missing, ", "))))
+	}
+	return out
+}
+
+func yearName(year budgets.Year) string { return monthOf(year, 0).Format("2006") }
+
+func monthOf(year budgets.Year, i int) time.Time {
+	return time.Date(year.Year, time.Month(i+1), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// year has every budget month by month. On a phone it shows one month at a time.
+func (p *plan) year(ctx context.Context) h.Node {
+	return design.Load(ctx, design.LoadOpts[budgets.Year]{
+		Data: p.whole, Lines: 12, View: p.matrix, Empty: func(year budgets.Year) bool { return len(year.Budgets) == 0 },
+		EmptyView: &widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.title"), Text: kit.Msg("web.budgets.empty.text")},
+	})
+}
+
+func (p *plan) matrix(ctx context.Context, year rx.Getter[budgets.Year]) h.Node {
+	rows := rx.NewEqual([]widgets.MatrixRow(nil), nil)
+	rx.WatchSync(ctx, func(t *rx.Track) { rows.Set(yearRows(ctx, year(t))) })
+	return h.Key(func(t *rx.Track) int { return year(t).Year }, func(ctx context.Context, _ int) h.Node {
+		now, today := year(rx.Untracked()), p.kernel.Today()
+		months := make([]widgets.MatrixPeriod, len(now.Months))
+		shown := monthOf(now, 0)
+		for i := range months {
+			month := monthOf(now, i)
+			current := month.Year() == today.Year() && month.Month() == today.Month()
+			if current {
+				shown = month
+			}
+			months[i] = widgets.MatrixPeriod{ID: month.Format(monthLayout), Label: kit.Lit(design.ShortMonth(month)), Current: current}
+		}
+		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+			func(ctx context.Context) h.Node {
+				return widgets.MatrixTable(ctx, widgets.MatrixTableOpts{
+					Common: kit.Common{ID: "year"}, Label: kit.Msg("web.budgets.year.title", i18n.Str("year", yearName(now))), Rows: rows, Periods: months,
+					ActivePeriod: rx.New(shown.Format(monthLayout)), OnActivate: p.fromYear,
+				})
+			},
+			func(ctx context.Context) h.Node { return h.P(kit.Msg("web.budgets.year.help").Node(ctx)) },
+			func(ctx context.Context) h.Node {
+				return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.budgets.year.reports"), Href: "/reports"})
+			},
+		}})
+	})
+}
+
+// fromYear opens the budget of a cell as it was in that month, or the month for a cell of all.
+func (p *plan) fromYear(row, month string) {
+	at := p.elsewhere("month", month)
+	if row != totalRow && row != expectedRow {
+		at = p.elsewhere("month", month, viewKey, yearView, "year", month[:4], openVerb, row)
+	}
+	p.rc.Navigate(at, router.WithScroll(false))
+}
+
+func yearRows(ctx context.Context, year budgets.Year) []widgets.MatrixRow {
+	row := func(id string, name kit.Text, months [12]budgets.Month) widgets.MatrixRow {
+		out := widgets.MatrixRow{ID: id, Label: name, Cells: make([]widgets.MatrixCell, len(months))}
+		for i, month := range months {
+			out.Cells[i] = yearCell(ctx, month, i >= year.Ahead)
+		}
+		return out
+	}
+	var out []widgets.MatrixRow
+	for _, line := range year.Budgets {
+		if len(line.Missing) > 0 {
+			out = append(out, widgets.MatrixRow{ID: line.ID, Label: kit.Lit(line.Name)}) // the answer says why it is empty
+			continue
+		}
+		out = append(out, row(line.ID, kit.Lit(line.Name), line.Months))
+	}
+	out = append(out, row(totalRow, kit.Msg("web.budgets.year.total"), year.Months))
+	expected, any := widgets.MatrixRow{ID: expectedRow, Label: kit.Msg("web.budgets.year.expected"), Cells: make([]widgets.MatrixCell, len(year.Months))}, false
+	for i, month := range year.Months {
+		if i >= year.Ahead && !month.Expected.IsZero() {
+			expected.Cells[i], any = widgets.MatrixCell{Text: design.Whole(month.Expected)}, true
+		}
+	}
+	if any {
+		out = append(out, expected)
+	}
+	return out
+}
+
+// yearCell is what was spent in a month, and by how much it was over. A month ahead shows its plan.
+func yearCell(ctx context.Context, month budgets.Month, ahead bool) widgets.MatrixCell {
+	if ahead {
+		return widgets.MatrixCell{Text: design.Whole(month.Planned)}
+	}
+	cell := widgets.MatrixCell{Text: design.Whole(month.Spent)}
+	if month.Over {
+		cell.Tone, cell.Detail = widgets.ToneDanger, i18n.T(ctx, "web.budgets.year.over", i18n.Str("amount", design.Whole(month.By)))
+	}
+	return cell
+}

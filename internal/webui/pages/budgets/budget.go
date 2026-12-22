@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// buttons decides which actions a budget has. While it stays the same the drawer is only updated.
+type buttons struct {
+	id                                 string
+	stamp                              kernel.Stamp
+	edit, move, release                bool
+	target, paused, repeats, saves, on bool
+}
+
+func (p *plan) buttons(why budgets.Why) buttons {
+	line, edit := why.Line, p.canEdit()
+	return buttons{
+		id: line.ID, stamp: line.Stamp, edit: edit, saves: line.Saving, release: why.CanRelease,
+		move:   edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills),
+		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
+		on: line.Standing != budgets.Unknown,
+	}
+}
+
+// budget is one budget to read: how it stands and why, where the money went, and what it is for.
+func (p *plan) budget(ctx context.Context) h.Node {
+	open := p.follow(ctx)
+	now := func(t *rx.Track) budgets.Why { return open(t).why }
+	section := func(key string, when func(budgets.Why) bool, body func(context.Context, rx.Getter[budgets.Why]) h.Node) design.Section {
+		return design.Section{
+			Title: kit.Msg("web.budgets.open." + key), When: func(t *rx.Track) bool { return when(now(t)) },
+			Body: func(ctx context.Context) h.Node { return body(ctx, now) },
+		}
+	}
+	known := func(why budgets.Why) bool { return why.Line.Standing != budgets.Unknown }
+	return h.Key(func(t *rx.Track) buttons { return p.buttons(now(t)) }, func(ctx context.Context, can buttons) h.Node {
+		opts := design.RecordOpts{
+			Answer: func(t *rx.Track) []design.Sentence { return p.story(ctx, now(t)) },
+			Sections: []design.Section{
+				section("now", known, p.thisPeriod),
+				section("shops", func(why budgets.Why) bool { return len(why.Shops) > 0 }, p.shops),
+				section("bills", func(why budgets.Why) bool { return len(why.Line.Bills) > 0 }, p.bills),
+				section("earlier", func(why budgets.Why) bool { return len(why.Earlier) > 0 }, p.earlier),
+				section("about", func(budgets.Why) bool { return true }, p.about),
+			},
+			More: p.rarer(can), Close: p.close,
+		}
+		edit := widgets.Action{ID: "edit", Label: kit.Msg("web.budgets.open.edit"), OnClick: func() { p.open(panel{verb: editVerb, id: can.id}) }}
+		move := widgets.Action{ID: "move", Label: kit.Msg("web.budgets.row.move"), OnClick: func() { p.open(panel{verb: coverVerb, id: can.id}) }}
+		switch {
+		case can.move:
+			opts.Main, opts.Actions = &move, []widgets.Action{edit}
+		case can.edit:
+			if opts.Main = &edit; can.on {
+				opts.Actions = []widgets.Action{move}
+			}
+		}
+		return design.Record(ctx, opts)
+	})
+}
+
+// story is how the budget stands and what brought it there.
+func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
+	line := why.Line
+	if line.Standing == budgets.Unknown {
+		return []design.Sentence{design.Say("web.budgets.answer.unknown", design.Word("currencies", strings.Join(line.Missing, ", ")))}
+	}
+	text, tone := reading(ctx, line)
+	figure := design.Figure("reading", text, tone)
+	var out []design.Sentence
+	switch {
+	case line.Day == 0: // not running
+		out = append(out, design.Say("web.budgets.open.reading", figure))
+	case line.DaysLeft == 0:
+		out = append(out, design.Say("web.budgets.open.last", figure))
+	default:
+		out = append(out, design.SayCount("web.budgets.open.days", line.DaysLeft, figure))
+	}
+	if line.PerDay.IsPositive() && line.DaysLeft > 0 {
+		out = append(out, design.Say("web.budgets.open.perDay", design.Word("amount", design.AmountText(line.PerDay)), design.Word("day", design.Day(ctx, line.To, p.kernel.Today()))))
+	}
+	return append(out, p.cause(ctx, why)...)
+}
+
+// cause says why a budget is over or will be, when the figures name a reason.
+func (p *plan) cause(ctx context.Context, why budgets.Why) []design.Sentence {
+	key := "web.budgets.why." + string(why.Reason)
+	switch why.Reason {
+	case budgets.OneShop:
+		if len(why.Shops) > 0 && why.Shops[0].Name != "" {
+			return []design.Sentence{design.Say(key, design.Word("shop", why.Shops[0].Name), design.Word("amount", design.AmountText(why.Shops[0].Amount)))}
+		}
+	case budgets.MoreOften:
+		return []design.Sentence{design.SayCount(key, why.Payments, design.Word("before", strconv.Itoa(why.PreviousPayments)))}
+	case budgets.Pricier:
+		return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(why.Average)), design.Word("before", design.AmountText(why.PreviousAverage)))}
+	case budgets.TooFast:
+		return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(why.By)), design.Word("day", design.Day(ctx, why.Line.To, p.kernel.Today())))}
+	case budgets.NoSingleCause:
+		return []design.Sentence{design.SayCount(key, why.Payments)}
+	}
+	return nil
+}
+
+// fact is a line of a list of facts.
+func fact(key, value string) widgets.Description {
+	return widgets.Description{Term: kit.Msg("web.budgets." + key), Value: kit.Lit(value)}
+}
+
+// facts draws a list of facts anew when one of them changes.
+func facts(now rx.Getter[budgets.Why], of func(context.Context, budgets.Why) []widgets.Description) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
+		return h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t)) }, func(ctx context.Context, _ string) h.Node {
+			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: of(ctx, now(rx.Untracked()))})
+		})
+	}
+}
+
+func (p *plan) thisPeriod(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.now"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+				line := now(t).Line
+				text, tone := reading(ctx, line)
+				return []design.Row{{ID: "now", Title: progress(ctx, line), Reading: text, Tone: tone, Meter: meter(ctx, line, tone)}}
+			}})
+		},
+		facts(now, amounts),
+	}})
+}
+
+// amounts are the parts of what a budget allows. One that is only its set amount shows just that.
+func amounts(ctx context.Context, why budgets.Why) []widgets.Description {
+	line := why.Line
+	out := []widgets.Description{fact("open.base", design.FullAmount(line.Base))}
+	add := func(key string, amount money.Money) {
+		if !amount.IsZero() {
+			out = append(out, fact(key, design.FullAmount(amount)))
+		}
+	}
+	add("open.carried", line.CarriedIn)
+	add("open.raised", line.Raised)
+	add("open.fromGoals", line.FromGoals)
+	if line.Envelope != nil {
+		add("open.envelope", *line.Envelope)
+	}
+	return out
+}
+
+func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.shops"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+				var out []design.Row
+				for i, shop := range now(t).Shops {
+					name := shop.Name
+					if name == "" {
+						name = i18n.T(ctx, "web.budgets.open.nameless")
+					}
+					out = append(out, design.Row{ID: strconv.Itoa(i), Title: name, Total: &kernel.Total{Amount: shop.Amount},
+						Facts: []design.Fact{{Text: i18n.T(ctx, "web.budgets.open.latest", i18n.Str("day", design.Day(ctx, shop.Last, p.kernel.Today())))}}})
+				}
+				return out
+			}})
+		},
+		func(ctx context.Context) h.Node {
+			line := now(rx.Untracked()).Line
+			return kit.Link(ctx, kit.LinkOpts{
+				Href: pageOf("/transactions", "budget", line.ID, "from", line.From.Format(time.DateOnly), "to", line.To.Format(time.DateOnly)),
+				Label: kit.Fn(func(t *rx.Track) string {
+					count := now(t).Payments
+					return i18n.Plural(ctx, "web.budgets.open.all", float64(count), i18n.Int("count", count))
+				}),
+			})
+		},
+	}})
+}
+
+func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.bills"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+		var out []design.Row
+		for i, bill := range now(t).Line.Bills {
+			row := design.Row{ID: strconv.Itoa(i), Title: bill.Name, Href: pageOf("/recurring", design.OpenKey, bill.RecurringID), Total: &kernel.Total{Amount: bill.Amount},
+				Facts: []design.Fact{{Text: i18n.T(ctx, "web.budgets.open.due", i18n.Str("day", design.Day(ctx, bill.Due, p.kernel.Today())))}}}
+			if bill.SetAside {
+				row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.open.setAside")})
+			}
+			out = append(out, row)
+		}
+		return out
+	}})
+}
+
+func (p *plan) earlier(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.earlier"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+		why := now(t)
+		var out []design.Row
+		for i, past := range why.Earlier {
+			row := design.Row{ID: strconv.Itoa(i), Title: p.span(ctx, why.Line.Period, past), Detail: i18n.T(ctx, "web.budgets.row.of.monthly",
+				i18n.Str("spent", design.AmountText(past.Spent)), i18n.Str("limit", design.AmountText(past.Limit)))}
+			key, amount := "left", past.Left
+			switch {
+			case why.Line.Saving && amount.IsPositive():
+				key = "short"
+			case why.Line.Saving:
+				key = "reached"
+			case amount.IsZero():
+				key = "used"
+			case amount.IsNegative():
+				key, amount, row.Tone = "over", amount.Abs(), design.Bad
+			}
+			row.Reading = i18n.T(ctx, "web.budgets.row."+key, i18n.Str("amount", design.AmountText(amount)))
+			out = append(out, row)
+		}
+		return out
+	}})
+}
+
+// span names the days of a period: a month by its name, others from their first to their last day.
+func (p *plan) span(ctx context.Context, period budgets.Period, past budgets.PastPeriod) string {
+	if period == budgets.Monthly {
+		return design.Month(past.From)
+	}
+	today := p.kernel.Today()
+	return i18n.T(ctx, "web.budgets.open.span", i18n.Str("from", design.Day(ctx, past.From, today)), i18n.Str("to", design.Day(ctx, past.To, today)))
+}

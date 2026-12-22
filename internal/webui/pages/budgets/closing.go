@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"slices"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// closing is what there is to decide at the end of a month, one part under the other. What has been
+// decided leaves the list at once.
+func (p *plan) closing(ctx context.Context) h.Node {
+	open := p.follow(ctx)
+	section := func(key string, when func(budgets.Closing) bool, body func(context.Context, rx.Getter[record]) h.Node) design.Section {
+		return design.Section{
+			Title: kit.Msg("web.budgets.close." + key), When: func(t *rx.Track) bool { return when(open(t).closing) },
+			Body: func(ctx context.Context) h.Node { return body(ctx, open) },
+		}
+	}
+	return design.Record(ctx, design.RecordOpts{
+		Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
+		Close:  p.close,
+		Sections: []design.Section{
+			section("over", func(c budgets.Closing) bool { return len(c.Over) > 0 }, p.closeOver),
+			section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() }, p.closeLeft),
+			section("raises", func(c budgets.Closing) bool { return len(c.Raises) > 0 }, p.closeRaises),
+			section("next", func(budgets.Closing) bool { return true }, p.closeNext),
+		},
+	})
+}
+
+func ended(c budgets.Closing) []design.Sentence {
+	month := design.Word("month", design.Month(c.Month))
+	var out []design.Sentence
+	if c.Income.Amount.IsPositive() && complete(c.Income, c.Received) {
+		out = append(out, design.Say("web.budgets.close.income", month,
+			design.Figure("amount", design.AmountText(c.Received.Amount), design.Plain), design.Word("income", design.AmountText(c.Income.Amount))))
+	}
+	if len(c.Over)+len(c.Raises) == 0 && !c.Left.Amount.IsPositive() {
+		out = append(out, design.Say("web.budgets.close.nothing", month))
+	}
+	return out
+}
+
+func (p *plan) closeOver(ctx context.Context, open rx.Getter[record]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.close.over"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+		return each(ctx, open(t).closing.Over, func(ctx context.Context, over budgets.BudgetAmount) design.Row {
+			move := panel{verb: coverVerb, id: over.ID}
+			return design.Row{
+				ID: over.ID, Title: over.Name, Tone: design.Bad, Reading: i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(over.Amount))),
+				Actions: []widgets.Action{{ID: "move", Label: kit.Msg("web.budgets.row.move"), Variant: kit.Ghost, OnClick: func() { p.open(move) }}},
+			}
+		})
+	}})
+}
+
+func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
+	text := func(t *rx.Track) string {
+		now := open(t)
+		out := i18n.T(ctx, "web.budgets.close.leftText", i18n.Str("amount", design.AmountText(now.closing.Left.Amount)))
+		switch {
+		case now.leftover.CarriedAsPool:
+			return out + " " + i18n.T(ctx, "web.budgets.close.pool")
+		case !now.closing.Ended:
+			return out + " " + i18n.T(ctx, "web.budgets.close.wait", i18n.Str("month", design.Month(now.closing.Month)))
+		}
+		return out
+	}
+	// Only the month that ended last can still give what it left to a goal.
+	decides := func(t *rx.Track) bool {
+		now := open(t)
+		return now.closing.Ended && !now.leftover.CarriedAsPool && now.leftover.Month.Equal(now.closing.Month)
+	}
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(context.Context) h.Node { return h.P(h.Text(text)) },
+		func(context.Context) h.Node {
+			return h.If(decides, func(ctx context.Context) h.Node { return p.leftGoal(ctx, open) })
+		},
+	}})
+}
+
+// goalOf names the goal that gets what is left.
+func goalOf(left budgets.Leftover) string {
+	for _, goal := range left.Goals {
+		if left.Rule.On && goal.ID == left.Rule.GoalID {
+			return goal.Name
+		}
+	}
+	return ""
+}
+
+func (p *plan) leftGoal(ctx context.Context, open rx.Getter[record]) h.Node {
+	now := func(t *rx.Track) budgets.Leftover { return open(t).leftover }
+	chosen := design.NewSaved(ctx, design.SavedOpts[string]{
+		Value: func(t *rx.Track) string {
+			if rule := now(t).Rule; rule.On {
+				return rule.GoalID
+			}
+			return ""
+		},
+		Save: func(ctx context.Context, id string) (kernel.Receipt, error) {
+			return p.area.SetLeftoverRule(ctx, ruleFor(now(rx.Untracked()), id))
+		},
+	})
+	room := func(t *rx.Track) string {
+		left := now(t)
+		goal, amount := i18n.Str("goal", goalOf(left)), i18n.Str("amount", design.AmountText(left.Amount))
+		switch {
+		case !left.Due || left.Amount == left.Found:
+			return ""
+		case !left.Amount.IsPositive():
+			return i18n.T(ctx, "web.budgets.close.leftNone", goal)
+		}
+		return i18n.T(ctx, "web.budgets.close.leftLess", goal, amount)
+	}
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			none := kit.Option{Value: "", Label: kit.Msg("web.budgets.close.noGoal")}
+			return kit.Select(ctx, kit.SelectOpts{
+				Common: kit.Common{ID: "leftover-goal", Description: kit.Fn(room)}, Label: kit.Msg("web.budgets.close.goal"),
+				Value: chosen.Signal(), OnChange: chosen.Change, Options: append([]kit.Option{none}, choices(now(rx.Untracked()).Goals)...),
+			})
+		},
+		func(context.Context) h.Node {
+			can := func(t *rx.Track) bool { left := now(t); return left.Due && left.Amount.IsPositive() }
+			return h.If(can, func(ctx context.Context) h.Node { return p.moveLeft(ctx, open) })
+		},
+	}})
+}
+
+// moveLeft moves what is left as the person read it, or leaves it where it is.
+func (p *plan) moveLeft(ctx context.Context, open rx.Getter[record]) h.Node {
+	label := kit.Fn(func(t *rx.Track) string {
+		left := open(t).leftover
+		return i18n.T(ctx, "web.budgets.close.move", i18n.Str("amount", design.AmountText(left.Amount)), i18n.Str("goal", goalOf(left)))
+	})
+	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
+		p.quick("move-left", label, kit.Secondary, "moved", func(ctx context.Context) (kernel.Receipt, error) {
+			now := open(rx.Untracked())
+			return p.area.MoveLeftover(ctx, budgets.MoveLeftover{MemberID: now.member, Month: now.leftover.Month, Amount: now.leftover.Amount})
+		}),
+		p.quick("skip-left", kit.Msg("web.budgets.close.skip"), kit.Ghost, "skipped", func(ctx context.Context) (kernel.Receipt, error) {
+			now := open(rx.Untracked())
+			return p.area.SkipLeftover(ctx, now.member, now.leftover.Month)
+		}),
+	}})
+}
+
+// ruleFor gives what is left to a goal, or to none. The first time every budget takes part that can.
+func ruleFor(left budgets.Leftover, goal string) budgets.LeftoverRule {
+	rule := budgets.LeftoverRule{On: goal != "", GoalID: goal, BudgetIDs: slices.Clone(left.Rule.BudgetIDs)}
+	if len(rule.BudgetIDs) > 0 {
+		return rule
+	}
+	for _, budget := range left.Budgets {
+		if budget.Excluded == "" {
+			rule.BudgetIDs = append(rule.BudgetIDs, budget.ID)
+		}
+	}
+	return rule
+}
+
+// quick is a button that does one thing at once.
+func (p *plan) quick(id string, label kit.Text, look kit.Variant, done string, do func(context.Context) (kernel.Receipt, error)) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
+		return kit.Button(ctx, kit.ButtonOpts{
+			Common: kit.Common{ID: id, Size: kit.SizeSm}, Label: label, Variant: look, Busy: p.do.IsBusy,
+			OnClick: func() { p.do.Run(design.RunOpts{Do: do, Done: kit.Msg("web.budgets.close." + done)}) },
+		})
+	}
+}
+
+func (p *plan) closeRaises(ctx context.Context, open rx.Getter[record]) h.Node {
+	raises := func(t *rx.Track) []budgets.BudgetAmount { return open(t).closing.Raises }
+	repeat := kit.Fn(func(t *rx.Track) string {
+		return i18n.Plural(ctx, "web.budgets.close.copy", float64(len(raises(t))), i18n.Int("count", len(raises(t))))
+	})
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return h.P(kit.Msg("web.budgets.close.raisesText", i18n.Str("month", design.Month(open(rx.Untracked()).closing.Next))).Node(ctx))
+		},
+		func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.close.raises"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+				return each(ctx, raises(t), func(_ context.Context, raise budgets.BudgetAmount) design.Row {
+					return design.Row{ID: raise.ID, Title: raise.Name, Total: &kernel.Total{Amount: raise.Amount}}
+				})
+			}})
+		},
+		p.quick("repeat", repeat, kit.Secondary, "copied", func(ctx context.Context) (kernel.Receipt, error) {
+			var ids []string
+			for _, raise := range raises(rx.Untracked()) {
+				ids = append(ids, raise.ID)
+			}
+			return p.area.CopyRaises(ctx, open(rx.Untracked()).day, ids)
+		}),
+	}})
+}
+
+func (p *plan) closeNext(ctx context.Context, open rx.Getter[record]) h.Node {
+	next := open(rx.Untracked()).closing.Next
+	return h.Div(kit.Button(ctx, kit.ButtonOpts{
+		Common: kit.Common{ID: "plan-next", Size: kit.SizeSm}, Variant: kit.Outline, OnClick: func() { p.planFor(next) },
+		Label: kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(next))),
+	}))
+}

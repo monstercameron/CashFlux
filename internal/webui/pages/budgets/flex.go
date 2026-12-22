@@ -27,10 +27,34 @@ func (p *plan) flex(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 			return nil // another method was chosen, and its page takes over
 		}
 		return groups(
+			p.everydayGroup(ctx, pool),
 			design.Group{ID: "bills", Title: i18n.T(ctx, "web.budgets.flex.bills"), Rows: each(ctx, pool.Fixed, billRow)},
 			design.Group{ID: "irregular", Title: i18n.T(ctx, "web.budgets.flex.irregular"), Rows: each(ctx, pool.SetAside, irregularRow)},
 		)
 	}})
+}
+
+// everydayGroup is the one amount and where it went.
+func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool) design.Group {
+	group := design.Group{ID: "everyday", Title: i18n.T(ctx, "web.budgets.flex.everyday")}
+	if p.canEdit() {
+		group.Action = &widgets.Action{ID: "change", Label: kit.Msg("web.budgets.flex.change"), Variant: kit.Ghost, Href: panel{verb: openVerb, id: everydayID}.href()}
+	}
+	// The kernel judges the amount like that of a budget, so it reads like one.
+	line := budgets.Line{Standing: pool.Standing, By: pool.By, Limit: pool.Target, Spent: pool.Spent, Left: pool.Left, Percent: pool.Percent,
+		Elapsed: pool.Elapsed, Day: pool.Day, Days: pool.Days, DaysLeft: pool.DaysLeft, Period: budgets.Monthly}
+	if pool.Standing != budgets.Unknown {
+		text, tone := reading(ctx, line)
+		group.Rows = append(group.Rows, design.Row{ID: "pool", Title: progress(ctx, line), Reading: text, Tone: tone, Meter: meter(ctx, line, tone)})
+	}
+	for _, spending := range pool.Everyday {
+		row := design.Row{ID: "at-" + spending.CategoryID, Title: spending.Name, Total: &kernel.Total{Amount: spending.Spent}}
+		if spending.CategoryID == "" {
+			row.Title = i18n.T(ctx, "web.budgets.none.category")
+		}
+		group.Rows = append(group.Rows, row)
+	}
+	return group
 }
 
 // groups leaves out those without rows.

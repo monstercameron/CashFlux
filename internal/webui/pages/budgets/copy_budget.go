@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import "github.com/monstercameron/GoWebFrameWerks/i18n"
+
+var budgetCopy = i18n.Catalog{
+	Plurals: map[string]i18n.PluralForms{
+		"web.budgets.open.days":           {One: "{reading}, {count} day left.", Other: "{reading}, {count} days left."},
+		"web.budgets.open.all":            {Zero: "All transactions", One: "The transaction", Other: "All {count} transactions"},
+		"web.budgets.open.tasks":          {One: "{count} open to-do", Other: "{count} open to-dos"},
+		"web.budgets.why.more-often":      {One: "{count} payment instead of {before} in the period before.", Other: "{count} payments instead of {before} in the period before."},
+		"web.budgets.why.no-single-cause": {One: "It comes from {count} payment.", Other: "It adds up from {count} payments, with no single cause."},
+	},
+	Messages: map[string]string{
+		"web.budgets.open.reading":   "{reading}.",
+		"web.budgets.open.last":      "{reading}, and today is the last day.",
+		"web.budgets.open.perDay":    "That is {amount} a day until {day}.",
+		"web.budgets.why.one-shop":   "{shop} got {amount}, most of what is over.",
+		"web.budgets.why.pricier":    "Payments were {amount} on average, up from {before}.",
+		"web.budgets.why.too-fast":   "At this pace it will be about {amount} over by {day}.",
+		"web.budgets.open.now":       "This period",
+		"web.budgets.open.base":      "Set amount",
+		"web.budgets.open.carried":   "From the period before",
+		"web.budgets.open.raised":    "Added this period",
+		"web.budgets.open.fromGoals": "Paid from goals",
+		"web.budgets.open.envelope":  "In the envelope",
+		"web.budgets.open.shops":     "Where it went",
+		"web.budgets.open.nameless":  "Without a name",
+		"web.budgets.open.latest":    "Latest {day}",
+		"web.budgets.open.bills":     "Still to pay",
+		"web.budgets.open.due":       "Due {day}",
+		"web.budgets.open.setAside":  "Set aside for later",
+		"web.budgets.open.earlier":   "Earlier periods",
+		"web.budgets.open.span":      "{from} to {to}",
+		"web.budgets.open.about":     "Details",
+		"web.budgets.open.counts":    "Counts",
+		"web.budgets.open.spending":  "Spending",
+		"web.budgets.open.onlyOwner": "Only what {name} spends",
+		"web.budgets.open.topUp":     "Top-up",
+		"web.budgets.open.standing":  "From other budgets, every period",
+		"web.budgets.open.goal":      "Saves for",
+		"web.budgets.open.target":    "Asking for the target",
+		"web.budgets.open.paused":    "Paused until {day}",
+		"web.budgets.open.toDos":     "To-dos",
+		"web.budgets.open.edit":      "Edit",
+		"web.budgets.open.ask":       "Ask the assistant",
+
+		"web.budgets.open.release":   "Lower to what was spent",
+		"web.budgets.open.released":  "Budget lowered",
+		"web.budgets.open.pause":     "Pause the target",
+		"web.budgets.open.pausedNow": "Target paused",
+		"web.budgets.open.resume":    "Resume the target",
+		"web.budgets.open.resumed":   "Target resumed",
+		"web.budgets.open.stop":      "Stop the monthly top-up",
+		"web.budgets.open.stopped":   "Monthly top-up stopped",
+		"web.budgets.open.remove":    "Remove budget",
+		"web.budgets.open.removed":   "Budget removed. Its transactions stay.",
+	},
+}

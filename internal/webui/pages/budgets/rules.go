@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// incomeDraft is what income a plan counts on, in its form.
+type incomeDraft struct {
+	budgets.Income
+	Least, Each *money.Money // nil while the field is empty
+	Over        *int
+}
+
+func incomeOf(i budgets.Income) incomeDraft {
+	return incomeDraft{Income: i, Least: &i.AtLeast, Each: &i.Fixed, Over: &i.Months}
+}
+
+func (d incomeDraft) filledIn() budgets.Income {
+	out := d.Income
+	out.AtLeast, out.Fixed, out.Months = money.Zero(out.AtLeast.Currency), money.Zero(out.Fixed.Currency), 0
+	if d.Least != nil {
+		out.AtLeast = *d.Least
+	}
+	if d.Each != nil {
+		out.Fixed = *d.Each
+	}
+	if d.Over != nil {
+		out.Months = *d.Over
+	}
+	return out
+}
+
+// rules is how the household budgets. The method and what happens to what is left save at once; the
+// income has fields that only make sense together, so it has a button.
+func (p *plan) rules(ctx context.Context) h.Node {
+	open := p.follow(ctx)
+	now := func(t *rx.Track) budgets.Rules { return open(t).rules }
+	return stack(ctx,
+		func(ctx context.Context) h.Node { return p.method(ctx, now) },
+		func(ctx context.Context) h.Node { return p.pooling(ctx, now) },
+		func(ctx context.Context) h.Node { return p.income(ctx, now(rx.Untracked())) },
+		func(ctx context.Context) h.Node {
+			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.budgets.rules.settings"), Href: "/settings"})
+		})
+}
+
+func (p *plan) method(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
+	saved := design.NewSaved(ctx, design.SavedOpts[string]{
+		Value: func(t *rx.Track) string { return string(now(t).Method) }, Done: kit.Msg("web.budgets.rules.saved"),
+		Save: func(ctx context.Context, m string) (kernel.Receipt, error) {
+			return p.area.SetMethod(ctx, budgets.Method(m))
+		},
+	})
+	sorts := func(t *rx.Track) bool { return now(t).Method == budgets.Flex }
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return kit.RadioGroup(ctx, kit.RadioGroupOpts{
+				Common: kit.Common{ID: "method"}, Legend: kit.Msg("web.budgets.rules.method"), Value: saved.Signal(), OnChange: saved.Change,
+				Options: options("method.", string(budgets.Simple), string(budgets.ZeroBased), string(budgets.Envelope), string(budgets.Flex)),
+			})
+		},
+		func(context.Context) h.Node {
+			return h.If(sorts, func(ctx context.Context) h.Node {
+				return kit.Button(ctx, kit.ButtonOpts{
+					Common: kit.Common{ID: "sort", Size: kit.SizeSm}, Variant: kit.Outline, Label: kit.Msg("web.budgets.classes.title"),
+					OnClick: func() { p.open(panel{verb: openVerb, id: classesID}) },
+				})
+			})
+		},
+	}})
+}
+
+func (p *plan) pooling(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
+	saved := design.NewSaved(ctx, design.SavedOpts[bool]{
+		Value: func(t *rx.Track) bool { return now(t).PoolLeftover }, Done: kit.Msg("web.budgets.rules.saved"), Save: p.area.SetPoolLeftover,
+	})
+	return kit.Switch(ctx, kit.SwitchOpts{Common: kit.Common{ID: "pool"}, Label: kit.Msg("web.budgets.rules.leftover"), On: saved.Signal(), OnChange: saved.Change})
+}
+
+func (p *plan) income(ctx context.Context, start budgets.Rules) h.Node {
+	return design.Editor(ctx, design.EditorOpts[incomeDraft]{
+		Initial: incomeOf(start.Income), Close: p.close, SaveLabel: kit.Msg("web.budgets.rules.save"), Saved: kit.Msg("web.budgets.rules.saved"),
+		Fields: func(m *validate.TypedForm[incomeDraft]) []widgets.FormField[incomeDraft] {
+			return incomeFields(m, start.Sources)
+		},
+		Save: func(ctx context.Context, d incomeDraft) (kernel.Receipt, error) {
+			return p.area.SetIncome(ctx, d.filledIn())
+		},
+	})
+}
+
+// incomeFields are named as the kernel names them in the problems it reports.
+func incomeFields(m *validate.TypedForm[incomeDraft], sources []budgets.Choice) []widgets.FormField[incomeDraft] {
+	when := func(name, key string, is func(budgets.IncomeKind) bool) widgets.Field {
+		return widgets.Field{Name: name, Label: kit.Msg("web.budgets.income." + key), Hidden: func(t *rx.Track, _ func(string) string) bool { return !is(m.Value(t).Kind) }}
+	}
+	of := func(want budgets.IncomeKind) func(budgets.IncomeKind) bool {
+		return func(kind budgets.IncomeKind) bool { return kind == want }
+	}
+	averaged := func(kind budgets.IncomeKind) bool { return kind != budgets.FixedIncome }
+	return []widgets.FormField[incomeDraft]{
+		design.ChoiceInput(m, widgets.Field{Name: "kind", Label: kit.Msg("web.budgets.rules.income")}, func(d incomeDraft) string { return string(d.Kind) },
+			func(d *incomeDraft, v string) { d.Kind = budgets.IncomeKind(v) },
+			options("income.", string(budgets.AllIncome), string(budgets.Paychecks), string(budgets.IncomeFrom), string(budgets.FixedIncome))),
+		design.AmountInput(m, when("atLeast", "atLeast", of(budgets.Paychecks)), func(d incomeDraft) *money.Money { return d.Least },
+			func(d *incomeDraft, v *money.Money) { d.Least = v }, func(d incomeDraft) string { return d.AtLeast.Currency }),
+		design.ListInput(m, when("categories", "from", of(budgets.IncomeFrom)), func(d incomeDraft) []string { return d.CategoryIDs },
+			func(d *incomeDraft, v []string) { d.CategoryIDs = v }, choices(sources)),
+		design.AmountInput(m, when("amount", "each", of(budgets.FixedIncome)), func(d incomeDraft) *money.Money { return d.Each },
+			func(d *incomeDraft, v *money.Money) { d.Each = v }, func(d incomeDraft) string { return d.Fixed.Currency }),
+		design.NumberInput(m, when("months", "months", averaged), func(d incomeDraft) *int { return d.Over }, func(d *incomeDraft, v *int) { d.Over = v }),
+	}
+}
+
+// classes says for each category how the method with one amount treats it. Each choice saves at once.
+func (p *plan) classes(ctx context.Context) h.Node {
+	open := p.follow(ctx)
+	lines := make([]design.Setting, 0, len(open(rx.Untracked()).classes))
+	for _, category := range open(rx.Untracked()).classes {
+		name := category.Name
+		if category.Parent != "" {
+			name = category.Parent + ", " + name
+		}
+		now := func(t *rx.Track) string {
+			for _, c := range open(t).classes {
+				if c.ID == category.ID {
+					return string(c.Class)
+				}
+			}
+			return string(category.Class)
+		}
+		lines = append(lines, design.Setting{ID: category.ID, Label: kit.Lit(name), Control: func(ctx context.Context) h.Node {
+			saved := design.NewSaved(ctx, design.SavedOpts[string]{Value: now, Save: func(ctx context.Context, class string) (kernel.Receipt, error) {
+				return p.area.Classify(ctx, map[string]budgets.Class{category.ID: budgets.Class(class)})
+			}})
+			return kit.Select(ctx, kit.SelectOpts{
+				Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Lit(name)}, Value: saved.Signal(), OnChange: saved.Change,
+				Options: options("class.", string(budgets.Flexible), string(budgets.Fixed), string(budgets.NonMonthly)),
+			})
+		}})
+	}
+	return design.SettingList(ctx, kit.Text{}, lines...)
+}
