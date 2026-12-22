@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -75,8 +76,23 @@ type transfer struct {
 	effect  *design.Data[effect]
 }
 
+// startOf is a move with what the address says about it. Another page can fill in the amount and the
+// day; what cannot be read is left for the person to say.
+func startOf(open record, today time.Time) move {
+	at := open.panel
+	out := move{From: at.from, To: at.to, Day: today, PaysBill: true}
+	if day, err := time.Parse(time.DateOnly, at.day); err == nil {
+		out.Day = day
+	}
+	code := currencyIn(open.transfer.Accounts, at.from)
+	if minor, err := money.ParseMinor(at.amount, currency.Decimals(code)); err == nil && code != "" && minor > 0 {
+		out.Amount = &money.Money{Amount: minor, Currency: code}
+	}
+	return out
+}
+
 func (p *page) transferring(ctx context.Context, open record) h.Node {
-	start := move{From: open.panel.from, To: open.panel.to, Day: p.today(), PaysBill: true}
+	start := startOf(open, p.today())
 	f := &transfer{page: p, choices: open.transfer.Accounts, now: rx.NewEqual(start, func(a, b move) bool { return a.moving() == b.moving() && a.From == b.From && a.To == b.To })}
 	f.pair = design.ReadBy(ctx, func(t *rx.Track) ends { now := f.now.Get(t); return ends{now.From, now.To} }, func(ctx context.Context, asked ends) (pair, error) {
 		form, err := p.area.TransferForm(ctx, asked.from, asked.to)
@@ -177,24 +193,29 @@ func (f *transfer) fields(ctx context.Context) []widgets.FormField[move] {
 		}), Hidden: func(t *rx.Track, _ func(string) string) bool { return f.bill(t) == nil }},
 			func(m move) bool { return m.PaysBill }, func(m *move, v bool) { m.PaysBill = v }),
 	}
-	out = append(out, design.Fold(kit.Msg("web.accounts.form.more"),
+	// What the move does stands above the rare choices, where nobody has to look for it.
+	out = append(out, f.effects(ctx)...)
+	return append(out, design.Fold(kit.Msg("web.accounts.form.more"),
 		design.AmountInput(f.model, widgets.Field{Name: "fee", Label: kit.Msg("web.accounts.move.fee")},
 			func(m move) *money.Money { return m.Fee }, func(m *move, v *money.Money) { m.Fee = v }, from),
 		design.TextInput(f.model, widgets.Field{Name: "note", Label: kit.Msg("web.accounts.move.note")},
 			func(m move) string { return m.Note }, func(m *move, v string) { m.Note = v }))...)
-	return append(out,
-		preview[move]("after-from", func(t *rx.Track) string {
+}
+
+// effects say what both accounts hold after the move.
+func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
+	after := func(name string, side func(*accounts.TransferPreview) accounts.TransferSide) widgets.FormField[move] {
+		return preview[move](name, func(t *rx.Track) string {
 			if change := f.shown(t); change != nil {
-				return becomes(ctx, change.From)
+				return becomes(ctx, side(change))
 			}
 			return ""
-		}),
-		preview[move]("after-to", func(t *rx.Track) string {
-			if change := f.shown(t); change != nil {
-				return becomes(ctx, change.To)
-			}
-			return ""
-		}))
+		})
+	}
+	return []widgets.FormField[move]{
+		after("after-from", func(change *accounts.TransferPreview) accounts.TransferSide { return change.From }),
+		after("after-to", func(change *accounts.TransferPreview) accounts.TransferSide { return change.To }),
+	}
 }
 
 // rate says what arrives when nobody fills it in.

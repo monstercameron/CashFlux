@@ -71,8 +71,13 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: f.draft(), Fields: f.fields(ctx), Save: save(f),
+		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
+			newest, err := p.area.Form(ctx, form.ID)
+			f := accountForm{Form: newest}
+			return f.draft(), save(f), err
+		},
 		SaveLabel: kit.Msg("web.accounts.form.save"), Saved: kit.Msg("web.accounts.saved"),
-		Close: p.back(ctx, form.ID),
+		Close: p.back(form.ID),
 	})
 }
 

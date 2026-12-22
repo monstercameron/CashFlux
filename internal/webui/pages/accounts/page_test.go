@@ -174,6 +174,18 @@ func TestLists(t *testing.T) {
 	s.WaitFor("the group", has(s, "Family"))
 }
 
+func TestChooseAMember(t *testing.T) {
+	mine, theirs := savings(), checking()
+	mine.OwnerID, mine.Scope = "ana", domain.ScopeIndividual
+	theirs.OwnerID, theirs.Scope = "ben", domain.ScopeIndividual
+	app, api := household(t, theirs, mine)
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("everybody's", has(s, "$11,741.18"))
+	s.Find("combobox", "Whose").Change("ana")
+	s.WaitFor("only hers", lacks(s, "Everyday Checking"))
+	s.WaitFor("whose they are", has(s, "Ana had"))
+}
+
 func TestFoldingStays(t *testing.T) {
 	app, api := household(t, checking(), sapphire())
 	s := open(t, app, api, "/accounts?view=kind")
@@ -213,6 +225,7 @@ func TestEveryAddressOpens(t *testing.T) {
 		"?edit=checking":                     "Starting balance",
 		"?open=confirm":                      "Type what your bank shows now.",
 		"?confirm=checking":                  "$2,431.18, confirmed Mar 16",
+		"?match=checking":                    "Balance on that day",
 		"?open=transfer&account=checking":    "Everyday Checking ($2,431.18)",
 		"?open=groups":                       "Add group",
 		"?open=groups&group=new":             "Save group",

@@ -42,6 +42,7 @@ type round struct {
 	page        *page
 	old, lately []bank
 	lines       []*line // the old ones, from top to bottom
+	named       bool    // some account has a bank, so the others say that they have none
 	do          *design.Command
 	done        h.ElRef
 }
@@ -61,6 +62,7 @@ func (p *page) update(ctx context.Context, at panel) h.Node {
 	}
 	r := &round{page: p, do: design.NewCommand(ctx)}
 	for _, held := range p.checks.Peek().Banks {
+		r.named = r.named || held.Name != ""
 		old, lately := bank{name: held.Name}, bank{name: held.Name}
 		for _, check := range held.Rows {
 			if check.Old {
@@ -141,11 +143,14 @@ func (r *round) ending(ctx context.Context) h.Node {
 }
 
 func (r *round) bank(ctx context.Context, held bank, old bool) h.Node {
-	name := kit.Lit(held.name)
-	if held.name == "" {
-		name = kit.Msg("web.accounts.bank.none")
+	var items []func(context.Context) h.Node
+	if r.named {
+		name := kit.Lit(held.name)
+		if held.name == "" {
+			name = kit.Msg("web.accounts.bank.none")
+		}
+		items = append(items, func(ctx context.Context) h.Node { return h.H3(ds.Muted, name.Node(ctx)) })
 	}
-	items := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return h.H3(ds.Muted, name.Node(ctx)) }}
 	for _, id := range held.ids {
 		check, _ := r.page.check(rx.Untracked(), id)
 		l := &line{round: r, id: id, seen: rx.New(check.Shown), again: rx.New(false), owed: rx.New(owedWord(check)), do: design.NewCommand(ctx)}
@@ -155,7 +160,7 @@ func (r *round) bank(ctx context.Context, held bank, old bool) h.Node {
 		}
 		items = append(items, l.draw)
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Items: items, Gap: widgets.GapSM})
+	return widgets.Stack(ctx, widgets.StackOpts{Items: items})
 }
 
 // next moves the caret to the next line that waits, or to the end.
@@ -234,19 +239,18 @@ func (l *line) form(ctx context.Context) h.Node {
 			l.seen.Set(now.Shown)
 		}
 	})
-	items := []func(context.Context) h.Node{}
+	controls := []func(context.Context) h.Node{l.button}
 	if check.Debt {
-		items = append(items, func(ctx context.Context) h.Node { return l.way(ctx, check.Name) })
+		controls = []func(context.Context) h.Node{func(ctx context.Context) h.Node { return l.way(ctx, check.Name) }, l.button}
 	}
-	items = append(items, func(ctx context.Context) h.Node {
-		return widgets.Grid(ctx, widgets.GridOpts{Columns: 2, Gap: widgets.GapSM, Items: []widgets.GridItem{
-			{Body: func(ctx context.Context) h.Node {
-				return l.field.draw(ctx, "check-"+l.id, l.label(check), kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), l.round.page.checks.Peek().Today) }), l.do.IsBusy)
-			}},
-			{Body: func(ctx context.Context) h.Node { return l.button(ctx) }},
-		}})
-	})
-	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), widgets.Stack(ctx, widgets.StackOpts{Items: items, Gap: widgets.GapXS}))
+	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return l.field.draw(ctx, "check-"+l.id, l.label(check), kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), l.round.page.checks.Peek().Today) }), l.do.IsBusy)
+		},
+		func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsCenter, JustifyContent: widgets.JustifyEnd, Items: controls})
+		},
+	}}))
 }
 
 func (l *line) label(check accounts.Check) kit.Text {
@@ -267,7 +271,7 @@ func ways() []kit.Option { return options("web.accounts.check.", owedWay, favorW
 func (l *line) button(ctx context.Context) h.Node {
 	name := i18n.Str("account", l.check(rx.Untracked()).Name)
 	return kit.Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{ID: "save-" + l.id, AriaLabel: kit.Fn(func(t *rx.Track) string {
+		Common: kit.Common{ID: "save-" + l.id, Size: kit.SizeSm, AriaLabel: kit.Fn(func(t *rx.Track) string {
 			if l.field.empty(t) {
 				return i18n.T(ctx, "web.accounts.check.rightOf", name)
 			}

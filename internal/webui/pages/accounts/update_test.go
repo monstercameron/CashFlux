@@ -106,3 +106,46 @@ func spend(t *testing.T, app *webuitest.App, id, account string, minor int64, on
 	t.Helper()
 	kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{ID: id, AccountID: account, Date: day(on), Payee: id, Amount: usd(minor)})
 }
+
+func TestMatchAStatement(t *testing.T) {
+	app, api := household(t, checking())
+	spend(t, app, "Rent", "checking", -1_000_00, 3)
+	spend(t, app, "Groceries", "checking", -31_18, 5)
+	spend(t, app, "Lunch", "checking", -20_00, 17)
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "1,400")
+	s.Press("button", "Next")
+	s.WaitFor("the difference", has(s, "$1,031.18 still to explain. The statement has less than you ticked."))
+	s.WaitFor("the later one", has(s, "1 later transaction left out"))
+	s.Press("button", "Tick all 2: that makes it match")
+	s.WaitFor("the match", has(s, "Everyday Checking matches the statement of Mar 10, 2026."))
+	s.Press("button", "Next")
+	s.Press("button", "Finish")
+	s.WaitFor("the message", has(s, "Everyday Checking matched through Mar 10, 2026"))
+	s.WaitFor("the drawer to close", closed(s))
+	s = open(t, app, api, "/accounts?match=checking")
+	s.WaitFor("the day", has(s, "Matched through Mar 10, 2026."))
+}
+
+func TestMatchWithACorrection(t *testing.T) {
+	app, api := household(t, checking())
+	spend(t, app, "Rent", "checking", -1_000_00, 3)
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "1,400")
+	s.Press("button", "Next")
+	s.WaitFor("the list", has(s, "Rent"))
+	s.User.Click(s.QueryAll(`#ticks [role="option"]`)[0])
+	s.WaitFor("the difference", has(s, "$31.18 still to explain."))
+	s.Press("button", "It does not add up")
+	s.WaitFor("the sentence", has(s, "The statement has $31.18 less than you ticked."))
+	s.Press("button", "Add correction")
+	s.WaitFor("the match", has(s, "Everyday Checking matches the statement of Mar 10, 2026."))
+	s.Press("button", "Back")
+	s.Press("button", "Start over")
+	s.WaitFor("the message", has(s, "Ticks and corrections taken back"))
+	if n := len(kerneltest.All(t, app.Fixture, kernel.Transactions)); n != 1 {
+		t.Errorf("%d transactions are left", n)
+	}
+}

@@ -25,7 +25,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.form.currencyFixed": "Amounts are recorded in this currency, so it stays.",
 	"web.accounts.form.share":         "Share of {member} (%)",
 	"web.accounts.form.start":         "Starting balance",
-	"web.accounts.form.startHelp":     "What it held before its first transaction here.",
+	"web.accounts.form.startHelp":     "The balance before the first transaction here.",
 	"web.accounts.form.startWay":      "At the start",
 	"web.accounts.form.yield":         "Interest earned per year (%)",
 	"web.accounts.form.growth":        "Expected growth per year (%)",

@@ -4,7 +4,6 @@ package accounts
 
 import (
 	"context"
-	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -76,13 +75,9 @@ func (p *page) groupList(ctx context.Context) h.Node {
 	}})
 }
 
-// ending is how long a form gets to end before another panel takes its place. One that is taken away
-// while it ends stops the whole page: monstercameron/GoWebFrameWidgets#236.
-const ending = 100 * time.Millisecond
-
 // back returns from a form to the list or the record it was opened from.
-func (p *page) back(ctx context.Context, id string) func() {
-	return func() { rx.After(ctx, ending, func() { p.open(panel{verb: openVerb, id: id}) }) }
+func (p *page) back(id string) func() {
+	return func() { p.open(panel{verb: openVerb, id: id}) }
 }
 
 func (p *page) groupForm(ctx context.Context, form accounts.GroupForm) h.Node {
@@ -91,7 +86,7 @@ func (p *page) groupForm(ctx context.Context, form accounts.GroupForm) h.Node {
 		form.ID = kernel.NewID()
 	}
 	o := design.EditorOpts[accounts.GroupDraft]{
-		Initial: form.GroupDraft, Fields: groupFields(ctx, form.Choices), Close: p.back(ctx, groupsID),
+		Initial: form.GroupDraft, Fields: groupFields(ctx, form.Choices), Close: p.back(groupsID),
 		SaveLabel: kit.Msg("web.accounts.group.save"), Saved: kit.Msg("web.accounts.group.saved"),
 		Save: p.area.AddGroup,
 	}

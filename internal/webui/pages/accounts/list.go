@@ -39,11 +39,11 @@ func (s sheet) found() found {
 	return something
 }
 
-// evidence is how the accounts are put together, the accounts, and at the end those that were put away.
+// evidence is the tools, the accounts below them, and at the end those that were put away.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 }, func(ctx context.Context) h.Node { return p.groupings(ctx, s) })
+			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
 		},
 		func(context.Context) h.Node { return p.inUse(s) },
 		func(context.Context) h.Node {
@@ -56,6 +56,18 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					}
 					return out
 				}})
+			})
+		},
+	}})
+}
+
+// tools choose how the accounts are put together, and find one of many.
+func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node { return p.groupings(ctx, s) },
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return s(t).CanSearch }, func(ctx context.Context) h.Node {
+				return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.accounts.find"), KeepSearch: true})
 			})
 		},
 	}})
@@ -75,7 +87,7 @@ func (p *page) groupings(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		},
 		OnChange: func(by string) {
 			p.put(viewKey, by)
-			p.folds.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
+			p.folds.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
 				return p.area.SetGrouping(ctx, accounts.Grouping(by))
 			}})
 		},
@@ -139,10 +151,10 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 	switch now.found {
 	case noMatch:
 		o.Title = kit.Msg("web.accounts.find.none", i18n.Str("text", now.search))
-		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.accounts.find.clear"), Variant: kit.Secondary, OnClick: func() { p.put(searchKey, "") }}}
+		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.accounts.find.clear"), Variant: kit.Secondary, OnClick: func() { p.put(design.SearchKey, "") }}}
 	case nothingOfMember:
 		o.Title = kit.Msg("web.accounts.member.none", i18n.Str("member", now.member))
-		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { p.put(memberKey, "") }}}
+		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { p.put(design.MemberKey, "") }}}
 	default:
 		o.Title = kit.Msg("web.accounts.empty.look")
 		if p.data.Peek().CanEdit {
@@ -177,7 +189,7 @@ func sumOf(side accounts.Side) *kernel.Total {
 }
 
 func (p *page) fold(id string, folded bool) {
-	p.folds.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetFolded(ctx, id, folded) }})
+	p.folds.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetFolded(ctx, id, folded) }})
 }
 
 func (p *page) groups(ctx context.Context, s sheet, side accounts.Side) []design.Group {

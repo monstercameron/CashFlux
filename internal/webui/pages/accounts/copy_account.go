@@ -30,6 +30,7 @@ var accountCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.course":       "Balance over time",
 	"web.accounts.on":           "on {day}",
 	"web.accounts.flow":         "In {in} and out {out} this month",
+	"web.accounts.flow.none":    "No money in or out this month",
 	"web.accounts.change.up":    "Up {amount} this month",
 	"web.accounts.change.down":  "Down {amount} this month",
 	"web.accounts.change.none":  "No change this month",

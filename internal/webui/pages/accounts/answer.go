@@ -185,8 +185,7 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 		out.Action.Href = pageOf("/goals", accountKey, c.AccountID)
 		say("goals", design.Word("balance", design.AmountText(c.Balance)))
 	case accounts.Unfinished:
-		out.Action = act("transactions")
-		out.Action.Href = pageOf("/transactions", accountKey, c.AccountID)
+		out.Action = lead(panel{verb: matchVerb, id: c.AccountID}, act("act.continue"))
 		if c.Day.IsZero() {
 			say("matching")
 		} else {
@@ -207,18 +206,3 @@ func listed(ctx context.Context, names []string) string {
 	last := len(names) - 1
 	return i18n.T(ctx, "web.accounts.parts.two", i18n.Str("first", strings.Join(names[:last], ", ")), i18n.Str("second", names[last]))
 }
-
-// on writes a day as a part of a sentence: "on Friday", but "today".
-func on(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	for _, word := range []string{"yesterday", "today", "tomorrow"} {
-		if text == i18n.T(ctx, "web.day."+word) {
-			return text
-		}
-	}
-	return i18n.T(ctx, "web.accounts.on", i18n.Str("day", text))
-}
-
-// statementDay names a statement. It is always written in full, because "the statement of yesterday"
-// is not what anybody calls it.
-func statementDay(day time.Time) string { return day.Format("Jan 2, 2006") }

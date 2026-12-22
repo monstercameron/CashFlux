@@ -72,6 +72,21 @@ func TestEditAccount(t *testing.T) {
 	s.WaitFor("the name before", has(s, "Everyday Checking holds"))
 }
 
+func TestEditConflict(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?edit=checking")
+	enter(s, "Name", "Mine")
+	theirs := checking()
+	theirs.Name = "Theirs"
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, theirs)
+	s.Press("button", "Save account")
+	s.Press("button", "Use mine")
+	s.WaitFor("the message", has(s, "Account saved"))
+	if got := stored(t, app, "checking").Name; got != "Mine" {
+		t.Errorf("the name is %q", got)
+	}
+}
+
 func TestArchiveRestoreRemove(t *testing.T) {
 	app, api := household(t, checking(), savings())
 	s := open(t, app, api, "/accounts?open=savings")
@@ -101,6 +116,20 @@ func TestMoveMoney(t *testing.T) {
 	}
 	s.Press("button", "Undo")
 	s.WaitFor("the money to return", func() bool { return today(t, api, "checking") == usd(2_431_18) })
+}
+
+// Other pages link to a move with its amount and its day.
+func TestMoveFromAnotherPage(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=savings&amount=250.5&day=2026-03-20")
+	s.WaitFor("what it does", has(s, "Everyday Checking: $2,431.18 becomes $2,180.68"))
+	if day := s.Field("Day").Value(); day != "2026-03-20" {
+		t.Errorf("the day is %q", day)
+	}
+	s = open(t, app, api, "/accounts?open=transfer&account=checking&amount=lots&day=soon")
+	if amount := s.Field("Amount").Value(); amount != "" {
+		t.Errorf("the amount is %q", amount)
+	}
 }
 
 func TestPayACard(t *testing.T) {

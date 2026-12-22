@@ -58,7 +58,10 @@ func Page(area accounts.API) router.PageFunc {
 				}
 			}, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
-				Title:    kit.Msg("web.accounts.title"),
+				Title: kit.Msg("web.accounts.title"),
+				Scope: func(ctx context.Context) h.Node {
+					return design.MemberFilter(ctx, rc, design.Field(p.data, members))
+				},
 				Main:     &widgets.Action{ID: "update", Label: kit.Msg("web.accounts.update.all"), Href: panel{verb: openVerb, id: confirmID}.href()},
 				MainWhen: p.canUpdate,
 				MoreFn:   p.more,
@@ -71,6 +74,14 @@ func Page(area accounts.API) router.PageFunc {
 			p.drawer(ctx),
 		)
 	}
+}
+
+func members(s sheet) []design.MemberChoice {
+	out := make([]design.MemberChoice, len(s.Members))
+	for i, member := range s.Members {
+		out[i] = design.MemberChoice{ID: member.ID, Name: member.Name}
+	}
+	return out
 }
 
 func (p *page) canUpdate(t *rx.Track) bool {

@@ -119,7 +119,7 @@ var cadences = []string{"weekly", "biweekly", "monthly", "quarterly"}
 
 func (p *page) ruleForm(ctx context.Context, form accounts.TransferForm) h.Node {
 	return design.Editor(ctx, design.EditorOpts[accounts.SweepDraft]{
-		Initial: accounts.SweepDraft{ID: kernel.NewID(), Cadence: "monthly"}, Close: p.back(ctx, spareID),
+		Initial: accounts.SweepDraft{ID: kernel.NewID(), Cadence: "monthly"}, Close: p.back(spareID),
 		SaveLabel: kit.Msg("web.accounts.rule.add"), Saved: kit.Msg("web.accounts.rule.added"),
 		Save: p.area.AddSweepRule,
 		Fields: func(m *validate.TypedForm[accounts.SweepDraft]) []widgets.FormField[accounts.SweepDraft] {

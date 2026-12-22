@@ -89,7 +89,7 @@ func checked(ctx context.Context, day time.Time, old bool, today time.Time) stri
 }
 
 func about(ctx context.Context, amount money.Money) string {
-	return i18n.T(ctx, "web.accounts.about", i18n.Str("amount", design.AmountText(amount)))
+	return i18n.T(ctx, "web.accounts.about", i18n.Str("amount", design.Whole(amount)))
 }
 
 // pageOf is the address of another page with one word in its query.

@@ -45,6 +45,7 @@ func (p *page) account(ctx context.Context) h.Node {
 				return h.P(ds.Prose, h.Text(func(t *rx.Track) string { return written(ctx, p.standingOf(ctx, now(t))) }))
 			},
 			func(ctx context.Context) h.Node { return p.accountBar(ctx, can, now) },
+			section("course", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.course(ctx, now) }),
 			section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
 			section("aside", func(t *rx.Track) bool { return len(now(t).Aside) > 0 }, func(ctx context.Context) h.Node { return p.aside(ctx, now) }),
 			section("details", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.particulars(ctx, now) }),
@@ -79,7 +80,9 @@ func (p *page) accountBar(ctx context.Context, can buttons, now rx.Getter[accoun
 func section(name string, when rx.Getter[bool], body func(context.Context) h.Node) func(context.Context) h.Node {
 	return func(context.Context) h.Node {
 		return h.If(when, func(ctx context.Context) h.Node {
-			return h.Section(h.H3(ds.PlateTitle, kit.Msg("web.accounts."+name).Node(ctx)), body(ctx))
+			return h.Section(widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node { return h.H3(ds.PlateTitle, kit.Msg("web.accounts."+name).Node(ctx)) }, body,
+			}}))
 		})
 	}
 }
@@ -157,6 +160,7 @@ func (p *page) accountMenu(ctx context.Context, can buttons, now rx.Getter[accou
 			set(can.id)
 		}})
 	}
+	add(can.match, "match", func() { p.open(panel{verb: matchVerb, id: can.id}) })
 	add(true, "edit", func() { p.open(panel{verb: editVerb, id: can.id}) })
 	add(true, "signIn", func() { p.rc.Navigate("/settings?view=vault&account=" + escape(can.id)) })
 	if can.own {

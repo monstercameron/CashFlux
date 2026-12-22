@@ -17,8 +17,6 @@ import (
 // The words of the address besides the shared ones.
 const (
 	viewKey     = "view"
-	memberKey   = "member"
-	searchKey   = "q"
 	archivedKey = "archived"
 	daysKey     = "days"
 )
@@ -32,7 +30,7 @@ type look struct {
 
 func lookAt(rc *router.Context) rx.Getter[look] {
 	return func(t *rx.Track) look {
-		out := look{member: rc.Query(t, memberKey), search: rc.Query(t, searchKey), archived: rc.Query(t, archivedKey) != ""}
+		out := look{member: rc.Query(t, design.MemberKey), search: rc.Query(t, design.SearchKey), archived: rc.Query(t, archivedKey) != ""}
 		switch by := accounts.Grouping(rc.Query(t, viewKey)); by {
 		case accounts.ByKind, accounts.ByBank, accounts.ByGroup:
 			out.by = by
@@ -50,11 +48,12 @@ func (l look) view() accounts.View {
 const (
 	openVerb    = design.OpenKey
 	confirmVerb = "confirm"
+	matchVerb   = "match"
 	editVerb    = "edit"
 )
 
 // verbs are in the order in which they win when an address has several.
-var verbs = []string{confirmVerb, editVerb, openVerb}
+var verbs = []string{confirmVerb, matchVerb, editVerb, openVerb}
 
 // The words of ?open= that are not the id of an account.
 const (
@@ -65,15 +64,16 @@ const (
 	spareID    = "spare"
 )
 
-// The words that say more about a drawer: which group, bank or rule its form is for, and which two
-// accounts a transfer is between. The source is not called "from", because that means a day on
-// other pages.
+// The words that say more about a drawer: which group, bank or rule its form is for, and what a
+// transfer starts with. The source is not called "from", because that means a day on other pages.
 const (
 	groupKey   = "group"
 	bankKey    = "bank"
 	ruleKey    = "rule"
 	accountKey = "account"
 	toKey      = "to"
+	amountKey  = "amount"
+	dayKey     = "day"
 )
 
 // panel says which drawer is open and for what.
@@ -81,8 +81,8 @@ type panel struct {
 	verb, id string
 	// sub is the group, bank or rule whose form is open.
 	sub string
-	// from and to are the accounts a transfer starts with.
-	from, to string
+	// The accounts a transfer starts with, the amount in the currency of the first, and the day.
+	from, to, amount, day string
 }
 
 func (p panel) open() bool { return p != panel{} }
@@ -114,7 +114,7 @@ func subKey(id string) string {
 // words are the panel in the address.
 func (p panel) words() url.Values {
 	out := url.Values{}
-	for key, value := range map[string]string{p.verb: p.id, subKey(p.id): p.sub, accountKey: p.from, toKey: p.to} {
+	for key, value := range map[string]string{p.verb: p.id, subKey(p.id): p.sub, accountKey: p.from, toKey: p.to, amountKey: p.amount, dayKey: p.day} {
 		if key != "" && value != "" {
 			out.Set(key, value)
 		}
@@ -158,7 +158,7 @@ func panelIn(word func(string) string) panel {
 			out.sub = word(key)
 		}
 		if id == transferID {
-			out.from, out.to = word(accountKey), word(toKey)
+			out.from, out.to, out.amount, out.day = word(accountKey), word(toKey), word(amountKey), word(dayKey)
 		}
 		return out
 	}
@@ -206,7 +206,7 @@ func (p *page) close() { p.leave(nil) }
 func (p *page) leave(words url.Values) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append([]string{groupKey, bankKey, ruleKey, accountKey, toKey, daysKey}, verbs...) {
+	for _, key := range append([]string{groupKey, bankKey, ruleKey, accountKey, toKey, amountKey, dayKey, daysKey}, verbs...) {
 		query.Del(key)
 	}
 	for key, values := range words {
