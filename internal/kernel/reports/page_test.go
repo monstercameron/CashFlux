@@ -232,6 +232,33 @@ func TestTimes(t *testing.T) {
 	}
 }
 
+// The figures of the household for the times that are not one month. Three months and the year leave out
+// the last day of December, four months do not. What comes later in March never counts.
+func TestFiguresOfOtherTimes(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, paid("new-year", time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), -5000, "food"))
+	for name, c := range map[string]struct {
+		time    reports.Time
+		in, out int64
+		percent int
+	}{
+		"three months":   {reports.Time{Kind: reports.Months, Months: 3}, 601000, 214500, 64},
+		"four months":    {reports.Time{Kind: reports.Months, Months: 4}, 601000, 219500, 63},
+		"this year":      {reports.Time{Kind: reports.Year}, 601000, 214500, 64},
+		"a whole month":  {reports.Time{Kind: reports.Month, From: on(2, 1)}, 300000, 100000, 67},
+		"days of choice": {reports.Time{Kind: reports.Days, From: on(2, 2), To: on(3, 5)}, 300000, 205000, 32},
+	} {
+		p := page(t, api, reports.View{Time: c.time})
+		percent := -1
+		if p.KeptPercent != nil {
+			percent = *p.KeptPercent
+		}
+		if p.In.Amount != usd(c.in) || p.Out.Amount != usd(c.out) || p.Kept != usd(c.in-c.out) || percent != c.percent {
+			t.Errorf("%s: in %v, out %v, kept %v, %d%%, want %+v", name, p.In, p.Out, p.Kept, percent, c)
+		}
+	}
+}
+
 func TestComparedTimes(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Transactions, paid("ancient", time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), 1000, "gigs"))
