@@ -7,6 +7,11 @@ on:
     paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
   pull_request:
 
+# Every check branch has a group of its own. On the port branch one run waits at most: it checks all
+# commits that landed meanwhile.
+concurrency:
+  group: kernel-gates-${{ github.ref }}
+
 permissions:
   contents: read
 
@@ -54,6 +59,7 @@ jobs:
       - name: Vet the screens
         run: GOOS=js GOARCH=wasm go vet ./internal/screens ./internal/uistate ./internal/app .
 
-      # The four skipped tests fail on main too.
+      # The four skipped tests lint the old screens. They fail on main (7eadd6e8) too, where CI ran them
+      # on 2026-12-22, so the port did not break them and does not repair them: the old screens go away.
       - name: Run all tests of the logic
         run: go test ./internal/... -skip '^(TestHooksKeepStableOrder|TestScreensUseCanonicalFontTokens|TestNoNewHardcodedEnglish|TestScreensUseCanonicalLayoutTokens)$'

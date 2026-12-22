@@ -53,6 +53,7 @@ onto() {
   parent=$(git rev-parse "$2^") || return 1
   [ "$parent" = "$1" ] && { echo "$2"; return; }
   tree=$(git merge-tree --write-tree --merge-base="$parent" "$1" "$2" 2>/dev/null) || return 1
+  [ "$tree" = "$(git rev-parse "$1^{tree}")" ] && { echo "$1"; return; } # somebody committed the same
   git log -1 --format=%B "$2" | git commit-tree "$tree" -p "$1" -F -
 }
 
@@ -63,7 +64,7 @@ checked() {
   git push -q origin "$1:refs/heads/$check" || { echo "CI could not get the commit"; return 1; }
   echo "CI checks it as $check"
   sleep 90
-  for _ in $(seq 90); do
+  for _ in $(seq 60); do
     result=$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$1" -q '.workflow_runs[] | select(.name == "Kernel gates") | "\(.id) \(.status) \(.conclusion)"' 2>/dev/null | head -1)
     run=${result%% *}
     case "$result" in
@@ -71,9 +72,11 @@ checked() {
       *" completed "*)
         echo "https://github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner)/actions/runs/$run"
         gh run view "$run" --log-failed | cut -f3- | cut -d' ' -f2- | grep -vE 'no test files|^ok ' | tail -90
+        result=$(gh run list --branch "$branch" --workflow "Kernel gates" --status completed --limit 1 --json conclusion,url -q '.[] | "\(.conclusion) \(.url)"' 2>/dev/null)
+        case "$result" in failure*) echo "The branch itself fails too, so this may not be your doing: ${result#* }" ;; esac
         return 1 ;;
     esac
-    sleep 20
+    sleep 30
   done
   echo "CI did not finish in half an hour"
   return 1
@@ -97,6 +100,7 @@ fi
 take
 before=$(git rev-parse HEAD)
 tip=$(onto "$before" "$commit") || { echo "NOT COMMITTED: somebody changed the same lines meanwhile. Look at them and run this again."; exit 1; }
-git update-ref -m "port-commit" "refs/heads/$branch" "$tip" "$before" && git reset -q || exit 1
+git update-ref -m "port-commit" "refs/heads/$branch" "$tip" "$before" || { echo "NOT COMMITTED: the branch could not be moved. Run this again."; exit 1; }
+git reset -q || echo "the shared index is busy; the next commit brings it up to date"
 git log -1 --format='committed %h %s' "$tip"
 git push -q origin "$tip:refs/heads/$branch" || { echo "the push failed; the commit is on the local branch"; exit 1; }
