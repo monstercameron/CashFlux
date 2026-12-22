@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+
+package studio
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// evidence is everything below the sentence of a tile.
+func evidence(ctx context.Context, area studio.API, shown studio.Shown) h.Node {
+	var parts []func(context.Context) h.Node
+	add := func(when bool, part func(context.Context) h.Node) {
+		if when {
+			parts = append(parts, part)
+		}
+	}
+	quiet := func(text string) func(context.Context) h.Node {
+		return func(context.Context) h.Node {
+			return h.P(ds.Muted, h.T(text))
+		}
+	}
+	add(shown.About != "", quiet(i18n.T(ctx, "web.studio.tile.about", i18n.Str("name", shown.About))))
+	switch shown.Kind {
+	case studio.Figure:
+		add(len(shown.Lines) > 1 || shown.Lines[0].Target != nil || shown.Lines[0].Before != nil,
+			func(ctx context.Context) h.Node { return lineRows(ctx, shown) })
+	case studio.Records:
+		add(true, func(ctx context.Context) h.Node { return recordRows(ctx, shown) })
+	case studio.Chart:
+		add(true, func(ctx context.Context) h.Node { return chart(ctx, shown) })
+	case studio.Note:
+		add(true, func(ctx context.Context) h.Node { return note(ctx, shown.Text) })
+	case studio.Table:
+		add(true, func(ctx context.Context) h.Node { return cells(ctx, shown.File) })
+	case studio.Picture:
+		add(true, quiet(shown.File.Describe))
+	}
+	add(shown.Button != nil, func(ctx context.Context) h.Node { return pressButton(ctx, area, shown) })
+	for _, part := range shown.Parts {
+		add(true, func(ctx context.Context) h.Node { return evidence(ctx, area, part) })
+	}
+	add(shown.More > 0, quiet(i18n.Plural(ctx, "web.studio.tile.more", float64(shown.More), i18n.Int("count", shown.More))))
+	add(len(shown.Missing) > 0, quiet(withoutText(ctx, shown.Missing)))
+	key, href := linkOf(shown.Link)
+	add(href != "", func(ctx context.Context) h.Node {
+		return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.studio.link." + key), Href: href}))
+	})
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: parts})
+}
+
+func withoutText(ctx context.Context, currencies []string) string {
+	return i18n.Plural(ctx, "web.studio.tile.missing", float64(len(currencies)), i18n.Str("currencies", strings.Join(currencies, ", ")))
+}
+
+// lineRows are several figures below one another, or one that is measured against something.
+func lineRows(ctx context.Context, shown studio.Shown) h.Node {
+	single := len(shown.Lines) == 1
+	rows := make([]design.Row, len(shown.Lines))
+	for i, line := range shown.Lines {
+		row := design.Row{ID: strconv.Itoa(i), Title: labelText(ctx, line.Label), Reading: valueText(ctx, line.Value), Detail: wordsText(ctx, line.Below)}
+		if single {
+			row.Detail = "" // it stands in the sentence above
+		}
+		if line.Target != nil {
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.studio.tile.of", i18n.Int("percent", line.Used), i18n.Str("target", valueText(ctx, *line.Target)))})
+			row.Meter = &design.Meter{Percent: line.Used}
+		}
+		if line.Before != nil {
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.studio.tile.before", i18n.Str("value", valueText(ctx, *line.Before)))})
+		}
+		rows[i] = row
+	}
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Lit(shown.Title), Plain: true, Rows: rx.Const(rows)})
+}
+
+func recordRows(ctx context.Context, shown studio.Shown) h.Node {
+	rows := make([]design.Row, len(shown.Rows))
+	for i, record := range shown.Rows {
+		row := design.Row{ID: record.ID, Title: record.Title, Href: recordHref(shown.Link.Of, record.ID)}
+		if !record.Day.IsZero() {
+			row.Facts = append(row.Facts, design.Fact{Text: design.Day(ctx, record.Day, shown.Today)})
+		}
+		if record.About != "" {
+			row.Facts = append(row.Facts, design.Fact{Text: record.About})
+		}
+		if record.Amount != nil {
+			row.Total = &kernel.Total{Amount: *record.Amount}
+		}
+		if record.Of != nil {
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.studio.tile.of", i18n.Int("percent", record.Used), i18n.Str("target", design.AmountText(*record.Of)))})
+			row.Meter = &design.Meter{Percent: record.Used}
+		}
+		rows[i] = row
+	}
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Lit(shown.Title), Plain: true, Rows: rx.Const(rows)})
+}
+
+// The pages behind the records a tile can list.
+var recordPages = map[studio.Listed]string{
+	studio.Transactions: "/transactions", studio.Accounts: "/accounts", studio.Budgets: "/budgets", studio.Goals: "/goals",
+	studio.Bills: "/recurring", studio.Tasks: "/todo", studio.Categories: "/categories",
+}
+
+func recordHref(of studio.Listed, id string) string {
+	path := recordPages[of]
+	if path == "" || id == "" {
+		return ""
+	}
+	return path + "?" + url.Values{design.OpenKey: {id}}.Encode()
+}
+
+// linkOf returns the word for the page behind a tile and its address, empty when there is none.
+func linkOf(link studio.Link) (key, href string) {
+	path := recordPages[link.Of]
+	key = string(link.Of)
+	switch {
+	case link.FileID != "":
+		return "file", "/artifacts?" + url.Values{design.OpenKey: {link.FileID}}.Encode()
+	case link.Worth:
+		return "worth", "/networth"
+	case link.Reports:
+		key, path = "reports", "/reports"
+	case path == "":
+		return "", ""
+	}
+	query := url.Values{}
+	for word, value := range map[string]string{
+		"account": link.AccountID, "category": link.CategoryID, "member": link.MemberID, "tag": link.Tag,
+		"from": dayWord(link.From), "to": dayWord(link.To),
+	} {
+		if value != "" {
+			query.Set(word, value)
+		}
+	}
+	return key, strings.TrimSuffix(path+"?"+query.Encode(), "?")
+}
+
+func dayWord(day time.Time) string {
+	if day.IsZero() {
+		return ""
+	}
+	return day.Format(time.DateOnly)
+}
+
+// note draws a text. Entries that follow one another are one list.
+func note(ctx context.Context, blocks []studio.Block) h.Node {
+	var parts []func(context.Context) h.Node
+	var entries []h.Item
+	list := func() {
+		if len(entries) > 0 {
+			items := append([]h.Item{ds.Prose}, entries...)
+			parts = append(parts, func(context.Context) h.Node { return h.Ul(items...) })
+			entries = nil
+		}
+	}
+	for _, block := range blocks {
+		words := noteWords(ctx, block.Words)
+		if block.Kind == studio.Entry {
+			entries = append(entries, h.Li(words...))
+			continue
+		}
+		list()
+		parts = append(parts, func(context.Context) h.Node {
+			if block.Kind == studio.Heading {
+				return h.H3(append([]h.Item{ds.Prose}, words...)...)
+			}
+			return h.P(append([]h.Item{ds.Prose}, words...)...)
+		})
+	}
+	list()
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: parts})
+}
+
+func noteWords(ctx context.Context, words []studio.Words) []h.Item {
+	out := make([]h.Item, len(words))
+	for i, word := range words {
+		switch {
+		case word.Value != nil:
+			out[i] = h.Strong(h.T(valueText(ctx, *word.Value)))
+		case word.Link != "":
+			out[i] = kit.Link(ctx, kit.LinkOpts{Label: kit.Lit(word.Text), Href: word.Link, External: !strings.HasPrefix(word.Link, "/"), Inherit: true})
+		default:
+			out[i] = h.T(word.Text)
+		}
+	}
+	return out
+}
+
+// cells are the first rows of a file. The first column names a row and the last one stands at its
+// end, with up to three others between them, so that it reads the same on a phone.
+func cells(ctx context.Context, file studio.FileShown) h.Node {
+	last := len(file.Columns) - 1
+	rows := make([]design.Row, len(file.Cells))
+	for i, cell := range file.Cells {
+		row := design.Row{ID: strconv.Itoa(i), Title: cell[0]}
+		for column := 1; column < min(last, 4); column++ {
+			row.Facts = append(row.Facts, design.Fact{Text: file.Columns[column] + " " + cell[column]})
+		}
+		if last > 0 {
+			row.Reading, row.Detail = cell[last], file.Columns[last]
+		}
+		rows[i] = row
+	}
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Lit(file.Name), Plain: true, Rows: rx.Const(rows)})
+}
+
+// pressButton does what the household has put on a tile, once for each press.
+func pressButton(ctx context.Context, area studio.API, shown studio.Shown) h.Node {
+	do := design.NewCommand(ctx)
+	label := kit.Msg("web.studio.press." + string(shown.Button.Press))
+	if shown.Button.Title != "" {
+		label = kit.Lit(shown.Button.Title)
+	}
+	return h.Div(kit.Button(ctx, kit.ButtonOpts{
+		Common: kit.Common{Disabled: do.IsBusy}, Label: label, Variant: kit.Outline,
+		OnClick: func() {
+			press := kernel.NewID()
+			do.Run(design.RunOpts{
+				Do: func(ctx context.Context) (kernel.Receipt, error) {
+					return area.Press(ctx, shown.ID, shown.Button.StepID, press)
+				}, Done: kit.Msg("web.studio.press.done"),
+			})
+		},
+	}))
+}
