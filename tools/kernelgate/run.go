@@ -33,6 +33,16 @@ func tail(text string, lines int) []string {
 	return all[max(0, len(all)-lines):]
 }
 
+// failure returns the part of a test run that says what went wrong: a data race from its start,
+// because its cause stands first, and otherwise the end.
+func failure(out string) []string {
+	if i := strings.Index(out, "WARNING: DATA RACE"); i >= 0 {
+		race := strings.Split(strings.ReplaceAll(out[i:], "\r\n", "\n"), "\n")
+		return append(race[:min(len(race), 80)], tail(out, 15)...)
+	}
+	return tail(out, 60)
+}
+
 func checkVet(bool) (string, []string) {
 	packages, err := goPackages()
 	if err != nil {
@@ -69,7 +79,7 @@ func checkTests(bool) (string, []string) {
 	}
 	out, err := command("", nil, "go", append(args, packages...)...)
 	if err != nil {
-		return "", tail(out, 60)
+		return "", failure(out)
 	}
 	if web {
 		return fmt.Sprintf("%d packages of the interface, %s", len(packages), race), nil
