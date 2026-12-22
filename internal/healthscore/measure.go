@@ -35,6 +35,12 @@ type Reason string
 const (
 	// NoMonth: there is no whole month of records.
 	NoMonth Reason = "month"
+	// NothingMoved: nothing came in and nothing went out in those months.
+	NothingMoved Reason = "nothing"
+	// NoSpending: nothing had to be paid in those months.
+	NoSpending Reason = "spending"
+	// NoPayments: something is owed, and nobody entered a payment for any of it.
+	NoPayments Reason = "payments"
 	// NoBudgets: no budget limits spending.
 	NoBudgets Reason = "budgets"
 	// NoCards: there is no card.
@@ -193,7 +199,8 @@ var errNoBalance = errors.New("it is not known")
 // amounts that have no exchange rate; a caller that does so has to name them, from Missing. Without
 // it, such a figure is unavailable.
 func (m Measures) Inputs(partial bool) Inputs {
-	in := Inputs{Unavailable: map[string]error{}, BudgetAdherenceWindow: WindowCurrentPeriod}
+	in := Inputs{Unavailable: map[string]error{}, Skipped: map[string]bool{}, BudgetAdherenceWindow: WindowCurrentPeriod}
+	in.TooSoon = !m.Typical.Known() && m.Kept.Why != Unread
 	counts := func(key string, measure Measure) bool {
 		switch {
 		case measure.Why == Unread:
@@ -201,6 +208,7 @@ func (m Measures) Inputs(partial bool) Inputs {
 		case len(measure.Missing) > 0 && (!partial || measure.Why == NoRate):
 			in.Unavailable[key] = fmt.Errorf("health %s: %w: %s", key, currency.ErrUnknownRate, strings.Join(measure.Missing, ", "))
 		}
+		in.Skipped[key] = measure.Why != ""
 		return in.Unavailable[key] == nil && measure.Why == ""
 	}
 	if counts("savings", m.Kept) {
@@ -210,7 +218,7 @@ func (m Measures) Inputs(partial bool) Inputs {
 		in.ObligationRatioPct, in.HasLiabilities = m.Payments.Value, len(m.Debts) > 0
 	}
 	in.HasIncome = m.Typical.Income.IsPositive()
-	in.SpentOnly = !in.HasIncome && m.Typical.Spending.IsPositive()
+	in.SpentOnly = !in.HasIncome && m.Typical.Known()
 	if counts("emergency", m.Reserve) {
 		in.EmergencyMonths, in.HasLiquidData = float64(m.Reserve.Value)/10, true
 	}

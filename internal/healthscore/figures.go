@@ -38,7 +38,15 @@ func (g *gauge) measureKept() {
 	if out.Err != nil {
 		return
 	}
-	if out.Why = g.withoutFlow(); out.Why != "" {
+	switch {
+	case !typical.Known():
+		out.Why = NoMonth
+		return
+	case g.incomeUnknown():
+		out.Why = NoRate
+		return
+	case typical.Income.IsZero() && typical.Spending.IsZero():
+		out.Why = NothingMoved
 		return
 	}
 	left, err := typical.Income.Sub(typical.Spending)
@@ -54,17 +62,10 @@ func (g *gauge) measureKept() {
 	out.Met = out.Err == nil && out.Value >= goodKept
 }
 
-// withoutFlow says why nothing can be said about an average month. It is empty when there is one.
-func (g *gauge) withoutFlow() Reason {
-	typical := g.Typical
-	switch {
-	case typical.Known() && (typical.Income.IsPositive() || typical.Spending.IsPositive()):
-		return ""
-	case typical.Known() && len(typical.Missing) > 0:
-		return NoRate
-	default:
-		return NoMonth
-	}
+// incomeUnknown reports whether there is no income apart from what may be among the amounts without an
+// exchange rate. Nobody may then say that nothing came in.
+func (g *gauge) incomeUnknown() bool {
+	return !g.Typical.Income.IsPositive() && len(g.Typical.Missing) > 0
 }
 
 // measureReserve: how long cash and savings last when nothing comes in.
@@ -91,11 +92,14 @@ func (g *gauge) measureReserve(held []holding) {
 		return
 	}
 	switch {
+	case !g.Typical.Known():
+		out.Why = NoMonth
+		return
 	case !g.Typical.Cost.IsPositive() && len(g.Typical.Missing) > 0, len(g.Funds) == 0 && unrated:
 		out.Why = NoRate
 		return
 	case !g.Typical.Cost.IsPositive():
-		out.Why = NoMonth
+		out.Why = NoSpending
 		return
 	}
 	tenths, _, err := cashflow.MonthsCovered(g.Cash, g.Typical.Cost)
@@ -134,14 +138,18 @@ func (g *gauge) measurePayments(held []holding) {
 	if out.Err != nil {
 		return
 	}
-	if out.Why = g.withoutFlow(); out.Why != "" {
-		return
-	}
+	entered := slices.ContainsFunc(g.Debts, func(debt Amount) bool { return debt.Known })
 	switch {
-	case len(g.Debts) == 0 && len(missing) > 0:
+	case !g.Typical.Known():
+		out.Why = NoMonth
+	case !entered && len(missing) > 0:
 		out.Why = NoRate
 	case len(g.Debts) == 0:
 		out.Met = true
+	case !entered:
+		out.Why = NoPayments
+	case g.incomeUnknown():
+		out.Why = NoRate
 	case g.Typical.Income.IsPositive():
 		value, err := share(g.Payment.Amount, 100, g.Typical.Income.Amount, goodPayments)
 		out.Value = value
@@ -306,6 +314,9 @@ func (g *gauge) measureWorth(accounts []domain.Account, transactions []domain.Tr
 	change, err := g.Net.Sub(g.Before)
 	if err == nil {
 		out.Value, err = share(change.Amount, 1000, g.Before.Amount, goodWorth)
+	}
+	if out.Value == 0 && change.IsPositive() {
+		out.Value = 1 // A little more is not the same as no change.
 	}
 	out.fail(err)
 	out.Met = out.Err == nil && out.Value >= goodWorth

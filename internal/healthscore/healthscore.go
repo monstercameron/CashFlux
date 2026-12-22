@@ -57,14 +57,20 @@ type Inputs struct {
 	// factor is excluded independently, even when another shares its applicability
 	// flag (for example savings and debt both depend on income).
 	Unavailable map[string]error
+	// Skipped names, by factor key, those that say nothing about this household although their flags
+	// below would let them count.
+	Skipped map[string]bool
+	// TooSoon says that there is no whole month of records yet. There is no score then, whatever else is
+	// known: a day-old household is neither healthy nor in trouble.
+	TooSoon bool
 
 	// SavingsRatePct is the trailing-average savings rate (income kept), as a whole
 	// percent; may be negative when spending exceeds income. Applies iff HasIncome.
 	SavingsRatePct int
 	HasIncome      bool
-	// SpentOnly says that money went out and none came in. The savings factor then counts as nothing
-	// kept, and the debt factor as nothing to pay the debts from, instead of leaving the score: losing
-	// all income must not raise it (#557).
+	// SpentOnly says that no money came in during the months looked at. The savings factor then counts
+	// as nothing kept, and the debt factor as nothing to pay the debts from, instead of leaving the
+	// score: losing all income must not raise it (#557).
 	SpentOnly bool
 	// Overspent says that more went out than came in, also when the rate rounds to 0%.
 	Overspent bool
@@ -218,7 +224,8 @@ func budgetWindow(in Inputs) Window {
 // Evaluate runs the deterministic model. The overall score is the weighted average
 // of applicable factor scores, with inapplicable factors dropped and their weight
 // redistributed proportionally across the rest (so the weights of applicable factors
-// always sum to 1). Fewer than two applicable factors yields BandNoData.
+// always sum to 1). Fewer than two applicable factors, or no whole month of records,
+// yields BandNoData.
 func Evaluate(in Inputs) Result {
 	hasFlow := in.HasIncome || in.SpentOnly
 	savings, debt := 0, 0
@@ -281,6 +288,9 @@ func Evaluate(in Inputs) Result {
 			defs[i].applicable = false
 			defs[i].targetMet = false
 		}
+		if in.Skipped[defs[i].key] {
+			defs[i].applicable, defs[i].targetMet = false, false
+		}
 		d := defs[i]
 		if d.applicable {
 			applWeight += d.weight
@@ -288,6 +298,7 @@ func Evaluate(in Inputs) Result {
 		}
 	}
 
+	enough := applCount >= minApplicable && applWeight > 0 && !in.TooSoon
 	res := Result{
 		NegativeCashFlow: hasFlow && in.Unavailable["savings"] == nil && (in.Overspent || in.SavingsRatePct < 0),
 		ApplicableCount:  applCount,
@@ -304,7 +315,7 @@ func Evaluate(in Inputs) Result {
 				// Exact weight only when a real score will be produced; in the
 				// NoData case every weight is zero so the formula identity
 				// (round(Σ Score×Weight) − penalty) also lands on 0.
-				if applCount >= minApplicable {
+				if enough {
 					f.Weight = d.weight / applWeight
 				}
 			}
@@ -314,7 +325,7 @@ func Evaluate(in Inputs) Result {
 		res.Factors = append(res.Factors, f)
 	}
 
-	if applCount < minApplicable || applWeight <= 0 {
+	if !enough {
 		res.Band = BandNoData
 		return res
 	}

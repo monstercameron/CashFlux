@@ -244,3 +244,52 @@ func TestOneFigureFailsAlone(t *testing.T) {
 		t.Errorf("too large: %+v", m)
 	}
 }
+
+// A figure that says nothing leaves the score, and one that says "nothing" counts.
+func TestWhyAFigureSaysNothing(t *testing.T) {
+	car := owing("car", domain.TypeLoan, 9000, 0, 0)
+	moved := []domain.Transaction{paid("bank", "savings", on(2026, 11, 1), 100)}
+	m := MeasureOn(household([]domain.Account{bank(500), car}, moved...), today, false)
+	if m.Kept.Why != NothingMoved || m.Reserve.Why != NoSpending || m.Payments.Why != NoPayments {
+		t.Errorf("a month without income or spending: %+v", m)
+	}
+	r := Evaluate(m.Inputs(true))
+	if r.Factors[0].Applicable || r.Factors[2].Applicable || r.NegativeCashFlow {
+		t.Errorf("debts without a payment read as no debts: %+v", r.Factors)
+	}
+	car.MinPayment = usd(400)
+	if m = MeasureOn(household([]domain.Account{bank(500), car}, moved...), today, false); m.Payments.Why != "" || m.Payments.Met {
+		t.Errorf("a payment and nothing to pay it from: %+v", m.Payments)
+	}
+	if debt := Evaluate(m.Inputs(true)).Factors[2]; !debt.Applicable || debt.Score != 0 {
+		t.Errorf("a payment and nothing to pay it from: %+v", debt)
+	}
+	// Income in yen, which have no rate, is not "nothing came in".
+	yen := bank(0)
+	yen.ID, yen.Currency, yen.OpeningBalance = "yen", "JPY", money.Zero("JPY")
+	pay := entry("yen", on(2026, 11, 3), 1)
+	pay.Amount = money.New(5000, "JPY")
+	if m = MeasureOn(household([]domain.Account{bank(5000), yen, car}, append(months(0, 3000), pay)...), today, false); m.Kept.Why != NoRate || m.Payments.Why != NoRate {
+		t.Errorf("income without a rate: %+v and %+v", m.Kept, m.Payments)
+	}
+}
+
+func TestNoScoreBeforeAWholeMonth(t *testing.T) {
+	r := household([]domain.Account{bank(5000), owing("card", domain.TypeCreditCard, 100, 20, 1000)}, entry("bank", on(2026, 12, 2), -100))
+	r.Budgets = []domain.Budget{budget("food", 500)}
+	in := MeasureOn(r, today, false).Inputs(true)
+	if got := Evaluate(in); !in.TooSoon || got.ApplicableCount < 2 || got.Band != BandNoData || got.Score != 0 || got.Factors[3].Weight != 0 {
+		t.Errorf("after three weeks: %+v", got)
+	}
+}
+
+func TestALittleMoreIsNotNothing(t *testing.T) {
+	for cents, want := range map[int64]int{1: 1, 0: 0, -1: -1} {
+		grown := entry("bank", on(2026, 12, 2), 0)
+		grown.Amount = money.New(cents, "USD")
+		r := household([]domain.Account{bank(500000)}, entry("bank", on(2026, 1, 1), 1), grown)
+		if m := MeasureOn(r, today, false); m.Worth.Value != want {
+			t.Errorf("%d cents more is %d tenths of a percent", cents, m.Worth.Value)
+		}
+	}
+}

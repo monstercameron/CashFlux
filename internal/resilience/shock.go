@@ -50,8 +50,8 @@ type Cut struct {
 type Bill struct {
 	// Left is what remains of the cash, and Debt what cash does not cover. One of them is 0.
 	Left, Debt int64
-	// Interest is what Debt costs in a month at the average rate of the cards. It is not Known without a
-	// debt on cards or with a card whose rate nobody entered.
+	// Interest is what Debt costs in a month at the average rate of the cards. It is not Known when no
+	// card has a rate.
 	Interest int64
 	Known    bool
 }
@@ -131,21 +131,29 @@ func owedOn(cards []Card) (int64, error) {
 	return sum, nil
 }
 
-// averageRate weighs the rate of each card by what is owed on it.
+// averageRate weighs the rate of each card by what is owed on it. Cards whose rate nobody entered are
+// left out. When nothing is owed on the others, each of them counts alike.
 func averageRate(cards []Card) (average money.Rate, known bool, err error) {
-	owed, err := owedOn(cards)
-	if err != nil || owed == 0 {
+	if _, err := owedOn(cards); err != nil {
+		return average, false, err
+	}
+	weighed := make([]Card, 0, len(cards))
+	for _, card := range cards {
+		if card.Known {
+			weighed = append(weighed, card)
+		}
+	}
+	owed, err := owedOn(weighed)
+	if err != nil || len(weighed) == 0 {
 		return average, false, err
 	}
 	var sum money.Rate
-	for _, card := range cards {
-		if card.Owed == 0 {
-			continue
+	for _, card := range weighed {
+		part, whole := card.Owed, owed
+		if owed == 0 {
+			part, whole = 1, int64(len(weighed))
 		}
-		if !card.Known {
-			return money.Rate{}, false, nil
-		}
-		weight, err := money.NewRate(card.Owed, owed)
+		weight, err := money.NewRate(part, whole)
 		if err != nil {
 			return money.Rate{}, false, err
 		}

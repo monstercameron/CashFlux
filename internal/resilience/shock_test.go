@@ -75,18 +75,23 @@ func TestAYearOfInterestIsNotTwelveRoundedMonths(t *testing.T) {
 
 func TestInterestIsUnknownWithoutARate(t *testing.T) {
 	for name, cards := range map[string][]Card{
-		"no cards":          nil,
-		"nothing owed":      {{Owed: 0, Yearly: rate(t, 2000), Known: true}},
-		"one without a one": {{Owed: 100, Yearly: rate(t, 2000), Known: true}, {Owed: 1}},
+		"no cards": nil,
+		"no rates": {{Owed: 100}, {Owed: 1}},
 	} {
 		got, err := PayBill(Position{Cash: 100, Cards: cards}, 300)
 		if err != nil || got != (Bill{Debt: 200}) {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
-	got, err := PayBill(Position{Cards: []Card{{Owed: 100, Yearly: rate(t, 2400), Known: true}, {Owed: 0}}}, 10000)
-	if err != nil || got != (Bill{Debt: 10000, Interest: 200, Known: true}) {
-		t.Errorf("a card without a debt decides: %+v, %v", got, err)
+	for name, cards := range map[string][]Card{
+		"one card has no rate":          {{Owed: 100, Yearly: rate(t, 2400), Known: true}, {Owed: 900}},
+		"nothing is owed on the card":   {{Yearly: rate(t, 2400), Known: true}},
+		"nothing is owed on both cards": {{Yearly: rate(t, 1200), Known: true}, {Yearly: rate(t, 3600), Known: true}},
+	} {
+		got, err := PayBill(Position{Cards: cards}, 10000)
+		if err != nil || got != (Bill{Debt: 10000, Interest: 200, Known: true}) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
 	}
 }
 
