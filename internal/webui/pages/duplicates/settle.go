@@ -91,9 +91,12 @@ func (d *deck) pair(ctx context.Context, common kit.Common) h.Node {
 }
 
 func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[duplicates.Comparison], c *choice) h.Node {
-	group := now(rx.Untracked()).Group
+	group, padding := now(rx.Untracked()).Group, widgets.PaddingLg
+	if d.phone(rx.Untracked()) {
+		padding = widgets.PaddingMd
+	}
 	return widgets.Panel(ctx, widgets.PanelOpts{
-		Common: common, Variant: widgets.PanelRaised, Padding: widgets.PaddingLg, HeadingLevel: 2,
+		Common: common, Variant: widgets.PanelRaised, Padding: padding, HeadingLevel: 2,
 		Title: kit.Lit(cardTitle(ctx, group)), Badge: kit.Fn(d.place(ctx, group.ID)),
 		Body: func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
@@ -102,7 +105,7 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 				},
 				func(context.Context) h.Node { return changedNote(c.changed) },
 				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
-				func(context.Context) h.Node { return sideBySide(now, c) },
+				func(context.Context) h.Node { return d.sideBySide(now, c) },
 				func(ctx context.Context) h.Node { return outcome(ctx, now) },
 				func(context.Context) h.Node { return d.buttons(now, c) },
 			}})

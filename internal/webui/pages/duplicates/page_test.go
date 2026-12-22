@@ -13,7 +13,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
@@ -239,6 +244,23 @@ func TestTwoNames(t *testing.T) {
 	for _, want := range []string{"Same account and amount, on Jun 30 and on Jul 3. Their descriptions differ, so look at them closely.", "Fiberline", "Shell"} {
 		s.WaitFor(want, has(s, want))
 	}
+}
+
+// TestOnAPhone has the name of a detail above its values, to be seen once and heard with each.
+func TestOnAPhone(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	s := webuitest.New(t).Open(t, "/duplicates", "/duplicates?open=wings-1", func(ctx context.Context, rc *router.Context) h.Node {
+		return page.Page(example())(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	card(s, "DoorDash Wingstop")
+	s.WaitFor("two columns", func() bool { return len(s.QueryAll("#pair thead th")) == 2 })
+	cells := s.QueryAll("#pair tbody td")
+	if len(cells) < 2 || cells[0].Text() != "Came fromTyped in" || !strings.HasPrefix(cells[1].Text(), "Came from") {
+		t.Errorf("%d cells", len(cells))
+	}
+	window.SetMediaQuery(ds.BelowMD, false)
+	s.WaitFor("a column of names", func() bool { return len(s.QueryAll("#pair thead th")) == 3 })
 }
 
 // TestOneKeyDecides walks down the list with the keyboard alone.

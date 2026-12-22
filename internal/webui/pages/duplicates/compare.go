@@ -143,11 +143,12 @@ func dayOrNone(ctx context.Context, day, today time.Time) string {
 }
 
 // sideBySide is the comparison. What is the same is quiet, what differs is lit, and where only one
-// value can stay, pressing one says which.
-func sideBySide(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
+// value can stay, pressing one says which. A phone has no room for a column of names, so each name
+// stands above its values there.
+func (d *deck) sideBySide(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 	shape := func(t *rx.Track) string {
 		g := now(t)
-		out := fmt.Sprint(g.CanEdit, g.Ticked)
+		out := fmt.Sprint(d.phone(t), g.CanEdit, g.Ticked)
 		for _, c := range g.Copies {
 			out += fmt.Sprint(c.Entry, c.Day, c.File, c.Cleared, c.Statement)
 		}
@@ -161,16 +162,25 @@ func sideBySide(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		if len(g.Ticked) < 2 {
 			return h.Fragment()
 		}
-		lines := linesOf(ctx, g)
-		columns := []widgets.Column[line]{{
-			ID: "detail", Title: kit.Msg("web.duplicates.detail"), RowHeader: true, Look: widgets.LookSoft, Value: func(l line) string { return l.label },
-		}}
+		lines, named := linesOf(ctx, g), d.phone(rx.Untracked())
+		var columns []widgets.Column[line]
+		if !named {
+			columns = append(columns, widgets.Column[line]{
+				ID: "detail", Title: kit.Msg("web.duplicates.detail"), RowHeader: true, Look: widgets.LookSoft, Value: func(l line) string { return l.label },
+			})
+		}
 		for i, id := range g.Ticked {
 			number := 1 + slices.IndexFunc(g.Copies, func(c duplicates.Copy) bool { return c.TransactionID == id })
 			columns = append(columns, widgets.Column[line]{
 				ID: "entry-" + strconv.Itoa(number), Title: kit.Msg("web.duplicates.entry", i18n.Int("number", number)),
 				Value: func(l line) string { return l.cells[i].text },
-				Cell:  func(ctx context.Context, l line) h.Node { return drawCell(ctx, g, l, i, number, c) },
+				Cell: func(ctx context.Context, l line) h.Node {
+					drawn := drawCell(ctx, g, l, i, number, c)
+					if named {
+						return h.Fragment(nameAbove(l.label, i == 0), drawn)
+					}
+					return drawn
+				},
 			})
 		}
 		items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
@@ -184,6 +194,15 @@ func sideBySide(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: items})
 	})
+}
+
+// nameAbove writes the name of a detail over its value. It is to be seen once and to be heard with
+// every value.
+func nameAbove(name string, seen bool) h.Node {
+	if seen {
+		return h.Div(ds.Strong, h.T(name))
+	}
+	return h.Div(h.Span(ds.SrOnly, h.T(name)), h.Span(h.Attr("aria-hidden", "true"), h.T("\u00a0")))
 }
 
 // lineTexts are the values of the details, to tell when they change.

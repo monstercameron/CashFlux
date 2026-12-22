@@ -13,7 +13,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -27,6 +29,8 @@ type deck struct {
 	*screen
 	rc   *router.Context
 	data *design.Data[found]
+	// phone says that the window is as narrow as that of a phone.
+	phone rx.Getter[bool]
 	// shown is the group on the card. It stays until the next one is there.
 	shown *rx.Signal[found]
 	// ticked are the entries a person chose from three or more.
@@ -62,7 +66,7 @@ type found struct {
 }
 
 func newDeck(ctx context.Context, s *screen, rc *router.Context) *deck {
-	d := &deck{screen: s, rc: rc, shown: rx.New(found{}), ticked: rx.New(ticks{}), leaving: rx.New(""), decided: rx.New(""), back: rx.New(false), finished: rx.New(0)}
+	d := &deck{screen: s, rc: rc, phone: observers.MatchMedia(ctx, ds.BelowMD), shown: rx.New(found{}), ticked: rx.New(ticks{}), leaving: rx.New(""), decided: rx.New(""), back: rx.New(false), finished: rx.New(0)}
 	question := func(t *rx.Track) asked {
 		q := asked{id: d.current(t)}
 		if chosen := d.ticked.Get(t); chosen.group == q.id {
