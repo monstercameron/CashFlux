@@ -22,9 +22,9 @@ import (
 
 func monthName(day time.Time) string { return day.Format("January") }
 
-func (p *home) monthTile(ctx context.Context) tile {
+func (p *home) monthTile(ctx context.Context) design.Tile {
 	month := figures(p, func(tiles dashboard.Tiles) *dashboard.Month { return tiles.Month })
-	return tile{
+	return design.Tile{
 		Title: kit.Fn(design.Field(p.data, func(s sheet) string {
 			return i18n.T(ctx, "web.dashboard.month.title", i18n.Str("month", monthName(s.Today)))
 		})),
@@ -91,10 +91,10 @@ func flowRows(ctx context.Context, s sheet) []design.Row {
 	}
 }
 
-func (p *home) worthTile(ctx context.Context) tile {
+func (p *home) worthTile(ctx context.Context) design.Tile {
 	worth := figures(p, func(tiles dashboard.Tiles) *dashboard.Worth { return tiles.Worth })
-	return tile{
-		Title: kit.Msg("web.dashboard.worth.title"), Link: p.leadsTo("web.dashboard.worth.title", "/networth"),
+	return design.Tile{
+		Title: kit.Msg("web.dashboard.worth.title"), Link: p.leadsTo("web.dashboard.worth.why", "/networth"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return !s.Setup.Account }, text: always("web.dashboard.accounts.none"),
 			add: "web.dashboard.setup.account", href: "/accounts?open=new",
@@ -102,6 +102,19 @@ func (p *home) worthTile(ctx context.Context) tile {
 		Says: func(t *rx.Track) *design.Sentence { return sayWorth(worth(t)) },
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
+				design.Trend(ctx, design.TrendOpts{
+					Title: kit.Fn(design.Field(p.data, func(s sheet) string {
+						return i18n.T(ctx, "web.dashboard.worth.chart", i18n.Int("count", s.board.Options(dashboard.TileWorth).Months))
+					})),
+					Past: func(t *rx.Track) []design.DayAmount {
+						points := worth(t).Points
+						out := make([]design.DayAmount, len(points))
+						for i, point := range points {
+							out[i] = design.DayAmount{Day: point.Day, Amount: point.Amount}
+						}
+						return out
+					},
+				}),
 				p.rows(ctx, "web.dashboard.worth.title", sideRows),
 				line(ctx, func(t *rx.Track) *design.Sentence { return sayHousehold(worth(t)) }),
 				line(ctx, func(t *rx.Track) *design.Sentence {
@@ -123,7 +136,7 @@ func sayWorth(w dashboard.Worth) *design.Sentence {
 	if key == "" {
 		return nil
 	}
-	says := design.Say(key, design.Figure("amount", design.AmountText(w.Net.Amount), design.Plain),
+	says := design.Say(key, design.Figure("amount", design.Whole(w.Net.Amount), design.Plain),
 		design.Word("change", design.AmountText(w.Difference)), design.Word("month", monthName(w.Since)))
 	return &says
 }
@@ -132,7 +145,7 @@ func sayHousehold(w dashboard.Worth) *design.Sentence {
 	if w.Household == nil {
 		return nil
 	}
-	says := design.Say("web.dashboard.worth.household", design.Word("amount", design.AmountText(w.Household.Amount)))
+	says := design.Say("web.dashboard.worth.household", design.Word("amount", design.Whole(w.Household.Amount)))
 	return &says
 }
 
@@ -146,16 +159,16 @@ func sideRows(ctx context.Context, s sheet) []design.Row {
 	}
 }
 
-func (p *home) forecastTile(context.Context) tile {
+func (p *home) forecastTile(context.Context) design.Tile {
 	forecast := figures(p, func(tiles dashboard.Tiles) *dashboard.Forecast { return tiles.Forecast })
-	return tile{
+	return design.Tile{
 		Title: kit.Msg("web.dashboard.forecast.title"), Link: p.leadsTo("web.dashboard.forecast.link", "/planning"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Forecast != nil && s.Tiles.Forecast.Accounts == 0 }, text: always("web.dashboard.answer.unknown"),
 			add: "web.dashboard.setup.account", href: "/accounts?open=new",
 		}),
 		Says: func(t *rx.Track) *design.Sentence {
-			says := design.Say("web.dashboard.forecast.says", design.Figure("amount", design.AmountText(forecast(t).In30.Amount), design.Plain), design.Word("count", "30"))
+			says := design.Say("web.dashboard.forecast.says", design.Figure("amount", design.Whole(forecast(t).In30.Amount), design.Plain), design.Word("count", "30"))
 			return &says
 		},
 		Body: func(ctx context.Context) h.Node {

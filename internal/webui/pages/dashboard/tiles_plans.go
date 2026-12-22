@@ -16,9 +16,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func (p *home) tasksTile(context.Context) tile {
+func (p *home) tasksTile(context.Context) design.Tile {
 	tasks := figures(p, func(tiles dashboard.Tiles) *dashboard.Tasks { return tiles.Tasks })
-	return tile{
+	return design.Tile{
 		Title: kit.Msg("web.dashboard.todo.title"), Link: p.leadsTo("web.dashboard.todo.all", "/todo"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Tasks != nil && s.Tiles.Tasks.Open == 0 }, text: always("web.dashboard.todo.none"),
@@ -46,11 +46,11 @@ func (p *home) taskRows(ctx context.Context, s sheet) []design.Row {
 		if !task.Due.IsZero() {
 			day := design.Fact{Text: design.Day(ctx, task.Due, s.Today)}
 			if task.Late {
-				day = design.Fact{Text: i18n.T(ctx, "web.dashboard.todo.was", i18n.Str("day", day.Text)), Tone: design.Bad}
+				day = wasDue(ctx, s, task.Due)
 			}
 			rows[i].Facts = []design.Fact{day}
 		}
-		if s.CanEdit && p.others.CompleteTask != nil {
+		if s.CanEdit && p.others.Tasks != nil {
 			rows[i].Tick = &design.Tick{
 				Label: i18n.T(ctx, "web.dashboard.todo.tick", i18n.Str("task", task.Title)),
 				Set:   func(bool) { p.completeTask(task.ID) },
@@ -60,10 +60,16 @@ func (p *home) taskRows(ctx context.Context, s sheet) []design.Row {
 	return rows
 }
 
-func (p *home) goalsTile(context.Context) tile {
+func (p *home) goalsTile(ctx context.Context) design.Tile {
 	goals := figures(p, func(tiles dashboard.Tiles) *dashboard.Goals { return tiles.Goals })
-	return tile{
-		Title: kit.Msg("web.dashboard.goals.title"), Link: p.leadsTo("web.dashboard.goals.all", "/goals"),
+	return design.Tile{
+		Title: kit.Msg("web.dashboard.goals.title"),
+		Link: p.leadsToAll(ctx, "web.dashboard.goals.all", "/goals", func(tiles dashboard.Tiles) (all, shown int) {
+			if tiles.Goals == nil {
+				return 0, 0
+			}
+			return tiles.Goals.Total, len(tiles.Goals.Rows)
+		}),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Goals != nil && s.Tiles.Goals.Total == 0 }, text: always("web.dashboard.goals.none"),
 			add: "web.dashboard.goals.add", href: "/goals?open=new",
@@ -95,7 +101,7 @@ func goalRows(ctx context.Context, s sheet) []design.Row {
 		}
 		if goal.Financial {
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.goals.of",
-				i18n.Str("saved", design.AmountText(goal.Saved)), i18n.Str("target", design.AmountText(goal.Target)))})
+				i18n.Str("saved", design.FullAmount(goal.Saved)), i18n.Str("target", design.FullAmount(goal.Target)))})
 		}
 		if !goal.Month.IsZero() {
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.goals.by", i18n.Str("month", design.Month(goal.Month)))})

@@ -57,7 +57,7 @@ type page struct {
 // made-up records and says so.
 func pages(host *apphost.Host, examples bool) []page {
 	return []page{
-		{id: "dashboard", path: "/", page: dashboard.Page(host.Dashboard), copy: dashboard.Copy},
+		{id: "dashboard", path: "/", page: dashboard.New(host.Dashboard, dashboard.Commands{Tasks: host.Tasks}), copy: dashboard.Copy},
 		{id: "transactions", path: "/transactions", page: on(host.Transactions, transactions.Example, transactions.Page, examples), copy: transactions.Copy},
 		{id: "accounts", path: "/accounts", page: accounts.Page(host.Accounts), copy: accounts.Copy},
 		{id: "recurring", path: "/recurring", page: recurring.Page(host.Recurring), copy: recurring.Copy},

@@ -12,7 +12,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -29,7 +28,7 @@ func TestAnswers(t *testing.T) {
 		{"spent", func(t *testing.T, h home) { kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(246200)) },
 			"Everything you have is spoken for until Mar 31."},
 		{"the goals fall short", func(t *testing.T, h home) { kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(250000)) },
-			"Your bills are covered until Mar 31, but your goals ask for $38 more than you have."},
+			"Your bills are covered until Mar 31, but $38 is missing for goals and planned transfers."},
 		{"the bills fall short", func(t *testing.T, h home) { kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(260050)) },
 			"You are $38.50 short until Mar 31. Bills come to $2,600.50 and you have $2,562."},
 		{"one old balance", func(t *testing.T, h home) {
@@ -67,46 +66,6 @@ func TestOneMember(t *testing.T) {
 	s.WaitFor("everyone's answer", has(s, "You can spend $2,366 until Mar 31."))
 }
 
-func TestHowItAddsUp(t *testing.T) {
-	s := household(t).open(t, "/")
-	s.Press("link", "How this adds up")
-	for _, line := range []string{"In your accounts", "$2,562", "1 bill still to come", "−$96", "Set aside for goals", "−$100", "Left to spend"} {
-		s.WaitFor(line, has(s, line))
-	}
-	s.Press("button", "Close")
-	s.WaitFor("the drawer to close", lacks(s, "Left to spend"))
-}
-
-// A late bill has a line of its own, and is part of the bills that are more than there is.
-func TestLateBillsInTheSum(t *testing.T) {
-	h := household(t)
-	rent := bill(120050)
-	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 10)
-	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
-	s := h.open(t, "/?open=sum")
-	for _, line := range []string{"1 late bill", "−$1,200.50", "1 bill still to come", "−$96", "$1,165.50"} {
-		s.WaitFor(line, has(s, line))
-	}
-	rent.Amount = usd(-300000)
-	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
-	s = h.open(t, "/")
-	s.WaitFor("the bills in all", has(s, "You are $534 short until Mar 31. Bills come to $3,096 and you have $2,562."))
-}
-
-// A budget for saving that is behind needs money; it is not over.
-func TestABudgetForSavingThatIsBehind(t *testing.T) {
-	h := household(t)
-	save := func(id, name string, target int64) domain.Budget {
-		return domain.Budget{ID: id, Name: name, CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(target), Direction: domain.DirectionSave}
-	}
-	kerneltest.Seed(t, h.Fixture, kernel.Budgets, save("groceries", "Rainy days", 100000))
-	s := h.open(t, "/")
-	s.WaitFor("one", has(s, "Rainy days still needs $1,000."))
-	kerneltest.Seed(t, h.Fixture, kernel.Budgets, save("holidays", "Holidays", 90000))
-	s = h.open(t, "/")
-	s.WaitFor("two", has(s, "2 budgets for saving still need money."))
-}
-
 func TestWhatNeedsAttention(t *testing.T) {
 	h := household(t)
 	s := h.open(t, "/")
@@ -141,62 +100,10 @@ func TestWorthALook(t *testing.T) {
 	s.WaitFor("the chores to return", has(s, "“Buy paint” is marked as important."))
 }
 
-func TestTiles(t *testing.T) {
-	h := household(t)
-	s := h.open(t, "/")
-	for _, text := range []string{
-		"1 bill, $96, until Mar 31.",
-		"Groceries is $38 over.", "$438 of $400",
-		"March so far", "You have spent $438.", "56% of what came in",
-		"Trader Joe’s", "−$438.00", "+$1,000.00", "Without a category",
-		"1 late, 2 open.", "was due Mar 16",
-		"Your net worth is $2,562, $562 more than at the start of March.",
-	} {
-		s.WaitFor(text, has(s, text))
-	}
-	leads(t, s, "Electricity", "/recurring?open=recurring%3Apower")
-	leads(t, s, "Went out", "/transactions?flow=out&from=2026-03-01&to=2026-03-18")
-	leads(t, s, "Trader Joe’s", "/transactions?open=shop")
-}
-
-func TestTilesToAdd(t *testing.T) {
-	h := household(t)
-	if _, err := h.api.SetHidden(t.Context(), []string{dashboard.TileAccounts, dashboard.TileBreakdown, dashboard.TileGoals, dashboard.TileForecast}, false); err != nil {
-		t.Fatal(err)
-	}
-	s := h.open(t, "/")
-	for _, text := range []string{
-		"Everyday checking", "Groceries took 100% of what you spent in March.", "1 of 1 goal is on track.", "$0 of $700", "by September 2026",
-		"You will have about $2,466 in 30 days.",
-	} {
-		s.WaitFor(text, has(s, text))
-	}
-}
-
 func TestTickingAToDo(t *testing.T) {
 	s := household(t).open(t, "/")
 	s.Press("checkbox", "Mark Buy paint as done")
 	s.WaitFor("one to-do less", has(s, "1 late, 1 open."))
-}
-
-func TestWhatChanged(t *testing.T) {
-	h := household(t)
-	if _, err := h.api.Visit(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	h.Clock.Set(kerneltest.Now.AddDate(0, 0, 2))
-	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
-		domain.Transaction{ID: "bonus", AccountID: "checking", Date: on(3, 20), Payee: "Acme", Amount: usd(64000)})
-	s := h.open(t, "/")
-	s.WaitFor("the title", has(s, "Since Mar 18"))
-	s.WaitFor("net worth", has(s, "Your net worth is up $640."))
-	s.WaitFor("the account", has(s, "Everyday checking moved the most"))
-	s.WaitFor("the reasons", has(s, "$640 from money in and out, $0 from balance updates"))
-	s.Press("button", "Got it")
-	s.WaitFor("the tile to go", lacks(s, "Your net worth is up $640."))
-	s.WaitFor("the message", has(s, "Changes marked as seen"))
-	s.Press("button", "Undo")
-	s.WaitFor("the tile to return", has(s, "Your net worth is up $640."))
 }
 
 func TestStart(t *testing.T) {
@@ -234,11 +141,16 @@ func TestViewersOnlyLook(t *testing.T) {
 	}
 }
 
+type refusing struct{}
+
+func (refusing) Complete(context.Context, ...string) (tasks.Outcome, error) {
+	return tasks.Outcome{}, kernel.ErrConflict
+}
+
 // A to-do can be deleted by somebody else between reading and pressing.
 func TestARefusedChange(t *testing.T) {
 	h := household(t)
-	refuse := func(context.Context, ...string) (tasks.Outcome, error) { return tasks.Outcome{}, kernel.ErrConflict }
-	s := h.Open(t, "/", "/", page.New(h.api, page.Commands{CompleteTask: refuse}), page.Copy)
+	s := h.Open(t, "/", "/", page.New(h.api, page.Commands{Tasks: refusing{}}), page.Copy)
 	s.Press("button", "Mark as done")
 	s.WaitFor("the reason", has(s, "Someone changed this while you were editing."))
 	s.WaitFor("the to-do to stay", has(s, "“Call the insurer” was due Mar 16."))

@@ -26,22 +26,37 @@ func (p *home) rows(ctx context.Context, label string, of func(context.Context, 
 	return list(ctx, label, design.Field(p.data, func(s sheet) []design.Row { return of(ctx, s) }))
 }
 
-func (p *home) billsTile(ctx context.Context) tile {
+func (p *home) billsTile(ctx context.Context) design.Tile {
 	bills := figures(p, func(tiles dashboard.Tiles) *dashboard.Bills { return tiles.Bills })
 	until := func(s sheet) string { return lastDay(ctx, s.Tiles.Bills.Until, s.Today) }
-	return tile{
-		Title: kit.Msg("web.dashboard.bills.title"), Link: p.leadsTo("web.dashboard.bills.all", "/recurring"),
+	return design.Tile{
+		Title: kit.Msg("web.dashboard.bills.title"),
+		Link: p.leadsToAll(ctx, "web.dashboard.bills.all", "/recurring", func(tiles dashboard.Tiles) (all, shown int) {
+			if tiles.Bills == nil {
+				return 0, 0
+			}
+			return tiles.Bills.Total, len(tiles.Bills.Rows)
+		}),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Bills != nil && s.Tiles.Bills.Total == 0 },
-			text: func(s sheet) kit.Text { return kit.Msg("web.dashboard.bills.none", i18n.Str("day", until(s))) },
-			add:  "web.dashboard.bills.add", href: "/recurring?open=new",
+			text: func(s sheet) kit.Text {
+				if behind(s) {
+					return kit.Msg("web.dashboard.bills.rest", i18n.Str("day", until(s)))
+				}
+				return kit.Msg("web.dashboard.bills.none", i18n.Str("day", until(s)))
+			},
+			add: "web.dashboard.bills.add", href: "/recurring?open=new",
 		}),
 		Says: design.Field(p.data, func(s sheet) *design.Sentence {
 			b := s.Tiles.Bills
 			if b == nil {
 				return nil
 			}
-			says := design.SayCount("web.dashboard.bills.says", b.Total,
+			key := "web.dashboard.bills.says"
+			if behind(s) {
+				key = "web.dashboard.bills.after"
+			}
+			says := design.SayCount(key, b.Total,
 				design.Figure("amount", design.AmountText(b.Due.Amount), design.Plain), design.Word("day", until(s)))
 			return &says
 		}),
@@ -52,16 +67,26 @@ func (p *home) billsTile(ctx context.Context) tile {
 	}
 }
 
+// behind reports late payments that are not among the coming ones, so that nobody takes the total of
+// those for everything there is to pay.
+func behind(s sheet) bool {
+	return len(late(s.Needs)) > 0 && (len(s.Tiles.Bills.Rows) == 0 || s.Tiles.Bills.Rows[0].Days >= 0)
+}
+
 func billRows(ctx context.Context, s sheet) []design.Row {
 	if s.Tiles.Bills == nil {
 		return nil
 	}
 	rows := make([]design.Row, len(s.Tiles.Bills.Rows))
 	for i, bill := range s.Tiles.Bills.Rows {
+		day := design.Fact{Text: design.Day(ctx, bill.Due, s.Today)}
+		if bill.Days < 0 {
+			day = wasDue(ctx, s, bill.Due)
+		}
 		rows[i] = design.Row{
 			// A repeating bill can be due more than once.
 			ID: bill.ID + " " + bill.Due.Format(isoDay), Title: bill.Name, Href: s.address("/recurring?open=", bill.ID),
-			Facts: []design.Fact{{Text: design.Day(ctx, bill.Due, s.Today)}}, Total: total(bill.Amount),
+			Facts: []design.Fact{day}, Total: total(bill.Amount),
 		}
 	}
 	return rows
@@ -73,10 +98,16 @@ const (
 	budgetNear = "near"
 )
 
-func (p *home) budgetsTile(ctx context.Context) tile {
+func (p *home) budgetsTile(ctx context.Context) design.Tile {
 	budgets := figures(p, func(tiles dashboard.Tiles) *dashboard.Budgets { return tiles.Budgets })
-	return tile{
-		Title: kit.Msg("web.dashboard.budgets.title"), Link: p.leadsTo("web.dashboard.budgets.all", "/budgets"),
+	return design.Tile{
+		Title: kit.Msg("web.dashboard.budgets.title"),
+		Link: p.leadsToAll(ctx, "web.dashboard.budgets.all", "/budgets", func(tiles dashboard.Tiles) (all, shown int) {
+			if tiles.Budgets == nil {
+				return 0, 0
+			}
+			return tiles.Budgets.Total, len(tiles.Budgets.Rows)
+		}),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Budgets != nil && s.Tiles.Budgets.Total == 0 },
 			text: always("web.dashboard.budgets.none"), add: "web.dashboard.budgets.add", href: "/budgets?open=new",
@@ -137,15 +168,19 @@ func budgetRows(ctx context.Context, s sheet) []design.Row {
 		rows[i] = design.Row{
 			ID: budget.ID, Title: budget.Name, Href: s.address("/budgets?open=", budget.ID),
 			Reading: i18n.T(ctx, "web.dashboard.budgets.used",
-				i18n.Str("spent", design.AmountText(budget.Spent)), i18n.Str("limit", design.AmountText(budget.Limit))),
-			Meter: &design.Meter{Percent: budget.Percent, Marker: budget.Pace, MarkerText: i18n.T(ctx, "web.dashboard.budgets.pace"), Tone: tone},
+				i18n.Str("spent", design.FullAmount(budget.Spent)), i18n.Str("limit", design.FullAmount(budget.Limit))),
+			Meter: &design.Meter{Percent: budget.Percent, Limit: !budget.Saving, Marker: budget.Pace, MarkerText: i18n.T(ctx, "web.dashboard.budgets.pace"), Tone: tone},
+		}
+		// What a budget of one member counts can be far less than the household spent.
+		if budget.Owner != "" {
+			rows[i].Facts = []design.Fact{{Text: i18n.T(ctx, "web.dashboard.budgets.owner", i18n.Str("member", budget.Owner))}}
 		}
 	}
 	return rows
 }
 
-func (p *home) recentTile(context.Context) tile {
-	return tile{
+func (p *home) recentTile(context.Context) design.Tile {
+	return design.Tile{
 		Title: kit.Msg("web.dashboard.recent.title"), Link: p.leadsTo("web.dashboard.recent.all", "/transactions"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return len(s.Tiles.Recent) == 0 }, text: always("web.dashboard.recent.none"),
@@ -177,9 +212,15 @@ func recentRows(ctx context.Context, s sheet) []design.Row {
 	return rows
 }
 
-func (p *home) accountsTile(context.Context) tile {
-	return tile{
-		Title: kit.Msg("web.dashboard.accounts.title"), Link: p.leadsTo("web.dashboard.accounts.all", "/accounts"),
+func (p *home) accountsTile(ctx context.Context) design.Tile {
+	return design.Tile{
+		Title: kit.Msg("web.dashboard.accounts.title"),
+		Link: p.leadsToAll(ctx, "web.dashboard.accounts.all", "/accounts", func(tiles dashboard.Tiles) (all, shown int) {
+			if tiles.Accounts == nil {
+				return 0, 0
+			}
+			return tiles.Accounts.Total, len(tiles.Accounts.Rows)
+		}),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Accounts != nil && s.Tiles.Accounts.Total == 0 }, text: always("web.dashboard.accounts.none"),
 			add: "web.dashboard.setup.account", href: "/accounts?open=new",

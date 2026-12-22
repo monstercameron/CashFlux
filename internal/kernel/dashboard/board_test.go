@@ -43,7 +43,7 @@ func shown(t *testing.T, api dashboard.API) string {
 	return strings.Join(out, " ")
 }
 
-const everything = "changes+ bills budgets month recent todo worth"
+const everything = "changes+ budgets month recent todo worth+"
 
 func TestArrangingTheBoard(t *testing.T) {
 	_, api := fresh(t)
@@ -56,7 +56,7 @@ func TestArrangingTheBoard(t *testing.T) {
 	ok(api.Resize(ctx, "worth", dashboard.Full, 1))
 	ok(api.SetHidden(ctx, []string{"recent", "todo"}, true))
 	ok(api.SetHidden(ctx, []string{"goals"}, false))
-	if got := shown(t, api); got != "changes+ bills worth+ budgets month goals" {
+	if got := shown(t, api); got != "changes+ worth+ budgets month goals" {
 		t.Errorf("arranged: %s", got)
 	}
 	ok(api.RemoveTile(ctx, "month"))
@@ -133,7 +133,7 @@ func TestOwnTiles(t *testing.T) {
 	}
 	ok(api.AddTile(ctx, dashboard.NewTile{ID: "us:own", Spec: &spec, Width: 2, Height: 1}))
 	ok(api.RemoveTile(ctx, "vb:card"))
-	if got := shown(t, api); got != "goals forecast todo worth us:own" {
+	if got := shown(t, api); got != "goals forecast todo worth+ us:own" {
 		t.Errorf("shown again: %s", got)
 	}
 	ok(api.RemoveTile(ctx, "us:own"))
@@ -142,7 +142,7 @@ func TestOwnTiles(t *testing.T) {
 	}
 	kerneltest.Seed(t, f, kernel.Placements, domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: "us:new", Surface: "dashboard", Spec: spec,
 		Layout: dashlayout.Item{ID: "us:new", ColSpan: 4}}, domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: "us:page", Surface: "page:x", Spec: spec})
-	if got := shown(t, api); got != "goals forecast todo worth us:new+" {
+	if got := shown(t, api); got != "goals forecast todo worth+ us:new+" {
 		t.Errorf("made elsewhere: %s", got)
 	}
 }
@@ -156,7 +156,7 @@ func TestTakingOverTheOldArrangement(t *testing.T) {
 		"never arranged": {func(*testing.T, *kerneltest.Fixture, dashboard.OldAPI) {}, everything},
 		"a ready-made set": {func(t *testing.T, _ *kerneltest.Fixture, old dashboard.OldAPI) {
 			done(t)(old.Focus(ctx, "debt"))
-		}, "bills accounts month forecast worth"},
+		}, "bills accounts month forecast worth+"},
 		"the daily set": {func(t *testing.T, _ *kerneltest.Fixture, old dashboard.OldAPI) {
 			done(t)(old.Focus(ctx, "daily"))
 		}, everything},

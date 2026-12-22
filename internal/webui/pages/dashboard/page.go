@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 // Package dashboard is Home, the page that says what can be spent and what needs somebody. page.go
-// holds the page, answer.go its first sentence, needs.go what deserves a look, setup.go the first
-// steps, board.go the tiles, drawers.go what opens beside them, and copy.go the wording.
+// holds the page, answer.go its first sentence, cash.go the picture of it, needs.go and late.go what
+// deserves a look, setup.go the first steps, board.go the tiles, drawers.go what opens beside them, and copy.go the wording.
 package dashboard
 
 import (
@@ -26,8 +26,11 @@ import (
 )
 
 // Commands are what Home does in other areas. Without one, Home links to the page that has it.
-type Commands struct {
-	CompleteTask func(ctx context.Context, ids ...string) (tasks.Outcome, error)
+type Commands struct{ Tasks Tasks }
+
+// Tasks does to-dos.
+type Tasks interface {
+	Complete(ctx context.Context, ids ...string) (tasks.Outcome, error)
 }
 
 // home is the page while it is open.
@@ -124,6 +127,7 @@ func (p *home) more(s sheet) []widgets.MenuEntry {
 		return nil
 	}
 	return []widgets.MenuEntry{
+		{ID: "arrange", Label: kit.Msg("web.dashboard.arrange"), OnSelect: func() { p.open(openTiles) }},
 		{ID: "look", Label: kit.Msg("web.dashboard.look.title"), OnSelect: func() { p.open(openLook) }},
 	}
 }
@@ -133,6 +137,8 @@ func (p *home) body(ctx context.Context) h.Node {
 		empty := func(t *rx.Track) bool { return page(t).Empty }
 		return h.Fragment(
 			h.If(empty, p.welcome),
+			p.cash(ctx),
+			p.needsNow(ctx),
 			h.If(func(t *rx.Track) bool { return page(t).starting() }, p.setup),
 			h.If(func(t *rx.Track) bool { return !empty(t) }, p.tiles))
 	}})
@@ -141,7 +147,7 @@ func (p *home) body(ctx context.Context) h.Node {
 // change runs a command and says what it did. When it fails, the page is read again: a switch that
 // was pressed goes back to what is saved.
 func (p *home) change(done string, do func(context.Context) (kernel.Receipt, error)) {
-	p.do.Run(design.RunOpts{Done: kit.Msg(done), Do: func(ctx context.Context) (kernel.Receipt, error) {
+	p.do.Queue(design.RunOpts{Done: kit.Msg(done), Do: func(ctx context.Context) (kernel.Receipt, error) {
 		receipt, err := do(ctx)
 		if err != nil {
 			p.data.Reload()
@@ -152,7 +158,7 @@ func (p *home) change(done string, do func(context.Context) (kernel.Receipt, err
 
 func (p *home) completeTask(id string) {
 	p.change("web.dashboard.done.task", func(ctx context.Context) (kernel.Receipt, error) {
-		out, err := p.others.CompleteTask(ctx, id)
+		out, err := p.others.Tasks.Complete(ctx, id)
 		return out.Receipt, err
 	})
 }

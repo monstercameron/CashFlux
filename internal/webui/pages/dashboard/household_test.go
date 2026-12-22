@@ -39,7 +39,7 @@ func empty(t *testing.T) home {
 
 func (h home) open(t *testing.T, address string) *webuitest.Screen {
 	t.Helper()
-	return h.Open(t, "/", address, page.New(h.api, page.Commands{CompleteTask: tasks.New(h.Kernel).Complete}), page.Copy)
+	return h.Open(t, "/", address, page.New(h.api, page.Commands{Tasks: tasks.New(h.Kernel)}), page.Copy)
 }
 
 func checking(cents int64) domain.Account {

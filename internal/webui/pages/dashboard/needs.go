@@ -12,20 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// maxPressing is how many needs stand on the page itself. The rest is one press away.
-const maxPressing = 3
-
-// pressing returns the needs that must be decided now, and how many others there are. The kernel
-// lists the worst first.
-func pressing(needs []dashboard.Need) (urgent []dashboard.Need, rest int) {
-	for _, need := range needs[:min(maxPressing, len(needs))] {
-		if need.Level != dashboard.Soon {
-			urgent = append(urgent, need)
-		}
-	}
-	return urgent, len(needs) - len(urgent)
-}
-
 // way is how a need is settled: the label of its button and the address that opens the form for
 // it. read is where somebody who may not settle it can look. The id of the record follows both.
 type way struct{ label, settle, read string }
@@ -52,7 +38,7 @@ var ways = map[dashboard.NeedKind]way{
 // settle returns the button that settles a need, or that shows it where it cannot be settled here.
 func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 	way := ways[need.Kind]
-	if !s.CanEdit || way.settle == "" && p.others.CompleteTask == nil {
+	if !s.CanEdit || way.settle == "" && p.others.Tasks == nil {
 		return widgets.Action{ID: "open", Label: kit.Msg("web.dashboard.act.open"), Href: s.address(way.read, need.RecordID)}
 	}
 	if way.settle == "" {

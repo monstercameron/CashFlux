@@ -4,7 +4,6 @@ package dashboard
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -17,13 +16,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+var sizes = map[int]design.TileSize{dashboard.Small: design.TileSmall, dashboard.Half: design.TileHalf, dashboard.Full: design.TileFull}
+
 // describe returns how a tile is drawn, nil for one this page does not know.
-func describe(id string) func(*home, context.Context) tile {
-	return map[string]func(*home, context.Context) tile{
+func describe(id string) func(*home, context.Context) design.Tile {
+	return map[string]func(*home, context.Context) design.Tile{
 		dashboard.TileAccounts:  (*home).accountsTile,
 		dashboard.TileBills:     (*home).billsTile,
 		dashboard.TileBreakdown: (*home).breakdownTile,
 		dashboard.TileBudgets:   (*home).budgetsTile,
+		dashboard.TileCashFlow:  (*home).cashFlowTile,
 		dashboard.TileChanges:   (*home).changesTile,
 		dashboard.TileForecast:  (*home).forecastTile,
 		dashboard.TileGoals:     (*home).goalsTile,
@@ -34,42 +36,35 @@ func describe(id string) func(*home, context.Context) tile {
 	}[id]
 }
 
-// tiles is the board. It is laid out again when a tile comes or goes, and for another member,
-// because the links of its tiles carry the member along.
+// tiles is the board. It is drawn again for another member, because the links of its tiles carry
+// the member along.
 func (p *home) tiles(context.Context) h.Node {
-	return h.Key(p.placed, func(ctx context.Context, _ string) h.Node {
-		var items []widgets.GridItem
-		for _, placed := range p.board(rx.Untracked()) {
-			items = append(items, widgets.GridItem{Full: placed.full, Body: func(ctx context.Context) h.Node {
-				return p.tile(ctx, placed.id, describe(placed.id)(p, ctx))
-			}})
-		}
-		return widgets.Grid(ctx, widgets.GridOpts{Common: kit.Common{AriaLabel: kit.Msg("web.dashboard.board")}, Columns: 2, Items: items})
+	return h.Key(design.Field(p.data, func(s sheet) string { return s.member }), func(ctx context.Context, _ string) h.Node {
+		return design.Board(ctx, design.BoardOpts{
+			Label: kit.Msg("web.dashboard.board"), Tiles: p.placed, OnAdd: func() { p.open(openTiles) },
+			Tile: func(ctx context.Context, id string) design.Tile {
+				tile := describe(id)(p, ctx)
+				if tile.Failed == nil {
+					tile.Failed = design.Field(p.data, func(s sheet) error { return s.Tiles.Failed[id] })
+					tile.Retry = p.data.Reload
+				}
+				return tile
+			},
+		})
 	})
 }
 
-// placed tells one layout from another.
-func (p *home) placed(t *rx.Track) string {
-	s, _ := p.data.Get(t)
-	return fmt.Sprint(s.member, p.board(t))
-}
-
-// place is a tile on the board, over its full width or half of it.
-type place struct {
-	id   string
-	full bool
-}
-
-// board returns the tiles that are shown, in order. What changed is there only when something did.
-func (p *home) board(t *rx.Track) []place {
+// placed returns the tiles that are on the board, in order. What changed is there only when
+// something did.
+func (p *home) placed(t *rx.Track) []design.Placed {
 	s, _ := p.data.Get(t)
 	changes, _ := p.changes.Get(t)
-	var out []place
+	var out []design.Placed
 	for _, tile := range s.board.Tiles {
 		if s.board.Hidden.IsHidden(tile.ID) || describe(tile.ID) == nil || tile.ID == dashboard.TileChanges && len(changes.Items) == 0 {
 			continue
 		}
-		out = append(out, place{id: tile.ID, full: tile.ColSpan == dashboard.Full})
+		out = append(out, design.Placed{ID: tile.ID, Size: sizes[tile.ColSpan]})
 	}
 	return out
 }
@@ -87,6 +82,18 @@ func figures[T any](p *home, pick func(dashboard.Tiles) *T) rx.Getter[T] {
 // leadsTo is the link of a tile to the page behind it.
 func (p *home) leadsTo(label, href string) *widgets.Action {
 	return &widgets.Action{ID: "page", Label: kit.Msg(label), Href: p.data.Peek().address(href, "")}
+}
+
+// leadsToAll is the link of a tile with a list. It says how many there are when the tile leaves some out.
+func (p *home) leadsToAll(ctx context.Context, label, href string, count func(dashboard.Tiles) (all, shown int)) *widgets.Action {
+	to := p.leadsTo(label, href)
+	to.Label = kit.Fn(design.Field(p.data, func(s sheet) string {
+		if all, shown := count(s.Tiles); all > shown {
+			return i18n.T(ctx, label+".count", i18n.Int("count", all))
+		}
+		return i18n.T(ctx, label)
+	}))
+	return to
 }
 
 // emptyTile is what a tile shows instead of figures while there are none: what will be here, and

@@ -197,5 +197,16 @@ Where this section and the ones above disagree, this one holds.
 - **Loading** is one skeleton of eight lines. One for each tile would need the arrangement before the rest of the page.
 - **Options** show their name above the choices ("Rows", "Time shown"). `kit.Segmented` only has it for screen readers.
 - **More copy:** `changes.name`, `changes.more`, `changes.less`, `month.name`, `goals.of`, `goals.reached`, `goals.unknown`, `cashflow.even`, `breakdown.none`, `answer.unchecked`, `endOfToday`, `options.3`, `options.5`, `options.10`, `options.saved`, `options.back`.
-- **Asked of the kernel area besides section 9:** budgets for saving count as over while `Lacking` is zero, which would read "Holiday is $0 over"; constants for `BudgetRow.State`; `Changes.Since` as a day of the household. The figure behind the answer has the defect of [#537](https://github.com/monstercameron/CashFlux/issues/537): late bills are not taken off.
+- **Asked of the kernel area besides section 9:** budgets for saving count as over while `Lacking` is zero, which would read "Holiday is $0 over"; constants for `BudgetRow.State`; `Changes.Since` as a day of the household.
 - **Asked of the shared parts:** `func PlotText(currency string) func(float64) string`, the way back from `PlotValue` for the axis of a chart; a margin under row buttons that suits outlined ones, which a drawer now cuts off at the right.
+
+### Second pass, December 2026
+- **Order by weight:** the answer; the picture of the cash with the sum beside it; what needs somebody now; the first steps; the board. DESIGN_LANGUAGE.md has what needs attention before the showpiece. Here the picture explains the answer, so it stands right under it, and a link under the answer says how many things wait below.
+- **The showpiece** is Page.Cash: the balance falls by each bill on its day, the lowest day is marked, and a day with a bill opens the calendar of Bills. Its title says when the money runs out, when less is left than people want to keep, or what is left on the last day. The days of the month before today lead up to it. A note says what it leaves out: goals and planned transfers, income that has not arrived, currencies without a rate.
+- **"How this adds up"** is on the page and no longer a drawer: `design.KeyFigure` without the large amount, which the answer has just said. Money set aside for goals, what goals still ask for this month and planned transfers have rows of their own ([#584](https://github.com/monstercameron/CashFlux/issues/584)). `?open=sum` is gone.
+- **Budgets of one member** say "Only what {member} spends", because the sentence about the month counts everybody.
+- **The standard set** has no "Coming up", which the picture shows, and Net worth has the full width.
+- **Late payments** are one list when there are several: three, then "3 more late payments", with what they come to in the heading.
+- **Balances nobody confirmed** are a note under the answer, with a link that updates them.
+- **Lists that leave something out** say so in their link: "All 12 budgets".
+- **"Changed the most"** compares up to the same day of the month before, and says so.

@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package dashboard_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	node "github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/dashboard"
+)
+
+func TestHowItAddsUp(t *testing.T) {
+	s := household(t).open(t, "/")
+	for _, line := range []string{"How this adds up", "In your accounts", "$2,562.00", "1 bill still to come", "−$96.00", "Still to set aside this month", "−$100.00", "Left to spend", "$2,366.00"} {
+		s.WaitFor(line, has(s, line))
+	}
+}
+
+// Money that is set aside for goals, and what was shared out and is not transferred yet, have rows of
+// their own, so that the sum adds up (#584).
+func TestWhatIsSetAsideInTheSum(t *testing.T) {
+	h := household(t)
+	car := trip(90000)
+	car.ID, car.Name, car.TargetDate = "car", "Car", time.Time{}
+	car.Allocations = []domain.GoalAllocation{{AccountID: "checking", Amount: usd(50000)}}
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, car)
+	boat := trip(90000)
+	boat.ID, boat.Name, boat.TargetDate, boat.AccountID, boat.CurrentAmount = "boat", "Boat", time.Time{}, "checking", usd(30000)
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, boat)
+	fund := checking(0)
+	fund.ID, fund.Type = "fund", domain.TypeInvestment
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, fund)
+	kerneltest.Seed(t, h.Fixture, kernel.Earmarks, domain.Earmark{ID: "later", FromID: "checking", DestinationID: "fund", DestinationKind: domain.EarmarkKindAccount, Amount: usd(4000), Currency: "USD"})
+	s := h.open(t, "/")
+	for _, line := range []string{"You can spend $1,826 until Mar 31.", "Set aside for goals", "−$500.00", "−$100.00", "Still to transfer", "−$40.00", "$1,826.00",
+		"$300 for goals has no account yet, so it isn’t taken off.",
+		"$640 for goals and planned transfers is not taken off here."} {
+		s.WaitFor(line, has(s, line))
+	}
+	leads(t, s, "Choose its account on Goals", "/goals")
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(210000))
+	s = h.open(t, "/")
+	s.WaitFor("the bills need it", has(s, "Your bills until Mar 31 need $38 of the money you set aside for goals."))
+}
+
+// The picture says in words what it shows, reads out its lowest day at rest, and names each payment
+// in its numbers.
+func TestTheCashDayByDay(t *testing.T) {
+	h := household(t)
+	var at *router.Context
+	s := h.Open(t, "/", "/", func(ctx context.Context, rc *router.Context) node.Node {
+		at = rc
+		return page.Page(h.api)(ctx, rc)
+	}, page.Copy)
+	s.WaitFor("the end", has(s, "With every bill until Mar 31 paid, $2,466 is left."))
+	s.WaitFor("the lowest day", has(s, "Lowest: $2,466"))
+	s.WaitFor("the bill of that day", has(s, "Electricity −$96.00"))
+	s.WaitFor("what is not in it", has(s, "$100 for goals and planned transfers is not taken off here."))
+	line := s.QueryAll(`[role="slider"]`)[0]
+	line.KeyDown("Home")
+	s.WaitFor("the first of the month", has(s, "Sun, Mar 1$3,000.00"))
+	line.KeyDown("Escape")
+	s.WaitFor("the lowest day again", has(s, "Thu, Mar 19$2,466.00"))
+	s.Press("button", "Open this day")
+	s.WaitFor("the calendar", func() bool {
+		now := at.Location(rx.Untracked())
+		return now.Path == "/recurring" && now.RawQuery == "view=calendar&day=2026-03-19"
+	})
+
+	rent := bill(300000)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 24)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s = h.open(t, "/")
+	s.WaitFor("the day it runs out", has(s, "The money runs out Tuesday."))
+
+	if _, err := recurring.New(h.Kernel).SetKeep(t.Context(), usd(240000)); err != nil {
+		t.Fatal(err)
+	}
+	rent.Amount = usd(-10000)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s = h.open(t, "/")
+	s.WaitFor("too little to keep", has(s, "The bills leave less than the $2,400 you want to keep, from Tuesday on."))
+	s.WaitFor("the amount on the picture", has(s, "Keep $2,400"))
+
+	s = empty(t).open(t, "/")
+	s.WaitFor("the welcome", has(s, "See what you can spend"))
+	if strings.Contains(s.Text(), "How this adds up") {
+		t.Error("a sum without accounts")
+	}
+}
+
+// A late bill has a line of its own, and is part of the bills that are more than there is.
+func TestLateBillsInTheSum(t *testing.T) {
+	h := household(t)
+	rent := bill(120050)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 10)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s := h.open(t, "/")
+	for _, line := range []string{"1 late bill", "−$1,200.50", "1 bill still to come", "−$96.00", "$1,165.50"} {
+		s.WaitFor(line, has(s, line))
+	}
+	s.QueryAll(`[role="slider"]`)[0].KeyDown("ArrowLeft")
+	s.WaitFor("the late bill, taken off today", has(s, "Rent (late) −$1,200.50"))
+	rent.Amount = usd(-300000)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s = h.open(t, "/")
+	s.WaitFor("the bills in all", has(s, "You are $534 short until Mar 31. Bills come to $3,096 and you have $2,562."))
+}
+
+func TestLatePayments(t *testing.T) {
+	h := household(t)
+	rent, water := bill(120050), bill(4000)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 10)
+	water.ID, water.Label, water.NextDue = "water", "Water", on(3, 12)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, water)
+	s := h.open(t, "/")
+	if _, err := h.api.SetHidden(t.Context(), []string{dashboard.TileBills}, false); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("a single one", has(s, "Water of $40 was due Mar 12."))
+
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s = h.open(t, "/")
+	for _, text := range []string{"2 payments are late", "$1,200.50", "was due Mar 10", "$40.00", "was due Mar 12",
+		"After the late ones: 1 bill, $96, until Mar 31.", "Groceries is $38 over, with 13 days left."} {
+		s.WaitFor(text, has(s, text))
+	}
+	if strings.Contains(s.Text(), "Water of $40") {
+		t.Error("a late payment is on the page twice")
+	}
+	if links := s.QueryAll(`a[href="/recurring?pay=recurring%3Arent"]`); len(links) != 1 {
+		t.Errorf("%d links record the rent", len(links))
+	}
+
+	for _, id := range []string{"gas", "phone", "school"} {
+		more := bill(1000)
+		more.ID, more.Label, more.NextDue = id, id, on(3, 14)
+		kerneltest.Seed(t, h.Fixture, kernel.Recurring, more)
+	}
+	s = h.open(t, "/")
+	s.WaitFor("how many there are", has(s, "5 payments are late"))
+	s.WaitFor("what they come to", has(s, "$1,270.50"))
+	s.Press("button", "2 more late payments")
+	s.WaitFor("all of them", has(s, "school"))
+}

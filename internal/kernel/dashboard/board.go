@@ -65,7 +65,7 @@ func Focuses() []string {
 func focusTiles(focus string) []string {
 	switch focus {
 	case FocusEverything:
-		return []string{TileChanges, TileBills, TileBudgets, TileMonth, TileRecent, TileTasks, TileWorth}
+		return []string{TileChanges, TileBudgets, TileMonth, TileRecent, TileTasks, TileWorth}
 	case FocusPayday:
 		return []string{TileBills, TileBudgets, TileGoals, TileAccounts, TileForecast}
 	case FocusMonthEnd:
@@ -80,7 +80,7 @@ func focusTiles(focus string) []string {
 
 // offered are all standard tiles, in the order in which those that are not shown are listed.
 func offered() []string {
-	return append(focusTiles(FocusEverything), TileAccounts, TileBreakdown, TileGoals, TileCashFlow, TileForecast)
+	return append(focusTiles(FocusEverything), TileBills, TileAccounts, TileBreakdown, TileGoals, TileCashFlow, TileForecast)
 }
 
 // The settings of a tile.
@@ -188,7 +188,7 @@ func (b board) place(tileID string) int {
 
 // standardWidth is how wide a standard tile is until somebody changes it.
 func standardWidth(tileID string) int {
-	if tileID == TileChanges {
+	if tileID == TileChanges || tileID == TileWorth {
 		return Full
 	}
 	return Half

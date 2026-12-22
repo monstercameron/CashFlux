@@ -28,9 +28,9 @@ const (
 	maxEvidence = 3
 )
 
-func (p *home) changesTile(ctx context.Context) tile {
+func (p *home) changesTile(ctx context.Context) design.Tile {
 	changes := func(t *rx.Track) dashboard.Changes { c, _ := p.changes.Get(t); return c }
-	return tile{
+	return design.Tile{
 		Title: kit.Fn(func(t *rx.Track) string {
 			today := p.data.Peek().Today
 			return i18n.T(ctx, "web.dashboard.changes.title", i18n.Str("day", design.Day(ctx, dayOf(changes(t).Since, today), today)))

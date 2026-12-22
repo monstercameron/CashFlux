@@ -26,32 +26,29 @@ var verdicts = map[dashboard.SpendState]verdict{
 	dashboard.Fine:       {"web.dashboard.answer.fine", "web.dashboard.answer.fine.member", design.Plain},
 	dashboard.Spent:      {"web.dashboard.answer.spent", "web.dashboard.answer.spent.member", design.Plain},
 	dashboard.GoalsShort: {"web.dashboard.answer.goals", "web.dashboard.answer.goals.member", design.Watch},
+	dashboard.AsideShort: {"web.dashboard.answer.aside", "web.dashboard.answer.aside.member", design.Watch},
 	dashboard.Short:      {"web.dashboard.answer.short", "web.dashboard.answer.short.member", design.Bad},
 	dashboard.Unknown:    {"web.dashboard.answer.unknown", "web.dashboard.answer.unknown", design.Plain},
 }
 
-// opening says what can be spent and what needs somebody now.
+// opening says what can be spent, and how many things wait below.
 func (p *home) opening(ctx context.Context, s sheet) *design.Opening {
 	if s.Empty || s.Spendable.State == "" {
 		return nil
 	}
-	urgent, rest := pressing(s.Needs)
 	out := &design.Opening{Answer: answer(ctx, s)}
-	for _, need := range urgent {
-		out.Attention = append(out.Attention, p.attention(ctx, s, need))
+	if len(s.Spendable.Old) > 0 && s.CanEdit {
+		out.Links = append(out.Links, widgets.Action{ID: "balances", Label: kit.Msg("web.dashboard.act.balances"), Href: s.address("/accounts?open=confirm", "")})
 	}
-	if s.Spendable.State != dashboard.Unknown {
-		out.Links = append(out.Links, widgets.Action{ID: "sum", Label: kit.Msg("web.dashboard.sum"), Href: "?open=" + openSum})
-	}
-	if rest > 0 {
-		key := "web.dashboard.look.more"
-		if len(urgent) == 0 {
-			key = "web.dashboard.look.only"
-		}
-		label := i18n.Plural(ctx, key, float64(rest), i18n.Int("count", rest))
-		out.Links = append(out.Links, widgets.Action{ID: "look", Label: kit.Lit(label), Href: "?open=" + openLook})
+	if len(s.Needs) > 0 {
+		out.Links = append(out.Links, lookLink(ctx, "web.dashboard.look.only", len(s.Needs)))
 	}
 	return out
+}
+
+// lookLink opens the list of everything worth a look.
+func lookLink(ctx context.Context, key string, count int) widgets.Action {
+	return widgets.Action{ID: "look", Label: kit.Lit(plural(ctx, key, count)), Href: "?open=" + openLook}
 }
 
 func answer(ctx context.Context, s sheet) []design.Sentence {
