@@ -22,7 +22,7 @@ func (h *household) change(e entry) (Change, error) {
 // were. Undoing and putting back have none: the change they are about has them.
 func (h *household) full(e entry) (Change, []Field, int, error) {
 	out := Change{
-		ID: e.ID, Command: e.Command, At: h.local(e.At), Day: h.day(e.At), By: h.by(e), Source: source(e),
+		ID: e.ID, Command: e.Command, At: h.clock(e), Day: h.day(e), By: h.by(e), Source: source(e),
 		Action: actionOf(e), Kind: entryKind(h.origin(e)), Records: 1,
 	}
 	if out.State, out.Undone = h.state(e); out.State == Fixed {

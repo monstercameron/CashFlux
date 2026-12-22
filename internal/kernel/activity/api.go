@@ -90,7 +90,7 @@ type Opening struct {
 	Case Case
 	// Count is the changes of today, or for OneRecord all that are kept. Undoing counts as a change.
 	Count int
-	// Mine is how many of them the active member made.
+	// Mine is how many of them the active member made. It is 0 for Unsigned, where nobody knows.
 	Mine int
 	// Person is who made all of them for OnlyOne. For Quiet and Never it is the member of the view,
 	// or nobody.
@@ -118,6 +118,9 @@ const (
 	OnlyYou Case = "you"
 	// OnlyOne means that one other member made all of them.
 	OnlyOne Case = "one"
+	// Unsigned means that nobody can tell how many of them the active member made: some do not say who
+	// made them, or it is not known who is using the app.
+	Unsigned Case = "unsigned"
 	// Mixed means that the active member made some of them.
 	Mixed Case = "mixed"
 	// Others means that the active member made none of them.
@@ -130,9 +133,11 @@ type Change struct {
 	// Command is its name, such as "budgets.cover". It is empty for earlier versions.
 	Command string
 	// At is when it was made, in the household's time zone, and Day the day that falls on. On a
-	// change that arrived by sync they are those of the device that made it.
+	// change that arrived by sync they are those of the device that made it. At is zero when only the
+	// day is known, and both are when not even that is.
 	At, Day time.Time
-	// By is the member it belongs to as described at View.MemberID, or nobody.
+	// By is the member it belongs to as described at View.MemberID, or nobody. Nobody can also mean
+	// that it is not known: say nothing about who it was then.
 	By     Person
 	Source Source
 	Action Action
@@ -155,14 +160,14 @@ type Change struct {
 	Undone *Undoing
 }
 
-// Undoing is who undid a change, and when.
+// Undoing is who undid a change, and when. At and Day are as in Change.
 type Undoing struct {
 	By      Person
 	At, Day time.Time
 }
 
 // Person is a member. The zero value is nobody. The name is the one of today, or for somebody who
-// has left the one they had.
+// has left the one they had. Somebody an earlier version knew by name only has no ID.
 type Person struct {
 	ID, Name string
 	// You marks the active member.

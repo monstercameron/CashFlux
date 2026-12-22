@@ -7,14 +7,14 @@
 package main
 
 import (
-	"context"
 	"os"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
-	"github.com/monstercameron/CashFlux/internal/kernel/events"
 	"github.com/monstercameron/CashFlux/internal/webui"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -35,12 +35,12 @@ func run() error {
 	if err := state.LoadSample(); err != nil {
 		return err
 	}
+	if err := addExamples(state); err != nil {
+		return err
+	}
 	commits := design.NewCommits()
 	host, err := apphost.New(state, apphost.Options{Observers: []kernel.Observer{commits}})
 	if err != nil {
-		return err
-	}
-	if err := addExamples(host); err != nil {
 		return err
 	}
 	words := i18n.DefaultBundle()
@@ -49,15 +49,17 @@ func run() error {
 	}}).Mount("#app")
 }
 
-// addExamples adds what the sample household lacks, so that every page has something to show.
-func addExamples(host *apphost.Host) error {
-	ctx, today := context.Background(), host.Kernel.Today()
-	for _, draft := range []events.Draft{
-		{ID: "example-kitchen", Name: "New kitchen", FirstDay: today.AddDate(0, 0, -20), Note: "Cabinets first, then the floor"},
-		{ID: "example-trip", Name: "Portugal trip", FirstDay: today.AddDate(0, -2, 0), LastDay: today.AddDate(0, -2, 9)},
-		{ID: "example-wedding", Name: "Wedding", FirstDay: today.AddDate(0, 3, 0), LastDay: today.AddDate(0, 3, 1)},
+// addExamples adds what the sample household lacks, so that every page has something to show. They
+// are part of the example and nobody's changes, so they go past the kernel, which would record them.
+func addExamples(state *appstate.App) error {
+	now := state.ClockNow()
+	today := dateutil.CalendarDayUTC(now)
+	for _, event := range []domain.Event{
+		{ID: "example-kitchen", Name: "New kitchen", Start: today.AddDate(0, 0, -20), Note: "Cabinets first, then the floor", CreatedAt: now},
+		{ID: "example-trip", Name: "Portugal trip", Start: today.AddDate(0, -2, 0), End: today.AddDate(0, -2, 9), CreatedAt: now},
+		{ID: "example-wedding", Name: "Wedding", Start: today.AddDate(0, 3, 0), End: today.AddDate(0, 3, 1), CreatedAt: now},
 	} {
-		if _, err := host.Events.Add(ctx, draft); err != nil {
+		if err := state.Store().PutEvent(event); err != nil {
 			return err
 		}
 	}

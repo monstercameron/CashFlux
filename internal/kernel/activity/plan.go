@@ -231,7 +231,7 @@ func (h *household) reopens(out *Plan, moved map[string]bool, before, after inte
 			if matched(before, before.Accounts[at], match) && !matched(after, account, match) {
 				statement := Statement{AccountID: account.ID, Account: account.Name, Day: dateutil.CalendarDayUTC(match.StatementDate)}
 				if match.StatementDate.IsZero() {
-					statement.Day = h.day(match.At)
+					statement.Day = dateutil.RecordedDay(match.At, h.now)
 				}
 				out.Reopens = append(out.Reopens, statement)
 			}
@@ -306,7 +306,7 @@ func (h *household) balances(out *Plan, e entry, reversal kernel.Reversal, befor
 			b.Now, b.After, b.Owed = b.Now.Neg(), b.After.Neg(), true
 		}
 		if present.BalanceAsOf.After(e.At) {
-			b.TypedIn = h.day(present.BalanceAsOf)
+			b.TypedIn = dateutil.RecordedDay(present.BalanceAsOf, h.now)
 		}
 		out.Balances = append(out.Balances, b)
 	}

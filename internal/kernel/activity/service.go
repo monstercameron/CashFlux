@@ -49,7 +49,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			if !find.matches(e) {
 				continue
 			}
-			day, last := h.day(e.At), len(out.Days)-1
+			day, last := h.day(e), len(out.Days)-1
 			out.Matching++
 			switch {
 			case last >= 0 && out.Days[last].Day.Equal(day):
@@ -75,12 +75,13 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 type counter struct {
 	h                *household
 	all, today, mine int
+	unsigned         int // the changes of today that may or may not be the active member's
 	lastDay          time.Time
 	makers           map[Person]bool
 }
 
 func (c *counter) add(e entry) {
-	day := c.h.day(e.At)
+	day := c.h.day(e)
 	if c.all++; c.all == 1 {
 		c.lastDay = day
 	}
@@ -91,6 +92,9 @@ func (c *counter) add(e entry) {
 	by := c.h.by(e)
 	if by.You {
 		c.mine++
+	}
+	if byPerson(source(e)) && (by == Person{} || c.h.who.MemberID == "") {
+		c.unsigned++
 	}
 	if c.makers == nil {
 		c.makers = make(map[Person]bool)
@@ -115,6 +119,8 @@ func (c *counter) opening(view View, record string) Opening {
 		out.Case = OnlyOne
 		for out.Person = range c.makers {
 		}
+	case c.unsigned > 0:
+		out.Case, out.Mine = Unsigned, 0
 	case c.mine > 0:
 		out.Case = Mixed
 	default:
@@ -175,11 +181,20 @@ func changed(changeID string) error {
 	return fmt.Errorf("%w: undoing %s comes out differently by now", kernel.ErrConflict, changeID)
 }
 
-// day returns the day of the household's calendar an instant falls on. Entries of earlier versions
-// can be without a time.
-func (h *household) day(at time.Time) time.Time {
-	if at.IsZero() {
+// day returns the day of the household's calendar on which a change was made. Entries of earlier
+// versions can have only a day, or not even that.
+func (h *household) day(e entry) time.Time {
+	if e.Command == "" {
+		return dateutil.RecordedDay(e.At, h.now)
+	}
+	return dateutil.CalendarDayUTC(h.clock(e))
+}
+
+// clock returns when a change was made in the household's time zone, or the zero time when only the
+// day is known.
+func (h *household) clock(e entry) time.Time {
+	if e.Command == "" && dateutil.RecordedDay(e.At, h.now).Equal(e.At) {
 		return time.Time{}
 	}
-	return dateutil.CalendarDayUTC(at.In(h.now.Location()))
+	return e.At.In(h.now.Location()) // moment: days were taken out above
 }

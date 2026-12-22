@@ -93,6 +93,7 @@ const Unavailable
 const Undid
 const Undone
 const UndoneForGood
+const Unsigned
 const Workflow
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
@@ -131,9 +132,11 @@ IDstring
 // Command is its name, such as "budgets.cover". It is empty for earlier versions.
 Commandstring
 // At is when it was made, in the household's time zone, and Day the day that falls on. On a
-// change that arrived by sync they are those of the device that made it.
+// change that arrived by sync they are those of the device that made it. At is zero when only the
+// day is known, and both are when not even that is.
 At, Daytime.Time
-// By is the member it belongs to as described at View.MemberID, or nobody.
+// By is the member it belongs to as described at View.MemberID, or nobody. Nobody can also mean
+// that it is not known: say nothing about who it was then.
 ByPerson
 SourceSource
 ActionAction
@@ -196,7 +199,7 @@ type Opening struct {
 CaseCase
 // Count is the changes of today, or for OneRecord all that are kept. Undoing counts as a change.
 Countint
-// Mine is how many of them the active member made.
+// Mine is how many of them the active member made. It is 0 for Unsigned, where nobody knows.
 Mineint
 // Person is who made all of them for OnlyOne. For Quiet and Never it is the member of the view,
 // or nobody.

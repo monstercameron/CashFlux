@@ -396,6 +396,61 @@ func TestEarlierVersions(t *testing.T) {
 	}
 }
 
+// An entry with a day and no time stands on that day wherever the household lives, and below what
+// happened at a known time of it. Read as an instant, it was a day early west of UTC.
+func TestDaysWithoutATime(t *testing.T) {
+	for _, zone := range []*time.Location{time.FixedZone("UTC-5", -5*60*60), time.UTC, time.FixedZone("UTC+13", 13*60*60)} {
+		t.Run(zone.String(), func(t *testing.T) {
+			f := newFixture(t)
+			at := func(day, hour int) time.Time { return time.Date(2026, time.March, day, hour, 10, 0, 0, zone) }
+			f.Clock.Set(at(20, 9))
+			entry := func(id string, at time.Time) auditlog.Entry {
+				return auditlog.Entry{ID: id, At: at, Actor: "Priya", Action: "added", EntityType: "budget", Summary: id}
+			}
+			kerneltest.Seed(t, f.Fixture, kernel.History, entry("day", on(18)), entry("late", at(18, 23)), entry("early", at(18, 1)), entry("before", at(17, 23)), entry("next", at(19, 1)))
+			page := f.page(activity.View{})
+			if got := ids(page); !slices.Equal(got, []string{"next", "late", "early", "day", "before"}) || len(page.Days) != 3 {
+				t.Fatalf("got %v on %d days", got, len(page.Days))
+			}
+			if got := page.Days[1]; !got.Day.Equal(on(18)) || !got.Changes[2].At.IsZero() || !got.Changes[2].Day.Equal(on(18)) || got.Changes[0].At.Hour() != 23 {
+				t.Errorf("got %+v", got)
+			}
+			if got := ids(f.page(activity.View{Days: 2})); !slices.Equal(got, []string{"next"}) {
+				t.Errorf("the last two days have %v", got)
+			}
+		})
+	}
+}
+
+// Earlier versions wrote the name of a member, or a word that says nothing about who it was.
+func TestWhoMadeAnEarlierChange(t *testing.T) {
+	f := newFixture(t)
+	kerneltest.Seed(t, f.Fixture, kernel.Members, domain.Member{ID: "sam-1", Name: "Sam"}, domain.Member{ID: "sam-2", Name: "Sam"})
+	for actor, want := range map[string]activity.Person{
+		"priya": {ID: "member-owner", Name: "Priya", You: true}, "member-admin": {ID: "member-admin", Name: "Alex"},
+		"Robin": {Name: "Robin"}, "Sam": {Name: "Sam"}, "user": {}, "": {}, "assistant": {},
+	} {
+		kerneltest.Seed(t, f.Fixture, kernel.History, auditlog.Entry{ID: "by " + actor, At: f.Now(), Actor: actor, Action: "added", EntityType: "budget", Summary: "Added a budget"})
+		if got := f.change("by " + actor).Change.By; got != want {
+			t.Errorf("%q: got %+v, want %+v", actor, got, want)
+		}
+	}
+}
+
+// The opening says how many changes were the reader's only when that is known.
+func TestOpeningOfUnsignedChanges(t *testing.T) {
+	f := newFixture(t)
+	write(f, "transactions.add", kernel.Transactions, shopping("t", "Whole Foods", -100))
+	kerneltest.Seed(t, f.Fixture, kernel.History, auditlog.Entry{ID: "rule", At: f.Now(), Actor: "rule", Action: "added", EntityType: "budget", Summary: "Added a budget"})
+	if got := f.page(activity.View{}).Opening; got.Case != activity.Mixed || got.Mine != 1 {
+		t.Errorf("a rule is nobody's: %+v", got)
+	}
+	kerneltest.Seed(t, f.Fixture, kernel.History, auditlog.Entry{ID: "user", At: f.Now(), Actor: "user", Action: "added", EntityType: "budget", Summary: "Added a budget"})
+	if got := f.page(activity.View{}).Opening; got.Case != activity.Unsigned || got.Count != 3 || got.Mine != 0 {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func code(err error) string {
 	var invalid *kernel.InvalidError
 	if errors.As(err, &invalid) {

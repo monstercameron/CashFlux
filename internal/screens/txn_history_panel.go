@@ -120,8 +120,11 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 			details[j] = P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-history-diff"), txnHistoryChange(field))
 		}
 		when := uistate.T("activity.dayUndated")
-		if !change.At.IsZero() {
+		switch {
+		case !change.At.IsZero():
 			when = uistate.LoadPrefs().FormatDate(change.At) + " " + change.At.Format("3:04 PM")
+		case !change.Day.IsZero():
+			when = uistate.LoadPrefs().FormatDate(change.Day)
 		}
 		rows[i] = Div(css.Class("row", "txn-history-entry"), Attr("data-testid", "txn-history-entry"),
 			Div(css.Class(tw.Flex, tw.JustifyBetween, tw.Gap2),

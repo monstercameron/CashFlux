@@ -77,7 +77,7 @@ func (f *finder) concerns(e entry) bool {
 
 // matches reports whether an entry that concerns the view matches the rest of it.
 func (f *finder) matches(e entry) bool {
-	if !f.since.IsZero() && f.h.day(e.At).Before(f.since) {
+	if !f.since.IsZero() && f.h.day(e).Before(f.since) {
 		return false
 	}
 	return f.inSource(e) && f.inGroup(e) && f.hasWords(e)

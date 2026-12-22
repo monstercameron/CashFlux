@@ -4,6 +4,7 @@ package activity
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,14 @@ func (s service) read(r kernel.Reader, now time.Time) (*household, error) {
 	}
 	auditlog.Sort(h.entries)
 	h.trail = auditlog.NewTrail(h.entries)
+	// What has a day and no time belongs to that day here, wherever its midnight was. It stands below
+	// the changes whose time is known.
+	slices.SortStableFunc(h.entries, func(a, b entry) int {
+		if days := h.day(b).Compare(h.day(a)); days != 0 {
+			return days
+		}
+		return h.clock(b).Compare(h.clock(a))
+	})
 	members, err := kernel.List(r, kernel.Members)
 	if err != nil {
 		return nil, err
@@ -128,11 +137,36 @@ func (h *household) person(id, name string) Person {
 // by returns the member an entry belongs to. What the app does by itself, rules and workflows belong
 // to nobody.
 func (h *household) by(e entry) Person {
-	switch source(e) {
-	case ByRule, ByWorkflow, ByItself:
+	switch {
+	case !byPerson(source(e)):
+		return Person{}
+	case e.MemberID != "":
+		return h.person(e.MemberID, e.MemberName)
+	}
+	return h.signed(e.Actor)
+}
+
+// byPerson reports whether changes from a source belong to a member.
+func byPerson(from Source) bool { return from != ByRule && from != ByWorkflow && from != ByItself }
+
+// signed returns whom an earlier version wrote down: the name of a member, or a word such as "user"
+// that says nothing. A name that nobody has today is still a name.
+func (h *household) signed(actor string) Person {
+	actor = strings.TrimSpace(actor)
+	switch strings.ToLower(actor) {
+	case "", "user", "you", "assistant", "import":
 		return Person{}
 	}
-	return h.person(e.MemberID, e.MemberName)
+	out := Person{Name: actor}
+	for _, member := range h.members {
+		if strings.EqualFold(member.Name, actor) || member.ID == actor {
+			if out.ID != "" {
+				return Person{Name: actor} // two members have this name
+			}
+			out = member
+		}
+	}
+	return out
 }
 
 // source says how a change came about. Earlier versions wrote it where the member's name goes.
@@ -212,7 +246,7 @@ func (h *household) state(e entry) (State, *Undoing) {
 	}
 	obstacle := kernel.ObstacleOf(standing, h.now)
 	if undone {
-		undoing := &Undoing{By: h.by(standing), At: h.local(standing.At), Day: h.day(standing.At)}
+		undoing := &Undoing{By: h.by(standing), At: h.clock(standing), Day: h.day(standing)}
 		if obstacle != kernel.NoObstacle {
 			return UndoneForGood, undoing
 		}
@@ -227,11 +261,4 @@ func (h *household) state(e entry) (State, *Undoing) {
 		return NotAllowed, nil
 	}
 	return Possible, nil
-}
-
-func (h *household) local(at time.Time) time.Time {
-	if at.IsZero() {
-		return at
-	}
-	return at.In(h.now.Location())
 }
