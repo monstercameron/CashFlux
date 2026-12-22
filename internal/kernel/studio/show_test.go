@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+
+package studio_test
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+)
+
+func TestWhatTilesShow(t *testing.T) {
+	h := household(t)
+	full := func(l studio.Line) studio.Draft {
+		d := figure()
+		d.Lines = []studio.Line{l}
+		return d
+	}
+	over := func(d studio.Draft, time studio.Time) studio.Draft {
+		d.Time = time
+		return d
+	}
+	file := func(kind studio.Kind, id string) studio.Draft {
+		return studio.Draft{ID: "us:t", Kind: kind, File: studio.File{ID: id, Describe: "At sea"}}
+	}
+	for _, c := range []struct {
+		draft studio.Draft
+		want  string
+	}{
+		{figure("income"), "3000.00"},
+		{figure("income", "expense"), "3000.00; 1125.00; without CHF"},
+		{figure("savings_rate"), "62.50%; without CHF"},
+		{figure("income > expense"), "true; without CHF"},
+		{figure("month"), "2026-03"},
+		{figure("transactions"), "#8.00"},
+		{over(figure("income"), studio.LastMonth), "1000.00"},
+		{over(figure("income"), studio.ThisYear), "4000.00"},
+		{over(figure("expense"), studio.ThisMonth), "1125.00; without CHF"},
+		{full(studio.Line{Formula: "expense", Target: "income", Below: "of {{income}} and {{gone}}", Compare: true}), "1125.00 (of 3000.00 and !gone) of 3000.00 37% before 200.00 change 925.00; without CHF"},
+		{full(studio.Line{Formula: "expense", Target: "2000"}), "1125.00 of 2000.00 56%; without CHF"},
+		{full(studio.Line{Formula: "expense", Target: "transactions"}), "trouble formula; studio.problem.mixed"},
+		{full(studio.Line{Formula: "income", Target: "0"}), "3000.00"},
+		{full(studio.Line{Formula: "savings_rate", Compare: true}), "62.50% before 80.00% change -17.50%; without CHF"},
+		{full(studio.Line{Formula: "month", Compare: true}), "2026-03"},
+		{figure(""), "waiting"},
+		{figure(), "waiting"},
+		{figure("gone + 1"), "trouble figure; studio.problem.unknown"},
+		{figure("income +"), "trouble formula; studio.problem.formula"},
+		{figure("1 / 0"), "trouble formula; studio.problem.zero"},
+		{figure("income + transactions"), "trouble formula; studio.problem.mixed"},
+		{figure("99999999999999999999 * 1"), "trouble formula; studio.problem.noValue"},
+		{list(studio.List{Of: studio.Transactions}), "Zug -10.00; Cafe -25.00; Market -100.00; Landlord -1000.00; Work 3000.00"},
+		{list(studio.List{Of: studio.Transactions, Rows: 2, Order: studio.Oldest}), "Work 3000.00; Landlord -1000.00; +3"},
+		{list(studio.List{Of: studio.Transactions, Order: studio.Largest, Rows: 10}), "Work 3000.00; Landlord -1000.00; Market -100.00; Cafe -25.00; Zug -10.00; without CHF"},
+		{list(studio.List{Of: studio.Transactions, CategoryID: "food"}), "Zug -10.00; Cafe -25.00; Market -100.00"},
+		{list(studio.List{Of: studio.Transactions, MemberID: "ben"}), "Zug -10.00; Cafe -25.00; Market -100.00"},
+		{list(studio.List{Of: studio.Transactions, Tag: "trip"}), "Market -100.00"},
+		{list(studio.List{Of: studio.Transactions, AccountID: "card"}), "Cafe -25.00"},
+		{list(studio.List{Of: studio.Accounts}), "Abroad 40.00; Bank 3700.00; Card -25.00"},
+		{list(studio.List{Of: studio.Accounts, Order: studio.ByName}), "Abroad 40.00; Bank 3700.00; Card -25.00"},
+		{list(studio.List{Of: studio.Accounts, Order: studio.Largest, MemberID: "ben"}), "Abroad 40.00; without CHF"},
+		{list(studio.List{Of: studio.Budgets}), "House 1060.00 of 2000.00 53%; without CHF"},
+		{list(studio.List{Of: studio.Budgets, CategoryID: "house"}), "House 1060.00 of 2000.00 53%"},
+		{list(studio.List{Of: studio.Goals}), "Car 250.00 of 1000.00 25%"},
+		{list(studio.List{Of: studio.Goals, MemberID: "ben"}), "empty"},
+		{list(studio.List{Of: studio.Bills}), "Power 80.00"},
+		{list(studio.List{Of: studio.Bills, AccountID: "card"}), "empty"},
+		{list(studio.List{Of: studio.Tasks}), "Call the bank; Attic"},
+		{list(studio.List{Of: studio.Tasks, MemberID: "ann"}), "Call the bank"},
+		{list(studio.List{Of: studio.Categories}), "House 1060.00; Food 65.00; without CHF"},
+		{list(studio.List{Of: studio.Categories, MemberID: "ben"}), "House 60.00; Food 25.00; without CHF"},
+		{list(studio.List{}), "waiting"},
+		{list(studio.List{Of: studio.Transactions, AccountID: "gone"}), "trouble record"},
+		{list(studio.List{Of: studio.Budgets, CategoryID: "gone"}), "trouble record"},
+		{list(studio.List{Of: studio.Tasks, MemberID: "gone"}), "trouble record"},
+		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 6}), "10-31 1000.00; 11-30 1000.00; 12-31 1000.00; 01-31 1000.00; 02-28 1800.00; 03-18 3675.00; rose 2675.00; without CHF"},
+		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 1000.00/200.00; 03-18 3000.00/1125.00; kept 2675.00; without CHF"},
+		{chart(studio.ChartOf{Over: studio.Spending, Months: 2}), "02-28 200.00; 03-18 1125.00; highest 1125.00; without CHF"},
+		{chart(studio.ChartOf{Over: studio.Spending, Months: 2, CategoryID: "food"}), "02-28 200.00; 03-18 65.00; highest 200.00; without CHF"},
+		{chart(studio.ChartOf{Over: studio.Spending, Months: 2, Tag: "trip"}), "02-28 0.00; 03-18 100.00; highest 100.00"},
+		{chart(studio.ChartOf{Over: studio.Spending, Months: 2, FieldKey: "shop", FieldValue: "north"}), "02-28 0.00; 03-18 100.00; highest 100.00"},
+		{chart(studio.ChartOf{Over: studio.Spending, FieldKey: "shop"}), "waiting"},
+		{chart(studio.ChartOf{Over: studio.Spending, CategoryID: "gone"}), "trouble record"},
+		{chart(studio.ChartOf{Over: studio.Spending, Tag: "nothing"}), "empty"},
+		{chart(studio.ChartOf{Over: studio.Shares}), "House 1060.00 9422; Food 65.00 578; leads House94.22%; without CHF"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "income", Months: 2}), "02-28 1000.00; 03-18 3000.00; rose 2000.00"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "savings_rate", Months: 3}), "01-31 0.00%; 02-28 80.00%; 03-18 62.50%; rose 62.50%; without CHF"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "100 / income", Months: 3}), "01-31 nothing; 02-28 #0.10; 03-18 #0.03; fell #0.07"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "gone"}), "trouble figure; studio.problem.unknown"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "month"}), "trouble formula; studio.problem.formula"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "income > 5", Months: 2}), "02-28 true; 03-18 true"},
+		{chart(studio.ChartOf{Over: studio.OfFigure}), "waiting"},
+		{chart(studio.ChartOf{}), "waiting"},
+		{note("# Plan\n\nWe have {{income}} and\nspend {{expense}}. {{gone}}\n- See [Reports](/reports)\n* or [this](javascript:x)\n"), "heading: Plan; paragraph: We have 3000.00 and\nspend 1125.00. !gone; entry: See <Reports /reports>; entry: or [this](javascript:x); without CHF"},
+		{note(" "), "waiting"},
+		{file(studio.Picture, "photo"), "file Beach [] [] [] 0"},
+		{file(studio.Table, "sheet"), "file Prices [Thing Price] [false true] [[Tea $2.50] [Cake ]] 2"},
+		{file(studio.Table, "raw"), "file raw [a b] [true false] [[1 x]] 1"},
+		{file(studio.Table, "photo"), "trouble record"},
+		{file(studio.Picture, "gone"), "trouble record"},
+		{file(studio.Picture, ""), "waiting"},
+	} {
+		if got := text(h.show(t, c.draft)); got != c.want {
+			t.Errorf("%+v\n shows %s\nwant %s", c.draft, got, c.want)
+		}
+	}
+}
+
+func TestWhoIsLooking(t *testing.T) {
+	h := household(t)
+	view := studio.View{From: day(time.March, 12), To: day(time.March, 1), MemberID: "ben"}
+	period := studio.Link{MemberID: "ben", From: day(time.March, 1), To: day(time.March, 12)}
+	reports, records := period, period
+	reports.Reports, records.Of = true, studio.Transactions
+	months := reports
+	months.From, months.To = day(time.February, 1), day(time.March, 18)
+	for _, c := range []struct {
+		draft studio.Draft
+		want  string
+		link  studio.Link
+	}{
+		{figure("expense"), "25.00", reports},
+		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00", records},
+		{chart(studio.ChartOf{Over: studio.Shares}), "Food 25.00 10000; leads Food100.00%", reports},
+		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 0.00/0.00; 03-18 0.00/25.00; overspent 25.00; without CHF", months},
+		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 2}), "02-28 0.00; 03-18 -25.00; fell 25.00; without CHF", studio.Link{Worth: true, MemberID: "ben"}},
+	} {
+		shown, err := h.Preview(t.Context(), c.draft, view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := text(shown); got != c.want || shown.Link != c.link {
+			t.Errorf("%s: %s %+v\nwant %s %+v", c.draft.Kind, got, shown.Link, c.want, c.link)
+		}
+	}
+	if _, err := h.Preview(t.Context(), figure("income"), studio.View{MemberID: "gone"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("a member who does not exist: %v", err)
+	}
+}
+
+// TestARowNamesWhatItsFigureLeavesOut checks that a sum without one of its currencies is told from one
+// that is complete, also when both stand on the same tile.
+func TestARowNamesWhatItsFigureLeavesOut(t *testing.T) {
+	h := household(t)
+	h.add(t, figure("income", "expense"))
+	row := h.page(t).Tiles[0]
+	if len(row.Missing) > 0 || len(row.Shown.Lines[0].Missing) > 0 || !slices.Equal(row.Shown.Lines[1].Missing, []string{"CHF"}) {
+		t.Errorf("the row leaves out %v, its lines %+v", row.Missing, row.Shown.Lines)
+	}
+	if err := h.edit(t, "us:t", func(e *studio.Edit) { e.Lines = e.Lines[1:] }); err != nil {
+		t.Fatal(err)
+	}
+	if row := h.page(t).Tiles[0]; !slices.Equal(row.Missing, []string{"CHF"}) {
+		t.Errorf("the row of the costs leaves out %v", row.Missing)
+	}
+}

@@ -71,7 +71,9 @@ type FigureDetails struct {
 type FigurePart struct {
 	Name  string
 	Title Label
-	Value *Value
+	// Missing lists the currencies without an exchange rate that Value leaves out.
+	Value   *Value
+	Missing []string
 }
 
 // UseKind is what uses a figure.

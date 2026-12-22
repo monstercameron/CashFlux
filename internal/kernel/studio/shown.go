@@ -91,7 +91,10 @@ type LineShown struct {
 	// Label names the figure when there are several.
 	Label Label
 	Value Value
-	Below []Words
+	// Missing lists the currencies without an exchange rate that Value leaves out, so that a sum that
+	// is not complete never looks like one that is.
+	Missing []string
+	Below   []Words
 	// Target is what it is measured against, and Used how much of that the value is in whole
 	// percent, rounded down and never below 0. Target is nil without one or when it is zero.
 	Target *Value
@@ -140,6 +143,9 @@ type Row struct {
 	// percent, rounded down.
 	Of   *money.Money
 	Used int
+	// Value is what a group of records comes to when it is no amount, such as how many there are.
+	// Groups by day or month have a Day and no title.
+	Value *Value
 }
 
 // MessageKind is what a chart has to say, and with that which fields of Message are set.

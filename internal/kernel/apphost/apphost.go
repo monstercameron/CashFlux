@@ -172,7 +172,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Rules:         rules.New(k),
 		Settings:      settings.New(k),
 		Setup:         setup.New(k),
-		Studio:        studio.New(k),
+		Studio:        studio.New(k, studioDeeds(k)),
 		Tasks:         tasks.New(k),
 		Transactions:  transactions.New(k),
 		Workflows:     workflows.New(k),

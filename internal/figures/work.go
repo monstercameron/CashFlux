@@ -40,6 +40,9 @@ func Read(source string) (Formula, error) {
 	return Formula{source: source, root: root}, nil
 }
 
+// String returns the formula as it was typed.
+func (f Formula) String() string { return f.source }
+
 // Names returns the figures a formula names, in their order and without repeats.
 func (f Formula) Names() []string {
 	var names []string

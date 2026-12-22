@@ -458,4 +458,7 @@ func TestValue_Together(t *testing.T) {
 			t.Errorf("%q is a name: %v", source, !want)
 		}
 	}
+	if f, err := Read("income  / 2"); err != nil || f.String() != "income  / 2" {
+		t.Errorf("a formula reads %q, %v", f, err)
+	}
 }

@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MIT
+
+package studio
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/figures"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+)
+
+// moment is the household at one moment, for one reading or command. Every tile, figure and formula of
+// an answer comes from the same moment.
+type moment struct {
+	r kernel.Reader
+	// now is the kernel's clock and today a plain day.
+	now, today time.Time
+	// memberID is the member somebody is looking at, empty for the whole household.
+	memberID string
+
+	made     *made.Household
+	records  figures.Records
+	own      map[string]kernelread.OwnFigure
+	builtIn  map[string]figures.About
+	rates    currency.Rates
+	decimals int
+
+	worked map[figures.Window]*figures.Household
+	used   map[string][]Use // filled in by uses
+}
+
+func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
+	m := &moment{r: r, now: now, today: dateutil.CalendarDayUTC(now), memberID: memberID, worked: map[figures.Window]*figures.Household{}}
+	if memberID != "" {
+		if _, err := kernel.Require(r, kernel.Members, memberID); err != nil {
+			return nil, err
+		}
+	}
+	var err error
+	if m.made, err = made.Read(r); err != nil {
+		return nil, err
+	}
+	if m.records, err = kernelread.Records(r, now); err != nil {
+		return nil, err
+	}
+	m.rates = m.records.Data.Rates
+	m.decimals = currency.Decimals(m.rates.Base)
+	m.builtIn = figures.Described(m.records.Data)
+	own, err := kernelread.OwnFigures(r, m.builtIn)
+	if err != nil {
+		return nil, err
+	}
+	m.own = make(map[string]kernelread.OwnFigure, len(own))
+	for _, figure := range own {
+		m.own[figure.Name] = figure
+	}
+	return m, nil
+}
+
+// figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
+// the end is still to come.
+func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
+	w := figures.Window{Today: m.today, From: p.From, To: p.To}
+	if p.To.Before(m.today) {
+		w.Today = p.To
+	}
+	if h, ok := m.worked[w]; ok {
+		return h, nil
+	}
+	work := func() (*figures.Household, error) { return figures.Of(m.records, w) }
+	if m.memberID != "" {
+		work = func() (*figures.Household, error) { return figures.OfMember(m.records, w, m.memberID) }
+	}
+	h, err := work()
+	if err != nil {
+		return nil, err
+	}
+	m.worked[w] = h
+	return h, nil
+}
+
+// period returns the days a tile is about.
+func (m *moment) period(t Time, view View) lookback.Period {
+	start := dateutil.MonthStart(m.today)
+	switch t {
+	case ThisMonth:
+		return lookback.Period{From: start, To: m.today}
+	case LastMonth:
+		return lookback.Month(start.AddDate(0, 0, -1))
+	case ThisYear:
+		return lookback.Period{From: lookback.Year(m.today.Year()).From, To: m.today}
+	}
+	if view.From.IsZero() && view.To.IsZero() {
+		return lookback.Month(m.today)
+	}
+	from, to := cmp.Or(view.From, view.To), cmp.Or(view.To, view.From)
+	if to.Before(from) {
+		from, to = to, from
+	}
+	return lookback.Period{From: dateutil.CalendarDayUTC(from), To: dateutil.CalendarDayUTC(to)}
+}
+
+// before returns the time a stretch of time is compared with: whole months with whole months, and
+// other days with as many just before.
+func before(p lookback.Period) lookback.Period {
+	if p.From.Day() != 1 || p.To.AddDate(0, 0, 1).Day() != 1 {
+		return p.DaysBefore()
+	}
+	months := (p.To.Year()-p.From.Year())*12 + int(p.To.Month()-p.From.Month()) + 1
+	return p.MonthsBack(months, true)
+}
+
+// whose says which records count: those of one member alone when only is set, otherwise those of the
+// member somebody is looking at and what everybody shares.
+type whose struct {
+	memberID string
+	only     bool
+}
+
+func (m *moment) whose(listed string) whose {
+	if listed != "" {
+		return whose{memberID: listed, only: true}
+	}
+	return whose{memberID: m.memberID}
+}
+
+// owns reports whether a budget, goal or to-do of an owner counts.
+func (w whose) owns(ownerID string) bool {
+	if w.memberID == "" || ownerID == w.memberID {
+		return true
+	}
+	return !w.only && (ownerID == "" || ownerID == domain.GroupOwnerID)
+}
+
+func (w whose) account(a domain.Account) bool {
+	return w.memberID == "" || a.OwnerID == w.memberID || !w.only && (a.OwnerID == domain.GroupOwnerID || a.Scope == domain.ScopeShared)
+}
+
+// transaction reports whether a transaction counts. One without a person belongs to who has the
+// account.
+func (w whose) transaction(t domain.Transaction, accounts map[string]domain.Account) bool {
+	if w.only && !t.IsUnassigned() {
+		return t.HasOwner(w.memberID)
+	}
+	return w.account(accounts[t.AccountID])
+}
+
+func (m *moment) accounts() map[string]domain.Account {
+	out := make(map[string]domain.Account, len(m.records.Data.Accounts))
+	for _, account := range m.records.Data.Accounts {
+		out[account.ID] = account
+	}
+	return out
+}
+
+func (m *moment) categoryName(id string) string {
+	for _, category := range m.records.Data.Categories {
+		if category.ID == id {
+			return category.Name
+		}
+	}
+	return ""
+}
+
+// lines returns the household's transactions with what each counts for, limited to some of them.
+func (m *moment) lines(asked lookback.Asked) (*lookback.Book, error) {
+	return lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
+}
+
+// inView limits a question to the accounts of whom somebody is looking at.
+func (m *moment) inView() func(accountID string) bool {
+	if m.memberID == "" {
+		return nil
+	}
+	accounts, mine := m.accounts(), m.whose("")
+	return func(id string) bool { return mine.account(accounts[id]) }
+}
+
+// union joins lists of currencies: sorted, without repeats, and nil for none.
+func union(lists ...[]string) []string {
+	all := slices.Concat(lists...)
+	if len(all) == 0 {
+		return nil
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
+}

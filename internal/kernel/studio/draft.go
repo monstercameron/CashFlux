@@ -157,7 +157,7 @@ const (
 	Choose StepKind = "choose"
 	// Show decides how the result is drawn: As.
 	Show StepKind = "show"
-	// Join puts up to three shown results below one another.
+	// Join puts up to four shown results below one another.
 	Join StepKind = "join"
 	// Button does something when it is pressed: Press.
 	Button StepKind = "button"
@@ -203,7 +203,8 @@ const (
 	AddTask Pressed = "addTask"
 )
 
-// Step is one step of a tile. Each StepKind says which fields it uses.
+// Step is one step of a tile. Each StepKind says which fields it uses. Value is what Keep compares
+// with, the heading of what Show shows when several are joined, and the words on a Button.
 type Step struct {
 	ID string
 	// Name is what later formulas call it. It is optional and differs from every figure and step.
@@ -220,4 +221,13 @@ type Step struct {
 	By      string
 	As      Kind
 	Press   Pressed
+	// List narrows down the records that Take starts with, as in a list. For Show it says how a list is
+	// sorted and how long it is. Its Of is ignored.
+	List List
+	// Line says how Show shows a figure: its fields apart from Formula. Its formulas can use the names of
+	// other steps.
+	Line Line
+	// Chart is a chart that Take starts with when Of and Formula are empty. Show then draws it as it is,
+	// and Keep and AddUp get its points or shares.
+	Chart ChartOf
 }

@@ -76,11 +76,13 @@ const ProblemChoose
 const ProblemCircle
 const ProblemColumn
 const ProblemDescribe
+const ProblemFailed
 const ProblemFormula
 const ProblemLines
 const ProblemMixed
 const ProblemName
 const ProblemNameTaken
+const ProblemNoValue
 const ProblemOrder
 const ProblemSteps
 const ProblemText
@@ -111,7 +113,7 @@ const Work
 const YesNo
 const Yours
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel, deeds Deeds) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the tiles, how many are used, and what no longer works. Values are of today, for
@@ -203,6 +205,14 @@ LabelLabel
 KindColumnKind
 }
 type ColumnKind string
+type Deeds struct {
+// ApplyRules files the transactions that have no category yet.
+ApplyRulesfunc(context.Context) (kernel.Receipt, error)
+// BookDue books the repeating payments that are due and book themselves.
+BookDuefunc(context.Context) (kernel.Receipt, error)
+// AddTask adds a to-do. The same id again adds nothing.
+AddTaskfunc(ctx context.Context, id, title string) (kernel.Receipt, error)
+}
 type Draft struct {
 IDstring
 // Title is at most 60 characters. Two tiles may have the same.
@@ -271,7 +281,9 @@ Figures[]FigureRow
 type FigurePart struct {
 Namestring
 TitleLabel
+// Missing lists the currencies without an exchange rate that Value leaves out.
 Value*Value
+Missing[]string
 }
 type FigureRow struct {
 // Name is what formulas call it. It never changes.
@@ -319,8 +331,8 @@ DraftDraft
 Stampkernel.Stamp
 // CanEdit is false for a member who may only look.
 CanEditbool
-// The records that fields can name, each in the order its own page has. Archived accounts and
-// categories are left out unless the draft names them.
+// The records that fields can name, each in the order its own page has. Archived accounts are left
+// out unless the draft names them.
 Places[]Place
 Accounts, Categories, Members[]Choice
 // Files are pictures for the kind Picture and files with columns for Table.
@@ -355,6 +367,9 @@ type LineShown struct {
 // Label names the figure when there are several.
 LabelLabel
 ValueValue
+// Missing lists the currencies without an exchange rate that Value leaves out, so that a sum that
+// is not complete never looks like one that is.
+Missing[]string
 Below[]Words
 // Target is what it is measured against, and Used how much of that the value is in whole
 // percent, rounded down and never below 0. Target is nil without one or when it is zero.
@@ -420,7 +435,9 @@ type Pressed string
 type Ready struct {
 IDstring
 KindKind
+// Missing lists the currencies without an exchange rate that Value leaves out.
 Value*Value
+Missing[]string
 }
 type Row struct {
 ID, Titlestring
@@ -435,6 +452,9 @@ Amount*money.Money
 // percent, rounded down.
 Of*money.Money
 Usedint
+// Value is what a group of records comes to when it is no amount, such as how many there are.
+// Groups by day or month have a Day and no title.
+Value*Value
 }
 type Seed struct {
 // TileID is the tile to change. The other fields are then ignored.
@@ -501,6 +521,15 @@ SumSum
 Bystring
 AsKind
 PressPressed
+// List narrows down the records that Take starts with, as in a list. For Show it says how a list is
+// sorted and how long it is. Its Of is ignored.
+ListList
+// Line says how Show shows a figure: its fields apart from Formula. Its formulas can use the names of
+// other steps.
+LineLine
+// Chart is a chart that Take starts with when Of and Formula are empty. Show then draws it as it is,
+// and Keep and AddUp get its points or shares.
+ChartChartOf
 }
 type StepKind string
 type StepShown struct {
@@ -522,9 +551,13 @@ KindKind
 // Places are the boards it stands on, Home first and then in the order of the pages.
 Places[]Place
 // Value is its first figure, nil for a tile without figures or one that cannot be worked out.
+// Missing lists the currencies it leaves out.
 Value*Value
+Missing[]string
 // Trouble is nil for a tile that works.
 Trouble*Trouble
+// Shown is everything it shows, without its steps, so that a list can draw it as a board does.
+ShownShown
 }
 type Time string
 type Trouble struct {

@@ -102,9 +102,13 @@ type TileRow struct {
 	// Places are the boards it stands on, Home first and then in the order of the pages.
 	Places []Place
 	// Value is its first figure, nil for a tile without figures or one that cannot be worked out.
-	Value *Value
+	// Missing lists the currencies it leaves out.
+	Value   *Value
+	Missing []string
 	// Trouble is nil for a tile that works.
 	Trouble *Trouble
+	// Shown is everything it shows, without its steps, so that a list can draw it as a board does.
+	Shown Shown
 }
 
 // HomeID is the id of Home among the boards. The others have the ids of their pages.
@@ -188,9 +192,11 @@ const (
 
 // Ready is a tile that can be added as it is. Its id is the seed's From, and names its title.
 type Ready struct {
-	ID    string
-	Kind  Kind
-	Value *Value
+	ID   string
+	Kind Kind
+	// Missing lists the currencies without an exchange rate that Value leaves out.
+	Value   *Value
+	Missing []string
 }
 
 // Seed says what a form starts with.
@@ -215,8 +221,8 @@ type Form struct {
 	Stamp kernel.Stamp
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
-	// The records that fields can name, each in the order its own page has. Archived accounts and
-	// categories are left out unless the draft names them.
+	// The records that fields can name, each in the order its own page has. Archived accounts are left
+	// out unless the draft names them.
 	Places                        []Place
 	Accounts, Categories, Members []Choice
 	// Files are pictures for the kind Picture and files with columns for Table.
@@ -263,6 +269,11 @@ const (
 	ProblemZero = "studio.problem.zero"
 	// ProblemCircle is a figure or a step that uses itself, also through others.
 	ProblemCircle = "studio.problem.circle"
+	// ProblemNoValue is a figure that has no value now, or one with more digits than anybody needs. It
+	// is refused by no command. Its argument is the name of the figure, if it is about one.
+	ProblemNoValue = "studio.problem.noValue"
+	// ProblemFailed is a tile whose records could not be read. The others are shown.
+	ProblemFailed = "studio.problem.failed"
 	// ProblemLines is a tile with no figures or more than four.
 	ProblemLines = "studio.problem.lines"
 	// ProblemWidth is Small for a tile that is more than one figure without a target.
