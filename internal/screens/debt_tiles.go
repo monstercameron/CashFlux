@@ -156,7 +156,7 @@ func computeDebtView(app *appstate.App) debtView {
 	view := debtView{OldPage: page, Cfg: cfg, Vars: liveEngineVars(app), Defs: app.CustomFieldDefsFor("account")}
 	for _, d := range page.Debts {
 		view.HasCC = view.HasCC || d.Account.Type == domain.TypeCreditCard
-		view.HasLoans = view.HasLoans || isInstallmentLoan(d.Account.Type)
+		view.HasLoans = view.HasLoans || d.Account.IsInstallment()
 	}
 	debtViewCache.Set(key, view)
 	return view
@@ -437,14 +437,6 @@ func debtFormulaWidget(props debtPanelProps) ui.Node {
 		ui.CreateElement(FormulaBuilder, FormulaBuilderProps{Title: uistate.T("debt.metricsTitle"), ShowSaved: true}),
 	)
 	return debtTile("debt-formula", body)
-}
-
-// debtSourceError is an error as the title of the figure that it left empty.
-func debtSourceError(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // majorMoney converts a base-currency major-unit engine value into a money.Money, rounding

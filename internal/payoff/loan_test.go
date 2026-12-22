@@ -42,9 +42,13 @@ func TestPaymentsStayOnTheirDay(t *testing.T) {
 			}
 		}
 	}
-	rows := AmortizeAtPayment(30000, 0, 10000, day(time.January, 31))
+	schedule, err := Amortize(Loan{Balance: 30000, Payment: 10000, First: day(time.February, 28), DueDay: 31})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := schedule.Rows
 	if len(rows) != 3 || !rows[0].Date.Equal(day(2, 28)) || !rows[1].Date.Equal(day(3, 31)) {
-		t.Errorf("a fixed payment from 31 January is on %v", rows)
+		t.Errorf("a fixed payment on every 31st is on %v", rows)
 	}
 }
 

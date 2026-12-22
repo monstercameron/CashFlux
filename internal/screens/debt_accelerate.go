@@ -8,13 +8,12 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/debtplan"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -34,33 +33,17 @@ import (
 // good news is not a comparison, it is an advertisement — and both of these
 // ideas are genuinely bad for some households.
 
-// debtAccelerateWidget hosts the biweekly and consolidation comparisons.
+// debtAccelerateWidget hosts the comparisons of paying every two weeks and of combining debts.
 func debtAccelerateWidget(props debtPanelProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
-	app := props.App
-	if app == nil {
+	if props.App == nil {
 		return Fragment()
 	}
-	settings := app.Settings()
-	base := settings.BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	fmtM := func(v int64) string { return fmtMoney(money.New(v, base)) }
-
-	debts, debtAccounts, missing := debtplan.Owed(app.Accounts(), app.Transactions(), currency.Rates{Base: base, Rates: settings.FXRates})
-	var leftOut ui.Node = Fragment()
-	if len(missing) > 0 {
-		leftOut = P(ClassStr("t-caption "+tw.ColorClass("text-warn")), Attr("data-testid", "accel-left-out"),
-			uistate.T("accel.leftOut", strings.Join(missing, ", ")))
-	}
-
 	body := debtSection("sec-accelerate", uistate.T("accel.title"), Fragment(),
 		Fragment(
 			P(css.Class("muted"), uistate.T("accel.sub")),
-			leftOut,
-			ui.CreateElement(biweeklyPanel, acceleratePanelProps{Debts: debts, DebtAccounts: debtAccounts, Base: base, FmtM: fmtM}),
-			ui.CreateElement(consolidatePanel, consolidatePanelProps{View: computeDebtView(app)}),
+			ui.CreateElement(biweeklyPanel, biweeklyPanelProps{}),
+			ui.CreateElement(consolidatePanel, consolidatePanelProps{View: computeDebtView(props.App)}),
 		))
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "debt-accelerate", Title: "", GridColumn: "1 / span 4",
@@ -68,64 +51,49 @@ func debtAccelerateWidget(props debtPanelProps) ui.Node {
 	})
 }
 
-// acceleratePanelProps carries the household's debts to each comparison.
-type acceleratePanelProps struct {
-	Debts []debtplan.Debt
-	// DebtAccounts are the accounts behind Debts, for the debt picker.
-	DebtAccounts []domain.Account
-	Base         string
-	FmtM         func(int64) string
-}
+// biweeklyPanelProps is empty: the panel asks the kernel for the loans.
+type biweeklyPanelProps struct{}
 
-// biweeklyPanel compares monthly against fortnightly payments on one debt.
-func biweeklyPanel(props acceleratePanelProps) ui.Node {
+// biweeklyPanel says what paying half every two weeks does for a loan that has an end. The kernel works
+// it out from the payment and the rate of the loan.
+func biweeklyPanel(biweeklyPanelProps) ui.Node {
 	selected := ui.UseState("")
-	termS := ui.UseState("")
-	onSelect := func(v string) { selected.Set(v) }
-	onTerm := ui.UseEvent(func(v string) { termS.Set(v) })
-
-	if len(props.Debts) == 0 {
-		return P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-biweekly-empty"),
-			uistate.T("accel.noDebts"))
+	page, err := readLoans(loans.View{})
+	if err != nil {
+		return P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "accel-biweekly-none"), uistate.KernelProblem(err))
 	}
-	pick := selected.Get()
-	if pick == "" {
-		pick = props.Debts[0].ID
-	}
-	var chosen debtplan.Debt
-	for _, d := range props.Debts {
-		if d.ID == pick {
-			chosen = d
+	var accounts []domain.Account
+	pick := ""
+	for _, r := range page.Loans {
+		if r.State != loans.Ends {
+			continue
+		}
+		accounts = append(accounts, domain.Account{ID: r.AccountID, Name: r.Name, Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: r.Payment.Currency})
+		if pick == "" || r.AccountID == selected.Get() {
+			pick = r.AccountID
 		}
 	}
-	term := 60
-	if n, err := strconv.Atoi(strings.TrimSpace(termS.Get())); err == nil && n > 0 && n <= 600 {
-		term = n
+	if pick == "" {
+		return P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-biweekly-empty"), uistate.T("accel.noLoans"))
 	}
-
-	var reading ui.Node
-	b, ok := debtplan.SimulateBiweekly(chosen.BalanceMinor, chosen.APRPct, term, time.Now())
-	switch {
-	case !ok:
-		reading = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-biweekly-none"),
-			uistate.T("accel.cannotModel"))
-	case b.MonthsSaved == 0 && b.InterestSavedMinor == 0:
-		reading = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-biweekly-nogain"),
-			uistate.T("accel.noGain"))
-	default:
+	one, err := readLoans(loans.View{AccountID: pick})
+	if err != nil || one.Loan == nil {
+		return Fragment() // it went away since the list was read
+	}
+	reading := P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "accel-biweekly-nogain"), uistate.T("accel.noGain"))
+	if w := one.Loan.TwoWeeks; w != nil {
+		saving := uistate.T("accel.biweeklyInterest", fmtMoney(w.Saves))
+		if months := w.Sooner.Years*12 + w.Sooner.Months; months > 0 {
+			saving = uistate.T("accel.biweeklySaving", fmtMoney(w.Saves), fmtMonthsHuman(months))
+		}
 		reading = Fragment(
-			P(css.Class("t-figure", tw.FontDisplay), Attr("data-testid", "accel-biweekly-saving"),
-				uistate.T("accel.biweeklySaving", props.FmtM(b.InterestSavedMinor), b.MonthsSaved)),
-			// The mechanism, stated as prominently as the saving. Somebody who cannot
-			// afford a thirteenth payment cannot afford this plan, and should find
-			// that out here rather than three months in.
-			P(css.Class("t-body"), Attr("data-testid", "accel-biweekly-cost"),
-				uistate.T("accel.biweeklyCost", props.FmtM(b.HalfPaymentMinor),
-					props.FmtM(b.ExtraPerYearMinor))),
+			P(css.Class("t-figure", tw.FontDisplay), Attr("data-testid", "accel-biweekly-saving"), saving),
+			// What it costs stands as large as the saving: who cannot afford a thirteenth payment cannot
+			// afford this plan.
+			P(css.Class("t-body"), Attr("data-testid", "accel-biweekly-cost"), uistate.T("accel.biweeklyCost", fmtMoney(w.Half), fmtMoney(w.MoreAYear))),
 			P(css.Class("t-caption", tw.TextDim), uistate.T("accel.biweeklyWhy")),
 		)
 	}
-
 	return Div(css.Class("accel-block"),
 		Div(css.Class("accel-head"), Attr("data-testid", "accel-biweekly"),
 			Span(css.Class("t-body", tw.FontMedium), uistate.T("accel.biweeklyTitle"))),
@@ -133,13 +101,8 @@ func biweeklyPanel(props acceleratePanelProps) ui.Node {
 			labeledField(uistate.T("accel.whichDebt"),
 				accountpicker.Picker(accountpicker.Props{
 					ID: "accel-debt", Label: uistate.T("accel.whichDebt"),
-					Accounts: props.DebtAccounts, Selected: pick, OnChange: onSelect, TestID: "accel-debt",
-				})),
-			labeledField(uistate.T("accel.termLabel"),
-				Input(css.Class("field"), Type("number"), Attr("min", "1"), Attr("max", "600"),
-					Attr("data-testid", "accel-term"),
-					uiw.FieldValue(termOrDefault(termS.Get(), term)), OnInput(onTerm))),
-		),
+					Accounts: accounts, Selected: pick, OnChange: func(v string) { selected.Set(v) }, TestID: "accel-debt",
+				}))),
 		reading,
 	)
 }

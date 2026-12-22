@@ -83,10 +83,12 @@ func TestDebtTunerNamesADebtWithoutAnExchangeRate(t *testing.T) {
 }
 
 func TestDebtLoansNativeLoanCardExtraMoneyAndInvalidPrecision(t *testing.T) {
-	a := domain.Account{ID: "loan", Name: "Family loan", Currency: "USD", Class: domain.ClassLiability, Type: domain.TypeLoan, TermMonths: 12, InterestRateAPR: loanAPRPtr(0)}
-	props := loanCardProps{Account: a, Balance: money.New(120000, "USD"), BaseCur: "USD"}
+	app := bud2TestApp(t)
+	if err := app.PutAccount(domain.Account{ID: "loan", Name: "Family loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", Class: domain.ClassLiability, Type: domain.TypeLoan, OpeningBalance: money.New(-120_000, "USD"), MinPayment: money.New(10_000, "USD"), TermMonths: 12, InterestRateAPR: loanAPRPtr(0)}); err != nil {
+		t.Fatal(err)
+	}
 	f := render.New(t)
-	f.Render(ui.CreateElement(loanCard, props))
+	f.Render(ui.CreateElement(loanCard, loanCardProps{AccountID: "loan"}))
 	f.InputByID("loan-extra-loan", "12.34")
 	f.Stabilize()
 	if n := byTestID(f, "div", "loan-preview-loan"); n == nil || !strings.Contains(n.Text(), "$112.34") {

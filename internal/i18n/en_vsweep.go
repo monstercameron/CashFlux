@@ -680,14 +680,11 @@ var vSweepKeys = Catalog{
 	"accel.title":           "Two ways to pay this off faster",
 	"accel.sub":             "Both of these are advice people are given constantly and rarely given the arithmetic for. Here is what they would actually do to your debts.",
 	"accel.biweeklyTitle":   "Paying every two weeks",
-	"accel.whichDebt":       "Which debt",
-	"accel.termLabel":       "Term (months)",
-	"accel.biweeklySaving":  "Saves about %s in interest and finishes %d months sooner.",
+	"accel.whichDebt":       "Which loan",
+	"accel.biweeklySaving":  "Saves about %s in interest and finishes %s sooner.",
 	"accel.biweeklyCost":    "That means paying %s every two weeks — %s more each year than you pay now.",
 	"accel.biweeklyWhy":     "The gain comes from paying more, not from paying more often: twenty-six half-payments is thirteen monthly payments, not twelve. If a thirteenth payment is not affordable, neither is this plan.",
-	"accel.noGain":          "At this rate and term, paying fortnightly changes nothing worth acting on.",
-	"accel.noDebts":         "No debts with a balance to model.",
-	"accel.cannotModel":     "Not enough to work from — a debt needs a balance and a term before this can be compared.",
+	"accel.noGain":          "For this loan, paying every two weeks saves no interest.",
 	"accel.consolTitle":     "Combining these debts into one",
 	"accel.needTwo":         "Combining needs at least two debts in your plan.",
 	"accel.newApr":          "New rate (%)",
@@ -704,7 +701,6 @@ var vSweepKeys = Catalog{
 	"accel.doneLater":       "Your debts are gone in %s, %s later.",
 	"accel.sameMoney":       "Both are worked out with the same money each month: your minimums and your extra.",
 	"accel.moreMoney":       "The new loan needs %s more each month than your plan.",
-	"accel.leftOut":         "Left out because their amounts cannot be worked out in your base currency: %s. Check the exchange rates in Settings.",
 
 	// FP-T3a — a plan that is more than a straight line.
 	"plans.growthLabel": "Monthly amount grows each year (%)",
@@ -775,21 +771,11 @@ var vSweepKeys = Catalog{
 	"rpta.doubleCounted":    "%d movements totalling %s look like transfers recorded as two separate transactions — counted once as spending and once as income, so both figures above are overstated. Marking them as transfers fixes it.",
 	"rpta.doubleCountedOne": "A movement of %s looks like a transfer recorded as two separate transactions — counted once as spending and once as income, so both figures above are overstated. Marking it as a transfer fixes it.",
 
-	// WF4 — how far a calculated figure can be trusted, and exactly why.
-	"trust.qualified":     "These figures rest on %s — worth knowing before acting on the payoff date.",
-	"trust.unreliable":    "These figures are missing %s, so the payoff date is arithmetic over a number nobody supplied.",
-	"trust.inLoanApr":     "the interest rate",
-	"trust.inLoanTerm":    "the loan term",
-	"trust.inLoanBalance": "the balance",
-
 	// WF6 — what an action would do, before it does it.
 	"preview.title":     "What this would change",
 	"preview.row":       "%s: %s → %s",
-	"preview.unchanged": "Unchanged: %s.",
 	"preview.mInterest": "total interest",
-	"preview.mMonths":   "months to pay off",
 	"preview.mMonthly":  "leaving your account each month",
-	"preview.mBalance":  "what you owe today",
 
 	// DP-F5a/b — the board's empty lanes, and where a calendar-seeded task lands.
 	"todoboard.addHere":     "+ Add one here",
