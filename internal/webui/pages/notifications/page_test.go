@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package notifications_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/notifications"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func usd(minor int64) money.Money { return money.New(minor, "USD") }
+
+// household has rent due today, an account that runs low, a big payment and a to-do.
+func household(t *testing.T) (*webuitest.App, notifications.API) {
+	t.Helper()
+	app := webuitest.New(t)
+	today := app.Today()
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ana", Name: "Ana"})
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(5000), BalanceAsOf: today},
+		domain.Account{ID: "savings", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(2000000), BalanceAsOf: today})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "sofa", AccountID: "savings", Payee: "Sofas", Date: today.AddDate(0, 0, -2), Amount: usd(-60000)})
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "rent", Label: "Rent", AccountID: "savings", Amount: usd(-90000), Cadence: domain.CadenceMonthly, NextDue: today})
+	kerneltest.Seed(t, app.Fixture, kernel.Tasks,
+		domain.Task{ID: "call", Title: "Call the bank", Status: domain.StatusOpen, Due: today.AddDate(0, 0, 1), ReminderLeadDays: 2, MemberID: "ana"})
+	return app, notifications.New(app.Kernel)
+}
+
+func open(t *testing.T, app *webuitest.App, api notifications.API, address string) *webuitest.Screen {
+	t.Helper()
+	return app.Open(t, "/notifications", address, page.Page(api), page.Copy)
+}
+
+func has(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return strings.Contains(s.Text(), text) }
+}
+
+func lacks(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return !strings.Contains(s.Text(), text) }
+}
+
+// pageMenu opens the menu beside the title.
+func pageMenu(s *webuitest.Screen) { s.User.Click(s.QueryAll(`header [aria-haspopup="menu"]`)[0]) }
+
+func leadsTo(t *testing.T, s *webuitest.Screen, name, want string) {
+	t.Helper()
+	if href, _ := s.Find("link", name).Attr("href"); href != want {
+		t.Errorf("%q leads to %q, want %q", name, href, want)
+	}
+}
+
+func TestAnswerAndButtons(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the answer", has(s, "One thing needs you now: Rent is due soon."))
+	s.WaitFor("the rest of it", has(s, "more are worth a look."))
+	s.WaitFor("whose to-do it is", has(s, "For Ana"))
+	leadsTo(t, s, "Record payment", "/recurring?pay=recurring%3Arent&due="+app.Today().Format("2006-01-02"))
+	leadsTo(t, s, "Move money", "/accounts?open=transfer&to=checking")
+	leadsTo(t, s, "See transaction", "/transactions?open=sofa")
+	leadsTo(t, s, "Open to-do", "/todo?open=call")
+	if s.Title() != "Notifications" {
+		t.Errorf("title %q", s.Title())
+	}
+}
+
+func TestVisitEmptiesTheBell(t *testing.T) {
+	app, api := household(t)
+	if _, err := api.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if bell, err := api.Bell(t.Context()); err != nil || bell.New == 0 {
+		t.Fatalf("%v, %d new before the visit", err, bell.New)
+	}
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the bell to be empty", func() bool { bell, err := api.Bell(t.Context()); return err == nil && bell.New == 0 })
+}
+
+func TestRemindMeLater(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications")
+	s.Press("button", "More for Rent is due soon")
+	s.Press("menuitem", "In a week")
+	s.WaitFor("the message", has(s, "Hidden for a week"))
+	s.WaitFor("the alert to go", lacks(s, "Rent is due soon"))
+	s.Press("button", "Undo")
+	s.WaitFor("the alert to return", has(s, "Rent is due soon"))
+}
+
+func TestDismiss(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications")
+	s.Press("button", "More for Rent is due soon")
+	s.Press("menuitem", "Dismiss")
+	s.WaitFor("the message", has(s, "Alert dismissed"))
+	s.WaitFor("the new answer", has(s, "Nothing is urgent."))
+	pageMenu(s)
+	s.Press("menuitem", "Dismiss all")
+	s.WaitFor("the next message", has(s, "Alerts dismissed"))
+	s.WaitFor("the empty page", has(s, "No alerts"))
+	s.Press("button", "Undo")
+	s.WaitFor("the alerts to return", has(s, "See transaction"))
+	s.WaitFor("only those", lacks(s, "Rent is due soon"))
+}
+
+func TestOneAlert(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications")
+	s.Press("link", "Checking balance is low")
+	s.WaitFor("the reason", has(s, "Why you see this"))
+	s.WaitFor("the day", has(s, "Noticed"))
+	dialog := func() bool { return len(s.QueryAll(`[role="dialog"]`)) > 0 }
+	if !dialog() {
+		t.Error("no drawer")
+	}
+	s.Press("button", "Dismiss")
+	s.WaitFor("the drawer to close", func() bool { return !dialog() })
+	s.WaitFor("the alert to go", lacks(s, "Checking balance is low"))
+}
+
+func TestSettledAlert(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications?open=nothing")
+	s.WaitFor("the explanation", has(s, "This alert is settled"))
+	leadsTo(t, s, "Open history", "/notifications?view=history")
+}
+
+func TestSeveralOfAKind(t *testing.T) {
+	app, api := household(t)
+	for _, id := range []string{"one", "two", "three"} {
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+			domain.Transaction{ID: id, AccountID: "savings", Payee: "Shop " + id, Date: app.Today(), Amount: usd(-70000)})
+	}
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("one row for all", has(s, "4 transactions to look at"))
+	s.Press("button", "Show them")
+	s.WaitFor("the shops", has(s, "Shop two"))
+	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?open=two"]`); len(links) != 1 {
+		t.Errorf("%d links to the second transaction", len(links))
+	}
+}
+
+func TestHistory(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications?view=history")
+	s.WaitFor("the past alerts", has(s, "Rent is due soon"))
+	// It is late in the evening west of UTC, where a new day has begun.
+	s.WaitFor("the day they were noticed", has(s, "today"))
+	if strings.Contains(s.Text(), "tomorrow") {
+		t.Error("an alert was noticed tomorrow")
+	}
+	s.Fill("Search past alerts", "checking")
+	s.WaitFor("only what matches", lacks(s, "Rent is due soon"))
+	s.WaitFor("the match", has(s, "Checking balance is low"))
+	s.Fill("Search past alerts", "zebra")
+	s.WaitFor("nothing", has(s, "No past alert matches"))
+	s.Press("link", "Clear filters")
+	s.WaitFor("all of them", has(s, "Rent is due soon"))
+	pageMenu(s)
+	s.Press("menuitem", "Clear history")
+	s.WaitFor("the message", has(s, "History cleared"))
+	s.WaitFor("no history", has(s, "No past alerts yet"))
+	s.Press("button", "Undo")
+	s.WaitFor("the history to return", has(s, "Rent is due soon"))
+}
+
+func TestNothingToSay(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, notifications.New(app.Kernel), "/notifications")
+	s.WaitFor("the answer", has(s, "Nothing needs you right now."))
+}
+
+func TestViewersSortThroughThemToo(t *testing.T) {
+	app, api := household(t)
+	app.Identity.Become(domain.RoleViewer)
+	s := open(t, app, api, "/notifications")
+	s.Press("button", "More for Rent is due soon")
+	s.Press("menuitem", "Dismiss")
+	s.WaitFor("the message", has(s, "Alert dismissed"))
+}
