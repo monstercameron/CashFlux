@@ -1,3 +1,15 @@
+## 2026-12-21 — Stand-ins for missing widgets
+
+The move to GoWebFrameWerks needs a replacement for every component. Most exist in GoWebFrameWidgets. Twelve do not, and were filed there as #179 to #190. Markdown is an open request on GoWebFrameWerks (#197). `internal/stopgap` holds our own version of each until those ship.
+
+They follow the Widgets conventions, so moving to the real widget should be a one-line change per call. They render on the server and are tested with the native test kit. The only browser-specific code is one small file that gets an element handle for the intersection observer.
+
+- Reading the current code changed two decisions. The receipt viewer is only a dialog with an image, so it needs nothing custom. The share bar needed status colours and clickable parts, because the budget, health and dashboard bars use both.
+- `Markdown` builds elements from the parsed text instead of setting HTML, so it needs no sanitizer. An image becomes a link, because loading one tells its server that the page was read.
+- The test kit does not redraw a hydrated page after navigating, so the spotlight's page-change test mounts it beside a working router.
+
+Not done yet: nobody has looked at these in a browser, and no page uses them.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.

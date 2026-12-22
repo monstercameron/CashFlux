@@ -7,7 +7,10 @@ toolchain go1.27.5
 require (
 	github.com/monstercameron/GoGRPCBridge v1.1.2
 	github.com/monstercameron/GoWebComponents/v8 v8.0.0
+	github.com/monstercameron/GoWebFrameWerks v1.19.0
+	github.com/monstercameron/GoWebFrameWidgets v0.15.3
 	github.com/ncruces/go-sqlite3 v0.38.2
+	github.com/yuin/goldmark v1.8.7
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
@@ -30,7 +33,6 @@ require (
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.7.35401 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	github.com/yuin/goldmark v1.8.7 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
