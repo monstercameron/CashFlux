@@ -8,6 +8,9 @@
 // Amounts are integer minor units in the base currency; foreign amounts are
 // converted through the FX table like the rest of the ledger, and transfers are
 // excluded (they move money between own accounts, they aren't spend or income).
+//
+// A refund belongs to the purchase it pays back. Hand in the ledger of
+// budgeting.NewNettedLedger, which has done that, unless balances are asked for.
 package reports
 
 import (
@@ -36,7 +39,6 @@ type CategorySpend struct {
 // categoryTotals sums absolute expense amounts by category over [start, end),
 // converted to the base currency. Transfers and income are excluded (IsExpense).
 func categoryTotals(txns []domain.Transaction, start, end time.Time, rates currency.Rates) (map[string]int64, error) {
-	txns = netted(txns) // XC2: fold refund-pair netting into per-category totals
 	out := map[string]int64{}
 	for _, t := range txns {
 		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {

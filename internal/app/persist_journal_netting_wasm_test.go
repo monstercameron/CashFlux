@@ -10,21 +10,16 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reports"
 )
 
-func TestJRNLHydrationImportsRefundNettingForParsedAndReplayPaths(t *testing.T) {
+func TestJRNLHydrationKeepsRefundLinksForParsedAndReplayPaths(t *testing.T) {
 	previousApp := appstate.Default
-	t.Cleanup(func() {
-		if previousApp != nil {
-			previousApp.SyncTxnLinkNetting()
-		} else {
-			reports.SetRefundLinks(nil)
-		}
-	})
+	t.Cleanup(func() { appstate.Default = previousApp })
 	ds := jrnlDataset()
 	if len(ds.Transactions) < 2 {
 		t.Fatal("fixture needs two transactions")
@@ -72,21 +67,21 @@ func TestJRNLHydrationImportsRefundNettingForParsedAndReplayPaths(t *testing.T) 
 			if (parsed != nil) != wantParsed {
 				t.Fatalf("recovery parsed checkpoint = %v, want %v", parsed != nil, wantParsed)
 			}
-			reports.SetRefundLinks(nil)
 			appstate.Default = f.app
 			if err := hydrateDurableDataset(f.app, tc.snapshot); err != nil {
 				t.Fatalf("hydrate durable dataset: %v", err)
 			}
-			assertRefundNettingOverlay(t, f.app)
+			assertRefundCounted(t, f.app)
 		})
 	}
 }
 
-func assertRefundNettingOverlay(t *testing.T, app *appstate.App) {
+func assertRefundCounted(t *testing.T, app *appstate.App) {
 	t.Helper()
 	rates := currency.Rates{Base: "USD"}
+	ledger := budgeting.NewNettedLedger(app.Transactions(), app.TxnLinks())
 	march, err := reports.IncomeVsExpense(
-		app.Transactions(),
+		ledger,
 		time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC),
 		time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC), rates,
 	)
@@ -94,7 +89,7 @@ func assertRefundNettingOverlay(t *testing.T, app *appstate.App) {
 		t.Fatalf("March flow = %+v, err=%v; want $80 expense and no income", march, err)
 	}
 	april, err := reports.IncomeVsExpense(
-		app.Transactions(),
+		ledger,
 		time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
 		time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC), rates,
 	)

@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
@@ -68,7 +67,7 @@ func TestAssistantFinanceToolsPreserveStoreReadFailure(t *testing.T) {
 
 func TestAssistantFinanceToolsReadLiveRefundSplitScopeAndFX(t *testing.T) {
 	app := agrApp(t)
-	t.Cleanup(func() { _ = app.Store().Close(); reports.SetRefundLinks(nil) })
+	t.Cleanup(func() { _ = app.Store().Close() })
 	clock := agrDay.AddDate(0, 0, 11)
 	oldClock := assistantFinanceNow
 	assistantFinanceNow = func() time.Time { return clock }

@@ -196,7 +196,7 @@ func reportController(p reportControllerProps) ui.Node {
 	}
 	review := ui.UseMemo(func() reportview.Series {
 		reportModelBuilt("series")
-		return reportview.BuildSeries(accounts, txns, sc, bounds, rates)
+		return reportview.BuildSeries(accounts, txns, budgetLedgerForApp(app), sc, bounds, rates)
 	}, revKey(app), as.Unix(), ae.Unix(), fmt.Sprintf("%#v", sc))
 	scopedTxns := review.Transactions
 	scopedAccounts := review.Accounts

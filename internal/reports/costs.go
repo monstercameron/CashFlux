@@ -40,18 +40,8 @@ type MoneyCosts struct {
 // token counts as a fee; an interest token counts as interest (interest wins
 // when both match — "interest charge fee" is an interest line). Transfers,
 // excluded-from-reports charges, and income are skipped; amounts convert to
-// the base currency; refund-pair netting applies. Items sort largest first.
+// the base currency. Items sort largest first.
 func CostOfMoney(txns []domain.Transaction, cats []domain.Category, start, end time.Time, rates currency.Rates) (MoneyCosts, error) {
-	return costOfMoney(netted(txns), cats, start, end, rates)
-}
-
-// CostOfMoneyFromLedger reads prepared activity without applying legacy refund
-// links a second time. Classification is shared with CostOfMoney.
-func CostOfMoneyFromLedger(txns budgeting.NettedLedger, cats []domain.Category, start, end time.Time, rates currency.Rates) (MoneyCosts, error) {
-	return costOfMoney(txns, cats, start, end, rates)
-}
-
-func costOfMoney(txns []domain.Transaction, cats []domain.Category, start, end time.Time, rates currency.Rates) (MoneyCosts, error) {
 	catName := make(map[string]string, len(cats))
 	for _, c := range cats {
 		catName[c.ID] = c.Name
@@ -96,4 +86,9 @@ func costOfMoney(txns []domain.Transaction, cats []domain.Category, start, end t
 	}
 	sort.SliceStable(out.Items, func(i, j int) bool { return out.Items[i].Amount > out.Items[j].Amount })
 	return out, nil
+}
+
+// CostOfMoneyFromLedger is CostOfMoney for a ledger with its refunds already counted.
+func CostOfMoneyFromLedger(txns budgeting.NettedLedger, cats []domain.Category, start, end time.Time, rates currency.Rates) (MoneyCosts, error) {
+	return CostOfMoney(txns, cats, start, end, rates)
 }

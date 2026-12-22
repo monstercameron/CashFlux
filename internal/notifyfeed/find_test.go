@@ -45,6 +45,9 @@ func input(change func(*Input)) Input {
 		Windows: freshness.DefaultWindows(), WeekStart: time.Sunday, Backup: backup.Monthly, LastBackup: now,
 	}
 	change(&in)
+	if in.Activity == nil {
+		in.Activity = in.Transactions
+	}
 	return in
 }
 
@@ -254,5 +257,22 @@ func TestThresholds(t *testing.T) {
 	f := finder{Input: in}
 	if got := f.threshold("no such rule"); got != 0 {
 		t.Errorf("got %d", got)
+	}
+}
+
+// What a refund pays back is counted with its purchase, as on every page. In the summary of the week it
+// arrived in, it is neither income nor spending.
+func TestDigestCountsARefundWithItsPurchase(t *testing.T) {
+	found := Find(input(func(in *Input) {
+		in.Transactions = []domain.Transaction{
+			spent("jacket", "Shop", day(time.February, 3), usd(-12000)),
+			spent("pay", "Work", day(time.March, 10), usd(500)),
+			spent("back", "Shop", day(time.March, 11), usd(12000)),
+		}
+		in.Activity = budgeting.NewNettedLedger(in.Transactions, []domain.TxnLink{{ID: "r", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"jacket", "back"}, Amount: usd(12000)}})
+	}))
+	want := []string{"digest@2026-W12: info: Your week in review / Last week: $5.00 in, $0.00 out."}
+	if got := told(found, notify.RuleDigest); !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
 	}
 }

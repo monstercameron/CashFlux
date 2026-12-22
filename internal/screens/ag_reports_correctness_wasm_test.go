@@ -17,7 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
@@ -122,7 +121,7 @@ func TestAssistantReportsRejectTruncatedSeriesAndReadFailures(t *testing.T) {
 
 func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 	app := agrApp(t)
-	t.Cleanup(func() { _ = app.Store().Close(); reports.SetRefundLinks(nil) })
+	t.Cleanup(func() { _ = app.Store().Close() })
 	oldNow := agReportNow
 	now := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
 	agReportNow = func() time.Time { return now }
@@ -193,7 +192,7 @@ func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 
 func TestAssistantReportsRetainExplicitRefundAndOverflowAvailability(t *testing.T) {
 	app := agrApp(t)
-	t.Cleanup(func() { _ = app.Store().Close(); reports.SetRefundLinks(nil) })
+	t.Cleanup(func() { _ = app.Store().Close() })
 	if err := app.PutTransaction(domain.Transaction{ID: "report-refund", AccountID: "a-check", Date: agrDay.AddDate(0, 1, 0), Desc: "Return", Amount: money.New(4000, "USD")}); err != nil {
 		t.Fatal(err)
 	}

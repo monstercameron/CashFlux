@@ -137,7 +137,7 @@ func (f *finder) digest() {
 	current := period.NewWindow(resolution, f.Now, f.WeekStart)
 	start, _ := current.Range()
 	from, to := current.Shift(-1).Range()
-	flow, err := reports.IncomeVsExpense(f.Transactions, from, to, f.Rates)
+	flow, err := reports.IncomeVsExpense(f.Activity, from, to, f.Rates)
 	if err != nil || (flow.Income == 0 && flow.Expense == 0) {
 		return
 	}

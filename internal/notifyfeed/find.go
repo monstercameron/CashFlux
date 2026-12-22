@@ -38,9 +38,12 @@ type Input struct {
 	Config       notify.RuleConfig
 	Accounts     []domain.Account
 	Transactions []domain.Transaction
-	Recurring    []domain.Recurring
-	Tasks        []domain.Task
-	Budgets      []budgeting.ViewBudget
+	// Activity is Transactions with each refund counted where its purchase was made. The summary
+	// of a week or a month adds it up.
+	Activity  budgeting.NettedLedger
+	Recurring []domain.Recurring
+	Tasks     []domain.Task
+	Budgets   []budgeting.ViewBudget
 	// Paid reports whether a bill due on a day was marked as paid.
 	Paid       func(billID string, due time.Time) bool
 	Windows    freshness.Windows

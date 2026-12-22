@@ -67,7 +67,8 @@ type Activity struct {
 
 // BuildActivity delegates each financial rule to the existing reporting core.
 // Errors identify unavailable sections while leaving independent sections usable;
-// this preserves each core function's exclusions, refund and rounding semantics.
+// this preserves each core function's exclusions and rounding. Balances are read from the payments,
+// everything that was earned or spent from the ledger with its refunds counted.
 // The returned slices/maps are read-only and safe to retain in a view memo.
 func BuildActivity(in ActivityInput) (Activity, error) {
 	var out Activity
@@ -75,7 +76,7 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 		return out, nil
 	}
 	start, end := in.Bounds[0], in.Bounds[len(in.Bounds)-1]
-	txns, accounts := in.Series.Transactions, in.Series.Accounts
+	txns, activity, accounts := in.Series.Transactions, in.Series.Activity, in.Series.Accounts
 	var failures []error
 	keep := func(section string, err error) {
 		if err != nil {
@@ -83,11 +84,11 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 		}
 	}
 	var err error
-	out.Spending, err = reports.SpendingByCategory(txns, start, end, true, in.PriorStart, in.PriorEnd, in.Rates)
+	out.Spending, err = reports.SpendingByCategory(activity, start, end, true, in.PriorStart, in.PriorEnd, in.Rates)
 	keep("categories", err)
-	out.CategoryTrends, err = reports.CategoryTrends(txns, in.Bounds, in.Rates)
+	out.CategoryTrends, err = reports.CategoryTrends(activity, in.Bounds, in.Rates)
 	keep("category trends", err)
-	payees, err := reports.PayeeTrends(txns, in.Bounds, in.Rates, 10)
+	payees, err := reports.PayeeTrends(activity, in.Bounds, in.Rates, 10)
 	keep("payee trends", err)
 	out.PayeeTrends = make(map[string][]int64, len(payees))
 	for _, trend := range payees {
@@ -107,7 +108,7 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 		out.NetWorthChange, err = money.Sub(out.NetWorthSeries[n-1].Amount, out.NetWorthSeries[0].Amount)
 		keep("net worth movement", err)
 	}
-	out.Costs, err = reports.CostOfMoney(txns, in.Categories, start, end, in.Rates)
+	out.Costs, err = reports.CostOfMoney(activity, in.Categories, start, end, in.Rates)
 	keep("cost of money", err)
 	liquid, err := ledger.LiquidBalance(accounts, txns, in.Rates)
 	keep("liquid balance", err)
@@ -118,22 +119,22 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 	_, burn, _, err := reports.MonthlyAveragesChecked(flows)
 	keep("monthly burn", err)
 	out.Runway = reports.EstimateRunway(liquid.Amount, burn)
-	out.Payees, err = reports.TopPayees(txns, start, end, in.Rates, 10)
+	out.Payees, err = reports.TopPayees(activity, start, end, in.Rates, 10)
 	keep("top payees", err)
-	out.LargestExpenses, err = reports.LargestExpenses(txns, start, end, in.Rates, 10)
+	out.LargestExpenses, err = reports.LargestExpenses(activity, start, end, in.Rates, 10)
 	keep("largest expenses", err)
-	out.LargestIncome, err = reports.LargestIncome(txns, start, end, in.Rates, 8)
+	out.LargestIncome, err = reports.LargestIncome(activity, start, end, in.Rates, 8)
 	keep("largest income", err)
-	out.Income, err = reports.IncomeByCategory(txns, start, end, in.Rates)
+	out.Income, err = reports.IncomeByCategory(activity, start, end, in.Rates)
 	keep("income sources", err)
-	out.Members, err = reports.SpendingByMember(txns, start, end, in.Rates)
+	out.Members, err = reports.SpendingByMember(activity, start, end, in.Rates)
 	keep("member spending", err)
-	out.Tags, err = reports.SpendingByTag(txns, start, end, true, in.PriorStart, in.PriorEnd, in.Rates)
+	out.Tags, err = reports.SpendingByTag(activity, start, end, true, in.PriorStart, in.PriorEnd, in.Rates)
 	keep("tag spending", err)
-	out.SpendStats, err = reports.SpendingStats(txns, start, end, in.Rates)
+	out.SpendStats, err = reports.SpendingStats(activity, start, end, in.Rates)
 	keep("spending statistics", err)
-	out.NoSpendDays = reports.NoSpendDays(txns, start, end, in.Now)
-	out.Weekday, err = reports.SpendingByWeekday(txns, start, end, in.Rates)
+	out.NoSpendDays = reports.NoSpendDays(activity, start, end, in.Now)
+	out.Weekday, err = reports.SpendingByWeekday(activity, start, end, in.Rates)
 	keep("weekday spending", err)
 	keep("subscriptions", buildActivitySubscriptions(&out, in))
 	out.MonthsNegative = reports.MonthsNegative(in.Series.MonthFlows)

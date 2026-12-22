@@ -36,9 +36,9 @@ func TestBuildSeriesScopeAndHouseholdCapacity(t *testing.T) {
 	}
 	bounds := []time.Time{day(time.June, 1), day(time.July, 1)}
 	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
-	all := BuildSeries(accounts, txns, scope.ReportScope{}, bounds, rates)
+	all := BuildSeries(accounts, txns, txns, scope.ReportScope{}, bounds, rates)
 	for _, sc := range []scope.ReportScope{{Owners: []string{"me"}}, {AccountIDs: []string{"mine"}}, {AccountIDs: []string{"missing"}}} {
-		got := BuildSeries(accounts, txns, sc, bounds, rates)
+		got := BuildSeries(accounts, txns, txns, sc, bounds, rates)
 		if got.FlowError != nil || got.HouseholdError != nil {
 			t.Fatalf("unexpected errors: %v / %v", got.FlowError, got.HouseholdError)
 		}
@@ -57,7 +57,7 @@ func TestBuildSeriesScopeAndHouseholdCapacity(t *testing.T) {
 func TestBuildSeriesReportsFXFailureSeparately(t *testing.T) {
 	accounts := []domain.Account{{ID: "usd", Currency: "USD"}, {ID: "eur", Currency: "EUR"}}
 	txns := []domain.Transaction{{AccountID: "eur", Date: day(time.June, 3), Amount: money.New(-100, "EUR")}}
-	got := BuildSeries(accounts, txns, scope.ReportScope{AccountIDs: []string{"usd"}}, []time.Time{day(time.June, 1), day(time.July, 1)}, currency.Rates{Base: "USD"})
+	got := BuildSeries(accounts, txns, txns, scope.ReportScope{AccountIDs: []string{"usd"}}, []time.Time{day(time.June, 1), day(time.July, 1)}, currency.Rates{Base: "USD"})
 	if got.FlowError != nil || got.HouseholdError == nil {
 		t.Fatalf("scoped/household errors = %v / %v", got.FlowError, got.HouseholdError)
 	}
@@ -69,7 +69,7 @@ func TestBuildSeriesPreservesWholeWindowOverflowChecks(t *testing.T) {
 		{AccountID: "usd", Date: day(time.June, 3), Amount: money.New(math.MaxInt64, "USD")},
 		{AccountID: "usd", Date: day(time.July, 3), Amount: money.New(1, "USD")},
 	}
-	got := BuildSeries(accounts, txns, scope.ReportScope{}, []time.Time{day(time.June, 1), day(time.July, 1), day(time.August, 1)}, currency.Rates{Base: "USD"})
+	got := BuildSeries(accounts, txns, txns, scope.ReportScope{}, []time.Time{day(time.June, 1), day(time.July, 1), day(time.August, 1)}, currency.Rates{Base: "USD"})
 	if !errors.Is(got.FlowError, money.ErrOverflow) || got.Flow.Income != 0 || got.Flow.Expense != 0 {
 		t.Fatalf("whole-window overflow produced a valid headline: %+v", got)
 	}

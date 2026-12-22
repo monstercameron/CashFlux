@@ -166,6 +166,7 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 	if err != nil {
 		return in, err
 	}
+	in.Activity = *view.Ledger
 	in.Transactions, in.Recurring, in.Rates, in.WeekStart = view.Transactions, view.Recurring, view.Rates, view.Period.WeekStart
 	budgets, err := kernel.List(r, kernel.Budgets)
 	if err != nil {

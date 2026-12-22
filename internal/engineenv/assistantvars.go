@@ -122,16 +122,17 @@ func addAssistantVars(out map[string]float64, d Data, major func(int64) float64)
 		out[name] = 0
 	}
 
-	if mtd, prev, pace, err := AssistantSpendStory(d.Transactions, d.Rates, d.Now); err == nil {
+	paid := d.budgetLedger() // each refund counts where its purchase was made
+	if mtd, prev, pace, err := AssistantSpendStory(paid, d.Rates, d.Now); err == nil {
 		out["assistant_spend_mtd"] = major(mtd)
 		out["assistant_spend_prev"] = major(prev)
 		out["assistant_spend_pace"] = major(pace)
 		out["assistant_spend_pace_delta"] = major(mtd - pace)
 	}
 
-	out["assistant_highlights"] = float64(len(AssistantHighlights(d.Transactions, d.Categories, d.Rates, d.Now, "")))
+	out["assistant_highlights"] = float64(len(AssistantHighlights(paid, d.Categories, d.Rates, d.Now, "")))
 
-	if top, err := reports.TopPayeesTrailing(d.Transactions, AssistantMerchantWindowDays, d.Now, d.Rates, 1); err == nil && len(top) > 0 {
+	if top, err := reports.TopPayeesTrailing(paid, AssistantMerchantWindowDays, d.Now, d.Rates, 1); err == nil && len(top) > 0 {
 		out["assistant_top_merchant"] = major(top[0].Amount)
 	}
 }

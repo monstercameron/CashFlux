@@ -280,7 +280,6 @@ func undoChangeThen(redo bool, expectedID string, done func(error)) {
 	followed(app, through)
 	undoDurableCursor = through
 	uistate.BumpDataRevision()
-	app.SyncTxnLinkNetting()
 	runNotifyCatchUp()
 	ids := []string{}
 	for _, record := range records {

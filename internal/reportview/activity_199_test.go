@@ -32,7 +32,7 @@ func TestOctoberReportNetWorthIgnoresDecemberDeposit199(t *testing.T) {
 	})
 
 	run := func(txns []domain.Transaction) Activity {
-		series := BuildSeries([]domain.Account{acct}, txns, scope.ReportScope{}, octBounds, rates)
+		series := BuildSeries([]domain.Account{acct}, txns, txns, scope.ReportScope{}, octBounds, rates)
 		got, err := BuildActivity(ActivityInput{
 			Series:            series,
 			Bounds:            octBounds,

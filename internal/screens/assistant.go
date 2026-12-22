@@ -742,7 +742,7 @@ func useAssistantBriefing(app *appstate.App, sc scope.ReportScope, selected insi
 			base = "USD"
 		}
 		value := assistantview.DeriveBriefing(assistantview.BriefingInput{
-			Accounts: app.Accounts(), Transactions: app.Transactions(), Categories: app.Categories(),
+			Accounts: app.Accounts(), Transactions: budgetLedgerForApp(app), Categories: app.Categories(),
 			Scope: sc, Period: selected, Rates: currency.Rates{Base: base, Rates: settings.FXRates},
 			Now: now, Uncategorized: uncategorized,
 		})
@@ -750,16 +750,9 @@ func useAssistantBriefing(app *appstate.App, sc scope.ReportScope, selected insi
 	}, revKey(app), fmt.Sprintf("%#v", sc), selected, now.Format("2006-01-02"), uncategorized)
 }
 
-// assistantSpendTrend renders the briefing's spending trend: total expense
-// outflow for each of the last six complete months as a theme-accent area
-// chart, with a serif takeaway comparing the latest complete month to the
-// six-month average. Returns a quiet empty note with fewer than 2 points.
-func assistantSpendTrend(txns []domain.Transaction, base string, rates currency.Rates, accent string) ui.Node {
-	data, err := assistantview.SpendTrend(txns, rates, time.Now())
-	return assistantSpendTrendData(data, err, base, accent)
-}
-
-// assistantSpendTrendData renders already derived chart facts. UI-only toggles
+// assistantSpendTrendData shows total expense outflow for each of the last six
+// complete months as an area chart, with a takeaway comparing the latest complete
+// month to their average, and a quiet note with fewer than 2 points. UI-only toggles
 // and flag verdicts reuse the cached series instead of rescanning the ledger.
 func assistantSpendTrendData(data assistantview.Trend, err error, base, accent string) ui.Node {
 	if err != nil || len(data.Flows) < 2 {

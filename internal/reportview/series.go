@@ -8,6 +8,7 @@ package reportview
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/credithealth"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -20,9 +21,12 @@ import (
 // Series holds the scoped cash-flow and credit series, alongside a distinct
 // household flow basis for household-wide position and capacity figures.
 type Series struct {
-	AccountIDs     []string
-	Accounts       []domain.Account
-	Transactions   []domain.Transaction
+	AccountIDs []string
+	Accounts   []domain.Account
+	// Transactions are the payments as they were made: balances need them.
+	Transactions []domain.Transaction
+	// Activity has each refund counted where its purchase was made: income and spending need it.
+	Activity       budgeting.NettedLedger
 	Flow           reports.PeriodFlow
 	MonthFlows     []reports.PeriodFlow
 	HouseholdFlows []reports.PeriodFlow
@@ -35,11 +39,12 @@ type Series struct {
 // BuildSeries resolves one account scope for every series. Position figures
 // intentionally keep a household flow basis, matching their household cash and
 // debt balances. With no active scope this reuses MonthFlows without another
-// ledger scan. bounds are consecutive half-open reporting buckets.
-func BuildSeries(accounts []domain.Account, txns []domain.Transaction, sc scope.ReportScope, bounds []time.Time, rates currency.Rates) Series {
+// ledger scan. bounds are consecutive half-open reporting buckets. txns are the
+// payments as they were made, activity the same with its refunds counted.
+func BuildSeries(accounts []domain.Account, txns []domain.Transaction, activity budgeting.NettedLedger, sc scope.ReportScope, bounds []time.Time, rates currency.Rates) Series {
 	ids := scope.ResolveScope(accounts, sc, func(a domain.Account) string { return a.Institution })
-	v := Series{AccountIDs: ids, Accounts: scope.ApplyScopeToAccounts(accounts, ids), Transactions: scope.ApplyScopeToTxns(txns, ids)}
-	v.MonthFlows, v.FlowError = reports.IncomeExpenseSeries(v.Transactions, bounds, rates)
+	v := Series{AccountIDs: ids, Accounts: scope.ApplyScopeToAccounts(accounts, ids), Transactions: scope.ApplyScopeToTxns(txns, ids), Activity: scope.ApplyScopeToTxns(activity, ids)}
+	v.MonthFlows, v.FlowError = reports.IncomeExpenseSeries(v.Activity, bounds, rates)
 	if len(bounds) >= 2 {
 		v.Flow.Start, v.Flow.End = bounds[0], bounds[len(bounds)-1]
 	}
@@ -63,7 +68,7 @@ func BuildSeries(accounts []domain.Account, txns []domain.Transaction, sc scope.
 	v.HouseholdFlows, v.HouseholdError = v.MonthFlows, v.FlowError
 	if !sc.IsAll() {
 		allIDs := scope.ResolveScope(accounts, scope.ReportScope{}, func(a domain.Account) string { return a.Institution })
-		householdTxns := scope.ApplyScopeToTxns(txns, allIDs)
+		householdTxns := scope.ApplyScopeToTxns(activity, allIDs)
 		v.HouseholdFlows, v.HouseholdError = reports.IncomeExpenseSeries(householdTxns, bounds, rates)
 	}
 	v.Credit = CreditSeries(v.Accounts, v.Transactions, bounds)

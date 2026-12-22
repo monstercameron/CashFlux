@@ -12,8 +12,8 @@ import (
 )
 
 // AfterKernelCommit brings the parts of the App that still live outside internal/kernel up to date
-// with records the kernel has just written: refund netting, transaction observers, and the
-// follow-up work a newly added transaction starts.
+// with records the kernel has just written: transaction observers and the work a newly
+// added transaction starts.
 //
 // Each follow-up moves into a kernel reaction with the area it belongs to, where it commits
 // together with the transaction. Remove it here in the same change.
@@ -23,11 +23,9 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 	}
 	var failures []error
 	var added []domain.Transaction
-	transactions, links := false, false
+	transactions := false
 	for _, change := range changes {
 		switch change.Table {
-		case "txnlinks":
-			links = true
 		case "transactions":
 			transactions = true
 			if change.Before != nil || change.After == nil {
@@ -43,9 +41,6 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 				added = append(added, txn)
 			}
 		}
-	}
-	if links {
-		a.SyncTxnLinkNetting()
 	}
 	overspent, err := a.budgetsNewlyOver(changes)
 	failures = append(failures, err)

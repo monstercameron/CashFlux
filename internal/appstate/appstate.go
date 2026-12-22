@@ -143,9 +143,6 @@ func New(w io.Writer, seed bool) (*App, error) {
 		}
 		logger.Info("loaded sample dataset")
 	}
-	// Install any persisted refund-pair links into the read-model netting
-	// overlays so pre-existing pairs net from the first render (XC2).
-	app.SyncTxnLinkNetting()
 	return app, nil
 }
 
@@ -230,7 +227,6 @@ func (a *App) ImportParsedDataset(parsed *ParsedDataset) error {
 	}
 	accounts, transactions := parsed.dataset.Counts()
 	a.log.Info("imported dataset", "accounts", accounts, "transactions", transactions)
-	a.SyncTxnLinkNetting()
 	return nil
 }
 
@@ -422,7 +418,6 @@ func (a *App) Wipe() error {
 		return err
 	}
 	a.log.Info("wiped all data")
-	a.SyncTxnLinkNetting()
 	return nil
 }
 
@@ -3034,7 +3029,6 @@ func (a *App) editTransaction(prior, draft domain.Transaction, removePartner boo
 			if err := a.store.ReplayChangesExpected(changes); err != nil {
 				return fmt.Errorf("remove transfer partner: %w", err)
 			}
-			a.SyncTxnLinkNetting()
 			a.fireTxnMutated()
 			return nil
 		}
@@ -3228,7 +3222,6 @@ func (a *App) RestoreTransactions(txns []domain.Transaction) error {
 		delete(a.fundPurchases, id)
 		delete(a.transactionDeletes, id)
 	}
-	a.SyncTxnLinkNetting()
 	a.fireTxnMutated()
 	return nil
 }
@@ -3377,7 +3370,6 @@ func (a *App) afterTransactionsDeleted(changes []store.RecordChange, deleted []s
 			a.transactionDeletes[id] = relations
 		}
 	}
-	a.SyncTxnLinkNetting()
 	a.fireTxnMutated()
 }
 

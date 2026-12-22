@@ -30,10 +30,6 @@ func TestSpendingByCategoryCheckedUsesExplicitRefundsSplitsAndBounds(t *testing.
 	}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}}}
 	netted := budgeting.NewNettedLedger(rows, links)
-	// A legacy report adapter from another dataset must not influence this call.
-	old := refundLinks
-	refundLinks = []domain.TxnLink{{Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(1, "USD")}}
-	t.Cleanup(func() { refundLinks = old })
 	got, err := SpendingByCategoryChecked(netted, start, end, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
 	if err != nil {
 		t.Fatal(err)
