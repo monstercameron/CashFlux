@@ -82,8 +82,10 @@ screens budget, vet, tests and coverage (90%), TLA+, Lean. Never weaken, skip or
    your own lines, `kerneltest`, `tools/kernelgate`, the ADR and the design language belong to the
    coordinator. If you need a change there, say so in your report.
 10. **Several agents share one checkout.** Read "Working at the same time" in the ADR. Commit only with
-    `scripts/port-commit.sh`, which checks the commit in a clean tree and pushes it. Never switch
-    branches, stash, reset, clean, or stage by hand. Leave `CHANGELOG.md` and `DEVLOG.md` to the
+    `scripts/port-commit.sh`, which has CI check the commit before it lands, and ends at once. Run one
+    `go` command at a time, with `-p 2`, and only for the package you are changing: no `./...`, no linter,
+    TLC, Lean or browser pictures here while CI can do it, and no waiting loops. Never switch branches,
+    stash, reset, clean, or stage by hand. Leave `CHANGELOG.md` and `DEVLOG.md` to the
     coordinator and put your entries in your report.
 
 ## Stack & layout

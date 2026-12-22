@@ -3,22 +3,31 @@
 #
 # Commits files to the port branch while several agents share one checkout.
 #
-#   scripts/port-commit.sh <message file> <path>...
-#   scripts/port-commit.sh --commits <commit>...     for commits that exist already, such as handed ones
+#   scripts/port-commit.sh [--needs <commit>]... <message file> <path>...
+#   scripts/port-commit.sh [--needs <commit>]... --commits <commit>...   for commits that exist already
+#   scripts/port-commit.sh --answer <ticket>                             what became of one
 #
-# It takes a picture of exactly the given paths and puts it in the queue. A train takes the waiting
-# commits together, one on top of the other on the present tip, and CI checks the last one. When that
-# is green, the branch moves to exactly what was checked. A commit that the errors name is taken out,
-# and its author gets the errors. Until then your files and everybody else's stay as they are.
-# There is no conductor: one of the waiting scripts drives the train for all. If yours is stopped,
-# your commit stays in the queue and still lands. Documents need no check and land at once.
+# It takes a picture of exactly the given paths, puts it in the queue, prints the ticket and ends.
+# scripts/port-train.py has CI check the commit alone and then together with others, and moves the
+# branch to exactly what was checked. Until then your files and everybody else's stay as they are.
+# --needs names a waiting commit that has to land first; yours is then checked on top of it. A commit
+# with the subject of one that waits takes its place. Documents need no check and land at once.
 set -uo pipefail
 
 branch=port/gowebframewerks
 documents='^(docs/port/.*|docs/.*\.md|[^/]*\.md)$'
-seats=${PORT_SEATS:-15} # commits on one train
 
-[ $# -ge 2 ] || { sed -n '4,15p' "$0"; exit 2; }
+usage() { sed -n '4,16p' "$0"; exit 2; }
+needs=()
+while [ "${1:-}" = --needs ]; do
+  needs+=("$(git rev-parse --verify "${2:?}^{commit}")") || exit 2
+  shift 2
+done
+[ $# -ge 2 ] || usage
+if [ "$1" = --answer ]; then
+  cat "$(git rev-parse --absolute-git-dir)/port-trains/done/$2" 2>/dev/null || { echo "$2 waits"; exit 3; }
+  exit
+fi
 message=""
 [ "$1" = --commits ] || message=$(realpath "$1")
 shift
@@ -30,7 +39,7 @@ queue="$store/port-trains"
 mkdir -p "$queue/done"
 
 # try takes the lock $1 if it is free. A run that died loses it. It starts no process while somebody
-# holds the lock: forty scripts may be waiting.
+# holds the lock.
 try() {
   local lock="$store/$1.lock" owner=""
   if [ -d "$lock" ] || ! mkdir "$lock" 2>/dev/null; then
@@ -44,7 +53,7 @@ free() { [ "$(cat "$store/$1.lock/pid" 2>/dev/null)" = $$ ] && rm -rf "$store/$1
 
 index="$store/port-index.$$"
 finish() {
-  free port-land; free port-train
+  free port-land
   rm -f "$index" "$index.lock"
 }
 trap finish EXIT
@@ -73,192 +82,18 @@ move() {
   echo "the push failed; the commit is on the local branch, and the next push takes it along"
 }
 
-# answer ends the wait of the commit with ticket $1: $2 is 0 if it landed, and stdin is the text.
-answer() {
-  { echo "$2"; cat; } > "$queue/done/$1.new" && mv -f "$queue/done/$1.new" "$queue/done/$1"
-  rm -f "$queue/$1"
-}
-
-# merged merges commit $3 with the parent $1 into the tree $2, in the process that stack started. It
-# leaves the new tree in "joined", and fails if they do not fit.
-merged() {
-  local clean name
-  printf '%s -- %s %s\n' "$1" "$2" "$3" >&"${merger[1]}"
-  IFS= read -r -d '' clean <&"${merger[0]}" && IFS= read -r -d '' joined <&"${merger[0]}" || return 1
-  while IFS= read -r -d '' name <&"${merger[0]}" && [ -n "$name" ]; do :; done
-  [ "$clean" = 1 ]
-}
-
-# stack reads lines "ticket commit" and puts at most $2 of the commits on top of $1. It leaves the
-# last one in "top", the lines of those that fit in "aboard", and the tickets that do not even fit
-# on $1 alone in "refused". A slow computer pays for every process, so one git does all merges.
-stack() {
-  local line ticket commit parent tree ground joined seat=0
-  local -a lines; local -A parents=()
-  top=$1; aboard=""; refused=""
-  mapfile -t lines
-  [ ${#lines[@]} -gt 0 ] || return 0
-  while read -r commit parent; do parents[$commit]=$parent; done < <(git log --no-walk=unsorted --format='%H %P' "${lines[@]#* }")
-  ground=$(git rev-parse "$1^{tree}"); tree=$ground
-  coproc merger { git merge-tree --stdin --name-only --no-messages 2>/dev/null; }
-  for line in "${lines[@]}"; do
-    [ $seat -lt "$2" ] || break
-    ticket=${line% *}; commit=${line#* }; parent=${parents[$commit]:-}
-    [ -n "$parent" ] || continue
-    if merged "$parent" "$tree" "$commit"; then
-      if [ "$joined" != "$tree" ]; then
-        if [ "$parent" = "$top" ]; then top=$commit
-        else top=$(git log -1 --format=%B "$commit" | git commit-tree "$joined" -p "$top" -F -); fi
-        tree=$joined
-      fi
-      aboard+="$line"$'\n'; seat=$((seat + 1))
-    elif ! merged "$parent" "$ground" "$commit"; then
-      refused+="$ticket"$'\n'
-    fi # otherwise it does not fit with one on board, and takes the next train
-  done
-  exec {merger[1]}>&-
-  wait "$merger_PID" 2>/dev/null
-  return 0
-}
-
-# couple puts the waiting commits on top of the tip. The file "train" holds the base, the tip and how
-# often CI looked at it, then a line "ticket commit" for each one on board, so that another script
-# can take over.
-couple() {
-  local base top aboard refused ticket commit limit=$seats
-  base=$(git rev-parse "refs/heads/$branch")
-  [ -f "$queue/half" ] && read -r limit < "$queue/half"
-  stack "$base" "$limit" < <(cd "$queue" && for ticket in [0-9]*-*[0-9]; do [ -f "$ticket" ] && read -r commit < "$ticket" && echo "$ticket $commit"; done)
-  for ticket in $refused; do
-    echo "Somebody changed the same lines meanwhile. Look at them and run this again." | answer "$ticket" 1
-  done
-  if [ "$top" = "$base" ]; then
-    while read -r ticket commit; do [ -n "$ticket" ] && echo "already on the branch" | answer "$ticket" 0; done <<< "$aboard"
-    return 1
-  fi
-  { echo "$base $top 1"; printf '%s' "$aboard"; } > "$queue/train.new" && mv -f "$queue/train.new" "$queue/train"
-}
-
-# depart sends the train with the tip $1 to CI. All checks use one branch, so that they share the
-# caches of CI; every push to it is a run of its own.
-depart() {
-  local tries=0
-  until git push -q -f origin "$1:refs/heads/port/check/all" 2>/dev/null; do
-    [ $((tries += 1)) -lt 6 ] || return 1
-    sleep $((RANDOM % 5 + 1))
-  done
-}
-
-# named prints the tickets on board that changed a file the errors in $1 name with a line. If there
-# are none, it prints those that changed a file in a package the errors name.
-named() {
-  local files dirs ticket commit found=""
-  files=$(grep -oE '(internal|cmd|tools)(/[A-Za-z0-9_.-]+)+\.go(:[0-9]+| (calls|imports))' "$1" | sed -E 's/(:| ).*//' | sort -u)
-  if [ -n "$files" ]; then
-    while read -r ticket commit; do
-      git diff --name-only "$commit^" "$commit" | grep -qxF -- "$files" && found+="$ticket"$'\n'
-    done < <(tail -n +2 "$queue/train")
-  fi
-  [ -z "$found" ] || { printf '%s' "$found"; return; }
-  dirs=$(grep -v 'build failed' "$1" | grep -oE '(internal|cmd|tools|formal|scripts|web|e2e|docs|server)(/[A-Za-z0-9_.-]+)+' | sed -E 's|/[^/]*\.[a-z]+$||' | sort -u)
-  tail -n +2 "$queue/train" | while read -r ticket commit; do
-    git diff --name-only "$commit^" "$commit" | sed -E 's|/[^/]*$||' | sort -u | grep -qxF -- "$dirs" && echo "$ticket"
-  done
-}
-
-# drive brings the train one step on: it couples a new one, looks at CI, or ends the journey.
-drive() {
-  local base tip look rest run state tickets ticket commit on count top aboard refused
-  if [ ! -f "$queue/train" ]; then
-    couple || return
-    read -r base tip look < "$queue/train"
-    depart "$tip" || { rm -f "$queue/train"; return; }
-    echo "train $tip leaves with $(($(wc -l < "$queue/train") - 1)) commits"
-    return
-  fi
-  read -r base tip look < "$queue/train"
-  read -r run state rest < <(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$tip" -q '.workflow_runs[] | select(.name == "Port check") | "\(.id) \(.status) \(.conclusion)"' 2>/dev/null | head -1)
-  if [ -z "${run:-}" ]; then # CI does not know it: the push was lost
-    [ -n "$(find "$queue/train" -mmin +5)" ] && rm -f "$queue/train"
-    return
-  fi
-  [ "$state" = completed ] || return
-  tickets=$(tail -n +2 "$queue/train"); count=$(echo "$tickets" | wc -l)
-
-  if [ "$rest" = success ]; then
-    try port-land || return
-    on=$(git rev-parse "refs/heads/$branch")
-    if [ "$on" != "$base" ]; then
-      # Only documents may have come in between. Anything else has to be checked together.
-      if code "$base" "$on"; then free port-land; rm -f "$queue/train"; return; fi
-      tip=$on
-      stack "$on" "$count" <<< "$tickets"; tip=$top
-      [ "$(wc -l <<< "${aboard%$'\n'}")" = "$count" ] || { free port-land; rm -f "$queue/train"; return; }
-    fi
-    move "$on" "$tip" || { free port-land; return; }
-    free port-land
-    while read -r ticket commit; do git log -1 --format='committed %s' "$commit" | answer "$ticket" 0; done <<< "$tickets"
-    rm -f "$queue/train" "$queue/half"
-    return
-  fi
-
-  if [ "$rest" = failure ]; then
-    gh run view "$run" --log-failed 2>/dev/null | cut -f3- | cut -d' ' -f2- | grep -vE 'no test files|build failed|go: downloading|^\s*ok\s|coverage: ' | tail -90 > "$queue/errors"
-    [ -s "$queue/errors" ] || return
-    on=$(named "$queue/errors")
-    [ "$count" = 1 ] && on=${tickets%% *}
-    if [ -n "$on" ] && { [ "$count" = 1 ] || [ "$(echo "$on" | wc -l)" -lt "$count" ]; }; then
-      for ticket in $on; do
-        { echo "CI refused the train, and the errors name files of this commit."
-          echo "https://github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner)/actions/runs/$run"
-          cat "$queue/errors"; } | answer "$ticket" 1
-      done
-      rm -f "$queue/train" "$queue/half"
-      return
-    fi
-    if [ "$look" = 1 ]; then # nobody is named: a test may have failed by chance
-      gh run rerun "$run" --failed > /dev/null 2>&1 && sed -i '1s/ 1$/ 2/' "$queue/train"
-      return
-    fi
-    echo $(((count + 1) / 2)) > "$queue/half" # half of them next time, until the one is found
-  fi
-  rm -f "$queue/train" # red with nobody named, or cancelled
-}
-
-# board puts the commit $1 in the queue and prints its ticket.
+# board puts the commit $1 in the queue and says how to ask for it.
 board() {
   local ticket
   ticket=$(date +%s%N)-$$
+  [ ${#needs[@]} -eq 0 ] || echo "$1 ${needs[*]}" >> "$queue/needs"
   echo "$1" > "$queue/$ticket.new" && mv "$queue/$ticket.new" "$queue/$ticket"
-  echo "$ticket"
-}
-
-# await drives the train or waits for it until the ticket $1 has an answer, and prints that.
-await() {
-  local code looked
-  until [ -f "$queue/done/$1" ]; do
-    looked=0
-    [ -r "$queue/looked" ] && read -r looked < "$queue/looked"
-    # One look at CI every half minute is enough for everybody.
-    if [ $((EPOCHSECONDS - ${looked:-0})) -ge 30 ] && try port-train; then
-      echo "$EPOCHSECONDS" > "$queue/looked"
-      drive
-      free port-train
-    fi
-    [ -f "$queue/done/$1" ] || sleep $((RANDOM % 20 + 20))
-  done
-  { read -r code; cat; } < "$queue/done/$1"
-  return "$code"
+  echo "$1 waits for CI. Ask for it with: scripts/port-commit.sh --answer $ticket"
 }
 
 if [ -z "$message" ]; then
-  tickets=(); failed=0
-  for commit in "$@"; do tickets+=("$(board "$(git rev-parse --verify "$commit^{commit}")")"); done
-  for ticket in "${tickets[@]}"; do
-    await "$ticket" || { echo "NOT COMMITTED: $(git log -1 --format='%h %s' "$1")"; failed=1; }
-    shift
-  done
-  exit $failed
+  for commit in "$@"; do board "$(git rev-parse --verify "$commit^{commit}")"; done
+  exit
 fi
 
 # The picture: a commit with the given paths as they are now, on top of the branch.
@@ -288,6 +123,4 @@ if ! code "$base" "$commit"; then
   exit
 fi
 
-ticket=$(board "$commit")
-echo "$commit waits for the next train, ticket $ticket"
-await "$ticket" || { echo "NOT COMMITTED: $commit. Your files are unchanged."; exit 1; }
+board "$commit"
