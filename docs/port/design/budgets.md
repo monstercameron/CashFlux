@@ -1,0 +1,197 @@
+# Budgets
+
+## 1. Question and kind
+
+**What can I still spend, and if something ran over, where does the money come from?** A **plan**. On an ordinary day people look at one budget and leave. On a bad day they move money. Once a month they plan the next one. Everything rarer starts from "More". New households start with the simple method; the others are in "More", "How you budget".
+
+## 2. The answer
+
+From `Page.Opening` (section 9). Keys start with `web.budgets.answer.`; these messages are not repeated in section 8. `{day}` is the last day in view, written by `design.Day`.
+
+| Case | Key | Sentence |
+|---|---|---|
+| On track | `fine` | Your budgets are on track, with **$512** left until Mar 31. |
+| One over | `over`, then `rest` | Groceries is **$38 over**. The other budgets have $474 left until Mar 31. |
+| Several over | `overMany`, then `rest` | One: {count} budget is **{amount} over**. Other: {count} budgets are **{amount} over** together. |
+| Nothing left | `spent` | Your budgets are used up until Mar 31. |
+| Only saving budgets | `saving` | You have put aside **$250** of $400 this month. |
+| Past | `past.fine`, `past.over` | In February you stayed **$213** inside your budgets. / February ended **$96 over**. |
+| Future | `next.fits`, `next.over`, `next.plain` | April's plan uses **$3,720** of the $4,200 you expect. / April's plan is **$140 more** than you expect to come in. / April's plan comes to **$3,720**. |
+| Zero-based, added at the end | `toPlan`, `allPlanned` | **$480** of your income is not planned yet. / All your income is planned. |
+| Flex | `flex.left`, `flex.over`, `flex.none` | You have **$312** left for everyday spending until Mar 31. / Everyday spending is **$58 over**. / Set an amount for everyday spending to see what is left. |
+| A rate is missing | `partial`, `unknown` | That leaves out amounts in CHF, which have no exchange rate. / Add an exchange rate for CHF to see what is left. |
+| No budgets | none | The empty view speaks (section 5). |
+
+Figures in bold are `design.Figure`, Bad when over, otherwise Plain. "Left" is what the budgets still allow after bills still to be paid. Home says what the accounts allow, so this page never says "You can spend". Attention is `Page.Concerns`: at most three, ranked by the kernel, worded in section 8.
+
+## 3. Wireframes
+
+Phone, 360 px: the page, one budget, moving money.
+
+```
+┌────────────────────────────────┐ ┌──────────────────────────────┐ ┌──────────────────────────────┐
+│ Budgets            More ▾  [+] │ │ Groceries                    │ │ Move money to Groceries      │
+│ ‹ March 2026 ›      Everyone ▾ │ │ $38 over, 9 days left        │ │ Amount                       │
+│ Groceries is $38 over. The     │ │ ████████████████████│███████ │ │ [ $38.00                   ] │
+│ other budgets have $474 left   │ │ $638 of $600       Day 22/31 │ │ Take it from                 │
+│ until Mar 31.                  │ │ 14 payments instead of 9     │ │ (•) Other budgets            │
+│ ▌Groceries is $38 over, with   │ │ in February.                 │ │  [x] Health $38, keeps $32   │
+│ ▌9 days left.     [Move money] │ │ [Move money]  Edit    More ▾ │ │  [ ] Clothes $80 free        │
+│ ▌Dining out will be about $42  │ │                              │ │  [ ] Kids $60 free           │
+│ ▌over by Mar 31.     [See why] │ │ Where it went                │ │  Show 6 more                 │
+│ Needs a look                   │ │ Costco, Mar 14       $286.40 │ │ ( ) Groceries in April       │
+│ Groceries            $38 over  │ │ Aldi, yesterday      $241.15 │ │ ( ) Nowhere, just allow more │
+│ ████████████████████│████████  │ │ Corner shop, Friday  $110.45 │ │ For                          │
+│ $638 of $600       Move money  │ │ All 14 transactions          │ │ (•) March 2026 only          │
+│ Dining out           $28 left  │ │                              │ │ ( ) March 2026 and every     │
+│ ████████████████████│███░░░░░  │ │ This period's amount         │ │     month after it           │
+│ $172 of $200                   │ │ Set amount           $600.00 │ │                              │
+│ On track                       │ │ Earlier periods            ▸ │ │ [Move $38]           Cancel  │
+│ Clothes              $80 left  │ │ Note                       ▸ │ │                              │
+│ Phone & internet  $50 for bills│ │                              │ │                              │
+└────────────────────────────────┘ └──────────────────────────────┘ └──────────────────────────────┘
+```
+
+From 56.25 rem, beside the rail. Pressing "of $600" changes the amount in place. From 48 to 56.25 rem the rows look the same and the two panels come below the list.
+
+```
+ Budgets                                  ‹ March 2026 ›  Everyone ▾  More ▾   [Add budget]
+ Groceries is $38 over. The other budgets have $474 left until Mar 31.
+ ▌Groceries is $38 over, with 9 days left.                                      [Move money]
+ ┌ Needs a look ──────────────────────────────────────────────┐ ┌ $480 is not planned yet ─────┐
+ │ Groceries     $638 of [$600]  ████████│███  $38 over [Move]│ │ ██████████████▒▒▒░░          │
+ │ Dining out    $172 of [$200]  ████████│█░░  $28 left       │ │ Budgets               $3,170 │
+ │ On track                                                   │ │ Saving                  $550 │
+ │ Clothes         $0 of [$80]   ░░░░░░░░│░░░  $80 left       │ │ Not planned             $480 │
+ │ Saving up                                                  │ │ Income you count on   $4,200 │
+ │ Holiday       $150 of [$250]  ██████░░░░░░  $100 to go     │ ├ No budget counts $85 ────────┤
+ └────────────────────────────────────────────────────────────┘ │ Haircuts   $45 [Give it a …] │
+```
+
+## 4. Parts
+
+`open`, `edit`, `cover` and `track` open the page's single `design.Drawer`; its `Key` is the parameter with its value. There is never a second drawer on top.
+
+| Part | Component | Data | Action |
+|---|---|---|---|
+| Head | `design.Page`: `Scope` is `design.Period` and, with two or more members, `design.MemberFilter`; `Main` "Add budget", `MainWhen` when `CanEdit` and there are budgets, `MoreFn` | `Page.Today`, `CanEdit`, `Members` | "Plan {month}" `?open=plan&month=<the next one>`, "Finish {month}" `?open=close`, "Change all amounts" `?open=adjust`, "Whole year" `?view=year`, "How you budget" `?open=rules` |
+| Budgets | `design.Rows` with `Groups` and in each row `Href`, `Meter` and `Value`, grouped by `Line.Standing` | `Page.Budgets` | The name links to `?open=<id>`. "Move money" only when over or short for bills. From 48 rem the limit is a button that becomes a `stopgap.CalcField`: Enter or leaving saves with `SavePlan{Day, Changes}`, Escape cancels, focus returns to it |
+| Your plan | `widgets.Panel`, `Collapsible`, open at first for zero-based only; `stopgap.ShareBar`, then `widgets.Descriptions` `Inline` | `Income`, `Received`, `CarriedIn`, `Planned`, `Saved`, `Unassigned`, `Opening.Basis` | "Saving accounts" `?open=saving`, "Change" `?open=rules`, "Decide what gets it" links to `/allocate` |
+| No budget counts it | `design.Rows`, left out when empty | `Unbudgeted`, `Untracked` | "Give it a budget" `?track=<category>`; without a category "Sort them" links to `/transactions?category=none` |
+| One budget | `design.Record`: the reading and the sentence for `Why.Reason` as its answer, `stopgap.TargetMeter`, then sections for shops, bills and the parts of the amount (`widgets.Descriptions`); earlier periods, target and note in a `kit.Disclosure` each | `Why(id, day)` with the additions of section 9 | "Move money" (primary when over, else secondary), "Edit" `?edit=<id>`, a link to `/transactions?budget=<id>&from=<first>&to=<last day>`. More: "Lower to what was spent" `Release` (when `CanRelease`), "Pause the target" or "Resume the target" `PauseTarget`, "Stop the monthly top-up" `StopStandingCover`, "Remove budget" `Remove` |
+| Add, edit | `design.Editor`. Shown: category (`design.PickInput`; its last option "New category" shows a text field), amount (`design.AmountInput`; its help names the usual amount, with a button to take it), how often (a `FieldSelect`). In a `design.Fold` "More choices": name, also count, tags, limit or saving, whose, currency (when adding), carry over, for how many periods and since when, target with amount, day or goal, method, name in formulas, note, own fields | `Choices`, `Usual`, `Why.Form` | `Add`, `Edit`, `StartCarryOver`. The caret starts at the category, when editing at the amount |
+| Move money | Own body: `stopgap.CalcField`, `kit.RadioGroup` source, a `kit.Checkbox` per budget in `stopgap.ShowMore` (`Limit` 3), `kit.RadioGroup` duration | `CoverOffer(ask)`, asked again on each change: it splits the amount and says what each keeps | Other budgets and next month: `Cover`. Nowhere: `Raise`. The caret starts in the amount, which holds what is missing. `?cover=all` lists the overspent budgets with a checkbox each instead of the amount. A saving budget offers only "Nowhere" |
+| Give it a budget | `kit.RadioGroup`: its own (amount, prefilled) or inside another (`kit.Select`, and a checkbox to raise that by the usual amount) | `Usual`, `Choices` | `SavePlan` with `New`, or `Changes` with `AlsoCount` |
+| Plan a month | `kit.Segmented` "Start with"; a sentence with the total; "Give out at most" `CalcField` with "Fit the rest"; per budget a `CalcField` and a `kit.Checkbox` "Keep"; last group "Not in a budget yet", each with a checkbox | `Proposal(ask)` | `SavePlan(Proposal.Plan)`. Changing an amount ticks "Keep"; another start only changes what is not kept |
+| Finish a month | `widgets.Stepper`, `NonLinear`, `Vertical` on phones, steps with nothing to decide left out: Overspent, Left over, One-time additions, Next month | `Closing(day, member)`, `Leftover(member)` | `Cover`; `SetLeftoverRule`, then `MoveLeftover` or `SkipLeftover` (before the month has ended it only says what will happen); `CopyRaises`; a link to `?open=plan`. Each step runs at once, with Undo |
+| Change all amounts | `kit.NumberField`, `kit.RadioGroup` duration, a sentence with before and after, a `kit.Disclosure` with each budget | `AdjustPreview` | `AdjustAll` with the stamps of the preview |
+| How you budget | `kit.RadioGroup` method; `kit.RadioGroup` income with a `NumberField`, `CalcField` or `kit.MultiSelect` under the chosen one; `kit.Switch` leftover. Each change saves by itself | `Rules` | `SetMethod`, `SetIncome`, `SetPoolLeftover`; "Sort categories" `?open=categories` with flex; a link to `/settings` for week start and pay days |
+| Saving accounts | A `CalcField` per account that saves when left; "Share {amount} equally" | `Page.Savings`, `Unassigned` | `SetMonthlySavings`, `SpreadSavings`, "Use for the goal too" `MatchGoal`; links to `/accounts` and `/goals` |
+| Sort categories | A `kit.Select` per category: everyday, bill, now and then | `Classes` | `Classify` |
+| Whole year | `widgets.MatrixTable` in place of the list and panels; on phones `ActivePeriod` shows one month at a time. A cell says what was spent, "$38 over", or the planned amount in months ahead. Two last rows: all budgets, and what bills and goals expect | `Year(year, member)` | `design.Period` steps years; `OnActivate` opens `?open=<id>&month=<month>`; "See spending by category" links to `/reports` |
+| Flex | The list becomes "Everyday spending" with a meter and an amount to change, where it went, "Bills" (paid, or expected), "Now and then" (set aside, spent). "Your plan" and "No budget counts it" are left out | `Page.Pool` | `SetFlexAmount` |
+
+## 5. States
+
+- **Loading**: `design.Load`, `Lines` 8. Another month keeps the old rows until the new ones are there. Drawers wait for their data (`DrawerOpts.Ready`).
+- **Empty**: "Decide where your money goes" with "Plan from what you usually spend" (`?open=plan&start=usual`) and "Add budget". With a member chosen: "Ana has no budgets", "Show everyone".
+- **Failed**: the list, a drawer and the year fail on their own, each with "Try again".
+- **Read-only**: `CanEdit` false. No buttons, no amount fields, only "Whole year" in "More". Drawers stay readable.
+- **Conflict**: the form keeps what was typed (`design.Editor`). Moving money, planning and changing all amounts read again, say so and keep what was chosen. **Gone**: `design.Gone`.
+- **Partial**: `design.Total` names the currencies; a budget without figures is a row under "No figures" that links to `/settings?section=currencies`.
+- **Future month**: "$600 planned", empty bar, no marker. **Past month**: "$20 left over", no marker. **First days of a period**: no projection.
+
+## 6. What moved, merged or went away
+
+| Before | Now |
+|---|---|
+| Summary, attention, cards, table and explain panel with the same facts | One answer, one list, one drawer |
+| Cover, cover all, raise, fund from others, borrow from next period | **Merged** into "Move money" |
+| Plan next month, build from past spending, 50/30/20, tracking several categories | **Merged** into "Plan a month": three starts and a last group |
+| Leftover card and its settings, month close, copying additions | **Merged** into "Finish a month"; attention offers it when leftover is due |
+| Method, income basis and its explanation, roll leftover forward | "How you budget", shown in "Your plan" |
+| Savings per account | A figure in "Your plan", its drawer behind it |
+| Coming up, recurring items by budget | Each budget lists its bills; step forward for later months. Bills no budget counts move to Bills & recurring |
+| Categories and tags dialog, notes, linked goal, tasks, bills, amount per day, carried and added money, last month | Drawer and form. Last month became the last six periods; to-dos link to `/todo?about=budget:<id>` |
+| Asking the AI why; link to `/smart` | "Ask the assistant" in the drawer, `/assistant?about=budget:<id>`. `/smart` is not linked |
+| Delete asks first; restore points | Runs at once; Undo takes back all of it |
+| Periods other than a month or a year | **Dropped.** Each budget keeps its own; the drawer lists earlier ones |
+| Six sort orders, density, table view, search | **Dropped.** What needs a look comes first, the rest by name, in one compact row |
+| Ratios, "use all" and formulas for shares | **Dropped.** The kernel splits; moving twice gives any split |
+| Slider from lean to generous, 3 or 6 months, moving categories between needs and wants | **Dropped.** The usual amount leaves out spikes, and every amount can be typed |
+| Copying another budget; notes per period; ticking "I want to change all" | **Dropped.** The form needs three fields; nothing showed those notes; preview and Undo replace the tick |
+| Keys for search, planning and explaining | **Dropped** with their panels |
+
+Baseline defects: amounts and days are checked at their fields, category and budget are added together, bringing the plan down rounds the percentage down, a share that leaves out an account says so, missing currencies are named, and every text is in `Copy`.
+
+## 7. Addresses and keys
+
+The words of the design language. `/budgets` with `month=2026-04`, `member=<id>`, `view=year` (the year of the month), and at most one of `open=<id>` (a budget), `open=new` (with `category=<id>`), `open=plan` (plans the month in view; with `start=usual|split`), `open=close|adjust|rules|saving|categories`, `edit=<id>`, `cover=<id>`, `cover=all`, `track=<category id>`. Opening uses `Navigate` with the whole address, so Back closes a drawer and month and member stay.
+
+`n` adds, `[` and `]` change the month, only while no drawer is open and no field has the caret. In the list the arrow keys move and Enter opens. Escape closes the drawer; focus returns to what opened it, or to the page title if that is gone. "Move money" announces a new split once typing stops.
+
+## 8. Copy
+
+`internal/webui/pages/budgets/copy.go`. Keys start with `web.budgets.`; a second key that starts with a dot has the same beginning.
+
+| Part | Messages |
+|---|---|
+| Page | `title` Budgets<br>`add` Add budget<br>`empty.title` Decide where your money goes<br>`empty.text` A budget says how much you want to spend on something. Start from what you spent in recent months, or add one yourself.<br>`empty.plan` Plan from what you usually spend<br>`empty.member` {name} has no budgets<br>`everyone` Show everyone<br>`list` Budgets<br>`more.plan` Plan {month}<br>`more.close` Finish {month}<br>`more.adjust` Change all amounts<br>`more.year` Whole year<br>`more.rules` How you budget |
+| Attention | `alert.over` One: {budget} is {amount} over, with {count} day left. Other: {budget} is {amount} over, with {count} days left.<br>`alert.over.last` {budget} is {amount} over. Its last day is today.<br>`alert.over.past` {budget} ended {amount} over.<br>`alert.many` One: {count} budget is {amount} over. Other: {count} budgets are {amount} over together.<br>`alert.pace` {budget} will be about {amount} over by {day}.<br>`alert.bills` {budget} needs {amount} more for bills due by {day}.<br>`alert.plan` Your budgets give out {amount} more than comes in.<br>`alert.income` {amount} of the income you count on has not come in yet.<br>`alert.funds` Saving for yearly bills needs {amount} more a month than is left.<br>`alert.leftover` {month} left {amount} in your budgets.<br>`alert.rate` One: {count} budget cannot be worked out without an exchange rate for {currencies}. Other: {count} budgets cannot be worked out without an exchange rate for {currencies}.<br>Buttons: `alert.see` See why (`?open=<id>`), `.replan` Change the plan (`?open=plan`), `.lower` Lower this month (`?open=adjust`), `.goals` See goals (`/goals`), `.decide` Decide what happens to it (`?open=close&month=<that month>`), `.rate` Add rate (`/settings?section=currencies`); over and bills use `row.move` (`?cover=<id>` or `all`) |
+| List | `group.look` Needs a look<br>`group.track` On track<br>`group.saving` Saving up<br>`group.unknown` No figures<br>`row.over` {amount} over<br>`row.left` {amount} left<br>`row.used` All used<br>`row.bills` {amount} for bills<br>`row.billsShort` {amount} short for bills<br>`row.toGo` {amount} to go<br>`row.reached` Reached<br>`row.ended` {amount} left over<br>`row.short` {amount} short<br>`row.planned` {amount} planned<br>`row.near` Nearly used up<br>`row.pace` About {amount} over by {day} at this pace<br>`row.rate` Needs an exchange rate for {currencies}<br>`row.of` {spent} of {limit}; `.week` … this week; `.twoWeeks` … these two weeks; `.half` … this half month; `.quarter` … this quarter; `.year` … this year<br>`row.envelope` {spent} spent, {amount} in the envelope<br>`row.marker` Day {day} of {days}<br>`row.move` Move money<br>`row.change` Change the amount for {budget}, now {amount}<br>`row.changeHelp` From {month} on<br>`row.changed` {budget} is {amount} from {month} on |
+| No budget | `none.title` No budget counts {amount}<br>`none.category` Without a category<br>`none.give` Give it a budget<br>`none.sort` Sort them<br>`track.title` Give {category} a budget<br>`track.new` A budget of its own<br>`track.in` Count it in another budget<br>`track.raise` Raise that budget by {amount}<br>`track.save` Save budget<br>`track.saved` {category} has a budget now |
+| Your plan | `plan.free` {amount} is not planned yet<br>`plan.full` All your income is planned<br>`plan.over` The plan is {amount} more than your income<br>`plan.noIncome` Say what you earn to see if the plan fits<br>`plan.label` Where the income goes<br>`plan.budgets` Budgets<br>`plan.saving` Saving<br>`plan.rest` Not planned<br>`plan.tooMuch` Over your income<br>`plan.income` Income you count on<br>`plan.received` Come in so far<br>`plan.carried` Left from last month<br>`plan.average` One: From last month. Other: The average of the last {count} months<br>`plan.fixed` The amount you set<br>`plan.change` Change<br>`plan.allocate` Decide what gets it<br>`plan.accounts` Saving accounts |
+| One budget | `open.days` One: {reading}, {count} day left. Other: {reading}, {count} days left<br>`open.perDay` {amount} a day until {day}<br>`why.one-shop` {shop} got {amount}, most of what is over.<br>`why.more-often` {count} payments instead of {before} in {period}.<br>`why.pricier` Payments were {amount} on average, up from {before}.<br>`why.too-fast` At this pace it will be about {amount} over by {day}.<br>`why.no-single-cause` One: It comes from {count} payment. Other: It adds up from {count} payments, with no single cause.<br>`open.shops` Where it went<br>`open.shop` {shop}, {day}<br>`open.all` One: The transaction. Other: All {count} transactions<br>`open.bills` Still to pay<br>`open.bill` {bill}, {day}<br>`open.setAside` {bill}, set aside for later<br>`open.amount` This period's amount<br>`open.base` Set amount<br>`open.carried` From {period}<br>`open.raised` Added this period<br>`open.earlier` Earlier periods<br>`open.standing` Other budgets top this up every month<br>`open.goal` Saves for {goal}<br>`open.target` Target<br>`open.paused` Paused until {day}<br>`open.note` Note<br>`open.tasks` One: {count} open to-do. Other: {count} open to-dos<br>`open.ask` Ask the assistant<br>`open.edit` Edit<br>`open.release` Lower to what was spent<br>`open.released` {budget} lowered to {amount}<br>`open.pause` Pause the target<br>`open.pausedNow` Target paused<br>`open.resume` Resume the target<br>`open.resumed` Target resumed<br>`open.stop` Stop the monthly top-up<br>`open.stopped` Monthly top-up stopped |
+| Form | `form.add` Add budget<br>`form.edit` Edit budget<br>`form.category` What is it for?<br>`form.new` New category<br>`form.newName` Name of the new category<br>`form.amount` Amount<br>`form.usual` You usually spend about {amount}<br>`form.use` Use {amount}<br>`form.from` Counts from {month} on. Earlier months keep theirs.<br>`form.period` Starts again<br>`period.weekly` Every week; `.biweekly` Every two weeks; `.semimonthly` Twice a month; `.monthly` Every month; `.quarterly` Every three months; `.yearly` Every year<br>`form.more` More choices<br>`form.name` Name<br>`form.nameHelp` Leave it empty to use the category's name.<br>`form.also` Also count<br>`form.tags` Tags<br>`form.saving` This is an amount to save, not a limit<br>`form.owner` Whose<br>`form.shared` Everyone's<br>`form.currency` Currency<br>`form.carry` Carry over what is left<br>`form.carryMax` At most this many periods<br>`form.carryFrom` Carry over since<br>`form.target` Target<br>`target.none` None; `.refill-up-to` Fill up to; `.set-aside` Set aside each month; `.by-date` Reach by a day<br>`form.targetAmount` Target amount<br>`form.targetDate` Reach it by<br>`form.goal` For the goal<br>`form.method` Method<br>`form.methodSame` Same as the household<br>`form.formula` Name in formulas<br>`form.note` Note<br>`form.save` Save budget<br>`form.added` Budget added<br>`form.addedWith` Budget and category "{category}" added<br>`form.saved` Budget saved<br>`form.remove` Remove budget<br>`form.removed` Budget removed. Its transactions stay. |
+| Move money | `move.title` Move money to {budget}<br>`move.all` Move money to overspent budgets<br>`move.amount` Amount<br>`move.from` Take it from<br>`move.others` Other budgets<br>`move.next` {budget} in {month}<br>`move.new` Nowhere, just allow more<br>`move.free` {amount} free<br>`move.gives` {amount}, keeps {left}<br>`move.kept` {amount} is kept for its bills<br>`move.short` The chosen budgets can give {amount} less than that. Choose more, or lower the amount.<br>`move.nothing` No other budget has money free<br>`move.for` For<br>`move.once` {month} only<br>`move.always` {month} and every month after it<br>`move.more` Show {count} more<br>`move.less` Show fewer<br>`move.save` Move {amount}<br>`move.saveNew` Allow {amount} more<br>`move.done` Moved {amount} to {budget}<br>`move.doneAll` One: Moved {amount} to {count} budget. Other: Moved {amount} to {count} budgets<br>`move.doneNew` {budget} may spend {amount} more |
+| Plan a month | `next.title` Plan {month}<br>`next.start` Start with<br>`next.now` Today's amounts<br>`next.usual` What you usually spend<br>`next.split` 50/30/20<br>`next.splitHelp` Half for needs, 30% for wants, 20% for saving<br>`next.gives` This gives out {amount} of {income}<br>`next.over` This is {amount} more than your income<br>`next.total` This gives out {amount}<br>`next.max` Give out at most<br>`next.fit` Fit the rest<br>`next.noFit` The amounts you keep already come to {amount}<br>`next.keep` Keep<br>`next.keepFor` Keep the amount for {budget}<br>`next.row` {spent} spent in {month}, now {amount}<br>`next.missing` Not in a budget yet<br>`next.include` Add a budget for {category}<br>`next.empty` There is no spending to plan from yet<br>`next.save` Save the plan<br>`next.saved` One: {month} is planned, {count} budget changed. Other: {month} is planned, {count} budgets changed |
+| Finish a month | `close.title` Finish {month}<br>`close.nothing` Nothing is left to decide for {month}<br>`close.over` Overspent<br>`close.left` Left over<br>`close.leftText` Your budgets have {amount} left<br>`close.leftLess` {goal} can take {amount} of it now<br>`close.leftNone` {goal} cannot take more. Review your goals.<br>`close.wait` You can move what is left when {month} has ended<br>`close.pool` What is left is added to next month's income<br>`close.goal` Goal<br>`close.move` Move {amount} to {goal}<br>`close.moved` {amount} set aside for {goal}<br>`close.skip` Leave it<br>`close.skipped` Left as it is<br>`close.raises` One-time additions<br>`close.raisesText` Allow the same again in {month}?<br>`close.copy` One: Repeat {count} addition. Other: Repeat {count} additions<br>`close.copied` Additions repeated in {month}<br>`close.next` Next month<br>`close.income` {amount} came in, you counted on {income}<br>`close.done` Done |
+| All amounts | `all.title` Change all amounts<br>`all.percent` Change by<br>`all.help` 5 is 5% more, -10 is 10% less<br>`all.result` One: {count} budget goes from {before} to {after}. Other: {count} budgets go from {before} to {after} together<br>`all.mixed` One: {count} budget changes. Other: {count} budgets change, in different currencies<br>`all.each` Each budget<br>`all.row` {before} becomes {after}<br>`all.left` Left out: {budgets}<br>`all.always` From {month} on<br>`all.save` Change amounts<br>`all.done` One: {count} amount changed. Other: {count} amounts changed |
+| How you budget | `rules.title` How you budget<br>`rules.method` Method<br>`method.simple` Limits: only for what you want to watch<br>`method.zero-based` Plan everything: all income goes somewhere<br>`method.envelope` Envelopes: what is left stays in its envelope<br>`method.flex` One amount: for all everyday spending<br>`rules.income` Income you count on<br>`income.all` Everything that came in<br>`income.paychecks` Only payments of at least<br>`income.categories` Only these categories<br>`income.fixed` A fixed amount a month<br>`income.months` Average over months<br>`rules.leftover` Add what last month left to this month's income<br>`rules.saved` Changes saved<br>`rules.settings` Week start and pay days |
+| Saving | `save.title` Saving each month<br>`save.goal` For {goal}<br>`save.reached` {goal} is reached<br>`save.match` Use {amount} for the goal too<br>`save.matched` Goal updated<br>`save.saved` {account} gets {amount} a month<br>`save.share` Share {amount} equally<br>`save.shared` {amount} shared<br>`save.accounts` Accounts<br>`save.goals` Goals<br>`save.empty` Add a savings account to plan what it gets |
+| Flex | `flex.everyday` Everyday spending<br>`flex.where` Where it went<br>`flex.bills` Bills<br>`flex.paid` Paid<br>`flex.expected` {amount} expected<br>`flex.irregular` Now and then<br>`flex.aside` {amount} a month set aside<br>`flex.spent` {amount} spent<br>`flex.saved` Everyday amount saved<br>`classes.title` Sort categories<br>`class.flex` Everyday; `.fixed` Bill; `.non-monthly` Now and then<br>`classes.save` Save categories<br>`classes.saved` Categories saved |
+| Year | `year.title` Budgets in {year}<br>`year.sum` Year<br>`year.total` All budgets<br>`year.expected` Expected by bills and goals<br>`year.help` A month shows what was spent, or by how much it was over. Months ahead show the plan.<br>`year.left` Left out for want of an exchange rate: {budgets}<br>`year.month` Back to the month<br>`year.reports` See spending by category |
+
+## 9. Missing
+
+**Shared parts.** From the other designs this page uses `RowList`, `Row.Meter`, `Row.Href`, `MemberFilter`, `PlotValue` (dashboard), `Record`, `AmountInput`, `NumberInput`, `Fold`, `EditorOpts.Equal` (accounts; the editor **panics** on `budgets.Draft` without it), `Groups` in `RowsOpts` and `PickInput` (to-do). New, most needed first:
+
+```go
+// Period is the scope in the head, ‹ March 2026 ›. Month is "2026-03"; empty is the one with today. Year steps by twelve months.
+func Period(ctx context.Context, o PeriodOpts) h.Node
+type PeriodOpts struct { Month rx.Getter[string]; Set func(month string); Today rx.Getter[time.Time]; Year rx.Getter[bool] }
+func MonthDays(month string, today time.Time) (from, to time.Time)
+
+// Row gains Value, words at the right edge in place of Total and in its Tone ("$38 over", "Reached"), and Adjust.
+// Adjust turns an amount in Detail into a button that opens a CalcField in the row, from 48 rem. For Goals, Debt and Allocate too.
+type Adjust struct { Label, Help string; Amount money.Money; Save func(context.Context, money.Money) (kernel.Receipt, error); Saved kit.Text }
+
+PageOpts.MoreFn rx.Getter[[]widgets.MenuEntry] // "Plan April" depends on the month, the rest on CanEdit
+func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) []string, set func(*T, []string)) widgets.FormField[T] // kit.MultiSelect; tags too
+func SwitchInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) bool, set func(*T, bool)) widgets.FormField[T]
+func CustomInputs[T any](model *validate.TypedForm[T], fields []customfields.Def, get func(T) map[string]any, set func(*T, map[string]any)) []widgets.FormField[T]
+```
+
+**Kernel**, `internal/kernel/budgets`, most needed first. All queries take a `context.Context` and return an `error` too.
+
+```go
+// Page: Today time.Time; CanEdit bool; Members []Choice; Opening Opening; Concerns []Concern
+type Opening struct { Case Case; BudgetID, Budget string; Basis IncomeKind; Count, Months int; Amount, Left, Of kernel.Total }
+type Concern struct { Kind ConcernKind; BudgetID, Budget string; Count, DaysLeft, Hundredths int; Amount money.Money; Day time.Time; Missing []string }
+// Line: Stamp kernel.Stamp; Standing Standing; By money.Money (over, short or to go; never negative); Elapsed, Day, Days, DaysLeft int; OwnerName string
+// Bill: Due time.Time. Pool: Everyday []Untracked. Why: Form Form; Earlier []PastPeriod; Goal *Choice; OpenTasks int; CanRelease bool; Counts []string
+CoverOffer(CoverAsk) CoverOffer // ask: Day, MemberID, To map[string]money.Money (nil: all overspent), FromIDs []string (nil: the kernel picks), FromNext bool
+type CoverOffer struct { Sources []Source; Moves []Move; Total, Short kernel.Total } // Source: ID, Name, Chosen, Free, Kept, Gives, After. Moves go to Cover
+Proposal(PlanAsk) Proposal // ask: Day, MemberID, Start, Kept map[string]money.Money, IncludeIDs []string, Max *money.Money
+type Proposal struct { Rows []ProposalRow; Total, Income, Kept kernel.Total; Unassigned *money.Money; Plan Plan } // Plan goes to SavePlan, stamps included
+Choices() Choices; Usual(UsualAsk) *money.Money // what the form offers; the usual amount for categories, tags and a period
+AdjustPreview(Adjustment) AdjustPreview; Closing(day time.Time, memberID string) Closing; Classes() []CategoryClass
+Rules() Rules; SetIncome(Income) kernel.Receipt; SetPoolLeftover(on bool) kernel.Receipt
+```
+
+- `Case` has one value per key in section 2, `ConcernKind` one per `alert` message. `Standing` is one of over, short for bills, heading over, near, fine, all used, for bills, saving, reached, ended, fell short, planned, unknown. `Page.Budgets` is sorted by group, then worst first or by name.
+- `Opening.Left` counts a budget that runs past the view with its share of the days. `Concern.Hundredths` is the change that fits the income received, rounded down. `Add` with an empty `Name` takes the main category's.
+
+**Widgets**: `PeriodPicker` cannot be one line with the month in words (GoWebFrameWidgets#198); `design.Period` stands in. `MatrixTable` cells have no tone and no second line (GoWebFrameWidgets#199); the words "$38 over" do for now. Row titles as links wait for GoWebFrameWidgets#202.
+
+**Other pages**: `/transactions` has to read `budget` (its categories and tags) with `from` and `to`, and `category=none`; `/assistant` has to read `about=budget:<id>`. `/recurring` has to name each item's budget and the bills that have none.
