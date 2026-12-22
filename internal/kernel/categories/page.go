@@ -34,6 +34,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if out.Income, err = v.side(Income); err != nil {
 			return Page{}, err
 		}
+		if out.Uneven, err = v.unevens(); err != nil {
+			return Page{}, err
+		}
 		out.Missing = slices.Compact(slices.Sorted(slices.Values(slices.Concat(out.Spending.Total.Missing, out.Income.Total.Missing))))
 		for _, c := range b.all {
 			unused, err := b.unused(c.ID)

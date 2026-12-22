@@ -253,6 +253,9 @@ Count, Matching, Unusedint
 Spending, IncomeSide
 // Twins are pairs with the same name in the same place, at most three, in the order of the lists.
 Twins[]Twin
+// Uneven is about the split transactions in the figures that count whole. A search changes nothing
+// about it.
+UnevenUneven
 }
 type Part struct {
 ID, Name, Colorstring
@@ -314,6 +317,22 @@ type Twin struct {
 ID, IntoID, Namestring
 // Parent is the name of the category they are in, or empty.
 Parentstring
+}
+type Uneven struct {
+// Count is how many there are, of spending and income together, and Total what they count for.
+// Like the figures, Total is without money that came back.
+Countint
+Totalkernel.Total
+// The rest is about the only one, and empty when there are several. Category is the name of its
+// own category, and empty when it has none or one that is gone.
+ID, Payee, Categorystring
+// Income reports that it is money that came in.
+Incomebool
+// Amount is what the transaction itself says, and Gap how far its parts are from that. Both are
+// in its own currency and not below zero.
+Amount, Gapmoney.Money
+// Over reports that the parts are more than the transaction. Otherwise they are short of it.
+Overbool
 }
 type Use struct {
 KindUseKind

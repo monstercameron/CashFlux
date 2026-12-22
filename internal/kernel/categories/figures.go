@@ -51,6 +51,8 @@ type figures struct {
 	// counts is the number of transactions of a category with those in it, and below that of those in
 	// it alone. One with lines in several of them counts once.
 	counts, below map[string]int
+	// uneven are the transactions whose parts do not add up to them.
+	uneven []lookback.Entry
 }
 
 // during adds up what was spent and came in from one day to another.
@@ -72,6 +74,9 @@ func (b *books) during(book *lookback.Book, base string, from, to time.Time) (*f
 
 // file adds a transaction to the side it is on and each of its lines to the category it is in.
 func (f *figures) file(kind Kind, entry lookback.Entry) error {
+	if uneven(entry) {
+		f.uneven = append(f.uneven, entry)
+	}
 	touched := map[*sum]bool{}
 	within, under := map[string]bool{}, map[string]bool{}
 	for _, line := range entry.Lines {

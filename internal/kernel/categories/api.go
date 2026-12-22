@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // API is everything a page can do with categories.
@@ -112,6 +113,28 @@ type Page struct {
 	Spending, Income        Side
 	// Twins are pairs with the same name in the same place, at most three, in the order of the lists.
 	Twins []Twin
+	// Uneven is about the split transactions in the figures that count whole. A search changes nothing
+	// about it.
+	Uneven Uneven
+}
+
+// Uneven is about split transactions whose parts do not add up to them. Each counts whole under its own
+// category, and its parts count nowhere.
+type Uneven struct {
+	// Count is how many there are, of spending and income together, and Total what they count for.
+	// Like the figures, Total is without money that came back.
+	Count int
+	Total kernel.Total
+	// The rest is about the only one, and empty when there are several. Category is the name of its
+	// own category, and empty when it has none or one that is gone.
+	ID, Payee, Category string
+	// Income reports that it is money that came in.
+	Income bool
+	// Amount is what the transaction itself says, and Gap how far its parts are from that. Both are
+	// in its own currency and not below zero.
+	Amount, Gap money.Money
+	// Over reports that the parts are more than the transaction. Otherwise they are short of it.
+	Over bool
 }
 
 // Standing is what the page says first.
