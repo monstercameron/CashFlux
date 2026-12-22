@@ -59,12 +59,12 @@ func Page(area accounts.API) router.PageFunc {
 		p.checks = design.Read(ctx, area.Checks)
 		p.opened = design.ReadBy(ctx, askedAt(rc), p.record)
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) {
-				if p.canUpdate(rx.Untracked()) && !p.asked(rx.Untracked()).open() {
-					p.open(panel{verb: openVerb, id: confirmID})
-				}
-			}, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if p.canUpdate(rx.Untracked()) && !p.asked(rx.Untracked()).open() {
+						p.open(panel{verb: openVerb, id: confirmID})
+					}
+				}},
 				Title: kit.Msg("web.accounts.title"),
 				Scope: func(ctx context.Context) h.Node {
 					return design.MemberFilter(ctx, rc, design.Field(p.data, members))

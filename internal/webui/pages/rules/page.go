@@ -48,12 +48,12 @@ func Page(area rules.API) router.PageFunc {
 		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), limit: rx.New(someTransactions), all: rx.New(false)}
 		p.load(ctx)
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) {
-				if p.data.Peek().CanEdit && !panelAt(rc)(rx.Untracked()).open() {
-					p.open(panel{verb: openVerb, id: design.OpenNew})
-				}
-			}, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if p.data.Peek().CanEdit && !panelAt(rc)(rx.Untracked()).open() {
+						p.open(panel{verb: openVerb, id: design.OpenNew})
+					}
+				}},
 				Title:    kit.Msg("web.rules.title"),
 				Main:     &widgets.Action{ID: "add", Label: kit.Msg("web.rules.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()},
 				MainWhen: p.canAdd,

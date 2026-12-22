@@ -38,12 +38,12 @@ func (r *review) draw(ctx context.Context) h.Node {
 	r.refresh = r.data.Reload
 	main := widgets.Action{ID: "main", Label: kit.Fn(func(t *rx.Track) string { return r.mainLabel(ctx, r.now(t)) }), OnClick: func() { r.main(ctx) }, Busy: r.do.IsBusy}
 	return h.Fragment(
-		h.Shortcut("n", func(h.Event) {
-			if now := r.now(rx.Untracked()); now.CanEdit && asks(now) && r.drawerKey(rx.Untracked()) == "" {
-				r.next("")
-			}
-		}, h.SkipEditable()),
 		design.Page(ctx, design.PageOpts{
+			Keys: map[string]func(){design.KeyAdd: func() {
+				if now := r.now(rx.Untracked()); now.CanEdit && asks(now) && r.drawerKey(rx.Untracked()) == "" {
+					r.next("")
+				}
+			}},
 			Title: kit.Fn(func(t *rx.Track) string { return fileName(ctx, r.now(t).File) }),
 			Main:  &main, MainWhen: r.canWork,
 			MoreFn:   func(t *rx.Track) []widgets.MenuEntry { return r.more(ctx, r.now(t)) },

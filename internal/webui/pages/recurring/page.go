@@ -60,12 +60,12 @@ func Page(area recurring.API) router.PageFunc {
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.recurring.add"), Href: panel{openVerb, design.OpenNew}.href()}
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) {
-				if p.data.Peek().CanEdit && panelAt(rc)(rx.Untracked()) == (panel{}) {
-					p.open(panel{openVerb, design.OpenNew})
-				}
-			}, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if p.data.Peek().CanEdit && panelAt(rc)(rx.Untracked()) == (panel{}) {
+						p.open(panel{openVerb, design.OpenNew})
+					}
+				}},
 				Title: kit.Msg("web.recurring.title"),
 				Main:  &add,
 				// An empty page has the same button in its middle.

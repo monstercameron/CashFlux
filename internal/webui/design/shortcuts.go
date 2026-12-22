@@ -5,7 +5,7 @@ package design
 import "github.com/monstercameron/GoWebFrameWidgets/kit"
 
 // The keys that mean the same on every page. A page that has the thing binds them with
-// h.Shortcut(KeyAdd, …, h.SkipEditable()); Filters and QuickAdd do it themselves.
+// PageOpts.Keys; Filters and QuickAdd do it themselves.
 const (
 	KeySearch = "/"
 	KeyAdd    = "n"

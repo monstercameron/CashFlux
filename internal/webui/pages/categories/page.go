@@ -41,12 +41,12 @@ func Page(area categories.API) router.PageFunc {
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.categories.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()}
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) {
-				if p.canEdit(rx.Untracked()) && !panelAt(rc)(rx.Untracked()).open() {
-					p.open(panel{verb: openVerb, id: design.OpenNew})
-				}
-			}, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if p.canEdit(rx.Untracked()) && !panelAt(rc)(rx.Untracked()).open() {
+						p.open(panel{verb: openVerb, id: design.OpenNew})
+					}
+				}},
 				Title:    kit.Msg("web.categories.title"),
 				Main:     &add,
 				MainWhen: func(t *rx.Track) bool { now, _ := p.data.Get(t); return now.CanEdit && now.Count > 0 },

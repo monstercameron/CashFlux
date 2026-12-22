@@ -51,8 +51,8 @@ func Page(area goals.API) router.PageFunc {
 		p.opened = design.ReadBy(ctx, func(t *rx.Track) panel { return panelAt(rc, t) }, p.record)
 		aside := panel{verb: design.OpenKey, id: asideID}
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) { p.start() }, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys:     map[string]func(){design.KeyAdd: func() { p.start() }},
 				Title:    kit.Msg("web.goals.title"),
 				Scope:    p.members,
 				Main:     &widgets.Action{ID: "aside", Label: kit.Msg("web.goals.aside"), Href: aside.href()},

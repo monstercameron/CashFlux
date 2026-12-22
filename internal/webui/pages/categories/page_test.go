@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -248,6 +249,23 @@ func TestOnAPhone(t *testing.T) {
 		_, after, found := strings.Cut(s.Text(), "$8,140.00")
 		return found && strings.Contains(after, "$26,438.00")
 	})
+}
+
+// The key n opens the form for a new category, but not while something is typed or for a viewer.
+func TestKeyForANewCategory(t *testing.T) {
+	press := func(s *webuitest.Screen) { s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "n"}) }
+	s := open(t, examples(), "/categories")
+	s.WaitFor("the lists", has(s, "Income"))
+	press(s)
+	s.WaitFor("the form", func() bool { return len(s.QueryAll("form")) > 0 })
+	f := examples()
+	f.page = viewer
+	s = open(t, f, "/categories")
+	s.WaitFor("the lists", has(s, "Income"))
+	press(s)
+	if len(s.QueryAll("form")) > 0 {
+		t.Error("a viewer gets the form")
+	}
 }
 
 func TestViewer(t *testing.T) {

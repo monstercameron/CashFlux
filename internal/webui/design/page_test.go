@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -41,6 +42,22 @@ func TestAnswerIsAnnouncedWhenItChanges(t *testing.T) {
 	s.Flush()
 	if region.Text() != "Rent is over." {
 		t.Errorf("the change is not in the same region: %q", region.Text())
+	}
+}
+
+func TestTheKeysOfAPage(t *testing.T) {
+	added, searched := 0, 0
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		// The page stands in a fragment, as it does beside its drawer.
+		return h.Fragment(design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), Keys: map[string]func(){
+			design.KeyAdd: func() { added++ }, design.KeySearch: func() { searched++ },
+		}}), h.P(h.T("beside")))
+	})
+	for _, key := range []string{"n", "/", "n", "x"} {
+		s.DispatchDocumentEventData("keydown", testkit.EventData{Key: key})
+	}
+	if added != 2 || searched != 1 {
+		t.Errorf("added %d times and searched %d times", added, searched)
 	}
 }
 

@@ -49,12 +49,12 @@ func (l *list) draw(ctx context.Context) h.Node {
 	add := widgets.Action{ID: "add", Label: kit.Msg("web.documents.new"), OnClick: func() { l.open(design.OpenKey, design.OpenNew) }}
 	canAdd := design.Field(l.data, func(page documents.Page) bool { return page.CanEdit && page.Answer.Case != documents.Empty })
 	return h.Fragment(
-		h.Shortcut("n", func(h.Event) {
-			if canAdd(rx.Untracked()) && l.drawerKey(rx.Untracked()) == "" {
-				add.OnClick()
-			}
-		}, h.SkipEditable()),
 		design.Page(ctx, design.PageOpts{
+			Keys: map[string]func(){design.KeyAdd: func() {
+				if canAdd(rx.Untracked()) && l.drawerKey(rx.Untracked()) == "" {
+					add.OnClick()
+				}
+			}},
 			Title: kit.Msg("web.documents.title"), Main: &add, MainWhen: canAdd,
 			MoreFn: design.Field(l.data, func(page documents.Page) []widgets.MenuEntry {
 				if page.Answer.Case == documents.Empty {

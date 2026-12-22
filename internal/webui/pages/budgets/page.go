@@ -45,12 +45,12 @@ func Page(area budgets.API) router.PageFunc {
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)
 		add := panel{verb: openVerb, id: design.OpenNew}
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) {
-				if p.canEdit() && !p.asked(rx.Untracked()).panel.open() {
-					p.open(add)
-				}
-			}, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if p.canEdit() && !p.asked(rx.Untracked()).panel.open() {
+						p.open(add)
+					}
+				}},
 				Title: kit.Msg("web.budgets.title"),
 				Scope: p.scope,
 				Main:  &widgets.Action{ID: "add", Label: kit.Msg("web.budgets.add"), Href: add.href()},

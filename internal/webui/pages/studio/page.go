@@ -42,12 +42,12 @@ func Page(area studio.API) router.PageFunc {
 			return kit.Msg("web.studio.add." + p.at(t).view).Resolve(ctx)
 		})}
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) {
-				if now := p.at(rx.Untracked()); p.canEdit(rx.Untracked()) && !now.making() && now.drawer() == "" {
-					p.add()
-				}
-			}, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if now := p.at(rx.Untracked()); p.canEdit(rx.Untracked()) && !now.making() && now.drawer() == "" {
+						p.add()
+					}
+				}},
 				Title:    kit.Msg("web.studio.title"),
 				Main:     &add,
 				MainWhen: func(t *rx.Track) bool { return p.canAdd(t) && !making(t) },

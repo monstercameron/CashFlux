@@ -4,6 +4,8 @@ package design
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -30,6 +32,10 @@ type PageOpts struct {
 	// MoreFn is used instead of More when the menu depends on data.
 	MoreFn rx.Getter[[]widgets.MenuEntry]
 	OnMore func(id string)
+	// Keys are the keys of the page and what they do, such as KeyAdd. They rest while somebody types.
+	// A listener that stands in the h.Fragment around a page is lost in the browser
+	// (monstercameron/GoWebFrameWerks#241).
+	Keys map[string]func()
 	// ViewOnly tells a read-only member so, in one line.
 	ViewOnly rx.Getter[bool]
 	// Opening returns nil until it is known. Nil leaves the opening out for good.
@@ -64,6 +70,9 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	arrive(ctx)
 	title := o.Title.Getter(ctx)
 	items := []h.Item{pageStyle.Sheet(), h.Data("page", "")}
+	for _, key := range slices.Sorted(maps.Keys(o.Keys)) {
+		items = append(items, h.Shortcut(key, func(h.Event) { o.Keys[key]() }, h.SkipEditable()))
+	}
 	if o.Topics != nil {
 		topics := newTopics(ctx, *o.Topics, title)
 		title, o.Body = topics.title(ctx), topics.draw

@@ -51,12 +51,12 @@ func Page(area artifacts.API) router.PageFunc {
 		// An empty page has the same button in its middle.
 		inHead := func(t *rx.Track) bool { p, _ := f.page.Get(t); return canAdd(p) && p.Opening.Files > 0 }
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) {
-				if inHead(rx.Untracked()) && f.drawerKey(rx.Untracked()) == "" {
-					add.OnClick()
-				}
-			}, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if inHead(rx.Untracked()) && f.drawerKey(rx.Untracked()) == "" {
+						add.OnClick()
+					}
+				}},
 				Title: kit.Msg("web.artifacts.title"), Main: &add, MainWhen: inHead,
 				ViewOnly: func(t *rx.Track) bool { p, ok := f.page.Get(t); return ok && !p.CanEdit },
 				Opening: func(t *rx.Track) *design.Opening {

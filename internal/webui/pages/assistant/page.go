@@ -71,9 +71,11 @@ func Page(area assistant.API) router.PageFunc {
 		p.load(ctx)
 		rx.OnCleanup(ctx, p.halt) // leaving the page stops the answer
 		return h.Fragment(
-			h.Shortcut("n", func(h.Event) { p.box.Find("textarea").Focus() }, h.SkipEditable()),
-			h.Shortcut("/", func(h.Event) { p.box.Find("input[type=search]").Focus() }, h.SkipEditable()),
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){
+					design.KeyAdd:    func() { p.box.Find("textarea").Focus() },
+					design.KeySearch: func() { p.box.Find("input[type=search]").Focus() },
+				},
 				Title:    kit.Fn(func(t *rx.Track) string { return p.title(ctx, t) }),
 				Main:     &widgets.Action{ID: "new", Label: kit.Msg("web.assistant.new"), OnClick: func() { p.goTo(design.OpenKey, "") }},
 				MainWhen: p.isOpen,
