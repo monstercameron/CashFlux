@@ -357,3 +357,35 @@ func TestEverySampleRuleCatchesSomething(t *testing.T) {
 		}
 	}
 }
+
+// Goals draws each goal from the day it was added to its own day, and a goal cannot be older than the
+// household's records or newer than the money that went to it.
+func TestSampleGoalsHaveAStart(t *testing.T) {
+	for _, now := range []time.Time{time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC), time.Date(2032, time.February, 29, 0, 0, 0, 0, time.UTC)} {
+		ds := SampleDatasetAt(now)
+		first := map[string]time.Time{}
+		var records time.Time
+		for _, txn := range ds.Transactions {
+			for _, key := range []string{txn.AccountID, txn.GoalID} {
+				if txn.Amount.IsPositive() || key == txn.GoalID {
+					if first[key].IsZero() || txn.Date.Before(first[key]) {
+						first[key] = txn.Date
+					}
+				}
+			}
+			if records.IsZero() || txn.Date.Before(records) {
+				records = txn.Date
+			}
+		}
+		paidInto := map[string]string{"goal-studentloan": "acct-studentloan", "goal-car": "acct-carloan-marcus", "goal-baby": "goal-baby"}
+		for _, g := range ds.Goals {
+			start := g.CreatedAt
+			if start.IsZero() || start.After(now) || start.Before(records.AddDate(0, -1, 0)) || !g.TargetDate.IsZero() && !start.Before(g.TargetDate) {
+				t.Errorf("%s on %s: added %s", g.Name, now.Format("2006-01-02"), start.Format("2006-01-02"))
+			}
+			if into := paidInto[g.ID]; into != "" && (first[into].IsZero() || start.After(first[into])) {
+				t.Errorf("%s was added %s, but money went to it %s", g.Name, start.Format("2006-01-02"), first[into].Format("2006-01-02"))
+			}
+		}
+	}
+}

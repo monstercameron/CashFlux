@@ -1060,20 +1060,23 @@ func SampleDatasetAt(now time.Time) Dataset {
 				Period:      domain.PeriodYearly, Limit: usd(600000),
 				Notes: "Cross-category lifestyle cap — counts anything tagged splurge, vacation, date-night, or big-purchase, whatever the category."},
 		},
+		// Each goal was added on a day that fits its story: the loans when the first payment went to
+		// them, the emergency fund when Marcus had work again, the house with his raise a year ago, the baby
+		// fund with the good news.
 		Goals: []domain.Goal{
-			{ID: "goal-house", Name: "Trade up to a bigger family home", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(8000000), CurrentAmount: usd(750000), TargetDate: date(2029, time.June, 1), AccountID: hysa, ExpectedReturnBips: 500, Notes: "Aim for a 20% down payment on ~$400k so we skip PMI. Down-payment fund sits in the HYSA / a conservative index — assume ~5%/yr. Once the baby's here we'll want a 3rd bedroom and a real yard — start touring open houses in the spring."},
+			{ID: "goal-house", Name: "Trade up to a bigger family home", CreatedAt: date(2025, time.July, 12), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(8000000), CurrentAmount: usd(750000), TargetDate: date(2029, time.June, 1), AccountID: hysa, ExpectedReturnBips: 500, Notes: "Aim for a 20% down payment on ~$400k so we skip PMI. Down-payment fund sits in the HYSA / a conservative index — assume ~5%/yr. Once the baby's here we'll want a 3rd bedroom and a real yard — start touring open houses in the spring."},
 			// Virtual allocation ("earmarks"): the Hartleys have mentally reserved part of their
 			// savings + checking toward the baby and emergency funds WITHOUT moving the money —
 			// so the Goals page shows partly-earmarked coverage and the Earmarks tab has real data.
-			{ID: "goal-baby", Name: "Baby fund", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1200000), CurrentAmount: usd(320000), TargetDate: date(2026, time.December, 1), AccountID: hysa,
+			{ID: "goal-baby", Name: "Baby fund", CreatedAt: date(2026, time.April, 10), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1200000), CurrentAmount: usd(320000), TargetDate: date(2026, time.December, 1), AccountID: hysa,
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(300000)}, {AccountID: checking, Amount: usd(200000)}}},
-			{ID: "goal-emergency", Name: "Emergency fund", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1500000), CurrentAmount: usd(480000), TargetDate: date(2027, time.June, 1), AccountID: hysa,
+			{ID: "goal-emergency", Name: "Emergency fund", CreatedAt: date(2023, time.June, 20), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1500000), CurrentAmount: usd(480000), TargetDate: date(2027, time.June, 1), AccountID: hysa,
 				Notes:       "The layoff in " + layoffLabel + " took our savings down to $7,700. 3 months of what has to be paid = ~$15k. Bump the auto-transfer to $400/mo once the car loan's gone.",
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(250000)}}},
-			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: paidInto(sloan), TargetDate: date(2029, time.December, 1)},
-			{ID: "goal-car", Name: "Pay off Marcus's car loan", Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: paidInto(carM), TargetDate: date(2030, time.January, 1)},
+			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", CreatedAt: date(2021, time.July, 1), Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: paidInto(sloan), TargetDate: date(2029, time.December, 1)},
+			{ID: "goal-car", Name: "Pay off Marcus's car loan", CreatedAt: date(2025, time.January, 10), Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: paidInto(carM), TargetDate: date(2030, time.January, 1)},
 			// A wish that waits until the baby is here, so the Goals page has a paused one to show.
-			{ID: "goal-bikes", Name: "Bikes for the whole family", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(180000), CurrentAmount: usd(0), PausedUntil: babyDue.AddDate(0, 6, 0),
+			{ID: "goal-bikes", Name: "Bikes for the whole family", CreatedAt: date(2026, time.May, 2), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(180000), CurrentAmount: usd(0), PausedUntil: babyDue.AddDate(0, 6, 0),
 				Notes: "Not now. We start saving again half a year after the baby is born."},
 		},
 		Tasks: []domain.Task{
