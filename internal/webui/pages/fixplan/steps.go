@@ -29,7 +29,7 @@ func stepTitle(ctx context.Context, step fixplan.Step) string {
 // path is the whole plan in its order, as a way with the present step on it. An answer moves the
 // person along.
 func (p *plan) path(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
-	return design.Showpiece(ctx, design.ShowpieceOpts{
+	return h.Div(h.OnMount(func(_ context.Context, el *h.ElRef) { p.way.Store(el) }), design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "path",
 		Title: kit.Fn(func(t *rx.Track) string {
 			now := page(t)
@@ -45,7 +45,7 @@ func (p *plan) path(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 			now := page(rx.Untracked())
 			return now.Now >= len(now.Steps) || id != here(now)
 		},
-	})
+	}))
 }
 
 // here is the step to do now. With all of them done one stands at the end.

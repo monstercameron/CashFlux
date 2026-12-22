@@ -94,11 +94,15 @@ func question(ctx context.Context, number, of int) string {
 	return i18n.T(ctx, "web.fixplan.is.askOf", i18n.Int("number", number), i18n.Int("count", of))
 }
 
-// follow gives the focus to a step that came because of an answer.
+// follow gives the focus to a step that came because of an answer, and keeps the path above it in
+// view, which has moved on. On a phone the focus alone scrolls the path away.
 func (p *plan) follow(ctx context.Context) func(context.Context, *h.ElRef) {
 	return func(_ context.Context, panel *h.ElRef) {
 		if p.answered.Swap(false) {
-			rx.After(ctx, 0, panel.Focus)
+			rx.After(ctx, 0, func() {
+				panel.Focus()
+				p.way.Load().ScrollIntoView(h.ScrollOpts{Block: "nearest"})
+			})
 		}
 	}
 }

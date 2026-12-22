@@ -194,7 +194,8 @@ var Copy = i18n.Catalog{
 
 		"web.fixplan.credit":      "See your credit reports for free",
 		"web.fixplan.credit.text": "US law gives you free reports from all three credit bureaus. This is the one site for them. Check your reports for mistakes.",
-		"web.fixplan.credit.link": "AnnualCreditReport.com",
+		// It can break in the middle, for narrow screens with large type.
+		"web.fixplan.credit.link": "AnnualCredit\u200bReport.com",
 		"web.fixplan.credit.note": "CashFlux has nothing to do with this site and earns nothing from it.",
 	},
 	Plurals: map[string]i18n.PluralForms{

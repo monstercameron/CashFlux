@@ -35,6 +35,8 @@ type plan struct {
 	// answered says that the next step is there because of an answer. It then takes the focus, which
 	// was on a button that is gone.
 	answered atomic.Bool
+	// way is the path, which an answer changes too.
+	way atomic.Pointer[h.ElRef]
 }
 
 // Page returns the page on the fixplan area.
@@ -100,7 +102,7 @@ func creditReports(ctx context.Context) h.Node {
 	return kit.Disclosure(ctx, kit.DisclosureOpts{Summary: kit.Msg("web.fixplan.credit"), Quiet: true, Body: func(ctx context.Context) h.Node {
 		return h.Fragment(
 			h.P(ds.Prose, kit.Msg("web.fixplan.credit.text").Node(ctx)),
-			h.P(ds.Prose, kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.fixplan.credit.link"), Href: "https://www.annualcreditreport.com", External: true})),
+			h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.fixplan.credit.link"), Href: "https://www.annualcreditreport.com", External: true, Standalone: true})),
 			h.P(ds.Prose, kit.Msg("web.fixplan.credit.note").Node(ctx)),
 		)
 	}})
