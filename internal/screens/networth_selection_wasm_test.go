@@ -63,7 +63,7 @@ func TestPrimaryNetWorthExclusionEditorKeepsHeadlinesTrendAndDeltaTogether(t *te
 		reopen := ui.UseEvent(func() { open.Set(true) })
 		// The host does not subscribe to data revision: real children must react
 		// to the editor's save event even when their incoming props are stable.
-		return Div(ui.CreateElement(dashboardHero), ui.CreateElement(acctSummaryWidget, acctSummaryProps{App: app, Base: "USD", Rates: currency.Rates{Base: "USD"}}),
+		return Div(ui.CreateElement(heroOfTheDay), ui.CreateElement(acctSummaryWidget, acctSummaryProps{App: app, Base: "USD", Rates: currency.Rates{Base: "USD"}}),
 			Button(Attr("data-testid", "selection-reopen-editor"), OnClick(reopen), "Edit"),
 			If(open.Get(), ui.CreateElement(AccountEditForm, AccountEditFormProps{AccountID: "custodial", Mode: uistate.AcctEditModeEdit, OnDone: func() { open.Set(false) }})))
 	}))

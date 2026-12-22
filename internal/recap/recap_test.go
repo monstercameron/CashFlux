@@ -47,7 +47,7 @@ func TestComputeMidMonth(t *testing.T) {
 		// still counted in the entering net worth (it's before June 1).
 		exp("fun", "Concert", 30000, dtu(2026, time.May, 20)),
 	}
-	r, err := Compute(now, txns, []domain.Account{checking()}, usdRates())
+	r, err := Compute(now, txns, txns, []domain.Account{checking()}, usdRates())
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestComputeMidMonth(t *testing.T) {
 
 func TestComputeEmpty(t *testing.T) {
 	now := dtu(2026, time.June, 15)
-	r, err := Compute(now, nil, []domain.Account{checking()}, usdRates())
+	r, err := Compute(now, nil, nil, []domain.Account{checking()}, usdRates())
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestComputeSpendDown(t *testing.T) {
 		exp("food", "Groceries", 20000, dtu(2026, time.June, 4)),
 		exp("food", "Groceries", 100000, dtu(2026, time.May, 4)),
 	}
-	r, err := Compute(now, txns, []domain.Account{checking()}, usdRates())
+	r, err := Compute(now, txns, txns, []domain.Account{checking()}, usdRates())
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestComputeCompleteMonth(t *testing.T) {
 	txns := []domain.Transaction{
 		exp("food", "Groceries", 10000, dtu(2026, time.June, 4)),
 	}
-	r, err := Compute(now, txns, []domain.Account{checking()}, usdRates())
+	r, err := Compute(now, txns, txns, []domain.Account{checking()}, usdRates())
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestTypicalUsesTheMedianNotOneMonth(t *testing.T) {
 		domain.Transaction{ID: "in-now", AccountID: "a", Date: now.AddDate(0, 0, -18), Amount: money.New(300_000, "USD")},
 		domain.Transaction{ID: "out-now", AccountID: "a", Date: now.AddDate(0, 0, -17), Amount: money.New(-200_000, "USD"), CategoryID: "c"})
 
-	rec, err := Compute(now, txns, accts, rates)
+	rec, err := Compute(now, txns, txns, accts, rates)
 	if err != nil {
 		t.Fatalf("compute: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestTooLittleHistoryHasNoTypical(t *testing.T) {
 	txns := []domain.Transaction{
 		{ID: "in", AccountID: "a", Date: now.AddDate(0, 0, -5), Amount: money.New(300_000, "USD")},
 	}
-	rec, err := Compute(now, txns, accts, rates)
+	rec, err := Compute(now, txns, txns, accts, rates)
 	if err != nil {
 		t.Fatalf("compute: %v", err)
 	}

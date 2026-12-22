@@ -15,9 +15,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
+	"github.com/monstercameron/CashFlux/internal/widgetrender"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -27,7 +29,14 @@ func savingsGoalCoverageFixture(row savingsAcct) ui.Node {
 }
 
 func dashboardGoalCoverageFixture(app *appstate.App) ui.Node {
-	return goalsWidget(app, widgetcfg.Config{})
+	_ = uistate.UseDataRevision().Get()
+	now := time.Now()
+	page, err := readDashboard(app, dashboardView(now, now.AddDate(0, 1, 0), scope.ReportScope{}, map[string]widgetcfg.Config{"goals": nil, "goal-states": nil}))
+	if err != nil {
+		return dashboardProblem(err)
+	}
+	ctx := widgetrender.RenderCtx{App: app, Page: page, Base: "USD"}
+	return ui.Fragment(goalsWidget(ctx), goalStatesWidget(ctx))
 }
 
 func TestBudgetSavingsUnknownCoverageRendersUnavailableWithoutSync(t *testing.T) {
@@ -77,7 +86,7 @@ func TestDashboardGoalCoverageRefreshesAfterFXSettingsChange(t *testing.T) {
 	savedGoal := app.Goals()[0]
 	f := render.New(t)
 	defer f.Cleanup()
-	f.Render(ui.Fragment(ui.CreateElement(dashboardGoalCoverageFixture, app), ui.CreateElement(goalStatesWidget, app)))
+	f.Render(ui.CreateElement(dashboardGoalCoverageFixture, app))
 	f.Stabilize()
 	if !strings.Contains(f.Text(), uistate.T("calculation.unavailable")) || strings.Contains(f.Text(), "100%") {
 		t.Fatalf("unknown saved FX became a valid featured percentage: %s", f.Text())

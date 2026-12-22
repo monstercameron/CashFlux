@@ -5,8 +5,11 @@
 package screens
 
 import (
-	"github.com/monstercameron/CashFlux/internal/appstate"
+	"context"
+
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -15,10 +18,6 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/router"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
-
-// onboardDismissKey persists the first-run onboarding card's dismissal so it stays
-// gone across reloads once the user closes it (or finishes setup).
-const onboardDismissKey = "cashflux:onboard-dismissed"
 
 // onboardStep is one first-run setup step with a live done-flag and a destination.
 type onboardStep struct {
@@ -31,47 +30,26 @@ type onboardStep struct {
 // of the dashboard. It shows a short setup checklist with live ✓/○ from the actual
 // data and a "Take the tour" link to the full /help center, so a brand-new household
 // has an obvious next step. It hides itself once every step is done OR the user
-// dismisses it (persisted), so returning users never see it. Its own component so
-// the dismissal-state hook stays at a stable render position.
-func dashOnboardCard() ui.Node {
-	app := appstate.Default
-	if app == nil {
-		return nil
-	}
-	// Persisted dismissal: read once into session state so a click hides it instantly
-	// AND it stays hidden on reload.
-	dismissed := ui.UseState(uistate.SettingKVGet(onboardDismissKey) == "1")
+// dismisses it (persisted), so returning users never see it.
+func dashOnboardCard(setup dashboard.Setup) ui.Node {
 	nav := router.UseNavigate()
-
-	if dismissed.Get() {
-		return nil
-	}
-
-	steps := []onboardStep{
-		{uistate.T("onboard.addAccount"), len(app.Accounts()) > 0, "/accounts"},
-		{uistate.T("onboard.recordTxn"), len(app.Transactions()) > 0, "/transactions"},
-		{uistate.T("onboard.setBudget"), len(app.Budgets()) > 0, "/budgets"},
-		{uistate.T("onboard.setGoal"), len(app.Goals()) > 0, "/goals"},
-	}
-	allDone := true
-	for _, s := range steps {
-		if !s.done {
-			allDone = false
-			break
-		}
-	}
-	// Once fully set up there's nothing to onboard — don't nag.
-	if allDone {
-		return nil
-	}
-
 	onDismiss := ui.UseEvent(func() {
-		uistate.SettingKVSet(onboardDismissKey, "1")
-		dismissed.Set(true)
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.DismissSetup(ctx) })
 	})
 	onTour := ui.UseEvent(func() {
 		nav.Navigate(uistate.RoutePath("/help"))
 	})
+
+	// Once fully set up there's nothing to onboard — don't nag.
+	if setup.Dismissed || setup.Done() {
+		return nil
+	}
+	steps := []onboardStep{
+		{uistate.T("onboard.addAccount"), setup.Account, "/accounts"},
+		{uistate.T("onboard.recordTxn"), setup.Transaction, "/transactions"},
+		{uistate.T("onboard.setBudget"), setup.Budget, "/budgets"},
+		{uistate.T("onboard.setGoal"), setup.Goal, "/goals"},
+	}
 
 	rows := []any{css.Class(tw.Flex, tw.FlexCol, tw.Gap2, tw.Mt2)}
 	for _, s := range steps {

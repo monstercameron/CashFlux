@@ -16,6 +16,8 @@ import "sort"
 // The final element is the current period; the earlier elements form the baseline.
 type CategorySeries struct {
 	Category string
+	// CategoryID identifies the category when names repeat; it may be empty.
+	CategoryID string
 	// Spend per period in minor units, oldest → newest, as positive magnitudes.
 	Spend []int64
 }
@@ -42,12 +44,13 @@ func (d Direction) String() string {
 // trailing average. The baseline excludes the current period, so it answers "how
 // does this period compare to how this category normally behaves".
 type Anomaly struct {
-	Category  string
-	Current   int64     // current-period spend (minor units)
-	Baseline  int64     // trailing average over the prior periods (minor units)
-	Delta     int64     // Current - Baseline (signed)
-	PctChange int64     // whole-percent change vs the baseline magnitude
-	Direction Direction // Up when Delta > 0, Down when Delta < 0
+	Category   string
+	CategoryID string
+	Current    int64     // current-period spend (minor units)
+	Baseline   int64     // trailing average over the prior periods (minor units)
+	Delta      int64     // Current - Baseline (signed)
+	PctChange  int64     // whole-percent change vs the baseline magnitude
+	Direction  Direction // Up when Delta > 0, Down when Delta < 0
 }
 
 // Options tunes anomaly detection. The zero value is usable; DefaultOptions
@@ -129,12 +132,13 @@ func Detect(series []CategorySeries, opts Options) []Anomaly {
 			continue // C232: don't flag a decrease before the period is complete.
 		}
 		out = append(out, Anomaly{
-			Category:  s.Category,
-			Current:   current,
-			Baseline:  baseline,
-			Delta:     delta,
-			PctChange: pct,
-			Direction: dir,
+			Category:   s.Category,
+			CategoryID: s.CategoryID,
+			Current:    current,
+			Baseline:   baseline,
+			Delta:      delta,
+			PctChange:  pct,
+			Direction:  dir,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -142,7 +146,10 @@ func Detect(series []CategorySeries, opts Options) []Anomaly {
 		if ai != aj {
 			return ai > aj
 		}
-		return out[i].Category < out[j].Category
+		if out[i].Category != out[j].Category {
+			return out[i].Category < out[j].Category
+		}
+		return out[i].CategoryID < out[j].CategoryID
 	})
 	return out
 }

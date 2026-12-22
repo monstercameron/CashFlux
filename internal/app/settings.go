@@ -28,10 +28,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/buildinfo"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
 	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -739,14 +740,8 @@ func digestCadenceRow(props notifySubRowProps) uic.Node {
 }
 
 func widgetSettingsForm(props widgetSettingsFormProps) uic.Node {
-	cfgAtom := uistate.UseWidgetConfigs()
-	all := cfgAtom.Get()
-	cfg := all.For(props.ID)
-	set := func(key, val string) {
-		next := all.WithField(props.ID, key, val)
-		cfgAtom.Set(next)
-		uistate.PersistWidgetConfigs(next)
-	}
+	cfg := uistate.WidgetConfigs(uistate.UseDashboard().Settings).For(props.ID)
+	set := func(key, val string) { uistate.SetTileOption(props.ID, key, val) }
 	// Every tile can be ranked for the auto-importance layout mode and tinted with
 	// a per-widget accent color (B20), so both controls always render — a tile's
 	// panel is never empty (C21/C24).
@@ -807,37 +802,33 @@ type importanceRowProps struct {
 	ID string
 }
 
-// importanceLevels are the friendly importance choices shown in the per-tile
-// settings panel; the value is the priority the auto-importance layout mode
-// sorts by (higher first), with Normal = 0 the default.
+// importanceLevels are the choices shown in the per-tile settings panel.
 var importanceLevels = []struct {
 	Label string // i18n key
-	Value int
+	Value dashboard.Importance
 }{
-	{"widget.importanceHighest", 2},
-	{"widget.importanceHigh", 1},
-	{"widget.importanceNormal", 0},
-	{"widget.importanceLow", -1},
+	{"widget.importanceHighest", dashboard.Highest},
+	{"widget.importanceHigh", dashboard.High},
+	{"widget.importanceNormal", dashboard.Normal},
+	{"widget.importanceLow", dashboard.Low},
 }
 
-// importanceRow lets the user rank this tile for the auto-importance layout mode
-// (C24). Its own component so the select's change hook stays at a stable
-// position; it writes the shared layout-items atom and persists.
+// importanceRow lets the user rank this tile for the order by importance. It is its own component
+// so the select's change hook stays at a stable position.
 func importanceRow(props importanceRowProps) uic.Node {
-	itemsAtom := uistate.UseLayoutItems()
-	cur := dashlayout.ImportanceOf(itemsAtom.Get(), props.ID)
+	cur := uistate.UseDashboard().Importance(props.ID)
 	on := uic.UseEvent(func(e uic.Event) {
 		n, err := strconv.Atoi(e.GetValue())
 		if err != nil {
 			return
 		}
-		next := dashlayout.SetImportance(itemsAtom.Get(), props.ID, n)
-		itemsAtom.Set(next)
-		uistate.PersistItems(next)
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+			return api.SetImportance(ctx, props.ID, dashboard.Importance(n))
+		})
 	})
 	opts := []any{css.Class("set-input"), Title(uistate.T("widget.importance")), Attr("aria-label", uistate.T("widget.importance")), OnChange(on)}
 	for _, lvl := range importanceLevels {
-		opts = append(opts, Option(Value(strconv.Itoa(lvl.Value)), SelectedIf(cur == lvl.Value), uistate.T(lvl.Label)))
+		opts = append(opts, Option(Value(strconv.Itoa(int(lvl.Value))), SelectedIf(cur == lvl.Value), uistate.T(lvl.Label)))
 	}
 	return Div(css.Class("toggle-row"), Span(uistate.T("widget.importance")), Select(opts...))
 }

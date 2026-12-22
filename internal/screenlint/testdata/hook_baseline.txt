@@ -26,7 +26,6 @@ screens/custompage.go:addWidgetBar
 screens/custompage.go:CustomPage
 screens/custompage.go:editWidgetForm
 screens/dashboard.go:dashCatchUpCard
-screens/dashboard.go:freshnessWidget
 screens/dashboard_hero.go:heroQuote
 screens/dashboard_onboard.go:dashOnboardCard
 screens/dashboard_onboard.go:onboardRow

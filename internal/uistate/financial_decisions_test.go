@@ -44,10 +44,6 @@ func TestFinancialDecisionParsersPreserveCanonicalDefaultsAndMigrations(t *testi
 	if err != nil || cfg.For("savings")["formula"] != "income - expense" || cfg.For("removed")["custom"] != "retain" {
 		t.Fatal(cfg, err)
 	}
-	next := cfg.WithField("savings", "target", "20")
-	if next.For("savings")["target"] != "20" || cfg.For("savings")["target"] != "150" {
-		t.Fatal("shared raw overrides mutated", cfg, next)
-	}
 	if threshold, err := ParseLearnThreshold(""); err != nil || threshold != learntally.DefaultMinCount {
 		t.Fatal(threshold, err)
 	}

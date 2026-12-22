@@ -18,9 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/freshness"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/periodview"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/txntoolbar"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -52,29 +50,18 @@ type RenderCtx struct {
 
 	Start, End time.Time
 
-	// PeriodTotals carries availability; Income and Expense below require Known.
-	PeriodTotals                              periodview.Totals
-	Net, Assets, Liabilities, Income, Expense money.Money
+	// Page holds the exact figures of the standard tiles. The surfaces outside the dashboard and
+	// custom pages leave it empty.
+	Page dashboard.Page
 
-	PeriodLabel    string
-	CashFlowSub    string
-	IncCount       int
-	ExpCount       int
-	ActiveAccounts int
-
-	NWSub, NWTone, HHNWSub string
-	AttnCol, AttnRow       int
+	PeriodLabel string
+	// AttnCol and AttnRow are the size of the "needs attention" tile, in cells.
+	AttnCol, AttnRow int
 
 	// Vars is the engine variable surface (internal/engineenv) for this render —
 	// scoped + period-windowed figures derived from fundamental sources. KPI tiles
 	// evaluate their configurable formula against it.
 	Vars map[string]float64
-
-	Dismissals freshness.Dismissals
-	// RemindToUpdate / DismissFreshness are the freshness-nudge callbacks created at
-	// stable hook positions by the surface and threaded in here.
-	RemindToUpdate   ui.Handler
-	DismissFreshness ui.Handler
 
 	// Spec is the current placement's validated widget spec.
 	Spec domain.WidgetSpec

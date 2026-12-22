@@ -12,8 +12,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantview"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/insightsperiod"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -141,43 +139,5 @@ func TestAssistantBriefingMemoTracksAppFXAndBrowserRevision(t *testing.T) {
 	f.Stabilize()
 	if got == previous || otherApp.Rev() != revision || got.Spent != 3600 {
 		t.Fatal("browser revision did not refresh the financial snapshot independently")
-	}
-}
-
-func TestSpendingAnomaliesMemoSeparatesExplicitAppAndScope(t *testing.T) {
-	firstApp, otherApp := newAssistantBriefingApp(t, 1), newAssistantBriefingApp(t, 2)
-	if firstApp.Rev() != otherApp.Rev() {
-		t.Fatal("fixture needs equal store revisions")
-	}
-	categories := []domain.Category{{ID: "food", Name: "Food"}}
-	rates := currency.Rates{Base: "USD"}
-	current := dateutil.MonthStart(time.Now())
-	steady := make([]domain.Transaction, 4)
-	for i := range steady {
-		steady[i] = domain.Transaction{ID: fmt.Sprint(i), CategoryID: "food", Amount: money.New(-1000, "USD"), Date: dateutil.AddMonths(current, i-3)}
-	}
-	spike := append([]domain.Transaction(nil), steady...)
-	spike[3].Amount = money.New(-10000, "USD")
-	firstScope := "dash-highlight|" + acctSig([]domain.Account{{ID: "first"}})
-	otherScope := "dash-highlight|" + acctSig([]domain.Account{{ID: "other"}})
-	first := detectSpendingAnomaliesMemo(firstApp, firstScope, spike, categories, rates)
-	if len(first) != 1 || first[0].Current != 10000 {
-		t.Fatalf("spike missing: %+v", first)
-	}
-	if got := detectSpendingAnomaliesMemo(firstApp, otherScope, steady, categories, rates); len(got) != 0 {
-		t.Fatalf("scope reused another account's spike: %+v", got)
-	}
-	if got := detectSpendingAnomaliesMemo(otherApp, firstScope, steady, categories, rates); len(got) != 0 {
-		t.Fatalf("different app at equal revision reused the spike: %+v", got)
-	}
-	first[0].Current = 1
-	if got := detectSpendingAnomaliesMemo(firstApp, firstScope, spike, categories, rates); len(got) != 1 || got[0].Current != 10000 {
-		t.Fatalf("caller mutated cached anomaly: %+v", got)
-	}
-	if got := detectSpendingAnomaliesMemo(nil, firstScope, steady, categories, rates); len(got) != 0 {
-		t.Fatalf("nil-app derivation reused cached data: %+v", got)
-	}
-	if got := detectSpendingAnomaliesMemo(nil, firstScope, spike, categories, rates); len(got) != 1 {
-		t.Fatalf("nil-app derivation did not use supplied transactions: %+v", got)
 	}
 }

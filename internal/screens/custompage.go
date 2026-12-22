@@ -18,7 +18,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
-	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -47,7 +46,6 @@ type pageCtx struct {
 	Base        string
 	Start, End  time.Time
 	PeriodLabel string
-	Dismissals  freshness.Dismissals
 }
 
 // CustomPage renders a user-authored page resolved by its slug: a toolbar to add
@@ -131,7 +129,6 @@ func CustomPage(slug string) ui.Node {
 	// the whole surface on every re-render.
 	periodW := uistate.UsePeriod().Get()
 	pStart, pEnd := periodW.Range()
-	dismissals := uistate.UseFreshnessDismissals().Get()
 	ctx := pageCtx{
 		Vars:        liveEngineVars(app),
 		App:         app,
@@ -140,7 +137,6 @@ func CustomPage(slug string) ui.Node {
 		Start:       pStart,
 		End:         pEnd,
 		PeriodLabel: periodW.Label(),
-		Dismissals:  dismissals,
 	}
 
 	toolbar := ui.CreateElement(addWidgetBar, addWidgetBarProps{PageID: page.ID, Refresh: refresh})

@@ -36,7 +36,7 @@ func TestDashboardHeroHandlesUnavailableEmptyPopulatedTransitions(t *testing.T) 
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(func() ui.Node {
 		scopeAtom = uistate.UseActiveScope()
-		return ui.CreateElement(dashboardHero)
+		return ui.CreateElement(heroOfTheDay)
 	}))
 	previousScope := scopeAtom.Get()
 	defer scopeAtom.Set(previousScope)
@@ -104,7 +104,7 @@ func TestDashboardHeroInvalidatesTotalsForAmbiguousInstitutionNames(t *testing.T
 	f.Render(ui.CreateElement(func() ui.Node {
 		scopeAtom = uistate.UseActiveScope()
 		periodAtom = uistate.UsePeriod()
-		return ui.CreateElement(dashboardHero)
+		return ui.CreateElement(heroOfTheDay)
 	}))
 	previousScope := scopeAtom.Get()
 	defer scopeAtom.Set(previousScope)

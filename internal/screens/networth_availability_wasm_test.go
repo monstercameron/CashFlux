@@ -59,7 +59,7 @@ func TestPrimaryNetWorthHeroAccountsAvailabilityTransitions(t *testing.T) {
 		_ = uistate.UseDataRevision().Get()
 		lens = uistate.UseActiveScope()
 		s := app.Settings()
-		return Div(ui.CreateElement(dashboardHero), ui.CreateElement(acctSummaryWidget, acctSummaryProps{
+		return Div(ui.CreateElement(heroOfTheDay), ui.CreateElement(acctSummaryWidget, acctSummaryProps{
 			App: app, Base: "USD", Rates: currency.Rates{Base: "USD", Rates: s.FXRates}}))
 	}))
 	lens.Set(scope.ReportScope{})
@@ -99,21 +99,13 @@ func TestPrimaryNetWorthHeroAccountsAvailabilityTransitions(t *testing.T) {
 	}
 	uistate.BumpDataRevision()
 	f.Stabilize()
-	for _, id := range []string{"hero-networth-value", "acct-networth-value"} {
-		assertFigure(id, "—")
-	}
-	for _, id := range []string{"hero-networth-note", "acct-networth-note"} {
-		node := byTestID(f, noteTag(id), id)
-		if node == nil || !strings.Contains(node.Text(), "unavailable") || strings.Contains(node.Text(), "Private") {
+	assertFigure("acct-networth-value", "—")
+	for tag, id := range map[string]string{"p": "dashboard-unavailable", noteTag("acct-networth-note"): "acct-networth-note"} {
+		node := byTestID(f, tag, id)
+		if node == nil || strings.Contains(node.Text(), "Private") || byTestID(f, "div", "hero-networth-value") != nil {
 			t.Fatalf("fatal balance was not safely disclosed: %s", f.Text())
 		}
 	}
-	// A scope change excludes the invalid account without changing the ledger.
-	lens.Set(scope.ReportScope{AccountIDs: []string{bank.ID}})
-	f.Stabilize()
-	assertFigure("hero-networth-value", "100.00")
-	assertFigure("acct-networth-value", "—")
-	lens.Set(scope.ReportScope{})
 	bank.OpeningBalance, debt.OpeningBalance = money.Zero("USD"), money.Zero("EUR")
 	for _, account := range []domain.Account{bank, debt} {
 		if err := app.PutAccount(account); err != nil {

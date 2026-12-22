@@ -3,7 +3,6 @@
 package dashboardview
 
 import (
-	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
@@ -26,7 +25,8 @@ type LayoutInput struct {
 	Items    []dashlayout.Item
 	Configs  map[string]widgetcfg.Config
 	Hidden   widgetvis.Set
-	Stored   []domain.Placement
+	// Specs are the saved contents by tile.
+	Specs    map[string]domain.WidgetSpec
 	Defaults map[string]domain.WidgetSpec
 }
 
@@ -36,14 +36,11 @@ type LayoutEntry struct {
 	Published dashlayout.Item
 }
 
-// PreparedLayout is shared and read-only. Entries retain tile order, including
-// graph-published cards which are rendered but never persisted as placements.
+// PreparedLayout is shared and read-only. Entries are the shown tiles in order, including
+// graph-published cards.
 type PreparedLayout struct {
-	Entries    []LayoutEntry
-	Hero       *domain.Placement
-	Placements []domain.Placement
-	Signature  string
-	Err        error
+	Entries []LayoutEntry
+	Hero    *domain.Placement
 }
 
 type layoutEntry struct {
@@ -85,39 +82,34 @@ func (c *LayoutCache) Builds() uint64 { return c.builds.Load() }
 
 func buildLayout(in LayoutInput) *PreparedLayout {
 	result := &PreparedLayout{}
-	stored := make(map[string]domain.WidgetSpec, len(in.Stored))
-	for _, placement := range in.Stored {
-		stored[placement.ID] = placement.Spec
-	}
 	if in.Ready {
 		for _, item := range in.Items {
+			if in.Hidden.IsHidden(item.ID) {
+				continue
+			}
 			spec, builtin := in.Defaults[item.ID]
 			if builtin {
 				spec.Settings = in.Configs[item.ID]
 				if spec.Settings == nil {
 					spec.Settings = widgetcfg.Config{}
 				}
-				if saved, ok := stored[item.ID]; ok {
+				if saved, ok := in.Specs[item.ID]; ok {
 					spec = OverlayStoredSpec(spec, saved)
 				}
 			} else if strings.HasPrefix(item.ID, "us:") {
 				var found bool
-				spec, found = stored[item.ID]
+				spec, found = in.Specs[item.ID]
 				if !found {
 					continue
 				}
-			} else if strings.HasPrefix(item.ID, "wb:") && !in.Hidden.IsHidden(item.ID) {
+			} else if strings.HasPrefix(item.ID, "wb:") {
 				result.Entries = append(result.Entries, LayoutEntry{Published: item})
 				continue
 			} else {
 				continue
 			}
-			placement := domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: item.ID, Surface: "dashboard", Spec: spec, Layout: item, Hidden: in.Hidden.IsHidden(item.ID)}
-			if placement.Validate() != nil {
-				continue
-			}
-			result.Placements = append(result.Placements, placement)
-			if !placement.Hidden {
+			placement := domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: item.ID, Surface: "dashboard", Spec: spec, Layout: item}
+			if placement.Validate() == nil {
 				result.Entries = append(result.Entries, LayoutEntry{Placement: &placement})
 			}
 		}
@@ -126,11 +118,8 @@ func buildLayout(in LayoutInput) *PreparedLayout {
 		hero := domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: "hero", Surface: "dashboard", Spec: spec, Layout: dashlayout.Item{ID: "hero", ColSpan: 4, RowSpan: 2}}
 		if hero.Validate() == nil {
 			result.Hero = &hero
-			result.Placements = append(result.Placements, hero)
 		}
 	}
-	encoded, err := json.Marshal(result.Placements)
-	result.Signature, result.Err = string(encoded), err
 	return result
 }
 
@@ -158,25 +147,18 @@ func cloneLayoutInput(in LayoutInput) LayoutInput {
 	if in.Configs != nil {
 		in.Configs = configs
 	}
-	if in.Stored != nil {
-		stored := slices.Clone(in.Stored)
-		for i, placement := range stored {
-			stored[i].Spec = cloneSpec(placement.Spec)
-			stored[i].Access.ViewRoles = slices.Clone(placement.Access.ViewRoles)
-			stored[i].Access.EditRoles = slices.Clone(placement.Access.EditRoles)
-			stored[i].Access.OnlyMembers = slices.Clone(placement.Access.OnlyMembers)
-		}
-		in.Stored = stored
-	}
-	if in.Defaults != nil {
-		defaults := make(map[string]domain.WidgetSpec, len(in.Defaults))
-		for id, spec := range in.Defaults {
-			defaults[id] = cloneSpec(spec)
-		}
-		in.Defaults = defaults
-	}
+	in.Specs, in.Defaults = cloneSpecs(in.Specs), cloneSpecs(in.Defaults)
 	return in
 }
+
+func cloneSpecs(specs map[string]domain.WidgetSpec) map[string]domain.WidgetSpec {
+	specs = maps.Clone(specs)
+	for id, spec := range specs {
+		specs[id] = cloneSpec(spec)
+	}
+	return specs
+}
+
 func cloneSpec(spec domain.WidgetSpec) domain.WidgetSpec {
 	if spec.Scalar != nil {
 		scalar := *spec.Scalar

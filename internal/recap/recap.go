@@ -14,6 +14,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -134,7 +135,16 @@ func daysBetween(a, b time.Time) int {
 	if !b.After(a) {
 		return 0
 	}
-	return int(b.Sub(a).Hours() / 24)
+	return int(b.Sub(a) / (24 * time.Hour))
+}
+
+// flowBetween is income and expense in the half-open span [start, end).
+func flowBetween(ledgerView budgeting.NettedLedger, start, end time.Time, rates currency.Rates) (reports.PeriodFlow, error) {
+	flows, err := reports.IncomeExpenseSeriesFromLedger(ledgerView, []time.Time{start, end}, rates)
+	if err != nil {
+		return reports.PeriodFlow{}, err
+	}
+	return flows[0], nil
 }
 
 // Compute distills the month containing `now`. For the current month it recaps
@@ -142,7 +152,10 @@ func daysBetween(a, b time.Time) int {
 // month; for a fully-elapsed month it compares the full month against the full
 // prior month. Returns a zero-value recap with HasData=false when there is
 // nothing in the window. Errors only propagate FX-conversion failures.
-func Compute(now time.Time, txns []domain.Transaction, accounts []domain.Account, rates currency.Rates) (MonthRecap, error) {
+//
+// ledgerView is the refund-netted view behind every spending figure; txns are the
+// transactions as entered, behind net worth and the activity counts.
+func Compute(now time.Time, ledgerView budgeting.NettedLedger, txns []domain.Transaction, accounts []domain.Account, rates currency.Rates) (MonthRecap, error) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	monthEnd := dateutil.AddMonths(monthStart, 1)
 
@@ -166,11 +179,11 @@ func Compute(now time.Time, txns []domain.Transaction, accounts []domain.Account
 
 	rec := MonthRecap{Month: monthStart, AsOf: curEnd, Complete: complete, Base: rates.Base}
 
-	cur, err := reports.IncomeVsExpense(txns, monthStart, curEnd, rates)
+	cur, err := flowBetween(ledgerView, monthStart, curEnd, rates)
 	if err != nil {
 		return MonthRecap{}, err
 	}
-	prev, err := reports.IncomeVsExpense(txns, prevStart, prevEnd, rates)
+	prev, err := flowBetween(ledgerView, prevStart, prevEnd, rates)
 	if err != nil {
 		return MonthRecap{}, err
 	}
@@ -192,7 +205,7 @@ func Compute(now time.Time, txns []domain.Transaction, accounts []domain.Account
 		if limit := dateutil.AddMonths(start, 1); end.After(limit) {
 			end = limit
 		}
-		past, perr := reports.IncomeVsExpense(txns, start, end, rates)
+		past, perr := flowBetween(ledgerView, start, end, rates)
 		if perr != nil {
 			return MonthRecap{}, perr
 		}
@@ -211,7 +224,7 @@ func Compute(now time.Time, txns []domain.Transaction, accounts []domain.Account
 		rec.NetVsTypical = rec.Net - rec.TypicalNet
 	}
 
-	rows, err := reports.SpendingByCategory(txns, monthStart, curEnd, true, prevStart, prevEnd, rates)
+	rows, err := reports.CategoryComparisonChecked(ledgerView, monthStart, curEnd, true, prevStart, prevEnd, rates)
 	if err != nil {
 		return MonthRecap{}, err
 	}
@@ -225,7 +238,7 @@ func Compute(now time.Time, txns []domain.Transaction, accounts []domain.Account
 		rec.MoverHasData = true
 	}
 
-	big, err := reports.LargestExpenses(txns, monthStart, curEnd, rates, 1)
+	big, err := reports.LargestExpenses(ledgerView, monthStart, curEnd, rates, 1)
 	if err != nil {
 		return MonthRecap{}, err
 	}

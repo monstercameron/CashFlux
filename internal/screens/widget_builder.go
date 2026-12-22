@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +21,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/cardgraph"
 	"github.com/monstercameron/CashFlux/internal/chartspec"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -499,7 +501,6 @@ func VisualBuilder() ui.Node {
 	// "Open dashboard" affordance) — a flag, not a string-prefix sniff, so the
 	// status copy can be translated freely.
 	publishedOK := ui.UseState(false)
-	layoutAtom := uistate.UseLayoutItems()
 	onCardName := ui.UseEvent(func(v string) { cardName.Set(v) })
 	publish := ui.UseEvent(func() {
 		name := strings.TrimSpace(cardName.Get())
@@ -512,28 +513,12 @@ func VisualBuilder() ui.Node {
 		lib[name] = sized(g)
 		vbSaveCards(lib)
 		id := vbCardPrefix + name
-		// Build a brand-new slice (never append into the atom's backing array) so the
-		// atom sees a distinct value and notifies subscribers — an in-place append can
-		// leave the dashboard reading a stale layout until a reload.
-		next := append([]dashlayout.Item(nil), layoutAtom.Get()...)
-		exists := false
-		for i, it := range next {
-			if it.ID == id {
-				exists = true
-				// Re-publishing after a resize updates the tile's span in place.
-				next[i].ColSpan, next[i].RowSpan = col.Get(), row.Get()
-			}
+		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+			return api.AddTile(ctx, dashboard.NewTile{ID: id, Width: col.Get(), Height: row.Get()})
+		}) {
+			publishedOK.Set(false)
+			return
 		}
-		if !exists {
-			next = append(next, dashlayout.Item{ID: id, ColSpan: col.Get(), RowSpan: row.Get()})
-		}
-		layoutAtom.Set(next)
-		uistate.PersistItems(next)
-		// Publishing is a deliberate, durable act that is often followed straight
-		// away by a navigation or reload — flush the dataset now instead of
-		// letting the 4s autosave tick race the unload (the same C2 hatch the
-		// sample loader uses).
-		uistate.RequestPersist()
 		published.Set(uistate.T("vbld.publishedStatus", name))
 		publishedOK.Set(true)
 	})
@@ -564,20 +549,9 @@ func VisualBuilder() ui.Node {
 		if _, ok := lib[name]; ok {
 			delete(lib, name)
 			vbSaveCards(lib)
-			// A published card's layout item goes with it — otherwise the
-			// dashboard silently drops the tile but the Manage ledger and board
-			// map keep listing a phantom widget.
-			id := vbCardPrefix + name
-			cur := layoutAtom.Get()
-			next := make([]dashlayout.Item, 0, len(cur))
-			for _, it := range cur {
-				if it.ID != id {
-					next = append(next, it)
-				}
-			}
-			if len(next) != len(cur) {
-				layoutAtom.Set(next)
-				uistate.PersistItems(next)
+			// A published card's tile goes with it, or the widget list keeps a tile without content.
+			if id := vbCardPrefix + name; uistate.UntrackedDashboard().Place(id) >= 0 {
+				uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.RemoveTile(ctx, id) })
 			}
 			uistate.RequestPersist()
 			rev.Set(rev.Get() + 1)

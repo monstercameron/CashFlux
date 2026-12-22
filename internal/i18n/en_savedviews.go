@@ -25,6 +25,7 @@ var savedViewKeys = Catalog{
 	"savedViews.applyAria":   "Apply the view “%s” to the ledger",
 	"savedViews.pin":         "Pin to dashboard",
 	"savedViews.pinned":      "“%s” is now on your dashboard.",
+	"savedViews.unpinned":    "“%s” is no longer on your dashboard.",
 	"savedViews.rowMenu":     "More actions for “%s”",
 	"savedViews.setAlert":    "Set amount alert…",
 	"savedViews.editAlert":   "Edit amount alert…",

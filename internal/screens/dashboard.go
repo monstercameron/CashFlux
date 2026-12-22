@@ -5,9 +5,11 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"syscall/js"
@@ -15,25 +17,22 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/attention"
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/chartspec"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/insights"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/nwchange"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
-	"github.com/monstercameron/CashFlux/internal/tasksort"
 	"github.com/monstercameron/CashFlux/internal/textutil"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -146,6 +145,9 @@ func safeRenderSpec(spec domain.WidgetSpec, ctx widgetrender.RenderCtx) (node ui
 	if spec.Content.Mode == domain.LayoutCustom {
 		return renderCustomContent(spec, ctx), true
 	}
+	if widgetrender.Registered(spec.ID) {
+		return widgetrender.Render(spec.ID, ctx)
+	}
 	switch spec.Kind {
 	case domain.KindKPI:
 		return renderKPISpec(spec, ctx), true
@@ -166,6 +168,42 @@ func periodChartAnchor(start, end time.Time) time.Time {
 		return now
 	}
 	return end.Add(-time.Second)
+}
+
+// withStudioData adds what composed tiles and people's own formulas are calculated from: the
+// records in view and the variables. The standard tiles read the page instead.
+func withStudioData(ctx widgetrender.RenderCtx, accounts scope.ReportScope) widgetrender.RenderCtx {
+	app, now := ctx.App, time.Now()
+	ctx.Accounts, ctx.Txns = app.Accounts(), app.Transactions()
+	ctx.Rates = currency.Rates{Base: ctx.Base, Rates: app.Settings().FXRates}
+	ids := scope.ResolveScope(ctx.Accounts, accounts, func(a domain.Account) string { return a.Institution })
+	ctx.ScopedAccounts, ctx.ScopedTxns = scope.ApplyScopeToAccounts(ctx.Accounts, ids), scope.ApplyScopeToTxns(ctx.Txns, ids)
+	view := fmt.Sprintf("%#v", accounts)
+	vars := memoEngineVars(fmt.Sprintf("%s|%v|%v|%s", revKey(app), ctx.Start, ctx.End, view), func() map[string]float64 {
+		return engineenv.Vars(engineenv.Data{
+			Ledger:   budgetLedgerForTransactions(app, ctx.ScopedTxns),
+			Accounts: ctx.ScopedAccounts, Transactions: ctx.ScopedTxns,
+			Members: app.Members(), Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(),
+			Recurring: app.Recurring(), Rates: ctx.Rates, Now: now,
+			PeriodStart: ctx.Start, PeriodEnd: ctx.End,
+			CustomDefs: app.CustomFieldDefs(),
+			Molecules:  app.Molecules(),
+			// AC15: the interest rate people compare idle cash with, from their preferences.
+			IdleBenchmarkAPRPercent: uistate.LoadPrefs().IdleCashBenchmarkAPR,
+		})
+	})
+	ctx.Vars = withPageFigures(vars, ctx.Page)
+	ctx.Frames = prepareDashboardFrames(ctx, view, now)
+	return ctx
+}
+
+// majorUnits is an amount as a number for formulas and charts, never for sums.
+func majorUnits(amount money.Money) float64 {
+	unit := 1.0
+	for range currency.Decimals(amount.Currency) {
+		unit *= 10
+	}
+	return float64(amount.Amount) / unit
 }
 
 // frameDataCtx builds the engine DataCtx for a spec's Pipeline over the SCOPED data
@@ -216,10 +254,6 @@ func frameDataCtxAt(ctx widgetrender.RenderCtx, now time.Time) widgetengine.Data
 	}
 }
 
-// hydrateAndRenderFrame resolves a List/Table/Chart spec's Pipeline into a Frame
-// through the engine, then dispatches to the widget's registered FrameRenderer. The
-// effective pipeline merges the spec's declared Source with the tile's user settings
-// (limit, at-risk, cleared, window) so the data path is engine-driven end to end.
 func hydrateDashboardFrame(pipe *domain.Pipeline, ctx widgetrender.RenderCtx) (domain.Frame, error) {
 	if ctx.Frames != nil {
 		return ctx.Frames.Hydrate(pipe)
@@ -227,16 +261,14 @@ func hydrateDashboardFrame(pipe *domain.Pipeline, ctx widgetrender.RenderCtx) (d
 	return widgetengine.HydrateFrame(pipe, frameDataCtx(ctx))
 }
 
+// hydrateAndRenderFrame resolves the content of a composed List, Table or Chart and paints it.
 func hydrateAndRenderFrame(spec domain.WidgetSpec, ctx widgetrender.RenderCtx) (ui.Node, bool) {
-	pipe := effectivePipeline(spec, ctx)
-	frame, err := hydrateDashboardFrame(&pipe, ctx)
+	frame, err := hydrateDashboardFrame(spec.Pipeline, ctx)
 	if err != nil {
 		slog.Warn("dashboard: hydrate frame failed", "id", spec.ID, "err", err)
 		return nil, false
 	}
-	// Built-in tiles have a bespoke FrameRenderer keyed by id; a Studio-designed
-	// widget has none, so it falls back to the generic renderer that paints any Frame
-	// (list rows / chart) straight from its typed columns — no per-id code.
+	// The transactions table paints its own frame; composed tiles have no renderer of their own.
 	if node, ok := widgetrender.RenderFrame(spec.ID, frame, ctx); ok {
 		return node, true
 	}
@@ -377,15 +409,6 @@ func genericChartBody(fr domain.Frame, base string) ui.Node {
 // built-in registry. Distinct from vbCardPrefix ("wb:", cardgraph cards).
 const userSpecPrefix = "us:"
 
-// hydrateStoredSpec overlays a persisted spec's user-customizable parts onto the
-// registry default so saved widget configs act as hydration: a custom content layout,
-// the tile Style, and an overridden Title win when stored. Structural bindings
-// (Kind / Scalar / Pipeline / NativeID) stay from the default so built-ins keep
-// evolving with the code; only the configurable surface is restored from storage.
-func hydrateStoredSpec(def, stored domain.WidgetSpec) domain.WidgetSpec {
-	return dashboardview.OverlayStoredSpec(def, stored)
-}
-
 // renderCustomContent is the intra-tile content-layout engine (§7.5): it composes a
 // compound widget body from the spec's hand-placed Blocks (text / figure / icon /
 // divider / spacer / dataview), each hydrated by widgetengine and styled by the
@@ -525,109 +548,19 @@ func dataViewValue(f domain.Field, i int, base string) string {
 	return f.Str(i)
 }
 
-// effectivePipeline merges a spec's declared Pipeline with the tile's user settings,
-// turning settings into Source parameters (cleared, window) and Transforms (at-risk
-// filter, row limit) so a user's configuration drives the engine query rather than
-// being applied ad hoc in the renderer.
-func effectivePipeline(spec domain.WidgetSpec, ctx widgetrender.RenderCtx) domain.Pipeline {
-	var p domain.Pipeline
-	if spec.Pipeline != nil {
-		p = *spec.Pipeline
-		p.Transform = append([]domain.Transform(nil), p.Transform...)
-	}
-	sch, ok := widgetcfg.SchemaFor(spec.ID)
-	if !ok {
-		return p
-	}
-	switch spec.ID {
-	case "budgets":
-		limit, atRisk := 6, false
-		if f, ok := sch.FieldByKey("count"); ok {
-			limit = f.Int(spec.Settings)
-		}
-		if f, ok := sch.FieldByKey("atRisk"); ok {
-			atRisk = f.Bool(spec.Settings)
-		}
-		if atRisk {
-			p.Transform = append(p.Transform, domain.Transform{Kind: domain.TransformFilter, Arg: "atrisk"})
-		}
-		// In scroll/page mode, fetch a generous set so the tile can scroll/page through
-		// more than the cap; "cap" keeps the top N.
-		limit = listFetchLimit(spec, "scroll", limit, 30)
-		if limit > 0 {
-			p.Transform = append(p.Transform, domain.Transform{Kind: domain.TransformLimit, N: limit})
-		}
-	case "accounts":
-		limit := 6
-		if f, ok := sch.FieldByKey("count"); ok {
-			limit = f.Int(spec.Settings)
-		}
-		if f, ok := sch.FieldByKey("cleared"); ok {
-			p.Source.Cleared = f.Bool(spec.Settings)
-		}
-		limit = listFetchLimit(spec, "scroll", limit, 30)
-		if limit > 0 {
-			p.Transform = append(p.Transform, domain.Transform{Kind: domain.TransformLimit, N: limit})
-		}
-	case "trend":
-		months := 6
-		if f, ok := sch.FieldByKey("months"); ok {
-			months = f.Int(spec.Settings)
-		}
-		p.Source.Series.Months = months
-	case "recent":
-		limit := 6
-		if f, ok := sch.FieldByKey("count"); ok {
-			limit = f.Int(spec.Settings)
-		}
-		// Recent defaults to "page": fetch a generous set so there are several pages
-		// (or a long scroll); "cap" keeps just the count.
-		limit = listFetchLimit(spec, "page", limit, 60)
-		if limit > 0 {
-			p.Transform = append(p.Transform, domain.Transform{Kind: domain.TransformLimit, N: limit})
-		}
-	case "bills":
-		// Default "scroll": show the upcoming run, scrollable; "cap" keeps the next four.
-		p.Transform = append(p.Transform, domain.Transform{Kind: domain.TransformLimit, N: listFetchLimit(spec, "scroll", 4, 16)})
-	}
-	return p
-}
-
-// listFetchLimit decides how many rows to fetch for a list tile given its display
-// behavior. In "cap" mode it returns capN (the top-N the user sees). In "scroll"
-// or "page" mode it returns the larger fetchN so the tile has enough rows to
-// scroll through or page across. def is the tile's default display mode.
-func listFetchLimit(spec domain.WidgetSpec, def string, capN, fetchN int) int {
-	if widgetDisplay(spec, def) == "cap" {
-		return capN
-	}
-	return fetchN
-}
-
-// bentoFlipDriver is a zero-output component that owns the bento FLIP reflow trigger
-// and the drag-preview subscription, deliberately split out of Dashboard(). Dashboard
-// recomputes every widget's data frame on each render; if it subscribed to the live
-// drag-preview atom (as it used to via flipSig), every dragover re-ran all of that —
-// over a large ledger that pinned the main thread for hundreds of ms and made the drag
-// feel frozen. This component subscribes to the layout + drag atoms instead and renders
-// nothing, so a dragover re-renders only the cheap per-tile shells and this driver. It
-// runs uiw.FlipBento() on any arrangement change (drag preview, drop, resize, auto-mode)
-// and registers the render-captured drag-atom reset the coordinator's safety net calls.
+// bentoFlipDriver animates the tiles to their new places after the arrangement changed. It shows
+// nothing itself, and it is keyed on the arrangement only: a drag that is still going on does not
+// run it.
 func bentoFlipDriver() ui.Node {
-	layoutItems := uistate.UseLayoutItems().Get()
-	layoutMode := uistate.UseLayoutMode().Get()
-	flipSig := string(layoutMode)
-	for _, it := range layoutItems {
-		flipSig += fmt.Sprintf("|%s:%dx%d:%d", it.ID, it.ColSpan, it.RowSpan, it.Importance)
+	arrangement := uistate.UseDashboard()
+	signature := string(arrangement.Order)
+	for _, tile := range arrangement.Tiles {
+		signature += fmt.Sprintf("|%s:%dx%d:%d", tile.ID, tile.ColSpan, tile.RowSpan, tile.Importance)
 	}
-	// Keyed on the layout signature only — NOT on any drag atom. The drag is now
-	// coordinator/DOM-driven (no atom writes mid-drag), so the FLIP fires on real
-	// arrangement changes (a drop reorder, resize, or auto-mode switch), which is
-	// exactly when tiles actually move.
 	ui.UseEffect(func() func() {
 		uiw.FlipBento()
 		return nil
-	}, flipSig)
+	}, signature)
 	return Fragment()
 }
 
@@ -649,61 +582,25 @@ type dashboardControllerProps struct {
 
 func dashboardController(props dashboardControllerProps) ui.Node {
 	app := props.App
+	arrangement := uistate.UseDashboard()
+	accountScope := uistate.UseActiveScope().Get()
+	window := uistate.UsePeriod().Get()
+	_ = uistate.UsePrefs().Get()
+	layoutEditing := uistate.UseLayoutEdit().Get()
 
-	// The drag-preview FLIP trigger + drag-atom reads live in a separate tiny
-	// component (bentoFlipDriver), NOT here. Dashboard() recomputes every widget's
-	// frame over the full dataset, so subscribing it to the live drag-preview atom
-	// re-ran all of that on every dragover — over a large ledger that blocked the main
-	// thread for hundreds of ms and made dragging feel frozen. The driver subscribes
-	// to the drag atoms instead and renders nothing, so a dragover re-renders only the
-	// cheap tile shells + the driver, never the data frames. (B2 / perf)
-	layoutItems := uistate.UseLayoutItems().Get()
-
-	accounts := app.Accounts()
-	txns := app.Transactions()
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-
-	// MIA-extend (#445-8): apply the active report scope to accounts and
-	// transactions so KPI tiles, spending totals, and the net-worth tile all
-	// reflect the user's chosen scope (member / institution / type / account).
-	// UseActiveScope is a hook (state.UseAtom) and occupies the same stable slot
-	// as the former UseActiveMember call it replaces.
-	sc := uistate.UseActiveScope().Get()
-	instOf := func(a domain.Account) string { return a.Institution }
-	// The net-worth hero is the dashboard's primary glance; the entire bento grid
-	// (KPIs, charts, the Needs-attention ranking — each an isolated widget that
-	// hydrates its own data over every transaction) is detail that mounts ~300ms
-	// after first paint. Placements are still built for every tile below (persistence
-	// unaffected) — only the expensive per-widget render defers.
+	// The headline comes first; the tiles are calculated and mounted about 300ms after the first
+	// paint.
 	dashReady := useAfterSettle("dashboard")
-	ids := scope.ResolveScope(accounts, sc, instOf)
-	kpiTxns := scope.ApplyScopeToTxns(txns, ids)
-	scopedAccounts := scope.ApplyScopeToAccounts(accounts, ids)
-	scopeSig := fmt.Sprintf("%#v", sc)
+	start, end := window.Range()
+	view := dashboardView(start, end, accountScope, nil)
+	if !dashReady {
+		view.Tiles = map[string]widgetcfg.Config{}
+	}
+	page, err := readDashboard(app, view)
 
-	// Memoized via state.UseComputed keyed on app.Rev() — recomputes only when the
-	// dataset/FX actually changes, not on every re-render (§1.6).
-	nw := useNetWorth(app, scopedAccounts, txns, rates)
-	net, assets, liabilities := nw.Net, nw.Assets, nw.Liabilities
-	w := uistate.UsePeriod().Get()
-	widgetCfgs := uistate.UseWidgetConfigs().Get()
-	start, end := w.Range()
-	// Memoized (§1.6): keyed on app.Rev() + the period + the full scope sig,
-	// so it recomputes only when one of those changes.
-	totals := usePeriodTotals(app, kpiTxns, start, end, rates, scopeSig)
-	income, expense := totals.Income, totals.Expense
-
-	// W-15: trigger count-up animation on the KPI hero figures whenever the
-	// underlying values change. The sig is keyed on the four headline amounts so
-	// the effect fires exactly on mount and on genuine data changes — not on every
-	// re-render that leaves the numbers unchanged. cashfluxCountUpScan (countup.js)
-	// tracks per-element last-animated values so it skips elements whose text
-	// hasn't changed and always restores the exact original string at end-of-tween.
-	kpiSig := fmt.Sprintf("%d|%d|%d|%d", net.Amount, income.Amount, expense.Amount, liabilities.Amount)
+	// W-15: count the headline figures up when they change.
+	kpiSig := fmt.Sprintf("%d|%d|%d|%d", page.Worth.Net.Amount.Amount, page.Period.Income.Amount.Amount,
+		page.Period.Spending.Amount.Amount, page.Worth.Debts.Amount.Amount)
 	ui.UseEffect(func() func() {
 		if fn := js.Global().Get("cashfluxCountUpScan"); fn.Type() == js.TypeFunction {
 			fn.Invoke()
@@ -711,289 +608,72 @@ func dashboardController(props dashboardControllerProps) ui.Node {
 		return nil
 	}, kpiSig)
 
-	// Cash flow = income − spending for the period (G1 §7): the surplus/deficit Elena
-	// wants in one line. Shown as a signed sub-line on the Income tile so "what
-	// changed?" is answerable above the fold without mental arithmetic.
-	cashFlowSub := uistate.T("calculation.unavailable")
-	if totals.Known {
-		if totals.Net.Amount >= 0 {
-			cashFlowSub = "cash flow +" + fmtMoney(totals.Net)
-		} else if magnitude, err := totals.Net.AbsChecked(); err == nil {
-			cashFlowSub = "cash flow −" + fmtMoney(magnitude)
-		}
+	if err != nil {
+		return dashboardProblem(err)
 	}
 
-	periodLabel := w.FromLabel()
-	if w.ToLabel() != w.FromLabel() {
-		periodLabel += " – " + w.ToLabel()
-	}
-
-	// Count captions/context follow the same report eligibility as money totals.
-	// Keep the hook unconditional and key the scoped snapshot by app identity,
-	// data/preference revision, the full scope signature and exact period bounds.
-	counts := ui.UseMemo(func() dashboardview.TransactionCounts {
-		return dashboardview.CountPeriodTransactions(kpiTxns, start, end)
-	}, revKey(app), scopeSig, start, end)
-
-	// scopedAccounts is already non-archived (ResolveScope excludes archived IDs).
-	active := len(scopedAccounts)
-
-	// "Remind me" on the freshness nudge → create a to-do and jump to the list.
-	nav := router.UseNavigate()
-	noticeAtom := uistate.UseNotice()
-	freshnessDismissals := uistate.UseFreshnessDismissals()
-	remindToUpdate := ui.UseEvent(func() {
-		task, err := app.CreateFreshnessReminderTask(uistate.T("dashboard.staleTaskTitle"))
-		if err != nil {
-			noticeAtom.Set(noticeAtom.Get().With(uistate.T("dashboard.reminderErr", err.Error()), true))
-			return
-		}
-		// QA CF-28: land ON the created task, not just the list.
-		uistate.SetDeepLinkFocus(`[id="` + task.ID + `"]`)
-		nav.Navigate(uistate.RoutePath("/todo"))
-	})
-	dismissFreshness := ui.UseEvent(func() {
-		stale := freshness.StaleAccounts(accounts, app.FreshnessWindows(), time.Now())
-		next := freshnessDismissals.Get().Dismiss(stale, time.Now())
-		freshnessDismissals.Set(next)
-		uistate.PersistFreshnessDismissals(next)
-	})
-
-	// Net-worth change since the start of this month (end of last month).
-	// MIA-extend (#445-8): use scopedAccounts so the scoped NW drives the tile.
-	// When the dashboard is paged to ANOTHER period, the "this month" delta is
-	// replaced with an explicit as-of-today label — net worth is position, not
-	// period activity, and the tile must say so (parity-scan period contract).
-	nowT := dashboardPreparationNow()
-	viewingCurrent := !nowT.Before(start) && nowT.Before(end)
-	type mtdMemoResult struct {
-		res nwchange.Change
-		err error
-	}
-	mtdMemo := ui.UseMemo(func() mtdMemoResult {
-		if !viewingCurrent || !nw.Complete() {
-			return mtdMemoResult{}
-		}
-		r, err := nwchange.MonthToDateChange(scopedAccounts, txns, rates, nowT)
-		return mtdMemoResult{res: r, err: err}
-	}, revKey(app), scopeSig, viewingCurrent, nw.Complete(), nowT.Format(dateutil.Layout))
-	nwSub, nwTone := uistate.T("dashboard.assetsSub", fmtMoney(assets)), "text-dim"
-	if !viewingCurrent {
-		nwSub = uistate.T("dashboard.netWorthAsOfToday")
-	} else if nw.Complete() {
-		if mtdMemo.err == nil && mtdMemo.res.Known {
-			// One seam, one window, one wording for every "this month" net-worth
-			// figure in the app (C341) — the hero, /accounts, /networth and /reports
-			// used to compute this four different ways.
-			nwSub, nwTone = nwChangeSub(mtdMemo.res)
-		}
-	}
-	// A missing FX rate excludes accounts from the total (L4) — say so on the tile,
-	// rather than letting net worth silently collapse.
-	if !nw.Complete() {
-		nwTone = "text-dim"
-		nwSub = netWorthDisclosure(nw)
-	} else {
-		// C82: when the total folds in non-base-currency accounts, disclose that a
-		// conversion happened so the figure isn't read as a raw same-currency sum.
-		// MIA-extend (#445-8): check scopedAccounts for the FX-disclosure signal.
-		for _, ac := range scopedAccounts {
-			if ac.Currency != "" && ac.Currency != base {
-				nwSub += " · " + uistate.T("dashboard.netWorthConverted", base)
-				break
-			}
-		}
-		if len(nw.ExcludedByChoice) > 0 {
-			nwSub += " · " + netWorthDisclosure(nw)
-		}
-	}
-
-	// MIA-extend (#445-8): when a scope is active, show "vs household total: $X"
-	// as a muted second sub-label on the net-worth tile so the user can compare
-	// their scoped view to the full household at a glance.
-	// The hook-free shared snapshot avoids another ledger fold or hook slot.
-	hhNWSub := ""
-	if !sc.IsAll() {
-		hhResult := netWorthSnapshot(app, accounts, txns, rates)
-		hhNWSub = uistate.T("dashboard.householdTotal", netWorthContext(hhResult))
-	}
-
-	attnCol, attnRow := spanOf(layoutItems, "attention")
-
-	// The engine variable surface: atoms (scoped accounts/transactions over the
-	// active period + recurring/goals/custom fields) composed into molecules via the
-	// DB-stored formulas. KPI tiles evaluate their configurable formulas against
-	// this, so every figure is derived from a fundamental source and FX/period/scope
-	// consistent. Memoized with a TTL keyed on (data revision, period, scope): a data
-	// edit (rev change) or a period/scope switch recomputes immediately; otherwise
-	// repeated renders within the TTL reuse the cached surface (the figures depend on
-	// the wall clock only through bills_due/goal_needs, which don't move minute to
-	// minute).
-	varsKey := fmt.Sprintf("%s|%v|%s", revKey(app), w, scopeSig)
-	// The engine-variable surface (atoms + molecules + custom fields over every
-	// transaction) is the dashboard's single heaviest body compute, and it's consumed
-	// ONLY by the grid tiles via rctx.Vars — the hero reads the direct figures (net,
-	// income, expense), not Vars. So defer it with the grid: nil on the initial mount,
-	// computed once the page has settled.
-	var vars map[string]float64
-	if dashReady {
-		vars = memoEngineVars(varsKey, func() map[string]float64 {
-			return engineenv.Vars(engineenv.Data{
-				Ledger:   budgetLedgerForTransactions(app, kpiTxns),
-				Accounts: scopedAccounts, Transactions: kpiTxns,
-				Members: app.Members(), Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(),
-				Recurring: app.Recurring(), Rates: rates, Now: time.Now(),
-				PeriodStart: start, PeriodEnd: end,
-				CustomDefs: app.CustomFieldDefs(),
-				Molecules:  app.Molecules(),
-				// AC15: the user-entered idle-cash benchmark rate (Settings → Preferences),
-				// a stated assumption never a live feed. Zero leaves idle_cash_forgone_annual
-				// at 0 (nothing to compare to).
-				IdleBenchmarkAPRPercent: uistate.LoadPrefs().IdleCashBenchmarkAPR,
-			})
-		})
-	}
-
-	// Build the render context once: the live data + callbacks every tile needs.
-	// Each tile body is a renderer registered with the engine (internal/widgetrender,
-	// seeded in dashboard_widgets.go) and dispatched by NativeID in the loop below —
-	// there is no local closure map. Bodies read from rctx, not surface locals (§6).
 	rctx := widgetrender.RenderCtx{
-		App: app, Accounts: accounts, Txns: txns,
-		ScopedAccounts: scopedAccounts, ScopedTxns: kpiTxns,
-		Rates: rates, Base: base,
-		Start: start, End: end,
-		Net: net, Assets: assets, Liabilities: liabilities, Income: income, Expense: expense,
-		PeriodTotals: totals, PeriodLabel: periodLabel, CashFlowSub: cashFlowSub,
-		IncCount: counts.Income, ExpCount: counts.Expense, ActiveAccounts: active,
-		NWSub: nwSub, NWTone: nwTone, HHNWSub: hhNWSub,
-		AttnCol: attnCol, AttnRow: attnRow,
-		Vars:           vars,
-		Dismissals:     freshnessDismissals.Get(),
-		RemindToUpdate: remindToUpdate, DismissFreshness: dismissFreshness,
+		App: app, Page: page, Base: page.Worth.Net.Amount.Currency, Start: start, End: end, PeriodLabel: window.Label(),
 	}
-
+	rctx.AttnCol, rctx.AttnRow = spanOf(arrangement.Tiles, "attention")
 	if dashReady {
-		rctx.Frames = prepareDashboardFrames(rctx, scopeSig, nowT)
+		rctx = withStudioData(rctx, accountScope)
 	}
 
-	hidden := uistate.UseHiddenWidgets().Get()
-	tiles := make([]any, 0, len(layoutItems)+1)
-	// no-touch-chrome: lets the CSS agent hide drag/resize affordances (.grip, .rz
-	// buttons) under @media (hover:none) so they don't show on touch screens (L33).
-	tiles = append(tiles, css.Class("bento no-touch-chrome"))
-	// #76: outside explicit edit-layout mode the grips and resize handles are
-	// hidden (CSS keys on this attribute) and pointer drag is off (widget shell).
-	layoutEditing := uistate.UseLayoutEdit().Get()
+	// no-touch-chrome hides the drag and resize handles on touch screens (L33); data-layout-edit
+	// hides them outside the edit-layout mode (#76).
 	layoutEditAttr := "off"
 	if layoutEditing {
 		layoutEditAttr = "on"
 	}
-	tiles = append(tiles, Attr("data-layout-edit", layoutEditAttr))
-	// Renders nothing; owns the FLIP reflow trigger (keyed on layout, not drag state).
-	tiles = append(tiles, ui.CreateElement(bentoFlipDriver))
-	// The dashboard surface's full placement set (built-ins + hidden + their saved
-	// settings/style), persisted to SQLite as first-class rows below so the layout
-	// travels with export and is the engine's canonical representation (§8).
-	// Hydration source: the persisted placement specs for this surface. A saved tile's
-	// user-customizable parts (custom content layout, tile style, title) overlay the
-	// registry default so stored config DRIVES rendering — the default is only the
-	// fallback for not-yet-customized tiles (same defaults-merge pattern as molecules).
-	preparedLayout := prepareDashboardLayout(app, dashReady, layoutItems, widgetCfgs, hidden)
-	for _, entry := range preparedLayout.Entries {
+	prepared := prepareDashboardLayout(app, dashReady, arrangement)
+	tiles := make([]any, 0, len(prepared.Entries)+4)
+	tiles = append(tiles, css.Class("bento no-touch-chrome"), Attr("data-layout-edit", layoutEditAttr), ui.CreateElement(bentoFlipDriver))
+	for _, entry := range prepared.Entries {
 		if entry.Placement != nil {
 			rctx.Spec = entry.Placement.Spec
 			if node, ok := safeRenderSpec(entry.Placement.Spec, rctx); ok {
 				tiles = append(tiles, node)
 			}
-		} else {
-			item := entry.Published
-			if node := vbPublishedWidget(strings.TrimPrefix(item.ID, vbCardPrefix), item.ColSpan, item.RowSpan); node != nil {
-				tiles = append(tiles, node)
-			}
+			continue
+		}
+		card := entry.Published
+		if node := vbPublishedWidget(strings.TrimPrefix(card.ID, vbCardPrefix), card.ColSpan, card.RowSpan); node != nil {
+			tiles = append(tiles, node)
 		}
 	}
-
-	// First paint (grid deferred until dashReady): reserve the space below the hero
-	// with a calm skeleton band so the page doesn't show an empty void that then
-	// pops the real tiles in ~300ms later. Replaced wholesale once dashReady flips.
-	if !dashReady && (len(accounts) > 0 || len(txns) > 0) {
+	if !dashReady && !page.Empty {
 		tiles = append(tiles, dashGridSkeleton())
 	}
 
-	// The dashboard welcome/hero is a widget too: a full-width placement rendered
-	// above the bento (not a packed grid cell) with ChromeHover, so it reads as clean
-	// content but is a configurable, persisted widget like any tile.
-	var heroNode ui.Node
-	if preparedLayout.Hero != nil {
-		rctx.Spec = preparedLayout.Hero.Spec
+	var hero ui.Node
+	if prepared.Hero != nil {
+		rctx.Spec = prepared.Hero.Spec
 		if node, ok := safeRender("hero", rctx); ok {
-			heroNode = node
+			hero = node
 		}
 	}
-	if heroNode == nil {
-		heroNode = ui.CreateElement(dashboardHero)
+	if hero == nil {
+		hero = ui.CreateElement(dashboardHero, heroProps{Page: page, PeriodLabel: rctx.PeriodLabel})
 	}
-
-	// Persist the dashboard's placements to SQLite as first-class rows so the layout
-	// (and each tile's saved settings/style) travels with export and is the engine's
-	// canonical representation (§8). Keyed on a signature of the placements, the
-	// effect runs when they change or a different app is installed. Ready/success
-	// are dependencies so a deferred or formerly failed preparation can sync.
-	// Unchanged rows are skipped in appstate, so remounting does not advance the
-	// store revision. The live edit surface remains the
-	// layout/config atoms; this mirrors them into placement rows.
-	plSig := preparedLayout.Signature
-	placementsToPersist := preparedLayout.Placements
-	ui.UseEffect(func() func() {
-		// Only persist once the full grid has been built (dashReady). On the initial
-		// mount the placement set is intentionally just the hero, so skipping the write
-		// keeps the stored layout intact.
-		if app != nil && dashReady && preparedLayout.Err == nil {
-			if _, err := app.PutPlacementsIfChanged("dashboard", placementsToPersist); err != nil {
-				slog.Warn("dashboard: persist placements failed", "err", err)
-			}
-		}
-		return nil
-	}, plSig, app.InstanceID(), dashReady, preparedLayout.Err == nil)
 
 	return Fragment(
-		// Optional decorative banner band (B20) — shown only when the user picks a
-		// banner; driven entirely by CSS vars/attribute set by uistate.ApplyBanner,
-		// so it needs no state here. Decorative, hence aria-hidden.
+		// The decorative banner (B20) is driven by CSS alone.
 		Div(css.Class("app-banner"), Attr("aria-hidden", "true")),
-		// Home band (EC4): glanceable greeting + net-worth hero + this-month stats +
-		// quick actions — now a ChromeHover widget (engine-rendered above the bento).
-		heroNode,
-		// C329: first-run onboarding callout — a dismissible setup checklist with a
-		// link to the help center. Self-hides once setup is complete or dismissed.
-		ui.CreateElement(dashOnboardCard),
-		// E-DB: "What changed since your last visit" — the E1 attribution card
-		// (top-3 ranked findings with evidence). Renders nothing on a first-ever
-		// open or a quiet window.
+		hero,
+		// C329: the getting-started steps.
+		ui.CreateElement(dashOnboardCard, page.Setup),
+		// E-DB: what changed since the last visit.
 		ui.CreateElement(dashWhatChangedCard),
-		// C271: "While you were away" catch-up card — shown when new notifications
-		// have arrived since the last time the user opened the Notification Center.
-		// Dismissed per session (the atom resets on reload). Only shown when
-		// lastSeen > 0 (not the very first open) and newCount > 0.
+		// C271: notifications that arrived since the Notification Center was last opened.
 		ui.CreateElement(dashCatchUpCard),
-		// #62: "Continue where you left off" — unfinished flows (reconcile drafts,
-		// mid-wizard imports, review queue, over-assignment) with jump-back links.
-		// Renders nothing when there's nothing to resume.
+		// #62: unfinished work to go back to.
 		ui.CreateElement(dashResumeCard),
-		// C319: the "Customize" entry point now lives in the top bar (DashCustomizeButton),
-		// grouped with the other page actions, instead of a floating bar above the bento.
-		// One standing hint at the top of edit-layout mode: the ~76 per-tile drag/resize
-		// controls otherwise carry no single explanation. Quiet, non-redesigning — shown
-		// only while editing and only when there's a grid to arrange.
-		If(layoutEditing && (len(accounts) > 0 || len(txns) > 0),
+		If(layoutEditing && !page.Empty,
 			Div(css.Class("dash-edit-hint"), Attr("data-testid", "dash-edit-hint"), Attr("role", "note"),
 				uistate.T("dashboard.editLayoutHint"))),
-		// C8: on a genuinely empty workspace (no accounts and no transactions) the
-		// bento KPI grid is just a wall of $0 tiles with no hierarchy — suppress it
-		// and let the welcome hero + onboarding checklist own the empty state. The
-		// grid returns the moment there's any real data to summarise.
-		If(len(accounts) > 0 || len(txns) > 0, Div(tiles...)),
+		// C8: an empty household gets the welcome and the steps, not a wall of $0 tiles.
+		If(!page.Empty, Div(tiles...)),
 	)
 }
 
@@ -1070,9 +750,6 @@ func dashCatchUpCard() ui.Node {
 	)
 }
 
-// freshnessWidget is the full-width Freshness nudge: a friendly reminder of which
-// account balances look stale (via internal/freshness), with how long since each
-// was last updated.
 // humanizeStaleDays renders an account's days-since-update as a calm, capped
 // label rather than a raw day count: a four-year-old sample balance reads "4y+",
 // not an alarming "1460d". Days stay literal up to two months, then collapse to
@@ -1131,48 +808,36 @@ func freshUpdateButton(struct{}) ui.Node {
 	)
 }
 
-func freshnessWidget(accounts []domain.Account, windows freshness.Windows, dismissals freshness.Dismissals, onRemind, onDismiss ui.Handler) ui.Node {
-	now := time.Now()
-	stale := freshness.VisibleStaleAccounts(accounts, windows, dismissals, now)
-	// EC-20: the page's own standing, in VISIBLE TEXT rather than a tooltip. A
-	// page of figures drawn from balances nobody has confirmed in two months looks
-	// exactly like one confirmed this morning; the app is the only party in a
-	// position to say which this is.
-	cover := freshness.Measure(accounts, windows, now)
-	standing := freshnessStandingLine(cover)
+// freshnessWidget lists the account balances nobody has confirmed for too long.
+func freshnessWidget(c widgetrender.RenderCtx) ui.Node {
+	facts := c.Page.Tiles.Unconfirmed
+	if facts == nil {
+		return Fragment()
+	}
 	var body ui.Node
-	if len(stale) == 0 {
+	if len(facts.Rows) == 0 {
 		body = P(css.Class("t-body", tw.TextUp), uistate.T("dashboard.allFresh"))
 	} else {
-		// Cap the visible chips so a long stale list never overflows the tile; the
-		// remainder collapses into a "+N more" chip (the full count is in the heading).
+		// A long list never overflows the tile; the sentence above it has the full count.
 		const maxChips = 4
-		shown, extra := stale, 0
-		if len(shown) > maxChips {
-			extra = len(shown) - maxChips
-			shown = shown[:maxChips]
-		}
+		shown := facts.Rows[:min(maxChips, len(facts.Rows))]
 		chips := make([]ui.Node, 0, len(shown)+1)
-		for _, a := range shown {
+		for _, row := range shown {
 			chips = append(chips, ui.CreateElement(freshAcctChip, freshAcctChipProps{
-				AcctID: a.ID,
-				Name:   a.Name,
-				Age:    humanizeStaleDays(freshness.DaysSinceUpdate(a, now)),
+				AcctID: row.ID, Name: row.Name, Age: humanizeStaleDays(row.Days),
 			}))
 		}
-		if extra > 0 {
+		if extra := len(facts.Rows) - len(shown); extra > 0 {
 			chips = append(chips, Span(css.Class("member-chip", tw.TextDim), fmt.Sprintf("+%d more", extra)))
 		}
 		body = Div(
-			P(css.Class("t-body", tw.TextDim, tw.Mb2), uistate.T("dashboard.staleCount", len(stale))),
+			P(css.Class("t-body", tw.TextDim, tw.Mb2), uistate.T("dashboard.staleCount", len(facts.Rows))),
 			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.ItemsCenter), chips),
-			Div(css.Class(tw.Flex, tw.Gap2, tw.Mt2),
-				ui.CreateElement(freshUpdateButton, struct{}{}),
-				Button(css.Class("btn"), Type("button"), Title(uistate.T("dashboard.remindTitle")), OnClick(onRemind), uistate.T("dashboard.remind")),
-				Button(css.Class("btn"), Type("button"), OnClick(onDismiss), uistate.T("action.dismiss")),
-			),
+			ui.CreateElement(freshnessActions, struct{}{}),
 		)
 	}
+	// EC-20: how much of the page can be relied on, in visible text rather than a tooltip.
+	standing := freshnessStandingLine(facts.Coverage)
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "freshness", Title: uistate.T("dashboard.freshness"), Draggable: true, Resizable: true,
 		GridColumn: "1 / span 4", GridRow: "8",
@@ -1182,6 +847,33 @@ func freshnessWidget(accounts []domain.Account, windows freshness.Windows, dismi
 			body,
 		),
 	})
+}
+
+// freshnessActions are what a person can do about balances that need confirming.
+func freshnessActions(struct{}) ui.Node {
+	nav := router.UseNavigate()
+	remind := ui.UseEvent(func() {
+		var reminded dashboard.Reminded
+		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (receipt kernel.Receipt, err error) {
+			reminded, err = api.RemindToConfirm(ctx, dashboard.Reminder{ID: kernel.NewID(), Title: uistate.T("dashboard.staleTaskTitle")})
+			return reminded.Receipt, err
+		}) {
+			return
+		}
+		// QA CF-28: go to the to-do itself, not just to the list.
+		uistate.SetDeepLinkFocus(`[id="` + reminded.TaskID + `"]`)
+		nav.Navigate(uistate.RoutePath("/todo"))
+	})
+	dismiss := ui.UseEvent(func() {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+			return api.DismissUnconfirmed(ctx)
+		})
+	})
+	return Div(css.Class(tw.Flex, tw.Gap2, tw.Mt2),
+		ui.CreateElement(freshUpdateButton, struct{}{}),
+		Button(css.Class("btn"), Type("button"), Title(uistate.T("dashboard.remindTitle")), OnClick(remind), uistate.T("dashboard.remind")),
+		Button(css.Class("btn"), Type("button"), OnClick(dismiss), uistate.T("action.dismiss")),
+	)
 }
 
 // freshnessStandingLine states how much of the page's data is confirmed, and how
@@ -1204,68 +896,37 @@ func freshnessStandingLine(c freshness.Coverage) string {
 	return uistate.T("dashboard.standingStale", c.Fresh, c.Total)
 }
 
-// upcomingBillsWidget is the 2×1 Upcoming bills widget: the next due date and
-// minimum payment for each liability account that has them, soonest first.
-// billsFrame is the FrameRenderer for the Upcoming bills widget (Kind==List): the
-// next charges painted from the Frame the engine hydrated (columns
-// name/due(unix)/days/amount(money)). The four-row cap is an engine-side limit
-// transform; this only presents the rows. Due dates within a week are toned amber.
-func billsFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
+// billsTile lists the next unpaid bills. Bills due within a week are amber.
+func billsTile(c widgetrender.RenderCtx) ui.Node {
 	pr := uistate.UsePrefs().Get()
-	nameCol, _ := fr.Column("name")
-	dueCol, _ := fr.Column("due")
-	daysCol, _ := fr.Column("days")
-	amtCol, _ := fr.Column("amount")
-	curCol, _ := fr.Column("currency")
-	var body ui.Node
-	if fr.Rows == 0 {
-		body = P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noUpcomingBills"))
-	} else {
-		idColBills, _ := fr.Column("id")
-		// #76: the daily glance is the NEXT few charges, not the whole schedule —
-		// three rows by default, with the rest one click away on /bills.
-		const billsGlanceCap = 3
-		shown := fr.Rows
-		if shown > billsGlanceCap {
-			shown = billsGlanceCap
-		}
-		rows := make([]ui.Node, 0, shown+1)
-		for i := 0; i < fr.Rows && len(rows) < billsGlanceCap; i++ {
-			amt := money.New(amtCol.Int64(i), curCol.Str(i))
-			when := time.Unix(int64(dueCol.Num(i)), 0).UTC()
-			acctID := idColBills.Str(i)
-			if c.App != nil {
-				probe := bills.Bill{AccountID: acctID, DueDate: when, Amount: amt}
-				if len(bills.FilterPaid([]bills.Bill{probe}, func(b bills.Bill) bool {
-					return c.App.OccurrencePaid(b.AccountID, b.DueDate)
-				}, c.Txns)) == 0 {
-					continue
-				}
-			}
+	facts := c.Page.Tiles.Bills
+	if facts == nil {
+		return Fragment()
+	}
+	body, bodyCls := P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noUpcomingBills")), ""
+	if len(facts.Rows) > 0 {
+		rows := make([]ui.Node, 0, len(facts.Rows)+1)
+		for _, bill := range facts.Rows {
 			dueTone := "text-faint"
-			if daysCol.Num(i) <= 7 {
+			if bill.Days <= 7 {
 				dueTone = "text-warn"
 			}
 			rows = append(rows, ui.CreateElement(dashBillRow, dashBillRowProps{
-				AcctID:  acctID,
-				Name:    nameCol.Str(i),
-				DueText: pr.FormatDate(when),
-				DueTone: dueTone,
-				Amount:  fmtMoney(amt.Neg()),
+				AcctID: bill.AccountID, Recurring: bill.RecurringID != "", Name: bill.Name,
+				DueText: pr.FormatDate(bill.Due), DueTone: dueTone, Amount: fmtMoney(bill.Amount.Neg()),
 			}))
 		}
-		if fr.Rows > shown {
+		if facts.Total > len(facts.Rows) {
 			rows = append(rows, ui.CreateElement(dashViewAllLink, dashViewAllLinkProps{
 				Route:  "/bills",
-				Label:  uistate.T("dashboard.viewAllBills", fr.Rows),
+				Label:  uistate.T("dashboard.viewAllBills", facts.Total),
 				TestID: "bills-view-all",
 			}))
 		}
 		body = Div(css.Class("t-body", tw.SpaceY25), rows)
-	}
-	bodyCls := ""
-	if fr.Rows > 0 && widgetDisplay(c.Spec, "scroll") != "cap" {
-		bodyCls = tw.Fold(tw.OverflowYAuto)
+		if widgetDisplay(c.Spec, "scroll") != "cap" {
+			bodyCls = tw.Fold(tw.OverflowYAuto)
+		}
 	}
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "bills", Title: uistate.T("dashboard.upcomingBills"), Draggable: true, Resizable: true, GridColumn: "3 / span 2", GridRow: "6",
@@ -1296,110 +957,57 @@ func dashViewAllLink(p dashViewAllLinkProps) ui.Node {
 	)
 }
 
-// breakdownFrame is the FrameRenderer for the Spending breakdown widget
-// (Kind==Chart): a segmented bar of the period's expenses by category, painted from
-// the Frame the engine hydrated (columns name/amount(money)/percent — the full root
-// rollup, ranked). The top-N visible segments plus a collapsed "Other" are the
-// widget's presentation choice; the engine supplies the ranked data.
-func breakdownFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
-	topN := 3
-	if sch, ok := widgetcfg.SchemaFor("breakdown"); ok {
-		if f, ok := sch.FieldByKey("topN"); ok {
-			topN = f.Int(c.Spec.Settings)
-		}
+// breakdownTile shows where the period's spending went, as a bar and a legend.
+func breakdownTile(c widgetrender.RenderCtx) ui.Node {
+	facts := c.Page.Tiles.Breakdown
+	if facts == nil {
+		return Fragment()
 	}
-	if fr.Rows == 0 {
-		return uiw.Widget(uiw.WidgetProps{
-			ID: "breakdown", Title: uistate.T("dashboard.breakdown"), Draggable: true, Resizable: true, GridColumn: "3 / span 2", GridRow: "7",
-			Body: P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noSpending")),
-		})
-	}
-	nameCol, _ := fr.Column("name")
-	pctCol, _ := fr.Column("percent")
-	idCol, _ := fr.Column("id")
-	type seg struct {
-		name string
-		pct  int
-		// Click-through routing: catID for a real category, uncat for the
-		// no-category segment, otherIDs (comma-joined tail) for "Other".
-		catID    string
-		uncat    bool
-		otherIDs string
-	}
-	// Build segments from the RAW float percents, summing the tail into "Other".
-	// Display percents are then assigned so the bar fills exactly 100% — the last
-	// segment absorbs the rounding remainder — rather than losing ~8% to per-segment
-	// int truncation (which left the bar visibly underfilled and "Other" wrong).
-	segs := make([]seg, 0, topN+1)
-	var otherRaw float64
-	var otherIDs []string
-	for i := 0; i < fr.Rows; i++ {
-		if i < topN {
-			name := nameCol.Str(i)
-			id := idCol.Str(i)
-			if name == "" {
+	body := P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noSpending"))
+	if len(facts.Slices) > 0 {
+		tones := []string{"bg-up", "bg-warn", "bg-dim", "bg-down"}
+		bar := make([]ui.Node, 0, len(facts.Slices))
+		legend := make([]ui.Node, 0, len(facts.Slices))
+		from, to := dashPeriodFilterRange(c.Start, c.End)
+		names := make([]string, len(facts.Slices))
+		for i, slice := range facts.Slices {
+			name := slice.Name
+			switch {
+			case slice.Rest:
+				name = uistate.T("dashboard.other")
+			case name == "":
 				name = uistate.T("dashboard.uncategorized")
 			}
-			segs = append(segs, seg{name: name, pct: int(pctCol.Num(i) + 0.5), catID: id, uncat: id == ""})
-		} else {
-			otherRaw += pctCol.Num(i)
-			if id := idCol.Str(i); id != "" {
-				otherIDs = append(otherIDs, id)
-			}
+			names[i] = name
+			tone := tones[i%len(tones)]
+			bar = append(bar, Div(ClassStr(tone), Style(map[string]string{"width": fmt.Sprintf("%d%%", slice.Percent)})))
+			legend = append(legend, ui.CreateElement(breakdownLegendItem, breakdownLegendProps{
+				Label: fmt.Sprintf("%s %d%%", name, slice.Percent), Tone: tone, Categories: slice.Categories, From: from, To: to,
+			}))
 		}
+		body = Div(
+			Div(css.Class(tw.H25, tw.RoundedFull, tw.OverflowHidden, tw.Flex), bar),
+			Div(css.Class("t-caption", tw.Flex, tw.FlexWrap, tw.GapX4, tw.GapY1, tw.Mt3, tw.TextDim), legend),
+			// C360: one category has no composition, so say so instead of drawing it.
+			If(len(names) == 1, P(css.Class("t-caption", tw.TextFaint, tw.Mt1),
+				Attr("data-testid", "breakdown-single"),
+				uistate.T("dashboard.breakdownSingle", names[0]))),
+		)
 	}
-	if otherRaw > 0 {
-		segs = append(segs, seg{name: uistate.T("dashboard.other"), pct: int(otherRaw + 0.5), otherIDs: strings.Join(otherIDs, ",")})
-	}
-	// Force the displayed percents to total exactly 100 so the segmented bar always
-	// spans the full container width without over/underflow: distribute the rounding
-	// difference onto the largest segment (largest-remainder, robust to either sign).
-	if len(segs) > 0 {
-		sum, largest := 0, 0
-		for i := range segs {
-			sum += segs[i].pct
-			if segs[i].pct > segs[largest].pct {
-				largest = i
-			}
-		}
-		if diff := 100 - sum; diff != 0 {
-			segs[largest].pct += diff
-		}
-	}
-
-	tones := []string{"bg-up", "bg-warn", "bg-dim", "bg-down"}
-	barParts := make([]ui.Node, 0, len(segs))
-	legend := make([]ui.Node, 0, len(segs))
-	from, to := dashPeriodFilterRange(c.Start, c.End)
-	for i, s := range segs {
-		tone := tones[i%len(tones)]
-		barParts = append(barParts, Div(ClassStr(tone), Style(map[string]string{"width": fmt.Sprintf("%d%%", s.pct)})))
-		// Every legend entry drills to the exact contributing transactions:
-		// the ledger filtered to this category (or the uncategorized set, or
-		// the collapsed tail) inside the widget's own period window.
-		legend = append(legend, ui.CreateElement(breakdownLegendItem, breakdownLegendProps{
-			Label: fmt.Sprintf("%s %d%%", s.name, s.pct),
-			Tone:  tone,
-			CatID: s.catID, Uncat: s.uncat, OtherIDs: s.otherIDs,
-			From: from, To: to,
-		}))
-	}
-
-	body := Div(
-		Div(css.Class(tw.H25, tw.RoundedFull, tw.OverflowHidden, tw.Flex), barParts),
-		Div(css.Class("t-caption", tw.Flex, tw.FlexWrap, tw.GapX4, tw.GapY1, tw.Mt3, tw.TextDim), legend),
-		// C360: with one category there is no composition to show, and a full-width
-		// single bar reading "Groceries 100%" claims a shape the data does not have
-		// — which is what it looked like three days into a period. Say what is
-		// actually true instead of drawing a chart of one thing.
-		If(fr.Rows == 1, P(css.Class("t-caption", tw.TextFaint, tw.Mt1),
-			Attr("data-testid", "breakdown-single"),
-			uistate.T("dashboard.breakdownSingle", segs[0].name))),
-	)
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "breakdown", Title: uistate.T("dashboard.breakdown"), Draggable: true, Resizable: true, GridColumn: "3 / span 2", GridRow: "7",
-		Body: body,
+		Body: Fragment(body, withoutRateNote(facts.Total.Missing)),
 	})
+}
+
+// isSavingsRate reports whether a formula is the standard savings rate.
+func isSavingsRate(formula string) bool {
+	if formula == "savings_rate" {
+		return true
+	}
+	schema, _ := widgetcfg.SchemaFor("savings")
+	field, ok := schema.FieldByKey("formula")
+	return ok && formula == field.Default
 }
 
 // savingsRateWidget is the 2×1 Savings rate widget: the share of the period's
@@ -1466,13 +1074,12 @@ func savingsRateWidget(ratePct float64, known bool, cfg widgetcfg.Config, period
 }
 
 // topHighlightWidget surfaces the single most significant spending change this
-// month (via the shared anomaly detection) as a one-line plain-English highlight,
+// month as a one-line plain-English highlight,
 // or a calm "nothing notable" message when there's nothing to flag. It links the
 // dashboard to the fuller Spending highlights card on the Insights screen.
-func topHighlightWidget(app *appstate.App, scopeKey string, txns []domain.Transaction, categories []domain.Category, rates currency.Rates) ui.Node {
-	anomalies := detectSpendingAnomaliesMemo(app, "dash-highlight|"+scopeKey, txns, categories, rates)
+func topHighlightWidget(c widgetrender.RenderCtx) ui.Node {
 	var body ui.Node
-	if len(anomalies) == 0 {
+	if c.Page.Tiles.Highlight == nil {
 		// A calm month left this card as one dim line in an otherwise-empty tile
 		// (UI/UX task #39). The all-clear stays the lead, and the card earns its
 		// space with the Insights cross-link its doc-comment always promised —
@@ -1484,10 +1091,10 @@ func topHighlightWidget(app *appstate.App, scopeKey string, txns []domain.Transa
 				uistate.T("dashboard.noHighlightsLink")),
 		)
 	} else {
-		a := anomalies[0]
+		a := namedAnomaly(*c.Page.Tiles.Highlight)
 		body = Div(css.Class(tw.Flex, tw.ItemsStart, tw.Gap2),
 			Span(ClassStr("insight-dot "+highlightTone(a)), uiw.Icon(highlightArrow(a), css.Class(tw.W4, tw.H4))),
-			Span(css.Class("t-body"), highlightText(a, rates.Base)),
+			Span(css.Class("t-body"), highlightText(a, c.Base)),
 		)
 	}
 	return uiw.Widget(uiw.WidgetProps{
@@ -1496,110 +1103,73 @@ func topHighlightWidget(app *appstate.App, scopeKey string, txns []domain.Transa
 	})
 }
 
-// cashFlowWidget is the 2×1 Cash flow widget: income (up) vs expense (down) bars
-// for the last four months, scaled to the largest bar, with the current month's
-// net to the right. Totals via ledger.PeriodTotals.
-// cashFlowFrame is the FrameRenderer for the Cash flow widget (Kind==Chart): income
-// (up) vs expense (down) bars per month, painted from the series Frame the engine
-// hydrated (columns t(unix month start)/income(money)/expense(money), base currency).
-// No totals are computed here.
-func cashFlowFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
-	type monthBar struct {
-		label           string
-		income, expense int64
-	}
-	tCol, _ := fr.Column("t")
-	incCol, _ := fr.Column("income")
-	expCol, _ := fr.Column("expense")
-	rates := c.Rates
-	months := make([]monthBar, 0, fr.Rows)
-	var maxv int64 = 1
-	for i := 0; i < fr.Rows; i++ {
-		mb := monthBar{
-			// .UTC(): month-bucket boundaries are UTC; local-zone reconstruction
-			// mislabels the month west of UTC (C339).
-			label:   time.Unix(int64(tCol.Num(i)), 0).UTC().Format("Jan"),
-			income:  incCol.Int64(i),
-			expense: expCol.Int64(i),
-		}
-		if mb.income > maxv {
-			maxv = mb.income
-		}
-		if mb.expense > maxv {
-			maxv = mb.expense
-		}
-		months = append(months, mb)
-	}
+// cashFlowTile shows income against spending for the last months, with the net of the last one.
+func cashFlowTile(c widgetrender.RenderCtx) ui.Node {
+	months := c.Page.Tiles.CashFlow
 	if len(months) == 0 {
-		return uiw.Widget(uiw.WidgetProps{
-			ID: "cashflow", Title: uistate.T("dashboard.cashFlow"), Draggable: true, Resizable: true, GridColumn: "1 / span 2", GridRow: "6",
-			Body: P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noTransactions")),
-		})
+		return Fragment()
 	}
-
+	var highest int64 = 1
+	var missing []string
+	for _, month := range months {
+		highest = max(highest, month.Income.Amount.Amount, month.Spending.Amount.Amount)
+		if len(month.Net.Missing) > 0 {
+			missing = month.Net.Missing
+		}
+	}
+	height := func(amount money.Money) any {
+		percent, _ := money.MulDiv(max(amount.Amount, 0), 100, highest, money.RoundTowardZero)
+		return Style(map[string]string{"height": fmt.Sprintf("%d%%", percent)})
+	}
 	bars := make([]ui.Node, 0, len(months))
-	for i, mb := range months {
+	for i, month := range months {
 		labelTone := "text-faint"
 		if i == len(months)-1 {
 			labelTone = "text-fg"
 		}
 		bars = append(bars, Div(css.Class(tw.Flex, tw.FlexCol, tw.ItemsCenter, tw.Gap15),
 			Div(css.Class(tw.Flex, tw.ItemsEnd, tw.Gap1, tw.H14),
-				Div(css.Class(tw.W3, tw.BgUp), Style(map[string]string{"height": fmt.Sprintf("%d%%", int(mb.income*100/maxv))})),
-				Div(css.Class(tw.W3, tw.BgDown), Style(map[string]string{"height": fmt.Sprintf("%d%%", int(mb.expense*100/maxv))})),
+				Div(css.Class(tw.W3, tw.BgUp), height(month.Income.Amount)),
+				Div(css.Class(tw.W3, tw.BgDown), height(month.Spending.Amount)),
 			),
-			Span(ClassStr("t-caption "+labelTone), mb.label),
+			Span(ClassStr("t-caption "+labelTone), month.Start.Format("Jan")),
 		))
 	}
 
 	last := months[len(months)-1]
-	netMoney := money.New(last.income-last.expense, rates.Base)
-	netTone := "text-up"
-	if last.income-last.expense < 0 {
-		netTone = "text-down"
-	}
-	netBlock := Div(css.Class(tw.MlAuto, tw.TextRight),
-		Div(css.Class("t-caption", tw.TextFaint), "net · "+last.label),
-		Div(ClassStr("fig "+tw.Fold(tw.FontDisplay, tw.TextLg)+" "+tw.ColorClass(netTone)), fmtMoney(netMoney)),
-	)
-
-	// R52(a): a one-sentence plain-English takeaway under the bars, so the widget
-	// states what the income-vs-expense bars mean instead of leaving an unlabeled
-	// mini-chart to interpret. Toned to match the net (kept = up, short = down).
-	netAmt := last.income - last.expense
-	var caption ui.Node
+	label, net := last.Start.Format("Jan"), last.Net.Amount
+	// R52(a): one sentence that says what the bars mean. It is left out while an exchange rate is
+	// missing, because then nothing can be said about the month as a whole.
+	netTone, caption, captionTone := "text-up", uistate.T("dashboard.cashFlowEven", label), "text-dim"
 	switch {
-	case netAmt > 0:
-		caption = P(ClassStr("t-caption "+tw.ColorClass("text-up")), Attr("data-testid", "cashflow-caption"),
-			uistate.T("dashboard.cashFlowKept", fmtMoney(netMoney), last.label))
-	case netAmt < 0:
-		caption = P(ClassStr("t-caption "+tw.ColorClass("text-down")), Attr("data-testid", "cashflow-caption"),
-			uistate.T("dashboard.cashFlowShort", fmtMoney(money.New(-netAmt, rates.Base)), last.label))
-	default:
-		caption = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "cashflow-caption"),
-			uistate.T("dashboard.cashFlowEven", last.label))
+	case net.IsPositive():
+		caption, captionTone = uistate.T("dashboard.cashFlowKept", fmtMoney(net), label), "text-up"
+	case net.IsNegative():
+		netTone, captionTone = "text-down", "text-down"
+		caption = uistate.T("dashboard.cashFlowShort", fmtMoney(net.Neg()), label)
 	}
-
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "cashflow", Title: uistate.T("dashboard.cashFlow"), Draggable: true, Resizable: true, GridColumn: "1 / span 2", GridRow: "6",
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
-			Div(css.Class(tw.Flex, tw.ItemsEnd, tw.Gap5), bars, netBlock),
-			caption,
+			Div(css.Class(tw.Flex, tw.ItemsEnd, tw.Gap5), bars,
+				Div(css.Class(tw.MlAuto, tw.TextRight),
+					Div(css.Class("t-caption", tw.TextFaint), "net · "+label),
+					Div(ClassStr("fig "+tw.Fold(tw.FontDisplay, tw.TextLg)+" "+tw.ColorClass(netTone)), fmtMoney(net)),
+				),
+			),
+			If(last.Net.Complete(), P(ClassStr("t-caption "+tw.ColorClass(captionTone)), Attr("data-testid", "cashflow-caption"), caption)),
+			withoutRateNote(missing),
 		),
 	})
 }
 
-// netWorthTrendWidget is the 1×2 Net worth trend widget: the current figure over
-// a six-month end-of-month area chart (via ledger.NetWorthSeries + the chart
-// geometry helpers).
-// trendFrame is the FrameRenderer for the Net worth trend (Kind==Chart): it paints
-// the headline figure + a six-month area chart from the series Frame the engine
-// hydrated (columns t(unix)/value(money)). The figure currency is the base; window
-// length and axis visibility come from the tile settings. No data is computed here.
-func trendFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
-	net := c.Net
-	months := 6
-	showXAxis := true
+// trendTile shows net worth now over its course in the last months.
+func trendTile(c widgetrender.RenderCtx) ui.Node {
+	facts := c.Page.Tiles.Trend
+	if facts == nil {
+		return Fragment()
+	}
+	months, showXAxis := 6, true
 	if sch, ok := widgetcfg.SchemaFor("trend"); ok {
 		if f, ok := sch.FieldByKey("months"); ok {
 			months = f.Int(c.Spec.Settings)
@@ -1608,73 +1178,23 @@ func trendFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
 			showXAxis = f.Bool(c.Spec.Settings)
 		}
 	}
-	valCol, _ := fr.Column("value")
-	tCol, _ := fr.Column("t")
-	series := make([]money.Money, fr.Rows)
-	for i := 0; i < fr.Rows; i++ {
-		series[i] = money.New(valCol.Int64(i), net.Currency)
+	net := c.Page.Worth.Net.Amount
+	changeLabel, changeTone := "No change", "text-dim"
+	switch {
+	case facts.Change.IsPositive():
+		changeLabel, changeTone = "Up "+fmtMoney(facts.Change), "text-up"
+	case facts.Change.IsNegative():
+		changeLabel, changeTone = "Down "+fmtMoney(facts.Change.Neg()), "text-down"
 	}
-	facts := dashboardview.PrepareTrendFacts(series, net)
-	deltaLabel, deltaTone := uistate.T("dashboard.trendUnavailable"), "text-dim"
-	if facts.DeltaAvailable {
-		switch {
-		case facts.Delta.Amount > 0:
-			deltaLabel = "Up " + fmtMoney(facts.DeltaMagnitude)
-			deltaTone = "text-up"
-		case facts.Delta.Amount < 0:
-			deltaLabel = "Down " + fmtMoney(facts.DeltaMagnitude)
-			deltaTone = "text-down"
-		default:
-			deltaLabel = "No change"
+	// Plot major units: cents made the axis read "2,000,000" and clip (C16).
+	pts := make([]chartspec.Point, len(facts.Points))
+	for i, point := range facts.Points {
+		// "Jul '26 (so far)" clips at the right edge of the axis, so the current figure is "Now".
+		label := uistate.T("dashboard.trendNow")
+		if !point.Now {
+			label = trendPointLabel(point.Day, months)
 		}
-	}
-	rangeLabel := uistate.T("dashboard.trendUnavailable")
-	if facts.RangeAvailable {
-		rangeLabel = fmt.Sprintf("%s - %s", fmtMoney(facts.Low), fmtMoney(facts.High))
-	}
-	// Plot in major units (dollars), not raw minor units (cents): feeding cents
-	// made the Y axis read "2,000,000 / 1,500,000 …" and clip in the narrow
-	// widget (C16). The Y-axis format hint renders ticks as compact currency
-	// ("$20k"); see web/chart.js.
-	div := 1.0
-	for i := 0; i < currency.Decimals(net.Currency); i++ {
-		div *= 10
-	}
-	pts := make([]chartspec.Point, len(series))
-	for i, m := range series {
-		// Labels come from the Frame's t column (unix seconds per cutoff).
-		label := ""
-		if ts := int64(tCol.Num(i)); ts != 0 {
-			// .UTC(): cutoffs are UTC month boundaries (C339).
-			label = trendPointLabel(time.Unix(ts, 0).UTC(), months)
-		}
-		// C215: the final cutoff is next-month-start, so it captures the current
-		// month's data "so far" — label it as the current month + "(so far)" instead
-		// of the next month's name, which read as a confusing unlabeled partial point.
-		if i == len(series)-1 && m.Amount == net.Amount {
-			// The current partial month's point. "Jul '26 (so far)" was too wide for the
-			// last x-axis tick (it sits at the right edge, middle-anchored) and clipped to
-			// "Jul '26 (so f…". A short, distinct "Now" reads clearly as the live point and
-			// never collides with the prior "Jul '26" cutoff tick (task #6b).
-			// Guarded to the live figure: when the series is anchored on a past
-			// viewed period this point ISN'T today, and the true live point is
-			// appended separately below — labeling both "Now" would read as two
-			// different values both claiming to be the present moment.
-			label = uistate.T("dashboard.trendNow")
-		}
-		pts[i] = chartspec.Point{X: float64(i), Y: float64(m.Amount) / div, Label: label}
-	}
-	// When the series is anchored on a past viewed period (periodChartAnchor in
-	// frameDataCtx), it can end short of today while the headline `net` figure
-	// above stays live (a position, not period activity). Append the live value
-	// as a trailing point so the plotted axis (its domain is computed from these
-	// points in web/chart.js) never clips the figure it's captioned under.
-	if n := len(series); n > 0 && series[n-1].Amount != net.Amount {
-		pts = append(pts, chartspec.Point{
-			X:     float64(n),
-			Y:     float64(net.Amount) / div,
-			Label: uistate.T("dashboard.trendNow"),
-		})
+		pts[i] = chartspec.Point{X: float64(i), Y: majorUnits(point.Amount), Label: label}
 	}
 	yFmt := ".3~s" // compact SI w/ enough precision to keep narrow-range ticks distinct, e.g. "21.4k"
 	if currency.Symbol(net.Currency) == "$" {
@@ -1697,11 +1217,11 @@ func trendFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
 		Div(css.Class("trend-expanded"),
 			Div(css.Class("trend-stat"),
 				Span(css.Class("t-caption", tw.TextFaint), uistate.T("dashboard.trendChange")),
-				Span(ClassStr("fig t-body "+deltaTone), Attr("data-testid", "dashboard-trend-delta"), deltaLabel),
+				Span(ClassStr("fig t-body "+changeTone), Attr("data-testid", "dashboard-trend-delta"), changeLabel),
 			),
 			Div(css.Class("trend-stat"),
 				Span(css.Class("t-caption", tw.TextFaint), uistate.T("dashboard.trendRange")),
-				Span(css.Class("fig t-body", tw.TextDim), Attr("data-testid", "dashboard-trend-range"), rangeLabel),
+				Span(css.Class("fig t-body", tw.TextDim), Attr("data-testid", "dashboard-trend-range"), fmtMoney(facts.Low)+" - "+fmtMoney(facts.High)),
 			),
 		),
 		uiw.Chart(uiw.ChartProps{
@@ -1710,6 +1230,7 @@ func trendFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
 			Class:  "trend-chart",
 			Label:  uistate.T("dashboard.netWorthChartLabel", fmtMoney(net)),
 		}),
+		withoutRateNote(facts.Missing),
 	)
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "trend", Title: uistate.T("dashboard.netWorthTrend"), Draggable: true, Resizable: true, GridColumn: "4", GridRow: "3 / span 2",
@@ -1717,10 +1238,6 @@ func trendFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
 	})
 }
 
-// accountsWidget is the 2×1 Accounts widget: a small grid of active account
-// balances (accounting figures, negatives toned red) via ledger.Balance. How
-// many accounts to show, and whether to show only cleared balances, are
-// configurable.
 type emptyAddProps struct {
 	Message string
 	Label   string
@@ -1760,35 +1277,27 @@ func trendPointLabel(t time.Time, months int) string {
 	return t.Format("Jan '06")
 }
 
-// accountsFrame is the FrameRenderer for the Accounts widget (Kind==List): a grid of
-// account balances painted from the Frame the engine hydrated (columns
-// name/balance(money)/currency/tone). Cleared-balance selection and the row cap are
-// engine-side (Source.Cleared + a limit transform); this only presents the columns.
-func accountsFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
-	nameCol, _ := fr.Column("name")
-	balCol, _ := fr.Column("balance")
-	curCol, _ := fr.Column("currency")
-	toneCol, _ := fr.Column("tone")
-	idColA, _ := fr.Column("id")
-	cells := make([]ui.Node, 0, fr.Rows)
-	for i := 0; i < fr.Rows; i++ {
-		bal := money.New(balCol.Int64(i), curCol.Str(i))
-		tone := ""
-		if toneCol.Str(i) == "down" {
-			tone = "text-down"
-		}
-		cells = append(cells, ui.CreateElement(dashAcctCell, dashAcctCellProps{
-			AcctID:  idColA.Str(i),
-			Name:    nameCol.Str(i),
-			Balance: fmtMoney(bal),
-			Tone:    tone,
-		}))
+// accountsTile is a grid of account balances. Money owed is red.
+func accountsTile(c widgetrender.RenderCtx) ui.Node {
+	facts := c.Page.Tiles.Accounts
+	if facts == nil {
+		return Fragment()
 	}
 	var body ui.Node
 	bodyCls := ""
-	if len(cells) == 0 {
+	if len(facts.Rows) == 0 {
 		body = ui.CreateElement(emptyAddCTA, emptyAddProps{Message: uistate.T("dashboard.noAccountsYet"), Label: uistate.T("dashboard.addAccount"), Path: "/accounts"})
 	} else {
+		cells := make([]ui.Node, 0, len(facts.Rows))
+		for _, row := range facts.Rows {
+			tone := ""
+			if row.Balance.IsNegative() {
+				tone = "text-down"
+			}
+			cells = append(cells, ui.CreateElement(dashAcctCell, dashAcctCellProps{
+				AcctID: row.ID, Name: row.Name, Balance: fmtMoney(row.Balance), Tone: tone,
+			}))
+		}
 		body = Div(css.Class("t-body", tw.Grid, tw.GridCols3, tw.Gap4), cells)
 		if widgetDisplay(c.Spec, "scroll") != "cap" {
 			bodyCls = tw.Fold(tw.OverflowYAuto)
@@ -1800,83 +1309,28 @@ func accountsFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
 	})
 }
 
-// todoWidget is the 1×1 To-do widget: the next few open tasks (how many is
-// configurable, default 3), dot-toned by priority (high = amber, others =
-// dim/faint).
-func todoWidget(app *appstate.App, cfg widgetcfg.Config) ui.Node {
-	count, sortMode, showCompleted := 3, tasksort.ModeSmart, false
-	if sch, ok := widgetcfg.SchemaFor("todo"); ok {
-		if f, ok := sch.FieldByKey("count"); ok {
-			count = f.Int(cfg)
+// todoWidget shows the next to-dos, overdue ones first, dot-toned by priority.
+func todoWidget(c widgetrender.RenderCtx) ui.Node {
+	facts := c.Page.Tiles.Tasks
+	if facts == nil {
+		return Fragment()
+	}
+	var body ui.Node
+	if len(facts.Rows) == 0 {
+		body = ui.CreateElement(emptyAddCTA, emptyAddProps{Message: uistate.T("dashboard.nothingToDo"), Label: uistate.T("dashboard.addTodo"), Path: "/todo"})
+	} else {
+		rows := make([]ui.Node, 0, len(facts.Rows)+1)
+		for _, row := range facts.Rows {
+			rows = append(rows, ui.CreateElement(dashTaskRow, dashTaskRowProps{Task: row.Task, Overdue: row.Overdue}))
 		}
-		if f, ok := sch.FieldByKey("sort"); ok {
-			sortMode = tasksort.ParseMode(f.Str(cfg))
+		if facts.More > 0 {
+			rows = append(rows, ui.CreateElement(todoMoreLink, todoMoreProps{N: facts.More}))
 		}
-		if f, ok := sch.FieldByKey("showCompleted"); ok {
-			showCompleted = f.Bool(cfg)
-		}
+		body = Div(
+			P(css.Class("t-caption", tw.TextDim, tw.Mb2), uistate.T("dashboard.todoProgress", facts.Open, facts.Done)),
+			Div(css.Class("t-body", tw.SpaceY15), rows),
+		)
 	}
-
-	all := app.Tasks()
-	var openTasks, doneTasks []domain.Task
-	for _, t := range all {
-		if t.Status == domain.StatusDone {
-			doneTasks = append(doneTasks, t)
-		} else {
-			openTasks = append(openTasks, t)
-		}
-	}
-	// Overdue first, then the chosen order — an overdue cue belongs at the top (C52).
-	now := time.Now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	overdue := func(t domain.Task) bool { return !t.Due.IsZero() && t.Due.Before(today) }
-	ordered := tasksort.OrderBy(openTasks, sortMode)
-	var od, rest []domain.Task
-	for _, t := range ordered {
-		if overdue(t) {
-			od = append(od, t)
-		} else {
-			rest = append(rest, t)
-		}
-	}
-	openOrdered := append(od, rest...)
-
-	if len(openOrdered) == 0 && !(showCompleted && len(doneTasks) > 0) {
-		return uiw.Widget(uiw.WidgetProps{
-			ID: "todo", Title: uistate.T("nav.todo"), Draggable: true, Resizable: true, GridColumn: "2", GridRow: "5",
-			Body: ui.CreateElement(emptyAddCTA, emptyAddProps{Message: uistate.T("dashboard.nothingToDo"), Label: uistate.T("dashboard.addTodo"), Path: "/todo"}),
-		})
-	}
-
-	shown := openOrdered
-	truncated := 0
-	if len(shown) > count {
-		truncated = len(shown) - count
-		shown = shown[:count]
-	}
-
-	rows := make([]ui.Node, 0, len(shown)+len(doneTasks)+2)
-	for _, t := range shown {
-		rows = append(rows, ui.CreateElement(dashTaskRow, dashTaskRowProps{Task: t, Overdue: overdue(t)}))
-	}
-	if showCompleted {
-		done := tasksort.OrderBy(doneTasks, sortMode)
-		if len(done) > count {
-			done = done[:count]
-		}
-		for _, t := range done {
-			rows = append(rows, ui.CreateElement(dashTaskRow, dashTaskRowProps{Task: t}))
-		}
-	}
-	if truncated > 0 {
-		rows = append(rows, ui.CreateElement(todoMoreLink, todoMoreProps{N: truncated}))
-	}
-
-	progress := uistate.T("dashboard.todoProgress", len(openOrdered), len(doneTasks))
-	body := Div(
-		P(css.Class("t-caption", tw.TextDim, tw.Mb2), progress),
-		Div(css.Class("t-body", tw.SpaceY15), rows),
-	)
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "todo", Title: uistate.T("nav.todo"), Draggable: true, Resizable: true, GridColumn: "2", GridRow: "5",
 		Body: body,
@@ -1975,26 +1429,25 @@ func todoMoreLink(props todoMoreProps) ui.Node {
 // goalsWidget is the 1×1 Goals widget: one goal's progress (% + saved / target)
 // via internal/goals. By default it features the first goal; configurably it can
 // feature the goal nearest completion, and the target-date caption is optional.
-func goalsWidget(app *appstate.App, cfg widgetcfg.Config) ui.Node {
+func goalsWidget(c widgetrender.RenderCtx) ui.Node {
 	pr := uistate.UsePrefs().Get()
-	_ = uistate.UseDataRevision().Get()
-	byProgress, showDate := false, true
+	facts := c.Page.Tiles.Goals
+	if facts == nil {
+		return Fragment()
+	}
+	showDate := true
 	if sch, ok := widgetcfg.SchemaFor("goals"); ok {
-		if f, ok := sch.FieldByKey("byProgress"); ok {
-			byProgress = f.Bool(cfg)
-		}
 		if f, ok := sch.FieldByKey("showDate"); ok {
-			showDate = f.Bool(cfg)
+			showDate = f.Bool(c.Spec.Settings)
 		}
 	}
-	featured, hasGoal := dashboardGoalFacts(app, time.Now()).Featured(byProgress)
-	if !hasGoal {
+	if facts.Featured == nil {
 		return uiw.Widget(uiw.WidgetProps{
 			ID: "goals", Title: uistate.T("nav.goals"), Draggable: true, Resizable: true, GridColumn: "1", GridRow: "5",
 			Body: ui.CreateElement(emptyAddCTA, emptyAddProps{Message: uistate.T("dashboard.noGoalsYet"), Label: uistate.T("dashboard.addGoal"), Path: "/goals"}),
 		})
 	}
-	g, evaluation := featured.Goal, featured.Evaluation
+	g, evaluation := facts.Featured.Goal, facts.Featured.Evaluation
 	// Coverage % (saved + set aside) is the SAME figure /goals headlines, so the two
 	// surfaces tell one story instead of the widget showing only cash-in-hand. The
 	// breakdown sub-line keeps the saved-vs-earmarked split honest.
@@ -2038,54 +1491,42 @@ func goalsWidget(app *appstate.App, cfg widgetcfg.Config) ui.Node {
 	})
 }
 
-// budgetsWidget is the 1×2 Budgets widget: spend vs limit per budget with an
-// ok/near/over progress bar (via internal/budgeting). It evaluates the shared
-// dashboard period window (start/end) so it stays in sync with the top-bar
-// time selector. Over-budget rows are clickable links to the Budgets screen.
-// budgetsFrame is the FrameRenderer for the Budgets widget (Kind==List): one
-// progress row per budget, colored by the state tone, painted from the Frame the
-// engine hydrated (columns name/percent/state). At-risk filtering and the row cap
-// are engine-side transforms; this only presents the rows.
-func budgetsFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
-	app := c.App
+// budgetsTile shows each budget's progress, coloured by how near it is to its limit.
+func budgetsTile(c widgetrender.RenderCtx) ui.Node {
+	facts := c.Page.Tiles.Budgets
+	if facts == nil {
+		return Fragment()
+	}
 	var body ui.Node
-	if fr.Rows == 0 {
-		if len(app.Budgets()) == 0 {
-			// Genuinely no budgets — offer to add one in context.
-			body = ui.CreateElement(emptyAddCTA, emptyAddProps{Message: uistate.T("dashboard.noBudgetsYet"), Label: uistate.T("dashboard.addBudget"), Path: "/budgets"})
-		} else {
-			// Budgets exist but none match the at-risk filter — not an add case.
-			body = P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noBudgetAlerts"))
-		}
-	} else {
-		nameCol, _ := fr.Column("name")
-		pctCol, _ := fr.Column("percent")
-		stateCol, _ := fr.Column("state")
-		idColB, _ := fr.Column("id")
-		rows := make([]ui.Node, 0, fr.Rows)
-		for i := 0; i < fr.Rows; i++ {
-			state := stateCol.Str(i)
+	bodyCls := ""
+	switch {
+	case facts.Total == 0:
+		body = ui.CreateElement(emptyAddCTA, emptyAddProps{Message: uistate.T("dashboard.noBudgetsYet"), Label: uistate.T("dashboard.addBudget"), Path: "/budgets"})
+	case len(facts.Rows) == 0 && len(facts.Unavailable) == 0:
+		// There are budgets, but none of those the tile is set to show.
+		body = P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noBudgetAlerts"))
+	default:
+		rows := make([]ui.Node, 0, len(facts.Rows)+1)
+		for _, row := range facts.Rows {
 			tone, bar := "text-dim", "bg-up"
-			switch state {
-			case "near":
+			switch row.State {
+			case budgeting.StateNear:
 				tone, bar = "text-warn", "bg-warn"
-			case "over":
+			case budgeting.StateOver:
 				tone, bar = "text-down", "bg-down"
 			}
 			rows = append(rows, ui.CreateElement(dashBudgetRow, dashBudgetRowProps{
-				ID:      idColB.Str(i),
-				Label:   nameCol.Str(i),
-				Percent: int(pctCol.Num(i)),
-				Tone:    tone,
-				Bar:     bar,
-				Over:    state == "over",
+				ID: row.ID, Label: row.Name, Percent: row.Percent, Tone: tone, Bar: bar, Over: row.State == budgeting.StateOver,
 			}))
 		}
+		if len(facts.Unavailable) > 0 {
+			rows = append(rows, P(css.Class("t-caption"), Attr("role", "note"), Attr("data-testid", "budgets-unavailable"),
+				uistate.T("dashboard.budgetsUnavailable", strings.Join(facts.Unavailable, ", "))))
+		}
 		body = Div(css.Class("t-body", tw.SpaceY4), rows)
-	}
-	bodyCls := ""
-	if fr.Rows > 0 && widgetDisplay(c.Spec, "scroll") != "cap" {
-		bodyCls = tw.Fold(tw.OverflowYAuto)
+		if widgetDisplay(c.Spec, "scroll") != "cap" {
+			bodyCls = tw.Fold(tw.OverflowYAuto)
+		}
 	}
 	return uiw.Widget(uiw.WidgetProps{
 		ID: "budgets", Title: uistate.T("nav.budgets"), Draggable: true, Resizable: true,
@@ -2093,41 +1534,24 @@ func budgetsFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
 	})
 }
 
-// recentFrame is the FrameRenderer for the Recent transactions widget (Kind==List):
-// a compact table painted from the Frame the engine hydrated (columns
-// date(unix)/desc/amount(money)/currency). The newest-first order and the row cap
-// are engine-side (the resolver sorts; a limit transform caps). Dates render in a
-// compact "Jan 2" form so the column never wraps to two lines.
-func recentFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
-	dateCol, _ := fr.Column("date")
-	descCol, _ := fr.Column("desc")
-	amtCol, _ := fr.Column("amount")
-	curCol, _ := fr.Column("currency")
-	display := widgetDisplay(c.Spec, "page")
-	pageSize := atoiOr(c.Spec.Settings["count"], 6)
+// recentTile is a compact table of the latest transactions. Dates read "Jan 2" so that they fit on
+// one line.
+func recentTile(c widgetrender.RenderCtx) ui.Node {
 	var body ui.Node
 	bodyCls := tw.Fold(tw.OverflowHidden)
-	if fr.Rows == 0 {
+	if len(c.Page.Tiles.Recent) == 0 {
 		body = P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noTransactions"))
 	} else {
-		idColR, _ := fr.Column("id")
-		rows := make([]ui.Node, 0, fr.Rows)
-		for i := 0; i < fr.Rows; i++ {
-			amt := money.New(amtCol.Int64(i), curCol.Str(i))
-			// .UTC(): txn dates are UTC-midnight calendar dates; local-zone
-			// reconstruction rendered them a day early west of UTC (C339).
-			when := time.Unix(int64(dateCol.Num(i)), 0).UTC()
+		rows := make([]ui.Node, 0, len(c.Page.Tiles.Recent))
+		for _, txn := range c.Page.Tiles.Recent {
 			rows = append(rows, ui.CreateElement(dashRecentRow, dashRecentRowProps{
-				TxnID:   idColR.Str(i),
-				Date:    when.Format("Jan 2"),
-				Desc:    descCol.Str(i),
-				Amount:  fmtMoney(amt),
-				AmtTone: figTone(amt),
+				TxnID: txn.ID, Date: txn.Date.UTC().Format("Jan 2"), Desc: txn.Desc,
+				Amount: fmtMoney(txn.Amount), AmtTone: figTone(txn.Amount),
 			}))
 		}
-		switch display {
+		switch widgetDisplay(c.Spec, "page") {
 		case "page":
-			body = ui.CreateElement(pagedList, pagedListProps{Rows: rows, PageSize: pageSize, AsTable: true})
+			body = ui.CreateElement(pagedList, pagedListProps{Rows: rows, PageSize: atoiOr(c.Spec.Settings["count"], 6), AsTable: true})
 		case "scroll":
 			body = Table(css.Class("t-body", tw.WFull), Tbody(rows))
 			bodyCls = tw.Fold(tw.OverflowYAuto)
@@ -2149,27 +1573,14 @@ func recentFrame(fr domain.Frame, c widgetrender.RenderCtx) ui.Node {
 // jumps. It lived in a wasted full-width header cell on the dashboard; it now
 // lives in Settings so the canvas is all widgets.
 func DashboardLayoutControls() ui.Node {
-	layoutAtom := uistate.UseLayoutItems()
-	modeAtom := uistate.UseLayoutMode()
+	mode := uistate.UseDashboard().Order
 	reset := func() {
-		d := dashlayout.DefaultLayoutItems()
-		layoutAtom.Set(d)
-		uistate.PersistItems(d)
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.Reset(ctx) })
 	}
 	onMode := ui.UseEvent(func(e ui.Event) {
-		m := dashlayout.Mode(e.GetValue())
-		if !m.Valid() {
-			return
-		}
-		if m == dashlayout.ModeCustom {
-			baked := dashlayout.Arrange(layoutAtom.Get(), modeAtom.Get())
-			layoutAtom.Set(baked)
-			uistate.PersistItems(baked)
-		}
-		modeAtom.Set(m)
-		uistate.PersistLayoutMode(m)
+		order := dashlayout.Mode(e.GetValue())
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.SetOrder(ctx, order) })
 	})
-	mode := modeAtom.Get()
 	return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap3, tw.FlexWrap),
 		Select(css.Class("rstep t-caption"), Attr("title", uistate.T("dashboard.layoutMode")), OnChange(onMode),
 			Option(Value(string(dashlayout.ModeCustom)), SelectedIf(mode == dashlayout.ModeCustom), uistate.T("dashboard.layoutCustom")),
@@ -2205,47 +1616,7 @@ func spanOf(items []dashlayout.Item, id string) (col, row int) {
 // internal/attention package under the widget's gear/flip settings. It is
 // responsive-by-span: at 1×1 it shows the single most-urgent item plus a count;
 // wider/taller it shows more. Default placement is 4×1 at the top of the grid.
-var dashAttentionCache = newViewCache[[]attention.Item](8)
-
-func attentionWidget(app *appstate.App, txns []domain.Transaction, rates currency.Rates, start, end time.Time, dismissals freshness.Dismissals, cfg widgetcfg.Config, spanCol, spanRow int) ui.Node {
-	now := time.Now()
-	acfg := attentionConfig(cfg)
-	cacheKey := fmt.Sprintf("%s|%s|%d|%s|%v|%v", revKey(app), now.Format(dateutil.Layout), len(txns), rates.Base, acfg, dismissals)
-	items := memoByRev(dashAttentionCache, cacheKey, func() []attention.Item {
-		// Budget statuses (near/over are what the digest keeps), rolled up like the
-		// Budgets widget so parent budgets include sub-category spend.
-		cats := app.Categories()
-		accts := app.Accounts()
-		budgets := app.Budgets()
-		budgetLedger := budgetLedgerForTransactions(app, txns)
-		statuses := make([]budgeting.Status, 0, len(budgets))
-		bs, be := dateutil.MonthRange(now)
-		for _, b := range budgets {
-			if st, err := budgeting.EvaluateRollup(b, budgetLedger, bs, be, rates, budgeting.DefaultNearThreshold, categorytree.DescendantsOfAll(cats, b.TrackedCategoryIDs())); err == nil {
-				statuses = append(statuses, st)
-			}
-		}
-
-		var anomalyPtr *insights.Anomaly
-		if anomalies := detectSpendingAnomaliesMemo(app, "dash-attention", txns, cats, rates); len(anomalies) > 0 {
-			anomalyPtr = &anomalies[0]
-		}
-
-		upcomingBills := bills.FilterPaid(bills.UpcomingAll(accts, app.Recurring(), now), func(b bills.Bill) bool {
-			return app.OccurrencePaid(b.AccountID, b.DueDate)
-		}, txns)
-
-		return attention.Rank(attention.Inputs{
-			Now:     now,
-			Bills:   upcomingBills,
-			Budgets: statuses,
-			Stale:   freshness.VisibleStaleAccounts(accts, app.FreshnessWindows(), dismissals, now),
-			Tasks:   app.Tasks(),
-			Anomaly: anomalyPtr,
-		}, acfg)
-	})
-
-	base := rates.Base
+func attentionWidget(items []attention.Item, base string, spanCol, spanRow int) ui.Node {
 	var body ui.Node
 	switch {
 	case len(items) == 0:
@@ -2305,43 +1676,6 @@ func attentionWidget(app *appstate.App, txns []domain.Transaction, rates currenc
 		ID: "attention", Title: uistate.T("dashboard.attention"), Draggable: true, Resizable: true,
 		GridColumn: "1 / span 4", GridRow: "1", Body: body,
 	})
-}
-
-// attentionConfig maps the widget's stored gear settings to a typed
-// attention.Config, falling back to the schema defaults.
-func attentionConfig(cfg widgetcfg.Config) attention.Config {
-	out := attention.DefaultConfig()
-	sch, ok := widgetcfg.SchemaFor("attention")
-	if !ok {
-		return out
-	}
-	boolField := func(key string, dst *bool) {
-		if f, ok := sch.FieldByKey(key); ok {
-			*dst = f.Bool(cfg)
-		}
-	}
-	boolField("bills", &out.Bills)
-	boolField("budgets", &out.Budgets)
-	boolField("stale", &out.Stale)
-	boolField("tasks", &out.Tasks)
-	boolField("spending", &out.Spending)
-	if f, ok := sch.FieldByKey("billsDays"); ok {
-		out.BillsWindowDays = f.Int(cfg)
-	}
-	if f, ok := sch.FieldByKey("maxItems"); ok {
-		out.MaxItems = f.Int(cfg)
-	}
-	if f, ok := sch.FieldByKey("minSeverity"); ok {
-		switch f.Str(cfg) {
-		case "warn":
-			out.MinSeverity = attention.SeverityWarning
-		case "critical":
-			out.MinSeverity = attention.SeverityCritical
-		default:
-			out.MinSeverity = attention.SeverityInfo
-		}
-	}
-	return out
 }
 
 func boolToInt(b bool) int {
@@ -2462,7 +1796,7 @@ func attentionText(it attention.Item, base string) string {
 		return uistate.T("dashboard.attentionTaskHigh", it.Label)
 	case attention.KindSpending:
 		if it.Anomaly != nil {
-			return highlightText(*it.Anomaly, base)
+			return highlightText(namedAnomaly(*it.Anomaly), base)
 		}
 	}
 	return it.Label
@@ -2553,12 +1887,12 @@ func dashPeriodFilterRange(start, end time.Time) (from, to string) {
 
 // breakdownLegendProps carries one spending-breakdown legend entry.
 type breakdownLegendProps struct {
-	Label    string
-	Tone     string // dot tone class, e.g. "bg-up"
-	CatID    string // category to filter by (when not uncat/other)
-	Uncat    bool   // the no-category segment → Uncategorized filter
-	OtherIDs string // comma-joined tail category IDs for the "Other" segment
-	From, To string // the widget's period window, inclusive filter dates
+	Label string
+	Tone  string // dot tone class, e.g. "bg-up"
+	// Categories are what the slice adds up, subcategories included; the empty id is spending
+	// without a category.
+	Categories []string
+	From, To   string // the period, inclusive filter dates
 }
 
 // breakdownLegendItem is one clickable legend entry on the Spending breakdown:
@@ -2571,21 +1905,15 @@ func breakdownLegendItem(p breakdownLegendProps) ui.Node {
 	filterAtom := uistate.UseTxFilter()
 	click := ui.UseEvent(func() {
 		f := uistate.TxFilter{From: p.From, To: p.To}
-		switch {
-		case p.Uncat:
+		// The filter cannot ask for some categories and for none in one go, so the rest opens
+		// without the spending that has no category.
+		switch named := slices.DeleteFunc(slices.Clone(p.Categories), func(id string) bool { return id == "" }); len(named) {
+		case 0:
 			f.Uncategorized = true
-		case p.OtherIDs != "":
-			f.Categories = drillCategorySet(strings.Split(p.OtherIDs, ","))
+		case 1:
+			f.Category = named[0]
 		default:
-			// The breakdown sums by ROOT category while the ledger filter
-			// matches exact IDs — drill on the whole subtree or a rollup slice
-			// lands on an empty ledger.
-			set := drillCategorySet([]string{p.CatID})
-			if strings.Contains(set, ",") {
-				f.Categories = set
-			} else {
-				f.Category = p.CatID
-			}
+			f.Categories = strings.Join(named, ",")
 		}
 		f = f.Normalize()
 		filterAtom.Set(f)
@@ -2603,11 +1931,12 @@ func breakdownLegendItem(p breakdownLegendProps) ui.Node {
 
 // dashBillRowProps carries one Upcoming-bills row to its clickable component.
 type dashBillRowProps struct {
-	AcctID  string // account behind the bill; "recurring:<id>" for pure recurring items
-	Name    string
-	DueText string
-	DueTone string
-	Amount  string
+	AcctID    string // the debt the bill pays, or the account a repeating payment comes from
+	Recurring bool
+	Name      string
+	DueText   string
+	DueTone   string
+	Amount    string
 }
 
 // dashBillRow makes an upcoming bill actionable: an account-backed bill jumps
@@ -2616,7 +1945,7 @@ type dashBillRowProps struct {
 func dashBillRow(p dashBillRowProps) ui.Node {
 	nav := router.UseNavigate()
 	click := ui.UseEvent(func() {
-		if strings.HasPrefix(p.AcctID, "recurring:") {
+		if p.Recurring {
 			nav.Navigate(uistate.RoutePath("/recurring"))
 			return
 		}

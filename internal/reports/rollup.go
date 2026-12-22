@@ -59,7 +59,13 @@ func RollUpByParentChecked(rows []CategorySpend, cats []domain.Category) ([]Cate
 	for _, id := range order {
 		a := agg[id]
 		if a.Prior > 0 {
-			a.DeltaPct = int64(float64(a.Amount-a.Prior) / float64(a.Prior) * 100)
+			delta, err := money.Sub(a.Amount, a.Prior)
+			if err != nil {
+				return nil, fmt.Errorf("category %q change: %w", id, err)
+			}
+			if a.DeltaPct, err = money.MulDiv(delta, 100, a.Prior, money.RoundTowardZero); err != nil {
+				return nil, fmt.Errorf("category %q change: %w", id, err)
+			}
 			a.HasDelta = true
 		} else if comparisonRan && a.Amount > 0 {
 			// C238: a comparison ran but this rolled-up category had zero prior spend.

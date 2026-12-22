@@ -5,16 +5,12 @@
 package screens
 
 import (
-	"fmt"
+	"slices"
+	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
-	"github.com/monstercameron/CashFlux/internal/freshness"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/periodview"
+	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 	"github.com/monstercameron/CashFlux/internal/widgetdata"
@@ -99,111 +95,27 @@ func componentRoute(id string) string {
 	}
 }
 
-// buildCustomPageRenderCtx builds a live widgetrender.RenderCtx for a Custom
-// Page component tile, honoring per-widget account scope (_account) and period
-// override (_period) from cfg while feeding on the exact same pure-Go data APIs
-// as the Dashboard and dedicated pages. Hook-free so callers may invoke it
-// conditionally.
-func buildCustomPageRenderCtx(app *appstate.App, rates currency.Rates, base string, gStart, gEnd time.Time, gLabel string, dismissals freshness.Dismissals, cfg widgetcfg.Config, colSpan, rowSpan int) widgetrender.RenderCtx {
-	now := time.Now()
-	start, end, periodLabel := widgetdata.ResolvePeriod(now, gStart, gEnd, gLabel, cfg[widgetdata.PeriodOverrideKey])
-
-	allAccounts := app.Accounts()
-	allTxns := app.Transactions()
-	scopedAccounts, scopedTxns := widgetdata.ResolveAccountScope(allAccounts, allTxns, cfg[widgetdata.AccountScopeKey])
-
-	nw := netWorthSnapshot(app, scopedAccounts, scopedTxns, rates)
-	net, assets, liabilities := nw.Net, nw.Assets, nw.Liabilities
-	totals := periodview.BuildTotals(scopedTxns, start, end, rates)
-	income, expense := totals.Income, totals.Expense
-	if !totals.Known {
-		income = money.Zero(base)
-		expense = money.Zero(base)
-	}
-
-	activeCount := 0
-	for _, a := range scopedAccounts {
-		if !a.Archived {
-			activeCount++
+// buildCustomPageRenderCtx reads what a standard tile on a custom page shows, honoring the tile's own
+// account (_account) and period (_period).
+func buildCustomPageRenderCtx(ctx pageCtx, tileID string, cfg widgetcfg.Config, colSpan, rowSpan int) (widgetrender.RenderCtx, error) {
+	start, end, label := widgetdata.ResolvePeriod(time.Now(), ctx.Start, ctx.End, ctx.PeriodLabel, cfg[widgetdata.PeriodOverrideKey])
+	var accounts scope.ReportScope
+	if id := strings.TrimSpace(cfg[widgetdata.AccountScopeKey]); id != "" {
+		if slices.ContainsFunc(ctx.App.Accounts(), func(a domain.Account) bool { return a.ID == id }) {
+			accounts.AccountIDs = []string{id}
 		}
 	}
-	incCount, expCount := 0, 0
-	for _, t := range scopedTxns {
-		if t.Date.Before(start) || !t.Date.Before(end) || t.IsTransfer() || t.ExcludeFromReports {
-			continue
-		}
-		if t.Amount.Amount > 0 {
-			incCount++
-		} else if t.Amount.Amount < 0 {
-			expCount++
-		}
+	page, err := readDashboard(ctx.App, dashboardView(start, end, accounts, map[string]widgetcfg.Config{tileID: cfg}))
+	if err != nil {
+		return widgetrender.RenderCtx{}, err
 	}
-
-	acctKey := cfg[widgetdata.AccountScopeKey]
-	periodKey := cfg[widgetdata.PeriodOverrideKey]
-	varsKey := fmt.Sprintf("cp|%s|%s|%s|%s", revKey(app), acctKey, periodKey, periodLabel)
-	vars := memoEngineVars(varsKey, func() map[string]float64 {
-		return engineenv.Vars(engineenv.Data{
-			Ledger:                  budgetLedgerForTransactions(app, scopedTxns),
-			Accounts:                scopedAccounts,
-			Transactions:            scopedTxns,
-			Members:                 app.Members(),
-			Budgets:                 app.Budgets(),
-			Goals:                   app.Goals(),
-			Tasks:                   app.Tasks(),
-			Recurring:               app.Recurring(),
-			Rates:                   rates,
-			Now:                     now,
-			PeriodStart:             start,
-			PeriodEnd:               end,
-			CustomDefs:              app.CustomFieldDefs(),
-			Molecules:               app.Molecules(),
-			IdleBenchmarkAPRPercent: uistate.LoadPrefs().IdleCashBenchmarkAPR,
-		})
-	})
-
-	nwSub := uistate.T("dashboard.assetsSub", fmtMoney(assets))
-	if !nw.Complete() {
-		nwSub = netWorthDisclosure(nw)
-	}
-	cashFlowSub := periodLabel
-	if totals.Known {
-		cashFlowSub = fmtMoney(totals.Net) + " · " + periodLabel
-	}
-
-	return widgetrender.RenderCtx{
-		App:            app,
-		Accounts:       scopedAccounts,
-		Txns:           scopedTxns,
-		ScopedAccounts: scopedAccounts,
-		ScopedTxns:     scopedTxns,
-		Rates:          rates,
-		Base:           base,
-		Start:          start,
-		End:            end,
-		PeriodTotals:   totals,
-		Net:            net,
-		Assets:         assets,
-		Liabilities:    liabilities,
-		Income:         income,
-		Expense:        expense,
-		PeriodLabel:    periodLabel,
-		CashFlowSub:    cashFlowSub,
-		IncCount:       incCount,
-		ExpCount:       expCount,
-		ActiveAccounts: activeCount,
-		NWSub:          nwSub,
-		NWTone:         "text-dim",
-		AttnCol:        colSpan,
-		AttnRow:        rowSpan,
-		Vars:           vars,
-		Dismissals:     dismissals,
-		Preview:        true,
-	}
+	return withStudioData(widgetrender.RenderCtx{
+		App: ctx.App, Page: page, Base: page.Worth.Net.Amount.Currency, Start: start, End: end, PeriodLabel: label,
+		AttnCol: colSpan, AttnRow: rowSpan, Preview: true,
+	}, accounts), nil
 }
 
-// renderLiveComponent hydrates a registered Dashboard component placed on a
-// Custom Page using buildCustomPageRenderCtx and the widget's saved Config.
+// renderLiveComponent shows a standard dashboard tile on a custom page.
 func renderLiveComponent(w domain.PageWidget, ctx pageCtx, colSpan, rowSpan int) ui.Node {
 	compID := w.Binding.Source
 	spec, ok := widgetregistry.DefaultSpec(compID)
@@ -214,7 +126,10 @@ func renderLiveComponent(w domain.PageWidget, ctx pageCtx, colSpan, rowSpan int)
 	if w.Title != "" {
 		spec.Title = w.Title
 	}
-	rctx := buildCustomPageRenderCtx(ctx.App, ctx.Rates, ctx.Base, ctx.Start, ctx.End, ctx.PeriodLabel, ctx.Dismissals, w.Config, colSpan, rowSpan)
+	rctx, err := buildCustomPageRenderCtx(ctx, compID, w.Config, colSpan, rowSpan)
+	if err != nil {
+		return dashboardProblem(err)
+	}
 	rctx.Spec = spec
 	node, rendered := safeRenderSpec(spec, rctx)
 	if !rendered {

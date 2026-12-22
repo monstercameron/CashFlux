@@ -113,7 +113,7 @@ func TestNetWorthChangeSentenceHasOneAuthor(t *testing.T) {
 func TestNwChangeSeamIsActuallyUsed(t *testing.T) {
 	files := readInternal(t)
 	want := []string{
-		"screens/dashboard.go",
+		"screens/dashboard_page.go",
 		"screens/accounts_tiles.go",
 		"screens/networth.go",
 		"engineenv/networthvars.go",
@@ -141,13 +141,10 @@ func TestNwChangeSeamIsActuallyUsed(t *testing.T) {
 	} else if !strings.Contains(builderData, "nwchange.MonthToDateChange(") || !strings.Contains(builderData, "ledger.NetWorthSeries(") {
 		t.Error("widget builder data model no longer uses the canonical net-worth change and series seams")
 	}
-	// The hero delegates its expensive trend to a native model. Require that
-	// connection as well as the model's canonical window seam above, so moving
-	// arithmetic out of markup cannot make this guard pass vacuously.
-	hero := files["screens/dashboard_hero.go"]
-	if !strings.Contains(hero, "nwchange.") &&
-		!(strings.Contains(hero, "dashboardview.BuildNetWorthTrend(") && strings.Contains(files["dashboardview/trend.go"], "nwchange.")) {
-		t.Error("dashboard hero no longer reads the canonical net-worth window directly or through its tested trend model")
+	// The hero shows the kernel's movement through dashboard_page.go, and the kernel takes its
+	// window from nwchange.
+	if !strings.Contains(files["screens/dashboard_hero.go"], "worthChange(") || !strings.Contains(files["kernel/dashboard/worth.go"], "nwchange.") {
+		t.Error("dashboard hero no longer reads the canonical net-worth window through the kernel")
 	}
 }
 

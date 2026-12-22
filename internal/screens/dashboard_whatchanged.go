@@ -5,13 +5,14 @@
 package screens
 
 import (
+	"context"
 	"fmt"
-	"time"
+	"log/slog"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/attribution"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -23,7 +24,7 @@ import (
 // dashboard_whatchanged.go is the E-DB "What changed since your last visit"
 // card — the first vertical slice of the E1 attribution engine. It renders the
 // top-3 ranked findings for the window since the persisted visit baseline
-// (uistate.RollVisitBaseline): each row is finding → amount → why → evidence,
+// (kept by the kernel): each row is finding → amount → why → evidence,
 // so the 20-second read the E-series contract asks for happens above the bento.
 // "Got it" moves the baseline to now; the card then stays quiet until something
 // actually changes. Renders nothing on a first-ever open (no baseline yet) or
@@ -106,77 +107,53 @@ func wcUnavailable() ui.Node {
 		Attr("role", "status"), uistate.T("dashboard.wcUnavailable"))
 }
 
+// visited is the dataset whose visit was recorded. One opening of the app is one visit.
+var visited uint64
+
+// recordVisit tells the kernel, once for each dataset, that the dashboard was opened.
+func recordVisit() {
+	app := appstate.Default
+	if app == nil || visited == app.InstanceID() {
+		return
+	}
+	host, err := uistate.Kernel()
+	if err == nil {
+		visited = app.InstanceID()
+		_, err = host.Dashboard.Visit(context.Background())
+	}
+	if err != nil {
+		slog.Warn("dashboard: record the visit", "err", err)
+	}
+}
+
 // dashWhatChangedCard assembles the card. Hooks sit above every early return.
 func dashWhatChangedCard() ui.Node {
-	app := appstate.Default
-	// Keep the card subscribed to data writes even though the exact Until cutoff
-	// makes cross-render report memoization unsafe.
 	_ = uistate.UseDataRevision().Get()
-	baseline := uistate.UseVisitBaseline().Get()
 	settled := useAfterSettle("whatchanged")
-	// Roll the baseline once per session, after render (never during it).
 	ui.UseEffect(func() func() {
-		uistate.RollVisitBaseline(time.Now().Unix())
+		recordVisit()
 		return nil
 	}, "once")
-
-	if app == nil || !settled || baseline <= 0 {
-		return wcPlaceholder()
-	}
-
-	settings, err := app.SettingsChecked()
-	if err != nil {
-		return wcUnavailable()
-	}
-	base := settings.BaseCurrency
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
-	adjDesc := uistate.T("accounts.balanceAdjustment")
-	accounts, err := app.AccountsChecked()
-	if err != nil {
-		return wcUnavailable()
-	}
-	txns, err := app.TransactionsChecked()
-	if err != nil {
-		return wcUnavailable()
-	}
-	// Until is an exact half-open cutoff, so it is captured once and never
-	// reused across renders with a rounded or stale cache key.
-	until := time.Now()
-	rep, err := attribution.Compute(attribution.Input{
-		Accounts: accounts,
-		Txns:     txns,
-		Rates:    rates,
-		Since:    time.Unix(baseline, 0),
-		Until:    until,
-		IsAdjustment: func(t domain.Transaction) bool {
-			return t.Desc == adjDesc
-		},
-	})
-	if err != nil {
-		return wcUnavailable()
-	}
-	if len(rep.Items) == 0 {
-		return wcPlaceholder()
-	}
-
-	txnByID := make(map[string]domain.Transaction, len(txns))
-	for _, t := range txns {
-		txnByID[t.ID] = t
-	}
-	cats, err := app.CategoriesChecked()
-	if err != nil {
-		return wcUnavailable()
-	}
-
-	rows := make([]ui.Node, 0, len(rep.Items))
-	for i, it := range rep.Items {
-		rows = append(rows, ui.CreateElement(wcRow, wcRowProp(it, i, base, cats, txnByID, rates)))
-	}
-
 	onGotIt := ui.UseEvent(func() {
-		uistate.MarkVisitCaughtUp(time.Now().Unix())
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.CaughtUp(ctx) })
 	})
+	host, err := uistate.Kernel()
+	if err != nil || !settled {
+		return wcPlaceholder()
+	}
+	changes, err := host.Dashboard.WhatChanged(context.Background(), dashboard.ChangesView{Adjustment: uistate.T("accounts.balanceAdjustment")})
+	if err != nil {
+		slog.Error("dashboard: read what changed", "err", err)
+		return wcUnavailable()
+	}
+	if len(changes.Items) == 0 {
+		return wcPlaceholder()
+	}
 
+	rows := make([]ui.Node, 0, len(changes.Items))
+	for i, change := range changes.Items {
+		rows = append(rows, ui.CreateElement(wcRow, wcRowProp(change, i)))
+	}
 	return Div(css.Class("wc-card"),
 		Attr("data-testid", "dash-whatchanged-card"),
 		Attr("role", "complementary"),
@@ -184,7 +161,7 @@ func dashWhatChangedCard() ui.Node {
 		Div(css.Class("wc-head"),
 			Strong(uistate.T("dashboard.wcTitle")),
 			Span(css.Class("wc-since"),
-				uistate.T("dashboard.wcSince", time.Unix(baseline, 0).Format("Mon, Jan 2"))),
+				uistate.T("dashboard.wcSince", changes.Since.Format("Mon, Jan 2"))),
 			Button(css.Class("btn btn-sm"), Type("button"),
 				Attr("aria-label", uistate.T("dashboard.wcGotItTitle")),
 				Attr("title", uistate.T("dashboard.wcGotItTitle")),
@@ -194,18 +171,14 @@ func dashWhatChangedCard() ui.Node {
 			),
 		),
 		Div(css.Class("wc-rows"), rows),
+		withoutRateNote(changes.Missing),
 	)
 }
 
-// wcRowProp phrases one attribution finding into row props: lead, why line,
-// and evidence lines, all through the i18n catalog.
-func wcRowProp(it attribution.Item, idx int, base string, cats []domain.Category,
-	txnByID map[string]domain.Transaction, rates currency.Rates) wcRowProps {
-
-	p := wcRowProps{
-		Amount: money.New(it.AmountMinor, base),
-		TestID: fmt.Sprintf("wc-row-%d-%s", idx, string(it.Kind)),
-	}
+// wcRowProp phrases one change: its lead, why line and evidence.
+func wcRowProp(change dashboard.Change, idx int) wcRowProps {
+	it, base := change.Item, change.Amount.Currency
+	p := wcRowProps{Amount: change.Amount, TestID: fmt.Sprintf("wc-row-%d-%s", idx, string(it.Kind))}
 	switch it.Kind {
 	case attribution.KindNetWorth:
 		p.Icon, p.Lead = "📊", uistate.T("dashboard.wcLeadNet")
@@ -216,7 +189,7 @@ func wcRowProp(it attribution.Item, idx int, base string, cats []domain.Category
 		p.Nav, p.AcctID = wcNavAccount, it.AccountID
 		p.NavTitle = uistate.T("dashboard.wcViewAccountTitle", it.AccountName)
 	case attribution.KindCategory:
-		name := categoryNameByID(cats, it.CategoryID)
+		name := change.Category
 		if name == "" {
 			name = uistate.T("dashboard.wcUncategorized")
 		}
@@ -241,21 +214,8 @@ func wcRowProp(it attribution.Item, idx int, base string, cats []domain.Category
 		}
 		p.Nav, p.NavTitle = wcNavTxns, uistate.T("dashboard.wcViewTxnsTitle")
 	}
-	for _, id := range it.TxnIDs {
-		t, ok := txnByID[id]
-		if !ok {
-			continue
-		}
-		label := t.Payee
-		if label == "" {
-			label = t.Desc
-		}
-		amt := t.Amount
-		if conv, err := rates.Convert(t.Amount, base); err == nil {
-			amt = conv
-		}
-		p.Evidence = append(p.Evidence,
-			t.Date.Format("Jan 2")+" · "+label+" · "+fmtMoney(amt))
+	for _, evidence := range change.Evidence {
+		p.Evidence = append(p.Evidence, evidence.Day.Format("Jan 2")+" · "+evidence.Label+" · "+fmtMoney(evidence.Amount))
 	}
 	return p
 }

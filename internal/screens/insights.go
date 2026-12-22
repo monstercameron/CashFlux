@@ -7,6 +7,7 @@ package screens
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"sort"
 	"strconv"
@@ -34,7 +35,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/insights"
 	"github.com/monstercameron/CashFlux/internal/insights/localqa"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -1506,7 +1506,7 @@ func Insights() ui.Node {
 		if !railReady.Get() {
 			return nil // deferred to just after first paint (see railReady)
 		}
-		return detectSpendingAnomalies(scopedTxns, app.Categories(), rates)
+		return spendingAnomalies(app, scopedTxns, rates, now)
 	}, app, app.Rev(), dataRevision, scopeKey, now.Format("2006-01-02"), railReady.Get())
 	attributions := ui.UseMemo(func() map[string]string {
 		return anomalyAttributionTexts(spendingAnoms, catsByName, scopedTxns, rates, base, now)
@@ -4123,67 +4123,22 @@ func anomalyAttributionTexts(anomalies []insights.Anomaly, categoryIDs map[strin
 	return texts
 }
 
-// spendAnomaliesCache is shared by the dashboard's highlight and attention tiles.
-var spendAnomaliesCache = newViewCache[[]insights.Anomaly]()
-
-// detectSpendingAnomaliesMemo isolates app instances and transaction scopes at
-// equal revisions. A caller without an app gets an uncached derivation.
-func detectSpendingAnomaliesMemo(app *appstate.App, scopeKey string, txns []domain.Transaction, categories []domain.Category, rates currency.Rates) []insights.Anomaly {
-	if app == nil {
-		return detectSpendingAnomalies(txns, categories, rates)
+// spendingAnomalies returns the categories whose spending this month is unusual, most significant
+// first.
+func spendingAnomalies(app *appstate.App, txns []domain.Transaction, rates currency.Rates, now time.Time) []insights.Anomaly {
+	names := map[string]string{}
+	for _, category := range app.Categories() {
+		names[category.ID] = category.Name
 	}
-	key := revKey(app) + "|" + scopeKey + "|" + time.Now().Format("2006-01-02") + "|" + string(uistate.ActiveLanguage())
-	value := memoByRev(spendAnomaliesCache, key, func() []insights.Anomaly {
-		return detectSpendingAnomalies(txns, categories, rates)
-	})
-	return append([]insights.Anomaly(nil), value...)
-}
-
-// detectSpendingAnomalies builds the last four monthly per-category spend series
-// and returns the detected anomalies (most significant first). Shared by the
-// Insights highlights card and the dashboard top-highlight widget. Returns nil
-// when there's nothing to detect.
-func detectSpendingAnomalies(txns []domain.Transaction, categories []domain.Category, rates currency.Rates) []insights.Anomaly {
-	curStart, _ := dateutil.MonthRange(time.Now())
-	// Four monthly periods (three baseline + the current month) → five boundaries.
-	bounds := []time.Time{
-		dateutil.AddMonths(curStart, -3),
-		dateutil.AddMonths(curStart, -2),
-		dateutil.AddMonths(curStart, -1),
-		curStart,
-		dateutil.AddMonths(curStart, 1),
-	}
-	spendByCat, err := ledger.CategorySpendSeries(txns, bounds, rates)
-	if err != nil || len(spendByCat) == 0 {
+	found, err := insights.Monthly(budgetLedgerForTransactions(app, txns), names, now, rates)
+	if err != nil {
+		slog.Warn("insights: compare monthly spending", "err", err)
 		return nil
 	}
-	names := make(map[string]string, len(categories))
-	for _, c := range categories {
-		names[c.ID] = c.Name
+	for i := range found {
+		found[i] = namedAnomaly(found[i])
 	}
-	series := make([]insights.CategorySeries, 0, len(spendByCat))
-	for catID, spend := range spendByCat {
-		name := names[catID]
-		if name == "" {
-			name = uistate.T("insights.uncategorized")
-		}
-		series = append(series, insights.CategorySeries{Category: name, Spend: spend})
-	}
-	// C232: while the current month is only partly elapsed, suppress "decrease"
-	// anomalies — a category not yet spent on this month would otherwise read as a
-	// false "down 100%". Increases still surface (an overspend is real as it lands).
-	// Threshold: treat the month as "complete enough" to trust a decrease at 90%+.
-	opts := insights.DefaultOptions()
-	now := time.Now()
-	_, monthEnd := dateutil.MonthRange(now)
-	monthDays := monthEnd.Sub(curStart).Hours() / 24
-	if monthDays > 0 {
-		elapsed := now.Sub(curStart).Hours() / 24
-		if elapsed/monthDays < 0.9 {
-			opts.SuppressDecrease = true
-		}
-	}
-	return insights.Detect(series, opts)
+	return found
 }
 
 // categoryNameToIDMap builds a reverse map from category name → category ID
