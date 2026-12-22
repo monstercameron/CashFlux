@@ -41,6 +41,16 @@ func TestEveryAddressRenders(t *testing.T) {
 			t.Errorf("%s: status %d, %d h1, missing copy: %v", p.path, res.Status, strings.Count(res.HTML, "<h1"), strings.Contains(res.HTML, "web."))
 		}
 	}
+	title := func(path string) string {
+		_, after, _ := strings.Cut(testkit.RenderSSR(t, a, path).HTML, "<h1")
+		title, _, _ := strings.Cut(after, "</h1>")
+		return title
+	}
+	for old, target := range moved {
+		if got, want := title(old), title(target); got != want {
+			t.Errorf("%s leads to %q, want %q", old, got, want)
+		}
+	}
 	if res := testkit.RenderSSR(t, a, "/nowhere"); !strings.Contains(res.HTML, "There is no page here") {
 		t.Error("an unknown address has no page of its own")
 	}

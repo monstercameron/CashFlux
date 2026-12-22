@@ -51,6 +51,9 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 			}
 			copy = append(copy, p.copy)
 		}
+		for old, target := range moved {
+			mux.Handle(old, shell.Missing, forward(target))
+		}
 		mux.NotFound(shell.Missing)
 	})
 	return app.New(mux,
