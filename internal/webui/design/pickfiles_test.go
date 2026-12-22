@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/device"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
@@ -89,4 +91,35 @@ func TestPickFilesRefusesAHugeFile(t *testing.T) {
 	s.QueryAll("input")[0].SelectFiles(file)
 	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "larger than 21 MB") })
 	expect(t, len(c.tried), 0)
+}
+
+func TestDropFilesOnAPage(t *testing.T) {
+	c := &cabinet{bad: map[string]bool{"b.pdf": true}, files: map[string]string{}}
+	open := rx.New(false)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{Title: kit.Lit("Files"), Drop: &design.DropOpts{
+			PickFilesOpts: design.PickFilesOpts{Label: kit.Lit("Drop to add"), Accept: "image/*,.pdf", Multiple: true, Add: c.add}, When: open.Get,
+		}})
+	})
+	drag := func(event string) { s.DispatchWindowEventData(event, testkit.EventData{}) }
+	veils := func() int { s.Flush(); return len(s.QueryAll("[data-veil]")) }
+	drag("dragenter")
+	expect(t, veils(), 0) // nobody may add files now
+	open.Set(true)
+	drag("dragstart")
+	drag("dragenter")
+	expect(t, veils(), 0) // a row of the page
+	drag("dragend")
+	drag("dragenter")
+	expect(t, veils(), 1)
+	s.QueryAll("[data-veil]")[0].DropFiles(device.NewMemoryFile("a.png", "image/png", []byte("A")), device.NewMemoryFile("b.pdf", "application/pdf", []byte("B")), device.NewMemoryFile("c.exe", "", []byte("C")))
+	s.WaitFor("only the refused files", func() bool { return len(s.QueryAll("[data-row]")) == 2 && strings.Count(s.Text(), "Try again") == 1 })
+	expect(t, veils(), 0)
+	expect(t, len(c.files), 1)
+	expect(t, len(c.tried), 2)
+	if !strings.Contains(s.Text(), "This kind of file cannot be added here.") {
+		t.Errorf("the page does not say why: %s", s.Text())
+	}
+	s.QueryAll("[data-row] button")[0].Click()
+	s.WaitFor("a second try", func() bool { c.mu.Lock(); defer c.mu.Unlock(); return len(c.tried) == 3 })
 }

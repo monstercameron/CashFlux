@@ -54,6 +54,8 @@ type picked struct {
 	file    device.File
 	state   pickedState
 	problem string
+	// final says that trying again is of no use.
+	final bool
 }
 
 // filePicker is what PickFiles keeps while it is on the page.
@@ -62,13 +64,19 @@ type filePicker struct {
 	ctx   context.Context
 	run   *Command
 	files *rx.Signal[[]picked]
+	// brief leaves out the files that are added, and lets people take away those that were refused.
+	brief bool
+}
+
+func newFilePicker(ctx context.Context, o PickFilesOpts) *filePicker {
+	return &filePicker{PickFilesOpts: o, ctx: ctx, run: NewCommand(ctx), files: rx.NewEqual([]picked(nil), func(_, _ []picked) bool { return false })}
 }
 
 // PickFiles takes files by dropping, choosing or taking a photo, and adds them one after the other.
 // Each has a line that says how it went. One that fails stays there with the reason and "Try
 // again", and the others go on.
 func PickFiles(ctx context.Context, o PickFilesOpts) h.Node {
-	p := &filePicker{PickFilesOpts: o, ctx: ctx, run: NewCommand(ctx), files: rx.NewEqual([]picked(nil), func(_, _ []picked) bool { return false })}
+	p := newFilePicker(ctx, o)
 	touch := observers.MatchMedia(ctx, ds.Coarse)
 	photos := o.Accept == "" || strings.Contains(o.Accept, "image")
 	return h.Div(ds.ColStack,
@@ -100,20 +108,30 @@ func (p *filePicker) take(ctx context.Context, reset *rx.Signal[uint64]) func([]
 		if len(files) == 0 {
 			return
 		}
-		// All lines are there before the first file is read, so that none misses how a file went.
-		lines := make([]picked, len(files))
-		for i, file := range files {
-			lines[i] = picked{id: kernel.NewID(), file: file}
-		}
-		p.files.Update(func(all []picked) []picked { return append(slices.Clone(all), lines...) })
-		for _, line := range lines {
-			p.add(line)
-		}
+		p.add(files)
 		rx.AfterCommit(ctx, func() { reset.Update(func(n uint64) uint64 { return n + 1 }) })
 	}
 }
 
-func (p *filePicker) add(line picked) {
+// add adds files one after the other. All lines are there before the first file is read, so that none
+// misses how a file went.
+func (p *filePicker) add(files []device.File) {
+	lines := make([]picked, len(files))
+	for i, file := range files {
+		lines[i] = picked{id: kernel.NewID(), file: file}
+		if !accepts(p.Accept, file) {
+			lines[i].state, lines[i].problem, lines[i].final = pickedFailed, i18n.T(p.ctx, "web.file.kind"), true
+		}
+	}
+	p.files.Update(func(all []picked) []picked { return append(slices.Clone(all), lines...) })
+	for _, line := range lines {
+		if !line.final {
+			p.queue(line)
+		}
+	}
+}
+
+func (p *filePicker) queue(line picked) {
 	p.run.Queue(RunOpts{Done: p.Done, Do: func(ctx context.Context) (kernel.Receipt, error) {
 		receipt, problem := p.keep(ctx, line)
 		if problem != "" {
@@ -145,6 +163,9 @@ func (p *filePicker) keep(ctx context.Context, line picked) (kernel.Receipt, str
 func (p *filePicker) mark(id string, state pickedState, problem string) {
 	p.files.Update(func(all []picked) []picked {
 		all = slices.Clone(all)
+		if p.brief && state == pickedAdded {
+			return slices.DeleteFunc(all, func(file picked) bool { return file.id == id })
+		}
 		for i := range all {
 			if all[i].id == id {
 				all[i].state, all[i].problem = state, problem
@@ -169,10 +190,15 @@ func (p *filePicker) rows(t *rx.Track) []Row {
 			}
 		case pickedFailed:
 			row.Note, row.NoteTone = file.problem, Bad
-			row.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.load.retry"), Variant: kit.Ghost, OnClick: func() {
-				p.mark(file.id, pickedWaiting, "")
-				p.add(file)
-			}}}
+			if !file.final {
+				row.Actions = append(row.Actions, widgets.Action{ID: "again", Label: kit.Msg("web.load.retry"), Variant: kit.Ghost, OnClick: func() {
+					p.mark(file.id, pickedWaiting, "")
+					p.queue(file)
+				}})
+			}
+			if p.brief {
+				row.Actions = append(row.Actions, p.dismiss(file.id))
+			}
 		}
 		rows[i] = row
 	}

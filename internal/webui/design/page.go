@@ -48,6 +48,8 @@ type PageOpts struct {
 	// Dock stays in sight on a phone, for a page that is longer than the screen and ends with one button.
 	// Its button takes the place of Main.
 	Dock *DockOpts
+	// Drop lets people drop files anywhere on the page.
+	Drop *DropOpts
 	// Topics makes the page an index beside one of its topics. It takes the place of Body.
 	Topics *TopicsOpts
 }
@@ -103,6 +105,9 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	}
 	if o.Opening != nil {
 		items = append(items, opening(ctx, o.Opening))
+	}
+	if o.Drop != nil {
+		items = append(items, dropFiles(ctx, *o.Drop))
 	}
 	if o.Body != nil {
 		items = append(items, o.Body(ctx))

@@ -46,12 +46,12 @@ var pictureStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("display: block; max-width: 100%; height: auto; margin-inline: auto; border: var(--fw-line-subtle); border-radius: var(--fw-radius-md); background: var(--fw-surface)"))
 }}
 
-// FileView shows a picture the app keeps itself, in full. It says so when the file cannot be read,
-// and when the browser cannot draw it: a contract as PDF, or a photo in a format of its own.
-//
-// Stands in for a viewer that takes such pictures: monstercameron/GoWebFrameWidgets#217.
+// FileView shows a picture the app keeps itself, as wide as its place, and in full on the whole screen
+// when it is pressed. It says so when the file cannot be read, and when the browser cannot draw it: a
+// contract as PDF, or a photo in a format of its own.
 func FileView(ctx context.Context, o FileViewOpts) h.Node {
 	state, problem, picture := rx.New(fileLoading), rx.New(error(nil)), rx.New(h.PreviewURL{})
+	var full PickedFile
 	load := func() {
 		state.Set(fileLoading)
 		app.Go(ctx, func(ctx context.Context) {
@@ -69,6 +69,7 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 				state.Set(fileHidden)
 				return
 			}
+			full = file
 			picture.Set(preview)
 			state.Set(fileShown)
 		})
@@ -81,7 +82,13 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 		case fileHidden:
 			return h.P(noteStyle.Sheet(), kit.Msg("web.file.hidden").Node(ctx))
 		case fileShown:
-			return h.Img(pictureStyle.Sheet(), h.SrcPreview(picture.Peek()), o.Name.Attr(ctx, "alt"), h.OnError(func(h.Event) { state.Set(fileHidden) }))
+			// The viewer makes an address of its own, which lasts as long as it is open.
+			viewer := widgets.NewLightbox(ctx, widgets.LightboxOpts{Common: kit.Common{ID: "full-" + o.ID}, Images: []widgets.LightboxImage{{
+				Alt: o.Name, Load: func(ctx context.Context) (h.PreviewURL, error) {
+					return stopgap.PreviewPicture(ctx, full.MIME, full.Data), nil
+				},
+			}}})
+			return h.Fragment(viewer.Trigger(0, h.Img(pictureStyle.Sheet(), h.SrcPreview(picture.Peek()), o.Name.Attr(ctx, "alt"), h.OnError(func(h.Event) { state.Set(fileHidden) }))), viewer.Node(ctx))
 		}
 		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
 	})

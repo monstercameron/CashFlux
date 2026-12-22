@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -92,6 +93,9 @@ func filesPage(ctx context.Context, _ *router.Context) h.Node {
 		Main: &widgets.Action{ID: "print", Label: kit.Lit("Print"), OnClick: func() {
 			app.Go(page, func(ctx context.Context) { _ = design.Print(ctx) })
 		}},
+		Drop: &design.DropOpts{PickFilesOpts: design.PickFilesOpts{Label: kit.Lit("Drop to add"), Accept: "image/*", Multiple: true, Add: func(context.Context, string, design.PickedFile) (kernel.Receipt, error) {
+			return kernel.Receipt{}, nil
+		}}},
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
 				design.FileView(ctx, design.FileViewOpts{ID: "receipt", Name: kit.Lit("A chequered square"), Load: load(receipt, nil)}),

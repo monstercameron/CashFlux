@@ -27,6 +27,8 @@ var copyWords = i18n.Catalog{
 		"web.file.waiting": "Being added",
 		"web.file.added":   "Added",
 		"web.file.large":   "This file is larger than {limit}.",
+		"web.file.kind":    "This kind of file cannot be added here.",
+		"web.file.dismiss": "Dismiss",
 		"web.file.hidden":  "This file cannot be shown here. Download it to see it.",
 	},
 	Plurals: map[string]i18n.PluralForms{
