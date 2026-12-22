@@ -115,14 +115,29 @@ func TestTCS2CategoryPathsUseLiveReviewConfirmation(t *testing.T) {
 			a.SetDurableWriter(func(r uint64, done func(appstate.DurableResult)) { done(appstate.DurableResult{Revision: r}) })
 			switch path {
 			case "row":
+				// Somebody who picks a category in the row is asked before the parts go (#65).
+				f := render.New(t)
+				defer f.Cleanup()
+				var dialog state.Atom[*uistate.DialogRequest]
+				f.Render(ui.CreateElement(func() ui.Node { dialog = uistate.UseDialog(); uistate.CaptureDialog(dialog); return Div() }))
+				dialog.Set(nil)
 				applyTxnManualCategory(txn.ID, "chosen")
+				if asked, _ := a.TransactionByID(txn.ID); dialog.Get() == nil || !asked.HasSplits() || asked.CategoryID == "chosen" {
+					t.Fatalf("the parts were replaced without a question: %+v", asked)
+				}
+				txn.Note = "newer note"
+				if err := a.Store().PutTransaction(txn); err != nil {
+					t.Fatal(err)
+				}
+				dialog.Get().OnResult(true, "")
+				dialog.Set(nil)
 			case "chip":
 				applyCatSuggestion(a, stale, "chosen")
 			case "merchant":
 				applyCatSuggestionToMerchant(a, stale, "chosen")
 			}
 			got, _ := a.TransactionByID(txn.ID)
-			if got.CategoryID != "chosen" || !got.Reviewed || len(got.Splits) != 0 || !reflect.DeepEqual(got.Tags, []string{"keep"}) || got.Note != "new note" {
+			if got.CategoryID != "chosen" || !got.Reviewed || len(got.Splits) != 0 || !reflect.DeepEqual(got.Tags, []string{"keep"}) || got.Note != txn.Note {
 				t.Fatalf("confirmation lost facts: %+v", got)
 			}
 		})

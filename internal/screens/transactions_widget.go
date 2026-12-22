@@ -1515,7 +1515,11 @@ func applyTxnManualCategory(txnID, categoryID string) {
 	}
 	catLabel := catname.LabelByID(app.Categories(), categoryID)
 	commit := func() {
-		confirmed := txnreview.Confirm(txn, categoryID)
+		live, ok := txnByID(app, txnID) // it may have changed while the question was open
+		if !ok {
+			return
+		}
+		confirmed := txnreview.Confirm(live, categoryID)
 		savedMsg := uistate.T("r10w.categoryFiled", catLabel)
 		if err := commitUndoable(savedMsg, []string{txnID}, func() error { return app.PutTransactionsAtomic([]domain.Transaction{confirmed}) }); err == nil && setTxnSaveAnnounce != nil {
 			setTxnSaveAnnounce(savedMsg)
