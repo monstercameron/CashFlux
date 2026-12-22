@@ -7,6 +7,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // copyForms is the wording of forms, filters and records.
 var copyForms = i18n.Catalog{
 	Messages: map[string]string{
+		"web.editor.says":      "What saving does",
 		"web.filter":           "Filters",
 		"web.filter.both":      "Search and filter",
 		"web.filter.chip":      "{filter}: {value}",

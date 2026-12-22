@@ -229,3 +229,19 @@ func TestSelectionFollowsTheRecords(t *testing.T) {
 		t.Error("the bar stays when nothing is chosen in a table")
 	}
 }
+
+// A page may have "Select" in its menu, which is gone as soon as it was chosen.
+func TestSelectingFromAMenu(t *testing.T) {
+	var selection *design.Selection
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		all := []string{"Rent", "Letter"}
+		selection = design.NewSelection(ctx, rx.Const(all))
+		return h.Div(design.Rows(ctx, design.RowsOpts{Label: kit.Lit("To-do"), Rows: rx.Const(tasks(all...)), Selection: selection}),
+			design.SelectionBar(ctx, selection, nil))
+	})
+	selection.Start()
+	s.Flush()
+	s.Press("checkbox", "Select Letter")
+	selection.End()
+	s.WaitFor("the focus on the first record", func() bool { return focused(s) == "Rent" })
+}

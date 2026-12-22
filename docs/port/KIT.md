@@ -84,6 +84,7 @@ func NewSelection(ctx context.Context, all rx.Getter[[]string]) *Selection
 func (s *Selection) IDs(t *rx.Track) []string
 func (s *Selection) Signal() *rx.Signal[[]string] // for a wide DataTable, which then uses the same bar
 func (s *Selection) Button(ctx context.Context) h.Node
+func (s *Selection) Start() // for "Select" as an entry of the page's menu, on phones
 func (s *Selection) End() // after a drawer that BulkAction.Open opened has done its work
 func SelectionBar(ctx context.Context, s *Selection, actions []BulkAction) h.Node
 type BulkAction struct { ID string; Label kit.Text; Run func(ids []string) error; Open func(ids []string); Choices []BulkChoice } // Open asks for more first, instead of Run

@@ -72,7 +72,11 @@ var (
 	fieldAndButtonStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--fw-space-sm)"))
 	}}
-	searchStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("flex: 0 1 20rem; min-width: 0")) }}
+	searchStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 0 1 20rem; min-width: 0"),
+			// On a phone it leaves the button beside it as much room as that needs.
+			css.Media(ds.BelowMD, css.Decls("flex: 1 1 8rem")))
+	}}
 )
 
 // filters is a Filters on a page.

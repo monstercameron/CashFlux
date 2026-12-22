@@ -27,6 +27,8 @@ type Selection struct {
 	// reports whether that is still there.
 	button *h.ElRef
 	back   guarded[func() bool]
+	// list is the list that can be selected in, or nil for a table.
+	list guarded[*h.ElRef]
 }
 
 // NewSelection returns a Selection that ends with the part of the page at ctx. all are the ids of
@@ -57,7 +59,7 @@ func (s *Selection) Button(context.Context) h.Node {
 				if s.active(rx.Untracked()) {
 					s.End()
 				} else {
-					s.start(nil)
+					s.Start()
 				}
 			},
 		})
@@ -67,6 +69,9 @@ func (s *Selection) Button(context.Context) h.Node {
 // active reports that the list shows its boxes, or that a table has a ticked one.
 func (s *Selection) active(t *rx.Track) bool { return s.on.Get(t) || len(s.ids.Get(t)) > 0 }
 
+// Start shows the boxes, for a page that has "Select" in its menu instead of the Button.
+func (s *Selection) Start() { s.start(nil) }
+
 // start begins with nothing or with one record.
 func (s *Selection) start(back func() bool, ids ...string) {
 	s.back.set(back)
@@ -74,12 +79,18 @@ func (s *Selection) start(back func() bool, ids ...string) {
 	rx.Batch(s.ctx, func() { s.ids.Set(ids); s.on.Set(true) })
 }
 
-// End stops selecting and gives the focus back to where it began.
+// End stops selecting and gives the focus back to where it began. That was gone at once when it was
+// an entry of a menu: then the first record of the list gets it.
 func (s *Selection) End() {
 	rx.Batch(s.ctx, func() { s.ids.Set(nil); s.on.Set(false) })
 	rx.AfterCommit(s.ctx, func() {
-		if back := s.back.get(); back == nil || !back() {
+		if back := s.back.get(); back != nil && back() {
+			return
+		}
+		if s.button.IsConnected() {
 			s.button.Focus()
+		} else if titles := s.list.get().FindAll("[data-row] [data-" + walkKey + "]"); len(titles) > 0 {
+			titles[0].Focus()
 		}
 	})
 }

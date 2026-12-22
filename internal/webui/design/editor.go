@@ -184,7 +184,7 @@ func (o EditorOpts[T]) below(ctx context.Context, command *Command, done func(ke
 
 // saysField puts sentences between the fields and the buttons of a form, which has no other place.
 func saysField[T any](sentences rx.Getter[[]Sentence]) widgets.FormField[T] {
-	return widgets.FormField[T]{Field: widgets.Field{Name: "editor.says", Span: -1, Render: func(context.Context, widgets.FieldBinding) h.Node {
+	return widgets.FormField[T]{Field: widgets.Field{Name: "editor.says", Label: kit.Msg("web.editor.says"), Span: -1, Render: func(context.Context, widgets.FieldBinding) h.Node {
 		return says(saysStyle.Sheet(), sentences)
 	}}}
 }

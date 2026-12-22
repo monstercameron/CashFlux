@@ -46,6 +46,9 @@ type holding struct {
 // top to bottom; a folded group has only its heading.
 func keepFocus(ctx context.Context, rows rx.Getter[[]place], selection *Selection, keys map[string]func(id string)) h.Item {
 	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys}
+	if selection != nil {
+		selection.list.set(k.list)
+	}
 	var shown guarded[[]place]
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := rows(t)
