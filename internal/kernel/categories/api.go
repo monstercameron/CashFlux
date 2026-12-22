@@ -1,7 +1,390 @@
 // SPDX-License-Identifier: MIT
 
 // Package categories holds the business logic of categories and how they nest.
+//
+// api.go holds the interface, the types of its commands and what a page shows.
 package categories
 
-// API is what pages can read and do.
-type API interface{}
+import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// API is everything a page can do with categories.
+//
+// Figures are about the last 12 months: this month up to and including today, and the eleven months
+// before it. They are in the household's main currency. Spending and income are those of Reports,
+// Budgets and Home, from the same function: a line of a split counts in its own category, a linked
+// refund lowers spending and is never income, and transfers and transactions dated after today count
+// as neither.
+//
+// A category contains its subcategories, at any depth. What is said about a category includes them
+// unless it says "itself". Categories that name each other in a circle, or one that is gone, as what
+// they are part of are treated as being on their own.
+//
+// Every member may ask. The commands need kernel.EditRecords.
+type API interface {
+	// Page returns the categories as a list to look through.
+	Page(ctx context.Context, view View) (Page, error)
+	// Category returns one category and everything that uses it, or kernel.ErrNotFound.
+	Category(ctx context.Context, id string) (Details, error)
+	// Form returns what the form starts with: the category, or a new one when id is empty. A new one
+	// is part of partOfID and of its kind when that names a category, else on its own and Spending.
+	Form(ctx context.Context, id, partOfID string) (Form, error)
+	// Choices returns the categories a person can pick for a purpose, in the order of the lists.
+	Choices(ctx context.Context, ask Ask) ([]Choice, error)
+	// TryEdit says what saving a draft would change besides the category itself. It refuses nothing:
+	// while the draft cannot be saved it returns what can already be said.
+	TryEdit(ctx context.Context, draft Draft) (EditEffects, error)
+	// TryMerge says what Merge would change, worked out by the same function that changes it. An
+	// unfinished choice gives the zero Effects.
+	TryMerge(ctx context.Context, merge Merge) (Effects, error)
+
+	// Add creates a category. Adding the same draft twice changes nothing the second time.
+	//
+	// It refuses an empty name (ProblemName), the name of another category in the same place, in
+	// either kind and without regard to case and spaces (ProblemNameTaken), a kind that does not
+	// exist or differs from that of PartOfID (ProblemKind), and a PartOfID that is gone (ProblemPart).
+	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+	// Edit replaces a category's details. A new kind is given to everything in it as well.
+	//
+	// It refuses what Add refuses, but a name that was already taken only when the name or the place
+	// changes; a PartOfID that is the category itself or in it (ProblemPart); and a new kind while a
+	// budget counts the category or one in it (ProblemKindBudget, with the budget's name).
+	Edit(ctx context.Context, draft Draft) (kernel.Receipt, error)
+	// Merge moves everything that names a category to another one and deletes it, in one commit. The
+	// subcategories move into the other one. When that one is inside the category that goes, it
+	// first takes its place. A budget or a rule that then names a category twice names it once; two
+	// budgets stay two. Nothing is left that names the deleted category.
+	//
+	// It refuses a category that is gone, the same one twice, or two of different kinds
+	// (ProblemInto), and what Add refuses about the name of a new one (at the field "into").
+	Merge(ctx context.Context, merge Merge) (Merged, error)
+	// Remove deletes a category nothing uses. What is in it moves up to where it was. It refuses a
+	// category that is in use (ProblemUsed) and a move that would put two of one name in one place
+	// (ProblemNameTaken).
+	Remove(ctx context.Context, id string, stamp kernel.Stamp) (Removed, error)
+	// RemoveUnused deletes several categories nothing uses, all or none, as Remove does. Ids that are
+	// gone are passed over.
+	RemoveUnused(ctx context.Context, ids []string) (kernel.Receipt, error)
+}
+
+// View says what to show.
+type View struct {
+	// Search keeps the categories whose name contains it, without regard to case and accents,
+	// everything in them, and the ones they are in. It changes no figure. Empty shows all.
+	Search string
+}
+
+// Page is what the page shows.
+type Page struct {
+	// Since and Today are the first and last day of the figures.
+	Since, Today time.Time
+	// CanEdit is false for a member who may only look.
+	CanEdit  bool
+	Standing Standing
+	// Missing are the currencies without an exchange rate that a figure on the page leaves out,
+	// sorted and without repeats.
+	Missing []string
+	// Count is the number of categories, Matching how many of them the search finds by their own
+	// name, and Unused how many Choices offers for deleting.
+	Count, Matching, Unused int
+	Spending, Income        Side
+	// Twins are pairs with the same name in the same place, at most three, in the order of the lists.
+	Twins []Twin
+}
+
+// Standing is what the page says first.
+type Standing struct {
+	Case Case
+	// Without is how many transactions have no category: those of the last 12 months without
+	// transfers, a split when any of its lines has none. A category that is gone counts as none.
+	Without int
+	// Categories is the number of categories.
+	Categories int
+}
+
+// Case is which sentence applies.
+type Case string
+
+// The cases, checked in this order.
+const (
+	// NoCategories means that there are none, whatever the ledger holds.
+	NoCategories Case = "noCategories"
+	// Waiting means that there are no transactions in the last 12 months, without counting transfers.
+	Waiting Case = "waiting"
+	// SomeWithout means that Without is not 0.
+	SomeWithout Case = "someWithout"
+	// AllFiled means that every transaction has a category.
+	AllFiled Case = "allFiled"
+)
+
+// Side is all spending or all income.
+type Side struct {
+	// Total is the household's spending or income. It is the sum of the Total of Categories, Without
+	// and Elsewhere, whatever is searched for.
+	Total kernel.Total
+	// Categories are those on their own, in the natural order of their names, with the others inside
+	// them in the same order.
+	Categories []Category
+	// Without is what has no category, and Elsewhere what is filed in a category of the other kind,
+	// such as wages in Groceries. Each is nil when there is none of it, and during a search.
+	Without, Elsewhere *Rest
+}
+
+// Rest is an amount that belongs to no category of a side.
+type Rest struct {
+	// Count is the number of transactions, a split once.
+	Count int
+	Total kernel.Total
+}
+
+// Category is one category with its figures.
+type Category struct {
+	ID, Name string
+	// Stamp is that of the category itself.
+	Stamp kernel.Stamp
+	Kind  Kind
+	// Activity says how to read Total.
+	Activity Activity
+	// Total is never negative. Own is the part filed in the category itself. It is nil unless both
+	// the category itself and one in it have something in the last 12 months.
+	Total kernel.Total
+	Own   *kernel.Total
+	// Count is the number of transactions Total is made of, a split once.
+	Count int
+	// LastUsed is the day of the latest transaction up to today, transfers included, however long
+	// ago. It is the zero time when there never was one.
+	LastUsed time.Time
+	// Used reports that something names the category itself: a transaction or a line of a split of any
+	// day, or anything in Details.Uses. Subcategories do not count, nor does what the app has
+	// learned about payees, which moves along or goes with the category.
+	Used       bool
+	Deductible bool
+	// In are its subcategories. InNames are the names of all of them, also of those a search leaves out.
+	In      []Category
+	InNames []string
+}
+
+// Kind is which way the money of a category goes.
+type Kind string
+
+// The kinds.
+const (
+	Spending Kind = "spending"
+	Income   Kind = "income"
+)
+
+// Activity is how a category was used.
+type Activity string
+
+// The activities.
+const (
+	// Active means that Total is what was spent or earned. It can be zero when it evens out.
+	Active Activity = "active"
+	// CameBack means that more came back than was spent, or was given back than was earned. Total is
+	// the difference.
+	CameBack Activity = "cameBack"
+	// Dormant means nothing in the last 12 months, but something before; LastUsed says when.
+	Dormant Activity = "dormant"
+	// Untouched means that nothing was ever filed in it up to today.
+	Untouched Activity = "untouched"
+)
+
+// Twin is a pair of categories with the same name in the same place.
+type Twin struct {
+	// ID is the one with fewer transactions, which is to be merged into IntoID.
+	ID, IntoID, Name string
+	// Parent is the name of the category they are in, or empty.
+	Parent string
+}
+
+// Details is one category with everything that uses it.
+type Details struct {
+	Category
+	// Since and Today are the first and last day of the figures.
+	Since, Today time.Time
+	CanEdit      bool
+	// PartOf is the category it is in, or nil.
+	PartOf *Choice
+	// Uses is what names the category itself, apart from transactions, in the order of the kinds
+	// below, then by name.
+	Uses []Use
+	// Budgeted reports that a budget counts the category itself, also through one it is in. It is
+	// true for income.
+	Budgeted bool
+	// Tax is nil for income.
+	Tax *Tax
+}
+
+// Use is something that names a category.
+type Use struct {
+	Kind UseKind
+	// ID and Name are empty for kinds that are one thing: rules, income of the budgets, essentials
+	// and ignored subscriptions.
+	ID, Name string
+	// Count is how many there are, for the rules, which come as one entry. It is 1 for the others.
+	Count int
+}
+
+// UseKind is the kind of thing that names a category.
+type UseKind string
+
+// The kinds of use, in the order they are listed. They are every place in the saved data that can
+// hold the id of a category, besides transactions, their lines, other categories and what the app
+// has learned about payees.
+const (
+	UsedByBudget     UseKind = "budget"
+	UsedByGoal       UseKind = "goal"
+	UsedByBill       UseKind = "bill"
+	UsedByRules      UseKind = "rules"
+	UsedByFavorite   UseKind = "favorite"
+	UsedByWorkflow   UseKind = "workflow"
+	UsedByFilter     UseKind = "filter"
+	UsedByTile       UseKind = "tile"
+	UsedByIncome     UseKind = "income"
+	UsedByEssentials UseKind = "essentials"
+	UsedByIgnored    UseKind = "ignored"
+)
+
+// Tax is what a category means for taxes.
+type Tax struct {
+	Deductible bool
+	// Line is the line of Schedule C, such as "24b", or empty.
+	Line string
+	// Sum is the deductible spending from January 1 to today, of the category itself. It is nil when
+	// the category is not deductible.
+	Sum *kernel.Total
+}
+
+// Draft is a category as filled in on a form.
+type Draft struct {
+	// ID comes from kernel.NewID when the form opens for a new one. Form leaves it empty then.
+	ID string
+	// Stamp is the one the form was opened with, and empty for a new category.
+	Stamp kernel.Stamp
+	Name  string
+	Kind  Kind
+	// PartOfID is the category it is in, or empty.
+	PartOfID   string
+	Deductible bool
+	// TaxLine is a line of Form.TaxLines, or empty. It and Deductible are saved as empty for income,
+	// and TaxLine for a category that is not deductible.
+	TaxLine string
+}
+
+// Form is what the form shows.
+type Form struct {
+	Draft   Draft
+	CanEdit bool
+	// TaxLines are the numbers of the lines of Schedule C a category can go on, in the form's order.
+	TaxLines []string
+}
+
+// Ask says which categories to choose from.
+type Ask struct {
+	For Purpose
+	// Kind limits PartOf to one kind.
+	Kind Kind
+	// ID is the category that is being moved or merged. PartOf leaves out this one and everything in
+	// it, Into leaves out only this one and offers its kind.
+	ID string
+}
+
+// Purpose is what a category is chosen for.
+type Purpose string
+
+// The purposes.
+const (
+	// PartOf offers the categories another one can be put in.
+	PartOf Purpose = "partOf"
+	// From offers every category, to be merged into another.
+	From Purpose = "from"
+	// Into offers the categories that can take over from ID.
+	Into Purpose = "into"
+	// Unused offers the categories nothing uses.
+	Unused Purpose = "unused"
+)
+
+// Choice is a category to pick.
+type Choice struct {
+	ID, Name string
+	Kind     Kind
+	// Path are the names of the categories it is in, outermost first.
+	Path []string
+}
+
+// EditEffects is what saving a draft changes besides the category itself.
+type EditEffects struct {
+	// Along are the names of the categories in it that get the new kind too.
+	Along []string
+	Tax   TaxShift
+}
+
+// TaxShift is by how much the deductible spending from January 1 to today changes. At most one of
+// them is set, and only when it is not zero.
+type TaxShift struct {
+	Adds, Drops *kernel.Total
+}
+
+// Merge is a category that goes and the one that takes over.
+type Merge struct {
+	FromID string
+	// Stamp is that of the category that goes.
+	Stamp kernel.Stamp
+	// Into is the id of a category or, when there is none with that id, the name of a new one. The
+	// new one gets NewID, and the kind, place, marks for tax and class for budgets of the one that goes.
+	Into string
+	// NewID comes from kernel.NewID when the form opens.
+	NewID string
+}
+
+// Effects is what a merge changes. Its lists are names, in the order of the lists they come from.
+type Effects struct {
+	// From and Into are the names of the two. Both are empty while the choice is unfinished.
+	From, Into string
+	// Nothing reports that nothing uses the category that goes, so it is only deleted.
+	Nothing bool
+	// Transactions is how many move, those of any day and those with only a line in the category
+	// included. Rules is how many file into the other one from then on.
+	Transactions, Rules int
+	Budgets             []string
+	// Children are the subcategories that move into the other one.
+	Children []string
+	// Others are the remaining kinds of Details.Uses that change.
+	Others []Use
+	// Double are the budgets that count the same spending afterwards and did not before.
+	Double []string
+	// Twins are the names that then stand twice in the category that takes over.
+	Twins []string
+	// TakesPlace reports that Into was inside the category that goes and moves to where it was.
+	TakesPlace bool
+	Tax        TaxShift
+}
+
+// Merged is the outcome of a merge.
+type Merged struct {
+	kernel.Receipt
+	// ID and Name are those of the category that took over.
+	ID, Name string
+}
+
+// Removed is the outcome of deleting a category.
+type Removed struct {
+	kernel.Receipt
+	// MovedUp are the names of the categories that were in it.
+	MovedUp []string
+}
+
+// The problems the commands report. The fields are "name", "kind", "partOf", "from" and "into".
+const (
+	ProblemName       = "categories.problem.name"
+	ProblemNameTaken  = "categories.problem.nameTaken" // with the name
+	ProblemKind       = "categories.problem.kind"
+	ProblemKindBudget = "categories.problem.kindBudget" // with the name of the budget
+	ProblemPart       = "categories.problem.part"
+	ProblemInto       = "categories.problem.into"
+	ProblemUsed       = "categories.problem.used" // with the name of the category
+)
