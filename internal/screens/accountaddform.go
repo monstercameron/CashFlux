@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"time"
@@ -15,7 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
+	kaccounts "github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -246,6 +247,8 @@ func accountAddForm(props AccountAddFormProps) ui.Node {
 
 	advOpen := ui.UseState(false)
 	splitOwn := ui.UseState(false)
+	// newID is the id of the account this form adds, so submitting twice adds it once.
+	newID, renewID := useNewID()
 	// attempted is set by the first refused save. From then on the form shows what is wrong with the
 	// draft as it stands.
 	attempted := ui.UseState(false)
@@ -352,13 +355,16 @@ func accountAddForm(props AccountAddFormProps) ui.Node {
 			moveToProblem(problem.First())
 			return
 		}
-		acc.ID = id.New()
-		if err := app.PutAccount(acc); err != nil {
-			slog.Error("add account", "account", acc.Name, "error", err)
-			form.SetFormError(acctWriteErrorText(err))
+		if err := runAccounts(func(ctx context.Context, api kaccounts.API) error {
+			_, err := api.Add(ctx, kaccounts.Draft{ID: newID, Details: accountedit.DetailsOf(acc), Custom: acc.Custom})
+			return err
+		}); err != nil {
+			slog.Error("add account", "error", err)
+			form.SetFormError(uistate.KernelProblem(err))
 			moveToProblem("")
 			return
 		}
+		renewID()
 		attempted.Set(false)
 		form.Update(clearedAfterAdd)
 		ev.Reset()

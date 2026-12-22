@@ -34,45 +34,6 @@ func bookedBalance(t *testing.T, app *App, id string) int64 {
 	return bal.Amount
 }
 
-func TestBalanceUpdateBooksDebtWithTheAccountsFixedSign(t *testing.T) {
-	for _, sign := range []domain.LiabilitySign{domain.LiabilityPositiveOwed, domain.LiabilityNegativeOwed} {
-		t.Run(string(sign), func(t *testing.T) {
-			at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-			app := newTestAppAt(t, at)
-			if err := app.PutAccount(hardeningCard("card", sign)); err != nil {
-				t.Fatal(err)
-			}
-			// An overpayment puts the card in credit, the state where inferring the sign from the
-			// booked balance used to pick the opposite convention.
-			credit := int64(-5000)
-			if sign == domain.LiabilityNegativeOwed {
-				credit = 5000
-			}
-			if err := app.PutTransaction(domain.Transaction{ID: "pay", AccountID: "card", Desc: "Overpayment",
-				Amount: money.New(credit, "USD"), Date: at}); err != nil {
-				t.Fatal(err)
-			}
-			preview, err := app.PreviewAccountReconciliation("card", -30000, at)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if preview.CurrentStatedMinor != 5000 {
-				t.Fatalf("current stated balance = %d, want +5000 (money held)", preview.CurrentStatedMinor)
-			}
-			if _, err := app.CommitAccountReconciliation(preview, "Balance update"); err != nil {
-				t.Fatal(err)
-			}
-			want := int64(30000)
-			if sign == domain.LiabilityNegativeOwed {
-				want = -30000
-			}
-			if got := bookedBalance(t, app, "card"); got != want {
-				t.Fatalf("booked balance after stating 'I owe 300.00' = %d, want %d", got, want)
-			}
-		})
-	}
-}
-
 func TestSweepApprovalIsIdempotentAndChecksBeforeMovingMoney(t *testing.T) {
 	now := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
 	newRule := func(t *testing.T) (*App, sweep.Proposal) {
@@ -428,13 +389,8 @@ func TestAccountMethodsOnAMissingAppReturnAnError(t *testing.T) {
 	calls := map[string]func() error{
 		"PutAccount":       func() error { return app.PutAccount(refsAccount("a")) },
 		"SetDefaultMember": func() error { return app.SetDefaultMember("m") },
-		"Preview":          func() error { _, err := app.PreviewAccountReconciliation("a", 0, now); return err },
-		"Commit": func() error {
-			_, err := app.CommitAccountReconciliation(AccountReconciliationPreview{}, "")
-			return err
-		},
-		"Record": func() error { _, err := app.RecordReconciliation("a", domain.Reconciliation{}); return err },
-		"Adjust": func() error { _, err := app.PostReconcileAdjustment("a", 1, reconcile.AsStated, "x"); return err },
+		"Record":           func() error { _, err := app.RecordReconciliation("a", domain.Reconciliation{}); return err },
+		"Adjust":           func() error { _, err := app.PostReconcileAdjustment("a", 1, reconcile.AsStated, "x"); return err },
 		"Transfer": func() error {
 			_, _, err := app.CreateTransferPair(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
 			return err

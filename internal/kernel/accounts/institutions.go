@@ -115,3 +115,31 @@ func (d InstitutionDraft) fill(entry *domain.Institution) error {
 	entry.Note = strings.TrimSpace(d.Note)
 	return problems.Err()
 }
+
+func (s service) SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, error) {
+	var shown string
+	receipt, err := s.do(ctx, "accounts.set-institution", func(tx *kernel.Tx) error {
+		account, err := kernel.Require(tx, kernel.Accounts, accountID)
+		if err != nil {
+			return err
+		}
+		entries, err := kernel.List(tx, kernel.Institutions)
+		if err != nil {
+			return err
+		}
+		account.InstitutionID, account.Institution = "", domain.NormalizeInstitution(name)
+		shown = account.Institution
+		// Entries come in the order of their ids, so the same one is linked every time.
+		for _, entry := range entries {
+			if shown != "" && strings.EqualFold(entry.CleanName(), strings.TrimSpace(name)) {
+				account.InstitutionID, account.Institution, shown = entry.ID, "", entry.CleanName()
+				break
+			}
+		}
+		return kernel.Put(tx, kernel.Accounts, account)
+	})
+	if err != nil {
+		return InstitutionChoice{}, err
+	}
+	return InstitutionChoice{Receipt: receipt, Name: shown}, nil
+}

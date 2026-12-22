@@ -8,258 +8,16 @@ import (
 	"math"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
-
-// AccountReconciliationPreview is a read-only, state-bound balance checkpoint
-// preview. Balances use the account card's stated convention (positive means
-// money held, negative means debt owed).
-type AccountReconciliationPreview struct {
-	AccountID             string
-	AccountName           string
-	Currency              string
-	CurrentStatedMinor    int64
-	TargetStatedMinor     int64
-	AdjustmentStatedMinor int64
-	AsOf                  time.Time
-	NeedsAdjustment       bool
-	CheckpointAmountMinor int64
-	CheckpointCount       int
-	CheckpointAction      string
-	// CategoryID files the balance checkpoint under a budget category. It is empty for no category.
-	CategoryID string
-
-	account              domain.Account
-	currentStated        int64
-	targetStated         int64
-	adjustmentStated     int64
-	currency             string
-	accountName          string
-	targetStoredMinor    int64
-	checkpointAmount     int64
-	checkpointCount      int
-	checkpointAction     string
-	asOf                 time.Time
-	needsAdjustment      bool
-	expectedTransactions []domain.Transaction
-}
-
-// PreviewAccountReconciliation reads the booked balance and builds a preview
-// whose commit will fail if the account or any transaction on it changes.
-func (a *App) PreviewAccountReconciliation(accountID string, targetStatedMinor int64, asOf time.Time) (AccountReconciliationPreview, error) {
-	if err := a.ready(); err != nil {
-		return AccountReconciliationPreview{}, err
-	}
-	if accountID == "" {
-		return AccountReconciliationPreview{}, fmt.Errorf("balance update: account ID is required")
-	}
-	account, ok, err := a.store.GetAccount(accountID)
-	if err != nil || !ok {
-		if err != nil {
-			return AccountReconciliationPreview{}, fmt.Errorf("balance update: read account: %w", err)
-		}
-		return AccountReconciliationPreview{}, fmt.Errorf("balance update: account no longer exists")
-	}
-	if account.Archived {
-		return AccountReconciliationPreview{}, fmt.Errorf("balance update: archived accounts cannot be updated")
-	}
-	allRows, err := a.store.ListTransactions()
-	if err != nil {
-		return AccountReconciliationPreview{}, fmt.Errorf("balance update: read ledger: %w", err)
-	}
-	rows := accountTransactions(allRows, accountID)
-	booked, err := ledger.Balance(account, rows)
-	if err != nil {
-		return AccountReconciliationPreview{}, fmt.Errorf("balance update: read booked balance: %w", err)
-	}
-	convention := accountConvention(account)
-	currentStated, err := statedBalance(booked.Amount, convention)
-	if err != nil {
-		return AccountReconciliationPreview{}, err
-	}
-	targetStored, err := storedBalance(targetStatedMinor, convention)
-	if err != nil {
-		return AccountReconciliationPreview{}, err
-	}
-	adjustment, err := checkedSubtract(targetStatedMinor, currentStated)
-	if err != nil {
-		return AccountReconciliationPreview{}, fmt.Errorf("balance update: adjustment: %w", err)
-	}
-	if asOf.IsZero() {
-		asOf = a.clock()
-	}
-	checkpoints := provisional.Of(accountID, rows)
-	rawRows := rowsWithoutCheckpoints(rows)
-	rawBooked, err := ledger.Balance(account, rawRows)
-	if err != nil {
-		return AccountReconciliationPreview{}, fmt.Errorf("balance update: read balance without prior checkpoints: %w", err)
-	}
-	var checkpointAmount int64
-	if adjustment != 0 {
-		checkpointAmount, err = checkedSubtract(targetStored, rawBooked.Amount)
-		if err != nil {
-			return AccountReconciliationPreview{}, fmt.Errorf("balance update: checkpoint amount: %w", err)
-		}
-	}
-	action := "add"
-	if len(checkpoints) > 0 {
-		action = "replace"
-	}
-	if checkpointAmount == 0 && len(checkpoints) > 0 {
-		action = "remove"
-	}
-	if adjustment == 0 {
-		action = "none"
-	}
-	expectedRows, err := cloneTransactionsChecked(rows)
-	if err != nil {
-		return AccountReconciliationPreview{}, fmt.Errorf("balance update: copy ledger: %w", err)
-	}
-	return AccountReconciliationPreview{
-		AccountID: account.ID, AccountName: account.Name, Currency: account.Currency,
-		CurrentStatedMinor: currentStated, TargetStatedMinor: targetStatedMinor,
-		AdjustmentStatedMinor: adjustment, AsOf: normalizeTransactionDate(asOf),
-		NeedsAdjustment: adjustment != 0, account: account, targetStoredMinor: targetStored,
-		CheckpointAmountMinor: checkpointAmount, CheckpointCount: len(checkpoints), CheckpointAction: action,
-		currentStated: currentStated, targetStated: targetStatedMinor,
-		adjustmentStated: adjustment, currency: account.Currency, accountName: account.Name,
-		checkpointAmount: checkpointAmount, checkpointCount: len(checkpoints), checkpointAction: action,
-		asOf: normalizeTransactionDate(asOf), needsAdjustment: adjustment != 0,
-		expectedTransactions: expectedRows,
-	}, nil
-}
-
-// WithCategory returns the preview with its balance checkpoint filed under categoryID. Commit uses
-// the category when it writes the checkpoint.
-func (p AccountReconciliationPreview) WithCategory(categoryID string) AccountReconciliationPreview {
-	p.CategoryID = categoryID
-	return p
-}
-
-// CommitAccountReconciliation atomically replaces balance checkpoints and
-// updates BalanceAsOf only if the previewed account and its complete ledger
-// slice remain unchanged. A zero-delta confirmation is a no-op.
-func (a *App) CommitAccountReconciliation(preview AccountReconciliationPreview, desc string) (domain.Transaction, error) {
-	if err := a.ready(); err != nil {
-		return domain.Transaction{}, err
-	}
-	if err := a.roleGuard(); err != nil {
-		return domain.Transaction{}, err
-	}
-	if preview.AccountID == "" || preview.account.ID != preview.AccountID ||
-		preview.AccountName != preview.accountName || preview.Currency != preview.currency ||
-		preview.CurrentStatedMinor != preview.currentStated || preview.TargetStatedMinor != preview.targetStated ||
-		preview.AdjustmentStatedMinor != preview.adjustmentStated || preview.AsOf != preview.asOf ||
-		preview.NeedsAdjustment != preview.needsAdjustment || preview.CheckpointAmountMinor != preview.checkpointAmount ||
-		preview.CheckpointCount != preview.checkpointCount || preview.CheckpointAction != preview.checkpointAction {
-		return domain.Transaction{}, fmt.Errorf("balance update: invalid preview")
-	}
-	account, ok, err := a.store.GetAccount(preview.AccountID)
-	if err != nil || !ok || !sameJSON(account, preview.account) {
-		return domain.Transaction{}, fmt.Errorf("balance update: account changed since preview")
-	}
-	allRows, err := a.store.ListTransactions()
-	if err != nil {
-		return domain.Transaction{}, fmt.Errorf("balance update: read ledger: %w", err)
-	}
-	rows := accountTransactions(allRows, preview.AccountID)
-	if !sameTransactionSet(rows, preview.expectedTransactions) {
-		return domain.Transaction{}, fmt.Errorf("balance update: ledger changed since preview")
-	}
-	if !preview.needsAdjustment {
-		return domain.Transaction{}, nil
-	}
-	rawRows := rowsWithoutCheckpoints(rows)
-	booked, err := ledger.Balance(account, rawRows)
-	if err != nil {
-		return domain.Transaction{}, fmt.Errorf("balance update: read booked balance: %w", err)
-	}
-	checkpoint, create, err := provisional.NewChecked(id.New(), account.ID, desc, booked.Amount,
-		preview.targetStoredMinor, account.Currency, preview.asOf, preview.asOf)
-	if err != nil {
-		return domain.Transaction{}, fmt.Errorf("balance update: %w", err)
-	}
-	if create {
-		checkpoint.CategoryID = preview.CategoryID
-		accounts, err := a.store.ListAccounts()
-		if err != nil {
-			return domain.Transaction{}, fmt.Errorf("balance update: read accounts: %w", err)
-		}
-		if issues := validate.ValidateTransaction(checkpoint, accounts...); !issues.OK() {
-			return domain.Transaction{}, issues
-		}
-	} else {
-		checkpoint = domain.Transaction{}
-	}
-	updated := account
-	updated.BalanceAsOf = a.clock()
-	if is := validate.ValidateAccount(updated); !is.OK() {
-		return domain.Transaction{}, fmt.Errorf("balance update: save account: %w", is)
-	}
-	if err := a.validateCustom("account", updated.Custom); err != nil {
-		return domain.Transaction{}, fmt.Errorf("balance update: save account: %w", err)
-	}
-	changes, err := a.reconciliationChanges(account, updated, rows, checkpoint)
-	if err != nil {
-		return domain.Transaction{}, err
-	}
-	if err := a.store.ReplayChangesExpected(changes); err != nil {
-		return domain.Transaction{}, fmt.Errorf("balance update: commit: %w", err)
-	}
-	a.fireTxnMutated()
-	return checkpoint, nil
-}
-
-func (a *App) reconciliationChanges(account, updated domain.Account, rows []domain.Transaction, checkpoint domain.Transaction) ([]store.RecordChange, error) {
-	changes := make([]store.RecordChange, 0, len(rows)+2)
-	checkpoints := make(map[string]bool)
-	for _, old := range provisional.Of(account.ID, rows) {
-		checkpoints[old.ID] = true
-		before, err := json.Marshal(old)
-		if err != nil {
-			return nil, fmt.Errorf("balance update: encode old checkpoint: %w", err)
-		}
-		changes = append(changes, store.RecordChange{Table: "transactions", ID: old.ID, Before: before})
-	}
-	for _, row := range rows {
-		if checkpoints[row.ID] {
-			continue
-		}
-		data, err := json.Marshal(row)
-		if err != nil {
-			return nil, fmt.Errorf("balance update: encode expected transaction %s: %w", row.ID, err)
-		}
-		// A no-op transition makes the row part of the same expected-state write.
-		changes = append(changes, store.RecordChange{Table: "transactions", ID: row.ID, Before: data, After: data})
-	}
-	beforeAccount, err := json.Marshal(account)
-	if err != nil {
-		return nil, fmt.Errorf("balance update: encode account: %w", err)
-	}
-	afterAccount, err := json.Marshal(updated)
-	if err != nil {
-		return nil, fmt.Errorf("balance update: encode updated account: %w", err)
-	}
-	changes = append(changes, store.RecordChange{Table: "accounts", ID: account.ID, Before: beforeAccount, After: afterAccount})
-	if checkpoint.ID != "" {
-		checkpointData, err := json.Marshal(checkpoint)
-		if err != nil {
-			return nil, fmt.Errorf("balance update: encode checkpoint: %w", err)
-		}
-		changes = append(changes, store.RecordChange{Table: "transactions", ID: checkpoint.ID, After: checkpointData})
-	}
-	return changes, nil
-}
 
 // ExpectedTransferPreview binds the ordinary transfer preview to the accounts,
 // saved FX settings and account ledger rows used to calculate it.
@@ -531,16 +289,6 @@ func accountTransactions(rows []domain.Transaction, accountID string) []domain.T
 	return out
 }
 
-func rowsWithoutCheckpoints(rows []domain.Transaction) []domain.Transaction {
-	out := make([]domain.Transaction, 0, len(rows))
-	for _, row := range rows {
-		if !row.IsBalanceCheckpoint() {
-			out = append(out, row)
-		}
-	}
-	return out
-}
-
 func (a *App) expectedTransferAccounts(fromID, toID string) (domain.Account, domain.Account, error) {
 	if fromID == "" || toID == "" || fromID == toID {
 		return domain.Account{}, domain.Account{}, fmt.Errorf("transfer: source and destination accounts must differ")
@@ -648,13 +396,6 @@ func accountConvention(account domain.Account) reconcile.Convention {
 	}
 }
 
-func statedBalance(stored int64, convention reconcile.Convention) (int64, error) {
-	if convention == reconcile.PositiveOwed {
-		return checkedNegate(stored)
-	}
-	return stored, nil
-}
-
 func storedBalance(stated int64, convention reconcile.Convention) (int64, error) {
 	if convention == reconcile.PositiveOwed {
 		return checkedNegate(stated)
@@ -667,13 +408,6 @@ func checkedNegate(v int64) (int64, error) {
 		return 0, fmt.Errorf("balance update: amount is outside the supported range")
 	}
 	return -v, nil
-}
-
-func checkedSubtract(a, b int64) (int64, error) {
-	if (b < 0 && a > math.MaxInt64+b) || (b > 0 && a < math.MinInt64+b) {
-		return 0, fmt.Errorf("amount is outside the supported range")
-	}
-	return a - b, nil
 }
 
 func checkedAdd(a, b int64) (int64, error) {

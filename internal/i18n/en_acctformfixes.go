@@ -6,8 +6,6 @@ func init() {
 	// %d = how many transactions could not be marked cleared.
 	english["accounts.reconMarkAllPartial"] = "%d transactions could not be marked cleared. The rest were."
 	english["accounts.varNameNoLetters"] = "The variable name needs at least one letter or digit from A to Z. Add one or clear the field to use the account name."
-	// %s = the account name.
-	english["accounts.editSavedBalanceNot"] = "Your other changes to %s were saved, but the new balance was not recorded. Enter the balance again to record it."
 	english["accounts.fieldInvalidGeneric"] = "Check the account details. One of them is not a value the account can use."
 	english["acctSweepCfg.unknownAccount"] = "Unknown account"
 	english["services.addFailed"] = "Could not add the service. Try again."

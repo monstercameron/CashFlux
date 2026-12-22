@@ -22,7 +22,12 @@ func accountWriteTestApp(t *testing.T, accounts ...domain.Account) *appstate.App
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = app.Store().Close() })
+	previous := appstate.Default
+	appstate.Default = app
+	t.Cleanup(func() {
+		appstate.Default = previous
+		_ = app.Store().Close()
+	})
 	for _, account := range accounts {
 		if err := app.PutAccount(account); err != nil {
 			t.Fatal(err)
@@ -114,7 +119,7 @@ func TestBalanceToolRefusesStalePreviewAndZeroDeltaIsNoOp(t *testing.T) {
 		Date: time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC), Desc: "New activity"}); err != nil {
 		t.Fatal(err)
 	}
-	if out := tool.run(raw); !strings.Contains(out, "ledger changed since preview") || len(app.Transactions()) != 1 {
+	if out := tool.run(raw); !strings.Contains(out, "No change made") || len(app.Transactions()) != 1 {
 		t.Fatalf("stale reconciliation = %q; rows=%d", out, len(app.Transactions()))
 	}
 

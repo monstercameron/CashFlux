@@ -26,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/idlecash"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/liquidity"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -112,8 +113,6 @@ type acctRowCallbacks struct {
 	// redraws the surface; the reconcile panel uses it after a change that needs no stamp.
 	OnRefresh               func(domain.Account)
 	OnRerender              func(domain.Account)
-	OnSave                  func(domain.Account) bool
-	OnSetBalance            func(ac domain.Account, newBalStr, catID, asOfISO string) bool
 	OnTransfer              func(fromID, toID, amountStr, dateStr, desc string) bool
 	OnSetDefaultHousehold   func(string)
 	OnClearDefaultHousehold func()
@@ -180,64 +179,11 @@ func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 				uistate.PostNotice(uistate.T("accounts.markUpdatedToast", ac.Name), false)
 			}
 		},
-		OnRerender: func(domain.Account) { uistate.BumpDataRevision() },
-		OnSave: func(ac domain.Account) bool {
-			if err := app.PutAccount(ac); err != nil {
-				postAcctWriteError("save account", err)
-				return false
-			}
-			uistate.BumpDataRevision()
-			return true
-		},
+		OnRerender:              func(domain.Account) { uistate.BumpDataRevision() },
 		OnSetDefaultHousehold:   func(accountID string) { setHouseholdDefault(accountID) },
 		OnClearDefaultHousehold: func() { setHouseholdDefault("") },
 		OnSetDefaultMember:      setMemberDefault,
 		OnClearDefaultMember:    func(memberID string) { setMemberDefault("", memberID) },
-		OnSetBalance: func(ac domain.Account, newStr, catID, asOfISO string) bool {
-			typed, err := money.ParseMinor(strings.TrimSpace(newStr), currency.Decimals(ac.Currency))
-			if err != nil {
-				uistate.PostNotice(uistate.T("accounts.invalidBalance"), true)
-				return false
-			}
-			// The date the balance was true as of. A figure read on Friday and entered on Monday
-			// belongs to Friday; a blank one means today, and a date that does not parse is refused.
-			asOf, asOfOK := balanceAsOfDate(asOfISO, time.Now())
-			if !asOfOK {
-				uistate.PostNotice(uistate.T("accounts.setBalanceAsOfInvalid"), true)
-				return false
-			}
-			// The account's own edits are saved first, so the preview reads the account as it now is.
-			if err := app.PutAccount(ac); err != nil {
-				postAcctWriteError("save account before balance update", err)
-				return false
-			}
-			// The account's own edits are stored from here on, so the surface redraws even when
-			// the balance step below fails.
-			uistate.BumpDataRevision()
-			// The difference is posted as one provisional balance checkpoint, which replaces any
-			// earlier checkpoint for the account in the same atomic commit. It moves the balance but
-			// stays out of reports, because the money was not earned or spent.
-			preview, err := app.PreviewAccountReconciliation(ac.ID, typed, asOf)
-			if err != nil {
-				postAcctWriteError("preview balance update", err)
-				return false
-			}
-			if _, err := app.CommitAccountReconciliation(preview.WithCategory(catID), uistate.T("accounts.balanceCheckpointDesc")); err != nil {
-				postAcctWriteError("commit balance update", err)
-				return false
-			}
-			uistate.BumpDataRevision()
-			// A debt with no opening balance has no recorded sign convention, so the sign it
-			// was entered in was inferred from the booked balance. The toast says so.
-			_, conventionKnown := reconcile.ConventionOf(ac, accountSnapshot(app).Balances[ac.ID].Amount)
-			key := "accounts.balanceUpdated"
-			if !conventionKnown {
-				key = "accounts.balanceUpdatedGuessed"
-			}
-			// The toast offers undo.
-			uistate.PostUndoable(uistate.T(key, ac.Name, fmtMoney(money.New(typed, ac.Currency))))
-			return true
-		},
 		OnTransfer: func(fromID, toID, amountStr, dateStr, desc string) bool {
 			return doAccountTransfer(app, fromID, toID, amountStr, "", "", dateStr, desc)
 		},
@@ -1262,7 +1208,7 @@ func (f acctRowFeed) props(ac domain.Account) accountRowProps {
 		Stale: freshness.IsStale(ac, f.Windows, f.Now), DaysStale: freshness.DaysSinceUpdate(ac, f.Now),
 		Members:  f.Members,
 		OnDelete: f.Callbacks.OnDelete, OnArchive: f.Callbacks.OnArchive, OnRefresh: f.Callbacks.OnRefresh,
-		OnSave: f.Callbacks.OnSave, OnView: f.OnView,
+		OnView:      f.OnView,
 		AccountDefs: f.AccountDefs, InstByID: f.InstByID,
 		BillPayment: f.Snapshot.BillPayments[ac.ID], OnViewBills: f.OnViewBills,
 	}
@@ -1618,6 +1564,25 @@ func acctFormulaWidget(props acctFormulaProps) ui.Node {
 		ID: "acct-formula", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
 		Body: body,
 	})
+}
+
+// typedBalance reads the "new balance" fields of the account editor: the amount, and the day it was
+// right on, which is today when left blank.
+func typedBalance(amount, asOf, currencyCode string) (target money.Money, day time.Time, amountOK, dayOK bool) {
+	minor, err := money.ParseMinor(strings.TrimSpace(amount), currency.Decimals(currencyCode))
+	day, dayOK = balanceAsOfDate(asOf, time.Now())
+	return money.New(minor, currencyCode), day, err == nil, dayOK
+}
+
+// useNewID returns the id for the record a form is about to create. It stays the same until renew,
+// so submitting twice creates one record.
+func useNewID() (current string, renew func()) {
+	ref := ui.UseRef("")
+	renew = func() { ref.Set(kernel.NewID()) }
+	if ref.Get() == "" {
+		renew()
+	}
+	return ref.Get(), renew
 }
 
 // balanceAsOfDate reads the date a balance update was true as of. A blank date means now; any other

@@ -9,6 +9,17 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.groupName":        "Give the group a name.",
 	"accounts.problem.institutionName":  "Give the institution a name.",
 	"accounts.problem.institutionColor": "Pick the colour again. It has to be a hex value such as #7c83ff.",
+	"accounts.problem.missing":          "Fill this in.",
+	"accounts.problem.unusable":         "Check this value. It cannot be used as it is.",
+	"accounts.problem.range":            "Use a number from %d to %d.",
+	"accounts.problem.negative":         "This cannot be less than zero.",
+	"accounts.problem.shares":           "The shares add up to %d%%. They have to add up to 100%%.",
+	"accounts.problem.handleTaken":      "The account %s already uses this formula name. Pick another one.",
+	"accounts.problem.custom":           "Check the value of %s.",
+	"accounts.problem.currencyFixed":    "The currency cannot change any more, because there are amounts recorded in it.",
+	"accounts.problem.kindFixed":        "This account has transactions, so it cannot change between something you own and something you owe.",
+	"accounts.problem.archived":         "%s is archived. Restore it first.",
+	"accounts.problem.futureBalance":    "Pick today or an earlier day.",
 }
 
 func init() {

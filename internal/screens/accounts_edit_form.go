@@ -5,9 +5,9 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"log/slog"
-	"reflect"
 	"strings"
 	"time"
 
@@ -20,6 +20,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -431,6 +433,13 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 	// attemptedS is set by the first refused save. From then on the editor shows what is wrong with
 	// the fields as they stand, so a message goes away as soon as its field is fixed.
 	attemptedS := ui.UseState(false)
+	// opened is the account's stamp from when the editor opened, so a change made elsewhere in the
+	// meantime is not overwritten. correctionID makes a repeated save book one correction.
+	opened := ui.UseRef[kernel.Stamp]("")
+	if found && opened.Get() == "" {
+		opened.Set(accountStamp(a.ID))
+	}
+	correctionID, _ := useNewID()
 	// foldForcedS keeps the details open after a refused save whose problem sits in them, when the
 	// editor opened with them folded away.
 	foldForcedS := ui.UseState(false)
@@ -566,10 +575,7 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 			SelfID: a.ID, Accounts: app.Accounts(), Defs: app.CustomFieldDefsFor("account"), Custom: customEditVals.Get(),
 			IDs: accountInputIDs("acct-edit-"+a.ID, "acct-edit-"+a.ID), VarInputID: "acct-edit-varname-" + a.ID,
 		})
-		if !splitAvailable {
-			cp.OwnershipShares = cloneSharesMap(a.OwnershipShares)
-		}
-		return cp, valueUpdateProblem(problem, setBalAmtS.Get(), setBalAsOfS.Get(), dec, a.ID)
+		return cp, valueUpdateProblem(problem, setBalAmtS.Get(), setBalAsOfS.Get(), a.Currency, a.ID)
 	}
 	// saveEdit applies the form through the shared account builder. A field the builder
 	// rejects (an unreadable opening balance, lock-until or snooze date, a share total that
@@ -591,24 +597,21 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 			moveToProblem(problem.First())
 			return
 		}
-		// Merged update-value + edit: when the user typed a new current value, OnSetBalance
-		// persists cp (all edits) AND posts the balance adjustment + freshens BalanceAsOf in
-		// one write — so we must NOT also call OnSave (that would double-write the account and
-		// clobber the adjustment's freshness). When the value field is blank, it's a plain edit.
-		var saved bool
+		// The details and a new balance are saved in one step, so either both are stored or neither.
+		change := accounts.Edit{Draft: accounts.Draft{ID: a.ID, Details: accountedit.DetailsOf(cp), Custom: cp.Custom}, Stamp: opened.Get()}
 		if strings.TrimSpace(setBalAmtS.Get()) != "" {
-			// The value and the date were checked above, so a refusal here comes after the account
-			// edits were stored (the balance step reads the stored account). When that happened the
-			// person is told which part was saved, and the form stays open to try the balance again.
-			before, hadBefore := storedAccount(app, a.ID)
-			saved = cbs.OnSetBalance(cp, setBalAmtS.Get(), setBalCatS.Get(), strings.TrimSpace(setBalAsOfS.Get()))
-			if !saved {
-				if after, ok := storedAccount(app, a.ID); ok && hadBefore && !reflect.DeepEqual(before, after) {
-					uistate.PostNotice(uistate.T("accounts.editSavedBalanceNot", after.Name), true)
-				}
-			}
-		} else {
-			saved = cbs.OnSave(cp)
+			// The value and the date were checked above.
+			target, day, _, _ := typedBalance(setBalAmtS.Get(), setBalAsOfS.Get(), change.Currency)
+			change.Balance = &accounts.BalanceUpdate{EntryID: correctionID, Target: target, Day: day,
+				CategoryID: setBalCatS.Get(), Description: uistate.T("accounts.balanceCheckpointDesc")}
+		}
+		saved := changeAccounts(func(ctx context.Context, api accounts.API) error {
+			_, err := api.Edit(ctx, change)
+			return err
+		})
+		if saved && change.Balance != nil {
+			// The toast offers undo.
+			uistate.PostUndoable(uistate.T("accounts.balanceUpdated", cp.Name, fmtMoney(change.Balance.Target)))
 		}
 		if saved {
 			done()
@@ -806,30 +809,30 @@ func setBalanceAsOfInputID(accountID string) string { return "acct-setbal-asof-"
 // valueUpdateProblem adds to the problem anything wrong with a new value and the date it was true
 // as of. A blank value leaves the balance as it is, so nothing is checked then, and a blank date
 // means today.
-func valueUpdateProblem(p formProblem, amount, asOf string, decimals int, accountID string) formProblem {
-	amount = strings.TrimSpace(amount)
-	if amount == "" {
+func valueUpdateProblem(p formProblem, amount, asOf, currencyCode, accountID string) formProblem {
+	if strings.TrimSpace(amount) == "" {
 		return p
 	}
-	if _, err := money.ParseMinor(amount, decimals); err != nil {
+	_, _, amountOK, dayOK := typedBalance(amount, asOf, currencyCode)
+	if !amountOK {
 		p = p.And(uistate.T("accounts.invalidBalance"), setBalanceInputID(accountID), false)
 	}
-	if date := strings.TrimSpace(asOf); date != "" {
-		if _, err := dateutil.ParseDate(date); err != nil {
-			p = p.And(uistate.T("accounts.setBalanceAsOfInvalid"), setBalanceAsOfInputID(accountID), false)
-		}
+	if !dayOK {
+		p = p.And(uistate.T("accounts.setBalanceAsOfInvalid"), setBalanceAsOfInputID(accountID), false)
 	}
 	return p
 }
 
-// storedAccount is the account with the id as the household has it stored right now.
-func storedAccount(app *appstate.App, accountID string) (domain.Account, bool) {
-	for _, ac := range app.Accounts() {
-		if ac.ID == accountID {
-			return ac, true
-		}
+// accountStamp is the stamp of the account as it is now, or none when it cannot be read.
+func accountStamp(accountID string) kernel.Stamp {
+	var form accounts.Form
+	if err := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+		form, err = api.Form(ctx, accountID)
+		return err
+	}); err != nil {
+		slog.Error("account editor: read the account", "account_id", accountID, "error", err)
 	}
-	return domain.Account{}, false
+	return form.Stamp
 }
 
 // inDetails reports whether the problem concerns the account's details, which an editor opened on

@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/institution"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -56,7 +58,6 @@ type accountRowProps struct {
 	OnDelete                func(string)
 	OnArchive               func(domain.Account)
 	OnRefresh               func(domain.Account)
-	OnSave                  func(domain.Account) bool
 	OnView                  func(string)
 	DefaultHousehold        bool
 	DefaultMembers          []string
@@ -470,21 +471,23 @@ func accountOverflowMenu(props accountRowProps) ui.Node {
 	acctCredsAtom := uistate.UseAccountCredentials()
 
 	// Quick institution assignment: a prompt seeded with the current value. The
-	// answer is normalised by domain.NormalizeInstitution, with no modal in between.
+	// kernel links the answer to the directory or keeps it as text, with no modal in between.
 	setInstitution := func() {
 		uistate.PromptModalChoices(uistate.T("accounts.setInstitutionPrompt", a.Name), institutionLabel(props.InstByID, a), institution.Choices(props.InstByID), func(ok bool, v string) {
 			if !ok {
 				return
 			}
-			ac := a
-			ac.InstitutionID, ac.Institution = institutionFields(props.InstByID, v)
-			if !props.OnSave(ac) {
+			var chosen accounts.InstitutionChoice
+			if !changeAccounts(func(ctx context.Context, api accounts.API) (err error) {
+				chosen, err = api.SetInstitution(ctx, a.ID, v)
+				return err
+			}) {
 				return
 			}
-			if ac.InstitutionID == "" && ac.Institution == "" {
+			if chosen.Name == "" {
 				uistate.PostNotice(uistate.T("accounts.institutionCleared"), false)
 			} else {
-				uistate.PostNotice(uistate.T("accounts.institutionSet", institutionLabel(props.InstByID, ac)), false)
+				uistate.PostNotice(uistate.T("accounts.institutionSet", chosen.Name), false)
 			}
 		})
 	}
@@ -824,27 +827,6 @@ func OwnerShareRow(props ownerShareRowProps) ui.Node {
 			Span(css.Class(tw.TextDim), uistate.T("account.percentSuffix")),
 		),
 	)
-}
-
-// institutionFields turns the text of the "Set institution" prompt into the account's two
-// institution fields, which are exclusive. A name that matches a directory entry (ignoring case)
-// links that entry and leaves the free text empty; any other text is kept as normalised free text
-// with no link; blank text clears both. When two entries share a name, the lowest id is linked, so
-// the result does not depend on map order.
-func institutionFields(byID map[string]domain.Institution, text string) (institutionID, free string) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return "", ""
-	}
-	for id, in := range byID {
-		if strings.EqualFold(in.CleanName(), text) && (institutionID == "" || id < institutionID) {
-			institutionID = id
-		}
-	}
-	if institutionID != "" {
-		return institutionID, ""
-	}
-	return "", domain.NormalizeInstitution(text)
 }
 
 // institutionLabel is the institution an account shows: the linked directory entry's name, or the

@@ -1,14 +1,42 @@
 The exported API of internal/kernel/accounts. Written by: go run ./tools/kernelgate -update
 
+const ProblemArchived
+const ProblemCurrencyFixed
+const ProblemCustom
 const ProblemDefaultArchived
+const ProblemFutureBalance
 const ProblemGroupName
+const ProblemHandleTaken
 const ProblemHasTransactions
 const ProblemInstitutionColor
 const ProblemInstitutionName
+const ProblemKindFixed
+const ProblemMissing
+const ProblemNegative
+const ProblemRange
+const ProblemShares
+const ProblemUnusable
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
+// Form returns what the form for an account shows. An empty id is a new account.
+Form(ctx context.Context, accountID string) (Form, error)
+// Add creates an account.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Edit changes an account, and corrects its balance in the same step when asked to.
+Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// SetInstitution says where an account is held. A name from the directory links its entry, any
+// other text is kept as it is, and no text clears it.
+SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, error)
+// Balance returns what an account holds today.
+Balance(ctx context.Context, accountID string) (Balance, error)
+// PreviewBalance says what SetBalance would do.
+PreviewBalance(ctx context.Context, accountID string, update BalanceUpdate) (Balance, error)
+// SetBalance makes the balance of an account on one day what the person says it was. The
+// difference is booked as a correction, which replaces the previous one.
+SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
+
 // SetArchived puts an account away or brings it back. Its history and any default that names
 // it stay, so restoring it restores those choices.
 SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receipt, error)
@@ -39,6 +67,63 @@ EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, erro
 // RemoveInstitution deletes an institution and takes it off its accounts.
 RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
 }
+type Balance struct {
+AccountIDstring
+Accountstring
+// Day is the day the amounts are for. Transactions after it do not count.
+Daytime.Time
+Nowmoney.Money
+// Target and Difference are what a correction leads to and by how much it moves the balance.
+// They repeat Now and zero when nothing is asked for.
+Targetmoney.Money
+Differencemoney.Money
+// Corrections is how many earlier corrections a new one replaces, and Entry is the new one. It
+// differs from Difference when it stands in for earlier ones, and is zero when the
+// transactions alone give the balance.
+Correctionsint
+Entrymoney.Money
+}
+type BalanceUpdate struct {
+// EntryID is the id of the correction, from kernel.NewID when the form opens.
+EntryIDstring
+Targetmoney.Money
+// Day is when the balance was read. Zero is today.
+Daytime.Time
+// Description is the text of the correction in the ledger, in the person's language.
+Descriptionstring
+CategoryIDstring
+// Shown is the balance the person decided on. When it is no longer the balance of the account
+// the update is refused. Nil skips the check.
+Shown*money.Money
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+accountedit.Details
+// Custom holds the values of the household's own fields.
+Custommap[string]any
+}
+type Edit struct {
+Draft
+Stampkernel.Stamp
+// Balance corrects the balance in the same step. Nil leaves it as it is.
+Balance*BalanceUpdate
+}
+type Form struct {
+Edit
+// CurrencyFixed is set once something is recorded in the currency of the account.
+CurrencyFixedbool
+// KindFixed is set once transactions are booked, which would read the other way round if the
+// account turned from something owned into a debt.
+KindFixedbool
+// Currencies are the ones to choose from: the household's own first, then the rest by code.
+Currencies[]string
+Owners[]Owner
+Institutions[]InstitutionDraft
+// Fields are the household's own fields for accounts.
+Fields[]customfields.Def
+CanEditbool
+}
 type GroupChoice struct {
 AccountIDstring
 Namestring
@@ -63,6 +148,10 @@ GroupEdit
 // Choices are the active accounts, by name.
 Choices[]GroupChoice
 CanEditbool
+}
+type InstitutionChoice struct {
+kernel.Receipt
+Namestring
 }
 type InstitutionDraft struct {
 // ID comes from kernel.NewID when the form opens.
@@ -92,4 +181,8 @@ type MemberDefault struct {
 kernel.Receipt
 // Member is the member's name.
 Memberstring
+}
+type Owner struct {
+IDstring
+Namestring
 }

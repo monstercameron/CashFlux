@@ -12,6 +12,23 @@ import (
 
 // API is everything a page can do with accounts.
 type API interface {
+	// Form returns what the form for an account shows. An empty id is a new account.
+	Form(ctx context.Context, accountID string) (Form, error)
+	// Add creates an account.
+	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+	// Edit changes an account, and corrects its balance in the same step when asked to.
+	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+	// SetInstitution says where an account is held. A name from the directory links its entry, any
+	// other text is kept as it is, and no text clears it.
+	SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, error)
+	// Balance returns what an account holds today.
+	Balance(ctx context.Context, accountID string) (Balance, error)
+	// PreviewBalance says what SetBalance would do.
+	PreviewBalance(ctx context.Context, accountID string, update BalanceUpdate) (Balance, error)
+	// SetBalance makes the balance of an account on one day what the person says it was. The
+	// difference is booked as a correction, which replaces the previous one.
+	SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
+
 	// SetArchived puts an account away or brings it back. Its history and any default that names
 	// it stay, so restoring it restores those choices.
 	SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receipt, error)
@@ -41,6 +58,12 @@ type API interface {
 	EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
 	// RemoveInstitution deletes an institution and takes it off its accounts.
 	RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
+}
+
+// InstitutionChoice is the outcome of naming an institution: the name the account now shows.
+type InstitutionChoice struct {
+	kernel.Receipt
+	Name string
 }
 
 // MemberDefault is the outcome of choosing a member's default account.
@@ -122,4 +145,20 @@ const (
 	ProblemGroupName        = "accounts.problem.groupName"
 	ProblemInstitutionName  = "accounts.problem.institutionName"
 	ProblemInstitutionColor = "accounts.problem.institutionColor"
+
+	// What can be wrong with a field of the account form. ProblemRange has the lowest and the
+	// highest value as arguments, ProblemShares the total, ProblemHandleTaken the other account
+	// and ProblemCustom the label of the field.
+	ProblemMissing     = "accounts.problem.missing"
+	ProblemUnusable    = "accounts.problem.unusable"
+	ProblemRange       = "accounts.problem.range"
+	ProblemNegative    = "accounts.problem.negative"
+	ProblemShares      = "accounts.problem.shares"
+	ProblemHandleTaken = "accounts.problem.handleTaken"
+	ProblemCustom      = "accounts.problem.custom"
+
+	ProblemCurrencyFixed = "accounts.problem.currencyFixed"
+	ProblemKindFixed     = "accounts.problem.kindFixed"
+	ProblemArchived      = "accounts.problem.archived"
+	ProblemFutureBalance = "accounts.problem.futureBalance"
 )
