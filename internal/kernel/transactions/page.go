@@ -282,6 +282,29 @@ func (f *filter) bySize(hits []hit) []hit {
 	return out
 }
 
+// whyWaiting counts what Review has for a filter, by its tiers.
+func (b *books) whyWaiting(review *filter) (Concern, error) {
+	count := map[TierKind]int{}
+	for _, t := range b.all {
+		if !review.fits(t) || !review.anyLine(t) {
+			continue
+		}
+		tier, err := b.tier(t)
+		if err != nil {
+			return Concern{}, err
+		}
+		count[tier]++
+	}
+	out := Concern{Kind: ConcernWaiting}
+	for _, tier := range tiers {
+		if n := count[tier]; n > 0 {
+			out.Tiers = append(out.Tiers, TierCount{Kind: tier, Count: n})
+			out.Count += n
+		}
+	}
+	return out, nil
+}
+
 // concerns returns what needs a decision, except while somebody searches.
 func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	b := f.b
@@ -293,19 +316,12 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	if err != nil {
 		return nil, err
 	}
-	waiting := 0
-	for _, t := range b.all {
-		if !review.fits(t) || !review.anyLine(t) {
-			continue
-		}
-		if yes, err := b.waiting(t); err != nil {
-			return nil, err
-		} else if yes {
-			waiting++
-		}
+	waiting, err := b.whyWaiting(review)
+	if err != nil {
+		return nil, err
 	}
-	if waiting > 0 {
-		out = append(out, Concern{Kind: ConcernWaiting, Count: waiting})
+	if waiting.Count > 0 {
+		out = append(out, waiting)
 	}
 	if n := b.findTwice(); n > 0 {
 		out = append(out, Concern{Kind: ConcernTwice, Count: n})

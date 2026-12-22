@@ -3,6 +3,7 @@
 package transactions
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/dedupe"
@@ -23,7 +24,7 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 		return Row{}, err
 	}
 	out := Row{Ref: ref, Day: h.Date, Amount: amount, Flow: flowOf(h.Transaction), Parts: len(h.Splits),
-		AccountID: h.AccountID, Account: b.account[h.AccountID].Name, Members: b.namesOf(h.Owners()),
+		AccountID: h.AccountID, Account: b.account[h.AccountID].Name, Members: b.namesOf(h.Owners()), ForOthers: b.forOthers(h.Transaction),
 		Cleared: h.Cleared, LeftOut: h.ExcludeFromReports && !h.IsBalanceCheckpoint()}
 	if h.part {
 		whole := h.Amount
@@ -54,6 +55,28 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 		}
 	}
 	return out, b.mark(&out, h, f)
+}
+
+// forOthers reports whether a transaction names people who are not simply those its account belongs to.
+func (b *books) forOthers(t domain.Transaction) bool {
+	account, named, owns := b.account[t.AccountID], map[string]bool{}, map[string]bool{}
+	for _, id := range t.Owners() {
+		if _, ok := b.member[id]; ok {
+			named[id] = true
+		}
+	}
+	for id := range b.member {
+		switch {
+		case len(account.OwnershipShares) > 0:
+			owns[id] = account.OwnershipShares[id] > 0
+		case account.IsShared():
+			owns[id] = true
+		default:
+			owns[id] = id == account.OwnerID
+		}
+	}
+	maps.DeleteFunc(owns, func(_ string, yes bool) bool { return !yes })
+	return len(named) > 0 && !maps.Equal(named, owns)
 }
 
 func (b *books) namesOf(memberIDs []string) []string {

@@ -3,6 +3,7 @@
 package transactions_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -209,6 +210,21 @@ func TestConcernsAndChoices(t *testing.T) {
 	}
 	// whole-4, mystery, shoes-back, both sides of the payment to the card, and the lone transfer.
 	same(t, "concerns", got, map[transactions.ConcernKind]int{transactions.ConcernWaiting: 6, transactions.ConcernTwice: 1, transactions.ConcernNoRate: 1})
+	// Whole Foods is where whole-4 will go, nobody knows the mystery, and the lone transfer has no other side.
+	sum := 0
+	for _, c := range p.Concerns {
+		if c.Kind == transactions.ConcernWaiting {
+			for _, tier := range review(t, api, transactions.View{Review: transactions.AllWaiting, Time: allDays}).Tiers {
+				sum += tier.Count
+				if !slices.Contains(c.Tiers, transactions.TierCount{Kind: tier.Kind, Count: tier.Count}) {
+					t.Errorf("Review has %d of %s and the page says %v", tier.Count, tier.Kind, c.Tiers)
+				}
+			}
+			same(t, "the tiers add up", sum, c.Count)
+		} else if c.Tiers != nil {
+			t.Errorf("%s has tiers", c.Kind)
+		}
+	}
 	same(t, "none in a search", page(t, api, transactions.View{Search: "x"}).Concerns, []transactions.Concern(nil))
 	c := p.Choices
 	same(t, "choices", []any{len(c.Accounts), c.Banks, c.Categories, c.Tags, len(c.Members), len(c.Sources)},
@@ -236,5 +252,33 @@ func TestCalendar(t *testing.T) {
 	same(t, "adds up", []int64{sum, weeks}, []int64{3060_00 - 354_00, 3060_00 - 354_00})
 	if c, err = api.Calendar(t.Context(), transactions.View{Time: allDays}); err != nil || !c.Month.Equal(day(1)) || c.Chosen != nil {
 		t.Errorf("%v %v", c, err)
+	}
+}
+
+// A row says whom it is for only when that is not plain from the account.
+func TestForOthers(t *testing.T) {
+	f, api := household(t)
+	mine, shares := account("mine", "Mine", domain.TypeChecking, "USD"), account("shares", "Shares", domain.TypeChecking, "USD")
+	mine.OwnerID, mine.Scope = "ana", domain.ScopeIndividual
+	shares.OwnershipShares = map[string]int{"ben": 100, "ana": 0}
+	kerneltest.Seed(t, f, kernel.Accounts, mine, shares)
+	for i, tt := range []struct {
+		account string
+		members []string
+		want    bool
+	}{
+		{"mine", []string{"ana"}, false}, {"mine", nil, false}, {"mine", []string{"ben"}, true}, {"mine", []string{"ana", "ben"}, true}, {"mine", []string{"gone"}, false},
+		{"checking", []string{"ana", "ben"}, false}, {"checking", []string{"ana"}, true}, {"shares", []string{"ben"}, false}, {"shares", []string{"ana"}, true},
+	} {
+		one := spent("for", "Someone", "fun", day(15), 1_00)
+		one.AccountID, one.MemberIDs = tt.account, tt.members
+		kerneltest.Seed(t, f, kernel.Transactions, one)
+		for _, g := range page(t, api, transactions.View{Search: "Someone"}).Groups {
+			for _, row := range g.Rows {
+				if row.ForOthers != tt.want {
+					t.Errorf("%d: %v on %s for %v", i, row.ForOthers, tt.account, row.Members)
+				}
+			}
+		}
 	}
 }

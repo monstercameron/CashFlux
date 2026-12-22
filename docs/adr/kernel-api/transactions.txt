@@ -327,6 +327,9 @@ Sources[]domain.TxnSource
 type Concern struct {
 KindConcernKind
 Countint
+// Tiers says for ConcernWaiting why, in the order of the tiers of Review and without empty ones.
+// They add up to Count.
+Tiers[]TierCount
 Missing[]string
 ViewSavedView
 Spentkernel.Total
@@ -600,8 +603,10 @@ CategoryID, Categorystring
 Partsint
 AccountID, Accountstring
 Otherstring
-// Members are the names of the people it is for; empty is everyone.
+// Members are the names of the people it is for; empty is everyone. ForOthers says that they are
+// named and are not simply the ones the account belongs to, so that a list has to say it.
 Members[]string
+ForOthersbool
 MarkMark
 Timesint
 Matchedstring
@@ -684,6 +689,10 @@ KindTierKind
 Countint
 // Merchants are sorted by how many transactions they have, then by name.
 Merchants[]Merchant
+}
+type TierCount struct {
+KindTierKind
+Countint
 }
 type TierKind string
 type Time struct {

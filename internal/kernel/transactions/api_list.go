@@ -160,8 +160,11 @@ const (
 
 // Concern is one such thing. There are none during a search.
 type Concern struct {
-	Kind    ConcernKind
-	Count   int
+	Kind  ConcernKind
+	Count int
+	// Tiers says for ConcernWaiting why, in the order of the tiers of Review and without empty ones.
+	// They add up to Count.
+	Tiers   []TierCount
 	Missing []string
 	View    SavedView
 	Spent   kernel.Total
@@ -232,13 +235,15 @@ type Row struct {
 	Parts                int
 	AccountID, Account   string
 	Other                string
-	// Members are the names of the people it is for; empty is everyone.
-	Members []string
-	Mark    Mark
-	Times   int
-	Matched string
-	Cleared bool
-	LeftOut bool
+	// Members are the names of the people it is for; empty is everyone. ForOthers says that they are
+	// named and are not simply the ones the account belongs to, so that a list has to say it.
+	Members   []string
+	ForOthers bool
+	Mark      Mark
+	Times     int
+	Matched   string
+	Cleared   bool
+	LeftOut   bool
 	// Waiting says that Review has it. Suggested is the category it would get, or nil.
 	Waiting   bool
 	Suggested *Suggestion
@@ -315,6 +320,12 @@ const (
 	TierTransfer TierKind = "transfer"
 	TierBroken   TierKind = "broken"
 )
+
+// TierCount is how many transactions a tier has.
+type TierCount struct {
+	Kind  TierKind
+	Count int
+}
 
 // Tier is a part of the review.
 type Tier struct {
