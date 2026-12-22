@@ -105,25 +105,40 @@ func (s *Screen) Press(role, name string) {
 // Field waits for the field with this label.
 func (s *Screen) Field(label string) *testkit.TestEl {
 	s.tb.Helper()
-	var id string
-	s.WaitFor("the field "+label, func() bool {
+	var field *testkit.TestEl
+	find := func() bool {
 		for _, l := range s.QueryAll("label") {
 			// A required field says so after its name.
-			if name, _, _ := strings.Cut(l.Text(), " *"); strings.TrimSpace(name) == label {
-				id, _ = l.Attr("for")
+			if name, _, _ := strings.Cut(l.Text(), " *"); strings.TrimSpace(name) != label {
+				continue
+			}
+			id, _ := l.Attr("for")
+			if found := s.QueryAll("#" + id); id != "" && len(found) > 0 {
+				field = found[0]
+				return true
 			}
 		}
-		return id != ""
-	})
-	return s.QueryAll("#" + id)[0]
+		return false
+	}
+	s.WaitFor("the field "+label, find)
+	find() // it may have been drawn anew since
+	return field
 }
 
-// Fill replaces what is in a field.
+// Fill replaces what is in a field. A field that offers choices is drawn anew when they arrive. In a
+// browser that happens between two letters, but a test would go on typing into the old one, so it
+// starts again when only the first letters are there.
 func (s *Screen) Fill(label, text string) {
 	s.tb.Helper()
-	field := s.Field(label)
-	s.User.Clear(field)
-	s.User.Type(field, text)
+	for range 3 {
+		field := s.Field(label)
+		s.User.Clear(field)
+		s.User.Type(field, text)
+		s.Flush()
+		if now := s.Field(label).Value(); len(now) >= len(text) || !strings.HasPrefix(text, now) {
+			return
+		}
+	}
 }
 
 // WaitFor waits until the page is as expected and has drawn everything that comes with it, or what
