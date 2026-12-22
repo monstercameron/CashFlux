@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package credit_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/credit"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/credit"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+const note = "This is not a credit score."
+
+// fake answers with one page, or fails.
+type fake struct {
+	page credit.Page
+	err  error
+}
+
+func (f fake) Page(context.Context, credit.View) (credit.Page, error) { return f.page, f.err }
+
+// changed is the page of the examples for a member, with something else in it.
+func changed(t *testing.T, member string, change func(*credit.Page)) credit.API {
+	t.Helper()
+	p, err := page.Example().Page(t.Context(), credit.View{MemberID: member})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(&p)
+	return fake{page: p}
+}
+
+func open(t *testing.T, area credit.API, query string) *webuitest.Screen {
+	t.Helper()
+	view := func(ctx context.Context, rc *router.Context) h.Node { return page.View(ctx, rc, area) }
+	return webuitest.New(t).Open(t, "/debt", "/debt?view=credit"+query, view, page.Copy)
+}
+
+func has(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return strings.Contains(s.Text(), text) }
+}
+
+func usd(cents int64) money.Money { return money.New(cents, "USD") }
+
+func TestAnswers(t *testing.T) {
+	everybody := func(p *credit.Page) { p.Member = "" }
+	for _, test := range []struct {
+		name, member string
+		change       func(*credit.Page)
+		want         string
+	}{
+		{"a currency without a rate", "", func(*credit.Page) {},
+			"Your cards use 10% of their limits. That leaves out cards in CHF, which have no exchange rate."},
+		{"one card without a limit", "", func(p *credit.Page) { p.Answer.Missing = nil },
+			"Your cards use 10% of their limits. Store Card has no limit yet, so it is not counted."},
+		{"several cards without a limit", "", func(p *credit.Page) { p.Answer.Missing, p.Answer.NoLimit = nil, 2 },
+			"2 cards have no limit yet, so they are not counted."},
+		{"several cards above the target", "", func(p *credit.Page) { p.Answer.Missing, p.Answer.NoLimit = nil, 0 },
+			"Paying $6,980 in all brings every card to 30%."},
+		{"one card above the target", "robin", everybody, "Your cards use 49% of their limits. Paying $3,360 on Everyday Card brings it to 30%."},
+		{"the same for a member", "robin", func(*credit.Page) {}, "The cards of Robin use 49% of their limits."},
+		{"all within the target", "kim", everybody, "Your cards use 2% of their limits. That is within the 30% many lenders like to see."},
+		{"nothing owed", "kim", func(p *credit.Page) { p.Answer = credit.Answer{Case: credit.Nothing} }, "Kim owes nothing on their cards."},
+		{"no limits", "kim", func(p *credit.Page) {
+			p.Member, p.Answer = "", credit.Answer{Case: credit.NoLimits, Owed: kernel.Total{Amount: usd(85_00)}, NoLimit: 2}
+		}, "You owe $85 on your cards. Add their limits to see how much of them you use."},
+		{"no limits and no rate", "kim", func(p *credit.Page) {
+			p.Answer = credit.Answer{Case: credit.NoLimits, Owed: kernel.Total{Amount: usd(85_00), Missing: []string{"CHF"}}, NoLimit: 2}
+		}, "Kim owes $85 on their cards. That leaves out cards in CHF, which have no exchange rate."},
+		{"nothing can be counted", "kim", func(p *credit.Page) {
+			p.Member, p.Answer = "", credit.Answer{Case: credit.NeedsRate, Missing: []string{"CHF", "JPY"}}
+		}, "Add an exchange rate for CHF, JPY to see how much of your limits you use."},
+		{"a damaged balance", "alex", func(*credit.Page) {}, "The balance of Old Card cannot be worked out."},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := open(t, changed(t, test.member, test.change), "")
+			s.WaitFor("the answer", has(s, test.want))
+			if !strings.Contains(s.Text(), note) {
+				t.Error("the view does not say that this is no credit score")
+			}
+		})
+	}
+}
+
+func TestCards(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("the cards", has(s, "How much you use"))
+	for _, want := range []string{
+		"102% used", "$5,120 of $5,000", "$120 over the limit. Pay $3,620 to reach 30%", "Statement closes Jan 14, 2026",
+		"58% used", "Pay $3,360 to reach 30%", "Statement closes Friday",
+		"€1,000 of €4,000", "0% used", "$38.15 paid too much",
+		"You owe $240", "Needs an exchange rate for CHF", "You owe $85", "No limit yet",
+	} {
+		if !strings.Contains(s.Text(), want) {
+			t.Errorf("the cards do not say %q", want)
+		}
+	}
+	if meters := s.QueryAll(`[role="meter"]`); len(meters) != 5 {
+		t.Errorf("%d bars, want one for each of the 5 cards that have a use", len(meters))
+	}
+	for _, href := range []string{
+		"/accounts?open=transfer&to=sapphire&amount=3620.00", "/accounts?open=transfer&to=everyday&amount=3360.00",
+		"/accounts?edit=store", "/settings?view=currencies", "/accounts?open=transfer&to=everyday",
+	} {
+		if !leadsTo(s, href) {
+			t.Errorf("nothing leads to %s", href)
+		}
+	}
+}
+
+func leadsTo(s *webuitest.Screen, href string) bool {
+	for _, link := range s.QueryAll("a") {
+		if to, _ := link.Attr("href"); to == href {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCardOpensOverTheView(t *testing.T) {
+	s := open(t, page.Example(), "&member=robin")
+	if to, _ := s.Find("link", "Everyday Card").Attr("href"); to != "/debt?member=robin&open=everyday&view=credit" {
+		t.Errorf("the card leads to %q", to)
+	}
+}
+
+func TestAttention(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("the card above its limit", has(s, "Sapphire Card is $120 over its limit of $5,000."))
+	s.WaitFor("the payment that is missing", has(s, "No payment for Everyday Card was found for Dec 5."))
+}
+
+func TestPayments(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("the title", has(s, "43 of 46 payments on time"))
+	for _, want := range []string{
+		"In the last 12 months", "12 of 12", "10 of 12", "No payment found for 2 dates, the last on Dec 5",
+		"No payment found for Nov 18", "No due dates to check yet", "No payment day entered",
+	} {
+		if !strings.Contains(s.Text(), want) {
+			t.Errorf("the payments do not say %q", want)
+		}
+	}
+	if href := "/transactions?account=cascade&from=2025-10-29&to=2025-11-23"; !leadsTo(s, href) {
+		t.Errorf("nothing leads to %s", href)
+	}
+}
+
+func TestNoPaymentsToJudge(t *testing.T) {
+	s := open(t, page.Example(), "&member=alex")
+	s.WaitFor("the title", has(s, "Payments on time"))
+	if text := s.Text(); strings.Contains(text, "0 of 0") {
+		t.Error("counts payments that cannot be judged")
+	}
+}
+
+func TestWhatLendersLookAt(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("the explanation", has(s, "What lenders look at"))
+	s.WaitFor("where to get the real score", has(s, "For your real score, ask your bank or a credit bureau."))
+}
+
+func TestEmpty(t *testing.T) {
+	s := open(t, fake{page: credit.Page{CanEdit: true}}, "")
+	s.WaitFor("the empty view", has(s, "No credit cards yet"))
+	if to, _ := s.Find("link", "Add account").Attr("href"); to != "/accounts?open=new" {
+		t.Errorf("the button leads to %q", to)
+	}
+	if strings.Contains(s.Text(), note) {
+		t.Error("the note stands there without a figure")
+	}
+}
+
+func TestMemberWithoutCards(t *testing.T) {
+	s := open(t, page.Example(), "&member=sam")
+	s.WaitFor("the empty view", has(s, "Sam has no credit cards"))
+	s.Press("button", "Show everyone")
+	s.WaitFor("everybody's cards", has(s, "Your cards use 10% of their limits."))
+}
+
+func TestViewersOnlyLook(t *testing.T) {
+	s := open(t, changed(t, "", func(p *credit.Page) { p.CanEdit, p.CanPay = false, false }), "")
+	s.WaitFor("the cards", has(s, "$120 over the limit"))
+	for _, name := range []string{"/accounts", "/settings"} {
+		for _, link := range s.QueryAll("a") {
+			if to, _ := link.Attr("href"); strings.HasPrefix(to, name) {
+				t.Errorf("a viewer is offered %q", link.Text())
+			}
+		}
+	}
+	empty := open(t, fake{}, "")
+	empty.WaitFor("the empty view", has(empty, "No credit cards yet"))
+	if len(empty.QueryAll("a")) > 0 {
+		t.Error("a viewer is offered to add an account")
+	}
+}
+
+func TestLoadingFails(t *testing.T) {
+	s := open(t, fake{err: errors.New("broken")}, "")
+	s.Find("button", "Try again")
+}

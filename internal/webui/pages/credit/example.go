@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+
+package credit
+
+import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/credit"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Example answers with made-up records, so that the view can be built and looked at before the
+// kernel has the area. Only the preview shows it, and it goes away with the first real answer.
+//
+// ?member= shows other answers: "robin" has one card above 30%, "kim" all within it, "alex" a card
+// above its limit and one whose balance is damaged, and "sam" no cards.
+func Example() credit.API { return example{} }
+
+type example struct{}
+
+func (example) Page(_ context.Context, view credit.View) (credit.Page, error) {
+	switch view.MemberID {
+	case "":
+		return everybody(), nil
+	case "robin":
+		return robin(), nil
+	case "kim":
+		return kim(), nil
+	case "alex":
+		return alex(), nil
+	case "sam":
+		return page("Sam", credit.Answer{}, nil), nil
+	}
+	return credit.Page{}, kernel.ErrNotFound
+}
+
+func on(month time.Month, day int) time.Time {
+	year := 2025
+	if month < time.February {
+		year = 2026
+	}
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+func usd(cents int64) money.Money { return money.New(cents, "USD") }
+
+func page(member string, answer credit.Answer, cards []credit.Card) credit.Page {
+	return credit.Page{Today: on(time.December, 22), CanEdit: true, CanPay: true, Member: member, Answer: answer, Cards: cards}
+}
+
+// The cards. Their figures agree with the answers below.
+var (
+	sapphire = credit.Card{AccountID: "sapphire", Name: "Sapphire Card", State: credit.Over, Percent: 102, Target: 30,
+		Owed: usd(5_120_00), Limit: usd(5_000_00), Excess: usd(120_00), Pay: usd(3_620_00), Closes: on(time.January, 14)}
+	everyday = credit.Card{AccountID: "everyday", Name: "Everyday Card", State: credit.Above, Percent: 58, Target: 30,
+		Owed: usd(6_960_00), Limit: usd(12_000_00), Pay: usd(3_360_00), Closes: on(time.December, 26)}
+	travel = credit.Card{AccountID: "travel", Name: "Travel Card", State: credit.Within, Percent: 25, Target: 30,
+		Owed: money.New(1_000_00, "EUR"), Limit: money.New(4_000_00, "EUR")}
+	cascade = credit.Card{AccountID: "cascade", Name: "Cascade Community Credit Union Platinum Rewards Card", State: credit.Within, Percent: 2, Target: 30,
+		Owed: usd(2_012_40), Limit: usd(125_000_00)}
+	grocery = credit.Card{AccountID: "grocery", Name: "Grocery Card", State: credit.InFavor, Target: 30,
+		Limit: usd(3_000_00), Favor: usd(38_15)}
+	alpine = credit.Card{AccountID: "alpine", Name: "Alpine Card", State: credit.NoRate, Target: 30,
+		Owed: usd(240_00), Limit: money.New(6_000_00, "CHF"), Missing: []string{"CHF"}}
+	store = credit.Card{AccountID: "store", Name: "Store Card", State: credit.NoLimit, Target: 30, Owed: usd(85_00)}
+	old   = credit.Card{AccountID: "old", Name: "Old Card", State: credit.Unbalanced, Target: 30}
+)
+
+func overLimit() credit.Concern {
+	return credit.Concern{Kind: credit.OverLimit, AccountID: sapphire.AccountID, Name: sapphire.Name, Amount: sapphire.Excess, Limit: sapphire.Limit, Pay: sapphire.Pay}
+}
+
+func unpaid() credit.Concern {
+	return credit.Concern{Kind: credit.Unpaid, AccountID: everyday.AccountID, Name: everyday.Name, Amount: everyday.Owed, Day: on(time.December, 5)}
+}
+
+func paid(card credit.Card, judged int, missed ...credit.Missed) credit.CardPayments {
+	return credit.CardPayments{AccountID: card.AccountID, Name: card.Name, HasDay: true, Judged: judged, Paid: judged - len(missed), Missed: missed}
+}
+
+func noDay(card credit.Card) credit.CardPayments {
+	return credit.CardPayments{AccountID: card.AccountID, Name: card.Name}
+}
+
+func missed(month time.Month, day int) credit.Missed {
+	due := on(month, day)
+	return credit.Missed{Due: due, From: due.AddDate(0, 0, -20), To: due.AddDate(0, 0, 5)}
+}
+
+func everybody() credit.Page {
+	p := page("", credit.Answer{Case: credit.High, Percent: 10,
+		Owed: kernel.Total{Amount: usd(15_497_40)}, Pay: kernel.Total{Amount: usd(6_980_00)}, Above: 2,
+		NoLimit: 1, NoLimitCard: store.Name, Missing: []string{"CHF"}},
+		[]credit.Card{sapphire, everyday, travel, cascade, grocery, alpine, store})
+	p.Concerns = []credit.Concern{overLimit(),
+		unpaid()}
+	p.Payments = credit.Payments{Months: 12, Paid: 43, Judged: 46, Cards: []credit.CardPayments{
+		paid(sapphire, 12), paid(everyday, 12, missed(time.December, 5), missed(time.July, 5)), paid(travel, 12),
+		paid(cascade, 10, missed(time.November, 18)), paid(grocery, 0), noDay(alpine), noDay(store)}}
+	return p
+}
+
+func robin() credit.Page {
+	p := page("Robin", credit.Answer{Case: credit.High, Percent: 49,
+		Owed: kernel.Total{Amount: usd(8_040_00)}, Pay: kernel.Total{Amount: usd(3_360_00)}, PayExact: usd(3_360_00),
+		Above: 1, AboveCard: everyday.Name},
+		[]credit.Card{everyday, travel})
+	p.Concerns = []credit.Concern{unpaid()}
+	p.Payments = credit.Payments{Months: 12, Paid: 22, Judged: 24, Cards: []credit.CardPayments{
+		paid(everyday, 12, missed(time.December, 5), missed(time.July, 5)), paid(travel, 12)}}
+	return p
+}
+
+func kim() credit.Page {
+	p := page("Kim", credit.Answer{Case: credit.Low, Percent: 2, Owed: kernel.Total{Amount: usd(2_012_40)}},
+		[]credit.Card{cascade, grocery})
+	p.Payments = credit.Payments{Months: 10, Paid: 9, Judged: 10, Cards: []credit.CardPayments{paid(cascade, 10, missed(time.November, 18)), paid(grocery, 0)}}
+	return p
+}
+
+func alex() credit.Page {
+	p := page("Alex", credit.Answer{Case: credit.Unknown, Card: old.Name}, []credit.Card{sapphire, old})
+	p.Concerns = []credit.Concern{overLimit()}
+	p.Payments = credit.Payments{Cards: []credit.CardPayments{paid(sapphire, 0), noDay(old)}}
+	return p
+}
