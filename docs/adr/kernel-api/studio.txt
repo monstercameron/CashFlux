@@ -1,6 +1,566 @@
 The exported API of internal/kernel/studio. Written by: go run ./tools/kernelgate -update
 
+const Accounts
+const AddTask
+const AddUp
+const Added
+const Amount
+const ApplyRules
+const Average
+const BadFormula
+const Bills
+const BookDue
+const Budgets
+const Button
+const ByName
+const Categories
+const Chart
+const Choose
+const Contains
+const Entry
+const EverythingOf
+const Fell
+const Figure
+const Flow
+const Former
+const Full
+const Goals
+const GoneFigure
+const GoneRecord
+const Greatest
+const Half
+const Heading
+const Highest
+const HomeID
+const InFigure
+const InPage
+const InTile
+const InWorkflow
+const Is
+const IsNot
+const Join
+const Keep
+const Kept
+const Largest
+const LastMonth
+const Leads
+const Less
+const Money
+const Month
+const More
+const NetWorth
+const NoRate
+const Note
+const Number
+const OfAccounts
+const OfAmounts
+const OfBudgets
+const OfDays
+const OfDebts
+const OfEvents
+const OfFields
+const OfFigure
+const OfGoals
+const OfNumbers
+const OfPayments
+const OfPlans
+const OfWords
+const Oldest
+const OnPage
+const Overspent
+const Paragraph
+const Percent
+const Picture
+const ProblemBuiltIn
+const ProblemChoose
+const ProblemCircle
+const ProblemColumn
+const ProblemDescribe
+const ProblemFormula
+const ProblemLines
+const ProblemMixed
+const ProblemName
+const ProblemNameTaken
+const ProblemOrder
+const ProblemSteps
+const ProblemText
+const ProblemTitle
+const ProblemTitleLong
+const ProblemUnknown
+const ProblemUsed
+const ProblemWidth
+const ProblemZero
+const Records
+const Rose
+const Rows
+const Same
+const Shares
+const Show
+const Small
+const Smallest
+const Spending
+const Standard
+const Steps
+const Table
+const Take
+const Tasks
+const ThisMonth
+const ThisYear
+const Transactions
+const Work
+const YesNo
+const Yours
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns the tiles, how many are used, and what no longer works. Values are of today, for
+// the whole household, each over the time its tile says.
+Page(ctx context.Context) (Page, error)
+// Ready returns the tiles that can be added as they are, in a fixed order, each with its value
+// of today. One that has nothing to show yet, such as a share of no income, has no value.
+Ready(ctx context.Context) ([]Ready, error)
+// Form returns the tile to change or a new one to start with, and what its fields can choose from.
+Form(ctx context.Context, seed Seed) (Form, error)
+// Tile returns what a saved tile shows.
+Tile(ctx context.Context, tileID string, view View) (Shown, error)
+// Preview returns what a tile would show if it were saved as it is in the draft, by the same
+// calculation as Tile. A draft in which something still has to be chosen is Shown.Waiting and
+// no error.
+Preview(ctx context.Context, draft Draft, view View) (Shown, error)
+// ToSteps returns the same tile made of steps. It shows the same figures as before. Notes,
+// pictures and tables have no steps and are refused with ProblemSteps.
+ToSteps(ctx context.Context, draft Draft) (Draft, error)
+
+// AddTile saves a new tile and puts it last on each board in Draft.Places, in one command.
+AddTile(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// EditTile replaces a tile, which then shows the change everywhere, and puts it on and takes it
+// off boards so that it stands on those in Draft.Places. Where it stood already it keeps its
+// place and its width there.
+EditTile(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// RemoveTile deletes a tile and takes it off every board. Files and figures it uses stay.
+RemoveTile(ctx context.Context, id string) (kernel.Receipt, error)
+
+// Press does what a button of a saved tile says, for all records and not only for those the page
+// shows. The caller chooses the id of the press, so that the same press works once.
+Press(ctx context.Context, tileID, stepID, pressID string) (kernel.Receipt, error)
+
+// Figures returns every figure whose title, explanation or name holds all words of the search,
+// capital and small letters alike. An empty search finds all of them.
+Figures(ctx context.Context, search string) (Figures, error)
+// Figure returns one figure, how it is worked out and where it is used.
+Figure(ctx context.Context, name string) (FigureDetails, error)
+// Check works out a formula without saving it, of today and for the whole household. A formula
+// that cannot be read or worked out is Checked.Problem and no error.
+Check(ctx context.Context, formula string) (Checked, error)
+
+// AddFigure saves a new figure of the household. It never replaces one.
+AddFigure(ctx context.Context, draft FigureDraft) (kernel.Receipt, error)
+// EditFigure replaces the title, the formula and the explanation of the household's own figure
+// with the draft's name. Everything that uses it follows. Built-in ones are refused with
+// ProblemBuiltIn.
+EditFigure(ctx context.Context, edit FigureEdit) (kernel.Receipt, error)
+// RemoveFigure deletes a figure of the household's own. One that a tile, a workflow, the first
+// sentence of a page or another figure uses is refused with ProblemUsed.
+RemoveFigure(ctx context.Context, name string) (kernel.Receipt, error)
+}
+type Block struct {
+KindBlockKind
+Words[]Words
+}
+type BlockKind string
+type ButtonShown struct {
+StepIDstring
+PressPressed
+Titlestring
+}
+type ChartKind string
+type ChartOf struct {
+OverChartKind
+Formulastring
+CategoryID, Tagstring
+FieldKey, FieldValuestring
+// Months is 6, 12 or 24, the current one included. Shares ignores it.
+Monthsint
+}
+type Checked struct {
+// Value is nil when Problem is set or the formula is empty.
+Value*Value
+Missing[]string
+Parts[]FigurePart
+// Problem says what is wrong, between the characters Start and End, End not included. Both are 0
+// when it is about the whole formula.
+Problem*kernel.Problem
+Start, Endint
+}
+type Choice struct {
+ID, Namestring
+LabelLabel
+}
+type Column struct {
+Namestring
+LabelLabel
+KindColumnKind
+}
+type ColumnKind string
+type Draft struct {
+IDstring
+// Title is at most 60 characters. Two tiles may have the same.
+Titlestring
+KindKind
+TimeTime
+// Width is how wide the tile is on a board it is new on.
+WidthWidth
+// Places are the ids of the boards it stands on.
+Places[]string
+
+// Lines are the figures of the kind Figure, one to four.
+Lines[]Line
+ListList
+ChartChartOf
+// Text is the note: paragraphs with an empty line between them, "- " before the entries of a
+// list, "# " before a heading, [words](address) for a link and {{formula}} for a figure.
+Textstring
+FileFile
+// Steps are in the order they were added. The last one that nothing takes from is what the tile
+// shows.
+Steps[]Step
+}
+type Edit struct {
+Draft
+Stampkernel.Stamp
+}
+type Field struct {
+Key, Labelstring
+Values[]string
+}
+type FigureDetails struct {
+FigureRow
+CanEditbool
+Stampkernel.Stamp
+// Formula is empty for a figure that is read directly from the records.
+Formulastring
+// Shown is how its value is shown when it is no amount.
+ShownValueKind
+// Parts are the figures in the formula, in their order and without repeats.
+Parts[]FigurePart
+Used[]Use
+}
+type FigureDraft struct {
+// Name is what formulas call it: small letters, digits and underscores, a letter first. When it is
+// empty, AddFigure makes one from the title that is still free. Adding the same draft twice adds
+// one figure.
+Namestring
+// Title is what people call it, at most 60 characters.
+Titlestring
+// Formula adds, compares and divides figures. Amounts are added exactly, and an amount and a
+// number cannot be added.
+Formulastring
+// Shown is Percent or Number, for a value that is no amount.
+ShownValueKind
+Aboutstring
+}
+type FigureEdit struct {
+FigureDraft
+Stampkernel.Stamp
+}
+type FigureGroup struct {
+SubjectSubject
+Figures[]FigureRow
+}
+type FigurePart struct {
+Namestring
+TitleLabel
+Value*Value
+}
+type FigureRow struct {
+// Name is what formulas call it. It never changes.
+Namestring
+// Title is what people call it, and About a sentence that explains it, which may be empty.
+Title, AboutLabel
+Ownbool
+// Value is nil when it cannot be worked out, and Problem then says why. An amount without an
+// exchange rate is named in Missing and is no problem.
+Value*Value
+Problem*kernel.Problem
+Missing[]string
+// Uses is in how many tiles, workflows, first sentences of pages and own figures it stands.
+Usesint
+}
+type Figures struct {
+CanEditbool
+// Own is how many figures the household has made, whatever the search is.
+Ownint
+// Groups are the subjects with at least one match.
+Groups[]FigureGroup
+}
+type File struct {
+ID, Namestring
+// Picture is true for an image, false for a file with columns.
+Picturebool
+// Describe says in words what the picture shows. A picture without it is refused with
+// ProblemDescribe.
+Describestring
+}
+type FileShown struct {
+ID, Name, Describestring
+Columns[]string
+// Numbers says of each column whether all its cells are numbers, which then stand at the right.
+Numbers[]bool
+// Cells are at most ten rows; Count is how many the file has.
+Cells[][]string
+Countint
+}
+type Form struct {
+// Draft is the tile to change, or a new one with a new id. The title of a new one is empty
+// unless it is a copy.
+DraftDraft
+// Stamp is empty for a new tile.
+Stampkernel.Stamp
+// CanEdit is false for a member who may only look.
+CanEditbool
+// The records that fields can name, each in the order its own page has. Archived accounts and
+// categories are left out unless the draft names them.
+Places[]Place
+Accounts, Categories, Members[]Choice
+// Files are pictures for the kind Picture and files with columns for Table.
+Files[]File
+Tags[]string
+// Fields are the household's own fields of transactions, with the values that are in use.
+Fields[]Field
+// Figures are all figures by title, for a choice that is searched.
+Figures[]Choice
+}
+type Kind string
+type Label struct {
+Codestring
+Args[]any
+Textstring
+}
+type Line struct {
+// Formula is the name of a figure or a formula of one's own.
+Formulastring
+// Shown is how to show a value that is no amount. Amounts ignore it.
+ShownValueKind
+// Below is a line of words under it, with formulas in double braces. It may be empty.
+Belowstring
+// Target is a formula for what it is measured against. Empty is no target. It has to be of the
+// same kind: an amount for an amount.
+Targetstring
+// Compare adds the same figure over as many days just before. For a time that is one or more
+// whole months it is as many whole months before.
+Comparebool
+}
+type LineShown struct {
+// Label names the figure when there are several.
+LabelLabel
+ValueValue
+Below[]Words
+// Target is what it is measured against, and Used how much of that the value is in whole
+// percent, rounded down and never below 0. Target is nil without one or when it is zero.
+Target*Value
+Usedint
+// Before is the same figure over the time before, and Change what came to it since. A share of
+// change is not given. Both are nil without a comparison.
+Before, Change*Value
+}
+type Link struct {
+// Of is where the records are; empty is no link.
+OfListed
+// Reports is true for spending by category or month, which Reports explains, and Worth for net
+// worth.
+Reports, Worthbool
+// The record or the filter the tile is limited to.
+AccountID, CategoryID, MemberID, Tagstring
+// FileID is the file of a picture or a table.
+FileIDstring
+// From and To are the days the tile covers, both included, zero when it is about now.
+From, Totime.Time
+}
+type List struct {
+OfListed
+// The ids and the tag narrow it down, and all that are set have to hold. An account fits
+// transactions and bills, a category with the ones below it transactions and budgets, a tag
+// transactions, a member everything. Others are ignored.
+AccountID, CategoryID, MemberID, Tagstring
+OrderOrder
+// Rows is how many to show at most: 3, 5 or 10.
+Rowsint
+}
+type Listed string
+type Message struct {
+KindMessageKind
+Namestring
+Daytime.Time
+ValueValue
+ChangeValue
+}
+type MessageKind string
+type Order string
+type Page struct {
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Tiles are the household's tiles by title.
+Tiles[]TileRow
+// Used is how many of them stand on Home or on a page, and OwnFigures how many figures the
+// household has made.
+Used, OwnFiguresint
+// Troubles are the tiles and own figures that do not work, tiles first, each by title.
+Troubles[]Trouble
+}
+type Place struct{ ID, Name string }
+type Point struct {
+// Day is the last day of the month, or today for the current one.
+Daytime.Time
+Value*Value
+// Second is what was spent, for Flow, where Value is what came in.
+Second*Value
+}
+type Pressed string
+type Ready struct {
+IDstring
+KindKind
+Value*Value
+}
+type Row struct {
+ID, Titlestring
+// About is the category of a transaction, otherwise the account it belongs to. It may be empty.
+Aboutstring
+// Day is the day of a transaction, a bill or a to-do, zero for others and to-dos without one.
+Daytime.Time
+// Amount is in the record's own currency: what a transaction moved, a balance, what is spent of
+// a budget or category, what a goal has, what a bill asks. It is nil for a to-do.
+Amount*money.Money
+// Of is the limit of a budget or the target of a goal, and Used how much of it that is in whole
+// percent, rounded down.
+Of*money.Money
+Usedint
+}
+type Seed struct {
+// TileID is the tile to change. The other fields are then ignored.
+TileIDstring
+// From is where a new tile starts: the id of a Ready, a Kind, or the id of a tile to copy. A
+// copy stands on no board. Empty is Figure.
+Fromstring
+// Figure is the name of the figure a new tile shows.
+Figurestring
+// PlaceID is the board a new tile is for.
+PlaceIDstring
+}
+type Shown struct {
+ID, Titlestring
+KindKind
+WidthWidth
+Todaytime.Time
+// About is the account, category, tag, member or field value it is limited to, in the words of
+// the household. Empty is no limit.
+Aboutstring
+LinkLink
+// Waiting is true for a preview in which something still has to be chosen.
+Waitingbool
+// Empty is true when it works and there is nothing to show, such as no transactions this month.
+Emptybool
+// Missing lists the currencies, sorted and without repeats, without an exchange rate, whose
+// amounts are left out.
+Missing[]string
+// Trouble is why there is nothing else here. NoRate is never one: the rest is shown.
+Trouble*Trouble
+
+Lines[]LineShown
+Rows[]Row
+Moreint// records beyond Rows
+SaysMessage
+Points[]Point
+Slices[]Slice
+Text[]Block
+FileFileShown
+Button*ButtonShown
+Parts[]Shown
+// Steps says what came out of each step, in the order of the draft, for the form.
+Steps[]StepShown
+}
+type Slice struct {
+ID, Namestring
+Restbool
+ValueValue
+Hundredthsint
+}
+type Step struct {
+IDstring
+// Name is what later formulas call it. It is optional and differs from every figure and step.
+Namestring
+KindStepKind
+// From are the ids of the steps it takes from. Empty is the step before it.
+From[]string
+OfListed
+Formulastring
+Columnstring
+TestTest
+Valuestring
+SumSum
+Bystring
+AsKind
+PressPressed
+}
+type StepKind string
+type StepShown struct {
+IDstring
+// Rows is -1 when the result is a value. Grouped says that each row stands for several records.
+Rowsint
+Groupedbool
+Value*Value
+// Columns are what a step after it can keep, add up and sort.
+Columns[]Column
+Problem*kernel.Problem
+}
+type Subject string
+type Sum string
+type Test string
+type TileRow struct {
+ID, Titlestring
+KindKind
+// Places are the boards it stands on, Home first and then in the order of the pages.
+Places[]Place
+// Value is its first figure, nil for a tile without figures or one that cannot be worked out.
+Value*Value
+// Trouble is nil for a tile that works.
+Trouble*Trouble
+}
+type Time string
+type Trouble struct {
+KindTroubleKind
+ID, Titlestring
+// Figure is true when it is about a figure and not about a tile.
+Figurebool
+// Currencies are sorted and without repeats.
+Currencies[]string
+Problem*kernel.Problem
+}
+type TroubleKind string
+type Use struct {
+KindUseKind
+ID, Titlestring
+}
+type UseKind string
+type Value struct {
+KindValueKind
+Moneymoney.Money
+Hundredthsint64
+Yesbool
+Daytime.Time
+}
+type ValueKind string
+type View struct {
+// From and To are both included. Both zero is the current calendar month.
+From, Totime.Time
+// MemberID limits a tile to the records of one member and the shared ones, unless the tile is
+// about a member itself. Empty is the whole household.
+MemberIDstring
+}
+type Width int
+type Words struct {
+Textstring
+Value*Value
+Linkstring
+Problem*kernel.Problem
+}
