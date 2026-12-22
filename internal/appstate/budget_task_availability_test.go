@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/freshness"
@@ -49,8 +47,11 @@ func budgetTaskApp(t *testing.T) (*App, time.Time, domain.Budget) {
 
 func existingOverspentTask(t *testing.T, a *App, now time.Time, b domain.Budget) domain.Task {
 	t.Helper()
-	rates := currency.Rates{Base: "USD", Rates: a.Settings().FXRates}
-	suggestions := tasksuggest.Scan(nil, budgeting.NewNettedLedger(a.Transactions(), a.TxnLinks()), a.Budgets(), freshness.Windows{}, rates, now, time.Sunday)
+	in, err := a.BudgetViewInput(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suggestions := tasksuggest.Scan(nil, a.Budgets(), freshness.Windows{}, in)
 	for _, suggestion := range suggestions {
 		if suggestion.Kind != tasksuggest.KindOverspentBudget || suggestion.RelatedID != b.ID {
 			continue

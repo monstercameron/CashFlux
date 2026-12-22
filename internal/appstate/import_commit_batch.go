@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/validate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -283,13 +284,12 @@ func (a *App) planImportEffects(txns []domain.Transaction, ruleHits map[string]i
 		}
 		local = append(local, w)
 	}
-	defs := a.CustomFieldDefsFor("transaction")
+	names := txncontext.Dataset{Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs()}
 	tasks := a.Tasks()
 	sliceStart := time.Now()
 	for i := range txns {
 		original := txns[i]
-		ctx := workflow.Context{Vars: taskResolveEventVars(nil, original, nil, defs), Strs: map[string]string{}, TxnID: original.ID}
-		addTaskResolveTransactionStrings(a, ctx.Strs, original, defs)
+		ctx := txncontext.New(original, names)
 		for _, w := range local {
 			effects, matched, err := workflow.Plan(w, ctx)
 			if err != nil {

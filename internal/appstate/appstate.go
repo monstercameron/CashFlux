@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"os"
 	"reflect"
 	"slices"
@@ -41,15 +40,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/logging"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/revalue"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/services"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
-	"github.com/monstercameron/CashFlux/internal/tasksort"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/txnmove"
 	"github.com/monstercameron/CashFlux/internal/validate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -1955,25 +1953,9 @@ func (a *App) Placements(surface string) []domain.Placement {
 // name or adding new ones. So a user's edit to a formula like net_worth is stored
 // in the DB and travels with export, while built-ins remain the seed.
 func (a *App) Molecules() []domain.Molecule {
-	out := engineenv.DefaultMolecules()
 	persisted, err := a.store.ListMolecules()
 	a.logErr("molecules", err)
-	if len(persisted) == 0 {
-		return out
-	}
-	idx := map[string]int{}
-	for i, m := range out {
-		idx[m.Name] = i
-	}
-	for _, p := range persisted {
-		if i, ok := idx[p.Name]; ok {
-			out[i] = p
-		} else {
-			idx[p.Name] = len(out)
-			out = append(out, p)
-		}
-	}
-	return out
+	return engineenv.WithDefaultMolecules(persisted)
 }
 
 // reservedVarNames are the built-in variable names a molecule may not take:
@@ -2210,73 +2192,10 @@ func (a *App) WorkflowVariableNames() []string {
 // txn_category/txn_account/txn_tags, and transaction-mutating actions know which
 // transaction to change.
 func (a *App) txnContext(t domain.Transaction) workflow.Context {
-	ctx := workflow.Context{Vars: a.engineVars(), Strs: map[string]string{"txn_account": "", "txn_category": ""}, TxnID: t.ID}
-	div := 1.0
-	for i := 0; i < currency.Decimals(t.Amount.Currency); i++ {
-		div *= 10
-	}
-	amt := float64(t.Amount.Amount) / div
-	ctx.Vars["txn_amount"] = amt
-	ctx.Vars["txn_abs"] = math.Abs(amt)
-	// What this merchant normally charges, and how this charge compares (C405).
-	// Without these, a condition can only ever test a fixed dollar threshold,
-	// which cannot express "my subscription went up" — the number that matters is
-	// different for every merchant. txn_vs_typical is a multiple: 1.0 is business
-	// as usual, 1.2 is twenty percent more than normal.
-	//
-	// Both read 0 when the merchant has too little history to have a normal. That
-	// is deliberate and it is why the composer's help says to pair the ratio with
-	// a floor: `txn_vs_typical > 1.15` is false at 0, so a first-ever charge never
-	// fires a price-hike workflow.
-	if typical, ok := payeebase.Typical(a.Transactions(), t); ok {
-		ctx.Vars["txn_payee_typical"] = float64(typical) / div
-		ctx.Vars["txn_vs_typical"] = math.Abs(float64(t.Amount.Amount)) / float64(typical)
-	} else {
-		ctx.Vars["txn_payee_typical"] = 0
-		ctx.Vars["txn_vs_typical"] = 0
-	}
-	ctx.Strs["txn_payee"] = t.Payee
-	ctx.Strs["txn_desc"] = t.Desc
-	ctx.Strs["txn_tags"] = strings.Join(t.Tags, ",")
-	for _, ac := range a.Accounts() {
-		if ac.ID == t.AccountID {
-			ctx.Strs["txn_account"] = ac.Name
-			break
-		}
-	}
-	for _, c := range a.Categories() {
-		if c.ID == t.CategoryID {
-			ctx.Strs["txn_category"] = c.Name
-			break
-		}
-	}
-	// The triggering transaction's OWN custom-field values override the
-	// period-wide cf_txn_* sums the engine surface carries (those answer "the
-	// household total this period", not "this transaction"): numbers as-is,
-	// yes/no as 1/0, text and choices into Strs so contains(cf_txn_project,
-	// "x") works. A field the transaction doesn't carry reads 0 / "".
-	for _, def := range a.CustomFieldDefsFor("transaction") {
-		name := "cf_txn_" + def.Key
-		switch def.Type {
-		case customfields.TypeNumber:
-			ctx.Vars[name] = 0
-			switch n := t.Custom[def.Key].(type) {
-			case float64:
-				ctx.Vars[name] = n
-			case int:
-				ctx.Vars[name] = float64(n)
-			}
-		case customfields.TypeBool:
-			ctx.Vars[name] = 0
-			if b, ok := t.Custom[def.Key].(bool); ok && b {
-				ctx.Vars[name] = 1
-			}
-		default: // text / date / choice
-			s, _ := t.Custom[def.Key].(string)
-			ctx.Strs[name] = s
-		}
-	}
-	return ctx
+	return txncontext.New(t, txncontext.Dataset{
+		Vars: a.engineVars(), Transactions: a.Transactions(),
+		Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs(),
+	})
 }
 
 // RunWorkflow plans a workflow against the current figures and, unless dryRun,
@@ -4058,23 +3977,6 @@ func (a *App) PutTask(t domain.Task) error {
 	return nil
 }
 
-// ReorderTask moves a task to another sibling's position (drag-and-drop in the "Custom
-// order" view), persisting only the tasks whose manual Order changed. A drop onto a
-// non-sibling (different parent), onto itself, or onto a missing task is a safe no-op.
-func (a *App) ReorderTask(srcID, targetID string) error {
-	changed, ok := tasksort.Reorder(a.Tasks(), srcID, targetID)
-	if !ok {
-		return nil
-	}
-	for _, t := range changed {
-		if err := a.PutTask(t); err != nil {
-			return fmt.Errorf("appstate: reorder task: %w", err)
-		}
-	}
-	a.log.Info("tasks reordered", "src", srcID, "target", targetID, "changed", len(changed))
-	return nil
-}
-
 // CreateFreshnessReminderTask creates the to-do generated from the dashboard's
 // stale-balance nudge.
 func (a *App) CreateFreshnessReminderTask(title string) (domain.Task, error) {
@@ -4099,8 +4001,9 @@ func (a *App) DeleteTask(id string) error {
 
 // CompleteTask marks the task identified by id as done and, if the task has a
 // non-empty Recurrence, atomically saves a fresh open successor via
-// taskrecur.NextOccurrence. nextID must be a freshly-generated ID (e.g.
-// id.New()); now is the reference time used when the task has no Due date.
+// taskrecur.NextOccurrence. An empty nextID makes one from the task's own; now is
+// the reference time used when the task has no Due date. Completing a task that is
+// already done changes nothing.
 //
 // Re-opening a done task (StatusDone → StatusOpen) must go through PutTask
 // directly; only the open→done transition spawns a successor.
@@ -4120,6 +4023,12 @@ func (a *App) CompleteTask(taskID, nextID string, now time.Time) error {
 	}
 	if !ok {
 		return fmt.Errorf("task %q not found", taskID)
+	}
+	if found.Status == domain.StatusDone {
+		return nil
+	}
+	if nextID == "" {
+		nextID = taskrecur.NextID(taskID)
 	}
 	found.Status = domain.StatusDone
 	if next, spawn := taskrecur.NextOccurrence(found, nextID, now); spawn {

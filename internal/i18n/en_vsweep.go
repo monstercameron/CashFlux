@@ -279,8 +279,6 @@ var vSweepKeys = Catalog{
 	"todo.viewDelete":        "Delete this saved view",
 	"todo.viewDeleteConfirm": "Delete the saved view \"%s\"? Your to-dos are not affected.",
 	"todo.viewDeleted":       "Deleted the view \"%s\".",
-	"todo.viewNeedsName":     "A saved view needs a name.",
-	"todo.viewTooMany":       "You can save up to %d views. Delete one to make room.",
 	"todo.filters":           "Filters",
 	"todo.filtersTitle":      "Filter and sort to-dos",
 	"todo.filtersActiveAria": "Filters — %d active",

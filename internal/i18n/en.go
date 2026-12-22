@@ -3087,7 +3087,6 @@ var english = Catalog{
 	"todo.doneLabel":         "Done",
 	"todo.dueTodayShort":     "Today",
 	"todo.titleLabel":        "Task",
-	"todo.titleRequired":     "Enter what needs doing.",
 	"todo.detailsHead":       "Details",
 	"todo.notesCompose":      "Add details, links, anything…",
 	"todo.collapse":          "Hide sub-tasks",

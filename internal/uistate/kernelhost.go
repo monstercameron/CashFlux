@@ -7,6 +7,7 @@ package uistate
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -44,9 +45,36 @@ func Kernel() (*apphost.Host, error) {
 
 type redraw struct{}
 
-func (redraw) Committed(context.Context, kernel.Receipt) {
+func (redraw) Committed(_ context.Context, receipt kernel.Receipt) {
 	RequestPersist()
 	BumpDataRevision()
+	// What a reaction decided for the person, for example that a task closed by itself. A page
+	// that says something about the same command afterwards takes the notice's place.
+	if text := KernelNotices(receipt.Notices); text != "" {
+		PostNotice(text, false)
+	}
+}
+
+// KernelNotices returns the wording for a receipt's notices. Notice codes are copy keys.
+func KernelNotices(notices []kernel.Notice) string {
+	texts := make([]string, len(notices))
+	for i, notice := range notices {
+		texts[i] = T(notice.Code, copyArgs(notice.Args)...)
+	}
+	return strings.Join(texts, " ")
+}
+
+// PostKernelUndo shows a toast whose Undo button takes a kernel command back.
+func PostKernelUndo(text string, receipt kernel.Receipt) {
+	PostUndoableAction(text, func() {
+		host, err := Kernel()
+		if err == nil {
+			_, err = host.Kernel.Undo(context.Background(), receipt)
+		}
+		if err != nil {
+			PostNotice(KernelProblem(err), true)
+		}
+	})
 }
 
 // KernelProblem returns the wording for an error from the kernel. Problem codes are copy keys.

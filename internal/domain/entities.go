@@ -1708,6 +1708,10 @@ type Task struct {
 	// a fresh open occurrence is created with Due advanced one cadence step.
 	// Empty (zero value) means the task is a one-shot and no successor is spawned.
 	Recurrence RecurringCadence `json:"recurrence,omitempty"`
+	// AnchorDay is the day of the month a repeating task belongs on when a shorter month
+	// made this occurrence earlier: 31 on the 28 February occurrence of a task due on the
+	// last day of each month. 0 means Due itself is the anchor. Additive.
+	AnchorDay int `json:"anchorDay,omitempty"`
 	// ReminderLeadDays is how many days before Due the task should start surfacing
 	// in the in-app needs-attention digest. 0 (the zero value) means remind on the
 	// due date itself; a positive value opens the reminder window that many days

@@ -68,9 +68,9 @@ func TodoCalDayChip(props todoCalDayChipProps) ui.Node {
 		cls += " is-done"
 	}
 	return Button(ClassStr(cls), Type("button"),
-		Attr("data-testid", "todo-cal-chip-"+t.ID), Title(t.Title), OnClick(open),
+		Attr("data-testid", "todo-cal-chip-"+t.ID), Title(taskRowDisplayTitle(t)), OnClick(open),
 		Span(css.Class("tcal-chip-dot"), Attr("aria-hidden", "true")),
-		Span(css.Class("tcal-chip-title"), t.Title),
+		Span(css.Class("tcal-chip-title"), taskRowDisplayTitle(t)),
 	)
 }
 

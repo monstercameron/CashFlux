@@ -83,32 +83,25 @@ func TestPrimaryTodoEmptyViewsAndKeyedRowState(t *testing.T) {
 	}
 }
 
-type primaryTodoSuggestionsProps struct {
-	App *appstate.App
-	Now time.Time
-}
-
-func primaryTodoSuggestionsFixture(props primaryTodoSuggestionsProps) ui.Node {
-	return todoSuggestStripAt(props.App, props.Now)
-}
+func primaryTodoSuggestionsFixture(app *appstate.App) ui.Node { return todoSuggestStrip(app) }
 
 func TestPrimaryTodoSuggestionsRefreshAtFreshnessDeadlineWithoutWrite(t *testing.T) {
 	app := primaryTodoNotificationsApp(t)
-	deadline := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	const left = 300 * time.Millisecond
 	account := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
-		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, BalanceAsOf: deadline.AddDate(0, 0, -30)}
+		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, BalanceAsOf: time.Now().AddDate(0, 0, -30).Add(left)}
 	if err := app.PutAccount(account); err != nil {
 		t.Fatal(err)
 	}
-	props := primaryTodoSuggestionsProps{App: app, Now: deadline.Add(-time.Nanosecond)}
 	f := render.New(t)
-	f.Render(ui.CreateElement(primaryTodoSuggestionsFixture, props))
+	f.Render(ui.CreateElement(primaryTodoSuggestionsFixture, app))
 	if byTestID(f, "div", "todo-suggest-strip") != nil {
 		t.Fatal("fresh account suggested a stale-balance task")
 	}
 	revision := app.Rev()
-	props.Now = deadline.Add(time.Nanosecond)
-	f.Render(ui.CreateElement(primaryTodoSuggestionsFixture, props))
+	time.Sleep(left + 10*time.Millisecond)
+	uistate.BumpDataRevision()
+	f.Stabilize()
 	if app.Rev() != revision {
 		t.Fatal("fixture changed stored data instead of crossing only the clock boundary")
 	}

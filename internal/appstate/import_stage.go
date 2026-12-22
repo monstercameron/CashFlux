@@ -29,6 +29,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
 	"github.com/monstercameron/CashFlux/internal/taskresolve"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/validate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -586,7 +587,7 @@ func importMerchantKey(txn domain.Transaction) string {
 }
 
 func (c importAutomationContext) event(txn domain.Transaction) workflow.Context {
-	ctx := workflow.Context{Vars: taskResolveEventVars(c.vars, txn, nil, c.defs), Strs: map[string]string{}, TxnID: txn.ID}
+	ctx := workflow.Context{Vars: txncontext.Vars(c.vars, txn, nil, c.defs), Strs: map[string]string{}, TxnID: txn.ID}
 	ctx.Strs["txn_payee"], ctx.Strs["txn_desc"] = txn.Payee, txn.Desc
 	ctx.Strs["txn_tags"] = strings.Join(txn.Tags, ",")
 	ctx.Strs["txn_account"], ctx.Strs["txn_category"] = c.accounts[txn.AccountID], c.categories[txn.CategoryID]

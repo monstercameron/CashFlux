@@ -5,11 +5,8 @@
 package screens
 
 import (
-	"errors"
-
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/taskbulk"
-	"github.com/monstercameron/CashFlux/internal/todoview"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -172,19 +169,6 @@ func todoBulkBar(props todoBulkBarProps) ui.Node {
 		),
 		undoBanner,
 	)
-}
-
-// viewSaveError turns a todoview save failure into copy a person can act on
-// (C404). The package returns sentinel errors precisely so the message can be
-// translated here rather than baked into a pure package in English.
-func viewSaveError(err error) string {
-	switch {
-	case errors.Is(err, todoview.ErrNameRequired):
-		return uistate.T("todo.viewNeedsName")
-	case errors.Is(err, todoview.ErrTooMany):
-		return uistate.T("todo.viewTooMany", todoview.MaxViews)
-	}
-	return err.Error()
 }
 
 // todoPriorityName is a priority filter value as its human label, for a filter

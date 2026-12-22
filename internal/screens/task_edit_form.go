@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -13,8 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/tasktree"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -65,7 +65,7 @@ func TaskEditForm(props TaskEditFormProps) ui.Node {
 	}
 
 	// All hooks unconditionally at stable positions.
-	titleS := ui.UseState(t.Title)
+	titleS := ui.UseState(taskRowDisplayTitle(t))
 	prioS := ui.UseState(initPrio)
 	dueS := ui.UseState(dueISO)
 	notesS := ui.UseState(t.Notes)
@@ -75,6 +75,7 @@ func TaskEditForm(props TaskEditFormProps) ui.Node {
 	remindS := ui.UseState(strconv.Itoa(t.ReminderLeadDays))
 	memberS := ui.UseState(t.MemberID)
 	errS := ui.UseState("")
+	stampS := ui.UseState(taskStamp(props.TaskID))
 
 	onTitle := ui.UseEvent(func(v string) { titleS.Set(v) })
 	onDue := ui.UseEvent(func(v string) { dueS.Set(v) })
@@ -90,106 +91,51 @@ func TaskEditForm(props TaskEditFormProps) ui.Node {
 	cancel := ui.UseEvent(Prevent(func() { done() }))
 
 	toggleStatus := ui.UseEvent(Prevent(func() {
-		if app == nil || !found {
+		if !found {
 			return
 		}
-		if t.Status == domain.StatusDone {
-			updated := t
-			updated.Status = domain.StatusOpen
-			if err := app.PutTask(updated); err != nil {
-				errS.Set(err.Error())
-				return
-			}
-		} else {
-			if err := app.CompleteTask(t.ID, id.New(), time.Now()); err != nil {
-				errS.Set(err.Error())
-				return
-			}
+		current := taskStamp(t.ID) == stampS.Get()
+		errS.Set(setTaskDone(t.ID, t.Status != domain.StatusDone))
+		if current {
+			// The status is not part of the form, so what is typed so far can still be saved.
+			stampS.Set(taskStamp(t.ID))
 		}
-		uistate.BumpDataRevision()
 	}))
 
 	deleteTask := ui.UseEvent(Prevent(func() {
-		if app == nil || !found {
+		if !found {
 			return
 		}
 		name := strings.TrimSpace(titleS.Get())
 		if name == "" {
 			name = uistate.T("todo.thisTask")
 		}
-		uistate.ConfirmModal(uistate.T("todo.deleteConfirm", name), true, func(ok bool) {
-			if !ok {
-				return
+		removeTask(t.ID, name, func(problem string) {
+			errS.Set(problem)
+			if problem == "" {
+				done()
 			}
-			tasks := app.Tasks()
-			for _, desc := range tasktree.Descendants(tasks, t.ID) {
-				_ = app.DeleteTask(desc)
-			}
-			if err := app.DeleteTask(t.ID); err != nil {
-				errS.Set(err.Error())
-				return
-			}
-			uistate.BumpDataRevision()
-			done()
 		})
 	}))
 
 	save := ui.UseEvent(Prevent(func() {
-		if app == nil {
+		fields := taskFields{Title: titleS.Get(), Notes: notesS.Get(), Due: dueS.Get(), Priority: prioS.Get(), LinkKind: linkTypeS.Get(),
+			LinkID: linkIDS.Get(), MemberID: memberS.Get(), Repeat: recurS.Get(), Remind: remindS.Get()}
+		if fields.Title == taskRowDisplayTitle(t) {
+			fields.Title = t.Title // untouched, so it stays translatable
+		}
+		problem := withTasks(func(ctx context.Context, api tasks.API) error {
+			input, err := fields.input()
+			if err != nil {
+				return err
+			}
+			_, err = api.Edit(ctx, tasks.Edit{ID: props.TaskID, Stamp: stampS.Get(), Fields: input})
+			return err
+		})
+		errS.Set(problem)
+		if problem == "" {
 			done()
-			return
 		}
-		if strings.TrimSpace(titleS.Get()) == "" {
-			errS.Set(uistate.T("todo.titleRequired"))
-			return
-		}
-		for _, tt := range app.Tasks() {
-			if tt.ID != props.TaskID {
-				continue
-			}
-			tt.Title = strings.TrimSpace(titleS.Get())
-			if p := domain.TaskPriority(prioS.Get()); p.Valid() {
-				tt.Priority = p
-			}
-			if ds := strings.TrimSpace(dueS.Get()); ds != "" {
-				d, derr := dateutil.ParseDate(ds)
-				if derr != nil {
-					errS.Set(uistate.T("todo.invalidDue"))
-					return
-				}
-				tt.Due = d
-			} else {
-				tt.Due = time.Time{}
-			}
-			tt.Notes = strings.TrimSpace(notesS.Get())
-			tt.MemberID = memberS.Get()
-			rt := domain.RelatedType(linkTypeS.Get())
-			if rt == domain.RelatedNone || rt == "" {
-				tt.RelatedType = domain.RelatedNone
-				tt.RelatedID = ""
-			} else {
-				tt.RelatedType = rt
-				tt.RelatedID = linkIDS.Get()
-			}
-			if !tt.Due.IsZero() {
-				tt.Recurrence = domain.RecurringCadence(recurS.Get())
-				if n, perr := strconv.Atoi(remindS.Get()); perr == nil {
-					tt.ReminderLeadDays = n
-				} else {
-					tt.ReminderLeadDays = 0
-				}
-			} else {
-				tt.Recurrence = ""
-				tt.ReminderLeadDays = 0
-			}
-			if err := app.PutTask(tt); err != nil {
-				errS.Set(err.Error())
-				return
-			}
-			break
-		}
-		uistate.BumpDataRevision()
-		done()
 	}))
 
 	if app == nil || !found {
@@ -229,7 +175,7 @@ func TaskEditForm(props TaskEditFormProps) ui.Node {
 	case curType == domain.RelatedAccount:
 		entitySelect = taskAccountLinkPicker("task-edit-link-account-"+t.ID, app.Accounts(), linkIDS.Get(), func(id string) { linkIDS.Set(id) })
 	case curType != domain.RelatedNone && curType != "":
-		entityOpts := buildEntitySelectOptions(curType, linkIDS.Get(), app.Budgets(), app.Goals(), app.Transactions())
+		entityOpts := buildEntitySelectOptions(curType, linkIDS.Get(), app.Budgets(), app.Goals(), app.Transactions(), pr)
 		entitySelect = uiw.SelectInput(uiw.SelectInputProps{
 			Options: entityOpts, Selected: linkIDS.Get(),
 			OnChange: func(v string) { linkIDS.Set(v) }, AriaLabel: uistate.T("todo.linkEntity"),

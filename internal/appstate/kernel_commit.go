@@ -38,7 +38,10 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 				failures = append(failures, err)
 				continue
 			}
-			added = append(added, txn)
+			// A balance correction is not something that happened, so nothing follows from it.
+			if !txn.IsBalanceCheckpoint() {
+				added = append(added, txn)
+			}
 		}
 	}
 	if links {
@@ -53,7 +56,6 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 	}
 	for _, txn := range added {
 		a.applySinkingFundDrawdown(txn)
-		a.resolveTasksForTxn(txn)
 	}
 	if len(added) == 1 {
 		a.RunTriggered(workflow.TriggerTxnAdded, &added[0])

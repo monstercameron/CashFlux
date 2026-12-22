@@ -58,7 +58,8 @@ func TestINT3ConsumersKeepExplicitRefundScope(t *testing.T) {
 			if field.Values[0] != expectedPercent {
 				t.Fatalf("widget percent=%v want %v", field.Values[0], expectedPercent)
 			}
-			suggestions := tasksuggest.Scan(nil, ledger, []domain.Budget{b}, freshness.Windows{}, rates, now, time.Sunday)
+			suggestions := tasksuggest.Scan(nil, []domain.Budget{b}, freshness.Windows{},
+				budgeting.ViewInput{Ledger: &ledger, Period: budgeting.ViewPeriod{Anchor: now, Now: now}, Rates: rates, Base: "USD"})
 			over := false
 			for _, s := range suggestions {
 				if s.Kind == tasksuggest.KindOverspentBudget {

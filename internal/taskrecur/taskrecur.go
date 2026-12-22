@@ -5,8 +5,11 @@
 package taskrecur
 
 import (
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -20,8 +23,9 @@ import (
 // newID (keeping ID generation outside pure logic so the package stays testable
 // and deterministic).
 //
-// Due advancement base: if done.Due is set the next Due is done.Recurrence.Next(done.Due),
-// preserving the original calendar anchor even when the task is completed late.
+// Due advancement base: if done.Due is set the next Due is one cadence step after it,
+// preserving the original calendar anchor even when the task is completed late. A series on
+// the 31st uses the last day of a shorter month and returns to the 31st afterwards.
 // If done.Due is zero (no due date was ever set) now is used as the base instead,
 // so the next occurrence gets a sensible near-future anchor rather than the zero
 // time.
@@ -34,12 +38,13 @@ func NextOccurrence(done domain.Task, newID string, now time.Time) (domain.Task,
 	if base.IsZero() {
 		base = now
 	}
+	due, anchorDay := step(done.Recurrence, dateutil.DayStart(base), done.AnchorDay)
 
 	next := domain.Task{
 		ID:          newID,
 		Title:       done.Title,
 		Notes:       done.Notes,
-		Due:         done.Recurrence.Next(base),
+		Due:         due,
 		Status:      domain.StatusOpen,
 		Priority:    done.Priority,
 		ParentID:    done.ParentID,
@@ -48,18 +53,57 @@ func NextOccurrence(done domain.Task, newID string, now time.Time) (domain.Task,
 		MemberID:    done.MemberID,
 		Source:      done.Source,
 		Recurrence:  done.Recurrence,
+		AnchorDay:   anchorDay,
 		// The reminder lead is a property of the recurring series, so each spawned
 		// occurrence inherits it and surfaces its own reminder window.
 		ReminderLeadDays: done.ReminderLeadDays,
+		// It takes the finished task's place in the household's own order.
+		Order: done.Order,
 	}
 	return next, true
+}
+
+// NextID makes the id of a series' next task from the finished one's: rent, rent~2, rent~3. The
+// same task always leads to the same next one, so it cannot be created twice.
+func NextID(id string) string {
+	if i := strings.LastIndex(id, "~"); i >= 0 {
+		if n, err := strconv.Atoi(id[i+1:]); err == nil && n > 1 && strconv.Itoa(n) == id[i+1:] {
+			return id[:i] + "~" + strconv.Itoa(n+1)
+		}
+	}
+	return id + "~2"
+}
+
+// step returns the day one cadence step after from, and the day of the month to remember when
+// that month is too short for the series.
+func step(every domain.RecurringCadence, from time.Time, anchorDay int) (time.Time, int) {
+	months := 1
+	switch every {
+	case domain.CadenceDaily, domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceSemimonthly:
+		return every.Next(from), 0
+	case domain.CadenceQuarterly:
+		months = 3
+	case domain.CadenceYearly:
+		months = 12
+	}
+	endOfMonth := dateutil.AddMonths(dateutil.MonthStart(from), 1).AddDate(0, 0, -1)
+	if anchorDay <= from.Day() || !from.Equal(endOfMonth) {
+		anchorDay = from.Day()
+	}
+	first := dateutil.AddMonths(dateutil.MonthStart(from), months)
+	last := dateutil.AddMonths(first, 1).AddDate(0, 0, -1)
+	if anchorDay > last.Day() {
+		return last, anchorDay
+	}
+	return first.AddDate(0, 0, anchorDay-1), 0
 }
 
 // ReminderDue reports whether an open task's in-app reminder window has opened as
 // of now — i.e. it is not done, has a Due date, and (Due − ReminderLeadDays) is on
 // or before now. A ReminderLeadDays of 0 means the window opens on the due date
 // itself; a positive lead opens it that many days earlier. Tasks with no Due date
-// are never reminder-due (there is nothing to count back from).
+// are never reminder-due (there is nothing to count back from). now is in the household's time
+// zone, and days are compared, so a window never opens on the evening before.
 //
 // This is the pure predicate the needs-attention digest uses to surface tasks
 // whose deadline is approaching, before they tip into overdue.
@@ -67,6 +111,6 @@ func ReminderDue(t domain.Task, now time.Time) bool {
 	if t.Status != domain.StatusOpen || t.Due.IsZero() {
 		return false
 	}
-	window := t.Due.AddDate(0, 0, -t.ReminderLeadDays)
-	return !window.After(now)
+	window := dateutil.DayStart(t.Due).AddDate(0, 0, -t.ReminderLeadDays)
+	return !window.After(dateutil.DayStart(now))
 }

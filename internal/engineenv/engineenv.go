@@ -202,6 +202,25 @@ var atomNames = []string{
 	"remaining_discretionary", // Σ money left across budgets this period (BG8; a safe-to-spend slice)
 }
 
+// WithDefaultMolecules returns the built-in compound variables with the household's own laid over
+// them: one with a built-in's name replaces it, any other is added after them.
+func WithDefaultMolecules(own []domain.Molecule) []domain.Molecule {
+	out := DefaultMolecules()
+	position := make(map[string]int, len(out)+len(own))
+	for i, m := range out {
+		position[m.Name] = i
+	}
+	for _, m := range own {
+		if i, ok := position[m.Name]; ok {
+			out[i] = m
+			continue
+		}
+		position[m.Name] = len(out)
+		out = append(out, m)
+	}
+	return out
+}
+
 // DefaultMolecules are the built-in compound variables, defined as formulas over
 // atoms. Editing or extending these (persisted in the dataset) reshapes the
 // derived figures without code changes — and keeps them auditable.
