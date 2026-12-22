@@ -4,6 +4,7 @@ package fixplan
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,10 +22,7 @@ func opening(ctx context.Context, p fixplan.Page) *design.Opening {
 	if len(p.Steps) == 0 {
 		return nil
 	}
-	out := &design.Opening{
-		Answer: whatNow(ctx, p),
-		Links:  []widgets.Action{{ID: "health", Label: kit.Msg("web.fixplan.health"), Href: "/health"}},
-	}
+	out := &design.Opening{Answer: whatNow(ctx, p)}
 	if old := p.Old; old != nil && p.CanEdit {
 		label := kit.Msg("web.fixplan.old.never", i18n.Str("account", old.Name))
 		if !old.Checked.IsZero() {
@@ -32,7 +30,30 @@ func opening(ctx context.Context, p fixplan.Page) *design.Opening {
 		}
 		out.Links = append(out.Links, widgets.Action{ID: "old", Label: label, Href: accounts("confirm", old.AccountID)})
 	}
+	if action, ok := rateless(ctx, p); ok {
+		out.Links = append(out.Links, action)
+	}
 	return out
+}
+
+// rateless leads to the debts without an interest rate, because the plan cannot place them. When
+// the step to do now is about them, they are in its list.
+func rateless(ctx context.Context, p fixplan.Page) (widgets.Action, bool) {
+	i := slices.IndexFunc(p.Steps, func(s fixplan.Step) bool { return unrated(s) > 0 })
+	if i < 0 || i == p.Now {
+		return widgets.Action{}, false
+	}
+	count := unrated(p.Steps[i])
+	debt := p.Steps[i].Debts[slices.IndexFunc(p.Steps[i].Debts, noRate)]
+	action := widgets.Action{ID: "rateless", Href: "/debt?open=" + escape(debt.AccountID),
+		Label: kit.Lit(i18n.Plural(ctx, "web.fixplan.rateless", float64(count), i18n.Str("account", debt.Name), i18n.Int("count", count)))}
+	switch {
+	case count > 1:
+		action.Href = "/debt"
+	case p.CanEdit:
+		action.Href = accounts("edit", debt.AccountID)
+	}
+	return action, true
 }
 
 // whatNow is the answer of the page: what to do about the first step that is not done.

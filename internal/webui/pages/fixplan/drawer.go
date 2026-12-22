@@ -52,10 +52,10 @@ func (p *plan) drawer(ctx context.Context) h.Node {
 // opened is a step in its drawer.
 type opened struct {
 	shape
-	there, later bool
+	there bool
 }
 
-// record says where one step stands, why it is in its place, and what has been said about it.
+// record says where one step stands, what it is good for, and what has been said about it.
 func (p *plan) record(ctx context.Context, page rx.Getter[fixplan.Page], word string, close func()) h.Node {
 	step := func(t *rx.Track) fixplan.Step {
 		if i, ok := stepAt(page(t), word); ok {
@@ -64,8 +64,8 @@ func (p *plan) record(ctx context.Context, page rx.Getter[fixplan.Page], word st
 		return fixplan.Step{}
 	}
 	return h.Key(func(t *rx.Track) opened {
-		i, ok := stepAt(page(t), word)
-		return opened{shapeOf(step(t), page(t).CanEdit), ok, i > page(t).Now}
+		_, ok := stepAt(page(t), word)
+		return opened{shapeOf(step(t), page(t).CanEdit), ok}
 	}, func(ctx context.Context, o opened) h.Node {
 		if !o.there {
 			return design.Gone(ctx, close)
@@ -73,7 +73,7 @@ func (p *plan) record(ctx context.Context, page rx.Getter[fixplan.Page], word st
 		first := step(rx.Untracked())
 		record := design.RecordOpts{
 			Answer: func(t *rx.Track) []design.Sentence { return where(ctx, step(t), page(t)) }, Close: close,
-			Sections: []design.Section{{Title: kit.Msg(whyTitle(o.later)), Body: prose("web.fixplan.why." + word)}},
+			Sections: []design.Section{{Title: kit.Msg("web.fixplan.why"), Body: prose("web.fixplan.why." + word)}},
 		}
 		if ways := p.ways(ctx, first, o.canEdit); len(ways) > 0 {
 			record.Main, record.Actions = &ways[0], ways[1:]
@@ -88,13 +88,6 @@ func (p *plan) record(ctx context.Context, page rx.Getter[fixplan.Page], word st
 		}
 		return design.Record(ctx, record)
 	})
-}
-
-func whyTitle(later bool) string {
-	if later {
-		return "web.fixplan.why.later"
-	}
-	return "web.fixplan.why.now"
 }
 
 func evidenceTitle(step fixplan.Step) string {

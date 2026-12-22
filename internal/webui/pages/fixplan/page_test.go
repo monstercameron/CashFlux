@@ -58,10 +58,14 @@ func dialogs(s *webuitest.Screen) int { return len(s.QueryAll(`[role="dialog"]`)
 func TestNameTheFirstDebt(t *testing.T) {
 	s := open(t, made(), "/plan")
 	s.WaitFor("the answer", has(s, "Pay off Visa first. You owe $2,140 on it, at 26.9% a year."))
-	for _, text := range []string{"2 of 9 steps are done", "3. Pay off expensive debt", "6 debts", "1 without an interest rate", "You said so Dec 3", "Lasts 1.3 months"} {
-		s.WaitFor(text, has(s, text))
+	s.WaitFor("the present step", has(s, "Step 3 of 9Pay off expensive debtOpen. Now. 6 debts. 1 without an interest rate"))
+	s.WaitFor("how far the plan is", has(s, "2 of 9 steps are done"))
+	said := along(s)
+	for _, want := range []string{"Done. You said so Dec 3", "Cannot be judged yet. Lasts 1.3 months", "Open. 2 debts"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("%q is not on the path:\n%s", want, said)
+		}
 	}
-	link(t, s, "How you are doing", "/health")
 	link(t, s, "Northwind Home and Garden store card was last checked Nov 17", "/accounts?confirm=store")
 	link(t, s, "Plan the payoff", "/debt")
 	if has(s, "Line of credit")() && has(s, "Money from an aunt")() {
@@ -115,7 +119,7 @@ func TestSentences(t *testing.T) {
 func TestSaveWithAGoal(t *testing.T) {
 	s := open(t, with(func(p *fixplan.Page) { p.Steps[3].State, p.Steps[3].Lack = fixplan.ToDo, nil }), "/plan?open=reserve")
 	s.WaitFor("where it stands", has(s, "$5,100 more makes it last 3 months."))
-	s.WaitFor("why", has(s, "Why later"))
+	s.WaitFor("why", has(s, "Why this step"))
 	link(t, s, "Save with a goal", "/goals?amount=5100.00&open=new&title=Emergency+fund")
 	link(t, s, "Move money", "/accounts?open=transfer")
 }
@@ -138,7 +142,7 @@ func TestEveryStepOpens(t *testing.T) {
 		}
 		for _, word := range words {
 			s := open(t, api, "/plan?open="+word)
-			s.WaitFor(word, func() bool { return dialogs(s) == 1 && (has(s, "Why now")() || has(s, "Why later")()) })
+			s.WaitFor(word, func() bool { return dialogs(s) == 1 && has(s, "Why this step")() })
 			if strings.Contains(s.Text(), "web.fixplan") {
 				t.Errorf("%s: a message has no wording: %s", word, s.Text())
 			}

@@ -70,7 +70,7 @@ func (p *plan) now(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 		}
 		return widgets.Panel(ctx, widgets.PanelOpts{
 			Common: kit.Common{ID: "step", Size: kit.SizeLg, Attrs: []h.Item{h.TabIndex(-1), h.OnMount(p.follow(ctx))}},
-			Title:  title, Badge: over, HeadingLevel: 2, Variant: widgets.PanelRaised,
+			Title:  title, Subtitle: over, HeadingLevel: 2, Variant: widgets.PanelRaised,
 			Body: func(ctx context.Context) h.Node {
 				main, aside := p.parts(ctx, s, step)
 				if len(aside) == 0 {
@@ -119,7 +119,11 @@ func (p *plan) parts(ctx context.Context, s shape, step rx.Getter[fixplan.Step])
 	default:
 		main = append(main, prose("web.fixplan.why."+string(s.kind)))
 	}
-	if s.state != fixplan.FindOut && hasEvidence(now) {
+	switch {
+	case s.state == fixplan.FindOut || !hasEvidence(now):
+	case s.kind == fixplan.Deductibles: // the cash is what one compares with to answer
+		main = append(main, evidence(step, s.canEdit))
+	default:
 		aside = append(aside, evidence(step, s.canEdit))
 	}
 	if actions := p.ways(ctx, now, s.canEdit); len(actions) > 0 {

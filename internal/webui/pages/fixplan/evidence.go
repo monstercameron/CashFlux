@@ -57,12 +57,14 @@ func hasEvidence(s fixplan.Step) bool {
 func unrated(step fixplan.Step) int {
 	count := 0
 	for _, debt := range step.Debts {
-		if step.Kind == fixplan.ExpensiveDebt && debt.Rate == nil && !debt.Overdrawn {
+		if step.Kind == fixplan.ExpensiveDebt && noRate(debt) {
 			count++
 		}
 	}
 	return count
 }
+
+func noRate(debt fixplan.Debt) bool { return debt.Rate == nil && !debt.Overdrawn }
 
 // newest is a value that may have gone while its place is still on screen.
 func newest[T any](value *T) T {
@@ -139,6 +141,8 @@ func savings(ctx context.Context, s rx.Getter[fixplan.Savings], kind fixplan.Ste
 				Label:  kit.Msg("web.fixplan.saved"),
 				Value:  rx.Const(float64(now.Percent)), // float: the length of a bar
 				Format: func(float64) string { return strconv.Itoa(now.Percent) + "%" },
+				// Without ranges Meter still writes one under the bar, so this takes its place.
+				MidLabel: kit.Lit(have(ctx, now)),
 			}))
 		}
 		if kind == fixplan.Reserve {
@@ -146,6 +150,11 @@ func savings(ctx context.Context, s rx.Getter[fixplan.Savings], kind fixplan.Ste
 		}
 		return h.Fragment(parts...)
 	})
+}
+
+// have is what there is of a target.
+func have(ctx context.Context, s fixplan.Savings) string {
+	return i18n.T(ctx, "web.fixplan.have", i18n.Str("cash", design.AmountText(s.Cash.Amount)), i18n.Str("target", design.AmountText(newest(s.Target))))
 }
 
 // lines tells apart savings that read differently.

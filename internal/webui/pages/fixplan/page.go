@@ -2,7 +2,7 @@
 
 // Package fixplan is the page that is Fix my finances, which says what to do first. page.go holds
 // the page, answer.go the sentence at the top, step.go the step to do now with its evidence in
-// evidence.go and its buttons in ways.go, steps.go the whole plan, drawer.go what opens beside it,
+// evidence.go and its buttons in ways.go, steps.go the path of all steps, drawer.go what opens beside it,
 // and copy.go the wording.
 package fixplan
 
@@ -60,7 +60,10 @@ func (p *plan) more(t *rx.Track) []widgets.MenuEntry {
 	if page, ok := p.data.Get(t); !ok || page.Empty {
 		return nil
 	}
-	return []widgets.MenuEntry{{ID: openPlans, Label: kit.Msg("web.fixplan.plan"), OnSelect: func() { p.rc.SetQuery(design.OpenKey, openPlans) }}}
+	return []widgets.MenuEntry{
+		{ID: openPlans, Label: kit.Msg("web.fixplan.plan"), OnSelect: func() { p.rc.SetQuery(design.OpenKey, openPlans) }},
+		{ID: "health", Label: kit.Msg("web.fixplan.health"), OnSelect: func() { p.rc.Navigate("/health") }},
+	}
 }
 
 // contents says which parts there are to draw.
@@ -74,12 +77,12 @@ func (p *plan) body(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 		if c.empty {
 			return nothingYet(ctx, c.canEdit)
 		}
-		// The step to do now is the one thing to do here, so it has the whole width.
-		items := []part{func(ctx context.Context) h.Node { return p.now(ctx, page) }}
-		if c.finished {
-			items = nil
+		items := []part{func(ctx context.Context) h.Node { return p.path(ctx, page) }}
+		if !c.finished {
+			// It is the one thing to do here, so it has the whole width.
+			items = append(items, func(ctx context.Context) h.Node { return p.now(ctx, page) })
 		}
-		items = append(items, func(ctx context.Context) h.Node { return steps(ctx, page) }, creditReports)
+		items = append(items, creditReports)
 		return widgets.Stack(ctx, widgets.StackOpts{Items: items})
 	})
 }

@@ -40,6 +40,31 @@ func show(t *testing.T, app *webuitest.App, api fixplan.API, address string) *we
 	return app.Open(t, "/plan", address, page.Page(api), page.Copy)
 }
 
+// here is the name of the present step on the path.
+func here(s *webuitest.Screen) string {
+	for _, stop := range s.QueryAll(`[data-here="true"]`) {
+		return stop.Text()
+	}
+	return ""
+}
+
+// along walks the path from its start with the keyboard and returns what it reads out.
+func along(s *webuitest.Screen) string {
+	s.WaitFor("the path", func() bool { return len(s.QueryAll(`[data-path] [role="slider"]`)) > 0 })
+	path := s.QueryAll(`[data-path] [role="slider"]`)[0]
+	var said []string
+	path.KeyDown("Home")
+	for range s.QueryAll("[data-path] li") {
+		s.Flush()
+		text, _ := path.Attr("aria-valuetext")
+		said = append(said, text)
+		path.KeyDown("ArrowRight")
+	}
+	path.KeyDown("Escape")
+	s.Flush()
+	return strings.Join(said, "\n")
+}
+
 // The seven debts of the example, judged by hand from their yearly rates: 24.99%, 19.9%, 7.4% and
 // 6.9% are 6% or more, 5.5% and the 4.1% of the mortgage are less, and the loan of the parents
 // has no rate.
@@ -66,19 +91,21 @@ func TestJudgeTheDebtsOfTheExample(t *testing.T) {
 		}
 	}
 	s := show(t, app, api, "/plan")
-	s.WaitFor("the debts known to be expensive", has(s, "4 debts"))
-	s.WaitFor("the one nobody can judge", has(s, "1 without an interest rate"))
-	s.WaitFor("the cheap ones", has(s, "2 debts"))
+	said := along(s)
+	for _, want := range []string{"Step 3 of 9: Pay off expensive debt, Open. 4 debts. 1 without an interest rate", "Step 9 of 9: Pay off cheap debt, Open. 2 debts"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("%q is not on the path:\n%s", want, said)
+		}
+	}
+	link(t, s, "Loan from Priya's parents has no interest rate", "/accounts?edit=acct-familyloan")
 }
 
 func TestAnswerQuestions(t *testing.T) {
 	app, api := sample(t)
 	s := show(t, app, api, "/plan")
 	s.WaitFor("the lead", has(s, "Answer 2 questions to see what comes next."))
-	for _, text := range []string{"Question 1 of 2", "Question 2 of 2", "Later"} {
-		s.WaitFor(text, has(s, text))
-	}
-	if got := strings.Count(s.Text(), "Question"); got != 3 { // the one in hand, and both in the list
+	s.WaitFor("the place on the path", func() bool { return here(s) == "Cover your insurance deductibles" })
+	if got := strings.Count(s.Text(), "Question"); got != strings.Count(s.Text(), "Question 1 of 2") || got != 2 { // on the path and over the question
 		t.Errorf("%d places say Question: %s", got, s.Text())
 	}
 	if strings.Count(s.Text(), "steps is done") != 1 {
@@ -87,12 +114,18 @@ func TestAnswerQuestions(t *testing.T) {
 	s.Press("button", "Yes")
 	s.WaitFor("the next question", has(s, "Do you get all the money your employer adds to your retirement savings?"))
 	s.WaitFor("the focus on it", func() bool { return s.FocusedID() == "step" })
+	s.WaitFor("the next place on the path", func() bool { return here(s) == "Get all of your employer's money" })
 	s.Press("button", "Not sure")
 	s.WaitFor("where to look", has(s, "Ask whoever does your pay"))
 	link(t, s, "Add a to-do", "/todo?open=new&title=Ask+what+my+employer+adds+for+retirement")
 	s.Press("button", "Does not apply")
 	s.WaitFor("the first debt", has(s, "Pay off Rewards Credit Card first."))
+	s.WaitFor("its place on the path", func() bool { return here(s) == "Pay off expensive debt" })
 	s.WaitFor("why one debt is unsure", has(s, "nobody can say whether a debt is expensive"))
+	link(t, s, "Add rate", "/accounts?edit=acct-familyloan")
+	if has(s, "Loan from Priya's parents has no interest rate")() {
+		t.Error("the page asks twice for one interest rate")
+	}
 	if strings.Contains(s.Text(), "Question") {
 		t.Error("a step that comes later is called a question")
 	}
@@ -120,5 +153,5 @@ func TestChooseAPlan(t *testing.T) {
 	s.User.Click(s.QueryAll(`input[value="ramsey"]`)[0])
 	s.Press("button", "Use this plan")
 	s.WaitFor("the drawer to close", func() bool { return dialogs(s) == 0 })
-	s.WaitFor("the other plan", has(s, "2. Pay off every debt but the house"))
+	s.WaitFor("the other plan", func() bool { return here(s) == "Pay off every debt but the house" })
 }
