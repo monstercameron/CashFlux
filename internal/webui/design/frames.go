@@ -38,7 +38,7 @@ func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Nod
 
 // leadToStep moves the focus to the answer when a page of several steps shows another one, and to
 // the title when the step has no answer. Without it the focus would be lost with the button that
-// was pressed.
+// was pressed. The first step that is known is where the page starts, and moves nothing.
 func leadToStep(ctx context.Context, step rx.Getter[string]) h.Item {
 	page := &h.ElRef{}
 	shown := step(rx.Untracked())
@@ -47,7 +47,11 @@ func leadToStep(ctx context.Context, step rx.Getter[string]) h.Item {
 		if now == shown {
 			return
 		}
+		from := shown
 		shown = now
+		if from == "" {
+			return
+		}
 		rx.AfterCommit(ctx, func() {
 			for _, part := range []string{"[data-answer]", "h1"} {
 				if to := page.Find(part); to.IsConnected() {

@@ -27,7 +27,7 @@ var (
 		return css.Style(css.Decls("fill: none; stroke: var(--fw-fg); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke"))
 	}}
 	tagStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: 0; translate: -50% -50%; padding: 0.1em 0.35em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-sm); font-weight: var(--fw-weight-medium); line-height: 1.1; white-space: nowrap; color: var(--fw-fg)"),
+		return css.Style(css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: 0; translate: var(--back) -50%; padding: 0.1em 0.35em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-sm); font-weight: var(--fw-weight-medium); line-height: 1.1; white-space: nowrap; color: var(--fw-fg)"),
 			css.Container(slimPicture, css.Decls("display: none")))
 	}}
 	flagText = ds.Lazy{Build: func() css.Sheet {
@@ -137,7 +137,8 @@ func (b *bandsPicture) names() h.Node {
 	return h.ForSlice(named, func(g tag) string { return g.id }, func(a, z tag) bool { return a == z }, func(ctx context.Context, item rx.Read[tag], _ rx.Read[int]) h.Node {
 		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), appears(ctx, "tag "+item.Peek().id),
 			placed(func(t *rx.Track) float64 { return item.Get(t).x }, func(t *rx.Track) float64 { return item.Get(t).y }),
-			h.Span(tagStyle.Sheet(), h.Text(func(t *rx.Track) string { return item.Get(t).text })))
+			// The further right it stands, the more of it lies to the left of its place: it stays inside.
+			h.Span(tagStyle.Sheet(), h.Data("tag", ""), css.BindProp("--back", func(t *rx.Track) string { return "-" + percent(item.Get(t).x) }), h.Text(func(t *rx.Track) string { return item.Get(t).text })))
 	})
 }
 

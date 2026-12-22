@@ -57,6 +57,21 @@ func TestBeside(t *testing.T) {
 	}
 }
 
+// A page that is still loading does not know its step yet. Opening it must not move the focus.
+func TestTheFirstKnownStepLeavesTheFocusAlone(t *testing.T) {
+	step := rx.New("")
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), Step: step.Get})
+	})
+	step.Set("one")
+	s.Flush()
+	if got := focused(s); got != "" {
+		t.Errorf("%q took the focus when the page opened", got)
+	}
+	step.Set("two")
+	s.WaitFor("the focus on the title", func() bool { return focused(s) == "Budgets" })
+}
+
 func TestStepLeadsToTheAnswer(t *testing.T) {
 	step := rx.New("currency")
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {

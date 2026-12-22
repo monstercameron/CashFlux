@@ -41,8 +41,8 @@ type PageOpts struct {
 	ViewOnly rx.Getter[bool]
 	// Opening returns nil until it is known. Nil leaves the opening out for good.
 	Opening rx.Getter[*Opening]
-	// Step names the step a page of several steps is at. When it changes, the focus goes to the
-	// answer.
+	// Step names the step a page of several steps is at, and is empty until it is known. When it
+	// changes, the focus goes to the answer.
 	Step rx.Getter[string]
 	Body func(context.Context) h.Node
 	// Topics makes the page an index beside one of its topics. It takes the place of Body.
