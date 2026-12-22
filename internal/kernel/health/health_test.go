@@ -358,13 +358,14 @@ func TestCategoriesThatCostMoreThanUsual(t *testing.T) {
 
 func TestEarlierScoresComeFromTheRecords(t *testing.T) {
 	accounts := []domain.Account{holds("checking", domain.TypeChecking, usd(1000))}
-	h := household(t, accounts, append(months(-12, 1, 1000, 900), months(2, 2, 1000, 3000)...)...)
+	list := append(append(months(-12, 1, 1000, 900), months(2, 2, 1000, 3000)...), paid("bonus", on(3, 2), usd(20000), ""))
+	h := household(t, accounts, list...)
 	page := h.page(t)
 	if n := len(page.History); n != 12 || !page.History[0].Day.Equal(on(-8, 30)) || !page.History[n-1].Day.Equal(on(3, 18)) || page.History[n-1].Points != page.Score.Points {
 		t.Fatalf("%+v", page.History)
 	}
 	before := page.History[10]
-	if !before.Day.Equal(on(2, 28)) || page.Change.Points < 0 || (page.Change.Way == health.Up) != (page.Score.Points > before.Points) {
+	if !before.Day.Equal(on(2, 28)) || page.Change.Points != max(page.Score.Points-before.Points, before.Points-page.Score.Points) || page.Change.Points == 0 || (page.Change.Way == health.Up) != (page.Score.Points > before.Points) {
 		t.Errorf("%+v after %+v", page.Change, before)
 	}
 	if was := page.History[9].Points; was <= before.Points {
