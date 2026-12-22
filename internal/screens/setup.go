@@ -167,6 +167,7 @@ func SetupWizard() ui.Node {
 			Type:           plan.Type,
 			Currency:       plan.Currency,
 			OpeningBalance: plan.OpeningBalance,
+			LiabilitySign:  plan.LiabilitySign,
 			BalanceAsOf:    time.Now(),
 		}
 		if err := app.PutAccount(a); err != nil {

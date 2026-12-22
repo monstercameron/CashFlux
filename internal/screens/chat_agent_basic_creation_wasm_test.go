@@ -189,7 +189,7 @@ func TestAssistantZeroLiabilityPreviewMatchesCanonicalSign(t *testing.T) {
 	app := basicCreationApp(t)
 	tool := agToolsBasicCreation(app)[1]
 	got := tool.preview(json.RawMessage(`{"name":"Zero debt","class":"liability"}`))
-	if !strings.Contains(got, "Opening balance: ") || !strings.Contains(got, "Stored liability convention: owed balances are positive") {
+	if !strings.Contains(got, "Opening balance: ") || !strings.Contains(got, "Stored liability convention: owed balances are negative") {
 		t.Fatalf("zero-balance liability preview hides its stored convention: %s", got)
 	}
 }
