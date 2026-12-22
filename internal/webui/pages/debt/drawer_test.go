@@ -19,8 +19,24 @@ import (
 )
 
 func TestOneDebt(t *testing.T) {
-	s := household(t).open(t, "/debt?extra=300&open=sapphire")
-	says(t, s, "Sapphire Card is paid off in September 2027.", "in interest until then.", "$390 by Jan 5", "24.99%", "Year by year", "2027")
+	canPay := func(s *webuitest.Screen) bool {
+		for _, button := range s.QueryAll(`[role="dialog"] button`) {
+			if button.Text() == "Pay" {
+				return true
+			}
+		}
+		return false
+	}
+	s := household(t).open(t, "/debt?open=sapphire")
+	says(t, s, "Sapphire Card is paid off in December 2027.", "in interest until then.", "$290 by Jan 5", "24.99%", "Year by year", "2027")
+	if !canPay(s) {
+		t.Error("the next payment cannot be made")
+	}
+	s = household(t).open(t, "/debt?extra=300&open=sapphire")
+	says(t, s, "Sapphire Card is paid off in September 2027.", "$390 by Jan 5", "2 debts gone")
+	if canPay(s) {
+		t.Error("a payment of a plan that is only tried can be made")
+	}
 }
 
 func TestADebtThatIsNotThere(t *testing.T) {

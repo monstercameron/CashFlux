@@ -120,7 +120,8 @@ func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[de
 		},
 	}
 	in := is.State == debt.InPlan || is.State == debt.Endless
-	if is.CanEdit && in {
+	// The payments of a plan that is only tried are not to be made yet.
+	if trying := asked(d.rc)(rx.Untracked()) != (debt.View{}); is.CanEdit && in && !trying {
 		o.Main = &widgets.Action{ID: "pay-one", Label: kit.Msg("web.debt.pay"), OnClick: func() { d.rc.Navigate(payHref(now(rx.Untracked()).Next)) }}
 	}
 	if is.CanPlan && in {

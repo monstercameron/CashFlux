@@ -79,7 +79,7 @@ func (p *plan) bands(ctx context.Context, shown rx.Getter[debt.Stop]) design.Pic
 		inks[planned.AccountID] = design.Ink(i%colours + 1)
 	}
 	return design.BandsPicture(design.BandsOpts{
-		Today: p.data.Peek().Today, LineName: kit.Msg("web.debt.road"), Line: func(t *rx.Track) []design.DayAmount { return whole(shown(t).Road) },
+		Today: p.data.Peek().Today, LineName: kit.Msg("web.debt.road.all"), Line: func(t *rx.Track) []design.DayAmount { return whole(shown(t).Road) },
 		Bands: func(t *rx.Track) []design.TimeBand {
 			debts := shown(t).Road.Debts
 			out := make([]design.TimeBand, len(debts))
@@ -101,16 +101,20 @@ func whole(road debt.Road) []design.DayAmount {
 	return out
 }
 
-// ends marks the days on which a debt is gone. The last one comes first: it gets its words even
+// ends marks the days on which debts are gone. The last one comes first: it gets its words even
 // where there is no room for those of all the others.
 func ends(ctx context.Context, stop debt.Stop) []design.LineMark {
 	var out []design.LineMark
+	gone := map[int]int{}
 	for i, d := range stop.Road.Debts {
 		at := slices.IndexFunc(d.Left, money.Money.IsZero)
 		if d.Done.IsZero() || at < 0 {
 			continue
 		}
-		mark := design.LineMark{Day: stop.Road.Days[at], Text: i18n.T(ctx, "web.debt.road.gone", i18n.Str("debt", d.Name), i18n.Str("month", design.Month(d.Done))), Tone: design.Good}
+		mark := design.LineMark{Day: stop.Road.Days[at], Text: i18n.T(ctx, "web.debt.road.gone", i18n.Str("debt", d.Name)), Tone: design.Good}
+		if gone[at]++; gone[at] > 1 {
+			mark.Text, out = i18n.Plural(ctx, "web.debt.road.several", float64(gone[at]), i18n.Int("count", gone[at])), out[1:]
+		}
 		if i == len(stop.Road.Debts)-1 {
 			mark.Text = i18n.T(ctx, "web.debt.row.done", i18n.Str("month", design.Month(stop.Done)))
 		}

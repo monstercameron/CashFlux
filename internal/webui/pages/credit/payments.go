@@ -28,7 +28,7 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 		return i18n.Plural(ctx, "web.credit.paid.title", float64(paid.Judged), i18n.Int("paid", paid.Paid), i18n.Int("count", paid.Judged))
 	})
 	return widgets.Panel(ctx, widgets.PanelOpts{
-		Title: title, HeadingLevel: 2, Padding: widgets.PaddingNone,
+		Title: title, HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string {
 			paid := page(t).Payments
 			if paid.Judged == 0 {

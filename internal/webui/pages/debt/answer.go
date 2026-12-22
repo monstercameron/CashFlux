@@ -32,20 +32,20 @@ func opening(ctx context.Context, page debt.Page) *design.Opening {
 func answer(ctx context.Context, page debt.Page) []design.Sentence {
 	a := page.Answer
 	name, monthly := design.Word("debt", a.Debt), design.Word("monthly", design.AmountText(a.Monthly))
+	never := design.Figure("never", i18n.T(ctx, "web.debt.answer.never.word"), design.Bad)
 	switch a.Case {
 	case debt.Pay, debt.PayOff, debt.Minimums:
 		out := []design.Sentence{ending(a)}
 		if a.Case != debt.Minimums {
 			out = append(out, payment(ctx, "web.debt.answer."+string(a.Case), page))
 		}
-		return append(append(out, design.Say("web.debt.answer.keep", monthly)), onlyMinimums(a, "web.debt.answer.minimums.never")...)
+		return append(append(out, design.Say("web.debt.answer.keep", monthly)), onlyMinimums(a, never, "web.debt.answer.minimums.never")...)
 	case debt.One:
 		return append([]design.Sentence{
 			design.Say("web.debt.answer.end.one", design.Word("debt", a.Next.Name), month(a.Done)),
 			payment(ctx, "web.debt.answer.one", page), design.Say("web.debt.answer.keep.one", monthly),
-		}, onlyMinimums(a, "web.debt.answer.minimums.never.one")...)
+		}, onlyMinimums(a, never, "web.debt.answer.minimums.never.one")...)
 	case debt.Never:
-		never := design.Figure("never", i18n.T(ctx, "web.debt.answer.never.word"), design.Bad)
 		first := design.Say("web.debt.answer.never", monthly, never)
 		if a.Debt != "" {
 			first = design.Say("web.debt.answer.never.one", monthly, name, never)
@@ -87,11 +87,11 @@ func ending(a debt.Answer) design.Sentence {
 }
 
 // onlyMinimums warns that paying each debt its own minimum and nothing else leads nowhere.
-func onlyMinimums(a debt.Answer, key string) []design.Sentence {
+func onlyMinimums(a debt.Answer, never design.Part, key string) []design.Sentence {
 	if a.MinimumsOnly.Ends {
 		return nil
 	}
-	return []design.Sentence{design.Say(key)}
+	return []design.Sentence{design.Say(key, never)}
 }
 
 func month(day time.Time) design.Part {
