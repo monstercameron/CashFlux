@@ -61,6 +61,11 @@ type API interface {
 	// the person sees as the last.
 	ReopenReconciliation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
 
+	// PreviewTransfer says what Transfer would do.
+	PreviewTransfer(ctx context.Context, t Transfer) (TransferPreview, error)
+	// Transfer moves money between two accounts, books the fee, and marks the bill it pays.
+	Transfer(ctx context.Context, t Transfer) (Transferred, error)
+
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
 	GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 	// AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -186,4 +191,10 @@ const (
 	// ProblemDifference the money that is unexplained.
 	ProblemNotOnStatement = "accounts.problem.notOnStatement"
 	ProblemDifference     = "accounts.problem.difference"
+
+	// ProblemNoCash has the name of an account as its argument, ProblemNoRate the two currencies.
+	ProblemSameAccount = "accounts.problem.sameAccount"
+	ProblemNoCash      = "accounts.problem.noCash"
+	ProblemNoRate      = "accounts.problem.noRate"
+	ProblemNotPositive = "accounts.problem.notPositive"
 )

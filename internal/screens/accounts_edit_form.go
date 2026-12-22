@@ -123,7 +123,6 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 		}
 	}
 	dec := currency.Decimals(a.Currency)
-	cbs := buildAcctRowCallbacks(app)
 	todayISO := dateutil.FormatDate(time.Now())
 
 	// Current balances for the setbal delta preview and the balance strip. When either cannot be
@@ -271,18 +270,16 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 	openInstitutionsFromEditor := ui.UseEvent(Prevent(func() { institutionsMgrAtom.Set(true) }))
 	// A transfer is checked here, before it is posted, so a figure or date that cannot be read
 	// leaves the form open with its message instead of closing on a transfer that never happened.
+	transferID, _ := useNewID()
+	transferInput := accountselect.TransferInput{
+		FromID: xferFromS.Get(), ToID: xferToS.Get(), Amount: xferAmtS.Get(), Date: xferDateS.Get(), Desc: xferDescS.Get(),
+	}
+	shownTransfer := ui.UseRef[*accounts.TransferPreview](nil)
 	doTransfer := ui.UseEvent(Prevent(func() {
 		if app == nil || xferFromS.Get() == xferToS.Get() || xferToS.Get() == "" {
 			return
 		}
-		if _, err := accountselect.ParseTransfer(app.Accounts(), accountselect.TransferInput{
-			FromID: xferFromS.Get(), ToID: xferToS.Get(), Amount: xferAmtS.Get(), Date: xferDateS.Get(),
-			Desc: xferDescS.Get(), DefaultDesc: uistate.T("accounts.transferDefaultDesc"),
-		}); err != nil {
-			uistate.PostNotice(transferFormError(err), true)
-			return
-		}
-		if cbs.OnTransfer(xferFromS.Get(), xferToS.Get(), xferAmtS.Get(), xferDateS.Get(), xferDescS.Get()) {
+		if sendTransfer(app, transferID, transferInput, shownTransfer.Get(), nil) {
 			done()
 		}
 	}))
@@ -370,7 +367,9 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 	case uistate.AcctEditModeReconcile:
 		return ui.CreateElement(reconcileForm, reconcileProps{Account: a, OnDone: done})
 	case uistate.AcctEditModeTransfer:
+		shownTransfer.Set(previewTransfer(app, transferInput))
 		return transferForm(transferProps{
+			Preview: shownTransfer.Get(),
 			Account: a, App: app, Accounts: app.Accounts(),
 			From: xferFromS, To: xferToS, Amount: xferAmtS, Date: xferDateS, Desc: xferDescS,
 			OnAmount: onXferAmt, OnDate: onXferDate, OnDesc: onXferDesc, OnSubmit: doTransfer, Cancel: cancel,
@@ -614,6 +613,9 @@ type transferProps struct {
 	From, To, Amount, Date, Desc ui.State[string]
 	OnAmount, OnDate, OnDesc     ui.Handler
 	OnSubmit, Cancel             ui.Handler
+
+	// Preview is what the transfer would do, and nil until it can be sent.
+	Preview *accounts.TransferPreview
 }
 
 // transferForm is the transfer-between-accounts editor. It shares the eligibility
@@ -655,7 +657,7 @@ func transferForm(p transferProps) ui.Node {
 			// Cross-currency note: the denomination, a converted preview, or a no-rate warning.
 			acctTransferFXNote(p.App, fromID, toID, p.Amount.Get()),
 			// Before/after balances for both sides (shared with the page form).
-			acctTransferBalancePreview(p.App, fromID, toID, p.Amount.Get(), "", ""),
+			acctTransferBalancePreview(p.Preview),
 			labeledField(uistate.T("accounts.transferDateLabel"),
 				Input(css.Class("field"), Type("date"), AriaLabel(uistate.T("accounts.transferDateLabel")), OnInput(p.OnDate), uiw.FieldValue(p.Date.Get()))),
 			labeledField(uistate.T("accounts.transferDescLabel"),

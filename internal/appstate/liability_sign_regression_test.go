@@ -10,26 +10,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
-
-func TestTransferLegsAcrossAccountConventions(t *testing.T) {
-	a := newApp(t, false)
-	accounts := []domain.Account{
-		{ID: "cash", Class: domain.ClassAsset, Currency: "USD"},
-		{ID: "positive", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed, Currency: "USD"},
-		{ID: "negative", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD"},
-	}
-	for _, from := range accounts {
-		for _, to := range accounts {
-			t.Run(from.ID+" to "+to.ID, func(t *testing.T) {
-				out, in, err := a.transferLegs(from, to, 1000, 9999)
-				if err != nil || out.Amount != -from.InflowSign()*1000 || in.Amount != to.InflowSign()*1000 {
-					t.Fatalf("legs = %+v / %+v, err = %v", out, in, err)
-				}
-			})
-		}
-	}
-}
 
 func TestMirrorRoundedZeroFXLegUsesConventionAndDefaultBase(t *testing.T) {
 	a := newApp(t, false)
@@ -49,7 +31,7 @@ func TestMirrorRoundedZeroFXLegUsesConventionAndDefaultBase(t *testing.T) {
 	if err != nil || got != money.New(-5000, "EUR") {
 		t.Fatalf("rounded partner = %+v, err = %v", got, err)
 	}
-	_, in, err := a.transferLegs(checking, card, 10000, 0)
+	_, in, err := transfer.Amounts(checking, card, 10000, 0, a.transactionPairRates())
 	if err != nil || in != got {
 		t.Fatalf("creation = %+v, edit = %+v, err = %v", in, got, err)
 	}

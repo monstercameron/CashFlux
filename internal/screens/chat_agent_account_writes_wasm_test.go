@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 func accountWriteTestApp(t *testing.T, accounts ...domain.Account) *appstate.App {
@@ -159,7 +160,7 @@ func TestTransferToolShowsBothCurrenciesAndRefusesChangedRates(t *testing.T) {
 	if err := app.PutSettings(changedRates); err != nil {
 		t.Fatal(err)
 	}
-	if out := tool.run(raw); !strings.Contains(out, "currency settings changed since preview") || len(app.Transactions()) != 0 {
+	if out := tool.run(raw); !strings.Contains(out, uistate.T("kernel.conflict")) || len(app.Transactions()) != 0 {
 		t.Fatalf("stale transfer = %q; rows=%d", out, len(app.Transactions()))
 	}
 	changedRates.FXRates = map[string]float64{"EUR": 2}

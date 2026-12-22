@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+
+package bills
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+)
+
+// PaidKey is where the due dates that somebody marked as paid are stored: a JSON object from
+// domain.OccurrenceKey to the second it was marked.
+const PaidKey = "cashflux:occurrences:paid"
+
+// MarkPaid returns the stored list with one more due date marked. Marking one again only refreshes
+// its time. raw is empty when nothing is stored yet.
+func MarkPaid(raw, billID string, due, at time.Time) (string, error) {
+	paid := map[string]int64{}
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &paid); err != nil {
+			return "", fmt.Errorf("bills: read what is paid: %w", err)
+		}
+	}
+	if paid == nil {
+		paid = map[string]int64{}
+	}
+	paid[domain.OccurrenceKey(billID, due)] = at.Unix()
+	out, err := json.Marshal(paid)
+	if err != nil {
+		return "", fmt.Errorf("bills: write what is paid: %w", err)
+	}
+	return string(out), nil
+}

@@ -45,7 +45,7 @@ type accountTransferWriteArgs struct {
 
 type accountWritePlan struct {
 	balance  *balanceWritePlan
-	transfer *appstate.ExpectedTransferPreview
+	transfer *accounts.Transfer
 	err      string
 	used     bool
 }
@@ -198,14 +198,27 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 			if err != nil {
 				return args, "", storeAccountWriteError(plans, keyOf(args), err)
 			}
-			p := appstate.TransferParams{FromAccountID: from.ID, ToAccountID: to.ID, AmountMinor: amount,
-				ReceivedMinor: received, FeeMinor: fee, Date: date, Desc: strings.TrimSpace(args.Description),
-				OperationID: args.OperationID, Source: domain.TxnSourceAssistant}
-			preview, err := app.PreviewExpectedTransfer(p)
-			if err != nil {
-				return args, "", storeAccountWriteError(plans, keyOf(args), err)
+			request := accounts.Transfer{ID: args.OperationID, FromAccountID: from.ID, ToAccountID: to.ID,
+				Amount: money.New(amount, from.Currency), Day: date, Description: args.Description, Source: domain.TxnSourceAssistant}
+			if request.ID == "" {
+				request.ID = kernel.NewID()
 			}
-			plan := &accountWritePlan{transfer: &preview}
+			if received > 0 {
+				arrived := money.New(received, to.Currency)
+				request.Received = &arrived
+			}
+			if fee > 0 {
+				charged := money.New(fee, from.Currency)
+				request.Fee = &charged
+			}
+			if err := runAccounts(func(ctx context.Context, api accounts.API) error {
+				preview, err := api.PreviewTransfer(ctx, request)
+				request.Shown = &preview
+				return err
+			}); err != nil {
+				return args, "", storeAccountWritePlanError(plans, keyOf(args), uistate.KernelProblem(err))
+			}
+			plan := &accountWritePlan{transfer: &request}
 			key := keyOf(args)
 			plans[key] = plan
 			return args, key, plan
@@ -237,11 +250,14 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 					return "This approved change was already processed; no further change was made."
 				}
 				plan.used = true
-				outID, _, err := app.CreateTransferPairExpected(*plan.transfer)
-				if err != nil {
-					return "No change made: " + err.Error()
+				var done accounts.Transferred
+				if err := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+					done, err = api.Transfer(ctx, *plan.transfer)
+					return err
+				}); err != nil {
+					return "No change made: " + uistate.KernelProblem(err)
 				}
-				return fmt.Sprintf("Recorded the approved transfer.%s", openLink("/transactions", outID))
+				return fmt.Sprintf("Recorded the approved transfer.%s", openLink("/transactions", done.OutID))
 			},
 		}
 	}
@@ -289,6 +305,18 @@ func parseAccountTransferWriteArgs(raw json.RawMessage) (accountTransferWriteArg
 		return args, err
 	}
 	return args, nil
+}
+
+func validTransferOperationID(s string) bool {
+	if len(s) > 64 {
+		return false
+	}
+	for _, c := range s {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func decodeStrictAccountWriteArgs(raw json.RawMessage, dst any) error {
@@ -389,17 +417,16 @@ func accountBalanceWritePreview(p balanceWritePlan) string {
 		p.Account, fmtMoney(p.Now), fmtMoney(p.Target), fmtMoney(p.Difference), day, action)
 }
 
-func accountTransferWritePreview(p appstate.ExpectedTransferPreview) string {
-	params, balances := p.Params, p.Balances
-	fromAmount := fmtMoney(money.New(params.AmountMinor, balances.FromBefore.Currency))
+func accountTransferWritePreview(t accounts.Transfer) string {
+	from, to := t.Shown.From, t.Shown.To
 	fee := ""
-	if params.FeeMinor > 0 {
-		fee = fmt.Sprintf("; fee %s", fmtMoney(money.New(params.FeeMinor, balances.FromBefore.Currency)))
+	if !t.Shown.Fee.IsZero() {
+		fee = "; fee " + fmtMoney(t.Shown.Fee)
 	}
-	return fmt.Sprintf("Transfer %s from %s (signed leg %s; balance %s → %s) to %s (signed leg %s; balance %s → %s)%s, on %s, description %q. Neither leg is income or spending.",
-		fromAmount, p.FromAccountName, fmtMoney(p.FromAmount), fmtMoney(balances.FromBefore), fmtMoney(balances.FromAfter),
-		p.ToAccountName, fmtMoney(p.ToAmount), fmtMoney(balances.ToBefore), fmtMoney(balances.ToAfter), fee,
-		params.Date.Format("2006-01-02"), params.Desc)
+	return fmt.Sprintf("Transfer %s from %s (balance %s → %s) to %s (%s arrives; balance %s → %s)%s, on %s, description %q. Neither side is income or spending.",
+		fmtMoney(t.Amount), from.Account, fmtMoney(from.Before), fmtMoney(from.After),
+		to.Account, fmtMoney(to.Change), fmtMoney(to.Before), fmtMoney(to.After), fee,
+		t.Shown.Day.Format("2006-01-02"), t.Description)
 }
 
 func storeAccountWriteError(plans map[string]*accountWritePlan, key string, err error) *accountWritePlan {

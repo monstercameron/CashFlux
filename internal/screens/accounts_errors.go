@@ -30,8 +30,6 @@ func acctWriteErrorText(err error) string {
 		return uistate.T("accounts.writeNotFound")
 	case errors.Is(err, appstate.ErrAccountCurrencyLocked):
 		return uistate.T("accounts.currencyLocked")
-	case errors.Is(err, appstate.ErrTransferRateUnavailable):
-		return uistate.T("accounts.writeRateUnavailable")
 	case errors.Is(err, appstate.ErrStaleDataset):
 		return uistate.T("accounts.writeStale")
 	case errors.Is(err, appstate.ErrDurabilityUnavailable):

@@ -26,9 +26,8 @@ var accountsViewFixKeys = Catalog{
 	"accounts.issue.generic":         "Some account details are not valid. Check the form and try again.",
 
 	// More reasons a write can fail.
-	"accounts.writeRateUnavailable": "There is no exchange rate for these currencies. Enter the amount received.",
-	"accounts.writeStale":           "Your data changed in another tab. Reload and try again.",
-	"accounts.writeNotReady":        "Saving is not ready yet, so nothing was changed. Keep this page open and try again.",
+	"accounts.writeStale":    "Your data changed in another tab. Reload and try again.",
+	"accounts.writeNotReady": "Saving is not ready yet, so nothing was changed. Keep this page open and try again.",
 
 	// Names for buttons that repeat down a list. %s = the thing the button acts on.
 	"accounts.editInstitutionAria": "Edit institution %s",

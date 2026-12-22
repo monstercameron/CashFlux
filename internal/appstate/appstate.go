@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/allocate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/auditview"
@@ -46,6 +47,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/services"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/txnmove"
@@ -1063,86 +1065,22 @@ var ErrAccountCurrencyLocked = errors.New("appstate: an account with transaction
 // either of which would reverse the meaning of every posted amount.
 var ErrAccountSignLocked = errors.New("appstate: an account with transactions cannot change class or liability sign")
 
-// accountSignChanged reports whether saving next over prior changes the account class or, for a
-// liability, the sign convention. An unset sign on next keeps the stored one, as the store does.
-func accountSignChanged(prior, next domain.Account) bool {
-	if prior.Class != next.Class {
-		return true
+// accountHolders reads the records that carry money in the currency of an account without naming it.
+func (a *App) accountHolders() (accountedit.Holders, error) {
+	var out accountedit.Holders
+	var errs [8]error
+	out.Transactions, errs[0] = a.store.ListTransactions()
+	out.Holdings, errs[1] = a.store.ListHoldings()
+	out.Sales, errs[2] = a.store.ListRealizedSales()
+	out.Recurring, errs[3] = a.store.ListRecurring()
+	out.Goals, errs[4] = a.store.ListGoals()
+	out.Earmarks, errs[5] = a.store.ListEarmarks()
+	out.DebtPayments, errs[6] = a.store.ListDebtPaymentLinks()
+	out.Sweeps, errs[7] = a.store.ListSweepRules()
+	if err := errors.Join(errs[:]...); err != nil {
+		return accountedit.Holders{}, fmt.Errorf("appstate: read what an account is used for: %w", err)
 	}
-	if !next.IsLiability() {
-		return false
-	}
-	nextSign := next.LiabilitySign
-	if nextSign == "" {
-		nextSign = prior.WithLiabilitySign().LiabilitySign
-	}
-	return nextSign != "" && nextSign != prior.WithLiabilitySign().LiabilitySign
-}
-
-// accountCurrencyBoundRecords reports whether records reference the account that carry money in its
-// currency and would be reinterpreted by a currency change: holdings, realized sales, recurring
-// entries (services included), goal allocations, earmarks that point at the account, debt-payment
-// links to it and sweep rules that use it as source or destination. These are the same lookups
-// DeleteAccount uses to find the account's records. The account's balance snapshots are not among them: they only
-// restate its own opening balance, so they are returned in snapshots for the caller to move to the
-// new currency together with the account.
-func (a *App) accountCurrencyBoundRecords(accountID string) (held bool, snapshots []domain.BalanceSnapshot, err error) {
-	snaps, err := a.store.ListBalanceSnapshots(accountID)
-	if err != nil {
-		return false, nil, fmt.Errorf("appstate: read balance history for account %q: %w", accountID, err)
-	}
-	holdings, err := a.store.ListHoldings()
-	if err != nil {
-		return false, nil, fmt.Errorf("appstate: read holdings for account %q: %w", accountID, err)
-	}
-	if slices.ContainsFunc(holdings, func(h domain.Holding) bool { return h.AccountID == accountID }) {
-		return true, nil, nil
-	}
-	recurring, err := a.store.ListRecurring()
-	if err != nil {
-		return false, nil, fmt.Errorf("appstate: read recurring entries for account %q: %w", accountID, err)
-	}
-	if slices.ContainsFunc(recurring, func(r domain.Recurring) bool { return r.AccountID == accountID }) {
-		return true, nil, nil
-	}
-	goals, err := a.store.ListGoals()
-	if err != nil {
-		return false, nil, fmt.Errorf("appstate: read goals for account %q: %w", accountID, err)
-	}
-	if slices.ContainsFunc(goals, func(g domain.Goal) bool {
-		return slices.ContainsFunc(g.Allocations, func(al domain.GoalAllocation) bool { return al.AccountID == accountID })
-	}) {
-		return true, nil, nil
-	}
-	sales, err := a.store.ListRealizedSales()
-	if err != nil {
-		return false, nil, fmt.Errorf("appstate: read realized sales for account %q: %w", accountID, err)
-	}
-	if slices.ContainsFunc(sales, func(s domain.RealizedSale) bool { return s.AccountID == accountID }) {
-		return true, nil, nil
-	}
-	earmarks, err := a.store.ListEarmarks()
-	if err != nil {
-		return false, nil, fmt.Errorf("appstate: read earmarks for account %q: %w", accountID, err)
-	}
-	if slices.ContainsFunc(earmarks, func(e domain.Earmark) bool { return e.DestinationID == accountID }) {
-		return true, nil, nil
-	}
-	links, err := a.store.ListDebtPaymentLinks()
-	if err != nil {
-		return false, nil, fmt.Errorf("appstate: read debt-payment links for account %q: %w", accountID, err)
-	}
-	if slices.ContainsFunc(links, func(l domain.DebtPaymentLink) bool { return l.DebtAccountID == accountID }) {
-		return true, nil, nil
-	}
-	sweeps, err := a.store.ListSweepRules()
-	if err != nil {
-		return false, nil, fmt.Errorf("appstate: read sweep rules for account %q: %w", accountID, err)
-	}
-	if slices.ContainsFunc(sweeps, func(r domain.SweepRule) bool { return r.SourceAccountID == accountID || r.DestAccountID == accountID }) {
-		return true, nil, nil
-	}
-	return false, snaps, nil
+	return out, nil
 }
 
 // PutAccount validates and saves an account. A change to the opening balance records a
@@ -1170,29 +1108,24 @@ func (a *App) PutAccount(ac domain.Account) error {
 		return fmt.Errorf("appstate: read account %q: %w", ac.ID, err)
 	}
 	currencyChanged := exists && prior.Currency != ac.Currency
-	signChanged := exists && accountSignChanged(prior, ac)
-	if currencyChanged || signChanged {
-		txns, err := a.store.ListTransactions()
-		if err != nil {
-			return fmt.Errorf("appstate: read ledger for account %q: %w", ac.ID, err)
-		}
-		if slices.ContainsFunc(txns, func(t domain.Transaction) bool { return t.AccountID == ac.ID }) {
-			if currencyChanged {
-				return ErrAccountCurrencyLocked
-			}
-			return ErrAccountSignLocked
-		}
-	}
+	signChanged := exists && accountedit.SignChanged(prior, ac)
 	var restamp []domain.BalanceSnapshot
-	if currencyChanged {
-		held, snaps, err := a.accountCurrencyBoundRecords(ac.ID)
+	if currencyChanged || signChanged {
+		holders, err := a.accountHolders()
 		if err != nil {
 			return err
 		}
-		if held {
+		if currencyChanged && holders.Hold(ac.ID) {
 			return ErrAccountCurrencyLocked
 		}
-		restamp = snaps
+		if signChanged && holders.Booked(ac.ID) {
+			return ErrAccountSignLocked
+		}
+	}
+	if currencyChanged {
+		if restamp, err = a.store.ListBalanceSnapshots(ac.ID); err != nil {
+			return fmt.Errorf("appstate: read balance history for account %q: %w", ac.ID, err)
+		}
 	}
 	priorBalance := int64(0)
 	if exists {
@@ -1207,11 +1140,7 @@ func (a *App) PutAccount(ac domain.Account) error {
 	}
 	// The balance moved, so the account and its history point commit together. The liability
 	// sign is settled here the way the store settles it for a plain account write.
-	stored := ac
-	if stored.IsLiability() && stored.LiabilitySign == "" && exists && prior.IsLiability() {
-		stored.LiabilitySign = prior.WithLiabilitySign().LiabilitySign
-	}
-	stored = stored.WithLiabilitySign()
+	stored := accountedit.KeepSign(prior, ac)
 	switch stored.LiabilitySign {
 	case "", domain.LiabilityPositiveOwed, domain.LiabilityNegativeOwed:
 	default:
@@ -1302,10 +1231,6 @@ func (a *App) AccountHasTransactions(accountID string) bool {
 	}
 	return false
 }
-
-// ErrAccountHasTransactions is returned by DeleteAccount for an account that still has transactions,
-// including the far leg of a transfer. Deleting it would orphan them, so the account is archived instead.
-var ErrAccountHasTransactions = errors.New("appstate: account still has transactions")
 
 func (a *App) PutCategory(c domain.Category) error {
 	if err := a.roleGuard(); err != nil {
@@ -1784,11 +1709,15 @@ func (a *App) RecordBillPayment(accountID, name string, amount money.Money) erro
 		return fmt.Errorf("appstate: recurring bill not found")
 	}
 	// A bill payment posted straight to a liability account must reduce the debt
-	// under that account's at-rest sign convention (see liabilityPaymentMinor) —
+	// under that account's at-rest sign convention (see transfer.Arriving) —
 	// the raw bill amount only did so for negative-stored debts.
 	for _, ac := range a.Accounts() {
 		if ac.ID == accountID && ac.Class == domain.ClassLiability {
-			amount.Amount = liabilityPaymentMinor(ac, amount.Amount)
+			paid, err := amount.AbsChecked()
+			if err != nil {
+				return fmt.Errorf("appstate: bill amount: %w", err)
+			}
+			amount.Amount = transfer.Arriving(ac, paid.Amount)
 			break
 		}
 	}
@@ -2473,7 +2402,7 @@ func (a *App) postRecurringOccurrence(r domain.Recurring, when time.Time) (bool,
 	}
 	operationID := fmt.Sprintf("recurring:%q:%s", r.ID, dateutil.FormatDate(r.NextDue))
 	when = dateutil.CalendarDayUTC(when)
-	txns := []domain.Transaction{{ID: transferID(operationID, "transaction"), AccountID: r.AccountID,
+	txns := []domain.Transaction{{ID: transfer.RowID(operationID, "transaction"), AccountID: r.AccountID,
 		CategoryID: r.CategoryID, Date: when, Amount: r.Amount, Desc: r.Label, Source: domain.TxnSourceRecurring}}
 	accounts := a.Accounts()
 	if destination, ok := txnclassify.RecurringLiabilityDestination(r, accounts); ok {
@@ -2485,14 +2414,14 @@ func (a *App) postRecurringOccurrence(r domain.Recurring, when time.Time) (bool,
 		if err != nil {
 			return false, err
 		}
-		outAmount, inAmount, err := a.transferLegs(from, to, magnitude.Amount, 0)
+		outAmount, inAmount, err := transfer.Amounts(from, to, magnitude.Amount, 0, a.transactionPairRates())
 		if err != nil {
 			return false, err
 		}
-		group := transferID(operationID, "group")
+		group := transfer.RowID(operationID, "group")
 		txns = []domain.Transaction{
-			{ID: transferID(operationID, "out"), AccountID: from.ID, TransferAccountID: to.ID, TransferGroupID: group, Amount: outAmount, Date: when, Desc: r.Label, Payee: to.Name, Reviewed: true, Source: domain.TxnSourceRecurring},
-			{ID: transferID(operationID, "in"), AccountID: to.ID, TransferAccountID: from.ID, TransferGroupID: group, Amount: inAmount, Date: when, Desc: r.Label, Payee: from.Name, Reviewed: true, Source: domain.TxnSourceRecurring},
+			{ID: transfer.RowID(operationID, "out"), AccountID: from.ID, TransferAccountID: to.ID, TransferGroupID: group, Amount: outAmount, Date: when, Desc: r.Label, Payee: to.Name, Reviewed: true, Source: domain.TxnSourceRecurring},
+			{ID: transfer.RowID(operationID, "in"), AccountID: to.ID, TransferAccountID: from.ID, TransferGroupID: group, Amount: inAmount, Date: when, Desc: r.Label, Payee: from.Name, Reviewed: true, Source: domain.TxnSourceRecurring},
 		}
 	}
 	for _, txn := range txns {

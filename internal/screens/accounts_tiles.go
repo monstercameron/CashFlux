@@ -111,7 +111,6 @@ type acctRowCallbacks struct {
 	OnArchive func(domain.Account)
 	// OnRefresh marks the account's balance as confirmed today and posts a notice.
 	OnRefresh               func(domain.Account)
-	OnTransfer              func(fromID, toID, amountStr, dateStr, desc string) bool
 	OnSetDefaultHousehold   func(string)
 	OnClearDefaultHousehold func()
 	OnSetDefaultMember      func(accountID, memberID string)
@@ -181,9 +180,6 @@ func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 		OnClearDefaultHousehold: func() { setHouseholdDefault("") },
 		OnSetDefaultMember:      setMemberDefault,
 		OnClearDefaultMember:    func(memberID string) { setMemberDefault("", memberID) },
-		OnTransfer: func(fromID, toID, amountStr, dateStr, desc string) bool {
-			return doAccountTransfer(app, fromID, toID, amountStr, "", "", dateStr, desc)
-		},
 	}
 }
 
@@ -257,30 +253,36 @@ func acctTransferFXNote(app *appstate.App, fromID, toID, amountStr string) ui.No
 	}
 }
 
-// acctTransferBalancePreview shows what the transfer would do to both booked balances
-// before it posts, such as "Checking: $1,000.00 → $950.00" for each side. It uses
-// appstate.PreviewTransferPair, which shares the exact leg math (FX conversion and the
-// liability payment sign) with the real post. Renders nothing until both accounts are
-// picked and a valid positive amount is typed. receivedStr and feeStr are the optional
-// landed-amount override (destination currency) and fee (source currency). Pass ""
-// for none. Invalid text counts as absent here, since the form gates submit separately.
-func acctTransferBalancePreview(app *appstate.App, fromID, toID, amountStr, receivedStr, feeStr string) ui.Node {
+// previewTransfer is what the text in a transfer form would do. It is nil until the form can be
+// sent.
+func previewTransfer(app *appstate.App, in accountselect.TransferInput) *accounts.TransferPreview {
 	if app == nil {
-		return Fragment()
+		return nil
 	}
-	pending, ok := accountselect.PreviewTransfer(app.Accounts(), fromID, toID, amountStr, receivedStr, feeStr)
-	if !ok {
-		return Fragment()
-	}
-	preview, err := app.PreviewTransferPair(pending.Params)
+	request, err := accountselect.ParseTransfer(app.Accounts(), in)
 	if err != nil {
+		return nil
+	}
+	var preview accounts.TransferPreview
+	if err := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+		preview, err = api.PreviewTransfer(ctx, request)
+		return err
+	}); err != nil {
+		return nil
+	}
+	return &preview
+}
+
+// acctTransferBalancePreview shows what the transfer would do to both balances, such as
+// "Checking: $1,000.00 → $950.00" for each side. One plain sentence states what each side does and
+// that neither is spending. Money to a debt reads as paying down what is owed.
+func acctTransferBalancePreview(preview *accounts.TransferPreview) ui.Node {
+	if preview == nil {
 		return Fragment()
 	}
-	// One plain sentence states what each side does and that neither leg is spending.
-	// A liability destination reads as paying down what is owed, not as an increase.
-	amtStr := money.FormatMinor(pending.Params.AmountMinor, currency.Decimals(accountselect.CurrencyOf(app.Accounts(), fromID)))
+	from, to := preview.From, preview.To
 	semanticsKey := "accounts.xferSemanticsAsset"
-	if pending.ToLiability {
+	if to.Debt {
 		semanticsKey = "accounts.xferSemanticsLiability"
 	}
 	return uiw.Callout(uiw.CalloutProps{
@@ -288,11 +290,11 @@ func acctTransferBalancePreview(app *appstate.App, fromID, toID, amountStr, rece
 		Body: Div(css.Class("acct-xfer-preview"),
 			Span(uistate.T("accounts.xferPreviewTitle")),
 			Span(Attr("data-testid", "xfer-preview-from"),
-				uistate.T("accounts.xferPreviewLine", pending.FromName, fmtMoney(preview.FromBefore), fmtMoney(preview.FromAfter))),
+				uistate.T("accounts.xferPreviewLine", from.Account, fmtMoney(from.Before), fmtMoney(from.After))),
 			Span(Attr("data-testid", "xfer-preview-to"),
-				uistate.T("accounts.xferPreviewLine", pending.ToName, fmtMoney(preview.ToBefore), fmtMoney(preview.ToAfter))),
+				uistate.T("accounts.xferPreviewLine", to.Account, fmtMoney(to.Before), fmtMoney(to.After))),
 			Span(css.Class(tw.TextDim), Attr("data-testid", "xfer-semantics"),
-				uistate.T(semanticsKey, pending.FromName, amtStr, pending.ToName)),
+				uistate.T(semanticsKey, from.Account, fmtMoney(to.Change), to.Account)),
 		),
 	})
 }
@@ -314,37 +316,25 @@ func acctTransferAmountOK(app *appstate.App, fromID, amountStr string) bool {
 	return accountselect.AmountOK(app.Accounts(), fromID, amountStr)
 }
 
-// doAccountTransfer creates a transfer pair from the page or row transfer forms and reports
-// whether it posted, so a form can stay open with its input when it did not. It has no hooks.
-// accountselect.ParseTransfer validates the amounts and the date and fills in the description when
-// it is blank, then the revision is bumped. receivedStr and feeStr are the optional cross-currency
-// landed amount (destination currency) and transfer fee (source currency). Blank means none.
-func doAccountTransfer(app *appstate.App, fromID, toID, amountStr, receivedStr, feeStr, dateStr, desc string) bool {
-	params, err := accountselect.ParseTransfer(app.Accounts(), accountselect.TransferInput{
-		FromID: fromID, ToID: toID, Amount: amountStr, Received: receivedStr, Fee: feeStr,
-		Date: dateStr, Desc: desc, DefaultDesc: uistate.T("accounts.transferDefaultDesc"),
-	})
+// sendTransfer moves the money a transfer form describes and reports whether it did, so the form can
+// stay open with its text when it did not. id makes a second click do nothing, shown is the preview on
+// screen, and bill is the bill the transfer pays, if any.
+func sendTransfer(app *appstate.App, id string, in accountselect.TransferInput, shown *accounts.TransferPreview, bill *accounts.BillDue) bool {
+	in.DefaultDesc = uistate.T("accounts.transferDefaultDesc")
+	request, err := accountselect.ParseTransfer(app.Accounts(), in)
 	if err != nil {
 		uistate.PostNotice(transferFormError(err), true)
 		return false
 	}
-	outID, inID, err := app.CreateTransferPair(params)
-	if err != nil {
-		postAcctWriteError("transfer", err)
+	request.ID, request.Shown, request.Bill = id, shown, bill
+	var done accounts.Transferred
+	if !changeAccounts(func(ctx context.Context, api accounts.API) (err error) {
+		done, err = api.Transfer(ctx, request)
+		return err
+	}) {
 		return false
 	}
-	uistate.BumpDataRevision()
-	// A transfer posts two real transactions; bind Undo directly to this pair so
-	// navigating months or screens before clicking Undo still removes both legs.
-	uistate.PostUndoableAction(uistate.T("accounts.transferDone"), func() {
-		if _, err := app.DeleteTransactionsBulk([]string{outID, inID}); err != nil {
-			uistate.PostNotice(uistate.T("tv8h.undoNotSaved"), true)
-			return
-		}
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		uistate.PostNotice(uistate.T("tv8h.undone"), false)
-	})
+	uistate.PostKernelUndo(uistate.T("accounts.transferDone"), done.Receipt)
 	return true
 }
 
@@ -983,7 +973,7 @@ func acctToolbarWidget(props acctToolbarProps) ui.Node {
 
 // AccountPageTransferForm is the page-level "Transfer money" editor: pick any two
 // accounts and move money between them. It owns its own field hooks and reuses
-// doAccountTransfer / CreateTransferPair, then calls OnDone. It renders inside the
+// sendTransfer, then calls OnDone. It renders inside the
 // shell-root flip modal (AccountTransferHost) — not an inline tile — so it centers on
 // the viewport like the other account editors. From/To option lists each exclude the
 // other side, so the same account cannot be picked for both.
@@ -1007,6 +997,9 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 	feeS := ui.UseState("")
 	dateS := ui.UseState(initDate)
 	descS := ui.UseState(seed.Desc)
+	_ = uistate.UseDataRevision().Get()
+	transferID, _ := useNewID()
+	shown := ui.UseRef[*accounts.TransferPreview](nil)
 	finish := func() {
 		seedAtom.Set(uistate.TransferDraftSeed{})
 		done()
@@ -1034,13 +1027,11 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 		if !accountselect.CanPostTransfer(app.Accounts(), in) {
 			return
 		}
-		if doAccountTransfer(app, in.FromID, in.ToID, in.Amount, in.Received, in.Fee, in.Date, in.Desc) {
-			if seed.MarkBillID != "" && !seed.MarkBillDate.IsZero() {
-				if err := app.MarkOccurrencePaid(seed.MarkBillID, seed.MarkBillDate); err != nil {
-					app.Log().Error("mark occurrence paid after transfer", "billID", seed.MarkBillID, "err", err)
-				}
-				uistate.BumpDataRevision()
-			}
+		var bill *accounts.BillDue
+		if seed.MarkBillID != "" && !seed.MarkBillDate.IsZero() {
+			bill = &accounts.BillDue{ID: seed.MarkBillID, Day: seed.MarkBillDate}
+		}
+		if sendTransfer(app, transferID, in, shown.Get(), bill) {
 			finish()
 		}
 	}))
@@ -1048,16 +1039,17 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 	pfrom, pto := fromS.Get(), toS.Get()
 	// One shared eligibility rule for both transfer forms (liquid sources; no
 	// property/vehicle destinations; liabilities labelled as payments).
-	accounts := app.Accounts()
-	fromAccts, toAccts := accountselect.TransferAccounts(accounts, pfrom, pto)
+	all := app.Accounts()
+	fromAccts, toAccts := accountselect.TransferAccounts(all, pfrom, pto)
 	sameAcct := pfrom != "" && pto != "" && pfrom == pto
-	fromCcy, toCcy := accountselect.CurrencyOf(accounts, pfrom), accountselect.CurrencyOf(accounts, pto)
-	crossCcy := accountselect.IsCrossCurrency(accounts, pfrom, pto)
+	fromCcy, toCcy := accountselect.CurrencyOf(all, pfrom), accountselect.CurrencyOf(all, pto)
+	crossCcy := accountselect.IsCrossCurrency(all, pfrom, pto)
 	_, recvOK := accountselect.ParseOptionalMinor(recvS.Get(), toCcy)
 	recvOK = recvOK || !crossCcy
 	_, feeOK := accountselect.ParseOptionalMinor(feeS.Get(), fromCcy)
 	// The button stays disabled until the form would actually post.
-	submitDisabled := !accountselect.CanPostTransfer(accounts, formInput())
+	submitDisabled := !accountselect.CanPostTransfer(all, formInput())
+	shown.Set(previewTransfer(app, formInput()))
 
 	return Form(css.Class("acct-edit-form", "acct-xfer-form"), Attr("data-testid", "page-transfer-form"),
 		AriaLabel(uistate.T("accounts.transferFormLabel")), OnSubmit(submit),
@@ -1119,10 +1111,8 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 					})
 				},
 			})),
-			// Before/after balances for both sides, straight from the same leg
-			// math the post will use (PreviewTransferPair) — including the typed
-			// received override and fee.
-			acctTransferBalancePreview(app, pfrom, pto, amtS.Get(), recvS.Get(), feeS.Get()),
+			// Before/after balances for both sides, with the typed received amount and fee.
+			acctTransferBalancePreview(shown.Get()),
 			uiw.Field(uiw.FieldProps{
 				Label: uistate.T("accounts.transferDateLabel"),
 				Control: func(a uiw.FieldA11y) ui.Node {

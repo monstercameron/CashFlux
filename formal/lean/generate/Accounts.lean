@@ -1,7 +1,8 @@
 /-
 SPDX-License-Identifier: MIT
 
-Writes the inputs and results that internal/reconcile compares its corrections with.
+Writes the inputs and results that internal/reconcile compares its corrections with, and
+internal/transfer its transfers.
 -/
 import CashFlux.Accounts
 import CashFlux.Testing
@@ -21,4 +22,18 @@ def corrections : List String :=
     if fits r && fits (Accounts.flip owed stated) then
       some s!"{if owed then 1 else 0}\t{booked}\t{stated}\t{r}" else none
 
-def main (args : List String) : IO Unit := write args "correction.tsv" corrections
+/-- debt that sends, debt that receives (1 = stored as a positive number), amount, fee, booked where it
+leaves, booked where it arrives, booked fee -/
+def transfers : List String :=
+  let sides := [true, false].flatMap fun f => [true, false].map fun t => (f, t)
+  (randoms 11 400).flatMap fun seed =>
+    let one := next seed
+    let amount : Int := draw one 62 + 1
+    let fee : Int := if seed % 3 == 0 then 0 else draw (next one) 40
+    sides.map fun (f, t) =>
+      let bit (b : Bool) := if b then 1 else 0
+      s!"{bit f}\t{bit t}\t{amount}\t{fee}\t{Accounts.leaving f amount}\t{Accounts.arriving t amount}\t{Accounts.leaving f fee}"
+
+def main (args : List String) : IO Unit := do
+  write args "correction.tsv" corrections
+  write args "transfer.tsv" transfers

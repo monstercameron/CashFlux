@@ -197,44 +197,6 @@ func TestSweepRuleWritesNeedEditRights(t *testing.T) {
 	}
 }
 
-func TestTransferPreviewMatchesWhatPosts(t *testing.T) {
-	at := time.Date(2026, 6, 1, 15, 30, 0, 0, time.UTC)
-	app := newTestAppAt(t, at)
-	if err := app.PutAccount(hardeningCard("card", domain.LiabilityPositiveOwed)); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.PutAccount(refsAccount("chk")); err != nil {
-		t.Fatal(err)
-	}
-	// A cash advance from the card with a fee: the debt grows by both.
-	p := TransferParams{FromAccountID: "card", ToAccountID: "chk", AmountMinor: 20000, FeeMinor: 500}
-	pv, err := app.PreviewTransferPair(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expected, err := app.PreviewExpectedTransfer(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pv != expected.Balances {
-		t.Fatalf("preview %+v differs from the expected-state preview %+v", pv, expected.Balances)
-	}
-	if _, _, err := app.CreateTransferPair(p); err != nil {
-		t.Fatal(err)
-	}
-	if got := bookedBalance(t, app, "card"); got != pv.FromAfter.Amount || got != 20500 {
-		t.Fatalf("card balance = %d, preview said %d, want 20500", got, pv.FromAfter.Amount)
-	}
-	if got := bookedBalance(t, app, "chk"); got != pv.ToAfter.Amount {
-		t.Fatalf("checking balance = %d, preview said %d", got, pv.ToAfter.Amount)
-	}
-	for _, tx := range app.Transactions() {
-		if !tx.Date.Equal(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)) {
-			t.Fatalf("transfer row dated %v, want the app clock's day", tx.Date)
-		}
-	}
-}
-
 func TestTransfersRefuseArchivedAccounts(t *testing.T) {
 	app := newApp(t, false)
 	for _, id := range []string{"a", "b"} {
@@ -248,9 +210,6 @@ func TestTransfersRefuseArchivedAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 100}
-	if _, err := app.PreviewTransferPair(p); err == nil {
-		t.Error("PreviewTransferPair accepted an archived account")
-	}
 	if _, _, err := app.CreateTransferPair(p); err == nil {
 		t.Error("CreateTransferPair accepted an archived account")
 	}
@@ -346,14 +305,6 @@ func TestAccountMethodsOnAMissingAppReturnAnError(t *testing.T) {
 		"SetDefaultMember": func() error { return app.SetDefaultMember("m") },
 		"Transfer": func() error {
 			_, _, err := app.CreateTransferPair(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
-			return err
-		},
-		"TransferPreview": func() error {
-			_, err := app.PreviewTransferPair(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
-			return err
-		},
-		"ExpectedPreview": func() error {
-			_, err := app.PreviewExpectedTransfer(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
 			return err
 		},
 		"PutSweepRule": func() error { _, err := app.PutSweepRule(domain.SweepRule{}); return err },

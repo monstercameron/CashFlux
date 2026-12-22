@@ -22,6 +22,10 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.futureBalance":    "Pick today or an earlier day.",
 	"accounts.problem.notOnStatement":   "%s cannot be ticked here. It is not a transaction of this account.",
 	"accounts.problem.difference":       "The ticked transactions do not match the statement yet. The difference is %s.",
+	"accounts.problem.sameAccount":      "Choose two different accounts.",
+	"accounts.problem.noCash":           "%s only has a value. Money cannot be moved into it or out of it.",
+	"accounts.problem.noRate":           "There is no exchange rate from %s to %s. Enter the amount that arrived.",
+	"accounts.problem.notPositive":      "Enter an amount of more than zero.",
 }
 
 func init() {

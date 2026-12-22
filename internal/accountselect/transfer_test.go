@@ -120,9 +120,9 @@ func TestParseTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.AmountMinor != 2550 || got.Desc != "Rainy day" || !got.Date.Equal(time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)) ||
-			got.FromAccountID != "chk" || got.ToAccountID != "sav" || got.ReceivedMinor != 0 || got.FeeMinor != 0 {
-			t.Fatalf("params = %+v", got)
+		if got.Amount != money.New(2550, "USD") || got.Description != "Rainy day" || !got.Day.Equal(time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)) ||
+			got.FromAccountID != "chk" || got.ToAccountID != "sav" || got.Received != nil || got.Fee != nil {
+			t.Fatalf("transfer = %+v", got)
 		}
 	})
 	t.Run("blank description and date take the defaults", func(t *testing.T) {
@@ -132,8 +132,8 @@ func TestParseTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Desc != "Transfer" || !got.Date.IsZero() {
-			t.Fatalf("params = %+v", got)
+		if got.Description != "Transfer" || !got.Day.IsZero() {
+			t.Fatalf("transfer = %+v", got)
 		}
 	})
 	t.Run("received and fee use their own currencies", func(t *testing.T) {
@@ -143,8 +143,8 @@ func TestParseTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.ReceivedMinor != 2000 || got.FeeMinor != 125 {
-			t.Fatalf("params = %+v", got)
+		if got.Received == nil || *got.Received != money.New(2000, "EUR") || got.Fee == nil || *got.Fee != money.New(125, "USD") {
+			t.Fatalf("transfer = %+v", got)
 		}
 	})
 	errCases := []struct {
@@ -213,41 +213,6 @@ func TestTransferFXNote(t *testing.T) {
 			t.Fatalf("a blank amount previews one whole unit, got %v", blank.Landed)
 		}
 	})
-}
-
-func TestPreviewTransfer(t *testing.T) {
-	accounts := transferAccounts()
-	t.Run("asset destination", func(t *testing.T) {
-		got, ok := PreviewTransfer(accounts, "chk", "sav", "5", "", "0.25")
-		if !ok || got.Params.AmountMinor != 500 || got.Params.FeeMinor != 25 || got.FromName != "Checking" || got.ToName != "Savings" || got.ToLiability {
-			t.Fatalf("preview = %+v ok %v", got, ok)
-		}
-	})
-	t.Run("liability destination is a payment", func(t *testing.T) {
-		got, ok := PreviewTransfer(accounts, "chk", "card", "5", "", "")
-		if !ok || !got.ToLiability {
-			t.Fatalf("preview = %+v ok %v", got, ok)
-		}
-	})
-	t.Run("invalid extras count as absent", func(t *testing.T) {
-		got, ok := PreviewTransfer(accounts, "chk", "travel", "5", "junk", "-1")
-		if !ok || got.Params.ReceivedMinor != 0 || got.Params.FeeMinor != 0 {
-			t.Fatalf("preview = %+v ok %v", got, ok)
-		}
-	})
-	for name, args := range map[string][5]string{
-		"same account":   {"chk", "chk", "5", "", ""},
-		"no source":      {"", "sav", "5", "", ""},
-		"no destination": {"chk", "", "5", "", ""},
-		"blank amount":   {"chk", "sav", "", "", ""},
-		"zero amount":    {"chk", "sav", "0", "", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, ok := PreviewTransfer(accounts, args[0], args[1], args[2], args[3], args[4]); ok {
-				t.Fatal("expected no preview")
-			}
-		})
-	}
 }
 
 func TestParseTransferRejectsSelfAndUnknownAccounts(t *testing.T) {
@@ -347,28 +312,6 @@ func TestParseTransferAppliesTheCandidateRules(t *testing.T) {
 			}
 			if CanPostTransfer(accounts, in) {
 				t.Fatal("CanPostTransfer = true, want false")
-			}
-		})
-	}
-}
-
-func TestPreviewTransferRejectsUnknownAndDisallowedAccounts(t *testing.T) {
-	accounts := transferAccounts()
-	cases := []struct {
-		name     string
-		from, to string
-		want     bool
-	}{
-		{"unknown source", "ghost", "sav", false},
-		{"unknown destination", "chk", "ghost", false},
-		{"archived source", "old", "sav", false},
-		{"valuation destination", "chk", "home", false},
-		{"valid pair", "chk", "sav", true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, ok := PreviewTransfer(accounts, tc.from, tc.to, "5", "", ""); ok != tc.want {
-				t.Fatalf("PreviewTransfer ok = %v, want %v", ok, tc.want)
 			}
 		})
 	}

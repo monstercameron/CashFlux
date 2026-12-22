@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/sweep"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
 
@@ -210,7 +211,7 @@ func (a *App) sweepPostedForStamp(rule domain.SweepRule) (bool, error) {
 	}
 	cadences := append([]domain.SweepCadence{rule.Cadence}, sweepCadences...)
 	for _, cadence := range cadences {
-		_, found, err := a.store.GetTransaction(transferID(sweepOperationIDForCadence(rule.ID, cadence, stamp), "out"))
+		_, found, err := a.store.GetTransaction(transfer.RowID(sweepOperationIDForCadence(rule.ID, cadence, stamp), "out"))
 		if err != nil {
 			return false, fmt.Errorf("sweep transfer: check earlier approval: %w", err)
 		}
@@ -289,7 +290,7 @@ func (a *App) ApproveSweepProposal(p sweep.Proposal, desc string, now time.Time)
 		return fmt.Errorf("sweep transfer: %w", err)
 	}
 	opID := sweepOperationID(rule, now)
-	posted, done, err := a.store.GetTransaction(transferID(opID, "out"))
+	posted, done, err := a.store.GetTransaction(transfer.RowID(opID, "out"))
 	if err != nil {
 		return fmt.Errorf("sweep transfer: check earlier approval: %w", err)
 	}
@@ -366,10 +367,11 @@ func (a *App) ApproveSweepProposal(p sweep.Proposal, desc string, now time.Time)
 // LastProposed stamp in one expected-state commit, so it fails if the rule changed since it was read
 // or if any of the rows already exists.
 func (a *App) commitSweepTransfer(rule domain.SweepRule, src, dest domain.Account, p TransferParams, now time.Time) error {
-	legs, _, _, err := buildTransferRows(p, src, dest, a.transactionPairRates())
+	rows, err := transfer.Build(src, dest, transfer.Details{ID: p.OperationID, Amount: p.AmountMinor, Date: p.Date, Description: p.Desc}, a.transactionPairRates())
 	if err != nil {
 		return fmt.Errorf("sweep transfer: %w", err)
 	}
+	legs := rows.All()
 	accounts := a.Accounts()
 	for _, leg := range legs {
 		if issues := validate.ValidateTransaction(leg, accounts...); !issues.OK() {

@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: MIT
+
+package accounts
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+)
+
+// Transfer moves money from one account to another.
+type Transfer struct {
+	// ID comes from kernel.NewID when the form opens. Sending the form twice moves the money once.
+	// A preview does not need it.
+	ID            string
+	FromAccountID string
+	ToAccountID   string
+	// Amount leaves the first account, in its currency.
+	Amount money.Money
+	// Received arrives in the second account, in its currency. Nil converts Amount at the saved
+	// rate. It is needed when there is none, and has no meaning between accounts of one currency.
+	Received *money.Money
+	// Fee is what the bank charges on the first account. It is booked as spending.
+	Fee *money.Money
+	// Day is zero for today.
+	Day         time.Time
+	Description string
+	Source      domain.TxnSource
+	// Bill is a bill this transfer pays. It is marked as paid in the same step.
+	Bill *BillDue
+	// Shown is the preview the person agreed to. The command is refused when it would do something
+	// else now. Nil skips the check.
+	Shown *TransferPreview
+}
+
+// BillDue is one due date of a bill.
+type BillDue struct {
+	ID  string
+	Day time.Time
+}
+
+// TransferPreview is what a transfer does.
+type TransferPreview struct {
+	Day  time.Time
+	From TransferSide
+	To   TransferSide
+	// Fee is part of what leaves From.
+	Fee money.Money
+	// Converted is set when the amount that arrives was worked out with the saved exchange rate.
+	Converted bool
+}
+
+// TransferSide is one of the two accounts, in the convention a person reads: money owed is negative.
+type TransferSide struct {
+	AccountID string
+	Account   string
+	// Debt is set when money that arrives pays off a debt.
+	Debt bool
+	// Before is the balance on the day of the transfer, or today when that is later, and After is
+	// what it becomes.
+	Before money.Money
+	Change money.Money
+	After  money.Money
+}
+
+// Transferred is the outcome of a transfer: the ids of the two transactions.
+type Transferred struct {
+	kernel.Receipt
+	OutID string
+	InID  string
+}
+
+func (s service) PreviewTransfer(ctx context.Context, t Transfer) (TransferPreview, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (TransferPreview, error) {
+		plan, err := planTransfer(r, t, s.k.Today())
+		return plan.TransferPreview, err
+	})
+}
+
+func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) {
+	out := Transferred{OutID: transfer.RowID(t.ID, "out"), InID: transfer.RowID(t.ID, "in")}
+	receipt, err := s.do(ctx, "accounts.transfer", func(tx *kernel.Tx) error {
+		if t.ID == "" {
+			var problems kernel.Problems
+			problems.Add("id", ProblemMissing)
+			return problems.Err()
+		}
+		plan, err := planTransfer(tx, t, dateutil.DayStart(tx.Now()))
+		if err != nil {
+			return err
+		}
+		earlier, found, err := kernel.Get(tx, kernel.Transactions, plan.rows.Out.ID)
+		if err != nil {
+			return err
+		}
+		if found {
+			// The group id stands for everything that was asked for, so this is the same transfer.
+			if earlier.TransferGroupID == plan.rows.Out.TransferGroupID {
+				return nil
+			}
+			return kernel.ErrExists
+		}
+		if t.Shown != nil && *t.Shown != plan.TransferPreview {
+			return kernel.ErrConflict
+		}
+		for _, row := range plan.rows.All() {
+			if err := kernel.Create(tx, kernel.Transactions, row); err != nil {
+				return err
+			}
+		}
+		return payBill(tx, t.Bill)
+	})
+	if err != nil {
+		return Transferred{}, err
+	}
+	out.Receipt = receipt
+	return out, nil
+}
+
+// payBill records that a due date of a bill has been paid.
+func payBill(tx *kernel.Tx, bill *BillDue) error {
+	if bill == nil {
+		return nil
+	}
+	raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+	if err != nil {
+		return err
+	}
+	if raw, err = bills.MarkPaid(raw, bill.ID, bill.Day, tx.Now()); err != nil {
+		return err
+	}
+	return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
+}
+
+type transferPlan struct {
+	TransferPreview
+	rows transfer.Rows
+}
+
+// planTransfer checks a transfer and works out what it does.
+func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, error) {
+	from, err := kernel.Require(r, kernel.Accounts, t.FromAccountID)
+	if err != nil {
+		return transferPlan{}, err
+	}
+	to, err := kernel.Require(r, kernel.Accounts, t.ToAccountID)
+	if err != nil {
+		return transferPlan{}, err
+	}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return transferPlan{}, err
+	}
+	if err := t.check(from, to); err != nil {
+		return transferPlan{}, err
+	}
+	if t.Day.IsZero() {
+		t.Day = today
+	}
+	details := transfer.Details{ID: t.ID, Amount: t.Amount.Amount, Date: t.Day, Description: t.Description, Source: t.Source}
+	if t.Received != nil && from.Currency != to.Currency {
+		details.Received = t.Received.Amount
+	}
+	if t.Fee != nil {
+		details.Fee = t.Fee.Amount
+	}
+	rows, err := transfer.Build(from, to, details, currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates})
+	if errors.Is(err, transfer.ErrNoRate) {
+		var problems kernel.Problems
+		problems.Add("received", ProblemNoRate, from.Currency, to.Currency)
+		return transferPlan{}, problems.Err()
+	}
+	if err != nil {
+		return transferPlan{}, err
+	}
+
+	plan := transferPlan{rows: rows, TransferPreview: TransferPreview{Day: rows.Out.Date, Fee: money.New(details.Fee, from.Currency),
+		Converted: from.Currency != to.Currency && details.Received == 0}}
+	transactions, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return transferPlan{}, err
+	}
+	through := dateutil.CalendarDayUTC(today)
+	if plan.Day.After(through) {
+		through = plan.Day
+	}
+	leaving := []domain.Transaction{rows.Out}
+	if rows.Fee != nil {
+		leaving = append(leaving, *rows.Fee)
+	}
+	if plan.From, err = transferSide(from, transactions, leaving, through); err != nil {
+		return transferPlan{}, err
+	}
+	plan.To, err = transferSide(to, transactions, []domain.Transaction{rows.In}, through)
+	return plan, err
+}
+
+// transferSide compares the balance of an account with and without the new rows.
+func transferSide(account domain.Account, transactions, added []domain.Transaction, through time.Time) (TransferSide, error) {
+	convention := reconcile.ConventionFor(account)
+	side := TransferSide{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability()}
+	kept := make([]domain.Transaction, 0, len(transactions)+len(added))
+	for _, t := range transactions {
+		if t.AccountID == account.ID && t.ID != added[0].ID && t.ID != added[len(added)-1].ID {
+			kept = append(kept, t)
+		}
+	}
+	before, err := ledger.BalanceThrough(account, kept, through)
+	if err != nil {
+		return TransferSide{}, err
+	}
+	after, err := ledger.BalanceThrough(account, append(kept, added...), through)
+	if err != nil {
+		return TransferSide{}, unusableAmount()
+	}
+	side.Before = money.New(reconcile.Stated(before.Amount, convention), account.Currency)
+	side.After = money.New(reconcile.Stated(after.Amount, convention), account.Currency)
+	if side.Change, err = side.After.Sub(side.Before); err != nil {
+		return TransferSide{}, unusableAmount()
+	}
+	return side, nil
+}
+
+func unusableAmount() error {
+	var problems kernel.Problems
+	problems.Add("amount", ProblemUnusable)
+	return problems.Err()
+}
+
+// check refuses a transfer that cannot be meant.
+func (t Transfer) check(from, to domain.Account) error {
+	var problems kernel.Problems
+	if from.ID == to.ID {
+		problems.Add("to", ProblemSameAccount)
+	}
+	for _, side := range []struct {
+		field   string
+		account domain.Account
+	}{{"from", from}, {"to", to}} {
+		switch {
+		case side.account.Archived:
+			problems.Add(side.field, ProblemArchived, side.account.Name)
+		case !transfer.CanReceive(side.account):
+			problems.Add(side.field, ProblemNoCash, side.account.Name)
+		}
+	}
+	amount := func(field string, m money.Money, code string, least int64) {
+		switch {
+		case m.Currency != code:
+			problems.Add(field, ProblemUnusable)
+		case m.Amount < least:
+			problems.Add(field, ProblemNotPositive)
+		}
+	}
+	amount("amount", t.Amount, from.Currency, 1)
+	if t.Received != nil && from.Currency != to.Currency {
+		amount("received", *t.Received, to.Currency, 1)
+	}
+	if t.Fee != nil {
+		amount("fee", *t.Fee, from.Currency, 0)
+	}
+	return problems.Err()
+}

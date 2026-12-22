@@ -7,6 +7,7 @@ package screens
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -282,6 +283,11 @@ func TestAccountsTransferFormFieldsGatingAndPost(t *testing.T) {
 	if done != 1 {
 		t.Fatalf("OnDone calls = %d after a valid post, want 1", done)
 	}
+	byTestID(f, "form", "page-transfer-form").Submit()
+	f.Stabilize()
+	if got := len(app.Transactions()); got != 2 {
+		t.Fatalf("sending the same form twice made %d transactions, want 2", got)
+	}
 	if got := accountSnapshot(app).Balances["sav"].Amount; got != 25000 {
 		t.Fatalf("savings balance after the transfer = %d, want 25000", got)
 	}
@@ -334,5 +340,31 @@ func TestAccountsTransferFormErrorsAndCrossCurrency(t *testing.T) {
 	}
 	if byTestID(f, "input", "page-xfer-received") == nil {
 		t.Fatalf("the received amount did not show for a cross-currency pair: %s", f.Text())
+	}
+}
+
+// A transfer that pays a bill marks the bill as paid in the same step.
+func TestAccountsTransferFormPaysItsBill(t *testing.T) {
+	app := s4App(t,
+		s4Account("chk", "Checking", "USD", domain.ClassAsset, domain.TypeChecking, 100000),
+		s4Account("card", "Card", "USD", domain.ClassLiability, domain.TypeCreditCard, 30000))
+	due := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	f := s4Fixture(t)
+	show := func(seed uistate.TransferDraftSeed) {
+		f.Render(Body(ui.CreateElement(func() ui.Node {
+			uistate.UseAcctTransferSeed().Set(seed)
+			return ui.CreateElement(AccountPageTransferForm, AccountPageTransferProps{App: app})
+		})))
+		f.Stabilize()
+	}
+	t.Cleanup(func() { show(uistate.TransferDraftSeed{}) })
+	show(uistate.TransferDraftSeed{FromID: "chk", ToID: "card", Amount: "50.00", MarkBillID: "card", MarkBillDate: due})
+	if text := f.Text(); !strings.Contains(text, "($300.00)") || !strings.Contains(text, "($250.00)") {
+		t.Fatalf("the preview does not show the debt as money owed: %s", text)
+	}
+	byTestID(f, "form", "page-transfer-form").Submit()
+	f.Stabilize()
+	if len(app.Transactions()) != 2 || !app.OccurrencePaid("card", due) {
+		t.Fatalf("after paying: %d transactions, bill paid %v", len(app.Transactions()), app.OccurrencePaid("card", due))
 	}
 }

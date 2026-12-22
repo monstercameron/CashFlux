@@ -131,6 +131,13 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 			saved, err := a.SetMemberDefault(ctx, "ana", "savings")
 			return saved.Receipt, err
 		}},
+		"transfer": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			moved := payCard()
+			moved.Fee = &money.Money{Amount: 1_50, Currency: "USD"}
+			moved.Bill = &accounts.BillDue{ID: "card", Day: day(9)}
+			done, err := a.Transfer(ctx, moved)
+			return done.Receipt, err
+		}},
 		"add group": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			return a.AddGroup(ctx, accounts.GroupDraft{ID: "new", Name: "New", AccountIDs: []string{"card", "checking"}})
 		}},

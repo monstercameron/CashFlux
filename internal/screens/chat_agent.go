@@ -5,11 +5,7 @@
 package screens
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"math"
 	"net/url"
 	"strings"
 	"syscall/js"
@@ -24,7 +20,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/formula"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/toolperm"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -39,145 +34,6 @@ type chatTool struct {
 	run     func(args json.RawMessage) string
 	mutates bool
 	preview func(args json.RawMessage) string
-}
-
-type transferToolArgs struct {
-	From        string          `json:"from_account"`
-	To          string          `json:"to_account"`
-	Amount      json.RawMessage `json:"amount"`
-	Received    json.RawMessage `json:"received_amount"`
-	OperationID string          `json:"operation_id"`
-	Date        string          `json:"date"`
-}
-
-type transferToolBuild struct {
-	params        appstate.TransferParams
-	from, to      domain.Account
-	converted     int64
-	hasConversion bool
-}
-
-func parseTransferMinor(raw json.RawMessage, code string, optional bool) (int64, bool, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		if optional {
-			return 0, false, nil
-		}
-		return 0, false, fmt.Errorf("amount is required")
-	}
-	minor, err := money.ParseMinor(string(raw), currency.Decimals(code))
-	if err != nil {
-		return 0, false, err
-	}
-	if minor <= 0 {
-		return 0, false, fmt.Errorf("amount must be greater than zero")
-	}
-	return minor, true, nil
-}
-
-func validTransferOperationID(s string) bool {
-	if len(s) > 64 {
-		return false
-	}
-	for _, c := range s {
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
-			return false
-		}
-	}
-	return true
-}
-
-func buildAssistantTransfer(raw json.RawMessage, from, to domain.Account, rates currency.Rates, now time.Time, desc string) (transferToolBuild, error) {
-	var a transferToolArgs
-	if err := json.Unmarshal(raw, &a); err != nil {
-		return transferToolBuild{}, fmt.Errorf("read transfer details: %w", err)
-	}
-	if a.OperationID != "" && !validTransferOperationID(a.OperationID) {
-		return transferToolBuild{}, fmt.Errorf("operation id must be at most 64 letters, numbers, hyphens, or underscores")
-	}
-	amount, _, err := parseTransferMinor(a.Amount, from.Currency, false)
-	if err != nil {
-		return transferToolBuild{}, fmt.Errorf("invalid source amount: %w", err)
-	}
-	received, hasReceived, err := parseTransferMinor(a.Received, to.Currency, true)
-	if err != nil {
-		return transferToolBuild{}, fmt.Errorf("invalid received amount: %w", err)
-	}
-	when := now
-	if a.Date != "" {
-		parsed, parseErr := dateutil.ParseDate(a.Date)
-		if parseErr != nil {
-			return transferToolBuild{}, fmt.Errorf("invalid transfer date: %w", parseErr)
-		}
-		when = parsed
-	}
-	converted, conversionErr := rates.Convert(money.New(amount, from.Currency), to.Currency)
-	build := transferToolBuild{from: from, to: to, converted: converted.Amount, hasConversion: conversionErr == nil}
-	if hasReceived {
-		build.params.ReceivedMinor = received
-	} else if conversionErr == nil {
-		build.params.ReceivedMinor = converted.Amount
-	}
-	opID := a.OperationID
-	if opID == "" {
-		opID = generatedAssistantTransferOperationID(raw, from, to, rates, now, desc)
-	}
-	build.params.OperationID = opID
-	build.params.FromAccountID = from.ID
-	build.params.ToAccountID = to.ID
-	build.params.AmountMinor = amount
-	build.params.Date = when
-	build.params.Desc = desc
-	build.params.Source = domain.TxnSourceAssistant
-	if from.ID == to.ID {
-		return transferToolBuild{}, fmt.Errorf("the two accounts must be different")
-	}
-	return build, nil
-}
-
-func generatedAssistantTransferOperationID(raw json.RawMessage, from, to domain.Account, rates currency.Rates, now time.Time, desc string) string {
-	key, ok := assistantTransferBuildCacheKey(raw, from, to, rates, now, desc)
-	if !ok {
-		key = fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d\x00%s", string(raw), from.ID, to.ID, rates.Base, now.UnixNano(), desc)
-	}
-	sum := sha256.Sum256([]byte(key))
-	return "transfer_" + hex.EncodeToString(sum[:24])
-}
-
-func assistantTransferPreview(build transferToolBuild) string {
-	fromAmount := fmtMoney(money.New(build.params.AmountMinor, build.from.Currency))
-	toAmount := ""
-	if build.params.ReceivedMinor > 0 {
-		toAmount = fmtMoney(money.New(build.params.ReceivedMinor, build.to.Currency))
-	}
-	preview := fmt.Sprintf("Transfer %s (%s) from %s to %s (%s). Destination amount to record: %s",
-		fromAmount, build.from.Currency, build.from.Name, build.to.Name, build.to.Currency, toAmount)
-	if build.params.ReceivedMinor == 0 && !build.hasConversion {
-		return preview + ". No exchange rate — this transfer will be refused."
-	}
-	if build.hasConversion && build.params.ReceivedMinor > 0 && build.converted > 0 {
-		pctExact := math.Abs(float64(build.params.ReceivedMinor)/float64(build.converted)-1) * 100
-		if pctExact <= 5 {
-			return preview
-		}
-		pct := math.Round(pctExact)
-		preview += fmt.Sprintf("\nWARNING: destination amount differs from today's rate by %.0f%%.", pct)
-	}
-	return preview
-}
-
-func assistantTransferBuildCacheKey(raw json.RawMessage, from, to domain.Account, rates currency.Rates, now time.Time, desc string) (string, bool) {
-	key, err := json.Marshal(struct {
-		Args  string
-		From  domain.Account
-		To    domain.Account
-		Rates currency.Rates
-		Now   time.Time
-		Desc  string
-	}{string(raw), from, to, rates, now, desc})
-	if err != nil {
-		return "", false
-	}
-	return string(key), true
 }
 
 // approvalReq is a pending mutating tool awaiting the user's yes/no in the chat.

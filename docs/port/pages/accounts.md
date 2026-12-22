@@ -75,9 +75,9 @@ Escape clears the search and closes dialogs. The page has no shortcuts of its ow
 - Fixed, #505: deleting left things behind; group and institution forms overwrote each other; templates changed elsewhere were not shown.
 - Fixed, #506: a corrected balance could come out wrong next to future transactions; details and balance were saved in two steps; a form overwrote changes made elsewhere.
 - Fixed, #513: ticking and leaving a reconciliation wrote row by row; a finished one could stop matching; reopening twice took off two; a statement from the future was accepted.
-- Marking the bill as paid after a transfer is a second write; when it fails nobody is told.
+- Fixed, #517: a double click could move money twice; the bill of a transfer was marked in a second write; the transfer preview showed debts with their stored sign.
 - An automatic sweep remembers that it ran after it moved the money. Two open tabs, or a crash in between, can move it twice.
 - Document reminders are created one by one, always in English.
-- Balances "today" include future transactions in some places (sweeps, previews) and not in others.
+- Balances "today" include future transactions in some places (sweeps) and not in others.
 - When the idle cash or the sweep suggestions cannot be calculated, they are simply missing.
 - Viewers are offered actions that are then refused.

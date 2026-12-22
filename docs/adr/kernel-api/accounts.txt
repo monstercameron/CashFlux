@@ -14,8 +14,12 @@ const ProblemInstitutionName
 const ProblemKindFixed
 const ProblemMissing
 const ProblemNegative
+const ProblemNoCash
+const ProblemNoRate
 const ProblemNotOnStatement
+const ProblemNotPositive
 const ProblemRange
+const ProblemSameAccount
 const ProblemShares
 const ProblemUnusable
 func Invariants() []kernel.Hook
@@ -69,6 +73,11 @@ CancelReconciliation(ctx context.Context, accountID string, ticked, booked []str
 // ReopenReconciliation takes the last finished reconciliation back into work. day is the one
 // the person sees as the last.
 ReopenReconciliation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
+
+// PreviewTransfer says what Transfer would do.
+PreviewTransfer(ctx context.Context, t Transfer) (TransferPreview, error)
+// Transfer moves money between two accounts, books the fee, and marks the bill it pays.
+Transfer(ctx context.Context, t Transfer) (Transferred, error)
 
 // GroupForm returns what the form for a group shows. An empty id is a new group.
 GroupForm(ctx context.Context, groupID string) (GroupForm, error)
@@ -124,6 +133,10 @@ CategoryIDstring
 // Shown is the balance the person decided on. When it is no longer the balance of the account
 // the update is refused. Nil skips the check.
 Shown*money.Money
+}
+type BillDue struct {
+IDstring
+Daytime.Time
 }
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.
@@ -284,4 +297,52 @@ Descriptionstring
 Payeestring
 // Amount is what it does to the balance as a person reads it.
 Amountmoney.Money
+}
+type Transfer struct {
+// ID comes from kernel.NewID when the form opens. Sending the form twice moves the money once.
+// A preview does not need it.
+IDstring
+FromAccountIDstring
+ToAccountIDstring
+// Amount leaves the first account, in its currency.
+Amountmoney.Money
+// Received arrives in the second account, in its currency. Nil converts Amount at the saved
+// rate. It is needed when there is none, and has no meaning between accounts of one currency.
+Received*money.Money
+// Fee is what the bank charges on the first account. It is booked as spending.
+Fee*money.Money
+// Day is zero for today.
+Daytime.Time
+Descriptionstring
+Sourcedomain.TxnSource
+// Bill is a bill this transfer pays. It is marked as paid in the same step.
+Bill*BillDue
+// Shown is the preview the person agreed to. The command is refused when it would do something
+// else now. Nil skips the check.
+Shown*TransferPreview
+}
+type TransferPreview struct {
+Daytime.Time
+FromTransferSide
+ToTransferSide
+// Fee is part of what leaves From.
+Feemoney.Money
+// Converted is set when the amount that arrives was worked out with the saved exchange rate.
+Convertedbool
+}
+type TransferSide struct {
+AccountIDstring
+Accountstring
+// Debt is set when money that arrives pays off a debt.
+Debtbool
+// Before is the balance on the day of the transfer, or today when that is later, and After is
+// what it becomes.
+Beforemoney.Money
+Changemoney.Money
+Aftermoney.Money
+}
+type Transferred struct {
+kernel.Receipt
+OutIDstring
+InIDstring
 }
