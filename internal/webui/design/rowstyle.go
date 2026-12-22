@@ -65,6 +65,7 @@ var (
 			css.AttrSel(`[data-first="true"]`, css.Decls("border-block-start: none")),
 			// A card has its own space around it.
 			css.AttrSel(`[data-card="true"]`, css.Decls("padding: 0; border: none")),
+			css.AttrSel(`[data-pointed="true"]`, css.Decls("background: var(--fw-surface-alt)")),
 			css.AttrSel(`[data-chosen="true"]`, css.Decls("background: var(--fw-accent-tint)")),
 			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid"),
 				// No list is around a card whose columns it could share.
@@ -86,7 +87,9 @@ var (
 	}}
 	rowDetailsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: 2; display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; overflow-wrap: anywhere"),
-			css.Container(wideList, css.Decls("grid-column: 2")))
+			// The course of the row stands beside them, below the amount.
+			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2 / 4")),
+			css.Container(wideList, css.Decls("grid-column: 2"), css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2"))))
 	}}
 	// Under a finger the whole row opens the record. The other controls lie above that.
 	titleLink = ds.Lazy{Build: func() css.Sheet {

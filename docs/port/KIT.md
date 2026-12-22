@@ -26,6 +26,8 @@ type Row struct {
 	Tone    Tone
 	Signed  bool
 	Meter   *Meter
+	Course  []DayAmount // a small line of the last months in the same place, hidden from screen readers
+	Shares  []Share // a bar in the place of the meter: how much of the whole the record is, and of which parts
 	Actions []widgets.Action    // two at most
 	Menu    []widgets.MenuEntry // the rest, behind one button
 	OnMenu  func(id string)
@@ -33,12 +35,16 @@ type Row struct {
 	Rows      []Row // records below this one, such as subcategories
 	Folded    bool  // hides them, when RowsOpts.OnFold is there
 	FoldLabel string // names the arrow, such as "Subcategories of Food"
+	Part      string // the part of the page's picture it belongs to; several rows may have the same
 }
 type Switch struct { On bool; Label string; Set func(on bool) } // shows On, like a Tick
 type Fact struct { Text string; Tone Tone }
 type Tick struct { Done bool; Label string; Set func(done bool) }
 // Meter is a bar under the row. Marker, from 1 to 100, is where it should be by now; 0 draws none.
 type Meter struct { Percent, Marker int; MarkerText string; Tone Tone }
+
+// Share is a part of a row's bar. Percent is of the whole list. Color is as stored, "" for ink.
+type Share struct { Name string; Percent int; Color string }
 
 type Group struct {
 	ID, Title, Note string
@@ -60,6 +66,7 @@ type RowsOpts struct {
 	Keys      map[string]func(id string) // letters that act on the record whose title has the focus
 	Limit     int // rows shown at first, in the list or in each group; then "3 more" opens the rest
 	MoreText  func(group string, count int) string // instead of "3 more": "3 more late payments"
+	Pointed   *rx.Signal[string] // the part that is pointed at, shared with the picture; "" for none
 }
 func Rows(ctx context.Context, o RowsOpts) h.Node
 func RowBody(ctx context.Context, row Row) h.Node // the row's contents for a card on a board

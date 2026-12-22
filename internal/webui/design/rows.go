@@ -33,6 +33,9 @@ type Row struct {
 	Rows      []Row
 	Folded    bool
 	FoldLabel string
+	// Part is the part of the page's picture the record belongs to, such as its day in a calendar.
+	// Several rows may have the same one. See RowsOpts.Pointed.
+	Part string
 	// Detail is one quiet sentence. Facts are short facts side by side, used instead of a sentence
 	// joined with commas. Note is a last line of its own.
 	Detail   string
@@ -45,6 +48,13 @@ type Row struct {
 	Tone    Tone
 	Signed  bool
 	Meter   *Meter
+	// Shares are a bar in the place of the meter, for a record without a target: how much of the
+	// whole it is, and of which parts.
+	Shares []Share
+	// Course is a small line of the last months, without words. The last day is today. A meter or
+	// shares take its place. It is hidden from screen readers, so the record's drawer has to say
+	// the same.
+	Course []DayAmount
 	// Actions are shown at the end of the row, or below it on a phone. Two at most; the rest go in
 	// Menu, behind one button, or in the record's drawer.
 	Actions []widgets.Action
@@ -94,6 +104,10 @@ type RowsOpts struct {
 	// MoreText words that button, such as "3 more late payments". group is the id of the group, or
 	// "" in a list without groups. An empty text is "3 more".
 	MoreText func(group string, count int) string
+	// Pointed is the part of the page's picture that is pointed at, or "". The list sets it while the
+	// pointer or the focus is on a row, and rows of that part stand out quietly. Give the picture
+	// the same signal.
+	Pointed *rx.Signal[string]
 	// Plain leaves out the panel around the list, for one inside a tile or a drawer.
 	Plain bool
 }
@@ -130,7 +144,7 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 			limit.button("", o.Rows))
 	}
 	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(o, t)) }
-	root := []h.Item{listStyle.Sheet(), plain, h.BindAttr("data-menus", menus), keepFocus(ctx, places(limit), o.Selection, o.Keys), h.Div(grid...)}
+	root := []h.Item{listStyle.Sheet(), plain, h.BindAttr("data-menus", menus), o.pointing(), keepFocus(ctx, places(limit), o.Selection, o.Keys), h.Div(grid...)}
 	if o.Selection != nil {
 		root = append(root, o.Selection.watchShift())
 	}
@@ -218,7 +232,7 @@ func rowItems(o RowsOpts, rows rx.Getter[[]Row]) h.Node {
 		func(_ context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
 			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
-			return h.Li(rowStyle.Sheet(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID),
+			return h.Li(rowStyle.Sheet(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID), o.pointedAt(item),
 				// Parts that come or go redraw the row; new texts do not.
 				h.Key(menu.get, func(ctx context.Context, _ string) h.Node {
 					return drawRow(ctx, o, item, tree, menu.open.Set)

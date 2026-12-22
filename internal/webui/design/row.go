@@ -43,10 +43,16 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 			h.Div(rowTitleStyle.Sheet(), h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
 	}
 	if details := rowDetails(ctx, item); len(details) > 0 {
-		parts = append(parts, h.Div(append(details, rowDetailsStyle.Sheet())...))
+		parts = append(parts, h.Div(append(details, rowDetailsStyle.Sheet(), h.Data("beside", strconv.FormatBool(row.hasCourse())))...))
 	}
 	if row.Meter != nil {
 		parts = append(parts, h.Div(rowMeterStyle.Sheet(), meter(func(t *rx.Track) Meter { return newest(item.Get(t).Meter) }, id+"-meter", id)))
+	}
+	if row.Meter == nil && len(row.Shares) > 0 {
+		parts = append(parts, h.Div(rowMeterStyle.Sheet(), shareBar(item)))
+	}
+	if row.hasCourse() {
+		parts = append(parts, courseLine(item))
 	}
 	if row.Reading != "" || row.Total != nil {
 		parts = append(parts, h.Div(rowEndStyle.Sheet(), rowEnd(ctx, item)))
@@ -205,7 +211,7 @@ func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
 // shapeOf says which parts a row has. A row is drawn again when it changes.
 func shapeOf(r Row) string {
 	missing := r.Total != nil && len(r.Total.Missing) > 0
-	shape := fmt.Sprint(r.Href != "", r.Tick != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, r.Switch != nil, len(r.Rows) > 0)
+	shape := fmt.Sprint(r.Href != "", r.Tick != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0)
 	for _, a := range r.Actions {
 		shape += " " + actionShape(a)
 	}

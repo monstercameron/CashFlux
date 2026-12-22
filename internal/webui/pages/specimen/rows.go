@@ -5,6 +5,7 @@ package specimen
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -23,6 +24,8 @@ func rowParts() []part {
 	return slices.Concat([]part{
 		{"rows", "Rows: amounts, facts, ticks, meters", rowsView},
 		{"rows-plain", "Rows without a panel", plainRowsView},
+		{"rows-pointed", "Rows: two lists that point at each other", pointedView},
+		{"rows-bars", "Rows: shares of the whole, and the last months", barsView},
 		{"rows-nested", "Rows below rows, switches and a card", nestedView},
 	}, groupParts(), boardParts(), selectionParts())
 }
@@ -95,4 +98,38 @@ func budgetRows() []design.Row {
 func todoList(ctx context.Context) h.Node {
 	done := rx.NewEqual([]string{"filters"}, same)
 	return design.Rows(ctx, design.RowsOpts{Title: kit.Lit("To-do"), Label: kit.Lit("To-do"), Rows: func(t *rx.Track) []design.Row { return todoRows(done, t) }})
+}
+
+// pointedView has a second list where a page has its picture.
+func pointedView(ctx context.Context, _ *router.Context) h.Node {
+	pointed := rx.New("checking")
+	list := func(title string) h.Node {
+		rows := accountRows()
+		for i := range rows {
+			rows[i].Part = rows[i].ID
+		}
+		return design.Rows(ctx, design.RowsOpts{Title: kit.Lit(title), Label: kit.Lit(title), Rows: rx.Const(rows), Pointed: pointed})
+	}
+	return show(ctx, list("Accounts"), list("The same accounts"))
+}
+
+// barsView shows what stands between the texts and the amount when there is no target.
+func barsView(ctx context.Context, _ *router.Context) h.Node {
+	accounts := accountRows()
+	for i := range accounts {
+		at := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
+		for week := range int64(26) {
+			accounts[i].Course = append(accounts[i].Course, design.DayAmount{Day: at, Amount: money.New((week*week*int64(i-2)+week*37%11*int64(i+3)*4)*100, "USD")})
+			at = at.AddDate(0, 0, 7)
+		}
+	}
+	// The parts are in ink here. Their colors are data that people chose, and a page writes none.
+	categories := []design.Row{
+		{ID: "home", Title: "Home", Href: "?open=home", Total: usd(210000), Shares: []design.Share{{Name: "Rent", Percent: 41}, {Name: "Repairs", Percent: 5}}},
+		{ID: "food", Title: "Food", Href: "?open=food", Detail: "Three subcategories", Total: usd(81000), Menu: []widgets.MenuEntry{entry("edit", "Edit")},
+			Shares: []design.Share{{Name: "Groceries", Percent: 14}, {Name: "Dining out", Percent: 4}, {Name: "Snacks", Percent: 1}}},
+	}
+	return show(ctx,
+		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Categories"), Label: kit.Lit("Categories"), Rows: rx.Const(categories)}),
+		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Accounts"), Label: kit.Lit("Accounts"), Rows: rx.Const(accounts)}))
 }
